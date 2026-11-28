@@ -1,0 +1,22 @@
+{
+  "name": "wcstack-counter-assist",
+  "private": true,
+  "type": "module",
+  "description": "Seam app: data that streams in — a city's counter console: an assistant's answer streamed in as Markdown through a sanitizer ($stream), a CSV import of up to 500,000 rows read in a worker (<wcs-worker>), and a call display (@wcstack/signals) with its control page (state) on one SSE stream.",
+  "scripts": {
+    "start": "node server.js",
+    "make-csv": "node scripts/make-csv.js",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@wcstack/server": "^4.33.0",
+    "@wcstack/signals": "^4.33.0",
+    "@wcstack/state": "^4.33.0",
+    "@wcstack/testing": "^4.33.0",
+    "dompurify": "3.5.0",
+    "happy-dom": "^21.0.4",
+    "jsdom": "27.0.0",
+    "marked": "18.3.0",
+    "vitest": "^5.1.2"
+  }
+}

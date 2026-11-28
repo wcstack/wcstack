@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base href="/">
+  <title>みどり市 窓口支援コンソール</title>
+  <link rel="stylesheet" href="./css/console.css">
+  <!-- I/O nodes and the router first, state last (a command emitted before an element is defined is dropped) -->
+  <script type="module" src="https://esm.run/@wcstack/storage/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/worker/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/router/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
+</head>
+<body>
+<wcs-state src="./js/console-state.js"></wcs-state>
+
+<!-- the conversation survives a reload, not a new tab -->
+<wcs-storage key="midori-console-conversation" type="session" data-wcs="value#init=element: savedTurns"></wcs-storage>
+<!-- masters for the import's rules -->
+<wcs-fetch url="/api/districts" data-wcs="...: districtsFetch"></wcs-fetch>
+<wcs-fetch url="/api/items" data-wcs="...: itemsFetch"></wcs-fetch>
+<!-- the import worker lives at page level: an import keeps reading while / is shown -->
+<wcs-worker src="./js/import/worker.js" name="midori-import" data-wcs="
+  command.post: $command.toWorker;
+  command.terminate: $command.stopWorker;
+  command.start: $command.startWorker;
+  eventToken.message: fromWorker;
+  error: workerError;
+  running: workerRunning"></wcs-worker>
+
+<header class="app-header">
+  <h1>みどり市 窓口支援コンソール</h1>
+  <nav aria-label="メイン">
+    <wcs-link to="/">問い合わせ</wcs-link>
+    <wcs-link to="/import">取り込み <span class="badge" data-wcs="textContent: navImportBadge"></span></wcs-link>
+  </nav>
+</header>
+
+<!-- workaround: a "bound" flag for tests (and a fast user) to wait on: nothing else says the bindings are in place -->
+<main data-wcs="attr.data-ready: ready|string">
+<wcs-router data-wcs="routeName: routeName">
+  <template>
+    <wcs-route path="/" name="ask">
+      <wcs-head><title>問い合わせ — みどり市 窓口支援コンソール</title></wcs-head>
+      <section class="ask-page" aria-label="問い合わせ">
+        <div class="conversation">
+          <div class="toolbar">
+            <h2>問い合わせ</h2>
+            <button type="button" class="secondary" data-testid="new-conversation" data-wcs="onclick: newConversation; disabled: hasTurns|not">新しい会話</button>
+          </div>
+          <template data-wcs="if: hasTurns|not">
+            <p class="empty">市民の方の質問を入力して「送信」を押してください（Ctrl+Enter でも送信できます）。</p>
+          </template>
+          <ol class="turns" data-wcs="onclick: answerClick">
+            <template data-wcs="for: turns">
+              <li class="turn" data-wcs="attr.data-phase: .phase; attr.data-turn-id: .id">
+                <div class="q"><span class="who">質問</span><p class="q-text" data-wcs="textContent: .q"></p></div>
+                <div class="a">
+                  <p class="status" role="status" data-wcs="textContent: .statusLabel; class.error: .isError"></p>
+                  <div class="md">
+                    <template data-wcs="for: .blocks">
+                      <div class="block" data-wcs="html: .html"></div>
+                    </template>
+                    <div class="block tail" data-wcs="html: .tail"></div>
+                  </div>
+                  <template data-wcs="if: .canRetry">
+                    <button type="button" class="retry" data-wcs="onclick: retry">再試行</button>
+                  </template>
+                  <template data-wcs="if: .sources.length|gt(0)">
+                    <div class="sources">
+                      <h3>出典</h3>
+                      <ol>
+                        <template data-wcs="for: .sources">
+                          <li data-wcs="attr.id: .anchor; attr.value: .n"><a target="_blank" rel="noopener noreferrer" data-wcs="attr.href: .url; textContent: .title"></a></li>
+                        </template>
+                      </ol>
+                    </div>
+                  </template>
+                </div>
+              </li>
+            </template>
+          </ol>
+          <form class="ask-form" data-wcs="onsubmit#prevent: ask">
+            <label for="question">質問</label>
+            <textarea id="question" rows="4" placeholder="例: 粗大ごみの出し方を教えてください" data-wcs="value: question; onkeydown: questionKey"></textarea>
+            <div class="buttons">
+              <button type="submit" data-wcs="disabled: askDisabled">送信</button>
+              <button type="button" class="secondary" data-wcs="onclick: stop; disabled: isStreaming|not">停止</button>
+              <button type="button" class="secondary" data-wcs="onclick: regenerate; disabled: canRegenerate|not">再生成</button>
+            </div>
+          </form>
+        </div>
+        <aside class="articles" aria-label="参照した記事">
+          <h2>この会話で参照した記事</h2>
+          <template data-wcs="if: usedArticles.length|gt(0)">
+            <ol>
+              <template data-wcs="for: usedArticles">
+                <li><a target="_blank" rel="noopener noreferrer" data-wcs="attr.href: .url; textContent: .title"></a> <small data-wcs="textContent: .id"></small></li>
+              </template>
+            </ol>
+          </template>
+          <template data-wcs="else:">
+            <p class="empty">まだありません</p>
+          </template>
+        </aside>
+      </section>
+    </wcs-route>
+
+    <wcs-route path="/import" name="import">
+      <wcs-head><title>取り込み — みどり市 窓口支援コンソール</title></wcs-head>
+      <section class="import-page" aria-label="取り込み">
+        <h2>粗大ごみ受付データの取り込み</h2>
+        <div class="import-grid">
+          <div class="card">
+            <h3>ファイル</h3>
+            <div class="drop" data-wcs="class.dragging: dragging; ondragover#prevent: dragOver; ondragleave: dragLeave; ondrop#prevent: fileDropped">
+              <p>CSV ファイルをここにドロップするか、選んでください（UTF-8 / Shift_JIS）</p>
+              <!-- workaround: disabled in the markup — controls are live before state binds, and a chosen file would reach no handler -->
+              <input type="file" accept=".csv,text/csv" data-testid="file" disabled data-wcs="onchange: fileChosen; disabled: mastersReady|not">
+            </div>
+            <p class="error" data-wcs="textContent: mastersError"></p>
+            <p class="error" data-wcs="textContent: workerErrorLabel"></p>
+            <p class="file-name" data-wcs="textContent: importJob.fileName"></p>
+            <p class="status" role="status" data-testid="import-status" data-wcs="textContent: importStatusLabel; class.error: importJob.phase|eq(error)"></p>
+            <progress max="100" data-wcs="value: importPercent; hidden: isReading|not"></progress>
+            <p data-wcs="hidden: encodingLabel|not">文字コード: <span data-testid="encoding" data-wcs="textContent: encodingLabel"></span></p>
+            <button type="button" class="danger" data-wcs="onclick: cancelImport; disabled: isReading|not">中止</button>
+          </div>
+          <div class="card">
+            <h3>検証の設定</h3>
+            <label>年度 <input type="number" min="2000" max="2100" data-testid="year" data-wcs="valueAsNumber: settings.year"></label>
+            <fieldset>
+              <legend>過去の予約日</legend>
+              <label><input type="radio" name="pastPolicy" value="error" data-wcs="radio: settings.pastPolicy"> エラー</label>
+              <label><input type="radio" name="pastPolicy" value="warning" data-wcs="radio: settings.pastPolicy"> 警告</label>
+            </fieldset>
+            <p class="hint">基準日 <span data-wcs="textContent: today"></span>。設定を変えるとファイルを読み直さずに検証し直します。</p>
+          </div>
+        </div>
+
+        <label class="filter">結果の絞り込み <input type="search" data-testid="filter" placeholder="地区名・品目分類・受付番号・理由" data-wcs="value: filter"></label>
+        <p class="hint">絞り込み中: <span data-testid="filter-echo" data-wcs="textContent: filter"></span></p>
+        <template data-wcs="if: summary">
+          <div class="card summary" data-testid="summary">
+            <h3>結果</h3>
+            <p class="totals">
+              全 <strong data-testid="total" data-wcs="textContent: summary.total|locale"></strong> 行 /
+              有効 <strong data-testid="valid" data-wcs="textContent: summary.valid|locale"></strong> 行 /
+              エラー <strong data-testid="errors" data-wcs="textContent: summary.errors|locale"></strong> 行 /
+              警告 <strong data-testid="warnings" data-wcs="textContent: summary.warnings|locale"></strong> 行
+            </p>
+            <div class="tables">
+              <table>
+                <caption>地区別（有効 / エラー）</caption>
+                <thead><tr><th>地区</th><th>有効</th><th>エラー</th></tr></thead>
+                <tbody>
+                  <template data-wcs="for: districtRows">
+                    <tr><td data-wcs="textContent: .name"></td><td class="num" data-wcs="textContent: .valid|locale"></td><td class="num" data-wcs="textContent: .errors|locale"></td></tr>
+                  </template>
+                </tbody>
+              </table>
+              <table>
+                <caption>品目分類別（有効 / エラー）</caption>
+                <thead><tr><th>分類</th><th>有効</th><th>エラー</th></tr></thead>
+                <tbody>
+                  <template data-wcs="for: categoryRows">
+                    <tr><td data-wcs="textContent: .name"></td><td class="num" data-wcs="textContent: .valid|locale"></td><td class="num" data-wcs="textContent: .errors|locale"></td></tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <h4>エラーのある行（先頭 200 件） <a download="import-errors.csv" data-testid="errors-csv" data-wcs="attr.href: errorsCsvUrl; hidden: errorsCsvUrl|not">全件を CSV でダウンロード</a></h4>
+            <table class="errors-table" data-testid="error-rows">
+              <thead><tr><th>行</th><th>受付番号</th><th>理由</th></tr></thead>
+              <tbody>
+                <template data-wcs="for: errorRows">
+                  <tr><td class="num" data-wcs="textContent: .row"></td><td data-wcs="textContent: .receipt"></td><td data-wcs="textContent: .reasons"></td></tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="register">
+              <h3>登録</h3>
+              <p class="hint" data-wcs="hidden: summaryStale|not">設定が変わったため検証し直しています…</p>
+              <button type="button" data-testid="register" data-wcs="onclick: startRegister; disabled: canRegister|not">登録</button>
+              <button type="button" class="secondary" data-wcs="onclick: stopRegister; disabled: isRegistering|not">登録を止める</button>
+              <p class="status" role="status" data-testid="register-status" data-wcs="textContent: registerLabel"></p>
+            </div>
+          </div>
+        </template>
+      </section>
+    </wcs-route>
+
+    <wcs-route fallback>
+      <wcs-head><title>ページがありません</title></wcs-head>
+      <section><h2>ページがありません</h2><p><wcs-link to="/">問い合わせへ戻る</wcs-link></p></section>
+    </wcs-route>
+  </template>
+</wcs-router>
+<wcs-outlet></wcs-outlet>
+</main>
+</body>
+</html>

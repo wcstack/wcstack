@@ -1029,3 +1029,22 @@ spec（Chromium で 50 件、うち 6 件は Firefox でも）は、例のサー
 | wcstack ではない | DOMPurify と Trusted Types / CSP（WebKit は解析用の文書にもページの CSP を当てる）、作者の CSP と `blob:`、Playwright の `setOffline` は開いた流れを切らない、headless で背景のタブを作れない、Windows のタイマーの粒度 | 記録 |
 
 止める目安には当たっていない: 沈黙する誤りが複数、新しい種類の発見 —— 流れと束縛の順序、流れの止め方、signals の追跡の偶然、JavaScript の宣言を読まない lint。
+
+### counter-assist を examples/ に取り込んだ（2026-11-29）
+
+4.33.0 の後、アプリを `examples/counter-assist/` に移した: 作者が 4.32.0 で書いた 4 ページそのもの。サーバーは `examples/shared/server.js` の上に、作者の API、2 本の流れ（回答の NDJSON、待ち行列の SSE）とテスト用のフックをそのまま載せ、パッケージは `esm.run` から読む（`WCS_LOCAL=1` でこのツリーの `packages/*/dist` —— URL はページだけでなく 3 つのモジュールにもあるので、サーバーは両方を書き換える）。4.33.0 で要らなくなったものは外した:
+- 何も聞いていないときに回答の source が返していた空の `ReadableStream`。停止もこれを使っていた（`request = null` がそれで流れを始め直し、`initial` に戻るのを watch が無視していた） —— `args` が `null` を返す形（§5.29 の 3）: 読み込みのときは始めず、止めるときは畳んだ分を残す。`stop()` は今も `request = null` を書く。届いた分を所有の turn へパスで写すのは残した: それは会話の行であって、回答を残すための手ではない
+- 送信のマークアップの `disabled` —— 束ねる前の送信は forms の後付けが預かって、束ねた後に送る（4.27）。ファイルの入力は `disabled` のまま（`onchange:` を束ねる前に選ばれたファイルは失われる）、受付も `disabled` のまま（フォームの外の普通のボタンで、後付けは守らない）
+- 表示が手で持っていた窓口の名前の写し —— signals の README が 4.33 から、再開の読み込み中も `resource.value` は直前の値を保つと書いている
+
+ほかに、CDN の行の版の固定を外し、CSP の `script-src` に `https://esm.run` を足した（CSP のほかは変えていない）。残したのはアプリ自身のもので、例の README に並べた: 回答の途中の再読み込みを切れた接続と見分ける `beforeunload` の印（まだ要る、§5.29 の 10）、自分のキーから保存する会話、DOMPurify と Trusted Types と CSP、テストが待つ `data-ready` の印、操作のページで `url` を state から渡すこと（4.33 から文書の形）、source の中の回答の NDJSON の解析と沈黙のタイマー、source と worker に渡す前の素の写し。
+
+spec（Chromium で 24 件、うち 9 件は Firefox でも）は、例のサーバーを 9100 + 10 × ワーカー番号のポートで立てる。作者のブラウザのテストをそのまま使う。取り込む CSV は、作者の生成器がテストのときに一時ディレクトリへ作る。Chromium と Firefox で続けて 3 回: 毎回 33 件中 33 件、flaky は無し。単体テスト 92 件は npm の 4.33.0 で通る（作者の 93 件から、空の流れのテストを引いた数）。lint は 3 ページに、`--strict` でも、作者が生成した schema なしで何も報告しない。4.33 の新しい diagnostics も 4 ページで何も言わない（Chromium、Firefox）。
+
+**途中で 3 つ見つかった。**
+
+| 種類 | 所見 | 結果 |
+|---|---|---|
+| テストの道具 × ブラウザの版 | **Chromium 149 は、DOMPurify が解析するものを CSP の拒否として報告する。** このリポジトリの Playwright（1.61）は Chromium 149 を走らせる: 悪意のある `style=` を持つ回答で、DOMPurify 自身の行に「Applying inline style violates … 'style-src 'self''」が出る（粗大ごみの回答で 14 回）。作者のコンソールの検査で 2 件のテストが落ちた。作者の Chromium 159 はそこで何も出さなかった。作者の元のアプリ（jsDelivr の 4.32.0）も Chromium 149 で同じ 14 行を出す。ページには何も届かない | wcstack ではない。spec は DOMPurify の場所のその行を許す —— 作者の検査が WebKit のものをすでに許していたのと同じ |
+| 道具 | **`defineState` を URL から import する `src=` の state は、tsconfig の `paths` を通してしか型が付かない。** URL の版の固定を外し、作者の `paths` が固定したファイルを名指したままだと、`wcs-schema` は作者の 2 つの schema を違う形に作る —— リテラル型が広がり（`ready: false` が `const` を失う）、`$streamStatus.answer` を読む getter が 4 つの状態を失う: 11 か所。作者のファイルでは、4.33 の `wcs-schema check` は最新と言う。`@wcstack/typescript` の README はこのために固定した jsDelivr の URL を示している | 例は schema と tsconfig なしで着地させた: lint はそれなしで両方の state を読む。記録 |
+| lint × CI | **このリポジトリの lint の実行は、signals のページを読まない。** CI は `--root` を渡さず、`display.html` はモジュールを `/js/queue/display-main.js` から読む: 「nothing to check」。`--root=examples/counter-assist/public` を付けると、lint はモジュールを読み（4.33 の `wcs/signals-dual-entry`）、何も見つけない。lint の README のとおり: `/` からのモジュールは `--root` があるときだけ読む | 記録。CI の実行はすべての例を 1 つのコマンドで見るので、例ごとの root を持たない |

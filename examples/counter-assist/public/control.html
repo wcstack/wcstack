@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>呼び出し操作 — みどり市 市民課</title>
+  <link rel="stylesheet" href="/css/console.css">
+  <link rel="stylesheet" href="/css/control.css">
+  <script type="module" src="https://esm.run/@wcstack/sse/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
+</head>
+<body>
+<wcs-state src="./js/control-state.js"></wcs-state>
+
+<!-- workaround: the url comes from state, after eventToken.message is bound. With a static url the stream opens
+     before state binds, and the first event (the snapshot) is dispatched to nobody. -->
+<wcs-sse events="snapshot,call,waiting,counters" auto-reconnect reconnect-interval="2000"
+  data-wcs="eventToken.message: queueEvent; connected: sseConnected; url: streamUrl"></wcs-sse>
+<wcs-fetch url="/api/counters" data-wcs="...: countersFetch; command.fetch: $command.reloadCounters"></wcs-fetch>
+<wcs-fetch url="/api/queue/take" method="POST" manual data-wcs="trigger: takeTrigger; loading: taking; error: takeError; value: takeResult"></wcs-fetch>
+
+<header class="app-header">
+  <h1>呼び出し操作</h1>
+  <p class="conn" role="status" data-testid="conn" data-wcs="textContent: connLabel; class.down: isDisconnected"></p>
+</header>
+<main class="control">
+  <section class="take card">
+    <h2>受付</h2>
+    <button type="button" data-testid="take" disabled data-wcs="onclick: take; disabled: taking">受付（番号札を発行）</button>
+    <p class="status" data-testid="taken" data-wcs="textContent: lastTaken"></p>
+    <p class="error" data-wcs="textContent: takeErrorLabel"></p>
+    <p>お待ちの方 <strong data-testid="waiting" data-wcs="textContent: queue.waiting"></strong> 人</p>
+  </section>
+
+  <section class="counters-grid">
+    <template data-wcs="for: rows">
+      <div class="card counter-card" data-wcs="attr.data-counter: .id">
+        <wcs-fetch url="/api/queue/call" method="POST" manual data-wcs="body: .callBody; trigger: .callTrigger; loading: .calling; error: .callError; value: .callResult">
+          <wcs-fetch-header name="Content-Type" value="application/json"></wcs-fetch-header>
+        </wcs-fetch>
+        <h3 data-wcs="textContent: .name"></h3>
+        <p class="now">呼び出し中 <strong data-wcs="textContent: .numberLabel"></strong></p>
+        <button type="button" class="call" data-wcs="onclick: call; disabled: .callDisabled">次の番号を呼ぶ</button>
+        <p class="error" data-wcs="textContent: .callErrorLabel"></p>
+        <form class="rename" data-wcs="onsubmit#prevent: rename">
+          <input type="text" aria-label="窓口名" data-wcs="value: .renameText">
+          <button type="submit" class="secondary">名前を変更</button>
+          <wcs-fetch method="POST" manual data-wcs="url: .renameUrl; body: .renameBody; trigger: .renameTrigger; loading: .renaming; error: .renameError">
+            <wcs-fetch-header name="Content-Type" value="application/json"></wcs-fetch-header>
+          </wcs-fetch>
+        </form>
+      </div>
+    </template>
+  </section>
+
+  <section class="card recent">
+    <h2>最近の呼び出し</h2>
+    <ol data-testid="recent">
+      <template data-wcs="for: recent">
+        <li><strong data-wcs="textContent: .number"></strong> <span data-wcs="textContent: .name"></span> <small data-wcs="textContent: .at"></small></li>
+      </template>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
