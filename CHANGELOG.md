@@ -15,6 +15,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Repository
 
 - Follows wc-bindable-protocol 0.11.0. The canonical declaration reader (`/protocol/wc-bindable-reader.ts`) checks the type of `requires` as the protocol's core does. [docs/framework-adapter-integration.md](./docs/framework-adapter-integration.md) describes what the 0.11 adapters added from wcstack's proposal ([wc-bindable-protocol#42](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/42)): `onUpdate`, called for every update, and the element the React hook returns. The React and Vue examples take `@wc-bindable/*` 0.11.
+- The 5.x direction is adopted: [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese) — 5.0 designs the traps of the mistake catalogue out by changing defaults, and does not rewrite the engine. The seam apps move on to the 5.0 release candidates before they reach the stopping criterion ([docs/v4-direction-2026-10.md](./docs/v4-direction-2026-10.md) §5.30). Two proposals went upstream for it: the `requires` hint above, and an `initial` hint on input descriptors ([wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67), [docs/spec-proposal-initial-authority-and-command-conditions.md](./docs/spec-proposal-initial-authority-and-command-conditions.md)).
 
 ## [4.33.0] — 2026-11-29
 
