@@ -12,6 +12,8 @@
 - `wcs/lint-version-behind`: ページが走らせるローカルの module の固定も読む。そうした module が `@wcstack/signals` を読み込むか版を固定するページは、CLI の `nothing to check:` に載せない（signals のページが載っていた）。
 - `wcs/event-before-binding`（新規、warning）: リテラルの `url` の `<wcs-sse>` / `<wcs-ws>`、リテラルの `name` の `<wcs-broadcast>` の、`semantics: "event"` の出力への `eventToken.<出力>:`。要素は state を束ねる前に接続し、最初のイベントは失われる。始める属性を束ねる（`url:` / `attr.url:`）・出力をプロパティとしても束ねる（`message:` / spread）・`manual`・`<template>` の中・`<wcs-state>` の無いファイルでは黙る。生成カタログ（`builtinTags.generated.ts`）に `events`（`semantics: "event"` の出力）を足した。
 - `wcs/input-nested-write`: 直し方に 2 つ目を足した — 要素には別のキーを束ねて、保存したいときにそのキーへコピーを代入する（勧めていた getter は下への書き込みのたびに読み直され、`<wcs-storage>` はそのたびに保存する — counter-assist ではトークンごと）。
+- インラインの state の型（`defineState`）が `$stream` を知る（`@wcstack/state` の `defineState` と対。2026-11-28 の著者の決定、docs/v4-direction-2026-10.md §5.29）: `$streamStatus` / `$streamError` を `$stream` に書いた名前に絞る（オブジェクトの形も dotted の形 `this["$streamStatus.<name>"]` も。宣言していない名前は型エラー）。エントリの関数の引数に型が付く（`args` の state・`source` の `AbortSignal`。注釈なしで `noImplicitAny` を通る）。`source` は必須。
+- `$stream` を宣言した state で、`$on` のハンドラの state のどの名前も `any` になっていた（typo が型エラーにならなかった）のを直した。
 
 ## 2.25.0 — 2026-11-28
 

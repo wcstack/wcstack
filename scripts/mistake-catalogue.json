@@ -2159,11 +2159,11 @@
     {
       "id": "event-before-binding",
       "lint": [{ "code": "wcs/event-before-binding", "severity": "warning" }],
-      "runtime": "silent", "harm": "stale",
+      "runtime": "same", "harm": "stale",
       "mistake": { "en": "Gives an I/O node that starts on its own its starting input as a literal attribute and listens with `eventToken.`: `<wcs-sse url=\"/api/queue/stream\" data-wcs=\"eventToken.message: queueEvent\">` (also `<wcs-ws url>`, `<wcs-broadcast name>`).", "ja": "自分で始まる I/O ノードに、始める入力をリテラルの属性で与え、`eventToken.` で聞く: `<wcs-sse url=\"/api/queue/stream\" data-wcs=\"eventToken.message: queueEvent\">`（`<wcs-ws url>`・`<wcs-broadcast name>` も）。" },
       "effect": { "en": "The element connects as soon as its package defines it, before the state's file has loaded and bound the token: its first events — an SSE stream's snapshot — are dispatched to nobody. A call display showed 0 waiting with 8 waiting (Chromium, Firefox), and nothing said so. Give the input from the state (`url: streamUrl`), or bind the output as a property too (`message: lastEvent`).", "ja": "要素はパッケージが定義した時点で接続し、state のファイルが読み込まれてトークンを束ねるより前: 最初のイベント — SSE のスナップショット — は誰にも届かない。呼び出し表示は 8 人待ちで 0 人と出た（Chromium・Firefox）。何も言わない。入力を state から与える（`url: streamUrl`）か、出力をプロパティとしても束ねる（`message: lastEvent`）。" },
-      "disposition": "runtime-report",
-      "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md); the author decided on 2026-11-28 on a runtime warning (the diagnostics add-on: an event an element dispatched before its `eventToken.` binding was attached) and its static twin under the same code (docs/v4-direction-2026-10.md §5.29). The runtime twin lands in #786.", "ja": "継ぎ目アプリ counter-assist（docs/seam-apps.ja.md）が見つけた。2026-11-28 に著者が、ランタイムの警告（diagnostics の後付け: 要素が `eventToken.` の束縛が付く前に送ったイベント）と、同じ code の静的な対を決めた（docs/v4-direction-2026-10.md §5.29）。ランタイムの対は #786 で入る。" }
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/event-before-binding]" }],
+      "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md); the author decided on 2026-11-28 on a runtime warning (the diagnostics add-on: an event an element dispatched before its `eventToken.` binding was attached) and its static twin under the same code (docs/v4-direction-2026-10.md §5.29). Since 4.33 both say so: the diagnostics add-on once per tag and output when the element holds an occurrence (a value other than a new element's) as its root is about to be bound.", "ja": "継ぎ目アプリ counter-assist（docs/seam-apps.ja.md）が見つけた。2026-11-28 に著者が、ランタイムの警告（diagnostics の後付け: 要素が `eventToken.` の束縛が付く前に送ったイベント）と、同じ code の静的な対を決めた（docs/v4-direction-2026-10.md §5.29）。4.33 から両方が言う: diagnostics の後付けは、ルートを束ねる直前に要素が出来事（新しい要素の値と違う値）を持っていれば、タグと出力ごとに 1 回。" }
     }
   ],
   "uncounted": [
