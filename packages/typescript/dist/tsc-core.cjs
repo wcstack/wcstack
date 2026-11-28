@@ -6662,12 +6662,15 @@ var WCS_PREAMBLE = `// @ts-check
 /** @typedef {"idle" | "active" | "done" | "error"} _WcsStreamStatus */
 // WcsStateApi \u306E\u7D22\u5F15\uFF08@wcstack/state \u306E defineState \u3068\u5BFE\uFF09:
 // - $command: $commandTokens \u306B\u66F8\u3044\u305F\u540D\u524D\uFF08N\uFF09\u306E token\u3002\u540D\u524D\u3092\u63A8\u8AD6\u3067\u304D\u306A\u3051\u308C\u3070 Record<string, \u2026>\u3002
+// - $streamStatus / $streamError: $stream \u306B\u66F8\u3044\u305F\u540D\u524D\uFF08SN\u30014.33\uFF09\u3002dotted \u306E\u5F62\uFF08\`this["$streamStatus.<name>"]\`\uFF09\u306F
+//   SN \u304B\u3089\u4F5C\u308B\u7D22\u5F15\u306A\u306E\u3067 _WcsStreamPaths \u306B\u5206\u3051\u305F\u3002\u540D\u524D\u3092\u63A8\u8AD6\u3067\u304D\u306A\u3051\u308C\u3070 string\u3002
 // - \`\${string}.**.\${string}\` / \`\${string}.**\`: $recursion \u5BA3\u8A00\u6E08\u307F\u306E\u518D\u5E30\u30D1\u30B9\uFF08\`nodes.**.total\`\u30FB\u7D20\u306E \`nodes.**\`\uFF09\u3002
 //   \u6DF1\u3055\u306E\u65CF\u306A\u306E\u3067 _WcsPaths \u306E\u6709\u9650\u5C55\u958B\u306B\u306F\u73FE\u308C\u306A\u3044\u3002\`**\` \u3092\u542B\u3080\u30AD\u30FC\u306F\u8AAD\u3081\u308B\uFF08\u578B\u306F any\uFF09\u3068\u3060\u3051\u8A00\u3046\u3002
 // - \`.\${string}\`: \u884C\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\uFF08\`this[".name"]\`\u30FB\`this["."]\`\u30014.22\uFF09\u3002\u57FA\u6E96\u306F\u8A55\u4FA1\u3057\u3066\u3044\u308B\u884C\u306E\u30EA\u30B9\u30C8\u3067\u3001
 //   \u578B\u3067\u306F\u8868\u305B\u306A\u3044\uFF08\u578B\u306F any\u3002\u30D1\u30B9\u304C\u5728\u308B\u304B\u306F lint \u304C\u691C\u67FB\u3059\u308B\uFF09\u3002setter \u306F\u66F8\u304F\u306E\u3067 readonly \u3067\u306F\u306A\u3044\u3002
 /**
 @template {string} N
+@template {string} SN
 @typedef {{
   $getAll<V = any>(path: string, indexes?: number[]): V[];
   $setAll<V = any>(path: string, indexes: number[], value: V | ((current: V, ...indexes: number[]) => V | undefined)): number;
@@ -6682,18 +6685,18 @@ var WCS_PREAMBLE = `// @ts-check
   $eqIndex(path: string, level?: number): boolean;
   readonly $stateElement: HTMLElement;
   readonly $command: Record<N, { emit(...args: any[]): any }>;
-  readonly $streamStatus: Record<string, _WcsStreamStatus>;
-  readonly $streamError: Record<string, unknown>;
-  readonly [key: \`$streamStatus.\${string}\`]: _WcsStreamStatus;
-  readonly [key: \`$streamError.\${string}\`]: unknown;
+  readonly $streamStatus: Record<SN, _WcsStreamStatus>;
+  readonly $streamError: Record<SN, unknown>;
   readonly $1: number; readonly $2: number; readonly $3: number;
   readonly $4: number; readonly $5: number; readonly $6: number;
   readonly $7: number; readonly $8: number; readonly $9: number;
   readonly [key: \`\${string}.**.\${string}\`]: any;
   readonly [key: \`\${string}.**\`]: any;
   [key: \`.\${string}\`]: any;
-}} WcsStateApi
+}} _WcsStateApiMembers
 */
+/** @template {string} SN @typedef {{ readonly [K in SN as \`$streamStatus.\${K}\`]: _WcsStreamStatus } & { readonly [K in SN as \`$streamError.\${K}\`]: unknown }} _WcsStreamPaths */
+/** @template {string} N @template {string} SN @typedef {_WcsStateApiMembers<N, SN> & _WcsStreamPaths<SN>} WcsStateApi */
 // 1 \u3064\u306E\u30A2\u30AF\u30BB\u30B5\u3092\u8907\u6570\u306E\u30D1\u30B9\u306B\u5BA3\u8A00\u3057\u305F\u30AD\u30FC\uFF08\`get "users.*.fullname,employees.*.fullname"()\`\u30014.22\uFF09\u306E\u5404\u30D1\u30B9\u3002
 // T \u306B\u306F\u30AD\u30FC\u306E\u6587\u5B57\u5217\u305D\u306E\u3082\u306E\u3057\u304B\u73FE\u308C\u306A\u3044\u306E\u3067\u3001\u30AB\u30F3\u30DE\u3067\u5206\u3051\u305F\u5404\u30D1\u30B9\u306B\u305D\u306E\u30A2\u30AF\u30BB\u30B5\u306E\u578B\u3092\u5199\u3059\u3002
 /** @template {string} K @typedef {K extends \`\${infer Head},\${infer Rest}\` ? Head | _WcsListedPaths<Rest> : K} _WcsListedPaths */
@@ -6702,8 +6705,11 @@ var WCS_PREAMBLE = `// @ts-check
 // \u73FE\u308C\u306A\u3044\u306E\u3067\u3001getter \u3084\u30E1\u30BD\u30C3\u30C9\u306E this \u304B\u3089\u8AAD\u3081\u308B\u3088\u3046 any \u3067\u5199\u3059\u3002initial \u306E\u578B\u306F\u4F7F\u308F\u306A\u3044 \u2014 \u7A7A\u914D\u5217\u306E
 // initial \u304C never[] \u306B\u306A\u308A\u3001\u6B63\u3057\u3044\u8AAD\u307F\uFF08\u8981\u7D20\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\uFF09\u307E\u3067\u578B\u30A8\u30E9\u30FC\u306B\u306A\u308B\u305F\u3081\u3002
 // T \u306B\u540C\u540D\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3092\u660E\u793A\u7684\u306B\u4E8B\u524D\u5BA3\u8A00\u3057\u3066\u3044\u308C\u3070\u5199\u3055\u306A\u3044\uFF08\u4EA4\u5DEE\u3067\u305D\u306E\u578B\u307E\u3067 any \u306B\u6F70\u3055\u306A\u3044\u305F\u3081\uFF09\u3002
-/** @template T @typedef {(T extends { $stream: infer S } ? { [K in Exclude<keyof S & string, keyof T>]: any } : {})} _WcsDeclaredValues */
-/** @template T @template {string} N @typedef {T & WcsStateApi<N> & _WcsPathAccessor<T> & _WcsDeclaredValues<T> & _WcsListedAccessors<T>} _WcsThis */
+// $stream \u304C any\uFF08$on \u306E state \u306F\u5F15\u6570\u304B\u3089\u90E8\u5206\u7684\u306B\u63A8\u8AD6\u3057\u305F\u5199\u3057\u3067\u3001\u305D\u306E $stream \u306F any\uFF09\u306A\u3089\u5199\u3055\u305A\u3001\u540D\u524D\u3082\u53D6\u3089\u306A\u3044 \u2014
+// \u5199\u3059\u3068\u3069\u306E\u540D\u524D\u3082 any \u306E\u7D22\u5F15\u306B\u306A\u308A\u3001state \u306E typo \u304C\u578B\u30A8\u30E9\u30FC\u306B\u306A\u3089\u306A\u3044\u3002
+/** @template T @typedef {(T extends { $stream: infer S } ? (_IsAny<S> extends true ? {} : { [K in Exclude<keyof S & string, keyof T>]: any }) : {})} _WcsDeclaredValues */
+/** @template T @typedef {(T extends { $stream: infer S } ? (_IsAny<S> extends true ? string : keyof S & string) : string)} _WcsStreamNames */
+/** @template T @template {string} N @typedef {T & WcsStateApi<N, _WcsStreamNames<T>> & _WcsPathAccessor<T> & _WcsDeclaredValues<T> & _WcsListedAccessors<T>} _WcsThis */
 // $listKeys: { "<listPath>": "<field>" | (row) => key }\uFF08list/listKeys.ts\uFF09\u3002
 // \u30AD\u30FC\u6307\u5B9A\u306E\u95A2\u6570\u5F15\u6570\u306B\u6587\u8108\u578B\u3092\u4E0E\u3048\u308B\u305F\u3081\u3060\u3051\u306E\u5BA3\u8A00\uFF08noImplicitAny \u4E0B\u306E\u507D\u30A8\u30E9\u30FC\u56DE\u907F\uFF09\u3002
 /** @typedef {Record<string, string | ((row: any) => unknown)>} _WcsListKeys */
@@ -6713,6 +6719,9 @@ var WCS_PREAMBLE = `// @ts-check
 // $recursion: { "<anchor>": "<repeat>" }\uFF08recursion/declaration.ts\uFF09\u3002\u5F62\u306E\u691C\u8A3C\u306F
 // service/recursionValidator.ts\uFF08wcs/recursion-declaration-invalid\uFF09\u304C\u62C5\u3046\u3002
 /** @typedef {Record<string, string>} _WcsRecursion */
+// $stream: { "<name>": { args?, source, fold?, initial? } }\uFF08temporal/stream.ts\u30014.33\uFF09\u3002\u95A2\u6570\u306E\u5F15\u6570\u306B\u6587\u8108\u578B\u3092\u4E0E\u3048\u308B\u5BA3\u8A00
+// \uFF08$listKeys \u3068\u540C\u3058\u7406\u7531\uFF09: args \u306E state \u306F $on \u3068\u540C\u3058\u5F62\u3001signal \u306F AbortSignal\u3002source \u306F\u5FC5\u9808\u3002
+/** @template S @typedef {{ args?: (state: S) => unknown; source: (args: any, signal: AbortSignal) => unknown; fold?: (acc: any, chunk: any) => unknown; initial?: unknown }} _WcsStreamEntry */
 // $on: { "<event token>": (state, event, ...indexes) => \u2026 }\uFF08token.ts \u2014 handler(state, event, ...listIndexes) \u3068\u547C\u3070\u308C\u3001
 // this \u306F undefined\uFF09\u3002state \u306E\u578B\u306F T \u3067\u306F\u306A\u304F S\uFF08\u5F15\u6570\u304B\u3089\u63A8\u8AD6\u3057\u305F T \u306E\u5199\u3057\uFF09\u304B\u3089\u4F5C\u308B: \u30CF\u30F3\u30C9\u30E9\u306E\u5F15\u6570\u306E\u578B\u304C T \u3092
 // \u53C2\u7167\u3059\u308B\u3068\u3001TypeScript \u306F T \u3092\u63A8\u8AD6\u3057\u7D42\u3048\u308B\u524D\u306B\uFF08\u5F15\u6570\u306E\u7121\u3044\u5236\u7D04 Record<string, any> \u3067\uFF09\u78BA\u5B9A\u3055\u305B\u3001
@@ -6733,7 +6742,7 @@ var WCS_PREAMBLE = `// @ts-check
 /**
 @type {<T extends Record<string, any>, N extends string = string, S = T>(def: T & { [K in keyof S]: S[K] } & {
   $commandTokens?: readonly N[]; $on?: Record<string, _WcsOnHandler<_WcsOnState<S, N>>>;
-  $listKeys?: _WcsListKeys; $watch?: _WcsWatch; $recursion?: _WcsRecursion;
+  $listKeys?: _WcsListKeys; $watch?: _WcsWatch; $recursion?: _WcsRecursion; $stream?: Record<string, _WcsStreamEntry<_WcsOnState<S, N>>>;
   $behavior?: _WcsBehavior; $features?: readonly _WcsFeatureName[];
 } & ThisType<_WcsThis<T, N>>) => T}
 */

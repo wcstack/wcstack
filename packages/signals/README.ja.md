@@ -253,7 +253,7 @@ const user = resource(
 id.set(2); // 進行中のリクエストを abort して新しく開始。
 ```
 
-再起動を決めるのは `args` だけです: 入力はすべてそこで読み、`source` に渡してください。4.33（未リリース）から、`source` が読む signal は追われません。4.32 までは、最初の `await` より前に読んだ signal が変わると、意図せずリクエストが再起動していました。
+再起動を決めるのは `args` だけです: 入力はすべてそこで読み、`source` に渡してください。4.33 から、`source` が読む signal は追われません。4.32 までは、最初の `await` より前に読んだ signal が変わると、意図せずリクエストが再起動していました。
 
 ### 5. ストリームリソース(フローを fold)
 
@@ -308,7 +308,7 @@ const log = streamResource((args, signal) => openLogStream(signal), {
 | `resource<T, A>(source, options?)` | `{ value, loading, error, dispose }` — `source(args, signal) => Promise<T> \| T` |
 | `streamResource<T, C, A>(source, options?)` | `{ value, status, error, dispose }` — `source(args, signal) => AsyncIterable<C> \| ReadableStream<C> \| Promise<…>` |
 
-両者共通: `options.args` はリアクティブな getter(そこで signal を読むと「変化したら再起動」が switchMap 方式で配線され、前のリクエストは `source` に渡される `AbortSignal` 経由で abort される)。`options.initial` は `value` の初期値。古いリクエストの遅延レスポンスは破棄される(`signal.aborted` で判定)。オーナー内で生成すれば、破棄時にリソースも自動 dispose される。追われるのは `args` だけ: 4.33（未リリース）から、`source` は observer 無しで走るので、そこで読む signal は依存にならない。
+両者共通: `options.args` はリアクティブな getter(そこで signal を読むと「変化したら再起動」が switchMap 方式で配線され、前のリクエストは `source` に渡される `AbortSignal` 経由で abort される)。`options.initial` は `value` の初期値。古いリクエストの遅延レスポンスは破棄される(`signal.aborted` で判定)。オーナー内で生成すれば、破棄時にリソースも自動 dispose される。追われるのは `args` だけ: 4.33 から、`source` は observer 無しで走るので、そこで読む signal は依存にならない。
 
 再起動の最中:
 
@@ -463,7 +463,7 @@ esbuild / tsc / Vite の設定例・検証用 `.tsx` 例・トラブルシュー
 
 - **単一の `/dom` エントリをマップする（推奨する CDN の形）。** `@wcstack/signals/dom` はヘッドレスコア全体（`signal` / `computed` / `effect` / `createRoot` / `onCleanup` / `flushSync` / `selector` / `resource` / `streamResource` / `bindNode` / `nodeSource`）を DOM ヘルパーと並べて再エクスポートするので、1 つの specifier ですべてをまかなえ、インスタンスが 1 つなのは構造上の保証です —— chunk の共有には頼りません。このリポジトリの signals のデモはすべてこの 1 つのエントリから import します。
 - **両 specifier をマップしてよいのは、パスを保つ配信元からだけ。** `.` と `./dom` がコアを共有し続けるのは、両者の相対 import `./core-*.esm.js` が**同じ URL** に解決されるとき —— つまり `dist/` 全体がファイルとして配信されるとき（自前の配信、または同じ版に固定したパスの URL。たとえば `https://cdn.jsdelivr.net/npm/@wcstack/signals@4.32.0/dist/index.esm.js` と `…/dist/dom.esm.js`）だけです。`https://esm.run/@wcstack/signals` のような*変換する* ESM エンドポイントは各エントリを自己完結した 1 ファイルに束ねるので、両方の esm.run エントリをマップすると**2 つ**のリアクティブコアが載ります: 一方で作った signal は、もう一方の effect からは見えません。
-- **2 つ目のコアはそう言います。** 4.33（未リリース）から、リアクティブコアの 2 つ目の写しは、読み込まれたときに 1 回警告します。本番でも同じです: `[wcs/signals-second-core] A second copy of the reactive core was loaded …`。原因は、別々に束ねられた 2 つのエントリ（esm.run、jsDelivr の `+esm`）か、1 ページの 2 つの版です。4.32 までは何も言わず、継ぎ目アプリ counter-assist の表示の時計は動きませんでした。すべての名前を 1 つの URL の 1 つのエントリから import してください —— `@wcstack/signals/dom` が全部を持っています。`@wcstack/lint` はそういう import をエラーとして報告し（`wcs/signals-dual-entry`）、4.33（未リリース）からはページが動かすローカルのモジュールの中も見ます。
+- **2 つ目のコアはそう言います。** 4.33 から、リアクティブコアの 2 つ目の写しは、読み込まれたときに 1 回警告します。本番でも同じです: `[wcs/signals-second-core] A second copy of the reactive core was loaded …`。原因は、別々に束ねられた 2 つのエントリ（esm.run、jsDelivr の `+esm`）か、1 ページの 2 つの版です。4.32 までは何も言わず、継ぎ目アプリ counter-assist の表示の時計は動きませんでした。すべての名前を 1 つの URL の 1 つのエントリから import してください —— `@wcstack/signals/dom` が全部を持っています。`@wcstack/lint` はそういう import をエラーとして報告し（`wcs/signals-dual-entry`）、4.33 からはページが動かすローカルのモジュールの中も見ます。
 
 バンドラ利用者はモジュールグラフで重複排除されるためどちらのエントリでも構いません。
 

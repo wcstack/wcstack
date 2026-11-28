@@ -88,7 +88,7 @@ This is the default mode:
 <wcs-sse data-wcs="url: streamUrl; eventToken.message: queueEvent"></wcs-sse>
 ```
 
-Binding `message:` as a property too takes the last event the element holds; the ones before it are still lost. Since 4.33 (not released yet), `@wcstack/state`'s diagnostics add-on names an element that held such an event when the page was bound (`[wcs/event-before-binding]`), and `@wcstack/lint` warns under the same code about a literal `url` beside `eventToken.message` (not with `manual`, nor when `message` is bound as a property too). See [the timing contract](../../docs/timing-and-firing-contract.md) §31.
+Binding `message:` as a property too takes the last event the element holds; the ones before it are still lost. Since 4.33, `@wcstack/state`'s diagnostics add-on names an element that held such an event when the page was bound (`[wcs/event-before-binding]`), and `@wcstack/lint` warns under the same code about a literal `url` beside `eventToken.message` (not with `manual`, nor when `message` is bound as a property too). See [the timing contract](../../docs/timing-and-firing-contract.md) §31.
 
 ### 2. The `message` shape
 

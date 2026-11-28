@@ -63,7 +63,7 @@ interface ResourceState<T> {
     dispose(): void;
 }
 interface ResourceOptions<T, A> {
-    /** Reactive inputs. Reading signals here wires restart-on-change. */
+    /** Reactive inputs. Reading signals here wires restart-on-change — and only here: a signal `source` reads is not a dependency (4.33). */
     args?: () => A;
     /** Seed value before the first resolution. */
     initial?: T;
@@ -81,7 +81,7 @@ interface StreamResourceState<T> {
     dispose(): void;
 }
 interface StreamResourceOptions<T, C, A> {
-    /** Reactive inputs. Reading signals here wires restart-on-change. */
+    /** Reactive inputs. Reading signals here wires restart-on-change — and only here: a signal `source` reads is not a dependency (4.33). */
     args?: () => A;
     /** Combine the running value with each chunk. Default: latest (replace). */
     fold?: (acc: T | undefined, chunk: C) => T;

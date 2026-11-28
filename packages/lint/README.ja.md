@@ -225,7 +225,7 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 ## ストリームと呼び出し表示のページに言うこと
 
-4.33（未リリース）から。継ぎ目アプリ counter-assist — LLM の回答を `$stream` で流すコンソール・ワーカーでの CSV の取り込み・1 本の SSE を読む呼び出し表示（片方のページは `@wcstack/signals`、片方は state で書いた）から。作者がわざとした 25 の誤りのどれにも、この lint は何も言いませんでした。signals のページは「検査するものが無い」と挙げていました。いま言うこと:
+4.33 から。継ぎ目アプリ counter-assist — LLM の回答を `$stream` で流すコンソール・ワーカーでの CSV の取り込み・1 本の SSE を読む呼び出し表示（片方のページは `@wcstack/signals`、片方は state で書いた）から。作者がわざとした 25 の誤りのどれにも、この lint は何も言いませんでした。signals のページは「検査するものが無い」と挙げていました。いま言うこと:
 
 - **`wcs/stream-declaration`**（error） — オブジェクトリテラルで書いた `$stream` のエントリに、`fold` があって `initial` が無い（`answer: { args, source, fold: foldAnswer }`）か、`source` が無い。ランタイムは state を取り込むときに拒みます（`$stream entry "answer": fold needs an initial value.`）: ページは初期化に失敗し、コンソールのすべてのルートが死んでいました。`initial: undefined` も、ランタイムと同じく初期値です。確かなものだけ: 名前や呼び出しのエントリ・spread か計算されたキーのあるエントリ・後に書いた spread が置き換えうるエントリには言いません。ボリューム（`wcs/volume-declaration` が言う）と `bind-component` の state も見ません。`src=` のファイルの state はそのファイルに報告します。
 - **`wcs/html-sink-input`**（warning） — HTML の書き込み先（`html:`・`innerHTML:`・`outerHTML:`・`srcdoc:`）に、ページのフォームの部品が双方向の `value:` で書き戻すパスを束ねた — `<textarea data-wcs="value: question">` と `<p data-wcs="html: question">`。利用者が打った文字がマークアップとしてページに入ります: `<b>` は太字になり、`<img src=x onerror=…>` は走ります — フィルタが消毒するのでなければ。なので書き込み先のフィルタでは黙りません。テキストとして束ねてください（`textContent:`）。パスは state のパスとして比べます: `for: turns` の行の `.q` は `turns.*.q`。別のパスを通って届く文字（打った質問をメソッドが表示する一覧へ写す — 継ぎ目アプリ自身の形）は辿りません。書き込み先の束縛ごとに 1 回。

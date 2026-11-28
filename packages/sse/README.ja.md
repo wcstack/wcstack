@@ -88,7 +88,7 @@ npm install @wcstack/sse
 <wcs-sse data-wcs="url: streamUrl; eventToken.message: queueEvent"></wcs-sse>
 ```
 
-`message:` をプロパティとしても束ねると、要素が持っている最後のイベントは受け取れますが、それより前のものは失われたままです。4.33（未リリース）から、`@wcstack/state` の diagnostics アドオンが、ページを束縛した時点でそういうイベントを持っていた要素を名指しし（`[wcs/event-before-binding]`）、`@wcstack/lint` が `eventToken.message` と並ぶリテラルの `url` を同じ code で警告します（`manual` があるとき、`message` もプロパティとして束ねているときは言いません）。[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §31 を参照してください。
+`message:` をプロパティとしても束ねると、要素が持っている最後のイベントは受け取れますが、それより前のものは失われたままです。4.33 から、`@wcstack/state` の diagnostics アドオンが、ページを束縛した時点でそういうイベントを持っていた要素を名指しし（`[wcs/event-before-binding]`）、`@wcstack/lint` が `eventToken.message` と並ぶリテラルの `url` を同じ code で警告します（`manual` があるとき、`message` もプロパティとして束ねているときは言いません）。[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §31 を参照してください。
 
 ### 2. `message` の形
 

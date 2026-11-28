@@ -345,6 +345,24 @@ var WcsDiagnosticCode = {
   InlineImport: "wcs/inline-import",
   // `key:`（React の key）。`key` という名前のプロパティを書くだけ。warning。
   KeyBinding: "wcs/key-binding",
+  // --- streams, user text and a stream's first event (継ぎ目アプリ counter-assist: LLM の回答のコンソール・CSV の
+  // 取り込み・SSE の呼び出し表示。わざとした 25 の誤りに lint は何も言わなかった） ---
+  // `$stream` のエントリ（オブジェクトリテラル）に `source` が無い、または `fold` があって `initial` が無い。ランタイムは
+  // state を取り込むときに拒む（`$stream entry "answer": fold needs an initial value.`）ので、ページは初期化に失敗し、
+  // 何も束ねられない（service/streamDeclarationValidator.ts）。spread・計算されたキーのあるエントリ、オブジェクトリテラルで
+  // ないエントリは読まない。ボリュームと bind-component の state は見ない（`$watch` と同じ）。error。
+  StreamDeclaration: "wcs/stream-declaration",
+  // HTML の書き込み先（`html:` / `innerHTML:` / `outerHTML:` / `srcdoc:`）に束ねたパスへ、同じページのフォームの部品
+  // （`<input>` / `<textarea>` / `<select>`）が双方向の `value:` で書き戻す。利用者が打った文字がマークアップとして
+  // ページに入る（service/htmlSinkInputValidator.ts）。`for:` の中の `.x` は `list.*.x` に読み替えて比べる。書き込み先の
+  // フィルタでは黙らない（消毒するかは見えない）。書き込み先の束縛ごとに 1 回。warning。
+  HtmlSinkInput: "wcs/html-sink-input",
+  // 自分で接続を始める I/O ノード（`<wcs-sse>` / `<wcs-ws>` の `url`、`<wcs-broadcast>` の `name` をリテラルの属性で書いた
+  // もの。`manual` は除く）の、`semantics: "event"` の出力への `eventToken.<出力>`。要素は state のファイルが読み込まれる
+  // より前に接続し、`eventToken.` が付く前に送った最初の回（SSE のスナップショット）は失われる（service/
+  // eventBeforeBindingValidator.ts。ランタイムの同じ code の警告の静的な対）。始める属性を束ねる（`url:` / `attr.url:`）か、
+  // 出力をプロパティとしても束ねる（`message:` / spread）と黙る。`<template>` の中（束ねてから接続される）も黙る。warning。
+  EventBeforeBinding: "wcs/event-before-binding",
   // 書き戻すときに変換しない双方向の `value:` が、state が数値で持つパス（種・JSDoc の `@type`・stateSchema）を指す。
   // 要素の `value` は文字列なので、5 と入力した後の state は `"5"` で、`count + 1` は `"51"` になる。ランタイムは何も
   // 言わない（ekiden-entry — 弁当 1 個と 2 個が 12 個になった）。数値にする入力フィルタ（`value|number:`）・
@@ -413,7 +431,12 @@ var WcsDiagnosticCode = {
   // 現在）。`to` のキーの一部だけを比べない形（`to="?cat=a&page=1" query-keys="cat"`）は意図どおりなので黙る
   // （docs/formal-methods-study.md §4.2）。warning。
   LinkQueryKeyIgnored: "wcs/link-query-key-ignored",
-  // @wcstack/signals と /dom エントリの同一ページ混在(リアクティブコア二重化)。
+  // `@wcstack/signals` のリアクティブコアがページに 2 つできる読み込み（service/packageLoadValidator.ts）: 2 つのエントリ
+  // （`.` と `./dom`）を、エントリごとに束ねる CDN（esm.run・jsDelivr の `+esm`・esm.sh）から、またはビルドの違うファイル
+  // （`.esm.js` と `.esm.min.js` はコアのチャンクが別）から読む。または 2 つの版を読む。片方の signal をもう片方の effect は
+  // 追わず、その間で画面が更新されなくなる（継ぎ目アプリ counter-assist — 呼び出し表示の時計が止まった）。ページ・インラインの
+  // module・ページが読むローカルの module（その中の import 先）の import を数える。error。両方のエントリを CDN に割り当てた
+  // import map は、ページが片方しか import しなくても warning（ほかのファイルの module が 2 つ目のコアを持つ — signals-shop）。
   SignalsDualEntry: "wcs/signals-dual-entry",
   // wcstack を自分で読み込むページが、あるパッケージのタグ（`<wcs-upload>`・`<wcs-upload-header>`）を書くのに、その
   // パッケージのスクリプトを読み込んでいない。要素は定義されず、束縛は待ち続け、コンソールにも何も出ない（継ぎ目アプリ
@@ -3019,7 +3042,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "4.32.0";
+var version = "4.33.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -9871,6 +9894,7 @@ function withImportedTypes(typedefs, script, location) {
 
 // src/service/stateAnalyzer.ts
 var RESERVED_STREAMS_KEYS = /* @__PURE__ */ new Set(["$stream", "$streams"]);
+var RESERVED_STREAM_KEY = "$stream";
 var RESERVED_COMMAND_TOKENS_KEY = "$commandTokens";
 var RESERVED_EVENT_TOKENS_KEY = "$eventTokens";
 var RESERVED_LIST_KEYS_KEY = "$listKeys";
@@ -10045,6 +10069,79 @@ function analyzeHandlerSources(scriptContent, key) {
 }
 function analyzeListKeyEntries(scriptContent) {
   return analyzeObjectEntries(scriptContent, RESERVED_LIST_KEYS_KEY).map((entry) => ({ key: entry.key, start: entry.start, end: entry.end }));
+}
+function analyzeStreamEntries(scriptContent) {
+  const root = locateDefaultExportObject(scriptContent);
+  if (!root) return [];
+  const declaration = parseTopLevelProperties(root.content).filter((p) => p.name === RESERVED_STREAM_KEY).at(-1);
+  if (!declaration || declaration.kind !== "data" || !declaration.value || !isObjectLiteral(declaration.value) || declaration.valueStart === void 0 || declaration.nameStart === void 0) {
+    return [];
+  }
+  if (spreadStarts(root.content).some((at2) => at2 > declaration.nameStart)) return [];
+  const inner = extractObjectContent(declaration.value);
+  const innerStart = root.start + declaration.valueStart + 1;
+  const spreads = spreadStarts(inner);
+  const entries = parseTopLevelProperties(inner);
+  const out = [];
+  entries.forEach((entry, i) => {
+    if (entry.kind !== "data" || entry.nameStart === void 0 || entry.nameEnd === void 0 || entry.value === void 0) return;
+    if (spreads.some((at2) => at2 > entry.nameStart)) return;
+    if (entries.slice(i + 1).some((later) => later.name === entry.name)) return;
+    out.push({
+      name: entry.name,
+      start: innerStart + entry.nameStart,
+      end: innerStart + entry.nameEnd,
+      keys: literalKeyNames(entry.value)
+    });
+  });
+  return out;
+}
+function literalKeyNames(value) {
+  const text3 = value.trim();
+  if (!text3.startsWith("{")) return null;
+  const scan = maskCommentsAndStrings(text3);
+  const close = matchingBrace(scan, 0);
+  if (close < 0) return null;
+  const rest = blankCommentMarks(scan.slice(close + 1)).trim();
+  if (rest !== "" && !/^(?:as|satisfies)\b/.test(rest)) return null;
+  const content = text3.slice(1, close);
+  for (const segment of topLevelSegments(blankCommentMarks(scan.slice(1, close)))) {
+    if (/^\s*\.\.\./.test(segment) || /^\s*(?:(?:get|set|async|static)\s+)?\*?\s*\[/.test(segment)) return null;
+  }
+  return withShorthands(content, parseTopLevelProperties(content)).map((p) => p.name);
+}
+function blankCommentMarks(scan) {
+  return scan.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) => " ".repeat(c.length));
+}
+function topLevelSegments(scan) {
+  const out = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i <= scan.length; i++) {
+    const ch = scan[i];
+    if (ch === "{" || ch === "[" || ch === "(") depth++;
+    else if (ch === "}" || ch === "]" || ch === ")") depth--;
+    else if (ch === "," && depth === 0 || i === scan.length) {
+      out.push(scan.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return out;
+}
+function spreadStarts(content) {
+  const scan = blankCommentMarks(maskCommentsAndStrings(content));
+  const out = [];
+  let depth = 0;
+  for (let i = 0; i < scan.length; i++) {
+    const ch = scan[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    else if (depth === 0 && ch === "." && scan.startsWith("...", i)) {
+      out.push(i);
+      i += 2;
+    }
+  }
+  return out;
 }
 function findTopLevelDeclaration(scriptContent, key) {
   const root = locateDefaultExportObject(scriptContent);
@@ -12251,6 +12348,10 @@ var BUILTIN_TAGS = {
       "noteOff",
       "allNotesOff"
     ],
+    "events": [
+      "noteOn",
+      "noteOff"
+    ],
     "commandArity": {
       "resume": 0,
       "suspend": 0,
@@ -12465,6 +12566,9 @@ var BUILTIN_TAGS = {
     "commands": [
       "sample"
     ],
+    "events": [
+      "frame"
+    ],
     "commandArity": {
       "sample": 0
     }
@@ -12488,6 +12592,9 @@ var BUILTIN_TAGS = {
       "open",
       "post",
       "close"
+    ],
+    "events": [
+      "message"
     ],
     "commandArity": {
       "open": 0,
@@ -12533,6 +12640,9 @@ var BUILTIN_TAGS = {
     "handles": [
       "streamReady"
     ],
+    "events": [
+      "ended"
+    ],
     "commandArity": {
       "start": 0,
       "stop": 0,
@@ -12567,6 +12677,10 @@ var BUILTIN_TAGS = {
       "stop",
       "pause",
       "resume"
+    ],
+    "events": [
+      "recorded",
+      "dataavailable"
     ],
     "commandArity": {
       "attachStream": 1,
@@ -12603,6 +12717,13 @@ var BUILTIN_TAGS = {
       "read",
       "startMonitor",
       "stopMonitor"
+    ],
+    "events": [
+      "text",
+      "items",
+      "copied",
+      "cut",
+      "pasted"
     ],
     "commandArity": {
       "writeText": 1,
@@ -12678,6 +12799,9 @@ var BUILTIN_TAGS = {
       "cancel",
       "flush"
     ],
+    "events": [
+      "fired"
+    ],
     "commandArity": {
       "trigger": 0,
       "cancel": 0,
@@ -12704,6 +12828,9 @@ var BUILTIN_TAGS = {
       "trigger",
       "cancel",
       "flush"
+    ],
+    "events": [
+      "fired"
     ],
     "commandArity": {
       "trigger": 0,
@@ -13050,6 +13177,15 @@ var BUILTIN_TAGS = {
       "close",
       "send"
     ],
+    "events": [
+      "message",
+      "type",
+      "channel",
+      "note",
+      "velocity",
+      "control",
+      "value"
+    ],
     "commandArity": {
       "request": 0,
       "close": 0,
@@ -13106,6 +13242,11 @@ var BUILTIN_TAGS = {
       "notify",
       "close",
       "closeAll"
+    ],
+    "events": [
+      "clicked",
+      "closed",
+      "shown"
     ],
     "commandArity": {
       "request": 0,
@@ -13324,6 +13465,10 @@ var BUILTIN_TAGS = {
       "pause",
       "resume"
     ],
+    "events": [
+      "charIndex",
+      "spokenWord"
+    ],
     "commandArity": {
       "speak": 1,
       "cancel": 0,
@@ -13358,6 +13503,9 @@ var BUILTIN_TAGS = {
       "start",
       "stop",
       "abort"
+    ],
+    "events": [
+      "result"
     ],
     "commandArity": {
       "start": 0,
@@ -13395,6 +13543,9 @@ var BUILTIN_TAGS = {
     "commands": [
       "connect",
       "close"
+    ],
+    "events": [
+      "message"
     ],
     "commandArity": {
       "connect": 0,
@@ -13632,6 +13783,9 @@ var BUILTIN_TAGS = {
       "sendMessage",
       "close"
     ],
+    "events": [
+      "message"
+    ],
     "commandArity": {
       "connect": 0,
       "sendMessage": 1,
@@ -13664,6 +13818,9 @@ var BUILTIN_TAGS = {
       "start",
       "post",
       "terminate"
+    ],
+    "events": [
+      "message"
     ],
     "commandArity": {
       "start": 0,
@@ -13808,6 +13965,10 @@ var ja = {
   eventNameCase: (property, lower2) => `"${property}:" \u306F "${property.slice(2)}" \u3068\u3044\u3046\u540D\u524D\u306E\u30A4\u30D9\u30F3\u30C8\u3092\u805E\u304D\u307E\u3059\u304C\u3001\u305D\u308C\u3092\u9001\u308B\u3082\u306E\u306F\u3042\u308A\u307E\u305B\u3093 \u2014 DOM \u306E\u30A4\u30D9\u30F3\u30C8\u540D\u306F\u5C0F\u6587\u5B57\u3067\u3059\u3002DOM \u306E\u30A4\u30D9\u30F3\u30C8\u306A\u3089 "${lower2}:" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u90E8\u54C1\u306E\u30B3\u30FC\u30EB\u30D0\u30C3\u30AF\uFF08"prop"\uFF09\u306F\u90E8\u54C1\u304C\u9001\u308B\u30A4\u30D9\u30F3\u30C8\u3067\u3001eventToken.<\u30E1\u30F3\u30D0\u30FC>: \u3067\u675F\u306D\u307E\u3059`,
   inlineImport: (specifier, guard) => `\u30A4\u30F3\u30E9\u30A4\u30F3\u306E ${guard ? "<wcs-guard-handler>" : "<wcs-state>"} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u306F blob: URL \u304B\u3089\u8A55\u4FA1\u3055\u308C\u308B\u306E\u3067\u3001"${specifier}" \u306F\u89E3\u6C7A\u3057\u307E\u305B\u3093\uFF08${guard ? "\u30AC\u30FC\u30C9\u306F" : "state \u306F"}\u8AAD\u307F\u8FBC\u307F\u306B\u5931\u6557\u3057\u307E\u3059\uFF09\u3002${guard ? "\u5B8C\u5168\u306A URL \u304B\u3001\u30DA\u30FC\u30B8\u306E import map \u304C\u4E0E\u3048\u308B\u540D\u524D\u3092 import \u3057\u3066\u304F\u3060\u3055\u3044" : '\u5B8C\u5168\u306A URL \u304B\u3001\u30DA\u30FC\u30B8\u306E import map \u304C\u4E0E\u3048\u308B\u540D\u524D\u3092 import \u3059\u308B\u304B\u3001state \u3092\u30D5\u30A1\u30A4\u30EB\u306B\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\uFF08src="./state.js"\uFF09'}`,
   keyBinding: () => `"key:" \u306F "key" \u3068\u3044\u3046\u540D\u524D\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3092\u66F8\u304F\u3060\u3051\u3067\u3001\u307B\u304B\u306B\u4F55\u3082\u3057\u307E\u305B\u3093\u3002key \u306F\u8981\u308A\u307E\u305B\u3093 \u2014 \u884C\u306F\u884C\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u7A81\u304D\u5408\u308F\u3055\u308C\u3001\u53D6\u308A\u76F4\u3057\u305F\u30C7\u30FC\u30BF\u3067\u884C\u3092\u4FDD\u3064\u306E\u306F $listKeys \u3067\u3059`,
+  streamSourceMissing: (name) => `$stream \u306E\u30A8\u30F3\u30C8\u30EA "${name}" \u306B source\uFF08\u95A2\u6570\uFF09\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F state \u3092\u53D6\u308A\u8FBC\u3080\u3068\u304D\u306B\u62D2\u3080\uFF08$stream entry "${name}" needs a source function.\uFF09\u306E\u3067\u3001\u30DA\u30FC\u30B8\u306F\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u3001\u4F55\u3082\u675F\u306D\u3089\u308C\u307E\u305B\u3093\u3002source: (args, signal) => \u2026 \u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08async iterable \u304B ReadableStream \u3092\u8FD4\u3059\uFF09`,
+  streamFoldWithoutInitial: (name) => `$stream \u306E\u30A8\u30F3\u30C8\u30EA "${name}" \u306F fold \u304C\u3042\u3063\u3066 initial \u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F state \u3092\u53D6\u308A\u8FBC\u3080\u3068\u304D\u306B\u62D2\u3080\uFF08$stream entry "${name}": fold needs an initial value.\uFF09\u306E\u3067\u3001\u30DA\u30FC\u30B8\u306F\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u3001\u4F55\u3082\u675F\u306D\u3089\u308C\u307E\u305B\u3093\u3002\u6700\u521D\u306E\u30C1\u30E3\u30F3\u30AF\u3092\u7573\u307F\u8FBC\u3080\u5024\u3092 initial \u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08initial: "" / [] / {} / 0\uFF09`,
+  htmlSinkInput: (binding, control, path) => `"${binding}" \u306F\u3001\u5229\u7528\u8005\u304C <${control}> \u306B\u6253\u3063\u305F\u6587\u5B57\uFF08\u305D\u306E value: \u304C\u540C\u3058\u30D1\u30B9\u306B\u66F8\u304D\u623B\u3057\u307E\u3059\uFF09\u3092\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u3068\u3057\u3066\u30DA\u30FC\u30B8\u306B\u5165\u308C\u307E\u3059: <b> \u306F\u592A\u5B57\u306B\u306A\u308A\u3001<img src=x onerror=\u2026> \u306F\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8D70\u3089\u305B\u3001\u6253\u3063\u305F\u3082\u306E\u3068\u306F\u9055\u3046\u3082\u306E\u304C\u8868\u793A\u3055\u308C\u307E\u3059 \u2014 \u30D5\u30A3\u30EB\u30BF\u304C\u6D88\u6BD2\u3059\u308B\u306E\u3067\u306A\u3051\u308C\u3070\u3002\u30C6\u30AD\u30B9\u30C8\u3068\u3057\u3066\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08textContent: ${path}\uFF09`,
+  eventBeforeBinding: (tag, output, attribute) => `<${tag}> \u306F ${attribute}="\u2026" \u5C5E\u6027\u304B\u3089\u81EA\u5206\u3067\u59CB\u307E\u308B\u306E\u3067\u3001state \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u8AAD\u307F\u8FBC\u307E\u308C\u3066 "eventToken.${output}:" \u3092\u675F\u306D\u308B\u3088\u308A\u524D\u306B\u63A5\u7D9A\u3057\u307E\u3059: \u6700\u521D\u306E ${output}${tag === "wcs-sse" ? "\uFF08\u30B9\u30C8\u30EA\u30FC\u30E0\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306A\u3069\uFF09" : " "}\u306F\u30C8\u30FC\u30AF\u30F3\u304C\u4ED8\u304F\u524D\u306B\u9001\u3089\u308C\u3066\u5931\u308F\u308C\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002${attribute} \u3092 state \u304B\u3089\u4E0E\u3048\u3066\u304F\u3060\u3055\u3044\uFF08${attribute}: <\u30D1\u30B9> \u2014 \u30DA\u30FC\u30B8\u3092\u675F\u306D\u3066\u304B\u3089\u59CB\u307E\u308A\u307E\u3059\uFF09\u3002\u307E\u305F\u306F\u51FA\u529B\u3092\u30D7\u30ED\u30D1\u30C6\u30A3\u3068\u3057\u3066\u3082\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08${output}: <\u30D1\u30B9> \u306F\u8981\u7D20\u306E\u5024\u3092 state \u306B\u5165\u308C\u307E\u3059\uFF09`,
   radioNameShared: (name, binding) => `\u884C\u3054\u3068\u306E\u30E9\u30B8\u30AA\u304C\u3059\u3079\u3066 name="${name}" \u306B\u306A\u308B\u306E\u3067\u3001\u30D6\u30E9\u30A6\u30B6\u306F\u5168\u90E8\u306E\u884C\u306E\u30E9\u30B8\u30AA\u3092 1 \u3064\u306E\u30B0\u30EB\u30FC\u30D7\u306B\u3057\u307E\u3059\u3002\u30DA\u30FC\u30B8\u5168\u4F53\u3067 1 \u3064\u3057\u304B\u9078\u3070\u308C\u305F\u72B6\u614B\u306B\u306A\u3089\u305A\u3001\u8868\u793A\u306F\u6700\u521D\u306E\u63CF\u753B\u304B\u3089\u884C\u3054\u3068\u306E\u5024\u3068\u98DF\u3044\u9055\u3044\u307E\u3059\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\uFF09\u3002${binding === "radio" ? "\u884C\u3054\u3068\u306B\u9055\u3046 name \u3092\u675F\u306D\u308B\uFF08attr.name: .<\u884C\u3054\u3068\u306B\u9055\u3046\u30D5\u30A3\u30FC\u30EB\u30C9>\uFF09\u304B\u3001name \u3092\u5916\u3057\u3066\u304F\u3060\u3055\u3044\uFF08radio: \u306F name \u304C\u7121\u304F\u3066\u3082\u3001\u540C\u3058\u30D1\u30B9\u306B\u675F\u306D\u305F\u30E9\u30B8\u30AA\u3092\u9078\u629E\u306B\u5408\u308F\u305B\u307E\u3059\uFF09" : "\u884C\u3054\u3068\u306B\u9055\u3046 name \u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08attr.name: .<\u884C\u3054\u3068\u306B\u9055\u3046\u30D5\u30A3\u30FC\u30EB\u30C9>\uFF09\u3002\u884C\u3092\u307E\u305F\u3044\u3067 1 \u3064\u3092\u9078\u3070\u305B\u308B\u306A\u3089\u3001\u5168\u90E8\u3092 1 \u3064\u306E\u30D1\u30B9\u306B\u675F\u306D\u307E\u3059\uFF08value: .<\u884C\u306E id>; radio: <\u30D1\u30B9>\uFF09"}`,
   numberWrittenAsString: (path, left, asNumber) => `"${path}" \u306F state \u3067\u306F\u6570\u5024\u3067\u3059\u304C\u3001value: \u304C\u66F8\u304D\u623B\u3059\u306E\u306F\u8981\u7D20\u306E\u6301\u3064\u6587\u5B57\u5217\u3067\u3059\u30025 \u3068\u5165\u529B\u3057\u305F\u5F8C\u306E state \u306F "5" \u3067\u3001"5" + 1 \u306F "51" \u306B\u306A\u308A\u307E\u3059\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\uFF09\u3002\u66F8\u304D\u623B\u3059\u3068\u304D\u306B\u6570\u5024\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${asNumber ? `valueAsNumber: ${path}\u3001\u307E\u305F\u306F` : ""}\u5DE6\u8FBA\u306E\u5165\u529B\u30D5\u30A3\u30EB\u30BF ${left}|number: ${path}\uFF08|int\u30FB|float \u3082\uFF09`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke ? `${prop}: \u306F\u53CC\u65B9\u5411\u3067 1 \u6253\u9375\u3054\u3068\u306B\u66F8\u304D\u623B\u3057\u3001\u51FA\u529B\u30D5\u30A3\u30EB\u30BF "${filters}" \u306F\u305D\u306E\u305F\u3073\u306B state \u306E\u5024\u3092\u6574\u5F62\u3057\u3066\u6B04\u3078\u66F8\u304D\u76F4\u3057\u307E\u3059\u3002\u5165\u529B\u4E2D\u306E\u6B04\u304C\u66F8\u304D\u63DB\u308F\u308A\uFF08\u30AD\u30E3\u30EC\u30C3\u30C8\u306F\u672B\u5C3E\u3078\u98DB\u3073\u3001IME \u306E\u5909\u63DB\u306F\u9014\u5207\u308C\u307E\u3059\uFF09\u3001state \u304C\u53D7\u3051\u53D6\u308B\u306E\u3082\u6B04\u306E\u6574\u5F62\u6E08\u307F\u306E\u6587\u5B57\u3067\u3059\uFF08\u51FA\u529B\u30D5\u30A3\u30EB\u30BF\u306F\u66F8\u304D\u623B\u3057\u3067\u5143\u306B\u623B\u308A\u307E\u305B\u3093\uFF09\u3002\u6574\u5F62\u3057\u305F\u6587\u5B57\u306F\u5225\u306E\u8981\u7D20\u306B\u8868\u793A\u3059\u308B\u3001\u6B04\u306E\u78BA\u5B9A\u3067\u66F8\u304D\u623B\u3057\u3066 setter \u3067\u6574\u5F62\u3059\u308B\uFF08${prop}#onchange:\uFF09\u3001\u307E\u305F\u306F\u4E00\u65B9\u5411\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}#ro: ${rhs}\uFF09` : `${prop}: \u306F\u53CC\u65B9\u5411\u3067\u3059\u304C\u3001\u51FA\u529B\u30D5\u30A3\u30EB\u30BF "${filters}" \u306F\u66F8\u304D\u623B\u3057\u3067\u5143\u306B\u623B\u308A\u307E\u305B\u3093\u3002\u8981\u7D20\u304C\u66F8\u304D\u623B\u3059\u306E\u306F\u8868\u793A\u3057\u3066\u3044\u308B\u6574\u5F62\u6E08\u307F\u306E\u5024\u3067\u3001\u6B21\u306F\u305D\u306E\u5024\u306B\u30D5\u30A3\u30EB\u30BF\u304C\u639B\u304B\u308A\u307E\u3059\u3002\u5DE6\u8FBA\u306E\u5165\u529B\u30D5\u30A3\u30EB\u30BF\u3067\u5143\u306B\u623B\u3059\uFF08${left}|<\u30D5\u30A3\u30EB\u30BF>: \u2026\uFF09\u3001\u6574\u5F62\u3057\u305F\u5024\u306F\u5225\u306E\u8981\u7D20\u306B\u8868\u793A\u3059\u308B\u3001\u307E\u305F\u306F\u4E00\u65B9\u5411\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}#ro: ${rhs}\uFF09`,
@@ -13890,13 +14051,13 @@ var ja = {
   storageSeedClobber: (path, raw) => `<wcs-storage> \u306E value \u30D0\u30A4\u30F3\u30C9\u5148 "${path}" \u304C ${shortSeed(raw)} \u3067\u30B7\u30FC\u30C9\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u8AAD\u307F\u8FBC\u307F\u306E\u305F\u3073\u306B\u521D\u671F\u66F8\u304D\u623B\u3057\u304C\u4FDD\u5B58\u5024\u3092\u4E0A\u66F8\u304D\u3057\u307E\u3059 \u2014 \u30D0\u30A4\u30F3\u30C9\u306B #init=element \u3092\u4ED8\u3051\u3066\uFF08\`value#init=element: ${path}\`\uFF09\u4FDD\u5B58\u5024\u3092\u52DD\u305F\u305B\u3001\u30B9\u30ED\u30C3\u30C8\u306F null\uFF08\u7A7A\u306E\u30AD\u30FC\u304C\u8AAD\u3080\u5024\uFF09\u3067\u30B7\u30FC\u30C9\u3057\u3066\u304F\u3060\u3055\u3044`,
   storageInitSeed: (path, raw) => `<wcs-storage> \u306E value \u30D0\u30A4\u30F3\u30C9\u5148 "${path}" \u304C ${shortSeed(raw)} \u3067\u30B7\u30FC\u30C9\u3055\u308C\u3066\u3044\u307E\u3059\u304C\u3001#init=element \u306F\u8981\u7D20\u306E\u5024\u3092\u3053\u306E\u30B9\u30ED\u30C3\u30C8\u3078\u5F15\u304D\u8FBC\u307F\u307E\u3059\u3002\u521D\u56DE\uFF08\u7A7A\u306E\u30AD\u30FC\uFF09\u306F null \u306A\u306E\u3067\u3001\u30B7\u30FC\u30C9\u306F null \u306B\u7F6E\u304D\u63DB\u308F\u308A\u307E\u3059 \u2014 null \u3067\u30B7\u30FC\u30C9\u3057\u3066\u8AAD\u3080\u5074\u3067\u65E2\u5B9A\u5024\u3092\u88DC\u3046\uFF08\`this.${path} ?? \u2026\`\uFF09\u304B\u3001null \u3092\u7121\u8996\u3059\u308B setter \u3092\u6301\u3064\u30A2\u30AF\u30BB\u30B5\u30DA\u30A2\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044`,
   storagePairClobber: (path) => `<wcs-storage> \u306E value \u3092 #init=element \u306A\u3057\u3067\u30A2\u30AF\u30BB\u30B5\u30DA\u30A2 "${path}" \u306B\u675F\u306D\u3066\u3044\u307E\u3059\u3002state \u306E\u5074\u304C\u5148\u306B\u66F8\u304F\u306E\u3067\u3001\u8AAD\u307F\u8FBC\u307F\u306E\u305F\u3073\u306B getter \u306E\u6700\u521D\u306E\u5024\u304C\u4FDD\u5B58\u5024\u306E\u4E0A\u306B\u4FDD\u5B58\u3055\u308C\u3001setter \u306F\u4FDD\u5B58\u5024\u3092\u53D7\u3051\u53D6\u308C\u307E\u305B\u3093 \u2014 #init=element \u3092\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\uFF08\`value#init=element: ${path}\`\uFF09`,
-  inputNestedWrite: (tag, input, path, example) => `<${tag}> \u306E\u5165\u529B "${input}" \u306B "${path}" \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u304C\u3001\u30DA\u30FC\u30B8\u306F\u305D\u306E\u4E0B\uFF08"${example}"\uFF09\u3078\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F "${path}" \u81EA\u8EAB\u3078\u306E\u4EE3\u5165\u3067\u3057\u304B\u5F53\u3066\u76F4\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u4E0B\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F <${tag}> \u306B\u5C4A\u304D\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30FC\u30EB\u30C9\u3092\u30D1\u30B9\u3067\u8AAD\u3093\u3067\u65B0\u3057\u3044\u5024\u3092\u8FD4\u3059 getter\uFF08\`this["${example}"]\`\u30FB\`$getAll\`\uFF09\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: \u8981\u7D20\u306E\u5024\u3082\u53D7\u3051\u53D6\u308B\u306A\u3089\u3001setter \u3092\u6DFB\u3048\u305F\u30A2\u30AF\u30BB\u30B5\u30DA\u30A2\u3092 ${input}#init=element: <getter> \u3067\u3002\u8981\u7D20\u306E\u5024\u3092\u53D7\u3051\u53D6\u3089\u306A\u3044\u306A\u3089\u3001\u4E00\u65B9\u5411\u306B ${input}#ro: <getter> \u3067\uFF08setter \u3082 #ro \u3082\u7121\u3044\u3068\u3001\u8981\u7D20\u304C\u77E5\u3089\u305B\u308B\u5024\u306E\u66F8\u304D\u623B\u3057\u304C getter \u306B\u62D2\u307E\u308C\u307E\u3059 \u2014 wcs/path-readonly\uFF09\u3002\u307E\u305F\u306F\u3001\u4E0B\u3078\u66F8\u304B\u305A\u306B "${path}" \u3092\u5DEE\u3057\u66FF\u3048\u3066\u304F\u3060\u3055\u3044`,
+  inputNestedWrite: (tag, input, path, example) => `<${tag}> \u306E\u5165\u529B "${input}" \u306B "${path}" \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u304C\u3001\u30DA\u30FC\u30B8\u306F\u305D\u306E\u4E0B\uFF08"${example}"\uFF09\u3078\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F "${path}" \u81EA\u8EAB\u3078\u306E\u4EE3\u5165\u3067\u3057\u304B\u5F53\u3066\u76F4\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u4E0B\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F <${tag}> \u306B\u5C4A\u304D\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30FC\u30EB\u30C9\u3092\u30D1\u30B9\u3067\u8AAD\u3093\u3067\u65B0\u3057\u3044\u5024\u3092\u8FD4\u3059 getter\uFF08\`this["${example}"]\`\u30FB\`$getAll\`\uFF09\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: \u8981\u7D20\u306E\u5024\u3082\u53D7\u3051\u53D6\u308B\u306A\u3089\u3001setter \u3092\u6DFB\u3048\u305F\u30A2\u30AF\u30BB\u30B5\u30DA\u30A2\u3092 ${input}#init=element: <getter> \u3067\u3002\u8981\u7D20\u306E\u5024\u3092\u53D7\u3051\u53D6\u3089\u306A\u3044\u306A\u3089\u3001\u4E00\u65B9\u5411\u306B ${input}#ro: <getter> \u3067\uFF08setter \u3082 #ro \u3082\u7121\u3044\u3068\u3001\u8981\u7D20\u304C\u77E5\u3089\u305B\u308B\u5024\u306E\u66F8\u304D\u623B\u3057\u304C getter \u306B\u62D2\u307E\u308C\u307E\u3059 \u2014 wcs/path-readonly\uFF09\u3002\u307E\u305F\u306F\u3001\u4E0B\u3078\u66F8\u304B\u305A\u306B "${path}" \u3092\u5DEE\u3057\u66FF\u3048\u308B\u304B\u3001<${tag}> \u306B\u306F\u5225\u306E\u30AD\u30FC\u3092\u675F\u306D\u3066\u3001\u6E21\u3057\u305F\u3044\u3068\u304D\u306B\u305D\u306E\u30AD\u30FC\u3078\u30B3\u30D4\u30FC\u3092\u4EE3\u5165\u3057\u3066\u304F\u3060\u3055\u3044\uFF08getter \u306F "${path}" \u306E\u4E0B\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306E\u305F\u3073\u306B\u8AAD\u307F\u76F4\u3055\u308C\u308B\u306E\u3067\u3001<wcs-storage> \u306F\u305D\u306E\u305F\u3073\u306B\u4FDD\u5B58\u3057\u307E\u3059\uFF09`,
   inputNestedWriteOneShot: (tag, input, path, example) => `<${tag}> \u306E\u5165\u529B "${input}" \u306B "${path}" \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u304C\u3001\u30DA\u30FC\u30B8\u306F\u305D\u306E\u4E0B\uFF08"${example}"\uFF09\u3078\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F "${path}" \u81EA\u8EAB\u3078\u306E\u4EE3\u5165\u3067\u3057\u304B\u5F53\u3066\u76F4\u3055\u308C\u305A\u3001<${tag}> \u306F\u8981\u6C42\u306E\u305F\u3073\u306B "${input}" \u3092 null \u306B\u623B\u3059\u306E\u3067\u3001\u6B21\u306E\u8981\u6C42\u306F "${input}" \u306A\u3057\u3067\u9001\u3089\u308C\u307E\u3059 \u2014 \u8981\u6C42\u3092\u59CB\u3081\u308B\u30CF\u30F3\u30C9\u30E9\u3067\u65B0\u3057\u3044\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3092\u4F5C\u3063\u3066\u4EE3\u5165\u3057\uFF08\`this.submitBody = { \u2026 }\`\uFF09\u3001\u305D\u308C\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044`,
   devtoolsAfterState: () => `@wcstack/devtools/auto \u306F @wcstack/state/auto \u3088\u308A\u5148\u306B\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044\uFF08\u5F8C\u304B\u3089\u3060\u3068\u3001DevTools \u306E\u30BF\u30A4\u30E0\u30E9\u30A4\u30F3\u306F\u4ED8\u3044\u305F\u6642\u70B9\u304B\u3089\u59CB\u307E\u308A\u307E\u3059\u3002\u65E2\u306B\u3042\u308B\u914D\u7DDA\u306F 4.0 \u304C\u9001\u308A\u76F4\u3057\u307E\u3059\uFF09`,
   baseHrefMissing: () => `@wcstack/router \u3092\u4F7F\u3046 SPA \u306B\u306F <head> \u5185\u306E <base href="/">\uFF08\u307E\u305F\u306F\u305D\u308C\u3092\u4F5C\u308B <head> \u306E\u540C\u671F\u30B9\u30AF\u30EA\u30D7\u30C8 \u2014 basename \u306B\u30ED\u30B1\u30FC\u30EB\u3092\u7F6E\u304F\u5F62\uFF09\u304C\u5FC5\u8981\u3067\u3059\uFF08\u7121\u3044\u3068\u30C7\u30A3\u30FC\u30D7\u30EA\u30F3\u30AF\u3067 basename \u304C\u8AA4\u5C0E\u51FA\u3055\u308C\u307E\u3059\uFF09`,
   routerOutletMisplaced: () => `\u3053\u306E <wcs-outlet> \u306F <wcs-router> \u306E\u76F4\u5F8C\u306B\u7121\u3044\u306E\u3067\u3001\u3069\u306E router \u3082\u4F7F\u3044\u307E\u305B\u3093\u3002router \u306F\u81EA\u5206\u306E\u76F4\u5F8C\u306E\u8981\u7D20\u3060\u3051\u3092 outlet \u3068\u3057\u3066\u4F7F\u3044\u3001\u305D\u3053\u306B <wcs-outlet> \u304C\u7121\u3051\u308C\u3070\u81EA\u524D\u306E outlet \u3092\u4F5C\u308A\u307E\u3059\u3002\u30EB\u30FC\u30C8\u306F router \u306E\u76F4\u5F8C\u306B\u63CF\u304B\u308C\u3001\u3053\u306E outlet \u306F\u7A7A\u306E\u307E\u307E\u3067\u3059 \u2014 <wcs-router> \u306E\u76F4\u5F8C\u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044`,
   linkQueryKeyIgnored: (toKeys, named) => `\u3053\u306E <wcs-link> \u306E to \u304C\u4ED8\u3051\u308B\u30AD\u30FC\uFF08${toKeys}\uFF09\u306F\u3001\u3069\u308C\u3082 query-keys\uFF08${named}\uFF09\u306B\u3042\u308A\u307E\u305B\u3093\u3002query-keys \u306E\u3042\u308B\u30EA\u30F3\u30AF\u306F\u540D\u6307\u3057\u305F\u30AD\u30FC\u3060\u3051\u3092\u6BD4\u3079\u308B\u306E\u3067\u3001\u30EA\u30F3\u30AF\u81EA\u8EAB\u306E\u30AF\u30A8\u30EA\u306F\u5224\u5B9A\u306B\u52B9\u304B\u305A\u3001${named} \u304C\u5408\u3048\u3070 ${toKeys} \u304C\u4F55\u3067\u3082\u73FE\u5728\u306E\u30EA\u30F3\u30AF\u306B\u306A\u308A\u307E\u3059 \u2014 \u3053\u3046\u66F8\u3044\u305F\u30BF\u30D6\u306F\u540C\u6642\u306B\u3059\u3079\u3066\u73FE\u5728\u306B\u306A\u308A\u307E\u3059\u3002\u30EA\u30F3\u30AF\u304C\u8868\u3059\u30AD\u30FC\u3092\u540D\u6307\u3057\u3066\u304F\u3060\u3055\u3044\uFF08query-keys="${toKeys}"\uFF09`,
-  signalsDualEntry: () => `@wcstack/signals \u3068 @wcstack/signals/dom \u304C\u540C\u4E00\u30DA\u30FC\u30B8\u304B\u3089 import \u3055\u308C\u3066\u3044\u307E\u3059\u3002CDN \u3067\u306F\u5404\u30A8\u30F3\u30C8\u30EA\u304C\u81EA\u5DF1\u5B8C\u7D50\u30D0\u30F3\u30C9\u30EB\u306E\u305F\u3081\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u30B3\u30A2\u304C\u4E8C\u91CD\u5316\u3057\u3001\u5883\u754C\u3067\u53CD\u5FDC\u304C\u58CA\u308C\u307E\u3059 \u2014 \u3059\u3079\u3066 /dom \u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044`,
+  signalsDualEntry: (later, earlier, versions) => versions !== null ? `"${later}" \u3068 "${earlier}" \u306F @wcstack/signals \u306E 2 \u3064\u306E\u7248\uFF08${versions[0]} \u3068 ${versions[1]}\uFF09\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u305D\u308C\u305E\u308C\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u306A\u30B3\u30A2\u3092\u6301\u3061\u307E\u3059\u3002\u7247\u65B9\u306E signal \u3092\u3082\u3046\u7247\u65B9\u306E effect \u306F\u8FFD\u308F\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u9593\u3067\u753B\u9762\u304C\u66F4\u65B0\u3055\u308C\u306A\u304F\u306A\u308A\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u30021 \u3064\u306E\u7248\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u3059\u3079\u3066\u306E\u540D\u524D\u3092 1 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 @wcstack/signals/dom \u304C\u3059\u3079\u3066\u3092\u6301\u3061\u307E\u3059` : `"${later}" \u3068 "${earlier}" \u306F @wcstack/signals \u306E 2 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u3067\u3001\u3053\u3053\u3067\u306F\u305D\u308C\u305E\u308C\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u306A\u30B3\u30A2\u3092\u6301\u3061\u307E\u3059\uFF08\u30A8\u30F3\u30C8\u30EA\u3054\u3068\u306B\u675F\u306D\u308B CDN \u2014 esm.run\u30FBjsDelivr \u306E +esm\u30FBesm.sh \u2014 \u304B\u3001\u30D3\u30EB\u30C9\u306E\u9055\u3046\u30D5\u30A1\u30A4\u30EB\uFF09\u3002\u7247\u65B9\u306E signal \u3092\u3082\u3046\u7247\u65B9\u306E effect \u306F\u8FFD\u308F\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u9593\u3067\u753B\u9762\u304C\u66F4\u65B0\u3055\u308C\u306A\u304F\u306A\u308A\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002\u3059\u3079\u3066\u306E\u540D\u524D\u3092 1 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 @wcstack/signals/dom \u304C\u3059\u3079\u3066\u3092\u6301\u3061\u307E\u3059`,
   signalsImportMapBoth: () => `\u3053\u306E import map \u306F @wcstack/signals \u3068 @wcstack/signals/dom \u306E\u4E21\u65B9\u3092\u5272\u308A\u5F53\u3066\u3066\u3044\u307E\u3059\u3002CDN \u3067\u306F\u5404\u30A8\u30F3\u30C8\u30EA\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u30B3\u30A2\u3092\u6301\u3064\u306E\u3067\u3001@wcstack/signals \u3092 import \u3059\u308B\u30E2\u30B8\u30E5\u30FC\u30EB\uFF08\u3053\u306E\u30DA\u30FC\u30B8\u306E\u3082\u306E\u3067\u3082\u3001\u8AAD\u307F\u8FBC\u3080 .js \u3067\u3082\uFF09\u304C 2 \u3064\u76EE\u306E\u30B3\u30A2\u3092\u6301\u3061\u3001\u5883\u754C\u3067\u53CD\u5FDC\u304C\u58CA\u308C\u307E\u3059\u3002@wcstack/signals/dom \u3060\u3051\u3092\u5272\u308A\u5F53\u3066\u3066\u304F\u3060\u3055\u3044\uFF08\u30B3\u30A2\u306E\u5168\u90E8\u3092 export \u3057\u307E\u3059\uFF09`,
   tagPackageMissing: (tags, pkg, url) => `${tags.map((t) => `<${t}>`).join("\u30FB")} \u306F ${pkg} \u306E\u30BF\u30B0\u3067\u3059\u304C\u3001\u3053\u306E\u30DA\u30FC\u30B8\u306F ${pkg} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u8981\u7D20\u306F\u5B9A\u7FA9\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u306F\u5F85\u3061\u7D9A\u3051\u3066\u4F55\u3082\u8D77\u304D\u305A\u3001\u30B3\u30F3\u30BD\u30FC\u30EB\u306B\u3082\u4F55\u3082\u51FA\u307E\u305B\u3093 \u2014 <script type="module" src="${url}"></script> \u3067\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044`,
   linkRouterMissing: (to, n) => `\u3053\u306E\u30DA\u30FC\u30B8\u306B\u306F <wcs-router> \u304C\u7121\u3044\u306E\u3067\u3001\u3053\u306E <wcs-link to="${to}">${n > 1 ? `\uFF08\u3068\u30DA\u30FC\u30B8\u306E\u307B\u304B\u306E ${n - 1} \u500B\uFF09` : ""}\u306F\u63A5\u7D9A\u3057\u305F\u6642\u70B9\u3067 "[@wcstack/router] wcs-link is not connected to a router." \u3092\u6295\u3052\u3001\u30EA\u30F3\u30AF\u306F\u96A0\u308C\u307E\u3059\uFF08display: none\uFF09\u3002router \u306E\u7121\u3044\u30DA\u30FC\u30B8\u3067\u306F <a href="${to}"> \u3068\u66F8\u304F\u304B\u3001<wcs-router> \u3092\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044`,
@@ -14109,6 +14270,10 @@ var en = {
   eventNameCase: (property, lower2) => `"${property}:" listens for an event named "${property.slice(2)}", which nothing dispatches \u2014 DOM event names are lower case. Write "${lower2}:" for the DOM event; a callback "prop" of a part is an event the part dispatches, bound with eventToken.<member>:`,
   inlineImport: (specifier, guard) => `An inline ${guard ? "<wcs-guard-handler>" : "<wcs-state>"} script is evaluated from a blob: URL, against which "${specifier}" does not resolve: the ${guard ? "guard" : "state"} fails to load. Import a full URL or a name the page's import map gives${guard ? "" : ', or move the state into a file (src="./state.js")'}`,
   keyBinding: () => `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and $listKeys keeps rows across refetched data`,
+  streamSourceMissing: (name) => `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => \u2026, returning an async iterable or a ReadableStream`,
+  streamFoldWithoutInitial: (name) => `$stream entry "${name}" has a fold and no initial: the runtime refuses the state when it takes it in ($stream entry "${name}": fold needs an initial value.), so the page fails to initialize and nothing on it is bound. Give the value the first chunk is folded onto: initial: "" (or [], {}, 0)`,
+  htmlSinkInput: (binding, control, path) => `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=\u2026> runs script, and what is shown is not what was typed \u2014 unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
+  eventBeforeBinding: (tag, output, attribute) => `<${tag}> starts on its own from its ${attribute}="\u2026" attribute, before the state's file has loaded and bound "eventToken.${output}:": the first ${output} events${tag === "wcs-sse" ? " (the stream's snapshot)" : ""} are dispatched before the token is attached and are lost, without a word. Give it the ${attribute} from the state (${attribute}: <path>) so it starts once the page is bound, or bind the output as a property too (${output}: <path> seeds the state from the element)`,
   radioNameShared: (name, binding) => `Every row's radios get name="${name}", so the browser makes one group of all the rows: only one radio on the whole page stays checked, and the page disagrees with the rows' values from the first render \u2014 nothing says so. ${binding === "radio" ? "Bind a name that differs per row (attr.name: .<a row field>), or drop the name: radio: keeps the radios bound to one path in step without it" : "Bind a name that differs per row (attr.name: .<a row field>) \u2014 or, for one choice over all the rows, bind them all to one path: value: .<the row's id>; radio: <path>"}`,
   numberWrittenAsString: (path, left, asNumber) => `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" \u2014 nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ""}an input filter on the left side, ${left}|number: ${path} (also |int, |float)`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke ? `${prop}: is two-way and writes back on every keystroke, and the output filter "${filters}" formats what the state holds each time: the field is rewritten while the user types \u2014 the caret jumps to the end, an IME composition is cut \u2014 and what the state receives is the field's formatted text (an output filter is not undone on the way back). Show the formatted text in another element, write back when the field is committed and format in a setter (${prop}#onchange:), or make the binding one-way: ${prop}#ro: ${rhs}` : `${prop}: is two-way, and nothing undoes the output filter "${filters}" on the way back: the element writes back the formatted value it shows, and the filter is then applied to that. Undo it with an input filter on the left side (${left}|<filter>: \u2026), show the formatted value in another element, or make the binding one-way: ${prop}#ro: ${rhs}`,
@@ -14191,13 +14356,13 @@ var en = {
   storageSeedClobber: (path, raw) => `The <wcs-storage> value-bound slot "${path}" is seeded with ${shortSeed(raw)}. The initial write-back overwrites the persisted value on every load \u2014 add #init=element to the binding (\`value#init=element: ${path}\`) so the stored value wins, and seed the slot with null (what an empty key loads as)`,
   storageInitSeed: (path, raw) => `The <wcs-storage> value-bound slot "${path}" is seeded with ${shortSeed(raw)}, but #init=element pulls the element's value into it. On a first visit (an empty key) that is null, so the seed is replaced by null \u2014 seed it with null and supply the default where you read it (\`this.${path} ?? \u2026\`), or bind an accessor pair whose setter ignores null`,
   storagePairClobber: (path) => `The <wcs-storage> value is bound to the accessor pair "${path}" without #init=element. The state's side goes first, so on every load the getter's starting value is saved over the stored one, and the setter never receives it \u2014 add #init=element (\`value#init=element: ${path}\`)`,
-  inputNestedWrite: (tag, input, path, example) => `"${path}" is bound to the input "${input}" of <${tag}>, but the page writes below it ("${example}"). A binding is re-applied only when "${path}" itself is assigned, so those writes never reach <${tag}> \u2014 bind a getter that reads the fields by path (\`this["${example}"]\`, \`$getAll\`) and returns a new value: with a setter beside it to take the element's value in as well (the accessor pair, ${input}#init=element: <getter>), or one way when the element's value is not taken in (${input}#ro: <getter> \u2014 with neither a setter nor #ro, what the element reports is written back to the getter and refused: wcs/path-readonly). Or replace "${path}" instead of writing below it`,
+  inputNestedWrite: (tag, input, path, example) => `"${path}" is bound to the input "${input}" of <${tag}>, but the page writes below it ("${example}"). A binding is re-applied only when "${path}" itself is assigned, so those writes never reach <${tag}> \u2014 bind a getter that reads the fields by path (\`this["${example}"]\`, \`$getAll\`) and returns a new value: with a setter beside it to take the element's value in as well (the accessor pair, ${input}#init=element: <getter>), or one way when the element's value is not taken in (${input}#ro: <getter> \u2014 with neither a setter nor #ro, what the element reports is written back to the getter and refused: wcs/path-readonly). Or replace "${path}" instead of writing below it, or bind a separate key to <${tag}> and assign it a copy when the value should be passed on (a getter is re-read on every write below "${path}": <wcs-storage> would store each one)`,
   inputNestedWriteOneShot: (tag, input, path, example) => `"${path}" is bound to the input "${input}" of <${tag}>, but the page writes below it ("${example}"). A binding is re-applied only when "${path}" itself is assigned, and <${tag}> resets "${input}" to null after every request, so the next request goes without it \u2014 build a new object in the handler that starts the request (\`this.submitBody = { \u2026 }\`) and bind that`,
   devtoolsAfterState: () => `Load @wcstack/devtools/auto before @wcstack/state/auto (loaded later, the DevTools timeline starts when it attaches; 4.0 sends it the wiring that is there already)`,
   baseHrefMissing: () => `An SPA using @wcstack/router needs <base href="/"> in <head>, or a synchronous <head> script that creates one \u2014 the form for a locale in the basename (without it, deep links misderive the basename)`,
   routerOutletMisplaced: () => `This <wcs-outlet> is not right after a <wcs-router>, so no router uses it: a router uses only the element right after it as its outlet, and makes an outlet of its own there when that is not a <wcs-outlet>. The routes render right after the router and this outlet stays empty \u2014 move it right after the <wcs-router>`,
   linkQueryKeyIgnored: (toKeys, named) => `None of the keys this <wcs-link>'s to sets (${toKeys}) is named in query-keys (${named}). A link with query-keys compares only the keys it names, so its own query plays no part: it is current wherever ${named} match, whatever ${toKeys} is \u2014 tabs written this way are all current at once. Name the keys the link is for (query-keys="${toKeys}")`,
-  signalsDualEntry: () => `Both @wcstack/signals and @wcstack/signals/dom are imported on this page. On a CDN each entry is a self-contained bundle, so the reactive core is duplicated and reactivity breaks at the seam \u2014 import everything from the single /dom entry`,
+  signalsDualEntry: (later, earlier, versions) => versions !== null ? `"${later}" and "${earlier}" load two versions of @wcstack/signals (${versions[0]} and ${versions[1]}), and each has its own reactive core: a signal of one is not seen by an effect of the other, so the page stops updating across them, without a word. Load one version, and import every name from one entry \u2014 @wcstack/signals/dom has all of them` : `"${later}" and "${earlier}" are two entries of @wcstack/signals that each carry their own reactive core here (a CDN that bundles each entry on its own \u2014 esm.run, jsDelivr's +esm, esm.sh \u2014 or files of two builds): a signal of one is not seen by an effect of the other, so the page stops updating across them, without a word. Import every name from one entry \u2014 @wcstack/signals/dom has all of them`,
   signalsImportMapBoth: () => `This import map maps both @wcstack/signals and @wcstack/signals/dom. On a CDN each entry carries its own reactive core, so a module that imports @wcstack/signals \u2014 this page's, or a .js file it loads \u2014 gets a second core and reactivity breaks at the seam. Map only @wcstack/signals/dom (it exports the whole core)`,
   tagPackageMissing: (tags, pkg, url) => `${tags.map((t) => `<${t}>`).join(", ")} ${tags.length === 1 ? "is a tag" : "are tags"} of ${pkg}, and this page loads no script of ${pkg}: the element is never defined, so its bindings wait and nothing happens, without a word in the console. Load it with <script type="module" src="${url}"></script>`,
   linkRouterMissing: (to, n) => `This page has no <wcs-router>, so this <wcs-link to="${to}">${n > 1 ? ` (and the ${n - 1} other${n > 2 ? "s" : ""} on the page)` : ""} throws "[@wcstack/router] wcs-link is not connected to a router." when it connects, and the link is hidden (display: none). On a page without the router write <a href="${to}">, or add the <wcs-router>`,
@@ -20322,30 +20487,6 @@ function validateDocumentEnv(html, locale2) {
       message: msgs.linkQueryKeyIgnored(link.toKeys.join(" "), link.named.join(" "))
     });
   }
-  const refs = collectSignalsRefs(scanText);
-  const dom = refs.find((r) => r.kind === "dom");
-  const bare = refs.find((r) => r.kind === "bare");
-  if (dom && bare) {
-    const later = bare.start > dom.start ? bare : dom;
-    diagnostics.push({
-      code: WcsDiagnosticCode.SignalsDualEntry,
-      start: later.start,
-      end: later.end,
-      severity: "error",
-      message: msgs.signalsDualEntry()
-    });
-  } else {
-    const both = findSignalsImportMapBoth(scanText);
-    if (both) {
-      diagnostics.push({
-        code: WcsDiagnosticCode.SignalsDualEntry,
-        start: both.start,
-        end: both.end,
-        severity: "warning",
-        message: msgs.signalsImportMapBoth()
-      });
-    }
-  }
   const structure = scanStructure(scanText);
   for (const at2 of structure.bareMustaches) {
     diagnostics.push({
@@ -20366,30 +20507,6 @@ function validateDocumentEnv(html, locale2) {
     });
   }
   return diagnostics;
-}
-function findSignalsImportMapBoth(html) {
-  const mapRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
-  let match;
-  while ((match = mapRegex.exec(html)) !== null) {
-    if (!/\btype\s*=\s*(["'])importmap\1/i.test(match[1])) continue;
-    let imports;
-    try {
-      imports = JSON.parse(match[2]).imports;
-    } catch {
-      continue;
-    }
-    if (imports === null || typeof imports !== "object") continue;
-    const core = imports["@wcstack/signals"];
-    const dom = imports["@wcstack/signals/dom"] ?? imports["@wcstack/signals/"];
-    if (typeof core !== "string" || typeof dom !== "string") continue;
-    if (core.includes("/dist/") && dom.includes("/dist/")) continue;
-    const key = '"@wcstack/signals"';
-    const at2 = match[2].indexOf(key);
-    const bodyStart = match.index + match[0].indexOf(">") + 1;
-    const start = bodyStart + (at2 === -1 ? 0 : at2 + 1);
-    return { start, end: start + key.length - 2 };
-  }
-  return null;
 }
 var SCOPED_AUTO = /@wcstack\/([a-z0-9-]+)(?:@[^/"'\s]+)?\/(?:auto\b|dist\/(?:split\/)?auto(?:\.min)?\.js\b)/;
 var BUNDLE_AUTO = /(?:^|\/)wcstack(?:@[^/"'\s]+)?\/(?:auto\b|dist\/auto\.min\.js\b)/;
@@ -20413,27 +20530,6 @@ function findWcstackAutoScripts(html) {
   }
   return out;
 }
-function collectSignalsRefs(html) {
-  const refs = [];
-  const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
-  let match;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    const src = extractSrc(match[0]);
-    const kind = src ? classifySignalsSpecifier(src.value) : null;
-    if (src && kind) {
-      refs.push({
-        kind,
-        start: match.index + src.offsetInTag,
-        end: match.index + src.offsetInTag + src.value.length
-      });
-    }
-  }
-  for (const im of collectInlineImports(html)) {
-    const kind = classifySignalsSpecifier(im.spec);
-    if (kind) refs.push({ kind, start: im.start, end: im.end });
-  }
-  return refs.sort((a, b) => a.start - b.start);
-}
 function collectInlineImports(html) {
   const out = [];
   const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
@@ -20450,10 +20546,6 @@ function collectInlineImports(html) {
     }
   }
   return out;
-}
-function classifySignalsSpecifier(spec) {
-  if (!spec.includes("@wcstack/signals")) return null;
-  return /@wcstack\/signals\/dom\b/.test(spec) ? "dom" : "bare";
 }
 function extractSrc(openTag2) {
   const srcMatch = /\bsrc\s*=\s*(["'])(.*?)\1/i.exec(openTag2);
@@ -20636,6 +20728,31 @@ function findLinksIgnoringOwnQuery(html) {
   return found;
 }
 
+// src/core/offsetToPosition.ts
+function createPositionMapper(text3) {
+  const lineStarts = [0];
+  for (let i = 0; i < text3.length; i++) {
+    const c = text3.charCodeAt(i);
+    if (c === 10) {
+      lineStarts.push(i + 1);
+    } else if (c === 13) {
+      if (text3.charCodeAt(i + 1) === 10) i++;
+      lineStarts.push(i + 1);
+    }
+  }
+  return (offset2) => {
+    const clamped = Math.max(0, Math.min(offset2, text3.length));
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = lo + hi + 1 >> 1;
+      if (lineStarts[mid] <= clamped) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo + 1, column: clamped - lineStarts[lo] + 1 };
+  };
+}
+
 // src/service/packageLoadValidator.ts
 var CORE_TAG_PACKAGES = {
   "wcs-state": "state",
@@ -20666,6 +20783,7 @@ function namedPackages(text3) {
   if (BUNDLE.test(text3)) out.push("wcstack");
   return out.flatMap((p) => p === "wcstack" ? [...BUNDLE_PACKAGES] : [p]);
 }
+var IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"'\n]*)\1/g;
 var MAX_FILES3 = 32;
 var MAX_DEPTH2 = 4;
 function validatePackageLoads(html, locale2, fileReader) {
@@ -20685,18 +20803,38 @@ function validatePackageLoads(html, locale2, fileReader) {
         patch: m[4] === void 0 ? 0 : Number(m[4])
       };
       if (newest === null || comparePins(pin, newest.pin) > 0) {
-        newest = { pin, start: ref2.start + m.index, end: ref2.start + m.index + m[0].length };
+        newest = { pin, at: siteOf(ref2.start, ref2.file, m.index, m[0].length) };
       }
     }
   }
   if (lint !== null && newest !== null && newest.pin.major === lint.major && newest.pin.minor > lint.minor) {
     out.push({
       code: WcsDiagnosticCode.LintVersionBehind,
-      start: newest.start,
-      end: newest.end,
+      ...newest.at,
       severity: "warning",
       message: msgs.lintVersionBehind(newest.pin.spec, newest.pin.version, `${newest.pin.major}.${newest.pin.minor}`, ENGINE_VERSION)
     });
+  }
+  const dual = findSignalsDualEntry(loads.imported);
+  if (dual !== null) {
+    const { later, earlier, versions } = dual;
+    out.push({
+      code: WcsDiagnosticCode.SignalsDualEntry,
+      ...siteOf(later.start, later.file, 0, later.spec.length),
+      severity: "error",
+      message: msgs.signalsDualEntry(later.spec, earlier.spec, versions)
+    });
+  } else {
+    const both = findSignalsImportMapBoth(scan);
+    if (both !== null) {
+      out.push({
+        code: WcsDiagnosticCode.SignalsDualEntry,
+        start: both.start,
+        end: both.end,
+        severity: "warning",
+        message: msgs.signalsImportMapBoth()
+      });
+    }
   }
   if (!loads.own || loads.unclear) return out;
   const autoloader = loads.autoloader;
@@ -20752,6 +20890,95 @@ function findLinksWithoutRouter(scan) {
 function comparePins(a, b) {
   return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
+function siteOf(start, file, offset2, length) {
+  if (file === void 0) return { start: start + offset2, end: start + offset2 + length };
+  const position = createPositionMapper(file.text);
+  const from = file.start + offset2;
+  return {
+    start,
+    end: file.anchorEnd,
+    origin: { path: file.path, start: from, end: from + length, startPosition: position(from), endPosition: position(from + length) }
+  };
+}
+var SIGNALS_URL = /@wcstack\/signals(?![\w-])(?:@([^/?#"'`\s]+))?(\/[^?#"'`\s]*)?/;
+var REPO_SIGNALS = /\/packages\/signals\/dist\/([^?#"'`\s]*)/;
+var BUNDLING_HOST = /^(?:https?:)?\/\/(?:esm\.run|esm\.sh)\//i;
+var JSDELIVR_NPM = /^(?:https?:)?\/\/cdn\.jsdelivr\.net\/npm\//i;
+function signalsDistFile(name) {
+  const m = /^(?:(index|dom)|core-[\w-]+)\.esm(\.min)?\.js$/.exec(name);
+  if (m === null) return null;
+  return { entry: m[1] === void 0 ? null : m[1] === "index" ? "." : "dom", build: m[2] === void 0 ? "esm" : "min" };
+}
+function signalsLoadOf(target) {
+  if (target === void 0 || !(isUrl(target) || isRelative(target))) return null;
+  const repo = REPO_SIGNALS.exec(target);
+  if (repo !== null) {
+    const file2 = signalsDistFile(repo[1]);
+    return file2 === null ? null : { entry: file2.entry, version: null, bundled: false, build: { dir: `${target.slice(0, repo.index)}/packages/signals/dist/`, kind: file2.build } };
+  }
+  const m = SIGNALS_URL.exec(target);
+  if (m === null) return null;
+  const version3 = m[1] ?? null;
+  const rest = m[2] ?? "";
+  const path = target.replace(/[?#].*$/, "");
+  if (BUNDLING_HOST.test(target) || JSDELIVR_NPM.test(target) && path.endsWith("/+esm")) {
+    const sub = rest.replace(/\/\+esm$/, "").replace(/\/$/, "");
+    const file2 = sub.startsWith("/dist/") ? signalsDistFile(sub.slice("/dist/".length)) : null;
+    const entry = sub === "" ? "." : sub === "/dom" ? "dom" : file2?.entry ?? null;
+    return { entry, version: version3, bundled: true, build: null };
+  }
+  const file = rest.startsWith("/dist/") ? signalsDistFile(rest.slice("/dist/".length)) : null;
+  if (file !== null) {
+    return { entry: file.entry, version: version3, bundled: false, build: { dir: `${target.slice(0, m.index + m[0].length - rest.length)}/dist/`, kind: file.build } };
+  }
+  return { entry: rest === "" ? "." : rest === "/dom" ? "dom" : null, version: version3, bundled: false, build: null };
+}
+function twoCores(a, b) {
+  if (a.version !== null && b.version !== null && a.version !== b.version) return "versions";
+  if (a.entry === null || b.entry === null || a.entry === b.entry) return null;
+  if (a.bundled || b.bundled) return "entries";
+  if (a.build === null || b.build === null) return null;
+  if (a.build.dir === b.build.dir) return a.build.kind !== b.build.kind ? "entries" : null;
+  return isUrl(a.build.dir) && isUrl(b.build.dir) ? "entries" : null;
+}
+function findSignalsDualEntry(imported) {
+  const seen2 = [];
+  for (const at2 of imported) {
+    const load = signalsLoadOf(at2.target);
+    if (load === null) continue;
+    for (const before of seen2) {
+      const why = twoCores(before.load, load);
+      if (why === null) continue;
+      return { later: at2, earlier: before.at, versions: why === "versions" ? [load.version, before.load.version] : null };
+    }
+    seen2.push({ load, at: at2 });
+  }
+  return null;
+}
+function findSignalsImportMapBoth(html) {
+  const mapRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
+  let match;
+  while ((match = mapRegex.exec(html)) !== null) {
+    if (!/\btype\s*=\s*(["'])importmap\1/i.test(match[1])) continue;
+    let imports;
+    try {
+      imports = JSON.parse(match[2]).imports;
+    } catch {
+      continue;
+    }
+    if (imports === null || typeof imports !== "object") continue;
+    const core = imports["@wcstack/signals"];
+    const dom = imports["@wcstack/signals/dom"] ?? imports["@wcstack/signals/"];
+    if (typeof core !== "string" || typeof dom !== "string") continue;
+    if (core.includes("/dist/") && dom.includes("/dist/")) continue;
+    const key = '"@wcstack/signals"';
+    const at2 = match[2].indexOf(key);
+    const bodyStart = match.index + match[0].indexOf(">") + 1;
+    const start = bodyStart + (at2 === -1 ? 0 : at2 + 1);
+    return { start, end: start + key.length - 2 };
+  }
+  return null;
+}
 function parseVersion(version3) {
   const m = /^(\d+)\.(\d+)/.exec(version3);
   return m === null ? null : { major: Number(m[1]), minor: Number(m[2]) };
@@ -20794,14 +21021,16 @@ function autoloaderModules(scan, imports) {
   const out = [];
   for (const [key, value] of imports) {
     if (!key.startsWith("@components/") || isUrl(value)) continue;
+    const at2 = scan.indexOf(JSON.stringify(key));
+    const anchor = at2 === -1 ? { start: 0, end: 0 } : { start: at2 + 1, end: at2 + 1 + key.length };
     const body = key.slice("@components/".length);
     if (!body.endsWith("/")) {
-      if (!body.startsWith("wcs-")) out.push(pagePath2(value));
+      if (!body.startsWith("wcs-")) out.push({ path: pagePath2(value), ...anchor });
       continue;
     }
     const prefix = body.slice(0, -1).replace(/\|[^/]*$/, "").replace(/\//g, "-");
     for (const tag of tags) {
-      if (prefix !== "" && tag.startsWith(`${prefix}-`)) out.push(pagePath2(`${value}${tag.slice(prefix.length + 1)}.js`));
+      if (prefix !== "" && tag.startsWith(`${prefix}-`)) out.push({ path: pagePath2(`${value}${tag.slice(prefix.length + 1)}.js`), ...anchor });
     }
   }
   return out;
@@ -20815,7 +21044,8 @@ function collectPageLoads(scan, fileReader) {
     autoloader: false,
     imports: /* @__PURE__ */ new Map(),
     mapKeys: [],
-    references: []
+    references: [],
+    imported: []
   };
   const name = (text3, own3) => {
     const pkgs = namedPackages(text3);
@@ -20823,7 +21053,7 @@ function collectPageLoads(scan, fileReader) {
     if (own3 && pkgs.length > 0) loads.own = true;
   };
   const locals = [];
-  const specifiers = [];
+  const written = [];
   const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
   let match;
   while ((match = scriptRegex.exec(scan)) !== null) {
@@ -20834,8 +21064,9 @@ function collectPageLoads(scan, fileReader) {
     if (src !== null) {
       const start = match.index + src.offsetInTag;
       loads.references.push({ text: src.value, start });
+      written.push({ spec: src.value, start, inline: false });
       name(src.value, true);
-      if (namedPackages(src.value).length === 0 && !isUrl(src.value)) locals.push(pagePath2(src.value));
+      if (namedPackages(src.value).length === 0 && !isUrl(src.value)) locals.push({ path: pagePath2(src.value), start, end: start + src.value.length });
       continue;
     }
     if (type === "importmap") {
@@ -20845,11 +21076,11 @@ function collectPageLoads(scan, fileReader) {
     if (type !== "" && type !== "module" && !/^(?:text|application)\/(?:x-)?(?:javascript|ecmascript)$/.test(type)) continue;
     const body = blankJsComments(match[2]);
     name(body, false);
-    for (const im of body.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"'\n]*)\1/g)) {
+    for (const im of body.matchAll(IMPORT_SPECIFIER)) {
       const start = bodyStart + im.index + im[0].indexOf(im[1]) + 1;
       loads.references.push({ text: im[2], start });
+      written.push({ spec: im[2], start, inline: true });
       name(im[2], true);
-      specifiers.push(im[2]);
     }
   }
   for (const m of scan.matchAll(/<link\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
@@ -20857,11 +21088,12 @@ function collectPageLoads(scan, fileReader) {
     const href = attrValue(m[1], "href");
     if (href !== null) name(href, false);
   }
-  for (const spec of specifiers) {
-    if (namedPackages(spec).length > 0) continue;
-    const target = resolveSpecifier(spec, loads.imports);
+  for (const w of written) {
+    const target = w.inline ? resolveSpecifier(w.spec, loads.imports) : w.spec;
+    loads.imported.push({ spec: w.spec, target, start: w.start, end: w.start + w.spec.length });
+    if (!w.inline || namedPackages(w.spec).length > 0) continue;
     if (target === void 0 || namedPackages(target).length > 0 || isUrl(target)) continue;
-    if (isRelative(target)) locals.push(pagePath2(target));
+    if (isRelative(target)) locals.push({ path: pagePath2(target), start: w.start, end: w.start + w.spec.length });
   }
   loads.autoloader = loads.pkgs.has("autoloader") || /<wcs-autoloader\b/i.test(scan);
   if (loads.autoloader) locals.push(...autoloaderModules(scan, loads.imports));
@@ -20910,9 +21142,9 @@ function readLocalModules(entries, fileReader, loads) {
     return;
   }
   const seen2 = /* @__PURE__ */ new Set();
-  const queue = entries.map((spec) => ({ spec, from: "", depth: 0 }));
+  const queue = entries.map((entry) => ({ spec: entry.path, from: "", depth: 0, start: entry.start, end: entry.end }));
   while (queue.length > 0) {
-    const { spec, from, depth } = queue.shift();
+    const { spec, from, depth, start, end } = queue.shift();
     const path = joinModulePath(from, spec);
     if (seen2.has(path)) continue;
     if (seen2.size >= MAX_FILES3 || depth > MAX_DEPTH2) {
@@ -20927,13 +21159,24 @@ function readLocalModules(entries, fileReader, loads) {
     }
     for (const p of namedPackages(text3)) loads.pkgs.add(p);
     for (const m of text3.matchAll(/["'`](wcs-[a-z0-9-]+)["'`]/g)) loads.definedTags.add(m[1]);
-    for (const im of text3.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"'\n]*)\1/g)) {
+    for (const im of text3.matchAll(IMPORT_SPECIFIER)) {
       if (namedPackages(im[2]).length > 0) continue;
       const target = resolveSpecifier(im[2], loads.imports);
       if (target === void 0 || namedPackages(target).length > 0 || isUrl(target) || !isRelative(target)) continue;
-      queue.push({ spec: target, from: isRelative(im[2]) ? path : "", depth: depth + 1 });
+      queue.push({ spec: target, from: isRelative(im[2]) ? path : "", depth: depth + 1, start, end });
+    }
+    for (const im of blankJsComments(text3).matchAll(IMPORT_SPECIFIER)) {
+      const at2 = im.index + im[0].indexOf(im[1]) + 1;
+      const file = { path, text: text3, start: at2, end: at2 + im[2].length, anchorEnd: end };
+      loads.imported.push({ spec: im[2], target: moduleTarget(im[2], path, loads.imports), start, end, file });
+      loads.references.push({ text: im[2], start, file });
     }
   }
+}
+function moduleTarget(spec, from, imports) {
+  if (!spec.startsWith("./") && !spec.startsWith("../")) return resolveSpecifier(spec, imports);
+  const path = joinModulePath(from, spec);
+  return path === void 0 ? void 0 : pagePath2(path);
 }
 
 // src/service/watchDeclarationValidator.ts
@@ -22572,6 +22815,138 @@ function validateCollectionMutations(html, stateTagName = "wcs-state", locale2) 
   return out;
 }
 
+// src/service/streamDeclarationValidator.ts
+function validateStreamDeclarations(html, stateTagName = "wcs-state", locale2) {
+  if (!html.includes("$stream")) return [];
+  const msgs = getMessages(locale2);
+  const out = [];
+  for (const element2 of parseWcsStateElements(html, stateTagName)) {
+    if (element2.bindComponent || element2.mountPath !== null) continue;
+    for (const block of element2.scriptBlocks) {
+      if (!block.content.includes("$stream")) continue;
+      for (const entry of analyzeStreamEntries(block.content)) {
+        if (entry.keys === null) continue;
+        const message = !entry.keys.includes("source") ? msgs.streamSourceMissing(entry.name) : entry.keys.includes("fold") && !entry.keys.includes("initial") ? msgs.streamFoldWithoutInitial(entry.name) : null;
+        if (message === null) continue;
+        out.push({
+          code: WcsDiagnosticCode.StreamDeclaration,
+          start: block.contentStart + entry.start,
+          end: block.contentStart + entry.end,
+          message,
+          severity: "error"
+        });
+      }
+    }
+  }
+  return out;
+}
+
+// src/service/htmlSinkInputValidator.ts
+var HTML_SINKS = /* @__PURE__ */ new Set(["html", "innerHTML", "outerHTML", "srcdoc"]);
+function validateHtmlSinkInputs(html, bindAttribute = "data-wcs", locale2) {
+  const attrs = findAllBindAttributes(html, bindAttribute);
+  if (!attrs.some((attr) => attr.tagName === "input" || attr.tagName === "textarea" || attr.tagName === "select")) return [];
+  const written = /* @__PURE__ */ new Map();
+  for (const attr of attrs) {
+    const tag = attr.tagName;
+    if (tag !== "input" && tag !== "textarea" && tag !== "select") continue;
+    if (tag === "input") {
+      const type = (attr.inputType ?? "text").toLowerCase();
+      if (NOT_ENTERED.has(type) || NOT_TYPED.has(type) || type === "number") continue;
+    }
+    for (const binding of splitBindingExpressions(attr.value)) {
+      const p = parseBindingExpression(binding);
+      if (p.path === null || propertyName(p.property) !== "value" || !writesBack(attr, "value", p.property)) continue;
+      const path = expandRowPath2(p.path.trim(), html, attr.valueStart, bindAttribute);
+      if (path !== null && !written.has(path)) written.set(path, tag);
+    }
+  }
+  if (written.size === 0) return [];
+  const msgs = getMessages(locale2);
+  const out = [];
+  for (const attr of attrs) {
+    let pos = 0;
+    for (const binding of splitBindingExpressions(attr.value)) {
+      const bindingStart = attr.valueStart + pos;
+      pos += binding.length + 1;
+      const p = parseBindingExpression(binding);
+      if (p.path === null || !HTML_SINKS.has(propertyName(p.property))) continue;
+      const path = p.path.trim();
+      const statePath = expandRowPath2(path, html, attr.valueStart, bindAttribute);
+      const control = statePath === null ? void 0 : written.get(statePath);
+      if (control === void 0) continue;
+      const colon = indexOfOutsideQuotes2(binding, ":");
+      const pathStart = bindingStart + binding.indexOf(path, colon + 1);
+      out.push({
+        code: WcsDiagnosticCode.HtmlSinkInput,
+        start: pathStart,
+        end: pathStart + path.length,
+        message: msgs.htmlSinkInput(`${binding.slice(0, colon).trim()}: ${binding.slice(colon + 1).trim()}`, control, path),
+        severity: "warning",
+        statePath
+      });
+    }
+  }
+  return out;
+}
+
+// src/service/eventBeforeBindingValidator.ts
+var STARTED_BY = {
+  "wcs-sse": "url",
+  "wcs-ws": "url",
+  "wcs-broadcast": "name"
+};
+function validateEventsBeforeBinding(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2) {
+  if (!/<wcs-(?:sse|ws|broadcast)\b/i.test(html) || !html.toLowerCase().includes(`<${stateTagName.toLowerCase()}`)) return [];
+  const msgs = getMessages(locale2);
+  const out = [];
+  let insideTemplate = null;
+  for (const region of findStartTagRegions(html)) {
+    const attribute = STARTED_BY[region.tagName];
+    if (attribute === void 0) continue;
+    const events = BUILTIN_TAGS[region.tagName]?.events ?? [];
+    if (events.length === 0) continue;
+    const attributes = writtenAttributes(html, region.start, region.end);
+    const bind = attributes.find((a) => a.name === bindAttribute.toLowerCase());
+    if (bind === void 0 || bind.value === null || !bind.value.includes("eventToken.")) continue;
+    if (attributes.some((a) => a.name === "manual")) continue;
+    const literal2 = attributes.find((a) => a.name === attribute);
+    if (literal2 === void 0 || literal2.value === null || literal2.value.trim() === "") continue;
+    const eq3 = /=\s*["']?/.exec(html.slice(bind.start, bind.end));
+    const valueStart = bind.start + eq3.index + eq3[0].length;
+    const bindings = [];
+    let pos = 0;
+    for (const binding of splitBindingExpressions(bind.value)) {
+      const p = parseBindingExpression(binding);
+      const property = p.property.trim();
+      const leading = binding.length - binding.trimStart().length;
+      bindings.push({ name: propertyName(property), start: valueStart + pos + leading, property });
+      pos += binding.length + 1;
+    }
+    const names2 = new Set(bindings.map((b) => b.name));
+    if (names2.has(attribute) || names2.has(`attr.${attribute}`)) continue;
+    if (bindings.some((b) => b.property === "...")) continue;
+    const token = bindings.find((b) => {
+      if (!b.name.startsWith("eventToken.")) return false;
+      const output2 = b.name.slice("eventToken.".length);
+      return events.includes(output2) && !names2.has(output2);
+    });
+    if (token === void 0) continue;
+    if ((insideTemplate ??= createTemplateTester(html))(region.start)) continue;
+    const output = token.name.slice("eventToken.".length);
+    out.push({
+      code: WcsDiagnosticCode.EventBeforeBinding,
+      start: token.start,
+      end: token.start + token.property.length,
+      message: msgs.eventBeforeBinding(region.tagName, output, attribute),
+      severity: "warning",
+      tag: region.tagName,
+      member: output
+    });
+  }
+  return out;
+}
+
 // src/service/moduleTopReadValidator.ts
 var GUARD_TAG2 = "wcs-guard-handler";
 var STORAGES = /* @__PURE__ */ new Set(["localStorage", "sessionStorage"]);
@@ -22835,31 +23210,6 @@ function sameContent(a, b, fileReader) {
   const twins = (p) => [p, p.replace(/\.(m?)js$/, ".$1ts"), p.replace(/\.(m?)ts$/, ".$1js")];
   const texts = new Set(twins(a).map((p) => fileReader(p)).filter((t) => t !== void 0 && t !== ""));
   return texts.size > 0 && twins(b).some((p) => texts.has(fileReader(p) ?? "\0"));
-}
-
-// src/core/offsetToPosition.ts
-function createPositionMapper(text3) {
-  const lineStarts = [0];
-  for (let i = 0; i < text3.length; i++) {
-    const c = text3.charCodeAt(i);
-    if (c === 10) {
-      lineStarts.push(i + 1);
-    } else if (c === 13) {
-      if (text3.charCodeAt(i + 1) === 10) i++;
-      lineStarts.push(i + 1);
-    }
-  }
-  return (offset2) => {
-    const clamped = Math.max(0, Math.min(offset2, text3.length));
-    let lo = 0;
-    let hi = lineStarts.length - 1;
-    while (lo < hi) {
-      const mid = lo + hi + 1 >> 1;
-      if (lineStarts[mid] <= clamped) lo = mid;
-      else hi = mid - 1;
-    }
-    return { line: lo + 1, column: clamped - lineStarts[lo] + 1 };
-  };
 }
 
 // src/core/externalState.ts
@@ -23254,6 +23604,8 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateBindingHosts(text3, bindAttribute, stateTagName, locale2));
   out.push(...validateIoAttributes(text3, bindAttribute, locale2));
   out.push(...validateCommandArguments(text3, bindAttribute, locale2));
+  out.push(...validateHtmlSinkInputs(text3, bindAttribute, locale2));
+  out.push(...validateEventsBeforeBinding(text3, bindAttribute, stateTagName, locale2));
   if (env !== null) {
     out.push(...validateDocumentEnv(env, locale2));
     out.push(...validatePackageLoads(env, locale2, fileReader));
@@ -23271,6 +23623,7 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateCollectionMutations(text3, stateTagName, locale2));
   out.push(...validateModuleTopReads(text3, stateTagName, locale2));
   out.push(...validateWatchDeclarations(text3, stateTagName, locale2, fileReader, bindAttribute, applicationSchema));
+  out.push(...validateStreamDeclarations(text3, stateTagName, locale2));
   out.push(...validateScanDeclarations(text3, stateTagName, locale2));
   out.push(...validateRecursion(text3, stateTagName, locale2));
   out.push(...validateConfigDeclarations(text3, stateTagName, locale2));

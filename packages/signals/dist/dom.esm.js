@@ -1,5 +1,5 @@
-import { h as innerEffect, o as onCleanup, b as bindNode, j as reportError, k as isDev, l as hasOwner, w as warnDev, d as signal, a as createRoot } from './core-kpchrA83.esm.js';
-export { D as DisposedError, c as computed, e as effect, f as flushSync, i as isDisposedError, n as nodeSource, r as resource, s as selector, g as streamResource } from './core-kpchrA83.esm.js';
+import { h as innerEffect, o as onCleanup, b as bindNode, j as reportError, k as isDev, l as hasOwner, w as warnDev, d as signal, a as createRoot } from './core-BFzEqzXL.esm.js';
+export { D as DisposedError, c as computed, e as effect, f as flushSync, i as isDisposedError, n as nodeSource, r as resource, s as selector, g as streamResource } from './core-BFzEqzXL.esm.js';
 
 // Fine-grained hyperscript (v1 design notes). The "step before JSX" (docs §4-1).
 //
