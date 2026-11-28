@@ -2202,11 +2202,10 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
   - 検証: 1 回目は npm 45/49（view-transition・wcstack・websocket・worker がまだ見えなかった）・SRI 40/44・固定 URL 7/8、2 回目で npm 49/49・`latest` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 24/24・固定 URL 8/8。
 - **公開後の作業**:
   - PR #792（merge commit 908b57db2）: サイズの基準値を 4.33.0 の dist で取り直し、#786 の slack（diagnostics 768 B・list-keys 192 B）を外した。diagnostics 14,794 → 15,965 B、list-keys 959 → 1,159 B、temporal 3,928 → 4,018 B、`index.esm.js` 61,956 → 63,321 B、`auto.min.js` 58,553 → 59,880 B。`core.min.js` は 20,476 B のまま（残り 4 B）。CLAUDE.md・AGENTS.md は数と版を置き換えた。拡張は 2.26.0。
-  - 拡張 2.26.0: chore/after-4.33.0（908b57db2 と同じ中身）で `npm run package`（その後 vscode-wcs のテスト 1,902 件）。890 ファイル、5,081,764 B、SHA-256 `ad82060e625b146f151af48aec34b866a335b763ed8f758af23b7aac30a84ae2`。公開は著者（公開後に Marketplace の vsix と SHA を比べ、注釈付きタグ `vscode-wcs-v2.26.0` を 908b57db2 に）。
+  - 拡張 2.26.0: chore/after-4.33.0（908b57db2 と同じ中身）で `npm run package`（その後 vscode-wcs のテスト 1,902 件）。890 ファイル、5,081,764 B、SHA-256 `ad82060e625b146f151af48aec34b866a335b763ed8f758af23b7aac30a84ae2`。著者が 2026-11-29 に公開した。Marketplace の vsix（`…/wcstack-intellisense/2.26.0/vspackage`）の SHA-256 が手元のものと一致し、注釈付きタグ `vscode-wcs-v2.26.0` を 908b57db2 に付けた。
   - wcstack-skill: PR #83（merge commit d578d80）と注釈付きタグ `v4.33.0`。足場の行を版で固定（F1）、自分で始まる要素は state より先に動く（`url` / `name` は state から）、signals は 1 つの入口を 1 つの URL で、`null` で始める保存の一覧は getter で、束ねる前の時間（早く選んだファイルは失われる）、`$stream` の `args` → `null` と新しい診断、`$listKeys` は getter を名指さない、versions に 4.32 以下の行。刻印と固定 28 か所。
   - LP（wcstack.github.io 221c5d5・1d1fabb）: リリースの表示、v4.33.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-txeG6aNG…`。約 88 KB — 90,011 B ＝ 87.9 KB を四捨五入。1 度 87 と書いて直した。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、llms。ローカル 7/7。
 - **残り**:
-  - 拡張 2.26.0 の公開（著者）→ SHA の比較とタグ。
-  - counter-assist を examples に取り込む。この機械のプラグイン（wcstack-app）を 4.33.0 に上げるかは著者に問う。
+  - counter-assist を examples に取り込む（著者「取り込みを進めて」）。この機械のプラグイン（wcstack-app）は著者の求めで 4.33.0 に上げた（d578d80）。
   - 作業ツリーの残骸 3 つ（.claude/worktrees/agent-a5ef…・../wcstack-lint-ca・../wcstack-docs-ca）の削除は著者に。`verify.mjs` に signals の `npm run size` を足すかも著者に。
   - core の残りは 4 B。次は 4 巡目の 4 本目（木と図）。
