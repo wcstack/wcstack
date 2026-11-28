@@ -1,0 +1,2 @@
+# npm run make-csv writes its files here (up to about 120 MB each)
+data/

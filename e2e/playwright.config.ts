@@ -62,9 +62,13 @@ export default defineConfig({
     // leave dialog on a link and on Back, the lightbox's focus, the debounced search, the event streams not
     // leaking over three visits, and the theme in a second tab (street-reports).
     // And the router's leaveHold: a held Back is the browser's NavigateEvent, cancelled or not (router-leave-hold).
+    // And the counter-assist seam app: an answer streamed in as Markdown, stopped (args returning null) and cut by a
+    // new question, hostile HTML through the sanitizer, the CSP and Trusted Types, the conversation over a reload, a
+    // Shift_JIS file read in a worker and its 中止, and the call display following the control page over SSE,
+    // reconnecting after the server drops the streams (counter-assist).
     {
       name: "firefox",
-      testMatch: /(prod-booking|router-fragment-links|city-library|audio-gesture|signals-delegate|io-move-row|ekiden-entry|fetch-infinite-scroll|town-archive|router-encoded-paths|io-screen-sensors|stamp-rally|sse-unload|lending-desk|garden-plots|street-reports|router-leave-hold)\.spec\.ts/,
+      testMatch: /(prod-booking|router-fragment-links|city-library|audio-gesture|signals-delegate|io-move-row|ekiden-entry|fetch-infinite-scroll|town-archive|router-encoded-paths|io-screen-sensors|stamp-rally|sse-unload|lending-desk|garden-plots|street-reports|router-leave-hold|counter-assist)\.spec\.ts/,
       grep: /@browsers/,
       use: { ...devices["Desktop Firefox"] },
     },

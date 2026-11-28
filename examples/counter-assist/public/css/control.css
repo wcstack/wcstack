@@ -1,0 +1,12 @@
+.app-header .conn { margin-left: auto; background: #fff; color: var(--green-dark); padding: 0.2rem 0.8rem; border-radius: 4px; }
+.app-header .conn.down { background: #ffd54a; color: #000; }
+.control { display: grid; grid-template-columns: 260px 1fr 280px; gap: 1rem; align-items: start; }
+.counters-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.counter-card h3 { margin: 0 0 0.3rem; }
+.counter-card .now strong { font-size: 2rem; color: var(--green-dark); }
+.counter-card .call { width: 100%; padding: 0.7rem; font-size: 1.05rem; }
+.rename { display: flex; gap: 0.3rem; margin-top: 0.6rem; }
+.rename input { font: inherit; width: 8rem; padding: 0.2rem 0.4rem; }
+.rename button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+.take button { width: 100%; padding: 0.8rem; font-size: 1.1rem; }
+.recent ol { padding-left: 1.2rem; }
