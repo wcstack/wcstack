@@ -6,9 +6,12 @@
 //               attribute for tooling and markup authoring. Appliers write the property, never that
 //               attribute; reflecting it is the element's job (SPEC-extensions § Applier profile A1, P3).
 //   commands:   invocable methods — declarative metadata; binding cores call the method by name.
+//               Optional `requires` names the declared members (properties or inputs) whose value
+//               must be truthy for the command to be carried out — for tooling and diagnostics;
+//               it defines no applier behavior (SPEC-extensions § The `requires` hint, 0.11).
 //
-// Cores interpret `properties`; `inputs` / `commands` and the `attribute` / `async` hints are
-// descriptive metadata (tooling, codegen, remote proxying).
+// Cores interpret `properties`; `inputs` / `commands` and the `attribute` / `async` / `requires`
+// hints are descriptive metadata (tooling, codegen, remote proxying).
 //
 // SINGLE SOURCE OF TRUTH: edit only this file (/protocol/wc-bindable.ts), then run
 // `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
@@ -45,6 +48,15 @@ export interface IWcBindableInput {
 export interface IWcBindableCommand {
   readonly name: string;
   readonly async?: boolean;
+  /**
+   * The declared members — entries of `properties` or of `inputs` — whose current value must be
+   * truthy for the command to be carried out (wc-bindable 0.11, SPEC-extensions § The `requires`
+   * hint). A declaration for tooling, documentation and diagnostics: the element still settles a
+   * call made anyway as it documents, and an applier must not skip or drop a call because of it.
+   * Do not list a member whose legitimate values include a falsy one (`0`, `""`, `false`), and
+   * keep an input listed here readable.
+   */
+  readonly requires?: readonly string[];
 }
 
 export interface IWcBindable {

@@ -187,7 +187,9 @@ wcstack-app スキルは別リポジトリ（wcstack/wcstack-skill）なので�
 upstream への提出済み: [wc-bindable-protocol#22](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/22)
 （2026-08-01・英文）。`@wc-bindable` 0.9.0 で出荷された: `bind()` が `syncOn: "define"` を受け（配列で `"connect"` と
 組み合わせられる）、上流はこれを opt-in ではなく 17 個の adapter すべての既定にした。`bind()` 自体の既定は `"call"` のまま。
-0.10.0 は core も adapter も変えていない。
+0.10.0 は core も adapter も変えていない。0.11.0 は、React・Preact・Vue の adapter に `onUpdate`（更新のたびに呼ばれる）を足し、
+React と Preact の hook が束縛した要素を返すようにした（wcstack の提案 [wc-bindable-protocol#42](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/42)。
+[組み込み手順](../framework-adapter-integration.ja.md) の §2 と §5）。
 
 ### Phase A4: イベント名の代替経路 — 実施済み（2026-08-01）
 

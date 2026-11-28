@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Added
+
+- **The wc-bindable declaration types know the `requires` hint of wc-bindable-protocol 0.11.0.** `IWcBindableCommand.requires?: readonly string[]` names the declared members — `properties` or `inputs` — whose value must be truthy for the command to be carried out. It is a declaration for tooling, documentation and diagnostics ([wc-bindable-protocol#43](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/43), proposed from wcstack). No wcstack element declares it yet, and `@wcstack/state` makes a command's call whatever it names.
+
+### Repository
+
+- Follows wc-bindable-protocol 0.11.0. The canonical declaration reader (`/protocol/wc-bindable-reader.ts`) checks the type of `requires` as the protocol's core does. [docs/framework-adapter-integration.md](./docs/framework-adapter-integration.md) describes what the 0.11 adapters added from wcstack's proposal ([wc-bindable-protocol#42](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/42)): `onUpdate`, called for every update, and the element the React hook returns. The React and Vue examples take `@wc-bindable/*` 0.11.
+
 ## [4.33.0] — 2026-11-29
 
 From the counter-assist seam app — the fourth round's third, data that streams in: an assistant's answer folded token by token, a CSV read in a worker, a call display on one SSE stream all day — decided on 2026-11-28, all as recommended ([docs/v4-direction-2026-10.md](./docs/v4-direction-2026-10.md) §5.29). A `$stream` whose `args` returns `null` is stopped and keeps what it folded; the runtime and the lint say what a stream, an event dispatched before the binding and a `$listKeys` getter did without a word; signals' resources restart on `args` only, and a second reactive core says so; `defineState` knows `$stream`. `core.min.js` stays 20,476 B.

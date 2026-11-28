@@ -9,8 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@wc-bindable/react": "^0.10.0",
-    "@wc-bindable/vue": "^0.10.0",
+    "@wc-bindable/react": "^0.11.0",
+    "@wc-bindable/vue": "^0.11.0",
     "@wcstack/broadcast": "^4.6.2",
     "@wcstack/fetch": "^4.6.2",
     "@wcstack/sse": "^4.6.2",

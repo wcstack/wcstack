@@ -110,13 +110,14 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
       commands: [{ name: "start", async: true }, { name: "stop" }],
     };
 
-    it("正本の宣言のキーは、state が読むキー（と、読まない async）のまま", () => {
+    it("正本の宣言のキーは、state が読むキー（と、読まない async・requires）のまま", () => {
       const members = interfaceMembers("wc-bindable.ts");
       expect(members.get("IWcBindable")).toEqual(["protocol", "version", "properties", "inputs", "commands"]);
       expect(members.get("IWcBindableProperty")).toEqual(["name", "event", "getter", "semantics"]);
       expect(members.get("IWcBindableInput")).toEqual(["name", "attribute"]);
-      // state calls a command and does not await it (the command-token protocol), so `async` is not read
-      expect(members.get("IWcBindableCommand")).toEqual(["name", "async"]);
+      // state calls a command and does not await it (the command-token protocol), so `async` is not read.
+      // `requires` (wc-bindable 0.11) is a declaration for tooling: state makes the call whatever it names
+      expect(members.get("IWcBindableCommand")).toEqual(["name", "async", "requires"]);
       // state treats `semantics: "event"` as an occurrence (written even when equal): a canonical value
       const text = readFileSync(resolve(PROTOCOL_DIR, "wc-bindable.ts"), "utf8");
       expect(text).toMatch(/type WcBindableSemantics = [^;]*"event"/);
@@ -155,6 +156,33 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
         const Fixture = declare(decl);
         expect(readBindableDeclaration(new Fixture()) !== null, `${label}（正本）`).toBe(accepted);
         expect(readBindable(Fixture as unknown as CustomElementConstructor) !== null, `${label}（state）`).toBe(accepted);
+      }
+    });
+
+    it("正本の読み手は requires の型だけを確かめる（wc-bindable 0.11）。state は requires を読まない", async () => {
+      const { readBindableDeclaration, MIN_WC_BINDABLE_VERSION } = await wcBindableReader();
+      const base = {
+        protocol: "wc-bindable",
+        version: MIN_WC_BINDABLE_VERSION,
+        properties: [{ name: "connected", event: "x:connected" }],
+        inputs: [{ name: "url" }],
+      };
+      const cases: [string, unknown, boolean][] = [
+        ["宣言した出力と入力の名前", ["connected", "url"], true],
+        ["空の並び", [], true],
+        // 型は合っている。宣言に無い名前を知らせるのは道具の役目で、束縛を拒む理由ではない
+        ["宣言に無い名前", ["nope"], true],
+        ["配列でない", "connected", false],
+        ["文字列でない要素", ["connected", 1], false],
+        ["空の文字列", [""], false],
+        ["穴のある配列", new Array(1), false],
+      ];
+      for (const [label, requires, accepted] of cases) {
+        const Fixture = declare({ ...base, commands: [{ name: "send", requires }] });
+        expect(readBindableDeclaration(new Fixture()) !== null, `${label}（正本）`).toBe(accepted);
+        // state はコマンドの名前だけを読む: requires がどうであれ宣言を受け付ける
+        const own = readBindable(Fixture as unknown as CustomElementConstructor);
+        expect(own !== null && own.commands.has("send"), `${label}（state）`).toBe(true);
       }
     });
   });

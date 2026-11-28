@@ -106,7 +106,18 @@ function isValidCommandDescriptor(value: unknown): value is IWcBindableCommand {
   if (typeof value !== "object" || value === null) return false;
   const descriptor = value as Partial<IWcBindableCommand>;
   if (typeof descriptor.name !== "string" || descriptor.name.length === 0) return false;
-  return descriptor.async === undefined || typeof descriptor.async === "boolean";
+  if (descriptor.async !== undefined && typeof descriptor.async !== "boolean") return false;
+  // `requires` (wc-bindable 0.11): only its type is checked — an array of non-empty strings. Whether
+  // each name is declared is for tooling to report, not a reason to refuse the declaration.
+  const requires: unknown = descriptor.requires;
+  if (requires === undefined) return true;
+  if (!Array.isArray(requires)) return false;
+  // (an index loop, so a hole in a sparse array is seen)
+  for (let i = 0; i < requires.length; i++) {
+    const name: unknown = requires[i];
+    if (typeof name !== "string" || name.length === 0) return false;
+  }
+  return true;
 }
 
 function readNamedList<T extends { readonly name: string }>(

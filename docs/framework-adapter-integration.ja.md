@@ -2,7 +2,8 @@
 
 - **作成日**: 2026-08-01
 - **更新**: 2026-10-20 — §2・§3・§4・§5 と §6〜§10 を継ぎ目アプリ fw-inventory（React 19 と Vue 3 から
-  I/O ノードを使う、[seam-apps.md](./seam-apps.md)）から
+  I/O ノードを使う、[seam-apps.md](./seam-apps.md)）から。2026-11-28 — §2 と §5 を `@wc-bindable` 0.11（hook が返す要素、
+  `onUpdate`）に合わせた
 - **状態**: 利用手順（normative ではない。規範は各 SPEC と
   [非同期 I/O ノード作成ガイドライン](./async-io-node-guidelines.ja.md)）
 - **対象読者**: React / Vue / Svelte / Solid / Angular / Qwik などのアプリから `<wcs-*>` を使う人
@@ -152,8 +153,15 @@ wcstack の scalar 入力（`url` / `type` / `manual` など）は属性バッ�
 自動送信の `<wcs-upload>` は代入で送り、`<wcs-fetch>` の `body` と `<wcs-upload>` の `files` は要求で
 使い切られるので、次の要求はそれなしで出る。新しい配列やオブジェクトを代入する（`setFiles([...files, file])`）。
 
-**adapter と並べて要素を持つ（React）。** `useWcBindable` の ref はコールバックなので、それも呼ぶ自分の ref で
-要素を持つ — 命令を呼ぶ、オブジェクトの入力を代入する、イベントを聴く（§5）ために:
+**adapter から要素を受け取る（React）。** `@wc-bindable/react` 0.11 から、`useWcBindable` は 3 つ目に束縛した要素を返す
+（ref が付くまでは `null`）。命令を呼ぶ、オブジェクトの入力を代入する、イベントを聴く（§5）ために使う:
+
+```tsx
+const [ref, values, el] = useWcBindable<WcsSse, WcsSseValues<Stock>>();
+// <wcs-sse ref={ref} url="/api/stock/stream" /> の後で el?.close()
+```
+
+0.10 までの hook は 2 つしか返さない。ref はコールバックなので、それも呼ぶ自分の ref で要素を持つ:
 
 ```tsx
 const [bindRef, values] = useWcBindable<WcsSse, WcsSseValues<Stock>>();
@@ -164,7 +172,7 @@ const ref = useCallback((node: WcsSse | null) => { el.current = node; bindRef(no
 
 **Vue では、テンプレート ref を静的に名前で書く。** `const { ref: stock, values } = useWcBindable()` と
 `<wcs-sse ref="stock">` なら束縛され、`stock.value` が要素になる。`:ref="ref"` の束縛 — `@wc-bindable/vue` の
-README が示す形 — は、`<script setup>` では ref が剥がされて `null` を渡す: アダプターは束縛せず、`values` は
+README が 0.10 まで示していた形 — は、`<script setup>` では ref が剥がされて `null` を渡す: アダプターは束縛せず、`values` は
 何も言わずに空のまま。
 
 **TypeScript と JSX。** パッケージはタグの JSX 宣言を出していないので、使うタグを宣言する。React 19 では:
@@ -265,7 +273,21 @@ adapter の values ではなく直接受け取るのが正しい（[棚卸し §
   framework の状態に持ち、framework は続けて来た更新を 1 回の描画にまとめ（React は続くタスクの更新を
   まとめる）、前と等しい値を捨てる（React の `useState`、Vue のリアクティビティ）。1 つのかたまりで届いた
   5 件の SSE メッセージのうち、`values.message` の `useEffect` が見たのは 1 件で、等しい 2 回の ping は 1 回と
-  数えられた。イベントは要素で聴き、adapter は `state` の出力（`connected`・`loading`・`error`）に使う:
+  数えられた。`values` は `state` の出力（`connected`・`loading`・`error`）に使う。
+
+  `@wc-bindable/react`・`preact`・`vue` は、0.11 から `onUpdate` を受ける。更新のたびに、その場で呼ばれる:
+
+  ```tsx
+  const [ref, values] = useWcBindable<WcsSse>(
+    { connected: false },
+    { onUpdate: (name, value) => { if (name === "message" && value !== null) apply(value); } },
+  );
+  ```
+
+  最初の呼び出しは初期同期で、要素が今持っている値を運ぶ。新しい出来事ではない（`<wcs-sse>` の `message` は、
+  まだ何も届いていなければ `null`）。
+
+  0.10 までの adapter と、ほかの framework では、イベントを要素で聴く:
 
   ```tsx
   useEffect(() => {

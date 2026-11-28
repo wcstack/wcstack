@@ -2,7 +2,7 @@
 
 A small shop keeps its inventory in two apps on one origin. The back office is a React 19 app: a product list with search, paging and sort, live stock levels, filters that survive a reload, a page per product with photo uploads, and a list of picked items. The warehouse panel is a Vue 3 app: it parses a stock CSV in a worker and imports it, and shares the picked list with the back office in another tab. Both drive the wcstack I/O nodes through the `@wc-bindable` adapters; there is no `@wcstack/state` and no `data-wcs`.
 
-Packages: `@wcstack/fetch` (`<wcs-fetch>`, `<wcs-fetch-header>`), `sse`, `storage`, `upload`, `broadcast`, `worker`, with `@wc-bindable/react` / `vue` 0.10, React 19, react-router 7, Vue 3.5 and Vite.
+Packages: `@wcstack/fetch` (`<wcs-fetch>`, `<wcs-fetch-header>`), `sse`, `storage`, `upload`, `broadcast`, `worker`, with `@wc-bindable/react` / `vue` 0.11, React 19, react-router 7, Vue 3.5 and Vite.
 
 ## Run it
 

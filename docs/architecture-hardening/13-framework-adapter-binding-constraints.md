@@ -194,7 +194,10 @@ core. It can be submitted independently of the semantics-metadata proposal in
 Submitted upstream: [wc-bindable-protocol#22](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/22)
 (2026-08-01, in English). Shipped in `@wc-bindable` 0.9.0: `bind()` takes `syncOn: "define"` (and an array, to
 combine it with `"connect"`), and upstream made it the default of all 17 adapters rather than an opt-in. `bind()` itself
-still defaults to `"call"`. 0.10.0 changes neither the core nor the adapters.
+still defaults to `"call"`. 0.10.0 changes neither the core nor the adapters. 0.11.0 adds `onUpdate`
+(called for every update) to the React, Preact and Vue adapters, and the React and Preact hooks return the bound
+element (wcstack's proposal [wc-bindable-protocol#42](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/42); §2 and §5 of the
+[integration guide](../framework-adapter-integration.md)).
 
 ### Phase A4: an alternative route for the event names — done (2026-08-01)
 
