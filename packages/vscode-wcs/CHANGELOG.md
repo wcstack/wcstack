@@ -2,9 +2,9 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
-## Unreleased
+## 2.26.0 — 2026-11-29
 
-継ぎ目アプリ counter-assist（LLM の回答を `$stream` で流すコンソール・ワーカーでの CSV の取り込み・1 本の SSE を読む呼び出し表示 — 片方のページは `@wcstack/signals`、片方は state）から。作者がわざとした 25 の誤りに lint は何も言わなかった（2026-11-28 の著者の決定 — docs/v4-direction-2026-10.md §5.29）。
+`@wcstack/state` 4.33.0 から作った（npm の `@wcstack/lint` 4.33.0・`@wcstack/typescript` 4.33.0 と同じ判定）。継ぎ目アプリ counter-assist（LLM の回答を `$stream` で流すコンソール・ワーカーでの CSV の取り込み・1 本の SSE を読む呼び出し表示 — 片方のページは `@wcstack/signals`、片方は state）から。作者がわざとした 25 の誤りに lint は何も言わなかった（2026-11-28 の著者の決定 — docs/v4-direction-2026-10.md §5.29）。
 
 - `wcs/stream-declaration`（新規、error）: オブジェクトリテラルで書いた `$stream` のエントリに、`fold` があって `initial` が無い、または `source` が無い。ランタイムは state を取り込むときに拒み（`$stream entry "answer": fold needs an initial value.`）、ページは初期化に失敗する。`initial: undefined` は初期値（ランタイムの `"initial" in def`）。spread・計算されたキーのあるエントリ、名前や呼び出しのエントリ、後に書いた spread が置き換えうるエントリ、ボリューム・`bind-component` の state は見ない。`src=` のファイルの state はそのファイルに報告する。
 - `wcs/html-sink-input`（新規、warning）: HTML の書き込み先（`html:`・`innerHTML:`・`outerHTML:`・`srcdoc:`）に、ページのフォームの部品（文字を打つ `<input>`・`<textarea>`・`<select>`）が双方向の `value:` で書き戻すパスを束ねた。`for:` の中の `.x` は `list.*.x` に読み替えて比べる。書き込み先のフィルタでは黙らない（「フィルタが消毒するのでなければ」と言う）。書き込み先の束縛ごとに 1 回。
