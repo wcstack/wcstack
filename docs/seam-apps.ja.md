@@ -1034,7 +1034,7 @@ spec（Chromium で 50 件、うち 6 件は Firefox でも）は、例のサー
 
 4.33.0 の後、アプリを `examples/counter-assist/` に移した: 作者が 4.32.0 で書いた 4 ページそのもの。サーバーは `examples/shared/server.js` の上に、作者の API、2 本の流れ（回答の NDJSON、待ち行列の SSE）とテスト用のフックをそのまま載せ、パッケージは `esm.run` から読む（`WCS_LOCAL=1` でこのツリーの `packages/*/dist` —— URL はページだけでなく 3 つのモジュールにもあるので、サーバーは両方を書き換える）。4.33.0 で要らなくなったものは外した:
 - 何も聞いていないときに回答の source が返していた空の `ReadableStream`。停止もこれを使っていた（`request = null` がそれで流れを始め直し、`initial` に戻るのを watch が無視していた） —— `args` が `null` を返す形（§5.29 の 3）: 読み込みのときは始めず、止めるときは畳んだ分を残す。`stop()` は今も `request = null` を書く。届いた分を所有の turn へパスで写すのは残した: それは会話の行であって、回答を残すための手ではない
-- 送信と受付のマークアップの `disabled` —— 束ねる前の送信は forms の後付けが預かって、束ねた後に送る（4.27）。ファイルの入力は `disabled` のまま: `onchange:` を束ねる前に選ばれたファイルは失われる
+- 送信のマークアップの `disabled` —— 束ねる前の送信は forms の後付けが預かって、束ねた後に送る（4.27）。ファイルの入力は `disabled` のまま（`onchange:` を束ねる前に選ばれたファイルは失われる）、受付も `disabled` のまま（フォームの外の普通のボタンで、後付けは守らない）
 - 表示が手で持っていた窓口の名前の写し —— signals の README が 4.33 から、再開の読み込み中も `resource.value` は直前の値を保つと書いている
 
 ほかに、CDN の行の版の固定を外し、CSP の `script-src` に `https://esm.run` を足した（CSP のほかは変えていない）。残したのはアプリ自身のもので、例の README に並べた: 回答の途中の再読み込みを切れた接続と見分ける `beforeunload` の印（まだ要る、§5.29 の 10）、自分のキーから保存する会話、DOMPurify と Trusted Types と CSP、テストが待つ `data-ready` の印、操作のページで `url` を state から渡すこと（4.33 から文書の形）、source の中の回答の NDJSON の解析と沈黙のタイマー、source と worker に渡す前の素の写し。

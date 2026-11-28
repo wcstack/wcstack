@@ -27,7 +27,7 @@
 <main class="control">
   <section class="take card">
     <h2>受付</h2>
-    <button type="button" data-testid="take" data-wcs="onclick: take; disabled: taking">受付（番号札を発行）</button>
+    <button type="button" data-testid="take" disabled data-wcs="onclick: take; disabled: taking">受付（番号札を発行）</button>
     <p class="status" data-testid="taken" data-wcs="textContent: lastTaken"></p>
     <p class="error" data-wcs="textContent: takeErrorLabel"></p>
     <p>お待ちの方 <strong data-testid="waiting" data-wcs="textContent: queue.waiting"></strong> 人</p>

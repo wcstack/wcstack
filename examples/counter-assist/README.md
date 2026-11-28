@@ -171,10 +171,9 @@ differently:
   `source` are gone, and with them the author's unit test of it (93 → 92). `stop()` still writes `request = null`. The
   copy into `turns` stays: it is the conversation's rows, not a way to keep the answer (the stream's value is the live
   answer only, and every new question starts it again); its comments say so now.
-- **送信 and 受付 are not `disabled` in the markup.** The author disabled them until state bound, for the window in
-  which a click submits the form natively; the forms add-on (4.27) holds a submit made before binding and makes it once
-  bound, and keeps what was typed (the skill's "before state binds", §5.29 9). 受付 is a plain button: a click on it
-  before binding does nothing, with or without the attribute. The file input keeps its `disabled`.
+- **送信 is not `disabled` in the markup.** The author disabled it until state bound, for the window in which a click
+  submits the form natively; the forms add-on (4.27) holds a submit made before binding and makes it once bound, and
+  keeps what was typed (the skill's "before state binds", §5.29 9).
 - **The display keeps no copy of the counters' names.** The author kept the last list by hand because the documents
   did not say what `resource.value` holds while a restart loads; since 4.33 the signals README says it keeps the last
   value (also when the request fails).
@@ -216,6 +215,8 @@ differently:
 - **`<main data-ready>`**, set in `$connectedCallback`: the tests (and a fast user) wait on it; nothing else says the
   bindings are in place.
 - **The file input is `disabled` until the masters have loaded**: a file chosen before `onchange:` is bound is lost.
+- **受付 is `disabled` in the markup until state binds.** It is a plain button outside a form, which the forms add-on
+  does not cover: without the attribute a click before binding would look taken and do nothing.
 - **The control page gives `<wcs-sse>` its `url` from the state.** The author marked it a workaround — with a literal
   `url` the snapshot arrived before the binding and was lost — and since 4.33 it is the documented form
   ([timing-and-firing-contract.md](../../docs/timing-and-firing-contract.md) §31); the literal form is
