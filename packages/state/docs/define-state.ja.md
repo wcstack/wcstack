@@ -315,7 +315,7 @@ declare function llmStream(prompt: string, signal: AbortSignal): AsyncIterable<s
 
 export default defineState({
   draft: "",
-  prompt: null as string | null,  // null: まだ何も尋ねていない —— 実行しない（4.33（未リリース）から）
+  prompt: null as string | null,  // null: まだ何も尋ねていない —— 実行しない（4.33から）
   answer: "",  // ランタイムでは stream の所有物。先に宣言しておくと `this.answer` が string 型になる
 
   ask() { this.prompt = this.draft; },
@@ -333,7 +333,7 @@ export default defineState({
 
 stream は `$connectedCallback` の後に起動し、各チャンクを `this.answer` に畳み込み、`args` 内で読んだパスが変化するたびに restart（abort → `initial` リセット → 新 run）します。ランタイム状態は読み取り専用のコンパニオンパス `$streamStatus.answer` / `$streamError.answer` として公開されます。
 
-4.33（未リリース）から、`defineState` は宣言に型を付けます:
+4.33から、`defineState` は宣言に型を付けます:
 
 - **エントリの関数。** `args` は state を受け取り、その型は `$on` ハンドラの `state` と同じです。`source` は第 2 引数に `AbortSignal` を受け取り、第 1 引数 —— `args` の戻り値 —— は `any`、`fold` の引数も `any` です: 狭めるには注釈してください。`strict` の下でも、注釈の要る引数はありません。`source` は必須です。
 - **`this` の上の値。** stream の値はその名前で `this` から読めます。型は `any`、または状態が同じ名前で宣言したプロパティの型です（上の `answer: ""`）。宣言した値は、stream の起動時に `initial` で上書きされます。

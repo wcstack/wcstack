@@ -554,8 +554,21 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策: ページの中の「離れますか」のための、ほかのすべてのルートの同じ guard、手作りのナビのリンク、`history.go(1)` で取り消す戻る。WebKit の最初のリンクのつなぎ直しでイベントを落とさないための、ページ自身の `EventSource`。2 つのアプリを一緒に検査するときの、コミットしない生成 manifest やアプリごとの lint の実行。
 
-## 4.32.0 でもまだ要るもの
+### 4.33.0
 
+2026-11-29 — [CHANGELOG](../CHANGELOG.md#4330--2026-11-29)
+
+- `@wcstack/state`: **`args` が `null` を返す `$stream` は走らない** —— 始めない（`idle`、`source` を呼ばない）、または止めて畳み込んだ分を残す。`source(null, signal)` を当てにしていたページは `undefined` などほかの値を返す（streams.ja.md「起動と停止」）。
+- `@wcstack/state`（diagnostics の後付け）: 新しい警告 —— `[wcs/stream-error-unobserved]`・`[wcs/stream-source-shape]`・`[wcs/stream-fold-in-place]`・`[wcs/stream-value-written]`・`[wcs/event-before-binding]`、list-keys の `[wcs/list-keys-getter]`。どれも 1 回。テストでコンソールを確かめるページには出ることがある。
+- `@wcstack/state`（型）: `defineState` は `$streamStatus` / `$streamError` を宣言した名前に絞る —— 宣言していない名前は型の誤り。`WcsStateApi` は型の別名になった。
+- `@wcstack/signals`: `resource` / `streamResource` は `args` が読むものだけで再開する: `source` が最初の `await` の前に読んだ signal では再開しない。反応の核の 2 つ目の写しは一度警告する（`[wcs/signals-second-core]`）。
+- `@wcstack/lint`（と VS Code の拡張 2.26.0）: `wcs/stream-declaration`（error）、`wcs/html-sink-input` と `wcs/event-before-binding`（warning）、ページのローカルの module を読む `wcs/signals-dual-entry` —— `--strict` で通っていたページに報告が出ることがある。
+
+要らなくなった回避策: 「まだ尋ねることが無い」に返す空の `ReadableStream`、流れを止めて答えを残すために値をページ自身のキーへ写す `$watch`。
+
+## 4.33.0 でもまだ要るもの
+
+- ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。
 - 別のライブラリが入れるマークアップ（htmx の入れ替え、Turbo のフレーム）は入れた側が binder に渡し、捨てるときに手放す。描いたページを戻す履歴のキャッシュは、アイランドのあるページでは切る（[islands.ja.md](./islands.ja.md)）。
 - Firefox には scoped custom element registry が無い: 自分の wcstack を動かしているページに置くウィジェットは、そこで何をするかを決める（[islands.ja.md](./islands.ja.md)）。
 - lint が部品を読むのは、そのファイルを見つけられるときだけ: 部品を `/` から名指すページ（`"@components/x-card": "/parts/x-card.js"`）は `--root=<サイトのディレクトリ>` を付けて lint する。root を持たないエディタは、そういう部品には何も言わない。state がオブジェクトリテラルでない部品は読まず、部品のメソッドが読むパスも検査しない（lint の README、「部品で組み立てたページに言うこと」）: 残りは単体テストで見る。

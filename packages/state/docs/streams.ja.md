@@ -32,7 +32,7 @@ export default {
 
 `$stream` は状態オブジェクト上の宣言マップです — `$commandTokens`・`$eventTokens`・`$on` と同じ系統に属します。各エントリは**非同期プロデューサー**（async iterable / async generator / `ReadableStream`）を単一の**リアクティブプロパティ**に接続します。プロデューサーが産出する各チャンクは `fold` を通り、畳み込み結果が `state.tokens` の新しい値になります — 通常の更新サイクルを流れるため、バインディング・computed getter・`$watch`・`$renderedCallback` のすべてが他のプロパティと同じように反応します。
 
-入力欄が書くのは `draft` で、`ask` がそれを `args` の読むキー `prompt` に写します: stream は `args` の読むものが変わるたびに restart するので、入力欄を `prompt` そのものに束ねると、1 文字打つたびに応答が abort され、新しいリクエストが送られます。4.33（未リリース）から、`prompt: null` は何かを尋ねるまで stream を起動させません（[起動と停止](#起動と停止)）。4.32 までは、読み込み時に `source` が `null` で呼ばれます。
+入力欄が書くのは `draft` で、`ask` がそれを `args` の読むキー `prompt` に写します: stream は `args` の読むものが変わるたびに restart するので、入力欄を `prompt` そのものに束ねると、1 文字打つたびに応答が abort され、新しいリクエストが送られます。4.33から、`prompt: null` は何かを尋ねるまで stream を起動させません（[起動と停止](#起動と停止)）。4.32 までは、読み込み時に `source` が `null` で呼ばれます。
 
 `$stream` は `$watch` とともに `temporal` アドオンに属します。`@wcstack/state` と `/auto` には含まれています。`/core` のページは `@wcstack/state/features/temporal` を入れてください。入れずに `$stream` を宣言した状態は `[wcs/feature-not-installed]` で失敗します。概要は README の [Stream](../README.ja.md#streamstream) 節、`$stream`・`$watch`・パス getter の使い分けは [時間を扱う機構の選び方](../README.ja.md#時間を扱う機構の選び方) を参照してください。
 
@@ -74,9 +74,9 @@ export default {
 | フィールド | 型 | 必須 | 契約 |
 |---|---|---|---|
 | `source` | `(args, signal) => AsyncIterable \| ReadableStream \| Promise<同>` | ✔ | **`AbortSignal` を必ず尊重すること**（協調キャンセル契約）。restart・破棄はこの signal で駆動されます — signal を無視する source は確実にキャンセルできません。`ReadableStream` はこの契約を自動的に満たします: getReader を持つものは（native に async-iterable でも）常に `getReader()` 経路で消費され（仕様上 `iterator.return()` は pending `next()` の後ろに直列化されるため、parked read を強制解放できるのは `reader.cancel()` のみ）、abort 時に runtime が reader を cancel してストリームの `cancel()` コールバックまで届けます。これが効くのは `source` がストリームを返した後です。その前に `source` が待つもの —— 応答がまだ来ていない `fetch` —— を止めるには、`source` が `signal` を渡す必要があります（`fetch(url, { signal })`）。渡さないと、restart や停止の後もそのリクエストは走り続け、サーバーは誰も読まない応答を返します。それ以外の async iterable では、abort 時に runtime が iterator の `return()` を呼びます。signal を無視して `await` で止まっている generator は外から解放できません。プロデューサーの `Promise` を返しても構いません。それ以外の戻り値は `TypeError` となり error 状態に現れます。 |
-| `args` | `(state) => any` | — | **同期・純粋関数**。読み取り専用の state ビューを受け取り、ここで読んだパスすべてが依存として捕捉されます（[依存駆動 restart](#依存駆動-restart) 参照）。省略時は依存なし — 一度起動したら restart しません。戻り値はそのまま `source` の第 1 引数になります（複数値はオブジェクト/配列で束ねる）。`Promise` を返すとエラーです。4.33（未リリース）から、`null` は「実行しない」の意味です: stream は起動せず、実行中なら止まって、畳み込んだ値を保ちます（[起動と停止](#起動と停止)）。`undefined` は他の値と同じく渡されます。`args` が状態から読んだオブジェクト（`state.request`）は、状態自身のオブジェクトのまま `source` に届きます —— proxy でも写しでもありません: 読む・シリアライズする・ワーカーに post する（状態の値は素のデータで、structured clone が写せます）のは構いませんが、その場で書き換えないでください —— 束ねたものに何も知らせずに状態を変えることになります。 |
+| `args` | `(state) => any` | — | **同期・純粋関数**。読み取り専用の state ビューを受け取り、ここで読んだパスすべてが依存として捕捉されます（[依存駆動 restart](#依存駆動-restart) 参照）。省略時は依存なし — 一度起動したら restart しません。戻り値はそのまま `source` の第 1 引数になります（複数値はオブジェクト/配列で束ねる）。`Promise` を返すとエラーです。4.33から、`null` は「実行しない」の意味です: stream は起動せず、実行中なら止まって、畳み込んだ値を保ちます（[起動と停止](#起動と停止)）。`undefined` は他の値と同じく渡されます。`args` が状態から読んだオブジェクト（`state.request`）は、状態自身のオブジェクトのまま `source` に届きます —— proxy でも写しでもありません: 読む・シリアライズする・ワーカーに post する（状態の値は素のデータで、structured clone が写せます）のは構いませんが、その場で書き換えないでください —— 束ねたものに何も知らせずに状態を変えることになります。 |
 | `fold` | `(acc, chunk) => next` | — | **同期関数**。省略時は latest（チャンクで値を置換）。**新しい値を返すこと** — `acc` の in-place 変異は非サポートです（[新しい値を返す](#新しい値を返すin-place-変異の禁止) 参照）。fold が throw すると stream は error 状態になり、プロデューサーは abort されます。 |
-| `initial` | any | fold 指定時 ✔ | 初期値。起動・restart のたびにプロパティの値はこれにリセットされます（`args` が `null` を返して止めたときは値を保ちます —— 4.33（未リリース）から）。 |
+| `initial` | any | fold 指定時 ✔ | 初期値。起動・restart のたびにプロパティの値はこれにリセットされます（`args` が `null` を返して止めたときは値を保ちます —— 4.33から）。 |
 
 ### バリデーション
 
@@ -107,7 +107,7 @@ export default {
 
 宣言を読む時点で、`state[name]` が未定義なら `initial`（fold 無しの場合は `undefined`）を持つ通常のデータプロパティとして実体化されます。これにより、stream が起動する前の初期レンダ — そして SSR 出力 — に `initial` が表示されます。
 
-同名プロパティをユーザー側で先に宣言しても構いません（`defineState` での型付けに有用）が、**stream の起動時に値は `initial` で上書きされます**。起動後のプロパティは stream ランタイムの所有物です: ユーザーコードからの代入は禁止されませんが、動作は未定義です — 次の fold は代入後の値の上に畳みます。4.33（未リリース）から、diagnostics アドオンが stream ごとに 1 回それを言います（`[wcs/stream-value-written]`）。書き込みでは stream も、その裏のリクエストも止まりません: 止めるには `args` が `null` を返すようにしてください。畳み込んだ値は保たれます（[起動と停止](#起動と停止)）。
+同名プロパティをユーザー側で先に宣言しても構いません（`defineState` での型付けに有用）が、**stream の起動時に値は `initial` で上書きされます**。起動後のプロパティは stream ランタイムの所有物です: ユーザーコードからの代入は禁止されませんが、動作は未定義です — 次の fold は代入後の値の上に畳みます。4.33から、diagnostics アドオンが stream ごとに 1 回それを言います（`[wcs/stream-value-written]`）。書き込みでは stream も、その裏のリクエストも止まりません: 止めるには `args` が `null` を返すようにしてください。畳み込んだ値は保たれます（[起動と停止](#起動と停止)）。
 
 起動・restart のたびの `initial` へのリセットは通常の書き込みです: 値が変わるとき（`initial` がオブジェクトや配列なら常に）バインディングと値への `$watch` に届きます。
 
@@ -124,7 +124,7 @@ restart を跨いで累積したい場合は、累積値を普通のキーとし
 
 | status | 意味 |
 |---|---|
-| `idle` | 宣言済みだが動いていない（接続前、または切断後。4.33（未リリース）からは `args` が `null` を返している間も） |
+| `idle` | 宣言済みだが動いていない（接続前、または切断後。4.33からは `args` が `null` を返している間も） |
 | `active` | 現在の run がチャンクを消費中 |
 | `done` | プロデューサーが正常終端した |
 | `error` | run が失敗した（source の throw / reject、fold の throw、iterable でない戻り値、または restart 時の `args` の失敗） |
@@ -132,7 +132,7 @@ restart を跨いで累積したい場合は、累積値を普通のキーとし
 セマンティクス:
 
 - **読み取り専用**。どちらの名前空間への代入（two-way binding 経由を含む）も `"$streamStatus.<name>" is read-only (the stream runtime owns it).` を送出します — 代入する値が現在値と同じでも送出します（読み取り専用の検査は same-value ガードより先に行われます）。
-- `$streamError.<name>` は起動・restart のたびに `null` にリセットされます。`args` が `null` になったときも同じです（4.33（未リリース）から）。
+- `$streamError.<name>` は起動・restart のたびに `null` にリセットされます。`args` が `null` になったときも同じです（4.33から）。
 - error 時、**値プロパティは直前の fold 結果を保持**します — リセットされません。`initial` へのリセットは次の（再）起動時です。
 - `$stream` に未宣言の名前の読みは `undefined` です（throw しない。`$command` 名前空間と同じ寛容規約）。
 
@@ -199,7 +199,7 @@ $stream: {
 
 ## 起動と停止
 
-4.33（未リリース）から、`args` が `null` を返すことは「実行しない」の意味です:
+4.33から、`args` が `null` を返すことは「実行しない」の意味です:
 
 - `args` が `null` を返している間、stream は起動しません: `$streamStatus.<name>` は `idle` のまま、`source` は呼ばれず、値は `initial` のままです。
 - 後から `args` が `null` になると、実行中の run は abort され、値は**畳み込んだものを保ちます** —— `initial` にはリセットされません。`$streamStatus.<name>` は（`active`・`done`・`error` のどれからでも）`idle` に、`$streamError.<name>` は `null` に戻ります。
@@ -276,7 +276,7 @@ fold: (acc, chunk) => { acc.push(chunk); return acc; },
 fold: (acc, chunk) => [...acc.slice(-99), chunk],
 ```
 
-4.33（未リリース）から、fold が累積値を変えたまま返すと —— 長さの変わった配列、size の変わった `Map` / `Set`、エントリの変わったオブジェクト —— diagnostics アドオンが stream ごとに 1 回それを言います（`[wcs/stream-fold-in-place]`）。見るのは最初の 50 チャンクです。チャンクを読み飛ばして累積値を変えずに返すのは言いません。
+4.33から、fold が累積値を変えたまま返すと —— 長さの変わった配列、size の変わった `Map` / `Set`、エントリの変わったオブジェクト —— diagnostics アドオンが stream ごとに 1 回それを言います（`[wcs/stream-fold-in-place]`）。見るのは最初の 50 チャンクです。チャンクを読み飛ばして累積値を変えずに返すのは言いません。
 
 ### チャンク反映の粒度
 
@@ -297,7 +297,7 @@ $watch: {
 },
 ```
 
-getter には `$listKeys` も効きません: `$listKeys` が行を保つのはそのパスに配列が代入されたときで、getter の一覧は代入されないからです（4.33（未リリース）から、list-keys アドオンがそれを言います: `[wcs/list-keys-getter]`）。
+getter には `$listKeys` も効きません: `$listKeys` が行を保つのはそのパスに配列が代入されたときで、getter の一覧は代入されないからです（4.33から、list-keys アドオンがそれを言います: `[wcs/list-keys-getter]`）。
 
 ---
 
@@ -311,7 +311,7 @@ getter には `$listKeys` も効きません: `$listKeys` が行を保つのは�
                                            └──依存変化──▶ (abort → リセット → 再起動) active
 ```
 
-- **eager 起動** — stream は `<wcs-state>` 要素の接続時、`$connectedCallback` の**完了後**に起動します（`args` がそこで仕込んだ初期値を読めるように）。まだすることの無い stream は起動しません: 4.33（未リリース）から、`args` が `null` を返すエントリは、別の値を返すまで `idle` のままで、もう一度 `null` にすると畳み込んだ値を保って止まります（[起動と停止](#起動と停止)）。
+- **eager 起動** — stream は `<wcs-state>` 要素の接続時、`$connectedCallback` の**完了後**に起動します（`args` がそこで仕込んだ初期値を読めるように）。まだすることの無い stream は起動しません: 4.33から、`args` が `null` を返すエントリは、別の値を返すまで `idle` のままで、もう一度 `null` にすると畳み込んだ値を保って止まります（[起動と停止](#起動と停止)）。
 - **切断** — 全 stream が abort され、status は `idle` に戻ります。宣言は保持されます。
 - **再接続** — `$connectedCallback` が再び実行された後、stream は **`initial` から**再起動します。「切断前の続きから」はありません。
 - **状態オブジェクトの再セット**（初期化済みの要素への `setInitialState()`）— 旧 run は abort され、新しい状態には何も書き込まずに止まります。新しい宣言が読まれ、すべてのバインディングが新しい状態に適用し直され（新しい宣言に無くなった stream へのバインディングは `undefined` を読みます）、その後（接続中なら）新しい stream が起動します。二重起動はありません。
@@ -328,7 +328,7 @@ getter には `$listKeys` も効きません: `$listKeys` が行を保つのは�
 
 ## コンソールが言うこと
 
-stream の失敗が届くのは `$streamError.<name>` だけで、それも `$streamStatus.<name>` も見せないページは、何も言わずに失敗していました。4.33（未リリース）から、`diagnostics` アドオン（`@wcstack/state` と `/auto` に含まれる）が stream ごとに 1 回警告します:
+stream の失敗が届くのは `$streamError.<name>` だけで、それも `$streamStatus.<name>` も見せないページは、何も言わずに失敗していました。4.33から、`diagnostics` アドオン（`@wcstack/state` と `/auto` に含まれる）が stream ごとに 1 回警告します:
 
 - `[wcs/stream-error-unobserved]` — stream が失敗し、`$streamError.<name>` も `$streamStatus.<name>` も、どのバインディングも getter も読んでいない。ページを離れる間は言いません。
 - `[wcs/stream-source-shape]` — `source` が async iterable も `ReadableStream` も返さなかった: `Response`（その `body` を返す）、`undefined`（`return` の書き忘れ）。失敗を読んでいても言います: どの run もすぐに失敗するからです。
@@ -347,7 +347,7 @@ README の [Stream](../README.ja.md#streamstream) 節に、ほかの規範と並
 2. async な `fold`。
 3. Observable（`subscribe` 型）source — async iterable への変換はユーザー責務。
 4. 自動再接続 — 再試行 = 依存の叩き直し。
-5. `lazy` オプション。まだすることの無い stream は、代わりに `args` から `null` を返します（4.33（未リリース）から。[起動と停止](#起動と停止)）。
+5. `lazy` オプション。まだすることの無い stream は、代わりに `args` から `null` を返します（4.33から。[起動と停止](#起動と停止)）。
 6. バインディング / 構造ブロック単位の stream 生存期間 — stream は `<wcs-state>` 要素の接続状態とともに生き、死にます。
 7. backpressure の保持（第 1 段の欠落ではなく恒久的な非目標）。
 
@@ -362,7 +362,7 @@ README の [Stream](../README.ja.md#streamstream) 節に、ほかの規範と並
 ```javascript
 export default {
   draft: "",
-  prompt: null,   // null: まだ何も尋ねていない。実行しない（4.33（未リリース）から）
+  prompt: null,   // null: まだ何も尋ねていない。実行しない（4.33から）
 
   ask() { this.prompt = this.draft; },
 
@@ -444,7 +444,7 @@ export default {
 |---|---|
 | `$stream` | 宣言マップ: 非同期プロデューサー → fold → リアクティブプロパティ（`temporal` アドオン） |
 | `source(args, signal)` | プロデューサーを返す。`AbortSignal` の尊重は MUST |
-| `args(state)` | 同期の依存捕捉。ここでの読みが restart を駆動する。`null` = 実行しない（4.33（未リリース）から） |
+| `args(state)` | 同期の依存捕捉。ここでの読みが restart を駆動する。`null` = 実行しない（4.33から） |
 | `fold(acc, chunk)` | 同期・新しい値を返す。既定は latest |
 | `initial` | シード値。（再）起動のたびに値はこれにリセット |
 | `$streamStatus.<name>` | `idle` / `active` / `done` / `error` — 読み取り専用 |

@@ -554,8 +554,21 @@ Workarounds became unnecessary: `<wcs-link>`s placed after the `<wcs-router>` on
 
 Workarounds became unnecessary: the same guard on every other route, nav links built by hand and Back undone with `history.go(1)` for an in-page "leave?" dialog; an `EventSource` of the page's own in WebKit where the first link's reconnect lost events; a generated manifest left uncommitted, or one lint run per app, where two apps are checked together.
 
-## Still needed on 4.32.0
+### 4.33.0
 
+2026-11-29 — [CHANGELOG](../CHANGELOG.md#4330--2026-11-29)
+
+- `@wcstack/state`: **a `$stream` whose `args` returns `null` is not run** — not started (`idle`, `source` not called), or stopped with what it folded kept. A page that relied on `source(null, signal)` returns `undefined` or another value (streams.md, "Starting and Stopping").
+- `@wcstack/state` (the diagnostics add-on): new warnings — `[wcs/stream-error-unobserved]`, `[wcs/stream-source-shape]`, `[wcs/stream-fold-in-place]`, `[wcs/stream-value-written]`, `[wcs/event-before-binding]`; and from list-keys `[wcs/list-keys-getter]`. Each is said once; a page that checks its console in tests may see one.
+- `@wcstack/state` (types): `defineState` narrows `$streamStatus` / `$streamError` to the declared names — an undeclared name is a type error — and `WcsStateApi` is a type alias now.
+- `@wcstack/signals`: `resource` / `streamResource` restart on what `args` reads only: a signal `source` reads before its first `await` no longer restarts them. A second copy of the reactive core warns once (`[wcs/signals-second-core]`).
+- `@wcstack/lint` (and the VS Code extension 2.26.0): `wcs/stream-declaration` (error), `wcs/html-sink-input` and `wcs/event-before-binding` (warnings), and `wcs/signals-dual-entry` reading the page's local modules — a page that passed `--strict` may get findings.
+
+Workarounds became unnecessary: an empty `ReadableStream` returned for "nothing to ask yet", and a `$watch` that copies a stream's value to a key of the page's own to stop it and keep the answer.
+
+## Still needed on 4.33.0
+
+- A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).
 - Markup another library inserts (htmx's swaps, a Turbo frame) is handed to the binder by whoever inserts it, and released when it is thrown away; a history cache that restores a drawn page is turned off on pages with islands ([islands.md](./islands.md)).
 - Firefox has no scoped custom element registries: a widget on a page that runs its own wcstack decides what to do there ([islands.md](./islands.md)).
 - The lint reads a part only where it finds its file: a page that names its parts from `/` (`"@components/x-card": "/parts/x-card.js"`) is linted with `--root=<the site's directory>`, and the editor, which has no root, says nothing of those parts. A part whose state is not an object literal is not read, and neither is what a part's methods read (lint README, "What a page assembled from parts is told"): unit tests cover the rest.

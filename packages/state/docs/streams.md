@@ -32,7 +32,7 @@ export default {
 
 `$stream` is a declaration map on the state object — the same family as `$commandTokens`, `$eventTokens`, and `$on`. Each entry connects an **async producer** (an async iterable, an async generator, or a `ReadableStream`) to a single **reactive property**. Every chunk the producer yields is passed through `fold`, and the folded result becomes the new value of `state.tokens` — flowing through the ordinary update cycle, so bindings, computed getters, `$watch` and `$renderedCallback` all react to it like any other property.
 
-The input writes `draft`, and `ask` copies it to `prompt`, the key `args` reads: a stream restarts whenever what `args` reads changes, so an input bound to `prompt` itself would abort the answer and send a new request on every keystroke. Since 4.33 (not released yet), `prompt: null` keeps the stream from starting until something is asked ([Starting and Stopping](#starting-and-stopping)); up to 4.32, `source` is called with `null` on load.
+The input writes `draft`, and `ask` copies it to `prompt`, the key `args` reads: a stream restarts whenever what `args` reads changes, so an input bound to `prompt` itself would abort the answer and send a new request on every keystroke. Since 4.33, `prompt: null` keeps the stream from starting until something is asked ([Starting and Stopping](#starting-and-stopping)); up to 4.32, `source` is called with `null` on load.
 
 `$stream` is part of the `temporal` add-on, together with `$watch`. `@wcstack/state` and `/auto` include it; a page on `/core` installs `@wcstack/state/features/temporal`, and a state that declares `$stream` without it fails with `[wcs/feature-not-installed]`. See the README's [Streams](../README.md#streams-stream) section for the overview and [Choosing a Time Mechanism](../README.md#choosing-a-time-mechanism) for when to use `$stream`, `$watch` or a path getter.
 
@@ -74,9 +74,9 @@ export default {
 | Field | Type | Required | Contract |
 |---|---|---|---|
 | `source` | `(args, signal) => AsyncIterable \| ReadableStream \| Promise<same>` | ✔ | **MUST honor the `AbortSignal`** (cooperative cancellation). Restart and disposal are driven through this signal — a source that ignores it cannot be reliably cancelled. A `ReadableStream` satisfies this automatically: anything getReader-bearing is consumed via `getReader()` (even when natively async-iterable — the spec serializes `iterator.return()` behind a pending `next()`, so only `reader.cancel()` can force-unwind a parked read), and on abort the runtime cancels the reader, which runs the stream's `cancel()` callback. That covers the stream once `source` has returned it; what `source` awaits before that — a `fetch` whose response has not arrived — is stopped only if `source` passes `signal` on (`fetch(url, { signal })`): without it, a restart or a stop leaves that request running, and the server answers nobody. For any other async iterable the runtime calls the iterator's `return()` on abort; a generator parked in an `await` that ignores `signal` cannot be unwound from outside. May return a `Promise` of the producer. Any other return value is a `TypeError`, surfaced through the error state. |
-| `args` | `(state) => any` | — | **Synchronous, pure function.** Receives a read-only view of the state; every path read here is captured as a dependency (see [Dependency-Driven Restart](#dependency-driven-restart)). Omitted = no dependencies — the stream starts once and never restarts. The return value is passed verbatim as `source`'s first argument (bundle multiple values in an object or array). Returning a `Promise` is an error. Since 4.33 (not released yet), `null` asks for no run: the stream is not started, or a running one is stopped and keeps what it folded ([Starting and Stopping](#starting-and-stopping)); `undefined` is passed on like any other value. An object `args` reads from the state (`state.request`) reaches `source` as the state's own object — not a proxy, not a copy: read it, serialize it, post it to a worker (state values are plain data, which structured clone copies), but do not change it in place — that changes the state without telling anything bound to it. |
+| `args` | `(state) => any` | — | **Synchronous, pure function.** Receives a read-only view of the state; every path read here is captured as a dependency (see [Dependency-Driven Restart](#dependency-driven-restart)). Omitted = no dependencies — the stream starts once and never restarts. The return value is passed verbatim as `source`'s first argument (bundle multiple values in an object or array). Returning a `Promise` is an error. Since 4.33, `null` asks for no run: the stream is not started, or a running one is stopped and keeps what it folded ([Starting and Stopping](#starting-and-stopping)); `undefined` is passed on like any other value. An object `args` reads from the state (`state.request`) reaches `source` as the state's own object — not a proxy, not a copy: read it, serialize it, post it to a worker (state values are plain data, which structured clone copies), but do not change it in place — that changes the state without telling anything bound to it. |
 | `fold` | `(acc, chunk) => next` | — | **Synchronous function.** Omitted = latest (each chunk replaces the value). **Must return a new value** — in-place mutation of `acc` is unsupported (see [Return a New Value](#return-a-new-value-no-in-place-mutation)). A throwing fold puts the stream into the error state and aborts the producer. |
-| `initial` | any | ✔ when `fold` is given | Seed value. The property is reset to `initial` on every start and restart (a stop by `args` returning `null` keeps the value — since 4.33 (not released yet)). |
+| `initial` | any | ✔ when `fold` is given | Seed value. The property is reset to `initial` on every start and restart (a stop by `args` returning `null` keeps the value — since 4.33). |
 
 ### Validation
 
@@ -107,7 +107,7 @@ How a violation (or any exception `args` throws) surfaces depends on the path:
 
 When the declaration is read, if `state[name]` is undefined it is materialized as an ordinary data property holding `initial` (or `undefined` when there is no fold). This means the initial render — and SSR output — shows `initial` even before the stream starts.
 
-You may pre-declare the property yourself (useful for typing with `defineState`), but the value is **overwritten with `initial` when the stream starts**. Once started, the property is owned by the stream runtime: assigning to it from user code is not blocked, but the behavior is undefined — the next fold simply folds on top of whatever you wrote. Since 4.33 (not released yet), the diagnostics add-on says so once per stream (`[wcs/stream-value-written]`). A write does not stop the stream, nor the request behind it: to stop it, make `args` return `null`, which keeps what it folded ([Starting and Stopping](#starting-and-stopping)).
+You may pre-declare the property yourself (useful for typing with `defineState`), but the value is **overwritten with `initial` when the stream starts**. Once started, the property is owned by the stream runtime: assigning to it from user code is not blocked, but the behavior is undefined — the next fold simply folds on top of whatever you wrote. Since 4.33, the diagnostics add-on says so once per stream (`[wcs/stream-value-written]`). A write does not stop the stream, nor the request behind it: to stop it, make `args` return `null`, which keeps what it folded ([Starting and Stopping](#starting-and-stopping)).
 
 The reset to `initial` on every start and restart is an ordinary write: bindings and a `$watch` on the value see it when it changes the value (always, when `initial` is an object or array).
 
@@ -124,7 +124,7 @@ Every stream exposes two read-only companion paths:
 
 | Status | Meaning |
 |---|---|
-| `idle` | Declared but not running (before connect, or after disconnect; since 4.33 (not released yet), also while `args` returns `null`) |
+| `idle` | Declared but not running (before connect, or after disconnect; since 4.33, also while `args` returns `null`) |
 | `active` | The current run is consuming chunks |
 | `done` | The producer ended normally |
 | `error` | The run failed (source threw or rejected, fold threw, the producer was not iterable, or `args` failed on a restart) |
@@ -132,7 +132,7 @@ Every stream exposes two read-only companion paths:
 Semantics:
 
 - **Read-only.** Assigning to either namespace (including via two-way binding) throws `"$streamStatus.<name>" is read-only (the stream runtime owns it).` — also when the assigned value equals the current one: the read-only check runs before the same-value guard.
-- `$streamError.<name>` is reset to `null` on every start and restart, and when `args` turns `null` (since 4.33 (not released yet)).
+- `$streamError.<name>` is reset to `null` on every start and restart, and when `args` turns `null` (since 4.33).
 - On error, the **value property keeps the last folded value** — it is not reset. The reset to `initial` happens on the next (re)start.
 - Names not declared in `$stream` read as `undefined` (no throw), same as the `$command` namespace convention.
 
@@ -199,7 +199,7 @@ Details:
 
 ## Starting and Stopping
 
-Since 4.33 (not released yet), `args` returning `null` asks for no run:
+Since 4.33, `args` returning `null` asks for no run:
 
 - While `args` returns `null`, the stream is not started: `$streamStatus.<name>` stays `idle`, `source` is not called, and the value stays `initial`.
 - When `args` turns `null` later, a running run is aborted and the value **keeps what it folded** — it is not reset to `initial`. `$streamStatus.<name>` goes back to `idle` (from `active`, `done` or `error`) and `$streamError.<name>` to `null`.
@@ -276,7 +276,7 @@ fold: (acc, chunk) => { acc.push(chunk); return acc; },
 fold: (acc, chunk) => [...acc.slice(-99), chunk],
 ```
 
-Since 4.33 (not released yet), the diagnostics add-on says so once per stream (`[wcs/stream-fold-in-place]`) when a fold returns its accumulator changed — an array whose length changed, a `Map` / `Set` whose size changed, an object whose entries changed — looking at the first 50 chunks. An accumulator returned unchanged, for a chunk the fold skips, is not told.
+Since 4.33, the diagnostics add-on says so once per stream (`[wcs/stream-fold-in-place]`) when a fold returns its accumulator changed — an array whose length changed, a `Map` / `Set` whose size changed, an object whose entries changed — looking at the first 50 chunks. An accumulator returned unchanged, for a chunk the fold skips, is not told.
 
 ### Chunk Reflection Granularity
 
@@ -297,7 +297,7 @@ $watch: {
 },
 ```
 
-`$listKeys` does not help with the getter: it keeps rows when an array is assigned to its path, and a getter's list is never assigned (since 4.33 (not released yet), the list-keys add-on says so: `[wcs/list-keys-getter]`).
+`$listKeys` does not help with the getter: it keeps rows when an array is assigned to its path, and a getter's list is never assigned (since 4.33, the list-keys add-on says so: `[wcs/list-keys-getter]`).
 
 ---
 
@@ -311,7 +311,7 @@ $watch: {
                                                └──dependency change──▶ (abort → reset → restart) active
 ```
 
-- **Eager start** — streams start when the `<wcs-state>` element connects, **after** `$connectedCallback` completes (so `args` can read values you initialized there). A stream with nothing to do yet is not started: since 4.33 (not released yet), an entry whose `args` returns `null` stays `idle` until it returns something else, and turning it `null` again stops the stream with what it folded kept ([Starting and Stopping](#starting-and-stopping)).
+- **Eager start** — streams start when the `<wcs-state>` element connects, **after** `$connectedCallback` completes (so `args` can read values you initialized there). A stream with nothing to do yet is not started: since 4.33, an entry whose `args` returns `null` stays `idle` until it returns something else, and turning it `null` again stops the stream with what it folded kept ([Starting and Stopping](#starting-and-stopping)).
 - **Disconnect** — all streams are aborted; status returns to `idle`. The declaration is kept.
 - **Reconnect** — streams restart **from `initial`**, after `$connectedCallback` runs again. There is no "resume where it left off".
 - **Re-setting the state object** (`setInitialState()` on an initialized element) — old runs are aborted and stop without writing to the new state. The new declaration is read, every binding is re-applied to the new state (bindings to a stream the new declaration no longer has read `undefined`), and then, if connected, the new streams start. No double-starts.
@@ -328,7 +328,7 @@ Where a `$stream` declaration runs:
 
 ## What the Console Says
 
-A stream's failure reaches `$streamError.<name>` only, and a page that shows neither it nor `$streamStatus.<name>` used to fail without a word. Since 4.33 (not released yet), the `diagnostics` add-on (in `@wcstack/state` and `/auto`) warns once per stream:
+A stream's failure reaches `$streamError.<name>` only, and a page that shows neither it nor `$streamStatus.<name>` used to fail without a word. Since 4.33, the `diagnostics` add-on (in `@wcstack/state` and `/auto`) warns once per stream:
 
 - `[wcs/stream-error-unobserved]` — the stream failed and no binding or getter reads `$streamError.<name>` or `$streamStatus.<name>`. Not while the page is going away.
 - `[wcs/stream-source-shape]` — `source` returned neither an async iterable nor a `ReadableStream`: a `Response` (return its `body`), `undefined` (a missing `return`). Said even when the failure is read: every run fails at once.
@@ -347,7 +347,7 @@ The following are explicitly not supported:
 2. Async `fold`.
 3. Observable (`subscribe`-style) sources — converting to an async iterable is up to you.
 4. Automatic reconnection — retrying = re-touching a dependency.
-5. A `lazy` option. A stream with nothing to do yet returns `null` from `args` instead (since 4.33 (not released yet); [Starting and Stopping](#starting-and-stopping)).
+5. A `lazy` option. A stream with nothing to do yet returns `null` from `args` instead (since 4.33; [Starting and Stopping](#starting-and-stopping)).
 6. Per-binding / per-structural-block stream lifetimes — streams live and die with the `<wcs-state>` element's connection.
 7. Backpressure preservation (a permanent non-goal, not a first-stage gap).
 
@@ -362,7 +362,7 @@ A finite token stream, accumulated into a string. The input writes `draft`, and 
 ```javascript
 export default {
   draft: "",
-  prompt: null,   // null: nothing asked yet, no run (since 4.33 (not released yet))
+  prompt: null,   // null: nothing asked yet, no run (since 4.33)
 
   ask() { this.prompt = this.draft; },
 
@@ -444,7 +444,7 @@ For an event API (`EventSource`, `WebSocket`, DOM events), wrap it in a `Readabl
 |---|---|
 | `$stream` | Declaration map: async producer → fold → reactive property (`temporal` add-on) |
 | `source(args, signal)` | Returns the producer. MUST honor the `AbortSignal` |
-| `args(state)` | Synchronous dependency capture; its reads drive restart. `null` = no run (since 4.33 (not released yet)) |
+| `args(state)` | Synchronous dependency capture; its reads drive restart. `null` = no run (since 4.33) |
 | `fold(acc, chunk)` | Synchronous, returns a new value. Default: latest |
 | `initial` | Seed; the value resets to it on every (re)start |
 | `$streamStatus.<name>` | `idle` / `active` / `done` / `error` — read-only |
