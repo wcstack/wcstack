@@ -316,7 +316,7 @@ declare function llmStream(prompt: string, signal: AbortSignal): AsyncIterable<s
 
 export default defineState({
   draft: "",
-  prompt: null as string | null,  // null: nothing asked yet — no run (since 4.33 (not released yet))
+  prompt: null as string | null,  // null: nothing asked yet — no run (since 4.33)
   answer: "",  // owned by the stream at runtime; pre-declaring it types `this.answer` as a string
 
   ask() { this.prompt = this.draft; },
@@ -334,7 +334,7 @@ export default defineState({
 
 The stream starts after `$connectedCallback`, folds each chunk into `this.answer`, and restarts (abort → reset to `initial` → new run) whenever a path read in `args` changes. Runtime state is exposed through the read-only companion paths `$streamStatus.answer` / `$streamError.answer`.
 
-Since 4.33 (not released yet), `defineState` types the declaration:
+Since 4.33, `defineState` types the declaration:
 
 - **The entry's functions.** `args` gets the state, typed like a `$on` handler's `state`; `source` gets an `AbortSignal` as its second argument, and its first — what `args` returned — is `any`, as are `fold`'s: annotate them to narrow. No parameter needs an annotation under `strict`. `source` is required.
 - **The value on `this`.** A stream's value is read from `this` under its name, typed `any`, or the type of a property the state declares under the same name (`answer: ""` above). The declared value is overwritten with `initial` when the stream starts.
