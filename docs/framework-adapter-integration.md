@@ -2,7 +2,8 @@
 
 - **Written**: 2026-08-01
 - **Updated**: 2026-10-20 — §2, §3, §4, §5 and §6–§10 from the fw-inventory seam app (React 19 and Vue 3
-  over the I/O nodes, [seam-apps.md](./seam-apps.md))
+  over the I/O nodes, [seam-apps.md](./seam-apps.md)). 2026-11-28 — §2 and §5 follow `@wc-bindable` 0.11 (the
+  element the hook returns, `onUpdate`)
 - **Status**: usage guide (not normative — the normative references are each SPEC and the
   [async I/O node guidelines](./async-io-node-guidelines.md))
 - **Audience**: anyone using `<wcs-*>` from a React / Vue / Svelte / Solid / Angular / Qwik app
@@ -162,9 +163,17 @@ the element never hears of it. An automatic `<wcs-upload>` uploads on assignment
 `body` and `<wcs-upload>`'s `files` are used up by a request, so the next request goes without them.
 Assign a new array or object (`setFiles([...files, file])`).
 
-**Getting the element next to the adapter (React).** `useWcBindable`'s ref is a callback, so keep the
-element yourself in a ref that also calls it — to call a command, assign an object input or listen to
-an event (§5):
+**Getting the element from the adapter (React).** Since `@wc-bindable/react` 0.11, `useWcBindable` returns the
+bound element as a third entry (`null` until the ref is attached). Use it to call a command, assign an
+object input or listen to an event (§5):
+
+```tsx
+const [ref, values, el] = useWcBindable<WcsSse, WcsSseValues<Stock>>();
+// <wcs-sse ref={ref} url="/api/stock/stream" />, then el?.close()
+```
+
+Up to 0.10 the hook returns two entries. Its ref is a callback, so keep the element yourself in a ref
+that also calls it:
 
 ```tsx
 const [bindRef, values] = useWcBindable<WcsSse, WcsSseValues<Stock>>();
@@ -175,7 +184,7 @@ const ref = useCallback((node: WcsSse | null) => { el.current = node; bindRef(no
 
 **In Vue, name the template ref statically.** `const { ref: stock, values } = useWcBindable()` with
 `<wcs-sse ref="stock">` binds, and `stock.value` is the element. A `:ref="ref"` binding — the form
-`@wc-bindable/vue`'s README shows — gets the ref unwrapped in `<script setup>`, so it passes `null`:
+`@wc-bindable/vue`'s README showed up to 0.10 — gets the ref unwrapped in `<script setup>`, so it passes `null`:
 the adapter never binds, and `values` stays empty without a word.
 
 **TypeScript and JSX.** The packages ship no JSX declarations for their tags; declare the ones you use.
@@ -280,8 +289,23 @@ not. So for now, assume the following.
   for each event, but it keeps the value in framework state, and the framework renders once for
   several updates (React batches the updates of consecutive tasks) and skips a value equal to the
   last one (React's `useState`, Vue's reactivity). Of five SSE messages that arrived in one chunk, a
-  `useEffect` on `values.message` saw one; two equal pings counted once. Listen to the event on the
-  element, and keep the adapter for the `state` outputs (`connected`, `loading`, `error`):
+  `useEffect` on `values.message` saw one; two equal pings counted once. Keep `values` for the `state`
+  outputs (`connected`, `loading`, `error`).
+
+  `@wc-bindable/react`, `preact` and `vue` take `onUpdate` since 0.11. It is called for every update, as
+  it happens:
+
+  ```tsx
+  const [ref, values] = useWcBindable<WcsSse>(
+    { connected: false },
+    { onUpdate: (name, value) => { if (name === "message" && value !== null) apply(value); } },
+  );
+  ```
+
+  The first calls are the initial sync: they carry the value the element holds now, not a new
+  occurrence (`<wcs-sse>`'s `message` is `null` until something has arrived).
+
+  With an adapter up to 0.10, or another framework, listen to the event on the element:
 
   ```tsx
   useEffect(() => {

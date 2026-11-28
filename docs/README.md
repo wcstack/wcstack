@@ -85,3 +85,4 @@ These are internal working documents, not part of the published surface, so they
 - `project-strategy-2026-07.md`
 - `state-redesign-council.md`
 - `v4-direction-2026-10.md` — the 4.x direction: no silent failure across the seams (adopted 2026-10-17)
+- `v5-direction-2026-11.md` — the 5.x direction: design the traps out by default (adopted 2026-11-28)

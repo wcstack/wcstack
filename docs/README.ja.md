@@ -84,3 +84,4 @@
 - `project-strategy-2026-07.md`
 - `state-redesign-council.md`
 - `v4-direction-2026-10.md` — 4.x の指針: 継ぎ目で黙って壊れない（2026-10-17 採択）
+- `v5-direction-2026-11.md` — 5.x の指針: 罠を既定で消す（2026-11-28 採択）
