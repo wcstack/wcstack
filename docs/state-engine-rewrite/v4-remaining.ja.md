@@ -2187,3 +2187,26 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
   - この機械のプラグイン（wcstack-app）は 4.31.0。4.32.0 に上げるかは著者に問う。
   - 連載の 3-2（公開先が決まったら）。
   - core の残りは 4 B。§5.26 の未決は残っていない。次は 4 巡目の 3 本目（流れてくるデータ）。
+
+### 4.33.0 の公開（2026-11-29）
+
+- **中身**: minor。4 巡目の 3 本目の継ぎ目アプリ counter-assist（流れてくるデータ: `$stream` で流す回答・Worker での CSV・1 本の SSE の呼び出し表示）の分類から問いを 11 出し、著者は「すべて推奨で、決定して進んで」と決めた（2026-11-28、v4-direction §5.29）。4.32.0 の後の #784（diagnostics の `[wcs/inserted-unbound]` を 2 回見てから言う）と、flaky の原因を直した #783・#785（テストだけ）も入る。
+  - #786（merge commit 7a3c5bbe0）state: `args` が `null` なら走らせない（始めない、または止めて畳み込んだ分を残す）。diagnostics に `[wcs/stream-error-unobserved]`・`[wcs/stream-source-shape]`・`[wcs/stream-fold-in-place]`・`[wcs/stream-value-written]`（temporal が埋める新しいフックの枠 `streamed` — core は 0 B）と `[wcs/event-before-binding]`、list-keys に `[wcs/list-keys-getter]`。`defineState` の型が `$stream` を知る（`WcsStateApi` は型の別名に）。拡張の preamble も対で直し、そこで見つけた欠陥（`$stream` を宣言した state で `$on` のハンドラの state のどの名前も `any`）も直した。最初の e2e で town-archive が 17 件落ちた: `<wcs-debounce>` の `fired` は最初から `[]` なので「値を持つ」が先に出た出来事の印にならなかった —— 新しい要素の値と比べるよう直した。同じ PR で、ベースのサイズゲートで判定する observe の手順が `bash -e` の下で落ちていたのを直した（slack を置いた PR で初めて表に出た）。
+  - #787（aebeb6af2）signals: `resource` / `streamResource` は `source` を observer なしで呼ぶ（最初の `await` の前の読みが偶然依存になっていた）。2 つ目の反応の核が読み込まれたら一度言う（`[wcs/signals-second-core]`）。size-limit を 3.3 → 3.4 kB・6.9 → 7 kB に（文面が約 110 B。`verify.mjs` は `npm run size` を走らせない）。
+  - #789（fdfcab777）lint: `wcs/stream-declaration`（error）・`wcs/html-sink-input`・`wcs/event-before-binding`（warning）、既存の `wcs/signals-dual-entry` の作り直し（版付きの URL と `+esm` を見分け、ページのローカルの module を読み、signals だけのページを「nothing to check」にしない）、`wcs/input-nested-write` の 2 つ目の直し方。組み込みのタグの一覧が出来事の出力（`events`）を持つ。作業ツリー ../wcstack-lint-ca でエージェントが作った。
+  - #790（9608e31e9）例: lint の新しい警告が出た 6 つ（garden-plots・lending-desk・shift-desk・state-collab-board・state-cross-tab-todo・street-reports）で `url` / `name` を state から渡す。
+  - #788（92dc43308）文書: v4-direction §5.29、seam-apps の記録（日英）、timing-and-firing-contract §31（日英）、誤りの目録の 5 項と signals の項、パッケージの文書 20 ファイル（streams・define-state・state・sse・websocket・broadcast・worker・testing・typescript・signals。日英）。パッケージの文書は作業ツリー ../wcstack-docs-ca でエージェントが書いた。
+- **マージ**: #787 → #790 → #789（main を取り込み、CHANGELOG を見出しごとに合わせた）→ #786（同じく。拡張の CHANGELOG も。目録の event-before-binding の項を runtime "same" に）→ #788（目録をコードの後で描き直した）。e2e はマージの前に PR のすべての実行で数えた: #787 は 2 回とも 841 件、#789 は 841・840 件、#790 は 841 件、いずれも flaky 0。#786 は 4 回: 1 回目は失敗 17（上の誤報）、2 回目は flaky 2（router-admin の戻ったときのスクロール位置、shift-desk の 100 回開いた後のノード数 —— 変更が触れない所で、直近 14 回のほかの実行には出ていない）、その再実行と 3 回目は flaky 0。
+- **準備**: PR #791（merge commit 0b8193d7c）。CHANGELOG を `[4.33.0] — 2026-11-29` として締め（前書き、lint の Upgrading、項を state → signals → lint の順に）、docs/upgrading-4x.md（日英）に 4.33.0 の節、「まだ要るもの」に「ページが離れて切れた `$stream` は error になる」を足し、固定版 18 か所、release.yml が外さない「未リリース」の印（packages/state/docs の 16 + 16、目録の #784 の 1 + 1）。
+- **main で `minor`（run 46167587948）**: 成功した。版を上げたコミット d070d8d4b、タグ `v4.33.0`、GitHub Release（`sri.json` 付き）。
+  - 検証: 1 回目は npm 45/49（view-transition・wcstack・websocket・worker がまだ見えなかった）・SRI 40/44・固定 URL 7/8、2 回目で npm 49/49・`latest` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 24/24・固定 URL 8/8。
+- **公開後の作業**:
+  - PR #792（merge commit 908b57db2）: サイズの基準値を 4.33.0 の dist で取り直し、#786 の slack（diagnostics 768 B・list-keys 192 B）を外した。diagnostics 14,794 → 15,965 B、list-keys 959 → 1,159 B、temporal 3,928 → 4,018 B、`index.esm.js` 61,956 → 63,321 B、`auto.min.js` 58,553 → 59,880 B。`core.min.js` は 20,476 B のまま（残り 4 B）。CLAUDE.md・AGENTS.md は数と版を置き換えた。拡張は 2.26.0。
+  - 拡張 2.26.0: chore/after-4.33.0（908b57db2 と同じ中身）で `npm run package`（その後 vscode-wcs のテスト 1,902 件）。890 ファイル、5,081,764 B、SHA-256 `ad82060e625b146f151af48aec34b866a335b763ed8f758af23b7aac30a84ae2`。公開は著者（公開後に Marketplace の vsix と SHA を比べ、注釈付きタグ `vscode-wcs-v2.26.0` を 908b57db2 に）。
+  - wcstack-skill: PR #83（merge commit d578d80）と注釈付きタグ `v4.33.0`。足場の行を版で固定（F1）、自分で始まる要素は state より先に動く（`url` / `name` は state から）、signals は 1 つの入口を 1 つの URL で、`null` で始める保存の一覧は getter で、束ねる前の時間（早く選んだファイルは失われる）、`$stream` の `args` → `null` と新しい診断、`$listKeys` は getter を名指さない、versions に 4.32 以下の行。刻印と固定 28 か所。
+  - LP（wcstack.github.io 221c5d5・1d1fabb）: リリースの表示、v4.33.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-txeG6aNG…`。約 88 KB — 90,011 B ＝ 87.9 KB を四捨五入。1 度 87 と書いて直した。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、llms。ローカル 7/7。
+- **残り**:
+  - 拡張 2.26.0 の公開（著者）→ SHA の比較とタグ。
+  - counter-assist を examples に取り込む。この機械のプラグイン（wcstack-app）を 4.33.0 に上げるかは著者に問う。
+  - 作業ツリーの残骸 3 つ（.claude/worktrees/agent-a5ef…・../wcstack-lint-ca・../wcstack-docs-ca）の削除は著者に。`verify.mjs` に signals の `npm run size` を足すかも著者に。
+  - core の残りは 4 B。次は 4 巡目の 4 本目（木と図）。
