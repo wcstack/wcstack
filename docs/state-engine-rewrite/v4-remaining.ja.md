@@ -2205,7 +2205,8 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
   - 拡張 2.26.0: chore/after-4.33.0（908b57db2 と同じ中身）で `npm run package`（その後 vscode-wcs のテスト 1,902 件）。890 ファイル、5,081,764 B、SHA-256 `ad82060e625b146f151af48aec34b866a335b763ed8f758af23b7aac30a84ae2`。著者が 2026-11-29 に公開した。Marketplace の vsix（`…/wcstack-intellisense/2.26.0/vspackage`）の SHA-256 が手元のものと一致し、注釈付きタグ `vscode-wcs-v2.26.0` を 908b57db2 に付けた。
   - wcstack-skill: PR #83（merge commit d578d80）と注釈付きタグ `v4.33.0`。足場の行を版で固定（F1）、自分で始まる要素は state より先に動く（`url` / `name` は state から）、signals は 1 つの入口を 1 つの URL で、`null` で始める保存の一覧は getter で、束ねる前の時間（早く選んだファイルは失われる）、`$stream` の `args` → `null` と新しい診断、`$listKeys` は getter を名指さない、versions に 4.32 以下の行。刻印と固定 28 か所。
   - LP（wcstack.github.io 221c5d5・1d1fabb）: リリースの表示、v4.33.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-txeG6aNG…`。約 88 KB — 90,011 B ＝ 87.9 KB を四捨五入。1 度 87 と書いて直した。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、llms。ローカル 7/7。
+- **例**: PR #795（merge commit 79f9cd84e）。counter-assist を examples/counter-assist/ に取り込んだ（著者「取り込みを進めて」。作業はエージェント）。4.33 で要らなくなった回避策を外した: `$stream` の「尋ねることが無い」に返す空の流れ（`args` → `null` に）、送信のマークアップの `disabled`、表示の窓口の名前の写し（`resource.value` は再開中も直前の値）。受付の `disabled` はエージェントが外したのを戻した（フォームの外の普通のボタンで、forms の後付けは守らない — ブリーフの誤り）。spec は作者の 24 件（9 件は Firefox でも）、ポート 9100 + 10 × index。手元で 1 回だけ Firefox の「停止」が落ち（文面を残せなかった）、その後 33/33 を 3 回、単独 12/12、並列で 99/99。CI の e2e は 873 件、flaky 0。
 - **残り**:
-  - counter-assist を examples に取り込む（著者「取り込みを進めて」）。この機械のプラグイン（wcstack-app）は著者の求めで 4.33.0 に上げた（d578d80）。
+  - この機械のプラグイン（wcstack-app）は著者の求めで 4.33.0 に上げた（d578d80）。
   - 作業ツリーの残骸 3 つ（.claude/worktrees/agent-a5ef…・../wcstack-lint-ca・../wcstack-docs-ca）の削除は著者に。`verify.mjs` に signals の `npm run size` を足すかも著者に。
   - core の残りは 4 B。次は 4 巡目の 4 本目（木と図）。
