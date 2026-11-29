@@ -2227,8 +2227,8 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
 - **公開後の作業**:
   - PR #801（merge commit 6a17f5714）: サイズの基準値を 4.34.0 の dist で取り直し、#799 の slack（`index.esm.js` と `auto.min.js` に 1,024 B ずつ）を外した。`index.esm.js` 63,321 → 66,029 B、`auto.min.js` 59,880 → 62,648 B、diagnostics 15,965 → 16,037 B、後付け `v5-migration` は 3,300 B（新規）。`core.min.js` は 20,476 B のまま（残り 4 B）。CLAUDE.md・AGENTS.md は数と版を置き換え、CLAUDE.md には `v5-migration` の後付けと 5.0 の文書の所在を足した。拡張は 2.27.0。
   - 拡張 2.27.0: chore/after-4.34.0（6a17f5714 と同じ中身）で `npm run package`（その後 vscode-wcs のテスト 1,918 件）。890 ファイル、5,091,479 B、SHA-256 `2f788a35963e4426e68229c3570b427c538f7bef7f3681a94588345caff2ba97`。著者が 2026-11-30 に公開した。Marketplace の vsix（`…/wcstack-intellisense/2.27.0/vspackage`）の SHA-256 が手元のものと一致し、注釈付きタグ `vscode-wcs-v2.27.0` を 6a17f5714 に付けた。
-  - wcstack-skill: PR #84（merge commit 61cf439）と注釈付きタグ `v4.34.0`。5.0 で変わること（state-binding §17 の表 —— 5.0・4.x・両方で動く書き方 —— と、SKILL.md の一段。`[wcs/v5-migration]` は直す指摘として扱う）、`storage-key`（目録の行・例 4 つ・coming-from-react・よくある失敗の表）、変わる構文を教えている場所の一行（`$listKeys`・`*` を含む `$postUpdate`・`attr.on*:` と `javascript:` の URL・数値の入力・`onsubmit#prevent`）、後付けの表に `features/v5-migration`、versions に 4.33 以下の行。刻印と固定 28 か所（固定 URL 12/12）。
+  - wcstack-skill: PR #84（merge commit 61cf439）と注釈付きタグ `v4.34.0`。5.0 で変わること（state-binding §17 の表 —— 5.0・4.x・両方で動く書き方 —— と、SKILL.md の一段。`[wcs/v5-migration]` は直す指摘として扱う）、`storage-key`（目録の行・例 4 つ・coming-from-react・よくある失敗の表）、変わる構文を教えている場所の一行（`$listKeys`・`*` を含む `$postUpdate`・`attr.on*:` と `javascript:` の URL・数値の入力・`onsubmit#prevent`）、後付けの表に `features/v5-migration`、versions に 4.33 以下の行。刻印と固定 28 か所（固定 URL 12/12）。この機械のプラグイン（wcstack-app）は、著者の求めで 4.34.0 に上げた（61cf439）。
+  - LP（wcstack.github.io f2b3a46）: リリースの表示、v4.34.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-kPoT1qH6…`。約 91 KB — 92,924 B ＝ 90.7 KB を四捨五入。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、llms（スキルの v4.34.0 から）。ローカル 7/7（ステップ 16 の app は、公開するフォルダとしてルートに置いて開いた）、公開後のサイト 6/6。
 - **残り**:
-  - LP（wcstack.github.io）は更新していない。
   - e2e の spec がサーバーを立て直すときの競合（上の EADDRINUSE）は直していない。
   - core の残りは 4 B。次は、5.0 の前に 4.x で入れるものの残り（v5-direction §4.2 以降）。
