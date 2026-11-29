@@ -95,7 +95,7 @@
   // Seed the cart from it BEFORE bindInput (below): bindInput's first run
   // writes the signal into the element, and an empty seed would be saved over
   // the stored cart (signals README §7).
-  const cartStore = mountNode("wcs-storage", { attrs: { key: "little-roastery-cart" } });
+  const cartStore = mountNode("wcs-storage", { attrs: { "storage-key": "little-roastery-cart" } });
   // Whatever is in localStorage, keep only well-formed { id, quantity } lines.
   const toLines = (v) => (Array.isArray(v)
     ? v.filter((l) => l && Number.isInteger(l.id) && Number.isInteger(l.quantity) && l.quantity > 0)

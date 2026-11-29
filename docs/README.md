@@ -64,6 +64,7 @@ Four rules go with it:
 | [migration-v2.md](./migration-v2.md) | [migration-v2.ja.md](./migration-v2.ja.md) |
 | [migration-v3.md](./migration-v3.md) | [migration-v3.ja.md](./migration-v3.ja.md) |
 | [migration-v4.md](./migration-v4.md) | [migration-v4.ja.md](./migration-v4.ja.md) |
+| [migration-v5.md](./migration-v5.md) | [migration-v5.ja.md](./migration-v5.ja.md) |
 | [upgrading-4x.md](./upgrading-4x.md) | [upgrading-4x.ja.md](./upgrading-4x.ja.md) |
 | [state-next-major-audit.md](./state-next-major-audit.md) | [state-next-major-audit.ja.md](./state-next-major-audit.ja.md) |
 | [state-next-major-requirements.md](./state-next-major-requirements.md) | [state-next-major-requirements.ja.md](./state-next-major-requirements.ja.md) |

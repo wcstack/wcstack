@@ -53,7 +53,7 @@ where each thing went and where a habit led the wrong way. This page is that rec
 | `useContext` | Read the top-level key by its path — there is no provider. A part does not read the page's state: hand it the value | a different shape |
 | Fetching in an effect, with abort | `<wcs-fetch manual>`, a `$watch` on the url getter that emits its command; its `value` is the last response, so check that it is the one the page shows | a different shape |
 | A debounced value | `<wcs-debounce wait="300" data-wcs="source: text; value: textSettled">` | direct |
-| `localStorage` + the `storage` event | `<wcs-storage key="…" data-wcs="value#init=element: theme">` (a string is stored as it is, not as JSON) | direct |
+| `localStorage` + the `storage` event | `<wcs-storage storage-key="…" data-wcs="value#init=element: theme">` (a string is stored as it is, not as JSON) | direct |
 | The document title | `<wcs-head><title>…</title></wcs-head>` in the route | direct |
 | An event stream | `<wcs-sse url="…" events="report" data-wcs="eventToken.message: onReport">` | direct |
 | Routes, `useParams`, `useLocation`, `useSearchParams`, `useNavigate` | `<wcs-router>` with `params:` / `path:` / `searchParams:` bound into the state; write `navigateUrl` (push) or `replaceUrl` (replace) | direct |

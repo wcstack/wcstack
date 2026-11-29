@@ -547,7 +547,7 @@ function handlerThrew(engine: Engine, path: string, type: string): void {
   if (said === undefined) explained.set(engine, (said = new Set()));
   if (said.has(path)) return;
   said.add(path);
-  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for a delegated on${type}:. Write on${type}#direct:, or use event.target.closest(…).${LINT_HINT}`);
+  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for a delegated on${type}:. Write on${type}#direct:, or use event.target.closest(…). 5.0 puts the listener on the element, as #direct does (docs/migration-v5.md#event-delegation).${LINT_HINT}`);
 }
 
 // ---------------------------------------------------------------- $on handlers that use this
@@ -1210,7 +1210,7 @@ function inputUndefined(b: Binding): void {
   if (kept === undefined || toldInputs.has(b)) return;
   toldInputs.add(b);
   const p = b.pattern.path;
-  console.warn(`[@wcstack/state] [wcs/input-undefined] "${b.name}: ${p}" on <${el.localName}> is undefined after a value, and state never writes undefined to an element's input: <${el.localName}> keeps ${was(kept)}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${p}" a value.`);
+  console.warn(`[@wcstack/state] [wcs/input-undefined] "${b.name}: ${p}" on <${el.localName}> is undefined after a value, and state never writes undefined to an element's input: <${el.localName}> keeps ${was(kept)}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${p}" a value. 5.0 writes undefined: the element goes back to what it started with (docs/migration-v5.md#undefined-input).`);
 }
 
 /** A re-set: every path is checked again against the new state. */

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: the 5.0 announcements a running page gets</title>
+  <!-- 4.34's v5-migration add-on tells a page that does something 5.0 changes (docs/migration-v5.md). Two of them
+       need a real browser: a form the browser sends loads the page again — the console is gone, so the notice is
+       said again on the next load of the tab — and a list given other objects with the ids its rows had.
+       The form has no #prevent on purpose (the lint's wcs/submit-without-prevent): that is the page being told. -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+</head>
+<body>
+  <wcs-state>
+    <script type="module">
+      export default {
+        people: [{ id: 1, name: "a" }, { id: 2, name: "b" }],
+        saved: 0,
+        save() {
+          this.saved++;
+        },
+        // what a refetch gives: other objects, the same ids
+        refetch() {
+          this.people = this.people.map((person) => ({ ...person }));
+        },
+      };
+    </script>
+  </wcs-state>
+
+  <form id="send" data-wcs="onsubmit: save">
+    <button id="go">go</button>
+  </form>
+
+  <button id="refetch" data-wcs="onclick: refetch">refetch</button>
+  <ul id="people">
+    <template data-wcs="for: people"><li data-wcs="textContent: .name"></li></template>
+  </ul>
+</body>
+</html>

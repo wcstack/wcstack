@@ -37,8 +37,8 @@
 <wcs-autoloader></wcs-autoloader>
 
 <!-- The session lives in localStorage: it survives a reload and every tab sees it (the guards read it too). -->
-<wcs-storage key="homeroom.session" data-wcs="value#init=element: session"></wcs-storage>
-<wcs-storage key="homeroom.settings" data-wcs="value#init=element: savedPrefs"></wcs-storage>
+<wcs-storage storage-key="homeroom.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="homeroom.settings" data-wcs="value#init=element: savedPrefs"></wcs-storage>
 <wcs-network data-wcs="offline: offline"></wcs-network>
 <!-- Route swaps cross-fade; reduced-motion="skip" (the default) honors prefers-reduced-motion. -->
 <wcs-view-transition for="router"></wcs-view-transition>

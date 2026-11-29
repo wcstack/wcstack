@@ -14,7 +14,7 @@ function expireOn401(e) {
 }
 
 export default {
-  // ---- session (persisted by <wcs-storage key="ledger.session">) ----
+  // ---- session (persisted by <wcs-storage storage-key="ledger.session">) ----
   session: null,
   loginForm: { email: "", password: "" },
   loginMessage: "",
@@ -58,7 +58,7 @@ export default {
   $eventTokens: ["liveEvent", "deleteDone", "receiptUploaded"],
   csvMessage: "",
 
-  // ---- settings (persisted by <wcs-storage key="ledger.settings">) ----
+  // ---- settings (persisted by <wcs-storage storage-key="ledger.settings">) ----
   settingsForm: { defaultCategory: "", showMemo: true },
   get settingsSnapshot() {
     return { defaultCategory: this["settingsForm.defaultCategory"], showMemo: this["settingsForm.showMemo"] };
@@ -483,6 +483,10 @@ export default {
       state.finishSave(entry);
     },
   },
+
+  // The budget rows are made again from the categories whenever those arrive (syncBudgetRows): the same ids, other
+  // objects. Keyed, a row keeps its element — and the field being typed in — on 4.x as it will on 5.0.
+  $listKeys: { budgetRows: "id" },
 
   // ---- reactions ----
   $watch: {

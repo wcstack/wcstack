@@ -233,7 +233,7 @@ customElements.define("product-page", ProductPage);
 `<wcs-storage>` に残す値: 要素は接続したときにキーを読み込むので、`mountNode` の直後には `value` の signal に保存値が入っている（空のキーなら `null`）。**`bindInput` の前に、そこから自分の signal をシードする** — `bindInput` の最初の実行は signal を要素へ書くので、空のシード（`[]`）は読み込みのたびに保存値の上に保存される。`#init=element` の signals 版（[storage の README §5](../storage/README.ja.md)）。
 
 ```js
-const store = mountNode("wcs-storage", { attrs: { key: "cart" } });
+const store = mountNode("wcs-storage", { attrs: { "storage-key": "cart" } });
 const cart = signal(store.signals.value.peek() ?? []); // 保存値か、新しいカート
 store.bindInput("value", cart);                         // ここから先の変更が保存される
 ```

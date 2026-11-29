@@ -295,8 +295,8 @@ describe('3. wcs/command-event-argument — データを取るコマンドに on
       ['warning', 'wcs-share', 'share', 'onclick'], ['warning', 'wcs-screen-orientation', 'lock', 'onclick'],
       ['warning', 'wcs-contacts', 'select', 'onpointerdown'], ['warning', 'wcs-credential', 'get', 'onsubmit'],
     ]);
-    expect(found[0].message).toBe('"onclick: $command.share" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. share() of <wcs-share> takes an argument there, and gets the event: share(event). Emit from a state method instead — write onclick: <method>, with <method>() { this.$command.share.emit(…) } passing what share() takes (emit with no argument when there is nothing to pass)');
-    expect(direct(html, 'ja')[1].message).toBe('"onclick: $command.lock" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<wcs-screen-orientation> の lock() は引数を取るコマンドで、lock(event) になります。state のメソッドから emit してください — onclick: <メソッド> と書き、<メソッド>() { this.$command.lock.emit(…) } で lock() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）');
+    expect(found[0].message).toBe('"onclick: $command.share" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. share() of <wcs-share> takes an argument there, and gets the event: share(event). Emit from a state method instead — write onclick: <method>, with <method>() { this.$command.share.emit(…) } passing what share() takes (emit with no argument when there is nothing to pass). 5.0 emits with no arguments from this form (docs/migration-v5.md#command-event-argument)');
+    expect(direct(html, 'ja')[1].message).toBe('"onclick: $command.lock" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<wcs-screen-orientation> の lock() は引数を取るコマンドで、lock(event) になります。state のメソッドから emit してください — onclick: <メソッド> と書き、<メソッド>() { this.$command.lock.emit(…) } で lock() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）。5.0 は、この直結の形を引数なしで emit します（docs/migration-v5.ja.md#command-event-argument）');
   });
 
   it('同じトークンを受ける、引数を取るコマンドが複数あれば、最初の 1 つを名指して残りを数えること', () => {

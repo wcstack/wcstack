@@ -76,7 +76,7 @@ Reads go through a normalizing getter, `get list() { return Array.isArray(this.p
 As a generalization of option A, directional initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6) was implemented, turned on by default in v1.21.0, and settled in v1.22.0 into the form where authority governs the initial sync only. **One modifier completely replaces the idiom of §1-4**:
 
 ```html
-<wcs-storage key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
+<wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
 - `value` is the only two-way member on `<wcs-storage>` (the Shell adds `value` to `inputs`), so the default authority is `state`. That is exactly the clobber of step 2 in §1-3.

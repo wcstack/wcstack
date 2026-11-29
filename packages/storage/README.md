@@ -9,7 +9,7 @@ It is an **I/O node** that connects browser storage (localStorage / sessionStora
 
 When combined with `@wcstack/state`, `<wcs-storage>` can be bound directly through a path contract:
 
-- **Input / Command Surface**: `key`, `type`, `trigger`
+- **Input / Command Surface**: `storage-key`, `type`, `trigger`
 - **Output State Surface**: `value`, `loading`, `error`, `errorInfo`
 
 This means you can express browser storage persistence declaratively in HTML, without writing `localStorage.getItem()`, `JSON.parse()`, or serialization glue code in the UI layer.
@@ -61,7 +61,7 @@ Primitive values (strings, numbers, booleans) work with just a `value` binding f
   </script>
 </wcs-state>
 
-<wcs-storage key="username" data-wcs="value#init=element: username"></wcs-storage>
+<wcs-storage storage-key="username" data-wcs="value#init=element: username"></wcs-storage>
 
 <input data-wcs="value: username" placeholder="Username">
 <p>Saved: <span data-wcs="textContent: username"></span></p>
@@ -69,7 +69,7 @@ Primitive values (strings, numbers, booleans) work with just a `value` binding f
 
 This is the default mode:
 
-- Set a `key` to auto-load on connection
+- Set a `storage-key` to auto-load on connection
 - Bind to `value` for two-way persistence
 - Optionally bind `loading` and `error` as well
 - Add `#init=element` to the `value` binding so the stored value wins the initial sync — see [5. Load-before-bind](#5-load-before-bind-initelement) for why
@@ -98,7 +98,7 @@ The most common shape: several inputs, one storage key, restored on reload. Give
   </script>
 </wcs-state>
 
-<wcs-storage key="signup-form" type="local"
+<wcs-storage storage-key="signup-form" type="local"
   data-wcs="value#init=element: formSnapshot"></wcs-storage>
 
 <input data-wcs="value: form.name" placeholder="Name">
@@ -145,7 +145,7 @@ To save at a moment of your choosing — a Save button — instead of on every c
   </script>
 </wcs-state>
 
-<wcs-storage key="app-settings" data-wcs="value#init=element: saved"></wcs-storage>
+<wcs-storage storage-key="app-settings" data-wcs="value#init=element: saved"></wcs-storage>
 
 <select data-wcs="value: settings.theme">
   <option value="light">Light</option>
@@ -181,7 +181,7 @@ Use `type="session"` for sessionStorage:
   </script>
 </wcs-state>
 
-<wcs-storage key="session-data" type="session"
+<wcs-storage storage-key="session-data" type="session"
   data-wcs="value#init=element: sessionData">
 </wcs-storage>
 
@@ -202,7 +202,7 @@ localStorage changes are automatically detected from other tabs:
   </script>
 </wcs-state>
 
-<wcs-storage key="shared-counter"
+<wcs-storage storage-key="shared-counter"
   data-wcs="value#init=element: sharedCounter">
 </wcs-storage>
 
@@ -235,7 +235,7 @@ One modifier closes both. `#init=element` makes the **element** the authority fo
   </script>
 </wcs-state>
 
-<wcs-storage key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
+<wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
 - `#init=element` **skips the initial state→element write** (no clobber) and **pulls the element's current `value` into the state slot** (no missed load).
@@ -265,8 +265,8 @@ Controls storage operations from HTML, JS, or `@wcstack/state` bindings:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `key` | `string` | Storage key |
-| `storageKey` | `string` | `key` under another name, for React and Vue (since 4.6; see [Framework Integration](#framework-integration)) |
+| `storageKey` | `string` | Storage key (the attribute `storage-key`; since 4.6) |
+| `key` | `string` | The same input under its first name. React and Vue keep `key` for themselves (see [Framework Integration](#framework-integration)), and 5.0 removes it: since 4.34 (not released yet) an element given a `key` says so once, as `[wcs/v5-migration]` |
 | `type` | `"local" \| "session"` | Storage type |
 | `value` | `any` | Setting this auto-saves (when not `manual`) |
 | `trigger` | `boolean` | One-way save trigger |
@@ -320,7 +320,7 @@ Two debug-only aids are provided for that:
   element, so the Elements panel highlights them as they toggle:
 
   ```html
-  <wcs-storage key="prefs" debug-states></wcs-storage>
+  <wcs-storage storage-key="prefs" debug-states></wcs-storage>
   ```
 
 **Write your CSS against `:state()`, not `data-wcs-state-*`.** The mirrored
@@ -399,8 +399,8 @@ The structural Core surface is normative across wcstack IO nodes ([async-io-node
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `key` | `string` | — | Storage key |
-| `storage-key` | `string` | — | The storage key under a name React and Vue leave alone (since 4.6); `key` wins when both are written |
+| `storage-key` | `string` | — | Storage key (since 4.6) |
+| `key` | `string` | — | The storage key under its first name; it wins when both are written. 5.0 removes it — write `storage-key` |
 | `type` | `"local" \| "session"` | `local` | Storage type |
 | `manual` | `boolean` | `false` | Disables auto-load and auto-save |
 
@@ -531,7 +531,7 @@ Persistence looks just like any other state update.
 
 `<wcs-storage>` is CSBC + `wc-bindable-protocol`, so it works in any framework via thin `@wc-bindable/*` adapters.
 
-**Write `storage-key` in a framework's template, not `key`** (since 4.6). React and Vue keep `key` for themselves and never hand it to the element: `<wcs-storage key="…">` in JSX or a Vue template has no key, so it loads and stores nothing, and the element now warns `[wcs/command-not-ready]` at its first save. `storage-key` (the property `storageKey`) is the same input; the examples below use it in every framework. On 4.5 and earlier, set the property through a ref: `el.key = "app-settings"`.
+**Write `storage-key` in a framework's template, not `key`** (since 4.6). React and Vue keep `key` for themselves and never hand it to the element: `<wcs-storage storage-key="…">` in JSX or a Vue template has no key, so it loads and stores nothing, and the element now warns `[wcs/command-not-ready]` at its first save. `storage-key` (the property `storageKey`) is the same input; the examples below use it in every framework. On 4.5 and earlier, set the property through a ref: `el.key = "app-settings"`.
 
 ### React
 
@@ -684,7 +684,7 @@ When `autoTrigger` is enabled (default), clicking an element with a `data-storag
 
 ```html
 <button data-storagetarget="settings-store">Save Settings</button>
-<wcs-storage id="settings-store" key="settings" manual
+<wcs-storage id="settings-store" storage-key="settings" manual
   data-wcs="value: settings"></wcs-storage>
 ```
 

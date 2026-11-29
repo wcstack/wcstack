@@ -103,7 +103,7 @@ export default defineState({
   },
 
   // =====================================================================================================
-  // context/ThemeContext.jsx (+ useLocalStorage → <wcs-storage key="street-reports:theme">)
+  // context/ThemeContext.jsx (+ useLocalStorage → <wcs-storage storage-key="street-reports:theme">)
   // =====================================================================================================
   themeStored: null,
   systemTheme: 'light',

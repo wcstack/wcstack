@@ -1,0 +1,212 @@
+# Preparing for 5.0 (from 4.x)
+
+- **Status**: a draft. 5.0 is not released. This is what 4.34 (not released yet) announces: the defaults 5.0 changes, how a page learns that it is affected, and what to write so that the page does the same before and after. The decisions are in [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §8; a section marked *not final* may still move.
+- **日本語**: [migration-v5.ja.md](./migration-v5.ja.md)
+
+5.0 adds no feature and does not rewrite the engine. It changes the defaults that the [mistake catalogue](./mistake-catalogue.md) shows authors fall into, so that the page as most people write it is the page that works. A page that already writes around a trap — `#prevent`, `#init=element`, `$listKeys` — is not affected by that change.
+
+## How to prepare
+
+1. **Run the page on 4.34 with a full entry** (`@wcstack/state` or `/auto`) and read the console. A page that does something 5.0 changes is told once, as `[wcs/v5-migration]`, when it does it; the text ends with the section of this guide. A `/core` page installs the add-on to hear them:
+
+   ```js
+   import { installFeatures } from "@wcstack/state/core";
+   import v5Migration from "@wcstack/state/features/v5-migration";
+   installFeatures([v5Migration]);
+   ```
+
+2. **Run the lint** (`npx @wcstack/lint`, or the VS Code extension). What can be read from the markup and the scripts alone is reported as `wcs/v5-migration` (info), and the rules that already name a trap say that 5.0 changes it.
+3. **Write the form that works in both.** Every section below gives one. Nothing here needs 5.0: each form is valid on 4.x today.
+
+The add-on changes nothing a page does and adds nothing to the core (`core.min.js` is the same size). 5.0 removes it.
+
+What it does not see: the notices about an element's own bindings (a stored value, a `trigger`, a handle, `attr.on*:`) look at the elements of the page and of content a router or a binder hands over later, not at those inside a `for:` or an `if:`. And it tells only what a page can write differently today — the sections say where that leaves a case out (a getter's list, a path with a setter).
+
+## What changes
+
+| Change in 5.0 | Told at run time | Section |
+|---|---|---|
+| Rows are matched by `id` | an assigned list given other objects with the ids its rows had | [rows-by-id](#rows-by-id) |
+| The stored value wins the first sync; a key that is not stored leaves the seed | `<wcs-storage>` overwritten at the first sync; a seed the first sync replaced by `null` | [storage-first-sync](#storage-first-sync), [storage-missing-key](#storage-missing-key) |
+| An element wins the first sync of its `trigger` | a `trigger:` whose slot is true when the page is bound | [trigger-first-sync](#trigger-first-sync) |
+| `onsubmit:` prevents the submission of a form with neither `action` nor `method` | a form the browser sent because nothing prevented it | [submit-default](#submit-default) |
+| A `*` in `$postUpdate` is every row | `$postUpdate` called with a `*` | [post-update-wildcard](#post-update-wildcard) |
+| A two-way `value:` on a number input writes a number | a number input that wrote a string over a number | [number-input](#number-input) |
+| `javascript:` URLs and `attr.on*:` are refused | a bound `href` / `src` given a `javascript:` URL; an `attr.on*:` binding | [javascript-url](#javascript-url), [attr-on](#attr-on) |
+| A handle is not bound to a path of the state | a `semantics: "handle"` output bound to a path | [handle-as-value](#handle-as-value) |
+| A binding's failure reaches `reportError()` even with `$errorCallback` | a binding that failed in a state with `$errorCallback` | [error-callback](#error-callback) |
+| `$behavior`'s `sameValueGuard` and `enableDirectionalInitialSync` are removed | a state that sets one to `false` | [behavior-removed](#behavior-removed) |
+| `undefined` is written to an element's input | `[wcs/input-undefined]` (since 4.17) | [undefined-input](#undefined-input) |
+| An `on*:` handler listens on its element; delegation is opt-in | `[wcs/delegated-current-target]`, when a handler throws | [event-delegation](#event-delegation) |
+| The router derives no basename | `[wcs/base-href-missing]` | [base-href](#base-href) |
+| `<wcs-storage>` takes its key as `storage-key` only | `<wcs-storage>` given a `key` | [storage-key](#storage-key) |
+| An element's inputs are applied before its `trigger:` and `radio:`; a command emitted in an update arrives after that update's bindings | — (lint) | [inputs-before-commands](#inputs-before-commands) |
+| `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
+| A command's completion reaches the caller | — | [command-completion](#command-completion) |
+
+---
+
+<a id="rows-by-id"></a>
+## Rows are matched by `id`
+
+- **4.x**: a row is its item, by reference. A list fetched again holds new objects, so every row is made again: what the page put in a row that no binding writes — typed text, the focus, an open `<details>` — is gone. `$listKeys: { items: "id" }` keeps the rows of a list that is *assigned* (it merges the new objects into the old ones); it does nothing for a list a getter returns.
+- **5.0**: when every item of the new list is a plain object with an `id`, and no `id` repeats, a row whose item has the `id` of an old row keeps that row — its DOM, and what the page put in it — for an assigned list and for a getter's. The item in the state is the new object. A list with an item that has no `id`, a repeated `id`, or an item that is not a plain object is matched by reference, as today, without an error. An explicit `$listKeys` goes on working as it does. There is no option to turn the default off.
+- **Affected**: a page that leans on rows being made again — an element that starts over in its `connectedCallback`, an animation that runs when a row is inserted. Give such a row a new `id` when it should be new.
+- **Told**: `[wcs/v5-migration]` when a list that is assigned is given other objects with ids its rows had. A getter's list is not told: 4.x has nothing to write for it.
+- **For both**: `$listKeys: { "<list>": "id" }` where the list is assigned. A list a getter returns has no such form — `$listKeys` on a getter does nothing (`[wcs/list-keys-getter]`): its rows are made again on 4.x and kept on 5.0. Where the getter only passes on a list that is assigned (`get orders() { return this.fetched ?? []; }`), key that list.
+
+<a id="storage-first-sync"></a>
+## The stored value wins the first sync
+
+- **4.x**: a two-way member's first sync is won by the state unless the binding says `#init=element`. A `<wcs-storage>` has loaded its stored value by the time the page is bound; the state then writes what the path started with, and the element saves that over the stored value — on every load. The lint reports it (`wcs/storage-seed-clobber`, error).
+- **5.0**: the first sync of `<wcs-storage>`'s `value` is won by the element. A binding that wants the state to win says `#init=state`.
+- **Not final**: how an element declares this is a proposal to the wc-bindable protocol ([spec-proposal-initial-authority-and-command-conditions.md](./spec-proposal-initial-authority-and-command-conditions.md) (ja)). What changes for `<wcs-storage>` is decided.
+- **Told**: `[wcs/v5-migration]` when the element holds a stored value other than what the path starts with — when the page is bound, or, for an element whose package loads after that, when the element is defined (the state's bindings wait for the definition, so nothing is written yet).
+- **For both**: `value#init=element: <path>`, with the path started as `null`.
+
+<a id="storage-missing-key"></a>
+## A key that is not stored leaves the seed
+
+- **4.x**: with `value#init=element`, a key that is not stored reads `null`, and the first sync puts that `null` in place of what the path started with: `cart: []` becomes `null`, a `for: cart` draws nothing, and code that reads `this.cart.length` throws. The lint reports it (`wcs/storage-init-seed`, warning).
+- **5.0**: a key that is not stored reads `undefined`, which leaves the seed as it is.
+- **Told**: `[wcs/v5-migration]` when the first sync writes `null` over a seed other than `null`. A path that is a getter and a setter — several fields saved as one value, the storage README's accessor pair — is not told: its setter decides what a `null` does. One that leaves it out (`if (v) { … }`) does the same on 5.0, where no `null` arrives; look at one that does something with `null`.
+- **For both**: start the path as `null` and give the default where it is read (`this.cart ?? []`).
+
+<a id="trigger-first-sync"></a>
+## An element wins the first sync of its `trigger`
+
+- **4.x**: a `trigger:` bound to a slot that is true when the page is bound is written at the first sync: `<wcs-fetch>` sends its request on load, `manual` or not, and `<wcs-storage manual>` saves what it holds. The lint reports it (`wcs/trigger-seeded-truthy`, warning).
+- **5.0**: the element wins the first sync of a `trigger`: nothing runs, and the slot becomes `false`.
+- **Not final**: the same proposal as above.
+- **Affected**: a page that starts a slot `true` on purpose, to run on load.
+- **Told**: `[wcs/v5-migration]` when the page is bound with such a slot true.
+- **For both**: start the slot `false`, and write `true` where the run should start (`$connectedCallback`, a handler).
+
+<a id="submit-default"></a>
+## `onsubmit:` prevents the submission
+
+- **4.x**: `onsubmit:` runs the handler and then the browser sends the form, unless the binding says `#prevent` or the handler calls `preventDefault()`. A form with no `action` is sent to the page's own URL: the page is loaded again, or — with a router — its fields, a password among them, go into the URL and the history. The lint reports it (`wcs/submit-without-prevent`, error).
+- **5.0**: `onsubmit:` prevents the submission of a `<form>` that has neither `action` nor `method`. A form with either is sent as today (`<form method="dialog">` closes its dialog); `#prevent` goes on working for those.
+- **Affected**: a form with neither attribute that the browser should send. Give it `method="get"` or an `action`.
+- **Not checked yet**: a submit button's `formaction` / `formmethod`.
+- **Told**: `[wcs/v5-migration]` when such a form is sent. A page that is loaded again loses its console, so the notice is also said on the next load of the tab.
+- **For both**: `onsubmit#prevent:`.
+
+<a id="post-update-wildcard"></a>
+## A `*` in `$postUpdate` is every row
+
+- **4.x**: in `$postUpdate("rows.*.label")` the `*` is the row the caller is in, as in a getter. Called from a row's handler it updates that row only; called outside a row it updates nothing, without a word.
+- **5.0**: the `*` is every row. In a path with an index and a `*` (`rows.3.cells.*.text`), only the `*` level is every row.
+- **Told**: `[wcs/v5-migration]` when `$postUpdate` is called with a `*`; the lint reports a literal one (`wcs/v5-migration`).
+- **For both**: one row — write its index: `` this.$postUpdate(`rows.${index}.label`) ``. Every row — name the list: `this.$postUpdate("rows")`.
+
+<a id="number-input"></a>
+## A number input writes a number
+
+- **4.x**: an element's `value` is a string, so a two-way `value:` on `<input type="number">` turns the number in the state into a string at the first keystroke: `count + 1` is `"51"`, a sum is a join. The lint reports it where it can tell the path holds a number (`wcs/number-written-as-string`, warning).
+- **5.0**: a two-way `value:` on `<input type="number">` writes a number, and `null` when the control is empty.
+- **Affected**: a page that reads the string (`value.length`, a pattern test).
+- **Told**: `[wcs/v5-migration]` when a number input writes a string over a number.
+- **For both**: `valueAsNumber: <path>`, or a filter on the way in (`value|number: <path>`).
+
+<a id="javascript-url"></a>
+## `javascript:` URLs are refused
+
+- **4.x**: `href:` and `src:` write whatever the path holds. A `javascript:` URL from a value a user can reach is script injection, unless a CSP stops it.
+- **5.0**: a binding does not write a `javascript:` URL to `href` or `src` (as a property or through `attr.`), and reports the refusal.
+- **Told**: `[wcs/v5-migration]` when a bound `href` / `src` holds one.
+- **For both**: bind the event (`onclick:` with a method of the state), or give a real URL.
+
+<a id="attr-on"></a>
+## `attr.on*:` is refused
+
+- **4.x**: `attr.onclick: code` writes a handler as a string, which the browser runs as code.
+- **5.0**: `attr.on*:` is refused when the page is bound.
+- **Told**: `[wcs/v5-migration]` for an element of the page that binds one; the lint reports every one (`wcs/v5-migration`).
+- **For both**: `onclick:` with a method of the state.
+
+<a id="handle-as-value"></a>
+## A handle is not bound to a path of the state
+
+- **4.x**: an output declared `semantics: "handle"` (a live `MediaStream`, say) can be bound to a path. It works, but a snapshot, DevTools and SSR cannot carry it. The lint reports it (`wcs/handle-bound-as-value`, warning).
+- **5.0**: binding such an output to a path is refused.
+- **Told**: `[wcs/v5-migration]` for an element of the page that binds one.
+- **For both**: give the handle to the element that uses it, as the package's README shows (`<wcs-camera>` → `<video>`, `<wcs-recorder>`).
+
+<a id="error-callback"></a>
+## A binding's failure reaches `reportError()` too
+
+- **4.x**: a binding that fails is handed to `reportError()` — `window.onerror`, an `error` listener, the console — unless the state has `$errorCallback`; then the callback gets it and nothing else does.
+- **5.0**: the failure goes to the callback and to `reportError()`.
+- **Affected**: a page whose callback already calls `reportError(error)` will report twice.
+- **Told**: `[wcs/v5-migration]` when a binding fails in a state with `$errorCallback`.
+- **For both**: call `reportError(error)` in the callback now, and take the line out in 5.0.
+
+<a id="behavior-removed"></a>
+## Two `$behavior` options are removed
+
+- **5.0** removes `sameValueGuard` and `enableDirectionalInitialSync`: both are always on. `enableMustache` stays.
+- **Told**: `[wcs/v5-migration]` for a state that sets one to `false`; the lint reports it (`wcs/v5-migration`).
+- **For both**: take the option out, and check the page.
+
+<a id="undefined-input"></a>
+## `undefined` is written to an element's input
+
+- **4.x**: the state never writes `undefined` to a custom element's input, even after a value: the element keeps what it had. `[wcs/input-undefined]` says so once per binding (since 4.17).
+- **5.0**: `undefined` after a value is written as it is, and the element goes back to what it started with — the wc-bindable applier profile, which 5.0 claims.
+- **For both**: write `null` to clear an input, and give the path a value where it should keep one.
+
+<a id="event-delegation"></a>
+## Handlers listen on their element; delegation is opt-in
+
+- **4.x**: an `on*:` handler of a bubbling event is delegated — one listener on the root. So `event.currentTarget` is the root, a `stopPropagation()` of the page's own between the element and the root keeps the handler from running, and a node the page inserts into a row shifts the handlers after it. `#direct` puts the listener on the element.
+- **5.0**: every `on*:` listens on its element, as `#direct` does today; `#direct` goes on being accepted. Delegation is an add-on, asked for per binding with `#delegate`.
+- **Affected**: a page whose handler reads `event.currentTarget` as the root; a page that counts on a handler running after the listeners of the elements around it; a long list with handlers in every row, which is made about 15 % slower (measured, 1,000 rows with two handlers each) — write `#delegate` there.
+- **Told**: `[wcs/delegated-current-target]` when a delegated handler that reads `currentTarget` throws; the lint reports the handlers that read it (`wcs/delegated-current-target`, warning).
+- **For both**: `on…#direct:` where the handler needs its element, and `event.target.closest(…)`.
+
+<a id="base-href"></a>
+## The router derives no basename
+
+- **4.x**: with neither `<base href>` nor `basename`, the router derives a basename from the URL the page was opened at: a deep link or a reload makes the deep path the basename. `[wcs/base-href-missing]` names what it derived; the lint reports the page (`wcs/base-href-missing`, warning).
+- **5.0**: nothing is derived: without either, the basename is empty.
+- **Affected**: an app served from a subfolder that counts on the derivation.
+- **For both**: write `<base href="/app/">`, or `basename="/app"` on `<wcs-router>`.
+
+<a id="storage-key"></a>
+## `<wcs-storage>` takes its key as `storage-key`
+
+- **4.x**: `key` and `storage-key` (property `storageKey`, since 4.6) name the same input. React and Vue keep `key` for themselves, so an element written `<wcs-storage key="cart">` in JSX has no key.
+- **5.0**: `key` is removed; `storage-key` is the one name.
+- **Told**: `<wcs-storage>` warns once (`[wcs/v5-migration]`) when it is given a `key`; the lint reports it (`wcs/v5-migration`).
+- **For both**: `storage-key="cart"`, and `storageKey: <path>` in a binding.
+
+<a id="inputs-before-commands"></a>
+## Inputs before commands
+
+- **4.x**: the bindings of one `data-wcs` are applied in the order written, and a command token calls its element at once. So `trigger: go; url: listUrl` fires before the url is there, `radio: theme; attr.value: .value` compares before the value is set, and `this.payload = entry; this.$command.post.emit()` sends the request before the update's bindings have carried the payload.
+- **5.0**: an element's inputs are applied before its `trigger:` and `radio:`, and a command emitted during an update arrives after that update's bindings.
+- **Affected**: a page that counts on a `trigger:` running before a later binding of the same element.
+- **Told**: by the lint (`wcs/radio-before-value`, warning; `wcs/v5-migration` for a `trigger:` written before the element's other inputs). `[wcs/command-not-ready]` says when a trigger found no url.
+- **For both**: write the inputs first and `trigger:` / `radio:` last.
+
+<a id="command-event-argument"></a>
+## `on…: $command.x` emits with no arguments
+
+- **4.x**: an event binding wired straight to a command token emits `(event, ...row indexes)`, so a command that takes data is given a DOM event. The lint reports it (`wcs/command-event-argument`, warning).
+- **5.0**: the direct form emits with no arguments.
+- **Affected**: a receiver that reads the event or the indexes.
+- **For both**: emit from a method of the state, with the data the command takes.
+
+<a id="command-completion"></a>
+## A command's completion reaches the caller
+
+- **4.x**: `emit()` calls each subscriber and returns nothing; a subscriber that throws is reported.
+- **5.0**: the result of the call — a return value, a promise, a throw — reaches the caller of `emit()`, as the wc-bindable applier profile asks. **Not final**: the form of the result with several subscribers.
+
+---
+
+## Not decided yet
+
+- **Custom elements in rows and branches**: applying their inputs after the element is connected (the catalogue's `element-input-before-connected`). Decided after the core's bytes are counted.
+- **One object in two lists** (#401): told at run time first; whether 5.0 closes it or refuses the shape is decided later. It is not a condition of 5.0.

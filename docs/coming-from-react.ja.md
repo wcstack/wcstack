@@ -52,7 +52,7 @@ English: [coming-from-react.md](./coming-from-react.md)
 | `useContext` | トップレベルのキーをパスで読む —— provider はありません。部品はページの state を読みません: 値を渡します | 形が違う |
 | effect の中の取得と中断 | `<wcs-fetch manual>` と、url の getter への `$watch` がコマンドを出す。`value` は「最後の応答」なので、今ページが表示しているものかを確かめる | 形が違う |
 | debounce した値 | `<wcs-debounce wait="300" data-wcs="source: text; value: textSettled">` | そのまま |
-| `localStorage` と `storage` イベント | `<wcs-storage key="…" data-wcs="value#init=element: theme">`（文字列は JSON にせず、そのまま保存される） | そのまま |
+| `localStorage` と `storage` イベント | `<wcs-storage storage-key="…" data-wcs="value#init=element: theme">`（文字列は JSON にせず、そのまま保存される） | そのまま |
 | 文書の題名 | ルートの中の `<wcs-head><title>…</title></wcs-head>` | そのまま |
 | イベントのストリーム | `<wcs-sse url="…" events="report" data-wcs="eventToken.message: onReport">` | そのまま |
 | ルート、`useParams`・`useLocation`・`useSearchParams`・`useNavigate` | `<wcs-router>` の `params:`・`path:`・`searchParams:` を state に束ねる。書くのは `navigateUrl`（push）か `replaceUrl`（replace） | そのまま |

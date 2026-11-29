@@ -41,7 +41,7 @@
 
 <!-- The draft's text and position survive a reload (one key, an accessor pair, element authority first).
      type="session": one draft per tab (with localStorage a second tab's typing would replace this tab's draft). -->
-<wcs-storage key="fieldreport.draft" type="session" data-wcs="value#init=element: draftSnapshot"></wcs-storage>
+<wcs-storage storage-key="fieldreport.draft" type="session" data-wcs="value#init=element: draftSnapshot"></wcs-storage>
 
 <!-- The sent reports and one report (page level: a command from anywhere reaches them). -->
 <wcs-fetch url="/api/reports" data-wcs="value: reportsList; loading: reportsLoading; error: reportsError; command.fetch: $command.reloadList"></wcs-fetch>

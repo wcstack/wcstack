@@ -80,7 +80,7 @@ async function warnings(run: () => Promise<unknown> | unknown): Promise<string[]
 }
 
 const said = (binding: string, tag: string, kept: string, path: string): string =>
-  `[@wcstack/state] [wcs/input-undefined] "${binding}" on <${tag}> is undefined after a value, and state never writes undefined to an element's input: <${tag}> keeps ${kept}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${path}" a value.`;
+  `[@wcstack/state] [wcs/input-undefined] "${binding}" on <${tag}> is undefined after a value, and state never writes undefined to an element's input: <${tag}> keeps ${kept}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${path}" a value. 5.0 writes undefined: the element goes back to what it started with (docs/migration-v5.md#undefined-input).`;
 
 describe("宣言されていないメンバーへの束縛（#38 / wcs/tag-member-unknown）", () => {
   it("lint と同じ code とタグを名指し、属性の書き方と lint の案内が付く", async () => {

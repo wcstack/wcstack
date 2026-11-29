@@ -2,6 +2,13 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
+## Unreleased
+
+5.0 の予告（著者の決定 2026-11-29 — docs/v4-direction-2026-10.md §5.31、手引きは docs/migration-v5.ja.md）。`@wcstack/state` 4.34 の `v5-migration` の後付けが実行時に言うものの、静的な対。
+
+- `wcs/v5-migration`（新規、info）: 5.0 で変わるもののうち、マークアップとスクリプトから読めるもの — リテラルのパスに `*` を含む `$postUpdate`（4.x は呼んだ側の行、5.0 はすべての行）、`<wcs-storage key="…">` とその `key:` の束縛（5.0 は `storage-key` / `storageKey:` だけ）、`attr.on*:`（5.0 は拒む）、同じ要素のほかの入力より前に書いた `trigger:`（5.0 は入力を先に当てる）、`$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false`（5.0 で無くなる）。断定できる形だけを読む: リテラルのパス、書き下した束縛、宣言を知っている要素、リテラルの `false`。
+- 5.0 が設計で消す罠をすでに名指している 10 の規則（`wcs/submit-without-prevent`・`wcs/storage-seed-clobber`・`wcs/storage-init-seed`・`wcs/trigger-seeded-truthy`・`wcs/number-written-as-string`・`wcs/radio-before-value`・`wcs/command-event-argument`・`wcs/handle-bound-as-value`・`wcs/delegated-current-target`・`wcs/base-href-missing`）の文面に、5.0 がどうするかと手引きの節を足した。
+
 ## 2.26.0 — 2026-11-29
 
 `@wcstack/state` 4.33.0 から作った（npm の `@wcstack/lint` 4.33.0・`@wcstack/typescript` 4.33.0 と同じ判定）。継ぎ目アプリ counter-assist（LLM の回答を `$stream` で流すコンソール・ワーカーでの CSV の取り込み・1 本の SSE を読む呼び出し表示 — 片方のページは `@wcstack/signals`、片方は state）から。作者がわざとした 25 の誤りに lint は何も言わなかった（2026-11-28 の著者の決定 — docs/v4-direction-2026-10.md §5.29）。

@@ -55,7 +55,7 @@ A first-time author built it from the public documents and the published 4.5.0 (
 
 | Found | 4.6 |
 |---|---|
-| `<wcs-storage key="…">` in JSX or a Vue template stored nothing — React and Vue keep `key` — and said nothing | `storage-key`; a save without a key warns `[wcs/command-not-ready]` |
+| `<wcs-storage storage-key="…">` in JSX or a Vue template stored nothing — React and Vue keep `key` — and said nothing | `storage-key`; a save without a key warns `[wcs/command-not-ready]` |
 | `<wcs-upload files={files} url="…">` uploaded nothing (React 19 applies props in the order written) | the files wait for the url |
 | A post of a Vue reactive list failed with only `error` to show it, after `toRaw()` too | `[wcs/post-uncloneable]`; the documents say a deep plain copy |
 | An object written as an attribute (a prop before the definition, Vue's `.attr`) gave the element nothing | `[wcs/input-as-attribute]` |

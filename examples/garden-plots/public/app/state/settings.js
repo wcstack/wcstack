@@ -1,5 +1,5 @@
 // 設定 (/settings) — kept on this computer (a volume mounted at `settings`). Owner: the settings feature.
-// <wcs-storage key="midori.settings" data-wcs="value#init=element: settings.stored"> saves `stored`; another tab's save
+// <wcs-storage storage-key="midori.settings" data-wcs="value#init=element: settings.stored"> saves `stored`; another tab's save
 // arrives through its setter. Applying the theme to <html> is a $watch, which a volume may not declare: app.js.
 
 const THEMES = ["light", "dark", "contrast"];

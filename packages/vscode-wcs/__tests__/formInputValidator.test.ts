@@ -143,9 +143,9 @@ describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無�
     expect(found.map((d) => [d.code, d.severity, html.slice(d.start, d.end), d.statePath])).toEqual([
       [WcsDiagnosticCode.NumberWrittenAsString, 'warning', 'count', 'count'],
     ]);
-    expect(found[0].message).toBe('"count" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: valueAsNumber: count, or an input filter on the left side, value|number: count (also |int, |float)');
+    expect(found[0].message).toBe('"count" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: valueAsNumber: count, or an input filter on the left side, value|number: count (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input)');
     const [ja] = find(html, 'ja');
-    expect(ja.message).toBe('"count" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: valueAsNumber: count、または左辺の入力フィルタ value|number: count（|int・|float も）');
+    expect(ja.message).toBe('"count" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: valueAsNumber: count、または左辺の入力フィルタ value|number: count（|int・|float も）。5.0 は、数値の入力の双方向の value: に数値を書かせます（docs/migration-v5.ja.md#number-input）');
   });
 
   it('valueAsNumber を持たない入力（text・textarea・select）では入力フィルタだけを言う', () => {
@@ -163,7 +163,7 @@ describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無�
     const html = page('<template data-wcs="for: rows"><input type="number" data-wcs="value: .qty"><input data-wcs="value: .memo"></template>');
     const found = find(html);
     expect(found.map((d) => [html.slice(d.start, d.end), d.statePath])).toEqual([['.qty', 'rows.*.qty']]);
-    expect(found[0].message).toContain('value|number: .qty (also |int, |float) (expanded: rows.*.qty)');
+    expect(found[0].message).toContain('value|number: .qty (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input) (expanded: rows.*.qty)');
   });
 
   it('書かれた修飾子と入力フィルタは残して、変換を足す形を言う', () => {

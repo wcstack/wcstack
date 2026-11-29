@@ -965,7 +965,8 @@ export class Router extends HTMLElement implements IRouter {
           `[@wcstack/router] [wcs/base-href-missing] The basename "${this._basename}" was taken from this page's URL: ` +
           `the page has no <base href> and <${config.tagNames.router}> no basename, so routes and links resolve under it, ` +
           `and a deep link or a reload away from the app's root shows the wrong route. ` +
-          `Add <base href="/"> (or the app's folder) to <head>.`,
+          `Add <base href="/"> (or the app's folder) to <head>. ` +
+          `5.0 derives no basename: without either, it is empty (docs/migration-v5.md#base-href).`,
         );
       }
 

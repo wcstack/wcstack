@@ -89,7 +89,7 @@ describe("the page state", () => {
   });
 
   it("the cart is saved to storage as it changes (what a reload and a second tab read)", async () => {
-    app = await mount(html.replace("</wcs-state>", `</wcs-state><wcs-storage key="midori.cart" data-wcs="value#init=element: savedCart"></wcs-storage>`),
+    app = await mount(html.replace("</wcs-state>", `</wcs-state><wcs-storage storage-key="midori.cart" data-wcs="value#init=element: savedCart"></wcs-storage>`),
       { resolveModule, bootstrap: [async () => (await import("@wcstack/state")).bootstrapState(), async () => (await import("@wcstack/storage")).bootstrapStorage()] });
     const state = app.state<typeof appState>();
     await state.write((s) => {

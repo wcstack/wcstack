@@ -253,7 +253,7 @@
      Element authority skips that initial write and pulls the already-loaded
      value into `todos` instead. It governs the INITIAL sync only — later
      `todos` assignments still flow state→element, so auto-save keeps working. -->
-<wcs-storage key="wcs-cross-tab-todos" type="local"
+<wcs-storage storage-key="wcs-cross-tab-todos" type="local"
   data-wcs="value#init=element: todos; error: storageError"></wcs-storage>
 
 <!-- EPHEMERAL: opens the channel on connect (name set, not manual). `command.post`

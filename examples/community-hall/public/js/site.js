@@ -25,7 +25,7 @@ export default {
     $behavior: { enableMustache: false },
 
     // ==== マイリスト and 空席 (every page) =============================================================================
-    /** The starred event ids — <wcs-storage key="midori-hall:mylist"> (null until it loads, or when empty). */
+    /** The starred event ids — <wcs-storage storage-key="midori-hall:mylist"> (null until it loads, or when empty). */
     /** @type {number[] | null} */
     mylist: null,
     /** Seats by "e<id>": the CMS's snapshot first, then GET /api/seats and the stream. */

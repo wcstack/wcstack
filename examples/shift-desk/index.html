@@ -168,7 +168,7 @@
               data-wcs="command.connect: $command.chatConnect; url: chatUrl; connected: chatConnected; eventToken.message: chatReceived; send: chatOutgoing; error: chatError"></wcs-ws>
             <wcs-throttle wait="2000" data-wcs="source: draft; value: draftThrottled"></wcs-throttle>
             <!-- the reply draft of this ticket: localStorage, one key per ticket (see README, "Drafts") -->
-            <wcs-storage data-wcs="key: draftKey; value#init=element: draft"></wcs-storage>
+            <wcs-storage data-wcs="storageKey: draftKey; value#init=element: draft"></wcs-storage>
             <wcs-debounce wait="4000" data-wcs="source: typingPulse; value: typingSettled"></wcs-debounce>
           </section>
         </wcs-route>
@@ -201,7 +201,7 @@
 
 <!-- ===== page-level I/O nodes ===== -->
 <!-- the session: localStorage, so the guard and every tab can read it -->
-<wcs-storage key="shift-desk.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="shift-desk.session" data-wcs="value#init=element: session"></wcs-storage>
 
 <!-- login / refresh -->
 <wcs-fetch url="/api/login" method="POST" manual
@@ -227,12 +227,12 @@
 
 <!-- several tabs: which tickets this operator has open and claimed; the preferences -->
 <wcs-broadcast data-wcs="name: tabChannel; command.post: $command.tabPost; eventToken.message: tabMessage; error: tabError"></wcs-broadcast>
-<wcs-storage key="shift-desk.prefs" data-wcs="value#init=element: prefsSnapshot"></wcs-storage>
+<wcs-storage storage-key="shift-desk.prefs" data-wcs="value#init=element: prefsSnapshot"></wcs-storage>
 
 <!-- presence, the network, the outbox -->
 <wcs-idle threshold="300000" data-wcs="userState: idleUserState; error: idleError; command.requestPermission: $command.idleRequest; command.start: $command.idleStart"></wcs-idle>
 <wcs-network data-wcs="offline: offline"></wcs-network>
-<wcs-storage key="shift-desk.outbox" data-wcs="value#init=element: outbox"></wcs-storage>
+<wcs-storage storage-key="shift-desk.outbox" data-wcs="value#init=element: outbox"></wcs-storage>
 
 <!-- today's statistics, polled every minute -->
 <wcs-fetch manual data-wcs="url: statsUrl; trigger: statsRequest; value: statsResult; error: statsError; eventToken.value: statsResponded">

@@ -573,12 +573,12 @@
 </footer>
 
 <!-- Headless nodes -->
-<wcs-storage key="city-library.session" data-wcs="value#init=element: session"></wcs-storage>
-<wcs-storage key="city-library.prefs" data-wcs="value#init=element: prefs"></wcs-storage>
+<wcs-storage storage-key="city-library.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="city-library.prefs" data-wcs="value#init=element: prefs"></wcs-storage>
 <!-- The language the reader chose; the head script reads it on a visit to a
      URL without a language — raw: <wcs-storage> stores a string as it is, not
      as JSON (router README, 4.10). -->
-<wcs-storage key="city-library.lang" data-wcs="value#init=element: langPref"></wcs-storage>
+<wcs-storage storage-key="city-library.lang" data-wcs="value#init=element: langPref"></wcs-storage>
 
 <!-- Route swaps and list / branch changes animate; reduced-motion="skip" is
      the default (prefers-reduced-motion: reduce applies without animating),

@@ -17,7 +17,7 @@
 <wcs-state src="./js/console-state.js"></wcs-state>
 
 <!-- the conversation survives a reload, not a new tab -->
-<wcs-storage key="midori-console-conversation" type="session" data-wcs="value#init=element: savedTurns"></wcs-storage>
+<wcs-storage storage-key="midori-console-conversation" type="session" data-wcs="value#init=element: savedTurns"></wcs-storage>
 <!-- masters for the import's rules -->
 <wcs-fetch url="/api/districts" data-wcs="...: districtsFetch"></wcs-fetch>
 <wcs-fetch url="/api/items" data-wcs="...: itemsFetch"></wcs-fetch>

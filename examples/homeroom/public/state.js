@@ -40,7 +40,7 @@ export default {
   wsBase: "",
 
   // ---------------------------------------------------------------- session
-  // Persisted by <wcs-storage key="homeroom.session"> (shared by every tab; the route guards read it too).
+  // Persisted by <wcs-storage storage-key="homeroom.session"> (shared by every tab; the route guards read it too).
   /** @type {Session | null} */
   session: null,
   get token() { return this["session.token"] ?? ""; },

@@ -256,6 +256,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/devtools` | The DevTools hook protocol source |
 | `@wcstack/state/features/release` | The binder's `release(subtree)`: lets go of markup you handed over and then threw away — [Inserting markup yourself](#inserting-markup-yourself). Since 4.20 |
 | `@wcstack/state/features/forms` | What a form does outside the `input` event: a field being composed (an IME) is not written, a value that arrives with no `input` event reaches state, a reset leaves the form and state in agreement — [Forms](#forms-what-happens-outside-the-input-event). Since 4.23 |
+| `@wcstack/state/features/v5-migration` | What 5.0 changes for this page, said once in the console when the page does it — [What 5.0 changes for your page](#what-50-changes-for-your-page-v5-migration). Since 4.34 (not released yet) |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 
@@ -297,7 +298,7 @@ The add-ons are named in two places, for two different reasons:
 | Who reads it | Only the split auto entry | Every entry: the split auto entry loads the missing add-ons; the other entries check that they are installed and fail the state with `[wcs/feature-not-installed]` otherwise |
 
 The names are `formats`, `diagnostics`, `temporal`, `list-keys`, `scopes`, `recursion`, `ssr`,
-`devtools`, `native-commands`, `release` (since 4.20) and `forms` (since 4.23). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
+`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23) and `v5-migration` (since 4.34 (not released yet)). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
 before it defines `<wcs-state>`; in `$features` it fails that state (`[wcs/feature-unknown]` on the
 split auto entry, `[wcs/feature-not-installed]` elsewhere). A `$features` that is not an array throws
 `#46`, and a volume may not declare one.
@@ -318,6 +319,14 @@ it, so only the build fails). Since 4.26, add `wcstack()` from `@wcstack/typescr
 to the Vite config: it keeps those scripts in the page and emits every `<wcs-state src>` file with the build
 ([Building with Vite](../typescript/README.md#building-with-vite)). Up to 4.25, mark the scripts
 `vite-ignore` and emit the `src=` file yourself.
+
+### What 5.0 changes for your page (`v5-migration`)
+
+Since 4.34 (not released yet), a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a list given other objects with the ids its rows had, a stored value the first sync writes over, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a number input that wrote a string, a `javascript:` URL in a bound `href`. The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
+
+The `v5-migration` add-on says them. It is in `@wcstack/state`, `/auto` and the `wcstack/auto` bundle; a `/core` page installs `@wcstack/state/features/v5-migration` to hear them. It changes nothing a page does and adds nothing to the core, and 5.0 removes it. What can be read from the markup and the scripts alone is the lint's (`wcs/v5-migration`).
+
+It tells what a page can write differently today. A list a getter returns and a `<wcs-storage>` bound to a path with a setter are not told (5.0 keeps a getter's rows too, and 4.x has no form that does; a setter decides what a `null` does), and the notices about an element's own bindings look at the elements of the page and of content handed over later, not at those inside a `for:` or an `if:`. The guide says what 5.0 changes for those.
 
 ## Basic Usage
 
@@ -671,7 +680,7 @@ Override the authority per binding with `#init=`:
 
 ```html
 <!-- The persisted list seeds `todos`; assigning `todos` later still saves. -->
-<wcs-storage key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
+<wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
 `#sync=` controls **when** the element snapshot is read for element-authority bindings:
