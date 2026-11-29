@@ -59,8 +59,12 @@ base.beforeAll(async () => {
   });
 });
 
-base.afterAll(() => {
-  server?.kill();
+// 子プロセスが終わるまで待つ: 同じワーカーで次に立てるサーバーが同じポートを使う。
+base.afterAll(async () => {
+  if (!server || server.exitCode !== null) return;
+  const exited = new Promise((done) => server.once("exit", done));
+  server.kill();
+  await exited;
 });
 
 // ---------------------------------------------------------------- 作者の fixtures（tests/e2e/fixtures.js）

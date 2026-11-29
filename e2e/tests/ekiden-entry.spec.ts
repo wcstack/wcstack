@@ -40,8 +40,12 @@ test.beforeAll(async () => {
   });
 });
 
-test.afterAll(() => {
-  server?.kill();
+// 子プロセスが終わるまで待つ: 同じワーカーで次に立てるサーバーが同じポートを使う。
+test.afterAll(async () => {
+  if (!server || server.exitCode !== null) return;
+  const exited = new Promise((done) => server.once("exit", done));
+  server.kill();
+  await exited;
 });
 
 // ---------------------------------------------------------------- the console
