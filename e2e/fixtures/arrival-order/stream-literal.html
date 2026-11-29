@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — an event stream with a literal url</title>
+  <!-- A known trap, kept as one: the stream's `url` is a literal attribute, so the element connects as soon as its
+       script runs, and an event that comes before the state binds the token goes to nobody (the catalogue's
+       event-before-binding, timing-and-firing-contract §31).
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/sse/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/stream.state.js"></wcs-state>
+
+  <wcs-sse url="/api/arrival/stream" data-wcs="eventToken.message: queued"></wcs-sse>
+  <p>waiting: <output data-probe="waiting" data-wcs="textContent: waiting"></output></p>
+  <p>events: <output data-probe="events" data-wcs="textContent: events"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>

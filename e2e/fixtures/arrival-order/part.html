@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a part whose definition comes from a file</title>
+  <!-- A Declarative Custom Component kept in a file of its own, brought in by the autoloader's `dcc` loader. The
+       page binds two of its inputs; the definition arrives before or after the state's file, and before or after
+       the state's script.
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <script type="importmap">
+    { "imports": { "@components/x-pager": "/e2e/fixtures/arrival-order/part.x-pager.html" } }
+  </script>
+  <!-- scripts -->
+  <script type="module" src="/packages/autoloader/dist/auto.min.js"></script>
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-autoloader></wcs-autoloader>
+  <wcs-state src="/e2e/fixtures/arrival-order/part.state.js"></wcs-state>
+
+  <x-pager data-wcs="page: page; total: total"></x-pager>
+  <p>page: <output data-probe="page" data-wcs="textContent: page"></output></p>
+  <button id="next" data-wcs="onclick: next">next</button>
+  <i id="parsed"></i>
+</body>
+</html>

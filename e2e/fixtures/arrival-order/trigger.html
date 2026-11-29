@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a trigger written before its url</title>
+  <!-- A known trap, kept as one: `trigger:` is written before `url:` in one data-wcs, and the trigger is already
+       true when the page is bound (the catalogue's trigger-before-inputs).
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/fetch/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/trigger.state.js"></wcs-state>
+
+  <wcs-fetch manual data-wcs="trigger: go; url: reportUrl; value: report"></wcs-fetch>
+  <p>report: <output data-probe="report" data-wcs="textContent: report.title"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>

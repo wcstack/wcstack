@@ -130,7 +130,7 @@ MIDI)、Chromium の機能で与えます (カメラは `--use-fake-device-for-m
 `inputs[].attribute` の属性にも `String(value)` で書いていたので `false` が `active="false"` になり、属性の有無で
 真偽を決める I/O ノードは真と読んでいた。今の state はプロパティだけを書き、属性は要素の setter が反映する。
 
-### fixture プロトコル回帰テスト (19 spec)
+### fixture プロトコル回帰テスト (20 spec)
 
 `e2e/fixtures/` の最小 HTML に対して実行します。デモではなく**プロトコルの不変条件**を固定するもので、
 happy-dom では再現しない挙動を対象にしています。
@@ -157,6 +157,7 @@ happy-dom では再現しない挙動を対象にしています。
 | `io-move-row` | 並べ替えで動いた行の中の `<wcs-fetch>` が、進行中の要求を中断せず送り直しもしない（docs/timing-and-firing-contract.md §25）。`connectedMoveCallback` をブラウザが呼ぶのは `moveBefore()` のある実ブラウザだけ（Chromium・Firefox） |
 | `view-transition-route` / `view-transition-list` | 実 `document.startViewTransition` に対する遷移の開始回数と DOM の一回適用（router ルート差し替え / state リスト更新・auto naming） |
 | `audio-graph-poc` / `audio-offline` | Web Audio のグラフ配線とレンダリング (OfflineAudioContext) |
+| `arrival-order/*`（`arrival-order.spec.ts`） | 到着順の全列挙（docs/formal-methods-study.md §9）。ページが求めるもの（パッケージのスクリプト、state のファイル、ボリューム、部品の定義、最初の応答）を保留し、スクリプトのタグの並びのすべてと、その下で取りうる到着順のすべてを回して法則を確かめる: 最後に見えるものは順によらず同じ、最初の同期の勝者は表のとおり、コマンドは実行されるか報告される、ハンドラは 1 回。11 ページで 121 通り。罠のページ（誤りの目録の項目をそのまま書いたもの）の反例は期待値に固定してある。`ARRIVAL_DUMP=1` で順ごとの結果、`ARRIVAL_PACKAGES=<dir>` で別のビルドの dist |
 
 ### 未対象の examples
 

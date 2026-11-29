@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a volume, the root, and a stored value under the volume</title>
+  <!-- The root's file and the volume's arrive in either order (state README, "a volume that arrives after the page is
+       bound"): the bindings under the volume read `undefined` until it is grafted, and what an element writes there
+       is held until then (4.28).
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/storage/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state mount="i18n" src="/e2e/fixtures/arrival-order/volume.i18n.js"></wcs-state>
+  <wcs-state src="/e2e/fixtures/arrival-order/volume.root.js"></wcs-state>
+
+  <wcs-storage key="arrival-lang" data-wcs="value#init=element: i18n.lang"></wcs-storage>
+
+  <h1 data-probe="title" data-wcs="textContent: i18n.t.title"></h1>
+  <p data-probe="label" data-wcs="textContent: label"></p>
+  <p data-probe="lang" data-wcs="textContent: i18n.lang"></p>
+  <button id="inc" data-wcs="onclick: inc">+1</button>
+  <i id="parsed"></i>
+</body>
+</html>

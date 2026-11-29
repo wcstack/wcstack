@@ -129,3 +129,63 @@ The first run at depth 6 ran out of memory, which is the next finding:
 6. On a page without a binder (no `@wcstack/state`), `bindSubtree` in `protocol/binder.ts` puts every route the router places after the first render on a global pending queue that only a binder's arrival empties. After 100 navigations between two routes the queue holds 100 entries, of 2 distinct nodes; a binder arriving then is handed the hidden route's content, detached from the document, 50 times — and `showRouteContent.ts` says a binder must not take a detached subtree. `@wcstack/state` 4.x passes over such a subtree (a 3.x binder bound it), so what a page sees is the growth: a router-only page grows the queue by one entry per placed element per navigation, `<wcs-head>`'s clones included, for as long as it is open.
 
 **⑥, decided as recommended** (#610): `bindSubtree` drops queued subtrees that have left the document and does not queue one twice; `flushPendingBinds` hands over only what is still in the document; a route placed again is offered again by the router. state's core gains 4 B gzip. Run without its queue reset, the enumeration at depth 5 keeps the queue at one entry (239 MB of heap, 3,550 MB before); the reset stays in #609 until #610 is on main.
+
+## 9. Every arrival order (2026-11-29)
+
+One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §4.8). Many of the seam apps' defects were decided by what arrived first: an infinite scroll whose first page never came (up to 4.23), a volume that took the root down with it (up to 4.27), a first event that reached nobody. None of them fits an enumeration inside one package (§8). `e2e/tests/arrival-order.spec.ts` (its harness is `arrival-order-harness.ts`, its pages `e2e/fixtures/arrival-order/`) runs a small page through every order in which what it asks for — the packages' scripts, the state's file, a volume, a part's definition, the first response — can arrive.
+
+**It could not be built on happy-dom.** happy-dom's `customElements.define()` (20.x) does not upgrade the elements already in the document (`upgrade()` is empty), so a page whose script arrives late cannot be reproduced there. The suite runs in real browsers, and the only fake is the network's timing: Playwright holds the requests and the harness delivers them one at a time. What arrives is the real dist; a script gets one line appended, to tell when its evaluation has finished.
+
+**The order has two dimensions.**
+
+- **The order of the tags.** `<script type="module">` scripts run in document order: one that arrives before an earlier tag's script does not run until that one has arrived (the first version of the harness waited there forever). The order of the tags is what an author chooses, so every order is run.
+- **The order of arrival.** A dynamic import (the state's file, a volume), a part's definition and a response take effect when they arrive. After each delivery the harness waits for the page to come to rest, and what is held then is what can come next — something the page has not asked for yet is never delivered, so no order breaks causality. The orders are walked depth-first by remembering the choices and replaying the page from the start; a replay that finds fewer candidates fails as a page that is not deterministic.
+
+**Rest is known from an ordering, not from a wait.** The first version called a page at rest when nothing moved over two tasks. In Chromium that gave the same results under load, run after run; in Firefox, under load, one order of 52 came out differently and the replay check failed: the harness went on before a request the page had made had reached it. Now each check sends a ping request from the page and reads after its response — a request the page made earlier has reached the harness before the ping. A page whose work waits for frames (the infinite scroll's sentinel waits three) is given a few frames per check.
+
+**The laws.** The four of v5-direction §4.8, and two about what is reported.
+
+| Law | What it says | From |
+|---|---|---|
+| SameEnd | what the page shows at the end, and its state, do not depend on the order | the verification condition of [architecture-hardening/01](./architecture-hardening/01-binding-initialization-order.md) (ja) |
+| FirstSyncWinner | the first sync is won by the side the table names | the state README, "Binding authority" |
+| CommandLandsOrIsReported | a command that was emitted is carried out or reported, never dropped without a word | [v4-direction-2026-10.md](./v4-direction-2026-10.md) (ja): no silent failure across the seams |
+| OneEventOneHandler | one occurrence runs a handler once | the same |
+| NothingReported | a page written as the documents say prints no warning and no error, in any order | the e2e suite's `collectErrors` |
+| ReportedWhenWrong | (trap pages) an order that ends other than intended reports something | the same |
+
+**How a counterexample is told.** Every permutation has the same length, so "the shortest counterexample" is the shortest *condition*: one "a before b" over the order in which things took effect (a script ran, a file was evaluated, a response arrived), then two of them joined by "and" or "or", then the order of arrival, then a count and an example. For instance: `events は "0"（期待は "1"） — event が state-file より先に効くとき（5 / 10 通り）` — `events` is 0, expected 1, when the event takes effect before the state's file, in 5 orders of 10.
+
+**The pages and what they gave (4.33.0).** Seven pages written as the documents say, and four trap pages that write an entry of the mistake catalogue as it is.
+
+| Page | What arrives | Orders | Result |
+|---|---|---|---|
+| `list` — a list in a route, fetched by an I/O node | state, router, fetch; the state's file; the response | 52 | holds |
+| `rows` — a fetch in each row, a handler in each row | state, fetch; the state's file; two responses | 10 | holds |
+| `part` — a part whose definition comes from a file (the autoloader's dcc) | autoloader, state; the state's file; the part's definition | 10 | holds |
+| `scroll` — the fetch README's infinite scroll | fetch, state; the state's file; two pages | 5 | holds |
+| `stream` — an event stream whose url comes from state | state, sse; the state's file; the event | 5 | holds |
+| `storage` — stored values and the first sync (the four rows of the authority table) | state, storage; the state's file | 5 | holds |
+| `volume` — a volume, and a stored value under it | state, storage; the root's file and the volume's | 12 | holds |
+| `command` (trap: `io-auto-after-state`) | state, fetch; the state's file | 5 | when the state's file takes effect before fetch (1 order) the command is lost; `[wcs/command-token-unbound]` says so |
+| `stream-literal` (trap: `event-before-binding`) | state, sse; the state's file; the event | 10 | when the event takes effect before the state's file (5 orders) the first event is lost; since 4.33 `[wcs/event-before-binding]` says so |
+| `volume-root-code` (trap: `root-code-before-volume`) | state; the root's file and the volume's | 2 | when the root's file comes first (1 order) the value read is `undefined`; nothing is reported |
+| `trigger` (trap: `trigger-before-inputs`) | state, fetch; the state's file | 5 | no request in any order; `[wcs/command-not-ready]` says so |
+
+- 121 orders in all, about 6 seconds in Chromium (CI's e2e runs this spec in Chromium).
+- **The seven pages written as the documents say break no law in any order, in Chromium, Firefox and WebKit. There is no new finding.** In the three browsers the results are the same under load, over 3 to 5 runs.
+- The counterexamples of the four trap pages are all known entries of the catalogue, and are pinned in the spec's `KNOWN`.
+
+**The broken variant is an earlier release.** `ARRIVAL_PACKAGES=<dir>` runs the suite over the committed dists of a tag.
+
+- **4.27.0**: `volume` fails in 5 orders of 12. In all five the stored `"ja"` is overwritten with `"en"`, and in four of them the root fails to initialize (`Path "i18n" does not exist`) — the catalogue's "one time in three, by the order the two files arrive in". 4.28 fixed it.
+- **4.23.0**: `scroll` fails in all 5 orders. In four the first page never comes (when fetch takes effect before the state's file), and in the fifth the second page does not. 4.24 fixed it.
+
+**Limits.**
+
+- What is enumerated is what arrives while one page loads. A response that arrives during a navigation belongs to the router's suite (§8), and combinations across pages are not run.
+- Three to five things arrive, in 2 to 52 orders — fewer than the 120 to 720 v5-direction expected: scripts run in document order, so the count is not a factorial.
+- Scripts with `async`, a response that fails, a stream cut midway and a user's action between two arrivals are not run.
+- CI runs Chromium only; Firefox and WebKit were checked by hand (the projects of `e2e/playwright.config.ts` are a gate input).
+
+**In 5.0** the suite is run with every change of a default. The `trigger` page's counterexample should go with "inputs before commands" (v5-direction §3.4 A), and the default row of `storage` (state wins and overwrites the stored value) changes its expectation with §3.1 item 2. A counterexample that appears goes to the author before an expectation is rewritten.

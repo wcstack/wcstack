@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — an event stream whose url comes from state</title>
+  <!-- Written the way the sse README says for a page that takes every event in a handler: the `url` comes from
+       state, so the stream starts when the token is bound.
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/sse/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/stream.state.js"></wcs-state>
+
+  <wcs-sse data-wcs="url: streamUrl; eventToken.message: queued"></wcs-sse>
+  <p>waiting: <output data-probe="waiting" data-wcs="textContent: waiting"></output></p>
+  <p>events: <output data-probe="events" data-wcs="textContent: events"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a list in a route, fetched by an I/O node</title>
+  <!-- Written the way the READMEs say: the fetch's url comes from state, the list is a route's content, the handlers
+       are `onclick:`. Nothing here should depend on what the network brings first.
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/router/dist/auto.min.js"></script>
+  <script type="module" src="/packages/fetch/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/list.state.js"></wcs-state>
+
+  <p>count: <output data-probe="count" data-wcs="textContent: count"></output></p>
+  <button id="inc" data-wcs="onclick: inc">+1</button>
+
+  <wcs-router basename="/e2e/fixtures/arrival-order">
+    <template>
+      <wcs-route path="/">
+        <wcs-fetch data-wcs="url: listUrl; value: items; loading: loading"></wcs-fetch>
+        <p>loading: <output data-probe="loading" data-wcs="textContent: loading"></output></p>
+        <p>total: <output data-probe="total" data-wcs="textContent: items.length|locale"></output></p>
+        <button id="route-inc" data-wcs="onclick: inc">+1 (in the route)</button>
+        <ul data-probe="items" data-probe-list>
+          <template data-wcs="for: items"><li data-wcs="textContent: .name"></li></template>
+        </ul>
+      </wcs-route>
+    </template>
+  </wcs-router>
+  <i id="parsed"></i>
+</body>
+</html>

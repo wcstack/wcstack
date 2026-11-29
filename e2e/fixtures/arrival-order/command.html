@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a command emitted when the state connects</title>
+  <!-- A known trap, kept as one: the state's `$connectedCallback` emits a command for an I/O node. Whether the node
+       is there to take it depends on what arrives first (the catalogue's command-token-unbound).
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/fetch/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/command.state.js"></wcs-state>
+
+  <wcs-fetch manual url="/api/arrival/report" data-wcs="command.fetch: $command.load; value: report"></wcs-fetch>
+  <p>report: <output data-probe="report" data-wcs="textContent: report.title"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a list that asks for its next page while its end is on screen</title>
+  <!-- The fetch README's infinite scroll as written: the target's url comes from state. Up to 4.23 the sentinel
+       reported before state had written the url and the first page never came, 6 times of 10 in Chromium when
+       fetch was loaded first (the catalogue's infinite-scroll-first-page, timing-and-firing-contract §26).
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <style>
+    body { margin: 0; font: 14px system-ui; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { height: 30px; }
+    /* the sentinel needs a box of its own to be observed */
+    wcs-infinite-scroll { display: block; min-height: 1px; }
+  </style>
+  <!-- scripts -->
+  <script type="module" src="/packages/fetch/dist/auto.min.js"></script>
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/scroll.state.js"></wcs-state>
+
+  <wcs-fetch id="next-page" manual data-wcs="url: nextUrl; eventToken.value: pageArrived"></wcs-fetch>
+
+  <p><output data-probe="count" data-wcs="textContent: users.length"></output> users</p>
+  <ul>
+    <template data-wcs="for: users"><li data-wcs="textContent: .name"></li></template>
+  </ul>
+  <template data-wcs="if: noMore"><p data-probe="end">that is all</p></template>
+
+  <wcs-infinite-scroll target="next-page" root-margin="240px 0px" data-wcs="disabled: noMore"></wcs-infinite-scroll>
+  <i id="parsed"></i>
+</body>
+</html>
