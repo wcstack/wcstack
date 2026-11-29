@@ -2,30 +2,28 @@
   "$comment": "gzip level 9 of packages/state/dist (4.0) at the recorded release, each file gzipped on its own. check-state-size.mjs --check allows +3 % over these plus an entry's optional \"slack\" in bytes (kept across --update). \"with its chunks\" sums the entry and every chunk it imports; \"beyond the core\" sums the files of its closure that split/core.js does not load. The absolute limits (core.min.js 20,480 B = 20 KiB, define.js 1,024 B) live in the script. Update with --update after a release build.",
   "index.esm.js": {
     "files": 1,
-    "bytes": 181151,
-    "gzip": 63321,
-    "slack": 1024
+    "bytes": 188548,
+    "gzip": 66029
   },
   "auto.min.js": {
     "files": 1,
-    "bytes": 169688,
-    "gzip": 59880,
-    "slack": 1024
+    "bytes": 177070,
+    "gzip": 62648
   },
   "split/core.js (with its chunks)": {
     "files": 12,
-    "bytes": 59440,
-    "gzip": 24791
+    "bytes": 59460,
+    "gzip": 24786
   },
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
     "bytes": 5656,
-    "gzip": 2513
+    "gzip": 2511
   },
   "split/features/diagnostics.js (beyond the core)": {
     "files": 1,
-    "bytes": 42195,
-    "gzip": 15965
+    "bytes": 42395,
+    "gzip": 16037
   },
   "split/features/formats.js (beyond the core)": {
     "files": 1,
@@ -34,13 +32,13 @@
   },
   "split/features/forms.js (beyond the core)": {
     "files": 1,
-    "bytes": 3453,
-    "gzip": 1613
+    "bytes": 3449,
+    "gzip": 1614
   },
   "split/features/list-keys.js (beyond the core)": {
     "files": 1,
-    "bytes": 2277,
-    "gzip": 1159
+    "bytes": 2275,
+    "gzip": 1160
   },
   "split/features/native-commands.js (beyond the core)": {
     "files": 1,
@@ -55,12 +53,12 @@
   "split/features/release.js (beyond the core)": {
     "files": 1,
     "bytes": 989,
-    "gzip": 531
+    "gzip": 530
   },
   "split/features/scopes.js (beyond the core)": {
     "files": 1,
-    "bytes": 24853,
-    "gzip": 9305
+    "bytes": 24856,
+    "gzip": 9307
   },
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
@@ -69,8 +67,8 @@
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
-    "bytes": 9897,
-    "gzip": 4018
+    "bytes": 9890,
+    "gzip": 4016
   },
   "split/features/v5-migration.js (beyond the core)": {
     "files": 1,
@@ -79,7 +77,7 @@
   },
   "split/auto.js (beyond the core)": {
     "files": 1,
-    "bytes": 1099,
-    "gzip": 646
+    "bytes": 1114,
+    "gzip": 654
   }
 }
