@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — stored values and the first sync</title>
+  <!-- Four stored values, one for each row of the state README's authority table that a two-way member can take:
+       `#init=element`, the default (state), `#init=auto` over an empty slot and over a slot that holds a value.
+       Both sides hold a value on purpose, to see which wins: the lint names `a` (wcs/storage-init-seed) and `b`
+       (wcs/storage-seed-clobber — the default 5.0 changes, docs/v5-direction-2026-11.md §3.1).
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/storage/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/storage.state.js"></wcs-state>
+
+  <wcs-storage key="arrival-a" data-wcs="value#init=element: a"></wcs-storage>
+  <wcs-storage key="arrival-b" data-wcs="value: b"></wcs-storage>
+  <wcs-storage key="arrival-c" data-wcs="value#init=auto: c"></wcs-storage>
+  <wcs-storage key="arrival-d" data-wcs="value#init=auto: d"></wcs-storage>
+
+  <p>a: <output data-probe="a" data-wcs="textContent: a.theme"></output></p>
+  <p>b: <output data-probe="b" data-wcs="textContent: b.theme"></output></p>
+  <p>c: <output data-probe="c" data-wcs="textContent: c.theme"></output></p>
+  <p>d: <output data-probe="d" data-wcs="textContent: d.theme"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — an I/O node in each row, and a handler in each row</title>
+  <!-- Two rows, each with its own <wcs-fetch> (its url and its result are the row's) and its own button. The two
+       responses come in either order, before or after anything else that is still on its way.
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/fetch/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/rows.state.js"></wcs-state>
+
+  <ul data-probe="rows" data-probe-list>
+    <template data-wcs="for: feeds">
+      <li>
+        <wcs-fetch data-wcs="url: .url; value: .items"></wcs-fetch>
+        <button class="pick" data-wcs="onclick: pick">pick</button>
+        <span data-wcs="textContent: .name"></span>:
+        <span data-wcs="textContent: .items.length"></span>
+      </li>
+    </template>
+  </ul>
+  <p>picked: <output data-probe="picked" data-wcs="textContent: picked"></output></p>
+  <p>picks: <output data-probe="picks" data-wcs="textContent: picks"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>
