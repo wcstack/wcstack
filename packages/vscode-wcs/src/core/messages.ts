@@ -238,6 +238,18 @@ export interface WcsMessageCatalog {
    * back through a two-way `value:`. `path`: the sink's path as written.
    */
   htmlSinkInput(binding: string, control: string, path: string): string;
+  /** `$postUpdate("rows.*.x")` with a literal `*`: `path` as written, `list` the path up to the `*` (5.0: every row). */
+  v5PostUpdateWildcard(path: string, list: string): string;
+  /** `<wcs-storage key="…">`: `value` is the key written (5.0 takes `storage-key` only). */
+  v5StorageKey(value: string): string;
+  /** `key:` bound on a `<wcs-storage>` (5.0 takes `storageKey:` only). */
+  v5StorageKeyBinding(): string;
+  /** `attr.on*:` — `name` is the handler attribute (`onclick`), which 5.0 refuses. */
+  v5AttrOn(name: string): string;
+  /** `trigger:` written before `input`, another input of the same element (5.0 applies the inputs first). */
+  v5TriggerBeforeInput(input: string): string;
+  /** `$behavior: { <name>: false }` for an option 5.0 removes. */
+  v5BehaviorRemoved(name: string): string;
   /**
    * `eventToken.<output>:` on an I/O node (`tag`) that starts on its own from the literal attribute `attribute`
    * (`url`, `name`).
@@ -632,7 +644,7 @@ const ja: WcsMessageCatalog = {
   directNotEvent: (prop) =>
     `修飾子 #direct はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
-    `"${eventName}" イベントの束縛は root へ委譲されるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素にリスナーを付けるには "${suggested}:" と書くか、event.target.closest(...) で要素を探してください`,
+    `"${eventName}" イベントの束縛は root へ委譲されるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素にリスナーを付けるには "${suggested}:" と書くか、event.target.closest(...) で要素を探してください。5.0 は既定でリスナーを要素に付けます（docs/migration-v5.ja.md#event-delegation）`,
   getterCycle: (cycle) => `パス getter が循環参照しています: ${cycle}`,
   updatedCallbackUnbound: (p) =>
     `$renderedCallback は binding 駆動です。"${p}" はこのドキュメントのどのバインディングにも現れないため、この分岐は一度も実行されません。描画に依存せず反応するなら $watch を使ってください`,
@@ -716,7 +728,7 @@ const ja: WcsMessageCatalog = {
           ? `setter を足す（set "${p}"(v) { … }）か、最初の値を state から取ってください（#init=element を外す）`
           : `setter を足す（set "${p}"(v) { … }）か、#ro で一方向にしてください（${member}#ro: ${p} — state から要素へは今までどおり書かれます）`}`,
   submitWithoutPrevent: (h) =>
-    `onsubmit に #prevent が無く、"${h}" も preventDefault を呼びません。ブラウザはフォームも送るので、ページが読み直されるか、router があれば GET が欄の値（パスワードも）を URL と履歴に載せます。onsubmit#prevent: ${h} と書くか、ハンドラで event.preventDefault() を呼んでください`,
+    `onsubmit に #prevent が無く、"${h}" も preventDefault を呼びません。ブラウザはフォームも送るので、ページが読み直されるか、router があれば GET が欄の値（パスワードも）を URL と履歴に載せます。onsubmit#prevent: ${h} と書くか、ハンドラで event.preventDefault() を呼んでください。5.0 は、action も method も無いフォームの送信を既定で止めます（docs/migration-v5.ja.md#submit-default）`,
   guardReadsAtModuleTop: (r) =>
     `ガードのモジュールが、export する関数の外（トップレベル）で ${r} を読んでいます。モジュールはページの読み込みで 1 回だけ評価されるので、ガードはそのとき読んだ値を持ち続け、遷移のたびにその値で決めます（ログインした後もセッションが無いまま）。遷移のたびに走る、export した関数の中で読んでください`,
   stateReadsAtModuleTop: (r) =>
@@ -739,7 +751,7 @@ const ja: WcsMessageCatalog = {
   attrBooleanText: (a, rhs) =>
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、属性は "true" か "false" になり、外れることはありません（外すのは null / undefined だけ）。属性の有無を見る側（CSS の [${a}]・hasAttribute()）には、どちらでも在ります。false の間は外すなら attr.${a}: ${rhs}|defaults(null)、文字の "true" / "false" が意図なら attr.${a}: ${rhs}|string と書いてください`,
   radioBeforeValue: (binding, value, checkbox, fix) =>
-    `「${binding}:」が、この${checkbox ? 'チェックボックス' : 'ラジオ'}に値を与える「${value}:」より前に書かれています。束縛は書いた順に当たるので、値がまだブラウザの既定の "on" のうちに比べられ、最初の描画では何もチェックされません（何も知らせません。後から state に書くと正しいものがチェックされます）。値を先に書いてください: ${fix}`,
+    `「${binding}:」が、この${checkbox ? 'チェックボックス' : 'ラジオ'}に値を与える「${value}:」より前に書かれています。束縛は書いた順に当たるので、値がまだブラウザの既定の "on" のうちに比べられ、最初の描画では何もチェックされません（何も知らせません。後から state に書くと正しいものがチェックされます）。値を先に書いてください: ${fix}。5.0 は要素の入力を radio: / checkbox: より先に当てます（docs/migration-v5.ja.md#inputs-before-commands）`,
   bindingExpression: (expression, fix) =>
     `束縛の右辺はパスとフィルタで、式ではありません: "${expression}" は評価されず、その名前のパスとして引かれます。${fix !== null ? `${fix} と書いてください` : 'その値を計算する getter を state に書き、getter の名前を束ねてください'}`,
   handlerExpression: (property, expression, method) =>
@@ -762,6 +774,18 @@ const ja: WcsMessageCatalog = {
     `$stream のエントリ "${name}" に source（関数）がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}" needs a source function.）ので、ページは初期化に失敗し、何も束ねられません。source: (args, signal) => … を書いてください（async iterable か ReadableStream を返す）`,
   streamFoldWithoutInitial: (name) =>
     `$stream のエントリ "${name}" は fold があって initial がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}": fold needs an initial value.）ので、ページは初期化に失敗し、何も束ねられません。最初のチャンクを畳み込む値を initial に書いてください（initial: "" / [] / {} / 0）`,
+  v5PostUpdateWildcard: (path, list) =>
+    `$postUpdate("${path}"): 4.x では * は呼んだ側のいる行です（行の外では何も更新されません）。5.0 ではすべての行になります。どちらでも 1 行だけにするには添字を書き（$postUpdate(\`${list}.\${index}…\`)）、どちらでもすべての行にするには一覧を名指します（$postUpdate("${list}")）。（docs/migration-v5.ja.md#post-update-wildcard）`,
+  v5StorageKey: (value) =>
+    `<wcs-storage key="${value}">: 5.0 では、キーは storage-key だけになります（React と Vue は key を自分のものにします）。storage-key="${value}" と書いてください。（docs/migration-v5.ja.md#storage-key）`,
+  v5StorageKeyBinding: () =>
+    `<wcs-storage> の key: — 5.0 では、キーは storageKey だけになります。同じパスで storageKey: と書いてください。（docs/migration-v5.ja.md#storage-key）`,
+  v5AttrOn: (name) =>
+    `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。5.0 は attr.on*: を拒みます。イベントを束ねてください: ${name}: に state のメソッド。（docs/migration-v5.ja.md#attr-on）`,
+  v5TriggerBeforeInput: (input) =>
+    `trigger: が ${input}: より前に書かれています。束縛は書いた順に当たるので、4.x では真の trigger が ${input} の届く前に発火します。5.0 は要素の入力を先に当てます。どちらでも動くように、trigger: を最後に書いてください。（docs/migration-v5.ja.md#inputs-before-commands）`,
+  v5BehaviorRemoved: (name) =>
+    `$behavior の ${name}: false — 5.0 でこのオプションは無くなります（常に有効になります）。外して、ページを確かめてください。（docs/migration-v5.ja.md#behavior-removed）`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" は、利用者が <${control}> に打った文字（その value: が同じパスに書き戻します）をマークアップとしてページに入れます: <b> は太字になり、<img src=x onerror=…> はスクリプトを走らせ、打ったものとは違うものが表示されます — フィルタが消毒するのでなければ。テキストとして束ねてください（textContent: ${path}）`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -771,7 +795,7 @@ const ja: WcsMessageCatalog = {
       ? '行ごとに違う name を束ねる（attr.name: .<行ごとに違うフィールド>）か、name を外してください（radio: は name が無くても、同じパスに束ねたラジオを選択に合わせます）'
       : '行ごとに違う name を束ねてください（attr.name: .<行ごとに違うフィールド>）。行をまたいで 1 つを選ばせるなら、全部を 1 つのパスに束ねます（value: .<行の id>; radio: <パス>）'}`,
   numberWrittenAsString: (path, left, asNumber) =>
-    `"${path}" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: ${asNumber ? `valueAsNumber: ${path}、または` : ''}左辺の入力フィルタ ${left}|number: ${path}（|int・|float も）`,
+    `"${path}" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: ${asNumber ? `valueAsNumber: ${path}、または` : ''}左辺の入力フィルタ ${left}|number: ${path}（|int・|float も）。5.0 は、数値の入力の双方向の value: に数値を書かせます（docs/migration-v5.ja.md#number-input）`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke
     ? `${prop}: は双方向で 1 打鍵ごとに書き戻し、出力フィルタ "${filters}" はそのたびに state の値を整形して欄へ書き直します。入力中の欄が書き換わり（キャレットは末尾へ飛び、IME の変換は途切れます）、state が受け取るのも欄の整形済みの文字です（出力フィルタは書き戻しで元に戻りません）。整形した文字は別の要素に表示する、欄の確定で書き戻して setter で整形する（${prop}#onchange:）、または一方向にしてください（${prop}#ro: ${rhs}）`
     : `${prop}: は双方向ですが、出力フィルタ "${filters}" は書き戻しで元に戻りません。要素が書き戻すのは表示している整形済みの値で、次はその値にフィルタが掛かります。左辺の入力フィルタで元に戻す（${left}|<フィルタ>: …）、整形した値は別の要素に表示する、または一方向にしてください（${prop}#ro: ${rhs}）`,
@@ -791,7 +815,7 @@ const ja: WcsMessageCatalog = {
   targetSelector: (tag, value) =>
     `<${tag}> の target は CSS セレクタです。target="${value}" は <${value}> 要素を選びますが、この文書にその要素は無く、id="${value}" の要素があります。対象が見つからないので、${TARGET_EFFECT_JA[tag] ?? '要素は何もしません'}。id を指すなら target="#${value}" と書いてください`,
   commandEventArgument: (property, token, tag, method, more) =>
-    `"${property}: ${token}" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<${tag}> の ${method}() は引数を取るコマンドで、${method}(event) になります${more > 0 ? `（ほかに ${more} 件の受け側も同じです）` : ''}。state のメソッドから emit してください — ${property}: <メソッド> と書き、<メソッド>() { this.${token}.emit(…) } で ${method}() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）`,
+    `"${property}: ${token}" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<${tag}> の ${method}() は引数を取るコマンドで、${method}(event) になります${more > 0 ? `（ほかに ${more} 件の受け側も同じです）` : ''}。state のメソッドから emit してください — ${property}: <メソッド> と書き、<メソッド>() { this.${token}.emit(…) } で ${method}() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）。5.0 は、この直結の形を引数なしで emit します（docs/migration-v5.ja.md#command-event-argument）`,
   outputPathWritten: (path, tag, member, commands) =>
     `"${path}" は <${tag}> の出力 "${member}" に束ねてあります。出力は要素が書くもので、スクリプトの書き込みは要素に届きません。true を代入しても要素は何もせず、ページだけがそうなったことにします。${commands.length === 0
       ? `<${tag}> にコマンドは無く、この値は要素が知らせるものです。代入を外してください`
@@ -905,7 +929,7 @@ const ja: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken のキー "${name}" は <${tag}> の wcBindable プロパティではありません。生 DOM イベント名は発火しません — プロパティ名を指定してください（宣言済み: ${declared}）`,
   handleBoundAsValue: (name, tag) =>
-    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。state のパスに束ねると、スナップショットや SSR に載らないオブジェクトが state に入ります — eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください`,
+    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。state のパスに束ねると、スナップショットや SSR に載らないオブジェクトが state に入ります — eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください。5.0 は、パスに束ねた handle を拒みます（docs/migration-v5.ja.md#handle-as-value）`,
   ariaAttrUnknown: (name) =>
     `"${name}" は WAI-ARIA の属性ではありません。setAttribute はそのまま書き込みますが、支援技術には黙って無視されます`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -913,11 +937,11 @@ const ja: WcsMessageCatalog = {
   didYouMean: (c) => `。もしかして: "${c}"`,
   none: () => `なし`,
   triggerSeededTruthy: (path) =>
-    `trigger バインド先 "${path}" が true でシードされています。trigger はエッジ検出なし（truthy 書き込みで即発火・manual もバイパス）のため、バインド時に即発火します。false でシードしてください`,
+    `trigger バインド先 "${path}" が true でシードされています。trigger はエッジ検出なし（truthy 書き込みで即発火・manual もバイパス）のため、バインド時に即発火します。false でシードしてください。5.0 では trigger の最初の同期は要素が勝ち、何も発火せず、スロットは false になります（docs/migration-v5.ja.md#trigger-first-sync）`,
   storageSeedClobber: (path, raw) =>
-    `<wcs-storage> の value バインド先 "${path}" が ${shortSeed(raw)} でシードされています。読み込みのたびに初期書き戻しが保存値を上書きします — バインドに #init=element を付けて（\`value#init=element: ${path}\`）保存値を勝たせ、スロットは null（空のキーが読む値）でシードしてください`,
+    `<wcs-storage> の value バインド先 "${path}" が ${shortSeed(raw)} でシードされています。読み込みのたびに初期書き戻しが保存値を上書きします — バインドに #init=element を付けて（\`value#init=element: ${path}\`）保存値を勝たせ、スロットは null（空のキーが読む値）でシードしてください。5.0 では、最初の同期は保存値が勝ちます（docs/migration-v5.ja.md#storage-first-sync）`,
   storageInitSeed: (path, raw) =>
-    `<wcs-storage> の value バインド先 "${path}" が ${shortSeed(raw)} でシードされていますが、#init=element は要素の値をこのスロットへ引き込みます。初回（空のキー）は null なので、シードは null に置き換わります — null でシードして読む側で既定値を補う（\`this.${path} ?? …\`）か、null を無視する setter を持つアクセサペアを束ねてください`,
+    `<wcs-storage> の value バインド先 "${path}" が ${shortSeed(raw)} でシードされていますが、#init=element は要素の値をこのスロットへ引き込みます。初回（空のキー）は null なので、シードは null に置き換わります — null でシードして読む側で既定値を補う（\`this.${path} ?? …\`）か、null を無視する setter を持つアクセサペアを束ねてください。5.0 では、保存の無いキーは種を残します（docs/migration-v5.ja.md#storage-missing-key）`,
   storagePairClobber: (path) =>
     `<wcs-storage> の value を #init=element なしでアクセサペア "${path}" に束ねています。state の側が先に書くので、読み込みのたびに getter の最初の値が保存値の上に保存され、setter は保存値を受け取れません — #init=element を付けてください（\`value#init=element: ${path}\`）`,
   inputNestedWrite: (tag, input, path, example) =>
@@ -927,7 +951,7 @@ const ja: WcsMessageCatalog = {
   devtoolsAfterState: () =>
     `@wcstack/devtools/auto は @wcstack/state/auto より先に読み込んでください（後からだと、DevTools のタイムラインは付いた時点から始まります。既にある配線は 4.0 が送り直します）`,
   baseHrefMissing: () =>
-    `@wcstack/router を使う SPA には <head> 内の <base href="/">（またはそれを作る <head> の同期スクリプト — basename にロケールを置く形）が必要です（無いとディープリンクで basename が誤導出されます）`,
+    `@wcstack/router を使う SPA には <head> 内の <base href="/">（またはそれを作る <head> の同期スクリプト — basename にロケールを置く形）が必要です（無いとディープリンクで basename が誤導出されます）。5.0 は basename を導きません（docs/migration-v5.ja.md#base-href）`,
   routerOutletMisplaced: () =>
     `この <wcs-outlet> は <wcs-router> の直後に無いので、どの router も使いません。router は自分の直後の要素だけを outlet として使い、そこに <wcs-outlet> が無ければ自前の outlet を作ります。ルートは router の直後に描かれ、この outlet は空のままです — <wcs-router> の直後へ移してください`,
   linkQueryKeyIgnored: (toKeys, named) =>
@@ -1097,7 +1121,7 @@ const en: WcsMessageCatalog = {
   directNotEvent: (prop) =>
     `The #direct modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
-    `"${eventName}" bindings are delegated to the root, so event.currentTarget in "${handler}" is the root, not this element. Write "${suggested}:" to keep the listener on the element, or find the element with event.target.closest(...)`,
+    `"${eventName}" bindings are delegated to the root, so event.currentTarget in "${handler}" is the root, not this element. Write "${suggested}:" to keep the listener on the element, or find the element with event.target.closest(...). 5.0 puts the listener on the element by default (docs/migration-v5.md#event-delegation)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
   updatedCallbackUnbound: (p) =>
     `$renderedCallback is binding-driven. "${p}" is not bound anywhere in this document, so this branch never runs. Use $watch to react without depending on what is rendered`,
@@ -1181,7 +1205,7 @@ const en: WcsMessageCatalog = {
           ? `Add a setter (set "${p}"(v) { … }), or take the first value from the state (remove #init=element)`
           : `Add a setter (set "${p}"(v) { … }), or bind it one way with #ro (${member}#ro: ${p} — the state still writes the element)`}`,
   submitWithoutPrevent: (h) =>
-    `onsubmit has no #prevent and "${h}" does not call preventDefault, so the browser submits the form too: the page reloads, or with the router a GET puts the fields (a password too) in the URL and the history. Write onsubmit#prevent: ${h}, or call event.preventDefault() in the handler`,
+    `onsubmit has no #prevent and "${h}" does not call preventDefault, so the browser submits the form too: the page reloads, or with the router a GET puts the fields (a password too) in the URL and the history. Write onsubmit#prevent: ${h}, or call event.preventDefault() in the handler. 5.0 prevents the submission by default on a form with neither action nor method (docs/migration-v5.md#submit-default)`,
   guardReadsAtModuleTop: (r) =>
     `The guard's module reads ${r} at its top level, outside the function it exports. The module is evaluated once, when the page loads, so the guard keeps the value it read then and decides every navigation with it (after a login, the session is still not there). Read it inside the exported function, which runs on every navigation`,
   stateReadsAtModuleTop: (r) =>
@@ -1204,7 +1228,7 @@ const en: WcsMessageCatalog = {
   attrBooleanText: (a, rhs) =>
     `"attr.${a}" is given a boolean. attr.* writes String(value), so the attribute is "true" or "false" and is never removed (only null / undefined remove it): whatever tests its presence — [${a}] in CSS, hasAttribute() — finds it either way. To remove it while false, write attr.${a}: ${rhs}|defaults(null); if the text "true" / "false" is what is meant, say so: attr.${a}: ${rhs}|string`,
   radioBeforeValue: (binding, value, checkbox, fix) =>
-    `"${binding}:" is written before "${value}:", which gives this ${checkbox ? 'checkbox' : 'radio'} its value. Bindings are applied in the order written, so it is compared while its value is still the browser's default "on": nothing is checked at the first render — nothing says so, and a later write of the state checks the right one. Write the value first: ${fix}`,
+    `"${binding}:" is written before "${value}:", which gives this ${checkbox ? 'checkbox' : 'radio'} its value. Bindings are applied in the order written, so it is compared while its value is still the browser's default "on": nothing is checked at the first render — nothing says so, and a later write of the state checks the right one. Write the value first: ${fix}. 5.0 applies an element's inputs before its radio: / checkbox: (docs/migration-v5.md#inputs-before-commands)`,
   bindingExpression: (expression, fix) =>
     `A binding takes a path and filters, not an expression: "${expression}" is not evaluated, it is looked up as a path of that name. ${fix !== null ? `Write ${fix}` : 'Write a getter in the state that computes the value, and bind the getter\'s name'}`,
   handlerExpression: (property, expression, method) =>
@@ -1227,6 +1251,18 @@ const en: WcsMessageCatalog = {
     `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => …, returning an async iterable or a ReadableStream`,
   streamFoldWithoutInitial: (name) =>
     `$stream entry "${name}" has a fold and no initial: the runtime refuses the state when it takes it in ($stream entry "${name}": fold needs an initial value.), so the page fails to initialize and nothing on it is bound. Give the value the first chunk is folded onto: initial: "" (or [], {}, 0)`,
+  v5PostUpdateWildcard: (path, list) =>
+    `$postUpdate("${path}"): in 4.x the * is the caller's row (outside a row, nothing is updated); in 5.0 it is every row. For one row in both, write its index ($postUpdate(\`${list}.\${index}…\`)); for every row in both, name the list ($postUpdate("${list}")). (docs/migration-v5.md#post-update-wildcard)`,
+  v5StorageKey: (value) =>
+    `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
+  v5StorageKeyBinding: () =>
+    `key: on a <wcs-storage> — 5.0 takes the key as storageKey only. Write storageKey: with the same path. (docs/migration-v5.md#storage-key)`,
+  v5AttrOn: (name) =>
+    `attr.${name}: writes a handler as a string, which the browser runs as code. 5.0 refuses attr.on*:. Bind the event: ${name}: with a method of the state. (docs/migration-v5.md#attr-on)`,
+  v5TriggerBeforeInput: (input) =>
+    `trigger: is written before ${input}:. Bindings apply in the order written, so in 4.x a trigger that is true fires before ${input} is there; 5.0 applies an element's inputs first. For both, write trigger: last. (docs/migration-v5.md#inputs-before-commands)`,
+  v5BehaviorRemoved: (name) =>
+    `$behavior's ${name}: false — 5.0 removes this option (it is always on). Take it out and check the page. (docs/migration-v5.md#behavior-removed)`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=…> runs script, and what is shown is not what was typed — unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -1236,7 +1272,7 @@ const en: WcsMessageCatalog = {
       ? 'Bind a name that differs per row (attr.name: .<a row field>), or drop the name: radio: keeps the radios bound to one path in step without it'
       : 'Bind a name that differs per row (attr.name: .<a row field>) — or, for one choice over all the rows, bind them all to one path: value: .<the row\'s id>; radio: <path>'}`,
   numberWrittenAsString: (path, left, asNumber) =>
-    `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ''}an input filter on the left side, ${left}|number: ${path} (also |int, |float)`,
+    `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ''}an input filter on the left side, ${left}|number: ${path} (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input)`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke
     ? `${prop}: is two-way and writes back on every keystroke, and the output filter "${filters}" formats what the state holds each time: the field is rewritten while the user types — the caret jumps to the end, an IME composition is cut — and what the state receives is the field's formatted text (an output filter is not undone on the way back). Show the formatted text in another element, write back when the field is committed and format in a setter (${prop}#onchange:), or make the binding one-way: ${prop}#ro: ${rhs}`
     : `${prop}: is two-way, and nothing undoes the output filter "${filters}" on the way back: the element writes back the formatted value it shows, and the filter is then applied to that. Undo it with an input filter on the left side (${left}|<filter>: …), show the formatted value in another element, or make the binding one-way: ${prop}#ro: ${rhs}`,
@@ -1256,7 +1292,7 @@ const en: WcsMessageCatalog = {
   targetSelector: (tag, value) =>
     `The target of <${tag}> is a CSS selector: target="${value}" selects <${value}> elements, and this document has none — it has an element with id="${value}". No target is found, so ${TARGET_EFFECT_EN[tag] ?? 'the element does nothing'}. To name the id, write target="#${value}"`,
   commandEventArgument: (property, token, tag, method, more) =>
-    `"${property}: ${token}" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. ${method}() of <${tag}> takes an argument there, and gets the event: ${method}(event)${more > 0 ? ` (and ${more} more such ${more === 1 ? 'receiver' : 'receivers'})` : ''}. Emit from a state method instead — write ${property}: <method>, with <method>() { this.${token}.emit(…) } passing what ${method}() takes (emit with no argument when there is nothing to pass)`,
+    `"${property}: ${token}" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. ${method}() of <${tag}> takes an argument there, and gets the event: ${method}(event)${more > 0 ? ` (and ${more} more such ${more === 1 ? 'receiver' : 'receivers'})` : ''}. Emit from a state method instead — write ${property}: <method>, with <method>() { this.${token}.emit(…) } passing what ${method}() takes (emit with no argument when there is nothing to pass). 5.0 emits with no arguments from this form (docs/migration-v5.md#command-event-argument)`,
   outputPathWritten: (path, tag, member, commands) =>
     `"${path}" is bound to "${member}" of <${tag}>, an output: the element writes it, and a write from a script does not reach the element. Assigning true makes the element do nothing — only the page now says so. ${commands.length === 0
       ? `<${tag}> has no command: the value is the element's to report. Remove the assignment`
@@ -1370,7 +1406,7 @@ const en: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken key "${name}" is not a wcBindable property of <${tag}>. Raw DOM event names never fire — use the property name (declared: ${declared})`,
   handleBoundAsValue: (name, tag) =>
-    `"${name}" of <${tag}> is a live resource (a handle), not a value. Bound to a state path, it puts an object no snapshot or SSR can carry into the state — receive it with eventToken.${name}: and hand it to the next element as a command argument`,
+    `"${name}" of <${tag}> is a live resource (a handle), not a value. Bound to a state path, it puts an object no snapshot or SSR can carry into the state — receive it with eventToken.${name}: and hand it to the next element as a command argument. 5.0 refuses a handle bound to a path (docs/migration-v5.md#handle-as-value)`,
   ariaAttrUnknown: (name) =>
     `"${name}" is not a WAI-ARIA attribute. setAttribute writes it anyway, and assistive technology silently ignores it`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -1378,11 +1414,11 @@ const en: WcsMessageCatalog = {
   didYouMean: (c) => `. Did you mean "${c}"?`,
   none: () => `none`,
   triggerSeededTruthy: (path) =>
-    `The trigger-bound slot "${path}" is seeded with true. trigger has no edge detection (any truthy write fires, and it bypasses manual), so it fires immediately at bind. Seed it with false`,
+    `The trigger-bound slot "${path}" is seeded with true. trigger has no edge detection (any truthy write fires, and it bypasses manual), so it fires immediately at bind. Seed it with false. In 5.0 the element wins the first sync of a trigger: nothing fires, and the slot becomes false (docs/migration-v5.md#trigger-first-sync)`,
   storageSeedClobber: (path, raw) =>
-    `The <wcs-storage> value-bound slot "${path}" is seeded with ${shortSeed(raw)}. The initial write-back overwrites the persisted value on every load — add #init=element to the binding (\`value#init=element: ${path}\`) so the stored value wins, and seed the slot with null (what an empty key loads as)`,
+    `The <wcs-storage> value-bound slot "${path}" is seeded with ${shortSeed(raw)}. The initial write-back overwrites the persisted value on every load — add #init=element to the binding (\`value#init=element: ${path}\`) so the stored value wins, and seed the slot with null (what an empty key loads as). In 5.0 the stored value wins the first sync (docs/migration-v5.md#storage-first-sync)`,
   storageInitSeed: (path, raw) =>
-    `The <wcs-storage> value-bound slot "${path}" is seeded with ${shortSeed(raw)}, but #init=element pulls the element's value into it. On a first visit (an empty key) that is null, so the seed is replaced by null — seed it with null and supply the default where you read it (\`this.${path} ?? …\`), or bind an accessor pair whose setter ignores null`,
+    `The <wcs-storage> value-bound slot "${path}" is seeded with ${shortSeed(raw)}, but #init=element pulls the element's value into it. On a first visit (an empty key) that is null, so the seed is replaced by null — seed it with null and supply the default where you read it (\`this.${path} ?? …\`), or bind an accessor pair whose setter ignores null. In 5.0 a key that is not stored leaves the seed (docs/migration-v5.md#storage-missing-key)`,
   storagePairClobber: (path) =>
     `The <wcs-storage> value is bound to the accessor pair "${path}" without #init=element. The state's side goes first, so on every load the getter's starting value is saved over the stored one, and the setter never receives it — add #init=element (\`value#init=element: ${path}\`)`,
   inputNestedWrite: (tag, input, path, example) =>
@@ -1392,7 +1428,7 @@ const en: WcsMessageCatalog = {
   devtoolsAfterState: () =>
     `Load @wcstack/devtools/auto before @wcstack/state/auto (loaded later, the DevTools timeline starts when it attaches; 4.0 sends it the wiring that is there already)`,
   baseHrefMissing: () =>
-    `An SPA using @wcstack/router needs <base href="/"> in <head>, or a synchronous <head> script that creates one — the form for a locale in the basename (without it, deep links misderive the basename)`,
+    `An SPA using @wcstack/router needs <base href="/"> in <head>, or a synchronous <head> script that creates one — the form for a locale in the basename (without it, deep links misderive the basename). 5.0 derives no basename (docs/migration-v5.md#base-href)`,
   routerOutletMisplaced: () =>
     `This <wcs-outlet> is not right after a <wcs-router>, so no router uses it: a router uses only the element right after it as its outlet, and makes an outlet of its own there when that is not a <wcs-outlet>. The routes render right after the router and this outlet stays empty — move it right after the <wcs-router>`,
   linkQueryKeyIgnored: (toKeys, named) =>

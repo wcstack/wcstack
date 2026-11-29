@@ -233,7 +233,7 @@ customElements.define("product-page", ProductPage);
 A value kept in `<wcs-storage>`: the element loads its key when it connects, so right after `mountNode` its `value` signal holds what was saved (`null` for an empty key). **Seed your signal from it before `bindInput`** — `bindInput`'s first run writes the signal into the element, and an empty seed (`[]`) would be saved over the stored value on every load. This is the signals form of `#init=element` ([storage README §5](../storage/README.md#5-load-before-bind-initelement)).
 
 ```js
-const store = mountNode("wcs-storage", { attrs: { key: "cart" } });
+const store = mountNode("wcs-storage", { attrs: { "storage-key": "cart" } });
 const cart = signal(store.signals.value.peek() ?? []); // what was saved, or a fresh cart
 store.bindInput("value", cart);                         // from now on, changes are saved
 ```

@@ -943,7 +943,7 @@ export default {
     if (this.routeName === "home") this.startProbe();
     // workaround: <wcs-tilt> and <wcs-accelerometer> start a page load at "unknown" (Safari tells a page its answer only
     // when asked; their READMEs: a page that wants to remember keeps its own note); the last answer is kept in
-    // <wcs-storage key="sr.iosAnswer"> and, only when there is one, asked again here — assumed: Safari gives a decided
+    // <wcs-storage storage-key="sr.iosAnswer"> and, only when there is one, asked again here — assumed: Safari gives a decided
     // answer without a tap and without showing anything (not verified on a phone).
     if (this["caps.ios"] && this.iosAnswer) {
       Promise.all([...this.$command.tiltAsk.emit(), ...this.$command.motionAsk.emit()]).catch(() => {});

@@ -23,8 +23,8 @@
 
 <!-- Headless I/O: the draft, the receipt, the server's lists, the checks, the uploads. Outside the router so that
      they keep working while the user moves between steps. -->
-<wcs-storage key="midori-ekiden-draft" data-wcs="value#init=element: draft"></wcs-storage>
-<wcs-storage key="midori-ekiden-receipt" type="session" data-wcs="value#init=element: receipt"></wcs-storage>
+<wcs-storage storage-key="midori-ekiden-draft" data-wcs="value#init=element: draft"></wcs-storage>
+<wcs-storage storage-key="midori-ekiden-receipt" type="session" data-wcs="value#init=element: receipt"></wcs-storage>
 <wcs-fetch url="/api/prefectures" data-wcs="...: prefFetch"></wcs-fetch>
 <wcs-fetch data-wcs="...: postalFetch; url: postalUrl; eventToken.value: postalResponded"></wcs-fetch>
 <wcs-debounce wait="500" data-wcs="source: teamNameCommitted; value: teamNameSettled"></wcs-debounce>

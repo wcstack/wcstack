@@ -1,0 +1,212 @@
+# 5.0 への準備（4.x から）
+
+- **状態**: 下書き。5.0 はまだ出ていない。4.34（未リリース）が予告するもの — 5.0 が変える既定、ページがそれに当たると分かる方法、変わる前と後で同じに動く書き方 — をまとめる。決定は [v5-direction-2026-11.md](./v5-direction-2026-11.md) の §8。「未確定」と書いた節は、まだ動くことがある。
+- **English**: [migration-v5.md](./migration-v5.md)
+
+5.0 は機能を足さず、エンジンも書き直さない。[誤りの目録](./mistake-catalogue.ja.md)が示す、作者がはまる既定を変える — いちばん普通に書いたページが、動くページになるように。罠をすでに避けて書いたページ（`#prevent`・`#init=element`・`$listKeys`）は、その変更の影響を受けない。
+
+## 準備のしかた
+
+1. **4.34 の全部入りの入口でページを動かす**（`@wcstack/state` か `/auto`）。コンソールを読む。5.0 で変わることをしたページには、それをしたときに 1 回、`[wcs/v5-migration]` が出る。文の最後が、この手引きの節の名前。`/core` のページは、後付けを入れると出る:
+
+   ```js
+   import { installFeatures } from "@wcstack/state/core";
+   import v5Migration from "@wcstack/state/features/v5-migration";
+   installFeatures([v5Migration]);
+   ```
+
+2. **lint を流す**（`npx @wcstack/lint`、または VS Code 拡張）。マークアップとスクリプトだけから読めるものは `wcs/v5-migration`（info）で報告され、罠をすでに名指している規則は、5.0 で変わると言う。
+3. **どちらでも動く形に書く。** 下の節ごとに 1 つある。どれも 5.0 を待たない: 今の 4.x で正しい書き方である。
+
+後付けはページの動きを何も変えず、core にも何も足さない（`core.min.js` は同じ大きさ）。5.0 で後付けごと無くなる。
+
+後付けに見えないもの: 要素の束縛についての知らせ（保存値、`trigger`、handle、`attr.on*:`）は、ページの要素と、router や binder が後から渡した内容の要素を見る。`for:` や `if:` の中の要素は見ない。また、知らせるのは、ページが今日ちがう書き方をできるものだけ — それで外れる場合（getter が返す一覧、setter のあるパス）は、各節に書いてある。
+
+## 変わること
+
+| 5.0 の変更 | 実行時に知らせるとき | 節 |
+|---|---|---|
+| 行を `id` で合わせる | 代入される一覧に、行が持っていた id の別のオブジェクトを渡した | [rows-by-id](#rows-by-id) |
+| 最初の同期は保存値が勝つ。保存の無いキーは種を残す | 最初の同期が `<wcs-storage>` を上書きした。最初の同期が種を `null` に置き換えた | [storage-first-sync](#storage-first-sync)、[storage-missing-key](#storage-missing-key) |
+| `trigger` の最初の同期は要素が勝つ | 束ねた時点で真のスロットに束ねた `trigger:` | [trigger-first-sync](#trigger-first-sync) |
+| `action` も `method` も無いフォームの `onsubmit:` は送信を止める | 何も止めなかったので、ブラウザがフォームを送った | [submit-default](#submit-default) |
+| `$postUpdate` の `*` はすべての行 | `*` を含むパスで `$postUpdate` を呼んだ | [post-update-wildcard](#post-update-wildcard) |
+| 数値の入力の双方向の `value:` は数値を書く | 数値の入力が、数値を文字列に書き換えた | [number-input](#number-input) |
+| `javascript:` の URL と `attr.on*:` を拒む | 束ねた `href` / `src` が `javascript:` の URL を受け取った。`attr.on*:` を束ねた | [javascript-url](#javascript-url)、[attr-on](#attr-on) |
+| handle を state のパスに束ねない | `semantics: "handle"` の出力をパスに束ねた | [handle-as-value](#handle-as-value) |
+| `$errorCallback` があっても、束縛の失敗は `reportError()` に届く | `$errorCallback` のある state で束縛が失敗した | [error-callback](#error-callback) |
+| `$behavior` の `sameValueGuard` と `enableDirectionalInitialSync` を外す | どちらかを `false` にした state | [behavior-removed](#behavior-removed) |
+| 要素の入力に `undefined` を書く | `[wcs/input-undefined]`（4.17 から） | [undefined-input](#undefined-input) |
+| `on*:` のハンドラは要素で聞く。委譲は書いたときだけ | `[wcs/delegated-current-target]`（ハンドラが throw したとき） | [event-delegation](#event-delegation) |
+| router は basename を導かない | `[wcs/base-href-missing]` | [base-href](#base-href) |
+| `<wcs-storage>` のキーは `storage-key` だけ | `<wcs-storage>` に `key` を渡した | [storage-key](#storage-key) |
+| 要素の入力を、`trigger:` と `radio:` より先に当てる。更新の中で出したコマンドは、その更新の束縛の後に届く | —（lint） | [inputs-before-commands](#inputs-before-commands) |
+| `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
+| コマンドの完了を呼び手に返す | — | [command-completion](#command-completion) |
+
+---
+
+<a id="rows-by-id"></a>
+## 行を `id` で合わせる
+
+- **4.x**: 行は、その項目そのもの（参照）で見分ける。取り直した一覧は新しいオブジェクトなので、すべての行が作り直される: 束縛が書いていない行の状態 — 入力中の文字、フォーカス、開いた `<details>` — は消える。`$listKeys: { items: "id" }` は、*代入した*一覧の行を残す（新しいオブジェクトを古いものに混ぜる）。getter が返す一覧には効かない。
+- **5.0**: 新しい一覧のどの項目も `id` を持つ plain なオブジェクトで、`id` の重複が無ければ、古い行と同じ `id` の項目はその行を引き継ぐ — DOM も、ページがそこに置いたものも。代入した一覧でも、getter の一覧でも。state に入るのは新しいオブジェクト。`id` の無い項目・重複する `id`・plain でない項目が 1 つでもある一覧は、今までどおり参照で合わせる（エラーにしない）。明示の `$listKeys` は今までどおり働く。この既定を外す書き方は作らない。
+- **影響を受けるページ**: 行が作り直されることに頼るページ — `connectedCallback` でやり直す要素、行が入るときに走るアニメーション。新しい行にしたいときは、新しい `id` を与える。
+- **知らせ**: 代入される一覧に、行が持っていた id の別のオブジェクトを渡したとき、`[wcs/v5-migration]`。getter が返す一覧には言わない: 4.x には書けるものが無い。
+- **どちらでも動く形**: 一覧を代入する所に `$listKeys: { "<一覧>": "id" }`。getter が返す一覧には、この形が無い — getter への `$listKeys` は何もしない（`[wcs/list-keys-getter]`）: 行は 4.x では作り直され、5.0 では残る。getter が代入される一覧をそのまま渡しているだけなら（`get orders() { return this.fetched ?? []; }`）、その一覧にキーを付ける。
+
+<a id="storage-first-sync"></a>
+## 最初の同期は保存値が勝つ
+
+- **4.x**: 双方向のメンバの最初の同期は、束縛が `#init=element` と言わないかぎり state が勝つ。`<wcs-storage>` は、ページが束ねられる時点で保存値を読み込み済み。そこへ state がパスの初期値を書き、要素がそれを保存値の上に保存する — 読み込みのたびに。lint が報告する（`wcs/storage-seed-clobber`、error）。
+- **5.0**: `<wcs-storage>` の `value` の最初の同期は、要素が勝つ。state に勝たせたい束縛は `#init=state` と書く。
+- **未確定**: 要素がこれを宣言する方法は、wc-bindable プロトコルへの提案（[spec-proposal-initial-authority-and-command-conditions.md](./spec-proposal-initial-authority-and-command-conditions.md)）。`<wcs-storage>` で何が変わるかは決まっている。
+- **知らせ**: 要素がパスの初期値と違う保存値を持っていたとき、`[wcs/v5-migration]` — ページを束ねるとき。パッケージがその後に読み込まれる要素については、要素が定義されたとき（state の束縛は定義を待つので、まだ何も書かれていない）。
+- **どちらでも動く形**: `value#init=element: <パス>`。パスは `null` で始める。
+
+<a id="storage-missing-key"></a>
+## 保存の無いキーは種を残す
+
+- **4.x**: `value#init=element` では、保存の無いキーは `null` を読み、最初の同期がその `null` をパスの初期値の上に置く: `cart: []` は `null` になり、`for: cart` は何も描かず、`this.cart.length` を読むコードは throw する。lint が報告する（`wcs/storage-init-seed`、warning）。
+- **5.0**: 保存の無いキーは `undefined` を読み、種はそのまま残る。
+- **知らせ**: 最初の同期が、`null` でない種の上に `null` を書いたとき、`[wcs/v5-migration]`。getter と setter の対のパス — いくつかの欄を 1 つの値として保存する、storage の README の書き方 — には言わない: `null` をどうするかは setter が決める。取り合わない setter（`if (v) { … }`）は、`null` が届かない 5.0 でも同じに動く。`null` で何かをする setter は見直す。
+- **どちらでも動く形**: パスを `null` で始め、読む所で既定値を補う（`this.cart ?? []`）。
+
+<a id="trigger-first-sync"></a>
+## `trigger` の最初の同期は要素が勝つ
+
+- **4.x**: 束ねた時点で真のスロットに束ねた `trigger:` は、最初の同期で書かれる: `<wcs-fetch>` は `manual` でも読み込みで要求を送り、`<wcs-storage manual>` は持っている値を保存する。lint が報告する（`wcs/trigger-seeded-truthy`、warning）。
+- **5.0**: `trigger` の最初の同期は要素が勝つ。何も走らず、スロットは `false` になる。
+- **未確定**: 上と同じ提案。
+- **影響を受けるページ**: 読み込みで走らせるために、わざとスロットを `true` で始めるページ。
+- **知らせ**: そのスロットが真のままページを束ねたとき、`[wcs/v5-migration]`。
+- **どちらでも動く形**: スロットを `false` で始め、走らせたい所で `true` を書く（`$connectedCallback`、ハンドラ）。
+
+<a id="submit-default"></a>
+## `onsubmit:` は送信を止める
+
+- **4.x**: `onsubmit:` はハンドラを走らせ、その後ブラウザがフォームを送る — 束縛が `#prevent` と言うか、ハンドラが `preventDefault()` を呼ばないかぎり。`action` の無いフォームはページ自身の URL へ送られる: ページが読み直されるか、router があれば欄 — パスワードも — が URL と履歴に載る。lint が報告する（`wcs/submit-without-prevent`、error）。
+- **5.0**: `action` も `method` も無い `<form>` の `onsubmit:` は、送信を止める。どちらかを持つフォームは今までどおり送られる（`<form method="dialog">` はダイアログを閉じる）。そうしたフォームには `#prevent` が今までどおり効く。
+- **影響を受けるページ**: どちらの属性も無く、ブラウザに送らせたいフォーム。`method="get"` か `action` を書く。
+- **未確認**: 送信ボタンの `formaction` / `formmethod`。
+- **知らせ**: そうしたフォームが送られたとき、`[wcs/v5-migration]`。読み直されたページはコンソールを失うので、同じタブの次の読み込みでも言う。
+- **どちらでも動く形**: `onsubmit#prevent:`。
+
+<a id="post-update-wildcard"></a>
+## `$postUpdate` の `*` はすべての行
+
+- **4.x**: `$postUpdate("rows.*.label")` の `*` は、getter と同じく、呼んだ側のいる行。行のハンドラから呼べばその行だけが更新され、行の外から呼ぶと何も更新されず、何も言わない。
+- **5.0**: `*` はすべての行。添字と `*` が混ざるパス（`rows.3.cells.*.text`）は、`*` の段だけがすべての行になる。
+- **知らせ**: `*` を含むパスで `$postUpdate` を呼んだとき、`[wcs/v5-migration]`。lint はリテラルのものを報告する（`wcs/v5-migration`）。
+- **どちらでも動く形**: 1 行だけなら添字を書く: `` this.$postUpdate(`rows.${index}.label`) ``。すべての行なら一覧を名指す: `this.$postUpdate("rows")`。
+
+<a id="number-input"></a>
+## 数値の入力は数値を書く
+
+- **4.x**: 要素の `value` は文字列なので、`<input type="number">` の双方向の `value:` は、最初の入力で state の数値を文字列に変える: `count + 1` は `"51"` になり、足し算は連結になる。lint は、パスが数値だと分かる所で報告する（`wcs/number-written-as-string`、warning）。
+- **5.0**: `<input type="number">` の双方向の `value:` は数値を書く。空欄のときは `null`。
+- **影響を受けるページ**: 文字列として読むページ（`value.length`、パターンの検査）。
+- **知らせ**: 数値の入力が数値を文字列に書き換えたとき、`[wcs/v5-migration]`。
+- **どちらでも動く形**: `valueAsNumber: <パス>`、または入力の側のフィルタ（`value|number: <パス>`）。
+
+<a id="javascript-url"></a>
+## `javascript:` の URL を拒む
+
+- **4.x**: `href:` と `src:` は、パスが持つものをそのまま書く。利用者が決められる値から来た `javascript:` の URL は、CSP が止めなければスクリプトの注入になる。
+- **5.0**: 束縛は、`href` と `src` に `javascript:` の URL を書かない（プロパティでも `attr.` でも）。拒んだことは報告する。
+- **知らせ**: 束ねた `href` / `src` がそれを持ったとき、`[wcs/v5-migration]`。
+- **どちらでも動く形**: イベントを束ねる（`onclick:` に state のメソッド）。または本物の URL を渡す。
+
+<a id="attr-on"></a>
+## `attr.on*:` を拒む
+
+- **4.x**: `attr.onclick: code` はハンドラを文字列で書き、ブラウザがそれをコードとして実行する。
+- **5.0**: `attr.on*:` は、ページを束ねるときに拒まれる。
+- **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`。lint はすべてを報告する（`wcs/v5-migration`）。
+- **どちらでも動く形**: `onclick:` に state のメソッド。
+
+<a id="handle-as-value"></a>
+## handle を state のパスに束ねない
+
+- **4.x**: `semantics: "handle"` と宣言された出力（生きた `MediaStream` など）を、パスに束ねられる。動くが、スナップショットも DevTools も SSR も運べない。lint が報告する（`wcs/handle-bound-as-value`、warning）。
+- **5.0**: そうした出力をパスに束ねるのを拒む。
+- **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`。
+- **どちらでも動く形**: handle を、使う要素に渡す。パッケージの README に形がある（`<wcs-camera>` → `<video>`・`<wcs-recorder>`）。
+
+<a id="error-callback"></a>
+## 束縛の失敗は `reportError()` にも届く
+
+- **4.x**: 束縛の失敗は `reportError()` — `window.onerror`、`error` のリスナー、コンソール — に渡る。ただし state に `$errorCallback` があると、コールバックだけが受け取る。
+- **5.0**: 失敗は、コールバックにも `reportError()` にも届く。
+- **影響を受けるページ**: コールバックの中で `reportError(error)` を呼んでいるページは、2 回報告する。
+- **知らせ**: `$errorCallback` のある state で束縛が失敗したとき、`[wcs/v5-migration]`。
+- **どちらでも動く形**: 今はコールバックの中で `reportError(error)` を呼び、5.0 でその行を外す。
+
+<a id="behavior-removed"></a>
+## `$behavior` の 2 つを外す
+
+- **5.0** は `sameValueGuard` と `enableDirectionalInitialSync` を外す。どちらも常に有効になる。`enableMustache` は残る。
+- **知らせ**: どちらかを `false` にした state に `[wcs/v5-migration]`。lint も報告する（`wcs/v5-migration`）。
+- **どちらでも動く形**: そのオプションを外して、ページを確かめる。
+
+<a id="undefined-input"></a>
+## 要素の入力に `undefined` を書く
+
+- **4.x**: state は、値の後でも、カスタム要素の入力に `undefined` を書かない。要素は前の値を持ち続ける。`[wcs/input-undefined]` が束縛ごとに 1 回そう言う（4.17 から）。
+- **5.0**: 値の後の `undefined` はそのまま書き、要素は最初の状態に戻る — 5.0 が名乗る wc-bindable の applier profile。
+- **どちらでも動く形**: 入力を消すには `null` を書く。値を保ちたい所では、パスに値を与える。
+
+<a id="event-delegation"></a>
+## ハンドラは要素で聞く。委譲は書いたときだけ
+
+- **4.x**: バブルするイベントの `on*:` のハンドラは委譲される — root にリスナーが 1 つ。そのため `event.currentTarget` は root で、要素と root の間でページ自身が呼ぶ `stopPropagation()` はハンドラを走らせず、ページが行に差し込んだノードは、その後ろのハンドラをずらす。`#direct` はリスナーを要素に付ける。
+- **5.0**: どの `on*:` も、今の `#direct` と同じく要素で聞く。`#direct` は書いたままでよい。委譲は後付けになり、束縛ごとに `#delegate` で頼む。
+- **影響を受けるページ**: ハンドラが `event.currentTarget` を root として読むページ。ハンドラが、囲む要素のリスナーの後に走ることに頼るページ。行ごとにハンドラを持つ長い一覧 — 作るのが 15 % ほど遅くなる（計測: 1,000 行、行ごとにハンドラ 2 つ）。そこには `#delegate` を書く。
+- **知らせ**: `currentTarget` を読む委譲されたハンドラが throw したとき、`[wcs/delegated-current-target]`。lint は、それを読むハンドラを報告する（`wcs/delegated-current-target`、warning）。
+- **どちらでも動く形**: ハンドラが自分の要素を要る所は `on…#direct:`。または `event.target.closest(…)`。
+
+<a id="base-href"></a>
+## router は basename を導かない
+
+- **4.x**: `<base href>` も `basename` も無いと、router はページを開いた URL から basename を導く: ディープリンクや再読み込みでは、深いパスが basename になる。`[wcs/base-href-missing]` が導いた値を言い、lint もそのページを報告する（`wcs/base-href-missing`、warning）。
+- **5.0**: 何も導かない。どちらも無ければ basename は空。
+- **影響を受けるページ**: 導出に頼る、サブフォルダで配るアプリ。
+- **どちらでも動く形**: `<base href="/app/">` か、`<wcs-router>` の `basename="/app"` を書く。
+
+<a id="storage-key"></a>
+## `<wcs-storage>` のキーは `storage-key`
+
+- **4.x**: `key` と `storage-key`（プロパティは `storageKey`。4.6 から）は同じ入力の名前。React と Vue は `key` を自分のものとして取るので、JSX に `<wcs-storage key="cart">` と書いた要素にはキーが無い。
+- **5.0**: `key` を外す。名前は `storage-key` だけになる。
+- **知らせ**: `key` を渡された `<wcs-storage>` が 1 回警告する（`[wcs/v5-migration]`）。lint も報告する（`wcs/v5-migration`）。
+- **どちらでも動く形**: `storage-key="cart"`。束縛では `storageKey: <パス>`。
+
+<a id="inputs-before-commands"></a>
+## 入力が先、命令が後
+
+- **4.x**: 1 つの `data-wcs` の束縛は書いた順に当たり、コマンドのトークンはその場で要素を呼ぶ。そのため `trigger: go; url: listUrl` は url が無いうちに発火し、`radio: theme; attr.value: .value` は値が入る前に比べ、`this.payload = entry; this.$command.post.emit()` は、その更新の束縛が payload を運ぶ前に要求を送る。
+- **5.0**: 要素の入力を、その `trigger:` と `radio:` より先に当てる。更新の中で出したコマンドは、その更新の束縛の後に届く。
+- **影響を受けるページ**: 同じ要素の後ろの束縛より先に `trigger:` が走ることに頼るページ。
+- **知らせ**: lint（`wcs/radio-before-value`、warning。要素のほかの入力より前に書いた `trigger:` には `wcs/v5-migration`）。url を見つけられなかった trigger は `[wcs/command-not-ready]` が言う。
+- **どちらでも動く形**: 入力を先に、`trigger:` / `radio:` を最後に書く。
+
+<a id="command-event-argument"></a>
+## `on…: $command.x` は引数なしで出す
+
+- **4.x**: コマンドのトークンに直結したイベントの束縛は `(event, ...行の添字)` を出すので、データを受け取るコマンドが DOM のイベントを受け取る。lint が報告する（`wcs/command-event-argument`、warning）。
+- **5.0**: 直結の形は、引数なしで出す。
+- **影響を受けるページ**: イベントや添字を読む受け手。
+- **どちらでも動く形**: state のメソッドから、コマンドが受け取るデータを付けて出す。
+
+<a id="command-completion"></a>
+## コマンドの完了を呼び手に返す
+
+- **4.x**: `emit()` は購読者をそれぞれ呼び、何も返さない。throw した購読者は報告される。
+- **5.0**: 呼び出しの結果 — 戻り値、promise、throw — が `emit()` の呼び手に届く（wc-bindable の applier profile が求める形）。**未確定**: 購読者が複数のときの結果の形。
+
+---
+
+## まだ決まっていないこと
+
+- **行・枝の中のカスタム要素**: 入力を、要素が接続された後に当てる（目録の `element-input-before-connected`）。core のバイトを数えてから決める。
+- **1 つのオブジェクトが 2 つの一覧にある形**（#401）: まず実行時に知らせる。5.0 で閉じるか、その形を拒むかは後で決める。5.0 の条件ではない。

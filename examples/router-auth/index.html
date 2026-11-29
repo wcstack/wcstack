@@ -176,7 +176,7 @@
 </wcs-state>
 
 <!-- The session lives in localStorage: it survives a reload and every tab sees it. -->
-<wcs-storage key="coffee-corner.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="coffee-corner.session" data-wcs="value#init=element: session"></wcs-storage>
 
 <wcs-fetch url="/api/logout" method="POST" manual data-wcs="trigger: logoutTrigger">
   <wcs-fetch-header name="Authorization" data-wcs="value: authHeader"></wcs-fetch-header>

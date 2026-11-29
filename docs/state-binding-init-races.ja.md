@@ -77,7 +77,7 @@ $connectedCallback() {
 案 A の一般化として directional initial sync（`docs/architecture-hardening/09-remediation-design.ja.md` §3.6）が実装され、v1.21.0 で既定 ON、authority が初期同期のみを支配する形に v1.22.0 で確定した。**修飾子 1 つで §1-4 の idiom を完全に置換できる**:
 
 ```html
-<wcs-storage key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
+<wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
 - `value` は `<wcs-storage>` で唯一の双方向メンバ（Shell が `inputs` に `value` を追加）なので既定 authority は `state`。これが §1-3 手順 2 の clobber の正体。

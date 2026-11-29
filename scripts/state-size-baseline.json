@@ -3,12 +3,14 @@
   "index.esm.js": {
     "files": 1,
     "bytes": 181151,
-    "gzip": 63321
+    "gzip": 63321,
+    "slack": 1024
   },
   "auto.min.js": {
     "files": 1,
     "bytes": 169688,
-    "gzip": 59880
+    "gzip": 59880,
+    "slack": 1024
   },
   "split/core.js (with its chunks)": {
     "files": 12,
@@ -69,6 +71,11 @@
     "files": 1,
     "bytes": 9897,
     "gzip": 4018
+  },
+  "split/features/v5-migration.js (beyond the core)": {
+    "files": 1,
+    "bytes": 7205,
+    "gzip": 3300
   },
   "split/auto.js (beyond the core)": {
     "files": 1,

@@ -21,8 +21,8 @@
 <wcs-state src="state.js"></wcs-state>
 
 <!-- persisted things -->
-<wcs-storage key="ledger.session" data-wcs="value#init=element: session"></wcs-storage>
-<wcs-storage key="ledger.settings" data-wcs="value#init=element: settingsSnapshot"></wcs-storage>
+<wcs-storage storage-key="ledger.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="ledger.settings" data-wcs="value#init=element: settingsSnapshot"></wcs-storage>
 <wcs-network data-wcs="offline: offline"></wcs-network>
 <wcs-clipboard data-wcs="command.writeText: $command.copyCsv"></wcs-clipboard>
 <!-- auto-reconnect: a stream the browser gave up on (a 502 while the server restarts) is opened again every 3 s -->

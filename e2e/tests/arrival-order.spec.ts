@@ -17,6 +17,7 @@ import {
 //   OneEventOneHandler       1 つの出来事で、ハンドラは 1 回だけ走る
 //   NothingReported          文書どおりに書いたページは、どの順でも warning / error を出さない
 //   ReportedWhenWrong        （罠のページ）意図と違う結果になる順では、何かが報告される
+//   AnnouncedInEveryOrder    5.0 で変わることをしたページには、どの順でも予告が出る（4.34 の [wcs/v5-migration]）
 //
 // ページは 2 種類。文書どおりに書いたページは、どの順でも法則を破らない。既知の罠のページ（誤りの目録の項目を
 // そのまま書いたもの）は、4.33 の時点で出る反例を下の KNOWN に固定してある — この一覧が減ることで、5.0 の既定の変更を
@@ -155,12 +156,17 @@ const stream = (literal: boolean): Scenario => ({
   },
 });
 
+const FIRST_SYNC_NOTICE = /\[wcs\/v5-migration\].*#storage-first-sync\)$/;
 const DARK = JSON.stringify({ theme: "dark" });
 const LIGHT = JSON.stringify({ theme: "light" });
 /**
  * 保存値と最初の同期。state の README の authority の表の、双方向のメンバが取りうる 4 行。法則 3。
  * （b の「state が勝ち、保存値を上書きする」は目録の storage-seed-clobber で、5.0 が既定を変える — v5-direction §3.1 の 2。
  * そのとき、ここの期待値が変わる。）
+ *
+ * 4.34 から、state が保存値を上書きする b と d には 5.0 の予告（[wcs/v5-migration]、docs/migration-v5.md#storage-first-sync）が
+ * 出る。@wcstack/state の後付けは、要素が先に定義されていればページを束ねるときに、後から定義されるなら定義されたときに
+ * 見る — どの順でも言う（AnnouncedInEveryOrder）。この法則が、後のほうを見ていなかった最初の版を 5 通り中 2 通りで見つけた。
  */
 const storage: Scenario = {
   name: "storage",
@@ -178,7 +184,11 @@ const storage: Scenario = {
       c: "dark", "stored c": DARK, // #init=auto、state の側が空: 要素が勝つ
       d: "light", "stored d": LIGHT, // #init=auto、state の側に値: state が勝つ
     }).map(([, what]): Violation => ["FirstSyncWinner", what]),
-    ...nothingReported(run),
+    ...["b", "d"].flatMap((path): Violation[] =>
+      run.reports.some((report) => FIRST_SYNC_NOTICE.test(report) && report.includes(`"${path}" started with`))
+        ? []
+        : [["AnnouncedInEveryOrder", `${path} の上書きに、5.0 の予告が出なかった`]]),
+    ...nothingReported(run, [FIRST_SYNC_NOTICE]),
   ],
 };
 

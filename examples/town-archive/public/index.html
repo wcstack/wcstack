@@ -35,9 +35,9 @@
 </wcs-fetch>
 <wcs-debounce wait="400" data-wcs="source: searchText; value: searchSettled"></wcs-debounce>
 <wcs-debounce wait="1500" max-wait="5000" data-wcs="source: seenWaiting; eventToken.fired: seenDue"></wcs-debounce>
-<wcs-storage key="midori-archive.favorites" data-wcs="value#init=element: favStore"></wcs-storage>
-<wcs-storage key="midori-archive.anchor" type="session" data-wcs="value#init=element: anchorStore"></wcs-storage>
-<wcs-storage key="midori-archive.ctx" type="session" data-wcs="value#init=element: ctxStore"></wcs-storage>
+<wcs-storage storage-key="midori-archive.favorites" data-wcs="value#init=element: favStore"></wcs-storage>
+<wcs-storage storage-key="midori-archive.anchor" type="session" data-wcs="value#init=element: anchorStore"></wcs-storage>
+<wcs-storage storage-key="midori-archive.ctx" type="session" data-wcs="value#init=element: ctxStore"></wcs-storage>
 <wcs-media-query query="(min-resolution: 1.01dppx)" data-wcs="matched: over1"></wcs-media-query>
 <wcs-media-query query="(min-resolution: 1.51dppx)" data-wcs="matched: over15"></wcs-media-query>
 <wcs-media-query query="(min-resolution: 2.01dppx)" data-wcs="matched: over2"></wcs-media-query>

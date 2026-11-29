@@ -488,6 +488,14 @@ export const WcsDiagnosticCode = {
   // `<wcs-state mount="...">` の値が runtime の validateVolumeMountPath で raise する形
   // （空・空セグメント・ワイルドカード・予約文字 $ # @）。runtime と同条件・同文言（v2）。
   MountPathInvalid: "wcs/mount-path-invalid",
+  // --- 5.0 の予告（4.x の最後の minor。docs/v5-direction-2026-11.md §4.1、docs/migration-v5.md） ---
+  // 5.0 で既定が変わるものを、マークアップとスクリプトから読める範囲で知らせる（service/v5MigrationValidator.ts）:
+  // リテラルの `*` を含む `$postUpdate`（4.x は呼んだ側の行、5.0 はすべての行）、`<wcs-storage>` の `key`（5.0 は
+  // `storage-key` だけ）、`attr.on*:`（5.0 は拒む）、要素のほかの入力より前に書いた `trigger:`（5.0 は入力を先に当てる）、
+  // `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false`（5.0 で無くなる）。走らせないと
+  // 分からないもの（同じ id の取り直し、保存値の上書き、防がれなかった送信）は、@wcstack/state の v5-migration の後付けが
+  // 同じ code で実行時に言う。3.5 の lint が 4.0 を `wcs/v4-migration` で予告したのと同じ形。info。
+  V5Migration: "wcs/v5-migration",
 } as const;
 
 export type WcsDiagnosticCodeValue = (typeof WcsDiagnosticCode)[keyof typeof WcsDiagnosticCode];

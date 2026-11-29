@@ -16,7 +16,7 @@ EyeDropper API は **Chromium 限定**（Chrome / Edge）です。他のブラ�
 
 - **command → event の往復**: `command.open` で OS のピッカーを起動し、採取した色は `value` event token として `{ sRGBHex }` で戻ってきます。Esc キャンセルは静かに `cancelled` に落ち、`error` にはなりません。
 - **引数素通しコピー**: スウォッチのクリックハンドラはワイルドカードパス `this["list.*.hex"]` で自分の行を解決して emit します — `$command.copy.emit(hex)` の引数はそのまま `writeText(hex)` に渡ります（command-token の引数素通し）。`writeText` は設計上 fire-and-forget（成功イベントなし）で、失敗は `error` 出力に現れます。
-- **1 行の永続化**: `<wcs-storage key="wcs-color-palette" type="local" data-wcs="value#init=element: palette">` の双方向バインド 1 本で、接続時ロード・代入時セーブ・タブ間同期（ネイティブ `storage` イベント）がすべて付いてきます。2 タブで開いて色を採ってみてください。
+- **1 行の永続化**: `<wcs-storage storage-key="wcs-color-palette" type="local" data-wcs="value#init=element: palette">` の双方向バインド 1 本で、接続時ロード・代入時セーブ・タブ間同期（ネイティブ `storage` イベント）がすべて付いてきます。2 タブで開いて色を採ってみてください。
 - **リスト差分描画**: パレットは正規化 getter `list` 上の `for:` テンプレートです。変更は常に配列の置換で行い、それが再描画と自動セーブの両方のトリガーになります。
 - **load-before-bind を `#init=element` で解決**: storage ノードは自身の `connectedCallback` で永続値をロードして通知しますが、これはバインディング確立*前*に起こりえます。`value` は双方向メンバなので既定 authority は `state` で、放置すると初期 apply が state 側のシード値を書き戻し、永続パレットをリロードのたびに潰します。`#init=element` は初期同期の authority を要素側に倒し、初期書き込みを行わずロード済みの値を `palette` へ pull します。支配するのは初期同期のみなので、以後の代入による自動セーブは生きたままです。
 
@@ -29,7 +29,7 @@ EyeDropper API は **Chromium 限定**（Chrome / Edge）です。他のブラ�
 <wcs-clipboard
   data-wcs="error: clipboardError; command.writeText: $command.copy"></wcs-clipboard>
 
-<wcs-storage key="wcs-color-palette" type="local"
+<wcs-storage storage-key="wcs-color-palette" type="local"
   data-wcs="value#init=element: palette; error: storageError"></wcs-storage>
 ```
 

@@ -38,10 +38,10 @@
 <wcs-state src="state.js"></wcs-state>
 
 <!-- ======================================================= I/O nodes (outside the router: they outlive navigation) -->
-<wcs-storage key="sr.session" data-wcs="value#init=element: session"></wcs-storage>
-<wcs-storage key="sr.steps" data-wcs="value#init=element: savedSteps"></wcs-storage>
-<wcs-storage key="sr.theme" data-wcs="value#init=element: themeOverride"></wcs-storage>
-<wcs-storage key="sr.iosAnswer" data-wcs="value#init=element: iosAnswer"></wcs-storage>
+<wcs-storage storage-key="sr.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="sr.steps" data-wcs="value#init=element: savedSteps"></wcs-storage>
+<wcs-storage storage-key="sr.theme" data-wcs="value#init=element: themeOverride"></wcs-storage>
+<wcs-storage storage-key="sr.iosAnswer" data-wcs="value#init=element: iosAnswer"></wcs-storage>
 
 <wcs-fetch data-wcs="url: spotsUrl; value: spotsValue; error: spotsError; eventToken.value: spotsResponded"></wcs-fetch>
 <wcs-fetch data-wcs="...: meFetch; url: meUrl; trigger: meReload; eventToken.value: meResponded">

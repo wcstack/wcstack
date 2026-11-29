@@ -49,7 +49,7 @@ Cards are `{ id, title, column, order, version, updatedBy }`.
 | Concurrent edits | Each change sends the `version` it started from — an edit sends the version from when editing began — so the server answers `409` instead of overwriting someone else's change. |
 | Reconnect ↔ catch-up | `EventSource` reconnects by itself, but sends `Last-Event-ID` only after the stream delivered an event with an `id:`. When none has arrived, the page loads the snapshot again; a `resync` event does the same. A stream that ended in `CLOSED` (an HTTP error) is reopened with `close()` + `connect()` after 2 s, and the board is loaded again. |
 | Online ↔ offline | `<wcs-network data-wcs="offline: offline">` (not `online`: a `data-wcs` name starting with `on` is an event binding). Offline, the indicator says so, a banner appears and the controls are disabled; back online, the stream reconnects and catches up as above. |
-| Who I am | `<wcs-storage key="state-collab-board:name" data-wcs="value#init=element: userName">` with a `null` seed keeps the name across reloads; it is sent as `by` with every change. |
+| Who I am | `<wcs-storage storage-key="state-collab-board:name" data-wcs="value#init=element: userName">` with a `null` seed keeps the name across reloads; it is sent as `by` with every change. |
 
 ## What building it found
 

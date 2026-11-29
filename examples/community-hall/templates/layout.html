@@ -25,7 +25,7 @@
   <!-- Every boosted navigation creates this root again; since 4.20 each one evaluates /js/site.js anew, so the next
        event's booking form starts empty. -->
   <wcs-state src="/js/site.js"></wcs-state>
-  <wcs-storage key="midori-hall:mylist" data-wcs="value#init=element: mylist"></wcs-storage>
+  <wcs-storage storage-key="midori-hall:mylist" data-wcs="value#init=element: mylist"></wcs-storage>
   <wcs-sse url="/api/seats/stream" events="seats" auto-reconnect reconnect-interval="2000"
     data-wcs="message: seatMsg; connected: streamConnected"></wcs-sse>
 

@@ -7,7 +7,7 @@ import { collectErrors } from "./helpers";
 // eventToken.value（{ sRGBHex }）で state の $on.colorPicked に戻る（command → event の
 // 往復）。スウォッチのクリックは行の中で `this["list.*.hex"]` を解決し、
 // $command.copy.emit(hex) → <wcs-clipboard>.writeText(hex) へ素通しする。パレットは
-// <wcs-storage key="wcs-color-palette" data-wcs="value#init=element: palette"> の双方向
+// <wcs-storage storage-key="wcs-color-palette" data-wcs="value#init=element: palette"> の双方向
 // バインド 1 本で、接続時ロード・代入時セーブ・タブ間同期(storage イベント)を持つ。
 // EyeDropper が無いブラウザでは <input type="color"> のフォールバックを使う。
 //

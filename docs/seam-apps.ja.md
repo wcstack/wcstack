@@ -1048,3 +1048,17 @@ spec（Chromium で 24 件、うち 9 件は Firefox でも）は、例のサー
 | テストの道具 × ブラウザの版 | **Chromium 149 は、DOMPurify が解析するものを CSP の拒否として報告する。** このリポジトリの Playwright（1.61）は Chromium 149 を走らせる: 悪意のある `style=` を持つ回答で、DOMPurify 自身の行に「Applying inline style violates … 'style-src 'self''」が出る（粗大ごみの回答で 14 回）。作者のコンソールの検査で 2 件のテストが落ちた。作者の Chromium 159 はそこで何も出さなかった。作者の元のアプリ（jsDelivr の 4.32.0）も Chromium 149 で同じ 14 行を出す。ページには何も届かない | wcstack ではない。spec は DOMPurify の場所のその行を許す —— 作者の検査が WebKit のものをすでに許していたのと同じ |
 | 道具 | **`defineState` を URL から import する `src=` の state は、tsconfig の `paths` を通してしか型が付かない。** URL の版の固定を外し、作者の `paths` が固定したファイルを名指したままだと、`wcs-schema` は作者の 2 つの schema を違う形に作る —— リテラル型が広がり（`ready: false` が `const` を失う）、`$streamStatus.answer` を読む getter が 4 つの状態を失う: 11 か所。作者のファイルでは、4.33 の `wcs-schema check` は最新と言う。`@wcstack/typescript` の README はこのために固定した jsDelivr の URL を示している | 例は schema と tsconfig なしで着地させた: lint はそれなしで両方の state を読む。記録 |
 | lint × CI | **このリポジトリの lint の実行は、signals のページを読まない。** CI は `--root` を渡さず、`display.html` はモジュールを `/js/queue/display-main.js` から読む: 「nothing to check」。`--root=examples/counter-assist/public` を付けると、lint はモジュールを読み（4.33 の `wcs/signals-dual-entry`）、何も見つけない。lint の README のとおり: `/` からのモジュールは `--root` があるときだけ読む | 記録。CI の実行はすべての例を 1 つのコマンドで見るので、例ごとの root を持たない |
+
+### 5.0 の予告を、アプリにかけた（2026-11-29）
+
+4.33.0 の次の minor は、5.0 で変わることを、それをしたページに言う（`[wcs/v5-migration]`、[migration-v5.ja.md](./migration-v5.ja.md)）。アプリの spec はコンソールを読むので、予告を入れたビルドでそれを回すことは、各アプリに「5.0 で変わることをしているか」を尋ねると同時に、各予告に「作者が見たことのないページについて正しいか」を尋ねることになった。Chromium で、8 本の spec の 113 件が予告で落ちた。正しかった予告は 2 つで、残りは予告のほうの誤りだった（[v4-direction-2026-10.md](./v4-direction-2026-10.md) §5.31）。
+
+| 種類 | 見つかったこと | 結果 |
+|---|---|---|
+| 予告が正しかった | **signals-shop は、storage のキーを `key` で渡していた** — `mountNode("wcs-storage", { attrs: { key: … } })`。signals の README がそう書いていた | 例と README（英・日）は `"storage-key"` と書く |
+| 予告が正しかった | **family-ledger の予算の行は、区分が届くたびに、同じ id で代入し直される**: 行はそのたびに作り直されていた | `$listKeys: { budgetRows: "id" }` — 行の要素は 4.x でも残る。5.0 と同じ |
+| 予告が誤っていた | **「`value#init=element` が種の上に `null` を置いた」 — 何も置き換わっていない 5 本のアプリで**（stamp-rally・garden-plots・family-ledger・music-room・ekiden-entry）。どれも `<wcs-storage>` を、storage の README が「いちばんありそうな形」と書くアクセサペアに束ねていて、その setter は `null` を取り合わない。予告は、束ねる前に種を読み、書き込みを予想していた | 予告は書き込みそのものから作る: 要素の `null` が、そこにあった値の上に置かれたとき。setter のあるパスには言わない |
+| 予告がページを変えていた | **種を読むことが、アプリの getter をページより先に評価していた。** `#init=element` の束縛は何も読まない。後付けが読んだことで、diagnostics の `[wcs/setter-unobserved]` — getter が何かを読むまでは黙っている — が stamp-rally で鳴った | 後付けは、束縛がこれから読む所でだけ state を読む。getter が先に評価されないことを、テストが確かめる |
+| 予告が、効かない書き方を勧めていた | **名指した 13 本の一覧のうち 12 本が getter だった**（city-library 5、family-ledger 3、music-room 3、router-auth 1）。予告は `$listKeys` を書けと言っていた — getter には何もしない（`[wcs/list-keys-getter]`、4.33） | 実行時に言うのは、代入される一覧だけ。getter の行は 5.0 で残り、両方で同じに動く形は無い、と手引きの節に書いた |
+
+後付け自身の単体テストは、この間ずっと通っていた: 作ったとおりに動くことを確かめていた。それが正しいかどうかは、ほかの誰かが書いたページについての問いで、答えたのはアプリだった。直した後は、このビルドですべての spec が通る — Chromium・media のプロジェクト・Firefox で 886 件。

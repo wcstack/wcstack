@@ -77,7 +77,7 @@ export default defineState({
     return addMonthsToDate(this.today, 3);
   },
 
-  // ---- session (<wcs-storage key="midori.session">) ----
+  // ---- session (<wcs-storage storage-key="midori.session">) ----
   /** what storage holds — unchecked until `auth` */
   session: null as unknown,
   get auth(): LoginResponse | null {
@@ -345,7 +345,7 @@ export default defineState({
     this.addedMessage = before ? "かごの同じ行に追加しました" : "かごに入れました";
   },
 
-  // ---- cart (/cart) — <wcs-storage key="midori.cart"> through an accessor pair ----
+  // ---- cart (/cart) — <wcs-storage storage-key="midori.cart"> through an accessor pair ----
   cart: [] as CartLine[],
   get "cart.*.saved"(): CartLine {
     return {

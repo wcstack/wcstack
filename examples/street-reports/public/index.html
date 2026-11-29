@@ -58,8 +58,8 @@
 
 <!-- ===== Headless I/O nodes (what the providers and useFetch/useLocalStorage/useEventSource did) ===== -->
 <!-- ThemeContext / StaffContext: useLocalStorage → <wcs-storage> (cross-tab sync is the storage event) -->
-<wcs-storage key="street-reports:theme" data-wcs="value#init=element: themeStored"></wcs-storage>
-<wcs-storage key="street-reports:staffId" data-wcs="value#init=element: staffIdStored"></wcs-storage>
+<wcs-storage storage-key="street-reports:theme" data-wcs="value#init=element: themeStored"></wcs-storage>
+<wcs-storage storage-key="street-reports:staffId" data-wcs="value#init=element: staffIdStored"></wcs-storage>
 <!-- StaffContext: useFetch('/api/staff') -->
 <wcs-fetch url="/api/staff" data-wcs="value: staffFetch.value; error: staffFetch.error"></wcs-fetch>
 <!-- ReportsStore: the summary behind the badge (its whole-session event stream is opened by the state: openEventSource) -->

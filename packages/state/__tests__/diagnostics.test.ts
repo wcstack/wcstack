@@ -433,7 +433,7 @@ describe("委譲されたハンドラの throw と event.currentTarget（wcs/del
       await clickIn(root, ".b");
       expect(error).toHaveBeenCalledTimes(3);
       expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
-        '[@wcstack/state] [wcs/delegated-current-target] "place" reads event.currentTarget, the root for a delegated onclick:. Write onclick#direct:, or use event.target.closest(…). Validate statically: npx @wcstack/lint <file>.',
+        '[@wcstack/state] [wcs/delegated-current-target] "place" reads event.currentTarget, the root for a delegated onclick:. Write onclick#direct:, or use event.target.closest(…). 5.0 puts the listener on the element, as #direct does (docs/migration-v5.md#event-delegation). Validate statically: npx @wcstack/lint <file>.',
         expect.stringContaining('"later" reads event.currentTarget'),
       ]);
     } finally {

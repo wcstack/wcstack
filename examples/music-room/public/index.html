@@ -79,8 +79,8 @@
 
 <mr-qwerty data-wcs="enabled: settings.qwerty; octave: qwertyOctave; eventToken.note: qwertyNote; eventToken.lost: qwertyLost"></mr-qwerty>
 
-<wcs-storage key="music-room.settings" data-wcs="value#init=element: savedSettings"></wcs-storage>
-<wcs-storage key="music-room.sounds" data-wcs="value#init=element: localSounds"></wcs-storage>
+<wcs-storage storage-key="music-room.settings" data-wcs="value#init=element: savedSettings"></wcs-storage>
+<wcs-storage storage-key="music-room.sounds" data-wcs="value#init=element: localSounds"></wcs-storage>
 
 <wcs-timer interval="20" manual data-wcs="command.start: $command.clockStart; command.stop: $command.clockStop; eventToken.tick: clockTick"></wcs-timer>
 <wcs-debounce wait="300" data-wcs="source: soundQuery; value: settledSoundQuery"></wcs-debounce>

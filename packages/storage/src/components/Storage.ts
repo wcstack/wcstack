@@ -7,6 +7,9 @@ import { registerAutoTrigger } from "../autoTrigger.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 
+// What 5.0 changes for this element, said once per page (docs/migration-v5.md#storage-key; 5.0 removes it with `key`).
+let toldKey = false;
+
 export class Storage extends HTMLElement {
   static hasConnectedCallbackPromise = true;
   static wcBindable: IWcBindable = {
@@ -265,6 +268,7 @@ export class Storage extends HTMLElement {
     // `storage-key` is the same input under a name the frameworks leave alone; `key` wins
     // when both are written (the getter), so a change to the other one changes nothing.
     if (name === "storage-key" && this.getAttribute("key")) return;
+    if (name === "key") this._announceKey();
     if (name === "key" || name === "storage-key") {
       // Always keep the Core's key in sync with the attribute, regardless of
       // mode or whether the new value is empty. The cross-tab `storage` listener
@@ -286,9 +290,21 @@ export class Storage extends HTMLElement {
     }
   }
 
+  // 5.0 takes the key as `storage-key` only: a page that writes `key` is told once (docs/migration-v5.md#storage-key).
+  private _announceKey(): void {
+    const key = this.getAttribute("key");
+    if (toldKey || key === null) return;
+    toldKey = true;
+    console.warn(
+      `[@wcstack/storage] [wcs/v5-migration] <${config.tagNames.storage} key="${key}">: 5.0 takes the key as storage-key only ` +
+      `(property storageKey) — React and Vue keep key for themselves. Write storage-key="${key}" (docs/migration-v5.md#storage-key).`,
+    );
+  }
+
   connectedCallback(): void {
     // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
     upgradeProperties(this);
+    this._announceKey();
     this.style.display = "none";
     this._checkType();
     if (config.autoTrigger) {

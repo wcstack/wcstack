@@ -9,7 +9,7 @@
 
 `@wcstack/state` と組み合わせると、`<wcs-storage>` はパス契約を通じて直接バインドできます:
 
-- **入力 / コマンドサーフェス**: `key`, `type`, `trigger`
+- **入力 / コマンドサーフェス**: `storage-key`, `type`, `trigger`
 - **出力ステートサーフェス**: `value`, `loading`, `error`
 
 つまり、ブラウザストレージの永続化を HTML 内で宣言的に表現できます。UI レイヤーに `localStorage.getItem()`、`JSON.parse()`、シリアライズのグルーコードを書く必要はありません。
@@ -62,7 +62,7 @@ npm install @wcstack/storage
   </script>
 </wcs-state>
 
-<wcs-storage key="username" data-wcs="value#init=element: username"></wcs-storage>
+<wcs-storage storage-key="username" data-wcs="value#init=element: username"></wcs-storage>
 
 <input data-wcs="value: username" placeholder="ユーザー名">
 <p>保存済み: <span data-wcs="textContent: username"></span></p>
@@ -70,7 +70,7 @@ npm install @wcstack/storage
 
 これがデフォルトモードです:
 
-- `key` を設定すると接続時に自動読み込み
+- `storage-key` を設定すると接続時に自動読み込み
 - `value` にバインドすると双方向永続化
 - 任意で `loading`、`error` もバインド
 - `value` バインディングに `#init=element` を付けて保存値を初期同期の勝者にする — 理由は「5. load-before-bind」を参照
@@ -99,7 +99,7 @@ npm install @wcstack/storage
   </script>
 </wcs-state>
 
-<wcs-storage key="signup-form" type="local"
+<wcs-storage storage-key="signup-form" type="local"
   data-wcs="value#init=element: formSnapshot"></wcs-storage>
 
 <input data-wcs="value: form.name" placeholder="名前">
@@ -146,7 +146,7 @@ npm install @wcstack/storage
   </script>
 </wcs-state>
 
-<wcs-storage key="app-settings" data-wcs="value#init=element: saved"></wcs-storage>
+<wcs-storage storage-key="app-settings" data-wcs="value#init=element: saved"></wcs-storage>
 
 <select data-wcs="value: settings.theme">
   <option value="light">ライト</option>
@@ -182,7 +182,7 @@ npm install @wcstack/storage
   </script>
 </wcs-state>
 
-<wcs-storage key="session-data" type="session"
+<wcs-storage storage-key="session-data" type="session"
   data-wcs="value#init=element: sessionData">
 </wcs-storage>
 
@@ -203,7 +203,7 @@ localStorage の変更は、別のタブからの更新も自動的に検知さ�
   </script>
 </wcs-state>
 
-<wcs-storage key="shared-counter"
+<wcs-storage storage-key="shared-counter"
   data-wcs="value#init=element: sharedCounter">
 </wcs-storage>
 
@@ -236,7 +236,7 @@ localStorage の変更は、別のタブからの更新も自動的に検知さ�
   </script>
 </wcs-state>
 
-<wcs-storage key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
+<wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
 - `#init=element` は**初期の state→element 書き込みを行わず**（clobber しない）、**要素の現在の `value` を state スロットへ pull します**（取り逃さない）。
@@ -265,8 +265,8 @@ HTML、JS、または `@wcstack/state` バインディングからストレー�
 
 | プロパティ | 型 | 説明 |
 |------------|------|------|
-| `key` | `string` | ストレージキー |
-| `storageKey` | `string` | React と Vue のための、`key` の別名（4.6 から。[フレームワーク連携](#フレームワーク連携) を参照） |
+| `storageKey` | `string` | ストレージキー（属性は `storage-key`。4.6 から） |
+| `key` | `string` | 同じ入力の、最初の名前。React と Vue は `key` を自分のものにします（[フレームワーク連携](#フレームワーク連携) を参照）。5.0 で外れます: 4.34（未リリース）から、`key` を渡された要素は `[wcs/v5-migration]` で 1 回そう言います |
 | `type` | `"local" \| "session"` | ストレージタイプ |
 | `value` | `any` | 設定すると自動保存（`manual` でない場合） |
 | `trigger` | `boolean` | 単方向の保存トリガー |
@@ -318,7 +318,7 @@ form:has(wcs-storage:state(error)) .banner { display: block; }
   Elements パネルを開いておけば、トグルのたびにハイライトされます:
 
   ```html
-  <wcs-storage key="prefs" debug-states></wcs-storage>
+  <wcs-storage storage-key="prefs" debug-states></wcs-storage>
   ```
 
 **CSS は `data-wcs-state-*` ではなく `:state()` に書いてください。** ミラーされた
@@ -399,8 +399,8 @@ Core の構造サーフェスは wcstack I/O ノード横断の規範です([asy
 
 | 属性 | 型 | デフォルト | 説明 |
 |------|------|------------|------|
-| `key` | `string` | — | ストレージキー |
-| `storage-key` | `string` | — | React と Vue が触らない名前のストレージキー（4.6 から）。両方書いたときは `key` が勝つ |
+| `storage-key` | `string` | — | ストレージキー（4.6 から） |
+| `key` | `string` | — | 最初の名前のストレージキー。両方書いたときはこちらが勝つ。5.0 で外れる — `storage-key` を書く |
 | `type` | `"local" \| "session"` | `local` | ストレージタイプ |
 | `manual` | `boolean` | `false` | 自動読み込み・自動保存を無効化 |
 
@@ -529,7 +529,7 @@ interface WcsStorageValues<T = unknown> extends WcsStorageCoreValues<T> {
 
 `<wcs-storage>` は CSBC + `wc-bindable-protocol` なので、`@wc-bindable/*` の薄いアダプタを通じて任意のフレームワークで動作します。
 
-**フレームワークのテンプレートでは、`key` でなく `storage-key` を書いてください**（4.6 から）。React と Vue は `key` を自分のものとして取り、要素に渡しません。JSX や Vue のテンプレートの `<wcs-storage key="…">` には key が無く、何も読み込まず、何も保存しません。要素は最初の保存のときに `[wcs/command-not-ready]` で警告するようになりました。`storage-key`（プロパティは `storageKey`）は同じ入力で、以下の例はどのフレームワークでもこれを使います。4.5 以前では、ref を通してプロパティを設定してください: `el.key = "app-settings"`。
+**フレームワークのテンプレートでは、`key` でなく `storage-key` を書いてください**（4.6 から）。React と Vue は `key` を自分のものとして取り、要素に渡しません。JSX や Vue のテンプレートの `<wcs-storage storage-key="…">` には key が無く、何も読み込まず、何も保存しません。要素は最初の保存のときに `[wcs/command-not-ready]` で警告するようになりました。`storage-key`（プロパティは `storageKey`）は同じ入力で、以下の例はどのフレームワークでもこれを使います。4.5 以前では、ref を通してプロパティを設定してください: `el.key = "app-settings"`。
 
 ### React
 
@@ -682,7 +682,7 @@ bind(storageEl, (name, value) => {
 
 ```html
 <button data-storagetarget="settings-store">設定を保存</button>
-<wcs-storage id="settings-store" key="settings" manual
+<wcs-storage id="settings-store" storage-key="settings" manual
   data-wcs="value: settings"></wcs-storage>
 ```
 

@@ -14,5 +14,6 @@ import { devtools } from "./devtools";
 import { nativeCommands } from "./native-commands";
 import { release } from "./release";
 import { forms } from "./forms";
+import { v5Migration } from "./v5-migration";
 
-export const ALL_FEATURES: readonly Feature[] = [formats, diagnostics, temporal, listKeys, scopes, recursion, ssr, devtools, nativeCommands, release, forms];
+export const ALL_FEATURES: readonly Feature[] = [formats, diagnostics, temporal, listKeys, scopes, recursion, ssr, devtools, nativeCommands, release, forms, v5Migration];

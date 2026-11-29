@@ -12,11 +12,11 @@
 
 <!-- ===== I/O nodes (headless) ===== -->
 <wcs-timer interval="30000" data-wcs="tick: clockTick"></wcs-timer>
-<wcs-storage key="midori.session" data-wcs="value#init=element: session"></wcs-storage>
-<wcs-storage key="midori.cart" data-wcs="value#init=element: savedCart"></wcs-storage>
+<wcs-storage storage-key="midori.session" data-wcs="value#init=element: session"></wcs-storage>
+<wcs-storage storage-key="midori.cart" data-wcs="value#init=element: savedCart"></wcs-storage>
 <template data-wcs="if: isGroup">
   <!-- decisions already seen, per association (only an association has a key) -->
-  <wcs-storage data-wcs="key: seenKey; value#init=element: seenIds"></wcs-storage>
+  <wcs-storage data-wcs="storageKey: seenKey; value#init=element: seenIds"></wcs-storage>
 </template>
 <wcs-debounce wait="350" data-wcs="source: form.q; value: settledQ"></wcs-debounce>
 

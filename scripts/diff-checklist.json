@@ -67,6 +67,12 @@
       "paths": ["^e2e/"],
       "check": "A test that passes only on a retry hides a failure: find its cause and fix it, or delete it and write down why — never sleep, skip or retry it green (flaky-summary-reporter.ts lists them).",
       "source": "docs/verification-practices-study.md §2.4 (four flaky specs hid two defects)"
+    },
+    {
+      "id": "console-read-by-examples",
+      "paths": ["^packages/state/src/(features|diagnostics)/"],
+      "check": "What the runtime prints is read by the example apps' specs, which hold the console quiet. For a new or changed warning, build the changed packages (verify.mjs --e2e rebuilds only what committed history made stale) and run the whole e2e — examples/homeroom, community-hall and prod-booking need npm ci, as e2e.yml does. A notice that fires on an app is the app's to fix, or the notice's: the unit tests of a notice hold what it was built to do, not that it is right about a page.",
+      "source": "docs/v4-direction-2026-10.md §5.31 (the 5.0 announcements failed 113 tests of 8 specs; two notices were right, three kinds were the announcements' mistakes)"
     }
   ]
 }
