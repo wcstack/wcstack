@@ -566,7 +566,18 @@ Workarounds became unnecessary: the same guard on every other route, nav links b
 
 Workarounds became unnecessary: an empty `ReadableStream` returned for "nothing to ask yet", and a `$watch` that copies a stream's value to a key of the page's own to stop it and keep the answer.
 
-## Still needed on 4.33.0
+### 4.34.0
+
+2026-11-29 — [CHANGELOG](../CHANGELOG.md#4340--2026-11-29)
+
+- `@wcstack/state` (`.` and `/auto`): **new warnings, `[wcs/v5-migration]`** — what 5.0 changes, said to a page that does it: a list assigned other objects with the ids its rows had, a stored value the first sync writes over, a form the browser sent because nothing prevented it, `$postUpdate` with a `*`, a number input that wrote a string, and more. Each is said once per kind and subject; a page that checks its console in tests may see one. Nothing a page does changes, and a `/core` page hears them only if it installs `@wcstack/state/features/v5-migration`.
+- `@wcstack/state`: `[wcs/input-undefined]` and `[wcs/delegated-current-target]` end with what 5.0 does — a test that compares the whole text sees it. So does `@wcstack/router`'s `[wcs/base-href-missing]`.
+- `@wcstack/storage`: `<wcs-storage key="…">` warns once (`[wcs/v5-migration]`): 5.0 takes the key as `storage-key` only. Write `storage-key="…"` (and `storageKey:` in a binding) — the same input since 4.6.
+- `@wcstack/lint` (and the VS Code extension 2.27.0): `wcs/v5-migration` (info) for what the markup and the scripts show of it, and ten messages that end with what 5.0 does. `--errors-only` and `--strict` judge as before.
+
+No workaround became unnecessary: this release changes no behavior. What to write so that a page does the same on 5.0 is in [migration-v5.md](./migration-v5.md).
+
+## Still needed on 4.34.0
 
 - A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).
 - Markup another library inserts (htmx's swaps, a Turbo frame) is handed to the binder by whoever inserts it, and released when it is thrown away; a history cache that restores a drawn page is turned off on pages with islands ([islands.md](./islands.md)).

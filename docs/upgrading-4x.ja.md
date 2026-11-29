@@ -566,7 +566,18 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策: 「まだ尋ねることが無い」に返す空の `ReadableStream`、流れを止めて答えを残すために値をページ自身のキーへ写す `$watch`。
 
-## 4.33.0 でもまだ要るもの
+### 4.34.0
+
+2026-11-29 — [CHANGELOG](../CHANGELOG.md#4340--2026-11-29)
+
+- `@wcstack/state`（`.` と `/auto`）: **新しい警告 `[wcs/v5-migration]`** —— 5.0 で変わることを、それをしたページに言う: 行が持っていた id の別のオブジェクトを代入した一覧、最初の同期が上書きする保存値、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、文字列を書いた数値の入力、など。種類と対象ごとに 1 回。テストでコンソールを確かめるページは、これを見ることがある。ページの動きは何も変わらない。`/core` のページには、`@wcstack/state/features/v5-migration` を入れたときだけ出る。
+- `@wcstack/state`: `[wcs/input-undefined]` と `[wcs/delegated-current-target]` の文の最後に、5.0 がどうするかが付く —— 文面を丸ごと比べるテストには見える。`@wcstack/router` の `[wcs/base-href-missing]` も同じ。
+- `@wcstack/storage`: `<wcs-storage key="…">` は 1 回警告する（`[wcs/v5-migration]`）: 5.0 ではキーは `storage-key` だけになる。`storage-key="…"`（束縛では `storageKey:`）と書く —— 4.6 からある同じ入力。
+- `@wcstack/lint`（と VS Code の拡張 2.27.0）: マークアップとスクリプトから読めるものに `wcs/v5-migration`（info）。10 の文面の最後に、5.0 がどうするかが付く。`--errors-only` と `--strict` の判定は変わらない。
+
+要らなくなった回避策は無い: このリリースは挙動を変えない。5.0 でも同じに動く書き方は [migration-v5.ja.md](./migration-v5.ja.md) にある。
+
+## 4.34.0 でもまだ要るもの
 
 - ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。
 - 別のライブラリが入れるマークアップ（htmx の入れ替え、Turbo のフレーム）は入れた側が binder に渡し、捨てるときに手放す。描いたページを戻す履歴のキャッシュは、アイランドのあるページでは切る（[islands.ja.md](./islands.ja.md)）。
