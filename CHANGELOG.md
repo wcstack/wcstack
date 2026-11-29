@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
-## [Unreleased]
+## [4.34.0] — 2026-11-29
 
 The announcements of 5.0: what the next major changes, told to the pages it changes, before it changes it — the author's decisions of 2026-11-29 ([docs/v4-direction-2026-10.md](./docs/v4-direction-2026-10.md) §5.31; the guide is [docs/migration-v5.md](./docs/migration-v5.md)). Nothing a page does changes, and `core.min.js` stays 20,476 B.
 
@@ -14,7 +14,7 @@ The announcements of 5.0: what the next major changes, told to the pages it chan
 
 - `@wcstack/state` (`.` and `/auto`): **a page that does something 5.0 changes gets a `[wcs/v5-migration]` warning in the console**, once per kind and subject. A page that counts its console warnings will count them; each names the form that works on 4.x and on 5.0.
 - `@wcstack/storage`: **`<wcs-storage key="…">` warns once** (`[wcs/v5-migration]`): 5.0 takes the key as `storage-key` only. `storage-key` (the property `storageKey`) has been the same input since 4.6.
-- `@wcstack/lint` (and the VS Code extension): a new info, `wcs/v5-migration`, and ten existing messages that now end with what 5.0 does. `--errors-only` and `--strict` judge as before: an info fails neither.
+- `@wcstack/lint` (and the VS Code extension 2.27.0): a new info, `wcs/v5-migration`, and ten existing messages that now end with what 5.0 does. `--errors-only` and `--strict` judge as before: an info fails neither.
 
 ### Added
 
