@@ -2210,3 +2210,25 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
   - この機械のプラグイン（wcstack-app）は著者の求めで 4.33.0 に上げた（d578d80）。
   - 作業ツリーの残骸 3 つ（.claude/worktrees/agent-a5ef…・../wcstack-lint-ca・../wcstack-docs-ca）の削除は著者に。`verify.mjs` に signals の `npm run size` を足すかも著者に。
   - core の残りは 4 B。次は 4 巡目の 4 本目（木と図）。
+
+### 4.34.0 の公開（2026-11-29）
+
+- **中身**: minor。5.0 の予告 —— 次のメジャーが変える既定を、それをしたページに、変わる前に言う（v5-direction §4.1。著者の決定は同 §8 の 16〜18、2026-11-29。記録は v4-direction §5.31）。ページの動きは何も変えず、core は 0 B。4.33.0 の後の #797（wc-bindable-protocol 0.11.0 への追随 —— 宣言の型が `requires` を知る —— と、5.x の方向の採択）と #798（到着順の全列挙スイート。テストだけ）も入る。
+  - #799（merge commit c0207bbf0。1 コミット f622e1ae8、95 ファイル）: state の後付け `v5-migration`（全部入りの入口に入る。`/core` は入れたときだけ）が、`[wcs/v5-migration]` を種類と対象ごとに 1 回言う —— 同じ id の別のオブジェクトを代入した一覧、最初の同期が上書きする保存値と `null` に置き換わる種、真で始まる `trigger`、防がれなかった送信（読み直した次の読み込みでも言う）、`*` を含む `$postUpdate`、文字列を書いた数値の入力、束ねた `href` / `src` の `javascript:` の URL、`attr.on*:`、パスに束ねた handle、`$errorCallback` のある state の束縛の失敗、`$behavior` の 2 つ。storage は `key` を渡された要素が 1 回言う。既存の 3 つの知らせ（`[wcs/input-undefined]`・`[wcs/delegated-current-target]`・router の `[wcs/base-href-missing]`）に 5.0 の一文。lint は `wcs/v5-migration`（info）と、10 の文面の最後に 5.0 がどうするか。手引き migration-v5（日英、下書き）。例・fixture・README の `key=` を `storage-key=` に。目録は、実行時が知らせるようになった 10 項を移した（無言 118 → 108）。到着順のスイートに法則 AnnouncedInEveryOrder（5 通りのうち 2 通りで、定義が後から来る要素を見ていなかったことを見つけた）。
+  - 後付けは hooks.ts だけに依存し（パーサーや config.ts を取り込むと、分割ビルドが core を 2 つ多いチャンクに切る: +490 B）、ページを歩かない（要素の束縛は、core が要素を束ねる直前に呼ぶ `ssrMark` のスロットで受け取る。自前の走査は 10,000 要素で 35 ms だった）。
+  - **予告を、例のアプリにかけた。** 予告を入れたビルドで e2e 全体を回すと、Chromium で 8 本の spec の 113 件が予告で落ちた（アプリの spec はコンソールを読む）。正しかった予告は 2 つ: signals-shop が `mountNode` の `attrs` で渡していた `key`（signals の README もそう書いていた）と、family-ledger の同じ id で代入し直される一覧（`$listKeys` を足した）。残りは予告の誤りで、3 種類を直した —— アクセサペアに束ねた 5 本のアプリに出ていた「種を `null` に置き換えた」（setter が `null` を取り合わないので、何も置き換わっていない）、種を知るために getter をページより先に評価していたこと（diagnostics の `[wcs/setter-unobserved]` が、黙っていた stamp-rally で鳴った）、getter の返す一覧 12 本に、効かない `$listKeys` を勧めていたこと。実行時に言うのは「ページが今日ちがう書き方をできるもの」に絞った（代入される一覧だけ。setter のあるパスの保存値には言わない）。後付けの単体テストは、この間ずっと通っていた。seam-apps の記録（日英）、diff-checklist に `console-read-by-examples`。
+- **マージ**: #797 → #798 → #799。#799 の CI は 15 チェック、e2e は 886 件で retry なし。
+  - ローカル（Windows、ワーカー 12）の e2e は毎回は通らなかった。修正の直後の全体は 886 件。その後の全体 2 回で Firefox が 2 件・1 件、Firefox のプロジェクトを 4 回繰り返すと（368 件）このビルドで 3 件・3 件、4.33.0 の dist で 2 件・0 件。`[wcs/v5-migration]` で落ちたものは無い。
+  - 原因が取れたのは stamp-rally の「サーバーが 1 で終了した」（4 回）: spec に一時的に stderr を出させると `listen EADDRINUSE :::8300`。spec は `afterAll` でサーバーを kill して終了を待たず、fullyParallel ではそれがテストごとなので、同じワーカーの次のテストが同じポートを取りに行く。ほかの継ぎ目アプリの spec も同じ作り。直していない（残り）。
+  - ほかは、ページ遷移で切れた要求を Firefox が報告し、spec のコンソールの検査がそれを見るもの（`<wcs-fetch>` の NetworkError が `[wcs/io-error-unobserved]` として 3 回 —— このビルド。`EventSource` の中断が 2 回 —— 4.33.0 の dist）と、1 回ずつのもの（Firefox の `browserContext.close` のプロトコルエラー、counter-assist の進捗の文、最初の Chromium 全体での lending-desk の 60 秒のタイムアウト）。736 件ずつで 6 件と 2 件。この件数では、率が変わっていないとは言えない。
+- **準備**: PR #800（merge commit d4f5d0bb5）。CHANGELOG を `[4.34.0] — 2026-11-29` として締め（lint の項に拡張の版）、docs/upgrading-4x.md（日英）に 4.34.0 の節（要らなくなった回避策は無い: 挙動を変えないリリース）、固定版 18 か所、release.yml が外さない「未リリース」の印（migration-v5 の 1 + 1、目録の 22）。日本語の印は、release.yml 自身の外し方に合わせて「4.34 から」と空白を残した（最初は詰まっていた）。
+- **main で `minor`（run 46267407442）**: 成功した（13:25:46Z → 14:06:32Z）。版を上げたコミット 1ed627ce7、タグ `v4.34.0`、GitHub Release（`sri.json` 付き）。起動は、著者の指示で Claude が `gh workflow run` で行った（これまでは著者）。その前に、著者の指示で、もう一方の作業ツリーの `.claude/settings.local.json` をこの作業ツリーにコピーした（push・PR・マージ・ワークフローの起動は確認のプロンプトになる）。
+  - 検証: 直後は npm 46/49（upload・worker・wcstack がまだ見えなかった —— 実行のログには 3 つとも `+ …@4.34.0` があった）、約 3 分後に 49/49。その後、npm 49/49・`latest` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 25/25（`features/v5-migration.js` が増えた）・固定 URL 8/8。
+- **公開後の作業**:
+  - PR #801（merge commit 6a17f5714）: サイズの基準値を 4.34.0 の dist で取り直し、#799 の slack（`index.esm.js` と `auto.min.js` に 1,024 B ずつ）を外した。`index.esm.js` 63,321 → 66,029 B、`auto.min.js` 59,880 → 62,648 B、diagnostics 15,965 → 16,037 B、後付け `v5-migration` は 3,300 B（新規）。`core.min.js` は 20,476 B のまま（残り 4 B）。CLAUDE.md・AGENTS.md は数と版を置き換え、CLAUDE.md には `v5-migration` の後付けと 5.0 の文書の所在を足した。拡張は 2.27.0。
+  - 拡張 2.27.0: chore/after-4.34.0（6a17f5714 と同じ中身）で `npm run package`（その後 vscode-wcs のテスト 1,918 件）。890 ファイル、5,091,479 B、SHA-256 `2f788a35963e4426e68229c3570b427c538f7bef7f3681a94588345caff2ba97`。著者が 2026-11-30 に公開した。Marketplace の vsix（`…/wcstack-intellisense/2.27.0/vspackage`）の SHA-256 が手元のものと一致し、注釈付きタグ `vscode-wcs-v2.27.0` を 6a17f5714 に付けた。
+  - wcstack-skill: PR #84（merge commit 61cf439）と注釈付きタグ `v4.34.0`。5.0 で変わること（state-binding §17 の表 —— 5.0・4.x・両方で動く書き方 —— と、SKILL.md の一段。`[wcs/v5-migration]` は直す指摘として扱う）、`storage-key`（目録の行・例 4 つ・coming-from-react・よくある失敗の表）、変わる構文を教えている場所の一行（`$listKeys`・`*` を含む `$postUpdate`・`attr.on*:` と `javascript:` の URL・数値の入力・`onsubmit#prevent`）、後付けの表に `features/v5-migration`、versions に 4.33 以下の行。刻印と固定 28 か所（固定 URL 12/12）。
+- **残り**:
+  - LP（wcstack.github.io）は更新していない。
+  - e2e の spec がサーバーを立て直すときの競合（上の EADDRINUSE）は直していない。
+  - core の残りは 4 B。次は、5.0 の前に 4.x で入れるものの残り（v5-direction §4.2 以降）。
