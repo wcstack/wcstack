@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/midi","version":"4.33.0"};
+var pkg = {"name":"@wcstack/midi","version":"4.34.0"};
 
 /**
  * midiCapabilities.ts

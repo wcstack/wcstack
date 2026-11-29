@@ -266,7 +266,7 @@ Controls storage operations from HTML, JS, or `@wcstack/state` bindings:
 | Property | Type | Description |
 |----------|------|-------------|
 | `storageKey` | `string` | Storage key (the attribute `storage-key`; since 4.6) |
-| `key` | `string` | The same input under its first name. React and Vue keep `key` for themselves (see [Framework Integration](#framework-integration)), and 5.0 removes it: since 4.34 (not released yet) an element given a `key` says so once, as `[wcs/v5-migration]` |
+| `key` | `string` | The same input under its first name. React and Vue keep `key` for themselves (see [Framework Integration](#framework-integration)), and 5.0 removes it: since 4.34 an element given a `key` says so once, as `[wcs/v5-migration]` |
 | `type` | `"local" \| "session"` | Storage type |
 | `value` | `any` | Setting this auto-saves (when not `manual`) |
 | `trigger` | `boolean` | One-way save trigger |

@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/broadcast","version":"4.33.0"};
+var pkg = {"name":"@wcstack/broadcast","version":"4.34.0"};
 
 /**
  * broadcastCapabilities.ts

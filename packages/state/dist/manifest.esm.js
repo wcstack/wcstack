@@ -27,7 +27,7 @@ var config = {
 };
 
 // src/load.ts
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "v5-migration"];
 
 // src/native/commands.ts
 var NATIVE_COMMANDS = {

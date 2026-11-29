@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/storage","version":"4.33.0"};
+var pkg = {"name":"@wcstack/storage","version":"4.34.0"};
 
 // Single source of truth for the custom event names dispatched by StorageCore /
 // Storage. These names appear in two places that must stay in lock-step:
@@ -648,6 +648,8 @@ function reflectBooleanAttribute(el, name, value) {
     writeAttribute(el, name, value === undefined ? initial : value ? "" : null);
 }
 
+// What 5.0 changes for this element, said once per page (docs/migration-v5.md#storage-key; 5.0 removes it with `key`).
+let toldKey = false;
 class Storage extends HTMLElement {
     static hasConnectedCallbackPromise = true;
     static wcBindable = {
@@ -892,6 +894,8 @@ class Storage extends HTMLElement {
         // when both are written (the getter), so a change to the other one changes nothing.
         if (name === "storage-key" && this.getAttribute("key"))
             return;
+        if (name === "key")
+            this._announceKey();
         if (name === "key" || name === "storage-key") {
             // Always keep the Core's key in sync with the attribute, regardless of
             // mode or whether the new value is empty. The cross-tab `storage` listener
@@ -912,9 +916,19 @@ class Storage extends HTMLElement {
             this._syncCore();
         }
     }
+    // 5.0 takes the key as `storage-key` only: a page that writes `key` is told once (docs/migration-v5.md#storage-key).
+    _announceKey() {
+        const key = this.getAttribute("key");
+        if (toldKey || key === null)
+            return;
+        toldKey = true;
+        console.warn(`[@wcstack/storage] [wcs/v5-migration] <${config.tagNames.storage} key="${key}">: 5.0 takes the key as storage-key only ` +
+            `(property storageKey) — React and Vue keep key for themselves. Write storage-key="${key}" (docs/migration-v5.md#storage-key).`);
+    }
     connectedCallback() {
         // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
         upgradeProperties(this);
+        this._announceKey();
         this.style.display = "none";
         this._checkType();
         if (config.autoTrigger) {

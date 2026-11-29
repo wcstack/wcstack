@@ -252,7 +252,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/formats` | 残りの 38 個のフィルタ: 算術・型変換・デフォルト（`add`・`int`・`coalesce` …）と書式（`upper`・`date`・`currency`・`round`・`truncate` …） |
 | `@wcstack/state/features/devtools` | DevTools Hook Protocol への source 登録 |
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
-| `@wcstack/state/features/v5-migration` | 5.0 でこのページの何が変わるかを、ページがそれをしたときにコンソールで 1 回言う — [5.0 でページの何が変わるか](#50-でページの何が変わるかv5-migration)。4.34（未リリース）から |
+| `@wcstack/state/features/v5-migration` | 5.0 でこのページの何が変わるかを、ページがそれをしたときにコンソールで 1 回言う — [5.0 でページの何が変わるか](#50-でページの何が変わるかv5-migration)。4.34 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
@@ -294,7 +294,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34（未リリース）から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
@@ -318,7 +318,7 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 ### 5.0 でページの何が変わるか（`v5-migration`）
 
-4.34（未リリース）から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 行が持っていた id の別のオブジェクトを渡した一覧、最初の同期が上書きした保存値、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL。文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
+4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 行が持っていた id の別のオブジェクトを渡した一覧、最初の同期が上書きした保存値、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL。文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
 
 知らせるのは `v5-migration` add-on です。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルに入っていて、`/core` のページは `@wcstack/state/features/v5-migration` を入れると出ます。ページの動きは何も変えず、core にも何も足しません。5.0 で add-on ごと無くなります。マークアップとスクリプトだけから読めるものは、lint が言います（`wcs/v5-migration`）。
 

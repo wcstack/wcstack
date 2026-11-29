@@ -253,6 +253,15 @@ interface IWcBindableInput {
 interface IWcBindableCommand {
     readonly name: string;
     readonly async?: boolean;
+    /**
+     * The declared members — entries of `properties` or of `inputs` — whose current value must be
+     * truthy for the command to be carried out (wc-bindable 0.11, SPEC-extensions § The `requires`
+     * hint). A declaration for tooling, documentation and diagnostics: the element still settles a
+     * call made anyway as it documents, and an applier must not skip or drop a call because of it.
+     * Do not list a member whose legitimate values include a falsy one (`0`, `""`, `false`), and
+     * keep an input listed here readable.
+     */
+    readonly requires?: readonly string[];
 }
 interface IWcBindable {
     readonly protocol: "wc-bindable";

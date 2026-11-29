@@ -715,7 +715,8 @@
     "devtools",
     "native-commands",
     "release",
-    "forms"
+    "forms",
+    "v5-migration"
   ],
   "nativeCommands": {
     "*": [
