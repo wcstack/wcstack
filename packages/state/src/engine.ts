@@ -520,6 +520,20 @@ export class Engine implements ReconcileHooks {
     this.strategy.onIndexChange(this, row);
   }
 
+  /**
+   * A kept row takes another item (5.0: the new item with its `id` — list.ts reconcile). It lands as a write of the
+   * element does: its getters forget, its lists sync, its bindings and dependents run again, and the add-ons hear of it
+   * (a row `$watch` fires for it, as for a row that came in).
+   */
+  itemChanged(row: StateRow, item: unknown): void {
+    const old = row.item;
+    row.item = item;
+    const e = this.pattern(`${row.list.pattern.path}.*`, true);
+    this.strategy.resetRow(row);
+    this.syncListsUnder(e, row);
+    this.landed(e, row, old, item, true);
+  }
+
   rowRemoved(row: StateRow): void {
     row.alive = false;
     const subs = row.eqSubs;

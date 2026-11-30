@@ -750,11 +750,11 @@
     },
     {
       "id": "list-refetch-without-keys",
-      "runtime": "loud", "harm": "data-loss",
-      "mistake": { "en": "Re-fetches a list without `$listKeys` while its rows hold unbound state: text being typed, focus, an open `<details>`.", "ja": "行が束ねていない状態（入力中の文字・フォーカス・開いた `<details>`）を持つ一覧を、`$listKeys` なしで取り直す。" },
-      "effect": { "en": "Fresh objects never match by reference, so every row is rebuilt and that state is lost. Since 4.34, the v5-migration add-on says so once per list when rows are made again for objects with the ids the old rows had (`[wcs/v5-migration]`).", "ja": "新しいオブジェクトは参照で一致しないので、すべての行が作り直され、その状態は失われる。4.34 から、古い行と同じ id のオブジェクトで行を作り直したとき、v5-migration の後付けが一覧ごとに 1 回そう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"rows-by-id\"" }],
-      "note": { "en": "5.0 agenda: rows are matched by `id` when every object carries one (in the core; no option to turn it off — docs/migration-v5.md). An info from the lint for a `for:` over fetched data whose rows hold inputs is not scheduled.", "ja": "5.0 の議題: どのオブジェクトも `id` を持てば、それで行を合わせる（core で。外す書き方は作らない — docs/migration-v5.ja.md）。取得したデータの `for:` で行に入力欄があるときの lint の info は、予定が無い。" }
+      "runtime": "silent", "harm": "data-loss",
+      "mistake": { "en": "Re-fetches a list whose objects are known by another field than an `id` of their own (`code`, `slug`) without `$listKeys`, while its rows hold unbound state: text being typed, focus, an open `<details>`.", "ja": "自分の `id` ではなく別のフィールド（`code`・`slug`）で見分けるオブジェクトの一覧を、行が束ねていない状態（入力中の文字・フォーカス・開いた `<details>`）を持つまま、`$listKeys` なしで取り直す。" },
+      "effect": { "en": "Fresh objects never match by reference, so every row is rebuilt and that state is lost; nothing says so. Since 5.0 objects with an `id` (plain objects, no id repeated) keep their rows without `$listKeys`; up to 4.x those were rebuilt too, and 4.34's v5-migration add-on said so for them (`[wcs/v5-migration]`).", "ja": "新しいオブジェクトは参照で一致しないので、すべての行が作り直され、その状態は失われる。何も言わない。5.0 から、`id` を持つ（plain なオブジェクトで、id が重ならない）オブジェクトは `$listKeys` なしで行を保つ。4.x ではそれも作り直され、4.34 の v5-migration の後付けがそれを言った（`[wcs/v5-migration]`）。" },
+      "disposition": "docs-only",
+      "note": { "en": "5.0 designed out the objects with an `id` (docs/v5-direction-2026-11.md §8.4, decided 2026-11-28): their rows are kept, a getter's list's too. What remains needs a key the runtime cannot know; `$listKeys: { list: \"code\" }` keeps such rows. An info from the lint for a `for:` over fetched data whose rows hold inputs is not scheduled.", "ja": "5.0 は `id` を持つオブジェクトを既定で消した（docs/v5-direction-2026-11.md §8.4、2026-11-28 の決定）: その行は保たれ、getter の一覧の行も保たれる。残るのは、ランタイムが知りえないキーの一覧で、`$listKeys: { list: \"code\" }` がその行を保つ。取得したデータの `for:` で行に入力欄があるときの lint の info は、予定が無い。" }
     },
     {
       "id": "guard-handler-ignored",
@@ -2137,7 +2137,7 @@
       "lint": [{ "code": "wcs/key-binding", "severity": "warning" }],
       "runtime": "silent", "harm": "degraded",
       "mistake": { "en": "Writes React's `key` as a binding on a row's element: `<li data-wcs=\"key: .id\">`.", "ja": "行の要素に React の `key` を束縛として書く: `<li data-wcs=\"key: .id\">`。" },
-      "effect": { "en": "It sets a property named `key` and does nothing else; nothing says so. No key is needed: rows are matched by the row object, and `$listKeys` keeps rows across refetched data. Not reported on a custom element, whose `key` may be an input (`<wcs-storage>`).", "ja": "`key` という名前のプロパティを書くだけで、ほかに何もせず、何も言わない。key は要らない: 行は行のオブジェクトで突き合わされ、取り直したデータで行を保つのは `$listKeys`。カスタム要素の `key` は入力のことがある（`<wcs-storage>`）ので言わない。" },
+      "effect": { "en": "It sets a property named `key` and does nothing else; nothing says so. No key is needed: rows are matched by the row object, and since 5.0 by its `id` when every row has one no other has; `$listKeys` keys rows by another field. Not reported on a custom element, whose `key` may be an input (`<wcs-storage>`).", "ja": "`key` という名前のプロパティを書くだけで、ほかに何もせず、何も言わない。key は要らない: 行は行のオブジェクトで、5.0 からはどの行も重ならない `id` を持てばその `id` で突き合わされる。別のフィールドで見分けるなら `$listKeys`。カスタム要素の `key` は入力のことがある（`<wcs-storage>`）ので言わない。" },
       "disposition": "static-only",
       "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise.", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。" }
     },
@@ -2209,7 +2209,7 @@
       "lint": [],
       "runtime": "loud", "harm": "degraded",
       "mistake": { "en": "Names a getter in `$listKeys` (`$listKeys: { visibleTurns: \"id\" }` where `visibleTurns` is a getter).", "ja": "`$listKeys` に getter を名指す（`visibleTurns` が getter なのに `$listKeys: { visibleTurns: \"id\" }`）。" },
-      "effect": { "en": "Rows are kept when an array is assigned to the declared path, and a getter's list is never assigned: the declaration does nothing, and the rows are rebuilt on every refresh. Since 4.33 the list-keys add-on says so when it receives the declaration (`[wcs/list-keys-getter]`); up to 4.32 nothing did.", "ja": "行を保つのは宣言したパスに配列を代入したときで、getter の一覧は代入されない: 宣言は何もせず、取り直しのたびに行を作り直す。4.33 から list-keys の後付けが宣言を受け取るときに言う（`[wcs/list-keys-getter]`）。4.32 までは何も言わなかった。" },
+      "effect": { "en": "Rows are kept when an array is assigned to the declared path, and a getter's list is never assigned: the declaration does nothing. Since 5.0 a getter's rows of objects with unique `id`s are kept anyway; objects known by another field are rebuilt on every refresh, as every getter's rows were up to 4.x. Since 4.33 the list-keys add-on says so when it receives the declaration (`[wcs/list-keys-getter]`); up to 4.32 nothing did.", "ja": "行を保つのは宣言したパスに配列を代入したときで、getter の一覧は代入されない: 宣言は何もしない。5.0 から、重ならない `id` を持つオブジェクトの getter の行はそれでも保たれ、別のフィールドで見分けるオブジェクトは取り直しのたびに作り直される —— 4.x までは getter の行はどれもそうだった。4.33 から list-keys の後付けが宣言を受け取るときに言う（`[wcs/list-keys-getter]`）。4.32 までは何も言わなかった。" },
       "evidence": [{ "file": "packages/state/src/features/list-keys.ts", "text": "[wcs/list-keys-getter]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Name the path the list is assigned to — the one the getter reads.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 一覧を代入するパス —— getter が読むもの —— を名指す。" }
     }

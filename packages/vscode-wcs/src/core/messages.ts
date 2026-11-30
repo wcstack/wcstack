@@ -769,7 +769,7 @@ const ja: WcsMessageCatalog = {
   inlineImport: (specifier, guard) =>
     `インラインの ${guard ? '<wcs-guard-handler>' : '<wcs-state>'} のスクリプトは blob: URL から評価されるので、"${specifier}" は解決しません（${guard ? 'ガードは' : 'state は'}読み込みに失敗します）。${guard ? '完全な URL か、ページの import map が与える名前を import してください' : '完全な URL か、ページの import map が与える名前を import するか、state をファイルに移してください（src="./state.js"）'}`,
   keyBinding: () =>
-    `"key:" は "key" という名前のプロパティを書くだけで、ほかに何もしません。key は要りません — 行は行のオブジェクトで突き合わされ、取り直したデータで行を保つのは $listKeys です`,
+    `"key:" は "key" という名前のプロパティを書くだけで、ほかに何もしません。key は要りません — 行は行のオブジェクトで、どの行も重ならない id を持てばその id で突き合わされます（5.0）。別のフィールドで見分けるなら $listKeys です`,
   streamSourceMissing: (name) =>
     `$stream のエントリ "${name}" に source（関数）がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}" needs a source function.）ので、ページは初期化に失敗し、何も束ねられません。source: (args, signal) => … を書いてください（async iterable か ReadableStream を返す）`,
   streamFoldWithoutInitial: (name) =>
@@ -1246,7 +1246,7 @@ const en: WcsMessageCatalog = {
   inlineImport: (specifier, guard) =>
     `An inline ${guard ? '<wcs-guard-handler>' : '<wcs-state>'} script is evaluated from a blob: URL, against which "${specifier}" does not resolve: the ${guard ? 'guard' : 'state'} fails to load. Import a full URL or a name the page's import map gives${guard ? '' : ', or move the state into a file (src="./state.js")'}`,
   keyBinding: () =>
-    `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and $listKeys keeps rows across refetched data`,
+    `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and by its id when every row has one no other has (5.0); $listKeys keys rows by another field`,
   streamSourceMissing: (name) =>
     `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => …, returning an async iterable or a ReadableStream`,
   streamFoldWithoutInitial: (name) =>

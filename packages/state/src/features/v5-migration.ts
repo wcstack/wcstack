@@ -2,8 +2,8 @@
  * The v5-migration add-on (@wcstack/state/features/v5-migration): what 5.0 changes for this page.
  *
  * 5.0 changes defaults (docs/v5-direction-2026-11.md §3, docs/migration-v5.md). A page that does one of the
- * things that change is told once, as `[wcs/v5-migration]`, when it does it — a list fetched again with the
- * same ids, a stored value the first sync overwrites, a form sent because nothing prevented it. What can be
+ * things that change is told once, as `[wcs/v5-migration]`, when it does it — a stored value the first sync
+ * overwrites, a form sent because nothing prevented it. What can be
  * read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
  * `@wcstack/state` and `/auto` include the add-on, a `/core` page installs it to hear them (as 3.5 told a page
  * about 4.0). It changes nothing a page does, adds nothing to the core, and 5.0 removes it.
@@ -21,7 +21,7 @@ import { chain, hooks, type Feature } from "../hooks";
 import "../parser/raiseError";
 import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
-import type { StateList, StateRow } from "../list";
+import type { StateRow } from "../list";
 import type { Binding, Spec } from "../dom/view";
 
 const told = new Set<string>();
@@ -49,41 +49,6 @@ const tagOf = (el: Element, attr: Attr): string =>
 
 /** The attribute of `el` whose text `pattern` finds (the binding attribute, whatever its name). */
 const bound = (el: Element, pattern: RegExp): Attr | undefined => [...el.attributes].find((attr) => pattern.test(attr.value));
-
-// ---------------------------------------------------------------- rows matched by id
-
-const plain = (item: unknown): item is Record<string, unknown> => {
-  if (typeof item !== "object" || item === null) return false;
-  const proto = Object.getPrototypeOf(item);
-  return proto === Object.prototype || proto === null;
-};
-
-/** The ids of `rows`' items, or null when 5.0 would not match them by id: an item that is not a plain object, has no id, or repeats one. */
-function idsOf(rows: readonly StateRow[]): Map<unknown, unknown> | null {
-  const ids = new Map<unknown, unknown>();
-  for (const row of rows) {
-    const item = row.item;
-    if (!plain(item) || item.id == null || ids.has(item.id)) return null;
-    ids.set(item.id, item);
-  }
-  return ids;
-}
-
-/** A list was given other objects with the ids its rows had: 4.x makes those rows again, 5.0 keeps a row for an id. */
-function rowsById(_engine: Engine, list: StateList, old: StateRow[]): void {
-  // A getter's list is not told. 5.0 keeps its rows too, but 4.x has nothing to write for it: $listKeys keeps the rows
-  // of a list that is assigned, and a getter's is never assigned ([wcs/list-keys-getter]). The first version told
-  // them, with $listKeys as what to write — 12 of the 13 lists it named in the repository's apps were getters.
-  if (list.pattern.getter !== null || old.length === 0 || list.rows.length === 0) return;
-  const before = idsOf(old);
-  const now = before && idsOf(list.rows);
-  if (!before || !now) return;
-  let again = 0;
-  for (const [id, item] of now) if (before.has(id) && before.get(id) !== item) again += 1;
-  if (again === 0) return;
-  const path = list.pattern.path;
-  tell("rows-by-id", path, `The list "${path}" got ${again === 1 ? "another object" : `${again} other objects`} with an id a row had, and 4.x made ${again === 1 ? "that row" : "those rows"} again: what the page put there (typed text, the focus) is gone. 5.0 keeps the row of an id. For both, where the list is assigned: $listKeys: { "${path}": "id" }.`);
-}
 
 // ---------------------------------------------------------------- $postUpdate with a wildcard
 
@@ -349,7 +314,6 @@ export const v5Migration: Feature = {
   install(): void {
     hooks.declare = chain(hooks.declare, watchPostUpdate);
     hooks.failed = chain(hooks.failed, failed);
-    hooks.listSynced = chain(hooks.listSynced, rowsById);
     hooks.ssrMark = chain(hooks.ssrMark, binding);
     hooks.element = chain(hooks.element, connected);
     hooks.written = chain(hooks.written, written);
