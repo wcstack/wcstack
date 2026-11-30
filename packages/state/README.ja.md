@@ -128,7 +128,7 @@
 |---|---|---|
 | **パスモデル** | ドットパスが state を指す。`*` は抽象添字、`**` は深さ、`$1` / `$2` は軸の名前 | [第一原理](#第一原理-パスが唯一の契約) · [ループインデックス変数](#ループインデックス変数1-2-) |
 | **バインディング構文** | 1 つの `data-wcs` 属性にプロパティ / テキスト / class / style / 属性 / イベントを載せる。テキストでは `{{ }}` と `<!--@@: path-->`、`<svg>` の内側でも同じ | [バインディング構文](#バインディング構文) · [Mustache](#mustache-構文) · [SVG](#svg-サポート) |
-| **イベント** | よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲される。`#direct` を付けたものは要素自身に付く | [イベントハンドリング](#イベントハンドリング) |
+| **イベント** | 5.0（未リリース）から、`on*:` のハンドラは要素で聞く。`#delegate`（`delegation` の後付け）を付けるとルートで聞く —— 4.x がバブルするイベントすべてにしていたこと | [イベントハンドリング](#イベントハンドリング) |
 | **構造ディレクティブ** | `<template>` 上の `for` と `if` / `elseif` / `else` | [構造ディレクティブ](#構造ディレクティブ) |
 | **行の同一性** | 行は参照で差分を取るので、並べ替えや絞り込みで DOM を再利用する。`$listKeys` は再取得した配列でも行 DOM と行オブジェクトを保つ | [`$listKeys`](#listkeys--再取得された行の同一性) |
 | **フォーム** | `input` / `select` / `textarea` の双方向バインディング、ラジオグループと単一値、チェックボックスグループと配列、`#ro` / `#onchange` / `#prevent` / `#stop` | [双方向バインディング](#双方向バインディング) · [修飾子](#修飾子) |
@@ -252,6 +252,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/formats` | 残りの 38 個のフィルタ: 算術・型変換・デフォルト（`add`・`int`・`coalesce` …）と書式（`upper`・`date`・`currency`・`round`・`truncate` …） |
 | `@wcstack/state/features/devtools` | DevTools Hook Protocol への source 登録 |
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
+| `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0（未リリース）から |
 | `@wcstack/state/features/v5-migration` | 5.0 でこのページの何が変わるかを、ページがそれをしたときにコンソールで 1 回言う — [5.0 でページの何が変わるか](#50-でページの何が変わるかv5-migration)。4.34 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
@@ -294,7 +295,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）・`delegation`（5.0（未リリース）から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
@@ -551,7 +552,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | 要素 | 説明 | 例 |
 |---|---|---|
 | `property` | バインドする DOM プロパティ | `value`, `textContent`, `checked` |
-| `#modifier` | バインディング修飾子 | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct` |
+| `#modifier` | バインディング修飾子 | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct`, `#delegate` |
 | `path` | 状態プロパティパス | `count`, `user.name`, `users.*.name` |
 | `\|filter` | 変換フィルタチェーン | `\|gt(0)`, `\|round\|locale` |
 
@@ -586,8 +587,9 @@ property[#modifier]: path[|filter[|filter(args)...]]
 |---|---|
 | `#ro` | 読み取り専用 — 双方向バインディングを無効化 |
 | `#prevent` | イベントハンドラで `event.preventDefault()` を呼び出す |
-| `#stop` | イベントハンドラで `event.stopPropagation()` を呼び出す — 委譲されたハンドラでは、外側の `on*:` ハンドラを止めるが、祖先に自分で付けたリスナーは止めない（[イベントハンドリング](#イベントハンドリング) 参照） |
-| `#direct` | `on*:` バインディングで、リスナーをルートへ委譲せず要素自身に付ける — [イベントハンドリング](#イベントハンドリング) 参照 |
+| `#stop` | イベントハンドラで `event.stopPropagation()` を呼び出す — 委譲されたハンドラ（`#delegate`）では、外側の委譲されたハンドラだけを止める（[イベントハンドリング](#イベントハンドリング) 参照） |
+| `#direct` | `on*:` バインディングで、リスナーを要素自身に付ける —— 5.0（未リリース）からはどの `on*:` もそうする。今も書ける |
+| `#delegate` | `on*:` バインディングで、ルートの 1 つのリスナーが実行する（`delegation` の後付け）—— 5.0（未リリース）から。[イベントハンドリング](#イベントハンドリング) 参照 |
 | `#onchange` | 双方向バインディングで `input` の代わりに `change` イベントを使用 |
 | `#init=<authority>` | バインディングの authority / 初期同期の向き — [バインディング authority](#バインディング-authority-init--sync) 参照 |
 | `#sync=<timing>` | 要素スナップショットの読み取りタイミング — [バインディング authority](#バインディング-authority-init--sync) 参照 |
@@ -1878,29 +1880,28 @@ export default {
 
 ハンドラの中の `this` は書き込み可能な state です。ドットを含む名前はパスです: `onclick: cart.checkout` は `cart` にマウントされたボリュームのメソッドを呼びます。throw したハンドラや、reject する Promise を返したハンドラは `console.error` で報告され、イベントには影響しません。
 
-### 委譲されるイベント
+### ハンドラが聞く場所
 
-`click`・`dblclick`・`input`・`change`・`submit`・`keydown`・`keyup`・`mousedown`・`mouseup`・`pointerdown`・`pointerup` の `on*:` バインディングは**委譲**されます: イベント種別ごとに 1 つのリスナーが、state がバインドするルート —— document、shadow root、あるいは Light DOM のマウントされたコンポーネントの中ではホスト要素 —— に置かれ、イベントが通過した要素のハンドラを内側から順に実行します。そのため:
-
-- ハンドラの中の `event.currentTarget` は要素ではなく、そのルートです。要素は `event.target` から探すか（`event.target.closest("li")`）、ハンドラが受け取るループインデックスを使ってください（`removeItem(event, index)`）。4.4 から、ソースが `currentTarget` を読む委譲されたハンドラが throw すると（`getBoundingClientRect is not a function`）、`diagnostics` アドオンがエラーの後に、ハンドラごとに 1 回その理由を言います（`[wcs/delegated-current-target]`、lint と同じ code）。
-- 内側の `on*:` バインディングの `#stop` は、それより外側の `on*:` ハンドラを止めます。自分のコードが祖先に付けたリスナー（クリックできるカードへの `addEventListener`）は止められません: そのリスナーは、イベントがルートに届く前に実行済みです。
-- 自分のコードが祖先で `stopPropagation()` を呼ぶと（モーダルの中身がオーバーレイにクリックを渡さないようにする場合など）、その内側の委譲されたハンドラはまったく実行されません。
-- 別のルートの下へ移した要素（shadow root から `document.body` へ移したダイアログ）では、委譲されたハンドラはもう実行されません。
-- `for:` の行や `if:` のブロックの中では、委譲されたハンドラは、ブロックの中での要素の位置で探されます。同じ親の下でカスタム要素の後ろにある要素は、ハンドラを要素自身に持ちます（4.24 から）。カスタム要素は自分の隣にノードを足すことがあるからです: `<wcs-link>` は自分の直後に `<a>` を置きます。4.23 までは、行の中で `<wcs-link>` の後ろに置いたボタンは、ハンドラが実行されないか、次のボタンのハンドラが実行されました: 空白を挟まずに書くと、★ のクリックでその後ろのボタンのハンドラが動きました。**自分のスクリプト**が行の中の要素の前に差し込んだノードは、今もその後ろをずらします: コードが中身を変える行の要素には `onclick#direct:` を使ってください。
-- 1 つの要素に同じ種別のハンドラが 2 つあれば（`onclick: a; onclick: b`）、どちらも実行されます。DOM と同じく、1 つ目の `#stop` は 2 つ目を止めません。
-
-それ以外のイベント種別と、カスタム要素が `bubbles: false` で dispatch するイベントは、要素自身で受け取ります。双方向バインディング（`value:`・`checked:`・`radio:`・`checkbox:`）と `eventToken.` バインディングは、リスナーを要素に置いたままです。
-
-### `#direct`
-
-`on*#direct:` は、リスナーを委譲せずに要素自身に付けます: `currentTarget` は要素で、`#stop` は祖先に自分で付けたリスナーを止め、祖先の `stopPropagation()` に実行を妨げられず、要素が別のルートの下へ移った後も実行されます。`#prevent`・`#stop` と組み合わせられ、`for:` / `if:` の中では行ごとに付けられ、行とともに外されます。
+5.0（未リリース）から、`on*:` のハンドラは要素で聞きます: `event.currentTarget` は要素で、`#stop` は祖先に自分で付けたリスナーを止め、祖先の `stopPropagation()` に実行を妨げられるのは DOM がその祖先を先に実行するときだけで、要素が別のルートの下へ移った後も実行されます。ページが捨てた要素のハンドラは何もしません: 行のハンドラは行がある間、ルート直下の要素のハンドラは要素が文書にある間だけ実行されます。`#direct` は同じことを言い、今も書けます。4.x までは、よく使うバブリングイベントのハンドラは、下の `#delegate` と同じくルートへ委譲されていました —— `currentTarget` はルートでした。
 
 ```html
-<!-- 自分のコードがクリックリスナーを付けたカードの中のボタン -->
-<button data-wcs="onclick#direct,stop: save">保存</button>
+<!-- 自分のコードがクリックリスナーを付けたカードの中のボタン: #stop でカードのリスナーを止める -->
+<button data-wcs="onclick#stop: save">保存</button>
 ```
 
-ハンドラは DOM が置く場所で実行されます。外側の `#direct` ハンドラは、その内側の委譲されたハンドラより**先に**実行されます。委譲されたハンドラは、イベントが外側の要素を通過した後にルートで実行されるからです。そのため、内側の `#stop` が外側の `#direct` ハンドラを止められるのは、内側のバインディングも `#direct` の場合（`onclick#direct,stop:`）だけです。イベントバインディングでないバインディングの `#direct` は何もしません（`@wcstack/lint` が警告します）。
+### `#delegate` —— ルートの 1 つのリスナー
+
+`on*#delegate:` はハンドラを委譲します: イベント種別ごとに 1 つのリスナーが、state がバインドするルート —— document、shadow root、あるいは Light DOM のマウントされたコンポーネントの中ではホスト要素 —— に置かれ、イベントが通過した要素のハンドラを内側から順に実行します。行ごとにハンドラを持つ長い一覧のためのものです: ハンドラが 2 つの行を 1,000 行作ると、要素ごとにリスナーを付ける形では 12〜20 % 長くかかります（Chromium、CPU 4 倍、js-framework-benchmark のページ）。全部入りの入口が含む `delegation` の後付けで、`/core` のページは `@wcstack/state/features/delegation` を入れます。入れずに `#delegate` を書くと `[wcs/feature-not-installed]` で失敗します。委譲されたハンドラは、置かれる場所のほかは 4.x のものと同じに動きます:
+
+- ハンドラの中の `event.currentTarget` は要素ではなく、そのルートです。要素は `event.target` から探すか（`event.target.closest("li")`）、ハンドラが受け取るループインデックスを使ってください（`removeItem(event, index)`）。ソースが `currentTarget` を読む委譲されたハンドラが throw すると（`getBoundingClientRect is not a function`）、`diagnostics` アドオンがエラーの後に、ハンドラごとに 1 回その理由を言います（`[wcs/delegated-current-target]`、lint と同じ code）。
+- 内側の委譲されたバインディングの `#stop` は、それより外側の委譲されたハンドラを止めます。祖先のリスナー —— 自分の `addEventListener`、または `#delegate` の無い `on*:` —— は止められません: イベントがルートに届く前に実行済みです。要素で聞く外側のハンドラは、その内側の委譲されたハンドラより**先に**実行されます。
+- 自分のコードが祖先で `stopPropagation()` を呼ぶと（モーダルの中身がオーバーレイにクリックを渡さないようにする場合など）、その内側の委譲されたハンドラはまったく実行されません。
+- 別のルートの下へ移した要素（shadow root から `document.body` へ移したダイアログ）では、委譲されたハンドラはもう実行されません。
+- ハンドラは要素に置かれるので、行のハンドラは行と一緒に無くなり、自分のスクリプトが隣に差し込んだノードは何も変えません（4.x は、行の委譲されたハンドラを、行の中での要素の位置で探していました）。
+- 1 つの要素に同じ種別の委譲されたハンドラが 2 つあれば（`onclick#delegate: a; onclick#delegate: b`）、どちらも実行されます。DOM と同じく、1 つ目の `#stop` は 2 つ目を止めません。
+- 委譲されるのは `click`・`dblclick`・`input`・`change`・`submit`・`keydown`・`keyup`・`mousedown`・`mouseup`・`pointerdown`・`pointerup` だけです。それ以外のイベント種別と、カスタム要素が `bubbles: false` で dispatch するイベントは、要素自身で受け取ります。
+
+双方向バインディング（`value:`・`checked:`・`radio:`・`checkbox:`）と `eventToken.` バインディングは、リスナーを要素に置いたままです。イベントバインディングでないバインディングの `#direct` と `#delegate` は何もしません（`@wcstack/lint` が警告します）。
 
 ## フィルタ
 
@@ -3467,7 +3468,7 @@ window.addEventListener("error", (e) => {
 
 - **削除:** `$scan`（`$watch` か `$on` のハンドラで畳む）、3.2 の旧名 —— フィルタ `inc` `dec` `fix` `uc` `lc` `cap` `rep` `rev` `pad` `null`、`$trackDependency` / `$untrackDependency`、`$updatedCallback` / `$streams` ——、`substr` フィルタ（`slice(start, start + length)`）、`bootstrapState()` のオプション `debug`・`commentTextPrefix`・`enablePropagationContext`、`IStateElement.listPaths` / `getterPaths` / `setterPaths` / `nextVersion()`。
 - **設定:** `enableMustache`・`sameValueGuard`・`enableDirectionalInitialSync` は `bootstrapState()` から各ルート state の `$behavior` へ移り（5.0（未リリース）で後の 2 つは無くなった: 常に有効）、すべてのパッケージの `bootstrapXxx()` は持たないオプションで throw します（[設定](#設定)）。
-- **イベント:** よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲されるので、`event.currentTarget` はルートです。`#direct` でバインディングを委譲から外せます（[イベントハンドリング](#イベントハンドリング)）。
+- **イベント:** よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲されるので、`event.currentTarget` はルートです。`#direct` でバインディングを委譲から外せます（[イベントハンドリング](#イベントハンドリング)）。（5.0（未リリース）は要素で聞くのに戻し、`#delegate` で委譲する。）
 - **リスト:** リストの要素への書き込みはその位置の値を置き換えます —— 行を動かすには新しい配列を代入します（[`$resolve`](#resolve--明示的なインデックスでのアクセス)）。`for:` はフィルタを取りません（[ループ](#ループ-for)）。行と枝の要素からは `data-wcs` が取り除かれ、テンプレートの中では `outerHTML:` / `outerText:` を使えません（[ページ走査が何をバインドするか](#ページ走査が何をバインドするか)）。
 - **ボリューム:** ボリュームはもう `$watch`・`$listKeys`・`$renderedCallback` を実行せず、注入も受けません（[`mount=`](#追加の状態をマウントするmount)）。
 - **SSR:** 3.x のサーバーの出力は、クライアントで描画し直されます（[サーバーサイドレンダリング](#サーバーサイドレンダリング)）。

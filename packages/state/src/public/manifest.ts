@@ -43,7 +43,7 @@ export const DECLARATION_ALIASES: Readonly<Record<string, string>> = Object.free
 export const STATE_API_ALIASES: Readonly<Record<string, string>> = Object.freeze({});
 
 /** Modifier vocabulary (`#` on the left side): flags, and `key=value` keys. */
-const MODIFIER_FLAGS: readonly string[] = Object.freeze(["prevent", "stop", "ro", "direct"]);
+const MODIFIER_FLAGS: readonly string[] = Object.freeze(["prevent", "stop", "ro", "direct", "delegate"]);
 const MODIFIER_KEYS: readonly string[] = Object.freeze(["init", "sync"]);
 /** `$1` … `$128` (the limit is the engine's: parser/define.ts). */
 const INDEX_PARAM_PREFIX = "$";

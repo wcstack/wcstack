@@ -535,9 +535,10 @@ function loud(t: Token): void {
 const explained = new WeakMap<Engine, Set<string>>();
 
 /**
- * The handler of a delegated `on<type>:` threw, and it reads `event.currentTarget`: that is the root there,
+ * The handler of a delegated `on<type>#delegate:` threw, and it reads `event.currentTarget`: that is the root there,
  * not the element (`getBoundingClientRect` is not a function, a `.value` is undefined). Said once per handler,
- * after the error (the author's decision, docs/v4-direction-2026-10.md §5.2 — a 7GUIs evaluation).
+ * after the error (the author's decision, docs/v4-direction-2026-10.md §5.2 — a 7GUIs evaluation). 5.0 delegates
+ * only what asks for it (`#delegate`, the delegation add-on); every other handler listens on its element.
  */
 function handlerThrew(engine: Engine, path: string, type: string): void {
   let v: any = engine.target;
@@ -547,7 +548,7 @@ function handlerThrew(engine: Engine, path: string, type: string): void {
   if (said === undefined) explained.set(engine, (said = new Set()));
   if (said.has(path)) return;
   said.add(path);
-  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for a delegated on${type}:. Write on${type}#direct:, or use event.target.closest(…). 5.0 puts the listener on the element, as #direct does (docs/migration-v5.md#event-delegation).${LINT_HINT}`);
+  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for on${type}#delegate:. Take #delegate out — the handler then listens on its element — or use event.target.closest(…).${LINT_HINT}`);
 }
 
 // ---------------------------------------------------------------- $on handlers that use this

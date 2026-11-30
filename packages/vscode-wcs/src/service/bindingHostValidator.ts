@@ -16,7 +16,7 @@
  *   handler never runs. Reported where a state binds the element (forContext's `bound`: not in a template the page's
  *   own script clones, nor in raw text). The tag is the router's default name — `config.tagNames` is not visible here,
  *   as for the other `<wcs-link>` rules. `wcs/delegated-current-target` is not stacked on such a binding
- *   (bindingValidator): the handler never runs, so `#direct` is no fix.
+ *   (bindingValidator): the handler never runs, so taking `#delegate` off is no fix.
  *
  * pure (no DOM, no vscode). The bindings are read with bindingValidator's scan and parser.
  */

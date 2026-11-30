@@ -693,7 +693,7 @@ function typed(container: Node): () => void {
  * mount of `root` walks it, once `undo` put it back as written: what this client cannot plan (a newer
  * minor's markup, a filter argument it does not know) fails its initialization while the server's
  * rows and branches are still in the page, not after they went (docs/seam-apps.md, ssr-news). (An
- * event binding puts its listener on the root at once: the mount's walk finds it there)
+ * `on*#delegate:` binding puts the root's listener on at once — the delegation add-on: the mount's walk finds it there)
  */
 function plan(engine: Engine, root: Node, container: Node, undo: (c: Node) => void): void {
   const copy = document.createElement("template").content;

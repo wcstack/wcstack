@@ -1642,7 +1642,7 @@ describe('validateBindings — for / if テンプレートの中の outerHTML: /
   });
 });
 
-describe('validateBindings — 修飾子 #direct（4.0）', () => {
+describe('validateBindings — 修飾子 #direct（4.0）と #delegate（5.0）', () => {
   it('イベント束縛（on*:）の #direct は通し、それ以外は「無視される」warning', () => {
     const html = `
 <wcs-state><script type="module">export default { v: "", save() {} };</script></wcs-state>
@@ -1652,8 +1652,23 @@ describe('validateBindings — 修飾子 #direct（4.0）', () => {
     const diags = validateBindings(html, 'data-wcs', 'wcs-state', 'en').filter(d => d.code === WcsDiagnosticCode.TemplateSyntax);
     expect(diags.map(d => html.slice(d.start, d.end))).toEqual(['direct', 'direct']);
     expect(diags.every(d => d.severity === 'warning')).toBe(true);
-    expect(diags[0].message).toContain('applies only to event bindings');
+    expect(diags[0].message).toContain('The #direct modifier applies only to event bindings');
     expect(diags[0].message).toContain('"value"');
+  });
+
+  it('イベント束縛（on*:）の #delegate は通し、それ以外は「無視される」warning（#direct と並べて書いても別々に）', () => {
+    const html = `
+<wcs-state><script type="module">export default { v: "", save() {} };</script></wcs-state>
+<button data-wcs="onclick#delegate: save; onsubmit#prevent,delegate: save"></button>
+<input data-wcs="value#delegate: v">
+<input data-wcs="checked#direct,delegate: v">`;
+    const diags = validateBindings(html, 'data-wcs', 'wcs-state', 'en').filter(d => d.code === WcsDiagnosticCode.TemplateSyntax);
+    expect(diags.map(d => html.slice(d.start, d.end))).toEqual(['delegate', 'direct', 'delegate']);
+    expect(diags.every(d => d.severity === 'warning')).toBe(true);
+    expect(diags[0].message).toContain('The #delegate modifier applies only to event bindings');
+    expect(diags[0].message).toContain('"value"');
+    const [ja] = validateBindings(html, 'data-wcs', 'wcs-state', 'ja').filter(d => d.code === WcsDiagnosticCode.TemplateSyntax);
+    expect(ja.message).toContain('修飾子 #delegate はイベント束縛（on*:）だけに効きます');
   });
 
   it('eventToken.* の #direct も無視されるので warning', () => {

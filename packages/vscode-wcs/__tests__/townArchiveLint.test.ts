@@ -40,7 +40,7 @@ describe('L2 wcs/delegated-current-target — 入れ子の関数の中の event.
   target(event) { return this.items.find((x) => String(x.id) === event.target.closest(".card").dataset.id); },
 };`;
   const BODY = ['direct', 'nested', 'expression', 'declared', 'shadowed', 'later', 'framed', 'chained', 'awaited', 'inClass', 'target']
-    .map((name) => `<button data-wcs="onclick: ${name}"></button>`).join('\n');
+    .map((name) => `<button data-wcs="onclick#delegate: ${name}"></button>`).join('\n');
   const reported = (diags: readonly WcsDiagnostic[]): string[] =>
     ofCode(diags, WcsDiagnosticCode.DelegatedCurrentTarget).map((d) => /in "([^"]+)"/.exec(d.message)![1]);
 
@@ -49,7 +49,7 @@ describe('L2 wcs/delegated-current-target — 入れ子の関数の中の event.
     const found = ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget);
     expect(reported(found)).toEqual(['direct', 'nested', 'expression', 'declared']);
     expect(found.every((d) => d.severity === 'warning' && textOf(html, d) === 'onclick')).toBe(true);
-    expect(found[1].message).toContain('"onclick#direct:"');
+    expect(found[1].message).toContain('"onclick:"');
   });
 
   it('<wcs-state src="./x.js"> の state のメソッドでも同じに報告すること', () => {
@@ -57,8 +57,9 @@ describe('L2 wcs/delegated-current-target — 入れ子の関数の中の event.
     expect(reported(validate(html, 'en', { './state.js': STATE }))).toEqual(['direct', 'nested', 'expression', 'declared']);
   });
 
-  it('#direct を付ければ黙ること', () => {
-    const html = page(STATE, `<button data-wcs="onclick#direct: nested"></button>`);
+  // 5.0: an on*: without #delegate listens on its element (4.x delegated it, and #direct was the fix)
+  it('#delegate を外せば黙ること', () => {
+    const html = page(STATE, `<button data-wcs="onclick: nested"></button>`);
     expect(ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget)).toEqual([]);
   });
 

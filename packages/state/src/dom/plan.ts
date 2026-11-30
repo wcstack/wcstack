@@ -5,10 +5,10 @@ import { config } from "../config";
 import { parseBindTextForEmbeddedNode, parseBindTextsForElement, type ParsedBinding } from "../parser/index";
 import { buildFilters, type FilterFn } from "./filters";
 import { raise, M } from "../messages";
-import { hooks } from "../hooks";
+import { hooks, requireFeature } from "../hooks";
 import { isHtmlSink } from "../trustedTypes";
 import {
-  K_ATTR, K_CHECKBOX, K_CLASS, K_COMMAND, K_EVENT, K_EVTTOKEN, K_FOR, K_HTML, K_IF, K_PROP, K_RADIO, K_SPREAD, K_STYLE, K_TEXT, BUBBLING,
+  K_ATTR, K_CHECKBOX, K_CLASS, K_COMMAND, K_EVENT, K_EVTTOKEN, K_FOR, K_HTML, K_IF, K_PROP, K_RADIO, K_SPREAD, K_STYLE, K_TEXT,
   isContent, type Branch, type BranchSpec, type RowPlan, type Spec,
 } from "./view";
 import { report } from "../parser/raiseError";
@@ -20,7 +20,7 @@ function blank(): Spec {
   return {
     node: 0, kind: K_PROP, name: "", pattern: null, filters: null, initial: UNSET, listener: null, plan: null, branches: null,
     inFilters: null, twoWay: null, custom: false, init: null, sync: null, ro: false, prevent: false, stop: false, token: null, exclude: null,
-    slot: -1, delegated: false, direct: false,
+    slot: -1, delegated: false,
   };
 }
 
@@ -127,18 +127,20 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
     const command = path.startsWith(COMMAND_PREFIX) ? path.slice(COMMAND_PREFIX.length) : null;
     const { prevent, stop } = f;
     const type = b.propName.slice(2);
-    // `#direct`: a listener on the element itself, as 3.x (see attachEvent). (A custom element's
-    // `change` / `click` may be dispatched without bubbling: see attachEvent too)
-    const direct = b.propModifiers.includes("direct");
-    const delegated = !direct && BUBBLING.has(type);
-    if (delegated) engine.delegate(type);
+    // 5.0: a listener on the element (see attachEvent; `#direct` says so and is still accepted). `#delegate`: the root's,
+    // through the delegation add-on, for a type that bubbles
+    let delegated = false;
+    if (b.propModifiers.includes("delegate")) {
+      requireFeature("delegation", "#delegate");
+      delegated = hooks.delegates!(engine, type);
+    }
     // (a delegated handler's failure: the diagnostics add-on says when event.currentTarget, the root there, is why)
     const fail = (error: unknown): void => {
       report(error);
       if (delegated) hooks.handlerThrew?.(engine, path, type);
     };
     return {
-      ...blank(), node, kind: K_EVENT, name: type, delegated, custom, direct,
+      ...blank(), node, kind: K_EVENT, name: type, delegated, custom,
       listener(e: Event, row: StateRow | null) {
         if (prevent) e.preventDefault();
         if (stop) e.stopPropagation();
@@ -362,8 +364,7 @@ export function walkBindings(engine: Engine, children: ChildNode[], list: Patter
         // On the page an element's children are bound before it: what its bindings then put anywhere
         // in it (a custom element rendering a value into a child of its own) is never walked — nor
         // after an error in them, which leaves the walk with the element bound (it is before the
-        // error in document order). A plan keeps document order (Block.dispatch relies on it): its
-        // bindings change nothing in it
+        // error in document order). A plan keeps document order: its bindings change nothing in it
         try {
           if (page && into) walk([...el.childNodes]);
         } finally {
@@ -452,44 +453,16 @@ export function compilePlan(engine: Engine, template: HTMLTemplateElement, list:
   const nested = specs.some((s) => s.kind === K_FOR || s.kind === K_IF);
   const lazy: Spec[] = [];
   const used = new Set<number>();
-  const events: Spec[] = [];
-  // what a block binds as it is built (the delegated events it finds by path are not among them)
-  const own: Spec[] = [];
   // in a row plan, the row's own locations bound by kinds that need only the node are slots (see RowView)
   const d = asRow ? list!.depth + 1 : -1;
   for (const s of specs) {
-    // a node used only by delegated events is never resolved when a block is built (a custom
-    // element's are attached: it may dispatch them without bubbling)
-    if (s.kind === K_EVENT && s.delegated && !s.custom && !shifts(targets[s.node], frag)) {
-      events.push(s);
-      continue;
-    }
-    own.push(s);
     const p = s.pattern;
     if (p !== null && p.depth === d && p.lists[d] === list && isSlotKind(s)) s.slot = lazy.push(s) - 1;
     if (s.kind === K_IF) for (const br of s.branches!) used.add(br.node);
     else used.add(s.node);
   }
   const build = [...used].sort((a, b) => a - b);
-  return { fragment: frag, root: single ? frag.firstChild : null, nodePaths, build, events, specs: own, single, nested, scratch: [], lazy };
-}
-
-/**
- * Whether the path to `n` from its block's top node can change once the block renders: on the way,
- * a structural anchor before it (its view renders before the anchor), a custom element above it (a
- * Light DOM component may add children) or a custom element before it (`<wcs-link>` puts its `<a>`
- * right after itself, and every later sibling moves by one — docs/seam-apps.md, town-archive: a click
- * on the next button ran the handler of the one after it). Such an element's delegated events are
- * not found by path: they are stored on the element as its block is built.
- *
- * Walks from `n` to the block's top node, through the siblings before each node and then its parent.
- */
-function shifts(n: Node, top: Node): boolean {
-  while (n.parentNode !== top) {
-    n = n.previousSibling || n.parentNode!;
-    if (n.nodeType === 8 || n.nodeName.includes("-")) return true;
-  }
-  return false;
+  return { fragment: frag, root: single ? frag.firstChild : null, nodePaths, build, specs, single, nested, scratch: [], lazy };
 }
 
 function isSlotKind(s: Spec): boolean {

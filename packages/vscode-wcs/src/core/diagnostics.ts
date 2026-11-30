@@ -232,11 +232,11 @@ export const WcsDiagnosticCode = {
   // タグのメンバー名が "on" で始まる（`once` 等）のに先頭ドット無しで束縛した: ランタイムはイベント束縛にして
   // "ce" イベントを待ち、値は届かない。明示のプロパティ形 `.once:` を提案する（@wcstack/state 3.1・要件 B5 / 3.x 計画 D36）
   OnPrefixedMember: "wcs/on-prefixed-member",
-  // 4.0 が root へ委譲するイベント（`dom/view.ts` の `BUBBLING`）の `on*:` で、ハンドラのメソッドがイベント引数の
-  // `currentTarget` を同期的に読む。委譲されたイベントの `currentTarget` は要素ではなく root なので、要素を
-  // 使う処理（`setPointerCapture`・`getBoundingClientRect`・`new FormData(e.currentTarget)`）が壊れる。
-  // ランタイムは何も報告しない（root は正しい値）ので lint の code。`#direct` か `event.target.closest(...)` を
-  // 案内する。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
+  // 5.0 の `on*#delegate:`（委譲の後付けが root へ委譲するイベント — `features/delegation.ts` の `BUBBLING`）で、
+  // ハンドラのメソッドがイベント引数の `currentTarget` を同期的に読む。委譲されたイベントの `currentTarget` は要素ではなく
+  // root なので、要素を使う処理（`setPointerCapture`・`getBoundingClientRect`・`new FormData(e.currentTarget)`）が壊れる。
+  // ランタイムは何も報告しない（root は正しい値）ので lint の code。`#delegate` を外すか `event.target.closest(...)` を
+  // 案内する（4.x はこの型の `on*:` を既定で委譲し、`#direct` を案内した）。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
   // （`this.items.find((x) => … event.currentTarget …)`）も拾う — 後で呼ばれる関数（`setTimeout` などに渡したもの）は除く。
   DelegatedCurrentTarget: "wcs/delegated-current-target",
   // `<form data-wcs="onsubmit: login">` の `#prevent` 忘れ（ハンドラも preventDefault を呼ばない）。ブラウザが

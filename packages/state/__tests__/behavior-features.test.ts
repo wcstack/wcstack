@@ -122,6 +122,21 @@ describe("bootstrapState の設定", () => {
   );
 });
 
+describe("on*#delegate: は delegation の後付けが要る（5.0。core だけのページ）", () => {
+  it("後付けが無ければ、入れる入口を案内して初期化に失敗する。#delegate の無い on*: は要素で聞く", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { el } = mountPage(`<button data-wcs="onclick#delegate: go">x</button>`, { go() {} });
+    await expect(el.connectedCallbackPromise).rejects.toThrow("[wcs/feature-not-installed] #delegate needs the add-on @wcstack/state/features/delegation");
+    error.mockRestore();
+    const seen: unknown[] = [];
+    const { root, el: ok } = mountPage(`<button data-wcs="onclick: go">x</button>`, { go(e: Event) { seen.push(e.currentTarget); } });
+    await ok.connectedCallbackPromise;
+    const button = root.querySelector("button") as HTMLElement;
+    button.click();
+    expect(seen).toEqual([button]);
+  });
+});
+
 describe("$features（読み込む口が無い: 全部入り・バンドラは検査だけ）", () => {
   it("入っていない名前は、入れる入口を案内して初期化に失敗する", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

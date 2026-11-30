@@ -128,7 +128,7 @@ Every row is a section of this README. Unless it appears under [Where the neighb
 |---|---|---|
 | **Path model** | Dot paths address state; `*` is an abstract index, `**` a depth, `$1` / `$2` name the axes | [First principle](#first-principle-path-as-the-universal-contract) · [Loop index variables](#loop-index-variables-1-2-) |
 | **Binding syntax** | One `data-wcs` attribute carries property / text / class / style / attribute / event bindings; `{{ }}` and `<!--@@: path-->` in text; the same inside `<svg>` | [Binding syntax](#binding-syntax) · [Mustache](#mustache-syntax) · [SVG](#svg-support) |
-| **Events** | `on*:` handlers of the common bubbling events are delegated to the root; `#direct` attaches one to its element | [Event handling](#event-handling) |
+| **Events** | Since 5.0 (not released yet) an `on*:` handler listens on its element; `#delegate` (the `delegation` add-on) puts it on the root, as 4.x did for every bubbling event | [Event handling](#event-handling) |
 | **Structural directives** | `for` and `if` / `elseif` / `else` on `<template>` elements | [Structural directives](#structural-directives) |
 | **Row identity** | Rows diff by reference, so a sort or a filter reuses the DOM; `$listKeys` keeps row DOM and row objects across refetched arrays | [`$listKeys`](#listkeys--identity-for-refetched-rows) |
 | **Forms** | Two-way binding for `input` / `select` / `textarea`, a radio group to one value, a checkbox group to an array, `#ro` / `#onchange` / `#prevent` / `#stop` | [Two-way binding](#two-way-binding) · [Modifiers](#modifiers) |
@@ -256,6 +256,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/devtools` | The DevTools hook protocol source |
 | `@wcstack/state/features/release` | The binder's `release(subtree)`: lets go of markup you handed over and then threw away — [Inserting markup yourself](#inserting-markup-yourself). Since 4.20 |
 | `@wcstack/state/features/forms` | What a form does outside the `input` event: a field being composed (an IME) is not written, a value that arrives with no `input` event reaches state, a reset leaves the form and state in agreement — [Forms](#forms-what-happens-outside-the-input-event). Since 4.23 |
+| `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 (not released yet) |
 | `@wcstack/state/features/v5-migration` | What 5.0 changes for this page, said once in the console when the page does it — [What 5.0 changes for your page](#what-50-changes-for-your-page-v5-migration). Since 4.34 |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
@@ -298,7 +299,7 @@ The add-ons are named in two places, for two different reasons:
 | Who reads it | Only the split auto entry | Every entry: the split auto entry loads the missing add-ons; the other entries check that they are installed and fail the state with `[wcs/feature-not-installed]` otherwise |
 
 The names are `formats`, `diagnostics`, `temporal`, `list-keys`, `scopes`, `recursion`, `ssr`,
-`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23) and `v5-migration` (since 4.34). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
+`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `v5-migration` (since 4.34) and `delegation` (since 5.0 (not released yet)). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
 before it defines `<wcs-state>`; in `$features` it fails that state (`[wcs/feature-unknown]` on the
 split auto entry, `[wcs/feature-not-installed]` elsewhere). A `$features` that is not an array throws
 `#46`, and a volume may not declare one.
@@ -560,7 +561,7 @@ The separators `;` and `|` split only outside quotes, so a quoted filter argumen
 | Part | Description | Example |
 |---|---|---|
 | `property` | DOM property to bind | `value`, `textContent`, `checked` |
-| `#modifier` | Binding modifier | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct` |
+| `#modifier` | Binding modifier | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct`, `#delegate` |
 | `path` | State property path | `count`, `user.name`, `users.*.name` |
 | `\|filter` | Transform filter chain | `\|gt(0)`, `\|round\|locale` |
 
@@ -595,8 +596,9 @@ The dotted form is the same binding as the undotted one, except that it is never
 |---|---|
 | `#ro` | Read-only — disables two-way binding |
 | `#prevent` | Calls `event.preventDefault()` on event handlers |
-| `#stop` | Calls `event.stopPropagation()` on event handlers — on a delegated handler it stops the `on*:` handlers further out, not your own listeners on ancestors (see [Event Handling](#event-handling)) |
-| `#direct` | On an `on*:` binding: attach the listener to the element itself instead of delegating it to the root — see [Event Handling](#event-handling) |
+| `#stop` | Calls `event.stopPropagation()` on event handlers — on a delegated handler (`#delegate`) it stops only the delegated handlers further out (see [Event Handling](#event-handling)) |
+| `#direct` | On an `on*:` binding: the listener on the element itself — what every `on*:` does since 5.0 (not released yet); still accepted |
+| `#delegate` | On an `on*:` binding: one listener on the root runs it (the `delegation` add-on) — since 5.0 (not released yet); see [Event Handling](#event-handling) |
 | `#onchange` | Uses `change` event instead of `input` for two-way binding |
 | `#init=<authority>` | Binding authority / initial sync direction — see [Binding Authority](#binding-authority-init--sync) |
 | `#sync=<timing>` | Element snapshot timing — see [Binding Authority](#binding-authority-init--sync) |
@@ -1887,29 +1889,28 @@ export default {
 
 `this` in a handler is the writable state. A dotted name is a path: `onclick: cart.checkout` calls the method of the volume mounted at `cart`. A handler that throws, or returns a Promise that rejects, is reported with `console.error`; the event is not affected.
 
-### Delegated events
+### Where a handler listens
 
-`on*:` bindings for `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are **delegated**: one listener per event type sits on the root the state binds — the document, a shadow root, or, inside a Light DOM mounted component, the host element — and it runs the handlers of the elements the event passed, innermost first. So:
-
-- `event.currentTarget` in the handler is that root, not the element. Find the element from `event.target` (`event.target.closest("li")`), or use the loop index the handler receives (`removeItem(event, index)`). Since 4.4, when a delegated handler whose source reads `currentTarget` throws (`getBoundingClientRect is not a function`), the `diagnostics` add-on says why after the error, once per handler (`[wcs/delegated-current-target]`, the lint's code).
-- `#stop` on an inner `on*:` binding stops the `on*:` handlers further out. It cannot stop a listener your own code added to an ancestor (`addEventListener` on a clickable card): that listener ran before the event reached the root.
-- Your code calling `stopPropagation()` on an ancestor (a modal's content keeping clicks from the overlay) keeps the delegated handlers inside it from running at all.
-- An element moved under another root (a dialog moved from a shadow root to `document.body`) no longer runs its delegated handlers.
-- Inside a `for:` row or an `if:` block, a delegated handler is found by its element's position in the block. An element that follows a custom element under the same parent keeps its handler on itself instead — since 4.24 — because a custom element may add nodes beside itself: `<wcs-link>` puts its `<a>` right after itself. Up to 4.23, a button after a `<wcs-link>` in a row ran no handler, or the next button's: written with no whitespace between them, a click on ★ ran the handler of the button after it. A node **your own script** inserts before an element in a row still moves what follows it: bind `onclick#direct:` on the elements of a row your code changes.
-- Two handlers of one type on one element (`onclick: a; onclick: b`) both run; a `#stop` on the first does not stop the second, as in the DOM.
-
-Other event types, and an event a custom element dispatches with `bubbles: false`, are heard on the element itself. Two-way bindings (`value:`, `checked:`, `radio:`, `checkbox:`) and `eventToken.` bindings keep their listener on the element.
-
-### `#direct`
-
-`on*#direct:` attaches the listener to the element itself instead of delegating it: `currentTarget` is the element, `#stop` stops your own listeners on ancestors, an ancestor's `stopPropagation()` does not keep it from running, and it still runs after the element moves under another root. It combines with `#prevent` and `#stop`; inside `for:` / `if:` it is attached per row and removed with the row.
+Since 5.0 (not released yet) an `on*:` handler listens on its element: `event.currentTarget` is the element, `#stop` stops your own listeners on its ancestors, an ancestor's `stopPropagation()` keeps it from running only where the DOM runs that ancestor first, and it still runs after the element moves under another root. A handler of an element the page threw away runs nothing: a row's handler runs while its row exists, a root-level element's while the element is in the document. `#direct` says the same and is still accepted. Up to 4.x the handlers of the common bubbling events were delegated to the root, as `#delegate` does below — `currentTarget` was the root.
 
 ```html
-<!-- a button inside a card whose click listener your own code added -->
-<button data-wcs="onclick#direct,stop: save">Save</button>
+<!-- a button inside a card whose click listener your own code added: #stop keeps the card's listener from running -->
+<button data-wcs="onclick#stop: save">Save</button>
 ```
 
-Handlers run where the DOM puts them. An outer `#direct` handler runs **before** the delegated handlers inside it, because those run at the root, after the event has passed the outer element. So an inner `#stop` cannot stop an outer `#direct` handler unless the inner binding is `#direct` too (`onclick#direct,stop:`). `#direct` on a binding that is not an event binding does nothing (`@wcstack/lint` warns about it).
+### `#delegate` — one listener on the root
+
+`on*#delegate:` delegates a handler: one listener per event type sits on the root the state binds — the document, a shadow root, or, inside a Light DOM mounted component, the host element — and it runs the handlers of the elements the event passed, innermost first. It is for a long list with a handler in every row: building 1,000 rows of two handlers each takes 12–20 % longer with a listener on every element (Chromium, CPU ×4, the js-framework-benchmark page). It is the `delegation` add-on, which the full entries include; a `/core` page installs `@wcstack/state/features/delegation`, and without it `#delegate` fails with `[wcs/feature-not-installed]`. A delegated handler behaves as 4.x's did, except where it is kept:
+
+- `event.currentTarget` in the handler is that root, not the element. Find the element from `event.target` (`event.target.closest("li")`), or use the loop index the handler receives (`removeItem(event, index)`). When a delegated handler whose source reads `currentTarget` throws (`getBoundingClientRect is not a function`), the `diagnostics` add-on says why after the error, once per handler (`[wcs/delegated-current-target]`, the lint's code).
+- `#stop` on an inner delegated binding stops the delegated handlers further out. It cannot stop a listener on an ancestor — your own `addEventListener`, or an `on*:` without `#delegate` — which ran before the event reached the root: an outer handler on its element runs **before** the delegated handlers inside it.
+- Your code calling `stopPropagation()` on an ancestor (a modal's content keeping clicks from the overlay) keeps the delegated handlers inside it from running at all.
+- An element moved under another root (a dialog moved from a shadow root to `document.body`) no longer runs its delegated handlers.
+- The handler is stored on its element, so a row's goes with the row, and a node your own script inserts beside it changes nothing (4.x found a row's delegated handler by its element's position in the row).
+- Two delegated handlers of one type on one element (`onclick#delegate: a; onclick#delegate: b`) both run; a `#stop` on the first does not stop the second, as in the DOM.
+- Only `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated. Another type, and an event a custom element dispatches with `bubbles: false`, are heard on the element itself.
+
+Two-way bindings (`value:`, `checked:`, `radio:`, `checkbox:`) and `eventToken.` bindings keep their listener on the element. `#direct` or `#delegate` on a binding that is not an event binding does nothing (`@wcstack/lint` warns about it).
 
 ## Filters
 
@@ -3480,7 +3481,7 @@ In short:
 
 - **Removed:** `$scan` (fold in a `$watch` or an `$on` handler); the 3.2 old names — the filters `inc` `dec` `fix` `uc` `lc` `cap` `rep` `rev` `pad` `null`, `$trackDependency` / `$untrackDependency`, `$updatedCallback` / `$streams`; the `substr` filter (`slice(start, start + length)`); the `bootstrapState()` options `debug`, `commentTextPrefix` and `enablePropagationContext`; `IStateElement.listPaths` / `getterPaths` / `setterPaths` / `nextVersion()`.
 - **Configuration:** `enableMustache`, `sameValueGuard` and `enableDirectionalInitialSync` move from `bootstrapState()` to the `$behavior` of each root state (in 5.0 (not released yet) the last two are gone: always on), and every package's `bootstrapXxx()` throws on an option it does not have ([Configuration](#configuration)).
-- **Events:** `on*:` handlers of the common bubbling events are delegated to the root, so `event.currentTarget` is the root; `#direct` opts a binding out ([Event Handling](#event-handling)).
+- **Events:** `on*:` handlers of the common bubbling events are delegated to the root, so `event.currentTarget` is the root; `#direct` opts a binding out ([Event Handling](#event-handling)). (5.0 (not released yet) listens on the element again; `#delegate` delegates.)
 - **Lists:** writing a list element replaces the value at that position — to move rows, assign a new array ([`$resolve`](#resolve--access-by-explicit-index)); `for:` takes no filters ([Loop](#loop-for)); `data-wcs` is removed from row and branch elements, and `outerHTML:` / `outerText:` cannot be used inside templates ([What the page walk binds](#what-the-page-walk-binds)).
 - **Volumes:** a volume no longer runs `$watch`, `$listKeys` or `$renderedCallback`, and takes no injections ([`mount=`](#mounting-additional-state-mount)).
 - **SSR:** the output of a 3.x server is rendered again on the client ([Server-Side Rendering](#server-side-rendering)).

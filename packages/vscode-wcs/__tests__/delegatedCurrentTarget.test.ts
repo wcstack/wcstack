@@ -3,6 +3,7 @@
  *
  *   - 委譲されるイベントのハンドラが読む `event.currentTarget`（`wcs/delegated-current-target`、warning）。
  *     3.5 は 3.x の利用者への予告（`wcs/v4-migration`、info）だったが、4.0 ではその場で壊れる形なので warning。
+ *     5.0 は `#delegate` を書いた束縛だけを委譲する（それ以外の `on*:` は要素で聞く）ので、`#delegate` の束縛だけを見る。
  *   - 要素の置かれた文脈（analyzeElementContexts — 1 回の走査）: router の route の `<template>` の中の for / if も
  *     行・枝として数え（#203 の `outerHTML:` も対象）、自前の `<wcs-state>` を持つ `<template>`（宣言的 shadow
  *     root・DCC）の中は文書の root の state の束縛として数えない。
@@ -42,40 +43,45 @@ describe('wcs/delegated-current-target — 委譲されるイベントのハン�
   shadowed(e) { let e2 = 1; { const e = {}; return e.currentTarget; } },
   picked: "",`);
 
-  it('#direct の無い onclick: / oninput: … で、ハンドラが currentTarget を読むなら warning を出すこと', () => {
-    const html = `${handlerState}<button data-wcs="onclick: pick"></button>
-<button data-wcs="onclick#prevent: pickDestructured"></button>
-<input data-wcs="oninput: pickLocal">
-<template data-wcs="for: items"><button data-wcs="onclick: pick"></button></template>`;
+  it('#delegate の onclick: / oninput: … で、ハンドラが currentTarget を読むなら warning を出すこと', () => {
+    const html = `${handlerState}<button data-wcs="onclick#delegate: pick"></button>
+<button data-wcs="onclick#prevent,delegate: pickDestructured"></button>
+<input data-wcs="oninput#delegate: pickLocal">
+<template data-wcs="for: items"><button data-wcs="onclick#delegate: pick"></button></template>`;
     const diags = ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget);
     expect(diags.map((d) => [d.severity, textOf(html, d)])).toEqual([
       ['warning', 'onclick'], ['warning', 'onclick'], ['warning', 'oninput'], ['warning', 'onclick'],
     ]);
-    expect(diags[0].message).toContain('"onclick#direct:"');
+    expect(diags[0].message).toContain('"onclick:"');
+    expect(diags[0].message).toContain('#delegate');
     expect(diags[0].message).toContain('event.target.closest');
     expect(diags[0].message).toContain('"pick"');
     expect(diags[0].message).toContain('is the root');
   });
 
-  it('#direct 付き・委譲されないイベント・カスタム要素が自分で出しうるイベント・自前の state を持つ template の中・読まないハンドラには出さないこと', () => {
-    const html = `${handlerState}<button data-wcs="onclick#direct: pick"></button>
-<button data-wcs="onfocus: pick"></button>
-<my-input data-wcs="oninput: pick; onchange: pick"></my-input>
-<my-form data-wcs="onsubmit: pick"></my-form>
-<div><template shadowrootmode="open"><wcs-state json='{}'></wcs-state><button data-wcs="onclick: pick"></button></template></div>
-<template data-wcs="for: items"><template id="inert-in-row"><button data-wcs="onclick: pick"></button></template></template>
-<noscript><button data-wcs="onclick: pick"></button></noscript>
-<button data-wcs="onclick: plain"></button>
-<button data-wcs="onclick: later"></button>
-<button data-wcs="onclick: afterAwait"></button>
-<button data-wcs="onclick: shadowed"></button>
-<button data-wcs="onclick: $command.pick"></button>`;
+  // 5.0: an on*: without #delegate listens on its element, so currentTarget is the element (4.x delegated these types)
+  it('#delegate の無い on*:（#direct も）・委譲されないイベント・カスタム要素が自分で出しうるイベント・自前の state を持つ template の中・読まないハンドラには出さないこと', () => {
+    const html = `${handlerState}<button data-wcs="onclick: pick"></button>
+<button data-wcs="onclick#prevent: pickDestructured"></button>
+<template data-wcs="for: items"><button data-wcs="onclick: pick"></button></template>
+<button data-wcs="onclick#direct: pick"></button>
+<button data-wcs="onfocus#delegate: pick"></button>
+<my-input data-wcs="oninput#delegate: pick; onchange#delegate: pick"></my-input>
+<my-form data-wcs="onsubmit#delegate: pick"></my-form>
+<div><template shadowrootmode="open"><wcs-state json='{}'></wcs-state><button data-wcs="onclick#delegate: pick"></button></template></div>
+<template data-wcs="for: items"><template id="inert-in-row"><button data-wcs="onclick#delegate: pick"></button></template></template>
+<noscript><button data-wcs="onclick#delegate: pick"></button></noscript>
+<button data-wcs="onclick#delegate: plain"></button>
+<button data-wcs="onclick#delegate: later"></button>
+<button data-wcs="onclick#delegate: afterAwait"></button>
+<button data-wcs="onclick#delegate: shadowed"></button>
+<button data-wcs="onclick#delegate: $command.pick"></button>`;
     expect(ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget)).toEqual([]);
   });
 
   it('カスタム要素の click（ネイティブの bubbling は root で聞く）と router の route の中には出すこと', () => {
-    const html = `${handlerState}<my-button data-wcs="onclick: pick"></my-button>
-<wcs-router><template><wcs-route path="/"><button data-wcs="onclick: pick"></button></wcs-route></template></wcs-router>`;
+    const html = `${handlerState}<my-button data-wcs="onclick#delegate: pick"></my-button>
+<wcs-router><template><wcs-route path="/"><button data-wcs="onclick#delegate: pick"></button></wcs-route></template></wcs-router>`;
     const diags = ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget);
     expect(diags.map((d) => textOf(html, d))).toEqual(['onclick', 'onclick']);
   });
@@ -83,42 +89,42 @@ describe('wcs/delegated-current-target — 委譲されるイベントのハン�
   // The same scope as #203: inside a top-level non-structural <template>, only the content the state binds (a route
   // template, a template a `<wcs-layout layout>` names — not one only enable-shadow-root layouts name)
   it('アプリの JS が複製するだけの最上位の <template> の中は黙り、レイアウトの雛形の中には出すこと（#203 と同じ範囲）', () => {
-    const html = `${handlerState}<template id="row-tpl"><button data-wcs="onclick: pick"></button></template>
-<template id="main-layout"><button data-wcs="onclick: pick"></button><slot></slot></template>
-<template id="shadow-layout"><button data-wcs="onclick: pick"></button><slot></slot></template>
+    const html = `${handlerState}<template id="row-tpl"><button data-wcs="onclick#delegate: pick"></button></template>
+<template id="main-layout"><button data-wcs="onclick#delegate: pick"></button><slot></slot></template>
+<template id="shadow-layout"><button data-wcs="onclick#delegate: pick"></button><slot></slot></template>
 <wcs-router><template><wcs-route path="/"><wcs-layout layout="main-layout"><p>a</p></wcs-layout></wcs-route>
 <wcs-route path="/s"><wcs-layout layout="shadow-layout" enable-shadow-root><p>b</p></wcs-layout></wcs-route></template></wcs-router>`;
     const diags = ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget);
     expect(diags.map((d) => d.start)).toEqual([html.indexOf('onclick', html.indexOf('id="main-layout"'))]);
   });
 
-  it('書き換え先は書かれた修飾子に direct を足した形（onclick#prevent,stop → onclick#prevent,stop,direct）', () => {
-    const html = `${handlerState}<button data-wcs="onclick#prevent,stop: pick"></button><button data-wcs="onclick: pick"></button>`;
+  it('書き換え先は書かれた修飾子から delegate を外した形（onclick#prevent,delegate,stop → onclick#prevent,stop、onclick#delegate → onclick）', () => {
+    const html = `${handlerState}<button data-wcs="onclick#prevent,delegate,stop: pick"></button><button data-wcs="onclick#delegate: pick"></button>`;
     const diags = ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget);
-    expect(diags[0].message).toContain('"onclick#prevent,stop,direct:"');
-    expect(diags[1].message).toContain('"onclick#direct:"');
+    expect(diags[0].message).toContain('"onclick#prevent,stop:"');
+    expect(diags[1].message).toContain('"onclick:"');
     const [ja] = ofCode(validate(html, 'ja'), WcsDiagnosticCode.DelegatedCurrentTarget);
-    expect(ja.message).toContain('"onclick#prevent,stop,direct:"');
+    expect(ja.message).toContain('"onclick#prevent,stop:"');
     expect(ja.message).toContain('root になります');
   });
 
   it('async の submit で、最初の await の被演算子の中の e.currentTarget は同期的な読みとして拾うこと', () => {
     const html = `${state(`async submit(e) { e.preventDefault(); await fetch("/api", { method: "POST", body: new FormData(e.currentTarget) }); }`)}
-<form data-wcs="onsubmit: submit"></form>`;
+<form data-wcs="onsubmit#delegate: submit"></form>`;
     expect(ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget).map((d) => textOf(html, d))).toEqual(['onsubmit']);
   });
 
   it('<template> の中の <wcs-state>（宣言的 shadow root）のメソッドで、文書の束縛を報告しないこと', () => {
     const html = `<wcs-state><script type="module">export default { pick(e) { return e.target; } };</script></wcs-state>
 <div><template shadowrootmode="open"><wcs-state><script type="module">export default { pick(e) { return e.currentTarget; } };</script></wcs-state></template></div>
-<button data-wcs="onclick: pick"></button>`;
+<button data-wcs="onclick#delegate: pick"></button>`;
     expect(ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget)).toEqual([]);
   });
 
   it('ボリュームのメソッドは root のハンドラ名（pick）としては見ないこと（マウントパスの下の名前 sub.pick だけ）', () => {
     const html = `<wcs-state><script type="module">export default { go() {} };</script></wcs-state>
 <wcs-state mount="sub"><script type="module">export default { pick(e) { return e.currentTarget; } };</script></wcs-state>
-<button data-wcs="onclick: pick"></button>`;
+<button data-wcs="onclick#delegate: pick"></button>`;
     expect(ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget)).toEqual([]);
   });
 
@@ -129,11 +135,11 @@ describe('wcs/delegated-current-target — 委譲されるイベントのハン�
 <wcs-state mount="cart"><script type="module">export default { pick(e) { return e.currentTarget.dataset.id; }, plain(e) { return e.target; } };</script></wcs-state>
 <wcs-state mount="ext" src="./ext.js"></wcs-state>
 <div><template shadowrootmode="open"><wcs-state mount="inner"><script type="module">export default { pick(e) { return e.currentTarget; } };</script></wcs-state></template></div>
+<button data-wcs="onclick#delegate: cart.pick"></button>
 <button data-wcs="onclick: cart.pick"></button>
-<button data-wcs="onclick#direct: cart.pick"></button>
-<button data-wcs="onclick: cart.plain"></button>
-<button data-wcs="onsubmit: ext.send"></button>
-<button data-wcs="onclick: inner.pick"></button>`;
+<button data-wcs="onclick#delegate: cart.plain"></button>
+<button data-wcs="onsubmit#delegate: ext.send"></button>
+<button data-wcs="onclick#delegate: inner.pick"></button>`;
     const fileReader = (path: string) => (path === './ext.js' ? 'export default { send(e) { new FormData(e.currentTarget); } };' : undefined);
     const diags = ofCode(validateDocument(html, { locale: 'en', fileReader }), WcsDiagnosticCode.DelegatedCurrentTarget);
     expect(diags.map((d) => textOf(html, d))).toEqual(['onclick', 'onsubmit']);
@@ -143,18 +149,20 @@ describe('wcs/delegated-current-target — 委譲されるイベントのハン�
     expect(ofCode(validate(html), WcsDiagnosticCode.DelegatedCurrentTarget).map((d) => textOf(html, d))).toEqual(['onclick']);
   });
 
-  it('examples/state-tilt-maze の形（pointer capture・getBoundingClientRect）: #direct なら黙ること', () => {
+  it('examples/state-tilt-maze の形（pointer capture・getBoundingClientRect）: #delegate を外せば（#direct でも）黙ること', () => {
     const tilt = state(`dragStart(e) { e.currentTarget.setPointerCapture(e.pointerId); },
   dragMove(e) { const r = e.currentTarget.getBoundingClientRect(); this.x = r.left; }, x: 0`);
-    const broken = `${tilt}<div data-wcs="onpointerdown: dragStart; onpointermove: dragMove"></div>`;
+    const broken = `${tilt}<div data-wcs="onpointerdown#delegate: dragStart; onpointermove#delegate: dragMove"></div>`;
     // pointermove は委譲されない（BUBBLING に無い）ので、要素のまま
     expect(ofCode(validate(broken), WcsDiagnosticCode.DelegatedCurrentTarget).map((d) => textOf(broken, d))).toEqual(['onpointerdown']);
-    const fixed = `${tilt}<div data-wcs="onpointerdown#direct: dragStart; onpointermove#direct: dragMove"></div>`;
+    const fixed = `${tilt}<div data-wcs="onpointerdown: dragStart; onpointermove: dragMove"></div>`;
     expect(ofCode(validate(fixed), WcsDiagnosticCode.DelegatedCurrentTarget)).toEqual([]);
+    const direct = `${tilt}<div data-wcs="onpointerdown#direct: dragStart; onpointermove#direct: dragMove"></div>`;
+    expect(ofCode(validate(direct), WcsDiagnosticCode.DelegatedCurrentTarget)).toEqual([]);
   });
 
   it('CLI: warning なので既定では exit 0、--strict では exit 1', () => {
-    const html = `${handlerState}<button data-wcs="onclick: pick"></button>`;
+    const html = `${handlerState}<button data-wcs="onclick#delegate: pick"></button>`;
     const loose = runValidation([{ source: 'page.html', text: html, kind: 'html' }], { locale: 'en' });
     expect(loose.warningCount).toBe(1);
     expect(loose.exitCode).toBe(0);
@@ -181,11 +189,11 @@ describe('wcs/delegated-current-target — 委譲されるイベントのハン�
     expect(readsEventCurrentTarget('e', 'return (')).toBe(false);
   });
 
-  it('DELEGATED_EVENTS が @wcstack/state 4.0 の dom/view.ts の BUBBLING と一致すること', () => {
+  it('DELEGATED_EVENTS が @wcstack/state 5.0 の委譲の後付け（features/delegation.ts）の BUBBLING と一致すること', () => {
     // 依存の実体（packages/state）の src を読む
     const src = join(realpathSync(join(__dirname, '..', 'node_modules', '@wcstack', 'state')), 'src');
-    const view = readFileSync(join(src, 'dom', 'view.ts'), 'utf8');
-    const body = /export const BUBBLING = new Set\(\[([^\]]*)\]\)/.exec(view);
+    const addOn = readFileSync(join(src, 'features', 'delegation.ts'), 'utf8');
+    const body = /const BUBBLING = new Set\(\[([^\]]*)\]\)/.exec(addOn);
     expect(body).not.toBeNull();
     expect([...DELEGATED_EVENTS]).toEqual([...body![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
   });

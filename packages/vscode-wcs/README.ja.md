@@ -39,7 +39,7 @@ export default {
 - `data-wcs="` → `textContent`, `class.`, `style.`, `onclick`, `for`, `if` ...
 - `data-wcs="textContent: ` → `count`, `users`, `users.*.name` ...
 - `data-wcs="textContent: count|` → `gt`, `eq`, `upper`, `trim` ...
-- `data-wcs="onclick#` → `prevent`, `stop`, `ro`, `direct`（`direct` は 4.0 の修飾子。`on*:` を root へ委譲せず、その要素に直接リスナーを付ける）
+- `data-wcs="onclick#` → `prevent`, `stop`, `ro`, `direct`, `delegate`（`direct` は 4.0 の修飾子。`on*:` を root へ委譲せず、その要素に直接リスナーを付ける — 5.0（未リリース）からはどの `on*:` もそうする。`delegate` は 5.0（未リリース）から、root の 1 つの聞き手からハンドラを走らせる — delegation の後付け）
 - `data-wcs="for: ` → 配列型のパスのみ表示
 - `data-wcs="onclick: ` → メソッドと `$command.<name>` のみ表示
 - `data-wcs="command.play: ` → `$command.<name>`（`$commandTokens` 宣言由来）のみ表示
@@ -121,7 +121,7 @@ Mustache 構文 `{{ }}` とコメントバインディング構文 `<!--@@:-->` 
 
 バインディングパスは HTML に直接書かれた実行時識別子なので、ソースマップ無しでナビゲーションが成立します。4 機能とも診断と同じ位置付き参照インデックスへのクエリです。
 
-- **Hover**: バインディングパスに種別（data / computed / list / メソッド / command トークン / event トークン）・推定型・所属 state・宣言行を表示。`for` 短縮パスは展開後（`` `.name` → `users.*.name` ``）を表示。フィルタ名にはシグネチャ・説明・型変換（`number → string`）、修飾子（`#prevent` / `#ro` / `#direct` / `#init=` / `#sync=` / `#on<event>`）には意味説明。4.0 で外れたフィルタ名（`uc`・`fix`・`substr` など）には書き換え先を表示。解決できないパスには何も出しません（誤ヒントゼロ）— ただし `src` 外部 state は「外部定義」と明示します。
+- **Hover**: バインディングパスに種別（data / computed / list / メソッド / command トークン / event トークン）・推定型・所属 state・宣言行を表示。`for` 短縮パスは展開後（`` `.name` → `users.*.name` ``）を表示。フィルタ名にはシグネチャ・説明・型変換（`number → string`）、修飾子（`#prevent` / `#ro` / `#direct` / `#delegate` / `#init=` / `#sync=` / `#on<event>`）には意味説明。4.0 で外れたフィルタ名（`uc`・`fix`・`substr` など）には書き換え先を表示。解決できないパスには何も出しません（誤ヒントゼロ）— ただし `src` 外部 state は「外部定義」と明示します。
 - **定義へ移動**（F12）: `data-wcs` / `{{ }}` / `<!--@@:-->` のパスからインライン `<wcs-state>` スクリプト内の宣言へジャンプ。ドットパスは第 1 セグメントへフォールバック。`$command.<name>` は `$commandTokens` へ、event-token 配線は `$eventTokens` へ。`src` 外部 state のパスは `<wcs-state src=…>` タグへジャンプします。
 - **参照の検索**（Shift+F12）: 双方向。バインディングパスから全チャネルの出現へ（短縮形は展開後パスと統合）、state スクリプト内の宣言名からそれを読む全バインディングへ（配下パス含む）。
 - **インレイヒント**: `for` 短縮パスの後ろに展開後パス（`.name` `= users.*.name` — ランタイムが実際に行う属性書き換えと同一）、フィルタ鎖の末尾に結果型（`→ string`）、spread（`...: target`）に展開規模（`→ 13 props` — 組み込み wcs-* タグ限定。ユーザー定義タグは静的展開不能）。型が静的に決まらない場合はヒントを出しません。
@@ -179,8 +179,8 @@ Hover 本文の言語は `wcstack.messageLanguage` に従います（既定: VS 
 | `<template for>` 外のパターンパス・省略パス・ループの添字（`wcs/wildcard-rank`。4.0 は初期化で #1401 / #1402 を投げる — code はランタイムと同じ） | `textContent: items.*.name`・`.name`・`$1` | ⚠ warning |
 | 行の中で別のリストの `*` を読む（4.0 の #1403） | `for: a` の中の `textContent: b.*.y` | ⚠ warning |
 | `for` / `if` テンプレートの中の `outerHTML:` / `outerText:`（4.0 は初期化で throw — #203。route・レイアウトの雛形の中も対象、アプリの JS が複製するだけの最上位の `<template>` の中は対象外） | `<template data-wcs="for: items"><div data-wcs="outerHTML: h">` | ❌ error |
-| イベント束縛以外の `#direct`（無視される） | `value#direct: name` | ⚠ warning |
-| 4.0 が root へ委譲するイベント（`click`・`input`・`submit` など 11 種）のハンドラ（root の state のメソッド `pick`、またはボリュームのメソッド `cart.pick` — 4.0 はボリュームのメソッドも接ぎ木して同じく呼ぶ）が、イベント引数の `currentTarget` を最初の `await` の前に読む（`wcs/delegated-current-target`。そこでは要素ではなく root になる — `on*#direct:` か `event.target.closest(…)`。ハンドラに入れ子にした関数の中の読み（`this.items.find((x) => String(x.id) === event.currentTarget.closest(".card").dataset.id)`）も数える — 引数を影にする関数と、dispatch の後に走る関数（`setTimeout`・`requestAnimationFrame`・`.then(…)`・`addEventListener` に渡したもの、オブジェクトに置いたもの `img.onload = () => …`。そこでは `currentTarget` はどちらにしても `null`）は除く。`#direct` 付き・カスタム要素の `input` / `change` / `submit`・自前の `<wcs-state>` を持つ `<template>` の中・state が束ねない最上位の `<template>`（アプリの JS が複製するだけの雛形）の中は出さない。router の route と `<wcs-layout layout>` が指すレイアウトの雛形の中は出す — #203 と同じ範囲） | `onclick: pick` で `pick(e) { e.currentTarget.dataset.id }` | ⚠ warning |
+| イベント束縛以外の `#direct` と、5.0（未リリース）からの `#delegate`（無視される） | `value#direct: name` | ⚠ warning |
+| root へ委譲するイベント（`click`・`input`・`submit` など 11 種 — 5.0（未リリース）からは `on*#delegate:` と書いたもの。4.x はこの型の `on*:` のすべて）のハンドラ（root の state のメソッド `pick`、またはボリュームのメソッド `cart.pick` — 4.0 はボリュームのメソッドも接ぎ木して同じく呼ぶ）が、イベント引数の `currentTarget` を最初の `await` の前に読む（`wcs/delegated-current-target`。そこでは要素ではなく root になる — `#delegate` を外す（4.x では `on*#direct:`）か `event.target.closest(…)`。ハンドラに入れ子にした関数の中の読み（`this.items.find((x) => String(x.id) === event.currentTarget.closest(".card").dataset.id)`）も数える — 引数を影にする関数と、dispatch の後に走る関数（`setTimeout`・`requestAnimationFrame`・`.then(…)`・`addEventListener` に渡したもの、オブジェクトに置いたもの `img.onload = () => …`。そこでは `currentTarget` はどちらにしても `null`）は除く。`#delegate` の無い束縛（4.x では `#direct` 付き）・カスタム要素の `input` / `change` / `submit`・自前の `<wcs-state>` を持つ `<template>` の中・state が束ねない最上位の `<template>`（アプリの JS が複製するだけの雛形）の中は出さない。router の route と `<wcs-layout layout>` が指すレイアウトの雛形の中は出す — #203 と同じ範囲） | `onclick#delegate: pick` で `pick(e) { e.currentTarget.dataset.id }` | ⚠ warning |
 | パスの `__proto__` / `prototype` の段（4.0 の #120） | `textContent: a.__proto__.x` | ❌ error |
 | `<template>` 外の `{{ }}` (FOUC。`<title>` / `<textarea>` の中では要素への束縛を勧める — そこではコメント束縛は束ねられない) | `<p>{{ count }}</p>` | ℹ info |
 | 文書の `<head>` の `{{ }}`・コメント束縛（`wcs/template-syntax`。`<wcs-state>` が束ねるのは `<body>` だけ） | `<head><title>{{ pageTitle }}</title></head>` | ⚠ warning |

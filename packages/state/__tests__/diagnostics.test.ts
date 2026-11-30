@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from "vitest";
-import { bootstrapState, DirtyStrategy, Engine, getBindingsReady, installFeatures, diagnostics, recursion, scopes, temporal } from "../src/index";
+import { bootstrapState, DirtyStrategy, Engine, getBindingsReady, installFeatures, delegation, diagnostics, recursion, scopes, temporal } from "../src/index";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
 
 beforeAll(() => {
-  installFeatures([diagnostics, temporal, scopes, recursion]);
+  installFeatures([diagnostics, temporal, scopes, recursion, delegation]);
   bootstrapState();
 });
 
@@ -414,17 +414,17 @@ describe("スクリプトの宣言していない $command.<name>（lending-desk
   });
 });
 
-describe("委譲されたハンドラの throw と event.currentTarget（wcs/delegated-current-target — 7GUIs の評価の Circle Drawer、著者の決定）", () => {
+describe("委譲されたハンドラの throw と event.currentTarget（wcs/delegated-current-target — 7GUIs の評価の Circle Drawer、著者の決定。5.0 は #delegate のハンドラだけ）", () => {
   const clickIn = async (root: ShadowRoot, selector: string) => {
     (root.querySelector(selector) as HTMLElement).click();
     await flush();
   };
 
-  it("currentTarget を読むハンドラが throw すると、エラーの後にハンドラごとに 1 回、#direct を案内する（async のハンドラも）", async () => {
+  it("#delegate の、currentTarget を読むハンドラが throw すると、エラーの後にハンドラごとに 1 回、#delegate を外すよう案内する（async のハンドラも）", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { root } = await page(`<button class="a" data-wcs="onclick: place">a</button><button class="b" data-wcs="onclick: later">b</button>`, {
+      const { root } = await page(`<button class="a" data-wcs="onclick#delegate: place">a</button><button class="b" data-wcs="onclick#delegate: later">b</button>`, {
         place(e: Event) { (e.currentTarget as any).getBoundingClientRect(); },
         async later(e: Event) { await 0; (e.currentTarget as any).getBoundingClientRect(); },
       });
@@ -433,7 +433,7 @@ describe("委譲されたハンドラの throw と event.currentTarget（wcs/del
       await clickIn(root, ".b");
       expect(error).toHaveBeenCalledTimes(3);
       expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
-        '[@wcstack/state] [wcs/delegated-current-target] "place" reads event.currentTarget, the root for a delegated onclick:. Write onclick#direct:, or use event.target.closest(…). 5.0 puts the listener on the element, as #direct does (docs/migration-v5.md#event-delegation). Validate statically: npx @wcstack/lint <file>.',
+        '[@wcstack/state] [wcs/delegated-current-target] "place" reads event.currentTarget, the root for onclick#delegate:. Take #delegate out — the handler then listens on its element — or use event.target.closest(…). Validate statically: npx @wcstack/lint <file>.',
         expect.stringContaining('"later" reads event.currentTarget'),
       ]);
     } finally {
@@ -442,19 +442,22 @@ describe("委譲されたハンドラの throw と event.currentTarget（wcs/del
     }
   });
 
-  it("currentTarget を読まないハンドラの throw・#direct のハンドラには案内しない", async () => {
+  it("currentTarget を読まないハンドラの throw・要素で聞くハンドラ（既定と #direct）には案内しない", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       let rect: unknown = null;
-      const { root } = await page(`<button class="a" data-wcs="onclick: boom">a</button><button class="b" data-wcs="onclick#direct: place">b</button>`, {
+      const { root } = await page(`<button class="a" data-wcs="onclick#delegate: boom">a</button><button class="b" data-wcs="onclick#direct: place">b</button><button class="c" data-wcs="onclick: place">c</button>`, {
         boom() { throw new Error("boom"); },
         place(e: Event) { rect = (e.currentTarget as any).getBoundingClientRect(); },
       });
       await clickIn(root, ".a");
       await clickIn(root, ".b");
-      expect(error).toHaveBeenCalledTimes(1);
       expect(rect).not.toBeNull();
+      rect = null;
+      await clickIn(root, ".c");
+      expect(rect).not.toBeNull();
+      expect(error).toHaveBeenCalledTimes(1);
       expect(warn).not.toHaveBeenCalled();
     } finally {
       error.mockRestore();
