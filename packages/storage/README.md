@@ -241,7 +241,7 @@ One modifier closes both. `#init=element` makes the **element** the authority fo
 - `#init=element` **skips the initial state→element write** (no clobber) and **pulls the element's current `value` into the state slot** (no missed load).
 - Authority governs the *initial sync only*: every later `todos` assignment still flows state→element, so auto-save keeps working.
 - Seed the slot with the element's real initial value (`null` for an empty key) and null-guard reads through a derived getter. A convenient `[]` / `""` seed does not survive the initial pull anyway.
-- Needs `enableDirectionalInitialSync`, on by default (since v1.21.0; in 4.0 a key of the root state's `$behavior`, no longer a `bootstrapState()` option). If you turn it off (`$behavior: { enableDirectionalInitialSync: false }`), `#init=` throws; seed `undefined` and pull once in `$connectedCallback` instead.
+- Direction-aware initial sync is always on since 5.0 (not released yet). Up to 4.x it could be turned off (`$behavior: { enableDirectionalInitialSync: false }`), and then `#init=` threw.
 - Working examples: `examples/state-cross-tab-todo`, `examples/state-color-palette`.
 
 ## State Surface vs Command Surface

@@ -30,6 +30,11 @@ export const codeOf = (id: M): string => {
 
 /** The options 4.0 moved from `bootstrapState` to the state's `$behavior`. */
 const MOVED = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+/** The `$behavior` options 5.0 removed, and what is always on instead. */
+const REMOVED_BEHAVIOR: Record<string, string> = {
+  sameValueGuard: "the same-value guard is always on",
+  enableDirectionalInitialSync: "direction-aware initial sync is always on (#init= / #sync= always work)",
+};
 
 /** `<tag a="v" …>` from the tag and its attributes' names and values. */
 /** What a value given to a filter (or a `for:`) was (`a string ("2026-10-13T…")`), for the type messages. */
@@ -100,7 +105,6 @@ export const SENTENCES: Record<M, Sentence> = {
   [M.FilterCurrencyInvalid]: (v) => `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "${v}"`,
   [M.FilterTimeZoneInvalid]: (fn, v) => `filter ${fn} takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "${v}"`,
   [M.FilterValueNotArray]: (fn) => `filter ${fn} requires an array value`,
-  [M.DirectionalSyncDisabled]: () => "init=/sync= modifiers require enableDirectionalInitialSync.",
   [M.ModifierUnknown]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".`,
   [M.ModifierTwice]: (key) => `Binding modifier "${key}" may only be specified once.`,
   [M.ModifierValue]: (key, value) => `Invalid ${key} modifier value "${value}".`,
@@ -110,7 +114,7 @@ export const SENTENCES: Record<M, Sentence> = {
   [M.MemberUndeclared]: (name, tag) => `[wcs/tag-member-unknown] "${name}" is not a wcBindable member of <${tag}>.`,
   [M.InitIncompatible]: (init, name) => `init=${init} is incompatible with wcBindable member "${name}".`,
   [M.SyncConnectNeedsOutput]: (name) => `sync=connect requires observable property "${name}".`,
-  [M.OptionInvalid]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}`,
+  [M.OptionInvalid]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}${Object.hasOwn(REMOVED_BEHAVIOR, key) ? ` 5.0 removed it: ${REMOVED_BEHAVIOR[key]}. Take it out.` : ""}`,
   [M.BehaviorChanged]: () => "a re-set state may not change $behavior: create the element again.",
   [M.SecondRoot]: () => "a second <wcs-state> on the same root: there is one state tree per root — graft a subtree with <wcs-state mount=\"path\"> (v1's name=\"…\" is gone: read the mounted state by its path).",
   [M.LocaleInvalid]: (l) => `the locale "${l}" (<html lang> or bootstrapState's locale) is not a language tag Intl takes (en-US, not en_US): the locale filters use "en".`,

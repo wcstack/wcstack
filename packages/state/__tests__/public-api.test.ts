@@ -77,16 +77,17 @@ describe("getConfig と設定", () => {
   it("型の違う値・知らないキー・$behavior へ移ったキーは投げる", () => {
     expect(() => setConfig({ locale: 1 as any })).toThrow('bootstrapState: "locale" is not one of its options');
     expect(() => setConfig({ debug: false } as any)).toThrow('"debug" is not one of its options');
-    expect(() => setConfig({ sameValueGuard: false } as any)).toThrow("4.0 moved it to the state's $behavior.");
+    expect(() => setConfig({ enableMustache: false } as any)).toThrow("4.0 moved it to the state's $behavior.");
+    expect(() => setConfig({ sameValueGuard: false } as any)).toThrow("4.0 moved it to the state's $behavior. 5.0 removed it: the same-value guard is always on. Take it out.");
   });
 
   it("$behavior の知らないキー・型の違う値は投げる。再セットで $behavior は変えられない", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(page(`<p>{{ n }}</p>`, { n: 1, $behavior: { debug: true } })).rejects.toThrow('$behavior: "debug" is not one of its options');
-    await expect(page(`<p>{{ n }}</p>`, { n: 1, $behavior: { sameValueGuard: "no" } })).rejects.toThrow('$behavior: "sameValueGuard"');
+    await expect(page(`<p>{{ n }}</p>`, { n: 1, $behavior: { enableMustache: "no" } })).rejects.toThrow('$behavior: "enableMustache"');
     error.mockRestore();
-    const { el } = await page(`<p>{{ n }}</p>`, { n: 1, $behavior: { sameValueGuard: false } });
-    el.setInitialState({ n: 2, $behavior: { sameValueGuard: false } });
+    const { el } = await page(`<p>{{ n }}</p>`, { n: 1, $behavior: { enableMustache: false } });
+    el.setInitialState({ n: 2, $behavior: { enableMustache: false } });
     expect(() => el.setInitialState({ n: 3 })).toThrow("a re-set state may not change $behavior");
   });
 
@@ -95,7 +96,18 @@ describe("getConfig と設定", () => {
     expect(root.querySelector("p")!.textContent).toBe("{{ n }}");
   });
 
-  it("$behavior.sameValueGuard: false で同じ値の書き込みも通り、$watch の prev は undefined", async () => {
+  // 5.0: $behavior の sameValueGuard と enableDirectionalInitialSync は無い。書いた状態は初期化に失敗し、何が常に
+  // 有効になったかを言う
+  it.each([
+    ["sameValueGuard", "the same-value guard is always on"],
+    ["enableDirectionalInitialSync", "direction-aware initial sync is always on (#init= / #sync= always work)"],
+  ])("$behavior.%s は 5.0 で外した: 書いた状態は初期化に失敗する", async (key, now) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(page(`<p>{{ n }}</p>`, { n: 1, $behavior: { [key]: true } })).rejects.toThrow(`$behavior: "${key}" is not one of its options, or not of the option's type. 5.0 removed it: ${now}. Take it out.`);
+    error.mockRestore();
+  });
+
+  it("同じ値の書き込みは何も起こさず、$watch の prev は前の値（5.0: 同じ値のガードは外せない）", async () => {
     const seen: [unknown, unknown][] = [];
     const watch = { n(this: any, cur: unknown, prev: unknown) { seen.push([cur, prev]); } };
     const on = await page(`<p>{{ n }}</p>`, { n: 1, $watch: watch });
@@ -103,13 +115,9 @@ describe("getConfig と設定", () => {
     expect(seen).toEqual([]);
     await on.write((s) => { s.n = 2; });
     expect(seen).toEqual([[2, 1]]);
-    seen.length = 0;
-    const off = await page(`<p>{{ n }}</p>`, { n: 2, $watch: watch, $behavior: { sameValueGuard: false } });
-    await off.write((s) => { s.n = 2; });
-    expect(seen).toEqual([[2, undefined]]);
   });
 
-  it("$behavior.enableDirectionalInitialSync: false で出力専用メンバーも状態が初期値を渡し、#init= は投げる", async () => {
+  it("出力だけのメンバーは、最初の同期で要素が値を渡し、#init= はいつでも書ける（5.0: 向きを見る同期は外せない）", async () => {
     const tag = `api-output-${seq++}`;
     customElements.define(tag, class extends HTMLElement {
       static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "status", event: `${tag}:status` }] };
@@ -118,14 +126,8 @@ describe("getConfig と設定", () => {
     const directional = await page(`<${tag} data-wcs="status: st"></${tag}><p>{{ st }}</p>`, { st: "seed" });
     expect((directional.root.querySelector(tag) as any).status).toBe("ready");
     expect(directional.root.querySelector("p")!.textContent).toBe("ready");
-    const legacy = await page(`<${tag} data-wcs="status: st"></${tag}><p>{{ st }}</p>`, { st: "seed", $behavior: { enableDirectionalInitialSync: false } });
-    expect((legacy.root.querySelector(tag) as any).status).toBe("seed");
-    expect(legacy.root.querySelector("p")!.textContent).toBe("seed");
-    // the binding is refused while the page is bound: the element fails to initialize with it
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(page(`<${tag} data-wcs="status#init=element: st"></${tag}>`, { st: "x", $behavior: { enableDirectionalInitialSync: false } }))
-      .rejects.toThrow("init=/sync= modifiers require enableDirectionalInitialSync.");
-    error.mockRestore();
+    const explicit = await page(`<${tag} data-wcs="status#init=element: st"></${tag}><p>{{ st }}</p>`, { st: "seed" });
+    expect(explicit.root.querySelector("p")!.textContent).toBe("ready");
   });
 
   it("コメントの接頭辞が構造のアンカーの文字になる", async () => {

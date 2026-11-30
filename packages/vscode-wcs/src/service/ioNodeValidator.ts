@@ -299,7 +299,7 @@ function validateBindingAgainstContract(
   // storage のシード: 非 manual では state の側が先に書くので、リテラルのシード（null・'' から
   // 中身のあるオブジェクトまで）が保存値を読み込みのたびに上書きする — データが消えるので error。
   // 空の値に限っていたため、`{ token: "", user: {…} }` のシードは黙って通っていた（docs/seam-apps.md、
-  // router-auth）。undefined のシード（`enableDirectionalInitialSync` を切ったページの形）と、式・
+  // router-auth）。undefined のシード（4.x で `enableDirectionalInitialSync` を切ったページの形）と、式・
   // 識別子（判断しない）は対象外。`#init=element` / `#init=auto` は load-before-bind の宣言的な解なので対象外。
   if (tagName === 'wcs-storage' && property === 'value' && !hasManual && parsed.path
     && !/(?:^|,)init=(?:element|auto)\b/.test(modifiers)) {

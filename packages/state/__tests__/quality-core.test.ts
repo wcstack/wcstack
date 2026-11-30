@@ -1063,7 +1063,7 @@ describe("E1: HTML の書き込み先と、注入したサニタイザ policy", 
     expect(sanitized).toHaveLength(3);
   });
 
-  it("attr.srcdoc: と、wc-bindable の要素への innerHTML:（向きの検査を切っていても）も policy を通る", async () => {
+  it("attr.srcdoc: と、wc-bindable の要素への innerHTML: も policy を通る", async () => {
     sanitized.length = 0;
     setTrustedTypesPolicy(strip);
     const tag = `quality-panel-tt-${seq++}`;
@@ -1071,7 +1071,7 @@ describe("E1: HTML の書き込み先と、注入したサニタイザ policy", 
       static wcBindable = { protocol: "wc-bindable", version: 1, properties: [], inputs: [{ name: "title" }] };
     });
     const { root } = await page(`<${tag} data-wcs="innerHTML: body"></${tag}><iframe data-wcs="attr.srcdoc: body"></iframe>`, {
-      body: `<img src=x onerror="alert(1)">x`, $behavior: { enableDirectionalInitialSync: false },
+      body: `<img src=x onerror="alert(1)">x`,
     });
     expect(root.querySelector(`${tag} img`)).toBeNull();
     expect(root.querySelector(tag)!.innerHTML).toBe("x");

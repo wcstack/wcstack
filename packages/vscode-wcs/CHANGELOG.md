@@ -2,6 +2,14 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
+## Unreleased
+
+5.0 の規則（次の major。`@wcstack/state` 5.0 と一緒に出す — docs/v5-direction-2026-11.md §7）。
+
+- `$behavior` の `sameValueGuard` / `enableDirectionalInitialSync`（5.0 で外れた。常に有効）は `wcs/behavior-invalid`（error）で、`true` でも報告し、5.0 で外れたことと何が常に有効かを言う。`wcs/v5-migration` はこの 2 つを言わなくなった。
+- `wcs/path-readonly`: `$behavior: { enableDirectionalInitialSync: false }` のページを読み分けない（出力は束ねた時点で書かれる、と常に判定する）。
+- `$behavior` の型（preamble）は manifest から作るので、5.0 の state を同梱すると `enableMustache` だけになる。
+
 ## 2.27.0 — 2026-11-29
 
 `@wcstack/state` 4.34.0 から作った（npm の `@wcstack/lint` 4.34.0・`@wcstack/typescript` 4.34.0 と同じ判定）。5.0 の予告（著者の決定 2026-11-29 — docs/v4-direction-2026-10.md §5.31、手引きは docs/migration-v5.ja.md）。`@wcstack/state` 4.34 の `v5-migration` の後付けが実行時に言うものの、静的な対。

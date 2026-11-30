@@ -11,12 +11,13 @@
  *   - `<wcs-storage key="…">`, and `key:` bound on one — 5.0 takes the key as `storage-key` (`storageKey:`) only;
  *   - `attr.on*:` — a handler written as a string, which 5.0 refuses;
  *   - `trigger:` written before another input of the same element (`trigger: go; url: listUrl`) — bindings apply in the
- *     order written in 4.x, so the trigger fires before the input is there; 5.0 applies the inputs first;
- *   - `$behavior: { sameValueGuard: false }` / `{ enableDirectionalInitialSync: false }` — 5.0 removes both options.
+ *     order written in 4.x, so the trigger fires before the input is there; 5.0 applies the inputs first.
  *
- * Only what is certain: a literal path, a binding that is written out, an element whose contract the lint has, a
- * `$behavior` entry whose value is the literal `false`. The traps 5.0 designs out that already have a rule of their
- * own (`wcs/submit-without-prevent`, `wcs/storage-seed-clobber`, …) keep that rule: its message says what 5.0 does.
+ * Only what is certain: a literal path, a binding that is written out, an element whose contract the lint has. The
+ * traps 5.0 designs out that already have a rule of their own (`wcs/submit-without-prevent`, `wcs/storage-seed-clobber`,
+ * …) keep that rule: its message says what 5.0 does. `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
+ * were reported here in 4.34; 5.0 removed them, and `wcs/behavior-invalid` reports them as an error
+ * (configDeclarationValidator.ts).
  *
  * pure (DOM / vscode 非依存)。
  */
@@ -28,11 +29,9 @@ import { findAllBindAttributes, parseBindingExpression, splitBindingExpressions 
 import { createContractLookup, memberRole } from './elementMembers.js';
 import { propertyName } from './formInputValidator.js';
 import { blankComments, createApiCallRegex, literalString, splitCallArgs } from './scriptCallArgs.js';
-import { analyzeDeclarationEntries } from './stateAnalyzer.js';
 import type { FileReader } from './statePathResolver.js';
 
 const STORAGE_TAG = 'wcs-storage';
-const REMOVED_BEHAVIORS: ReadonlySet<string> = new Set(['sameValueGuard', 'enableDirectionalInitialSync']);
 
 export function validateV5Migration(
   html: string,
@@ -95,8 +94,8 @@ export function validateV5Migration(
     }
   }
 
-  // --- the scripts: $postUpdate with a `*`, the two $behavior options --------------------------------------------
-  if (html.includes('$postUpdate') || html.includes('$behavior')) {
+  // --- the scripts: $postUpdate with a `*` ----------------------------------------------------------------------
+  if (html.includes('$postUpdate')) {
     for (const element of parseWcsStateElements(html, stateTagName)) {
       for (const block of element.scriptBlocks) {
         if (block.content.includes('$postUpdate')) {
@@ -112,12 +111,6 @@ export function validateV5Migration(
             if (at <= 0) continue;
             const start = block.contentStart + call.starts[0];
             report(start, start + call.args[0].trimEnd().length, msgs.v5PostUpdateWildcard(path, segments.slice(0, at).join('.')));
-          }
-        }
-        if (block.content.includes('$behavior') && element.mountPath === null && !element.bindComponent) {
-          for (const entry of analyzeDeclarationEntries(block.content, '$behavior')) {
-            if (!REMOVED_BEHAVIORS.has(entry.name) || entry.value !== 'false') continue;
-            report(block.contentStart + entry.start, block.contentStart + entry.end, msgs.v5BehaviorRemoved(entry.name));
           }
         }
       }

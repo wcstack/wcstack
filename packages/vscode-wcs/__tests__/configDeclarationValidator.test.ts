@@ -20,9 +20,23 @@ const state = (body: string, attrs = '') =>
   `<wcs-state${attrs}><script type="module">\nexport default {\n${body}\n};\n</script></wcs-state>`;
 
 describe('$behavior', () => {
-  it('3 つのキーと boolean の値は通す（識別子・式の値は断定しない）', () => {
-    expect(diagnose(state(`  $behavior: { enableMustache: false, sameValueGuard: true, enableDirectionalInitialSync: FLAG },`))).toEqual([]);
+  it('enableMustache と boolean の値は通す（識別子・式の値は断定しない）', () => {
+    expect(diagnose(state(`  $behavior: { enableMustache: false },`))).toEqual([]);
     expect(diagnose(state(`  $behavior: { enableMustache: !DEV },`))).toEqual([]);
+  });
+
+  // 5.0 は sameValueGuard と enableDirectionalInitialSync を外した（常に有効）: 値によらず error で、何が常に有効かを言う
+  it('5.0 で外れた 2 つのキーは、true でも wcs/behavior-invalid（error）で、外れたと言う', () => {
+    const found = diagnose(state(`  $behavior: { sameValueGuard: true, enableDirectionalInitialSync: false },`));
+    expect(found.map(d => [d.code, d.severity, d.text])).toEqual([
+      [WcsDiagnosticCode.BehaviorInvalid, 'error', 'sameValueGuard'],
+      [WcsDiagnosticCode.BehaviorInvalid, 'error', 'enableDirectionalInitialSync'],
+    ]);
+    expect(found[0].message).toBe('"sameValueGuard" is a $behavior key 5.0 removed (the same-value guard is always on; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)');
+    expect(found[1].message).toContain('direction-aware initial sync is always on — #init= / #sync= always work');
+    const ja = diagnose(state(`  $behavior: { sameValueGuard: true, enableDirectionalInitialSync: false },`), 'ja');
+    expect(ja[0].message).toContain('"sameValueGuard" は 5.0 で外れた $behavior のキーです（同値ガードは常に有効');
+    expect(ja[1].message).toContain('#init= / #sync= はいつでも書けます');
   });
 
   it('知らないキーは wcs/behavior-invalid（error）で、近い名前を提案する', () => {
@@ -36,15 +50,13 @@ describe('$behavior', () => {
   });
 
   it('boolean でない値（文字列・数値・null・undefined・オブジェクト・関数）は値の範囲に error', () => {
-    const found = diagnose(state(`  $behavior: {
-    enableMustache: "no",
-    sameValueGuard: 0,
-    enableDirectionalInitialSync: undefined,
-  },`), 'ja');
-    expect(found.map(d => d.text)).toEqual(['"no"', '0', 'undefined']);
-    expect(found[0].message).toContain('true か false');
-    const more = diagnose(state(`  $behavior: { enableMustache: null, sameValueGuard: {}, enableDirectionalInitialSync() { return true; } },`));
-    expect(more.map(d => d.text)).toEqual(['null', '{}', 'enableDirectionalInitialSync']);
+    for (const [value, text] of [['"no"', '"no"'], ['0', '0'], ['undefined', 'undefined'], ['null', 'null'], ['{}', '{}']]) {
+      const found = diagnose(state(`  $behavior: { enableMustache: ${value} },`), 'ja');
+      expect(found.map(d => d.text), value).toEqual([text]);
+      expect(found[0].message).toContain('true か false');
+    }
+    const method = diagnose(state(`  $behavior: { enableMustache() { return true; } },`));
+    expect(method.map(d => d.text)).toEqual(['enableMustache']);
   });
 
   it('オブジェクトでない $behavior（null・配列も）は error、値が読めない式は黙る', () => {
@@ -179,7 +191,8 @@ describe('名前の表は @wcstack/state 4.0 の manifest から読む', () => {
 
   it('BEHAVIOR_KEYS は manifest の behaviorOptions のキー', () => {
     expect([...BEHAVIOR_KEYS]).toEqual(Object.keys(manifest.behaviorOptions));
-    expect([...BEHAVIOR_KEYS]).toEqual(['enableMustache', 'sameValueGuard', 'enableDirectionalInitialSync']);
+    // (5.0 removed sameValueGuard and enableDirectionalInitialSync)
+    expect([...BEHAVIOR_KEYS]).toEqual(['enableMustache']);
     expect(Object.values(manifest.behaviorOptions).every(o => o.type === 'boolean')).toBe(true);
   });
 

@@ -138,7 +138,8 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     const m = getWcsManifest();
     // every option a boolean, true when left out (engine.ts loadTarget)
     expect(m.behaviorOptions).toEqual(Object.fromEntries(BEHAVIOR_KEYS.map((k) => [k, { type: "boolean", default: true }])));
-    expect(Object.keys(m.behaviorOptions)).toEqual(["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"]);
+    // (5.0 removed sameValueGuard and enableDirectionalInitialSync: always on)
+    expect(Object.keys(m.behaviorOptions)).toEqual(["enableMustache"]);
     // the split loader's allow-list, the add-ons the full build installs, and the split build's entries agree
     expect(m.features).toEqual([...FEATURE_NAMES]);
     expect(m.features).toEqual(ALL_FEATURES.map((f) => f.name));

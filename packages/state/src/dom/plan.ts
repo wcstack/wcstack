@@ -58,7 +58,6 @@ function flags(engine: Engine, mods: string[]): Flags {
   for (const m of mods) {
     const i = m.indexOf("=");
     if (i < 0) continue;
-    if (!engine.directional) raise(M.DirectionalSyncDisabled);
     const key = m.slice(0, i).trim();
     const value = m.slice(i + 1).trim();
     const isInit = key === "init";

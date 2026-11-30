@@ -624,7 +624,7 @@ Automatically enabled for:
 
 **The problem this solves.** An element that already holds a value when its binding attaches — `<wcs-storage>` after loading a persisted value, a clock, a widget restoring its own snapshot — is overwritten by the state seed, because the initial sync of a two-way binding writes state→element. Adding `#init=element` to that one binding makes the *element* win the initial sync instead; later changes flow both ways as usual. That case (load-before-bind) is spelled out below; the rest of this section is the general rule it is an instance of.
 
-For custom elements that declare `static wcBindable`, every prop binding resolves an **authority** — which side wins the **initial sync** when the binding attaches. The steady-state direction is decided separately, by the member's declared shape: an output-only member never accepts state writes (a permanent contract), while a two-way member flows both ways after the initial sync regardless of which side won it. The default authority is derived from where the member is declared (on by default; `$behavior: { enableDirectionalInitialSync: false }` turns it off for a state tree — see [`$behavior`](#behavior)):
+For custom elements that declare `static wcBindable`, every prop binding resolves an **authority** — which side wins the **initial sync** when the binding attaches. The steady-state direction is decided separately, by the member's declared shape: an output-only member never accepts state writes (a permanent contract), while a two-way member flows both ways after the initial sync regardless of which side won it. The default authority is derived from where the member is declared (always on since 5.0 (not released yet); up to 4.x `$behavior: { enableDirectionalInitialSync: false }` turned it off for a state tree):
 
 | Member declared in | Default authority | Effect |
 |---|---|---|
@@ -700,7 +700,7 @@ With `sync=connect`, state→element writes stay suppressed until the connect sn
 
 Notes:
 
-- With `$behavior: { enableDirectionalInitialSync: false }` (opt-out), writing `#init=`/`#sync=` throws (`#31`), members are not checked against the declaration, and state wins every initial sync, output-only members included.
+- Since 5.0 (not released yet) there is no opt-out: a state that writes `$behavior: { enableDirectionalInitialSync: false }` is refused (`#44`). Up to 4.x it made `#init=`/`#sync=` throw (`#31`), skipped the member checks and let state win every initial sync, output-only members included.
 - Do not seed state with placeholder values (`value: []`, `query: ""`) for output-only members — the element's real initial value (often `null`/`undefined`) replaces the seed. Match the seed to the element's actual initial value and null-guard display values with a derived getter.
 - A binding to a member the declaration does not list throws `#38` — since 4.17 with the lint's code and the tag: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.` (up to 4.16: `Property "x" is not declared by wcBindable.`); an attribute of the tag is written in the markup or bound as `attr.x:`. So does an `#init=` the member's shape does not allow (`#39`), and `sync=connect` on a member that is not an observable property (`#40`). Authority governs only the initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6).
 
@@ -1424,7 +1424,7 @@ Three rules decide what the dependency graph sees. None of them matters until yo
 |---|---|
 | **Only path reads through `this` are tracked.** `this.form` tracks `form`; `this["form.name"]` tracks `form.name`; `this.form.name` tracks **`form` only** — the `.name` is a plain property access on the object that came back. `Date.now()`, the DOM, a module variable, a closed-over object register nothing | The getter is never re-evaluated for that input; the first value sticks (the examples above). A getter that reads `this.form.name` does not re-run when a bound `<input data-wcs="value: form.name">` changes — read `this["form.name"]` |
 | **Reads inside a setter are not tracked.** A setter is an imperative assignment, not a derivation, so nothing it reads becomes a dependency of anything | A setter that reads `this.a` to decide what to write does not run again when `a` changes — only a getter re-runs |
-| **The same-value guard applies to primitives only.** A primitive write `Object.is`-equal to the current value is dropped before anything is enqueued; an object or array write always passes, even the same reference | Assigning the same string again fires nothing; assigning the same object again re-fires its bindings and `$watch` (`$behavior.sameValueGuard`; a `semantics: "event"` property is exempt either way). A list is the exception: its rows follow the array's items only when a **new** array is assigned. The same array assigned again — or `$postUpdate` — re-reads what is below the rows it has, but adds, removes or replaces no row: `cards[i] = card; this.cards = cards` keeps showing the old card. Assign a new array (`this.cards = cards.with(i, card)`, `[...cards, x]`); lint reports the in-place change (`wcs/array-index-assign`, `wcs/array-mutation`) |
+| **The same-value guard applies to primitives only.** A primitive write `Object.is`-equal to the current value is dropped before anything is enqueued; an object or array write always passes, even the same reference | Assigning the same string again fires nothing; assigning the same object again re-fires its bindings and `$watch` (always on since 5.0 (not released yet) — up to 4.x `$behavior.sameValueGuard: false` turned it off; a `semantics: "event"` property is exempt either way). A list is the exception: its rows follow the array's items only when a **new** array is assigned. The same array assigned again — or `$postUpdate` — re-reads what is below the rows it has, but adds, removes or replaces no row: `cards[i] = card; this.cards = cards` keeps showing the old card. Assign a new array (`this.cards = cards.with(i, card)`, `[...cards, x]`); lint reports the in-place change (`wcs/array-index-assign`, `wcs/array-mutation`) |
 
 The first rule is the one static analysis can catch: `wcs-validate` and the VS Code extension report `wcs/getter-untracked-read` when a getter reads `this.form.name` and the document writes `form.name` somewhere (a `value:` binding, a spread, `this["form.name"] = …`). A root that is only ever replaced wholesale — router params, a `$stream` fold — is left alone. Since 4.9 it is an **error** when a binding on the page writes the path the getter reads — `<wcs-fetch data-wcs="...: monthFetch">` writes `monthFetch.value`, so a getter reading `this.monthFetch.value` never sees the response — and stays a warning when only the script writes it. Since 4.24, the same code also reports, as a warning, a getter that reads the window or the document — `innerWidth`, `scrollY`, `matchMedia(…)`, `navigator.onLine`, `document.hidden` and the like — and names what to bind instead (`<wcs-resize>`, `<wcs-media-query>`, `<wcs-network>`), or says to keep the value in state and write it from an event handler where no element gives it (the scroll position, the page's visibility).
 
@@ -2843,7 +2843,7 @@ The handler runs with `this` bound to a **writable** state proxy, so it can writ
 | `prev` | The value at the **start of the batch** (first-write-wins). Recorded **only when a primitive is written** to the watched path itself (the value before may be an object) — see below. For a getter: its previous evaluation |
 | `...indexes` | Only for wildcard paths: this scope's own loop indexes, same convention as `$1`, `$2` |
 
-**`prev` comes only with primitive writes.** It reuses the old value the same-value guard reads before writing a primitive, so watch costs no extra read — and it is `undefined` when the new value is a reference type (an in-place mutation would give you the same reference anyway), when an object above the path was written, for `$postUpdate`, for a row that entered the list, and when `$behavior.sameValueGuard` is off. A primitive written over an object passes that object as `prev`.
+**`prev` comes only with primitive writes.** It reuses the old value the same-value guard reads before writing a primitive, so watch costs no extra read — and it is `undefined` when the new value is a reference type (an in-place mutation would give you the same reference anyway), when an object above the path was written, for `$postUpdate`, and for a row that entered the list (up to 4.x also when `$behavior.sameValueGuard` was off). A primitive written over an object passes that object as `prev`.
 
 **Watch adds almost no firing condition of its own.** It fires for whatever landed in the update batch: an equal primitive write is already dropped before it is enqueued (so you effectively get change-only firing), while an occurrence write — a `semantics: "event"` property — is deliberately *not* dropped, and still fires with `cur === prev`. Two cases compare values: a key with a numeric index (`"items.0.v"`) fires only when the value at that index changed, and a row getter (`items.*.label`) on a row that a list assignment or re-sort kept fires only when its value changed — unless a write in the same batch changed something the getter read outside its row (`now`, `items.length`, a root getter that reads them) or wrote the same path in another row. If you need edge detection, compare `cur` and `prev` in the handler.
 
@@ -3236,7 +3236,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 28 | | `filter <name> requires a number value, not <what it was>` (a string adds: `— put |number before |<name>, or convert it where it is read`) |
 | 29 | | `filter <name> requires a date value (a Date), not <what it was>` (a string or a number adds: `— make the Date where it is read: a getter returning new Date(…)`; since 4.9, a date-only string such as `"2026-10-01"` also says that `new Date("2026-10-01")` is midnight UTC — the day before west of Greenwich — and `new Date(y, m - 1, d)` is that day where the page is) |
 | 30 | | `filter <name> requires an array value` |
-| 31 | | `init=/sync= modifiers require enableDirectionalInitialSync.` |
+| 31 | | Retired in 5.0 (not released yet) with `$behavior.enableDirectionalInitialSync` (up to 4.x: `init=/sync= modifiers require enableDirectionalInitialSync.`) |
 | 32 | | `"<text>": the "@name" selector was removed in v2 — there is a single state tree. …` |
 | 33 | | `Unknown binding modifier "<key>" in "<modifier>".` |
 | 34 | | `Binding modifier "<key>" may only be specified once.` |
@@ -3479,7 +3479,7 @@ Every failure mode reports and continues; nothing already applied is reverted:
 In short:
 
 - **Removed:** `$scan` (fold in a `$watch` or an `$on` handler); the 3.2 old names — the filters `inc` `dec` `fix` `uc` `lc` `cap` `rep` `rev` `pad` `null`, `$trackDependency` / `$untrackDependency`, `$updatedCallback` / `$streams`; the `substr` filter (`slice(start, start + length)`); the `bootstrapState()` options `debug`, `commentTextPrefix` and `enablePropagationContext`; `IStateElement.listPaths` / `getterPaths` / `setterPaths` / `nextVersion()`.
-- **Configuration:** `enableMustache`, `sameValueGuard` and `enableDirectionalInitialSync` move from `bootstrapState()` to the `$behavior` of each root state, and every package's `bootstrapXxx()` throws on an option it does not have ([Configuration](#configuration)).
+- **Configuration:** `enableMustache`, `sameValueGuard` and `enableDirectionalInitialSync` move from `bootstrapState()` to the `$behavior` of each root state (in 5.0 (not released yet) the last two are gone: always on), and every package's `bootstrapXxx()` throws on an option it does not have ([Configuration](#configuration)).
 - **Events:** `on*:` handlers of the common bubbling events are delegated to the root, so `event.currentTarget` is the root; `#direct` opts a binding out ([Event Handling](#event-handling)).
 - **Lists:** writing a list element replaces the value at that position — to move rows, assign a new array ([`$resolve`](#resolve--access-by-explicit-index)); `for:` takes no filters ([Loop](#loop-for)); `data-wcs` is removed from row and branch elements, and `outerHTML:` / `outerText:` cannot be used inside templates ([What the page walk binds](#what-the-page-walk-binds)).
 - **Volumes:** a volume no longer runs `$watch`, `$listKeys` or `$renderedCallback`, and takes no injections ([`mount=`](#mounting-additional-state-mount)).
@@ -3553,7 +3553,7 @@ How a state tree behaves is declared by its state, not by the page:
 
 ```javascript
 export default {
-  $behavior: { enableMustache: false, sameValueGuard: false },
+  $behavior: { enableMustache: false },
   count: 0,
 };
 ```
@@ -3561,9 +3561,8 @@ export default {
 | Key | Default | Description |
 |---|---|---|
 | `enableMustache` | `true` | `{{ }}` in text is a binding ([Mustache Syntax](#mustache-syntax)). `false` leaves the braces as text; comment bindings are bound either way |
-| `sameValueGuard` | `true` | Drop a primitive write whose value is `Object.is`-equal to the current one before anything is enqueued — bindings and `$watch` effectively fire on change only; reference types always pass. `false` lets equal writes through and makes `$watch`'s `prev` `undefined` |
-| `enableDirectionalInitialSync` | `true` | Direction-aware binding authority (`#init=` / `#sync=` binding modifiers) — see [Binding Authority](#binding-authority-init--sync). `false` opts out: `#init=` / `#sync=` throw, and state wins every initial sync |
 
+- Since 5.0 (not released yet) `enableMustache` is the only key. The same-value guard (a primitive write `Object.is`-equal to the current value is dropped before anything is enqueued) and direction-aware initial sync ([Binding Authority](#binding-authority-init--sync)) are always on: a state that names `sameValueGuard` or `enableDirectionalInitialSync` is refused (`#44`; with the diagnostics add-on the message says what is always on). Up to 4.x both were keys here, `true` by default.
 - Each key is a boolean. An unknown key, a value that is not a boolean, or a `$behavior` that is not an object — `null` and an array included — throws (`#44`).
 - It applies to the tree of the `<wcs-state>` that declares it, its volumes included. **Each root state declares its own** — the page's root, a root `<wcs-state>` in a shadow root, a mounted component, a DCC: nothing is inherited from a host. A volume may not declare one ([`mount=`](#mounting-additional-state-mount)).
 - A re-set (`setInitialState()` on an initialized element) may not change it: that throws `#45` — create the element again. A re-set state without `$behavior` is compared with the defaults, so repeat the declaration in it.
@@ -3624,12 +3623,12 @@ CSP all resolve against it), and two alternatives were weighed — the router re
 Read [docs/i18n-design.md](../../docs/i18n-design.md) §9-1 before choosing a
 different shape; `examples/router-i18n` is the reference layout.
 
-> `$behavior.enableDirectionalInitialSync` and `enableContractAnalyzer` are **architecture-hardening**
+> Direction-aware initial sync and `enableContractAnalyzer` are **architecture-hardening**
 > features; their normative reference is `docs/architecture-hardening/`.
-> `enableDirectionalInitialSync` defaults **on**: it assigns per-property
+> Direction-aware initial sync is always **on** since 5.0 (not released yet), which removed its
+> opt-out (`$behavior.enableDirectionalInitialSync`): it assigns per-property
 > initial-sync authority (an output-only `wcBindable` member reads its initial value
-> element→state; two-way / input members keep state→element), and the key is a permanent
-> opt-out. `enableContractAnalyzer`
+> element→state; two-way / input members keep state→element). `enableContractAnalyzer`
 > is opt-in (default `false`, zero runtime cost when off); when on, the exported
 > `analyzeContract()` API reports drift between a live `static wcBindable` surface and
 > a sidecar manifest for dev-time diagnostics.

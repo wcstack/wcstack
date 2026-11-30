@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+The draft of 5.0, kept here for the whole rc series ([docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) — Japanese; what a 4.x page writes to do the same on 5.0 is in [docs/migration-v5.md](./docs/migration-v5.md)). 5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.
+
+### Removed
+
+- `@wcstack/state`: **`$behavior`'s `sameValueGuard` and `enableDirectionalInitialSync`.** The same-value guard and direction-aware initial sync are always on. A state that names either — `true` included — is refused like any key that is not an option (`#44`); with the diagnostics add-on the message says what is always on (`… 5.0 removed it: the same-value guard is always on. Take it out.`). Message `#31` (`init=/sync= modifiers require enableDirectionalInitialSync.`) is retired with the option; numbers are never reused. The tooling manifest's `behaviorOptions` lists `enableMustache` only. `core.min.js`: 20,476 → 20,382 B. 4.34 told a state that set one to `false` (`[wcs/v5-migration]`); that notice is gone from the `v5-migration` add-on ([guide](./docs/migration-v5.md#behavior-removed)). `@wcstack/lint` and the VS Code extension report the keys as errors of `wcs/behavior-invalid` with the same reason, and `wcs/v5-migration` no longer reports them.
+
 ## [4.34.0] — 2026-11-29
 
 The announcements of 5.0: what the next major changes, told to the pages it changes, before it changes it — the author's decisions of 2026-11-29 ([docs/v4-direction-2026-10.md](./docs/v4-direction-2026-10.md) §5.31; the guide is [docs/migration-v5.md](./docs/migration-v5.md)). Nothing a page does changes, and `core.min.js` stays 20,476 B.

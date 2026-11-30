@@ -107,16 +107,13 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   row: StateRow | null, owner: Block | null, bd: Bindable): Binding {
   const out = bd.properties.get(name) ?? null;
   const input = bd.inputs.has(name);
-  // enableDirectionalInitialSync off (3.x opt-out): no member checks (and no init= / sync=, see
-  // plan.ts); state wins every initial sync, output-only included
-  const directional = engine.directional;
-  if (directional && out === null && !input) raise(M.MemberUndeclared, [name, el.localName]);
+  if (out === null && !input) raise(M.MemberUndeclared, [name, el.localName]);
   // what the member's shape allows: output-only takes element / none, input-only state / none, two-way any
   const init = spec.init;
   const refused = out === null ? init === "element" || init === "auto" : !input && (init === "state" || init === "auto");
   if (refused) raise(M.InitIncompatible, [init, name]);
   if (spec.sync === "connect" && out === null) raise(M.SyncConnectNeedsOutput, [name]);
-  const outputOnly = directional && out !== null && !input;
+  const outputOnly = out !== null && !input;
   const b = new Binding(engine, K_CUSTOM, el, name, pattern, row, owner, spec.filters, undefined);
   b.inFilters = spec.inFilters;
   // state → element (every member but an output-only one)

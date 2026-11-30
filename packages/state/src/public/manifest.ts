@@ -50,8 +50,10 @@ const INDEX_PARAM_PREFIX = "$";
 /**
  * A state's `$behavior` options, in the order the engine reads them (engine.ts `BEHAVIOR_KEYS` — not imported, so this
  * DOM-free bundle stays without the engine and the core keeps its own list; public-surface.test.ts pins them equal).
+ * 5.0 removed `sameValueGuard` and `enableDirectionalInitialSync` (always on): a tool that finds one reports a key that
+ * is not an option, as the runtime refuses it.
  */
-const BEHAVIOR_OPTION_KEYS: readonly string[] = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+const BEHAVIOR_OPTION_KEYS: readonly string[] = ["enableMustache"];
 
 export interface IWcsManifest {
   version: number;

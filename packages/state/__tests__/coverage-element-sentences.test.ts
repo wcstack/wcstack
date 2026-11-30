@@ -55,7 +55,6 @@ const RENDERED: [M, unknown[], string][] = [
   [M.FilterCurrencyInvalid, ["yen"], 'filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "yen"'],
   [M.FilterTimeZoneInvalid, ["time", "Asia/Tokio"], 'filter time takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "Asia/Tokio"'],
   [M.FilterValueNotArray, ["join"], "filter join requires an array value"],
-  [M.DirectionalSyncDisabled, [], "init=/sync= modifiers require enableDirectionalInitialSync."],
   [M.ModifierUnknown, ["foo", "foo=1"], 'Unknown binding modifier "foo" in "foo=1".'],
   [M.ModifierTwice, ["init"], 'Binding modifier "init" may only be specified once.'],
   [M.ModifierValue, ["sync", "later"], 'Invalid sync modifier value "later".'],
@@ -138,6 +137,14 @@ describe("番号付きのメッセージの文面（診断の後付け）", () =
 
   it.each(RENDERED.map(([id, args, expected]) => [id, args, expected] as const))("#%i は値を埋めた文面になる", (id, args, expected) => {
     expect(text(id, args)).toBe(expected);
+  });
+
+  // 5.0 で外した $behavior の 2 つ（#44）: 何が常に有効になったかを言う。bootstrapState に書いたなら、4.0 の移動も
+  it.each([
+    [["$behavior", "sameValueGuard"], `$behavior: "sameValueGuard" is not one of its options, or not of the option's type. 5.0 removed it: the same-value guard is always on. Take it out.`],
+    [["bootstrapState", "enableDirectionalInitialSync"], `bootstrapState: "enableDirectionalInitialSync" is not one of its options, or not of the option's type. 4.0 moved it to the state's $behavior. 5.0 removed it: direction-aware initial sync is always on (#init= / #sync= always work). Take it out.`],
+  ])("#44 は 5.0 で外したキー %j を言う", (args, expected) => {
+    expect(text(M.OptionInvalid, args)).toBe(expected);
   });
 
   // 解決できない import（Chromium・Firefox・WebKit の文）は CSP ではなく blob: の基底を言う（community-hall）

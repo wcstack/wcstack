@@ -147,6 +147,7 @@
 
 - **5.0** は `sameValueGuard` と `enableDirectionalInitialSync` を外す。どちらも常に有効になる。`enableMustache` は残る。
 - **知らせ**: どちらかを `false` にした state に `[wcs/v5-migration]`。lint も報告する（`wcs/v5-migration`）。
+- **5.0 では**: どちらかを書いた state は初期化に失敗する —— 4.34 が言わなかった `true` も（`#44`。diagnostics の後付けがあると `… 5.0 removed it: the same-value guard is always on. Take it out.`）。
 - **どちらでも動く形**: そのオプションを外して、ページを確かめる。
 
 <a id="undefined-input"></a>

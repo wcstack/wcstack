@@ -14,9 +14,9 @@
  * 読めない・宣言が無い・値がリテラルの `false` でない（式・識別子）なら「既定のまま」（true）と答える —
  * 断定できる形だけで検査を外す。
  *
- * `enableDirectionalInitialSync: false`（3.x の初期同期に戻す設定）も同じ読み方で答える（`isDirectionalSyncDisabled`）:
- * その木では、カスタム要素の出力だけのメンバーも束ねた時点で要素の値を state に書かない（state の dom/wc.ts の
- * attachProperty — `wcs/path-readonly` が「初期化が失敗する」と言えるのは既定のときだけ）。
+ * 5.0 は `sameValueGuard` と `enableDirectionalInitialSync` を外した（常に有効。書いた state は読み込みで拒まれる —
+ * configDeclarationValidator.ts が error にする）。4.x までここにあった `isDirectionalSyncDisabled`（向きを見る初期同期を
+ * 切ったページでは、出力だけのメンバーも束ねた時点で要素の値を書かない）は、答えが常に false になったので消した。
  *
  * pure（ファイルは reader 経由）。
  */
@@ -27,7 +27,6 @@ import { readStateScript, type FileReader } from './statePathResolver.js';
 
 const BEHAVIOR_KEY = '$behavior';
 const MUSTACHE_KEY = 'enableMustache';
-const DIRECTIONAL_KEY = 'enableDirectionalInitialSync';
 
 /**
  * ページの root の state が `$behavior.enableMustache` を `false` と宣言しているか。読めなければ false
@@ -35,14 +34,6 @@ const DIRECTIONAL_KEY = 'enableDirectionalInitialSync';
  */
 export function isMustacheDisabled(html: string, stateTagName: string = 'wcs-state', fileReader?: FileReader): boolean {
   return isBehaviorDisabled(MUSTACHE_KEY, html, stateTagName, fileReader);
-}
-
-/**
- * ページの root の state が `$behavior.enableDirectionalInitialSync` を `false` と宣言しているか。読めなければ false
- * （既定の true のまま）。
- */
-export function isDirectionalSyncDisabled(html: string, stateTagName: string = 'wcs-state', fileReader?: FileReader): boolean {
-  return isBehaviorDisabled(DIRECTIONAL_KEY, html, stateTagName, fileReader);
 }
 
 /** ページの root の state が `$behavior.<key>` をリテラルの `false` と宣言しているか。 */

@@ -14,11 +14,13 @@ import { report } from "./parser/raiseError";
 const DECLARATIONS: [string, string][] = [["$watch", "temporal"], ["$stream", "temporal"], ["$listKeys", "list-keys"], ["$recursion", "recursion"]];
 
 /**
- * The options of `$behavior` (each true by default): what an engine reads them as is `mustache` / `guard` / `directional`.
+ * The options of `$behavior`: `enableMustache` (true by default), read as `mustache`. 5.0 removed `sameValueGuard` and
+ * `enableDirectionalInitialSync`: the same-value guard and direction-aware initial sync are always on, and a state that
+ * names one is refused as for any key that is not an option (the diagnostics add-on says that 5.0 removed it).
  * The tooling manifest publishes the same list (`behaviorOptions`, public/manifest.ts — public-surface.test.ts pins
  * them equal; the manifest does not import the engine).
  */
-export const BEHAVIOR_KEYS: readonly string[] = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+export const BEHAVIOR_KEYS: readonly string[] = ["enableMustache"];
 
 /** `**` binds a depth only where a path is read: an assignment, $resolve, $postUpdate and $dependOn refuse it. */
 function unbound(path: string): string {
@@ -144,10 +146,8 @@ function ctxRow(ctx: StateRow | null, p: Pattern, k: number): StateRow | null {
  */
 export class Engine implements ReconcileHooks {
   target!: Record<string, any>;
-  /** `$behavior` (fixed at construction): `{{ }}` text, the same-value guard, direction-aware initial sync. */
+  /** `$behavior.enableMustache` (fixed at construction): `{{ }}` in text is a binding. */
   mustache!: boolean;
-  guard!: boolean;
-  directional!: boolean;
   readonly patterns: PatternTable;
   readonly strategy: Strategy;
   readonly proxy: Record<string, any>;
@@ -854,7 +854,7 @@ export class Engine implements ReconcileHooks {
     if (p.depth > 0 && row === null) raise(M.NoRow, [p.path]);
     // under a getter, the value before is read through it (the data has no such path)
     const old = p.underGetter ? this.readUntracked(p, row) : this.readData(p, row);
-    if (!occurrence && this.guard && Object.is(old, value) && Object(value) !== value) return;
+    if (!occurrence && Object.is(old, value) && Object(value) !== value) return;
     if (p.last === WILDCARD) {
       // element write: the position keeps its row, the row takes the new value
       const r = row!;
@@ -1082,15 +1082,13 @@ export class Engine implements ReconcileHooks {
     const c = target.$behavior === undefined ? {} : target.$behavior;
     if (typeof c !== "object" || !c || Array.isArray(c)) raise(M.OptionInvalid, ["state", "$behavior"]);
     for (const key in c) if (!BEHAVIOR_KEYS.includes(key) || typeof c[key] !== "boolean") raise(M.OptionInvalid, ["$behavior", key]);
-    const [mustache, guard, directional] = BEHAVIOR_KEYS.map((key) => c[key] ?? true);
+    const mustache = c.enableMustache ?? true;
     // a re-set keeps the engine, and what was built by the old options
-    if (this.target !== undefined && (mustache !== this.mustache || guard !== this.guard || directional !== this.directional)) raise(M.BehaviorChanged);
+    if (this.target !== undefined && mustache !== this.mustache) raise(M.BehaviorChanged);
     // (read before anything is taken in: a malformed declaration leaves a re-set's old state in place)
     const commands = commandNamespace(target, this.commands);
     const events = eventTokens(target, this.deliverFn);
     this.mustache = mustache;
-    this.guard = guard;
-    this.directional = directional;
     hooks.declare?.(this, target);
     this.target = target;
     this.slotCount = 0;
