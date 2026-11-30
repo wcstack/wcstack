@@ -1062,3 +1062,5 @@ spec（Chromium で 24 件、うち 9 件は Firefox でも）は、例のサー
 | 予告が、効かない書き方を勧めていた | **名指した 13 本の一覧のうち 12 本が getter だった**（city-library 5、family-ledger 3、music-room 3、router-auth 1）。予告は `$listKeys` を書けと言っていた — getter には何もしない（`[wcs/list-keys-getter]`、4.33） | 実行時に言うのは、代入される一覧だけ。getter の行は 5.0 で残り、両方で同じに動く形は無い、と手引きの節に書いた |
 
 後付け自身の単体テストは、この間ずっと通っていた: 作ったとおりに動くことを確かめていた。それが正しいかどうかは、ほかの誰かが書いたページについての問いで、答えたのはアプリだった。直した後は、このビルドですべての spec が通る — Chromium・media のプロジェクト・Firefox で 886 件。
+
+**後で見つかったこと（2026-11-30）: 4 本の spec が、前のサーバーがまだ握っているポートで、サーバーを立て直していた。** `fullyParallel` では spec の `beforeAll` / `afterAll` がテストごとに走り、同じワーカーの次のテストは同じポートを取る（stamp-rally なら 8300 + 10 × ワーカーの番号）。stamp-rally・town-archive・ekiden-entry・router-i18n は `afterAll` でサーバーを kill して、終了を待っていなかった。サーバーを立てるほかの 21 本は待っている。ローカル（Windows、ワーカー 12）では、`stamp-rally server exited with 1` で、3 回の実行のうち 4 回テストが落ちた —— 全プロジェクトの 1 回と、Firefox のプロジェクトを 4 回繰り返した 2 回。サーバーの stderr をメッセージに出すと `listen EADDRINUSE :::8300`。4 本は、ほかと同じく終了を待つようにした。Firefox のプロジェクトを 4 回繰り返す実行を 2 回: 736 件のうち 736 件。アプリは正しかった。
