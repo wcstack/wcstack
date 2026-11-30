@@ -143,14 +143,27 @@ describe.each(strategies)("%s strategy", (_name, make) => {
       expect(ids()).toEqual(["1", "2"]);
     });
 
-    it("全置き換えは新しい tr を作る", async () => {
+    it("新しい id での全置き換えは新しい tr を作る", async () => {
       const e = setup(TABLE, benchState("tracked"), make);
       e.proxy.data = rowsOf(3);
       await flush();
       const before = new Set(trs());
-      e.proxy.data = rowsOf(3);
+      e.proxy.data = rowsOf(3).map((r) => ({ ...r, id: r.id + 100 }));
       await flush();
       expect(trs().filter((tr) => before.has(tr)).length).toBe(0);
+      expect(ids()).toEqual(["101", "102", "103"]);
+    });
+
+    // 5.0: a list fetched again (other objects, the same ids) keeps its rows — rows-by-id.test.ts
+    it("同じ id の別のオブジェクトでの全置き換えは tr を残し、新しい値を描く（5.0）", async () => {
+      const e = setup(TABLE, benchState("tracked"), make);
+      e.proxy.data = rowsOf(3);
+      await flush();
+      const before = trs();
+      e.proxy.data = rowsOf(3).map((r) => ({ ...r, label: `${r.label}!` }));
+      await flush();
+      expect(trs()).toEqual(before);
+      expect(trs().map((tr) => tr.querySelector("a.select")!.textContent)).toEqual(["row 1!", "row 2!", "row 3!"]);
     });
   });
 

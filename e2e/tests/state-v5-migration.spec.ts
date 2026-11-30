@@ -5,7 +5,8 @@ import { test, expect, type Page } from "@playwright/test";
 //
 // - 何も止めなかったので、ブラウザがフォームを送る: ページは読み直され、コンソールは消える。後付けは sessionStorage に
 //   覚えておき、同じタブの次の読み込みでもう一度言う（happy-dom はページを読み直さない）。
-// - 行が持っていた id の別のオブジェクトを渡した一覧: 4.x は行を作り直す（5.0 は残す）。
+// - 行が持っていた id の別のオブジェクトを渡した一覧: 4.x は行を作り直し、4.34 はそう言った。5.0 は行を残すので、
+//   言わない（予告 rows-by-id は 5.0 の変更と一緒に外れた）。
 //
 // 保存値の最初の同期の予告は、到着順のスイート（arrival-order.spec.ts の storage のページ）が、どの順でも出ることを確かめる。
 
@@ -41,22 +42,16 @@ test.describe("e2e/fixtures/v5-migration — 5.0 の予告", () => {
     expect(seen.length).toBe(2);
   });
 
-  test("同じ id の別のオブジェクトを渡した一覧は、行を作り直したと 1 回言う", async ({ page }) => {
+  test("同じ id の別のオブジェクトを渡した一覧は、行を残して新しい値を描き、何も言わない（5.0）", async ({ page }) => {
     const seen = notices(page);
     await page.goto(FIXTURE);
     await expect(page.locator("#people li")).toHaveCount(2);
     const first = await page.locator("#people li").first().elementHandle();
 
     await page.locator("#refetch").click();
-    await expect.poll(() => seen.length).toBe(1);
-    expect(seen[0]).toContain(`The list "people" got 2 other objects with an id a row had`);
-    expect(seen[0]).toContain(`$listKeys: { "people": "id" }`);
-    expect(seen[0].endsWith("(docs/migration-v5.md#rows-by-id)")).toBe(true);
-    // 4.x: 行は作り直されている（5.0 では同じ要素が残る）
-    expect(await first!.evaluate((li) => li.isConnected)).toBe(false);
-
-    await page.locator("#refetch").click();
-    await expect(page.locator("#people li")).toHaveCount(2);
-    expect(seen.length).toBe(1);
+    await expect(page.locator("#people li")).toHaveText(["a!", "b!"]);
+    // 5.0: 同じ要素が残る（4.x は作り直した）
+    expect(await first!.evaluate((li) => li.isConnected)).toBe(true);
+    expect(seen).toEqual([]);
   });
 });

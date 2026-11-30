@@ -75,61 +75,16 @@ function storageLike(): string {
   return tag;
 }
 
-describe("一覧の取り直し: 同じ id の別のオブジェクト（rows-by-id）", () => {
-  const LIST = `<ul><template data-wcs="for: LIST"><li data-wcs="textContent: .name"></li></template></ul>`;
-  const html = (name: string) => LIST.replace("LIST", name);
-
-  it("同じ id の別のオブジェクトを代入すると、作り直した行の数と $listKeys の書き方を 1 回だけ言う", async () => {
-    const { write } = await page(html("people"), { people: [{ id: 1, name: "a" }, { id: 2, name: "b" }] });
-    const first = await notices(() => write((s) => { s.people = [{ id: 1, name: "a2" }, { id: 2, name: "b2" }]; }));
-    expect(kinds(first)).toEqual(["rows-by-id"]);
-    expect(first[0]).toContain(`The list "people" got 2 other objects`);
-    expect(first[0]).toContain(`$listKeys: { "people": "id" }`);
-    const again = await notices(() => write((s) => { s.people = [{ id: 1, name: "a3" }, { id: 2, name: "b3" }]; }));
-    expect(again).toEqual([]);
-  });
-
-  it("1 行だけなら単数で言う。プロトタイプの無いオブジェクトも行に数える", async () => {
-    const bare = (id: number, name: string) => Object.assign(Object.create(null), { id, name });
-    const { write } = await page(html("pets"), { pets: [bare(1, "a"), bare(2, "b")] });
-    const told = await notices(() => write((s) => { s.pets = [bare(1, "a2"), bare(3, "c")]; }));
-    expect(told[0]).toContain(`The list "pets" got another object with an id a row had, and 4.x made that row again`);
-  });
-
-  it("同じオブジェクトの並べ替え、新しい id、空からの代入、空への代入は言わない", async () => {
-    const a = { id: 1, name: "a" };
-    const b = { id: 2, name: "b" };
-    const { write } = await page(html("kept"), { kept: [a, b] });
-    expect(await notices(() => write((s) => { s.kept = [b, a]; }))).toEqual([]);
-    expect(await notices(() => write((s) => { s.kept = [{ id: 8, name: "x" }, { id: 9, name: "y" }]; }))).toEqual([]);
-    expect(await notices(() => write((s) => { s.kept = []; }))).toEqual([]);
-    expect(await notices(() => write((s) => { s.kept = [{ id: 8, name: "z" }]; }))).toEqual([]);
-  });
-
-  it("5.0 が id で合わせない一覧は言わない: id の無い行、重複する id、plain でない行、オブジェクトでない行", async () => {
-    class Row { constructor(public id: number, public name: string) {} }
-    for (const [name, before, after] of [
-      ["noid", [{ name: "a" }], [{ name: "a" }]],
-      ["nullid", [{ id: null, name: "a" }], [{ id: null, name: "a" }]],
-      ["dup", [{ id: 1, name: "a" }, { id: 1, name: "b" }], [{ id: 1, name: "c" }, { id: 1, name: "d" }]],
-      ["dupnew", [{ id: 1, name: "a" }, { id: 2, name: "b" }], [{ id: 1, name: "c" }, { id: 1, name: "d" }]],
-      ["inst", [new Row(1, "a")], [new Row(1, "b")]],
-      ["prim", ["a", "b"], ["a", "c"]],
-    ] as const) {
-      const { write } = await page(html(name), { [name]: before });
-      expect(await notices(() => write((s) => { s[name] = after; })), name).toEqual([]);
-    }
-  });
-
-  // getter が返す一覧の行も 5.0 では残るが、4.x で書けるものが無い（$listKeys は代入される一覧にしか効かない:
-  // [wcs/list-keys-getter]）。最初の版は $listKeys を勧めて言っていた — 例のアプリで鳴った 13 本のうち 12 本が getter だった
-  it("getter が返す一覧（同じ id の新しいオブジェクトを毎回返す）は言わない", async () => {
-    const { write } = await page(html("shown"), {
-      source: [{ id: 1, name: "a" }, { id: 2, name: "b" }],
-      suffix: "",
-      get shown() { return this.source.map((each: any) => ({ id: each.id, name: each.name + this.suffix })); },
+// 5.0 keeps the row of an id (list.ts reconcile — rows-by-id.test.ts): the notice "rows-by-id" of 4.34 is gone with it
+describe("一覧の取り直し: 同じ id の別のオブジェクト（5.0 で行が残るので、予告 rows-by-id は無い）", () => {
+  it("同じ id の別のオブジェクトを代入しても何も言わず、行は残る", async () => {
+    const { root, write } = await page(`<ul><template data-wcs="for: people"><li data-wcs="textContent: .name"></li></template></ul>`, {
+      people: [{ id: 1, name: "a" }, { id: 2, name: "b" }],
     });
-    expect(await notices(() => write((s) => { s.suffix = "!"; }))).toEqual([]);
+    const before = [...root.querySelectorAll("li")];
+    expect(await notices(() => write((s) => { s.people = [{ id: 1, name: "a2" }, { id: 2, name: "b2" }]; }))).toEqual([]);
+    expect([...root.querySelectorAll("li")]).toEqual(before);
+    expect(before.map((li) => li.textContent)).toEqual(["a2", "b2"]);
   });
 });
 
