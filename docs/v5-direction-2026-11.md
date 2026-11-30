@@ -176,9 +176,9 @@
 - 目録が「4.x で実行時に知らせる」と決めていて、まだ無いものが 3 つある（`storage-seed-clobber`・`storage-init-seed`・`submit-without-prevent`）。これは予告を兼ねる。置き場所は diagnostics の後付け。submit は core にフックが要る（目録）。
 - lint も実行時の知らせも無い項目（1・5・8）は、ここで初めて知らせる。
 
-**作り始めた（2026-11-29）。** 形は §8 の 16〜18 で決めた。記録は v4-direction §5.31、手引きは [migration-v5.ja.md](./migration-v5.ja.md)。
+**4.34.0 で出した（2026-11-29）。** 形は §8 の 16〜18 で決めた。記録は v4-direction §5.31、手引きは [migration-v5.ja.md](./migration-v5.ja.md)。
 
-- 実行時: state の後付け `v5-migration` が 12 種類を言う（同じ id の取り直し、保存値の最初の同期、保存の無いキー、真の `trigger`、防がれなかった送信、`$postUpdate` の `*`、数値の入力、`javascript:` の URL、`attr.on*:`、handle、`$errorCallback`、`$behavior` の 2 つ）。`<wcs-storage>` は `key` と、定義より前に渡された値を言う。core は 0 B。
+- 実行時: state の後付け `v5-migration` が 12 種類を言う（同じ id の取り直し、保存値の最初の同期、保存の無いキー、真の `trigger`、防がれなかった送信、`$postUpdate` の `*`、数値の入力、`javascript:` の URL、`attr.on*:`、handle、`$errorCallback`、`$behavior` の 2 つ）。`<wcs-storage>` は `key` を言う。core は 0 B。
 - 文面だけ足したもの: `[wcs/input-undefined]`、`[wcs/delegated-current-target]`、router の `[wcs/base-href-missing]`。
 - lint: `wcs/v5-migration`（info）— リテラルの `*` を含む `$postUpdate`、`<wcs-storage>` の `key`、`attr.on*:`、入力より前の `trigger:`、`$behavior` の 2 つ。既存の 10 の規則の文面に、5.0 がどうするかを足した。
 - 実行時の予告が無いもの（lint と手引き）: 委譲の既定、入力が先・命令が後、コマンドの直結、コマンドの完了。
@@ -428,3 +428,4 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
 - 2026-11-29: main に入れた。採択からの間に 4.32.0 と 4.33.0 が出ていたので、動いたものを §2.1 に書き、core の試作を 4.33.0 のソースで測り直した（1 B 以内で同じ）。counter-assist が見つけた getter の一覧を、`id` のキー付けの試作で確かめた（案 B は行が残る）。v4-direction の記録は §5.30 になった（§5.28 と §5.29 は 4.32.0 と 4.33.0 の決定）。
 - 2026-11-29: 到着順の全列挙スイート（§4.8）を作った。実ブラウザで 11 ページ・121 通り。4.33.0 に新しい発見は無く、罠の 4 ページの反例を期待値に固定した。
 - 2026-11-29: 4.x の予告の minor を作り始めた（§4.1）。著者が置き場所・最初の同期の扱い・5.0 の細部 3 点を決め（§8 の 16〜18）、実行時の予告（state の後付け `v5-migration`、`<wcs-storage>`）と手引きの下書き（migration-v5）を作った。core は 0 B。予告を入れたビルドで例のアプリの spec を回すと、8 本・113 件が予告で落ち、正しかった予告は 2 つだった。予告のほうの誤りを 3 つ直し、実行時に言うのは「ページが今日ちがう書き方をできるもの」に絞った（代入される一覧だけ。setter のあるパスの保存値には言わない — v4-direction §5.31、[seam-apps.ja.md](./seam-apps.ja.md)）。getter の一覧の行が 5.0 で残ることは、手引きの節で知らせる。
+- 2026-11-29: 4.34.0（予告の minor）を出した。記録は v4-remaining。
