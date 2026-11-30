@@ -18,4 +18,5 @@ export { scopes } from "./features/scopes";
 export { nativeCommands } from "./features/native-commands";
 export { release } from "./features/release";
 export { forms } from "./features/forms";
+export { delegation } from "./features/delegation";
 export { v5Migration } from "./features/v5-migration";

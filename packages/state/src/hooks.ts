@@ -93,6 +93,13 @@ export interface Hooks {
   /** The handler `path` of a delegated `on<type>:` threw (reported already): diagnostics says when `currentTarget` is why. */
   handlerThrew?: ((engine: Engine, path: string, type: string) => void) | null;
   /**
+   * `on<type>#delegate:` (the delegation add-on; 5.0 attaches every handler to its element otherwise). `delegates`:
+   * as a plan is made, whether the type is delegated — it bubbles — and the root listens for it from then on.
+   * `delegateTo`: an element's handler `h` of a delegated spec, which the root's listener runs.
+   */
+  delegates?: ((engine: Engine, type: string) => boolean) | null;
+  delegateTo?: ((engine: Engine, node: Node, s: Spec, h: (e: Event) => void) => void) | null;
+  /**
    * `command.<method>:` on an element with no wc-bindable declaration: how a native element's
    * method is called (native-commands), or null for a custom element. The add-on throws for a
    * method a native element may not be commanded to run.

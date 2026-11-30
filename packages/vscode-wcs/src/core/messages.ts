@@ -67,12 +67,12 @@ export interface WcsMessageCatalog {
   wildcardOtherList(path: string, over: string, loop: string): string;
   /** `for:` / `if:` テンプレートの中の `outerHTML:` / `outerText:`（4.0 は初期化で拒む。#203）。 */
   outerInTemplate(property: string): string;
-  /** `#direct` をイベント束縛（`on*:`）以外に付けた（ランタイムは黙って無視する）。 */
-  directNotEvent(property: string): string;
+  /** `#direct` / `#delegate` をイベント束縛（`on*:`）以外に付けた（ランタイムは黙って無視する）。 */
+  eventModifierNotEvent(modifier: string, property: string): string;
   /**
-   * 4.0 が root へ委譲するイベントの束縛（`onclick: select`）で、ハンドラのメソッドがイベント引数の
+   * root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドがイベント引数の
    * `currentTarget` を読む（要素ではなく root になる）。`suggestedProperty` は書き換え先の左辺
-   * （書かれた修飾子に `direct` を足した形 — `onclick#prevent,direct`）。
+   * （書かれた修飾子から `delegate` を外した形 — `onclick#prevent,delegate` → `onclick#prevent`）。
    */
   delegatedCurrentTarget(suggestedProperty: string, eventName: string, handler: string): string;
   /** パス getter どうしの循環参照。 */
@@ -641,10 +641,10 @@ const ja: WcsMessageCatalog = {
     `"${p}" の "*" は "${over}" の行を指しますが、その段で囲む for テンプレートが描くのは "${loop}" です（4.0 はバインド確立時に throw します）。束縛の "*" は囲むループの行です — 別のリストの行は getter の中で $resolve(path, indexes) で読んでください`,
   outerInTemplate: (prop) =>
     `"${prop}:" は要素そのものを置き換えるので、for / if テンプレートの中では使えません（行や枝はノードを位置で持つため。4.0 は初期化で throw します）。包む要素に innerHTML: を束縛してください`,
-  directNotEvent: (prop) =>
-    `修飾子 #direct はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
+  eventModifierNotEvent: (modifier, prop) =>
+    `修飾子 #${modifier} はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
-    `"${eventName}" イベントの束縛は root へ委譲されるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素にリスナーを付けるには "${suggested}:" と書くか、event.target.closest(...) で要素を探してください。5.0 は既定でリスナーを要素に付けます（docs/migration-v5.ja.md#event-delegation）`,
+    `#delegate の "${eventName}" は root の聞き手が走らせるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素で聞くには #delegate を外して "${suggested}:" と書くか、event.target.closest(...) で要素を探してください`,
   getterCycle: (cycle) => `パス getter が循環参照しています: ${cycle}`,
   updatedCallbackUnbound: (p) =>
     `$renderedCallback は binding 駆動です。"${p}" はこのドキュメントのどのバインディングにも現れないため、この分岐は一度も実行されません。描画に依存せず反応するなら $watch を使ってください`,
@@ -1118,10 +1118,10 @@ const en: WcsMessageCatalog = {
     `"${p}" ranges over the rows of "${over}", but the enclosing "for" template at that level renders "${loop}" (4.0 throws when the binding is established). A "*" in a binding is the row of the loop around it — read a row of another list in a getter, with $resolve(path, indexes)`,
   outerInTemplate: (prop) =>
     `"${prop}:" replaces its element, so it cannot be used inside a "for" / "if" template (a row or branch keeps its nodes by position; 4.0 throws at init). Bind innerHTML: on a wrapper element instead`,
-  directNotEvent: (prop) =>
-    `The #direct modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
+  eventModifierNotEvent: (modifier, prop) =>
+    `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
-    `"${eventName}" bindings are delegated to the root, so event.currentTarget in "${handler}" is the root, not this element. Write "${suggested}:" to keep the listener on the element, or find the element with event.target.closest(...). 5.0 puts the listener on the element by default (docs/migration-v5.md#event-delegation)`,
+    `A "${eventName}" binding with #delegate is run by the root's listener, so event.currentTarget in "${handler}" is the root, not this element. Take #delegate out — write "${suggested}:" — to listen on the element, or find the element with event.target.closest(...)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
   updatedCallbackUnbound: (p) =>
     `$renderedCallback is binding-driven. "${p}" is not bound anywhere in this document, so this branch never runs. Use $watch to react without depending on what is rendered`,

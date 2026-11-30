@@ -709,12 +709,12 @@ function thisMemberName(node: MemberExpression): { name: string; start: number; 
 }
 
 // ============================================================
-// イベントハンドラが読む `event.currentTarget`（4.0 のイベント委譲）
+// イベントハンドラが読む `event.currentTarget`（5.0 の `on*#delegate:` — 4.x は既定の委譲）
 // ============================================================
 
 /**
  * メソッド（引数リストのテキスト `params` と本体 `body`）が、第 1 引数（イベント）の `currentTarget` を
- * **同期的に**読むか。4.0 は委譲されるイベントを root で聞くので、そこでの `currentTarget` は要素ではなく
+ * **同期的に**読むか。`#delegate` の束縛は root で聞くので、そこでの `currentTarget` は要素ではなく
  * root になる（`wcs/delegated-current-target` の判定）。
  *
  * 拾う形: `e.currentTarget` / `e["currentTarget"]` / `const { currentTarget } = e` / 引数の分割代入
@@ -726,7 +726,7 @@ function thisMemberName(node: MemberExpression): { name: string; start: number; 
  *   - 本体のどこかで同じ名前を束縛し直している（`let e = …`・入れ子の関数の引数・catch の引数・再代入）
  *   - 後で呼ばれる関数の中の読み — `setTimeout` / `requestAnimationFrame` / `.then(…)` / `addEventListener` などに
  *     渡した関数（`DEFERRED_CALLS`）と、オブジェクトのメンバーに代入した関数（`img.onload = () => …`）。dispatch が
- *     終わってから走るので、委譲でも `#direct` でも `currentTarget` は null
+ *     終わってから走るので、委譲でも要素で聞いても `currentTarget` は null
  *   - class の中の読み（メソッドがいつ呼ばれるか分からない）
  *   - 最初に中断する `await` より後ろの読み（dispatch が終わっているので `currentTarget` は null）。境界は
  *     `await` の**被演算子の終わり** — 被演算子は中断の前に同期的に評価される（`await fetch(url, { body:

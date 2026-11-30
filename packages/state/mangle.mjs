@@ -25,7 +25,7 @@ const NAMES = `
   readUntracked readGetter readData evalGetter applyBinding visitGetter walkDependents enqueueBound
   enqueue enqueueSlots slotBinding schedule noteRendered callHook
   rootBindings rootLists childList rootValue dirtyLists scheduled frames depthNow slotCount readonlyDepth
-  blockKey dependents dependentSet addDependent crossSources underGetter indexWatchers
+  dependents dependentSet addDependent crossSources underGetter indexWatchers
   eqSubs eqIndexWatchers eqIndexKeys rootEqSubs subscribeEq rekeyEqUnder rekeyEqIndex syncListsUnder
   rowRemoved indexChanged invalidate onWrite onIndexChange resetRow forSubtree forAllRows forRowsUnder
   onPatternCreated registerAccessors emitCommand fireEventToken indexesOf forMatches drainFn
@@ -34,15 +34,15 @@ const NAMES = `
   bindingType node path row ctx plan list view rows item extra cache slot custom prevent stop init anchor
   first last nodes current token events top parent byPath queue errors filterName setter listener draining
   watchRendered resolveConnected rejectConnected receiveInitial report rendered sync update dispose write
-  children filters forget resetList deliverFn delegate stale staleLists
+  children filters forget resetList deliverFn stale staleLists
   invalidateUnder checkArity resolveInitialize claimed occurrence loadState onCreate unregister changed mark dropped
   dropWork fedBack codeWrote feeding unchainFn renderedFn markupAccessor cutLoop chainCut cutTask reported fed carried unsettled held settled inApply
   listsByArray mirror shared landed loadTarget forListsUnder forAllLists api callAt rowOf refuseWrite
   explain render beforeWrite written getterReached listSynced drained declare claim dollar failed hostBinding hostOf streamed
-  componentScope ssrMark adopt adoptScope nativeCommand declared tags mustache load noticed unfile epoch failAt trySync
+  componentScope ssrMark adopt adoptScope nativeCommand declared tags mustache delegates delegateTo load noticed unfile epoch failAt trySync
   index component exports bindings arr sources drain register setAll fragment controller connected disconnected prop registered fold
   activate deactivate startAll abortAll stopAll consume watch stream hit expr pos started level headAt dispatch fail invoke
-  head lead tail touched sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip direct
+  head lead tail touched sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip
   literals watchIndex root lenient built rerun pinned dead markup loose sweep prune reads dropDependent unlink relative
 `.trim().split(/\s+/);
 

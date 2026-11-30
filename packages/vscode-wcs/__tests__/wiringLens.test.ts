@@ -154,6 +154,16 @@ describe('wiringLens: hover（§5-2）', () => {
     expect(ja.markdown).toContain('委譲せず');
   });
 
+  it('修飾子 #delegate（5.0）の hover が意味を説明すること', () => {
+    const html = `<wcs-state><script type="module">export default { go() {} };</script></wcs-state>
+<button data-wcs="onclick#delegate,stop: go"></button>`;
+    const hover = getHoverAt(html, html.indexOf('delegate') + 2, { locale: 'en' })!;
+    expect(hover.markdown).toContain('#delegate');
+    expect(hover.markdown).toContain('one listener on the root');
+    const ja = getHoverAt(html, html.indexOf('delegate') + 2, { locale: 'ja' })!;
+    expect(ja.markdown).toContain('root の 1 つの聞き手');
+  });
+
   it('フラグ修飾子 #ro の hover が意味を説明すること', () => {
     const hover = getHoverAt(SAMPLE, offsetIn('"value#ro: user.name"', 'ro'), { locale: 'en' })!;
     expect(hover.markdown).toContain('#ro');

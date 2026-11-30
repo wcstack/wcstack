@@ -327,7 +327,8 @@ describe("#387 束縛を持つ要素を別の root へ移しても、2 つの ro
     }
   });
 
-  it.fails("（追加）移した要素の onclick（委譲されるイベント）と双方向の入力も、移した後に動く", async () => {
+  // 4.x は既知の制限（委譲された onclick は元の root の聞き手にしか届かない）。5.0 はハンドラを要素で聞くので動く
+  it("（追加）移した要素の onclick と双方向の入力も、移した後に動く（5.0: ハンドラは要素で聞く）", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       async function makeRoot(label: string) {

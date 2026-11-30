@@ -163,12 +163,8 @@ export class Engine implements ReconcileHooks {
    * author's state object is not written to (it may be frozen, or a Proxy that refuses).
    */
   readonly dropped = new Set<string>();
-  /** The node the bindings were mounted on (delegated listeners live here); none before the mount. */
+  /** The node the bindings were mounted on (the delegation add-on listens here); none before the mount. */
   root?: Node;
-  /** Delegated event types → the property (per engine) their element handlers are stored under. */
-  private readonly delegated = new Map<string, symbol>();
-  /** Property (per engine) on a block's top node(s) holding the block, for delegated events. */
-  readonly blockKey = Symbol("wcs.block");
   /** The <wcs-state> element (`this.$stateElement`). */
   element: unknown = null;
   /**
@@ -1009,34 +1005,6 @@ export class Engine implements ReconcileHooks {
   changed(p: Pattern, row: StateRow | null): void {
     this.strategy.onWrite(this, p, row);
     this.schedule();
-  }
-
-  /**
-   * One listener per event type on the root, dispatching to the delegated element handlers.
-   * Returns the property the element's handler is stored under (one symbol per engine and
-   * type, so two engines never run each other's handlers).
-   */
-  delegate(type: string): symbol {
-    const known = this.delegated.get(type);
-    if (known !== undefined) return known;
-    const key = Symbol(`wcs.on${type}`);
-    this.delegated.set(type, key);
-    const root = this.root!;
-    const blockKey = this.blockKey;
-    root.addEventListener(type, (e) => {
-      for (let n = e.target as any; n !== null && n !== root; n = n.parentNode) {
-        // a handler stored on the element (a root-level one, or one a block pinned)
-        const fn = n[key];
-        if (fn !== undefined) {
-          fn(e);
-          if (e.cancelBubble) return;
-        }
-        // a block's top node: the handlers of the block's elements the event passed
-        const block = n[blockKey];
-        if (block !== undefined && block.alive && block.dispatch(type, e)) return;
-      }
-    });
-    return key;
   }
 
   // ---------------------------------------------------------------- re-set

@@ -191,7 +191,7 @@ Multiple bindings are separated by `;`:
 | `attr.NAME` | Set an attribute (SVG-aware) |
 | `radio` | Radio group (two-way) |
 | `checkbox` | Checkbox group bound to an array (two-way) |
-| `onclick`, `on*` | Event handler (common bubbling events are delegated to the root — see [Event handlers](#event-handlers)) |
+| `onclick`, `on*` | Event handler — since 5.0 (not released yet) it listens on its element, and `#delegate` puts it on the root, as 4.x did for the common bubbling events (see [Event handlers](#event-handlers)) |
 | `.NAME` | Explicit property (3.1) — the same binding as `NAME:`, except it is never an event |
 
 **A property whose name starts with `on` needs the dotted form (3.1).** `online: x` is parsed as an event binding: it listens for a `"line"` event and **never writes the element's `online` property**. Put a dot in front to bind the property itself:
@@ -209,7 +209,8 @@ Multiple bindings are separated by `;`:
 | `#ro` | Read-only — disables the two-way write-back |
 | `#prevent` | `event.preventDefault()` on handlers |
 | `#stop` | `event.stopPropagation()` on handlers |
-| `#direct` | On an `on*:` binding only: listen on the element itself instead of delegating to the root (see [Event handlers](#event-handlers)) |
+| `#direct` | On an `on*:` binding only: listen on the element itself instead of delegating to the root — since 5.0 (not released yet) what every `on*:` does; still accepted (see [Event handlers](#event-handlers)) |
+| `#delegate` | On an `on*:` binding only: one listener on the root runs it — since 5.0 (not released yet), for a long list with a handler in every row (see [Event handlers](#event-handlers)) |
 | `#onchange` | Use `change` instead of `input` for two-way binding |
 | `#init=<authority>` | Who wins the **initial** sync: `element` (the element's own value seeds the state — use with `<wcs-storage>` and monitors), `state`, `auto`, `none`. Without it the default comes from the member's `wcBindable` declaration |
 | `#sync=<timing>` | When an element-authority binding reads the element: `call` (default — when the binding attaches) or `connect` (once the element is in the document) |
@@ -281,12 +282,12 @@ removeItem(event, index) {
 }
 ```
 
-**`on*:` handlers of `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated**: one listener per event type sits on the root the state binds (the document, a shadow root, or a Light DOM component's host) and runs the handlers of the elements the event passed, innermost first. Other event types, and two-way bindings (`value:`, `checked:`), listen on the element. With delegation:
+**Since 5.0 (not released yet) an `on*:` handler listens on its element**: `event.currentTarget` is the element, `#stop` stops your own listeners on its ancestors, an ancestor's `stopPropagation()` does not affect it, and it follows the element anywhere. A handler of an element the page threw away (a removed row) runs nothing. `#direct` says the same and is still accepted. Two-way bindings (`value:`, `checked:`) always listen on the element. Up to 4.x the handlers of the bubbling events below were delegated, as `#delegate` does.
+
+**`on*#delegate:` delegates** (the `delegation` add-on, in the full entries): one listener per event type sits on the root the state binds (the document, a shadow root, or a Light DOM component's host) and runs the handlers of the elements the event passed, innermost first. Only `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated; another type listens on the element. Write it on a long list with a handler in every row: with a listener on every element, 1,000 such rows take 12–20 % longer to build. It combines with `#prevent` / `#stop` (`onclick#delegate,stop: save`). With `#delegate`:
 
 - `event.currentTarget` is the root, not the element. Find the element with `event.target.closest("li")`, or use the loop index or a wildcard path.
-- `#stop` stops the outer `on*:` handlers, but not listeners your own code added to an ancestor (they already ran). Your own `stopPropagation()` on an ancestor keeps the `on*:` handlers inside it from running. An element moved under another root (a dialog moved to `document.body`) loses its handler.
-
-Where a handler needs the element-level behaviour, write `on*#direct:`. The listener is then on the element itself: `currentTarget` is the element, `#stop` stops your ancestor listeners, an ancestor's `stopPropagation()` does not affect it, and it follows the element anywhere. It combines with `#prevent` / `#stop` (`onclick#direct,stop: save`). An outer `#direct` handler runs before the delegated handlers inside it, so an inner `#stop` stops it only if the inner binding is `#direct` too.
+- `#stop` stops the outer delegated handlers, but not listeners on an ancestor — your own, or an `on*:` without `#delegate` — which already ran: an outer handler on its element runs before the delegated handlers inside it. Your own `stopPropagation()` on an ancestor keeps the delegated handlers inside it from running. An element moved under another root (a dialog moved to `document.body`) loses its delegated handler.
 
 ### Initialization and errors
 
@@ -325,10 +326,10 @@ GOOD: <template data-wcs="for: firstTwo">   <!-- get firstTwo() { return this.it
 BAD:  <li data-wcs="class: done">          <!-- sets a "class" property: no class changes -->
 GOOD: <li data-wcs="class.done: done">
 
-<!-- In a delegated handler, currentTarget is the root. -->
-BAD:  select(event) { event.currentTarget.classList.add("on"); }   <!-- with onclick: select -->
+<!-- In a delegated handler (#delegate), currentTarget is the root. -->
+BAD:  select(event) { event.currentTarget.classList.add("on"); }   <!-- with onclick#delegate: select -->
 GOOD: select(event) { event.target.closest("li").classList.add("on"); }
-GOOD: <li data-wcs="onclick#direct: select">                      <!-- currentTarget is the <li> -->
+GOOD: <li data-wcs="onclick: select">     <!-- since 5.0 (not released yet) currentTarget is the <li>; on 4.x write onclick#direct -->
 
 <!-- Markup inside an element whose content a binding sets is not bound. -->
 BAD:  <div data-wcs="textContent: title"><b data-wcs="textContent: count"></b></div>

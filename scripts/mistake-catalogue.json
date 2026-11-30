@@ -289,10 +289,10 @@
       "id": "delegated-current-target",
       "lint": [{ "code": "wcs/delegated-current-target", "severity": "warning" }],
       "runtime": "silent", "harm": "broken",
-      "mistake": { "en": "A handler of a delegated event (`onclick:` and the other bubbling events) reads `event.currentTarget`.", "ja": "委譲されるイベント（`onclick:` などバブルするイベント）のハンドラが `event.currentTarget` を読む。" },
-      "effect": { "en": "It is the root, not the element: `getBoundingClientRect`, `setPointerCapture` or `new FormData(e.currentTarget)` act on the wrong node or throw. When the handler throws, the diagnostics add-on says why, once per handler (`[wcs/delegated-current-target]`); a `.value` that reads `undefined` stays silent.", "ja": "要素ではなく root なので、`getBoundingClientRect`・`setPointerCapture`・`new FormData(e.currentTarget)` が違うノードに効くか throw する。ハンドラが throw したときは、diagnostics の後付けがハンドラごとに 1 回その理由を言う（`[wcs/delegated-current-target]`）。`undefined` を読むだけの `.value` は黙ったまま。" },
-      "disposition": "design-out", "breaking": true,
-      "note": { "en": "The root listener could give the event an own `currentTarget` (the element) while the handler runs — about 60–90 B of core; it revisits the 2026-10-02 decision behind `#direct`.", "ja": "root のリスナーが、ハンドラの間だけイベントに自前の `currentTarget`（要素）を持たせられる — core に約 60〜90 B。2026-10-02 の `#direct` の決定を見直すことになる。" }
+      "mistake": { "en": "A handler bound `on*#delegate:` (an event that bubbles: `onclick:` and the others) reads `event.currentTarget`.", "ja": "`on*#delegate:` で束ねた（`onclick:` などバブルするイベントの）ハンドラが `event.currentTarget` を読む。" },
+      "effect": { "en": "It is the root, not the element: `getBoundingClientRect`, `setPointerCapture` or `new FormData(e.currentTarget)` act on the wrong node or throw. When the handler throws, the diagnostics add-on says why, once per handler (`[wcs/delegated-current-target]`); a `.value` that reads `undefined` stays silent. Since 5.0 a handler without `#delegate` listens on its element, and `currentTarget` is the element; 4.x delegated every `on*:` of these events.", "ja": "要素ではなく root なので、`getBoundingClientRect`・`setPointerCapture`・`new FormData(e.currentTarget)` が違うノードに効くか throw する。ハンドラが throw したときは、diagnostics の後付けがハンドラごとに 1 回その理由を言う（`[wcs/delegated-current-target]`）。`undefined` を読むだけの `.value` は黙ったまま。5.0 から、`#delegate` の無いハンドラは要素で聞き、`currentTarget` は要素。4.x はこのイベントの `on*:` をすべて委譲した。" },
+      "disposition": "static-only",
+      "note": { "en": "5.0 designed out the default (docs/v5-direction-2026-11.md §8.12, decided 2026-11-28): the mistake now takes the opt-in, where the author asked for the root's listener and `currentTarget` is the root as in 4.x. The add-on's root listener could give the event an own `currentTarget` (the element) while the handler runs — the bytes would be the add-on's, no longer the core's.", "ja": "5.0 は既定で消した（docs/v5-direction-2026-11.md §8.12、2026-11-28 の決定）: この誤りには opt-in が要り、そこでは作者が root の聞き手を頼んでいて、`currentTarget` は 4.x と同じく root。後付けの root のリスナーが、ハンドラの間だけイベントに自前の `currentTarget`（要素）を持たせられる — そのバイトは後付けのもので、もう core のものではない。" }
     },
     {
       "id": "aria-attr-unknown",
@@ -1549,8 +1549,8 @@
       "lint": [],
       "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "Puts a button with an `on*:` handler after a `<wcs-link>` under the same parent, in a `for:` row or an `if:` block (a ★ and a 削除 beside the link of a card).", "ja": "`for:` の行や `if:` のブロックで、同じ親の下の `<wcs-link>` の後ろに、`on*:` のハンドラを持つボタンを置く（カードのリンクの隣の ★ と「削除」）。" },
-      "effect": { "en": "Since 4.24 the button runs its own handler: an element after a custom element keeps its delegated handler on itself. Up to 4.23 the handler was found by the element's position in the block, and `<wcs-link>` puts its `<a>` right after itself: with whitespace between them the buttons ran nothing, and written tight a click on ★ ran the next button's handler (削除) and a click on the link ran the ★'s. Nothing in the console.", "ja": "4.24 から、ボタンは自分のハンドラが動く: カスタム要素の後ろの要素は、委譲ハンドラを要素自身に持つ。4.23 までは、ハンドラはブロックの中での要素の位置で探され、`<wcs-link>` は自分の直後に `<a>` を置く: 空白を挟むとボタンは何も動かず、詰めて書くと ★ のクリックで次のボタンのハンドラ（削除）が、リンクのクリックで ★ のものが動いた。コンソールには何も出ない。" },
-      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). On 4.23, put such buttons before the link, or bind them `#direct`. A node the page's own script inserts into a row is still not accounted for (the entry `node-inserted-in-row`).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 4.23 では、そのボタンをリンクの前に置くか、`#direct` で束ねる。ページ自身のスクリプトが行に差し込むノードは、今も考慮されない（項目 `node-inserted-in-row`）。" }
+      "effect": { "en": "Since 4.24 the button runs its own handler: an element after a custom element keeps its delegated handler on itself, and since 5.0 every handler is kept on its element (`#delegate` included). Up to 4.23 the handler was found by the element's position in the block, and `<wcs-link>` puts its `<a>` right after itself: with whitespace between them the buttons ran nothing, and written tight a click on ★ ran the next button's handler (削除) and a click on the link ran the ★'s. Nothing in the console.", "ja": "4.24 から、ボタンは自分のハンドラが動く: カスタム要素の後ろの要素は、委譲ハンドラを要素自身に持つ。5.0 からは、どのハンドラも要素に持つ（`#delegate` も）。4.23 までは、ハンドラはブロックの中での要素の位置で探され、`<wcs-link>` は自分の直後に `<a>` を置く: 空白を挟むとボタンは何も動かず、詰めて書くと ★ のクリックで次のボタンのハンドラ（削除）が、リンクのクリックで ★ のものが動いた。コンソールには何も出ない。" },
+      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). On 4.23, put such buttons before the link, or bind them `#direct`. A node the page's own script inserts into a row is accounted for since 5.0 (the entry `node-inserted-in-row`).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 4.23 では、そのボタンをリンクの前に置くか、`#direct` で束ねる。ページ自身のスクリプトが行に差し込むノードは、5.0 から考慮される（項目 `node-inserted-in-row`）。" }
     },
     {
       "id": "infinite-scroll-first-page",
@@ -1622,11 +1622,10 @@
     {
       "id": "node-inserted-in-row",
       "lint": [],
-      "runtime": "silent", "harm": "broken",
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Inserts a node into a `for:` row or an `if:` block from the page's own script (a tooltip, a badge, a drag handle), before elements that have `on*:` handlers.", "ja": "ページ自身のスクリプトで、`for:` の行や `if:` のブロックに、`on*:` のハンドラを持つ要素より前にノードを差し込む（ツールチップ、バッジ、ドラッグの取っ手）。" },
-      "effect": { "en": "A block's delegated handlers are found by the element's position, so every element after the inserted node under the same parent moves by one: its handler does not run, or its neighbour's does. Nothing in the console.", "ja": "ブロックの委譲ハンドラは要素の位置で探されるので、同じ親の下で、差し込んだノードより後ろの要素がどれも 1 つずれる: ハンドラが走らないか、隣のものが走る。コンソールには何も出ない。" },
-      "disposition": "docs-only",
-      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Bind `on*#direct:` on the elements of a row the page's code changes, or let state render what is inserted. A custom element that inserts a node beside itself is accounted for since 4.24.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 ページのコードが中身を変える行の要素は `on*#direct:` で束ねるか、差し込むものを state に描かせる。自分の隣にノードを差し込むカスタム要素は、4.24 から考慮される。" }
+      "effect": { "en": "Since 5.0 nothing moves: every handler is kept on its element, `#delegate` included. Up to 4.x a block's delegated handlers were found by the element's position, so every element after the inserted node under the same parent moved by one: its handler did not run, or its neighbour's did. Nothing in the console.", "ja": "5.0 から何もずれない: どのハンドラも要素に持つ（`#delegate` も）。4.x までは、ブロックの委譲ハンドラは要素の位置で探されたので、同じ親の下で、差し込んだノードより後ろの要素がどれも 1 つずれた: ハンドラが走らないか、隣のものが走った。コンソールには何も出なかった。" },
+      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). On 4.x, bind `on*#direct:` on the elements of a row the page's code changes, or let state render what is inserted. A custom element that inserts a node beside itself is accounted for since 4.24.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 4.x では、ページのコードが中身を変える行の要素は `on*#direct:` で束ねるか、差し込むものを state に描かせる。自分の隣にノードを差し込むカスタム要素は、4.24 から考慮される。" }
     },
     {
       "id": "threshold-one-tall-target",
@@ -1641,10 +1640,10 @@
       "id": "page-stoppropagation-around-handlers",
       "lint": [],
       "runtime": "silent", "harm": "broken",
-      "mistake": { "en": "Calls `stopPropagation()` from the page's own listener on an element around bound elements (a menu that closes on a click outside, a modal's content).", "ja": "束縛された要素を囲む要素の、ページ自身のリスナーから `stopPropagation()` を呼ぶ（外側のクリックで閉じるメニュー、モーダルの中身）。" },
-      "effect": { "en": "The delegated `on*:` handlers inside never run: they run at the root, which the event no longer reaches. The ★ on a card did nothing, and a card still opened through its plain link with none of the page's handler run. Nothing in the console.", "ja": "内側の委譲された `on*:` のハンドラは一度も走らない: それらはルートで走るが、イベントがそこまで届かない。カードの ★ は何もせず、カードは素のリンクとして開き、ページのハンドラは走らなかった。コンソールには何も出ない。" },
+      "mistake": { "en": "Calls `stopPropagation()` from the page's own listener on an element around elements bound `on*#delegate:` (a menu that closes on a click outside, a modal's content).", "ja": "`on*#delegate:` で束ねた要素を囲む要素の、ページ自身のリスナーから `stopPropagation()` を呼ぶ（外側のクリックで閉じるメニュー、モーダルの中身）。" },
+      "effect": { "en": "The delegated handlers inside never run: they run at the root, which the event no longer reaches. On 4.x, which delegated every `on*:` of a bubbling event, the ★ on a card did nothing, and a card still opened through its plain link with none of the page's handler run. Since 5.0 a handler without `#delegate` listens on its element and runs before the page's listener. Nothing in the console.", "ja": "内側の委譲されたハンドラは一度も走らない: それらはルートで走るが、イベントがそこまで届かない。バブルするイベントの `on*:` をすべて委譲した 4.x では、カードの ★ は何もせず、カードは素のリンクとして開き、ページのハンドラは走らなかった。5.0 から、`#delegate` の無いハンドラは要素で聞き、ページのリスナーより先に走る。コンソールには何も出ない。" },
       "disposition": "docs-only",
-      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Confirmed from the candidates list. Bind the inner handlers `#direct`, or do not stop the event (the state README, Delegated events).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 候補の一覧から確認した。内側のハンドラを `#direct` で束ねるか、イベントを止めない（state の README、委譲されるイベント）。" }
+      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Confirmed from the candidates list. Take `#delegate` off the inner handlers (on 4.x, bind them `#direct`), or do not stop the event (the state README, `#delegate`).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 候補の一覧から確認した。内側のハンドラから `#delegate` を外す（4.x では `#direct` で束ねる）か、イベントを止めない（state の README、`#delegate`）。" }
     },
     {
       "id": "page-increment-per-edge",

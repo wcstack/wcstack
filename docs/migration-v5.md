@@ -162,9 +162,9 @@ What it does not see: the notices about an element's own bindings (a stored valu
 
 - **4.x**: an `on*:` handler of a bubbling event is delegated — one listener on the root. So `event.currentTarget` is the root, a `stopPropagation()` of the page's own between the element and the root keeps the handler from running, and a node the page inserts into a row shifts the handlers after it. `#direct` puts the listener on the element.
 - **5.0**: every `on*:` listens on its element, as `#direct` does today; `#direct` goes on being accepted. Delegation is an add-on, asked for per binding with `#delegate`.
-- **Affected**: a page whose handler reads `event.currentTarget` as the root; a page that counts on a handler running after the listeners of the elements around it; a long list with handlers in every row, which is made about 15 % slower (measured, 1,000 rows with two handlers each) — write `#delegate` there.
+- **Affected**: a page whose handler reads `event.currentTarget` as the root; a page that counts on a handler running after the listeners of the elements around it; a long list with handlers in every row, which takes 12–20 % longer to build (measured, 1,000 rows with two handlers each) — write `#delegate` there.
 - **Told**: `[wcs/delegated-current-target]` when a delegated handler that reads `currentTarget` throws; the lint reports the handlers that read it (`wcs/delegated-current-target`, warning).
-- **For both**: `on…#direct:` where the handler needs its element, and `event.target.closest(…)`.
+- **For both**: `on…#direct:` where the handler needs its element, and `event.target.closest(…)`. `on…#delegate:` on a long list: 4.x ignores the modifier and delegates as it always has.
 
 <a id="base-href"></a>
 ## The router derives no basename

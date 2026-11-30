@@ -10,6 +10,10 @@
     "public/parser.ts -> diagnostics/explain.ts"
   ],
   "featureToCore": {
+    "delegation": [
+      "hooks.ts",
+      "parser/raiseError.ts"
+    ],
     "devtools": [
       "dom/mount.ts",
       "dom/view.ts",

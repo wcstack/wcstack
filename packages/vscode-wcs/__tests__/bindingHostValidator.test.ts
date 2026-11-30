@@ -104,11 +104,11 @@ export default { photos: [{ id: 1, href: "/photos/1", title: "a" }], label: "x",
     expect(linkHandlers(html).map((d) => textOf(html, d))).toEqual(['onclick']);
   });
 
-  it('報告したリンクの束縛に wcs/delegated-current-target を重ねないこと（ハンドラは走らないので #direct は直しにならない）', () => {
+  it('報告したリンクの束縛に wcs/delegated-current-target を重ねないこと（ハンドラは走らないので #delegate を外しても直しにならない）', () => {
     const html = `<wcs-state><script type="module">
 export default { pick(event) { return event.currentTarget.dataset.id; } };
 </script></wcs-state>
-<wcs-link to="/a" data-wcs="onclick: pick"><span data-wcs="onclick: pick">a</span></wcs-link>`;
+<wcs-link to="/a" data-wcs="onclick#delegate: pick"><span data-wcs="onclick#delegate: pick">a</span></wcs-link>`;
     const found = validate(html)
       .filter((d) => d.code === WcsDiagnosticCode.LinkHandler || d.code === WcsDiagnosticCode.DelegatedCurrentTarget);
     expect(found.map((d) => [d.code, d.start])).toEqual([

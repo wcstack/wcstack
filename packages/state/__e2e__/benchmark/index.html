@@ -120,8 +120,8 @@ export default {
           <template data-wcs="for: data">
             <tr data-wcs="class.danger: .selected">
               <td class="col-md-1">{{ .id }}</td>
-              <td class="col-md-4"><a data-wcs="onclick: onSelect">{{ .label }}</a></td>
-              <td class="col-md-1"><a data-wcs="onclick: onRemove"><span class="glyphicon glyphicon-remove" aria-hidden="true"></span></a></td>
+              <td class="col-md-4"><a data-wcs="onclick#delegate: onSelect">{{ .label }}</a></td>
+              <td class="col-md-1"><a data-wcs="onclick#delegate: onRemove"><span class="glyphicon glyphicon-remove" aria-hidden="true"></span></a></td>
               <td class="col-md-6"></td>
             </tr>
           </template>

@@ -15,6 +15,11 @@
     "bytes": 59460,
     "gzip": 24786
   },
+  "split/features/delegation.js (beyond the core)": {
+    "files": 1,
+    "bytes": 757,
+    "gzip": 489
+  },
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
     "bytes": 5656,

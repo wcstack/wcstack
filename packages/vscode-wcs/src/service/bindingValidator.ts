@@ -35,19 +35,24 @@ import { documentDeclaresNoTokens, type TokenKey } from './tokenDeclarations.js'
 /** フィルタ名 → FilterInfo のマップ */
 const filterMap = new Map<string, FilterInfo>(BUILTIN_FILTERS.map(f => [f.name, f]));
 
-/** 委譲しないイベント束縛の修飾子（4.0。manifest の `syntax.modifiers.flags` にある）。 */
+/**
+ * イベント束縛（`on*:`）だけが読む修飾子（manifest の `syntax.modifiers.flags` にある）。`direct` は 4.0 の
+ * 「委譲しない」で、5.0 では既定と同じ（受け付けるだけ）。`delegate` は 5.0 の委譲の opt-in（delegation の後付け）。
+ */
 const DIRECT_MODIFIER = 'direct';
+const DELEGATE_MODIFIER = 'delegate';
+const EVENT_ONLY_MODIFIERS = [DIRECT_MODIFIER, DELEGATE_MODIFIER] as const;
 
 /**
- * 左辺（`onclick#prevent,direct`）の修飾子リストにある `direct` の、左辺の中での位置。無ければ -1。
+ * 左辺（`onclick#prevent,direct`）の修飾子リストにある `name` の、左辺の中での位置。無ければ -1。
  * 修飾子は `#` の後ろのカンマ区切り（正本パーサの propModifiers と同じ切り方）。
  */
-function directModifierOffset(property: string): number {
+function modifierOffset(property: string, name: string): number {
   const hash = property.indexOf('#');
   if (hash === -1) return -1;
   let offset = hash + 1;
   for (const raw of property.slice(hash + 1).split(',')) {
-    if (raw.trim() === DIRECT_MODIFIER) return offset + raw.indexOf(DIRECT_MODIFIER);
+    if (raw.trim() === name) return offset + raw.indexOf(name);
     offset += raw.length + 1;
   }
   return -1;
@@ -60,18 +65,25 @@ function modifiersOf(property: string): string[] {
   return property.slice(hash + 1).split(',').map((m) => m.trim()).filter((m) => m.length > 0);
 }
 
+/** 左辺から修飾子 `name` を外した形（`onclick` + [`prevent`, `delegate`] → `onclick#prevent`。残りが無ければ `onclick`）。 */
+function withoutModifier(property: string, modifiers: readonly string[], name: string): string {
+  const rest = modifiers.filter((m) => m !== name);
+  return rest.length === 0 ? property : `${property}#${rest.join(',')}`;
+}
+
 /**
- * 4.0 が `on*:` を root へ委譲するイベント（`dom/view.ts` の `BUBBLING` の写し。manifest には無いので、
- * `__tests__/delegatedCurrentTarget.test.ts` が src と突き合わせる）。これ以外のイベントは 4.0 でも要素に
- * リスナーを付けるので、`currentTarget` は要素のまま。
+ * 5.0 の `on*#delegate:` を root へ委譲するイベント（delegation の後付け `features/delegation.ts` の `BUBBLING` の写し。
+ * manifest には無いので、`__tests__/delegatedCurrentTarget.test.ts` が src と突き合わせる）。これ以外のイベントは
+ * `#delegate` を書いても要素にリスナーを付けるので、`currentTarget` は要素のまま。5.0 は `#delegate` の無い `on*:` を
+ * どれも要素で聞く（4.x はこの型を既定で委譲した）。
  */
 export const DELEGATED_EVENTS: ReadonlySet<string> = new Set([
   'click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'keyup', 'mousedown', 'mouseup', 'pointerdown', 'pointerup',
 ]);
 
 /**
- * カスタム要素が自分で dispatch しうるイベント。bubbles しない dispatch は 4.0 も要素で聞く
- * （`dom/view.ts` の attachEvent）ので、`currentTarget` がどちらになるか静的に決まらない。
+ * カスタム要素が自分で dispatch しうるイベント。bubbles しない dispatch は委譲の後付けも要素で聞く
+ * （`features/delegation.ts` の delegateTo）ので、`currentTarget` がどちらになるか静的に決まらない。
  */
 const CUSTOM_ELEMENT_OWN_EVENTS: ReadonlySet<string> = new Set(['input', 'change', 'submit']);
 
@@ -85,7 +97,7 @@ interface ElementSiteCandidate {
   readonly end: number;
   /**
    * 文面に出す左辺。outerHTML / outerText は名前（明示のプロパティ形の `.` を外す）、委譲されるイベントは
-   * 書き換え先（書かれた修飾子に `direct` を足した形）
+   * 書き換え先（書かれた修飾子から `delegate` を外した形）
    */
   readonly property: string;
 }
@@ -278,17 +290,18 @@ export function validateBindings(
         continue;
       }
 
-      // `#direct`（4.0）はイベント束縛（`on*:`）だけが読む。それ以外（プロパティ・`eventToken.*`・
-      // 明示のプロパティ形 `.onclick:`）ではランタイムが黙って無視する。
+      // `#direct`（4.0）と `#delegate`（5.0）はイベント束縛（`on*:`）だけが読む。それ以外（プロパティ・
+      // `eventToken.*`・明示のプロパティ形 `.onclick:`）ではランタイムが黙って無視する。
       if (!propNoMod.startsWith('on')) {
-        const at = directModifierOffset(parsed.property);
-        if (at !== -1) {
+        for (const name of EVENT_ONLY_MODIFIERS) {
+          const at = modifierOffset(parsed.property, name);
+          if (at === -1) continue;
           const leading = binding.length - binding.trimStart().length;
           diagnostics.push({
             code: WcsDiagnosticCode.TemplateSyntax,
             start: bindingStart + leading + at,
-            end: bindingStart + leading + at + DIRECT_MODIFIER.length,
-            message: msgs.directNotEvent(propNoMod),
+            end: bindingStart + leading + at + name.length,
+            message: msgs.eventModifierNotEvent(name, propNoMod),
             severity: 'warning',
           });
         }
@@ -312,10 +325,11 @@ export function validateBindings(
         }
       }
 
-      // 4.0 が root へ委譲するイベントの束縛（`onclick: select`。`#direct` 無し）で、ハンドラのメソッドが
+      // root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドが
       // イベント引数の `currentTarget` を読む（要素ではなく root になる）。カスタム要素の `input` / `change` /
-      // `submit` は対象外 — コンポーネントが自分で bubbles しない dispatch をすると、4.0 はそれを要素で聞くので、
+      // `submit` は対象外 — コンポーネントが自分で bubbles しない dispatch をすると、委譲の後付けはそれを要素で聞くので、
       // どちらになるかが静的に決まらない（ネイティブの bubbling は root で聞く）。自前の state を持つ template の中かは後で判定する。
+      // `#delegate` の無い `on*:` は 5.0 では要素で聞くので、`currentTarget` は要素（4.x はこの型を既定で委譲した）。
       // The handler is a method name: the root's (`pick`) or a volume's (`cart.pick`); `$command.<name>` is not a method
       if (propNoMod.startsWith('on') && parsed.path !== null) {
         const eventName = propNoMod.slice(2);
@@ -338,9 +352,9 @@ export function validateBindings(
             severity: 'error',
           });
         }
-        // (not on a `<wcs-link>`: its handler never runs — `wcs/link-handler` says so, and `#direct` would not help)
+        // (not on a `<wcs-link>`: its handler never runs — `wcs/link-handler` says so, and taking `#delegate` off would not help)
         if (DELEGATED_EVENTS.has(eventName)
-          && !modifiers.includes(DIRECT_MODIFIER)
+          && modifiers.includes(DELEGATE_MODIFIER)
           && attr.tagName !== undefined
           && attr.tagName !== LINK_TAG
           && !(attr.tagName.includes('-') && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName))
@@ -350,8 +364,9 @@ export function validateBindings(
             offset: attr.valueStart,
             start: bindingStart + leadingSpace,
             end: bindingStart + leadingSpace + propNoMod.length,
-            // 書き換え先の左辺: 書かれた修飾子に `direct` を足す（`onclick#prevent` → `onclick#prevent,direct`）
-            property: `${propNoMod}#${[...modifiers, DIRECT_MODIFIER].join(',')}`,
+            // 書き換え先の左辺: 書かれた修飾子から `delegate` を外す（`onclick#prevent,delegate` → `onclick#prevent`、
+            // `onclick#delegate` → `onclick`）
+            property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
             eventName,
             handler,
           });

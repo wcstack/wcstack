@@ -162,9 +162,9 @@
 
 - **4.x**: バブルするイベントの `on*:` のハンドラは委譲される — root にリスナーが 1 つ。そのため `event.currentTarget` は root で、要素と root の間でページ自身が呼ぶ `stopPropagation()` はハンドラを走らせず、ページが行に差し込んだノードは、その後ろのハンドラをずらす。`#direct` はリスナーを要素に付ける。
 - **5.0**: どの `on*:` も、今の `#direct` と同じく要素で聞く。`#direct` は書いたままでよい。委譲は後付けになり、束縛ごとに `#delegate` で頼む。
-- **影響を受けるページ**: ハンドラが `event.currentTarget` を root として読むページ。ハンドラが、囲む要素のリスナーの後に走ることに頼るページ。行ごとにハンドラを持つ長い一覧 — 作るのが 15 % ほど遅くなる（計測: 1,000 行、行ごとにハンドラ 2 つ）。そこには `#delegate` を書く。
+- **影響を受けるページ**: ハンドラが `event.currentTarget` を root として読むページ。ハンドラが、囲む要素のリスナーの後に走ることに頼るページ。行ごとにハンドラを持つ長い一覧 — 作るのに 12〜20 % 長くかかる（計測: 1,000 行、行ごとにハンドラ 2 つ）。そこには `#delegate` を書く。
 - **知らせ**: `currentTarget` を読む委譲されたハンドラが throw したとき、`[wcs/delegated-current-target]`。lint は、それを読むハンドラを報告する（`wcs/delegated-current-target`、warning）。
-- **どちらでも動く形**: ハンドラが自分の要素を要る所は `on…#direct:`。または `event.target.closest(…)`。
+- **どちらでも動く形**: ハンドラが自分の要素を要る所は `on…#direct:`。または `event.target.closest(…)`。長い一覧は `on…#delegate:` — 4.x はこの修飾子を無視し、今までどおり委譲する。
 
 <a id="base-href"></a>
 ## router は basename を導かない

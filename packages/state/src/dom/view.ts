@@ -8,43 +8,25 @@ import { raise, M } from "../messages";
 import { hooks } from "../hooks";
 
 /**
- * `on*:` bindings of bubbling events are delegated: one listener per event type on the root
- * (so `event.currentTarget` is the root — decided 2026-09-25), which runs the handlers of the
- * elements the event passed, innermost first. Inside a block the handler is not attached to the
- * element at all: the block's top node carries the block, which finds its handlers from its plan
- * when an event passes (Block.dispatch). Outside any block (a root-level element), where a
- * block's content can shift before the element (see compilePlan), and on a custom element, the
- * handler is stored on the element. A custom element may dispatch such an event without bubbling
- * (the root never hears it): that one is heard on the element. A non-bubbling event type gets a
- * listener on the element itself.
+ * 5.0: an `on*:` handler listens on its element (`event.currentTarget` is the element; `#stop` stops the page's own
+ * listeners on its ancestors; an ancestor's `stopPropagation()` keeps it from running only if it comes first, as the
+ * DOM orders them; an element moved under another root still runs it). `on*#direct:` says the same and is still
+ * accepted. Up to 4.x a bubbling event was delegated by default — 5.0 delegates only `on*#delegate:`, through the
+ * delegation add-on (one listener per type on the root, `currentTarget` the root).
  *
- * `on*#direct:` is not delegated: a listener on the element itself, as 3.x (`currentTarget` is the
- * element) — `#stop` stops the page's own listeners on its ancestors, an ancestor's
- * `stopPropagation()` does not keep it from running, and an element moved under another root still
- * runs it. In a block (a row, a branch) it is attached with the block and removed when the block
- * goes. It runs where the DOM puts it: an outer `#direct` runs before the delegated handlers inside
- * it (they run at the root), so an inner `#stop` stops it only if the inner one is `#direct` too.
+ * The handler runs while its element is the page's: a row's or a branch's while its block is alive, a root-level
+ * element's while it is connected. So the elements a page threw away — a removed row an outer handler would still
+ * see in the same event, the old content of a rebuilt scope (#417 / #419) — run nothing, as a delegated handler never
+ * heard them. The check replaces a cleanup per handler and row (no closure is made as a row is built).
  */
 export function attachEvent(engine: Engine, node: Node, s: Spec, row: StateRow | null, block: Block | null): void {
   const fn = s.listener!;
-  const h = (e: Event): void => fn(e, row);
-  if (s.delegated) {
-    const key = engine.delegate(s.name);
-    const prev = (node as any)[key];
-    // two of one type on one element (`onclick: a; onclick: b`): both run
-    (node as any)[key] = prev === undefined ? h : (e: Event): void => {
-      prev(e);
-      h(e);
-    };
-    if (s.custom) node.addEventListener(s.name, (e) => e.bubbles || h(e));
-  } else {
-    node.addEventListener(s.name, h);
-    if (s.direct && block !== null) (block.cleanups ??= []).push(() => node.removeEventListener(s.name, h));
-  }
+  const h = (e: Event): void => {
+    if (block === null ? node.isConnected : block.alive) fn(e, row);
+  };
+  if (s.delegated) hooks.delegateTo!(engine, node, s, h);
+  else node.addEventListener(s.name, h);
 }
-
-/** Events that bubble: the only ones a delegated listener can see. */
-export const BUBBLING = new Set(["click", "dblclick", "input", "change", "submit", "keydown", "keyup", "mousedown", "mouseup", "pointerdown", "pointerup"]);
 
 import { attachCommand, attachEventToken, attachProperty, attachSpread, whenDefined, type Bindable } from "./wc";
 
@@ -87,10 +69,8 @@ export interface Spec {
   initial: unknown;
   /** Event handler, run for the row of the block the element is in (null outside rows). */
   listener: ((e: Event, row: StateRow | null) => void) | null;
-  /** An event binding whose type bubbles: dispatched from the root listener. */
+  /** `on*#delegate:` of a type that bubbles: run by the root's listener (the delegation add-on — see attachEvent). */
   delegated: boolean;
-  /** `on*#direct:`: a listener on the element itself (see attachEvent). */
-  direct: boolean;
   /** The row plan of a nested `for`. */
   plan: RowPlan | null;
   /** The branches of an `if` / `elseif` / `else` chain. */
@@ -128,11 +108,9 @@ export interface RowPlan {
   scratch: Node[];
   /** The child-index path of every bound node (from the fragment). */
   nodePaths: number[][];
-  /** The node paths a block resolves when it is built (the others serve only delegated events). */
+  /** The node paths a block resolves when it is built. */
   build: number[];
-  /** The delegated event specs found through the block (by their node paths) when an event passes. */
-  events: Spec[];
-  /** The specs bound as a block is built (all but `events`). */
+  /** The specs bound as a block is built. */
   specs: Spec[];
   /** The block renders exactly one top-level node. */
   single: boolean;
@@ -368,34 +346,6 @@ export class Block {
     this.plan = plan;
   }
 
-  /**
-   * An event of `type` reached this block's top node: runs the handlers of the block's
-   * elements it passed, innermost first. Returns true when one of them stopped it.
-   */
-  dispatch(type: string, e: Event): boolean {
-    const target = e.target as Node;
-    const plan = this.plan;
-    // the specs are in document order (an element's own together): the elements the event passed
-    // are met outermost first, so each one's handlers go in front — innermost first
-    const hits: Spec[][] = [];
-    let last: Node | null = null;
-    for (const s of plan.events) {
-      if (s.name !== type) continue;
-      const path = plan.nodePaths[s.node];
-      const n = nodeAt(this.nodes === null ? this.first : this.nodes[path[0]], path, 1);
-      if (!n.contains(target)) continue;
-      if (n !== last) hits.unshift([]);
-      hits[0].push(s);
-      last = n;
-    }
-    // stopPropagation stops the elements further out, not the rest of the same element's (as the DOM)
-    for (const own of hits) {
-      for (const s of own) s.listener!(e, this.row);
-      if (e.cancelBubble) return true;
-    }
-    return false;
-  }
-
   get last(): ChildNode {
     return this.nodes === null ? this.first : this.nodes[this.nodes.length - 1];
   }
@@ -560,12 +510,6 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
     block = new Block(row, first, all, plan);
   }
   if (naming >= 0) nameBlock(first, all, fv !== null ? "row" : "branch", naming);
-  if (plan.events.length > 0) {
-    // delegated events find the block through its top node(s)
-    const key = engine.blockKey;
-    if (all === null) (first as any)[key] = block;
-    else for (const n of all) if (n.nodeType === 1) (n as any)[key] = block;
-  }
   const specs = plan.specs;
   const rendered = engine.rendered;
   // the scratch array is ours until a nested view builds a block of another plan: take
@@ -622,7 +566,6 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
         break;
       }
       default:
-        // (the delegated events found through the block are not among the specs: nothing per row)
         // A binding refused as it is attached (an undeclared token or member, a failing `#init=auto`
         // read) fails alone: the row is still built whole, so its view's records stay right
         try {
@@ -636,10 +579,7 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
   return top;
 }
 
-/**
- * Binds a spec that builds no view to `node`, in `block` (null: a root-level element). A
- * delegated event that reaches here is stored on the element (attachEvent).
- */
+/** Binds a spec that builds no view to `node`, in `block` (null: a root-level element). */
 export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | null, block: Block | null): void {
   const el = node as Element;
   switch (s.kind) {

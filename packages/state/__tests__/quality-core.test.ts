@@ -5,7 +5,7 @@
  * (B5's volume) and ssr (BN2's server-rendered page).
  */
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
-import { bootstrapState, DirtyStrategy, Engine, getBindingsReady, installFeatures, mount, scopes, setTrustedTypesPolicy, ssr } from "../src/index";
+import { bootstrapState, delegation, DirtyStrategy, Engine, getBindingsReady, installFeatures, mount, scopes, setTrustedTypesPolicy, ssr } from "../src/index";
 import { drainBinds } from "../src/dom/binder";
 import { resolve } from "node:path";
 import ts from "typescript";
@@ -15,7 +15,7 @@ const BINDER_KEY = Symbol.for("wcstack.binder");
 let seq = 0;
 
 beforeAll(() => {
-  installFeatures([scopes, ssr]);
+  installFeatures([scopes, ssr, delegation]);
   bootstrapState();
 });
 
@@ -1488,7 +1488,7 @@ describe("R3-3: 外した <wcs-state> と getBindingsReady", () => {
   });
 });
 
-describe("H1: カスタム要素の on*:（委譲とバブルしないイベント）", () => {
+describe("H1: カスタム要素の on*:（要素で聞く。#delegate なら委譲とバブルしないイベント）", () => {
   const card = (): string => {
     const t = `quality-card-${seq++}`;
     customElements.define(t, class extends HTMLElement {});
@@ -1513,14 +1513,27 @@ describe("H1: カスタム要素の on*:（委譲とバブルしないイベン�
     });
   }
 
-  it("バブルするイベントは委譲（currentTarget はルート）、バブルしないイベントは要素の上で。カード自身に出たバブルするイベントでもハンドラは 1 回", async () => {
+  it("5.0: on*: は要素で聞く（currentTarget は要素）。カード自身に出たイベントでもハンドラは 1 回", async () => {
     const t = card();
     const seen: [string, EventTarget | null][] = [];
     const { root } = await page(`<${t} data-wcs="onclick: hit; onchange: hit"></${t}>`, { hit(e: Event) { seen.push([e.type, e.currentTarget]); } });
     const el = root.querySelector(t)!;
     el.dispatchEvent(new Event("click", { bubbles: true }));
     el.dispatchEvent(new Event("change"));
-    expect(seen).toEqual([["click", root], ["change", el]]);
+    expect(seen).toEqual([["click", el], ["change", el]]);
+  });
+
+  it("#delegate（delegation の後付け）: バブルするイベントはルートで（currentTarget はルート）、バブルせずに出したイベントは要素の上で。どれもハンドラは 1 回", async () => {
+    const t = card();
+    const seen: [string, EventTarget | null][] = [];
+    const { root } = await page(`<${t} data-wcs="onclick#delegate: hit; onchange#delegate: hit; onfocus#delegate: hit"></${t}>`, { hit(e: Event) { seen.push([e.type, e.currentTarget]); } });
+    const el = root.querySelector(t)!;
+    el.dispatchEvent(new Event("click", { bubbles: true }));
+    // a custom element may dispatch a type that bubbles without bubbling: heard on the element
+    el.dispatchEvent(new Event("change"));
+    // a type that does not bubble is not delegated: its handler listens on the element
+    el.dispatchEvent(new Event("focus"));
+    expect(seen).toEqual([["click", root], ["change", el], ["focus", el]]);
   });
 });
 
@@ -1863,7 +1876,7 @@ describe("R7: コメント束縛（<!--@@: expr--> / <!--@@wcs-text: expr-->。3
   });
 });
 
-describe("F4: on*#direct:（委譲せず要素に直接付ける。3.x と同じ）", () => {
+describe("F4: on*#direct:（要素に直接付ける。5.0 は既定と同じ。#delegate との違い）", () => {
   it("(a) #direct,stop はページ側のコードが祖先に付けたリスナーを止め、currentTarget は要素", async () => {
     const calls: string[] = [];
     const { root } = await page(`<div class="card"><button data-wcs="onclick#direct,stop: save">s</button></div>`, {
@@ -1874,29 +1887,42 @@ describe("F4: on*#direct:（委譲せず要素に直接付ける。3.x と同じ
     expect(calls).toEqual(["save@button"]);
   });
 
-  it("(b) 祖先が stopPropagation() しても呼ばれる（#direct の無い onclick: は呼ばれない）", async () => {
+  it("(b) 祖先が stopPropagation() しても呼ばれる（5.0 は #direct の無い onclick: も。#delegate は呼ばれない）", async () => {
     const calls: string[] = [];
-    const { root } = await page(`<div class="content"><button class="d" data-wcs="onclick#direct: save">d</button><button class="n" data-wcs="onclick: save">n</button></div>`, {
+    const { root } = await page(`<div class="content"><button class="d" data-wcs="onclick#direct: save">d</button><button class="n" data-wcs="onclick: save">n</button><button class="g" data-wcs="onclick#delegate: save">g</button></div>`, {
       save(e: Event) { calls.push((e.target as Element).className); },
     });
     root.querySelector(".content")!.addEventListener("click", (e) => e.stopPropagation());
-    (root.querySelector(".d") as HTMLElement).click();
-    (root.querySelector(".n") as HTMLElement).click();
-    expect(calls).toEqual(["d"]);
+    for (const c of [".d", ".n", ".g"]) (root.querySelector(c) as HTMLElement).click();
+    expect(calls).toEqual(["d", "n"]);
   });
 
-  it("(c) 別の root へ移した要素でも呼ばれる（F38。委譲の onclick: は呼ばれない）", async () => {
+  it("(c) 別の root へ移した要素でも呼ばれる（F38。5.0 は #direct の無い onclick: も。#delegate は呼ばれない）", async () => {
     const calls: string[] = [];
-    const { root } = await page(`<button class="d" data-wcs="onclick#direct: save">d</button><button class="n" data-wcs="onclick: save">n</button>`, {
+    const { root } = await page(`<button class="d" data-wcs="onclick#direct: save">d</button><button class="n" data-wcs="onclick: save">n</button><button class="g" data-wcs="onclick#delegate: save">g</button>`, {
       save(e: Event) { calls.push((e.target as Element).className); },
     });
     const other = document.createElement(`quality-other-${seq++}`);
     const otherRoot = other.attachShadow({ mode: "open" });
     document.body.appendChild(other);
-    otherRoot.append(root.querySelector(".d")!, root.querySelector(".n")!);
-    (otherRoot.querySelector(".d") as HTMLElement).click();
-    (otherRoot.querySelector(".n") as HTMLElement).click();
-    expect(calls).toEqual(["d"]);
+    otherRoot.append(root.querySelector(".d")!, root.querySelector(".n")!, root.querySelector(".g")!);
+    for (const c of [".d", ".n", ".g"]) (otherRoot.querySelector(c) as HTMLElement).click();
+    expect(calls).toEqual(["d", "n"]);
+  });
+
+  it("(d) 外した要素（中身を作り直したスコープの古いボタンなど）では、どの形も呼ばれない（#417 / #419）", async () => {
+    const calls: string[] = [];
+    const { root } = await page(`<button class="d" data-wcs="onclick#direct: save">d</button><button class="n" data-wcs="onclick: save">n</button><button class="g" data-wcs="onclick#delegate: save">g</button>`, {
+      save(e: Event) { calls.push((e.target as Element).className); },
+    });
+    const buttons = [".d", ".n", ".g"].map((c) => root.querySelector(c) as HTMLElement);
+    for (const b of buttons) b.remove();
+    for (const b of buttons) b.click();
+    expect(calls).toEqual([]);
+    // back in the page: they run again
+    root.append(...buttons);
+    for (const b of buttons) b.click();
+    expect(calls).toEqual(["d", "n", "g"]);
   });
 
   it("行の中: 行ごとに要素に付き（添字を渡す）、#prevent と組み合わせられ、行を消すと外れる", async () => {
@@ -1919,23 +1945,24 @@ describe("F4: on*#direct:（委譲せず要素に直接付ける。3.x と同じ
     expect(calls).toEqual([[1, true]]);
   });
 
-  it("組み合わせ: 外側の #direct は中の委譲のハンドラより先に走り（DOM の順）、中の #stop で止めるには中も #direct にする", async () => {
+  it("組み合わせ: 外側の要素のハンドラは中の #delegate のハンドラより先に走り（DOM の順）、中の #stop で止めるには中は要素で聞く", async () => {
     const calls: string[] = [];
     const { root } = await page(
-      `<div data-wcs="onclick#direct: outer"><button class="n" data-wcs="onclick#stop: inner">n</button><button class="d" data-wcs="onclick#direct,stop: inner">d</button></div>`,
+      `<div data-wcs="onclick: outer"><button class="g" data-wcs="onclick#delegate,stop: inner">g</button><button class="n" data-wcs="onclick#stop: inner">n</button></div>`,
       { outer() { calls.push("outer"); }, inner() { calls.push("inner"); } },
     );
-    (root.querySelector(".n") as HTMLElement).click();
+    (root.querySelector(".g") as HTMLElement).click();
     expect(calls.splice(0)).toEqual(["outer", "inner"]);
-    (root.querySelector(".d") as HTMLElement).click();
+    (root.querySelector(".n") as HTMLElement).click();
     expect(calls).toEqual(["inner"]);
   });
 
-  it("パーサと manifest も #direct を知っている", async () => {
+  it("パーサと manifest も #direct と #delegate を知っている", async () => {
     const { getWcsManifest } = await import("../src/public/manifest");
-    expect(getWcsManifest().syntax.modifiers.flags).toContain("direct");
+    expect(getWcsManifest().syntax.modifiers.flags).toEqual(expect.arrayContaining(["direct", "delegate"]));
     const { parseBindTextsForElement } = await import("../src/parser/parseBindTextsForElement");
     expect(parseBindTextsForElement("onclick#direct,stop: save")[0].propModifiers).toEqual(["direct", "stop"]);
+    expect(parseBindTextsForElement("onclick#delegate: save")[0].propModifiers).toEqual(["delegate"]);
   });
 });
 
