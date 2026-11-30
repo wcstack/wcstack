@@ -14,8 +14,8 @@
  *     order written in 4.x, so the trigger fires before the input is there; 5.0 applies the inputs first.
  *
  * Only what is certain: a literal path, a binding that is written out, an element whose contract the lint has. The
- * traps 5.0 designs out that already have a rule of their own (`wcs/submit-without-prevent`, `wcs/storage-seed-clobber`,
- * …) keep that rule: its message says what 5.0 does. `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
+ * traps 5.0 designs out that already have a rule of their own (`wcs/storage-seed-clobber`, …) keep that rule: its message
+ * says what 5.0 does. (`wcs/submit-without-prevent` went with 5.0's change: `onsubmit:` keeps such a form from being sent.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
  * were reported here in 4.34; 5.0 removed them, and `wcs/behavior-invalid` reports them as an error
  * (configDeclarationValidator.ts).
  *

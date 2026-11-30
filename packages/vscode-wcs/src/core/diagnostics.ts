@@ -239,11 +239,9 @@ export const WcsDiagnosticCode = {
   // 案内する（4.x はこの型の `on*:` を既定で委譲し、`#direct` を案内した）。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
   // （`this.items.find((x) => … event.currentTarget …)`）も拾う — 後で呼ばれる関数（`setTimeout` などに渡したもの）は除く。
   DelegatedCurrentTarget: "wcs/delegated-current-target",
-  // `<form data-wcs="onsubmit: login">` の `#prevent` 忘れ（ハンドラも preventDefault を呼ばない）。ブラウザが
-  // フォームも送る — ページが読み直されるか、router があれば GET が欄（パスワードも）を URL と履歴に載せる
-  // （docs/seam-apps.md、router-auth）。error（4.21 から — 4.20 までは warning で、`--errors-only` に隠れた: 継ぎ目アプリ
-  // ledger-repair）。action 付きのフォームと、読めないハンドラでは黙る。
-  SubmitWithoutPrevent: "wcs/submit-without-prevent",
+  // (`wcs/submit-without-prevent` — `onsubmit:` without `#prevent` on a form the browser then sent — was retired in 5.0:
+  // `onsubmit:` keeps the browser from sending a form whose HTML names neither where nor how, and a form that names
+  // either is meant to be sent)
   // `localStorage` / `sessionStorage` / `document.cookie` を、1 回しか評価されないモジュールのトップレベル（関数の外）で読む。
   // `<wcs-guard-handler>` のモジュールは 1 回だけ評価され、export した関数が遷移のたびに走る（router の README）ので、ガードは
   // 読み込みの時点のセッションで決め続ける — ログインしても守られたページはすべて /login へ戻され、何も言わない（継ぎ目アプリ

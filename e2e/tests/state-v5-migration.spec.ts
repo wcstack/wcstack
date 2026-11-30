@@ -3,8 +3,9 @@ import { test, expect, type Page } from "@playwright/test";
 // 5.0 の予告（4.34 の v5-migration の後付け。docs/migration-v5.md、docs/v4-direction-2026-10.md §5.31）のうち、実ブラウザで
 // しか確かめられないもの。
 //
-// - 何も止めなかったので、ブラウザがフォームを送る: ページは読み直され、コンソールは消える。後付けは sessionStorage に
-//   覚えておき、同じタブの次の読み込みでもう一度言う（happy-dom はページを読み直さない）。
+// - #prevent の無い onsubmit: のフォーム: 4.x はブラウザが送り（ページは読み直され、コンソールは消える）、4.34 の後付けは
+//   sessionStorage に覚えて次の読み込みで言った。5.0 は action も method も無いフォームを送らせないので、ページは
+//   読み直されず、何も言わない（予告 submit-default は 5.0 の変更と一緒に外れた。happy-dom はページを読み直さない）。
 // - 行が持っていた id の別のオブジェクトを渡した一覧: 4.x は行を作り直し、4.34 はそう言った。5.0 は行を残すので、
 //   言わない（予告 rows-by-id は 5.0 の変更と一緒に外れた）。
 //
@@ -21,25 +22,19 @@ function notices(page: Page): string[] {
 }
 
 test.describe("e2e/fixtures/v5-migration — 5.0 の予告", () => {
-  test("防がれなかった送信の予告は、読み直した後のページでも出る", async ({ page }) => {
+  test("action も method も無いフォームは送られない: ページは読み直されず、ハンドラは走り、何も言わない（5.0）", async ({ page }) => {
     const seen = notices(page);
     await page.goto(FIXTURE);
     await expect(page.locator("#people li")).toHaveCount(2);
-    expect(seen).toEqual([]);
+    // 読み直されれば消える印
+    await page.evaluate(() => { (window as any).stayed = true; });
 
-    // #prevent が無いので、ハンドラの後でブラウザがフォームを送る: 同じ URL に "?" が付いて読み直される
+    // #prevent は無いが、5.0 の onsubmit: が送信を防ぐ（4.x は同じ URL に "?" を付けて読み直した）
     await page.locator("#go").click();
-    await page.waitForURL(/v5-migration\.html\?$/);
-    await expect(page.locator("#people li")).toHaveCount(2);
-
-    // 送る直前と、読み直した後の 2 回
-    await expect.poll(() => seen.filter((text) => text.endsWith("(docs/migration-v5.md#submit-default)")).length).toBe(2);
-    expect(seen[0]).toContain(`<form data-wcs="onsubmit: save">: nothing prevented the submission`);
-    expect(seen[0]).toContain("onsubmit#prevent:");
-    // 覚えていたものは 1 回で消える: もう一度読み込んでも言わない
-    await page.reload();
-    await expect(page.locator("#people li")).toHaveCount(2);
-    expect(seen.length).toBe(2);
+    await expect(page.locator("#saved")).toHaveText("1");
+    expect(await page.evaluate(() => (window as any).stayed)).toBe(true);
+    expect(new URL(page.url()).search).toBe("");
+    expect(seen).toEqual([]);
   });
 
   test("同じ id の別のオブジェクトを渡した一覧は、行を残して新しい値を描き、何も言わない（5.0）", async ({ page }) => {

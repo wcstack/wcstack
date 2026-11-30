@@ -185,7 +185,6 @@ Hover 本文の言語は `wcstack.messageLanguage` に従います（既定: VS 
 | `<template>` 外の `{{ }}` (FOUC。`<title>` / `<textarea>` の中では要素への束縛を勧める — そこではコメント束縛は束ねられない) | `<p>{{ count }}</p>` | ℹ info |
 | 文書の `<head>` の `{{ }}`・コメント束縛（`wcs/template-syntax`。`<wcs-state>` が束ねるのは `<body>` だけ） | `<head><title>{{ pageTitle }}</title></head>` | ⚠ warning |
 | ネストされたプロパティへの代入 | `this.user.name = "..."` | ⚠ warning |
-| `<form>` の `onsubmit:` に `#prevent` が無く、ハンドラも `preventDefault` を呼ばない（`wcs/submit-without-prevent`。ブラウザがフォームも送る — ページが読み直されるか、router があれば GET が欄の値（パスワードも）を URL と履歴に載せる。報告するところでは必ず不具合なので error — 2.15.0 までは warning で、`wcs-validate --errors-only` に隠れた） | `<form data-wcs="onsubmit: login">` | ❌ error |
 | ページが読み込まないパッケージの `wcs-*` のタグ（`wcs/tag-package-missing`。要素は定義されず、束縛は待ち続ける。wcstack を自分で読み込むページだけ。必ず不具合なので error — 2.15.0 までは warning） | `@wcstack/clipboard/auto` なしの `<wcs-clipboard>` | ❌ error |
 | `<wcs-guard-handler>` のモジュールのトップレベル（export する関数の外）での `localStorage` / `sessionStorage` / `document.cookie` の読み（`wcs/session-read-at-module-top`。モジュールは 1 回だけ評価され、関数が遷移のたびに走るので、ガードは読み込みの時点のセッションで決め続ける — error。`<wcs-state>` のモジュール（インライン・`src=`）のトップレベルは warning。関数・getter・メソッドの中の読みと、書き込みは言わない） | `const s = localStorage.getItem("session"); export default () => !!s;` | ❌ / ⚠ |
 | `$eventTokens` に宣言したのに、どの `eventToken.<メンバー>:` 束縛も出さない名前（`wcs/event-token-unbound`。`$on` のハンドラは走らない。`wcs/command-token-unbound` の逆。root の state だけ。ファイルから読むレイアウト `<wcs-layout src>`・`eventToken.` の束縛を書くスクリプトがあるページでは言わない） | `$eventTokens: ["deleteDone"]` だけで束縛が無い | ⚠ warning |

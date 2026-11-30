@@ -207,7 +207,7 @@ Multiple bindings are separated by `;`:
 | Modifier | Meaning |
 |---|---|
 | `#ro` | Read-only — disables the two-way write-back |
-| `#prevent` | `event.preventDefault()` on handlers |
+| `#prevent` | `event.preventDefault()` on handlers. Since 5.0 (not released yet) `onsubmit:` prevents without it a form with neither `action` nor `method` (nor `formaction` / `formmethod` on its button): a form the browser should send gets one of them |
 | `#stop` | `event.stopPropagation()` on handlers |
 | `#direct` | On an `on*:` binding only: listen on the element itself instead of delegating to the root — since 5.0 (not released yet) what every `on*:` does; still accepted (see [Event handlers](#event-handlers)) |
 | `#delegate` | On an `on*:` binding only: one listener on the root runs it — since 5.0 (not released yet), for a long list with a handler in every row (see [Event handlers](#event-handlers)) |

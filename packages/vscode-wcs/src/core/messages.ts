@@ -95,8 +95,6 @@ export interface WcsMessageCatalog {
   onHandlerThis(name: string): string;
   /** getter の中の `location` 読み（state ではないので追跡されない — 最初の URL のまま）。 */
   getterReadsLocation(read: string): string;
-  /** `<form>` の `onsubmit:` に `#prevent` が無く、ハンドラも preventDefault を呼ばない。 */
-  submitWithoutPrevent(handler: string): string;
   /** `<wcs-guard-handler>` のモジュールのトップレベル（export する関数の外）での `localStorage` / `sessionStorage` / `document.cookie` の読み。 */
   guardReadsAtModuleTop(read: string): string;
   /** `<wcs-state>` のモジュールのトップレベルでの同じ読み（state は読み込みの時点の値を持ち続ける）。 */
@@ -727,8 +725,6 @@ const ja: WcsMessageCatalog = {
         : atInit
           ? `setter を足す（set "${p}"(v) { … }）か、最初の値を state から取ってください（#init=element を外す）`
           : `setter を足す（set "${p}"(v) { … }）か、#ro で一方向にしてください（${member}#ro: ${p} — state から要素へは今までどおり書かれます）`}`,
-  submitWithoutPrevent: (h) =>
-    `onsubmit に #prevent が無く、"${h}" も preventDefault を呼びません。ブラウザはフォームも送るので、ページが読み直されるか、router があれば GET が欄の値（パスワードも）を URL と履歴に載せます。onsubmit#prevent: ${h} と書くか、ハンドラで event.preventDefault() を呼んでください。5.0 は、action も method も無いフォームの送信を既定で止めます（docs/migration-v5.ja.md#submit-default）`,
   guardReadsAtModuleTop: (r) =>
     `ガードのモジュールが、export する関数の外（トップレベル）で ${r} を読んでいます。モジュールはページの読み込みで 1 回だけ評価されるので、ガードはそのとき読んだ値を持ち続け、遷移のたびにその値で決めます（ログインした後もセッションが無いまま）。遷移のたびに走る、export した関数の中で読んでください`,
   stateReadsAtModuleTop: (r) =>
@@ -1204,8 +1200,6 @@ const en: WcsMessageCatalog = {
         : atInit
           ? `Add a setter (set "${p}"(v) { … }), or take the first value from the state (remove #init=element)`
           : `Add a setter (set "${p}"(v) { … }), or bind it one way with #ro (${member}#ro: ${p} — the state still writes the element)`}`,
-  submitWithoutPrevent: (h) =>
-    `onsubmit has no #prevent and "${h}" does not call preventDefault, so the browser submits the form too: the page reloads, or with the router a GET puts the fields (a password too) in the URL and the history. Write onsubmit#prevent: ${h}, or call event.preventDefault() in the handler. 5.0 prevents the submission by default on a form with neither action nor method (docs/migration-v5.md#submit-default)`,
   guardReadsAtModuleTop: (r) =>
     `The guard's module reads ${r} at its top level, outside the function it exports. The module is evaluated once, when the page loads, so the guard keeps the value it read then and decides every navigation with it (after a login, the session is still not there). Read it inside the exported function, which runs on every navigation`,
   stateReadsAtModuleTop: (r) =>

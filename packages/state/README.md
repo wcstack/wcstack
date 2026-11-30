@@ -750,11 +750,11 @@ A two-way binding hears one event — `input` on a field — and state writes a 
 - **A value that arrives with no `input` event reaches state.** Some autofills fire `change` alone, and a browser or an extension can put a value in a field with no event at all. On `change`, and before a form's `submit` handlers run, a field whose value is not the one state last saw there is told to state.
 - **After a reset, the form and state agree.** `<button type="reset">` and `form.reset()` put the controls back to the defaults of the markup, and state kept its values: the fields were empty, and the next reload brought everything back. Now each control of the form that state binds writes its reset value to state, and is then written from state again — so a control that does not write back (a radio group with no `checked` radio in the markup, a `#ro` field) shows state's value again. To clear a form to values of your own, a method that assigns them to state is still the direct way.
 
-"Told to state" is an `input` event — and a `change` event, where a binding may hear that one — that does not bubble, dispatched on the control. Its own two-way binding hears it as it hears the user: through its input filters, on its `#on<event>`, or not at all with `#ro`. A handler bound higher up does not run (`oninput:` is delegated), and a listener you put on the control itself does.
+"Told to state" is an `input` event — and a `change` event, where a binding may hear that one — that does not bubble, dispatched on the control. Its own two-way binding hears it as it hears the user: through its input filters, on its `#on<event>`, or not at all with `#ro`. A handler bound higher up does not run, as the event does not bubble — nor does an `on*#delegate:` handler on the control, which runs at the root. Since 5.0 (not released yet) an `on*:` handler bound on the control itself runs, as a listener you put there does; up to 4.x `oninput:` was delegated and did not.
 
 What it does not do: a checkbox or a radio a script checks with no event is not seen; a form control of your own resets itself (dispatch its event from `formResetCallback`); and a write that changes a field's text still sends the caret to the end.
 
-**Before state has bound the form.** The router draws a route as soon as its script runs, and state binds it once the root state has loaded — a `src=` file or an inline module, which can take a second on a slow network. Since 4.27 the `forms` add-on covers that window. What the user typed there is given back when the form is bound, and told to state; up to 4.26 the binding wrote the state's value over it. A form whose submit is prevented (`onsubmit#prevent`) is never sent by the browser; up to 4.26 a submit in the window went out as the browser's own GET, with the fields — a password too — in the URL and the history. Such a submit is made again once the form is bound, after the typed values are back. Only a control the user changed counts (an `input` or `change` event): a value a script or a history cache (Turbo, htmx) put there is left to state. A form in a shadow root, and a server-rendered page before its scripts have run, are outside it — give the latter a `method` and an `action` of its own.
+**Before state has bound the form.** The router draws a route as soon as its script runs, and state binds it once the root state has loaded — a `src=` file or an inline module, which can take a second on a slow network. Since 4.27 the `forms` add-on covers that window. What the user typed there is given back when the form is bound, and told to state; up to 4.26 the binding wrote the state's value over it. A form whose submit state prevents (`onsubmit#prevent`, and since 5.0 (not released yet) an `onsubmit:` on a form with neither `action` nor `method`) is never sent by the browser; up to 4.26 a submit in the window went out as the browser's own GET, with the fields — a password too — in the URL and the history. Such a submit is made again once the form is bound, after the typed values are back. Only a control the user changed counts (an `input` or `change` event): a value a script or a history cache (Turbo, htmx) put there is left to state. A form in a shadow root, and a server-rendered page before its scripts have run, are outside it — give the latter a `method` and an `action` of its own.
 
 **A form control of your own declares `value` both ways.** A custom element with `static formAssociated = true` whose `value` state binds is a field the user enters into, so `value` belongs in both `wcBindable.properties` (with the event it dispatches) and `wcBindable.inputs`. Each other shape is silent: with no declaration, or `value` among the inputs only, what the user enters never reaches state; with `value` among the properties only, state never writes the control, and the control's first value replaces the one state had — a saved draft is lost as the page loads. Since 4.23 the `diagnostics` add-on says so, once per tag, 5 s after the page was ready: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`. A binding whose direction you wrote (`#ro`, `#init=`, `#sync=`) is not told about.
 
@@ -1863,7 +1863,7 @@ Bind event handlers with `on*` properties:
 
 ```html
 <button data-wcs="onclick: handleClick">Click me</button>
-<form data-wcs="onsubmit#prevent: handleSubmit">...</form>
+<form data-wcs="onsubmit: handleSubmit">...</form>
 ```
 
 Handler methods receive the event and loop indexes:
@@ -1888,6 +1888,10 @@ export default {
 ```
 
 `this` in a handler is the writable state. A dotted name is a path: `onclick: cart.checkout` calls the method of the volume mounted at `cart`. A handler that throws, or returns a Promise that rejects, is reported with `console.error`; the event is not affected.
+
+### `onsubmit:` and the browser's submission
+
+Since 5.0 (not released yet) `onsubmit:` keeps the browser from sending a `<form>` whose HTML names neither where nor how to send it: no `action` or `method` on the form, no `formaction` or `formmethod` on the button that sent it. Such a form would go to the page's own URL — the page loaded again, or with a router its fields, a password among them, in the URL and the history. A form that names either is sent as before, after the handler (`<form method="dialog">` closes its dialog), unless the binding says `#prevent`. There is no way to turn the default off: a form the browser should send gets `method="get"` or an `action`. Up to 4.x the browser sent every form whose binding did not say `#prevent` and whose handler did not call `event.preventDefault()`.
 
 ### Where a handler listens
 
