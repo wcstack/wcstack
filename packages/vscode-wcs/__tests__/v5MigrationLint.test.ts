@@ -7,7 +7,9 @@
  *   2. `<wcs-storage>` の `key`（属性と、`key:` の束縛）
  *   3. `attr.on*:`
  *   4. 要素のほかの入力より前に書いた `trigger:`
- *   5. `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false`
+ *
+ * （4.34 は 5. として `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false` も言った。5.0 はこの 2 つを
+ * 外し、wcs/behavior-invalid が error で言う — configDeclarationValidator.test.ts）
  */
 import { describe, it, expect } from 'vitest';
 import { validateDocument } from '../src/core/validateDocument.js';
@@ -135,22 +137,12 @@ describe('4. 入力より前に書いた trigger:', () => {
   });
 });
 
-describe('5. $behavior の 2 つ', () => {
-  it('false にした sameValueGuard / enableDirectionalInitialSync を、キーの位置で info にする', () => {
+describe('$behavior の 2 つ（5.0 で外した）', () => {
+  it('info にはせず、wcs/behavior-invalid の error にだけなる', () => {
     const html = statePage('  $behavior: { sameValueGuard: false, enableDirectionalInitialSync: false, enableMustache: false },');
-    const found = v5(html);
-    expect(found.map((d) => textOf(html, d))).toEqual(['sameValueGuard', 'enableDirectionalInitialSync']);
-    expect(found[0].message).toContain("$behavior's sameValueGuard: false — 5.0 removes this option");
-    expect(v5(html, 'ja')[1].message).toContain('$behavior の enableDirectionalInitialSync: false — 5.0 でこのオプションは無くなります');
-  });
-
-  it('true の指定、ほかのオプション、ボリュームと bind-component の state は言わない', () => {
-    expect(v5(statePage('  $behavior: { sameValueGuard: true, enableMustache: false },'))).toEqual([]);
-    expect(v5(statePage('  n: 1,'))).toEqual([]);
-    const volume = `<wcs-state mount="prefs"><script type="module">
-export default { $behavior: { sameValueGuard: false } };
-</script></wcs-state>`;
-    expect(v5(volume)).toEqual([]);
+    expect(v5(html)).toEqual([]);
+    const invalid = validateDocument(html, { locale: 'en' }).filter((d) => d.code === WcsDiagnosticCode.BehaviorInvalid);
+    expect(invalid.map((d) => [d.severity, textOf(html, d)])).toEqual([['error', 'sameValueGuard'], ['error', 'enableDirectionalInitialSync']]);
   });
 });
 

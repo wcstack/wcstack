@@ -81,12 +81,13 @@ describe('1. wcs/path-readonly — カスタム要素の出力を setter の無�
     expect(found('#init=element')[0].message).toContain('or take the first value from the state (remove #init=element)');
   });
 
-  it('enableDirectionalInitialSync: false の木では、出力も束ねた時点では書かれない（イベントのたびに失敗・#ro なら書かない）', () => {
+  // 5.0 は enableDirectionalInitialSync を外した: $behavior に書いても（その state は拒まれる — wcs/behavior-invalid）、
+  // 出力は束ねた時点で書かれる、という判定は変わらない
+  it('$behavior に enableDirectionalInitialSync: false と書いても、出力は束ねた時点で書かれる（初期化に失敗する）', () => {
     const state = `  $behavior: { enableDirectionalInitialSync: false },\n${GETTER}`;
     const found = readonly(page(state, `<wcs-wakelock data-wcs="held: keepAwake"></wcs-wakelock>`));
     expect(found).toHaveLength(1);
-    expect(found[0].message).toContain('that write fails each time the element reports a value');
-    expect(readonly(page(state, `<wcs-wakelock data-wcs="held#ro: keepAwake"></wcs-wakelock>`))).toEqual([]);
+    expect(found[0].message).toContain('fails to initialize');
   });
 
   it('spread が束ねる出力（<パス>.<メンバー> の getter）も同じ — 後ろで明示に束ねたメンバーは spread が束ねない', () => {

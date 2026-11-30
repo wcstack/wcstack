@@ -376,7 +376,7 @@ How a state tree behaves, and which features it needs, is declared in the state:
 
 ```javascript
 export default {
-  $behavior: { enableMustache: false },   // enableMustache, sameValueGuard, enableDirectionalInitialSync — booleans, all true by default
+  $behavior: { enableMustache: false },   // the one key, true by default — 5.0 (not released yet) removed sameValueGuard and enableDirectionalInitialSync: always on
   $features: ["temporal"],                // the features this state needs (checked; loaded by the split auto entry)
   count: 0,
 };

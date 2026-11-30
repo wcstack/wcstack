@@ -615,7 +615,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 
 **これが解決する問題。** バインディングが attach する時点で既に値を持っている要素 —— 永続値をロード済みの `<wcs-storage>`、時計、自分のスナップショットを復元するウィジェット —— は state の初期値に上書きされます。双方向バインディングの初期同期が state→element に書くからです。そのバインディングにだけ `#init=element` を付けると、初期同期は*要素*が勝ちます。以後の変更は通常どおり両方向に流れます。このケース（load-before-bind）は下で具体的に説明します。この節の残りは、それを一例として含む一般規則です。
 
-`static wcBindable` を宣言したカスタム要素への prop バインディングは、**authority**（バインディング attach 時の**初期同期**をどちら側が勝つか）を解決します。定常時の方向は authority とは別に、メンバの宣言形状で決まります: output-only メンバは state からの書き込みを恒久的に受け付けず（契約）、双方向メンバは初期同期の勝者と無関係に以後は両方向に流れます。既定 authority はメンバの宣言位置から導出されます（既定 ON。`$behavior: { enableDirectionalInitialSync: false }` でその state ツリーについて OFF にできます — [`$behavior`](#behavior) 参照）：
+`static wcBindable` を宣言したカスタム要素への prop バインディングは、**authority**（バインディング attach 時の**初期同期**をどちら側が勝つか）を解決します。定常時の方向は authority とは別に、メンバの宣言形状で決まります: output-only メンバは state からの書き込みを恒久的に受け付けず（契約）、双方向メンバは初期同期の勝者と無関係に以後は両方向に流れます。既定 authority はメンバの宣言位置から導出されます（5.0（未リリース）から常に ON。4.x までは `$behavior: { enableDirectionalInitialSync: false }` でその state ツリーについて OFF にできました）：
 
 | メンバの宣言位置 | 既定 authority | 効果 |
 |---|---|---|
@@ -691,7 +691,7 @@ authority はバインディング単位で `#init=` により上書きできま
 
 注意：
 
-- `$behavior: { enableDirectionalInitialSync: false }`（opt-out）のとき、`#init=`/`#sync=` を書くと throw し（`#31`）、メンバは宣言と照合されず、output-only メンバも含めてすべての初期同期で state が勝ちます。
+- 5.0（未リリース）から opt-out はありません: `$behavior: { enableDirectionalInitialSync: false }` を書いた state は拒まれます（`#44`）。4.x までは、`#init=`/`#sync=` を書くと throw し（`#31`）、メンバを宣言と照合せず、output-only メンバも含めてすべての初期同期で state が勝ちました。
 - output-only メンバに対して state 側に都合のよい初期値（`value: []`、`query: ""` 等）をシードしないでください — 要素側の実初期値（多くは `null`/`undefined`）がシードを置き換えます。シードは要素の実初期値に合わせ、表示用の値は派生 getter で null ガードしてください。
 - 宣言に載っていないメンバへのバインディングは `#38` を throw します。4.17 から、文面に lint と同じ code とタグが付きます: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.`（4.16 までは `Property "x" is not declared by wcBindable.`）。タグの属性なら、マークアップに書くか `attr.x:` で束ねます。メンバの形状が許さない `#init=`（`#39`）、観測可能なプロパティでないメンバへの `sync=connect`（`#40`）も同様です。authority が支配するのは初期同期だけです（`docs/architecture-hardening/09-remediation-design.ja.md` §3.6）。
 
@@ -1415,7 +1415,7 @@ getter の例外は握り潰されません。評価された場所（バイン�
 |---|---|
 | **追跡されるのは `this` を通した *パス* の読み取りだけ。** `this.form` は `form` を、`this["form.name"]` は `form.name` を追跡する。`this.form.name` が追跡するのは **`form` だけ** —— `.name` は返ってきたオブジェクトへの素のプロパティアクセスでしかない。`Date.now()`・DOM・モジュール変数・クロージャで掴んだオブジェクトは何も登録しない | その入力に対して getter は二度と再評価されず、最初の値が残り続ける（上の例）。`this.form.name` を読む getter は、`<input data-wcs="value: form.name">` を編集しても再実行されない —— `this["form.name"]` で読む |
 | **setter の中の読み取りは追跡しない。** setter は命令的な代入であって派生ではないので、その中で読んだものは何の依存にもならない | 何を書くかを `this.a` を読んで決める setter は、`a` が変わっても再実行されない。再実行されるのは getter だけ |
-| **同値ガードはプリミティブにだけ効く。** 現在値と `Object.is` で等しいプリミティブの書き込みはキューに入る前に落とされる。オブジェクト・配列の書き込みは同じ参照でも必ず通る | 同じ文字列を再代入しても何も起きない。同じオブジェクトを再代入するとバインディングと `$watch` が再発火する（`$behavior.sameValueGuard`。`semantics: "event"` のプロパティはどちらにせよ対象外）。一覧は例外で、行が配列の要素に合わせ直されるのは**新しい**配列を代入したときだけ。同じ配列の再代入や `$postUpdate` は、ある行の下を読み直すが、行を追加・削除・置き換えしない: `cards[i] = card; this.cards = cards` は古いカードを出し続ける。新しい配列を代入する（`this.cards = cards.with(i, card)`、`[...cards, x]`）。lint はその場の変更を報告する（`wcs/array-index-assign`、`wcs/array-mutation`） |
+| **同値ガードはプリミティブにだけ効く。** 現在値と `Object.is` で等しいプリミティブの書き込みはキューに入る前に落とされる。オブジェクト・配列の書き込みは同じ参照でも必ず通る | 同じ文字列を再代入しても何も起きない。同じオブジェクトを再代入するとバインディングと `$watch` が再発火する（5.0（未リリース）から常に有効。4.x までは `$behavior.sameValueGuard: false` で外せた。`semantics: "event"` のプロパティはどちらにせよ対象外）。一覧は例外で、行が配列の要素に合わせ直されるのは**新しい**配列を代入したときだけ。同じ配列の再代入や `$postUpdate` は、ある行の下を読み直すが、行を追加・削除・置き換えしない: `cards[i] = card; this.cards = cards` は古いカードを出し続ける。新しい配列を代入する（`this.cards = cards.with(i, card)`、`[...cards, x]`）。lint はその場の変更を報告する（`wcs/array-index-assign`、`wcs/array-mutation`） |
 
 規則 1 は静的解析で捕まえられる唯一の規則です。getter が `this.form.name` を読んでいて、ドキュメントのどこかで `form.name` を書いている（`value:` バインド・spread・`this["form.name"] = …`）と、`wcs-validate` と VS Code 拡張が `wcs/getter-untracked-read` を報告します。ルートを丸ごと置換するだけの設計（router の params・`$stream` の fold）には出ません。4.9 から、getter が読むパスをページの束縛が書くとき — `<wcs-fetch data-wcs="...: monthFetch">` は `monthFetch.value` を書くので、`this.monthFetch.value` を読む getter は応答を見ない — は **error** で、スクリプトだけが書くときは warning のままです。4.24 から、同じ code で、ウィンドウと文書を読む getter — `innerWidth`・`scrollY`・`matchMedia(…)`・`navigator.onLine`・`document.hidden` など — も warning で報告し、代わりに束ねるもの（`<wcs-resize>`・`<wcs-media-query>`・`<wcs-network>`）を言います。出す要素が無いもの（スクロール位置・ページの可視性）は、値を state に置いてイベントハンドラから書くよう言います。
 
@@ -2830,7 +2830,7 @@ $renderedCallback(paths) {
 | `prev` | **バッチ開始時点**の値（first-write-wins）。記録されるのは、watch しているパスそのものに**プリミティブを書いたときだけ**（書く前の値はオブジェクトでもよい。下記）。getter では前回の評価値 |
 | `...indexes` | ワイルドカードパスのときのみ。そのスコープ自身のループ添字（`$1` / `$2` と同じ規約） |
 
-**`prev` はプリミティブの書き込みにだけ付きます。** same-value guard がプリミティブを書く前に読む旧値を再利用するため watch のための追加読みは発生せず、その帰結として書く値が参照型（in-place 変異では同じ参照になるため）・パスより上のオブジェクトが書かれたとき・`$postUpdate` 経由・リストに入ってきた行・`$behavior.sameValueGuard` オフのときは `undefined` になります。オブジェクトの上にプリミティブを書いたときは、そのオブジェクトが `prev` に渡ります。
+**`prev` はプリミティブの書き込みにだけ付きます。** same-value guard がプリミティブを書く前に読む旧値を再利用するため watch のための追加読みは発生せず、その帰結として書く値が参照型（in-place 変異では同じ参照になるため）・パスより上のオブジェクトが書かれたとき・`$postUpdate` 経由・リストに入ってきた行では `undefined` になります（4.x までは `$behavior.sameValueGuard` をオフにしたときも）。オブジェクトの上にプリミティブを書いたときは、そのオブジェクトが `prev` に渡ります。
 
 **`$watch` は独自の発火条件をほとんど持ちません。** 更新バッチに載ったものをそのまま発火します: 同値の primitive 書き込みは enqueue 前に落ちている（＝実質的に変化時のみ発火）一方、occurrence（`semantics: "event"` の property）は**意図的に**落とされないので `cur === prev` で発火します。値を比べるのは 2 つの場合です: 数値の添字を含むキー（`"items.0.v"`）は、その位置の値が変わったときだけ発火し、リストの代入や並べ替えで据え置かれた行の行 getter（`items.*.label`）は、値が変わったときだけ発火します —— ただし、同じバッチの書き込みが、getter が行の外で読んだもの（`now`・`items.length`・それらを読むルートの getter）を変えた場合や、別の行の同じパスを書いた場合は別です。エッジ検出が要るならハンドラ内で `cur` と `prev` を比較してください。
 
@@ -3223,7 +3223,7 @@ li {
 | 28 | | `filter <name> requires a number value, not <what it was>` (a string adds: `— put |number before |<name>, or convert it where it is read`) |
 | 29 | | `filter <name> requires a date value (a Date), not <what it was>` (a string or a number adds: `— make the Date where it is read: a getter returning new Date(…)`。4.9 から、`"2026-10-01"` のような日付だけの文字列には、`new Date("2026-10-01")` は UTC の真夜中 — グリニッジより西では前の日 — で、`new Date(y, m - 1, d)` がページのある場所のその日だ、とも言う) |
 | 30 | | `filter <name> requires an array value` |
-| 31 | | `init=/sync= modifiers require enableDirectionalInitialSync.` |
+| 31 | | 5.0（未リリース）で `$behavior.enableDirectionalInitialSync` と一緒に廃止（4.x まで: `init=/sync= modifiers require enableDirectionalInitialSync.`） |
 | 32 | | `"<text>": the "@name" selector was removed in v2 — there is a single state tree. …` |
 | 33 | | `Unknown binding modifier "<key>" in "<modifier>".` |
 | 34 | | `Binding modifier "<key>" may only be specified once.` |
@@ -3466,7 +3466,7 @@ window.addEventListener("error", (e) => {
 要点:
 
 - **削除:** `$scan`（`$watch` か `$on` のハンドラで畳む）、3.2 の旧名 —— フィルタ `inc` `dec` `fix` `uc` `lc` `cap` `rep` `rev` `pad` `null`、`$trackDependency` / `$untrackDependency`、`$updatedCallback` / `$streams` ——、`substr` フィルタ（`slice(start, start + length)`）、`bootstrapState()` のオプション `debug`・`commentTextPrefix`・`enablePropagationContext`、`IStateElement.listPaths` / `getterPaths` / `setterPaths` / `nextVersion()`。
-- **設定:** `enableMustache`・`sameValueGuard`・`enableDirectionalInitialSync` は `bootstrapState()` から各ルート state の `$behavior` へ移り、すべてのパッケージの `bootstrapXxx()` は持たないオプションで throw します（[設定](#設定)）。
+- **設定:** `enableMustache`・`sameValueGuard`・`enableDirectionalInitialSync` は `bootstrapState()` から各ルート state の `$behavior` へ移り（5.0（未リリース）で後の 2 つは無くなった: 常に有効）、すべてのパッケージの `bootstrapXxx()` は持たないオプションで throw します（[設定](#設定)）。
 - **イベント:** よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲されるので、`event.currentTarget` はルートです。`#direct` でバインディングを委譲から外せます（[イベントハンドリング](#イベントハンドリング)）。
 - **リスト:** リストの要素への書き込みはその位置の値を置き換えます —— 行を動かすには新しい配列を代入します（[`$resolve`](#resolve--明示的なインデックスでのアクセス)）。`for:` はフィルタを取りません（[ループ](#ループ-for)）。行と枝の要素からは `data-wcs` が取り除かれ、テンプレートの中では `outerHTML:` / `outerText:` を使えません（[ページ走査が何をバインドするか](#ページ走査が何をバインドするか)）。
 - **ボリューム:** ボリュームはもう `$watch`・`$listKeys`・`$renderedCallback` を実行せず、注入も受けません（[`mount=`](#追加の状態をマウントするmount)）。
@@ -3540,7 +3540,7 @@ state ツリーの振る舞いは、ページではなくその state が宣言�
 
 ```javascript
 export default {
-  $behavior: { enableMustache: false, sameValueGuard: false },
+  $behavior: { enableMustache: false },
   count: 0,
 };
 ```
@@ -3548,9 +3548,8 @@ export default {
 | キー | デフォルト | 説明 |
 |---|---|---|
 | `enableMustache` | `true` | テキストの中の `{{ }}` はバインディング（[Mustache 構文](#mustache-構文)）。`false` なら波括弧はテキストのまま残る。コメントバインディングはどちらでもバインドされる |
-| `sameValueGuard` | `true` | 現在値と `Object.is` で同値なプリミティブ書き込みを enqueue 前に落とす — バインディングと `$watch` は実質「変化時のみ」発火する（参照型は常に通す）。`false` で同値書き込みを通し、`$watch` の `prev` は `undefined` になる |
-| `enableDirectionalInitialSync` | `true` | 方向認識のバインディング authority（`#init=` / `#sync=` バインド modifier）— [バインディング authority](#バインディング-authority-init--sync) 参照。`false` で opt-out: `#init=` / `#sync=` は throw し、すべての初期同期で state が勝つ |
 
+- 5.0（未リリース）から、キーは `enableMustache` だけです。同値ガード（現在値と `Object.is` で同値なプリミティブの書き込みを enqueue 前に落とす）と方向認識の初期同期（[バインディング authority](#バインディング-authority-init--sync)）は常に有効で、`sameValueGuard` か `enableDirectionalInitialSync` を書いた state は拒まれます（`#44`。diagnostics の後付けがあると、何が常に有効かを言います）。4.x までは、どちらもここのキーで、既定は `true` でした。
 - 各キーは boolean です。未知のキー、boolean でない値、オブジェクトでない `$behavior`（`null` と配列も含む）は throw します（`#44`）。
 - 宣言した `<wcs-state>` のツリーに、そのボリュームも含めて適用されます。**ルートの state はそれぞれ自分で宣言します** —— ページのルート、shadow root の中のルートの `<wcs-state>`、マウントされたコンポーネント、DCC: ホストから継承されるものはありません。ボリュームは宣言できません（[`mount=`](#追加の状態をマウントするmount)）。
 - 再設定（初期化済みの要素への `setInitialState()`）でこれを変えることはできません: 変えると `#45` を throw します —— 要素を作り直してください。`$behavior` を持たない再設定の state は既定値と比べられるので、宣言を繰り返し書いてください。
@@ -3608,11 +3607,11 @@ router 自身が `<html lang>` を読む案と、リンク単位の intercept �
 記録として残した。別の形を選ぶ前に [docs/i18n-design.md](../../docs/i18n-design.md)
 §9-1 を読むこと。`examples/router-i18n` が参照レイアウト。
 
-> `$behavior.enableDirectionalInitialSync` と `enableContractAnalyzer` は **architecture-hardening** 機能で、
-> 規範は `docs/architecture-hardening/` にあります。`enableDirectionalInitialSync` は**既定 on**:
-> プロパティ単位で初期同期の authority を割り当て（output-only な `wcBindable` メンバは初期値を
-> element→state で読み取り、双方向 / input メンバは state→element を維持）、このキーは恒久的な
-> opt-out として残します。`enableContractAnalyzer` は opt-in
+> 方向認識の初期同期と `enableContractAnalyzer` は **architecture-hardening** 機能で、
+> 規範は `docs/architecture-hardening/` にあります。方向認識の初期同期は 5.0（未リリース）から**常に on** で、
+> その opt-out（`$behavior.enableDirectionalInitialSync`）は無くなりました: プロパティ単位で初期同期の
+> authority を割り当てます（output-only な `wcBindable` メンバは初期値を element→state で読み取り、
+> 双方向 / input メンバは state→element を維持）。`enableContractAnalyzer` は opt-in
 > （既定 `false`・無効時ランタイムコストゼロ）で、有効な場合、公開 API `analyzeContract()`
 > が稼働中の `static wcBindable` サーフェスと sidecar manifest の drift を開発時診断として
 > 報告します。

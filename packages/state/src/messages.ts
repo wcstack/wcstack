@@ -48,7 +48,8 @@ export const enum M {
   FilterValueNotNumber = 28,
   FilterValueNotDate = 29,
   FilterValueNotArray = 30,
-  DirectionalSyncDisabled = 31,
+  // 31 (DirectionalSyncDisabled, "init=/sync= modifiers require enableDirectionalInitialSync"): retired in 5.0 with
+  // the option — numbers are never reused
   SelectorRemoved = 32,
   ModifierUnknown = 33,
   ModifierTwice = 34,

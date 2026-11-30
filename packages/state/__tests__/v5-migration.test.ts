@@ -166,18 +166,9 @@ describe("$postUpdate の *（post-update-wildcard）", () => {
   });
 });
 
-describe("$behavior の 2 つと $errorCallback", () => {
-  it("sameValueGuard: false と enableDirectionalInitialSync: false は、5.0 で外れると言う", async () => {
-    const told = await notices(() => page(`<p></p>`, { $behavior: { sameValueGuard: false, enableDirectionalInitialSync: false } }));
-    expect(kinds(told)).toEqual(["behavior-removed", "behavior-removed"]);
-    expect(told[0]).toContain("$behavior: { sameValueGuard: false }");
-    expect(told[0]).toContain("always skipped");
-    expect(told[1]).toContain("$behavior: { enableDirectionalInitialSync: false }");
-    expect(told[1]).toContain("authority, #init=");
-  });
-
-  it("ほかの $behavior と、オブジェクトでない $behavior は言わない", async () => {
-    expect(await notices(() => page(`<p></p>`, { $behavior: { enableMustache: true, sameValueGuard: true } }))).toEqual([]);
+describe("$errorCallback（$behavior の 2 つは 5.0 で外した: state が拒むので、後付けには届かない）", () => {
+  it("$behavior を書いた state も、書かない state も、後付けは言わない", async () => {
+    expect(await notices(() => page(`<p></p>`, { $behavior: { enableMustache: true } }))).toEqual([]);
     expect(await notices(() => page(`<p></p>`, { n: 1 }))).toEqual([]);
   });
 

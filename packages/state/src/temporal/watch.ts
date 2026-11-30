@@ -264,8 +264,8 @@ export class WatchRuntime {
       // the watched path, or an object above it in the same row (a getter's row replaced included)
       if (wp.depth !== p.depth || !wp.isUnder(p)) continue;
       // `prev`: a getter's previous evaluation; for data, the old value the same-value guard reads
-      // when a primitive was written there (none when it is off, or above it)
-      this.hit(w, row, w.getter ? w.last.get(row ?? ROOT) : wp === p && direct && this.engine.guard && (value === null || (typeof value !== "object" && typeof value !== "function")) ? old : undefined, true);
+      // when a primitive was written there (none above it)
+      this.hit(w, row, w.getter ? w.last.get(row ?? ROOT) : wp === p && direct && (value === null || (typeof value !== "object" && typeof value !== "function")) ? old : undefined, true);
     }
   }
 

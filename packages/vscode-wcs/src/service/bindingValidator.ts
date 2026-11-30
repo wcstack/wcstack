@@ -30,7 +30,6 @@ import { candidateKeyOf, classifyIndexParam, hasIndexSegment, hasUnsafeSegment, 
 import { removedFilterMessage } from './removedNames.js';
 import { booleanAttributeText } from './attributeValues.js';
 import { createContractLookup, initModifier, memberRole, type ElementContract } from './elementMembers.js';
-import { isDirectionalSyncDisabled } from './stateBehavior.js';
 import { documentDeclaresNoTokens, type TokenKey } from './tokenDeclarations.js';
 
 /** フィルタ名 → FilterInfo のマップ */
@@ -229,9 +228,6 @@ export function validateBindings(
   const declaresNoTokens = (key: TokenKey): boolean => (noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key));
   // the members of the document's custom elements (the built-in tags' catalog, the page's own declarations)
   const contractOf = createContractLookup(html, fileReader);
-  // `$behavior: { enableDirectionalInitialSync: false }`: an output is not written when it is bound (dom/wc.ts)
-  let directionalOff: boolean | null = null;
-  const seedsFromElement = (): boolean => !(directionalOff ??= isDirectionalSyncDisabled(html, stateTagName, fileReader));
 
   for (const attr of attrs) {
     const bindings = splitBindingExpressions(attr.value);
@@ -583,8 +579,7 @@ export function validateBindings(
                 const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
                 const target = scopedPaths.find((p) => p.path === written);
                 if (target === undefined || target.kind !== 'computed' || target.settable === true) continue;
-                // (the page's `$behavior` is read only now: a getter without a setter is what this is about)
-                const atInit = write.seeds && seedsFromElement();
+                const atInit = write.seeds;
                 if (!atInit && !write.listens) continue;
                 const pathStart = bindingStart + binding.indexOf(parsed.path);
                 diagnostics.push({
@@ -874,10 +869,7 @@ interface OutputWrite {
   readonly name: string;
   /** For a spread: the member, written under the spread's path (`<path>.<member>`). Null for a member written out. */
   readonly member: string | null;
-  /**
-   * The element writes when it is bound, so the state fails to initialize — unless the page turned
-   * `enableDirectionalInitialSync` off (the caller's to read: only a binding on a getter needs it).
-   */
+  /** The element writes when it is bound, so the state fails to initialize (5.0: there is no opt-out). */
   readonly seeds: boolean;
   /** The element writes each time it reports a value (no `#ro`). */
   readonly listens: boolean;
@@ -888,8 +880,8 @@ interface OutputWrite {
 /**
  * The writes a custom element makes through one binding, as the runtime wires it (state's dom/wc.ts `attachProperty`
  * — checked against the runtime, __tests__/stampRallyLint.test.ts):
- *   - an output-only member (in `properties`, not in `inputs`) is written when it is bound — unless `#init=none`, or
- *     the page turned `enableDirectionalInitialSync` off — and each time its event fires, unless `#ro`
+ *   - an output-only member (in `properties`, not in `inputs`) is written when it is bound — unless `#init=none` — and
+ *     each time its event fires, unless `#ro`
  *   - a two-way member (in both) is written each time its event fires, unless `#ro`, and when it is bound only with
  *     `#init=element` (`#init=auto` writes when the state's value is undefined, which cannot be known here)
  *   - an input-only member is never written by its element; an event binding, `class.` / `attr.` / `style.` and a

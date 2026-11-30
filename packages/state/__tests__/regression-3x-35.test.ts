@@ -683,16 +683,13 @@ describe("#405 3.5 の [wcs/v4-migration] の警告が約束する 4.0 の振る
     } as any)).not.toThrow();
   });
 
-  it("$behavior へ移った 3 つは state の $behavior で効く（sameValueGuard: false は同じ値の書き込みでも描き直す）", async () => {
-    let renders = 0;
-    const { host, write } = await page(
-      { a: 1, $behavior: { sameValueGuard: false }, $renderedCallback() { renders++; } },
-      `<span data-wcs="textContent: a"></span>`,
-    );
-    const before = renders;
-    await write((s) => { s.a = 1; });
-    expect(renders).toBeGreaterThan(before);
-    host.remove();
+  // 4.0 で $behavior へ移った 3 つのうち、5.0 に残るのは enableMustache。sameValueGuard と
+  // enableDirectionalInitialSync は 5.0 で外した（常に有効）: 書いた状態は読み込みで投げる
+  it.each([
+    [{ $behavior: { sameValueGuard: false } }],
+    [{ $behavior: { enableDirectionalInitialSync: true } }],
+  ])("5.0 で外した $behavior のキー %j は state の読み込みで投げる", async (decl) => {
+    expect(await init({ v: 1, ...decl })).toContain("5.0 removed it");
   });
 
   it("$behavior: { enableMustache: false } は {{ }} を束ねない", async () => {
@@ -717,7 +714,7 @@ describe("#405 3.5 の [wcs/v4-migration] の警告が約束する 4.0 の振る
 
   it("投げない $behavior / $features（3.5 も警告しない）: 既定と同じ値・{}・後付けの名前の配列・[]", async () => {
     for (const decl of [
-      { $behavior: { enableMustache: true, sameValueGuard: true, enableDirectionalInitialSync: true } },
+      { $behavior: { enableMustache: true } },
       { $behavior: {} },
       { $features: ["temporal"] },
       { $features: [] },
@@ -753,7 +750,7 @@ describe("#405 3.5 の [wcs/v4-migration] の警告が約束する 4.0 の振る
       ["$watch", { $watch: { theme() {} } }],
       ["$listKeys", { rows: [{ id: 1 }], $listKeys: { rows: "id" } }],
       ["$renderedCallback", { $renderedCallback() {} }],
-      ["$behavior", { $behavior: { sameValueGuard: false } }],
+      ["$behavior", { $behavior: { enableMustache: false } }],
       ["$features", { $features: ["temporal"] }],
     ])("%s を宣言するボリュームは接ぎ木せず console.error で報告し、connectedCallbackPromise は解決する", async (_name, decl) => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});

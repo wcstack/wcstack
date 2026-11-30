@@ -25,7 +25,7 @@
 - **#1・#1601・#1701 は後付けがあるときだけ出る。** 4.0 で外した 3.x の名前を見つけるのは後付けの仕事: 宣言の `$scan`・`$streams`・`$updatedCallback` と、`$trackDependency` / `$untrackDependency` の読み取り。後付けが無いと、これらの名前の宣言は無視され、読むと `undefined` になる（エンジンの知らないほかの `$` の名前と同じ）。
 - **値**は、後付けが無いとき、番号の後に表の「Values」の列の順で並ぶ。文字列は JSON（`"uc"`）、それ以外は `String(値)`。
 - **案内**: 後付けがあると、エンジンがエラーの経路で投げるメッセージの後に、直し方が続くことがある — 「Did you mean」（編集距離 2 まで）、4.0 で外れたフィルタ名にはその書き換え先（「Did you mean」の代わり）、その場合の直し方、lint が検出するコードには `Validate statically: npx @wcstack/lint <file>.`。コンソールに書くメッセージ（#11・#12・#17・#25・#41・#48・#49・#50・#51）は文だけ。
-- **#44** はオプションを渡した場所を名指す（`bootstrapState`、`$behavior`、`$behavior` がオブジェクトでないときは `state`）。`bootstrapState` に 4.0 で移ったオプションを渡したときは、文の後に ` 4.0 moved it to the state's $behavior.` が付く。
+- **#44** はオプションを渡した場所を名指す（`bootstrapState`、`$behavior`、`$behavior` がオブジェクトでないときは `state`）。`bootstrapState` に 4.0 で移ったオプションを渡したときは、文の後に ` 4.0 moved it to the state's $behavior.` が付く。5.0（未リリース）から、`sameValueGuard` か `enableDirectionalInitialSync` には（どこに渡しても）` 5.0 removed it: <常に有効になったもの>. Take it out.` が付く。
 - **#49 / #50 / #51** は要素のタグ名と、要素が持つ `mount`・`bind-component`・`state`・`src` の名前と値を受け取り、文では要素の形（`<wcs-state src="./state.js">`）に描く。
 - **#1202** は、ネイティブ要素の `command.<method>:`（タグにハイフンが無く、`what` が `command.` で始まる）なら文の後に ` A native element's command needs the add-on @wcstack/state/features/native-commands.` が付く。その機能が入っていれば（`@wcstack/state`・`/auto`）ネイティブ要素のコマンドは機能の表と照合され、表に無いメソッドは **#1205** になる。
 - **番号の無いメッセージ**は、何を入れていても全文で出る: ページが意図して出会う関門（`[wcs/feature-not-installed] … needs the add-on @wcstack/state/features/<name>`、formats の後付けの無いページでのそのフィルタ — 書式・算術・変換・既定値）、`[wcs/feature-unknown]`、`[wcs/feature-foreign]`（別のエンジンのコピーの後付け、4.7 から）、`[wcs/package-twice]`（完全版の入口 — `/auto` と `.` の `bootstrapState` — が、別の版のコピーが定義した `<wcs-state>` を見つけた、4.11 から。[timing-and-firing-contract.ja.md](./timing-and-firing-contract.ja.md) §24）、後付けそのもののメッセージ（ボリューム・コンポーネント・SSR・`$watch` / `$stream`・devtools）。
@@ -66,7 +66,7 @@
 | 28 | — | `FilterValueNotNumber` | `filter <filter> requires a number value` | `<filter>` |
 | 29 | — | `FilterValueNotDate` | `filter <filter> requires a date value` | `<filter>` |
 | 30 | — | `FilterValueNotArray` | `filter <filter> requires an array value` | `<filter>` |
-| 31 | — | `DirectionalSyncDisabled` | `init=/sync= modifiers require enableDirectionalInitialSync.` | — |
+| 31 | — | `DirectionalSyncDisabled` — 5.0（未リリース）でオプションと一緒に廃止 | `init=/sync= modifiers require enableDirectionalInitialSync.`（4.x まで） | — |
 | 32 | — | `SelectorRemoved` | `"<binding>": the "@name" selector was removed in v2 — there is a single state tree. Mount the named state onto the tree (<wcs-state mount="...">) and read it by its path prefix instead.` | `<binding>` |
 | 33 | — | `ModifierUnknown` | `Unknown binding modifier "<key>" in "<modifier>".` | `<key>` `<modifier>` |
 | 34 | — | `ModifierTwice` | `Binding modifier "<key>" may only be specified once.` | `<key>` |

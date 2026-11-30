@@ -147,6 +147,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 
 - **5.0** removes `sameValueGuard` and `enableDirectionalInitialSync`: both are always on. `enableMustache` stays.
 - **Told**: `[wcs/v5-migration]` for a state that sets one to `false`; the lint reports it (`wcs/v5-migration`).
+- **On 5.0**: a state that names either fails to initialize — one set to `true` too, which 4.34 did not tell (`#44`; with the diagnostics add-on: `… 5.0 removed it: the same-value guard is always on. Take it out.`).
 - **For both**: take the option out, and check the page.
 
 <a id="undefined-input"></a>

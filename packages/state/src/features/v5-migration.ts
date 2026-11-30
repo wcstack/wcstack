@@ -108,20 +108,11 @@ function watchPostUpdate(engine: Engine): void {
   };
 }
 
-// ---------------------------------------------------------------- declarations
+// ---------------------------------------------------------------- the failures of the bindings
 
-const BEHAVIORS = ["sameValueGuard", "enableDirectionalInitialSync"];
-
-function declared(engine: Engine, target: Record<string, any>): void {
-  watchPostUpdate(engine);
-  const behavior: unknown = target.$behavior;
-  if (typeof behavior !== "object" || behavior === null) return;
-  for (const name of BEHAVIORS) {
-    if ((behavior as Record<string, unknown>)[name] === false) {
-      tell("behavior-removed", name, `$behavior: { ${name}: false } — 5.0 removes this option (${name === "sameValueGuard" ? "a write of the value a path holds is always skipped" : "the first sync always follows the binding's authority, #init="}). Take it out and check the page.`);
-    }
-  }
-}
+// (5.0 removed $behavior's sameValueGuard and enableDirectionalInitialSync: the state refuses them before this add-on
+// hears of the declaration, and the diagnostics add-on says why — the 4.34 notice "behavior-removed" has nothing left
+// to say)
 
 /** A binding failed and the state has `$errorCallback`: in 4.x the failure goes to the callback only. */
 function failed(engine: Engine, _error: unknown, binding: Binding): void {
@@ -356,7 +347,7 @@ export const v5Migration: Feature = {
   name: "v5-migration",
   hooks,
   install(): void {
-    hooks.declare = chain(hooks.declare, declared);
+    hooks.declare = chain(hooks.declare, watchPostUpdate);
     hooks.failed = chain(hooks.failed, failed);
     hooks.listSynced = chain(hooks.listSynced, rowsById);
     hooks.ssrMark = chain(hooks.ssrMark, binding);

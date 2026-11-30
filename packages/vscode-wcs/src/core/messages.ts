@@ -248,8 +248,6 @@ export interface WcsMessageCatalog {
   v5AttrOn(name: string): string;
   /** `trigger:` written before `input`, another input of the same element (5.0 applies the inputs first). */
   v5TriggerBeforeInput(input: string): string;
-  /** `$behavior: { <name>: false }` for an option 5.0 removes. */
-  v5BehaviorRemoved(name: string): string;
   /**
    * `eventToken.<output>:` on an I/O node (`tag`) that starts on its own from the literal attribute `attribute`
    * (`url`, `name`).
@@ -374,6 +372,8 @@ export interface WcsMessageCatalog {
   behaviorNotObject(keys: readonly string[]): string;
   /** `$behavior` の知らないキー（`keys` は受け付けるキー、`suggestion` は「もしかして」の suffix）。 */
   behaviorKeyUnknown(key: string, keys: readonly string[], suggestion: string): string;
+  /** `$behavior` の、5.0 で外れたキー（`sameValueGuard` / `enableDirectionalInitialSync` — 常に有効）。 */
+  behaviorKeyRemoved(key: string): string;
   /** `$behavior` の値の型が違う（`type` は manifest の `behaviorOptions[key].type`）。 */
   behaviorValueType(key: string, type: string): string;
   /** ボリューム（`mount=`）の `$behavior` / `$features`（ランタイムは接ぎ木を拒み、console.error で報告する）。 */
@@ -784,8 +784,6 @@ const ja: WcsMessageCatalog = {
     `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。5.0 は attr.on*: を拒みます。イベントを束ねてください: ${name}: に state のメソッド。（docs/migration-v5.ja.md#attr-on）`,
   v5TriggerBeforeInput: (input) =>
     `trigger: が ${input}: より前に書かれています。束縛は書いた順に当たるので、4.x では真の trigger が ${input} の届く前に発火します。5.0 は要素の入力を先に当てます。どちらでも動くように、trigger: を最後に書いてください。（docs/migration-v5.ja.md#inputs-before-commands）`,
-  v5BehaviorRemoved: (name) =>
-    `$behavior の ${name}: false — 5.0 でこのオプションは無くなります（常に有効になります）。外して、ページを確かめてください。（docs/migration-v5.ja.md#behavior-removed）`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" は、利用者が <${control}> に打った文字（その value: が同じパスに書き戻します）をマークアップとしてページに入れます: <b> は太字になり、<img src=x onerror=…> はスクリプトを走らせ、打ったものとは違うものが表示されます — フィルタが消毒するのでなければ。テキストとして束ねてください（textContent: ${path}）`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -870,6 +868,8 @@ const ja: WcsMessageCatalog = {
     `$behavior は { ${keys.map((k) => `${k}?`).join(', ')} } のオブジェクトである必要があります（ランタイムは読み込み時に throw します）`,
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" は $behavior のキーではありません（${keys.join('・')} の ${keys.length} つだけ。ランタイムは読み込み時に throw します）${suggestion}`,
+  behaviorKeyRemoved: (key) =>
+    `"${key}" は 5.0 で外れた $behavior のキーです（${key === 'sameValueGuard' ? '同値ガードは常に有効' : '方向を見る初期同期は常に有効で、#init= / #sync= はいつでも書けます'}。ランタイムは読み込み時に throw します）。外してください。（docs/migration-v5.ja.md#behavior-removed）`,
   behaviorValueType: (key, type) =>
     `$behavior の "${key}" は ${type === 'boolean' ? 'true か false' : type} である必要があります（ランタイムは読み込み時に throw します）`,
   configInVolume: (key, mountPath) =>
@@ -1261,8 +1261,6 @@ const en: WcsMessageCatalog = {
     `attr.${name}: writes a handler as a string, which the browser runs as code. 5.0 refuses attr.on*:. Bind the event: ${name}: with a method of the state. (docs/migration-v5.md#attr-on)`,
   v5TriggerBeforeInput: (input) =>
     `trigger: is written before ${input}:. Bindings apply in the order written, so in 4.x a trigger that is true fires before ${input} is there; 5.0 applies an element's inputs first. For both, write trigger: last. (docs/migration-v5.md#inputs-before-commands)`,
-  v5BehaviorRemoved: (name) =>
-    `$behavior's ${name}: false — 5.0 removes this option (it is always on). Take it out and check the page. (docs/migration-v5.md#behavior-removed)`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=…> runs script, and what is shown is not what was typed — unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -1347,6 +1345,8 @@ const en: WcsMessageCatalog = {
     `$behavior must be an object { ${keys.map((k) => `${k}?`).join(', ')} } (the runtime throws at load time)`,
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" is not a $behavior key (only ${keys.join(', ')}; the runtime throws at load time)${suggestion}`,
+  behaviorKeyRemoved: (key) =>
+    `"${key}" is a $behavior key 5.0 removed (${key === 'sameValueGuard' ? 'the same-value guard is always on' : 'direction-aware initial sync is always on — #init= / #sync= always work'}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
   behaviorValueType: (key, type) =>
     `$behavior "${key}" must be ${type === 'boolean' ? 'true or false' : type} (the runtime throws at load time)`,
   configInVolume: (key, mountPath) =>
