@@ -313,7 +313,13 @@ test("先生が添付付きのお知らせを保存すると、添付は Authori
   await page.getByLabel("タイトル（60文字まで）").fill("社会科見学の持ち物");
   await page.getByLabel("区分").selectOption("event");
   await page.getByLabel("本文").fill("お弁当と水筒を持たせてください。");
-  await page.getByLabel("日付").fill("2026-12-01");
+  // tomorrow in Japan, 09:30: the server refuses a deadline in the past (server.js), and its clock is the real one —
+  // a fixed date (2026-12-01) failed the test from that day's 09:30 on
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(tomorrow);
+  const day = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "long", day: "numeric", weekday: "short" })
+    .format(new Date(`${ymd}T09:30:00+09:00`));
+  await page.getByLabel("日付").fill(ymd);
   await page.getByLabel("時刻").fill("09:30");
   await page.getByLabel("添付ファイルを選ぶ").setInputFiles(pdf("持ち物リスト.pdf"));
   await expect(page.locator(".file-row")).toContainText("保存時に送信します");
@@ -321,7 +327,7 @@ test("先生が添付付きのお知らせを保存すると、添付は Authori
 
   await expect(page).toHaveURL(APP + "/notices/26");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("社会科見学の持ち物");
-  await expect(page.locator(".deadline-box")).toHaveText("締め切り 12月1日(火) 09:30まで");
+  await expect(page.locator(".deadline-box")).toHaveText(`締め切り ${day} 09:30まで`);
   await expect(page.locator(".attachments").getByRole("link", { name: "持ち物リスト.pdf" })).toBeVisible();
   // <wcs-upload> with <wcs-upload-header name="Authorization"> (4.9; on 4.2.0 the app drove UploadCore itself)
   expect((await serverLog()).uploads.map(({ at: _at, ...u }) => u)).toEqual([{ path: "/api/notices/26/attachments", auth: "header", status: 201 }]);
