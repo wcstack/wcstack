@@ -431,28 +431,21 @@ describe("束ねる前のページ: trigger・handle（attr.on* は 5.0 で scri
   });
 });
 
-describe("要素が書くもの: 数値の入力（javascript: の URL は 5.0 で script-guard が書かないので、予告は無い）", () => {
+describe("要素が書くもの（5.0 で数値の入力は数値を書き、script-guard は javascript: の URL を書かないので、予告は無い）", () => {
   const type = (input: HTMLInputElement, value: string) => {
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   };
 
-  it("type=\"number\" の欄が数値を文字列に書き換えると、5.0 は数値を書くと言う", async () => {
-    const { root } = await page(`<input type="number" data-wcs="value: quantity">`, { quantity: 5 });
-    const told = await notices(async () => { type(root.querySelector("input")!, "7"); });
-    expect(kinds(told)).toEqual(["number-input"]);
-    expect(told[0]).toContain(`"quantity" held the number 5, and <input type="number"> wrote the string "7"`);
-    expect(told[0]).toContain("valueAsNumber: quantity");
-  });
-
-  it("文字の欄、もとが文字列のパス、コードからの書き込みは言わない", async () => {
-    const { root, write } = await page(
-      `<input id="text" type="text" data-wcs="value: asText"><input id="num" type="number" data-wcs="value: wasString">`,
-      { asText: 5, wasString: "5", byCode: 5 },
+  // 5.0's number input writes a number (dom/view.ts fieldValue — number-input.test.ts): the notice "number-input" of
+  // 4.34 is gone with it
+  it("数値の入力は数値を書き、何も言わない。文字の欄も言わない", async () => {
+    const { root } = await page(
+      `<input id="num" type="number" data-wcs="value: quantity"><input id="text" type="text" data-wcs="value: asText">`,
+      { quantity: 5, asText: 5 },
     );
-    expect(await notices(async () => { type(root.querySelector("#text")!, "7"); })).toEqual([]);
     expect(await notices(async () => { type(root.querySelector("#num")!, "7"); })).toEqual([]);
-    expect(await notices(() => write((s) => { s.byCode = "7"; }))).toEqual([]);
+    expect(await notices(async () => { type(root.querySelector("#text")!, "7"); })).toEqual([]);
   });
 
   // 5.0's script-guard add-on does not write one (script-guard.test.ts): the notice "javascript-url" of 4.34 is gone.

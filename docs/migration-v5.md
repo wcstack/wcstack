@@ -105,8 +105,8 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## A number input writes a number
 
 - **4.x**: an element's `value` is a string, so a two-way `value:` on `<input type="number">` turns the number in the state into a string at the first keystroke: `count + 1` is `"51"`, a sum is a join. The lint reports it where it can tell the path holds a number (`wcs/number-written-as-string`, warning).
-- **5.0**: a two-way `value:` on `<input type="number">` writes a number, and `null` when the control is empty.
-- **Affected**: a page that reads the string (`value.length`, a pattern test).
+- **5.0**: a two-way `value:` on `<input type="number">` writes a number, and `null` while the control holds none (empty, or text that is not a number yet). Input filters receive that number. A field that shows the value written is not written again (`1.0` being typed stays `1.0`). Other controls — a text input, a range, a `<select>` — write their string as before.
+- **Affected**: a page that reads the string (`value.length`, a pattern test), or compares it with a string it loaded (`draft.price !== original.price` with `original.price` a string: a field changed and changed back still differs — the router-admin example compared them as text).
 - **Told**: `[wcs/v5-migration]` when a number input writes a string over a number.
 - **For both**: `valueAsNumber: <path>`, or a filter on the way in (`value|number: <path>`).
 

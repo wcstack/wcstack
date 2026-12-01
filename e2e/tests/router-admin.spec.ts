@@ -454,6 +454,15 @@ test.describe("examples/router-admin", () => {
     await expect(page.locator(".lang-switch")).toHaveAttribute("href", "/ja/products/2/edit");
     await expect(page.locator(".lang-switch")).toHaveAttribute("hreflang", "ja");
 
+    // a number field changed and changed back is no change: since 5.0 it writes a number, which the page compares
+    // with the text it loaded as text
+    const price = page.locator("#edit-price");
+    const loaded = await price.inputValue();
+    await price.fill(String(Number(loaded) + 1));
+    await expect(page.locator("wcs-router")).toHaveAttribute("leave-confirm", "Discard your changes?");
+    await price.fill(loaded);
+    await expect(page.locator("wcs-router")).not.toHaveAttribute("leave-confirm");
+
     await page.locator("#edit-name").fill("Changed");
     await expect(page.locator("wcs-router")).toHaveAttribute("leave-confirm", "Discard your changes?");
     dialogs.answer(false);

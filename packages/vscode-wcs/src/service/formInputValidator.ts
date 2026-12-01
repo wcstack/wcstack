@@ -14,7 +14,9 @@
  *   path the state holds as a number (its seed, a JSDoc `@type`, a stateSchema). An element's `value` is a string:
  *   after the user enters 5 the state holds `"5"`, and `count + 1` is `"51"`. Quiet with an input filter chain that
  *   gives a number (`value|number:`, `|int`, `|float`), on `valueAsNumber:`, with `#ro`, on a getter / setter pair
- *   (the setter may convert), and on a path whose declared type takes a string too.
+ *   (the setter may convert), and on a path whose declared type takes a string too. Not on `<input type="number">`:
+ *   since 5.0 its two-way `value:` writes a number (null when it holds none) — a text input, a range, a `<select>` or
+ *   a `<textarea>` still writes a string.
  * - `wcs/two-way-output-filter` (warning): an output filter on a two-way `value:` / `valueAsNumber:`
  *   (`value: code|upper`, `value: price|locale`). In a field the user types in, written back on `input` (the
  *   default), the filter formats what the state holds on every keystroke: the field is rewritten under the user (the
@@ -175,8 +177,9 @@ export function validateFormInputs(
         continue;
       }
 
-      // --- a string written into a number
-      if (name !== 'value' || inputGivesNumber(p) !== false) continue;
+      // --- a string written into a number (not by a number input: since 5.0 it writes a number — state's dom/view.ts
+      // fieldValue)
+      if (name !== 'value' || inputGivesNumber(p) !== false || (attr.tagName === 'input' && type === 'number')) continue;
       const statePath = expandRowPath(path, html, attr.valueStart, bindAttribute);
       if (statePath === null) continue;
       const t = getTypes();

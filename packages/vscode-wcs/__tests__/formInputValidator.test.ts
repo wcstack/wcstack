@@ -137,15 +137,20 @@ describe('L2 wcs/radio-name-shared — 行ごとのラジオが同じ name を�
 });
 
 describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無い value: が文字列を書く', () => {
-  it('type="number" の value: を数値の種に束ねると、パスの上で報告する（warning。valueAsNumber と入力フィルタを言う）', () => {
-    const html = page('<input type="number" data-wcs="value: count">');
+  it('type="range" の value: を数値の種に束ねると、パスの上で報告する（warning。valueAsNumber と入力フィルタを言う）', () => {
+    const html = page('<input type="range" data-wcs="value: count">');
     const found = find(html);
     expect(found.map((d) => [d.code, d.severity, html.slice(d.start, d.end), d.statePath])).toEqual([
       [WcsDiagnosticCode.NumberWrittenAsString, 'warning', 'count', 'count'],
     ]);
-    expect(found[0].message).toBe('"count" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: valueAsNumber: count, or an input filter on the left side, value|number: count (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input)');
+    expect(found[0].message).toBe('"count" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: valueAsNumber: count, or an input filter on the left side, value|number: count (also |int, |float). Since 5.0 the value: of an <input type="number"> writes a number by itself (docs/migration-v5.md#number-input)');
     const [ja] = find(html, 'ja');
-    expect(ja.message).toBe('"count" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: valueAsNumber: count、または左辺の入力フィルタ value|number: count（|int・|float も）。5.0 は、数値の入力の双方向の value: に数値を書かせます（docs/migration-v5.ja.md#number-input）');
+    expect(ja.message).toBe('"count" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: valueAsNumber: count、または左辺の入力フィルタ value|number: count（|int・|float も）。5.0 からは、<input type="number"> の value: はそれだけで数値を書きます（docs/migration-v5.ja.md#number-input）');
+  });
+
+  // 5.0: a number input's two-way value: writes a number (state's dom/view.ts fieldValue): nothing to report
+  it('type="number" の value: は、5.0 では数値を書くので言わない（行のフィールドも）', () => {
+    expect(said('<input type="number" data-wcs="value: count">\n<template data-wcs="for: rows"><input type="number" data-wcs="value: .qty"></template>')).toEqual([]);
   });
 
   it('valueAsNumber を持たない入力（text・textarea・select）では入力フィルタだけを言う', () => {
@@ -160,10 +165,10 @@ describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無�
   });
 
   it('行のフィールド（value: .qty）も、展開したパスの型で報告する', () => {
-    const html = page('<template data-wcs="for: rows"><input type="number" data-wcs="value: .qty"><input data-wcs="value: .memo"></template>');
+    const html = page('<template data-wcs="for: rows"><input inputmode="numeric" data-wcs="value: .qty"><input data-wcs="value: .memo"></template>');
     const found = find(html);
     expect(found.map((d) => [html.slice(d.start, d.end), d.statePath])).toEqual([['.qty', 'rows.*.qty']]);
-    expect(found[0].message).toContain('value|number: .qty (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input) (expanded: rows.*.qty)');
+    expect(found[0].message).toContain('value|number: .qty (also |int, |float). Since 5.0 the value: of an <input type="number"> writes a number by itself (docs/migration-v5.md#number-input) (expanded: rows.*.qty)');
   });
 
   it('書かれた修飾子と入力フィルタは残して、変換を足す形を言う', () => {
@@ -174,8 +179,8 @@ describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無�
   });
 
   it('JSDoc の @type（number・number | null）と stateSchema の number でも報告する', () => {
-    expect(said('<input type="number" data-wcs="value: age">')).toEqual([[WcsDiagnosticCode.NumberWrittenAsString, 'age']]);
-    const html = '<wcs-state json=\'{"qty":"x"}\'></wcs-state>\n<input type="number" data-wcs="value: qty">';
+    expect(said('<input data-wcs="value: age">')).toEqual([[WcsDiagnosticCode.NumberWrittenAsString, 'age']]);
+    const html = '<wcs-state json=\'{"qty":"x"}\'></wcs-state>\n<input data-wcs="value: qty">';
     const schema = { type: 'object', properties: { qty: { type: 'number' } } } as const;
     const found = validateDocument(html, { locale: 'en', applicationSchema: schema }).filter((d) => FORM_CODES.includes(d.code));
     expect(found.map((d) => html.slice(d.start, d.end))).toEqual(['qty']);
@@ -321,14 +326,12 @@ describe('ekiden-entry の誤りの写し（mistakes/）で規則が言うこと
 </template>`)).toEqual([[WcsDiagnosticCode.RadioNameShared, 'name="sex"']]);
   });
 
-  it('11-count-not-a-number: 個数の欄を変換せずに数値のパスへ（2 つの欄それぞれに）', () => {
+  // 5.0: the copy's fields are number inputs, which write a number (state's dom/view.ts fieldValue)
+  it('11-count-not-a-number: 個数の欄（type="number"）を変換せずに数値のパスへ — 5.0 では数値を書くので、何も言わない', () => {
     const state = 'export default { options: { lunchJa: 0, lunchWestern: 0 }, errs: { options: { lunchJa: "", lunchWestern: "" } } };';
     const html = page(`<input type="number" id="opt-lunch-ja" min="0" max="20" data-wcs="value: options.lunchJa; attr.aria-invalid: errs.options.lunchJa|truthy|string">
 <input type="number" id="opt-lunch-w" min="0" max="20" data-wcs="value: options.lunchWestern; attr.aria-invalid: errs.options.lunchWestern|truthy|string">`, state);
-    expect(validateDocument(html, { locale: 'en' }).map((d) => [d.code, html.slice(d.start, d.end)])).toEqual([
-      [WcsDiagnosticCode.NumberWrittenAsString, 'options.lunchJa'],
-      [WcsDiagnosticCode.NumberWrittenAsString, 'options.lunchWestern'],
-    ]);
+    expect(validateDocument(html, { locale: 'en' }).map((d) => [d.code, html.slice(d.start, d.end)])).toEqual([]);
   });
 
   it('03-formatted-number-in-field: 打つ欄に金額の書式', () => {

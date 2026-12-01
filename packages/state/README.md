@@ -324,7 +324,7 @@ to the Vite config: it keeps those scripts in the page and emits every `<wcs-sta
 
 ### What 5.0 changes for your page (`v5-migration`)
 
-Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over, a number input that wrote a string. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a `javascript:` URL in a bound `href`, and an `attr.on*:`; since 5.0 (not released yet) the rows are kept, the form is not sent, the `*` is every row, and the `script-guard` add-on refuses the last two — [Security](#security).) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
+Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a number input that wrote a string, a `javascript:` URL in a bound `href`, and an `attr.on*:`; since 5.0 (not released yet) the rows are kept, the form is not sent, the `*` is every row, a number input writes a number, and the `script-guard` add-on refuses the last two — [Security](#security).) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
 
 The `v5-migration` add-on says them. It is in `@wcstack/state`, `/auto` and the `wcstack/auto` bundle; a `/core` page installs `@wcstack/state/features/v5-migration` to hear them. It changes nothing a page does and adds nothing to the core, and 5.0 removes it. What can be read from the markup and the scripts alone is the lint's (`wcs/v5-migration`).
 
@@ -642,6 +642,8 @@ Automatically enabled for:
 | `<textarea>` | `value` | `input` |
 
 `<input type="button">` is excluded. Use `#ro` to disable, `#onchange` to change the event. The listener that writes the value back sits on the element itself — two-way bindings, radio and checkbox are never delegated.
+
+**A number input writes a number** (since 5.0 (not released yet)). `value:` on `<input type="number">` writes the number the field holds, and `null` while it holds none — empty, or text that is not a number yet (`-`, `1e`). Input filters receive that number. A field that shows the value written is not written again: `1.0` being typed stays `1.0` while the state holds `1`. Up to 4.x it wrote the field's string, so `count + 1` was `"51"`. Every other control writes its string as before — a text input, a range, a `<select>`, a `<textarea>`: convert on the way in (`value|number:`), or bind `valueAsNumber:`.
 
 ### Binding Authority (`#init=` / `#sync=`)
 
