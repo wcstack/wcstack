@@ -11,7 +11,7 @@
 | IME で変換中の欄に state が書く（正規化する setter、別のタブの下書き） | 4.22 までは、書き込みが変換を切り、文字がもう一度打たれた（`やまだ` → `ヤヤマヤマダヤマダ`）。4.23 から、書き込みは変換の終わりを待つ（`forms` add-on）。 | 何もしない。正規化は setter で。キャレットは[打った文字を変える欄](#打った文字を変える欄)。 |
 | Enter で変換を確定する | `keydown` は、ほかの Enter と同じにページのハンドラに届く: 単語の途中でフォームが送られ、ウィザードが進む。 | 変換中のキーは無視する: [変換中の Enter](#変換中の-enter)。 |
 | 双方向の欄に出力フィルタ（`value: code\|upper`） | 1 打鍵ごとに欄が書き直される: キャレットが末尾に飛び、state は整形済みの文字を受け取る。 | 書かない。setter で整形するか、整形した文字は別の要素に出す。4.23 から lint が知らせる（`wcs/two-way-output-filter`）。 |
-| 数を打つ（`value: count`） | 要素が書くのは文字列: `count + 1` は `"51"`。 | `valueAsNumber: count`、または入力フィルタ `value\|number: count`。4.23 から lint が知らせる（`wcs/number-written-as-string`）。 |
+| 数を打つ（`value: count`） | 5.0（未リリース）から、`<input type="number">` は数値を書く（数値を持たない間は `null`）。ほかの欄が書くのは文字列: `count + 1` は `"51"` —— 4.x までの数値の入力も同じ。 | 数値の入力では何もしない。ほかの欄では `valueAsNumber: count`、または入力フィルタ `value\|number: count`。4.23 から lint が知らせる（`wcs/number-written-as-string`）。 |
 | ブラウザやパスワード管理が欄を埋める | `input` と `change` が出れば、打ったのと同じ。`change` だけ、またはイベントなしだと、4.22 までは state に届かなかった。4.23 から、`change` のときと、`submit` のハンドラが走る前に届く。 | 何もしない。イベントなしの値も読まれるよう、`<form>` の `submit` のハンドラから送る。 |
 | `<button type="reset">`、`form.reset()` | 4.22 までは、欄が空になり、state は全部持ったままだった。4.23 から、state が reset 後の値になる。 | 何もしない。既定値がマークアップのものでないなら、メソッドで state を戻す。 |
 | ルートの state（`src=`、インラインのモジュール）を読み込んでいる間に、router がフォームを見せる | 4.26 までは、送信がブラウザの GET になってパスワードが URL に載り、打った値は state がフォームを束ねたときに消えた。4.27 から、ブラウザは送らず、打った値は戻り、送信はフォームを束ねた後にやり直す（`forms` 後付け）。 | 送信を `#prevent` で束ねる（`onsubmit#prevent: send`）。 |
@@ -114,15 +114,18 @@ export default {
 
 ## 数
 
-要素の `value` は文字列です。数に束ねると、最初の編集で数が文字列になり、`+` は連結になります。
+5.0（未リリース）から、`<input type="number">` の双方向の `value:` は数値を書き、欄が数値を持たない間 —— 空欄、まだ数でない文字（`-`・`1e`）—— は `null` を書きます。「未入力」はゼロと区別され、打っている途中の `1.0` が `1` に書き直されることもありません。
+
+ほかの欄の `value` は文字列です —— 文字の入力・range・`<select>`・`<textarea>`、そして 4.x までの数値の入力。数に束ねると、最初の編集で数が文字列になり、`+` は連結になります。
 
 ```html
-<input type="number" data-wcs="valueAsNumber: count">   <!-- number・range・日付と時刻の type -->
+<input type="number" data-wcs="value: count">          <!-- 5.0: 数値か null -->
+<input type="range" data-wcs="valueAsNumber: level">   <!-- number・range・日付と時刻の type -->
 <input data-wcs="value|number: count">                  <!-- どの欄でも: 入力フィルタ -->
 <select data-wcs="value|int: size">…</select>
 ```
 
-空にした欄: `valueAsNumber:` は `NaN` になります（state はその `NaN` を書き戻し、ブラウザは解釈できない値だと報告します）。`value|number:` は `0` になります。「未入力」をゼロと区別したいなら、文字のまま持ち（`value: countText`）、getter で変換します。
+空にした欄: `valueAsNumber:` は `NaN` になります（state はその `NaN` を書き戻し、ブラウザは解釈できない値だと報告します）。`value|number:` は `0` になります。4.x で「未入力」をゼロと区別したいなら、文字のまま持ち（`value: countText`）、getter で変換します。
 
 ## 利用者が打たなかった値
 

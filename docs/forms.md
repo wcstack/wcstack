@@ -11,7 +11,7 @@ A page that is mostly a form — an application, an entry sheet, a wizard — me
 | A field is composed with an IME while state writes it (a setter that normalizes, a draft from another tab) | Up to 4.22 the write ended the composition and the text was typed again (`やまだ` → `ヤヤマヤマダヤマダ`). Since 4.23 the write waits for the end of the composition (the `forms` add-on). | Nothing. Normalize in a setter; see [A field that changes what is typed](#a-field-that-changes-what-is-typed) for the caret. |
 | Enter confirms a conversion | The `keydown` reaches the page's handler like any Enter: the form is sent, or the wizard moves on, in the middle of a word. | Ignore a key pressed while composing: [Enter](#enter-while-composing). |
 | An output filter on a two-way field (`value: code\|upper`) | The field is rewritten on every keystroke: the caret jumps to the end, and state receives the formatted text. | Do not. Format in a setter, or show the formatted text elsewhere. The lint says so since 4.23 (`wcs/two-way-output-filter`). |
-| A number is typed (`value: count`) | An element writes a string: `count + 1` is `"51"`. | `valueAsNumber: count`, or an input filter: `value\|number: count`. The lint says so since 4.23 (`wcs/number-written-as-string`). |
+| A number is typed (`value: count`) | Since 5.0 (not released yet) an `<input type="number">` writes a number (`null` while it holds none). Any other field writes a string: `count + 1` is `"51"` — and so did a number input up to 4.x. | Nothing on a number input. Elsewhere `valueAsNumber: count`, or an input filter: `value\|number: count`. The lint says so since 4.23 (`wcs/number-written-as-string`). |
 | A browser or a password manager fills a field | With `input` and `change`: as typed. With `change` alone, or with no event: up to 4.22 state never heard of it. Since 4.23 it is told on `change`, and before a `submit` handler runs. | Nothing. Send from a `submit` handler of the `<form>`, so a value with no event is read. |
 | `<button type="reset">`, `form.reset()` | Up to 4.22 the fields went blank and state kept everything. Since 4.23 state takes the reset values. | Nothing — or clear state in a method, when the defaults are not the markup's. |
 | The router shows a form while the root state is still loading (`src=`, an inline module) | Up to 4.26 a submit went out as the browser's GET, the password in the URL, and what was typed was erased when state bound the form. Since 4.27 the browser does not send it, the typed values come back, and the submit is made again once the form is bound (the `forms` add-on). | Bind the submit with `#prevent` (`onsubmit#prevent: send`). |
@@ -114,15 +114,18 @@ Undo (Ctrl+Z) covers the user's own edits: a write from script is not in the bro
 
 ## Numbers
 
-An element's `value` is a string. Bound to a number, the first edit makes the number a string, and `+` concatenates.
+Since 5.0 (not released yet) a two-way `value:` on `<input type="number">` writes a number, and `null` while the field holds none — empty, or text that is not a number yet (`-`, `1e`). "Nothing entered" stays distinct from zero, and `1.0` being typed is not rewritten to `1`.
+
+Every other field's `value` is a string — a text input, a range, a `<select>`, a `<textarea>`, and a number input up to 4.x. Bound to a number, the first edit makes the number a string, and `+` concatenates.
 
 ```html
-<input type="number" data-wcs="valueAsNumber: count">   <!-- number, range, date and time types -->
+<input type="number" data-wcs="value: count">          <!-- 5.0: a number, or null -->
+<input type="range" data-wcs="valueAsNumber: level">   <!-- number, range, date and time types -->
 <input data-wcs="value|number: count">                  <!-- any field: an input filter -->
 <select data-wcs="value|int: size">…</select>
 ```
 
-An emptied field: `valueAsNumber:` gives `NaN` (and state then writes `NaN` back, which the browser reports as unparsable); `value|number:` gives `0`. Where "nothing entered" must stay distinct from zero, keep the text (`value: countText`) and convert in a getter.
+An emptied field: `valueAsNumber:` gives `NaN` (and state then writes `NaN` back, which the browser reports as unparsable); `value|number:` gives `0`. Where "nothing entered" must stay distinct from zero on 4.x, keep the text (`value: countText`) and convert in a getter.
 
 ## Values the user did not type
 

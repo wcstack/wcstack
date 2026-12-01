@@ -241,7 +241,7 @@ export class Binding {
       if (n.checked ? has : !has) return;
       v = has ? arr.filter((x) => x !== e) : [...arr, e];
     } else {
-      v = pipe(this.inFilters, n[this.name]);
+      v = pipe(this.inFilters, this.name === "value" ? fieldValue(n) : n[this.name]);
       // the element shows its own value now, not the last applied one: the next apply runs (NaN
       // equals nothing) — a write in the same drain may put that value back (a reset, a validation)
       this.value = NaN;
@@ -252,6 +252,13 @@ export class Binding {
 
 /** A property that is the element's content (its children are a value). */
 export const isContent = (name: string): boolean => name === "textContent" || name === "innerText" || name === "innerHTML";
+
+/**
+ * A control's `value` as state gets it. 5.0: a number input's is a number, and null while it holds none — empty, or
+ * text that is not a number yet (`-`, `1e`: a browser gives "" for both; a DOM that does not sanitize, as happy-dom,
+ * gives the text).
+ */
+const fieldValue = (n: any, v = n.value): unknown => (n.type !== "number" ? v : v && !isNaN(v) ? +v : null);
 
 /**
  * Writes `v` to the element: the kinds that need nothing but the node and the name (the
@@ -275,8 +282,9 @@ export function applyTo(kind: number, n: any, name: string, v: unknown): void {
         else if (v !== undefined) n[name] = trustHtml(v);
       } else if (v !== undefined) {
         // undefined: an element input keeps its own value when state has no opinion (B8);
-        // never re-write what the element already shows (keeps the caret while typing)
-        if (n[name] !== v && !(name === "value" && n.value === String(v))) n[name] = v;
+        // never re-write what the element already shows (keeps the caret while typing; a number input's
+        // `1.0` or `-` being typed shows the 1 or the null it wrote)
+        if (n[name] !== v && !(name === "value" && (n.value === String(v) || fieldValue(n) === v))) n[name] = v;
         // a select's value may name an option not rendered yet: kept for reselect
         if ((name === "value" || name === "selectedIndex") && n.localName === "select") n[SELECTED] = [name, v];
       }

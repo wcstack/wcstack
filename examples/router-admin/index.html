@@ -330,8 +330,10 @@
       get backHref() { return "/" + this.lang + this.backPath; },
 
       // ---- edit / create form -------------------------------------------
-      // The form edits a copy (strings, as inputs give them), never the
-      // object the fetch returned.
+      // The form edits a copy (strings, as inputs give them — since 5.0 a
+      // number input gives a number, and null when it is empty), never the
+      // object the fetch returned. So price and stock are compared and read
+      // as text: "120" and 120 are the same.
       draft: { sku: "", name: "", price: "", stock: "" },
       original: { sku: "", name: "", price: "", stock: "" },
       formFor: null,                    // "new", a product id, or null
@@ -343,8 +345,9 @@
       get formReady() { return this.formMode === "new" || (this.formMode === "edit" && this.formFor === this.productId && this.productReady); },
       get dirty() {
         if (this.formMode === null) return false;
+        const text = (v) => (v == null ? "" : String(v));
         return this["draft.sku"] !== this["original.sku"] || this["draft.name"] !== this["original.name"]
-          || this["draft.price"] !== this["original.price"] || this["draft.stock"] !== this["original.stock"];
+          || text(this["draft.price"]) !== text(this["original.price"]) || text(this["draft.stock"]) !== text(this["original.stock"]);
       },
       // Bound to <wcs-router>.leaveConfirm: the question while there are
       // unsaved changes, null otherwise.
@@ -374,7 +377,7 @@
       },
       save() {
         if (this.saving || this.formFor === null) return;   // a double click sends one request
-        const int = (s) => (String(s).trim() === "" ? null : Number(s));
+        const int = (s) => (s == null || String(s).trim() === "" ? null : Number(s));
         const isNew = this.formFor === "new";
         this.submitting = true;
         this.formError = "";

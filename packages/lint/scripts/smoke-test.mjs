@@ -337,7 +337,8 @@ export default function () { return session !== null; }
 // (`team: init.team`) is unknown, not missing: one info at the key, and --strict passes (up to 4.22 each path under it
 // was a false wcs/binding-path-missing). `attr.aria-invalid:` takes "true" / "false" as written and is not reported.
 // A data-entry form's three silent mistakes are warnings: every row's radios sharing a literal name, a string
-// written into a number, an output filter on a field the user types in — --strict fails, --errors-only prints none.
+// written into a number (by a text field: since 5.0 a number input writes a number), an output filter on a field the
+// user types in — --strict fails, --errors-only prints none.
 const memberSeedHtml = join(workDir, "member-seed.html");
 writeFileSync(memberSeedHtml, `<!doctype html>
 <wcs-state><script type="module">
@@ -352,7 +353,7 @@ writeFileSync(formInputHtml, `<!doctype html>
 <wcs-state><script type="module">
 export default { count: 0, code: "", rows: [{ id: 1, sex: "m" }] };
 </script></wcs-state>
-<input type="number" data-wcs="value: count">
+<input inputmode="numeric" data-wcs="value: count">
 <input data-wcs="value: code|upper">
 <template data-wcs="for: rows">
   <input type="radio" name="sex" value="m" data-wcs="radio: .sex">
@@ -651,7 +652,7 @@ check("a key seeded with a member of an unread value (team: init.team) → no wc
 check("a data-entry form → warnings wcs/number-written-as-string, wcs/two-way-output-filter and wcs/radio-name-shared (once), exit 0", ["--lang=en", formInputHtml], {
   exit: 0,
   stdout: [
-    /:5:39 warning wcs\/number-written-as-string "count" is a number in the state, but value: writes back what the element holds, a string/,
+    /:5:45 warning wcs\/number-written-as-string "count" is a number in the state, but value: writes back what the element holds, a string/,
     /:6:30 warning wcs\/two-way-output-filter value: is two-way and writes back on every keystroke, and the output filter "\|upper"/,
     /:8:23 warning wcs\/radio-name-shared Every row's radios get name="sex"/,
     "0 error(s), 3 warning(s), 0 info",

@@ -355,7 +355,8 @@ export const WcsDiagnosticCode = {
   // 書き戻すときに変換しない双方向の `value:` が、state が数値で持つパス（種・JSDoc の `@type`・stateSchema）を指す。
   // 要素の `value` は文字列なので、5 と入力した後の state は `"5"` で、`count + 1` は `"51"` になる。ランタイムは何も
   // 言わない（ekiden-entry — 弁当 1 個と 2 個が 12 個になった）。数値にする入力フィルタ（`value|number:`）・
-  // `valueAsNumber:`・`#ro`・アクセサペア（setter が変換しうる）では黙る。warning。
+  // `valueAsNumber:`・`#ro`・アクセサペア（setter が変換しうる）では黙る。5.0 から `<input type="number">` は数値を
+  // 書くので言わない（文字の入力・range・`<select>`・`<textarea>` は今も文字列を書く）。warning。
   NumberWrittenAsString: "wcs/number-written-as-string",
   // 双方向の `value:` / `valueAsNumber:` に付けた出力フィルタ（`value: code|upper`・`value: price|locale`）。フィルタは
   // 要素が書き戻すたび（既定では 1 打鍵ごと）に state の値を整形して欄へ書き直す: キャレットは末尾へ飛び、IME の変換は

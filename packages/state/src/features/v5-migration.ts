@@ -3,7 +3,7 @@
  *
  * 5.0 changes defaults (docs/v5-direction-2026-11.md §3, docs/migration-v5.md). A page that does one of the
  * things that change is told once, as `[wcs/v5-migration]`, when it does it — a stored value the first sync
- * overwrites, a number input that wrote a string. What can be read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
+ * overwrites, a binding's failure that only `$errorCallback` hears. What can be read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
  * `@wcstack/state` and `/auto` include the add-on, a `/core` page installs it to hear them (as 3.5 told a page
  * about 4.0). It changes nothing a page does, adds nothing to the core, and 5.0 removes it.
  *
@@ -183,25 +183,14 @@ function binding(engine: Engine, node: Node, source: Element | string | Spec[]):
 
 // ---------------------------------------------------------------- what an element writes
 
-/** The control whose `input` / `change` is being handled (the write-back that follows is its). */
-let typing: Element | null = null;
-
-function typed(event: Event): void {
-  // (the control itself, also from inside a shadow root)
-  typing = event.composedPath()[0] as Element;
-}
-
 function written(_engine: Engine, p: Pattern, _row: StateRow | null, old: unknown, value: unknown, _direct: boolean, element?: boolean): void {
   // (a setter's write lands without its values: a path that is a getter and a setter is not told — see storageValue)
   if (element && value === null && old != null) missingKey(p, old);
-  if (typeof value !== "string") return;
-  if (element && typeof old === "number" && (typing as HTMLInputElement | null)?.type === "number" && (typing as HTMLInputElement).value === value) {
-    tell("number-input", p.path, `"${p.path}" held the number ${old}, and <input type="number"> wrote the string ${show(value)}. In 5.0 a two-way value: on a number input writes a number (null when it is empty). For both: valueAsNumber: ${p.path}.`);
-  }
 }
 
 // (4.34 also told a bound `href` / `src` that got a `javascript:` URL: since 5.0 the script-guard add-on does not write
-// one, and reports it)
+// one, and reports it. And a number input that wrote a string over a number, which it heard from the document's
+// `input` / `change`: since 5.0 a two-way `value:` on a number input writes a number — dom/view.ts fieldValue)
 
 export const v5Migration: Feature = {
   name: "v5-migration",
@@ -210,9 +199,6 @@ export const v5Migration: Feature = {
     hooks.failed = chain(hooks.failed, failed);
     hooks.ssrMark = chain(hooks.ssrMark, binding);
     hooks.written = chain(hooks.written, written);
-    // (a server render has no document to hear)
-    globalThis.document?.addEventListener("input", typed, true);
-    globalThis.document?.addEventListener("change", typed, true);
   },
 };
 export default v5Migration;
