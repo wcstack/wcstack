@@ -5,7 +5,7 @@
  *
  *   1. （4.34 はリテラルの `*` を含む `$postUpdate` を言った。5.0 は `*` をすべての行にしたので言わない）
  *   2. `<wcs-storage>` の `key`（属性と、`key:` の束縛）
- *   3. `attr.on*:`
+ *   3. （4.34 は `attr.on*:` を言った。5.0 の state は拒むので、wcs/template-syntax の error になる）
  *   4. 要素のほかの入力より前に書いた `trigger:`
  *
  * （4.34 は 5. として `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false` も言った。5.0 はこの 2 つを
@@ -63,22 +63,30 @@ describe('2. <wcs-storage> の key', () => {
   });
 });
 
-describe('3. attr.on*:', () => {
-  it('ハンドラを文字列で書く束縛を、束縛の位置で info にする', () => {
-    const html = statePage('  code: "",', '<button data-wcs="attr.onClick: code">x</button>');
-    const found = v5(html);
-    expect(found.map((d) => textOf(html, d))).toEqual(['attr.onClick']);
-    expect(found[0].message).toContain('5.0 refuses attr.on*:. Bind the event: onclick: with a method of the state.');
-    expect(v5(html, 'ja')[0].message).toContain('5.0 は attr.on*: を拒みます');
+// 5.0's script-guard add-on refuses attr.on*: as the bindings are planned (state's features/script-guard.ts): an error of
+// wcs/template-syntax now (bindingValidator.ts), not a notice
+describe('3. attr.on*:（5.0 では wcs/template-syntax の error）', () => {
+  const syntax = (html: string, locale = 'en'): WcsDiagnostic[] =>
+    validateDocument(html, { locale }).filter((d) => d.code === WcsDiagnosticCode.TemplateSyntax);
+
+  it('ハンドラを文字列で書く束縛を、束縛の位置で error にする。info にはしない', () => {
+    const html = statePage('  code: "",', '<button data-wcs="attr.onClick: code">x</button><li data-wcs="attr.onmouseover#ro: code"></li>');
+    expect(v5(html)).toEqual([]);
+    const found = syntax(html);
+    expect(found.map((d) => [d.severity, textOf(html, d)])).toEqual([['error', 'attr.onClick'], ['error', 'attr.onmouseover']]);
+    expect(found[0].message).toContain('attr.onClick: writes a handler as a string');
+    expect(found[0].message).toContain('Bind the event instead: onclick: with a method of the state');
+    expect(syntax(html, 'ja')[0].message).toContain('@wcstack/state 5.0 はこの束縛を拒み');
   });
 
-  it('ほかの attr.、イベントの束縛、data-wcs-ignore の中は言わない', () => {
+  it('ほかの attr.、on で始まるだけの名前、イベントの束縛、data-wcs-ignore の中は言わない', () => {
     const html = statePage(
       '  label: "",\n  go() {},\n  code: "",',
-      `<button data-wcs="attr.title: label; onclick: go">x</button>
+      `<button data-wcs="attr.title: label; attr.on-air: label; onclick: go">x</button>
 <div data-wcs-ignore><button data-wcs="attr.onclick: code">y</button></div>`,
     );
     expect(v5(html)).toEqual([]);
+    expect(syntax(html)).toEqual([]);
   });
 });
 

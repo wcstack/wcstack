@@ -137,6 +137,18 @@ describe("on*#delegate: は delegation の後付けが要る（5.0。core だけ
   });
 });
 
+describe("script-guard の後付けが無い core だけのページ（5.0）", () => {
+  it("attr.on*: と href の javascript: の URL を、4.x のとおり書く（全部入りの入口は拒む — script-guard.test.ts）", async () => {
+    const { root, el } = mountPage(`<a data-wcs="href: link; attr.onclick: code">x</a>`, { link: "javascript:void(0)", code: "go()" });
+    await el.connectedCallbackPromise;
+    await getBindingsReady(root);
+    const a = root.querySelector("a")!;
+    expect(a.getAttribute("href")).toBe("javascript:void(0)");
+    expect(a.getAttribute("onclick")).toBe("go()");
+    expect(hooks.planned).toBeUndefined();
+  });
+});
+
 describe("$features（読み込む口が無い: 全部入り・バンドラは検査だけ）", () => {
   it("入っていない名前は、入れる入口を案内して初期化に失敗する", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

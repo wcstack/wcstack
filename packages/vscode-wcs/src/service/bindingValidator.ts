@@ -286,6 +286,19 @@ export function validateBindings(
 
       const leadingSpace = binding.length - binding.trimStart().length;
 
+      // `attr.on*:` はハンドラを文字列で書き、ブラウザがそれをコードとして実行する。5.0 の state は束縛を計画するときに
+      // 拒む（script-guard の後付け。全部入りの入口に入る — `[wcs/template-syntax]` でページの初期化が失敗する）。
+      // 判定はランタイムと同じ（`attr.` の後が `on` と文字だけ）。4.34 は wcs/v5-migration（info）で予告した
+      if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
+        diagnostics.push({
+          code: WcsDiagnosticCode.TemplateSyntax,
+          start: bindingStart + leadingSpace,
+          end: bindingStart + leadingSpace + propNoMod.length,
+          message: msgs.attrHandler(propNoMod.slice('attr.'.length)),
+          severity: 'error',
+        });
+      }
+
       // 要素そのものを置き換える束縛（`outerHTML:` / `outerText:`）は、for / if テンプレートの中に
       // 置けない — 行や枝はノードを位置で持つ（4.0 は初期化で `[wcs/template-syntax]` #203 を投げる）。
       // 明示のプロパティ形（`.outerHTML:`）も同じ（ランタイムはドットを外した名前で判定する）。行や枝の中に

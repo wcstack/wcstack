@@ -69,6 +69,8 @@ export interface WcsMessageCatalog {
   outerInTemplate(property: string): string;
   /** `#direct` / `#delegate` をイベント束縛（`on*:`）以外に付けた（ランタイムは黙って無視する）。 */
   eventModifierNotEvent(modifier: string, property: string): string;
+  /** `attr.on*:` — `name` is the attribute as written (`onClick`): a handler string, which the 5.0 state refuses. */
+  attrHandler(name: string): string;
   /**
    * root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドがイベント引数の
    * `currentTarget` を読む（要素ではなく root になる）。`suggestedProperty` は書き換え先の左辺
@@ -240,8 +242,6 @@ export interface WcsMessageCatalog {
   v5StorageKey(value: string): string;
   /** `key:` bound on a `<wcs-storage>` (5.0 takes `storageKey:` only). */
   v5StorageKeyBinding(): string;
-  /** `attr.on*:` — `name` is the handler attribute (`onclick`), which 5.0 refuses. */
-  v5AttrOn(name: string): string;
   /** `trigger:` written before `input`, another input of the same element (5.0 applies the inputs first). */
   v5TriggerBeforeInput(input: string): string;
   /**
@@ -639,6 +639,8 @@ const ja: WcsMessageCatalog = {
     `"${prop}:" は要素そのものを置き換えるので、for / if テンプレートの中では使えません（行や枝はノードを位置で持つため。4.0 は初期化で throw します）。包む要素に innerHTML: を束縛してください`,
   eventModifierNotEvent: (modifier, prop) =>
     `修飾子 #${modifier} はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
+  attrHandler: (name) =>
+    `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。@wcstack/state 5.0 はこの束縛を拒み、ページの初期化が失敗します（全部入りの入口が入れる script-guard の後付け）。イベントを束ねてください: ${name.toLowerCase()}: に state のメソッド`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
     `#delegate の "${eventName}" は root の聞き手が走らせるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素で聞くには #delegate を外して "${suggested}:" と書くか、event.target.closest(...) で要素を探してください`,
   getterCycle: (cycle) => `パス getter が循環参照しています: ${cycle}`,
@@ -772,8 +774,6 @@ const ja: WcsMessageCatalog = {
     `<wcs-storage key="${value}">: 5.0 では、キーは storage-key だけになります（React と Vue は key を自分のものにします）。storage-key="${value}" と書いてください。（docs/migration-v5.ja.md#storage-key）`,
   v5StorageKeyBinding: () =>
     `<wcs-storage> の key: — 5.0 では、キーは storageKey だけになります。同じパスで storageKey: と書いてください。（docs/migration-v5.ja.md#storage-key）`,
-  v5AttrOn: (name) =>
-    `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。5.0 は attr.on*: を拒みます。イベントを束ねてください: ${name}: に state のメソッド。（docs/migration-v5.ja.md#attr-on）`,
   v5TriggerBeforeInput: (input) =>
     `trigger: が ${input}: より前に書かれています。束縛は書いた順に当たるので、4.x では真の trigger が ${input} の届く前に発火します。5.0 は要素の入力を先に当てます。どちらでも動くように、trigger: を最後に書いてください。（docs/migration-v5.ja.md#inputs-before-commands）`,
   htmlSinkInput: (binding, control, path) =>
@@ -1112,6 +1112,8 @@ const en: WcsMessageCatalog = {
     `"${prop}:" replaces its element, so it cannot be used inside a "for" / "if" template (a row or branch keeps its nodes by position; 4.0 throws at init). Bind innerHTML: on a wrapper element instead`,
   eventModifierNotEvent: (modifier, prop) =>
     `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
+  attrHandler: (name) =>
+    `attr.${name}: writes a handler as a string, which the browser runs as code. @wcstack/state 5.0 refuses the binding, and the page fails to initialize (the script-guard add-on, which the full entries install). Bind the event instead: ${name.toLowerCase()}: with a method of the state`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
     `A "${eventName}" binding with #delegate is run by the root's listener, so event.currentTarget in "${handler}" is the root, not this element. Take #delegate out — write "${suggested}:" — to listen on the element, or find the element with event.target.closest(...)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
@@ -1245,8 +1247,6 @@ const en: WcsMessageCatalog = {
     `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
   v5StorageKeyBinding: () =>
     `key: on a <wcs-storage> — 5.0 takes the key as storageKey only. Write storageKey: with the same path. (docs/migration-v5.md#storage-key)`,
-  v5AttrOn: (name) =>
-    `attr.${name}: writes a handler as a string, which the browser runs as code. 5.0 refuses attr.on*:. Bind the event: ${name}: with a method of the state. (docs/migration-v5.md#attr-on)`,
   v5TriggerBeforeInput: (input) =>
     `trigger: is written before ${input}:. Bindings apply in the order written, so in 4.x a trigger that is true fires before ${input} is there; 5.0 applies an element's inputs first. For both, write trigger: last. (docs/migration-v5.md#inputs-before-commands)`,
   htmlSinkInput: (binding, control, path) =>

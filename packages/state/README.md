@@ -257,6 +257,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/release` | The binder's `release(subtree)`: lets go of markup you handed over and then threw away — [Inserting markup yourself](#inserting-markup-yourself). Since 4.20 |
 | `@wcstack/state/features/forms` | What a form does outside the `input` event: a field being composed (an IME) is not written, a value that arrives with no `input` event reaches state, a reset leaves the form and state in agreement — [Forms](#forms-what-happens-outside-the-input-event). Since 4.23 |
 | `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 (not released yet) |
+| `@wcstack/state/features/script-guard` | Refuses what a binding would have the browser run as script: `attr.on*:`, and a `javascript:` URL in `href` / `src` — [Security](#security). Since 5.0 (not released yet) |
 | `@wcstack/state/features/v5-migration` | What 5.0 changes for this page, said once in the console when the page does it — [What 5.0 changes for your page](#what-50-changes-for-your-page-v5-migration). Since 4.34 |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
@@ -299,7 +300,7 @@ The add-ons are named in two places, for two different reasons:
 | Who reads it | Only the split auto entry | Every entry: the split auto entry loads the missing add-ons; the other entries check that they are installed and fail the state with `[wcs/feature-not-installed]` otherwise |
 
 The names are `formats`, `diagnostics`, `temporal`, `list-keys`, `scopes`, `recursion`, `ssr`,
-`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `v5-migration` (since 4.34) and `delegation` (since 5.0 (not released yet)). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
+`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `v5-migration` (since 4.34), `delegation` and `script-guard` (both since 5.0 (not released yet)). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
 before it defines `<wcs-state>`; in `$features` it fails that state (`[wcs/feature-unknown]` on the
 split auto entry, `[wcs/feature-not-installed]` elsewhere). A `$features` that is not an array throws
 `#46`, and a volume may not declare one.
@@ -323,7 +324,7 @@ to the Vite config: it keeps those scripts in the page and emits every `<wcs-sta
 
 ### What 5.0 changes for your page (`v5-migration`)
 
-Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over, a number input that wrote a string, a `javascript:` URL in a bound `href`. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, and a `$postUpdate` with a `*`; since 5.0 (not released yet) the rows are kept, the form is not sent, and the `*` is every row.) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
+Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over, a number input that wrote a string. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a `javascript:` URL in a bound `href`, and an `attr.on*:`; since 5.0 (not released yet) the rows are kept, the form is not sent, the `*` is every row, and the `script-guard` add-on refuses the last two — [Security](#security).) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
 
 The `v5-migration` add-on says them. It is in `@wcstack/state`, `/auto` and the `wcstack/auto` bundle; a `/core` page installs `@wcstack/state/features/v5-migration` to hear them. It changes nothing a page does and adds nothing to the core, and 5.0 removes it. What can be read from the markup and the scripts alone is the lint's (`wcs/v5-migration`).
 
@@ -596,7 +597,7 @@ The separators `;` and `|` split only outside quotes, so a quoted filter argumen
 | `html` | innerHTML |
 | `class.NAME` | Toggle a CSS class |
 | `style.PROP` | Set a CSS style property |
-| `attr.NAME` | Set an attribute (supports SVG namespace) |
+| `attr.NAME` | Set an attribute (supports SVG namespace). Since 5.0 (not released yet) `attr.on*:` is refused, and a `javascript:` URL is not written to `attr.href:` / `attr.src:` — [Security](#security) |
 | `radio` | Radio button group binding (two-way) |
 | `checkbox` | Checkbox group binding to array (two-way) |
 | `onclick`, `on*` | Event handler binding — see [Event Handling](#event-handling) |
@@ -3427,7 +3428,7 @@ What fails initialization:
 
 - A source that cannot be read ([State Initialization](#state-initialization)).
 - An invalid declaration: a removed name (`$scan`, `$streams`, `$updatedCallback`; with the `diagnostics` add-on), a `$behavior` / `$features` / `$commandTokens` / `$eventTokens` / `$on` of the wrong shape, a declaration whose add-on is not installed (`[wcs/feature-not-installed]`).
-- A markup error found while the page is bound: a syntax error, an unknown filter or a wrong argument count, a wildcard-rank error, `for:` with filters, `outerHTML:` in a template, a wc-bindable misconfiguration on an element whose class is already defined. The walk stops at the error: what comes before it in document order is bound, what comes after it is not. Run `npx @wcstack/lint` before you deploy.
+- A markup error found while the page is bound: a syntax error, an unknown filter or a wrong argument count, a wildcard-rank error, `for:` with filters, `outerHTML:` in a template, `attr.on*:` (since 5.0 (not released yet), with the `script-guard` add-on — [Security](#security)), a wc-bindable misconfiguration on an element whose class is already defined. The walk stops at the error: what comes before it in document order is bound, what comes after it is not. Run `npx @wcstack/lint` before you deploy.
 - A second root `<wcs-state>` on a root that another one already binds (`#47`). There is one state tree per root; graft a subtree with `mount=`. The one that binds is the one whose state is ready first, not the first in the document: a `json=` state is ready at once, so it takes the root before an earlier `src=` or inline state, which is then the one refused, and the page binds against the wrong state. Since 4.9 the `diagnostics` add-on names both when the first binds (`[wcs/second-root]`).
 
 Inside a `for:` / `if:` row, an error found while a binding is attached (an undeclared token, a member the element does not declare) is that binding's failure instead: it goes to `$errorCallback`, and the row is still built. A binding to a top-level key the state does not have is a failed apply, not an initialization failure. An element that failed to initialize cannot be re-armed — `setInitialState()` throws (`#14`); remove it and create a new one.
@@ -3524,7 +3525,12 @@ In short:
 - Bind user HTML with `innerHTML:` / `html:` only after sanitizing it. The HTML sinks (`innerHTML:`, `outerHTML:`, `srcdoc:`, `html:`) pass every value that is not already a `TrustedHTML` through the policy you install (`setTrustedTypesPolicy()`, or `globalThis[Symbol.for("wcstack.trustedTypes.policy")]`), with or without Trusted Types in the browser — so an installed sanitizer always runs. This package never signs a value with an identity policy ([docs/csp.md §7](../../docs/csp.md)).
 - Do not let a server template or your own code write user content into the page's markup: deliver it as data (in the state, or fetched into it). HTML escaping is not enough — it leaves `{{ }}` as it is.
 
-**Values are not checked.** A `javascript:` URL bound to `href:`, `src:` or `attr.href:`, and a handler string bound to `attr.onclick:` (any `attr.on*:`), are written as they are. Validate URLs yourself, and run the page under a Content-Security-Policy without `unsafe-inline` in `script-src`, which keeps both from running ([docs/csp.md](../../docs/csp.md)).
+**What would run as script is refused** — since 5.0 (not released yet), by the `script-guard` add-on, which `@wcstack/state`, `/auto` and the `wcstack/auto` bundle install (a `/core` page installs `@wcstack/state/features/script-guard`; the split auto entry loads it when the page names it):
+
+- **A `javascript:` URL is not written to `href` or `src`** — the property, `attr.href:` / `attr.src:`, or a custom element's input of that name. It is read as the browser's URL parser reads it (any case, leading spaces and control characters, a tab or a newline inside), after the binding's own filters. The refused value counts as `undefined`: a property keeps what the element has, `attr.` removes the attribute. It is reported through `reportError()`, once per binding as written: `[wcs/javascript-url] "href: link" was given a javascript: URL ("javascript:alert(1)"), which the browser runs as script: not written (5.0). …`. A link that should run code binds the event: `onclick:` with a method of the state.
+- **`attr.on*:` is refused when the bindings are planned** — `attr.onclick: code` writes a handler as a string, which the browser runs as code. The page's initialization fails, as for a binding written wrong (`[wcs/template-syntax]`; inside a `for:` / `if:` too, and in content a router hands over, which is reported). Bind the event: `onclick:` with a method of the state. The lint reports it as an error.
+
+Up to 4.x both were written as they were, and so they are on a `/core` page without the add-on. Other values are not checked: a URL in `action`, `formaction` or an `<object>`'s `data`, a member a spread (`...:`) writes, a URL your own code writes, and the other schemes. Validate URLs yourself, and run the page under a Content-Security-Policy without `unsafe-inline` in `script-src`, which keeps a `javascript:` URL and an inline handler from running whatever wrote them ([docs/csp.md](../../docs/csp.md)).
 
 **Keep the comments in SSR output.** Text bindings and the row and branch markers of `@wcstack/server`'s output are comments. Removing them in a later step (html-minifier's `removeComments` and the like) breaks hydration, and a `{{ }}` inside a server-rendered value may then be read as a binding on the client.
 

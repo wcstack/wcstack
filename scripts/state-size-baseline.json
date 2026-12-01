@@ -65,6 +65,11 @@
     "bytes": 24856,
     "gzip": 9307
   },
+  "split/features/script-guard.js (beyond the core)": {
+    "files": 1,
+    "bytes": 1096,
+    "gzip": 692
+  },
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
     "bytes": 14672,

@@ -100,6 +100,11 @@ export interface Hooks {
   delegates?: ((engine: Engine, type: string) => boolean) | null;
   delegateTo?: ((engine: Engine, node: Node, s: Spec, h: (e: Event) => void) => void) | null;
   /**
+   * A binding's spec was made, as the page or a template is planned (the rows and branches too): an add-on may
+   * refuse it by throwing, or add an output filter (script-guard: `attr.on*:`, a `javascript:` URL in `href` / `src`).
+   */
+  planned?: ((s: Spec) => void) | null;
+  /**
    * `command.<method>:` on an element with no wc-bindable declaration: how a native element's
    * method is called (native-commands), or null for a custom element. The add-on throws for a
    * method a native element may not be commanded to run.

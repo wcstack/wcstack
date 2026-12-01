@@ -3,19 +3,19 @@
  *
  * 5.0 changes defaults (docs/v5-direction-2026-11.md §3; the guide is docs/migration-v5.md). The last 4.x minor tells a
  * page that is affected: at run time, `@wcstack/state`'s `v5-migration` add-on says what only a running page shows
- * (`[wcs/v5-migration]` — a list fetched again with the same ids, a stored value the first sync writes over, a form the
- * browser sent); here is what can be read without running it — as 3.5's lint told a page about 4.0 (`wcs/v4-migration`).
+ * (`[wcs/v5-migration]` — a stored value the first sync writes over, a number input that wrote a string); here is what
+ * can be read without running it — as 3.5's lint told a page about 4.0 (`wcs/v4-migration`).
  *
  * Reported, each with the form that works on 4.x and on 5.0:
  *   - `<wcs-storage key="…">`, and `key:` bound on one — 5.0 takes the key as `storage-key` (`storageKey:`) only;
- *   - `attr.on*:` — a handler written as a string, which 5.0 refuses;
  *   - `trigger:` written before another input of the same element (`trigger: go; url: listUrl`) — bindings apply in the
  *     order written in 4.x, so the trigger fires before the input is there; 5.0 applies the inputs first.
  *
  * Only what is certain: a literal path, a binding that is written out, an element whose contract the lint has. The
  * traps 5.0 designs out that already have a rule of their own (`wcs/storage-seed-clobber`, …) keep that rule: its message
  * says what 5.0 does. (`wcs/submit-without-prevent` went with 5.0's change: `onsubmit:` keeps such a form from being sent; and
- * a `$postUpdate` path with a `*` is no longer reported here: 5.0 makes the `*` every row.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
+ * a `$postUpdate` path with a `*` is no longer reported here: 5.0 makes the `*` every row; nor is `attr.on*:`, which the
+ * 5.0 state refuses — `wcs/template-syntax` reports it as an error, bindingValidator.ts.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
  * were reported here in 4.34; 5.0 removed them, and `wcs/behavior-invalid` reports them as an error
  * (configDeclarationValidator.ts).
  *
@@ -55,7 +55,7 @@ export function validateV5Migration(
   }
 
   // --- the bindings ----------------------------------------------------------------------------------------------
-  if (html.includes('attr.on') || html.includes('trigger') || html.includes(STORAGE_TAG)) {
+  if (html.includes('trigger') || html.includes(STORAGE_TAG)) {
     let lookup: ReturnType<typeof createContractLookup> | null = null;
     let ignored: Array<readonly [number, number]> | null = null;
     for (const attr of findAllBindAttributes(html, bindAttribute)) {
@@ -73,11 +73,7 @@ export function validateV5Migration(
         bindings.push({ name: propertyName(parsed.property), start, end: start + parsed.property.length });
       }
       for (const binding of bindings) {
-        if (/^attr\.on[a-z]+$/i.test(binding.name)) {
-          report(binding.start, binding.end, msgs.v5AttrOn(binding.name.slice('attr.'.length).toLowerCase()));
-        } else if (binding.name === 'key' && attr.tagName === STORAGE_TAG) {
-          report(binding.start, binding.end, msgs.v5StorageKeyBinding());
-        }
+        if (binding.name === 'key' && attr.tagName === STORAGE_TAG) report(binding.start, binding.end, msgs.v5StorageKeyBinding());
       }
       // `trigger:` before another input of the element
       const trigger = bindings.findIndex((binding) => binding.name === 'trigger');

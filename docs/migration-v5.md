@@ -114,7 +114,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## `javascript:` URLs are refused
 
 - **4.x**: `href:` and `src:` write whatever the path holds. A `javascript:` URL from a value a user can reach is script injection, unless a CSP stops it.
-- **5.0**: a binding does not write a `javascript:` URL to `href` or `src` (as a property or through `attr.`), and reports the refusal.
+- **5.0**: a binding does not write a `javascript:` URL to `href` or `src` — as a property, through `attr.`, or to a custom element's input of that name — read as the browser's URL parser reads it (any case, leading spaces and control characters, a tab or a newline inside). The value counts as `undefined` (a property keeps what the element has, `attr.` removes the attribute), and the refusal is reported once per binding as written (`[wcs/javascript-url]`, through `reportError()`). It is the `script-guard` add-on, which the full entries install; a `/core` page installs `@wcstack/state/features/script-guard`, and without it writes the URL as 4.x does.
 - **Told**: `[wcs/v5-migration]` when a bound `href` / `src` holds one.
 - **For both**: bind the event (`onclick:` with a method of the state), or give a real URL.
 
@@ -122,8 +122,8 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## `attr.on*:` is refused
 
 - **4.x**: `attr.onclick: code` writes a handler as a string, which the browser runs as code.
-- **5.0**: `attr.on*:` is refused when the page is bound.
-- **Told**: `[wcs/v5-migration]` for an element of the page that binds one; the lint reports every one (`wcs/v5-migration`).
+- **5.0**: `attr.on*:` is refused when the bindings are planned: the page's initialization fails (`[wcs/template-syntax]`), inside a `for:` / `if:` too. The same `script-guard` add-on.
+- **Told**: `[wcs/v5-migration]` for an element of the page that binds one; the lint reports every one (`wcs/v5-migration`; the 5.0 lint, as an error of `wcs/template-syntax`).
 - **For both**: `onclick:` with a method of the state.
 
 <a id="handle-as-value"></a>

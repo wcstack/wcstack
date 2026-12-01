@@ -224,6 +224,7 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
 export function elementSpecs(engine: Engine, text: string, list: Pattern | null, el: Element, node: number): Spec[] {
   const specs = parseBindTextsForElement(text).map((b) => specFor(engine, b, list, el, node));
   for (let i = 0; i < specs.length; i++) {
+    hooks.planned?.(specs[i]);
     if (specs[i].kind !== K_SPREAD) continue;
     specs[i].exclude = specs.slice(i + 1).filter((s) => s.kind === K_PROP).map((s) => s.name);
   }

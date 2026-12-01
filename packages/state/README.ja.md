@@ -253,6 +253,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/devtools` | DevTools Hook Protocol への source 登録 |
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
 | `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0（未リリース）から |
+| `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0（未リリース）から |
 | `@wcstack/state/features/v5-migration` | 5.0 でこのページの何が変わるかを、ページがそれをしたときにコンソールで 1 回言う — [5.0 でページの何が変わるか](#50-でページの何が変わるかv5-migration)。4.34 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
@@ -295,7 +296,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）・`delegation`（5.0（未リリース）から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）・`delegation` と `script-guard`（どちらも 5.0（未リリース）から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
@@ -319,7 +320,7 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 ### 5.0 でページの何が変わるか（`v5-migration`）
 
-4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 最初の同期が上書きした保存値、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL。（4.34 は、行が持っていた id の別のオブジェクトを渡した一覧、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate` も言った。5.0（未リリース）からは、行は残り、フォームは送られず、`*` はすべての行になる。）文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
+4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 最初の同期が上書きした保存値、文字列を書いた数値の入力。（4.34 は、行が持っていた id の別のオブジェクトを渡した一覧、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、束ねた `href` の `javascript:` の URL、`attr.on*:` も言った。5.0（未リリース）からは、行は残り、フォームは送られず、`*` はすべての行になり、最後の 2 つは `script-guard` の後付けが拒む —— [セキュリティ](#セキュリティ)。）文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
 
 知らせるのは `v5-migration` add-on です。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルに入っていて、`/core` のページは `@wcstack/state/features/v5-migration` を入れると出ます。ページの動きは何も変えず、core にも何も足しません。5.0 で add-on ごと無くなります。マークアップとスクリプトだけから読めるものは、lint が言います（`wcs/v5-migration`）。
 
@@ -587,7 +588,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | `html` | innerHTML |
 | `class.NAME` | CSS クラスの切り替え |
 | `style.PROP` | CSS スタイルプロパティの設定 |
-| `attr.NAME` | 属性の設定（SVG 名前空間対応） |
+| `attr.NAME` | 属性の設定（SVG 名前空間対応）。5.0（未リリース）から、`attr.on*:` は拒まれ、`attr.href:` / `attr.src:` に `javascript:` の URL は書かれない —— [セキュリティ](#セキュリティ) |
 | `radio` | ラジオボタングループバインディング（双方向） |
 | `checkbox` | チェックボックスグループの配列バインディング（双方向） |
 | `onclick`, `on*` | イベントハンドラバインディング — [イベントハンドリング](#イベントハンドリング) 参照 |
@@ -3414,7 +3415,7 @@ this.$getAll("matrix.*.*", [row]);
 
 - 読めないソース（[状態の初期化](#状態の初期化)）。
 - 不正な宣言: 削除された名前（`$scan`・`$streams`・`$updatedCallback`。`diagnostics` アドオンがあるとき）、形の誤った `$behavior` / `$features` / `$commandTokens` / `$eventTokens` / `$on`、アドオンが入っていない宣言（`[wcs/feature-not-installed]`）。
-- ページのバインド中に見つかったマークアップの誤り: 構文エラー、未知のフィルタや誤った引数の個数、wildcard-rank のエラー、フィルタ付きの `for:`、テンプレートの中の `outerHTML:`、クラスが定義済みの要素での wc-bindable の設定ミス。走査はそのエラーで止まります: 文書順でそれより前はバインドされ、後はバインドされません。デプロイの前に `npx @wcstack/lint` を実行してください。
+- ページのバインド中に見つかったマークアップの誤り: 構文エラー、未知のフィルタや誤った引数の個数、wildcard-rank のエラー、フィルタ付きの `for:`、テンプレートの中の `outerHTML:`、`attr.on*:`（5.0（未リリース）から、`script-guard` の後付けがあるとき —— [セキュリティ](#セキュリティ)）、クラスが定義済みの要素での wc-bindable の設定ミス。走査はそのエラーで止まります: 文書順でそれより前はバインドされ、後はバインドされません。デプロイの前に `npx @wcstack/lint` を実行してください。
 - 別の `<wcs-state>` がすでにバインドしているルートの上の、2 つ目のルート `<wcs-state>`（`#47`）。state ツリーはルートごとに 1 本です。部分木は `mount=` で接ぎ木してください。バインドするのは、文書で先のものではなく、状態が先にそろったものです: `json=` の state はすぐにそろうので、文書で先の `src=` やインラインの state より先にルートを取り、拒まれるのは後者になり、ページは違う state でバインドされます。4.9 から、`diagnostics` の後付けが、先にバインドしたときに両方を名指しします（`[wcs/second-root]`）。
 
 `for:` / `if:` の行の中で、バインディングの取り付け時に見つかったエラー（未宣言の token、要素が宣言していないメンバ）は、初期化の失敗ではなく、そのバインディングの失敗になります: `$errorCallback` に届き、行はそのまま構築されます。state にないトップレベルのキーへのバインディングは、初期化の失敗ではなく適用の失敗です。初期化に失敗した要素は再始動できません —— `setInitialState()` は throw します（`#14`）。取り除いて新しい要素を作ってください。
@@ -3511,7 +3512,12 @@ window.addEventListener("error", (e) => {
 - ユーザーの HTML を `innerHTML:` / `html:` でバインドするのは、サニタイズした後だけにしてください。HTML のシンク（`innerHTML:`・`outerHTML:`・`srcdoc:`・`html:`）は、すでに `TrustedHTML` であるものを除くすべての値を、設置したポリシー（`setTrustedTypesPolicy()`、または `globalThis[Symbol.for("wcstack.trustedTypes.policy")]`）に通します。ブラウザに Trusted Types があってもなくても同じなので、設置したサニタイザは必ず走ります。このパッケージが identity ポリシーで値に署名することはありません（[docs/csp.ja.md §7](../../docs/csp.ja.md)）。
 - サーバーのテンプレートや自分のコードに、ユーザーの内容をページのマークアップへ書かせないでください: データとして届けてください（state の中に入れるか、state へ取得する）。HTML エスケープでは足りません —— `{{ }}` はそのまま残ります。
 
-**値は検査しません。** `href:`・`src:`・`attr.href:` にバインドした `javascript:` URL や、`attr.onclick:`（任意の `attr.on*:`）にバインドしたハンドラ文字列は、そのまま書き込まれます。URL は自分で検証し、`script-src` に `unsafe-inline` を含まない Content-Security-Policy の下でページを動かしてください。そうすればどちらも実行されません（[docs/csp.ja.md](../../docs/csp.ja.md)）。
+**スクリプトとして実行されるものは拒みます** —— 5.0（未リリース）から、`script-guard` の後付けが。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルはこれを入れます（`/core` のページは `@wcstack/state/features/script-guard` を入れる。分割 auto の入口は、ページが名前を挙げたときに読み込む）。
+
+- **`href` と `src` に `javascript:` の URL を書きません** —— プロパティでも、`attr.href:` / `attr.src:` でも、その名前のカスタム要素の入力でも。ブラウザの URL の読み方で読みます（大文字小文字、先頭の空白と制御文字、途中のタブと改行）。束縛自身のフィルタの後に見ます。拒んだ値は `undefined` と同じに扱います: プロパティは要素の持つ値を残し、`attr.` は属性を外します。`reportError()` に、書いた束縛ごとに 1 回報告します: `[wcs/javascript-url] "href: link" was given a javascript: URL ("javascript:alert(1)"), which the browser runs as script: not written (5.0). …`。コードを走らせるリンクは、イベントを束ねてください: `onclick:` に state のメソッド。
+- **`attr.on*:` は、束縛を計画するときに拒みます** —— `attr.onclick: code` はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。書き損じた束縛と同じく、ページの初期化が失敗します（`[wcs/template-syntax]`。`for:` / `if:` の中でも同じ。router が渡した内容では報告します）。イベントを束ねてください: `onclick:` に state のメソッド。lint は error で言います。
+
+4.x まではどちらもそのまま書き込まれ、後付けの無い `/core` のページでも同じです。ほかの値は検査しません: `action`・`formaction`・`<object>` の `data` の URL、スプレッド（`...:`）が書くメンバー、自分のコードが書く URL、ほかのスキーム。URL は自分で検証し、`script-src` に `unsafe-inline` を含まない Content-Security-Policy の下でページを動かしてください。そうすれば、誰が書いた `javascript:` の URL もインラインのハンドラも実行されません（[docs/csp.ja.md](../../docs/csp.ja.md)）。
 
 **SSR の出力のコメントは残してください。** `@wcstack/server` の出力では、テキストバインディングと、行や枝のマーカーはコメントです。後段でそれを取り除く（html-minifier の `removeComments` など）とハイドレーションが壊れ、さらにサーバーで描画された値の中の `{{ }}` がクライアントでバインディングとして読まれることがあります。
 
