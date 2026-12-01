@@ -99,7 +99,7 @@
 - **4.x**: `$postUpdate("rows.*.label")` の `*` は、getter と同じく、呼んだ側のいる行。行のハンドラから呼べばその行だけが更新され、行の外から呼ぶと何も更新されず、何も言わない。
 - **5.0**: `*` はすべての行。添字と `*` が混ざるパス（`rows.3.cells.*.text`）は、`*` の段だけがすべての行になる。
 - **知らせ**: `*` を含むパスで `$postUpdate` を呼んだとき、`[wcs/v5-migration]`。lint はリテラルのものを報告する（`wcs/v5-migration`）。
-- **どちらでも動く形**: 1 行だけなら添字を書く: `` this.$postUpdate(`rows.${index}.label`) ``。すべての行なら一覧を名指す: `this.$postUpdate("rows")`。
+- **どちらでも動く形**: 1 行だけなら添字を書く: `` this.$postUpdate(`rows.${index}.label`) ``。その行のハンドラからなら、行からの相対パスでもよい: `this.$postUpdate(".label")`（4.22 から。4.x でも 5.0 でも呼んだ行）。すべての行なら一覧を名指す: `this.$postUpdate("rows")`。
 
 <a id="number-input"></a>
 ## 数値の入力は数値を書く

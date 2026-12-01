@@ -319,7 +319,7 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 ### 5.0 でページの何が変わるか（`v5-migration`）
 
-4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 行が持っていた id の別のオブジェクトを渡した一覧、最初の同期が上書きした保存値、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL。文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
+4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 最初の同期が上書きした保存値、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL。（4.34 は、行が持っていた id の別のオブジェクトを渡した一覧、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate` も言った。5.0（未リリース）からは、行は残り、フォームは送られず、`*` はすべての行になる。）文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
 
 知らせるのは `v5-migration` add-on です。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルに入っていて、`/core` のページは `@wcstack/state/features/v5-migration` を入れると出ます。ページの動きは何も変えず、core にも何も足しません。5.0 で add-on ごと無くなります。マークアップとスクリプトだけから読めるものは、lint が言います（`wcs/v5-migration`）。
 
@@ -1523,7 +1523,7 @@ export default {
 | `this.$setAll(path, indexes, value, options?)` | ワイルドカードパスにマッチする全アドレスへ一括書き込み |
 | `this.$update(path, indexes, fn)` | 4.16 から: 1 つのアドレスを今の値から書き換える。`fn` はその行の文脈で走る（[`$update`](#update--1-つのアドレスを書き換える) 参照） |
 | `this.$resolve(path, indexes, value?)` | ワイルドカードパスを特定のインデックスで解決 |
-| `this.$postUpdate(path)` | 指定パスの更新通知を手動で発行。中の `*` は getter と同じく今の行の添字で、行のイベントのハンドラから呼ぶと `$postUpdate("rows.*.cells.*.text")` はその行のセルだけを通知する。複数の行を通知するには、それぞれを名指す（`` this.$postUpdate(`rows.${r}.cells.${c}.text`) ``） |
+| `this.$postUpdate(path)` | 指定パスの更新通知を手動で発行。5.0（未リリース）から、中の `*` はすべての行、添字はその行: `$postUpdate("rows.*.label")` はすべての行のラベルを、`$postUpdate("rows.3.cells.*.text")` は 3 番の行のすべてのセルを、どこから呼んでも通知する。行からの相対パス（`.label`・`.cells.*.text`）は、自分の段では呼んだ行。1 行だけなら添字を書く（`` this.$postUpdate(`rows.${r}.label`) ``）。4.x までは `*` は getter と同じく今の行の添字で、行の外では何も通知しなかった |
 | `this.$dependOn(path)` | キャッシュ無効化のための依存関係を手動で登録 |
 | `this.$untracked(fn)` | fn 実行中の依存追跡を抑止して値を読む |
 | `this.$eq(path, key)` / `$eqPath(path, keyPath)` / `$eqIndex(path, level?)` | 鍵付き購読: 「`path` の値はこの行の鍵か」（[鍵付き選択](#鍵付き選択eq--eqpath--eqindex)） |

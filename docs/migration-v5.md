@@ -99,7 +99,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **4.x**: in `$postUpdate("rows.*.label")` the `*` is the row the caller is in, as in a getter. Called from a row's handler it updates that row only; called outside a row it updates nothing, without a word.
 - **5.0**: the `*` is every row. In a path with an index and a `*` (`rows.3.cells.*.text`), only the `*` level is every row.
 - **Told**: `[wcs/v5-migration]` when `$postUpdate` is called with a `*`; the lint reports a literal one (`wcs/v5-migration`).
-- **For both**: one row — write its index: `` this.$postUpdate(`rows.${index}.label`) ``. Every row — name the list: `this.$postUpdate("rows")`.
+- **For both**: one row — write its index: `` this.$postUpdate(`rows.${index}.label`) ``, or, from that row's handler, the path relative to the row: `this.$postUpdate(".label")` (since 4.22; the caller's row on 4.x and on 5.0). Every row — name the list: `this.$postUpdate("rows")`.
 
 <a id="number-input"></a>
 ## A number input writes a number

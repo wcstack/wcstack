@@ -7,7 +7,6 @@
  * browser sent); here is what can be read without running it — as 3.5's lint told a page about 4.0 (`wcs/v4-migration`).
  *
  * Reported, each with the form that works on 4.x and on 5.0:
- *   - `$postUpdate("rows.*.x")` — a literal path with a `*`: the caller's row in 4.x, every row in 5.0;
  *   - `<wcs-storage key="…">`, and `key:` bound on one — 5.0 takes the key as `storage-key` (`storageKey:`) only;
  *   - `attr.on*:` — a handler written as a string, which 5.0 refuses;
  *   - `trigger:` written before another input of the same element (`trigger: go; url: listUrl`) — bindings apply in the
@@ -15,20 +14,20 @@
  *
  * Only what is certain: a literal path, a binding that is written out, an element whose contract the lint has. The
  * traps 5.0 designs out that already have a rule of their own (`wcs/storage-seed-clobber`, …) keep that rule: its message
- * says what 5.0 does. (`wcs/submit-without-prevent` went with 5.0's change: `onsubmit:` keeps such a form from being sent.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
+ * says what 5.0 does. (`wcs/submit-without-prevent` went with 5.0's change: `onsubmit:` keeps such a form from being sent; and
+ * a `$postUpdate` path with a `*` is no longer reported here: 5.0 makes the `*` every row.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
  * were reported here in 4.34; 5.0 removed them, and `wcs/behavior-invalid` reports them as an error
  * (configDeclarationValidator.ts).
  *
  * pure (DOM / vscode 非依存)。
  */
 
-import { extractAttributeSpan, findIgnoredRanges, findStartTagRegions, parseWcsStateElements } from '../language/htmlParse.js';
+import { extractAttributeSpan, findIgnoredRanges, findStartTagRegions } from '../language/htmlParse.js';
 import { getMessages } from '../core/messages.js';
 import { WcsDiagnostic, WcsDiagnosticCode } from '../core/diagnostics.js';
 import { findAllBindAttributes, parseBindingExpression, splitBindingExpressions } from './bindingValidator.js';
 import { createContractLookup, memberRole } from './elementMembers.js';
 import { propertyName } from './formInputValidator.js';
-import { blankComments, createApiCallRegex, literalString, splitCallArgs } from './scriptCallArgs.js';
 import type { FileReader } from './statePathResolver.js';
 
 const STORAGE_TAG = 'wcs-storage';
@@ -36,7 +35,7 @@ const STORAGE_TAG = 'wcs-storage';
 export function validateV5Migration(
   html: string,
   bindAttribute: string = 'data-wcs',
-  stateTagName: string = 'wcs-state',
+  _stateTagName: string = 'wcs-state',
   locale?: string,
   fileReader?: FileReader,
 ): WcsDiagnostic[] {
@@ -91,29 +90,6 @@ export function validateV5Migration(
         return role === 'input' || role === 'two-way';
       });
       if (later !== undefined) report(bindings[trigger].start, bindings[trigger].end, msgs.v5TriggerBeforeInput(later.name));
-    }
-  }
-
-  // --- the scripts: $postUpdate with a `*` ----------------------------------------------------------------------
-  if (html.includes('$postUpdate')) {
-    for (const element of parseWcsStateElements(html, stateTagName)) {
-      for (const block of element.scriptBlocks) {
-        if (block.content.includes('$postUpdate')) {
-          const source = blankComments(block.content);
-          const calls = createApiCallRegex(['postUpdate']);
-          for (let match = calls.exec(source); match !== null; match = calls.exec(source)) {
-            const call = splitCallArgs(source, match.index + match[0].length);
-            if (call === null || call.args.length === 0) continue;
-            const path = literalString(call.args[0]);
-            if (path === null) continue;
-            const segments = path.split('.');
-            const at = segments.indexOf('*');
-            if (at <= 0) continue;
-            const start = block.contentStart + call.starts[0];
-            report(start, start + call.args[0].trimEnd().length, msgs.v5PostUpdateWildcard(path, segments.slice(0, at).join('.')));
-          }
-        }
-      }
     }
   }
 

@@ -323,7 +323,7 @@ to the Vite config: it keeps those scripts in the page and emits every `<wcs-sta
 
 ### What 5.0 changes for your page (`v5-migration`)
 
-Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a list given other objects with the ids its rows had, a stored value the first sync writes over, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a number input that wrote a string, a `javascript:` URL in a bound `href`. The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
+Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over, a number input that wrote a string, a `javascript:` URL in a bound `href`. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, and a `$postUpdate` with a `*`; since 5.0 (not released yet) the rows are kept, the form is not sent, and the `*` is every row.) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
 
 The `v5-migration` add-on says them. It is in `@wcstack/state`, `/auto` and the `wcstack/auto` bundle; a `/core` page installs `@wcstack/state/features/v5-migration` to hear them. It changes nothing a page does and adds nothing to the core, and 5.0 removes it. What can be read from the markup and the scripts alone is the lint's (`wcs/v5-migration`).
 
@@ -1532,7 +1532,7 @@ Inside state objects (getters / methods), the following APIs are available via `
 | `this.$setAll(path, indexes, value, options?)` | Write to every address matching a wildcard path |
 | `this.$update(path, indexes, fn)` | Since 4.16: change one address from its current value — `fn` runs at that row (see [`$update`](#update--change-one-address)) |
 | `this.$resolve(path, indexes, value?)` | Resolve a wildcard path with specific indexes |
-| `this.$postUpdate(path)` | Manually trigger update notification for a path. A `*` in it is the current row's index, as in a getter: called from an event handler of a row, `$postUpdate("rows.*.cells.*.text")` announces that row's cell only. To announce several rows, name each one (`` this.$postUpdate(`rows.${r}.cells.${c}.text`) ``) |
+| `this.$postUpdate(path)` | Manually trigger update notification for a path. Since 5.0 (not released yet) a `*` in it is every row and an index that row: `$postUpdate("rows.*.label")` announces every row's label, `$postUpdate("rows.3.cells.*.text")` every cell of row 3, from anywhere. A path relative to the row (`.label`, `.cells.*.text`) is the caller's row on its own levels. One row: write its index (`` this.$postUpdate(`rows.${r}.label`) ``). Up to 4.x a `*` was the current row's index, as in a getter, and outside a row it announced nothing |
 | `this.$dependOn(path)` | Manually register a dependency for cache invalidation |
 | `this.$untracked(fn)` | Read values inside fn without registering dependencies |
 | `this.$eq(path, key)` / `$eqPath(path, keyPath)` / `$eqIndex(path, level?)` | Keyed subscription for "is this row's key the value of `path`?" (see [Keyed selection](#keyed-selection-eq--eqpath--eqindex)) |

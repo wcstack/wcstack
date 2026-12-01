@@ -236,8 +236,6 @@ export interface WcsMessageCatalog {
    * back through a two-way `value:`. `path`: the sink's path as written.
    */
   htmlSinkInput(binding: string, control: string, path: string): string;
-  /** `$postUpdate("rows.*.x")` with a literal `*`: `path` as written, `list` the path up to the `*` (5.0: every row). */
-  v5PostUpdateWildcard(path: string, list: string): string;
   /** `<wcs-storage key="…">`: `value` is the key written (5.0 takes `storage-key` only). */
   v5StorageKey(value: string): string;
   /** `key:` bound on a `<wcs-storage>` (5.0 takes `storageKey:` only). */
@@ -770,8 +768,6 @@ const ja: WcsMessageCatalog = {
     `$stream のエントリ "${name}" に source（関数）がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}" needs a source function.）ので、ページは初期化に失敗し、何も束ねられません。source: (args, signal) => … を書いてください（async iterable か ReadableStream を返す）`,
   streamFoldWithoutInitial: (name) =>
     `$stream のエントリ "${name}" は fold があって initial がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}": fold needs an initial value.）ので、ページは初期化に失敗し、何も束ねられません。最初のチャンクを畳み込む値を initial に書いてください（initial: "" / [] / {} / 0）`,
-  v5PostUpdateWildcard: (path, list) =>
-    `$postUpdate("${path}"): 4.x では * は呼んだ側のいる行です（行の外では何も更新されません）。5.0 ではすべての行になります。どちらでも 1 行だけにするには添字を書き（$postUpdate(\`${list}.\${index}…\`)）、どちらでもすべての行にするには一覧を名指します（$postUpdate("${list}")）。（docs/migration-v5.ja.md#post-update-wildcard）`,
   v5StorageKey: (value) =>
     `<wcs-storage key="${value}">: 5.0 では、キーは storage-key だけになります（React と Vue は key を自分のものにします）。storage-key="${value}" と書いてください。（docs/migration-v5.ja.md#storage-key）`,
   v5StorageKeyBinding: () =>
@@ -1245,8 +1241,6 @@ const en: WcsMessageCatalog = {
     `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => …, returning an async iterable or a ReadableStream`,
   streamFoldWithoutInitial: (name) =>
     `$stream entry "${name}" has a fold and no initial: the runtime refuses the state when it takes it in ($stream entry "${name}": fold needs an initial value.), so the page fails to initialize and nothing on it is bound. Give the value the first chunk is folded onto: initial: "" (or [], {}, 0)`,
-  v5PostUpdateWildcard: (path, list) =>
-    `$postUpdate("${path}"): in 4.x the * is the caller's row (outside a row, nothing is updated); in 5.0 it is every row. For one row in both, write its index ($postUpdate(\`${list}.\${index}…\`)); for every row in both, name the list ($postUpdate("${list}")). (docs/migration-v5.md#post-update-wildcard)`,
   v5StorageKey: (value) =>
     `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
   v5StorageKeyBinding: () =>
