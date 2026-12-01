@@ -14,6 +14,8 @@ npx wcs-schema emit src/state.ts          # writes ./wcstack.manifest.json
 npx wcs-validate --strict index.html      # typos are now errors, false warnings are gone
 ```
 
+Since 5.0 (not released yet) the package declares Node 22 or later (`engines`).
+
 Zero runtime dependencies. `typescript` is a peer dependency — the project's own compiler is used. It must be TypeScript 5 or 6: TypeScript 7 publishes no JavaScript compiler API (`typescript` exports only its version, and there is no `typescript/lib/tsc.js`) for either command to call.
 
 ## Commands

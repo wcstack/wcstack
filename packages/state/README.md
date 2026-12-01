@@ -542,6 +542,26 @@ Writing one element (`this["items.0"] = obj`) is a path assignment too: it repla
 position, and the row at that position shows the new value. To move rows together with their
 values, assign a new array — see [`$resolve`](#resolve--access-by-explicit-index).
 
+### Sets and Maps
+
+A `Set` or a `Map` in the state follows the same rule: `add`, `delete`, `clear` and a Map's `set` change it in place, and nothing bound to the key, nor a getter that reads it, is updated — nothing says so (`@wcstack/lint` reports it: `wcs/collection-mutation`). Assign a new one:
+
+```javascript
+// ✅ A new Set / Map assigned to the path — works in every browser
+this.selected = new Set([...this.selected, id]);                       // add
+this.selected = new Set([...this.selected].filter((x) => x !== id));   // delete
+this.byId = new Map([...this.byId, [key, value]]);                     // set
+
+// ✅ The Set methods of ES2025 return a new Set (Chrome 122+, Firefox 127+, Safari 17+)
+this.selected = this.selected.union(new Set([id]));                    // add
+this.selected = this.selected.difference(new Set([id]));               // delete
+this.selected = this.selected.symmetricDifference(new Set([id]));      // toggle
+
+// ❌ In-place change — no path assignment, change NOT detected
+this.selected.add(id);
+this.byId.set(key, value);
+```
+
 ## Binding Syntax
 
 ### `data-wcs` Attribute

@@ -117,6 +117,20 @@ describe('2-2 getter が一覧を行のオブジェクトから読み、ペー�
     expect(ja.message).toContain('行のオブジェクトから項目を読んでいます');
   });
 
+  // ES2024 / ES2025 (docs/es20xx-adoption-study.md §2.2): grouping by a field the rows edit is the same trap
+  it('Object.groupBy で行の項目ごとに分け、行の中の select がその項目を書く → error。Iterator helpers の合計も', () => {
+    const html = state(`
+  tasks: [{ title: "a", status: "todo", hours: 1 }],
+  get byStatus() { return Object.groupBy(this.tasks, (t) => t.status); },
+  get hours() { return this.tasks.values().map((t) => t.hours).reduce((a, b) => a + b, 0); },
+`) + `<template data-wcs="for: tasks">
+  <select data-wcs="value: .status"><option>todo</option><option>done</option></select><input type="number" data-wcs="valueAsNumber: .hours">
+</template>`;
+    const found = ofRule(html);
+    expect(found.map((d) => [d.severity, textOf(html, d)])).toEqual([['error', 't.status'], ['error', 't.hours']]);
+    expect(found[0].message).toContain('"tasks.*.status"');
+  });
+
   it('street-reports の形: filter の数と、行の中の checkbox → error。filter の後の reduce・分割代入・for…of も', () => {
     const html = state(`
   todos: [{ title: "a", done: false, cost: 1 }],

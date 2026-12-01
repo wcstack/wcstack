@@ -41,6 +41,9 @@
     "url": "https://github.com/wcstack/wcstack/issues"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@wcstack/state": "4.34.0",
     "happy-dom": "^21.0.4"

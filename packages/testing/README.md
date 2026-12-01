@@ -31,6 +31,8 @@ app.unmount();
 npm install -D @wcstack/testing @wcstack/state @wcstack/server vitest happy-dom
 ```
 
+Since 5.0 (not released yet) the package declares Node 22 or later (`engines`).
+
 `@wcstack/state` and `@wcstack/server` are peers: `mount()` registers the elements from state and waits with server's `waitForReady` — the same stabilization loop `renderToString` uses before serializing, so `<wcs-router>`'s first route, a `$connectedCallback` that inserts more elements, and `<wcs-state>`'s binding construction are all covered by one call. Under vitest, set `environment: 'happy-dom'` and nothing else is needed; in bare Node, see `installDom()`.
 
 ## API

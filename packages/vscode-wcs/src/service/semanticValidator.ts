@@ -462,7 +462,8 @@ function validateGetterUntrackedReads(
 
 /**
  * 一覧の行のオブジェクトからの項目の読み（`wcs/getter-untracked-read`）。getter が `this.incomes` を読み、配列のメソッド
- * （`reduce` / `filter` / `map` …、`filter` の後の `reduce` も）の callback か `for…of` で行から `row.amount` を読む形
+ * （`reduce` / `filter` / `map` …、`filter` の後の `reduce` も）の callback か `for…of`、一覧を渡した `Object.groupBy` /
+ * `Map.groupBy` / `Array.from`、行のイテレータのメソッド（`values()`・`Iterator.from`）で行から `row.amount` を読む形
  * （findRowFieldReads）。追跡されるのは `incomes` だけで、行の項目をパスで書いても（`value: .amount` の束縛・
  * `this["incomes.0.amount"] = …`）getter は走り直さない: 行の追加と削除では合計が動くので気づきにくく、金額を打ち替えると
  * 合計は前の値のまま（Advent Calendar の制作の記録の `this.incomes.reduce(…)`、継ぎ目アプリ street-reports の
