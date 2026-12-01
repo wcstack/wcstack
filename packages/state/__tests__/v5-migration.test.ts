@@ -533,63 +533,32 @@ describe("要素が書くもの: 数値の入力と javascript: の URL", () => 
   });
 });
 
-describe("ブラウザが送るフォーム（submit-default）", () => {
-  // (a submit does not leave a shadow root: these pages are the document's)
+// 5.0 keeps the browser from sending such a form (dom/plan.ts sends — submit-default.test.ts): the notice
+// "submit-default" of 4.34, and the one it kept in sessionStorage for the next load, are gone with it
+describe("ブラウザが送るフォーム（5.0 が止めるので、予告 submit-default は無い）", () => {
+  // (a submit does not leave a shadow root: this page is the document's)
   let host: HTMLElement | null = null;
-  async function light(html: string, state: Record<string, any>) {
-    host = document.createElement("div");
-    host.innerHTML = `<wcs-state></wcs-state>${html}`;
-    const el = host.querySelector("wcs-state") as any;
-    el.setInitialState(state);
-    document.body.appendChild(host);
-    await el.connectedCallbackPromise;
-    await getBindingsReady(document);
-    await flush();
-    return host;
-  }
   afterEach(() => {
     host?.remove();
     host = null;
     engines.delete(document);
-    sessionStorage.clear();
-  });
-  const submit = (form: Element, init: Record<string, unknown> = {}) =>
-    form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, ...init }));
-
-  it("action も method も無いフォームが防がれずに送られると、#prevent を言い、次の読み込みのために覚えておく", async () => {
-    const page = await light(`<form id="send-a" data-wcs="onsubmit: save"><button>go</button></form>`, { saved: 0, save() { this.saved++; } });
-    const told = await notices(async () => { submit(page.querySelector("form")!); });
-    expect(kinds(told)).toEqual(["submit-default"]);
-    expect(told[0]).toContain(`<form data-wcs="onsubmit: save">: nothing prevented the submission`);
-    expect(told[0]).toContain("onsubmit#prevent:");
-    expect(sessionStorage.getItem("wcs:v5-migration:submit")).toBe(`<form data-wcs="onsubmit: save">`);
   });
 
-  it("#prevent、ハンドラの preventDefault、action、method、formaction のあるものは言わない", async () => {
-    const page = await light(
-      `<form id="p" data-wcs="onsubmit#prevent: keep"></form><form id="h" data-wcs="onsubmit: stop"></form>` +
-      `<form id="a" action="/x" data-wcs="onsubmit: keep"></form><form id="m" method="get" data-wcs="onsubmit: keep"></form>` +
-      `<form id="f" data-wcs="onsubmit: keep"><button id="fa" formaction="/y">a</button><button id="fm" formmethod="post">m</button></form>` +
-      `<form id="plain"></form><div id="not-a-form" data-wcs="onsubmit: keep"></div>`,
-      { keep() {}, stop(e: Event) { e.preventDefault(); } },
-    );
+  it("action も method も無いフォームの送信は防がれ、何も言わず、何も覚えない", async () => {
+    host = document.createElement("div");
+    host.innerHTML = `<wcs-state></wcs-state><form data-wcs="onsubmit: save"><button>go</button></form>`;
+    const el = host.querySelector("wcs-state") as any;
+    el.setInitialState({ saved: 0, save() { this.saved++; } });
+    document.body.appendChild(host);
+    await el.connectedCallbackPromise;
+    await getBindingsReady(document);
+    await flush();
+    let sent = true;
     const told = await notices(async () => {
-      for (const id of ["p", "h", "a", "m", "plain", "not-a-form"]) submit(page.querySelector(`#${id}`)!);
-      submit(page.querySelector("#f")!, { submitter: page.querySelector("#fa") });
-      submit(page.querySelector("#f")!, { submitter: page.querySelector("#fm") });
+      sent = host!.querySelector("form")!.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
     });
+    expect(sent).toBe(false);
     expect(told).toEqual([]);
     expect(sessionStorage.getItem("wcs:v5-migration:submit")).toBeNull();
-  });
-
-  it("保存できないフレームでも、その場の警告は出る", async () => {
-    const page = await light(`<form data-wcs="onsubmit: saveToo"></form>`, { saveToo() {} });
-    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
-    try {
-      const told = await notices(async () => { submit(page.querySelector("form")!); });
-      expect(kinds(told)).toEqual(["submit-default"]);
-    } finally {
-      set.mockRestore();
-    }
   });
 });

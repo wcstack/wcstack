@@ -24,6 +24,17 @@ function blank(): Spec {
   };
 }
 
+/**
+ * Whether the HTML names where or how to send the form of a `submit` event: `action` / `method` on the form,
+ * `formaction` / `formmethod` on the button that sent it. 5.0's `onsubmit:` keeps the browser from sending any other
+ * form, which would go to the page's own URL — the page loaded again, or with a router its fields (a password among
+ * them) in the URL and the history (decided 2026-11-28, docs/v5-direction-2026-11.md §8.6). `method="dialog"` is a
+ * method: its dialog closes. `#prevent` goes on preventing every one.
+ */
+function sends(e: Event): boolean | undefined {
+  return (e.target as Element).matches("[action],[method]") || (e as SubmitEvent).submitter?.matches("[formaction],[formmethod]");
+}
+
 /** Native elements whose property flows back to state (custom elements come with wc-bindable). */
 function isTwoWay(el: Element, prop: string): boolean {
   const tag = el.localName;
@@ -127,6 +138,8 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
     const command = path.startsWith(COMMAND_PREFIX) ? path.slice(COMMAND_PREFIX.length) : null;
     const { prevent, stop } = f;
     const type = b.propName.slice(2);
+    // 5.0: `onsubmit:` keeps the browser from sending a form whose HTML names neither where nor how (see sends)
+    const submit = type === "submit";
     // 5.0: a listener on the element (see attachEvent; `#direct` says so and is still accepted). `#delegate`: the root's,
     // through the delegation add-on, for a type that bubbles
     let delegated = false;
@@ -142,7 +155,7 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
     return {
       ...blank(), node, kind: K_EVENT, name: type, delegated, custom,
       listener(e: Event, row: StateRow | null) {
-        if (prevent) e.preventDefault();
+        if (prevent || (submit && !sends(e))) e.preventDefault();
         if (stop) e.stopPropagation();
         try {
           if (command !== null) engine.emitCommand(command, e, row);

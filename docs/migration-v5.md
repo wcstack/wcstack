@@ -88,7 +88,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **4.x**: `onsubmit:` runs the handler and then the browser sends the form, unless the binding says `#prevent` or the handler calls `preventDefault()`. A form with no `action` is sent to the page's own URL: the page is loaded again, or — with a router — its fields, a password among them, go into the URL and the history. The lint reports it (`wcs/submit-without-prevent`, error).
 - **5.0**: `onsubmit:` prevents the submission of a `<form>` that has neither `action` nor `method`. A form with either is sent as today (`<form method="dialog">` closes its dialog); `#prevent` goes on working for those.
 - **Affected**: a form with neither attribute that the browser should send. Give it `method="get"` or an `action`.
-- **Not checked yet**: a submit button's `formaction` / `formmethod`.
+- **The button counts too**: a submit button's `formaction` / `formmethod` names where or how as the form's attributes do — a form sent by such a button is sent (as 4.34's notice already counted it).
 - **Told**: `[wcs/v5-migration]` when such a form is sent. A page that is loaded again loses its console, so the notice is also said on the next load of the tab.
 - **For both**: `onsubmit#prevent:`.
 

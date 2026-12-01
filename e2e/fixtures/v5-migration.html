@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <link rel="icon" href="data:,">
   <title>fixture: the 5.0 announcements a running page gets</title>
-  <!-- 4.34's v5-migration add-on tells a page that does something 5.0 changes (docs/migration-v5.md). Two of them
-       need a real browser: a form the browser sends loads the page again — the console is gone, so the notice is
-       said again on the next load of the tab — and a list given other objects with the ids its rows had (which
-       5.0 keeps, so it is not told any more: the page checks that the rows stay).
-       The form has no #prevent on purpose (the lint's wcs/submit-without-prevent): that is the page being told. -->
+  <!-- 4.34's v5-migration add-on told a page two things only a real browser shows: a form the browser sent (the page
+       was loaded again, and the notice waited for the next load of the tab) and a list given other objects with the
+       ids its rows had. 5.0 does neither — onsubmit: keeps a form with neither action nor method from being sent, and
+       the rows of an id are kept — so this page checks that, and that nothing is said.
+       The form has no #prevent on purpose: 5.0 prevents its submission. -->
   <script type="module" src="/packages/state/dist/auto.min.js"></script>
 </head>
 <body>
@@ -31,6 +31,7 @@
   <form id="send" data-wcs="onsubmit: save">
     <button id="go">go</button>
   </form>
+  <output id="saved" data-wcs="textContent: saved"></output>
 
   <button id="refetch" data-wcs="onclick: refetch">refetch</button>
   <ul id="people">

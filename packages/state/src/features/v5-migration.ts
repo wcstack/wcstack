@@ -3,8 +3,7 @@
  *
  * 5.0 changes defaults (docs/v5-direction-2026-11.md §3, docs/migration-v5.md). A page that does one of the
  * things that change is told once, as `[wcs/v5-migration]`, when it does it — a stored value the first sync
- * overwrites, a form sent because nothing prevented it. What can be
- * read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
+ * overwrites, a number input that wrote a string. What can be read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
  * `@wcstack/state` and `/auto` include the add-on, a `/core` page installs it to hear them (as 3.5 told a page
  * about 4.0). It changes nothing a page does, adds nothing to the core, and 5.0 removes it.
  *
@@ -270,44 +269,6 @@ function connected(engine: Engine, phase: string): void {
   if (phase === "connected") javascriptUrls(engine);
 }
 
-// ---------------------------------------------------------------- a form the browser sends
-
-const ON_SUBMIT = /(?:^|;)\s*onsubmit\s*[#:]/i;
-/** A page that was loaded again loses its console: the notice waits here for the next load. */
-const SENT_KEY = "wcs:v5-migration:submit";
-
-const sentText = (form: string): string =>
-  `${form}: nothing prevented the submission, and the browser sent the form (the page was loaded again, or its fields went into the URL). 5.0 prevents it on a form with neither action nor method. For both: onsubmit#prevent:. A form the browser should send gets method="get" or an action.`;
-
-function submitted(event: Event): void {
-  const form = event.target as Element | null;
-  const submitter = (event as SubmitEvent).submitter;
-  const binding = event.defaultPrevented || form?.localName !== "form" || form.hasAttribute("action") || form.hasAttribute("method")
-    || submitter?.hasAttribute("formaction") || submitter?.hasAttribute("formmethod")
-    ? undefined
-    : bound(form, ON_SUBMIT);
-  if (binding === undefined) return;
-  const subject = tagOf(form!, binding);
-  try {
-    globalThis.sessionStorage?.setItem(SENT_KEY, subject);
-  } catch {
-    // (no storage in this frame: the console is all there is)
-  }
-  tell("submit-default", subject, sentText(subject));
-}
-
-/** The form the page before this one sent (the same tab), told now that there is a console to read it in. */
-function sentBefore(): void {
-  try {
-    const subject = globalThis.sessionStorage?.getItem(SENT_KEY);
-    if (subject == null) return;
-    globalThis.sessionStorage.removeItem(SENT_KEY);
-    tell("submit-default", subject, sentText(subject));
-  } catch {
-    // (no storage in this frame)
-  }
-}
-
 export const v5Migration: Feature = {
   name: "v5-migration",
   hooks,
@@ -318,11 +279,9 @@ export const v5Migration: Feature = {
     hooks.element = chain(hooks.element, connected);
     hooks.written = chain(hooks.written, written);
     hooks.drained = chain(hooks.drained, drained);
-    // (a server render has no window to hear, and no form to send)
-    globalThis.addEventListener?.("submit", submitted);
+    // (a server render has no document to hear)
     globalThis.document?.addEventListener("input", typed, true);
     globalThis.document?.addEventListener("change", typed, true);
-    sentBefore();
   },
 };
 export default v5Migration;

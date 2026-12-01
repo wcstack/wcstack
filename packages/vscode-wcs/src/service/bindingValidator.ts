@@ -124,23 +124,6 @@ function collectCurrentTargetHandlers(
 }
 
 /**
- * The page's state methods (read as `collectCurrentTargetHandlers` reads them) by handler name, and whether each
- * calls `preventDefault` — what `wcs/submit-without-prevent` needs. A handler that is not here (a function in a
- * data property, a root `src=`) is not known, and the check stays silent on it.
- */
-function collectPreventDefaultHandlers(
-  elements: readonly WcsStateInfo[],
-  html: string,
-  fileReader: FileReader | undefined,
-): ReadonlyMap<string, boolean> {
-  const handlers = new Map<string, boolean>();
-  forEachStateMethod(elements, html, fileReader, null, (name, _params, body) => {
-    handlers.set(name, /\bpreventDefault\b/.test(body));
-  });
-  return handlers;
-}
-
-/**
  * Calls `fn` with each method shorthand of the page's states (handler name, parameter list, body). A script without
  * `spelling` is skipped (null: none is). States inside a `<template>` and bound components are another root's.
  */
@@ -226,12 +209,6 @@ export function validateBindings(
   const getCurrentTargetHandlers = (): ReadonlySet<string> => {
     currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader);
     return currentTargetHandlers;
-  };
-  // メソッドごとに preventDefault を呼ぶか（`wcs/submit-without-prevent`、遅延収集）
-  let preventDefaultHandlers: ReadonlyMap<string, boolean> | null = null;
-  const getPreventDefaultHandlers = (): ReadonlyMap<string, boolean> => {
-    preventDefaultHandlers ??= collectPreventDefaultHandlers(pathIndex.elements, html, fileReader);
-    return preventDefaultHandlers;
   };
   // A token named in a binding while no state of the document declares any (no `$commandTokens` / `$eventTokens` key,
   // in states read in full — tokenDeclarations.ts): whether the binding is one a state binds is judged after the loop
@@ -335,23 +312,9 @@ export function validateBindings(
         const eventName = propNoMod.slice(2);
         const handler = parsed.path.trim();
         const modifiers = modifiersOf(parsed.property);
-        // `<form data-wcs="onsubmit: login">` without `#prevent`: the browser submits the form too — the page
-        // reloads, or with the router a GET puts the fields (a password too) in the URL and the history
-        // (docs/seam-apps.md, router-auth). Silent when the handler calls preventDefault, when it is not a method the
-        // page declares (it cannot be read), and on a form with an `action` (a native submission may be meant).
-        // Always a bug where it speaks, so an error (since 4.21; a warning up to 4.20 — the ledger-repair seam app:
-        // `--errors-only` hid it, and the password went into the URL).
-        if (eventName === 'submit' && attr.tagName === 'form' && !modifiers.includes('prevent')
-          && getPreventDefaultHandlers().get(handler) === false
-          && !/\saction\s*=/i.test(openTagBefore(html, attr.valueStart))) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.SubmitWithoutPrevent,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            message: msgs.submitWithoutPrevent(handler),
-            severity: 'error',
-          });
-        }
+        // (`<form data-wcs="onsubmit: login">` without `#prevent` was wcs/submit-without-prevent, an error, up to 4.x:
+        // the browser sent the form too. 5.0's `onsubmit:` keeps it from sending a form that names neither where nor
+        // how — state's dom/plan.ts `sends` — and one that names either is meant to be sent, so the rule is gone)
         // (not on a `<wcs-link>`: its handler never runs — `wcs/link-handler` says so, and taking `#delegate` off would not help)
         if (DELEGATED_EVENTS.has(eventName)
           && modifiers.includes(DELEGATE_MODIFIER)
@@ -933,12 +896,6 @@ function outputWrites(
   const seeds = role === 'output' ? init === null || init === 'element' : init === 'element';
   const listens = !modifiers.includes('ro');
   return seeds || listens ? [{ name, member: null, seeds, listens, twoWay: role === 'two-way' }] : [];
-}
-
-/** The start tag holding the attribute value at `valueStart` (from its `<` to the value). */
-function openTagBefore(html: string, valueStart: number): string {
-  const lt = html.lastIndexOf('<', valueStart);
-  return lt === -1 ? '' : html.slice(lt, valueStart);
 }
 
 /**
