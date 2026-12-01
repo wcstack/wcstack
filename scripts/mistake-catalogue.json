@@ -779,12 +779,11 @@
     },
     {
       "id": "url-or-handler-injection",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
-      "runtime": "loud", "harm": "security",
+      "lint": [],
+      "runtime": "designed-out", "harm": "security",
       "mistake": { "en": "Binds text a user controls to `href:`, `src:`, `attr.href:` or `attr.on*:`.", "ja": "利用者が決められる文字列を `href:`・`src:`・`attr.href:`・`attr.on*:` に束ねる。" },
-      "effect": { "en": "A `javascript:` URL or a handler string is written as it is: XSS, unless a CSP stops it. Since 4.34, the v5-migration add-on says so when a bound `href` / `src` holds a `javascript:` URL, and for an element of the page that binds `attr.on*:` (`[wcs/v5-migration]`).", "ja": "`javascript:` の URL やハンドラの文字列がそのまま書かれる。CSP が止めなければ XSS。4.34 から、束ねた `href` / `src` が `javascript:` の URL を持ったとき、またページの要素が `attr.on*:` を束ねているとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"javascript-url\"" }, { "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"attr-on\"" }],
-      "note": { "en": "4.0 chose not to refuse them in the core (2026-10-02); refusing is breaking. 5.0 agenda: `javascript:` URLs in `href:` / `src:` and `attr.on*:` are refused (decided 2026-11-28).", "ja": "4.0 は core で拒まないと決めた（2026-10-02）。拒むのは破壊的。5.0 の議題: `href:` / `src:` の `javascript:` の URL と `attr.on*:` を拒む（2026-11-28 に決定）。" }
+      "effect": { "en": "Since 5.0 the script-guard add-on, which the full entries install, refuses both: a `javascript:` URL is not written to `href` / `src` (reported once per binding as written, `[wcs/javascript-url]`), and `attr.on*:` fails the page's initialization (`[wcs/template-syntax]`, which the lint reports as an error). Up to 4.x both were written as they were: XSS, unless a CSP stops it; 4.34's v5-migration add-on said so (`[wcs/v5-migration]`), and the lint for `attr.on*:`.", "ja": "5.0 から、全部入りの入口が入れる script-guard の後付けがどちらも拒む: `href` / `src` に `javascript:` の URL は書かれず（書いた束縛ごとに 1 回報告 — `[wcs/javascript-url]`）、`attr.on*:` はページの初期化を失敗させる（`[wcs/template-syntax]`。lint も error で言う）。4.x まではどちらもそのまま書かれ、CSP が止めなければ XSS だった。4.34 の v5-migration の後付けがそう言い（`[wcs/v5-migration]`）、`attr.on*:` は lint も言った。" },
+      "note": { "en": "4.0 chose not to refuse them in the core (2026-10-02). Designed out by 5.0 (docs/v5-direction-2026-11.md §3.4 C, decided 2026-11-28) in an add-on, as the direction expected: a `/core` page without it still writes both. Not covered: a member a spread writes, a URL the page's own code writes, `action` / `formaction` / an `<object>`'s `data`.", "ja": "4.0 は core で拒まないと決めた（2026-10-02）。5.0 が後付けで設計から消した（docs/v5-direction-2026-11.md §3.4 の C、2026-11-28 の決定。見込みどおり後付けに置いた）。後付けの無い `/core` のページは今もどちらも書く。スプレッドが書くメンバー、ページ自身のコードが書く URL、`action` / `formaction` / `<object>` の `data` は対象外。" }
     },
     {
       "id": "user-content-in-markup",

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { bootstrapState, getBindingsReady, installFeatures, v5Migration } from "../src/index";
 import { hooks } from "../src/hooks";
 import { engines } from "../src/dom/mount";
-import { K_ATTR, K_PROP } from "../src/dom/view";
+import { K_PROP } from "../src/dom/view";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
@@ -322,7 +322,7 @@ describe("束ねる前のページ: 保存値の最初の同期", () => {
   });
 });
 
-describe("束ねる前のページ: trigger・handle・attr.on*", () => {
+describe("束ねる前のページ: trigger・handle（attr.on* は 5.0 で script-guard が拒むので、予告は無い）", () => {
   it("束ねた時点で真の trigger は、5.0 では要素が勝つと言う。偽・#init= 付きは言わない", async () => {
     const tag = storageLike();
     const told = await notices(() => page(
@@ -343,10 +343,13 @@ describe("束ねる前のページ: trigger・handle・attr.on*", () => {
     expect(told[0]).toContain(`stream is a handle`);
   });
 
-  it("attr.on*: は、ネイティブ要素でもカスタム要素でも、イベントの束縛に書くよう言う", async () => {
-    const told = await notices(() => page(`<button data-wcs="attr.onClick: code">x</button>`, { code: "alert(1)" }));
-    expect(kinds(told)).toEqual(["attr-on"]);
-    expect(told[0]).toContain("Bind the event: onclick: with a method of the state");
+  // 5.0's script-guard add-on refuses attr.on*: as the page is planned (script-guard.test.ts): the notice "attr-on" of
+  // 4.34 is gone. This page installs v5-migration alone, so the binding is written as on 4.x
+  it("attr.on*: は言わない（5.0 では script-guard の後付けが拒む）", async () => {
+    let root: ShadowRoot | null = null;
+    const told = await notices(async () => { ({ root } = await page(`<button data-wcs="attr.onClick: code">x</button>`, { code: "go()" })); });
+    expect(told).toEqual([]);
+    expect(root!.querySelector("button")!.getAttribute("onclick")).toBe("go()");
   });
 
   it("ほかの束縛（属性・イベントのトークン・コマンド・テキスト）と、宣言の無い要素・ネイティブ要素は見ない", async () => {
@@ -404,16 +407,10 @@ describe("束ねる前のページ: trigger・handle・attr.on*", () => {
     expect(told).toEqual([]);
   });
 
-  it("ルートでないエンジン（要素を持たない）と、ほかの段階では何もしない", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      hooks.element!({ element: null } as any, "mounting");
-      hooks.element!({ element: null } as any, "connected");
-      hooks.element!({ element: document.createElement("wcs-state") } as any, "disconnected");
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
-    }
+  // (4.34 looked for javascript: URLs when a root connected and after a drain that wrote one: gone with that notice)
+  it("ルートの段階も drain の終わりも聞かない", () => {
+    expect(hooks.element).toBeUndefined();
+    expect(hooks.drained).toBeUndefined();
   });
 
   it("束ねる所が渡すのが束縛の一覧でないとき（テキストの束縛、テンプレートの目印）は何もしない", () => {
@@ -430,11 +427,11 @@ describe("束ねる前のページ: trigger・handle・attr.on*", () => {
   // src/features/v5-migration.ts は dom/view.ts を import しない（分割ビルドの core が 1 チャンク増える）ので、
   // 束縛の種類の番号を自分で持つ。番号を変えるなら両方を変える
   it("束縛の種類の番号は dom/view.ts のものと同じ", () => {
-    expect([K_PROP, K_ATTR]).toEqual([1, 3]);
+    expect(K_PROP).toBe(1);
   });
 });
 
-describe("要素が書くもの: 数値の入力と javascript: の URL", () => {
+describe("要素が書くもの: 数値の入力（javascript: の URL は 5.0 で script-guard が書かないので、予告は無い）", () => {
   const type = (input: HTMLInputElement, value: string) => {
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
@@ -458,48 +455,15 @@ describe("要素が書くもの: 数値の入力と javascript: の URL", () => 
     expect(await notices(() => write((s) => { s.byCode = "7"; }))).toEqual([]);
   });
 
-  it("束ねた href / src が javascript: の URL を持つと、5.0 は拒むと言う（種でも、後からの書き込みでも）", async () => {
-    const seeded = await notices(() => page(`<a data-wcs="href: link">x</a>`, { link: "javascript:alert(1)" }));
-    expect(kinds(seeded)).toEqual(["javascript-url"]);
-    expect(seeded[0]).toContain(`got a javascript: URL ("javascript:alert(1)")`);
-    const { write } = await page(`<img data-wcs="attr.src: pic">`, { pic: "/a.png" });
-    const later = await notices(() => write((s) => { s.pic = " JavaScript:void(0)"; }));
-    expect(kinds(later)).toEqual(["javascript-url"]);
-  });
-
-  it("束ねていない javascript: のリンク、ふつうの URL、URL でない所への書き込みは言わない", async () => {
-    const { write } = await page(
-      `<a href="javascript:void(0)" data-wcs="textContent: label">x</a><area data-wcs="href: ok"><p data-wcs="textContent: note"></p>`,
-      { label: "open", ok: "/page", note: "" },
-    );
-    expect(await notices(() => write((s) => { s.note = "javascript:alert(1)"; }))).toEqual([]);
-    expect(await notices(() => write((s) => { s.ok = "/other"; }))).toEqual([]);
-    // 途中に javascript: を含むだけの URL は、javascript: の URL ではない
-    expect(await notices(() => write((s) => { s.ok = "/go?next=javascript:alert(1)"; s.note = "javascript:x"; }))).toEqual([]);
-  });
-
-  it("src だけが javascript: の URL でも、長い data-wcs は短くして言う", async () => {
-    const text = "attr.src: frameUrl; attr.alt: aVeryLongPathNameThatMakesTheBindingTextLongerThanSixty";
-    const told = await notices(() => page(
-      `<source href="/ok" data-wcs="${text}">`,
-      { frameUrl: "javascript:void(0)", aVeryLongPathNameThatMakesTheBindingTextLongerThanSixty: "" },
-    ));
-    expect(kinds(told)).toEqual(["javascript-url"]);
-    expect(told[0]).toContain(`<source data-wcs="${text.slice(0, 57)}...">`);
-    expect(told[0]).toContain(`got a javascript: URL ("javascript:void(0)")`);
-  });
-
-  it("要素を持たないエンジンの drain の後は何もしない", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const engine = { element: null } as any;
-      hooks.written!(engine, { path: "x" } as any, null, undefined, "javascript:x", true);
-      hooks.drained!(engine);
-      hooks.drained!(engine);
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
-    }
+  // 5.0's script-guard add-on does not write one (script-guard.test.ts): the notice "javascript-url" of 4.34 is gone.
+  // This page installs v5-migration alone, so the URL is written as on 4.x
+  it("束ねた href が javascript: の URL を持っても言わない（5.0 では script-guard の後付けが書かない）", async () => {
+    let root: ShadowRoot | null = null;
+    let write: ((fn: (s: any) => void) => Promise<void>) | null = null;
+    const seeded = await notices(async () => { ({ root, write } = await page(`<a data-wcs="href: link">x</a>`, { link: "javascript:void(0)" })); });
+    expect(seeded).toEqual([]);
+    expect(root!.querySelector("a")!.getAttribute("href")).toBe("javascript:void(0)");
+    expect(await notices(() => write!((s) => { s.link = " JavaScript:void(1)"; }))).toEqual([]);
   });
 });
 

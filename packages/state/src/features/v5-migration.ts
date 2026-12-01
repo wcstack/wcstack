@@ -12,8 +12,7 @@
  *
  * It imports hooks.ts only, as forms.ts does (see there): the parser or config.ts would make the split build
  * cut the core into more chunks (+490 B gzip and two requests, measured), for pages that never install this.
- * So it hears an element's bindings from the page walker (its specs), and where it has only the element — a form
- * that was sent, a link — it looks for the binding text in each of the element's attributes.
+ * So it hears an element's bindings from the page walker (its specs).
  */
 import { chain, hooks, type Feature } from "../hooks";
 // (nothing of it is used: see forms.ts — it keeps hooks.ts and this module in one chunk of the split build)
@@ -43,12 +42,6 @@ const show = (value: unknown): string => {
   return text.length > 40 ? `${text.slice(0, 37)}...` : text;
 };
 
-const tagOf = (el: Element, attr: Attr): string =>
-  `<${el.localName} ${attr.name}="${attr.value.length > 60 ? `${attr.value.slice(0, 57)}...` : attr.value}">`;
-
-/** The attribute of `el` whose text `pattern` finds (the binding attribute, whatever its name). */
-const bound = (el: Element, pattern: RegExp): Attr | undefined => [...el.attributes].find((attr) => pattern.test(attr.value));
-
 // ---------------------------------------------------------------- the failures of the bindings
 
 // (5.0 removed $behavior's sameValueGuard and enableDirectionalInitialSync: the state refuses them before this add-on
@@ -65,7 +58,6 @@ function failed(engine: Engine, _error: unknown, binding: Binding): void {
 
 // (dom/view.ts's kinds, repeated — importing that module would cut the split build's core into one more chunk: see forms.ts)
 const K_PROP = 1;
-const K_ATTR = 3;
 
 const registryOf = (el: Element): CustomElementRegistry | undefined =>
   ((el as any).customElementRegistry ?? globalThis.customElements) as CustomElementRegistry | undefined;
@@ -76,8 +68,8 @@ const names = (list: unknown): string[] =>
   Array.isArray(list) ? list.map((each) => String(each?.name)) : [];
 
 /** The binding as it is written: `value#init=element: cart` on `<wcs-storage>`. */
-const asWritten = (el: Element, spec: Spec, prefix = ""): string =>
-  `<${el.localName}>'s "${prefix}${spec.name}${spec.init === null ? "" : `#init=${spec.init}`}: ${spec.pattern!.path}"`;
+const asWritten = (el: Element, spec: Spec): string =>
+  `<${el.localName}>'s "${spec.name}${spec.init === null ? "" : `#init=${spec.init}`}: ${spec.pattern!.path}"`;
 
 /** The value a path holds now; undefined for one that cannot be read yet (a volume's that has not arrived, a getter that throws). */
 function valueAt(engine: Engine, pattern: Pattern): unknown {
@@ -175,13 +167,9 @@ function binding(engine: Engine, node: Node, source: Element | string | Spec[]):
   if (!Array.isArray(source)) return;
   const el = node as Element;
   let members: Spec[] | null = null;
+  // (4.34 also told an `attr.on*:` here: since 5.0 the script-guard add-on refuses it as the page is planned)
   for (const spec of source) {
-    if (spec.kind === K_ATTR && /^on[a-z]+$/i.test(spec.name)) {
-      const on = spec.name.toLowerCase();
-      tell("attr-on", on, `${asWritten(el, spec, "attr.")} writes a handler as a string. 5.0 refuses attr.on*: (script injection, where a user can reach the value). Bind the event: ${on}: with a method of the state.`);
-    } else if (spec.kind === K_PROP && spec.custom) {
-      (members ??= []).push(spec);
-    }
+    if (spec.kind === K_PROP && spec.custom) (members ??= []).push(spec);
   }
   if (members === null) return;
   const mine = members;
@@ -203,48 +191,17 @@ function typed(event: Event): void {
   typing = event.composedPath()[0] as Element;
 }
 
-// (leading spaces: the URL parser drops them, so `" javascript:…"` runs as one)
-const JAVASCRIPT_URL = /^\s*javascript:/i;
-/** Roots a `javascript:` URL was written to the state of: looked at when their drain ends. */
-const suspect = new WeakSet<Engine>();
-
-function written(engine: Engine, p: Pattern, _row: StateRow | null, old: unknown, value: unknown, _direct: boolean, element?: boolean): void {
+function written(_engine: Engine, p: Pattern, _row: StateRow | null, old: unknown, value: unknown, _direct: boolean, element?: boolean): void {
   // (a setter's write lands without its values: a path that is a getter and a setter is not told — see storageValue)
   if (element && value === null && old != null) missingKey(p, old);
   if (typeof value !== "string") return;
-  if (JAVASCRIPT_URL.test(value)) suspect.add(engine);
   if (element && typeof old === "number" && (typing as HTMLInputElement | null)?.type === "number" && (typing as HTMLInputElement).value === value) {
     tell("number-input", p.path, `"${p.path}" held the number ${old}, and <input type="number"> wrote the string ${show(value)}. In 5.0 a two-way value: on a number input writes a number (null when it is empty). For both: valueAsNumber: ${p.path}.`);
   }
 }
 
-const BOUND_URL = /(?:^|;)\s*(?:attr\.)?(?:href|src)\s*[#:|]/i;
-
-// (the selector engine finds the few candidates; a page's ordinary links are never read here)
-const URL_CANDIDATES = '[href*="javascript:" i],[src*="javascript:" i]';
-
-/** A bound `href` / `src` that holds a `javascript:` URL. */
-function javascriptUrls(engine: Engine): void {
-  const state = engine.element as Element | null;
-  if (!state) return;
-  for (const el of (state.getRootNode() as ParentNode).querySelectorAll(URL_CANDIDATES)) {
-    const url = [el.getAttribute("href"), el.getAttribute("src")].find((each) => each !== null && JAVASCRIPT_URL.test(each));
-    const attr = url == null ? undefined : bound(el, BOUND_URL);
-    if (attr === undefined) continue;
-    tell("javascript-url", el.localName, `${tagOf(el, attr)} got a javascript: URL (${show(url)}). 5.0 refuses one in href / src (script injection, where a user can reach the value). Bind the event (onclick:), or give a real URL.`);
-  }
-}
-
-function drained(engine: Engine): void {
-  if (!suspect.has(engine)) return;
-  suspect.delete(engine);
-  javascriptUrls(engine);
-}
-
-/** The URLs the state starts with (no write tells of them). */
-function connected(engine: Engine, phase: string): void {
-  if (phase === "connected") javascriptUrls(engine);
-}
+// (4.34 also told a bound `href` / `src` that got a `javascript:` URL: since 5.0 the script-guard add-on does not write
+// one, and reports it)
 
 export const v5Migration: Feature = {
   name: "v5-migration",
@@ -252,9 +209,7 @@ export const v5Migration: Feature = {
   install(): void {
     hooks.failed = chain(hooks.failed, failed);
     hooks.ssrMark = chain(hooks.ssrMark, binding);
-    hooks.element = chain(hooks.element, connected);
     hooks.written = chain(hooks.written, written);
-    hooks.drained = chain(hooks.drained, drained);
     // (a server render has no document to hear)
     globalThis.document?.addEventListener("input", typed, true);
     globalThis.document?.addEventListener("change", typed, true);

@@ -114,7 +114,7 @@
 ## `javascript:` の URL を拒む
 
 - **4.x**: `href:` と `src:` は、パスが持つものをそのまま書く。利用者が決められる値から来た `javascript:` の URL は、CSP が止めなければスクリプトの注入になる。
-- **5.0**: 束縛は、`href` と `src` に `javascript:` の URL を書かない（プロパティでも `attr.` でも）。拒んだことは報告する。
+- **5.0**: 束縛は、`href` と `src` に `javascript:` の URL を書かない —— プロパティでも、`attr.` でも、その名前のカスタム要素の入力でも。ブラウザの URL の読み方で読む（大文字小文字、先頭の空白と制御文字、途中のタブと改行）。値は `undefined` と同じに扱い（プロパティは要素の持つ値を残し、`attr.` は属性を外す）、拒んだことを書いた束縛ごとに 1 回報告する（`reportError()` に `[wcs/javascript-url]`）。全部入りの入口が入れる後付け `script-guard` の仕事で、`/core` のページは `@wcstack/state/features/script-guard` を入れる。入れなければ 4.x のとおり書く。
 - **知らせ**: 束ねた `href` / `src` がそれを持ったとき、`[wcs/v5-migration]`。
 - **どちらでも動く形**: イベントを束ねる（`onclick:` に state のメソッド）。または本物の URL を渡す。
 
@@ -122,8 +122,8 @@
 ## `attr.on*:` を拒む
 
 - **4.x**: `attr.onclick: code` はハンドラを文字列で書き、ブラウザがそれをコードとして実行する。
-- **5.0**: `attr.on*:` は、ページを束ねるときに拒まれる。
-- **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`。lint はすべてを報告する（`wcs/v5-migration`）。
+- **5.0**: `attr.on*:` は、束縛を計画するときに拒まれる。ページの初期化が失敗する（`[wcs/template-syntax]`）。`for:` / `if:` の中でも同じ。同じ後付け `script-guard` の仕事。
+- **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`。lint はすべてを報告する（`wcs/v5-migration`。5.0 の lint は `wcs/template-syntax` の error）。
 - **どちらでも動く形**: `onclick:` に state のメソッド。
 
 <a id="handle-as-value"></a>

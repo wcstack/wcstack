@@ -10,6 +10,7 @@
 - `wcs/path-readonly`: `$behavior: { enableDirectionalInitialSync: false }` のページを読み分けない（出力は束ねた時点で書かれる、と常に判定する）。
 - `$behavior` の型（preamble）は manifest から作るので、5.0 の state を同梱すると `enableMustache` だけになる。
 - `wcs/v5-migration` は、リテラルのパスに `*` を含む `$postUpdate` を言わなくなった（5.0 は `*` をすべての行にした）。
+- `attr.on*:`（文字列で書いたハンドラ）は `wcs/template-syntax` の error になった。5.0 の state は束縛を計画するときに拒み、ページの初期化が失敗する（全部入りの入口が入れる script-guard の後付け）。4.34 の `wcs/v5-migration`（info）はこれを言わなくなった。判定は今までどおり、`attr.` の後が `on` と文字だけの名前。
 - `wcs/getter-untracked-read` の一覧の形が、一覧を渡した `Object.groupBy` / `Map.groupBy` / `Array.from` と、行のイテレータのメソッド（`this.list.values().filter(…)`・`Iterator.from(this.list)`。ES2024・ES2025）も読む。行の項目で分ける・合計する getter が、行の項目の書き込みで古いまま黙っていた（docs/es20xx-adoption-study.md §2.2）。
 - `onsubmit:` が既定で送信を止める（5.0。`action` も `method` も無く、送ったボタンに `formaction` も `formmethod` も無いフォーム）: `wcs/submit-without-prevent`（error）を外した。5.0 では報告するものが残らない —— どれも無いフォームは実行時が止め、どれかを書いたフォームは送るためのもの。
 - 行は `id` でも突き合わされる（5.0）: `wcs/key-binding` の文面が、key は要らない理由に、どの行も重ならない `id` を持てばその `id` で突き合わされることを足し、`$listKeys` は別のフィールドで見分けるときのものと言う。

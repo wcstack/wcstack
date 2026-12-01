@@ -78,6 +78,10 @@
       "pattern.ts",
       "strategy/dirty.ts"
     ],
+    "script-guard": [
+      "hooks.ts",
+      "parser/raiseError.ts"
+    ],
     "ssr": [
       "config.ts",
       "dom/plan.ts",

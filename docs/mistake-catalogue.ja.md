@@ -70,8 +70,8 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 
 | 作者に知らせるもの | 項目 |
 |---|---|
-| 設計（書けない、または害が無い） | 32 |
-| 実行時 | 121 |
+| 設計（書けない、または害が無い） | 33 |
+| 実行時 | 120 |
 | lint だけ — 条件付きの沈黙 | 38 |
 | 文書だけ — 沈黙 | 70 |
 | 数えない lint の code | 20 |
@@ -211,7 +211,6 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 失敗・中断した `<wcs-upload>` を、ファイルを代入し直さずに `trigger` をもう一度書いて送り直す。 | code なし: アップロードは fetch の `body` と同じく `files` を使い切る。終わると `files` は `null` で（双方向の束縛はそのパスも空にする）、送り直しは何も送らない。要素が `[wcs/command-not-ready]` で 1 回警告する。 | — |
 | `<wcs-guard-handler>` を `<wcs-route>` の外に置く、または `type="module"` の無いスクリプトを付ける。 | code なし: router が `console.error`（`[wcs/guard-handler-ignored]`）で知らせる。ルートの外のものは何も守らない — 同じ階層でルートの後に置いたものは、以前と同じくそのルートを守り続ける。module のスクリプトが無いと guard は動かせず、ルートへのナビゲーションはすべて `guard` のパスへリダイレクトする（4.7 から。以前はルートを開けた）。 lint の規則はまだ無い。どちらの形もマークアップに見える。 | — |
 | `<wcs-storage type>` を打ち間違える（`type="sesion"`）。 | code なし: `session` ちょうど以外は `local` になり、セッション向けのデータがディスクに残る。要素は値ごとに 1 回 `[wcs/storage-type-invalid]` で警告する。 lint の規則はまだ無い。値はマークアップにある。 | — |
-| 利用者が決められる文字列を `href:`・`src:`・`attr.href:`・`attr.on*:` に束ねる。 | code なし: `javascript:` の URL やハンドラの文字列がそのまま書かれる。CSP が止めなければ XSS。4.34 から、束ねた `href` / `src` が `javascript:` の URL を持ったとき、またページの要素が `attr.on*:` を束ねているとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。 4.0 は core で拒まないと決めた（2026-10-02）。拒むのは破壊的。5.0 の議題: `href:` / `src:` の `javascript:` の URL と `attr.on*:` を拒む（2026-11-28 に決定）。 | `wcs/v5-migration` (info) |
 | `<base href>` も `basename` も無いページで router を読み込む。 | 同じ code: `/products/3` へのディープリンクか再読み込みで、router は `/products/3` を basename にし、根のルートを表示して、リンクをその下で解決する。導いた basename を添えて `[wcs/base-href-missing]` で警告する。 5.0 の議題: basename を導かない。導出に頼るサブフォルダのアプリが変わる。 | `wcs/base-href-missing` (warning) |
 | 配列でない値に `for:` を付ける。 | code なし: 配列以外は空の一覧として描かれる。4.11 から diagnostics の後付けが一覧のパスごとに 1 回警告する（`null` と `undefined` は意図して何も描かない）: 最初の値と後の値 — ただし行の中の一覧が `null` から配列でない値に変わるものは、どのフックも見ない（core にフックの呼び出しが 1 つあれば見える）。継ぎ目アプリ homeroom は lint の見ない `createStateAsync` から数を書いた。 | `wcs/path-type-mismatch` (error), `wcs/binding-type-expectation` (error) |
 | 入れ子のルートを持つレイアウトのテンプレートに、既定の `<slot>` が無い。 | 同じ code: router が `[wcs/layout-slot-missing]` で警告する。lint の見ない `src=` のレイアウトと、テンプレートに無い `slot=` も調べる。 | `wcs/layout-slot-missing` (warning) |
@@ -328,6 +327,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | どの値にも `input` イベントが出ると当てにする: `change` だけ出す自動入力（一部のパスワード管理）、ブラウザや拡張機能がイベントなしで入れる値。 | 4.23 から `forms` の後付けが、state が最後に見た値と違う値を持つ欄を state に知らせる — `change` のときと、フォームの `submit` のハンドラが走る前（そのフォームの欄ごと）。4.22 までは state に届かなかった: 欄には値が見え、申込はそれなしで送られた。 継ぎ目アプリ ekiden-entry が見つけた（docs/seam-apps.ja.md）。 イベントなしで入った値が分かるのは送信のときで、それより前ではない: `submit` のハンドラから送る。スクリプトがイベントなしでチェックした checkbox と radio は見えない。 |
 | サインアウトで `<wcs-sse>`（や `<wcs-ws>`）の `url` を消し — 誰もサインインしていなければ `null` を返す getter — 接続が終わると思う。 | 4.25 までは、README のとおり、消した `url` はストリームを開いたままにした: サインアウトしたタブは、前の利用者のイベントを受け取り続けた。4.26 から、`url` を消すと接続を閉じる。`manual` の要素も。 継ぎ目アプリ lending-desk が見つけた（docs/seam-apps.ja.md）。 4.25 以前に固定したページは `close()` も呼ぶ。 |
 | `<form>` の `onsubmit:` を `#prevent` なしで束ね、ハンドラも `preventDefault` を呼ばない。 | 5.0 から、`onsubmit:` は、送り先も送り方も書いていないフォーム（フォームに `action` / `method` が無く、ボタンに `formaction` / `formmethod` が無い）をブラウザに送らせない。4.x までは、ハンドラが走った後、ブラウザがフォームを送った。ページが読み直されるか、router があれば GET が欄 — パスワードも — を URL と履歴に載せた。4.34 の v5-migration の後付けがそう言い（`[wcs/v5-migration]`）、lint は error で報告した（`wcs/submit-without-prevent`）。 5.0 が既定で消した（docs/v5-direction-2026-11.md §8.6、2026-11-28 の決定）。どちらかを書いたフォームは送るためのものなので、lint の規則には報告するものが残らず、外れた。state がフォームを束ねる前の送信は、forms の後付けが止めておく。継ぎ目アプリ router-auth が見つけた。lint の指摘は 4.21 から error だった: 4.20 までの warning は、継ぎ目アプリ ledger-repair の保守担当から `--errors-only` に隠れた。 |
+| 利用者が決められる文字列を `href:`・`src:`・`attr.href:`・`attr.on*:` に束ねる。 | 5.0 から、全部入りの入口が入れる script-guard の後付けがどちらも拒む: `href` / `src` に `javascript:` の URL は書かれず（書いた束縛ごとに 1 回報告 — `[wcs/javascript-url]`）、`attr.on*:` はページの初期化を失敗させる（`[wcs/template-syntax]`。lint も error で言う）。4.x まではどちらもそのまま書かれ、CSP が止めなければ XSS だった。4.34 の v5-migration の後付けがそう言い（`[wcs/v5-migration]`）、`attr.on*:` は lint も言った。 4.0 は core で拒まないと決めた（2026-10-02）。5.0 が後付けで設計から消した（docs/v5-direction-2026-11.md §3.4 の C、2026-11-28 の決定。見込みどおり後付けに置いた）。後付けの無い `/core` のページは今もどちらも書く。スプレッドが書くメンバー、ページ自身のコードが書く URL、`action` / `formaction` / `<object>` の `data` は対象外。 |
 | `<base href="/">` を持つ SPA にスキップリンク（`href="#main"`）を書く。 | 4.9 までは base に対して解決され、ホームのルートへ移った。4.10 から router は素のフラグメントへのリンクを今のページに留め、指す要素へフォーカスを移す。 |
 | `<wcs-route>`（や `<wcs-guard-handler>`）を、別のルートの後の要素や `<wcs-layout>` の中に置く。または、守るルートの入れ子のルートの後にガードを置く。 | 4.3 から、ルートの親とガードの守るルートは、それを中に持つ `<wcs-route>`。以前は最後に解析したルートで、ルートは前のルートの下のパスになるか、絶対パスなら throw し（`is absolute but has a parent route`）、ガードは子のルートを守って自分のルートは開いていた。 |
 | 1 つの文書で、1 つの状態のモジュールを複数の `<wcs-state src>` で指す: DCC やコンポーネントのインスタンス、htmx や Turbo が body を入れ替えたページ。 | 4.20 から、それぞれがモジュールを評価し直したものを受け取る（2 つ目からは別の断片を付けて import する）。4.19 までは、モジュールの `export default` を共有してそこへ書き込んだので、次のインスタンスや次のページは 1 つ目が書いた値で始まった — 2 つ目のイベントの予約フォームに 1 つ目のイベントの枚数が出た。 継ぎ目アプリ community-hall が見つけた（docs/seam-apps.ja.md）。 |

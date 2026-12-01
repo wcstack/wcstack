@@ -394,7 +394,7 @@ export default {
 
 - **Bind user text with `textContent:`, `{{ }}` or a comment binding.** A value a binding writes is never read as a binding: `{{ }}` or `data-wcs` inside a value stays literal.
 - **`innerHTML:` / `html:` only with HTML you sanitized** — install a sanitizing Trusted Types policy (`docs/csp.md` §7).
-- **`href:`, `src:` and `attr.href:` accept `javascript:` URLs, and `attr.on*:` accepts handler strings.** state rejects neither: validate the value, and use a CSP whose `script-src` has no `'unsafe-inline'`.
+- **`href:` / `src:` do not write a `javascript:` URL, and `attr.on*:` is refused** — since 5.0 (not released yet), in this bundle and the full entries (the `script-guard` add-on): the URL is not written and is reported (`[wcs/javascript-url]`), and an `attr.on*:` binding fails the page's initialization. Bind the event instead (`onclick:` with a method of the state). Up to 4.x both were written as they were. Other URLs are not checked: validate the value, and use a CSP whose `script-src` has no `'unsafe-inline'`.
 - **Never put user content into the page's markup** — a server template that is not wcstack SSR, or HTML your code inserts. The page walk reads every `{{ … }}`, `data-wcs` attribute and comment binding (`<!--@@: x-->`) in the markup as a binding (client-side template injection), and `$behavior.enableMustache: false` does not stop comment bindings. Since 4.3, an element marked `data-wcs-ignore` is not walked, with everything in it — mark the element a server template fills with user content. Better still, deliver such content as state data — a `<script type="application/json">` read with `state="id"`, a `src=` module, `fetch` — and bind it with `textContent:`.
 
 ---
