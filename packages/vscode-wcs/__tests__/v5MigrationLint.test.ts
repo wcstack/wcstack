@@ -3,7 +3,7 @@
  * 読めるものだけを言う（著者の決定 2026-11-29 — docs/v4-direction-2026-10.md §5.31、手引きは docs/migration-v5.md）。
  * 走らせないと分からないものは、@wcstack/state の v5-migration の後付けが同じ code で実行時に言う。
  *
- *   1. リテラルの `*` を含む `$postUpdate`
+ *   1. （4.34 はリテラルの `*` を含む `$postUpdate` を言った。5.0 は `*` をすべての行にしたので言わない）
  *   2. `<wcs-storage>` の `key`（属性と、`key:` の束縛）
  *   3. `attr.on*:`
  *   4. 要素のほかの入力より前に書いた `trigger:`
@@ -26,41 +26,13 @@ ${state}
 </script></wcs-state>
 ${body}`;
 
-describe('1. リテラルの * を含む $postUpdate', () => {
-  it('行のつもりの * を、引数の位置で info にする。1 行だけ・すべての行の書き方を言う', () => {
-    const html = statePage(`  rows: [],
-  touch() { this.$postUpdate("rows.*.label"); },`);
-    const found = v5(html);
-    expect(found.map((d) => [textOf(html, d), d.severity])).toEqual([['"rows.*.label"', 'info']]);
-    expect(found[0].message).toContain('$postUpdate("rows.*.label"): in 4.x the * is the caller\'s row');
-    expect(found[0].message).toContain('name the list ($postUpdate("rows"))');
-    expect(found[0].message).toContain('(docs/migration-v5.md#post-update-wildcard)');
-  });
-
-  it('置換の無いテンプレートリテラルと ?. 経由、入れ子の * も読む', () => {
-    const html = statePage(`  grid: [],
-  a() { this?.$postUpdate(\`grid.*.cells.*.text\`); },
-  b(state) { state.$postUpdate('grid.*.text', 1); },`);
-    expect(v5(html).map((d) => textOf(html, d))).toEqual(['`grid.*.cells.*.text`', "'grid.*.text'"]);
-    expect(v5(html)[0].message).toContain('$postUpdate("grid")');
-  });
-
-  it('* の無いパス、リテラルでないパス、置換のあるテンプレート、* で始まるパス、コメントの中の呼び出しは言わない', () => {
-    const html = statePage(`  rows: [],
-  a() { this.$postUpdate("rows"); },
-  b(path) { this.$postUpdate(path); },
-  c(i) { this.$postUpdate(\`rows.\${i}.label\`); },
-  d() { this.$postUpdate("*.label"); },
-  e() { this.$postUpdate(); },
-  // this.$postUpdate("rows.*.label");`);
+// 5.0 makes a `*` in $postUpdate every row (state's engine.ts): what 4.34 announced here is the behavior now
+describe('1. リテラルの * を含む $postUpdate（5.0 ではすべての行なので言わない）', () => {
+  it('行のつもりの * も、入れ子の * も、info にしない', () => {
+    const html = statePage(`  rows: [], grid: [],
+  touch() { this.$postUpdate("rows.*.label"); },
+  a() { this?.$postUpdate('grid.*.cells.*.text'); },`);
     expect(v5(html)).toEqual([]);
-  });
-
-  it('日本語の文面', () => {
-    const html = statePage(`  rows: [],
-  touch() { this.$postUpdate("rows.*.label"); },`);
-    expect(v5(html, 'ja')[0].message).toContain('5.0 ではすべての行になります');
-    expect(v5(html, 'ja')[0].message).toContain('（docs/migration-v5.ja.md#post-update-wildcard）');
   });
 });
 

@@ -27,7 +27,7 @@ const NAMES = `
   rootBindings rootLists childList rootValue dirtyLists scheduled frames depthNow slotCount readonlyDepth
   dependents dependentSet addDependent crossSources underGetter indexWatchers
   eqSubs eqIndexWatchers eqIndexKeys rootEqSubs subscribeEq rekeyEqUnder rekeyEqIndex syncListsUnder
-  rowRemoved indexChanged invalidate onWrite onIndexChange resetRow forSubtree forAllRows forRowsUnder
+  rowRemoved indexChanged itemChanged invalidate onWrite onIndexChange resetRow forSubtree forAllRows forRowsUnder
   onPatternCreated registerAccessors emitCommand fireEventToken indexesOf forMatches drainFn
   subscribers elementValue writeBack typeName removeNodes viewOf isUnder rowViews queued applying
   nodePaths scratch lazy specs slots bound cleanups
@@ -42,7 +42,7 @@ const NAMES = `
   componentScope ssrMark adopt adoptScope nativeCommand declared tags mustache delegates delegateTo load noticed unfile epoch failAt trySync
   index component exports bindings arr sources drain register setAll fragment controller connected disconnected prop registered fold
   activate deactivate startAll abortAll stopAll consume watch stream hit expr pos started level headAt dispatch fail invoke
-  head lead tail touched sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip
+  head lead tail touched posted sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip
   literals watchIndex root lenient built rerun pinned dead markup loose sweep prune reads dropDependent unlink relative
 `.trim().split(/\s+/);
 

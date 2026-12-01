@@ -88,36 +88,17 @@ describe("一覧の取り直し: 同じ id の別のオブジェクト（5.0 で
   });
 });
 
-describe("$postUpdate の *（post-update-wildcard）", () => {
-  it("* を含むパスで呼ぶと、今の行だけ・すべての行の書き方を言う", async () => {
-    const { write } = await page(`<template data-wcs="for: grid"><i data-wcs="textContent: .text"></i></template>`, {
-      grid: [{ text: "a" }],
-      touch() { this.$postUpdate("grid.*.text"); },
-      deep() { this.$postUpdate("grid.*.cells.*.text"); },
-      whole() { this.$postUpdate("grid"); },
+// 5.0 makes a `*` in $postUpdate every row (engine.ts — post-update-wildcard.test.ts): the notice
+// "post-update-wildcard" of 4.34 is gone with it
+describe("$postUpdate の *（5.0 ではすべての行なので、予告 post-update-wildcard は無い）", () => {
+  it("* を含むパスで呼んでも何も言わず、すべての行を描き直す", async () => {
+    const { root, write } = await page(`<template data-wcs="for: grid"><i data-wcs="textContent: .text"></i></template>`, {
+      grid: [{ text: "a" }, { text: "b" }],
+      touch() { for (const row of this.grid) row.text += "!"; this.$postUpdate("grid.*.text"); },
     });
     const told = await notices(() => write((s) => { s.touch(); }));
-    expect(kinds(told)).toEqual(["post-update-wildcard"]);
-    expect(told[0]).toContain(`$postUpdate("grid.*.text")`);
-    expect(told[0]).toContain(`$postUpdate("grid." + index + ".text")`);
-    expect(told[0]).toContain(`For every row in both: $postUpdate("grid").`);
-    expect(await notices(() => write((s) => { s.touch(); }))).toEqual([]);
-    expect(await notices(() => write((s) => { s.whole(); }))).toEqual([]);
-    const nested = await notices(() => write((s) => { try { s.deep(); } catch { /* cells is not there */ } }));
-    expect(nested[0]).toContain(`$postUpdate("grid." + index + ".cells.*.text")`);
-  });
-
-  it("文字列でないパスと * で始まるパスは、今までどおり core が言う（予告は出さない）", async () => {
-    const { write } = await page(`<p></p>`, {
-      n: 1,
-      bad(path: any) { this.$postUpdate(path); },
-    });
-    const told = await notices(() => write((s) => {
-      for (const path of [123, "*.n"]) {
-        try { s.bad(path); } catch { /* whatever the core does with it, it does as before */ }
-      }
-    }));
     expect(told).toEqual([]);
+    expect([...root.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["a!", "b!"]);
   });
 });
 
@@ -411,17 +392,6 @@ describe("束ねる前のページ: trigger・handle・attr.on*", () => {
       } catch { /* a row path outside a row fails as before */ }
     });
     expect(told).toEqual([]);
-  });
-
-  it("同じエンジンが state をもう一度受け取っても、$postUpdate を包むのは 1 回", () => {
-    const calls: string[] = [];
-    const engine = { api: { $postUpdate: (path: string) => { calls.push(path); } } } as any;
-    hooks.declare!(engine, {});
-    const once = engine.api.$postUpdate;
-    hooks.declare!(engine, {});
-    expect(engine.api.$postUpdate).toBe(once);
-    engine.api.$postUpdate("plain");
-    expect(calls).toEqual(["plain"]);
   });
 
   it("書き損じた data-wcs は、後付けでは落とさない（ページは今までどおり束縛で失敗する）", async () => {

@@ -49,29 +49,6 @@ const tagOf = (el: Element, attr: Attr): string =>
 /** The attribute of `el` whose text `pattern` finds (the binding attribute, whatever its name). */
 const bound = (el: Element, pattern: RegExp): Attr | undefined => [...el.attributes].find((attr) => pattern.test(attr.value));
 
-// ---------------------------------------------------------------- $postUpdate with a wildcard
-
-const wrapped = new WeakSet<Engine>();
-
-/** `$postUpdate("rows.*.x")`: the `*` is the caller's row in 4.x (no row at all outside one), every row in 5.0. */
-function watchPostUpdate(engine: Engine): void {
-  if (wrapped.has(engine)) return;
-  wrapped.add(engine);
-  const api = (engine as any).api as Record<string, (path: string) => void>;
-  const post = api.$postUpdate;
-  api.$postUpdate = (path: string) => {
-    // (a path that is no string, or starts with the *: the core says what is wrong with it)
-    const segments = typeof path === "string" ? path.split(".") : [];
-    const at = segments.indexOf("*");
-    if (at > 0) {
-      const list = segments.slice(0, at).join(".");
-      const rest = segments.slice(at + 1).map((segment) => `.${segment}`).join("");
-      tell("post-update-wildcard", path, `$postUpdate("${path}"): in 4.x the * is the caller's row (outside a row, nothing is updated); in 5.0 it is every row. For one row in both: $postUpdate("${list}." + index + "${rest}"). For every row in both: $postUpdate("${list}").`);
-    }
-    post(path);
-  };
-}
-
 // ---------------------------------------------------------------- the failures of the bindings
 
 // (5.0 removed $behavior's sameValueGuard and enableDirectionalInitialSync: the state refuses them before this add-on
@@ -273,7 +250,6 @@ export const v5Migration: Feature = {
   name: "v5-migration",
   hooks,
   install(): void {
-    hooks.declare = chain(hooks.declare, watchPostUpdate);
     hooks.failed = chain(hooks.failed, failed);
     hooks.ssrMark = chain(hooks.ssrMark, binding);
     hooks.element = chain(hooks.element, connected);

@@ -309,21 +309,25 @@ export class Engine implements ReconcileHooks {
       const v = typeof fn === "function" ? this.callAt(fn as (cur: unknown, ...i: number[]) => unknown, row, [this.readUntracked(p, row), ...indexes]) : fn;
       if (v !== undefined) this.write(p, row, v);
     },
+    // 5.0: a `*` written in the path is every row — an index, that row (`rows.3.cells.*.text`) — and a path relative to
+    // the row keeps the caller's row on its own levels (`.label`, `.cells.*.text`). Decided 2026-11-28
+    // (docs/v5-direction-2026-11.md §8.5); 4.x took the caller's row for a `*` too, and outside a row none
     $postUpdate: (path: string) => {
-      this.resolve(unbound(path), this.ctx);
-      const p = this.rp!;
-      const row = this.rr;
-      // changed in place: an element is what its array holds now
-      if (p.last === WILDCARD && row !== null) {
-        row.item = row.list.arr![row.index];
-        twice.delete(row.list.arr!);
-        this.strategy.resetRow(row);
+      const ctx = this.ctx;
+      if (!unbound(path).includes("*")) {
+        this.resolve(path, ctx);
+        return this.posted(this.rp!, this.rr);
       }
-      this.touched(p, row);
-      if (row !== null) this.mirror(row, p, undefined, row.item, false);
-      // the value before is not known: the `$eq` / `$eqIndex` occurrences under every key change
-      if (p.depth === 0) this.rekeyEqUnder(p, undefined, undefined, true);
-      this.landed(p, row, undefined, undefined, false);
+      const { pattern, indexes } = parsePath(expandPath(path, ctx?.list.pattern));
+      const p = this.pattern(pattern, true);
+      // the index of each level, -1 or none for every row; a relative path's own levels are the caller's row's
+      // (`indexes` is a new array: parsePath keeps only the paths without an index)
+      const idx = indexes ?? [];
+      if (path.charCodeAt(0) === 46 /* . */) this.indexesOf(ctx).forEach((i, k) => (idx[k] = i));
+      // the rows there are (a list nothing reads has none to show it)
+      this.forAllRows(p.lists[p.depth]!, (row) => {
+        if (!idx.some((i, k) => i >= 0 && rowAt(row, k + 1)!.index !== i)) this.posted(p, row);
+      });
     },
   };
 
@@ -957,6 +961,21 @@ export class Engine implements ReconcileHooks {
     };
     if (l.pattern.getter !== null) up(l.pattern);
     else down(l.arr!, l.pattern.dependents);
+  }
+
+  /** `$postUpdate` at (p, row): what is there changed in place, and it lands as a write without its values. */
+  private posted(p: Pattern, row: StateRow | null): void {
+    // changed in place: an element is what its array holds now
+    if (p.last === WILDCARD && row !== null) {
+      row.item = row.list.arr![row.index];
+      twice.delete(row.list.arr!);
+      this.strategy.resetRow(row);
+    }
+    this.touched(p, row);
+    if (row !== null) this.mirror(row, p, undefined, row.item, false);
+    // the value before is not known: the `$eq` / `$eqIndex` occurrences under every key change
+    if (p.depth === 0) this.rekeyEqUnder(p, undefined, undefined, true);
+    this.landed(p, row, undefined, undefined, false);
   }
 
   /**
