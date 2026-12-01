@@ -474,6 +474,27 @@ describe('wcs-guard-handler', () => {
     expect(typeof route.guardHandler).toBe('function');
   });
 
+  // the data: URL fallback (where the Blob URL import fails, as here in happy-dom) turned the bytes into a string by
+  // spreading them all into one call: past the engine's argument limit it threw a RangeError (docs/es20xx-adoption-study.md §2.4)
+  it('大きなガードスクリプト（1 MB を超える）も data: URL の経路で読み込めること（引数の上限で RangeError にならない）', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const notifyMock = vi.fn();
+    const route: Partial<IRoute> = { notifyGuardHandlerLoadFailed: notifyMock };
+    const script = document.createElement('script');
+    script.setAttribute('type', 'module');
+    // multibyte text too: the bytes, not the characters, are what is encoded
+    script.text = `// ${'あx'.repeat(400_000)}\nexport default function() { return "loaded"; }`;
+
+    loadGuardHandler(script, route as IRoute);
+
+    await vi.waitFor(() => {
+      expect(typeof (route as any).guardHandler === 'function' || notifyMock.mock.calls.length > 0).toBe(true);
+    });
+    expect(notifyMock).not.toHaveBeenCalled();
+    expect((route as any).guardHandler()).toBe('loaded');
+    errorSpy.mockRestore();
+  });
+
   it('uuid が未設定の partial route mock でも loadGuardHandler が動作すること', async () => {
     // partial mock では uuid undefined だが、フォールバックの空文字列で動作する
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

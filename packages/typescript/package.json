@@ -53,6 +53,9 @@
     "url": "https://github.com/wcstack/wcstack/issues"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "peerDependencies": {
     "@volar/language-core": "~2.4.0",
     "@volar/typescript": "~2.4.0",

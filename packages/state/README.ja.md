@@ -533,6 +533,26 @@ this.items.sort((a, b) => a.id - b.id);
 要素 1 つへの書き込み（`this["items.0"] = obj`）もパスへの代入です: その位置の値を置き換え、その位置の
 行が新しい値を表示します。行を値ごと動かすには、新しい配列を代入してください —— [`$resolve`](#resolve--明示的なインデックスでのアクセス) を参照。
 
+### Set と Map
+
+state の `Set` と `Map` も同じルールです。`add`・`delete`・`clear` と Map の `set` はその場で書き換えるので、そのキーに束ねたものも、それを読む getter も更新されず、何も言いません（`@wcstack/lint` は `wcs/collection-mutation` で報告します）。新しいものを代入してください：
+
+```javascript
+// ✅ 新しい Set / Map をパスに代入 — どのブラウザでも動く
+this.selected = new Set([...this.selected, id]);                       // 追加
+this.selected = new Set([...this.selected].filter((x) => x !== id));   // 削除
+this.byId = new Map([...this.byId, [key, value]]);                     // set
+
+// ✅ ES2025 の Set のメソッドは新しい Set を返す（Chrome 122+・Firefox 127+・Safari 17+）
+this.selected = this.selected.union(new Set([id]));                    // 追加
+this.selected = this.selected.difference(new Set([id]));               // 削除
+this.selected = this.selected.symmetricDifference(new Set([id]));      // 切り替え
+
+// ❌ その場での変更 — パスへの代入なし、変更は検知されない
+this.selected.add(id);
+this.byId.set(key, value);
+```
+
 ## バインディング構文
 
 ### `data-wcs` 属性

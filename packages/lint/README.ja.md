@@ -21,6 +21,8 @@ npm i -D @wcstack/lint
 npx wcs-validate --errors-only src/**/*.html
 ```
 
+5.0（未リリース）から、パッケージは Node 22 以降を宣言します（`engines`）。
+
 4.20 から、シェルが展開しなかったパターンは CLI が自分で展開します: 在るファイルを名指さず、`*`・`**`・`?`・`[…]`・`{a,b}` を持つ引数をファイルに当てます。当て方はシェルと同じで、`*` は 1 つのディレクトリの中だけ・`.` で始まる名前には当たらず、`**` はディレクトリをまたぎますが `node_modules` と `.` で始まるディレクトリには入りません。cmd.exe と PowerShell はパターンをそのまま渡し、npm は Windows ではパッケージの scripts を cmd.exe で走らせるので、4.19 までは npm script の `wcs-validate templates/*.html` がそこで `cannot read templates/*.html` で失敗していました。何にも当たらないパターンは error です（`no file matches <パターン>`、exit code `2`）。どのシェルでも CLI に展開させるには、パターンを引用符で囲んでください（`"src/**/*.html"`）: `globstar` の無い POSIX シェルは `**` を `*` と読みます。
 
 `.manifest.json` で終わるファイルは sidecar manifest として、それ以外は `data-wcs` バインディングを含む HTML として検査されます。ただし framework のコンポーネントと script のファイル（`.js`・`.ts`・`.jsx`・`.tsx`・`.vue`・`.svelte`）は読みません（4.6 から。以前は HTML として読み、問題なしと報告していました）。
@@ -218,7 +220,7 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 4.31 から。外部の評価 — wcstack 4.28.0 でビルドなしの確定申告の下書きツールを 25 日で作る Advent Calendar の連載の記録から:
 
 - **`stateSchema` を足しても検査は弱くなりません。** schema が何も言わない所 — 行に型の無い一覧（`items: {}`。空で始まる一覧に `wcs-schema` が書くもの）・`null` の型の値・`any` — のパスは、schema が無いときと同じに検査します（`wcs/binding-path-missing`、warning）。そうした一覧の下の綴り違い `.deductio` は、schema が無いと知らされ、足すと通っていました。`wcs-schema emit` も、そうした一覧を名指すようになりました。
-- **`wcs/getter-untracked-read` は一覧の行も読みます。** getter が `this.incomes` を読み、行のオブジェクトから項目を読み — `this.incomes.reduce((t, row) => t + row.amount, 0)`・`this.todos.filter((t) => !t.done).length`、`filter` / `slice` / `toSorted` の後・`[...this.list]`・`for (const row of this.list)` も — その項目がパスで書かれるとき。追跡されるのは一覧だけなので、合計は行の追加と削除には付いてきて、金額を打ち替えると前の値のままです。ページの束縛が書くなら **error**（行の中の `valueAsNumber: .amount`・`checked: .done`・組み込みタグの出力）、lint が契約を持たないカスタム要素の `value:` / `checked:`（`<yen-input data-wcs="value: .amount">`）かスクリプト（`this["incomes.0.amount"] = …`・`$setAll`）が書くなら warning。その項目の書き込みが無ければ報告しません — 一覧を置き換えるページ・`#ro` の束縛・`<option data-wcs="value: .id">`。項目はパスで読んでください: `this.$getAll("incomes.*.amount", [])`。
+- **`wcs/getter-untracked-read` は一覧の行も読みます。** getter が `this.incomes` を読み、行のオブジェクトから項目を読み — `this.incomes.reduce((t, row) => t + row.amount, 0)`・`this.todos.filter((t) => !t.done).length`、`filter` / `slice` / `toSorted` の後・`[...this.list]`・`for (const row of this.list)` も、5.0（未リリース）からは一覧を渡した `Object.groupBy` / `Map.groupBy` / `Array.from` と、イテレータのメソッド（`this.list.values().filter(…)`・`Iterator.from(this.list)`）も — その項目がパスで書かれるとき。追跡されるのは一覧だけなので、合計は行の追加と削除には付いてきて、金額を打ち替えると前の値のままです。ページの束縛が書くなら **error**（行の中の `valueAsNumber: .amount`・`checked: .done`・組み込みタグの出力）、lint が契約を持たないカスタム要素の `value:` / `checked:`（`<yen-input data-wcs="value: .amount">`）かスクリプト（`this["incomes.0.amount"] = …`・`$setAll`）が書くなら warning。その項目の書き込みが無ければ報告しません — 一覧を置き換えるページ・`#ro` の束縛・`<option data-wcs="value: .id">`。項目はパスで読んでください: `this.$getAll("incomes.*.amount", [])`。
 - **無いパスにはどこでも「もしかして」。** トップレベルのキーや getter の綴り違い（`dependentsDeductio`）・オブジェクトのメンバー（`user.nmae`）にも、ランタイムと同じく近い名前を言います。これまでは行のフィールドだけでした。
 
 新しい warning は `--strict` で落ち、新しい error は `--errors-only` でも出ます。

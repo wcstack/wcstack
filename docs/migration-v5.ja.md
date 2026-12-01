@@ -43,6 +43,7 @@
 | 要素の入力を、`trigger:` と `radio:` より先に当てる。更新の中で出したコマンドは、その更新の束縛の後に届く | —（lint） | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
 | コマンドの完了を呼び手に返す | — | [command-completion](#command-completion) |
+| Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
 
 ---
 
@@ -204,6 +205,15 @@
 
 - **4.x**: `emit()` は購読者をそれぞれ呼び、何も返さない。throw した購読者は報告される。
 - **5.0**: 呼び出しの結果 — 戻り値、promise、throw — が `emit()` の呼び手に届く（wc-bindable の applier profile が求める形）。**未確定**: 購読者が複数のときの結果の形。
+
+<a id="node-22"></a>
+## Node で走るパッケージは Node 22 以降を宣言する
+
+- **4.x**: `@wcstack/server`・`@wcstack/lint`・`@wcstack/typescript`・`@wcstack/testing` は Node の版を宣言していない。
+- **5.0**: Node 22 以降を宣言する（`engines`）。そのコードは Node 22 にあるものを使ってよい。ブラウザ向けのパッケージは変わらない。
+- **影響を受けるもの**: Node 20 以前で走らせるサーバー・CI・テスト（Node 20 のサポートは 2026 年 4 月に終わった）。
+- **知らせ**: 古い Node にインストールすると npm が警告する。
+- **どちらでも動く形**: Node 22 以降。
 
 ---
 

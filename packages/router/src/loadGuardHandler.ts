@@ -74,8 +74,13 @@ async function importModule(script: HTMLScriptElement, route: IRoute): Promise<G
       }
     }
     if (!scriptModule) {
-      // Fallback: Base64 data: URL (for test environments)
-      const b64 = btoa(String.fromCodePoint(...new TextEncoder().encode(scriptText)));
+      // Fallback: Base64 data: URL (for test environments). The bytes go into the binary string in chunks: spread
+      // into one call (String.fromCodePoint(...bytes)), every byte was an argument, and a script past some tens of
+      // kilobytes went over the engine's limit — a RangeError, and the guard never loaded (5.0)
+      const bytes = new TextEncoder().encode(scriptText);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const b64 = btoa(binary);
       try {
         scriptModule = await import(`data:application/javascript;base64,${b64}`) as ScriptModule;
       } catch (e) {

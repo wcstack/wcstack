@@ -43,6 +43,9 @@
     "url": "https://github.com/wcstack/wcstack/issues"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "peerDependencies": {
     "@wcstack/server": "^4.34.0",
     "@wcstack/state": "^4.34.0",

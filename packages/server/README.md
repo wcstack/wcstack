@@ -29,6 +29,8 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 npm install @wcstack/server
 ```
 
+Since 5.0 (not released yet) the package declares Node 22 or later (`engines`).
+
 ## Quick Start
 
 ### `renderToString()` — One-shot rendering

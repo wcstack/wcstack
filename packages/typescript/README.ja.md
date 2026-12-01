@@ -14,6 +14,8 @@ npx wcs-schema emit src/state.ts          # ./wcstack.manifest.json を書く
 npx wcs-validate --strict index.html      # typo は error に、偽警告は消える
 ```
 
+5.0（未リリース）から、パッケージは Node 22 以降を宣言します（`engines`）。
+
 ランタイム依存ゼロ。`typescript` は peer dependency — プロジェクト自身のコンパイラを使います。TypeScript 5 か 6 が必要です: TypeScript 7 は、どちらのコマンドも呼べる JavaScript のコンパイラ API を公開しません（`typescript` が公開するのは版だけで、`typescript/lib/tsc.js` もありません）。
 
 ## コマンド

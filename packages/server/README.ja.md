@@ -29,6 +29,8 @@
 npm install @wcstack/server
 ```
 
+5.0（未リリース）から、パッケージは Node 22 以降を宣言します（`engines`）。
+
 ## クイックスタート
 
 ### `renderToString()` — ワンショットレンダリング

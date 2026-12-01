@@ -37,5 +37,8 @@
   "bugs": {
     "url": "https://github.com/wcstack/wcstack/issues"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
 }

@@ -1155,12 +1155,33 @@ const ROW_CALLBACKS: ReadonlyMap<string, readonly number[]> = new Map([
   ['map', [0]], ['flatMap', [0]], ['filter', [0]], ['find', [0]], ['findIndex', [0]], ['findLast', [0]], ['findLastIndex', [0]],
   ['some', [0]], ['every', [0]], ['forEach', [0]], ['sort', [0, 1]], ['toSorted', [0, 1]],
 ]);
-/** Array methods that return the same rows (some of them): a callback further down the chain receives them too. */
-const ROW_PRESERVING = new Set(['filter', 'slice', 'sort', 'toSorted', 'reverse', 'toReversed', 'toSpliced', 'concat']);
+/**
+ * Methods that return the same rows (some of them): a callback further down the chain receives them too. With the
+ * iterator ones (ES2025): `values()` gives an iterator of the rows, whose `filter` / `take` / `drop` keep them and whose
+ * `toArray()` gives them back as an array — an iterator's `map` / `filter` / `reduce` … take their callbacks as the
+ * array's do (ROW_CALLBACKS).
+ */
+const ROW_PRESERVING = new Set(['filter', 'slice', 'sort', 'toSorted', 'reverse', 'toReversed', 'toSpliced', 'concat', 'values', 'take', 'drop', 'toArray']);
+/** Static functions that take the rows as their first argument and give them back: `Array.from(…)`, `Iterator.from(…)`. */
+const ROW_FROM = new Set(['Array', 'Iterator']);
+/**
+ * Static functions that take the rows as their first argument and a callback receiving each row as their second:
+ * `Object.groupBy` / `Map.groupBy` (ES2024) and `Array.from(rows, mapFn)`.
+ */
+const ROW_STATIC_CALLBACKS: ReadonlyMap<string, string> = new Map([['Object', 'groupBy'], ['Map', 'groupBy'], ['Array', 'from']]);
+
+/** `<object>.<name>` as a callee with plain names (`Object.groupBy`): the object's name, or null. */
+function staticCallee(callee: AnyNode, name: string): string | null {
+  const c = unwrapChain(callee);
+  return c.type === 'MemberExpression' && !c.computed && c.object.type === 'Identifier' && c.property.type === 'Identifier'
+    && c.property.name === name ? c.object.name : null;
+}
 
 /**
  * The fields a getter reads from a list's row objects — through the callback of an array method called on `this.<list>`
- * (also after `filter` / `slice` / `toSorted` …, and on `[...this.<list>]`) or a `for (const row of this.<list>)`.
+ * (also after `filter` / `slice` / `toSorted` …, and on `[...this.<list>]`, `Array.from(this.<list>)`), of an iterator
+ * method on its rows (`this.<list>.values()`, `Iterator.from(this.<list>)`), of `Object.groupBy` / `Map.groupBy` /
+ * `Array.from` given the list, or a `for (const row of this.<list>)`.
  * Only the list is tracked (`this.incomes`), so a write of a row's field by path (`incomes.0.amount`, a binding in
  * the rows) never reaches the getter: a total that follows rows added and removed, and stays when an amount is edited.
  * A `this` inside a `function` (not an arrow) is not the state, and a row parameter a nested function rebinds is not
@@ -1186,6 +1207,9 @@ export function findRowFieldReads(body: string): RowFieldRead[] | null {
     }
     if (n.type === 'CallExpression') {
       const callee = unwrapChain(n.callee as AnyNode);
+      // `Array.from(this.items)`, `Iterator.from(this.items)` (a map function aside: the rows come back only without one)
+      const from = staticCallee(callee, 'from');
+      if (from !== null && ROW_FROM.has(from)) return n.arguments.length === 1 ? listOf(n.arguments[0] as AnyNode) : null;
       if (callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier'
         && ROW_PRESERVING.has(callee.property.name)) return listOf(callee.object as AnyNode);
     }
@@ -1260,6 +1284,13 @@ export function findRowFieldReads(body: string): RowFieldRead[] | null {
       const callback = node.arguments[0] as AnyNode | undefined;
       if (list !== null && callback !== undefined && isFunctionNode(callback)) {
         for (const index of rows!) rowParam(list, callback.params[index] as AnyNode | undefined, callback.body as AnyNode);
+      }
+      // `Object.groupBy(this.items, (row) => row.category)`: the rows are the first argument, the callback the second
+      for (const [object, name] of ROW_STATIC_CALLBACKS) {
+        if (staticCallee(callee, name) !== object) continue;
+        const rowsList = node.arguments[0] === undefined ? null : listOf(node.arguments[0] as AnyNode);
+        const fn = node.arguments[1] as AnyNode | undefined;
+        if (rowsList !== null && fn !== undefined && isFunctionNode(fn)) rowParam(rowsList, fn.params[0] as AnyNode | undefined, fn.body as AnyNode);
       }
     }
     if (thisIsState && node.type === 'ForOfStatement') {

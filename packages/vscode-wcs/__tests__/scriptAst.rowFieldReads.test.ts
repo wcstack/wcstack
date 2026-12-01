@@ -60,6 +60,32 @@ describe('findRowFieldReads', () => {
     expect(reads('return this.items.map((r) => [1].map((q) => r.x + q.y));')).toEqual([['items', 'x', 'r.x']]);
   });
 
+  // ES2024 / ES2025 (docs/es20xx-adoption-study.md §2.2): the list as the first argument of a static function, and the
+  // rows through an iterator — a grouping getter reads the field it groups by from the row objects, and stays stale
+  it('Object.groupBy / Map.groupBy / Array.from に一覧を渡した callback の行の引数（第 2 引数）', () => {
+    expect(reads('return Object.groupBy(this.items, (row) => row.category);')).toEqual([['items', 'category', 'row.category']]);
+    expect(reads('return Map.groupBy(this.items.filter((r) => r.on), ({ kind }) => kind);')).toEqual([
+      ['items', 'kind', 'kind'], ['items', 'on', 'r.on'],
+    ]);
+    expect(reads('return Array.from(this.items, (r) => r.label);')).toEqual([['items', 'label', 'r.label']]);
+    expect(reads('return Object.groupBy(other.items, (row) => row.category);')).toEqual([]);
+    expect(reads('return Object.groupBy(this.items, pick);')).toEqual([]);
+    expect(reads('return Object.keys(this.items, (row) => row.x);')).toEqual([]);
+  });
+
+  it('イテレータを経る行: values()・Iterator.from()・Array.from() の後の callback と for…of。map の後は行ではない', () => {
+    expect(reads('return this.items.values().filter((r) => r.on).map((r) => r.v).toArray();')).toEqual([
+      ['items', 'v', 'r.v'], ['items', 'on', 'r.on'],
+    ]);
+    expect(reads('return Iterator.from(this.items).drop(1).take(3).reduce((s, r) => s + r.n, 0);')).toEqual([['items', 'n', 'r.n']]);
+    expect(reads('return Array.from(this.items).toSorted((a, b) => a.rank - b.rank);')).toEqual([
+      ['items', 'rank', 'a.rank'], ['items', 'rank', 'b.rank'],
+    ]);
+    expect(reads('let s = 0; for (const r of this.items.values()) s += r.cost; return s;')).toEqual([['items', 'cost', 'r.cost']]);
+    expect(reads('return this.items.values().map((r) => r.v).filter((v) => v.ok).toArray();')).toEqual([['items', 'v', 'r.v']]);
+    expect(reads('return Array.from(this.items, (r) => r).map((x) => x.y);')).toEqual([]);
+  });
+
   it('function の中の this は state ではない。class の中は見ない。パースできなければ null', () => {
     expect(reads('const f = function () { return this.items.map((r) => r.x); }; return f;')).toEqual([]);
     expect(reads('class A { m() { return this.items.map((r) => r.x); } } return 0;')).toEqual([]);

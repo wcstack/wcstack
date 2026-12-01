@@ -43,6 +43,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | An element's inputs are applied before its `trigger:` and `radio:`; a command emitted in an update arrives after that update's bindings | — (lint) | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
 | A command's completion reaches the caller | — | [command-completion](#command-completion) |
+| The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 
 ---
 
@@ -204,6 +205,15 @@ What it does not see: the notices about an element's own bindings (a stored valu
 
 - **4.x**: `emit()` calls each subscriber and returns nothing; a subscriber that throws is reported.
 - **5.0**: the result of the call — a return value, a promise, a throw — reaches the caller of `emit()`, as the wc-bindable applier profile asks. **Not final**: the form of the result with several subscribers.
+
+<a id="node-22"></a>
+## The packages that run on Node declare Node 22 or later
+
+- **4.x**: `@wcstack/server`, `@wcstack/lint`, `@wcstack/typescript` and `@wcstack/testing` declared no Node version.
+- **5.0**: they declare Node 22 or later (`engines`); their code may use what Node 22 has. The packages for the browser are not affected.
+- **Affected**: a server, a CI or a test run on Node 20 or older (Node 20 left its support in April 2026).
+- **Told**: npm warns when it installs them on an older Node.
+- **For both**: Node 22 or later.
 
 ---
 
