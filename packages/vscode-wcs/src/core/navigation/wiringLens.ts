@@ -50,6 +50,7 @@ import type { PathCandidate } from '../../service/stateAnalyzer.js';
 import { getEnclosingForPaths, getEnclosingFors } from '../../service/forContext.js';
 import { findBuiltinTagOccurrences, type IoTagOccurrence } from '../../service/ioNodeValidator.js';
 import { BUILTIN_TAGS } from '../../service/generated/builtinTags.generated.js';
+import { boundMembers } from '../../service/elementMembers.js';
 import { findAllBindAttributes } from '../../service/bindingValidator.js';
 import {
   findAllCommentBindings,
@@ -829,7 +830,7 @@ export function getInlayHints(
     // --- spread の展開規模（式末尾に `→ N props`）。ブラウザ外の expandSpread は
     // builtinTags カタログ限定（D8）— ユーザー定義タグ・DCC は unexpanded = 出さない。
     // 展開対象は wcBindable の properties + inputs（dedupe。command / eventToken は
-    // spread 対象外の契約）。 ---
+    // spread 対象外の契約。5.0 からは、入力でもない handle の出力も）。 ---
     if (binding.parsed.bindingType === 'spread') {
       if (site.channel !== 'attribute') continue;
       const exprDocRange = site.lift(binding.exprRange);
@@ -837,7 +838,7 @@ export function getInlayHints(
       const owner = findOwnerBuiltinTag(pathDocRange.start);
       if (owner !== null) {
         const contract = BUILTIN_TAGS[owner.tagName];
-        const propCount = new Set([...Object.keys(contract.inputs), ...contract.properties]).size;
+        const propCount = boundMembers(contract).length;
         // 無宣言タグ（hasWcBindable: false）への spread はランタイムが raiseError
         // する構成 — ここはヒントを出さず、ioNodeValidator の
         // wcs/spread-no-bindable（error）が指摘する。真に空の wcBindable

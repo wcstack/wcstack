@@ -659,6 +659,12 @@ customElements.define("my-b", class extends HTMLElement { static wcBindable = ma
     expect(spread.map((b) => b.path)).toContain('f.url');
     // `status` は spread の後ろで明示に束ねた: spread は束ねない
     expect(spread.map((b) => b.path)).not.toContain('f.status');
+    // handle の出力（streamReady）は、spread も明示の束縛も束ねない（5.0 の state は拒む — wcs/handle-bound-as-value）
+    const camera = '<wcs-camera data-wcs="...: cam"></wcs-camera><wcs-camera data-wcs="streamReady: cam.stream"></wcs-camera>';
+    const members = collectMemberBindings(camera, 'data-wcs', createContractLookup(camera)).map((b) => b.member);
+    expect(members).toContain('active');
+    expect(members).toContain('facingMode');
+    expect(members).not.toContain('streamReady');
     expect(bindings.filter((b) => !b.spread).map((b) => [b.tag, b.member, b.role, b.path, b.modifiers.join(',')])).toEqual([
       ['wcs-fetch', 'status', 'output', 'code', ''],
       ['wcs-contacts', 'value', 'output', 'rows.*.picked', ''],

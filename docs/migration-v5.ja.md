@@ -130,9 +130,10 @@
 ## handle を state のパスに束ねない
 
 - **4.x**: `semantics: "handle"` と宣言された出力（生きた `MediaStream` など）を、パスに束ねられる。動くが、スナップショットも DevTools も SSR も運べない。lint が報告する（`wcs/handle-bound-as-value`、warning）。
-- **5.0**: そうした出力をパスに束ねるのを拒む。
-- **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`。
-- **どちらでも動く形**: handle を、使う要素に渡す。パッケージの README に形がある（`<wcs-camera>` → `<video>`・`<wcs-recorder>`）。
+- **5.0**: そうした出力をパスに束ねるのを拒む（`#55`、`[wcs/handle-bound-as-value]`）: ページの初期化が失敗する —— `for:` / `if:` の中と、ページを束ねた後にパッケージが読み込まれる要素では、その束縛が失敗して報告される。スプレッドはその出力を除く。`eventToken.<出力>:` では、4.x と同じく受け取れる。入力でもある出力は、入力として束ねる。lint の `wcs/handle-bound-as-value` は error になる。
+- **影響を受けるページ**: それを束ねるページと、スプレッドが state に入れた handle（`cam.streamReady`）を読むページ。
+- **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`（スプレッドには言わない）。lint の warning。
+- **どちらでも動く形**: handle を、使う要素に渡す。パッケージの README に形がある（`<wcs-camera>` → `<video>`・`<wcs-recorder>`）: `eventToken.streamReady:` で受け、`$on` のハンドラからストリームを引数にコマンドを出す。
 
 <a id="error-callback"></a>
 ## 束縛の失敗は `reportError()` にも届く

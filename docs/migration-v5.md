@@ -130,9 +130,10 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## A handle is not bound to a path of the state
 
 - **4.x**: an output declared `semantics: "handle"` (a live `MediaStream`, say) can be bound to a path. It works, but a snapshot, DevTools and SSR cannot carry it. The lint reports it (`wcs/handle-bound-as-value`, warning).
-- **5.0**: binding such an output to a path is refused.
-- **Told**: `[wcs/v5-migration]` for an element of the page that binds one.
-- **For both**: give the handle to the element that uses it, as the package's README shows (`<wcs-camera>` → `<video>`, `<wcs-recorder>`).
+- **5.0**: binding such an output to a path is refused (`#55`, `[wcs/handle-bound-as-value]`): the page fails to initialize — in a `for:` / `if:`, and for an element whose package loads after the page is bound, the binding fails and is reported. A spread leaves the output out. `eventToken.<output>:` receives it, as in 4.x. An output that is an input too is bound as an input. The lint's `wcs/handle-bound-as-value` is an error.
+- **Affected**: a page that binds one, and a page that reads the handle a spread put in the state (`cam.streamReady`).
+- **Told**: `[wcs/v5-migration]` for an element of the page that binds one — not for a spread; the lint's warning.
+- **For both**: give the handle to the element that uses it, as the package's README shows (`<wcs-camera>` → `<video>`, `<wcs-recorder>`): `eventToken.streamReady:`, and a command with the stream from its `$on` handler.
 
 <a id="error-callback"></a>
 ## A binding's failure reaches `reportError()` too

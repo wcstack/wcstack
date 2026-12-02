@@ -900,7 +900,7 @@ const ja: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken のキー "${name}" は <${tag}> の wcBindable プロパティではありません。生 DOM イベント名は発火しません — プロパティ名を指定してください（宣言済み: ${declared}）`,
   handleBoundAsValue: (name, tag) =>
-    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。state のパスに束ねると、スナップショットや SSR に載らないオブジェクトが state に入ります — eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください。5.0 は、パスに束ねた handle を拒みます（docs/migration-v5.ja.md#handle-as-value）`,
+    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。@wcstack/state 5.0 はパスに束ねません（#55。ページの初期化か、その束縛が失敗します）— eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください（docs/migration-v5.ja.md#handle-as-value）`,
   ariaAttrUnknown: (name) =>
     `"${name}" は WAI-ARIA の属性ではありません。setAttribute はそのまま書き込みますが、支援技術には黙って無視されます`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -1365,7 +1365,7 @@ const en: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken key "${name}" is not a wcBindable property of <${tag}>. Raw DOM event names never fire — use the property name (declared: ${declared})`,
   handleBoundAsValue: (name, tag) =>
-    `"${name}" of <${tag}> is a live resource (a handle), not a value. Bound to a state path, it puts an object no snapshot or SSR can carry into the state — receive it with eventToken.${name}: and hand it to the next element as a command argument. 5.0 refuses a handle bound to a path (docs/migration-v5.md#handle-as-value)`,
+    `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 — the page fails to initialize, or the binding does). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
   ariaAttrUnknown: (name) =>
     `"${name}" is not a WAI-ARIA attribute. setAttribute writes it anyway, and assistive technology silently ignores it`,
   liveRegionInserted: (attribute, by, condition) =>

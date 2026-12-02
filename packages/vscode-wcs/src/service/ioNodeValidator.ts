@@ -37,7 +37,7 @@ interface MemberContract {
   readonly properties: readonly string[];
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly commands: readonly string[];
-  /** `semantics: "handle"` の出力（built-in の目録にだけある）。 */
+  /** `semantics: "handle"` の出力（無ければ省く）。 */
   readonly handles?: readonly string[];
 }
 
@@ -273,12 +273,13 @@ function validateBindingAgainstContract(
     return;
   }
 
-  // ハンドル（生きたリソース）を値として束ねた: `streamReady: cam.stream` は MediaStream を state に入れる。
-  // ランタイムは書くので動くが、スナップショット・DevTools・SSR に載らない（docs/seam-apps.md、state-field-report）。
-  if (contract.handles?.includes(property)) {
+  // ハンドル（生きたリソース）を値として束ねた（`streamReady: cam.stream`）。5.0 の state は拒む（#55。root では初期化が、
+  // 行では束縛が失敗する）。入力でもあるハンドルは、入力として束ねられる。4.x は書いたので動いたが、スナップショット・DevTools・
+  // SSR に載らないオブジェクトが state に入った（docs/seam-apps.md、state-field-report）。
+  if (contract.handles?.includes(property) && !(property in contract.inputs)) {
     diagnostics.push({
       code: WcsDiagnosticCode.HandleBoundAsValue,
-      start, end, severity: 'warning', tag: tagName, member: property,
+      start, end, severity: 'error', tag: tagName, member: property,
       message: msgs.handleBoundAsValue(property, tagName),
     });
     return;

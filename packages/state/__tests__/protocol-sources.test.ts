@@ -118,9 +118,11 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
       // state calls a command and does not await it (the command-token protocol), so `async` is not read.
       // `requires` (wc-bindable 0.11) is a declaration for tooling: state makes the call whatever it names
       expect(members.get("IWcBindableCommand")).toEqual(["name", "async", "requires"]);
-      // state treats `semantics: "event"` as an occurrence (written even when equal): a canonical value
+      // state treats `semantics: "event"` as an occurrence (written even when equal), and binds no path to a `"handle"`:
+      // canonical values
       const text = readFileSync(resolve(PROTOCOL_DIR, "wc-bindable.ts"), "utf8");
       expect(text).toMatch(/type WcBindableSemantics = [^;]*"event"/);
+      expect(text).toMatch(/type WcBindableSemantics = [^;]*"handle"/);
     });
 
     it("同じ宣言から、同じプロパティ（イベント・getter・event の意味）・入力・コマンドを読む（入力の attribute ヒントは使わない）", async () => {
@@ -140,6 +142,8 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
       // state writes an input's property only: the `attribute` hint describes the markup (the element reflects it)
       expect([...own.inputs]).toEqual([...ref.declaredInputs.keys()]);
       expect([...own.commands]).toEqual([...ref.declaredCommands.keys()]);
+      // what a path is bound to, and a spread expands: the outputs that are not handles (5.0), then the inputs
+      expect([...own.members]).toEqual(["value", "pressed", "src", "mode"]);
     });
 
     it("protocol の名前と版の下限で、同じ宣言を受け付け、同じ宣言を拒む", async () => {

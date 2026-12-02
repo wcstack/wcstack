@@ -195,6 +195,7 @@ deep clone / deep freeze する根拠にはならない。deep equality、deep c
 - state snapshot とは別の ref / callback / direct-channel surface で渡す（SHOULD）。現行 protocol の制約で
   `wcBindable.properties` に置く場合は、`semantics: "handle"` に加えて README でも live resource である旨と
   その lifecycle を明記する（MUST）。
+  （`@wcstack/state` は 5.0（未リリース）から、そうした出力をパスに束ねない。`eventToken.<出力>:` で受ける）。
 
 #### managed resource value
 

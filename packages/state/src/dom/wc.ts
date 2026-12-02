@@ -30,6 +30,11 @@ export interface Bindable {
   /** The settable members. Their `attribute` hint is not used: the element reflects its own attributes. */
   inputs: Set<string>;
   commands: Set<string>;
+  /**
+   * What a path is bound to — the members a spread expands, in this order: the outputs that are not handles (since 5.0: a live
+   * resource is not a value, `eventToken.<output>:` receives one), then the inputs (a handle that is one too is a member).
+   */
+  members: Set<string>;
 }
 
 const bindableByClass = new WeakMap<CustomElementConstructor, Bindable | null>();
@@ -40,11 +45,15 @@ export function readBindable(cls: CustomElementConstructor): Bindable | null {
   const decl = (cls as any).wcBindable;
   let out: Bindable | null = null;
   if (decl !== null && typeof decl === "object" && decl.protocol === "wc-bindable" && Number.isInteger(decl.version) && decl.version >= 1) {
-    out = { properties: new Map(), inputs: new Set(), commands: new Set() };
+    out = { properties: new Map(), inputs: new Set(), commands: new Set(), members: new Set() };
     for (const p of decl.properties ?? []) {
       out.properties.set(p.name, { event: p.event, getter: typeof p.getter === "function" ? p.getter : null, occurrence: p.semantics === "event" });
+      if (p.semantics !== "handle") out.members.add(p.name);
     }
-    for (const i of decl.inputs ?? []) out.inputs.add(i.name);
+    for (const i of decl.inputs ?? []) {
+      out.inputs.add(i.name);
+      out.members.add(i.name);
+    }
     for (const c of decl.commands ?? []) if (c !== null && typeof c === "object" && typeof c.name === "string") out.commands.add(c.name);
   }
   bindableByClass.set(cls, out);
@@ -107,7 +116,7 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   row: StateRow | null, owner: Block | null, bd: Bindable): Binding {
   const out = bd.properties.get(name) ?? null;
   const input = bd.inputs.has(name);
-  if (out === null && !input) raise(M.MemberUndeclared, [name, el.localName]);
+  if (!bd.members.has(name)) raise(out ? M.HandleBound : M.MemberUndeclared, [name, el.localName]);
   // what the member's shape allows: output-only takes element / none, input-only state / none, two-way any
   const init = spec.init;
   const refused = out === null ? init === "element" || init === "auto" : !input && (init === "state" || init === "auto");
@@ -211,8 +220,7 @@ export function attachEventToken(engine: Engine, spec: Spec, el: Element, row: S
 /** `...: path` — one property binding per declared property and input (explicit bindings win). */
 export function attachSpread(engine: Engine, spec: Spec, el: Element, row: StateRow | null, owner: Block | null, bd: Bindable | null): void {
   if (bd === null) noBindable(M.SpreadNoBindable, el, `"...: ${spec.pattern!.path}"`);
-  const names = new Set([...bd.properties.keys(), ...bd.inputs]);
-  for (const name of names) {
+  for (const name of bd.members) {
     if (spec.exclude?.includes(name)) continue;
     const p = engine.pattern(`${spec.pattern!.path}.${name}`);
     const r = p.depth === 0 ? null : row;

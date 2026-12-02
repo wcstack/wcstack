@@ -323,7 +323,7 @@ describe("束ねる前のページ: 保存値の最初の同期", () => {
   });
 });
 
-describe("束ねる前のページ: trigger・handle（attr.on* は 5.0 で script-guard が拒むので、予告は無い）", () => {
+describe("束ねる前のページ: trigger（attr.on* は script-guard が、handle は core が 5.0 で拒むので、予告は無い）", () => {
   it("束ねた時点で真の trigger は、5.0 では要素が勝つと言う。偽・#init= 付きは言わない", async () => {
     const tag = storageLike();
     const told = await notices(() => page(
@@ -334,14 +334,15 @@ describe("束ねる前のページ: trigger・handle（attr.on* は 5.0 で scri
     expect(told[0]).toContain(`"goNow" is true when the page is bound`);
   });
 
-  it("handle の出力を state のパスに束ねると、5.0 は拒むと言う（タグと出力ごとに 1 回）", async () => {
+  // 5.0's core refuses a handle bound to a path (handle-outputs.test.ts): the notice "handle-as-value" of 4.34 is gone
+  it("handle の出力をパスに束ねても、後付けは何も言わない（5.0 では core が拒み、ページの初期化が失敗する）", async () => {
     const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="stream: cam"></${tag}><${tag} data-wcs="stream: cam2"></${tag}>`,
-      { cam: null, cam2: null },
-    ));
-    expect(kinds(told)).toEqual(["handle-as-value"]);
-    expect(told[0]).toContain(`stream is a handle`);
+    let failed: unknown = null;
+    const told = await notices(async () => {
+      failed = await page(`<${tag} data-wcs="stream: cam"></${tag}>`, { cam: null }).then(() => null, (e: unknown) => e);
+    });
+    expect(told).toEqual([]);
+    expect(failed).toBeInstanceOf(Error);
   });
 
   // 5.0's script-guard add-on refuses attr.on*: as the page is planned (script-guard.test.ts): the notice "attr-on" of

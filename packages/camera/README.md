@@ -52,7 +52,7 @@ Acquires a camera stream and renders a preview. Acquisition is **explicit** — 
 
 **Bindable values:** `active` (a stream is live), `permission` / `audioPermission` (`prompt`/`granted`/`denied`/`unsupported`; since 4.5 `unsupported` also on a page that cannot use the camera / microphone — not a secure context, or turned off by a Permissions-Policy — where `start()` does not ask the browser and `errorInfo` is `capability-missing` with the reason), `deviceId` (the device the stream uses, published with `wcs-camera:device-changed`; reading the property gives the same value once one is known, and the requested `device-id` until then — the request itself stays in the attribute), `devices` (the video inputs, `[{ deviceId, label, groupId, kind: "videoinput" }]`; labels are empty until a grant), `error`, `errorInfo` (`WcsIoErrorInfo | null` — a serializable failure taxonomy derived from `error`, published via `wcs-camera:error-info-changed`; see [Notes & gotchas](#notes--gotchas) below).
 
-**Events (event-token):** `streamReady` (`wcs-camera:stream-ready`, detail = the live `MediaStream`), `error`, `ended` (a track was revoked by the OS). The `streamReady` "property" exists for event-token wiring only — never bind it as a value.
+**Events (event-token):** `streamReady` (`wcs-camera:stream-ready`, detail = the live `MediaStream`), `error`, `ended` (a track was revoked by the OS). The `streamReady` "property" exists for event-token wiring only — never bind it as a value: since 5.0 (not released yet) `@wcstack/state` refuses the binding (`[wcs/handle-bound-as-value]`), and a spread leaves it out.
 
 ### Lifecycle
 
