@@ -3,19 +3,18 @@
  *
  * 5.0 changes defaults (docs/v5-direction-2026-11.md §3; the guide is docs/migration-v5.md). The last 4.x minor tells a
  * page that is affected: at run time, `@wcstack/state`'s `v5-migration` add-on says what only a running page shows
- * (`[wcs/v5-migration]` — a stored value the first sync writes over, a number input that wrote a string); here is what
+ * (`[wcs/v5-migration]` — a stored value the first sync writes over, a seed a key that is not stored replaces); here is what
  * can be read without running it — as 3.5's lint told a page about 4.0 (`wcs/v4-migration`).
  *
  * Reported, each with the form that works on 4.x and on 5.0:
- *   - `<wcs-storage key="…">`, and `key:` bound on one — 5.0 takes the key as `storage-key` (`storageKey:`) only;
- *   - `trigger:` written before another input of the same element (`trigger: go; url: listUrl`) — bindings apply in the
- *     order written in 4.x, so the trigger fires before the input is there; 5.0 applies the inputs first.
+ *   - `<wcs-storage key="…">`, and `key:` bound on one — 5.0 takes the key as `storage-key` (`storageKey:`) only.
  *
  * Only what is certain: a literal path, a binding that is written out, an element whose contract the lint has. The
  * traps 5.0 designs out that already have a rule of their own (`wcs/storage-seed-clobber`, …) keep that rule: its message
  * says what 5.0 does. (`wcs/submit-without-prevent` went with 5.0's change: `onsubmit:` keeps such a form from being sent; and
  * a `$postUpdate` path with a `*` is no longer reported here: 5.0 makes the `*` every row; nor is `attr.on*:`, which the
- * 5.0 state refuses — `wcs/template-syntax` reports it as an error, bindingValidator.ts.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
+ * 5.0 state refuses — `wcs/template-syntax` reports it as an error, bindingValidator.ts; nor a `trigger:` written before
+ * another input of its element, which 5.0 applies after the inputs.) `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`
  * were reported here in 4.34; 5.0 removed them, and `wcs/behavior-invalid` reports them as an error
  * (configDeclarationValidator.ts).
  *
@@ -26,7 +25,6 @@ import { extractAttributeSpan, findIgnoredRanges, findStartTagRegions } from '..
 import { getMessages } from '../core/messages.js';
 import { WcsDiagnostic, WcsDiagnosticCode } from '../core/diagnostics.js';
 import { findAllBindAttributes, parseBindingExpression, splitBindingExpressions } from './bindingValidator.js';
-import { createContractLookup, memberRole } from './elementMembers.js';
 import { propertyName } from './formInputValidator.js';
 import type { FileReader } from './statePathResolver.js';
 
@@ -37,7 +35,7 @@ export function validateV5Migration(
   bindAttribute: string = 'data-wcs',
   _stateTagName: string = 'wcs-state',
   locale?: string,
-  fileReader?: FileReader,
+  _fileReader?: FileReader,
 ): WcsDiagnostic[] {
   const msgs = getMessages(locale);
   const out: WcsDiagnostic[] = [];
@@ -55,8 +53,7 @@ export function validateV5Migration(
   }
 
   // --- the bindings ----------------------------------------------------------------------------------------------
-  if (html.includes('trigger') || html.includes(STORAGE_TAG)) {
-    let lookup: ReturnType<typeof createContractLookup> | null = null;
+  if (html.includes(STORAGE_TAG)) {
     let ignored: Array<readonly [number, number]> | null = null;
     for (const attr of findAllBindAttributes(html, bindAttribute)) {
       ignored ??= findIgnoredRanges(html, bindAttribute);
@@ -75,17 +72,6 @@ export function validateV5Migration(
       for (const binding of bindings) {
         if (binding.name === 'key' && attr.tagName === STORAGE_TAG) report(binding.start, binding.end, msgs.v5StorageKeyBinding());
       }
-      // `trigger:` before another input of the element
-      const trigger = bindings.findIndex((binding) => binding.name === 'trigger');
-      if (trigger < 0 || trigger === bindings.length - 1 || attr.tagName === undefined || !attr.tagName.includes('-')) continue;
-      lookup ??= createContractLookup(html, fileReader);
-      const contract = lookup(attr.tagName);
-      if (contract === null || memberRole(contract, 'trigger') === null) continue;
-      const later = bindings.slice(trigger + 1).find((binding) => {
-        const role = memberRole(contract, binding.name);
-        return role === 'input' || role === 'two-way';
-      });
-      if (later !== undefined) report(bindings[trigger].start, bindings[trigger].end, msgs.v5TriggerBeforeInput(later.name));
     }
   }
 

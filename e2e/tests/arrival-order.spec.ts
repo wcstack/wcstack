@@ -244,7 +244,10 @@ const volumeRootCode: Scenario = {
   },
 };
 
-/** `trigger:` を `url:` より前に書き、束ねた時点で真（目録の trigger-before-inputs）。順によらず要求は出ない。法則 2 */
+/**
+ * `trigger:` を `url:` より前に書き、束ねた時点で真（目録の trigger-before-inputs）。4.x は順によらず要求が出なかった。
+ * 5.0 は要素の入力を trigger より先に当てるので、どの順でも要求が 1 回出る（反例の一覧に何も無い）。法則 2
+ */
 const trigger: Scenario = {
   name: "trigger",
   page: `${FIXTURES}/trigger.html`,
@@ -278,10 +281,8 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
     "ReportedWhenWrong: 意図と違う結果になり、何も報告されなかった — root-file が volume-file より先に効くとき（1 / 2 通り）",
     'SameEnd: greeting は ""（期待は "Hello"） — root-file が volume-file より先に効くとき（1 / 2 通り）',
   ],
-  // trigger-before-inputs: 順によらない。[wcs/command-not-ready] が報告する
-  trigger: [
-    'SameEnd: report は ""（期待は "weekly"） — どの順でも（5 / 5 通り）',
-  ],
+  // (trigger-before-inputs: 4.33 – 4.34 had 'SameEnd: report は ""（期待は "weekly"） — どの順でも（5 / 5 通り）'. 5.0 applies
+  // an element's inputs before its trigger — dom/view.ts isLast — and the page sends its request in every order)
 };
 
 const dump = (scenario: Scenario, runs: readonly Run[]): string => [

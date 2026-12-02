@@ -187,9 +187,9 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## Inputs before commands
 
 - **4.x**: the bindings of one `data-wcs` are applied in the order written, and a command token calls its element at once. So `trigger: go; url: listUrl` fires before the url is there, `radio: theme; attr.value: .value` compares before the value is set, and `this.payload = entry; this.$command.post.emit()` sends the request before the update's bindings have carried the payload.
-- **5.0**: an element's inputs are applied before its `trigger:` and `radio:`, and a command emitted during an update arrives after that update's bindings.
-- **Affected**: a page that counts on a `trigger:` running before a later binding of the same element.
-- **Told**: by the lint (`wcs/radio-before-value`, warning; `wcs/v5-migration` for a `trigger:` written before the element's other inputs). `[wcs/command-not-ready]` says when a trigger found no url.
+- **5.0**: an element's inputs are applied before its `trigger:`, `radio:` and `checkbox:` — as the element is bound, and in each update's pass, where they come right after the element's own bindings queued after them (another element's bindings, a helper child's included, keep the order written). A command emitted during an update arriving after that update's bindings is **not final**: it meets the completion of a command (below), and the two are designed together.
+- **Affected**: a page that counts on a `trigger:` running before a later binding of the same element, or, in an update, before an input written after it.
+- **Told**: by the lint (`wcs/radio-before-value`, warning; `wcs/v5-migration` for a `trigger:` written before the element's other inputs — both gone from the 5.0 lint). `[wcs/command-not-ready]` says when a trigger found no url.
 - **For both**: write the inputs first and `trigger:` / `radio:` last.
 
 <a id="command-event-argument"></a>

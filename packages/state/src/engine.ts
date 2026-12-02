@@ -10,6 +10,9 @@ import { hooks, requireFeature } from "./hooks";
 import { INDEX_PARAM, MAX_INDEX_PARAM } from "./parser/define";
 import { report } from "./parser/raiseError";
 
+/** dom/view.ts isLast, repeated (K_RADIO 9, K_CHECKBOX 10): importing view.ts here reorders the bundle. */
+const last = (b: Binding): boolean => b.kind === 9 || b.kind === 10 || b.name === "trigger";
+
 /** Declarations an add-on serves: without it installed they fail instead of doing nothing. */
 const DECLARATIONS: [string, string][] = [["$watch", "temporal"], ["$stream", "temporal"], ["$listKeys", "list-keys"], ["$recursion", "recursion"]];
 
@@ -1371,12 +1374,26 @@ export class Engine implements ReconcileHooks {
           }
           // `if` / `elseif` conditions first: a branch one closes takes its bindings with it, so
           // they are not applied with the value that closes it (a condition over a getter is
-          // queued after the bindings on the path it reads — docs/seam-apps.md, router-auth)
+          // queued after the bindings on the path it reads — docs/seam-apps.md, router-auth).
           for (let k = 0; k < 2; k++) {
             for (let i = 0; i < q.length; i++) {
               const b = q[i];
               // applied since it was queued (a row slot, when its row was built)
               if (!b.queued || (b.chain === null) === (k === 0)) continue;
+              // 5.0: an element's `radio:` / `checkbox:` / `trigger` waits for the element's own bindings queued after
+              // it in this pass (view.ts isLast, repeated — K_RADIO 9, K_CHECKBOX 10: importing view.ts here reorders
+              // the bundle, +151 B gzip measured). Another element's keep the order written (timing contract §4.4: a
+              // logout's trigger, written before the session is cleared, still sends the header of its child)
+              if (last(b)) {
+                // (the last of them: b goes right after it)
+                let j = q.length;
+                while (--j > i && !(q[j].queued && q[j].node === b.node && !last(q[j])));
+                if (j > i) {
+                  q.splice(j + 1, 0, b);
+                  q.splice(i--, 1);
+                  continue;
+                }
+              }
               b.queued = false;
               if (b.owner === null || b.owner.alive) this.applyBinding(b);
             }

@@ -929,15 +929,11 @@
     },
     {
       "id": "trigger-before-inputs",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
-      "runtime": "loud", "harm": "broken",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Writes `trigger:` before `url:` (and `files:`) in one `data-wcs` on `<wcs-fetch>` / `<wcs-upload>`, so a row created with `trigger: true` fires before its inputs are there.", "ja": "`<wcs-fetch>` / `<wcs-upload>` の 1 つの `data-wcs` で、`trigger:` を `url:`（と `files:`）より前に書く。`trigger: true` で作った行は、入力が揃う前に発火する。" },
-      "effect": { "en": "Bindings apply in the order written: the trigger finds no url (or no files), and nothing is sent, with no `error`. The element warns `[wcs/command-not-ready]` once.", "ja": "束縛は書いた順に当たる。trigger は url（やファイル）を見つけられず、何も送らず、`error` も立てない。要素が `[wcs/command-not-ready]` で 1 回警告する。" },
-      "evidence": [
-        { "file": "packages/fetch/src/components/Fetch.ts", "text": "[wcs/command-not-ready] trigger was refused: there is no url" },
-        { "file": "packages/upload/src/components/Upload.ts", "text": "[wcs/command-not-ready] The upload was refused" }
-      ],
-      "note": { "en": "Found by the state-field-report seam app (an upload row per clip). The element could wait a microtask for the rest of its bindings before it reads them — a 5.0 question, since a direct assignment then reads `loading` later.", "ja": "継ぎ目アプリ state-field-report が見つけた（クリップごとのアップロードの行）。要素が残りの束縛をマイクロタスク 1 つ待ってから読むこともできる — 直接の代入では `loading` が遅れて立つので、5.0 の議題。" }
+      "effect": { "en": "Since 5.0 an element's inputs are applied before its `trigger`, as it is bound and in each update's pass: the trigger finds its url (or its files), and the request goes out in every order. Up to 4.x bindings applied in the order written: the trigger found no url (or no files), and nothing was sent, with no `error` — the element warned `[wcs/command-not-ready]` once, and 4.34's lint reported the order (`wcs/v5-migration`).", "ja": "5.0 から、要素の入力は、束ねるときも更新のたびのパスでも `trigger` より先に当たる: trigger は url（やファイル）を見つけ、どの順でも要求が出る。4.x までは書いた順に当たり、trigger は url（やファイル）を見つけられず、何も送らず、`error` も立たなかった —— 要素が `[wcs/command-not-ready]` を 1 回警告し、4.34 の lint がその順を報告した（`wcs/v5-migration`）。" },
+      "note": { "en": "Found by the state-field-report seam app (an upload row per clip). Designed out by 5.0 on the state's side (docs/v5-direction-2026-11.md §3.4 A and §8.20): the arrival-order suite's trap page `trigger` has no counterexample left. A spread (`...:`) still applies the members in the element's declared order.", "ja": "継ぎ目アプリ state-field-report で見つかった（クリップごとのアップロードの行）。5.0 が state の側で既定で消した（docs/v5-direction-2026-11.md §3.4 の A と §8 の 20）: 到着順の全列挙の罠のページ `trigger` に反例は残っていない。スプレッド（`...:`）は今も要素の宣言の順にメンバーを当てる。" }
     },
     {
       "id": "upload-retry-used-files",
@@ -2038,12 +2034,11 @@
     },
     {
       "id": "radio-before-value",
-      "lint": [{ "code": "wcs/radio-before-value", "severity": "warning" }],
-      "runtime": "silent", "harm": "broken",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Writes `radio:` (or `checkbox:`) before the binding that gives the control its value: `data-wcs=\"radio: theme; attr.value: .value\"` in a `for:` row.", "ja": "`radio:`（または `checkbox:`）を、その要素に値を与える束縛より前に書く: `for:` の行の `data-wcs=\"radio: theme; attr.value: .value\"`。" },
-      "effect": { "en": "Bindings are applied in the order written, and `radio:` compares the element's `value` when it is applied — still the browser's `\"on\"`. No radio is checked at the first render, and nothing says so; a later write of the state checks the right one, which hides it in a page whose value arrives after the first render.", "ja": "束縛は書いた順に当たり、`radio:` は当たるときに要素の `value` を比べる — まだブラウザの既定の `\"on\"`。最初の描画ではどのラジオも選ばれず、何も言わない。後から state に書くと正しいものが選ばれるので、値が最初の描画の後に届くページでは隠れる。" },
-      "disposition": "static-only",
-      "note": { "en": "Found while landing the garden-plots seam app (docs/seam-apps.md): the saved theme reached the state before the page was drawn, and the settings page showed no choice. Since 4.29 the lint reports it at the `radio` / `checkbox` binding, with the order that works — the author's decision of 2026-11-24 (docs/v4-direction-2026-10.md §5.25); re-applying `radio:` when a later binding writes `value` was the other way, and would take core bytes.", "ja": "継ぎ目アプリ garden-plots の取り込みで見つけた（docs/seam-apps.ja.md）: 保存したテーマがページを描く前に state に届くようになり、設定のページがどれも選んでいなかった。 4.29 から、lint が `radio` / `checkbox` の束縛の上で、直した順とともに報告する — 2026-11-24 の著者の決定（docs/v4-direction-2026-10.md §5.25）。後ろの束縛が `value` を書いたときに `radio:` を当て直すのがもう 1 つの道で、core のバイトを使う。" }
+      "effect": { "en": "Since 5.0 an element's `radio:` / `checkbox:` / `trigger` are applied after its other bindings, as it is bound and in each update's pass: either order compares the value the row gives. Up to 4.x bindings were applied in the order written, and `radio:` compared the element's `value` while it was still the browser's `\"on\"`: no radio was checked at the first render, and nothing said so; a later write of the state checked the right one. The lint reported it (`wcs/radio-before-value`, 4.29 – 4.34).", "ja": "5.0 から、要素の `radio:` / `checkbox:` / `trigger` は、束ねるときも更新のたびのパスでも、ほかの束縛の後に当たる: どちらの順でも行が与えた値と比べる。4.x までは書いた順に当たり、`radio:` はまだブラウザの既定の `\"on\"` の `value` と比べた: 最初の描画ではどのラジオも選ばれず、何も言わなかった。後から state に書くと正しいものが選ばれた。lint が報告した（`wcs/radio-before-value`、4.29〜4.34）。" },
+      "note": { "en": "Found while landing the garden-plots seam app (docs/seam-apps.md): the saved theme reached the state before the page was drawn, and the settings page showed no choice. Designed out by 5.0 (docs/v5-direction-2026-11.md §3.4 A and §8.20, decided 2026-11-28 and 2026-12-02).", "ja": "継ぎ目アプリ garden-plots の取り込みで見つかった（docs/seam-apps.ja.md）: 保存したテーマがページを描く前に state に届き、設定のページは何も選んでいなかった。5.0 が既定で消した（docs/v5-direction-2026-11.md §3.4 の A と §8 の 20、2026-11-28 と 2026-12-02 の決定）。" }
     },
     {
       "id": "dcc-declaration-refused",

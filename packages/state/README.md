@@ -740,7 +740,7 @@ Bind a radio button group to a single state value with `radio`:
 
 The radio button whose `value` matches the state value is automatically checked. When the user selects a different radio button, the state is updated. Use `#ro` for read-only.
 
-**The value comes first.** Bindings are applied in the order they are written, and `radio:` compares the element's `value` when it is applied. Written before the binding that gives the radio its value — `radio: theme; attr.value: .value` in a row — it compares the browser's `"on"`, and no radio is checked at the first render; nothing says so, and a later write of the state checks the right one. Write `attr.value: .value; radio: theme` (or `value: .; radio: …`, as below). The same holds for `checkbox:`. Since 4.29 the lint reports the other order (`wcs/radio-before-value`).
+**The value before the comparison.** `radio:` compares the element's `value` when it is applied. Since 5.0 (not released yet) an element's `radio:` / `checkbox:` / `trigger` are applied after its other bindings — as the element is bound, and in each update's pass — so `radio: theme; attr.value: .value` in a row compares the value the row gives, in either order. Up to 4.x bindings were applied in the order written: written before the binding that gives the radio its value, it compared the browser's `"on"`, and no radio was checked at the first render, without a word (a later write of the state checked the right one). For 4.x, write `attr.value: .value; radio: theme` (or `value: .; radio: …`, as below); the lint reported the other order (`wcs/radio-before-value`, 4.29 – 4.34).
 
 Inside a `for` loop:
 

@@ -206,11 +206,6 @@ export interface WcsMessageCatalog {
    * row's radios. `binding` is the binding that holds the row's value (`radio` / `checked`).
    */
   radioNameShared(name: string, binding: 'radio' | 'checked'): string;
-  /**
-   * `radio:` / `checkbox:` written before the binding that gives the control its value. `binding` and `value` are
-   * the two left sides as written (`radio#ro`, `attr.value`); `fix` is the two bindings in the order that works.
-   */
-  radioBeforeValue(binding: string, value: string, checkbox: boolean, fix: string): string;
   /** The right side of a binding is an expression. `fix`: the path and filter that write it (`x|not`), or null (a getter). */
   bindingExpression(expression: string, fix: string | null): string;
   /** An event binding whose right side is a call or a function. `method`: the method it calls, when it can be told. */
@@ -242,8 +237,6 @@ export interface WcsMessageCatalog {
   v5StorageKey(value: string): string;
   /** `key:` bound on a `<wcs-storage>` (5.0 takes `storageKey:` only). */
   v5StorageKeyBinding(): string;
-  /** `trigger:` written before `input`, another input of the same element (5.0 applies the inputs first). */
-  v5TriggerBeforeInput(input: string): string;
   /**
    * `eventToken.<output>:` on an I/O node (`tag`) that starts on its own from the literal attribute `attribute`
    * (`url`, `name`).
@@ -739,8 +732,6 @@ const ja: WcsMessageCatalog = {
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、false のとき ${a}="false" になります。論理属性は値に関係なく、在るだけで効きます: ${a}="false" でも ${a} のままです（属性を外すのは null / undefined だけ）。プロパティを束ねてください: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、属性は "true" か "false" になり、外れることはありません（外すのは null / undefined だけ）。属性の有無を見る側（CSS の [${a}]・hasAttribute()）には、どちらでも在ります。false の間は外すなら attr.${a}: ${rhs}|defaults(null)、文字の "true" / "false" が意図なら attr.${a}: ${rhs}|string と書いてください`,
-  radioBeforeValue: (binding, value, checkbox, fix) =>
-    `「${binding}:」が、この${checkbox ? 'チェックボックス' : 'ラジオ'}に値を与える「${value}:」より前に書かれています。束縛は書いた順に当たるので、値がまだブラウザの既定の "on" のうちに比べられ、最初の描画では何もチェックされません（何も知らせません。後から state に書くと正しいものがチェックされます）。値を先に書いてください: ${fix}。5.0 は要素の入力を radio: / checkbox: より先に当てます（docs/migration-v5.ja.md#inputs-before-commands）`,
   bindingExpression: (expression, fix) =>
     `束縛の右辺はパスとフィルタで、式ではありません: "${expression}" は評価されず、その名前のパスとして引かれます。${fix !== null ? `${fix} と書いてください` : 'その値を計算する getter を state に書き、getter の名前を束ねてください'}`,
   handlerExpression: (property, expression, method) =>
@@ -767,8 +758,6 @@ const ja: WcsMessageCatalog = {
     `<wcs-storage key="${value}">: 5.0 では、キーは storage-key だけになります（React と Vue は key を自分のものにします）。storage-key="${value}" と書いてください。（docs/migration-v5.ja.md#storage-key）`,
   v5StorageKeyBinding: () =>
     `<wcs-storage> の key: — 5.0 では、キーは storageKey だけになります。同じパスで storageKey: と書いてください。（docs/migration-v5.ja.md#storage-key）`,
-  v5TriggerBeforeInput: (input) =>
-    `trigger: が ${input}: より前に書かれています。束縛は書いた順に当たるので、4.x では真の trigger が ${input} の届く前に発火します。5.0 は要素の入力を先に当てます。どちらでも動くように、trigger: を最後に書いてください。（docs/migration-v5.ja.md#inputs-before-commands）`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" は、利用者が <${control}> に打った文字（その value: が同じパスに書き戻します）をマークアップとしてページに入れます: <b> は太字になり、<img src=x onerror=…> はスクリプトを走らせ、打ったものとは違うものが表示されます — フィルタが消毒するのでなければ。テキストとして束ねてください（textContent: ${path}）`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -1210,8 +1199,6 @@ const en: WcsMessageCatalog = {
     `"attr.${a}" is given a boolean. attr.* writes String(value), so false is written as ${a}="false" — and a boolean attribute is on whenever it is present, whatever its value: ${a}="false" still means ${a} (only null / undefined remove an attribute). Bind the property instead: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
     `"attr.${a}" is given a boolean. attr.* writes String(value), so the attribute is "true" or "false" and is never removed (only null / undefined remove it): whatever tests its presence — [${a}] in CSS, hasAttribute() — finds it either way. To remove it while false, write attr.${a}: ${rhs}|defaults(null); if the text "true" / "false" is what is meant, say so: attr.${a}: ${rhs}|string`,
-  radioBeforeValue: (binding, value, checkbox, fix) =>
-    `"${binding}:" is written before "${value}:", which gives this ${checkbox ? 'checkbox' : 'radio'} its value. Bindings are applied in the order written, so it is compared while its value is still the browser's default "on": nothing is checked at the first render — nothing says so, and a later write of the state checks the right one. Write the value first: ${fix}. 5.0 applies an element's inputs before its radio: / checkbox: (docs/migration-v5.md#inputs-before-commands)`,
   bindingExpression: (expression, fix) =>
     `A binding takes a path and filters, not an expression: "${expression}" is not evaluated, it is looked up as a path of that name. ${fix !== null ? `Write ${fix}` : 'Write a getter in the state that computes the value, and bind the getter\'s name'}`,
   handlerExpression: (property, expression, method) =>
@@ -1238,8 +1225,6 @@ const en: WcsMessageCatalog = {
     `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
   v5StorageKeyBinding: () =>
     `key: on a <wcs-storage> — 5.0 takes the key as storageKey only. Write storageKey: with the same path. (docs/migration-v5.md#storage-key)`,
-  v5TriggerBeforeInput: (input) =>
-    `trigger: is written before ${input}:. Bindings apply in the order written, so in 4.x a trigger that is true fires before ${input} is there; 5.0 applies an element's inputs first. For both, write trigger: last. (docs/migration-v5.md#inputs-before-commands)`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=…> runs script, and what is shown is not what was typed — unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) =>

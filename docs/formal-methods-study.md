@@ -170,7 +170,7 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 | `command` (trap: `io-auto-after-state`) | state, fetch; the state's file | 5 | when the state's file takes effect before fetch (1 order) the command is lost; `[wcs/command-token-unbound]` says so |
 | `stream-literal` (trap: `event-before-binding`) | state, sse; the state's file; the event | 10 | when the event takes effect before the state's file (5 orders) the first event is lost; since 4.33 `[wcs/event-before-binding]` says so |
 | `volume-root-code` (trap: `root-code-before-volume`) | state; the root's file and the volume's | 2 | when the root's file comes first (1 order) the value read is `undefined`; nothing is reported |
-| `trigger` (trap: `trigger-before-inputs`) | state, fetch; the state's file | 5 | no request in any order; `[wcs/command-not-ready]` says so |
+| `trigger` (trap: `trigger-before-inputs`) | state, fetch; the state's file | 5 | up to 4.x no request in any order (`[wcs/command-not-ready]` said so); since 5.0, which applies the inputs first, one request in every order |
 
 - 121 orders in all, about 6 seconds in Chromium (CI's e2e runs this spec in Chromium).
 - **The seven pages written as the documents say break no law in any order, in Chromium, Firefox and WebKit. There is no new finding.** In the three browsers the results are the same under load, over 3 to 5 runs.

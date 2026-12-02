@@ -6,7 +6,7 @@
  *   1. （4.34 はリテラルの `*` を含む `$postUpdate` を言った。5.0 は `*` をすべての行にしたので言わない）
  *   2. `<wcs-storage>` の `key`（属性と、`key:` の束縛）
  *   3. （4.34 は `attr.on*:` を言った。5.0 の state は拒むので、wcs/template-syntax の error になる）
- *   4. 要素のほかの入力より前に書いた `trigger:`
+ *   4. （4.34 は要素のほかの入力より前に書いた `trigger:` を言った。5.0 は入力を `trigger:` より先に当てるので言わない）
  *
  * （4.34 は 5. として `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false` も言った。5.0 はこの 2 つを
  * 外し、wcs/behavior-invalid が error で言う — configDeclarationValidator.test.ts）
@@ -90,30 +90,12 @@ describe('3. attr.on*:（5.0 では wcs/template-syntax の error）', () => {
   });
 });
 
-describe('4. 入力より前に書いた trigger:', () => {
-  const page = (binding: string, tag = 'wcs-fetch'): string =>
-    statePage('  go: false,\n  listUrl: "/api",\n  items: null,\n  busy: false,', `<${tag} manual data-wcs="${binding}"></${tag}>`);
-
-  it('trigger: の後ろに要素の入力があれば、trigger: の位置で info にして、その入力を言う', () => {
-    const html = page('trigger: go; url: listUrl; value: items');
-    const found = v5(html);
-    expect(found.map((d) => textOf(html, d))).toEqual(['trigger']);
-    expect(found[0].message).toContain('trigger: is written before url:');
-    expect(found[0].message).toContain('write trigger: last');
-    expect(v5(html, 'ja')[0].message).toContain('trigger: が url: より前に書かれています');
-  });
-
-  it('trigger: が最後、後ろが出力だけ、宣言を知らない要素、ネイティブ要素は言わない', () => {
-    expect(v5(page('url: listUrl; trigger: go'))).toEqual([]);
-    expect(v5(page('trigger: go; value: items; loading: busy'))).toEqual([]);
-    expect(v5(page('trigger: go; url: listUrl', 'my-unknown'))).toEqual([]);
-    expect(v5(statePage('  go: false,\n  listUrl: "",', '<div data-wcs="trigger: go; url: listUrl"></div>'))).toEqual([]);
-    expect(v5(page('trigger: go'))).toEqual([]);
-  });
-
-  it('trigger を持たない要素の trigger: は見ない', () => {
-    // <wcs-defined> は trigger を宣言しない
-    expect(v5(statePage('  go: false,\n  names: "",', '<wcs-defined data-wcs="trigger: go; tags: names"></wcs-defined>'))).toEqual([]);
+// 5.0 applies an element's inputs before its trigger (state's dom/view.ts isLast — inputs-before-commands.test.ts):
+// what 4.34 announced here is the behavior now
+describe('4. 入力より前に書いた trigger:（5.0 では入力が先に当たるので言わない）', () => {
+  it('trigger: の後ろに要素の入力があっても、info にしない', () => {
+    const html = statePage('  go: false,\n  listUrl: "/api",\n  items: null,', '<wcs-fetch manual data-wcs="trigger: go; url: listUrl; value: items"></wcs-fetch>');
+    expect(v5(html)).toEqual([]);
   });
 });
 
