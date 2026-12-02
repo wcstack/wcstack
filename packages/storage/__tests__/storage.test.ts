@@ -106,7 +106,7 @@ describe("Storage", () => {
     it("最初の接続はその場で読み込む（同じタスクで束ねる binding が値を引ける）", () => {
       localStorage.setItem("draft.1", '"one"');
       const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "draft.1");
+      el.setAttribute("storage-key", "draft.1");
       document.body.appendChild(el);
       expect(el.value).toBe("one");
     });
@@ -115,12 +115,12 @@ describe("Storage", () => {
       localStorage.setItem("draft.14", '"fourteen"');
       localStorage.setItem("draft.11", '"eleven"');
       const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "draft.14");
+      el.setAttribute("storage-key", "draft.14");
       document.body.appendChild(el);
       const events = capture(el);
 
       // state のマイクロタスクは、router が中身を入れ直す前に積まれている
-      queueMicrotask(() => { el.key = "draft.11"; });
+      queueMicrotask(() => { el.storageKey = "draft.11"; });
       document.body.removeChild(el);
       document.body.appendChild(el);
       await flush();
@@ -132,7 +132,7 @@ describe("Storage", () => {
     it("同じ key の入れ直しは、マイクロタスクで読み直す（離れていた間の変化を拾う）", async () => {
       localStorage.setItem("draft.5", '"before"');
       const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "draft.5");
+      el.setAttribute("storage-key", "draft.5");
       document.body.appendChild(el);
       document.body.removeChild(el);
       localStorage.setItem("draft.5", '"after"');
@@ -145,7 +145,7 @@ describe("Storage", () => {
     it("同じタスクで 2 回入れ直しても、読み込みは 1 回", async () => {
       localStorage.setItem("draft.8", '"eight"');
       const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "draft.8");
+      el.setAttribute("storage-key", "draft.8");
       document.body.appendChild(el);
       const events = capture(el);
       localStorage.setItem("draft.8", '"eight again"');
@@ -160,7 +160,7 @@ describe("Storage", () => {
     it("読み込みの前に外した要素は読まない", async () => {
       localStorage.setItem("draft.7", '"seven"');
       const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "draft.7");
+      el.setAttribute("storage-key", "draft.7");
       document.body.appendChild(el);
       document.body.removeChild(el);
       document.body.appendChild(el);
@@ -185,7 +185,7 @@ describe("Storage", () => {
 
   it("wcBindable inputsがShellの設定可能サーフェスを宣言している", () => {
     const inputs = Storage.wcBindable.inputs!;
-    expect(inputs.map((i) => i.name)).toEqual(["key", "storageKey", "type", "value", "manual", "trigger"]);
+    expect(inputs.map((i) => i.name)).toEqual(["storageKey", "type", "value", "manual", "trigger"]);
   });
 
   it("wcBindable inputsはattributeヒントを持たない（setterが自己反映するため二重設定を避ける）", () => {
@@ -209,71 +209,29 @@ describe("Storage", () => {
     expect(Storage.wcBindable.inputs!.some((i) => i.name === "trigger")).toBe(true);
   });
 
-  it("key属性の取得と設定ができる", () => {
+  it("storage-key 属性と storageKey プロパティが、要素のキーになる", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    expect(el.key).toBe("");
-    el.key = "my-key";
-    expect(el.key).toBe("my-key");
-    expect(el.getAttribute("key")).toBe("my-key");
+    expect(el.storageKey).toBe("");
+    el.storageKey = "my-key";
+    expect(el.storageKey).toBe("my-key");
+    expect(el.getAttribute("storage-key")).toBe("my-key");
+    el.setAttribute("storage-key", "other");
+    expect(el.storageKey).toBe("other");
+    el.storageKey = null;
+    expect(el.hasAttribute("storage-key")).toBe(false);
+    expect(el.storageKey).toBe("");
   });
 
-  describe("storage-key（React / Vue が key を自分のものにするための別名）", () => {
-    it("storage-key 属性と storageKey プロパティは key と同じ入力になる", () => {
-      const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("storage-key", "alias-key");
-      expect(el.key).toBe("alias-key");
-      expect(el.storageKey).toBe("alias-key");
-      el.storageKey = "other";
-      expect(el.getAttribute("storage-key")).toBe("other");
-      el.storageKey = null;
-      expect(el.hasAttribute("storage-key")).toBe(false);
-      expect(el.key).toBe("");
-    });
-
-    it("storage-key だけで、接続時に読み込み、後からの変更でも読み込む", () => {
-      localStorage.setItem("alias-a", '{"a":1}');
-      localStorage.setItem("alias-b", '{"b":2}');
-      const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("storage-key", "alias-a");
-      document.body.appendChild(el);
-      expect(el.value).toEqual({ a: 1 });
-      el.setAttribute("storage-key", "alias-b");
-      expect(el.value).toEqual({ b: 2 });
-      el.remove();
-    });
-
-    it("key と両方あるときは key が勝ち、storage-key の変更では読み直さない", () => {
-      localStorage.setItem("both-key", '{"k":1}');
-      localStorage.setItem("both-alias", '{"s":1}');
-      const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "both-key");
-      el.setAttribute("storage-key", "both-alias");
-      document.body.appendChild(el);
-      expect(el.key).toBe("both-key");
-      expect(el.value).toEqual({ k: 1 });
-      el.setAttribute("storage-key", "both-alias-2");
-      expect(el.value).toEqual({ k: 1 });
-      el.remove();
-    });
-
-    it("key を外すと storage-key に戻って読み込む。空の key は無いのと同じ", () => {
-      localStorage.setItem("fallback-key", '{"k":1}');
-      localStorage.setItem("fallback-alias", '{"s":1}');
-      const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "fallback-key");
-      el.setAttribute("storage-key", "fallback-alias");
-      document.body.appendChild(el);
-      expect(el.value).toEqual({ k: 1 });
-      el.removeAttribute("key");
-      expect(el.key).toBe("fallback-alias");
-      expect(el.value).toEqual({ s: 1 });
-      // key="" は無いのと同じ: storage-key の変更で読み直す
-      el.setAttribute("key", "");
-      localStorage.setItem("fallback-alias-2", '{"s":2}');
-      el.setAttribute("storage-key", "fallback-alias-2");
-      expect(el.value).toEqual({ s: 2 });
-      el.remove();
-    });
+  it("接続時に読み込み、後からの storage-key の変更でも読み込む", () => {
+    localStorage.setItem("key-a", '{"a":1}');
+    localStorage.setItem("key-b", '{"b":2}');
+    const el = document.createElement("wcs-storage") as Storage;
+    el.setAttribute("storage-key", "key-a");
+    document.body.appendChild(el);
+    expect(el.value).toEqual({ a: 1 });
+    el.setAttribute("storage-key", "key-b");
+    expect(el.value).toEqual({ b: 2 });
+    el.remove();
   });
 
   it("type属性のデフォルトはlocal", () => {
@@ -300,23 +258,23 @@ describe("Storage", () => {
 
   it("undefined はマークアップに書かれた属性へ戻し、null は属性を外す（P1 / P2）", () => {
     const host = document.createElement("div");
-    host.innerHTML = '<wcs-storage key="authored" type="session" manual></wcs-storage>';
+    host.innerHTML = '<wcs-storage storage-key="authored" type="session" manual></wcs-storage>';
     const el = host.firstElementChild as Storage;
-    el.key = "bound";
+    el.storageKey = "bound";
     el.type = "local";
     el.manual = false;
-    el.key = undefined;
+    el.storageKey = undefined;
     el.type = undefined;
     el.manual = undefined;
-    expect(el.getAttribute("key")).toBe("authored");
+    expect(el.getAttribute("storage-key")).toBe("authored");
     expect(el.type).toBe("session");
     expect(el.manual).toBe(true);
-    el.key = null;
+    el.storageKey = null;
     el.type = null;
     el.manual = null;
     // 文字列 "null" ではなく属性なし（既定値）
-    expect(el.hasAttribute("key")).toBe(false);
-    expect(el.key).toBe("");
+    expect(el.hasAttribute("storage-key")).toBe(false);
+    expect(el.storageKey).toBe("");
     expect(el.hasAttribute("type")).toBe(false);
     expect(el.type).toBe("local");
     expect(el.manual).toBe(false);
@@ -325,15 +283,15 @@ describe("Storage", () => {
   it("マークアップに無い key の undefined は文字列 \"undefined\" を書かず属性なしにする", () => {
     const el = document.createElement("wcs-storage") as Storage;
     document.body.appendChild(el);
-    el.key = undefined;
-    expect(el.hasAttribute("key")).toBe(false);
+    el.storageKey = undefined;
+    expect(el.hasAttribute("storage-key")).toBe(false);
     expect(localStorage.getItem("undefined")).toBeNull();
   });
 
   it("value に undefined を代入しても保存済みのエントリを消さない（null は消す）", () => {
     localStorage.setItem("keep-key", '{"kept":true}');
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "keep-key");
+    el.setAttribute("storage-key", "keep-key");
     document.body.appendChild(el);
     expect(el.value).toEqual({ kept: true });
 
@@ -351,7 +309,7 @@ describe("Storage", () => {
 
   it("manual モードで value に undefined を代入してもステージしない", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "manual-undefined-key");
+    el.setAttribute("storage-key", "manual-undefined-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -378,7 +336,7 @@ describe("Storage", () => {
     localStorage.setItem("auto-key", '{"auto":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "auto-key");
+    el.setAttribute("storage-key", "auto-key");
     document.body.appendChild(el);
 
     expect(el.value).toEqual({ auto: true });
@@ -388,7 +346,7 @@ describe("Storage", () => {
     localStorage.setItem("manual-key", '{"manual":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "manual-key");
+    el.setAttribute("storage-key", "manual-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -409,7 +367,7 @@ describe("Storage", () => {
     document.body.appendChild(el);
     expect(el.value).toBeNull();
 
-    el.setAttribute("key", "changed-key");
+    el.setAttribute("storage-key", "changed-key");
     expect(el.value).toEqual({ changed: true });
   });
 
@@ -417,11 +375,11 @@ describe("Storage", () => {
     localStorage.setItem("empty-key", '{"data":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "empty-key");
+    el.setAttribute("storage-key", "empty-key");
     document.body.appendChild(el);
     expect(el.value).toEqual({ data: true });
 
-    el.setAttribute("key", "");
+    el.setAttribute("storage-key", "");
     // valueは前回のまま
     expect(el.value).toEqual({ data: true });
   });
@@ -433,7 +391,7 @@ describe("Storage", () => {
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
-    el.setAttribute("key", "manual-change-key");
+    el.setAttribute("storage-key", "manual-change-key");
     expect(el.value).toBeNull();
   });
 
@@ -441,7 +399,7 @@ describe("Storage", () => {
     localStorage.setItem("not-connected-key", '{"data":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "not-connected-key");
+    el.setAttribute("storage-key", "not-connected-key");
     // DOM未接続
     expect(el.value).toBeNull();
   });
@@ -450,7 +408,7 @@ describe("Storage", () => {
     localStorage.setItem("load-key", '{"loaded":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "load-key");
+    el.setAttribute("storage-key", "load-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -461,7 +419,7 @@ describe("Storage", () => {
 
   it("save()でストレージに保存できる", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "save-key");
+    el.setAttribute("storage-key", "save-key");
     document.body.appendChild(el);
 
     // auto-saveモード: valueセッターが自動的にsave()を呼ぶ
@@ -475,7 +433,7 @@ describe("Storage", () => {
     localStorage.setItem("remove-key", '{"data":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "remove-key");
+    el.setAttribute("storage-key", "remove-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -489,7 +447,7 @@ describe("Storage", () => {
 
   it("sessionStorageを使用できる", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "session-test");
+    el.setAttribute("storage-key", "session-test");
     el.setAttribute("type", "session");
     document.body.appendChild(el);
 
@@ -503,7 +461,7 @@ describe("Storage", () => {
 
   it("valueの設定時にmanualでなければ自動保存される", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "autosave-key");
+    el.setAttribute("storage-key", "autosave-key");
     document.body.appendChild(el);
 
     el.value = { autosaved: true };
@@ -514,7 +472,7 @@ describe("Storage", () => {
     // 指摘1の最終仕様を固定: 主経路（非 manual の value セッター→save()）はライトスルー。
     // 同値代入でも保存され value-changed が毎回発火する（ステージング経路のみ同値ガードを持つ）。
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "echo-key");
+    el.setAttribute("storage-key", "echo-key");
     document.body.appendChild(el);
 
     const events: any[] = [];
@@ -534,7 +492,7 @@ describe("Storage", () => {
 
   it("valueの設定時にmanualなら自動保存されない", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "no-autosave-key");
+    el.setAttribute("storage-key", "no-autosave-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -544,7 +502,7 @@ describe("Storage", () => {
 
   it("manualモードでvalue代入は読み取り値を更新する（getter/setter整合）", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "manual-stage-key");
+    el.setAttribute("storage-key", "manual-stage-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -556,7 +514,7 @@ describe("Storage", () => {
 
   it("manualモードでステージした値をsave()でlocalStorageへコミットできる", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "manual-stage-save-key");
+    el.setAttribute("storage-key", "manual-stage-save-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -571,7 +529,7 @@ describe("Storage", () => {
     // Quick Start「2. オブジェクトの永続化と $trackDependency」の動作を再現:
     // value: settings でオブジェクトをステージし、trigger: settingsChanged で保存。
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "app-settings");
+    el.setAttribute("storage-key", "app-settings");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -589,7 +547,7 @@ describe("Storage", () => {
 
   it("triggerをtrueに設定するとsave()が実行される", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "trigger-key");
+    el.setAttribute("storage-key", "trigger-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -604,7 +562,7 @@ describe("Storage", () => {
 
   it("trigger完了後にfalseにリセットされイベントが発火する", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "trigger-event-key");
+    el.setAttribute("storage-key", "trigger-event-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -641,7 +599,7 @@ describe("Storage", () => {
 
   it("triggerにfalseを設定しても何も起きない", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "no-trigger-key");
+    el.setAttribute("storage-key", "no-trigger-key");
     el.setAttribute("manual", "");
 
     el.trigger = false;
@@ -674,7 +632,7 @@ describe("Storage", () => {
 
   it("ストレージ例外時にerrorがShellゲッター経由で読み取れる", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "shell-error-key");
+    el.setAttribute("storage-key", "shell-error-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -701,7 +659,7 @@ describe("Storage", () => {
     localStorage.setItem("loading-observe-key", '{"data":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "loading-observe-key");
+    el.setAttribute("storage-key", "loading-observe-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -718,7 +676,7 @@ describe("Storage", () => {
 
   it("manualモードでもconnectedCallbackでCoreのkey/typeが現在値へ同期されcross-tab監視が効く", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "manual-sync-key");
+    el.setAttribute("storage-key", "manual-sync-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -736,12 +694,12 @@ describe("Storage", () => {
 
   it("manualモードで接続後にkey変更するとcross-tab監視が新keyを追従する", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "manual-old-key");
+    el.setAttribute("storage-key", "manual-old-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
     // 接続後に key を変更（manual なので load() は走らない）
-    el.setAttribute("key", "manual-new-key");
+    el.setAttribute("storage-key", "manual-new-key");
 
     // 旧 key の storage イベントは無視される
     const oldEvent = new StorageEvent("storage", {
@@ -766,12 +724,12 @@ describe("Storage", () => {
     localStorage.setItem("clearable-key", '{"data":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "clearable-key");
+    el.setAttribute("storage-key", "clearable-key");
     document.body.appendChild(el);
     expect(el.value).toEqual({ data: true });
 
     // key を空に変更（load は走らず value は前回のまま）
-    el.setAttribute("key", "");
+    el.setAttribute("storage-key", "");
     expect(el.value).toEqual({ data: true });
 
     // 旧 key の storage イベントはもう反映されない（Core key が空へ同期済み）
@@ -786,14 +744,14 @@ describe("Storage", () => {
 
   it("再attach時に古いkeyでcross-tab監視が復活しない", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "first-key");
+    el.setAttribute("storage-key", "first-key");
     document.body.appendChild(el);
 
     // detach
     el.remove();
 
     // keyを変更して再attach（manualではないがloadは新keyで走る）
-    el.setAttribute("key", "second-key");
+    el.setAttribute("storage-key", "second-key");
     document.body.appendChild(el);
 
     // 古いkeyのstorageイベントは無視される
@@ -817,7 +775,7 @@ describe("Storage", () => {
 
   it("disconnectedCallbackが呼ばれる", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "disconnect-key");
+    el.setAttribute("storage-key", "disconnect-key");
     document.body.appendChild(el);
 
     // disconnectedCallbackがエラーなく実行されること
@@ -826,7 +784,7 @@ describe("Storage", () => {
 
   it("type属性の変更でCoreのtypeが更新される", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "type-change-key");
+    el.setAttribute("storage-key", "type-change-key");
     document.body.appendChild(el);
 
     el.setAttribute("type", "session");
@@ -835,7 +793,7 @@ describe("Storage", () => {
 
   it("不正なtype属性はlocalにフォールバックし例外を投げない", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "invalid-type-key");
+    el.setAttribute("storage-key", "invalid-type-key");
     document.body.appendChild(el);
 
     expect(() => el.setAttribute("type", "foo")).not.toThrow();
@@ -848,7 +806,7 @@ describe("Storage", () => {
 
   it("接続時に不正なtype属性があってもconnectedCallbackが例外を投げない", () => {
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "invalid-type-connect-key");
+    el.setAttribute("storage-key", "invalid-type-connect-key");
     el.setAttribute("type", "bogus");
     el.setAttribute("manual", "");
 
@@ -859,7 +817,7 @@ describe("Storage", () => {
   it("不正なtype属性は、localStorage を使うことを値ごとに 1 回だけ警告する", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "typo-type-key");
+    el.setAttribute("storage-key", "typo-type-key");
     el.setAttribute("type", "sesion");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
@@ -881,7 +839,7 @@ describe("Storage", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const type of ["local", "session", "", null]) {
       const el = document.createElement("wcs-storage") as Storage;
-      el.setAttribute("key", "valid-type-key");
+      el.setAttribute("storage-key", "valid-type-key");
       if (type !== null) el.setAttribute("type", type);
       el.setAttribute("manual", "");
       document.body.appendChild(el);
@@ -907,7 +865,7 @@ describe("Storage", () => {
     localStorage.setItem("bubble-key", '{"bubbled":true}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "bubble-key");
+    el.setAttribute("storage-key", "bubble-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -937,7 +895,7 @@ describe("autoTrigger", () => {
 
     const el = document.createElement("wcs-storage") as Storage;
     el.id = "my-storage";
-    el.setAttribute("key", "auto-trigger-key");
+    el.setAttribute("storage-key", "auto-trigger-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -1040,7 +998,7 @@ describe("autoTrigger", () => {
 
     const el = document.createElement("wcs-storage") as Storage;
     el.id = "my-storage";
-    el.setAttribute("key", "child-click-key");
+    el.setAttribute("storage-key", "child-click-key");
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
@@ -1114,7 +1072,7 @@ describe("connectedCallbackPromise プロトコル", () => {
     localStorage.setItem("promise-key", '{"data":"test"}');
 
     const el = document.createElement("wcs-storage") as Storage;
-    el.setAttribute("key", "promise-key");
+    el.setAttribute("storage-key", "promise-key");
     document.body.appendChild(el);
 
     await el.connectedCallbackPromise;

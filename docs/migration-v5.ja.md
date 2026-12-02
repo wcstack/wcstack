@@ -180,9 +180,10 @@
 ## `<wcs-storage>` のキーは `storage-key`
 
 - **4.x**: `key` と `storage-key`（プロパティは `storageKey`。4.6 から）は同じ入力の名前。React と Vue は `key` を自分のものとして取るので、JSX に `<wcs-storage key="cart">` と書いた要素にはキーが無い。
-- **5.0**: `key` を外す。名前は `storage-key` だけになる。
+- **5.0**: `key` を外す。名前は `storage-key` だけになる。`key` を渡された要素（属性でも、プロパティでも）にはキーが無く、何も読み込まず、何も保存せず、1 回そう言う（`[wcs/storage-key-removed]`）。`key:` の束縛は拒まれ（`#38`）、スプレッドは `<パス>.storageKey` を読む。lint はどれも error で報告する（`wcs/storage-key-removed`。`key:` は `wcs/tag-member-unknown`）。`@wcstack/storage` を 4.x に固定したページには言わない。ヘッドレスの `StorageCore` は今までどおり `key` を取る。
+- **影響を受けるページ**: ストレージに `key` で名前を付けているすべてのページ —— 保存したものは、同じキーの下に残っている: 同じ値で `storage-key` を書く。両方に違う値を書いたページ: 4.x は `key` を、5.0 は `storage-key` を使う。
 - **知らせ**: `key` を渡された `<wcs-storage>` が 1 回警告する（`[wcs/v5-migration]`）。lint も報告する（`wcs/v5-migration`）。
-- **どちらでも動く形**: `storage-key="cart"`。束縛では `storageKey: <パス>`。
+- **どちらでも動く形**: `storage-key="cart"`。束縛では `storageKey: <パス>`。スプレッドの下のスロットは `storageKey`。
 
 <a id="inputs-before-commands"></a>
 ## 入力が先、命令が後

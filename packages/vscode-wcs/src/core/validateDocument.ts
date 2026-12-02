@@ -43,7 +43,7 @@ import {
 import { validateCollectionMutations } from "../service/collectionMutationValidator.js";
 import { validateStreamDeclarations } from "../service/streamDeclarationValidator.js";
 import { validateHtmlSinkInputs } from "../service/htmlSinkInputValidator.js";
-import { validateV5Migration } from "../service/v5MigrationValidator.js";
+import { validateStorageKeys } from "../service/storageKeyValidator.js";
 import { validateEventsBeforeBinding } from "../service/eventBeforeBindingValidator.js";
 import { validateModuleTopReads } from "../service/moduleTopReadValidator.js";
 import { validateStateAbsent, validateStateSchemaDrift, validateStateSources } from "../service/stateSourceValidator.js";
@@ -277,8 +277,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   out.push(...validateWatchDeclarations(text, stateTagName, locale, fileReader, bindAttribute, applicationSchema));
   // `$stream` entries the runtime refuses when it takes the state in (no `source`, a `fold` without `initial`)
   out.push(...validateStreamDeclarations(text, stateTagName, locale));
-  // what 5.0 changes, as far as the markup and the scripts show it (docs/migration-v5.md): info
-  out.push(...validateV5Migration(text, bindAttribute, stateTagName, locale, fileReader));
+  // the key of a <wcs-storage> given as `key`, which 5.0 does not read
+  out.push(...validateStorageKeys(text, bindAttribute, stateTagName, locale, fileReader));
   // `$scan` 宣言（runtime の scan/processScanDeclaration.ts と同じ診断 code。3 コード持ち）
   out.push(...validateScanDeclarations(text, stateTagName, locale));
   // `$recursion` 宣言と `**` の使い方（runtime の recursion/ と同じ診断 code）。

@@ -10,6 +10,8 @@
 - `wcs/path-readonly`: `$behavior: { enableDirectionalInitialSync: false }` のページを読み分けない（出力は束ねた時点で書かれる、と常に判定する）。
 - `$behavior` の型（preamble）は manifest から作るので、5.0 の state を同梱すると `enableMustache` だけになる。
 - `wcs/v5-migration` は、リテラルのパスに `*` を含む `$postUpdate` を言わなくなった（5.0 は `*` をすべての行にした）。
+- `wcs/storage-key-removed`（新規、error）: `<wcs-storage>` のキーを `key` で渡した形 — 属性、`attr.key:`、state に `<パス>.key` があって `<パス>.storageKey` が無いスプレッド。5.0 の要素は `key` を読まない（何も読み込まず、何も保存しない）。`key:` の束縛は `wcs/tag-member-unknown`。`@wcstack/storage` か `wcstack` の束を 5 より前の major に固定したページには言わない。
+- `wcs/v5-migration`（info）を外した: 残っていたのは `<wcs-storage>` の `key` だけで、5.0 では上の error になった。
 - `wcs/handle-bound-as-value` を error にした: 5.0 の state は、`semantics: "handle"` と宣言された出力をパスに束ねるのを拒む（#55）。ページが定義した要素の、リテラルで書いた `semantics: "handle"` も読む。入力でもある handle は言わない。スプレッドの展開（書き込みの検査・`→ N props` の表示）は、state と同じく handle を除く。
 - `wcs/base-href-missing`（warning）を外した: 5.0 の router は basename を導かない。根で配るページには `<base href>` が要らず、名指さずにサブフォルダで配ったページは、実行時のエラーが basename が空だと言う。
 - `wcs/radio-before-value`（warning）を外し、`wcs/v5-migration` は入力より前に書いた `trigger:` を言わなくなった: 5.0 の state は要素の `radio:` / `checkbox:` / `trigger` を、ほかの束縛の後に当てる（束ねるときも更新でも）。

@@ -323,7 +323,7 @@ framework は JSX 要素の props も Vue テンプレートの束縛も書い�
 React と Vue は `key`（と `ref`）を自分のものとして取り、要素に渡さない。JSX や Vue のテンプレートの
 `<wcs-storage key="…">` には key が無く、何も読み込まず何も保存しない: `storage-key` を書く（4.6
 から。key の無いままの最初の保存で、要素が `[wcs/command-not-ready]` で警告する）。4.5 以前では、ref を通して
-`el.key` を代入する。
+`el.key` を代入する。5.0（未リリース）には `key` が無く、渡された要素は `[wcs/storage-key-removed]` で言う。
 
 コンポーネントの `key` は、その寿命も決める。変わる `key` はコンポーネントを付け直し、その中の I/O ノードは
 みな最初からやり直す: `<wcs-sse>` や `<wcs-ws>` はそのたびに新しい接続を開き、前の接続の `Last-Event-ID` を

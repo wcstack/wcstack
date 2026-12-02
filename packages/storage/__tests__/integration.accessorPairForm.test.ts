@@ -40,7 +40,7 @@ function readForm(stateEl: any): { name: string; email: string } {
 async function mount(): Promise<{ host: HTMLElement; stateEl: any; name: HTMLInputElement; email: HTMLInputElement; storage: any; setterCalls: () => number }> {
   const host = document.createElement("div");
   host.innerHTML = `
-    <wcs-storage key="${KEY}" type="local" data-wcs="value#init=element: formSnapshot"></wcs-storage>
+    <wcs-storage storage-key="${KEY}" type="local" data-wcs="value#init=element: formSnapshot"></wcs-storage>
     <input class="name" data-wcs="value: form.name">
     <input class="email" data-wcs="value: form.email">
     <wcs-state></wcs-state>

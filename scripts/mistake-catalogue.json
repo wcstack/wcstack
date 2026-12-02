@@ -971,13 +971,22 @@
       "evidence": [{ "file": "packages/camera/src/core/CameraCore.ts", "text": "[wcs/camera-keep-alive-missing]" }]
     },
     {
+      "id": "storage-key-removed",
+      "lint": [{ "code": "wcs/storage-key-removed", "severity": "error" }, { "code": "wcs/tag-member-unknown", "severity": "error" }],
+      "runtime": "same", "harm": "data-loss",
+      "mistake": { "en": "Gives `<wcs-storage>` its key as `key`: the markup (`<wcs-storage key=\"cart\">`) or the property of 4.x, a `key:` binding, or the slot `key` under a spread.", "ja": "`<wcs-storage>` のキーを `key` で渡す: 4.x のマークアップ（`<wcs-storage key=\"cart\">`）やプロパティ、`key:` の束縛、スプレッドの下の `key` のスロット。" },
+      "effect": { "en": "Since 5.0 the element's key is `storage-key` (the property `storageKey`) only: the element has no key, loads nothing and saves nothing, and what the page kept is out of its reach. An element given the attribute or the property says so once when it connects or is assigned (`[wcs/storage-key-removed]`); a `key:` binding is refused (`#38`, `[wcs/tag-member-unknown]`). A spread with the slot `key` is told by the lint only, until the element is asked to save (`[wcs/command-not-ready]`).", "ja": "5.0 から、要素のキーは `storage-key`（プロパティは `storageKey`）だけ: 要素にはキーが無く、何も読み込まず、何も保存せず、ページが残したものに届かない。属性かプロパティを渡された要素は、つながったときか代入されたときに 1 回そう言う（`[wcs/storage-key-removed]`）。`key:` の束縛は拒まれる（`#38`、`[wcs/tag-member-unknown]`）。スプレッドの下の `key` は、保存を求められるまで（`[wcs/command-not-ready]`）lint だけが言う。" },
+      "evidence": [{ "file": "packages/storage/src/components/Storage.ts", "text": "[wcs/storage-key-removed]" }],
+      "note": { "en": "5.0 removed `key` (docs/v5-direction-2026-11.md §3.1.8, decided 2026-11-28); 4.34 announced it (`[wcs/v5-migration]`). The lint is silent on a page that pins `@wcstack/storage` to 4.x, where `key` works.", "ja": "5.0 が `key` を外した（docs/v5-direction-2026-11.md §3.1 の 8、2026-11-28 の決定）。4.34 が予告した（`[wcs/v5-migration]`）。`@wcstack/storage` を 4.x に固定したページでは `key` が効くので、lint は黙る。" }
+    },
+    {
       "id": "storage-key-in-framework",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
+      "lint": [],
       "runtime": "loud", "harm": "data-loss",
       "mistake": { "en": "Writes `key` on `<wcs-storage>` in JSX or a Vue template (`<wcs-storage key=\"cart\">`), as the storage README's React and Vue examples did.", "ja": "JSX や Vue のテンプレートで `<wcs-storage>` に `key` を書く（`<wcs-storage key=\"cart\">`）。storage の README の React と Vue の例がそうだった。" },
-      "effect": { "en": "React and Vue keep `key` for themselves and never hand it to the element: it has no key, so nothing is loaded or stored, and the refusal goes to `error` only. Since 4.6 the element warns `[wcs/command-not-ready]` once at the first load, save or remove, and `storage-key` (the property `storageKey`) is the same input under a name both frameworks leave alone. Since 4.34, an element given a `key` says once that 5.0 takes `storage-key` only (`[wcs/v5-migration]`).", "ja": "React と Vue は `key` を自分のものとして取り、要素に渡さない。要素には key が無く、何も読み込まず、何も保存せず、拒んだことは `error` に入るだけだった。4.6 から、最初の読み込み・保存・削除で要素が `[wcs/command-not-ready]` で 1 回警告する。`storage-key`（プロパティは `storageKey`）は、どちらのフレームワークも触らない名前の同じ入力。4.34 から、`key` を渡された要素は、5.0 では `storage-key` だけになると 1 回言う（`[wcs/v5-migration]`）。" },
+      "effect": { "en": "React and Vue keep `key` for themselves and never hand it to the element: it has no key, so nothing is loaded or stored, and the refusal goes to `error` only. Since 4.6 the element warns `[wcs/command-not-ready]` once at the first load, save or remove, and `storage-key` (the property `storageKey`) reaches the element in both; since 5.0 it is the key's one name.", "ja": "React と Vue は `key` を自分のものとして取り、要素に渡さない。要素には key が無く、何も読み込まず、何も保存せず、拒んだことは `error` に入るだけだった。4.6 から、最初の読み込み・保存・削除で要素が `[wcs/command-not-ready]` で 1 回警告する。`storage-key`（プロパティは `storageKey`）は、どちらのフレームワークでも要素に届く。5.0 からは、これがキーの唯一の名前になった。" },
       "evidence": [{ "file": "packages/storage/src/core/StorageCore.ts", "text": "was refused: there is no key, so nothing is" }],
-      "note": { "en": "Found by the fw-inventory seam app (React 19 and Vue 3 over the I/O nodes). A `<wcs-storage>` that only restores and never saves still says nothing: an element connected without a key is also what a `key:` binding looks like before state applies it. 5.0 agenda: `key` is removed, `storage-key` is the one name (decided 2026-11-28).", "ja": "継ぎ目アプリ fw-inventory（React 19 と Vue 3 から I/O ノードを使う）が見つけた。復元だけして保存しない `<wcs-storage>` は今も何も言わない。key の無いまま接続した要素は、state が `key:` の束縛を当てる前の姿でもある。5.0 の議題: `key` を外し、名前は `storage-key` だけにする（2026-11-28 に決定）。" }
+      "note": { "en": "Found by the fw-inventory seam app (React 19 and Vue 3 over the I/O nodes). A `<wcs-storage>` that only restores and never saves still says nothing here: an element connected without a key is also what a `storageKey:` binding looks like before state applies it.", "ja": "継ぎ目アプリ fw-inventory（React 19 と Vue 3 から I/O ノードを使う）が見つけた。復元だけして保存しない `<wcs-storage>` は、ここでは今も何も言わない。key の無いまま接続した要素は、state が `storageKey:` の束縛を当てる前の姿でもある。" }
     },
     {
       "id": "upload-files-before-url",

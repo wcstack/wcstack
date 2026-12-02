@@ -233,10 +233,14 @@ export interface WcsMessageCatalog {
    * back through a two-way `value:`. `path`: the sink's path as written.
    */
   htmlSinkInput(binding: string, control: string, path: string): string;
-  /** `<wcs-storage key="…">`: `value` is the key written (5.0 takes `storage-key` only). */
-  v5StorageKey(value: string): string;
-  /** `key:` bound on a `<wcs-storage>` (5.0 takes `storageKey:` only). */
-  v5StorageKeyBinding(): string;
+  /** `<wcs-storage key="…">`: `value` is the key written, `kept` the tag's `storage-key` (null when it has none). 5.0 reads `storage-key` only. */
+  storageKeyRemoved(value: string, kept: string | null): string;
+  /** `key:` bound on a `<wcs-storage>`: not a member since 5.0 (#38). */
+  storageKeyBinding(): string;
+  /** `attr.key:` bound on a `<wcs-storage>`: the attribute is not read since 5.0. */
+  storageKeyAttrBinding(): string;
+  /** A spread on a `<wcs-storage>` whose state has `<path>.key` and no `<path>.storageKey`. */
+  storageKeySpread(path: string): string;
   /**
    * `eventToken.<output>:` on an I/O node (`tag`) that starts on its own from the literal attribute `attribute`
    * (`url`, `name`).
@@ -753,10 +757,14 @@ const ja: WcsMessageCatalog = {
     `$stream のエントリ "${name}" に source（関数）がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}" needs a source function.）ので、ページは初期化に失敗し、何も束ねられません。source: (args, signal) => … を書いてください（async iterable か ReadableStream を返す）`,
   streamFoldWithoutInitial: (name) =>
     `$stream のエントリ "${name}" は fold があって initial がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}": fold needs an initial value.）ので、ページは初期化に失敗し、何も束ねられません。最初のチャンクを畳み込む値を initial に書いてください（initial: "" / [] / {} / 0）`,
-  v5StorageKey: (value) =>
-    `<wcs-storage key="${value}">: 5.0 では、キーは storage-key だけになります（React と Vue は key を自分のものにします）。storage-key="${value}" と書いてください。（docs/migration-v5.ja.md#storage-key）`,
-  v5StorageKeyBinding: () =>
-    `<wcs-storage> の key: — 5.0 では、キーは storageKey だけになります。同じパスで storageKey: と書いてください。（docs/migration-v5.ja.md#storage-key）`,
+  storageKeyRemoved: (value, kept) =>
+    `<wcs-storage key="${value}">: 5.0 から、キーは storage-key だけで、key は読まれません — ${kept === null || kept === '' ? 'この要素にはキーが無く、何も読み込まず、何も保存しません' : `この要素は "${kept}" に値を置きます（4.x は key を使いました）`}。storage-key="${value}" と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageKeyBinding: () =>
+    `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。ページの初期化か、その束縛が失敗します）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageKeyAttrBinding: () =>
+    `<wcs-storage> の attr.key: — 5.0 から、属性 key は読まれず、この束縛では要素にキーが入りません（何も読み込まず、何も保存しません）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageKeySpread: (path) =>
+    `"...: ${path}" は、4.x までは "${path}.key" を <wcs-storage> のキーとして渡していました。5.0 から、要素のキーは storageKey だけなので、この要素にはキーが無く、何も読み込まず、何も保存しません。スロットの名前を "${path}.storageKey" にしてください（docs/migration-v5.ja.md#storage-key）`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" は、利用者が <${control}> に打った文字（その value: が同じパスに書き戻します）をマークアップとしてページに入れます: <b> は太字になり、<img src=x onerror=…> はスクリプトを走らせ、打ったものとは違うものが表示されます — フィルタが消毒するのでなければ。テキストとして束ねてください（textContent: ${path}）`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -1218,10 +1226,14 @@ const en: WcsMessageCatalog = {
     `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => …, returning an async iterable or a ReadableStream`,
   streamFoldWithoutInitial: (name) =>
     `$stream entry "${name}" has a fold and no initial: the runtime refuses the state when it takes it in ($stream entry "${name}": fold needs an initial value.), so the page fails to initialize and nothing on it is bound. Give the value the first chunk is folded onto: initial: "" (or [], {}, 0)`,
-  v5StorageKey: (value) =>
-    `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
-  v5StorageKeyBinding: () =>
-    `key: on a <wcs-storage> — 5.0 takes the key as storageKey only. Write storageKey: with the same path. (docs/migration-v5.md#storage-key)`,
+  storageKeyRemoved: (value, kept) =>
+    `<wcs-storage key="${value}">: since 5.0 the key is storage-key only, and key is not read — ${kept === null || kept === '' ? 'this element has no key: it loads nothing and saves nothing' : `this element keeps its value under "${kept}" (4.x took the key)`}. Write storage-key="${value}" (docs/migration-v5.md#storage-key)`,
+  storageKeyBinding: () =>
+    `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the page fails to initialize, or the binding does). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageKeyAttrBinding: () =>
+    `attr.key: on a <wcs-storage> — since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageKeySpread: (path) =>
+    `"...: ${path}" gave <wcs-storage> its key from "${path}.key" up to 4.x. Since 5.0 the element's key is storageKey, so this element has none: it loads nothing and saves nothing. Name the slot "${path}.storageKey" (docs/migration-v5.md#storage-key)`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=…> runs script, and what is shown is not what was typed — unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) =>

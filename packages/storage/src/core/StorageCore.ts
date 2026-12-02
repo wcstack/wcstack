@@ -126,7 +126,7 @@ export class StorageCore extends EventTarget {
 
   set key(value: string) {
     // Defensive normalization for direct Core use (the Shell already passes a
-    // string via `getAttribute("key") || ""`). Coercing to String keeps a
+    // string via `getAttribute("storage-key") ?? ""`). Coercing to String keeps a
     // non-string assignment from poisoning the cross-tab `e.key !== _key`
     // comparison; empty keys are still rejected at operation time.
     this._key = String(value);
@@ -302,7 +302,7 @@ export class StorageCore extends EventTarget {
   }
 
   // An operation without a key does nothing, and only a page that binds `error` heard of it. In React and
-  // Vue the usual cause is `key` itself: both keep it for themselves and never hand it to the element
+  // Vue the usual cause is a `key` in the template: both keep it and never hand it to the element
   // (docs/seam-apps.md, fw-inventory). Said once per outage (the I/O command policy,
   // docs/v4-direction-2026-10.md): a key resets it. Once per element was once per page life — a
   // route puts the same element back on every entry, so the next outage went unsaid
@@ -312,8 +312,8 @@ export class StorageCore extends EventTarget {
     this._toldNoKey = true;
     console.warn(
       `[@wcstack/storage] [wcs/command-not-ready] ${operation}() was refused: there is no key, so nothing is ` +
-        "loaded or stored. It goes to `error` too. Give the element a `key` — in React and Vue, which keep `key` " +
-        "for themselves, write `storage-key`. (Said once until the element has a key again.)",
+        "loaded or stored. It goes to `error` too. Give the element a `storage-key` (its property is `storageKey`; a " +
+        "StorageCore takes `key`). (Said once until there is a key again.)",
       this._target,
     );
   }
