@@ -27,9 +27,26 @@ interface Definition {
 
 /** DCC instances by host element, and the definition of each instance's inner engine. */
 const instances = new WeakMap<Element, Definition>();
-const byEngine = new WeakMap<Engine, { host: Element; def: Definition }>();
+const byEngine = new WeakMap<Engine, { host: Element; def: Definition; initial: ReadonlyMap<string, unknown> }>();
 /** What was written to an instance before its state was there (dccEngineCreated lands it). */
 const pending = new WeakMap<Element, [string, unknown][]>();
+
+/**
+ * A copy of plain data (objects and arrays, in depth — an instance writes inside its own in place, `this["filter.text"] = …`);
+ * anything else is itself.
+ */
+function copied(value: any, seen = new Map<object, object>()): any {
+  const array = Array.isArray(value);
+  if (!array && (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype)) return value;
+  let out = seen.get(value);
+  if (out === undefined) {
+    seen.set(value, (out = array ? [] : {}));
+    const all: Record<string, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value);
+    for (const key of Object.keys(all)) if ("value" in all[key]) all[key].value = copied(all[key].value, seen);
+    Object.defineProperties(out, all);
+  }
+  return out;
+}
 
 function names(state: Record<string, any>, key: string): string[] {
   const v = state[key];
@@ -139,11 +156,13 @@ function define(tag: string, content: DocumentFragment, mode: ShadowRootMode, st
         get(this: Element) { return inner(this)?.proxy[name]; },
         set(this: Element, value: unknown) {
           const engine = inner(this);
-          if (engine !== null) engine.proxy[name] = value;
+          // "no value" — since 5.0 the state writes it after a value (the wc-bindable applier profile, A2): a bindable goes back
+          // to what the instance started with (producer guidance P1), and one given it before its state is there was given nothing
+          const none = value === undefined && bindables.includes(name);
+          if (engine !== null) engine.proxy[name] = none ? copied(byEngine.get(engine)?.initial.get(name)) : value;
           else {
-            let q = pending.get(this);
-            if (q === undefined) pending.set(this, (q = []));
-            q.push([name, value]);
+            const q = pending.get(this) ?? [];
+            pending.set(this, none ? q.filter(([n]) => n !== name) : [...q, [name, value]]);
           }
         },
       });
@@ -178,7 +197,9 @@ export function dccEngineCreated(engine: Engine, root: Node): void {
   const host = (root as ShadowRoot).host;
   const def = host === undefined ? undefined : instances.get(host);
   if (def === undefined) return;
-  byEngine.set(engine, { host, def });
+  // what the instance's own state declares (an accessor has none)
+  const own = (name: string): unknown => copied(Object.getOwnPropertyDescriptor(engine.target, name)?.value);
+  byEngine.set(engine, { host, def, initial: new Map(def.bindables.map((name) => [name, own(name)])) });
   // what the page gave the instance before its state was there: in it before its bindings are built and
   // `$connectedCallback` runs. Landed after them, neither that callback nor a `$watch` (which starts
   // after it) saw the first value (docs/seam-apps.md, garden-plots)

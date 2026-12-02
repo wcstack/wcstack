@@ -170,8 +170,8 @@ export class WcsCamera extends HTMLElement {
   // The setters never let setAttribute stringify null / undefined (a "undefined"
   // device-id would become an exact constraint no camera matches): `null`
   // removes the attribute (the default), `undefined` restores the attribute the
-  // element started with (wc-bindable producer guidance P1; React 19 and a
-  // direct assignment deliver it, @wcstack/state does not).
+  // element started with (wc-bindable producer guidance P1; @wcstack/state,
+  // React 19 and a direct assignment deliver it).
 
   get audio(): boolean { return this.hasAttribute("audio"); }
   set audio(value: boolean | null | undefined) { reflectBooleanAttribute(this, "audio", value); }

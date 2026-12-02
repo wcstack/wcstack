@@ -138,7 +138,8 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
         // the protocol's default getter: diagnostics tells the two shapes it can see are wrong
         if (!out.occurrence) hooks.detail?.(el, name, v);
       }
-      if (b.applying && Object.is(v, b.value)) return; // our own write echoing back
+      // our own write echoing back — after undefined, whatever the element restored
+      if (b.applying && (b.value === undefined || Object.is(v, b.value))) return;
       v = pipe(b.inFilters, v);
       // the element already shows this value: the apply this write causes must not echo it
       // back to the element it came from

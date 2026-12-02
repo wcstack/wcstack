@@ -528,7 +528,7 @@ describe("HTML の書き込み先と Trusted Types", () => {
 });
 
 describe("wc-bindable の要素へのプロパティ", () => {
-  it("状態が undefined になっても要素は自分の値を保ち、同じ値は書き直さない", async () => {
+  it("同じ値は書き直さない。値の後の undefined は書く（undefined-input.test.ts）", async () => {
     const tag = field();
     const { root, write } = await page(`<${tag} class="a" data-wcs="value: x"></${tag}><${tag} class="b" data-wcs="value: same"></${tag}>`, { x: "a", same: "own" });
     const a = root.querySelector(".a") as any;
@@ -538,8 +538,7 @@ describe("wc-bindable の要素へのプロパティ", () => {
     // the element already shows "own": no write
     expect(b.writes).toEqual([]);
     await write((s) => { s.x = undefined; });
-    expect(a.value).toBe("a");
-    expect(a.writes).toEqual(["a"]);
+    expect(a.writes).toEqual(["a", undefined]);
     await write((s) => { s.x = "c"; s.same = "new"; });
     expect(a.value).toBe("c");
     expect(b.writes).toEqual(["new"]);

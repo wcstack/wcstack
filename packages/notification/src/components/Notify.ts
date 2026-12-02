@@ -112,8 +112,7 @@ export class WcsNotify extends HTMLElement {
   // Input setters never let setAttribute stringify null / undefined: `null`
   // removes the attribute (the default — no option, `mode` "auto"), `undefined`
   // restores the attribute the element started with (wc-bindable producer
-  // guidance P1; React 19 and a direct assignment deliver it, @wcstack/state
-  // does not).
+  // guidance P1; @wcstack/state, React 19 and a direct assignment deliver it).
 
   get mode(): NotifyBackend {
     const m = this.getAttribute("mode");
@@ -217,10 +216,10 @@ export class WcsNotify extends HTMLElement {
 
   set notice(value: string | null) {
     // Reactive: writing a new value shows it. `manual` mutes the path entirely
-    // (the imperative `notify` command still works). @wcstack/state never writes
-    // `undefined`, but a wc-bindable applier writes it after a value (applier
-    // profile A2; React 19 does too), and a direct assignment can: "no value" is
-    // not a notice, so null/undefined are a no-op.
+    // (the imperative `notify` command still works). A wc-bindable applier
+    // writes `undefined` after a value (applier profile A2; @wcstack/state and
+    // React 19 do), and a direct assignment can: "no value" is not a notice, so
+    // null/undefined are a no-op.
     if (value == null) return;
     if (this.manual) return;
     const v = String(value);

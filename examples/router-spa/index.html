@@ -150,13 +150,22 @@
         this.replaceUrl = "?";
       },
 
-      // Detail URL derived from the path. Off the detail page this returns
-      // undefined, and undefined is never written to the element (write-skip
-      // semantics) — so <wcs-fetch> keeps its last url and stays quiet.
-      // Re-visiting the same product therefore does NOT refetch (same-value
-      // guard): the cached value is shown instantly.
+      // Detail URL derived from the product opened last, which the state keeps
+      // while another page is shown — so the url does not change there, and
+      // <wcs-fetch> stays quiet. Re-visiting the same product therefore does NOT
+      // refetch (same-value guard): the cached value is shown instantly.
+      // (undefined means "no url yet" here: before the first visit. Going back
+      // to undefined would take the element's url away since 5.0, and the next
+      // visit would fetch again.)
+      openedId: null,
+      $watch: {
+        // also runs for the id a deep link starts with
+        productId(id) {
+          if (id !== null) this.openedId = id;
+        },
+      },
       get "productFetch.url"() {
-        return this.productId ? "/api/products/" + this.productId : undefined;
+        return this.openedId === null ? undefined : "/api/products/" + this.openedId;
       },
 
       // --- List page flags --------------------------------------------

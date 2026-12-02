@@ -66,7 +66,7 @@ The author's friction log, the 17 mistakes made on purpose, and how each claim w
 | Where Web MIDI is absent, `<wcs-midi>` said `permission: "prompt"` until `request()` | `unsupported` at connect |
 | A removed `<wcs-audio>` left `voices` and `running` in state | published on disconnect |
 | A structural attribute bound to state cut every held note without a word | `[wcs/audio-voices-cut]` |
-| A sound link or a stored sound without a key left the node on the previous sound's value | `[wcs/input-undefined]` |
+| A sound link or a stored sound without a key left the node on the previous sound's value | `[wcs/input-undefined]`; since 5.0 (not released yet) the node goes back to its default |
 | `out:` on `<wcs-env>` failed the page with a sentence that named no tag | `[wcs/tag-member-unknown]` names the tag |
 | The lint ignored a getter's `@type`, rows from `Array.from` and `[...Array(n).keys()]`, and a namespace import's spread | all read |
 

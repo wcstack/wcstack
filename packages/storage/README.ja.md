@@ -271,7 +271,7 @@ HTML、JS、または `@wcstack/state` バインディングからストレー�
 | `trigger` | `boolean` | 単方向の保存トリガー |
 | `manual` | `boolean` | 自動読み込み・自動保存を無効化 |
 
-**`null` と `undefined`。** 属性に対応する入力（`storageKey`・`type`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値（key なし・`local`・manual でない）に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`value = null` はストレージからキーを削除します（`manual` モードでは次の保存用に `null` をステージします）。`value = undefined` は何もしません — 保存済みのエントリは残り、何もステージしません。`trigger` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`storageKey`・`type`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値（key なし・`local`・manual でない）に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0（未リリース）から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`value = null` はストレージからキーを削除します（`manual` モードでは次の保存用に `null` をステージします）。`value = undefined` は何もしません — 保存済みのエントリは残り、何もステージしません。`trigger` はどちらも無視します。
 
 ## `:state()` による CSS スタイリング
 

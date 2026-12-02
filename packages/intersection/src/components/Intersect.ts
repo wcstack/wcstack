@@ -128,9 +128,9 @@ export class WcsIntersect extends HTMLElement {
   // "undefined" target is a selector that matches nothing, which would tear the
   // observation down): `null` removes the attribute (the default), `undefined`
   // restores the attribute the element started with (wc-bindable producer
-  // guidance P1; React 19 and a direct assignment deliver it, @wcstack/state
-  // does not). A change of target / root / root-margin / threshold re-observes
-  // through attributeChangedCallback as before.
+  // guidance P1; @wcstack/state, React 19 and a direct assignment deliver it).
+  // A change of target / root / root-margin / threshold re-observes through
+  // attributeChangedCallback as before.
 
   get target(): string {
     return this.getAttribute("target") ?? "";

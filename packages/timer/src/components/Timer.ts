@@ -100,9 +100,9 @@ export class Timer extends HTMLElement {
   // Input setters never let setAttribute stringify null / undefined: `null`
   // removes the attribute (the documented default), `undefined` restores the
   // attribute the element started with (wc-bindable producer guidance P1;
-  // React 19 and a direct assignment deliver it, @wcstack/state does not).
-  // An `interval` write still goes through attributeChangedCallback, so a
-  // running timer swaps to the restored / default period in place.
+  // @wcstack/state, React 19 and a direct assignment deliver it). An `interval`
+  // write still goes through attributeChangedCallback, so a running timer swaps
+  // to the restored / default period in place.
 
   get interval(): number {
     const attr = this.getAttribute("interval");

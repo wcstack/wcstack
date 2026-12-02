@@ -139,7 +139,7 @@ export class WcsSse extends HTMLElement {
   // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url は
   // attributeChangedCallback が EventSource を /undefined へ張ってしまう）。`null` は属性を
   // 外して既定値へ、`undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer
-  // guidance P1。React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+  // guidance P1。@wcstack/state、React 19、直接の代入は undefined を書く）。
 
   get url(): string {
     return this.getAttribute("url") || "";

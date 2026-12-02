@@ -110,8 +110,8 @@ export class WcsSpeak extends HTMLElement {
   //
   // Setters never let setAttribute stringify null / undefined: `null` removes
   // the attribute (the default), `undefined` restores the attribute the element
-  // started with (wc-bindable producer guidance P1; React 19 and a direct
-  // assignment deliver it, @wcstack/state does not).
+  // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+  // and a direct assignment deliver it).
 
   get rate(): number {
     return this._numberAttr("rate", 1);
@@ -170,10 +170,10 @@ export class WcsSpeak extends HTMLElement {
   set say(value: string | null) {
     // Reactive: writing a new value speaks it. `manual` mutes the path entirely
     // (the imperative `speak` command still works) — both an opt-out and the hook
-    // used to avoid a recognition echo loop while listening. @wcstack/state never
-    // writes `undefined`, but a wc-bindable applier writes it after a value
-    // (applier profile A2; React 19 does too), and a direct assignment can:
-    // "no value" is nothing to say, so null/undefined are a no-op.
+    // used to avoid a recognition echo loop while listening. A wc-bindable
+    // applier writes `undefined` after a value (applier profile A2;
+    // @wcstack/state and React 19 do), and a direct assignment can: "no value" is
+    // nothing to say, so null/undefined are a no-op.
     //
     // ECHO-LOOP WARNING: when wiring <wcs-listen> → state → `say`, the synthesized
     // audio will be re-recognized unless speech is muted while listening. There is

@@ -879,11 +879,18 @@
     },
     {
       "id": "undefined-write-skipped",
-      "runtime": "loud", "harm": "stale",
+      "runtime": "designed-out", "harm": "stale",
       "mistake": { "en": "Gives a custom element's input `undefined` after a value: a reset, a getter that returns `undefined`, a parent replaced by an object without the key (a stored value saved before the key existed, a link without some values).", "ja": "カスタム要素の入力に、値の後で `undefined` を渡す: リセット、`undefined` を返す getter、そのキーの無いオブジェクトで置き換えた親（キーができる前に保存した値、値の欠けたリンク）。" },
-      "effect": { "en": "4.0 never writes `undefined` (B8): the element keeps the previous value — the previous user's avatar, old text, the previous sound's echo while the link says another. Since 4.17 the diagnostics add-on warns `[wcs/input-undefined]` once per binding, naming the value the element keeps; writing `null` clears.", "ja": "4.0 は `undefined` を書かない（B8）。要素は前の値 — 前の利用者のアバター、古い文字、リンクが別の値を言う間も前の音色のエコー — を持ち続ける。4.17 から diagnostics の後付けが束縛ごとに 1 回 `[wcs/input-undefined]` と警告し、要素が持ち続ける値を言う。消すには `null` を書く。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/input-undefined]" }],
-      "note": { "en": "The music-room seam app hit it twice (a sound link without some values, a stored sound saved before a key existed). A native element's property (`value:` on an `<input>`) and an undeclared property of a page's own element keep their value the same way and are not reported yet.", "ja": "継ぎ目アプリ music-room が 2 度当たった（値の欠けた音色のリンク、キーができる前に保存した音色）。ネイティブ要素のプロパティ（`<input>` の `value:`）と、ページの自作要素の宣言の無いプロパティも同じく値を保つが、まだ知らせない。" }
+      "effect": { "en": "Since 5.0 it is written as it is, and the element goes back to what it started with (a wcstack I/O node to the attribute it started with, a DCC to what its own state declares). Up to 4.x it was not written (B8): the element kept the previous value — the previous user's avatar, old text, the previous sound's echo while the link says another — and from 4.17 the diagnostics add-on said so once per binding (`[wcs/input-undefined]`).", "ja": "5.0 から、そのまま書かれ、要素は始めに持っていたものに戻る（wcstack の I/O ノードは始めの属性に、DCC は自分の state が宣言した値に）。4.x までは書かず（B8）、要素は前の値 — 前の利用者のアバター、古い文字、リンクが別の値を言う間も前の音色のエコー — を持ち続け、4.17 から diagnostics の後付けが束縛ごとに 1 回そう言った（`[wcs/input-undefined]`）。" },
+      "note": { "en": "The music-room seam app hit it twice (a sound link without some values, a stored sound saved before a key existed). Designed out by 5.0 (the wc-bindable applier profile's A2; docs/v5-direction-2026-11.md §8.7, decided 2026-11-28). Native properties are `undefined-native-property`. A page that counted on the element keeping the value keeps it in the state (the router-spa example's `openedId`).", "ja": "継ぎ目アプリ music-room が 2 度当たった（値の欠けた音色のリンク、キーができる前に保存した音色）。5.0 が既定で消した（wc-bindable の applier profile の A2。docs/v5-direction-2026-11.md §8.7、2026-11-28 の決定）。ネイティブのプロパティは `undefined-native-property`。要素が値を持ち続けることに頼っていたページは、値を state に持つ（例の router-spa の `openedId`）。" }
+    },
+    {
+      "id": "undefined-native-property",
+      "runtime": "silent", "harm": "stale",
+      "mistake": { "en": "Gives a native element's property (`value:` on an `<input>`, `href:`), or a property of a page's own element that declares nothing, `undefined` after a value.", "ja": "ネイティブ要素のプロパティ（`<input>` の `value:`、`href:`）や、何も宣言しない自作要素のプロパティに、値の後で `undefined` を渡す。" },
+      "effect": { "en": "It is not written: the element keeps the previous value — a form reset to an object without the key keeps what was typed. Write `\"\"`; `attr.href:` takes a link away.", "ja": "書かれず、要素は前の値を持ち続ける — キーの無いオブジェクトにリセットしたフォームに、打った文字が残る。`\"\"` を書く。リンクは `attr.href:` なら外れる。" },
+      "disposition": "runtime-report",
+      "note": { "en": "Split from `undefined-write-skipped` when 5.0 designed that out for the inputs a custom element declares: a native property has no initial state of its own to go back to (`value = undefined` shows \"undefined\"). The diagnostics add-on could say it where the binding is applied (0 B in the core).", "ja": "5.0 が、カスタム要素の宣言した入力について `undefined-write-skipped` を消したときに分けた: ネイティブのプロパティには、戻る先の初期状態が無い（`value = undefined` は \"undefined\" と表示する）。束縛が当たるところで、diagnostics の後付けが言える（core は 0 B）。" }
     },
     {
       "id": "element-input-before-connected",

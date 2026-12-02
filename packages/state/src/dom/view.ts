@@ -199,15 +199,12 @@ export class Binding {
     }
     const n = this.node as any;
     if (this.kind === K_CUSTOM) {
-      if (v === undefined) {
-        // an element input keeps its own value when state has no opinion (B8)
-        this.value = v;
-        return;
-      }
+      // (5.0: undefined after a value is written as it is, and the element restores what it started with — the wc-bindable
+      // applier profile's A2. With no value before it the two are equal, and nothing is written: "no opinion")
       this.value = v;
       this.applying = true;
       try {
-        if (n[this.name] !== v) n[this.name] = v;
+        if (v === undefined || n[this.name] !== v) n[this.name] = v;
       } finally {
         this.applying = false;
       }
