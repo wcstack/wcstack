@@ -28,7 +28,7 @@ const NAMES = `
   dependents dependentSet addDependent crossSources underGetter indexWatchers
   eqSubs eqIndexWatchers eqIndexKeys rootEqSubs subscribeEq rekeyEqUnder rekeyEqIndex syncListsUnder
   rowRemoved indexChanged itemChanged invalidate onWrite onIndexChange resetRow forSubtree forAllRows forRowsUnder
-  onPatternCreated registerAccessors emitCommand fireEventToken indexesOf forMatches drainFn
+  onPatternCreated registerAccessors fireEventToken indexesOf forMatches drainFn
   subscribers elementValue writeBack typeName removeNodes viewOf isUnder rowViews queued applying
   nodePaths scratch lazy specs slots bound cleanups
   bindingType node path row ctx plan list view rows item extra cache slot custom prevent stop init anchor

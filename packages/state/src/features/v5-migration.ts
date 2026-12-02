@@ -3,7 +3,7 @@
  *
  * 5.0 changes defaults (docs/v5-direction-2026-11.md §3, docs/migration-v5.md). A page that does one of the
  * things that change is told once, as `[wcs/v5-migration]`, when it does it — a stored value the first sync
- * overwrites, a binding's failure that only `$errorCallback` hears. What can be read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
+ * overwrites, a `trigger:` that is true when the page is bound. What can be read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
  * `@wcstack/state` and `/auto` include the add-on, a `/core` page installs it to hear them (as 3.5 told a page
  * about 4.0). It changes nothing a page does, adds nothing to the core, and 5.0 removes it.
  *
@@ -20,7 +20,7 @@ import "../parser/raiseError";
 import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
 import type { StateRow } from "../list";
-import type { Binding, Spec } from "../dom/view";
+import type { Spec } from "../dom/view";
 
 const told = new Set<string>();
 
@@ -42,17 +42,9 @@ const show = (value: unknown): string => {
   return text.length > 40 ? `${text.slice(0, 37)}...` : text;
 };
 
-// ---------------------------------------------------------------- the failures of the bindings
-
 // (5.0 removed $behavior's sameValueGuard and enableDirectionalInitialSync: the state refuses them before this add-on
 // hears of the declaration, and the diagnostics add-on says why — the 4.34 notice "behavior-removed" has nothing left
-// to say)
-
-/** A binding failed and the state has `$errorCallback`: in 4.x the failure goes to the callback only. */
-function failed(engine: Engine, _error: unknown, binding: Binding): void {
-  if (typeof (engine as any).target?.$errorCallback !== "function") return;
-  tell("error-callback", "", `A binding of "${binding.pattern.path}" failed: with $errorCallback, 4.x gives the failure to the callback only, and 5.0 also to reportError() (window.onerror, the console). For both: call reportError(error) in the callback now, and take the line out in 5.0.`);
-}
+// to say. Nor has "error-callback": since 5.0 a binding's failure reaches reportError() with $errorCallback too)
 
 // ---------------------------------------------------------------- an element, as the page is about to bind it
 
@@ -196,7 +188,6 @@ export const v5Migration: Feature = {
   name: "v5-migration",
   hooks,
   install(): void {
-    hooks.failed = chain(hooks.failed, failed);
     hooks.ssrMark = chain(hooks.ssrMark, binding);
     hooks.written = chain(hooks.written, written);
   },

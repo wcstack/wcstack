@@ -61,7 +61,7 @@ where each thing went and where a habit led the wrong way. This page is that rec
 | `<Navigate replace>` | A guard that returns the path | a different shape |
 | `useBlocker` + your own dialog | Since 4.32, `leaveHold: dirty` on `<wcs-router>`: it holds the navigation, `leaving` names where to, and your dialog answers with the router's `proceed()` / `stay()` (router README, "A page's own \"leave?\" dialog"). Up to 4.31, `leaveConfirm` asked with the browser's `confirm()` only | none |
 | `React.lazy` | The autoloader loads a part when its tag first appears; code is `import()`ed in a method and a state flag gates what reads it | a different shape |
-| An error boundary | `$errorCallback(error, info)` on the state: it hears a binding that failed, and the page shows its own fallback (`if: pageOk`). It is per state — a part has its own | a different shape |
+| An error boundary | `$errorCallback(error, info)` on the state: it hears a binding that failed, and the page shows its own fallback (`if: pageOk`). It is per state — a part has its own. Unlike a boundary, it does not keep the error from the page's error handlers: since 5.0 (not released yet) the failure is reported through `reportError()` as well | a different shape |
 | A portal | Write the dialog and the toasts at the end of `<body>`, outside the router: nothing needs moving. Bound markup must be inside `<body>` | a different shape |
 | `flushSync`, a ref right after `setState` | A write is drawn in a microtask: look the element up in a `$watch` of what made it appear | none |
 | `className={cx(…)}` | `class.NAME: flag` per class, or `attr.class:` with a getter | a different shape |

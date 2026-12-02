@@ -21,7 +21,7 @@
 | 働いている最中に、要素が文書から外れる — ルートの中身、`if:` | 対象が外れると、ブラウザは全画面とポインターの捕捉を解く。4.25 から、`active` は `false` になる（以前は `true` のまま）。 | ページをまたいで続けたいものは、ルーターの外に置く: [遷移をまたぐ](#遷移をまたぐ)。 |
 | 画面を横向きに固定する | `lock()` が効くのは、文書が全画面の間だけ。 | `active` に束ねたパスの `$watch` から固定し、戻ったら解く: [fullscreen の README](../packages/fullscreen/README.ja.md)。 |
 | 利用者が、共有シート・スポイト・連絡先ピッカーを選ばずに閉じる | `error` ではなく `cancelled`（連絡先ピッカーは 4.25 から）。 | 何も見せない。 |
-| `onclick: $command.share` — データを受け取るコマンドのトークンを、ボタンに直結する | イベントがコマンドの最初の引数になる: `share`・`select`・`lock` はブラウザの `TypeError`、`<wcs-credential>` の `get` は何も言わずに `null`。4.25 から lint が言う（`wcs/command-event-argument`）。 | state のメソッドから、データを付けて出す。 |
+| `onclick: $command.share` — データを受け取るコマンドのトークンを、ボタンに直結する | 5.0（未リリース）から、トークンは引数なしで出る: コマンドは引数なしで走る。4.x まではイベントがコマンドの最初の引数になった: `share`・`select`・`lock` はブラウザの `TypeError`、`<wcs-credential>` の `get` は何も言わずに `null`（lint が言った。4.25〜4.34: `wcs/command-event-argument`）。 | データを渡すなら、state のメソッドからデータを付けて出す。 |
 | センサーの値 | センサーの頻度で届き、状態に束ねた値は 1 つごとに書き込みになる。 | 見せるものが変わるまで、状態に入れない: [動き続けるセンサー](#動き続けるセンサー)。 |
 | サインアウト | 次の訪問で、ブラウザが利用者をまたサインインさせる。 | `preventSilentAccess` コマンド（4.25）: [credential の README](../packages/credential/README.ja.md)。 |
 

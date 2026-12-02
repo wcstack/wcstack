@@ -97,8 +97,9 @@ export default defineState({
   resetError() {
     this.pageError = false;
   },
-  $errorCallback(error, info) {
-    console.error('[street-reports] a binding failed:', info?.path, error);
+  // (React logs a caught error with console.error. Since 5.0 the engine reports a binding's failure itself — through
+  // reportError(), with this callback too — so the console.error 4.x needed here would say it twice)
+  $errorCallback() {
     this.pageError = true;
   },
 

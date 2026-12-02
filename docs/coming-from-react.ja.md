@@ -60,7 +60,7 @@ English: [coming-from-react.md](./coming-from-react.md)
 | `<Navigate replace>` | パスを返すガード | 形が違う |
 | `useBlocker` と自前のダイアログ | 4.32 から、`<wcs-router>` の `leaveHold: dirty`: ナビゲーションを止め、`leaving` が行き先を言い、自前のダイアログが router の `proceed()` / `stay()` で答えます（router の README「ページ自身の「離れますか」」）。4.31 までは、`leaveConfirm` のブラウザの `confirm()` だけでした | 無い |
 | `React.lazy` | 部品は、そのタグが最初に現れたときに autoloader が読み込む。コードはメソッドの中で `import()` し、読む側を state のフラグで止める | 形が違う |
-| error boundary | state の `$errorCallback(error, info)`: 失敗した束縛を聞き、ページが自分の代わりの表示を出す（`if: pageOk`）。state ごと —— 部品には部品のものがあります | 形が違う |
+| error boundary | state の `$errorCallback(error, info)`: 失敗した束縛を聞き、ページが自分の代わりの表示を出す（`if: pageOk`）。state ごと —— 部品には部品のものがあります。boundary と違い、エラーをページのエラーハンドラから隠しません: 5.0（未リリース）からは、失敗は `reportError()` にも報告されます | 形が違う |
 | portal | ダイアログとトーストを `<body>` の終わり、router の外に書く: 動かすものがありません。束ねるマークアップは `<body>` の中に | 形が違う |
 | `flushSync`、`setState` の直後の ref | 書き込みはマイクロタスクで描かれます: それを現した値の `$watch` の中で要素を探します | 無い |
 | `className={cx(…)}` | クラスごとに `class.NAME: flag`、または getter に `attr.class:` | 形が違う |

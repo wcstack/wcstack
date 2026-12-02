@@ -22,7 +22,6 @@ import { validateLiveRegions } from "../service/liveRegionValidator.js";
 import { validateFormInputs } from "../service/formInputValidator.js";
 import { validateBindingHosts } from "../service/bindingHostValidator.js";
 import { validateIoAttributes } from "../service/ioAttributeValidator.js";
-import { validateCommandArguments } from "../service/commandArgumentValidator.js";
 import { validateOutputPathWrites } from "../service/outputPathValidator.js";
 import { validateDocumentEnv } from "../service/documentEnvValidator.js";
 import { validatePackageLoads } from "../service/packageLoadValidator.js";
@@ -236,8 +235,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   // a literal attribute of a built-in tag that does not mean what was written: a root-margin without px or %, a
   // sensor's frequency that is not a positive number, a target that names an id as a tag
   out.push(...validateIoAttributes(text, bindAttribute, locale));
-  // `on*: $command.x` wired straight to a command that takes data: the event lands in the data's place
-  out.push(...validateCommandArguments(text, bindAttribute, locale));
+  // (`wcs/command-event-argument` — `on*: $command.x` wired straight to a command that takes data — was retired in 5.0:
+  // the direct form emits with no arguments)
   // what the user types, bound to an HTML sink (`html: question` with `value: question` on a <textarea>)
   out.push(...validateHtmlSinkInputs(text, bindAttribute, locale));
   // `eventToken.message:` on a <wcs-sse url="…"> that connects before the state binds it: its first events are lost

@@ -6,7 +6,7 @@
  *   1. `wcs/path-readonly` — カスタム要素の出力を、setter の無い getter に束ねた（ランタイムはページごと初期化を拒む）
  *   2. `wcs/token-undeclared` — `$commandTokens` / `$eventTokens` そのものが無い state のトークン、`$on` のエントリ、
  *      `on*: $command.x` の code
- *   3. `wcs/command-event-argument` — データを取るコマンドに `on*: $command.x` を直結した
+ *   3. （`wcs/command-event-argument` — データを取るコマンドに `on*: $command.x` を直結した — は 5.0 で外した。直結は引数なしで emit する）
  *   5. `wcs/output-path-written` — 出力に束ねたパス（ほかには表示するだけ）へ、スクリプトが `true` を代入した
  *   7. 出力が書くスロットの下のパスを「無い」と言わない（`wcs/path-dynamic-unknown` を 1 回）
  *
@@ -278,107 +278,21 @@ describe('2. wcs/token-undeclared — $commandTokens / $eventTokens の無い st
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-describe('3. wcs/command-event-argument — データを取るコマンドに on*: $command.x を直結した', () => {
-  const direct = (html: string, locale = 'en'): WcsDiagnostic[] => ofCode(validate(html, locale), WcsDiagnosticCode.CommandEventArgument);
-  const STATE = `  $commandTokens: ["share", "lock", "pick", "get", "fs", "start", "load", "open", "focus"],`;
-
-  it('引数を宣言する組み込みタグのコマンドが受けるトークンを on*: で直に emit すると、on* の束縛に warning（l2）', () => {
-    const html = page(STATE, `<wcs-share data-wcs="command.share: $command.share"></wcs-share>
+// 5.0: the direct form emits with no arguments (state's dom/plan.ts — command-direct.test.ts): wcs/command-event-argument,
+// which 4.25 – 4.34 reported here, is gone
+describe('3. （4.25 の wcs/command-event-argument は 5.0 で外した — on*: $command.x の直結は引数なしで emit する）', () => {
+  it('データを取るコマンドに直結した on*: $command.x も、何も言わないこと', () => {
+    const html = page(`  $commandTokens: ["share", "lock"],`, `<wcs-share data-wcs="command.share: $command.share"></wcs-share>
 <wcs-screen-orientation data-wcs="command.lock: $command.lock"></wcs-screen-orientation>
-<wcs-contacts data-wcs="command.select: $command.pick"></wcs-contacts>
-<wcs-credential data-wcs="command.get: $command.get"></wcs-credential>
 <button data-wcs="onclick: $command.share">share</button>
-<button data-wcs="onclick#prevent: $command.lock">lock</button>
-<a data-wcs="onpointerdown: $command.pick">pick</a>
-<form data-wcs="onsubmit#prevent: $command.get"></form>`);
-    const found = direct(html);
-    expect(found.map((d) => [d.severity, d.tag, d.member, textOf(html, d)])).toEqual([
-      ['warning', 'wcs-share', 'share', 'onclick'], ['warning', 'wcs-screen-orientation', 'lock', 'onclick'],
-      ['warning', 'wcs-contacts', 'select', 'onpointerdown'], ['warning', 'wcs-credential', 'get', 'onsubmit'],
-    ]);
-    expect(found[0].message).toBe('"onclick: $command.share" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. share() of <wcs-share> takes an argument there, and gets the event: share(event). Emit from a state method instead — write onclick: <method>, with <method>() { this.$command.share.emit(…) } passing what share() takes (emit with no argument when there is nothing to pass). 5.0 emits with no arguments from this form (docs/migration-v5.md#command-event-argument)');
-    expect(direct(html, 'ja')[1].message).toBe('"onclick: $command.lock" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<wcs-screen-orientation> の lock() は引数を取るコマンドで、lock(event) になります。state のメソッドから emit してください — onclick: <メソッド> と書き、<メソッド>() { this.$command.lock.emit(…) } で lock() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）。5.0 は、この直結の形を引数なしで emit します（docs/migration-v5.ja.md#command-event-argument）');
-  });
-
-  it('同じトークンを受ける、引数を取るコマンドが複数あれば、最初の 1 つを名指して残りを数えること', () => {
-    const html = page(STATE, `<wcs-share data-wcs="command.share: $command.share"></wcs-share>
-<wcs-ws url="/ws" data-wcs="command.sendMessage: $command.share"></wcs-ws>
-<wcs-share data-wcs="command.share: $command.share"></wcs-share>
-<button data-wcs="onclick: $command.share">go</button>`);
-    const found = direct(html);
-    expect(found).toHaveLength(1);
-    expect(found[0].message).toContain('share() of <wcs-share> takes an argument there, and gets the event: share(event) (and 1 more such receiver).');
-  });
-
-  it('受け取る種類でない第 1 引数を無視するコマンド（fetch / ws の close / idle の start / notify の close）への直結は報告しないこと — 同じ要素のほかのコマンドは報告する', () => {
-    const tolerant = page(`  $commandTokens: ["load", "bye", "watch", "dismiss"],`, `<wcs-fetch url="/api" manual data-wcs="command.fetch: $command.load"></wcs-fetch>
-<wcs-ws url="/ws" data-wcs="command.close: $command.bye"></wcs-ws>
-<wcs-idle data-wcs="command.start: $command.watch"></wcs-idle>
-<wcs-notify data-wcs="command.close: $command.dismiss"></wcs-notify>
-<button data-wcs="onclick: $command.load">load</button>
-<button data-wcs="onclick: $command.bye">disconnect</button>
-<button data-wcs="onclick: $command.watch">watch</button>
-<button data-wcs="onclick: $command.dismiss">dismiss</button>`);
-    expect(direct(tolerant)).toEqual([]);
-    const others = page(`  $commandTokens: ["say", "show"],`, `<wcs-ws url="/ws" data-wcs="command.sendMessage: $command.say"></wcs-ws>
-<wcs-notify data-wcs="command.notify: $command.show"></wcs-notify>
-<button data-wcs="onclick: $command.say">say</button>
-<button data-wcs="onclick: $command.show">show</button>`);
-    expect(direct(others).map((d) => [d.tag, d.member])).toEqual([['wcs-ws', 'sendMessage'], ['wcs-notify', 'notify']]);
-    // 無視するコマンドと、引数を取るコマンドが同じトークンを受けていれば、取る方を名指す
-    const mixed = page(`  $commandTokens: ["bye"],`, `<wcs-ws url="/ws" data-wcs="command.close: $command.bye"></wcs-ws>
-<wcs-speak data-wcs="command.speak: $command.bye"></wcs-speak><button data-wcs="onclick: $command.bye">bye</button>`);
-    expect(direct(mixed).map((d) => [d.tag, d.member, d.message.includes('more such')])).toEqual([['wcs-speak', 'speak', false]]);
-  });
-
-  it('引数を取らないコマンド・<wcs-fetch> の fetch・ネイティブ要素のコマンド・ページの要素のコマンドに直結するのは報告しないこと', () => {
-    const html = page(STATE, `<script type="module">
-customElements.define("my-player", class extends HTMLElement {
-  static wcBindable = { protocol: "wc-bindable", version: 1, properties: [], commands: [{ name: "seek" }] };
-  seek(seconds) {}
-});
-</script>
-<wcs-fullscreen target="#viewer" data-wcs="command.requestFullscreen: $command.fs"><div id="viewer"></div></wcs-fullscreen>
-<wcs-accelerometer data-wcs="command.start: $command.start"></wcs-accelerometer>
-<wcs-fetch url="/api" manual data-wcs="command.fetch: $command.load"></wcs-fetch>
-<dialog data-wcs="command.showModal: $command.open"></dialog>
-<input data-wcs="command.focus: $command.focus">
-<my-player data-wcs="command.seek: $command.pick"></my-player>
-<button data-wcs="onclick: $command.fs">fs</button>
-<button data-wcs="onclick: $command.start">start</button>
-<button data-wcs="onclick: $command.load">load</button>
-<button data-wcs="onclick: $command.open">open</button>
-<button data-wcs="onclick: $command.focus">focus</button>
-<button data-wcs="onclick: $command.pick">seek</button>`);
-    expect(direct(html)).toEqual([]);
-  });
-
-  it('state のメソッドから emit する形（直し方）・受け側の無いトークン・eventToken・.onclick（プロパティ）・コメントの中は報告しないこと', () => {
-    const html = page(`${STATE}\n  $eventTokens: ["share"],\n  doShare() { this.$command.share.emit({ title: "x" }); },\n  $on: { share(state) {} },`,
-      `<wcs-share data-wcs="command.share: $command.share; eventToken.value: share"></wcs-share>
-<button data-wcs="onclick: doShare">share</button>
-<button data-wcs="onclick: $command.lock">nobody receives it</button>
-<button data-wcs=".onclick: $command.share">a property</button>
-<!-- <button data-wcs="onclick: $command.share">share</button> -->
-<div data-wcs-ignore><button data-wcs="onclick: $command.share">share</button></div>`);
-    expect(direct(html)).toEqual([]);
-  });
-
-  it('data-wcs-ignore の中の受け側は受け側に数えないこと', () => {
-    const html = page(STATE, `<div data-wcs-ignore><wcs-share data-wcs="command.share: $command.share"></wcs-share></div>
-<button data-wcs="onclick: $command.share">share</button>`);
-    expect(direct(html)).toEqual([]);
-  });
-
-  it('for: の行の中の on*: でも同じ（イベントの後ろに添字が続く）', () => {
-    const html = page(`${STATE}\n  items: [{ t: "a" }],`, `<wcs-share data-wcs="command.share: $command.share"></wcs-share>
-<template data-wcs="for: items"><button data-wcs="onclick: $command.share">share</button></template>`);
-    expect(direct(html).map((d) => textOf(html, d))).toEqual(['onclick']);
+<template data-wcs="for: items"><button data-wcs="onclick#prevent: $command.lock">lock</button></template>`);
+    expect(validate(html).filter((d) => d.code === 'wcs/command-event-argument' || d.code === WcsDiagnosticCode.TokenUndeclared)).toEqual([]);
   });
 
   it('目録は各コマンドのメソッドが宣言する引数の数を持つこと（生成: scripts/emit-builtin-tags.mjs — Class.prototype[name].length）', () => {
     const arity = (tag: string): Readonly<Record<string, number>> | undefined => BUILTIN_TAGS[tag].commandArity;
-    // この規則のもとになった 4 つ（stamp-rally）: データを取るコマンドは引数を宣言している
+    // (the catalog the 4.25 rule read: the rule is gone in 5.0, and the generator still records each command's arity)
+    // 4.25 の規則のもとになった 4 つ（stamp-rally）: データを取るコマンドは引数を宣言している
     expect(arity('wcs-screen-orientation')).toMatchObject({ lock: 1, unlock: 0 });
     expect(arity('wcs-share')?.share).toBeGreaterThan(0);
     expect(arity('wcs-contacts')?.select).toBeGreaterThan(0);
@@ -386,7 +300,7 @@ customElements.define("my-player", class extends HTMLElement {
     // 引数の無いコマンドは 0（ボタンへの直結が短い書き方）
     expect(arity('wcs-fullscreen')).toMatchObject({ requestFullscreen: 0, exitFullscreen: 0 });
     expect(arity('wcs-accelerometer')).toMatchObject({ start: 0, stop: 0 });
-    // 対象外にした 4 つは引数を宣言している（数だけでは外れない — 規則の側の、理由を添えた一覧で外す）
+    // 4.25 の規則が対象外にした 4 つは引数を宣言している（数だけでは外れなかった — 規則の側の、理由を添えた一覧で外した）
     expect(arity('wcs-fetch')?.fetch).toBeGreaterThan(0);
     expect(arity('wcs-ws')?.close).toBeGreaterThan(0);
     expect(arity('wcs-idle')?.start).toBeGreaterThan(0);
