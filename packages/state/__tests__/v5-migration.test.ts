@@ -108,13 +108,14 @@ describe("$errorCallback（$behavior の 2 つは 5.0 で外した: state が拒
     expect(await notices(() => page(`<p></p>`, { n: 1 }))).toEqual([]);
   });
 
-  it("$errorCallback のある state で束縛が失敗すると、5.0 は reportError() にも届けると言う", async () => {
+  // 5.0 reports a binding's failure with $errorCallback too (engine.ts report — error-callback-report.test.ts): the
+  // notice "error-callback" of 4.34 is gone with it
+  it("$errorCallback のある state で束縛が失敗しても言わない（5.0 はコールバックと reportError() の両方に届ける）", async () => {
     const failing = `<template data-wcs="for: items"><input data-wcs="command.stepUp: $command.t"></template>`;
     const errors: string[] = [];
     const told = await notices(() => page(failing, { $commandTokens: ["t"], items: ["a"], $errorCallback(e: Error) { errors.push(e.message); } }));
     expect(errors.length).toBe(1);
-    expect(kinds(told)).toEqual(["error-callback"]);
-    expect(told[0]).toContain("reportError()");
+    expect(told).toEqual([]);
   });
 
   it("$errorCallback の無い state の失敗は言わない", async () => {

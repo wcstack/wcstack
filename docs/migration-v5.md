@@ -139,7 +139,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 
 - **4.x**: a binding that fails is handed to `reportError()` — `window.onerror`, an `error` listener, the console — unless the state has `$errorCallback`; then the callback gets it and nothing else does.
 - **5.0**: the failure goes to the callback and to `reportError()`.
-- **Affected**: a page whose callback already calls `reportError(error)` will report twice.
+- **Affected**: a page whose callback already calls `reportError(error)` will report twice. A page that used the callback as a quiet boundary is heard now: an error reporter, or a test that holds the page's uncaught errors at none, sees the failure (the street-reports example's boundary test expects it since 5.0).
 - **Told**: `[wcs/v5-migration]` when a binding fails in a state with `$errorCallback`.
 - **For both**: call `reportError(error)` in the callback now, and take the line out in 5.0.
 
@@ -196,7 +196,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## `on…: $command.x` emits with no arguments
 
 - **4.x**: an event binding wired straight to a command token emits `(event, ...row indexes)`, so a command that takes data is given a DOM event. The lint reports it (`wcs/command-event-argument`, warning).
-- **5.0**: the direct form emits with no arguments.
+- **5.0**: the direct form emits with no arguments, and the command runs as if called with none. The lint's `wcs/command-event-argument` is gone.
 - **Affected**: a receiver that reads the event or the indexes.
 - **For both**: emit from a method of the state, with the data the command takes.
 

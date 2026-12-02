@@ -284,13 +284,6 @@ export interface WcsMessageCatalog {
    * `<value>` elements, the document has none, and it has an element with that id.
    */
   targetSelector(tag: string, value: string): string;
-  // --- commandArgumentValidator ---
-  /**
-   * An `on*:` binding (`property`, without modifiers) that emits a command token (`token`, `$command.<name>`) straight
-   * from the event: every subscriber is called with the event as its first argument, and `method` of `<tag>` — bound
-   * with `command.<method>: <token>` — declares parameters. `more`: how many other such subscribers the document has.
-   */
-  commandEventArgument(property: string, token: string, tag: string, method: string, more: number): string;
   // --- outputPathValidator ---
   /**
    * A script assigns `true` to `path`, which is bound only to outputs of custom elements — `member` of `<tag>`.
@@ -804,8 +797,6 @@ const ja: WcsMessageCatalog = {
     `frequency="${value}" は正の数値ではないので、<${tag}> はこれを「指定なし」として読み、センサーはブラウザの既定の頻度で動きます（何も知らせません）。${suggested === null ? '正の数値（Hz）を書くか、既定の頻度でよければ属性を外してください' : `数値だけを書いてください: frequency="${suggested}"`}`,
   targetSelector: (tag, value) =>
     `<${tag}> の target は CSS セレクタです。target="${value}" は <${value}> 要素を選びますが、この文書にその要素は無く、id="${value}" の要素があります。対象が見つからないので、${TARGET_EFFECT_JA[tag] ?? '要素は何もしません'}。id を指すなら target="#${value}" と書いてください`,
-  commandEventArgument: (property, token, tag, method, more) =>
-    `"${property}: ${token}" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<${tag}> の ${method}() は引数を取るコマンドで、${method}(event) になります${more > 0 ? `（ほかに ${more} 件の受け側も同じです）` : ''}。state のメソッドから emit してください — ${property}: <メソッド> と書き、<メソッド>() { this.${token}.emit(…) } で ${method}() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）。5.0 は、この直結の形を引数なしで emit します（docs/migration-v5.ja.md#command-event-argument）`,
   outputPathWritten: (path, tag, member, commands) =>
     `"${path}" は <${tag}> の出力 "${member}" に束ねてあります。出力は要素が書くもので、スクリプトの書き込みは要素に届きません。true を代入しても要素は何もせず、ページだけがそうなったことにします。${commands.length === 0
       ? `<${tag}> にコマンドは無く、この値は要素が知らせるものです。代入を外してください`
@@ -1277,8 +1268,6 @@ const en: WcsMessageCatalog = {
     `frequency="${value}" is not a positive number, so <${tag}> reads it as "none" and the sensor runs at the browser's default rate, without a word. ${suggested === null ? 'Write a positive number (Hz), or remove the attribute for the default rate' : `Write the number alone: frequency="${suggested}"`}`,
   targetSelector: (tag, value) =>
     `The target of <${tag}> is a CSS selector: target="${value}" selects <${value}> elements, and this document has none — it has an element with id="${value}". No target is found, so ${TARGET_EFFECT_EN[tag] ?? 'the element does nothing'}. To name the id, write target="#${value}"`,
-  commandEventArgument: (property, token, tag, method, more) =>
-    `"${property}: ${token}" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. ${method}() of <${tag}> takes an argument there, and gets the event: ${method}(event)${more > 0 ? ` (and ${more} more such ${more === 1 ? 'receiver' : 'receivers'})` : ''}. Emit from a state method instead — write ${property}: <method>, with <method>() { this.${token}.emit(…) } passing what ${method}() takes (emit with no argument when there is nothing to pass). 5.0 emits with no arguments from this form (docs/migration-v5.md#command-event-argument)`,
   outputPathWritten: (path, tag, member, commands) =>
     `"${path}" is bound to "${member}" of <${tag}>, an output: the element writes it, and a write from a script does not reach the element. Assigning true makes the element do nothing — only the page now says so. ${commands.length === 0
       ? `<${tag}> has no command: the value is the element's to report. Remove the assignment`

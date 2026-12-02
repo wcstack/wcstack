@@ -1135,11 +1135,6 @@ export class Engine implements ReconcileHooks {
     return token;
   }
 
-  /** `onclick: $command.<name>` — emits the token with (event, ...listIndexes). */
-  emitCommand(name: string, event: Event, row: StateRow | null): void {
-    this.command(name).emit(event, ...this.indexesOf(row));
-  }
-
   // ---------------------------------------------------------------- methods
 
   invoke(name: string, event: Event, row: StateRow | null): unknown {
@@ -1493,6 +1488,9 @@ export class Engine implements ReconcileHooks {
       hooks.failed?.(this, error, binding);
       const path = binding.pattern.path;
       const type = binding.typeName();
+      // (the binding's member and kind name it as written; the node points at it). 5.0: with $errorCallback too — up to
+      // 4.x the callback alone heard it, and a page's error reporter heard nothing
+      report(error, `[@wcstack/state] ${text(M.BindingFailed, binding.name ? [type, path, binding.name, binding.kind] : [type, path])}`, binding.node);
       if (typeof hook === "function") {
         // quoted keys: the author reads them (mangle.mjs shortens the unquoted ones)
         try {
@@ -1501,9 +1499,6 @@ export class Engine implements ReconcileHooks {
         } catch (e) {
           report(e);
         }
-      } else {
-        // (the binding's member and kind name it as written; the node points at it)
-        report(error, `[@wcstack/state] ${text(M.BindingFailed, binding.name ? [type, path, binding.name, binding.kind] : [type, path])}`, binding.node);
       }
     }
   }

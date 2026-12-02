@@ -1276,11 +1276,10 @@
     {
       "id": "error-callback-hides-binding-failures",
       "lint": [],
-      "runtime": "loud", "harm": "degraded",
+      "runtime": "designed-out", "harm": "degraded",
       "mistake": { "en": "Declares `$errorCallback` and counts on `window.onerror` / an `error` listener to report what fails.", "ja": "`$errorCallback` を置き、失敗の報告を `window.onerror` / `error` のリスナーに任せる。" },
-      "effect": { "en": "Since 4.7 the engine's errors reach the page's error handlers through `reportError()`, but a state with `$errorCallback` sends its binding failures to the callback only: the error reporter never sees them (homeroom's 4.2.0-style callback, after the upgrade). Since 4.34, the v5-migration add-on says so when a binding fails in a state with `$errorCallback` (`[wcs/v5-migration]`).", "ja": "4.7 からエンジンのエラーは `reportError()` でページのエラーハンドラに届くが、`$errorCallback` のある state のバインディングの失敗はコールバックにだけ行く: エラーの報告に届かない（homeroom の 4.2.0 の形のコールバック、更新の後）。4.34 から、`$errorCallback` のある state で束縛が失敗したとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"error-callback\"" }],
-      "note": { "en": "The state README: call `reportError(error)` inside `$errorCallback` (homeroom, 4.11). 5.0 agenda: the failure reaches `reportError()` as well as the callback (decided 2026-11-28).", "ja": "state の README: `$errorCallback` の中で `reportError(error)` を呼ぶ（homeroom、4.11）。5.0 の議題: 失敗はコールバックにも `reportError()` にも届く（2026-11-28 に決定）。" }
+      "effect": { "en": "Since 5.0 a binding's failure reaches `reportError()` and the callback both. Up to 4.x a state with `$errorCallback` sent its binding failures to the callback only: the error reporter never saw them (homeroom's 4.2.0-style callback, after the upgrade); 4.34's v5-migration add-on said so (`[wcs/v5-migration]`).", "ja": "5.0 から、束縛の失敗は `reportError()` とコールバックの両方に届く。4.x までは `$errorCallback` のある state が束縛の失敗をコールバックにだけ渡し、エラーの報告係はそれを一度も見なかった（homeroom の 4.2.0 の形のコールバック、アップグレードの後）。4.34 の v5-migration の後付けがそう言った（`[wcs/v5-migration]`）。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §8.15, decided 2026-11-28). A callback that calls `reportError(error)` itself (the 4.x workaround, homeroom 4.11) reports each failure twice on 5.0: take the line out.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §8 の 15、2026-11-28 の決定）。自分で `reportError(error)` を呼ぶコールバック（4.x の回避、homeroom 4.11）は、5.0 では失敗ごとに 2 回報告する: その行を外す。" }
     },
     {
       "id": "unpinned-line-in-pinned-page",
@@ -1679,12 +1678,11 @@
     },
     {
       "id": "command-event-argument",
-      "lint": [{ "code": "wcs/command-event-argument", "severity": "warning" }],
-      "runtime": "silent", "harm": "broken",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Wires `on…: $command.x` straight to a command that takes data (`<button data-wcs=\"onclick: $command.share\">` with `command.share: $command.share` on `<wcs-share>`; likewise `lock`, `select`, `get`, `sendMessage`, `speak`).", "ja": "データを受け取るコマンドに、`on…: $command.x` を直結する（`<wcs-share>` の `command.share: $command.share` に `<button data-wcs=\"onclick: $command.share\">`。`lock`・`select`・`get`・`sendMessage`・`speak` も同じ）。" },
-      "effect": { "en": "An `on…:` binding emits `(event, ...listIndexes)`, so the command gets the DOM event as its data: the share sheet, the orientation lock or the contact picker never opens and only `error` holds the browser's `TypeError`; `<wcs-credential>`'s `get(event)` resolves `null` with no error at all.", "ja": "`on…:` の束縛は `(event, ...listIndexes)` を出すので、コマンドは DOM のイベントをデータとして受け取る: 共有シートも向きの固定も連絡先ピッカーも開かず、ブラウザの `TypeError` が `error` に入るだけ。`<wcs-credential>` の `get(event)` は、エラーも無く `null` で解決する。" },
-      "disposition": "static-only",
-      "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Emit from a state method with the data. Four commands ignore a non-data first argument and may be wired straight: `<wcs-fetch>`'s `fetch`, and since 4.25 `<wcs-ws>`'s `close`, `<wcs-idle>`'s `start`, `<wcs-notify>`'s `close`.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 state のメソッドから、データを付けて出す。4 つのコマンドは、データでない最初の引数を無視するので直結できる: `<wcs-fetch>` の `fetch`、4.25 からは `<wcs-ws>` の `close`・`<wcs-idle>` の `start`・`<wcs-notify>` の `close`。" }
+      "effect": { "en": "Since 5.0 the direct form emits with no arguments: the command runs as if called with none. Up to 4.x an `on…:` binding emitted `(event, ...listIndexes)`, so the command got the DOM event as its data: the share sheet, the orientation lock or the contact picker never opened and only `error` held the browser's `TypeError`; `<wcs-credential>`'s `get(event)` resolved `null` with no error at all. The lint reported it (`wcs/command-event-argument`, 4.25 – 4.34).", "ja": "5.0 から、直結の形は引数なしで出す: コマンドは引数なしで呼ばれたのと同じに動く。4.x までは `on…:` の束縛が `(event, ...行の添字)` を出したので、コマンドは DOM のイベントをデータとして受け取った: 共有シート・向きの固定・連絡先のピッカーは開かず、`error` にブラウザの `TypeError` が入るだけ。`<wcs-credential>` の `get(event)` は何のエラーも無く `null` で解決した。lint が報告した（`wcs/command-event-argument`、4.25〜4.34）。" },
+      "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Designed out by 5.0 (docs/v5-direction-2026-11.md §8.15, decided 2026-11-28): to pass data, emit from a state method with it. The four commands that ignore a non-data first argument (`<wcs-fetch>`'s `fetch`, `<wcs-ws>`'s `close`, `<wcs-idle>`'s `start`, `<wcs-notify>`'s `close`) keep doing so, for the other appliers.", "ja": "継ぎ目アプリ stamp-rally で見つかった（docs/seam-apps.ja.md）。5.0 が既定で消した（docs/v5-direction-2026-11.md §8 の 15、2026-11-28 の決定）: データを渡すなら、state のメソッドからデータを付けて出す。データでない第 1 引数を無視する 4 つのコマンド（`<wcs-fetch>` の `fetch`、`<wcs-ws>` の `close`、`<wcs-idle>` の `start`、`<wcs-notify>` の `close`）は、ほかの applier のためにそのまま無視する。" }
     },
     {
       "id": "ws-close-wired-to-button",

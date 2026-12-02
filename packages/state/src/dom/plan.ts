@@ -158,7 +158,9 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
         if (prevent || (submit && !sends(e))) e.preventDefault();
         if (stop) e.stopPropagation();
         try {
-          if (command !== null) engine.emitCommand(command, e, row);
+          // 5.0: emitted with no arguments — up to 4.x (event, ...row indexes), and a command that takes data was given
+          // the DOM event (a handler emits with the data instead)
+          if (command !== null) engine.command(command).emit();
           else {
             // an async handler's failure is reported like a sync one's (not left unhandled)
             const r = engine.invoke(path, e, row) as any;

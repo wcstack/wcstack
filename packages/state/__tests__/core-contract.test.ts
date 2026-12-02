@@ -51,7 +51,7 @@ describe("添字の数（wcs/index-arity）", () => {
 describe("エラーコードは lint／VS Code 拡張と同じ語彙", () => {
   it("宣言していないトークンは [wcs/token-undeclared] と候補を出す", () => {
     const e = make({ $commandTokens: ["save"], $eventTokens: ["saved"] });
-    expect(() => e.emitCommand("sav", new Event("click"), null)).toThrow(/\[wcs\/token-undeclared\].*Did you mean "save"/);
+    expect(() => e.command("sav")).toThrow(/\[wcs\/token-undeclared\].*Did you mean "save"/);
     expect(() => e.fireEventToken("savd", new Event("x"), null)).toThrow(/\[wcs\/token-undeclared\].*Did you mean "saved"/);
   });
 
