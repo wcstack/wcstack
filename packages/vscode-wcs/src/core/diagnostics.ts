@@ -306,12 +306,8 @@ export const WcsDiagnosticCode = {
   // ekiden-entry）。name を束ねてあるとき（`attr.name:`）・行のものでないパス（`radio: selectedId` — 行をまたぐ 1 つの
   // グループが意図）・行ごとに `<form>` があるときは黙る。warning。
   RadioNameShared: "wcs/radio-name-shared",
-  // `radio:` / `checkbox:` を、その要素に値を与える束縛（`attr.value:` / `value:`）より前に書いた
-  // （`<input type="radio" data-wcs="radio: theme; attr.value: .value">`）。束縛は書いた順に当たり、`radio:` は
-  // 当たるときに要素の `value` を比べるので、まだブラウザの既定の `"on"` と比べる: 最初の描画ではどれも選ばれない。
-  // ランタイムは何も言わず、後から state に書くと正しいものが選ばれる（継ぎ目アプリ garden-plots の取り込み — 保存した
-  // 設定がページを描く前に届くようになって見えた）。値の束縛が前にあるとき・リテラルの `value` だけのときは黙る。warning。
-  RadioBeforeValue: "wcs/radio-before-value",
+  // (`wcs/radio-before-value` — `radio:` / `checkbox:` written before the binding that gives the control its value —
+  // was retired in 5.0: the state applies an element's `radio:` / `checkbox:` / `trigger` after its other bindings)
   // --- another framework's habits (service/frameworkHabitsValidator.ts・collectionMutationValidator.ts — 継ぎ目アプリ
   // street-reports: React から移した作者。ランタイムが拒むか黙って落とすものは error、ほかは warning） ---
   // 束縛の右辺（最初の `|` より前）が式（`hidden: !loading`・`textContent: count + 1`・`{{ a ? b : c }}`・
@@ -485,11 +481,12 @@ export const WcsDiagnosticCode = {
   MountPathInvalid: "wcs/mount-path-invalid",
   // --- 5.0 の予告（4.x の最後の minor。docs/v5-direction-2026-11.md §4.1、docs/migration-v5.md） ---
   // 5.0 で既定が変わるものを、マークアップとスクリプトから読める範囲で知らせる（service/v5MigrationValidator.ts）:
-  // `<wcs-storage>` の `key`（5.0 は `storage-key` だけ）、要素のほかの入力より前に書いた `trigger:`（5.0 は入力を先に当てる）。
-  // （4.34 はここで、リテラルの `*` を含む `$postUpdate`、`attr.on*:`、`$behavior` の `sameValueGuard: false` /
-  // `enableDirectionalInitialSync: false` も言った。5.0 は `*` をすべての行にし、`attr.on*:` を拒み — `wcs/template-syntax` が
-  // error で言う — `$behavior` の 2 つを外した — `wcs/behavior-invalid` が error で言う。）走らせないと分からないもの
-  // （保存値の上書き、文字列を書いた数値の入力）は、@wcstack/state の v5-migration の後付けが同じ code で実行時に言う。
+  // `<wcs-storage>` の `key`（5.0 は `storage-key` だけ）。
+  // （4.34 はここで、リテラルの `*` を含む `$postUpdate`、`attr.on*:`、要素のほかの入力より前に書いた `trigger:`、`$behavior` の
+  // `sameValueGuard: false` / `enableDirectionalInitialSync: false` も言った。5.0 は `*` をすべての行にし、`attr.on*:` を拒み —
+  // `wcs/template-syntax` が error で言う — 要素の入力を `trigger:` より先に当て、`$behavior` の 2 つを外した —
+  // `wcs/behavior-invalid` が error で言う。）走らせないと分からないもの（保存値の上書き、保存の無いキー）は、
+  // @wcstack/state の v5-migration の後付けが同じ code で実行時に言う。
   // 3.5 の lint が 4.0 を `wcs/v4-migration` で予告したのと同じ形。info。
   V5Migration: "wcs/v5-migration",
 } as const;

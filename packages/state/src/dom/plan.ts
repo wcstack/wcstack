@@ -9,7 +9,7 @@ import { hooks, requireFeature } from "../hooks";
 import { isHtmlSink } from "../trustedTypes";
 import {
   K_ATTR, K_CHECKBOX, K_CLASS, K_COMMAND, K_EVENT, K_EVTTOKEN, K_FOR, K_HTML, K_IF, K_PROP, K_RADIO, K_SPREAD, K_STYLE, K_TEXT,
-  isContent, type Branch, type BranchSpec, type RowPlan, type Spec,
+  isContent, isLast, type Branch, type BranchSpec, type RowPlan, type Spec,
 } from "./view";
 import { report } from "../parser/raiseError";
 
@@ -230,7 +230,9 @@ export function elementSpecs(engine: Engine, text: string, list: Pattern | null,
     if (specs[i].kind !== K_SPREAD) continue;
     specs[i].exclude = specs.slice(i + 1).filter((s) => s.kind === K_PROP).map((s) => s.name);
   }
-  return specs;
+  // 5.0: the element's inputs first, its trigger: / radio: / checkbox: last (view.ts isLast)
+  // (Array.prototype.sort is stable: the order written holds within each group)
+  return specs.sort((a, b) => +isLast(a) - +isLast(b));
 }
 
 const MUSTACHE = /\{\{([\s\S]+?)\}\}/g;

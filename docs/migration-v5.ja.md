@@ -187,9 +187,9 @@
 ## 入力が先、命令が後
 
 - **4.x**: 1 つの `data-wcs` の束縛は書いた順に当たり、コマンドのトークンはその場で要素を呼ぶ。そのため `trigger: go; url: listUrl` は url が無いうちに発火し、`radio: theme; attr.value: .value` は値が入る前に比べ、`this.payload = entry; this.$command.post.emit()` は、その更新の束縛が payload を運ぶ前に要求を送る。
-- **5.0**: 要素の入力を、その `trigger:` と `radio:` より先に当てる。更新の中で出したコマンドは、その更新の束縛の後に届く。
-- **影響を受けるページ**: 同じ要素の後ろの束縛より先に `trigger:` が走ることに頼るページ。
-- **知らせ**: lint（`wcs/radio-before-value`、warning。要素のほかの入力より前に書いた `trigger:` には `wcs/v5-migration`）。url を見つけられなかった trigger は `[wcs/command-not-ready]` が言う。
+- **5.0**: 要素の入力を、その `trigger:`・`radio:`・`checkbox:` より先に当てる —— 束ねるときも、更新のたびのパスでも（パスでは、それより後に積まれたその要素自身の束縛のすぐ後に。ほかの要素の束縛は、補助の子も含め、書いた順のまま）。更新の中で出したコマンドをその更新の束縛の後に届けることは、**まだ決めていない**: コマンドの完了（下）と交わるので、2 つを一緒に設計する。
+- **影響を受けるページ**: 同じ要素の後ろの束縛より先に、または更新の中で後に書いた入力より先に、`trigger:` が走ることに頼るページ。
+- **知らせ**: lint（`wcs/radio-before-value`、warning。要素のほかの入力より前に書いた `trigger:` には `wcs/v5-migration` —— どちらも 5.0 の lint には無い）。url を見つけられなかった trigger は `[wcs/command-not-ready]` が言う。
 - **どちらでも動く形**: 入力を先に、`trigger:` / `radio:` を最後に書く。
 
 <a id="command-event-argument"></a>

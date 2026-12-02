@@ -254,6 +254,16 @@ export class Binding {
 export const isContent = (name: string): boolean => name === "textContent" || name === "innerText" || name === "innerHTML";
 
 /**
+ * 5.0: a binding applied after the others — of its element as it is bound (dom/plan.ts elementSpecs), and of its
+ * update's pass (the drain): `radio:` / `checkbox:` compare the element's value, and a `trigger` starts what the
+ * element's inputs configure. Up to 4.x the order written (and, in an update, the order the state was written) ran
+ * `trigger: go; url: listUrl` before the url was there, and `radio: theme; attr.value: .value` before the value.
+ */
+export function isLast(b: { kind: number; name: string }): boolean {
+  return b.kind === K_RADIO || b.kind === K_CHECKBOX || b.name === "trigger";
+}
+
+/**
  * A control's `value` as state gets it. 5.0: a number input's is a number, and null while it holds none — empty, or
  * text that is not a number yet (`-`, `1e`: a browser gives "" for both; a DOM that does not sanitize, as happy-dom,
  * gives the text).

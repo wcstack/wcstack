@@ -49,7 +49,7 @@
 → **帰結**: `eventToken.value` ＋ `$on` で蓄積する設計（`packages/fetch/examples/infinite-scroll`）は、ハンドラ先頭で status を弾かないと `null` を append して壊れる。
 
 ### 1.5 `trigger` は url 空なら無視（4.5 からは警告付き）
-`url` が空のときの `trigger=true` は **何もせず**（fetch 走らず・イベント無し・フラグは false のまま）。url を入れてから再度 `true` を書けば実行される。4.4 までは無言だった。4.5 からは要素ごとに 1 回警告する（`[wcs/command-not-ready]`）。よくある原因は、1 つの `data-wcs` で `trigger` を `url` より前に書くこと（束縛は書いた順に当たる）。走った trigger は、その時点で要素が持つ `url`・`method`・`body` と補助要素を送る。更新では、`@wcstack/state` は束縛をパスを書いた順に当てる（§4.4）。
+`url` が空のときの `trigger=true` は **何もせず**（fetch 走らず・イベント無し・フラグは false のまま）。url を入れてから再度 `true` を書けば実行される。4.4 までは無言だった。4.5 からは要素ごとに 1 回警告する（`[wcs/command-not-ready]`）。4.x までのよくある原因は、1 つの `data-wcs` で `trigger` を `url` より前に書くことだった（束縛は書いた順に当たった。5.0 からは要素の `trigger` がほかの束縛の後に当たる — §4.4）。走った trigger は、その時点で要素が持つ `url`・`method`・`body` と補助要素を送る。更新では、`@wcstack/state` は束縛をパスを書いた順に当てる（§4.4）。
 
 ### 1.6 `body` は `fetch()` ごとに null へリセット / `method="HEAD"` は body 読まない
 （補足。詳細は fetch README「Design Notes」）
@@ -159,7 +159,9 @@ arbiter が預からない —— `run()` の中で同期的に適用し、順�
 ### 4.4 1 回の更新の中では、束縛はパスを書いた順に当たる
 書き込みは、そのパスの束縛をその場でキューに積み、それを読む getter をたどって、その束縛をすぐ後に積む（dirty 戦略、`strategy/dirty.ts`）。drain はそのキューを積んだ順に当てる（`Engine.drain`）。だから 1 回の更新 —— 1 つのハンドラ、1 つのタスク —— の書き込みは、パスを書いた順に当たる。要素をまたいでも同じで、ある要素の束縛と別の要素の束縛は、ページの中の要素の順ではなく書き込みの順に従う。もう積まれている束縛は、そのパスがまた書かれても位置を変えない。getter の束縛は、それが読む最初のパスを書いたところに積まれる。各パスで先に来るものが 2 つある: 行を作ったり動かしたりする一覧と、`if` / `elseif` の条件（閉じる枝が自分の束縛を連れて行くように）。ページの最初の束縛では、1 つの `data-wcs` の束縛はそこに書いた順に当たる（§1.5）。
 
-→ **帰結**: ある入力が書かれたときに動く要素は、ほかの入力をその時点の値で使う。`<wcs-fetch>` の `trigger` は、trigger が当たった時点で持っている `url`・`method`・`body` と、子の `<wcs-fetch-header>` / `<wcs-fetch-body>` を送り（§1.5）、`<wcs-upload>` の `trigger` は `url` と `files` を読む。`Authorization` ヘッダを `session.token` の getter に束ねたログアウトのハンドラ `this.logoutTrigger = true; this.session = null;` はヘッダ付きでログアウトを送る。`this.session = null; this.logoutTrigger = true;` は先にヘッダを外し、ヘッダなしで送る —— サーバーはセッションを終わらせられず、何も言わない（継ぎ目アプリ `homeroom`、4.2.0 と 4.10.1。`examples/router-auth` は trigger を先に書く）。ハンドラが書くもの —— `body`、`url` —— が要る要求は、それを trigger より先に書く。
+5.0 から、要素の中の 1 つだけは書いた順にならない: その `trigger`・`radio:`・`checkbox:` の束縛は、その要素のほかの束縛の後に当たる —— 束ねるときも、パスの中でも（パスでは、それより後に積まれたその要素自身の束縛の最後のすぐ後に）（`@wcstack/state` の dom/view.ts の `isLast`）。ほかの要素の束縛は、補助の子（`<wcs-fetch-header>`）も含め、書いた順のまま。4.x までは `trigger: go; url: listUrl` は url の届く前に発火し、ハンドラは url を trigger より先に書く必要があった。
+
+→ **帰結**: ある入力が書かれたときに動く要素は、ほかの入力をその時点の値で使う。`<wcs-fetch>` の `trigger` は、trigger が当たった時点で持っている `url`・`method`・`body` と、子の `<wcs-fetch-header>` / `<wcs-fetch-body>` を送り（§1.5）、`<wcs-upload>` の `trigger` は `url` と `files` を読む。`Authorization` ヘッダを `session.token` の getter に束ねたログアウトのハンドラ `this.logoutTrigger = true; this.session = null;` はヘッダ付きでログアウトを送る。`this.session = null; this.logoutTrigger = true;` は先にヘッダを外し、ヘッダなしで送る —— サーバーはセッションを終わらせられず、何も言わない（継ぎ目アプリ `homeroom`、4.2.0 と 4.10.1。`examples/router-auth` は trigger を先に書く）。要素自身にハンドラが書くもの —— `body`、`url` —— は、5.0 からはどちらの順でも要求に載る（4.x までは trigger より先に書く）。補助の子が持つものは、今も書いた順に従う。
 
 ---
 

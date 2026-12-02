@@ -10,6 +10,7 @@
 - `wcs/path-readonly`: `$behavior: { enableDirectionalInitialSync: false }` のページを読み分けない（出力は束ねた時点で書かれる、と常に判定する）。
 - `$behavior` の型（preamble）は manifest から作るので、5.0 の state を同梱すると `enableMustache` だけになる。
 - `wcs/v5-migration` は、リテラルのパスに `*` を含む `$postUpdate` を言わなくなった（5.0 は `*` をすべての行にした）。
+- `wcs/radio-before-value`（warning）を外し、`wcs/v5-migration` は入力より前に書いた `trigger:` を言わなくなった: 5.0 の state は要素の `radio:` / `checkbox:` / `trigger` を、ほかの束縛の後に当てる（束ねるときも更新でも）。
 - `wcs/command-event-argument`（warning）を外した: 5.0 の state は `on*: $command.x` の直結を引数なしで emit するので、データを取るコマンドがイベントを受け取ることはもう無い。
 - `wcs/number-written-as-string` は `<input type="number">` を言わなくなった（5.0 の state は、その双方向の `value:` に数値を書かせ、空欄は `null`）。文字の入力・range・`<select>`・`<textarea>` は今までどおり言う。文面の最後は、5.0 からは `<input type="number">` がそれだけで数値を書く、と言う。
 - `attr.on*:`（文字列で書いたハンドラ）は `wcs/template-syntax` の error になった。5.0 の state は束縛を計画するときに拒み、ページの初期化が失敗する（全部入りの入口が入れる script-guard の後付け）。4.34 の `wcs/v5-migration`（info）はこれを言わなくなった。判定は今までどおり、`attr.` の後が `on` と文字だけの名前。

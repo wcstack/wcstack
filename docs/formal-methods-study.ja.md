@@ -170,7 +170,7 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 | `command`（罠: `io-auto-after-state`） | state・fetch、state のファイル | 5 | state のファイルが fetch より先に効くとき（1 通り）、コマンドは落ちる。`[wcs/command-token-unbound]` が報告する |
 | `stream-literal`（罠: `event-before-binding`） | state・sse、state のファイル、イベント | 10 | イベントが state のファイルより先に効くとき（5 通り）、最初のイベントが失われる。4.33 から `[wcs/event-before-binding]` が報告する |
 | `volume-root-code`（罠: `root-code-before-volume`） | state、ルートとボリュームのファイル | 2 | ルートのファイルが先のとき（1 通り）、読んだ値は `undefined`。何も報告されない |
-| `trigger`（罠: `trigger-before-inputs`） | state・fetch、state のファイル | 5 | 順によらず要求は出ない。`[wcs/command-not-ready]` が報告する |
+| `trigger`（罠: `trigger-before-inputs`） | state・fetch、state のファイル | 5 | 4.x までは順によらず要求が出なかった（`[wcs/command-not-ready]` が報告した）。入力を先に当てる 5.0 からは、どの順でも要求が 1 回出る |
 
 - 合計 121 通り。Chromium で約 6 秒（CI の e2e はこのスペックを Chromium で回す）。
 - **文書どおりに書いた 7 ページは、Chromium・Firefox・WebKit のどれでも、どの順でも法則を破らない。新しい発見は無い。** 3 つのブラウザで、負荷をかけて 3〜5 回繰り返しても結果は同じ。
