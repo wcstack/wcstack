@@ -261,16 +261,20 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     expect(read("st")).toBe("emitted");
   });
 
-  describe("3.3 と同じく、誤った #init= / #sync= と宣言に無いメンバーは初期化を失敗させる", () => {
+  describe("3.3 と同じく、誤った #init= / #sync= と宣言に無いメンバーは初期化を失敗させる（5.0 から handle の出力も）", () => {
     const out = nextTag();
     const both = nextTag();
     const input = nextTag();
+    const handle = nextTag();
     beforeAll(() => {
       defineOutput(out);
       defineTwoWay(both);
       customElements.define(input, class extends HTMLElement {
         static wcBindable = { protocol: "wc-bindable", version: 1, inputs: [{ name: "label" }] };
         label: unknown = "own";
+      });
+      customElements.define(handle, class extends HTMLElement {
+        static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "stream", event: `${handle}:stream`, semantics: "handle" }] };
       });
     });
     it.each<[string, M, string]>([
@@ -280,6 +284,7 @@ describe("初期同期の権限（#init= / #sync=）", () => {
       [`<${input} data-wcs="label#init=auto: st"></${input}>`, M.InitIncompatible, '"auto" "label"'],
       [`<${input} data-wcs="label#sync=connect: st"></${input}>`, M.SyncConnectNeedsOutput, '"label"'],
       [`<${both} data-wcs="title: st"></${both}>`, M.MemberUndeclared, `"title" "${both}"`],
+      [`<${handle} data-wcs="stream: st"></${handle}>`, M.HandleBound, `"stream" "${handle}"`],
       [`<button data-wcs="onclick#init=state: go"></button>`, M.EventInitNone, ""],
       [`<input data-wcs="value#foo=1: st">`, M.ModifierUnknown, '"foo" "foo=1"'],
       [`<input data-wcs="value#init=none,init=state: st">`, M.ModifierTwice, '"init"'],

@@ -61,6 +61,7 @@ const RENDERED: [M, unknown[], string][] = [
   [M.EventInitNone, [], "Event bindings only allow init=none."],
   [M.InitUnsupported, ["radio", "element"], 'Binding type "radio" does not support init=element.'],
   [M.MemberUndeclared, ["title", "x-el"], '[wcs/tag-member-unknown] "title" is not a wcBindable member of <x-el>.'],
+  [M.HandleBound, ["stream", "x-cam"], '[wcs/handle-bound-as-value] "stream" of <x-cam> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).'],
   [M.InitIncompatible, ["auto", "status"], 'init=auto is incompatible with wcBindable member "status".'],
   [M.SyncConnectNeedsOutput, ["label"], 'sync=connect requires observable property "label".'],
   [M.RenderChain, [], `render chain depth limit exceeded (${MAX_RENDER_CHAIN} drains that rendering itself started); bindings for this batch were not applied.`],

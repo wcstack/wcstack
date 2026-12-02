@@ -21,7 +21,7 @@ The same message reads differently depending on whether the diagnostics feature 
 | Where | `@wcstack/state` (`bootstrapState()` installs every feature), `/auto`, `/parser`; `/core` after `installFeatures([diagnostics])`; the split auto entry with `features="diagnostics"` | `/core` alone |
 | Text | `[@wcstack/state] [wcs/<code>] <sentence>` | `[@wcstack/state] #<number> <values>` |
 
-- **The code** comes from the hundreds of the number: 1xx `binding-syntax`, 2xx `template-syntax`, 3xx `binding-path-missing`, and so on (the "Code" column). The feature writes it before the sentence; without the feature the message carries no code, and the "Code" column of the number tells it. Numbers 1–51 have no code, so with the feature their messages start with the sentence. The codes are the ones `@wcstack/lint` and the VS Code extension report.
+- **The code** comes from the hundreds of the number: 1xx `binding-syntax`, 2xx `template-syntax`, 3xx `binding-path-missing`, and so on (the "Code" column). The feature writes it before the sentence; without the feature the message carries no code, and the "Code" column of the number tells it. Numbers 1–55 have no code of their own hundred, so with the feature their messages start with the sentence; one whose case the lint reports names the lint's code there (`[wcs/tag-member-unknown]` in 38). The codes are the ones `@wcstack/lint` and the VS Code extension report.
 - **#1, #1601 and #1701 come only with the feature.** It detects the 3.x names 4.0 removed: the declarations `$scan`, `$streams` and `$updatedCallback`, and reading `$trackDependency` / `$untrackDependency`. Without it a declaration under one of these names is ignored and reading one gives `undefined`, as for any `$` name the engine does not know.
 - **The values**, without the feature, follow the number in the order of the "Values" column: a string is written as JSON (`"uc"`), anything else as `String(value)`.
 - **Guidance.** With the feature, a message the engine throws through its error path can be followed by how to fix it: a "Did you mean" (edit distance 2 at most), the replacement of a filter name 4.0 removed (instead of a "Did you mean"), a fix for the case, and `Validate statically: npx @wcstack/lint <file>.` for the codes the lint detects. Messages written to the console (#11, #12, #17, #25, #41, #48, #49, #50, #51) carry the sentence only.
@@ -73,7 +73,7 @@ The same message reads differently depending on whether the diagnostics feature 
 | 35 | — | `ModifierValue` | `Invalid <key> modifier value "<value>".` | `<key>` `<value>` |
 | 36 | — | `EventInitNone` | `Event bindings only allow init=none.` | — |
 | 37 | — | `InitUnsupported` | `Binding type "<type>" does not support init=<init>.` | `<type>` `<init>` |
-| 38 | — | `MemberUndeclared` | `Property "<name>" is not declared by wcBindable.` | `<name>` |
+| 38 | `wcs/tag-member-unknown` (since 4.17, in the sentence) | `MemberUndeclared` | `"<name>" is not a wcBindable member of <<tag>>.` (up to 4.16: `Property "<name>" is not declared by wcBindable.`) | `<name>` `<tag>` |
 | 39 | — | `InitIncompatible` | `init=<init> is incompatible with wcBindable member "<name>".` | `<init>` `<name>` |
 | 40 | — | `SyncConnectNeedsOutput` | `sync=connect requires observable property "<name>".` | `<name>` |
 | 41 | — | `RenderChain` | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` | — |
@@ -87,6 +87,10 @@ The same message reads differently depending on whether the diagnostics feature 
 | 49 | — | `InitFailed` | `<wcs-state …> failed to initialize.` | `<tag>` `<attribute>` `<value>` `…` |
 | 50 | — | `ConnectedFailed` | `<wcs-state …> $connectedCallback failed.` | `<tag>` `<attribute>` `<value>` `…` |
 | 51 | — | `DisconnectedFailed` | `<wcs-state …> $disconnectedCallback failed.` | `<tag>` `<attribute>` `<value>` `…` |
+| 52 | — | `FilterStyleInvalid` | `filter <filter> takes a style of full, long, medium or short, not "<style>"` | `<filter>` `<style>` |
+| 53 | — | `FilterCurrencyInvalid` | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` | `<code>` |
+| 54 | — | `FilterTimeZoneInvalid` | `filter <filter> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` | `<filter>` `<zone>` |
+| 55 | `wcs/handle-bound-as-value` (in the sentence) | `HandleBound` — since 5.0 (not released yet) | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` | `<name>` `<tag>` |
 | 101 | `wcs/binding-syntax` | `BindTextNoColon` | `Invalid bindText: "<binding>". Missing ':' separator between propPart and statePart.` | `<binding>` |
 | 102 | `wcs/binding-syntax` | `StructuralTakesNoModifiers` | `"<binding>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` | `<binding>` `<keyword>` |
 | 103 | `wcs/binding-syntax` | `ElseTakesNoValue` | `"<binding>": "else" takes no value — write "else:".` | `<binding>` |

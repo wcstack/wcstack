@@ -324,7 +324,7 @@ to the Vite config: it keeps those scripts in the page and emits every `<wcs-sta
 
 ### What 5.0 changes for your page (`v5-migration`)
 
-Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a number input that wrote a string, a `javascript:` URL in a bound `href`, and an `attr.on*:`; since 5.0 (not released yet) the rows are kept, the form is not sent, the `*` is every row, a number input writes a number, and the `script-guard` add-on refuses the last two — [Security](#security).) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
+Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a stored value the first sync writes over. (4.34 also told a list given other objects with the ids its rows had, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a number input that wrote a string, a `javascript:` URL in a bound `href`, an `attr.on*:`, and a handle bound to a path; since 5.0 (not released yet) the rows are kept, the form is not sent, the `*` is every row, a number input writes a number, the `script-guard` add-on refuses the URL and the `attr.on*:` — [Security](#security) — and a handle is [not bound to a path](#binding-authority-init--sync).) The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
 
 The `v5-migration` add-on says them. It is in `@wcstack/state`, `/auto` and the `wcstack/auto` bundle; a `/core` page installs `@wcstack/state/features/v5-migration` to hear them. It changes nothing a page does and adds nothing to the core, and 5.0 removes it. What can be read from the markup and the scripts alone is the lint's (`wcs/v5-migration`).
 
@@ -728,6 +728,7 @@ Notes:
 - Since 5.0 (not released yet) there is no opt-out: a state that writes `$behavior: { enableDirectionalInitialSync: false }` is refused (`#44`). Up to 4.x it made `#init=`/`#sync=` throw (`#31`), skipped the member checks and let state win every initial sync, output-only members included.
 - Do not seed state with placeholder values (`value: []`, `query: ""`) for output-only members — the element's real initial value (often `null`/`undefined`) replaces the seed. Match the seed to the element's actual initial value and null-guard display values with a derived getter.
 - A binding to a member the declaration does not list throws `#38` — since 4.17 with the lint's code and the tag: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.` (up to 4.16: `Property "x" is not declared by wcBindable.`); an attribute of the tag is written in the markup or bound as `attr.x:`. So does an `#init=` the member's shape does not allow (`#39`), and `sync=connect` on a member that is not an observable property (`#40`). Authority governs only the initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6).
+- An output declared `semantics: "handle"` is a live resource, not a value — `<wcs-camera>`'s `streamReady` is the `MediaStream` — and no path is bound to it. Since 5.0 (not released yet) such a binding throws `#55` (`[wcs/handle-bound-as-value]`, which the lint reports too), and a spread leaves the member out; a handle the element also declares as an input is bound as one. Receive it with [`eventToken.<output>:`](#event-token-event-binding) and hand it to the next element as a command argument. Up to 4.x it was bound, and an object no snapshot, DevTools view or SSR can carry went into the state.
 
 ### Radio Binding
 
@@ -834,7 +835,7 @@ export default {
 
 Runtime reads `customClass.wcBindable.properties + inputs` and expands each name into an individual binding (`usersFetch.value`, `usersFetch.url`, ...).
 
-**Scope**: spread covers the *data surfaces* (properties + inputs). `commands` and event tokens are intentionally **not** included — wire them explicitly so the pub/sub points remain visible in HTML.
+**Scope**: spread covers the *data surfaces* (properties + inputs). `commands` and event tokens are intentionally **not** included — wire them explicitly so the pub/sub points remain visible in HTML. Since 5.0 (not released yet) an output declared `semantics: "handle"` is not included either ([it is not bound to a path](#binding-authority-init--sync)).
 
 **Inside a for loop**: use `...: items.*` (recommended) or the dot shortcut `...: .`:
 
@@ -3288,6 +3289,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 52 | | `filter <name> takes a style of full, long, medium or short, not "<style>"` (since 4.10, a time zone in the style's place (one with a `/`, or `UTC`) adds: `— a time zone is the third argument, after the locale and the style, and an empty argument keeps its default: <name>(,,<zone>), <name>(en-US,long,<zone>)`) |
 | 53 | | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` |
 | 54 | | `filter <name> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` (since 4.10) |
+| 55 | `handle-bound-as-value` | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` (since 5.0 (not released yet)) |
 | 101 | `binding-syntax` | `Invalid bindText: "<text>". Missing ':' separator between propPart and statePart.` |
 | 102 | `binding-syntax` | `"<text>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` |
 | 103 | `binding-syntax` | `"<text>": "else" takes no value — write "else:".` |

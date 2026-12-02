@@ -179,7 +179,7 @@ A `handle` is a live resource with external state and a lifecycle of its own, su
 - The declaration MUST carry `semantics: "handle"`. Stating it only in a source comment or the README leaves a general adapter unable to tell it from ordinary state.
 - Which side is the owner — producer or consumer — and who releases it on swap, stop, or dispose MUST be recorded in the design document and the README.
 - It MUST NOT be made to look like ordinary state through cloning, freezing, or a serializable projection.
-- It SHOULD be passed over a ref / callback / direct-channel surface separate from the state snapshot. Where the current protocol forces it into `wcBindable.properties`, the README MUST also state that it is a live resource and describe its lifecycle, in addition to `semantics: "handle"`.
+- It SHOULD be passed over a ref / callback / direct-channel surface separate from the state snapshot. Where the current protocol forces it into `wcBindable.properties`, the README MUST also state that it is a live resource and describe its lifecycle, in addition to `semantics: "handle"`. (`@wcstack/state` binds no path to such an output since 5.0 (not released yet): `eventToken.<output>:` receives it.)
 
 #### Managed resource values
 

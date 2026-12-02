@@ -33,6 +33,8 @@ export interface PageElementContract {
   readonly properties: readonly string[];
   readonly inputs: Readonly<Record<string, null>>;
   readonly commands: readonly string[];
+  /** The outputs whose declaration is written `semantics: "handle"`. Absent when there is none. */
+  readonly handles?: readonly string[];
 }
 
 /** What a class says of its `static wcBindable`: a contract, none (look at the superclass), or unknown. */
@@ -122,16 +124,30 @@ function names(obj: AnyNode & { type: 'ObjectExpression' }, key: string): string
   return out;
 }
 
+/** The names of the `properties` entries written `semantics: "handle"` (a literal; `names` has read the list). */
+function handlesOf(obj: AnyNode & { type: 'ObjectExpression' }): string[] {
+  const list = obj.properties.find((p) => p.type === 'Property' && keyName(p.key, p.computed) === 'properties');
+  if (list === undefined || list.type !== 'Property' || list.value.type !== 'ArrayExpression') return [];
+  const literal = (el: AnyNode & { type: 'ObjectExpression' }, key: string): unknown => {
+    const prop = el.properties.find((p) => p.type === 'Property' && keyName(p.key, p.computed) === key);
+    return prop !== undefined && prop.type === 'Property' && prop.value.type === 'Literal' ? prop.value.value : undefined;
+  };
+  return list.value.elements.flatMap((el) =>
+    el !== null && el.type === 'ObjectExpression' && literal(el, 'semantics') === 'handle' ? [String(literal(el, 'name'))] : []);
+}
+
 function contractOf(value: AnyNode): Declared {
   if (value.type !== 'ObjectExpression' || value.properties.some((p) => p.type !== 'Property')) return 'unknown';
   const properties = names(value, 'properties');
   const inputs = names(value, 'inputs');
   const commands = names(value, 'commands');
   if (properties === null || inputs === null || commands === null) return 'unknown';
+  const handles = handlesOf(value);
   return {
     properties: properties ?? [],
     inputs: Object.fromEntries((inputs ?? []).map((n) => [n, null])),
     commands: commands ?? [],
+    ...(handles.length > 0 ? { handles } : {}),
   };
 }
 

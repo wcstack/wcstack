@@ -127,14 +127,14 @@ function missingKey(p: Pattern, seed: unknown): void {
   tell("storage-missing-key", p.path, `${asWritten(...first)}: nothing is stored, and value#init=element put null over what "${p.path}" started with (${show(seed)}). In 5.0 a key that is not stored leaves the seed. For both: start "${p.path}" as null and give the default where it is read.`);
 }
 
-/** A wc-bindable custom element's member bindings: a stored value the first sync writes over, a trigger that starts true, a handle. */
+/**
+ * A wc-bindable custom element's member bindings: a stored value the first sync writes over, a trigger that starts true.
+ * (4.34 also told a `semantics: "handle"` output bound to a path: since 5.0 the core refuses it — dom/wc.ts `members`)
+ */
 function inspect(engine: Engine, el: Element, members: readonly Spec[]): void {
   const bindable = classOf(el)?.wcBindable;
   if (bindable === undefined) return;
   const inputs = names(bindable.inputs);
-  const handles = Array.isArray(bindable.properties)
-    ? names(bindable.properties.filter((property: any) => property?.semantics === "handle"))
-    : [];
   for (const spec of members) {
     const path = spec.pattern!.path;
     if (spec.name === "value" && inputs.includes("storageKey")) {
@@ -142,8 +142,6 @@ function inspect(engine: Engine, el: Element, members: readonly Spec[]): void {
     // (read where the binding itself is about to read it — the state wins this sync — so nothing is evaluated early)
     } else if (spec.name === "trigger" && inputs.includes("trigger") && spec.init === null && valueAt(engine, spec.pattern!)) {
       tell("trigger-first-sync", path, `${asWritten(el, spec)}: "${path}" is true when the page is bound, so 4.x runs the element at once. In 5.0 the element wins a trigger's first sync: nothing runs, and "${path}" becomes false. For both: start it false, and write true where the run should start.`);
-    } else if (handles.includes(spec.name)) {
-      tell("handle-as-value", `${el.localName} ${spec.name}`, `${asWritten(el, spec)}: ${spec.name} is a handle (a live object), bound to a path of the state. 5.0 refuses that. Give it to the element that uses it (the package's README shows how).`);
     }
   }
 }

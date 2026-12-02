@@ -503,6 +503,9 @@ describe('wiringLens: lens follow-ups（spread ヒント・$N スコープ・入
     // ユーザー定義タグ（my-widget）は unexpanded（D8）— ヒント無し
     expect(hints).toHaveLength(1);
     expect(hints[0].label).toBe('→ 13 props');
+    // <wcs-camera> は出力 9（handle の streamReady を除いて 8）と入力 7。deviceId は両方にある
+    const camera = '<wcs-state><script type="module">export default { cam: {} };</script></wcs-state>\n<wcs-camera data-wcs="...: cam"></wcs-camera>';
+    expect(getInlayHints(camera, 0, camera.length).filter((h) => h.kind === 'spread').map((h) => h.label)).toEqual(['→ 14 props']);
     const attr = '"...: fetchX"';
     const exprEnd = html.indexOf(attr) + attr.length - 1;
     expect(hints[0].offset).toBe(exprEnd);

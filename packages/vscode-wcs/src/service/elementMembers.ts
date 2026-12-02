@@ -29,6 +29,8 @@ export interface ElementContract {
   readonly commands: readonly string[];
   /** A built-in tag's: the parameters each command's method declares (generated/builtinTags.generated.ts). */
   readonly commandArity?: Readonly<Record<string, number>>;
+  /** The outputs declared `semantics: "handle"` (a live resource). Absent when there is none. */
+  readonly handles?: readonly string[];
 }
 
 /**
@@ -44,6 +46,15 @@ export function memberRole(contract: ElementContract, member: string): MemberRol
   const output = contract.properties.includes(member);
   const input = own(contract.inputs, member);
   return output ? (input ? 'two-way' : 'output') : input ? 'input' : null;
+}
+
+/**
+ * What a path is bound to, and a spread expands (state's dom/wc.ts `members`, since 5.0): the outputs that are not
+ * handles, then the inputs. A handle that is an input too is one; any other is refused when it is bound (#55).
+ */
+export function boundMembers(contract: ElementContract): string[] {
+  const outputs = contract.properties.filter((name) => !contract.handles?.includes(name));
+  return [...new Set([...outputs, ...Object.keys(contract.inputs)])];
 }
 
 /** Looks a tag's contract up: null for a native element, a helper tag without `wcBindable`, or an element the lint has no declaration of. */
@@ -136,7 +147,7 @@ export function collectMemberBindings(html: string, bindAttribute: string, looku
       }
       if (parsed.bindingType === 'spread') {
         const later = new Set(bindings.slice(index + 1).flatMap((b) => (b.parsed?.bindingType === 'prop' ? [b.parsed.propName] : [])));
-        for (const member of new Set([...contract.properties, ...Object.keys(contract.inputs)])) {
+        for (const member of boundMembers(contract)) {
           if (later.has(member)) continue;
           out.push({ tag, member, role: memberRole(contract, member)!, path: `${path}.${member}`, modifiers: [], spread: true, start, end });
         }
@@ -144,7 +155,8 @@ export function collectMemberBindings(html: string, bindAttribute: string, looku
       }
       if (parsed.bindingType !== 'prop' || parsed.propSegments.length !== 1) return;
       const role = memberRole(contract, parsed.propName);
-      if (role === null) return;
+      // (a handle is declared, and refused: wcs/handle-bound-as-value)
+      if (role === null || !boundMembers(contract).includes(parsed.propName)) return;
       out.push({ tag, member: parsed.propName, role, path, modifiers: parsed.propModifiers, spread: false, start, end });
     });
   }

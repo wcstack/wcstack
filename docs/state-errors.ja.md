@@ -21,7 +21,7 @@
 | どこで | `@wcstack/state`（`bootstrapState()` がすべての後付けを入れる）、`/auto`、`/parser`。`installFeatures([diagnostics])` の後の `/core`。`features="diagnostics"` の分割 auto | `/core` だけ |
 | 文面 | `[@wcstack/state] [wcs/<コード>] <文>` | `[@wcstack/state] #<番号> <値>` |
 
-- **コード**は番号の百の位から決まる: 1xx は `binding-syntax`、2xx は `template-syntax`、3xx は `binding-path-missing`、…（表の「Code」の列）。後付けが文の前に書く。後付けが無いとメッセージにコードは付かないので、番号の「Code」の列で読む。1〜51 にはコードが無いので、後付けがあるときは文から始まる。コードは `@wcstack/lint` と VS Code 拡張が報告するものと同じ。
+- **コード**は番号の百の位から決まる: 1xx は `binding-syntax`、2xx は `template-syntax`、3xx は `binding-path-missing`、…（表の「Code」の列）。後付けが文の前に書く。後付けが無いとメッセージにコードは付かないので、番号の「Code」の列で読む。1〜55 は百の位のコードを持たないので、後付けがあるときは文から始まる。lint が同じ誤りを報告するものは、文の中に lint のコードを名指す（38 の `[wcs/tag-member-unknown]`）。コードは `@wcstack/lint` と VS Code 拡張が報告するものと同じ。
 - **#1・#1601・#1701 は後付けがあるときだけ出る。** 4.0 で外した 3.x の名前を見つけるのは後付けの仕事: 宣言の `$scan`・`$streams`・`$updatedCallback` と、`$trackDependency` / `$untrackDependency` の読み取り。後付けが無いと、これらの名前の宣言は無視され、読むと `undefined` になる（エンジンの知らないほかの `$` の名前と同じ）。
 - **値**は、後付けが無いとき、番号の後に表の「Values」の列の順で並ぶ。文字列は JSON（`"uc"`）、それ以外は `String(値)`。
 - **案内**: 後付けがあると、エンジンがエラーの経路で投げるメッセージの後に、直し方が続くことがある — 「Did you mean」（編集距離 2 まで）、4.0 で外れたフィルタ名にはその書き換え先（「Did you mean」の代わり）、その場合の直し方、lint が検出するコードには `Validate statically: npx @wcstack/lint <file>.`。コンソールに書くメッセージ（#11・#12・#17・#25・#41・#48・#49・#50・#51）は文だけ。
@@ -73,7 +73,7 @@
 | 35 | — | `ModifierValue` | `Invalid <key> modifier value "<value>".` | `<key>` `<value>` |
 | 36 | — | `EventInitNone` | `Event bindings only allow init=none.` | — |
 | 37 | — | `InitUnsupported` | `Binding type "<type>" does not support init=<init>.` | `<type>` `<init>` |
-| 38 | — | `MemberUndeclared` | `Property "<name>" is not declared by wcBindable.` | `<name>` |
+| 38 | `wcs/tag-member-unknown`（4.17 から、文の中に） | `MemberUndeclared` | `"<name>" is not a wcBindable member of <<tag>>.`（4.16 までは `Property "<name>" is not declared by wcBindable.`） | `<name>` `<tag>` |
 | 39 | — | `InitIncompatible` | `init=<init> is incompatible with wcBindable member "<name>".` | `<init>` `<name>` |
 | 40 | — | `SyncConnectNeedsOutput` | `sync=connect requires observable property "<name>".` | `<name>` |
 | 41 | — | `RenderChain` | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` | — |
@@ -87,6 +87,10 @@
 | 49 | — | `InitFailed` | `<wcs-state …> failed to initialize.` | `<tag>` `<attribute>` `<value>` `…` |
 | 50 | — | `ConnectedFailed` | `<wcs-state …> $connectedCallback failed.` | `<tag>` `<attribute>` `<value>` `…` |
 | 51 | — | `DisconnectedFailed` | `<wcs-state …> $disconnectedCallback failed.` | `<tag>` `<attribute>` `<value>` `…` |
+| 52 | — | `FilterStyleInvalid` | `filter <filter> takes a style of full, long, medium or short, not "<style>"` | `<filter>` `<style>` |
+| 53 | — | `FilterCurrencyInvalid` | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` | `<code>` |
+| 54 | — | `FilterTimeZoneInvalid` | `filter <filter> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` | `<filter>` `<zone>` |
+| 55 | `wcs/handle-bound-as-value`（文の中に） | `HandleBound`（5.0（未リリース）から） | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` | `<name>` `<tag>` |
 | 101 | `wcs/binding-syntax` | `BindTextNoColon` | `Invalid bindText: "<binding>". Missing ':' separator between propPart and statePart.` | `<binding>` |
 | 102 | `wcs/binding-syntax` | `StructuralTakesNoModifiers` | `"<binding>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` | `<binding>` `<keyword>` |
 | 103 | `wcs/binding-syntax` | `ElseTakesNoValue` | `"<binding>": "else" takes no value — write "else:".` | `<binding>` |

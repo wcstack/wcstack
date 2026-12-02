@@ -29,7 +29,7 @@ import { collectRecursionSpecs, hasRecursionWildcard, matchesRecursion } from '.
 import { candidateKeyOf, classifyIndexParam, hasIndexSegment, hasUnsafeSegment, isIndexSegment, MAX_INDEX_PARAM, toWildcardForm } from './indexPath.js';
 import { removedFilterMessage } from './removedNames.js';
 import { booleanAttributeText } from './attributeValues.js';
-import { createContractLookup, initModifier, memberRole, type ElementContract } from './elementMembers.js';
+import { boundMembers, createContractLookup, initModifier, memberRole, type ElementContract } from './elementMembers.js';
 import { documentDeclaresNoTokens, type TokenKey } from './tokenDeclarations.js';
 
 /** フィルタ名 → FilterInfo のマップ */
@@ -877,8 +877,8 @@ interface OutputWrite {
  *     `#init=element` (`#init=auto` writes when the state's value is undefined, which cannot be known here)
  *   - an input-only member is never written by its element; an event binding, `class.` / `attr.` / `style.` and a
  *     member the element does not declare are not member bindings
- * A spread binds every declared member but one bound explicitly after it (`later`, the bindings that follow), with
- * no modifiers. `property` is the left side without modifiers, `written` as written. A binding through which the
+ * A spread binds every declared member but a handle (an output-only `semantics: "handle"`: 5.0 binds no path to one —
+ * wcs/handle-bound-as-value) and one bound explicitly after it (`later`, the bindings that follow), with no modifiers. `property` is the left side without modifiers, `written` as written. A binding through which the
  * element writes nothing (`#ro,init=none`, a two-way member's `#ro`) gives no write.
  */
 function outputWrites(
@@ -889,8 +889,8 @@ function outputWrites(
 ): OutputWrite[] {
   if (property === '...') {
     const explicit = new Set(later.map((b) => parseBindingExpression(b).property.replace(/#.*$/, '').trim().replace(/^\./, '')));
-    return contract.properties
-      .filter((name) => !explicit.has(name))
+    return boundMembers(contract)
+      .filter((name) => contract.properties.includes(name) && !explicit.has(name))
       .map((name) => {
         const twoWay = memberRole(contract, name) === 'two-way';
         return { name, member: name, seeds: !twoWay, listens: true, twoWay };
@@ -901,7 +901,7 @@ function outputWrites(
   // (`once:` without the dot is an event binding — wcs/on-prefixed-member; a dotted name is a namespace)
   if (name.includes('.') || (!explicitForm && /^on\w/.test(name))) return [];
   const role = memberRole(contract, name);
-  if (role === null || role === 'input') return [];
+  if (role === null || role === 'input' || !boundMembers(contract).includes(name)) return [];
   const modifiers = modifiersOf(written);
   const init = initModifier(modifiers);
   // (`#init=state` / `#init=auto` on an output-only member: the runtime refuses the binding for that, not for the path)

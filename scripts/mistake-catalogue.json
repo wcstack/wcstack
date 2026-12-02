@@ -273,7 +273,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Binds a member a `wcs-*` tag (or a custom element the page defines) does not declare, a DOM property such as `hidden` or `textContent` included.", "ja": "`wcs-*` のタグ（やページが定義した自作要素）が宣言しないメンバーを束ねる（`hidden`・`textContent` などの DOM のプロパティも）。" },
       "effect": { "en": "`#38` (a property), `#1203` / `#1204` (`command.` / `eventToken.`): at the root the state fails to initialize, in a row the binding fails. Only the HTML sinks are written without a declaration. Since 4.17 `#38` carries the lint's code and names the tag (`[wcs/tag-member-unknown] \"out\" is not a wcBindable member of <wcs-env>.`); it said only `Property \"out\" is not declared by wcBindable.` (the music-room seam app).", "ja": "`#38`（プロパティ）、`#1203`・`#1204`（`command.`・`eventToken.`）。root では state が初期化に失敗し、行では束縛が失敗する。宣言なしで書けるのは HTML の書き込み先だけ。4.17 から `#38` は lint の code を持ち、タグを名指す（`[wcs/tag-member-unknown] \"out\" is not a wcBindable member of <wcs-env>.`）。それまでは `Property \"out\" is not declared by wcBindable.` だけだった（継ぎ目アプリ music-room）。" },
-      "evidence": [{ "file": "packages/state/src/dom/wc.ts", "text": "raise(M.MemberUndeclared, [name, el.localName])" }, { "file": "packages/state/src/diagnostics/messages.ts", "text": "[wcs/tag-member-unknown]" }],
+      "evidence": [{ "file": "packages/state/src/dom/wc.ts", "text": "raise(out ? M.HandleBound : M.MemberUndeclared, [name, el.localName])" }, { "file": "packages/state/src/diagnostics/messages.ts", "text": "[wcs/tag-member-unknown]" }],
       "note": { "en": "A custom element the page defines itself (`customElements.define` in its scripts, an `src=` module and what it imports) is checked the same way, against its `static wcBindable`, when that declaration is a literal; a 7GUIs evaluation found its `eventToken.` / `command.` typos left to the runtime, which names no near member.", "ja": "ページが自分で定義した自作要素（スクリプト・`src=` のモジュールとその import の中の `customElements.define`）も、その `static wcBindable` が字面で読めるときは同じように照合する。7GUIs の評価で、その `eventToken.` / `command.` の打ち間違いが、近いメンバーを示さない実行時に任されていたことが見つかった。" }
     },
     {
@@ -918,13 +918,21 @@
     },
     {
       "id": "handle-bound-as-value",
-      "lint": [{ "code": "wcs/handle-bound-as-value", "severity": "warning" }],
-      "runtime": "loud", "harm": "degraded",
-      "mistake": { "en": "Binds an output declared `semantics: \"handle\"` to a state path: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`, or writes the `MediaStream` from an event into state.", "ja": "`semantics: \"handle\"` と宣言された出力を state のパスに束ねる: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`、またはイベントの `MediaStream` を state に書く。" },
-      "effect": { "en": "It works: the live `MediaStream` sits in state, unproxied. But no snapshot, DevTools view or SSR can carry it, and the protocol says a handle takes a ref or callback, not a value slot. Since 4.34, the v5-migration add-on says so for an element of the page that binds a handle to a path (`[wcs/v5-migration]`) — not for one in a row's template.", "ja": "動く。生きた `MediaStream` が素のまま state に入る。ただしスナップショットも DevTools も SSR も運べず、プロトコルはハンドルを値の置き場ではなく ref か callback で受けると定める。4.34 から、ページの要素が handle をパスに束ねていると、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。行のテンプレートの中の要素には言わない。" },
-      "evidence": [{ "file": "protocol/wc-bindable.ts", "text": "consumers need an explicit" }],
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"handle-as-value\"" }],
-      "note": { "en": "Found by the state-field-report seam app (both forms worked, nothing said a word). The lint reads the binding form. 5.0 agenda: a handle output bound to a path is refused. A write from an event handler is beyond both.", "ja": "継ぎ目アプリ state-field-report が見つけた（どちらの形も動き、何も言わなかった）。lint は束縛の形を読む。5.0 の議題: パスに束ねた handle の出力を拒む。イベントのハンドラからの書き込みはどちらにも見えない。" }
+      "lint": [{ "code": "wcs/handle-bound-as-value", "severity": "error" }],
+      "runtime": "same", "harm": "broken",
+      "mistake": { "en": "Binds an output declared `semantics: \"handle\"` to a state path: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`.", "ja": "`semantics: \"handle\"` と宣言された出力を state のパスに束ねる: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`。" },
+      "effect": { "en": "Since 5.0 the state refuses it (`#55`): the page fails to initialize — in a row, and for an element whose package loads later, the binding fails and is reported — and a spread leaves the output out. Up to 4.x it worked: the live `MediaStream` sat in state, unproxied, where no snapshot, DevTools view or SSR can carry it, and the protocol says a handle takes a ref or callback, not a value slot. 4.34's v5-migration add-on said so for an element of the page (`[wcs/v5-migration]`), and the lint as a warning.", "ja": "5.0 から state が拒む（`#55`）: ページの初期化が失敗し（行の中と、パッケージが後から読み込まれる要素では、その束縛が失敗して報告される）、スプレッドはその出力を除く。4.x までは動いた: 生きた `MediaStream` が素のまま state に入り、スナップショットも DevTools も SSR も運べず、プロトコルはハンドルを値の置き場ではなく ref か callback で受けると定める。4.34 の v5-migration の後付けはページの要素についてそう言い（`[wcs/v5-migration]`）、lint は warning で言った。" },
+      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "[wcs/handle-bound-as-value]" }],
+      "note": { "en": "Found by the state-field-report seam app (docs/seam-apps.md). Refused by 5.0 (docs/v5-direction-2026-11.md §3.1.6, decided 2026-11-28). Receive it with `eventToken.<output>:` and hand it to the next element as a command argument. An output that is an input too is bound as an input.", "ja": "継ぎ目アプリ state-field-report が見つけた（docs/seam-apps.ja.md）。5.0 が拒む（docs/v5-direction-2026-11.md §3.1 の 6、2026-11-28 の決定）。`eventToken.<出力>:` で受け、コマンドの引数として次の要素へ渡す。入力でもある出力は、入力として束ねられる。" }
+    },
+    {
+      "id": "handle-written-from-event",
+      "lint": [],
+      "runtime": "silent", "harm": "degraded",
+      "mistake": { "en": "Writes a live resource an event brought into the state: `$on: { gotStream(state, e) { state.stream = e.detail; } }`.", "ja": "イベントが運んだ生きたリソースを state に書く: `$on: { gotStream(state, e) { state.stream = e.detail; } }`。" },
+      "effect": { "en": "It works: the live `MediaStream` sits in the state. No snapshot, DevTools view or SSR can carry it, and nothing says so.", "ja": "動く: 生きた `MediaStream` が state に入る。スナップショットも DevTools も SSR も運べず、何も言わない。" },
+      "disposition": "docs-only",
+      "note": { "en": "The other form of `handle-bound-as-value` (the state-field-report seam app wrote both): a page's own write can hold anything. The camera README hands the stream on as a command argument.", "ja": "`handle-bound-as-value` のもう 1 つの形（継ぎ目アプリ state-field-report は両方を書いた）: ページ自身の書き込みには何でも入る。camera の README は、ストリームをコマンドの引数として渡す。" }
     },
     {
       "id": "trigger-before-inputs",

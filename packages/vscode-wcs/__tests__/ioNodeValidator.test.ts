@@ -360,20 +360,46 @@ describe('validateIoNodes: storage-seed-clobber — アクセサペア', () => {
   });
 });
 
-describe('validateIoNodes: handle-bound-as-value（state-field-report）', () => {
-  it('<wcs-camera> の streamReady（semantics: "handle"）をパスに束ねると警告し、eventToken で受けるよう案内する', () => {
+// 5.0's state refuses it (state's dom/wc.ts `members`, #55 — state's handle-outputs.test.ts): a warning up to 4.34
+describe('validateIoNodes: handle-bound-as-value（state-field-report。5.0 では error）', () => {
+  const handles = (html: string) => validateIoNodes(html).filter(d => d.code === WcsDiagnosticCode.HandleBoundAsValue);
+
+  it('<wcs-camera> の streamReady（semantics: "handle"）をパスに束ねると error にし、eventToken で受けるよう案内する', () => {
     const html = `${STATE('cam: { stream: null },')}
 <wcs-camera data-wcs="streamReady: cam.stream"></wcs-camera>`;
-    const diags = validateIoNodes(html).filter(d => d.code === WcsDiagnosticCode.HandleBoundAsValue);
+    const diags = handles(html);
     expect(diags).toHaveLength(1);
-    expect(diags[0].severity).toBe('warning');
+    expect(diags[0].severity).toBe('error');
     expect(diags[0].member).toBe('streamReady');
     expect(diags[0].message).toContain('eventToken.streamReady:');
+    expect(diags[0].message).toContain('#55');
   });
 
-  it('eventToken.streamReady: と、ハンドルでない出力（active）は警告しない', () => {
+  it('修飾子を付けても、ドットの形でも、行の中でも同じ', () => {
+    for (const left of ['streamReady#ro', 'streamReady#init=element', '.streamReady']) {
+      expect(handles(`<wcs-camera data-wcs="${left}: cam.stream"></wcs-camera>`).map(d => d.severity), left).toEqual(['error']);
+    }
+    expect(handles(`<template data-wcs="for: cams"><wcs-camera data-wcs="streamReady: .stream"></wcs-camera></template>`)).toHaveLength(1);
+  });
+
+  it('eventToken.streamReady:・ハンドルでない出力（active）・spread は言わない', () => {
     const html = `${STATE('$eventTokens: ["gotStream"], cam: { active: false },')}
-<wcs-camera data-wcs="eventToken.streamReady: gotStream; active: cam.active"></wcs-camera>`;
-    expect(validateIoNodes(html).filter(d => d.code === WcsDiagnosticCode.HandleBoundAsValue)).toEqual([]);
+<wcs-camera data-wcs="eventToken.streamReady: gotStream; active: cam.active"></wcs-camera>
+<wcs-camera data-wcs="...: cam"></wcs-camera>`;
+    expect(handles(html)).toEqual([]);
+  });
+
+  it('ページが定義した要素も、宣言にリテラルで semantics: "handle" と書いてあれば error。入力でもあるもの・リテラルでないものは言わない', () => {
+    const page = (wcBindable: string) => `<script type="module">
+const LIVE = "handle";
+customElements.define("x-cam", class extends HTMLElement { static wcBindable = ${wcBindable}; });
+</script>
+<x-cam data-wcs="stream: cam.stream"></x-cam>`;
+    const declared = (property: string, inputs = '[]') => page(`{ protocol: "wc-bindable", version: 1, properties: [${property}], inputs: ${inputs} }`);
+    const found = handles(declared('{ name: "stream", event: "x-cam:stream", semantics: "handle" }'));
+    expect(found.map(d => [d.severity, d.member, d.tag])).toEqual([['error', 'stream', 'x-cam']]);
+    expect(handles(declared('{ name: "stream", event: "x-cam:stream", semantics: "handle" }', '[{ name: "stream" }]'))).toEqual([]);
+    expect(handles(declared('{ name: "stream", event: "x-cam:stream", semantics: LIVE }'))).toEqual([]);
+    expect(handles(declared('{ name: "stream", event: "x-cam:stream", semantics: "state" }'))).toEqual([]);
   });
 });
