@@ -122,8 +122,14 @@ Note that **no wait is needed to read the initial snapshot of a monitor node**. 
 
 3.x: the initial application ran in `buildBindings`, a separate microtask after `initializePromise`, so nothing was guaranteed when `$connectedCallback` ran, and poking an element required `await customElements.get("wcs-state").getBindingsReady(document)` first. That wait still works in 4.0 (it is already settled).
 
-### 4.2 Writing `undefined` is skipped (clear explicitly with `null`)
-`@wcstack/state` does not write `undefined` into properties/inputs (it skips the write itself), even when the path held a value before. This is state's own rule: wc-bindable 0.10.0's applier profile (A2) writes `undefined` after a value so the element can return to its initial state, and state does not claim that profile. Other writers (React 19, `@wcstack/signals`' `bindInput`, a direct assignment) do deliver `undefined`, so the I/O nodes still handle it (producer guidance P1). For details, the SPEC proposal and upstream's answer see [spec-proposal-undefined-write-skip.md](./spec-proposal-undefined-write-skip.md) (ja).
+### 4.2 `undefined` is not written before a value, and is after one (clear explicitly with `null`)
+While a binding has had no value, `@wcstack/state` does not write `undefined` into the input of a custom element: there is no value yet, and the element keeps its own. Since 5.0 (not released yet), `undefined` after a value is written as it is — the value was taken away, and the element goes back to what it started with (wc-bindable 0.10.0's applier profile, A2). What the binding evaluated to counts, whether or not it was assigned (a value the element already held is not). `null` is an ordinary value.
+
+→ **Consequence 1**: the I/O nodes receive `undefined` from state as they do from React 19, `@wcstack/signals`' `bindInput` and a direct assignment, and go back to the attribute they started with (producer guidance P1). A DCC goes back to what its own state declares.
+
+→ **Consequence 2**: an event the element dispatches synchronously from that setter (a two-way member going back) is state's own write coming back, and is not written to the state: the path stays `undefined`. One dispatched later is the element's own.
+
+What does **not** change: a native element's property, and one of a custom element that declares no `wcBindable`, are never written `undefined`. 4.x never wrote `undefined` to any input, even after a value: the element kept the last value. For details, the SPEC proposal and upstream's answer see [spec-proposal-undefined-write-skip.md](./spec-proposal-undefined-write-skip.md) (ja).
 
 
 ### 4.3 With `<wcs-view-transition>` on the page, the drain lands on a frame, not a microtask

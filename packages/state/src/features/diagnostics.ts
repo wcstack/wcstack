@@ -13,7 +13,7 @@ import { raiseError } from "../parser/raiseError";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 import { config } from "../config";
 import type { WcsState } from "../element";
-import { Binding, K_CUSTOM, K_PROP, type RowPlan } from "../dom/view";
+import { Binding, K_PROP, type RowPlan } from "../dom/view";
 import { walked } from "../dom/plan";
 import type { StateList } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
@@ -1174,44 +1174,27 @@ function drained(engine: Engine): void {
   for (const l of engine.rootLists.values()) if (l.view !== null && l.arr !== null) listValue(engine, l);
 }
 
-// ---------------------------------------------------------------- undefined after a value on an element's input
+// ---------------------------------------------------------------- a style given an object
 
 /** The bindings already told about (once per binding). */
-const toldInputs = new WeakSet<Binding>();
+const toldStyles = new WeakSet<Binding>();
 
 /**
- * A binding to a custom element's input whose value goes from a value to undefined: state never writes undefined
- * to an element's input (B8, dom/view.ts Binding.apply), so the element keeps the value it had while the page
- * says otherwise — a parent replaced by an object without the key (a stored sound saved before the key existed,
- * a link without the value), a getter that starts returning undefined, a filter that gives it
- * (docs/seam-apps.md, music-room). Said once per binding, with what the element keeps (its property; nothing when
- * that reads undefined, as after the element wrote undefined itself). null is written, so a value then null is
- * not told about, nor null then undefined, nor a binding that never had a value. Seen where the value and the
- * one before it meet — the binding's apply, wrapped here (0 B in the core): every change of the value goes through it.
+ * `style:` given an object (JSX's `style={{ width }}`): the element keeps no style, without a word (docs/seam-apps.md,
+ * street-reports). Said once per binding. Seen where the value is — the binding's apply, wrapped here (0 B in the core).
+ * (Up to 4.x this also told a custom element's input that went from a value to undefined, `[wcs/input-undefined]`: the state
+ * did not write it, and the element kept the value. Since 5.0 it is written, and the element restores what it started with.)
  */
-function watchInputs(): void {
+function watchStyles(): void {
   const proto = Binding.prototype;
   const apply = proto.apply;
   proto.apply = function (this: Binding): void {
-    const before = this.value;
     apply.call(this);
-    if (before != null && this.value === undefined && this.kind === K_CUSTOM) inputUndefined(this);
-    // `style:` given an object (JSX's `style={{ width }}`): the element keeps no style, without a word
-    // (docs/seam-apps.md, street-reports). Said once per binding.
-    if (this.name === "style" && this.value !== null && typeof this.value === "object" && !toldInputs.has(this)) {
-      toldInputs.add(this);
+    if (this.name === "style" && this.value !== null && typeof this.value === "object" && !toldStyles.has(this)) {
+      toldStyles.add(this);
       console.warn(`[@wcstack/state] [wcs/style-object] "style: ${this.pattern.path}" on <${(this.node as Element).localName}> is given an object: the element keeps no style. Bind each property (style.width: <path>, a string with its unit) or a CSS string (attr.style: <path>).`);
     }
   };
-}
-
-function inputUndefined(b: Binding): void {
-  const el = b.node as Element;
-  const kept = (el as any)[b.name];
-  if (kept === undefined || toldInputs.has(b)) return;
-  toldInputs.add(b);
-  const p = b.pattern.path;
-  console.warn(`[@wcstack/state] [wcs/input-undefined] "${b.name}: ${p}" on <${el.localName}> is undefined after a value, and state never writes undefined to an element's input: <${el.localName}> keeps ${was(kept)}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${p}" a value. 5.0 writes undefined: the element goes back to what it started with (docs/migration-v5.md#undefined-input).`);
 }
 
 /** A re-set: every path is checked again against the new state. */
@@ -1405,7 +1388,7 @@ export const diagnostics: Feature = {
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeSetter);
     hooks.listSynced = chain(chain(hooks.listSynced, listValue), rowsArrived);
     hooks.dollar = first(known, hooks.dollar, (_engine, key) => (Object.hasOwn(REMOVED_APIS, key) ? raise(M.ApiRemoved, [key, REMOVED_APIS[key]]) : undefined));
-    watchInputs();
+    watchStyles();
     // (a page restored from the back/forward cache is not leaving any more; a server render has no window to hear)
     globalThis.addEventListener?.("pagehide", () => void (leaving = true));
     globalThis.addEventListener?.("pageshow", () => void (leaving = false));

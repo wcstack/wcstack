@@ -191,8 +191,8 @@ test.describe("examples/router-spa", () => {
     await expect(pathChip(page)).toHaveText("/");
 
     // 同じ目標をもう一度代入しても遷移する（null に戻っているので同値ガードに掛からない）。
-    // 一覧にいる間 url は undefined（書かない）なので、<wcs-fetch> は前の url のまま —
-    // 同じ商品の再訪はキャッシュした値をそのまま出し、取り直さない
+    // 一覧にいる間も url は最後に開いた商品のもの（state の openedId）なので、<wcs-fetch> は
+    // 前の url のまま — 同じ商品の再訪はキャッシュした値をそのまま出し、取り直さない
     await rows(page).filter({ hasText: target.name }).click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/products/${target.id}`);
     await expectDetail(page, target);

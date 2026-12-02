@@ -114,7 +114,7 @@
 ## `javascript:` の URL を拒む
 
 - **4.x**: `href:` と `src:` は、パスが持つものをそのまま書く。利用者が決められる値から来た `javascript:` の URL は、CSP が止めなければスクリプトの注入になる。
-- **5.0**: 束縛は、`href` と `src` に `javascript:` の URL を書かない —— プロパティでも、`attr.` でも、その名前のカスタム要素の入力でも。ブラウザの URL の読み方で読む（大文字小文字、先頭の空白と制御文字、途中のタブと改行）。値は `undefined` と同じに扱い（プロパティは要素の持つ値を残し、`attr.` は属性を外す）、拒んだことを書いた束縛ごとに 1 回報告する（`reportError()` に `[wcs/javascript-url]`）。全部入りの入口が入れる後付け `script-guard` の仕事で、`/core` のページは `@wcstack/state/features/script-guard` を入れる。入れなければ 4.x のとおり書く。
+- **5.0**: 束縛は、`href` と `src` に `javascript:` の URL を書かない —— プロパティでも、`attr.` でも、その名前のカスタム要素の入力でも。ブラウザの URL の読み方で読む（大文字小文字、先頭の空白と制御文字、途中のタブと改行）。値は `undefined` と同じに扱い（ネイティブ要素のプロパティは持っている値を残し、カスタム要素が宣言した入力は要素が始めに持っていたものに戻り、`attr.` は属性を外す）、拒んだことを書いた束縛ごとに 1 回報告する（`reportError()` に `[wcs/javascript-url]`）。全部入りの入口が入れる後付け `script-guard` の仕事で、`/core` のページは `@wcstack/state/features/script-guard` を入れる。入れなければ 4.x のとおり書く。
 - **知らせ**: 束ねた `href` / `src` がそれを持ったとき、`[wcs/v5-migration]`。
 - **どちらでも動く形**: イベントを束ねる（`onclick:` に state のメソッド）。または本物の URL を渡す。
 
@@ -156,8 +156,10 @@
 ## 要素の入力に `undefined` を書く
 
 - **4.x**: state は、値の後でも、カスタム要素の入力に `undefined` を書かない。要素は前の値を持ち続ける。`[wcs/input-undefined]` が束縛ごとに 1 回そう言う（4.17 から）。
-- **5.0**: 値の後の `undefined` はそのまま書き、要素は最初の状態に戻る — 5.0 が名乗る wc-bindable の applier profile。
-- **どちらでも動く形**: 入力を消すには `null` を書く。値を保ちたい所では、パスに値を与える。
+- **5.0**: 値の後の `undefined` はそのまま書き、要素は始めに持っていたものに戻る — 5.0 が名乗る wc-bindable の applier profile。wcstack の I/O ノードは始めに持っていた属性（無ければ文書化した既定値）に、DCC は自分の state が宣言した値に、ページの自作要素は setter が `undefined` をどう扱うかに従う。要素が戻るときに dispatch するイベントは state に書かれず、パスは `undefined` のまま。値の前の `undefined` は今までどおり書かない。ネイティブ要素のプロパティ（`value:`・`href:`）と、カスタム要素が宣言していないプロパティにも書かない。`[wcs/input-undefined]` は無くなった。
+- **影響を受けるページ**: 要素が値を持ち続けることに頼るページ —— `<wcs-fetch>` が最後の url を保つように、ほかのページでは `undefined` を返す url の getter: 5.0 では url が取り除かれ、次の訪問で取り直す（例の router-spa がそうだった）。setter が `undefined` を受け取れない自作要素（`set label(v) { this.textContent = v.trim(); }`）: その束縛が失敗する。コードが `undefined` を代入する DCC の bindable は、宣言した値に戻る（4.x では `undefined` になった）。
+- **知らせ**: 入力の束縛が値の後に `undefined` になったとき、束縛ごとに 1 回 `[wcs/input-undefined]`。
+- **どちらでも動く形**: 入力を消すには `null` を書く。要素に値を保たせたい所では、その値を state が持つ: 例の router-spa の url は、ページが表示している商品ではなく、最後に開いた商品（`$watch` が覚える `openedId`）から導く。自作要素では `undefined` を「値が無い」として受け取る: React 19 も届ける。
 
 <a id="event-delegation"></a>
 ## ハンドラは要素で聞く。委譲は書いたときだけ

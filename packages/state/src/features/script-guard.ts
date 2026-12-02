@@ -7,7 +7,8 @@
  *   the page's initialization, or the content handed over (`[wcs/template-syntax]`, which the lint reports too).
  * - A `javascript:` URL bound to `href` or `src` — as a property, through `attr.`, or as a custom element's input of
  *   that name — is not written, and is reported once per binding as written (`[wcs/javascript-url]`, through
- *   `reportError()`). The value is taken as `undefined`: a property keeps what the element has, `attr.` removes the
+ *   `reportError()`). The value is taken as `undefined`: a native element's property keeps what it has, an input a custom
+ *   element declares goes back to what the element started with (undefined after a value), `attr.` removes the
  *   attribute. The check runs last, after the binding's own filters.
  *
  * Up to 4.x both were written as they were: script injection, where a user can reach the value, unless a CSP stops it

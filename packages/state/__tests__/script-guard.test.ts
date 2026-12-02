@@ -206,6 +206,26 @@ describe("href / src の javascript: の URL（書かずに報告する）", () 
     expect(el.label).toBe("javascript:alert(1)");
   });
 
+  it("カスタム要素が宣言した入力では、値の後に拒んだ URL は値を取り除く（undefined が書かれ、前の URL は残らない）", async () => {
+    const tag = `guard-link-${seq++}`;
+    customElements.define(tag, class extends HTMLElement {
+      static wcBindable = { protocol: "wc-bindable", version: 1, inputs: [{ name: "href" }] };
+      writes: unknown[] = [];
+      set href(v: unknown) {
+        this.writes.push(v);
+      }
+    });
+    let root: ShadowRoot | null = null;
+    const told = await reports(async () => {
+      const made = await page(`<${tag} data-wcs="href: link"></${tag}>`, { link: "/a" });
+      root = made.root;
+      await made.write((s) => { s.link = "javascript:alert(1)"; });
+      await made.write((s) => { s.link = "/b"; });
+    });
+    expect(told).toHaveLength(1);
+    expect((root!.querySelector(tag) as any).writes).toEqual(["/a", undefined, "/b"]);
+  });
+
   it("束縛のフィルタの後で見る（フィルタが作った javascript: の URL も書かない）", async () => {
     registerFilters({ scriptify: { factory: () => (v: unknown) => `javascript:${String(v)}`, arity: [0, 0] } });
     let root: ShadowRoot | null = null;
