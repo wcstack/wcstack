@@ -342,7 +342,8 @@ them when the url arrives; on 4.5 and earlier `files={files} url=…` uploaded n
 React and Vue take `key` (and `ref`) for themselves and never hand them to the element.
 `<wcs-storage key="…">` in JSX or a Vue template has no key, so it loads and stores nothing: write
 `storage-key` (since 4.6; the element warns `[wcs/command-not-ready]` at its first
-save without a key). On 4.5 and earlier, assign `el.key` through a ref.
+save without a key). On 4.5 and earlier, assign `el.key` through a ref — 5.0 (not released yet) has no
+`key` at all, and an element given one says so (`[wcs/storage-key-removed]`).
 
 A component's `key` also decides its lifetime. A `key` that changes remounts the component, and every
 I/O node in it starts over: `<wcs-sse>` and `<wcs-ws>` open a new connection each time, without the

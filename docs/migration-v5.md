@@ -180,9 +180,10 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## `<wcs-storage>` takes its key as `storage-key`
 
 - **4.x**: `key` and `storage-key` (property `storageKey`, since 4.6) name the same input. React and Vue keep `key` for themselves, so an element written `<wcs-storage key="cart">` in JSX has no key.
-- **5.0**: `key` is removed; `storage-key` is the one name.
+- **5.0**: `key` is removed; `storage-key` is the one name. An element given a `key` — the attribute, or the property — has none: it loads nothing and saves nothing, and says so once (`[wcs/storage-key-removed]`). A `key:` binding is refused (`#38`), and a spread reads `<path>.storageKey`. The lint reports these as errors (`wcs/storage-key-removed`; `wcs/tag-member-unknown` for `key:`), except on a page that pins `@wcstack/storage` to 4.x. The headless `StorageCore` still takes its `key`.
+- **Affected**: every page that names its storage `key` — what it kept is still there, under the same key: write `storage-key` with the same value. A page that writes both with different values: 4.x took `key`, 5.0 takes `storage-key`.
 - **Told**: `<wcs-storage>` warns once (`[wcs/v5-migration]`) when it is given a `key`; the lint reports it (`wcs/v5-migration`).
-- **For both**: `storage-key="cart"`, and `storageKey: <path>` in a binding.
+- **For both**: `storage-key="cart"`, `storageKey: <path>` in a binding, and the slot `storageKey` under a spread.
 
 <a id="inputs-before-commands"></a>
 ## Inputs before commands

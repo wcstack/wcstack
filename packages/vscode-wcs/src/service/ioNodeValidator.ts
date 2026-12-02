@@ -216,6 +216,8 @@ function validateBindingAgainstContract(
 
   // 契約検査の対象外: スプレッド・構造ディレクティブ・DOM レベルのバインド。
   if (property === '...') return;
+  // （`<wcs-storage>` の `key:` は、5.0 で外れたことを言う storageKeyValidator が報告する）
+  if (tagName === 'wcs-storage' && property === 'key') return;
   if (STRUCTURAL_DIRECTIVES.has(property)) return;
   if (/^(class|style|attr)\./.test(property)) return;
   if (!explicit && /^on\w/.test(property)) {

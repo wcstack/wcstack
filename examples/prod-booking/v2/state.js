@@ -45,13 +45,13 @@ export default {
   cancelId: null,
   cancelTrigger: false,
 
-  // preferences, kept by <wcs-storage key="booking.prefs">. v1 stored { dayView, currency }; v2 keeps those
+  // preferences, kept by <wcs-storage storage-key="booking.prefs">. v1 stored { dayView, currency }; v2 keeps those
   // keys and adds { version: 2, attendees }, so a v1 tab still open during the deploy reads what v2 writes,
   // and v2 keeps what v1 writes (docs/seam-apps.md, prod-booking: a stored value outlives a deploy).
   /** @type {{ version?: number, dayView?: string, currency?: string, attendees?: number } | null} */
   prefsStored: null,
 
-  // admin session, kept by <wcs-storage key="booking.admin"> (the guard reads localStorage directly)
+  // admin session, kept by <wcs-storage storage-key="booking.admin"> (the guard reads localStorage directly)
   /** @type {{ token: string } | null} */
   adminSession: null,
   /** @type {{ bookings: number, rooms: number } | null} */

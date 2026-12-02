@@ -479,16 +479,12 @@ export const WcsDiagnosticCode = {
   // `<wcs-state mount="...">` の値が runtime の validateVolumeMountPath で raise する形
   // （空・空セグメント・ワイルドカード・予約文字 $ # @）。runtime と同条件・同文言（v2）。
   MountPathInvalid: "wcs/mount-path-invalid",
-  // --- 5.0 の予告（4.x の最後の minor。docs/v5-direction-2026-11.md §4.1、docs/migration-v5.md） ---
-  // 5.0 で既定が変わるものを、マークアップとスクリプトから読める範囲で知らせる（service/v5MigrationValidator.ts）:
-  // `<wcs-storage>` の `key`（5.0 は `storage-key` だけ）。
-  // （4.34 はここで、リテラルの `*` を含む `$postUpdate`、`attr.on*:`、要素のほかの入力より前に書いた `trigger:`、`$behavior` の
-  // `sameValueGuard: false` / `enableDirectionalInitialSync: false` も言った。5.0 は `*` をすべての行にし、`attr.on*:` を拒み —
-  // `wcs/template-syntax` が error で言う — 要素の入力を `trigger:` より先に当て、`$behavior` の 2 つを外した —
-  // `wcs/behavior-invalid` が error で言う。）走らせないと分からないもの（保存値の上書き、保存の無いキー）は、
-  // @wcstack/state の v5-migration の後付けが同じ code で実行時に言う。
-  // 3.5 の lint が 4.0 を `wcs/v4-migration` で予告したのと同じ形。info。
-  V5Migration: "wcs/v5-migration",
+  // `<wcs-storage key="…">`（と `attr.key:`、`<パス>.key` を渡すスプレッド）。5.0 は `key` を読まず、要素にはキーが無いので、
+  // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
+  // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
+  StorageKeyRemoved: "wcs/storage-key-removed",
+  // (`wcs/v5-migration`, the info 4.34 announced 5.0 with, was retired in 5.0: what it said is the behavior now, or an error
+  // of its own code — wcs/template-syntax for `attr.on*:`, wcs/behavior-invalid for `$behavior`'s two, wcs/storage-key-removed)
 } as const;
 
 export type WcsDiagnosticCodeValue = (typeof WcsDiagnosticCode)[keyof typeof WcsDiagnosticCode];

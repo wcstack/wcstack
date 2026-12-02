@@ -93,8 +93,8 @@ describe("StorageCore", () => {
       core.remove();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain("[wcs/command-not-ready] save() was refused: there is no key");
-      expect(warn.mock.calls[0][0]).toContain("write `storage-key`");
-      expect(warn.mock.calls[0][0]).toContain("(Said once until the element has a key again.)");
+      expect(warn.mock.calls[0][0]).toContain("Give the element a `storage-key` (its property is `storageKey`; a StorageCore takes `key`)");
+      expect(warn.mock.calls[0][0]).toContain("(Said once until there is a key again.)");
       expect(warn.mock.calls[0][1]).toBe(target);
       // 別の要素は別に 1 回
       new StorageCore().remove();
