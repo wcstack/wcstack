@@ -118,6 +118,18 @@ describe('applyRoute', () => {
     }).rejects.toThrow('No route matched for path');
   });
 
+  it('マッチするルートがないエラーの末尾に、渡されたヒントを付けること（最初のナビゲーション: basename が空 — 5.0）', async () => {
+    const router = document.createElement('wcs-router') as Router;
+    document.body.appendChild(router);
+    const outlet = document.createElement('wcs-outlet') as Outlet;
+    vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(null);
+
+    await expect(applyRoute(router, outlet, '/app', '', '', ' — the basename is empty')).rejects.toThrow(
+      /No route matched for path: \/app — the basename is empty$/,
+    );
+    await expect(applyRoute(router, outlet, '/app', '')).rejects.toThrow(/No route matched for path: \/app$/);
+  });
+
   it('マッチするルートがない場合、fallbackRouteを使用すること', async () => {
     const router = document.createElement('wcs-router') as Router;
     document.body.appendChild(router);

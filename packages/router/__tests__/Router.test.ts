@@ -1142,29 +1142,28 @@ describe('Router', () => {
   });
 
   describe('_initialize', () => {
-    it('basenameが空でbaseタグがなくパスが"/"以外の場合、エラーになること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      router.setAttribute('basename', '');
-
-      (router as any)._getBasename = vi.fn(() => '');
-
-      const originalURL = (globalThis as any).URL;
-      class MockURL {
-        pathname = '/other';
-        constructor(_: string) {}
-      }
-      (globalThis as any).URL = MockURL as any;
-
-      let errorThrown = false;
+    // 5.0: with neither the attribute nor a <base href> the basename is empty, whatever the page's URL — the error 4.x threw
+    // there, and the derivation from the URL, are gone (the next describe)
+    it('basenameが空でbaseタグがなくパスが"/"以外でも、初期化でき、ルートを根から当てること', async () => {
+      history.replaceState(null, '', '/other/page');
       try {
+        const router = document.createElement('wcs-router') as Router;
+        const template = document.createElement('template');
+        template.innerHTML = '<div>content</div>';
+        router.appendChild(template);
+        vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
+          (r as any).routeChildNodes.push({ path: '/' });
+          return document.createDocumentFragment();
+        });
+        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
         await (router as any)._initialize();
-      } catch (error) {
-        errorThrown = true;
-        expect((error as Error).message).toBe('[@wcstack/router] wcs-router basename is empty, but current path is not "/".');
+        expect(router.basename).toBe('');
+        expect(applySpy.mock.calls[0][2]).toBe('/other/page');
+        // the hint appended to the error of a first URL that no route matches
+        expect(applySpy.mock.calls[0][5]).toContain('5.0 derives none (docs/migration-v5.md#base-href)');
+      } finally {
+        history.replaceState(null, '', '/');
       }
-      expect(errorThrown).toBe(true);
-
-      (globalThis as any).URL = originalURL;
     });
 
     it('templateとoutletを設定し初期化できること', async () => {
@@ -1212,8 +1211,8 @@ describe('Router', () => {
       expect(router.basename).toBe('/app');
     });
 
-    describe('[wcs/base-href-missing] — URL から導いた basename', () => {
-      async function initAt(path: string, setup: (router: Router) => void = () => {}): Promise<{ router: Router; warned: boolean }> {
+    describe('basename は URL から導かない（5.0）', () => {
+      async function initAt(path: string, setup: (router: Router) => void = () => {}): Promise<{ router: Router; warned: boolean; hint: string | undefined }> {
         history.replaceState(null, '', path);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const router = document.createElement('wcs-router') as Router;
@@ -1225,37 +1224,45 @@ describe('Router', () => {
           (r as any).routeChildNodes.push({ path: '/' });
           return document.createDocumentFragment();
         });
-        vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
+        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
         try {
           await (router as any)._initialize();
-          return { router, warned: warn.mock.calls.some((c) => String(c[0]).includes('[wcs/base-href-missing]')) };
+          return { router, warned: warn.mock.calls.length > 0, hint: applySpy.mock.calls[0][5] as string | undefined };
         } finally {
           warn.mockRestore();
           history.replaceState(null, '', '/');
         }
       }
 
-      it('basename の属性も <base href> も無いディープリンクでは、導いた basename を警告すること', async () => {
-        const { router, warned } = await initAt('/products/3');
-        expect(router.basename).toBe('/products/3');
-        expect(warned).toBe(true);
-      });
-
-      it('basename の属性があれば警告しないこと', async () => {
-        const { warned } = await initAt('/app/products/3', (router) => router.setAttribute('basename', '/app'));
+      it('basename の属性も <base href> も無いディープリンクでは、basename は空で、何も警告しないこと（4.x は URL から導いた）', async () => {
+        const { router, warned, hint } = await initAt('/products/3');
+        expect(router.basename).toBe('');
         expect(warned).toBe(false);
+        expect(hint).toContain('an app served from a folder names it');
       });
 
-      it('<base href> があれば警告しないこと', async () => {
+      it('basename の属性があればそれを使い、ヒントは出ないこと', async () => {
+        const { router, hint } = await initAt('/app/products/3', (router) => router.setAttribute('basename', '/app'));
+        expect(router.basename).toBe('/app');
+        expect(hint).toBe('');
+      });
+
+      it('<base href> があればそれから導き、ヒントは出ないこと（"/" なら空）', async () => {
         const base = document.createElement('base');
-        base.setAttribute('href', '/');
+        base.setAttribute('href', '/app/');
         document.head.appendChild(base);
         try {
-          const { warned } = await initAt('/products/3');
-          expect(warned).toBe(false);
+          const { router, hint } = await initAt('/app/products/3');
+          expect(router.basename).toBe('/app');
+          expect(hint).toBe('');
         } finally {
           base.remove();
         }
+      });
+
+      it('根で開いたときはヒントを出さないこと', async () => {
+        const { hint } = await initAt('/');
+        expect(hint).toBe('');
       });
     });
 

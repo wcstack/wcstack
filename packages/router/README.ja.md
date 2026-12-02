@@ -716,7 +716,9 @@ router は、プラットフォームが既に正しく行うことについて�
 
 1. `<wcs-router basename="/app">` の `basename` 属性
 2. `<base href="/app/">` がある場合は `new URL(document.baseURI).pathname` から導出
-3. どちらも無い場合、`document.baseURI` は現在のドキュメント URL なので basename は `location.pathname` から導出される。**空文字** `""` になるのはドキュメント自体がルートで読み込まれた場合だけで、`/products/3` を直接開けば basename は `/products/3` になる。深いリンクを成立させるには `<base href="/">` か `basename` 属性が必要。こうして導いた basename が空でなければ、router は `[wcs/base-href-missing]` で警告する（`wcs-validate` がマークアップから報告するのと同じ code）
+3. どちらも無い場合、ページをどの URL で開いても basename は **空文字** `""`。アプリの根はオリジンの根で、ディープリンク（`/products/3`）はそのままルーティングされる。5.0（未リリース）から。4.x までは `location.pathname` から導出した: `/products/3` を直接開くと `/products/3` が basename になり、根のルートが表示され、リンクもその下で解決された（router は `[wcs/base-href-missing]` で警告した）
+
+サブフォルダのアプリは、フォルダを名指す: `<base href="/app/">` か属性。根にあるアプリのルートには、どちらも要らない —— ただし、ページの**相対 URL**（`<wcs-state src="state.js">`・`<wcs-fetch url="api/…">`・画像・import map）は開いた URL の下で解決されるので、ディープリンクでは外れる: `<base href="/">` を書くか、根からの絶対パスで書く。
 
 ### 1.2 basename の正規化（重要）
 
@@ -736,7 +738,7 @@ basename は **必ず次に正規化**する：
 
 ### 1.3 basename と直リンクの整合性
 
-* basename が `""` で `<base>` も無いのに、初期表示の `pathname !== "/"` の場合は **エラー**（現行思想を踏襲）
+* basename が `""` の場合、オリジンのどのパスもアプリのもので、`/index.html` は根。basename を名指さないサブフォルダのアプリには、最初の URL に合うルートが無い: `fallback` のルートが表示されるか、それが無ければエラー `No route matched for path: /app` になり、basename が空であることを言う。5.0（未リリース）から。4.x までは、basename が空で `<base>` も無いページを `/` 以外で開くと、それだけで **エラー** だった
 * basename が `"/app"` の場合：
 
   * `"/app"` と `"/app/"` は **同じ意味**（アプリの root）

@@ -106,10 +106,13 @@ wc-bindable binding on `<wcs-router>` is the only coupling.
 
 ## Key Points
 
-- **`<base href="/">` is required for deep links.** Without it the router
-  derives its basename from `document.baseURI`, which on a direct load of
-  `/products/3` is the deep path itself — every deep link would then resolve to
-  the app root. (See the router README, "basename resolution order".)
+- **`<base href="/">` pins the app's root for deep links**: a relative URL
+  resolves from it at `/products/3` too. Up to 4.x the router also derived its
+  basename from `document.baseURI`, which without it is the deep path itself on
+  a direct load of `/products/3` — every deep link resolved to the app root.
+  Since 5.0 (not released yet) it derives none, and the app would be at the
+  origin's root without it. (See the router README, "basename resolution
+  order".)
 - **The server needs an SPA fallback**: `server.js` serves `index.html` for any
   extension-less non-API GET (`/products/3`, `/about`, …) so reloads and direct
   links reach the client-side router.

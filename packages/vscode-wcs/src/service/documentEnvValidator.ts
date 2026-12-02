@@ -8,8 +8,6 @@
  *   （devtools README: 配線台帳のライブ捕捉のため state より先が必須。
  *   なお I/O ノードと state の順序は module script の遅延実行により無関係 —
  *   公式 examples も state 先行のため、一般の順序規則は検査しない）
- * - BaseHrefMissing: `@wcstack/router/auto` を読むページに `<base href>` がない
- *   （SPA のディープリンクで basename が誤導出される）
  * - RouterOutletMisplaced: `<wcs-router>` の直後に無い `<wcs-outlet>` があり、直後に outlet を
  *   持たない router がある（router は直後の兄弟だけを outlet にし、無ければ自前で作る。置いた
  *   outlet は空のまま — docs/router-outlet-placement.md。ランタイムも同じ code で警告する）
@@ -31,8 +29,6 @@ import { extractAttribute, extractAttributeSpan, findStartTagRegions } from '../
 interface ScriptSrcOccurrence {
   /** 読み込まれるパッケージ名（`@wcstack/<pkg>` の `<pkg>`。一括バンドル `wcstack/auto` は中身の全部）。 */
   pkgs: readonly string[];
-  /** 一括バンドル `wcstack/auto` か。router を使わないページもあるので、router の検査は `<wcs-router>` を見る。 */
-  bundle: boolean;
   /** src 属性値の開始オフセット。 */
   start: number;
   /** src 属性値の終了オフセット。 */
@@ -65,25 +61,8 @@ export function validateDocumentEnv(html: string, locale?: string): WcsDiagnosti
     }
   }
 
-  // --- BaseHrefMissing: router/auto があるのに <base href> がない ---
-  // `<script src>` に加えて、インラインの module script の import（import map で解決する
-  // `import "@wcstack/router/auto"` — signals のページの書き方）も数える。import は型だけの
-  // こともあるので、こちらは一括バンドルと同じく `<wcs-router>` のあるページに限る
-  // （docs/seam-apps.md、signals-shop）
-  const hasRouterTag = /<wcs-router\b/i.test(scanText);
-  const router = autos.find(a => a.pkgs.includes('router') && (!a.bundle || hasRouterTag))
-    ?? (hasRouterTag
-      ? collectInlineImports(scanText).find(i => /@wcstack\/router\b/.test(i.spec) || BUNDLE_AUTO.test(i.spec))
-      : undefined);
-  // A synchronous `<head>` script that creates the `<base>` provides one too: the router README §1.4's form for a
-  // locale in the basename (examples/router-i18n — the lint warned on the documented page, the city-library seam app)
-  if (router && !/<base\b[^>]*\bhref\s*=/i.test(scanText) && !headScriptCreatesBase(scanText)) {
-    diagnostics.push({
-      code: WcsDiagnosticCode.BaseHrefMissing,
-      start: router.start, end: router.end, severity: 'warning',
-      message: msgs.baseHrefMissing(),
-    });
-  }
+  // (`wcs/base-href-missing` — a page with the router and no `<base href>` — was retired in 5.0: the router derives no
+  // basename, and a page served from the root needs none)
 
   // --- RouterOutletMisplaced: どの router にも使われない <wcs-outlet> ---
   for (const outlet of findMisplacedOutlets(scanText)) {
@@ -151,40 +130,9 @@ function findWcstackAutoScripts(html: string): ScriptSrcOccurrence[] {
     if (pkgMatch === null && !bundle) continue;
     out.push({
       pkgs: bundle ? BUNDLE_PACKAGES : [pkgMatch![1]],
-      bundle,
       start: match.index + src.offsetInTag,
       end: match.index + src.offsetInTag + src.value.length,
     });
-  }
-  return out;
-}
-
-/** インラインの module script の import 指定子 1 つ。 */
-interface InlineImport {
-  spec: string;
-  start: number;
-  end: number;
-}
-
-/**
- * インラインの module script の import 指定子（import 文・副作用の import・dynamic import）を
- * 文書順で集める。JS コメントは空白化して見る。importmap のキー宣言だけでは何も読み込まれない
- * ため、数えない。
- */
-function collectInlineImports(html: string): InlineImport[] {
-  const out: InlineImport[] = [];
-  const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    if (extractSrc(`<script${match[1]}>`) || !/\btype\s*=\s*(["'])module\1/i.test(match[1])) continue;
-    const bodyStart = match.index + match[0].indexOf('>') + 1;
-    const body = blankJsComments(match[2]);
-    const importRegex = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"']*)\1/g;
-    let im: RegExpExecArray | null;
-    while ((im = importRegex.exec(body)) !== null) {
-      const start = bodyStart + im.index + im[0].indexOf(im[1]) + 1;
-      out.push({ spec: im[2], start, end: start + im[2].length });
-    }
   }
   return out;
 }
@@ -197,51 +145,6 @@ export function extractSrc(openTag: string): { value: string; offsetInTag: numbe
     value: srcMatch[2],
     offsetInTag: srcMatch.index + srcMatch[0].indexOf(srcMatch[1]) + 1,
   };
-}
-
-/**
- * Whether a synchronous inline script in `<head>` creates a `<base>` element: `document.createElement("base")`, or
- * `<base` in what `document.write` / `writeln` / `insertAdjacentHTML` is given. That script runs while the document is
- * parsed, before the router's module (deferred) reads `document.baseURI` — the router README §1.4 writes
- * `<base href="/<lang>/">` this way once the locale is known. Only a classic script without `src` before `</head>` (or
- * `<body>`) counts: a module script or one in the body may run too late to be the base the router reads.
- */
-function headScriptCreatesBase(html: string): boolean {
-  const lower = html.toLowerCase();
-  const ends = [lower.indexOf('</head'), lower.indexOf('<body')].filter((i) => i !== -1);
-  const headEnd = ends.length === 0 ? html.length : Math.min(...ends);
-  const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(html)) !== null && match.index < headEnd) {
-    if (extractSrc(`<script${match[1]}>`)) continue;
-    const type = attrValue(match[1], 'type');
-    if (type !== null && !/^\s*(?:text|application)\/(?:x-)?(?:javascript|ecmascript)\s*$/i.test(type) && type.trim() !== '') continue;
-    const code = blankJsComments(match[2]);
-    if (/\bcreateElement\s*\(\s*(["'`])base\1\s*\)/i.test(code)) return true;
-    const writes = /\b(?:write|writeln|insertAdjacentHTML)\s*\(/g;
-    let call: RegExpExecArray | null;
-    while ((call = writes.exec(code)) !== null) {
-      if (/<base\b/i.test(callArguments(code, call.index + call[0].length))) return true;
-    }
-  }
-  return false;
-}
-
-/** The text of a call's arguments from just after its `(` to the matching `)` (strings skipped; the rest if unclosed). */
-function callArguments(code: string, from: number): string {
-  let depth = 0;
-  for (let i = from; i < code.length; i++) {
-    const ch = code[i];
-    if (ch === '"' || ch === "'" || ch === '`') {
-      for (i++; i < code.length && code[i] !== ch; i++) if (code[i] === '\\') i++;
-    } else if (ch === '(') {
-      depth++;
-    } else if (ch === ')') {
-      if (depth === 0) return code.slice(from, i);
-      depth--;
-    }
-  }
-  return code.slice(from);
 }
 
 /** HTML コメントをオフセット保存のまま空白化する。 */

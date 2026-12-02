@@ -716,7 +716,9 @@ Since 4.10, a link whose `href` as written is a bare fragment — a skip link, `
 
 1. The `basename` attribute on `<wcs-router basename="/app">`
 2. If `<base href="/app/">` exists, derive from `new URL(document.baseURI).pathname`
-3. If neither exists, `document.baseURI` is the current document URL, so the basename is still derived from `location.pathname`. It becomes **empty string** `""` only when the document itself was loaded at the root — a direct load of `/products/3` yields the basename `/products/3`, so an app that must survive deep links needs `<base href="/">` or an explicit `basename` attribute. When the basename is derived this way and is not empty, the router warns `[wcs/base-href-missing]` (the code `wcs-validate` reports from the markup)
+3. If neither exists, the basename is the **empty string** `""`, whatever URL the page was opened at: the app's root is the origin's root, and a deep link (`/products/3`) is routed as it is. Since 5.0 (not released yet). Up to 4.x it was derived from `location.pathname`: a direct load of `/products/3` made `/products/3` the basename, showed the root route and resolved links under it (the router warned `[wcs/base-href-missing]`)
+
+An app in a subfolder names the folder: `<base href="/app/">`, or the attribute. An app at the root needs neither for its routes — but a page's **relative URLs** (`<wcs-state src="state.js">`, `<wcs-fetch url="api/…">`, an image, the import map) resolve under the URL it was opened at, so on a deep link they miss: write `<base href="/">`, or root-absolute URLs.
 
 ### 1.2 basename normalization (important)
 
@@ -736,7 +738,7 @@ Examples:
 
 ### 1.3 basename and direct links
 
-* If basename is `""`, no `<base>` exists, and the initial `pathname !== "/"`, it is **an error**
+* If basename is `""`, every path of the origin is the app's, and `/index.html` is its root. An app in a subfolder that names no basename has no route for its first URL: its `fallback` route shows, or without one the error `No route matched for path: /app`, which says that the basename is empty. Since 5.0 (not released yet); up to 4.x an empty basename with no `<base>`, opened at another path than `/`, was an error by itself
 * If basename is `"/app"`:
 
 	* `"/app"` and `"/app/"` are **the same** (app root)

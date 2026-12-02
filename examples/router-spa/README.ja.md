@@ -107,11 +107,13 @@ state 管理の構造テンプレートに置いています。ルートは URL 
 
 ## 押さえどころ
 
-- **ディープリンクには `<base href="/">` が必須。** ないと router は
-  `document.baseURI` から basename を導出するため、`/products/3` を直接
-  ロードするとそのパス自体が basename になり、すべてのディープリンクが
-  アプリルートに解決されてしまいます（router README の「basename 解決順序」
-  参照）。
+- **`<base href="/">` がディープリンクのアプリの根を決める**: `/products/3` で
+  開いても、相対 URL はここから解決されます。4.x までは router も
+  `document.baseURI` から basename を導出したため、これがないと `/products/3` を
+  直接ロードしたときにそのパス自体が basename になり、すべてのディープリンクが
+  アプリルートに解決されていました。5.0（未リリース）からは導出せず、これが
+  なくてもアプリはオリジンの根にあるものとして動きます（router README の
+  「basename の決定順」参照）。
 - **サーバーには SPA フォールバックが必要**: `server.js` は拡張子なし・
   非 API の GET（`/products/3` や `/about`）すべてに `index.html` を返し、
   リロードや直リンクをクライアント側ルーターに届けます。
