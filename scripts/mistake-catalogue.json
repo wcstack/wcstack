@@ -617,12 +617,11 @@
     },
     {
       "id": "base-href-missing",
-      "lint": [{ "code": "wcs/base-href-missing", "severity": "warning" }],
-      "runtime": "same", "harm": "wrong-place",
+      "lint": [],
+      "runtime": "designed-out", "harm": "wrong-place",
       "mistake": { "en": "Loads the router on a page with no `<base href>` and no `basename`.", "ja": "`<base href>` も `basename` も無いページで router を読み込む。" },
-      "effect": { "en": "On a deep link or a reload at `/products/3`, the router takes `/products/3` as the basename, shows the root route and resolves links under it; it warns `[wcs/base-href-missing]` with the basename it derived.", "ja": "`/products/3` へのディープリンクか再読み込みで、router は `/products/3` を basename にし、根のルートを表示して、リンクをその下で解決する。導いた basename を添えて `[wcs/base-href-missing]` で警告する。" },
-      "evidence": [{ "file": "packages/router/src/components/Router.ts", "text": "[wcs/base-href-missing]" }],
-      "note": { "en": "5.0 agenda: derive no basename, which changes sub-folder apps that rely on the derivation.", "ja": "5.0 の議題: basename を導かない。導出に頼るサブフォルダのアプリが変わる。" }
+      "effect": { "en": "Since 5.0 the router derives no basename: without either it is empty, and a deep link is routed from the origin's root. An app in a subfolder that names none gets its `fallback` route, or the error `No route matched for path: …`, which says that the basename is empty. Up to 4.x, on a deep link or a reload at `/products/3`, the router took `/products/3` as the basename, showed the root route and resolved links under it; it warned `[wcs/base-href-missing]` with the basename it derived, and the lint reported the page (same code).", "ja": "5.0 から router は basename を導かない: どちらも無ければ空で、ディープリンクはオリジンの根から当てる。名指さずにサブフォルダで配ったアプリは `fallback` のルートを表示するか、エラー `No route matched for path: …` が、basename が空であることを言う。4.x までは、`/products/3` へのディープリンクか再読み込みで、router は `/products/3` を basename にし、根のルートを表示して、リンクをその下で解決した。導いた basename を添えて `[wcs/base-href-missing]` で警告し、lint も同じ code でそのページを報告した。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §3.1.4, decided 2026-11-28). A relative URL on such a page still resolves under a deep link's path: `basename-without-base`.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §3.1 の 4、2026-11-28 の決定）。そうしたページの相対 URL は、今もディープリンクのパスの下で解決される: `basename-without-base`。" }
     },
     {
       "id": "signals-dual-entry",
@@ -663,10 +662,10 @@
       "id": "basename-without-base",
       "lint": [],
       "runtime": "silent", "harm": "broken",
-      "mistake": { "en": "Serves the app under a sub-path with `<wcs-router basename=\"/app\">` and no `<base href>`.", "ja": "サブパスの下で `<wcs-router basename=\"/app\">` を書き、`<base href>` を置かずに配る。" },
+      "mistake": { "en": "Uses relative URLs on a page with the router and no `<base href>` — under a sub-path with `<wcs-router basename=\"/app\">`, or, since 5.0, at the origin's root with neither.", "ja": "router のページに `<base href>` を置かずに、相対 URL を使う — サブパスの下で `<wcs-router basename=\"/app\">` を書くか、5.0 からは、どちらも書かずにオリジンの根で。" },
       "effect": { "en": "Routing works, but on a deep link every relative URL resolves under the page's URL — `<wcs-fetch url=\"api/…\">`, `<wcs-state src>`, the import map, the autoloader's `@components/` — and fails far from the cause (an HTML fallback read as data, a 404 component).", "ja": "ルーティングは動くが、ディープリンクでは相対 URL がすべてページの URL の下で解決される — `<wcs-fetch url=\"api/…\">`・`<wcs-state src>`・import map・autoloader の `@components/` — そして原因から遠いところで失敗する（データとして読んだ HTML のフォールバック、404 の部品）。" },
       "disposition": "lint-rule",
-      "note": { "en": "`wcs/base-href-missing` covers neither a `basename` nor a `<base>`; with the attribute it is silent. A rule could flag the attribute with relative URLs and no `<base>`.", "ja": "`wcs/base-href-missing` は basename も `<base>` も無いときだけ。属性があると無言。属性があり相対 URL があって `<base>` が無いページを知らせる規則を足せる。" }
+      "note": { "en": "Up to 4.x `wcs/base-href-missing` named a page with neither a `basename` nor a `<base>`, for the basename the router derived, and so told its relative URLs too; with the attribute it was silent, and 5.0 removed it. A rule could flag relative URLs on a page with the router and no `<base>`.", "ja": "4.x までは `wcs/base-href-missing` が、`basename` も `<base>` も無いページを（router が導く basename のために）名指し、相対 URL のことも結果として知らせていた。属性があると無言で、5.0 が外した。router のあるページの、`<base>` の無い相対 URL を知らせる規則を足せる。" }
     },
     {
       "id": "bundler-strips-inline-state",

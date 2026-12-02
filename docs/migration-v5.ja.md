@@ -171,9 +171,9 @@
 ## router は basename を導かない
 
 - **4.x**: `<base href>` も `basename` も無いと、router はページを開いた URL から basename を導く: ディープリンクや再読み込みでは、深いパスが basename になる。`[wcs/base-href-missing]` が導いた値を言い、lint もそのページを報告する（`wcs/base-href-missing`、warning）。
-- **5.0**: 何も導かない。どちらも無ければ basename は空。
-- **影響を受けるページ**: 導出に頼る、サブフォルダで配るアプリ。
-- **どちらでも動く形**: `<base href="/app/">` か、`<wcs-router>` の `basename="/app"` を書く。
+- **5.0**: 何も導かない。どちらも無ければ basename は空で、ルートはオリジンの根から当てる。警告も、lint の `wcs/base-href-missing` も無くなる。
+- **影響を受けるページ**: 導出に頼る、サブフォルダで配るアプリ。最初の URL に合うルートが無いので `fallback` のルートが表示される。それが無ければ、エラー `No route matched for path: …` が、basename が空であることを言う。オリジンの根にあるアプリは、ディープリンクが正しく動くようになる。
+- **どちらでも動く形**: `<base href="/app/">` か、`<wcs-router>` の `basename="/app"` を書く。相対 URL のあるページは、どのみち `<base href>` を書く: 無いと、ディープリンクのパスの下で解決される。
 
 <a id="storage-key"></a>
 ## `<wcs-storage>` のキーは `storage-key`

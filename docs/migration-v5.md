@@ -171,9 +171,9 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## The router derives no basename
 
 - **4.x**: with neither `<base href>` nor `basename`, the router derives a basename from the URL the page was opened at: a deep link or a reload makes the deep path the basename. `[wcs/base-href-missing]` names what it derived; the lint reports the page (`wcs/base-href-missing`, warning).
-- **5.0**: nothing is derived: without either, the basename is empty.
-- **Affected**: an app served from a subfolder that counts on the derivation.
-- **For both**: write `<base href="/app/">`, or `basename="/app"` on `<wcs-router>`.
+- **5.0**: nothing is derived: without either, the basename is empty, and the routes are matched from the origin's root. The warning is gone, and so is the lint's `wcs/base-href-missing`.
+- **Affected**: an app served from a subfolder that counts on the derivation: no route matches its first URL, so its `fallback` route shows; without one, the error `No route matched for path: …` says that the basename is empty. An app at the origin's root gets its deep links right.
+- **For both**: write `<base href="/app/">`, or `basename="/app"` on `<wcs-router>`. A page with relative URLs wants `<base href>` in any case: without it they resolve under a deep link's path.
 
 <a id="storage-key"></a>
 ## `<wcs-storage>` takes its key as `storage-key`

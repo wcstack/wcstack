@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!-- Required for deep links: without it the router derives its basename from
-       document.baseURI, which on a direct load of /products/3 would be the deep
-       path itself. <base href="/"> pins the app root (README §1.1). -->
+  <!-- Pins the app root for deep links: a relative URL resolves from it at
+       /products/3 too. Up to 4.x the router also derived its basename from
+       document.baseURI, which without it is the deep path itself on a direct
+       load; 5.0 derives none (router README §1.1). -->
   <base href="/">
   <title>wcstack: router + state + fetch demo</title>
   <style>

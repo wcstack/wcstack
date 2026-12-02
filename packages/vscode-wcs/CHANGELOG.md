@@ -10,6 +10,7 @@
 - `wcs/path-readonly`: `$behavior: { enableDirectionalInitialSync: false }` のページを読み分けない（出力は束ねた時点で書かれる、と常に判定する）。
 - `$behavior` の型（preamble）は manifest から作るので、5.0 の state を同梱すると `enableMustache` だけになる。
 - `wcs/v5-migration` は、リテラルのパスに `*` を含む `$postUpdate` を言わなくなった（5.0 は `*` をすべての行にした）。
+- `wcs/base-href-missing`（warning）を外した: 5.0 の router は basename を導かない。根で配るページには `<base href>` が要らず、名指さずにサブフォルダで配ったページは、実行時のエラーが basename が空だと言う。
 - `wcs/radio-before-value`（warning）を外し、`wcs/v5-migration` は入力より前に書いた `trigger:` を言わなくなった: 5.0 の state は要素の `radio:` / `checkbox:` / `trigger` を、ほかの束縛の後に当てる（束ねるときも更新でも）。
 - `wcs/command-event-argument`（warning）を外した: 5.0 の state は `on*: $command.x` の直結を引数なしで emit するので、データを取るコマンドがイベントを受け取ることはもう無い。
 - `wcs/number-written-as-string` は `<input type="number">` を言わなくなった（5.0 の state は、その双方向の `value:` に数値を書かせ、空欄は `null`）。文字の入力・range・`<select>`・`<textarea>` は今までどおり言う。文面の最後は、5.0 からは `<input type="number">` がそれだけで数値を書く、と言う。

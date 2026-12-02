@@ -10,6 +10,8 @@ describe('Head in Layout', () => {
   beforeEach(() => {
     _resetHeadStack();
     document.body.innerHTML = '';
+    // (each test starts at the root: since 5.0 the basename is not taken from the URL the last test left)
+    history.replaceState(null, '', '/');
     originalTitle = document.title;
     originalHeadHTML = document.head.innerHTML;
   });

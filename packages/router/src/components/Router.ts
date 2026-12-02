@@ -949,26 +949,12 @@ export class Router extends HTMLElement implements IRouter {
     this._initializing = true;
     try {
       const ssr = inSsr();
+      // 5.0: with neither the attribute nor a <base href>, the basename is empty (the app's root). Up to 4.x it was taken
+      // from the page's URL: a deep link or a reload made the page's own path the basename, and routes and links resolved
+      // under it (docs/migration-v5.md#base-href)
       this._basename = this._normalizeBasename(
-        this.getAttribute("basename") || this._getBasename() || ""
+        this.getAttribute("basename") || (document.querySelector('base[href]') !== null ? this._getBasename() : "")
       );
-      const hasBaseTag = document.querySelector('base[href]') !== null;
-      const url = new URL(window.location.href);
-      if (this._basename === "" && !hasBaseTag && url.pathname !== "/") {
-        raiseError(`${config.tagNames.router} basename is empty, but current path is not "/".`);
-      }
-      // basename の属性も <base href> も無いと、basename は今のページの URL から導かれる — アプリの根でない
-      // URL（ディープリンク・再読み込み）では、そのページのパスが basename になり、根のルートが表示され、
-      // リンクもその下で解決される。lint と同じ code で知らせる（docs/mistake-catalogue.md）
-      if (!ssr && this._basename !== "" && !hasBaseTag && !this.getAttribute("basename")) {
-        console.warn(
-          `[@wcstack/router] [wcs/base-href-missing] The basename "${this._basename}" was taken from this page's URL: ` +
-          `the page has no <base href> and <${config.tagNames.router}> no basename, so routes and links resolve under it, ` +
-          `and a deep link or a reload away from the app's root shows the wrong route. ` +
-          `Add <base href="/"> (or the app's folder) to <head>. ` +
-          `5.0 derives no basename: without either, it is empty (docs/migration-v5.md#base-href).`,
-        );
-      }
 
       this._outlet = this._getOutlet();
       this._outlet.routesNode = this;
@@ -1030,7 +1016,12 @@ export class Router extends HTMLElement implements IRouter {
         }
         rootNode.appendChild(fragment);
       }
-      await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "");
+      // 5.0 derives no basename: an app served from a folder, with no <base href>, has no route for its first URL
+      const hint = this._basename === "" && fullPath !== "/" && document.querySelector("base[href]") === null
+        ? ` — the basename is empty, as this page has no <base href> and <${config.tagNames.router}> no basename: an app served ` +
+          `from a folder names it (<base href="/folder/">, or basename="/folder"). 5.0 derives none (docs/migration-v5.md#base-href)`
+        : "";
+      await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "", hint);
       if (adoptable || getBinder() !== null) {
         // 初期描画の内容を binder へ差し出す。
         // - adoptable（描き直し）: state がサーバー DOM を既にハイドレート済み（初期走査
