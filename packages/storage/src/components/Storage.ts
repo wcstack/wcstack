@@ -113,8 +113,8 @@ export class Storage extends HTMLElement {
   // Input setters never let setAttribute stringify null / undefined (a "null" /
   // "undefined" key would load and save under that literal key): `null` removes
   // the attribute (the default), `undefined` restores the attribute the element
-  // started with (wc-bindable producer guidance P1; React 19 and a direct
-  // assignment deliver it, @wcstack/state does not).
+  // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+  // and a direct assignment deliver it).
   //
   // The name is `storage-key` because React and Vue take `key` for themselves and never hand
   // it to the element: `<wcs-storage key="…">` in JSX or a Vue template stored nothing, with
@@ -190,8 +190,8 @@ export class Storage extends HTMLElement {
   }
 
   set value(v: any) {
-    // `undefined` is "no value supplied" (wc-bindable producer guidance P1; React 19
-    // and a direct assignment deliver it, @wcstack/state does not): a no-op in both
+    // `undefined` is "no value supplied" (wc-bindable producer guidance P1;
+    // @wcstack/state, React 19 and a direct assignment deliver it): a no-op in both
     // modes, so the stored entry is kept and nothing is staged. `null` still clears —
     // it removes the key (non-manual) or stages null (manual).
     if (v === undefined) return;

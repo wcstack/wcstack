@@ -98,8 +98,8 @@ export class WcsBroadcast extends HTMLElement {
   // Input setters never let setAttribute stringify null / undefined (a "null" /
   // "undefined" name would open a channel by that literal name): `null` removes
   // the attribute (the default), `undefined` restores the attribute the element
-  // started with (wc-bindable producer guidance P1; React 19 and a direct
-  // assignment deliver it, @wcstack/state does not).
+  // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+  // and a direct assignment deliver it).
 
   get name(): string {
     return this.getAttribute("name") || "";

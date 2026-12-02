@@ -107,8 +107,8 @@ export class WcsIdle extends HTMLElement {
 
   // Never lets setAttribute stringify null / undefined: `null` removes the
   // attribute (the 60000ms default), `undefined` restores the attribute the
-  // element started with (wc-bindable producer guidance P1; React 19 and a
-  // direct assignment deliver it, @wcstack/state does not).
+  // element started with (wc-bindable producer guidance P1; @wcstack/state,
+  // React 19 and a direct assignment deliver it).
   set threshold(value: number | null | undefined) {
     reflectAttribute(this, "threshold", value);
   }

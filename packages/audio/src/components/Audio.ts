@@ -154,10 +154,9 @@ export class WcsAudio extends HTMLElement {
   // The setters write the attribute only; attributeChangedCallback carries the
   // change to the Core. `null` removes the attribute (the default: volume 0.8,
   // limiter and resume-on-gesture on), `undefined` restores the attribute the
-  // element started with (wc-bindable producer guidance P1; React 19 and a
-  // direct assignment deliver it, @wcstack/state does not). Neither is ever
-  // written as "null" / "undefined", and neither turns the ear-protection
-  // limiter off.
+  // element started with (wc-bindable producer guidance P1; @wcstack/state,
+  // React 19 and a direct assignment deliver it). Neither is ever written as
+  // "null" / "undefined", and neither turns the ear-protection limiter off.
 
   /**
    * The master level, in [0, 1] (4.17): a value outside reads — and sounds — as

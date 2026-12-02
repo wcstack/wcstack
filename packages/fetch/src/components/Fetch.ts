@@ -115,7 +115,7 @@ export class Fetch extends HTMLElement {
   // url would auto-fetch /undefined, "undefined" method is an invalid HTTP
   // method): `null` removes the attribute (the default), `undefined` restores
   // the attribute the element started with (wc-bindable producer guidance P1;
-  // React 19 and a direct assignment deliver it, @wcstack/state does not).
+  // @wcstack/state, React 19 and a direct assignment deliver it).
   get url(): string {
     return this.getAttribute("url") || "";
   }

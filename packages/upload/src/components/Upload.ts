@@ -114,7 +114,7 @@ export class WcsUpload extends HTMLElement {
   // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url へ
   // 送信したり、"null" の method を使ったりしないため）。`null` は属性を外して既定値に戻し、
   // `undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer guidance P1。
-  // React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+  // @wcstack/state、React 19、直接の代入は undefined を書く）。
 
   get url(): string {
     return this.getAttribute("url") || "";
