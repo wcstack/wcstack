@@ -40,9 +40,9 @@
 | `on*:` のハンドラは要素で聞く。委譲は書いたときだけ | `[wcs/delegated-current-target]`（ハンドラが throw したとき） | [event-delegation](#event-delegation) |
 | router は basename を導かない | `[wcs/base-href-missing]` | [base-href](#base-href) |
 | `<wcs-storage>` のキーは `storage-key` だけ | `<wcs-storage>` に `key` を渡した | [storage-key](#storage-key) |
-| 要素の入力を、`trigger:` と `radio:` より先に当てる。更新の中で出したコマンドは、その更新の束縛の後に届く | —（lint） | [inputs-before-commands](#inputs-before-commands) |
+| 要素の入力を、`trigger:` と `radio:` より先に当てる。コマンドは、その前に書いた入力を持って呼ばれる | —（lint） | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
-| コマンドの完了を呼び手に返す | — | [command-completion](#command-completion) |
+| 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
 | Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
 
 ---
@@ -191,10 +191,11 @@
 ## 入力が先、命令が後
 
 - **4.x**: 1 つの `data-wcs` の束縛は書いた順に当たり、コマンドのトークンはその場で要素を呼ぶ。そのため `trigger: go; url: listUrl` は url が無いうちに発火し、`radio: theme; attr.value: .value` は値が入る前に比べ、`this.payload = entry; this.$command.post.emit()` は、その更新の束縛が payload を運ぶ前に要求を送る。
-- **5.0**: 要素の入力を、その `trigger:`・`radio:`・`checkbox:` より先に当てる —— 束ねるときも、更新のたびのパスでも（パスでは、それより後に積まれたその要素自身の束縛のすぐ後に。ほかの要素の束縛は、補助の子も含め、書いた順のまま）。更新の中で出したコマンドをその更新の束縛の後に届けることは、**まだ決めていない**: コマンドの完了（下）と交わるので、2 つを一緒に設計する。
-- **影響を受けるページ**: 同じ要素の後ろの束縛より先に、または更新の中で後に書いた入力より先に、`trigger:` が走ることに頼るページ。
+- **5.0**: 要素の入力を、その `trigger:`・`radio:`・`checkbox:` より先に当てる —— 束ねるときも、更新のたびのパスでも（パスでは、それより後に積まれたその要素自身の束縛のすぐ後に。ほかの要素の束縛は、補助の子も含め、書いた順のまま）。コマンドのトークンは今までどおりその場で要素を呼ぶが、その要素について更新がすでに書いたものを先に当てる: 要素の束縛、その中のもの（補助の子、フォームの欄）の束縛、それを囲むもの（包む要素の `hidden:`）の束縛。だから `this.payload = entry; this.$command.post.emit()` は新しい本文を送る。emit の後に書いたものは見ず、更新の残り —— ほかの要素、`for:` や `if:` が描くもの —— は今までどおり更新を待つ。
+- **影響を受けるページ**: 同じ要素の後ろの束縛より先に、または更新の中で後に書いた入力より先に、`trigger:` が走ることに頼るページ。コマンドが要るものを、emit の前に消すハンドラのページ: `this.session = null; this.$command.logout.emit()` は、4.x では前の `Authorization` ヘッダでログアウトを送った（ヘッダの子の束縛が後だった）が、5.0 ではヘッダ無しで送る。
+- **選ばなかった形**: コマンドを更新の束縛の後に届ける（4.34 が予告した文言）。それだと `emit()` は要素の結果をその場で返せず、emit の後の書き込みも見えてしまう —— 例の `shift-desk` は、ストリームを開き直す trigger の前に `close` を出していて、新しいストリームの方を閉じた。
 - **知らせ**: lint（`wcs/radio-before-value`、warning。要素のほかの入力より前に書いた `trigger:` には `wcs/v5-migration` —— どちらも 5.0 の lint には無い）。url を見つけられなかった trigger は `[wcs/command-not-ready]` が言う。
-- **どちらでも動く形**: 入力を先に、`trigger:` / `radio:` を最後に書く。
+- **どちらでも動く形**: 入力を先に、`trigger:` / `radio:` を最後に書く。ハンドラでは、コマンドを、それが要る書き込みの後、それを取り去る書き込みの前に出す。4.x でも同じに動かすには、要るものを引数で渡すか（`<wcs-fetch>` の `fetch(url, init)`）、要求を `trigger:` で始める。
 
 <a id="command-event-argument"></a>
 ## `on…: $command.x` は引数なしで出す
@@ -207,8 +208,10 @@
 <a id="command-completion"></a>
 ## コマンドの完了を呼び手に返す
 
-- **4.x**: `emit()` は購読者をそれぞれ呼び、何も返さない。throw した購読者は報告される。
-- **5.0**: 呼び出しの結果 — 戻り値、promise、throw — が `emit()` の呼び手に届く（wc-bindable の applier profile が求める形）。**未確定**: 購読者が複数のときの結果の形。
+- **4.x**: `emit()` は購読者をそれぞれ呼び、それぞれが返したものを購読した順に返す。throw した購読者は報告され、その位置は `undefined` で、ほかの購読者は呼ばれる。
+- **5.0**: 同じだが、throw した購読者の位置には、投げたもので reject した `Promise` が入る: 完了が呼び手に届く（wc-bindable の applier profile の A3 が求める形。5.0 はこのプロファイルを名乗る）。今までどおり token 名つきで報告し、処理済みの印を付けるので、見ない呼び手に 2 度知らせることはない。返した promise は同じオブジェクト。
+- **影響を受けるページ**: そこで `undefined` を読む呼び手。`await Promise.all(token.emit(...))` は、解決していた所で reject するようになる。
+- **どちらでも動く形**: 要素は throw せず、値を返すか reject する。結果を待つ所で reject を扱う。
 
 <a id="node-22"></a>
 ## Node で走るパッケージは Node 22 以降を宣言する

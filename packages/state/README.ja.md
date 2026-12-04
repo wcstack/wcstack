@@ -2361,6 +2361,8 @@ this.shadowRoot.innerHTML = `
 
 `onClickFetch` が実行されると、`fetchUsers` token を購読しているすべての要素の `fetch(...)` メソッドが転送された引数とともに呼び出されます。
 
+**要素が何を持って呼ばれるか。** 5.0（未リリース）から、`emit` は、呼ぶ要素についてその更新がすでに書いたものを先に当ててから —— 要素の束縛、その中のもの（`<wcs-fetch-header>`、フォームの欄）の束縛、それを囲むもの（包む要素の `hidden:`）の束縛を、入力を `trigger:`・`radio:`・`checkbox:` より先に —— その場で呼びます。だから `this.payload = entry; this.$command.post.emit()` は、書いたとおり新しい本文を送ります。emit の後の書き込みは見ません（`this.$command.close.emit(); this.url = next` は、前の url の接続を閉じます）。更新の残り —— ほかの要素の束縛と、`for:` や `if:` が描くもの —— は、今までどおり更新を待ちます。ここで失敗した束縛は、更新でもう一度当て、そこで報告します。更新で無くなる束縛（枝が閉じる）は報告しません。4.x まではコマンドが更新の束縛より先に走り、要求はその前の本文で出ていました。
+
 ### `$commandTokens` 宣言
 
 `$commandTokens` 配列は、state 上の `$command` 名前空間に公開するチャネルを宣言します。token は `this.$command.<name>` でアクセスでき、memo 化されます —— 同じ名前は常に同一の token インスタンスを返します。
@@ -2437,7 +2439,9 @@ interface CommandToken {
 
 `emit` は各購読者の戻り値の配列を（subscribe 順で）返します。`Promise` を返すメソッドは `Promise.all(token.emit(...))` でラップしてすべてを待ち受けてください。
 
-**1 つの購読者が throw しても、残りへの配信は止まりません。** token はファンアウトの口で購読者どうしは互いを知らないため、`emit` は全員を呼びます。投げた購読者は `console.error`（token 名つき）で報告され、結果配列のその位置は `undefined` になり、残りの購読者には届きます。例外は emitter へは**届きません** — state のイベントハンドラと同じ規則で、発火経路はハンドラの完了を待たず、DOM イベント起点では投げ返す呼び出し元が存在しないためです。呼び出し側に知らせたいときは throw ではなく戻り値（または reject した `Promise`）で返してください。`Promise` を返す購読者の reject はここでは捕捉しません。そのための `Promise.all(token.emit(...))` です。
+**1 つの購読者が throw しても、残りへの配信は止まりません。** token はファンアウトの口で購読者どうしは互いを知らないため、`emit` は全員を呼びます。投げた購読者は `console.error`（token 名つき）で報告され、残りの購読者には届きます。例外は emitter へ投げ返しません — state のイベントハンドラと同じ規則で、発火経路はハンドラの完了を待たず、DOM イベント起点では投げ返す呼び出し元が存在しないためです。5.0（未リリース）から、結果配列のその位置には、その例外で reject した `Promise` が入り、完了が呼び出し側に届きます: `await Promise.all(token.emit(...))` はその例外で reject します。報告済みなので処理済みの印を付けてあり、見ない呼び出し側に未処理の reject としてもう一度知らせることはありません。4.x まではその位置は `undefined` でした。購読者が返した `Promise` は配列の中でも同じオブジェクトで、その reject はここでは捕捉しません。そのための `Promise.all(token.emit(...))` です。
+
+これで、要素は渡された引数のとおりに呼ばれ、その完了は呼び出し側に戻り、入力はプロパティにだけ書かれます（値の後の `undefined` もそのまま）: wc-bindable の applier プロファイルの A1〜A3 です。5.0（未リリース）から、状態はこのプロファイルを名乗ります。文書の外にある要素は、token の宛先になりません（下）。
 
 ### 購読のライフサイクル
 
@@ -2518,8 +2522,8 @@ export default {
 
 - **引数。** ネイティブのメソッドは `emit` の引数を受け取ります。ただし第 1 引数が `Event` なら引数なしで呼びます。`on…: $command.x` のバインディングは 5.0（未リリース）から引数なしで emit します。4.x までは `(event, ...listIndexes)` を emit し、これを受け取るネイティブメソッドはありませんでした —— `close(event)` は dialog の `returnValue` を `"[object PointerEvent]"` にし、`requestSubmit(event)` は throw します —— ので、第 1 引数が `Event` ならメソッドを引数なしで呼びます。state からの `emit("saved")`・`emit({ preventScroll: true })`・`emit({ block: "center" })` はそのまま渡ります。カスタム要素のメソッドは従来どおりすべてを受け取ります。
 - **決めるのは表で、ブラウザではありません。** 表にあるメソッドはどのブラウザでも（サーバーでも）束縛できます。そのメソッドを持たないブラウザ（古いブラウザの `requestClose` など）では、token が emit されたときに呼び出しが失敗し、throw した購読者と同じく報告されます。
-- **戻り値と例外**はカスタム要素と同じです: `emit` は `checkValidity()` の真偽値や `play()` の `Promise` を返します。throw したメソッド（非モーダルで開いている dialog への `showModal()`、`popover` の無い要素への `showPopover()`）は `console.error` で報告され、ほかの購読者には届きます。reject した `Promise` は捕捉しません: 自動再生の拒否を扱うには、state から `await Promise.all(this.$command.play.emit())` してください。
-- **描画は後から走ります。** 書き込みはマイクロタスクで描画されるので、`this.editing = true; this.$command.focusTitle.emit();` の emit は、まだ表示されていない入力欄に —— `if:` の中なら、まだ作られていない入力欄に —— 届きます。描かれてから `$renderedCallback` で emit してください：
+- **戻り値と例外**はカスタム要素と同じです: `emit` は `checkValidity()` の真偽値や `play()` の `Promise` を返します。throw したメソッド（非モーダルで開いている dialog への `showModal()`、`popover` の無い要素への `showPopover()`）は `console.error` で報告され、その位置には reject した `Promise` が入り（5.0（未リリース）から）、ほかの購読者には届きます。reject した `Promise` は捕捉しません: 自動再生の拒否を扱うには、state から `await Promise.all(this.$command.play.emit())` してください。
+- **描画は後から走ります。** 書き込みはマイクロタスクで描画されます。5.0（未リリース）から、emit は、その要素とそれを囲むものについて更新が書いたものを先に当てるので、`this.editing = true; this.$command.focusTitle.emit();` は、包む要素の `hidden: editing|not` が外れた入力欄にフォーカスします。4.x までは、入力欄はまだ隠れていました。同じ更新で開く `if:` の中の入力欄は、まだ作られていません: 描かれてから `$renderedCallback` で emit してください：
 
   ```html
   <template data-wcs="if: editing">

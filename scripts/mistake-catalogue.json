@@ -1525,11 +1525,10 @@
     {
       "id": "command-before-binding",
       "lint": [],
-      "runtime": "silent", "harm": "data-loss",
+      "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "Writes an input and emits a command for the same element in one method (`this.payload = entry; this.$command.post.emit()` with `body: payload; command.fetch: $command.post`).", "ja": "1 つのメソッドで、同じ要素の入力を書いてコマンドも出す（`body: payload; command.fetch: $command.post` に対する `this.payload = entry; this.$command.post.emit()`）。" },
-      "effect": { "en": "A command calls the element at once, and the bindings of the update are applied after: the first request goes out with no body, and each later one carries the body of the send before.", "ja": "コマンドはその場で要素を呼び、その更新の束縛は後から当たる: 最初の要求は本文なしで出て、以後の要求は 1 つ前の送信の本文を運ぶ。" },
-      "disposition": "docs-only",
-      "note": { "en": "Found while the recipes of docs/forms.md were run (ekiden-entry). Use the input the element sends on: `body: payload; trigger: sending`, written in that order.", "ja": "docs/forms.ja.md の書き方を動かして確かめる中で見つけた（ekiden-entry）。要素が送信に使う入力を使う: `body: payload; trigger: sending` をこの順に書く。" }
+      "effect": { "en": "Since 5.0 the emit applies first what the update wrote for the element (its bindings, those of what is in it and of what it is in), so the request carries the new body. Up to 4.x a command called the element at once and the update's bindings were applied after: the first request went out with no body, and each later one carried the body of the send before.", "ja": "5.0 から、emit はその要素について更新が書いたもの（要素の束縛、その中のものと、それを囲むものの束縛）を先に当てるので、要求は新しい本文を運ぶ。4.x まではコマンドがその場で要素を呼び、更新の束縛は後から当たった: 最初の要求は本文なしで出て、以後の要求は 1 つ前の送信の本文を運んだ。" },
+      "note": { "en": "Found while the recipes of docs/forms.md were run (ekiden-entry). Designed out by 5.0 (docs/v5-direction-2026-11.md §8.20, decided 2026-12-03 over delivering the command after the update). What a handler writes after the emit is not seen: a page that clears what a command needs before emitting it sends without it on 5.0 (`this.session = null; this.$command.logout.emit()`).", "ja": "docs/forms.ja.md の書き方を動かして確かめる中で見つけた（ekiden-entry）。5.0 が既定で消した（docs/v5-direction-2026-11.md §8 の 20。2026-12-03、コマンドを更新の後に届ける案と比べて決めた）。emit の後にハンドラが書いたものは見ない: コマンドが要るものを emit の前に消すページは、5.0 ではそれ無しで送る（`this.session = null; this.$command.logout.emit()`）。" }
     },
     {
       "id": "link-handler",
@@ -1595,7 +1594,7 @@
       "lint": [],
       "runtime": "designed-out", "harm": "stale",
       "mistake": { "en": "Gives `<wcs-fetch>`'s `fetch` command a url (`this.$command.load.emit(\"/api/users\")`), as the state README's command-token example does — or writes `url` and emits the command in one handler.", "ja": "`<wcs-fetch>` の `fetch` コマンドに url を渡す（state の README のコマンドトークンの例のとおり、`this.$command.load.emit(\"/api/users\")`）。または、1 つのハンドラの中で `url` を書いてコマンドを emit する。" },
-      "effect": { "en": "Since 4.24 `fetch(url, init)` runs the request with the url it is given. Up to 4.23 the argument was ignored and the element's own `url` was fetched — and a `url` written in the same handler reached the element after the request (a command runs before the bindings of its update), so the list was one page behind. Nothing said so.", "ja": "4.24 から、`fetch(url, init)` は渡された url で要求を実行する。4.23 までは引数を無視して要素自身の `url` を取りに行き、同じハンドラで書いた `url` は要求の後で要素に届いた（コマンドは同じ更新の束縛より先に走る）: 一覧が 1 ページ遅れた。何も知らせなかった。" },
+      "effect": { "en": "Since 4.24 `fetch(url, init)` runs the request with the url it is given. Up to 4.23 the argument was ignored and the element's own `url` was fetched — and a `url` written in the same handler reached the element after the request (up to 4.x a command ran before the bindings of its update; since 5.0 it gets the inputs written before it), so the list was one page behind. Nothing said so.", "ja": "4.24 から、`fetch(url, init)` は渡された url で要求を実行する。4.23 までは引数を無視して要素自身の `url` を取りに行き、同じハンドラで書いた `url` は要求の後で要素に届いた（4.x まではコマンドが同じ更新の束縛より先に走った。5.0 からは、その前に書いた入力を持って呼ばれる）: 一覧が 1 ページ遅れた。何も知らせなかった。" },
       "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Writing `url` and running the request with `trigger` works on every release: bindings apply in the order written. The entry `command-before-binding` is the same rule for `body`.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 `url` を書いて `trigger` で実行する形は、どの版でも動く: 束縛は書いた順に適用される。項目 `command-before-binding` は、同じ規則の `body` の場合。" }
     },
     {

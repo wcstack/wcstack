@@ -188,12 +188,12 @@ export function attachCommand(engine: Engine, spec: Spec, el: Element, owner: Bl
   const ref = new WeakRef(el);
   const fn = (...args: unknown[]): unknown => {
     const target = ref.deref() as any;
-    if (target === undefined) {
-      unsubscribe();
-      return undefined;
-    }
+    if (!target) return unsubscribe();
     // detached for now (a route hidden with its nodes kept): not called, still subscribed
-    return target.isConnected ? (call ? call(target, args) : target[method](...args)) : undefined;
+    if (target.isConnected) {
+      engine.applyFor(target);
+      return call ? call(target, args) : target[method](...args);
+    }
   };
   const unsubscribe = token.subscribe(fn);
   if (owner) (owner.cleanups ??= []).push(unsubscribe);
