@@ -473,8 +473,9 @@ export class Fetch extends HTMLElement {
    *
    * `url` and `init` are for this request only — the element's attributes do not change. They are what a command
    * token carries (`this.$command.load.emit("/api/users", { method: "GET" })` with `command.fetch: $command.load`):
-   * a command runs before the bindings of its update, so a `url` written in the same handler has not reached the
-   * element yet, and the request went to the one before (docs/seam-apps.md, town-archive). `init` takes `method`,
+   * up to @wcstack/state 4.x a command ran before the bindings of its update, so a `url` written in the same handler had
+   * not reached the element yet, and the request went to the one before (docs/seam-apps.md, town-archive; 5.0 applies
+   * the element's inputs written before the emit first). `init` takes `method`,
    * `headers` (added to the `<wcs-fetch-header>` ones, replacing a same name) and `body` (in place of the
    * element's, which is then kept for the next request). `url` is a non-empty string or a `URL`. Anything else in
    * its place is not this request's url, and `init` is ignored with it: the event an `on…: $command.x` binding

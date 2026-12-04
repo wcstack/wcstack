@@ -1283,6 +1283,28 @@ export class Engine implements ReconcileHooks {
     this.schedule();
   }
 
+  /**
+   * 5.0: what the update has for `el`, applied before a command calls it: the queued bindings of the element, of what is in it
+   * and of what it is in, in a pass's order (inputs before `radio:` / `checkbox:` / `trigger`). Up to 4.x the command ran before
+   * them all: `this.payload = entry; this.$command.post.emit()` sent the payload before. Not the `if` conditions and the lists:
+   * what they render is the drain's, and a page's view transition's. The bindings stay queued — the drain finds them applied, and
+   * applies again, and reports, one that failed here: an update may close the branch it is in, and not need it.
+   */
+  applyFor(el: Node): void {
+    for (const trailing of [false, true]) {
+      for (const b of this.queue) {
+        if (!b.chain && last(b) === trailing && (el.contains(b.node) || b.node.contains(el))) {
+          const was = b.value;
+          try {
+            b.apply();
+          } catch {
+            b.value = was;
+          }
+        }
+      }
+    }
+  }
+
   schedule(): void {
     if (this.scheduled) return;
     this.scheduled = true;

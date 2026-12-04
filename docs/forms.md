@@ -201,5 +201,5 @@ send(e) {
 }
 ```
 
-- **`body` first, then `trigger`**, in the `data-wcs` and in the method. A command (`command.fetch: $command.post`) runs at once, before the bindings of the same update are applied: the request it starts carries the body the element had before.
+- **`body` first, then `trigger`**, in the `data-wcs` and in the method (5.0 applies an element's inputs before its `trigger` in either order). A command (`command.fetch: $command.post`) runs at once: since 5.0 (not released yet) with the `body` the method wrote before emitting it; up to 4.x before the bindings of the same update were applied, so the request carried the body the element had before.
 - **`<wcs-fetch>` takes its `body` once**: after a request it has none. Writing the same string again is no change for state, so it is not written, and a retry goes out with no body. Write a new object (as above), which is always a change. Since 4.23 `<wcs-fetch>` warns when a `POST`, `PUT` or `PATCH` goes out with no body after one that had a body (`[wcs/fetch-body-gone]`).

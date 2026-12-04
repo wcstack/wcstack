@@ -40,9 +40,9 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | An `on*:` handler listens on its element; delegation is opt-in | `[wcs/delegated-current-target]`, when a handler throws | [event-delegation](#event-delegation) |
 | The router derives no basename | `[wcs/base-href-missing]` | [base-href](#base-href) |
 | `<wcs-storage>` takes its key as `storage-key` only | `<wcs-storage>` given a `key` | [storage-key](#storage-key) |
-| An element's inputs are applied before its `trigger:` and `radio:`; a command emitted in an update arrives after that update's bindings | — (lint) | [inputs-before-commands](#inputs-before-commands) |
+| An element's inputs are applied before its `trigger:` and `radio:`; a command is called with the inputs written before it | — (lint) | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
-| A command's completion reaches the caller | — | [command-completion](#command-completion) |
+| A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 
 ---
@@ -191,10 +191,11 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## Inputs before commands
 
 - **4.x**: the bindings of one `data-wcs` are applied in the order written, and a command token calls its element at once. So `trigger: go; url: listUrl` fires before the url is there, `radio: theme; attr.value: .value` compares before the value is set, and `this.payload = entry; this.$command.post.emit()` sends the request before the update's bindings have carried the payload.
-- **5.0**: an element's inputs are applied before its `trigger:`, `radio:` and `checkbox:` — as the element is bound, and in each update's pass, where they come right after the element's own bindings queued after them (another element's bindings, a helper child's included, keep the order written). A command emitted during an update arriving after that update's bindings is **not final**: it meets the completion of a command (below), and the two are designed together.
-- **Affected**: a page that counts on a `trigger:` running before a later binding of the same element, or, in an update, before an input written after it.
+- **5.0**: an element's inputs are applied before its `trigger:`, `radio:` and `checkbox:` — as the element is bound, and in each update's pass, where they come right after the element's own bindings queued after them (another element's bindings, a helper child's included, keep the order written). A command token still calls its element at once, but first applies what the update has already written for that element: its bindings, those of what is in it (a helper child, a form's fields) and those of what it is in (a wrapper's `hidden:`). So `this.payload = entry; this.$command.post.emit()` sends the new payload. What is written after the emit is not seen, and the rest of the update — other elements, what a `for:` or an `if:` renders — waits for it as before.
+- **Affected**: a page that counts on a `trigger:` running before a later binding of the same element, or, in an update, before an input written after it. A page whose handler clears what a command needs before it emits the command: `this.session = null; this.$command.logout.emit()` sent the logout with the old `Authorization` header on 4.x (the header child's binding came later), and sends it without one on 5.0.
+- **Not chosen**: delivering the command after the update's bindings (the wording 4.34 announced). Then `emit()` could not return the element's result at once, and a write after the emit would be seen too — the `shift-desk` example's `close`, emitted before the trigger that reopens its stream, closed the new stream instead.
 - **Told**: by the lint (`wcs/radio-before-value`, warning; `wcs/v5-migration` for a `trigger:` written before the element's other inputs — both gone from the 5.0 lint). `[wcs/command-not-ready]` says when a trigger found no url.
-- **For both**: write the inputs first and `trigger:` / `radio:` last.
+- **For both**: write the inputs first and `trigger:` / `radio:` last. In a handler, emit a command after the writes it needs and before the writes that take them away; to work on 4.x as well, pass what it needs as arguments (`<wcs-fetch>`'s `fetch(url, init)`) or start the request with `trigger:`.
 
 <a id="command-event-argument"></a>
 ## `on…: $command.x` emits with no arguments
@@ -207,8 +208,10 @@ What it does not see: the notices about an element's own bindings (a stored valu
 <a id="command-completion"></a>
 ## A command's completion reaches the caller
 
-- **4.x**: `emit()` calls each subscriber and returns nothing; a subscriber that throws is reported.
-- **5.0**: the result of the call — a return value, a promise, a throw — reaches the caller of `emit()`, as the wc-bindable applier profile asks. **Not final**: the form of the result with several subscribers.
+- **4.x**: `emit()` calls each subscriber and returns what each returned, in subscription order; a subscriber that throws is reported, its place is `undefined`, and the others are still called.
+- **5.0**: the same, but the place of a subscriber that throws holds a `Promise` rejected with what it threw: the completion reaches the caller, as the wc-bindable applier profile (A3) asks, which 5.0 claims. It is still reported, by the token's name, and marked as handled: a caller that does not look is not told twice. A returned promise is the same object.
+- **Affected**: a caller that reads `undefined` there; `await Promise.all(token.emit(...))` rejects now where it resolved.
+- **For both**: have the element return or reject rather than throw; handle the rejection where you await the results.
 
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later

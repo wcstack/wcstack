@@ -81,19 +81,23 @@ describe("$on の検査", () => {
 });
 
 describe("Token（this.$command.<name>）", () => {
-  it("投げた購読者は console.error に報告して結果を undefined にし、ほかの購読者には届け続ける", async () => {
+  it("投げた購読者は console.error に報告し、結果はその例外で拒否された Promise（5.0。4.x は undefined）。ほかの購読者には届け続ける", async () => {
     const { el } = await page({ $commandTokens: ["save"] });
     const got: unknown[] = [];
     const boom = new Error("boom");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let results: unknown[] = [];
     try {
       el.createState("writable", (s: any) => {
         const token = s.$command.save;
         token.subscribe(() => { throw boom; });
         token.subscribe((x: unknown) => { got.push(x); return "ok"; });
-        expect(token.emit(1)).toEqual([undefined, "ok"]);
+        results = token.emit(1);
       });
+      expect(results[1]).toBe("ok");
+      await expect(results[0]).rejects.toBe(boom);
       expect(got).toEqual([1]);
+      expect(error).toHaveBeenCalledOnce();
       expect(error).toHaveBeenCalledWith('[@wcstack/state] #17 "save"', boom);
     } finally {
       error.mockRestore();

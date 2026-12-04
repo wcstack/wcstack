@@ -121,7 +121,8 @@ describe("ネイティブ要素の command.（native-commands）", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const results = run((s) => s.$command.open.emit()) as unknown[];
-      expect(results[0]).toBeUndefined();
+      // (5.0: the throw, as a rejected promise at its place — the wc-bindable applier profile's A3; 4.x left undefined)
+      await expect(results[0]).rejects.toThrow("InvalidStateError");
       expect(play).toHaveBeenCalledTimes(1);
       expect(error).toHaveBeenCalledWith(`[@wcstack/state] #${M.TokenSubscriberThrew} "open"`, expect.any(Error));
     } finally {
