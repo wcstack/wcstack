@@ -82,7 +82,7 @@ export function eventTokens(
   if (on === null || typeof on !== "object") raise(M.OnNotObject);
   for (const [name, handler] of Object.entries(on)) {
     const token = tokens.get(name);
-    if (token === undefined) raise(M.OnEntryUndeclared, [name]);
+    if (!token) raise(M.OnEntryUndeclared, [name]);
     if (typeof handler !== "function") raise(M.OnEntryNotFunction, [name]);
     token.subscribe((...args) => deliver(handler as (...a: unknown[]) => unknown, args));
   }

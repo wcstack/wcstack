@@ -37,7 +37,7 @@ export function mount(engine: Engine, root: Document | ShadowRoot | Element): vo
 export function mountSubtree(engine: Engine, subtree: Element, range?: boolean): void {
   try {
     const d = subtree.localName === "template" ? directive(subtree) : null;
-    if (d !== null && !range) raise(M.TemplateHandedOver, [d.bindingType]);
+    if (d && !range) raise(M.TemplateHandedOver, [d.bindingType]);
     walk(engine, [subtree]);
   } catch (e) {
     report(e);

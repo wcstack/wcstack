@@ -6,7 +6,7 @@ export type { FilterFn };
 
 /** `v` through the filters `fs` (none when null). */
 export function pipe(fs: FilterFn[] | null, v: unknown): unknown {
-  if (fs !== null) for (let i = 0; i < fs.length; i++) v = fs[i](v);
+  if (fs) for (let i = 0; i < fs.length; i++) v = fs[i](v);
   return v;
 }
 
