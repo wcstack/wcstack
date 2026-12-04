@@ -153,13 +153,13 @@ export class WcsState extends HTMLElementBase {
 
   connectedCallback(): void {
     if (this.started) {
-      if (this.claimed !== null) {
+      if (this.claimed) {
         this.claimed.connected();
         return;
       }
       enroll(this);
       const engine = this.engine;
-      if (engine !== null) {
+      if (engine) {
         // back in the page: it holds its root again (unless another <wcs-state> bound it meanwhile),
         // binds what was handed over while it was out, and the add-ons hear of it (the volumes that
         // connected meanwhile graft) — then $connectedCallback runs again
@@ -182,7 +182,7 @@ export class WcsState extends HTMLElementBase {
       // root's, as 3.x: getBindingsReady there waits for it — until its bindings are built, as a
       // root's — and fails with it (a volume never fails)
       if (!claimed.lenient && this.parentNode instanceof ShadowRoot) enroll(this);
-      void (claimed.load === undefined ? this.loadState() : claimed.load()).then((state) => {
+      void (claimed.load ? claimed.load() : this.loadState()).then((state) => {
         this.loaded = true;
         return claimed.start(state, () => this.built());
       }).then(() => {
@@ -196,12 +196,12 @@ export class WcsState extends HTMLElementBase {
   }
 
   disconnectedCallback(): void {
-    if (this.claimed !== null) {
+    if (this.claimed) {
       this.claimed.disconnected();
       return;
     }
     const engine = this.engine;
-    if (engine === null) return;
+    if (!engine) return;
     // out of the page, it lets go of its root (it holds it again when it is back): what outlives the
     // page's content — its root node, the document — does not keep its state and the DOM it bound
     // (a root that failed before its mount has none: enroll takes the root it is in now)
@@ -223,11 +223,11 @@ export class WcsState extends HTMLElementBase {
       this.claimed!.reset(state);
       return;
     }
-    if (this.engine !== null) {
+    if (this.engine) {
       this.engine.reset(state);
       return;
     }
-    if (this.receiveInitial !== null) {
+    if (this.receiveInitial) {
       const receive = this.receiveInitial;
       this.receiveInitial = null;
       receive(state);
@@ -239,7 +239,7 @@ export class WcsState extends HTMLElementBase {
   /** Runs `callback` with a state proxy; its writes are applied in the next drain. */
   createState(mutability: "readonly" | "writable", callback: (state: Record<string, any>) => void): void {
     const engine = this.engine;
-    if (engine === null) raise(M.NotInitialized);
+    if (!engine) raise(M.NotInitialized);
     if (mutability === "readonly") engine.readonlyDepth++;
     try {
       callback(engine.proxy);
@@ -251,7 +251,7 @@ export class WcsState extends HTMLElementBase {
   /** `createState` whose callback may await; a readonly proxy stays readonly across its awaits. */
   async createStateAsync(mutability: "readonly" | "writable", callback: (state: Record<string, any>) => Promise<void>): Promise<void> {
     const engine = this.engine;
-    if (engine === null) raise(M.NotInitialized);
+    if (!engine) raise(M.NotInitialized);
     await callback(mutability === "writable" ? engine.proxy : new Proxy(engine.proxy, {
       // as in createState("readonly"), the writes of $setAll, $update and $resolve (path, indexes, value) refuse;
       // read with this view as the receiver, a method comes as it is and runs on this view
@@ -274,7 +274,7 @@ export class WcsState extends HTMLElementBase {
       const find = (r: Node): HTMLScriptElement | undefined =>
         [...(r as Document).querySelectorAll<HTMLScriptElement>('script[type="application/json"]')].find((x) => x.id === id);
       const script = find(this.getRootNode()) ?? find(document);
-      if (script === undefined) return Promise.reject(new Error(`[@wcstack/state] ${text(M.NoScript, [id])}`));
+      if (!script) return Promise.reject(new Error(`[@wcstack/state] ${text(M.NoScript, [id])}`));
       return Promise.resolve(JSON.parse(script.textContent || "{}"));
     }
     const src = this.getAttribute("src");
@@ -282,8 +282,8 @@ export class WcsState extends HTMLElementBase {
     const json = this.getAttribute("json");
     if (json !== null) return Promise.resolve(JSON.parse(json));
     const script = this.querySelector('script[type="module"]') as HTMLScriptElement | null;
-    if (script !== null) return loadInnerScript(script);
-    if (this.initial !== null) return Promise.resolve(this.initial);
+    if (script) return loadInnerScript(script);
+    if (this.initial) return Promise.resolve(this.initial);
     return new Promise((resolve) => {
       this.receiveInitial = resolve;
     });
@@ -391,7 +391,7 @@ export function define(registry: CustomElementRegistry = customElements): void {
   installBinder();
   if (!registries().includes(registry)) refs.push(new WeakRef(registry));
   const tag = config.tagNames.state;
-  if (registry.get(tag) === undefined) registry.define(tag, class extends WcsState {});
+  if (!registry.get(tag)) registry.define(tag, class extends WcsState {});
   hooks.tags?.(registry);
 }
 

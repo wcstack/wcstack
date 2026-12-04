@@ -141,18 +141,18 @@ export function reconcile(list: StateList, next: unknown, hooks: ReconcileHooks)
       const row = old[i];
       if (i <= end && rows[i] === row) continue;
       const b = byItem.get(row.item);
-      if (b === undefined) byItem.set(row.item, row);
+      if (!b) byItem.set(row.item, row);
       else if (Array.isArray(b)) b.push(row);
       else byItem.set(row.item, [b, row]);
     }
     // made at the first item no old row holds (none while every one is found by reference)
     let byId: Map<unknown, StateRow> | null = null;
     for (let i = start; i <= ne; i++) {
-      if (rows[i] !== undefined) continue;
+      if (rows[i]) continue;
       const item = arr[i];
       const b = byItem.get(item);
       let row: StateRow | undefined;
-      if (b !== undefined) {
+      if (b) {
         if (Array.isArray(b)) {
           row = b.pop();
           if (b.length === 0) byItem.delete(item);
@@ -163,7 +163,7 @@ export function reconcile(list: StateList, next: unknown, hooks: ReconcileHooks)
       } else if (byItem.size > 0) {
         // the ids are unique, so a row handed out here is never found by reference too: its old item is not in arr
         row = (byId ??= byIds(arr, byItem)).get(idOf(item));
-        if (row !== undefined) {
+        if (row) {
           byItem.delete(row.item);
           hooks.itemChanged(row, item);
         }

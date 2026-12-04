@@ -75,7 +75,7 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
   const r = registryOf(el);
   // a row built in a fragment takes the registry of the shadow root it goes into (a scoped one)
   // when it is placed, in this drain: wait for that before waiting for a definition
-  if (!later && !el.isConnected && r.get(tag) === undefined && "customElementRegistry" in el) {
+  if (!later && !el.isConnected && !r.get(tag) && "customElementRegistry" in el) {
     queueMicrotask(() => whenDefined(engine, s, el, owner, attach, true));
     return;
   }
@@ -84,9 +84,9 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
     r.upgrade(el);
     attach(cls ? readBindable(cls) : null);
   };
-  if (!later && r.get(tag) !== undefined) return run();
+  if (!later && r.get(tag)) return run();
   // a row gone while it waited for its registry waits for nothing (its block's cleanups have run)
-  if (owner !== null && !owner.alive) return;
+  if (owner && !owner.alive) return;
   // later, outside any drain: a failure is the binding's; it and what was applied are reported by
   // a drain (one for every element the definition upgrades: one `$renderedCallback`)
   pending(r.whenDefined(tag), owner, () => {
@@ -105,7 +105,7 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
  */
 function pending(p: Promise<unknown>, owner: Block | null, fn: () => void): void {
   let f: (() => void) | null = fn;
-  if (owner !== null) (owner.cleanups ??= []).push(() => {
+  if (owner) (owner.cleanups ??= []).push(() => {
     f = null;
   });
   void p.then(() => f?.());
@@ -119,20 +119,20 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   if (!bd.members.has(name)) raise(out ? M.HandleBound : M.MemberUndeclared, [name, el.localName]);
   // what the member's shape allows: output-only takes element / none, input-only state / none, two-way any
   const init = spec.init;
-  const refused = out === null ? init === "element" || init === "auto" : !input && (init === "state" || init === "auto");
+  const refused = out ? !input && (init === "state" || init === "auto") : init === "element" || init === "auto";
   if (refused) raise(M.InitIncompatible, [init, name]);
-  if (spec.sync === "connect" && out === null) raise(M.SyncConnectNeedsOutput, [name]);
+  if (spec.sync === "connect" && !out) raise(M.SyncConnectNeedsOutput, [name]);
   const outputOnly = out !== null && !input;
   const b = new Binding(engine, K_CUSTOM, el, name, pattern, row, owner, spec.filters, undefined);
   b.inFilters = spec.inFilters;
   // state → element (every member but an output-only one)
   adopt(engine, b, !outputOnly);
   // element → state (a declared property)
-  if (out !== null && !spec.ro) {
+  if (out && !spec.ro) {
     el.addEventListener(out.event, (e) => {
       if (e.target !== el) return;
       let v: unknown;
-      if (out.getter !== null) v = out.getter(e);
+      if (out.getter) v = out.getter(e);
       else {
         v = (e as CustomEvent).detail;
         // the protocol's default getter: diagnostics tells the two shapes it can see are wrong
@@ -143,7 +143,7 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
       v = pipe(b.inFilters, v);
       // the element already shows this value: the apply this write causes must not echo it
       // back to the element it came from
-      if (b.filters === null) b.value = v;
+      if (!b.filters) b.value = v;
       engine.write(b.pattern, b.row, v, out.occurrence, true);
     });
   }
@@ -153,13 +153,13 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
     if (!outputOnly) engine.applyBinding(b);
   } else if (authority === "element" || authority === "auto") {
     const seed = (): void => {
-      if (owner !== null && !owner.alive) return;
+      if (owner && !owner.alive) return;
       if (authority === "auto" && engine.readUntracked(b.pattern, b.row) !== undefined) {
         if (!outputOnly) engine.applyBinding(b);
         return;
       }
       const snapshot = (el as any)[name];
-      if (b.filters === null) b.value = snapshot; // seeded from the element: nothing to write back
+      if (!b.filters) b.value = snapshot; // seeded from the element: nothing to write back
       engine.write(b.pattern, b.row, snapshot, false, true);
     };
     if (spec.sync === "connect" && !el.isConnected) void Promise.resolve().then(seed);
@@ -180,9 +180,9 @@ export function attachCommand(engine: Engine, spec: Spec, el: Element, owner: Bl
   const method = spec.name;
   // (the path, "$command.<token>")
   const token = engine.command(spec.token!.slice(9));
-  const call = bd === null ? hooks.nativeCommand?.(el, method) : null;
+  const call = bd ? null : hooks.nativeCommand?.(el, method);
   if (!call) {
-    if (bd === null) noBindable(M.NoBindable, el, `command.${method}`);
+    if (!bd) noBindable(M.NoBindable, el, `command.${method}`);
     if (!bd.commands.has(method)) noBindable(M.NoCommand, el, method);
   }
   const ref = new WeakRef(el);
@@ -196,15 +196,15 @@ export function attachCommand(engine: Engine, spec: Spec, el: Element, owner: Bl
     return target.isConnected ? (call ? call(target, args) : target[method](...args)) : undefined;
   };
   const unsubscribe = token.subscribe(fn);
-  if (owner !== null) (owner.cleanups ??= []).push(unsubscribe);
+  if (owner) (owner.cleanups ??= []).push(unsubscribe);
 }
 
 /** `eventToken.<property>: <token>` — the property's event fires the event token. */
 export function attachEventToken(engine: Engine, spec: Spec, el: Element, row: StateRow | null, bd: Bindable | null): void {
   const prop = spec.name;
-  if (bd === null) noBindable(M.NoBindable, el, `eventToken.${prop}`);
+  if (!bd) noBindable(M.NoBindable, el, `eventToken.${prop}`);
   const decl = bd.properties.get(prop);
-  if (decl === undefined) noBindable(M.NoProperty, el, prop);
+  if (!decl) noBindable(M.NoProperty, el, prop);
   const name = spec.token!;
   el.addEventListener(decl.event, (e) => {
     if (e.target !== el) return;
@@ -220,7 +220,7 @@ export function attachEventToken(engine: Engine, spec: Spec, el: Element, row: S
 
 /** `...: path` — one property binding per declared property and input (explicit bindings win). */
 export function attachSpread(engine: Engine, spec: Spec, el: Element, row: StateRow | null, owner: Block | null, bd: Bindable | null): void {
-  if (bd === null) noBindable(M.SpreadNoBindable, el, `"...: ${spec.pattern!.path}"`);
+  if (!bd) noBindable(M.SpreadNoBindable, el, `"...: ${spec.pattern!.path}"`);
   for (const name of bd.members) {
     if (spec.exclude?.includes(name)) continue;
     const p = engine.pattern(`${spec.pattern!.path}.${name}`);

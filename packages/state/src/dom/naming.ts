@@ -23,16 +23,16 @@ const named = new WeakSet<Element>();
 /** The naming cap when the arbiter names automatically, or -1 (the author names). */
 export function autoNaming(): number {
   const runner = getTransitionRunner("state");
-  return runner !== null && runner.naming === "auto" ? runner.namingLimit : -1;
+  return runner && runner.naming === "auto" ? runner.namingLimit : -1;
 }
 
 /** Names the first element of `nodes` (`wcs-row-3`, `wcs-branch-7`), within the cap. */
 export function nameBlock(first: ChildNode, nodes: ChildNode[] | null, kind: "row" | "branch", limit: number): void {
   let el: Element | null = null;
-  if (nodes === null) el = first.nodeType === 1 ? (first as Element) : null;
-  else for (let i = 0; i < nodes.length && el === null; i++) if (nodes[i].nodeType === 1) el = nodes[i] as Element;
+  if (!nodes) el = first.nodeType === 1 ? (first as Element) : null;
+  else for (let i = 0; i < nodes.length && !el; i++) if (nodes[i].nodeType === 1) el = nodes[i] as Element;
   const style = (el as HTMLElement | null)?.style;
-  if (el === null || style === undefined || named.has(el)) return;
+  if (!el || !style || named.has(el)) return;
   const ledger = ((globalThis as any)[LEDGER_KEY] ??= { counter: 0, assigned: 0, warned: false }) as Ledger;
   if (ledger.assigned >= limit) {
     if (!ledger.warned) {

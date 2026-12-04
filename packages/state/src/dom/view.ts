@@ -22,7 +22,7 @@ import { hooks } from "../hooks";
 export function attachEvent(engine: Engine, node: Node, s: Spec, row: StateRow | null, block: Block | null): void {
   const fn = s.listener!;
   const h = (e: Event): void => {
-    if (block === null ? node.isConnected : block.alive) fn(e, row);
+    if (block ? block.alive : node.isConnected) fn(e, row);
   };
   if (s.delegated) hooks.delegateTo!(engine, node, s, h);
   else node.addEventListener(s.name, h);
@@ -183,7 +183,7 @@ export class Binding {
   }
 
   apply(): void {
-    if (this.chain !== null) {
+    if (this.chain) {
       this.chain.update();
       return;
     }
@@ -192,7 +192,7 @@ export class Binding {
     // again — but an element input keeps the object it already has, and an HTML sink the markup it
     // parsed (a TrustedHTML does not change: parsing it again would rebuild the nodes). A radio is
     // set again: checking another one of its group unchecked it.
-    if (v === this.value && this.kind !== K_RADIO && (typeof v !== "object" || v === null || this.kind === K_CUSTOM || this.kind === K_HTML || isHtmlSink(this.name))) return;
+    if (v === this.value && this.kind !== K_RADIO && (typeof v !== "object" || !v || this.kind === K_CUSTOM || this.kind === K_HTML || isHtmlSink(this.name))) return;
     if (this.value === HOLD) {
       this.value = v;
       return;
@@ -362,7 +362,7 @@ export class Block {
   }
 
   get last(): ChildNode {
-    return this.nodes === null ? this.first : this.nodes[this.nodes.length - 1];
+    return this.nodes ? this.nodes[this.nodes.length - 1] : this.first;
   }
 
   /**
@@ -372,7 +372,7 @@ export class Block {
    */
   head(): ChildNode {
     const v = this.lead;
-    return (v === null ? null : v.headAt(this.first)) ?? this.first;
+    return (v ? v.headAt(this.first) : null) ?? this.first;
   }
 
   /**
@@ -392,17 +392,17 @@ export class Block {
   }
 
   removeNodes(): void {
-    if (this.nodes === null) this.first.remove();
+    if (!this.nodes) this.first.remove();
     else removeContiguous(this.head(), this.last);
   }
 
   /** Stops the block: runs its cleanups, unregisters its bindings, disposes the views nested in it. */
   dispose(engine: Engine): void {
     this.alive = false;
-    if (this.cleanups !== null) for (const c of this.cleanups) c();
+    if (this.cleanups) for (const c of this.cleanups) c();
     const bs = this.bindings;
-    if (bs !== null) for (let i = 0; i < bs.length; i++) engine.unregister(bs[i]);
-    if (this.children !== null) for (const c of this.children) c.dispose();
+    if (bs) for (let i = 0; i < bs.length; i++) engine.unregister(bs[i]);
+    if (this.children) for (const c of this.children) c.dispose();
   }
 }
 
@@ -461,7 +461,7 @@ export function listFor(engine: Engine, p: Pattern, row: StateRow | null, anchor
     return engine.childList(parent, p);
   } catch (error) {
     engine.failAt(error, p.path, anchor, "for");
-    return parent === null ? engine.rootLists.get(p)! : parent.children!.get(p)!;
+    return parent ? parent.children!.get(p)! : engine.rootLists.get(p)!;
   }
 }
 
@@ -472,7 +472,7 @@ export function listFor(engine: Engine, p: Pattern, row: StateRow | null, anchor
 export function adopt(engine: Engine, b: Binding, register: boolean): void {
   if (register) engine.register(b);
   const owner = b.owner;
-  if (owner !== null) (owner.bindings ??= []).push(b);
+  if (owner) (owner.bindings ??= []).push(b);
 }
 
 /** The block built by the last buildBlock call (taken right after it; saves an allocation per row). */
@@ -501,7 +501,7 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
   let all: ChildNode[] | null = null;
   // SSR hydration: the server's nodes, where they are (the add-on put the plan's nodes in them in
   // `nodes`); the view then inserts an empty fragment
-  const adopted = hooks.adopt?.(plan, fv === null ? at! : fv.anchor, fv !== null);
+  const adopted = hooks.adopt?.(plan, fv ? fv.anchor : at!, fv !== null);
   const single = !adopted && plan.single;
   // a single plan clones the block's element itself; paths start at the fragment, so skip their first step
   const top = adopted ? document.createDocumentFragment() : (single ? plan.root! : plan.fragment).cloneNode(true);
@@ -517,21 +517,21 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
   }
   let block: Block;
   let rv: RowView | null = null;
-  if (fv !== null) {
+  if (fv) {
     block = rv = new RowView(row!, first, all, plan);
-    if (fv.map === null) row!.view = rv;
+    if (!fv.map) row!.view = rv;
     else fv.map.set(row!, rv);
   } else {
     block = new Block(row, first, all, plan);
   }
-  if (naming >= 0) nameBlock(first, all, fv !== null ? "row" : "branch", naming);
+  if (naming >= 0) nameBlock(first, all, fv ? "row" : "branch", naming);
   const specs = plan.specs;
   const rendered = engine.rendered;
   // the scratch array is ours until a nested view builds a block of another plan: take
   // every node we need before that can happen
   const own = plan.nested ? nodes.slice(0, paths.length) : nodes;
-  const slots = rv === null ? null : rv.slots;
-  if (slots !== null) {
+  const slots = rv ? rv.slots : null;
+  if (slots) {
     // every slot has its node before anything runs: an element bound earlier in the row can
     // write state (wc-bindable seeding) and so reach a slot further on
     const lazy = plan.lazy;
@@ -544,10 +544,10 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
     const s = specs[i];
     const node = own[s.node];
     const k = s.slot;
-    if (k >= 0 && slots !== null) {
+    if (k >= 0 && slots) {
       // a slot: the node and the value are all the row keeps
       const b = rv!.bound?.[k];
-      if (b !== undefined) {
+      if (b) {
         // already reached by a change during this build: it is a Binding now, applied here (and
         // so no longer queued: the drain skips it)
         b.queued = false;
@@ -560,7 +560,7 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
           applyTo(s.kind, node, s.name, v);
           slots[2 * k + 1] = v;
         }
-        if (rendered !== null) engine.noteRendered(s.pattern!, row);
+        if (rendered) engine.noteRendered(s.pattern!, row);
       } catch (error) {
         engine.fail(error, rv!.slotBinding(engine, k));
       }
@@ -627,7 +627,7 @@ export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | 
 
 /** A property binding on a custom element: wc-bindable members get direction and authority, others are plain. */
 export function attachCustomOrPlain(engine: Engine, s: Spec, el: Element, row: StateRow | null, owner: Block | null, bd: Bindable | null): void {
-  if (bd !== null) {
+  if (bd) {
     attachProperty(engine, s, el, s.name, s.pattern!, row, owner, bd);
     return;
   }
@@ -653,11 +653,11 @@ export function attachChain(engine: Engine, branches: Branch[], row: StateRow | 
   const iv = new IfView(engine, branches, row);
   let first: Binding | null = null;
   for (const br of branches) {
-    if (br.pattern === null) continue;
+    if (!br.pattern) continue;
     const p = br.pattern;
     const b = new Binding(engine, K_IF, br.anchor, "if", p, rowAt(row, p.depth), owner, null, undefined, iv);
     adopt(engine, b, true);
-    if (owner === null) iv.rootBindings.push(b);
+    if (!owner) iv.rootBindings.push(b);
     first ??= b;
   }
   // the first branch is the `if:`: it always has a condition
@@ -683,7 +683,7 @@ export class IfView {
 
   /** The first node this chain renders before anchor `n` (the shown branch's, if `n` is its anchor). */
   headAt(n: Node): ChildNode | null {
-    return this.current !== null && this.branches[this.index].anchor === n ? this.current.head() : null;
+    return this.current && this.branches[this.index].anchor === n ? this.current.head() : null;
   }
 
   /** Renders the first branch whose condition holds (JavaScript truthiness), or nothing. */
@@ -693,14 +693,14 @@ export class IfView {
     for (let i = 0; i < this.branches.length; i++) {
       const br = this.branches[i];
       // `else:` (no condition) always holds
-      if (br.pattern === null || pipe(br.filters, engine.read(br.pattern, rowAt(this.row, br.pattern.depth)))) {
+      if (!br.pattern || pipe(br.filters, engine.read(br.pattern, rowAt(this.row, br.pattern.depth)))) {
         index = i;
         break;
       }
     }
     if (index === this.index) return;
     naming = autoNaming();
-    if (this.current !== null) {
+    if (this.current) {
       this.current.removeNodes();
       this.current.dispose(engine);
       this.current = null;
@@ -719,7 +719,7 @@ export class IfView {
   dispose(): void {
     this.alive = false;
     for (const b of this.rootBindings) this.engine.unregister(b);
-    if (this.current !== null) this.current.dispose(this.engine);
+    if (this.current) this.current.dispose(this.engine);
   }
 }
 
@@ -741,7 +741,7 @@ export class ForView {
     this.plan = plan;
     this.list = list;
     this.anchor = anchor;
-    if (list.view === null) {
+    if (!list.view) {
       list.view = this;
       this.map = null;
     } else {
@@ -757,12 +757,12 @@ export class ForView {
 
   /** This view's rendering of `row`, or null. */
   viewOf(row: StateRow): RowView | null {
-    return this.map === null ? row.view : this.map.get(row) ?? null;
+    return this.map ? this.map.get(row) ?? null : row.view;
   }
 
   private drop(rv: RowView): void {
     const map = this.map;
-    if (map !== null && map.get(rv.row!) === rv) map.delete(rv.row!);
+    if (map && map.get(rv.row!) === rv) map.delete(rv.row!);
     rv.dispose(this.engine);
   }
 
@@ -786,7 +786,7 @@ export class ForView {
         // by node is 5 % slower than one) and linear in happy-dom. An element beside them would be put back
         // too (a custom element reconnected, an iframe reloaded): then node by node
         let keep: Node[] | null = [];
-        for (let x = parent.firstChild; x !== null; x = x === first ? last.nextSibling : x.nextSibling) {
+        for (let x = parent.firstChild; x; x = x === first ? last.nextSibling : x.nextSibling) {
           if (x === first) continue;
           if (x !== anchor && x.nodeType !== 3) {
             keep = null;
@@ -794,7 +794,7 @@ export class ForView {
           }
           keep.push(x);
         }
-        if (keep !== null) parent.replaceChildren(...keep);
+        if (keep) parent.replaceChildren(...keep);
         else removeContiguous(first, last);
         for (let i = 0; i < o; i++) this.drop(old[i]);
       }
@@ -849,7 +849,7 @@ export class ForView {
       // no rows before: none kept (the first render builds every row)
       if (o > 0) for (let i = 0; i < m; i++) {
         const rv = this.viewOf(rows[s + i]);
-        if (rv !== null && rv.alive) {
+        if (rv && rv.alive) {
           src[i] = rv.pos;
           anyKept = true;
         } else {
@@ -870,7 +870,7 @@ export class ForView {
         for (let i = m - 1; i >= 0; i--) {
           const row = rows[s + i];
           let rv = this.viewOf(row);
-          if (rv === null || !rv.alive) {
+          if (!rv || !rv.alive) {
             parent.insertBefore(buildBlock(engine, this.plan, row, this), next);
             rv = takeBlock() as RowView;
           } else if (keep[i] === 0) {
@@ -890,7 +890,7 @@ export class ForView {
     const list = this.list;
     if (list.view === this) {
       list.view = null;
-    } else if (list.extra !== null) {
+    } else if (list.extra) {
       const i = list.extra.indexOf(this);
       if (i >= 0) list.extra.splice(i, 1);
       if (list.extra.length === 0) list.extra = null;

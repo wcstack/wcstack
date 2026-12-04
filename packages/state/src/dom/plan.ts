@@ -90,12 +90,12 @@ const COMMAND_PREFIX = "$command.";
 export function boundPattern(engine: Engine, path: string, list: Pattern | null): Pattern {
   // `$1` is the loop index: a row pattern of the innermost loop answers it (Engine.markupAccessor)
   if (INDEX_PARAM.test(path)) {
-    if (list === null) raise(M.WildcardNoLoop, [path, Number(path.slice(1))]);
+    if (!list) raise(M.WildcardNoLoop, [path, Number(path.slice(1))]);
     path = `${list.path}.*.${path}`;
   }
   const p = engine.pattern(expandPath(path, list));
   // each "*" is the row of the enclosing loop at its level, never a row of another list (F32)
-  const d = list === null ? 0 : list.depth + 1;
+  const d = list ? list.depth + 1 : 0;
   if (p.depth > d) raise(M.WildcardNoLoop, [p.path, p.depth, d]);
   for (let k = 1; k <= p.depth; k++) {
     const loop = k === d ? list! : list!.lists[k]!;
@@ -243,7 +243,7 @@ export function splitMustache(t: Text): { node: Text; expr: string }[] {
   const out: { node: Text; expr: string }[] = [];
   let last = 0;
   MUSTACHE.lastIndex = 0;
-  for (let m = MUSTACHE.exec(s); m !== null; m = MUSTACHE.exec(s)) {
+  for (let m = MUSTACHE.exec(s); m; m = MUSTACHE.exec(s)) {
     // where the match starts (not `m.index`: `index` is a name the build shortens)
     const at = MUSTACHE.lastIndex - m[0].length;
     // (a string is inserted as a text node of t's document)
@@ -269,7 +269,7 @@ export function directive(el: Element): ParsedBinding | null {
   const text = el.getAttribute(bindAttr());
   if (text === null) return null;
   const b = parseBindTextsForElement(text)[0];
-  return b !== undefined && (b.bindingType === "for" || b.bindingType === "if" || b.bindingType === "elseif" || b.bindingType === "else") ? b : null;
+  return b && (b.bindingType === "for" || b.bindingType === "if" || b.bindingType === "elseif" || b.bindingType === "else") ? b : null;
 }
 
 export interface ChainPart {
@@ -280,7 +280,7 @@ export interface ChainPart {
 
 /** The anchor text of a chain's `k`-th template: `if`, then `elseif`, and `else` (no path). */
 export const chainAnchorText = (k: number, part: ChainPart): string =>
-  k === 0 ? config.commentIfPrefix : part.pattern === null ? config.commentElsePrefix : config.commentElseIfPrefix;
+  k === 0 ? config.commentIfPrefix : part.pattern ? config.commentElseIfPrefix : config.commentElsePrefix;
 
 /**
  * Reads an `if` chain starting at `first` (an `if:` template): the `elseif:` / `else:` templates
@@ -294,11 +294,11 @@ export function readChain(engine: Engine, first: Element, list: Pattern | null):
     filters: b.bindingType === "else" ? null : buildFilters(b.outFilters),
   });
   const parts = [part(first, directive(first)!)];
-  for (let c = first.nextSibling; c !== null; c = c.nextSibling) {
+  for (let c = first.nextSibling; c; c = c.nextSibling) {
     if ((c.nodeType === 3 && (c as Text).data.trim() === "") || c.nodeType === 8) continue;
     if (c.nodeType !== 1 || (c as Element).localName !== "template") break;
     const b = directive(c as Element);
-    if (b === null || (b.bindingType !== "elseif" && b.bindingType !== "else")) break;
+    if (!b || (b.bindingType !== "elseif" && b.bindingType !== "else")) break;
     parts.push(part(c as Element, b));
     if (b.bindingType === "else") break;
   }
@@ -334,7 +334,7 @@ export function walkBindings(engine: Engine, children: ChildNode[], list: Patter
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       // (out of the tree: an `elseif:` / `else:` template its chain's anchor replaced)
-      if (child.parentNode === null) continue;
+      if (!child.parentNode) continue;
       if (child.nodeType === 1) {
         const el = child as Element;
         const tag = el.localName;
@@ -355,7 +355,7 @@ export function walkBindings(engine: Engine, children: ChildNode[], list: Patter
         }
         // a template with no structural directive binds like any element (its content stays inert)
         const d = tag === "template" ? directive(el) : null;
-        if (d !== null) {
+        if (d) {
           if (d.bindingType === "for") {
             const p = boundPattern(engine, d.statePathName, list);
             const plan = compilePlan(engine, el as HTMLTemplateElement, p, true);
@@ -386,7 +386,7 @@ export function walkBindings(engine: Engine, children: ChildNode[], list: Patter
         try {
           if (page && into) walk([...el.childNodes]);
         } finally {
-          if (specs !== null) onElement(el, specs);
+          if (specs) onElement(el, specs);
         }
         if (!page && into) walk([...el.childNodes]);
       } else if (child.nodeType === 3 && engine.mustache && (child as Text).data.includes("{{") && !walked.has(child)) {
@@ -475,7 +475,7 @@ export function compilePlan(engine: Engine, template: HTMLTemplateElement, list:
   const d = asRow ? list!.depth + 1 : -1;
   for (const s of specs) {
     const p = s.pattern;
-    if (p !== null && p.depth === d && p.lists[d] === list && isSlotKind(s)) s.slot = lazy.push(s) - 1;
+    if (p && p.depth === d && p.lists[d] === list && isSlotKind(s)) s.slot = lazy.push(s) - 1;
     if (s.kind === K_IF) for (const br of s.branches!) used.add(br.node);
     else used.add(s.node);
   }
@@ -504,7 +504,7 @@ function isSlotKind(s: Spec): boolean {
 const NO_TEXT = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "datalist"]);
 
 function stripInsignificantWhitespace(parent: Node, keep: Set<Node>, strip: boolean): void {
-  for (let n = parent.firstChild; n !== null;) {
+  for (let n = parent.firstChild; n;) {
     const next = n.nextSibling;
     if (n.nodeType === 3) {
       if (strip && !keep.has(n) && (n as Text).data.trim() === "") n.remove();
@@ -519,7 +519,7 @@ function pathOf(root: Node, node: Node): number[] {
   const path: number[] = [];
   for (let n: Node = node; n !== root; n = n.parentNode!) {
     let i = 0;
-    for (let s = n.previousSibling; s !== null; s = s.previousSibling) i++;
+    for (let s = n.previousSibling; s; s = s.previousSibling) i++;
     path.unshift(i);
   }
   return path;

@@ -20,8 +20,8 @@ export class DirtyStrategy implements Strategy {
       g.rootValue = DIRTY;
       return true;
     }
-    const c = row === null ? null : row.cache;
-    if (c === null) return false;
+    const c = row ? row.cache : null;
+    if (!c) return false;
     const v = c[g.slot];
     if (v === UNSET || v === DIRTY) return false;
     c[g.slot] = DIRTY;
@@ -30,14 +30,14 @@ export class DirtyStrategy implements Strategy {
 
   onWrite(engine: Engine, p: Pattern, row: StateRow | null): void {
     // a write through a getter's setter: the written occurrence itself is stale
-    if (p.getter !== null) this.mark(p, row);
+    if (p.getter) this.mark(p, row);
     engine.enqueueBound(p, row);
     engine.walkDependents(p, row, this.mark);
   }
 
   onIndexChange(engine: Engine, row: StateRow): void {
     const watchers = row.list.pattern.indexWatchers;
-    if (watchers === null) return;
+    if (!watchers) return;
     for (const g of watchers) {
       // the row itself (a row getter reading its own index): no closure per moved row
       if (g.depth === row.list.depth) engine.visitGetter(g, row, this.mark);
@@ -54,17 +54,17 @@ export class DirtyStrategy implements Strategy {
 
   readGetter(engine: Engine, g: Pattern, row: StateRow | null): unknown {
     const root = g.depth === 0;
-    if (!root && row === null) return undefined;
+    if (!root && !row) return undefined;
     const c = root ? null : (row!.cache ??= new Array(engine.slotCount).fill(UNSET));
-    let v = c === null ? g.rootValue : c[g.slot];
+    let v = c ? c[g.slot] : g.rootValue;
     // a getter made after the row's cache (a recursive family, a mounted key, a binder's subtree) has
     // no entry yet — nor one whose slot lies before a later getter's written past the end (a hole)
-    if (v !== UNSET && v !== DIRTY && v !== FAILED && (c === null || g.slot in c)) return v;
+    if (v !== UNSET && v !== DIRTY && v !== FAILED && (!c || g.slot in c)) return v;
     v = FAILED;
     try {
-      return (v = engine.evalGetter(g, c === null ? null : row));
+      return (v = engine.evalGetter(g, c ? row : null));
     } finally {
-      if (c === null) g.rootValue = v;
+      if (!c) g.rootValue = v;
       else c[g.slot] = v;
     }
   }
@@ -76,13 +76,13 @@ export class DirtyStrategy implements Strategy {
   dropped(engine: Engine): void {
     // DIRTY says "its readers were reached", and they were dropped: FAILED is reached again
     for (const g of engine.patterns.all()) {
-      if (g.getter === null) continue;
+      if (!g.getter) continue;
       if (g.depth === 0) {
         if (g.rootValue === DIRTY) g.rootValue = FAILED;
       } else {
         engine.forAllRows(g.lists[g.depth]!, (r) => {
           const c = r.cache;
-          if (c !== null && c[g.slot] === DIRTY) c[g.slot] = FAILED;
+          if (c && c[g.slot] === DIRTY) c[g.slot] = FAILED;
         });
       }
     }
