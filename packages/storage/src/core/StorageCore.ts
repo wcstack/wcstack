@@ -41,7 +41,10 @@ export class StorageCore extends EventTarget {
   };
 
   private _target: EventTarget;
-  private _value: any = null;
+  // What the key holds: `undefined` while it holds nothing (5.0 — up to 4.x `null`), `null` once `null` was saved
+  // (cleared), until the next load. `undefined` is "no value", so a binder's first sync keeps its seed
+  // (wc-bindable producer guidance P1; the `initial: "target"` hint the Shell declares).
+  private _value: any = undefined;
   private _loading: boolean = false;
   private _error: any = null;
   private _errorInfo: WcsIoErrorInfo | null = null;
@@ -237,7 +240,8 @@ export class StorageCore extends EventTarget {
       const raw = storage.getItem(this._key);
 
       if (raw === null) {
-        this._setValue(null);
+        // a key that is not stored: no value (5.0; up to 4.x null, which a binder's first sync wrote over its seed)
+        this._setValue(undefined);
       } else {
         try {
           this._setValue(JSON.parse(raw));
@@ -272,11 +276,9 @@ export class StorageCore extends EventTarget {
 
       if (value === null || value === undefined) {
         storage.removeItem(this._key);
-        // Normalize the removed value to null (matching remove() and load() of a
-        // missing key) so saving `undefined` does not leave the getter returning
-        // `undefined`. README's serialization table documents null/undefined as
-        // "null" on read-back.
-        this._setValue(null);
+        // The key holds nothing now. Saving `null` (clearing) keeps `null` as the value, as written; saving
+        // `undefined` leaves no value, as a load of the key would (5.0 — up to 4.x both read back null).
+        this._setValue(value);
       } else if (typeof value === "string") {
         storage.setItem(this._key, value);
         this._setValue(value);
@@ -348,7 +350,8 @@ export class StorageCore extends EventTarget {
     try {
       const storage = this._getStorage();
       storage.removeItem(this._key);
-      this._setValue(null);
+      // (no value, as a load of the key would read — 5.0; up to 4.x null)
+      this._setValue(undefined);
       this._setLoading(false);
     } catch (e: any) {
       this._setError(this._toStorageError("remove", e), this._errName(e));
@@ -379,7 +382,8 @@ export class StorageCore extends EventTarget {
       this._setError(null);
 
       if (e.newValue === null) {
-        this._setValue(null);
+        // removed in another tab: no value (5.0; up to 4.x null)
+        this._setValue(undefined);
       } else {
         try {
           this._setValue(JSON.parse(e.newValue));

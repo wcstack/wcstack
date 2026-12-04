@@ -27,7 +27,9 @@ export class WcsWebSocket extends HTMLElement {
       { name: "binaryType", attribute: "binary-type" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
       { name: "send" },
     ],
     commands: [

@@ -184,9 +184,16 @@ describe('validateIoNodes: spread-no-bindable', () => {
   });
 });
 
+/**
+ * The three traps below are 4.x behavior: 5.0 holds a trigger and <wcs-storage>'s value at the first sync, and a key
+ * that is not stored reads undefined. They are reported on a page that pins a release below 5 (pinnedRelease.ts).
+ */
+const PIN4 = '<script type="module" src="https://esm.run/@wcstack/state@4.34.0/auto"></script>';
+const OLD = (body: string) => PIN4 + STATE(body);
+
 describe('validateIoNodes: trigger-seeded-truthy', () => {
   it('trigger バインド先が true シードなら警告する', () => {
-    const html = STATE(`  reload: true,`) +
+    const html = OLD(`  reload: true,`) +
       `<wcs-fetch data-wcs="trigger: reload"></wcs-fetch>`;
     const diags = validateIoNodes(html);
     expect(diags).toHaveLength(1);
@@ -195,14 +202,14 @@ describe('validateIoNodes: trigger-seeded-truthy', () => {
   });
 
   it('false シードなら警告しない', () => {
-    const html = STATE(`  reload: false,`) +
+    const html = OLD(`  reload: false,`) +
       `<wcs-fetch data-wcs="trigger: reload"></wcs-fetch>`;
     expect(validateIoNodes(html)).toHaveLength(0);
   });
 
   it('trigger 入力を持たないタグでは発火しない', () => {
     // wcs-broadcast に trigger は無い → tag-member-unknown 側で検出される
-    const html = STATE(`  go: true,`) +
+    const html = OLD(`  go: true,`) +
       `<wcs-broadcast data-wcs="trigger: go"></wcs-broadcast>`;
     const diags = validateIoNodes(html);
     expect(diags).toHaveLength(1);
@@ -212,7 +219,7 @@ describe('validateIoNodes: trigger-seeded-truthy', () => {
 
 describe('validateIoNodes: storage-seed-clobber', () => {
   it("value バインド先が '' シードなら警告する", () => {
-    const html = STATE(`  username: '',`) +
+    const html = OLD(`  username: '',`) +
       `<wcs-storage key="username" data-wcs="value: username"></wcs-storage>`;
     const diags = validateIoNodes(html);
     expect(diags).toHaveLength(1);
@@ -223,10 +230,10 @@ describe('validateIoNodes: storage-seed-clobber', () => {
   });
 
   it('データが消えるので error（skill の完了条件 --errors-only でも止まる）', () => {
-    const html = STATE(`  username: null,`) +
+    const html = OLD(`  username: null,`) +
       `<wcs-storage key="username" data-wcs="value: username"></wcs-storage>`;
     expect(validateIoNodes(html)[0].severity).toBe('error');
-    const pair = STATE(`  cart: [],
+    const pair = OLD(`  cart: [],
   get savedCart() { return this.cart; },
   set savedCart(lines) { this.cart = lines; },`) + `<wcs-storage key="cart" data-wcs="value: savedCart"></wcs-storage>`;
     expect(validateIoNodes(pair)[0].severity).toBe('error');
@@ -234,7 +241,7 @@ describe('validateIoNodes: storage-seed-clobber', () => {
 
   it('中身のあるリテラル（オブジェクト・文字列・数・真偽）のシードも保存値を上書きするので報告する（docs/seam-apps.md、router-auth）', () => {
     for (const seed of ['{ token: "", user: { name: "", email: "" } }', '"guest"', '0', 'false', '["a"]']) {
-      const html = STATE(`  session: ${seed},`) +
+      const html = OLD(`  session: ${seed},`) +
         `<wcs-storage key="session" data-wcs="value: session"></wcs-storage>`;
       const diags = validateIoNodes(html);
       expect(diags.map(d => d.code)).toEqual([WcsDiagnosticCode.StorageSeedClobber]);
@@ -245,7 +252,7 @@ describe('validateIoNodes: storage-seed-clobber', () => {
 
   it('式・識別子の初期値は判断しない（報告しない）', () => {
     for (const seed of ['loadDefaults()', 'DEFAULT_SESSION']) {
-      const html = STATE(`  session: ${seed},`) +
+      const html = OLD(`  session: ${seed},`) +
         `<wcs-storage key="session" data-wcs="value: session"></wcs-storage>`;
       expect(validateIoNodes(html)).toHaveLength(0);
     }
@@ -253,7 +260,7 @@ describe('validateIoNodes: storage-seed-clobber', () => {
 
   it('null / [] / {} シードも警告する', () => {
     for (const seed of ['null', '[]', '{}']) {
-      const html = STATE(`  saved: ${seed},`) +
+      const html = OLD(`  saved: ${seed},`) +
         `<wcs-storage key="k" data-wcs="value: saved"></wcs-storage>`;
       const diags = validateIoNodes(html);
       expect(diags.map(d => d.code)).toContain(WcsDiagnosticCode.StorageSeedClobber);
@@ -262,12 +269,12 @@ describe('validateIoNodes: storage-seed-clobber', () => {
 
   it('`#init=element` / `#init=auto` 修飾子付きは load-before-bind の解なので警告しない', () => {
     for (const mod of ['#init=element', '#init=auto']) {
-      const html = STATE(`  username: null,`) +
+      const html = OLD(`  username: null,`) +
         `<wcs-storage key="username" data-wcs="value${mod}: username"></wcs-storage>`;
       expect(validateIoNodes(html)).toHaveLength(0);
     }
     // `''` のシードは上書きされないが、#init=element の引き込みで null になる（storage-init-seed の担当）
-    const html = STATE(`  username: '',`) +
+    const html = OLD(`  username: '',`) +
       `<wcs-storage key="username" data-wcs="value#init=element: username"></wcs-storage>`;
     expect(validateIoNodes(html).map(d => d.code)).not.toContain(WcsDiagnosticCode.StorageSeedClobber);
   });
@@ -278,11 +285,11 @@ describe('validateIoNodes: storage-seed-clobber', () => {
   });
 
   it('undefined シード・manual 付きは警告しない', () => {
-    const seeded = STATE(`  username: undefined,`) +
+    const seeded = OLD(`  username: undefined,`) +
       `<wcs-storage key="username" data-wcs="value: username"></wcs-storage>`;
     expect(validateIoNodes(seeded)).toHaveLength(0);
 
-    const manual = STATE(`  username: '',`) +
+    const manual = OLD(`  username: '',`) +
       `<wcs-storage key="username" manual data-wcs="value: username"></wcs-storage>`;
     expect(validateIoNodes(manual)).toHaveLength(0);
   });
@@ -290,7 +297,7 @@ describe('validateIoNodes: storage-seed-clobber', () => {
 
 describe('validateIoNodes: storage-init-seed', () => {
   it('#init=element のバインド先が [] シードなら警告する（初回は null が入る）', () => {
-    const html = STATE(`  cart: [],`) +
+    const html = OLD(`  cart: [],`) +
       `<wcs-storage key="cart" data-wcs="value#init=element: cart"></wcs-storage>`;
     const diags = validateIoNodes(html);
     expect(diags).toHaveLength(1);
@@ -302,7 +309,7 @@ describe('validateIoNodes: storage-init-seed', () => {
 
   it("文字列・数値・真偽・オブジェクトのリテラルも警告する", () => {
     for (const seed of ["''", '"light"', '0', 'false', '{ theme: "dark" }']) {
-      const html = STATE(`  saved: ${seed},`) +
+      const html = OLD(`  saved: ${seed},`) +
         `<wcs-storage key="k" data-wcs="value#init=element: saved"></wcs-storage>`;
       expect(validateIoNodes(html).map(d => d.code)).toEqual([WcsDiagnosticCode.StorageInitSeed]);
     }
@@ -310,14 +317,14 @@ describe('validateIoNodes: storage-init-seed', () => {
 
   it('null / undefined のシードと、リテラルでない初期値は警告しない', () => {
     for (const seed of ['null', 'undefined', 'loadDefaults()']) {
-      const html = STATE(`  saved: ${seed},`) +
+      const html = OLD(`  saved: ${seed},`) +
         `<wcs-storage key="k" data-wcs="value#init=element: saved"></wcs-storage>`;
       expect(validateIoNodes(html)).toHaveLength(0);
     }
   });
 
   it('アクセサペア（getter）に束ねた形は警告しない — setter が null を捨てられる', () => {
-    const html = STATE(`  cart: [],
+    const html = OLD(`  cart: [],
   get savedCart() { return this.$getAll("cart.*.saved", []); },
   set savedCart(lines) { if (Array.isArray(lines)) this.cart = lines; },`) +
       `<wcs-storage key="cart" data-wcs="value#init=element: savedCart"></wcs-storage>`;
@@ -325,7 +332,7 @@ describe('validateIoNodes: storage-init-seed', () => {
   });
 
   it('#init=element でない束縛は対象外（storage-seed-clobber の担当）', () => {
-    const html = STATE(`  cart: [],`) +
+    const html = OLD(`  cart: [],`) +
       `<wcs-storage key="cart" data-wcs="value#init=auto: cart"></wcs-storage>`;
     expect(validateIoNodes(html)).toHaveLength(0);
   });
@@ -337,7 +344,7 @@ describe('validateIoNodes: storage-seed-clobber — アクセサペア', () => {
   set savedCart(lines) { if (Array.isArray(lines)) this.cart = lines; },`;
 
   it('#init=element なしでアクセサペアに束ねると警告する（再読み込みで保存値が消える）', () => {
-    const html = STATE(PAIR) + `<wcs-storage key="cart" data-wcs="value: savedCart"></wcs-storage>`;
+    const html = OLD(PAIR) + `<wcs-storage key="cart" data-wcs="value: savedCart"></wcs-storage>`;
     const diags = validateIoNodes(html);
     expect(diags).toHaveLength(1);
     expect(diags[0].code).toBe(WcsDiagnosticCode.StorageSeedClobber);
@@ -347,13 +354,13 @@ describe('validateIoNodes: storage-seed-clobber — アクセサペア', () => {
 
   it('#init=element / #init=auto・manual なら警告しない', () => {
     for (const binding of ['value#init=element: savedCart', 'value#init=auto: savedCart']) {
-      expect(validateIoNodes(STATE(PAIR) + `<wcs-storage key="cart" data-wcs="${binding}"></wcs-storage>`)).toHaveLength(0);
+      expect(validateIoNodes(OLD(PAIR) + `<wcs-storage key="cart" data-wcs="${binding}"></wcs-storage>`)).toHaveLength(0);
     }
-    expect(validateIoNodes(STATE(PAIR) + `<wcs-storage key="cart" manual data-wcs="value: savedCart"></wcs-storage>`)).toHaveLength(0);
+    expect(validateIoNodes(OLD(PAIR) + `<wcs-storage key="cart" manual data-wcs="value: savedCart"></wcs-storage>`)).toHaveLength(0);
   });
 
   it('setter の無い getter（保存専用の設計がありうる）は警告しない', () => {
-    const html = STATE(`  cart: [],
+    const html = OLD(`  cart: [],
   get savedCart() { return this.$getAll("cart.*.saved", []); },`) +
       `<wcs-storage key="cart" data-wcs="value: savedCart"></wcs-storage>`;
     expect(validateIoNodes(html)).toHaveLength(0);
@@ -361,6 +368,39 @@ describe('validateIoNodes: storage-seed-clobber — アクセサペア', () => {
 });
 
 // 5.0's state refuses it (state's dom/wc.ts `members`, #55 — state's handle-outputs.test.ts): a warning up to 4.34
+describe('validateIoNodes: 4.x の罠の 3 つ（trigger の true・storage の種）は、5 より前に固定したページだけ', () => {
+  const cases: [string, string, WcsDiagnosticCode][] = [
+    ['trigger', STATE('  reload: true,') + '<wcs-fetch data-wcs="trigger: reload"></wcs-fetch>', WcsDiagnosticCode.TriggerSeededTruthy],
+    ['storage の種', STATE("  username: '',") + '<wcs-storage storage-key="username" data-wcs="value: username"></wcs-storage>', WcsDiagnosticCode.StorageSeedClobber],
+    ['#init=element の種', STATE('  cart: [],') + '<wcs-storage storage-key="cart" data-wcs="value#init=element: cart"></wcs-storage>', WcsDiagnosticCode.StorageInitSeed],
+  ];
+
+  it('版を固定しないページ（最新 = 5.0）・5 以上に固定したページでは言わない', () => {
+    for (const [label, html] of cases) {
+      expect(validateIoNodes(html), label).toEqual([]);
+      expect(validateIoNodes('<script type="module" src="https://esm.run/@wcstack/state@5.0.0/auto"></script>' + html), label).toEqual([]);
+    }
+  });
+
+  it('state・要素のパッケージ・wcstack の束のどれかを 4 に固定したページでは言う', () => {
+    const pins = {
+      state: '<script type="module" src="https://esm.run/@wcstack/state@4.34.0/auto"></script>',
+      bundle: '<script type="module" src="https://esm.run/wcstack@4/auto"></script>',
+      fetch: '<script type="module" src="https://esm.run/@wcstack/fetch@4.34.0/auto"></script>',
+      storage: '<script type="module" src="https://esm.run/@wcstack/storage@4.2.0/auto"></script>',
+    };
+    for (const [label, html, code] of cases) {
+      for (const pin of [pins.state, pins.bundle]) expect(validateIoNodes(pin + html).map((d) => d.code), label).toEqual([code]);
+    }
+    expect(validateIoNodes(pins.fetch + cases[0][1]).map((d) => d.code)).toEqual([WcsDiagnosticCode.TriggerSeededTruthy]);
+    expect(validateIoNodes(pins.storage + cases[1][1]).map((d) => d.code)).toEqual([WcsDiagnosticCode.StorageSeedClobber]);
+    // another package's pin is not this element's
+    expect(validateIoNodes(pins.storage + cases[0][1])).toEqual([]);
+    // a pin in a comment is not a pin
+    expect(validateIoNodes(`<!-- ${pins.state} -->` + cases[0][1])).toEqual([]);
+  });
+});
+
 describe('validateIoNodes: handle-bound-as-value（state-field-report。5.0 では error）', () => {
   const handles = (html: string) => validateIoNodes(html).filter(d => d.code === WcsDiagnosticCode.HandleBoundAsValue);
 

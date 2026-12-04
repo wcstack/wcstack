@@ -350,14 +350,14 @@ describe("Storage", () => {
     el.setAttribute("manual", "");
     document.body.appendChild(el);
 
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
   });
 
   it("key未設定時はconnectedCallbackで自動読み込みされない", () => {
     const el = document.createElement("wcs-storage") as Storage;
     document.body.appendChild(el);
 
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
   });
 
   it("接続後にkey属性が変更されると自動読み込みされる", () => {
@@ -365,7 +365,7 @@ describe("Storage", () => {
 
     const el = document.createElement("wcs-storage") as Storage;
     document.body.appendChild(el);
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
 
     el.setAttribute("storage-key", "changed-key");
     expect(el.value).toEqual({ changed: true });
@@ -392,7 +392,7 @@ describe("Storage", () => {
     document.body.appendChild(el);
 
     el.setAttribute("storage-key", "manual-change-key");
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
   });
 
   it("未接続時のkey変更では自動読み込みされない", () => {
@@ -401,7 +401,7 @@ describe("Storage", () => {
     const el = document.createElement("wcs-storage") as Storage;
     el.setAttribute("storage-key", "not-connected-key");
     // DOM未接続
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
   });
 
   it("load()でストレージから読み込みできる", () => {
@@ -442,7 +442,7 @@ describe("Storage", () => {
 
     el.remove();
     expect(localStorage.getItem("remove-key")).toBeNull();
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
   });
 
   it("sessionStorageを使用できる", () => {
@@ -708,7 +708,7 @@ describe("Storage", () => {
       storageArea: localStorage,
     });
     globalThis.dispatchEvent(oldEvent);
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
 
     // 新 key の storage イベントは反映される
     const newEvent = new StorageEvent("storage", {

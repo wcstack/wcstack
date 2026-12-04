@@ -2,7 +2,7 @@
  * Wiring to custom elements that declare the wc-bindable protocol:
  *   static wcBindable = { protocol: "wc-bindable", version: 1,
  *     properties: [{ name, event, getter?, semantics? }],   // element → state
- *     inputs:     [{ name, attribute? }],                    // state → element
+ *     inputs:     [{ name, attribute?, initial? }],          // state → element
  *     commands:   [{ name, async? }] }                       // state invokes
  * Property bindings take their direction and initial authority from the declaration;
  * `command.<m>:` subscribes a method to a command token; `eventToken.<p>:` fires an event
@@ -35,6 +35,11 @@ export interface Bindable {
    * resource is not a value, `eventToken.<output>:` receives one), then the inputs (a handle that is one too is a member).
    */
   members: Set<string>;
+  /**
+   * The two-way members whose element holds the value when a binding is made: their input declares
+   * `initial: "target"` (proposed upstream as wc-bindable-protocol#67).
+   */
+  held: Set<string>;
 }
 
 const bindableByClass = new WeakMap<CustomElementConstructor, Bindable | null>();
@@ -45,7 +50,7 @@ export function readBindable(cls: CustomElementConstructor): Bindable | null {
   const decl = (cls as any).wcBindable;
   let out: Bindable | null = null;
   if (decl !== null && typeof decl === "object" && decl.protocol === "wc-bindable" && Number.isInteger(decl.version) && decl.version >= 1) {
-    out = { properties: new Map(), inputs: new Set(), commands: new Set(), members: new Set() };
+    out = { properties: new Map(), inputs: new Set(), commands: new Set(), members: new Set(), held: new Set() };
     for (const p of decl.properties ?? []) {
       out.properties.set(p.name, { event: p.event, getter: typeof p.getter === "function" ? p.getter : null, occurrence: p.semantics === "event" });
       if (p.semantics !== "handle") out.members.add(p.name);
@@ -53,6 +58,7 @@ export function readBindable(cls: CustomElementConstructor): Bindable | null {
     for (const i of decl.inputs ?? []) {
       out.inputs.add(i.name);
       out.members.add(i.name);
+      if (i.initial === "target") out.held.add(i.name);
     }
     for (const c of decl.commands ?? []) if (c !== null && typeof c === "object" && typeof c.name === "string") out.commands.add(c.name);
   }
@@ -147,18 +153,24 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
       engine.write(b.pattern, b.row, v, out.occurrence, true);
     });
   }
-  // initial authority: output-only members seed state from the element, others the other way
-  const authority = init ?? (outputOnly ? "element" : "state");
+  // initial authority: output-only members seed state from the element, others the other way — but (5.0) a two-way
+  // member whose input declares `initial: "target"` is held by the element: `<wcs-storage>`'s loaded value, a trigger's
+  // false (the proposal of wc-bindable-protocol#67). `#init=` still decides for one binding
+  const authority = init ?? (outputOnly ? "element" : out && bd.held.has(name) ? "held" : "state");
   if (authority === "state") {
     if (!outputOnly) engine.applyBinding(b);
-  } else if (authority === "element" || authority === "auto") {
+  } else if (authority !== "none") {
     const seed = (): void => {
       if (owner && !owner.alive) return;
-      if (authority === "auto" && engine.readUntracked(b.pattern, b.row) !== undefined) {
+      const snapshot = (el as any)[name];
+      // `#init=auto`: the state, when its path has a value. Otherwise the state when the element has no value (5.0: `undefined`
+      // seeds nothing — `value#init=element` over a key not stored keeps the seed and saves it; up to 4.x the undefined replaced
+      // it), and for a held member also when code has written the path since the state loaded (not the seed any more:
+      // engine.wrote). An output-only member then keeps what its path holds
+      if (authority === "auto" ? engine.readUntracked(b.pattern, b.row) !== undefined : snapshot === undefined || authority === "held" && engine.wrote.has(b.pattern)) {
         if (!outputOnly) engine.applyBinding(b);
         return;
       }
-      const snapshot = (el as any)[name];
       if (!b.filters) b.value = snapshot; // seeded from the element: nothing to write back
       engine.write(b.pattern, b.row, snapshot, false, true);
     };

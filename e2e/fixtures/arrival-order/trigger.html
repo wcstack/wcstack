@@ -4,9 +4,11 @@
   <meta charset="UTF-8">
   <link rel="icon" href="data:,">
   <title>fixture: arrival order — a trigger written before its url</title>
-  <!-- A known trap of 4.x, kept: `trigger:` is written before `url:` in one data-wcs, and the trigger is already
-       true when the page is bound (the catalogue's trigger-before-inputs). Since 5.0 the inputs are applied first, and
-       every order sends the request.
+  <!-- A known trap of 4.x, kept: `trigger:` is written before `url:` in one data-wcs (the catalogue's
+       trigger-before-inputs). Since 5.0 the inputs are applied first, and every order sends the request. The run is
+       asked for in $connectedCallback: since 5.0 a trigger that starts true is not run (the element holds it at the
+       first sync — trigger-seeded-truthy), but one the state writes after it loaded is, also when <wcs-fetch>'s package
+       arrives after that.
        e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
        allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
   <!-- scripts -->

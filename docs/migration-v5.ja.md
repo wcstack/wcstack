@@ -60,28 +60,26 @@
 ## 最初の同期は保存値が勝つ
 
 - **4.x**: 双方向のメンバの最初の同期は、束縛が `#init=element` と言わないかぎり state が勝つ。`<wcs-storage>` は、ページが束ねられる時点で保存値を読み込み済み。そこへ state がパスの初期値を書き、要素がそれを保存値の上に保存する — 読み込みのたびに。lint が報告する（`wcs/storage-seed-clobber`、error）。
-- **5.0**: `<wcs-storage>` の `value` の最初の同期は、要素が勝つ。state に勝たせたい束縛は `#init=state` と書く。
-- **未確定**: 要素がこれを宣言する方法は、wc-bindable プロトコルへの提案（[spec-proposal-initial-authority-and-command-conditions.md](./spec-proposal-initial-authority-and-command-conditions.md)）。`<wcs-storage>` で何が変わるかは決まっている。
-- **知らせ**: 要素がパスの初期値と違う保存値を持っていたとき、`[wcs/v5-migration]` — ページを束ねるとき。パッケージがその後に読み込まれる要素については、要素が定義されたとき（state の束縛は定義を待つので、まだ何も書かれていない）。
+- **5.0**: `<wcs-storage>` の `value` の最初の同期は、要素が勝つ。要素が入力に `initial: "target"` を宣言し、state がそれを読む —— wc-bindable のプロトコルに提案したヒント（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)。[spec-proposal-initial-authority-and-command-conditions.md](./spec-proposal-initial-authority-and-command-conditions.md)）で、自作の要素も宣言できる。state に勝たせたい束縛は `#init=state` と書く。lint の `wcs/storage-seed-clobber` は、state か `@wcstack/storage` を 4.x に固定したページにだけ言う。
+- **知らせ**（4.34）: 要素がパスの初期値と違う保存値を持っていたとき、`[wcs/v5-migration]` — ページを束ねるとき。パッケージがその後に読み込まれる要素については、要素が定義されたとき（state の束縛は定義を待つので、まだ何も書かれていない）。
 - **どちらでも動く形**: `value#init=element: <パス>`。パスは `null` で始める。
 
 <a id="storage-missing-key"></a>
 ## 保存の無いキーは種を残す
 
 - **4.x**: `value#init=element` では、保存の無いキーは `null` を読み、最初の同期がその `null` をパスの初期値の上に置く: `cart: []` は `null` になり、`for: cart` は何も描かず、`this.cart.length` を読むコードは throw する。lint が報告する（`wcs/storage-init-seed`、warning）。
-- **5.0**: 保存の無いキーは `undefined` を読み、種はそのまま残る。
-- **知らせ**: 最初の同期が、`null` でない種の上に `null` を書いたとき、`[wcs/v5-migration]`。getter と setter の対のパス — いくつかの欄を 1 つの値として保存する、storage の README の書き方 — には言わない: `null` をどうするかは setter が決める。取り合わない setter（`if (v) { … }`）は、`null` が届かない 5.0 でも同じに動く。`null` で何かをする setter は見直す。
+- **5.0**: 保存の無いキーは `undefined` を読み、種はそのまま残る。そのあと最初の同期が種を要素に書き、要素はそれを保存する（4.x の既定と同じ）。`remove()` と、ほかのタブでの削除も `undefined` を読む。書いた `null` は、次に読み込むまで `null` のまま。lint の `wcs/storage-init-seed` は、4.x に固定したページにだけ言う。
+- **知らせ**（4.34）: 最初の同期が、`null` でない種の上に `null` を書いたとき、`[wcs/v5-migration]`。getter と setter の対のパス — いくつかの欄を 1 つの値として保存する、storage の README の書き方 — には言わない: `null` をどうするかは setter が決める。取り合わない setter（`if (v) { … }`）は、`null` が届かない 5.0 でも同じに動く。`null` で何かをする setter は見直す。
 - **どちらでも動く形**: パスを `null` で始め、読む所で既定値を補う（`this.cart ?? []`）。
 
 <a id="trigger-first-sync"></a>
 ## `trigger` の最初の同期は要素が勝つ
 
 - **4.x**: 束ねた時点で真のスロットに束ねた `trigger:` は、最初の同期で書かれる: `<wcs-fetch>` は `manual` でも読み込みで要求を送り、`<wcs-storage manual>` は持っている値を保存する。lint が報告する（`wcs/trigger-seeded-truthy`、warning）。
-- **5.0**: `trigger` の最初の同期は要素が勝つ。何も走らず、スロットは `false` になる。
-- **未確定**: 上と同じ提案。
-- **影響を受けるページ**: 読み込みで走らせるために、わざとスロットを `true` で始めるページ。
-- **知らせ**: そのスロットが真のままページを束ねたとき、`[wcs/v5-migration]`。
-- **どちらでも動く形**: スロットを `false` で始め、走らせたい所で `true` を書く（`$connectedCallback`、ハンドラ）。
+- **5.0**: `trigger` の最初の同期は要素が勝つ。何も走らず、スロットは `false` になる。`trigger` を持つ wcstack の要素は、どれも上と同じヒント `initial: "target"` を宣言する。lint の `wcs/trigger-seeded-truthy` は、state かその要素のパッケージを 4.x に固定したページにだけ言う。
+- **影響を受けるページ**: 読み込みで走らせるために、わざとスロットを `true` で始めるページ —— オブジェクトに `trigger: true` を入れて作る行も（ファイルごとの `<wcs-upload>` を、行を作るときに始める形）: 5.0 では始まらない。
+- **知らせ**（4.34）: そのスロットが真のままページを束ねたとき、`[wcs/v5-migration]`。
+- **どちらでも動く形**: スロットを `false` で始め、走らせたい所で `true` を書く（`$connectedCallback`、ハンドラ）。5.0 では、state が読み込まれた後に書いたパスは種ではないので、要素のパッケージがその後に届いても、実行は消えない。行は `trigger: false` で作り、新しい行の `trigger` を後から書く（`this["uploads.3.trigger"] = true`）。
 
 <a id="submit-default"></a>
 ## `onsubmit:` は送信を止める

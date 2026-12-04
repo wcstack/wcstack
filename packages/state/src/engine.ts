@@ -220,6 +220,13 @@ export class Engine implements ReconcileHooks {
   private fedBack = false;
   private codeWrote = false;
   /**
+   * 5.0: the patterns code has written since the state was loaded — not its seed any more. A two-way member the element holds
+   * at the first sync (`initial: "target"`, dom/wc.ts) takes the state's value on such a path: the page asked for it (a
+   * trigger written true in `$connectedCallback` before the element's package arrived) and must not lose it to the
+   * element's `false`.
+   */
+  wrote = new Set<Pattern>();
+  /**
    * Inside `$renderedCallback` (until an async one settles) or a `$watch` handler: its writes are
    * reactions, fed back like an element's (MAX_RENDER_CHAIN).
    */
@@ -854,6 +861,7 @@ export class Engine implements ReconcileHooks {
     this.refuseWrite(p.path);
     if (element || this.feeding > 0) this.fedBack = true;
     else this.codeWrote = true;
+    if (!element) this.wrote.add(p);
     if (hooks.beforeWrite?.(this, p, row, value, element)) return;
     // a setter's write is not a data write: the add-ons hear of it without old and new values
     if (p.setter) {

@@ -18,6 +18,10 @@
  * - StorageInitSeed: `value#init=element` のバインド先スロットの null 以外のリテラルシード
  *   （空のキーは null を読むので、初回の引き込みでシードが null に置き換わる）
  *
+ * この 3 つは 4.x の振る舞い。5.0 は、入力の `initial: "target"` で最初の同期を要素に持たせ（`<wcs-storage>` の
+ * `value`、`trigger`）、保存の無いキーは undefined を読むので、どれも起きない（docs/migration-v5.md#storage-first-sync
+ * ほか）。言うのは、state か、その要素のパッケージか、`wcstack` の束を 5 より前の major に固定したページだけ。
+ *
  * pure(DOM / vscode 非依存)。bindingValidator と同一のバインディングパーサを共有する。
  */
 
@@ -31,6 +35,7 @@ import { getWcsManifest } from './wcsManifest.js';
 import { suggestion } from './suggestion.js';
 import { collectPageElementContracts, mayDefineElements } from './pageElements.js';
 import { findStartTagRegions } from '../language/htmlParse.js';
+import { pinsBelow5 } from './pinnedRelease.js';
 
 /** What a binding is checked against: a built-in tag's catalog entry, or a page element's `static wcBindable`. */
 interface MemberContract {
@@ -39,6 +44,8 @@ interface MemberContract {
   readonly commands: readonly string[];
   /** `semantics: "handle"` の出力（無ければ省く）。 */
   readonly handles?: readonly string[];
+  /** The package of a built-in tag (packages/<name>). */
+  readonly package?: string;
 }
 
 /**
@@ -101,6 +108,14 @@ export function validateIoNodes(
   let statePaths: PathCandidate[] | null = null;
   const getPaths = (): PathCandidate[] =>
     (statePaths ??= getStatePathsFromHtml(html, stateTagName, fileReader));
+  // the 4.x traps (a trigger seeded true, the storage seeds) are reported on a page that pins the state, or the element's
+  // package, to a major below 5 — 5.0 has none of them
+  const pins = new Map<string, boolean>();
+  const runs4x = (pkg: string): boolean => {
+    let older = pins.get(pkg);
+    if (older === undefined) pins.set(pkg, (older = pinsBelow5(html, ['state', pkg])));
+    return older;
+  };
 
   for (const occ of occurrences) {
     const contract = BUILTIN_TAGS[occ.tagName];
@@ -137,7 +152,7 @@ export function validateIoNodes(
 
     const hasManual = hasBooleanAttribute(occ.attrsText, 'manual');
 
-    checkBindings(occ.tagName, contract, bindAttr.value, valueStart, hasManual, getPaths, diagnostics, msgs);
+    checkBindings(occ.tagName, contract, bindAttr.value, valueStart, hasManual, getPaths, runs4x, diagnostics, msgs);
   }
 
   // The custom elements the page defines itself: checked against their `static wcBindable` as the runtime does
@@ -151,7 +166,7 @@ export function validateIoNodes(
       if (contract === undefined) continue;
       if (contract.properties.length === 0 && contract.commands.length === 0 && Object.keys(contract.inputs).length === 0) continue;
       const bindAttr = extractAttributeValue(occ.attrsText, bindAttribute)!;
-      checkBindings(occ.tagName, contract, bindAttr.value, occ.attrsStart + bindAttr.valueOffsetInAttrs, false, getPaths, diagnostics, msgs);
+      checkBindings(occ.tagName, contract, bindAttr.value, occ.attrsStart + bindAttr.valueOffsetInAttrs, false, getPaths, runs4x, diagnostics, msgs);
     }
   }
 
@@ -166,6 +181,7 @@ function checkBindings(
   valueStart: number,
   hasManual: boolean,
   getPaths: () => PathCandidate[],
+  runs4x: (pkg: string) => boolean,
   diagnostics: WcsDiagnostic[],
   msgs: WcsMessageCatalog,
 ): void {
@@ -181,7 +197,7 @@ function checkBindings(
     const start = propIndex === -1 ? exprStart : exprStart + propIndex;
     const end = propIndex === -1 ? exprStart + expr.length : start + property.length;
 
-    validateBindingAgainstContract(tagName, contract, parsed, property, start, end, hasManual, getPaths, diagnostics, msgs);
+    validateBindingAgainstContract(tagName, contract, parsed, property, start, end, hasManual, getPaths, runs4x, diagnostics, msgs);
   }
 }
 
@@ -195,6 +211,7 @@ function validateBindingAgainstContract(
   end: number,
   hasManual: boolean,
   getPaths: () => PathCandidate[],
+  runs4x: (pkg: string) => boolean,
   diagnostics: WcsDiagnostic[],
   msgs: WcsMessageCatalog,
 ): void {
@@ -287,8 +304,9 @@ function validateBindingAgainstContract(
     return;
   }
 
-  // trigger の true シード: エッジ検出なし・manual バイパスのためバインド時に即発火する。
-  if (tagName.startsWith('wcs-') && property === 'trigger' && 'trigger' in contract.inputs && parsed.path) {
+  // trigger の true シード: エッジ検出なし・manual バイパスのためバインド時に即発火する（4.x。5.0 は要素が勝つ）。
+  if (tagName.startsWith('wcs-') && property === 'trigger' && 'trigger' in contract.inputs && parsed.path
+    && runs4x(contract.package ?? "")) {
     const cand = findDataSlot(getPaths(), parsed.path);
     if (cand?.rawInitial === 'true') {
       diagnostics.push({
@@ -305,7 +323,7 @@ function validateBindingAgainstContract(
   // router-auth）。undefined のシード（4.x で `enableDirectionalInitialSync` を切ったページの形）と、式・
   // 識別子（判断しない）は対象外。`#init=element` / `#init=auto` は load-before-bind の宣言的な解なので対象外。
   if (tagName === 'wcs-storage' && property === 'value' && !hasManual && parsed.path
-    && !/(?:^|,)init=(?:element|auto)\b/.test(modifiers)) {
+    && !/(?:^|,)init=(?:element|auto)\b/.test(modifiers) && runs4x('storage')) {
     const paths = getPaths();
     const cand = findDataSlot(paths, parsed.path);
     if (cand?.rawInitial !== undefined && (cand.rawInitial.trim() === 'null' || isNonNullLiteralSeed(cand.rawInitial))) {
@@ -332,7 +350,7 @@ function validateBindingAgainstContract(
   // §5 の「シードは要素の本当の初期値（null）で」の静的な形。アクセサペア（getter）は
   // データスロットではないので対象外 — setter が null を捨てられる。
   if (tagName === 'wcs-storage' && property === 'value' && parsed.path
-    && /(?:^|,)init=element\b/.test(modifiers)) {
+    && /(?:^|,)init=element\b/.test(modifiers) && runs4x('storage')) {
     const cand = findDataSlot(getPaths(), parsed.path);
     if (cand?.rawInitial !== undefined && isNonNullLiteralSeed(cand.rawInitial)) {
       diagnostics.push({

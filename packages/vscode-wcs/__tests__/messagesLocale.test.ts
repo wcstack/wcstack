@@ -9,7 +9,8 @@ import { resolveLocale } from '../src/core/messages.js';
 import { parseArgs, resolveCliLocale } from '../src/cli.js';
 import { WcsDiagnosticCode } from '../src/core/diagnostics.js';
 
-const BROKEN = `<wcs-state><script type="module">
+// (pinned to 4.x: the trigger seeded true is reported on such a page only — 5.0 holds a trigger at the first sync)
+const BROKEN = `<script type="module" src="https://esm.run/@wcstack/state@4.34.0/auto"></script><wcs-state><script type="module">
 export default {
   reload: true,
   items: [],

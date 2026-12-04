@@ -162,17 +162,20 @@ export default {
       state[`outbox.${i}.error`] = "";
       if (!clips.length) { state.reportSent(i); return; }
       state[`outbox.${i}.phase`] = "uploading";
-      // one <wcs-upload> per clip, created only now that the id exists (trigger: true in the literal,
-      // and `trigger` is the row's last binding, after `url` and `files`)
+      // one <wcs-upload> per clip, created only now that the id exists. Each row's trigger is written after the rows
+      // are there, not put in the literal: since 5.0 an element holds the trigger it starts with (the first sync — a
+      // slot that starts true is not run), while a path the page writes is. Both run on 4.x
+      const first = state.uploads.length;
       state.uploads = state.uploads.concat(clips.map((c) => ({
         key: `${localId}-${c.id}`, localId, clipId: c.id,
         label: `report #${report.id} · clip #${c.id} (${Math.round(c.size / 1024)} kB)`,
         url: `/api/reports/${report.id}/media`,
         blob: c.blob, fileName: `clip-${c.id}.webm`, fileType: c.type,
         files: [new File([c.blob], `clip-${c.id}.webm`, { type: c.type })],
-        trigger: true, progress: 0, loading: false, error: null, value: null,
+        trigger: false, progress: 0, loading: false, error: null, value: null,
         phase: "uploading", network: false, cancelled: false,
       })));
+      for (let k = first; k < state.uploads.length; k++) state[`uploads.${k}.trigger`] = true;
     },
     notifyClicked: (state, event) => {
       const id = event.detail?.data?.reportId;

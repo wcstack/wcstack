@@ -39,7 +39,7 @@ describe("<wcs-storage> の key は 5.0 で外れた", () => {
     document.body.innerHTML = `<wcs-storage key="cart"></wcs-storage><wcs-storage key="prefs"></wcs-storage>`;
     const el = document.querySelector("wcs-storage") as Storage;
     expect(told()).toEqual([text("cart", NONE), text("prefs", NONE)]);
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
     el.value = { n: 2 };
     expect(localStorage.getItem("cart")).toBe('{"n":1}');
     expect(el.error).toEqual({ operation: "save", message: "key is required." });
@@ -58,7 +58,7 @@ describe("<wcs-storage> の key は 5.0 で外れた", () => {
     expect(told()).toEqual([text("cart", NONE)]);
     expect(el.hasAttribute("key")).toBe(false);
     expect(el.storageKey).toBe("");
-    expect(el.value).toBeNull();
+    expect(el.value).toBeUndefined();
   });
 
   it("定義の前に代入された key（要素自身のプロパティ）も、つながったときに言う", () => {
