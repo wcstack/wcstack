@@ -1,193 +1,23 @@
 /**
  * The v5-migration add-on (@wcstack/state/features/v5-migration): what 5.0 changes for this page.
  *
- * 5.0 changes defaults (docs/v5-direction-2026-11.md §3, docs/migration-v5.md). A page that does one of the
- * things that change is told once, as `[wcs/v5-migration]`, when it does it — a stored value the first sync
- * overwrites, a `trigger:` that is true when the page is bound. What can be read from the markup alone is the lint's (`wcs/v5-migration`); here are the ones only a running page shows.
- * `@wcstack/state` and `/auto` include the add-on, a `/core` page installs it to hear them (as 3.5 told a page
- * about 4.0). It changes nothing a page does, adds nothing to the core, and 5.0 removes it.
- *
- * Once per kind and subject (a list's path, a form, a tag): the keys stay in a set of this module. The text
- * says what happened, what 5.0 does, and what to write for both; the kind is the section of the guide.
- *
- * It imports hooks.ts only, as forms.ts does (see there): the parser or config.ts would make the split build
- * cut the core into more chunks (+490 B gzip and two requests, measured), for pages that never install this.
- * So it hears an element's bindings from the page walker (its specs).
+ * 4.34 told a page that did something 5.0 changes, once per kind and subject, as `[wcs/v5-migration]` (docs/migration-v5.md).
+ * 5.0 has made every one of those changes its default, so the add-on has nothing left to say and installs nothing. The
+ * first sync was the last: a two-way member whose input declares `initial: "target"` is held by the element (dom/wc.ts),
+ * so a stored value is not written over, a key that is not stored leaves the seed, and a `trigger:` that starts true
+ * does not run — the notices "storage-first-sync", "storage-missing-key" and "trigger-first-sync" are gone with it.
+ * 5.0 removes the add-on itself (docs/v5-direction-2026-11.md §8 の 16).
  */
-import { chain, hooks, type Feature } from "../hooks";
-// (nothing of it is used: see forms.ts — it keeps hooks.ts and this module in one chunk of the split build)
+import { hooks, type Feature } from "../hooks";
+// (nothing of it is used: see forms.ts — it keeps hooks.ts and this module in one chunk of the split build; without it the
+// core of the split build is cut into one more chunk, and three of the add-ons' sizes go over their baselines)
 import "../parser/raiseError";
-import type { Engine } from "../engine";
-import type { Pattern } from "../pattern";
-import type { StateRow } from "../list";
-import type { Spec } from "../dom/view";
-
-const told = new Set<string>();
-
-/** Says `text` once for `kind` and `subject`; `kind` is also the section of docs/migration-v5.md. */
-function tell(kind: string, subject: string, text: string): void {
-  const key = `${kind} ${subject}`;
-  if (told.has(key)) return;
-  told.add(key);
-  console.warn(`[@wcstack/state] [wcs/v5-migration] ${text} (docs/migration-v5.md#${kind})`);
-}
-
-const show = (value: unknown): string => {
-  let text: string;
-  try {
-    text = JSON.stringify(value) ?? String(value);
-  } catch {
-    text = String(value);
-  }
-  return text.length > 40 ? `${text.slice(0, 37)}...` : text;
-};
-
-// (5.0 removed $behavior's sameValueGuard and enableDirectionalInitialSync: the state refuses them before this add-on
-// hears of the declaration, and the diagnostics add-on says why — the 4.34 notice "behavior-removed" has nothing left
-// to say. Nor has "error-callback": since 5.0 a binding's failure reaches reportError() with $errorCallback too)
-
-// ---------------------------------------------------------------- an element, as the page is about to bind it
-
-// (dom/view.ts's kinds, repeated — importing that module would cut the split build's core into one more chunk: see forms.ts)
-const K_PROP = 1;
-
-const registryOf = (el: Element): CustomElementRegistry | undefined =>
-  ((el as any).customElementRegistry ?? globalThis.customElements) as CustomElementRegistry | undefined;
-
-const classOf = (el: Element): any => registryOf(el)?.get(el.localName);
-
-const names = (list: unknown): string[] =>
-  Array.isArray(list) ? list.map((each) => String(each?.name)) : [];
-
-/** The binding as it is written: `value#init=element: cart` on `<wcs-storage>`. */
-const asWritten = (el: Element, spec: Spec): string =>
-  `<${el.localName}>'s "${spec.name}${spec.init === null ? "" : `#init=${spec.init}`}: ${spec.pattern!.path}"`;
-
-/** The value a path holds now; undefined for one that cannot be read yet (a volume's that has not arrived, a getter that throws). */
-function valueAt(engine: Engine, pattern: Pattern): unknown {
-  try {
-    return engine.readUntracked(pattern, null);
-  } catch {
-    return undefined;
-  }
-}
-
-const same = (a: unknown, b: unknown): boolean => {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
-};
-
-/**
- * `value#init=element` bindings whose element holds nothing, by the pattern they write: there for the microtask
- * their first sync takes.
- */
-const unstored = new Map<Pattern, readonly [el: Element, spec: Spec]>();
-
-/**
- * `<wcs-storage>`'s `value`, before its first sync: the stored value the sync writes over, the seed a key that is
- * not stored replaces.
- *
- * The state is read only where the binding is about to read it. The first version read every path to know its seed,
- * `#init=element` included — where the binding reads nothing: the element's value goes to the path. A path that is a
- * getter and a setter (several fields saved as one value: the storage README's accessor pair, which five of the
- * repository's apps use) was then evaluated before the page read it, and the diagnostics add-on's
- * `[wcs/setter-unobserved]`, which waits until a getter has read something, spoke on a page it had been silent on.
- * The seed did not say what happens either: that setter leaves a null out, so nothing was replaced and the notice
- * was wrong. The apps' e2e specs, which read the console, found both.
- */
-function storageValue(engine: Engine, el: Element, spec: Spec): void {
-  const pattern = spec.pattern!;
-  const stored: unknown = (el as any).value;
-  if (spec.init === "element") {
-    // Nothing is stored: the element holds null, and its first value goes to the path — now (the page is being
-    // bound) or in the reaction after this one (the element's package has just loaded). The write says what it
-    // replaced (`written`); a setter's write does not, and a path with a setter is not told.
-    if (stored === null) {
-      unstored.set(pattern, [el, spec]);
-      queueMicrotask(() => unstored.delete(pattern));
-    }
-    return;
-  }
-  if (spec.init === "none" || stored == null) return;
-  // the default (state), #init=state, and #init=auto over a slot that holds a value: the state writes first, and
-  // the binding reads the path for it
-  const seed = valueAt(engine, pattern);
-  if (seed === undefined || same(stored, seed)) return;
-  const path = pattern.path;
-  tell("storage-first-sync", path, `${asWritten(el, spec)} had loaded ${show(stored)}; the first sync wrote what "${path}" started with (${show(seed)}) over it and the element saved that: the stored value is lost on every load. In 5.0 the stored value wins the first sync. For both: value#init=element: ${path}, with "${path}" started as null.`);
-}
-
-/** An element wrote null over a value: the first sync of a `value#init=element` whose key is not stored. */
-function missingKey(p: Pattern, seed: unknown): void {
-  const first = unstored.get(p);
-  if (first === undefined) return;
-  tell("storage-missing-key", p.path, `${asWritten(...first)}: nothing is stored, and value#init=element put null over what "${p.path}" started with (${show(seed)}). In 5.0 a key that is not stored leaves the seed. For both: start "${p.path}" as null and give the default where it is read.`);
-}
-
-/**
- * A wc-bindable custom element's member bindings: a stored value the first sync writes over, a trigger that starts true.
- * (4.34 also told a `semantics: "handle"` output bound to a path: since 5.0 the core refuses it — dom/wc.ts `members`)
- */
-function inspect(engine: Engine, el: Element, members: readonly Spec[]): void {
-  const bindable = classOf(el)?.wcBindable;
-  if (bindable === undefined) return;
-  const inputs = names(bindable.inputs);
-  for (const spec of members) {
-    const path = spec.pattern!.path;
-    if (spec.name === "value" && inputs.includes("storageKey")) {
-      storageValue(engine, el, spec);
-    // (read where the binding itself is about to read it — the state wins this sync — so nothing is evaluated early)
-    } else if (spec.name === "trigger" && inputs.includes("trigger") && spec.init === null && valueAt(engine, spec.pattern!)) {
-      tell("trigger-first-sync", path, `${asWritten(el, spec)}: "${path}" is true when the page is bound, so 4.x runs the element at once. In 5.0 the element wins a trigger's first sync: nothing runs, and "${path}" becomes false. For both: start it false, and write true where the run should start.`);
-    }
-  }
-}
-
-/**
- * The page walker is about to bind an element (the `ssrMark` slot, which it calls with the element's specs — for the
- * page's elements and for what a router or a binder hands over later). The elements of a row or of a branch are
- * planned from their template and do not pass here: a `<wcs-storage>` inside an `if:` or a `for:` is not looked at,
- * as it was not when this walked the page (a template's content is not the page's). No walk of its own: looking at
- * every element of a page cost 35 ms for 10,000 of them (Chromium, CPU x4), for pages that do nothing 5.0 changes.
- */
-function binding(engine: Engine, node: Node, source: Element | string | Spec[]): void {
-  if (!Array.isArray(source)) return;
-  const el = node as Element;
-  let members: Spec[] | null = null;
-  // (4.34 also told an `attr.on*:` here: since 5.0 the script-guard add-on refuses it as the page is planned)
-  for (const spec of source) {
-    if (spec.kind === K_PROP && spec.custom) (members ??= []).push(spec);
-  }
-  if (members === null) return;
-  const mine = members;
-  if (classOf(el) !== undefined) inspect(engine, el, mine);
-  // Its package has not loaded: looked at when it has. The state's own bindings wait for the definition too, and ask
-  // for it after this — so the element is seen as it loaded, before the first sync writes to it. (Without this a page
-  // whose state is bound first — the usual order of the script tags — was never told: found by the arrival-order
-  // suite, docs/formal-methods-study.md §9.) A name that can never be defined is left alone.
-  else void registryOf(el)?.whenDefined(el.localName).then(() => inspect(engine, el, mine), () => undefined);
-}
-
-// ---------------------------------------------------------------- what an element writes
-
-function written(_engine: Engine, p: Pattern, _row: StateRow | null, old: unknown, value: unknown, _direct: boolean, element?: boolean): void {
-  // (a setter's write lands without its values: a path that is a getter and a setter is not told — see storageValue)
-  if (element && value === null && old != null) missingKey(p, old);
-}
-
-// (4.34 also told a bound `href` / `src` that got a `javascript:` URL: since 5.0 the script-guard add-on does not write
-// one, and reports it. And a number input that wrote a string over a number, which it heard from the document's
-// `input` / `change`: since 5.0 a two-way `value:` on a number input writes a number — dom/view.ts fieldValue)
 
 export const v5Migration: Feature = {
   name: "v5-migration",
   hooks,
   install(): void {
-    hooks.ssrMark = chain(hooks.ssrMark, binding);
-    hooks.written = chain(hooks.written, written);
+    // (nothing to hear: see above)
   },
 };
 export default v5Migration;

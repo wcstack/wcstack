@@ -118,6 +118,8 @@ async $connectedCallback() {
 
 For a root with no `<wcs-state>`, `getBindingsReady()` resolves at once, so it cannot hang.
 
+Since 5.0 a two-way member can be held by the element as well: an input declared `initial: "target"` (`<wcs-storage>`'s `value`, every wcstack `trigger`) takes the element's value at the first sync, and the state's only while the element has none (`undefined`) or when code has written the path since the state loaded (a run asked for in `$connectedCallback` before the element's package arrived). An element with no value does not replace the seed at an element-authority first sync either: a two-way member takes the state's value, an output-only one leaves its path. Up to 4.x the state won a two-way member's first sync unless the binding said `#init=element`.
+
 Note that **no wait is needed to read the initial snapshot of a monitor node**. Directional initial sync (on by default) solves that structurally, and the value arrives through the property read when the binding is established (§7.1, §10.1).
 
 3.x: the initial application ran in `buildBindings`, a separate microtask after `initializePromise`, so nothing was guaranteed when `$connectedCallback` ran, and poking an element required `await customElements.get("wcs-state").getBindingsReady(document)` first. That wait still works in 4.0 (it is already settled).

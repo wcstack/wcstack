@@ -110,11 +110,12 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
       commands: [{ name: "start", async: true }, { name: "stop" }],
     };
 
-    it("正本の宣言のキーは、state が読むキー（と、読まない async・requires）のまま", () => {
+    it("正本の宣言のキーは、state が読むキー（と、読まない async・requires）のまま。入力の initial は 5.0 から読む", () => {
       const members = interfaceMembers("wc-bindable.ts");
       expect(members.get("IWcBindable")).toEqual(["protocol", "version", "properties", "inputs", "commands"]);
       expect(members.get("IWcBindableProperty")).toEqual(["name", "event", "getter", "semantics"]);
-      expect(members.get("IWcBindableInput")).toEqual(["name", "attribute"]);
+      // `initial: "target"` (proposed upstream as wc-bindable-protocol#67): the element holds a two-way member's value at the first sync
+      expect(members.get("IWcBindableInput")).toEqual(["name", "attribute", "initial"]);
       // state calls a command and does not await it (the command-token protocol), so `async` is not read.
       // `requires` (wc-bindable 0.11) is a declaration for tooling: state makes the call whatever it names
       expect(members.get("IWcBindableCommand")).toEqual(["name", "async", "requires"]);
@@ -187,6 +188,25 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
         // state はコマンドの名前だけを読む: requires がどうであれ宣言を受け付ける
         const own = readBindable(Fixture as unknown as CustomElementConstructor);
         expect(own !== null && own.commands.has("send"), `${label}（state）`).toBe(true);
+      }
+    });
+
+    it("正本の読み手は入力の initial の型だけを確かめる（wc-bindable-protocol#67 の提案）。state は \"target\" だけを読み、宣言は拒まない", async () => {
+      const { readBindableDeclaration, MIN_WC_BINDABLE_VERSION } = await wcBindableReader();
+      const base = { protocol: "wc-bindable", version: MIN_WC_BINDABLE_VERSION, properties: [{ name: "value", event: "x:value" }] };
+      const cases: [string, unknown, boolean, boolean][] = [
+        ["target", "target", true, true],
+        ["source", "source", true, false],
+        ["無い", undefined, true, false],
+        ["ほかの文字列", "element", false, false],
+        ["真偽値", true, false, false],
+      ];
+      for (const [label, initial, accepted, held] of cases) {
+        const Fixture = declare({ ...base, inputs: [{ name: "value", ...(initial === undefined ? {} : { initial }) }] });
+        expect(readBindableDeclaration(new Fixture()) !== null, `${label}（正本）`).toBe(accepted);
+        const own = readBindable(Fixture as unknown as CustomElementConstructor);
+        expect(own !== null && own.inputs.has("value"), `${label}（state）`).toBe(true);
+        expect(own!.held.has("value"), `${label}（state の held）`).toBe(held);
       }
     });
   });

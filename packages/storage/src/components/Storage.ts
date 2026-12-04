@@ -22,12 +22,15 @@ export class Storage extends HTMLElement {
     // inputs[].attribute (@wcstack/state 3.x) would set the attribute twice (`value` /
     // `trigger` are not attribute-backed). `commands` (load / save / remove) are inherited
     // unchanged from the Core via the spread above.
+    // `initial: "target"` (proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0): the
+    // element holds `value` (what it loaded) and `trigger` (false) when a binding is made, so a binder's seed does not
+    // overwrite the stored value or run a save on load. A key that is not stored holds `undefined`: the seed stays.
     inputs: [
       { name: "storageKey" },
       { name: "type" },
-      { name: "value" },
+      { name: "value", initial: "target" },
       { name: "manual" },
-      { name: "trigger" },
+      { name: "trigger", initial: "target" },
     ],
   };
   static get observedAttributes(): string[] { return ["storage-key", "type"]; }

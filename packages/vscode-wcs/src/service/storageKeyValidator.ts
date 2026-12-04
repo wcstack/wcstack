@@ -27,19 +27,12 @@ import { getMessages } from '../core/messages.js';
 import { WcsDiagnostic, WcsDiagnosticCode } from '../core/diagnostics.js';
 import { findAllBindAttributes, parseBindingExpression, splitBindingExpressions } from './bindingValidator.js';
 import { scopeSource } from './dccDefinitions.js';
-import { blankHtmlComments } from './documentEnvValidator.js';
 import { propertyName } from './formInputValidator.js';
+import { pinsBelow5 } from './pinnedRelease.js';
 import { getStatePathsFromHtml, type FileReader } from './statePathResolver.js';
 
 const STORAGE_TAG = 'wcs-storage';
 const SPREAD = '...';
-/** A URL or a specifier that pins the package, or the bundle that has it, to a major: `@wcstack/storage@4.34.0`, `wcstack@4/auto`. */
-const PINNED_MAJOR = /(?:@wcstack\/storage|(?:^|[/"'`\s])wcstack)@(\d+)/g;
-
-/** Whether the page pins a release whose element reads `key` (a major below 5). */
-function pinsOlder(html: string): boolean {
-  return [...blankHtmlComments(html).matchAll(PINNED_MAJOR)].some((match) => Number(match[1]) < 5);
-}
 
 export function validateStorageKeys(
   html: string,
@@ -49,7 +42,8 @@ export function validateStorageKeys(
   fileReader?: FileReader,
 ): WcsDiagnostic[] {
   // (a definition's scope is the page's text with the rest blanked: the scripts are the page's)
-  if (!html.includes(STORAGE_TAG) || pinsOlder(scopeSource(html))) return [];
+  // (a release whose element reads `key`: `@wcstack/storage`, or the `wcstack` bundle, pinned to a major below 5)
+  if (!html.includes(STORAGE_TAG) || pinsBelow5(scopeSource(html), ['storage'])) return [];
   const msgs = getMessages(locale);
   const out: WcsDiagnostic[] = [];
 

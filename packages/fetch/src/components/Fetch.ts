@@ -31,7 +31,9 @@ export class Fetch extends HTMLElement {
       { name: "manual" },
       { name: "body" },
       { name: "responseType" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
     ],
   };
   static get observedAttributes(): string[] { return ["url"]; }

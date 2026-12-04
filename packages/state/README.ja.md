@@ -638,7 +638,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 
 ### バインディング authority (`#init=` / `#sync=`)
 
-**これが解決する問題。** バインディングが attach する時点で既に値を持っている要素 —— 永続値をロード済みの `<wcs-storage>`、時計、自分のスナップショットを復元するウィジェット —— は state の初期値に上書きされます。双方向バインディングの初期同期が state→element に書くからです。そのバインディングにだけ `#init=element` を付けると、初期同期は*要素*が勝ちます。以後の変更は通常どおり両方向に流れます。このケース（load-before-bind）は下で具体的に説明します。この節の残りは、それを一例として含む一般規則です。
+**これが解決する問題。** バインディングが attach する時点で既に値を持っている要素 —— 永続値をロード済みの `<wcs-storage>`、時計、自分のスナップショットを復元するウィジェット —— は state の初期値に上書きされます。双方向バインディングの初期同期が state→element に書くからです。そのバインディングにだけ `#init=element` を付けると、初期同期は*要素*が勝ちます。以後の変更は通常どおり両方向に流れます。このケース（load-before-bind）は下で具体的に説明します。この節の残りは、それを一例として含む一般規則です。5.0（未リリース）からは、要素の側がそれを宣言できます: `initial: "target"` を宣言した入力は最初の同期で要素が持ち、`<wcs-storage>` の `value` と wcstack のすべての `trigger` がそれを宣言しています —— そこには修飾子が要りません。
 
 `static wcBindable` を宣言したカスタム要素への prop バインディングは、**authority**（バインディング attach 時の**初期同期**をどちら側が勝つか）を解決します。定常時の方向は authority とは別に、メンバの宣言形状で決まります: output-only メンバは state からの書き込みを恒久的に受け付けず（契約）、双方向メンバは初期同期の勝者と無関係に以後は両方向に流れます。既定 authority はメンバの宣言位置から導出されます（5.0（未リリース）から常に ON。4.x までは `$behavior: { enableDirectionalInitialSync: false }` でその state ツリーについて OFF にできました）：
 
@@ -647,6 +647,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | `properties` のみ（output-only） | `element` | 要素の値が state に流れる。**state からこのメンバへは書き込まれない** |
 | `inputs` のみ | `state` | state が要素に書き込む |
 | `properties` + `inputs`（双方向） | `state` | 従来挙動 — state が先に書き、以後は要素イベントが state を更新 |
+| `properties` + `inputs`、入力が `initial: "target"` を宣言 | `element`。要素の値が `undefined` の間は `state` | 5.0（未リリース）から。要素の値 —— `<wcs-storage>` が読み込んだもの、`trigger` の `false` —— が state に入り、値が無ければ state の値が要素に入ります。このヒントは上流に提案中です（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）。知らない binder は読み飛ばします |
 | —（`wcBindable` 非宣言・素の HTML 要素） | `state` | 従来と不変 |
 
 > **作法：** settable なメンバは **`properties` と `inputs` の両方**に宣言してください。`properties` にしか宣言されていないメンバは output-only 扱いになり、state→element 書き込みがバインディングの生存期間ずっと抑止され、要素側の初期値が state 側のシード値を上書きします（`@wcstack` の I/O ノード Shell と DCC の `$bindables` はこの作法に従っています）。
@@ -698,6 +699,8 @@ authority はバインディング単位で `#init=` により上書きできま
 <!-- 永続化済みリストが todos を初期化し、以後の todos 代入は保存もされる -->
 <wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
+
+5.0（未リリース）からは、`<wcs-storage>` が `value` に `initial: "target"` を宣言しているので、`value: todos` だけで同じになり、保存の無いキー（`undefined`）は初期値を残します。`#init=element` は今も受け付けます —— 4.x でも動かすページには要ります。
 
 `#sync=` は element authority のバインディングで要素スナップショットを**いつ**読むかを制御します：
 
@@ -2931,6 +2934,7 @@ class MyChip extends HTMLElement {
 補足：
 
 - 3.x はプロパティの後に属性にも書いていました（`String(value)`、オブジェクトは JSON）。setter で反映する要素は影響を受けません。setter を持たず、binder が属性を書くことに頼っていた要素には、setter が要ります（移行ガイド §3.4）。
+- `properties` にもある入力の **`initial: "target"`** は、束縛を張る時点の値を要素が持つことを表します —— 読み込んだ・復元した値、`trigger` の `false`: 5.0（未リリース）から、state は最初の同期でその値を取り、種で上書きしません（[バインディング authority](#バインディング-authority-init--sync)）。要素が自分で読み込む・復元するメンバーに宣言してください。このヒントを知らない binder（上流に [wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67) として提案中）は読み飛ばします。
 - **setter は `undefined` を受け取ります** —— パスが値から `undefined` になったときです（5.0（未リリース）から。[上](#spread-バインディング-)）。「値が無い」として受け取り、要素が始めに持っていたもの —— マークアップの値か、既定値 —— に戻してください（wc-bindable の producer ガイダンス P1）。属性に文字列 `"undefined"` は書きません。上の setter はそうなっています（マークアップにどちらの属性も無いので）。`undefined` で throw する setter（`v.trim()`）は、束縛の失敗になります。React 19、`@wcstack/signals`、直接の代入も `undefined` を届けます。
 - ネイティブ HTML 要素は `inputs` を完全に無視します —— 宣言が効くのは `static wcBindable` を公開するカスタム要素だけです。
 - **カスタム要素の束縛は、wc-bindable のメンバーに限らず、すべてその要素の定義を待ちます**: どんな名前のプロパティの束縛も（`textContent:`、`text:`、`title:`、`value:` …）、スプレッドも、`command.` と `eventToken.` も。要素を定義するレジストリで `customElements.whenDefined(tag)` が解決するまで、どれも当たりません: 未定義の `<my-badge data-wcs="attr.cat: cat; textContent: label">` は、`cat` 属性は付き、中身は空のままです。定義の有無に関わらずすぐに当たるのは、`attr.*`、`class.*`、`style.*`、`html:` / `innerHTML:`、`radio:` / `checkbox:` と、`on*:` のリスナーです。待つ時間に限りは無いので、来ない定義 —— ページが読み込まなかったスクリプト（`@wcstack/upload/auto` の書き忘れ）、失敗した autoloader のパス —— は、それらの束縛をエラー無しに当たらないままにします。4.11 から、`diagnostics` アドオンがそれを報告します: ページがそろってから —— `load`、または state の `$connectedCallback` がそれより後ならその時点から —— 5 秒後に、`<wcs-state>` がバインドするルートを 1 回見て、そうした束縛を持ちまだ定義されていない要素を、タグごとに 1 回警告します（`[wcs/element-undefined]`）。`wcs-*` のタグには、それを定義する wcstack のパッケージ（の `/auto`）を読み込むよう言いますが、パッケージの名前は挙げません —— `wcs-<名前>` が `@wcstack/<名前>` とは限らないからです（`<wcs-ws>` は `@wcstack/websocket`、`<wcs-link>` は router）。ほかのタグには、それを定義するスクリプトを読み込むよう言います。見るのはページの要素と、その時点で描かれている `for:` / `if:` の行と枝です。後から加わった要素と、コンポーネント自身の state が描く行は見ません。

@@ -99,7 +99,9 @@ function isValidInputDescriptor(value: unknown): value is IWcBindableInput {
   if (typeof value !== "object" || value === null) return false;
   const descriptor = value as Partial<IWcBindableInput>;
   if (typeof descriptor.name !== "string" || descriptor.name.length === 0) return false;
-  return descriptor.attribute === undefined || typeof descriptor.attribute === "string";
+  if (descriptor.attribute !== undefined && typeof descriptor.attribute !== "string") return false;
+  // `initial` (proposed upstream as wc-bindable-protocol#67): only its type is checked, as for `requires`
+  return descriptor.initial === undefined || descriptor.initial === "target" || descriptor.initial === "source";
 }
 
 function isValidCommandDescriptor(value: unknown): value is IWcBindableCommand {

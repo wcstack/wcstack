@@ -60,28 +60,26 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## The stored value wins the first sync
 
 - **4.x**: a two-way member's first sync is won by the state unless the binding says `#init=element`. A `<wcs-storage>` has loaded its stored value by the time the page is bound; the state then writes what the path started with, and the element saves that over the stored value — on every load. The lint reports it (`wcs/storage-seed-clobber`, error).
-- **5.0**: the first sync of `<wcs-storage>`'s `value` is won by the element. A binding that wants the state to win says `#init=state`.
-- **Not final**: how an element declares this is a proposal to the wc-bindable protocol ([spec-proposal-initial-authority-and-command-conditions.md](./spec-proposal-initial-authority-and-command-conditions.md) (ja)). What changes for `<wcs-storage>` is decided.
-- **Told**: `[wcs/v5-migration]` when the element holds a stored value other than what the path starts with — when the page is bound, or, for an element whose package loads after that, when the element is defined (the state's bindings wait for the definition, so nothing is written yet).
+- **5.0**: the first sync of `<wcs-storage>`'s `value` is won by the element. The element declares the input `initial: "target"` and the state reads it — a hint proposed to the wc-bindable protocol ([wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67); [spec-proposal-initial-authority-and-command-conditions.md](./spec-proposal-initial-authority-and-command-conditions.md) (ja)); an element of your own can declare it too. A binding that wants the state to win says `#init=state`. The lint's `wcs/storage-seed-clobber` speaks only on a page that pins the state or `@wcstack/storage` to 4.x.
+- **Told** (4.34): `[wcs/v5-migration]` when the element holds a stored value other than what the path starts with — when the page is bound, or, for an element whose package loads after that, when the element is defined (the state's bindings wait for the definition, so nothing is written yet).
 - **For both**: `value#init=element: <path>`, with the path started as `null`.
 
 <a id="storage-missing-key"></a>
 ## A key that is not stored leaves the seed
 
 - **4.x**: with `value#init=element`, a key that is not stored reads `null`, and the first sync puts that `null` in place of what the path started with: `cart: []` becomes `null`, a `for: cart` draws nothing, and code that reads `this.cart.length` throws. The lint reports it (`wcs/storage-init-seed`, warning).
-- **5.0**: a key that is not stored reads `undefined`, which leaves the seed as it is.
-- **Told**: `[wcs/v5-migration]` when the first sync writes `null` over a seed other than `null`. A path that is a getter and a setter — several fields saved as one value, the storage README's accessor pair — is not told: its setter decides what a `null` does. One that leaves it out (`if (v) { … }`) does the same on 5.0, where no `null` arrives; look at one that does something with `null`.
+- **5.0**: a key that is not stored reads `undefined`, which leaves the seed as it is; the first sync then writes the seed to the element, which saves it (as 4.x's default did). `remove()` and a removal in another tab read `undefined` too; a `null` written stays `null` until the next load. The lint's `wcs/storage-init-seed` speaks only on a page pinned to 4.x.
+- **Told** (4.34): `[wcs/v5-migration]` when the first sync writes `null` over a seed other than `null`. A path that is a getter and a setter — several fields saved as one value, the storage README's accessor pair — is not told: its setter decides what a `null` does. One that leaves it out (`if (v) { … }`) does the same on 5.0, where no `null` arrives; look at one that does something with `null`.
 - **For both**: start the path as `null` and give the default where it is read (`this.cart ?? []`).
 
 <a id="trigger-first-sync"></a>
 ## An element wins the first sync of its `trigger`
 
 - **4.x**: a `trigger:` bound to a slot that is true when the page is bound is written at the first sync: `<wcs-fetch>` sends its request on load, `manual` or not, and `<wcs-storage manual>` saves what it holds. The lint reports it (`wcs/trigger-seeded-truthy`, warning).
-- **5.0**: the element wins the first sync of a `trigger`: nothing runs, and the slot becomes `false`.
-- **Not final**: the same proposal as above.
-- **Affected**: a page that starts a slot `true` on purpose, to run on load.
-- **Told**: `[wcs/v5-migration]` when the page is bound with such a slot true.
-- **For both**: start the slot `false`, and write `true` where the run should start (`$connectedCallback`, a handler).
+- **5.0**: the element wins the first sync of a `trigger`: nothing runs, and the slot becomes `false`. Every wcstack element with a `trigger` declares it `initial: "target"`, the same hint as above. The lint's `wcs/trigger-seeded-truthy` speaks only on a page that pins the state or the element's package to 4.x.
+- **Affected**: a page that starts a slot `true` on purpose, to run on load — a row created with `trigger: true` in its object too (one `<wcs-upload>` per file, started as the row is made): on 5.0 it does not start.
+- **Told** (4.34): `[wcs/v5-migration]` when the page is bound with such a slot true.
+- **For both**: start the slot `false`, and write `true` where the run should start (`$connectedCallback`, a handler). On 5.0 a path written after the state loaded is not a seed: the run is not lost when the element's package arrives after that. For rows, make them with `trigger: false` and write each new row's `trigger` afterwards (`this["uploads.3.trigger"] = true`).
 
 <a id="submit-default"></a>
 ## `onsubmit:` prevents the submission

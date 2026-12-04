@@ -1,13 +1,12 @@
 /**
  * v5-migration.test.ts — 5.0 で変わることの予告（後付け v5-migration、4.34。docs/v5-direction-2026-11.md §4.1、
- * docs/migration-v5.md）。変わることをしたページに、種類と対象ごとに 1 回 `[wcs/v5-migration]` を出す。
- * 1 回の記録はモジュールの集合に残るので、テストごとに対象の名前を変える。
+ * docs/migration-v5.md）。5.0 は予告したことをどれも既定にしたので、後付けは何も言わず、何も聞かない。最後に残った
+ * 最初の同期の 3 つ（保存値・保存の無いキー・真の trigger）も、要素の入力の `initial: "target"` で既定になった
+ * （first-sync.test.ts）。後付けそのものは 5.0 で外す。
  */
-import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { bootstrapState, getBindingsReady, installFeatures, v5Migration } from "../src/index";
 import { hooks } from "../src/hooks";
-import { engines } from "../src/dom/mount";
-import { K_PROP } from "../src/dom/view";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
@@ -28,466 +27,54 @@ async function page(html: string, state: Record<string, any>, before?: (root: Sh
   await el.connectedCallbackPromise;
   await getBindingsReady(root);
   await flush();
-  const write = async (fn: (s: any) => void) => {
-    el.createState("writable", fn);
-    await flush();
+  const read = (path: string): unknown => {
+    let v: unknown;
+    el.createState("readonly", (s: any) => { v = s[path]; });
+    return v;
   };
-  return { h, root, el, write };
+  return { root, read };
 }
 
-/** The `[wcs/v5-migration]` warnings `run` leads to, each cut to its section (`#kind`) and its text. */
-async function notices(run: () => Promise<unknown>): Promise<string[]> {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    await run();
-    await flush();
-    return warn.mock.calls.map((c) => String(c[0])).filter((w) => w.includes("[wcs/v5-migration]"));
-  } finally {
-    warn.mockRestore();
-    error.mockRestore();
-  }
-}
-
-const kinds = (list: string[]): string[] => list.map((w) => /migration-v5\.md#([a-z-]+)\)$/.exec(w)?.[1] ?? "?");
-
-/** A wc-bindable element like `<wcs-storage>`: `value` in both directions, a `trigger`, and a handle. */
+/** A wc-bindable element like 5.0's `<wcs-storage>`: `value` and a `trigger`, both held by the element at the first sync. */
 function storageLike(): string {
   const tag = `v5-storage-${seq++}`;
   customElements.define(tag, class extends HTMLElement {
     static wcBindable = {
       protocol: "wc-bindable",
       version: 1,
-      properties: [
-        { name: "value", event: `${tag}:value-changed` },
-        { name: "trigger", event: `${tag}:trigger-changed` },
-        { name: "stream", event: `${tag}:stream`, semantics: "handle" },
-      ],
-      inputs: [{ name: "storageKey" }, { name: "value" }, { name: "trigger" }],
-      commands: [{ name: "save" }],
+      properties: [{ name: "value", event: `${tag}:value-changed` }, { name: "trigger", event: `${tag}:trigger-changed` }],
+      inputs: [{ name: "storageKey" }, { name: "value", initial: "target" }, { name: "trigger", initial: "target" }],
     };
-    value: unknown = null;
+    value: unknown = undefined;
     trigger = false;
-    stream: unknown = null;
     storageKey = "";
-    save(): void {}
   });
   return tag;
 }
 
-// 5.0 keeps the row of an id (list.ts reconcile — rows-by-id.test.ts): the notice "rows-by-id" of 4.34 is gone with it
-describe("一覧の取り直し: 同じ id の別のオブジェクト（5.0 で行が残るので、予告 rows-by-id は無い）", () => {
-  it("同じ id の別のオブジェクトを代入しても何も言わず、行は残る", async () => {
-    const { root, write } = await page(`<ul><template data-wcs="for: people"><li data-wcs="textContent: .name"></li></template></ul>`, {
-      people: [{ id: 1, name: "a" }, { id: 2, name: "b" }],
-    });
-    const before = [...root.querySelectorAll("li")];
-    expect(await notices(() => write((s) => { s.people = [{ id: 1, name: "a2" }, { id: 2, name: "b2" }]; }))).toEqual([]);
-    expect([...root.querySelectorAll("li")]).toEqual(before);
-    expect(before.map((li) => li.textContent)).toEqual(["a2", "b2"]);
-  });
-});
-
-// 5.0 makes a `*` in $postUpdate every row (engine.ts — post-update-wildcard.test.ts): the notice
-// "post-update-wildcard" of 4.34 is gone with it
-describe("$postUpdate の *（5.0 ではすべての行なので、予告 post-update-wildcard は無い）", () => {
-  it("* を含むパスで呼んでも何も言わず、すべての行を描き直す", async () => {
-    const { root, write } = await page(`<template data-wcs="for: grid"><i data-wcs="textContent: .text"></i></template>`, {
-      grid: [{ text: "a" }, { text: "b" }],
-      touch() { for (const row of this.grid) row.text += "!"; this.$postUpdate("grid.*.text"); },
-    });
-    const told = await notices(() => write((s) => { s.touch(); }));
-    expect(told).toEqual([]);
-    expect([...root.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["a!", "b!"]);
-  });
-});
-
-describe("$errorCallback（$behavior の 2 つは 5.0 で外した: state が拒むので、後付けには届かない）", () => {
-  it("$behavior を書いた state も、書かない state も、後付けは言わない", async () => {
-    expect(await notices(() => page(`<p></p>`, { $behavior: { enableMustache: true } }))).toEqual([]);
-    expect(await notices(() => page(`<p></p>`, { n: 1 }))).toEqual([]);
-  });
-
-  // 5.0 reports a binding's failure with $errorCallback too (engine.ts report — error-callback-report.test.ts): the
-  // notice "error-callback" of 4.34 is gone with it
-  it("$errorCallback のある state で束縛が失敗しても言わない（5.0 はコールバックと reportError() の両方に届ける）", async () => {
-    const failing = `<template data-wcs="for: items"><input data-wcs="command.stepUp: $command.t"></template>`;
-    const errors: string[] = [];
-    const told = await notices(() => page(failing, { $commandTokens: ["t"], items: ["a"], $errorCallback(e: Error) { errors.push(e.message); } }));
-    expect(errors.length).toBe(1);
-    expect(told).toEqual([]);
-  });
-
-  it("$errorCallback の無い state の失敗は言わない", async () => {
-    const failing = `<template data-wcs="for: items"><input data-wcs="command.stepUp: $command.t"></template>`;
-    expect(await notices(() => page(failing, { $commandTokens: ["t"], items: ["a"] }))).toEqual([]);
-  });
-});
-
-describe("束ねる前のページ: 保存値の最初の同期", () => {
-  const stored = (tag: string, value: unknown) => (root: ShadowRoot) => { (root.querySelector(tag) as any).value = value; };
-
-  it("保存値を state の種が上書きするとき、失われる値と #init=element を言う（既定と #init=auto）", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="value: prefs"></${tag}><${tag} id="auto" data-wcs="value#init=auto: draft"></${tag}>`,
-      { prefs: { theme: "light" }, draft: { text: "seed" } },
-      (root) => {
-        (root.querySelector(tag) as any).value = { theme: "dark" };
-        (root.querySelector("#auto") as any).value = { text: "stored" };
-      },
-    ));
-    expect(kinds(told)).toEqual(["storage-first-sync", "storage-first-sync"]);
-    expect(told[0]).toContain(`had loaded {"theme":"dark"}`);
-    expect(told[0]).toContain(`what "prefs" started with ({"theme":"light"})`);
-    expect(told[0]).toContain("value#init=element: prefs");
-    expect(told[1]).toContain(`what "draft" started with`);
-  });
-
-  it("同じ値、何も保存されていない、state の側が undefined、#init=none のときは言わない", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} id="same" data-wcs="value: same"></${tag}><${tag} id="empty" data-wcs="value: empty"></${tag}>` +
-      `<${tag} id="undef" data-wcs="value: undef"></${tag}><${tag} id="none" data-wcs="value#init=none: none"></${tag}>`,
-      { same: { a: 1 }, empty: { a: 1 }, undef: undefined, none: { a: 1 } },
-      (root) => {
-        (root.querySelector("#same") as any).value = { a: 1 };
-        (root.querySelector("#undef") as any).value = { a: 2 };
-        (root.querySelector("#none") as any).value = { a: 2 };
-      },
-    ));
-    expect(told).toEqual([]);
-  });
-
-  it("#init=element で、保存の無いキーが種を null に置き換えるとき、5.0 は種を残すと言う", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="value#init=element: cart"></${tag}><${tag} data-wcs="value#init=element: wishlist"></${tag}>`,
-      { cart: [], wishlist: ["tea"] },
-      stored(tag, null),
-    ));
-    expect(kinds(told)).toEqual(["storage-missing-key", "storage-missing-key"]);
-    expect(told[0]).toContain(`what "cart" started with ([])`);
-    expect(told[1]).toContain(`what "wishlist" started with (["tea"])`);
-    expect(told[0]).toContain("give the default where it is read");
-  });
-
-  // いくつかの欄を 1 つの値として保存する書き方（getter が欄をまとめ、setter が配り直す）。例のアプリ 5 本がこう書いていて、
-  // 最初の版はそれに「種を null に置き換えた」と言っていた — setter が null を無視するので、何も置き換わっていない
-  it("#init=element のパスが getter と setter の対で、setter が null を取り合わないなら言わない（5.0 でも同じに動く）", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="value#init=element: savedPair"></${tag}>`,
-      {
-        steps: 3,
-        get savedPair() { return { count: this.steps }; },
-        set savedPair(v: any) { if (v && typeof v.count === "number") this.steps = v.count; },
-      },
-      stored(tag, null),
-    ));
-    expect(told).toEqual([]);
-  });
-
-  // setter の書き込みは、前の値も書いた値も後付けに伝わらない。getter を読めば分かるが、後付けはページより先に getter を
-  // 評価しない（評価すると diagnostics の [wcs/setter-unobserved] が、黙っていたページで鳴った）
-  it("setter のあるパスは、setter が null をそのまま置いても言わない", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="value#init=element: savedSlot"></${tag}>`,
-      {
-        slot: { a: 1 } as unknown,
-        get savedSlot() { return this.slot; },
-        set savedSlot(v: unknown) { this.slot = v; },
-      },
-      stored(tag, null),
-    ));
-    expect(told).toEqual([]);
-  });
-
-  it("#init=element の getter は、後付けが先に評価しない（束縛より前に読まれた回数は 0）", async () => {
-    const tag = storageLike();
-    let reads = 0;
-    let readsAtFirstWrite = -1;
-    await notices(() => page(
-      `<${tag} data-wcs="value#init=element: savedOnce"></${tag}>`,
-      {
-        kept: 1,
-        get savedOnce() { reads += 1; return { kept: this.kept }; },
-        set savedOnce(_v: unknown) { if (readsAtFirstWrite < 0) readsAtFirstWrite = reads; },
-      },
-      stored(tag, null),
-    ));
-    // 要素の値（null）が setter に届いた時点で、getter はまだ一度も評価されていない
-    expect(readsAtFirstWrite).toBe(0);
-  });
-
-  it("最初の同期が済んだ後で要素が null を書いても（保存を消した）、種を置き換えたとは言わない", async () => {
-    const tag = storageLike();
-    let root!: ShadowRoot;
-    const first = await notices(async () => {
-      ({ root } = await page(`<${tag} data-wcs="value#init=element: later"></${tag}>`, { later: null }, stored(tag, null)));
-    });
-    expect(first).toEqual([]);
-    const told = await notices(async () => {
-      const el = root.querySelector(tag) as any;
-      el.value = { a: 1 };
-      el.dispatchEvent(new CustomEvent(`${tag}:value-changed`, { detail: { a: 1 } }));
-      await flush();
-      el.value = null;
-      el.dispatchEvent(new CustomEvent(`${tag}:value-changed`, { detail: null }));
-    });
-    expect(told).toEqual([]);
-  });
-
-  it("#init=element で、保存値がある・種が null のときは言わない", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} id="has" data-wcs="value#init=element: has"></${tag}><${tag} id="nul" data-wcs="value#init=element: nul"></${tag}>`,
-      { has: [], nul: null },
-      (root) => {
-        (root.querySelector("#has") as any).value = [1];
-        (root.querySelector("#nul") as any).value = null;
-      },
-    ));
-    expect(told).toEqual([]);
-  });
-
-  it("パッケージがページの束縛より後に読み込まれる要素は、定義されたときに見る（state の束縛が書く前）", async () => {
-    // (happy-dom は後からの定義を既存の要素に適用しない: 読み込み済みの値は、テストが要素に置く)
-    const tag = `v5-late-${seq++}`;
-    let root!: ShadowRoot;
-    const before = await notices(async () => { ({ root } = await page(`<${tag} data-wcs="value: lateOne"></${tag}>`, { lateOne: { theme: "light" } })); });
-    expect(before).toEqual([]);
-    const told = await notices(async () => {
-      (root.querySelector(tag) as any).value = { theme: "dark" };
-      customElements.define(tag, class extends HTMLElement {
-        static wcBindable = {
-          protocol: "wc-bindable", version: 1,
-          properties: [{ name: "value", event: `${tag}:value-changed` }],
-          inputs: [{ name: "storageKey" }, { name: "value" }],
-        };
-      });
-      await customElements.whenDefined(tag);
-    });
-    expect(kinds(told)).toEqual(["storage-first-sync"]);
-    expect(told[0]).toContain(`had loaded {"theme":"dark"}`);
-    expect(told[0]).toContain(`what "lateOne" started with ({"theme":"light"})`);
-  });
-
-  it("定義の来ない要素と、定義されることのない名前（予約された名前）の要素は、そのままにする", async () => {
-    const told = await notices(async () => {
-      await page(`<v5-never-${seq++} data-wcs="value: label"></v5-never-${seq}>`, { label: "x" });
-      // (予約された名前の要素にプロパティを束ねたページでは、core 自身の定義待ちも拒まれる: ここは後付けだけを呼ぶ)
-      const reserved = document.createElement("font-face");
-      hooks.ssrMark!({} as any, reserved, [{ kind: K_PROP, custom: true, name: "value", init: null, pattern: { path: "label" } } as any]);
-      await flush();
-    });
-    expect(told).toEqual([]);
-  });
-
-  it("JSON にできない値と、長い値も、落ちずに短くして言う。束縛は書いたとおりに（#init= も）言う", async () => {
-    const tag = storageLike();
-    const loop: Record<string, unknown> = {};
-    loop.self = loop;
-    const long = "x".repeat(80);
-    const told = await notices(() => page(
-      `<${tag} id="loop" data-wcs="value: looped"></${tag}><${tag} id="fn" data-wcs="value: fn"></${tag}>` +
-      `<${tag} id="long" data-wcs="value#init=state: longOne; trigger#init=element: unusedTrigger"></${tag}>`,
-      { looped: { a: 1 }, fn: { a: 1 }, longOne: "short", unusedTrigger: false },
-      (root) => {
-        (root.querySelector("#loop") as any).value = loop;
-        (root.querySelector("#fn") as any).value = () => 1;
-        (root.querySelector("#long") as any).value = long;
-      },
-    ));
-    expect(kinds(told)).toEqual(["storage-first-sync", "storage-first-sync", "storage-first-sync"]);
-    expect(told[0]).toContain("had loaded [object Object]");
-    expect(told[1]).toContain("had loaded () => 1");
-    expect(told[2]).toContain(`had loaded "${"x".repeat(36)}...`);
-    expect(told[0]).toContain(`<${tag}>'s "value: looped" had loaded`);
-    expect(told[2]).toContain(`<${tag}>'s "value#init=state: longOne" had loaded`);
-  });
-
-  it("まだ読めないパス（投げる getter、行のパス）は言わない", async () => {
-    const tag = storageLike();
-    const told = await notices(async () => {
-      try {
-        await page(
-          `<${tag} id="bad" data-wcs="value: bad"></${tag}>`,
-          { get bad() { throw new Error("not yet"); } },
-          stored("#bad", { a: 1 }),
-        );
-      } catch { /* the binding of the throwing getter fails as it does without the add-on */ }
-    });
-    expect(told).toEqual([]);
-  });
-});
-
-describe("束ねる前のページ: trigger（attr.on* は script-guard が、handle は core が 5.0 で拒むので、予告は無い）", () => {
-  it("束ねた時点で真の trigger は、5.0 では要素が勝つと言う。偽・#init= 付きは言わない", async () => {
-    const tag = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="trigger: goNow"></${tag}><${tag} data-wcs="trigger: later"></${tag}><${tag} data-wcs="trigger#init=state: pinned"></${tag}>`,
-      { goNow: true, later: false, pinned: true },
-    ));
-    expect(kinds(told)).toEqual(["trigger-first-sync"]);
-    expect(told[0]).toContain(`"goNow" is true when the page is bound`);
-  });
-
-  // 5.0's core refuses a handle bound to a path (handle-outputs.test.ts): the notice "handle-as-value" of 4.34 is gone
-  it("handle の出力をパスに束ねても、後付けは何も言わない（5.0 では core が拒み、ページの初期化が失敗する）", async () => {
-    const tag = storageLike();
-    let failed: unknown = null;
-    const told = await notices(async () => {
-      failed = await page(`<${tag} data-wcs="stream: cam"></${tag}>`, { cam: null }).then(() => null, (e: unknown) => e);
-    });
-    expect(told).toEqual([]);
-    expect(failed).toBeInstanceOf(Error);
-  });
-
-  // 5.0's script-guard add-on refuses attr.on*: as the page is planned (script-guard.test.ts): the notice "attr-on" of
-  // 4.34 is gone. This page installs v5-migration alone, so the binding is written as on 4.x
-  it("attr.on*: は言わない（5.0 では script-guard の後付けが拒む）", async () => {
-    let root: ShadowRoot | null = null;
-    const told = await notices(async () => { ({ root } = await page(`<button data-wcs="attr.onClick: code">x</button>`, { code: "go()" })); });
-    expect(told).toEqual([]);
-    expect(root!.querySelector("button")!.getAttribute("onclick")).toBe("go()");
-  });
-
-  it("ほかの束縛（属性・イベントのトークン・コマンド・テキスト）と、宣言の無い要素・ネイティブ要素は見ない", async () => {
-    const tag = storageLike();
-    const plainTag = `v5-plain-${seq++}`;
-    customElements.define(plainTag, class extends HTMLElement {});
-    const scoped = storageLike();
-    const told = await notices(() => page(
-      `<${tag} data-wcs="attr.title: label; command.save: $command.keep; eventToken.value: got"></${tag}>` +
-      `<${plainTag} data-wcs="title: label"></${plainTag}><v5-undefined-${seq++} data-wcs="attr.title: label"></v5-undefined-${seq}>` +
-      `<p data-wcs="textContent: label"></p><${scoped} id="scoped" data-wcs="value: scopedOne"></${scoped}>`,
-      { label: "x", scopedOne: null, $commandTokens: ["keep"], $eventTokens: ["got"], $on: { got() {} } },
-      // (a scoped registry's element names its registry)
-      (root) => { (root.querySelector("#scoped") as any).customElementRegistry = customElements; },
-    ));
-    expect(told).toEqual([]);
-  });
-
-  it("配列でない宣言・空の項目のある宣言の要素も、落とさずに読み飛ばす", async () => {
-    const bare = `v5-bare-${seq++}`;
-    customElements.define(bare, class extends HTMLElement {
-      static wcBindable = { protocol: "wc-bindable", version: 1 };
-    });
-    const holes = `v5-holes-${seq++}`;
-    customElements.define(holes, class extends HTMLElement {
-      static wcBindable = { protocol: "wc-bindable", version: 1, properties: [null], inputs: [null] };
-    });
-    const told = await notices(async () => {
-      for (const tag of [bare, holes]) {
-        try {
-          await page(`<${tag} data-wcs="value: label; trigger: label; stream: label"></${tag}>`, { label: "x" });
-        } catch { /* a declaration the core refuses is refused as before */ }
-      }
-    });
-    expect(told).toEqual([]);
-  });
-
-  it("ルートから読めないパス（行のパス、$ の名前）に束ねたものは、後付けでは見ない", async () => {
-    const tag = storageLike();
-    const told = await notices(async () => {
-      try {
-        await page(`<${tag} data-wcs="value: .row"></${tag}><${tag} id="dollar" data-wcs="trigger: $1"></${tag}>`, { a: 1 }, (root) => { (root.querySelector(tag) as any).value = { a: 2 }; });
-      } catch { /* a row path outside a row fails as before */ }
-    });
-    expect(told).toEqual([]);
-  });
-
-  it("書き損じた data-wcs は、後付けでは落とさない（ページは今までどおり束縛で失敗する）", async () => {
-    const tag = storageLike();
-    const told = await notices(async () => {
-      try {
-        await page(`<${tag} data-wcs="value: a; value"></${tag}>`, { a: 1 });
-      } catch { /* the page fails as it does without the add-on */ }
-    });
-    expect(told).toEqual([]);
-  });
-
-  // (4.34 looked for javascript: URLs when a root connected and after a drain that wrote one: gone with that notice)
-  it("ルートの段階も drain の終わりも聞かない", () => {
+describe("後付け v5-migration（5.0 では言うことが無い）", () => {
+  it("何も聞かない: どのフックも埋めない", () => {
+    expect(hooks.ssrMark).toBeUndefined();
+    expect(hooks.written).toBeUndefined();
     expect(hooks.element).toBeUndefined();
     expect(hooks.drained).toBeUndefined();
   });
 
-  it("束ねる所が渡すのが束縛の一覧でないとき（テキストの束縛、テンプレートの目印）は何もしない", () => {
+  it("4.34 が言った最初の同期の 3 つは、5.0 の既定になり、何も言わない: 保存値が勝ち、保存の無いキーは種を残し、真の trigger は走らない", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      hooks.ssrMark!({} as any, document.createTextNode("{{ a }}"), "a");
-      hooks.ssrMark!({} as any, document.createComment("for"), document.createElement("template"));
-      expect(warn).not.toHaveBeenCalled();
+      const tag = storageLike();
+      const { read } = await page(
+        `<${tag} id="stored" data-wcs="value: prefs"></${tag}><${tag} data-wcs="value: cart"></${tag}><${tag} data-wcs="trigger: goNow"></${tag}>`,
+        { prefs: { theme: "light" }, cart: [], goNow: true },
+        (root) => { (root.querySelector("#stored") as any).value = { theme: "dark" }; },
+      );
+      expect(read("prefs")).toEqual({ theme: "dark" });
+      expect(read("cart")).toEqual([]);
+      expect(read("goNow")).toBe(false);
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes("[wcs/v5-migration]"))).toEqual([]);
     } finally {
       warn.mockRestore();
     }
-  });
-
-  // src/features/v5-migration.ts は dom/view.ts を import しない（分割ビルドの core が 1 チャンク増える）ので、
-  // 束縛の種類の番号を自分で持つ。番号を変えるなら両方を変える
-  it("束縛の種類の番号は dom/view.ts のものと同じ", () => {
-    expect(K_PROP).toBe(1);
-  });
-});
-
-describe("要素が書くもの（5.0 で数値の入力は数値を書き、script-guard は javascript: の URL を書かないので、予告は無い）", () => {
-  const type = (input: HTMLInputElement, value: string) => {
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-  };
-
-  // 5.0's number input writes a number (dom/view.ts fieldValue — number-input.test.ts): the notice "number-input" of
-  // 4.34 is gone with it
-  it("数値の入力は数値を書き、何も言わない。文字の欄も言わない", async () => {
-    const { root } = await page(
-      `<input id="num" type="number" data-wcs="value: quantity"><input id="text" type="text" data-wcs="value: asText">`,
-      { quantity: 5, asText: 5 },
-    );
-    expect(await notices(async () => { type(root.querySelector("#num")!, "7"); })).toEqual([]);
-    expect(await notices(async () => { type(root.querySelector("#text")!, "7"); })).toEqual([]);
-  });
-
-  // 5.0's script-guard add-on does not write one (script-guard.test.ts): the notice "javascript-url" of 4.34 is gone.
-  // This page installs v5-migration alone, so the URL is written as on 4.x
-  it("束ねた href が javascript: の URL を持っても言わない（5.0 では script-guard の後付けが書かない）", async () => {
-    let root: ShadowRoot | null = null;
-    let write: ((fn: (s: any) => void) => Promise<void>) | null = null;
-    const seeded = await notices(async () => { ({ root, write } = await page(`<a data-wcs="href: link">x</a>`, { link: "javascript:void(0)" })); });
-    expect(seeded).toEqual([]);
-    expect(root!.querySelector("a")!.getAttribute("href")).toBe("javascript:void(0)");
-    expect(await notices(() => write!((s) => { s.link = " JavaScript:void(1)"; }))).toEqual([]);
-  });
-});
-
-// 5.0 keeps the browser from sending such a form (dom/plan.ts sends — submit-default.test.ts): the notice
-// "submit-default" of 4.34, and the one it kept in sessionStorage for the next load, are gone with it
-describe("ブラウザが送るフォーム（5.0 が止めるので、予告 submit-default は無い）", () => {
-  // (a submit does not leave a shadow root: this page is the document's)
-  let host: HTMLElement | null = null;
-  afterEach(() => {
-    host?.remove();
-    host = null;
-    engines.delete(document);
-  });
-
-  it("action も method も無いフォームの送信は防がれ、何も言わず、何も覚えない", async () => {
-    host = document.createElement("div");
-    host.innerHTML = `<wcs-state></wcs-state><form data-wcs="onsubmit: save"><button>go</button></form>`;
-    const el = host.querySelector("wcs-state") as any;
-    el.setInitialState({ saved: 0, save() { this.saved++; } });
-    document.body.appendChild(host);
-    await el.connectedCallbackPromise;
-    await getBindingsReady(document);
-    await flush();
-    let sent = true;
-    const told = await notices(async () => {
-      sent = host!.querySelector("form")!.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
-    });
-    expect(sent).toBe(false);
-    expect(told).toEqual([]);
-    expect(sessionStorage.getItem("wcs:v5-migration:submit")).toBeNull();
   });
 });

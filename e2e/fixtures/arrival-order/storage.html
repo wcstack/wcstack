@@ -6,8 +6,9 @@
   <title>fixture: arrival order — stored values and the first sync</title>
   <!-- Four stored values, one for each row of the state README's authority table that a two-way member can take:
        `#init=element`, the default (state), `#init=auto` over an empty slot and over a slot that holds a value.
-       Both sides hold a value on purpose, to see which wins: the lint names `a` (wcs/storage-init-seed) and `b`
-       (wcs/storage-seed-clobber — the default 5.0 changes, docs/v5-direction-2026-11.md §3.1).
+       Both sides hold a value on purpose, to see which wins. Since 5.0 the default (`b`) is won by the element too:
+       <wcs-storage>'s value declares `initial: "target"` (docs/v5-direction-2026-11.md §3.1); up to 4.x the state won,
+       and the lint named `a` (wcs/storage-init-seed) and `b` (wcs/storage-seed-clobber).
        e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
        allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
   <!-- scripts -->
