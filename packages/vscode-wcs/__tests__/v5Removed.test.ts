@@ -3,6 +3,7 @@
  * error になる（docs/migration-v5.md）: `attr.on*:`（wcs/template-syntax）、`$behavior` の 2 つ（wcs/behavior-invalid）、
  * `<wcs-storage>` の `key`（wcs/storage-key-removed — storageKeyValidator.test.ts）。ほか（`$postUpdate` の `*`、要素のほかの
  * 入力より前に書いた `trigger:`）は 5.0 の振る舞いになり、言うことが無い。`wcs/v5-migration` の code は 5.0 の lint には無い。
+ * 予告した state の後付け `v5-migration` も 5.0 で無くなり、その名前は `wcs/feature-unknown`（docs/migration-v5.md#v5-migration-removed）。
  */
 import { describe, it, expect } from 'vitest';
 import { validateDocument } from '../src/core/validateDocument.js';
@@ -66,5 +67,28 @@ describe('$behavior の 2 つ（5.0 で外した）', () => {
     const html = statePage('  $behavior: { sameValueGuard: false, enableDirectionalInitialSync: false, enableMustache: false },');
     expect(of(html, WcsDiagnosticCode.BehaviorInvalid).map((d) => [d.severity, textOf(html, d)]))
       .toEqual([['error', 'sameValueGuard'], ['error', 'enableDirectionalInitialSync']]);
+  });
+});
+
+// state's v5-migration add-on (4.34's notices) is gone in 5.0: the manifest's `features` no longer lists it
+describe('後付け v5-migration（5.0 で外した）', () => {
+  it('features= と $features の名前を wcs/feature-unknown の error にし、5.0 で外れたと言う', () => {
+    const html = `<wcs-state features="scopes v5-migration"><script type="module">
+export default {
+  $features: ["temporal", "v5-migration"],
+};
+</script></wcs-state>`;
+    const found = of(html, WcsDiagnosticCode.FeatureUnknown);
+    expect(found.map((d) => [d.severity, textOf(html, d)])).toEqual([['error', 'v5-migration'], ['error', 'v5-migration']]);
+    for (const d of found) expect(d.message).toContain('"v5-migration" is an add-on 5.0 removed');
+    expect(found[0].message).toContain('docs/migration-v5.md#v5-migration-removed');
+    expect(of(html, WcsDiagnosticCode.FeatureUnknown, 'ja')[0].message).toContain('5.0 で外れた後付け');
+  });
+
+  it('ほかの知らない名前は、今までどおりの文面（名前の一覧ともしかして）', () => {
+    const html = statePage('  $features: ["temporl"],');
+    const [d] = of(html, WcsDiagnosticCode.FeatureUnknown);
+    expect(d.message).toContain('"temporl" is not an add-on');
+    expect(d.message).not.toContain('5.0 removed');
   });
 });

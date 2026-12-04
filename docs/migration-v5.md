@@ -18,7 +18,7 @@
 2. **Run the lint** (`npx @wcstack/lint`, or the VS Code extension). What can be read from the markup and the scripts alone is reported as `wcs/v5-migration` (info), and the rules that already name a trap say that 5.0 changes it.
 3. **Write the form that works in both.** Every section below gives one. Nothing here needs 5.0: each form is valid on 4.x today.
 
-The add-on changes nothing a page does and adds nothing to the core (`core.min.js` is the same size). 5.0 removes it.
+The add-on changes nothing a page does and adds nothing to the core (`core.min.js` is the same size). 5.0 removes it: a page that installs it by name takes it out before it upgrades ([v5-migration-removed](#v5-migration-removed)).
 
 What it does not see: the notices about an element's own bindings (a stored value, a `trigger`, a handle, `attr.on*:`) look at the elements of the page and of content a router or a binder hands over later, not at those inside a `for:` or an `if:`. And it tells only what a page can write differently today — the sections say where that leaves a case out (a getter's list, a path with a setter).
 
@@ -44,6 +44,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
 | A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
+| The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
 ---
 
@@ -219,6 +220,15 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a server, a CI or a test run on Node 20 or older (Node 20 left its support in April 2026).
 - **Told**: npm warns when it installs them on an older Node.
 - **For both**: Node 22 or later.
+
+<a id="v5-migration-removed"></a>
+## The `v5-migration` add-on is removed
+
+- **4.34**: the add-on that tells a page what 5.0 changes is in the full entries; a `/core` page installs it by name — `@wcstack/state/features/v5-migration`, the `v5Migration` export of `@wcstack/state`, or `v5-migration` in `features=` / `$features`.
+- **5.0**: it is gone, as it announced, with nothing left to tell: the module, the export and the name.
+- **Affected**: a page that installs it by name. An import of the module or of the export fails, and the page's module with it. The name fails like any name that is not an add-on: in `features=` the split auto entry fails before it defines `<wcs-state>` (`[wcs/feature-unknown]`), and in `$features` its state fails (`[wcs/feature-unknown]` on the split auto entry, `[wcs/feature-not-installed]` elsewhere). A page on a full entry has nothing to take out.
+- **Told**: the 5.0 lint reports the name in `features=` / `$features` (`wcs/feature-unknown`, error), and says that 5.0 removed it.
+- **For both**: take it out once 4.34 has nothing more to say about the page.
 
 ---
 

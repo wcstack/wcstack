@@ -214,7 +214,7 @@ Hover 本文の言語は `wcstack.messageLanguage` に従います（既定: VS 
 | 4.0 で外れた宣言キーの読み出し（`wcs/declaration-alias-read`。黙って undefined） | `this.$streams` | ⚠ warning |
 | 4.0 で外れた `$scan`（`wcs/scan-declaration-invalid`。ランタイムの `diagnostics` 機能があれば読み込み時に throw — ボリュームは接ぎ木を拒んで console.error） | `$scan: { … }` → `$watch` / `$on` で畳む | ❌ error |
 | `$behavior` のキー・値・形、ボリュームの `$behavior`（`wcs/behavior-invalid`。キーと値の型は manifest の `behaviorOptions` — 5.0（未リリース）から `enableMustache` だけ。5.0 で外れた `sameValueGuard` / `enableDirectionalInitialSync` には、外れたことと何が常に有効かを言う） | `$behavior: { enableMustach: false }` | ❌ error |
-| `$features` / root の `features=` の知らない名前（`wcs/feature-unknown`。名前は manifest の `features`） | `$features: ["temporl"]` | ❌ error |
+| `$features` / root の `features=` の知らない名前（`wcs/feature-unknown`。名前は manifest の `features`。4.34 が 5.0 を予告した `v5-migration` には、5.0（未リリース）で外れたと言う） | `$features: ["temporl"]` | ❌ error |
 | 配列でない・ボリュームの `$features`（error）、root 以外の `<wcs-state>` の `features=`（読まれない — warning）（`wcs/features-invalid`） | `<wcs-state mount="x" features="formats">` | ❌ / ⚠ |
 | 範囲の外の添字の読み出し（`wcs/index-param-range`。読んだ時点で throw。class 構文の state は warning） | `get "items.*.x"() { return this.$129; }` | ❌ error |
 | ボリュームが拒む宣言（`wcs/volume-declaration`。4.0 の scopes/volume.ts。`$stream`・`$watch`・`$listKeys`・`$renderedCallback` は接ぎ木を拒んで console.error — error。`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` は console.warn で知らせて無視 — warning。class 構文の state は 1 段下げる） | `<wcs-state mount="cart">` の `$watch: { … }` | ❌ / ⚠ |

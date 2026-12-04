@@ -46,6 +46,18 @@ const FEATURES_KEY = '$features';
  * manifest's — an engine of 4.x still lists both, and then they are options.
  */
 const REMOVED_BEHAVIOR_KEYS: ReadonlySet<string> = new Set(['sameValueGuard', 'enableDirectionalInitialSync']);
+/**
+ * The add-on 5.0 removed: 4.34's notices of what 5.0 changes. Named only for the message, as the keys above: whether
+ * a name is an add-on is the manifest's — an engine of 4.x still lists it, and then it is one.
+ */
+const REMOVED_FEATURES: ReadonlySet<string> = new Set(['v5-migration']);
+
+/** The message for a name that is not an add-on (the manifest's `features`). */
+function featureUnknown(name: string, msgs: WcsMessageCatalog): string {
+  return REMOVED_FEATURES.has(name)
+    ? msgs.featureRemoved(name)
+    : msgs.featureUnknown(name, FEATURE_NAMES, suggestion(name, FEATURE_NAMES, msgs));
+}
 
 export function validateConfigDeclarations(
   html: string,
@@ -159,8 +171,7 @@ function validateFeatures(block: WcsScriptBlock, msgs: WcsMessageCatalog, out: W
       const name = element.text.slice(1, -1);
       if (!FEATURE_NAMES.includes(name)) {
         // 範囲は引用符の内側（名前そのもの）
-        push(out, WcsDiagnosticCode.FeatureUnknown, start + 1, start + 1 + name.length,
-          msgs.featureUnknown(name, FEATURE_NAMES, suggestion(name, FEATURE_NAMES, msgs)));
+        push(out, WcsDiagnosticCode.FeatureUnknown, start + 1, start + 1 + name.length, featureUnknown(name, msgs));
       }
     } else if (elementKind !== 'unknown') {
       // 文字列でないリテラル（`1` / `null` / `{}`）は名前になり得ない。識別子・spread は黙る
@@ -201,8 +212,7 @@ function validateFeaturesAttributes(html: string, stateTagName: string, msgs: Wc
     let t: RegExpExecArray | null;
     while ((t = token.exec(value)) !== null) {
       if (FEATURE_NAMES.includes(t[0])) continue;
-      push(out, WcsDiagnosticCode.FeatureUnknown, valueStart + t.index, valueStart + t.index + t[0].length,
-        msgs.featureUnknown(t[0], FEATURE_NAMES, suggestion(t[0], FEATURE_NAMES, msgs)));
+      push(out, WcsDiagnosticCode.FeatureUnknown, valueStart + t.index, valueStart + t.index + t[0].length, featureUnknown(t[0], msgs));
     }
   }
 }

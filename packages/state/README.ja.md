@@ -254,7 +254,6 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
 | `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0（未リリース）から |
 | `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0（未リリース）から |
-| `@wcstack/state/features/v5-migration` | 5.0 でこのページの何が変わるかを、ページがそれをしたときにコンソールで 1 回言う — [5.0 でページの何が変わるか](#50-でページの何が変わるかv5-migration)。4.34 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
@@ -296,11 +295,14 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）・`delegation` と `script-guard`（どちらも 5.0（未リリース）から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`delegation` と `script-guard`（どちらも 5.0（未リリース）から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
-`$features` は `#46` を throw し、ボリュームは `$features` を宣言できません。
+`$features` は `#46` を throw し、ボリュームは `$features` を宣言できません。4.34 が 5.0 の変更をページに
+知らせた後付け `v5-migration` は、5.0（未リリース）で無くなりました: 名前はほかの名前と同じに失敗し、
+`@wcstack/state/features/v5-migration` や `v5Migration` を import するページは読み込めません
+（[5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md#v5-migration-removed)）。
 
 `dist/split/auto.js` も、上と同じ理由で、版を固定した素の `/npm/` パスから読み、`esm.run` は通さない
 でください。`exports` には入っていません: 実行時に組み立てる URL をバンドラは追えないので、バンドルする
@@ -317,14 +319,6 @@ state ごとにアドオンを読み込むのは分割版の auto エントリ�
 Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してください: それらのスクリプトをページに残し、
 `<wcs-state src>` のファイルをビルドと一緒に出します（[Vite でビルドする](../typescript/README.ja.md#vite-でビルドする)）。
 4.25 までは、スクリプトに `vite-ignore` を付け、`src=` のファイルは自分で出してください。
-
-### 5.0 でページの何が変わるか（`v5-migration`）
-
-4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 最初の同期が上書きした保存値。（4.34 は、行が持っていた id の別のオブジェクトを渡した一覧、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL、`attr.on*:`、パスに束ねた handle も言った。5.0（未リリース）からは、行は残り、フォームは送られず、`*` はすべての行になり、数値の入力は数値を書き、URL と `attr.on*:` は `script-guard` の後付けが拒み —— [セキュリティ](#セキュリティ) —— handle は[パスに束ねられない](#バインディング-authority-init--sync)。）文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
-
-知らせるのは `v5-migration` add-on です。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルに入っていて、`/core` のページは `@wcstack/state/features/v5-migration` を入れると出ます。ページの動きは何も変えず、core にも何も足しません。5.0 で add-on ごと無くなります。マークアップとスクリプトだけから読めるものは、lint が言います（`wcs/v5-migration`）。
-
-知らせるのは、ページが今日ちがう書き方をできるものです。getter が返す一覧と、setter のあるパスに束ねた `<wcs-storage>` には知らせません（getter の行も 5.0 では残りますが、4.x にはそれと同じにする書き方がありません。`null` をどうするかは setter が決めます）。要素の束縛についての知らせは、ページの要素と、後から渡された内容の要素を見ます。`for:` や `if:` の中の要素は見ません。それらについて 5.0 が何を変えるかは、手引きに書いてあります。
 
 ## 基本的な使い方
 
