@@ -229,6 +229,8 @@ The promise **resolves** in every terminal case and never rejects:
 - network error → resolves to `null` (the error is exposed on `error` / `wcs-upload:error`)
 - abort → resolves to `null`
 
+Since 5.0 (not released yet) the declaration says what `upload()` requires: `requires: ["url", "files"]` (`UploadCore.upload(url, files)` takes them as arguments and requires nothing) — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and an upload without them is refused as before (`[wcs/command-not-ready]`).
+
 Because `null` is also a valid resolved value, do not use the resolved value to detect failure — observe `error` / `status` (or the `wcs-upload:error` / `wcs-upload:response` events) instead. This mirrors `@wcstack/fetch`, where errors flow through state rather than promise rejection.
 
 > Note on the headless Core: `UploadCore.upload(url, files)` is `async` and **never throws / never rejects**. A synchronously-detectable argument error (missing `url` or empty `files`) is surfaced on the `error` property as a plain `{ message }` object and dispatched as `wcs-upload:error`, and the call resolves to `null`. The Shell's `upload()` never reaches this path: it owns the `url`/file lifecycle and returns `null` for a missing `url` or missing files, treating "no destination" / "no files" as a **silent** no-op (no `error` is set, no event fired).

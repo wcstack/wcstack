@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Storage } from "../src/components/Storage";
+import { StorageCore } from "../src/core/StorageCore";
 import { bootstrapStorage } from "../src/bootstrapStorage";
 import { registerComponents } from "../src/registerComponents";
 import { registerAutoTrigger, unregisterAutoTrigger } from "../src/autoTrigger";
@@ -193,10 +194,14 @@ describe("Storage", () => {
     expect(inputs.every((i) => i.attribute === undefined)).toBe(true);
   });
 
-  it("wcBindable commandsをCoreからload/save/removeとして継承している", () => {
+  it("wcBindable commandsはCoreと同じload/save/removeで、どれも要素のキー storageKey を要る（Core は key）", () => {
     const commands = Storage.wcBindable.commands!;
-    expect(commands.map((c) => c.name)).toEqual(["load", "save", "remove"]);
+    expect(commands.map((c) => c.name)).toEqual(StorageCore.wcBindable.commands!.map((c) => c.name));
     expect(commands.every((c) => c.async === undefined)).toBe(true);
+    expect(commands.map((c) => c.requires)).toEqual([["storageKey"], ["storageKey"], ["storageKey"]]);
+    // the element has no `key` (5.0): what a command requires is a member of the element's own declaration
+    const members = [...Storage.wcBindable.properties.map((p) => p.name), ...Storage.wcBindable.inputs!.map((i) => i.name)];
+    for (const c of commands) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
   });
 
   it("valueはproperties（観測）とinputs（設定）の両方に現れる", () => {

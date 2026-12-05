@@ -412,6 +412,8 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `sendMessage(data)` | 接続経由でデータを送信 |
 | `close(code?, reason?)` | 接続を閉じる。4.25 から、`code` の位置にある数でないもの —— `on…: $command.x` の束縛が最初に渡すイベント —— は無視し、`reason` も一緒に無視します: トークンに直結した「切断」ボタンで接続が閉じます（以前はイベントが `WebSocket.close()` に届いて例外になり、ソケットは開いたままでした） |
 
+5.0（未リリース）から、宣言は `sendMessage`（と `WebSocketCore` の `send`）が要るものを言います: `requires: ["connected"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、ソケットが開く前に送るメッセージは今までどおり拒まれます（`[wcs/command-not-ready]`）。
+
 ## wc-bindable-protocol
 
 `WebSocketCore` と `<wcs-ws>` はどちらも `wc-bindable-protocol` 契約を宣言しており、プロトコル対応の任意のフレームワーク、アダプタ、remote proxy、ツール層と相互運用できます。

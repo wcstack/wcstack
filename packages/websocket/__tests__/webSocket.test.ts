@@ -91,6 +91,13 @@ describe("WcsWebSocket コンポーネント", () => {
     expect(WcsWebSocket.wcBindable.commands?.map(command => command.name)).toEqual(["connect", "sendMessage", "close"]);
   });
 
+  it("sendMessage は connected を要る（Core の send と同じ requires）。名前は宣言したメンバー", () => {
+    const decl = WcsWebSocket.wcBindable;
+    expect(decl.commands!.filter(c => c.requires).map(c => [c.name, c.requires])).toEqual([["sendMessage", ["connected"]]]);
+    const members = [...decl.properties.map(p => p.name), ...(decl.inputs ?? []).map(i => i.name)];
+    for (const c of decl.commands!) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+  });
+
   describe("属性アクセサ", () => {
     it("url属性の読み書きができる", async () => {
       const el = createElement();

@@ -181,6 +181,8 @@ The DOM trigger **always posts a string** — the literal `data-worker-text`, or
 | `post`      | Post a structured-cloneable value to the worker (never rejects — failures go to `error`). The headless `WorkerCore.post(data, transfer?)` also accepts a transfer list. |
 | `terminate` | Terminate the worker (idempotent).                                                          |
 
+Since 5.0 (not released yet) the declaration says what `post` requires: `requires: ["running"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a post with no worker running is refused as before (`[wcs/command-not-ready]`).
+
 State-driven invocation uses the command-token protocol:
 
 ```html

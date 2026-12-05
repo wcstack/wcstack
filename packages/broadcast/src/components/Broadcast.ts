@@ -25,9 +25,18 @@ export class WcsBroadcast extends HTMLElement {
       { name: "name", attribute: "name" },
       { name: "manual", attribute: "manual" },
     ],
-    // Commands are identical to the Core's — no rename needed since the `name` /
-    // `manual` attribute accessors do not collide with open/post/close.
-    commands: BroadcastCore.wcBindable.commands,
+    // Commands are the Core's — no rename needed since the `name` / `manual` attribute
+    // accessors do not collide with open/post/close. `post` requires a `name` (`requires`,
+    // wc-bindable 0.11 — a declaration, stable in 1.0): the element opens a channel only
+    // with one, and a post with no channel open is refused (`[wcs/command-not-ready]`). A
+    // name is not all it takes — a `manual` element posts once `open()` has run — but the
+    // hint names what must be truthy. The Core's `open(name)` takes the name as an argument,
+    // so the Core's `post` requires nothing it declares.
+    commands: [
+      { name: "open" },
+      { name: "post", requires: ["name"] },
+      { name: "close" },
+    ],
   };
   static get observedAttributes(): string[] { return ["name"]; }
 

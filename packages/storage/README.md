@@ -419,6 +419,8 @@ The structural Core surface is normative across wcstack IO nodes ([async-io-node
 | `save()` | Save current value to storage |
 | `remove()` | Remove key from storage |
 
+Since 5.0 (not released yet) the declaration says what `load()`, `save()` and `remove()` requires: `requires: ["storageKey"]` (`StorageCore`'s: `["key"]`) — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a call without a key is refused as before (`[wcs/command-not-ready]`).
+
 #### `key` is gone (5.0)
 
 Since 5.0 (not released yet) the element's key is `storage-key` (the property `storageKey`) only. Up to 4.x it had a first name, `key`, which React and Vue keep for themselves ([Framework Integration](#framework-integration)); 4.34 announced the removal (`[wcs/v5-migration]`).

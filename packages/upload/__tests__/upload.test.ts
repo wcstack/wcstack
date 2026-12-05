@@ -51,10 +51,13 @@ describe("WcsUpload コンポーネント", () => {
     expect(inputs.every(i => i.attribute === undefined)).toBe(true);
   });
 
-  it("wcBindable commandsをCoreからupload(async)/abortとして継承している", () => {
+  it("wcBindable commandsはCoreと同じupload(async)/abortで、要素のupload()は url と files を要る（Core は引数で受ける）", () => {
     const commands = WcsUpload.wcBindable.commands!;
     expect(commands.map(c => c.name)).toEqual(["upload", "abort"]);
     expect(commands.find(c => c.name === "upload")!.async).toBe(true);
+    expect(commands.map(c => [c.name, c.requires])).toEqual([["upload", ["url", "files"]], ["abort", undefined]]);
+    const members = [...WcsUpload.wcBindable.properties.map(p => p.name), ...WcsUpload.wcBindable.inputs!.map(i => i.name)];
+    for (const c of commands) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
   });
 
   it("trigger/filesはproperties（観測）とinputs（設定）の両方に現れる", () => {
