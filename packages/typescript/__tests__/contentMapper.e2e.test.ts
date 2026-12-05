@@ -120,7 +120,7 @@ function at(file: string, text: string, needle: string): string {
 
 const EXPECTED_PAGE = [
   `${at("index.html", PAGE, "nmae")}: error TS2339: Property 'nmae' does not exist on type '{ name: string; }'.`,
-  `${at("index.html", PAGE, "coutn")}: error TS2551: Property 'coutn' does not exist on type '_WcsThis<{ count: number; items: { name: string; }[]; readonly first: any; inc(): void; }>'. Did you mean 'count'?`,
+  `${at("index.html", PAGE, "coutn")}: error TS2551: Property 'coutn' does not exist on type '_WcsThis<{ count: number; items: { name: string; }[]; readonly first: any; inc(): void; }, string>'. Did you mean 'count'?`,
 ];
 
 describe("tsc --runExternalCode（TypeScript 7.1）", () => {
@@ -195,13 +195,11 @@ describe("wcs-tsc（ビルド済みの bin）を TypeScript 7.1 で", () => {
     expect(strict.status).toBe(2);
   });
 
-  it("noImplicitThis を切った設定は警告し、--wcs-defaults なら足して検査する", () => {
+  it("strict を切った設定（noImplicitThis も無し）でも警告せず、検査する: 4.26 からインラインのスクリプトは JavaScript で、noImplicitThis は要らない", () => {
     const dir = site("wcstsc-defaults", { compilerOptions: { ...BASE_OPTIONS, strict: false } }, { "index.html": PAGE });
-    const warned = spawnSync(process.execPath, [WCS_TSC], { cwd: dir, encoding: "utf8" });
-    expect(warned.stderr).toContain("is missing compilerOptions.noImplicitThis: true");
-    const fixed = spawnSync(process.execPath, [WCS_TSC, "--wcs-defaults"], { cwd: dir, encoding: "utf8" });
-    expect(fixed.stderr).toContain("running with a temporary config that adds compilerOptions.noImplicitThis: true");
-    expect(fixed.stdout).toContain("TS2551");
+    const run = spawnSync(process.execPath, [WCS_TSC], { cwd: dir, encoding: "utf8" });
+    expect(run.stderr).not.toContain("is missing");
+    expect(run.stdout).toContain("TS2551");
     expect(readdirSync(dir).sort()).toEqual(["index.html", "tsconfig.json"]);
   });
 });
@@ -232,7 +230,7 @@ describe("dist/content-mapper.cjs を直接起動する", () => {
     expect(messages.map((m) => m.id)).toEqual([1, 2, 3]);
     expect(messages[0].result).toEqual({ positionEncoding: "utf-16", diagnosticSource: "wcs" });
     expect(messages[1].result).toEqual({});
-    expect(messages[2].result).toMatchObject({ text: "", extension: ".mts", mappings: [] });
+    expect(messages[2].result).toMatchObject({ text: "", extension: ".ts", mappings: [] });
     expect((messages[2].result.supplemental as unknown[]).length).toBe(1);
   });
 });

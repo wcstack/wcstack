@@ -16,7 +16,7 @@ npx wcs-validate --strict index.html      # typos are now errors, false warnings
 
 Since 5.0 (not released yet) the package declares Node 22 or later (`engines`).
 
-Zero runtime dependencies. `typescript` is a peer dependency — the project's own compiler is used. `wcs-schema` needs TypeScript 5 or 6: TypeScript 7 publishes no JavaScript compiler API (`typescript` exports only its version, and there is no `typescript/lib/tsc.js`). `wcs-tsc` runs on 5 or 6, and since 4.8 (not released yet) on 7.1 and later through the content mapper (below).
+Zero runtime dependencies. `typescript` is a peer dependency — the project's own compiler is used. `wcs-schema` needs TypeScript 5 or 6: TypeScript 7 publishes no JavaScript compiler API (`typescript` exports only its version, and there is no `typescript/lib/tsc.js`). `wcs-tsc` runs on 5 or 6, and since 5.0 (not released yet) on 7.1 and later through the content mapper (below).
 
 ## Commands
 
@@ -114,13 +114,13 @@ Exit codes are tsc's (`0` clean, non-zero with diagnostics); `2` when `typescrip
 
 ### TypeScript 7.1: the content mapper (experimental)
 
-Since 4.8 (not released yet), this package is also a [content mapper](https://github.com/wcstack/wcstack/blob/main/docs/typescript-content-mapper.md) — TypeScript 7.1's way to read file types it does not know. Name it in `tsconfig.json`, and TypeScript's own `tsc` checks every `<wcs-state>` block with the same virtual code `wcs-tsc` uses, reporting at HTML positions:
+Since 5.0 (not released yet), this package is also a [content mapper](https://github.com/wcstack/wcstack/blob/main/docs/typescript-content-mapper.md) — TypeScript 7.1's way to read file types it does not know. Name it in `tsconfig.json`, and TypeScript's own `tsc` checks every `<wcs-state>` block with the same virtual code `wcs-tsc` uses, reporting at HTML positions:
 
 ```jsonc
 {
-  "compilerOptions": { "noEmit": true },
+  "compilerOptions": { "noEmit": true, "strict": false },
   "contentMappers": [
-    { "package": "@wcstack/typescript", "extensions": [".html"] }
+    { "package": "@wcstack/typescript" }
   ]
 }
 ```
@@ -135,7 +135,9 @@ npx tsc --runExternalCode          # TypeScript runs a mapper only with this fla
 | `urlImports`: `"any"` (default) / `"error"` | As `wcs-tsc --url-imports`: `http(s)://` module imports are `any`, or TS2307 each |
 | `stateTagName` (default `"wcs-state"`) | The element that holds the state, as the VS Code extension's `wcstack.stateTagName` |
 
-- **`wcs-tsc` on 7.1 and later** needs no tsconfig change: it runs the project's `tsc --runExternalCode`, with a temporary config next to yours (`.wcs-tsc.<name>`, removed afterwards) that adds the mapper when your config does not name it, and keeps any other content mappers you inherit. `--wcs-defaults` and the warnings work as above (on 7.1 they check that `.html` files are in the program and that `noImplicitThis` is on). `@wcstack/typescript` must be installed where the tsconfig is — TypeScript loads the mapper from there. Volar is not needed. TypeScript 7.0 has no content mappers and is refused.
+The package names `.html` itself, so the entry needs only `package`; add `include` to the entry when not every `.html` file is a page of the app. `"strict": false` keeps TypeScript 5.9's default: 7 checks with `strict` when the tsconfig does not say, and an inline script — JavaScript, annotated only through JSDoc — then reports an implicit `any` at almost every callback parameter.
+
+- **`wcs-tsc` on 7.1 and later** needs no tsconfig change: it runs the project's `tsc --runExternalCode`, with a temporary config next to yours (`.wcs-tsc.<name>`, removed afterwards) that adds the mapper when your config does not name it, and keeps any other content mappers you inherit. `--wcs-defaults` and the warnings work as above (on 7.1 they check that `.html` files are in the program). `@wcstack/typescript` must be installed where the tsconfig is — TypeScript loads the mapper from there. Volar is not needed. TypeScript 7.0 has no content mappers and is refused.
 - **Editors.** In VS Code with TypeScript 7's extension and a trusted workspace, TypeScript's server answers in the `.html` too, next to the wcstack extension. Set `"js/ts.contentMappers.enabled": false` to keep one of them.
 - `wcs-schema` still needs TypeScript 5 or 6.
 

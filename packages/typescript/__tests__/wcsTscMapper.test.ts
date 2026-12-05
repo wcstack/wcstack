@@ -91,14 +91,14 @@ describe("部品", () => {
     expect(argsWithProject(["--noEmit"], -1, "/t.json")).toEqual(["--noEmit", "-p", "/t.json"]);
   });
 
-  it("auditShownConfig: .html が files に無い・noImplicitThis が切られている（7 の既定は strict）", () => {
+  it("auditShownConfig: .html が files に無いこと（noImplicitThis は 4.26 から求めない — インラインのスクリプトは JavaScript）", () => {
     expect(auditShownConfig("not json")).toBeUndefined();
     expect(auditShownConfig(READY)?.missing).toEqual([]);
     const none = auditShownConfig(shown({ compilerOptions: { strict: false } }))!;
-    expect(none).toMatchObject({ needsHtml: true, needsNoImplicitThis: true, hasFiles: false, include: undefined });
-    expect(none.missing).toHaveLength(2);
-    expect(auditShownConfig(shown({ compilerOptions: { strict: false, noImplicitThis: true }, files: ["./a.HTML"] }))?.missing).toEqual([]);
-    expect(auditShownConfig(shown({ compilerOptions: { noImplicitThis: false }, files: ["./a.ts"], include: ["src"] }))).toMatchObject({ needsHtml: true, needsNoImplicitThis: true, hasFiles: true, include: ["src"] });
+    expect(none).toMatchObject({ needsHtml: true, hasFiles: false, include: undefined });
+    expect(none.missing).toEqual(['include: "**/*.html" (no .html file is in the program)']);
+    expect(auditShownConfig(shown({ compilerOptions: { strict: false, noImplicitThis: false }, files: ["./a.HTML"] }))?.missing).toEqual([]);
+    expect(auditShownConfig(shown({ compilerOptions: { noImplicitThis: false }, files: ["./a.ts"], include: ["src"] }))).toMatchObject({ needsHtml: true, hasFiles: true, include: ["src"] });
   });
 });
 
@@ -158,7 +158,7 @@ describe("runWithContentMapper", () => {
     const withDefaults = fakeRun(missing);
     const a = context(named, ["--wcs-defaults"], withDefaults.run);
     expect(runWithContentMapper(a.ctx)).toBe(0);
-    expect(withDefaults.calls[1].config).toEqual({ extends: "./tsconfig.json", compilerOptions: { noImplicitThis: true }, include: ["src", "**/*.html"] });
+    expect(withDefaults.calls[1].config).toEqual({ extends: "./tsconfig.json", include: ["src", "**/*.html"] });
     expect(a.stderr()).toContain("running with a temporary config that adds");
     expect(existsSync(join(named, ".wcs-tsc.tsconfig.json"))).toBe(false);
 

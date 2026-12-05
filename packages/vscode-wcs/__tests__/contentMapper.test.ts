@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { CODE_INVALID_OPTION, CODE_UNKNOWN_OPTION, DEFAULT_MAPPER_OPTIONS, parseMapperOptions } from '../src/contentMapper/options';
 import type { MappedOutput, TransformResult } from '../src/contentMapper/protocol';
 import { createFrameReader, frame, MapperSession, startStdioMapper, type RpcResponse } from '../src/contentMapper/server';
-import { exactSegments, transformHtml, urlSpecifiers, utf8Offsets, VIRTUAL_EXTENSION } from '../src/contentMapper/transform';
+import { CANONICAL_EXTENSION, exactSegments, transformHtml, urlSpecifiers, utf8Offsets } from '../src/contentMapper/transform';
 import { WCS_PREAMBLE, WCS_PREAMBLE_LENGTH } from '../src/language/preamble';
 
 const PAGE = `<!doctype html>
@@ -48,18 +48,18 @@ const directives = (output: MappedOutput): number[][] => (output.diagnosticDirec
 describe('transformHtml — content mapper の出力', () => {
   it('<wcs-state> の無いページは空の正規の出力だけ', () => {
     const result = transformHtml('/p/plain.html', '<p>{{ hello }}</p>', utf16);
-    expect(result).toEqual({ text: '', extension: '.mts', mappings: [] });
+    expect(result).toEqual({ text: '', extension: '.ts', mappings: [] });
   });
 
-  it('ブロックごとに .mts の supplemental 1 つ。プリアンブル + ユーザーコードで、範囲は元のテキストと一致する', () => {
+  it('ブロックごとに .mjs の supplemental 1 つ（仮想コードは 4.26 から JavaScript）。プリアンブル + ユーザーコードで、範囲は元のテキストと一致する', () => {
     const result = transformHtml('/p/index.html', PAGE, utf16);
     expect(result.text).toBe('');
-    expect(result.extension).toBe(VIRTUAL_EXTENSION);
+    expect(result.extension).toBe(CANONICAL_EXTENSION);
     expect(result.supplemental).toHaveLength(2);
     for (const output of result.supplemental!) {
-      expect(output.extension).toBe('.mts');
+      expect(output.extension).toBe('.mjs');
       expect(output.text.startsWith(WCS_PREAMBLE)).toBe(true);
-      // 合成の export は足さない（.mts はいつもモジュール）
+      // 合成の export は足さない（.mjs はいつもモジュール）
       expect(output.text.trimEnd().endsWith('export {};')).toBe(false);
       expectVerbatim(output, PAGE, 'utf-16');
     }
@@ -255,7 +255,7 @@ describe('MapperSession — JSON-RPC の受け答え', () => {
     expect(request(session, 3, 'closeProject', { projectHandle: 'h1' })).toEqual({ jsonrpc: '2.0', id: 3, result: null });
     expect(request(session, 4, 'transform', { fileName: '/p/a.html', content: '', projectHandle: 'h1' }).error).toEqual({ code: -32603, message: 'Project has not been opened: h1' });
     request(session, 5, 'openProject', { configFileName: '', projectHandle: 'h1', compilerOptions: {} });
-    expect(request(session, 6, 'transform', { fileName: '/p/a.html', content: '', projectHandle: 'h1' }).result).toEqual({ text: '', extension: '.mts', mappings: [] });
+    expect(request(session, 6, 'transform', { fileName: '/p/a.html', content: '', projectHandle: 'h1' }).result).toEqual({ text: '', extension: '.ts', mappings: [] });
     expect(request(session, 7, 'closeProject', {}).error?.code).toBe(-32602);
   });
 

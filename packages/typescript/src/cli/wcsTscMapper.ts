@@ -98,7 +98,6 @@ export interface MapperAudit {
   readonly include: readonly string[] | undefined;
   readonly hasFiles: boolean;
   readonly needsHtml: boolean;
-  readonly needsNoImplicitThis: boolean;
 }
 
 /** Read `tsc --showConfig` output; `undefined` when tsc could not show the config (the real run reports why). */
@@ -110,20 +109,16 @@ export function auditShownConfig(shown: string): MapperAudit | undefined {
     return undefined;
   }
   const files = Array.isArray(config.files) ? (config.files as unknown[]) : [];
-  const options = config.compilerOptions ?? {};
-  // TypeScript 7's default is `strict: true`, which turns noImplicitThis on.
-  const noImplicitThis = options.noImplicitThis ?? options.strict ?? true;
+  // (`noImplicitThis` is not needed since 4.26, as on 5 / 6: the inline script is JavaScript, whose object literal's
+  // `this` is typed without it)
   const needsHtml = !files.some((file) => typeof file === "string" && /\.html$/i.test(file));
-  const needsNoImplicitThis = noImplicitThis !== true;
   const missing: string[] = [];
   if (needsHtml) missing.push('include: "**/*.html" (no .html file is in the program)');
-  if (needsNoImplicitThis) missing.push("compilerOptions.noImplicitThis: true");
   return {
     missing,
     include: Array.isArray(config.include) ? (config.include as string[]) : undefined,
     hasFiles: files.length > 0,
     needsHtml,
-    needsNoImplicitThis,
   };
 }
 
@@ -192,8 +187,7 @@ export function runWithContentMapper(context: MapperRun): number {
     const audit = shown.status === 0 ? auditShownConfig(shown.stdout) : undefined;
     if (audit !== undefined && audit.missing.length > 0) {
       if (args.wcsDefaults) {
-        if (audit.needsNoImplicitThis) temporary.compilerOptions = { noImplicitThis: true };
-        if (audit.needsHtml) temporary.include = [...(audit.include ?? (audit.hasFiles ? [] : ["**/*"])), "**/*.html"];
+        temporary.include = [...(audit.include ?? (audit.hasFiles ? [] : ["**/*"])), "**/*.html"];
         config = writeTemporary();
         io.stderr(`wcs-tsc: running with a temporary config that adds ${audit.missing.join(", ")} (--wcs-defaults)\n`);
       } else {

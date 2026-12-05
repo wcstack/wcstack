@@ -3,14 +3,17 @@
  *
  * 仮想コードの定義は Language Server と `wcs-tsc` と同じ `createWcsLanguagePlugin`
  * （Language Server モード: `<wcs-state>` のブロックごとに、プリアンブル + `@wcstack/state` の
- * import を空白にしたユーザーコード + `defineState(…)` のラップ + `this` を読む getter の `: any`）。
+ * import を空白にしたユーザーコード + `defineState(…)` のラップ + `this` を読む getter の前の
+ * `/** @returns {any} *\/`）。4.26 から仮想コードは JavaScript（ブラウザが実行するもの）。
  * mapper はその枠を付け直すだけ（docs/typescript-content-mapper.md §4.2）:
  *
- * - 正規の出力: 空の `.mts`。ページのマークアップが TypeScript として読まれることはない。
- * - ブロックごとに supplemental の出力 1 つ（`.mts`）。別のファイルなので、同じ名前を宣言する
- *   2 つのブロックはぶつからない。`.mts` はいつもモジュールとして読まれる — `.ts` だと
+ * - 正規の出力: 空の `.ts`（宣言ファイルの名前とモジュール形式が合う — CANONICAL_EXTENSION）。ページの
+ *   マークアップが TypeScript として読まれることはない。
+ * - ブロックごとに supplemental の出力 1 つ（`.mjs`）。別のファイルなので、同じ名前を宣言する
+ *   2 つのブロックはぶつからない。`.mjs` はいつもモジュールとして読まれる — `.js` だと
  *   import / export の無いブロックのプリアンブルがページをまたいで衝突し、`module: nodenext` で
- *   `"type": "module"` の無いプロジェクトでは CommonJS として読まれる（TS1295）。
+ *   `"type": "module"` の無いプロジェクトでは CommonJS として読まれる（TS1295）。4.26 より前の
+ *   仮想コードは TypeScript だったので、同じ理由で `.mts` だった。
  * - プリアンブルの仮想範囲に ignore の directive（Volar がプリアンブルの診断を捨てていたのと同じ。
  *   `lib` に DOM が無いときの `HTMLElement` など）。
  * - `urlImports: "any"` なら、`https://` / `http://` の module specifier の仮想範囲に ignore の
@@ -28,8 +31,14 @@ import { WCS_PREAMBLE_LENGTH } from '../language/preamble.js';
 import type { MapperOptions } from './options.js';
 import type { DiagnosticDirective, Mapping, MappedOutput, PositionEncoding, TransformResult } from './protocol.js';
 
-/** 出力の拡張子。 */
-export const VIRTUAL_EXTENSION = '.mts';
+/** ブロックの出力の拡張子: JavaScript のモジュール（仮想コードは 4.26 から JavaScript）。 */
+export const VIRTUAL_EXTENSION = '.mjs';
+/**
+ * 正規の出力（空）の拡張子。TypeScript 7.1 RC は、正規の出力の拡張子のモジュール形式が宣言ファイルの名前
+ * （`index.d.html.ts` — package.json の `type` で決まる）と合うことを求める（TS18125）。空の `.ts` はそれに合い、
+ * 中身が無いので script でも衝突しない。
+ */
+export const CANONICAL_EXTENSION = '.ts';
 
 export interface TransformOptions extends MapperOptions {
   readonly encoding: PositionEncoding;
@@ -60,7 +69,7 @@ export function transformHtml(fileName: string, content: string, options: Transf
     const segments = exactSegments(code.mappings, text, content, options.strictMappings === true);
     supplemental.push(output(text, content, segments, ignoredRanges(text, segments, options), options.encoding));
   }
-  return { text: '', extension: VIRTUAL_EXTENSION, mappings: [], ...(supplemental.length > 0 ? { supplemental } : {}) };
+  return { text: '', extension: CANONICAL_EXTENSION, mappings: [], ...(supplemental.length > 0 ? { supplemental } : {}) };
 }
 
 /** プリアンブルと（`urlImports: "any"` なら）URL の module specifier を覆う ignore の範囲（UTF-16）。 */
