@@ -215,7 +215,7 @@ localStorage の変更は、別のタブからの更新も自動的に検知さ�
 
 ### 5. load-before-bind: `#init=element`
 
-**5.0（未リリース）から**、要素は `value` を `initial: "target"` と宣言しています（[state の authority の表](../state/README.ja.md#バインディング-authority-init--sync)）: ただの `value: todos` で保存値が最初の同期に勝ち、保存の無いキーは `undefined` を読んで種を残します（そのあと種が保存されます）。`#init=element` でも、保存の無いキーは種を残します。state が読み込まれた後、要素が定義される前にページが書いた値は種ではないので、state の値が勝ちます。以下は 4.x の話と、どちらでも動く形です。
+**5.0（未リリース）から**、要素は `value` を `initial: "target"` と宣言しています（[state の authority の表](../state/README.ja.md#バインディング-authority-init)）: ただの `value: todos` で保存値が最初の同期に勝ち、保存の無いキーは `undefined` を読んで種を残します（そのあと種が保存されます）。`#init=element` でも、保存の無いキーは種を残します。state が読み込まれた後、要素が定義される前にページが書いた値は種ではないので、state の値が勝ちます。以下は 4.x の話と、どちらでも動く形です。
 
 `<wcs-storage>` は自身の `connectedCallback` で永続値をロードして通知します。スクリプトのロード状況によっては、これは `<wcs-state>` のバインディング確立**前**に起こりえます — 帰結は 2 つ:
 

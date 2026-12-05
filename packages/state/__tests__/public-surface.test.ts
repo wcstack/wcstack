@@ -91,8 +91,13 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     const v4 = JSON.parse(JSON.stringify(getWcsManifest()));
     expect(v4.version).toBe(v3.version);
     // 4.0: `#direct` is added (an `on*:` listener on the element itself, not delegated); 5.0: `#delegate` (the
-    // delegation add-on — every other handler listens on its element)
-    expect(v4.syntax).toEqual({ ...v3.syntax, modifiers: { ...v3.syntax.modifiers, flags: [...v3.syntax.modifiers.flags, "direct", "delegate"] } });
+    // delegation add-on — every other handler listens on its element), and `#sync=` is removed (an element is
+    // connected when its bindings are made)
+    expect(v4.syntax).toEqual({ ...v3.syntax, modifiers: {
+      ...v3.syntax.modifiers, flags: [...v3.syntax.modifiers.flags, "direct", "delegate"],
+      keyValue: v3.syntax.modifiers.keyValue.filter((k: string) => k !== "sync"),
+    } });
+    expect(v4.syntax.modifiers.keyValue).toEqual(["init"]);
     // 4.0: substr is folded into slice (slice(start, start + length)). 4.2: currency is added, and the
     // date filters take a style second (docs/seam-apps.md, router-admin — decision 2026-10-14). 4.10: and a time
     // zone third (city-library — decision 2026-10-29)

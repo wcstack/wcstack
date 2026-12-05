@@ -4,7 +4,7 @@
 
 > **This README describes 4.0.** Coming from 3.x? Read [Upgrading from 3.x](#upgrading-from-3x) and the [3.x → 4.0 migration guide](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md).
 
-> **How much to read.** An app of inputs and the values computed from them — most apps — needs five sections: [Basic usage](#basic-usage), [Updating state](#updating-state) (assign to the path; a new array, not an array changed in place), [Binding syntax](#binding-syntax), [Structural directives](#structural-directives) and [Path getters](#path-getters-computed-properties) (wildcard getters and `$getAll`). Add [Web Component binding](#web-component-binding) and [Binding authority](#binding-authority-init--sync) when the page wires custom elements or I/O nodes (`<wcs-fetch>`, `<wcs-storage>`), and [`$listKeys`](#listkeys--identity-for-refetched-rows) when rows come back as new objects (a refetch, a restore from storage). For text, `{{ }}` and `<!--@@: path -->` are the same binding: write the comment form outside a `<template>` — it shows nothing before the state loads — and either inside. The rest is reference: the [features table](#features-derived-from-this-principle) names the section for each question, and `npx @wcstack/lint` reports most of the mistakes the sections warn about.
+> **How much to read.** An app of inputs and the values computed from them — most apps — needs five sections: [Basic usage](#basic-usage), [Updating state](#updating-state) (assign to the path; a new array, not an array changed in place), [Binding syntax](#binding-syntax), [Structural directives](#structural-directives) and [Path getters](#path-getters-computed-properties) (wildcard getters and `$getAll`). Add [Web Component binding](#web-component-binding) and [Binding authority](#binding-authority-init) when the page wires custom elements or I/O nodes (`<wcs-fetch>`, `<wcs-storage>`), and [`$listKeys`](#listkeys--identity-for-refetched-rows) when rows come back as new objects (a refetch, a restore from storage). For text, `{{ }}` and `<!--@@: path -->` are the same binding: write the comment form outside a `<template>` — it shows nothing before the state loads — and either inside. The rest is reference: the [features table](#features-derived-from-this-principle) names the section for each question, and `npx @wcstack/lint` reports most of the mistakes the sections warn about.
 
 **This is not another convenient frontend framework. It brings a lineage established outside frontend development — the one where a path string is the contract between view and model — onto web standards.**
 
@@ -140,7 +140,7 @@ Every row is a section of this README. Unless it appears under [Where the neighb
 | **What makes a getter run** | Getters are lazy. Demand comes from a live binding, a `$watch` or a `$stream` `args` — and from nowhere else | [Demand roots](#demand-roots--what-makes-a-getter-run) |
 | **Modularity** | `mount=` grafts a module onto the one tree; `state: path` mounts a subtree onto a component; the per-property form maps single keys, and a mounted component's getters are exported at its mount point | [Volumes](#mounting-additional-state-mount) · [Whole-object mount](#whole-object-mount-state-path) |
 | **Components** | Two mutually exclusive mechanisms: a JavaScript class with `bind-component`, or HTML-only DCC | [Choosing a mechanism](#choosing-a-component-mechanism) |
-| **Wiring to other elements** | The wc-bindable protocol, spread (`...: obj`), `#init=` / `#sync=` authority, settable inputs | [Binding authority](#binding-authority-init--sync) · [Spread](#spread-binding-) · [Inputs](#inputs-and-the-attribute-hint) |
+| **Wiring to other elements** | The wc-bindable protocol, spread (`...: obj`), `#init=` authority, settable inputs | [Binding authority](#binding-authority-init) · [Spread](#spread-binding-) · [Inputs](#inputs-and-the-attribute-hint) |
 | **Tokens** | Command tokens call an element's methods from state; event tokens carry the element's events back | [Command token](#command-token-method-binding) · [Event token](#event-token-event-binding) |
 | **Time** | `$stream` folds an async source, `$watch` reacts headlessly | [Choosing a time mechanism](#choosing-a-time-mechanism) |
 | **Initialization and lifecycle** | Six ways to supply the state; `$connectedCallback` … `$stateReadyCallback`; `bootstrapState()` / `createState()` | [State initialization](#state-initialization) · [Lifecycle hooks](#lifecycle-hooks) · [API reference](#api-reference) |
@@ -615,8 +615,7 @@ The dotted form is the same binding as the undotted one, except that it is never
 | `#direct` | On an `on*:` binding: the listener on the element itself — what every `on*:` does since 5.0 (not released yet); still accepted |
 | `#delegate` | On an `on*:` binding: one listener on the root runs it (the `delegation` add-on) — since 5.0 (not released yet); see [Event Handling](#event-handling) |
 | `#onchange` | Uses `change` event instead of `input` for two-way binding |
-| `#init=<authority>` | Binding authority / initial sync direction — see [Binding Authority](#binding-authority-init--sync) |
-| `#sync=<timing>` | Element snapshot timing — see [Binding Authority](#binding-authority-init--sync) |
+| `#init=<authority>` | Binding authority / initial sync direction — see [Binding Authority](#binding-authority-init) (`#sync=` is removed since 5.0 (not released yet)) |
 
 Multiple modifiers are comma-separated after a single `#`: `value#ro,init=none: path`, `onclick#direct,stop: save`.
 
@@ -639,7 +638,9 @@ Automatically enabled for:
 
 **A number input writes a number** (since 5.0 (not released yet)). `value:` on `<input type="number">` writes the number the field holds, and `null` while it holds none — empty, or text that is not a number yet (`-`, `1e`). Input filters receive that number. A field that shows the value written is not written again: `1.0` being typed stays `1.0` while the state holds `1`. Up to 4.x it wrote the field's string, so `count + 1` was `"51"`. Every other control writes its string as before — a text input, a range, a `<select>`, a `<textarea>`: convert on the way in (`value|number:`), or bind `valueAsNumber:`.
 
-### Binding Authority (`#init=` / `#sync=`)
+<a id="binding-authority-init--sync"></a>
+
+### Binding Authority (`#init=`)
 
 **The problem this solves.** An element that already holds a value when its binding attaches — `<wcs-storage>` after loading a persisted value, a clock, a widget restoring its own snapshot — is overwritten by the state seed, because the initial sync of a two-way binding writes state→element. Adding `#init=element` to that one binding makes the *element* win the initial sync instead; later changes flow both ways as usual. That case (load-before-bind) is spelled out below; the rest of this section is the general rule it is an instance of. Since 5.0 (not released yet) the element can say so itself: an input declared `initial: "target"` is held by the element at the first sync, and `<wcs-storage>`'s `value` and every wcstack `trigger` declare it — no modifier is needed there.
 
@@ -705,28 +706,20 @@ Override the authority per binding with `#init=`:
 
 Since 5.0 (not released yet) `<wcs-storage>` declares `initial: "target"` on `value`, so `value: todos` alone does the same, and a key that is not stored (`undefined`) leaves the seed. `#init=element` is still accepted — a page that also runs on 4.x needs it.
 
-`#sync=` controls **when** the element snapshot is read for element-authority bindings:
-
-| Value | Meaning |
-|---|---|
-| `sync=call` (default) | Read immediately when the binding attaches |
-| `sync=connect` | Defer the read until the element is connected to the document |
-
 ```html
-<x-clock  data-wcs="value#init=element: clock.now"></x-clock>
-<x-input  data-wcs="value#init=auto: form.name"></x-input>
-<x-widget data-wcs="value#init=element,sync=connect: widget.snapshot"></x-widget>
+<x-clock data-wcs="value#init=element: clock.now"></x-clock>
+<x-input data-wcs="value#init=auto: form.name"></x-input>
 ```
 
-With `sync=connect`, state→element writes stay suppressed until the connect snapshot has resolved the initial race.
+The element's value is read as the binding is made, and the element is connected by then — since 5.0 (not released yet) in a `for:` row and an `if:` branch too, as at page level ([below](#inputs-and-the-attribute-hint)).
 
-Since 5.0 (not released yet) an element in a `for:` row or an `if:` branch is connected when its bindings are made, as one at page level is ([below](#inputs-and-the-attribute-hint)): `sync=call` reads its connected value, and `sync=connect` changes nothing there. Up to 4.x a row's element was read before it connected unless the binding said `sync=connect`.
+**`#sync=` is removed** since 5.0 (not released yet): with a connected element there is no moment left to choose. Up to 4.x it chose when an element-authority binding read the element — `sync=call` (the default) as the binding was made, `sync=connect` once the element was connected, which a row's element was not yet. A binding that still writes it is refused as an unknown modifier (`#33`; with the `diagnostics` add-on the message says that 5.0 removed it), so the page fails to initialize, and the lint reports it (`wcs/template-syntax`). Take it out: `value#init=element,sync=connect:` becomes `value#init=element:`.
 
 Notes:
 
 - Since 5.0 (not released yet) there is no opt-out: a state that writes `$behavior: { enableDirectionalInitialSync: false }` is refused (`#44`). Up to 4.x it made `#init=`/`#sync=` throw (`#31`), skipped the member checks and let state win every initial sync, output-only members included.
 - Do not seed state with placeholder values (`value: []`, `query: ""`) for output-only members — the element's real initial value (often `null`/`undefined`) replaces the seed. Match the seed to the element's actual initial value and null-guard display values with a derived getter.
-- A binding to a member the declaration does not list throws `#38` — since 4.17 with the lint's code and the tag: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.` (up to 4.16: `Property "x" is not declared by wcBindable.`); an attribute of the tag is written in the markup or bound as `attr.x:`. So does an `#init=` the member's shape does not allow (`#39`), and `sync=connect` on a member that is not an observable property (`#40`). Authority governs only the initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6).
+- A binding to a member the declaration does not list throws `#38` — since 4.17 with the lint's code and the tag: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.` (up to 4.16: `Property "x" is not declared by wcBindable.`); an attribute of the tag is written in the markup or bound as `attr.x:`. So does an `#init=` the member's shape does not allow (`#39`). Authority governs only the initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6).
 - An output declared `semantics: "handle"` is a live resource, not a value — `<wcs-camera>`'s `streamReady` is the `MediaStream` — and no path is bound to it. Since 5.0 (not released yet) such a binding throws `#55` (`[wcs/handle-bound-as-value]`, which the lint reports too), and a spread leaves the member out; a handle the element also declares as an input is bound as one. Receive it with [`eventToken.<output>:`](#event-token-event-binding) and hand it to the next element as a command argument. Up to 4.x it was bound, and an object no snapshot, DevTools view or SSR can carry went into the state.
 
 ### Radio Binding
@@ -779,7 +772,7 @@ What it does not do: a checkbox or a radio a script checks with no event is not 
 
 **Before state has bound the form.** The router draws a route as soon as its script runs, and state binds it once the root state has loaded — a `src=` file or an inline module, which can take a second on a slow network. Since 4.27 the `forms` add-on covers that window. What the user typed there is given back when the form is bound, and told to state; up to 4.26 the binding wrote the state's value over it. A form whose submit state prevents (`onsubmit#prevent`, and since 5.0 (not released yet) an `onsubmit:` on a form with neither `action` nor `method`) is never sent by the browser; up to 4.26 a submit in the window went out as the browser's own GET, with the fields — a password too — in the URL and the history. Such a submit is made again once the form is bound, after the typed values are back. Only a control the user changed counts (an `input` or `change` event): a value a script or a history cache (Turbo, htmx) put there is left to state. A form in a shadow root, and a server-rendered page before its scripts have run, are outside it — give the latter a `method` and an `action` of its own.
 
-**A form control of your own declares `value` both ways.** A custom element with `static formAssociated = true` whose `value` state binds is a field the user enters into, so `value` belongs in both `wcBindable.properties` (with the event it dispatches) and `wcBindable.inputs`. Each other shape is silent: with no declaration, or `value` among the inputs only, what the user enters never reaches state; with `value` among the properties only, state never writes the control, and the control's first value replaces the one state had — a saved draft is lost as the page loads. Since 4.23 the `diagnostics` add-on says so, once per tag, 5 s after the page was ready: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`. A binding whose direction you wrote (`#ro`, `#init=`, `#sync=`) is not told about.
+**A form control of your own declares `value` both ways.** A custom element with `static formAssociated = true` whose `value` state binds is a field the user enters into, so `value` belongs in both `wcBindable.properties` (with the event it dispatches) and `wcBindable.inputs`. Each other shape is silent: with no declaration, or `value` among the inputs only, what the user enters never reaches state; with `value` among the properties only, state never writes the control, and the control's first value replaces the one state had — a saved draft is lost as the page loads. Since 4.23 the `diagnostics` add-on says so, once per tag, 5 s after the page was ready: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`. A binding whose direction you wrote (`#ro`, `#init=`) is not told about.
 
 The recipes — a field that formats what is typed, Enter while composing, a reading (furigana) field, number fields, the radios of a row, a server's errors on rows that move, steps, form-associated custom elements — are in [docs/forms.md](../../docs/forms.md).
 
@@ -834,7 +827,7 @@ export default {
 
 Runtime reads `customClass.wcBindable.properties + inputs` and expands each name into an individual binding (`usersFetch.value`, `usersFetch.url`, ...).
 
-**Scope**: spread covers the *data surfaces* (properties + inputs). `commands` and event tokens are intentionally **not** included — wire them explicitly so the pub/sub points remain visible in HTML. Since 5.0 (not released yet) an output declared `semantics: "handle"` is not included either ([it is not bound to a path](#binding-authority-init--sync)).
+**Scope**: spread covers the *data surfaces* (properties + inputs). `commands` and event tokens are intentionally **not** included — wire them explicitly so the pub/sub points remain visible in HTML. Since 5.0 (not released yet) an output declared `semantics: "handle"` is not included either ([it is not bound to a path](#binding-authority-init)).
 
 **Inside a for loop**: use `...: items.*` (recommended) or the dot shortcut `...: .`:
 
@@ -2912,7 +2905,7 @@ Key rules:
 
 ## Inputs and the `attribute` Hint
 
-`wcBindable.inputs` declares the members state may set (state → element). Under directional initial sync (default on), it is what marks a member as **settable from state**: a member declared only in `properties` becomes output-only and state writes to it are suppressed — see [Binding Authority](#binding-authority-init--sync).
+`wcBindable.inputs` declares the members state may set (state → element). Under directional initial sync (default on), it is what marks a member as **settable from state**: a member declared only in `properties` becomes output-only and state writes to it are suppressed — see [Binding Authority](#binding-authority-init).
 
 State writes an input's **property**, and only the property. An entry's optional `attribute` names the HTML attribute that corresponds to the property in markup (`<my-chip label-text="…">`); it is a declaration for tooling, as the wc-bindable protocol defines it, and state does not write it (wc-bindable 0.10.0's applier profile, A1: an applier writes the property, never the hinted attribute, and does not fall back to it before the element is upgraded — state waits for the definition). Reflecting a property to its attribute — for `attributeChangedCallback`, CSS attribute selectors or DevTools — is the element's job, in its setter, with the encoding only the element knows (a boolean as a present / absent attribute, `"on"` / `"off"`, JSON …):
 
@@ -2943,7 +2936,7 @@ class MyChip extends HTMLElement {
 Notes:
 
 - 3.x also wrote the attribute after the property (`String(value)`, JSON for an object). An element that reflects in its setter is unaffected; one that has no setter and relied on the binder to write its attribute needs a setter now (Migration guide, §3.4).
-- **`initial: "target"`** on an input that is also in `properties` says that the element holds its value when a binding is made — what it loaded or restored, a `trigger`'s `false`: since 5.0 (not released yet) the state takes it at the first sync instead of writing its seed over it ([Binding Authority](#binding-authority-init--sync)). Declare it on a member your element loads or restores itself. A binder that does not know the hint (it is proposed upstream as [wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)) skips it.
+- **`initial: "target"`** on an input that is also in `properties` says that the element holds its value when a binding is made — what it loaded or restored, a `trigger`'s `false`: since 5.0 (not released yet) the state takes it at the first sync instead of writing its seed over it ([Binding Authority](#binding-authority-init)). Declare it on a member your element loads or restores itself. A binder that does not know the hint (it is proposed upstream as [wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)) skips it.
 - **A setter receives `undefined`** when the path goes from a value to `undefined` (since 5.0 (not released yet); [above](#spread-binding-)): take it as "no value" and go back to what the element started with — its markup's value, or its default (wc-bindable's producer guidance P1) — and do not put the string `"undefined"` on the attribute. The setters above do: their markup has neither attribute. One that throws on it (`v.trim()`) fails, as a binding. React 19, `@wcstack/signals` and a direct assignment deliver `undefined` too.
 - Native HTML elements ignore `inputs` entirely — the declaration only applies to custom elements that expose `static wcBindable`.
 - **Every binding on a custom element waits for its definition**, not only its wc-bindable members: a property binding of any name (`textContent:`, `text:`, `title:`, `value:` …), a spread, `command.` and `eventToken.`. None of them is applied before `customElements.whenDefined(tag)` resolves in the registry that defines the element: an undefined `<my-badge data-wcs="attr.cat: cat; textContent: label">` gets its `cat` attribute and stays empty. What is applied at once, defined or not: `attr.*`, `class.*`, `style.*`, `html:` / `innerHTML:`, `radio:` / `checkbox:`, and the `on*:` listeners. The wait has no limit, so a definition that never comes — a script the page did not load (`@wcstack/upload/auto` left out), an autoloader path that fails — leaves those bindings unapplied without an error. Since 4.11 the `diagnostics` add-on reports it: 5 s after the page was ready — its `load`, or the state's `$connectedCallback` when that is later — it looks once at the root the `<wcs-state>` binds, and warns once per tag about an element with such a binding that is still not defined (`[wcs/element-undefined]`). For a `wcs-*` tag it says to load the wcstack package that defines it (its `/auto`) without naming one — `wcs-<name>` is not always `@wcstack/<name>` (`<wcs-ws>` is `@wcstack/websocket`, `<wcs-link>` the router) — for another tag the script that defines it. It sees the page's elements and the `for:` / `if:` rows and branches rendered at that moment; an element added later, and the rows a component's own state renders, are not looked at.
@@ -3027,7 +3020,7 @@ export default {
 
 This generates:
 
-- `static wcBindable` on the class — protocol metadata for framework adapters. Each `$bindables` member is declared in both `properties` and `inputs` (two-way), so parent-state → DCC writes keep working under directional initial sync — see [Binding Authority](#binding-authority-init--sync). Each `$commands` member becomes a `commands` entry
+- `static wcBindable` on the class — protocol metadata for framework adapters. Each `$bindables` member is declared in both `properties` and `inputs` (two-way), so parent-state → DCC writes keep working under directional initial sync — see [Binding Authority](#binding-authority-init). Each `$commands` member becomes a `commands` entry
 - Getter/setter on the prototype for `$bindables`, a method for `$commands` — both go through the reactive proxy
 - `CustomEvent` dispatch — `my-counter:count-changed` fires on every mutation of a `$bindables` member (a write of the member, of a path under it, or its `$postUpdate`); `detail` carries the written value only for a write of the member itself, and the declared `getter` reads the member off the element
 
@@ -3284,7 +3277,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 37 | | `Binding type "<type>" does not support init=<init>.` |
 | 38 | `tag-member-unknown` (4.17) | `"<name>" is not a wcBindable member of <<tag>>.` (up to 4.16: `Property "<name>" is not declared by wcBindable.`) |
 | 39 | | `init=<init> is incompatible with wcBindable member "<name>".` |
-| 40 | | `sync=connect requires observable property "<name>".` |
+| 40 | | Retired in 5.0 (not released yet) with `#sync=` (up to 4.x: `sync=connect requires observable property "<name>".`) |
 | 41 | | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` |
 | 42 | | `The inline <script> of <wcs-state> was blocked by Content-Security-Policy. …` |
 | 43 | | `Failed to evaluate the inline <script> of <wcs-state>: <detail>. …` |
@@ -3607,7 +3600,7 @@ export default {
 |---|---|---|
 | `enableMustache` | `true` | `{{ }}` in text is a binding ([Mustache Syntax](#mustache-syntax)). `false` leaves the braces as text; comment bindings are bound either way |
 
-- Since 5.0 (not released yet) `enableMustache` is the only key. The same-value guard (a primitive write `Object.is`-equal to the current value is dropped before anything is enqueued) and direction-aware initial sync ([Binding Authority](#binding-authority-init--sync)) are always on: a state that names `sameValueGuard` or `enableDirectionalInitialSync` is refused (`#44`; with the diagnostics add-on the message says what is always on). Up to 4.x both were keys here, `true` by default.
+- Since 5.0 (not released yet) `enableMustache` is the only key. The same-value guard (a primitive write `Object.is`-equal to the current value is dropped before anything is enqueued) and direction-aware initial sync ([Binding Authority](#binding-authority-init)) are always on: a state that names `sameValueGuard` or `enableDirectionalInitialSync` is refused (`#44`; with the diagnostics add-on the message says what is always on). Up to 4.x both were keys here, `true` by default.
 - Each key is a boolean. An unknown key, a value that is not a boolean, or a `$behavior` that is not an object — `null` and an array included — throws (`#44`).
 - It applies to the tree of the `<wcs-state>` that declares it, its volumes included. **Each root state declares its own** — the page's root, a root `<wcs-state>` in a shadow root, a mounted component, a DCC: nothing is inherited from a host. A volume may not declare one ([`mount=`](#mounting-additional-state-mount)).
 - A re-set (`setInitialState()` on an initialized element) may not change it: that throws `#45` — create the element again. A re-set state without `$behavior` is compared with the defaults, so repeat the declaration in it.

@@ -214,7 +214,7 @@ localStorage changes are automatically detected from other tabs:
 
 ### 5. Load-before-bind: `#init=element`
 
-**Since 5.0 (not released yet)** the element declares `value` as `initial: "target"` ([the state's authority table](../state/README.md#binding-authority-init--sync)): the stored value wins the first sync with a plain `value: todos`, and a key that is not stored reads `undefined` and leaves the seed (which is then saved). With `#init=element`, a key that is not stored leaves the seed too. A value the page writes after the state loaded, before the element is defined, is not a seed: the state's wins. What follows is the 4.x story, and the form that works on both.
+**Since 5.0 (not released yet)** the element declares `value` as `initial: "target"` ([the state's authority table](../state/README.md#binding-authority-init)): the stored value wins the first sync with a plain `value: todos`, and a key that is not stored reads `undefined` and leaves the seed (which is then saved). With `#init=element`, a key that is not stored leaves the seed too. A value the page writes after the state loaded, before the element is defined, is not a seed: the state's wins. What follows is the 4.x story, and the form that works on both.
 
 `<wcs-storage>` loads and announces the persisted value in its own `connectedCallback`. Depending on script loading, that can happen **before** `<wcs-state>` finishes attaching its bindings — with two consequences:
 

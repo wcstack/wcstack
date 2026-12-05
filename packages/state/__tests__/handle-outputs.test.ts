@@ -90,9 +90,9 @@ describe("handle の出力をパスに束ねる（5.0 は拒む）", () => {
     expect(await refused(`<${tag} data-wcs="stream: cam.stream; active: cam.active"></${tag}>`, { cam: { stream: null, active: false } })).toBe(text(tag));
   });
 
-  it("修飾子（#ro・#init=・#sync=）を付けても、同じ", async () => {
+  it("修飾子（#ro・#init=）を付けても、同じ", async () => {
     const tag = camera();
-    for (const left of ["stream#ro", "stream#init=element", "stream#init=none", "stream#sync=connect"]) {
+    for (const left of ["stream#ro", "stream#init=element", "stream#init=none"]) {
       expect(await refused(`<${tag} data-wcs="${left}: s"></${tag}>`, { s: null }), left).toBe(text(tag));
     }
   });

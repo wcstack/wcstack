@@ -58,7 +58,8 @@ export const enum M {
   InitUnsupported = 37,
   MemberUndeclared = 38,
   InitIncompatible = 39,
-  SyncConnectNeedsOutput = 40,
+  // 40 (SyncConnectNeedsOutput, "sync=connect requires observable property"): retired in 5.0 with `#sync=` — numbers
+  // are never reused
   RenderChain = 41,
   InlineBlocked = 42,
   InlineFailed = 43,
