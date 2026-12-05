@@ -229,12 +229,20 @@ export const WcsDiagnosticCode = {
   // ドットアクセスを含むチェーン代入は NestedAssign の担当(相補・二重報告なし)。
   ArrayIndexAssign: "wcs/array-index-assign",
   // --- built-in wcs-* tag contract (generated/builtinTags.generated.ts が正本) ---
-  // 未知メンバーへのバインド(プロパティ / command. / eventToken. キー)。4.0 のランタイムは #38 / #1203 /
-  // #1204 で拒み、root では初期化が、行では束縛が失敗する（3.x の「黙って無視」ではない）。error。
+  // 未知メンバーへのバインド(プロパティ / command. / eventToken. キー)。ランタイムは #38 / #1203 / #1204 で拒み、
+  // その束縛が失敗して報告される（3.x の「黙って無視」ではない。4.x は、ページを束ねるより前に要素のクラスが
+  // 定義されていると root の初期化ごと失敗した — #834）。error。
   TagMemberUnknown: "wcs/tag-member-unknown",
+  // lint の限界の告知（作者の誤りではない）: 定義（クラスと、その static wcBindable）を lint が読めていないカスタム要素
+  // — CDN から読み込むパッケージの要素、--root 無しの実行で / から始まるパスに置かれた部品、宣言を spread で組み立てる
+  // 要素 — の束縛は、上の検査をしていない。それをタグごとに
+  // 1 回、最初の束縛の上で言う。info（#834: 宣言に無い `prompt` と、出力だけの `trigger` を束ねた <ai-agent> の
+  // ページが 0 errors で通り、動かなかった）。ページのクラスに static wcBindable が無いと確かなとき（HTMLElement まで
+  // 辿れる）は、照らす宣言が無いので言わない。
+  TagDefinitionUnread: "wcs/tag-definition-unread",
   // `semantics: "handle"` の出力（`<wcs-camera>` の `streamReady` = 生の MediaStream）を、値としてパスに
   // 束ねた。プロトコルは「値の置き場ではなく ref / callback で受ける」と定める（protocol/wc-bindable.ts）。
-  // 5.0 のランタイムは拒む（#55。root では初期化が、行では束縛が失敗する）。error。4.x は書いたので動き、スナップショット・
+  // 5.0 のランタイムは拒む（#55。その束縛が失敗して報告される）。error。4.x は書いたので動き、スナップショット・
   // DevTools・SSR に載らないオブジェクトが state に入った（warning だった。docs/seam-apps.md、state-field-report）。
   HandleBoundAsValue: "wcs/handle-bound-as-value",
   // タグのメンバー名が "on" で始まる（`once` 等）のに先頭ドット無しで束縛した: ランタイムはイベント束縛にして
