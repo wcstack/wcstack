@@ -35,6 +35,8 @@ export interface PageElementContract {
   readonly commands: readonly string[];
   /** The outputs whose declaration is written `semantics: "handle"`. Absent when there is none. */
   readonly handles?: readonly string[];
+  /** The commands written with a literal `requires: ["…"]`, and the members they name. Absent when there is none. */
+  readonly commandRequires?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** What a class says of its `static wcBindable`: a contract, none (look at the superclass), or unknown. */
@@ -136,6 +138,28 @@ function handlesOf(obj: AnyNode & { type: 'ObjectExpression' }): string[] {
     el !== null && el.type === 'ObjectExpression' && literal(el, 'semantics') === 'handle' ? [String(literal(el, 'name'))] : []);
 }
 
+/**
+ * The `requires` of the `commands` entries written as a literal list of strings (`requires: ["connected"]`; `names`
+ * has read the list). Anything else — a computed list, a non-string entry — says nothing, as for a hint the runtime
+ * does not read: wcs/command-not-ready then has no condition to look at.
+ */
+function requiresOf(obj: AnyNode & { type: 'ObjectExpression' }): Record<string, readonly string[]> {
+  const list = obj.properties.find((p) => p.type === 'Property' && keyName(p.key, p.computed) === 'commands');
+  if (list === undefined || list.type !== 'Property' || list.value.type !== 'ArrayExpression') return {};
+  const out: Record<string, readonly string[]> = {};
+  for (const el of list.value.elements) {
+    if (el === null || el.type !== 'ObjectExpression') continue;
+    const prop = (key: string) => el.properties.find((p) => p.type === 'Property' && keyName(p.key, p.computed) === key);
+    const name = prop('name');
+    const requires = prop('requires');
+    if (name?.type !== 'Property' || name.value.type !== 'Literal' || typeof name.value.value !== 'string') continue;
+    if (requires?.type !== 'Property' || requires.value.type !== 'ArrayExpression') continue;
+    const members = requires.value.elements.map((m) => (m !== null && m.type === 'Literal' && typeof m.value === 'string' && m.value !== '' ? m.value : null));
+    if (members.length > 0 && members.every((m) => m !== null)) out[name.value.value] = members as string[];
+  }
+  return out;
+}
+
 function contractOf(value: AnyNode): Declared {
   if (value.type !== 'ObjectExpression' || value.properties.some((p) => p.type !== 'Property')) return 'unknown';
   const properties = names(value, 'properties');
@@ -143,11 +167,13 @@ function contractOf(value: AnyNode): Declared {
   const commands = names(value, 'commands');
   if (properties === null || inputs === null || commands === null) return 'unknown';
   const handles = handlesOf(value);
+  const commandRequires = requiresOf(value);
   return {
     properties: properties ?? [],
     inputs: Object.fromEntries((inputs ?? []).map((n) => [n, null])),
     commands: commands ?? [],
     ...(handles.length > 0 ? { handles } : {}),
+    ...(Object.keys(commandRequires).length > 0 ? { commandRequires } : {}),
   };
 }
 

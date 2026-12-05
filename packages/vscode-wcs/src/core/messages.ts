@@ -77,6 +77,21 @@ export interface WcsMessageCatalog {
    */
   syncModifierRemoved(modifier: string): string;
   /**
+   * wcs/command-not-ready (info): a `command.<method>: $command.<token>` binding whose command requires `inputs` the
+   * element neither binds nor sets in its markup.
+   */
+  commandRequiresUnset(tag: string, method: string, token: string, inputs: readonly string[]): string;
+  /**
+   * wcs/command-not-ready (warning): the state's method `emitter` emits `$command.<token>` without reading `paths`, the
+   * paths the element binds its required outputs `members` to.
+   */
+  commandRequiresUnchecked(emitter: string, token: string, tag: string, method: string, members: readonly string[], paths: readonly string[]): string;
+  /**
+   * wcs/command-not-ready (warning): `on<event>: $command.<token>` on an element that nothing disables, while the command
+   * requires the outputs `members` (bound to `paths`).
+   */
+  commandRequiresUnguarded(event: string, token: string, tag: string, method: string, members: readonly string[], paths: readonly string[]): string;
+  /**
    * root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドがイベント引数の
    * `currentTarget` を読む（要素ではなく root になる）。`suggestedProperty` は書き換え先の左辺
    * （書かれた修飾子から `delegate` を外した形 — `onclick#prevent,delegate` → `onclick#prevent`）。
@@ -591,6 +606,22 @@ function collectionFix(key: string, method: string, kind: 'Set' | 'Map'): string
   return method === 'set' ? `${k} = new Map([...${k}, [key, value]])` : `${k} = new Map([...${k}].filter(([k]) => k !== key))`;
 }
 
+/** `"a"・"b"` (wcs/command-not-ready). */
+function quoteJa(names: readonly string[]): string {
+  return names.map((n) => `"${n}"`).join('・');
+}
+
+/** `"a"`, `"a" and "b"`, `"a", "b" and "c"` (wcs/command-not-ready). */
+function quoteEn(names: readonly string[]): string {
+  const q = names.map((n) => `"${n}"`);
+  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`;
+}
+
+/** How a state's method reads `path`: `this.online`, or `this["ws.connected"]` for a nested one. */
+function thisRead(path: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(path) ? `this.${path}` : `this[${JSON.stringify(path)}]`;
+}
+
 /** `a, b, c` — past MAX_LISTED_KEYS, `… (+N)`. */
 function listKeys(keys: readonly string[]): string {
   return keys.length <= MAX_LISTED_KEYS ? keys.join(', ') : `${keys.slice(0, MAX_LISTED_KEYS).join(', ')} … (+${keys.length - MAX_LISTED_KEYS})`;
@@ -637,6 +668,12 @@ const ja: WcsMessageCatalog = {
     `修飾子 #${modifier} はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
   attrHandler: (name) =>
     `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。@wcstack/state 5.0 はこの束縛を拒み、ページの初期化が失敗します（全部入りの入口が入れる script-guard の後付け）。イベントを束ねてください: ${name.toLowerCase()}: に state のメソッド`,
+  commandRequiresUnset: (tag, method, token, inputs) =>
+    `<${tag}> の "${method}" は、${quoteJa(inputs)} が真でないと実行されません（wc-bindable の requires）。この要素はそれを束ねもマークアップに書きもしていないので、スクリプトが設定しない限り、$command.${token} は拒まれます（[wcs/command-not-ready]）。${inputs[0]} を束ねるか（${inputs[0]}: <パス>）、マークアップに書いてください`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) =>
+    `"${emitter}" は $command.${token} を出しますが、${quoteJa(paths)} を読みません。<${tag}> の "${method}" は ${quoteJa(members)}（${quoteJa(paths)} に束ねたもの）が真でないと実行されず、それまでの呼び出しは拒まれて、運んだものは失われます（[wcs/command-not-ready]）。先に確かめてください（if (!${thisRead(paths[0])}) return;）`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) =>
+    `on${event}: $command.${token} は ${event} のたびに出しますが、<${tag}> の "${method}" は ${quoteJa(members)}（${quoteJa(paths)} に束ねたもの）が真でないと実行されず、それまでの呼び出しは拒まれます（[wcs/command-not-ready]）。準備ができるまで要素を止めるか（disabled: ${paths[0]}|not）、それを確かめるメソッドから出してください`,
   syncModifierRemoved: (modifier) =>
     `修飾子 #${modifier} は 5.0 で外れました。要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に読まれます。@wcstack/state 5.0 は知らない修飾子としてこの束縛を拒み、ページの初期化が失敗します。外してください（docs/migration-v5.ja.md#sync-removed）`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
@@ -1110,6 +1147,12 @@ const en: WcsMessageCatalog = {
     `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
   attrHandler: (name) =>
     `attr.${name}: writes a handler as a string, which the browser runs as code. @wcstack/state 5.0 refuses the binding, and the page fails to initialize (the script-guard add-on, which the full entries install). Bind the event instead: ${name.toLowerCase()}: with a method of the state`,
+  commandRequiresUnset: (tag, method, token, inputs) =>
+    `"${method}" of <${tag}> is carried out only while ${quoteEn(inputs)} ${inputs.length === 1 ? 'is' : 'are'} truthy (wc-bindable's requires), and this element neither binds nor sets ${inputs.length === 1 ? 'it' : 'them'} in its markup: unless a script sets ${inputs.length === 1 ? 'it' : 'them'}, $command.${token} is refused ([wcs/command-not-ready]). Bind ${inputs[0]} (${inputs[0]}: <path>), or set it in the markup.`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) =>
+    `"${emitter}" emits $command.${token} without reading ${quoteEn(paths)}. "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? 'is' : 'are'} truthy: a call before then is refused, and what it carries is lost ([wcs/command-not-ready]). Check it first (if (!${thisRead(paths[0])}) return;)`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) =>
+    `on${event}: $command.${token} emits on every ${event}, while "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? 'is' : 'are'} truthy: a call before then is refused ([wcs/command-not-ready]). Disable the element until then (disabled: ${paths[0]}|not), or emit from a method that checks it`,
   syncModifierRemoved: (modifier) =>
     `The #${modifier} modifier was removed in 5.0: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. @wcstack/state 5.0 refuses the binding as an unknown modifier, and the page fails to initialize. Take it out (docs/migration-v5.md#sync-removed)`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
