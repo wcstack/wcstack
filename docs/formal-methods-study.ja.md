@@ -171,13 +171,15 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 | `stream-literal`（罠: `event-before-binding`） | state・sse、state のファイル、イベント | 10 | イベントが state のファイルより先に効くとき（5 通り）、最初のイベントが失われる。4.33 から `[wcs/event-before-binding]` が報告する |
 | `volume-root-code`（罠: `root-code-before-volume`） | state、ルートとボリュームのファイル | 2 | ルートのファイルが先のとき（1 通り）、読んだ値は `undefined`。何も報告されない |
 | `trigger`（罠: `trigger-before-inputs`） | state・fetch、state のファイル | 5 | 4.x までは順によらず要求が出なかった（`[wcs/command-not-ready]` が報告した）。入力を先に当てる 5.0 からは、どの順でも要求が 1 回出る |
+| `refused`（罠: `tag-member-unknown`。5.0 で足した。#834） | state・fetch、state のファイル | 5 | 4.x までは、fetch が state のファイルより先に効くとき（4 通り）、要素が拒む束縛 1 本でページごと失敗した: 無関係な要素も含めて何も描かれない。5.0 からは、どの順でもその束縛だけが失敗し、報告される |
 
-- 合計 121 通り。Chromium で約 6 秒（CI の e2e はこのスペックを Chromium で回す）。
+- 4.33.0 の時点で合計 121 通り（`refused` を足して 126 通り）。Chromium で約 6 秒（CI の e2e はこのスペックを Chromium で回す）。
 - **文書どおりに書いた 7 ページは、Chromium・Firefox・WebKit のどれでも、どの順でも法則を破らない。新しい発見は無い。** 3 つのブラウザで、負荷をかけて 3〜5 回繰り返しても結果は同じ。
 - 罠の 4 ページの反例は、どれも目録の既知の項目で、スペックの `KNOWN` に固定した。
 
 **壊した版は、前のリリース。** `ARRIVAL_PACKAGES=<dir>` で、タグから取り出したコミット済みの dist を当てる。
 
+- **4.34.0**: `refused` が 5 通りのうち 4 通りで落ちる。fetch が state のファイルより先に効くと、`<wcs-fetch>` が拒む束縛（`[wcs/tag-member-unknown]`）でページの初期化ごと失敗し、無関係な文字は描かれず、要求も出ない。fetch が最後に届く残りの 1 通りでは、その束縛だけが失敗する。5.0 が直した（#834）。
 - **4.27.0**: `volume` が 12 通りのうち 5 通りで落ちる。5 通りとも保存値 `"ja"` が `"en"` で上書きされ、うち 4 通りはルートが初期化に失敗する（`Path "i18n" does not exist`）。目録の「3 回に 1 回、2 つのファイルの届く順で」と合う。4.28 が直した。
 - **4.23.0**: `scroll` が 5 通りすべてで落ちる。4 通りは最初のページが来ず（fetch が state のファイルより先に効くとき）、残りの 1 通りは 2 ページ目が来ない。4.24 が直した。
 

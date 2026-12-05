@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: arrival order — a binding the element refuses</title>
+  <!-- A known trap, kept as one: `prompt:` is not a member <wcs-fetch> declares (the catalogue's tag-member-unknown;
+       #834 — an element someone else wrote, whose declaration lacks a member, is the usual case). Up to 4.x the order
+       decided how much failed: with <wcs-fetch>'s package there before the page was bound, the whole page failed to
+       initialize — the unrelated `other` below was not drawn; with the package arriving after, only that binding
+       failed. Since 5.0 only that binding fails, in every order: the rest of the element's bindings and of the page
+       are made, and the refusal is reported in every order.
+       e2e/tests/arrival-order.spec.ts holds what this page asks for and delivers it in every order the page
+       allows, under every order of the script tags below (docs/v5-direction-2026-11.md §4.8). -->
+  <!-- scripts -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/fetch/dist/auto.min.js"></script>
+  <!-- /scripts -->
+</head>
+<body>
+  <wcs-state src="/e2e/fixtures/arrival-order/refused.state.js"></wcs-state>
+
+  <wcs-fetch manual data-wcs="prompt: question; url: reportUrl; value: report; trigger: go"></wcs-fetch>
+  <p>report: <output data-probe="report" data-wcs="textContent: report.title"></output></p>
+  <p>other: <output data-probe="other" data-wcs="textContent: other"></output></p>
+  <i id="parsed"></i>
+</body>
+</html>

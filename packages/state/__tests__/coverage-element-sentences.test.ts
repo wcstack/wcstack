@@ -212,19 +212,23 @@ describe("ページで出会う文面", () => {
     return { root, el };
   }
 
-  it("宣言に無いコマンドを配線した <wcs-state> は、要素とメソッドを名指しした文面で初期化に失敗する", async () => {
+  it("宣言に無いコマンドの配線は、要素とメソッドを名指しした文面で、その束縛だけが失敗する（ページは初期化される）", async () => {
     const tag = `cov-sentences-el-${seq++}`;
     customElements.define(tag, class extends HTMLElement {
       static wcBindable = { protocol: "wc-bindable", version: 1, properties: [], commands: [{ name: "go" }] };
       go(): void {}
     });
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
     try {
-      await expect(page(`<wcs-state></wcs-state><${tag} data-wcs="command.stop: $command.t"></${tag}>`, { $commandTokens: ["t"] }))
-        .rejects.toThrow(`[@wcstack/state] [wcs/token-misconfigured] <${tag}> declares no command "stop".`);
+      const { root } = await page(`<wcs-state></wcs-state><${tag} data-wcs="command.stop: $command.t"></${tag}><p data-wcs="textContent: label"></p>`, { $commandTokens: ["t"], label: "drawn" });
+      expect(root.querySelector("p")!.textContent).toBe("drawn");
     } finally {
-      error.mockRestore();
+      vi.unstubAllGlobals();
     }
+    expect(reported.mock.calls.map((c) => (c[0] as Error).message)).toEqual([
+      expect.stringContaining(`failed to apply. Error: [@wcstack/state] [wcs/token-misconfigured] <${tag}> declares no command "stop".`),
+    ]);
   });
 
   it("宣言に無いイベントトークンの発火は、近い名前と lint への誘導付きで console.error に出る", async () => {

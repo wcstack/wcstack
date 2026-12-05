@@ -614,13 +614,9 @@ export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | 
     // 5.0: a custom element's inputs in a row or a branch wait for the block to be in the page (Engine.connect), so the
     // element connects first, as one of the page does. Up to 4.x they were applied off the document, and an element that
     // renders from its defaults in connectedCallback lost them (the catalogue's element-input-before-connected). A binding
-    // refused then fails alone, as one refused while the block is built (buildBlock)
+    // the element's class refuses then fails alone (whenDefined)
     if (block && s.custom) engine.later.push(() => {
-      if (block!.alive) try {
-        go();
-      } catch (error) {
-        failSpec(engine, error, s, node);
-      }
+      if (block!.alive) go();
     });
     else go();
     return;

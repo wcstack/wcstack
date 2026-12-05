@@ -35,6 +35,7 @@
 | `javascript:` の URL と `attr.on*:` を拒む | 束ねた `href` / `src` が `javascript:` の URL を受け取った。`attr.on*:` を束ねた | [javascript-url](#javascript-url)、[attr-on](#attr-on) |
 | handle を state のパスに束ねない | `semantics: "handle"` の出力をパスに束ねた | [handle-as-value](#handle-as-value) |
 | `$errorCallback` があっても、束縛の失敗は `reportError()` に届く | `$errorCallback` のある state で束縛が失敗した | [error-callback](#error-callback) |
+| カスタム要素が拒んだ束縛は、クラスがいつ届いても、その 1 本だけが失敗する | — | [binding-fails-alone](#binding-fails-alone) |
 | `$behavior` の `sameValueGuard` と `enableDirectionalInitialSync` を外す | どちらかを `false` にした state | [behavior-removed](#behavior-removed) |
 | 要素の入力に `undefined` を書く | `[wcs/input-undefined]`（4.17 から） | [undefined-input](#undefined-input) |
 | `on*:` のハンドラは要素で聞く。委譲は書いたときだけ | `[wcs/delegated-current-target]`（ハンドラが throw したとき） | [event-delegation](#event-delegation) |
@@ -132,7 +133,7 @@
 ## handle を state のパスに束ねない
 
 - **4.x**: `semantics: "handle"` と宣言された出力（生きた `MediaStream` など）を、パスに束ねられる。動くが、スナップショットも DevTools も SSR も運べない。lint が報告する（`wcs/handle-bound-as-value`、warning）。
-- **5.0**: そうした出力をパスに束ねるのを拒む（`#55`、`[wcs/handle-bound-as-value]`）: ページの初期化が失敗する —— `for:` / `if:` の中と、ページを束ねた後にパッケージが読み込まれる要素では、その束縛が失敗して報告される。スプレッドはその出力を除く。`eventToken.<出力>:` では、4.x と同じく受け取れる。入力でもある出力は、入力として束ねる。lint の `wcs/handle-bound-as-value` は error になる。
+- **5.0**: そうした出力をパスに束ねるのを拒む（`#55`、`[wcs/handle-bound-as-value]`）: その束縛が失敗して報告され、ページの残りは束ねられる（[binding-fails-alone](#binding-fails-alone)）。スプレッドはその出力を除く。`eventToken.<出力>:` では、4.x と同じく受け取れる。入力でもある出力は、入力として束ねる。lint の `wcs/handle-bound-as-value` は error になる。
 - **影響を受けるページ**: それを束ねるページと、スプレッドが state に入れた handle（`cam.streamReady`）を読むページ。
 - **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`（スプレッドには言わない）。lint の warning。
 - **どちらでも動く形**: handle を、使う要素に渡す。パッケージの README に形がある（`<wcs-camera>` → `<video>`・`<wcs-recorder>`）: `eventToken.streamReady:` で受け、`$on` のハンドラからストリームを引数にコマンドを出す。
@@ -145,6 +146,14 @@
 - **影響を受けるページ**: コールバックの中で `reportError(error)` を呼んでいるページは、2 回報告する。コールバックを静かな boundary として使っていたページは、失敗が聞こえるようになる: エラーの報告係や、ページの捕まえられないエラーを 0 件に保つテストが、その失敗を見る（例の street-reports の boundary のテストは、5.0 からそれを期待する）。
 - **知らせ**: `$errorCallback` のある state で束縛が失敗したとき、`[wcs/v5-migration]`。
 - **どちらでも動く形**: 今はコールバックの中で `reportError(error)` を呼び、5.0 でその行を外す。
+
+<a id="binding-fails-alone"></a>
+## カスタム要素が拒んだ束縛は、その 1 本だけが失敗する
+
+- **4.x**: 要素のクラスがそろって初めて分かる誤り —— `wcBindable` が宣言していないメンバー（`#38`）、メンバーの形が許さない `#init=`（`#39`）、宣言の無い要素や、そのコマンド・プロパティを宣言していない要素への `command.`・`eventToken.`・スプレッド（`#1202`〜`#1204`、`#1501`）、state が宣言していない token を右辺に書いた `command.`（`#1302`）—— は、ページを束ねるより前にクラスが定義されていると、ページの初期化ごと失敗する: その要素より後ろは、無関係な要素も含めて何も束ねられない。クラスが後から定義される（autoloader、遅れて届くスクリプト）ときと、`for:` / `if:` の中では、その束縛だけが失敗する。2 つのスクリプトが届く順で、ページが描かれるかどうかが決まる。
+- **5.0**: どの順でも、どこでも —— ページの直下でも、`for:` / `if:` の中でも、ルートの内容でも —— その束縛だけが失敗する。失敗は報告され（`reportError()`、`$errorCallback`）、要素のほかの束縛とページの残りは束ねられ、`connectedCallbackPromise` は resolve する。パスに束ねた handle も同じように拒む（[handle-as-value](#handle-as-value)）。マークアップだけで決まる誤り —— 構文エラー、未知の修飾子やフィルター —— と、ページの直下でネイティブ要素が拒んだ束縛は、今までどおり初期化を失敗させる。
+- **影響を受けるページ**: そうした束縛でページが失敗することを期待するテスト —— reject する `connectedCallbackPromise` と、それを待つもの（`getBindingsReady()`、`@wcstack/testing` の `mount()`、`@wcstack/server` の `renderToString()`）。報告された失敗を読む形に直す。何も描かなかったページが、その束縛が運ぶはずだった分だけを欠いて描かれるので、誤りに気づきにくくなる: エラーの報告係を聞かせておき、ビルドに lint を入れておく。
+- **どちらでも動く形**: 束縛を直す —— 要素が宣言しているメンバーを束ねる。ほかの人が書いた要素なら、その作者にメンバーを宣言してもらう。lint は、宣言を読める要素について報告する（`wcs/tag-member-unknown`）。
 
 <a id="behavior-removed"></a>
 ## `$behavior` の 2 つを外す

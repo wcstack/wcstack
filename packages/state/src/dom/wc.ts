@@ -85,22 +85,26 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
     queueMicrotask(() => whenDefined(engine, s, el, owner, attach, true));
     return;
   }
+  // What the element's class refuses — a member it does not declare, an `#init=` its shape does not allow, a handle, a
+  // command or a property it lacks — fails that binding alone, whenever the class arrives (5.0). Up to 4.x a class
+  // defined before the page was bound failed the whole page for it, and one defined after failed the binding: the
+  // order the scripts arrived in decided whether the page was drawn (#834)
   const run = (): void => {
-    const cls = r.get(tag);
-    r.upgrade(el);
-    attach(cls ? readBindable(cls) : null);
+    try {
+      const cls = r.get(tag);
+      r.upgrade(el);
+      attach(cls ? readBindable(cls) : null);
+    } catch (error) {
+      failSpec(engine, error, s, el);
+    }
   };
   if (!later && r.get(tag)) return run();
   // a row gone while it waited for its registry waits for nothing (its block's cleanups have run)
   if (owner && !owner.alive) return;
-  // later, outside any drain: a failure is the binding's; it and what was applied are reported by
-  // a drain (one for every element the definition upgrades: one `$renderedCallback`)
+  // later, outside any drain: the failure and what was applied are reported by a drain (one for every
+  // element the definition upgrades: one `$renderedCallback`)
   pending(r.whenDefined(tag), owner, () => {
-    try {
-      run();
-    } catch (error) {
-      failSpec(engine, error, s, el);
-    }
+    run();
     engine.schedule();
   });
 }

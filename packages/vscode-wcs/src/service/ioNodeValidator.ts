@@ -156,7 +156,7 @@ export function validateIoNodes(
   }
 
   // The custom elements the page defines itself: checked against their `static wcBindable` as the runtime does
-  // (#38 / #1203 / #1204 — at the root the state fails to initialize). Only an element whose declaration the
+  // (#38 / #1203 / #1204 — the binding fails and is reported). Only an element whose declaration the
   // page's scripts state literally (pageElements.ts); the scripts are read only when such an element is bound
   if (mayDefineElements(html)) {
     const own = findPageTagOccurrences(html, bindAttribute);

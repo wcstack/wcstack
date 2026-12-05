@@ -35,6 +35,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | `javascript:` URLs and `attr.on*:` are refused | a bound `href` / `src` given a `javascript:` URL; an `attr.on*:` binding | [javascript-url](#javascript-url), [attr-on](#attr-on) |
 | A handle is not bound to a path of the state | a `semantics: "handle"` output bound to a path | [handle-as-value](#handle-as-value) |
 | A binding's failure reaches `reportError()` even with `$errorCallback` | a binding that failed in a state with `$errorCallback` | [error-callback](#error-callback) |
+| A binding a custom element refuses fails alone, whenever the element's class arrives | — | [binding-fails-alone](#binding-fails-alone) |
 | `$behavior`'s `sameValueGuard` and `enableDirectionalInitialSync` are removed | a state that sets one to `false` | [behavior-removed](#behavior-removed) |
 | `undefined` is written to an element's input | `[wcs/input-undefined]` (since 4.17) | [undefined-input](#undefined-input) |
 | An `on*:` handler listens on its element; delegation is opt-in | `[wcs/delegated-current-target]`, when a handler throws | [event-delegation](#event-delegation) |
@@ -132,7 +133,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## A handle is not bound to a path of the state
 
 - **4.x**: an output declared `semantics: "handle"` (a live `MediaStream`, say) can be bound to a path. It works, but a snapshot, DevTools and SSR cannot carry it. The lint reports it (`wcs/handle-bound-as-value`, warning).
-- **5.0**: binding such an output to a path is refused (`#55`, `[wcs/handle-bound-as-value]`): the page fails to initialize — in a `for:` / `if:`, and for an element whose package loads after the page is bound, the binding fails and is reported. A spread leaves the output out. `eventToken.<output>:` receives it, as in 4.x. An output that is an input too is bound as an input. The lint's `wcs/handle-bound-as-value` is an error.
+- **5.0**: binding such an output to a path is refused (`#55`, `[wcs/handle-bound-as-value]`): the binding fails and is reported, and the rest of the page is bound ([binding-fails-alone](#binding-fails-alone)). A spread leaves the output out. `eventToken.<output>:` receives it, as in 4.x. An output that is an input too is bound as an input. The lint's `wcs/handle-bound-as-value` is an error.
 - **Affected**: a page that binds one, and a page that reads the handle a spread put in the state (`cam.streamReady`).
 - **Told**: `[wcs/v5-migration]` for an element of the page that binds one — not for a spread; the lint's warning.
 - **For both**: give the handle to the element that uses it, as the package's README shows (`<wcs-camera>` → `<video>`, `<wcs-recorder>`): `eventToken.streamReady:`, and a command with the stream from its `$on` handler.
@@ -145,6 +146,14 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a page whose callback already calls `reportError(error)` will report twice. A page that used the callback as a quiet boundary is heard now: an error reporter, or a test that holds the page's uncaught errors at none, sees the failure (the street-reports example's boundary test expects it since 5.0).
 - **Told**: `[wcs/v5-migration]` when a binding fails in a state with `$errorCallback`.
 - **For both**: call `reportError(error)` in the callback now, and take the line out in 5.0.
+
+<a id="binding-fails-alone"></a>
+## A binding a custom element refuses fails alone
+
+- **4.x**: a binding found wrong once the element's class is there — a member its `wcBindable` does not declare (`#38`), an `#init=` the member's shape does not allow (`#39`), a `command.`, an `eventToken.` or a spread on an element with no declaration, or without that command or property (`#1202` – `#1204`, `#1501`), a `command.` whose token the state does not declare (`#1302`) — fails the page's initialization when the class is defined before the page is bound: nothing after the element is bound, the unrelated elements included. When the class is defined after (an autoloader, a script that arrives late), and in a `for:` / `if:`, only that binding fails. The order two scripts arrive in decides whether the page is drawn.
+- **5.0**: only that binding fails, in every order and everywhere — at page level, in a `for:` / `if:`, in a route's content. It is reported (`reportError()`, `$errorCallback`); the element's other bindings and the rest of the page are bound, and `connectedCallbackPromise` resolves. A handle bound to a path is refused the same way ([handle-as-value](#handle-as-value)). What the markup alone decides — a syntax error, an unknown modifier or filter — and a binding a native element refuses at page level still fail the initialization.
+- **Affected**: a test that expects the page to fail for such a binding — a rejected `connectedCallbackPromise`, and what awaits it (`getBindingsReady()`, `@wcstack/testing`'s `mount()`, `@wcstack/server`'s `renderToString()`): read the reported failure instead. A page that drew nothing draws everything but what that binding fed, so the mistake is easier to miss: keep an error reporter listening, and the lint in the build.
+- **For both**: fix the binding — bind a member the element declares, or, for an element someone else wrote, have its author declare the member. The lint reports it for the elements whose declaration it can read (`wcs/tag-member-unknown`).
 
 <a id="behavior-removed"></a>
 ## Two `$behavior` options are removed
