@@ -404,6 +404,17 @@ core の余地を作った（2026-12-03。著者の選択、比べた案: コマ
 
 設計は済んでいて、未実装（[typescript-content-mapper.ja.md](./typescript-content-mapper.ja.md)）。その文書の §8 に、いつ出すかなど著者が決める 5 点がある（推奨は、7.1 の stable の後に、1 つの minor の間 experimental として出す）。5.0 とは独立に進める。
 
+7.1.1-rc（2026-12-04。stable は 2 週間以内の見込み）が出たので、対応を確かめた（2026-12-05、著者の求め）。実装は 10 月に beta に対して作った draft の #523 にあった。
+- 著者の選択で、#523 を `release/5.0` の上へ移し、RC に合わせた。rc の間 main は patch だけなので、出すのは 7.1 の stable の後の最初の 5.0 の rc（experimental）。
+- 合わせたのは次のとおり（設計書の §3・§8）。
+  - ブロックの出力は `.mjs`。4.26 から仮想コードは JavaScript なので、10 月の `.mts` と同じ理由でこれにした。
+  - 正規の出力は空の `.ts`。RC が足した TS18125（宣言の出力とモジュール形式をそろえる）に通るようにした。
+  - manifest に `extensions` を書く（RC から）。プロジェクトの項目は `{ "package": "@wcstack/typescript" }` だけで済む。
+  - 7.1 の `wcs-tsc` の点検は、`noImplicitThis` を求めない（4.26 からの 5 / 6 と同じ）。
+  - 例の `state-intersect-scroll` の `resolve()` に引数を渡した。TypeScript 7 が素の JavaScript でも出す TS2810 を消し、5.9 の `wcs-tsc` と完全に一致させた（20 件）。
+- 言語サーバーで mapper を動かすのは、設計書どおり `initializationOptions.runExternalCode`（RC は `tsc --lsp --runExternalCode` を断る）。
+- TypeScript 7 は `strict` が既定で on なので、README の例に `"strict": false` を書いた。`wcs-tsc` が自分で足すかは、設計書 §8 の 6（未決）。
+
 ### 4.6 仕様の層の段階 1
 
 書き手の表（どのパスを誰が書くか）を lint が書き出し、突き合わせる。4.17 の本体ごとの書き込み集合（[script-write-checks.ja.md](./script-write-checks.ja.md)）に、マークアップの束縛・`$stream` の出力・token のハンドラを足す。core は 0 B。
