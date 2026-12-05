@@ -95,10 +95,6 @@
       "hooks.ts",
       "parser/raiseError.ts",
       "pattern.ts"
-    ],
-    "v5-migration": [
-      "hooks.ts",
-      "parser/raiseError.ts"
     ]
   },
   "evaluatedModules": [

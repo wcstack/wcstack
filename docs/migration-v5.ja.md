@@ -18,7 +18,7 @@
 2. **lint を流す**（`npx @wcstack/lint`、または VS Code 拡張）。マークアップとスクリプトだけから読めるものは `wcs/v5-migration`（info）で報告され、罠をすでに名指している規則は、5.0 で変わると言う。
 3. **どちらでも動く形に書く。** 下の節ごとに 1 つある。どれも 5.0 を待たない: 今の 4.x で正しい書き方である。
 
-後付けはページの動きを何も変えず、core にも何も足さない（`core.min.js` は同じ大きさ）。5.0 で後付けごと無くなる。
+後付けはページの動きを何も変えず、core にも何も足さない（`core.min.js` は同じ大きさ）。5.0 で後付けごと無くなる: 名指して入れたページは、上げる前に外す（[v5-migration-removed](#v5-migration-removed)）。
 
 後付けに見えないもの: 要素の束縛についての知らせ（保存値、`trigger`、handle、`attr.on*:`）は、ページの要素と、router や binder が後から渡した内容の要素を見る。`for:` や `if:` の中の要素は見ない。また、知らせるのは、ページが今日ちがう書き方をできるものだけ — それで外れる場合（getter が返す一覧、setter のあるパス）は、各節に書いてある。
 
@@ -44,6 +44,7 @@
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
 | 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
 | Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
+| 後付け `v5-migration` を外す | —（lint） | [v5-migration-removed](#v5-migration-removed) |
 
 ---
 
@@ -219,6 +220,15 @@
 - **影響を受けるもの**: Node 20 以前で走らせるサーバー・CI・テスト（Node 20 のサポートは 2026 年 4 月に終わった）。
 - **知らせ**: 古い Node にインストールすると npm が警告する。
 - **どちらでも動く形**: Node 22 以降。
+
+<a id="v5-migration-removed"></a>
+## 後付け `v5-migration` を外す
+
+- **4.34**: 5.0 の変更をページに知らせる後付けは、全部入りの入口に入っている。`/core` のページは名指して入れる —— `@wcstack/state/features/v5-migration`、`@wcstack/state` の export `v5Migration`、`features=` / `$features` の `v5-migration`。
+- **5.0**: 予告どおり無くなる。知らせることが残っていないので、モジュールも、export も、名前も無い。
+- **影響を受けるページ**: 名指して入れているページ。モジュールや export の import は失敗し、ページのモジュールも読み込めない。名前は、後付けでないほかの名前と同じに失敗する: `features=` では分割版の auto エントリが `<wcs-state>` を定義する前に失敗し（`[wcs/feature-unknown]`）、`$features` ではその state が失敗する（分割版の auto エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。全部入りの入口のページには、外すものが無い。
+- **知らせ**: 5.0 の lint が、`features=` / `$features` の名前を報告し（`wcs/feature-unknown`、error）、5.0 で外れたと言う。
+- **どちらでも動く形**: 4.34 がそのページに言うことが無くなったら、外す。
 
 ---
 

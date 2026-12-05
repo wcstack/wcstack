@@ -80,11 +80,6 @@
     "bytes": 9890,
     "gzip": 4016
   },
-  "split/features/v5-migration.js (beyond the core)": {
-    "files": 1,
-    "bytes": 7205,
-    "gzip": 3300
-  },
   "split/auto.js (beyond the core)": {
     "files": 1,
     "bytes": 1114,

@@ -368,6 +368,8 @@ export interface WcsMessageCatalog {
   featuresNotArray(): string;
   /** `$features` / `features=` の知らない後付けの名前（`names` は manifest の `features`、`suggestion` は「もしかして」の suffix）。 */
   featureUnknown(name: string, names: readonly string[], suggestion: string): string;
+  /** `$features` / `features=` の、5.0 で外れた後付けの名前（`v5-migration` — 4.34 の予告）。 */
+  featureRemoved(name: string): string;
   // --- scopeDeclarationValidator（ボリューム・マウントしたコンポーネントの宣言。4.0） ---
   /** ボリュームが拒む宣言（scopes/volume.ts の REJECTED。ランタイムは接ぎ木を拒んで console.error）。 */
   volumeDeclarationRejected(key: string, mountPath: string): string;
@@ -857,6 +859,8 @@ const ja: WcsMessageCatalog = {
     `$features は後付けの名前の配列である必要があります（例: ["temporal", "formats"]。ランタイムは読み込み時に throw します）`,
   featureUnknown: (name, names, suggestion) =>
     `"${name}" は後付けの名前ではありません（${names.join('・')}）${suggestion}`,
+  featureRemoved: (name) =>
+    `"${name}" は 5.0 で外れた後付けです（4.34 が 5.0 の変更を知らせたもの。ランタイムは後付けでない名前と同じに失敗します）。外してください。（docs/migration-v5.ja.md#v5-migration-removed）`,
   volumeDeclarationRejected: (key, mountPath) =>
     `${key} はボリューム（mount="${mountPath}"）では実行されません。ランタイムは接ぎ木を拒んで console.error で報告します（この state は木に載りません）。root の state に宣言してください`,
   volumeDeclarationNotRun: (key, mountPath) =>
@@ -1326,6 +1330,8 @@ const en: WcsMessageCatalog = {
     `$features must be an array of add-on names (for example ["temporal", "formats"]; the runtime throws at load time)`,
   featureUnknown: (name, names, suggestion) =>
     `"${name}" is not an add-on (${names.join(', ')})${suggestion}`,
+  featureRemoved: (name) =>
+    `"${name}" is an add-on 5.0 removed (4.34's notices of what 5.0 changes; the runtime fails as for a name that is not an add-on). Take it out. (docs/migration-v5.md#v5-migration-removed)`,
   volumeDeclarationRejected: (key, mountPath) =>
     `${key} is not run in a volume (mount="${mountPath}"): the runtime refuses to graft the volume and reports that with console.error (this state is not on the tree). Declare it on the root state`,
   volumeDeclarationNotRun: (key, mountPath) =>

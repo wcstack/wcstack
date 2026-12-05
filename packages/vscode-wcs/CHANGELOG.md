@@ -21,6 +21,7 @@
 - `wcs/getter-untracked-read` の一覧の形が、一覧を渡した `Object.groupBy` / `Map.groupBy` / `Array.from` と、行のイテレータのメソッド（`this.list.values().filter(…)`・`Iterator.from(this.list)`。ES2024・ES2025）も読む。行の項目で分ける・合計する getter が、行の項目の書き込みで古いまま黙っていた（docs/es20xx-adoption-study.md §2.2）。
 - `onsubmit:` が既定で送信を止める（5.0。`action` も `method` も無く、送ったボタンに `formaction` も `formmethod` も無いフォーム）: `wcs/submit-without-prevent`（error）を外した。5.0 では報告するものが残らない —— どれも無いフォームは実行時が止め、どれかを書いたフォームは送るためのもの。
 - 行は `id` でも突き合わされる（5.0）: `wcs/key-binding` の文面が、key は要らない理由に、どの行も重ならない `id` を持てばその `id` で突き合わされることを足し、`$listKeys` は別のフィールドで見分けるときのものと言う。
+- 後付け `v5-migration`（4.34 の予告）は 5.0 で外れた: `features=` / `$features` のその名前は `wcs/feature-unknown`（error。後付けの名前は今までどおり manifest の `features`）になり、文面は 5.0 で外れたことを言う（`$behavior` の外れたキーと同じ形）。
 - 最初の同期は要素が勝つ（5.0。入力の `initial: "target"` — `<wcs-storage>` の `value` と、`trigger` を持つ要素）: `wcs/storage-seed-clobber`・`wcs/storage-init-seed`・`wcs/trigger-seeded-truthy` は、state かその要素のパッケージ（か `wcstack` の束）を 5 より前の major に固定したページにだけ言う。5.0 のページではどれも起きない。固定の判定は `wcs/storage-key-removed` と同じもの（`pinnedRelease.ts`）。
 - イベントの委譲は書いたときだけ（5.0。`on…#delegate:` — delegation の後付け）: `wcs/delegated-current-target` は `#delegate` の束縛だけを見て、`#delegate` を外した左辺を案内する（`onclick#prevent,delegate` → `onclick#prevent`）。`#delegate` の無い `on*:` は要素で聞くので、`currentTarget` を読んでも報告しない（4.x はこの型の `on*:` をすべて委譲し、`#direct` を案内した）。イベント束縛以外の `#delegate` は `#direct` と同じく「無視される」warning（`wcs/template-syntax`）。補完と hover が `delegate` を知り、`direct` の説明は 5.0 の既定であることを言う。
 

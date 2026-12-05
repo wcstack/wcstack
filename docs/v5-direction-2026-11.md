@@ -375,6 +375,13 @@ core の余地を作った（2026-12-03。著者の選択、比べた案: コマ
 - 到着順の全列挙: storage のページの期待値（既定の束縛も要素が勝つ）と、法則 AnnouncedInEveryOrder（4.34 の予告）を外した。罠のページ `trigger` は `$connectedCallback` で真を書く形にした（種の真は走らない）。
 - 目録: `storage-seed-clobber`・`storage-init-seed`・`trigger-seeded-truthy` は設計で消えた（設計 44）。
 
+後付け `v5-migration` を外した（2026-12-05。§8 の 16 の「5.0 で後付けごと消す」。基準値を変えるので、著者の選択で最初の同期とは別の変更にした）。`core.min.js` は変わらない。
+
+- モジュール（`features/v5-migration`）、`@wcstack/state` の export `v5Migration`、後付けの名前（`build.mjs` の `FEATURES`、`load.ts` の `FEATURE_NAMES` —— tooling の manifest の `features`）から外した。名指して入れたページは失敗する: import は読み込めず、名前はほかの名前と同じ `[wcs/feature-unknown]` / `[wcs/feature-not-installed]`。手引きに節を足した（v5-migration-removed）。
+- lint は名前を manifest から読むので、`features=` / `$features` の `v5-migration` は `wcs/feature-unknown`（error）になる。文面は 5.0 で外れたと言う（`$behavior` の外れたキーと同じ形）。
+- 大きさの基準値（後付けの行と全部入りの入口）と、結合の基準値（後付けが読む core のモジュール）を記録し直した。
+- e2e の `state-v5-migration` は、予告が出ないことを確かめる部分を外して 5.0 の 2 つの振る舞い（送られないフォーム、残る行）だけにし、`state-v5-defaults` に名前を変えた。
+
 ### 4.4 wc-bindable の印と applier profile
 
 - state は applier profile を名乗っていない（A1 は満たす）。A2（値の後の `undefined` を書く）に合わせると、値から `undefined` に変わったときに要素が初期状態に戻るようになり、今のページの挙動が変わる（[spec-proposal-undefined-write-skip.md](./spec-proposal-undefined-write-skip.md) §8）。合わせるなら 5.0 にしか入らない。
@@ -575,4 +582,4 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
 - 2026-11-29: 到着順の全列挙スイート（§4.8）を作った。実ブラウザで 11 ページ・121 通り。4.33.0 に新しい発見は無く、罠の 4 ページの反例を期待値に固定した。
 - 2026-11-29: 4.x の予告の minor を作り始めた（§4.1）。著者が置き場所・最初の同期の扱い・5.0 の細部 3 点を決め（§8 の 16〜18）、実行時の予告（state の後付け `v5-migration`、`<wcs-storage>`）と手引きの下書き（migration-v5）を作った。core は 0 B。予告を入れたビルドで例のアプリの spec を回すと、8 本・113 件が予告で落ち、正しかった予告は 2 つだった。予告のほうの誤りを 3 つ直し、実行時に言うのは「ページが今日ちがう書き方をできるもの」に絞った（代入される一覧だけ。setter のあるパスの保存値には言わない — v4-direction §5.31、[seam-apps.ja.md](./seam-apps.ja.md)）。getter の一覧の行が 5.0 で残ることは、手引きの節で知らせる。
 - 2026-11-29: 4.34.0（予告の minor）を出した。記録は v4-remaining。
-- 2026-12-01: `release/5.0` で作り始めた。`$behavior` の 2 つを外し（§8 の 13）、イベントの委譲を後付け `delegation`（`on…#delegate:`）にした（§8 の 12・18。作った版の大きさと速さは §4.3）。続けて、行を `id` で合わせ（§8 の 4）、`onsubmit:` が既定で送信を止めるようにした（§8 の 6。どちらも §4.3）。著者が ES20xx の検討から、Node 22 以降の宣言と 3 つの修正を 5.0 に入れると決めた（§8 の 19）。続けて、`$postUpdate` の `*` をすべての行にした（§8 の 5。§4.3）。2026-12-02: `javascript:` の URL と `attr.on*:` を、後付け `script-guard` で拒むようにした（§3.4 の C。§4.3）。続けて、数値の入力が数値を書くようにした（§3.4 の D。§4.3）。小さい候補の 2 つ —— コマンドの直結は引数なし、`$errorCallback` があっても報告する —— を入れた（§8 の 15。§4.3）。著者が §3.4 の A を前半と後半に分けると決めた（§8 の 20）。前半 —— 要素の入力を `trigger`・`radio:`・`checkbox:` より先に —— を入れた（§4.3）。2026-12-03: router が basename を導かないようにした（§3.1 の 4。§4.3）。続けて、handle の出力をパスに束ねないようにし（§3.1 の 6）、`<wcs-storage>` のキーを `storage-key` だけにした（§3.1 の 8。どちらも §4.3）。applier profile の A2 —— 値の後の `undefined` をそのまま書く —— を入れた（§8 の 7。§4.3）。core の余地を作り（null の判定の書き換え）、§3.4 の A の後半と A3 を入れた（§8 の 20・7。§4.3）。2026-12-05: 最初の同期を入れた（§3.1 の 2。§4.3）。
+- 2026-12-01: `release/5.0` で作り始めた。`$behavior` の 2 つを外し（§8 の 13）、イベントの委譲を後付け `delegation`（`on…#delegate:`）にした（§8 の 12・18。作った版の大きさと速さは §4.3）。続けて、行を `id` で合わせ（§8 の 4）、`onsubmit:` が既定で送信を止めるようにした（§8 の 6。どちらも §4.3）。著者が ES20xx の検討から、Node 22 以降の宣言と 3 つの修正を 5.0 に入れると決めた（§8 の 19）。続けて、`$postUpdate` の `*` をすべての行にした（§8 の 5。§4.3）。2026-12-02: `javascript:` の URL と `attr.on*:` を、後付け `script-guard` で拒むようにした（§3.4 の C。§4.3）。続けて、数値の入力が数値を書くようにした（§3.4 の D。§4.3）。小さい候補の 2 つ —— コマンドの直結は引数なし、`$errorCallback` があっても報告する —— を入れた（§8 の 15。§4.3）。著者が §3.4 の A を前半と後半に分けると決めた（§8 の 20）。前半 —— 要素の入力を `trigger`・`radio:`・`checkbox:` より先に —— を入れた（§4.3）。2026-12-03: router が basename を導かないようにした（§3.1 の 4。§4.3）。続けて、handle の出力をパスに束ねないようにし（§3.1 の 6）、`<wcs-storage>` のキーを `storage-key` だけにした（§3.1 の 8。どちらも §4.3）。applier profile の A2 —— 値の後の `undefined` をそのまま書く —— を入れた（§8 の 7。§4.3）。core の余地を作り（null の判定の書き換え）、§3.4 の A の後半と A3 を入れた（§8 の 20・7。§4.3）。2026-12-05: 最初の同期を入れた（§3.1 の 2。§4.3）。続けて、後付け `v5-migration` を外した（§8 の 16。§4.3）。

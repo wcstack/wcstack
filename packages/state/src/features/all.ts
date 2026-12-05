@@ -16,6 +16,5 @@ import { release } from "./release";
 import { forms } from "./forms";
 import { delegation } from "./delegation";
 import { scriptGuard } from "./script-guard";
-import { v5Migration } from "./v5-migration";
 
-export const ALL_FEATURES: readonly Feature[] = [formats, diagnostics, temporal, listKeys, scopes, recursion, ssr, devtools, nativeCommands, release, forms, delegation, scriptGuard, v5Migration];
+export const ALL_FEATURES: readonly Feature[] = [formats, diagnostics, temporal, listKeys, scopes, recursion, ssr, devtools, nativeCommands, release, forms, delegation, scriptGuard];

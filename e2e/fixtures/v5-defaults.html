@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <link rel="icon" href="data:,">
-  <title>fixture: the 5.0 announcements a running page gets</title>
-  <!-- 4.34's v5-migration add-on told a page two things only a real browser shows: a form the browser sent (the page
-       was loaded again, and the notice waited for the next load of the tab) and a list given other objects with the
-       ids its rows had. 5.0 does neither — onsubmit: keeps a form with neither action nor method from being sent, and
-       the rows of an id are kept — so this page checks that, and that nothing is said.
+  <title>fixture: two 5.0 defaults only a real browser shows</title>
+  <!-- Two things 4.x did that only a real browser shows: it let the browser send a form with neither action nor method
+       (the page was loaded again), and it made the rows again for a list given other objects with the ids its rows
+       had. 5.0 does neither — onsubmit: keeps such a form from being sent, and the rows of an id are kept — and this
+       page checks that. (4.34 announced both through its v5-migration add-on, which 5.0 removed.)
        The form has no #prevent on purpose: 5.0 prevents its submission. -->
   <script type="module" src="/packages/state/dist/auto.min.js"></script>
 </head>
