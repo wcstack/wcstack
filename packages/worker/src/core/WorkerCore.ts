@@ -36,9 +36,12 @@ export class WorkerCore extends EventTarget {
       { name: "errorInfo", event: "wcs-worker:error-info-changed", semantics: "state" },
       { name: "running", event: "wcs-worker:running-changed", semantics: "state" },
     ],
+    // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): `post` with no worker running is refused
+    // (`[wcs/command-not-ready]`: the message is lost). A binder makes the call whatever it names; the hint is for
+    // tooling and diagnostics. The element inherits these commands.
     commands: [
       { name: "start" },
-      { name: "post" },
+      { name: "post", requires: ["running"] },
       { name: "terminate" },
     ],
   };

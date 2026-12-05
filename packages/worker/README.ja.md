@@ -181,6 +181,8 @@ DOM トリガは**常に文字列を post します** — リテラルの `data-
 | `post`      | structured clone 可能な値を worker に post する（reject しない — 失敗は `error` へ）。ヘッドレスな `WorkerCore.post(data, transfer?)` は transfer リストも受け付ける。 |
 | `terminate` | worker を terminate する（冪等）。                                                          |
 
+5.0（未リリース）から、宣言は `post` が要るものを言います: `requires: ["running"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、worker が動いていないときの post は今までどおり拒まれます（`[wcs/command-not-ready]`）。
+
 状態からの起動には command-token プロトコルを使います。
 
 ```html

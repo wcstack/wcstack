@@ -418,6 +418,8 @@ Core の構造サーフェスは wcstack I/O ノード横断の規範です([asy
 | `save()` | 現在の値をストレージに保存 |
 | `remove()` | ストレージからキーを削除 |
 
+5.0（未リリース）から、宣言は `load()`・`save()`・`remove()` が要るものを言います: `requires: ["storageKey"]`（`StorageCore` は `["key"]`）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、キーの無いときの呼び出しは今までどおり拒まれます（`[wcs/command-not-ready]`）。
+
 #### `key` は外れました（5.0）
 
 5.0（未リリース）から、要素のキーは `storage-key`（プロパティは `storageKey`）だけです。4.x までは最初の名前 `key` もありましたが、React と Vue はこれを自分のものにします（[フレームワーク連携](#フレームワーク連携)）。4.34 が予告しました（`[wcs/v5-migration]`）。

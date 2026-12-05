@@ -32,11 +32,13 @@ export class StorageCore extends EventTarget {
       { name: "key" },
       { name: "type" },
     ],
-    // load / save / remove are synchronous, so none carry the `async` hint.
+    // load / save / remove are synchronous, so none carry the `async` hint. Each requires a `key` (`requires`,
+    // wc-bindable 0.11 — a declaration, stable in 1.0): without one it is refused (`[wcs/command-not-ready]`). A binder
+    // makes the call whatever it names; the hint is for tooling and diagnostics.
     commands: [
-      { name: "load" },
-      { name: "save" },
-      { name: "remove" },
+      { name: "load", requires: ["key"] },
+      { name: "save", requires: ["key"] },
+      { name: "remove", requires: ["key"] },
     ],
   };
 

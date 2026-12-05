@@ -383,6 +383,13 @@ describe("WcsWorker - メタ宣言", () => {
     expect(WcsWorker.wcBindable.commands?.map(c => c.name)).toEqual(["start", "post", "terminate"]);
   });
 
+  it("post は running を要る（wc-bindable 0.11 の requires。Core から継ぐ）。名前は宣言したメンバー", () => {
+    const decl = WcsWorker.wcBindable;
+    expect(decl.commands!.filter(c => c.requires).map(c => [c.name, c.requires])).toEqual([["post", ["running"]]]);
+    const members = [...decl.properties.map(p => p.name), ...(decl.inputs ?? []).map(i => i.name)];
+    for (const c of decl.commands!) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+  });
+
   it("observedAttributes は src を監視する", () => {
     expect(WcsWorker.observedAttributes).toEqual(["src"]);
   });

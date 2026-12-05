@@ -47,6 +47,8 @@ describe("UploadCore", () => {
     expect(commands.map((c) => c.name)).toEqual(["upload", "abort"]);
     expect(commands.find((c) => c.name === "upload")!.async).toBe(true);
     expect(commands.find((c) => c.name === "abort")!.async).toBeUndefined();
+    // upload(url, files) takes what it needs as arguments: the Core's commands require nothing (the element's do)
+    expect(commands.every((c) => c.requires === undefined)).toBe(true);
   });
 
   it("wcBindable inputs/commandsのnameがそれぞれ一意である", () => {

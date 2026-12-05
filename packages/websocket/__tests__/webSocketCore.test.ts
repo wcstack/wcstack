@@ -84,6 +84,13 @@ describe("WebSocketCore", () => {
     expect(WebSocketCore.wcBindable.commands?.map(command => command.name)).toEqual(["connect", "send", "close"]);
   });
 
+  it("send は connected を要る（wc-bindable 0.11 の requires）。名前は宣言したメンバー", () => {
+    const commands = WebSocketCore.wcBindable.commands!;
+    expect(commands.filter(c => c.requires).map(c => [c.name, c.requires])).toEqual([["send", ["connected"]]]);
+    const members = WebSocketCore.wcBindable.properties.map(p => p.name);
+    for (const c of commands) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+  });
+
   it("初期状態が正しい", () => {
     const core = new WebSocketCore();
     expect(core.message).toBeNull();

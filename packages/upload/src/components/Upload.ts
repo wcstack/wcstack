@@ -21,8 +21,7 @@ export class WcsUpload extends HTMLElement {
     // are given: the `url` / `method` / `fieldName` / `multiple` / `maxSize` / `accept` /
     // `manual` setters reflect to their attributes themselves, and a binding system that
     // mirrored inputs[].attribute (@wcstack/state 3.x) would set the attribute twice
-    // (`files` / `trigger` are not attribute-backed). `commands` (upload / abort) are inherited unchanged from the
-    // Core via the spread above.
+    // (`files` / `trigger` are not attribute-backed). `commands` are the Core's upload / abort (below).
     inputs: [
       { name: "url" },
       { name: "method" },
@@ -35,6 +34,14 @@ export class WcsUpload extends HTMLElement {
       // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
       // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
       { name: "trigger", initial: "target" },
+    ],
+    // The element's `upload()` takes no argument: it sends `files` to `url`, and is refused without either
+    // (`[wcs/command-not-ready]`) — `requires` (wc-bindable 0.11, a declaration — stable in 1.0) names them. An empty
+    // selection is refused too, which a hint about truthy values cannot say. The Core's `upload(url, files)` takes them
+    // as arguments and requires nothing. A binder makes the call whatever the hint names.
+    commands: [
+      { name: "upload", async: true, requires: ["url", "files"] },
+      { name: "abort" },
     ],
   };
   // `url` を観測するのは、url の無いうちに自動送信の files を受けたとき、url が来たらその
