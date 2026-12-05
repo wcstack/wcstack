@@ -806,7 +806,7 @@ const ja: WcsMessageCatalog = {
   storageKeyRemoved: (value, kept) =>
     `<wcs-storage key="${value}">: 5.0 から、キーは storage-key だけで、key は読まれません — ${kept === null || kept === '' ? 'この要素にはキーが無く、何も読み込まず、何も保存しません' : `この要素は "${kept}" に値を置きます（4.x は key を使いました）`}。storage-key="${value}" と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeyBinding: () =>
-    `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。ページの初期化か、その束縛が失敗します）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+    `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。その束縛が失敗して報告されます）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeyAttrBinding: () =>
     `<wcs-storage> の attr.key: — 5.0 から、属性 key は読まれず、この束縛では要素にキーが入りません（何も読み込まず、何も保存しません）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeySpread: (path) =>
@@ -880,7 +880,7 @@ const ja: WcsMessageCatalog = {
   inPlaceChange: (src, t) =>
     `${src} は state の値をその場で変えるので、リアクティブ更新をトリガーしません。新しい値を作って ${t} に代入してください`,
   tagMemberUnknown: (prop, tag) =>
-    `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、root では state が初期化に失敗します）`,
+    `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、その束縛が失敗して報告されます）`,
   nameAlias: (written, canonical) =>
     `"${written}" は 4.0 で外れました（"${canonical}" の 3.x の旧名で、ランタイムは読んだ時点で throw します）。"${canonical}" と書いてください`,
   declarationAliasRead: (alias, canonical) =>
@@ -956,7 +956,7 @@ const ja: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken のキー "${name}" は <${tag}> の wcBindable プロパティではありません。生 DOM イベント名は発火しません — プロパティ名を指定してください（宣言済み: ${declared}）`,
   handleBoundAsValue: (name, tag) =>
-    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。@wcstack/state 5.0 はパスに束ねません（#55。ページの初期化か、その束縛が失敗します）— eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください（docs/migration-v5.ja.md#handle-as-value）`,
+    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。@wcstack/state 5.0 はパスに束ねません（#55。その束縛が失敗して報告されます）— eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください（docs/migration-v5.ja.md#handle-as-value）`,
   ariaAttrUnknown: (name) =>
     `"${name}" は WAI-ARIA の属性ではありません。setAttribute はそのまま書き込みますが、支援技術には黙って無視されます`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -1285,7 +1285,7 @@ const en: WcsMessageCatalog = {
   storageKeyRemoved: (value, kept) =>
     `<wcs-storage key="${value}">: since 5.0 the key is storage-key only, and key is not read — ${kept === null || kept === '' ? 'this element has no key: it loads nothing and saves nothing' : `this element keeps its value under "${kept}" (4.x took the key)`}. Write storage-key="${value}" (docs/migration-v5.md#storage-key)`,
   storageKeyBinding: () =>
-    `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the page fails to initialize, or the binding does). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+    `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeyAttrBinding: () =>
     `attr.key: on a <wcs-storage> — since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeySpread: (path) =>
@@ -1359,7 +1359,7 @@ const en: WcsMessageCatalog = {
   inPlaceChange: (src, t) =>
     `${src} changes the state's value in place, which does not trigger a reactive update. Build a new value and assign it to ${t}`,
   tagMemberUnknown: (prop, tag) =>
-    `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38; at the root the state fails to initialize)`,
+    `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38: the binding fails and is reported)`,
   nameAlias: (written, canonical) =>
     `"${written}" was removed in 4.0 (the 3.x old name of "${canonical}"; the runtime throws when it is read) — write "${canonical}"`,
   declarationAliasRead: (alias, canonical) =>
@@ -1435,7 +1435,7 @@ const en: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken key "${name}" is not a wcBindable property of <${tag}>. Raw DOM event names never fire — use the property name (declared: ${declared})`,
   handleBoundAsValue: (name, tag) =>
-    `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 — the page fails to initialize, or the binding does). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
+    `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 — the binding fails and is reported). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
   ariaAttrUnknown: (name) =>
     `"${name}" is not a WAI-ARIA attribute. setAttribute writes it anyway, and assistive technology silently ignores it`,
   liveRegionInserted: (attribute, by, condition) =>

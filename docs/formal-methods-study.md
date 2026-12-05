@@ -171,13 +171,15 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 | `stream-literal` (trap: `event-before-binding`) | state, sse; the state's file; the event | 10 | when the event takes effect before the state's file (5 orders) the first event is lost; since 4.33 `[wcs/event-before-binding]` says so |
 | `volume-root-code` (trap: `root-code-before-volume`) | state; the root's file and the volume's | 2 | when the root's file comes first (1 order) the value read is `undefined`; nothing is reported |
 | `trigger` (trap: `trigger-before-inputs`) | state, fetch; the state's file | 5 | up to 4.x no request in any order (`[wcs/command-not-ready]` said so); since 5.0, which applies the inputs first, one request in every order |
+| `refused` (trap: `tag-member-unknown`; added with 5.0, #834) | state, fetch; the state's file | 5 | up to 4.x, when fetch takes effect before the state's file (4 orders) the one binding the element refuses fails the whole page: nothing is drawn, the unrelated elements included; since 5.0 only that binding fails, and it is reported, in every order |
 
-- 121 orders in all, about 6 seconds in Chromium (CI's e2e runs this spec in Chromium).
+- 121 orders in all at 4.33.0 — 126 with `refused` — about 6 seconds in Chromium (CI's e2e runs this spec in Chromium).
 - **The seven pages written as the documents say break no law in any order, in Chromium, Firefox and WebKit. There is no new finding.** In the three browsers the results are the same under load, over 3 to 5 runs.
 - The counterexamples of the four trap pages are all known entries of the catalogue, and are pinned in the spec's `KNOWN`.
 
 **The broken variant is an earlier release.** `ARRIVAL_PACKAGES=<dir>` runs the suite over the committed dists of a tag.
 
+- **4.34.0**: `refused` fails in 4 orders of 5: when fetch takes effect before the state's file, the page fails to initialize for the binding `<wcs-fetch>` refuses (`[wcs/tag-member-unknown]`), so the unrelated text is not drawn and no request is sent; in the fifth, where fetch arrives last, only that binding fails. 5.0 fixed it (#834).
 - **4.27.0**: `volume` fails in 5 orders of 12. In all five the stored `"ja"` is overwritten with `"en"`, and in four of them the root fails to initialize (`Path "i18n" does not exist`) — the catalogue's "one time in three, by the order the two files arrive in". 4.28 fixed it.
 - **4.23.0**: `scroll` fails in all 5 orders. In four the first page never comes (when fetch takes effect before the state's file), and in the fifth the second page does not. 4.24 fixed it.
 

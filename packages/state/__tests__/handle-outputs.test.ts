@@ -74,10 +74,15 @@ async function page(html: string, state: Record<string, any>) {
   return { root, el, read, write };
 }
 
-/** The message the page's initialization fails with. */
-async function refused(html: string, state: Record<string, any>): Promise<string> {
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  return page(html, state).then(() => "(no error)", (e: unknown) => (e as Error).message);
+/**
+ * The page, which initializes, and what its refused bindings reported (the failure of a binding goes to
+ * `reportError()` as `binding "…" failed to apply. Error: <the cause's message>`).
+ */
+async function refused(html: string, state: Record<string, any>) {
+  const reported = vi.fn();
+  vi.stubGlobal("reportError", reported);
+  const p = await page(html, state);
+  return { ...p, messages: () => reported.mock.calls.map((c) => String((c[0] as Error).message)) };
 }
 
 const text = (tag: string): string =>
@@ -85,19 +90,34 @@ const text = (tag: string): string =>
   "Receive it with eventToken.stream: and hand it to the next element as a command argument. Validate statically: npx @wcstack/lint <file>.";
 
 describe("handle の出力をパスに束ねる（5.0 は拒む）", () => {
-  it("要素のクラスが定義されていれば、ページの初期化に失敗する。eventToken で受けるよう言う", async () => {
+  // 5.0 の初めの版と 4.x の「宣言に無いメンバー」は、クラスが先に定義されているとページの初期化ごと失敗した（#834）:
+  // スクリプトの届く順で、ページが描かれるかどうかが変わった
+  it("要素のクラスが先に定義されていても、その束縛だけが失敗して報告され、ページは初期化される。eventToken で受けるよう言う", async () => {
     const tag = camera();
-    expect(await refused(`<${tag} data-wcs="stream: cam.stream; active: cam.active"></${tag}>`, { cam: { stream: null, active: false } })).toBe(text(tag));
+    const { root, read, messages } = await refused(
+      `<${tag} data-wcs="stream: cam.stream; active: cam.active; label: cam.label"></${tag}><p data-wcs="textContent: cam.label"></p>`,
+      { cam: { stream: "seed", active: false, label: "front" } },
+    );
+    expect(messages()).toEqual([expect.stringContaining(text(tag))]);
+    expect(messages()[0]).toContain('binding "prop: cam.stream" failed to apply.');
+    // the element's other bindings, and the page's, are made
+    expect((root.querySelector(tag) as any).label).toBe("front");
+    expect(read("cam.active")).toBe(true);
+    expect(read("cam.stream")).toBe("seed");
+    expect(root.querySelector("p")!.textContent).toBe("front");
   });
 
   it("修飾子（#ro・#init=）を付けても、同じ", async () => {
     const tag = camera();
     for (const left of ["stream#ro", "stream#init=element", "stream#init=none"]) {
-      expect(await refused(`<${tag} data-wcs="${left}: s"></${tag}>`, { s: null }), left).toBe(text(tag));
+      const { read, messages } = await refused(`<${tag} data-wcs="${left}: s"></${tag}>`, { s: null });
+      expect(messages(), left).toEqual([expect.stringContaining(text(tag))]);
+      expect(read("s"), left).toBeNull();
+      vi.unstubAllGlobals();
     }
   });
 
-  it("クラスが後から定義されれば、その束縛だけが失敗して報告され、ほかの束縛とパスの値はそのまま", async () => {
+  it("クラスが後から定義されても同じ: その束縛だけが失敗して報告され、ほかの束縛とパスの値はそのまま", async () => {
     const tag = `handle-late-${seq++}`;
     const reported = vi.fn();
     vi.stubGlobal("reportError", reported);
@@ -232,6 +252,7 @@ describe("拒まないもの", () => {
 
   it("宣言に無いメンバーは、今までどおり #38（wcs/tag-member-unknown）", async () => {
     const tag = camera();
-    expect(await refused(`<${tag} data-wcs="strem: s"></${tag}>`, { s: null })).toContain(`[wcs/tag-member-unknown] "strem" is not a wcBindable member of <${tag}>.`);
+    const { messages } = await refused(`<${tag} data-wcs="strem: s"></${tag}>`, { s: null });
+    expect(messages()).toEqual([expect.stringContaining(`[wcs/tag-member-unknown] "strem" is not a wcBindable member of <${tag}>.`)]);
   });
 });

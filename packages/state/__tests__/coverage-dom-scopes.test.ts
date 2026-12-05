@@ -67,15 +67,22 @@ describe("プレーンなカスタム要素へのプロパティバインディ�
     await flush();
     expect(c.shadowRoot.querySelector("p").textContent).toBe("own");
     // the wiring arrives late (handed over through the binder protocol): bind() never throws for
-    // markup reasons (the protocol), the error goes to the console
+    // markup reasons (the protocol). What the element refuses is that binding's failure (5.0: reported as one, with
+    // the element; up to 4.x the error alone went to the console)
     c.setAttribute("data-wcs", "state.a: x");
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => (globalThis as any)[BINDER_KEY].bind(c)).not.toThrow();
-    expect(error).toHaveBeenCalledTimes(1);
-    expect((error.mock.calls[0][0] as Error).message).toBe(
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    try {
+      expect(() => (globalThis as any)[BINDER_KEY].bind(c)).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(reported).toHaveBeenCalledTimes(1);
+    const error = reported.mock.calls[0][0] as Error;
+    expect(error.message).toMatch(/^\[@wcstack\/state\] #12 /);
+    expect((error.cause as Error).message).toBe(
       `[@wcstack/state] <${tag}>.state has loaded its state: the wiring "state.a" added afterwards cannot reach it — bind the host's wiring before the component loads.`,
     );
-    error.mockRestore();
     await write((s) => { s.x = "tree 2"; });
     expect(c["state.a"]).toBeUndefined();
     expect(c.state.a).toBe("own");

@@ -261,6 +261,27 @@ const trigger: Scenario = {
 };
 
 /**
+ * 要素が宣言していないメンバーを束ねる（目録の tag-member-unknown。#834）。4.x は、要素のパッケージがページを束ねるより前に
+ * 効くと、その 1 本でページの初期化ごと失敗した（無関係な other も描かれない）。後から効くと、その束縛だけが失敗した。
+ * 5.0 は、どの順でもその束縛だけが失敗する: 要素のほかの束縛とページの残りは束ねられ、拒んだことはどの順でも報告される
+ * （反例の一覧に何も無い）。法則 SameEnd・ReportedWhenWrong
+ */
+const refused: Scenario = {
+  name: "refused",
+  page: `${FIXTURES}/refused.html`,
+  arrivals: [script("state"), script("fetch"), file("state-file", "refused.state.js")],
+  served: { "/api/arrival/report": json({ title: "weekly" }) },
+  probe: readProbes,
+  check: (run) => [
+    ...sameEnd(run, { other: "ok", report: "weekly" }),
+    // このページはどの順でも誤っている（拒まれる束縛がある）ので、どの順でも報告があるはず
+    ...(run.reports.some((report) => report.includes("[wcs/tag-member-unknown]"))
+      ? []
+      : [["ReportedWhenWrong", "宣言に無いメンバーへの束縛が拒まれたことが、報告されなかった"] as Violation]),
+  ],
+};
+
+/**
  * 4.33 の時点で出る反例（Chromium・Firefox・WebKit で同じ）。どれも目録の項目で、ここに無いページは反例を出さない。
  * 5.0 の既定の変更は、この一覧が減ることで確かめる。
  */
@@ -281,6 +302,9 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
   ],
   // (trigger-before-inputs: 4.33 – 4.34 had 'SameEnd: report は ""（期待は "weekly"） — どの順でも（5 / 5 通り）'. 5.0 applies
   // an element's inputs before its trigger — dom/view.ts isLast — and the page sends its request in every order)
+  // (tag-member-unknown, the page `refused`: 4.34 had 'SameEnd: other は ""（期待は "ok"） — fetch が state-file より先に効くとき
+  // （4 / 5 通り）' and the same for report — the page failed to initialize for the one binding. 5.0 fails that binding
+  // alone whenever the element's class arrives — dom/wc.ts whenDefined — and reports it in every order: #834)
 };
 
 const dump = (scenario: Scenario, runs: readonly Run[]): string => [
@@ -305,7 +329,7 @@ test.describe("到着順の全列挙 — 文書どおりに書いたページ", 
 });
 
 test.describe("到着順の全列挙 — 既知の罠のページ", () => {
-  for (const scenario of [command, stream(true), volumeRootCode, trigger]) {
+  for (const scenario of [command, stream(true), volumeRootCode, trigger, refused]) {
     everyOrderOf(scenario, "反例は、目録の項目の分だけ");
   }
 });
