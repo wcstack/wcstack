@@ -3,12 +3,36 @@
 <head>
   <meta charset="UTF-8">
   <link rel="icon" href="data:,">
-  <title>fixture: two 5.0 defaults only a real browser shows</title>
-  <!-- Two things 4.x did that only a real browser shows: it let the browser send a form with neither action nor method
-       (the page was loaded again), and it made the rows again for a list given other objects with the ids its rows
-       had. 5.0 does neither — onsubmit: keeps such a form from being sent, and the rows of an id are kept — and this
-       page checks that. (4.34 announced both through its v5-migration add-on, which 5.0 removed.)
+  <title>fixture: 5.0 defaults only a real browser shows</title>
+  <!-- Three things 4.x did that only a real browser shows: it let the browser send a form with neither action nor method
+       (the page was loaded again); it made the rows again for a list given other objects with the ids its rows had; and
+       it gave a custom element in a row or a branch its inputs before the element connected, so one that renders from
+       its defaults in connectedCallback showed them (a browser upgrades a row's element as the row is cloned). 5.0 does
+       none of them — onsubmit: keeps such a form from being sent, the rows of an id are kept, and a row's or a branch's
+       custom elements get their inputs once they are in the page — and this page checks that. (4.34 announced the first
+       two through its v5-migration add-on, which 5.0 removed.)
        The form has no #prevent on purpose: 5.0 prevents its submission. -->
+  <script type="module">
+    // defined before the state binds the page: the rows' elements are defined when the rows are built
+    customElements.define("x-amount", class extends HTMLElement {
+      static wcBindable = {
+        protocol: "wc-bindable", version: 1,
+        properties: [{ name: "value", event: "x-amount:value" }],
+        inputs: [{ name: "value" }],
+      };
+      #value = 0;
+      get value() { return this.#value; }
+      set value(v) {
+        this.#value = v;
+        this.textContent = String(v);
+      }
+      // starts over from its default as it connects (the `value` attribute, or 0)
+      connectedCallback() {
+        this.#value = Number(this.getAttribute("value") ?? 0);
+        this.textContent = String(this.#value);
+      }
+    });
+  </script>
   <script type="module" src="/packages/state/dist/auto.min.js"></script>
 </head>
 <body>
@@ -24,6 +48,12 @@
         refetch() {
           this.people = this.people.map((person) => ({ ...person, name: `${person.name}!` }));
         },
+        amounts: [{ v: 5 }, { v: 7 }],
+        open: false,
+        total: 3,
+        toggle() {
+          this.open = !this.open;
+        },
       };
     </script>
   </wcs-state>
@@ -37,5 +67,11 @@
   <ul id="people">
     <template data-wcs="for: people"><li data-wcs="textContent: .name"></li></template>
   </ul>
+
+  <ul id="amounts">
+    <template data-wcs="for: amounts"><li><x-amount data-wcs="value: .v"></x-amount></li></template>
+  </ul>
+  <button id="open" data-wcs="onclick: toggle">open</button>
+  <template data-wcs="if: open"><p id="branch"><x-amount data-wcs="value: total"></x-amount></p></template>
 </body>
 </html>

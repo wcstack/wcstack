@@ -190,6 +190,11 @@ export class Engine implements ReconcileHooks {
   readonly rootLists = new Map<Pattern, StateList>();
   readonly rootBindings = new Map<Pattern, Set<Binding>>();
   private queue: Binding[] = [];
+  /**
+   * 5.0: the custom elements' inputs of the rows and branches built since the last `connect()`, attached once the blocks
+   * are in the page (dom/view.ts attachSpec).
+   */
+  later: (() => void)[] = [];
   private dirtyLists: StateList[] = [];
   /** Lists over a changed getter, re-synced at the start of the next drain pass. */
   private staleLists: StateList[] = [];
@@ -1313,8 +1318,16 @@ export class Engine implements ReconcileHooks {
     }
   }
 
+  /** Attaches what `later` holds: the end of a mount and of a drain's pass, when what they built is in the page. */
+  connect(): void {
+    for (const f of this.later.splice(0)) f();
+  }
+
   schedule(): void {
-    if (this.scheduled) return;
+    // (a drain's own writes are its next pass: a drain queued for them would find nothing, and — written by no one — end the
+    // render chain the loop guard counts. 5.0's inputs after the connection (connect) write a row's seeds after its elements
+    // queued their first events, and the empty drain ran before those: an update loop of rows went on uncounted (#353)
+    if (this.scheduled || this.draining) return;
     this.scheduled = true;
     queueMicrotask(this.drainFn);
   }
@@ -1428,6 +1441,7 @@ export class Engine implements ReconcileHooks {
               if (!b.owner || b.owner.alive) this.applyBinding(b);
             }
           }
+          this.connect();
           // applied later by the arbiter, outside any drain: report its failures now. What that
           // apply and the `$watch` after it write (a write-back, `$renderedCallback`, a copied list)
           // is drained here, the next of this drain's chain, and applied in the same transition — a

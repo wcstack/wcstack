@@ -350,7 +350,7 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     });
   }
 
-  it("sync=connect は接続済みの要素ならその場で読み、行の中の要素は接続後の値を読む（sync=call は接続前の値）", async () => {
+  it("sync=connect は接続済みの要素ならその場で読む。5.0 では行の要素も束ねる時には接続済みなので、sync=call も接続後の値を読む（4.x は接続前の値）", async () => {
     const tag = nextTag();
     defineLoader(tag);
     const { read } = await page(
@@ -361,24 +361,40 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     await flush();
     expect(read("top")).toBe("persisted");
     expect(read("rows.0.connect")).toBe("persisted");
-    expect(read("rows.0.call")).toBe("initial");
+    expect(read("rows.0.call")).toBe("persisted");
   });
 
-  it("sync=connect の読み取りを待つ間に行が消えたら、要素を読まない", async () => {
+  it("sync=connect の読み取りを待つ間に行が消えたら、要素を読まない（5.0 で待つのは、行が置かれた時に接続から外れていた要素）", async () => {
     const tag = nextTag();
-    defineLoader(tag);
-    const { root, el, read } = await page(
+    // an element that leaves the page as it connects: its binding, made once its row is in the page, finds it disconnected
+    customElements.define(tag, class extends HTMLElement {
+      static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: `${tag}:change` }], inputs: [{ name: "value" }] };
+      reads = 0;
+      get value(): unknown {
+        this.reads++;
+        return "persisted";
+      }
+      set value(_x: unknown) {}
+      connectedCallback(): void {
+        this.remove();
+      }
+    });
+    const seen: any[] = [];
+    const watcher = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if ((n as Element).localName === tag) seen.push(n);
+    });
+    const { el, read, root } = await page(
       `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element,sync=connect: .snap"></${tag}></template>`,
       { rows: [] },
     );
-    // a re-set applies synchronously: the row is built, then removed, before the deferred read runs
+    watcher.observe(root, { subtree: true, childList: true });
+    // a re-set applies synchronously: the row is built and placed, then removed, before the deferred read runs
     el.setInitialState({ rows: [{ snap: null }] });
-    const c = root.querySelector(tag) as any;
-    expect(c).not.toBeNull();
     el.setInitialState({ rows: [] });
-    expect(root.querySelector(tag)).toBeNull();
     await flush();
-    expect(c.reads).toBe(0);
+    watcher.disconnect();
+    expect(seen.length).toBe(1);
+    expect(seen[0].reads).toBe(0);
     expect(read("rows")).toEqual([]);
   });
 });

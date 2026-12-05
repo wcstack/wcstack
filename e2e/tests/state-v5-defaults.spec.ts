@@ -5,6 +5,9 @@ import { test, expect } from "@playwright/test";
 // - #prevent の無い onsubmit: のフォーム: 4.x はブラウザが送った（ページは読み直され、コンソールは消える — happy-dom は
 //   ページを読み直さない）。5.0 は action も method も無いフォームを送らせないので、ページは読み直されない。
 // - 行が持っていた id の別のオブジェクトを渡した一覧: 4.x は行を作り直した。5.0 は行の要素を残す。
+// - 行・枝の中のカスタム要素: 4.x は接続の前に入力を当てたので、connectedCallback で既定値から描く要素は既定値を見せた
+//   （ブラウザは行を複製するときに要素をアップグレードする。happy-dom は文書に入るまでしない）。5.0 は接続の後に当てる
+//   （docs/migration-v5.md#input-after-connect）。
 //
 // 4.34 はどちらも後付け v5-migration で予告した（[wcs/v5-migration]）。後付けは 5.0 で無くなった
 // （docs/migration-v5.md#v5-migration-removed）。
@@ -34,5 +37,13 @@ test.describe("e2e/fixtures/v5-defaults — 5.0 の既定", () => {
     await expect(page.locator("#people li")).toHaveText(["a!", "b!"]);
     // 5.0: 同じ要素が残る（4.x は作り直した）
     expect(await first!.evaluate((li) => li.isConnected)).toBe(true);
+  });
+
+  test("行と枝の中のカスタム要素は、接続された後に入力を受け取る: connectedCallback で既定値から描く要素が state の値を見せる", async ({ page }) => {
+    await page.goto(FIXTURE);
+    // 4.x: "0", "0" — the setters ran before connectedCallback, which started over from the default
+    await expect(page.locator("#amounts x-amount")).toHaveText(["5", "7"]);
+    await page.locator("#open").click();
+    await expect(page.locator("#branch x-amount")).toHaveText("3");
   });
 });

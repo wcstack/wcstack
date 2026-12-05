@@ -43,6 +43,7 @@
 | 要素の入力を、`trigger:` と `radio:` より先に当てる。コマンドは、その前に書いた入力を持って呼ばれる | —（lint） | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
 | 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
+| 行・枝の中のカスタム要素は、接続された後に入力を受け取る | — | [input-after-connect](#input-after-connect) |
 | Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
 | 後付け `v5-migration` を外す | —（lint） | [v5-migration-removed](#v5-migration-removed) |
 
@@ -212,6 +213,14 @@
 - **影響を受けるページ**: そこで `undefined` を読む呼び手。`await Promise.all(token.emit(...))` は、解決していた所で reject するようになる。
 - **どちらでも動く形**: 要素は throw せず、値を返すか reject する。結果を待つ所で reject を扱う。
 
+<a id="input-after-connect"></a>
+## 行・枝の中のカスタム要素は、接続された後に入力を受け取る
+
+- **4.x**: `for:` の行と `if:` の枝は挿入する前に束ねるので、その中のカスタム要素は `connectedCallback` が走る前に入力を受け取る —— ページの要素は先に接続されている。`connectedCallback` で既定値から描く要素は、行の中では既定値を見せ、持っていたが未採用だった入力を失う。`#sync=call` は行の要素を接続の前に読み、`#sync=connect` は待つ。
+- **5.0**: 行や枝の中のカスタム要素の入力 —— プロパティの束縛とスプレッド —— は、行や枝がページに入った後に当たる: `connectedCallback` の後、同じ更新の中で `$renderedCallback` より前。ページの要素と同じ。要素が持っているメンバー（`initial: "target"`）は、行の中でも、接続したときに読み込んだ値を取る。`#sync=call` は接続後の要素を読み、`#sync=connect` はそこでは何も変えない。ほかの束縛（`attr.`・`class.`・イベント・`command.`）は、今までどおり行を組むときに作る。
+- **影響を受けるページ**: 入力を `connectedCallback` でだけ読み、setter では描かない要素: 4.x の行では動き、5.0 の行では既定値を見せる。ページの直下では、どちらの版でもそうなる。接続する前の値を読むために、行の要素を `#sync=call` で読んでいたページ。
+- **どちらでも動く形**: 今のプロパティから描く —— `connectedCallback` だけでなく setter でも。ページの要素は、どちらの版でもそれが要る。
+
 <a id="node-22"></a>
 ## Node で走るパッケージは Node 22 以降を宣言する
 
@@ -234,5 +243,4 @@
 
 ## まだ決まっていないこと
 
-- **行・枝の中のカスタム要素**: 入力を、要素が接続された後に当てる（目録の `element-input-before-connected`）。core のバイトを数えてから決める。
 - **1 つのオブジェクトが 2 つの一覧にある形**（#401）: まず実行時に知らせる。5.0 で閉じるか、その形を拒むかは後で決める。5.0 の条件ではない。

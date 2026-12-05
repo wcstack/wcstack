@@ -158,7 +158,7 @@ happy-dom では再現しない挙動を対象にしています。
 | `view-transition-route` / `view-transition-list` | 実 `document.startViewTransition` に対する遷移の開始回数と DOM の一回適用（router ルート差し替え / state リスト更新・auto naming） |
 | `audio-graph-poc` / `audio-offline` | Web Audio のグラフ配線とレンダリング (OfflineAudioContext) |
 | `arrival-order/*`（`arrival-order.spec.ts`） | 到着順の全列挙（docs/formal-methods-study.md §9）。ページが求めるもの（パッケージのスクリプト、state のファイル、ボリューム、部品の定義、最初の応答）を保留し、スクリプトのタグの並びのすべてと、その下で取りうる到着順のすべてを回して法則を確かめる: 最後に見えるものは順によらず同じ、最初の同期の勝者は表のとおり、コマンドは実行されるか報告される、ハンドラは 1 回。11 ページで 121 通り。罠のページ（誤りの目録の項目をそのまま書いたもの）の反例は期待値に固定してある。`ARRIVAL_DUMP=1` で順ごとの結果、`ARRIVAL_PACKAGES=<dir>` で別のビルドの dist |
-| `v5-defaults`（`state-v5-defaults.spec.ts`） | 5.0 の既定のうち、実ブラウザでしか確かめられないもの（docs/migration-v5.md）: `action` も `method` も無いフォームは `#prevent` が無くても送られず、ページは読み直されない。同じ id の別のオブジェクトを渡した一覧は、行の要素を残す。fixture のフォームは、わざと `#prevent` を書いていない（4.34 はどちらも後付け `v5-migration` で予告した。後付けは 5.0 で無くなった） |
+| `v5-defaults`（`state-v5-defaults.spec.ts`） | 5.0 の既定のうち、実ブラウザでしか確かめられないもの（docs/migration-v5.md）: `action` も `method` も無いフォームは `#prevent` が無くても送られず、ページは読み直されない。同じ id の別のオブジェクトを渡した一覧は、行の要素を残す。行と枝の中のカスタム要素は接続された後に入力を受け取り、`connectedCallback` で既定値から描く要素も state の値を見せる（ブラウザは行を複製するときに要素をアップグレードし、happy-dom は文書に入るまでしない）。fixture のフォームは、わざと `#prevent` を書いていない（4.34 は初めの 2 つを後付け `v5-migration` で予告した。後付けは 5.0 で無くなった） |
 
 ### 未対象の examples
 

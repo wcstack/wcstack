@@ -43,6 +43,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | An element's inputs are applied before its `trigger:` and `radio:`; a command is called with the inputs written before it | — (lint) | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
 | A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
+| A custom element in a row or a branch gets its inputs after it connects | — | [input-after-connect](#input-after-connect) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 | The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
@@ -212,6 +213,14 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a caller that reads `undefined` there; `await Promise.all(token.emit(...))` rejects now where it resolved.
 - **For both**: have the element return or reject rather than throw; handle the rejection where you await the results.
 
+<a id="input-after-connect"></a>
+## Custom elements in rows and branches get their inputs after they connect
+
+- **4.x**: a `for:` row or an `if:` branch is bound before it is inserted, so a custom element in it receives its inputs before its `connectedCallback` runs — an element of the page is connected first. An element that renders from its defaults in `connectedCallback` shows the defaults in a row, and loses an entry it held but had not accepted yet. `#sync=call` reads a row's element before it connects; `#sync=connect` waits.
+- **5.0**: the inputs of a custom element in a row or a branch — its property bindings and its spread — are applied once the row or branch is in the page: after its `connectedCallback`, in the same update and before `$renderedCallback`, as for an element of the page. A member the element holds (`initial: "target"`) takes what it loaded as it connected, in a row too. `#sync=call` reads the connected element, and `#sync=connect` changes nothing there. Its other bindings (`attr.`, `class.`, events, `command.`) are made as before, as the row is built.
+- **Affected**: an element that reads its inputs in `connectedCallback` only, and does not render them in its setters: it worked in a row on 4.x and shows its defaults there on 5.0, as it does on the page on both. A row element read with `#sync=call` for the value it had before it connected.
+- **For both**: render from the current properties, in the setters as well as in `connectedCallback` — what an element of the page needs on both.
+
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later
 
@@ -234,5 +243,4 @@ What it does not see: the notices about an element's own bindings (a stored valu
 
 ## Not decided yet
 
-- **Custom elements in rows and branches**: applying their inputs after the element is connected (the catalogue's `element-input-before-connected`). Decided after the core's bytes are counted.
 - **One object in two lists** (#401): told at run time first; whether 5.0 closes it or refuses the shape is decided later. It is not a condition of 5.0.

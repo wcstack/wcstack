@@ -133,6 +133,8 @@ async $connectedCallback() {
 
 5.0 から、双方向のメンバーも要素が持てる: `initial: "target"` を宣言した入力（`<wcs-storage>` の `value`、wcstack のすべての `trigger`）は、最初の同期で要素の値を取り、state の値を取るのは、要素に値が無い（`undefined`）ときか、state が読み込まれた後にコードがそのパスを書いたとき（要素のパッケージが届く前に `$connectedCallback` で頼んだ実行）だけ。要素が勝つ最初の同期でも、値の無い要素は種を置き換えない: 双方向のメンバーは state の値を取り、出力だけのメンバーはパスをそのままにする。4.x までは、束縛が `#init=element` と言わないかぎり、双方向のメンバーの最初の同期は state が勝った。
 
+5.0（未リリース）から、`for:` の行や `if:` の枝の中のカスタム要素は、入力 —— プロパティの束縛とスプレッド —— を、行や枝がページに入った後に受け取る: `connectedCallback` の後、drain の同じパス（またはページの同じ束縛）の中で、`$renderedCallback` より前。ページの要素と同じ順。ほかの束縛（`attr.`・`class.`・イベント・`command.`・`eventToken.`）は、行を組むときに作る。4.x までは行や枝を挿入する前に束ねたので、その要素は接続する前に入力を受け取った（目録の `element-input-before-connected`）。
+
 なお **monitor 系ノードの初回スナップショットを読むのに待ちは要らない**。それは directional initial sync（既定 ON）が構造的に解決しており、バインド確立時のプロパティ読み取りで届く（§7.1・§10.1）。
 
 3.x: 初期適用は `buildBindings`（`initializePromise` の後の別 microtask）で走ったので、`$connectedCallback` の実行時点では何も保証されず、要素を叩く前に `await customElements.get("wcs-state").getBindingsReady(document)` が要った。この待ちは 4.0 でもそのまま動く（すでに決着している）。

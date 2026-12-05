@@ -610,12 +610,20 @@ export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | 
   }
   const p = s.pattern!;
   const brow = rowAt(row, p.depth);
-  if (s.kind === K_SPREAD) {
-    whenDefined(engine, s, el, block, (bd) => attachSpread(engine, s, el, brow, block, bd));
-    return;
-  }
-  if (s.custom && s.kind === K_PROP) {
-    whenDefined(engine, s, el, block, (bd) => attachCustomOrPlain(engine, s, el, brow, block, bd));
+  if (s.kind === K_SPREAD || s.custom && s.kind === K_PROP) {
+    const go = (): void => whenDefined(engine, s, el, block, (bd) => (s.kind === K_SPREAD ? attachSpread : attachCustomOrPlain)(engine, s, el, brow, block, bd));
+    // 5.0: a custom element's inputs in a row or a branch wait for the block to be in the page (Engine.connect), so the
+    // element connects first, as one of the page does. Up to 4.x they were applied off the document, and an element that
+    // renders from its defaults in connectedCallback lost them (the catalogue's element-input-before-connected). A binding
+    // refused then fails alone, as one refused while the block is built (buildBlock)
+    if (block && s.custom) engine.later.push(() => {
+      if (block!.alive) try {
+        go();
+      } catch (error) {
+        failSpec(engine, error, s, node);
+      }
+    });
+    else go();
     return;
   }
   const b = new Binding(engine, s.kind, node, s.name, p, brow, block, s.filters, initialOf(engine, s, brow));
