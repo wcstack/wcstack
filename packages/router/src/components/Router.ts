@@ -43,6 +43,8 @@ interface NavigateEventLike {
   preventDefault?: () => void;
   hashChange: boolean;
   downloadRequest: string | null;
+  /** POST のフォーム送信が運ぶ項目（それ以外のナビゲーションは null — GET のフォームも）。mock では欠け得る */
+  formData?: FormData | null;
   /** key は戻る / 進むの行き先の項目（leaveHold が止めたものを proceed() で辿り直す）。mock では欠け得る */
   destination: { url: string; key?: string };
   /** ナビゲーションを起こした要素（クリックされたリンク）。無いブラウザ・mock では欠ける */
@@ -814,6 +816,14 @@ export class Router extends HTMLElement implements IRouter {
       // （docs/seam-apps.md、prod-booking）。未保存の変更の確認は beforeunload の側（leaveConfirm）
       navEvent.navigationType === "reload"
     ) {
+      return;
+    }
+    // POST のフォーム送信はサーバーへ送る — basename の内側への送信も、ページを離れるナビゲーション。受ける
+    // （intercept() する）と同じ文書の遷移になり、要求は送られず、項目は捨てられた: URL だけが action に変わって
+    // そのパスのルート（無ければ fallback）が描かれ、Navigation API の無いブラウザではサーバーへ届いた（#829）。
+    // leaveConfirm の文言で聞く。GET のフォームは formData が null で、今までどおり SPA の遷移
+    if (navEvent.formData != null) {
+      this._confirmUnload(navEvent);
       return;
     }
     // 書いたままの href がフラグメントだけのリンク（スキップリンク）。sourceElement はこの文書のリンクだけ見る
