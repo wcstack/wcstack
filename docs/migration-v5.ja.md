@@ -39,6 +39,7 @@
 | 要素の入力に `undefined` を書く | `[wcs/input-undefined]`（4.17 から） | [undefined-input](#undefined-input) |
 | `on*:` のハンドラは要素で聞く。委譲は書いたときだけ | `[wcs/delegated-current-target]`（ハンドラが throw したとき） | [event-delegation](#event-delegation) |
 | router は basename を導かない | `[wcs/base-href-missing]` | [base-href](#base-href) |
+| router の basename の内側へ POST するフォームは、サーバーへ送られる | — | [post-form](#post-form) |
 | `<wcs-storage>` のキーは `storage-key` だけ | `<wcs-storage>` に `key` を渡した | [storage-key](#storage-key) |
 | 要素の入力を、`trigger:` と `radio:` より先に当てる。コマンドは、その前に書いた入力を持って呼ばれる | —（lint） | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
@@ -178,6 +179,14 @@
 - **5.0**: 何も導かない。どちらも無ければ basename は空で、ルートはオリジンの根から当てる。警告も、lint の `wcs/base-href-missing` も無くなる。
 - **影響を受けるページ**: 導出に頼る、サブフォルダで配るアプリ。最初の URL に合うルートが無いので `fallback` のルートが表示される。それが無ければ、エラー `No route matched for path: …` が、basename が空であることを言う。オリジンの根にあるアプリは、ディープリンクが正しく動くようになる。
 - **どちらでも動く形**: `<base href="/app/">` か、`<wcs-router>` の `basename="/app"` を書く。相対 URL のあるページは、どのみち `<base href>` を書く: 無いと、ディープリンクのパスの下で解決される。
+
+<a id="post-form"></a>
+## POST するフォームは、サーバーへ送られる
+
+- **4.x**: Navigation API のあるブラウザでは、`action` が basename の内側にある `<form method="post">` を、router がルートの遷移として受ける: 要求は送られず、項目は捨てられ、URL だけが `action` に変わって、そのパスのルート（無ければ fallback）が描かれる。何も知らせない。Navigation API の無いブラウザは、フォームを送る。
+- **5.0**: どのブラウザでもフォームはサーバーへ送られ、サーバーの返した文書がページを置き換える。`leaveConfirm` があれば、ページを離れるリンクと同じく、router が先に聞く。basename の内側への `method="get"` のフォームは、今までどおり SPA の遷移。
+- **影響を受けるページ**: POST するフォームでルートが変わることに頼っていたページ —— ハンドラが項目を控え、送信をそのまま「ありがとう」のルートへ進ませる形。5.0 ではその送信がサーバーに届くので、サーバーが答えなければならない。
+- **どちらでも動く形**: 送信を止め、ハンドラからナビゲーションする（`onsubmit#prevent:` で受けて `navigateUrl` を書く）。ナビゲーションするだけのフォームは `method="get"` にできる。
 
 <a id="storage-key"></a>
 ## `<wcs-storage>` のキーは `storage-key`
