@@ -254,10 +254,20 @@ unchanged.
 ### What remains
 
 1. ~~Bypass `@wcstack/state`'s same-value guard for `semantics: "event"`~~ → done (§6.2).
-2. Explicit annotation of all 231 properties including `state` (for DevTools / remote / SSR; no compatibility impact).
+2. ~~Explicit annotation of all 231 properties including `state` (for DevTools / remote / SSR; no compatibility impact).~~ → done: as published in 4.34.0, the 51 element declarations carry `semantics` on all of their 272 properties (241 `state`, 30 `event`, 1 `handle`), and so do `wcs-router` and `RenderCore`. A DCC's generated declaration carries none (unspecified).
 3. Pin the React adapter's current local-state transcription with a characterization test (the upstream repository).
-4. Design the additional surface for event / handle and trial it without breaking the existing `[ref, values]` API (the upstream repository).
+4. Design the additional surface for event / handle and trial it without breaking the existing `[ref, values]` API (the upstream repository). → the adapters' `onUpdate`, called for every update, since `@wc-bindable` 0.11 ([wc-bindable-protocol#42](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/42)).
 5. Decide managed URL lifetimes per node, separately from any adapter change.
+
+> **Addendum (2026-12-06, the field is proposed upstream)**: `semantics` is a field of wcstack's declarations, not of the
+> wc-bindable specification. Since 0.13 the specification says where such a key belongs (SPEC.md § Schema, "Keys of a
+> producer's own": under a key that contains `:`, as a key without one may be given a meaning by a later revision), so
+> the field should become the specification's or move. The author decided to keep the key and propose it:
+> [wc-bindable-protocol#118](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/118) — a declaration
+> only, as `async` and `requires` are; an absent field means unspecified, a value a consumer does not recognize is read
+> as absent, and discovery does not validate it (so that a fourth kind can be added later). What an adapter does with
+> the hint, Extension 2 (a re-sync re-notifies an occurrence; a handle is not a `JsonValue`) and Extension 4 are left
+> out of the proposal.
 
 ## 6.2 The first consumer is `@wcstack/state` itself
 
