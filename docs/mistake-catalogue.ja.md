@@ -74,7 +74,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 実行時 | 113 |
 | lint だけ — 条件付きの沈黙 | 36 |
 | 文書だけ — 沈黙 | 70 |
-| 数えない lint の code | 20 |
+| 数えない lint の code | 21 |
 
 ### 文書だけ — 沈黙
 
@@ -383,6 +383,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | `wcs/path-reserved-name` | code の表に予約されているだけで、まだ出さない。 |
 | `wcs/state-absent` | lint の限界で、作者の誤りとは限らない: 束縛があるのに `<wcs-state>` の無いファイル — CMS の部分テンプレート・ファイルに分けたルートの中身 — には、パスを照らす state が無いので検査しない。それを最初の束縛の上で 1 回だけ言う（info）。4.19 までは何も言わず、`nothing to check:` にも載らなかった。 |
 | `wcs/state-src-unread` | 作者の誤りではなく lint の限界: 読めない `<wcs-state src>` — / から始まるパス・URL・無いファイル — の state は、パスもスクリプトの規則も検査しない。それを属性の上で 1 回だけ言う（info）。4.6 までは何も言わなかった。 |
+| `wcs/tag-definition-unread` | 作者の誤りではなく lint の限界: 定義（クラスと、その `static wcBindable`）を lint が読めていないカスタム要素 — CDN から読み込むパッケージの要素、`--root` の無い実行で / から始まるパスに置かれた部品、spread で組み立てた宣言 — の束縛は、宣言と照らしていない。それをタグごとに 1 回、最初の束縛の上で、検査していない束縛を挙げて言う（info）。4.x までは何も言わず、`<ai-agent>` が宣言していないメンバーを束ねたページが 0 errors で通った（#834）。 |
 | `wcs/type-annotation` | 初期値と食い違う JSDoc の `@type` が惑わすのは型の検査だけで、ページは値で動く。 |
 
 <!-- mistake-catalogue:end -->

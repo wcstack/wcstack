@@ -74,7 +74,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # what CI runs
 | The runtime | 113 |
 | The lint only — conditional silence | 36 |
 | The documents only — silence | 70 |
-| Lint codes not counted | 20 |
+| Lint codes not counted | 21 |
 
 ### The documents only — silence
 
@@ -383,6 +383,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # what CI runs
 | `wcs/path-reserved-name` | Reserved in the code table, not emitted yet. |
 | `wcs/state-absent` | A limit of the lint, not necessarily an author's mistake: a file with bindings and no `<wcs-state>` — a CMS's partial template, a route's content in a file of its own — has no state to check the paths against, so they are not checked; said once, at the first binding (info). Up to 4.19 it said nothing, and the file was not listed under `nothing to check:` either. |
 | `wcs/state-src-unread` | A limit of the lint, not an author's mistake: a `<wcs-state src>` it cannot read — a path from `/`, a URL, a file that is not there — leaves that state's paths and script rules unchecked; said once, at the attribute (info). Up to 4.6 it said nothing. |
+| `wcs/tag-definition-unread` | A limit of the lint, not an author's mistake: a custom element whose definition (its class, and the `static wcBindable` there) the lint has not read — a package loaded from a CDN, a part's file named by a path from `/` in a run without `--root`, a declaration put together by a spread — has its bindings unchecked against a declaration; said once per tag, at its first such binding, with the bindings left unchecked (info). Up to 4.x it said nothing: a page that bound a member an `<ai-agent>` does not declare passed with 0 errors (#834). |
 | `wcs/type-annotation` | A JSDoc `@type` that disagrees with the initial value misleads only the type checking; the page runs on the value. |
 
 <!-- mistake-catalogue:end -->

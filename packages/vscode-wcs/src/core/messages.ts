@@ -353,6 +353,8 @@ export interface WcsMessageCatalog {
   inPlaceChange(source: string, target: string): string;
   // --- ioNodeValidator ---
   tagMemberUnknown(property: string, tag: string): string;
+  /** A custom element whose definition the lint has not read: the bindings it leaves unchecked. */
+  tagDefinitionUnread(tag: string, bindings: readonly string[]): string;
   /**
    * `on` で始まるメンバーをドット無しで束縛した。提案する書き方には**書かれた修飾子**を
    * そのまま残す（`once#ro:` には `.once#ro:` と言う — 修飾子を落とすと直しの手が 1 つ増える）。
@@ -881,6 +883,8 @@ const ja: WcsMessageCatalog = {
     `${src} は state の値をその場で変えるので、リアクティブ更新をトリガーしません。新しい値を作って ${t} に代入してください`,
   tagMemberUnknown: (prop, tag) =>
     `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、その束縛が失敗して報告されます）`,
+  tagDefinitionUnread: (tag, bindings) =>
+    `<${tag}> の定義（クラスと、その static wcBindable）を lint は読めていないので、この要素の束縛は検査していません: ${bindings.join('、')}。要素が宣言していないメンバーの束縛は実行時に失敗し（#38）、出力だけのメンバーに束ねたパスへ書いても要素には届きません。lint が読むのは、ページが相対パスで読み込むスクリプトや部品のファイルの中の定義（static wcBindable はリテラルで書かれたもの）で、/ から始まるパスは wcs-validate --root=<サイトのルート> を付けたときだけ読みます。パッケージや URL から来る要素は、実行時にだけ検査されます`,
   nameAlias: (written, canonical) =>
     `"${written}" は 4.0 で外れました（"${canonical}" の 3.x の旧名で、ランタイムは読んだ時点で throw します）。"${canonical}" と書いてください`,
   declarationAliasRead: (alias, canonical) =>
@@ -1360,6 +1364,8 @@ const en: WcsMessageCatalog = {
     `${src} changes the state's value in place, which does not trigger a reactive update. Build a new value and assign it to ${t}`,
   tagMemberUnknown: (prop, tag) =>
     `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38: the binding fails and is reported)`,
+  tagDefinitionUnread: (tag, bindings) =>
+    `The lint has not read the definition of <${tag}> (its class, and the static wcBindable there), so this element's bindings are not checked: ${bindings.join(', ')}. A binding to a member the element does not declare fails at run time (#38), and a write to a path bound to an output-only member does not reach the element. The lint reads a definition in a script or a part's file the page loads by a relative path (a static wcBindable written as a literal), and a path from / only under wcs-validate --root=<the site's root>; an element from a package or a URL is checked only at run time`,
   nameAlias: (written, canonical) =>
     `"${written}" was removed in 4.0 (the 3.x old name of "${canonical}"; the runtime throws when it is read) — write "${canonical}"`,
   declarationAliasRead: (alias, canonical) =>

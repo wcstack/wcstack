@@ -203,8 +203,15 @@ export function isDefine(callee: AnyNode): boolean {
     || (o.type === 'MemberExpression' && keyName(o.property as AnyNode, o.computed) === 'customElements');
 }
 
+/** What the page's scripts say of the elements they define. */
+interface PageElements {
+  readonly contracts: ReadonlyMap<string, PageElementContract>;
+  /** The tags whose class certainly has no `static wcBindable`: none of its own, up a chain of the page's classes to `HTMLElement`. */
+  readonly undeclared: ReadonlySet<string>;
+}
+
 /** The last document read: several validators ask for the same page's contracts in one run (the scripts are parsed once). */
-let lastRead: { html: string; fileReader: FileReader | undefined; contracts: ReadonlyMap<string, PageElementContract> } | null = null;
+let lastRead: ({ html: string; fileReader: FileReader | undefined } & PageElements) | null = null;
 
 /**
  * The contracts of the custom elements the page defines, by tag. Only elements whose contract is certain are in
@@ -214,18 +221,32 @@ let lastRead: { html: string; fileReader: FileReader | undefined; contracts: Rea
  * run each ask for it (a run makes its own reader, so a file changed between two runs is read again).
  */
 export function collectPageElementContracts(html: string, fileReader?: FileReader): ReadonlyMap<string, PageElementContract> {
-  if (lastRead !== null && lastRead.fileReader === fileReader && lastRead.html === html) return lastRead.contracts;
+  return readPage(html, fileReader).contracts;
+}
+
+/**
+ * The tags the page's scripts define with a class that certainly declares nothing: no `static wcBindable` of its own, nor
+ * of a superclass, up a chain of the page's classes that ends at `HTMLElement`. The runtime checks no binding against such
+ * an element (a property binding is a plain write), so there is no declaration the lint has not read
+ * (`wcs/tag-definition-unread`).
+ */
+export function collectUndeclaredPageElements(html: string, fileReader?: FileReader): ReadonlySet<string> {
+  return readPage(html, fileReader).undeclared;
+}
+
+function readPage(html: string, fileReader?: FileReader): PageElements {
+  if (lastRead !== null && lastRead.fileReader === fileReader && lastRead.html === html) return lastRead;
   // (a scope cut from a page — core/validateDocument.ts — is read with the page's scripts and definitions)
-  const contracts = readPageElementContracts(scopeSource(html), fileReader);
+  const { contracts, undeclared } = readPageElementContracts(scopeSource(html), fileReader);
   // the Declarative Custom Components the page uses: `$bindables` / `$commands` are their contract (dccDefinitions.ts)
   if (mayUseDcc(html)) {
     for (const [tag, contract] of collectDccContracts(html, fileReader)) if (!contracts.has(tag)) contracts.set(tag, contract);
   }
-  lastRead = { html, fileReader, contracts };
-  return contracts;
+  lastRead = { html, fileReader, contracts, undeclared };
+  return lastRead;
 }
 
-function readPageElementContracts(html: string, fileReader?: FileReader): Map<string, PageElementContract> {
+function readPageElementContracts(html: string, fileReader?: FileReader): { contracts: Map<string, PageElementContract>; undeclared: Set<string> } {
   const { inline, srcs } = pageScripts(html);
   const programs: AnyNode[] = [];
   const read = new Set<string>();
@@ -283,15 +304,24 @@ function readPageElementContracts(html: string, fileReader?: FileReader): Map<st
     const sup = info.superName === null ? undefined : classes.get(info.superName);
     return sup === undefined || depth > 16 ? null : resolve(sup, depth + 1);
   };
+  /** No `static wcBindable` anywhere up to `HTMLElement` (a superclass from elsewhere may declare one: not certain). */
+  const declaresNothing = (info: ClassInfo, depth: number): boolean => {
+    if (info.declared !== 'none' || depth > 16) return false;
+    if (info.superName === 'HTMLElement') return true;
+    const sup = info.superName === null ? undefined : classes.get(info.superName);
+    return sup !== undefined && declaresNothing(sup, depth + 1);
+  };
   const out = new Map<string, PageElementContract>();
+  const undeclared = new Set<string>();
   for (const { tag, info } of defines) {
     const name = tag.toLowerCase();
-    if (name.startsWith('wcs-') || out.has(name)) continue;
+    if (name.startsWith('wcs-') || out.has(name) || undeclared.has(name)) continue;
     const cls = typeof info === 'string' ? classes.get(info) : info;
     const contract = cls === undefined ? null : resolve(cls, 0);
     if (contract !== null) out.set(name, contract);
+    else if (cls !== undefined && declaresNothing(cls, 0)) undeclared.add(name);
   }
-  return out;
+  return { contracts: out, undeclared };
 }
 
 /** Whether the page might define custom elements (a cheap gate before the scripts are read). */
