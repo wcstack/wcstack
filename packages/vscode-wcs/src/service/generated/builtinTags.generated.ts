@@ -32,6 +32,11 @@ export interface BuiltinTagContract {
    * command のあるタグにだけある。
    */
   readonly commandArity?: Readonly<Record<string, number>>;
+  /**
+   * command 名 → その `requires`（wc-bindable 0.11 — 実行するのに値が真でなければならない、宣言したメンバー）。
+   * `requires` を宣言した command のあるタグにだけある。
+   */
+  readonly commandRequires?: Readonly<Record<string, readonly string[]>>;
 }
 
 export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {

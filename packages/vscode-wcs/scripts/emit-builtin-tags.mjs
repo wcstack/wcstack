@@ -66,7 +66,7 @@ const SKIP = new Set([
   "wcstack",
 ]);
 
-/** @type {Record<string, {package: string, hasWcBindable: boolean, observedAttributes: string[], inputs: Record<string, string | null>, properties: string[], commands: string[], handles?: string[], events?: string[], commandArity?: Record<string, number>}>} */
+/** @type {Record<string, {package: string, hasWcBindable: boolean, observedAttributes: string[], inputs: Record<string, string | null>, properties: string[], commands: string[], handles?: string[], events?: string[], commandArity?: Record<string, number>, commandRequires?: Record<string, string[]>}>} */
 const tags = {};
 const failed = [];
 const skippedNoDist = [];
@@ -125,6 +125,13 @@ for (const dir of readdirSync(packagesRoot).sort()) {
         if (typeof method === "function") commandArity[c.name] = method.length;
       }
       if (Object.keys(commandArity).length > 0) tags[tagName].commandArity = commandArity;
+      // 各 command の `requires`（wc-bindable 0.11 の印 — 実行するのに値が真でなければならない、宣言したメンバー）。
+      // `requires` を宣言した command のあるタグにだけ書く（wcs/command-not-ready: 準備の前に出すコマンド）
+      const commandRequires = {};
+      for (const c of wb.commands ?? []) {
+        if (Array.isArray(c.requires) && c.requires.length > 0) commandRequires[c.name] = [...c.requires];
+      }
+      if (Object.keys(commandRequires).length > 0) tags[tagName].commandRequires = commandRequires;
     }
   } catch (e) {
     failed.push(`${dir}: ${String(e).slice(0, 120)}`);
@@ -176,6 +183,11 @@ export interface BuiltinTagContract {
    * command のあるタグにだけある。
    */
   readonly commandArity?: Readonly<Record<string, number>>;
+  /**
+   * command 名 → その \`requires\`（wc-bindable 0.11 — 実行するのに値が真でなければならない、宣言したメンバー）。
+   * \`requires\` を宣言した command のあるタグにだけある。
+   */
+  readonly commandRequires?: Readonly<Record<string, readonly string[]>>;
 }
 
 export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = `;

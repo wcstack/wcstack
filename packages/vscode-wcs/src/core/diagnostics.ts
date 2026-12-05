@@ -89,6 +89,13 @@ export const WcsDiagnosticCode = {
   // `command.<method>:` 束縛にも結ばれていない。emit は誰にも届かず、ランタイムは何も言わない（7GUIs の評価）。warning
   // （ページの外 — 別ファイルのルートのテンプレート — で束ねる形は見えない）。
   CommandTokenUnbound: "wcs/command-token-unbound",
+  // 要素が準備の前に拒むコマンド（wc-bindable 0.11 の `requires` — 実行するのに値が真でなければならないメンバー）を、
+  // 条件を見ずに出す。実行時の `[wcs/command-not-ready]` と同じ code: 要素は呼び出しを拒み、運んでいたものは失われる。
+  // 2 つの形（5.0、著者の決定 2026-12-05 — docs/v5-direction-2026-11.md §4.4）: 要る入力を束ねもマークアップに書きも
+  // しない `command.<method>:` 束縛（info）と、要素が束ねた要る出力を見ずに出す emit（そのパスを読まない state のメソッド、
+  // 何も止めない `on*: $command.x`。warning）。追えないときは黙る。束ねていない出力は言わない（同じ信号を別のメンバーや
+  // 別の要素から見ていることがある — リポジトリの `<wcs-notify>` の 3 ページがそう）。
+  CommandNotReady: "wcs/command-not-ready",
   // `$eventTokens` に宣言したのに、ドキュメントのどの `eventToken.<member>: <name>` 束縛も出さないトークン（command-token-unbound
   // の逆）。どの要素も発火させないので `$on` のハンドラは走らず、ランタイムは何も言わない（継ぎ目アプリ ledger-repair — 束縛と
   // ハンドラを外して `deleteFetch.status` を見た）。warning。ファイルから読むレイアウト（`<wcs-layout src>`）や、state の
