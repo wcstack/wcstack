@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Upgrading
+
+- `@wcstack/router`: **a form that posts under the basename is sent to the server.** In a browser with the Navigation API, a page that counted on a `<form method="post">` changing the route — a handler that keeps the fields and lets the submission go on to another route — sends the form now, and the server has to answer it. Prevent the submission and navigate from the handler (`onsubmit#prevent:`, then write `navigateUrl`); a form that only navigates can be `method="get"`. With `leaveConfirm` set, a submission asks first.
+
+### Fixed
+
+- `@wcstack/router`: in a browser with the Navigation API the router took a `<form method="post">` whose `action` is under its basename as a route change (#829). Nothing was sent, the fields were dropped, the URL became the `action`, and the route for that path (or the fallback) was drawn, without a word — while a browser without the Navigation API sent the form. A navigation that carries form data is not taken any more: the browser sends it, and with `leaveConfirm` set the router asks first, as for a link that leaves the page (a declined question sends nothing; an accepted one is not followed by the browser's own prompt). A `method="get"` form under the basename stays an SPA navigation.
+
 ## [4.34.0] — 2026-11-29
 
 The announcements of 5.0: what the next major changes, told to the pages it changes, before it changes it — the author's decisions of 2026-11-29 ([docs/v4-direction-2026-10.md](./docs/v4-direction-2026-10.md) §5.31; the guide is [docs/migration-v5.md](./docs/migration-v5.md)). Nothing a page does changes, and `core.min.js` stays 20,476 B.
