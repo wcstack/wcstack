@@ -39,6 +39,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | `undefined` is written to an element's input | `[wcs/input-undefined]` (since 4.17) | [undefined-input](#undefined-input) |
 | An `on*:` handler listens on its element; delegation is opt-in | `[wcs/delegated-current-target]`, when a handler throws | [event-delegation](#event-delegation) |
 | The router derives no basename | `[wcs/base-href-missing]` | [base-href](#base-href) |
+| A form that posts under the router's basename is sent to the server | — | [post-form](#post-form) |
 | `<wcs-storage>` takes its key as `storage-key` only | `<wcs-storage>` given a `key` | [storage-key](#storage-key) |
 | An element's inputs are applied before its `trigger:` and `radio:`; a command is called with the inputs written before it | — (lint) | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
@@ -178,6 +179,14 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **5.0**: nothing is derived: without either, the basename is empty, and the routes are matched from the origin's root. The warning is gone, and so is the lint's `wcs/base-href-missing`.
 - **Affected**: an app served from a subfolder that counts on the derivation: no route matches its first URL, so its `fallback` route shows; without one, the error `No route matched for path: …` says that the basename is empty. An app at the origin's root gets its deep links right.
 - **For both**: write `<base href="/app/">`, or `basename="/app"` on `<wcs-router>`. A page with relative URLs wants `<base href>` in any case: without it they resolve under a deep link's path.
+
+<a id="post-form"></a>
+## A form that posts is sent to the server
+
+- **4.x**: in a browser with the Navigation API, the router takes a `<form method="post">` whose `action` is under its basename as a route change: nothing is sent, the fields are dropped, the URL becomes the `action`, and the route for that path (or the fallback) is drawn, without a word. A browser without the Navigation API sends the form.
+- **5.0**: the form is sent to the server in every browser, and the document the server answers with replaces the page. With `leaveConfirm` set the router asks first, as for a link that leaves the page. A `method="get"` form under the basename stays an SPA navigation.
+- **Affected**: a page that counted on a posting form changing the route — a handler that keeps the fields and lets the submission go on to a "thanks" route. On 5.0 the submission reaches the server, which has to answer it.
+- **For both**: prevent the submission and navigate from the handler (`onsubmit#prevent:`, then write `navigateUrl`); a form that only navigates can be `method="get"`.
 
 <a id="storage-key"></a>
 ## `<wcs-storage>` takes its key as `storage-key`
