@@ -191,22 +191,72 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
       }
     });
 
-    it("正本の読み手は入力の initial の型だけを確かめる（wc-bindable-protocol#67 の提案）。state は \"target\" だけを読み、宣言は拒まない", async () => {
+    // wc-bindable 1.0 does not define `initial` (wc-bindable-protocol#67 is a proposal), and discovery refuses no key it does
+    // not define (conformance vector 61). The reader here refused a value other than "target" / "source" from 5.0's first sync
+    // (never released) until 1.0's vectors were read
+    it("入力の initial が何であっても、正本の読み手も state も宣言を受け付ける（wc-bindable-protocol#67 の提案、1.0 の適合ベクタ 61）。state は \"target\" だけを読む", async () => {
       const { readBindableDeclaration, MIN_WC_BINDABLE_VERSION } = await wcBindableReader();
       const base = { protocol: "wc-bindable", version: MIN_WC_BINDABLE_VERSION, properties: [{ name: "value", event: "x:value" }] };
-      const cases: [string, unknown, boolean, boolean][] = [
-        ["target", "target", true, true],
-        ["source", "source", true, false],
-        ["無い", undefined, true, false],
-        ["ほかの文字列", "element", false, false],
-        ["真偽値", true, false, false],
+      const cases: [string, unknown, boolean][] = [
+        ["target", "target", true],
+        ["source", "source", false],
+        ["無い", undefined, false],
+        ["ほかの文字列", "element", false],
+        ["真偽値", true, false],
+        ["null", null, false],
       ];
-      for (const [label, initial, accepted, held] of cases) {
+      for (const [label, initial, held] of cases) {
         const Fixture = declare({ ...base, inputs: [{ name: "value", ...(initial === undefined ? {} : { initial }) }] });
-        expect(readBindableDeclaration(new Fixture()) !== null, `${label}（正本）`).toBe(accepted);
+        expect(readBindableDeclaration(new Fixture()) !== null, `${label}（正本）`).toBe(true);
         const own = readBindable(Fixture as unknown as CustomElementConstructor);
         expect(own !== null && own.inputs.has("value"), `${label}（state）`).toBe(true);
         expect(own!.held.has("value"), `${label}（state の held）`).toBe(held);
+      }
+    });
+
+    // conformance vector 61 of wc-bindable 1.0 (CONFORMANCE.md): a later `version`, unknown root and descriptor keys, and a hint
+    // on a descriptor kind that does not define it leave the declaration valid, and it reads as it would without them
+    it("1.0 の適合ベクタ 61: 後の版の version と、この版の定めないキー（別の種類の記述子の印も）があっても、正本の読み手も state も同じに読む", async () => {
+      const { readBindableDeclaration } = await wcBindableReader();
+      const base = () => ({
+        protocol: "wc-bindable",
+        version: 1,
+        properties: [{ name: "value", event: "t:value-changed" }],
+        inputs: [{ name: "url", attribute: "url" }],
+        commands: [{ name: "fetch", async: true, requires: ["url"] }],
+      });
+      type Decl = ReturnType<typeof base>;
+      const laterVersion = (n: number) => (d: Decl) => ({ ...d, version: n });
+      const unknownRootKeys = (d: Decl) => ({ ...d, description: "Fetches a URL", initial: { value: null }, "myTool:docs": { en: "Fetches a URL" }, future: null });
+      const unknownDescriptorKeys = (d: Decl) => ({
+        ...d,
+        properties: [{ ...d.properties[0], description: 42, attribute: 42, "myTool:unit": "ms" }],
+        inputs: [{ ...d.inputs[0], async: "not a boolean", requires: 7, initial: null }],
+        commands: [{ ...d.commands[0], attribute: 42, signature: ["string"] }],
+      });
+      const variants: [string, (d: Decl) => unknown][] = [
+        ["version 2", laterVersion(2)],
+        ["version 2 ** 31", laterVersion(2 ** 31)],
+        ["知らないルートのキー", unknownRootKeys],
+        ["知らない記述子のキー", unknownDescriptorKeys],
+        ["すべて", (d) => unknownDescriptorKeys(unknownRootKeys(laterVersion(2)(d)) as Decl)],
+      ];
+      const shape = (r: ReturnType<typeof readBindable>) => r && {
+        properties: [...r.properties.keys()], inputs: [...r.inputs], commands: [...r.commands], held: [...r.held],
+      };
+      const plain = declare(base());
+      const expected = shape(readBindable(plain as unknown as CustomElementConstructor));
+      for (const [label, variant] of variants) {
+        const decl = variant(base());
+        const Fixture = declare(decl);
+        const ref = readBindableDeclaration(new Fixture());
+        expect(ref, `${label}（正本）`).not.toBeNull();
+        // the live declaration itself, with every key it was given
+        expect(ref!.liveDeclaration, `${label}（正本）`).toBe(decl);
+        expect([...ref!.knownProperties.keys()], label).toEqual(["value"]);
+        expect([...ref!.declaredInputs.keys()], label).toEqual(["url"]);
+        expect([...ref!.declaredCommands.keys()], label).toEqual(["fetch"]);
+        expect(shape(readBindable(Fixture as unknown as CustomElementConstructor)), `${label}（state）`).toEqual(expected);
       }
     });
   });
