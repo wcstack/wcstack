@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>fill — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1><code>fill: "forwards"</code> と <code>style.*</code></h1>
+
+<wcs-state>
+  <script type="module">
+    export default {
+      $commandTokens: ["playA", "playB", "playC"],
+      $eventTokens: ["doneB"],
+      $on: {
+        // B: 終値は state が持つ。終わったら state に書く
+        doneB(state) {
+          state.opacityB = "0.2";
+        },
+      },
+      fade: [{ opacity: 1 }, { opacity: 0.2 }],
+      forwards: { duration: 200, fill: "forwards" },
+      plain: { duration: 200 },
+      opacityA: "1",
+      opacityB: "1",
+      opacityC: "1",
+      stateC: "idle",
+    };
+  </script>
+</wcs-state>
+
+<h2>A: fill: "forwards" のまま（罠）</h2>
+<wcs-animation id="a" data-wcs="keyframes: fade; timing: forwards; command.play: $command.playA">
+  <div id="box-a" class="box" data-wcs="style.opacity: opacityA">A</div>
+</wcs-animation>
+<button id="play-a" data-wcs="onclick: $command.playA">再生</button>
+
+<h2>B: fill なし。終わったら state に終値を書く</h2>
+<wcs-animation id="b" data-wcs="keyframes: fade; timing: plain; command.play: $command.playB; eventToken.finished: doneB">
+  <div id="box-b" class="box" data-wcs="style.opacity: opacityB">B</div>
+</wcs-animation>
+<button id="play-b" data-wcs="onclick: $command.playB">再生</button>
+
+<h2>C: 終了時に commitStyles() して cancel()（<code>commit</code> 属性）</h2>
+<wcs-animation id="c" commit data-wcs="keyframes: fade; timing: forwards; command.play: $command.playC; playState: stateC">
+  <div id="box-c" class="box" data-wcs="style.opacity: opacityC">C</div>
+</wcs-animation>
+<button id="play-c" data-wcs="onclick: $command.playC">再生</button>
+<span class="out">playState: <span id="state-c" data-wcs="textContent: stateC"></span></span>
+</body>
+</html>

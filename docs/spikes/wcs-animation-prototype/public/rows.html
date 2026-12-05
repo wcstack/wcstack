@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>rows — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1>行ごとの再生（<code>?keys</code> で <code>$listKeys</code> を付ける）</h1>
+
+<wcs-state>
+  <script type="module">
+    const keyed = new URLSearchParams(location.search).has("keys");
+    export default {
+      ...(keyed ? { $listKeys: { items: "id" } } : {}),
+      items: [
+        { id: 1, name: "ボルト", stock: 10, flash: false },
+        { id: 2, name: "ナット", stock: 20, flash: false },
+        { id: 3, name: "ワッシャー", stock: 30, flash: false },
+      ],
+      flashFrames: [{ backgroundColor: "rgb(255, 224, 138)" }, { backgroundColor: "rgba(255, 224, 138, 0)" }],
+      flashTiming: { duration: 400 },
+      bump(event, index) {
+        this[`items.${index}.stock`] = this.items[index].stock + 1;
+      },
+      flag(event, index) {
+        this[`items.${index}.flash`] = true;
+      },
+      sort() {
+        this.items = this.items.toReversed();
+      },
+      // サーバから取り直した形: 行はすべて新しいオブジェクトで、id 2 の在庫だけが違う
+      refetch() {
+        this.items = this.items.map((item) => ({ ...item, stock: item.id === 2 ? item.stock + 5 : item.stock }));
+      },
+    };
+  </script>
+</wcs-state>
+
+<p>
+  <button id="sort" data-wcs="onclick: sort">並べ替え</button>
+  <button id="refetch" data-wcs="onclick: refetch">取り直す（id 2 だけ +5）</button>
+</p>
+
+<h2><code>restartOn: .stock</code> — 値が変わったら先頭から</h2>
+<ul id="by-restart-on">
+  <template data-wcs="for: items">
+    <li>
+      <wcs-animation data-kind="restartOn" data-wcs="attr.data-id: .id; keyframes: flashFrames; timing: flashTiming; restartOn: .stock">
+        <span class="cell"><span data-wcs="textContent: .name"></span>: <b data-wcs="textContent: .stock"></b></span>
+      </wcs-animation>
+      <button data-wcs="onclick: bump">+1</button>
+    </li>
+  </template>
+</ul>
+
+<h2><code>trigger: .flash</code> — state が true を書き、終わったら要素が false に戻す</h2>
+<ul id="by-trigger">
+  <template data-wcs="for: items">
+    <li>
+      <wcs-animation data-kind="trigger" data-wcs="attr.data-id: .id; keyframes: flashFrames; timing: flashTiming; trigger: .flash">
+        <span class="cell" data-wcs="textContent: .name"></span>
+      </wcs-animation>
+      <button data-wcs="onclick: flag">光らせる</button>
+      <span class="out">flash: <span class="flag" data-wcs="textContent: .flash"></span></span>
+    </li>
+  </template>
+</ul>
+</body>
+</html>
