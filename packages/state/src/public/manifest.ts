@@ -44,7 +44,8 @@ export const STATE_API_ALIASES: Readonly<Record<string, string>> = Object.freeze
 
 /** Modifier vocabulary (`#` on the left side): flags, and `key=value` keys. */
 const MODIFIER_FLAGS: readonly string[] = Object.freeze(["prevent", "stop", "ro", "direct", "delegate"]);
-const MODIFIER_KEYS: readonly string[] = Object.freeze(["init", "sync"]);
+/** (5.0 removed `sync` — `#sync=call` / `#sync=connect`: an element is connected when its bindings are made) */
+const MODIFIER_KEYS: readonly string[] = Object.freeze(["init"]);
 /** `$1` … `$128` (the limit is the engine's: parser/define.ts). */
 const INDEX_PARAM_PREFIX = "$";
 /**

@@ -752,7 +752,7 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
   for (const s of plan.specs) {
     if (s.plan !== null) planValueTags(s.plan, out);
     for (const br of s.branches ?? []) planValueTags(br.plan, out);
-    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null && s.sync === null) {
+    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null) {
       let n: Node = plan.fragment;
       for (const i of plan.nodePaths[s.node]) n = n.childNodes[i];
       out.add((n as Element).localName);
@@ -767,7 +767,7 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
  * it — what the user enters does not reach state; with `value` among the properties only, state never writes it,
  * and the control's first value replaces the one state had (a saved draft is lost as the page loads). A form
  * control's value goes both ways. Looked at with the undefined elements (the same elements, the same moment);
- * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`, `#sync=`).
+ * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`).
  */
 function formControls(engine: Engine): void {
   const tags = new Set<string>();

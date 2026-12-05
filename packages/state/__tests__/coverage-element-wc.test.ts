@@ -1,7 +1,7 @@
 /**
  * coverage-element-wc.test.ts — wiring to wc-bindable custom elements (src/dom/wc.ts):
  * declaration reading, late definition, echo suppression, input/output filters, initial
- * authority (`#init=` / `#sync=`), command / event tokens, spread and the attribute mirror.
+ * authority (`#init=`; 5.0 removed `#sync=`), command / event tokens, spread and the attribute mirror.
  * The core alone (no diagnostics add-on): errors read as numbered messages.
  */
 import { describe, it, expect, beforeAll, vi } from "vitest";
@@ -234,7 +234,7 @@ describe("要素 → 状態の書き戻し", () => {
   });
 });
 
-describe("初期同期の権限（#init= / #sync=）", () => {
+describe("初期同期の権限（#init=）", () => {
   it("init=auto は状態に値があれば状態が勝ち、undefined なら要素の値で状態を埋める", async () => {
     const tag = nextTag();
     defineTwoWay(tag, "element");
@@ -261,7 +261,7 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     expect(read("st")).toBe("emitted");
   });
 
-  describe("3.3 と同じく、誤った #init= / #sync= と宣言に無いメンバーは初期化を失敗させる（5.0 から handle の出力も）", () => {
+  describe("3.3 と同じく、誤った #init= と宣言に無いメンバーは初期化を失敗させる（5.0 から handle の出力と、外れた #sync= も）", () => {
     const out = nextTag();
     const both = nextTag();
     const input = nextTag();
@@ -282,14 +282,15 @@ describe("初期同期の権限（#init= / #sync=）", () => {
       [`<${out} data-wcs="status#init=state: st"></${out}>`, M.InitIncompatible, '"state" "status"'],
       [`<${input} data-wcs="label#init=element: st"></${input}>`, M.InitIncompatible, '"element" "label"'],
       [`<${input} data-wcs="label#init=auto: st"></${input}>`, M.InitIncompatible, '"auto" "label"'],
-      [`<${input} data-wcs="label#sync=connect: st"></${input}>`, M.SyncConnectNeedsOutput, '"label"'],
+      // (5.0 removed #sync=: 4.x refused this one as #40, "sync=connect requires observable property")
+      [`<${input} data-wcs="label#sync=connect: st"></${input}>`, M.ModifierUnknown, '"sync" "sync=connect"'],
       [`<${both} data-wcs="title: st"></${both}>`, M.MemberUndeclared, `"title" "${both}"`],
       [`<${handle} data-wcs="stream: st"></${handle}>`, M.HandleBound, `"stream" "${handle}"`],
       [`<button data-wcs="onclick#init=state: go"></button>`, M.EventInitNone, ""],
       [`<input data-wcs="value#foo=1: st">`, M.ModifierUnknown, '"foo" "foo=1"'],
       [`<input data-wcs="value#init=none,init=state: st">`, M.ModifierTwice, '"init"'],
       [`<input data-wcs="value#init=later: st">`, M.ModifierValue, '"init" "later"'],
-      [`<input data-wcs="value#sync=later: st">`, M.ModifierValue, '"sync" "later"'],
+      [`<${both} data-wcs="value#init=element,sync=call: st"></${both}>`, M.ModifierUnknown, '"sync" "sync=call"'],
       [`<input type="radio" value="a" data-wcs="radio#init=element: st">`, M.InitUnsupported, '"radio" "element"'],
       [`<input type="checkbox" value="a" data-wcs="checkbox#init=auto: arr">`, M.InitUnsupported, '"checkbox" "auto"'],
     ])("%s", async (html, id, values) => {
@@ -300,7 +301,7 @@ describe("初期同期の権限（#init= / #sync=）", () => {
 
     it("許される組み合わせは通る（両方向のメンバーの init=auto、イベントの init=none、ネイティブ要素の init=none）", async () => {
       const { root } = await page(
-        `<${both} data-wcs="value#init=auto: st"></${both}><button data-wcs="onclick#init=none: go"></button><input data-wcs="value#init=none,sync=call: st">`,
+        `<${both} data-wcs="value#init=auto: st"></${both}><button data-wcs="onclick#init=none: go"></button><input data-wcs="value#init=none: st">`,
         { st: "x", go() {} },
       );
       expect((root.querySelector(both) as any).value).toBe("x");
@@ -350,52 +351,18 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     });
   }
 
-  it("sync=connect は接続済みの要素ならその場で読む。5.0 では行の要素も束ねる時には接続済みなので、sync=call も接続後の値を読む（4.x は接続前の値）", async () => {
+  it("init=element は要素の値をその場で一度だけ読む。5.0 では行の要素も束ねる時には接続済みなので、接続後の値を読む（4.x は接続前の値で、待つには外れた sync=connect が要った）", async () => {
     const tag = nextTag();
     defineLoader(tag);
-    const { read } = await page(
-      `<${tag} data-wcs="value#init=element,sync=connect: top"></${tag}>`
-      + `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element,sync=connect: .connect; value#init=element: .call"></${tag}></template>`,
-      { top: null, rows: [{ connect: null, call: null }] },
+    const { read, root } = await page(
+      `<${tag} data-wcs="value#init=element: top"></${tag}>`
+      + `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element: .call"></${tag}></template>`,
+      { top: null, rows: [{ call: null }] },
     );
     await flush();
     expect(read("top")).toBe("persisted");
-    expect(read("rows.0.connect")).toBe("persisted");
     expect(read("rows.0.call")).toBe("persisted");
-  });
-
-  it("sync=connect の読み取りを待つ間に行が消えたら、要素を読まない（5.0 で待つのは、行が置かれた時に接続から外れていた要素）", async () => {
-    const tag = nextTag();
-    // an element that leaves the page as it connects: its binding, made once its row is in the page, finds it disconnected
-    customElements.define(tag, class extends HTMLElement {
-      static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: `${tag}:change` }], inputs: [{ name: "value" }] };
-      reads = 0;
-      get value(): unknown {
-        this.reads++;
-        return "persisted";
-      }
-      set value(_x: unknown) {}
-      connectedCallback(): void {
-        this.remove();
-      }
-    });
-    const seen: any[] = [];
-    const watcher = new MutationObserver((records) => {
-      for (const r of records) for (const n of r.addedNodes) if ((n as Element).localName === tag) seen.push(n);
-    });
-    const { el, read, root } = await page(
-      `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element,sync=connect: .snap"></${tag}></template>`,
-      { rows: [] },
-    );
-    watcher.observe(root, { subtree: true, childList: true });
-    // a re-set applies synchronously: the row is built and placed, then removed, before the deferred read runs
-    el.setInitialState({ rows: [{ snap: null }] });
-    el.setInitialState({ rows: [] });
-    await flush();
-    watcher.disconnect();
-    expect(seen.length).toBe(1);
-    expect(seen[0].reads).toBe(0);
-    expect(read("rows")).toEqual([]);
+    for (const c of root.querySelectorAll(tag)) expect((c as any).reads).toBe(1);
   });
 });
 

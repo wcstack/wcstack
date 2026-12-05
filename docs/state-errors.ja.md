@@ -68,14 +68,14 @@
 | 30 | — | `FilterValueNotArray` | `filter <filter> requires an array value` | `<filter>` |
 | 31 | — | `DirectionalSyncDisabled` — 5.0（未リリース）でオプションと一緒に廃止 | `init=/sync= modifiers require enableDirectionalInitialSync.`（4.x まで） | — |
 | 32 | — | `SelectorRemoved` | `"<binding>": the "@name" selector was removed in v2 — there is a single state tree. Mount the named state onto the tree (<wcs-state mount="...">) and read it by its path prefix instead.` | `<binding>` |
-| 33 | — | `ModifierUnknown` | `Unknown binding modifier "<key>" in "<modifier>".` | `<key>` `<modifier>` |
+| 33 | — | `ModifierUnknown` | `Unknown binding modifier "<key>" in "<modifier>".` —— `sync` には（5.0（未リリース）から）` 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out.` を足す | `<key>` `<modifier>` |
 | 34 | — | `ModifierTwice` | `Binding modifier "<key>" may only be specified once.` | `<key>` |
 | 35 | — | `ModifierValue` | `Invalid <key> modifier value "<value>".` | `<key>` `<value>` |
 | 36 | — | `EventInitNone` | `Event bindings only allow init=none.` | — |
 | 37 | — | `InitUnsupported` | `Binding type "<type>" does not support init=<init>.` | `<type>` `<init>` |
 | 38 | `wcs/tag-member-unknown`（4.17 から、文の中に） | `MemberUndeclared` | `"<name>" is not a wcBindable member of <<tag>>.`（4.16 までは `Property "<name>" is not declared by wcBindable.`） | `<name>` `<tag>` |
 | 39 | — | `InitIncompatible` | `init=<init> is incompatible with wcBindable member "<name>".` | `<init>` `<name>` |
-| 40 | — | `SyncConnectNeedsOutput` | `sync=connect requires observable property "<name>".` | `<name>` |
+| 40 | — | `SyncConnectNeedsOutput` — 5.0（未リリース）で `#sync=` と一緒に廃止 | `sync=connect requires observable property "<name>".`（4.x まで） | — |
 | 41 | — | `RenderChain` | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` | — |
 | 42 | — | `InlineBlocked` | `The inline <script> of <wcs-state> was blocked by Content-Security-Policy. Inline state is evaluated through a blob: URL: give the page's nonce to the <script> that loads @wcstack/state, or allow blob: in script-src. Moving the state into an external file (src="./state.js") needs neither. See https://github.com/wcstack/wcstack/blob/main/docs/csp.md` | — |
 | 43 | — | `InlineFailed` | `Failed to evaluate the inline <script> of <wcs-state>: <error message>. If this page sets a Content-Security-Policy, see https://github.com/wcstack/wcstack/blob/main/docs/csp.md` | `<error message>` |

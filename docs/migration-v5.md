@@ -44,6 +44,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
 | A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
 | A custom element in a row or a branch gets its inputs after it connects | — | [input-after-connect](#input-after-connect) |
+| `#sync=` is removed | — (lint) | [sync-removed](#sync-removed) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 | The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
@@ -217,9 +218,18 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## Custom elements in rows and branches get their inputs after they connect
 
 - **4.x**: a `for:` row or an `if:` branch is bound before it is inserted, so a custom element in it receives its inputs before its `connectedCallback` runs — an element of the page is connected first. An element that renders from its defaults in `connectedCallback` shows the defaults in a row, and loses an entry it held but had not accepted yet. `#sync=call` reads a row's element before it connects; `#sync=connect` waits.
-- **5.0**: the inputs of a custom element in a row or a branch — its property bindings and its spread — are applied once the row or branch is in the page: after its `connectedCallback`, in the same update and before `$renderedCallback`, as for an element of the page. A member the element holds (`initial: "target"`) takes what it loaded as it connected, in a row too. `#sync=call` reads the connected element, and `#sync=connect` changes nothing there. Its other bindings (`attr.`, `class.`, events, `command.`) are made as before, as the row is built.
-- **Affected**: an element that reads its inputs in `connectedCallback` only, and does not render them in its setters: it worked in a row on 4.x and shows its defaults there on 5.0, as it does on the page on both. A row element read with `#sync=call` for the value it had before it connected.
+- **5.0**: the inputs of a custom element in a row or a branch — its property bindings and its spread — are applied once the row or branch is in the page: after its `connectedCallback`, in the same update and before `$renderedCallback`, as for an element of the page. A member the element holds (`initial: "target"`) takes what it loaded as it connected, in a row too, and `#init=element` reads the connected element — `#sync=` has nothing left to choose, and is removed ([sync-removed](#sync-removed)). Its other bindings (`attr.`, `class.`, events, `command.`) are made as before, as the row is built.
+- **Affected**: an element that reads its inputs in `connectedCallback` only, and does not render them in its setters: it worked in a row on 4.x and shows its defaults there on 5.0, as it does on the page on both. A row element read (`#init=element`, an output) for the value it had before it connected.
 - **For both**: render from the current properties, in the setters as well as in `connectedCallback` — what an element of the page needs on both.
+
+<a id="sync-removed"></a>
+## `#sync=` is removed
+
+- **4.x**: `#sync=` chose when a binding that takes the element's value (`#init=element`, `#init=auto`, an output) read it: `call` (the default) as the binding was made, `connect` once the element was connected — which a row's element was not yet. `#sync=connect` on a member that is not an output was refused (`#40`).
+- **5.0**: an element is connected when its bindings are made, in a row and a branch too ([input-after-connect](#input-after-connect)), and is read then: there is no moment left to choose. The modifier is removed, and `#40` with it.
+- **Affected**: a page that writes `#sync=call` or `#sync=connect`. The binding is refused as an unknown modifier (`#33`; with the diagnostics add-on: `… 5.0 removed it: … Take it out.`), and the page fails to initialize.
+- **Told**: the 5.0 lint reports it (`wcs/template-syntax`, error). 4.34 does not tell it: the removal was decided after it.
+- **For both**: take it out. `#sync=call` was the default, so the page does the same on 4.x. Without `#sync=connect`, 4.x reads a row's element before it connects: there is no form for that row on both — an element that has its value before it connects (in its constructor), or dispatches it once it has it, is read the same on both without one.
 
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later

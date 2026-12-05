@@ -72,6 +72,11 @@ export interface WcsMessageCatalog {
   /** `attr.on*:` — `name` is the attribute as written (`onClick`): a handler string, which the 5.0 state refuses. */
   attrHandler(name: string): string;
   /**
+   * `#sync=call` / `#sync=connect` — `modifier` is the modifier as written (`sync=connect`): 5.0 removed it, and the state
+   * refuses it as an unknown modifier (the page fails to initialize).
+   */
+  syncModifierRemoved(modifier: string): string;
+  /**
    * root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドがイベント引数の
    * `currentTarget` を読む（要素ではなく root になる）。`suggestedProperty` は書き換え先の左辺
    * （書かれた修飾子から `delegate` を外した形 — `onclick#prevent,delegate` → `onclick#prevent`）。
@@ -632,6 +637,8 @@ const ja: WcsMessageCatalog = {
     `修飾子 #${modifier} はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
   attrHandler: (name) =>
     `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。@wcstack/state 5.0 はこの束縛を拒み、ページの初期化が失敗します（全部入りの入口が入れる script-guard の後付け）。イベントを束ねてください: ${name.toLowerCase()}: に state のメソッド`,
+  syncModifierRemoved: (modifier) =>
+    `修飾子 #${modifier} は 5.0 で外れました。要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に読まれます。@wcstack/state 5.0 は知らない修飾子としてこの束縛を拒み、ページの初期化が失敗します。外してください（docs/migration-v5.ja.md#sync-removed）`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
     `#delegate の "${eventName}" は root の聞き手が走らせるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素で聞くには #delegate を外して "${suggested}:" と書くか、event.target.closest(...) で要素を探してください`,
   getterCycle: (cycle) => `パス getter が循環参照しています: ${cycle}`,
@@ -850,7 +857,7 @@ const ja: WcsMessageCatalog = {
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" は $behavior のキーではありません（${keys.join('・')} の ${keys.length} つだけ。ランタイムは読み込み時に throw します）${suggestion}`,
   behaviorKeyRemoved: (key) =>
-    `"${key}" は 5.0 で外れた $behavior のキーです（${key === 'sameValueGuard' ? '同値ガードは常に有効' : '方向を見る初期同期は常に有効で、#init= / #sync= はいつでも書けます'}。ランタイムは読み込み時に throw します）。外してください。（docs/migration-v5.ja.md#behavior-removed）`,
+    `"${key}" は 5.0 で外れた $behavior のキーです（${key === 'sameValueGuard' ? '同値ガードは常に有効' : '方向を見る初期同期は常に有効で、#init= はいつでも書けます'}。ランタイムは読み込み時に throw します）。外してください。（docs/migration-v5.ja.md#behavior-removed）`,
   behaviorValueType: (key, type) =>
     `$behavior の "${key}" は ${type === 'boolean' ? 'true か false' : type} である必要があります（ランタイムは読み込み時に throw します）`,
   configInVolume: (key, mountPath) =>
@@ -1103,6 +1110,8 @@ const en: WcsMessageCatalog = {
     `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
   attrHandler: (name) =>
     `attr.${name}: writes a handler as a string, which the browser runs as code. @wcstack/state 5.0 refuses the binding, and the page fails to initialize (the script-guard add-on, which the full entries install). Bind the event instead: ${name.toLowerCase()}: with a method of the state`,
+  syncModifierRemoved: (modifier) =>
+    `The #${modifier} modifier was removed in 5.0: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. @wcstack/state 5.0 refuses the binding as an unknown modifier, and the page fails to initialize. Take it out (docs/migration-v5.md#sync-removed)`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
     `A "${eventName}" binding with #delegate is run by the root's listener, so event.currentTarget in "${handler}" is the root, not this element. Take #delegate out — write "${suggested}:" — to listen on the element, or find the element with event.target.closest(...)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
@@ -1321,7 +1330,7 @@ const en: WcsMessageCatalog = {
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" is not a $behavior key (only ${keys.join(', ')}; the runtime throws at load time)${suggestion}`,
   behaviorKeyRemoved: (key) =>
-    `"${key}" is a $behavior key 5.0 removed (${key === 'sameValueGuard' ? 'the same-value guard is always on' : 'direction-aware initial sync is always on — #init= / #sync= always work'}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
+    `"${key}" is a $behavior key 5.0 removed (${key === 'sameValueGuard' ? 'the same-value guard is always on' : 'direction-aware initial sync is always on — #init= always works'}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
   behaviorValueType: (key, type) =>
     `$behavior "${key}" must be ${type === 'boolean' ? 'true or false' : type} (the runtime throws at load time)`,
   configInVolume: (key, mountPath) =>

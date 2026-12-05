@@ -81,9 +81,8 @@ export interface Spec {
   twoWay: string | null;
   /** On a custom element: the binding is resolved when the element's class is defined. */
   custom: boolean;
-  /** `#init=` / `#sync=` (binding authority on wc-bindable members). */
+  /** `#init=` (binding authority on wc-bindable members; 5.0 removed `#sync=`). */
   init: string | null;
-  sync: string | null;
   /** `#ro`: the element never writes back. */
   ro: boolean;
   prevent: boolean;

@@ -44,6 +44,7 @@
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
 | 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
 | 行・枝の中のカスタム要素は、接続された後に入力を受け取る | — | [input-after-connect](#input-after-connect) |
+| `#sync=` を外す | —（lint） | [sync-removed](#sync-removed) |
 | Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
 | 後付け `v5-migration` を外す | —（lint） | [v5-migration-removed](#v5-migration-removed) |
 
@@ -217,9 +218,18 @@
 ## 行・枝の中のカスタム要素は、接続された後に入力を受け取る
 
 - **4.x**: `for:` の行と `if:` の枝は挿入する前に束ねるので、その中のカスタム要素は `connectedCallback` が走る前に入力を受け取る —— ページの要素は先に接続されている。`connectedCallback` で既定値から描く要素は、行の中では既定値を見せ、持っていたが未採用だった入力を失う。`#sync=call` は行の要素を接続の前に読み、`#sync=connect` は待つ。
-- **5.0**: 行や枝の中のカスタム要素の入力 —— プロパティの束縛とスプレッド —— は、行や枝がページに入った後に当たる: `connectedCallback` の後、同じ更新の中で `$renderedCallback` より前。ページの要素と同じ。要素が持っているメンバー（`initial: "target"`）は、行の中でも、接続したときに読み込んだ値を取る。`#sync=call` は接続後の要素を読み、`#sync=connect` はそこでは何も変えない。ほかの束縛（`attr.`・`class.`・イベント・`command.`）は、今までどおり行を組むときに作る。
-- **影響を受けるページ**: 入力を `connectedCallback` でだけ読み、setter では描かない要素: 4.x の行では動き、5.0 の行では既定値を見せる。ページの直下では、どちらの版でもそうなる。接続する前の値を読むために、行の要素を `#sync=call` で読んでいたページ。
+- **5.0**: 行や枝の中のカスタム要素の入力 —— プロパティの束縛とスプレッド —— は、行や枝がページに入った後に当たる: `connectedCallback` の後、同じ更新の中で `$renderedCallback` より前。ページの要素と同じ。要素が持っているメンバー（`initial: "target"`）は、行の中でも、接続したときに読み込んだ値を取り、`#init=element` は接続後の要素を読む —— `#sync=` には選ぶものが残らないので、外した（[sync-removed](#sync-removed)）。ほかの束縛（`attr.`・`class.`・イベント・`command.`）は、今までどおり行を組むときに作る。
+- **影響を受けるページ**: 入力を `connectedCallback` でだけ読み、setter では描かない要素: 4.x の行では動き、5.0 の行では既定値を見せる。ページの直下では、どちらの版でもそうなる。接続する前の値を読むために、行の要素を読んでいた（`#init=element`・出力）ページ。
 - **どちらでも動く形**: 今のプロパティから描く —— `connectedCallback` だけでなく setter でも。ページの要素は、どちらの版でもそれが要る。
+
+<a id="sync-removed"></a>
+## `#sync=` を外す
+
+- **4.x**: `#sync=` は、要素の値を取る束縛（`#init=element`・`#init=auto`・出力）がそれを読む時点を選んだ: `call`（既定）は束縛を作るとき、`connect` は要素が接続されてから —— 行の要素はまだ接続されていなかった。出力でないメンバーへの `#sync=connect` は拒まれた（`#40`）。
+- **5.0**: 要素は、行や枝の中でも、束縛を作るときには接続済みで（[input-after-connect](#input-after-connect)）、そのとき読まれる: 選ぶ時点が残らない。修飾子を外し、`#40` も一緒に外した。
+- **影響を受けるページ**: `#sync=call` か `#sync=connect` を書いたページ。その束縛は知らない修飾子として拒まれ（`#33`。diagnostics の後付けがあると `… 5.0 removed it: … Take it out.`）、ページの初期化が失敗する。
+- **知らせ**: 5.0 の lint が報告する（`wcs/template-syntax`、error）。4.34 は知らせない —— 外すと決めたのは 4.34 の後。
+- **どちらでも動く形**: 外す。`#sync=call` は既定だったので、4.x でも同じに動く。`#sync=connect` を外すと、4.x は行の要素を接続の前に読む: その行に両方で動く形は無い —— 接続の前から値を持つ要素（constructor で持つ）か、値を得たときにそれを dispatch する要素は、どちらの版でも何も書かずに同じに読まれる。
 
 <a id="node-22"></a>
 ## Node で走るパッケージは Node 22 以降を宣言する

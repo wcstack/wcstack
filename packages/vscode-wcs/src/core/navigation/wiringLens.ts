@@ -151,7 +151,6 @@ const LABELS: Record<WcsLocale, ILensLabels> = {
     },
     keyValueModifiers: {
       init: 'binding authority for the initial sync — which side seeds the other when the binding attaches (`state` / `element` / `auto` / `none`)',
-      sync: 'when the element snapshot is read for element-authority bindings (`call` = on attach / `connect` = when connected)',
     },
   },
   ja: {
@@ -181,7 +180,6 @@ const LABELS: Record<WcsLocale, ILensLabels> = {
     },
     keyValueModifiers: {
       init: '初期同期の権限指定 — バインド接続時にどちら側の値で初期化するか（`state` / `element` / `auto` / `none`）',
-      sync: 'element 権限時に要素スナップショットを読むタイミング（`call` = 接続即時 / `connect` = DOM 接続後）',
     },
   },
 };

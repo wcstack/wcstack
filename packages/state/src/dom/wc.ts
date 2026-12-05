@@ -127,7 +127,6 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   const init = spec.init;
   const refused = out ? !input && (init === "state" || init === "auto") : init === "element" || init === "auto";
   if (refused) raise(M.InitIncompatible, [init, name]);
-  if (spec.sync === "connect" && !out) raise(M.SyncConnectNeedsOutput, [name]);
   const outputOnly = out !== null && !input;
   const b = new Binding(engine, K_CUSTOM, el, name, pattern, row, owner, spec.filters, undefined);
   b.inFilters = spec.inFilters;
@@ -160,22 +159,19 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   if (authority === "state") {
     if (!outputOnly) engine.applyBinding(b);
   } else if (authority !== "none") {
-    const seed = (): void => {
-      if (owner && !owner.alive) return;
-      const snapshot = (el as any)[name];
-      // `#init=auto`: the state, when its path has a value. Otherwise the state when the element has no value (5.0: `undefined`
-      // seeds nothing — `value#init=element` over a key not stored keeps the seed and saves it; up to 4.x the undefined replaced
-      // it), and for a held member also when code has written the path since the state loaded (not the seed any more:
-      // engine.wrote). An output-only member then keeps what its path holds
-      if (authority === "auto" ? engine.readUntracked(b.pattern, b.row) !== undefined : snapshot === undefined || authority === "held" && engine.wrote.has(b.pattern)) {
-        if (!outputOnly) engine.applyBinding(b);
-        return;
-      }
+    // (read now: since 5.0 the element is connected when its bindings are made, in a row and a branch too — 4.x's
+    // `#sync=connect` waited for that, and is gone)
+    const snapshot = (el as any)[name];
+    // `#init=auto`: the state, when its path has a value. Otherwise the state when the element has no value (5.0: `undefined`
+    // seeds nothing — `value#init=element` over a key not stored keeps the seed and saves it; up to 4.x the undefined replaced
+    // it), and for a held member also when code has written the path since the state loaded (not the seed any more:
+    // engine.wrote). An output-only member then keeps what its path holds
+    if (authority === "auto" ? engine.readUntracked(b.pattern, b.row) !== undefined : snapshot === undefined || authority === "held" && engine.wrote.has(b.pattern)) {
+      if (!outputOnly) engine.applyBinding(b);
+    } else {
       if (!b.filters) b.value = snapshot; // seeded from the element: nothing to write back
       engine.write(b.pattern, b.row, snapshot, false, true);
-    };
-    if (spec.sync === "connect" && !el.isConnected) void Promise.resolve().then(seed);
-    else seed();
+    }
   }
   return b;
 }
@@ -237,6 +233,6 @@ export function attachSpread(engine: Engine, spec: Spec, el: Element, row: State
     if (spec.exclude?.includes(name)) continue;
     const p = engine.pattern(`${spec.pattern!.path}.${name}`);
     const r = p.depth === 0 ? null : row;
-    attachProperty(engine, { ...spec, init: null, sync: null }, el, name, p, r, owner, bd);
+    attachProperty(engine, { ...spec, init: null }, el, name, p, r, owner, bd);
   }
 }

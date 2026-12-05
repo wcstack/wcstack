@@ -57,13 +57,12 @@ const RENDERED: [M, unknown[], string][] = [
   [M.FilterValueNotArray, ["join"], "filter join requires an array value"],
   [M.ModifierUnknown, ["foo", "foo=1"], 'Unknown binding modifier "foo" in "foo=1".'],
   [M.ModifierTwice, ["init"], 'Binding modifier "init" may only be specified once.'],
-  [M.ModifierValue, ["sync", "later"], 'Invalid sync modifier value "later".'],
+  [M.ModifierValue, ["init", "later"], 'Invalid init modifier value "later".'],
   [M.EventInitNone, [], "Event bindings only allow init=none."],
   [M.InitUnsupported, ["radio", "element"], 'Binding type "radio" does not support init=element.'],
   [M.MemberUndeclared, ["title", "x-el"], '[wcs/tag-member-unknown] "title" is not a wcBindable member of <x-el>.'],
   [M.HandleBound, ["stream", "x-cam"], '[wcs/handle-bound-as-value] "stream" of <x-cam> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).'],
   [M.InitIncompatible, ["auto", "status"], 'init=auto is incompatible with wcBindable member "status".'],
-  [M.SyncConnectNeedsOutput, ["label"], 'sync=connect requires observable property "label".'],
   [M.RenderChain, [], `render chain depth limit exceeded (${MAX_RENDER_CHAIN} drains that rendering itself started); bindings for this batch were not applied.`],
   [M.InlineBlocked, [], 'The inline <script> of <wcs-state> was blocked by Content-Security-Policy. Inline state is evaluated through a blob: URL: give the page\'s nonce to the <script> that loads @wcstack/state, or allow blob: in script-src. Moving the state into an external file (src="./state.js") needs neither. See https://github.com/wcstack/wcstack/blob/main/docs/csp.md'],
   [M.InlineFailed, ["x is not defined"], "Failed to evaluate the inline <script> of <wcs-state>: x is not defined. If this page sets a Content-Security-Policy, see https://github.com/wcstack/wcstack/blob/main/docs/csp.md"],
@@ -143,9 +142,17 @@ describe("番号付きのメッセージの文面（診断の後付け）", () =
   // 5.0 で外した $behavior の 2 つ（#44）: 何が常に有効になったかを言う。bootstrapState に書いたなら、4.0 の移動も
   it.each([
     [["$behavior", "sameValueGuard"], `$behavior: "sameValueGuard" is not one of its options, or not of the option's type. 5.0 removed it: the same-value guard is always on. Take it out.`],
-    [["bootstrapState", "enableDirectionalInitialSync"], `bootstrapState: "enableDirectionalInitialSync" is not one of its options, or not of the option's type. 4.0 moved it to the state's $behavior. 5.0 removed it: direction-aware initial sync is always on (#init= / #sync= always work). Take it out.`],
+    [["bootstrapState", "enableDirectionalInitialSync"], `bootstrapState: "enableDirectionalInitialSync" is not one of its options, or not of the option's type. 4.0 moved it to the state's $behavior. 5.0 removed it: direction-aware initial sync is always on (#init= always works). Take it out.`],
   ])("#44 は 5.0 で外したキー %j を言う", (args, expected) => {
     expect(text(M.OptionInvalid, args)).toBe(expected);
+  });
+
+  // 5.0 で外した #sync=（#33）: 要素は束ねる時には接続済みで、値はその時に読まれる（4.x の #40 も、もう無い）
+  it.each([
+    [["sync", "sync=connect"], 'Unknown binding modifier "sync" in "sync=connect". 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out.'],
+    [["sync", "sync=call"], 'Unknown binding modifier "sync" in "sync=call". 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out.'],
+  ])("#33 は 5.0 で外した修飾子 %j を言う", (args, expected) => {
+    expect(text(M.ModifierUnknown, args)).toBe(expected);
   });
 
   // 解決できない import（Chromium・Firefox・WebKit の文）は CSP ではなく blob: の基底を言う（community-hall）

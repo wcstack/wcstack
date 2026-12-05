@@ -58,6 +58,28 @@ function modifierOffset(property: string, name: string): number {
   return -1;
 }
 
+/** 5.0 で外れた `#sync=`（`call` / `connect`）のキー。manifest の `syntax.modifiers.keyValue` にはもう無い。 */
+const SYNC_MODIFIER_KEY = 'sync';
+
+/**
+ * 左辺の修飾子リストにある、キーが `key` の `key=value` 修飾子（trim した原文と、左辺の中での位置）。無ければ null。
+ * キーの前後の空白は、ランタイム（state の dom/plan.ts の flags）と同じく読み飛ばす（`sync = connect`）。
+ */
+function keyValueModifier(property: string, key: string): { text: string; at: number } | null {
+  const hash = property.indexOf('#');
+  if (hash === -1) return null;
+  let offset = hash + 1;
+  for (const raw of property.slice(hash + 1).split(',')) {
+    const eq = raw.indexOf('=');
+    if (eq !== -1 && raw.slice(0, eq).trim() === key) {
+      const text = raw.trim();
+      return { text, at: offset + raw.indexOf(text) };
+    }
+    offset += raw.length + 1;
+  }
+  return null;
+}
+
 /** 束縛の左辺（`onclick#prevent,direct`）の修飾子（`#` の後ろのカンマ区切り、trim 済み）。 */
 function modifiersOf(property: string): string[] {
   const hash = property.indexOf('#');
@@ -285,6 +307,22 @@ export function validateBindings(
       }
 
       const leadingSpace = binding.length - binding.trimStart().length;
+
+      // `#sync=call` / `#sync=connect` は 5.0 で外れた: 要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に
+      // 読まれる。5.0 の state は知らない修飾子（#33）として束縛を計画するときに拒み、ページの初期化が失敗する。修飾子を
+      // 取らない左辺（構造の for / if / elseif / else と spread）は正本パーサが拒む（bindingSyntaxValidator）ので、重ねない
+      if (!(STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(propNoMod) && propNoMod !== '...') {
+        const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
+        if (sync !== null) {
+          diagnostics.push({
+            code: WcsDiagnosticCode.TemplateSyntax,
+            start: bindingStart + leadingSpace + sync.at,
+            end: bindingStart + leadingSpace + sync.at + sync.text.length,
+            message: msgs.syncModifierRemoved(sync.text),
+            severity: 'error',
+          });
+        }
+      }
 
       // `attr.on*:` はハンドラを文字列で書き、ブラウザがそれをコードとして実行する。5.0 の state は束縛を計画するときに
       // 拒む（script-guard の後付け。全部入りの入口に入る — `[wcs/template-syntax]` でページの初期化が失敗する）。
