@@ -642,7 +642,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | `properties` のみ（output-only） | `element` | 要素の値が state に流れる。**state からこのメンバへは書き込まれない** |
 | `inputs` のみ | `state` | state が要素に書き込む |
 | `properties` + `inputs`（双方向） | `state` | 従来挙動 — state が先に書き、以後は要素イベントが state を更新 |
-| `properties` + `inputs`、入力が `initial: "target"` を宣言 | `element`。要素の値が `undefined` の間は `state` | 5.0（未リリース）から。要素の値 —— `<wcs-storage>` が読み込んだもの、`trigger` の `false` —— が state に入り、値が無ければ state の値が要素に入ります。このヒントは上流に提案中です（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）。知らない binder は読み飛ばします |
+| `properties` + `inputs`、入力が `initial: "target"` を宣言 | `element`。要素の値が `undefined` の間は `state` | 5.0（未リリース）から。要素の値 —— `<wcs-storage>` が読み込んだもの、`trigger` の `false` —— が state に入り、値が無ければ state の値が要素に入ります。このヒントは wcstack の提案で、上流は方向として採用しました（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）。wc-bindable 1.0 には入らず、その後の最初の改訂で入ります。知らない binder は読み飛ばします |
 | —（`wcBindable` 非宣言・素の HTML 要素） | `state` | 従来と不変 |
 
 > **作法：** settable なメンバは **`properties` と `inputs` の両方**に宣言してください。`properties` にしか宣言されていないメンバは output-only 扱いになり、state→element 書き込みがバインディングの生存期間ずっと抑止され、要素側の初期値が state 側のシード値を上書きします（`@wcstack` の I/O ノード Shell と DCC の `$bindables` はこの作法に従っています）。

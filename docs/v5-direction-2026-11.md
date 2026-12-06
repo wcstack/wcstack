@@ -430,6 +430,10 @@ core の余地を作った（2026-12-03。著者の選択、比べた案: コマ
   - B（warning）: 要素が束ねた要る出力を見ずに出す emit。そのパスを読まない root の state のメソッドと、何も止めない `on*: $command.x`（`disabled:` / `hidden:` の束縛が無く、`if:` の枝の中でもない）。getter を読む・ほかのメソッドや `$` の API を呼ぶ・`this` を分けて読むメソッドと、`for:` の行の中の要素では黙る。
   - 5.0 の宣言で組み込みタグのデータを作り直してリポジトリの全ページにかけた: B は 0 件（websocket-chat は送る前に `ws.connected` を確かめている）。出力も言う初めの A は 3 件で、3 件とも誤報だった（`<wcs-notify>` の `granted` を束ねていないが、shift-desk と state-field-report は同じ信号の `permission` を、state-notification-chat は `<wcs-permission>` の `granted` を見ている）。束ねていない出力は言わないことにした（著者の選択。比べた案: 同じイベントの出力を束ねていれば言わない — 1 件残る。このまま）。
   - 組み込みタグの `requires` は、コミット済みの dist から生成するデータ（`emit-builtin-tags.mjs` が `commandRequires` を書く）に 5.0 のリリースで入る。それまでは、ページが自分で定義した要素のリテラルの `requires` だけを読む。
+- **上流の回答（2026-12-05。確かめたのは 2026-12-06）**: 提案した 2 つの印は、どちらも採られた。入るのは 1.0 ではなく、**1.0.0 の後の最初の改訂**（宣言の `version` が 2 になる）。上流は同じ日に 1.0.0-rc.3 を出し、2 つを「後から追加的に答えられる未決の問い」に挙げた（実行時と型の変更は無い。rc.2 からの 4 週間の試用は続く）。
+  - `semantics`（wc-bindable-protocol#118）: **提案どおり採用。** キーは仕様のものになるので、wcstack の宣言はそのまま使う。3 つの値、無ければ未指定、知らない値は無いもの、宣言だけ。改訂に残された問いは、ラッパー（`RemoteCoreProxy`・合成した shell）がフィールドを運ぶか。
+  - `initial`（wc-bindable-protocol#67）: **方向として採用、文面は変える。** 変わる点は 4 つ（飛ばした評価は「前の評価」で要素の値ではない、要素の値をソースへ書くことは規範にしない、束縛が張られる時点を言う、発見は値を検証しない）。wcstack の実装と突き合わせて、食い違いは無かった（[提案の文書](./spec-proposal-initial-authority-and-command-conditions.md)の「回答」と「突き合わせ」）。state は双方向のメンバーでだけヒントを読む。入力だけのメンバーをどうするかは、改訂の文面が決まってから決める。
+  - wcstack の側で残ること: 改訂が出たら、印を使う宣言を `version: 2` にする（要素の宣言 51）。1.0.0 が出たら、例の `@wc-bindable/*` を `^1.0.0` にする。上流の未決の問いには「applier が、`requires` の名指すメンバーが真になるまで呼び出しを待たせてよいか」もある（§8 の 14 の「待たせる形」）。
 
 ### 4.5 TypeScript 7 の content mapper
 
@@ -661,3 +665,4 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - **リリースの後に見つけたもの**: `scripts/unreleased-marks.mjs --check` が、公開されたツリーで README の「5.0（未リリース）」の印をすべて拒んだ。版の major.minor だけを見ていて、`5.0.0-rc.1` を「5.0 はリリース済み」と数えていた。`release.yml` は rc の間は印を残す（外す段をスキップする）ので、検査の側を直した: プレリリースは、その major.minor をまだリリースしていない。直した検査は、印の抜けていた 2 か所（lint の README の「since 5.0」、日英）を見つけた。このスクリプトができてから rc を出したのは初めてで、CI の無いブランチでは気づけない —— main への取り込みの PR で落ちるはずだった。
   - サイズの基準値を rc.1 の dist で取り直した: `core.min.js` 20,400 B（上限まで 80 B）、分割の core 24,657 B、`index.esm.js` 64,183 B、`auto.min.js` 60,800 B、diagnostics 16,109 B、scopes 9,474 B。結合の基準値は変わらない。CLAUDE.md の数字と、5.0 で事実でなくなった記述（`v5-migration` の後付け、`undefined` を書かないこと、applier profile を名乗らないこと、`requires` を宣言する要素が無いこと）を直した。
   - 残り: 人間の作者の継ぎ目アプリを rc の上で 1 本通す（§7 の stable の条件）。拡張の major・wcstack-skill・LP は 5.0.0 と一緒に出す。上流の回答待ち（wc-bindable-protocol#67 の `initial`、#118 の `semantics`）。
+- 2026-12-06: 上流の回答を確かめた（§4.4）。`semantics` は提案どおり、`initial` は文面を変えて、どちらも 1.0.0 の後の最初の改訂で入る。wcstack の実装は、変わる文面と食い違わない。記録を直した（提案の文書、観測の目録の追記、state の README の authority の表、CLAUDE.md）。
