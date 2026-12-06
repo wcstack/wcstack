@@ -102,6 +102,8 @@ path for reads. Drive a read from a command-token, or call `readText()` /
 ```
 
 > Reading requires focus + read permission; the browser may prompt. Bind `error` to handle a denied read.
+>
+> `text: pasted` binds the element's `text` output since `@wcstack/state` 5.0 (not released yet). Up to 4.x the state read `text:` as `textContent:` on every element and refused it on this one (`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`): there, bind the outputs through a spread (`...: clip`) and read `clip.text`.
 
 ### 4. Monitor the user's clipboard activity (event-token)
 

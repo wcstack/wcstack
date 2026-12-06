@@ -634,7 +634,8 @@ export function attachCustomOrPlain(engine: Engine, s: Spec, el: Element, row: S
     attachProperty(engine, s, el, s.name, s.pattern!, row, owner, bd);
     return;
   }
-  const b = new Binding(engine, K_PROP, el, s.name, s.pattern!, row, owner, s.filters, initialOf(engine, s, row));
+  // (no declaration: `text:` is `textContent:`, as on a native element — dom/plan.ts specFor)
+  const b = new Binding(engine, K_PROP, el, s.name === "text" ? "textContent" : s.name, s.pattern!, row, owner, s.filters, initialOf(engine, s, row));
   b.inFilters = s.inFilters;
   if (hooks.hostBinding?.(b, s.ro)) return;
   adopt(engine, b, true);

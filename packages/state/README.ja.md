@@ -578,7 +578,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | `value` | 要素の値（input では双方向） |
 | `checked` | チェックボックス / ラジオボタンの選択状態（双方向） |
 | `textContent` | テキストコンテンツ |
-| `text` | textContent のエイリアス |
+| `text` | textContent のエイリアス。`static wcBindable` が `text` というメンバを宣言するカスタム要素では、そのメンバ（5.0（未リリース）から: [バインディング authority](#バインディング-authority-init)） |
 | `html` | innerHTML |
 | `class.NAME` | CSS クラスの切り替え |
 | `style.PROP` | CSS スタイルプロパティの設定 |
@@ -711,6 +711,12 @@ authority はバインディング単位で `#init=` により上書きできま
 - 5.0（未リリース）から opt-out はありません: `$behavior: { enableDirectionalInitialSync: false }` を書いた state は拒まれます（`#44`）。4.x までは、`#init=`/`#sync=` を書くと throw し（`#31`）、メンバを宣言と照合せず、output-only メンバも含めてすべての初期同期で state が勝ちました。
 - output-only メンバに対して state 側に都合のよい初期値（`value: []`、`query: ""` 等）をシードしないでください — 要素側の実初期値（多くは `null`/`undefined`）がシードを置き換えます。シードは要素の実初期値に合わせ、表示用の値は派生 getter で null ガードしてください。
 - 宣言に載っていないメンバへのバインディングは拒まれます（`#38`）。4.17 から、文面に lint と同じ code とタグが付きます: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.`（4.16 までは `Property "x" is not declared by wcBindable.`）。タグの属性なら、マークアップに書くか `attr.x:` で束ねます。メンバの形状が許さない `#init=`（`#39`）も同様です。5.0（未リリース）から、拒まれたバインディングは、要素のクラスがいつ定義されても、その 1 本だけが失敗します: 報告され、要素のほかのバインディングとページの残りはバインドされます（[初期化の失敗](#初期化の失敗)）。authority が支配するのは初期同期だけです（`docs/architecture-hardening/09-remediation-design.ja.md` §3.6）。
+- **要素が `text` というメンバを宣言していれば、`text:` はそのメンバです** —— 5.0（未リリース）から。`text:` は `textContent:` の短い形で、4.x までは要素のクラスを見る前に、どの要素でもそう読みました。宣言を持つ要素に `textContent` というメンバは無いので束縛は拒まれ（`#38`。文面はページに書いていない `textContent` を名指しました）、`text` という名前のメンバ —— `<wcs-clipboard>` の出力 —— は、スプレッドでしか束ねられませんでした。5.0 は、クラスがそろった時点で分けます:
+  - 宣言に `text` というメンバがある: `text:` はそのメンバを、メンバの向きと authority で束ねます（`<wcs-clipboard data-wcs="text: pasted">`）。
+  - 宣言はあるが `text` が無い: 宣言に載っていないメンバとして拒みます（`#38`。`text` を名指します）。
+  - クラスに宣言が無い: `text:` は `textContent:` です（ネイティブ要素と同じ）。
+
+  書き下した `textContent:` は、メンバの名前にはなりません。要素の子は、3 つのどの場合もバインドされません —— 子がマークアップかどうかは、クラスが分かる前、マークアップを読む時点で決まります（[ページ走査が何をバインドするか](#ページ走査が何をバインドするか)）。子に束縛を持たせるなら、メンバはスプレッド（`...:`）で束ねてください。
 - `semantics: "handle"` と宣言された出力は、値ではなく生きたリソースで（`<wcs-camera>` の `streamReady` は `MediaStream`）、パスには束ねられません。5.0（未リリース）から、そうした束縛は拒まれ（`#55`、`[wcs/handle-bound-as-value]`。lint も報告します）、宣言に載っていないメンバと同じく、その 1 本だけが失敗して報告されます。スプレッドはそのメンバを除きます。要素が入力としても宣言した handle は、入力として束ねられます。[`eventToken.<出力>:`](#event-tokenイベントバインディング) で受け、コマンドの引数として次の要素へ渡してください。4.x までは束ねられ、スナップショットも DevTools も SSR も運べないオブジェクトが state に入りました。
 
 ### ラジオボタンバインディング
@@ -857,7 +863,7 @@ export default {
 `<wcs-state>` は自分のルート（document、shadow root、または Light DOM コンポーネントのホスト）をバインドするとき、マークアップを 1 回走査し、その中の `data-wcs` 属性・`{{ }}`・コメントバインディングを読みます:
 
 - **値は決してマークアップにならない。** バインディングがページに入れるもの —— `textContent:` や `innerHTML:` の値、カスタム要素がバインドされた値から描画する子 —— がバインディングとして読まれることはありません: その中の `{{ }}`・`data-wcs`・コメントバインディングは、ただのテキストのまま残ります。
-- バインディングが中身を設定する要素（`textContent:`・`text:`・`innerText:`・`innerHTML:`・`html:`）の子はバインドされません。ページレベルでもテンプレートの中でも同じで、`#init=element` や `#init=none` によって書いた子がそのまま残る場合も同じです。`outerHTML:` / `outerText:` をバインドしたページレベルの要素の子もバインドされません。バインディングが必要なマークアップは別の要素に置いてください。
+- バインディングが中身を設定する要素（`textContent:`・`text:`・`innerText:`・`innerHTML:`・`html:`）の子はバインドされません。ページレベルでもテンプレートの中でも同じで、`#init=element` や `#init=none` によって書いた子がそのまま残る場合も、カスタム要素の `text:` がメンバの名前だった場合（5.0（未リリース）から）も同じです。`outerHTML:` / `outerText:` をバインドしたページレベルの要素の子もバインドされません。バインディングが必要なマークアップは別の要素に置いてください。
 - `<script>`・`<style>`・`<noscript>`・`<iframe>` の中身は走査しません。その要素自身の `data-wcs`（`srcdoc:`、`attr.src:`）はバインドされます。
 - **`<body>` と `<html>` そのものはバインドされません。** 文書では、走査は `<body>` の子から始まります。`<body>` に書いた `data-wcs`（`class.dark: dark`・`onkeydown: onKey`）も、`<html>` に書いたもの（`attr.lang: lang`）も何もしません。バインディングは `<body>` の中の要素（ラッパーや `<main>`）に置くか、値を `$connectedCallback` や `$watch` から書いてください（`document.documentElement.lang = this.lang`）。4.24 から、`diagnostics` アドオンが文書につき 1 回知らせます（`[wcs/body-binding]`。lint の同じ code はエラーです）。4.23 までは何も知らせませんでした。
 - **バインディングに書けるのはパスとフィルタで、式ではありません。** `!loading`・`count + 1`・`status === 'new'`・三項演算子・引数つきの呼び出し（`format(date)`）・テンプレート文字列は、どれもパスの名前として読まれ、そんなパスはありません。フィルタ（`loading|not`・`count|gt(0)`・`status|eq(new)`）か getter を書きます。4.30 から、メッセージがそう言います —— `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.`（これまでは近い名前を勧めていました: `Did you mean "loading"?`）。`@wcstack/lint` は `wcs/binding-expression` として報告します。
