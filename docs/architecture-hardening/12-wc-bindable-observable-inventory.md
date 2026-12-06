@@ -268,6 +268,15 @@ unchanged.
 > as absent, and discovery does not validate it (so that a fourth kind can be added later). What an adapter does with
 > the hint, Extension 2 (a re-sync re-notifies an occurrence; a handle is not a `JsonValue`) and Extension 4 are left
 > out of the proposal.
+>
+> **Addendum (2026-12-06, the answer)**: upstream adopted it as proposed (the decision on wc-bindable-protocol#118,
+> 2026-12-05). The key becomes the specification's, so wcstack's declarations keep it where it is. It is not in 1.0:
+> the release candidate takes fixes only, and 1.0.0-rc.3 lists the field among the open questions that can be
+> answered additively. It lands in the first revision after 1.0.0, with `initial`, and that revision is version `2`:
+> a declaration that uses the field SHOULD then carry `version: 2`, and one that carries it with `version: 1` stays
+> valid. Left for that revision: whether a wrapper (`RemoteCoreProxy`, a composed shell) carries the field — today
+> both rebuild each descriptor and drop it. For wcstack, when the revision is out: the 51 element declarations move to
+> `version: 2`.
 
 ## 6.2 The first consumer is `@wcstack/state` itself
 
