@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>basic — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1>コマンド・playState・出来事</h1>
+
+<wcs-state>
+  <script type="module">
+    export default {
+      $commandTokens: ["playPulse", "pausePulse", "reversePulse", "restartPulse", "finishPulse", "cancelPulse", "syncPulse"],
+      $eventTokens: ["pulseFinished", "pulseCanceled"],
+      $on: {
+        pulseFinished(state, event) {
+          state.finishCount += 1;
+          state.lastFinish = JSON.stringify(event.detail);
+        },
+        pulseCanceled(state) {
+          state.cancelCount += 1;
+        },
+      },
+      pulseFrames: [{ transform: "translateX(0px)" }, { transform: "translateX(200px)" }],
+      pulseTiming: { duration: 600, easing: "linear" },
+      pulsePlayState: "idle",
+      pulseError: null,
+      finishCount: 0,
+      cancelCount: 0,
+      lastFinish: "",
+      get pulseErrorCode() {
+        return this.pulseError?.code ?? "";
+      },
+      // state が決めて再生する形（設計メモ §1 の showFeedback）
+      showFeedback() {
+        this.$command.restartPulse.emit();
+      },
+    };
+  </script>
+</wcs-state>
+
+<wcs-animation id="pulse" data-wcs="
+    keyframes: pulseFrames;
+    timing: pulseTiming;
+    command.play: $command.playPulse;
+    command.pause: $command.pausePulse;
+    command.reverse: $command.reversePulse;
+    command.restart: $command.restartPulse;
+    command.finish: $command.finishPulse;
+    command.cancel: $command.cancelPulse;
+    command.sync: $command.syncPulse;
+    playState: pulsePlayState;
+    errorInfo: pulseError;
+    eventToken.finished: pulseFinished;
+    eventToken.canceled: pulseCanceled">
+  <div id="card" class="card">カード</div>
+</wcs-animation>
+
+<p>
+  <button id="play" data-wcs="onclick: $command.playPulse">再生</button>
+  <button id="pause" data-wcs="onclick: $command.pausePulse">一時停止</button>
+  <button id="reverse" data-wcs="onclick: $command.reversePulse">逆再生</button>
+  <button id="restart" data-wcs="onclick: $command.restartPulse">先頭から</button>
+  <button id="finish" data-wcs="onclick: $command.finishPulse">終わらせる</button>
+  <button id="cancel" data-wcs="onclick: $command.cancelPulse">取り消す</button>
+  <button id="sync" data-wcs="onclick: $command.syncPulse">読み直す</button>
+  <button id="feedback" data-wcs="onclick: showFeedback">state から</button>
+</p>
+
+<p class="out">
+  playState: <span id="play-state" data-wcs="textContent: pulsePlayState"></span> /
+  finished: <span id="finish-count" data-wcs="textContent: finishCount"></span>
+  <span id="last-finish" data-wcs="textContent: lastFinish"></span> /
+  canceled: <span id="cancel-count" data-wcs="textContent: cancelCount"></span> /
+  errorInfo.code: <span id="error-code" data-wcs="textContent: pulseErrorCode"></span>
+</p>
+</body>
+</html>

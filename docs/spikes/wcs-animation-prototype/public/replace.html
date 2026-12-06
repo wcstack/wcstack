@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>replace — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1>同じ対象・同じプロパティに重ねる</h1>
+
+<wcs-state>
+  <script type="module">
+    export default {
+      $commandTokens: ["a1", "b1", "b1cancel", "a2", "b2", "b2cancel"],
+      toDim: [{ opacity: 1 }, { opacity: 0.3 }],
+      toMid: [{ opacity: 1 }, { opacity: 0.6 }],
+      forwards: { duration: 120, fill: "forwards" },
+      a1State: "idle",
+      a2State: "idle",
+    };
+  </script>
+</wcs-state>
+
+<h2>既定（persist() する）</h2>
+<div id="box1" class="box">1</div>
+<wcs-animation id="a1" target="#box1" data-wcs="keyframes: toDim; timing: forwards; command.restart: $command.a1; playState: a1State"></wcs-animation>
+<wcs-animation id="b1" target="#box1" data-wcs="keyframes: toMid; timing: forwards; command.restart: $command.b1; command.cancel: $command.b1cancel"></wcs-animation>
+<button id="a1-go" data-wcs="onclick: $command.a1">a</button>
+<button id="b1-go" data-wcs="onclick: $command.b1">b</button>
+<button id="b1-cancel" data-wcs="onclick: $command.b1cancel">b を取り消す</button>
+<span class="out">a.playState: <span id="a1-state" data-wcs="textContent: a1State"></span></span>
+
+<h2>比較（<code>no-persist</code>: persist() しない）</h2>
+<div id="box2" class="box">2</div>
+<wcs-animation id="a2" no-persist target="#box2" data-wcs="keyframes: toDim; timing: forwards; command.restart: $command.a2; playState: a2State"></wcs-animation>
+<wcs-animation id="b2" no-persist target="#box2" data-wcs="keyframes: toMid; timing: forwards; command.restart: $command.b2; command.cancel: $command.b2cancel"></wcs-animation>
+<button id="a2-go" data-wcs="onclick: $command.a2">a</button>
+<button id="b2-go" data-wcs="onclick: $command.b2">b</button>
+<button id="b2-cancel" data-wcs="onclick: $command.b2cancel">b を取り消す</button>
+<span class="out">a.playState: <span id="a2-state" data-wcs="textContent: a2State"></span></span>
+</body>
+</html>
