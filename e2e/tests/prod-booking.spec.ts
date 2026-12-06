@@ -256,6 +256,10 @@ test("本番のエラーはページの error リスナーに届く（split-impo
 test("script の無い <wcs-guard-handler>（HTML を処理するバンドラーが外す）は管理ページを閉じ、guard の行き先へ送る", async ({ page }) => {
   await reset("pinned");
   await page.goto(app("pinned"));
+  // (the token is written once the page is bound. 5.0 saves the seed of a key that is not stored — `adminSession: null`
+  // — at the first sync, so a token written before that sync was overwritten by it: this test wrote it right after
+  // goto(), and failed whenever the machine was slow enough for the sync to come later. 4.x saved no seed)
+  await roomsShown(page);
   await page.evaluate(() => localStorage.setItem("booking.admin", JSON.stringify({ token: "admin" })));
   await page.goto(app("pinned", "admin"));
   await expect(page.locator("#page-admin")).toBeVisible();   // with its script, the guard lets the admin in

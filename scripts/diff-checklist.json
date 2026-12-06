@@ -63,6 +63,12 @@
       "source": "CLAUDE.md, The 4.0 engine: Cross-package tests"
     },
     {
+      "id": "siblings-read-state-dist",
+      "paths": ["^packages/state/src/"],
+      "check": "camera, fetch, storage, upload and testing test with the sibling state through file:../state — its committed dist, which lags src until a release — and neither CI nor verify.mjs selects them for a state change: after a change of behaviour, build packages/state, run their tests, and put the dist back.",
+      "source": "The 5.0.0-rc.1 rehearsal, 2026-12-06: storage's accessor-pair test still expected 4.x's first sync, and the release's \"Test all packages\" would have stopped the run"
+    },
+    {
       "id": "e2e-flaky",
       "paths": ["^e2e/"],
       "check": "A test that passes only on a retry hides a failure: find its cause and fix it, or delete it and write down why — never sleep, skip or retry it green (flaky-summary-reporter.ts lists them).",

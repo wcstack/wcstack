@@ -34,7 +34,7 @@ A media query that only changes *styling* belongs in a stylesheet. This node is 
 npm install @wcstack/media-query
 ```
 
-CDN (pinned): `https://esm.run/@wcstack/media-query@4.34.0/auto`
+CDN (pinned): `https://esm.run/@wcstack/media-query@5.0.0-rc.1/auto`
 
 ## Quick Start
 

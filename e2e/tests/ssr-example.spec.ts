@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { collectErrors } from "./helpers";
@@ -19,7 +20,7 @@ import { collectErrors } from "./helpers";
 //
 // この spec が固定するもの（docs/migration-v4.ja.md §3.6・packages/server/README.md）:
 //  - 内容は JS より前に HTML に載っている（一覧・カウンタ・if の枝）
-//  - <wcs-ssr version> が 4.x で、クライアントはそれを自分の出力として読む
+//  - <wcs-ssr version> が作業ツリーのエンジンの版で、クライアントはそれを自分の出力として読む
 //    （"does not match … snapshot is discarded" の警告が出ない）
 //  - ハイドレーションはサーバーのノードをその場で引き取り、描き直さない。
 //    `$connectedCallback` はサーバーで走ったのでクライアントでは走らない
@@ -27,6 +28,8 @@ import { collectErrors } from "./helpers";
 const PORT = Number(process.env.SSR_EXAMPLE_PORT || 4500) + Number(process.env.TEST_PARALLEL_INDEX ?? 0);
 const BASE = `http://127.0.0.1:${PORT}`;
 const REPO_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
+/** 作業ツリーのエンジンの版（スナップショットを書くのも、読むのも、このエンジン）。 */
+const STATE_VERSION = JSON.parse(readFileSync(resolve(REPO_ROOT, "packages/state/package.json"), "utf8")).version as string;
 
 // examples/ssr/server.js のモックデータ（/api/users）
 const USERS = [
@@ -99,15 +102,15 @@ async function hydrated(page: Page): Promise<void> {
 const userItems = (page: Page) => page.locator("ul.user-list li.user-item");
 
 test.describe("examples/ssr — サーバー描画", () => {
-  test("生 HTML に一覧・カウンタ・if の枝と 4.x のスナップショットが載る", async ({ request }) => {
+  test("生 HTML に一覧・カウンタ・if の枝と、このエンジンの版のスナップショットが載る", async ({ request }) => {
     const res = await request.get(`${BASE}/`);
     expect(res.ok()).toBeTruthy();
     const html = await res.text();
 
-    // スナップショットは 4.x のエンジンが書いたもの（クライアントは major.minor で照合する）。minor を
-    // 固定すると、4.1.0 のように minor が上がったとたんに落ちる
+    // スナップショットは作業ツリーのエンジンが書いたもの（クライアントは major.minor で照合する）。版を数字で
+    // 固定すると、版が上がったとたんに落ちる — 4.x の間は major を 4 と書いていて、5.0.0-rc.1 の下見で落ちた
     const version = html.match(/<wcs-ssr\b[^>]*\sversion="([^"]+)"/)?.[1];
-    expect(version).toMatch(/^4\.\d+\./);
+    expect(version).toBe(STATE_VERSION);
     // スナップショットの状態は $connectedCallback が取得した後のもの
     const snapshot = JSON.parse(html.match(/<wcs-ssr\b[\s\S]*?<script type="application\/json">([\s\S]*?)<\/script>/)![1]);
     expect(snapshot).toEqual({ users: USERS, show: true, counter: 0 });
