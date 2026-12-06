@@ -14,6 +14,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Fixed
 
+- `@wcstack/clipboard`: **the README's read example works** (#843). It bound the element's output with `text: pasted`, and `@wcstack/state` reads `text:` as `textContent:` on every element: a `<wcs-clipboard>` declares no `textContent`, so the binding was refused (`[wcs/tag-member-unknown]`) and the page failed to initialize. The example binds the outputs through a spread now (`...: clip`, then `clip.text` and `clip.loading`), checked in a browser over the 4.34.0 bundles. A member named `text` cannot be bound by its name on 4.x; 5.0 binds it.
 - `@wcstack/router`: in a browser with the Navigation API the router took a `<form method="post">` whose `action` is under its basename as a route change (#829). Nothing was sent, the fields were dropped, the URL became the `action`, and the route for that path (or the fallback) was drawn, without a word — while a browser without the Navigation API sent the form. A navigation that carries form data is not taken any more: the browser sends it, and with `leaveConfirm` set the router asks first, as for a link that leaves the page (a declined question sends nothing; an accepted one is not followed by the browser's own prompt). A `method="get"` form under the basename stays an SPA navigation.
 
 ## [4.34.0] — 2026-11-29

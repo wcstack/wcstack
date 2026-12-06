@@ -85,21 +85,21 @@ DOM の autoTrigger は書き込み（`writeText`）のみを起動します。�
 <wcs-state>
   <script type="module">
     export default {
-      pasted: "",
-      busy: false,
+      clip: { text: "", loading: false },
       $commandTokens: ["paste"],
       onPaste() { this.$command.paste.emit(); }
     };
   </script>
 </wcs-state>
 
-<wcs-clipboard
-  data-wcs="command.readText: $command.paste; text: pasted; loading: busy"></wcs-clipboard>
-<button data-wcs="onclick: onPaste">Paste</button>
-<p data-wcs="textContent: pasted"></p>
+<wcs-clipboard data-wcs="command.readText: $command.paste; ...: clip"></wcs-clipboard>
+<button data-wcs="onclick: onPaste; disabled: clip.loading">Paste</button>
+<p data-wcs="textContent: clip.text"></p>
 ```
 
 > 読み取りにはフォーカスと読み取りパーミッションが必要で、ブラウザが許可を求めることがあります。拒否された読み取りを扱うには `error` をバインドしてください。
+>
+> 出力はスプレッド（`...: clip`）で束ねます: `clip.text` が読み取ったテキスト、`clip.loading` は読み取りの間 true です。4.34 までのこの例は `text: pasted` と書いていましたが、動きません: `@wcstack/state` 4.x は、どの要素でも `text:` を `textContent:` と読み、この要素では拒みます（`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`）。ページは初期化に失敗していました。
 
 ### 4. ユーザーのクリップボード操作を監視（event-token）
 
