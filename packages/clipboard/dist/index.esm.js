@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/clipboard","version":"4.34.0"};
+var pkg = {"name":"@wcstack/clipboard","version":"5.0.0-rc.1"};
 
 /**
  * clipboardCapabilities.ts
@@ -899,7 +899,7 @@ class WcsClipboard extends HTMLElement {
      *
      * `null` removes the attribute (the default, off); `undefined` restores the
      * attribute the element started with (wc-bindable producer guidance P1;
-     * React 19 and a direct assignment deliver it, @wcstack/state does not).
+     * @wcstack/state, React 19 and a direct assignment deliver it).
      */
     set monitor(value) {
         reflectBooleanAttribute(this, "monitor", value);

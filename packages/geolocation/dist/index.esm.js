@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/geolocation","version":"4.34.0"};
+var pkg = {"name":"@wcstack/geolocation","version":"5.0.0-rc.1"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -793,7 +793,9 @@ class WcsGeolocation extends HTMLElement {
             { name: "maximumAge", attribute: "maximum-age" },
             { name: "watch", attribute: "watch" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // The Core's `watch` command is renamed to `watchPosition` on the Shell so it
         // does not collide with the `watch` boolean attribute accessor (same pattern
@@ -878,8 +880,8 @@ class WcsGeolocation extends HTMLElement {
     // Input setters never let setAttribute stringify null / undefined (an
     // "undefined" timeout would silently fall back to Infinity): `null` removes the
     // attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get highAccuracy() {
         return this.hasAttribute("high-accuracy");
     }

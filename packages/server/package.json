@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/server",
-  "version": "4.34.0",
+  "version": "5.0.0-rc.1",
   "description": "Server-side rendering for wcstack Web Components.",
   "type": "module",
   "main": "./dist/index.esm.js",
@@ -45,7 +45,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@wcstack/state": "4.34.0",
+    "@wcstack/state": "5.0.0-rc.1",
     "happy-dom": "^21.0.4"
   },
   "devDependencies": {

@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/worker","version":"4.34.0"};
+var pkg = {"name":"@wcstack/worker","version":"5.0.0-rc.1"};
 
 /**
  * workerCapabilities.ts
@@ -246,9 +246,12 @@ class WorkerCore extends EventTarget {
             { name: "errorInfo", event: "wcs-worker:error-info-changed", semantics: "state" },
             { name: "running", event: "wcs-worker:running-changed", semantics: "state" },
         ],
+        // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): `post` with no worker running is refused
+        // (`[wcs/command-not-ready]`: the message is lost). A binder makes the call whatever it names; the hint is for
+        // tooling and diagnostics. The element inherits these commands.
         commands: [
             { name: "start" },
-            { name: "post" },
+            { name: "post", requires: ["running"] },
             { name: "terminate" },
         ],
     };
@@ -891,8 +894,8 @@ class WcsWorker extends HTMLElement {
     // "undefined" src would spawn a Worker from "undefined"): `null` removes the
     // attribute (the documented default; an empty src does not spawn),
     // `undefined` restores the attribute the element started with (wc-bindable
-    // producer guidance P1; React 19 and a direct assignment deliver it,
-    // @wcstack/state does not).
+    // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+    // deliver it).
     get src() {
         return this.getAttribute("src") || "";
     }

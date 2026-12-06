@@ -373,6 +373,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "open": 0,
       "post": 1,
       "close": 0
+    },
+    "commandRequires": {
+      "post": [
+        "name"
+      ]
     }
   },
   "wcs-camera": {
@@ -1026,6 +1031,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "notify": 2,
       "close": 1,
       "closeAll": 0
+    },
+    "commandRequires": {
+      "notify": [
+        "granted"
+      ]
     }
   },
   "wcs-permission": {
@@ -1329,12 +1339,10 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "package": "storage",
     "hasWcBindable": true,
     "observedAttributes": [
-      "key",
       "storage-key",
       "type"
     ],
     "inputs": {
-      "key": null,
       "storageKey": null,
       "type": null,
       "value": null,
@@ -1357,6 +1365,17 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "load": 0,
       "save": 0,
       "remove": 0
+    },
+    "commandRequires": {
+      "load": [
+        "storageKey"
+      ],
+      "save": [
+        "storageKey"
+      ],
+      "remove": [
+        "storageKey"
+      ]
     }
   },
   "wcs-tilt": {
@@ -1455,6 +1474,12 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "commandArity": {
       "upload": 0,
       "abort": 0
+    },
+    "commandRequires": {
+      "upload": [
+        "url",
+        "files"
+      ]
     }
   },
   "wcs-upload-header": {
@@ -1563,6 +1588,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "connect": 0,
       "sendMessage": 1,
       "close": 2
+    },
+    "commandRequires": {
+      "sendMessage": [
+        "connected"
+      ]
     }
   },
   "wcs-worker": {
@@ -1599,6 +1629,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "start": 0,
       "post": 2,
       "terminate": 0
+    },
+    "commandRequires": {
+      "post": [
+        "running"
+      ]
     }
   }
 } as const;

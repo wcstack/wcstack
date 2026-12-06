@@ -68,7 +68,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/fetch","version":"4.34.0"};
+var pkg = {"name":"@wcstack/fetch","version":"5.0.0-rc.1"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -1157,7 +1157,9 @@ class Fetch extends HTMLElement {
             { name: "manual" },
             { name: "body" },
             { name: "responseType" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
     };
     static get observedAttributes() { return ["url"]; }
@@ -1245,7 +1247,7 @@ class Fetch extends HTMLElement {
     // url would auto-fetch /undefined, "undefined" method is an invalid HTTP
     // method): `null` removes the attribute (the default), `undefined` restores
     // the attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     get url() {
         return this.getAttribute("url") || "";
     }
@@ -1569,8 +1571,9 @@ class Fetch extends HTMLElement {
      *
      * `url` and `init` are for this request only — the element's attributes do not change. They are what a command
      * token carries (`this.$command.load.emit("/api/users", { method: "GET" })` with `command.fetch: $command.load`):
-     * a command runs before the bindings of its update, so a `url` written in the same handler has not reached the
-     * element yet, and the request went to the one before (docs/seam-apps.md, town-archive). `init` takes `method`,
+     * up to @wcstack/state 4.x a command ran before the bindings of its update, so a `url` written in the same handler had
+     * not reached the element yet, and the request went to the one before (docs/seam-apps.md, town-archive; 5.0 applies
+     * the element's inputs written before the emit first). `init` takes `method`,
      * `headers` (added to the `<wcs-fetch-header>` ones, replacing a same name) and `body` (in place of the
      * element's, which is then kept for the next request). `url` is a non-empty string or a `URL`. Anything else in
      * its place is not this request's url, and `init` is ignored with it: the event an `on…: $command.x` binding

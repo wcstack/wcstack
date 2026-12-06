@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/storage","version":"4.34.0"};
+var pkg = {"name":"@wcstack/storage","version":"5.0.0-rc.1"};
 
 // Single source of truth for the custom event names dispatched by StorageCore /
 // Storage. These names appear in two places that must stay in lock-step:
@@ -162,15 +162,20 @@ class StorageCore extends EventTarget {
             { name: "key" },
             { name: "type" },
         ],
-        // load / save / remove are synchronous, so none carry the `async` hint.
+        // load / save / remove are synchronous, so none carry the `async` hint. Each requires a `key` (`requires`,
+        // wc-bindable 0.11 — a declaration, stable in 1.0): without one it is refused (`[wcs/command-not-ready]`). A binder
+        // makes the call whatever it names; the hint is for tooling and diagnostics.
         commands: [
-            { name: "load" },
-            { name: "save" },
-            { name: "remove" },
+            { name: "load", requires: ["key"] },
+            { name: "save", requires: ["key"] },
+            { name: "remove", requires: ["key"] },
         ],
     };
     _target;
-    _value = null;
+    // What the key holds: `undefined` while it holds nothing (5.0 — up to 4.x `null`), `null` once `null` was saved
+    // (cleared), until the next load. `undefined` is "no value", so a binder's first sync keeps its seed
+    // (wc-bindable producer guidance P1; the `initial: "target"` hint the Shell declares).
+    _value = undefined;
     _loading = false;
     _error = null;
     _errorInfo = null;
@@ -245,7 +250,7 @@ class StorageCore extends EventTarget {
     }
     set key(value) {
         // Defensive normalization for direct Core use (the Shell already passes a
-        // string via `getAttribute("key") || ""`). Coercing to String keeps a
+        // string via `getAttribute("storage-key") ?? ""`). Coercing to String keeps a
         // non-string assignment from poisoning the cross-tab `e.key !== _key`
         // comparison; empty keys are still rejected at operation time.
         this._key = String(value);
@@ -345,7 +350,8 @@ class StorageCore extends EventTarget {
             const storage = this._getStorage();
             const raw = storage.getItem(this._key);
             if (raw === null) {
-                this._setValue(null);
+                // a key that is not stored: no value (5.0; up to 4.x null, which a binder's first sync wrote over its seed)
+                this._setValue(undefined);
             }
             else {
                 try {
@@ -378,11 +384,9 @@ class StorageCore extends EventTarget {
             const storage = this._getStorage();
             if (value === null || value === undefined) {
                 storage.removeItem(this._key);
-                // Normalize the removed value to null (matching remove() and load() of a
-                // missing key) so saving `undefined` does not leave the getter returning
-                // `undefined`. README's serialization table documents null/undefined as
-                // "null" on read-back.
-                this._setValue(null);
+                // The key holds nothing now. Saving `null` (clearing) keeps `null` as the value, as written; saving
+                // `undefined` leaves no value, as a load of the key would (5.0 — up to 4.x both read back null).
+                this._setValue(value);
             }
             else if (typeof value === "string") {
                 storage.setItem(this._key, value);
@@ -411,7 +415,7 @@ class StorageCore extends EventTarget {
         }
     }
     // An operation without a key does nothing, and only a page that binds `error` heard of it. In React and
-    // Vue the usual cause is `key` itself: both keep it for themselves and never hand it to the element
+    // Vue the usual cause is a `key` in the template: both keep it and never hand it to the element
     // (docs/seam-apps.md, fw-inventory). Said once per outage (the I/O command policy,
     // docs/v4-direction-2026-10.md): a key resets it. Once per element was once per page life — a
     // route puts the same element back on every entry, so the next outage went unsaid
@@ -421,8 +425,8 @@ class StorageCore extends EventTarget {
             return;
         this._toldNoKey = true;
         console.warn(`[@wcstack/storage] [wcs/command-not-ready] ${operation}() was refused: there is no key, so nothing is ` +
-            "loaded or stored. It goes to `error` too. Give the element a `key` — in React and Vue, which keep `key` " +
-            "for themselves, write `storage-key`. (Said once until the element has a key again.)", this._target);
+            "loaded or stored. It goes to `error` too. Give the element a `storage-key` (its property is `storageKey`; a " +
+            "StorageCore takes `key`). (Said once until there is a key again.)", this._target);
     }
     // JSON keeps none of these: a Blob or File is stored as {}, a Map or Set as {}, binary
     // data as an object of its bytes. Saved without a word, they came back empty after a
@@ -449,7 +453,8 @@ class StorageCore extends EventTarget {
         try {
             const storage = this._getStorage();
             storage.removeItem(this._key);
-            this._setValue(null);
+            // (no value, as a load of the key would read — 5.0; up to 4.x null)
+            this._setValue(undefined);
             this._setLoading(false);
         }
         catch (e) {
@@ -480,7 +485,8 @@ class StorageCore extends EventTarget {
             // value" inconsistency could persist after a cross-tab update.
             this._setError(null);
             if (e.newValue === null) {
-                this._setValue(null);
+                // removed in another tab: no value (5.0; up to 4.x null)
+                this._setValue(undefined);
             }
             else {
                 try {
@@ -648,8 +654,6 @@ function reflectBooleanAttribute(el, name, value) {
     writeAttribute(el, name, value === undefined ? initial : value ? "" : null);
 }
 
-// What 5.0 changes for this element, said once per page (docs/migration-v5.md#storage-key; 5.0 removes it with `key`).
-let toldKey = false;
 class Storage extends HTMLElement {
     static hasConnectedCallbackPromise = true;
     static wcBindable = {
@@ -658,22 +662,31 @@ class Storage extends HTMLElement {
             ...StorageCore.wcBindable.properties,
             { name: "trigger", event: STORAGE_EVENTS.triggerChanged, semantics: "state" },
         ],
-        // Shell-level input surface. The Core declares only the portable `key` / `type`;
-        // the Shell adds the DOM-driven settable surface. No `attribute` hints are given:
-        // the `key` / `type` / `manual` setters reflect to their attributes themselves, and a
-        // binding system that mirrored inputs[].attribute (@wcstack/state 3.x) would set the
-        // attribute twice (`value` / `trigger` are not attribute-backed). `commands` (load / save / remove)
-        // are inherited unchanged from the Core via the spread above.
+        // Shell-level input surface. The Core declares the portable `key` / `type`; the Shell
+        // adds the DOM-driven settable surface, with the key as `storageKey` (its one name since
+        // 5.0). No `attribute` hints are given: the `storageKey` / `type` / `manual` setters
+        // reflect to their attributes themselves, and a binding system that mirrored
+        // inputs[].attribute (@wcstack/state 3.x) would set the attribute twice (`value` /
+        // `trigger` are not attribute-backed). `commands` are the Core's load / save / remove,
+        // each requiring the key under the element's name for it (below).
+        // `initial: "target"` (proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0): the
+        // element holds `value` (what it loaded) and `trigger` (false) when a binding is made, so a binder's seed does not
+        // overwrite the stored value or run a save on load. A key that is not stored holds `undefined`: the seed stays.
         inputs: [
-            { name: "key" },
             { name: "storageKey" },
             { name: "type" },
-            { name: "value" },
+            { name: "value", initial: "target" },
             { name: "manual" },
-            { name: "trigger" },
+            { name: "trigger", initial: "target" },
+        ],
+        // the Core's commands, requiring `storageKey` where the Core requires `key` (the element has no `key` since 5.0)
+        commands: [
+            { name: "load", requires: ["storageKey"] },
+            { name: "save", requires: ["storageKey"] },
+            { name: "remove", requires: ["storageKey"] },
         ],
     };
-    static get observedAttributes() { return ["key", "storage-key", "type"]; }
+    static get observedAttributes() { return ["storage-key", "type"]; }
     _core;
     _trigger = false;
     // Storage load()/save() are synchronous, so connection work never defers.
@@ -687,6 +700,8 @@ class Storage extends HTMLElement {
     _everConnected = false;
     // _scheduleLoad's microtask is waiting
     _loadPending = false;
+    // [wcs/storage-key-removed] was said for this element
+    _toldKey = false;
     constructor() {
         super();
         this._core = new StorageCore(this);
@@ -751,29 +766,48 @@ class Storage extends HTMLElement {
     // previous pattern of repeating `_core.key = …; _core.type = …;` at each call
     // site, which risked a future call site forgetting one of the two.
     _syncCore() {
-        this._core.key = this.key;
+        this._core.key = this.storageKey;
         this._core.type = this.type;
     }
     // Input setters never let setAttribute stringify null / undefined (a "null" /
     // "undefined" key would load and save under that literal key): `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
-    get key() {
-        return this.getAttribute("key") || this.getAttribute("storage-key") || "";
-    }
-    set key(value) {
-        reflectAttribute(this, "key", value);
-    }
-    // `key` under another name. React and Vue take `key` for themselves and never hand it to
-    // the element, so `<wcs-storage key="…">` in JSX or a Vue template stored nothing, with no
-    // error (docs/seam-apps.md, fw-inventory). `storage-key` reaches the element in both;
-    // `key` wins when both are written.
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
+    //
+    // The name is `storage-key` because React and Vue take `key` for themselves and never hand
+    // it to the element: `<wcs-storage key="…">` in JSX or a Vue template stored nothing, with
+    // no error (docs/seam-apps.md, fw-inventory).
     get storageKey() {
-        return this.key;
+        return this.getAttribute("storage-key") ?? "";
     }
     set storageKey(value) {
         reflectAttribute(this, "storage-key", value);
+    }
+    /**
+     * @deprecated Removed in 5.0: the key is `storageKey` (docs/migration-v5.md#storage-key). Reading it gives
+     * `undefined`; an assignment sets nothing and is told.
+     */
+    get key() {
+        return undefined;
+    }
+    set key(value) {
+        this._refuseKey(value);
+    }
+    // A page that still gives a `key` — the attribute, or the property, which was the way around
+    // React and Vue up to 4.5 — would otherwise load nothing and save nothing, and one that only
+    // restores never runs an operation that says so. Said once per element. A `key` with the
+    // `storage-key`'s own value is there for an older release and does no harm.
+    _refuseKey(value) {
+        if (this._toldKey || value == null || value === "" || String(value) === this.storageKey)
+            return;
+        this._toldKey = true;
+        const kept = this.storageKey === ""
+            ? "This element has no key: nothing is loaded and nothing is saved."
+            : `This element keeps its value under "${this.storageKey}" (4.x took the key).`;
+        console.warn(`[@wcstack/storage] [wcs/storage-key-removed] <${config.tagNames.storage} key="${String(value)}">: since 5.0 the key ` +
+            `is storage-key only (property storageKey), and key is not read. ${kept} Write storage-key="${String(value)}" ` +
+            "(docs/migration-v5.md#storage-key).", this);
     }
     get type() {
         // Normalize at the Shell boundary: any attribute value other than the
@@ -802,8 +836,8 @@ class Storage extends HTMLElement {
         return this._core.value;
     }
     set value(v) {
-        // `undefined` is "no value supplied" (wc-bindable producer guidance P1; React 19
-        // and a direct assignment deliver it, @wcstack/state does not): a no-op in both
+        // `undefined` is "no value supplied" (wc-bindable producer guidance P1;
+        // @wcstack/state, React 19 and a direct assignment deliver it): a no-op in both
         // modes, so the stored entry is kept and nothing is staged. `null` still clears —
         // it removes the key (non-manual) or stages null (manual).
         if (v === undefined)
@@ -890,22 +924,15 @@ class Storage extends HTMLElement {
     attributeChangedCallback(name, _oldValue, _newValue) {
         if (!this.isConnected)
             return;
-        // `storage-key` is the same input under a name the frameworks leave alone; `key` wins
-        // when both are written (the getter), so a change to the other one changes nothing.
-        if (name === "storage-key" && this.getAttribute("key"))
-            return;
-        if (name === "key")
-            this._announceKey();
-        if (name === "key" || name === "storage-key") {
+        if (name === "storage-key") {
             // Always keep the Core's key in sync with the attribute, regardless of
             // mode or whether the new value is empty. The cross-tab `storage` listener
             // compares `e.key !== _core.key`, so a stale Core key would make sync watch
             // the wrong (old/empty) key after a runtime key change. load() (which also
-            // syncs the Core) only runs for non-manual mode with a non-empty key — the
-            // key now in effect, so removing `key` falls back to `storage-key`.
+            // syncs the Core) only runs for non-manual mode with a non-empty key.
             this._syncCore();
             // a reconnect's load is waiting for its microtask: it reads the key in effect then
-            if (this.key && !this.manual && !this._loadPending) {
+            if (this.storageKey && !this.manual && !this._loadPending) {
                 this.load();
             }
         }
@@ -916,19 +943,11 @@ class Storage extends HTMLElement {
             this._syncCore();
         }
     }
-    // 5.0 takes the key as `storage-key` only: a page that writes `key` is told once (docs/migration-v5.md#storage-key).
-    _announceKey() {
-        const key = this.getAttribute("key");
-        if (toldKey || key === null)
-            return;
-        toldKey = true;
-        console.warn(`[@wcstack/storage] [wcs/v5-migration] <${config.tagNames.storage} key="${key}">: 5.0 takes the key as storage-key only ` +
-            `(property storageKey) — React and Vue keep key for themselves. Write storage-key="${key}" (docs/migration-v5.md#storage-key).`);
-    }
     connectedCallback() {
         // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
         upgradeProperties(this);
-        this._announceKey();
+        // (a `key` assigned before the upgrade is the element's own property: the accessor did not see it)
+        this._refuseKey(this.getAttribute("key") ?? (Object.hasOwn(this, "key") ? Reflect.get(this, "key") : null));
         this.style.display = "none";
         this._checkType();
         if (config.autoTrigger) {
@@ -938,7 +957,7 @@ class Storage extends HTMLElement {
             // The first connect loads at once: a binding attached in the same task (a route's content
             // handed to @wcstack/state right after its insertion) pulls `value` and expects it loaded.
             this._everConnected = true;
-            if (!this.manual && this.key) {
+            if (!this.manual && this.storageKey) {
                 this.load();
             }
         }
@@ -971,7 +990,7 @@ class Storage extends HTMLElement {
         this._loadPending = true;
         queueMicrotask(() => {
             this._loadPending = false;
-            if (this.isConnected && !this.manual && this.key) {
+            if (this.isConnected && !this.manual && this.storageKey) {
                 this.load();
             }
         });

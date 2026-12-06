@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/broadcast","version":"4.34.0"};
+var pkg = {"name":"@wcstack/broadcast","version":"5.0.0-rc.1"};
 
 /**
  * broadcastCapabilities.ts
@@ -634,9 +634,18 @@ class WcsBroadcast extends HTMLElement {
             { name: "name", attribute: "name" },
             { name: "manual", attribute: "manual" },
         ],
-        // Commands are identical to the Core's — no rename needed since the `name` /
-        // `manual` attribute accessors do not collide with open/post/close.
-        commands: BroadcastCore.wcBindable.commands,
+        // Commands are the Core's — no rename needed since the `name` / `manual` attribute
+        // accessors do not collide with open/post/close. `post` requires a `name` (`requires`,
+        // wc-bindable 0.11 — a declaration, stable in 1.0): the element opens a channel only
+        // with one, and a post with no channel open is refused (`[wcs/command-not-ready]`). A
+        // name is not all it takes — a `manual` element posts once `open()` has run — but the
+        // hint names what must be truthy. The Core's `open(name)` takes the name as an argument,
+        // so the Core's `post` requires nothing it declares.
+        commands: [
+            { name: "open" },
+            { name: "post", requires: ["name"] },
+            { name: "close" },
+        ],
     };
     static get observedAttributes() { return ["name"]; }
     _core;
@@ -710,8 +719,8 @@ class WcsBroadcast extends HTMLElement {
     // Input setters never let setAttribute stringify null / undefined (a "null" /
     // "undefined" name would open a channel by that literal name): `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get name() {
         return this.getAttribute("name") || "";
     }

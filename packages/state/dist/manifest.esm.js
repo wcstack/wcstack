@@ -27,7 +27,7 @@ var config = {
 };
 
 // src/load.ts
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "v5-migration"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard"];
 
 // src/native/commands.ts
 var NATIVE_COMMANDS = {
@@ -559,10 +559,10 @@ var WCS_MANIFEST_VERSION = 2;
 var builtinFilterAliases = Object.freeze({});
 var DECLARATION_ALIASES = Object.freeze({});
 var STATE_API_ALIASES = Object.freeze({});
-var MODIFIER_FLAGS = Object.freeze(["prevent", "stop", "ro", "direct"]);
-var MODIFIER_KEYS = Object.freeze(["init", "sync"]);
+var MODIFIER_FLAGS = Object.freeze(["prevent", "stop", "ro", "direct", "delegate"]);
+var MODIFIER_KEYS = Object.freeze(["init"]);
 var INDEX_PARAM_PREFIX = "$";
-var BEHAVIOR_OPTION_KEYS = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+var BEHAVIOR_OPTION_KEYS = ["enableMustache"];
 function getWcsManifest() {
   return {
     version: WCS_MANIFEST_VERSION,

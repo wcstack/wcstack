@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/picture-in-picture","version":"4.34.0"};
+var pkg = {"name":"@wcstack/picture-in-picture","version":"5.0.0-rc.1"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -666,8 +666,8 @@ class WcsPip extends HTMLElement {
     // Never lets setAttribute stringify null / undefined (an "undefined" selector
     // resolves nothing): `null` removes the attribute (the first-child default),
     // `undefined` restores the attribute the element started with (wc-bindable
-    // producer guidance P1; React 19 and a direct assignment deliver it,
-    // @wcstack/state does not).
+    // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+    // deliver it).
     set target(value) {
         reflectAttribute(this, "target", value);
     }

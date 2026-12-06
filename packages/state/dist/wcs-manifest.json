@@ -22,11 +22,11 @@
         "prevent",
         "stop",
         "ro",
-        "direct"
+        "direct",
+        "delegate"
       ],
       "keyValue": [
-        "init",
-        "sync"
+        "init"
       ],
       "eventNamePrefix": "on"
     },
@@ -694,14 +694,6 @@
     "enableMustache": {
       "type": "boolean",
       "default": true
-    },
-    "sameValueGuard": {
-      "type": "boolean",
-      "default": true
-    },
-    "enableDirectionalInitialSync": {
-      "type": "boolean",
-      "default": true
     }
   },
   "features": [
@@ -716,7 +708,8 @@
     "native-commands",
     "release",
     "forms",
-    "v5-migration"
+    "delegation",
+    "script-guard"
   ],
   "nativeCommands": {
     "*": [

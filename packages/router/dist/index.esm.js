@@ -78,7 +78,7 @@ function setConfig(partialConfig) {
 }
 
 var name = "@wcstack/router";
-var version = "4.34.0";
+var version = "5.0.0-rc.1";
 var pkg = {
 	name: name,
 	version: version};
@@ -1817,8 +1817,14 @@ async function importModule(script, route) {
             }
         }
         if (!scriptModule) {
-            // Fallback: Base64 data: URL (for test environments)
-            const b64 = btoa(String.fromCodePoint(...new TextEncoder().encode(scriptText)));
+            // Fallback: Base64 data: URL (for test environments). The bytes go into the binary string in chunks: spread
+            // into one call (String.fromCodePoint(...bytes)), every byte was an argument, and a script past some tens of
+            // kilobytes went over the engine's limit — a RangeError, and the guard never loaded (5.0)
+            const bytes = new TextEncoder().encode(scriptText);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000)
+                binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            const b64 = btoa(binary);
             try {
                 scriptModule = await import(`data:application/javascript;base64,${b64}`);
             }
@@ -2664,7 +2670,9 @@ const latestNavigation = new WeakMap();
  * 読みにせず呼び出し元が明示供給する（docs/router-state-contract-design.md §3.6 —
  * テスト容易性と権威の明示のため）。
  */
-async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "") {
+async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "", 
+/** appended to the "No route matched" error (the router's first navigation: a missing basename) */
+hint = "") {
     const path = sliceBasename(fullPath, routerNode.basename);
     // このナビゲーションの番号。ガードを待つ間に次のナビゲーションが始まったら（読み込み中に別のリンク）、
     // ガード相の後で何もせずに降りる — 当てると、URL は後のナビゲーションのまま前のルートが画面に出た
@@ -2703,7 +2711,7 @@ async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "") {
             };
         }
         else {
-            raiseError(`${config.tagNames.router} No route matched for path: ${path}`);
+            raiseError(`${config.tagNames.router} No route matched for path: ${path}${hint}`);
         }
     }
     matchResult.lastPath = lastPath;
@@ -3716,6 +3724,14 @@ class Router extends HTMLElement {
             navEvent.navigationType === "reload") {
             return;
         }
+        // POST のフォーム送信はサーバーへ送る — basename の内側への送信も、ページを離れるナビゲーション。受ける
+        // （intercept() する）と同じ文書の遷移になり、要求は送られず、項目は捨てられた: URL だけが action に変わって
+        // そのパスのルート（無ければ fallback）が描かれ、Navigation API の無いブラウザではサーバーへ届いた（#829）。
+        // leaveConfirm の文言で聞く。GET のフォームは formData が null で、今までどおり SPA の遷移
+        if (navEvent.formData != null) {
+            this._confirmUnload(navEvent);
+            return;
+        }
         // 書いたままの href がフラグメントだけのリンク（スキップリンク）。sourceElement はこの文書のリンクだけ見る
         const source = navEvent.sourceElement;
         const fragment = source?.ownerDocument === document ? fragmentHref(source) : null;
@@ -3847,22 +3863,10 @@ class Router extends HTMLElement {
         this._initializing = true;
         try {
             const ssr = inSsr();
-            this._basename = this._normalizeBasename(this.getAttribute("basename") || this._getBasename() || "");
-            const hasBaseTag = document.querySelector('base[href]') !== null;
-            const url = new URL(window.location.href);
-            if (this._basename === "" && !hasBaseTag && url.pathname !== "/") {
-                raiseError(`${config.tagNames.router} basename is empty, but current path is not "/".`);
-            }
-            // basename の属性も <base href> も無いと、basename は今のページの URL から導かれる — アプリの根でない
-            // URL（ディープリンク・再読み込み）では、そのページのパスが basename になり、根のルートが表示され、
-            // リンクもその下で解決される。lint と同じ code で知らせる（docs/mistake-catalogue.md）
-            if (!ssr && this._basename !== "" && !hasBaseTag && !this.getAttribute("basename")) {
-                console.warn(`[@wcstack/router] [wcs/base-href-missing] The basename "${this._basename}" was taken from this page's URL: ` +
-                    `the page has no <base href> and <${config.tagNames.router}> no basename, so routes and links resolve under it, ` +
-                    `and a deep link or a reload away from the app's root shows the wrong route. ` +
-                    `Add <base href="/"> (or the app's folder) to <head>. ` +
-                    `5.0 derives no basename: without either, it is empty (docs/migration-v5.md#base-href).`);
-            }
+            // 5.0: with neither the attribute nor a <base href>, the basename is empty (the app's root). Up to 4.x it was taken
+            // from the page's URL: a deep link or a reload made the page's own path the basename, and routes and links resolved
+            // under it (docs/migration-v5.md#base-href)
+            this._basename = this._normalizeBasename(this.getAttribute("basename") || (document.querySelector('base[href]') !== null ? this._getBasename() : ""));
             this._outlet = this._getOutlet();
             this._outlet.routesNode = this;
             this._template = this._getTemplate();
@@ -3922,7 +3926,12 @@ class Router extends HTMLElement {
                 }
                 rootNode.appendChild(fragment);
             }
-            await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "");
+            // 5.0 derives no basename: an app served from a folder, with no <base href>, has no route for its first URL
+            const hint = this._basename === "" && fullPath !== "/" && document.querySelector("base[href]") === null
+                ? ` — the basename is empty, as this page has no <base href> and <${config.tagNames.router}> no basename: an app served ` +
+                    `from a folder names it (<base href="/folder/">, or basename="/folder"). 5.0 derives none (docs/migration-v5.md#base-href)`
+                : "";
+            await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "", hint);
             if (adoptable || getBinder() !== null) {
                 // 初期描画の内容を binder へ差し出す。
                 // - adoptable（描き直し）: state がサーバー DOM を既にハイドレート済み（初期走査

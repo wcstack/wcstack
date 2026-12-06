@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/permission","version":"4.34.0"};
+var pkg = {"name":"@wcstack/permission","version":"5.0.0-rc.1"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -548,8 +548,8 @@ class WcsPermission extends HTMLElement {
     // Input setters never let setAttribute stringify null / undefined (an
     // "undefined" name would query a permission called "undefined"): `null`
     // removes the attribute (the default), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     get name() {
         return this.getAttribute("name") ?? "";
     }

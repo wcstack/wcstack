@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/intersection","version":"4.34.0"};
+var pkg = {"name":"@wcstack/intersection","version":"5.0.0-rc.1"};
 
 /**
  * Headless visibility primitive. A thin, framework-agnostic wrapper around the
@@ -507,7 +507,9 @@ class WcsIntersect extends HTMLElement {
             { name: "threshold", attribute: "threshold" },
             { name: "once", attribute: "once" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // Core の commands をそのまま継承（単一情報源）。<wcs-sse>/<wcs-broadcast> と同型。
         // spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
@@ -588,9 +590,9 @@ class WcsIntersect extends HTMLElement {
     // "undefined" target is a selector that matches nothing, which would tear the
     // observation down): `null` removes the attribute (the default), `undefined`
     // restores the attribute the element started with (wc-bindable producer
-    // guidance P1; React 19 and a direct assignment deliver it, @wcstack/state
-    // does not). A change of target / root / root-margin / threshold re-observes
-    // through attributeChangedCallback as before.
+    // guidance P1; @wcstack/state, React 19 and a direct assignment deliver it).
+    // A change of target / root / root-margin / threshold re-observes through
+    // attributeChangedCallback as before.
     get target() {
         return this.getAttribute("target") ?? "";
     }

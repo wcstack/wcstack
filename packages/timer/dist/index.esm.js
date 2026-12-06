@@ -70,7 +70,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/timer","version":"4.34.0"};
+var pkg = {"name":"@wcstack/timer","version":"5.0.0-rc.1"};
 
 /**
  * Headless timer primitive. A thin, framework-agnostic wrapper around
@@ -528,7 +528,9 @@ class Timer extends HTMLElement {
             { name: "repeat", attribute: "repeat" },
             { name: "immediate", attribute: "immediate" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
     };
     static get observedAttributes() { return ["interval"]; }
@@ -606,9 +608,9 @@ class Timer extends HTMLElement {
     // Input setters never let setAttribute stringify null / undefined: `null`
     // removes the attribute (the documented default), `undefined` restores the
     // attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
-    // An `interval` write still goes through attributeChangedCallback, so a
-    // running timer swaps to the restored / default period in place.
+    // @wcstack/state, React 19 and a direct assignment deliver it). An `interval`
+    // write still goes through attributeChangedCallback, so a running timer swaps
+    // to the restored / default period in place.
     get interval() {
         const attr = this.getAttribute("interval");
         if (attr === null || attr.trim() === "")

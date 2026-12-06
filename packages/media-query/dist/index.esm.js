@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/media-query","version":"4.34.0"};
+var pkg = {"name":"@wcstack/media-query","version":"5.0.0-rc.1"};
 
 const UNSUPPORTED_SNAPSHOT = Object.freeze({
     matched: false,
@@ -470,9 +470,8 @@ class WcsMediaQuery extends HTMLElement {
     // Never lets setAttribute stringify null / undefined (matchMedia("undefined")
     // is a valid, never-matching query): `null` removes the attribute ("watch
     // nothing"), `undefined` restores the attribute the element started with
-    // (wc-bindable producer guidance P1; React 19 and a direct assignment deliver
-    // it, @wcstack/state does not). Either way attributeChangedCallback
-    // re-subscribes.
+    // (wc-bindable producer guidance P1; @wcstack/state, React 19 and a direct
+    // assignment deliver it). Either way attributeChangedCallback re-subscribes.
     set query(value) {
         reflectAttribute(this, "query", value);
     }

@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/view-transition","version":"4.34.0"};
+var pkg = {"name":"@wcstack/view-transition","version":"5.0.0-rc.1"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -772,9 +772,9 @@ class WcsViewTransition extends HTMLElement {
     // attribute, which now holds it) and outlives an authored attribute when it was
     // assigned before upgrade. `null` removes the attribute (the documented default)
     // and `undefined` restores the attribute the element started with (wc-bindable
-    // producer guidance P1; React 19 and a direct assignment deliver it,
-    // @wcstack/state does not). Neither is ever written as "null" / "undefined".
-    // The getters keep returning the Core's parsed value.
+    // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+    // deliver it). Neither is ever written as "null" / "undefined". The getters
+    // keep returning the Core's parsed value.
     get disabled() {
         return this._core.disabled;
     }

@@ -74,7 +74,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/speech","version":"4.34.0"};
+var pkg = {"name":"@wcstack/speech","version":"5.0.0-rc.1"};
 
 /**
  * speechCapabilities.ts
@@ -1002,8 +1002,8 @@ class WcsSpeak extends HTMLElement {
     //
     // Setters never let setAttribute stringify null / undefined: `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get rate() {
         return this._numberAttr("rate", 1);
     }
@@ -1047,10 +1047,10 @@ class WcsSpeak extends HTMLElement {
     set say(value) {
         // Reactive: writing a new value speaks it. `manual` mutes the path entirely
         // (the imperative `speak` command still works) — both an opt-out and the hook
-        // used to avoid a recognition echo loop while listening. @wcstack/state never
-        // writes `undefined`, but a wc-bindable applier writes it after a value
-        // (applier profile A2; React 19 does too), and a direct assignment can:
-        // "no value" is nothing to say, so null/undefined are a no-op.
+        // used to avoid a recognition echo loop while listening. A wc-bindable
+        // applier writes `undefined` after a value (applier profile A2;
+        // @wcstack/state and React 19 do), and a direct assignment can: "no value" is
+        // nothing to say, so null/undefined are a no-op.
         //
         // ECHO-LOOP WARNING: when wiring <wcs-listen> → state → `say`, the synthesized
         // audio will be re-recognized unless speech is muted while listening. There is
@@ -1699,7 +1699,9 @@ class WcsListen extends HTMLElement {
             { name: "interim", attribute: "interim" },
             { name: "maxRestarts", attribute: "max-restarts" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         commands: ListenCore.wcBindable.commands,
     };
@@ -1781,8 +1783,8 @@ class WcsListen extends HTMLElement {
     //
     // Setters never let setAttribute stringify null / undefined: `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get lang() {
         return this.getAttribute("lang") ?? "";
     }

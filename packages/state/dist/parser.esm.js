@@ -329,6 +329,10 @@ var codeOf = (id) => {
   return c ? `[wcs/${c}] ` : "";
 };
 var MOVED = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+var REMOVED_BEHAVIOR = {
+  sameValueGuard: "the same-value guard is always on",
+  enableDirectionalInitialSync: "direction-aware initial sync is always on (#init= always works)"
+};
 var was = (v) => v == null ? String(v) : v instanceof Date ? "a Date" : Array.isArray(v) ? "an array" : typeof v === "string" ? `a string (${JSON.stringify(v.length > 32 ? v.slice(0, 32) + "\u2026" : v)})` : typeof v === "object" ? "an object" : `a ${typeof v} (${String(v)})`;
 var NAMESPACES = ["", "", "class.", "attr.", "style."];
 var element = (tag, at) => `<${tag}${at.map((a, i) => i % 2 ? `="${a}"` : ` ${a}`).join("")}>`;
@@ -381,17 +385,17 @@ var SENTENCES = {
   [53 /* FilterCurrencyInvalid */]: (v) => `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "${v}"`,
   [54 /* FilterTimeZoneInvalid */]: (fn, v) => `filter ${fn} takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "${v}"`,
   [30 /* FilterValueNotArray */]: (fn) => `filter ${fn} requires an array value`,
-  [31 /* DirectionalSyncDisabled */]: () => "init=/sync= modifiers require enableDirectionalInitialSync.",
-  [33 /* ModifierUnknown */]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".`,
+  // (`#sync=call` / `#sync=connect`, 5.0: the element is connected when its bindings are made, so there is no moment to choose)
+  [33 /* ModifierUnknown */]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".${key === "sync" ? " 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out." : ""}`,
   [34 /* ModifierTwice */]: (key) => `Binding modifier "${key}" may only be specified once.`,
   [35 /* ModifierValue */]: (key, value) => `Invalid ${key} modifier value "${value}".`,
   [36 /* EventInitNone */]: () => "Event bindings only allow init=none.",
   [37 /* InitUnsupported */]: (type, init) => `Binding type "${type}" does not support init=${init}.`,
   // (no code of its own hundred: the code lint reports for the same binding is written here; the core passes the tag)
   [38 /* MemberUndeclared */]: (name, tag) => `[wcs/tag-member-unknown] "${name}" is not a wcBindable member of <${tag}>.`,
+  [55 /* HandleBound */]: (name, tag) => `[wcs/handle-bound-as-value] "${name}" of <${tag}> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).`,
   [39 /* InitIncompatible */]: (init, name) => `init=${init} is incompatible with wcBindable member "${name}".`,
-  [40 /* SyncConnectNeedsOutput */]: (name) => `sync=connect requires observable property "${name}".`,
-  [44 /* OptionInvalid */]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}`,
+  [44 /* OptionInvalid */]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}${Object.hasOwn(REMOVED_BEHAVIOR, key) ? ` 5.0 removed it: ${REMOVED_BEHAVIOR[key]}. Take it out.` : ""}`,
   [45 /* BehaviorChanged */]: () => "a re-set state may not change $behavior: create the element again.",
   [47 /* SecondRoot */]: () => `a second <wcs-state> on the same root: there is one state tree per root \u2014 graft a subtree with <wcs-state mount="path"> (v1's name="\u2026" is gone: read the mounted state by its path).`,
   [48 /* LocaleInvalid */]: (l) => `the locale "${l}" (<html lang> or bootstrapState's locale) is not a language tag Intl takes (en-US, not en_US): the locale filters use "en".`,
@@ -470,7 +474,8 @@ var LINT_CODES = /* @__PURE__ */ new Set([
   "path-readonly",
   "getter-write",
   "setter-cycle",
-  "tag-member-unknown"
+  "tag-member-unknown",
+  "handle-bound-as-value"
 ]);
 var GUIDES = [
   [/no loop level in common with the context/, "; pass indexes ([] for all)."],
@@ -482,7 +487,11 @@ var GUIDES = [
   [/\[wcs\/binding-type-expectation\] class\.([^ ]+)/, ' Write "class.$1: path|truthy" to toggle on truthiness.'],
   [/path segments — the limit/, " Every prefix of a path is interned, so the cost grows with the square of the depth."],
   [/\[wcs\/path-readonly\] "([^"]+)"/, ' Add a setter (set "$1"(v) { \u2026 }) or write what the getter reads; bind a two-way binding one way with #ro.'],
-  [/\[wcs\/tag-member-unknown\] "([^"]+)"/, ' Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup ($1="\u2026") or bound as attr.$1:.'],
+  // (the last sentence is for an element someone else wrote: there the declaration is usually what is wrong, #834)
+  [/\[wcs\/tag-member-unknown\] "([^"]+)"/, ` Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup ($1="\u2026") or bound as attr.$1:. If the element does take "$1", its declaration is what lacks it: the element's author adds { name: "$1" } to inputs.`],
+  // (`text:` is the short form of `textContent:` where the element has no declaration; with one it names a member: #843)
+  [/\[wcs\/tag-member-unknown\] "text"/, " text: is textContent: only on an element without a declaration."],
+  [/\[wcs\/handle-bound-as-value\] "([^"]+)"/, " Receive it with eventToken.$1: and hand it to the next element as a command argument."],
   [/\[wcs\/index-arity\] \$(?:resolve|update)/, ' $resolve and $update take one index per "*"; $getAll / $setAll take at most that many (fewer expands the rest).'],
   [/"([^"#]+)#[^"]*" is not a filter name: "#" cannot appear in one/, ' Modifiers belong on the left side of the binding, before the ":" \u2014 write "$1" here.']
 ];
