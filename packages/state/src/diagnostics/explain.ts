@@ -34,6 +34,8 @@ const GUIDES: [RegExp, string][] = [
   [/\[wcs\/path-readonly\] "([^"]+)"/, ' Add a setter (set "$1"(v) { … }) or write what the getter reads; bind a two-way binding one way with #ro.'],
   // (the last sentence is for an element someone else wrote: there the declaration is usually what is wrong, #834)
   [/\[wcs\/tag-member-unknown\] "([^"]+)"/, ' Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup ($1="…") or bound as attr.$1:. If the element does take "$1", its declaration is what lacks it: the element\'s author adds { name: "$1" } to inputs.'],
+  // (`text:` is the short form of `textContent:` where the element has no declaration; with one it names a member: #843)
+  [/\[wcs\/tag-member-unknown\] "text"/, " text: is textContent: only on an element without a declaration."],
   [/\[wcs\/handle-bound-as-value\] "([^"]+)"/, " Receive it with eventToken.$1: and hand it to the next element as a command argument."],
   [/\[wcs\/index-arity\] \$(?:resolve|update)/, " $resolve and $update take one index per \"*\"; $getAll / $setAll take at most that many (fewer expands the rest)."],
   [/"([^"#]+)#[^"]*" is not a filter name: "#" cannot appear in one/, ' Modifiers belong on the left side of the binding, before the ":" — write "$1" here.'],

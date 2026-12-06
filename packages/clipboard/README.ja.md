@@ -100,6 +100,8 @@ DOM の autoTrigger は書き込み（`writeText`）のみを起動します。�
 ```
 
 > 読み取りにはフォーカスと読み取りパーミッションが必要で、ブラウザが許可を求めることがあります。拒否された読み取りを扱うには `error` をバインドしてください。
+>
+> `text: pasted` が要素の出力 `text` を束ねるのは、`@wcstack/state` 5.0（未リリース）からです。4.x までの state は、どの要素でも `text:` を `textContent:` と読み、この要素では拒みました（`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`）。4.x では、出力をスプレッド（`...: clip`）で束ね、`clip.text` を読んでください。
 
 ### 4. ユーザーのクリップボード操作を監視（event-token）
 

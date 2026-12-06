@@ -115,7 +115,7 @@ export const isOuter = (s: Spec): boolean => s.kind === K_PROP && (s.name === "o
  * (they are a value), or replaces the element (they are out of the page).
  */
 export const setsContent = (s: Spec): boolean =>
-  s.kind === K_HTML || isOuter(s) || (s.kind === K_PROP && isContent(s.name));
+  s.kind === K_HTML || isOuter(s) || (s.kind === K_PROP && (isContent(s.name) || s.name === "text"));
 
 /** An `elseif:` / `else:` template with no `if:` before it. */
 export function notAfterIf(type: string): never {
@@ -211,7 +211,10 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
     spec.kind = K_HTML;
     return spec;
   }
-  spec.name = b.propName === "text" ? "textContent" : b.propName;
+  // `text:` is `textContent:` — on a custom element only once its class is there and declares no member named
+  // `text` (view.ts attachCustomOrPlain): one that does is bound by its name (#843; up to 4.x the name was always read
+  // as textContent, which a declaration refuses — `<wcs-clipboard data-wcs="text: pasted">` could not be written)
+  spec.name = b.propName === "text" && !custom ? "textContent" : b.propName;
   // an HTML sink is never a wc-bindable member: written at once, through the policy
   spec.custom = custom && !isHtmlSink(spec.name);
   if (!custom && !f.ro && isTwoWay(el, spec.name)) spec.twoWay = f.event ?? (el.localName === "select" ? "change" : "input");

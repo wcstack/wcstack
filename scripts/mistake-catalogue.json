@@ -940,6 +940,14 @@
       "note": { "en": "The other form of `handle-bound-as-value` (the state-field-report seam app wrote both): a page's own write can hold anything. The camera README hands the stream on as a command argument.", "ja": "`handle-bound-as-value` のもう 1 つの形（継ぎ目アプリ state-field-report は両方を書いた）: ページ自身の書き込みには何でも入る。camera の README は、ストリームをコマンドの引数として渡す。" }
     },
     {
+      "id": "text-member-read-as-content",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
+      "mistake": { "en": "Binds `text:` on a custom element whose declaration has a member named `text`: `<wcs-clipboard data-wcs=\"text: pasted\">`, the read example of the clipboard README.", "ja": "宣言に `text` というメンバーを持つカスタム要素に `text:` を束ねる: `<wcs-clipboard data-wcs=\"text: pasted\">`（clipboard の README の「読む」例）。" },
+      "effect": { "en": "Since 5.0 `text:` binds the member `text` where the element's class declares one; on a class with no declaration it is `textContent:`, as on a native element, and a declaration without a `text` refuses it by that name (`#38`). Up to 4.x `text:` was read as `textContent:` on every element before the class was looked at: a declaration has no `textContent`, so the binding was refused (`[wcs/tag-member-unknown] \"textContent\" is not a wcBindable member of <wcs-clipboard>`) — with the element's script first, the page failed to initialize — and the member could be bound only through a spread. The lint read `text:` by the declaration and passed the page.", "ja": "5.0 から、要素のクラスが `text` というメンバーを宣言していれば、`text:` はそのメンバーを束ねる。宣言の無いクラスではネイティブ要素と同じく `textContent:` で、`text` の無い宣言は、その名前で拒む（`#38`）。4.x までは、クラスを見る前に、どの要素でも `text:` を `textContent:` と読んだ: 宣言に `textContent` は無いので束縛は拒まれ（`[wcs/tag-member-unknown] \"textContent\" is not a wcBindable member of <wcs-clipboard>`）—— 要素のスクリプトが先だとページの初期化ごと失敗した —— メンバーはスプレッドでしか束ねられなかった。lint は `text:` を宣言で読むので、そのページを通していた。" },
+      "note": { "en": "Found by an element that wraps an A2UI renderer, whose output `text` had to be renamed (#843). Designed out by 5.0 on the state's side (docs/v5-direction-2026-11.md §8.24). The element's children stay unbound, as under `textContent:`: bind the member through a spread where they carry bindings.", "ja": "A2UI のレンダラを包む要素で見つかった。出力 `text` を改名するしかなかった（#843）。5.0 が state の側で設計から消した（docs/v5-direction-2026-11.md §8 の 24）。要素の子は `textContent:` のときと同じく束ねられない: 子に束縛を持たせるなら、メンバーはスプレッドで束ねる。" }
+    },
+    {
       "id": "trigger-before-inputs",
       "lint": [],
       "runtime": "designed-out", "harm": "broken",
