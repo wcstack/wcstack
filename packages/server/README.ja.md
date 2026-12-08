@@ -15,7 +15,7 @@
 - **ハイドレーションデータの自動生成**: 状態のデータとページ直下のテンプレートを含む `<wcs-ssr>` 要素を生成し、行・枝・テキストバインディングをコメントで印付けして、クライアント側でシームレスにハイドレーション
 - **非同期データ取得**: `$connectedCallback` 内の `fetch()` に対応 — サーバーは `$connectedCallback` と準備完了を知らせる要素、そして — 4.3 から — 束縛が始めた要求を待ってから直列化する（[wcs-fetch を使ったサーバー通信](#wcs-fetch-を使ったサーバー通信) を参照）
 - **RenderCore**: `wc-bindable` プロトコルに準拠したヘッドレスのイベント駆動レンダリングクラス。`html` / `loading` / `error` の状態を監視可能
-- **ブラウザ依存ゼロ**: Node.js 上で動作し、ランタイム依存は happy-dom のみ。4.35（未リリース）から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）
+- **ブラウザ依存ゼロ**: Node.js 上で動作し、ランタイム依存は happy-dom のみ。4.35（未リリース）から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35（未リリース）から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
 
 ### ユニークな機能
 - **ドロップイン SSR**: クライアント側テンプレートの変更不要。`<wcs-state>` に `enable-ssr` を追加して `renderToString()` で呼び出すだけ
@@ -382,6 +382,7 @@ const body = await renderToString(template, {
 - guard 付きルートのサーバー描画（設計上 — guard はクライアントで実行される認可の地点なので、アウトレットは空のまま）
 - `<wcs-layout>` ルートの採用: サーバーは描画し、クライアントが描き直す — サーバーのノードは置き換わるので、クライアントが読み込まれる前に読者が入力したものは失われる
 - `<wcs-head>` の中身を出力の `<head>` に入れること（出力は body だけ）: ルートのマークアップの中に残り、クライアントがルートを採用するときに `document.head` へ反映する。クローラに見せる `<title>` と説明は、出力を包む HTML に書く
+- `data:` URL を import しないランタイム（Cloudflare Workers など）での、inline の `<script type="module">` の状態の評価: 状態はファイルに書く（[Cloudflare Workers](#cloudflare-workers)）
 
 ## HTML の分割パターン
 
@@ -414,11 +415,22 @@ const ssrBody = await renderToString(template, {
 });
 ```
 
+## Cloudflare Workers
+
+4.35（未リリース）から、`renderToString()` は Cloudflare Workers の実行環境 workerd でも描く。互換フラグ `nodejs_compat` が要る（happy-dom とサーバーは Node の組み込みを import する）。4.34 までは、どの描画も happy-dom の `new Window()` で投げた（`The "contextifiedObject" argument must be an vm.Context`、#852）。
+
+- **`node:vm` がコードを実行できないところでは、window をそれ無しで作る。** happy-dom は、realm の組み込みの値（`Array`、`JSON`、`Promise` など）を、`node:vm` の文脈でスクリプトを実行して各 window に置く。workerd の `node:vm` はコードを実行できないスタブなので、そこではサーバーが同じ値を自分で写す（happy-dom 自身の `GlobalWindow` と同じ形）。Node・Bun・Deno では、これまでどおりに作る。
+- **`<wcs-state src>` のモジュールは Worker と一緒にアップロードする。** workerd は Worker と一緒にアップロードしたモジュールしか import せず、それをバンドルのファイルシステムの `/bundle` の下に置く。状態のファイルを別のモジュールとしてアップロードし（wrangler なら `find_additional_modules` と、そのファイルの `ESModule` の規則）、`resolveModule` からそのパスを返す（例: `(url) => "/bundle" + url.pathname`）。Node と同じく描画ごとに読み直すので、状態のオブジェクトをリクエストの間で共有しない。
+- **inline の `<script type="module">` の状態は動かない。** workerd は `data:` URL を import せず、`eval` も拒むので、スクリプトの文字列をモジュールにする道が無い: 描画は、状態をファイルに移すよう言って失敗する。4.34 までは、state 自身のメッセージ（「Module not found: data:…」）が Content-Security-Policy を案内した。
+- 描画中の相対 URL の `fetch("/…")` は、Bun と Deno と同じく `baseUrl` で解決する。
+
+手元の `wrangler dev`（互換日付 2026-12-01）で確かめた。デプロイと、happy-dom を含むバンドルがプラットフォームの起動の上限に収まるかは試していない。
+
 ## 仕組み
 
 ### レンダリングパイプライン
 
-1. **グローバルのセットアップ**: happy-dom の `Window` を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。inline の `<script type="module">` の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35（未リリース）から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35（未リリース）からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。
+1. **グローバルのセットアップ**: happy-dom の `Window` を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。inline の `<script type="module">` の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35（未リリース）から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35（未リリース）からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。4.35（未リリース）から、`node:vm` がコードを実行できないところ（Cloudflare Workers）では window の組み込みの値をそれ無しで置き、`data:` URL を import しないランタイムでは、読めない URL を渡さずに inline の状態を理由を言って失敗させる（[Cloudflare Workers](#cloudflare-workers)）。
 
 2. **SSR モード**: `<html>` 要素に `data-wcs-server` 属性を設定。`@wcstack/state` はこの属性を検出して SSR 動作を有効化。
 
