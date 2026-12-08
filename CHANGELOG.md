@@ -12,6 +12,13 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/router`: **a form that posts under the basename is sent to the server.** In a browser with the Navigation API, a page that counted on a `<form method="post">` changing the route — a handler that keeps the fields and lets the submission go on to another route — sends the form now, and the server has to answer it. Prevent the submission and navigate from the handler (`onsubmit#prevent:`, then write `navigateUrl`); a form that only navigates can be `method="get"`. With `leaveConfirm` set, a submission asks first.
 
+### Added
+
+- `@wcstack/server`: **`renderToString()` renders in Bun and Deno as it does in Node** (#850). Running the ssr-news seam app, moved to Hono, on Bun 1.4.5 and Deno 2.9.6 found three differences; Node renders as before.
+  - Bun loads a module once per file, whatever its query, so the `?wcs-render=<n>` that gives each render its own `<wcs-state src>` module did nothing there: every render shared one state object, and a render started from what an earlier request wrote. On Bun each import reads a copy written next to the file (`.wcs-render-…`, so its relative imports resolve the same), removed after the render; a folder that cannot be written fails the state's initialization, saying so.
+  - A relative `fetch("/…")` during a render was resolved only by Node's `fetch`, which reads the `URL` the render patches; Bun's and Deno's threw, and the page went out without its data. `installBaseUrl()`, and so the render, resolves a string URL starting with `/` before it calls `fetch`.
+  - An inline `<script type="module">` state was imported from a percent-encoded `data:` URL, since the render removed `URL.createObjectURL`; Bun does not read such a URL as JavaScript when its text has a `.`, so most inline states failed to initialize there. During a render `URL.createObjectURL` gives a JavaScript `Blob` a base64 `data:` URL, unique per load: `installGlobals()` puts it in place and its restore takes it away.
+
 ### Fixed
 
 - `@wcstack/clipboard`: **the README's read example works** (#843). It bound the element's output with `text: pasted`, and `@wcstack/state` reads `text:` as `textContent:` on every element: a `<wcs-clipboard>` declares no `textContent`, so the binding was refused (`[wcs/tag-member-unknown]`) and the page failed to initialize. The example binds the outputs through a spread now (`...: clip`, then `clip.text` and `clip.loading`), checked in a browser over the 4.34.0 bundles. A member named `text` cannot be bound by its name on 4.x; 5.0 binds it.
