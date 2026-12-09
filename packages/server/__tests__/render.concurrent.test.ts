@@ -2,6 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
+import type { Window } from 'happy-dom';
 import { renderToString } from '../src/render';
 
 /**
@@ -87,6 +90,44 @@ describe('renderToString — concurrent', () => {
     expect(slow).toContain('slow');
     expect(fast).toContain('fast');
     expect(done).toEqual(['slow', 'fast']);
+  });
+
+  /**
+   * グローバルに置く関数（`<wcs-state src>` の読み先の振り分け）を描画の中で作ると、その関数は描画の関数のスコープを
+   * 閉じ込め、そこにある描画のウィンドウを持ち続ける。V4 の試作は描画のたびにそれを置き直し、次の描画がその前の値を
+   * 退避した関数をスコープに持ったので、前の描画のウィンドウは次の描画が終わるまで残った。振り分けはプロセスに一度
+   * だけ、描画の外で作る。
+   */
+  it('同時に進む描画のウィンドウは、描画が終われば回収される（グローバルに置いた関数が持ち続けない）', async () => {
+    // a full GC on demand, without a command-line flag (the flag is this test file's worker's only)
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc') as () => void;
+    v8.setFlagsFromString('--no-expose-gc');
+
+    let previous: WeakRef<object> | undefined;
+    let closing: Promise<void> | undefined;
+    await renderToString('<p>first</p>', {
+      concurrent: true,
+      bootstraps: [
+        stateBootstrap,
+        () => {
+          const window = (globalThis as unknown as { window: Window }).window;
+          previous = new WeakRef(window);
+          // keep the close the cleanup starts, to wait until it settled: until then happy-dom's pending timer
+          // holds the window
+          const api = window.happyDOM;
+          const close = api.close.bind(api);
+          api.close = () => (closing = close());
+          // move this render's objects to the old generation, where only a full GC takes them
+          gc();
+        },
+      ],
+    });
+    await closing;
+    // outside any render, in a later job (new WeakRef() keeps its target until the end of the job it ran in)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    gc();
+    expect(previous!.deref()).toBeUndefined();
   });
 });
 
