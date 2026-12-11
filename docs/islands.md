@@ -20,9 +20,42 @@ Most wcstack documents assume the page is wcstack's: one HTML file, the state bi
 
 ## Where the root goes
 
-One root per page, in the swapped body, holding every island of that page under its own key (`booking.*`, `filter.*`). What the server knows about the page — the record it rendered, the URL's filters — reaches the state as data: a `<script type="application/json" id="page-seed">` read in `$connectedCallback`, or a volume with `json=`. Islands that are separate roots on one document collide (`[wcs/second-root]`, `#47`), and which one wins depends on load timing.
+One root per page, in the swapped body, holding every island of that page under its own key (`booking.*`, `filter.*`). What the server knows about the page — the record it rendered, the URL's filters — reaches the state as data ([Passing the server's values](#passing-the-servers-values)). Islands that are separate roots on one document collide (`[wcs/second-root]`, `#47`), and which one wins depends on load timing.
 
 A root written in the server's layout once and loaded with `src=` is fine since 4.20: every page gets a fresh state. Up to 4.19, write the state inline and build it with a factory (`export default createSiteState();` in an inline module), which needs an import map entry for the factory's module — an inline state is evaluated from a `blob:` URL, against which `"/js/site.js"` does not resolve.
+
+## Passing the server's values
+
+The server writes the page's values as a JSON data block, and a volume mounts it:
+
+```html
+<script type="application/json" id="init">{"name":"Alice","roles":["admin","editor"]}</script>
+<wcs-state mount="user" state="init"></wcs-state>
+<wcs-state src="/js/site.js"></wcs-state>
+
+<p data-wcs="textContent: user.name"></p>
+```
+
+The behaviour (methods, getters) stays in a static file, `site.js`, and only the data is the page's own. The values are in the tree at `user.*` before the page is bound: the first render has them, and so do the root's getters and its `$connectedCallback` (`this["user.name"]`). After that they are ordinary state — bindings write back to them and the root's methods write them. Nothing is added to a Content-Security-Policy ([csp.md](./csp.md)), and on a swapped page (htmx's `hx-boost`, Turbo Drive) each page's volume carries that page's values.
+
+- **Write the JSON with the helper the framework has for a JSON script** — Django's `json_script`, Jinja's `|tojson`, Rails' `json_escape`, Razor's `Json.Serialize`. A `<` in the data has to be written `\u003c`: otherwise a `</script>` in a value ends the block. JSON takes no comments.
+- **The seed, then the volume, then the root.** The volume reads the script when it starts. Where the tags are defined while the page still arrives (an `async` script and a streamed response), a seed written after the volume is not there yet — `no <script> with id "init"`, and the volume is not grafted — and a root written before the volume binds the page without it: its `$connectedCallback` reads `undefined`.
+- **The root does not declare the mount's key.** A root state that has a `user` of its own refuses the volume (`will not graft: the root state already has "user"`), and the page shows the root's values. Nothing fills in for the seed either: a key it leaves out is `undefined`, and an empty script is `{}`. Have the server write every key the page reads.
+- **The lint does not see a seed the template writes.** With the JSON written out in the file, it checks the paths under `user.*`. With `{{ seed|tojson }}` or `<%= … %>` in its place it reports nothing under the mount — a misspelt `user.nmae` passes. The root's paths are checked as before.
+
+When the root is to own the shape — for its defaults, or for the lint — declare the keys in the root and read the seed in `$connectedCallback`:
+
+```js
+export default {
+  user: { name: "", roles: [] },
+  $connectedCallback() {
+    const seed = document.getElementById("init");
+    if (seed) this.user = JSON.parse(seed.textContent);
+  },
+};
+```
+
+The page is bound with the declared values, and the server's are written after that. A volume with `json=` takes the same data in an attribute, where the quoting is the template's to get right: Jinja's `|tojson` is not safe in a double-quoted attribute.
 
 ## Handing over inserted markup
 
