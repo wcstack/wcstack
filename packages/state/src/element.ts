@@ -26,7 +26,8 @@ async function loadInnerScript(script: HTMLScriptElement): Promise<Record<string
     if (e.effectiveDirective.startsWith("script-src")) blocked = true;
   };
   document.addEventListener("securitypolicyviolation", seen);
-  // a server (@wcstack/server) removes createObjectURL: a data: URL, unique so no load is cached
+  // without createObjectURL (@wcstack/server removed it during a render up to 4.34; since 4.35 its createObjectURL
+  // gives this Blob a base64 data: URL): a data: URL, unique so no load is cached
   const blob = typeof URL.createObjectURL === "function";
   const url = blob
     ? URL.createObjectURL(new Blob([script.text], { type: "application/javascript" }))

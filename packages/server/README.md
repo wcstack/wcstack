@@ -15,7 +15,7 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 - **Automatic Hydration Data**: Generates `<wcs-ssr>` elements containing the state's data and the page-level templates, and marks rows, branches and text bindings with comments, for seamless client-side hydration.
 - **Async Data Fetching**: Supports `$connectedCallback` with `fetch()` — the server waits for `$connectedCallback` and the elements that report readiness before it serializes, and — since 4.3 — for a request a binding started (see [Server Communication with wcs-fetch](#server-communication-with-wcs-fetch)).
 - **RenderCore**: A headless, event-driven rendering class that follows the `wc-bindable` protocol for observable `html` / `loading` / `error` state.
-- **Zero Browser Dependencies**: Runs in Node.js with happy-dom as the only runtime dependency.
+- **Zero Browser Dependencies**: Runs in Node.js with happy-dom as the only runtime dependency. Since 4.35 (not released yet), in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850).
 
 ### Unique Features
 - **Drop-in SSR**: No changes to your client-side templates. Add `enable-ssr` to `<wcs-state>` and render with `renderToString()`.
@@ -90,7 +90,7 @@ Renders an HTML string containing `@wcstack/state` templates. Returns fully-rend
 | `baseUrl` | Base URL for resolving relative fetch URLs. Defaults to the origin of `url`. |
 | `bootstraps` | Array of bootstrap functions (defaults to `bootstrapState`). Async loaders are allowed — packages whose classes extend `HTMLElement` at module scope cannot be imported top-level in plain Node, so pass e.g. `async () => (await import('@wcstack/fetch')).bootstrapFetch()`; the loader runs after DOM globals are installed. |
 | `timeoutMs` | How long to wait for the page to become ready, in milliseconds. Default `DEFAULT_RENDER_TIMEOUT_MS` (**30 000**). Exceeding it rejects with a message naming the cause. **Pass `0` to disable the limit.** Values that cannot work as a limit are treated as "no limit" too: `NaN`, anything `≤ 0`, and anything above `MAX_RENDER_TIMEOUT_MS` (2 147 483 647) **including `Infinity`** — Node's `setTimeout` rounds a delay past 2³¹−1 down to 1 ms, so "raising" the limit that way would otherwise invert into an immediate timeout. |
-| `resolveModule` | Since 4.3. `(url: URL) => string \| URL \| null` — the local file a `<wcs-state src>` module is read from on the server: it gets the URL the page names (resolved against `baseUrl` / `url`) and returns a path or a `file:` URL, e.g. `(url) => join(publicDir, url.pathname)`. Node's module loader reads `file:` and `data:` URLs only. Without it, or when it returns nothing, the state fails to initialize with a message saying so. The module is imported anew for each render, as an inline state is, so no state object is shared between requests. A `.json` `src` is fetched, as before. |
+| `resolveModule` | Since 4.3. `(url: URL) => string \| URL \| null` — the local file a `<wcs-state src>` module is read from on the server: it gets the URL the page names (resolved against `baseUrl` / `url`) and returns a path or a `file:` URL, e.g. `(url) => join(publicDir, url.pathname)`. Node's module loader reads `file:` and `data:` URLs only. Without it, or when it returns nothing, the state fails to initialize with a message saying so. The module is imported anew for each render, as an inline state is, so no state object is shared between requests. Since 4.35 (not released yet) this holds on Bun too, which loads a module once per file whatever its query: there each import reads a copy written next to the file (`.wcs-render-…`, so its relative imports resolve the same), removed after the render — the folder has to be writable, or the state fails to initialize saying so. A `.json` `src` is fetched, as before. |
 
 > **Why there is a limit at all.** `renderToString` swaps `globalThis`, so renders are serialised through one mutex, released in a `finally`. Before the limit, a page that never became ready never reached that `finally` — one bad page left **every later render on the process hanging forever**. The limit guarantees the mutex comes back.
 >
@@ -146,7 +146,7 @@ static wcBindable = {
 
 | Function | Description |
 |----------|-------------|
-| `installGlobals(window)` | Installs happy-dom globals on `globalThis`. Returns a restore function. |
+| `installGlobals(window)` | Installs happy-dom globals on `globalThis`, and a `URL.createObjectURL` that gives a JavaScript `Blob` a base64 `data:` URL (since 4.35 (not released yet); up to 4.34 it removed `URL.createObjectURL`). Returns a restore function. |
 | `waitForReady(root, { maxIterations? })` | Awaits every custom element under `root` (a `document` or a `ShadowRoot`) that follows the readiness protocols — `static hasConnectedCallbackPromise` elements' `connectedCallbackPromise` (re-scanning while new elements appear, e.g. `<wcs-router>`'s initial route), then `static getBindingsReady(root)` (`<wcs-state>`'s binding construction). This is the wait `renderToString` performs before serializing; [`@wcstack/testing`](../testing/README.md)'s `mount()` reuses it. Rejects if binding initialization fails. |
 | `setInnerHTML(target, html)` | Since 4.26. `target.innerHTML = html` (on an element, a `ShadowRoot`, or a `<template>`'s content), except that a `<template>` written in a table stays where browsers put it — happy-dom's parser moves it out of the table (see [Bindings & Structural Rendering](#bindings--structural-rendering)). HTML with no table markup is handed to `innerHTML` unchanged. `renderToString` parses the page with it, and `@wcstack/testing`'s `mount()` inserts the page with it; use it for HTML a test inserts under happy-dom itself. |
 
@@ -420,7 +420,7 @@ const ssrBody = await renderToString(template, {
 
 ### Rendering Pipeline
 
-1. **Global Setup**: Creates a happy-dom `Window` and temporarily installs browser globals (`document`, `HTMLElement`, `MutationObserver`, etc.) on `globalThis`. Disables `URL.createObjectURL` to force the base64 data URL fallback for inline scripts.
+1. **Global Setup**: Creates a happy-dom `Window` and temporarily installs browser globals (`document`, `HTMLElement`, `MutationObserver`, etc.) on `globalThis`. An inline `<script type="module">` state is imported from the URL `URL.createObjectURL` gives its `Blob`: during the render that is a base64 `data:` URL, unique per load, since 4.35 (not released yet). Up to 4.34 `URL.createObjectURL` was removed, and the state fell back to a percent-encoded `data:` URL, which Bun does not read as JavaScript when its text has a `.`. A URL starting with `/` resolves against `baseUrl` (default: the origin of `url`) in `new URL()` and, since 4.35 (not released yet), in `fetch()` — up to 4.34 only Node's `fetch` saw the patched `URL`.
 
 2. **SSR Mode**: Sets `data-wcs-server` attribute on the `<html>` element. `@wcstack/state` detects this attribute to enable SSR behavior.
 
