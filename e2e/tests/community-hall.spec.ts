@@ -241,6 +241,18 @@ test.describe("会館のサイト（htmx 2 の上のアイランド）", () => {
     guard.consoleClean();
   });
 
+  // URL の語はそのまま page-seed に載る。サーバーが JSON の中の < を \u003c と書かなければ、語の中の </script> がデータ
+  // ブロックを終わらせ、続きがページのスクリプトとして走り、切れた JSON でルートの $connectedCallback が失敗した。
+  test("絞り込みの語に </script> があっても page-seed はそこで終わらない — 語は検索欄と seed に文字のまま入る", async ({ page, guard }) => {
+    const q = "</script><script>window.__seedBroke = 1</script>";
+    await page.goto(`${HALL}/events?q=${encodeURIComponent(q)}`);
+    await ready(page);                                      // seed を読む $connectedCallback が終わる
+    expect(await page.evaluate(() => "__seedBroke" in window)).toBe(false);
+    expect(await page.evaluate(() => JSON.parse(document.getElementById("page-seed")!.textContent!).filter.q)).toBe(q);
+    await expect(page.locator("#q")).toHaveValue(q);
+    guard.consoleClean();
+  });
+
   test("予約の節の文面はテンプレートで直せば、JavaScript に触れずに出る", async ({ page, guard }) => {
     const file = resolve(EXAMPLE, "templates", "booking.html");
     const original = readFileSync(file, "utf8");
