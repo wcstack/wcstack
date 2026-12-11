@@ -26,7 +26,8 @@ async function loadInnerScript(script: HTMLScriptElement): Promise<Record<string
     if (e.effectiveDirective.startsWith("script-src")) blocked = true;
   };
   document.addEventListener("securitypolicyviolation", seen);
-  // a server (@wcstack/server) removes createObjectURL: a data: URL, unique so no load is cached
+  // without createObjectURL (@wcstack/server removed it during a render up to 4.34; since 4.35 its createObjectURL
+  // gives this Blob a base64 data: URL): a data: URL, unique so no load is cached
   const blob = typeof URL.createObjectURL === "function";
   const url = blob
     ? URL.createObjectURL(new Blob([script.text], { type: "application/javascript" }))
@@ -375,6 +376,13 @@ export class WcsState extends HTMLElementBase {
 let refs: WeakRef<CustomElementRegistry>[] = [];
 
 /**
+ * The registries in `refs`, to tell whether one is there without deref(): a registry deref()
+ * returned stays alive until the end of the job, and a server defines in every render — deref()ing
+ * the earlier renders' registries there kept their windows alive while the page rendered.
+ */
+let known = new WeakSet<CustomElementRegistry>();
+
+/**
  * The registries still alive (dead references are dropped). A registry deref() returned stays
  * alive until the end of this job, so the second deref() of each kept reference finds it.
  */
@@ -384,12 +392,24 @@ export function registries(): CustomElementRegistry[] {
 }
 
 /**
+ * Forgets the registries: the ssr add-on's reset(), which a server calls at the end of each render,
+ * when that render's registry is done with. Without it, `refs` keeps one reference per render.
+ */
+export function forgetRegistries(): void {
+  refs = [];
+  known = new WeakSet();
+}
+
+/**
  * Registers `<wcs-state>` (and the installed add-ons' tags) in `registry` — a scoped registry
  * does not inherit the global one, so a tree using one needs its own definitions.
  */
 export function define(registry: CustomElementRegistry = customElements): void {
   installBinder();
-  if (!registries().includes(registry)) refs.push(new WeakRef(registry));
+  if (!known.has(registry)) {
+    known.add(registry);
+    refs.push(new WeakRef(registry));
+  }
   const tag = config.tagNames.state;
   if (!registry.get(tag)) registry.define(tag, class extends WcsState {});
   hooks.tags?.(registry);

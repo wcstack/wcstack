@@ -15,7 +15,7 @@
 - **ハイドレーションデータの自動生成**: 状態のデータとページ直下のテンプレートを含む `<wcs-ssr>` 要素を生成し、行・枝・テキストバインディングをコメントで印付けして、クライアント側でシームレスにハイドレーション
 - **非同期データ取得**: `$connectedCallback` 内の `fetch()` に対応 — サーバーは `$connectedCallback` と準備完了を知らせる要素、そして — 4.3 から — 束縛が始めた要求を待ってから直列化する（[wcs-fetch を使ったサーバー通信](#wcs-fetch-を使ったサーバー通信) を参照）
 - **RenderCore**: `wc-bindable` プロトコルに準拠したヘッドレスのイベント駆動レンダリングクラス。`html` / `loading` / `error` の状態を監視可能
-- **ブラウザ依存ゼロ**: Node.js 上で動作し、ランタイム依存は happy-dom のみ
+- **ブラウザ依存ゼロ**: Node.js 上で動作し、ランタイム依存は happy-dom のみ。4.35（未リリース）から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）
 
 ### ユニークな機能
 - **ドロップイン SSR**: クライアント側テンプレートの変更不要。`<wcs-state>` に `enable-ssr` を追加して `renderToString()` で呼び出すだけ
@@ -92,13 +92,15 @@ console.log(renderer.html);
 | `baseUrl` | 相対 fetch URL の解決に使うベース URL。既定は `url` の origin。 |
 | `bootstraps` | bootstrap 関数の配列（既定は `bootstrapState`）。非同期ローダーも渡せる — モジュールスコープで `HTMLElement` を継承するクラスを持つパッケージは純 Node でトップレベル import できないため、`async () => (await import('@wcstack/fetch')).bootstrapFetch()` のように渡す（ローダーは DOM グローバル設置後に実行される）。 |
 | `timeoutMs` | ページが ready になるのを待つ上限（ミリ秒）。既定は `DEFAULT_RENDER_TIMEOUT_MS`（**30,000**）。超えると原因を名指しして reject する。**上限を外すときは `0`。** 上限として機能しえない値も「無制限」に倒す: `NaN`・`0` 以下・`MAX_RENDER_TIMEOUT_MS`（2,147,483,647）より大きい値（**`Infinity` を含む**）。Node の `setTimeout` は 2³¹−1 を超える delay を 1 ms に丸めるため、そうしないと「上限を上げたつもり」が即時タイムアウトに反転する。 |
-| `resolveModule` | 4.3 から。`(url: URL) => string \| URL \| null` — サーバーで `<wcs-state src>` のモジュールを読むローカルのファイル。ページが名指す URL（`baseUrl` / `url` で解決したもの）を受け取り、パスか `file:` URL を返す（例: `(url) => join(publicDir, url.pathname)`）。Node のモジュールローダは `file:` と `data:` の URL しか読まない。これが無いか何も返さないと、状態の初期化はそう言って失敗する。モジュールは inline の状態と同じく描画ごとに読み直すので、状態のオブジェクトはリクエストの間で共有されない。`.json` の `src` は従来どおり fetch で読む。 |
+| `resolveModule` | 4.3 から。`(url: URL) => string \| URL \| null` — サーバーで `<wcs-state src>` のモジュールを読むローカルのファイル。ページが名指す URL（`baseUrl` / `url` で解決したもの）を受け取り、パスか `file:` URL を返す（例: `(url) => join(publicDir, url.pathname)`）。Node のモジュールローダは `file:` と `data:` の URL しか読まない。これが無いか何も返さないと、状態の初期化はそう言って失敗する。モジュールは inline の状態と同じく描画ごとに読み直すので、状態のオブジェクトはリクエストの間で共有されない。4.35（未リリース）から Bun でもそうなる。Bun は問い合わせに関わらずモジュールをファイルごとに 1 つ持つので、読み込みのたびにファイルの隣へ写し（`.wcs-render-…`）を書いてそれを読ませ（相対の import は同じに解決する）、描画の後で消す — フォルダに書けなければ、状態の初期化はそう言って失敗する。`.json` の `src` は従来どおり fetch で読む。 |
 
 > **なぜ上限があるか。** `renderToString` は `globalThis` を差し替えるので、レンダリングは 1 本の mutex で直列化され、解放は `finally` にあります。上限が無かった頃は、ready にならないページがその `finally` に到達せず、**1 ページの不具合で以後そのプロセスの全レンダリングが永久に返らなく**なっていました。上限は mutex が必ず戻ることを保証します。
 >
 > 予算は「ready 待ち」と「`finally` の後始末（drain）」で共有します。後始末には残り時間を渡しますが、`CLEANUP_MIN_TIMEOUT_MS`（1,000 ms）は下回りません（0 は「上限なし」と同義になるため）。したがって実時間の最悪値は `timeoutMs + 1,000 ms` です。`timeoutMs: 0` では後始末も無制限になります — それが「上限を外す」の意味です。
 
-> **長時間動くプロセスについて。** 後始末の最後に、state 側がそのレンダリングのために持っていたものを捨てさせます（ssr-snapshot builder の `reset()`）。`@wcstack/state` 4.0 はここでテンプレートの id を振り直すので、レンダリングをまたいで id が増え続けず、毎回 `wcs-t0` から番号が付きます。ウィンドウを閉じた後に走り、任意メンバなので、これを持たない提供側には呼ばれないだけです。どちらでもスナップショットは常に自分の文書の中で閉じています。
+> **長時間動くプロセスについて。** 4.35（未リリース）から、後始末はグローバルを戻す前にレンダリングのウィンドウを閉じ（`window.happyDOM.close()`）、レンダリングは bootstrap の後にイベントループへ 1 回譲ります。4.34 までは、レンダリングのたびにそのウィンドウが描いたページごとプロセスに残り、メモリが増え続けていました（実測: 最小のページで 1 回 約 250 KB、1,000 行の一覧で 約 22 MB）。後始末が呼んでいた `window.close()` を、happy-dom はスクリプトが開いたウィンドウにしか行わないためです。4.34 までは、閉じたウィンドウも、しばらく保持されることがありました。`@wcstack/state` はタグを定義するとき、自分を定義したすべてのレジストリを `WeakRef` から読み、V8 は読んだ値をそのジョブが終わるまで回収しません。譲る前は、それがレンダリングの終わりまで続き、レンダリング中のどの GC も、それより前のレンダリングのウィンドウを回収できず、小さいページを続けてレンダリングすると、閉じたウィンドウがヒープの多くを占めることがありました。4.35（未リリース）から、`@wcstack/state` はそれを読まず、レンダリングの終わりに忘れます。4.34 以前では、自分の bootstrap の後に 2 つの関数 — `globalThis.window` を取っておくものと、`() => new Promise((resolve) => setImmediate(resolve))` — を足し、`renderToString()` が返った後に `await window.happyDOM.close()` を呼んでください。レンダリングは、閉じる処理の完了を待ちません。happy-dom はそれを 1 ms のタイマーで完了させるので、4.34 まではレンダリングごとに、mutex を握ったままそのようなタイマーを 1 回待っていました（タイマーがシステムクロックの刻みで発火する Windows では、最大 15.6 ms）。
+>
+> 後始末の最後に、state 側がそのレンダリングのために持っていたものを捨てさせます（ssr-snapshot builder の `reset()`）。`@wcstack/state` 4.0 はここでテンプレートの id を振り直すので、レンダリングをまたいで id が増え続けず、毎回 `wcs-t0` から番号が付きます。ウィンドウを閉じた後に走り、任意メンバなので、これを持たない提供側には呼ばれないだけです。どちらでもスナップショットは常に自分の文書の中で閉じています。
 
 **レンダリングパイプライン:**
 1. happy-dom ウィンドウを作成し、ブラウザグローバルをインストール
@@ -146,7 +148,7 @@ static wcBindable = {
 
 | 関数 | 説明 |
 |----------|-------------|
-| `installGlobals(window)` | happy-dom のグローバルを `globalThis` にインストール。復元関数を返す |
+| `installGlobals(window)` | happy-dom のグローバルを `globalThis` にインストールし、JavaScript の `Blob` には base64 の `data:` URL を返す `URL.createObjectURL` を置く（4.35（未リリース）から。4.34 までは `URL.createObjectURL` を外していた）。復元関数を返す |
 | `waitForReady(root, { maxIterations? })` | `root`（`document` または `ShadowRoot`）配下で readiness プロトコルに従う全カスタム要素を待つ — `static hasConnectedCallbackPromise` を持つ要素の `connectedCallbackPromise`（待機中に増えた要素も再走査。`<wcs-router>` の初期ルートなど）、次に `static getBindingsReady(root)`（`<wcs-state>` のバインディング構築）。`renderToString` がシリアライズ前に行う待機そのもので、[`@wcstack/testing`](../testing/README.ja.md) の `mount()` が再利用する。バインディング初期化に失敗すると reject |
 | `setInnerHTML(target, html)` | 4.26 から。`target.innerHTML = html`（要素・`ShadowRoot`・`<template>` の中身）と同じ。ただし表の中に書いた `<template>` はブラウザと同じ所に置く — happy-dom のパーサは表の外へ追い出す（[バインディングと構造レンダリング](#バインディングと構造レンダリング) を参照）。表の要素の無い HTML は、そのまま `innerHTML` に渡す。`renderToString` はこれでページをパースし、`@wcstack/testing` の `mount()` はこれでページを挿入する。テストが happy-dom の下で自分で挿入する HTML にも使う |
 
@@ -420,7 +422,7 @@ const ssrBody = await renderToString(template, {
 
 ### レンダリングパイプライン
 
-1. **グローバルのセットアップ**: happy-dom の `Window` を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。`URL.createObjectURL` を無効化し、インラインスクリプトの base64 data URL フォールバックを強制。
+1. **グローバルのセットアップ**: happy-dom の `Window` を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。inline の `<script type="module">` の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35（未リリース）から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35（未リリース）からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。
 
 2. **SSR モード**: `<html>` 要素に `data-wcs-server` 属性を設定。`@wcstack/state` はこの属性を検出して SSR 動作を有効化。
 

@@ -1,4 +1,8 @@
-import { pathToFileURL } from 'node:url';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Window } from 'happy-dom';
 import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE } from './protocol/ssrSnapshot';
 import { setInnerHTML } from './setInnerHTML';
@@ -46,18 +50,67 @@ export function installGlobals(window: Window): () => void {
     saved[key] = (globalThis as any)[key];
     (globalThis as any)[key] = (window as any)[key];
   }
-  // URL.createObjectURL を無効化して、
-  // loadFromInnerScript が base64 data: URL フォールバックを使うようにする
-  const origCreateObjectURL = URL.createObjectURL;
-  (URL as any).createObjectURL = undefined;
+  const restoreInlineModules = installInlineModuleUrls();
   return () => {
-    URL.createObjectURL = origCreateObjectURL;
+    restoreInlineModules();
     for (const key of GLOBALS_KEYS) {
       (globalThis as any)[key] = saved[key];
     }
   };
 }
 
+/** `installInlineModuleUrls` の Blob が覚えている、作られたときの中身 */
+const blobParts = new WeakMap<Blob, readonly unknown[]>();
+/** inline の状態を読んだ回数（data: URL を読み込みごとに別にする） */
+let inlineLoads = 0;
+
+/**
+ * inline の `<wcs-state>`（`<script type="module">`）は、その Blob に `URL.createObjectURL` が付けた URL から
+ * import される。blob: URL はサーバーのランタイム（Node・Bun・Deno）が import しないので、この間だけ
+ * JavaScript の Blob には base64 の data: URL を返す。percent-encoding ではなく base64 なのは、Bun（1.4.5）が
+ * 本文に `.` のある percent-encoded の data: URL を JavaScript として読まず、`default` が URL の文字列の
+ * モジュールを返すから — 4.34 までは createObjectURL を外して state の percent-encoded のフォールバックに
+ * 任せていて、Bun では inline の状態がほとんど初期化に失敗した（#850）。読み込みごとに末尾の注釈で URL を
+ * 変え、描画の間でモジュールを共有しない。中身は同期で要るので、この間の `Blob` は作られたときの中身を覚える
+ * （`instanceof Blob` は元の Blob のものに従う）。ほかの Blob は元の createObjectURL に渡す。
+ */
+function installInlineModuleUrls(): () => void {
+  const NativeBlob = globalThis.Blob;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  class RememberingBlob extends NativeBlob {
+    constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+      super(parts, options);
+      if (parts) blobParts.set(this, parts);
+    }
+    static [Symbol.hasInstance](value: unknown): boolean {
+      return value instanceof NativeBlob;
+    }
+  }
+  globalThis.Blob = RememberingBlob as typeof Blob;
+  URL.createObjectURL = (obj: Blob | MediaSource): string => {
+    const parts = blobParts.get(obj as Blob);
+    if (parts && /^(?:application|text)\/javascript\b/.test((obj as Blob).type) && parts.every((p) => typeof p === 'string')) {
+      return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
+    }
+    return origCreateObjectURL.call(URL, obj as Blob);
+  };
+  URL.revokeObjectURL = (url: string): void => {
+    if (!url.startsWith('data:')) origRevokeObjectURL.call(URL, url);
+  };
+  return () => {
+    globalThis.Blob = NativeBlob;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  };
+}
+
+/**
+ * `"/"` で始まる URL を `baseUrl` で解決させる。`URL` のコンストラクタ（`new URL("/x")`）と `fetch("/x")` の
+ * 両方 — `URL` を差し替えるだけでは、それを内部で使う Node の fetch（undici）にしか効かず、Bun と Deno の
+ * fetch は相対 URL で失敗していた（#850）。fetch は文字列の URL だけを解決して渡す（`URL` と `Request` は
+ * そのまま）。
+ */
 export function installBaseUrl(baseUrl: string): () => void {
   const OrigURL = globalThis.URL;
   const base = baseUrl;
@@ -73,7 +126,15 @@ export function installBaseUrl(baseUrl: string): () => void {
   // 静的メソッドを引き継ぐ
   globalThis.URL.createObjectURL = OrigURL.createObjectURL;
   globalThis.URL.revokeObjectURL = OrigURL.revokeObjectURL;
-  return () => { globalThis.URL = OrigURL; };
+  const origFetch = globalThis.fetch;
+  if (typeof origFetch === 'function') {
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      origFetch(typeof input === 'string' && input.startsWith('/') ? new OrigURL(input, base).href : input, init)) as typeof fetch;
+  }
+  return () => {
+    globalThis.URL = OrigURL;
+    globalThis.fetch = origFetch;
+  };
 }
 
 /**
@@ -429,6 +490,16 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
     for (const bootstrap of bootstraps) {
       await bootstrap();
     }
+    // ここでジョブを終える（Node のマクロタスクを 1 つ譲る）。V8 は `WeakRef` の deref() が返した値を、そのジョブが
+    // 終わるまで回収しない。以前の `@wcstack/state` の define()（bootstrapState）は、自分を定義したすべての
+    // CustomElementRegistry — まだ回収されていない、前の描画のもの — を deref() していた。レジストリはその描画の
+    // ウィンドウを、ウィンドウはそのページを持つ。譲らないと、描画はここから後始末の setImmediate まで 1 つのジョブで
+    // 進み、その間の GC はそれらを回収できず、次の描画の define() が、GC より先にまた deref() した — 描画を続けると、
+    // 前の描画はページごと 1 つも回収されなかった（実測: ウィンドウを閉じても、ヒープの上限 512 MB のプロセスが
+    // 1,000 行の一覧を描き続けるとメモリを使い切って落ちた）。state の define() はもう deref() しないが、ほかの
+    // bootstrap が同じことをしても守れるよう、譲る処理は残す。
+    // **ここより後で、前の描画のものを deref() しないこと**
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
     // SSR モードを html 要素に設定。snapshot builder（bootstraps の実行が
     // 登録し得る — ssr-snapshot プロトコル）が居れば orchestrated を宣言し、
@@ -523,17 +594,18 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
       // 例外でプロセスを落とした（seam app ssr-news）。グローバルを差し替えて追跡するのではなく（描画の間も
       // 同じプロセスのほかの処理が走る）、文書の中身を外して各要素に自分の後始末（disconnectedCallback:
       // 要求の中断・タイマーの停止）をさせ、その続きが happy-dom のグローバルのまま走り終えるよう、Node の
-      // マクロタスクを 1 つ譲ってから戻す。happy-dom 自身の非同期の仕事は abort() で止める
+      // マクロタスクを 1 つ譲ってから戻す。happy-dom 自身の非同期の仕事は、ウィンドウを閉じて止める（closeWindow）
       () => {
         emptyOut(documentOrNull?.body);
         emptyOut(documentOrNull?.head);
       },
       () => new Promise<void>((resolve) => setImmediate(resolve)),
-      () => window?.happyDOM.abort(),
+      // **グローバルを戻す前に**閉じる。閉じると、文書に残っている要素（body と head の外に置かれたもの）の
+      // disconnectedCallback が走り、それはまだグローバルの document や CustomEvent を読む
+      () => closeWindow(window),
       () => restoreBaseUrl?.(),
       () => restoreResolver?.(),
       () => restoreGlobals?.(),
-      () => window?.close(),
       // スナップショット提供側（state）がこのレンダリングのために貯めたモジュール大域を
       // 捨てさせる（ssr-snapshot プロトコルの任意メンバ）。構造テンプレートの台帳は
       // モジュール寿命で削除の口が無く、放っておくと 1 プロセスで描くたびに積み上がる。
@@ -557,16 +629,21 @@ let renders = 0;
 
 /**
  * `<wcs-state src>` のモジュールの読み先（ssr-snapshot プロトコルの SSR_MODULE_RESOLVER_KEY）を、この描画の
- * 間だけ置く。`file:` / `data:` はそのまま読ませる。ほかの URL は `resolve` が返すファイルへ — Node は
+ * 間だけ置く。`file:` / `data:` はそのまま読ませる。ほかの URL は `resolve` が返すファイルへ — Node と Deno は
  * モジュールを URL ごとに持ち続けるので、描画の番号を問い合わせに付けて、その描画だけのモジュールにする
- * （付けないと、状態のオブジェクトがリクエストの間で共有される）。`resolve` が無いか何も返さなければ、
- * 何をすればよいかを言って投げる（以前は Node の ERR_UNSUPPORTED_ESM_URL_SCHEME だけだった）。
+ * （付けないと、状態のオブジェクトがリクエストの間で共有される）。Bun（1.4.5）はモジュールをファイルの
+ * パスごとに持ち、問い合わせも断片（state が同じ描画の 2 度目の読み込みに付ける `#n`）も別のモジュールに
+ * しないので、読み込みのたびにファイルの写しを隣に作ってそれを読ませ（相対の import は同じに解決する）、
+ * 描画の後で消す — 4.34 までは Bun ですべての描画が 1 つの状態を共有した（#850）。`resolve` が無いか何も
+ * 返さなければ、何をすればよいかを言って投げる（以前は Node の ERR_UNSUPPORTED_ESM_URL_SCHEME だけだった）。
  */
 function installModuleResolver(resolve: RenderOptions['resolveModule']): () => void {
   const g = globalThis as Record<symbol, unknown>;
   const had = Object.prototype.hasOwnProperty.call(g, SSR_MODULE_RESOLVER_KEY);
   const previous = g[SSR_MODULE_RESOLVER_KEY];
   const render = ++renders;
+  const onePerPath = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
+  const written: string[] = [];
   g[SSR_MODULE_RESOLVER_KEY] = (url: string): string | null => {
     const u = new URL(url);
     if (u.protocol === 'file:' || u.protocol === 'data:') return null;
@@ -580,13 +657,59 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
       );
     }
     const file = local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
+    if (onePerPath) {
+      const path = fileURLToPath(file);
+      // 名前はプロセスをまたいで一意に（同じフォルダのファイルを、いくつものプロセスが描く）
+      const copy = join(dirname(path), `.wcs-render-${randomUUID()}-${basename(path)}`);
+      try {
+        copyFileSync(path, copy);
+      } catch (error) {
+        throw new Error(
+          `[@wcstack/server] Bun loads a module once per file, so each render of <wcs-state src> imports a copy of ${path} ` +
+          `written next to it (so that no state object is shared between requests); writing ${copy} failed: ` +
+          (error instanceof Error ? error.message : String(error)),
+          { cause: error },
+        );
+      }
+      written.push(copy);
+      return pathToFileURL(copy).href;
+    }
     file.searchParams.set('wcs-render', String(render));
     return file.href;
   };
   return () => {
     if (had) g[SSR_MODULE_RESOLVER_KEY] = previous;
     else delete g[SSR_MODULE_RESOLVER_KEY];
+    for (const copy of written) {
+      try {
+        rmSync(copy, { force: true });
+      } catch (error) {
+        console.error(`[@wcstack/server] could not remove ${copy}, the copy of a <wcs-state src> module a render imported on Bun.`, error);
+      }
+    }
   };
+}
+
+/**
+ * 描画のウィンドウを閉じる（`happyDOM.close()`）。ウィンドウのタイマーや fetch など happy-dom 自身の非同期の
+ * 仕事を止め、文書を壊し、happy-dom がプロセスの寿命で持つ表（ウィンドウ → ブラウザの枠）から外す。
+ *
+ * - **`window.close()` ではない。** あちらはブラウザと同じく、スクリプトが開いたウィンドウ（opener のあるもの）
+ *   しか閉じず、`new Window()` で作ったものには何もしない。以前はそれを呼んでいたので、描画のたびにウィンドウが
+ *   1 つ表に残り、プロセスのメモリが描画の回数だけ増えた（実測: 最小のページで 1 回 約 250 KB、1,000 行の一覧で
+ *   約 22 MB）。
+ * - **返る Promise は待たない。** 上の仕事は呼び出しの中で同期に終わる。Promise は 1 ms のタイマーの後に解決
+ *   するが（happy-dom は「マイクロタスクが尽きた」ことをタイマーで知る）、その後に残っているのは枠からウィンドウ
+ *   への参照を切ることだけで、描画の結果にも次の描画にも関わらない。待てば、その間 `renderMutex` を握ったまま
+ *   描画 1 回ごとにタイマー 1 回分（1 ms 以上。Windows ではタイマーの刻みの都合で約 15 ms を実測）を足すことに
+ *   なる — 以前は `happyDOM.abort()` を待って、そうなっていた。
+ *
+ * 待たないので、失敗は自分で受ける（放っておくと捕まらない reject がプロセスを落とす）。
+ */
+function closeWindow(window: Window | null): void {
+  window?.happyDOM.close().catch((error) => {
+    console.error('[@wcstack/server] renderToString cleanup step failed.', error);
+  });
 }
 
 /**
