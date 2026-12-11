@@ -92,6 +92,16 @@ export function staleDists(ref = 'HEAD', root = ROOT) {
   return out;
 }
 
+/**
+ * Whether a build's rewrite of this dist can be put back afterwards: the dist is committed, and was as
+ * committed before the build. A dist that was never committed (a new package's, or one git ignores, as
+ * packages/mcp's) has nothing to go back to: `git status` is as silent about it as about a clean one, and
+ * `git restore` then failed with "pathspec did not match any file(s) known to git", after every step passed.
+ */
+function committedAndClean(dist) {
+  return git('ls-files', '--', dist).trim() !== '' && git('status', '--porcelain', '--', dist).trim() === '';
+}
+
 function changedFiles(base) {
   if (has('--worktree')) {
     const tracked = git('diff', '--name-only', base).split('\n');
@@ -122,7 +132,7 @@ function run(pkg, script, results, extra = []) {
  */
 function e2e() {
   const stale = staleDists();
-  const clean = stale.filter((pkg) => git('status', '--porcelain', '--', `packages/${pkg}/dist`).trim() === '');
+  const clean = stale.filter((pkg) => committedAndClean(`packages/${pkg}/dist`));
   console.log(`[verify] e2e: rebuilding ${stale.length ? stale.join(', ') : 'nothing (every dist is fresh)'}`);
   let ok = true;
   for (const pkg of stale) ok = run(pkg, 'build', []) && ok;
@@ -169,7 +179,7 @@ function main() {
       continue;
     }
     const dist = `packages/${pkg}/dist`;
-    const clean = git('status', '--porcelain', '--', dist).trim() === '';
+    const clean = committedAndClean(dist);
     if (run(pkg, 'build', results) && pkg === 'state') {
       run(pkg, '', results, ['node', '../../scripts/check-state-size.mjs', '--check']);
       run(pkg, '', results, ['node', '../../scripts/check-state-coupling.mjs', '--check']);
