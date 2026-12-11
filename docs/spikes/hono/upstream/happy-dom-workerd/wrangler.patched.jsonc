@@ -1,0 +1,9 @@
+// wrangler.jsonc with a copy of happy-dom 21.0.4 whose setupVMContext falls back to setting the globals directly when
+// node:vm cannot make the window a context (capricorn86/happy-dom#2657; node make-patched.mjs writes the copy)
+{
+  "name": "happy-dom-workerd-repro",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": { "happy-dom": "./.patched/node_modules/happy-dom/lib/index.js" }
+}

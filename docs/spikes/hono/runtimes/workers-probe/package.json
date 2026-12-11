@@ -1,0 +1,5 @@
+{
+  "name": "wcstack-workers-probe",
+  "private": true,
+  "type": "module"
+}

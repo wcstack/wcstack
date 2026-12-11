@@ -1,0 +1,28 @@
+// wrangler.jsonc with this repository's builds (WCS_LOCAL=1, what wcstack's e2e spec runs): the server's packages are
+// aliased to packages/*/dist, four folders up, and server.workers.ts copies the client's bundles into the assets.
+{
+  "name": "wcstack-hono-ssr-news-local",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // state.js and template.html as modules of their own: workerd puts them in the bundle's file system (/bundle),
+  // where ssr.ts reads them by path, and imports state.js per render (?wcs-render=<n> is one instance each).
+  // server.workers.ts copies them into base_dir, a folder of their own: wrangler watches every folder under base_dir
+  // (but node_modules) and rebuilds when one changes — under this folder, .wrangler/ and e2e/test-results would
+  // restart the worker while a test runs.
+  "find_additional_modules": true,
+  "base_dir": ".workers/modules",
+  "rules": [
+    { "type": "ESModule", "globs": ["state.js"] },
+    { "type": "Text", "globs": ["template.html"] }
+  ],
+  // happy-dom's Window needs a node:vm that runs code, which workerd does not have
+  "alias": {
+    "vm": "../hono-wcstack/workerd-vm.js",
+    "@wcstack/server": "../../../../packages/server/dist/index.esm.js",
+    "@wcstack/state": "../../../../packages/state/dist/index.esm.js",
+    "@wcstack/router": "../../../../packages/router/dist/index.esm.js",
+    "@wcstack/fetch": "../../../../packages/fetch/dist/index.esm.js"
+  },
+  "assets": { "directory": ".workers/assets", "binding": "ASSETS", "run_worker_first": true }
+}

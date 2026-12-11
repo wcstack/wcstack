@@ -1,0 +1,10 @@
+{
+  "name": "wcstack-hono-runtimes",
+  "private": true,
+  "description": "Bun, Deno and wrangler (workerd), installed here only, for running the ports on other runtimes (the apps' e2e runners take RUNTIME=bun|deno|workers)",
+  "dependencies": {
+    "bun": "^1.4.5",
+    "deno": "2.9.6",
+    "wrangler": "4.172.0"
+  }
+}

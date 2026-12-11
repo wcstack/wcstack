@@ -1,0 +1,6 @@
+--- wrangler.jsonc
+/        500 render failed: TypeError: The "contextifiedObject" argument must be an vm.Context. Received an instance of Window
+/inline  500 render failed: TypeError: The "contextifiedObject" argument must be an vm.Context. Received an instance of Window
+--- wrangler.alias.jsonc
+/        200 <p data-wcs="textContent: message">rendered</p>
+/inline  500 render failed: Error: [@wcstack/state] Failed to evaluate the inline <script> of <wcs-state>: Module not found: data:text/javascript;charset=utf-8,export%20default%20%7B%20message%3A%20%22rendered%22%20%7D%3B%0A%2F%2F1. If this page sets a Content-Security-Policy, see https://github.com/wcstack/wcstack/blob/main/docs/csp.md

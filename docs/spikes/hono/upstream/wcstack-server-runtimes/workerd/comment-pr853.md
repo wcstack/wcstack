@@ -1,0 +1,3 @@
+The cause is in happy-dom, so it is reported there too: capricorn86/happy-dom#2657. The issue proposes a fallback in `setupVMContext`: after `VM.createContext(this)`, when `VM.isContext(this)` is still false — workerd's stub returns a new object instead of making the window a context — set the same globals from the current realm, as `GlobalWindow` does. Applied to the 21.0.4 build, `new Window()` works in workerd, and in Node the window is still a VM context.
+
+If happy-dom takes it, `RenderWindow` here (the override of a protected method, with its copy of the names in `VMGlobalPropertyScript`) can be removed once the server's happy-dom range starts at that version. The refusal of inline states stays: no change in happy-dom makes a `data:` URL importable in workerd.

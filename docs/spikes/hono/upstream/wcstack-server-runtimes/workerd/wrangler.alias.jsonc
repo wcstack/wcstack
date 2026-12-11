@@ -1,0 +1,8 @@
+// wrangler.jsonc with happy-dom's `vm` swapped for workerd-vm.js
+{
+  "name": "wcstack-server-workerd-repro",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": { "vm": "./workerd-vm.js" }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "node-server-drain-repro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "repro": "node repro.mjs",
+    "builds": "node make-builds.mjs",
+    "matrix": "node matrix.mjs",
+    "diagnose": "node diagnose.mjs",
+    "browser": "node browser-check.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "playwright-core": "1.61.1"
+  }
+}

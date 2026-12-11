@@ -1,0 +1,9 @@
+{
+  "name": "wcstack-server-runtimes-repro",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@wcstack/server": "4.34.0",
+    "@wcstack/state": "4.34.0"
+  }
+}

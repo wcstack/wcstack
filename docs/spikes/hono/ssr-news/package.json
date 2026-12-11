@@ -1,0 +1,29 @@
+{
+  "name": "wcstack-hono-ssr-news",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node server.ts",
+    "start:prod": "node server.ts --prod",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "@hono/bun": "1.0.1",
+    "@hono/deno": "1.0.3",
+    "@hono/node-server": "^2.1.11",
+    "@wcstack/fetch": "4.34.0",
+    "@wcstack/router": "4.34.0",
+    "@wcstack/server": "4.34.0",
+    "@wcstack/state": "4.34.0",
+    "hono": "5.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

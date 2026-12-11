@@ -1,0 +1,8 @@
+// happy-dom 21.0.4 as installed next door (../wcstack-server-runtimes/node_modules), its own imports resolving from there.
+{
+  "name": "happy-dom-workerd-repro",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": { "happy-dom": "../wcstack-server-runtimes/node_modules/happy-dom/lib/index.js" }
+}

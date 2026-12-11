@@ -1,0 +1,12 @@
+// wrangler.jsonc (no vm alias) with @wcstack/server from the build of wcstack/wcstack#853, the fix for #852.
+// The build is another checkout's. The alias names a worktree of that pull request's branch, called
+// wcstack-server-workerd, in the folder that holds this checkout's own folder (<dir>/wcstack-hono/wcstack here,
+// <dir>/wcstack-server-workerd there): write where yours is, and `npm run build` in its packages/server first.
+// CONFIGS=wrangler.pr.jsonc node run.mjs
+{
+  "name": "wcstack-server-workerd-repro",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": { "@wcstack/server": "../../../../../../../../wcstack-server-workerd/packages/server/dist/index.esm.js" }
+}

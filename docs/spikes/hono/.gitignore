@@ -1,0 +1,16 @@
+# What is installed or written by a run, in any folder of this spike. Nothing of it is committed.
+node_modules/
+
+# in an app's e2e/: the wcstack spec as run.mjs rewrote it, and Playwright's output
+.generated/
+test-results/
+
+# wrangler dev: its state and its bundles
+.wrangler/
+# ssr-news on workerd: what server.workers.ts hands to wrangler (modules, assets, the log of a start that failed)
+.workers/
+
+# runtimes/matrix.mjs: a log per run
+.matrix/
+# runtimes/workers-probe/run.mjs with SERVER=<another build>: the config it writes names that build by its full path
+.generated.*.jsonc

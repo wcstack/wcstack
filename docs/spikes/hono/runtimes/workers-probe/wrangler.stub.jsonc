@@ -1,0 +1,13 @@
+// The probe with workerd's own node:vm (a stub). wrangler.jsonc swaps it for vm-shim.js.
+{
+  "name": "wcstack-workers-probe",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // mod/*.js are uploaded as modules of their own, for the <wcs-state src> imports to find
+  "find_additional_modules": true,
+  "rules": [{ "type": "ESModule", "globs": ["mod/*.js"], "fallthrough": false }],
+  "alias": {
+    "probe-server": "../../ssr-news/node_modules/@wcstack/server/dist/index.esm.js"
+  }
+}

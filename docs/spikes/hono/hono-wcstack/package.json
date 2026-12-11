@@ -1,0 +1,7 @@
+{
+  "name": "hono-wcstack",
+  "private": true,
+  "type": "module",
+  "description": "wcstack's server rendering inside a Hono app (research; imported by path, no dependencies of its own)",
+  "exports": "./index.ts"
+}

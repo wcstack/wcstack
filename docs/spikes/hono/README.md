@@ -1,0 +1,93 @@
+# Hono v5 への移植 — 継ぎ目アプリ 3 つを Node・Bun・Deno・workerd で（2026-12-08 〜 12-12）
+
+wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/ssr-news/)、[`examples/shift-desk`](../../../examples/shift-desk/)、[`examples/family-ledger`](../../../examples/family-ledger/) — のサーバーを [Hono](https://hono.dev/) v5 で書き直し、Node・Bun・Deno と workerd（Cloudflare Workers の実行環境）で動かした記録。ページ（HTML と state）は原本のコピーで、1 バイトも変えていない。変えたのはサーバーだけなので、wcstack 本体の e2e spec（[`e2e/tests/`](../../../e2e/tests/)）を、起動するサーバーだけ差し替えてそのまま当てられる。それが「原本と同じに動く」ことの確認になっている。
+
+- **知りたかったこと**: `@wcstack/server` の描画、`<wcs-sse>`、`<wcs-ws>`、`<wcs-upload>` は、`node:http` で書いた原本のサーバーの外 — Hono と、Node 以外のランタイム — でもそのまま動くか。動かないなら、どこが Node を前提にしているか。
+- **位置づけ**: 研究の記録。パッケージではなく、npm にも出していない。`docs/` の下なので CI は走らない（`ci.yml` も `e2e.yml` もここを選ばない）— 確かめるには下の「動かす」を手元で走らせる。main に入れるかどうかは決めていない（2026-12-12、`research/hono` ブランチ）。
+- **状態**（2026-12-12）: 3 つとも動く。落ちる e2e は、Bun の family-ledger の 1 件だけ（下の表の注）。途中で見つけた不具合は、wcstack と Hono と happy-dom に報告した（「外に出したもの」）。
+
+## 結果
+
+通った e2e の件数（本体 spec + このフォルダの独自 spec）。Hono 5.0.1、`@hono/node-server` 2.1.11、`@hono/bun` 1.0.1、`@hono/deno` 1.0.3、wcstack 4.34.0。Windows 11、Node 22.19、Bun 1.4.5、Deno 2.9.6、wrangler 4.172.0、Playwright 1.61.1 の Chromium。
+
+| | Node | Bun | Deno | workerd |
+|---|---|---|---|---|
+| [ssr-news](ssr-news/README.md) — 既定・`LOOPBACK=1`・`CSP=1` のどれでも | 15 | 15 | 15 | 15 |
+| [shift-desk](shift-desk/README.md) | 18 | 18 | 18 | — |
+| [family-ledger](family-ledger/README.md) | 26 | 23、ほかに 1 件が落ちる | 24 | — |
+
+- **Bun の family-ledger で落ちる 1 件**は、本体 spec の「サーバーが再起動しても、ライブの更新はひとりでに戻り…」。切られたストリームについて Chromium がコンソールに出す行が、Bun では `ERR_CONNECTION_RESET` になり、spec が許す 2 つに入らない。ページの動きは同じで、判定は変えていない（[family-ledger](family-ledger/README.md) の「Bun と Deno」）。
+- family-ledger の Bun と Deno の件数が Node より 2 件少ないのは、独自 spec の最後の 2 件が `@hono/node-server` の動作の記録で、Node の Hono 版でだけ走るから。
+- shift-desk の本体 spec の 1 件（「チケットを 100 回開いても DOM ノードは増えず…」）は、機械が混むと落ちることがある。原本のサーバーに向けても同じで、Hono にもランタイムにも関係がない（[shift-desk](shift-desk/README.md) の「本体 spec の 1 件は負荷に弱い」）。
+
+## フォルダ
+
+| フォルダ | 中身 |
+|---|---|
+| [ssr-news/](ssr-news/README.md) | `@wcstack/server` の `renderToString()` を Hono の中で呼ぶ。キャッシュ、CSP と SRI、描画中の API 要求をソケット無しで答える形。workerd でも動かした |
+| [shift-desk/](shift-desk/README.md) | `<wcs-sse>` と `streamSSE()`、`<wcs-ws>` と各ランタイムの `upgradeWebSocket()` |
+| [family-ledger/](family-ledger/README.md) | `<wcs-upload>` と `parseBody()`・`bodyLimit()`、`<wcs-sse auto-reconnect>` と `streamSSE()` |
+| [hono-wcstack/](hono-wcstack/README.md) | ssr-news から切り出した、Hono と `@wcstack/server` をつなぐ部分。ほかのアプリから相対パスで読める形 |
+| [runtimes/](runtimes/README.md) | Bun・Deno・wrangler をこのフォルダにだけ入れる `package.json`、`RUNTIME=` でサーバーを切り替える [command.mjs](runtimes/command.mjs)、全部の組み合わせを走らせる [matrix.mjs](runtimes/matrix.mjs)、`@wcstack/server` が workerd に求めるものを調べた [workers-probe/](runtimes/workers-probe/README.md) |
+| [upstream/](upstream/) | 外に報告した 3 件の、最小の再現と本文の控え |
+
+アプリごとの README に、原本との対応、原本と違う挙動、ランタイムごとの違い、テストの中身がある。
+
+## 分かったこと
+
+くわしくは各 README。ここには、移植した人が次に同じことをするときに先に知りたいことだけを並べる。
+
+- **ページは変えずに済む。** 3 つとも、原本の HTML と state をそのまま配って本体 spec が通った。wcstack の側がサーバーに求めるのは HTTP の形だけ（SSE のフレーム、WebSocket のハンドシェイク、multipart の受け口、描画した HTML）。
+- **`@wcstack/server` は Node を前提にしているところがあった。** Bun では描画ごとの state が共有され、Bun と Deno では描画中の相対 URL の `fetch` が失敗し、workerd では happy-dom の `Window` が作れなかった。移植の側で回避し（[hono-wcstack](hono-wcstack/README.md)）、本体に報告した（下の #850・#852）。
+- **Hono のアプリは `Request` を受けて `Response` を返す関数なので、描画中の API 要求をソケット無しで自分で答えられる。** HTTP で自分へ送る原本の形との速さの差は小さい（描画の中央値で 19 ms と 26 ms、ばらつきも同じくらい）。得るものは、要求が描画から来たのかネットワークから来たのかを見分けられること（[hono-wcstack](hono-wcstack/README.md) の「なぜこうなっているか」）。
+- **Bun は、何も流れない接続を 10 秒で切る。** ハートビートの間隔がそれより長い SSE は、既定のままだと切られては開き直す。`Bun.serve()` に `idleTimeout: 0` を渡す（[shift-desk](shift-desk/README.md)・[family-ledger](family-ledger/README.md) の「Bun と Deno」）。
+- **`@hono/node-server` は、本体を受け取っている途中に返した答えを届けないことがある**（`bodyLimit()` の 413、本体を読む前の 401）。family-ledger は残りを読み捨ててから答える形で避けている（下の node-server#435）。
+- **Hono 5.0.0-rc.1 から 5.0.1 で変える必要があったのは `app.onError` の形だけ**で、それを知らせたのは型検査だけだった（[ssr-news](ssr-news/README.md) の「5.0.0-rc.1 から 5.0.1 へ」）。
+
+## 外に出したもの
+
+| 件 | 何 | 状態（2026-12-12） | 再現 |
+|---|---|---|---|
+| [wcstack/wcstack#849](https://github.com/wcstack/wcstack/pull/849) | 原本 4 つ（shift-desk・family-ledger・homeroom・router-auth）のログインが、表に無い名前や継承されたキーで通る | main に入った（2026-12-12）。本体 spec に 1 件ずつ足され、Hono 版はそのまま通る | — |
+| [wcstack/wcstack#850](https://github.com/wcstack/wcstack/issues/850) → [#851](https://github.com/wcstack/wcstack/pull/851) | `@wcstack/server` が Bun と Deno で Node と違う 3 点 | 修正が main に入った（2026-12-12）。npm にはまだ出ていない（4.34.0 のまま） | [upstream/wcstack-server-runtimes](upstream/wcstack-server-runtimes/README.md) |
+| [wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852) → [#853](https://github.com/wcstack/wcstack/pull/853) | `@wcstack/server` が workerd で動かない 2 点 | PR は open | [upstream/wcstack-server-runtimes/workerd](upstream/wcstack-server-runtimes/README.md)、[runtimes/workers-probe](runtimes/workers-probe/README.md) |
+| [honojs/node-server#435](https://github.com/honojs/node-server/issues/435)（修正の PR は [#436](https://github.com/honojs/node-server/pull/436)、別の方） | アップロードの途中で返した答えが届かない | どちらも open。#436 のビルドで直ることは確かめた | [upstream/node-server-drain](upstream/node-server-drain/README.md) |
+| [capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657) | workerd で `new Window()` が失敗する | open | [upstream/happy-dom-workerd](upstream/happy-dom-workerd/README.md) |
+
+## 修正が出たら外すもの
+
+回避策は、直る版が npm に出るまで残してある。出たら外して、下の「動かす」で確かめる。
+
+| 待っているもの | 外すもの |
+|---|---|
+| #851 の入った `@wcstack/server` | [hono-wcstack](hono-wcstack/README.md) の、Bun での state の写し（`copyStateModulesOnBun`）と、相対 URL の解決 |
+| #853 の入った `@wcstack/server`（4.35 の見込み） | ssr-news の wrangler の設定 2 つにある `vm` の alias、[hono-wcstack/workerd-vm.js](hono-wcstack/workerd-vm.js)、そのビルドを確かめるための [ssr-news/wrangler.pr852.jsonc](ssr-news/wrangler.pr852.jsonc) と [upstream の wrangler.pr.jsonc](upstream/wcstack-server-runtimes/workerd/wrangler.pr.jsonc) |
+| node-server#436 の入った `@hono/node-server` | family-ledger の読み捨てのミドルウェア（`DRAIN`）。[uploads.spec.ts](family-ledger/e2e/uploads.spec.ts) の「記録」2 件も見直す |
+
+## 動かす
+
+Node 22.18 以降（`.ts` をそのまま実行する。ビルドは無い）。アプリは 1 つずつ自分の `node_modules` を持つ:
+
+```bash
+cd docs/spikes/hono/ssr-news        # shift-desk、family-ledger も同じ
+npm ci
+node server.ts                      # http://localhost:3000
+npm run typecheck
+```
+
+e2e には、ほかに次が要る:
+
+```bash
+npx playwright install chromium                    # アプリのフォルダで、最初に 1 回
+( cd ../runtimes && npm ci )                       # Bun・Deno・wrangler。RUNTIME=bun|deno|workers のときだけ
+( cd ../../../../packages/server && npm ci --omit=dev )   # ssr-news だけ。本体 spec は WCS_LOCAL=1 で、リポジトリのビルドで描画する
+( cd ../../../../examples/shift-desk && npm ci )   # shift-desk の TARGET=original だけ（原本は ws を使う）
+```
+
+```bash
+npm run test:e2e                    # このアプリを Node で。本体 spec + 独自 spec
+RUNTIME=bun npm run test:e2e        # Bun で。deno、workers（ssr-news だけ）も同じ
+node ../runtimes/matrix.mjs         # 3 つのアプリ × ランタイム × 設定の 18 通りを順に（5 分ほど）
+```
+
+同じアプリの e2e を同時に 2 つ走らせない（ポートと `e2e/.generated` がぶつかる）。アプリごとの切り替えと、原本のサーバーに独自 spec を当てる `TARGET=original` は、各 README の「テスト」にある。
