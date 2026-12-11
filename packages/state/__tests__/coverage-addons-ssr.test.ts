@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { bootstrapState, getBindingsReady, installFeatures, ssr } from "../src/index";
 import { installBuilder } from "../src/ssr/ssr";
+import { define, registries } from "../src/element";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const BUILDER = Symbol.for("wcstack.ssr.snapshotBuilder");
@@ -191,6 +192,20 @@ describe("サーバのスナップショット", () => {
     expect(Number(before)).toBeGreaterThan(0);
     builder().reset();
     expect(await serverRender(src, { xs: [1] })).toContain('<template id="wcs-t0"');
+  });
+
+  it("reset は <wcs-state> を定義した登録簿も忘れる（サーバーは描画ごとに登録簿を作り、reset は描画の終わりに呼ばれる）", () => {
+    const defined = new Map<string, CustomElementConstructor>();
+    const registry = {
+      get: (n: string) => defined.get(n),
+      define: (n: string, c: CustomElementConstructor) => { defined.set(n, c); },
+    } as unknown as CustomElementRegistry;
+    define(registry);
+    expect(registries()).toContain(registry);
+    builder().reset();
+    expect(registries()).not.toContain(registry);
+    // the global registry back, for the tests after this one
+    define(customElements);
   });
 
   it("別のエンジンのビルダーがあれば置き換えず、実装だけを最新にする", () => {
