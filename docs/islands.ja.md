@@ -38,7 +38,7 @@ wcstack の文書のほとんどは、ページが wcstack のものだと仮定
 
 振る舞い（メソッドと getter）は静的なファイル `site.js` に残り、データだけがページごとのものになります。値は、ページが束縛される前に木の `user.*` に入ります: 最初の描画がそれを持ち、ルートの getter と `$connectedCallback` もそれを読めます（`this["user.name"]`）。その後は普通の状態です —— 束縛は書き戻し、ルートのメソッドは書き込みます。Content-Security-Policy に足すものはなく（[csp.ja.md](./csp.ja.md)）、入れ替わるページ（htmx の `hx-boost`、Turbo Drive）では、それぞれのページの volume がそのページの値を運びます。
 
-- **JSON は、フレームワークが JSON の script のために持つ道具で書きます** —— Django の `json_script`、Jinja の `|tojson`、Rails の `json_escape`、Razor の `Json.Serialize`。データの中の `<` は `<` と書かれていなければなりません: そうでないと、値の中の `</script>` がブロックを終わらせます。JSON にコメントは書けません。
+- **JSON は、フレームワークが JSON の script のために持つ道具で書きます** —— Django の `json_script`、Jinja の `|tojson`、Rails の `json_escape`、Razor の `Json.Serialize`。データの中の `<` は `\u003c` と書かれていなければなりません: そうでないと、値の中の `</script>` がブロックを終わらせます。JSON にコメントは書けません。
 - **seed、volume、ルートの順に書きます。** volume は、始めるときに script を読みます。ページがまだ届いている間にタグが定義されるとき（`async` の script とストリームされる応答）、volume より後ろに書いた seed はまだそこに無く —— `no <script> with id "init"` で、volume は接ぎ木されません ——、volume より前に書いたルートは volume 抜きでページを束縛します: その `$connectedCallback` は `undefined` を読みます。
 - **ルートはマウントのキーを宣言しません。** 自分の `user` を持つルートの状態は volume を拒否し（`will not graft: the root state already has "user"`）、ページはルートの値を表示します。seed の代わりを埋めるものもありません: seed に無いキーは `undefined` で、空の script は `{}` です。ページが読むキーは、サーバーがすべて書きます。
 - **テンプレートが書く seed は lint から見えません。** JSON がファイルにそのまま書かれていれば、lint は `user.*` の下のパスを検査します。そこが `{{ seed|tojson }}` や `<%= … %>` なら、マウントの下は何も報告しません —— 綴りを誤った `user.nmae` が通ります。ルートのパスはこれまでどおり検査します。
