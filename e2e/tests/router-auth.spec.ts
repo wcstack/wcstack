@@ -486,4 +486,13 @@ test.describe("examples/router-auth", () => {
 
     expect(messages).toEqual([]);
   });
+
+  test("API のログインは会員名とそのパスワードの組でだけ通る: 空の本体・知らない名前・継承されたキーは 401", async () => {
+    const login = async (body: object) =>
+      (await fetch(`${BASE}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+    for (const body of [{}, { username: "carol" }, { username: "alice" }, { username: "alice", password: "wrong" }, { username: "constructor" }, { username: "toString" }, { username: "__proto__" }]) {
+      expect(await login(body), JSON.stringify(body)).toBe(401);
+    }
+    expect(await login({ username: "alice", password: "alice123" })).toBe(200);
+  });
 });

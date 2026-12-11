@@ -490,6 +490,16 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
     for (const bootstrap of bootstraps) {
       await bootstrap();
     }
+    // ここでジョブを終える（Node のマクロタスクを 1 つ譲る）。V8 は `WeakRef` の deref() が返した値を、そのジョブが
+    // 終わるまで回収しない。以前の `@wcstack/state` の define()（bootstrapState）は、自分を定義したすべての
+    // CustomElementRegistry — まだ回収されていない、前の描画のもの — を deref() していた。レジストリはその描画の
+    // ウィンドウを、ウィンドウはそのページを持つ。譲らないと、描画はここから後始末の setImmediate まで 1 つのジョブで
+    // 進み、その間の GC はそれらを回収できず、次の描画の define() が、GC より先にまた deref() した — 描画を続けると、
+    // 前の描画はページごと 1 つも回収されなかった（実測: ウィンドウを閉じても、ヒープの上限 512 MB のプロセスが
+    // 1,000 行の一覧を描き続けるとメモリを使い切って落ちた）。state の define() はもう deref() しないが、ほかの
+    // bootstrap が同じことをしても守れるよう、譲る処理は残す。
+    // **ここより後で、前の描画のものを deref() しないこと**
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
     // SSR モードを html 要素に設定。snapshot builder（bootstraps の実行が
     // 登録し得る — ssr-snapshot プロトコル）が居れば orchestrated を宣言し、
@@ -584,17 +594,18 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
       // 例外でプロセスを落とした（seam app ssr-news）。グローバルを差し替えて追跡するのではなく（描画の間も
       // 同じプロセスのほかの処理が走る）、文書の中身を外して各要素に自分の後始末（disconnectedCallback:
       // 要求の中断・タイマーの停止）をさせ、その続きが happy-dom のグローバルのまま走り終えるよう、Node の
-      // マクロタスクを 1 つ譲ってから戻す。happy-dom 自身の非同期の仕事は abort() で止める
+      // マクロタスクを 1 つ譲ってから戻す。happy-dom 自身の非同期の仕事は、ウィンドウを閉じて止める（closeWindow）
       () => {
         emptyOut(documentOrNull?.body);
         emptyOut(documentOrNull?.head);
       },
       () => new Promise<void>((resolve) => setImmediate(resolve)),
-      () => window?.happyDOM.abort(),
+      // **グローバルを戻す前に**閉じる。閉じると、文書に残っている要素（body と head の外に置かれたもの）の
+      // disconnectedCallback が走り、それはまだグローバルの document や CustomEvent を読む
+      () => closeWindow(window),
       () => restoreBaseUrl?.(),
       () => restoreResolver?.(),
       () => restoreGlobals?.(),
-      () => window?.close(),
       // スナップショット提供側（state）がこのレンダリングのために貯めたモジュール大域を
       // 捨てさせる（ssr-snapshot プロトコルの任意メンバ）。構造テンプレートの台帳は
       // モジュール寿命で削除の口が無く、放っておくと 1 プロセスで描くたびに積み上がる。
@@ -677,6 +688,28 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
       }
     }
   };
+}
+
+/**
+ * 描画のウィンドウを閉じる（`happyDOM.close()`）。ウィンドウのタイマーや fetch など happy-dom 自身の非同期の
+ * 仕事を止め、文書を壊し、happy-dom がプロセスの寿命で持つ表（ウィンドウ → ブラウザの枠）から外す。
+ *
+ * - **`window.close()` ではない。** あちらはブラウザと同じく、スクリプトが開いたウィンドウ（opener のあるもの）
+ *   しか閉じず、`new Window()` で作ったものには何もしない。以前はそれを呼んでいたので、描画のたびにウィンドウが
+ *   1 つ表に残り、プロセスのメモリが描画の回数だけ増えた（実測: 最小のページで 1 回 約 250 KB、1,000 行の一覧で
+ *   約 22 MB）。
+ * - **返る Promise は待たない。** 上の仕事は呼び出しの中で同期に終わる。Promise は 1 ms のタイマーの後に解決
+ *   するが（happy-dom は「マイクロタスクが尽きた」ことをタイマーで知る）、その後に残っているのは枠からウィンドウ
+ *   への参照を切ることだけで、描画の結果にも次の描画にも関わらない。待てば、その間 `renderMutex` を握ったまま
+ *   描画 1 回ごとにタイマー 1 回分（1 ms 以上。Windows ではタイマーの刻みの都合で約 15 ms を実測）を足すことに
+ *   なる — 以前は `happyDOM.abort()` を待って、そうなっていた。
+ *
+ * 待たないので、失敗は自分で受ける（放っておくと捕まらない reject がプロセスを落とす）。
+ */
+function closeWindow(window: Window | null): void {
+  window?.happyDOM.close().catch((error) => {
+    console.error('[@wcstack/server] renderToString cleanup step failed.', error);
+  });
 }
 
 /**

@@ -445,3 +445,12 @@ test("二つのタブ: もう一方のタブが開いているチケットがキ
   await expect(page.locator("section.queue .prefs")).toContainText("no other tab");
   expect(errors).toEqual([]);
 });
+
+test("ログインは表にある利用者とそのパスワードの組でだけ通る: 空の本体・知らない名前・パスワード無し・継承されたキーは 401", async () => {
+  const login = async (body: object) =>
+    (await fetch(`${APP}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+  for (const body of [{}, { user: "mallory" }, { user: "ana" }, { user: "ana", password: "nope" }, { user: "constructor" }, { user: "__proto__" }]) {
+    expect(await login(body), JSON.stringify(body)).toBe(401);
+  }
+  expect(await login({ user: "ana", password: "pw" })).toBe(200);
+});
