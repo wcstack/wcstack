@@ -20,9 +20,42 @@ wcstack の文書のほとんどは、ページが wcstack のものだと仮定
 
 ## ルートの置き場所
 
-ページごとにルートを 1 つ、入れ替わる body の中に置き、そのページのアイランドはすべて自分のキーの下に持たせます（`booking.*`、`filter.*`）。サーバーがそのページについて知っていること —— 描いたレコード、URL の絞り込み —— は、データとして状態に渡します: `$connectedCallback` で読む `<script type="application/json" id="page-seed">`、または `json=` の volume。1 つの文書に別々のルートとして置いたアイランドはぶつかり（`[wcs/second-root]`、`#47`）、どちらが勝つかは読み込みの順で決まります。
+ページごとにルートを 1 つ、入れ替わる body の中に置き、そのページのアイランドはすべて自分のキーの下に持たせます（`booking.*`、`filter.*`）。サーバーがそのページについて知っていること —— 描いたレコード、URL の絞り込み —— は、データとして状態に渡します（[サーバーの値を渡す](#サーバーの値を渡す)）。1 つの文書に別々のルートとして置いたアイランドはぶつかり（`[wcs/second-root]`、`#47`）、どちらが勝つかは読み込みの順で決まります。
 
 サーバーのレイアウトに一度だけ書いて `src=` で読むルートは、4.20 からそのままで構いません: ページごとに新しい状態になります。4.19 までは、状態を inline で書いて factory で作り（inline のモジュールで `export default createSiteState();`）、factory のモジュールを import map に載せます —— inline の状態は `blob:` の URL から評価され、そこでは `"/js/site.js"` が解決できません。
+
+## サーバーの値を渡す
+
+サーバーはそのページの値を JSON のデータブロックに書き、volume がそれをマウントします:
+
+```html
+<script type="application/json" id="init">{"name":"Alice","roles":["admin","editor"]}</script>
+<wcs-state mount="user" state="init"></wcs-state>
+<wcs-state src="/js/site.js"></wcs-state>
+
+<p data-wcs="textContent: user.name"></p>
+```
+
+振る舞い（メソッドと getter）は静的なファイル `site.js` に残り、データだけがページごとのものになります。値は、ページが束縛される前に木の `user.*` に入ります: 最初の描画がそれを持ち、ルートの getter と `$connectedCallback` もそれを読めます（`this["user.name"]`）。その後は普通の状態です —— 束縛は書き戻し、ルートのメソッドは書き込みます。Content-Security-Policy に足すものはなく（[csp.ja.md](./csp.ja.md)）、入れ替わるページ（htmx の `hx-boost`、Turbo Drive）では、それぞれのページの volume がそのページの値を運びます。
+
+- **JSON は、フレームワークが JSON の script のために持つ道具で書きます** —— Django の `json_script`、Jinja の `|tojson`、Rails の `json_escape`、Razor の `Json.Serialize`。データの中の `<` は `<` と書かれていなければなりません: そうでないと、値の中の `</script>` がブロックを終わらせます。JSON にコメントは書けません。
+- **seed、volume、ルートの順に書きます。** volume は、始めるときに script を読みます。ページがまだ届いている間にタグが定義されるとき（`async` の script とストリームされる応答）、volume より後ろに書いた seed はまだそこに無く —— `no <script> with id "init"` で、volume は接ぎ木されません ——、volume より前に書いたルートは volume 抜きでページを束縛します: その `$connectedCallback` は `undefined` を読みます。
+- **ルートはマウントのキーを宣言しません。** 自分の `user` を持つルートの状態は volume を拒否し（`will not graft: the root state already has "user"`）、ページはルートの値を表示します。seed の代わりを埋めるものもありません: seed に無いキーは `undefined` で、空の script は `{}` です。ページが読むキーは、サーバーがすべて書きます。
+- **テンプレートが書く seed は lint から見えません。** JSON がファイルにそのまま書かれていれば、lint は `user.*` の下のパスを検査します。そこが `{{ seed|tojson }}` や `<%= … %>` なら、マウントの下は何も報告しません —— 綴りを誤った `user.nmae` が通ります。ルートのパスはこれまでどおり検査します。
+
+形をルートが持つべきとき —— 既定値のため、または lint のため —— は、キーをルートに宣言して、seed を `$connectedCallback` で読みます:
+
+```js
+export default {
+  user: { name: "", roles: [] },
+  $connectedCallback() {
+    const seed = document.getElementById("init");
+    if (seed) this.user = JSON.parse(seed.textContent);
+  },
+};
+```
+
+ページは宣言した値で束縛され、サーバーの値はその後に書き込まれます。`json=` の volume は同じデータを属性で受け取りますが、そこでは引用符がテンプレートの責任になります: Jinja の `|tojson` は、二重引用符の属性の中では安全ではありません。
 
 ## 差し込んだマークアップを渡す
 
