@@ -494,10 +494,10 @@ describe("SSR の引き取り: 行の形の検査（D2）", () => {
         r.append(table);
       },
       () => ({ items: [{ name: "a" }, { name: "b" }] }),
-      // (the same parser quirk empties the snapshot's <template> of its <tr>: put it back as a browser parses it)
+      // (the same parser quirk empties the snapshot's <template> of its <tr>, and a happy-dom without the quirk keeps it: either way, its content as a browser parses it)
       (r) => {
         const t = r.querySelector("wcs-ssr template") as HTMLTemplateElement;
-        t.content.append(Object.assign(document.createElement("tr"), { innerHTML: `<td data-wcs="textContent: .name"></td>` }));
+        t.content.replaceChildren(Object.assign(document.createElement("tr"), { innerHTML: `<td data-wcs="textContent: .name"></td>` }));
         // the parser put the rows and the region's end marker in a <tbody>, its start marker outside
         expect(r.querySelector("table > tbody")).not.toBe(null);
       },
@@ -525,7 +525,7 @@ describe("SSR の引き取り: 行の形の検査（D2）", () => {
       () => ({ none: [] as { n: number }[], on: true, items: [{ n: 1 }, { n: 2 }] }),
       (r) => {
         for (const t of Array.from(r.querySelectorAll("wcs-ssr template")) as HTMLTemplateElement[]) {
-          t.content.append(Object.assign(document.createElement("tr"), { innerHTML: rows[t.getAttribute("data-wcs")!] }));
+          t.content.replaceChildren(Object.assign(document.createElement("tr"), { innerHTML: rows[t.getAttribute("data-wcs")!] }));
         }
         // the parser's <tbody> took the `if:` region's rows and end marker, and the `for:` after it
         expect(r.querySelector("table > tbody")).not.toBe(null);
