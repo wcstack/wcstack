@@ -114,7 +114,7 @@ Node・Bun・Deno との違いは、作りの側に出た。
 
 4 ランタイム × 3 設定（既定・`LOOPBACK=1`・`CSP=1`）の 12 通りとも 3 件が通った（2026-12-13）。部品をわざと壊して、落ちることも見た: `<` を逃がさない形では 2 件目が、キャッシュの鍵に seed を入れない形では 3 件目が落ちた。
 
-壊した形で 2 件目を走らせたとき、はじめは判定ではなく時間切れで落ちた。壊れた seed で volume が失敗すると、state が要素を丸ごと `console.error` に書く。spec がサーバーの stderr をパイプにしたまま読んでいなかったので、パイプが詰まり、サーバーが答えなくなった（Windows では、パイプへの書き込みが空くまで待つ）。この spec は stderr を読み捨てる。ほかの spec（本体 spec、prod.spec、errors.spec）も stderr を読んでいないが、ふだんはサーバーが stderr にほとんど書かないので当たっていない。
+壊した形で 2 件目を走らせたとき、はじめは判定ではなく時間切れで落ちた。壊れた seed で volume が失敗すると、state が要素を丸ごと `console.error` に書く。spec がサーバーの stderr をパイプにしたまま読んでいなかったので、パイプが詰まり、サーバーが答えなくなった（Windows では、パイプへの書き込みが空くまで待つ）。そこで、このフォルダの spec はどれもサーバーの stderr を読み捨てる（seed.spec のほか、prod.spec・errors.spec と、shift-desk・family-ledger の独自の spec）。子プロセスが stderr に 2 MB 書く小さな再現では、読まないと止まり、読み捨てると 65 ms で終わった（Node 22.19、Windows 11）。Node の文書では、パイプへの書き込みが同期なのは Windows で、POSIX では非同期なので、Linux では止まらないはず（確かめていない）。本体 spec（`e2e/tests/` の、stderr をパイプで受ける 24 のうち 23）は stderr を読んでいない。ふだんはサーバーが stderr にほとんど書かないので当たっていないが、Windows で走らせると同じことが起こりうる。
 
 ## テスト
 

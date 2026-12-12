@@ -32,6 +32,8 @@ test.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT), TZ },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr is read and dropped: left unread, a full pipe stops the server (a write to a pipe waits on Windows)
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error("the server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {

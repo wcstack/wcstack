@@ -35,6 +35,8 @@ let server: ChildProcess;
 async function start([command, args]: [string, string[]], port: number, env: Record<string, string> = {}): Promise<ChildProcess> {
   const name = args.at(-1);
   const child = spawn(command, args, { env: { ...process.env, WCS_LOCAL: "1", PORT: String(port), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  // stderr is read and dropped: left unread, a full pipe stops the server (a write to a pipe waits on Windows)
+  child.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error(`${name} did not start in 30s`)), 30_000);
     child.stdout?.on("data", (chunk: Buffer) => {
