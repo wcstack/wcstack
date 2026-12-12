@@ -80,6 +80,32 @@ describe("ほかのフレームワークの習慣（docs/seam-apps.md、street-r
     expect(said("attribute-mustache").concat(said("structural-element"))).toEqual([]);
   });
 
+  it("属性は名前で読み、el.attributes は読まない: ブラウザはそれを反復すると属性ごとに Attr ノードを作り、要素が生きている間持ち続ける", async () => {
+    // (知らせるのはタグと名前ごとに 1 回: 上の試験が使っていない組にする)
+    await bound(`<em title="no. {{ id }}" lang="ja">one</em><section data-wcs="if: open" class="c">always</section>`, { id: 12, open: false });
+    const read = vi.spyOn(Element.prototype, "attributes", "get");
+    try {
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(said("attribute-mustache")).toHaveLength(1);
+      expect(said("structural-element")).toHaveLength(1);
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it("名前で読めない属性（setAttributeNS で付けた、大文字を含む名前）は黙って飛ばす: 例外を投げず、ほかの属性は見る", async () => {
+    const { root } = await bound(`<span id="s">x</span><b lang="{{ id }}">y</b>`, { id: 12 });
+    const s = root.querySelector("#s")!;
+    s.setAttributeNS(null, "fooBar", "{{ id }}");
+    // (HTML の要素の getAttribute は名前を小文字にしてから探す)
+    expect(s.getAttributeNames()).toContain("fooBar");
+    expect(s.getAttribute("fooBar")).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(said("attribute-mustache")).toEqual([
+      '[@wcstack/state] [wcs/attribute-mustache] <b lang="{{ id }}">: {{ }} is read in text only; here it stays as written. Bind it: data-wcs="attr.lang: <path>".',
+    ]);
+  });
+
   it("style: にオブジェクトを渡すと要素は style を持たない: 束縛ごとに 1 回知らせる。文字列と null は言わない", async () => {
     const { root, el } = await bound(
       `<p id="o" data-wcs="style: bar"></p><p id="s" data-wcs="style: css"></p><p id="n" data-wcs="style: none"></p><p id="w" data-wcs="style.width: width"></p>`,
