@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPageHost, type PageHost, type StateKey } from "../src/host";
-import { canFollowModuleEdits } from "../src/moduleReload";
+import { canHookModules } from "../src/modules";
 import { copySite, type Site } from "./site";
 
 let site: Site;
@@ -57,6 +57,8 @@ describe("open", () => {
     const opened = await host.open("cart/index.html");
     expect(opened.page).toBe("cart/index.html");
     expect(host.page).toBe("cart/index.html");
+    // index.html は、利用者が訪れるとおりディレクトリのアドレスで開く
+    expect(opened.location).toBe("/cart/");
     // <wcs-fetch> はホストが動かす(network.test.ts)
     expect(opened.undefinedElements).toEqual([]);
     expect(opened.missingScripts).toEqual([]);
@@ -147,7 +149,7 @@ describe("open", () => {
     expect(host.snapshot("#n")).toContain(">4</p>");
   });
 
-  it.skipIf(!canFollowModuleEdits)("state が import するモジュールを書き換えても、開き直せば反映される", async () => {
+  it.skipIf(!canHookModules)("state が import するモジュールを書き換えても、開き直せば反映される", async () => {
     mkdirSync(join(site.root, "deps/lib"), { recursive: true });
     writeFileSync(join(site.root, "deps/index.html"), `<body><wcs-state src="./state.js"></wcs-state><p id="v" data-wcs="textContent: v"></p></body>`);
     writeFileSync(join(site.root, "deps/state.js"), `import { N } from "./lib/n.js";\nexport default { v: N };`);
@@ -417,16 +419,21 @@ describe("利用者のクリック", () => {
     expect(host.read("saved")).toBe(1);
   });
 
-  it("リンクは別のページを読み込まず、動いたアドレスを location で知らせる", async () => {
-    expect(await host.fire("#other", "click")).toEqual({ defaultPrevented: false, location: "http://localhost/cart/index.html" });
-    // ページはそのまま
+  it("リンクは別のページを読み込まず、求めた先を leaves で一度だけ知らせる", async () => {
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(await host.fire("#other", "click")).toEqual({ defaultPrevented: false });
+    expect(host.takeWhereabouts()).toEqual({ leaves: "/cart/index.html" });
+    expect(host.takeWhereabouts()).toEqual({});
+    // ページはそのまま、アドレスも戻っている
     expect(host.page).toBe("todo.html");
+    expect(window.location.href).toBe("http://localhost/todo.html");
     expect(host.read("remaining")).toBe(1);
     expect(host.snapshot("#remaining")).toContain(">1</b>");
   });
 
   it("キャンセルされないフォームの送信も同じ", async () => {
-    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false, submit: { defaultPrevented: false }, location: "http://localhost/search?q=tea" });
+    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false, submit: { defaultPrevented: false } });
+    expect(host.takeWhereabouts()).toEqual({ leaves: "/search?q=tea" });
     expect(host.page).toBe("todo.html");
   });
 
@@ -437,7 +444,7 @@ describe("利用者のクリック", () => {
       <form id="signup" data-wcs="onsubmit#prevent: join"><input id="email" name="email" type="email" required><input id="nick" name="nick" pattern="[a-z]+" value="A1"><input id="code" name="code"><button id="join">Join</button></form>
       </body>`,
     );
-    await host.open("signup.html");
+    expect((await host.open("signup.html")).location).toBe("/signup.html");
     (document.querySelector("#code") as HTMLInputElement).setCustomValidity("Ask for a code first");
     expect(await host.fire("#join", "click")).toEqual({
       defaultPrevented: false,
@@ -457,7 +464,9 @@ describe("利用者のクリック", () => {
   });
 
   it("ページ内リンクはハッシュを動かす", async () => {
-    expect(await host.fire("#part", "click")).toEqual({ defaultPrevented: false, location: "http://localhost/todo.html#todos" });
+    expect(await host.fire("#part", "click")).toEqual({ defaultPrevented: false });
+    expect(host.takeWhereabouts()).toEqual({ location: "/todo.html#todos" });
+    expect(host.takeWhereabouts()).toEqual({});
   });
 
   it("開き直すと、アドレスはそのページのものに戻る", async () => {

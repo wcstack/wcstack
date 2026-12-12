@@ -4,13 +4,13 @@
 
 AI エージェントは wcstack のページを書いても、それを試すブラウザを持っていません。自分の HTML を読み直し、正しそうだと判断して渡します — バインディングのパスを打ち間違えたまま、あるいはボタンがどこにも繋がっていないままで。
 
-`@wcstack/mcp` は [MCP](https://modelcontextprotocol.io) サーバー `wcs-mcp` です。ページをヘッドレスで（[`@wcstack/testing`](../testing/README.ja.md) と同じく happy-dom 上で）動かし、エージェントに 8 つのツールを渡します。ページを開く、state を見る、書き換える、利用者のようにクリックする、ページのリクエストに答える、ページが表示している内容を読む。配線の間違いについて `@wcstack/state` が出力した内容は、答えと一緒に返ります。
+`@wcstack/mcp` は [MCP](https://modelcontextprotocol.io) サーバー `wcs-mcp` です。ページをヘッドレスで（[`@wcstack/testing`](../testing/README.ja.md) と同じく happy-dom 上で）動かし、エージェントに 9 つのツールを渡します。ページを開く、state を見る、書き換える、利用者のようにクリックする、前の画面に戻る、ページのリクエストに答える、ページが表示している内容を読む。配線の間違いについて `@wcstack/state` が出力した内容は、答えと一緒に返ります。
 
 > **研究段階のプレビューです。** このパッケージは private で、npm には公開していません。`research/mcp` ブランチにあります。チェックアウトから実行してください。
 
 ```
 agent → page_open   { "file": "index.html" }
-      ← { "page": "index.html",
+      ← { "page": "index.html", "location": "/",
           "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
                      { "key": "increment", "kind": "method", "signature": "increment()" } ],
           "undefinedElements": [], "missingScripts": [],
@@ -66,13 +66,14 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 | ツール | 引数 | 答え |
 |---|---|---|
-| `page_open` | `file` | 開いているページの代わりに HTML ファイルを開きます。`{ page, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページでは `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
+| `page_open` | `file`, `url?`, `fresh?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページでは `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
+| `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します |
 | `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき）。データ・リストと、パス getter 以外の getter には、いまの値の `type` が付き、JSON で 200 文字以内なら `value` に値そのものも付きます。例外を投げる getter には `error` が付きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
 | `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{ result: null, undefined: true }`、リクエストへの答えを待っているなら `{ pending: true }` |
 | `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く）。フォームのコントロールはいまの状態を示し、行の要素には `data-wcs-bound`（後述）が付きます |
-| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）、イベントがページのアドレスを動かしたときは `location` も返します |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）も返します。`dialog: "dismiss"` は、イベントが出した `confirm()` に「キャンセル」と答えます |
 | `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | ページが出したリクエスト（後述）に答え、ページが追随するのを待ちます。`{ answered }` |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
@@ -133,6 +134,28 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 - リクエストが待っていても、ツールは答えを返します。`$connectedCallback` がリクエストを待つページは、バインディングが済んだ状態で開きます。メソッドがリクエストを待つ `state_call` は `{ "pending": true }` と答えます。どちらもリクエストに答えると続きが動きます。そのメソッドが後で返す値は残りません。`changed` を見てください。
 - デバウンスやタイマーには、ここでも実際の時間がかかります。答えの後にしたこと — 入力が止まってから検索が出すリクエストなど — は、次の答えに載ります。
 
+### ページにはアドレスがある
+
+`<wcs-router>` は window の履歴の上で動きます。シングルページアプリは、1 つのファイルがたくさんのアドレスで表示されるものなので、`page_open` は開くアドレスを受け取ります。
+
+```
+agent → page_open { "file": "index.html", "url": "/account", "fresh": true }          // 初めての訪問で、会員のページへ
+      ← { "page": "index.html", "location": "/login?next=%2Faccount", … }            // ルートのガードが送った先
+
+agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
+      ← { "defaultPrevented": true, "changed": [ { "path": "routeName", "value": "home" }, … ], …, "location": "/" }
+
+agent → page_go   { "steps": -1 }
+      ← { …, "location": "/login?next=%2Faccount" }
+```
+
+- `url` を省略すると、`<base href>` のあるページはそこで、ないページは `--root` からのファイルのパスで開きます（`shop/index.html` なら `/shop/`）。`<base href>` はページ自身のディレクトリともみなします。`/` で配信する前提で書かれたアプリが `shop/` にあれば、その `/state.js` は `shop/` の中から見つかります。そこにないファイルは `--root` の下を探します。
+- アドレスが前と変わったとき、答えに `location` が付きます。何かが別のページを求めたとき — リンク、どのハンドラもキャンセルしなかったフォーム、`location.href = …` — は `leaves` が付きます。ブラウザならそこへ移りますが、ここではページもアドレスもそのままで、別のページは `page_open` で開きます。
+- `localStorage` と `sessionStorage` の中身は、再読み込みと同じく、次の `page_open` にも残ります。`fresh: true` は先に空にします。
+- `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
+- `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した `dom_fire` に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
+- ページの `<title>` も見られます: `dom_snapshot { "selector": "title" }`。
+
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
 
 ### 答え
@@ -140,23 +163,26 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 どのツールも、1 つの JSON オブジェクトをテキストと `structuredContent` の両方で返します。
 
 - 失敗は `{ "error": "…" }` と `isError` です。メッセージは次に何をすればよいかを伝えます: `The state has no "cuont". Its keys: count, items, …`
-- `changed` は、前の答えの後に state で変わったものの一覧で、何も変わっていなければ `[]` です。先に、書き込まれた各パス — ここからの書き込み、バインディング、ページのコード、その間に動いたタイマーによるもの — を行の `indexes` つきで並べます。続けて、値が前と違うトップレベルのキーのうち、書き込まれたパスがまだ言っていないものを `"written": false` を付けて並べます。書き込まれた値を読む getter や、ページがその場で書き換えたリストです（後者には、どのバインディングも、それを読む getter も追随しないので、新しい配列が要ります）。パス getter `items.*.subtotal` は行ごとに値があるので比べません。読んでください。それぞれ、JSON で 200 文字以内なら `value`、そうでなければ `type` が付きます（例外を投げる getter には `error`）。`changed` が空の click は、何も書いていません。そこにハンドラがないか、動いたハンドラが state を変えなかったかです。1 つの答えに載るのは 50 件までで、残りの数は `changedMore` が伝えます。
+- `changed` は、前の答えの後に state で変わったものの一覧で、何も変わっていなければ `[]` です。先に、書き込まれた各パス — ここからの書き込み、バインディング、ページのコード、その間に動いたタイマーによるもの — を行の `indexes` つきで並べます。続けて、値が前と違うトップレベルのキーのうち、書き込まれたパスがまだ言っていないものを `"written": false` を付けて並べます。書き込まれた値を読む getter や、ページがその場で書き換えたリストです（後者には、どのバインディングも、それを読む getter も追随しないので、新しい配列が要ります）。パス getter `items.*.subtotal` は行ごとに値があるので比べません。読んでください。それぞれ、JSON で 200 文字以内なら `value`、そうでなければ `type` が付きます（例外を投げる getter には `error`）。`changed` が空の click は、何も書いていません。そこにハンドラがないか、動いたハンドラが state を変えなかったかです。値はいまの値です。書いてから元に戻されたパス（ルーターの `navigateUrl` など）は、最初と同じ値で載ります。1 つの答えに載るのは 50 件までで、残りの数は `changedMore` が伝えます。
 
   ```json
   "changed": [ { "path": "todos.*.done", "indexes": [1], "value": true }, { "path": "remaining", "value": 1, "written": false } ]
   ```
 - `requests` は、答えを待っているページのリクエストを古い順に並べ、続けて、前の答えの後にページが取りやめたものを並べます。各要素は `{ id, method, url }` で、あれば `headers`、`body`（最初の 2,000 文字）、`aborted` も付きます。どの答えにもあり、待っているものがなければ `[]` です。載るのは 50 件までで、残りの数は `requestsMore` が伝えます。
 - `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
+- `location` と `leaves` は、ページが移った先、求めた先です（上記）。そのときだけ付きます。
 - 100,000 文字を超える答えは、もっと絞るよう伝えるメッセージで断ります — より深いパスか、セレクタを指定してください。
 - JSON で運べない値は、落とさずに名前を付けます: `"NaN"`、`"12n"`、`"[function]"`、`{ "[Map]": [...] }`、`{ "[Set]": [...] }`、`"[circular]"`、DOM ノードはそのタグ（`"[div]"`）。
 
 ## 動くもの、動かないもの
 
-- **動くのは `@wcstack/state`、`fetch`、`debounce`、`timer` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのカスタム要素 — `<wcs-router>`、`<wcs-storage>`、ページ独自のもの — は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
-- **ページのスクリプトは動きません** — `<head>` の CDN ワンライナーも、マークアップの横に書いたインラインの `<script>` も。そのため上の 4 つは、ページが読み込んでいてもいなくても動きます。`fetch`、`debounce`、`timer` のうち、ページが要素を使っているのにパッケージの名前がどこにもないものは、ブラウザでは何もしないので、`missingScripts` に列挙します（`@wcstack/state` の名前もないページ、つまりバンドラのページは判断しません）。state 自身のスクリプトは動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
-- **インラインの state は相対パスのモジュールを `import` できません**（Node はそれを `data:` URL から評価し、`data:` URL には基準がありません）。そのような state は別ファイルに置いてください。
+- **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのカスタム要素 — `<wcs-ws>`、ページ独自のもの — は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
+- **ページのスクリプトは動きません** — `<head>` の CDN ワンライナーも、マークアップの横に書いたインラインの `<script>` も。そのため上のパッケージは、ページが読み込んでいてもいなくても動きます。ページが要素を使っているのにパッケージの名前がどこにもないものは、ブラウザでは何もしないので、`missingScripts` に列挙します（`@wcstack/state` の名前もないページ、つまりバンドラのページは判断しません）。state 自身のスクリプトは動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
+- **モジュールはブラウザと同じ規則で見つけます**: `"./lib.js"` はそのファイルの隣、`"/lib.js"` とサイト自身の URL はページのルートの下、名前はページの import map から。CDN の `@wcstack/…` は手元のパッケージを使います。それ以外のネットワーク上のモジュールは失敗し、エラーがその URL を示します。インラインの state やガードは、ブラウザと同じく、相対パスのモジュールを `import` できません。これには Node 22.15 以降が必要です。それより古い Node で見つかるのは、別ファイルの state からの相対パスだけです。
 - **編集したらページを開き直してください。** state ファイルは `page_open` のたびに読み直され、それが import するモジュールも読み直されます — Node 22.15 以降の場合。それより古い Node では import されたモジュールは最初のコピーのままなので、編集後はサーバーを再起動してください。
-- **サーバーは開いたページにとどまります。** リンクや、どのハンドラもキャンセルしなかったフォームは別のページを求めます。そのときページのアドレスだけが動き、`dom_fire` がそれを `location` として返し、何も読み込まれません — 別のページは `page_open` で開きます。`target="_blank"` のリンクやフォームは何もしません。
+- **Navigation API はありません。** そのためルーターは、それがないブラウザと同じように動きます。`<wcs-link>`、`navigateUrl`、戻る・進むはページの中で移りますが、ふつうの `<a href="/items/3">` はページの読み込み（`leaves`）になります。Navigation API のあるブラウザでは、ルーターが引き受けます。
+- **`target="_blank"` のリンクやフォームは何もしません。**
+- **ページのコードが始めたものは、別のページを開いても続きます** — インターバルや、`window` のリスナー。window はすべてのページで 1 つです。まっさらにするには、サーバーを再起動してください。
 - **Shadow root はスナップショットに含まれません**。属性に反映されないプロパティのうち、含まれるのはフォームのコントロールの `value`、`checked`、`selected` だけです（`indeterminate` などは含まれません）。それ以外は state を読んでください。
 - **happy-dom はブラウザではありません。** レイアウト、実際のイベントのタイミング、後からの `customElements.define` は再現されません — [`@wcstack/testing`](../testing/README.ja.md) が挙げている死角と同じです。それらに依存する部分には、実ブラウザのテストを残してください。
 
@@ -184,7 +210,7 @@ serveStdio(() => createMcpServer(host));                    // すべての接�
 
 | エクスポート | 説明 |
 |---|---|
-| `createPageHost(options?)` | MCP なしのページ: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `tree` / `takeRequests` / `respond` / `takeChanges` / `takeConsole` / `onChange` / `close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
+| `createPageHost(options?)` | MCP なしのページ: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `tree` / `takeRequests` / `respond` / `takeChanges` / `takeWhereabouts` / `takeConsole` / `onChange` / `close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
 | `createMcpServer(host)` | 上のツールとリソースを持つ `McpServer`（`@modelcontextprotocol/server`） |
 | `run(argv, io)` | `wcs-mcp` が実行するもの。`{ host, close() }` で解決するか、実行するものがないとき（`--help`、引数の間違い）は終了コードで解決します |
 

@@ -61,9 +61,9 @@ describe("サーバーの自己紹介", () => {
     expect(client.getInstructions()).toContain("Start with page_open");
   });
 
-  it("8 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
+  it("9 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["page_open", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond"]);
+    expect(tools.map((t) => t.name)).toEqual(["page_open", "page_go", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond"]);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
     expect(readOnly).toEqual(["state_describe", "state_read", "dom_snapshot"]);
     const write = tools.find((t) => t.name === "state_write")!;
@@ -249,7 +249,7 @@ describe("DOM のツール", () => {
     expect((await call("dom_fire", { selector: "#new", type: "submit" })).payload).toEqual({ defaultPrevented: true });
     // 送信ボタンの click: click 自身はキャンセルされず、それが起こした submit はキャンセルされた
     expect((await call("dom_fire", { selector: "#add", type: "click" })).payload).toEqual({ defaultPrevented: false, submit: { defaultPrevented: true } });
-    expect((await call("dom_fire", { selector: "#other", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "http://localhost/cart/index.html" });
+    expect((await call("dom_fire", { selector: "#other", type: "click" })).payload).toEqual({ defaultPrevented: false, leaves: "/cart/index.html" });
     const disabled = await call("dom_fire", { selector: "#save", type: "click" });
     expect(disabled.isError).toBe(true);
     expect(disabled.payload.error).toMatch(/"#save" is disabled/);
@@ -414,5 +414,38 @@ describe("network_respond と requests", () => {
     expect(requests).toHaveLength(MAX_REQUESTS);
     expect(requests[0].url).toBe("/api/0");
     expect(requestsMore).toBe(3);
+  });
+});
+
+describe("ページのアドレスとダイアログ", () => {
+  beforeAll(() => {
+    writeFileSync(join(site.root, "route.html"), `<html><head><base href="/app/"></head><body><wcs-state><script type="module">export default {
+      n: 1, go(event) { history.pushState(null, "", "/app/two"); }, drop() { if (confirm("Drop it?")) this.n = 0; } };</script></wcs-state>
+      <button id="go" data-wcs="onclick: go"></button><button id="drop" data-wcs="onclick: drop"></button><a id="out" href="/elsewhere">out</a></body></html>`);
+  });
+
+  it("page_open は location を返し、url で選べる。動いたときだけ答えに location が付く", async () => {
+    expect((await call("page_open", { file: "route.html" })).payload.location).toBe("/app/");
+    expect((await call("page_open", { file: "route.html", url: "/app/one", fresh: true })).payload.location).toBe("/app/one");
+    expect((await call("state_read", { path: "n" })).payload).toEqual({ value: 1 });
+    expect((await call("dom_fire", { selector: "#go", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "/app/two" });
+    expect((await call("state_read", { path: "n" })).payload).toEqual({ value: 1 });
+    const bad = await call("page_open", { file: "route.html", url: "https://example.com/" });
+    expect(bad.payload.error).toMatch(/"url" must be an address of the page's own site/);
+  });
+
+  it("page_go で戻り、戻る先がなければ error", async () => {
+    expect((await call("page_go", { steps: -1 })).payload).toEqual({ location: "/app/one" });
+    const { payload, isError } = await call("page_go", { steps: -1 });
+    expect(isError).toBe(true);
+    expect(payload.error).toContain("0 back and 1 forward");
+  });
+
+  it("別のページを求めたら leaves、ダイアログは dialog で答えて console に出る", async () => {
+    expect((await call("dom_fire", { selector: "#out", type: "click" })).payload).toEqual({ defaultPrevented: false, leaves: "/elsewhere" });
+    const { changed, printed } = await call("dom_fire", { selector: "#drop", type: "click", dialog: "dismiss" });
+    expect(changed).toEqual([]);
+    expect(printed).toEqual([{ level: "info", text: `confirm("Drop it?") → Cancel` }]);
+    expect((await call("dom_fire", { selector: "#drop", type: "click" })).changed).toEqual([{ path: "n", value: 0 }]);
   });
 });
