@@ -21,7 +21,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
 import { fire as dispatch, installDom, mount, settle, type MountedApp, type StateHandle } from "@wcstack/testing";
-import { tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
+import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { toJsonable, typeOf } from "./json.js";
 import { followModuleEdits } from "./moduleReload.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
@@ -75,13 +75,34 @@ export interface FireInit {
 }
 
 export interface FireResult {
-  /** A handler called `preventDefault()` (the event is cancelable). */
+  /** A handler called `preventDefault()` on the event fired (it is cancelable). */
   readonly defaultPrevented: boolean;
+  /**
+   * The click submitted a form, and this is that submit's answer: whether a handler cancelled it
+   * (`onsubmit#prevent`). `defaultPrevented` is the click's own.
+   */
+  readonly submit?: { readonly defaultPrevented: boolean };
+  /**
+   * The click asked a form to submit, and these of its controls refused — a required one left
+   * empty, a value of the wrong type, … Nothing was submitted, as in a browser, which would point
+   * the user at the first one.
+   */
+  readonly invalid?: readonly InvalidControl[];
   /**
    * The page's address after the event, when the event changed it: a link, or a form no handler
    * cancelled, asked for another page — which the host does not load — or the page's code moved it.
    */
   readonly location?: string;
+}
+
+/** A form control that refused a submit. */
+export interface InvalidControl {
+  /** The control, as its start tag. */
+  readonly element: string;
+  /** The checks it fails, by their `ValidityState` names: `"valueMissing"`, `"typeMismatch"`, … */
+  readonly validity: readonly string[];
+  /** The message the page gave it (`setCustomValidity()`), when it did. */
+  readonly message?: string;
 }
 
 export interface PageHostOptions {
@@ -115,14 +136,16 @@ export interface PageHost {
   /**
    * The rendered markup: the elements a selector matches, or — without one — the page's body
    * (its `<wcs-state>` and `<script>` elements left out, at any depth). A form control shows what it
-   * holds now (`value`, `checked`, `selected`), and an element a binding renders where the markup no
-   * longer says so carries `data-wcs-bound` (`BOUND`); everything else is the DOM's own serialization.
+   * holds now (`value`, `checked`, `selected`), an element a binding renders where the markup no
+   * longer says so carries `data-wcs-bound` (`BOUND`), and the comment a `for:` leaves names its list
+   * (`<!--wcs-for: todos-->`); everything else is the DOM's own serialization.
    */
   snapshot(selector?: string): string;
   /**
    * Dispatches an event on the first element the selector matches, and waits for the page to follow.
    * A `click` is a user's click: it ticks a checkbox, picks a radio button, submits the form of a
-   * submit button, reaches the control of a label. Any other event only runs its handlers.
+   * submit button (`FireResult.submit`, or `FireResult.invalid` when its controls refuse), reaches
+   * the control of a label. Any other event only runs its handlers.
    */
   fire(selector: string, type: string, init?: FireInit): Promise<FireResult>;
   /** The state's data and getters by top-level key (no methods, no path getters). */
@@ -164,6 +187,12 @@ const BOUND = "data-wcs-bound";
 
 /** How long a value `describe()` shows beside its key may be, in characters of JSON. */
 const SHOWN_VALUE_CHARS = 200;
+
+/** The checks of a form control's `ValidityState`, by name. */
+const VALIDITY = [
+  "valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort",
+  "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError",
+] as const;
 
 const HOOK = "__WCSTACK_DEVTOOLS_HOOK__";
 
@@ -235,6 +264,13 @@ function keysOf(handle: StateHandle, withValues = false): StateKey[] {
       }));
 }
 
+/** A control that refused a submit, and why. (happy-dom's own message is the same for every check.) */
+function invalidControl(el: Element): InvalidControl {
+  const { validity, validationMessage } = el as HTMLInputElement;
+  const failed = VALIDITY.filter((name) => validity[name]);
+  return { element: showNode(el), validity: failed, ...(validity.customError ? { message: validationMessage } : {}) };
+}
+
 /** What the ledger's event says of a binding — `null` for one the host cannot place (no node, or no path). */
 function boundOf(event: HookEvent): Bound | null {
   const { node, propName, statePathName } = event.binding ?? {};
@@ -257,6 +293,8 @@ interface Display {
   readonly attributes: Map<Element, Map<string, string | null>>;
   /** A text area's text: what it holds now. */
   readonly texts: Map<Element, string>;
+  /** The comment a `for:` leaves where its template was, and the list it renders: `todos`, `groups.*.items [0]`. */
+  readonly lists: Map<Node, string>;
   /** Elements written out here because something under them is: each one's tags around what its children show. */
   readonly above: Set<Element>;
   /** Leave the page's code (`NOT_SHOWN`) out. */
@@ -293,13 +331,22 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
     }
   }
   // An element's own data-wcs says what its bindings are; a row's element has none left, and a
-  // `{{ }}` text leaves nothing — on the element around it.
+  // `{{ }}` text leaves nothing — on the element around it. A `for:` leaves a bare comment; it takes
+  // no filter, so its path is all it said. (An `if:` does too, but the ledger leaves out its
+  // filters — `if: shown|not` would read `if: shown` — so its comment stays as it is.)
   const shows = new Map<Element, string[]>();
+  const lists = new Map<Node, string>();
   for (const { node, prop, path, indexes } of bindings) {
+    if (!body.contains(node)) continue;
+    const where = `${path}${indexes.length > 0 ? ` [${indexes.join(",")}]` : ""}`;
+    if (node.nodeType === 8) {
+      if (prop === "for") lists.set(node, where);
+      continue;
+    }
     const text = node.nodeType === 3;
-    const el = text ? node.parentElement : node.nodeType === 1 ? (node as Element) : null;
-    if (el === null || !body.contains(el) || (!text && el.hasAttribute("data-wcs"))) continue;
-    const line = `${text ? "text" : prop}: ${path}${indexes.length > 0 ? ` [${indexes.join(",")}]` : ""}`;
+    const el = text ? node.parentElement : (node as Element);
+    if (el === null || (!text && el.hasAttribute("data-wcs"))) continue;
+    const line = `${text ? "text" : prop}: ${where}`;
     const lines = shows.get(el) ?? [];
     if (!lines.includes(line)) shows.set(el, [...lines, line]);
   }
@@ -310,13 +357,16 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
     for (let el = from; el !== null && !above.has(el); el = el.parentElement) above.add(el);
   };
   for (const el of [...attributes.keys(), ...texts.keys()]) climb(el.parentElement);
+  for (const comment of lists.keys()) climb(comment.parentElement);
   if (hide) for (const el of body.querySelectorAll(NOT_SHOWN)) climb(el.parentElement);
-  return { attributes, texts, above, hide, holder: document.createElement("div") };
+  return { attributes, texts, lists, above, hide, holder: document.createElement("div") };
 }
 
 /** A node's markup as `display` says. No element is copied, so no constructor runs. */
 function write(node: Node, shown: Display): string {
   if (node.nodeType !== 1) {
+    const list = shown.lists.get(node);
+    if (list !== undefined) return `<!--${(node as Comment).data}: ${list}-->`;
     // a text or a comment beside what is written here: escaped as the DOM does it
     shown.holder.replaceChildren(node.cloneNode(false));
     return shown.holder.innerHTML;
@@ -590,8 +640,9 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       const mounted = opened();
       const body = mounted.container;
       if (selector === undefined) {
+        // the body's markup, text beside the elements too (a `{{ }}` straight in the body)
         const shown = display(body, bindings.values(), true);
-        return [...body.children].map((el) => write(el, shown)).filter((html) => html !== "").join("\n");
+        return [...body.childNodes].map((node) => write(node, shown)).join("").trim();
       }
       let found: Element[];
       try {
@@ -618,6 +669,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         if (init.checked !== undefined) (target as unknown as { checked: boolean }).checked = init.checked;
         const before = window.location.href;
         let defaultPrevented: boolean;
+        let submitted: Event | null = null;
+        const refused: Element[] = [];
         if (type === "click" && init.detail === undefined) {
           // A user's click. happy-dom acts on a MouseEvent as a browser does (a checkbox is ticked and
           // fires `input` and `change`, a submit button submits its form, a label reaches its
@@ -626,17 +679,35 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
             // (happy-dom drops the event, as a browser does: no handler would run, and nothing would say so)
             throw new Error(`"${selector}" is disabled: a click does nothing on it.`);
           }
+          // What the click makes of a form, in the same turn: its submit — whose cancelling the click's
+          // own defaultPrevented does not show — or, first, the controls that refuse one ("invalid").
+          const heard = (event: Event): void => {
+            if (event.type === "submit") submitted = event;
+            else if (!refused.includes(event.target as Element)) refused.push(event.target as Element);
+          };
+          mounted.root.addEventListener("submit", heard, true);
+          mounted.root.addEventListener("invalid", heard, true);
           const { MouseEvent } = window as unknown as { MouseEvent: new (type: string, init: EventInit) => Event };
           const event = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
-          target.dispatchEvent(event);
+          try {
+            target.dispatchEvent(event);
+          } finally {
+            mounted.root.removeEventListener("submit", heard, true);
+            mounted.root.removeEventListener("invalid", heard, true);
+          }
           ({ defaultPrevented } = event);
         } else {
           defaultPrevented = !dispatch(target, type, { cancelable: true, ...(init.detail === undefined ? {} : { detail: init.detail }) });
         }
         await settle();
-        // A link, or a form nothing cancelled, asks for another page. The window of a host does not
-        // load one — happy-dom moves its address and leaves the page in place — so say where it went.
-        return window.location.href === before ? { defaultPrevented } : { defaultPrevented, location: window.location.href };
+        return {
+          defaultPrevented,
+          ...(submitted === null ? {} : { submit: { defaultPrevented: (submitted as Event).defaultPrevented } }),
+          ...(refused.length === 0 ? {} : { invalid: refused.map(invalidControl) }),
+          // A link, or a form nothing cancelled, asks for another page. The window of a host does not
+          // load one — happy-dom moves its address and leaves the page in place — so say where it went.
+          ...(window.location.href === before ? {} : { location: window.location.href }),
+        };
       });
     },
 

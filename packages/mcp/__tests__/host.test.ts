@@ -379,8 +379,9 @@ describe("利用者のクリック", () => {
 
   it("送信ボタンの click は、そのフォームを送信する", async () => {
     await host.fire("#draft", "input", { value: "second" });
-    // フォームのハンドラが submit をキャンセルするので、アドレスは動かない
-    expect(await host.fire("#add", "click")).toEqual({ defaultPrevented: false });
+    // フォームのハンドラが submit をキャンセルしたことが submit に出て、アドレスは動かない
+    // (defaultPrevented は click 自身のもの)
+    expect(await host.fire("#add", "click")).toEqual({ defaultPrevented: false, submit: { defaultPrevented: true } });
     expect(host.read("todos.*.title", [1])).toBe("second");
     expect(host.read("draft")).toBe("");
     expect(host.snapshot("#todos li").split("\n")).toHaveLength(2);
@@ -423,8 +424,34 @@ describe("利用者のクリック", () => {
   });
 
   it("キャンセルされないフォームの送信も同じ", async () => {
-    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false, location: "http://localhost/search?q=tea" });
+    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false, submit: { defaultPrevented: false }, location: "http://localhost/search?q=tea" });
     expect(host.page).toBe("todo.html");
+  });
+
+  it("入力チェックに通らないフォームは送信されず、断ったコントロールとその理由が invalid に出る", async () => {
+    writeFileSync(
+      join(site.root, "signup.html"),
+      `<body><wcs-state><script type="module">export default { joined: 0, join() { this.joined++; } };</script></wcs-state>
+      <form id="signup" data-wcs="onsubmit#prevent: join"><input id="email" name="email" type="email" required><input id="nick" name="nick" pattern="[a-z]+" value="A1"><input id="code" name="code"><button id="join">Join</button></form>
+      </body>`,
+    );
+    await host.open("signup.html");
+    (document.querySelector("#code") as HTMLInputElement).setCustomValidity("Ask for a code first");
+    expect(await host.fire("#join", "click")).toEqual({
+      defaultPrevented: false,
+      invalid: [
+        { element: `<input id="email" name="email" type="email" required>`, validity: ["valueMissing"] },
+        { element: `<input id="nick" name="nick" pattern="[a-z]+" value="A1">`, validity: ["patternMismatch"] },
+        { element: `<input id="code" name="code">`, validity: ["customError"], message: "Ask for a code first" },
+      ],
+    });
+    expect(host.read("joined")).toBe(0);
+    // 直せば送信され、ハンドラに届く
+    (document.querySelector("#code") as HTMLInputElement).setCustomValidity("");
+    await host.fire("#email", "input", { value: "ann@example.com" });
+    await host.fire("#nick", "input", { value: "ann" });
+    expect(await host.fire("#join", "click")).toEqual({ defaultPrevented: false, submit: { defaultPrevented: true } });
+    expect(host.read("joined")).toBe(1);
   });
 
   it("ページ内リンクはハッシュを動かす", async () => {
@@ -466,7 +493,7 @@ describe("新しいウィンドウを開くリンクとフォーム", () => {
 
   it("click しても、そのアドレスを取りに行かない", async () => {
     expect(await host.fire("#ext", "click")).toEqual({ defaultPrevented: false });
-    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false });
+    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false, submit: { defaultPrevented: false } });
     // 取りに行くなら、ここまでに届いている（設定がなければ GET /from-link が来る）
     await delay(300);
     expect(requests).toEqual([]);
@@ -504,7 +531,7 @@ describe("snapshot", () => {
     expect(html).toContain(`<section id="data"><p>after the seed</p></section>`);
     expect(html).toContain(">first</span>");
     // DOM 自身の直列化から、その 2 種類の要素を抜き、スナップショットが足すもの
-    // (state がチェックしたラジオボタン、行の要素が表示するもの)を足したものに等しい
+    // (state がチェックしたラジオボタン、行の要素が表示するもの、for が残したコメントのリスト)を足したものに等しい
     const main = document.querySelector("main")!;
     let expected = main.outerHTML;
     for (const el of main.querySelectorAll("wcs-state, script")) expected = expected.replace(el.outerHTML, "");
@@ -513,7 +540,8 @@ describe("snapshot", () => {
       .replace(
         document.querySelector("#todos li")!.outerHTML,
         `<li data-wcs-bound="class.done: todos.*.done [0]"><label><input type="checkbox" data-wcs-bound="checked: todos.*.done [0]"><span data-wcs-bound="textContent: todos.*.title [0]">first</span></label></li>`,
-      );
+      )
+      .replace("<!--wcs-for-->", "<!--wcs-for: todos-->");
     expect(html).toBe(expected);
     await host.open("cart/index.html");
   });
@@ -576,6 +604,7 @@ describe("スナップショットの data-wcs-bound", () => {
 <ul id="g"><template data-wcs="for: groups"><li>{{ .name }}: <template data-wcs="for: .items"><i data-wcs="title: .t">{{ .t }}</i></template></li></template></ul>
 <template data-wcs="if: shown"><p id="if" data-wcs="class.on: shown">{{ shown }}</p></template>
 <p id="mixed" data-wcs="class.on: shown">{{ shown }}</p>
+Shown: {{ shown }}
 </body>`,
     );
   });
@@ -602,17 +631,26 @@ describe("スナップショットの data-wcs-bound", () => {
     // 別のページを開いた後でも、新しいページのバインディングが届く
     await host.open("cart/index.html");
     await host.open("rows.html");
+    // for が残したコメントは、描画するリストを言う(入れ子なら行番号つき)。if のコメントはそのまま
+    // body に直接書いた文字も出る
     expect(host.snapshot().split("\n")).toEqual([
-      `<ul id="g"><li data-wcs-bound="text: groups.*.name [0]">a: <i title="x" data-wcs-bound="title: groups.*.items.*.t [0,0]; text: groups.*.items.*.t [0,0]">x</i><i title="y" data-wcs-bound="title: groups.*.items.*.t [0,1]; text: groups.*.items.*.t [0,1]">y</i><!--wcs-for--></li><li data-wcs-bound="text: groups.*.name [1]">b: <!--wcs-for--></li><!--wcs-for--></ul>`,
-      `<p id="if" class="on" data-wcs-bound="class.on: shown; text: shown">true</p>`,
+      `<ul id="g"><li data-wcs-bound="text: groups.*.name [0]">a: <i title="x" data-wcs-bound="title: groups.*.items.*.t [0,0]; text: groups.*.items.*.t [0,0]">x</i><i title="y" data-wcs-bound="title: groups.*.items.*.t [0,1]; text: groups.*.items.*.t [0,1]">y</i><!--wcs-for: groups.*.items [0]--></li><li data-wcs-bound="text: groups.*.name [1]">b: <!--wcs-for: groups.*.items [1]--></li><!--wcs-for: groups--></ul>`,
+      `<p id="if" class="on" data-wcs-bound="class.on: shown; text: shown">true</p><!--wcs-if-->`,
       `<p id="mixed" data-wcs="class.on: shown" class="on" data-wcs-bound="text: shown">true</p>`,
+      "Shown: true",
     ]);
     await host.write("groups.*.items", [{ t: "z" }], [1]);
     expect(host.snapshot("#g li:nth-child(2)")).toBe(
-      `<li data-wcs-bound="text: groups.*.name [1]">b: <i title="z" data-wcs-bound="title: groups.*.items.*.t [1,0]; text: groups.*.items.*.t [1,0]">z</i><!--wcs-for--></li>`,
+      `<li data-wcs-bound="text: groups.*.name [1]">b: <i title="z" data-wcs-bound="title: groups.*.items.*.t [1,0]; text: groups.*.items.*.t [1,0]">z</i><!--wcs-for: groups.*.items [1]--></li>`,
     );
     await host.write("shown", false);
     expect(host.snapshot()).not.toContain(`id="if"`);
+  });
+
+  it("空のリストでも、for が残したコメントがリストを言う", async () => {
+    await host.open("todo.html");
+    await host.write("todos", []);
+    expect(host.snapshot("#todos")).toBe(`<ul id="todos">\n    <!--wcs-for: todos-->\n  </ul>`);
   });
 
   it("台帳の知らない形の報告は無視する", async () => {

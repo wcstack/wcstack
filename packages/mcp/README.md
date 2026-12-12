@@ -71,18 +71,32 @@ It needs Node 20 or later, and speaks MCP over stdio under both protocol revisio
 | `state_write` | `path`, `value`, `indexes?` | Assigns as the page's code would, waits for the page to follow, and answers `{ value }` read back |
 | `state_call` | `method`, `args?` | Calls a method with positional arguments, waits for it (an async one too) and for the page. `{ result }`, or `{ result: null, undefined: true }` when it returned nothing |
 | `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out, wherever they are in it). Form controls show what they hold now, and the elements of rows carry `data-wcs-bound` (below) |
-| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }`, with `location` when the event moved the page's address |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }`; for a click that submitted a form, `submit` or `invalid` (below); `location` when the event moved the page's address |
 
 A path is a key or a dot path under one. `*` stands for a list row, and `indexes` gives one row index per `*`: `state_read { "path": "items.*.name", "indexes": [1] }` reads the second row's name.
 
 `state_call` and `dom_fire` reach the same method two ways. `state_call` calls it; `dom_fire` clicks the button that is bound to it, so it also checks the HTML's wiring.
 
-A `click` is a user's click: it ticks a checkbox (which then fires `input` and `change`), picks a radio button, submits the form of a submit button, and reaches the control of a label. A disabled control refuses it, with an error. Every other event only runs its handlers — typing is an `input` with `value`, and a `submit` fired on a form runs the form's handler without a button. `defaultPrevented` tells whether a handler cancelled the event.
+A `click` is a user's click: it ticks a checkbox (which then fires `input` and `change`), picks a radio button, submits the form of a submit button, and reaches the control of a label. A disabled control refuses it, with an error. Every other event only runs its handlers — typing is an `input` with `value`, and a `submit` fired on a form runs the form's handler without a button. `defaultPrevented` tells whether a handler cancelled the event fired.
+
+A click on a submit button answers for the submit it caused, which its own `defaultPrevented` does not:
+
+```
+agent → dom_fire { "selector": "#add", "type": "click" }
+      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "console": [] }       // onsubmit#prevent ran
+
+agent → dom_fire { "selector": "#join", "type": "click" }
+      ← { "defaultPrevented": false,
+          "invalid": [ { "element": "<input id=\"email\" type=\"email\" required>", "validity": ["valueMissing"] } ],
+          "console": [] }                                                                       // nothing was submitted
+```
+
+`invalid` lists the controls that refused the submit — a required one left empty, a value of the wrong type or pattern — with the `ValidityState` checks each fails, and `message` when the page set one (`setCustomValidity()`). A browser would point the user at the first and submit nothing; so does the host.
 
 A snapshot is the markup with two things the markup alone would not say:
 
 - **What a form control holds now.** A value typed or set by a binding is written as `value`, a box ticked as `checked`, an option picked as `selected` — and an attribute the control no longer agrees with is left out. A text area shows its text.
-- **What the elements of a row show.** The rows a `for:` renders keep no `data-wcs`, and a `{{ }}` text leaves none. Such an element carries `data-wcs-bound`, from the binding ledger the engine keeps for DevTools: the property, the state path, and the row index of each `*` — `state_read`'s `path` and `indexes`.
+- **What the elements of a row show.** The rows a `for:` renders keep no `data-wcs`, and a `{{ }}` text leaves none. Such an element carries `data-wcs-bound`, from the binding ledger the engine keeps for DevTools: the property, the state path, and the row index of each `*` — `state_read`'s `path` and `indexes`. The comment a `for:` leaves where its template was names the list, so an empty list is found too: `<!--wcs-for: todos-->`, `<!--wcs-for: groups.*.items [0]-->`.
 
 A row of [`examples/state-testing-todo`](../../examples/state-testing-todo/index.html) once its box is ticked, broken into lines here:
 
@@ -93,7 +107,7 @@ A row of [`examples/state-testing-todo`](../../examples/state-testing-todo/index
 </label></li>
 ```
 
-Both are written into the answer only: the page's DOM keeps its attributes, so a selector matches neither. Event handlers are not in the ledger, so `data-wcs-bound` does not list them. An element with a `data-wcs` of its own gets only what that leaves out (a `{{ }}` text inside it).
+Both are written into the answer only: the page's DOM keeps its attributes, so a selector matches neither. Event handlers are not in the ledger, so `data-wcs-bound` does not list them. An element with a `data-wcs` of its own gets only what that leaves out (a `{{ }}` text inside it). An `if:` leaves a bare `<!--wcs-if-->`: the ledger carries no filters, and `if: shown|not` would read as `if: shown`.
 
 One resource, `wcs-state://root`, is the open page and its state as JSON (`{ page, state }`). The server announces an update at every drain of the page and whenever another page is opened.
 

@@ -173,7 +173,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Read the rendered HTML",
       description:
-        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes). data-wcs-bound is in this answer only, not on the page, so no selector matches it; it does not list event handlers.',
+        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->.',
       inputSchema: fromJsonSchema<{ selector?: string }>({ type: "object", properties: { selector: SELECTOR } }),
       annotations: { readOnlyHint: true },
     },
@@ -185,7 +185,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Fire a DOM event",
       description:
-        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". The answer: "defaultPrevented" (a handler cancelled the event), and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
+        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted; and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
       inputSchema: fromJsonSchema<{ selector: string; type: string } & FireInit>({
         type: "object",
         properties: {

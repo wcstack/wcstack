@@ -12,7 +12,7 @@ import { format, inspect } from "node:util";
 export const MAX_MESSAGE_CHARS = 2000;
 
 /** An element as its start tag (`<p id="typo" data-wcs="textContent: titel">`), another node by its kind. */
-function showNode(node: { nodeType: number; nodeName?: string; localName?: string; attributes?: Iterable<{ name: string; value: string }>; data?: string }): string {
+export function showNode(node: { nodeType: number; nodeName?: string; localName?: string; attributes?: Iterable<{ name: string; value: string }>; data?: string }): string {
   if (node.nodeType === 1) {
     const attributes = [...(node.attributes ?? [])].map((a) => (a.value === "" ? ` ${a.name}` : ` ${a.name}="${a.value}"`));
     return `<${node.localName}${attributes.join("")}>`.slice(0, 300);

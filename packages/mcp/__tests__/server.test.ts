@@ -231,6 +231,8 @@ describe("DOM のツール", () => {
     expect((await call("dom_fire", { selector: "#agreed", type: "click" })).payload).toEqual({ defaultPrevented: false });
     expect((await call("state_read", { path: "agreed" })).payload).toEqual({ value: true });
     expect((await call("dom_fire", { selector: "#new", type: "submit" })).payload).toEqual({ defaultPrevented: true });
+    // 送信ボタンの click: click 自身はキャンセルされず、それが起こした submit はキャンセルされた
+    expect((await call("dom_fire", { selector: "#add", type: "click" })).payload).toEqual({ defaultPrevented: false, submit: { defaultPrevented: true } });
     expect((await call("dom_fire", { selector: "#other", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "http://localhost/cart/index.html" });
     const disabled = await call("dom_fire", { selector: "#save", type: "click" });
     expect(disabled.isError).toBe(true);

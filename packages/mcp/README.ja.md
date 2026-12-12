@@ -71,18 +71,32 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
 | `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{ result: null, undefined: true }` |
 | `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く）。フォームのコントロールはいまの状態を示し、行の要素には `data-wcs-bound`（後述）が付きます |
-| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。イベントがページのアドレスを動かしたときは `location` も返します |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）、イベントがページのアドレスを動かしたときは `location` も返します |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
 
 `state_call` と `dom_fire` は、同じメソッドに 2 通りの道で届きます。`state_call` は直接呼び、`dom_fire` はそのメソッドにバインドされたボタンをクリックするので、HTML の配線も確かめられます。
 
-`click` は利用者のクリックです。チェックボックスにチェックを入れ（そのあと `input` と `change` が起きます）、ラジオボタンを選び、送信ボタンならそのフォームを送信し、ラベルならその先のコントロールに届きます。無効（disabled）のコントロールはクリックを受け付けず、エラーになります。それ以外のイベントはハンドラを動かすだけです — 文字の入力は `value` つきの `input`、フォームに直接起こした `submit` はボタンなしでフォームのハンドラを動かします。`defaultPrevented` は、ハンドラがイベントをキャンセルしたかどうかです。
+`click` は利用者のクリックです。チェックボックスにチェックを入れ（そのあと `input` と `change` が起きます）、ラジオボタンを選び、送信ボタンならそのフォームを送信し、ラベルならその先のコントロールに届きます。無効（disabled）のコントロールはクリックを受け付けず、エラーになります。それ以外のイベントはハンドラを動かすだけです — 文字の入力は `value` つきの `input`、フォームに直接起こした `submit` はボタンなしでフォームのハンドラを動かします。`defaultPrevented` は、ハンドラが起こしたイベントをキャンセルしたかどうかです。
+
+送信ボタンの click は、それが起こした送信についても答えます。click 自身の `defaultPrevented` では、それは分かりません。
+
+```
+agent → dom_fire { "selector": "#add", "type": "click" }
+      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "console": [] }       // onsubmit#prevent が動いた
+
+agent → dom_fire { "selector": "#join", "type": "click" }
+      ← { "defaultPrevented": false,
+          "invalid": [ { "element": "<input id=\"email\" type=\"email\" required>", "validity": ["valueMissing"] } ],
+          "console": [] }                                                                       // 何も送信されていない
+```
+
+`invalid` は送信を断ったコントロールの一覧です — 空のままの必須項目、型やパターンに合わない値。それぞれが通らない `ValidityState` のチェックと、ページがメッセージを設定していれば（`setCustomValidity()`）`message` が付きます。ブラウザは最初の 1 つを利用者に示して何も送信しません。ホストも送信しません。
 
 スナップショットは、マークアップだけでは分からない 2 つのことを書き足したマークアップです。
 
 - **フォームのコントロールがいま持っているもの。** 入力された値やバインディングが入れた値は `value`、付いたチェックは `checked`、選ばれた option は `selected` として書き、コントロールの状態と合わなくなった属性は書きません。テキストエリアは中身の文字として書きます。
-- **行の要素が表示しているもの。** `for:` が描画した行には `data-wcs` が残らず、`{{ }}` の文字は何も残しません。そうした要素には、エンジンが DevTools 用に保つバインディング台帳から `data-wcs-bound` を付けます。プロパティ、state のパス、各 `*` の行番号 — `state_read` の `path` と `indexes` です。
+- **行の要素が表示しているもの。** `for:` が描画した行には `data-wcs` が残らず、`{{ }}` の文字は何も残しません。そうした要素には、エンジンが DevTools 用に保つバインディング台帳から `data-wcs-bound` を付けます。プロパティ、state のパス、各 `*` の行番号 — `state_read` の `path` と `indexes` です。`for:` がテンプレートの位置に残すコメントには、描画するリストを書くので、空のリストも見つかります: `<!--wcs-for: todos-->`、`<!--wcs-for: groups.*.items [0]-->`。
 
 [`examples/state-testing-todo`](../../examples/state-testing-todo/index.html) の行の、チェックを付けた後の姿です（ここでは改行しています）。
 
@@ -93,7 +107,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 </label></li>
 ```
 
-どちらも答えの中にだけ書くもので、ページの DOM の属性は変わりません。そのためセレクタはどちらにも一致しません。イベントハンドラは台帳に載らないので、`data-wcs-bound` には出ません。自分の `data-wcs` を持つ要素には、それに書かれていないもの（中の `{{ }}` の文字）だけを付けます。
+どちらも答えの中にだけ書くもので、ページの DOM の属性は変わりません。そのためセレクタはどちらにも一致しません。イベントハンドラは台帳に載らないので、`data-wcs-bound` には出ません。自分の `data-wcs` を持つ要素には、それに書かれていないもの（中の `{{ }}` の文字）だけを付けます。`if:` が残す `<!--wcs-if-->` はそのままです。台帳はフィルターを持たないので、`if: shown|not` が `if: shown` と読めてしまうからです。
 
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
 
