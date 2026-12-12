@@ -346,7 +346,9 @@ const server = createDemoServer({
 
       if (pathname === "/api/login" && req.method === "POST") {
         const b = await readJson(req);
-        if (!b || USERS[b.user] !== b.password) return jsonResponse(res, { error: "invalid credentials" }, 401), true;
+        // a name the table itself holds: an unknown name's missing entry equals a missing password, and an
+        // inherited key such as "constructor" is not a user
+        if (!b || typeof b.user !== "string" || !Object.hasOwn(USERS, b.user) || USERS[b.user] !== b.password) return jsonResponse(res, { error: "invalid credentials" }, 401), true;
         const refreshToken = randomBytes(12).toString("hex");
         refreshTokens.set(refreshToken, { user: b.user, revoked: false });
         return jsonResponse(res, { ...issueToken(b.user), refreshToken }), true;

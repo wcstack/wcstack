@@ -108,7 +108,8 @@ createDemoServer({
     if (req.method === "POST" && pathname === "/api/login") {
       const { username, password } = await readJson(req);
       await delay(200);
-      const member = typeof username === "string" ? members[username] : undefined;
+      // a name the table itself holds: an inherited key ("constructor", "toString") has no password either
+      const member = typeof username === "string" && Object.hasOwn(members, username) ? members[username] : undefined;
       if (!member || member.password !== password) {
         jsonResponse(res, { error: "Wrong username or password" }, 401);
         return true;

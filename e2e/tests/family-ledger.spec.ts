@@ -723,3 +723,12 @@ test("CSV は見ている記録だけを絞り込みと並び順のままコピ�
     await other.close();
   }
 });
+
+test("ログインは登録されたメールアドレスとそのパスワードの組でだけ通る: 空の本体・知らないアドレス・継承されたキーは 401", async () => {
+  const login = async (body: object) =>
+    (await fetch(`${APP}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+  for (const body of [{}, { email: "nobody@example.com" }, { email: MOM }, { email: MOM, password: "nope" }, { email: "constructor" }, { email: "__proto__" }]) {
+    expect(await login(body), JSON.stringify(body)).toBe(401);
+  }
+  expect(await login({ email: MOM, password: "pass" })).toBe(200);
+});
