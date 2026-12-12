@@ -718,15 +718,19 @@ function habits(engine: Engine): void {
   for (const el of (engine.root as ParentNode).querySelectorAll("*")) {
     // (`data-wcs-ignore`: nothing in it is bound)
     if (el.localName === "template" || el.closest(`[${attr}-ignore]`) !== null) continue;
-    for (const a of el.attributes) {
+    // (by name, never `el.attributes`: walking that makes the browser create an `Attr` node for each attribute and
+    // keep it as long as the element lives — one more node per attribute of the page, left by a look. A name with
+    // an upper-case letter on an HTML element — `setAttributeNS` only, never the parser — is not found by name)
+    for (const name of el.getAttributeNames()) {
+      const value = el.getAttribute(name) ?? "";
       // (the directive, alone in the element's `data-wcs` — beside another binding the parser refuses it; elsewhere, `{{`)
-      const d = a.name === attr ? /^\s*((?:else)?if|for)\s*:/.exec(a.value)?.[1] : undefined;
-      const key = `${el.localName} ${d ?? a.name}`;
-      if ((d === undefined && (a.name === attr || !a.value.includes("{{"))) || toldHabits.has(key)) continue;
+      const d = name === attr ? /^\s*((?:else)?if|for)\s*:/.exec(value)?.[1] : undefined;
+      const key = `${el.localName} ${d ?? name}`;
+      if ((d === undefined && (name === attr || !value.includes("{{"))) || toldHabits.has(key)) continue;
       toldHabits.add(key);
       console.warn(d === undefined
-        ? `[@wcstack/state] [wcs/attribute-mustache] <${el.localName} ${a.name}="${a.value}">: {{ }} is read in text only; here it stays as written. Bind it: ${attr}="attr.${a.name}: <path>".`
-        : `[@wcstack/state] [wcs/structural-element] <${el.localName} ${attr}="${a.value}">: "${d}:" works on a <template> only; here it does nothing. Wrap the element in <template ${attr}="${d}: …">.`);
+        ? `[@wcstack/state] [wcs/attribute-mustache] <${el.localName} ${name}="${value}">: {{ }} is read in text only; here it stays as written. Bind it: ${attr}="attr.${name}: <path>".`
+        : `[@wcstack/state] [wcs/structural-element] <${el.localName} ${attr}="${value}">: "${d}:" works on a <template> only; here it does nothing. Wrap the element in <template ${attr}="${d}: …">.`);
     }
   }
 }
