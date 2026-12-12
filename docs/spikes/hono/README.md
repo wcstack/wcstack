@@ -4,7 +4,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 
 - **知りたかったこと**: `@wcstack/server` の描画、`<wcs-sse>`、`<wcs-ws>`、`<wcs-upload>` は、`node:http` で書いた原本のサーバーの外 — Hono と、Node 以外のランタイム — でもそのまま動くか。動かないなら、どこが Node を前提にしているか。
 - **位置づけ**: 研究の記録。パッケージではなく、npm にも出していない。`docs/` の下なので CI は走らない（`ci.yml` も `e2e.yml` もここを選ばない）— 確かめるには下の「動かす」を手元で走らせる。main に入れるかどうかは決めていない（2026-12-12、`research/hono` ブランチ）。
-- **状態**（2026-12-12）: 3 つとも動く。落ちる e2e は、Bun の family-ledger の 1 件だけ（下の表の注）。途中で見つけた不具合は、wcstack と Hono と happy-dom に報告した（「外に出したもの」）。
+- **状態**（2026-12-13）: 3 つとも動く。落ちる e2e は、Bun の family-ledger の 1 件と、shift-desk の本体 spec に main で足された 1 件（4.34.0 の state の不具合を見る。4.35 で通る）だけ（下の表の注）。途中で見つけた不具合は、wcstack と Hono と happy-dom に報告した（「外に出したもの」）。
 
 ## 結果
 
@@ -13,13 +13,13 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | | Node | Bun | Deno | workerd |
 |---|---|---|---|---|
 | [ssr-news](ssr-news/README.md) — 既定・`LOOPBACK=1`・`CSP=1` のどれでも | 18 | 18 | 18 | 18 |
-| [shift-desk](shift-desk/README.md) | 18 | 18 | 18 | — |
+| [shift-desk](shift-desk/README.md) | 18、ほかに 1 件が落ちる | 18、ほかに 1 件が落ちる | 18、ほかに 1 件が落ちる | — |
 | [family-ledger](family-ledger/README.md) | 26 | 23、ほかに 1 件が落ちる | 24 | — |
 
 - ssr-news の 18 件は、本体 spec 13 件と独自の 5 件。独自のうち 3 件は、2026-12-13 に足した seed の確かめ（[ssr-news](ssr-news/README.md) の「seed の確かめ用ページ」）。
 - **Bun の family-ledger で落ちる 1 件**は、本体 spec の「サーバーが再起動しても、ライブの更新はひとりでに戻り…」。切られたストリームについて Chromium がコンソールに出す行が、Bun では `ERR_CONNECTION_RESET` になり、spec が許す 2 つに入らない。ページの動きは同じで、判定は変えていない（[family-ledger](family-ledger/README.md) の「Bun と Deno」）。
 - family-ledger の Bun と Deno の件数が Node より 2 件少ないのは、独自 spec の最後の 2 件が `@hono/node-server` の動作の記録で、Node の Hono 版でだけ走るから。
-- shift-desk の本体 spec の 1 件（「チケットを 100 回開いても DOM ノードは増えず…」）は、機械が混むと落ちることがある。原本のサーバーに向けても同じで、Hono にもランタイムにも関係がない（[shift-desk](shift-desk/README.md) の「本体 spec の 1 件は負荷に弱い」）。
+- **shift-desk で落ちる 1 件**は、本体 spec に main で足された「ページの準備から 5 秒後の点検は DOM ノードを残さない」（[wcstack/wcstack#868](https://github.com/wcstack/wcstack/pull/868)）。`@wcstack/state` 4.30.0〜4.34.0 の診断は、準備の 5 秒後の点検で属性ごとに Attr ノードを作って残す。コミットされている 4.34.0 の dist では、3 つのランタイムとも +224 で落ちる。main の src からビルドした state では通るので、4.35 で通る。前から「機械が混むと落ちる」と書いていた「チケットを 100 回開いても DOM ノードは増えず…」の原因もこれだった（[shift-desk](shift-desk/README.md) の「本体 spec の 2 件と、4.34.0 の Attr ノード」）。
 
 ## フォルダ
 
@@ -65,6 +65,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | #851 の入った `@wcstack/server` | [hono-wcstack](hono-wcstack/README.md) の、Bun での state の写し（`copyStateModulesOnBun`）と、相対 URL の解決 |
 | #853 の入った `@wcstack/server`（4.35 の見込み） | ssr-news の wrangler の設定 2 つにある `vm` の alias、[hono-wcstack/workerd-vm.js](hono-wcstack/workerd-vm.js)、そのビルドを確かめるための [ssr-news/wrangler.pr852.jsonc](ssr-news/wrangler.pr852.jsonc) と [upstream の wrangler.pr.jsonc](upstream/wcstack-server-runtimes/workerd/wrangler.pr.jsonc) |
 | node-server#436 の入った `@hono/node-server` | family-ledger の読み捨てのミドルウェア（`DRAIN`）。[uploads.spec.ts](family-ledger/e2e/uploads.spec.ts) の「記録」2 件も見直す |
+| #868 の入った `@wcstack/state`（4.35 の見込み） | 外すものは無い。shift-desk の本体 spec で落ちている 1 件が通るはず |
 
 上の 2 行（#851、#853）は、リリースの前に、外した形を確かめてある（2026-12-12）。main（`f10f3c4f0`）の src から `packages/state`・`router`・`server` をビルドし、それで描く本体 spec（13 件）を ssr-news の 12 通り（4 ランタイム × 3 設定）で走らせた:
 
