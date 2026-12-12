@@ -57,10 +57,20 @@ export interface OpenedPage {
 export interface FireInit {
   /** Assigned to the element's `value` before the event (an `input` / `change` a user's typing makes). */
   readonly value?: unknown;
-  /** Assigned to the element's `checked` before the event. */
+  /** Assigned to the element's `checked` before the event. A `click` ticks a checkbox by itself. */
   readonly checked?: boolean;
-  /** Makes the event a `CustomEvent` with this `detail`. */
+  /** Makes the event a `CustomEvent` with this `detail` — a `click` too, which then does nothing by itself. */
   readonly detail?: unknown;
+}
+
+export interface FireResult {
+  /** A handler called `preventDefault()` (the event is cancelable). */
+  readonly defaultPrevented: boolean;
+  /**
+   * The page's address after the event, when the event changed it: a link, or a form no handler
+   * cancelled, asked for another page — which the host does not load — or the page's code moved it.
+   */
+  readonly location?: string;
 }
 
 export interface PageHostOptions {
@@ -93,11 +103,15 @@ export interface PageHost {
   call(method: string, args?: readonly unknown[]): Promise<unknown>;
   /**
    * The rendered markup: the elements a selector matches, or — without one — the page's body
-   * (its `<wcs-state>` and `<script>` elements left out).
+   * (its `<wcs-state>` and `<script>` elements left out, at any depth).
    */
   snapshot(selector?: string): string;
-  /** Dispatches an event on the first element the selector matches, and waits for the page to follow. */
-  fire(selector: string, type: string, init?: FireInit): Promise<{ defaultPrevented: boolean }>;
+  /**
+   * Dispatches an event on the first element the selector matches, and waits for the page to follow.
+   * A `click` is a user's click: it ticks a checkbox, picks a radio button, submits the form of a
+   * submit button, reaches the control of a label. Any other event only runs its handlers.
+   */
+  fire(selector: string, type: string, init?: FireInit): Promise<FireResult>;
   /** The state's data and getters by top-level key (no methods, no path getters). */
   tree(): Record<string, unknown>;
   /** What the page printed since the last call. */
@@ -119,8 +133,8 @@ const HOST_OPTIONS: OptionSpec = {
 /** Where the page lives, as far as its own URLs go: `<root>/app/index.html` is `http://localhost/app/index.html`. */
 const ORIGIN = "http://localhost";
 
-/** Top-level elements `snapshot()` leaves out: they are the page's code, not what it shows. */
-const NOT_SHOWN = new Set(["wcs-state", "script"]);
+/** Elements `snapshot()` leaves out of the body: they are the page's code, not what it shows. */
+const NOT_SHOWN = "wcs-state, script";
 
 const HOOK = "__WCSTACK_DEVTOOLS_HOOK__";
 
@@ -171,6 +185,28 @@ function undefinedElements(root: ParentNode, names = new Set<string>()): Set<str
   return names;
 }
 
+/**
+ * A node's markup without the page's code (`NOT_SHOWN`), at any depth. Only an element that holds
+ * some is written out here — its own tags around what its children show; everything else is the
+ * DOM's own serialization.
+ */
+function shown(node: Node): string {
+  if (node.nodeType !== 1) {
+    // a text or a comment beside the code: serialized as the DOM does it, in a holder of its own
+    const holder = document.createElement("div");
+    holder.append(node.cloneNode(false));
+    return holder.innerHTML;
+  }
+  const el = node as Element;
+  if (el.matches(NOT_SHOWN)) return "";
+  if (el.querySelector(NOT_SHOWN) === null) return el.outerHTML;
+  // The element's tags, from a copy without its children. No constructor runs for the copy: the one
+  // element this host defines is <wcs-state>, which never gets here.
+  const tags = (el.cloneNode(false) as Element).outerHTML;
+  const end = tags.lastIndexOf("</");
+  return `${tags.slice(0, end)}${[...el.childNodes].map(shown).join("")}${tags.slice(end)}`;
+}
+
 function withTimeout<T>(work: Promise<T>, ms: number, page: string): Promise<T> {
   return new Promise<T>((done, fail) => {
     // Node's own timer: one of the window's would be among the work `mount()` waits for
@@ -208,6 +244,12 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     hostOpen = false;
     throw error;
   }
+  // The host stays on the page it opened. A click on a link that opens a window (target="_blank"),
+  // or a form with one, would have happy-dom request the address and load it as another page.
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void; settings: { navigation: { disableChildPageNavigation: boolean } } };
+  };
+  happyDOM.settings.navigation.disableChildPageNavigation = true;
 
   let app: MountedApp | null = null;
   let page: string | null = null;
@@ -334,7 +376,6 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         page = null;
         const name = relative(root, absolute).split(sep).join("/");
         // the page's own address, so that what it names relatively (`<wcs-state src="./state.js">`) is found beside it
-        const { happyDOM } = window as unknown as { happyDOM: { setURL(url: string): void } };
         happyDOM.setURL(`${ORIGIN}/${name.split("/").map(encodeURIComponent).join("/")}`);
         let mounted: MountedApp;
         try {
@@ -397,7 +438,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     snapshot(selector) {
       const mounted = opened();
       if (selector === undefined) {
-        return [...mounted.container.children].filter((el) => !NOT_SHOWN.has(el.localName)).map((el) => el.outerHTML).join("\n");
+        return [...mounted.container.children].map(shown).filter((html) => html !== "").join("\n");
       }
       let found: Element[];
       try {
@@ -421,9 +462,27 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         if (target === null) throw new Error(`No element on the page matches "${selector}".`);
         if (init.value !== undefined) (target as unknown as { value: unknown }).value = init.value;
         if (init.checked !== undefined) (target as unknown as { checked: boolean }).checked = init.checked;
-        const allowed = dispatch(target, type, init.detail === undefined ? {} : { detail: init.detail });
+        const before = window.location.href;
+        let defaultPrevented: boolean;
+        if (type === "click" && init.detail === undefined) {
+          // A user's click. happy-dom acts on a MouseEvent as a browser does (a checkbox is ticked and
+          // fires `input` and `change`, a submit button submits its form, a label reaches its
+          // control), and on a plain Event not at all.
+          if ((target as { disabled?: unknown }).disabled === true) {
+            // (happy-dom drops the event, as a browser does: no handler would run, and nothing would say so)
+            throw new Error(`"${selector}" is disabled: a click does nothing on it.`);
+          }
+          const { MouseEvent } = window as unknown as { MouseEvent: new (type: string, init: EventInit) => Event };
+          const event = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
+          target.dispatchEvent(event);
+          ({ defaultPrevented } = event);
+        } else {
+          defaultPrevented = !dispatch(target, type, { cancelable: true, ...(init.detail === undefined ? {} : { detail: init.detail }) });
+        }
         await settle();
-        return { defaultPrevented: !allowed };
+        // A link, or a form nothing cancelled, asks for another page. The window of a host does not
+        // load one — happy-dom moves its address and leaves the page in place — so say where it went.
+        return window.location.href === before ? { defaultPrevented } : { defaultPrevented, location: window.location.href };
       });
     },
 

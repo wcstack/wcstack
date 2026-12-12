@@ -1,5 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createPageHost, type PageHost, type StateKey } from "../src/host";
 import { canFollowModuleEdits } from "../src/moduleReload";
 import { copySite, type Site } from "./site";
@@ -299,13 +302,142 @@ describe("DOM イベントを起こす", () => {
       detail = (event as CustomEvent).detail;
       event.preventDefault();
     });
-    expect(await host.fire("#inc", "custom", { detail: { n: 1 } })).toEqual({ defaultPrevented: false });
+    // ハンドラが preventDefault したことが答えに出る
+    expect(await host.fire("#inc", "custom", { detail: { n: 1 } })).toEqual({ defaultPrevented: true });
     expect(detail).toEqual({ n: 1 });
   });
 
   it("一致する要素がない、またはセレクタが不正なら断る", async () => {
     await expect(host.fire("#missing", "click")).rejects.toThrow(/No element on the page matches "#missing"/);
     await expect(host.fire("p[", "click")).rejects.toThrow(/"p\[" is not a selector this host can run/);
+  });
+});
+
+describe("利用者のクリック", () => {
+  beforeEach(async () => {
+    await host.open("todo.html");
+  });
+
+  it("チェックボックスの click はチェックを切り替え、state が追随する", async () => {
+    expect(await host.fire("#agreed", "click")).toEqual({ defaultPrevented: false });
+    expect(host.read("agreed")).toBe(true);
+    expect((document.querySelector("#agreed") as HTMLInputElement).checked).toBe(true);
+    await host.fire("#agreed", "click");
+    expect(host.read("agreed")).toBe(false);
+  });
+
+  it("for の行のチェックボックスにも届き、表示が追随する", async () => {
+    await host.fire("#todos li:nth-child(1) input", "click");
+    expect(host.read("todos.*.done", [0])).toBe(true);
+    expect(host.read("remaining")).toBe(0);
+    expect(host.snapshot("#todos li")).toContain(`<li class="done">`);
+    expect(host.snapshot("#remaining")).toContain(">0</b>");
+  });
+
+  it("ラベルの click は、その先のコントロールに届く", async () => {
+    await host.fire("#agree-text", "click");
+    expect(host.read("agreed")).toBe(true);
+  });
+
+  it("ラジオボタンの click は、それを選ぶ", async () => {
+    await host.fire("#large", "click");
+    expect(host.read("size")).toBe("l");
+  });
+
+  it("送信ボタンの click は、そのフォームを送信する", async () => {
+    await host.fire("#draft", "input", { value: "second" });
+    // フォームのハンドラが submit をキャンセルするので、アドレスは動かない
+    expect(await host.fire("#add", "click")).toEqual({ defaultPrevented: false });
+    expect(host.read("todos.*.title", [1])).toBe("second");
+    expect(host.read("draft")).toBe("");
+    expect(host.snapshot("#todos li").split("\n")).toHaveLength(2);
+  });
+
+  it("無効なコントロールへの click は断る", async () => {
+    await expect(host.fire("#save", "click")).rejects.toThrow(/"#save" is disabled: a click does nothing on it/);
+    expect(host.read("saved")).toBe(0);
+  });
+
+  it("detail つきの click は CustomEvent で、既定の動作をしない", async () => {
+    expect(await host.fire("#agreed", "click", { detail: 1 })).toEqual({ defaultPrevented: false });
+    expect(host.read("agreed")).toBe(false);
+  });
+
+  it("click 以外のイベントは、ハンドラを動かすだけ", async () => {
+    // チェックボックスに input を起こしても、チェックは切り替わらない（バインディングは input を聞く）
+    await host.fire("#agreed", "input");
+    expect(host.read("agreed")).toBe(false);
+    // checked を渡せば、その値で state に届く
+    await host.fire("#agreed", "input", { checked: true });
+    expect(host.read("agreed")).toBe(true);
+  });
+
+  it("ハンドラが preventDefault したら defaultPrevented は true", async () => {
+    await host.fire("#draft", "input", { value: "second" });
+    expect(await host.fire("#new", "submit")).toEqual({ defaultPrevented: true });
+    expect(host.read("todos.*.title", [1])).toBe("second");
+    // リンクの click も、ハンドラが止めればアドレスは動かない
+    expect(await host.fire("#kept", "click")).toEqual({ defaultPrevented: true });
+    expect(host.read("saved")).toBe(1);
+  });
+
+  it("リンクは別のページを読み込まず、動いたアドレスを location で知らせる", async () => {
+    expect(await host.fire("#other", "click")).toEqual({ defaultPrevented: false, location: "http://localhost/cart/index.html" });
+    // ページはそのまま
+    expect(host.page).toBe("todo.html");
+    expect(host.read("remaining")).toBe(1);
+    expect(host.snapshot("#remaining")).toContain(">1</b>");
+  });
+
+  it("キャンセルされないフォームの送信も同じ", async () => {
+    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false, location: "http://localhost/search?q=tea" });
+    expect(host.page).toBe("todo.html");
+  });
+
+  it("ページ内リンクはハッシュを動かす", async () => {
+    expect(await host.fire("#part", "click")).toEqual({ defaultPrevented: false, location: "http://localhost/todo.html#todos" });
+  });
+
+  it("開き直すと、アドレスはそのページのものに戻る", async () => {
+    await host.fire("#other", "click");
+    await host.open("todo.html");
+    expect(window.location.href).toBe("http://localhost/todo.html");
+  });
+});
+
+describe("新しいウィンドウを開くリンクとフォーム", () => {
+  let server: Server;
+  const requests: string[] = [];
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      response.setHeader("content-type", "text/html");
+      response.end("<p>another page</p>");
+    });
+    await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    writeFileSync(
+      join(site.root, "blank.html"),
+      `<body>
+        <a id="ext" href="${base}/from-link" target="_blank">elsewhere</a>
+        <form action="${base}/from-form" target="_blank"><input name="q" value="1"><button id="go">Go</button></form>
+      </body>`,
+    );
+    await host.open("blank.html");
+  });
+
+  afterAll(async () => {
+    await new Promise((closed) => server.close(closed));
+  });
+
+  it("click しても、そのアドレスを取りに行かない", async () => {
+    expect(await host.fire("#ext", "click")).toEqual({ defaultPrevented: false });
+    expect(await host.fire("#go", "click")).toEqual({ defaultPrevented: false });
+    // 取りに行くなら、ここまでに届いている（設定がなければ GET /from-link が来る）
+    await delay(300);
+    expect(requests).toEqual([]);
+    expect(host.page).toBe("blank.html");
   });
 });
 
@@ -322,6 +454,34 @@ describe("snapshot", () => {
     expect(html).not.toContain("<wcs-state");
     // 未定義の要素はそのまま残る
     expect(html).toContain(`<wcs-fetch id="api"`);
+  });
+
+  it("セレクタなしでは、マークアップの中にある <wcs-state> とスクリプトも含めない", async () => {
+    await host.open("todo.html");
+    const html = host.snapshot();
+    expect(html).not.toContain("<wcs-state");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("export default");
+    expect(html).not.toContain(`{"n":1}`);
+    // 残りはそのまま: 要素、その横のテキスト（エスケープも同じ）、コメント
+    expect(html.startsWith(`<main id="app">`)).toBe(true);
+    expect(html.endsWith("</main>")).toBe(true);
+    expect(html).toContain("Tom &amp; Jerry &lt;3");
+    expect(html).toContain("<!-- the state sits inside the markup -->");
+    expect(html).toContain(`<section id="data"><p>after the seed</p></section>`);
+    expect(html).toContain(">first</span>");
+    // DOM 自身の直列化から、その 2 種類の要素を抜いたものに等しい
+    const main = document.querySelector("main")!;
+    let expected = main.outerHTML;
+    for (const el of main.querySelectorAll("wcs-state, script")) expected = expected.replace(el.outerHTML, "");
+    expect(html).toBe(expected);
+    await host.open("cart/index.html");
+  });
+
+  it("セレクタつきでは、一致した要素をそのまま返す", async () => {
+    await host.open("todo.html");
+    expect(host.snapshot("#data")).toBe(`<section id="data"><script type="application/json" id="seed">{"n":1}</script><p>after the seed</p></section>`);
+    await host.open("cart/index.html");
   });
 
   it("一致する要素がない、またはセレクタが不正なら断る", () => {

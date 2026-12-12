@@ -70,12 +70,14 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
 | `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{}` |
-| `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは除く） |
-| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }` |
+| `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く） |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。イベントがページのアドレスを動かしたときは `location` も返します |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
 
 `state_call` と `dom_fire` は、同じメソッドに 2 通りの道で届きます。`state_call` は直接呼び、`dom_fire` はそのメソッドにバインドされたボタンをクリックするので、HTML の配線も確かめられます。
+
+`click` は利用者のクリックです。チェックボックスにチェックを入れ（そのあと `input` と `change` が起きます）、ラジオボタンを選び、送信ボタンならそのフォームを送信し、ラベルならその先のコントロールに届きます。無効（disabled）のコントロールはクリックを受け付けず、エラーになります。それ以外のイベントはハンドラを動かすだけです — 文字の入力は `value` つきの `input`、フォームに直接起こした `submit` はボタンなしでフォームのハンドラを動かします。`defaultPrevented` は、ハンドラがイベントをキャンセルしたかどうかです。
 
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
 
@@ -94,6 +96,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 - **ページのスクリプトは動きません** — `<head>` の CDN ワンライナーも、マークアップの横に書いたインラインの `<script>` も。state 自身のスクリプトは動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
 - **インラインの state は相対パスのモジュールを `import` できません**（Node はそれを `data:` URL から評価し、`data:` URL には基準がありません）。そのような state は別ファイルに置いてください。
 - **編集したらページを開き直してください。** state ファイルは `page_open` のたびに読み直され、それが import するモジュールも読み直されます — Node 22.15 以降の場合。それより古い Node では import されたモジュールは最初のコピーのままなので、編集後はサーバーを再起動してください。
+- **サーバーは開いたページにとどまります。** リンクや、どのハンドラもキャンセルしなかったフォームは別のページを求めます。そのときページのアドレスだけが動き、`dom_fire` がそれを `location` として返し、何も読み込まれません — 別のページは `page_open` で開きます。`target="_blank"` のリンクやフォームは何もしません。
 - **Shadow root はスナップショットに含まれません**。バインディングが設定するプロパティ（input の `value`）も含まれないので、state を読んでください。
 - **happy-dom はブラウザではありません。** レイアウト、実際のイベントのタイミング、後からの `customElements.define` は再現されません — [`@wcstack/testing`](../testing/README.ja.md) が挙げている死角と同じです。それらに依存する部分には、実ブラウザのテストを残してください。
 

@@ -70,12 +70,14 @@ It needs Node 20 or later, and speaks MCP over stdio under both protocol revisio
 | `state_read` | `path`, `indexes?` | `{ value }`; a value that is not there is `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | Assigns as the page's code would, waits for the page to follow, and answers `{ value }` read back |
 | `state_call` | `method`, `args?` | Calls a method with positional arguments, waits for it (an async one too) and for the page. `{ result }`, or `{}` when it returned nothing |
-| `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out) |
-| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }` |
+| `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out, wherever they are in it) |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }`, with `location` when the event moved the page's address |
 
 A path is a key or a dot path under one. `*` stands for a list row, and `indexes` gives one row index per `*`: `state_read { "path": "items.*.name", "indexes": [1] }` reads the second row's name.
 
 `state_call` and `dom_fire` reach the same method two ways. `state_call` calls it; `dom_fire` clicks the button that is bound to it, so it also checks the HTML's wiring.
+
+A `click` is a user's click: it ticks a checkbox (which then fires `input` and `change`), picks a radio button, submits the form of a submit button, and reaches the control of a label. A disabled control refuses it, with an error. Every other event only runs its handlers — typing is an `input` with `value`, and a `submit` fired on a form runs the form's handler without a button. `defaultPrevented` tells whether a handler cancelled the event.
 
 One resource, `wcs-state://root`, is the open page and its state as JSON (`{ page, state }`). The server announces an update at every drain of the page and whenever another page is opened.
 
@@ -94,6 +96,7 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
 - **The page's scripts do not run** — the CDN one-liners in `<head>`, or an inline `<script>` beside the markup. The state's own script does: `<wcs-state src="./state.js">`, `json=`, or an inline `<script type="module">` inside `<wcs-state>`.
 - **An inline state cannot `import` a relative module** (Node evaluates it from a `data:` URL, which has no base). Keep such a state in its own file.
 - **Open the page again after an edit.** The state file is read anew at every `page_open`, and so are the modules it imports — on Node 22.15 or later. On an older Node the imported modules stay the first copy: restart the server after editing one.
+- **The server stays on the page it opened.** A link, or a form no handler cancelled, asks for another page: the page's address moves, `dom_fire` answers with it as `location`, and nothing is loaded — `page_open` opens another page. A link or a form with `target="_blank"` does nothing.
 - **Shadow roots are not in a snapshot**, and neither is a property a binding sets (an input's `value`): read the state for it.
 - **happy-dom is not a browser.** Layout, real event timing and a late `customElements.define` are not reproduced — the blind spots [`@wcstack/testing`](../testing/README.md#blind-spots) lists. Keep a real-browser test for what depends on them.
 

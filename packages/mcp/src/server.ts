@@ -185,15 +185,15 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Fire a DOM event",
       description:
-        'Dispatches an event on the first element a selector matches, as a user\'s action would — a "click" on a button, or an "input" after setting "value" on a field — and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around.',
+        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". The answer: "defaultPrevented" (a handler cancelled the event), and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
       inputSchema: fromJsonSchema<{ selector: string; type: string } & FireInit>({
         type: "object",
         properties: {
           selector: SELECTOR,
           type: { type: "string", description: 'The event\'s type: "click", "input", "change", "submit", …' },
           value: { description: "Assigned to the element's value before the event." },
-          checked: { type: "boolean", description: "Assigned to the element's checked before the event." },
-          detail: { description: "Makes the event a CustomEvent with this detail." },
+          checked: { type: "boolean", description: 'Assigned to the element\'s checked before the event. Not for a "click", which ticks a checkbox by itself.' },
+          detail: { description: 'Makes the event a CustomEvent with this detail. A "click" with one does nothing by itself.' },
         },
         required: ["selector", "type"],
       }),

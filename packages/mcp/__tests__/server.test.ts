@@ -214,6 +214,22 @@ describe("DOM のツール", () => {
     expect((await call("dom_snapshot", { selector: "#count" })).payload).toEqual({ html: `<p id="count" data-wcs="textContent: count">1</p>` });
   });
 
+  it("dom_fire の click は利用者のクリックで、答えにキャンセルとアドレスの動きが出る", async () => {
+    await call("page_open", { file: "todo.html" });
+    expect((await call("dom_fire", { selector: "#agreed", type: "click" })).payload).toEqual({ defaultPrevented: false });
+    expect((await call("state_read", { path: "agreed" })).payload).toEqual({ value: true });
+    expect((await call("dom_fire", { selector: "#new", type: "submit" })).payload).toEqual({ defaultPrevented: true });
+    expect((await call("dom_fire", { selector: "#other", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "http://localhost/cart/index.html" });
+    const disabled = await call("dom_fire", { selector: "#save", type: "click" });
+    expect(disabled.isError).toBe(true);
+    expect(disabled.payload.error).toMatch(/"#save" is disabled/);
+    // マークアップの中の <wcs-state> とスクリプトは、body 全体のスナップショットに出ない
+    const whole = (await call("dom_snapshot")).payload.html as string;
+    expect(whole).not.toContain("<wcs-state");
+    expect(whole).not.toContain("<script");
+    await call("page_open", { file: "cart/index.html" });
+  });
+
   it("一致しないセレクタは error", async () => {
     const snapshot = await call("dom_snapshot", { selector: "#missing" });
     expect(snapshot.isError).toBe(true);

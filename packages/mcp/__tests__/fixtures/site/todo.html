@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Todo</title>
+  <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
+</head>
+<body>
+<main id="app">
+  Tom &amp; Jerry &lt;3
+  <!-- the state sits inside the markup -->
+  <wcs-state>
+    <script type="module">
+      export default {
+        draft: "",
+        todos: [{ title: "first", done: false }],
+        agreed: false,
+        size: "s",
+        saved: 0,
+        get remaining() {
+          return this.$getAll("todos.*.done", []).filter((done) => !done).length;
+        },
+        add() {
+          const title = this.draft.trim();
+          if (!title) return;
+          this.todos = [...this.todos, { title, done: false }];
+          this.draft = "";
+        },
+        save() {
+          this.saved++;
+        },
+      };
+    </script>
+  </wcs-state>
+
+  <form id="new" data-wcs="onsubmit#prevent: add">
+    <input id="draft" data-wcs="value: draft">
+    <button id="add" type="submit">Add</button>
+  </form>
+  <ul id="todos">
+    <template data-wcs="for: todos">
+      <li data-wcs="class.done: .done"><label><input type="checkbox" data-wcs="checked: .done"><span data-wcs="textContent: .title"></span></label></li>
+    </template>
+  </ul>
+  <p><b id="remaining" data-wcs="textContent: remaining"></b> left</p>
+
+  <label id="agree"><input id="agreed" type="checkbox" data-wcs="checked: agreed"> <span id="agree-text">I agree</span></label>
+  <input id="small" type="radio" name="size" value="s" data-wcs="radio: size">
+  <input id="large" type="radio" name="size" value="l" data-wcs="radio: size">
+  <button id="save" type="button" disabled data-wcs="onclick: save">Save</button>
+
+  <form id="search" action="/search"><input name="q" value="tea"><button id="go">Search</button></form>
+  <a id="other" href="/cart/index.html">Cart</a>
+  <a id="part" href="#todos">Todos</a>
+  <a id="kept" href="/cart/index.html" data-wcs="onclick#prevent: save">Stay</a>
+
+  <section id="data"><script type="application/json" id="seed">{"n":1}</script><p>after the seed</p></section>
+</main>
+<script>window.pageScript = true;</script>
+</body>
+</html>
