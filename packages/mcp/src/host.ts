@@ -26,7 +26,7 @@ import { fire as dispatch, installDom, mount, settle, type BootstrapFunction, ty
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
-import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
+import { holdRequests, isFile, type Network, type PageRequest, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
 import { bodyOf, headOf, notLoaded } from "./page.js";
 import { equipWindow, type DialogAnswer, type PageWindow } from "./window.js";
@@ -767,7 +767,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     }
     if (served !== null && path.startsWith(served.path)) {
       const beside = join(served.directory, path.slice(served.path.length));
-      if (within(beside) && statSync(beside, { throwIfNoEntry: false })?.isFile()) return beside;
+      if (within(beside) && isFile(beside)) return beside;
     }
     const file = join(root, path);
     return within(file) ? file : null;

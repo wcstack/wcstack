@@ -252,6 +252,8 @@ describe("リクエストの中身", () => {
     expect(await sent(new URL("https://api.example.com/v1?x=1"))).toEqual({ method: "GET", url: "https://api.example.com/v1?x=1" });
     expect((await sent(new Request("/r?x=1"))).url).toBe("/r?x=1");
     expect((await sent(`/${"u".repeat(MAX_BODY_CHARS)}`)).url).toMatch(/… \(\+1 characters\)$/);
+    // ファイルの名前になりえないアドレスも、待つリクエストになる
+    expect((await sent("/a%00b")).url).toBe("/a%00b");
     expect(await sent(new Request("http://localhost/r", { method: "DELETE", headers: { a: "b" } }))).toEqual({ method: "DELETE", url: "/r", headers: { a: "b" } });
     expect((await sent(new Request("http://localhost/r", { method: "POST", body: "hi" }))).body).toBe("hi");
     expect(window.fetch).toBe(globalThis.fetch);

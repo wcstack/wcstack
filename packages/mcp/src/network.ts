@@ -86,6 +86,15 @@ const TYPES: Readonly<Record<string, string>> = {
   ".csv": "text/csv",
 };
 
+/** Whether a file is there. A path that cannot be one — too long a name on Linux, a NUL — is none: `statSync()` throws for it. */
+export function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** A request's body as text. */
 function bodyText(body: unknown): string {
   if (typeof body === "string") return body;
@@ -136,7 +145,7 @@ export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Net
 
     // (looked up, and the id taken, in the same turn: requests made together keep their order)
     const file = method === "GET" && url.origin === origin ? fileOf(url) : null;
-    if (file !== null && statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    if (file !== null && isFile(file)) {
       // (read in this turn too: the answer to the click that asked for it shows what came of it)
       return new Response(readFileSync(file), { headers: { "content-type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream" } });
     }
