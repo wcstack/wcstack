@@ -50,7 +50,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 |---|---|---|---|
 | [wcstack/wcstack#849](https://github.com/wcstack/wcstack/pull/849) | 原本 4 つ（shift-desk・family-ledger・homeroom・router-auth）のログインが、表に無い名前や継承されたキーで通る | main に入った（2026-12-12）。本体 spec に 1 件ずつ足され、Hono 版はそのまま通る | — |
 | [wcstack/wcstack#850](https://github.com/wcstack/wcstack/issues/850) → [#851](https://github.com/wcstack/wcstack/pull/851) | `@wcstack/server` が Bun と Deno で Node と違う 3 点 | 修正が main に入った（2026-12-12）。npm にはまだ出ていない（4.34.0 のまま） | [upstream/wcstack-server-runtimes](upstream/wcstack-server-runtimes/README.md) |
-| [wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852) → [#853](https://github.com/wcstack/wcstack/pull/853) | `@wcstack/server` が workerd で動かない 2 点 | PR は open | [upstream/wcstack-server-runtimes/workerd](upstream/wcstack-server-runtimes/README.md)、[runtimes/workers-probe](runtimes/workers-probe/README.md) |
+| [wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852) → [#853](https://github.com/wcstack/wcstack/pull/853) | `@wcstack/server` が workerd で動かない 2 点 | PR は open。base は main（2026-12-12 に #851 のブランチから変えた）。コンフリクトは無い | [upstream/wcstack-server-runtimes/workerd](upstream/wcstack-server-runtimes/README.md)、[runtimes/workers-probe](runtimes/workers-probe/README.md) |
 | [honojs/node-server#435](https://github.com/honojs/node-server/issues/435)（修正の PR は [#436](https://github.com/honojs/node-server/pull/436)、別の方） | アップロードの途中で返した答えが届かない | どちらも open。#436 のビルドで直ることは確かめた | [upstream/node-server-drain](upstream/node-server-drain/README.md) |
 | [capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657) | workerd で `new Window()` が失敗する | open | [upstream/happy-dom-workerd](upstream/happy-dom-workerd/README.md) |
 
@@ -63,6 +63,17 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | #851 の入った `@wcstack/server` | [hono-wcstack](hono-wcstack/README.md) の、Bun での state の写し（`copyStateModulesOnBun`）と、相対 URL の解決 |
 | #853 の入った `@wcstack/server`（4.35 の見込み） | ssr-news の wrangler の設定 2 つにある `vm` の alias、[hono-wcstack/workerd-vm.js](hono-wcstack/workerd-vm.js)、そのビルドを確かめるための [ssr-news/wrangler.pr852.jsonc](ssr-news/wrangler.pr852.jsonc) と [upstream の wrangler.pr.jsonc](upstream/wcstack-server-runtimes/workerd/wrangler.pr.jsonc) |
 | node-server#436 の入った `@hono/node-server` | family-ledger の読み捨てのミドルウェア（`DRAIN`）。[uploads.spec.ts](family-ledger/e2e/uploads.spec.ts) の「記録」2 件も見直す |
+
+上の 2 行（#851、#853）は、リリースの前に、外した形を確かめてある（2026-12-12）。main（`f10f3c4f0`）の src から `packages/state`・`router`・`server` をビルドし、それで描く本体 spec（13 件）を ssr-news の 12 通り（4 ランタイム × 3 設定）で走らせた:
+
+| 描画に使うビルド | 外したもの | 本体 spec |
+|---|---|---|
+| main | 無し | 12 通りとも通る。ほかの 2 つのアプリも「結果」の表と同じ |
+| main | #851 の行の 2 つ | 12 通りとも通る |
+| main に #853 を合わせたもの（コンフリクト無しで合わさる） | #851 の行の 2 つと、`wrangler.local.jsonc` の `vm` の alias | 12 通りとも通る |
+| 4.34.0（コミットされている dist。npm と同じ） | 同じ | 落ちる。既定の設定の Bun で 2 件（state の共有）、`LOOPBACK=1` の Bun と Deno で 12 件ずつ、workerd で 13 件 |
+
+リリースまで外せないのは、npm の版で描く道があるから。[prod.spec.ts](ssr-news/e2e/prod.spec.ts)（`--prod`）は `WCS_LOCAL` 無しで走るので、外した形では、main のビルドがあっても `LOOPBACK=1` の Bun・Deno・workerd で落ちた。4.35 が出たら、ssr-news の `@wcstack/*` をその版に上げて上の表のものを消し、「動かす」の 18 通りを走らせる。
 
 ## 動かす
 
