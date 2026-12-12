@@ -15,7 +15,7 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 - **Automatic Hydration Data**: Generates `<wcs-ssr>` elements containing the state's data and the page-level templates, and marks rows, branches and text bindings with comments, for seamless client-side hydration.
 - **Async Data Fetching**: Supports `$connectedCallback` with `fetch()` — the server waits for `$connectedCallback` and the elements that report readiness before it serializes, and — since 4.3 — for a request a binding started (see [Server Communication with wcs-fetch](#server-communication-with-wcs-fetch)).
 - **RenderCore**: A headless, event-driven rendering class that follows the `wc-bindable` protocol for observable `html` / `loading` / `error` state.
-- **Zero Browser Dependencies**: Runs in Node.js with happy-dom as the only runtime dependency. Since 4.35 (not released yet), in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850).
+- **Zero Browser Dependencies**: Runs in Node.js with happy-dom as the only runtime dependency. Since 4.35 (not released yet), in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850). Since 4.35 (not released yet), in Cloudflare Workers too — see [Cloudflare Workers](#cloudflare-workers).
 
 ### Unique Features
 - **Drop-in SSR**: No changes to your client-side templates. Add `enable-ssr` to `<wcs-state>` and render with `renderToString()`.
@@ -384,6 +384,7 @@ const body = await renderToString(template, {
 - Server-render guarded routes (by design — the guard is an authorization point that runs client-side; the outlet is left empty)
 - Adopt `<wcs-layout>` routes: the server renders them, and the client renders them again — the server's nodes are replaced, so what a reader typed into them before the client loaded is lost
 - Put `<wcs-head>` contents in the output's `<head>` (the output is the body only): they stay in the route's markup, where the client applies them to `document.head` when it adopts the route. Write the `<title>` and description a crawler should see in the HTML you wrap the output in
+- Evaluate an inline `<script type="module">` state in a runtime that imports no `data:` URL, such as Cloudflare Workers: put the state in a file (see [Cloudflare Workers](#cloudflare-workers))
 
 ## HTML Splitting Pattern
 
@@ -416,11 +417,22 @@ const ssrBody = await renderToString(template, {
 });
 ```
 
+## Cloudflare Workers
+
+Since 4.35 (not released yet), `renderToString()` renders in Cloudflare Workers' runtime, workerd, with the `nodejs_compat` compatibility flag — happy-dom and the server import Node's built-ins. Up to 4.34 every render threw there, in happy-dom's `new Window()` (`The "contextifiedObject" argument must be an vm.Context`, #852).
+
+- **The window is set up without `node:vm` where it cannot run code.** happy-dom puts the realm's built-ins (`Array`, `JSON`, `Promise`, …) on each window by running a script in a `node:vm` context. workerd's `node:vm` is a stub that cannot run code, so there the server copies the same built-ins itself — what happy-dom's own `GlobalWindow` does. In Node, Bun and Deno the window is made as before.
+- **A `<wcs-state src>` module goes up with the Worker.** workerd imports only the modules uploaded with the Worker, and puts them in the bundle's file system, under `/bundle`. Upload the state file as a module of its own (with wrangler: `find_additional_modules` and an `ESModule` rule for it) and return its path from `resolveModule`, e.g. `(url) => "/bundle" + url.pathname`. Each render imports it anew, as on Node, so no state object is shared between requests.
+- **An inline `<script type="module">` state cannot run.** workerd imports no `data:` URL and refuses `eval`, so nothing can turn the script's text into a module: the render fails, saying to move the state into a file. Up to 4.34 the state's own message ("Module not found: data:…") pointed at a Content-Security-Policy.
+- A relative `fetch("/…")` during a render resolves against `baseUrl`, as in Bun and Deno.
+
+Checked locally with `wrangler dev` (compatibility date 2026-12-01). A deployment, and whether a bundle with happy-dom in it starts within the platform's limits, were not tried.
+
 ## How It Works
 
 ### Rendering Pipeline
 
-1. **Global Setup**: Creates a happy-dom `Window` and temporarily installs browser globals (`document`, `HTMLElement`, `MutationObserver`, etc.) on `globalThis`. An inline `<script type="module">` state is imported from the URL `URL.createObjectURL` gives its `Blob`: during the render that is a base64 `data:` URL, unique per load, since 4.35 (not released yet). Up to 4.34 `URL.createObjectURL` was removed, and the state fell back to a percent-encoded `data:` URL, which Bun does not read as JavaScript when its text has a `.`. A URL starting with `/` resolves against `baseUrl` (default: the origin of `url`) in `new URL()` and, since 4.35 (not released yet), in `fetch()` — up to 4.34 only Node's `fetch` saw the patched `URL`.
+1. **Global Setup**: Creates a happy-dom `Window` and temporarily installs browser globals (`document`, `HTMLElement`, `MutationObserver`, etc.) on `globalThis`. An inline `<script type="module">` state is imported from the URL `URL.createObjectURL` gives its `Blob`: during the render that is a base64 `data:` URL, unique per load, since 4.35 (not released yet). Up to 4.34 `URL.createObjectURL` was removed, and the state fell back to a percent-encoded `data:` URL, which Bun does not read as JavaScript when its text has a `.`. A URL starting with `/` resolves against `baseUrl` (default: the origin of `url`) in `new URL()` and, since 4.35 (not released yet), in `fetch()` — up to 4.34 only Node's `fetch` saw the patched `URL`. Since 4.35 (not released yet), where `node:vm` cannot run code (Cloudflare Workers) the window gets its built-ins without it, and in a runtime that imports no `data:` URL an inline state fails, saying so, instead of being handed a URL it cannot load (see [Cloudflare Workers](#cloudflare-workers)).
 
 2. **SSR Mode**: Sets `data-wcs-server` attribute on the `<html>` element. `@wcstack/state` detects this attribute to enable SSR behavior.
 

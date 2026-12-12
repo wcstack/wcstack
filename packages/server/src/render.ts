@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Window } from 'happy-dom';
+import { PropertySymbol, Window } from 'happy-dom';
 import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE } from './protocol/ssrSnapshot';
+import { importsDataUrls, vmRunsCode } from './runtimeSupport';
 import { setInnerHTML } from './setInnerHTML';
 
 /**
@@ -44,13 +45,62 @@ export const GLOBALS_KEYS = [
   'Event', 'CustomEvent',
 ];
 
+/**
+ * happy-dom の Window が、作るたびに VM の文脈（`node:vm`）で window に写す名前（happy-dom 21.0.4 の
+ * `lib/window/VMGlobalPropertyScript.js` の `this.X = globalThis.X;`）。__tests__ が、入っている happy-dom の
+ * スクリプトと突き合わせる。
+ */
+export const WINDOW_INTRINSICS: readonly string[] = [
+  'ArrayBuffer', 'Boolean', 'DataView', 'Date', 'Error', 'EvalError', 'Float32Array', 'Float64Array',
+  'GLOBAL', 'Infinity', 'Int16Array', 'Int32Array', 'Int8Array', 'Intl', 'JSON', 'Map', 'Math', 'NaN',
+  'Number', 'Promise', 'RangeError', 'ReferenceError', 'RegExp', 'Reflect', 'Set', 'Symbol', 'SyntaxError',
+  'String', 'TypeError', 'URIError', 'Uint16Array', 'Uint32Array', 'Uint8Array', 'Uint8ClampedArray',
+  'WeakMap', 'WeakSet', 'decodeURI', 'decodeURIComponent', 'encodeURI', 'encodeURIComponent', 'eval',
+  'escape', 'global', 'isFinite', 'isNaN', 'parseFloat', 'parseInt', 'root', 'undefined', 'unescape',
+  'AbortController', 'AbortSignal', 'Array', 'Object', 'Function',
+];
+
+/**
+ * 描画の window。`node:vm` がコードを実行できるランタイム（Node・Bun・Deno）では happy-dom の Window そのもの。
+ * できないランタイム（Cloudflare Workers の workerd — `node:vm` がスタブで、`Script.runInContext` が必ず投げる）
+ * では、happy-dom が VM の文脈で window に写す組み込みの値を、この realm から直接写す（happy-dom 自身の
+ * GlobalWindow と同じ形）。以前は workerd では `new Window()` が投げ、どの描画も失敗した（#852）。VM の文脈は
+ * この写しのためだけに作られていた — happy-dom に JavaScript を評価させない（enableJavaScriptEvaluation は
+ * 既定の false）ので。写すのは関数とオブジェクトで、この realm の global（Node の `global`）は写さない: VM の
+ * 文脈を通した window でも、`global` / `GLOBAL` / `root` と `Infinity` / `NaN` / `undefined` は undefined のまま。
+ */
+export class RenderWindow extends Window {
+  protected [PropertySymbol.setupVMContext](): void {
+    if (vmRunsCode()) {
+      super[PropertySymbol.setupVMContext]();
+      return;
+    }
+    const window = this as unknown as Record<string, unknown>;
+    const realm = globalThis as unknown as Record<string, unknown>;
+    for (const name of WINDOW_INTRINSICS) {
+      const value = realm[name];
+      if ((typeof value === 'function' || (typeof value === 'object' && value !== null)) && value !== globalThis) {
+        window[name] = value;
+      }
+    }
+  }
+}
+
 export function installGlobals(window: Window): () => void {
+  return installRenderGlobals(window, false);
+}
+
+/**
+ * installGlobals の中身。`refuseInlineModules`: data: URL を import できないランタイム（workerd）の描画 — inline
+ * の状態は、読めない data: URL を渡さず、理由を言う例外で初期化を失敗させる（installInlineModuleUrls）。
+ */
+function installRenderGlobals(window: Window, refuseInlineModules: boolean): () => void {
   const saved: Record<string, any> = {};
   for (const key of GLOBALS_KEYS) {
     saved[key] = (globalThis as any)[key];
     (globalThis as any)[key] = (window as any)[key];
   }
-  const restoreInlineModules = installInlineModuleUrls();
+  const restoreInlineModules = installInlineModuleUrls(refuseInlineModules);
   return () => {
     restoreInlineModules();
     for (const key of GLOBALS_KEYS) {
@@ -64,6 +114,12 @@ const blobParts = new WeakMap<Blob, readonly unknown[]>();
 /** inline の状態を読んだ回数（data: URL を読み込みごとに別にする） */
 let inlineLoads = 0;
 
+/** data: URL を import できないランタイムで、inline の状態を読もうとしたとき */
+const INLINE_STATE_UNSUPPORTED =
+  '[@wcstack/server] An inline <script type="module"> state cannot be evaluated in this runtime, which imports no data: URL ' +
+  '(Cloudflare Workers, which refuses eval as well). Put the state in a file — <wcs-state src="./state.js"> — and map it with ' +
+  'renderToString({ resolveModule }) to a module the runtime can load (on Cloudflare Workers, one uploaded with the Worker).';
+
 /**
  * inline の `<wcs-state>`（`<script type="module">`）は、その Blob に `URL.createObjectURL` が付けた URL から
  * import される。blob: URL はサーバーのランタイム（Node・Bun・Deno）が import しないので、この間だけ
@@ -73,8 +129,12 @@ let inlineLoads = 0;
  * 任せていて、Bun では inline の状態がほとんど初期化に失敗した（#850）。読み込みごとに末尾の注釈で URL を
  * 変え、描画の間でモジュールを共有しない。中身は同期で要るので、この間の `Blob` は作られたときの中身を覚える
  * （`instanceof Blob` は元の Blob のものに従う）。ほかの Blob は元の createObjectURL に渡す。
+ *
+ * `refuse`: data: URL を import できないランタイム（Cloudflare Workers の workerd。eval も無く、実行時に文字列から
+ * モジュールを作る道が無い）。inline の状態には URL を渡さず、何をすればよいかを言って投げる — 以前は data: URL を
+ * 渡し、state の「Module not found: data:…」に CSP の案内が付いた（#852）。
  */
-function installInlineModuleUrls(): () => void {
+function installInlineModuleUrls(refuse: boolean): () => void {
   const NativeBlob = globalThis.Blob;
   const origCreateObjectURL = URL.createObjectURL;
   const origRevokeObjectURL = URL.revokeObjectURL;
@@ -91,6 +151,7 @@ function installInlineModuleUrls(): () => void {
   URL.createObjectURL = (obj: Blob | MediaSource): string => {
     const parts = blobParts.get(obj as Blob);
     if (parts && /^(?:application|text)\/javascript\b/.test((obj as Blob).type) && parts.every((p) => typeof p === 'string')) {
+      if (refuse) throw new Error(INLINE_STATE_UNSUPPORTED);
       return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
     }
     return origCreateObjectURL.call(URL, obj as Blob);
@@ -411,6 +472,7 @@ async function settlePendingWork(root: ParentNode & Node, maxIterations = 10): P
  * - Shadow DOM のレンダリング（Declarative Shadow DOM 非対応）
  * - イベントハンドラの登録（クライアント側のハイドレーションで復元）
  * - `<wcs-autoloader>` による動的コンポーネント読み込み
+ * - data: URL を import しないランタイム（Cloudflare Workers）での inline の状態（`src` のファイルにする — README「Cloudflare Workers」）
  * - guard 付きルートのサーバー描画（設計上・クライアントで guard 実行）、
  *   `<wcs-layout>` ルートの採用（クライアント描画へフォールバック）、
  *   `<wcs-head>` のサーバー反映（body のみの出力に head は載らない）
@@ -461,8 +523,10 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
   let documentOrNull: Document | null = null;
 
   try {
-    window = options?.url ? new Window({ url: options.url }) : new Window();
-    restoreGlobals = installGlobals(window);
+    // data: URL を import できないランタイム（workerd）では、inline の状態を理由を言って失敗させる（プロセスで 1 回確かめる）
+    const refuseInlineModules = !(await importsDataUrls());
+    window = options?.url ? new RenderWindow({ url: options.url }) : new RenderWindow();
+    restoreGlobals = installRenderGlobals(window, refuseInlineModules);
     restoreResolver = installModuleResolver(options?.resolveModule);
     const document = window.document as unknown as Document;
     documentOrNull = document;
@@ -629,8 +693,9 @@ let renders = 0;
 
 /**
  * `<wcs-state src>` のモジュールの読み先（ssr-snapshot プロトコルの SSR_MODULE_RESOLVER_KEY）を、この描画の
- * 間だけ置く。`file:` / `data:` はそのまま読ませる。ほかの URL は `resolve` が返すファイルへ — Node と Deno は
- * モジュールを URL ごとに持ち続けるので、描画の番号を問い合わせに付けて、その描画だけのモジュールにする
+ * 間だけ置く。`file:` / `data:` はそのまま読ませる。ほかの URL は `resolve` が返すファイルへ — Node と Deno と
+ * workerd（Cloudflare Workers。Worker と一緒にアップロードしたモジュールを `/bundle` に置く）はモジュールを
+ * URL ごとに持ち続けるので、描画の番号を問い合わせに付けて、その描画だけのモジュールにする
  * （付けないと、状態のオブジェクトがリクエストの間で共有される）。Bun（1.4.5）はモジュールをファイルの
  * パスごとに持ち、問い合わせも断片（state が同じ描画の 2 度目の読み込みに付ける `#n`）も別のモジュールに
  * しないので、読み込みのたびにファイルの写しを隣に作ってそれを読ませ（相対の import は同じに解決する）、
