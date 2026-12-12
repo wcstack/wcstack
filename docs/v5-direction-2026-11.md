@@ -672,3 +672,10 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - CHANGELOG の state の項目の core の数字は、このブランチで測った値にした: `core.min.js` は 20,400 B → 20,396 B（4 B 減。main では 3 B 減の 20,473 B）。コミット済みの dist と基準値は rc.1 のままで、次のリリースで取り直す。
   - 検証（このブランチに CI は無い）: `verify.mjs --heavy` で server・state・testing・wcstack・devtools・router のすべての段。マージした木のビルドは基準値の内（`index.esm.js` 64,201 B、`auto.min.js` 60,817 B、分割の core 24,677 B、ssr の後付け 5,789 B）。e2e は server・state・testing を作り直して Chromium で全体を 1 回: 794 件、flaky 0。隣の state の dist を読む camera・fetch・storage・upload のテストも、この木の state のビルドの上で通した（253・384・229・214 件）。
   - 気づいたこと: `verify.mjs --e2e` の後、router の dist の map 2 つが書き換わったまま残った。testing のビルドは router の dist も作り直すが、戻す対象に入っていないように見える。手で戻した。原因は確かめていない。
+- 2026-12-12: **`verify.mjs` が dist を戻さなかった原因を確かめて直した。** main の #864 と同じ内容で、4 つのファイル（`scripts/verify.mjs`・`scripts/verify.test.mjs`・`ci.yml`・verify の skill）は main と一致する。
+  - 上の「気づいたこと」の原因: testing のビルド（`scripts/build-deps.mjs`）は state・router・server をその場で作り直す。`verify.mjs` は、処理しているパッケージ自身の dist しか見ず、戻さなかった。`--heavy` では、state と server が自分の番で戻された後に testing がもう一度書き換え、router は自分の番の前に書き換わっていて「著者が作り直した dist」と数えられた。`--e2e` では、「古い dist」の一覧に無い router が戻らなかった。残った dist は次の実行でも著者のものと数えられて居座り、`Verified:` の行はきれいなコミットに `+changes` を付けた。
+  - 直し方: 開始時にコミットどおりでない dist を記録し、その後に書き換わった dist をすべて戻す（`--heavy` は各パッケージの後、`--e2e` はスイートの後）。開始前から書き換わっていた dist と、一度もコミットされていない dist は、これまでどおり残す。テストは `scripts/verify.test.mjs`（8 件。うち 2 件が直す前の版で落ちる）で、CI の `verify-script` が走らせる。
+  - このブランチで確かめたこと: testing だけを選ぶ範囲の `--heavy` の後も、`--e2e`（server・state・testing を作り直す）の後も、書き換わったままの dist は無い。
+  - **その `--e2e` で shift-desk の 2 件が落ちた**（792 件は通過）。この変更は、ページが読むファイルを触らない。
+    - 「チケットを 100 回開いても DOM ノードは増えず」: 増分が 157（上限 60）。**コミット済みの dist のままでも、この 1 件を 10 本並列で回すと 10 本中 9〜10 本が落ちる**（増分は 157 か 211）。3 本並列なら 3 本とも通る。state だけを作り直しても同じく通る。数える前に 3 秒待っても変わらないので、後始末の遅れを数えているのではない。並列の負荷があるときに何かが残る。**原因は確かめていない。** main の CI でも 1 度 flaky として出ている（#786 の実行）。
+    - 「別のサイトから Back で戻ると bfcache から復元され」: `pageshow` の `persisted` が false だった。その後の 10 回では再現しない。原因は確かめていない。
