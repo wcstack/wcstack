@@ -219,6 +219,35 @@ describe("自分のアドレスを求めるページ", () => {
     expect(host.takeWhereabouts()).toEqual({});
   });
 
+  it("location への代入は別のページを求めることで、次のページを壊さない", async () => {
+    await open("assign.html", `bare() { location = "/a"; }, win() { window.location = "/b"; }, doc() { document.location = "/c"; }`);
+    for (const [method, leaves] of [["bare", "/a"], ["win", "/b"], ["doc", "/c"]]) {
+      await host.call(method);
+      expect(host.takeWhereabouts()).toEqual({ leaves });
+    }
+    const opened = await open("after.html", `get path() { return new URL(location.href).pathname; }`);
+    expect(opened.state).toEqual([{ key: "path", kind: "getter", type: "string", value: "/after.html" }]);
+  });
+
+  it("いまのアドレスを location や window.open、submit() で求めても、読み込み直しと言う", async () => {
+    await open("same.html", `
+      href() { location.href = location.href; }, assign() { location.assign(location.pathname); }, replace() { location.replace(location.href); },
+      search() { location.search = location.search; }, self() { window.open(location.href, "_self"); }, submit() { document.querySelector("#f").submit(); },
+      frag() { location.href = "#x"; }`, `<form id="f" method="post"><button id="dialog" formmethod="dialog">d</button><button id="blank" formtarget="_blank">b</button><button id="other" formaction="/elsewhere">o</button></form>
+      <form id="g" method="post" target="_blank"><button id="here" formtarget="_self">h</button></form>`);
+    for (const method of ["href", "assign", "replace", "search", "self", "submit"]) {
+      await host.call(method);
+      expect([method, host.takeWhereabouts()]).toEqual([method, { leaves: "/same.html" }]);
+    }
+    // 送信ボタン自身の属性が、フォームの属性より先
+    for (const [selector, where] of [["#dialog", {}], ["#blank", {}], ["#other", { leaves: "/elsewhere" }], ["#here", { leaves: "/same.html" }]] as const) {
+      await host.fire(selector, "click");
+      expect([selector, host.takeWhereabouts()]).toEqual([selector, where]);
+    }
+    await host.call("frag");
+    expect(host.takeWhereabouts()).toEqual({ location: "/same.html#x" });
+  });
+
   it("一つの処理の中で動いた二つのフラグメントは、二つの履歴になる", async () => {
     await open("frags.html", `two() { location.hash = "a"; location.hash = "b"; }`);
     await host.call("two");

@@ -428,7 +428,7 @@ describe("前に開いていたページ", () => {
     expect(host.read("count")).toBe(0);
     clearInterval((globalThis as unknown as { oldTimer: ReturnType<typeof setInterval> }).oldTimer);
     // アドレスも動かさない
-    await open("mover.html", `$connectedCallback() { setTimeout(() => { location.hash = "old"; location.reload(); location.assign("/old"); location.href = "/older"; history.back(); globalThis.movedAll = true; }, 40); }`);
+    await open("mover.html", `$connectedCallback() { setTimeout(() => { location.hash = "old"; location.reload(); location.assign("/old"); location.href = "/older"; location = "/oldest"; window.open("/opened", "_self"); document.createElement("form").submit(); history.back(); globalThis.movedAll = true; }, 40); }`);
     await open("still.html", `n: 0`);
     for (let i = 0; i < 300 && !("movedAll" in globalThis); i++) await delay(10);
     await host.fire("body", "ping");
@@ -456,5 +456,37 @@ describe("ページが document と window に付けたリスナー", () => {
     await open("quiet.html", `n: 0`, `<button></button>`);
     await host.fire("button", "click");
     expect(host.takeRequests()).toEqual([]);
+  });
+});
+
+describe("どの書き方で付けたリスナーも", () => {
+  it("ページとともになくなる。ほかの要素への借用は、その要素に付く", async () => {
+    mkdirSync(join(site.root, "node_modules/helper"), { recursive: true });
+    writeFileSync(join(site.root, "node_modules/helper/index.js"), `export const listen = (type, fn) => document.addEventListener(type, fn);`);
+    writeFileSync(join(site.root, "node_modules/helper/package.json"), `{"name":"helper","type":"module","exports":"./index.js"}`);
+    writeFileSync(join(site.root, "ways.js"), `import { listen } from "helper";
+      const told = (way) => () => { console.log(way); };
+      export default { own: 0, $connectedCallback() {
+        document.onkeydown = told("document.on"); window.onclick = told("window.on"); document.body.onclick = told("body.on");
+        listen("click", told("helper"));
+        ["click"].forEach((type) => document.addEventListener(type, told("forEach")));
+        const limit = Error.stackTraceLimit; Error.stackTraceLimit = 1; Error.prepareStackTrace = () => [];
+        document.addEventListener("click", told("limited"));
+        Error.stackTraceLimit = limit; Error.prepareStackTrace = undefined;
+        document.addEventListener.call(document.querySelector("#el"), "ping", () => { this.own++; });
+        globalThis.lateListener = setTimeout(() => { document.addEventListener("click", told("late")); globalThis.lateRan = true; }, 40);
+      } };`);
+    writeFileSync(join(site.root, "ways.html"), `<body><wcs-state src="./ways.js"></wcs-state><i id="el"></i></body>`);
+    await host.open("ways.html");
+    await host.fire("#el", "click");
+    await host.fire("#el", "keydown");
+    await host.fire("#el", "ping");
+    expect(host.takeConsole().map(({ text }) => text).sort()).toEqual(["body.on", "document.on", "forEach", "helper", "limited", "window.on"]);
+    expect(host.read("own")).toBe(1);
+
+    await open("silent.html", `n: 0`, `<i id="el"></i>`);
+    for (let i = 0; i < 300 && !("lateRan" in globalThis); i++) await delay(10);
+    for (const type of ["click", "keydown"]) await host.fire("#el", type);
+    expect(host.takeConsole()).toEqual([]);
   });
 });

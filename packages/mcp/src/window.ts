@@ -74,6 +74,9 @@ function formDataOf(window: { FormData: typeof FormData }): typeof FormData {
   };
 }
 
+/** The targets that mean this window. (There are no frames.) */
+const SELF = /^_(?:self|top|parent)$/i;
+
 /** The names the window has, its prototypes' too. */
 function namesOf(window: object): Set<string> {
   const names = new Set<string>();
@@ -111,25 +114,42 @@ function installNames(window: Record<string, unknown>): () => void {
   };
 }
 
-/**
- * A line of a stack that is in a page's module: an inline one, or one with the mark of
- * src/modules.ts. (The packages listen on the document too, once for all the pages: those stay.)
- */
-const PAGE_CODE = /data:(?:text|application)\/javascript|[?&]wcs-mount=/;
+/** The wcstack packages and the window itself listen on the document too, once for all the pages: those listeners stay. */
+const NOT_THE_PAGE = /[\\/]node_modules[\\/](?:@wcstack|happy-dom)[\\/]/;
 
-/** Keeps track of the listeners that page code puts on a target. Returns the function that takes them out. */
-function trackListeners(target: EventTarget): () => void {
+/** The line of the code that called the function calling this one — whatever the page did to its stacks. */
+function callerLine(): string {
+  const { prepareStackTrace, stackTraceLimit } = Error;
+  Object.assign(Error, { prepareStackTrace: undefined, stackTraceLimit: 10 });
+  const stack = String(new Error().stack);
+  Object.assign(Error, { prepareStackTrace, stackTraceLimit });
+  // 0 is the message, 1 this function, 2 the one that asks; a native one may stand between (`forEach`)
+  return stack.split("\n").slice(3).find((line) => !/\(?(?:<anonymous>|native)\)?$/.test(line)) ?? "";
+}
+
+/**
+ * Keeps track of what page code listens to on a target that outlives the page. Returns the function
+ * that puts an end to it.
+ */
+function trackListeners(target: EventTarget, isCurrent: () => boolean): () => void {
   type Listen = typeof target.addEventListener;
   const { addEventListener, removeEventListener } = target;
   let added: Parameters<Listen>[] = [];
-  (target as { addEventListener: Listen }).addEventListener = (...args: Parameters<Listen>): void => {
-    // 0 is the message, 1 this function, 2 its caller
-    if (PAGE_CODE.test(new Error().stack?.split("\n")[2] ?? "")) added.push(args);
+  (target as { addEventListener: Listen }).addEventListener = function (this: EventTarget | undefined, ...args: Parameters<Listen>): void {
+    // (borrowed for another target: `document.addEventListener.call(el, …)`)
+    if (this !== undefined && this !== target) return addEventListener.apply(this, args);
+    if (!NOT_THE_PAGE.test(callerLine())) {
+      if (!isCurrent()) return;
+      added.push(args);
+    }
     addEventListener.apply(target, args);
   };
+  const handlers = [...namesOf(target)].filter((name) => name.startsWith("on"));
   return () => {
     for (const args of added) removeEventListener.apply(target, args);
     added = [];
+    const on = target as unknown as Record<string, unknown>;
+    for (const name of handlers) if (typeof on[name] === "function") on[name] = null;
   };
 }
 
@@ -151,7 +171,12 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
   // (happy-dom's links and forms come here too, one that stays in this window as "_self")
   const openHere = (win.open as (url: string, target: string) => unknown).bind(window);
   win.open = (url: unknown = "", target: unknown = "_blank"): unknown => {
-    if (/^_(?:self|top|parent)$/i.test(String(target))) return openHere(String(url), String(target));
+    if (!isCurrent()) return null;
+    if (SELF.test(String(target))) {
+      openHere(String(url), String(target));
+      sameAgain(String(url));
+      return win;
+    }
     onDialog(`window.open(${JSON.stringify(String(url))}) → nothing: this server has no other window`);
     return null;
   };
@@ -199,12 +224,22 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
     },
   });
 
+  /** A request for the address the page has (without a fragment, which only scrolls): a browser loads it again. */
+  function sameAgain(url: string): void {
+    if (!url.includes("#") && URL.canParse(url, document.baseURI) && new URL(url, document.baseURI).href === own.split("#")[0]) reloads = true;
+  }
   Object.assign(location, { reload: () => { if (isCurrent()) reloads = true; } });
   // what a page that is gone asks of the address: nothing
   const native = Object.getPrototypeOf(location) as Location;
   for (const name of ["assign", "replace"] as const) {
     const go = native[name];
-    Object.assign(location, { [name]: (url: string | URL) => { if (isCurrent()) go.call(location, url); } });
+    Object.assign(location, {
+      [name]: (url: string | URL) => {
+        if (!isCurrent()) return;
+        go.call(location, url);
+        sameAgain(String(url));
+      },
+    });
   }
   for (const name of ["href", "hash", "search", "pathname"] as const) {
     const { get, set } = Object.getOwnPropertyDescriptor(native, name) as Required<PropertyDescriptor>;
@@ -212,7 +247,26 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
       configurable: true,
       enumerable: true,
       get: () => get.call(location) as string,
-      set: (to: string) => { if (isCurrent()) set.call(location, to); },
+      set: (to: string) => {
+        if (!isCurrent()) return;
+        const before = location.href;
+        set.call(location, to);
+        if (name === "href") sameAgain(String(to));
+        else if (name !== "hash" && location.href === before) reloads = true;
+      },
+    });
+  }
+  // `location = "/login"`: an assignment to the window's, and here it would replace the global itself
+  for (const holder of [globalThis, document]) {
+    Object.defineProperty(holder, "location", {
+      configurable: true,
+      enumerable: true,
+      get: () => location,
+      set(to: unknown) {
+        if (typeof to === "string" || to instanceof URL) location.href = String(to);
+        // (the globals are put back as they were)
+        else Object.defineProperty(holder, "location", { configurable: true, enumerable: true, writable: true, value: to });
+      },
     });
   }
 
@@ -239,24 +293,35 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
   const asksFor = (event: Event, url: string, target: string | null): void => {
     queueMicrotask(() => {
       if (event.defaultPrevented) return;
-      if (!/^(?:|_self|_top|_parent)$/i.test(target ?? "")) {
-        // (a link's window.open() says so itself)
-        if (event.type === "submit") onDialog(`a form with target=${JSON.stringify(target)} → nothing: this server has no other window`);
-      } else if (URL.canParse(url, document.baseURI) && new URL(url, document.baseURI).href === own.split("#")[0]) reloads = true;
+      if (target === null || target === "" || SELF.test(target)) sameAgain(url);
+      // (a link's window.open() says so itself)
+      else if (event.type === "submit") onDialog(`a form with target=${JSON.stringify(target)} → nothing: this server has no other window`);
     });
+  };
+  const formPrototype = (win.HTMLFormElement as typeof HTMLFormElement).prototype;
+  const nativeSubmit = formPrototype.submit;
+  // (no event tells of it)
+  formPrototype.submit = function (): void {
+    if (!isCurrent()) return;
+    nativeSubmit.call(this);
+    if (!/^dialog$/i.test(this.getAttribute("method") ?? "") && /^(?:|_self|_top|_parent)$/i.test(this.getAttribute("target") ?? "")) sameAgain(this.getAttribute("action") || own.split("#")[0]);
   };
   const { SubmitEvent, MouseEvent } = win as unknown as { SubmitEvent: typeof Event; MouseEvent: typeof Event };
   window.addEventListener("submit", (event) => {
+    if (!(event instanceof SubmitEvent)) return;
     const form = event.target as HTMLFormElement;
-    if (!(event instanceof SubmitEvent) || /^dialog$/i.test(form.getAttribute("method") ?? "")) return;
-    asksFor(event, form.getAttribute("action") || own.split("#")[0], form.getAttribute("target"));
+    // (the button's own attributes go before the form's: `formaction`, …)
+    const button = (event as unknown as { submitter: Element | null }).submitter;
+    const given = (name: string): string | null => button?.getAttribute(`form${name}`) ?? form.getAttribute(name);
+    if (/^dialog$/i.test(given("method") ?? "")) return;
+    asksFor(event, given("action") || own.split("#")[0], given("target"));
   }, true);
   window.addEventListener("click", (event) => {
     const link = event instanceof MouseEvent ? (event.target as Element).closest?.("a[href]") : null;
     if (link && !link.hasAttribute("download")) asksFor(event, link.getAttribute("href") ?? "", link.getAttribute("target"));
   }, true);
 
-  const drops = [window, document, document.documentElement, document.body].map(trackListeners);
+  const drops = [window, document, document.documentElement, document.body].map((target) => trackListeners(target, isCurrent));
 
   const removeNames = installNames(win);
 
@@ -301,6 +366,9 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
     answerDialogs(next) {
       answer = next;
     },
-    restore: removeNames,
+    restore() {
+      formPrototype.submit = nativeSubmit;
+      removeNames();
+    },
   };
 }

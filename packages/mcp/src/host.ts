@@ -368,7 +368,12 @@ let hostOpen = false;
  * page that is gone still has the old mark: what it asks for, prints or moves is not the page's. One
  * for the process: a host opened after another's close hears no page of the first.
  */
-const pages = new AsyncLocalStorage<object>();
+const pages = new AsyncLocalStorage<PageMark>();
+
+interface PageMark {
+  /** The mark of its modules (src/modules.ts). */
+  readonly modules?: string;
+}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -680,13 +685,13 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   const realRoot = realpathSync(root);
   const timeout = options.timeout ?? 10_000;
 
-  let current: object = {};
+  let current: PageMark = {};
   const isCurrent = (): boolean => (pages.getStore() ?? current) === current;
 
   hostOpen = true;
   const tap = tapConsole(options.stderr ?? ((line) => { process.stderr.write(`${line}\n`); }), undefined, isCurrent);
   // the page's modules are found as in a browser, and read again when the page is opened again (src/modules.ts)
-  const modules = followPageModules({ origin: ORIGIN, fileOf: (url) => fileAt(url), onNote: (text) => tap.push("warn", text) });
+  const modules = followPageModules({ origin: ORIGIN, fileOf: (url) => fileAt(url), onNote: (text) => tap.push("warn", text), running: () => pages.getStore()?.modules });
   let restoreDom: () => Promise<void>;
   let network: Network;
   let browser: PageWindow;
@@ -924,7 +929,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         if (rooted) served = { path: base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1), directory: dirname(absolute) };
         copyAttributes(document.documentElement, head.htmlAttributes);
         copyAttributes(document.body, head.bodyAttributes);
-        modules.use({ imports: head.imports, base: document.baseURI });
+        const mark = modules.use({ imports: head.imports, base: document.baseURI });
         if (init.fresh === true) browser.clearStored();
         // (outside any page: what the packages set up as they register is every page's)
         registered ??= pages.exit(async () => {
@@ -932,11 +937,11 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         });
         await registered;
         // from here on, what runs is this page's
-        pages.enterWith(current = {});
+        pages.enterWith(current = { modules: mark });
         try {
           // A page that waits for an answer is open: a `$connectedCallback` that awaits a fetch() runs once
           // the bindings are up. (Should it fail later, @wcstack/state says so on the console.)
-          const connect = () => mount(bodyOf(text), { resolveModule: fileAt, bootstrap: [] });
+          const connect = () => mount(bodyOf(text), { resolveModule: modules.stateFile, bootstrap: [] });
           if (await network.wait(connect, { ready: onlyWaits, limit: timeout }) === "late") {
             throw new Error(`"${name}" did not become ready within ${timeout} ms: an element on it never finished connecting (a <wcs-state> still loading its state, …).`);
           }
