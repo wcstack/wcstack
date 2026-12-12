@@ -181,6 +181,38 @@ async function quiet(page: Page, world: World, frames = 0): Promise<void> {
 }
 
 /**
+ * ページの `<wcs-state>` が — open な shadow root の中のものも — すべて落ち着くまで待つ（connectedCallbackPromise が
+ * 解決したか reject された）。shadow root の中で state が読み込まれている間は、quiet() には見えない: ファイルから
+ * 定義が来る部品（autoloader の dcc）は、定義の state、続いて自分の state を、それぞれの shadow root の中で blob: URL から
+ * 評価する。document の MutationObserver が見る変化も、保留の route が見る要求も出ない。CI の負荷の下で、quiet() が
+ * `<x-pager>` の定義の前にページを静まったとみなし、probe が部品を「(無い)」と読んだことがある（part の 10 通りのうち
+ * 1 通り。部品の state の評価を 100 ms 遅らせると 10 通りすべて）。待つのは限りまで: 落ち着かない state があれば、
+ * probe がそのときのページを読み、法則が言う。
+ */
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    type State = Element & { connectedCallbackPromise?: Promise<unknown>; __arrivalSettled?: boolean; __arrivalWatched?: boolean };
+    let pending = 0;
+    const walk = (root: Document | ShadowRoot): void => {
+      for (const el of root.querySelectorAll("*")) {
+        const state = el as State;
+        if (el.localName === "wcs-state" && state.connectedCallbackPromise !== undefined && state.__arrivalSettled !== true) {
+          pending += 1;
+          if (state.__arrivalWatched !== true) {
+            state.__arrivalWatched = true;
+            const done = (): void => { state.__arrivalSettled = true; };
+            state.connectedCallbackPromise.then(done, done);
+          }
+        }
+        if (el.shadowRoot !== null) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    return pending === 0;
+  }, undefined, { polling: 5, timeout: 10_000 }).catch(() => undefined);
+}
+
+/**
  * いま評価が終わっているはずのファイル。async でない module のスクリプトは文書の順に実行されるので、自分より前の
  * スクリプトが届くまでは、届いていても実行されない。動的な import（state のファイル）は届けば評価される。
  */
@@ -322,6 +354,8 @@ async function runOrder(
     for (const each of applied) if (!effects.includes(each)) effects.push(each);
     if (!effects.includes(name) && !world.delivered.has(name)) effects.push(name);
   }
+  // shadow root の中でまだ読み込んでいる state を待ってから読む（settled()）
+  await settled(page);
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   await quiet(page, world, scenario.frames);
   const seen = await scenario.probe(page);
