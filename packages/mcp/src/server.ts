@@ -133,7 +133,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files. (@wcstack/state reports some mistakes once in the server's life: an empty console after a reopen does not show that one is gone.)",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {

@@ -297,6 +297,13 @@ describe("リクエストを待つページを開く", () => {
     expect(host.read("n")).toBe(0);
   });
 
+  it("短い間隔で問い合わせ続けるページも、開く", async () => {
+    await open("polls.html", `items: null, async $connectedCallback() { globalThis.poller = setInterval(() => fetch("/api/poll"), 20); this.items = await (await fetch("/api/start")).json(); }`);
+    expect(host.read("items")).toBeNull();
+    clearInterval((globalThis as unknown as { poller: ReturnType<typeof setInterval> }).poller);
+    expect(host.takeRequests().map((r) => r.url)).toContain("/api/start");
+  });
+
   it("state の JSON がファイルなら、それを読んで開く", async () => {
     writeFileSync(join(site.root, "state.json"), `{"title":"from a file"}`);
     writeFileSync(join(site.root, "json.html"), `<wcs-state src="./state.json"></wcs-state><p data-wcs="textContent: title"></p>`);
@@ -418,10 +425,34 @@ describe("前に開いていたページ", () => {
     expect(host.takeWhereabouts()).toEqual({});
     expect(host.read("count")).toBe(0);
     clearInterval((globalThis as unknown as { oldTimer: ReturnType<typeof setInterval> }).oldTimer);
+    // アドレスも動かさない
+    await open("mover.html", `$connectedCallback() { setTimeout(() => { location.hash = "old"; location.reload(); location.assign("/old"); location.href = "/older"; history.back(); globalThis.movedAll = true; }, 40); }`);
+    await open("still.html", `n: 0`);
+    for (let i = 0; i < 300 && !("movedAll" in globalThis); i++) await delay(10);
+    await host.fire("body", "ping");
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(location.pathname).toBe("/still.html");
     // いまのページのタイマーは、そのページのもの
     await open("now.html", `n: 0, start() { setTimeout(() => { fetch("/api/mine"); console.log("mine"); }, 5); }`);
     await host.call("start");
     expect((await arrives("/api/mine")).map((r) => r.url)).toEqual(["/api/mine"]);
     expect(host.takeConsole()).toEqual([{ level: "log", text: "mine" }]);
+  });
+});
+
+describe("ページが document と window に付けたリスナー", () => {
+  it("ページとともになくなり、開き直すたびに増えない", async () => {
+    const LISTENS = `hits: 0, $connectedCallback() {
+      document.addEventListener("click", () => { this.hits++; fetch("/api/track", { method: "POST" }); });
+      addEventListener("keydown", () => { this.hits++; }, { capture: true });
+      document.body.addEventListener("click", () => { this.hits++; }); }`;
+    for (let i = 0; i < 3; i++) await open("listens.html", LISTENS, `<button></button>`);
+    await host.fire("button", "click");
+    await host.fire("button", "keydown");
+    expect(host.read("hits")).toBe(3);
+    expect(host.takeRequests()).toHaveLength(1);
+    await open("quiet.html", `n: 0`, `<button></button>`);
+    await host.fire("button", "click");
+    expect(host.takeRequests()).toEqual([]);
   });
 });

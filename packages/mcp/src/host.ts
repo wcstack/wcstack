@@ -362,6 +362,14 @@ interface HookEvent {
 
 let hostOpen = false;
 
+/**
+ * The open page, as a mark on its code: what the host runs of it — its mount, a method, a click —
+ * runs in this context, and Node carries it along to the timers and the promises it starts. Code of a
+ * page that is gone still has the old mark: what it asks for, prints or moves is not the page's. One
+ * for the process: a host opened after another's close hears no page of the first.
+ */
+const pages = new AsyncLocalStorage<object>();
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** A URL as a page names it, or `null` when it cannot be one. (`URL.parse()` is Node 22's.) */
@@ -672,12 +680,6 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   const realRoot = realpathSync(root);
   const timeout = options.timeout ?? 10_000;
 
-  /**
-   * The open page, as a mark on its code: what the host runs of it — its mount, a method, a click —
-   * runs in this context, and Node carries it along to the timers and the promises it starts. Code of
-   * a page that is gone still has the old mark: what it asks for, prints or moves is not the page's.
-   */
-  const pages = new AsyncLocalStorage<object>();
   let current: object = {};
   const isCurrent = (): boolean => (pages.getStore() ?? current) === current;
 
@@ -831,6 +833,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   /** Takes the page out: its elements disconnect, and what they asked for is forgotten. */
   const unmount = (): void => {
     document.body.innerHTML = "";
+    browser.dropListeners();
     document.head.innerHTML = "";
     for (const el of [document.documentElement, document.body]) {
       for (const { name } of [...el.attributes]) el.removeAttribute(name);

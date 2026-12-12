@@ -198,8 +198,25 @@ describe("自分のアドレスを求めるページ", () => {
     await host.fire("#blank", "click");
     expect(host.takeWhereabouts()).toEqual({});
     expect(host.takeConsole()).toEqual([{ level: "info", text: `window.open("http://localhost/again.html") → nothing: this server has no other window` }]);
+    // 手で作ったイベントは、ハンドラを動かすだけ
+    await host.fire("#post", "submit");
+    await host.fire("#self", "click", { detail: 1 });
+    expect(host.takeWhereabouts()).toEqual({});
     await host.fire("#frag", "click");
     expect(host.takeWhereabouts()).toEqual({ location: "/again.html#x" });
+  });
+
+  it("stopPropagation だけのハンドラ、別の窓へのフォーム、なりえない URL のリンクも、正しく言う", async () => {
+    await open("odd.html", `stop() {}`, `<form data-wcs="onsubmit#stop: stop" id="stopped" method="post"><button>a</button></form>
+      <form id="pop" target="_blank" method="post"><button>b</button></form><a id="bad" href="http://">c</a>`);
+    host.takeConsole();
+    await host.fire("#stopped button", "click");
+    expect(host.takeWhereabouts()).toEqual({ leaves: "/odd.html" });
+    await host.fire("#pop button", "click");
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(host.takeConsole()).toEqual([{ level: "info", text: `a form with target="_blank" → nothing: this server has no other window` }]);
+    await host.fire("#bad", "click");
+    expect(host.takeWhereabouts()).toEqual({});
   });
 
   it("一つの処理の中で動いた二つのフラグメントは、二つの履歴になる", async () => {

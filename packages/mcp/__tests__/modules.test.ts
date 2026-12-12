@@ -40,6 +40,7 @@ describe("fromCdn", () => {
     expect(name("https://cdn.jsdelivr.net/npm/@wcstack/state@4/dist/index.esm.js")).toBe("@wcstack/state");
     expect(name("https://cdn.jsdelivr.net/npm/@wcstack/state@4.34.0/dist/define.js")).toBe("@wcstack/state/define");
     expect(name("https://cdn.jsdelivr.net/npm/@wcstack/fetch/dist/auto.min.js")).toBe("@wcstack/fetch/auto");
+    expect(name("https://cdn.jsdelivr.net/npm/@wcstack/state@4/+esm")).toBe("@wcstack/state");
     expect(name("https://cdn.jsdelivr.net/npm/marked@18/lib/marked.esm.js")).toBeNull();
   });
 });

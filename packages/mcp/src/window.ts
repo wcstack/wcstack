@@ -28,6 +28,8 @@ export interface PageWindow {
   takeLeave(): string | null;
   /** Back (below 0) or forward in the page's own history. Throws when it has no such entry. */
   go(steps: number): void;
+  /** Takes out the listeners the page's own modules put on the window, the document, `<html>` and `<body>`, which outlive it here. */
+  dropListeners(): void;
   /** How the dialogs opened from now on are answered. */
   answerDialogs(answer: DialogAnswer): void;
   /** Takes the globals out again. */
@@ -109,6 +111,28 @@ function installNames(window: Record<string, unknown>): () => void {
   };
 }
 
+/**
+ * A line of a stack that is in a page's module: an inline one, or one with the mark of
+ * src/modules.ts. (The packages listen on the document too, once for all the pages: those stay.)
+ */
+const PAGE_CODE = /data:(?:text|application)\/javascript|[?&]wcs-mount=/;
+
+/** Keeps track of the listeners that page code puts on a target. Returns the function that takes them out. */
+function trackListeners(target: EventTarget): () => void {
+  type Listen = typeof target.addEventListener;
+  const { addEventListener, removeEventListener } = target;
+  let added: Parameters<Listen>[] = [];
+  (target as { addEventListener: Listen }).addEventListener = (...args: Parameters<Listen>): void => {
+    // 0 is the message, 1 this function, 2 its caller
+    if (PAGE_CODE.test(new Error().stack?.split("\n")[2] ?? "")) added.push(args);
+    addEventListener.apply(target, args);
+  };
+  return () => {
+    for (const args of added) removeEventListener.apply(target, args);
+    added = [];
+  };
+}
+
 /** One at a time in a process, after `installDom()`. */
 export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWindow {
   const win = window as unknown as Record<string, unknown> & { happyDOM: { setURL(url: string): void } };
@@ -175,7 +199,22 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
     },
   });
 
-  Object.assign(location, { reload: () => { reloads = true; } });
+  Object.assign(location, { reload: () => { if (isCurrent()) reloads = true; } });
+  // what a page that is gone asks of the address: nothing
+  const native = Object.getPrototypeOf(location) as Location;
+  for (const name of ["assign", "replace"] as const) {
+    const go = native[name];
+    Object.assign(location, { [name]: (url: string | URL) => { if (isCurrent()) go.call(location, url); } });
+  }
+  for (const name of ["href", "hash", "search", "pathname"] as const) {
+    const { get, set } = Object.getOwnPropertyDescriptor(native, name) as Required<PropertyDescriptor>;
+    Object.defineProperty(location, name, {
+      configurable: true,
+      enumerable: true,
+      get: () => get.call(location) as string,
+      set: (to: string) => { if (isCurrent()) set.call(location, to); },
+    });
+  }
 
   /** The page went to a new entry, or to several in one turn; those ahead are gone. */
   function added(): void {
@@ -189,28 +228,35 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
     const [here] = own.split("#");
     // a fragment: an entry of the same page
     if (location.href.split("#")[0] === here) return added();
-    leave = location.href;
+    // (what happy-dom makes of a URL that cannot be one, for which a browser goes nowhere)
+    if (location.href !== "about:blank") leave = location.href;
     win.happyDOM.setURL(own);
   }
 
   // A form or a link that asks for the page's own address moves nothing, and a browser loads the page
-  // again: the `#prevent` that is missing. Judged once every handler has run.
-  const asksAgain = (event: Event, url: () => string | null): void => {
+  // again: the `#prevent` that is missing. Judged once every handler has run, of a submit or a click
+  // that does something by itself (an event made by hand only runs its handlers).
+  const asksFor = (event: Event, url: string, target: string | null): void => {
     queueMicrotask(() => {
-      const to = event.defaultPrevented ? null : url();
-      if (to !== null && new URL(to, document.baseURI).href === own.split("#")[0]) reloads = true;
+      if (event.defaultPrevented) return;
+      if (!/^(?:|_self|_top|_parent)$/i.test(target ?? "")) {
+        // (a link's window.open() says so itself)
+        if (event.type === "submit") onDialog(`a form with target=${JSON.stringify(target)} → nothing: this server has no other window`);
+      } else if (URL.canParse(url, document.baseURI) && new URL(url, document.baseURI).href === own.split("#")[0]) reloads = true;
     });
   };
-  const elsewhere = (el: Element): boolean => !/^(?:|_self|_top|_parent)$/i.test(el.getAttribute("target") ?? "");
+  const { SubmitEvent, MouseEvent } = win as unknown as { SubmitEvent: typeof Event; MouseEvent: typeof Event };
   window.addEventListener("submit", (event) => {
     const form = event.target as HTMLFormElement;
-    if (elsewhere(form) || /^dialog$/i.test(form.getAttribute("method") ?? "")) return;
-    asksAgain(event, () => form.getAttribute("action") || own.split("#")[0]);
-  });
+    if (!(event instanceof SubmitEvent) || /^dialog$/i.test(form.getAttribute("method") ?? "")) return;
+    asksFor(event, form.getAttribute("action") || own.split("#")[0], form.getAttribute("target"));
+  }, true);
   window.addEventListener("click", (event) => {
-    const link = (event.target as Element).closest?.("a[href]");
-    if (link && !elsewhere(link) && !link.hasAttribute("download")) asksAgain(event, () => link.getAttribute("href"));
-  });
+    const link = event instanceof MouseEvent ? (event.target as Element).closest?.("a[href]") : null;
+    if (link && !link.hasAttribute("download")) asksFor(event, link.getAttribute("href") ?? "", link.getAttribute("target"));
+  }, true);
+
+  const drops = [window, document, document.documentElement, document.body].map(trackListeners);
 
   const removeNames = installNames(win);
 
@@ -248,6 +294,9 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
       if (!Number.isInteger(steps) || !move(steps)) {
         throw new Error(`"steps" must lead to an entry of the page's history: it has ${entry} back and ${last - entry} forward; got ${JSON.stringify(steps)}.`);
       }
+    },
+    dropListeners() {
+      for (const drop of drops) drop();
     },
     answerDialogs(next) {
       answer = next;

@@ -66,7 +66,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 | ツール | 引数 | 答え |
 |---|---|---|
-| `page_open` | `file`, `url?`, `fresh?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページでは `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
+| `page_open` | `file`, `url?`, `fresh?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
 | `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します |
 | `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき）。データ・リストと、パス getter 以外の getter には、いまの値の `type` が付き、JSON で 200 文字以内なら `value` に値そのものも付きます。例外を投げる getter には `error` が付きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
@@ -181,10 +181,11 @@ agent → page_go   { "steps": -1 }
 - **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのカスタム要素 — `<wcs-ws>`、ページ独自のもの — は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
 - **ページのスクリプトは動きません** — `<head>` の CDN ワンライナーも、マークアップの横に書いたインラインの `<script>` も。そのため上のパッケージは、ページが読み込んでいてもいなくても動きます。ページが要素を使っているのにパッケージの名前がどこにもないものは、ブラウザでは何もしないので、`missingScripts` に列挙します（`@wcstack/state` の名前もないページ、つまりバンドラのページは判断しません）。state 自身のスクリプトは動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
 - **モジュールはブラウザと同じ規則で見つけます**: `"./lib.js"` はそのファイルの隣、`"/lib.js"` とサイト自身の URL はページのルートの下、名前はページの import map から。CDN の `@wcstack/…` は、URL のバージョンにかかわらず、手元のパッケージを使います。それ以外のネットワーク上のモジュールは失敗し、エラーがその URL を示します。インラインの state やガードは、ブラウザと同じく、相対パスのモジュールを `import` できません。これには Node 22.15 以降が必要です。それより古い Node で見つかるのは、別ファイルの state からの相対パスだけです。
-- **編集したらページを開き直してください。** state ファイルは `page_open` のたびに読み直され、それが import するモジュールも読み直されます — Node 22.15 以降の場合。それより古い Node では import されたモジュールは最初のコピーのままなので、編集後はサーバーを再起動してください。
+- **編集したらページを開き直してください。** state ファイルは `page_open` のたびに読み直され、それが import するモジュールも読み直されます — Node 22.15 以降の場合。それより古い Node では import されたモジュールは最初のコピーのままなので、編集後はサーバーを再起動してください。`<wcs-layout src>` のファイルは、どの Node でもサーバーが動いている間に一度しか読まないので、これも再起動が必要です。
+- **一度しか報告されない間違いがあります。** `@wcstack/state` は、`<body>` に書いたバインディングや、ほかのフレームワークのディレクティブなど、いくつかの間違いを、ドキュメントやプロセスごとに一度だけ伝えます。サーバーではどちらも 1 つです。そのため、開き直した後に `console` が空でも、間違いがなくなったとは限りません。`npx @wcstack/lint` なら、ファイルの中の間違いを毎回見つけます。
 - **Navigation API はありません。** そのためルーターは、それがないブラウザと同じように動きます。`<wcs-link>`、`navigateUrl`、戻る・進むはページの中で移りますが、ふつうの `<a href="/items/3">` はページの読み込み（`leaves`）になります。Navigation API のあるブラウザでは、ルーターが引き受けます。
 - **window は 1 つです。** `window.open()` や、`target="_blank"` のリンクやフォームは何も開かず、`console` でそう伝えます。
-- **ページのコードが始めたものは、別のページを開いても続きます** — インターバルや、`window` のリスナー。前のページのインターバルが書いたもの、求めたもの、出力したものは、新しいページのものにはなりませんが、`window` のリスナーは動きます。まっさらな window にするには、サーバーを再起動してください。
+- **ページのコードが始めたインターバルは、別のページを開いても続きます**。ただし、それが書いたもの、求めたもの、出力したもの、動かしたアドレスは、新しいページのものにはなりません。コードが `window` や `document` に付けたリスナーは外します。
 - **Shadow root はスナップショットに含まれません**。属性に反映されないプロパティのうち、含まれるのはフォームのコントロールの `value`、`checked`、`selected` だけです（`indeterminate` などは含まれません）。それ以外は state を読んでください。
 - **happy-dom はブラウザではありません。** レイアウト、実際のイベントのタイミング、後からの `customElements.define` は再現されません — [`@wcstack/testing`](../testing/README.ja.md) が挙げている死角と同じです。それらに依存する部分には、実ブラウザのテストを残してください。
 

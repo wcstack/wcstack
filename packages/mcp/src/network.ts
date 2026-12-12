@@ -53,7 +53,8 @@ export interface Network {
    * it waits for. `work` then goes on by itself.
    *
    * A request made since it began is taken for what it waits for as soon as `ready()` says that the
-   * rest is done; one that waited before, or a rest that is not done, only after a longer while.
+   * rest is done; one that waited before, or a rest that is not done, only after a longer while — and
+   * so is one of a page that never stops asking (it polls).
    */
   wait<T>(work: () => Promise<T>, until: { readonly limit: number; readonly ready?: () => boolean }): Promise<{ readonly value: T } | "held" | "late">;
   /** Ends every `wait()`, as past its limit: the host closes. */
@@ -220,7 +221,7 @@ export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Net
         const look = setInterval(() => {
           const now = Date.now();
           const asked = [...held.keys()].some((id) => id > since) && ready();
-          const waits = held.size > 0 && now - Math.max(lastAt, start) >= (asked ? QUIET_MS : LONG_QUIET_MS);
+          const waits = held.size > 0 && (now - Math.max(lastAt, start) >= (asked ? QUIET_MS : LONG_QUIET_MS) || (asked && now - start >= LONG_QUIET_MS));
           if (!waits && !released && now - start < limit) return;
           clearInterval(look);
           done(waits ? "held" : "late");

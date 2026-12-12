@@ -139,3 +139,32 @@ describe("<wcs-storage>", () => {
     expect(sessionStorage.getItem("seen")).toBeNull();
   });
 });
+
+describe.skipIf(!canHookModules)("ページの中で共有するモジュール", () => {
+  it("state・ガード・後から入るボリュームが import する同じモジュールは、一つ。開き直せば新しくなる", async () => {
+    writeFileSync(join(site.root, "shop/auth.js"), `export const auth = { user: null, id: Math.random() };`);
+    writeFileSync(join(site.root, "shop/app.js"), `import { auth } from "./auth.js"; export default { routeName: "", navigateUrl: null, get id() { return auth.id; }, login() { auth.user = "ann"; } };`);
+    writeFileSync(join(site.root, "shop/vol.js"), `import { auth } from "/auth.js"; export default { id: auth.id, user: auth.user };`);
+    writeFileSync(join(site.root, "shop/members.html"), `<html><head><base href="/"></head><body><wcs-state src="/app.js"></wcs-state>
+      <wcs-router data-wcs="routeName: routeName; navigateUrl: navigateUrl"><template>
+        <wcs-route path="/" name="home"><h1>Home</h1></wcs-route>
+        <wcs-route path="/me" name="me" guard="/"><wcs-guard-handler><script type="module">
+          export default async () => { const { auth } = await import(new URL("/auth.js", location.href).href); return auth.user !== null; }
+        </script></wcs-guard-handler><wcs-state mount="vol" src="/vol.js"></wcs-state><h1>Me</h1></wcs-route>
+      </template></wcs-router><wcs-outlet></wcs-outlet></body></html>`);
+    await host.open("shop/members.html");
+    await host.write("navigateUrl", "/me");
+    expect(heading()).toContain("Home");
+    await host.call("login");
+    await host.write("navigateUrl", "/me");
+    for (let i = 0; i < 300 && host.read("routeName") !== "me"; i++) await delay(10);
+    expect(heading()).toContain("Me");
+    for (let i = 0; i < 300 && host.read("vol.user") !== "ann"; i++) await delay(10);
+    expect(host.read("vol.user")).toBe("ann");
+    const id = host.read("id");
+    expect(host.read("vol.id")).toBe(id);
+
+    await host.open("shop/members.html");
+    expect(host.read("id")).not.toBe(id);
+  });
+});
