@@ -1,11 +1,11 @@
 /**
- * The page host as an MCP server: seven tools and one resource.
+ * The page host as an MCP server: eight tools and one resource.
  *
  * Every tool answers with one JSON object, as text and as `structuredContent`. A failure is the
- * same shape with `error` and `isError` — the agent reads why and tries again — and whatever the
- * page printed since the last answer rides along as `console` (always there, empty when the page
- * printed nothing): `@wcstack/state` reports a wiring mistake there, and that is the report the
- * agent is here for.
+ * same shape with `error` and `isError` — the agent reads why and tries again. Three lists ride along
+ * on every answer, there when empty too: what changed in the state (`changed`), what the page asks
+ * the network for (`requests`), and what it printed (`console`) — `@wcstack/state` reports a wiring
+ * mistake there, and that is the report the agent is here for.
  *
  * The server holds nothing of its own: the page lives in the host, so one host can stand behind
  * every instance a transport makes (`serveStdio(() => createMcpServer(host))`), under either
@@ -15,6 +15,7 @@ import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
 import type { ConsoleMessage } from "./consoleTap.js";
 import type { FireInit, PageHost } from "./host.js";
 import { toJsonable } from "./json.js";
+import type { RequestAnswer } from "./network.js";
 import { VERSION } from "./version.js";
 
 /** The resource that mirrors the open page's state. */
@@ -26,13 +27,18 @@ export const MAX_RESULT_CHARS = 100_000;
 /** The most changes an answer lists in "changed"; past them, "changedMore" says how many were left out. */
 export const MAX_CHANGES = 50;
 
+/** The most requests an answer lists in "requests"; past them, "requestsMore" says how many were left out. */
+export const MAX_REQUESTS = 50;
+
 const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
   "Start with page_open; open the page again after editing its files.",
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
+  'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
-  'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which the page does not follow) — each with the "value" when it is short, else its "type".',
-  "Only @wcstack/state runs here: any other custom element (wcs-fetch, wcs-router, the page's own) stays undefined, and page_open lists those; the page's other scripts do not run.",
+  'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which neither the page nor a getter that reads it follows) — each with the "value" when it is short, else its "type".',
+  "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
+  "Only @wcstack/state, fetch, debounce and timer run here: any other custom element (wcs-router, wcs-storage, the page's own) stays undefined, and page_open lists those; the page's other scripts do not run.",
 ].join(" ");
 
 type Payload = Record<string, unknown>;
@@ -73,11 +79,14 @@ export function createMcpServer(host: PageHost): McpServer {
       };
       size = JSON.stringify(payload).length;
     }
-    // What changed in the state, and what the page printed, ride along; neither turns an answer into
-    // a failure. Both are there when empty too, so that "nothing" is said, not left to be guessed.
+    // What changed in the state, what the page asks for, and what it printed ride along; none turns an
+    // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
     const changes = host.takeChanges();
     payload.changed = changes.slice(0, MAX_CHANGES);
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
+    const requests = host.takeRequests();
+    payload.requests = requests.slice(0, MAX_REQUESTS);
+    if (requests.length > MAX_REQUESTS) payload.requestsMore = requests.length - MAX_REQUESTS;
     size = JSON.stringify(payload).length;
     const printed = host.takeConsole();
     const kept: ConsoleMessage[] = [];
@@ -99,7 +108,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with the state's keys as state_describe gives them, and the custom elements on the page that nothing defines here. Open the page again after editing its files.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files.",
       inputSchema: fromJsonSchema<{ file: string }>({
         type: "object",
         properties: { file: { type: "string", description: `The page's file, relative to the server's root directory (${host.root}).` } },
@@ -159,7 +168,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Call a state method",
       description:
-        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing.',
+        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing — or { "pending": true } when it waits for the answer to a request: it goes on after network_respond. A method that a row\'s element calls and that reads its row through a "*" path (this["items.*.name"]) has no row here: fire the event on that element (dom_fire) instead.',
       inputSchema: fromJsonSchema<{ method: string; args?: unknown[] }>({
         type: "object",
         properties: {
@@ -171,7 +180,8 @@ export function createMcpServer(host: PageHost): McpServer {
     },
     ({ method, args }) =>
       answer(async () => {
-        const result = await host.call(method, args);
+        const { result, pending } = await host.call(method, args);
+        if (pending) return { pending };
         return result === undefined ? { result: null, undefined: true } : { result };
       }),
   );
@@ -193,7 +203,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Fire a DOM event",
       description:
-        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". An empty "changed" in the answer says the event reached nothing that writes the state. The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted; and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
+        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". An empty "changed" in the answer says that nothing was written: the event has no handler there, or one ran and wrote nothing. The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted; and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
       inputSchema: fromJsonSchema<{ selector: string; type: string } & FireInit>({
         type: "object",
         properties: {
@@ -207,6 +217,31 @@ export function createMcpServer(host: PageHost): McpServer {
       }),
     },
     ({ selector, type, value, checked, detail }) => answer(async () => ({ ...(await host.fire(selector, type, { value, checked, detail })) })),
+  );
+
+  mcp.registerTool(
+    "network_respond",
+    {
+      title: "Answer a request of the page",
+      description:
+        'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true.',
+      inputSchema: fromJsonSchema<{ id: number } & RequestAnswer>({
+        type: "object",
+        properties: {
+          id: { type: "integer", description: 'The request\'s "id".' },
+          status: { type: "integer", minimum: 200, maximum: 599, description: "The HTTP status (default 200)." },
+          body: { description: 'The body: any JSON value, sent as application/json. For another kind, a string, with its "content-type" in headers. Leave out for an empty one.' },
+          headers: { type: "object", additionalProperties: { type: "string" }, description: "Response headers." },
+          fail: { type: "boolean", description: "true: no answer comes, and the request fails as without a connection." },
+        },
+        required: ["id"],
+      }),
+    },
+    ({ id, ...response }) =>
+      answer(async () => {
+        await host.respond(id, response);
+        return { answered: id };
+      }),
   );
 
   mcp.registerResource(

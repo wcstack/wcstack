@@ -53,11 +53,13 @@ describe("ページを開く前", () => {
 });
 
 describe("open", () => {
-  it("文書全体のページを開き、state のキーと未定義の要素を返す", async () => {
+  it("文書全体のページを開き、state のキーを返す", async () => {
     const opened = await host.open("cart/index.html");
     expect(opened.page).toBe("cart/index.html");
     expect(host.page).toBe("cart/index.html");
-    expect(opened.undefinedElements).toEqual(["wcs-fetch"]);
+    // <wcs-fetch> はホストが動かす(network.test.ts)
+    expect(opened.undefinedElements).toEqual([]);
+    expect(opened.missingScripts).toEqual([]);
     const keys = opened.state!;
     // データと getter は、今の値の種類と(短ければ)値そのもの
     expect(keyOf(keys, "count")).toEqual({ key: "count", kind: "data", type: "number", value: 0 });
@@ -278,18 +280,18 @@ describe("メソッドを呼ぶ", () => {
   });
 
   it("位置引数で呼び、戻り値を返し、DOM が追随する", async () => {
-    expect(await host.call("add", ["cherry", 30])).toBe(3);
+    expect(await host.call("add", ["cherry", 30])).toEqual({ result: 3 });
     expect(host.snapshot("tbody > tr").split("\n")).toHaveLength(3);
     expect(host.read("items.*.name", [2])).toBe("cherry");
   });
 
   it("引数なしでも呼べ、戻り値がなければ undefined", async () => {
-    expect(await host.call("increment")).toBeUndefined();
+    expect(await host.call("increment")).toEqual({ result: undefined });
     expect(host.read("count")).toBe(1);
   });
 
   it("async メソッドを待つ", async () => {
-    expect(await host.call("later", [5])).toBe("done");
+    expect(await host.call("later", [5])).toEqual({ result: "done" });
     expect(host.read("count")).toBe(11);
   });
 
@@ -512,7 +514,7 @@ describe("snapshot", () => {
     expect(html).toContain("<table>");
     expect(html).toContain(">apple</td>");
     expect(html).not.toContain("<wcs-state");
-    // 未定義の要素はそのまま残る
+    // 画面に出ない要素もマークアップのまま残る
     expect(html).toContain(`<wcs-fetch id="api"`);
   });
 
@@ -819,7 +821,7 @@ describe("順番", () => {
       host.call("increment"),
       host.open("inline.html"),
     ]);
-    expect(results[0]).toBe("done");
+    expect(results[0]).toEqual({ result: "done" });
     expect(results[1]).toBe(100);
     // 最後の open が終わった時点で、開いているのは inline.html
     expect(host.page).toBe("inline.html");

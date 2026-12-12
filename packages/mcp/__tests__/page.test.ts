@@ -1,4 +1,4 @@
-import { bodyOf } from "../src/page";
+import { bodyOf, notLoaded } from "../src/page";
 
 describe("bodyOf", () => {
   it("文書全体から body の中身を切り出す", () => {
@@ -22,5 +22,28 @@ describe("bodyOf", () => {
 
   it("大文字・属性・空白つきの閉じタグも扱う", () => {
     expect(bodyOf(`<BODY data-x="1">a</BODY >`)).toBe("a");
+  });
+});
+
+describe("notLoaded", () => {
+  const FETCH = "@wcstack/fetch";
+  const DEBOUNCE = "@wcstack/debounce";
+  const load = (name: string): string => `<script type="module" src="https://esm.run/${name}/auto"></script>`;
+
+  it("ページが名指しないパッケージを返す", () => {
+    expect(notLoaded(load("@wcstack/state") + load(FETCH), [FETCH, DEBOUNCE])).toEqual([DEBOUNCE]);
+    expect(notLoaded(load("@wcstack/state@4.34.0") + load("@wcstack/fetch@4.34.0"), [FETCH])).toEqual([]);
+    // 名前の前半が同じだけの別のパッケージや、コメントの中は、読み込みではない
+    expect(notLoaded(load("@wcstack/state") + load("@wcstack/fetch-more") + `<!-- ${load(FETCH)} -->`, [FETCH])).toEqual([FETCH]);
+  });
+
+  it("wcstack/auto は fetch も運ぶ", () => {
+    expect(notLoaded(load("wcstack"), [FETCH, DEBOUNCE])).toEqual([DEBOUNCE]);
+    expect(notLoaded(load("wcstack@4.34.0"), [FETCH])).toEqual([]);
+  });
+
+  it("@wcstack/state を名指さないページ(断片、バンドラの入口)は判断しない", () => {
+    expect(notLoaded(`<wcs-fetch></wcs-fetch>`, [FETCH])).toEqual([]);
+    expect(notLoaded(`<script type="module" src="/src/main.ts"></script>`, [FETCH])).toEqual([]);
   });
 });

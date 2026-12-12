@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createPageHost, type PageHost } from "../src/host";
-import { createMcpServer, MAX_CHANGES, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
+import { createMcpServer, MAX_CHANGES, MAX_REQUESTS, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
 import { VERSION } from "../src/version";
 import { copySite, type Site } from "./site";
 
@@ -13,26 +13,28 @@ let client: Client;
 const updated: string[] = [];
 
 type Printed = { level: string; text: string; count?: number }[];
+type Requests = { id: number; method: string; url: string; aborted?: true }[];
 type Changed = { path: string; indexes?: number[]; value?: unknown; type?: string; error?: string }[];
 
 /**
- * A tool's answer: the JSON object it gave without its `changed` / `changedMore` and `console`,
- * those, and whether it was a failure.
+ * A tool's answer: the JSON object it gave without its `changed` / `changedMore`, `requests` /
+ * `requestsMore` and `console`, those, and whether it was a failure.
  */
 async function call(
   name: string,
   args: Record<string, unknown> = {},
-): Promise<{ payload: Record<string, any>; changed: Changed; changedMore?: number; printed: Printed; isError: boolean }> {
+): Promise<{ payload: Record<string, any>; changed: Changed; changedMore?: number; requests: Requests; requestsMore?: number; printed: Printed; isError: boolean }> {
   const result = await client.callTool({ name, arguments: args });
   const text = (result.content as { type: string; text: string }[])[0].text;
   const whole = JSON.parse(text);
   // テキストと structuredContent は同じ内容
   expect(result.structuredContent).toEqual(whole);
-  const { changed, changedMore, console: printed, ...payload } = whole;
-  // changed と console はどの答えにもある(何も無ければ空)
+  const { changed, changedMore, requests, requestsMore, console: printed, ...payload } = whole;
+  // changed・requests・console はどの答えにもある(何も無ければ空)
   expect(Array.isArray(changed)).toBe(true);
+  expect(Array.isArray(requests)).toBe(true);
   expect(Array.isArray(printed)).toBe(true);
-  return { payload, changed, changedMore, printed, isError: result.isError === true };
+  return { payload, changed, changedMore, requests, requestsMore, printed, isError: result.isError === true };
 }
 
 beforeAll(async () => {
@@ -59,9 +61,9 @@ describe("サーバーの自己紹介", () => {
     expect(client.getInstructions()).toContain("Start with page_open");
   });
 
-  it("7 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
+  it("8 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["page_open", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire"]);
+    expect(tools.map((t) => t.name)).toEqual(["page_open", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond"]);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
     expect(readOnly).toEqual(["state_describe", "state_read", "dom_snapshot"]);
     const write = tools.find((t) => t.name === "state_write")!;
@@ -86,10 +88,13 @@ describe("ページを開く前", () => {
 
 describe("page_open", () => {
   it("ページを開いて、state のキーと未定義の要素を返す", async () => {
-    const { payload, printed, isError } = await call("page_open", { file: "cart/index.html" });
+    const { payload, requests, printed, isError } = await call("page_open", { file: "cart/index.html" });
     expect(isError).toBe(false);
     expect(payload.page).toBe("cart/index.html");
-    expect(payload.undefinedElements).toEqual(["wcs-fetch"]);
+    expect(payload.undefinedElements).toEqual([]);
+    expect(payload.missingScripts).toEqual([]);
+    // ページの <wcs-fetch> が出したリクエストは、答えを待っている
+    expect(requests).toEqual([{ id: expect.any(Number), method: "GET", url: "/api/items" }]);
     expect(payload.state.find((k: { key: string }) => k.key === "add")).toEqual({ key: "add", kind: "method", signature: "add(name, price = 0)" });
     expect(payload.state.find((k: { key: string }) => k.key === "total")).toEqual({ key: "total", kind: "getter", type: "number", value: 275 });
     // 何も出ていないことも、空の console で言う
@@ -353,5 +358,61 @@ describe("接続の終わり", () => {
     expect(idle.isConnected()).toBe(false);
     await host.write("count", 8);
     expect(host.read("count")).toBe(8);
+  });
+});
+
+describe("行のメソッド", () => {
+  it("行の要素から呼べば行があり、state_call では行がない(説明が言うとおり)", async () => {
+    writeFileSync(join(site.root, "rows.html"), `<wcs-state><script type="module">export default { items: [{ name: "a" }, { name: "b" }], last: "", pick() { this.last = this["items.*.name"] ?? "no row"; } };</script></wcs-state>
+<ul><template data-wcs="for: items"><li data-wcs="onclick: pick"></li></template></ul>`);
+    await call("page_open", { file: "rows.html" });
+    expect((await call("dom_fire", { selector: "li:nth-of-type(2)", type: "click" })).changed).toEqual([{ path: "last", value: "b" }]);
+    expect((await call("state_call", { method: "pick" })).changed).toEqual([{ path: "last", value: "no row" }]);
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === "state_call")!.description).toContain("has no row here");
+  });
+});
+
+describe("network_respond と requests", () => {
+  const page = (name: string, state: string, body = ""): void => {
+    writeFileSync(join(site.root, name), `<wcs-state><script type="module">export default { ${state} };</script></wcs-state>${body}`);
+  };
+
+  it("待っているリクエストがどの答えにも出て、答えると続きが動く", async () => {
+    page("net.html", `items: [], async load() { this.items = await (await fetch("/api/items", { method: "POST", body: "{}" })).json(); }`, `<button id="go" data-wcs="onclick: load">Go</button>`);
+    expect((await call("page_open", { file: "net.html" })).requests).toEqual([]);
+
+    // ハンドラが待っていても、クリックは答える
+    const clicked = await call("dom_fire", { selector: "#go", type: "click" });
+    expect(clicked.payload).toEqual({ defaultPrevented: false });
+    expect(clicked.requests).toEqual([{ id: expect.any(Number), method: "POST", url: "/api/items", body: "{}" }]);
+    const { id } = clicked.requests[0];
+    expect((await call("state_read", { path: "items" })).requests).toEqual(clicked.requests);
+
+    const answered = await call("network_respond", { id, body: [1, 2] });
+    expect(answered.payload).toEqual({ answered: id });
+    expect(answered.changed).toEqual([{ path: "items", value: [1, 2] }]);
+    expect(answered.requests).toEqual([]);
+  });
+
+  it("応答を待つ state_call は pending: true で答える", async () => {
+    const { payload, requests } = await call("state_call", { method: "load" });
+    expect(payload).toEqual({ pending: true });
+    await call("network_respond", { id: requests[0].id, status: 200, body: [], headers: { "x-total": "0" } });
+  });
+
+  it("待っていないリクエストへの答えは、待っているものを挙げて失敗する", async () => {
+    const { payload, isError } = await call("network_respond", { id: 9999 });
+    expect(isError).toBe(true);
+    expect(payload.error).toBe("No request 9999 waits for an answer. Waiting: (none).");
+  });
+
+  it("一つの答えに並べる数には上限があり、残りの数を requestsMore で言う", async () => {
+    page("many-requests.html", `burst(n) { for (let i = 0; i < n; i++) fetch("/api/" + i); }`);
+    await call("page_open", { file: "many-requests.html" });
+    const { requests, requestsMore } = await call("state_call", { method: "burst", args: [MAX_REQUESTS + 3] });
+    expect(requests).toHaveLength(MAX_REQUESTS);
+    expect(requests[0].url).toBe("/api/0");
+    expect(requestsMore).toBe(3);
   });
 });

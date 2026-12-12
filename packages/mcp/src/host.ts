@@ -3,10 +3,11 @@
  * agent does with it — open it, look at its state, change it, act as a user would, read what it shows.
  *
  * The page runs as a test's does: `installDom()` gives the process a happy-dom window, and `mount()`
- * (`@wcstack/testing`) registers `<wcs-state>`, inserts the page's body and waits for its bindings.
- * The state is reached through `<wcs-state>`'s own API — `createState()` and `$resolve`, what
- * `mount()`'s `state()` hands back — so a write here travels the same path as a write from the page's
- * code. `@wcstack/state` is not changed, and nothing of its internals is read.
+ * (`@wcstack/testing`) registers `<wcs-state>` and the I/O elements that need no browser (`IO`),
+ * inserts the page's body and waits for its bindings. The state is reached through `<wcs-state>`'s own
+ * API — `createState()` and `$resolve`, as `mount()`'s `state()` does — so a write here travels the
+ * same path as a write from the page's code. `@wcstack/state` is not changed, and nothing of its
+ * internals is read. What the page requests is held for the agent to answer (src/network.ts).
  *
  * What changes is heard through the DevTools Hook Protocol (docs/devtools-hook-protocol.md): the
  * host attaches as a listener and tells its own listeners at every `state:update-batch` (one per
@@ -20,12 +21,13 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
-import { fire as dispatch, installDom, mount, settle, type MountedApp, type StateHandle } from "@wcstack/testing";
+import { fire as dispatch, installDom, mount, settle, type BootstrapFunction, type StateHandle } from "@wcstack/testing";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { toJsonable, typeOf } from "./json.js";
 import { followModuleEdits } from "./moduleReload.js";
+import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
-import { bodyOf } from "./page.js";
+import { bodyOf, notLoaded } from "./page.js";
 
 /** What a top-level key of the state is. */
 export type StateKeyKind = "data" | "list" | "getter" | "method";
@@ -55,14 +57,33 @@ export interface StateKey {
 export interface OpenedPage {
   /** The file, relative to the root, with `/`. */
   readonly page: string;
-  /** The keys of the page's state, as `describe()` gives them; `null` when the page has no `<wcs-state>`. */
+  /**
+   * The keys of the page's state, as `describe()` gives them; `null` when the page has no `<wcs-state>`,
+   * or one whose state is itself a request that waits for its answer.
+   */
   readonly state: readonly StateKey[] | null;
   /**
-   * Custom elements on the page that nothing defined, by tag name. The host registers `<wcs-state>`
-   * only, and runs no script of the page: a `<wcs-fetch>`, a `<wcs-router>` or the page's own
-   * element stays an unknown element here, and does nothing.
+   * Custom elements on the page that nothing defined, by tag name. The host registers `<wcs-state>` and
+   * the elements of `IO`, and runs no script of the page: a `<wcs-router>` or the page's own element
+   * stays an unknown element here, and does nothing.
    */
   readonly undefinedElements: readonly string[];
+  /**
+   * Packages whose elements the page uses and the host runs, but which no script of the page loads
+   * (`"@wcstack/debounce"`): in a browser those elements would stay undefined.
+   */
+  readonly missingScripts: readonly string[];
+}
+
+/** What a call to a method came to. */
+export interface CallResult {
+  /** What the method returned. */
+  readonly result?: unknown;
+  /**
+   * It had not returned: it waits for the answer to a request (`takeRequests()`). It goes on once the
+   * request is answered; what it then returns is not kept, what it writes is in `takeChanges()`.
+   */
+  readonly pending?: true;
 }
 
 export interface FireInit {
@@ -144,7 +165,8 @@ export interface PageHost {
   /**
    * Opens a page file — relative to the root, or absolute inside it — in place of the one open.
    * Rejects when the file cannot be read, or the page does not become ready (its state fails to
-   * load, …); no page is open then.
+   * load, …); no page is open then. A page whose `$connectedCallback` waits for the answer to a request
+   * is open meanwhile: its bindings are up.
    */
   open(file: string): Promise<OpenedPage>;
   /** The keys of the open page's state, with what each value is now (and the value, when it is short). */
@@ -153,8 +175,11 @@ export interface PageHost {
   read(path: string, indexes?: readonly number[]): unknown;
   /** Writes the value at a state path, waits for the page to follow, and returns the value read back. */
   write(path: string, value: unknown, indexes?: readonly number[]): Promise<unknown>;
-  /** Calls a method of the state, waits for it and for the page to follow, and returns what it returned. */
-  call(method: string, args?: readonly unknown[]): Promise<unknown>;
+  /**
+   * Calls a method of the state, waits for it and for the page to follow, and says what it returned —
+   * or that it waits for the answer to a request it made.
+   */
+  call(method: string, args?: readonly unknown[]): Promise<CallResult>;
   /**
    * The rendered markup: the elements a selector matches, or — without one — the page's body
    * (its `<wcs-state>` and `<script>` elements left out, at any depth). A form control shows what it
@@ -172,7 +197,17 @@ export interface PageHost {
   fire(selector: string, type: string, init?: FireInit): Promise<FireResult>;
   /** The state's data and getters by top-level key (no methods, no path getters). */
   tree(): Record<string, unknown>;
-  /** What the page printed since the last call. */
+  /**
+   * The requests of the page that wait for an answer (`respond()`), oldest first, then those the page
+   * gave up since the last call.
+   */
+  takeRequests(): PageRequest[];
+  /** Answers a request of the page, and waits for the page to follow. */
+  respond(id: number, answer?: RequestAnswer): Promise<void>;
+  /**
+   * What the page printed since the last call. (Not @wcstack/state's word, 5 s after a page opened,
+   * that an element is undefined: `open()` said which are, and the advice to load a script is no help here.)
+   */
   takeConsole(): ConsoleMessage[];
   /**
    * What changed in the state since the last call (or since the page was opened): the paths written,
@@ -196,6 +231,32 @@ const HOST_OPTIONS: OptionSpec = {
 
 /** Where the page lives, as far as its own URLs go: `<root>/app/index.html` is `http://localhost/app/index.html`. */
 const ORIGIN = "http://localhost";
+
+/**
+ * The wcstack elements the host runs beside `<wcs-state>`, by package: those whose platform API is
+ * there without a browser. A request is held for the agent (src/network.ts), a timer is a timer. (An
+ * `<wcs-infinite-scroll>` is defined with them, but nothing scrolls here.)
+ */
+const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly define: BootstrapFunction }>> = {
+  "@wcstack/fetch": {
+    tags: ["wcs-fetch", "wcs-fetch-header", "wcs-fetch-body", "wcs-infinite-scroll"],
+    define: async () => (await import("@wcstack/fetch")).bootstrapFetch(),
+  },
+  "@wcstack/debounce": {
+    tags: ["wcs-debounce", "wcs-throttle"],
+    define: async () => (await import("@wcstack/debounce")).bootstrapDebounce(),
+  },
+  "@wcstack/timer": {
+    tags: ["wcs-timer"],
+    define: async () => (await import("@wcstack/timer")).bootstrapTimer(),
+  },
+};
+
+/** Run before a page goes in, `<wcs-state>` last, as a page's scripts are written. Loaded late: they need the window. */
+const BOOTSTRAP: readonly BootstrapFunction[] = [
+  ...Object.values(IO).map(({ define }) => define),
+  async () => (await import("@wcstack/state")).bootstrapState(),
+];
 
 /** Elements `snapshot()` leaves out of the body: they are the page's code, not what it shows. */
 const NOT_SHOWN = "wcs-state, script";
@@ -327,13 +388,50 @@ function boundOf(event: HookEvent): Bound | null {
   return { node, prop: propName, path: statePathName, indexes: event.absoluteAddress?.listIndex?.indexes ?? [] };
 }
 
-/** Custom elements nothing defined — on the page, and in the templates still on it. */
-function undefinedElements(root: ParentNode, names = new Set<string>()): Set<string> {
+/** The tags of the custom elements on the page, and in the templates still on it. */
+function customTags(root: ParentNode, names = new Set<string>()): Set<string> {
   for (const el of root.querySelectorAll("*")) {
-    if (el.localName.includes("-") && customElements.get(el.localName) === undefined) names.add(el.localName);
-    if (el.localName === "template") undefinedElements((el as HTMLTemplateElement).content, names);
+    if (el.localName.includes("-")) names.add(el.localName);
+    if (el.localName === "template") customTags((el as HTMLTemplateElement).content, names);
   }
   return names;
+}
+
+interface StateElement extends HTMLElement {
+  createState(mutability: "readonly" | "writable", callback: (state: never) => void): void;
+  createStateAsync(mutability: "readonly" | "writable", callback: (state: never) => Promise<void>): Promise<void>;
+}
+
+/**
+ * The page's root state, read and written as `mount()`'s `state()` does — made here, since a page whose
+ * `$connectedCallback` waits for an answer is used before `mount()` hands its own back. `null` without
+ * a `<wcs-state>`, or while its state is loading.
+ */
+function rootState(): StateHandle | null {
+  const element = [...document.querySelectorAll<StateElement>("wcs-state")]
+    .find((el) => !el.hasAttribute("mount") && !el.hasAttribute("bind-component"));
+  if (element === undefined) return null;
+  const handle: StateHandle = {
+    element,
+    read(fn) {
+      let out!: ReturnType<typeof fn>;
+      element.createState("readonly", (state) => {
+        out = fn(state);
+      });
+      return out;
+    },
+    async write(fn) {
+      await element.createStateAsync("writable", async (state) => {
+        await fn(state);
+      });
+    },
+  };
+  try {
+    handle.read(() => undefined);
+  } catch {
+    return null;
+  }
+  return handle;
 }
 
 /** How `snapshot()` writes the page: the DOM's own serialization, but for these. */
@@ -446,6 +544,15 @@ function write(node: Node, shown: Display): string {
   return `<${tag}${attributes}>${inner}</${tag}>`;
 }
 
+/**
+ * Whether a page that still connects can only be waiting for the answer to a request: its state is up
+ * (or there is none to wait for), or the state is that request. One whose module is still loading is not.
+ */
+const onlyWaits = (): boolean => {
+  const element = document.querySelector("wcs-state");
+  return element === null || rootState() !== null || /\.json(?:[?#]|$)/.test(element.getAttribute("src") ?? "");
+};
+
 function withTimeout<T>(work: Promise<T>, ms: number, page: string): Promise<T> {
   return new Promise<T>((done, fail) => {
     // Node's own timer: one of the window's would be among the work `mount()` waits for
@@ -475,8 +582,10 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   // an edit to a module the state file imports reaches the page opened again (src/moduleReload.ts)
   const stopFollowing = followModuleEdits();
   let restoreDom: () => Promise<void>;
+  let network: Network;
   try {
     restoreDom = await installDom({ url: `${ORIGIN}/` });
+    network = holdRequests({ origin: ORIGIN, fileOf: (url) => fileAt(url) });
   } catch (error) {
     stopFollowing();
     tap.restore();
@@ -490,8 +599,9 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   };
   happyDOM.settings.navigation.disableChildPageNavigation = true;
 
-  let app: MountedApp | null = null;
   let page: string | null = null;
+  /** The elements `open()` reported as undefined. */
+  let unknownTags: readonly string[] = [];
   let closed = false;
   let detachHook: (() => void) | null = null;
   /** The page's bindings, as the DevTools ledger reports them, by the ledger's own entry. */
@@ -514,8 +624,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
   };
 
-  /** `<wcs-state src>` names a URL under the page's origin: the file at that path under the root. */
-  const resolveModule = (url: URL): string | null => {
+  /** The file a URL under the page's origin names (a `<wcs-state src>`, a request): the one at that path under the root. */
+  function fileAt(url: URL): string | null {
     if (url.origin !== ORIGIN) return null;
     let file: string;
     try {
@@ -524,7 +634,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return null;
     }
     return within(file) ? file : null;
-  };
+  }
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -565,24 +675,28 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     });
   };
 
-  const opened = (): MountedApp => {
+  const checkOpen = (): void => {
     if (closed) throw new Error("The page host is closed.");
-    if (app === null) throw new Error(`No page is open. Open one first: page_open { "file": "index.html" }.`);
-    return app;
-  };
-
-  const stateOrNull = (mounted: MountedApp): StateHandle | null => {
-    try {
-      return mounted.state();
-    } catch {
-      return null;
-    }
+    if (page === null) throw new Error(`No page is open. Open one first: page_open { "file": "index.html" }.`);
   };
 
   const state = (): StateHandle => {
-    const handle = stateOrNull(opened());
-    if (handle === null) throw new Error(`"${page}" has no <wcs-state>.`);
-    return handle;
+    checkOpen();
+    const handle = rootState();
+    if (handle !== null) return handle;
+    throw new Error(document.querySelector("wcs-state") === null
+      ? `"${page}" has no <wcs-state>.`
+      : `The <wcs-state> of "${page}" has no state yet: it waits for the answer to a request ("requests").`);
+  };
+
+  /** Takes the page out: its elements disconnect, and what they asked for is forgotten. */
+  const unmount = (): void => {
+    document.body.innerHTML = "";
+    page = null;
+    unknownTags = [];
+    bindings.clear();
+    baseline = null;
+    network.clear();
   };
 
   /** Checks a path before it reaches the state: a key the state lacks would read `undefined`, and a write would make it. */
@@ -645,33 +759,35 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           throw new Error(`Cannot read "${file}" (${absolute}): ${(error as NodeJS.ErrnoException).code ?? messageOf(error)}.`);
         }
 
-        app?.unmount();
-        app = null;
-        page = null;
-        bindings.clear();
-        baseline = null;
+        unmount();
         const name = relative(root, absolute).split(sep).join("/");
         // the page's own address, so that what it names relatively (`<wcs-state src="./state.js">`) is found beside it
         happyDOM.setURL(`${ORIGIN}/${name.split("/").map(encodeURIComponent).join("/")}`);
-        let mounted: MountedApp;
         try {
-          mounted = await withTimeout(mount(bodyOf(text), { resolveModule }), timeout, name);
+          // A page that waits for an answer is open: a `$connectedCallback` that awaits a fetch() runs once
+          // the bindings are up. (Should it fail later, @wcstack/state says so on the console.)
+          const connect = () => mount(bodyOf(text), { resolveModule: fileAt, bootstrap: BOOTSTRAP });
+          await withTimeout(network.unlessHeld(connect, onlyWaits), timeout, name);
+          // an element whose input a binding sets acts on it a turn later: a <wcs-fetch> asks for its url
+          await settle();
         } catch (error) {
-          document.body.innerHTML = "";
+          unmount();
           throw error;
         }
-        app = mounted;
         page = name;
         listenToState();
         notify();
-        const handle = stateOrNull(mounted);
+        const handle = rootState();
+        const tags = customTags(document);
+        unknownTags = [...tags].filter((tag) => customElements.get(tag) === undefined).sort();
         // what the page started with is not a change: changes count from here
         written.clear();
         baseline = handle === null ? null : topValues(handle);
         return {
           page: name,
           state: handle === null ? null : keysOf(handle, true),
-          undefinedElements: [...undefinedElements(mounted.root)].sort(),
+          undefinedElements: unknownTags,
+          missingScripts: notLoaded(text, Object.keys(IO).filter((name) => IO[name].tags.some((tag) => tags.has(tag)))),
         };
       });
     },
@@ -706,17 +822,20 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           throw new Error(`The state has no method "${method}". Its methods: ${methods.map((k) => k.signature ?? k.key).join(", ") || "(none)"}.`);
         }
         let result: unknown;
-        await handle.write(async (s: Record<string, (...a: unknown[]) => unknown>) => {
+        let work!: Promise<void>;
+        const done = await network.unlessHeld(() => (work = handle.write(async (s: Record<string, (...a: unknown[]) => unknown>) => {
           result = await s[method](...args);
-        });
+        })));
         await settle();
-        return result;
+        if (done !== null) return { result };
+        work.catch((error: unknown) => tap.push("error", `${method}() threw after the answer it waited for: ${messageOf(error)}`));
+        return { pending: true };
       });
     },
 
     snapshot(selector) {
-      const mounted = opened();
-      const body = mounted.container;
+      checkOpen();
+      const { body } = document;
       if (selector === undefined) {
         // the body's markup, text beside the elements too (a `{{ }}` straight in the body)
         const shown = display(body, bindings.values(), true);
@@ -724,7 +843,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       }
       let found: Element[];
       try {
-        found = [...mounted.root.querySelectorAll(selector)];
+        found = [...document.querySelectorAll(selector)];
       } catch (error) {
         throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
       }
@@ -735,10 +854,10 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
 
     fire(selector, type, init = {}) {
       return inTurn(async () => {
-        const mounted = opened();
+        checkOpen();
         let target: Element | null;
         try {
-          target = mounted.root.querySelector(selector);
+          target = document.querySelector(selector);
         } catch (error) {
           throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
         }
@@ -763,15 +882,15 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
             if (event.type === "submit") submitted = event;
             else if (!refused.includes(event.target as Element)) refused.push(event.target as Element);
           };
-          mounted.root.addEventListener("submit", heard, true);
-          mounted.root.addEventListener("invalid", heard, true);
+          document.addEventListener("submit", heard, true);
+          document.addEventListener("invalid", heard, true);
           const { MouseEvent } = window as unknown as { MouseEvent: new (type: string, init: EventInit) => Event };
           const event = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
           try {
             target.dispatchEvent(event);
           } finally {
-            mounted.root.removeEventListener("submit", heard, true);
-            mounted.root.removeEventListener("invalid", heard, true);
+            document.removeEventListener("submit", heard, true);
+            document.removeEventListener("invalid", heard, true);
           }
           ({ defaultPrevented } = event);
         } else {
@@ -803,18 +922,34 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return out;
     },
 
+    takeRequests() {
+      return network.take();
+    },
+
+    respond(id, answer = {}) {
+      return inTurn(async () => {
+        checkOpen();
+        network.respond(id, answer);
+        // the body is read and parsed before the page's code has it, so twice
+        await settle();
+        await settle();
+      });
+    },
+
     takeConsole() {
-      return tap.take();
+      return tap.take().filter(({ text }) => !text.includes("[wcs/element-undefined]") || !unknownTags.some((tag) => text.includes(`<${tag}>`)));
     },
 
     takeChanges() {
       const recorded = [...written.values()];
       written.clear();
-      const handle = app === null ? null : stateOrNull(app);
-      if (handle === null || baseline === null) return [];
+      const handle = page === null ? null : rootState();
+      if (handle === null) return [];
       const before = baseline;
       const now = topValues(handle);
       baseline = now;
+      // the state came only now (it was itself a request): what it starts with is not a change
+      if (before === null) return [];
       const changes = recorded.map(({ path, indexes }) => change(path, indexes, () => read(handle, path, indexes)));
       // a key no path written already says: a getter that reads what was written, or a value the
       // page changed in place (a push into a list), which no drain names
@@ -842,16 +977,13 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       await queue;
       detachHook?.();
       detachHook = null;
-      bindings.clear();
       written.clear();
-      baseline = null;
       listeners.clear();
-      app?.unmount();
-      app = null;
-      page = null;
+      unmount();
       try {
         await restoreDom();
       } finally {
+        network.restore();
         stopFollowing();
         tap.restore();
         hostOpen = false;

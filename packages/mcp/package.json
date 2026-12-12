@@ -53,9 +53,12 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "^2.5.0",
+    "@wcstack/debounce": "4.34.0",
+    "@wcstack/fetch": "4.34.0",
     "@wcstack/server": "4.34.0",
     "@wcstack/state": "4.34.0",
     "@wcstack/testing": "4.34.0",
+    "@wcstack/timer": "4.34.0",
     "happy-dom": "^21.0.4"
   },
   "devDependencies": {
