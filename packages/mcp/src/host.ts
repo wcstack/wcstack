@@ -105,6 +105,28 @@ export interface InvalidControl {
   readonly message?: string;
 }
 
+/**
+ * Something that changed in the state: a path written — by the page's code, a binding, a write here
+ * — with the row index of each of its `*`, or a top-level key whose value is not what it was (a
+ * getter that reads what was written).
+ */
+export interface StateChange {
+  readonly path: string;
+  /** One row index per `*` in the path; left out for a path without `*`. */
+  readonly indexes?: readonly number[];
+  /** The value now, as JSON, when it is short (as `describe()` shows one). */
+  readonly value?: unknown;
+  /** What the value is now, when it is too long to show (or `undefined`). */
+  readonly type?: string;
+  /** What reading it threw (a getter). */
+  readonly error?: string;
+  /**
+   * `false` for a key found by comparing values, not written: a getter that reads what was — or a
+   * value the page changed in place, which no binding hears (a list needs a new array).
+   */
+  readonly written?: false;
+}
+
 export interface PageHostOptions {
   /** The directory pages are read from (default: the current directory). No file outside it is read. */
   readonly root?: string;
@@ -152,6 +174,12 @@ export interface PageHost {
   tree(): Record<string, unknown>;
   /** What the page printed since the last call. */
   takeConsole(): ConsoleMessage[];
+  /**
+   * What changed in the state since the last call (or since the page was opened): the paths written,
+   * in the order they were first written, then the top-level keys whose value differs that no path
+   * written already says (a getter). Empty when no page with a state is open.
+   */
+  takeChanges(): StateChange[];
   /** Keeps a message for the next `takeConsole()` — an error caught outside a call. */
   report(level: ConsoleLevel, text: string): void;
   /** Calls `listener` whenever the page's state changed, or another page was opened. Returns the function that stops it. */
@@ -204,11 +232,19 @@ interface Bound {
   readonly indexes: readonly number[];
 }
 
+/** An address of the DevTools Hook Protocol: a state path, and the rows of its `*`. */
+interface HookAddress {
+  readonly absolutePathInfo?: { readonly pathInfo?: { readonly path?: unknown } };
+  readonly listIndex?: { readonly indexes?: readonly number[] } | null;
+}
+
 /** An event of the DevTools Hook Protocol, as far as the host reads one. */
 interface HookEvent {
   readonly type?: string;
   readonly binding?: { readonly node?: Node; readonly propName?: unknown; readonly statePathName?: unknown };
-  readonly absoluteAddress?: { readonly listIndex?: { readonly indexes?: readonly number[] } | null };
+  readonly absoluteAddress?: HookAddress;
+  /** `state:update-batch`: the addresses written in the drain. */
+  readonly addresses?: Iterable<HookAddress>;
 }
 
 let hostOpen = false;
@@ -235,6 +271,19 @@ function signatureOf(fn: (...args: never[]) => unknown): string | undefined {
 function shortValue(value: unknown): { value?: unknown } {
   const json = toJsonable(value);
   return json !== undefined && JSON.stringify(json).length <= SHOWN_VALUE_CHARS ? { value: json } : {};
+}
+
+/** A change at a path, with the value there now (`readNow`) as `describe()` shows one. */
+function change(path: string, indexes: readonly number[], readNow: () => unknown): StateChange {
+  const at = indexes.length > 0 ? { path, indexes } : { path };
+  let value: unknown;
+  try {
+    value = readNow();
+  } catch (error) {
+    return { ...at, error: messageOf(error) };
+  }
+  const shown = shortValue(value);
+  return { ...at, ...("value" in shown ? shown : { type: typeOf(value) }) };
 }
 
 /** The state's top-level keys; `withValues` adds what each value is now, reading the getters (`describe()`). */
@@ -447,6 +496,10 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   let detachHook: (() => void) | null = null;
   /** The page's bindings, as the DevTools ledger reports them, by the ledger's own entry. */
   const bindings = new Map<object, Bound>();
+  /** The paths written since the last `takeChanges()`, as the drains report them: `"todos.*.done 1"` → its parts. */
+  const written = new Map<string, { readonly path: string; readonly indexes: readonly number[] }>();
+  /** The top-level values at the last `takeChanges()` (or the page's opening), as JSON text, by key. */
+  let baseline: Map<string, string> | null = null;
   const listeners = new Set<() => void>();
   /** One thing at a time: an `open()` must not land in the middle of a write. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -495,8 +548,15 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     if (typeof registry?.addListener !== "function") return;
     detachHook = registry.addListener({
       onEvent(_sourceId, event) {
-        if (event.type === "state:update-batch") notify();
-        else if (event.type === "state:binding-removed" && event.binding !== undefined) bindings.delete(event.binding);
+        if (event.type === "state:update-batch") {
+          for (const { absolutePathInfo, listIndex } of event.addresses ?? []) {
+            const path = absolutePathInfo?.pathInfo?.path;
+            if (typeof path !== "string") continue;
+            const indexes = listIndex?.indexes ?? [];
+            written.set(`${path} ${indexes.join(",")}`, { path, indexes });
+          }
+          notify();
+        } else if (event.type === "state:binding-removed" && event.binding !== undefined) bindings.delete(event.binding);
         else if (event.type === "state:binding-added" && event.binding !== undefined) {
           const bound = boundOf(event);
           if (bound !== null) bindings.set(event.binding, bound);
@@ -552,6 +612,20 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   const read = (handle: StateHandle, path: string, indexes: readonly number[]): unknown =>
     handle.read((s: { $resolve(path: string, indexes: readonly number[]): unknown }) => s.$resolve(path, indexes));
 
+  /** Each top-level data key's and getter's value now, as JSON text — what `takeChanges()` compares. */
+  const topValues = (handle: StateHandle): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const { key, kind } of keysOf(handle)) {
+      if (kind === "method" || key.includes("*")) continue;
+      try {
+        out.set(key, JSON.stringify(toJsonable(read(handle, key, []))) ?? "undefined");
+      } catch (error) {
+        out.set(key, `[error: ${messageOf(error)}]`);
+      }
+    }
+    return out;
+  };
+
   return {
     root,
     get page() {
@@ -575,6 +649,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         app = null;
         page = null;
         bindings.clear();
+        baseline = null;
         const name = relative(root, absolute).split(sep).join("/");
         // the page's own address, so that what it names relatively (`<wcs-state src="./state.js">`) is found beside it
         happyDOM.setURL(`${ORIGIN}/${name.split("/").map(encodeURIComponent).join("/")}`);
@@ -590,6 +665,9 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         listenToState();
         notify();
         const handle = stateOrNull(mounted);
+        // what the page started with is not a change: changes count from here
+        written.clear();
+        baseline = handle === null ? null : topValues(handle);
         return {
           page: name,
           state: handle === null ? null : keysOf(handle, true),
@@ -729,6 +807,24 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return tap.take();
     },
 
+    takeChanges() {
+      const recorded = [...written.values()];
+      written.clear();
+      const handle = app === null ? null : stateOrNull(app);
+      if (handle === null || baseline === null) return [];
+      const before = baseline;
+      const now = topValues(handle);
+      baseline = now;
+      const changes = recorded.map(({ path, indexes }) => change(path, indexes, () => read(handle, path, indexes)));
+      // a key no path written already says: a getter that reads what was written, or a value the
+      // page changed in place (a push into a list), which no drain names
+      for (const [key, json] of now) {
+        if (before.get(key) === json || changes.some((c) => c.path === key || c.path.startsWith(`${key}.`))) continue;
+        changes.push({ ...change(key, [], () => read(handle, key, [])), written: false });
+      }
+      return changes;
+    },
+
     report(level, text) {
       tap.push(level, text);
     },
@@ -747,6 +843,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       detachHook?.();
       detachHook = null;
       bindings.clear();
+      written.clear();
+      baseline = null;
       listeners.clear();
       app?.unmount();
       app = null;

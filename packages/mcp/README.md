@@ -14,14 +14,15 @@ agent → page_open   { "file": "index.html" }
           "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
                      { "key": "increment", "kind": "method", "signature": "increment()" } ],
           "undefinedElements": [],
+          "changed": [],
           "console": [ { "level": "error",
                          "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
 
 agent → dom_fire     { "selector": "button", "type": "click" }
-      ← { "defaultPrevented": false, "console": [] }
+      ← { "defaultPrevented": false, "changed": [ { "path": "count", "value": 1 } ], "console": [] }
 
 agent → dom_snapshot { "selector": "#count" }
-      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "console": [] }
+      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "changed": [], "console": [] }
 ```
 
 ## Run it
@@ -83,12 +84,12 @@ A click on a submit button answers for the submit it caused, which its own `defa
 
 ```
 agent → dom_fire { "selector": "#add", "type": "click" }
-      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "console": [] }       // onsubmit#prevent ran
+      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "changed": [ … ], "console": [] }    // onsubmit#prevent ran
 
 agent → dom_fire { "selector": "#join", "type": "click" }
       ← { "defaultPrevented": false,
           "invalid": [ { "element": "<input id=\"email\" type=\"email\" required>", "validity": ["valueMissing"] } ],
-          "console": [] }                                                                       // nothing was submitted
+          "changed": [], "console": [] }                                                          // nothing was submitted
 ```
 
 `invalid` lists the controls that refused the submit — a required one left empty, a value of the wrong type or pattern — with the `ValidityState` checks each fails, and `message` when the page set one (`setCustomValidity()`). A browser would point the user at the first and submit nothing; so does the host.
@@ -116,6 +117,11 @@ One resource, `wcs-state://root`, is the open page and its state as JSON (`{ pag
 Every tool answers with one JSON object, as text and as `structuredContent`.
 
 - A failure is `{ "error": "…" }` with `isError`. The message says what to do next: `The state has no "cuont". Its keys: count, items, …`.
+- `changed` lists what changed in the state since the last answer, `[]` when nothing did. First each path written — by a write here, a binding, the page's code, a timer that ran since — with the `indexes` of its rows; then, marked `"written": false`, each top-level key whose value is not what it was and that no path written already names: a getter that reads what was written, or a list the page changed in place, which no binding follows — the page needs a new array (a path getter, `items.*.subtotal`, has a value per row and is not compared: read it). Each comes with its `value` when its JSON is 200 characters or fewer, else its `type` (`error` for a getter that throws). A click whose `changed` is empty reached nothing that writes the state. An answer lists 50 changes at most; `changedMore` says how many were left out.
+
+  ```json
+  "changed": [ { "path": "todos.*.done", "indexes": [1], "value": true }, { "path": "remaining", "value": 1, "written": false } ]
+  ```
 - `console` lists what the page printed since the last answer, each `{ level, text }` (`count` when it was printed several times in a row). Every answer has it, `[]` when the page printed nothing. `@wcstack/state` reports wiring mistakes there, so read it after `page_open`. An error is shown by its message and an element by its start tag.
 - An answer over 100,000 characters is refused with a message asking for less — a deeper path, or a selector.
 - A value JSON cannot carry is named, not dropped: `"NaN"`, `"12n"`, `"[function]"`, `{ "[Map]": [...] }`, `{ "[Set]": [...] }`, `"[circular]"`, a DOM node as its tag (`"[div]"`).
@@ -154,7 +160,7 @@ serveStdio(() => createMcpServer(host));                    // the same host beh
 
 | Export | Description |
 |---|---|
-| `createPageHost(options?)` | The page, without MCP: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `tree` / `takeConsole` / `onChange` / `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
+| `createPageHost(options?)` | The page, without MCP: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `tree` / `takeChanges` / `takeConsole` / `onChange` / `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
 | `createMcpServer(host)` | An `McpServer` (`@modelcontextprotocol/server`) with the tools and the resource above |
 | `run(argv, io)` | What `wcs-mcp` runs. Resolves with `{ host, close() }`, or with an exit code when there is nothing to run (`--help`, a wrong argument) |
 
@@ -162,7 +168,7 @@ One host per process: the happy-dom window's globals and the console are the pro
 
 ## How it reaches the state
 
-`@wcstack/state` is not changed. The host reads, writes and calls through `<wcs-state>`'s own API — `createState()` and `$resolve`, what `mount()`'s `state()` hands back — so a write here travels the path a write from the page's code travels. Changes are heard through the [DevTools Hook Protocol](../../docs/devtools-hook-protocol.md): the host attaches as a listener and announces every `state:update-batch`. While it is attached the engine keeps the DevTools' binding ledger, a cost a page under inspection can pay — and the host reads what it reports (`state:binding-added` / `state:binding-removed`) for a snapshot's `data-wcs-bound`.
+`@wcstack/state` is not changed. The host reads, writes and calls through `<wcs-state>`'s own API — `createState()` and `$resolve`, what `mount()`'s `state()` hands back — so a write here travels the path a write from the page's code travels. Changes are heard through the [DevTools Hook Protocol](../../docs/devtools-hook-protocol.md): the host attaches as a listener and announces every `state:update-batch`, whose addresses are the paths an answer's `changed` lists first; the getters after them come from comparing the top-level values with those at the last answer. While it is attached the engine keeps the DevTools' binding ledger, a cost a page under inspection can pay — and the host reads what it reports (`state:binding-added` / `state:binding-removed`) for a snapshot's `data-wcs-bound`.
 
 ## License
 

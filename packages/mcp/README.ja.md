@@ -14,14 +14,15 @@ agent → page_open   { "file": "index.html" }
           "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
                      { "key": "increment", "kind": "method", "signature": "increment()" } ],
           "undefinedElements": [],
+          "changed": [],
           "console": [ { "level": "error",
                          "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
 
 agent → dom_fire     { "selector": "button", "type": "click" }
-      ← { "defaultPrevented": false, "console": [] }
+      ← { "defaultPrevented": false, "changed": [ { "path": "count", "value": 1 } ], "console": [] }
 
 agent → dom_snapshot { "selector": "#count" }
-      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "console": [] }
+      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "changed": [], "console": [] }
 ```
 
 ## 実行する
@@ -83,12 +84,12 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 ```
 agent → dom_fire { "selector": "#add", "type": "click" }
-      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "console": [] }       // onsubmit#prevent が動いた
+      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "changed": [ … ], "console": [] }    // onsubmit#prevent が動いた
 
 agent → dom_fire { "selector": "#join", "type": "click" }
       ← { "defaultPrevented": false,
           "invalid": [ { "element": "<input id=\"email\" type=\"email\" required>", "validity": ["valueMissing"] } ],
-          "console": [] }                                                                       // 何も送信されていない
+          "changed": [], "console": [] }                                                          // 何も送信されていない
 ```
 
 `invalid` は送信を断ったコントロールの一覧です — 空のままの必須項目、型やパターンに合わない値。それぞれが通らない `ValidityState` のチェックと、ページがメッセージを設定していれば（`setCustomValidity()`）`message` が付きます。ブラウザは最初の 1 つを利用者に示して何も送信しません。ホストも送信しません。
@@ -116,6 +117,11 @@ agent → dom_fire { "selector": "#join", "type": "click" }
 どのツールも、1 つの JSON オブジェクトをテキストと `structuredContent` の両方で返します。
 
 - 失敗は `{ "error": "…" }` と `isError` です。メッセージは次に何をすればよいかを伝えます: `The state has no "cuont". Its keys: count, items, …`
+- `changed` は、前の答えの後に state で変わったものの一覧で、何も変わっていなければ `[]` です。先に、書き込まれた各パス — ここからの書き込み、バインディング、ページのコード、その間に動いたタイマーによるもの — を行の `indexes` つきで並べます。続けて、値が前と違うトップレベルのキーのうち、書き込まれたパスがまだ言っていないものを `"written": false` を付けて並べます。書き込まれた値を読む getter や、ページがその場で書き換えたリストです（後者にはどのバインディングも追随しないので、新しい配列が要ります）。パス getter `items.*.subtotal` は行ごとに値があるので比べません。読んでください。それぞれ、JSON で 200 文字以内なら `value`、そうでなければ `type` が付きます（例外を投げる getter には `error`）。`changed` が空の click は、state に書くものに何も届いていません。1 つの答えに載るのは 50 件までで、残りの数は `changedMore` が伝えます。
+
+  ```json
+  "changed": [ { "path": "todos.*.done", "indexes": [1], "value": true }, { "path": "remaining", "value": 1, "written": false } ]
+  ```
 - `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
 - 100,000 文字を超える答えは、もっと絞るよう伝えるメッセージで断ります — より深いパスか、セレクタを指定してください。
 - JSON で運べない値は、落とさずに名前を付けます: `"NaN"`、`"12n"`、`"[function]"`、`{ "[Map]": [...] }`、`{ "[Set]": [...] }`、`"[circular]"`、DOM ノードはそのタグ（`"[div]"`）。
@@ -154,7 +160,7 @@ serveStdio(() => createMcpServer(host));                    // すべての接�
 
 | エクスポート | 説明 |
 |---|---|
-| `createPageHost(options?)` | MCP なしのページ: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `tree` / `takeConsole` / `onChange` / `close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
+| `createPageHost(options?)` | MCP なしのページ: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `tree` / `takeChanges` / `takeConsole` / `onChange` / `close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
 | `createMcpServer(host)` | 上のツールとリソースを持つ `McpServer`（`@modelcontextprotocol/server`） |
 | `run(argv, io)` | `wcs-mcp` が実行するもの。`{ host, close() }` で解決するか、実行するものがないとき（`--help`、引数の間違い）は終了コードで解決します |
 
@@ -162,7 +168,7 @@ serveStdio(() => createMcpServer(host));                    // すべての接�
 
 ## state への届き方
 
-`@wcstack/state` は変更していません。ホストは `<wcs-state>` 自身の API — `createState()` と `$resolve`、つまり `mount()` の `state()` が渡すもの — を通して読み、書き、呼びます。そのため、ここからの書き込みは、ページのコードからの書き込みと同じ道を通ります。変更は [DevTools Hook Protocol](../../docs/devtools-hook-protocol.ja.md) で聞きます。ホストはリスナーとして接続し、`state:update-batch` のたびに通知します。接続している間、エンジンは DevTools 用のバインディング台帳を保ちますが、これは検査中のページが払えるコストです。ホストはその報告（`state:binding-added` / `state:binding-removed`）を、スナップショットの `data-wcs-bound` に使います。
+`@wcstack/state` は変更していません。ホストは `<wcs-state>` 自身の API — `createState()` と `$resolve`、つまり `mount()` の `state()` が渡すもの — を通して読み、書き、呼びます。そのため、ここからの書き込みは、ページのコードからの書き込みと同じ道を通ります。変更は [DevTools Hook Protocol](../../docs/devtools-hook-protocol.ja.md) で聞きます。ホストはリスナーとして接続し、`state:update-batch` のたびに通知します。そのアドレスが、答えの `changed` が先に並べるパスです。その後に続く getter は、トップレベルの値を前の答えの時点の値と比べて得ています。接続している間、エンジンは DevTools 用のバインディング台帳を保ちますが、これは検査中のページが払えるコストです。ホストはその報告（`state:binding-added` / `state:binding-removed`）を、スナップショットの `data-wcs-bound` に使います。
 
 ## License
 

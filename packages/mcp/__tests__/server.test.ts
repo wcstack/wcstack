@@ -1,7 +1,9 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createPageHost, type PageHost } from "../src/host";
-import { createMcpServer, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
+import { createMcpServer, MAX_CHANGES, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
 import { VERSION } from "../src/version";
 import { copySite, type Site } from "./site";
 
@@ -11,17 +13,26 @@ let client: Client;
 const updated: string[] = [];
 
 type Printed = { level: string; text: string; count?: number }[];
+type Changed = { path: string; indexes?: number[]; value?: unknown; type?: string; error?: string }[];
 
-/** A tool's answer: the JSON object it gave without its `console`, that `console`, and whether it was a failure. */
-async function call(name: string, args: Record<string, unknown> = {}): Promise<{ payload: Record<string, any>; printed: Printed; isError: boolean }> {
+/**
+ * A tool's answer: the JSON object it gave without its `changed` / `changedMore` and `console`,
+ * those, and whether it was a failure.
+ */
+async function call(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ payload: Record<string, any>; changed: Changed; changedMore?: number; printed: Printed; isError: boolean }> {
   const result = await client.callTool({ name, arguments: args });
   const text = (result.content as { type: string; text: string }[])[0].text;
-  const { console: printed, ...payload } = JSON.parse(text);
+  const whole = JSON.parse(text);
   // テキストと structuredContent は同じ内容
-  expect(result.structuredContent).toEqual({ ...payload, console: printed });
-  // console はどの答えにもある(何も出ていなければ空)
+  expect(result.structuredContent).toEqual(whole);
+  const { changed, changedMore, console: printed, ...payload } = whole;
+  // changed と console はどの答えにもある(何も無ければ空)
+  expect(Array.isArray(changed)).toBe(true);
   expect(Array.isArray(printed)).toBe(true);
-  return { payload, printed, isError: result.isError === true };
+  return { payload, changed, changedMore, printed, isError: result.isError === true };
 }
 
 beforeAll(async () => {
@@ -250,6 +261,38 @@ describe("DOM のツール", () => {
     expect(snapshot.payload.error).toMatch(/No element on the page matches "#missing"/);
     const fired = await call("dom_fire", { selector: "#missing", type: "click" });
     expect(fired.isError).toBe(true);
+  });
+});
+
+describe("答えの changed", () => {
+  it("書き込みと、それを読む getter の変化を伝える。どこにも繋がっていない要素の click では空", async () => {
+    expect((await call("page_open", { file: "todo.html" })).changed).toEqual([]);
+    const clicked = await call("dom_fire", { selector: "#todos li:nth-child(1) input", type: "click" });
+    expect(clicked.changed).toEqual([
+      { path: "todos.*.done", indexes: [0], value: true },
+      { path: "remaining", value: 0, written: false },
+    ]);
+    // 読むだけなら空
+    expect((await call("state_read", { path: "remaining" })).changed).toEqual([]);
+    // バインディングのないチェックボックス: 何も state に届かない
+    expect((await call("dom_fire", { selector: "#news", type: "click" })).changed).toEqual([]);
+  });
+
+  it(`多すぎる変化は ${MAX_CHANGES} 件までにして、残りの数を changedMore で伝える`, async () => {
+    writeFileSync(
+      join(site.root, "many.html"),
+      `<body><wcs-state><script type="module">export default {
+        rows: Array.from({ length: 60 }, () => ({ on: false })),
+        allOn() { this.$setAll("rows.*.on", [], true); },
+      };</script></wcs-state></body>`,
+    );
+    await call("page_open", { file: "many.html" });
+    const { changed, changedMore } = await call("state_call", { method: "allOn" });
+    expect(changed).toHaveLength(MAX_CHANGES);
+    expect(changed[0]).toEqual({ path: "rows.*.on", indexes: [0], value: true });
+    expect(changedMore).toBe(60 - MAX_CHANGES);
+    // 多すぎなければ changedMore は付かない
+    expect((await call("state_read", { path: "rows.*.on", indexes: [0] })).changedMore).toBeUndefined();
   });
 });
 

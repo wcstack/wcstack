@@ -670,6 +670,87 @@ Shown: {{ shown }}
   });
 });
 
+describe("state の変化(takeChanges)", () => {
+  beforeAll(() => {
+    writeFileSync(
+      join(site.root, "changes.html"),
+      `<body><wcs-state><script type="module">export default {
+        count: 0, long: "", fail: false, list: [1],
+        get broken() { if (this.fail) throw new Error("bad"); return 1; },
+        later() { setTimeout(() => { this.count = 99; }, 5); },
+        pushIt() { this.list.push(2); },
+      };</script></wcs-state><p data-wcs="textContent: count"></p></body>`,
+    );
+  });
+
+  it("開いた直後と、読むだけの操作の後は空", async () => {
+    await host.open("todo.html");
+    expect(host.takeChanges()).toEqual([]);
+    host.read("todos");
+    host.snapshot();
+    expect(host.takeChanges()).toEqual([]);
+  });
+
+  it("書かれたパスを行の位置ごとに、続けてそれを読む getter を返し、取り出せば空になる", async () => {
+    await host.open("todo.html");
+    await host.fire("#todos li:nth-child(1) input", "click");
+    expect(host.takeChanges()).toEqual([
+      { path: "todos.*.done", indexes: [0], value: true },
+      { path: "remaining", value: 0, written: false },
+    ]);
+    expect(host.takeChanges()).toEqual([]);
+  });
+
+  it("取り出すまでの操作の分をまとめ、同じパスは最初に書かれた位置に一度だけ出す", async () => {
+    await host.open("todo.html");
+    await host.write("draft", "x");
+    await host.call("add"); // todos と draft を書く
+    expect(host.takeChanges()).toEqual([
+      { path: "draft", value: "" },
+      { path: "todos", value: [{ title: "first", done: false }, { title: "x", done: false }] },
+      { path: "remaining", value: 2, written: false },
+    ]);
+  });
+
+  it("setter のある getter に書くと、setter が書いたものと getter の両方が出る", async () => {
+    await host.open("cart/index.html");
+    await host.write("label", "7 clicks");
+    expect(host.takeChanges()).toEqual([{ path: "count", value: 7 }, { path: "label", value: "7 clicks" }]);
+  });
+
+  it("長い値は type だけ、投げる getter は error で出る", async () => {
+    await host.open("changes.html");
+    await host.write("long", "x".repeat(300));
+    expect(host.takeChanges()).toEqual([{ path: "long", type: "string" }]);
+    await host.write("fail", true);
+    expect(host.takeChanges()).toEqual([{ path: "fail", value: true }, { path: "broken", error: "bad", written: false }]);
+    host.takeConsole();
+  });
+
+  it("メソッドが返った後の書き込み(タイマー)は、その後に取り出したときに出る", async () => {
+    await host.open("changes.html");
+    await host.call("later");
+    expect(host.takeChanges()).toEqual([]);
+    await delay(50);
+    expect(host.takeChanges()).toEqual([{ path: "count", value: 99 }]);
+  });
+
+  it("その場で書き換えた値(push)は、どの drain も伝えないが、トップレベルの値の違いとして出る", async () => {
+    await host.open("changes.html");
+    await host.call("pushIt");
+    expect(host.takeChanges()).toEqual([{ path: "list", value: [1, 2], written: false }]);
+  });
+
+  it("ページを開く前、state のないページ、ページを開き直した後は空", async () => {
+    await host.open("no-state.html");
+    expect(host.takeChanges()).toEqual([]);
+    await host.open("cart/index.html");
+    await host.write("count", 3);
+    await host.open("cart/index.html");
+    expect(host.takeChanges()).toEqual([]);
+  });
+});
+
 describe("console", () => {
   it("ページの出力を保持し、stderr に流し、take で空にする", async () => {
     await host.open("cart/index.html");

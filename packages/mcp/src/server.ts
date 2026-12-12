@@ -23,11 +23,15 @@ export const STATE_URI = "wcs-state://root";
 /** The longest answer a tool gives, in characters of JSON; past it the agent is told to ask for less. */
 export const MAX_RESULT_CHARS = 100_000;
 
+/** The most changes an answer lists in "changed"; past them, "changedMore" says how many were left out. */
+export const MAX_CHANGES = 50;
+
 const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
   "Start with page_open; open the page again after editing its files.",
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
+  'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which the page does not follow) — each with the "value" when it is short, else its "type".',
   "Only @wcstack/state runs here: any other custom element (wcs-fetch, wcs-router, the page's own) stays undefined, and page_open lists those; the page's other scripts do not run.",
 ].join(" ");
 
@@ -69,8 +73,12 @@ export function createMcpServer(host: PageHost): McpServer {
       };
       size = JSON.stringify(payload).length;
     }
-    // What the page printed rides along as far as it fits: it never turns an answer into a failure.
-    // It is there when empty too, so that "nothing printed" is said, not left to be guessed.
+    // What changed in the state, and what the page printed, ride along; neither turns an answer into
+    // a failure. Both are there when empty too, so that "nothing" is said, not left to be guessed.
+    const changes = host.takeChanges();
+    payload.changed = changes.slice(0, MAX_CHANGES);
+    if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
+    size = JSON.stringify(payload).length;
     const printed = host.takeConsole();
     const kept: ConsoleMessage[] = [];
     for (const message of printed) {
@@ -185,7 +193,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Fire a DOM event",
       description:
-        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted; and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
+        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". An empty "changed" in the answer says the event reached nothing that writes the state. The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted; and "location" when the event moved the page\'s address — a link or a form asked for another page, which this server does not load (page_open does).',
       inputSchema: fromJsonSchema<{ selector: string; type: string } & FireInit>({
         type: "object",
         properties: {
