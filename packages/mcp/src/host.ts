@@ -11,7 +11,8 @@
  * What changes is heard through the DevTools Hook Protocol (docs/devtools-hook-protocol.md): the
  * host attaches as a listener and tells its own listeners at every `state:update-batch` (one per
  * drain). While it is attached the engine keeps the DevTools' binding ledger, at a cost a page
- * under inspection can pay.
+ * under inspection can pay; the host keeps what it reports (`state:binding-added` / `-removed`)
+ * to say, in a snapshot, what the rows of a `for:` show — they keep no `data-wcs` of their own.
  *
  * One host per process: the window's globals and the console are the process's own.
  */
@@ -21,7 +22,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
 import { fire as dispatch, installDom, mount, settle, type MountedApp, type StateHandle } from "@wcstack/testing";
 import { tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
-import { typeOf } from "./json.js";
+import { toJsonable, typeOf } from "./json.js";
 import { followModuleEdits } from "./moduleReload.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
 import { bodyOf } from "./page.js";
@@ -33,8 +34,18 @@ export interface StateKey {
   /** The key as the state declares it — a path getter's is its path (`"items.*.subtotal"`). */
   readonly key: string;
   readonly kind: StateKeyKind;
-  /** `data` / `list`: what the value is now (`"number"`, `"null"`, `"array(3)"`, …). */
+  /**
+   * What the value is now (`"number"`, `"null"`, `"array(3)"`, …): a `data` / `list` key's, and in
+   * `describe()` a getter's (not a path getter's, which needs its rows).
+   */
   readonly type?: string;
+  /**
+   * In `describe()`: the value now, as JSON (`toJsonable`), when it takes at most `SHOWN_VALUE_CHARS`
+   * characters. A longer one is left out — read it.
+   */
+  readonly value?: unknown;
+  /** In `describe()`: what a getter threw when it was read. */
+  readonly error?: string;
   /** `method`: its head as written (`"add(name, price)"`, `"async save()"`). */
   readonly signature?: string;
   /** `getter`: it has a setter, so it can be written. */
@@ -44,7 +55,7 @@ export interface StateKey {
 export interface OpenedPage {
   /** The file, relative to the root, with `/`. */
   readonly page: string;
-  /** The keys of the page's state; `null` when the page has no `<wcs-state>`. */
+  /** The keys of the page's state, as `describe()` gives them; `null` when the page has no `<wcs-state>`. */
   readonly state: readonly StateKey[] | null;
   /**
    * Custom elements on the page that nothing defined, by tag name. The host registers `<wcs-state>`
@@ -93,7 +104,7 @@ export interface PageHost {
    * load, …); no page is open then.
    */
   open(file: string): Promise<OpenedPage>;
-  /** The keys of the open page's state. */
+  /** The keys of the open page's state, with what each value is now (and the value, when it is short). */
   describe(): StateKey[];
   /** The value at a state path; `indexes` gives one row index per `*` in it. */
   read(path: string, indexes?: readonly number[]): unknown;
@@ -103,7 +114,9 @@ export interface PageHost {
   call(method: string, args?: readonly unknown[]): Promise<unknown>;
   /**
    * The rendered markup: the elements a selector matches, or — without one — the page's body
-   * (its `<wcs-state>` and `<script>` elements left out, at any depth).
+   * (its `<wcs-state>` and `<script>` elements left out, at any depth). A form control shows what it
+   * holds now (`value`, `checked`, `selected`), and an element a binding renders where the markup no
+   * longer says so carries `data-wcs-bound` (`BOUND`); everything else is the DOM's own serialization.
    */
   snapshot(selector?: string): string;
   /**
@@ -136,7 +149,38 @@ const ORIGIN = "http://localhost";
 /** Elements `snapshot()` leaves out of the body: they are the page's code, not what it shows. */
 const NOT_SHOWN = "wcs-state, script";
 
+/** Elements whose markup in `snapshot()` is what they hold now — a value typed, a box ticked, an option picked. */
+const FORM_CONTROLS = "input, textarea, option";
+
+/** Elements without an end tag in the HTML serialization. */
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+
+/**
+ * The attribute `snapshot()` writes on an element with what its bindings show, where the markup no
+ * longer says so: the rows a `for:` renders keep no `data-wcs`, and a `{{ }}` text leaves none.
+ * It is in the answer only, not in the DOM.
+ */
+const BOUND = "data-wcs-bound";
+
+/** How long a value `describe()` shows beside its key may be, in characters of JSON. */
+const SHOWN_VALUE_CHARS = 200;
+
 const HOOK = "__WCSTACK_DEVTOOLS_HOOK__";
+
+/** A binding the DevTools ledger reported: the property of a node it sets, the state path, and the rows of that path's `*`. */
+interface Bound {
+  readonly node: Node;
+  readonly prop: string;
+  readonly path: string;
+  readonly indexes: readonly number[];
+}
+
+/** An event of the DevTools Hook Protocol, as far as the host reads one. */
+interface HookEvent {
+  readonly type?: string;
+  readonly binding?: { readonly node?: Node; readonly propName?: unknown; readonly statePathName?: unknown };
+  readonly absoluteAddress?: { readonly listIndex?: { readonly indexes?: readonly number[] } | null };
+}
 
 let hostOpen = false;
 
@@ -158,22 +202,44 @@ function signatureOf(fn: (...args: never[]) => unknown): string | undefined {
   return undefined;
 }
 
-function keysOf(handle: StateHandle): StateKey[] {
+/** The value as `describe()` shows it: as JSON when it is short, left out when it is long (or `undefined`). */
+function shortValue(value: unknown): { value?: unknown } {
+  const json = toJsonable(value);
+  return json !== undefined && JSON.stringify(json).length <= SHOWN_VALUE_CHARS ? { value: json } : {};
+}
+
+/** The state's top-level keys; `withValues` adds what each value is now, reading the getters (`describe()`). */
+function keysOf(handle: StateHandle, withValues = false): StateKey[] {
   return handle.read((state: Record<string, unknown>) =>
     Object.keys(state)
       .filter((key) => !key.startsWith("$"))
       .map((key): StateKey => {
         const descriptor = Object.getOwnPropertyDescriptor(state, key);
         if (descriptor === undefined || descriptor.get !== undefined) {
-          return descriptor?.set !== undefined ? { key, kind: "getter", settable: true } : { key, kind: "getter" };
+          const getter: StateKey = descriptor?.set !== undefined ? { key, kind: "getter", settable: true } : { key, kind: "getter" };
+          // a path getter's value is one per row: read it with its indexes
+          if (!withValues || key.includes("*")) return getter;
+          try {
+            const value = state[key];
+            return { ...getter, type: typeOf(value), ...shortValue(value) };
+          } catch (error) {
+            return { ...getter, error: messageOf(error) };
+          }
         }
         const value: unknown = descriptor.value;
         if (typeof value === "function") {
           const signature = signatureOf(value as (...args: never[]) => unknown);
           return signature === undefined ? { key, kind: "method" } : { key, kind: "method", signature };
         }
-        return { key, kind: Array.isArray(value) ? "list" : "data", type: typeOf(value) };
+        return { key, kind: Array.isArray(value) ? "list" : "data", type: typeOf(value), ...(withValues ? shortValue(value) : {}) };
       }));
+}
+
+/** What the ledger's event says of a binding — `null` for one the host cannot place (no node, or no path). */
+function boundOf(event: HookEvent): Bound | null {
+  const { node, propName, statePathName } = event.binding ?? {};
+  if (typeof node?.nodeType !== "number" || typeof propName !== "string" || typeof statePathName !== "string") return null;
+  return { node, prop: propName, path: statePathName, indexes: event.absoluteAddress?.listIndex?.indexes ?? [] };
 }
 
 /** Custom elements nothing defined — on the page, and in the templates still on it. */
@@ -185,26 +251,100 @@ function undefinedElements(root: ParentNode, names = new Set<string>()): Set<str
   return names;
 }
 
-/**
- * A node's markup without the page's code (`NOT_SHOWN`), at any depth. Only an element that holds
- * some is written out here — its own tags around what its children show; everything else is the
- * DOM's own serialization.
- */
-function shown(node: Node): string {
+/** How `snapshot()` writes the page: the DOM's own serialization, but for these. */
+interface Display {
+  /** Attributes written otherwise, by element: the value to write, or `null` to leave the attribute out. */
+  readonly attributes: Map<Element, Map<string, string | null>>;
+  /** A text area's text: what it holds now. */
+  readonly texts: Map<Element, string>;
+  /** Elements written out here because something under them is: each one's tags around what its children show. */
+  readonly above: Set<Element>;
+  /** Leave the page's code (`NOT_SHOWN`) out. */
+  readonly hide: boolean;
+  /** A text's or a comment's markup is read from this holder: the DOM's escaping. */
+  readonly holder: Element;
+}
+
+const escapeAttribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+
+/** What `snapshot()` writes otherwise in the body: form controls' state, the bindings rows keep no trace of, and — `hide` — the page's code. */
+function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Display {
+  const attributes = new Map<Element, Map<string, string | null>>();
+  const texts = new Map<Element, string>();
+  const set = (el: Element, name: string, value: string | null): void => {
+    const changes = attributes.get(el) ?? new Map<string, string | null>();
+    attributes.set(el, changes.set(name, value));
+  };
+  // A control a user (or a binding) changed keeps its first value in its attributes.
+  for (const el of body.querySelectorAll(FORM_CONTROLS)) {
+    if (el.localName === "textarea") {
+      const { value, defaultValue } = el as HTMLTextAreaElement;
+      if (value !== defaultValue) texts.set(el, value);
+    } else if (el.localName === "option") {
+      const { selected } = el as HTMLOptionElement;
+      if (selected !== el.hasAttribute("selected")) set(el, "selected", selected ? "" : null);
+    } else {
+      const { type, checked, value } = el as HTMLInputElement;
+      if (type === "checkbox" || type === "radio") {
+        if (checked !== el.hasAttribute("checked")) set(el, "checked", checked ? "" : null);
+      } else if (value !== (el.getAttribute("value") ?? "")) {
+        set(el, "value", value);
+      }
+    }
+  }
+  // An element's own data-wcs says what its bindings are; a row's element has none left, and a
+  // `{{ }}` text leaves nothing — on the element around it.
+  const shows = new Map<Element, string[]>();
+  for (const { node, prop, path, indexes } of bindings) {
+    const text = node.nodeType === 3;
+    const el = text ? node.parentElement : node.nodeType === 1 ? (node as Element) : null;
+    if (el === null || !body.contains(el) || (!text && el.hasAttribute("data-wcs"))) continue;
+    const line = `${text ? "text" : prop}: ${path}${indexes.length > 0 ? ` [${indexes.join(",")}]` : ""}`;
+    const lines = shows.get(el) ?? [];
+    if (!lines.includes(line)) shows.set(el, [...lines, line]);
+  }
+  for (const [el, lines] of shows) set(el, BOUND, lines.join("; "));
+
+  const above = new Set<Element>();
+  const climb = (from: Element | null): void => {
+    for (let el = from; el !== null && !above.has(el); el = el.parentElement) above.add(el);
+  };
+  for (const el of [...attributes.keys(), ...texts.keys()]) climb(el.parentElement);
+  if (hide) for (const el of body.querySelectorAll(NOT_SHOWN)) climb(el.parentElement);
+  return { attributes, texts, above, hide, holder: document.createElement("div") };
+}
+
+/** A node's markup as `display` says. No element is copied, so no constructor runs. */
+function write(node: Node, shown: Display): string {
   if (node.nodeType !== 1) {
-    // a text or a comment beside the code: serialized as the DOM does it, in a holder of its own
-    const holder = document.createElement("div");
-    holder.append(node.cloneNode(false));
-    return holder.innerHTML;
+    // a text or a comment beside what is written here: escaped as the DOM does it
+    shown.holder.replaceChildren(node.cloneNode(false));
+    return shown.holder.innerHTML;
   }
   const el = node as Element;
-  if (el.matches(NOT_SHOWN)) return "";
-  if (el.querySelector(NOT_SHOWN) === null) return el.outerHTML;
-  // The element's tags, from a copy without its children. No constructor runs for the copy: the one
-  // element this host defines is <wcs-state>, which never gets here.
-  const tags = (el.cloneNode(false) as Element).outerHTML;
-  const end = tags.lastIndexOf("</");
-  return `${tags.slice(0, end)}${[...el.childNodes].map(shown).join("")}${tags.slice(end)}`;
+  if (shown.hide && el.matches(NOT_SHOWN)) return "";
+  const changes = shown.attributes.get(el);
+  const text = shown.texts.get(el);
+  const under = shown.above.has(el);
+  if (changes === undefined && text === undefined && !under) return el.outerHTML;
+  let attributes = "";
+  for (const { name, value } of el.attributes) {
+    const next = changes?.has(name) ? (changes.get(name) as string | null) : value;
+    if (next !== null) attributes += ` ${name}="${escapeAttribute(next)}"`;
+  }
+  for (const [name, value] of changes ?? []) {
+    if (value !== null && !el.hasAttribute(name)) attributes += ` ${name}="${escapeAttribute(value)}"`;
+  }
+  const tag = el.localName;
+  if (VOID.has(tag)) return `<${tag}${attributes}>`;
+  let inner: string;
+  if (text !== undefined) {
+    shown.holder.textContent = text;
+    inner = shown.holder.innerHTML;
+  } else {
+    inner = under ? [...el.childNodes].map((child) => write(child, shown)).join("") : el.innerHTML;
+  }
+  return `<${tag}${attributes}>${inner}</${tag}>`;
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number, page: string): Promise<T> {
@@ -255,6 +395,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   let page: string | null = null;
   let closed = false;
   let detachHook: (() => void) | null = null;
+  /** The page's bindings, as the DevTools ledger reports them, by the ledger's own entry. */
+  const bindings = new Map<object, Bound>();
   const listeners = new Set<() => void>();
   /** One thing at a time: an `open()` must not land in the middle of a write. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -291,16 +433,24 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     }
   };
 
-  /** Attaches to the DevTools hook once `@wcstack/state` has registered there (the first mount). */
+  /**
+   * Attaches to the DevTools hook once `@wcstack/state` has registered there (the first mount). The
+   * engine then reports the bindings already there, and after every drain those added and removed.
+   */
   const listenToState = (): void => {
     if (detachHook !== null) return;
     const registry = (globalThis as Record<string, unknown>)[HOOK] as
-      | { addListener?(listener: { onEvent(sourceId: string, event: { type?: string }): void }): () => void }
+      | { addListener?(listener: { onEvent(sourceId: string, event: HookEvent): void }): () => void }
       | undefined;
     if (typeof registry?.addListener !== "function") return;
     detachHook = registry.addListener({
       onEvent(_sourceId, event) {
         if (event.type === "state:update-batch") notify();
+        else if (event.type === "state:binding-removed" && event.binding !== undefined) bindings.delete(event.binding);
+        else if (event.type === "state:binding-added" && event.binding !== undefined) {
+          const bound = boundOf(event);
+          if (bound !== null) bindings.set(event.binding, bound);
+        }
       },
     });
   };
@@ -374,6 +524,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         app?.unmount();
         app = null;
         page = null;
+        bindings.clear();
         const name = relative(root, absolute).split(sep).join("/");
         // the page's own address, so that what it names relatively (`<wcs-state src="./state.js">`) is found beside it
         happyDOM.setURL(`${ORIGIN}/${name.split("/").map(encodeURIComponent).join("/")}`);
@@ -391,14 +542,14 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         const handle = stateOrNull(mounted);
         return {
           page: name,
-          state: handle === null ? null : keysOf(handle),
+          state: handle === null ? null : keysOf(handle, true),
           undefinedElements: [...undefinedElements(mounted.root)].sort(),
         };
       });
     },
 
     describe() {
-      return keysOf(state());
+      return keysOf(state(), true);
     },
 
     read(path, indexes = []) {
@@ -437,8 +588,10 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
 
     snapshot(selector) {
       const mounted = opened();
+      const body = mounted.container;
       if (selector === undefined) {
-        return [...mounted.container.children].map(shown).filter((html) => html !== "").join("\n");
+        const shown = display(body, bindings.values(), true);
+        return [...body.children].map((el) => write(el, shown)).filter((html) => html !== "").join("\n");
       }
       let found: Element[];
       try {
@@ -447,7 +600,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
       }
       if (found.length === 0) throw new Error(`No element on the page matches "${selector}".`);
-      return found.map((el) => el.outerHTML).join("\n");
+      const shown = display(body, bindings.values(), false);
+      return found.map((el) => write(el, shown)).join("\n");
     },
 
     fire(selector, type, init = {}) {
@@ -521,6 +675,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       await queue;
       detachHook?.();
       detachHook = null;
+      bindings.clear();
       listeners.clear();
       app?.unmount();
       app = null;

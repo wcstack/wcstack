@@ -10,14 +10,18 @@ let host: PageHost;
 let client: Client;
 const updated: string[] = [];
 
-/** A tool's answer: the JSON object it gave, and whether it was a failure. */
-async function call(name: string, args: Record<string, unknown> = {}): Promise<{ payload: Record<string, any>; isError: boolean }> {
+type Printed = { level: string; text: string; count?: number }[];
+
+/** A tool's answer: the JSON object it gave without its `console`, that `console`, and whether it was a failure. */
+async function call(name: string, args: Record<string, unknown> = {}): Promise<{ payload: Record<string, any>; printed: Printed; isError: boolean }> {
   const result = await client.callTool({ name, arguments: args });
   const text = (result.content as { type: string; text: string }[])[0].text;
-  const payload = JSON.parse(text);
+  const { console: printed, ...payload } = JSON.parse(text);
   // テキストと structuredContent は同じ内容
-  expect(result.structuredContent).toEqual(payload);
-  return { payload, isError: result.isError === true };
+  expect(result.structuredContent).toEqual({ ...payload, console: printed });
+  // console はどの答えにもある(何も出ていなければ空)
+  expect(Array.isArray(printed)).toBe(true);
+  return { payload, printed, isError: result.isError === true };
 }
 
 beforeAll(async () => {
@@ -71,12 +75,14 @@ describe("ページを開く前", () => {
 
 describe("page_open", () => {
   it("ページを開いて、state のキーと未定義の要素を返す", async () => {
-    const { payload, isError } = await call("page_open", { file: "cart/index.html" });
+    const { payload, printed, isError } = await call("page_open", { file: "cart/index.html" });
     expect(isError).toBe(false);
     expect(payload.page).toBe("cart/index.html");
     expect(payload.undefinedElements).toEqual(["wcs-fetch"]);
     expect(payload.state.find((k: { key: string }) => k.key === "add")).toEqual({ key: "add", kind: "method", signature: "add(name, price = 0)" });
-    expect(payload.console).toBeUndefined();
+    expect(payload.state.find((k: { key: string }) => k.key === "total")).toEqual({ key: "total", kind: "getter", type: "number", value: 275 });
+    // 何も出ていないことも、空の console で言う
+    expect(printed).toEqual([]);
   });
 
   it("失敗は isError と理由を返す", async () => {
@@ -89,12 +95,12 @@ describe("page_open", () => {
   });
 
   it("ページの console 出力が、その答えの console に載る", async () => {
-    const { payload, isError } = await call("page_open", { file: "inline.html" });
+    const { payload, printed, isError } = await call("page_open", { file: "inline.html" });
     expect(isError).toBe(false);
     expect(payload.state.map((k: { key: string }) => k.key)).toEqual(["title", "user"]);
-    expect(JSON.stringify(payload.console)).toContain("titel");
+    expect(JSON.stringify(printed)).toContain("titel");
     // 一度伝えたものは次の答えには載らない
-    expect((await call("state_describe")).payload.console).toBeUndefined();
+    expect((await call("state_describe")).printed).toEqual([]);
   });
 
   it("引数がスキーマに合わなければ、ツールに届く前に断る", async () => {
@@ -110,10 +116,16 @@ describe("state のツール", () => {
     await call("page_open", { file: "cart/index.html" });
   });
 
-  it("state_describe はページとキーを返す", async () => {
+  it("state_describe はページとキーを、短ければ値ごと返す", async () => {
     const { payload } = await call("state_describe");
     expect(payload.page).toBe("cart/index.html");
-    expect(payload.keys.find((k: { key: string }) => k.key === "items")).toEqual({ key: "items", kind: "list", type: "array(2)" });
+    expect(payload.keys.find((k: { key: string }) => k.key === "items")).toEqual({
+      key: "items",
+      kind: "list",
+      type: "array(2)",
+      value: [{ name: "apple", price: 100, qty: 2 }, { name: "banana", price: 50, qty: 1 }],
+    });
+    expect(payload.keys.find((k: { key: string }) => k.key === "label")).toEqual({ key: "label", kind: "getter", settable: true, type: "string", value: "0 clicks" });
   });
 
   it("state_read は値を返し、無い値は undefined: true を付ける", async () => {
@@ -138,9 +150,9 @@ describe("state のツール", () => {
     expect(refused.payload.error).toMatch(/getter without a setter/);
   });
 
-  it("state_call は戻り値を result に入れ、無ければ空の答え", async () => {
+  it("state_call は戻り値を result に入れ、無ければ undefined: true を付ける", async () => {
     expect((await call("state_call", { method: "add", args: ["cherry", 30] })).payload).toEqual({ result: 3 });
-    expect((await call("state_call", { method: "increment" })).payload).toEqual({});
+    expect((await call("state_call", { method: "increment" })).payload).toEqual({ result: null, undefined: true });
     expect((await call("state_call", { method: "later", args: [5] })).payload).toEqual({ result: "done" });
   });
 
@@ -149,7 +161,8 @@ describe("state のツール", () => {
     expect(boom.isError).toBe(true);
     expect(boom.payload.error).toBe("boom from method");
     const said = await call("state_call", { method: "say", args: ["hi"] });
-    expect(said.payload).toEqual({ console: [{ level: "log", text: "page says hi" }] });
+    expect(said.payload).toEqual({ result: null, undefined: true });
+    expect(said.printed).toEqual([{ level: "log", text: "page says hi" }]);
     const nope = await call("state_call", { method: "nope" });
     expect(nope.payload.error).toMatch(/The state has no method "nope"/);
   });
@@ -166,18 +179,17 @@ describe("state のツール", () => {
   it("console 出力が多すぎても答えは失敗にならず、入る分だけ載せて残りの数を伝える", async () => {
     host.takeConsole();
     for (let i = 0; i < 60; i++) host.report("log", `${"x".repeat(1900)} ${i}`);
-    const { payload, isError } = await call("state_read", { path: "count" });
+    const { payload, printed, isError } = await call("state_read", { path: "count" });
     expect(isError).toBe(false);
     expect(typeof payload.value).toBe("number");
-    const printed = payload.console as { level: string; text: string }[];
     expect(printed.length).toBeLessThan(61);
     expect(printed.at(-1)).toEqual({ level: "warn", text: `${61 - printed.length} more message(s) were left out: the answer was full.` });
-    expect(JSON.stringify(payload).length).toBeLessThan(MAX_RESULT_CHARS + 200);
+    expect(JSON.stringify({ ...payload, console: printed }).length).toBeLessThan(MAX_RESULT_CHARS + 200);
   });
 
   it("バインディングの間違いの報告は、診断のメッセージと要素の開始タグで短く届く", async () => {
-    const { payload } = await call("page_open", { file: "inline.html" });
-    const text = JSON.stringify(payload.console);
+    const { printed } = await call("page_open", { file: "inline.html" });
+    const text = JSON.stringify(printed);
     expect(text).toContain("[wcs/binding-path-missing]");
     expect(text).toContain("Did you mean");
     expect(text).toContain(`<p id=\\"typo\\" data-wcs=\\"textContent: titel\\">`);
@@ -209,7 +221,7 @@ describe("DOM のツール", () => {
 
   it("dom_snapshot は body 全体、またはセレクタに一致した要素を返す", async () => {
     const whole = (await call("dom_snapshot")).payload.html as string;
-    expect(whole).toContain(">durian</td>");
+    expect(whole).toContain(`<td class="name" data-wcs-bound="textContent: items.*.name [2]">durian</td>`);
     expect(whole).not.toContain("<wcs-state");
     expect((await call("dom_snapshot", { selector: "#count" })).payload).toEqual({ html: `<p id="count" data-wcs="textContent: count">1</p>` });
   });

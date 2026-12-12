@@ -11,17 +11,17 @@ AI エージェントは wcstack のページを書いても、それを試す�
 ```
 agent → page_open   { "file": "index.html" }
       ← { "page": "index.html",
-          "state": [ { "key": "count", "kind": "data", "type": "number" },
+          "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
                      { "key": "increment", "kind": "method", "signature": "increment()" } ],
           "undefinedElements": [],
           "console": [ { "level": "error",
                          "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
 
 agent → dom_fire     { "selector": "button", "type": "click" }
-      ← { "defaultPrevented": false }
+      ← { "defaultPrevented": false, "console": [] }
 
 agent → dom_snapshot { "selector": "#count" }
-      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>" }
+      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "console": [] }
 ```
 
 ## 実行する
@@ -65,12 +65,12 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 | ツール | 引数 | 答え |
 |---|---|---|
-| `page_open` | `file` | 開いているページの代わりに HTML ファイルを開きます。`{ page, state, undefinedElements }` — state のキー（`<wcs-state>` のないページでは `null`）と、ここでは何も定義していないカスタム要素 |
-| `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`（いまの値の `type` つき）、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき） |
+| `page_open` | `file` | 開いているページの代わりに HTML ファイルを開きます。`{ page, state, undefinedElements }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページでは `null`）と、ここでは何も定義していないカスタム要素 |
+| `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき）。データ・リストと、パス getter 以外の getter には、いまの値の `type` が付き、JSON で 200 文字以内なら `value` に値そのものも付きます。例外を投げる getter には `error` が付きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
-| `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{}` |
-| `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く） |
+| `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{ result: null, undefined: true }` |
+| `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く）。フォームのコントロールはいまの状態を示し、行の要素には `data-wcs-bound`（後述）が付きます |
 | `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。イベントがページのアドレスを動かしたときは `location` も返します |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
@@ -79,6 +79,22 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 `click` は利用者のクリックです。チェックボックスにチェックを入れ（そのあと `input` と `change` が起きます）、ラジオボタンを選び、送信ボタンならそのフォームを送信し、ラベルならその先のコントロールに届きます。無効（disabled）のコントロールはクリックを受け付けず、エラーになります。それ以外のイベントはハンドラを動かすだけです — 文字の入力は `value` つきの `input`、フォームに直接起こした `submit` はボタンなしでフォームのハンドラを動かします。`defaultPrevented` は、ハンドラがイベントをキャンセルしたかどうかです。
 
+スナップショットは、マークアップだけでは分からない 2 つのことを書き足したマークアップです。
+
+- **フォームのコントロールがいま持っているもの。** 入力された値やバインディングが入れた値は `value`、付いたチェックは `checked`、選ばれた option は `selected` として書き、コントロールの状態と合わなくなった属性は書きません。テキストエリアは中身の文字として書きます。
+- **行の要素が表示しているもの。** `for:` が描画した行には `data-wcs` が残らず、`{{ }}` の文字は何も残しません。そうした要素には、エンジンが DevTools 用に保つバインディング台帳から `data-wcs-bound` を付けます。プロパティ、state のパス、各 `*` の行番号 — `state_read` の `path` と `indexes` です。
+
+[`examples/state-testing-todo`](../../examples/state-testing-todo/index.html) の行の、チェックを付けた後の姿です（ここでは改行しています）。
+
+```html
+<li class="done" data-wcs-bound="class.done: todos.*.done [1]"><label>
+  <input type="checkbox" checked="" data-wcs-bound="checked: todos.*.done [1]">
+  <span data-wcs-bound="textContent: todos.*.title [1]">Buy milk</span>
+</label></li>
+```
+
+どちらも答えの中にだけ書くもので、ページの DOM の属性は変わりません。そのためセレクタはどちらにも一致しません。イベントハンドラは台帳に載らないので、`data-wcs-bound` には出ません。自分の `data-wcs` を持つ要素には、それに書かれていないもの（中の `{{ }}` の文字）だけを付けます。
+
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
 
 ### 答え
@@ -86,7 +102,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 どのツールも、1 つの JSON オブジェクトをテキストと `structuredContent` の両方で返します。
 
 - 失敗は `{ "error": "…" }` と `isError` です。メッセージは次に何をすればよいかを伝えます: `The state has no "cuont". Its keys: count, items, …`
-- `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
+- `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
 - 100,000 文字を超える答えは、もっと絞るよう伝えるメッセージで断ります — より深いパスか、セレクタを指定してください。
 - JSON で運べない値は、落とさずに名前を付けます: `"NaN"`、`"12n"`、`"[function]"`、`{ "[Map]": [...] }`、`{ "[Set]": [...] }`、`"[circular]"`、DOM ノードはそのタグ（`"[div]"`）。
 
@@ -97,7 +113,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 - **インラインの state は相対パスのモジュールを `import` できません**（Node はそれを `data:` URL から評価し、`data:` URL には基準がありません）。そのような state は別ファイルに置いてください。
 - **編集したらページを開き直してください。** state ファイルは `page_open` のたびに読み直され、それが import するモジュールも読み直されます — Node 22.15 以降の場合。それより古い Node では import されたモジュールは最初のコピーのままなので、編集後はサーバーを再起動してください。
 - **サーバーは開いたページにとどまります。** リンクや、どのハンドラもキャンセルしなかったフォームは別のページを求めます。そのときページのアドレスだけが動き、`dom_fire` がそれを `location` として返し、何も読み込まれません — 別のページは `page_open` で開きます。`target="_blank"` のリンクやフォームは何もしません。
-- **Shadow root はスナップショットに含まれません**。バインディングが設定するプロパティ（input の `value`）も含まれないので、state を読んでください。
+- **Shadow root はスナップショットに含まれません**。属性に反映されないプロパティのうち、含まれるのはフォームのコントロールの `value`、`checked`、`selected` だけです（`indeterminate` などは含まれません）。それ以外は state を読んでください。
 - **happy-dom はブラウザではありません。** レイアウト、実際のイベントのタイミング、後からの `customElements.define` は再現されません — [`@wcstack/testing`](../testing/README.ja.md) が挙げている死角と同じです。それらに依存する部分には、実ブラウザのテストを残してください。
 
 ## 信頼
@@ -132,7 +148,7 @@ serveStdio(() => createMcpServer(host));                    // すべての接�
 
 ## state への届き方
 
-`@wcstack/state` は変更していません。ホストは `<wcs-state>` 自身の API — `createState()` と `$resolve`、つまり `mount()` の `state()` が渡すもの — を通して読み、書き、呼びます。そのため、ここからの書き込みは、ページのコードからの書き込みと同じ道を通ります。変更は [DevTools Hook Protocol](../../docs/devtools-hook-protocol.ja.md) で聞きます。ホストはリスナーとして接続し、`state:update-batch` のたびに通知します。接続している間、エンジンは DevTools 用のバインディング台帳を保ちますが、これは検査中のページが払えるコストです。
+`@wcstack/state` は変更していません。ホストは `<wcs-state>` 自身の API — `createState()` と `$resolve`、つまり `mount()` の `state()` が渡すもの — を通して読み、書き、呼びます。そのため、ここからの書き込みは、ページのコードからの書き込みと同じ道を通ります。変更は [DevTools Hook Protocol](../../docs/devtools-hook-protocol.ja.md) で聞きます。ホストはリスナーとして接続し、`state:update-batch` のたびに通知します。接続している間、エンジンは DevTools 用のバインディング台帳を保ちますが、これは検査中のページが払えるコストです。ホストはその報告（`state:binding-added` / `state:binding-removed`）を、スナップショットの `data-wcs-bound` に使います。
 
 ## License
 

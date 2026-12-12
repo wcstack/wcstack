@@ -3,8 +3,9 @@
  *
  * Every tool answers with one JSON object, as text and as `structuredContent`. A failure is the
  * same shape with `error` and `isError` — the agent reads why and tries again — and whatever the
- * page printed since the last answer rides along as `console`: `@wcstack/state` reports a wiring
- * mistake there, and that is the report the agent is here for.
+ * page printed since the last answer rides along as `console` (always there, empty when the page
+ * printed nothing): `@wcstack/state` reports a wiring mistake there, and that is the report the
+ * agent is here for.
  *
  * The server holds nothing of its own: the page lives in the host, so one host can stand behind
  * every instance a transport makes (`serveStdio(() => createMcpServer(host))`), under either
@@ -26,7 +27,7 @@ const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
   "Start with page_open; open the page again after editing its files.",
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
-  'An answer\'s "console" lists what the page printed since the last answer — @wcstack/state reports wiring mistakes there.',
+  'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   "Only @wcstack/state runs here: any other custom element (wcs-fetch, wcs-router, the page's own) stays undefined, and page_open lists those; the page's other scripts do not run.",
 ].join(" ");
 
@@ -69,19 +70,18 @@ export function createMcpServer(host: PageHost): McpServer {
       size = JSON.stringify(payload).length;
     }
     // What the page printed rides along as far as it fits: it never turns an answer into a failure.
+    // It is there when empty too, so that "nothing printed" is said, not left to be guessed.
     const printed = host.takeConsole();
-    if (printed.length > 0) {
-      const kept: ConsoleMessage[] = [];
-      for (const message of printed) {
-        size += JSON.stringify(message).length + 1;
-        if (size > MAX_RESULT_CHARS) break;
-        kept.push(message);
-      }
-      if (kept.length < printed.length) {
-        kept.push({ level: "warn", text: `${printed.length - kept.length} more message(s) were left out: the answer was full.` });
-      }
-      payload.console = kept;
+    const kept: ConsoleMessage[] = [];
+    for (const message of printed) {
+      size += JSON.stringify(message).length + 1;
+      if (size > MAX_RESULT_CHARS) break;
+      kept.push(message);
     }
+    if (kept.length < printed.length) {
+      kept.push({ level: "warn", text: `${printed.length - kept.length} more message(s) were left out: the answer was full.` });
+    }
+    payload.console = kept;
     const text = JSON.stringify(payload);
     return { content: [{ type: "text" as const, text }], structuredContent: payload, ...(failed ? { isError: true } : {}) };
   };
@@ -91,7 +91,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with the state's keys, and the custom elements on the page that nothing defines here. Open the page again after editing its files.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with the state's keys as state_describe gives them, and the custom elements on the page that nothing defines here. Open the page again after editing its files.",
       inputSchema: fromJsonSchema<{ file: string }>({
         type: "object",
         properties: { file: { type: "string", description: `The page's file, relative to the server's root directory (${host.root}).` } },
@@ -106,7 +106,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Describe the state",
       description:
-        'Lists the top-level keys of the page\'s state: data and lists (with what the value is now), getters (a path getter\'s key is its path, "items.*.subtotal") and methods (with their parameters).',
+        'Lists the top-level keys of the page\'s state: data, lists, getters (a path getter\'s key is its path, "items.*.subtotal") and methods (with their parameters). "type" is what a value is now, and "value" the value itself when it is short — read a longer one, or a path getter\'s, with state_read. A getter that throws gives "error".',
       annotations: { readOnlyHint: true },
     },
     () => answer(() => ({ page: host.page, keys: host.describe() })),
@@ -151,7 +151,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Call a state method",
       description:
-        "Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned.",
+        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing.',
       inputSchema: fromJsonSchema<{ method: string; args?: unknown[] }>({
         type: "object",
         properties: {
@@ -164,7 +164,7 @@ export function createMcpServer(host: PageHost): McpServer {
     ({ method, args }) =>
       answer(async () => {
         const result = await host.call(method, args);
-        return result === undefined ? {} : { result };
+        return result === undefined ? { result: null, undefined: true } : { result };
       }),
   );
 
@@ -173,7 +173,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Read the rendered HTML",
       description:
-        "The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A property a binding sets (an input's value) is not in the markup; read the state for it.",
+        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes). data-wcs-bound is in this answer only, not on the page, so no selector matches it; it does not list event handlers.',
       inputSchema: fromJsonSchema<{ selector?: string }>({ type: "object", properties: { selector: SELECTOR } }),
       annotations: { readOnlyHint: true },
     },

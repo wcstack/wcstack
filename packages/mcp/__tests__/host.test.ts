@@ -59,12 +59,19 @@ describe("open", () => {
     expect(host.page).toBe("cart/index.html");
     expect(opened.undefinedElements).toEqual(["wcs-fetch"]);
     const keys = opened.state!;
-    expect(keyOf(keys, "count")).toEqual({ key: "count", kind: "data", type: "number" });
-    expect(keyOf(keys, "note")).toEqual({ key: "note", kind: "data", type: "null" });
-    expect(keyOf(keys, "items")).toEqual({ key: "items", kind: "list", type: "array(2)" });
+    // データと getter は、今の値の種類と(短ければ)値そのもの
+    expect(keyOf(keys, "count")).toEqual({ key: "count", kind: "data", type: "number", value: 0 });
+    expect(keyOf(keys, "note")).toEqual({ key: "note", kind: "data", type: "null", value: null });
+    expect(keyOf(keys, "items")).toEqual({
+      key: "items",
+      kind: "list",
+      type: "array(2)",
+      value: [{ name: "apple", price: 100, qty: 2 }, { name: "banana", price: 50, qty: 1 }],
+    });
+    // パス getter の値は行ごとなので出さない
     expect(keyOf(keys, "items.*.subtotal")).toEqual({ key: "items.*.subtotal", kind: "getter" });
-    expect(keyOf(keys, "total")).toEqual({ key: "total", kind: "getter" });
-    expect(keyOf(keys, "label")).toEqual({ key: "label", kind: "getter", settable: true });
+    expect(keyOf(keys, "total")).toEqual({ key: "total", kind: "getter", type: "number", value: 275 });
+    expect(keyOf(keys, "label")).toEqual({ key: "label", kind: "getter", settable: true, type: "string", value: "0 clicks" });
     expect(keyOf(keys, "increment")).toEqual({ key: "increment", kind: "method", signature: "increment()" });
     expect(keyOf(keys, "add")).toEqual({ key: "add", kind: "method", signature: "add(name, price = 0)" });
     expect(keyOf(keys, "later")).toEqual({ key: "later", kind: "method", signature: "async later(ms)" });
@@ -74,8 +81,11 @@ describe("open", () => {
 
   it("src の state と、それが import するモジュールを読み、テーブル内の for も描画する", () => {
     expect(host.read("total")).toBe(275); // (100*2 + 50*1) * 1.1
-    // 行はテンプレートから描画される: data-wcs は行には残らない
-    expect(host.snapshot("td.name")).toBe(`<td class="name">apple</td>\n<td class="name">banana</td>`);
+    // 行はテンプレートから描画され、data-wcs は残らない: スナップショットが data-wcs-bound で補う
+    expect(host.snapshot("td.name")).toBe(
+      `<td class="name" data-wcs-bound="textContent: items.*.name [0]">apple</td>\n<td class="name" data-wcs-bound="textContent: items.*.name [1]">banana</td>`,
+    );
+    expect(document.querySelector("td.name")!.hasAttribute("data-wcs-bound")).toBe(false);
     expect(host.snapshot("tbody > tr").split("\n")).toHaveLength(2);
   });
 
@@ -235,10 +245,30 @@ describe("state を書く", () => {
     await expect(host.write("items.*.qty", 1)).rejects.toThrow(/has 1 "\*"/);
   });
 
-  it("describe は書いた後の値の種類を返す", async () => {
+  it("describe は書いた後の値の種類と値を返す", async () => {
     await host.write("note", "memo");
+    expect(keyOf(host.describe(), "note")).toEqual({ key: "note", kind: "data", type: "string", value: "memo" });
+    await host.write("note", null);
+  });
+
+  it("describe は長い値を出さず、種類だけを返す(値は read で読む)", async () => {
+    await host.write("note", "x".repeat(198)); // JSON で 200 文字
+    expect(keyOf(host.describe(), "note")).toEqual({ key: "note", kind: "data", type: "string", value: "x".repeat(198) });
+    await host.write("note", "x".repeat(199));
     expect(keyOf(host.describe(), "note")).toEqual({ key: "note", kind: "data", type: "string" });
     await host.write("note", null);
+  });
+
+  it("describe は undefined の値を出さず、投げる getter はその理由を返す", async () => {
+    writeFileSync(
+      join(site.root, "getters.html"),
+      `<body><wcs-state><script type="module">export default { gone: undefined, get broken() { throw new Error("no data yet"); } };</script></wcs-state></body>`,
+    );
+    await host.open("getters.html");
+    expect(keyOf(host.describe(), "gone")).toEqual({ key: "gone", kind: "data", type: "undefined" });
+    expect(keyOf(host.describe(), "broken")).toEqual({ key: "broken", kind: "getter", error: "no data yet" });
+    host.takeConsole();
+    await host.open("cart/index.html");
   });
 });
 
@@ -330,7 +360,10 @@ describe("利用者のクリック", () => {
     await host.fire("#todos li:nth-child(1) input", "click");
     expect(host.read("todos.*.done", [0])).toBe(true);
     expect(host.read("remaining")).toBe(0);
-    expect(host.snapshot("#todos li")).toContain(`<li class="done">`);
+    // チェックが付き、行の class が追随したことがスナップショットに出る
+    expect(host.snapshot("#todos li")).toBe(
+      `<li class="done" data-wcs-bound="class.done: todos.*.done [0]"><label><input type="checkbox" checked="" data-wcs-bound="checked: todos.*.done [0]"><span data-wcs-bound="textContent: todos.*.title [0]">first</span></label></li>`,
+    );
     expect(host.snapshot("#remaining")).toContain(">0</b>");
   });
 
@@ -470,15 +503,22 @@ describe("snapshot", () => {
     expect(html).toContain("<!-- the state sits inside the markup -->");
     expect(html).toContain(`<section id="data"><p>after the seed</p></section>`);
     expect(html).toContain(">first</span>");
-    // DOM 自身の直列化から、その 2 種類の要素を抜いたものに等しい
+    // DOM 自身の直列化から、その 2 種類の要素を抜き、スナップショットが足すもの
+    // (state がチェックしたラジオボタン、行の要素が表示するもの)を足したものに等しい
     const main = document.querySelector("main")!;
     let expected = main.outerHTML;
     for (const el of main.querySelectorAll("wcs-state, script")) expected = expected.replace(el.outerHTML, "");
+    expected = expected
+      .replace(document.querySelector("#small")!.outerHTML, `<input id="small" type="radio" name="size" value="s" data-wcs="radio: size" checked="">`)
+      .replace(
+        document.querySelector("#todos li")!.outerHTML,
+        `<li data-wcs-bound="class.done: todos.*.done [0]"><label><input type="checkbox" data-wcs-bound="checked: todos.*.done [0]"><span data-wcs-bound="textContent: todos.*.title [0]">first</span></label></li>`,
+      );
     expect(html).toBe(expected);
     await host.open("cart/index.html");
   });
 
-  it("セレクタつきでは、一致した要素をそのまま返す", async () => {
+  it("セレクタつきでは、一致した要素を <wcs-state> やスクリプトごと返す", async () => {
     await host.open("todo.html");
     expect(host.snapshot("#data")).toBe(`<section id="data"><script type="application/json" id="seed">{"n":1}</script><p>after the seed</p></section>`);
     await host.open("cart/index.html");
@@ -487,6 +527,108 @@ describe("snapshot", () => {
   it("一致する要素がない、またはセレクタが不正なら断る", () => {
     expect(() => host.snapshot("#missing")).toThrow(/No element on the page matches "#missing"/);
     expect(() => host.snapshot("p[")).toThrow(/"p\[" is not a selector this host can run/);
+  });
+});
+
+describe("スナップショットに出るフォームの今の状態", () => {
+  beforeEach(async () => {
+    await host.open("todo.html");
+  });
+
+  it("入力された値も、バインディングが入れた値も value に出る(DOM の属性は変えない)", async () => {
+    await host.fire("#draft", "input", { value: `say "hi" & bye` });
+    expect(host.snapshot("#draft")).toBe(`<input id="draft" data-wcs="value: draft" value="say &quot;hi&quot; &amp; bye">`);
+    expect(document.querySelector("#draft")!.hasAttribute("value")).toBe(false);
+    await host.write("draft", "from the state");
+    expect(host.snapshot("#draft")).toBe(`<input id="draft" data-wcs="value: draft" value="from the state">`);
+    // 属性にあった値は、その位置のまま今の値になる
+    await host.fire("#search input", "input", { value: "coffee" });
+    expect(host.snapshot("#search input")).toBe(`<input name="q" value="coffee">`);
+  });
+
+  it("チェックボックスとラジオボタンは checked に出る(外れれば属性も消える)", async () => {
+    // state の size が "s" なので、開いた時点で #small にチェックが付いている
+    expect(host.snapshot("#small")).toContain(` checked="">`);
+    expect(host.snapshot("#large")).not.toContain("checked");
+    await host.fire("#large", "click");
+    expect(host.snapshot("#small")).not.toContain("checked");
+    expect(host.snapshot("#large")).toContain(` checked="">`);
+    await host.fire("#news", "click");
+    expect(host.snapshot("#news")).toBe(`<input id="news" type="checkbox">`);
+  });
+
+  it("テキストエリアは中身に、セレクトは選ばれた option の selected に出る", async () => {
+    await host.fire("#memo", "input", { value: "a < b & c" });
+    expect(host.snapshot("#memo")).toBe(`<textarea id="memo">a &lt; b &amp; c</textarea>`);
+    await host.fire("#level", "change", { value: "1" });
+    expect(host.snapshot("#level")).toBe(`<select id="level"><option value="1" selected="">one</option><option value="2">two</option></select>`);
+    // 変わっていなければ、DOM の直列化そのまま
+    await host.open("todo.html");
+    expect(host.snapshot("#memo")).toBe(`<textarea id="memo">first note</textarea>`);
+  });
+});
+
+describe("スナップショットの data-wcs-bound", () => {
+  beforeAll(() => {
+    writeFileSync(
+      join(site.root, "rows.html"),
+      `<body><wcs-state><script type="module">export default { shown: true, groups: [{ name: "a", items: [{ t: "x" }, { t: "y" }] }, { name: "b", items: [] }] };</script></wcs-state>
+<ul id="g"><template data-wcs="for: groups"><li>{{ .name }}: <template data-wcs="for: .items"><i data-wcs="title: .t">{{ .t }}</i></template></li></template></ul>
+<template data-wcs="if: shown"><p id="if" data-wcs="class.on: shown">{{ shown }}</p></template>
+<p id="mixed" data-wcs="class.on: shown">{{ shown }}</p>
+</body>`,
+    );
+  });
+
+  it("行の要素に、表示する state のパスと行番号が付き、行が増えれば番号も増える", async () => {
+    await host.open("todo.html");
+    await host.write("draft", "second");
+    await host.call("add");
+    expect(host.snapshot("#todos li").split("\n")[1]).toBe(
+      `<li data-wcs-bound="class.done: todos.*.done [1]"><label><input type="checkbox" data-wcs-bound="checked: todos.*.done [1]"><span data-wcs-bound="textContent: todos.*.title [1]">second</span></label></li>`,
+    );
+  });
+
+  it("行が並べ替わると番号が追随し、消えた行の分は残らない", async () => {
+    await host.open("todo.html");
+    await host.write("todos", [{ title: "b", done: false }, { title: "a", done: true }]);
+    await host.write("todos", [{ title: "a", done: true }]);
+    expect(host.snapshot("#todos li")).toBe(
+      `<li class="done" data-wcs-bound="class.done: todos.*.done [0]"><label><input type="checkbox" checked="" data-wcs-bound="checked: todos.*.done [0]"><span data-wcs-bound="textContent: todos.*.title [0]">a</span></label></li>`,
+    );
+  });
+
+  it("入れ子の行、{{ }} の文字、if の中身にも付き、要素の data-wcs が言うことは繰り返さない", async () => {
+    // 別のページを開いた後でも、新しいページのバインディングが届く
+    await host.open("cart/index.html");
+    await host.open("rows.html");
+    expect(host.snapshot().split("\n")).toEqual([
+      `<ul id="g"><li data-wcs-bound="text: groups.*.name [0]">a: <i title="x" data-wcs-bound="title: groups.*.items.*.t [0,0]; text: groups.*.items.*.t [0,0]">x</i><i title="y" data-wcs-bound="title: groups.*.items.*.t [0,1]; text: groups.*.items.*.t [0,1]">y</i><!--wcs-for--></li><li data-wcs-bound="text: groups.*.name [1]">b: <!--wcs-for--></li><!--wcs-for--></ul>`,
+      `<p id="if" class="on" data-wcs-bound="class.on: shown; text: shown">true</p>`,
+      `<p id="mixed" data-wcs="class.on: shown" class="on" data-wcs-bound="text: shown">true</p>`,
+    ]);
+    await host.write("groups.*.items", [{ t: "z" }], [1]);
+    expect(host.snapshot("#g li:nth-child(2)")).toBe(
+      `<li data-wcs-bound="text: groups.*.name [1]">b: <i title="z" data-wcs-bound="title: groups.*.items.*.t [1,0]; text: groups.*.items.*.t [1,0]">z</i><!--wcs-for--></li>`,
+    );
+    await host.write("shown", false);
+    expect(host.snapshot()).not.toContain(`id="if"`);
+  });
+
+  it("台帳の知らない形の報告は無視する", async () => {
+    await host.open("todo.html");
+    const before = host.snapshot("#todos li");
+    // 別の実行系(ソース)が、ノードやパスのない報告を送ってくる
+    const registry = (globalThis as Record<string, any>).__WCSTACK_DEVTOOLS_HOOK__;
+    let send: ((event: unknown) => void) | null = null;
+    registry.register({ id: "other-runtime", _setSink(sink: ((event: unknown) => void) | null) { send = sink; } });
+    send!({ type: "state:binding-added" });
+    send!({ type: "state:binding-added", binding: { propName: "checked", statePathName: "todos.*.done" } });
+    send!({ type: "state:binding-added", binding: { node: document.querySelector("#draft"), propName: 1, statePathName: "draft" } });
+    send!({ type: "state:binding-removed" });
+    registry.unregister("other-runtime");
+    expect(host.snapshot("#todos li")).toBe(before);
+    expect(host.snapshot("#draft")).toBe(`<input id="draft" data-wcs="value: draft">`);
   });
 });
 
