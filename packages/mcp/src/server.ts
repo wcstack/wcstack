@@ -6,7 +6,7 @@
  * on every answer, there when empty too: what changed in the state (`changed`), what the page asks
  * the network for (`requests`), and what it printed (`console`) — `@wcstack/state` reports a wiring
  * mistake there, and that is the report the agent is here for. Where the page went (`location`,
- * `leaves`) is there when it went somewhere.
+ * `leaves`) is there when it went somewhere, and `returned` when a method answered as pending has returned.
  *
  * The server holds nothing of its own: the page lives in the host, so one host can stand behind
  * every instance a transport makes (`serveStdio(() => createMcpServer(host))`), under either
@@ -31,6 +31,25 @@ export const MAX_CHANGES = 50;
 /** The most requests an answer lists in "requests"; past them, "requestsMore" says how many were left out. */
 export const MAX_REQUESTS = 50;
 
+/**
+ * How much room "requests" and "console" each have beside what was asked for, in characters of JSON.
+ * The first request is listed whatever it takes: the agent must see it to answer it.
+ */
+export const MAX_LIST_CHARS = 30_000;
+
+/** The first items that fit in a list's room (`atLeast` of them anyway). */
+function fitting<T>(items: readonly T[], most: number, atLeast = 0): T[] {
+  let size = 0;
+  const kept = items.findIndex((item, i) => {
+    size += JSON.stringify(item).length + 1;
+    return i >= most || (i >= atLeast && size > MAX_LIST_CHARS);
+  });
+  return kept === -1 ? [...items] : items.slice(0, kept);
+}
+
+/** The answers in the making, by host: one tool at a time, so that what an answer lists is what its own tool brought about. */
+const turns = new WeakMap<PageHost, Promise<unknown>>();
+
 const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
   "Start with page_open; open the page again after editing its files.",
@@ -38,7 +57,7 @@ const INSTRUCTIONS = [
   'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" ("headers" and "body" are there when it has any) until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which neither the page nor a getter that reads it follows) — each with the "value" it has now when it is short, else its "type". A path written and put back since is listed too.',
-  'An answer has "location" when the page\'s address is not what it was (a router, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page: a browser would go there; here the page stays as it is (page_open opens one).',
+  'An answer has "location" when the page\'s address is not what it was (a router, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
   "A confirm() or prompt() is accepted unless dom_fire says otherwise, and listed in the console with its answer.",
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
   "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those; the page's other scripts do not run.",
@@ -65,7 +84,7 @@ export function createMcpServer(host: PageHost): McpServer {
     { instructions: INSTRUCTIONS, capabilities: { resources: { subscribe: true } } },
   );
 
-  const answer = async (work: () => Payload | Promise<Payload>) => {
+  const make = async (work: () => Payload | Promise<Payload>) => {
     let payload: Payload;
     let failed = false;
     try {
@@ -74,13 +93,12 @@ export function createMcpServer(host: PageHost): McpServer {
       failed = true;
       payload = { error: error instanceof Error ? error.message : String(error) };
     }
-    let size = JSON.stringify(payload).length;
+    const size = JSON.stringify(payload).length;
     if (!failed && size > MAX_RESULT_CHARS) {
       failed = true;
       payload = {
         error: `The answer is ${size} characters, over the ${MAX_RESULT_CHARS} this server gives. Ask for less: a deeper path (state_read), or a selector (dom_snapshot).`,
       };
-      size = JSON.stringify(payload).length;
     }
     // What changed in the state, what the page asks for, and what it printed ride along; none turns an
     // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
@@ -88,23 +106,26 @@ export function createMcpServer(host: PageHost): McpServer {
     payload.changed = changes.slice(0, MAX_CHANGES);
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
     const requests = host.takeRequests();
-    payload.requests = requests.slice(0, MAX_REQUESTS);
-    if (requests.length > MAX_REQUESTS) payload.requestsMore = requests.length - MAX_REQUESTS;
-    size = JSON.stringify(payload).length;
+    const listed = fitting(requests, MAX_REQUESTS, 1);
+    payload.requests = listed;
+    if (listed.length < requests.length) payload.requestsMore = requests.length - listed.length;
     const printed = host.takeConsole();
-    const kept: ConsoleMessage[] = [];
-    for (const message of printed) {
-      size += JSON.stringify(message).length + 1;
-      if (size > MAX_RESULT_CHARS) break;
-      kept.push(message);
-    }
+    const kept: ConsoleMessage[] = fitting(printed, Infinity);
     if (kept.length < printed.length) {
       kept.push({ level: "warn", text: `${printed.length - kept.length} more message(s) were left out: the answer was full.` });
     }
     payload.console = kept;
+    const returned = host.takeReturned();
+    if (returned.length > 0) payload.returned = returned;
     Object.assign(payload, host.takeWhereabouts());
     const text = JSON.stringify(payload);
     return { content: [{ type: "text" as const, text }], structuredContent: payload, ...(failed ? { isError: true } : {}) };
+  };
+
+  const answer = (work: () => Payload | Promise<Payload>) => {
+    const next = (turns.get(host) ?? Promise.resolve()).then(() => make(work));
+    turns.set(host, next.catch(() => undefined));
+    return next;
   };
 
   mcp.registerTool(
@@ -195,7 +216,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Call a state method",
       description:
-        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing — or { "pending": true } when it waits for the answer to a request: it goes on after network_respond. A method that a row\'s element calls and that reads its row through a "*" path (this["items.*.name"]) has no row here: fire the event on that element (dom_fire) instead.',
+        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing — or { "pending": true } when it has not returned: it waits for the answer to a request and goes on after network_respond, or for something else that did not come in a few seconds (a click on a button of the page). A later answer then has "returned", with what it returned ("result", or its "type" when it is long) or threw ("error"). A method that a row\'s element calls and that reads its row through a "*" path (this["items.*.name"]) has no row here: fire the event on that element (dom_fire) instead.',
       inputSchema: fromJsonSchema<{ method: string; args?: unknown[] }>({
         type: "object",
         properties: {
@@ -230,7 +251,7 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Fire a DOM event",
       description:
-        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a disabled control refuses it. Any other event only runs its handlers, so typing is an "input" with "value". An empty "changed" in the answer says that nothing was written: the event has no handler there, or one ran and wrote nothing. The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted.',
+        'Dispatches an event on the first element a selector matches and waits for the page to follow. It checks the wiring of the HTML, which state_call goes around. A "click" is a user\'s click: it ticks a checkbox, picks a radio button, submits the form of a submit button, reaches the control of a label; a click on a disabled control, or inside one, is refused. Any other event only runs its handlers, so typing is an "input" with "value". An empty "changed" in the answer says that nothing was written: the event has no handler there, or one ran and wrote nothing. The answer: "defaultPrevented" (a handler cancelled the event fired); for a click that submitted a form, "submit": { "defaultPrevented" } (a handler cancelled the submit), or "invalid" when the form\'s controls refused to submit — each control, the checks it fails ("valueMissing", …) — and nothing was submitted.',
       inputSchema: fromJsonSchema<{ selector: string; type: string } & FireInit>({
         type: "object",
         properties: {

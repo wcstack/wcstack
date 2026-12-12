@@ -18,10 +18,10 @@
  *
  * One host per process: the window's globals and the console are the process's own.
  */
-import { statSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
 import { fire as dispatch, installDom, mount, settle, type BootstrapFunction, type StateHandle } from "@wcstack/testing";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { toJsonable, typeOf } from "./json.js";
@@ -106,10 +106,21 @@ export interface CallResult {
   /** What the method returned. */
   readonly result?: unknown;
   /**
-   * It had not returned: it waits for the answer to a request (`takeRequests()`). It goes on once the
-   * request is answered; what it then returns is not kept, what it writes is in `takeChanges()`.
+   * It had not returned: it waits for the answer to a request (`takeRequests()`), or for something that
+   * did not come within `CALL_MS`. It goes on by itself, and `takeReturned()` says what came of it.
    */
   readonly pending?: true;
+}
+
+/** What came of a call that was answered `pending`, once the method returned. */
+export interface Returned {
+  readonly method: string;
+  /** What it returned, as JSON, when it is short (as `describe()` shows a value). */
+  readonly result?: unknown;
+  /** What it returned is, when it is too long to show (or `undefined`). */
+  readonly type?: string;
+  /** What it threw. */
+  readonly error?: string;
 }
 
 export interface FireInit {
@@ -200,9 +211,11 @@ export interface PageHost {
   write(path: string, value: unknown, indexes?: readonly number[]): Promise<unknown>;
   /**
    * Calls a method of the state, waits for it and for the page to follow, and says what it returned —
-   * or that it waits for the answer to a request it made.
+   * or that it had not returned when there was nothing left to wait for.
    */
   call(method: string, args?: readonly unknown[]): Promise<CallResult>;
+  /** The methods that returned since the last call, of those `call()` had answered `pending`. */
+  takeReturned(): Returned[];
   /**
    * The rendered markup: the elements a selector matches, or — without one — the page's body
    * (its `<wcs-state>` and `<script>` elements left out, at any depth). A form control shows what it
@@ -288,8 +301,11 @@ const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly d
   },
 };
 
-/** Run before a page goes in, `<wcs-state>` last, as a page's scripts are written. Loaded late: they need the window. */
-const BOOTSTRAP: readonly BootstrapFunction[] = [
+/** How long `call()` waits for a method that waits for no request, in ms (or the host's `timeout`, when that is less). */
+export const CALL_MS = 3000;
+
+/** Run before the first page goes in, `<wcs-state>` last, as a page's scripts are written. Loaded late: they need the window. */
+const BOOTSTRAPS: readonly BootstrapFunction[] = [
   ...Object.values(IO).map(({ define }) => define),
   async () => (await import("@wcstack/state")).bootstrapState(),
 ];
@@ -331,7 +347,7 @@ interface Bound {
 
 /** An address of the DevTools Hook Protocol: a state path, and the rows of its `*`. */
 interface HookAddress {
-  readonly absolutePathInfo?: { readonly pathInfo?: { readonly path?: unknown } };
+  readonly absolutePathInfo?: { readonly pathInfo?: { readonly path?: unknown }; readonly stateElement?: unknown };
   readonly listIndex?: { readonly indexes?: readonly number[] } | null;
 }
 
@@ -377,6 +393,18 @@ function signatureOf(fn: (...args: never[]) => unknown): string | undefined {
 function shortValue(value: unknown): { value?: unknown } {
   const json = toJsonable(value);
   return json !== undefined && JSON.stringify(json).length <= SHOWN_VALUE_CHARS ? { value: json } : {};
+}
+
+/** What a method returned, as JSON when it is short, else what it is. */
+function resultOf(value: unknown): { result: unknown } | { type: string } {
+  const shown = shortValue(value);
+  return "value" in shown ? { result: shown.value } : { type: typeOf(value) };
+}
+
+/** Lets the page follow, and what it fetched from a file be read and parsed, which takes a turn more. */
+async function calm(): Promise<void> {
+  await settle();
+  await settle();
 }
 
 /** A change at a path, with the value there now (`readNow`) as `describe()` shows one. */
@@ -447,14 +475,39 @@ interface StateElement extends HTMLElement {
   createStateAsync(mutability: "readonly" | "writable", callback: (state: never) => Promise<void>): Promise<void>;
 }
 
+/** The `<wcs-state>` of the page itself: not a volume of it, nor a component's. */
+const rootElement = (): StateElement | undefined =>
+  [...document.querySelectorAll<StateElement>("wcs-state")].find((el) => !el.hasAttribute("mount") && !el.hasAttribute("bind-component"));
+
+/** The form control that keeps a click on the element from doing anything: itself, or one around it, disabled — or in a disabled `<fieldset>`. */
+function disabledAt(el: Element): Element | null {
+  const control = el.closest("button, input, select, textarea");
+  if (control === null) return null;
+  if ((control as HTMLButtonElement).disabled) return control;
+  for (let set = control.closest("fieldset"); set !== null; set = set.parentElement?.closest("fieldset") ?? null) {
+    // (the controls in its first `<legend>` stay enabled)
+    const legend = [...set.children].find((child) => child.localName === "legend");
+    if (set.hasAttribute("disabled") && !legend?.contains(control)) return control;
+  }
+  return null;
+}
+
+/** The attributes of a tag as the page wrote them, put on the window's own element — but for event handlers. */
+function copyAttributes(el: Element, attributes: string): void {
+  const probe = document.createElement("template");
+  probe.innerHTML = `<i ${attributes}></i>`;
+  for (const { name, value } of probe.content.firstElementChild?.attributes ?? []) {
+    if (!name.startsWith("on")) el.setAttribute(name, value);
+  }
+}
+
 /**
  * The page's root state, read and written as `mount()`'s `state()` does — made here, since a page whose
  * `$connectedCallback` waits for an answer is used before `mount()` hands its own back. `null` without
  * a `<wcs-state>`, or while its state is loading.
  */
 function rootState(): StateHandle | null {
-  const element = [...document.querySelectorAll<StateElement>("wcs-state")]
-    .find((el) => !el.hasAttribute("mount") && !el.hasAttribute("bind-component"));
+  const element = rootElement();
   if (element === undefined) return null;
   const handle: StateHandle = {
     element,
@@ -550,7 +603,15 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
   };
   for (const el of [...attributes.keys(), ...texts.keys()]) climb(el.parentElement);
   for (const comment of lists.keys()) climb(comment.parentElement);
-  if (hide) for (const el of body.querySelectorAll(NOT_SHOWN)) climb(el.parentElement);
+  const hideIn = (root: ParentNode, host: Element | null): void => {
+    for (const el of root.querySelectorAll(NOT_SHOWN)) {
+      climb(el.parentElement);
+      climb(host);
+    }
+    // (a template's markup is not among the elements around it)
+    for (const el of root.querySelectorAll("template")) hideIn(el.content, el);
+  };
+  if (hide) hideIn(body, null);
   return { attributes, texts, lists, above, hide, holder: document.createElement("div") };
 }
 
@@ -584,7 +645,8 @@ function write(node: Node, shown: Display): string {
     shown.holder.textContent = text;
     inner = shown.holder.innerHTML;
   } else {
-    inner = under ? [...el.childNodes].map((child) => write(child, shown)).join("") : el.innerHTML;
+    const { childNodes } = tag === "template" ? (el as HTMLTemplateElement).content : el;
+    inner = under ? [...childNodes].map((child) => write(child, shown)).join("") : el.innerHTML;
   }
   return `<${tag}${attributes}>${inner}</${tag}>`;
 }
@@ -598,19 +660,6 @@ const onlyWaits = (): boolean => {
   return element === null || rootState() !== null || /\.json(?:[?#]|$)/.test(element.getAttribute("src") ?? "");
 };
 
-function withTimeout<T>(work: Promise<T>, ms: number, page: string): Promise<T> {
-  return new Promise<T>((done, fail) => {
-    // Node's own timer: one of the window's would be among the work `mount()` waits for
-    const timer = setNodeTimeout(() => {
-      fail(new Error(`"${page}" did not become ready within ${ms} ms: an element on it never finished connecting (a <wcs-state> still loading its state, …).`));
-    }, ms);
-    work.then(
-      (value) => { clearNodeTimeout(timer); done(value); },
-      (error: unknown) => { clearNodeTimeout(timer); fail(error); },
-    );
-  });
-}
-
 export async function createPageHost(options: PageHostOptions = {}): Promise<PageHost> {
   checkOptions("createPageHost()", options, HOST_OPTIONS);
   if (hostOpen) {
@@ -620,10 +669,20 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`@wcstack/mcp: createPageHost(): the root "${root}" is not a directory.`);
   }
+  const realRoot = realpathSync(root);
   const timeout = options.timeout ?? 10_000;
 
+  /**
+   * The open page, as a mark on its code: what the host runs of it — its mount, a method, a click —
+   * runs in this context, and Node carries it along to the timers and the promises it starts. Code of
+   * a page that is gone still has the old mark: what it asks for, prints or moves is not the page's.
+   */
+  const pages = new AsyncLocalStorage<object>();
+  let current: object = {};
+  const isCurrent = (): boolean => (pages.getStore() ?? current) === current;
+
   hostOpen = true;
-  const tap = tapConsole(options.stderr ?? ((line) => { process.stderr.write(`${line}\n`); }));
+  const tap = tapConsole(options.stderr ?? ((line) => { process.stderr.write(`${line}\n`); }), undefined, isCurrent);
   // the page's modules are found as in a browser, and read again when the page is opened again (src/modules.ts)
   const modules = followPageModules({ origin: ORIGIN, fileOf: (url) => fileAt(url), onNote: (text) => tap.push("warn", text) });
   let restoreDom: () => Promise<void>;
@@ -631,8 +690,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   let browser: PageWindow;
   try {
     restoreDom = await installDom({ url: `${ORIGIN}/` });
-    browser = equipWindow({ onDialog: (said) => tap.push("info", said) });
-    network = holdRequests({ origin: ORIGIN, fileOf: (url) => fileAt(url) });
+    browser = equipWindow({ onDialog: (said) => tap.push("info", said), isCurrent });
+    network = holdRequests({ origin: ORIGIN, fileOf: (url) => fileAt(url), isCurrent });
   } catch (error) {
     modules.stop();
     tap.restore();
@@ -661,18 +720,34 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   const written = new Map<string, { readonly path: string; readonly indexes: readonly number[] }>();
   /** The top-level values at the last `takeChanges()` (or the page's opening), as JSON text, by key. */
   let baseline: Map<string, string> | null = null;
+  /** What came of the calls answered `pending`, until `takeReturned()`. */
+  let returned: Returned[] = [];
+  /** The elements' registration, once. */
+  let registered: Promise<void> | null = null;
   const listeners = new Set<() => void>();
   /** One thing at a time: an `open()` must not land in the middle of a write. */
   let queue: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
+    const run = (): Promise<T> => pages.run(current, work);
+    const next = queue.then(run, run);
     queue = next.catch(() => undefined);
     return next;
   };
 
+  /** Whether a path is under a directory (and not it). */
+  const under = (directory: string, file: string): boolean => {
+    const rel = relative(directory, file);
+    return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  };
+  /** Whether a path is under the root, and what it names too: a link may lead out of it. */
   const within = (file: string): boolean => {
-    const rel = relative(root, file);
-    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    if (!under(root, file)) return false;
+    try {
+      return under(realRoot, realpathSync(file));
+    } catch {
+      // nothing there: whoever reads it says so
+      return true;
+    }
   };
 
   /**
@@ -719,7 +794,11 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     detachHook = registry.addListener({
       onEvent(_sourceId, event) {
         if (event.type === "state:update-batch") {
-          for (const { absolutePathInfo, listIndex } of event.addresses ?? []) {
+          // (a component has a state of its own, and one of a page that is gone may still be written)
+          const root = rootElement();
+          const own = [...event.addresses ?? []].filter(({ absolutePathInfo }) => absolutePathInfo?.stateElement === root);
+          if (own.length === 0) return;
+          for (const { absolutePathInfo, listIndex } of own) {
             const path = absolutePathInfo?.pathInfo?.path;
             if (typeof path !== "string") continue;
             const indexes = listIndex?.indexes ?? [];
@@ -746,14 +825,18 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     if (handle !== null) return handle;
     throw new Error(document.querySelector("wcs-state") === null
       ? `"${page}" has no <wcs-state>.`
-      : `The <wcs-state> of "${page}" has no state yet: it waits for the answer to a request ("requests").`);
+      : `The <wcs-state> of "${page}" has no state yet: it waits for the answer to a request ("requests"), or is still loading.`);
   };
 
   /** Takes the page out: its elements disconnect, and what they asked for is forgotten. */
   const unmount = (): void => {
     document.body.innerHTML = "";
     document.head.innerHTML = "";
+    for (const el of [document.documentElement, document.body]) {
+      for (const { name } of [...el.attributes]) el.removeAttribute(name);
+    }
     page = null;
+    returned = [];
     unknownTags = [];
     served = null;
     bindings.clear();
@@ -836,20 +919,29 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         if (head.base !== null) document.head.appendChild(document.createElement("base")).setAttribute("href", head.base);
         if (head.title !== null) document.head.appendChild(document.createElement("title")).innerHTML = head.title;
         if (rooted) served = { path: base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1), directory: dirname(absolute) };
+        copyAttributes(document.documentElement, head.htmlAttributes);
+        copyAttributes(document.body, head.bodyAttributes);
         modules.use({ imports: head.imports, base: document.baseURI });
-        if (init.fresh === true) {
-          localStorage.clear();
-          sessionStorage.clear();
-        }
+        if (init.fresh === true) browser.clearStored();
+        // (outside any page: what the packages set up as they register is every page's)
+        registered ??= pages.exit(async () => {
+          for (const bootstrap of BOOTSTRAPS) await bootstrap();
+        });
+        await registered;
+        // from here on, what runs is this page's
+        pages.enterWith(current = {});
         try {
           // A page that waits for an answer is open: a `$connectedCallback` that awaits a fetch() runs once
           // the bindings are up. (Should it fail later, @wcstack/state says so on the console.)
-          const connect = () => mount(bodyOf(text), { resolveModule: fileAt, bootstrap: BOOTSTRAP });
-          await withTimeout(network.unlessHeld(connect, onlyWaits), timeout, name);
+          const connect = () => mount(bodyOf(text), { resolveModule: fileAt, bootstrap: [] });
+          if (await network.wait(connect, { ready: onlyWaits, limit: timeout }) === "late") {
+            throw new Error(`"${name}" did not become ready within ${timeout} ms: an element on it never finished connecting (a <wcs-state> still loading its state, …).`);
+          }
           // an element whose input a binding sets acts on it a turn later: a <wcs-fetch> asks for its url
-          await settle();
+          await calm();
         } catch (error) {
           unmount();
+          notify();
           throw error;
         }
         page = name;
@@ -889,7 +981,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         await handle.write((s: { $resolve(path: string, indexes: readonly number[], value: unknown): void }) => {
           s.$resolve(path, indexes, value);
         });
-        await settle();
+        await calm();
         return read(handle, path, indexes);
       });
     },
@@ -903,12 +995,19 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         }
         let result: unknown;
         let work!: Promise<void>;
-        const done = await network.unlessHeld(() => (work = handle.write(async (s: Record<string, (...a: unknown[]) => unknown>) => {
+        const done = await network.wait(() => (work = handle.write(async (s: Record<string, (...a: unknown[]) => unknown>) => {
           result = await s[method](...args);
-        })));
-        await settle();
-        if (done !== null) return { result };
-        work.catch((error: unknown) => tap.push("error", `${method}() threw after the answer it waited for: ${messageOf(error)}`));
+        })), { limit: Math.min(timeout, CALL_MS) });
+        await calm();
+        if (typeof done === "object") return { result };
+        const mark = current;
+        const keep = (what: Returned): void => {
+          if (mark === current) returned.push(what);
+        };
+        work.then(
+          () => keep({ method, ...resultOf(result) }),
+          (error: unknown) => keep({ method, error: messageOf(error) }),
+        );
         return { pending: true };
       });
     },
@@ -948,9 +1047,10 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         let submitted: Event | null = null;
         const refused: Element[] = [];
         const click = type === "click" && init.detail === undefined;
-        if (click && (target as { disabled?: unknown }).disabled === true) {
-          // (happy-dom drops the event, as a browser does: no handler would run, and nothing would say so)
-          throw new Error(`"${selector}" is disabled: a click does nothing on it.`);
+        const disabled = click ? disabledAt(target) : null;
+        if (disabled !== null) {
+          // (a browser runs no handler for it, and nothing would say so)
+          throw new Error(`"${selector}" is disabled${disabled === target ? "" : ` (it is in ${showNode(disabled)})`}: a click does nothing on it.`);
         }
         const drawn = target.nextElementSibling;
         if (click && target.localName === "wcs-link" && drawn?.localName === "a") {
@@ -982,7 +1082,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         } else {
           defaultPrevented = !dispatch(target, type, { cancelable: true, ...(init.detail === undefined ? {} : { detail: init.detail }) });
         }
-        await settle();
+        await calm();
         browser.answerDialogs("accept");
         return {
           defaultPrevented,
@@ -996,7 +1096,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return inTurn(async () => {
         checkOpen();
         browser.go(steps);
-        await settle();
+        await calm();
       });
     },
 
@@ -1031,10 +1131,14 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return inTurn(async () => {
         checkOpen();
         network.respond(id, answer);
-        // the body is read and parsed before the page's code has it, so twice
-        await settle();
-        await settle();
+        await calm();
       });
+    },
+
+    takeReturned() {
+      const out = returned;
+      returned = [];
+      return out;
     },
 
     takeConsole() {
@@ -1075,6 +1179,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     async close() {
       if (closed) return;
       closed = true;
+      network.release();
       await queue;
       detachHook?.();
       detachHook = null;

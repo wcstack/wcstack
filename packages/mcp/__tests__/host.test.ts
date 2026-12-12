@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -688,7 +688,7 @@ describe("state の変化(takeChanges)", () => {
       `<body><wcs-state><script type="module">export default {
         count: 0, long: "", fail: false, list: [1],
         get broken() { if (this.fail) throw new Error("bad"); return 1; },
-        later() { setTimeout(() => { this.count = 99; }, 5); },
+        later() { setTimeout(() => { this.count = 99; }, 80); },
         pushIt() { this.list.push(2); },
       };</script></wcs-state><p data-wcs="textContent: count"></p></body>`,
     );
@@ -742,7 +742,7 @@ describe("state の変化(takeChanges)", () => {
     await host.open("changes.html");
     await host.call("later");
     expect(host.takeChanges()).toEqual([]);
-    await delay(50);
+    for (let i = 0; i < 300 && host.read("count") !== 99; i++) await delay(10);
     expect(host.takeChanges()).toEqual([{ path: "count", value: 99 }]);
   });
 
@@ -867,5 +867,77 @@ describe("close", () => {
     await expect(createPageHost({ root: join(site.root, "inline.html") })).rejects.toThrow(/is not a directory/);
     await expect(createPageHost({ root: join(site.root, "nowhere") })).rejects.toThrow(/is not a directory/);
     host = await createPageHost({ root: site.root, stderr: () => undefined });
+  });
+});
+
+describe("ページの外枠", () => {
+  it("<html> と <body> の属性はページのもので、次のページには残らない", async () => {
+    writeFileSync(join(site.root, "dark.html"), `<html lang="ja"><body class="dark" onload="boom()" data-wcs="class.dark: dark"><wcs-state json='{"dark":true}'></wcs-state></body></html>`);
+    await host.open("dark.html");
+    expect(document.documentElement.getAttribute("lang")).toBe("ja");
+    expect(document.body.className).toBe("dark");
+    expect(document.body.hasAttribute("onload")).toBe(false);
+    // エンジンは、<body> の束縛が働かないことを言う
+    expect(JSON.stringify(host.takeConsole())).toContain("[wcs/body-binding]");
+    await host.open("inline.html");
+    expect(document.documentElement.hasAttribute("lang")).toBe(false);
+    expect(document.body.attributes).toHaveLength(0);
+    host.takeConsole();
+  });
+
+  it("残っている <template> の中のスクリプトも、body 全体のスナップショットには出ない", async () => {
+    writeFileSync(join(site.root, "tpl.html"), `<body><wcs-state json='{"n":1}'></wcs-state><x-card><template><p class="kept">a</p><div><script>secret()</script><b>b</b></div></template></x-card></body>`);
+    await host.open("tpl.html");
+    expect(host.snapshot()).toBe(`<x-card><template><p class="kept">a</p><div><b>b</b></div></template></x-card>`);
+  });
+});
+
+describe("無効なコントロール", () => {
+  it("無効な <fieldset> の中や、無効なボタンの中の要素へのクリックも断る", async () => {
+    writeFileSync(join(site.root, "disabled.html"), `<body><wcs-state><script type="module">export default { n: 0, hit() { this.n++; } };</script></wcs-state>
+      <fieldset disabled><legend><button id="legend" data-wcs="onclick: hit"></button></legend><button id="inside" data-wcs="onclick: hit"></button><a id="link" data-wcs="onclick: hit"></a></fieldset>
+      <button disabled id="off" data-wcs="onclick: hit"><span id="label">x</span></button></body>`);
+    await host.open("disabled.html");
+    await expect(host.fire("#inside", "click")).rejects.toThrow(`"#inside" is disabled: a click does nothing on it.`);
+    await expect(host.fire("#label", "click")).rejects.toThrow(/"#label" is disabled \(it is in <button disabled id="off"/);
+    expect(host.read("n")).toBe(0);
+    // 最初の <legend> の中と、コントロールでないものは、押せる
+    await host.fire("#legend", "click");
+    await host.fire("#link", "click");
+    expect(host.read("n")).toBe(2);
+  });
+});
+
+describe("root の外へのリンク", () => {
+  it("root の中のリンクがさす、外のファイルも読まない", async () => {
+    mkdirSync(join(site.parent, "elsewhere"), { recursive: true });
+    writeFileSync(join(site.parent, "elsewhere/secret.html"), "<p>secret</p>");
+    writeFileSync(join(site.parent, "elsewhere/s.json"), `{"secret":1}`);
+    mkdirSync(join(site.root, "..dots"), { recursive: true });
+    writeFileSync(join(site.root, "..dots/fine.html"), "<p>fine</p>");
+    // (Windows でも権限のいらない junction)
+    symlinkSync(join(site.parent, "elsewhere"), join(site.root, "link"), "junction");
+    await expect(host.open("link/secret.html")).rejects.toThrow(/is outside the directory this server reads pages from/);
+    writeFileSync(join(site.root, "reads.html"), `<body><wcs-state><script type="module">export default { s: null, async go() { this.s = await (await fetch("/link/s.json")).json(); } };</script></wcs-state></body>`);
+    await host.open("reads.html");
+    expect(await host.call("go")).toEqual({ pending: true });
+    expect(host.takeRequests().map((r) => r.url)).toEqual(["/link/s.json"]);
+    // 名前が ".." で始まるだけのディレクトリは、root の中
+    expect((await host.open("..dots/fine.html")).page).toBe("..dots/fine.html");
+  });
+});
+
+describe("部品の state", () => {
+  it("Declarative Custom Component の中の書き込みは、ページの state の変化ではない", async () => {
+    writeFileSync(join(site.root, "dcc.html"), `<body><wcs-state json='{"count":0}'></wcs-state>
+      <my-counter data-wc-definition><template shadowrootmode="open"><wcs-state><script type="module">export default { count: 0, hit() { this.count++; } };</script></wcs-state><button data-wcs="onclick: hit; textContent: count"></button></template></my-counter>
+      <my-counter id="one"></my-counter></body>`);
+    await host.open("dcc.html");
+    host.takeConsole();
+    const button = document.querySelector("#one")!.shadowRoot!.querySelector("button")!;
+    button.click();
+    for (let i = 0; i < 100 && button.textContent !== "1"; i++) await delay(5);
+    expect(button.textContent).toBe("1");
+    expect(host.takeChanges()).toEqual([]);
   });
 });

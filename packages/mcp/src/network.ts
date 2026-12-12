@@ -8,8 +8,7 @@
  * `<wcs-state src="./state.json">` is such a request, and the page is not open before it is answered.
  * Nothing goes to a real network.
  */
-import { statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFileSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
 
@@ -49,20 +48,28 @@ export interface Network {
   /** Forgets every request: another page is opened. */
   clear(): void;
   /**
-   * Does `work` and waits for it, but not past the point where it can only be waiting for an answer:
-   * a request made since it began waits, nothing more was asked for a while, and `ready()` says that
-   * the rest is done. `null` then, and `work` goes on by itself.
+   * Does `work` and waits for it, but not for ever: `"held"` once it can only be waiting for an answer
+   * — a request waits, and nothing new was asked for a while — and `"late"` past `limit` ms, whatever
+   * it waits for. `work` then goes on by itself.
+   *
+   * A request made since it began is taken for what it waits for as soon as `ready()` says that the
+   * rest is done; one that waited before, or a rest that is not done, only after a longer while.
    */
-  unlessHeld<T>(work: () => Promise<T>, ready?: () => boolean): Promise<{ readonly value: T } | null>;
-  /** Puts the process's own `fetch` back. */
+  wait<T>(work: () => Promise<T>, until: { readonly limit: number; readonly ready?: () => boolean }): Promise<{ readonly value: T } | "held" | "late">;
+  /** Ends every `wait()`, as past its limit: the host closes. */
+  release(): void;
+  /** Puts the process's own `fetch` and `Request` back. */
   restore(): void;
 }
 
-/** The longest request body shown; the rest is counted. */
+/** The longest request body (or URL) shown; the rest is counted. */
 export const MAX_BODY_CHARS = 2000;
 
 /** How long after its last request a page that still works on something is taken to wait for an answer, in ms. */
 const QUIET_MS = 100;
+
+/** The same when that is less sure: the request was there before, or something else is still to come. */
+const LONG_QUIET_MS = 1000;
 
 /** Statuses whose response has no body. */
 const NO_BODY = new Set([204, 205, 304]);
@@ -103,17 +110,23 @@ export interface NetworkOptions {
   readonly origin: string;
   /** The path under the host's root that a URL of the page's origin names, whether or not a file is there. */
   readonly fileOf: (url: URL) => string | null;
+  /** Whether the code running now is the open page's: one opened before may still be at work (an interval). */
+  readonly isCurrent: () => boolean;
 }
 
 /** Holds what the page asks `fetch()` for, the window's and the global one. One at a time in a process. */
-export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
+export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Network {
+  const NativeRequest = globalThis.Request;
   const held = new Map<number, Held>();
   let givenUp: PageRequest[] = [];
   let lastId = 0;
   let lastAt = 0;
+  let released = false;
 
   const hold = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
-    const request = input instanceof Request ? input : null;
+    // what a page that is gone asks for gets no answer, as in a browser, where it is gone with its code
+    if (!isCurrent()) return new Promise(() => undefined);
+    const request = input instanceof NativeRequest ? input : null;
     // (a URL that cannot be one rejects with the TypeError a browser's fetch() gives)
     const url = new URL(request?.url ?? String(input), document.baseURI);
     const method = (init.method ?? request?.method ?? "GET").toUpperCase();
@@ -123,9 +136,8 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
     // (looked up, and the id taken, in the same turn: requests made together keep their order)
     const file = method === "GET" && url.origin === origin ? fileOf(url) : null;
     if (file !== null && statSync(file, { throwIfNoEntry: false })?.isFile()) {
-      const content = await readFile(file);
-      signal?.throwIfAborted();
-      return new Response(content, { headers: { "content-type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream" } });
+      // (read in this turn too: the answer to the click that asked for it shows what came of it)
+      return new Response(readFileSync(file), { headers: { "content-type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream" } });
     }
 
     const id = ++lastId;
@@ -135,7 +147,7 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
     const shown: PageRequest = {
       id,
       method,
-      url: url.origin === origin ? `${url.pathname}${url.search}` : url.href,
+      url: cut(url.origin === origin ? `${url.pathname}${url.search}` : url.href),
       ...(Object.keys(headers).length === 0 ? {} : { headers }),
       ...(body === null ? {} : { body: cut(bodyText(body)) }),
     };
@@ -154,6 +166,12 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
   const originals = [globalThis.fetch, inWindow.fetch] as const;
   globalThis.fetch = hold as typeof fetch;
   inWindow.fetch = hold;
+  // `new Request("/api/items")`: Node's takes whole URLs only
+  globalThis.Request = class Request extends NativeRequest {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input instanceof NativeRequest ? input : new URL(String(input), document.baseURI).href, init);
+    }
+  };
 
   return {
     take() {
@@ -194,14 +212,18 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
       givenUp = [];
     },
 
-    unlessHeld<T>(work: () => Promise<T>, ready = () => true) {
+    wait<T>(work: () => Promise<T>, { limit, ready = () => true }: { limit: number; ready?: () => boolean }) {
       const since = lastId;
-      return new Promise<{ readonly value: T } | null>((done, fail) => {
+      const start = Date.now();
+      return new Promise<{ readonly value: T } | "held" | "late">((done, fail) => {
         // Node's own timer, not the window's: `mount()` would wait for that one
         const look = setInterval(() => {
-          if (Date.now() - lastAt < QUIET_MS || ![...held.keys()].some((id) => id > since) || !ready()) return;
+          const now = Date.now();
+          const asked = [...held.keys()].some((id) => id > since) && ready();
+          const waits = held.size > 0 && now - Math.max(lastAt, start) >= (asked ? QUIET_MS : LONG_QUIET_MS);
+          if (!waits && !released && now - start < limit) return;
           clearInterval(look);
-          done(null);
+          done(waits ? "held" : "late");
         }, QUIET_MS / 4);
         work().then(
           (value) => { clearInterval(look); done({ value }); },
@@ -210,8 +232,13 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
       });
     },
 
+    release() {
+      released = true;
+    },
+
     restore() {
       [globalThis.fetch, inWindow.fetch] = originals as [typeof fetch, unknown];
+      globalThis.Request = NativeRequest;
     },
   };
 }

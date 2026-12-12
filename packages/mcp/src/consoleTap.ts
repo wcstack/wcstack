@@ -38,10 +38,18 @@ function show(arg: unknown): unknown {
   return arg;
 }
 
+/**
+ * A message short enough to read. An inline `<wcs-state>` script runs from a `data:` URL, and a stack
+ * names it whole in every line: the page's source, percent-encoded, over and over.
+ */
+export function shorten(message: string): string {
+  const text = message.replace(/data:(?:text|application)\/javascript[;,]\S*?((?::\d+:\d+)?\)?)(?=\s|$)/g, "<inline script>$1");
+  return text.length <= MAX_MESSAGE_CHARS ? text : `${text.slice(0, MAX_MESSAGE_CHARS)}… (+${text.length - MAX_MESSAGE_CHARS} characters)`;
+}
+
 /** The arguments of one console call as one line of text. */
 export function formatMessage(args: readonly unknown[]): string {
-  const text = format(...args.map(show));
-  return text.length <= MAX_MESSAGE_CHARS ? text : `${text.slice(0, MAX_MESSAGE_CHARS)}… (+${text.length - MAX_MESSAGE_CHARS} characters)`;
+  return shorten(format(...args.map(show)));
 }
 
 export type ConsoleLevel = "log" | "info" | "debug" | "warn" | "error";
@@ -67,12 +75,14 @@ const LEVELS: readonly ConsoleLevel[] = ["log", "info", "debug", "warn", "error"
 /** The most messages kept between two `take()`s; older ones go, and a message says how many. */
 export const CONSOLE_LIMIT = 200;
 
-export function tapConsole(forward: (line: string) => void, limit: number = CONSOLE_LIMIT): ConsoleTap {
+/** `isCurrent`: whether what prints is the open page. What a page that is gone prints is forwarded, not kept. */
+export function tapConsole(forward: (line: string) => void, limit: number = CONSOLE_LIMIT, isCurrent: () => boolean = () => true): ConsoleTap {
   let kept: { level: ConsoleLevel; text: string; count: number }[] = [];
   let dropped = 0;
 
   const push = (level: ConsoleLevel, text: string): void => {
     forward(`[${level}] ${text}`);
+    if (!isCurrent()) return;
     const last = kept.at(-1);
     if (last !== undefined && last.level === level && last.text === text) {
       last.count++;
@@ -99,7 +109,7 @@ export function tapConsole(forward: (line: string) => void, limit: number = CONS
       dropped = 0;
       return out;
     },
-    push,
+    push: (level, text) => push(level, shorten(text)),
     restore() {
       for (const [level, original] of originals) console[level] = original;
     },

@@ -149,10 +149,20 @@ describe("state のコードの fetch()", () => {
     expect(host.read("items")).toEqual(["a", { b: 1 }]);
   });
 
-  it("答えの後に投げたメソッドは、console で知らせる", async () => {
-    expect(await host.call("strict")).toEqual({ pending: true });
+  it("pending と答えたメソッドの結果は、後で takeReturned に出る", async () => {
+    host.takeReturned();
+    expect(await host.call("load")).toEqual({ pending: true });
+    expect(host.takeReturned()).toEqual([]);
+    await host.respond(only().id, { body: [1, 2] });
+    expect(host.takeReturned()).toEqual([{ method: "load", result: 2 }]);
+    expect(host.takeReturned()).toEqual([]);
+    await host.call("strict");
     await host.respond(only().id, { status: 404 });
-    expect(host.takeConsole()).toEqual([{ level: "error", text: "strict() threw after the answer it waited for: HTTP 404" }]);
+    expect(host.takeReturned()).toEqual([{ method: "strict", error: "HTTP 404" }]);
+    await host.call("twice");
+    await host.respond(only().id, { body: 1 });
+    await host.respond(only().id, { body: 2 });
+    expect(host.takeReturned()).toEqual([{ method: "twice", type: "undefined" }]);
   });
 
   it("大きな応答も、答えが返るまでに届く", async () => {
@@ -210,8 +220,13 @@ describe("リクエストの中身", () => {
 
   const sent = async (input: unknown, init?: unknown) => {
     const done = (fetch as (a: unknown, b?: unknown) => Promise<Response>)(input, init).catch(() => undefined);
-    await delay(5);
-    const request = host.takeRequests().at(-1)!;
+    // (Request の本文は、読み終わってから出る)
+    let request = host.takeRequests().at(-1);
+    for (let i = 0; i < 300 && request === undefined; i++) {
+      await delay(5);
+      request = host.takeRequests().at(-1);
+    }
+    if (request === undefined) throw new Error("no request");
     await host.respond(request.id);
     await done;
     const { id: _id, ...rest } = request;
@@ -235,6 +250,8 @@ describe("リクエストの中身", () => {
 
   it("URL や Request でも呼べ、ほかのオリジンは全体が見える。window.fetch も同じ", async () => {
     expect(await sent(new URL("https://api.example.com/v1?x=1"))).toEqual({ method: "GET", url: "https://api.example.com/v1?x=1" });
+    expect((await sent(new Request("/r?x=1"))).url).toBe("/r?x=1");
+    expect((await sent(`/${"u".repeat(MAX_BODY_CHARS)}`)).url).toMatch(/… \(\+1 characters\)$/);
     expect(await sent(new Request("http://localhost/r", { method: "DELETE", headers: { a: "b" } }))).toEqual({ method: "DELETE", url: "/r", headers: { a: "b" } });
     expect((await sent(new Request("http://localhost/r", { method: "POST", body: "hi" }))).body).toBe("hi");
     expect(window.fetch).toBe(globalThis.fetch);
@@ -302,6 +319,16 @@ describe("リクエストを待つページを開く", () => {
     expect(host.takeChanges()).toEqual([{ path: "title", value: "next" }]);
   });
 
+  it("state のモジュール自体が応答を待つページも開き、答えると state ができる", async () => {
+    writeFileSync(join(site.root, "await-state.js"), `const r = await fetch("/api/seed"); export default { items: await r.json() };`);
+    writeFileSync(join(site.root, "await.html"), `<wcs-state src="./await-state.js"></wcs-state><p data-wcs="textContent: items.length"></p>`);
+    const opened = await host.open("await.html");
+    expect(opened.state).toBeNull();
+    await host.respond(only().id, { body: [1, 2, 3] });
+    expect(host.read("items")).toEqual([1, 2, 3]);
+    expect(host.snapshot("p")).toContain(">3<");
+  });
+
   it("state のモジュールの読み込みが遅ければ、リクエストが先に出ていても待つ", async () => {
     writeFileSync(join(site.root, "slow-state.js"), `await new Promise((done) => setTimeout(done, 400)); export default { n: 7 };`);
     writeFileSync(join(site.root, "slow.html"), `<wcs-fetch url="/api/early"></wcs-fetch><wcs-state src="./slow-state.js"></wcs-state>`);
@@ -333,5 +360,68 @@ describe("ほかの I/O ノード", () => {
     await host.call("say", ["my-own"]);
     await host.call("say", ["added-later"]);
     expect(host.takeConsole().map(({ text }) => text)).toEqual(["[@wcstack/state] [wcs/element-undefined] <added-later> is not defined 5 s after …"]);
+  });
+});
+
+describe("クリックの答え", () => {
+  it("ハンドラがファイルを続けて読んでも、その結果が同じ答えに間に合う", async () => {
+    writeFileSync(join(site.root, "rows.json"), JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ id: i }))));
+    await open("files.html", `n: 0, rows: [], async load() { this.rows = await (await fetch("./rows.json")).json(); const again = await (await fetch("./rows.json")).json(); this.n += again.length; }`, `<button data-wcs="onclick: load"></button>`);
+    for (let i = 1; i <= 20; i++) {
+      await host.fire("button", "click");
+      expect(host.takeChanges().find((c) => c.path === "n")).toEqual({ path: "n", value: 5000 * i });
+    }
+  });
+});
+
+describe("待つメソッド", () => {
+  it("前から待っているリクエストを待つ呼び出しも、固まらずに答えられる", async () => {
+    await open("shared.html", `items: [], async load() { globalThis.sharedLoad ??= fetch("/api/shared").then((r) => r.json()); this.items = await globalThis.sharedLoad; return this.items.length; }`);
+    expect(await host.call("load")).toEqual({ pending: true });
+    expect(await host.call("load")).toEqual({ pending: true });
+    await host.respond(only().id, { body: [1] });
+    expect(host.takeReturned()).toEqual([{ method: "load", result: 1 }, { method: "load", result: 1 }]);
+  });
+
+  it("答えのいらないリクエストを出しただけのメソッドの結果も、失われない", async () => {
+    await open("log.html", `async save() { fetch("/api/log", { method: "POST" }); await new Promise((done) => setTimeout(done, 300)); return "ok"; }`);
+    expect(await host.call("save")).toEqual({ pending: true });
+    let returned = host.takeReturned();
+    for (let i = 0; i < 300 && returned.length === 0; i++) {
+      await delay(10);
+      returned = host.takeReturned();
+    }
+    expect(returned).toEqual([{ method: "save", result: "ok" }]);
+  });
+
+  it("ページのボタンを待つメソッドは pending になり、そのボタンを押せる", async () => {
+    await open("ask.html", `done: "", ask() { return new Promise((yes) => { this.$answer = yes; globalThis.answerIt = yes; }).then(() => { this.done = "yes"; return "confirmed"; }); }, yes() { globalThis.answerIt(); }`.replace("this.$answer = yes; ", ""), `<button data-wcs="onclick: yes"></button>`);
+    expect(await host.call("ask")).toEqual({ pending: true });
+    await host.fire("button", "click");
+    expect(host.read("done")).toBe("yes");
+    expect(host.takeReturned()).toEqual([{ method: "ask", result: "confirmed" }]);
+  });
+});
+
+describe("前に開いていたページ", () => {
+  it("まだ動いていても、その書き込み・リクエスト・出力・移動は、いまのページのものにならない", async () => {
+    await open("old.html", `count: 0, tick: 0, $connectedCallback() { globalThis.oldTimer = setInterval(() => { this.count++; this.tick++; fetch("/api/poll"); console.log("old page"); history.pushState(null, "", "/old-route"); }, 10); }`);
+    await delay(50);
+    expect(host.takeRequests().length).toBeGreaterThan(0);
+    await open("new.html", `count: 0`, `<button></button>`);
+    host.takeConsole();
+    await delay(60);
+    await host.fire("button", "click");
+    expect(host.takeChanges()).toEqual([]);
+    expect(host.takeRequests()).toEqual([]);
+    expect(host.takeConsole()).toEqual([]);
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(host.read("count")).toBe(0);
+    clearInterval((globalThis as unknown as { oldTimer: ReturnType<typeof setInterval> }).oldTimer);
+    // いまのページのタイマーは、そのページのもの
+    await open("now.html", `n: 0, start() { setTimeout(() => { fetch("/api/mine"); console.log("mine"); }, 5); }`);
+    await host.call("start");
+    expect((await arrives("/api/mine")).map((r) => r.url)).toEqual(["/api/mine"]);
+    expect(host.takeConsole()).toEqual([{ level: "log", text: "mine" }]);
   });
 });

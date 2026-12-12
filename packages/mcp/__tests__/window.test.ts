@@ -173,3 +173,52 @@ describe("ページのアドレス", () => {
     expect(host.takeWhereabouts()).toEqual({});
   });
 });
+
+describe("自分のアドレスを求めるページ", () => {
+  it("action のないフォーム、自分へのリンク、reload() は、読み込み直しとして leaves に出る", async () => {
+    await open("again.html", `n: 0, stop() { this.n++; }, reload() { location.reload(); }, again() { history.go(0); }`,
+      `<form id="post" method="post"><button>a</button></form><form id="get"><input value="unnamed"><button>b</button></form>
+       <form id="kept" data-wcs="onsubmit#prevent: stop"><button>c</button></form><form id="dialog" method="dialog"><button>d</button></form>
+       <a id="self" href="/again.html">s</a><a id="blank" href="/again.html" target="_blank">t</a><a id="frag" href="#x">f</a>`);
+    for (const selector of ["#post button", "#get button", "#self"]) {
+      await host.fire(selector, "click");
+      expect(host.takeWhereabouts()).toEqual({ leaves: expect.stringMatching(/^\/again\.html/) });
+    }
+    for (const method of ["reload", "again"]) {
+      await host.call(method);
+      expect(host.takeWhereabouts()).toEqual({ leaves: "/again.html" });
+    }
+    for (const selector of ["#kept button", "#dialog button"]) {
+      await host.fire(selector, "click");
+      expect(host.takeWhereabouts()).toEqual({});
+    }
+    expect(host.read("n")).toBe(1);
+    host.takeConsole();
+    // 別の窓は開かず、そう言う
+    await host.fire("#blank", "click");
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(host.takeConsole()).toEqual([{ level: "info", text: `window.open("http://localhost/again.html") → nothing: this server has no other window` }]);
+    await host.fire("#frag", "click");
+    expect(host.takeWhereabouts()).toEqual({ location: "/again.html#x" });
+  });
+
+  it("一つの処理の中で動いた二つのフラグメントは、二つの履歴になる", async () => {
+    await open("frags.html", `two() { location.hash = "a"; location.hash = "b"; }`);
+    await host.call("two");
+    expect(host.takeWhereabouts()).toEqual({ location: "/frags.html#b" });
+    await host.go(-1);
+    expect(host.takeWhereabouts()).toEqual({ location: "/frags.html#a" });
+    await host.go(-1);
+    expect(host.takeWhereabouts()).toEqual({ location: "/frags.html" });
+  });
+
+  it("fresh は cookie も消す", async () => {
+    await open("cookie.html", `n: 0`);
+    document.cookie = "seen=1; path=/";
+    document.cookie = "here=1";
+    await open("cookie.html", `n: 0`);
+    expect(document.cookie).toContain("seen=1");
+    await open("cookie.html", `n: 0`, "", { fresh: true });
+    expect(document.cookie).toBe("");
+  });
+});

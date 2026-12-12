@@ -1,4 +1,4 @@
-import { formatMessage, MAX_MESSAGE_CHARS, tapConsole } from "../src/consoleTap";
+import { formatMessage, MAX_MESSAGE_CHARS, shorten, tapConsole } from "../src/consoleTap";
 
 describe("tapConsole", () => {
   it("全レベルを保持し、forward に流し、take で空になる", () => {
@@ -116,5 +116,24 @@ describe("formatMessage", () => {
     const text = formatMessage(["x".repeat(MAX_MESSAGE_CHARS + 50)]);
     expect(text).toBe(`${"x".repeat(MAX_MESSAGE_CHARS)}… (+50 characters)`);
     expect(formatMessage(["x".repeat(MAX_MESSAGE_CHARS)])).toHaveLength(MAX_MESSAGE_CHARS);
+  });
+});
+
+describe("shorten", () => {
+  it("スタックの中の inline スクリプト(data: URL)は、行と桁だけを残す", () => {
+    const url = `data:text/javascript;charset=utf-8,${encodeURIComponent("export default { late() { throw new Error('x'); } };".repeat(40))}`;
+    const stack = `Error: late throw\n    at Timeout._onTimeout (${url}:3:12)\n    at ${url}:1:5\n    at async file:///site/state.js:2:1`;
+    expect(shorten(stack)).toBe("Error: late throw\n    at Timeout._onTimeout (<inline script>:3:12)\n    at <inline script>:1:5\n    at async file:///site/state.js:2:1");
+    expect(shorten("data:application/javascript;base64,QUJD")).toBe("<inline script>");
+  });
+
+  it("push したメッセージも短くする", () => {
+    const tap = tapConsole(() => undefined);
+    try {
+      tap.push("error", "y".repeat(MAX_MESSAGE_CHARS + 1));
+      expect(tap.take()).toEqual([{ level: "error", text: `${"y".repeat(MAX_MESSAGE_CHARS)}… (+1 characters)` }]);
+    } finally {
+      tap.restore();
+    }
   });
 });

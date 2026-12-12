@@ -17,6 +17,8 @@ export type DialogAnswer = "accept" | "dismiss";
 export interface PageWindow {
   /** Sets the address of a page about to be opened. It is the first entry of its history. */
   openAt(url: string): void;
+  /** Empties what the pages of the site stored: `localStorage`, `sessionStorage`, the cookies their code can see. */
+  clearStored(): void;
   /** The page's address: path, query and fragment. */
   address(): string;
   /**
@@ -35,6 +37,8 @@ export interface PageWindow {
 export interface PageWindowOptions {
   /** Hears of each dialog, and how it was answered: `confirm("Delete it?") → OK`. */
   readonly onDialog: (text: string) => void;
+  /** Whether the code running now is the open page's: one opened before may still be at work (an interval). */
+  readonly isCurrent: () => boolean;
 }
 
 /**
@@ -106,7 +110,7 @@ function installNames(window: Record<string, unknown>): () => void {
 }
 
 /** One at a time in a process, after `installDom()`. */
-export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
+export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWindow {
   const win = window as unknown as Record<string, unknown> & { happyDOM: { setURL(url: string): void } };
 
   let answer: DialogAnswer = "accept";
@@ -120,16 +124,27 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
   win.alert = dialog("alert", undefined, undefined);
   win.confirm = dialog("confirm", true, false);
   win.prompt = dialog("prompt", "", null);
+  // (happy-dom's links and forms come here too, one that stays in this window as "_self")
+  const openHere = (win.open as (url: string, target: string) => unknown).bind(window);
+  win.open = (url: unknown = "", target: unknown = "_blank"): unknown => {
+    if (/^_(?:self|top|parent)$/i.test(String(target))) return openHere(String(url), String(target));
+    onDialog(`window.open(${JSON.stringify(String(url))}) → nothing: this server has no other window`);
+    return null;
+  };
 
   // The page's own entries: 0 is the address it was opened at. happy-dom's history goes on across the
-  // pages opened one after the other, and Back would reach into the one before.
+  // pages opened one after the other, and Back would reach into the one before: `before` are theirs.
   let entry = 0;
   let last = 0;
+  let before = 0;
   /** The address the page gave itself last. */
   let own = window.location.href;
   let leave: string | null = null;
+  /** The page asked for its own address again: a form without an action, `location.reload()`. */
+  let reloads = false;
   const { history, location } = window;
   const move = (steps: number): boolean => {
+    look();
     const to = entry + steps;
     if (steps === 0 || to < 0 || to > last) return false;
     entry = to;
@@ -140,44 +155,81 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
   const { pushState, replaceState } = Object.getPrototypeOf(history) as History;
   Object.assign(history, {
     pushState(...args: Parameters<History["pushState"]>) {
+      if (!isCurrent()) return;
+      look();
       pushState.apply(history, args);
-      last = ++entry;
-      own = location.href;
+      added();
     },
     replaceState(...args: Parameters<History["replaceState"]>) {
+      if (!isCurrent()) return;
+      look();
       replaceState.apply(history, args);
       own = location.href;
     },
-    back: () => { move(-1); },
-    forward: () => { move(1); },
-    go: (steps = 0) => { move(steps); },
+    back: () => { if (isCurrent()) move(-1); },
+    forward: () => { if (isCurrent()) move(1); },
+    go: (steps = 0) => {
+      if (!isCurrent()) return;
+      if (steps === 0) reloads = true;
+      else move(steps);
+    },
   });
 
+  Object.assign(location, { reload: () => { reloads = true; } });
+
+  /** The page went to a new entry, or to several in one turn; those ahead are gone. */
+  function added(): void {
+    entry = last = history.length - 1 - before;
+    own = location.href;
+  }
+
   /** Looks where the address is: moved by the page itself, or by a request for another page. */
-  const look = (): void => {
+  function look(): void {
     if (location.href === own) return;
     const [here] = own.split("#");
-    if (location.href.split("#")[0] === here) {
-      // a fragment: a new entry of the same page
-      last = ++entry;
-      own = location.href;
-      return;
-    }
+    // a fragment: an entry of the same page
+    if (location.href.split("#")[0] === here) return added();
     leave = location.href;
     win.happyDOM.setURL(own);
-  };
+  }
 
-  // (several fragments in one turn are several entries)
-  window.addEventListener("hashchange", look);
+  // A form or a link that asks for the page's own address moves nothing, and a browser loads the page
+  // again: the `#prevent` that is missing. Judged once every handler has run.
+  const asksAgain = (event: Event, url: () => string | null): void => {
+    queueMicrotask(() => {
+      const to = event.defaultPrevented ? null : url();
+      if (to !== null && new URL(to, document.baseURI).href === own.split("#")[0]) reloads = true;
+    });
+  };
+  const elsewhere = (el: Element): boolean => !/^(?:|_self|_top|_parent)$/i.test(el.getAttribute("target") ?? "");
+  window.addEventListener("submit", (event) => {
+    const form = event.target as HTMLFormElement;
+    if (elsewhere(form) || /^dialog$/i.test(form.getAttribute("method") ?? "")) return;
+    asksAgain(event, () => form.getAttribute("action") || own.split("#")[0]);
+  });
+  window.addEventListener("click", (event) => {
+    const link = (event.target as Element).closest?.("a[href]");
+    if (link && !elsewhere(link) && !link.hasAttribute("download")) asksAgain(event, () => link.getAttribute("href"));
+  });
 
   const removeNames = installNames(win);
 
   return {
     openAt(url) {
-      replaceState.call(history, null, "", url);
-      own = location.href;
+      pushState.call(history, null, "", url);
+      before = history.length - 1;
       entry = last = 0;
+      own = location.href;
       leave = null;
+      reloads = false;
+    },
+    clearStored() {
+      localStorage.clear();
+      sessionStorage.clear();
+      for (const cookie of document.cookie.split(";")) {
+        const name = cookie.split("=")[0].trim();
+        if (name !== "") for (const path of ["", "; path=/"]) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT${path}`;
+      }
     },
     address() {
       look();
@@ -185,13 +237,14 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     },
     takeLeave() {
       look();
-      if (leave === null) return null;
-      const asked = new URL(leave);
+      const to = leave ?? (reloads ? own : null);
       leave = null;
+      reloads = false;
+      if (to === null) return null;
+      const asked = new URL(to);
       return asked.origin === location.origin ? `${asked.pathname}${asked.search}${asked.hash}` : asked.href;
     },
     go(steps) {
-      look();
       if (!Number.isInteger(steps) || !move(steps)) {
         throw new Error(`"steps" must lead to an entry of the page's history: it has ${entry} back and ${last - entry} forward; got ${JSON.stringify(steps)}.`);
       }

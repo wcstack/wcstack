@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createPageHost, type PageHost } from "../src/host";
-import { createMcpServer, MAX_CHANGES, MAX_REQUESTS, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
+import { createMcpServer, MAX_CHANGES, MAX_LIST_CHARS, MAX_REQUESTS, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
 import { VERSION } from "../src/version";
 import { copySite, type Site } from "./site";
 
@@ -447,5 +447,40 @@ describe("ページのアドレスとダイアログ", () => {
     expect(changed).toEqual([]);
     expect(printed).toEqual([{ level: "info", text: `confirm("Drop it?") → Cancel` }]);
     expect((await call("dom_fire", { selector: "#drop", type: "click" })).changed).toEqual([{ path: "n", value: 0 }]);
+  });
+});
+
+describe("同時に届いたツール", () => {
+  it("答えは一つずつ作り、それぞれが自分の起こした変化だけを言う", async () => {
+    writeFileSync(join(site.root, "pair.html"), `<body><wcs-state><script type="module">export default { a: 0, b: 0, hitA() { this.a++; }, hitB() { this.b++; } };</script></wcs-state><button id="a" data-wcs="onclick: hitA"></button><button id="b" data-wcs="onclick: hitB"></button><p id="pair"></p></body>`);
+    const [opened, snapshot] = await Promise.all([call("page_open", { file: "pair.html" }), call("dom_snapshot", { selector: "#pair" })]);
+    expect(opened.payload.page).toBe("pair.html");
+    expect(snapshot.isError).toBe(false);
+    const [first, second, read] = await Promise.all([call("dom_fire", { selector: "#a", type: "click" }), call("dom_fire", { selector: "#b", type: "click" }), call("state_read", { path: "a" })]);
+    expect(first.changed).toEqual([{ path: "a", value: 1 }]);
+    expect(second.changed).toEqual([{ path: "b", value: 1 }]);
+    expect(read).toMatchObject({ payload: { value: 1 }, changed: [] });
+  });
+
+  it("大きなリクエストが並んでも、console は残り、載らない数を言う。最初の一つは必ず載る", async () => {
+    writeFileSync(join(site.root, "big.html"), `<body><wcs-state><script type="module">export default {
+      send(n) { for (let i = 0; i < n; i++) fetch("/api/" + i, { method: "POST", headers: { "x-token": "t".repeat(1500) }, body: "b".repeat(5000) }); console.error("after all"); },
+      huge() { fetch("/api/huge", { headers: { "x-token": "t".repeat(${MAX_LIST_CHARS}) } }); } };</script></wcs-state></body>`);
+    await call("page_open", { file: "big.html" });
+    const { requests, requestsMore, printed } = await call("state_call", { method: "send", args: [40] });
+    expect(JSON.stringify(requests).length).toBeLessThan(MAX_LIST_CHARS + 100);
+    expect(requests.length + requestsMore!).toBe(40);
+    expect(printed).toEqual([{ level: "error", text: "after all" }]);
+    await call("page_open", { file: "big.html" });
+    expect((await call("state_call", { method: "huge" })).requests).toHaveLength(1);
+  });
+
+  it("pending と答えたメソッドの結果は、後の答えの returned に載る", async () => {
+    writeFileSync(join(site.root, "late.html"), `<body><wcs-state><script type="module">export default { async get() { return (await fetch("/api/x")).status; } };</script></wcs-state></body>`);
+    await call("page_open", { file: "late.html" });
+    const { payload, requests } = await call("state_call", { method: "get" });
+    expect(payload).toEqual({ pending: true });
+    expect((await call("network_respond", { id: requests[0].id, status: 201 })).payload).toEqual({ answered: requests[0].id, returned: [{ method: "get", result: 201 }] });
+    expect((await call("state_describe")).payload.returned).toBeUndefined();
   });
 });

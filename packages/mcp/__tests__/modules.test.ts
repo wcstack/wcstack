@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPageHost, type PageHost } from "../src/host";
-import { canHookModules, followPageModules, mappedBy, marked } from "../src/modules";
+import { canHookModules, followPageModules, fromCdn, mappedBy, marked } from "../src/modules";
 import { copySite, type Site } from "./site";
 
 describe("marked", () => {
@@ -29,6 +29,18 @@ describe("mappedBy", () => {
     expect(mappedBy(imports, "lib/deep/x.js")).toBe("/deep/x.js");
     expect(mappedBy(imports, "ab")).toBeNull();
     expect(mappedBy(imports, "toString")).toBeNull();
+  });
+});
+
+describe("fromCdn", () => {
+  it("CDN の @wcstack の URL を、パッケージの入口の名前にする", () => {
+    const name = (url: string) => fromCdn(new URL(url));
+    expect(name("https://esm.run/@wcstack/state")).toBe("@wcstack/state");
+    expect(name("https://esm.run/@wcstack/state@4.34.0/define")).toBe("@wcstack/state/define");
+    expect(name("https://cdn.jsdelivr.net/npm/@wcstack/state@4/dist/index.esm.js")).toBe("@wcstack/state");
+    expect(name("https://cdn.jsdelivr.net/npm/@wcstack/state@4.34.0/dist/define.js")).toBe("@wcstack/state/define");
+    expect(name("https://cdn.jsdelivr.net/npm/@wcstack/fetch/dist/auto.min.js")).toBe("@wcstack/fetch/auto");
+    expect(name("https://cdn.jsdelivr.net/npm/marked@18/lib/marked.esm.js")).toBeNull();
   });
 });
 
@@ -102,5 +114,27 @@ describe.skipIf(!canHookModules)("ページのモジュールの import", () => 
     // import map にあれば、何も言わない
     expect(await valueOf(`import { defineState } from "@wcstack/state/define"; export default defineState({ v: 9 });`, `<script type="importmap">{"imports": {"@wcstack/state/define": "https://esm.run/@wcstack/state/define"}}</script>`)).toBe(9);
     expect(host.takeConsole()).toEqual([]);
+  });
+});
+
+describe("後から入る <wcs-state src>", () => {
+  it("ページを開いた後に if: が入れるボリュームのモジュールも、読める", async () => {
+    const site = copySite();
+    const host = await createPageHost({ root: site.root, stderr: () => undefined });
+    try {
+      writeFileSync(join(site.root, "vol.js"), `export default { theme: "dark" };`);
+      writeFileSync(join(site.root, "vol.html"), `<body><wcs-state><script type="module">export default { on: false, open() { this.on = true; } };</script></wcs-state>
+        <template data-wcs="if: on"><wcs-state mount="cfg" src="/vol.js"></wcs-state><p data-wcs="textContent: cfg.theme"></p></template></body>`);
+      await host.open("vol.html");
+      await host.call("open");
+      for (let i = 0; i < 300 && !host.snapshot("p").includes("dark"); i++) await new Promise((done) => setTimeout(done, 10));
+      expect(host.snapshot("p")).toContain(">dark<");
+      // (読み込みの間、エンジンは cfg がまだないと警告する — ブラウザでも)
+      expect(host.takeConsole().filter(({ level }) => level === "error")).toEqual([]);
+    } finally {
+      await host.close();
+      site.remove();
+    }
+    expect(Symbol.for("wcstack.ssr.resolveModule") in globalThis).toBe(false);
   });
 });

@@ -53,6 +53,13 @@ export interface PageModules {
   stop(): void;
 }
 
+/**
+ * The key `@wcstack/state` reads a server's module resolver under (the ssr-snapshot protocol,
+ * /protocol/ssr-snapshot.ts). `mount()` puts its own there while it runs; a `<wcs-state src>` that a
+ * route or an `if:` brings in later is found through this one.
+ */
+const STATE_MODULE_RESOLVER = Symbol.for("wcstack.ssr.resolveModule");
+
 export interface PageModulesOptions {
   /** The page's origin. */
   readonly origin: string;
@@ -82,17 +89,32 @@ export function mappedBy(imports: Imports, name: string): string | null {
   return prefix === undefined ? null : imports[prefix] + name.slice(prefix.length);
 }
 
-/** `https://esm.run/@wcstack/state@4.34.0/define` → `@wcstack/state/define`. */
-const fromCdn = (url: URL): string | null => {
-  const found = /\/(@wcstack\/[\w-]+)(?:@[\w.-]+)?((?:\/[\w-]+)*)\/?$/.exec(url.pathname);
-  return found === null ? null : `${found[1]}${found[2]}`;
-};
+/**
+ * `https://esm.run/@wcstack/state@4.34.0/define` → `@wcstack/state/define`, and the same for the file
+ * itself: `…/@wcstack/state/dist/define.js`, `…/dist/index.esm.js` (the package's main entry).
+ */
+export function fromCdn(url: URL): string | null {
+  const found = /\/(@wcstack\/[\w-]+)(?:@[^/]+)?((?:\/[\w.-]+)*)\/?$/.exec(url.pathname);
+  if (found === null) return null;
+  const entry = found[2]
+    .replace(/^\/dist(?:\/split)?(?=\/)/, "")
+    .replace(/(?:\.esm|\.min)?\.js$/, "")
+    .replace(/^\/index$/, "");
+  return `${found[1]}${entry}`;
+}
 
-/** Registers the hook. Does nothing where Node has no `registerHooks`. */
+/** Registers the hook (where Node has `registerHooks`), and the resolver of `<wcs-state src>`. */
 export function followPageModules({ origin, fileOf, onNote }: PageModulesOptions): PageModules {
-  if (registerHooks === undefined) return { use: () => undefined, stop: () => undefined };
   let page: { readonly imports: Imports; readonly base: string } = { imports: {}, base: origin };
   let opened = 0;
+  const registry = globalThis as Record<symbol, unknown>;
+  registry[STATE_MODULE_RESOLVER] = (address: string): string | null => {
+    const url = new URL(address);
+    if (!/^https?:$/.test(url.protocol)) return null;
+    const file = url.origin === origin ? fileOf(url) : null;
+    if (file === null) throw new Error(`<wcs-state src> names ${address}, ${url.origin === origin ? "which is outside the directory this server reads pages from" : "and there is no network here"}.`);
+    return marked(pathToFileURL(file).href, `late-${opened}`);
+  };
 
   /** The URL a browser makes of the specifier where Node would not; `null` where Node's rule is the same. */
   const inBrowser = (specifier: string, parentURL: string): URL | null => {
@@ -103,7 +125,7 @@ export function followPageModules({ origin, fileOf, onNote }: PageModulesOptions
     return specifier.startsWith("/") && parentURL.startsWith("file:") ? new URL(specifier, origin) : null;
   };
 
-  const handle = registerHooks({
+  const handle = registerHooks?.({
     resolve(specifier, context, nextResolve) {
       const { parentURL } = context;
       // The page's own: a module with the mark, or an inline one (nothing else here is a `data:` module).
@@ -142,7 +164,8 @@ export function followPageModules({ origin, fileOf, onNote }: PageModulesOptions
       opened++;
     },
     stop() {
-      handle.deregister();
+      handle?.deregister();
+      delete registry[STATE_MODULE_RESOLVER];
     },
   };
 }
