@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cart</title>
+  <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
+</head>
+<body class="page">
+  <wcs-state src="./state.js"></wcs-state>
+  <wcs-fetch id="api" url="/api/items"></wcs-fetch>
+  <button id="inc" data-wcs="onclick: increment">+1</button>
+  <p id="count" data-wcs="textContent: count"></p>
+  <input id="name" data-wcs="value: newName">
+  <button id="add" data-wcs="onclick: addNew">Add</button>
+  <table>
+    <tbody>
+      <template data-wcs="for: items">
+        <tr><td class="name" data-wcs="textContent: items.*.name"></td><td class="subtotal" data-wcs="textContent: items.*.subtotal"></td></tr>
+      </template>
+    </tbody>
+  </table>
+  <p id="total" data-wcs="textContent: total"></p>
+</body>
+</html>

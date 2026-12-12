@@ -1,0 +1,60 @@
+/**
+ * A state value as JSON. A tool result is JSON text, and a state holds what JSON cannot carry — a
+ * function, a `Map`, a `NaN`, an element, a cycle. `JSON.stringify` drops those or throws; here each
+ * is named, so what the agent reads says what was there.
+ */
+
+/** How deep a value is followed before `"[depth]"` stands in for the rest. */
+const MAX_DEPTH = 32;
+
+function convert(value: unknown, depth: number, parents: object[]): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
+  if (typeof value === "undefined") return undefined;
+  if (typeof value === "bigint") return `${value}n`;
+  if (typeof value === "function") return "[function]";
+  if (typeof value === "symbol") return "[symbol]";
+  // an object
+  const object = value as object;
+  if (parents.includes(object)) return "[circular]";
+  if (depth >= MAX_DEPTH) return "[depth]";
+  if (typeof (object as { toJSON?: unknown }).toJSON === "function") {
+    return convert((object as { toJSON(): unknown }).toJSON(), depth + 1, [...parents, object]);
+  }
+  // a DOM node (an element handle kept in the state): its tag, not its tree
+  if (typeof (object as { nodeType?: unknown }).nodeType === "number") {
+    return `[${(object as { nodeName?: string }).nodeName?.toLowerCase() ?? "node"}]`;
+  }
+  const inside = [...parents, object];
+  const item = (v: unknown): unknown => {
+    const converted = convert(v, depth + 1, inside);
+    return converted === undefined ? null : converted;
+  };
+  if (Array.isArray(object)) return object.map(item);
+  if (object instanceof Map) return { "[Map]": [...object].map(([k, v]) => [item(k), item(v)]) };
+  if (object instanceof Set) return { "[Set]": [...object].map(item) };
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(object)) {
+    const converted = convert(v, depth + 1, inside);
+    if (converted !== undefined) out[key] = converted;
+  }
+  return out;
+}
+
+/**
+ * The value as something `JSON.stringify` writes whole: a non-finite number as its name (`"NaN"`),
+ * a bigint as `"12n"`, a function as `"[function]"`, a symbol as `"[symbol]"`, a `Map` / `Set` under
+ * a `"[Map]"` / `"[Set]"` key, a DOM node as its tag (`"[div]"`), a value met again inside itself as
+ * `"[circular]"`. `undefined` stays `undefined` at the top (the caller says so), is left out of an
+ * object and is `null` in an array, as in JSON.
+ */
+export function toJsonable(value: unknown): unknown {
+  return convert(value, 0, []);
+}
+
+/** A short name for what a value is: `"string"`, `"null"`, `"array(3)"`, `"object"`, … */
+export function typeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return `array(${value.length})`;
+  return typeof value;
+}

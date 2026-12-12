@@ -1,0 +1,136 @@
+# @wcstack/mcp
+
+**What if the agent could run the page it just wrote?**
+
+An AI agent writes a wcstack page and has no browser to try it in. It reads its own HTML again, decides it looks right, and hands it over — with a binding path misspelt, or a button wired to nothing.
+
+`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent seven tools: open the page, look at its state, change it, click as a user would, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
+
+> **Research preview.** The package is private and not on npm: it lives on the `research/mcp` branch. Run it from a checkout.
+
+```
+agent → page_open   { "file": "index.html" }
+      ← { "page": "index.html",
+          "state": [ { "key": "count", "kind": "data", "type": "number" },
+                     { "key": "increment", "kind": "method", "signature": "increment()" } ],
+          "undefinedElements": [],
+          "console": [ { "level": "error",
+                         "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
+
+agent → dom_fire     { "selector": "button", "type": "click" }
+      ← { "defaultPrevented": false }
+
+agent → dom_snapshot { "selector": "#count" }
+      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>" }
+```
+
+## Run it
+
+```bash
+cd packages/mcp
+npm install
+npm run build
+```
+
+Register the built bin with an MCP client. `--root` is the directory your pages are in; the server reads no file outside it.
+
+```bash
+# Claude Code
+claude mcp add wcs-mcp -- node /path/to/wcstack/packages/mcp/dist/wcs-mcp.mjs --root /path/to/your/app
+```
+
+```json
+{
+  "mcpServers": {
+    "wcs-mcp": {
+      "command": "node",
+      "args": ["/path/to/wcstack/packages/mcp/dist/wcs-mcp.mjs", "--root", "/path/to/your/app"]
+    }
+  }
+}
+```
+
+```
+wcs-mcp [--root <dir>] [page.html]
+
+  --root <dir>   The directory pages are read from (default: the current directory).
+  page.html      A page to open at the start. An agent opens one with page_open.
+  -h, --help     Print the usage.
+  -v, --version  Print the version.
+```
+
+It needs Node 20 or later, and speaks MCP over stdio under both protocol revisions, 2025-11-25 and 2026-07-28.
+
+## Tools
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `page_open` | `file` | Opens an HTML file in place of the page open. `{ page, state, undefinedElements }` — the state's keys (`null` for a page without a `<wcs-state>`), and the custom elements nothing defines here |
+| `state_describe` | — | `{ page, keys }` — each top-level key with its `kind`: `data` / `list` (with the `type` of the value now), `getter` (a path getter's key is its path, `items.*.subtotal`; `settable` when it has a setter), `method` (with its `signature`) |
+| `state_read` | `path`, `indexes?` | `{ value }`; a value that is not there is `{ value: null, undefined: true }` |
+| `state_write` | `path`, `value`, `indexes?` | Assigns as the page's code would, waits for the page to follow, and answers `{ value }` read back |
+| `state_call` | `method`, `args?` | Calls a method with positional arguments, waits for it (an async one too) and for the page. `{ result }`, or `{}` when it returned nothing |
+| `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out) |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }` |
+
+A path is a key or a dot path under one. `*` stands for a list row, and `indexes` gives one row index per `*`: `state_read { "path": "items.*.name", "indexes": [1] }` reads the second row's name.
+
+`state_call` and `dom_fire` reach the same method two ways. `state_call` calls it; `dom_fire` clicks the button that is bound to it, so it also checks the HTML's wiring.
+
+One resource, `wcs-state://root`, is the open page and its state as JSON (`{ page, state }`). The server announces an update at every drain of the page and whenever another page is opened.
+
+### Answers
+
+Every tool answers with one JSON object, as text and as `structuredContent`.
+
+- A failure is `{ "error": "…" }` with `isError`. The message says what to do next: `The state has no "cuont". Its keys: count, items, …`.
+- `console` lists what the page printed since the last answer, each `{ level, text }` (`count` when it was printed several times in a row). `@wcstack/state` reports wiring mistakes there, so read it after `page_open`. An error is shown by its message and an element by its start tag.
+- An answer over 100,000 characters is refused with a message asking for less — a deeper path, or a selector.
+- A value JSON cannot carry is named, not dropped: `"NaN"`, `"12n"`, `"[function]"`, `{ "[Map]": [...] }`, `{ "[Set]": [...] }`, `"[circular]"`, a DOM node as its tag (`"[div]"`).
+
+## What runs, and what does not
+
+- **Only `@wcstack/state` runs.** The host registers `<wcs-state>` and nothing else: a `<wcs-fetch>`, a `<wcs-router>` or the page's own custom element stays an unknown element and does nothing. `page_open` lists them as `undefinedElements`.
+- **The page's scripts do not run** — the CDN one-liners in `<head>`, or an inline `<script>` beside the markup. The state's own script does: `<wcs-state src="./state.js">`, `json=`, or an inline `<script type="module">` inside `<wcs-state>`.
+- **An inline state cannot `import` a relative module** (Node evaluates it from a `data:` URL, which has no base). Keep such a state in its own file.
+- **Open the page again after an edit.** The state file is read anew at every `page_open`, and so are the modules it imports — on Node 22.15 or later. On an older Node the imported modules stay the first copy: restart the server after editing one.
+- **Shadow roots are not in a snapshot**, and neither is a property a binding sets (an input's `value`): read the state for it.
+- **happy-dom is not a browser.** Layout, real event timing and a late `customElements.define` are not reproduced — the blind spots [`@wcstack/testing`](../testing/README.md#blind-spots) lists. Keep a real-browser test for what depends on them.
+
+## Trust
+
+The page's state is JavaScript, and it runs in the server's process with the server's rights — the same as running the page's tests. Open pages you would run tests of. `page_open` and `<wcs-state src>` read no file outside `--root`, but the state's code is not confined: it can read and write whatever the process can.
+
+Over stdio, stdout carries the protocol. Everything the page prints goes to stderr instead, and into the next answer's `console`.
+
+## API
+
+The bin is three functions, exported for a host of your own:
+
+```ts
+import { createPageHost, createMcpServer, run } from "@wcstack/mcp";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+
+const host = await createPageHost({ root: "./public" });   // one per process
+const opened = await host.open("index.html");
+await host.write("count", 5);
+console.error(host.snapshot("#count"));
+
+serveStdio(() => createMcpServer(host));                    // the same host behind every connection
+```
+
+| Export | Description |
+|---|---|
+| `createPageHost(options?)` | The page, without MCP: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `tree` / `takeConsole` / `onChange` / `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
+| `createMcpServer(host)` | An `McpServer` (`@modelcontextprotocol/server`) with the tools and the resource above |
+| `run(argv, io)` | What `wcs-mcp` runs. Resolves with `{ host, close() }`, or with an exit code when there is nothing to run (`--help`, a wrong argument) |
+
+One host per process: the happy-dom window's globals and the console are the process's own, so a second `createPageHost()` rejects until the first is closed.
+
+## How it reaches the state
+
+`@wcstack/state` is not changed. The host reads, writes and calls through `<wcs-state>`'s own API — `createState()` and `$resolve`, what `mount()`'s `state()` hands back — so a write here travels the path a write from the page's code travels. Changes are heard through the [DevTools Hook Protocol](../../docs/devtools-hook-protocol.md): the host attaches as a listener and announces every `state:update-batch`. While it is attached the engine keeps the DevTools' binding ledger, a cost a page under inspection can pay.
+
+## License
+
+MIT
