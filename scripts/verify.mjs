@@ -24,10 +24,10 @@
 //   node scripts/verify.mjs --e2e [-- <playwright args>]                                 rebuild them, run e2e, put back
 //
 // The quick tier runs `npm run lint` and `npm test` in each selected package. The heavy tier runs what CI's
-// package job runs — lint, build, the state gates, typecheck, test:coverage — and puts back a committed dist
-// the build rewrote (only one that was clean before). `--e2e` does what e2e.yml does: rebuilds the stale dists,
-// runs the suite in Chromium, puts the dists back. Each prints a `Verified:` line to put in the commit message,
-// so a branch without CI says what was run.
+// package job runs — lint, build, the state gates, typecheck, test:coverage — and puts back every dist a
+// build rewrote, the built package's and any other's (only one that was as committed when the run started).
+// `--e2e` does what e2e.yml does: rebuilds the stale dists, runs the suite in Chromium, puts the dists back.
+// Each prints a `Verified:` line to put in the commit message, so a branch without CI says what was run.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -92,6 +92,39 @@ export function staleDists(ref = 'HEAD', root = ROOT) {
   return out;
 }
 
+/** The packages whose dist is not as committed: a file rewritten, removed, or one git does not know. */
+export function dirtyDists(root = ROOT) {
+  const status = execFileSync('git', ['status', '--porcelain', '-z', '--untracked-files=all', '--', 'packages'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const out = new Set();
+  for (const entry of status.split('\0')) {
+    const m = /^.. packages\/([^/]+)\/dist\//.exec(entry);
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+
+/**
+ * Put back each dist a build rewrote: one that was as committed when the run started (not in `before`, the
+ * dirtyDists() of then) and is not any more. A committed dist is rebuilt only at a release. Every dist is
+ * looked at, not only the built package's: a build can rewrite another package's — @wcstack/testing's builds
+ * state, router and server from source first — and a dist put back by name alone stayed rewritten after the
+ * run (state's and server's were put back before testing rewrote them again; router's, rewritten before its
+ * own turn, counted as the author's). One that was rewritten before the run is the author's: left as it is.
+ * Returns the packages put back.
+ */
+export function putBackDists(before, root = ROOT) {
+  const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const put = [];
+  for (const pkg of dirtyDists(root)) {
+    if (before.has(pkg)) continue;
+    const dist = `packages/${pkg}/dist`;
+    if (g('ls-files', '--', dist).trim()) g('restore', '--', dist);
+    g('clean', '-fq', '--', dist);
+    put.push(pkg);
+  }
+  return put;
+}
+
 function changedFiles(base) {
   if (has('--worktree')) {
     const tracked = git('diff', '--name-only', base).split('\n');
@@ -118,11 +151,11 @@ function run(pkg, script, results, extra = []) {
 
 /**
  * What e2e.yml does, here: build the stale dists (staleDists), run the suite in Chromium over them, and put
- * back each dist the build rewrote that was clean before. Extra arguments after `--` go to Playwright.
+ * back each dist the builds rewrote that was as committed before. Extra arguments after `--` go to Playwright.
  */
 function e2e() {
   const stale = staleDists();
-  const clean = stale.filter((pkg) => git('status', '--porcelain', '--', `packages/${pkg}/dist`).trim() === '');
+  const before = dirtyDists();
   console.log(`[verify] e2e: rebuilding ${stale.length ? stale.join(', ') : 'nothing (every dist is fresh)'}`);
   let ok = true;
   for (const pkg of stale) ok = run(pkg, 'build', []) && ok;
@@ -130,10 +163,7 @@ function e2e() {
   const r = ok
     ? spawnSync('npx', ['playwright', 'test', '--project=chromium', ...extra], { cwd: join(ROOT, 'e2e'), stdio: 'inherit', shell: process.platform === 'win32' })
     : { status: 1 };
-  for (const pkg of clean) {
-    git('restore', '--', `packages/${pkg}/dist`);
-    git('clean', '-fq', '--', `packages/${pkg}/dist`);
-  }
+  putBackDists(before);
   const sha = git('rev-parse', '--short', 'HEAD').trim() + (git('status', '--porcelain').trim() ? '+changes' : '');
   console.log(`Verified: e2e chromium (${r.status === 0 ? 'passed' : 'FAILED'}) over ${stale.length ? `rebuilt ${stale.join(', ')}` : 'the committed dists'} @ ${sha}`);
   process.exit(r.status === 0 ? 0 : 1);
@@ -162,25 +192,21 @@ function main() {
   const heavy = has('--heavy');
   console.log(`[verify] ${heavy ? 'heavy' : 'quick'} tier for: ${selected.join(', ')}`);
   const results = [];
+  const before = heavy ? dirtyDists() : null;
   for (const pkg of selected) {
     run(pkg, 'lint', results);
     if (!heavy) {
       run(pkg, 'test', results);
       continue;
     }
-    const dist = `packages/${pkg}/dist`;
-    const clean = git('status', '--porcelain', '--', dist).trim() === '';
     if (run(pkg, 'build', results) && pkg === 'state') {
       run(pkg, '', results, ['node', '../../scripts/check-state-size.mjs', '--check']);
       run(pkg, '', results, ['node', '../../scripts/check-state-coupling.mjs', '--check']);
     }
     run(pkg, 'typecheck', results);
     run(pkg, 'test:coverage', results);
-    // a committed dist is rebuilt only at a release: put back what this build rewrote
-    if (clean && existsSync(join(ROOT, dist))) {
-      git('restore', '--', dist);
-      git('clean', '-fq', '--', dist);
-    }
+    // after each package, so the next one starts from the dists the run started with, whatever came before it
+    putBackDists(before);
   }
   const failed = results.filter((r) => !r.ok);
   const sha = git('rev-parse', '--short', 'HEAD').trim() + (git('status', '--porcelain').trim() ? '+changes' : '');
