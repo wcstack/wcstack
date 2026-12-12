@@ -52,7 +52,7 @@ describe("installDom（素の Node 向け）", () => {
     const restore = await installDom({ window: fake });
     try {
       expect((globalThis as any).document).toEqual({ fake: "document" });
-      // @wcstack/server の installGlobals（4.35 から）: inline の状態の Blob には base64 の data: URL を返す（#850）
+      // @wcstack/server の installGlobals（5.0 から）: inline の状態の Blob には base64 の data: URL を返す（#850）
       expect(URL.createObjectURL(new Blob(["export default {};"], { type: "application/javascript" }))).toMatch(/^data:text\/javascript;base64,/);
     } finally {
       // 途中で落ちても戻す（戻さないと偽のグローバルが残り、vitest 自身がエラーを書き出せずにワーカーごと落ちる）
