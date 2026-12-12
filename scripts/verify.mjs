@@ -104,12 +104,16 @@ export function dirtyDists(root = ROOT) {
 }
 
 /**
- * Put back each dist a build rewrote: one that was as committed when the run started (not in `before`, the
- * dirtyDists() of then) and is not any more. A committed dist is rebuilt only at a release. Every dist is
- * looked at, not only the built package's: a build can rewrite another package's — @wcstack/testing's builds
- * state, router and server from source first — and a dist put back by name alone stayed rewritten after the
- * run (state's and server's were put back before testing rewrote them again; router's, rewritten before its
- * own turn, counted as the author's). One that was rewritten before the run is the author's: left as it is.
+ * Put back each dist a build rewrote: one that is committed, was as committed when the run started (not in
+ * `before`, the dirtyDists() of then) and is not any more. A committed dist is rebuilt only at a release.
+ * Every dist is looked at, not only the built package's: a build can rewrite another package's —
+ * @wcstack/testing's builds state, router and server from source first — and a dist put back by name alone
+ * stayed rewritten after the run (state's and server's were put back before testing rewrote them again;
+ * router's, rewritten before its own turn, counted as the author's).
+ *
+ * Left as they are: a dist that was rewritten before the run, which is the author's, and one that was never
+ * committed (a new package's; one git ignores, as packages/mcp's, is not seen at all). That one has nothing
+ * to go back to, and `git restore` fails on it with "pathspec did not match any file(s) known to git".
  * Returns the packages put back.
  */
 export function putBackDists(before, root = ROOT) {
@@ -118,7 +122,8 @@ export function putBackDists(before, root = ROOT) {
   for (const pkg of dirtyDists(root)) {
     if (before.has(pkg)) continue;
     const dist = `packages/${pkg}/dist`;
-    if (g('ls-files', '--', dist).trim()) g('restore', '--', dist);
+    if (!g('ls-files', '--', dist).trim()) continue;
+    g('restore', '--', dist);
     g('clean', '-fq', '--', dist);
     put.push(pkg);
   }

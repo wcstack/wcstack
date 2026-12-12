@@ -21,6 +21,10 @@ writeFileSync("../b/dist/chunk-NEW.js", "a chunk of b, built by a\\n");
 const BUILD_B = `import { writeFileSync } from "node:fs";
 writeFileSync("dist/index.js", "b, built\\n");
 `;
+const BUILD_C = `import { mkdirSync, writeFileSync } from "node:fs";
+mkdirSync("dist", { recursive: true });
+writeFileSync("dist/index.js", "c, built\\n");
+`;
 
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "wcs-verify-"));
@@ -43,7 +47,8 @@ function repo() {
   write("packages/b/dist/index.js", "b, committed\n");
   write("packages/b/dist/chunk-OLD.js", "a chunk of b, committed\n");
   // a package that never committed a dist
-  write("packages/c/package.json", pkg("@wcstack/c"));
+  write("packages/c/package.json", pkg("@wcstack/c", { build: "node build.mjs" }));
+  write("packages/c/build.mjs", BUILD_C);
   write("packages/c/src/index.ts", "export const c = 1;\n");
   copyFileSync(SCRIPT, (mkdirSync(join(root, "scripts")), join(root, "scripts/verify.mjs")));
   git("add", "-A");
@@ -115,14 +120,13 @@ describe("putBackDists", () => {
     assert.equal(r.read("packages/b/dist/index.js"), "b, built by a\n");
   }));
 
-  it("removes the dist a build made in a package that never committed one", () => withRepo((r) => {
+  it("leaves the dist a build made in a package that never committed one: it has nothing to go back to", () => withRepo((r) => {
     const before = dirtyDists(r.root);
     r.write("packages/c/dist/index.js", "c, built\n");
-    r.write("packages/c/dist/deep/chunk.js", "c, built\n");
-    assert.deepEqual(putBackDists(before, r.root), ["c"]);
-    assert.equal(r.has("packages/c/dist/index.js"), false);
-    assert.equal(r.has("packages/c/dist/deep/chunk.js"), false);
-    assert.deepEqual(r.status(), []);
+    r.write("packages/a/dist/index.js", "a, built\n");
+    assert.deepEqual(putBackDists(before, r.root), ["a"]);
+    assert.equal(r.read("packages/c/dist/index.js"), "c, built\n");
+    assert.equal(r.read("packages/a/dist/index.js"), "a, committed\n");
   }));
 });
 
@@ -159,5 +163,13 @@ describe("the heavy tier", () => {
     assert.equal(r.read("packages/a/dist/index.js"), "a, committed\n");
     assert.equal(r.read("packages/b/dist/index.js"), "b, built by a\n");
     assert.equal(r.has("packages/b/dist/chunk-NEW.js"), true);
+  }));
+
+  it("passes over a package that never committed a dist, and leaves the one its build made", () => withRepo((r) => {
+    r.write("packages/c/src/index.ts", "export const c = 2;\n");
+    const { code, out } = r.verify("--base", "HEAD", "--worktree", "--heavy");
+    assert.equal(code, 0, out);
+    assert.match(out, /\[verify\] heavy tier for: c\n/);
+    assert.equal(r.read("packages/c/dist/index.js"), "c, built\n");
   }));
 });
