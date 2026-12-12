@@ -1,0 +1,439 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createPageHost, type PageHost, type StateKey } from "../src/host";
+import { canFollowModuleEdits } from "../src/moduleReload";
+import { copySite, type Site } from "./site";
+
+let site: Site;
+let host: PageHost;
+const stderr: string[] = [];
+
+beforeAll(async () => {
+  site = copySite();
+  host = await createPageHost({ root: site.root, stderr: (line) => stderr.push(line) });
+});
+
+afterAll(async () => {
+  await host.close();
+  site.remove();
+});
+
+const keyOf = (keys: readonly StateKey[], key: string): StateKey | undefined => keys.find((k) => k.key === key);
+
+describe("createPageHost", () => {
+  it("知らないオプションや型の違う値を断る", async () => {
+    await expect(createPageHost({ rot: site.root } as never)).rejects.toThrow(/"rot" is not one of its options/);
+    await expect(createPageHost({ timeout: 0 })).rejects.toThrow(/"timeout" is not one of its options, or not of the option's type/);
+    await expect(createPageHost(null as never)).rejects.toThrow(/its options must be an object/);
+  });
+
+  it("開いている間は二つ目を断る", async () => {
+    await expect(createPageHost({ root: site.root })).rejects.toThrow(/already open in this process/);
+  });
+
+  it("root は絶対パスで持つ", () => {
+    expect(host.root).toBe(site.root);
+    expect(host.page).toBeNull();
+  });
+});
+
+describe("ページを開く前", () => {
+  it("state と DOM の操作は、先に開くよう伝えて失敗する", async () => {
+    expect(() => host.describe()).toThrow(/No page is open/);
+    expect(() => host.read("count")).toThrow(/No page is open/);
+    expect(() => host.snapshot()).toThrow(/No page is open/);
+    expect(() => host.tree()).toThrow(/No page is open/);
+    await expect(host.write("count", 1)).rejects.toThrow(/No page is open/);
+    await expect(host.call("increment")).rejects.toThrow(/No page is open/);
+    await expect(host.fire("#inc", "click")).rejects.toThrow(/No page is open/);
+  });
+});
+
+describe("open", () => {
+  it("文書全体のページを開き、state のキーと未定義の要素を返す", async () => {
+    const opened = await host.open("cart/index.html");
+    expect(opened.page).toBe("cart/index.html");
+    expect(host.page).toBe("cart/index.html");
+    expect(opened.undefinedElements).toEqual(["wcs-fetch"]);
+    const keys = opened.state!;
+    expect(keyOf(keys, "count")).toEqual({ key: "count", kind: "data", type: "number" });
+    expect(keyOf(keys, "note")).toEqual({ key: "note", kind: "data", type: "null" });
+    expect(keyOf(keys, "items")).toEqual({ key: "items", kind: "list", type: "array(2)" });
+    expect(keyOf(keys, "items.*.subtotal")).toEqual({ key: "items.*.subtotal", kind: "getter" });
+    expect(keyOf(keys, "total")).toEqual({ key: "total", kind: "getter" });
+    expect(keyOf(keys, "label")).toEqual({ key: "label", kind: "getter", settable: true });
+    expect(keyOf(keys, "increment")).toEqual({ key: "increment", kind: "method", signature: "increment()" });
+    expect(keyOf(keys, "add")).toEqual({ key: "add", kind: "method", signature: "add(name, price = 0)" });
+    expect(keyOf(keys, "later")).toEqual({ key: "later", kind: "method", signature: "async later(ms)" });
+    // `$` で始まるキー(ライフサイクル)は出さない
+    expect(keys.some((k) => k.key.startsWith("$"))).toBe(false);
+  });
+
+  it("src の state と、それが import するモジュールを読み、テーブル内の for も描画する", () => {
+    expect(host.read("total")).toBe(275); // (100*2 + 50*1) * 1.1
+    // 行はテンプレートから描画される: data-wcs は行には残らない
+    expect(host.snapshot("td.name")).toBe(`<td class="name">apple</td>\n<td class="name">banana</td>`);
+    expect(host.snapshot("tbody > tr").split("\n")).toHaveLength(2);
+  });
+
+  it("絶対パスでも root の中なら開ける", async () => {
+    const opened = await host.open(join(site.root, "inline.html"));
+    expect(opened.page).toBe("inline.html");
+    expect(opened.undefinedElements).toEqual([]);
+    expect(host.read("user.name")).toBe("Ann");
+    host.takeConsole();
+  });
+
+  it("root の外のファイルは読まない", async () => {
+    await expect(host.open("../outside.html")).rejects.toThrow(/is outside the directory this server reads pages from/);
+    await expect(host.open(join(site.parent, "outside.html"))).rejects.toThrow(/is outside the directory/);
+    await expect(host.open(".")).rejects.toThrow(/is outside the directory/);
+    // 失敗しても、開いていたページはそのまま
+    expect(host.page).toBe("inline.html");
+  });
+
+  it("読めないファイルは理由を付けて断る", async () => {
+    await expect(host.open("nope.html")).rejects.toThrow(/Cannot read "nope.html" .*ENOENT/);
+    await expect(host.open("")).rejects.toThrow(/"file" must be the page's file/);
+    await expect(host.open(42 as never)).rejects.toThrow(/"file" must be the page's file/);
+    expect(host.page).toBe("inline.html");
+  });
+
+  it("state のないページも開ける(state は null、未定義の要素は template の中も数える)", async () => {
+    const opened = await host.open("no-state.html");
+    expect(opened.state).toBeNull();
+    expect(opened.undefinedElements).toEqual(["my-widget", "other-widget"]);
+    expect(host.snapshot("#plain")).toBe(`<p id="plain">static</p>`);
+    expect(() => host.describe()).toThrow(/"no-state.html" has no <wcs-state>/);
+    expect(() => host.tree()).toThrow(/has no <wcs-state>/);
+    await expect(host.write("count", 1)).rejects.toThrow(/has no <wcs-state>/);
+  });
+
+  it("state が読み込めないページは失敗し、ページは開いていない状態になる", async () => {
+    await expect(host.open("broken.html")).rejects.toThrow();
+    expect(host.page).toBeNull();
+    expect(() => host.describe()).toThrow(/No page is open/);
+    expect(document.body.innerHTML).toBe("");
+    host.takeConsole();
+  });
+
+  it("ファイルを書き換えて開き直すと、新しい内容で動く(state のモジュールも読み直す)", async () => {
+    mkdirSync(join(site.root, "edit"));
+    writeFileSync(join(site.root, "edit/index.html"), `<body><wcs-state src="./state.js"></wcs-state><p id="n" data-wcs="textContent: n"></p></body>`);
+    writeFileSync(join(site.root, "edit/state.js"), `export default { n: 1 };`);
+    await host.open("edit/index.html");
+    expect(host.read("n")).toBe(1);
+    await host.write("n", 50);
+
+    writeFileSync(join(site.root, "edit/index.html"), `<body><wcs-state src="./state.js"></wcs-state><p id="n" data-wcs="textContent: n|mul(2)"></p></body>`);
+    writeFileSync(join(site.root, "edit/state.js"), `export default { n: 2 };`);
+    await host.open("edit/index.html");
+    expect(host.read("n")).toBe(2);
+    expect(host.snapshot("#n")).toContain(">4</p>");
+  });
+
+  it.skipIf(!canFollowModuleEdits)("state が import するモジュールを書き換えても、開き直せば反映される", async () => {
+    mkdirSync(join(site.root, "deps/lib"), { recursive: true });
+    writeFileSync(join(site.root, "deps/index.html"), `<body><wcs-state src="./state.js"></wcs-state><p id="v" data-wcs="textContent: v"></p></body>`);
+    writeFileSync(join(site.root, "deps/state.js"), `import { N } from "./lib/n.js";\nexport default { v: N };`);
+    writeFileSync(join(site.root, "deps/lib/n.js"), `import { BASE } from "./base.js";\nexport const N = BASE + 1;`);
+    writeFileSync(join(site.root, "deps/lib/base.js"), `export const BASE = 10;`);
+    await host.open("deps/index.html");
+    expect(host.read("v")).toBe(11);
+
+    // state.js は変えず、その先のモジュールだけを変える
+    writeFileSync(join(site.root, "deps/lib/base.js"), `export const BASE = 20;`);
+    await host.open("deps/index.html");
+    expect(host.read("v")).toBe(21);
+
+    writeFileSync(join(site.root, "deps/lib/n.js"), `import { BASE } from "./base.js";\nexport const N = BASE + 2;`);
+    await host.open("deps/index.html");
+    expect(host.read("v")).toBe(22);
+  });
+});
+
+describe("state を読む", () => {
+  beforeAll(async () => {
+    await host.open("cart/index.html");
+  });
+
+  it("キー、ドットパス、行を指定したワイルドカードパス、パス getter を読む", () => {
+    expect(host.read("count")).toBe(0);
+    expect(host.read("note")).toBeNull();
+    expect(host.read("items.*.name", [1])).toBe("banana");
+    expect(host.read("items.*.subtotal", [0])).toBe(200);
+    expect(host.read("items.0.price")).toBe(100);
+    expect(host.read("label")).toBe("0 clicks");
+    expect(host.read("items")).toEqual([
+      { name: "apple", price: 100, qty: 2 },
+      { name: "banana", price: 50, qty: 1 },
+    ]);
+  });
+
+  it("無い値は undefined", () => {
+    expect(host.read("items.*.name", [9])).toBeUndefined();
+    expect(host.read("note.deep")).toBeUndefined();
+  });
+
+  it("state に無いキーは、キーの一覧を付けて断る", () => {
+    expect(() => host.read("cuont")).toThrow(/The state has no "cuont"\. Its keys: count, note, newName, items, /);
+    expect(() => host.read("nope.deep")).toThrow(/The state has no "nope"/);
+    expect(() => host.read("")).toThrow(/"path" must be a state path/);
+    expect(() => host.read(1 as never)).toThrow(/"path" must be a state path/);
+  });
+
+  it("メソッドのパスは state_call を案内して断る", () => {
+    expect(() => host.read("increment")).toThrow(/"increment" is a method: call it with state_call/);
+  });
+
+  it("indexes は * の数と一致し、0 以上の整数であること", () => {
+    expect(() => host.read("items.*.name")).toThrow(/"items\.\*\.name" has 1 "\*", so "indexes" must be 1 row index\(es\).*got \[\]/);
+    expect(() => host.read("items.*.name", [0, 1])).toThrow(/has 1 "\*"/);
+    expect(() => host.read("count", [0])).toThrow(/has 0 "\*", so "indexes" must be left out/);
+    expect(() => host.read("items.*.name", [-1])).toThrow(/got \[-1\]/);
+    expect(() => host.read("items.*.name", [0.5])).toThrow(/got \[0\.5\]/);
+  });
+
+  it("tree はデータと getter をトップレベルのキーで返す(メソッドとパス getter は除く)", () => {
+    const tree = host.tree();
+    expect(Object.keys(tree)).toEqual(["count", "note", "newName", "items", "total", "label"]);
+    expect(tree.total).toBe(275);
+    expect(tree.label).toBe("0 clicks");
+  });
+});
+
+describe("state を書く", () => {
+  beforeAll(async () => {
+    await host.open("cart/index.html");
+  });
+
+  it("書いた値が DOM に届き、読み戻した値を返す", async () => {
+    expect(await host.write("count", 5)).toBe(5);
+    expect(host.snapshot("#count")).toBe(`<p id="count" data-wcs="textContent: count">5</p>`);
+  });
+
+  it("行のフィールドを書くと、それを読む getter も追随する", async () => {
+    expect(await host.write("items.*.qty", 3, [1])).toBe(3);
+    expect(host.read("items.*.subtotal", [1])).toBe(150);
+    expect(host.read("total")).toBe(385); // (200 + 150) * 1.1
+    expect(host.snapshot("#total")).toContain(">385</p>");
+  });
+
+  it("setter のある getter には書ける", async () => {
+    expect(await host.write("label", "7 clicks")).toBe("7 clicks");
+    expect(host.read("count")).toBe(7);
+  });
+
+  it("setter のない getter、メソッド、state に無いキーには書かない", async () => {
+    await expect(host.write("total", 1)).rejects.toThrow(/"total" is a getter without a setter/);
+    await expect(host.write("increment", 1)).rejects.toThrow(/"increment" is a method/);
+    await expect(host.write("brandNew", 1)).rejects.toThrow(/The state has no "brandNew"/);
+    expect(host.describe().some((k) => k.key === "brandNew")).toBe(false);
+    await expect(host.write("items.*.qty", 1)).rejects.toThrow(/has 1 "\*"/);
+  });
+
+  it("describe は書いた後の値の種類を返す", async () => {
+    await host.write("note", "memo");
+    expect(keyOf(host.describe(), "note")).toEqual({ key: "note", kind: "data", type: "string" });
+    await host.write("note", null);
+  });
+});
+
+describe("メソッドを呼ぶ", () => {
+  beforeAll(async () => {
+    await host.open("cart/index.html");
+  });
+
+  it("位置引数で呼び、戻り値を返し、DOM が追随する", async () => {
+    expect(await host.call("add", ["cherry", 30])).toBe(3);
+    expect(host.snapshot("tbody > tr").split("\n")).toHaveLength(3);
+    expect(host.read("items.*.name", [2])).toBe("cherry");
+  });
+
+  it("引数なしでも呼べ、戻り値がなければ undefined", async () => {
+    expect(await host.call("increment")).toBeUndefined();
+    expect(host.read("count")).toBe(1);
+  });
+
+  it("async メソッドを待つ", async () => {
+    expect(await host.call("later", [5])).toBe("done");
+    expect(host.read("count")).toBe(11);
+  });
+
+  it("メソッドが投げた例外はそのまま失敗になり、ホストは使い続けられる", async () => {
+    await expect(host.call("boom")).rejects.toThrow("boom from method");
+    expect(host.read("count")).toBe(11);
+  });
+
+  it("メソッドでないキーは、メソッドの一覧を付けて断る", async () => {
+    await expect(host.call("nope")).rejects.toThrow(/The state has no method "nope"\. Its methods: increment\(\), add\(name, price = 0\), /);
+    await expect(host.call("count")).rejects.toThrow(/The state has no method "count"/);
+    await expect(host.call("$connectedCallback")).rejects.toThrow(/The state has no method/);
+  });
+});
+
+describe("DOM イベントを起こす", () => {
+  beforeAll(async () => {
+    await host.open("cart/index.html");
+  });
+
+  it("click がバインディングを通ってメソッドに届く", async () => {
+    expect(await host.fire("#inc", "click")).toEqual({ defaultPrevented: false });
+    expect(host.read("count")).toBe(1);
+    expect(host.snapshot("#count")).toContain(">1</p>");
+  });
+
+  it("value を入れて input を起こすと、双方向バインディングが state に書く", async () => {
+    await host.fire("#name", "input", { value: "durian" });
+    expect(host.read("newName")).toBe("durian");
+    await host.fire("#add", "click");
+    expect(host.read("items.*.name", [2])).toBe("durian");
+    expect(host.read("newName")).toBe("");
+  });
+
+  it("checked と detail も渡せる", async () => {
+    await host.fire("#name", "change", { checked: true });
+    expect((document.querySelector("#name") as HTMLInputElement).checked).toBe(true);
+    let detail: unknown;
+    document.querySelector("#inc")!.addEventListener("custom", (event) => {
+      detail = (event as CustomEvent).detail;
+      event.preventDefault();
+    });
+    expect(await host.fire("#inc", "custom", { detail: { n: 1 } })).toEqual({ defaultPrevented: false });
+    expect(detail).toEqual({ n: 1 });
+  });
+
+  it("一致する要素がない、またはセレクタが不正なら断る", async () => {
+    await expect(host.fire("#missing", "click")).rejects.toThrow(/No element on the page matches "#missing"/);
+    await expect(host.fire("p[", "click")).rejects.toThrow(/"p\[" is not a selector this host can run/);
+  });
+});
+
+describe("snapshot", () => {
+  beforeAll(async () => {
+    await host.open("cart/index.html");
+  });
+
+  it("セレクタなしでは body を返し、<wcs-state> は含めない", () => {
+    const html = host.snapshot();
+    expect(html).toContain(`<button id="inc"`);
+    expect(html).toContain("<table>");
+    expect(html).toContain(">apple</td>");
+    expect(html).not.toContain("<wcs-state");
+    // 未定義の要素はそのまま残る
+    expect(html).toContain(`<wcs-fetch id="api"`);
+  });
+
+  it("一致する要素がない、またはセレクタが不正なら断る", () => {
+    expect(() => host.snapshot("#missing")).toThrow(/No element on the page matches "#missing"/);
+    expect(() => host.snapshot("p[")).toThrow(/"p\[" is not a selector this host can run/);
+  });
+});
+
+describe("console", () => {
+  it("ページの出力を保持し、stderr に流し、take で空にする", async () => {
+    await host.open("cart/index.html");
+    host.takeConsole();
+    stderr.length = 0;
+    await host.call("say", ["hello"]);
+    expect(host.takeConsole()).toEqual([{ level: "log", text: "page says hello" }]);
+    expect(stderr).toEqual(["[log] page says hello"]);
+    expect(host.takeConsole()).toEqual([]);
+  });
+
+  it("バインディングのパスの間違いを @wcstack/state が報告し、それが残る", async () => {
+    host.takeConsole();
+    await host.open("inline.html");
+    const printed = host.takeConsole();
+    expect(printed.length).toBeGreaterThan(0);
+    expect(printed.map((m) => m.text).join("\n")).toContain("titel");
+  });
+
+  it("report でホストの外の失敗を足せる", () => {
+    host.report("error", "outside a call");
+    expect(host.takeConsole()).toEqual([{ level: "error", text: "outside a call" }]);
+  });
+});
+
+describe("onChange", () => {
+  it("state の変更とページの開き直しで呼ばれ、解除後は呼ばれない", async () => {
+    await host.open("cart/index.html");
+    let calls = 0;
+    const stop = host.onChange(() => { calls++; });
+    await host.write("count", 99);
+    expect(calls).toBeGreaterThan(0);
+
+    calls = 0;
+    await host.open("inline.html");
+    expect(calls).toBeGreaterThan(0);
+    host.takeConsole();
+
+    stop();
+    calls = 0;
+    await host.open("cart/index.html");
+    await host.write("count", 1);
+    expect(calls).toBe(0);
+  });
+
+  it("リスナーが投げても他のリスナーとホストは止まらない", async () => {
+    await host.open("cart/index.html");
+    host.takeConsole();
+    let reached = false;
+    const stopBad = host.onChange(() => { throw new Error("listener broke"); });
+    const stopGood = host.onChange(() => { reached = true; });
+    await host.write("count", 2);
+    stopBad();
+    stopGood();
+    expect(reached).toBe(true);
+    expect(host.takeConsole().some((m) => m.text.includes("A change listener threw: listener broke"))).toBe(true);
+  });
+});
+
+describe("順番", () => {
+  it("同時に出した操作は出した順に一つずつ進む", async () => {
+    await host.open("cart/index.html");
+    const results = await Promise.all([
+      host.call("later", [20]),
+      host.write("count", 100),
+      host.call("increment"),
+      host.open("inline.html"),
+    ]);
+    expect(results[0]).toBe("done");
+    expect(results[1]).toBe(100);
+    // 最後の open が終わった時点で、開いているのは inline.html
+    expect(host.page).toBe("inline.html");
+    host.takeConsole();
+  });
+
+  it("失敗した操作の後も次の操作は進む", async () => {
+    await host.open("cart/index.html");
+    const failed = host.call("boom");
+    const next = host.write("count", 3);
+    await expect(failed).rejects.toThrow("boom from method");
+    expect(await next).toBe(3);
+  });
+});
+
+describe("close", () => {
+  it("閉じた後は操作できず、二度閉じても何も起きない。閉じれば次のホストを作れる", async () => {
+    await host.open("cart/index.html");
+    const before = console.log;
+    await host.close();
+    expect(console.log).not.toBe(before);
+    await host.close();
+    await expect(host.open("cart/index.html")).rejects.toThrow(/The page host is closed/);
+    expect(() => host.describe()).toThrow(/The page host is closed/);
+    expect(host.page).toBeNull();
+
+    host = await createPageHost({ root: site.root, stderr: () => undefined });
+    await host.open("inline.html");
+    expect(host.read("title")).toBe("Hello");
+  });
+
+  it("root がディレクトリでなければ作らない", async () => {
+    await host.close();
+    await expect(createPageHost({ root: join(site.root, "inline.html") })).rejects.toThrow(/is not a directory/);
+    await expect(createPageHost({ root: join(site.root, "nowhere") })).rejects.toThrow(/is not a directory/);
+    host = await createPageHost({ root: site.root, stderr: () => undefined });
+  });
+});

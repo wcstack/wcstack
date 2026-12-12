@@ -30,6 +30,8 @@ test.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error("ekiden-entry server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {

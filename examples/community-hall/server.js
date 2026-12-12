@@ -274,7 +274,9 @@ const VENDOR = {
 function page(res, { title, template, data, nav, seed = {}, status = 200, headers = {} }) {
   const content = render(template, data);
   const body = render("layout", {
-    pageTitle: title, content, pageSeed: JSON.stringify({ seats: seatsSnapshot(), ...seed }).replace(/</g, "\u003c"),
+    // the seed carries what the visitor typed (?q=). A "<" in it is written as the six characters \u003c, which
+    // JSON.parse reads back as "<": a "</script>" in the data cannot end the data block
+    pageTitle: title, content, pageSeed: JSON.stringify({ seats: seatsSnapshot(), ...seed }).replace(/</g, "\\u003c"),
     navHome: nav === "home" ? "page" : "false", navEvents: nav === "events" ? "page" : "false", navMy: nav === "my" ? "page" : "false",
   });
   html(res, status, body, headers);

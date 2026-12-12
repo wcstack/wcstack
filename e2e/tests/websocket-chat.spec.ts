@@ -8,7 +8,9 @@ import { collectErrors } from "./helpers";
 //  - state   : <wcs-ws> を `...: ws` の spread で <wcs-state> に束ね、送信は command-token
 //              （$command.wsSend → command.sendMessage:）。ログは for: + if:（eq フィルタ）
 //  - vanilla : WebSocketCore を @wc-bindable/core の bind() で素の DOM に流す
-//              （@wc-bindable/core は esm.run から読む。serve.mjs の書き換え対象外なのでネットワークが要る）
+//              （@wc-bindable/core を、ページは esm.run から読む。ここでは serve.mjs が、e2e/package.json で
+//              固定した版を e2e/node_modules から配るので、ネットワークは要らない。CDN から読んでいた間、CDN が
+//              エラーを返した回に、ページが繋がらないまま 10 秒たってリトライで通ったことがある）
 //  - signals : WebSocketCore を @wcstack/signals/dom の bindNode() で signal にし、h()/For() で描く
 // react / vue は Vite のビルドを要し @wcstack/state も使わないので対象外。
 //
