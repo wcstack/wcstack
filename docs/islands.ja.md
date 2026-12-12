@@ -2,7 +2,7 @@
 
 **English**: [islands.md](./islands.md)
 
-wcstack の文書のほとんどは、ページが wcstack のものだと仮定しています: HTML のファイルが 1 つで、状態がそれを一度束縛し、表示するものは `@wcstack/router` が入れる。よくある 3 つのページは、この仮定に合いません。**サーバーが描くサイト**は、自分のテンプレートからページを作って htmx や Turbo で入れ替え、wcstack はそこにいくつかの対話的な部品 —— アイランド —— を足します。**ウィジェット**は別のサイトのページに貼られ、その中には別の版の wcstack を自分で動かしているページもあります。**React や Vue が描くページ** —— Inertia のアプリ —— では、wcstack が受け持つのはコンポーネントの一部です。この案内は、そうしたページで何が変わり、wcstack が何をし、ページが何をするかを述べます。継ぎ目アプリ `community-hall` から来ています: htmx 2 で動く市民会館の CMS のサイトに wcstack のアイランドを 5 つ足し、提携先の旅館の Turbo のサイト（自分の問い合わせフォームに wcstack 4.17 を使う）に予約のウィジェットを置いたものです（[seam-apps.md](./seam-apps.md)）。Blade・Livewire・React・Vue について述べることは、Laravel のページで、wcstack 4.34・Livewire 4.4・Inertia 3.11・React 19・Vue 3.5 を使って測りました。
+wcstack の文書のほとんどは、ページが wcstack のものだと仮定しています: HTML のファイルが 1 つで、状態がそれを一度束縛し、表示するものは `@wcstack/router` が入れる。よくある 3 つのページは、この仮定に合いません。**サーバーが描くサイト**は、自分のテンプレートからページを作って htmx や Turbo で入れ替え、wcstack はそこにいくつかの対話的な部品 —— アイランド —— を足します。**ウィジェット**は別のサイトのページに貼られ、その中には別の版の wcstack を自分で動かしているページもあります。**React や Vue が描くページ** —— Inertia のアプリ —— では、wcstack が受け持つのはコンポーネントの一部です。この案内は、そうしたページで何が変わり、wcstack が何をし、ページが何をするかを述べます。継ぎ目アプリ `community-hall` から来ています: htmx 2 で動く市民会館の CMS のサイトに wcstack のアイランドを 5 つ足し、提携先の旅館の Turbo のサイト（自分の問い合わせフォームに wcstack 4.17 を使う）に予約のウィジェットを置いたものです（[seam-apps.md](./seam-apps.md)）。Blade・Livewire・React・Vue について述べることは、Laravel のページで、wcstack 4.34 と 5.0.0-rc.1・Livewire 4.4・Inertia 3.11・React 19・Vue 3.5 を使って測りました。
 
 ## 何が変わるか
 
@@ -211,8 +211,7 @@ onBeforeUnmount(() => unmount());
 - **付けるたびに作り直します。** 手放したノードは束縛し直されません。React の Strict Mode は、開発時に effect・その後始末・もう一度 effect、と走らせます: ノードを持ち続けるアイランド —— `dangerouslySetInnerHTML` で置き、effect で `bind`、後始末で `release` するもの —— は、そこでは変わらなくなり、本番ビルドでは動きます。
 - **値は props から状態へ、戻りはイベントで渡します。** Vue では `watch(() => props.user, (user) => writeState("user", user), { immediate: true })` と書きます。写しを渡さないと、状態への書き込みが props そのものを変えます。props から来たパスへ状態から書き込まず、利用者が入力中の値は別のキーに持ってください。effect（`watch`）は prop が変わったときに走り、Inertia は等しい値で返ってきた prop のオブジェクトを使い続けます: サーバーの値が変わらなければ、状態が変えた値はページに残ります。
 - **ルートはコンポーネントより長生きします。** Inertia ではページよりも長生きし、その値も残ります。
-- 状態のハンドラからイベントを出すときは、**`event.target` から出します。** `onclick:` は委譲されるので、そこでの `event.currentTarget` はルートです。
-- **アイランドの外側のコンポーネントの `stopPropagation()`** —— ダイアログの中身によくあります —— は、委譲された `onclick:` を何も言わずに止めます。`onclick#direct:` は止まりません。
+- **クリック。** 5.0（未リリース）から、`onclick:` は要素で聞きます: 状態のハンドラは `event.currentTarget` からイベントを出せて、アイランドの外側のコンポーネントの `stopPropagation()` —— ダイアログの中身によくあります —— にも止められません。`#delegate` を付けたハンドラと、4.x で `#direct` の無いハンドラは、ルートで走ります: そこでの `event.currentTarget` はルートなので `event.target` から出し、その `stopPropagation()` には何も言わずに止められます。
 - **マークアップは `.html` のファイルに置きます**（Vite なら `import card from "./card.html?raw"`）。lint は `.jsx` も `.vue` も読みません。そのファイルなら読み、隣の `wcstack.manifest.json` が [`stateSchema`](../packages/lint/README.ja.md#state-の契約を宣言するstateschema) を宣言していれば、パスを検査します。
 
 ## 自分の wcstack を動かしているページに置くウィジェット
