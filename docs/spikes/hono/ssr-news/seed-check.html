@@ -1,0 +1,13 @@
+<!-- hono-wcstack's seed check: a page of this port, not of the original ssr-news (seed-check.ts serves it at
+     /seed-check). The server writes the page's values before this markup: a JSON data block, and a volume that mounts
+     it at "user" (../hono-wcstack/seed.ts). The root below holds the behaviour, and no "user" of its own: a root that
+     has the key refuses the volume. -->
+<wcs-state enable-ssr src="./seed-check.js"></wcs-state>
+
+<main>
+  <h1>Hello, <span id="name" data-wcs="textContent: user.name"></span></h1>
+  <p>Roles: <span id="roles" data-wcs="textContent: rolesText"></span></p>
+  <p id="summary" data-wcs="textContent: summary"></p>
+  <p><label>Name <input id="name-input" data-wcs="value: user.name"></label></p>
+  <p><button type="button" id="add-role" data-wcs="onclick: addRole">Add the reader role</button></p>
+</main>

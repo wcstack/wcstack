@@ -9,6 +9,7 @@
     "start": "node server.ts",
     "start:prod": "node server.ts --prod",
     "typecheck": "tsc --noEmit",
+    "test": "node --test seed.test.ts",
     "test:e2e": "node e2e/run.mjs"
   },
   "dependencies": {

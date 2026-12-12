@@ -19,6 +19,7 @@ import { APP_DIR, CSP, LOCAL, LOOPBACK, ORIGIN, PORT, SRI, WCSTACK_ROOT, log } f
 import { addComment, commentsOf } from "./data.ts";
 import { page } from "./page.ts";
 import type { Runtime } from "./runtime.ts";
+import { addSeedCheck } from "./seed-check.ts";
 import { createSsr, headFor } from "./ssr.ts";
 import type { RenderBindings } from "./ssr.ts";
 
@@ -72,6 +73,9 @@ export function createApp(runtime: Runtime): Hono<{ Bindings: RenderBindings; Va
     if (commentsOf(id) && text.trim() !== "") addComment(id, author, text);
     return c.redirect(`/articles/${id}`, 303);
   });
+
+  // /seed-check: hono-wcstack's seed on a page of its own (not the original's)
+  addSeedCheck(app, runtime);
 
   // Every other path is the app's: the router in the template decides what it shows, the not-found page included.
   // A render's own requests (the page's fetch("/api/…")) are answered by this app, in process.

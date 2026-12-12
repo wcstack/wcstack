@@ -1,13 +1,14 @@
-// wcstack's server rendering inside a Hono app: renderToString() per URL, a per-URL cache, and the requests a
-// render makes to the app's own origin answered by the app itself (app.fetch, no socket). It imports nothing but
-// Node's built-ins — renderToString comes from the app, and Hono only by the shape of what it hands over — so an
-// app anywhere can import it by its path. Runs on Node, Bun, Deno and workerd (Cloudflare Workers — with happy-dom's
-// vm aliased to workerd-vm.js).
+// wcstack's server rendering inside a Hono app: renderToString() per URL, with the page's values from the server as
+// seed volumes (seed.ts), a per-URL cache, and the requests a render makes to the app's own origin answered by the app
+// itself (app.fetch, no socket). It imports nothing but Node's built-ins and seed.ts — renderToString comes from the
+// app, and Hono only by the shape of what it hands over — so an app anywhere can import it by its path. Runs on Node,
+// Bun, Deno and workerd (Cloudflare Workers — with happy-dom's vm aliased to workerd-vm.js).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { seedJson, seedVolumes, type Seeds } from "./seed.ts";
 
 /** @wcstack/server's renderToString (the options this module passes). */
 export type RenderToString = (
@@ -38,7 +39,7 @@ export type WcstackSsrOptions = {
    * with relative URLs resolved against `origin` first.
    */
   inProcess?: (request: Request) => Response | Promise<Response>;
-  /** How long a rendered page is kept per URL (path and query), in ms. 0 (the default): not kept. */
+  /** How long a rendered page is kept per URL (path and query) and seeds, in ms. 0 (the default): not kept. */
   cacheTtl?: number;
   /** The HTTP status of a rendered body. Default: 404 when what <wcs-outlet> rendered says data-http-status="404". */
   statusOf?: (body: string) => number;
@@ -60,13 +61,16 @@ const rendering = new AsyncLocalStorage<RenderContext>();
 
 export function wcstackSsr(options: WcstackSsrOptions) {
   routeRenderFetches();
-  const cache = new Map<string, { body: string; status: number; at: number }>();
+  /** A kept page by its key: the page's path and query, then its seeds' JSON on a line of their own. */
+  const cache = new Map<string, { page: string; body: string; status: number; at: number }>();
   const ttl = options.cacheTtl ?? 0;
   const statusOf = options.statusOf ?? notFoundOutlet;
   const copyOnBun = (options.copyStateModulesOnBun ?? true) && typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 
-  async function renderNow(url: URL): Promise<{ body: string; status: number }> {
-    const template = typeof options.template === "string" ? options.template : await options.template();
+  async function renderNow(url: URL, seeds: Seeds | undefined): Promise<{ body: string; status: number }> {
+    const markup = typeof options.template === "string" ? options.template : await options.template();
+    // the seeds first: their volumes start before the template's root <wcs-state>
+    const template = seeds ? `${seedVolumes(seeds)}\n${markup}` : markup;
     const copies: string[] = [];
     const resolveModule = options.resolveModule && copyOnBun ? copying(options.resolveModule, copies) : options.resolveModule;
     const t0 = performance.now();
@@ -86,25 +90,45 @@ export function wcstackSsr(options: WcstackSsrOptions) {
     }
   }
 
-  /** Renders `url` (its path and query, at `origin`), or hands over a page rendered less than `cacheTtl` ago. */
-  async function render(url: URL): Promise<Rendered> {
-    const key = url.pathname + url.search;
+  /**
+   * Renders `url` (its path and query, at `origin`) with `seeds` written before the template (seed.ts), or hands over
+   * a page rendered less than `cacheTtl` ago for the same URL and the same seeds.
+   */
+  async function render(url: URL, seeds?: Seeds): Promise<Rendered> {
+    const page = url.pathname + url.search;
+    const given = seeds && Object.keys(seeds).length > 0 ? seeds : undefined;
+    // a page per seeds: a page rendered with one reader's values is not the next reader's
+    const key = given ? `${page}\n${seedJson(given)}` : page;
     const hit = cache.get(key);
     if (hit && ttl > 0 && Date.now() - hit.at < ttl) return { body: hit.body, status: hit.status, cached: true };
-    const fresh = await renderNow(url);
-    if (ttl > 0) cache.set(key, { ...fresh, at: Date.now() });
+    const fresh = await renderNow(url, given);
+    if (ttl > 0) {
+      // what is stale goes: with a key per reader's seeds, the cache would otherwise keep a page per reader for good
+      const now = Date.now();
+      for (const [old, kept] of cache) if (now - kept.at >= ttl) cache.delete(old);
+      cache.set(key, { page, ...fresh, at: now });
+    }
     return { ...fresh, cached: false };
   }
 
   return {
     render,
-    /** Drops the kept pages whose key (path and query) matches — a page carries its data in its snapshot. */
-    invalidate(match: (key: string) => boolean): void {
-      for (const key of cache.keys()) if (match(key)) cache.delete(key);
+    /**
+     * Drops the kept pages whose path and query match, whatever their seeds — a page carries its data in its
+     * snapshot.
+     */
+    invalidate(match: (page: string) => boolean): void {
+      for (const [key, kept] of cache) if (match(kept.page)) cache.delete(key);
     },
-    /** A GET handler: renders the request's URL and hands the result to `page`, which writes the response. */
-    handler<C extends { req: { url: string } }>(page: (c: C, rendered: Rendered) => Response | Promise<Response>) {
-      return async (c: C): Promise<Response> => page(c, await render(new URL(c.req.url)));
+    /**
+     * A GET handler: renders the request's URL, with the seeds `seeds` gives for the request (the page's values from
+     * the server: seed.ts), and hands the result to `page`, which writes the response.
+     */
+    handler<C extends { req: { url: string } }>(
+      page: (c: C, rendered: Rendered) => Response | Promise<Response>,
+      seeds?: (c: C) => Seeds | undefined | Promise<Seeds | undefined>,
+    ) {
+      return async (c: C): Promise<Response> => page(c, await render(new URL(c.req.url), await seeds?.(c)));
     },
   };
 }

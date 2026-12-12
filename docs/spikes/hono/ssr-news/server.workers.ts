@@ -5,7 +5,7 @@
 //   environment of its own); --prod is SRI=1 and CSP=1, as config.ts reads it on the other runtimes
 // - WCS_LOCAL=1 picks wrangler.local.jsonc (this repository's builds); otherwise wrangler.jsonc (the npm install).
 //   WRANGLER_CONFIG=<a config in this folder> picks that one instead (another build of @wcstack/server, say)
-// - state.js and template.html go into .workers/modules first, the config's base_dir (the bundle's /bundle), and
+// - state.js and template.html (and seed-check's two) go into .workers/modules first, the config's base_dir (the bundle's /bundle), and
 //   what the app serves as files into .workers/assets (Workers static assets), at its URL path
 // - "ssr-news: <origin>" once the worker answers, as start() in app.ts says it — what the e2e specs wait for
 // Killed, it takes wrangler and workerd with it (../runtimes/command.mjs, wranglerCli).
@@ -45,6 +45,10 @@ function place(from: string, to: string): void {
 place(join(APP_DIR, "state.js"), join(MODULES, "state.js"));
 place(join(APP_DIR, "template.html"), join(MODULES, "template.html"));
 place(join(APP_DIR, "state.js"), join(ASSETS, "state.js"));
+// /seed-check (seed-check.ts): its page and its state, the same way
+place(join(APP_DIR, "seed-check.js"), join(MODULES, "seed-check.js"));
+place(join(APP_DIR, "seed-check.html"), join(MODULES, "seed-check.html"));
+place(join(APP_DIR, "seed-check.js"), join(ASSETS, "seed-check.js"));
 if (LOCAL) {
   for (const pkg of ["fetch", "storage", "router", "state"]) {
     for (const file of ["auto.min.js", "auto.min.js.map"]) {

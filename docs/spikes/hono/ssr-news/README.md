@@ -2,6 +2,8 @@
 
 wcstack の継ぎ目アプリ [`examples/ssr-news`](../../../../examples/ssr-news/)（`node:http` のサーバー）を、Node 上の Hono v5 に移したもの。ページそのもの（`template.html` と `state.js`）は原本のコピーで、1 バイトも変えていない。変えたのは `renderToString()` の周り — ルーティング、API、フォームの受け口、ページの外枠、セキュリティヘッダー。
 
+原本に無いページを 1 つだけ足した: [../hono-wcstack](../hono-wcstack/README.md) の seed（サーバーの値を JSON のデータブロックと volume で渡す形）を確かめる `/seed-check`（下の「seed の確かめ用ページ」）。原本のページとは、ファイルもルートも分けてある。
+
 対象の版: Hono 5.0.1、`@hono/node-server` 2.1.11、wcstack 4.34.0。（5.0.0-rc.1 で書き、2026-12-11 に 5.0.1 へ上げた — 下の「5.0.0-rc.1 から 5.0.1 へ」）
 
 ## 動かす
@@ -36,6 +38,8 @@ Node 22.18 以降が `.ts` をそのまま実行する（ビルド無し）。�
 | [data.ts](data.ts) | 記事とコメント（メモリ） |
 | [config.ts](config.ts) | 切り替えと、描画に使うパッケージの読み込み |
 | `template.html` / `state.js` | 原本のコピー |
+| [seed-check.ts](seed-check.ts) / [seed-check.html](seed-check.html) / [seed-check.js](seed-check.js) | 原本に無い確かめ用のページ `/seed-check`: ルートと seed、テンプレート、root の state |
+| [seed.test.ts](seed.test.ts) | hono-wcstack の seed の関数を、Hono の `html` ヘルパーと JSX の中で確かめる（`npm test`） |
 
 ## 原本との対応
 
@@ -92,15 +96,30 @@ Node・Bun・Deno との違いは、作りの側に出た。
 - **happy-dom の `vm` を差し替える。** happy-dom の `Window` は作るたびに `node:vm` の `Script.runInContext` で組み込みの値を写すが、workerd の `node:vm` はスタブで、それが必ず投げる（どの描画も `TypeError: The "contextifiedObject" argument must be an vm.Context`）。wrangler の `alias` で `vm` を [../hono-wcstack/workerd-vm.js](../hono-wcstack/workerd-vm.js) に向ける。中身は、同じ写しを直接すること（happy-dom 自身の `GlobalWindow` と同じ）。
 - **描画に使うパッケージは `import()` を書き出す。** workerd はバンドルにあるものしか読めないので、[config.ts](config.ts) の `load()` の、実行時に組み立てたパスの `import()` は使えない。[packages.workers.ts](packages.workers.ts) が `() => import("@wcstack/server")` などを先に渡す（`usePackageLoaders`）。npm のものかリポジトリのビルドかは、設定ファイルの `alias` で選ぶ（[wrangler.local.jsonc](wrangler.local.jsonc)）。
 - **`state.js` と `template.html` は Worker の別モジュールにする。** workerd は、アップロードしたモジュールをバンドルのファイルシステム（`/bundle`）に置くので、[ssr.ts](ssr.ts) はそのままパスで読める。`<wcs-state src>` の `?wcs-render=<番号>` は、workerd では描画ごとに別のインスタンスになる（Node・Deno と同じ。Bun と違い、写しは要らない）。
-- **`base_dir` をそれ専用のフォルダにする。** `find_additional_modules` を使うと、wrangler は `base_dir`（既定は Worker のフォルダ）の下の全フォルダ（node_modules を除く）を見張り、中身が増減すると Worker を作り直す。ssr-news のフォルダのままだと、並列の e2e で別の wrangler が作る `.wrangler/tmp` や Playwright の `test-results` のたびに作り直し、その間の要求が返らずにテストが落ちた（14 件中 1 件。単独では通る）。起動役が 2 つのファイルを `.workers/modules` に写し、そこを `base_dir` にした。
+- **`base_dir` をそれ専用のフォルダにする。** `find_additional_modules` を使うと、wrangler は `base_dir`（既定は Worker のフォルダ）の下の全フォルダ（node_modules を除く）を見張り、中身が増減すると Worker を作り直す。ssr-news のフォルダのままだと、並列の e2e で別の wrangler が作る `.wrangler/tmp` や Playwright の `test-results` のたびに作り直し、その間の要求が返らずにテストが落ちた（14 件中 1 件。単独では通る）。起動役がそのファイル（確かめ用ページの `seed-check.js` と `seed-check.html` も）を `.workers/modules` に写し、そこを `base_dir` にした。
 - **起動役を挟む。** 環境変数は Worker に届かないので、[server.workers.ts](server.workers.ts) が `--var` にして渡し、静的ファイル（`state.js`、`WCS_LOCAL=1` ではクライアントのバンドル）を `.workers/assets` に写してから `wrangler dev` を起動する。wrangler の内側の CLI を IPC 付きで起動するので、Windows で起動役が止められても（シグナルは届かない）、wrangler と workerd も一緒に終わる。ローカルの保存先（`--persist-to`、中は SQLite）はポートごとに分ける — 同じフォルダの wrangler が `.wrangler/state` を共有していると、並列の e2e で同時に起動したときに、ときどき 1 つが `SQLITE_BUSY` で落ちた。`WRANGLER_CONFIG=<設定>` で、ほかの設定を使わせられる（下の #853 の確かめ）。
 - **インラインの state は動かない。** `@wcstack/server` は描画中、インラインの `<script type="module">` の state を `data:` URL で `import()` させるが、workerd は `data:` URL を読まない（「Module not found」）。ssr-news の state はファイルなので当たらない。調べた手順と結果は [../runtimes/workers-probe](../runtimes/workers-probe/README.md)。vm とこの件は wcstack 本体に報告し（[wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852)）、[#853](https://github.com/wcstack/wcstack/pull/853)（#851 の上に積んだ PR）で `@wcstack/server` が自分で vm を避け、インラインの state は理由を言って失敗するようにした。そのビルドで vm の alias を外した [wrangler.pr852.jsonc](wrangler.pr852.jsonc) でも、e2e は既定・`LOOPBACK=1`・`CSP=1` で通った（`WRANGLER_CONFIG=wrangler.pr852.jsonc RUNTIME=workers npm run test:e2e`。2026-12-09、Hono 5.0.0-rc.1）。そのビルドは別の checkout のもので、設定の alias がその場所を指す（手元では、その PR のブランチの worktree `wcstack-server-workerd`。場所が違えば alias を書き換える）。先にそこの `packages/server` で `npm run build` が要る: 2026-12-11 にはその worktree の `dist` がリリース版（4.34.0）に戻っていて、そのまま走らせると描画がどれも同じ例外で 500 になった（5.0.1 では、ビルドし直しての確認はしていない）。4.35 が出たら、alias とこの設定を外す。
 
 データ（[data.ts](data.ts)）はメモリにあるので、本番の Workers ではインスタンスごとに別になり、いつでも消える。動かせることを確かめたもので、そのまま配る形ではない。バンドルの大きさは 3,194 KiB（gzip 568 KiB。`wrangler deploy --dry-run`）で、happy-dom がほとんど。起動時に happy-dom を読み込むので、本番の起動時間の上限に収まるかは確かめていない。
 
+## seed の確かめ用ページ
+
+`/seed-check` は原本に無いページで、[../hono-wcstack](../hono-wcstack/README.md) の seed（サーバーの値を JSON のデータブロックと volume で渡す形）を確かめるために足した（[seed-check.ts](seed-check.ts)）。ハンドラーが、リクエストごとに読者の名前（`?name=`、無ければ cookie の `name`、それも無ければ Alice）と役割を返す。`wcstackSsr` がそれをデータのブロックと `mount="user"` の volume にして [seed-check.html](seed-check.html) の前に書き、描く。root の state（[seed-check.js](seed-check.js)）は getter とメソッドだけで、`user` を持たない。
+
+[e2e/seed.spec.ts](e2e/seed.spec.ts) の 3 件:
+
+- **サーバーはその値で描き、クライアントは同じブロックから始まる。** サーバーの HTML は「ブロック、volume、root」の順で、JavaScript を切っても値が描かれている（volume が `renderToString()` の中で繋がり、root の getter もその値を読んだ）。クライアントが動いたあとは、入力欄が `user.name` に書き戻し、root のメソッドが `user.roles` に書く。コンソールには何も出ない。
+- **読者が打った `</script>` はデータのまま。** `?name=` に `</script><script>…</script><!--<script>` を渡しても、seed のブロックとスナップショット（`<wcs-ssr>`）のどちらも 1 つのブロックのままで、`JSON.parse` で元の文字列に戻る。ページはそれを文字として出し、スクリプトとしては走らない。
+- **キャッシュは seed ごと。** cookie の違う 2 人が同じ URL を開くと、2 人目のページも描き直され（`X-Render-Cache: miss`）、1 人目の名前は入らない。1 人目がもう一度開くと、キャッシュから返る（`hit`）。
+
+4 ランタイム × 3 設定（既定・`LOOPBACK=1`・`CSP=1`）の 12 通りとも 3 件が通った（2026-12-13）。部品をわざと壊して、落ちることも見た: `<` を逃がさない形では 2 件目が、キャッシュの鍵に seed を入れない形では 3 件目が落ちた。
+
+壊した形で 2 件目を走らせたとき、はじめは判定ではなく時間切れで落ちた。壊れた seed で volume が失敗すると、state が要素を丸ごと `console.error` に書く。spec がサーバーの stderr をパイプにしたまま読んでいなかったので、パイプが詰まり、サーバーが答えなくなった（Windows では、パイプへの書き込みが空くまで待つ）。この spec は stderr を読み捨てる。ほかの spec（本体 spec、prod.spec、errors.spec）も stderr を読んでいないが、ふだんはサーバーが stderr にほとんど書かないので当たっていない。
+
 ## テスト
 
 ```bash
+npm test                         # hono-wcstack の seed の関数（seed.test.ts、5 件）。サーバーもブラウザも要らない
 npm run test:e2e                 # 追加の引数は playwright test に渡る
 LOOPBACK=1 npm run test:e2e      # 描画中の要求を HTTP 経由にして
 CSP=1 npm run test:e2e           # ポリシーを付けて
@@ -110,5 +129,7 @@ RUNTIME=workers npm run test:e2e # workerd（wrangler dev）で。bun / deno も
 [e2e/run.mjs](e2e/run.mjs) は、wcstack 本体の spec（[`e2e/tests/ssr-news.spec.ts`](../../../../e2e/tests/ssr-news.spec.ts)、13 件）を毎回リポジトリから読み、起動するサーバーだけをこのアプリに差し替えて走らせる。`WCSTACK=<wcstack の checkout>` を付けると、そちらの spec を読む。spec は `WCS_LOCAL=1` で動くので、上の `npm ci --omit=dev` と Playwright の Chromium（`npx playwright install chromium`）が要る。
 
 [e2e/prod.spec.ts](e2e/prod.spec.ts) はこのアプリ独自の 1 件で、`--prod` の形（jsDelivr + `integrity=` + `secureHeaders()` の CSP）が実ブラウザでハイドレーションし、遷移と投稿ができ、コンソールに何も出ないことを見る。ネットワークが要る。
+
+[e2e/seed.spec.ts](e2e/seed.spec.ts) は独自の 3 件で、上の「seed の確かめ用ページ」を見る。`WCS_LOCAL=1` で、このリポジトリのビルドで描く。
 
 [e2e/errors.spec.ts](e2e/errors.spec.ts) も独自の 1 件で、`app.onError` の答えを見る: Hono が投げた `HTTPException`（壊れた JSON の POST）は 400 のまま返り、ハンドラーが投げたもの（multipart でない本体を multipart として送る POST）は 500 と「Render failed: …」で返る。ページは開かない。本体 spec にはここまで届く要求が無い（上の「5.0.0-rc.1 から 5.0.1 へ」）。
