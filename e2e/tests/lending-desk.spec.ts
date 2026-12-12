@@ -45,6 +45,8 @@ const servers: ChildProcess[] = [];
 
 function start(script: string, env: Record<string, string>, ready: string): Promise<void> {
   const child = spawn(process.execPath, [script], { cwd: EXAMPLE, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  child.stderr?.resume();
   servers.push(child);
   return new Promise<void>((done, fail) => {
     const timer = setTimeout(() => fail(new Error(`${script} did not start in 30s`)), 30_000);

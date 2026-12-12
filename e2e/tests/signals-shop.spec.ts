@@ -42,6 +42,8 @@ function startServer(port: number, env: Record<string, string> = {}): Promise<Ch
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(port), FAIL_CATALOG: "", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  child.stderr?.resume();
   return new Promise<ChildProcess>((resolveReady, rejectReady) => {
     const timer = setTimeout(() => rejectReady(new Error("demo server did not start in 30s")), 30_000);
     child.stdout?.on("data", (chunk: Buffer) => {
