@@ -1,7 +1,9 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createPageHost, type PageHost } from "../src/host";
-import { createMcpServer, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
+import { createMcpServer, MAX_CHANGES, MAX_LIST_CHARS, MAX_REQUESTS, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
 import { VERSION } from "../src/version";
 import { copySite, type Site } from "./site";
 
@@ -10,14 +12,29 @@ let host: PageHost;
 let client: Client;
 const updated: string[] = [];
 
-/** A tool's answer: the JSON object it gave, and whether it was a failure. */
-async function call(name: string, args: Record<string, unknown> = {}): Promise<{ payload: Record<string, any>; isError: boolean }> {
+type Printed = { level: string; text: string; count?: number }[];
+type Requests = { id: number; method: string; url: string; aborted?: true }[];
+type Changed = { path: string; indexes?: number[]; value?: unknown; type?: string; error?: string }[];
+
+/**
+ * A tool's answer: the JSON object it gave without its `changed` / `changedMore`, `requests` /
+ * `requestsMore` and `console`, those, and whether it was a failure.
+ */
+async function call(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ payload: Record<string, any>; changed: Changed; changedMore?: number; requests: Requests; requestsMore?: number; printed: Printed; isError: boolean }> {
   const result = await client.callTool({ name, arguments: args });
   const text = (result.content as { type: string; text: string }[])[0].text;
-  const payload = JSON.parse(text);
+  const whole = JSON.parse(text);
   // テキストと structuredContent は同じ内容
-  expect(result.structuredContent).toEqual(payload);
-  return { payload, isError: result.isError === true };
+  expect(result.structuredContent).toEqual(whole);
+  const { changed, changedMore, requests, requestsMore, console: printed, ...payload } = whole;
+  // changed・requests・console はどの答えにもある(何も無ければ空)
+  expect(Array.isArray(changed)).toBe(true);
+  expect(Array.isArray(requests)).toBe(true);
+  expect(Array.isArray(printed)).toBe(true);
+  return { payload, changed, changedMore, requests, requestsMore, printed, isError: result.isError === true };
 }
 
 beforeAll(async () => {
@@ -44,9 +61,9 @@ describe("サーバーの自己紹介", () => {
     expect(client.getInstructions()).toContain("Start with page_open");
   });
 
-  it("7 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
+  it("9 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["page_open", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire"]);
+    expect(tools.map((t) => t.name)).toEqual(["page_open", "page_go", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond"]);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
     expect(readOnly).toEqual(["state_describe", "state_read", "dom_snapshot"]);
     const write = tools.find((t) => t.name === "state_write")!;
@@ -71,12 +88,17 @@ describe("ページを開く前", () => {
 
 describe("page_open", () => {
   it("ページを開いて、state のキーと未定義の要素を返す", async () => {
-    const { payload, isError } = await call("page_open", { file: "cart/index.html" });
+    const { payload, requests, printed, isError } = await call("page_open", { file: "cart/index.html" });
     expect(isError).toBe(false);
     expect(payload.page).toBe("cart/index.html");
-    expect(payload.undefinedElements).toEqual(["wcs-fetch"]);
+    expect(payload.undefinedElements).toEqual([]);
+    expect(payload.missingScripts).toEqual([]);
+    // ページの <wcs-fetch> が出したリクエストは、答えを待っている
+    expect(requests).toEqual([{ id: expect.any(Number), method: "GET", url: "/api/items" }]);
     expect(payload.state.find((k: { key: string }) => k.key === "add")).toEqual({ key: "add", kind: "method", signature: "add(name, price = 0)" });
-    expect(payload.console).toBeUndefined();
+    expect(payload.state.find((k: { key: string }) => k.key === "total")).toEqual({ key: "total", kind: "getter", type: "number", value: 275 });
+    // 何も出ていないことも、空の console で言う
+    expect(printed).toEqual([]);
   });
 
   it("失敗は isError と理由を返す", async () => {
@@ -89,12 +111,12 @@ describe("page_open", () => {
   });
 
   it("ページの console 出力が、その答えの console に載る", async () => {
-    const { payload, isError } = await call("page_open", { file: "inline.html" });
+    const { payload, printed, isError } = await call("page_open", { file: "inline.html" });
     expect(isError).toBe(false);
     expect(payload.state.map((k: { key: string }) => k.key)).toEqual(["title", "user"]);
-    expect(JSON.stringify(payload.console)).toContain("titel");
+    expect(JSON.stringify(printed)).toContain("titel");
     // 一度伝えたものは次の答えには載らない
-    expect((await call("state_describe")).payload.console).toBeUndefined();
+    expect((await call("state_describe")).printed).toEqual([]);
   });
 
   it("引数がスキーマに合わなければ、ツールに届く前に断る", async () => {
@@ -110,10 +132,16 @@ describe("state のツール", () => {
     await call("page_open", { file: "cart/index.html" });
   });
 
-  it("state_describe はページとキーを返す", async () => {
+  it("state_describe はページとキーを、短ければ値ごと返す", async () => {
     const { payload } = await call("state_describe");
     expect(payload.page).toBe("cart/index.html");
-    expect(payload.keys.find((k: { key: string }) => k.key === "items")).toEqual({ key: "items", kind: "list", type: "array(2)" });
+    expect(payload.keys.find((k: { key: string }) => k.key === "items")).toEqual({
+      key: "items",
+      kind: "list",
+      type: "array(2)",
+      value: [{ name: "apple", price: 100, qty: 2 }, { name: "banana", price: 50, qty: 1 }],
+    });
+    expect(payload.keys.find((k: { key: string }) => k.key === "label")).toEqual({ key: "label", kind: "getter", settable: true, type: "string", value: "0 clicks" });
   });
 
   it("state_read は値を返し、無い値は undefined: true を付ける", async () => {
@@ -138,9 +166,9 @@ describe("state のツール", () => {
     expect(refused.payload.error).toMatch(/getter without a setter/);
   });
 
-  it("state_call は戻り値を result に入れ、無ければ空の答え", async () => {
+  it("state_call は戻り値を result に入れ、無ければ undefined: true を付ける", async () => {
     expect((await call("state_call", { method: "add", args: ["cherry", 30] })).payload).toEqual({ result: 3 });
-    expect((await call("state_call", { method: "increment" })).payload).toEqual({});
+    expect((await call("state_call", { method: "increment" })).payload).toEqual({ result: null, undefined: true });
     expect((await call("state_call", { method: "later", args: [5] })).payload).toEqual({ result: "done" });
   });
 
@@ -149,7 +177,8 @@ describe("state のツール", () => {
     expect(boom.isError).toBe(true);
     expect(boom.payload.error).toBe("boom from method");
     const said = await call("state_call", { method: "say", args: ["hi"] });
-    expect(said.payload).toEqual({ console: [{ level: "log", text: "page says hi" }] });
+    expect(said.payload).toEqual({ result: null, undefined: true });
+    expect(said.printed).toEqual([{ level: "log", text: "page says hi" }]);
     const nope = await call("state_call", { method: "nope" });
     expect(nope.payload.error).toMatch(/The state has no method "nope"/);
   });
@@ -166,18 +195,17 @@ describe("state のツール", () => {
   it("console 出力が多すぎても答えは失敗にならず、入る分だけ載せて残りの数を伝える", async () => {
     host.takeConsole();
     for (let i = 0; i < 60; i++) host.report("log", `${"x".repeat(1900)} ${i}`);
-    const { payload, isError } = await call("state_read", { path: "count" });
+    const { payload, printed, isError } = await call("state_read", { path: "count" });
     expect(isError).toBe(false);
     expect(typeof payload.value).toBe("number");
-    const printed = payload.console as { level: string; text: string }[];
     expect(printed.length).toBeLessThan(61);
     expect(printed.at(-1)).toEqual({ level: "warn", text: `${61 - printed.length} more message(s) were left out: the answer was full.` });
-    expect(JSON.stringify(payload).length).toBeLessThan(MAX_RESULT_CHARS + 200);
+    expect(JSON.stringify({ ...payload, console: printed }).length).toBeLessThan(MAX_RESULT_CHARS + 200);
   });
 
   it("バインディングの間違いの報告は、診断のメッセージと要素の開始タグで短く届く", async () => {
-    const { payload } = await call("page_open", { file: "inline.html" });
-    const text = JSON.stringify(payload.console);
+    const { printed } = await call("page_open", { file: "inline.html" });
+    const text = JSON.stringify(printed);
     expect(text).toContain("[wcs/binding-path-missing]");
     expect(text).toContain("Did you mean");
     expect(text).toContain(`<p id=\\"typo\\" data-wcs=\\"textContent: titel\\">`);
@@ -209,9 +237,27 @@ describe("DOM のツール", () => {
 
   it("dom_snapshot は body 全体、またはセレクタに一致した要素を返す", async () => {
     const whole = (await call("dom_snapshot")).payload.html as string;
-    expect(whole).toContain(">durian</td>");
+    expect(whole).toContain(`<td class="name" data-wcs-bound="textContent: items.*.name [2]">durian</td>`);
     expect(whole).not.toContain("<wcs-state");
     expect((await call("dom_snapshot", { selector: "#count" })).payload).toEqual({ html: `<p id="count" data-wcs="textContent: count">1</p>` });
+  });
+
+  it("dom_fire の click は利用者のクリックで、答えにキャンセルとアドレスの動きが出る", async () => {
+    await call("page_open", { file: "todo.html" });
+    expect((await call("dom_fire", { selector: "#agreed", type: "click" })).payload).toEqual({ defaultPrevented: false });
+    expect((await call("state_read", { path: "agreed" })).payload).toEqual({ value: true });
+    expect((await call("dom_fire", { selector: "#new", type: "submit" })).payload).toEqual({ defaultPrevented: true });
+    // 送信ボタンの click: click 自身はキャンセルされず、それが起こした submit はキャンセルされた
+    expect((await call("dom_fire", { selector: "#add", type: "click" })).payload).toEqual({ defaultPrevented: false, submit: { defaultPrevented: true } });
+    expect((await call("dom_fire", { selector: "#other", type: "click" })).payload).toEqual({ defaultPrevented: false, leaves: "/cart/index.html" });
+    const disabled = await call("dom_fire", { selector: "#save", type: "click" });
+    expect(disabled.isError).toBe(true);
+    expect(disabled.payload.error).toMatch(/"#save" is disabled/);
+    // マークアップの中の <wcs-state> とスクリプトは、body 全体のスナップショットに出ない
+    const whole = (await call("dom_snapshot")).payload.html as string;
+    expect(whole).not.toContain("<wcs-state");
+    expect(whole).not.toContain("<script");
+    await call("page_open", { file: "cart/index.html" });
   });
 
   it("一致しないセレクタは error", async () => {
@@ -220,6 +266,38 @@ describe("DOM のツール", () => {
     expect(snapshot.payload.error).toMatch(/No element on the page matches "#missing"/);
     const fired = await call("dom_fire", { selector: "#missing", type: "click" });
     expect(fired.isError).toBe(true);
+  });
+});
+
+describe("答えの changed", () => {
+  it("書き込みと、それを読む getter の変化を伝える。どこにも繋がっていない要素の click では空", async () => {
+    expect((await call("page_open", { file: "todo.html" })).changed).toEqual([]);
+    const clicked = await call("dom_fire", { selector: "#todos li:nth-child(1) input", type: "click" });
+    expect(clicked.changed).toEqual([
+      { path: "todos.*.done", indexes: [0], value: true },
+      { path: "remaining", value: 0, written: false },
+    ]);
+    // 読むだけなら空
+    expect((await call("state_read", { path: "remaining" })).changed).toEqual([]);
+    // バインディングのないチェックボックス: 何も state に届かない
+    expect((await call("dom_fire", { selector: "#news", type: "click" })).changed).toEqual([]);
+  });
+
+  it(`多すぎる変化は ${MAX_CHANGES} 件までにして、残りの数を changedMore で伝える`, async () => {
+    writeFileSync(
+      join(site.root, "many.html"),
+      `<body><wcs-state><script type="module">export default {
+        rows: Array.from({ length: 60 }, () => ({ on: false })),
+        allOn() { this.$setAll("rows.*.on", [], true); },
+      };</script></wcs-state></body>`,
+    );
+    await call("page_open", { file: "many.html" });
+    const { changed, changedMore } = await call("state_call", { method: "allOn" });
+    expect(changed).toHaveLength(MAX_CHANGES);
+    expect(changed[0]).toEqual({ path: "rows.*.on", indexes: [0], value: true });
+    expect(changedMore).toBe(60 - MAX_CHANGES);
+    // 多すぎなければ changedMore は付かない
+    expect((await call("state_read", { path: "rows.*.on", indexes: [0] })).changedMore).toBeUndefined();
   });
 });
 
@@ -280,5 +358,129 @@ describe("接続の終わり", () => {
     expect(idle.isConnected()).toBe(false);
     await host.write("count", 8);
     expect(host.read("count")).toBe(8);
+  });
+});
+
+describe("行のメソッド", () => {
+  it("行の要素から呼べば行があり、state_call では行がない(説明が言うとおり)", async () => {
+    writeFileSync(join(site.root, "rows.html"), `<wcs-state><script type="module">export default { items: [{ name: "a" }, { name: "b" }], last: "", pick() { this.last = this["items.*.name"] ?? "no row"; } };</script></wcs-state>
+<ul><template data-wcs="for: items"><li data-wcs="onclick: pick"></li></template></ul>`);
+    await call("page_open", { file: "rows.html" });
+    expect((await call("dom_fire", { selector: "li:nth-of-type(2)", type: "click" })).changed).toEqual([{ path: "last", value: "b" }]);
+    expect((await call("state_call", { method: "pick" })).changed).toEqual([{ path: "last", value: "no row" }]);
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === "state_call")!.description).toContain("has no row here");
+  });
+});
+
+describe("network_respond と requests", () => {
+  const page = (name: string, state: string, body = ""): void => {
+    writeFileSync(join(site.root, name), `<wcs-state><script type="module">export default { ${state} };</script></wcs-state>${body}`);
+  };
+
+  it("待っているリクエストがどの答えにも出て、答えると続きが動く", async () => {
+    page("net.html", `items: [], async load() { this.items = await (await fetch("/api/items", { method: "POST", body: "{}" })).json(); }`, `<button id="go" data-wcs="onclick: load">Go</button>`);
+    expect((await call("page_open", { file: "net.html" })).requests).toEqual([]);
+
+    // ハンドラが待っていても、クリックは答える
+    const clicked = await call("dom_fire", { selector: "#go", type: "click" });
+    expect(clicked.payload).toEqual({ defaultPrevented: false });
+    expect(clicked.requests).toEqual([{ id: expect.any(Number), method: "POST", url: "/api/items", body: "{}" }]);
+    const { id } = clicked.requests[0];
+    expect((await call("state_read", { path: "items" })).requests).toEqual(clicked.requests);
+
+    const answered = await call("network_respond", { id, body: [1, 2] });
+    expect(answered.payload).toEqual({ answered: id });
+    expect(answered.changed).toEqual([{ path: "items", value: [1, 2] }]);
+    expect(answered.requests).toEqual([]);
+  });
+
+  it("応答を待つ state_call は pending: true で答える", async () => {
+    const { payload, requests } = await call("state_call", { method: "load" });
+    expect(payload).toEqual({ pending: true });
+    await call("network_respond", { id: requests[0].id, status: 200, body: [], headers: { "x-total": "0" } });
+  });
+
+  it("待っていないリクエストへの答えは、待っているものを挙げて失敗する", async () => {
+    const { payload, isError } = await call("network_respond", { id: 9999 });
+    expect(isError).toBe(true);
+    expect(payload.error).toBe("No request 9999 waits for an answer. Waiting: (none).");
+  });
+
+  it("一つの答えに並べる数には上限があり、残りの数を requestsMore で言う", async () => {
+    page("many-requests.html", `burst(n) { for (let i = 0; i < n; i++) fetch("/api/" + i); }`);
+    await call("page_open", { file: "many-requests.html" });
+    const { requests, requestsMore } = await call("state_call", { method: "burst", args: [MAX_REQUESTS + 3] });
+    expect(requests).toHaveLength(MAX_REQUESTS);
+    expect(requests[0].url).toBe("/api/0");
+    expect(requestsMore).toBe(3);
+  });
+});
+
+describe("ページのアドレスとダイアログ", () => {
+  beforeAll(() => {
+    writeFileSync(join(site.root, "route.html"), `<html><head><base href="/app/"></head><body><wcs-state><script type="module">export default {
+      n: 1, go(event) { history.pushState(null, "", "/app/two"); }, drop() { if (confirm("Drop it?")) this.n = 0; } };</script></wcs-state>
+      <button id="go" data-wcs="onclick: go"></button><button id="drop" data-wcs="onclick: drop"></button><a id="out" href="/elsewhere">out</a></body></html>`);
+  });
+
+  it("page_open は location を返し、url で選べる。動いたときだけ答えに location が付く", async () => {
+    expect((await call("page_open", { file: "route.html" })).payload.location).toBe("/app/");
+    expect((await call("page_open", { file: "route.html", url: "/app/one", fresh: true })).payload.location).toBe("/app/one");
+    expect((await call("state_read", { path: "n" })).payload).toEqual({ value: 1 });
+    expect((await call("dom_fire", { selector: "#go", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "/app/two" });
+    expect((await call("state_read", { path: "n" })).payload).toEqual({ value: 1 });
+    const bad = await call("page_open", { file: "route.html", url: "https://example.com/" });
+    expect(bad.payload.error).toMatch(/"url" must be an address of the page's own site/);
+  });
+
+  it("page_go で戻り、戻る先がなければ error", async () => {
+    expect((await call("page_go", { steps: -1 })).payload).toEqual({ location: "/app/one" });
+    const { payload, isError } = await call("page_go", { steps: -1 });
+    expect(isError).toBe(true);
+    expect(payload.error).toContain("0 back and 1 forward");
+  });
+
+  it("別のページを求めたら leaves、ダイアログは dialog で答えて console に出る", async () => {
+    expect((await call("dom_fire", { selector: "#out", type: "click" })).payload).toEqual({ defaultPrevented: false, leaves: "/elsewhere" });
+    const { changed, printed } = await call("dom_fire", { selector: "#drop", type: "click", dialog: "dismiss" });
+    expect(changed).toEqual([]);
+    expect(printed).toEqual([{ level: "info", text: `confirm("Drop it?") → Cancel` }]);
+    expect((await call("dom_fire", { selector: "#drop", type: "click" })).changed).toEqual([{ path: "n", value: 0 }]);
+  });
+});
+
+describe("同時に届いたツール", () => {
+  it("答えは一つずつ作り、それぞれが自分の起こした変化だけを言う", async () => {
+    writeFileSync(join(site.root, "pair.html"), `<body><wcs-state><script type="module">export default { a: 0, b: 0, hitA() { this.a++; }, hitB() { this.b++; } };</script></wcs-state><button id="a" data-wcs="onclick: hitA"></button><button id="b" data-wcs="onclick: hitB"></button><p id="pair"></p></body>`);
+    const [opened, snapshot] = await Promise.all([call("page_open", { file: "pair.html" }), call("dom_snapshot", { selector: "#pair" })]);
+    expect(opened.payload.page).toBe("pair.html");
+    expect(snapshot.isError).toBe(false);
+    const [first, second, read] = await Promise.all([call("dom_fire", { selector: "#a", type: "click" }), call("dom_fire", { selector: "#b", type: "click" }), call("state_read", { path: "a" })]);
+    expect(first.changed).toEqual([{ path: "a", value: 1 }]);
+    expect(second.changed).toEqual([{ path: "b", value: 1 }]);
+    expect(read).toMatchObject({ payload: { value: 1 }, changed: [] });
+  });
+
+  it("大きなリクエストが並んでも、console は残り、載らない数を言う。最初の一つは必ず載る", async () => {
+    writeFileSync(join(site.root, "big.html"), `<body><wcs-state><script type="module">export default {
+      send(n) { for (let i = 0; i < n; i++) fetch("/api/" + i, { method: "POST", headers: { "x-token": "t".repeat(1500) }, body: "b".repeat(5000) }); console.error("after all"); },
+      huge() { fetch("/api/huge", { headers: { "x-token": "t".repeat(${MAX_LIST_CHARS}) } }); } };</script></wcs-state></body>`);
+    await call("page_open", { file: "big.html" });
+    const { requests, requestsMore, printed } = await call("state_call", { method: "send", args: [40] });
+    expect(JSON.stringify(requests).length).toBeLessThan(MAX_LIST_CHARS + 100);
+    expect(requests.length + requestsMore!).toBe(40);
+    expect(printed).toEqual([{ level: "error", text: "after all" }]);
+    await call("page_open", { file: "big.html" });
+    expect((await call("state_call", { method: "huge" })).requests).toHaveLength(1);
+  });
+
+  it("pending と答えたメソッドの結果は、後の答えの returned に載る", async () => {
+    writeFileSync(join(site.root, "late.html"), `<body><wcs-state><script type="module">export default { async get() { return (await fetch("/api/x")).status; } };</script></wcs-state></body>`);
+    await call("page_open", { file: "late.html" });
+    const { payload, requests } = await call("state_call", { method: "get" });
+    expect(payload).toEqual({ pending: true });
+    expect((await call("network_respond", { id: requests[0].id, status: 201 })).payload).toEqual({ answered: requests[0].id, returned: [{ method: "get", result: 201 }] });
+    expect((await call("state_describe")).payload.returned).toBeUndefined();
   });
 });

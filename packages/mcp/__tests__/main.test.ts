@@ -91,7 +91,7 @@ describe("サーバーとして動く", () => {
     const c = await start(["--root", site.root, "cart/index.html"]);
     expect(c.getNegotiatedProtocolVersion()).toBe("2025-11-25");
     expect(running!.host.page).toBe("cart/index.html");
-    expect(await text(c, "state_read", { path: "total" })).toEqual({ value: 275 });
+    expect(await text(c, "state_read", { path: "total" })).toEqual({ value: 275, changed: [], requests: [{ id: 1, method: "GET", url: "/api/items" }], console: [] });
     expect(stderr.join("\n")).toContain(`wcs-mcp ${VERSION}: serving pages under ${site.root}`);
   });
 
@@ -104,7 +104,7 @@ describe("サーバーとして動く", () => {
     });
     const subscription = await c.listen({ resourceSubscriptions: [STATE_URI] });
     expect(subscription.honoredFilter).toEqual({ resourceSubscriptions: [STATE_URI] });
-    expect(await text(c, "state_write", { path: "count", value: 9 })).toEqual({ value: 9 });
+    expect(await text(c, "state_write", { path: "count", value: 9 })).toMatchObject({ value: 9, changed: [{ path: "count", value: 9 }, { path: "label", value: "9 clicks", written: false }], console: [] });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(updated).toContain(STATE_URI);
     await subscription.close();
