@@ -18,7 +18,7 @@ CI selects the packages a change affects and runs each one's checks. `scripts/ve
    ```bash
    node scripts/verify.mjs --base main --worktree --heavy
    ```
-   It runs lint, build, the `@wcstack/state` size and coupling gates, typecheck and `test:coverage`. A committed `dist` that the build rewrote is put back, as long as it was clean before (dists are rebuilt only at a release).
+   It runs lint, build, the `@wcstack/state` size and coupling gates, typecheck and `test:coverage`. Every committed `dist` a build rewrote is put back — another package's too: `testing`'s build rebuilds `state`, `router` and `server` — as long as it was clean before the run (dists are rebuilt only at a release).
 3. **When the change touches a page, an example or a package's runtime**, run the e2e suite as e2e.yml does:
    ```bash
    node scripts/verify.mjs --e2e                 # every spec, Chromium
