@@ -70,7 +70,7 @@ export interface Hooks {
    * The page walker replaced a structural template with its anchor (`source` is the template),
    * bound a mustache text node (`source` is its expression), or is about to bind an element
    * (`source` is its specs, which the hook may take some out of): SSR records the first two, and
-   * on the server leaves `outerHTML:` to the client.
+   * on the server leaves `outerHTML:` to the client; diagnostics looks at the template.
    */
   ssrMark?: ((engine: Engine, node: Node, source: Element | string | Spec[]) => void) | null;
   /**

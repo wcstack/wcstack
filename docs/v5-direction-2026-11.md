@@ -695,3 +695,15 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
       - 3 回目（並列 6）: 794 通過・1 失敗（town-archive の、一覧へ戻った後のフォーカス）。この spec だけなら 3 周 96 件とも通る。
       - この間、この機械では著者の別の作業（ベンチマークなど）が同時に走っていて、この検査が無いときでも CPU の 48〜82 % を使っていた。失敗が負荷のせいだとまでは確かめていない。
   - 残り: 上の bfcache の 1 件は別件で、原因は確かめていないまま。
+- 2026-12-13: **中身が `.content` に入っていない `for:` / `if:` のテンプレートを、diagnostics の後付けが知らせる（#878、`[wcs/template-children]`）。** main の #882 と同じ変更。React の JSX と Vue のテンプレートは `createElement` と `appendChild` で `<template>` を作るので、子は要素そのものに付き、行も枝も中身なしで描かれていた。描かれるものは変わらない。
+  - 合わなかったのは 4 か所: CHANGELOG（両方の項目を残した）、目録の集計の表 2 つ（描き直した）、`diagnostics.ts` の import 1 行（こちらでは `K_CUSTOM` を使わない）。受け口 `ssrMark` の呼ばれ方は main と同じで、ssr の後付けが代入でなく `chain` でつなぐ直しも、こちらで要る。
+  - 文書と目録の「4.35（未リリース）」は「5.0（未リリース）」にした（2026-12-12 の決定のとおり）。islands・state の README・目録の正本に、日英それぞれ 2・1・1 か所。**4.35.0 を 5.0.0 より前に出すなら、この 8 か所も「4.35 から」になる。**
+  - サイズ（変更の前 → 後、このブランチのビルド）: `core.min.js` は 20,396 B のまま。`features/diagnostics` は 16,109 → 16,340 B（上限 16,592 B）、`features/ssr` は 5,788 → 5,798 B、`index.esm.js` は 64,198 → 64,411 B、`auto.min.js` は 60,814 → 61,052 B。
+  - このブランチで確かめたこと:
+    - `verify.mjs --heavy`（state・wcstack・devtools・router）: 全ステップ通過。
+    - この木の state のビルドの上で、兄弟のパッケージの試験: camera 253・fetch 384・storage 229・upload 214・testing 60 件、すべて通過。
+    - e2e の全体を Chromium で 3 回（state・router・server・testing をこの木から作った）。3 回目は 811 件すべて通過。
+      - 1 回目: 810 通過・1 失敗。state-collab-board の 1 件が `net::ERR_NO_BUFFER_SPACE`（機械のソケットが足りない）をコンソールに見た。この spec を 10 周（70 件）しても出ない。原因は確かめていない。
+      - 2 回目: 809 通過・1 失敗・1 未実行。`PORT=4199` で走らせたため。router-i18n の spec は、自分のサーバーを 4199 + ワーカーの番号で立てるので、ワーカー 0 に当たるとぶつかる。3 回目は既定の 4173 で走らせた。
+    - 新しい spec は 12 回続けて通過し、コミット済みの 5.0.0-rc.1 の dist では落ちる。fixture は Chromium 149・Firefox 151・WebKit 26.5 で同じ結果。
+    - 本物の React 19.3.1 と Vue 3.5.47 のページで警告が出る。islands の手引きのコード（日英、React は Strict Mode）では出ない。
