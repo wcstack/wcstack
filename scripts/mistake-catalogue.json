@@ -1352,6 +1352,15 @@
       "note": { "en": "Found by the community-hall seam app (docs/seam-apps.md). Hand each inserted element over: `globalThis[Symbol.for(\"wcstack.binder\")].bind(node)` (with htmx, on `htmx:load`) — docs/islands.md.", "ja": "継ぎ目アプリ community-hall が見つけた（docs/seam-apps.ja.md）。 入れた要素を 1 つずつ渡す: `globalThis[Symbol.for(\"wcstack.binder\")].bind(node)`（htmx なら `htmx:load` で）— docs/islands.ja.md。" }
     },
     {
+      "id": "template-children-not-in-content",
+      "lint": [],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes a `for:` / `if:` template in a React or Vue component (`<template data-wcs=\"for: items\"><li …/></template>` in JSX), or builds one with `createElement(\"template\")` and `appendChild()`.", "ja": "`for:` / `if:` のテンプレートを React や Vue のコンポーネントに書く（JSX の `<template data-wcs=\"for: items\"><li …/></template>`）。または `createElement(\"template\")` と `appendChild()` で作る。" },
+      "effect": { "en": "The children are on the element itself, not in its `.content`, which only the HTML parser and `innerHTML` fill: the template is empty to the engine, and it draws rows and branches of nothing. Since 4.35 (not released yet) the diagnostics add-on warns once per binding (`[wcs/template-children]`); up to 4.34 nothing said so. happy-dom puts them in `.content`, so a unit test draws the rows.", "ja": "子は `.content` ではなく要素そのものに付く（`.content` に入れるのは HTML のパーサと `innerHTML` だけ）。エンジンには空のテンプレートなので、行も枝も中身なしで描かれる。4.35（未リリース）から、diagnostics の後付けが束縛ごとに 1 回警告する（`[wcs/template-children]`）。4.34 までは何も知らせなかった。happy-dom は `.content` に入れるので、単体テストでは行が描かれる。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/template-children]" }],
+      "note": { "en": "Found by measuring islands inside Inertia pages (#878, #879). Write the markup as an HTML string and build the island from it — docs/islands.md, \"An island in a React or Vue component\".", "ja": "Inertia のページの中のアイランドを測って見つけた（#878、#879）。 マークアップを HTML の文字列で書き、そこからアイランドを作る — docs/islands.ja.md「React や Vue のコンポーネントの中のアイランド」。" }
+    },
+    {
       "id": "history-cache-copy",
       "lint": [],
       "runtime": "loud", "harm": "broken",
