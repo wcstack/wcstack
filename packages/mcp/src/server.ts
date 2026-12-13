@@ -17,6 +17,7 @@ import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
 import type { ConsoleMessage } from "./consoleTap.js";
 import { SHOWN_VALUE_CHARS, type FireInit } from "./host.js";
 import type { RequestAnswer } from "./network.js";
+import type { Report } from "./pagePort.js";
 import type { Asked, OpenInit, Pages } from "./threads.js";
 import { VERSION } from "./version.js";
 import type { DialogAnswer, StoredChange } from "./window.js";
@@ -87,6 +88,9 @@ const INSTRUCTIONS = [
   "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those. Of the page's scripts, the state's, a route guard's and the classic ones of the <head> run; page_open lists the others (\"scriptsNotRun\").",
 ].join(" ");
 
+/** What `page_open` says of a page that asked for another address as it was loaded. */
+const LEFT = 'The page asked for this other address as it was loaded, so a browser would show that one and not what follows here: call page_open with it as "url".';
+
 type Payload = Record<string, unknown>;
 
 const PATH = {
@@ -115,9 +119,9 @@ export function createMcpServer(pages: Pages): McpServer {
   );
 
   /** An answer: what the page gave, as `shape` puts it, and what happened on the page meanwhile. */
-  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T) => Payload) => {
+  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T, report: Report) => Payload) => {
     const { value, error, report } = await asked;
-    let payload: Payload = error === undefined ? shape(value as T) : { error };
+    let payload: Payload = error === undefined ? shape(value as T, report) : { error };
     let failed = error !== undefined;
     const size = JSON.stringify(payload).length;
     if (!failed && size > MAX_RESULT_CHARS) {
@@ -153,7 +157,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that did not run here: modules, deferred ones, those in the body — those in the <head> do), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). With \"leaves\", the page asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that did not run here: modules, deferred ones, those in the body — those in the <head> do), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {
@@ -165,7 +169,8 @@ export function createMcpServer(pages: Pages): McpServer {
         required: ["file"],
       }),
     },
-    ({ file, ...init }) => answer(pages.open(file, init), (opened) => ({ ...opened })),
+    // (said first: an agent that reads the state of a page no browser would show takes it for the one it asked for)
+    ({ file, ...init }) => answer(pages.open(file, init), (opened, { leaves }) => (leaves === undefined ? { ...opened } : { leaves, note: LEFT, ...opened })),
   );
 
   mcp.registerTool(
