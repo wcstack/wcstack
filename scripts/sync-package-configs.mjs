@@ -23,6 +23,7 @@ const repoRoot = resolve(__dirname, "..");
 const DEVIATIONS = {
   "rollup.config.js": {
     lint: "thin CLI distribution wrapper with no src/ of its own; copies the vscode-wcs cli.cjs bundle (scripts/build.mjs), no rollup build",
+    mcp: "node MCP server (wcs-mcp bin), no src/auto bootstrap; an extra bin entry, and the wcstack packages, happy-dom, the MCP SDK and node built-ins external",
     notification: "extra Service Worker bundle entry (src/sw.ts) alongside the standard three outputs",
     router: "imports @rollup/plugin-json (inlines package.json), package-specific build shape",
     server: "imports @rollup/plugin-json, package-specific build shape",
