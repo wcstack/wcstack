@@ -58,7 +58,7 @@ describe("notLoaded", () => {
 
 describe("headOf", () => {
   it("<base href> と <title> を取り出す", () => {
-    expect(headOf(`<!DOCTYPE html><head><base href="/app/"><title>Shop &amp; more</title></head><body></body>`)).toEqual({ base: "/app/", title: "Shop &amp; more", imports: {}, htmlAttributes: "", bodyAttributes: "" });
+    expect(headOf(`<!DOCTYPE html><head><base href="/app/"><title>Shop &amp; more</title></head><body></body>`)).toEqual({ base: "/app/", title: "Shop &amp; more", metas: "", scripts: [], imports: {}, htmlAttributes: "", bodyAttributes: "" });
     expect(headOf(`<head><base target="_top" href='/a b/'></head><body>`).base).toBe("/a b/");
     expect(headOf(`<head><base href=/x/><TITLE lang="en">T</TITLE></head><body>`)).toMatchObject({ base: "/x/", title: "T" });
   });
@@ -68,6 +68,15 @@ describe("headOf", () => {
     expect(head).toMatchObject({ base: null, title: null, imports: {} });
     // body のない断片には、ページの title もない
     expect(headOf(`<svg><title>icon</title></svg>`).title).toBeNull();
+  });
+
+  it("<body> タグのない文書では、はじめに並ぶ <head> のものまでを取る", () => {
+    const text = `<!DOCTYPE html>\n<html lang="ja"><title>T</title><!-- <p> --><meta name="a" content="x > y"><script>if (1 > 0) "<p>";</script>\n<wcs-state></wcs-state><script>late()</script><title>no</title>`;
+    const { title, metas, scripts, htmlAttributes } = headOf(text);
+    expect({ title, metas, scripts, htmlAttributes }).toEqual({ title: "T", metas: `<meta name="a" content="x > y">`, scripts: [{ attributes: "", code: `if (1 > 0) "<p>";` }], htmlAttributes: ` lang="ja"` });
+    expect(bodyOf(text)).toBe(`<wcs-state></wcs-state><script>late()</script><title>no</title>`);
+    // 断片の <template> は本文のもの
+    expect(bodyOf(`<template data-wcs="for: rows"></template>`)).toBe(`<template data-wcs="for: rows"></template>`);
   });
 
   it("<html> と <body> の属性を、書かれたとおりに取り出す", () => {

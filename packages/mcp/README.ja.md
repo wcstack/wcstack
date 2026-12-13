@@ -13,7 +13,7 @@ agent → page_open   { "file": "index.html" }
       ← { "page": "index.html", "location": "/",
           "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
                      { "key": "increment", "kind": "method", "signature": "increment()" } ],
-          "undefinedElements": [], "missingScripts": [],
+          "undefinedElements": [], "scriptsNotRun": [], "missingScripts": [],
           "changed": [], "requests": [],
           "console": [ { "level": "error",
                          "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
@@ -66,7 +66,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 | ツール | 引数 | 答え |
 |---|---|---|
-| `page_open` | `file`, `url?`, `fresh?`, `stored?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
+| `page_open` | `file`, `url?`, `fresh?`, `stored?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, scriptsNotRun, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、動かなかったページのスクリプト、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
 | `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します。`{ location, back, forward }` — 移った先のアドレスと、それぞれの方向に残っている履歴の数 |
 | `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき）。データ・リストと、パス getter 以外の getter には、いまの値の `type` が付き、JSON で 200 文字以内なら `value` に値そのものも付きます。例外を投げる getter には `error` が付きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
@@ -80,7 +80,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 `state_call` と `dom_fire` は、同じメソッドに 2 通りの道で届きます。`state_call` は直接呼び、`dom_fire` はそのメソッドにバインドされたボタンをクリックするので、HTML の配線も確かめられます。自分の行を `*` のパスで読むメソッド（`this["items.*.name"]`）に行があるのは、その行の要素から呼ばれたときだけです。その要素をクリックしてください。
 
-`click` は利用者のクリックです。チェックボックスにチェックを入れ（そのあと `input` と `change` が起きます）、ラジオボタンを選び、送信ボタンならそのフォームを送信し、ラベルならその先のコントロールに届きます。無効（disabled）のコントロールや、その中の要素へのクリックは、エラーで断ります。それ以外のイベントはハンドラを動かすだけです — 文字の入力は `value` つきの `input`、フォームに直接起こした `submit` はボタンなしでフォームのハンドラを動かします。`defaultPrevented` は、ハンドラが起こしたイベントをキャンセルしたかどうかです。
+`click` は利用者のクリックです。チェックボックスにチェックを入れ（そのあと `input` と `change` が起きます）、ラジオボタンを選び、リンクをたどり、送信ボタンならそのフォームを送信し、ラベルならその先のコントロールに届きます。無効（disabled）のコントロールや、その中の要素へのクリックは、エラーで断ります。それ以外のイベントはハンドラを動かすだけです — 文字の入力は `value` つきの `input`、フォームに直接起こした `submit` はボタンなしでフォームのハンドラを動かします。`defaultPrevented` は、ハンドラが起こしたイベントをキャンセルしたかどうかです。
 
 送信ボタンの click は、それが起こした送信についても答えます。click 自身の `defaultPrevented` では、それは分かりません。
 
@@ -143,14 +143,14 @@ agent → page_open { "file": "index.html", "url": "/account", "fresh": true }  
       ← { "page": "index.html", "location": "/login?next=%2Faccount", … }            // ルートのガードが送った先
 
 agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
-      ← { "defaultPrevented": true, "changed": [ { "path": "routeName", "value": "home" }, … ], …, "location": "/" }
+      ← { "defaultPrevented": false, "changed": [ { "path": "routeName", "value": "home" }, … ], …, "location": "/" }
 
 agent → page_go   { "steps": -1 }
       ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, … }
 ```
 
 - `url` を省略すると、`<base href>` のあるページはそこで、ないページは `--root` からのファイルのパスで開きます（`shop/index.html` なら `/shop/`）。`<base href>` はページ自身のディレクトリともみなします。`/` で配信する前提で書かれたアプリが `shop/` にあれば、その `/state.js` は `shop/` の中から見つかります。そこにないファイルは `--root` の下を探します。
-- アドレスが前と変わったとき、答えに `location` が付きます。何かが別のページを求めたとき — リンク、どのハンドラもキャンセルしなかったフォーム、`location.href = …` — は `leaves` が付きます。`#prevent` を忘れた、`action` のないフォームのように、自分自身をもう一度求めたときも同じです。ブラウザならそれを読み込みますが、ここではページもアドレスもそのままで、別のページは `page_open` で開きます。
+- アドレスが前と変わったとき、答えに `location` が付きます。ルーターがリンクやフォームを引き受けた、ページのコードが動かした、フラグメントへ移った、などです。何かが別のページを求め、だれも引き受けなかったとき — リンク、どのハンドラもキャンセルしなかったフォーム、`location.href = …` — は `leaves` が付きます。`#prevent` を忘れた、`action` のないフォームのように、自分自身をもう一度求めたときも同じです。ブラウザならそれを読み込みますが、ここではページもアドレスもそのままで、別のページは `page_open` で開きます。
 - `localStorage`、`sessionStorage`、cookie の中身は、再読み込みと同じく、次の `page_open` にも残ります。`fresh: true` は先に空にします。`stored` は、いまある中身に加えて `localStorage` に値を入れます。`{ "shop.session": { "token": "t" } }` なら、前にログインした会員としてページを開きます（文字列はそのまま、それ以外は JSON で保存します）。
 - `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
 - `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
@@ -180,11 +180,13 @@ agent → page_go   { "steps": -1 }
 ## 動くもの、動かないもの
 
 - **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのカスタム要素 — `<wcs-ws>`、ページ独自のもの — は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
-- **ページのスクリプトは動きません** — `<head>` の CDN ワンライナーも、マークアップの横に書いたインラインの `<script>` も。そのため上のパッケージは、ページが読み込んでいてもいなくても動きます。ページが要素を使っているのにパッケージの名前がどこにもないものは、ブラウザでは何もしないので、`missingScripts` に列挙します（`@wcstack/state` の名前もないページ、つまりバンドラのページは判断しません）。state 自身のスクリプトは動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
+- **ページのスクリプトのうち、動くのは `<head>` のもの** — ブラウザが本文より先に動かす、インラインのものと、ルートの下の `src` です。言語、`<base>`、テーマを決めたり、別のアドレスへ移ろうとしたりします。移ろうとしたときは `page_open` の答えの `leaves` がその先を示すので、それを `url` に渡して開いてください。`document.readyState`、`DOMContentLoaded`、`load` は、ブラウザと同じ順に来ます。state 自身のスクリプトも動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
+- **ほかのスクリプトは動きません**: モジュール（`type="module"`）、`defer` や `async` のもの、本文の中のもの、よそのサイトのもの。`page_open` がそれらを `scriptsNotRun` として、`src` かコードの書き出しで列挙します。それらがするはずのことは、ここでは起きていません。
+- **`@wcstack` のパッケージを読み込むだけのスクリプトは、列挙しません**。なくても困らないからです。ここで動くパッケージは、ページが読み込んでいてもいなくても動きます。ページが要素を使っているのにパッケージの名前がどこにもないものは、ブラウザでは何もしないので、`missingScripts` に列挙します（`@wcstack/state` の名前もないページ、つまりバンドラのページは判断しません）。
 - **モジュールはブラウザと同じ規則で見つけます**: `"./lib.js"` はそのファイルの隣、`"/lib.js"` とサイト自身の URL はページのルートの下、名前はページの import map から。CDN の `@wcstack/…` は、URL のバージョンにかかわらず、手元のパッケージを使います。それ以外のネットワーク上のモジュールは失敗し、エラーがその URL を示します。インラインの state やガードは、ブラウザと同じく、相対パスのモジュールを `import` できません。横にある `package.json` が何と言っていても、`.js` はすべて ES モジュールです。これには Node 22.15 以降が必要です。それより古い Node で見つかるのは、別ファイルの state からの相対パスだけです。
-- **編集したらページを開き直してください。** `page_open` のたびに、ページは専用のスレッドで、新しい window と読み直したモジュールから始まります。前のページは、動かしたままのものも含めてすべてなくなります。残るのは、ブラウザと同じく、サイトが保存したものだけです（そのページが最後の答えの後にしたことは、もう伝えません）。
-- **戻ってこないページは閉じます。** 無限ループに入ったコードは、数秒待ってからスレッドごと止めます。答えは、ページが出力したものと一緒にそう伝え、次の `page_open` は動きます。
-- **Navigation API はありません。** そのためルーターは、それがないブラウザと同じように動きます。`<wcs-link>`、`navigateUrl`、戻る・進むはページの中で移りますが、ふつうの `<a href="/items/3">` はページの読み込み（`leaves`）になります。Navigation API のあるブラウザでは、ルーターが引き受けます。
+- **編集したらページを開き直してください。** `page_open` のたびに、ページは専用のスレッドで、新しい window と読み直したモジュールから始まります。前のページは、動かしたままのものも含めてすべてなくなります。残るのは、ブラウザと同じく、サイトが保存したものだけです（そのページが最後の答えの後にしたことは、もう伝えません。戻ってこなかった呼び出しの中で保存したものは、失われます）。
+- **戻ってこないページは閉じます。** 無限ループに入ったコードは、数秒待ってからスレッドごと止めます。答えは、ページが出力したもの（最初の 10 行と最後の 40 行）と一緒にそう伝え、次の `page_open` は動きます。
+- **ページの移動は、Navigation API のあるブラウザと同じです。** ふつうの `<a href="/items/3">`、`GET` のフォーム、`history.pushState()`、戻るは、どれも `navigate` を発火し、ルーターは自分のものを引き受けます。イベントの順は Chromium で記録したものです（Firefox のほうが標準どおりの所は Firefox のもの）。`intercept({ precommitHandler })` は行わず、`console` でそう伝えます。`beforeunload` は発火しません。`download` の付いたリンクは何も保存せず、保存するはずだったものを `console` で伝えます。
 - **window は 1 つです。** `window.open()` や、`target="_blank"` のリンクやフォームは何も開かず、`console` でそう伝えます。
 - **Shadow root はスナップショットに含まれません**。属性に反映されないプロパティのうち、含まれるのはフォームのコントロールの `value`、`checked`、`selected` だけです（`indeterminate` などは含まれません）。それ以外は state を読んでください。
 - **happy-dom はブラウザではありません。** レイアウト、実際のイベントのタイミング、後からの `customElements.define` は再現されません — [`@wcstack/testing`](../testing/README.ja.md) が挙げている死角と同じです。それらに依存する部分には、実ブラウザのテストを残してください。

@@ -101,7 +101,12 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
         came = { error: textOf(error) };
       }
       host.answerDialogs("accept");
-      port.postMessage({ kind: "answer", id, ...came, ...(call === "tree" ? {} : { report: reportNow() }) });
+      try {
+        port.postMessage({ kind: "answer", id, ...came, ...(call === "tree" ? {} : { report: reportNow() }) });
+      } catch (error) {
+        // (without an answer the page would be taken for one that hangs)
+        port.postMessage({ kind: "answer", id, error: `The answer cannot be sent: ${textOf(error)}` });
+      }
     })();
   });
   // (a page may write many times in a turn: one word for them)

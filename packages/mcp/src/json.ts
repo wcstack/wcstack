@@ -9,8 +9,8 @@ const MAX_DEPTH = 32;
 
 /** What was thrown, as text. Anything can be: an `Error`, a string, `null`, an object without a prototype. */
 export function textOf(thrown: unknown): string {
-  if (thrown instanceof Error) return thrown.message;
   try {
+    if (thrown instanceof Error) return String(thrown.message);
     return typeof thrown === "object" && thrown !== null ? JSON.stringify(toJsonable(thrown)) : String(thrown);
   } catch {
     return "something that cannot be shown";

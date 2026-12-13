@@ -22,12 +22,16 @@ afterAll(async () => {
 const PACKAGES = ["state", "router", "fetch", "storage"].map((name) => `<script type="module" src="https://esm.run/@wcstack/${name}/auto"></script>`).join("");
 
 const SHOP = `<!DOCTYPE html><html><head><base href="/"><title>Shop</title>${PACKAGES}</head><body>
-<nav><wcs-link to="/">Home</wcs-link> <wcs-link to="/items/2">Second</wcs-link> <a id="plain" href="/items/3">plain</a></nav>
+<nav><wcs-link to="/">Home</wcs-link> <wcs-link to="/items/2">Second</wcs-link> <a id="plain" href="/items/3"><b>plain</b></a>
+<a id="away" href="https://example.com/">away</a> <a id="file" href="/items.csv" download="my.csv">csv</a></nav>
+<form id="search" action="/"><input name="q" value="tea"><button></button></form>
 <wcs-state><script type="module">export default {
   routeName: "", params: {}, navigateUrl: null, dirty: null, token: null,
   item: { value: null, loading: false },
   get "item.url"() { return this.routeName === "item" ? "/api/items/" + this["params.id"] : null; },
   open() { this.navigateUrl = "/items/7"; },
+  push() { history.pushState(null, "", "/items/4"); },
+  reload() { location.reload(); },
   edit() { this.dirty = "Discard your changes?"; },
   login() { this.token = "t1"; },
 };</script></wcs-state>
@@ -62,7 +66,7 @@ describe("<wcs-router>", () => {
   });
 
   it("<wcs-link> のクリックで画面が替わり、戻る・進むも効く", async () => {
-    expect(await host.fire(`a[href="/items/2"]`, "click")).toEqual({ defaultPrevented: true });
+    expect(await host.fire(`a[href="/items/2"]`, "click")).toEqual({ defaultPrevented: false });
     expect(host.takeWhereabouts()).toEqual({ location: "/items/2" });
     expect(heading()).toContain("Item");
     expect(host.snapshot("title")).toBe("<title>Item</title>");
@@ -96,14 +100,34 @@ describe("<wcs-router>", () => {
     expect(heading()).toContain("Nothing here");
   });
 
-  it("ふつうの <a> は別のページを求める(Navigation API がないため)", async () => {
+  it("ふつうの <a> も、ページのコードの pushState も、GET のフォームもルーターが受ける(Navigation API)。ほかは別のページを求める", async () => {
     await open();
     await host.fire("#plain", "click");
-    expect(host.takeWhereabouts()).toEqual({ leaves: "/items/3" });
+    expect(host.takeWhereabouts()).toEqual({ location: "/items/3" });
+    expect(heading()).toContain("Item");
+    await host.go(-1);
+    expect(host.takeWhereabouts()).toEqual({ location: "/" });
+    expect(heading()).toContain("Home");
+    await host.call("push");
+    expect(host.takeWhereabouts()).toEqual({ location: "/items/4" });
+    expect(heading()).toContain("Item");
+    await host.fire("#search button", "click");
+    expect(host.takeWhereabouts()).toEqual({ location: "/?q=tea" });
+    expect(heading()).toContain("Home");
+    // ルーターが受けないもの: よそのサイト、読み込み直し、download
+    await host.fire("#away", "click");
+    expect(host.takeWhereabouts()).toEqual({ leaves: "https://example.com/" });
+    await host.call("reload");
+    expect(host.takeWhereabouts()).toEqual({ leaves: "/?q=tea" });
+    host.takeConsole();
+    await host.fire("#file", "click");
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(host.takeConsole()).toEqual([{ level: "info", text: `a download of "http://localhost/items.csv" as "my.csv" → nothing: this server saves no file` }]);
     expect(heading()).toContain("Home");
   });
 
   it("leaveConfirm の確認に、dialog で答えられる", async () => {
+    await open();
     await host.call("edit");
     await host.fire(`a[href="/items/2"]`, "click", { dialog: "dismiss" });
     expect(host.takeWhereabouts()).toEqual({});

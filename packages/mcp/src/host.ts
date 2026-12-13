@@ -19,14 +19,16 @@
  * One host at a time in a thread, since the window's globals and the console are the thread's own, and
  * one page for a host: in a server each page has a thread (src/threads.ts), which ends with it.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fire as dispatch, installDom, mount, settle, type BootstrapFunction, type StateHandle } from "@wcstack/testing";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { isList, textOf, toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
-import { bodyOf, notLoaded } from "./page.js";
-import { ORIGIN, siteIn, type Served } from "./site.js";
+import { bodyOf, notLoaded, scriptKind, scriptName, type Script } from "./page.js";
+import { isFile, ORIGIN, siteIn, type Served } from "./site.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
 
 /** What a top-level key of the state is. */
@@ -75,6 +77,11 @@ export interface OpenedPage {
    * (`"@wcstack/debounce"`): in a browser those elements would stay undefined.
    */
   readonly missingScripts: readonly string[];
+  /**
+   * Scripts of the page that did not run, by their `src` or how their code begins: the host runs those
+   * of the `<head>` that a browser runs before the body, and no module, no deferred one, none of the body.
+   */
+  readonly scriptsNotRun: readonly string[];
 }
 
 /** How a page is opened. */
@@ -351,6 +358,9 @@ const VALIDITY = [
   "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError",
 ] as const;
 
+/** How many times over a page that goes somewhere as it arrives is waited for. */
+const MOVES = 10;
+
 const HOOK = "__WCSTACK_DEVTOOLS_HOOK__";
 
 /** A binding the DevTools ledger reported: the property of a node it sets, the state path, and the rows of that path's `*`. */
@@ -406,12 +416,6 @@ function shortValue(value: unknown): { value?: unknown } {
 function resultOf(value: unknown): { result: unknown } | { type: string } {
   const shown = shortValue(value);
   return "value" in shown ? { result: shown.value } : { type: typeOf(value) };
-}
-
-/** Lets the page follow, and what it fetched from a file be read and parsed, which takes a turn more. */
-async function calm(): Promise<void> {
-  await settle();
-  await settle();
 }
 
 /** A change at a path, with the value there now (`readNow`) as `describe()` shows one. */
@@ -690,6 +694,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     network = holdRequests({ origin: ORIGIN, fileOf });
     // before any page: what the packages set up as they register is done when it comes
     for (const bootstrap of BOOTSTRAPS) await bootstrap();
+    // (the window's own `load`, of the empty page it started with, is not the page's)
+    for (let i = 0; i < 100 && document.readyState !== "complete"; i++) await settle();
   } catch (error) {
     modules.stop();
     tap.restore();
@@ -771,6 +777,13 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     });
   };
 
+  /** Lets the page follow, go where it asked to, and read what it fetched from a file, which takes a turn more. */
+  const calm = async (): Promise<void> => {
+    await settle();
+    for (let i = 0; i < MOVES && await browser.arrived(); i++) await settle();
+    await settle();
+  };
+
   const checkOpen = (): void => {
     if (closed) throw new Error("The page host is closed.");
     if (page === null) throw new Error(`No page is open. Open one first: page_open { "file": "index.html" }.`);
@@ -826,6 +839,34 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     return out;
   };
 
+  /**
+   * Runs the head's scripts, as a browser does before it reads the body: they choose the language, the
+   * `<base>`, the theme, or another address. Says which it did not run.
+   */
+  const runHead = (scripts: readonly Script[], file: string): string[] => {
+    const left: string[] = [];
+    for (const { attributes, code } of scripts) {
+      const element = document.createElement("script");
+      copyAttributes(element, attributes);
+      const kind = scriptKind(element, code);
+      if (kind === "none") continue;
+      const src = element.getAttribute("src");
+      const url = src !== null && URL.canParse(src, document.baseURI) ? new URL(src, document.baseURI) : null;
+      const from = src === null ? file : url?.origin === ORIGIN ? fileOf(url) : null;
+      if (kind === "other" || from === null || !isFile(from)) {
+        left.push(scriptName(element, code));
+        continue;
+      }
+      try {
+        browser.run(src === null ? code : readFileSync(from, "utf8"), element, modules.scriptUrl(from));
+      } catch (error) {
+        // (the page goes on, as in a browser)
+        tap.push("error", `Uncaught exception in the page's <script${src === null ? "" : ` src="${src}"`}>: ${messageOf(error)}`);
+      }
+    }
+    return left;
+  };
+
   return {
     root: site.root,
     get page() {
@@ -844,7 +885,11 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         network.countFrom(lastRequest);
         if (head.base !== null) document.head.appendChild(document.createElement("base")).setAttribute("href", head.base);
         if (head.title !== null) document.head.appendChild(document.createElement("title")).innerHTML = head.title;
+        document.head.insertAdjacentHTML("beforeend", head.metas);
         copyAttributes(document.documentElement, head.htmlAttributes);
+        browser.reached("loading");
+        const notRun = runHead(head.scripts, resolve(site.root, name));
+        browser.reached("interactive");
         copyAttributes(document.body, head.bodyAttributes);
         // `@wcstack/state` took the page's language as it was loaded, before there was a page
         (await import("@wcstack/state")).bootstrapState({ locale: document.documentElement.lang || "en" });
@@ -855,6 +900,11 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         if (await network.wait(connect, { ready: onlyWaits, limit: timeout }) === "late") {
           throw new Error(`"${name}" did not become ready within ${timeout} ms: an element on it never finished connecting (a <wcs-state> still loading its state, …).`);
         }
+        for (const script of document.body.querySelectorAll("script")) {
+          const code = script.textContent ?? "";
+          if (script.closest("wcs-state, wcs-guard-handler") === null && scriptKind(script, code) !== "none") notRun.push(scriptName(script, code));
+        }
+        browser.reached("complete");
         // an element whose input a binding sets acts on it a turn later: a <wcs-fetch> asks for its url
         await calm();
         page = name;
@@ -872,6 +922,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           location: toldLocation,
           state: handle === null ? null : keysOf(handle, true),
           undefinedElements: unknownTags,
+          scriptsNotRun: notRun,
           missingScripts: notLoaded(visit.text, Object.keys(IO).filter((name) => IO[name].tags.some((tag) => tags.has(tag)))),
         };
       });
@@ -982,14 +1033,14 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           const { MouseEvent } = window as unknown as { MouseEvent: new (type: string, init: EventInit) => Event };
           const event = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
           try {
-            target.dispatchEvent(event);
+            browser.asUser(() => target.dispatchEvent(event));
           } finally {
             document.removeEventListener("submit", heard, true);
             document.removeEventListener("invalid", heard, true);
           }
           ({ defaultPrevented } = event);
         } else {
-          defaultPrevented = !dispatch(target, type, { cancelable: true, ...(init.detail === undefined ? {} : { detail: init.detail }) });
+          defaultPrevented = !browser.asUser(() => dispatch(target, type, { cancelable: true, ...(init.detail === undefined ? {} : { detail: init.detail }) }));
         }
         await calm();
         if (init.dialog !== undefined) browser.answerDialogs("accept");
@@ -1004,7 +1055,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     go(steps) {
       return inTurn(async () => {
         checkOpen();
-        browser.go(steps);
+        await browser.go(steps);
         await calm();
         return { location: browser.address(), ...browser.entries() };
       });

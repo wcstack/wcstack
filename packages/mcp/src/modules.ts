@@ -59,6 +59,8 @@ export interface PageModules {
   use(page: Page): void;
   /** Where the module a `<wcs-state src>` names is — as a URL of its own each time: no two elements share a state object. */
   stateFile(url: URL): URL | null;
+  /** The URL a script of the page in this file goes by, so that what it imports is the page's. */
+  scriptUrl(file: string): string;
   /** Takes the hook out. */
   stop(): void;
 }
@@ -199,6 +201,7 @@ export function followPageModules({ origin, fileOf, onNote }: PageModulesOptions
       page = next;
     },
     stateFile,
+    scriptUrl: (file) => marked(pathToFileURL(file).href, mark),
     stop() {
       handle?.deregister();
       delete registry[STATE_MODULE_RESOLVER];
