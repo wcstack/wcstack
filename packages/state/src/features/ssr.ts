@@ -11,7 +11,7 @@ export const ssr: Feature = {
   name: "ssr",
   hooks,
   install(): void {
-    hooks.ssrMark = ssrMark;
+    hooks.ssrMark = chain(hooks.ssrMark, ssrMark);
     hooks.adoptScope = adoptScope;
     // the snapshot first, before what is installed (in any order) runs at "mounting": a volume
     // grafting there adopts it, and its $connectedCallback writes over it (3.x D14)

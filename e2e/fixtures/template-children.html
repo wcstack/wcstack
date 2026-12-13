@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>fixture: a template whose markup is not in its .content ([wcs/template-children])</title>
+  <!-- #878. The HTML parser and innerHTML put a <template>'s markup in its .content; createElement + appendChild put
+       it on the element itself, and React's JSX and Vue's templates build theirs that way. A for: / if: over such a
+       template drew nothing, without a word. A real browser is needed: happy-dom puts appended children in .content.
+
+       #parsed is written in the page, #built and #branch are built before the state binds the page, and the two
+       buttons build one later and hand it over to the binder: by appendChild, and as an HTML string. -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+</head>
+<body>
+  <wcs-state json='{"items":["a","b"],"open":true,"later":["c"]}'></wcs-state>
+
+  <ul id="parsed"><template data-wcs="for: items"><li data-wcs="textContent: ."></li></template></ul>
+  <ul id="built"></ul>
+  <div id="branch"></div>
+  <div id="slot"></div>
+  <button id="append">appendChild</button>
+  <button id="string">innerHTML</button>
+
+  <script>
+    const build = (binding, tag, text) => {
+      const t = document.createElement("template");
+      t.setAttribute("data-wcs", binding);
+      const child = document.createElement(tag);
+      child.setAttribute("data-wcs", text);
+      t.appendChild(child);
+      return t;
+    };
+    document.getElementById("built").append(build("for: items", "li", "textContent: ."));
+    document.getElementById("branch").append(build("if: open", "p", "textContent: items.0"));
+
+    const hand = (fill) => {
+      const ul = document.createElement("ul");
+      fill(ul);
+      document.getElementById("slot").replaceChildren(ul);
+      globalThis[Symbol.for("wcstack.binder")].bind(ul);
+    };
+    document.getElementById("append").onclick = () => hand((ul) => ul.append(build("for: later", "li", "textContent: .")));
+    document.getElementById("string").onclick = () => hand((ul) => {
+      ul.innerHTML = `<template data-wcs="for: later"><li data-wcs="textContent: ."></li></template>`;
+    });
+  </script>
+</body>
+</html>

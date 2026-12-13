@@ -13,7 +13,7 @@ import { raiseError } from "../parser/raiseError";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 import { config } from "../config";
 import type { WcsState } from "../element";
-import { Binding, K_CUSTOM, K_PROP, type RowPlan } from "../dom/view";
+import { Binding, K_CUSTOM, K_PROP, type RowPlan, type Spec } from "../dom/view";
 import { walked } from "../dom/plan";
 import type { StateList } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
@@ -1035,6 +1035,29 @@ function renderedCopy(engine: Engine, phase: string): void {
   }
 }
 
+/** The bindings of the templates already told about: a component drawn again builds the same template again. */
+const toldTemplates = new Set<string>();
+
+/**
+ * A `for:` / `if:` template whose markup is on the element itself, not in its `.content`: an empty template is
+ * a plan as any other, so it draws rows and branches of nothing, and nothing fails (#878). The HTML parser and
+ * `innerHTML` fill `.content`; `createElement` and `appendChild` do not, and that is how React's JSX and Vue's
+ * templates build a `<template>`. Heard where the page walker puts a template's anchor in its place (the
+ * `ssrMark` slot): the first walk, and what is handed over later. Not seen: a template inside another one's
+ * content. Told, not mended: wcstack takes the template out of the page, and React, which still holds it, fails
+ * when it removes it. (happy-dom puts appended children in `.content`: a unit test there draws the rows.)
+ */
+function templateChildren(_engine: Engine, _anchor: Node, source: Element | string | Spec[]): void {
+  const t = source as HTMLTemplateElement;
+  // (a mustache's expression, an element's specs and an SVG <template> have no `content`)
+  if (t.content?.childNodes.length !== 0 || ![...t.childNodes].some((n) => n.nodeType === 1 || (n.nodeType === 3 && (n as Text).data.trim() !== ""))) return;
+  const attr = config.bindAttributeName;
+  const text = t.getAttribute(attr)!;
+  if (toldTemplates.has(text)) return;
+  toldTemplates.add(text);
+  console.warn(`[@wcstack/state] [wcs/template-children] <template ${attr}="${text.length > 60 ? `${text.slice(0, 57)}...` : text}"> draws nothing: its markup is on the element itself, not in its .content. createElement and appendChild put it there, which is how React's JSX and Vue's templates build a <template>; the HTML parser and innerHTML fill .content. Write this markup as an HTML string, set it with innerHTML, and hand the new nodes over. ${ISLANDS_GUIDE}`);
+}
+
 /**
  * How long an element with bindings may be in a bound root without being bound: whoever inserts markup hands
  * it over right after (the router at once, htmx on htmx:load). Also the least time between two looks — and an
@@ -1402,6 +1425,7 @@ export const diagnostics: Feature = {
     };
     hooks.handlerThrew = handlerThrew;
     hooks.element = chain(chain(chain(chain(chain(chain(hooks.element, secondRoot), bodyBinding), renderedCopy), eventBeforeBinding), lookLater), watchUnbound);
+    hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
     hooks.written = chain(chain(chain(hooks.written, written), elementWrote), setterWrote);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);
