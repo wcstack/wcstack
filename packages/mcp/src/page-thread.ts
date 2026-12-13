@@ -2,6 +2,7 @@
 import { inspect } from "node:util";
 import { parentPort, workerData, type MessagePort } from "node:worker_threads";
 import type { PageHostOptions } from "./host.js";
+import { textOf } from "./json.js";
 import { servePage, type Told } from "./pagePort.js";
 
 const port = parentPort as MessagePort;
@@ -17,14 +18,10 @@ const LINE_CHARS = 10_000;
 let printed = 0;
 const print = (text: string): void => {
   for (const line of text.replace(/\n$/, "").split("\n")) {
-    if (printed++ === 0) {
-      setImmediate(() => {
-        const left = printed - LINES_A_TURN;
-        printed = 0;
-        if (left > 0) tell({ kind: "printed", line: `… ${left} more lines were left out` });
-      });
-    }
+    if (printed++ === 0) setImmediate(() => { printed = 0; });
     if (printed <= LINES_A_TURN) tell({ kind: "printed", line: line.slice(0, LINE_CHARS) });
+    // (said at once: a loop that never ends comes to no later turn)
+    else if (printed === LINES_A_TURN + 1) tell({ kind: "printed", line: `… and more: no more than ${LINES_A_TURN} lines of one turn are shown` });
   }
 };
 const write = (chunk: string | Uint8Array, ...rest: unknown[]): boolean => {
@@ -39,9 +36,19 @@ process.stderr.write = write;
 // Page code that fails outside a call — in a timer, in a promise nobody awaits — must not end the
 // page: in a browser it does not, and the agent reads of it with the next answer.
 let report = (text: string): void => { print(text); };
-const shown = (thrown: unknown): string => (thrown instanceof Error ? (thrown.stack ?? thrown.message) : inspect(thrown));
+const shown = (thrown: unknown): string => {
+  try {
+    return thrown instanceof Error ? String(thrown.stack ?? thrown.message) : inspect(thrown);
+  } catch {
+    return textOf(thrown);
+  }
+};
 process.on("unhandledRejection", (reason) => report(`Unhandled rejection in the page: ${shown(reason)}`));
 process.on("uncaughtException", (thrown) => report(`Uncaught exception in the page: ${shown(thrown)}`));
+
+// What Node says of itself (a feature is experimental, …) is for who runs the server, not the page's.
+process.removeAllListeners("warning");
+process.on("warning", ({ name, message }) => { print(`(node) ${name}: ${message}`); });
 
 try {
   const host = await servePage(port, workerData as PageHostOptions);

@@ -79,8 +79,12 @@ const GRACE_MS = 5000;
 /** The longest a timer of Node's can wait; past it, it does not wait at all. */
 const LONGEST_MS = 2 ** 31 - 1;
 
-/** How many of the lines a page printed are kept for the case that it never answers again. */
-const LAST_LINES = 50;
+/**
+ * How many of the lines a page printed are kept for the case that it never answers again: the first ones,
+ * which may say why, and the last.
+ */
+const FIRST_LINES = 10;
+const LAST_LINES = 40;
 
 const NOTHING: Report = { changes: [], requests: [], console: [], returned: [], stored: [] };
 const EMPTY: Contents = { local: {}, session: {}, cookies: [] };
@@ -111,7 +115,7 @@ interface PageThread {
 function messagesOf(lines: readonly string[]): ConsoleMessage[] {
   const out: { level: ConsoleLevel; text: string }[] = [];
   for (const line of lines) {
-    const [, level, text] = /^\[(log|info|debug|warn|error)\] (.*)$/.exec(line) ?? [];
+    const [, level, text] = /^\[(log|info|debug|warn|error)\] (.*)$/s.exec(line) ?? [];
     const last = out.at(-1);
     if (level !== undefined) out.push({ level: level as ConsoleLevel, text });
     else if (last !== undefined) last.text += `\n${line}`;
@@ -126,14 +130,16 @@ function startThread(module: URL, options: { root: string; timeout: number }, st
   const waiting = new Map<number, (reply: Reply) => void>();
   let lastId = 0;
   let gone: Gone | null = null;
-  /** What the page printed since its last answer. */
-  let lines: string[] = [];
+  /** What the page printed since its last answer, and how many lines between the first and the last are not kept. */
+  let first: string[] = [];
+  let last: string[] = [];
+  let between = 0;
   let isReady = (): void => undefined;
   const ready = new Promise<void>((done) => { isReady = done; });
 
   const lose = (why: string): void => {
     if (gone !== null) return;
-    gone = { kind: "gone", why, printed: messagesOf(lines) };
+    gone = { kind: "gone", why, printed: messagesOf([...first, ...(between === 0 ? [] : [`[warn] … ${between} lines left out here …`]), ...last]) };
     isReady();
     for (const answer of waiting.values()) answer(gone);
     waiting.clear();
@@ -189,14 +195,22 @@ function startThread(module: URL, options: { root: string; timeout: number }, st
         void worker.terminate();
         break;
       case "printed":
-        lines = [...lines.slice(1 - LAST_LINES), told.line];
+        if (first.length < FIRST_LINES) first.push(told.line);
+        else if (last.push(told.line) > LAST_LINES) {
+          last.shift();
+          between++;
+        }
         stderr(told.line);
         break;
       case "changed":
         self.onChanged();
         break;
       case "answer":
-        if (told.report !== undefined) lines = [];
+        if (told.report !== undefined) {
+          first = [];
+          last = [];
+          between = 0;
+        }
         waiting.get(told.id)?.(told);
     }
   });
@@ -341,6 +355,8 @@ export function createPages(options: PagesOptions = {}): Pages {
           open = null;
           await end(before.thread);
         }
+        // (while the page before was asked: no thread may be started any more)
+        if (closed) return { error: refusal() as string, report: take() };
         // what it did since its last answer is not told: in the answer about this page it would be this page's
         left = NOTHING;
         lost = null;

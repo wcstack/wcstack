@@ -17,6 +17,7 @@ import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
 import type { ConsoleMessage } from "./consoleTap.js";
 import { SHOWN_VALUE_CHARS, type FireInit } from "./host.js";
 import type { RequestAnswer } from "./network.js";
+import type { Report } from "./pagePort.js";
 import type { Asked, OpenInit, Pages } from "./threads.js";
 import { VERSION } from "./version.js";
 import type { DialogAnswer, StoredChange } from "./window.js";
@@ -80,12 +81,15 @@ const INSTRUCTIONS = [
   'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" ("headers" and "body" are there when it has any) until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which neither the page nor a getter that reads it follows) — each with the "value" it has now when it is short, else its "type". A path written and put back since is listed too.',
-  'An answer has "location" when the page\'s address is not what it was (a router, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
+  'An answer has "location" when the page\'s address is not what it was (a router took a link over, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page and no router took it over, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
-  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those. Of the page's scripts, the state's and a route guard's run; the others do not.",
+  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those. Of the page's scripts, the state's, a route guard's and the classic ones of the <head> run; page_open lists the others (\"scriptsNotRun\").",
 ].join(" ");
+
+/** What `page_open` says of a page that asked for another address as it was loaded. */
+const LEFT = 'The page asked for this other address as it was loaded, so a browser would show that one and not what follows here: call page_open with it as "url".';
 
 type Payload = Record<string, unknown>;
 
@@ -115,9 +119,9 @@ export function createMcpServer(pages: Pages): McpServer {
   );
 
   /** An answer: what the page gave, as `shape` puts it, and what happened on the page meanwhile. */
-  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T) => Payload) => {
+  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T, report: Report) => Payload) => {
     const { value, error, report } = await asked;
-    let payload: Payload = error === undefined ? shape(value as T) : { error };
+    let payload: Payload = error === undefined ? shape(value as T, report) : { error };
     let failed = error !== undefined;
     const size = JSON.stringify(payload).length;
     if (!failed && size > MAX_RESULT_CHARS) {
@@ -153,7 +157,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that did not run here: modules, deferred ones, those in the body — those in the <head> do), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {
@@ -165,7 +169,8 @@ export function createMcpServer(pages: Pages): McpServer {
         required: ["file"],
       }),
     },
-    ({ file, ...init }) => answer(pages.open(file, init), (opened) => ({ ...opened })),
+    // (said first: an agent that reads the state of a page no browser would show takes it for the one it asked for)
+    ({ file, ...init }) => answer(pages.open(file, init), (opened, { leaves }) => (leaves === undefined ? { ...opened } : { leaves, note: LEFT, ...opened })),
   );
 
   mcp.registerTool(

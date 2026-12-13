@@ -872,9 +872,10 @@ describe("ページの外枠", () => {
     await host.open("dark.html");
     expect(document.documentElement.getAttribute("lang")).toBe("ja");
     expect(document.body.className).toBe("dark");
-    expect(document.body.hasAttribute("onload")).toBe(false);
-    // エンジンは、<body> の束縛が働かないことを言う
-    expect(JSON.stringify(host.takeConsole())).toContain("[wcs/body-binding]");
+    // エンジンは、<body> の束縛が働かないことを言う。onload の誤りも出る
+    const printed = JSON.stringify(host.takeConsole());
+    expect(printed).toContain("[wcs/body-binding]");
+    expect(printed).toContain("Uncaught exception in the page: boom is not defined");
   });
 
   it("残っている <template> の中のスクリプトも、body 全体のスナップショットには出ない", async () => {

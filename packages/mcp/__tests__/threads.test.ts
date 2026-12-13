@@ -3,11 +3,13 @@
  * (保存されたもの)が残ること、戻ってこないページで止まらないこと。
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { createPages, type Pages } from "../src/threads";
+// @ts-expect-error — plain JavaScript (fixtures/scripts/record.mjs)
+import { PAGES } from "./fixtures/scripts/pages.js";
 import { copySite, type Site } from "./site";
 import { builtThread, type BuiltThread } from "./thread";
 
@@ -220,19 +222,22 @@ describe("戻ってこないページ", () => {
   }, 20_000);
 
   it("出力しながら終わらないループでも、サーバーは続く。出力は一度に千行まで", async () => {
-    write("talks.html", `n: 0, talk() { for (;;) console.log("round", this.n); }, count(n) { for (let i = 0; i < n; i++) console.log("line " + i); return n; }`);
+    write("talks.html", `n: 0, talk() { console.error("the cause\\r\\nof it"); for (;;) console.log("round", this.n); }, count(n) { for (let i = 0; i < n; i++) console.log("line " + i); return n; }`);
     await pages.open("talks.html");
     stderr.length = 0;
     expect(await valueOf(pages.ask("call", "count", [5000]))).toEqual({ result: 5000 });
-    for (let i = 0; i < 100 && !stderr.some((line) => line.includes("left out")); i++) await delay(10);
+    for (let i = 0; i < 100 && !stderr.some((line) => line.includes("and more")); i++) await delay(10);
     expect(stderr.filter((line) => line.startsWith("[log] line"))).toHaveLength(1000);
-    expect(stderr).toContain("… 4000 more lines were left out");
+    expect(stderr.at(-1)).toBe("… and more: no more than 1000 lines of one turn are shown");
     stderr.length = 0;
     const started = Date.now();
     const { error, report } = await pages.ask("call", "talk");
     expect(error).toMatch(/endless loop/);
     expect(Date.now() - started).toBeLessThan(15_000);
-    expect(report.console).toHaveLength(50);
+    // 原因が出やすい最初と、最後。間を省いたことも言う
+    expect(report.console.slice(0, 2)).toEqual([{ level: "error", text: "the cause\r\nof it" }, { level: "log", text: "round 0" }]);
+    expect(report.console[9]).toMatchObject({ level: "warn", text: "… 951 lines left out here …" });
+    expect(report.console.at(-1)!.text).toMatch(/\n… and more: no more than 1000 lines/);
     expect(stderr.length).toBeLessThanOrEqual(1001);
     expect((await valueOf(pages.open("inline.html"))).page).toBe("inline.html");
   });
@@ -264,12 +269,37 @@ describe("戻ってこないページ", () => {
     expect(stderr).toContain("bytes");
   });
 
+  it("process という名前を自分のものにするページも、動き、出力も届く(Chromium の記録と同じ)", async () => {
+    const { head, body, after } = PAGES.process as { head: string; body: string; after(): unknown };
+    const recorded = JSON.parse(readFileSync(new URL("./fixtures/scripts/chromium.json", import.meta.url), "utf8")) as Record<string, { value: unknown }>;
+    writeFileSync(join(site.root, "process.html"), `<html><head>${head}</head><body><wcs-state><script type="module">export default { ${after.toString()} };</script></wcs-state>${body}</body></html>`);
+    await pages.open("process.html");
+    const { value, report } = await pages.ask("call", "after");
+    expect((value as { result: unknown }).result).toEqual(recorded.process.value);
+    expect(report.console).toEqual([{ level: "log", text: "clicked" }]);
+  });
+
   it("どんな値を投げても、どんな値が state にあっても、ページは続く", async () => {
-    write("odd.html", `box: null, fill() { this.box = { toJSON() { throw new Error("no"); } }; }, fail(how) { throw how === "bare" ? Object.create(null) : how; }, later(how) { setTimeout(() => { throw how; }, 0); }`);
+    write("odd.html", `box: null, fill() { this.box = { toJSON() { throw new Error("no"); } }; }, fail(how) { throw how === "bare" ? Object.create(null) : how; }, later(how) { setTimeout(() => { throw how; }, 0); },
+      odd(how) {
+        if (how === "revoked") { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; }
+        return Object.defineProperty(new Error(), "message", how === "symbol" ? { value: Symbol("s") } : { get() { throw new Error("no"); } });
+      },
+      strange(how) { throw this.odd(how); }, strangeLater(how) { const thrown = this.odd(how); setTimeout(() => { throw thrown; }, 0); }`);
     await pages.open("odd.html");
     expect((await pages.ask("call", "fill")).report.changes).toEqual([{ path: "box", value: "[error: no]" }]);
     expect((await pages.ask("call", "fail", ["bare"])).error).toBe("{}");
     expect((await pages.ask("call", "fail", [null])).error).toBe("null");
+    for (const [how, error] of [["symbol", "Symbol(s)"], ["getter", "something that cannot be shown"], ["revoked", "something that cannot be shown"]]) {
+      const started = Date.now();
+      expect((await pages.ask("call", "strange", [how])).error).toBe(error);
+      const later = await pages.ask("call", "strangeLater", [how]);
+      expect(later.error).toBeUndefined();
+      await delay(20);
+      const said = [...later.report.console, ...(await pages.ask("wait")).report.console];
+      expect(said.map(({ text }) => text)).toEqual([expect.stringMatching(/^Uncaught exception in the page: /)]);
+      expect(Date.now() - started).toBeLessThan(3000);
+    }
     const printed: string[] = [];
     for (const how of [null, "quota reached", { code: 4 }]) {
       const { report } = await pages.ask("call", "later", [how]);
@@ -435,5 +465,18 @@ describe("Pages", () => {
     expect((await own.open("inline.html")).error).toMatch(/The pages are closed/);
     expect(own.page).toBeNull();
     await own.close();
+  });
+
+  it("次のページを開きはじめたところで閉じても、新しいページは動かない", async () => {
+    const lines: string[] = [];
+    const own = createPages({ root: site.root, thread: thread.url, stderr: (line) => { lines.push(line); } });
+    write("beats.html", `n: 0, $connectedCallback() { setInterval(() => console.log("beat"), 20); }`);
+    await own.open("inline.html");
+    const opening = own.open("beats.html");
+    await Promise.resolve();
+    await own.close();
+    expect((await opening).error).toMatch(/The pages are closed/);
+    await delay(1500);
+    expect(lines.filter((line) => line.includes("beat"))).toEqual([]);
   });
 });

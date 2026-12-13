@@ -455,6 +455,18 @@ describe("ページのアドレスとダイアログ", () => {
     expect(printed).toEqual([{ level: "info", text: `confirm("Drop it?") → Cancel` }]);
     expect((await call("dom_fire", { selector: "#drop", type: "click" })).changed).toEqual([{ path: "n", value: 0 }]);
   });
+
+  it("読み込みながら別のアドレスを求めたページの答えは、leaves とその意味で始まる", async () => {
+    writeFileSync(join(site.root, "redirects.html"), `<html><head><script>if (!location.pathname.startsWith("/en")) location.replace("/en" + location.pathname + location.search);</script></head><body><wcs-state json='{"n":1}'></wcs-state></body></html>`);
+    const { payload } = await call("page_open", { file: "redirects.html", url: "/items?page=3" });
+    expect(Object.keys(payload).slice(0, 3)).toEqual(["leaves", "note", "page"]);
+    expect(payload.note).toMatch(/page_open with it as "url"/);
+    expect(payload).toMatchObject({ leaves: "/en/items?page=3", location: "/items?page=3" });
+    const there = await call("page_open", { file: "redirects.html", url: "/en/items?page=3" });
+    expect(Object.keys(there.payload)[0]).toBe("page");
+    expect(there.payload).not.toHaveProperty("leaves");
+    expect(there.payload).not.toHaveProperty("note");
+  });
 });
 
 describe("同時に届いたツール", () => {

@@ -1,0 +1,256 @@
+{
+ "version": "149.0.7827.55",
+ "ga4": {
+  "value": [
+   [
+    [
+     "js",
+     1
+    ],
+    [
+     "config",
+     "G-X"
+    ]
+   ],
+   true,
+   "function"
+  ],
+  "errors": []
+ },
+ "gtm": {
+  "value": [
+   [
+    {
+     "event": "gtm.js"
+    }
+   ],
+   [
+    "https://www.googletagmanager.com/gtm.js?id=GTM-X",
+    ""
+   ]
+  ],
+  "errors": []
+ },
+ "namespace": {
+  "value": [
+   {
+    "api": "/v2",
+    "ready": true,
+    "again": 1
+   },
+   true,
+   2,
+   2,
+   2,
+   true,
+   "undefined",
+   false,
+   true
+  ],
+  "errors": []
+ },
+ "umd": {
+  "value": [
+   1,
+   1,
+   2,
+   true
+  ],
+  "errors": []
+ },
+ "onlyForScripts": {
+  "value": [
+   [
+    1,
+    2,
+    "function",
+    4,
+    "function"
+   ],
+   null,
+   null,
+   null,
+   4,
+   "function"
+  ],
+  "errors": []
+ },
+ "lateGlobal": {
+  "value": "hi",
+  "errors": []
+ },
+ "wrapped": {
+  "value": [
+   "mine",
+   "asked",
+   true,
+   true,
+   true,
+   [
+    "/api/a"
+   ],
+   [
+    "/api/a",
+    "timer"
+   ]
+  ],
+  "errors": []
+ },
+ "process": {
+  "value": [
+   {
+    "NODE_ENV": "production"
+   },
+   {
+    "NODE_ENV": "production"
+   },
+   true
+  ],
+  "errors": []
+ },
+ "body": {
+  "value": [
+   [
+    null
+   ],
+   ""
+  ],
+  "errors": [
+   "Cannot read properties of null (reading 'classList')"
+  ]
+ },
+ "pieces": {
+  "value": [
+   [
+    "me",
+    "1",
+    "head",
+    null,
+    {
+     "a": 1
+    },
+    "stylesheet",
+    "style",
+    null
+   ],
+   "a < b & c",
+   "/dark.css",
+   null,
+   null,
+   null
+  ],
+  "errors": []
+ },
+ "write": {
+  "value": [
+   [
+    true,
+    "/x/"
+   ],
+   [
+    "a",
+    "b"
+   ],
+   "/x/y"
+  ],
+  "errors": []
+ },
+ "loading": {
+  "value": [
+   "loading",
+   "state interactive 2",
+   "on interactive",
+   "DOMContentLoaded interactive true",
+   "window too",
+   "state complete 2",
+   "on complete",
+   "load complete",
+   "onload",
+   "pageshow false"
+  ],
+  "errors": []
+ },
+ "bodyOnload": {
+  "value": [
+   "body load",
+   "click true",
+   "hash"
+  ],
+  "errors": []
+ },
+ "throws": {
+  "value": [
+   [
+    [
+     "string",
+     "string",
+     "number",
+     "missing is not defined"
+    ],
+    [
+     "string",
+     "string",
+     "number",
+     "gone is not defined"
+    ]
+   ],
+   [
+    "missing is not defined",
+    "gone is not defined"
+   ],
+   1,
+   "undefined",
+   1
+  ],
+  "errors": [
+   "missing is not defined",
+   "gone is not defined"
+  ]
+ },
+ "throwsLoaded": {
+  "value": 1,
+  "errors": [
+   "nope is not defined",
+   "nor is not defined"
+  ]
+ },
+ "inline": {
+  "value": [
+   [
+    [
+     "b",
+     "click",
+     "tea",
+     "object"
+    ],
+    "stay",
+    "p",
+    "changed",
+    "set"
+   ],
+   "/inline"
+  ],
+  "errors": []
+ },
+ "hashInHead": {
+  "value": [
+   0,
+   "#/home"
+  ],
+  "errors": []
+ },
+ "hashAtLoad": {
+  "value": [
+   0,
+   "#/shown"
+  ],
+  "errors": []
+ },
+ "linkTakenOut": {
+  "value": [
+   "next a",
+   "slot"
+  ],
+  "errors": []
+ }
+}
