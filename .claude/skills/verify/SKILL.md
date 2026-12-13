@@ -26,9 +26,9 @@ CI selects the packages a change affects and runs each one's checks. `scripts/ve
    ```
    It rebuilds the packages whose dist is older than their src (`--stale-dists` lists them), runs the suite and puts the dists back.
 
-   The suite starts its own static server on port 4173 and never uses one that is already listening: if the port is taken — another run, maybe in another working tree, or `npm run serve` — it stops with `… is already used` before any test. Give the run a port of its own, and leave `reuseExistingServer` off:
+   The suite starts its own static server on port 4173 and never uses one that is already listening: if the port is taken — another run, maybe in another working tree, or `npm run serve` — it stops with `… is already used` before any test. Give the run a port of its own, between 4174 and 4197 (from 4199 up are the ports of the specs' own servers), and leave `reuseExistingServer` off:
    ```bash
-   PORT=4199 node scripts/verify.mjs --e2e
+   PORT=4180 node scripts/verify.mjs --e2e
    ```
 4. **When the change touches a gate input** (a baseline, a gate script, coverage thresholds, the e2e config, a workflow):
    ```bash
