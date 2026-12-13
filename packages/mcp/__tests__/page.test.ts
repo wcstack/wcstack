@@ -23,7 +23,7 @@ describe("bodyOf", () => {
   it("コメントやスクリプトが名指すだけの <body> では切らない", () => {
     const text = `<head><!-- the markup is in <body> below --><script>"<body>"</script><title>the <body></title></head><body><p>x</p></body>`;
     expect(bodyOf(text)).toBe("<p>x</p>");
-    expect(headOf(text).title).toBe("the <body>");
+    expect(headOf(text).markup).toBe(`<!-- the markup is in <body> below --><script>"<body>"</script><title>the &lt;body></title>`);
     // 途中の </body> という文字では終わらない
     expect(bodyOf(`<body><p>a</p><!-- </body> --><p>b</p></body></html>`)).toBe("<p>a</p><!-- </body> --><p>b</p>");
   });
@@ -57,25 +57,26 @@ describe("notLoaded", () => {
 });
 
 describe("headOf", () => {
-  it("<base href> と <title> を取り出す", () => {
-    expect(headOf(`<!DOCTYPE html><head><base href="/app/"><title>Shop &amp; more</title></head><body></body>`)).toEqual({ base: "/app/", title: "Shop &amp; more", metas: "", scripts: [], imports: {}, htmlAttributes: "", bodyAttributes: "" });
+  it("<base href> と、中身を書かれたとおりに取り出す", () => {
+    expect(headOf(`<!DOCTYPE html><head><base href="/app/"><title>Shop &amp; more</title></head><body></body>`)).toEqual({ base: "/app/", markup: `<base href="/app/"><title>Shop &amp; more</title>`, imports: {}, htmlAttributes: "", bodyAttributes: "" });
     expect(headOf(`<head><base target="_top" href='/a b/'></head><body>`).base).toBe("/a b/");
-    expect(headOf(`<head><base href=/x/><TITLE lang="en">T</TITLE></head><body>`)).toMatchObject({ base: "/x/", title: "T" });
+    expect(headOf(`<head><base href=/x/><TITLE lang="en">T</TITLE></head><body>`)).toMatchObject({ base: "/x/", markup: `<base href=/x/><TITLE lang="en">T</title>` });
   });
 
   it("コメント・スクリプト・スタイルの中と、body の中のものは取らない", () => {
     const head = headOf(`<head><!-- <base href="/no/"><title>no</title> --><script>"<base href='/js/'>"</script><style>/* <title>css</title> */</style></head><body><svg><title>icon</title></svg></body>`);
-    expect(head).toMatchObject({ base: null, title: null, imports: {} });
-    // body のない断片には、ページの title もない
-    expect(headOf(`<svg><title>icon</title></svg>`).title).toBeNull();
+    expect(head).toMatchObject({ base: null, imports: {} });
+    expect(head.markup).not.toContain("icon");
+    // 断片は、すべて本文
+    expect(headOf(`<svg><title>icon</title></svg>`).markup).toBe("");
   });
 
   it("<body> タグのない文書では、はじめに並ぶ <head> のものまでを取る", () => {
     const text = `<!DOCTYPE html>\n<html lang="ja"><title>T</title><!-- <p> --><meta name="a" content="x > y"><script>if (1 > 0) "<p>";</script>\n<wcs-state></wcs-state><script>late()</script><title>no</title>`;
-    const { title, metas, scripts, htmlAttributes } = headOf(text);
-    expect({ title, metas, scripts, htmlAttributes }).toEqual({ title: "T", metas: `<meta name="a" content="x > y">`, scripts: [{ attributes: "", code: `if (1 > 0) "<p>";` }], htmlAttributes: ` lang="ja"` });
+    expect(headOf(text)).toMatchObject({ markup: `<title>T</title><!-- <p> --><meta name="a" content="x > y"><script>if (1 > 0) "<p>";</script>`, htmlAttributes: ` lang="ja"` });
     expect(bodyOf(text)).toBe(`<wcs-state></wcs-state><script>late()</script><title>no</title>`);
-    // 断片の <template> は本文のもの
+    // <template> は、<head> と書いた中にあれば <head> のもの、断片なら本文のもの
+    expect(bodyOf(`<head><noscript><p>on</p></noscript><template><p>t</p></template><script>x</script></head><p>a</p>`)).toBe("<p>a</p>");
     expect(bodyOf(`<template data-wcs="for: rows"></template>`)).toBe(`<template data-wcs="for: rows"></template>`);
   });
 

@@ -18,7 +18,7 @@ const TAGS = new RegExp(
 
 /** What belongs to the head when the document leaves the `<body>` tag out: it ends at the first thing that does not. */
 const LEADING = new RegExp(
-  `\\s+|<!doctype[^>]*>|<!--[\\s\\S]*?-->|</?(?:html|head)(?=[\\s>/])${ATTRIBUTES}>|<(title|style|script)(?=[\\s>/])${ATTRIBUTES}>[\\s\\S]*?</\\1\\s*>|<(?:meta|link|base)(?=[\\s>/])${ATTRIBUTES}>`,
+  `\\s+|<!doctype[^>]*>|<!--[\\s\\S]*?-->|</?(?:html|head)(?=[\\s>/])${ATTRIBUTES}>|<(title|style|script|noscript|template)(?=[\\s>/])${ATTRIBUTES}>[\\s\\S]*?</\\1\\s*>|<(?:meta|link|base)(?=[\\s>/])${ATTRIBUTES}>`,
   "iy",
 );
 
@@ -43,7 +43,14 @@ function partsOf(text: string): Parts {
     return { head: text.slice(0, match.index), body: text.slice(start, end === undefined ? undefined : start + end), htmlAttributes, bodyAttributes: match[3] };
   }
   let end = 0;
-  for (LEADING.lastIndex = 0; LEADING.test(text);) end = LEADING.lastIndex;
+  let inHead = false;
+  LEADING.lastIndex = 0;
+  for (let match = LEADING.exec(text); match !== null; match = LEADING.exec(text)) {
+    if (/^<\/?head/i.test(match[0])) inHead = match[0][1] !== "/";
+    // (one a fragment begins with is the fragment's)
+    else if (match[1]?.toLowerCase() === "template" && !inHead) break;
+    end = LEADING.lastIndex;
+  }
   return { head: text.slice(0, end), body: text.slice(end), htmlAttributes, bodyAttributes: "" };
 }
 
@@ -56,22 +63,12 @@ export function bodyOf(text: string): string {
   return partsOf(text).body;
 }
 
-/** A `<script>` of the page's head. */
-export interface Script {
-  /** Its attributes, as written. */
-  readonly attributes: string;
-  readonly code: string;
-}
-
-/** What the host takes from the document's head: the rest (styles, links) has no part in a headless page. */
+/** What the host takes from the document's head. */
 export interface Head {
   /** `<base href>`: what the page's URLs are relative to, and where a router's routes begin. */
   readonly base: string | null;
-  /** `<title>`, as written. */
-  readonly title: string | null;
-  /** Its `<meta>` tags, as written: a page's scripts read them. */
-  readonly metas: string;
-  readonly scripts: readonly Script[];
+  /** What is inside it, for happy-dom's parser: without a `<noscript>`, and the title's `<` escaped. */
+  readonly markup: string;
   /** The `imports` of its `<script type="importmap">`s. */
   readonly imports: Readonly<Record<string, string>>;
   /** The attributes of `<html>` and `<body>`, as written. */
@@ -95,24 +92,25 @@ function importsOf(text: string): Record<string, string> {
   return imports;
 }
 
-/** The scripts of a head, and what else may only hold one as text. */
-const SCRIPTS = new RegExp(
-  `<!--[\\s\\S]*?(?:-->|$)|<(style|title|template|noscript)(?=[\\s>/])${ATTRIBUTES}>[\\s\\S]*?(?:</\\1\\s*>|$)|<script(?=[\\s>/])(${ATTRIBUTES})>([\\s\\S]*?)(?:</script\\s*>|$)`,
+/** The tags around a head's markup — and what may only hold one as text. */
+const AROUND = new RegExp(
+  `<!--[\\s\\S]*?(?:-->|$)|(<(script|style|title|template|noscript)(?=[\\s>/])${ATTRIBUTES}>)([\\s\\S]*?)(?:</\\2\\s*>|$)|(<!doctype[^>]*>|</?(?:html|head)(?=[\\s>/])${ATTRIBUTES}>)`,
   "gi",
 );
 
-/** The `<base href>`, the `<title>`, the `<meta>`s and the scripts of the document's head, and its import maps. */
+/** The document's head: its markup, the `<base href>` in it, and the import maps of the page. */
 export function headOf(text: string): Head {
   const { htmlAttributes, bodyAttributes, ...parts } = partsOf(text);
   const head = parts.head.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "");
   const base = /<base\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(head);
   return {
     base: base === null ? null : base[1] ?? base[2] ?? base[3],
-    title: /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(head)?.[1] ?? null,
-    metas: (head.match(new RegExp(`<meta(?=[\\s>/])${ATTRIBUTES}>`, "gi")) ?? []).join(""),
-    scripts: [...parts.head.matchAll(SCRIPTS)]
-      .filter((match) => match[3] !== undefined)
-      .map(([, , attributes, code]) => ({ attributes, code })),
+    markup: parts.head.replace(AROUND, (all: string, tag: string | undefined, name: string | undefined, text: string, around: string | undefined) => {
+      if (around !== undefined) return "";
+      // (text to a browser's parser, and markup to happy-dom's; the other is for a browser that runs no script)
+      if (/^title$/i.test(name ?? "")) return `${tag}${text.replace(/</g, "&lt;")}</title>`;
+      return /^noscript$/i.test(name ?? "") ? "" : all;
+    }).trim(),
     imports: importsOf(text),
     htmlAttributes,
     bodyAttributes,
@@ -145,7 +143,8 @@ export type ScriptKind =
 
 const JAVASCRIPT = /^(?:(?:text|application)\/(?:x-)?(?:java|ecma)script)?$/i;
 const WCSTACK = /@wcstack\//;
-const ONLY_IMPORTS = /^(?:\s*(?:\/\/.*|\/\*[\s\S]*?\*\/|import\s*["'][^"']*["']\s*;?))*\s*$/;
+/** (Each part begins where no other can: one way to read a text, however long.) */
+const ONLY_IMPORTS = /^(?:[\s;]|\/\/[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/|import\s*["'][^"']*["'])*$/;
 
 /** What a `<script>` is, by its element. */
 export function scriptKind(script: Element, code: string): ScriptKind {

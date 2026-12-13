@@ -1,16 +1,18 @@
 /**
  * What a page finds in a browser's window and not in Node.
  *
- * - **Globals.** In a browser `globalThis` is the window; here it is Node's. `installDom()` sets the
- *   names `@wcstack/state` needs. A page's own code, and the elements that keep to the global names
- *   (`<wcs-storage>`: `localStorage`, `addEventListener`), need the rest.
+ * - **Globals.** In a browser `globalThis` is the window: src/globals.ts makes one of the two.
  * - **Dialogs.** happy-dom has no `alert()` / `confirm()` / `prompt()`. They are answered at once, as
  *   they block the page in a browser: accepted, or dismissed when the caller said so beforehand.
  * - **The ways to go somewhere.** What a link, a form, `location` and `window.open()` ask for is put to
  *   src/navigation.ts, which has the page's history: happy-dom would move the address at once, whatever
  *   was asked for.
+ * - **The page as it loads.** The scripts of its head, `document.readyState` and its events, `onclick="…"`
+ *   in the markup, and what is thrown where nobody catches it.
  */
 import { constants, runInThisContext } from "node:vm";
+import { joinGlobals } from "./globals.js";
+import { textOf } from "./json.js";
 import { installNavigation } from "./navigation.js";
 
 export type DialogAnswer = "accept" | "dismiss";
@@ -59,13 +61,14 @@ export interface PageWindow {
   /** How the dialogs opened from now on are answered. */
   answerDialogs(answer: DialogAnswer): void;
   /**
-   * How far the page is loaded, as `document.readyState` and its events say: its head is being read,
-   * it is read to its end, it is loaded.
+   * How far the page is loaded, as `document.readyState` says: its head is being read (there is no body
+   * yet), it is read to its end, it is loaded. The last one fires what a browser does then, from the
+   * `readystatechange` of "interactive" on: here the body is there only now.
    */
   reached(state: "loading" | "interactive" | "complete"): void;
   /**
    * Runs a script of the page's head: `element` is its tag (`document.currentScript`), `url` what it
-   * goes by. What it throws is the caller's.
+   * goes by. What it throws the page hears of (`window.onerror`), and the caller.
    */
   run(code: string, element: Element, url: string): void;
   /** Takes the globals out again. */
@@ -75,37 +78,8 @@ export interface PageWindow {
 export interface PageWindowOptions {
   /** Hears of each dialog, and how it was answered: `confirm("Delete it?") → OK`. */
   readonly onDialog: (text: string) => void;
-}
-
-/**
- * Names Node has too, where the page must get the window's: the page's `Event` is the window's, and
- * Node's `EventTarget` refuses it; Node's `navigator` has no `onLine`, and its `localStorage` (behind
- * a flag, or from Node 25 on) is a file.
- */
-const WINDOWS_OWN = ["EventTarget", "navigator", "localStorage", "sessionStorage"];
-
-/**
- * Names of the window that stay out: `on…` handlers, which would do nothing as globals; happy-dom's
- * own; what would end the window; and `XMLHttpRequest`, which would reach a real network.
- */
-const KEPT_OUT = /^on|^(?:happyDOM|GLOBAL|root|close|closed|constructor)$|^XMLHttpRequest/;
-
-/**
- * Node's `FormData`, which takes Node's `Blob` — the page's — and also reads a form, as the window's
- * does: `new FormData(event.target)`. (A file field comes as an empty file: nobody chose one here.)
- */
-function formDataOf(window: { FormData: typeof FormData }): typeof FormData {
-  const Native = globalThis.FormData;
-  return class FormData extends Native {
-    constructor(form?: HTMLFormElement, submitter?: HTMLElement | null) {
-      super();
-      if (form === undefined) return;
-      for (const [name, value] of new window.FormData(form, submitter)) {
-        if (typeof value === "string") this.append(name, value);
-        else this.append(name, new File([], value.name, { type: value.type }));
-      }
-    }
-  };
+  /** Hears of what the page's code threw where nobody caught it: in a listener. */
+  readonly onError: (error: unknown) => void;
 }
 
 /** The getter and the setter of a property, wherever up the prototypes they are. */
@@ -118,65 +92,17 @@ function accessorOf(object: object, name: string): Required<Pick<PropertyDescrip
 /** The targets that mean this window. (There are no frames.) */
 const SELF = /^_(?:self|top|parent)$/i;
 
-/** The names the window has, its prototypes' too. */
-function namesOf(window: object): Set<string> {
-  const names = new Set<string>();
-  for (let o: object | null = window; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o) as object | null) {
-    for (const name of Object.getOwnPropertyNames(o)) names.add(name);
-  }
-  return names;
-}
+/** Handlers a `<body onload="…">` gives the window. */
+const WINDOW_HANDLERS = new Set(["load", "unload", "beforeunload", "hashchange", "popstate", "pageshow", "pagehide", "online", "offline", "message", "storage", "error", "resize", "scroll", "focus", "blur"]);
 
-/**
- * Puts the window's names on `globalThis`. `sharing()` runs a script, and what it adds to one of the two
- * is on the other then: in a browser they are the same object. `remove()` takes all of them off.
- */
-function installNames(window: Record<string, unknown>): { sharing(work: () => void): void; remove(): void } {
-  const global = globalThis as unknown as Record<string, unknown>;
-  const before = new Map<string, PropertyDescriptor | undefined>();
-  for (const name of namesOf(window)) {
-    if (KEPT_OUT.test(name) || (name in global && !WINDOWS_OWN.includes(name))) continue;
-    before.set(name, Object.getOwnPropertyDescriptor(global, name));
-    const value = window[name];
-    Object.defineProperty(global, name, {
-      configurable: true,
-      enumerable: false,
-      ...(typeof value === "function"
-        // a class as it is; a function of the window called without it (`addEventListener("resize", …)`)
-        ? { writable: true, value: /^[a-z]/.test(name) ? (value as (...args: unknown[]) => unknown).bind(window) : value }
-        // a value that changes (`scrollY`), and one the page may set
-        : { get: () => window[name], set: (next: unknown) => { window[name] = next; } }),
-    });
-  }
-  before.set("FormData", Object.getOwnPropertyDescriptor(global, "FormData"));
-  Object.defineProperty(global, "FormData", { configurable: true, enumerable: false, writable: true, value: formDataOf(window as never) });
-  const alias = (on: Record<string, unknown>, name: string, of: Record<string, unknown>): void => {
-    Object.defineProperty(on, name, { configurable: true, enumerable: true, get: () => of[name], set: (next: unknown) => { of[name] = next; } });
-  };
-  return {
-    sharing(work) {
-      const there = new Set([global, window].flatMap((object) => Object.getOwnPropertyNames(object)));
-      try {
-        work();
-      } finally {
-        for (const [from, to] of [[global, window], [window, global]]) {
-          for (const name of Object.getOwnPropertyNames(from)) {
-            if (there.has(name)) continue;
-            there.add(name);
-            before.set(name, undefined);
-            alias(to, name, from);
-          }
-        }
-      }
-    },
-    remove() {
-      for (const [name, descriptor] of before) {
-        // (a script's `var` cannot be deleted)
-        if (descriptor === undefined) Reflect.deleteProperty(global, name);
-        else Object.defineProperty(global, name, descriptor);
-      }
-    },
-  };
+/** Addresses a browser loads; it hands any other (`mailto:`) to another program, and the page stays. */
+const LOADED = /^(?:https?|file|blob|data|about):/i;
+
+/** The slot of a shadow root that shows an element. */
+function slotOf(element: Element): Element | null {
+  const root = element.parentElement?.shadowRoot;
+  const name = element.getAttribute("slot") ?? "";
+  return root === undefined || root === null ? null : [...root.querySelectorAll("slot")].find((slot) => (slot.getAttribute("name") ?? "") === name) ?? null;
 }
 
 /**
@@ -210,7 +136,7 @@ const textsOf = (storage: Storage): Record<string, string> =>
   Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i) as string).map((key) => [key, storage.getItem(key) as string]));
 
 /** For one page, after `installDom()`. */
-export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
+export function equipWindow({ onDialog, onError }: PageWindowOptions): PageWindow {
   const win = window as unknown as Window & typeof globalThis & Record<string, unknown> & { happyDOM: { setURL(url: string): void } };
 
   let answer: DialogAnswer = "accept";
@@ -230,8 +156,17 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
   // ---- The ways to go somewhere.
   let leave: string | null = null;
   let byUser = false;
+  /** The form that is about to be sent. */
+  let planned: object | null = null;
+  /** The page is loaded: until then `location` adds no entry to the history. */
+  let loaded = true;
   const navigation = installNavigation(win, {
-    onLeave: (url) => { leave = url; },
+    onLeave: (url) => {
+      // (one or the other: a browser that leaves sends no form any more)
+      planned = null;
+      if (LOADED.test(url)) leave = url;
+      else onDialog(`${JSON.stringify(url)} → nothing: a browser hands it to another program, and the page stays`);
+    },
     onDownload: (url, name) => onDialog(`a download of ${JSON.stringify(url)}${name === "" ? "" : ` as ${JSON.stringify(name)}`} → nothing: this server saves no file`),
     onMissing: onDialog,
   });
@@ -253,8 +188,9 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     return win;
   }) as typeof window.open;
 
+  const moving = (): { history: "auto" | "replace" } => ({ history: loaded ? "auto" : "replace" });
   Object.assign(location, {
-    assign: (to: unknown) => { navigation.to(addressOf(to)); },
+    assign: (to: unknown) => { navigation.to(addressOf(to), moving()); },
     replace: (to: unknown) => { navigation.to(addressOf(to), { history: "replace" }); },
     reload: () => { navigation.reload(); },
   });
@@ -273,7 +209,7 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
           // (a fragment taken away leaves its "#")
           if (next.hash === "") next = new URL(`${next.href}#`);
         }
-        navigation.to(next);
+        navigation.to(next, moving());
       },
     });
   }
@@ -303,14 +239,43 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
   };
 
   const follow = (link: Element): void => {
-    const href = link.getAttribute("href") as string;
-    if (!URL.canParse(href, document.baseURI)) return;
+    const href = link.getAttribute("href");
+    if (href === null || !URL.canParse(href, document.baseURI)) return;
     const url = new URL(href, document.baseURI);
     const download = link.getAttribute("download");
     if (download !== null) navigation.to(url, { source: link, byUser, download });
     else if (SELF.test(targetOf(link.getAttribute("target")))) navigation.to(url, { source: link, byUser });
     else elsewhere(url.href);
   };
+  /** The link a click on an element is one on: itself or one around it — around the slot it shows in, too. */
+  const linkAt = (element: Element): Element | null => {
+    for (let at: Element | null = element; at !== null;) {
+      if (at.matches("a[href], area[href]")) return at;
+      const root: Node = at.getRootNode();
+      at = slotOf(at) ?? at.parentElement ?? (root instanceof win.ShadowRoot ? root.host : null);
+    }
+    return null;
+  };
+
+  // `onclick="…"` in the markup: code a browser runs, and happy-dom only with a window that is a context.
+  // Made into the element's handler when an event first comes by.
+  const inline = new WeakMap<Element, Map<string, string>>();
+  const handlerOf = (element: Element, code: string): ((event: Event) => void) => {
+    let run: ((event: Event) => unknown) | null = null;
+    return (event) => {
+      run ??= new Function("document", "form", "element", `with (document) with (form) with (element) return function (event) {\n${code}\n};`)(document, (element as HTMLInputElement).form ?? {}, element) as (event: Event) => unknown;
+      if (run.call(element, event) === false) event.preventDefault();
+    };
+  };
+  const readHandler = (element: Element, type: string): void => {
+    const name = `on${type}`;
+    const code = element.getAttribute(name);
+    const known = inline.get(element);
+    if (code === (known?.get(type) ?? null) || !(name in element) || (element === document.body && WINDOW_HANDLERS.has(type))) return;
+    inline.set(element, (known ?? new Map<string, string>()).set(type, code ?? ""));
+    (element as unknown as Record<string, unknown>)[name] = code === null ? null : handlerOf(element, code);
+  };
+
   // A link is followed once every handler of the click has run. (happy-dom does so on the click's way up,
   // before the handlers further out could cancel it.) An event made by hand only runs its handlers.
   type Dispatch = (event: Event) => boolean;
@@ -322,12 +287,12 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     });
   }
   replace(win.Element.prototype, "dispatchEvent", () => function (this: Element, event: Event): boolean {
-    const isOver = event.eventPhase === 0;
+    readHandler(this, event.type);
+    const click = event.eventPhase === 0 && event.type === "click" && event instanceof MouseEvent;
+    // (a handler may take the element out)
+    const link = click ? linkAt(this) : null;
     const result = (dispatchOf as Dispatch).call(this, event);
-    if (isOver && event.type === "click" && event instanceof MouseEvent && !event.defaultPrevented) {
-      const link = event.composedPath().find((node) => node instanceof win.Element && node.matches("a[href], area[href]"));
-      if (link !== undefined) follow(link as Element);
-    }
+    if (link !== null && !event.defaultPrevented) follow(link);
     return result;
   });
 
@@ -355,7 +320,10 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     }
     const going = { source: submitter ?? form, byUser: byUser || submitter !== null, ...(method === "post" ? { formData: data } : {}) };
     // (a browser sends it a turn later)
-    navigation.later(() => { navigation.to(url, going); });
+    const plan = planned = {};
+    navigation.later(() => {
+      if (planned === plan) navigation.to(url, going);
+    });
   };
   const { prototype: formPrototype } = win.HTMLFormElement;
   replace(formPrototype, "submit", () => function (this: HTMLFormElement): void {
@@ -366,7 +334,26 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     if (this.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }))) send(this, submitter);
   });
 
-  const names = installNames(win);
+  // ---- What is thrown where nobody catches it: happy-dom reports it as a browser does, with an `error` event.
+  let isTold = false;
+  win.addEventListener("error", (event) => {
+    if (event.target === win && !isTold) onError(event.error ?? event.message);
+  });
+  const { ErrorEvent } = win;
+  // `window.onerror` takes the parts of the event
+  let onerror: unknown = null;
+  Object.defineProperty(win, "onerror", {
+    configurable: true,
+    enumerable: true,
+    get: () => onerror,
+    set(next: unknown) {
+      onerror = typeof next !== "function" ? next : (first: unknown, ...rest: unknown[]): unknown =>
+        (first instanceof ErrorEvent && rest.length === 0 ? next(first.message, location.href, 0, 0, first.error) : next(first, ...rest)) as unknown;
+    },
+  });
+  (win as Record<string, unknown>).console = console;
+
+  const globals = joinGlobals(win);
   let told = { local: textsOf(localStorage), session: textsOf(sessionStorage) };
 
   // The cookies as they were set: `document.cookie` gives back names and values only.
@@ -444,11 +431,29 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     },
     entries: () => navigation.entries(),
     reached(state) {
-      Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
-      if (state === "loading") return;
-      if (state === "complete") document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+      const at = (now: string): void => { Object.defineProperty(document, "readyState", { configurable: true, get: () => now }); };
+      if (state === "loading") {
+        at(state);
+        loaded = false;
+        Object.defineProperty(document, "body", { configurable: true, get: () => null });
+        return;
+      }
+      if (state === "interactive") {
+        at(state);
+        delete (document as { body?: unknown }).body;
+        return;
+      }
+      for (const { name, value } of document.body.attributes) {
+        const type = name.slice(2);
+        if (name.startsWith("on") && WINDOW_HANDLERS.has(type)) (win as Record<string, unknown>)[name] = handlerOf(document.body, value);
+      }
       document.dispatchEvent(new Event("readystatechange"));
-      if (state === "complete") win.dispatchEvent(new Event("load"));
+      document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+      at(state);
+      document.dispatchEvent(new Event("readystatechange"));
+      win.dispatchEvent(new Event("load"));
+      win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+      loaded = true;
     },
     run(code, element, url) {
       const write = Object.getOwnPropertyDescriptor(document, "write");
@@ -458,7 +463,12 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
       try {
         // (Node warns of the loader as experimental: only for a script that may need it)
         const loader = /\bimport\s*\(/.test(code) ? { importModuleDynamically: constants?.USE_MAIN_CONTEXT_DEFAULT_LOADER } : {};
-        names.sharing(() => { runInThisContext(code, { filename: url, ...loader }); });
+        globals.run(() => { runInThisContext(code, { filename: url, ...loader }); });
+      } catch (error) {
+        isTold = true;
+        win.dispatchEvent(new ErrorEvent("error", { message: textOf(error), error: error as Error }));
+        isTold = false;
+        throw error;
       } finally {
         Object.defineProperty(document, "currentScript", { configurable: true, value: null });
         if (write === undefined) delete (document as { write?: unknown }).write;
@@ -470,7 +480,7 @@ export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
     },
     restore() {
       for (const one of undo) one();
-      names.remove();
+      globals.remove();
     },
   };
 }

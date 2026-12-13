@@ -3,11 +3,13 @@
  * (保存されたもの)が残ること、戻ってこないページで止まらないこと。
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { createPages, type Pages } from "../src/threads";
+// @ts-expect-error — plain JavaScript (fixtures/scripts/record.mjs)
+import { PAGES } from "./fixtures/scripts/pages.js";
 import { copySite, type Site } from "./site";
 import { builtThread, type BuiltThread } from "./thread";
 
@@ -265,6 +267,16 @@ describe("戻ってこないページ", () => {
     stderr.length = 0;
     expect(await valueOf(pages.ask("call", "wrote"))).toEqual({ result: "written" });
     expect(stderr).toContain("bytes");
+  });
+
+  it("process という名前を自分のものにするページも、動き、出力も届く(Chromium の記録と同じ)", async () => {
+    const { head, body, after } = PAGES.process as { head: string; body: string; after(): unknown };
+    const recorded = JSON.parse(readFileSync(new URL("./fixtures/scripts/chromium.json", import.meta.url), "utf8")) as Record<string, { value: unknown }>;
+    writeFileSync(join(site.root, "process.html"), `<html><head>${head}</head><body><wcs-state><script type="module">export default { ${after.toString()} };</script></wcs-state>${body}</body></html>`);
+    await pages.open("process.html");
+    const { value, report } = await pages.ask("call", "after");
+    expect((value as { result: unknown }).result).toEqual(recorded.process.value);
+    expect(report.console).toEqual([{ level: "log", text: "clicked" }]);
   });
 
   it("どんな値を投げても、どんな値が state にあっても、ページは続く", async () => {

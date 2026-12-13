@@ -46,6 +46,10 @@ const shown = (thrown: unknown): string => {
 process.on("unhandledRejection", (reason) => report(`Unhandled rejection in the page: ${shown(reason)}`));
 process.on("uncaughtException", (thrown) => report(`Uncaught exception in the page: ${shown(thrown)}`));
 
+// What Node says of itself (a feature is experimental, …) is for who runs the server, not the page's.
+process.removeAllListeners("warning");
+process.on("warning", ({ name, message }) => { print(`(node) ${name}: ${message}`); });
+
 try {
   const host = await servePage(port, workerData as PageHostOptions);
   report = (text) => host.report("error", text);
