@@ -76,6 +76,12 @@ export default defineConfig({
   webServer: {
     command: "node serve.mjs",
     port: PORT,
-    reuseExistingServer: !process.env.CI,
+    // Never a server that is already listening. It may be the server of a run in another working tree: this run
+    // would then be served that tree's files — passing or failing on another checkout's code, without a word —
+    // and lose the server when that run ends (306 tests refused, 2026-12-13). With the port taken, the run stops
+    // at once ("… is already used"): give it a port of its own (PORT=4180 npm test; 4174–4197 are free, from
+    // 4199 up are the ports of the specs' own servers), or stop the other server (`npm run serve` is one).
+    // Do not turn this back on, whatever that message suggests.
+    reuseExistingServer: false,
   },
 });
