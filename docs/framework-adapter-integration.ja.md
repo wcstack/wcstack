@@ -3,7 +3,7 @@
 - **作成日**: 2026-08-01
 - **更新**: 2026-10-20 — §2・§3・§4・§5 と §6〜§10 を継ぎ目アプリ fw-inventory（React 19 と Vue 3 から
   I/O ノードを使う、[seam-apps.md](./seam-apps.md)）から。2026-11-28 — §2 と §5 を `@wc-bindable` 0.11（hook が返す要素、
-  `onUpdate`）に合わせた
+  `onUpdate`）に合わせた。2026-12-13 — §0 に islands.ja.md への案内を足した
 - **状態**: 利用手順（normative ではない。規範は各 SPEC と
   [非同期 I/O ノード作成ガイドライン](./async-io-node-guidelines.ja.md)）
 - **対象読者**: React / Vue / Svelte / Solid / Angular / Qwik などのアプリから `<wcs-*>` を使う人
@@ -27,6 +27,10 @@
 
 §5〜§10 は、framework が `@wcstack/state` と違うふるまいをする所を扱う: イベントである出力、`trigger`
 でなく命令、props の順、framework が取る名前、Vite の開発サーバー、lint。
+
+この文書が扱うのは、`@wcstack/state` なしで使う `<wcs-*>` の I/O 要素である。React や Vue の component の中に
+`data-wcs` の束縛を持つマークアップを置くときは、
+[React や Vue のコンポーネントの中のアイランド](./islands.ja.md#react-や-vue-のコンポーネントの中のアイランド)を見る。
 
 ## 1. 定義タイミング
 
