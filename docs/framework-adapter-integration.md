@@ -3,7 +3,7 @@
 - **Written**: 2026-08-01
 - **Updated**: 2026-10-20 — §2, §3, §4, §5 and §6–§10 from the fw-inventory seam app (React 19 and Vue 3
   over the I/O nodes, [seam-apps.md](./seam-apps.md)). 2026-11-28 — §2 and §5 follow `@wc-bindable` 0.11 (the
-  element the hook returns, `onUpdate`)
+  element the hook returns, `onUpdate`). 2026-12-13 — the pointer to islands.md in §0
 - **Status**: usage guide (not normative — the normative references are each SPEC and the
   [async I/O node guidelines](./async-io-node-guidelines.md))
 - **Audience**: anyone using `<wcs-*>` from a React / Vue / Svelte / Solid / Angular / Qwik app
@@ -29,6 +29,10 @@ is satisfied automatically, whatever the adapter version. Rules 2 and 3 apply re
 §5–§10 cover where a framework behaves differently from `@wcstack/state`: outputs that are events,
 commands instead of `trigger`, the order of props, the names a framework keeps, Vite's dev server and
 the lint.
+
+This guide is about the `<wcs-*>` I/O elements, used without `@wcstack/state`. For markup with
+`data-wcs` bindings inside a React or Vue component, see
+[An island in a React or Vue component](./islands.md#an-island-in-a-react-or-vue-component).
 
 ## 1. Definition timing
 
