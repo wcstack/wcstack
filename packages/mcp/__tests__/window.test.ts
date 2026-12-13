@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPageHost, type PageHost } from "../src/host";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 const NODE = { FormData: globalThis.FormData, EventTarget: globalThis.EventTarget, navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator") };
 let site: Site;
@@ -9,7 +9,7 @@ let host: PageHost;
 
 beforeAll(async () => {
   site = copySite();
-  host = await createPageHost({ root: site.root, stderr: () => undefined });
+  host = await reopeningHost({ root: site.root, stderr: () => undefined });
 });
 
 afterAll(async () => {
@@ -258,13 +258,32 @@ describe("自分のアドレスを求めるページ", () => {
     expect(host.takeWhereabouts()).toEqual({ location: "/frags.html" });
   });
 
-  it("fresh は cookie も消す", async () => {
-    await open("cookie.html", `n: 0`);
-    document.cookie = "seen=1; path=/";
-    document.cookie = "here=1";
-    await open("cookie.html", `n: 0`);
-    expect(document.cookie).toContain("seen=1");
-    await open("cookie.html", `n: 0`, "", { fresh: true });
-    expect(document.cookie).toBe("");
+});
+
+describe("保存されたもの", () => {
+  it("開く前からあったものは変化ではなく、ページが書き、消したものが takeStored に出る", async () => {
+    const stored = { local: { kept: "1", gone: "2", "cart.items": "[1]" }, session: { tab: "a" }, cookies: ["seen=1; path=/"] };
+    await open("stored.html", `$connectedCallback() { localStorage.removeItem("gone"); sessionStorage.setItem("tab", "b"); }, buy() { localStorage.setItem("cart.items", "[1,2]"); localStorage.setItem("kept", "1"); }`, "", { stored });
+    expect(host.takeStored()).toEqual([{ key: "gone", text: null }, { key: "tab", text: "b", session: true }]);
+    await host.call("buy");
+    expect(host.takeStored()).toEqual([{ key: "cart.items", text: "[1,2]" }]);
+    expect(host.takeStored()).toEqual([]);
+    expect(host.contents()).toEqual({ local: { kept: "1", "cart.items": "[1,2]" }, session: { tab: "b" }, cookies: ["seen=1; path=/"] });
+  });
+
+  it("cookie は、パスと期限ごと次のページへ渡せる形で出る", async () => {
+    await open("cookies.html", `set(text) { document.cookie = text; return document.cookie; }`, "", { url: "/app/page" });
+    const set = async (text: string) => { await host.call("set", [text]); return host.takeCookies(); };
+    expect(await set("a=1")).toEqual(["a=1; path=/app"]);
+    expect(await set("a=2; Path=/app")).toEqual(["a=2; path=/app"]);
+    expect(await set("gone=1; max-age=0")).toBeUndefined();
+    // パスを書いても書かなくても、同じ一つの cookie
+    expect(document.cookie).toBe("a=2");
+    const [, kept] = (await set("b=x=y; path=/; Max-Age=60; SameSite=Lax; Secure")) as string[];
+    expect(kept).toMatch(/^b=x=y; path=\/; expires=.* GMT; samesite=Lax; secure$/);
+    expect(Date.parse(/expires=([^;]*)/.exec(kept)![1]) - Date.now()).toBeGreaterThan(50_000);
+    expect(await set("b=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT")).toEqual(["a=2; path=/app"]);
+    expect(await set("a=; path=/app; max-age=-1")).toEqual([]);
+    expect(host.contents().cookies).toEqual([]);
   });
 });

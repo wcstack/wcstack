@@ -6,18 +6,20 @@
  * on every answer, there when empty too: what changed in the state (`changed`), what the page asks
  * the network for (`requests`), and what it printed (`console`) — `@wcstack/state` reports a wiring
  * mistake there, and that is the report the agent is here for. Where the page went (`location`,
- * `leaves`) is there when it went somewhere, and `returned` when a method answered as pending has returned.
+ * `leaves`) is there when it went somewhere, `stored` when the page stored something, and `returned`
+ * when a method answered as pending has returned.
  *
- * The server holds nothing of its own: the page lives in the host, so one host can stand behind
- * every instance a transport makes (`serveStdio(() => createMcpServer(host))`), under either
- * protocol revision (2025-11-25, 2026-07-28).
+ * The server holds nothing of its own: the page lives in its thread (src/threads.ts), so one `Pages`
+ * can stand behind every instance a transport makes (`serveStdio(() => createMcpServer(pages))`), under
+ * either protocol revision (2025-11-25, 2026-07-28).
  */
 import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
 import type { ConsoleMessage } from "./consoleTap.js";
-import type { FireInit, OpenInit, PageHost } from "./host.js";
-import { toJsonable } from "./json.js";
+import { SHOWN_VALUE_CHARS, type FireInit } from "./host.js";
 import type { RequestAnswer } from "./network.js";
+import type { Asked, OpenInit, Pages } from "./threads.js";
 import { VERSION } from "./version.js";
+import type { DialogAnswer, StoredChange } from "./window.js";
 
 /** The resource that mirrors the open page's state. */
 export const STATE_URI = "wcs-state://root";
@@ -47,8 +49,29 @@ function fitting<T>(items: readonly T[], most: number, atLeast = 0): T[] {
   return kept === -1 ? [...items] : items.slice(0, kept);
 }
 
-/** The answers in the making, by host: one tool at a time, so that what an answer lists is what its own tool brought about. */
-const turns = new WeakMap<PageHost, Promise<unknown>>();
+/** Something the page stored, or took out of the store. */
+export interface Stored {
+  readonly key: string;
+  /** What is there now, as the page reads it back — JSON as a value, another text as it is — when it is short (as `describe()` shows one). */
+  readonly value?: unknown;
+  /** The key is gone. */
+  readonly removed?: true;
+  /** How many characters are there, when they are too many to show. */
+  readonly length?: number;
+  /** In `sessionStorage`; left out for `localStorage`. */
+  readonly session?: true;
+}
+
+function storedOf({ key, text, session }: StoredChange): Stored {
+  const at = session === true ? { key, session } : { key };
+  if (text === null) return { ...at, removed: true };
+  if (text.length > SHOWN_VALUE_CHARS) return { ...at, length: text.length };
+  try {
+    return { ...at, value: JSON.parse(text) as unknown };
+  } catch {
+    return { ...at, value: text };
+  }
+}
 
 const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
@@ -58,9 +81,10 @@ const INSTRUCTIONS = [
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which neither the page nor a getter that reads it follows) — each with the "value" it has now when it is short, else its "type". A path written and put back since is listed too.',
   'An answer has "location" when the page\'s address is not what it was (a router, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
-  "A confirm() or prompt() is accepted unless dom_fire says otherwise, and listed in the console with its answer.",
+  'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
+  'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
-  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those; the page's other scripts do not run.",
+  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those. Of the page's scripts, the state's and a route guard's run; the others do not.",
 ].join(" ");
 
 type Payload = Record<string, unknown>;
@@ -78,21 +102,23 @@ const INDEXES = {
 
 const SELECTOR = { type: "string", description: "A CSS selector." } as const;
 
-export function createMcpServer(host: PageHost): McpServer {
+const DIALOG = {
+  type: "string",
+  enum: ["accept", "dismiss"],
+  description: 'How a confirm() or a prompt() that this brings up is answered: "accept" (the default) or "dismiss" (Cancel).',
+} as const;
+
+export function createMcpServer(pages: Pages): McpServer {
   const mcp = new McpServer(
     { name: "wcs-mcp", version: VERSION },
     { instructions: INSTRUCTIONS, capabilities: { resources: { subscribe: true } } },
   );
 
-  const make = async (work: () => Payload | Promise<Payload>) => {
-    let payload: Payload;
-    let failed = false;
-    try {
-      payload = toJsonable(await work()) as Payload;
-    } catch (error) {
-      failed = true;
-      payload = { error: error instanceof Error ? error.message : String(error) };
-    }
+  /** An answer: what the page gave, as `shape` puts it, and what happened on the page meanwhile. */
+  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T) => Payload) => {
+    const { value, error, report } = await asked;
+    let payload: Payload = error === undefined ? shape(value as T) : { error };
+    let failed = error !== undefined;
     const size = JSON.stringify(payload).length;
     if (!failed && size > MAX_RESULT_CHARS) {
       failed = true;
@@ -102,30 +128,24 @@ export function createMcpServer(host: PageHost): McpServer {
     }
     // What changed in the state, what the page asks for, and what it printed ride along; none turns an
     // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
-    const changes = host.takeChanges();
+    const { changes, requests, console: printed, returned, stored, location, leaves } = report;
     payload.changed = changes.slice(0, MAX_CHANGES);
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
-    const requests = host.takeRequests();
     const listed = fitting(requests, MAX_REQUESTS, 1);
     payload.requests = listed;
     if (listed.length < requests.length) payload.requestsMore = requests.length - listed.length;
-    const printed = host.takeConsole();
     const kept: ConsoleMessage[] = fitting(printed, Infinity);
     if (kept.length < printed.length) {
       kept.push({ level: "warn", text: `${printed.length - kept.length} more message(s) were left out: the answer was full.` });
     }
     payload.console = kept;
-    const returned = host.takeReturned();
     if (returned.length > 0) payload.returned = returned;
-    Object.assign(payload, host.takeWhereabouts());
+    if (stored.length > 0) payload.stored = stored.slice(0, MAX_CHANGES).map(storedOf);
+    if (stored.length > MAX_CHANGES) payload.storedMore = stored.length - MAX_CHANGES;
+    if (location !== undefined) payload.location = location;
+    if (leaves !== undefined) payload.leaves = leaves;
     const text = JSON.stringify(payload);
     return { content: [{ type: "text" as const, text }], structuredContent: payload, ...(failed ? { isError: true } : {}) };
-  };
-
-  const answer = (work: () => Payload | Promise<Payload>) => {
-    const next = (turns.get(host) ?? Promise.resolve()).then(() => make(work));
-    turns.set(host, next.catch(() => undefined));
-    return next;
   };
 
   mcp.registerTool(
@@ -133,18 +153,19 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files. (@wcstack/state reports some mistakes once in the server's life: an empty console after a reopen does not show that one is gone.)",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {
-          file: { type: "string", description: `The page's file, relative to the server's root directory (${host.root}).` },
+          file: { type: "string", description: `The page's file, relative to the server's root directory (${pages.root}).` },
           url: { type: "string", description: 'The address to open it at, for a page that a router shows at several: "/products/3?tab=spec". Leave out for the page\'s <base href>, or its path under the root (that of its directory for an index.html).' },
           fresh: { type: "boolean", description: "true: as a first visit, with localStorage and sessionStorage emptied. Else they keep what was stored, as on a reload." },
+          stored: { type: "object", description: 'What localStorage holds as the page opens, by key, beside what is there (with "fresh": alone): { "shop.session": { "token": "t" } } opens it as a member who logged in before. A string is stored as it is, anything else as JSON.' },
         },
         required: ["file"],
       }),
     },
-    ({ file, url, fresh }) => answer(async () => ({ ...(await host.open(file, { url, fresh })) })),
+    ({ file, ...init }) => answer(pages.open(file, init), (opened) => ({ ...opened })),
   );
 
   mcp.registerTool(
@@ -152,18 +173,14 @@ export function createMcpServer(host: PageHost): McpServer {
     {
       title: "Go back or forward",
       description:
-        "Presses the browser's Back (-1) or Forward (1) button, within the page: to an address the page gave itself since it was opened (a router's navigation, a fragment). Fails when its history has no such entry.",
-      inputSchema: fromJsonSchema<{ steps: number }>({
+        "Presses the browser's Back (-1) or Forward (1) button, within the page: to an address the page gave itself since it was opened (a router's navigation, a fragment). Answers with the address it is at then, and how many entries are left to go \"back\" and \"forward\" to. Fails when its history has no such entry.",
+      inputSchema: fromJsonSchema<{ steps: number; dialog?: DialogAnswer }>({
         type: "object",
-        properties: { steps: { type: "integer", description: "-1 for Back, 1 for Forward, further for more entries." } },
+        properties: { steps: { type: "integer", description: "-1 for Back, 1 for Forward, further for more entries." }, dialog: DIALOG },
         required: ["steps"],
       }),
     },
-    ({ steps }) =>
-      answer(async () => {
-        await host.go(steps);
-        return {};
-      }),
+    ({ steps, dialog }) => answer(pages.ask({ call: "go", dialog }, steps), (position) => ({ ...position })),
   );
 
   mcp.registerTool(
@@ -174,7 +191,7 @@ export function createMcpServer(host: PageHost): McpServer {
         'Lists the top-level keys of the page\'s state: data, lists, getters (a path getter\'s key is its path, "items.*.subtotal") and methods (with their parameters). "type" is what a value is now, and "value" the value itself when it is short — read a longer one, or a path getter\'s, with state_read. A getter that throws gives "error".',
       annotations: { readOnlyHint: true },
     },
-    () => answer(() => ({ page: host.page, keys: host.describe() })),
+    () => answer(pages.ask("describe"), (keys) => ({ page: pages.page, keys })),
   );
 
   mcp.registerTool(
@@ -189,11 +206,7 @@ export function createMcpServer(host: PageHost): McpServer {
       }),
       annotations: { readOnlyHint: true },
     },
-    ({ path, indexes }) =>
-      answer(() => {
-        const value = host.read(path, indexes);
-        return value === undefined ? { value: null, undefined: true } : { value };
-      }),
+    ({ path, indexes }) => answer(pages.ask("read", path, indexes), (value) => (value === undefined ? { value: null, undefined: true } : { value })),
   );
 
   mcp.registerTool(
@@ -202,13 +215,13 @@ export function createMcpServer(host: PageHost): McpServer {
       title: "Write a state path",
       description:
         "Assigns a value at a state path, as the page's own code would: getters that read it and every binding on it follow. Answers with the value read back once the page has followed.",
-      inputSchema: fromJsonSchema<{ path: string; value: unknown; indexes?: number[] }>({
+      inputSchema: fromJsonSchema<{ path: string; value: unknown; indexes?: number[]; dialog?: DialogAnswer }>({
         type: "object",
-        properties: { path: PATH, value: { description: "The value to assign: any JSON value." }, indexes: INDEXES },
+        properties: { path: PATH, value: { description: "The value to assign: any JSON value." }, indexes: INDEXES, dialog: DIALOG },
         required: ["path", "value"],
       }),
     },
-    ({ path, value, indexes }) => answer(async () => ({ value: await host.write(path, value, indexes) })),
+    ({ path, value, indexes, dialog }) => answer(pages.ask({ call: "write", dialog }, path, value, indexes), (written) => ({ value: written })),
   );
 
   mcp.registerTool(
@@ -217,18 +230,18 @@ export function createMcpServer(host: PageHost): McpServer {
       title: "Call a state method",
       description:
         'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing — or { "pending": true } when it has not returned: it waits for the answer to a request and goes on after network_respond, or for something else that did not come in a few seconds (a click on a button of the page). A later answer then has "returned", with what it returned ("result", or its "type" when it is long) or threw ("error"). A method that a row\'s element calls and that reads its row through a "*" path (this["items.*.name"]) has no row here: fire the event on that element (dom_fire) instead.',
-      inputSchema: fromJsonSchema<{ method: string; args?: unknown[] }>({
+      inputSchema: fromJsonSchema<{ method: string; args?: unknown[]; dialog?: DialogAnswer }>({
         type: "object",
         properties: {
           method: { type: "string", description: "The method's key in the state (state_describe lists them)." },
           args: { type: "array", items: {}, description: "The arguments, in order. Leave out for none." },
+          dialog: DIALOG,
         },
         required: ["method"],
       }),
     },
-    ({ method, args }) =>
-      answer(async () => {
-        const { result, pending } = await host.call(method, args);
+    ({ method, args, dialog }) =>
+      answer(pages.ask({ call: "call", dialog }, method, args), ({ result, pending }) => {
         if (pending) return { pending };
         return result === undefined ? { result: null, undefined: true } : { result };
       }),
@@ -243,7 +256,7 @@ export function createMcpServer(host: PageHost): McpServer {
       inputSchema: fromJsonSchema<{ selector?: string }>({ type: "object", properties: { selector: SELECTOR } }),
       annotations: { readOnlyHint: true },
     },
-    ({ selector }) => answer(() => ({ html: host.snapshot(selector) })),
+    ({ selector }) => answer(pages.ask("snapshot", selector), (html) => ({ html })),
   );
 
   mcp.registerTool(
@@ -259,13 +272,13 @@ export function createMcpServer(host: PageHost): McpServer {
           type: { type: "string", description: 'The event\'s type: "click", "input", "change", "submit", …' },
           value: { description: "Assigned to the element's value before the event." },
           checked: { type: "boolean", description: 'Assigned to the element\'s checked before the event. Not for a "click", which ticks a checkbox by itself.' },
-          dialog: { type: "string", enum: ["accept", "dismiss"], description: 'How a confirm() or a prompt() that the event brings up is answered: "accept" (the default; a prompt() gives its default text) or "dismiss" (Cancel).' },
+          dialog: DIALOG,
           detail: { description: 'Makes the event a CustomEvent with this detail. A "click" with one does nothing by itself.' },
         },
         required: ["selector", "type"],
       }),
     },
-    ({ selector, type, ...init }) => answer(async () => ({ ...(await host.fire(selector, type, init)) })),
+    ({ selector, type, ...init }) => answer(pages.ask("fire", selector, type, init), (fired) => ({ ...fired })),
   );
 
   mcp.registerTool(
@@ -274,7 +287,7 @@ export function createMcpServer(host: PageHost): McpServer {
       title: "Answer a request of the page",
       description:
         'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true. Opening a page forgets those of the one before.',
-      inputSchema: fromJsonSchema<{ id: number } & RequestAnswer>({
+      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer } & RequestAnswer>({
         type: "object",
         properties: {
           id: { type: "integer", description: 'The request\'s "id".' },
@@ -282,15 +295,12 @@ export function createMcpServer(host: PageHost): McpServer {
           body: { description: 'The body: any JSON value, sent as application/json. For another kind, a string, with its "content-type" in headers. Leave out for an empty one.' },
           headers: { type: "object", additionalProperties: { type: "string" }, description: "Response headers." },
           fail: { type: "boolean", description: "true: no answer comes, and the request fails as without a connection." },
+          dialog: DIALOG,
         },
         required: ["id"],
       }),
     },
-    ({ id, ...response }) =>
-      answer(async () => {
-        await host.respond(id, response);
-        return { answered: id };
-      }),
+    ({ id, dialog, ...response }) => answer(pages.ask({ call: "respond", dialog }, id, response), () => ({ answered: id })),
   );
 
   mcp.registerResource(
@@ -301,20 +311,15 @@ export function createMcpServer(host: PageHost): McpServer {
       description: "The open page and its state — data and getters by top-level key — as JSON. Updated whenever the state changes or another page is opened.",
       mimeType: "application/json",
     },
-    (uri) => {
-      let tree: Record<string, unknown> | null;
-      try {
-        tree = host.tree();
-      } catch {
-        // no page open, or a page without a <wcs-state>
-        tree = null;
-      }
-      return { contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(toJsonable({ page: host.page, state: tree })) }] };
+    async (uri) => {
+      // (no page open, or a page without a <wcs-state>: no value)
+      const { value: state = null } = await pages.ask("tree");
+      return { contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify({ page: pages.page, state }) }] };
     },
   );
 
   // one "resource updated" per drain of the page, to whoever asked for them
-  const stop = host.onChange(() => {
+  const stop = pages.onChange(() => {
     if (!mcp.isConnected()) return;
     mcp.server.sendResourceUpdated({ uri: STATE_URI }).catch(() => undefined);
   });

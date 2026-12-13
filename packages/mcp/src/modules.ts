@@ -9,18 +9,14 @@
  *   the map says. `@wcstack/…` from a CDN is this package's own copy: there is no network. Every
  *   `.js` is a module: what Node would take for CommonJS — no `import` or `export` in it, or a
  *   `package.json` beside it that says so — a browser does not.
- * - **Read again at every open, and once in it.** Node keeps a module per URL for the life of the
- *   process. `mount()` (`@wcstack/testing`) puts the mount's number in the query of a `<wcs-state src>`
- *   module (`state.js?wcs-mount=3`), so each mount reads the state file anew — but what that file
- *   imports (`./lib.js`) has the same URL every time and stays the first copy: the agent edits
- *   `lib.js`, opens the page again, and sees the old behaviour. The hook puts one mark per open on the
- *   whole local graph: it is read again, and what the state, a guard and a volume that comes later
- *   import is the same module for all of them, as in a browser (a memo they share). Packages
- *   (`node_modules`) keep their one copy. The old copies stay in memory until the process ends — a
- *   page opened a thousand times keeps a thousand copies of its modules.
+ * - **One copy for the whole page.** `mount()` (`@wcstack/testing`) puts a number in the query of a
+ *   `<wcs-state src>` module (`state.js?wcs-mount=1`), which would make it another module than the
+ *   `/state.js` a guard imports. The hook puts one mark on the whole local graph instead, so what the
+ *   state, a guard and a volume that comes later import is the same module for all of them, as in a
+ *   browser (a memo they share). Packages (`node_modules`) keep the URL they have.
  *
- * Needs `module.registerHooks()` (Node 22.15 / 23.5). On an older Node nothing is registered: Node's
- * own rules hold, and an edit to an imported module needs a restart of the server.
+ * Needs `module.registerHooks()` (Node 22.15 / 23.5). On an older Node nothing is registered, and
+ * Node's own rules hold.
  */
 import * as nodeModule from "node:module";
 import { pathToFileURL } from "node:url";
@@ -50,11 +46,8 @@ export const canHookModules = typeof registerHooks === "function";
 /** The `imports` of an import map: names (or prefixes ending in `/`) to URLs. */
 export type Imports = Readonly<Record<string, string>>;
 
-/** How many pages' import maps are kept. */
-const KEPT_PAGES = 10;
-
-/** The pages opened in this process: each one's number marks its modules. */
-let opens = 0;
+/** The page hosts there have been in this thread (one in a server, many in a test): each one's number marks its modules. */
+let pages = 0;
 
 interface Page {
   readonly imports: Imports;
@@ -62,11 +55,8 @@ interface Page {
 }
 
 export interface PageModules {
-  /**
-   * The page whose modules are resolved from now on: its import map, and the URL the map's are relative
-   * to. Returns the mark its modules get.
-   */
-  use(page: Page): string;
+  /** The page's import map, and the URL the map's are relative to. */
+  use(page: Page): void;
   /** Where the module a `<wcs-state src>` names is — as a URL of its own each time: no two elements share a state object. */
   stateFile(url: URL): URL | null;
   /** Takes the hook out. */
@@ -87,8 +77,6 @@ export interface PageModulesOptions {
   readonly fileOf: (url: URL) => string | null;
   /** Hears of an import that works here and would not in a browser. */
   readonly onNote: (text: string) => void;
-  /** The mark of the page whose code is running: an inline module of a page that is gone may still import. */
-  readonly running: () => string | undefined;
 }
 
 /** The mark a file URL carries: the number of the mount it was read for. */
@@ -143,12 +131,11 @@ export function fromCdn(url: URL): string | null {
 }
 
 /** Registers the hook (where Node has `registerHooks`), and the resolver of `<wcs-state src>`. */
-export function followPageModules({ origin, fileOf, onNote, running }: PageModulesOptions): PageModules {
-  let current = "0";
-  /** The pages by their marks, the last few: one that is gone may still import. */
-  const pages = new Map<string, Page>([[current, { imports: {}, base: origin }]]);
-  /** The state files of the open page, by URL. */
-  let stateFiles = new Set<string>();
+export function followPageModules({ origin, fileOf, onNote }: PageModulesOptions): PageModules {
+  const mark = String(++pages);
+  let page: Page = { imports: {}, base: origin };
+  /** The page's state files, by URL. */
+  const stateFiles = new Set<string>();
   const stateFile = (url: URL): URL | null => {
     const file = url.origin === origin ? fileOf(url) : null;
     if (file === null) return null;
@@ -163,11 +150,11 @@ export function followPageModules({ origin, fileOf, onNote, running }: PageModul
     if (!/^https?:$/.test(url.protocol)) return null;
     const file = stateFile(url);
     if (file === null) throw new Error(`<wcs-state src> names ${address}, ${url.origin === origin ? "which is outside the directory this server reads pages from" : "and there is no network here"}.`);
-    return marked(file.href, current);
+    return marked(file.href, mark);
   };
 
   /** The URL a browser makes of the specifier where Node would not; `null` where Node's rule is the same. */
-  const inBrowser = (specifier: string, parentURL: string, page: Page): URL | null => {
+  const inBrowser = (specifier: string, parentURL: string): URL | null => {
     const mapped = mappedBy(page.imports, specifier);
     if (mapped !== null) return new URL(mapped, page.base);
     if (/^https?:/i.test(specifier)) return new URL(specifier);
@@ -179,14 +166,12 @@ export function followPageModules({ origin, fileOf, onNote, running }: PageModul
     resolve(specifier, context, nextResolve) {
       const { parentURL } = context;
       // The state file itself comes with the mark of `mount()`, from the engine: it gets the page's.
-      if (markOf(specifier) !== null) return ownModule(nextResolve(marked(specifier, current), context), current);
+      if (markOf(specifier) !== null) return ownModule(nextResolve(marked(specifier, mark), context), mark);
       // The page's own: a module with the mark, or an inline one (nothing else here is a `data:` module).
-      const mark = parentURL === undefined ? null : parentURL.startsWith("data:") ? running() ?? current : markOf(parentURL);
-      if (parentURL === undefined || mark === null) return nextResolve(specifier, context);
-      const page = pages.get(mark) ?? { imports: {}, base: origin };
+      if (parentURL === undefined || !(parentURL.startsWith("data:") || markOf(parentURL) !== null)) return nextResolve(specifier, context);
       const ours = (name: string): ResolveResult => nextResolve(name, { ...context, parentURL: import.meta.url });
 
-      const url = inBrowser(specifier, parentURL, page);
+      const url = inBrowser(specifier, parentURL);
       if (url !== null) {
         const name = fromCdn(url);
         if (url.origin === origin) {
@@ -211,11 +196,7 @@ export function followPageModules({ origin, fileOf, onNote, running }: PageModul
   });
   return {
     use(next) {
-      current = String(++opens);
-      pages.set(current, next);
-      for (const mark of [...pages.keys()].slice(0, -KEPT_PAGES)) pages.delete(mark);
-      stateFiles = new Set();
-      return current;
+      page = next;
     },
     stateFile,
     stop() {

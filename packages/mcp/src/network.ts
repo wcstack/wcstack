@@ -8,9 +8,10 @@
  * `<wcs-state src="./state.json">` is such a request, and the page is not open before it is answered.
  * Nothing goes to a real network.
  */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
+import { isFile } from "./site.js";
 
 /** A request the page made, waiting for its answer — or given up by the page. */
 export interface PageRequest {
@@ -45,8 +46,8 @@ export interface Network {
   take(): PageRequest[];
   /** Answers a request that waits. Throws for one that does not, or for an answer HTTP cannot carry. */
   respond(id: number, answer: RequestAnswer): void;
-  /** Forgets every request: another page is opened. */
-  clear(): void;
+  /** Counts on from the requests of the pages before: an id an agent has from one of them names no request of this one. */
+  countFrom(id: number): void;
   /**
    * Does `work` and waits for it, but not for ever: `"held"` once it can only be waiting for an answer
    * — a request waits, and nothing new was asked for a while — and `"late"` past `limit` ms, whatever
@@ -86,15 +87,6 @@ const TYPES: Readonly<Record<string, string>> = {
   ".csv": "text/csv",
 };
 
-/** Whether a file is there. A path that cannot be one — too long a name on Linux, a NUL — is none: `statSync()` throws for it. */
-export function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /** A request's body as text. */
 function bodyText(body: unknown): string {
   if (typeof body === "string") return body;
@@ -120,12 +112,10 @@ export interface NetworkOptions {
   readonly origin: string;
   /** The path under the host's root that a URL of the page's origin names, whether or not a file is there. */
   readonly fileOf: (url: URL) => string | null;
-  /** Whether the code running now is the open page's: one opened before may still be at work (an interval). */
-  readonly isCurrent: () => boolean;
 }
 
-/** Holds what the page asks `fetch()` for, the window's and the global one. One at a time in a process. */
-export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Network {
+/** Holds what the page asks `fetch()` for, the window's and the global one. One at a time in a thread. */
+export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
   const NativeRequest = globalThis.Request;
   const held = new Map<number, Held>();
   let givenUp: PageRequest[] = [];
@@ -134,8 +124,6 @@ export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Net
   let released = false;
 
   const hold = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
-    // what a page that is gone asks for gets no answer, as in a browser, where it is gone with its code
-    if (!isCurrent()) return new Promise(() => undefined);
     const request = input instanceof NativeRequest ? input : null;
     // (a URL that cannot be one rejects with the TypeError a browser's fetch() gives)
     const url = new URL(request?.url ?? String(input), document.baseURI);
@@ -165,7 +153,7 @@ export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Net
       held.set(id, { shown, resolve, reject });
       lastAt = Date.now();
       signal?.addEventListener("abort", () => {
-        // (answered before, or of a page that is gone: nothing to say)
+        // (answered before: nothing to say)
         if (held.delete(id)) givenUp.push({ ...shown, aborted: true });
         reject(signal.reason);
       }, { once: true });
@@ -217,9 +205,8 @@ export function holdRequests({ origin, fileOf, isCurrent }: NetworkOptions): Net
       request.resolve(response);
     },
 
-    clear() {
-      held.clear();
-      givenUp = [];
+    countFrom(id) {
+      lastId = id;
     },
 
     wait<T>(work: () => Promise<T>, { limit, ready = () => true }: { limit: number; ready?: () => boolean }) {

@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { createPageHost, type OpenInit, type PageHost } from "../src/host";
+import { createPageHost, type PageHost, type Visited } from "../src/host";
 import { canHookModules } from "../src/modules";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 let site: Site;
 let host: PageHost;
@@ -11,7 +11,7 @@ let host: PageHost;
 beforeAll(async () => {
   site = copySite();
   mkdirSync(join(site.root, "shop"), { recursive: true });
-  host = await createPageHost({ root: site.root, stderr: () => undefined });
+  host = await reopeningHost({ root: site.root, stderr: () => undefined });
 });
 
 afterAll(async () => {
@@ -44,7 +44,7 @@ const SHOP = `<!DOCTYPE html><html><head><base href="/"><title>Shop</title>${PAC
 </template></wcs-router>
 <wcs-outlet></wcs-outlet></body></html>`;
 
-const open = (init: OpenInit = {}) => {
+const open = (init: Visited = {}) => {
   writeFileSync(join(site.root, "shop/index.html"), SHOP);
   return host.open("shop/index.html", init);
 };
@@ -120,23 +120,6 @@ describe("<wcs-router>", () => {
     writeFileSync(join(site.root, "shop/guard.js"), `export const allowed = () => true;`);
     expect((await open({ url: "/account" })).location).toBe("/account");
     expect(heading()).toContain("Account");
-  });
-});
-
-describe("<wcs-storage>", () => {
-  it("開き直しても残り、fresh で空から始まる", async () => {
-    await open({ fresh: true });
-    expect(host.read("token")).toBeNull();
-    await host.call("login");
-    expect(localStorage.getItem("shop.token")).toContain("t1");
-    sessionStorage.setItem("seen", "1");
-    await open();
-    expect(host.read("token")).toBe("t1");
-    expect(sessionStorage.getItem("seen")).toBe("1");
-    await open({ fresh: true });
-    await delay(5);
-    expect(host.read("token")).toBeNull();
-    expect(sessionStorage.getItem("seen")).toBeNull();
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPageHost, type PageHost } from "../src/host";
 import { canHookModules, followPageModules, fromCdn, mappedBy, marked } from "../src/modules";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 describe("marked", () => {
   it("ページ自身のファイルに印を付ける", () => {
@@ -48,7 +48,7 @@ describe("fromCdn", () => {
 describe("followPageModules", () => {
   it("登録と解除ができる(registerHooks のない Node では何もしない)", () => {
     expect(typeof canHookModules).toBe("boolean");
-    const modules = followPageModules({ origin: "http://localhost", fileOf: () => null, onNote: () => undefined, running: () => undefined });
+    const modules = followPageModules({ origin: "http://localhost", fileOf: () => null, onNote: () => undefined });
     expect(() => modules.use({ imports: {}, base: "http://localhost/" })).not.toThrow();
     expect(() => modules.stop()).not.toThrow();
   });
@@ -63,7 +63,7 @@ describe.skipIf(!canHookModules)("ページのモジュールの import", () => 
     mkdirSync(join(site.root, "lib"), { recursive: true });
     mkdirSync(join(site.root, "app"), { recursive: true });
     writeFileSync(join(site.root, "lib/n.js"), `export const N = 1;`);
-    host = await createPageHost({ root: site.root, stderr: () => undefined });
+    host = await reopeningHost({ root: site.root, stderr: () => undefined });
   });
 
   afterAll(async () => {
@@ -139,18 +139,6 @@ describe.skipIf(!canHookModules)("ページのモジュールの import", () => 
     host.takeConsole();
   });
 
-  it("前のページの inline のモジュールが後から import しても、いまのページのモジュールには触れない", async () => {
-    writeFileSync(join(site.root, "app/memo.js"), `export const memo = { by: "nobody" };`);
-    writeFileSync(join(site.root, "app/gone.html"), `<body><wcs-state><script type="module">export default { $connectedCallback() { setTimeout(async () => { (await import(new URL("/app/memo.js", location.origin).href)).memo.by = "gone page"; globalThis.goneImported = true; }, 30); } };</script></wcs-state></body>`);
-    await host.open("app/gone.html");
-    // (getter は値を覚えるので、メソッドで読む)
-    await valueOf(`import { memo } from "./memo.js"; export default { v: 0, who() { return memo.by; } };`);
-    for (let i = 0; i < 300 && !("goneImported" in globalThis); i++) await new Promise((done) => setTimeout(done, 10));
-    expect("goneImported" in globalThis).toBe(true);
-    expect(await host.call("who")).toEqual({ result: "nobody" });
-    host.takeConsole();
-  });
-
   it("CDN の @wcstack は手元のもの。ほかの URL は、ネットワークがないと言って断る", async () => {
     const DEFINE = `import { defineState } from "https://esm.run/@wcstack/state@4.34.0/define"; export default defineState({ v: 7 });`;
     expect(await valueOf(DEFINE)).toBe(7);
@@ -171,7 +159,7 @@ describe.skipIf(!canHookModules)("ページのモジュールの import", () => 
 describe("後から入る <wcs-state src>", () => {
   it("ページを開いた後に if: が入れるボリュームのモジュールも、読める", async () => {
     const site = copySite();
-    const host = await createPageHost({ root: site.root, stderr: () => undefined });
+    const host = await reopeningHost({ root: site.root, stderr: () => undefined });
     try {
       writeFileSync(join(site.root, "vol.js"), `export default { theme: "dark" };`);
       writeFileSync(join(site.root, "vol.html"), `<body><wcs-state><script type="module">export default { on: false, open() { this.on = true; } };</script></wcs-state>

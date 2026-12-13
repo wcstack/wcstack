@@ -75,14 +75,12 @@ const LEVELS: readonly ConsoleLevel[] = ["log", "info", "debug", "warn", "error"
 /** The most messages kept between two `take()`s; older ones go, and a message says how many. */
 export const CONSOLE_LIMIT = 200;
 
-/** `isCurrent`: whether what prints is the open page. What a page that is gone prints is forwarded, not kept. */
-export function tapConsole(forward: (line: string) => void, limit: number = CONSOLE_LIMIT, isCurrent: () => boolean = () => true): ConsoleTap {
+export function tapConsole(forward: (line: string) => void, limit: number = CONSOLE_LIMIT): ConsoleTap {
   let kept: { level: ConsoleLevel; text: string; count: number }[] = [];
   let dropped = 0;
 
   const push = (level: ConsoleLevel, text: string): void => {
     forward(`[${level}] ${text}`);
-    if (!isCurrent()) return;
     const last = kept.at(-1);
     if (last !== undefined && last.level === level && last.text === text) {
       last.count++;

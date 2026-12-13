@@ -1,5 +1,5 @@
 /**
- * What a page finds in a browser's window and not in this process.
+ * What a page finds in a browser's window and not in Node.
  *
  * - **Globals.** In a browser `globalThis` is the window; here it is Node's. `installDom()` sets the
  *   names `@wcstack/state` needs. A page's own code, and the elements that keep to the global names
@@ -14,11 +14,32 @@
 
 export type DialogAnswer = "accept" | "dismiss";
 
+/** What a site has stored in a browser, as its pages' code sees it. */
+export interface Contents {
+  readonly local: Readonly<Record<string, string>>;
+  readonly session: Readonly<Record<string, string>>;
+  /** As `document.cookie` takes them, with the path and the time of expiry written out. */
+  readonly cookies: readonly string[];
+}
+
+/** Something that changed in `localStorage` or `sessionStorage`. */
+export interface StoredChange {
+  readonly key: string;
+  /** The text stored there now, or `null`: the key is gone. */
+  readonly text: string | null;
+  /** In `sessionStorage`; left out for `localStorage`. */
+  readonly session?: true;
+}
+
 export interface PageWindow {
-  /** Sets the address of a page about to be opened. It is the first entry of its history. */
-  openAt(url: string): void;
-  /** Empties what the pages of the site stored: `localStorage`, `sessionStorage`, the cookies their code can see. */
-  clearStored(): void;
+  /** Sets the address the page is opened at — the first entry of its history — and what the site has stored by then. */
+  openAt(url: string, stored: Contents): void;
+  /** All that is stored now. */
+  contents(): Contents;
+  /** The cookies, when they are not what they were at the last call (or at `openAt()`). */
+  takeCookies(): readonly string[] | undefined;
+  /** What changed in the two storages since the last call (or since `openAt()`). */
+  takeStored(): StoredChange[];
   /** The page's address: path, query and fragment. */
   address(): string;
   /**
@@ -28,8 +49,8 @@ export interface PageWindow {
   takeLeave(): string | null;
   /** Back (below 0) or forward in the page's own history. Throws when it has no such entry. */
   go(steps: number): void;
-  /** Takes out the listeners the page's own modules put on the window, the document, `<html>` and `<body>`, which outlive it here. */
-  dropListeners(): void;
+  /** How many entries there are to go back to, and forward. */
+  entries(): { readonly back: number; readonly forward: number };
   /** How the dialogs opened from now on are answered. */
   answerDialogs(answer: DialogAnswer): void;
   /** Takes the globals out again. */
@@ -39,8 +60,6 @@ export interface PageWindow {
 export interface PageWindowOptions {
   /** Hears of each dialog, and how it was answered: `confirm("Delete it?") → OK`. */
   readonly onDialog: (text: string) => void;
-  /** Whether the code running now is the open page's: one opened before may still be at work (an interval). */
-  readonly isCurrent: () => boolean;
 }
 
 /**
@@ -72,6 +91,13 @@ function formDataOf(window: { FormData: typeof FormData }): typeof FormData {
       }
     }
   };
+}
+
+/** The getter and the setter of a property, wherever up the prototypes they are. */
+function accessorOf(object: object, name: string): Required<Pick<PropertyDescriptor, "get" | "set">> {
+  let owner = object;
+  while (!Object.hasOwn(owner, name)) owner = Object.getPrototypeOf(owner) as object;
+  return Object.getOwnPropertyDescriptor(owner, name) as Required<PropertyDescriptor>;
 }
 
 /** The targets that mean this window. (There are no frames.) */
@@ -114,47 +140,36 @@ function installNames(window: Record<string, unknown>): () => void {
   };
 }
 
-/** The wcstack packages and the window itself listen on the document too, once for all the pages: those listeners stay. */
-const NOT_THE_PAGE = /[\\/]node_modules[\\/](?:@wcstack|happy-dom)[\\/]/;
-
-/** The line of the code that called the function calling this one — whatever the page did to its stacks. */
-function callerLine(): string {
-  const { prepareStackTrace, stackTraceLimit } = Error;
-  Object.assign(Error, { prepareStackTrace: undefined, stackTraceLimit: 10 });
-  const stack = String(new Error().stack);
-  Object.assign(Error, { prepareStackTrace, stackTraceLimit });
-  // 0 is the message, 1 this function, 2 the one that asks; a native one may stand between (`forEach`)
-  return stack.split("\n").slice(3).find((line) => !/\(?(?:<anonymous>|native)\)?$/.test(line)) ?? "";
-}
-
 /**
- * Keeps track of what page code listens to on a target that outlives the page. Returns the function
- * that puts an end to it.
+ * A cookie as the page set it, with the path it gets from the page's address written out, and the time
+ * it has as the time it ends: so it is the same cookie whichever page sets it again. (happy-dom takes
+ * one without a path for another than the one with the path it would get.) `null` for one without a name.
  */
-function trackListeners(target: EventTarget, isCurrent: () => boolean): () => void {
-  type Listen = typeof target.addEventListener;
-  const { addEventListener, removeEventListener } = target;
-  let added: Parameters<Listen>[] = [];
-  (target as { addEventListener: Listen }).addEventListener = function (this: EventTarget | undefined, ...args: Parameters<Listen>): void {
-    // (borrowed for another target: `document.addEventListener.call(el, …)`)
-    if (this !== undefined && this !== target) return addEventListener.apply(this, args);
-    if (!NOT_THE_PAGE.test(callerLine())) {
-      if (!isCurrent()) return;
-      added.push(args);
-    }
-    addEventListener.apply(target, args);
-  };
-  const handlers = [...namesOf(target)].filter((name) => name.startsWith("on"));
-  return () => {
-    for (const args of added) removeEventListener.apply(target, args);
-    added = [];
-    const on = target as unknown as Record<string, unknown>;
-    for (const name of handlers) if (typeof on[name] === "function") on[name] = null;
+function wholeCookie(text: string, pathname: string): { readonly key: string; readonly cookie: string; readonly isOver: boolean } | null {
+  const [pair, ...parts] = text.split(";").map((part) => part.trim());
+  const name = pair.split("=")[0].trim();
+  if (name === "") return null;
+  const given = new Map(parts.map((part) => {
+    const at = part.indexOf("=");
+    return at === -1 ? [part.toLowerCase(), ""] : [part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim()];
+  }));
+  const path = given.get("path")?.startsWith("/") ? given.get("path") as string : pathname.slice(0, Math.max(1, pathname.lastIndexOf("/")));
+  const age = given.has("max-age") ? Number(given.get("max-age")) : NaN;
+  const ends = Number.isNaN(age) ? Date.parse(given.get("expires") ?? "") : Date.now() + age * 1000;
+  const rest = ["domain", "samesite"].filter((attribute) => given.has(attribute)).map((attribute) => `; ${attribute}=${given.get(attribute)}`);
+  if (given.has("secure")) rest.push("; secure");
+  return {
+    key: `${name};${path};${given.get("domain") ?? ""}`,
+    isOver: ends <= Date.now(),
+    cookie: `${pair}; path=${path}${Number.isNaN(ends) ? "" : `; expires=${new Date(ends).toUTCString()}`}${rest.join("")}`,
   };
 }
 
-/** One at a time in a process, after `installDom()`. */
-export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWindow {
+const textsOf = (storage: Storage): Record<string, string> =>
+  Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i) as string).map((key) => [key, storage.getItem(key) as string]));
+
+/** For one page, after `installDom()`. */
+export function equipWindow({ onDialog }: PageWindowOptions): PageWindow {
   const win = window as unknown as Record<string, unknown> & { happyDOM: { setURL(url: string): void } };
 
   let answer: DialogAnswer = "accept";
@@ -171,7 +186,6 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
   // (happy-dom's links and forms come here too, one that stays in this window as "_self")
   const openHere = (win.open as (url: string, target: string) => unknown).bind(window);
   win.open = (url: unknown = "", target: unknown = "_blank"): unknown => {
-    if (!isCurrent()) return null;
     if (SELF.test(String(target))) {
       openHere(String(url), String(target));
       sameAgain(String(url));
@@ -181,11 +195,9 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
     return null;
   };
 
-  // The page's own entries: 0 is the address it was opened at. happy-dom's history goes on across the
-  // pages opened one after the other, and Back would reach into the one before: `before` are theirs.
+  // The page's own entries: 0 is the address it was opened at.
   let entry = 0;
   let last = 0;
-  let before = 0;
   /** The address the page gave itself last. */
   let own = window.location.href;
   let leave: string | null = null;
@@ -204,21 +216,18 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
   const { pushState, replaceState } = Object.getPrototypeOf(history) as History;
   Object.assign(history, {
     pushState(...args: Parameters<History["pushState"]>) {
-      if (!isCurrent()) return;
       look();
       pushState.apply(history, args);
       added();
     },
     replaceState(...args: Parameters<History["replaceState"]>) {
-      if (!isCurrent()) return;
       look();
       replaceState.apply(history, args);
       own = location.href;
     },
-    back: () => { if (isCurrent()) move(-1); },
-    forward: () => { if (isCurrent()) move(1); },
+    back: () => { move(-1); },
+    forward: () => { move(1); },
     go: (steps = 0) => {
-      if (!isCurrent()) return;
       if (steps === 0) reloads = true;
       else move(steps);
     },
@@ -228,27 +237,24 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
   function sameAgain(url: string): void {
     if (!url.includes("#") && URL.canParse(url, document.baseURI) && new URL(url, document.baseURI).href === own.split("#")[0]) reloads = true;
   }
-  Object.assign(location, { reload: () => { if (isCurrent()) reloads = true; } });
-  // what a page that is gone asks of the address: nothing
+  Object.assign(location, { reload: () => { reloads = true; } });
   const native = Object.getPrototypeOf(location) as Location;
   for (const name of ["assign", "replace"] as const) {
     const go = native[name];
     Object.assign(location, {
       [name]: (url: string | URL) => {
-        if (!isCurrent()) return;
         go.call(location, url);
         sameAgain(String(url));
       },
     });
   }
   for (const name of ["href", "hash", "search", "pathname"] as const) {
-    const { get, set } = Object.getOwnPropertyDescriptor(native, name) as Required<PropertyDescriptor>;
+    const { get, set } = accessorOf(native, name);
     Object.defineProperty(location, name, {
       configurable: true,
       enumerable: true,
       get: () => get.call(location) as string,
       set: (to: string) => {
-        if (!isCurrent()) return;
         const before = location.href;
         set.call(location, to);
         if (name === "href") sameAgain(String(to));
@@ -272,7 +278,7 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
 
   /** The page went to a new entry, or to several in one turn; those ahead are gone. */
   function added(): void {
-    entry = last = history.length - 1 - before;
+    entry = last = history.length - 1;
     own = location.href;
   }
 
@@ -302,7 +308,6 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
   const nativeSubmit = formPrototype.submit;
   // (no event tells of it)
   formPrototype.submit = function (): void {
-    if (!isCurrent()) return;
     nativeSubmit.call(this);
     if (!/^dialog$/i.test(this.getAttribute("method") ?? "") && /^(?:|_self|_top|_parent)$/i.test(this.getAttribute("target") ?? "")) sameAgain(this.getAttribute("action") || own.split("#")[0]);
   };
@@ -321,26 +326,56 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
     if (link && !link.hasAttribute("download")) asksFor(event, link.getAttribute("href") ?? "", link.getAttribute("target"));
   }, true);
 
-  const drops = [window, document, document.documentElement, document.body].map((target) => trackListeners(target, isCurrent));
-
   const removeNames = installNames(win);
+  let told = { local: textsOf(localStorage), session: textsOf(sessionStorage) };
+
+  // The cookies as they were set: `document.cookie` gives back names and values only.
+  const cookies = new Map<string, string>();
+  let toldCookies = "";
+  const { get: readCookies, set: setCookie } = accessorOf(document, "cookie");
+  Object.defineProperty(document, "cookie", {
+    configurable: true,
+    get: () => readCookies.call(document) as string,
+    set(text: unknown) {
+      const whole = wholeCookie(String(text), location.pathname);
+      setCookie.call(document, whole?.cookie ?? String(text));
+      if (whole === null) return;
+      if (whole.isOver) cookies.delete(whole.key);
+      else cookies.set(whole.key, whole.cookie);
+    },
+  });
 
   return {
-    openAt(url) {
-      pushState.call(history, null, "", url);
-      before = history.length - 1;
-      entry = last = 0;
+    openAt(url, { local, session, cookies: given }) {
+      replaceState.call(history, null, "", url);
       own = location.href;
-      leave = null;
-      reloads = false;
+      for (const [key, text] of Object.entries(local)) localStorage.setItem(key, text);
+      for (const [key, text] of Object.entries(session)) sessionStorage.setItem(key, text);
+      for (const cookie of given) document.cookie = cookie;
+      toldCookies = [...cookies.values()].join("\n");
+      told = { local: textsOf(localStorage), session: textsOf(sessionStorage) };
     },
-    clearStored() {
-      localStorage.clear();
-      sessionStorage.clear();
-      for (const cookie of document.cookie.split(";")) {
-        const name = cookie.split("=")[0].trim();
-        if (name !== "") for (const path of ["", "; path=/"]) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT${path}`;
+    contents: () => ({
+      local: textsOf(localStorage),
+      session: textsOf(sessionStorage),
+      cookies: [...cookies.values()],
+    }),
+    takeCookies() {
+      const now = [...cookies.values()];
+      if (now.join("\n") === toldCookies) return undefined;
+      toldCookies = now.join("\n");
+      return now;
+    },
+    takeStored() {
+      const now = { local: textsOf(localStorage), session: textsOf(sessionStorage) };
+      const out: StoredChange[] = [];
+      for (const area of ["local", "session"] as const) {
+        const mark = area === "session" ? { session: true as const } : {};
+        for (const [key, text] of Object.entries(now[area])) if (told[area][key] !== text) out.push({ key, text, ...mark });
+        for (const key of Object.keys(told[area])) if (!Object.hasOwn(now[area], key)) out.push({ key, text: null, ...mark });
       }
+      told = now;
+      return out;
     },
     address() {
       look();
@@ -360,9 +395,7 @@ export function equipWindow({ onDialog, isCurrent }: PageWindowOptions): PageWin
         throw new Error(`"steps" must lead to an entry of the page's history: it has ${entry} back and ${last - entry} forward; got ${JSON.stringify(steps)}.`);
       }
     },
-    dropListeners() {
-      for (const drop of drops) drop();
-    },
+    entries: () => ({ back: entry, forward: last - entry }),
     answerDialogs(next) {
       answer = next;
     },

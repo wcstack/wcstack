@@ -1,4 +1,4 @@
-import { toJsonable, typeOf } from "../src/json";
+import { textOf, toJsonable, typeOf } from "../src/json";
 
 describe("toJsonable", () => {
   it("JSON の値はそのまま通す", () => {
@@ -61,5 +61,21 @@ describe("typeOf", () => {
     expect(typeOf("s")).toBe("string");
     expect(typeOf(1)).toBe("number");
     expect(typeOf(undefined)).toBe("undefined");
+  });
+});
+
+describe("自分のコードが投げる値", () => {
+  it("toJSON() や getter が投げても、その場所に理由を書いて続ける", () => {
+    const value = { ok: 1, box: { toJSON() { throw new Error("no"); } }, get bad() { throw null; } };
+    expect(toJsonable(value)).toEqual({ ok: 1, box: "[error: no]", bad: "[error: null]" });
+  });
+
+  it("投げられたものは何でも文字になる", () => {
+    expect(textOf(new TypeError("x"))).toBe("x");
+    expect(textOf("quota")).toBe("quota");
+    expect(textOf(null)).toBe("null");
+    expect(textOf({ code: 4 })).toBe(`{"code":4}`);
+    expect(textOf(Object.create(null))).toBe("{}");
+    expect(textOf(Symbol("s"))).toBe("Symbol(s)");
   });
 });

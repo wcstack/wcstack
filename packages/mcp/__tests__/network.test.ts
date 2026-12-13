@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPageHost, type PageHost } from "../src/host";
 import { MAX_BODY_CHARS } from "../src/network";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 const nodeFetch = globalThis.fetch;
 let site: Site;
@@ -11,7 +11,7 @@ let host: PageHost;
 
 beforeAll(async () => {
   site = copySite();
-  host = await createPageHost({ root: site.root, stderr: () => undefined });
+  host = await reopeningHost({ root: site.root, stderr: () => undefined });
 });
 
 afterAll(async () => {
@@ -412,81 +412,3 @@ describe("待つメソッド", () => {
   });
 });
 
-describe("前に開いていたページ", () => {
-  it("まだ動いていても、その書き込み・リクエスト・出力・移動は、いまのページのものにならない", async () => {
-    await open("old.html", `count: 0, tick: 0, $connectedCallback() { globalThis.oldTimer = setInterval(() => { this.count++; this.tick++; fetch("/api/poll"); console.log("old page"); history.pushState(null, "", "/old-route"); }, 10); }`);
-    await delay(50);
-    expect(host.takeRequests().length).toBeGreaterThan(0);
-    await open("new.html", `count: 0`, `<button></button>`);
-    host.takeConsole();
-    await delay(60);
-    await host.fire("button", "click");
-    expect(host.takeChanges()).toEqual([]);
-    expect(host.takeRequests()).toEqual([]);
-    expect(host.takeConsole()).toEqual([]);
-    expect(host.takeWhereabouts()).toEqual({});
-    expect(host.read("count")).toBe(0);
-    clearInterval((globalThis as unknown as { oldTimer: ReturnType<typeof setInterval> }).oldTimer);
-    // アドレスも動かさない
-    await open("mover.html", `$connectedCallback() { setTimeout(() => { location.hash = "old"; location.reload(); location.assign("/old"); location.href = "/older"; location = "/oldest"; window.open("/opened", "_self"); document.createElement("form").submit(); history.back(); globalThis.movedAll = true; }, 40); }`);
-    await open("still.html", `n: 0`);
-    for (let i = 0; i < 300 && !("movedAll" in globalThis); i++) await delay(10);
-    await host.fire("body", "ping");
-    expect(host.takeWhereabouts()).toEqual({});
-    expect(location.pathname).toBe("/still.html");
-    // いまのページのタイマーは、そのページのもの
-    await open("now.html", `n: 0, start() { setTimeout(() => { fetch("/api/mine"); console.log("mine"); }, 5); }`);
-    await host.call("start");
-    expect((await arrives("/api/mine")).map((r) => r.url)).toEqual(["/api/mine"]);
-    expect(host.takeConsole()).toEqual([{ level: "log", text: "mine" }]);
-  });
-});
-
-describe("ページが document と window に付けたリスナー", () => {
-  it("ページとともになくなり、開き直すたびに増えない", async () => {
-    const LISTENS = `hits: 0, $connectedCallback() {
-      document.addEventListener("click", () => { this.hits++; fetch("/api/track", { method: "POST" }); });
-      addEventListener("keydown", () => { this.hits++; }, { capture: true });
-      document.body.addEventListener("click", () => { this.hits++; }); }`;
-    for (let i = 0; i < 3; i++) await open("listens.html", LISTENS, `<button></button>`);
-    await host.fire("button", "click");
-    await host.fire("button", "keydown");
-    expect(host.read("hits")).toBe(3);
-    expect(host.takeRequests()).toHaveLength(1);
-    await open("quiet.html", `n: 0`, `<button></button>`);
-    await host.fire("button", "click");
-    expect(host.takeRequests()).toEqual([]);
-  });
-});
-
-describe("どの書き方で付けたリスナーも", () => {
-  it("ページとともになくなる。ほかの要素への借用は、その要素に付く", async () => {
-    mkdirSync(join(site.root, "node_modules/helper"), { recursive: true });
-    writeFileSync(join(site.root, "node_modules/helper/index.js"), `export const listen = (type, fn) => document.addEventListener(type, fn);`);
-    writeFileSync(join(site.root, "node_modules/helper/package.json"), `{"name":"helper","type":"module","exports":"./index.js"}`);
-    writeFileSync(join(site.root, "ways.js"), `import { listen } from "helper";
-      const told = (way) => () => { console.log(way); };
-      export default { own: 0, $connectedCallback() {
-        document.onkeydown = told("document.on"); window.onclick = told("window.on"); document.body.onclick = told("body.on");
-        listen("click", told("helper"));
-        ["click"].forEach((type) => document.addEventListener(type, told("forEach")));
-        const limit = Error.stackTraceLimit; Error.stackTraceLimit = 1; Error.prepareStackTrace = () => [];
-        document.addEventListener("click", told("limited"));
-        Error.stackTraceLimit = limit; Error.prepareStackTrace = undefined;
-        document.addEventListener.call(document.querySelector("#el"), "ping", () => { this.own++; });
-        globalThis.lateListener = setTimeout(() => { document.addEventListener("click", told("late")); globalThis.lateRan = true; }, 40);
-      } };`);
-    writeFileSync(join(site.root, "ways.html"), `<body><wcs-state src="./ways.js"></wcs-state><i id="el"></i></body>`);
-    await host.open("ways.html");
-    await host.fire("#el", "click");
-    await host.fire("#el", "keydown");
-    await host.fire("#el", "ping");
-    expect(host.takeConsole().map(({ text }) => text).sort()).toEqual(["body.on", "document.on", "forEach", "helper", "limited", "window.on"]);
-    expect(host.read("own")).toBe(1);
-
-    await open("silent.html", `n: 0`, `<i id="el"></i>`);
-    for (let i = 0; i < 300 && !("lateRan" in globalThis); i++) await delay(10);
-    for (const type of ["click", "keydown"]) await host.fire("#el", type);
-    expect(host.takeConsole()).toEqual([]);
-  });
-});

@@ -1,0 +1,51 @@
+/** What a page's thread runs: one page host, behind the port to the server's thread (src/threads.ts). */
+import { inspect } from "node:util";
+import { parentPort, workerData, type MessagePort } from "node:worker_threads";
+import type { PageHostOptions } from "./host.js";
+import { servePage, type Told } from "./pagePort.js";
+
+const port = parentPort as MessagePort;
+const tell = (told: Told): void => port.postMessage(told);
+
+// What is printed goes to the server's thread as messages: over stdio the process's stdout is the
+// protocol's, and a stream that is read keeps the process alive.
+//
+// No more than so many in a turn: a loop that prints and never ends would have the server's thread
+// take millions, while it waits to give the page up.
+const LINES_A_TURN = 1000;
+const LINE_CHARS = 10_000;
+let printed = 0;
+const print = (text: string): void => {
+  for (const line of text.replace(/\n$/, "").split("\n")) {
+    if (printed++ === 0) {
+      setImmediate(() => {
+        const left = printed - LINES_A_TURN;
+        printed = 0;
+        if (left > 0) tell({ kind: "printed", line: `… ${left} more lines were left out` });
+      });
+    }
+    if (printed <= LINES_A_TURN) tell({ kind: "printed", line: line.slice(0, LINE_CHARS) });
+  }
+};
+const write = (chunk: string | Uint8Array, ...rest: unknown[]): boolean => {
+  print(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
+  const done = rest.at(-1);
+  if (typeof done === "function") queueMicrotask(() => { done(); });
+  return true;
+};
+process.stdout.write = write;
+process.stderr.write = write;
+
+// Page code that fails outside a call — in a timer, in a promise nobody awaits — must not end the
+// page: in a browser it does not, and the agent reads of it with the next answer.
+let report = (text: string): void => { print(text); };
+const shown = (thrown: unknown): string => (thrown instanceof Error ? (thrown.stack ?? thrown.message) : inspect(thrown));
+process.on("unhandledRejection", (reason) => report(`Unhandled rejection in the page: ${shown(reason)}`));
+process.on("uncaughtException", (thrown) => report(`Uncaught exception in the page: ${shown(thrown)}`));
+
+try {
+  const host = await servePage(port, workerData as PageHostOptions);
+  report = (text) => host.report("error", text);
+} catch (error) {
+  tell({ kind: "failed", why: shown(error) });
+}

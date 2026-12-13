@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPageHost, type PageHost, type StateKey } from "../src/host";
 import { canHookModules } from "../src/modules";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 let site: Site;
 let host: PageHost;
@@ -13,7 +13,7 @@ const stderr: string[] = [];
 
 beforeAll(async () => {
   site = copySite();
-  host = await createPageHost({ root: site.root, stderr: (line) => stderr.push(line) });
+  host = await reopeningHost({ root: site.root, stderr: (line) => stderr.push(line) });
 });
 
 afterAll(async () => {
@@ -31,7 +31,7 @@ describe("createPageHost", () => {
   });
 
   it("開いている間は二つ目を断る", async () => {
-    await expect(createPageHost({ root: site.root })).rejects.toThrow(/already open in this process/);
+    await expect(createPageHost({ root: site.root })).rejects.toThrow(/already open in this thread/);
   });
 
   it("root は絶対パスで持つ", () => {
@@ -788,21 +788,15 @@ describe("console", () => {
 });
 
 describe("onChange", () => {
-  it("state の変更とページの開き直しで呼ばれ、解除後は呼ばれない", async () => {
+  it("state の変更で呼ばれ、解除後は呼ばれない", async () => {
     await host.open("cart/index.html");
     let calls = 0;
     const stop = host.onChange(() => { calls++; });
     await host.write("count", 99);
     expect(calls).toBeGreaterThan(0);
 
-    calls = 0;
-    await host.open("inline.html");
-    expect(calls).toBeGreaterThan(0);
-    host.takeConsole();
-
     stop();
     calls = 0;
-    await host.open("cart/index.html");
     await host.write("count", 1);
     expect(calls).toBe(0);
   });
@@ -828,13 +822,10 @@ describe("順番", () => {
       host.call("later", [20]),
       host.write("count", 100),
       host.call("increment"),
-      host.open("inline.html"),
     ]);
-    expect(results[0]).toEqual({ result: "done" });
-    expect(results[1]).toBe(100);
-    // 最後の open が終わった時点で、開いているのは inline.html
-    expect(host.page).toBe("inline.html");
-    host.takeConsole();
+    // later は count に 10 を足してから終わる
+    expect(results).toEqual([{ result: "done" }, 100, { result: undefined }]);
+    expect(host.read("count")).toBe(101);
   });
 
   it("失敗した操作の後も次の操作は進む", async () => {
@@ -847,17 +838,22 @@ describe("順番", () => {
 });
 
 describe("close", () => {
-  it("閉じた後は操作できず、二度閉じても何も起きない。閉じれば次のホストを作れる", async () => {
-    await host.open("cart/index.html");
+  it("ホストが開くページは一つ。閉じた後は操作できず、二度閉じても何も起きない。閉じれば次のホストを作れる", async () => {
+    await host.close();
+    const own = await createPageHost({ root: site.root, stderr: () => undefined });
+    // 読めないファイルは、まだ何も開いていない
+    await expect(own.open("nope.html")).rejects.toThrow(/Cannot read/);
+    await own.open("cart/index.html");
+    await expect(own.open("inline.html")).rejects.toThrow(/another page takes another host/);
     const before = console.log;
-    await host.close();
+    await own.close();
     expect(console.log).not.toBe(before);
-    await host.close();
-    await expect(host.open("cart/index.html")).rejects.toThrow(/The page host is closed/);
-    expect(() => host.describe()).toThrow(/The page host is closed/);
-    expect(host.page).toBeNull();
+    await own.close();
+    await expect(own.open("cart/index.html")).rejects.toThrow(/The page host is closed/);
+    expect(() => own.describe()).toThrow(/The page host is closed/);
+    expect(own.page).toBeNull();
 
-    host = await createPageHost({ root: site.root, stderr: () => undefined });
+    host = await reopeningHost({ root: site.root, stderr: () => undefined });
     await host.open("inline.html");
     expect(host.read("title")).toBe("Hello");
   });
@@ -866,12 +862,12 @@ describe("close", () => {
     await host.close();
     await expect(createPageHost({ root: join(site.root, "inline.html") })).rejects.toThrow(/is not a directory/);
     await expect(createPageHost({ root: join(site.root, "nowhere") })).rejects.toThrow(/is not a directory/);
-    host = await createPageHost({ root: site.root, stderr: () => undefined });
+    host = await reopeningHost({ root: site.root, stderr: () => undefined });
   });
 });
 
 describe("ページの外枠", () => {
-  it("<html> と <body> の属性はページのもので、次のページには残らない", async () => {
+  it("<html> と <body> の属性も、ページのもの", async () => {
     writeFileSync(join(site.root, "dark.html"), `<html lang="ja"><body class="dark" onload="boom()" data-wcs="class.dark: dark"><wcs-state json='{"dark":true}'></wcs-state></body></html>`);
     await host.open("dark.html");
     expect(document.documentElement.getAttribute("lang")).toBe("ja");
@@ -879,10 +875,6 @@ describe("ページの外枠", () => {
     expect(document.body.hasAttribute("onload")).toBe(false);
     // エンジンは、<body> の束縛が働かないことを言う
     expect(JSON.stringify(host.takeConsole())).toContain("[wcs/body-binding]");
-    await host.open("inline.html");
-    expect(document.documentElement.hasAttribute("lang")).toBe(false);
-    expect(document.body.attributes).toHaveLength(0);
-    host.takeConsole();
   });
 
   it("残っている <template> の中のスクリプトも、body 全体のスナップショットには出ない", async () => {

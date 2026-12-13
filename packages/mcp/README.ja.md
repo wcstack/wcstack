@@ -66,14 +66,14 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 | ツール | 引数 | 答え |
 |---|---|---|
-| `page_open` | `file`, `url?`, `fresh?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
-| `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します |
+| `page_open` | `file`, `url?`, `fresh?`, `stored?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
+| `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します。`{ location, back, forward }` — 移った先のアドレスと、それぞれの方向に残っている履歴の数 |
 | `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき）。データ・リストと、パス getter 以外の getter には、いまの値の `type` が付き、JSON で 200 文字以内なら `value` に値そのものも付きます。例外を投げる getter には `error` が付きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
 | `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{ result: null, undefined: true }`、まだ終わっていなければ `{ pending: true }`（後述） |
 | `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く）。フォームのコントロールはいまの状態を示し、行の要素には `data-wcs-bound`（後述）が付きます |
-| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）も返します。`dialog: "dismiss"` は、イベントが出した `confirm()` に「キャンセル」と答えます |
+| `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）も返します |
 | `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | ページが出したリクエスト（後述）に答え、ページが追随するのを待ちます。`{ answered }` |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
@@ -146,14 +146,14 @@ agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
       ← { "defaultPrevented": true, "changed": [ { "path": "routeName", "value": "home" }, … ], …, "location": "/" }
 
 agent → page_go   { "steps": -1 }
-      ← { …, "location": "/login?next=%2Faccount" }
+      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, … }
 ```
 
 - `url` を省略すると、`<base href>` のあるページはそこで、ないページは `--root` からのファイルのパスで開きます（`shop/index.html` なら `/shop/`）。`<base href>` はページ自身のディレクトリともみなします。`/` で配信する前提で書かれたアプリが `shop/` にあれば、その `/state.js` は `shop/` の中から見つかります。そこにないファイルは `--root` の下を探します。
 - アドレスが前と変わったとき、答えに `location` が付きます。何かが別のページを求めたとき — リンク、どのハンドラもキャンセルしなかったフォーム、`location.href = …` — は `leaves` が付きます。`#prevent` を忘れた、`action` のないフォームのように、自分自身をもう一度求めたときも同じです。ブラウザならそれを読み込みますが、ここではページもアドレスもそのままで、別のページは `page_open` で開きます。
-- `localStorage` と `sessionStorage` の中身は、再読み込みと同じく、次の `page_open` にも残ります。`fresh: true` は、cookie も含めて先に空にします。
+- `localStorage`、`sessionStorage`、cookie の中身は、再読み込みと同じく、次の `page_open` にも残ります。`fresh: true` は先に空にします。`stored` は、いまある中身に加えて `localStorage` に値を入れます。`{ "shop.session": { "token": "t" } }` なら、前にログインした会員としてページを開きます（文字列はそのまま、それ以外は JSON で保存します）。
 - `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
-- `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した `dom_fire` に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
+- `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
 - ページの `<title>` も見られます: `dom_snapshot { "selector": "title" }`。
 
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
@@ -171,6 +171,7 @@ agent → page_go   { "steps": -1 }
 - `requests` は、答えを待っているページのリクエストを古い順に並べ、続けて、前の答えの後にページが取りやめたものを並べます。各要素は `{ id, method, url }` で、あれば `headers`、`body`（最初の 2,000 文字）、`aborted` も付きます。どの答えにもあり、待っているものがなければ `[]` です。載るのは 50 件までで、残りの数は `requestsMore` が伝えます。
 - `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
 - `location` と `leaves` は、ページが移った先、求めた先です（上記）。そのときだけ付きます。
+- `stored` は、前の答えの後に `localStorage`（`"session": true` の付いたものは `sessionStorage`）で変わったものの一覧です。各キーに、いまの `value`、200 文字を超えるなら代わりに `length`、ページが消したなら `"removed": true` が付きます。そのときだけ付き、載るのは 50 件までで、残りの数は `storedMore` が伝えます（cookie も残りますが、ここには載りません）。保存済みのログインを開始時に消してしまうページなら、ここに出ます: `"stored": [ { "key": "shop.session", "removed": true } ]`。
 - `returned` は、`state_call` が `pending` と答えたメソッドのうち、前の答えの後に終わったものの一覧です。各要素は `{ method, result }` で、結果が 200 文字を超えるときは代わりに `type`、例外を投げたときは `error` が付きます。そのときだけ付きます。
 - ツールが返す中身が 100,000 文字を超えるときは、もっと絞るよう伝えるメッセージで断ります — より深いパスか、セレクタを指定してください。`requests` と `console` にはそれぞれ別に 30,000 文字までの場所があり、載らなかった数を伝えます。
 - 答えは、呼び出しが届いた順に 1 つずつ作ります。どの答えも、その呼び出しが起こしたことを載せます。
@@ -181,43 +182,42 @@ agent → page_go   { "steps": -1 }
 - **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのカスタム要素 — `<wcs-ws>`、ページ独自のもの — は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
 - **ページのスクリプトは動きません** — `<head>` の CDN ワンライナーも、マークアップの横に書いたインラインの `<script>` も。そのため上のパッケージは、ページが読み込んでいてもいなくても動きます。ページが要素を使っているのにパッケージの名前がどこにもないものは、ブラウザでは何もしないので、`missingScripts` に列挙します（`@wcstack/state` の名前もないページ、つまりバンドラのページは判断しません）。state 自身のスクリプトは動きます: `<wcs-state src="./state.js">`、`json=`、または `<wcs-state>` の中のインライン `<script type="module">`。
 - **モジュールはブラウザと同じ規則で見つけます**: `"./lib.js"` はそのファイルの隣、`"/lib.js"` とサイト自身の URL はページのルートの下、名前はページの import map から。CDN の `@wcstack/…` は、URL のバージョンにかかわらず、手元のパッケージを使います。それ以外のネットワーク上のモジュールは失敗し、エラーがその URL を示します。インラインの state やガードは、ブラウザと同じく、相対パスのモジュールを `import` できません。横にある `package.json` が何と言っていても、`.js` はすべて ES モジュールです。これには Node 22.15 以降が必要です。それより古い Node で見つかるのは、別ファイルの state からの相対パスだけです。
-- **編集したらページを開き直してください。** state ファイルは `page_open` のたびに読み直され、それが import するモジュールも読み直されます — Node 22.15 以降の場合。それより古い Node では import されたモジュールは最初のコピーのままなので、編集後はサーバーを再起動してください。`<wcs-layout src>` のファイルは、どの Node でもサーバーが動いている間に一度しか読まないので、これも再起動が必要です。
-- **一度しか報告されない間違いがあります。** `@wcstack/state` は、`<body>` に書いたバインディングや、ほかのフレームワークのディレクティブなど、いくつかの間違いを、ドキュメントやプロセスごとに一度だけ伝えます。サーバーではどちらも 1 つです。そのため、開き直した後に `console` が空でも、間違いがなくなったとは限りません。`npx @wcstack/lint` なら、ファイルの中の間違いを毎回見つけます。
+- **編集したらページを開き直してください。** `page_open` のたびに、ページは専用のスレッドで、新しい window と読み直したモジュールから始まります。前のページは、動かしたままのものも含めてすべてなくなります。残るのは、ブラウザと同じく、サイトが保存したものだけです（そのページが最後の答えの後にしたことは、もう伝えません）。
+- **戻ってこないページは閉じます。** 無限ループに入ったコードは、数秒待ってからスレッドごと止めます。答えは、ページが出力したものと一緒にそう伝え、次の `page_open` は動きます。
 - **Navigation API はありません。** そのためルーターは、それがないブラウザと同じように動きます。`<wcs-link>`、`navigateUrl`、戻る・進むはページの中で移りますが、ふつうの `<a href="/items/3">` はページの読み込み（`leaves`）になります。Navigation API のあるブラウザでは、ルーターが引き受けます。
 - **window は 1 つです。** `window.open()` や、`target="_blank"` のリンクやフォームは何も開かず、`console` でそう伝えます。
-- **ページのコードが始めたインターバルは、別のページを開いても続きます**。ただし、それが書いたもの、求めたもの、出力したもの、動かしたアドレスは、新しいページのものにはなりません。コードが `window`、`document`、`<html>`、`<body>` に付けたリスナーは外します（それらを見張る `MutationObserver` は外れません）。
 - **Shadow root はスナップショットに含まれません**。属性に反映されないプロパティのうち、含まれるのはフォームのコントロールの `value`、`checked`、`selected` だけです（`indeterminate` などは含まれません）。それ以外は state を読んでください。
 - **happy-dom はブラウザではありません。** レイアウト、実際のイベントのタイミング、後からの `customElements.define` は再現されません — [`@wcstack/testing`](../testing/README.ja.md) が挙げている死角と同じです。それらに依存する部分には、実ブラウザのテストを残してください。
 
 ## 信頼
 
-ページの state は JavaScript で、サーバーのプロセスの中で、サーバーの権限で動きます — ページのテストを実行するのと同じです。テストを実行してよいページだけを開いてください。`page_open`、`<wcs-state src>`、ファイルで答えるリクエストは、`--root` の外のファイルを読みません。外へ出るリンク（シンボリックリンク）の先も同じです。ただし、state のコードは閉じ込められていません。プロセスが読み書きできるものは何でも読み書きできます。`fetch()` はネットワークに届きませんが、ほかの出口（`WebSocket`）は閉じていません。
+ページの state は JavaScript で、サーバーのプロセスのスレッドの中で、サーバーの権限で動きます — ページのテストを実行するのと同じです。スレッドはページどうしを分けるもので、サンドボックスではありません。テストを実行してよいページだけを開いてください。`page_open`、`<wcs-state src>`、ファイルで答えるリクエストは、`--root` の外のファイルを読みません。外へ出るリンク（シンボリックリンク）の先も同じです。ただし、state のコードは閉じ込められていません。プロセスが読み書きできるものは何でも読み書きできます。`fetch()` はネットワークに届きませんが、ほかの出口（`WebSocket`）は閉じていません。
 
 stdio では stdout がプロトコルを運びます。ページが出力したものはすべて stderr に送られ、次の答えの `console` に入ります。
 
 ## API
 
-bin は 3 つの関数でできていて、自前のホストのためにエクスポートしています。
+bin は 3 つの関数でできていて、自前のサーバーのためにエクスポートしています。
 
 ```ts
-import { createPageHost, createMcpServer, run } from "@wcstack/mcp";
+import { createPages, createMcpServer, run } from "@wcstack/mcp";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
-const host = await createPageHost({ root: "./public" });   // プロセスに 1 つ
-const opened = await host.open("index.html");
-await host.write("count", 5);
-console.error(host.snapshot("#count"));
+const pages = createPages({ root: "./public" });
+const { value, error, report } = await pages.open("index.html");
+await pages.ask("write", "count", 5);
+console.error((await pages.ask("snapshot", "#count")).value);
 
-serveStdio(() => createMcpServer(host));                    // すべての接続の後ろに同じホスト
+serveStdio(() => createMcpServer(pages));                   // すべての接続の後ろに同じページ
 ```
 
 | エクスポート | 説明 |
 |---|---|
-| `createPageHost(options?)` | MCP なしのページ: `open` / `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `tree` / `takeRequests` / `respond` / `takeReturned` / `takeChanges` / `takeWhereabouts` / `takeConsole` / `onChange` / `close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
-| `createMcpServer(host)` | 上のツールとリソースを持つ `McpServer`（`@modelcontextprotocol/server`） |
-| `run(argv, io)` | `wcs-mcp` が実行するもの。`{ host, close() }` で解決するか、実行するものがないとき（`--help`、引数の間違い）は終了コードで解決します |
+| `createPages(options?)` | MCP なしのページ: `open(file, init?)` と、`describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait`（報告だけ） / `contents`（保存されているものすべて） / `tree` のための `ask(call, …args)`。どれも `value` か `error` と、（`tree` 以外は）前の答えの後にページで起きたことの `report`（`changes`、`requests`、`console`、`returned`、`stored`、`location`、`leaves`）で解決します。ほかに `onChange`、`close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
+| `createMcpServer(pages)` | 上のツールとリソースを持つ `McpServer`（`@modelcontextprotocol/server`） |
+| `run(argv, io)` | `wcs-mcp` が実行するもの。`{ pages, close() }` で解決するか、実行するものがないとき（`--help`、引数の間違い）は終了コードで解決します |
 
-ホストはプロセスに 1 つです。happy-dom の window のグローバルと console はプロセスのものなので、2 つ目の `createPageHost()` は、1 つ目を閉じるまで reject します。
+ページが必要とするものを読み込むには 1 秒近くかかるので、次のページのスレッドは、いつも先に用意しておきます。
 
 ## state への届き方
 

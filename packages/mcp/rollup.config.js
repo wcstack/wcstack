@@ -1,6 +1,7 @@
 // Hand-written (registered as a DEVIATION in scripts/sync-package-configs.mjs):
-// a node MCP server — no src/auto bootstrap, one library entry plus the `wcs-mcp`
-// bin entry; the wcstack packages, happy-dom, the MCP SDK and node built-ins stay
+// a node MCP server — no src/auto bootstrap, one library entry, the `wcs-mcp` bin
+// entry and the module a page's worker thread runs (both of the others name it
+// beside themselves); the wcstack packages, happy-dom, the MCP SDK and node built-ins stay
 // external (they are the package's dependencies, resolved at run time).
 import typescript from "@rollup/plugin-typescript";
 import json from "@rollup/plugin-json";
@@ -38,6 +39,17 @@ export default [
       format: "esm",
       sourcemap: true,
       banner: "#!/usr/bin/env node",
+    },
+    external,
+    plugins: tsPlugin(),
+  },
+  // The module of a page's thread (src/threads.ts)
+  {
+    input: "src/page-thread.ts",
+    output: {
+      file: "dist/page-thread.js",
+      format: "esm",
+      sourcemap: true,
     },
     external,
     plugins: tsPlugin(),

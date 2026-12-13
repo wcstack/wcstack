@@ -1,14 +1,14 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPageHost, type PageHost } from "../src/host";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 let site: Site;
 let host: PageHost;
 
 beforeAll(async () => {
   site = copySite();
-  host = await createPageHost({ root: site.root, timeout: 300, stderr: () => undefined });
+  host = await reopeningHost({ root: site.root, timeout: 300, stderr: () => undefined });
 });
 
 afterAll(async () => {

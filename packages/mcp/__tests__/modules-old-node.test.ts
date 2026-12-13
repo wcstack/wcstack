@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPageHost, type PageHost } from "../src/host";
 import { canHookModules } from "../src/modules";
-import { copySite, type Site } from "./site";
+import { copySite, reopeningHost, type Site } from "./site";
 
 vi.mock("node:module", async (original) => ({ ...(await original<Record<string, unknown>>()), registerHooks: undefined }));
 
@@ -15,7 +15,7 @@ let host: PageHost;
 
 beforeAll(async () => {
   site = copySite();
-  host = await createPageHost({ root: site.root, stderr: () => undefined });
+  host = await reopeningHost({ root: site.root, stderr: () => undefined });
 });
 
 afterAll(async () => {

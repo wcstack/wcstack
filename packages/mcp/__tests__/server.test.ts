@@ -2,13 +2,18 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { createPageHost, type PageHost } from "../src/host";
 import { createMcpServer, MAX_CHANGES, MAX_LIST_CHARS, MAX_REQUESTS, MAX_RESULT_CHARS, STATE_URI } from "../src/server";
+import { createPages, type Pages } from "../src/threads";
 import { VERSION } from "../src/version";
 import { copySite, type Site } from "./site";
+import { builtThread, type BuiltThread } from "./thread";
+
+// (the thread's module is built first, and each page is a thread: on a busy machine that takes its time)
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let site: Site;
-let host: PageHost;
+let thread: BuiltThread;
+let pages: Pages;
 let client: Client;
 const updated: string[] = [];
 
@@ -39,9 +44,10 @@ async function call(
 
 beforeAll(async () => {
   site = copySite();
-  host = await createPageHost({ root: site.root, stderr: () => undefined });
+  thread = await builtThread();
+  pages = createPages({ root: site.root, stderr: () => undefined, thread: thread.url });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(host).connect(serverSide);
+  await createMcpServer(pages).connect(serverSide);
   client = new Client({ name: "test", version: "0.0.0" });
   client.setNotificationHandler("notifications/resources/updated", (notification) => {
     updated.push(notification.params.uri);
@@ -51,7 +57,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client.close();
-  await host.close();
+  await pages.close();
+  thread.remove();
   site.remove();
 });
 
@@ -68,7 +75,7 @@ describe("サーバーの自己紹介", () => {
     expect(readOnly).toEqual(["state_describe", "state_read", "dom_snapshot"]);
     const write = tools.find((t) => t.name === "state_write")!;
     expect(write.inputSchema.required).toEqual(["path", "value"]);
-    expect(Object.keys(write.inputSchema.properties!)).toEqual(["path", "value", "indexes"]);
+    expect(Object.keys(write.inputSchema.properties!)).toEqual(["path", "value", "indexes", "dialog"]);
     expect(tools.find((t) => t.name === "page_open")!.inputSchema.properties!.file).toMatchObject({ type: "string" });
   });
 });
@@ -123,7 +130,7 @@ describe("page_open", () => {
     const result = await client.callTool({ name: "page_open", arguments: {} }).then((r) => r, (e: unknown) => e);
     const failed = result instanceof Error || (result as { isError?: boolean }).isError === true;
     expect(failed).toBe(true);
-    expect(host.page).toBe("inline.html");
+    expect(pages.page).toBe("inline.html");
   });
 });
 
@@ -185,16 +192,16 @@ describe("state のツール", () => {
 
   it("大きすぎる答えは、絞るよう伝える error にする", async () => {
     await call("state_write", { path: "note", value: "short" });
-    await host.write("note", "x".repeat(MAX_RESULT_CHARS + 1));
+    await pages.ask("write", "note", "x".repeat(MAX_RESULT_CHARS + 1));
     const { payload, isError } = await call("state_read", { path: "note" });
     expect(isError).toBe(true);
     expect(payload.error).toMatch(/The answer is \d+ characters, over the 100000 this server gives/);
-    await host.write("note", null);
+    await pages.ask("write", "note", null);
   });
 
   it("console 出力が多すぎても答えは失敗にならず、入る分だけ載せて残りの数を伝える", async () => {
-    host.takeConsole();
-    for (let i = 0; i < 60; i++) host.report("log", `${"x".repeat(1900)} ${i}`);
+    await pages.ask("describe");
+    for (let i = 0; i < 60; i++) pages.say("log", `${"x".repeat(1900)} ${i}`);
     const { payload, printed, isError } = await call("state_read", { path: "count" });
     expect(isError).toBe(false);
     expect(typeof payload.value).toBe("number");
@@ -214,11 +221,11 @@ describe("state のツール", () => {
   });
 
   it("JSON が運べない値も、名前を付けて答える", async () => {
-    await host.write("note", { when: new Date(0), tags: new Set(["a"]), big: 1n, bad: NaN });
+    await pages.ask("write", "note", { when: new Date(0), tags: new Set(["a"]), big: 1n, bad: NaN });
     expect((await call("state_read", { path: "note" })).payload).toEqual({
       value: { when: "1970-01-01T00:00:00.000Z", tags: { "[Set]": ["a"] }, big: "1n", bad: "NaN" },
     });
-    await host.write("note", null);
+    await pages.ask("write", "note", null);
   });
 });
 
@@ -336,7 +343,7 @@ describe("リソース", () => {
 describe("接続の終わり", () => {
   it("閉じたサーバーはホストの変更を聞かなくなり、ホストは使い続けられる", async () => {
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    const second = createMcpServer(host);
+    const second = createMcpServer(pages);
     let closedCalled = false;
     second.server.onclose = ((previous) => () => {
       closedCalled = true;
@@ -349,15 +356,15 @@ describe("接続の終わり", () => {
     await second.close();
     expect(closedCalled).toBe(true);
     // 閉じた後の変更で、何も投げない
-    await host.write("count", 7);
-    expect(host.read("count")).toBe(7);
+    await pages.ask("write", "count", 7);
+    expect((await pages.ask("read", "count")).value).toBe(7);
   });
 
   it("接続していないサーバーは、変更があっても通知を送ろうとしない", async () => {
-    const idle = createMcpServer(host);
+    const idle = createMcpServer(pages);
     expect(idle.isConnected()).toBe(false);
-    await host.write("count", 8);
-    expect(host.read("count")).toBe(8);
+    await pages.ask("write", "count", 8);
+    expect((await pages.ask("read", "count")).value).toBe(8);
   });
 });
 
@@ -435,7 +442,7 @@ describe("ページのアドレスとダイアログ", () => {
   });
 
   it("page_go で戻り、戻る先がなければ error", async () => {
-    expect((await call("page_go", { steps: -1 })).payload).toEqual({ location: "/app/one" });
+    expect((await call("page_go", { steps: -1 })).payload).toEqual({ location: "/app/one", back: 0, forward: 1 });
     const { payload, isError } = await call("page_go", { steps: -1 });
     expect(isError).toBe(true);
     expect(payload.error).toContain("0 back and 1 forward");
@@ -482,5 +489,42 @@ describe("同時に届いたツール", () => {
     expect(payload).toEqual({ pending: true });
     expect((await call("network_respond", { id: requests[0].id, status: 201 })).payload).toEqual({ answered: requests[0].id, returned: [{ method: "get", result: 201 }] });
     expect((await call("state_describe")).payload.returned).toBeUndefined();
+  });
+});
+
+describe("stored", () => {
+  it("page_open で渡したものがあり、ページが書いたものが答えに出る。長いものは文字数、消したものは null", async () => {
+    writeFileSync(join(site.root, "keeps.html"), `<body><wcs-state><script type="module">export default { who: "", $connectedCallback() { this.who = JSON.parse(localStorage.getItem("shop.session") ?? "{}").user ?? "nobody"; },
+      save() { localStorage.setItem("cart", "[1,2]"); localStorage.setItem("note", "plain"); localStorage.setItem("big", "x".repeat(300)); sessionStorage.setItem("tab", "1"); localStorage.removeItem("shop.session"); },
+      nothing() { localStorage.setItem("note", "null"); }, many() { for (let i = 0; i < 60; i++) localStorage.setItem("k" + i, "1"); } };</script></wcs-state></body>`);
+    const opened = await call("page_open", { file: "keeps.html", fresh: true, stored: { "shop.session": { user: "ann" }, plain: "as it is" } });
+    expect(opened.payload.stored).toBeUndefined();
+    expect((await call("state_read", { path: "who" })).payload).toEqual({ value: "ann" });
+    expect((await call("state_call", { method: "save" })).payload.stored).toEqual([
+      { key: "cart", value: [1, 2] }, { key: "note", value: "plain" }, { key: "big", length: 300 }, { key: "shop.session", removed: true }, { key: "tab", session: true, value: 1 },
+    ]);
+    // null という値と、消したことは違う
+    expect((await call("state_call", { method: "nothing" })).payload.stored).toEqual([{ key: "note", value: null }]);
+    const many = await call("state_call", { method: "many" });
+    expect(many.payload.stored).toHaveLength(MAX_CHANGES);
+    expect(many.payload.storedMore).toBe(10);
+    expect((await call("page_open", { file: "keeps.html" })).payload.state[0]).toMatchObject({ value: "nobody" });
+  });
+});
+
+describe("ほかの操作が出すダイアログ", () => {
+  it("state_call・state_write・network_respond・page_go でも、dialog で断れる", async () => {
+    writeFileSync(join(site.root, "asks.html"), `<body><wcs-state><script type="module">const ask = (what) => confirm(what + "?"); export default { said: [], n: 0, $watch: { n() { this.said = this.said.concat(ask("write")); } },
+      call() { return ask("call"); }, async load() { await fetch("/api/x"); this.said = this.said.concat(ask("respond")); }, move() { history.pushState(null, "", "/two"); },
+      $connectedCallback() { addEventListener("popstate", () => { this.said = this.said.concat(ask("go")); }); } };</script></wcs-state></body>`);
+    await call("page_open", { file: "asks.html" });
+    expect((await call("state_call", { method: "call", dialog: "dismiss" })).payload).toEqual({ result: false });
+    expect((await call("state_call", { method: "call" })).payload).toEqual({ result: true });
+    await call("state_write", { path: "n", value: 1, dialog: "dismiss" });
+    const { requests } = await call("state_call", { method: "load" });
+    await call("network_respond", { id: requests[0].id, dialog: "dismiss" });
+    await call("state_call", { method: "move" });
+    await call("page_go", { steps: -1, dialog: "dismiss" });
+    expect((await call("state_read", { path: "said" })).payload).toEqual({ value: [false, false, false] });
   });
 });
