@@ -11,18 +11,17 @@ AI エージェントは wcstack のページを書いても、それを試す�
 ```
 agent → page_open   { "file": "index.html" }
       ← { "page": "index.html", "location": "/",
-          "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
-                     { "key": "increment", "kind": "method", "signature": "increment()" } ],
+          "state": { "data": { "count": 0 }, "methods": [ "increment()" ] },
           "undefinedElements": [], "scriptsNotRun": [], "missingScripts": [],
-          "changed": [], "requests": [],
+          "changed": {}, "requests": [],
           "console": [ { "level": "error",
                          "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
 
 agent → dom_fire     { "selector": "button", "type": "click" }
-      ← { "defaultPrevented": false, "changed": [ { "path": "count", "value": 1 } ], "requests": [], "console": [] }
+      ← { "defaultPrevented": false, "changed": { "written": { "count": 1 } }, "requests": [], "console": [] }
 
 agent → dom_snapshot { "selector": "#count" }
-      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "changed": [], "requests": [], "console": [] }
+      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "changed": {}, "requests": [], "console": [] }
 ```
 
 ## 実行する
@@ -66,9 +65,9 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 | ツール | 引数 | 答え |
 |---|---|---|
-| `page_open` | `file`, `url?`, `fresh?`, `stored?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, scriptsNotRun, missingScripts }` — `state_describe` と同じ形の state のキー（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、動かなかったページのスクリプト、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
+| `page_open` | `file`, `url?`, `fresh?`, `stored?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, scriptsNotRun, missingScripts }` — `state_describe` と同じ形の state（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、動かなかったページのスクリプト、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
 | `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します。`{ location, back, forward }` — 移った先のアドレスと、それぞれの方向に残っている履歴の数 |
-| `state_describe` | — | `{ page, keys }` — トップレベルの各キーとその `kind`: `data` / `list`、`getter`（パス getter のキーはそのパス `items.*.subtotal`。setter があれば `settable`）、`method`（`signature` つき）。データ・リストと、パス getter 以外の getter には、いまの値の `type` が付き、JSON で 200 文字以内なら `value` に値そのものも付きます。例外を投げる getter には `error` が付きます |
+| `state_describe` | — | `{ page, state }` — トップレベルのキーで表した state。`data`（リストも）と `getters`: 今の値つき（JSON で 200 文字以下のとき）。`rowGetters`: 行ごとに値を持つパスの getter（`items.*.subtotal`）。`settable`: setter のある getter。`methods`: 書かれたとおりの先頭（`add(name, price = 0)`）。`notShown`: それより長い値や `undefined` が何であるか（`"array(12)"`、`"getter, undefined"`）。`errors`: getter が投げたもの。空になる部分は省きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
 | `state_call` | `method`, `args?` | 位置引数でメソッドを呼び、その完了（async も）とページの追随を待ちます。`{ result }`、何も返さなければ `{ result: null, undefined: true }`、まだ終わっていなければ `{ pending: true }`（後述） |
@@ -86,12 +85,12 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 
 ```
 agent → dom_fire { "selector": "#add", "type": "click" }
-      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "changed": [ … ], … }    // onsubmit#prevent が動いた
+      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "changed": { … }, … }    // onsubmit#prevent が動いた
 
 agent → dom_fire { "selector": "#join", "type": "click" }
       ← { "defaultPrevented": false,
           "invalid": [ { "element": "<input id=\"email\" type=\"email\" required>", "validity": ["valueMissing"] } ],
-          "changed": [], … }    // 何も送信されていない
+          "changed": {}, … }    // 何も送信されていない
 ```
 
 `invalid` は送信を断ったコントロールの一覧です — 空のままの必須項目、型やパターンに合わない値。それぞれが通らない `ValidityState` のチェックと、ページがメッセージを設定していれば（`setCustomValidity()`）`message` が付きます。ブラウザは最初の 1 つを利用者に示して何も送信しません。ホストも送信しません。
@@ -124,7 +123,7 @@ agent → dom_snapshot    { "selector": ".spinner" }                            
       ← { "html": "<div class=\"spinner\" aria-hidden=\"true\"></div>", … }
 
 agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "price": 2400 } ] }
-      ← { "answered": 1, "changed": [ { "path": "searchFetch.value", "value": [ … ] }, … ], "requests": [], … }
+      ← { "answered": 1, "changed": { "written": { "searchFetch.value": [ … ], … }, … }, "requests": [], … }
 ```
 
 - `body` は任意の JSON の値で、`application/json` として送ります。ほかの種類は、文字列と、その `content-type` を `headers` に渡してください。`status` は省略すると 200 です。`fail: true` は、接続がないときと同じようにリクエストを失敗させます。
@@ -143,7 +142,7 @@ agent → page_open { "file": "index.html", "url": "/account", "fresh": true }  
       ← { "page": "index.html", "location": "/login?next=%2Faccount", … }            // ルートのガードが送った先
 
 agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
-      ← { "defaultPrevented": false, "changed": [ { "path": "routeName", "value": "home" }, … ], …, "location": "/" }
+      ← { "defaultPrevented": false, "changed": { "written": { "routeName": "home", … }, … }, …, "location": "/" }
 
 agent → page_go   { "steps": -1 }
       ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, … }
@@ -155,6 +154,7 @@ agent → page_go   { "steps": -1 }
 - `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
 - `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
 - ページの `<title>` も見られます: `dom_snapshot { "selector": "title" }`。
+- 開いたことのあるファイルは、違うところだけを伝えます。`state` には、そのファイルについての最後の `page_open` か `state_describe` の答えと違うキー、`gone` にはなくなったキーがあり、`asBefore` が省いた数を言います。すべてを見るには `state_describe` を使ってください。
 
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
 
@@ -163,10 +163,10 @@ agent → page_go   { "steps": -1 }
 どのツールも、1 つの JSON オブジェクトをテキストと `structuredContent` の両方で返します。
 
 - 失敗は `{ "error": "…" }` と `isError` です。メッセージは次に何をすればよいかを伝えます: `The state has no "cuont". Its keys: count, items, …`
-- `changed` は、前の答えの後に state で変わったものの一覧で、何も変わっていなければ `[]` です。先に、書き込まれた各パス — ここからの書き込み、バインディング、ページのコード、その間に動いたタイマーによるもの — を行の `indexes` つきで並べます。続けて、値が前と違うトップレベルのキーのうち、書き込まれたパスがまだ言っていないものを `"written": false` を付けて並べます。書き込まれた値を読む getter や、ページがその場で書き換えたリストです（後者には、どのバインディングも、それを読む getter も追随しないので、新しい配列が要ります）。パス getter `items.*.subtotal` は行ごとに値があるので比べません。読んでください。対象はページ自身の state で、部品が shadow root の中に持つ state は載りません。それぞれ、JSON で 200 文字以内なら `value`、そうでなければ `type` が付きます（例外を投げる getter には `error`）。`changed` が空の click は、何も書いていません。そこにハンドラがないか、動いたハンドラが state を変えなかったかです。値はいまの値です。書いてから元に戻されたパス（ルーターの `navigateUrl` など）は、最初と同じ値で載ります。1 つの答えに載るのは 50 件までで、残りの数は `changedMore` が伝えます。
+- `changed` は、前の答えの後に state で変わったもので、何も変わっていなければ `{}` です。パスごとに、今の値を付けます。`written` は、書き込まれた各パス — ここからの書き込み、バインディング、ページのコード、その後に動いたタイマーによるもの — で、行のパスには `data-wcs-bound` と同じく行番号を付けます。`unwritten` は、値が前と違うトップレベルのキーのうち、書き込まれたパスがまだ名指していないものです。書き込まれたものを読む getter か、ページがその場で変えたリストです。その場で変えたリストは、どのバインディングも、それを読む getter も追いません — ページは新しい配列を作る必要があります（パスの getter `items.*.subtotal` は行ごとに値を持つので比べません。読んでください）。state はページ自身のものです。コンポーネントが shadow root の中に持つものは載りません。JSON で 200 文字を超える値は `notShown` に型で、getter が投げたものは `errors` に載ります。`changed` が空のクリックは何も書いていません。そこにハンドラがないか、動いたハンドラが state をそのままにしたかです。値は今のものです。書かれてから戻されたパス — ルーターの `navigateUrl` など — は、元の値で載ります。1 つの答えに載るのは 50 件までで、`changedMore` が省いた数を言います。
 
   ```json
-  "changed": [ { "path": "todos.*.done", "indexes": [1], "value": true }, { "path": "remaining", "value": 1, "written": false } ]
+  "changed": { "written": { "todos.*.done [1]": true }, "unwritten": { "remaining": 1 } }
   ```
 - `requests` は、答えを待っているページのリクエストを古い順に並べ、続けて、前の答えの後にページが取りやめたものを並べます。各要素は `{ id, method, url }` で、あれば `headers`、`body`（最初の 2,000 文字）、`aborted` も付きます。どの答えにもあり、待っているものがなければ `[]` です。載るのは 50 件までで、残りの数は `requestsMore` が伝えます。
 - `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。

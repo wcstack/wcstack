@@ -2,20 +2,21 @@
  * The page host as an MCP server: nine tools and one resource.
  *
  * Every tool answers with one JSON object, as text and as `structuredContent`. A failure is the
- * same shape with `error` and `isError` — the agent reads why and tries again. Three lists ride along
+ * same shape with `error` and `isError` — the agent reads why and tries again. Three things ride along
  * on every answer, there when empty too: what changed in the state (`changed`), what the page asks
  * the network for (`requests`), and what it printed (`console`) — `@wcstack/state` reports a wiring
  * mistake there, and that is the report the agent is here for. Where the page went (`location`,
  * `leaves`) is there when it went somewhere, `stored` when the page stored something, and `returned`
  * when a method answered as pending has returned.
  *
- * The server holds nothing of its own: the page lives in its thread (src/threads.ts), so one `Pages`
+ * The server holds nothing of the page's: that lives in its thread (src/threads.ts), so one `Pages`
  * can stand behind every instance a transport makes (`serveStdio(() => createMcpServer(pages))`), under
  * either protocol revision (2025-11-25, 2026-07-28).
  */
 import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
+import { changesAnswer, stateAnswer, stateAnswerSince } from "./answers.js";
 import type { ConsoleMessage } from "./consoleTap.js";
-import { SHOWN_VALUE_CHARS, type FireInit } from "./host.js";
+import { SHOWN_VALUE_CHARS, type FireInit, type StateKey } from "./host.js";
 import type { RequestAnswer } from "./network.js";
 import type { Report } from "./pagePort.js";
 import type { Asked, OpenInit, Pages } from "./threads.js";
@@ -80,7 +81,7 @@ const INSTRUCTIONS = [
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
   'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" ("headers" and "body" are there when it has any) until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
-  'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which neither the page nor a getter that reads it follows) — each with the "value" it has now when it is short, else its "type". A path written and put back since is listed too.',
+  'Every answer\'s "changed" says what changed in the state since the last answer ({}: nothing), by path and with the value there now. Under "written": each path something wrote, a row\'s with its indexes ("todos.*.done [1]"). Under "unwritten": each top-level key whose value is not what it was though nothing wrote it — a getter that reads what was written, or a list changed in place, which neither the page nor a getter that reads it follows. A value that is long is named by its type, under "notShown". A path written and put back since is listed too.',
   'An answer has "location" when the page\'s address is not what it was (a router took a link over, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page and no router took it over, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
@@ -133,7 +134,7 @@ export function createMcpServer(pages: Pages): McpServer {
     // What changed in the state, what the page asks for, and what it printed ride along; none turns an
     // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
     const { changes, requests, console: printed, returned, stored, location, leaves } = report;
-    payload.changed = changes.slice(0, MAX_CHANGES);
+    payload.changed = changesAnswer(changes.slice(0, MAX_CHANGES));
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
     const listed = fitting(requests, MAX_REQUESTS, 1);
     payload.requests = listed;
@@ -152,12 +153,21 @@ export function createMcpServer(pages: Pages): McpServer {
     return { content: [{ type: "text" as const, text }], structuredContent: payload, ...(failed ? { isError: true } : {}) };
   };
 
+  /** The keys of each page's state as this client was given them last, by file: opened again, a page is told of by what differs. */
+  const told = new Map<string, readonly StateKey[]>();
+  const stateOf = (page: string, keys: readonly StateKey[] | null): unknown => {
+    if (keys === null) return null;
+    const before = told.get(page);
+    told.set(page, keys);
+    return before === undefined ? stateAnswer(keys) : stateAnswerSince(before, keys);
+  };
+
   mcp.registerTool(
     "page_open",
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that did not run here: modules, deferred ones, those in the body — those in the <head> do), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), its \"state\" as state_describe gives it — of a file opened before, only what is not as that answer gave it, and \"asBefore\" — \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that did not run here: modules, deferred ones, those in the body — those in the <head> do), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {
@@ -170,7 +180,11 @@ export function createMcpServer(pages: Pages): McpServer {
       }),
     },
     // (said first: an agent that reads the state of a page no browser would show takes it for the one it asked for)
-    ({ file, ...init }) => answer(pages.open(file, init), (opened, { leaves }) => (leaves === undefined ? { ...opened } : { leaves, note: LEFT, ...opened })),
+    ({ file, ...init }) => answer(pages.open(file, init), (opened, { leaves }) => ({
+      ...(leaves === undefined ? {} : { leaves, note: LEFT }),
+      ...opened,
+      state: stateOf(opened.page, opened.state),
+    })),
   );
 
   mcp.registerTool(
@@ -193,10 +207,14 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Describe the state",
       description:
-        'Lists the top-level keys of the page\'s state: data, lists, getters (a path getter\'s key is its path, "items.*.subtotal") and methods (with their parameters). "type" is what a value is now, and "value" the value itself when it is short — read a longer one, or a path getter\'s, with state_read. A getter that throws gives "error".',
+        'Gives the page\'s state by its top-level keys: "data" (lists too) and "getters" with the value each has now, "rowGetters" (a getter with a value per row, by its path: "items.*.subtotal"), "settable" (the getters that can be written), and "methods" with their parameters. "notShown" says what a value is that is long ("array(12)") or undefined: read it, or a row getter\'s, with state_read. "errors" has what a getter threw. A part with nothing in it is left out.',
       annotations: { readOnlyHint: true },
     },
-    () => answer(pages.ask("describe"), (keys) => ({ page: pages.page, keys })),
+    () => answer(pages.ask("describe"), (keys) => {
+      const page = pages.page as string;
+      told.set(page, keys);
+      return { page, state: stateAnswer(keys) };
+    }),
   );
 
   mcp.registerTool(

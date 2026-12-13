@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fire as dispatch, installDom, mount, type BootstrapFunction, type StateHandle } from "@wcstack/testing";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
-import { isList, textOf, toJsonable, typeOf } from "./json.js";
+import { isList, placeOf, textOf, toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
@@ -605,7 +605,7 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
   const lists = new Map<Node, string>();
   for (const { node, prop, path, indexes } of bindings) {
     if (!body.contains(node)) continue;
-    const where = `${path}${indexes.length > 0 ? ` [${indexes.join(",")}]` : ""}`;
+    const where = placeOf(path, indexes);
     if (node.nodeType === 8) {
       if (prop === "for") lists.set(node, where);
       continue;
