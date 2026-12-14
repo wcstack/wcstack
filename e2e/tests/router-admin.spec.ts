@@ -233,11 +233,16 @@ test.describe("examples/router-admin", () => {
     await page.goto(`${BASE}/en/products?page=2&sort=stock&q=e`);
     await expectRows(page, list.items, "en");
     const link = rowNames(page).nth(7);
-    await link.scrollIntoViewIfNeeded();
-    const scrollBefore = await page.evaluate(() => scrollY);
-    expect(scrollBefore).toBeGreaterThan(0);
-
+    // 戻る先は、リンクが押された瞬間の位置。click() の前に読んだ位置とは限らない: 一覧を描いた view transition の間は
+    // <html> がクリックを受けるので、Playwright はスクロールの位置を変えながら押し直す（この高さでは 257 → 122 → 257）
+    const clicked = await link.evaluateHandle((a) => {
+      const at = { scrollY: -1 };
+      a.addEventListener("click", () => { at.scrollY = scrollY; });
+      return at;
+    });
     await link.click();
+    const scrollAtClick = await clicked.evaluate((at) => at.scrollY);
+    expect(scrollAtClick).toBeGreaterThan(0);
     await expect.poll(() => pathAndQuery(page)).toBe(`/en/products/${target.id}`);
     await expect(main(page).locator("h1")).toHaveText(target.name);
     await expect(page).toHaveTitle(`${target.name} — Product`);
@@ -248,7 +253,7 @@ test.describe("examples/router-admin", () => {
     await page.goBack();
     await expect.poll(() => pathAndQuery(page)).toBe("/en/products?page=2&sort=stock&q=e");
     await expectRows(page, list.items, "en");
-    await expect.poll(() => page.evaluate(() => scrollY)).toBe(scrollBefore);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(scrollAtClick);
     await expect(page.locator("input[name=q]")).toHaveValue("e");
 
     await rowNames(page).nth(0).click();
@@ -526,30 +531,27 @@ test.describe("examples/router-admin", () => {
     const errors = collectErrors(page);
     const marked = () => navLinks(page).evaluateAll((links) =>
       links.map((a) => `${a.textContent!.trim()}:${a.getAttribute("aria-current") ?? "-"}:${getComputedStyle(a).fontWeight}`));
+    // 揃うまで読み直す: aria-current はルーターが、リンクの文字は state が、別々に入れる（文字のほうが後）
+    const expectMarked = (links: string[]) => expect.poll(marked).toEqual(links);
 
     await page.goto(`${BASE}/en/`);
-    await expect(navLinks(page).nth(0)).toHaveAttribute("aria-current", "page");
-    expect(await marked()).toEqual(["Dashboard:page:600", "Products:-:400", "New product:-:400"]);
+    await expectMarked(["Dashboard:page:600", "Products:-:400", "New product:-:400"]);
 
     for (const path of ["/en/products?page=2", "/en/products/3", "/en/products/3/edit"]) {
       await page.goto(`${BASE}${path}`);
-      await expect(navLinks(page).nth(1)).toHaveClass(/\bactive\b/);
-      const [, products, newProduct] = await marked();
-      expect(products).toBe(`Products:${path.includes("/3") ? "true" : "page"}:600`);
-      expect(newProduct).toBe("New product:-:400");
+      await expectMarked(["Dashboard:-:400", `Products:${path.includes("/3") ? "true" : "page"}:600`, "New product:-:400"]);
     }
 
     // /products/new も /products の下なので Products にも aria-current="true" が付くが、
     // 見た目で示すのはページそのものの New product だけ
     await page.goto(`${BASE}/en/products/new`);
-    await expect(navLinks(page).nth(2)).toHaveAttribute("aria-current", "page");
-    expect(await marked()).toEqual(["Dashboard:-:400", "Products:true:400", "New product:page:600"]);
+    await expectMarked(["Dashboard:-:400", "Products:true:400", "New product:page:600"]);
 
     // 日本語でも、アプリ内の遷移でも追従する
     await page.goto(`${BASE}/ja/products`);
     await rowNames(page).first().click();
     await expect(main(page).locator("h1")).not.toBeEmpty();
-    expect((await marked())[1]).toBe("商品:true:600");
+    await expectMarked(["ダッシュボード:-:400", "商品:true:600", "新しい商品:-:400"]);
 
     expect(errors).toEqual([]);
   });
