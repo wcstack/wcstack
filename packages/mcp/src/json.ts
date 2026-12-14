@@ -80,6 +80,11 @@ export function toJsonable(value: unknown): unknown {
   return attempt(() => convert(value, 0, []));
 }
 
+/** A state path with the rows of its `*`, as an answer writes it: `"todos.*.done [1]"`. */
+export function placeOf(path: string, indexes: readonly number[] = []): string {
+  return indexes.length === 0 ? path : `${path} [${indexes.join(",")}]`;
+}
+
 /** A short name for what a value is: `"string"`, `"null"`, `"array(3)"`, `"object"`, … */
 export function typeOf(value: unknown): string {
   if (value === null) return "null";
