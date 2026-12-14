@@ -86,7 +86,7 @@ const INSTRUCTIONS = [
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
-  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those. Of the page's scripts, the state's, a route guard's and the classic ones of the <head> run; page_open lists the others (\"scriptsNotRun\").",
+  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: the elements of another package (wcs-ws) stay undefined, and page_open lists those. The page's own scripts run as in a browser, in its order; page_open lists those that cannot run here, with why (\"scriptsNotRun\").",
 ].join(" ");
 
 /** What `page_open` says of a page that asked for another address as it was loaded. */
@@ -167,7 +167,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), its \"state\" as state_describe gives it — of a file opened before, only what is not as that answer gave it, and \"asBefore\" — \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that did not run here: modules, deferred ones, those in the body — those in the <head> do), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), its \"state\" as state_describe gives it — of a file opened before, only what is not as that answer gave it, and \"asBefore\" — \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that could not run here, each with why: on another site, no such file, an import that is not to be had), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {

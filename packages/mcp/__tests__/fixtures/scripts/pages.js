@@ -96,6 +96,103 @@ export const PAGES = {
       return seen;
     },
   },
+  // ---- the scripts of the body, where they are reached
+  bodyInline: {
+    head: script(`var seen = [];`),
+    body: `<p id="a">a</p><section><script id="s1">seen.push([document.readyState, !!document.getElementById("a"), !!document.getElementById("b"), document.currentScript.id, document.currentScript.parentNode.localName, document.currentScript.nextSibling]);
+      document.getElementById("a").textContent = "set"; var mine = 1;</script><p id="b">b</p></section>
+      <script>seen.push([!!document.getElementById("b"), mine, document.body.childElementCount]); document.body.appendChild(document.createElement("hr"));</script><i id="c"></i>`,
+    after: () => [seen, document.getElementById("a").textContent, [...document.body.children].map((e) => e.localName), window.mine],
+  },
+  bodyWrite: {
+    head: script(`var seen = [];`),
+    body: `<ul><script>document.write("<li id='w'>one</li><script>seen.push(!!document.getElementById('w'), document.currentScript.parentNode.localName)<\\/script><li>two</li>"); seen.push("wrote");</script><li>three</li></ul>`,
+    after: () => [seen, [...document.querySelectorAll("li")].map((e) => e.textContent)],
+  },
+  bodyThrows: {
+    head: script(`var seen = [];`),
+    body: `<script>seen.push(1); nope();</script><script>seen.push(</script><script src="/no-such.js" onerror="seen.push('error ' + event.type)" onload="seen.push('load')"></script><script>seen.push(2);</script>`,
+    after: () => seen,
+  },
+  notScripts: {
+    head: script(`var seen = [];`),
+    body: `<script type="text/plain">seen.push("plain")</script><script nomodule>seen.push("old")</script><noscript><script>seen.push("noscript")</script></noscript>
+      <template><script>seen.push("template")</script></template><script type="module" nomodule>seen.push("module all the same")</script><script type="TEXT/JavaScript">seen.push("upper")</script><script language="vbscript">seen.push("vb")</script>`,
+    after: () => seen,
+  },
+  // ---- deferred scripts and modules
+  order: {
+    files: { "order-defer.js": `seen.push("defer " + document.readyState + " " + document.currentScript.id);`, "order-module.js": `import "/order-dep.js"; seen.push("module " + document.readyState + " " + document.currentScript + " " + this);`, "order-dep.js": `seen.push("dep"); export {};`, "order-classic.js": `seen.push("classic " + document.currentScript.id);` },
+    head: script(`var seen = []; document.addEventListener("readystatechange", function () { seen.push("state " + document.readyState); });
+        document.addEventListener("DOMContentLoaded", function () { seen.push("DOMContentLoaded"); }); window.addEventListener("load", function () { seen.push("load"); });`)
+      + `<script type="module">seen.push("head module " + !!document.getElementById("end") + " " + document.readyState); var own = 1; window.ofThis = typeof this;</script><script defer id="d" src="/order-defer.js"></script><script type="module" src="order-module.js" onload="seen.push('loaded')"></script><script id="c" src="order-classic.js"></script>`,
+    body: `<script type="module">seen.push("body module"); await 0; seen.push("after await");</script><script defer>seen.push("defer inline");</script><script type="module" src="/order-module.js"></script><p id="end"></p><script>seen.push("last");</script>`,
+    after: () => [seen, typeof own, ofThis],
+  },
+  moduleImports: {
+    files: { "deep/lib.js": `export const at = import.meta.url.replace(location.origin, ""); export const beside = new URL("./data.json?x=1", import.meta.url).href.replace(location.origin, ""); export { name } from "./part.js";`, "deep/part.js": `export const name = "part"; export const count = { n: 0 };` },
+    head: `<base href="/deep/"><script type="importmap">{"imports":{"part":"/deep/part.js"}}</script>`,
+    body: `<script type="module">import * as lib from "./lib.js"; import { count } from "part"; import { count as same } from "/deep/part.js"; const late = await import("./part.js"); count.n++;
+      window.found = [lib.at, lib.beside, lib.name, same.n, late.count.n, import.meta.url.replace(location.origin, "")];</script><script type="module">import { count } from "part"; window.sameCount = count;</script>
+      <script>window.byClassic = import("./lib.js").then((m) => m.name);</script>`,
+    after: async () => [found, sameCount.n, await byClassic],
+  },
+  moduleThrows: {
+    files: { "throws-dep.js": `throw new Error("from the dependency");` },
+    head: script(`var seen = []; window.addEventListener("error", function (event) { if (event.error) seen.push("heard " + event.error.message); });`),
+    body: `<script type="module">seen.push(1); gone();</script><script type="module">import "/throws-dep.js"; seen.push("never");</script><script type="module" onerror="seen.push('element')">import "/not-there.js"; seen.push("never");</script><script type="module">seen.push(2);</script>`,
+    after: () => seen,
+  },
+  moduleWaits: {
+    head: script(`var seen = []; document.addEventListener("DOMContentLoaded", function () { seen.push("DOMContentLoaded"); });`),
+    body: `<script type="module">seen.push("starts"); await new Promise((done) => { window.go = done; }); seen.push("goes on");</script><script type="module">seen.push("next");</script>`,
+    async after() { const before = seen.slice(); go(); await tick(); return [before, seen]; },
+  },
+  // ---- scripts the page adds
+  added: {
+    files: { "added-1.js": `seen.push("file " + document.currentScript.id); window.lib = 1;`, "added-2.js": `seen.push("second");` },
+    head: script(`var seen = [];`),
+    body: `<template id="t"><script>seen.push("cloned")</script></template><div id="host"></div><script>
+      var add = function (set) { var s = document.createElement("script"); set(s); document.head.appendChild(s); return s; };
+      add(function (s) { s.textContent = "seen.push('inline ' + (document.currentScript.parentNode === document.head))"; }); seen.push("after inline");
+      add(function (s) { s.id = "x"; s.src = "/added-1.js"; s.onload = function () { seen.push("onload " + lib); }; }); seen.push("after src " + typeof lib);
+      var late = add(function () {}); late.src = "/added-2.js"; late.async = false;
+      add(function (s) { s.src = "/nowhere.js"; s.onerror = function () { seen.push("onerror"); }; });
+      document.getElementById("host").innerHTML = "<script>seen.push('never')<\\/script>";
+      document.body.appendChild(document.getElementById("t").content.cloneNode(true)); seen.push("after clone");
+    </script>`,
+    async after() {
+      await tick();
+      const s = document.createElement("script"); s.type = "module"; s.textContent = "seen.push('module');"; document.body.append(s);
+      const again = document.head.querySelector("script[id=x]"); document.body.append(again);
+      await tick();
+      // (which of the files comes first is the network's)
+      return [seen.filter((s) => !/^(?:file|second|onload|onerror)/.test(s)), seen.filter((s) => /^(?:file|second|onload|onerror)/.test(s)).sort(), seen.indexOf("file x") < seen.indexOf("onload 1")];
+    },
+  },
+  // ---- custom elements: there before their class is
+  upgraded: {
+    head: script(`var seen = [];`) + `<script type="module">
+      class X extends HTMLElement { #n = 1; static observedAttributes = ["a", "c"]; constructor() { super(); seen.push("new " + this.id + " " + this.childElementCount + " " + this.isConnected); }
+        attributeChangedCallback(name, was, now) { seen.push(this.id + " " + name + " " + was + " " + now); } connectedCallback() { seen.push("in " + this.id + " " + this.#n + " " + this.parentNode.localName); } }
+      customElements.whenDefined("x-x").then((C) => { seen.push("defined " + (C === X)); });
+      customElements.define("x-x", X); seen.push("next line");</script>`,
+    body: `<x-x id="one" a="1" b="2" c="3"><x-x id="two"><b></b></x-x></x-x><script>window.kept = document.getElementById("two"); kept.own = 5; seen.push(kept.constructor.name, typeof kept.connectedCallback);</script><template><x-x id="no"></x-x></template><x-x id="three" c></x-x>`,
+    after: () => [seen, kept === document.getElementById("two"), kept.own, kept.constructor.name, document.querySelector("x-x b").localName],
+  },
+  definedInBody: {
+    head: script(`var seen = [];`),
+    body: `<z-z id="early"></z-z><y-y id="one"><b></b></y-y><script>customElements.define("y-y", class extends HTMLElement { connectedCallback() { seen.push(this.id + " " + this.childElementCount); } });</script><y-y id="two"><b></b></y-y>
+      <script>customElements.define("z-z", class extends HTMLElement { constructor() { super(); throw new Error("no " + this.id); } });</script><p id="p"></p><z-z id="bad"></z-z>`,
+    after: () => [seen, !!document.getElementById("p")],
+  },
+  upgradedShadow: {
+    head: script(`var seen = [];`),
+    body: `<w-w id="one">text</w-w><script type="module">
+      customElements.define("v-v", class extends HTMLElement { connectedCallback() { seen.push("v in " + this.getRootNode().host?.id); } });
+      customElements.define("w-w", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<v-v></v-v><slot></slot>"; } connectedCallback() { seen.push("w " + this.shadowRoot.childElementCount); } });</script>`,
+    after: () => [seen, document.getElementById("one").id, window.one === document.getElementById("one")],
+  },
   // ---- what is thrown
   throws: {
     head: script(`var seen = []; window.onerror = function (message, source, line, column, error) { seen.push([typeof message, typeof source, typeof line, error && error.message]); };

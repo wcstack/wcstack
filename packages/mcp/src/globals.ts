@@ -10,6 +10,8 @@
  * - A name the page adds to one of the two is found on the other at once, through the prototype of each.
  */
 
+import { internalValues } from "./internals.js";
+
 /**
  * Names Node has too, where the page must get the window's: the page's `Event` is the window's, and
  * Node's `EventTarget` refuses it; Node's `navigator` has no `onLine`, and its `localStorage` (behind
@@ -38,6 +40,7 @@ function formDataOf(window: { FormData: typeof FormData }): typeof FormData {
         if (typeof value === "string") this.append(name, value);
         else this.append(name, new File([], value.name, { type: value.type }));
       }
+      for (const [name, value] of internalValues(form)) this.append(name, value instanceof Blob ? value : String(value));
     }
   };
 }

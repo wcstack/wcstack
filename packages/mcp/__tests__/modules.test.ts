@@ -48,8 +48,8 @@ describe("fromCdn", () => {
 describe("followPageModules", () => {
   it("登録と解除ができる(registerHooks のない Node では何もしない)", () => {
     expect(typeof canHookModules).toBe("boolean");
-    const modules = followPageModules({ origin: "http://localhost", fileOf: () => null, onNote: () => undefined });
-    expect(() => modules.use({ imports: {}, base: "http://localhost/" })).not.toThrow();
+    const modules = followPageModules({ origin: "http://localhost", fileOf: () => null, onNote: () => undefined, define: () => undefined });
+    expect(() => modules.use({ file: "/page.html", imports: {}, base: "http://localhost/" })).not.toThrow();
     expect(() => modules.stop()).not.toThrow();
   });
 });
@@ -126,7 +126,7 @@ describe.skipIf(!canHookModules)("ページのモジュールの import", () => 
 
   it("前に失敗したページがあっても、同じファイルの二つのボリュームは state を共有しない", async () => {
     writeFileSync(join(site.root, "app/empty.html"), `<body><wcs-state></wcs-state></body>`);
-    await expect(host.open("app/empty.html")).rejects.toThrow();
+    expect((await host.open("app/empty.html")).state).toBeNull();
     writeFileSync(join(site.root, "app/counter.js"), `export default { o: { x: 0 } };`);
     writeFileSync(join(site.root, "app/two.html"), `<body><wcs-state><script type="module">export default { on: false };</script></wcs-state><wcs-state mount="a" src="./counter.js"></wcs-state>
       <template data-wcs="if: on"><wcs-state mount="b" src="./counter.js"></wcs-state><p data-wcs="textContent: b.o.x"></p></template></body>`);

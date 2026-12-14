@@ -1,10 +1,10 @@
 /**
- * A page file → the markup the host mounts, and what its scripts load.
+ * A page file → the markup of its head and of its body, and what its scripts load.
  *
- * `mount()` (`@wcstack/testing`) takes what goes inside `<body>`. A page on disk is a whole document —
- * a doctype, a `<head>` with the CDN one-liners, a `<body>` — so the body's source is cut out of the
- * text. It is cut, not parsed and written back: happy-dom's parser moves a `<template>` written in a
- * table out of it, and `mount()` puts the text in through `setInnerHTML`, which keeps it there.
+ * A page on disk is a whole document — a doctype, a `<head>` with the CDN one-liners, a `<body>` — and
+ * its two parts are read one after the other (src/scripts.ts). They are cut out of the text, not parsed
+ * and written back: happy-dom's parser moves a `<template>` written in a table out of it, and
+ * `setInnerHTML()` (`@wcstack/server`), which takes the text, keeps it there.
  */
 
 /** A tag's attributes, as text: a `>` may stand in a quoted value. */
@@ -132,33 +132,28 @@ export function notLoaded(text: string, packages: readonly string[]): string[] {
   return names("@wcstack/state") ? packages.filter((name) => !names(name)) : [];
 }
 
-/** What a `<script>` is to the host. */
-export type ScriptKind =
-  /** Run before the body, as the parser does. */
-  | "classic"
-  /** Not run here: a module, one that is deferred. */
-  | "other"
-  /** Nothing to run, or nothing but loading what runs here by itself: data, an import map, `@wcstack/…/auto`. */
-  | "none";
+/** What a `<script>` is. */
+export type ScriptKind = "classic" | "module" | /** Nothing to run: data, an import map, one for old browsers, an empty one. */ "none";
 
 const JAVASCRIPT = /^(?:(?:text|application)\/(?:x-)?(?:java|ecma)script)?$/i;
-const WCSTACK = /@wcstack\//;
-/** (Each part begins where no other can: one way to read a text, however long.) */
-const ONLY_IMPORTS = /^(?:[\s;]|\/\/[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/|import\s*["'][^"']*["'])*$/;
 
-/** What a `<script>` is, by its element. */
-export function scriptKind(script: Element, code: string): ScriptKind {
-  const type = (script.getAttribute("type") ?? "").trim();
-  const src = script.getAttribute("src");
+export function scriptKind(script: Element): ScriptKind {
+  const type = (script.getAttribute("type") ?? script.getAttribute("language")?.replace(/^(?=.)/, "text/") ?? "").trim();
   const isModule = /^module$/i.test(type);
-  if ((!isModule && !JAVASCRIPT.test(type)) || script.hasAttribute("nomodule")) return "none";
-  const loads = src === null ? [...code.matchAll(/\bimport\s*["']([^"']*)["']/g)].map(([, name]) => name) : [src];
-  if (loads.length > 0 && loads.every((name) => WCSTACK.test(name) || BUNDLE.test(name)) && (src !== null || ONLY_IMPORTS.test(code))) return "none";
-  if (src === null && code.trim() === "") return "none";
-  return isModule || (src !== null && (script.hasAttribute("defer") || script.hasAttribute("async"))) ? "other" : "classic";
+  if (!isModule && (!JAVASCRIPT.test(type) || script.hasAttribute("nomodule"))) return "none";
+  if (!script.hasAttribute("src") && (script.textContent ?? "") === "") return "none";
+  return isModule ? "module" : "classic";
 }
 
 /** A script in an answer: its address, or how its code begins. */
-export function scriptName(script: Element, code: string): string {
-  return script.getAttribute("src") ?? `inline: ${code.trim().replace(/\s+/g, " ").slice(0, 80)}`;
+export function scriptName(script: Element): string {
+  return script.getAttribute("src") ?? `inline: ${(script.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 80)}`;
+}
+
+/** (Each part begins where no other can: one way to read a text, however long.) */
+const ONLY_IMPORTS = /^(?:[\s;]|\/\/[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/|import\s*["'][^"']*["'])*$/;
+
+/** What a module does nothing but import for its effect, or `null` for one that does more. */
+export function onlyImports(code: string): string[] | null {
+  return ONLY_IMPORTS.test(code) ? [...code.matchAll(/\bimport\s*["']([^"']*)["']/g)].map(([, name]) => name) : null;
 }

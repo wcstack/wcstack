@@ -2,9 +2,10 @@
  * The page host: one wcstack page running headlessly in this thread, and the handful of things an
  * agent does with it — open it, look at its state, change it, act as a user would, read what it shows.
  *
- * The page runs as a test's does: `installDom()` gives the thread a happy-dom window, and `mount()`
- * (`@wcstack/testing`) registers `<wcs-state>` and the I/O elements that need no browser (`IO`),
- * inserts the page's body and waits for its bindings. The state is reached through `<wcs-state>`'s own
+ * `installDom()` (`@wcstack/testing`) gives the thread a happy-dom window, and the page is read into it as
+ * a browser reads one, with its scripts (src/scripts.ts): `<wcs-state>` and the I/O elements that need no
+ * browser (`IO`) are defined where the page loads them. Then the host waits for the bindings, as
+ * `mount()` does. The state is reached through `<wcs-state>`'s own
  * API — `createState()` and `$resolve`, as `mount()`'s `state()` does — so a write here travels the
  * same path as a write from the page's code. `@wcstack/state` is not changed, and nothing of its
  * internals is read. What the page requests is held for the agent to answer (src/network.ts), and
@@ -19,16 +20,17 @@
  * One host at a time in a thread, since the window's globals and the console are the thread's own, and
  * one page for a host: in a server each page has a thread (src/threads.ts), which ends with it.
  */
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fire as dispatch, installDom, mount, type BootstrapFunction, type StateHandle } from "@wcstack/testing";
+import { waitForReady } from "@wcstack/server";
+import { fire as dispatch, installDom, mount, type StateHandle } from "@wcstack/testing";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { isList, placeOf, textOf, toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
-import { bodyOf, notLoaded, scriptKind, scriptName } from "./page.js";
-import { isFile, ORIGIN, siteIn, type Served } from "./site.js";
+import { bodyOf, notLoaded } from "./page.js";
+import { runScripts, type PageScripts } from "./scripts.js";
+import { ORIGIN, siteIn, type Served } from "./site.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
 
 /** What a top-level key of the state is. */
@@ -67,9 +69,9 @@ export interface OpenedPage {
    */
   readonly state: readonly StateKey[] | null;
   /**
-   * Custom elements on the page that nothing defined, by tag name. The host registers `<wcs-state>` and
-   * the elements of `IO`, and runs no module of the page: a `<wcs-ws>` or the page's own element
-   * stays an unknown element here, and does nothing.
+   * Custom elements on the page that nothing defined, by tag name. The host has `<wcs-state>` and the
+   * elements of `IO`, and the page's scripts define their own: a `<wcs-ws>` stays an unknown element
+   * here, and does nothing.
    */
   readonly undefinedElements: readonly string[];
   /**
@@ -78,8 +80,8 @@ export interface OpenedPage {
    */
   readonly missingScripts: readonly string[];
   /**
-   * Scripts of the page that did not run, by their `src` or how their code begins: the host runs those
-   * of the `<head>` that a browser runs before the body, and no module, no deferred one, none of the body.
+   * Scripts of the page that did not run, by their `src` or how their code begins, each with why: it is
+   * on another site, or it imports what is not to be had here (a package, a file that needs a build).
    */
   readonly scriptsNotRun: readonly string[];
 }
@@ -299,48 +301,32 @@ const HOST_OPTIONS: OptionSpec = {
  * The wcstack elements the host runs beside `<wcs-state>`, by package: those whose platform API is
  * there without a browser. A request is held for the agent (src/network.ts), a timer is a timer, and
  * the router has the window's history. (An `<wcs-infinite-scroll>` is defined with them, but nothing
- * scrolls here.)
+ * scrolls here.) `load` gives what defines them: the packages are loaded late, as they need the window.
  */
-const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly define: BootstrapFunction }>> = {
+const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly load: () => Promise<() => void> }>> = {
   "@wcstack/router": {
     tags: ["wcs-router", "wcs-route", "wcs-outlet", "wcs-layout", "wcs-layout-outlet", "wcs-link", "wcs-head", "wcs-guard-handler"],
-    define: async () => (await import("@wcstack/router")).bootstrapRouter(),
+    load: async () => (await import("@wcstack/router")).bootstrapRouter,
   },
-  "@wcstack/storage": {
-    tags: ["wcs-storage"],
-    define: async () => (await import("@wcstack/storage")).bootstrapStorage(),
-  },
-  "@wcstack/fetch": {
-    tags: ["wcs-fetch", "wcs-fetch-header", "wcs-fetch-body", "wcs-infinite-scroll"],
-    define: async () => (await import("@wcstack/fetch")).bootstrapFetch(),
-  },
-  "@wcstack/debounce": {
-    tags: ["wcs-debounce", "wcs-throttle"],
-    define: async () => (await import("@wcstack/debounce")).bootstrapDebounce(),
-  },
-  "@wcstack/timer": {
-    tags: ["wcs-timer"],
-    define: async () => (await import("@wcstack/timer")).bootstrapTimer(),
-  },
+  "@wcstack/storage": { tags: ["wcs-storage"], load: async () => (await import("@wcstack/storage")).bootstrapStorage },
+  "@wcstack/fetch": { tags: ["wcs-fetch", "wcs-fetch-header", "wcs-fetch-body", "wcs-infinite-scroll"], load: async () => (await import("@wcstack/fetch")).bootstrapFetch },
+  "@wcstack/debounce": { tags: ["wcs-debounce", "wcs-throttle"], load: async () => (await import("@wcstack/debounce")).bootstrapDebounce },
+  "@wcstack/timer": { tags: ["wcs-timer"], load: async () => (await import("@wcstack/timer")).bootstrapTimer },
 };
+
+const STATE = "@wcstack/state";
+
+/** What the bundle `wcstack/auto` loads of the packages here, in its order. */
+const BUNDLE = [STATE, "@wcstack/router", "@wcstack/fetch", "@wcstack/storage"];
 
 /** How long `call()` waits for a method that waits for no request, in ms (or the host's `timeout`, when that is less). */
 export const CALL_MS = 3000;
-
-/** Run before the page goes in, `<wcs-state>` last, as a page's scripts are written. Loaded late: they need the window. */
-const BOOTSTRAPS: readonly BootstrapFunction[] = [
-  ...Object.values(IO).map(({ define }) => define),
-  async () => (await import("@wcstack/state")).bootstrapState(),
-];
 
 /** Elements `snapshot()` leaves out of the body: they are the page's code, not what it shows. */
 const NOT_SHOWN = "wcs-state, script";
 
 /** Elements whose markup in `snapshot()` is what they hold now — a value typed, a box ticked, an option picked. */
 const FORM_CONTROLS = "input, textarea, option";
-
-/** What a head holds; a browser takes anything else for the body's. */
-const IN_HEAD = new Set(["base", "title", "meta", "link", "style", "script", "template"]);
 
 /** Elements without an end tag in the HTML serialization. */
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
@@ -361,7 +347,7 @@ const VALIDITY = [
   "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError",
 ] as const;
 
-/** How many times over a page that goes somewhere as it arrives is waited for. */
+/** How many times over a page that goes somewhere as it arrives, or whose elements bring in others, is waited for. */
 const MOVES = 10;
 
 const HOOK = "__WCSTACK_DEVTOOLS_HOOK__";
@@ -675,12 +661,62 @@ function write(node: Node, shown: Display): string {
 
 /**
  * Whether a page that still connects can only be waiting for the answer to a request: its state is up
- * (or there is none to wait for), or the state is that request. One whose module is still loading is not.
+ * (or there is none to wait for), or the state is that request, or the page's code is to give it. One
+ * whose module is still loading is not.
  */
 const onlyWaits = (): boolean => {
   const element = document.querySelector("wcs-state");
-  return element === null || rootState() !== null || /\.json(?:[?#]|$)/.test(element.getAttribute("src") ?? "");
+  return element === null || rootState() !== null || /\.json(?:[?#]|$)/.test(element.getAttribute("src") ?? "") || isEmpty(element);
 };
+
+/** Whether a `<wcs-state>` has no state of its own: it waits for `setInitialState()`. */
+const isEmpty = (element: Element): boolean =>
+  !["bind-component", "state", "src", "json"].some((name) => element.hasAttribute(name)) && element.querySelector('script[type="module"]') === null;
+
+/** How long `<wcs-state>`s that the page's code is to give their state are waited for, in ms. */
+const EMPTY_MS = 300;
+
+/**
+ * Waits for the page's elements and bindings, as `mount()` (`@wcstack/testing`) does: those in the
+ * document, then each Declarative Custom Component's definition and its instances, whose states are in
+ * shadow roots.
+ */
+async function connected(): Promise<void> {
+  await waitForReady(document);
+  const seen = new WeakSet<Element>();
+  for (let i = 0; i < MOVES; i++) {
+    const states: { readonly connectedCallbackPromise?: Promise<void> }[] = [];
+    const look = (root: ParentNode): void => {
+      for (const element of root.querySelectorAll("*")) {
+        const { shadowRoot } = element;
+        if (shadowRoot === null) continue;
+        if (!seen.has(element) && (element.hasAttribute("data-wc-definition") || "stateElement" in element)) {
+          seen.add(element);
+          const state = shadowRoot.querySelector("wcs-state");
+          if (state !== null) states.push(state as never);
+        }
+        look(shadowRoot);
+      }
+    };
+    look(document);
+    if (states.length === 0) return;
+    // (one that fails is @wcstack/state's to report)
+    await Promise.allSettled(states.map((state) => state.connectedCallbackPromise));
+  }
+}
+
+/** Waits for what has been begun — and for states that the page's code is to give, when there is nothing else, only so long. */
+async function unlessEmpty(begun: Promise<void>): Promise<void> {
+  let over = false;
+  const end = (): void => { over = true; };
+  begun.then(end, end);
+  for (let quiet = 0; !over && quiet < EMPTY_MS; quiet += 10) {
+    const states = [...document.querySelectorAll("wcs-state")];
+    if (states.length === 0 || rootState() !== null || !states.every(isEmpty)) return begun;
+    await new Promise<void>((done) => { turn(done, 10); });
+  }
+  if (over) await begun;
+}
 
 export async function createPageHost(options: PageHostOptions = {}): Promise<PageHost> {
   checkOptions("createPageHost()", options, HOST_OPTIONS);
@@ -697,19 +733,43 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   const { stderr } = process;
   const tap = tapConsole(options.stderr ?? ((line) => { stderr.write(`${line}\n`); }));
   // the page's modules are found as in a browser (src/modules.ts)
-  const modules = followPageModules({ origin: ORIGIN, fileOf, onNote: (text) => tap.push("warn", text) });
+  const modules = followPageModules({ origin: ORIGIN, fileOf, onNote: (text) => tap.push("warn", text), define: (name) => { define(name); } });
+  /** What defines each package's elements. */
+  const bootstraps = new Map<string, () => void>();
+  /** Defines a package's elements, as its `/auto` does; nothing for one that does not run here. */
+  const define = (name: string): void => {
+    for (const one of name === "wcstack" ? BUNDLE : [name]) bootstraps.get(one)?.();
+  };
   let restoreDom: () => Promise<void>;
   let network: Network;
   let browser: PageWindow;
+  let scripts: PageScripts;
   try {
     restoreDom = await installDom({ url: `${ORIGIN}/` });
     browser = equipWindow({
       onDialog: (said) => tap.push("info", said),
       onError: (error) => tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`),
+      onScript: (script) => { scripts.added(script); },
     });
-    network = holdRequests({ origin: ORIGIN, fileOf });
-    // before any page: what the packages set up as they register is done when it comes
-    for (const bootstrap of BOOTSTRAPS) await bootstrap();
+    network = holdRequests({ origin: ORIGIN, fileOf, onNote: (said) => tap.push("info", said) });
+    scripts = runScripts({
+      modules,
+      origin: ORIGIN,
+      fileOf,
+      define,
+      run: (...script) => { browser.run(...script); },
+      onThrown: (error) => { browser.thrown(error); },
+      onError: (text) => tap.push("error", text),
+    });
+    // before any page: loading them takes longest
+    for (const [name, { load }] of Object.entries(IO)) {
+      const bootstrap = await load();
+      bootstraps.set(name, () => { bootstrap(); });
+    }
+    const { bootstrapState } = await import("@wcstack/state");
+    bootstraps.set(STATE, () => { bootstrapState(); });
+    // (what it makes of happy-dom for the elements' sake: how a text is set, how an inline module is loaded)
+    await mount("", { bootstrap: [] });
     // (the window's own `load`, of the empty page it started with, is not the page's)
     for (let i = 0; i < 100 && document.readyState !== "complete"; i++) await settle();
   } catch (error) {
@@ -795,9 +855,10 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     });
   };
 
-  /** Lets the page follow, go where it asked to, and read what it fetched from a file, which takes a turn more. */
+  /** Lets the page follow, go where it asked to, run what scripts it added, and read what it fetched from a file, which takes a turn more. */
   const calm = async (): Promise<void> => {
     await settle();
+    await scripts.settled();
     for (let i = 0; i < MOVES && await browser.arrived(); i++) await settle();
     await settle();
   };
@@ -813,7 +874,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     if (handle !== null) return handle;
     throw new Error(document.querySelector("wcs-state") === null
       ? `"${page}" has no <wcs-state>.`
-      : `The <wcs-state> of "${page}" has no state yet: it waits for the answer to a request ("requests"), or is still loading.`);
+      : `The <wcs-state> of "${page}" has no state yet: it waits for the answer to a request ("requests") or for setInitialState(), or is still loading.`);
   };
 
   /** Checks a path before it reaches the state: a key the state lacks would read `undefined`, and a write would make it. */
@@ -857,38 +918,41 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     return out;
   };
 
-  /** The scripts of the page that ran. */
-  const ran = new Set<Element>();
-  /**
-   * Puts the head in the document piece by piece, and runs its scripts as they are reached, as a
-   * browser does before it reads the body: they choose the language, the `<base>`, the theme, or
-   * another address.
-   */
-  const readHead = (markup: string, file: string): void => {
-    const holder = document.createElement("template");
-    holder.innerHTML = markup;
-    for (const node of [...holder.content.children]) {
-      if (!IN_HEAD.has(node.localName)) continue;
-      document.head.appendChild(node);
-      const code = node.textContent ?? "";
-      if (node.localName !== "script" || scriptKind(node, code) !== "classic") continue;
-      const src = node.getAttribute("src");
-      const url = src !== null && URL.canParse(src, document.baseURI) ? new URL(src, document.baseURI) : null;
-      const from = src === null ? file : url?.origin === ORIGIN ? fileOf(url) : null;
-      if (from === null || !isFile(from)) continue;
-      ran.add(node);
-      try {
-        browser.run(src === null ? code : readFileSync(from, "utf8"), node, modules.scriptUrl(from));
-      } catch (error) {
-        // (the page goes on, as in a browser)
-        tap.push("error", `Uncaught exception in the page's <script${src === null ? "" : ` src="${src}"`}>: ${messageOf(error)}`);
-      }
+  /** Has `@wcstack/state` take the page's language: it took one as it was loaded, before there was a page. */
+  const speak = async (locale: string): Promise<void> => {
+    const there = new Map<string, CustomElementConstructor>();
+    // (a registry of nobody's: the page's own has the tags when a script of the page defines them)
+    const registry = { get: (name: string) => there.get(name), define: (name: string, constructor: CustomElementConstructor) => { there.set(name, constructor); } };
+    (await import("@wcstack/state")).bootstrapState({ locale }, registry as CustomElementRegistry);
+  };
+
+  let isLoaded = false;
+  /** Reads the page into the window and runs its scripts, as a browser does, and waits for its elements. */
+  const arrive = async (head: string, bodyAttributes: string, body: string): Promise<void> => {
+    browser.reached("head");
+    scripts.read(head, document.head);
+    const locale = document.documentElement.lang;
+    if (locale !== "") await speak(locale);
+    // (not `document.body` yet: there is none while the head is read)
+    copyAttributes(document.querySelector("body") as Element, bodyAttributes);
+    browser.reached("body");
+    scripts.read(body, document.body);
+    browser.reached("end");
+    await scripts.runDeferred();
+    // what no script of the page loads runs here too (`missingScripts` says so)
+    for (const [name, { tags }] of Object.entries(IO)) if (customElements.get(tags[0]) === undefined) define(name);
+    if (customElements.get("wcs-state") === undefined) define(STATE);
+    browser.reached("scripts");
+    await scripts.settled();
+    browser.reached("load");
+    modules.loaded();
+    isLoaded = true;
+    await unlessEmpty(connected());
+    const empty = document.querySelector("wcs-state");
+    if (empty !== null && rootState() === null && isEmpty(empty)) {
+      tap.push("warn", `${showNode(empty)} has no state: no state, src or json attribute, and no inline <script type="module">. It waits for setInitialState(), and nothing on the page is bound until then.`);
     }
   };
-  /** The scripts there are on the page that did not run, those its own scripts put there too. */
-  const notRun = (): string[] => [...document.querySelectorAll("script")]
-    .filter((script) => !ran.has(script) && script.closest("wcs-state, wcs-guard-handler") === null && scriptKind(script, script.textContent ?? "") !== "none")
-    .map((script) => scriptName(script, script.textContent ?? ""));
 
   return {
     root: site.root,
@@ -906,21 +970,14 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         served = visit.served;
         browser.openAt(visit.address, stored);
         network.countFrom(lastRequest);
-        modules.use({ imports: head.imports, get base() { return document.baseURI; } });
+        modules.use({ file: resolve(site.root, name), imports: head.imports, get base() { return document.baseURI; } });
         copyAttributes(document.documentElement, head.htmlAttributes);
-        browser.reached("loading");
-        readHead(head.markup, resolve(site.root, name));
-        browser.reached("interactive");
-        copyAttributes(document.body, head.bodyAttributes);
-        // `@wcstack/state` took the page's language as it was loaded, before there was a page
-        (await import("@wcstack/state")).bootstrapState({ locale: document.documentElement.lang || "en" });
         // A page that waits for an answer is open: a `$connectedCallback` that awaits a fetch() runs once
         // the bindings are up. (Should it fail later, @wcstack/state says so on the console.)
-        const connect = () => mount(bodyOf(visit.text), { resolveModule: modules.stateFile, bootstrap: [] });
-        if (await network.wait(connect, { ready: onlyWaits, limit: timeout }) === "late") {
+        const connect = () => arrive(head.markup, head.bodyAttributes, bodyOf(visit.text));
+        if (await network.wait(connect, { ready: () => isLoaded && onlyWaits(), limit: timeout }) === "late") {
           throw new Error(`"${name}" did not become ready within ${timeout} ms: an element on it never finished connecting (a <wcs-state> still loading its state, …).`);
         }
-        browser.reached("complete");
         // an element whose input a binding sets acts on it a turn later: a <wcs-fetch> asks for its url
         await calm();
         page = name;
@@ -938,7 +995,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           location: toldLocation,
           state: handle === null ? null : keysOf(handle, true),
           undefinedElements: unknownTags,
-          scriptsNotRun: notRun(),
+          scriptsNotRun: scripts.notRun(),
           missingScripts: notLoaded(visit.text, Object.keys(IO).filter((name) => IO[name].tags.some((tag) => tags.has(tag)))),
         };
       });

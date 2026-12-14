@@ -37,4 +37,15 @@ describe("registerHooks のない Node", () => {
     await expect(host.open("old/index.html")).rejects.toThrow(/http:/);
     expect(host.page).toBeNull();
   });
+
+  it("ふつうのスクリプトは動き、モジュールは動かないと言う。@wcstack を読み込むだけのものは、要素を定義する", async () => {
+    writeFileSync(join(site.root, "old/scripts.html"), `<body><wcs-state><script type="module">export default { n: 1 };</script></wcs-state><p data-wcs="textContent: n"></p>
+      <script>var when = customElements.get("wcs-timer") === undefined;</script>
+      <script type="module">import "https://esm.run/@wcstack/timer/auto"; import "@wcstack/state/auto";</script><script type="module">document.title = "x";</script><script type="module" src="/app.js"></script></body>`);
+    writeFileSync(join(site.root, "app.js"), "document.title = 'y';");
+    const { scriptsNotRun } = await host.open("old/scripts.html");
+    expect((globalThis as unknown as { when: boolean }).when).toBe(true);
+    expect(host.snapshot("p")).toContain(">1<");
+    expect(scriptsNotRun).toEqual([`inline: document.title = "x"; — a module of the page runs on Node 22.15 or later`, "/app.js — a module of the page runs on Node 22.15 or later"]);
+  });
 });

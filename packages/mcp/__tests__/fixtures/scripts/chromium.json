@@ -178,6 +178,203 @@
   ],
   "errors": []
  },
+ "bodyInline": {
+  "value": [
+   [
+    [
+     "loading",
+     true,
+     false,
+     "s1",
+     "section",
+     null
+    ],
+    [
+     true,
+     1,
+     3
+    ]
+   ],
+   "set",
+   [
+    "p",
+    "section",
+    "script",
+    "hr",
+    "i"
+   ],
+   1
+  ],
+  "errors": []
+ },
+ "bodyWrite": {
+  "value": [
+   [
+    true,
+    "ul",
+    "wrote"
+   ],
+   [
+    "one",
+    "two",
+    "three"
+   ]
+  ],
+  "errors": []
+ },
+ "bodyThrows": {
+  "value": [
+   1,
+   "error error",
+   2
+  ],
+  "errors": [
+   "nope is not defined",
+   "Unexpected end of input"
+  ]
+ },
+ "notScripts": {
+  "value": [
+   "upper",
+   "module all the same"
+  ],
+  "errors": []
+ },
+ "order": {
+  "value": [
+   [
+    "classic c",
+    "defer inline",
+    "last",
+    "state interactive",
+    "head module true interactive",
+    "defer interactive d",
+    "dep",
+    "module interactive null undefined",
+    "loaded",
+    "body module",
+    "after await",
+    "DOMContentLoaded",
+    "state complete",
+    "load"
+   ],
+   "undefined",
+   "undefined"
+  ],
+  "errors": []
+ },
+ "moduleImports": {
+  "value": [
+   [
+    "/deep/lib.js",
+    "/deep/data.json?x=1",
+    "part",
+    1,
+    1,
+    "/deep/"
+   ],
+   1,
+   "part"
+  ],
+  "errors": []
+ },
+ "moduleThrows": {
+  "value": [
+   1,
+   "heard gone is not defined",
+   "heard from the dependency",
+   "element",
+   2
+  ],
+  "errors": [
+   "gone is not defined",
+   "from the dependency"
+  ]
+ },
+ "moduleWaits": {
+  "value": [
+   [
+    "starts",
+    "next",
+    "DOMContentLoaded"
+   ],
+   [
+    "starts",
+    "next",
+    "DOMContentLoaded",
+    "goes on"
+   ]
+  ],
+  "errors": []
+ },
+ "added": {
+  "value": [
+   [
+    "inline true",
+    "after inline",
+    "after src undefined",
+    "cloned",
+    "after clone",
+    "module"
+   ],
+   [
+    "file x",
+    "onerror",
+    "onload 1",
+    "second"
+   ],
+   true
+  ],
+  "errors": []
+ },
+ "upgraded": {
+  "value": [
+   [
+    "HTMLElement",
+    "undefined",
+    "new one 1 true",
+    "one a null 1",
+    "one c null 3",
+    "in one 1 body",
+    "new two 1 true",
+    "in two 1 x-x",
+    "new three 0 true",
+    "three c null ",
+    "in three 1 body",
+    "next line",
+    "defined true"
+   ],
+   true,
+   5,
+   "X",
+   "b"
+  ],
+  "errors": []
+ },
+ "definedInBody": {
+  "value": [
+   [
+    "one 1",
+    "two 0"
+   ],
+   true
+  ],
+  "errors": [
+   "no early",
+   "no "
+  ]
+ },
+ "upgradedShadow": {
+  "value": [
+   [
+    "v in one",
+    "w 2"
+   ],
+   "one",
+   true
+  ],
+  "errors": []
+ },
  "throws": {
   "value": [
    [
