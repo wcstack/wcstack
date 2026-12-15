@@ -47,6 +47,34 @@ Deno は、途中まで読んで置き去りにされた chunked の本体（`bo
 - `node browser-check.mjs index.mjs index.pr436.mjs`: Chromium で 413 も 2 MB/s の 401 も読め、POST は 1 回だけ届く。
 - family-ledger の node-server を一時的にこの版に差し替え、答える前の読み捨てを止めて（`DRAIN=0`）、独自のアップロードの確認 7 件と本体 spec 15 件が通った。#436 が出れば、family-ledger の回避策は要らない。
 
+## #436 の追加のコミットを確かめた（2026-12-16）
+
+上の確認は #436 の最初のコミット（6ae1892）のもの（`index.pr436.mjs` も同じ）。2026-12-14 の CI で、64 MiB の上限（`MAX_DRAIN_BYTES`）のテストが Windows だけで落ち、5f1fbcc が足された。Node の `_dump()` が `_dumped` を立てると、本体は `drainIncoming()` の `data` に届かず、上限は 500 ms ごとの点検でしか見られない。速いクライアントは最初の点検より前に送り終える。5f1fbcc は `_dumped` を戻して、届いた分をその場で数える。
+
+今度は配布物に書き写さず、PR のソースをビルドした（5f1fbcc のままと、main の 2.1.13 に合わせたものの 2 つ。結果は同じ）。Windows 11 は Node 22.19.0、Linux（WSL2）は Node 20.20.2・22.24.0・24.24.0・26.15.0。
+
+- CI で落ちたテスト（書き換え前）: Windows で、6ae1892 では 5 回とも落ち、5f1fbcc では 5 回とも通る。
+- `matrix.mjs` の 8 項目: すべて答えが読める（Windows で 3 回、Linux は Node ごとに 1 回）。2.1.13 では 2.1.11 と同じところが落ちる。
+- `browser-check.mjs`: Chromium（Windows）で 413 も 2 MB/s の 401 も読め、POST は 1 回だけ届く。2.1.13 ではどちらも `Failed to fetch` で、POST は 2 回。
+- PR のテスト一式: Windows と、Linux の Node 20・22・24 で全件通る。26.15.0 では 2 件落ちる（下の 2）。
+- family-ledger を差し替えて `DRAIN=0`: 独自のアップロードの確認と本体 spec が全部通る。差し替えない 2.1.11 では 3 件落ちる。「記録」の 2 件は 2.1.11 の動きを留めたものなので、差し替えると落ちる（リリースされたら見直す）。
+
+上限の前後は、`server.mjs` に最初の 64 KiB を送って 30 ms 待ち、残りを全速で送って確かめた（Windows で 3 回、Linux は Node ごとに 2 回。このスクリプトはここに入れていない）:
+
+| | 2.1.13 | 6ae1892 | 5f1fbcc |
+|---|---|---|---|
+| 401、96 MiB | 上限を超えて通る | 上限を超えて通る（非同期の 1 回だけ 88 MiB で切れた） | 64〜72 MiB で切れる |
+| `bodyLimit()` の 413、96 MiB | 1〜6 MiB で切れる（#435） | 64〜72 MiB で切れる | 64〜72 MiB で切れる |
+| 401、60 MiB | 答えが読める | 答えが読める | 答えが読める |
+| `bodyLimit()` の 413、60 MiB | 1〜6 MiB で切れる（#435） | 答えが読める | 答えが読める |
+
+60 MiB で答えが読めたときは、同じ接続の次のリクエストにも答えた。
+
+PR には結果と、気づいた 2 点を[コメント](https://github.com/honojs/node-server/pull/436#issuecomment-7750742005)した:
+
+1. 5f1fbcc で書き換えられた上限のテストは、6ae1892 のソースでも通る（5 回とも）。送る速さを抑えたので、500 ms ごとの点検が間に合う。`_dumped` の修正が壊れても、このテストでは分からない。
+2. Node 26.14.0 と 26.15.0 では、HTTP/2 のテスト 2 件（`POST /partially-consumed` と `POST /partially-consumed-and-cancelled`）が main でも落ちる。26.13.1 では通る。PR とは関係が無いが、次の CI はこれで落ちるかもしれない。
+
 ## ファイル
 
 | ファイル | 中身 |
