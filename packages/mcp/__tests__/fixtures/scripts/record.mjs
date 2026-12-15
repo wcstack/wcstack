@@ -26,7 +26,7 @@ const server = createServer((request, response) => {
   // (a script that is not there is a 404, not an empty one)
   if (page === undefined) response.statusCode = 404;
   response.setHeader("content-type", "text/html");
-  response.end(page === undefined ? "" : `<!DOCTYPE html><html lang="en"><head>${page.head}</head><body${page.attributes ?? ""}>${page.body ?? ""}</body></html>`);
+  response.end(page === undefined ? "" : page.document ?? `<!DOCTYPE html><html lang="en"><head>${page.head}</head><body${page.attributes ?? ""}>${page.body ?? ""}</body></html>`);
 }).listen(0);
 const origin = `http://localhost:${server.address().port}`;
 
@@ -44,7 +44,7 @@ for (const [name, { after }] of Object.entries(PAGES)) {
   });
   await page.goto(`${origin}/${name}`);
   await page.waitForTimeout(50);
-  const value = await page.evaluate(`(async () => JSON.stringify(await (${after.toString().replace(/^async after/, "async function after")})()))()`);
+  const value = await page.evaluate(`(async () => JSON.stringify(await (${after.toString().replace(/^(async )?after(?=\()/, "$1function after")})()))()`);
   traces[name] = { value: JSON.parse(value), errors };
   await context.close();
 }

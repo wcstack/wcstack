@@ -83,12 +83,15 @@ export function stateAnswerSince(before: readonly StateKey[], keys: readonly Sta
   const gone = before.map(({ key }) => key).filter((key) => !now.has(key));
   const same = keys.length - differs.length;
   const whole = stateAnswer(keys);
+  // (that one can be written is said when it could not before: a list of some reads as if the others no longer could)
+  const could = new Set(before.filter(({ settable }) => settable === true).map(({ key }) => key));
   const since: StateAnswerSince = {
-    ...stateAnswer(differs),
+    ...stateAnswer(differs.map(({ settable, ...key }) => (settable !== true || could.has(key.key) ? key : { ...key, settable }))),
     ...(gone.length === 0 ? {} : { gone }),
     asBefore: `${same} more key(s) are as your last page_open or state_describe of this file gave them; state_describe gives them all.`,
   };
-  return JSON.stringify(since).length < JSON.stringify(whole).length ? since : whole;
+  const cannot = keys.some(({ key, settable }) => could.has(key) && settable !== true);
+  return !cannot && JSON.stringify(since).length < JSON.stringify(whole).length ? since : whole;
 }
 
 export function changesAnswer(changes: readonly StateChange[]): ChangesAnswer {

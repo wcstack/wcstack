@@ -49,7 +49,7 @@ describe("followPageModules", () => {
   it("登録と解除ができる(registerHooks のない Node では何もしない)", () => {
     expect(typeof canHookModules).toBe("boolean");
     const modules = followPageModules({ origin: "http://localhost", fileOf: () => null, onNote: () => undefined, define: () => undefined });
-    expect(() => modules.use({ file: "/page.html", imports: {}, base: "http://localhost/" })).not.toThrow();
+    expect(() => modules.use({ file: "/page.html", base: "http://localhost/" })).not.toThrow();
     expect(() => modules.stop()).not.toThrow();
   });
 });

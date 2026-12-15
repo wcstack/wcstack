@@ -23,12 +23,14 @@
 import { resolve } from "node:path";
 import { waitForReady } from "@wcstack/server";
 import { fire as dispatch, installDom, mount, type StateHandle } from "@wcstack/testing";
+import { giveObjectUrls } from "./blobs.js";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
+import { formValueOf, internalValidity } from "./internals.js";
 import { isList, placeOf, textOf, toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
-import { bodyOf, notLoaded } from "./page.js";
+import { bodyOf, copyAttributes, notLoaded } from "./page.js";
 import { runScripts, type PageScripts } from "./scripts.js";
 import { ORIGIN, siteIn, type Served } from "./site.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
@@ -75,8 +77,8 @@ export interface OpenedPage {
    */
   readonly undefinedElements: readonly string[];
   /**
-   * Packages whose elements the page uses and the host runs, but which no script of the page loads
-   * (`"@wcstack/debounce"`): in a browser those elements would stay undefined.
+   * Packages whose elements the page uses and the host runs, but which no script of the page defined
+   * (`"@wcstack/debounce"`): in a browser those elements would stay undefined, and do nothing.
    */
   readonly missingScripts: readonly string[];
   /**
@@ -238,14 +240,16 @@ export interface PageHost {
   takeReturned(): Returned[];
   /**
    * The rendered markup: the elements a selector matches, or — without one — the page's body
-   * (its `<wcs-state>` and `<script>` elements left out, at any depth). A form control shows what it
+   * (its `<wcs-state>` and `<script>` elements left out, at any depth). `>>>` goes into an open shadow
+   * root: `"my-dial >>> button"`, and with nothing after it all that is in it, but for its styles. An
+   * element that has one begins with a comment that says so. A form control shows what it
    * holds now (`value`, `checked`, `selected`), an element a binding renders where the markup no
    * longer says so carries `data-wcs-bound` (`BOUND`), and the comment a `for:` leaves names its list
    * (`<!--wcs-for: todos-->`); everything else is the DOM's own serialization.
    */
   snapshot(selector?: string): string;
   /**
-   * Dispatches an event on the first element the selector matches, and waits for the page to follow.
+   * Dispatches an event on the first element the selector matches (`>>>` as in `snapshot()`), and waits for the page to follow.
    * A `click` is a user's click: it ticks a checkbox, picks a radio button, submits the form of a
    * submit button (`FireResult.submit`, or `FireResult.invalid` when its controls refuse), reaches
    * the control of a label. Any other event only runs its handlers.
@@ -283,6 +287,8 @@ export interface PageHost {
    * written already says (a getter). Empty when no page with a state is open.
    */
   takeChanges(): StateChange[];
+  /** Tells the page of a promise of its code that failed with nobody to hear of it; `true` when it took care of that (`unhandledrejection`). */
+  rejected(reason: unknown, promise: unknown): boolean;
   /** Keeps a message for the next `takeConsole()` — an error caught outside a call. */
   report(level: ConsoleLevel, text: string): void;
   /** Calls `listener` whenever the page's state changed. Returns the function that stops it. */
@@ -315,6 +321,12 @@ const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly l
 };
 
 const STATE = "@wcstack/state";
+
+/** Each package with its tags, `<wcs-state>` last, as a page's scripts are written. */
+const PACKAGES: readonly (readonly [name: string, tags: readonly string[]])[] = [
+  ...Object.entries(IO).map(([name, { tags }]) => [name, tags] as const),
+  [STATE, ["wcs-state"]],
+];
 
 /** What the bundle `wcstack/auto` loads of the packages here, in its order. */
 const BUNDLE = [STATE, "@wcstack/router", "@wcstack/fetch", "@wcstack/storage"];
@@ -457,7 +469,8 @@ function keysOf(handle: StateHandle, withValues = false): StateKey[] {
 
 /** A control that refused a submit, and why. (happy-dom's own message is the same for every check.) */
 function invalidControl(el: Element): InvalidControl {
-  const { validity, validationMessage } = el as HTMLInputElement;
+  const own = internalValidity(el);
+  const { validity, validationMessage } = own === undefined ? el as HTMLInputElement : { validity: own.validity as unknown as ValidityState, validationMessage: own.message };
   const failed = VALIDITY.filter((name) => validity[name]);
   return { element: showNode(el), validity: failed, ...(validity.customError ? { message: validationMessage } : {}) };
 }
@@ -501,12 +514,10 @@ function disabledAt(el: Element): Element | null {
 }
 
 /** The attributes of a tag as the page wrote them, put on the window's own element. */
-function copyAttributes(el: Element, attributes: string): void {
+function giveAttributes(el: Element, attributes: string): void {
   const probe = document.createElement("template");
   probe.innerHTML = `<i ${attributes}></i>`;
-  for (const { name, value } of probe.content.firstElementChild?.attributes ?? []) {
-    el.setAttribute(name, value);
-  }
+  copyAttributes(probe.content.firstElementChild, el);
 }
 
 /**
@@ -548,6 +559,8 @@ interface Display {
   readonly texts: Map<Element, string>;
   /** The comment a `for:` leaves where its template was, and the list it renders: `todos`, `groups.*.items [0]`. */
   readonly lists: Map<Node, string>;
+  /** The elements that have an open shadow root. */
+  readonly roots: Set<Element>;
   /** Elements written out here because something under them is: each one's tags around what its children show. */
   readonly above: Set<Element>;
   /** Leave the page's code (`NOT_SHOWN`) out. */
@@ -556,12 +569,45 @@ interface Display {
   readonly holder: Element;
 }
 
+/** The events of a user's that are heard outside the shadow root they come about in. */
+const COMPOSED = /^(?:(?:before)?input|key(?:down|up|press)|(?:dbl|aux)?click|contextmenu|wheel|(?:mouse|pointer|touch|drag|composition|clipboard)\w*|drop|copy|cut|paste|focus(?:in|out)?|blur)$/;
+
+/** The elements a selector matches; each `>>>` in it goes into the open shadow roots of those before it. */
+function elementsAt(selector: string): Element[] {
+  const [first, ...inside] = selector.split(/\s*>>>\s*/);
+  try {
+    return inside.reduce<Element[]>(
+      (found, part) => found.flatMap(({ shadowRoot }) => (shadowRoot === null ? [] : [...shadowRoot.querySelectorAll(part)])),
+      [...document.querySelectorAll(first)],
+    );
+  } catch (error) {
+    throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
+  }
+}
+
+/** Why nothing matches: an element in a shadow root is not found without the `>>>`. */
+function noneAt(selector: string): Error {
+  const none = `No element on the page matches "${selector}".`;
+  const parts = selector.split(/(?<=\S)\s+(?=\S)/);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const [outside, inside] = [parts.slice(0, i).join(" "), parts.slice(i).join(" ")];
+    try {
+      const host = elementsAt(outside === "" ? "*" : outside).find(({ shadowRoot }) => shadowRoot?.querySelector(inside) != null);
+      if (host !== undefined) return new Error(`${none} One is in a shadow root: "${outside === "" ? host.localName : outside} >>> ${inside}".`);
+    } catch {
+      // (a part that is no selector by itself: "a > b")
+    }
+  }
+  return new Error(none);
+}
+
 const escapeAttribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 /** What `snapshot()` writes otherwise in the body: form controls' state, the bindings rows keep no trace of, and — `hide` — the page's code. */
-function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Display {
+function display(body: Element | ShadowRoot, bindings: Iterable<Bound>, hide: boolean): Display {
   const attributes = new Map<Element, Map<string, string | null>>();
   const texts = new Map<Element, string>();
+  const roots = new Set<Element>();
   const set = (el: Element, name: string, value: string | null): void => {
     const changes = attributes.get(el) ?? new Map<string, string | null>();
     attributes.set(el, changes.set(name, value));
@@ -582,6 +628,13 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
         set(el, "value", value);
       }
     }
+  }
+  // A control of the page's own, by what it told its form; and where there is more to see.
+  for (const el of body.querySelectorAll("*")) {
+    if (!el.localName.includes("-")) continue;
+    const value = formValueOf(el);
+    if (value !== undefined && value !== el.getAttribute("value")) set(el, "value", value);
+    if (el.shadowRoot !== null) roots.add(el);
   }
   // An element's own data-wcs says what its bindings are; a row's element has none left, and a
   // `{{ }}` text leaves nothing — on the element around it. A `for:` leaves a bare comment; it takes
@@ -611,6 +664,7 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
   };
   for (const el of [...attributes.keys(), ...texts.keys()]) climb(el.parentElement);
   for (const comment of lists.keys()) climb(comment.parentElement);
+  for (const el of roots) climb(el);
   const hideIn = (root: ParentNode, host: Element | null): void => {
     for (const el of root.querySelectorAll(NOT_SHOWN)) {
       climb(el.parentElement);
@@ -620,7 +674,7 @@ function display(body: Element, bindings: Iterable<Bound>, hide: boolean): Displ
     for (const el of root.querySelectorAll("template")) hideIn(el.content, el);
   };
   if (hide) hideIn(body, null);
-  return { attributes, texts, lists, above, hide, holder: document.createElement("div") };
+  return { attributes, texts, lists, roots, above, hide, holder: document.createElement("div") };
 }
 
 /** A node's markup as `display` says. No element is copied, so no constructor runs. */
@@ -656,6 +710,7 @@ function write(node: Node, shown: Display): string {
     const { childNodes } = tag === "template" ? (el as HTMLTemplateElement).content : el;
     inner = under ? [...childNodes].map((child) => write(child, shown)).join("") : el.innerHTML;
   }
+  if (shown.roots.has(el)) inner = `<!--shadow root: "${tag} >>>"-->${inner}`;
   return `<${tag}${attributes}>${inner}</${tag}>`;
 }
 
@@ -705,15 +760,31 @@ async function connected(): Promise<void> {
   }
 }
 
+/** A `<wcs-state>` that the page has still to give its state, and nothing else here can. */
+const emptyStates = (): Element[] => [...document.querySelectorAll("wcs-state")].filter((element) => isEmpty(element) && !given.has(element));
+
+/** The `<wcs-state>`s that have their state, or failed to get one. */
+const given = new WeakSet<Element>();
+
 /** Waits for what has been begun — and for states that the page's code is to give, when there is nothing else, only so long. */
 async function unlessEmpty(begun: Promise<void>): Promise<void> {
   let over = false;
   const end = (): void => { over = true; };
   begun.then(end, end);
-  for (let quiet = 0; !over && quiet < EMPTY_MS; quiet += 10) {
-    const states = [...document.querySelectorAll("wcs-state")];
-    if (states.length === 0 || rootState() !== null || !states.every(isEmpty)) return begun;
-    await new Promise<void>((done) => { turn(done, 10); });
+  const watched = new WeakSet<Element>();
+  // (looked at seldom as long as none is empty: going through a large page takes its time)
+  for (let quiet = 0, pause = 10; !over && quiet < EMPTY_MS;) {
+    const states = [...document.querySelectorAll<HTMLElement & { readonly connectedCallbackPromise?: Promise<void> }>("wcs-state")];
+    for (const state of states) {
+      if (watched.has(state)) continue;
+      watched.add(state);
+      const got = (): void => { given.add(state); };
+      state.connectedCallbackPromise?.then(got, got);
+    }
+    const waiting = states.filter((state) => !given.has(state));
+    quiet = waiting.length > 0 && waiting.every(isEmpty) ? quiet + pause : 0;
+    pause = waiting.some(isEmpty) ? 10 : 500;
+    await Promise.race([begun, new Promise<void>((done) => { turn(done, pause); })]);
   }
   if (over) await begun;
 }
@@ -744,6 +815,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   let network: Network;
   let browser: PageWindow;
   let scripts: PageScripts;
+  let takeObjectUrls = (): void => undefined;
   try {
     restoreDom = await installDom({ url: `${ORIGIN}/` });
     browser = equipWindow({
@@ -760,6 +832,9 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       run: (...script) => { browser.run(...script); },
       onThrown: (error) => { browser.thrown(error); },
       onError: (text) => tap.push("error", text),
+      onNote: (text) => tap.push("warn", text),
+      withoutClasses: (work) => browser.withoutClasses(work),
+      started: (script) => { browser.started(script); },
     });
     // before any page: loading them takes longest
     for (const [name, { load }] of Object.entries(IO)) {
@@ -770,6 +845,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     bootstraps.set(STATE, () => { bootstrapState(); });
     // (what it makes of happy-dom for the elements' sake: how a text is set, how an inline module is loaded)
     await mount("", { bootstrap: [] });
+    takeObjectUrls = giveObjectUrls(window as unknown as Parameters<typeof giveObjectUrls>[0]);
     // (the window's own `load`, of the empty page it started with, is not the page's)
     for (let i = 0; i < 100 && document.readyState !== "complete"; i++) await settle();
   } catch (error) {
@@ -927,30 +1003,34 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
   };
 
   let isLoaded = false;
+  /** The packages whose elements the host defined, and nothing on the page. */
+  const addedHere: string[] = [];
   /** Reads the page into the window and runs its scripts, as a browser does, and waits for its elements. */
   const arrive = async (head: string, bodyAttributes: string, body: string): Promise<void> => {
     browser.reached("head");
-    scripts.read(head, document.head);
+    await scripts.read(head, document.head);
     const locale = document.documentElement.lang;
     if (locale !== "") await speak(locale);
     // (not `document.body` yet: there is none while the head is read)
-    copyAttributes(document.querySelector("body") as Element, bodyAttributes);
+    giveAttributes(document.querySelector("body") as Element, bodyAttributes);
     browser.reached("body");
-    scripts.read(body, document.body);
+    await scripts.read(body, document.body);
     browser.reached("end");
     await scripts.runDeferred();
-    // what no script of the page loads runs here too (`missingScripts` says so)
-    for (const [name, { tags }] of Object.entries(IO)) if (customElements.get(tags[0]) === undefined) define(name);
-    if (customElements.get("wcs-state") === undefined) define(STATE);
+    // what no script of the page defined runs here too (`missingScripts` says so)
+    for (const [name, [tag]] of PACKAGES) {
+      if (customElements.get(tag) !== undefined) continue;
+      define(name);
+      addedHere.push(name);
+    }
     browser.reached("scripts");
     await scripts.settled();
     browser.reached("load");
     modules.loaded();
     isLoaded = true;
     await unlessEmpty(connected());
-    const empty = document.querySelector("wcs-state");
-    if (empty !== null && rootState() === null && isEmpty(empty)) {
-      tap.push("warn", `${showNode(empty)} has no state: no state, src or json attribute, and no inline <script type="module">. It waits for setInitialState(), and nothing on the page is bound until then.`);
+    for (const empty of emptyStates()) {
+      tap.push("warn", `${showNode(empty)} has no state: no state, src or json attribute, and no inline <script type="module">. It waits for setInitialState(), and what reads it is not bound until then.`);
     }
   };
 
@@ -970,8 +1050,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         served = visit.served;
         browser.openAt(visit.address, stored);
         network.countFrom(lastRequest);
-        modules.use({ file: resolve(site.root, name), imports: head.imports, get base() { return document.baseURI; } });
-        copyAttributes(document.documentElement, head.htmlAttributes);
+        modules.use({ file: resolve(site.root, name), get base() { return document.baseURI; } });
+        giveAttributes(document.documentElement, head.htmlAttributes);
         // A page that waits for an answer is open: a `$connectedCallback` that awaits a fetch() runs once
         // the bindings are up. (Should it fail later, @wcstack/state says so on the console.)
         const connect = () => arrive(head.markup, head.bodyAttributes, bodyOf(visit.text));
@@ -985,6 +1065,9 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         notify();
         const handle = rootState();
         const tags = customTags(document);
+        const scriptsNotRun = scripts.notRun();
+        // (what did not run here may be what defines them: then only those the page nowhere names)
+        const missing = PACKAGES.filter(([name, own]) => addedHere.includes(name) && own.some((tag) => tags.has(tag))).map(([name]) => name);
         unknownTags = [...tags].filter((tag) => customElements.get(tag) === undefined).sort();
         // what the page started with is not a change: changes count from here
         written.clear();
@@ -995,8 +1078,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           location: toldLocation,
           state: handle === null ? null : keysOf(handle, true),
           undefinedElements: unknownTags,
-          scriptsNotRun: scripts.notRun(),
-          missingScripts: notLoaded(visit.text, Object.keys(IO).filter((name) => IO[name].tags.some((tag) => tags.has(tag)))),
+          scriptsNotRun,
+          missingScripts: scriptsNotRun.length === 0 ? missing : notLoaded(visit.text, missing),
         };
       });
     },
@@ -1053,27 +1136,30 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         const shown = display(body, bindings.values(), true);
         return [...body.childNodes].map((node) => write(node, shown)).join("").trim();
       }
-      let found: Element[];
-      try {
-        found = [...document.querySelectorAll(selector)];
-      } catch (error) {
-        throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
+      const whole = /\s*>>>\s*$/.exec(selector);
+      if (whole !== null) {
+        const inside = elementsAt(selector.slice(0, whole.index)).flatMap(({ shadowRoot }) => shadowRoot ?? []);
+        if (inside.length === 0) throw new Error(`No element that "${selector.slice(0, whole.index)}" matches has an open shadow root.`);
+        return inside.map((root) => {
+          const shown = display(root, [], true);
+          return [...root.childNodes].filter((node) => (node as Element).localName !== "style").map((node) => write(node, shown)).join("").trim();
+        }).join("\n");
       }
-      if (found.length === 0) throw new Error(`No element on the page matches "${selector}".`);
-      const shown = display(body, bindings.values(), false);
-      return found.map((el) => write(el, shown)).join("\n");
+      const found = elementsAt(selector);
+      if (found.length === 0) throw noneAt(selector);
+      const shown = new Map<Node, Display>();
+      return found.map((el) => {
+        const root = el.getRootNode() instanceof ShadowRoot ? el.getRootNode() as ShadowRoot : body;
+        if (!shown.has(root)) shown.set(root, display(root, bindings.values(), false));
+        return write(el, shown.get(root) as Display);
+      }).join("\n");
     },
 
     fire(selector, type, init = {}) {
       return inTurn(async () => {
         checkOpen();
-        let target: Element | null;
-        try {
-          target = document.querySelector(selector);
-        } catch (error) {
-          throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
-        }
-        if (target === null) throw new Error(`No element on the page matches "${selector}".`);
+        const target = elementsAt(selector).at(0);
+        if (target === undefined) throw noneAt(selector);
         if (init.value !== undefined) (target as unknown as { value: unknown }).value = init.value;
         if (init.checked !== undefined) (target as unknown as { checked: boolean }).checked = init.checked;
         let defaultPrevented: boolean;
@@ -1113,7 +1199,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           }
           ({ defaultPrevented } = event);
         } else {
-          defaultPrevented = !browser.asUser(() => dispatch(target, type, { cancelable: true, ...(init.detail === undefined ? {} : { detail: init.detail }) }));
+          defaultPrevented = !browser.asUser(() => dispatch(target, type, { cancelable: true, composed: COMPOSED.test(type), ...(init.detail === undefined ? {} : { detail: init.detail }) }));
         }
         await calm();
         if (init.dialog !== undefined) browser.answerDialogs("accept");
@@ -1210,6 +1296,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return changes;
     },
 
+    rejected: (reason, promise) => browser.rejected(reason, promise),
+
     report(level, text) {
       tap.push(level, text);
     },
@@ -1233,6 +1321,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       document.body.innerHTML = "";
       page = null;
       // (each in its turn, the last one first: what one put on `globalThis` lies over the one before)
+      takeObjectUrls();
       network.restore();
       browser.restore();
       try {

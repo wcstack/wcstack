@@ -225,9 +225,125 @@ describe("<wcs-state> とページのスクリプトの順", () => {
   });
 });
 
+describe("ここでは動き、ブラウザでは動かないもの", () => {
+  const STATE = `<wcs-state json='{"n":1}'></wcs-state><p data-wcs="textContent: n"></p>`;
+
+  it("要素を定義するスクリプトがページになければ、missingScripts に出る。state 自身も", async () => {
+    const missing = async (head: string, body = STATE): Promise<readonly string[]> => (await open(head, body)).missingScripts;
+    expect(await missing("")).toEqual(["@wcstack/state"]);
+    expect(await missing(`<script type="module" src="https://esm.run/@wcstack/state/auto"></script>`)).toEqual([]);
+    expect(await missing(`<script type="module" src="https://esm.run/wcstack/auto"></script>`, `${STATE}<wcs-fetch></wcs-fetch><wcs-timer></wcs-timer>`)).toEqual(["@wcstack/timer"]);
+    // 動かなかったスクリプトが定義するはずかもしれないなら、ページのどこにも名前のないものだけ
+    expect(await missing(`<script src="https://cdn.example.com/app.js"></script>`)).toEqual([]);
+    expect(await missing(`<script src="https://cdn.example.com/app.js"></script><script type="module" src="https://esm.run/@wcstack/state/auto"></script>`, `${STATE}<wcs-timer></wcs-timer>`)).toEqual(["@wcstack/timer"]);
+    texts();
+  });
+
+  it.skipIf(!canHookModules)("/auto のない import、呼ばない bootstrapState、実行されない import は、定義ではない", async () => {
+    for (const code of [`import "https://esm.run/@wcstack/state";`, `import { bootstrapState } from "https://esm.run/@wcstack/state";`, `if (false) import("https://esm.run/@wcstack/state/auto");`, `// "@wcstack/state/auto"`]) {
+      expect((await open("", `${STATE}<script type="module">${code}</script>`)).missingScripts, code).toEqual(["@wcstack/state"]);
+    }
+    expect((await open("", `${STATE}<script type="module">import { bootstrapState } from "https://esm.run/@wcstack/state"; bootstrapState();</script>`)).missingScripts).toEqual([]);
+    texts();
+  });
+
+  it.skipIf(!canHookModules)("ページの横のパッケージと TypeScript は動き、ブラウザではそうでないと言う", async () => {
+    mkdirSync(join(site.root, "node_modules/beside"), { recursive: true });
+    writeFileSync(join(site.root, "node_modules/beside/package.json"), `{"type":"module","exports":"./index.js"}`);
+    writeFileSync(join(site.root, "node_modules/beside/index.js"), "export const n = 3;");
+    writeFileSync(join(site.root, "typed.ts"), `import { n } from "beside"; const m: number = n; (window as any).typed = m;`);
+    await open("", `${STATE}<script type="module" src="/typed.ts"></script>`);
+    expect((window as unknown as { typed: number }).typed).toBe(3);
+    expect(texts()).toEqual([
+      `"/typed.ts" is TypeScript: it runs here as it is, and in a browser only after a build.`,
+      `The page imports "beside" by name, which no import map of the page gives: it works here, and in a browser only after a bundler.`,
+    ]);
+  });
+
+  it("開いた後に足されて動かないスクリプトは、console に出る", async () => {
+    const { scriptsNotRun } = await open("", `${STATE}<button onclick="document.head.append(Object.assign(document.createElement('script'), { src: 'https://cdn.example.com/chart.js', onerror() { document.title = 'no chart'; } }))">b</button>`);
+    expect(scriptsNotRun).toEqual([]);
+    texts();
+    await host.fire("button", "click");
+    expect(texts()).toEqual([`The page's <script src="https://cdn.example.com/chart.js"> did not run: there is no network here`]);
+    expect(document.title).toBe("no chart");
+  });
+
+  it("状態を待つボリュームがあっても、ページは開く。どれが待っているかを言う", async () => {
+    const started = Date.now();
+    await open("", `${STATE}<wcs-state mount="cart"></wcs-state>`);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(host.read("n")).toBe(1);
+    expect(texts()).toEqual([expect.stringMatching(/^<wcs-state mount="cart"> has no state: /)]);
+  });
+
+  it("深い所に要素の多いページも、すぐ読める", async () => {
+    const rows = Array.from({ length: 4000 }, (_, i) => `<x-row id="r${i}"><i>${i}</i></x-row>`).join("");
+    const timeAt = async (depth: number): Promise<number> => {
+      const started = Date.now();
+      await open("", `${STATE}${"<div>".repeat(depth)}${rows}<script>window.rows = document.querySelectorAll("x-row").length;</script>${"</div>".repeat(depth)}`);
+      expect((window as unknown as { rows: number }).rows).toBe(4000);
+      return Date.now() - started;
+    };
+    // (浅いページとの比で見る: かかる時間そのものは、動かす機械による。段ごとに数え直すと、桁が変わる)
+    const shallow = await timeAt(1);
+    expect(await timeAt(150)).toBeLessThan(shallow * 5 + 1000);
+  }, 60_000);
+
+  it("閉じた Shadow root の中の要素も昇格し、宣言的な Shadow root は、先に定義された要素でも残る", async () => {
+    await open(`<script>customElements.define("d-host", class extends HTMLElement {});</script>`, `${STATE}<d-host id="d"><template shadowrootmode="open"><b>in</b></template></d-host><div id="c"></div><script>
+      window.keptRoot = document.getElementById("c").attachShadow({ mode: "closed" }); keptRoot.innerHTML = "<c-in></c-in>"; customElements.define("c-in", class extends HTMLElement { connectedCallback() { this.textContent = "made"; } });</script>`);
+    expect((window as unknown as { keptRoot: ShadowRoot }).keptRoot.innerHTML).toBe("<c-in>made</c-in>");
+    expect(document.getElementById("d")!.shadowRoot!.innerHTML).toBe("<b>in</b>");
+  });
+});
+
+describe("Shadow root の中", () => {
+  const DIAL = `<script>customElements.define("my-dial", class extends HTMLElement {
+    static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: "dial" }], inputs: [{ name: "value" }] };
+    static formAssociated = true; #internals = this.attachInternals(); #value = 0;
+    constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<style>b{}</style><button part='plus'>+</button><input part='number'><my-mark></my-mark>";
+      this.shadowRoot.querySelector("button").addEventListener("click", () => { this.value++; this.dispatchEvent(new CustomEvent("dial", { detail: this.value })); });
+      this.shadowRoot.querySelector("input").addEventListener("input", (e) => { this.value = Number(e.target.value); this.dispatchEvent(new CustomEvent("dial", { detail: this.value })); }); }
+    get value() { return this.#value; }
+    set value(v) { this.#value = v; this.#internals.setFormValue(String(v)); this.shadowRoot.querySelector("input").value = v; }
+  }); customElements.define("my-mark", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<i>deep</i>"; } });</script>`;
+
+  it(">>> で中に届く。部品が持つ値と、中があることは、外からの答えに出る", async () => {
+    await open(DIAL, `${state("n: 2")}<form oninput="this.dataset.heard = event.target.localName"><my-dial id="d" data-wcs="value: n">x</my-dial></form>`);
+    expect(host.snapshot("#d")).toBe(`<my-dial id="d" data-wcs="value: n" value="2"><!--shadow root: "my-dial >>>"-->x</my-dial>`);
+    expect(host.snapshot()).toContain(`<!--shadow root: "my-dial >>>"-->`);
+    expect(host.snapshot("my-dial >>>")).toBe(`<button part="plus">+</button><input part="number" value="2"><my-mark><!--shadow root: "my-mark >>>"--></my-mark>`);
+    expect(host.snapshot("#d >>> input")).toBe(`<input part="number" value="2">`);
+    expect(host.snapshot("#d >>> my-mark >>>")).toBe("<i>deep</i>");
+    await host.fire("#d >>> [part=plus]", "click");
+    expect(host.read("n")).toBe(3);
+    // 打った文字の input は、Shadow root の外でも聞こえる
+    await host.fire("#d >>> input", "input", { value: "7" });
+    expect(host.read("n")).toBe(7);
+    expect(document.querySelector("form")!.dataset.heard).toBe("my-dial");
+    expect(texts()).toEqual([]);
+  });
+
+  it("見つからないものが Shadow root の中にあれば、書き方を言う", async () => {
+    await open(DIAL, `${state("n: 2")}<my-dial id="d" data-wcs="value: n"></my-dial>`);
+    await expect(host.fire("#d [part=plus]", "click")).rejects.toThrow(`No element on the page matches "#d [part=plus]". One is in a shadow root: "#d >>> [part=plus]".`);
+    expect(() => host.snapshot("[part=plus]")).toThrow(`One is in a shadow root: "my-dial >>> [part=plus]".`);
+    expect(() => host.snapshot("#d > .none")).toThrow(/^No element on the page matches "#d > \.none"\.$/);
+    expect(() => host.snapshot("p >>>")).toThrow(`No element that "p" matches has an open shadow root.`);
+    expect(() => host.snapshot("#d >>> [")).toThrow(/is not a selector this host can run/);
+  });
+});
+
 describe("要素とウィンドウ", () => {
   it("new Option()", async () => {
     await open("", `${state("n: 0")}<select><option>a</option></select><script>document.querySelector("select").append(new Option("Bee", "b", true, true), new Option("c"));</script>`);
+    const { options } = document.querySelector("select")!;
+    expect(options).toBe(document.querySelector("select")!.options);
+    options[options.length] = new Option("more", "m");
+    expect([options.length, options[3].value, [...options].length, options.namedItem("none")]).toEqual([4, "m", 4, null]);
+    (options as unknown as Record<number, null>)[3] = null;
+    options[0] = new Option("a");
     expect(document.querySelector("select")!.value).toBe("b");
     expect(host.snapshot("select")).toBe(`<select><option>a</option><option value="b" selected="">Bee</option><option>c</option></select>`);
   });
@@ -332,22 +448,26 @@ document.title = "x";</script><script type="module">/${"*".repeat(5000)}/ ${impo
 });
 
 describe("ページ自身のスクリプトは、Chromium の記録と同じことをする", () => {
-  interface Page { head?: string; body?: string; attributes?: string; files?: Record<string, string>; after(): unknown }
+  interface Page { head?: string; body?: string; attributes?: string; files?: Record<string, string>; document?: string; after(): unknown }
   const pages = PAGES as Record<string, Page>;
   const recorded = JSON.parse(readFileSync(new URL("./fixtures/scripts/chromium.json", import.meta.url), "utf8")) as Record<string, { value: unknown; errors: string[] }>;
 
-  // ("process" replaces Node's `process`, which the test runner talks through: in a thread, threads.test.ts)
-  it.each(Object.keys(pages).filter((name) => name !== "process"))("%s", async (name) => {
-    const { head = "", body = "", attributes = "", files = {}, after } = pages[name];
+  // (two run in a thread, threads.test.ts: a promise nobody catches is the runner's to hear of here, and
+  // `process` in this file is Node's own — its environment must not come into a test's output)
+  const IN_A_THREAD = ["process", "rejections"];
+  it.each(Object.keys(pages).filter((name) => !IN_A_THREAD.includes(name)))("%s", async (name) => {
+    const { head = "", body = "", attributes = "", files = {}, document: whole, after } = pages[name];
     for (const [file, code] of Object.entries(files)) {
       mkdirSync(dirname(join(site.root, file)), { recursive: true });
       writeFileSync(join(site.root, file), code);
     }
-    writeFileSync(join(site.root, `${name}.html`), `<!DOCTYPE html><html lang="en"><head>${head}</head><body${attributes}>${body}</body></html>`);
+    writeFileSync(join(site.root, `${name}.html`), whole ?? `<!DOCTYPE html><html lang="en"><head>${head}</head><body${attributes}>${body}</body></html>`);
     Object.assign(globalThis, { start: 1, tick: () => new Promise((done) => { setTimeout(done, 50); }) });
     await host.open(`${name}.html`, { url: `/${name}` });
     const value: unknown = JSON.parse(JSON.stringify(await after()));
-    const errors = host.takeConsole().filter(({ level }) => level === "error").map(({ text }) => text.replace(/^Uncaught exception in the page(?:'s <script[^>]*>)?: /, ""));
-    expect({ value, errors }).toEqual(recorded[name]);
+    const errors = host.takeConsole().filter(({ level }) => level === "error").flatMap(({ text, count = 1 }) => Array.from({ length: count }, () => text)).map((text) => text.replace(/^Uncaught exception in the page(?:'s <script[^>]*>)?: /, ""));
+    // (the parser's own wording for what createElement() says of an element)
+    const plain = (texts: string[]): string[] => texts.map((text) => text.replace(/^Failed to execute '\w+' on '\w+': /, ""));
+    expect({ value, errors: plain(errors) }).toEqual({ value: recorded[name].value, errors: plain(recorded[name].errors) });
   });
 });

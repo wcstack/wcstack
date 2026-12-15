@@ -105,7 +105,7 @@ const INDEXES = {
   description: 'One row index per "*" in the path, outermost first, from 0. Leave out for a path without "*".',
 } as const;
 
-const SELECTOR = { type: "string", description: "A CSS selector." } as const;
+const SELECTOR = { type: "string", description: 'A CSS selector. ">>>" goes into an open shadow root: "my-dial >>> button".' } as const;
 
 const DIALOG = {
   type: "string",
@@ -167,7 +167,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), its \"state\" as state_describe gives it — of a file opened before, only what is not as that answer gave it, and \"asBefore\" — \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that could not run here, each with why: on another site, no such file, an import that is not to be had), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), its \"state\" as state_describe gives it — of a file opened before, only what is not as that answer gave it, and \"asBefore\" — \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that could not run here, each with why: on another site, no such file, an import that is not to be had), and \"missingScripts\" (packages whose elements run here but which no script of the page defined, @wcstack/state too: in a browser they would do nothing, unless the page's server puts the script in). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {
@@ -275,7 +275,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Read the rendered HTML",
       description:
-        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->.',
+        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->. An element that begins with <!--shadow root: "my-dial >>>"--> has more to see: that selector shows what is in it.',
       inputSchema: fromJsonSchema<{ selector?: string }>({ type: "object", properties: { selector: SELECTOR } }),
       annotations: { readOnlyHint: true },
     },

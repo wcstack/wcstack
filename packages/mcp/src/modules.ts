@@ -72,7 +72,6 @@ let pages = 0;
 interface Page {
   /** Its file. */
   readonly file: string;
-  readonly imports: Imports;
   readonly base: string;
 }
 
@@ -87,14 +86,18 @@ export interface ModuleRun {
 }
 
 export interface PageModules {
-  /** The page's file and import map, and the URL the map's are relative to. */
+  /** The page's file, and the URL its import maps' are relative to. */
   use(page: Page): void;
+  /** Takes an import map the parser has come to. */
+  addImports(json: string): void;
+  /** The import maps there are now, for `run()`. */
+  imports(): number;
   /** Where the module a `<wcs-state src>` names is — as a URL of its own each time: no two elements share a state object. */
   stateFile(url: URL): URL | null;
   /** The URL a classic script of the page goes by, so that what it imports is the page's: one from a file, or one written in the page. */
   scriptUrl(file: string | null, address: string): string;
-  /** Runs a module script: the one at an address of the site, or the code of one written in the page. (Not without `canHookModules`.) */
-  run(script: { readonly file: string; readonly url: URL } | { readonly code: string }): ModuleRun;
+  /** Runs a module script: the one at an address of the site, or the code of one written in the page. (Not without `canHookModules`.) `imports`: what it imports is found by the maps there were then. */
+  run(script: { readonly file: string; readonly url: URL } | { readonly code: string }, imports?: number): ModuleRun;
   /** The page is loaded: what the engine asked for meanwhile comes now. */
   loaded(): void;
   /** Takes the hook out. */
@@ -102,7 +105,7 @@ export interface PageModules {
 }
 
 /** Why a script of the page cannot run here, though it might in a browser. */
-export class NotHere extends Error {}
+export class NotHere extends TypeError {}
 
 /** What Node says when it does not find a module, or finds one it cannot read. */
 const NOT_FOUND = /^ERR_(?:MODULE_NOT_FOUND|UNKNOWN_FILE_EXTENSION|UNSUPPORTED_DIR_IMPORT|PACKAGE_\w+|INVALID_MODULE_SPECIFIER|NO_TYPESCRIPT|UNSUPPORTED_\w+)$/;
@@ -147,8 +150,14 @@ const codeUrl = (code: string): string => `data:text/javascript,${encodeURICompo
 const IMPORT = codeUrl("export default (url) => import(url);");
 const importModule = async (url: string): Promise<unknown> => ((await import(/* @vite-ignore */ IMPORT)) as { default: (url: string) => Promise<unknown> }).default(url);
 
-/** A module's source with the address it has in a browser written in. */
-const withAddress = (source: string, address: string): string => source.replace(/\bimport\s*\.\s*meta\s*\.\s*url\b/g, () => JSON.stringify(address));
+/** A module with what comes before its own first line: that it begins, and what `import.meta` is in a browser. */
+const withFirstLine = (url: string, source: string, address: string): string => {
+  const meta = /\bimport\s*\.\s*meta\b/.test(source) ? `${PAGE_CODE}.describe(import.meta, ${JSON.stringify(address)});` : "";
+  return `${PAGE_CODE}.began(${JSON.stringify(url)});${meta}${source.replace(/^#!.*/, "")}`;
+};
+
+/** An address as an import map must write one. (A browser takes "js/app.js" for none.) */
+const isAddress = (text: string): boolean => /^\.{0,2}\//.test(text) || URL.canParse(text);
 
 /** The mark a file URL carries: the number of the mount it was read for. */
 const markOf = (url: string): string | null => (url.startsWith("file:") ? new URL(url).searchParams.get(MARK) : null);
@@ -176,6 +185,30 @@ function ownModule(result: ResolveResult, mark: string): ResolveResult {
   const { pathname } = new URL(url);
   if (/\.m?js$/i.test(pathname)) return { ...result, url, format: "module" };
   return { ...result, url, ...(result.format === "commonjs-typescript" ? { format: "module-typescript" } : {}) };
+}
+
+/** The import maps of a page: the first to say something of a name has it. */
+export interface ImportMap {
+  readonly imports: Imports;
+  readonly scopes: Readonly<Record<string, Imports>>;
+}
+
+const NO_IMPORTS: ImportMap = { imports: {}, scopes: {} };
+
+/** What an import map's text says, beside the ones before it. One that is not JSON says nothing, as in a browser. */
+function withMap(before: ImportMap, json: string): ImportMap {
+  let map: { imports?: Record<string, unknown>; scopes?: Record<string, Record<string, unknown>> } | null;
+  try {
+    map = JSON.parse(json) as typeof map;
+  } catch {
+    // (the modules that need it fail, and say the name)
+    return before;
+  }
+  const texts = (names: Record<string, unknown> | undefined): Record<string, string> =>
+    Object.fromEntries(Object.entries(names ?? {}).map(([name, url]) => [name, typeof url === "string" ? url : ""]));
+  const scopes = { ...before.scopes };
+  for (const [scope, names] of Object.entries(map?.scopes ?? {})) scopes[scope] = { ...texts(names), ...scopes[scope] };
+  return { imports: { ...texts(map?.imports), ...before.imports }, scopes };
 }
 
 /** What an import map makes of a name: the entry of that name, else the longest prefix it starts with. */
@@ -211,7 +244,10 @@ export function autoOf(name: string): string | null {
 /** Registers the hook (where Node has `registerHooks`), and the resolver of `<wcs-state src>`. */
 export function followPageModules({ origin, fileOf, onNote, define }: PageModulesOptions): PageModules {
   const mark = String(++pages);
-  let page: Page = { file: "", imports: {}, base: origin };
+  let page: Page = { file: "", base: origin };
+  /** The import maps after each that came, and the ones in use. */
+  const maps: ImportMap[] = [NO_IMPORTS];
+  let inUse: number | undefined;
   /** The page's state files, by URL. */
   const stateFiles = new Set<string>();
   /** The address in the site of what a module was asked for as, and of each module read. */
@@ -223,6 +259,8 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
   const starting = new Map<string, () => void>();
   let scripts = 0;
   let lastRead = 0;
+  /** How many modules of the page have begun. */
+  let begun = 0;
   let open!: () => void;
   let isLoaded = false;
   const loaded = new Promise<void>((done) => { open = done; });
@@ -237,7 +275,24 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
     return out;
   };
   const registry = globalThis as Record<symbol, unknown>;
-  registry[PAGE] = { loaded, define, began: (url: string) => { starting.get(url)?.(); } };
+  registry[PAGE] = {
+    loaded,
+    define,
+    began(url: string) {
+      begun++;
+      // (what it imports is found; what it asks for from here on is found by the maps there are)
+      inUse = undefined;
+      starting.get(url)?.();
+    },
+    describe(meta: ImportMeta, address: string) {
+      meta.url = address;
+      meta.resolve = (specifier) => {
+        const url = mapped(String(specifier), address) ?? (/^\.{0,2}\//.test(specifier) || URL.canParse(specifier) ? new URL(specifier, address) : null);
+        if (url === null) throw new TypeError(`Failed to resolve module specifier '${specifier}'`);
+        return url.href;
+      };
+    },
+  };
   registry[STATE_MODULE_RESOLVER] = (address: string): string | null => {
     const url = new URL(address);
     if (!/^https?:$/.test(url.protocol)) return null;
@@ -252,6 +307,12 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
     const names = [...new Set(byName)].map((name) => `"${name}"`).join(", ");
     byName = [];
     if (names !== "") onNote(`The page imports ${names} by name, which no import map of the page gives: it works here, and in a browser only after a bundler.`);
+  };
+  /** The TypeScript files that were told of. */
+  const typed = new Set<string>();
+  const noteTypes = (path: string): void => {
+    if (typed.size === 0) onNote(`"${path}" is TypeScript: it runs here as it is, and in a browser only after a build.`);
+    typed.add(path);
   };
   const note = (name: string): void => {
     byName.push(name);
@@ -274,10 +335,27 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
     return out;
   };
 
+  /** The URL the page's import maps give a name that the module at an address imports, or `null`. */
+  const mapped = (specifier: string, from: string): URL | null => {
+    const { imports, scopes } = maps[inUse ?? maps.length - 1];
+    // (the scope that says most of where the module is comes first)
+    const around = Object.keys(scopes)
+      .map((scope) => ({ scope, url: URL.canParse(scope, page.base) ? new URL(scope, page.base).href : "" }))
+      .filter(({ url }) => url !== "" && (from === url || (url.endsWith("/") && from.startsWith(url))))
+      .sort((a, b) => b.url.length - a.url.length);
+    for (const names of [...around.map(({ scope }) => scopes[scope]), imports]) {
+      const to = mappedBy(names, specifier);
+      if (to === null) continue;
+      if (!isAddress(to)) throw new NotHere(`The page imports "${specifier}", which its import map gives as "${to}": a browser takes that for no address. One begins with "/", "./" or "../", or is a whole URL.`);
+      return new URL(to, page.base);
+    }
+    return null;
+  };
+
   /** The URL a browser makes of the specifier where Node would not; `null` where Node's rule is the same. */
   const inBrowser = (specifier: string, parentURL: string): URL | null => {
-    const mapped = mappedBy(page.imports, specifier);
-    if (mapped !== null) return new URL(mapped, page.base);
+    const byMap = mapped(specifier, addresses.get(parentURL) ?? parentURL);
+    if (byMap !== null) return byMap;
     if (/^https?:/i.test(specifier)) return new URL(specifier);
     // (from the state's inline module, a `data:` URL here and a `blob:` one in a browser, a path leads nowhere)
     const from = addresses.get(parentURL) ?? (parentURL.startsWith("file:") && specifier.startsWith("/") ? origin : null);
@@ -322,6 +400,7 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
           if (file === null) throw new NotHere(`The page imports "${specifier}", which is outside the directory this server reads pages from.`);
           const { href } = fileUrl(file, url);
           if (!isFile(file)) throw new NotHere(`The page imports "${specifier}": there is no file "${url.pathname}" under the directory this server reads pages from.`);
+          if (/\.[cm]?ts$/i.test(url.pathname)) noteTypes(url.pathname);
           if (/\.css$/i.test(url.pathname)) return styles(file, specifier, context.importAttributes?.type === "css");
           named.set(href, url.href);
           return own(href, nextResolve(href, context));
@@ -332,7 +411,10 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
       }
       if (nodeModule.isBuiltin(specifier)) throw new NotHere(`The page imports "${specifier}", a module of Node's: a browser has none.`);
       try {
-        return own(specifier, nextResolve(specifier, context));
+        const result = own(specifier, nextResolve(specifier, context));
+        // (a package beside the page; not a `data:` URL, nor a path of a module whose address is not known)
+        if (!/^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/i.test(specifier)) note(specifier);
+        return result;
       } catch (error) {
         // a name for a bundler, which is not installed beside the page
         if (!specifier.startsWith("@wcstack/")) throw error;
@@ -344,14 +426,12 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
     load(url, context, nextLoad) {
       lastRead = Date.now();
       const code = inline.get(url);
-      // (its first line says that it begins)
-      const begins = starting.has(url) ? `${PAGE_CODE}.began(${JSON.stringify(url)});` : "";
-      if (code !== undefined) return { format: "module", source: `${begins}${withAddress(code, addresses.get(url) as string)}`, shortCircuit: true };
+      if (code !== undefined) return { format: "module", source: withFirstLine(url, code, addresses.get(url) as string), shortCircuit: true };
       const result = nextLoad(url, context);
       const address = addresses.get(url);
       if (address === undefined || !/^module/.test(result.format ?? "") || result.source === undefined || result.source === null) return result;
       const source = typeof result.source === "string" ? result.source : new TextDecoder().decode(result.source);
-      return { ...result, source: `${begins}${withAddress(source, address)}` };
+      return { ...result, source: withFirstLine(url, source, address) };
     },
   });
 
@@ -366,6 +446,10 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
     use(next) {
       page = next;
     },
+    addImports(json) {
+      maps.push(withMap(maps[maps.length - 1], json));
+    },
+    imports: () => maps.length - 1,
     stateFile,
     scriptUrl(file, address) {
       if (file === null) return inlineUrl(address);
@@ -373,7 +457,8 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
       addresses.set(url, address);
       return url;
     },
-    run(script) {
+    run(script, imports) {
+      inUse = imports;
       let url: string;
       if ("code" in script) {
         url = inlineUrl(page.base);
@@ -381,7 +466,9 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
       } else {
         url = marked(fileUrl(script.file, script.url).href, mark);
         named.set(url, script.url.href);
+        if (/\.[cm]?ts$/i.test(script.url.pathname)) noteTypes(script.url.pathname);
       }
+      const before = begun;
       let began = false;
       let over = false;
       starting.set(url, () => { began = true; });
@@ -395,8 +482,9 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
           return began;
         },
         async reached() {
-          while (!over && !began && Date.now() - Math.max(started, lastRead) < READ_MS) await aTurn();
-          // (what it does after an `await` that is soon over comes before the next script)
+          // (once the first of what it imports begins, all is read: what is not over then waits for something)
+          while (!over && begun === before && Date.now() - Math.max(started, lastRead) < READ_MS) await aTurn();
+          inUse = undefined;
           if (!over) await aTurn();
         },
       };

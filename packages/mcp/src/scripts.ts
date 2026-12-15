@@ -11,23 +11,25 @@
  * here: it does not run, and the answer says which and why.
  */
 import { readFileSync } from "node:fs";
+import { nextTick } from "node:process";
 import { setImmediate } from "node:timers";
 import { setInnerHTML } from "@wcstack/server";
 import { textOf } from "./json.js";
 import { autoOf, canHookModules, whyNotHere, type PageModules } from "./modules.js";
-import { onlyImports, scriptKind, scriptName } from "./page.js";
+import { copyAttributes, onlyImports, putBack, scriptKind, scriptName, withoutTexts } from "./page.js";
 import { isFile } from "./site.js";
+import { elementsIn } from "./tree.js";
 
 export interface PageScripts {
   /** Reads markup into an element of the page, as the parser does, with the scripts that run there. */
-  read(markup: string, parent: Element): void;
+  read(markup: string, parent: Element): Promise<void>;
   /** Takes a script that the page's code has put in the document. */
   added(script: Element): void;
   /** Runs the scripts that waited for the end of the page. */
   runDeferred(): Promise<void>;
   /** Waits for the scripts that came from files meanwhile. */
   settled(): Promise<void>;
-  /** The scripts that did not run, each with why. */
+  /** The scripts that did not run, each with why. One that cannot run later is told of by `onNote`. */
   notRun(): string[];
 }
 
@@ -40,9 +42,14 @@ export interface PageScriptsOptions {
   readonly run: (code: string, script: Element, url: string, onWrite: ((markup: string) => void) | null) => void;
   /** Defines the elements of a wcstack package, as its `/auto` does. */
   readonly define: (name: string) => void;
+  /** Does something without the classes of custom elements (src/upgrade.ts). */
+  readonly withoutClasses: <T>(work: () => T) => T;
+  /** Keeps a script from running by itself when it comes into the document. */
+  readonly started: (script: Element) => void;
   /** Hears of what a module threw, as the window does, and says it on the console with the script's name. */
   readonly onThrown: (error: unknown) => void;
   readonly onError: (text: string) => void;
+  readonly onNote: (text: string) => void;
 }
 
 /** What a head holds; a browser takes anything else for the body's. */
@@ -73,11 +80,16 @@ function attachShadowRoots(root: ParentNode): void {
 
 const aTurn = (): Promise<void> => new Promise((done) => { setImmediate(done); });
 
-export function runScripts({ modules, origin, fileOf, run, define, onThrown, onError }: PageScriptsOptions): PageScripts {
+/** Waits for all that is to be done at once (promises that are settled), and for no timer: as a browser does after each script. */
+const drained = (): Promise<void> => new Promise((done) => { nextTick(done); });
+
+export function runScripts({ modules, origin, fileOf, run, define, withoutClasses, started, onThrown, onError, onNote }: PageScriptsOptions): PageScripts {
   /** The scripts that were started, or could not be. */
   const taken = new WeakSet<Element>();
-  const deferred: Element[] = [];
+  const deferred: [script: Element, imports: number][] = [];
   const missing = new Map<Element, string>();
+  /** The scripts that did not run were asked for: what comes after that is news. */
+  let isTold = false;
   /** The scripts from files that run when they are there, one after another. */
   let coming: Promise<void> = Promise.resolve();
 
@@ -86,6 +98,7 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
   };
   const cannot = (script: Element, why: string): void => {
     missing.set(script, why);
+    if (isTold) onNote(`The page's ${tagOf(script)} did not run: ${why}`);
     tell(script, "error");
   };
 
@@ -126,7 +139,7 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
     if (fromFile) tell(script, "load");
   };
 
-  const runModule = async (script: Element): Promise<void> => {
+  const runModule = async (script: Element, imports?: number): Promise<void> => {
     const fromFile = script.hasAttribute("src");
     const code = script.textContent ?? "";
     const found = fromFile ? locate(script) : { code };
@@ -142,7 +155,7 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
       else if (!owned) cannot(script, "a module of the page runs on Node 22.15 or later");
       return;
     }
-    const going = modules.run(found);
+    const going = modules.run(found, imports);
     const end = going.done.then(() => {
       if (fromFile) tell(script, "load");
     }, (error: unknown) => {
@@ -153,6 +166,8 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
         return;
       }
       onThrown(error);
+      // (it was there, and that is all the event says)
+      if (fromFile) tell(script, "load");
       if (!owned) onError(`Uncaught exception in the page's ${tagOf(script)}: ${textOf(error)}`);
     });
     await going.reached();
@@ -160,72 +175,117 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
   };
 
   const later = (script: Element): void => {
-    coming = coming.then(aTurn).then(() => (scriptKind(script) === "module" ? runModule(script) : runClassic(script, null)));
+    coming = coming.then(aTurn).then(() => (scriptKind(script) === "module" ? runModule(script) : runClassic(script, null))).then(drained);
   };
 
-  /** A script the parser has come to the end of. */
-  const reached = (script: Element, parent: Element): void => {
+  const takeMap = (script: Element): void => {
+    if (/^importmap$/i.test(script.getAttribute("type") ?? "")) modules.addImports(script.textContent ?? "");
+  };
+
+  /** A script the parser has come to the end of: whether it ran. */
+  const reached = (script: Element, parent: Element): boolean => {
     const kind = scriptKind(script);
-    if (taken.has(script) || kind === "none") return;
+    takeMap(script);
+    if (taken.has(script) || kind === "none") return false;
     taken.add(script);
     const fromFile = script.hasAttribute("src");
     if (script.hasAttribute("async") && (kind === "module" || fromFile)) later(script);
-    else if (kind === "module" || (fromFile && script.hasAttribute("defer"))) deferred.push(script);
+    // (a module finds its imports by the maps there are when the parser is at it)
+    else if (kind === "module" || (fromFile && script.hasAttribute("defer"))) deferred.push([script, modules.imports()]);
     else {
       // (the parser is at the script: what it writes comes next, and at once)
-      runClassic(script, (markup) => { read(markup, parent); });
+      runClassic(script, (markup) => {
+        const steps = reading(markup, parent);
+        while (steps.next().done !== true);
+      });
+      return true;
     }
+    return false;
+  };
+
+  /** The elements in a node (and itself) that are such, and all that are around them, up to the node. */
+  const around = (node: Node, isSuch: (element: Element) => boolean): Set<Node> => {
+    const out = new Set<Node>();
+    if (node.nodeType !== 1) return out;
+    for (const element of [node as Element, ...elementsIn(node)]) {
+      if (!isSuch(element) || element.closest("noscript") !== null) continue;
+      for (let at: Node | null = element; at !== null && !out.has(at); at = at === node ? null : at.parentNode) out.add(at);
+    }
+    return out;
+  };
+
+  /** What was in the elements that are put in piece by piece, from the first piece on. */
+  const inside = new Map<Node, readonly Node[]>();
+  /** Takes a tree apart for that: the innermost first, as each move goes through all that is in what is moved. */
+  const apart = (node: Node, acts: ReadonlySet<Node>): void => {
+    const { localName } = node as Element;
+    if (!acts.has(node) || localName === "script") return;
+    const all = [...node.childNodes];
+    // (what is in a plain element before the first of them may come in with it)
+    const children = localName.includes("-") ? all : all.slice(all.findIndex((child) => acts.has(child)));
+    for (const child of children) apart(child, acts);
+    for (const child of [...children].reverse()) node.removeChild(child);
+    inside.set(node, children);
   };
 
   /**
    * Puts a node at the end of `parent`, as the parser does: an element first, then what is in it, one
-   * after another — or all at once, when nothing in it runs before the page is read.
+   * after another — or all at once, when nothing in it does something as it comes in. Stops after each
+   * script. `scripts`: the scripts, and all around them.
    */
-  const put = (node: Node, parent: Node): void => {
-    const acts = ({ localName }: Element): boolean => localName === "script" || customElements.get(localName) !== undefined;
-    const element = node as Element;
-    if (node.nodeType !== 1 || element.localName === "noscript" || !(acts(element) || [...element.querySelectorAll("*")].some(acts))) {
+  function* put(node: Node, parent: Node, scripts: ReadonlySet<Node>, defined?: ReadonlySet<Node>): Generator<void> {
+    // (without a script in it, no class comes while it is put in: those there are now are all there are)
+    let acts = scripts.has(node) ? scripts : defined;
+    if (acts === undefined) {
+      acts = around(node, ({ localName }) => localName.includes("-") && customElements.get(localName) !== undefined);
+      apart(node, acts);
+    }
+    if (!acts.has(node)) {
       parent.appendChild(node);
       return;
     }
+    const element = node as Element;
     if (element.localName === "script") {
       parent.appendChild(element);
-      reached(element, parent as Element);
+      if (reached(element, parent as Element)) yield;
       return;
     }
-    const children = [...element.childNodes];
-    for (const child of children) element.removeChild(child);
     const open = customElements.get(element.localName) === undefined ? element : made(element);
     parent.appendChild(open);
-    for (const child of children) put(child, open);
-  };
+    for (const child of inside.get(element) ?? []) yield* put(child, open, scripts, acts === scripts ? undefined : acts);
+  }
 
   /** An element whose class is there as the parser comes to it: its constructor runs first, and finds no attributes. */
   const made = (read: Element): Element => {
-    try {
-      const element = document.createElement(read.localName);
-      for (const { name, value } of read.attributes) element.setAttribute(name, value);
-      return element;
-    } catch (error) {
-      onThrown(error);
-      onError(`Uncaught exception in the page: ${textOf(error)}`);
-      // (an element of no class, for good)
-      return Object.setPrototypeOf(read, HTMLUnknownElement.prototype) as Element;
-    }
+    // (one that fails is an element of no class)
+    const element = document.createElement(read.localName);
+    copyAttributes(read, element);
+    const { shadowRoot } = read;
+    if (shadowRoot !== null && element.shadowRoot === null) element.attachShadow({ mode: shadowRoot.mode }).append(...shadowRoot.childNodes);
+    return element;
   };
 
-  const read = (markup: string, parent: Element): void => {
+  function* reading(markup: string, parent: Element): Generator<void> {
     const holder = document.createElement("div");
-    setInnerHTML(holder, markup);
+    const cut = withoutTexts(markup);
+    withoutClasses(() => { setInnerHTML(holder, cut.markup); });
+    putBack(holder, cut, started);
     attachShadowRoots(holder);
-    for (const node of [...holder.childNodes]) {
-      if (parent !== document.head || IN_HEAD.has((node as Element).localName)) put(node, parent);
+    const scripts = around(holder, ({ localName }) => localName === "script");
+    const nodes = [...holder.childNodes];
+    for (const node of nodes) apart(node, scripts);
+    for (const node of nodes) {
+      if (parent !== document.head || IN_HEAD.has((node as Element).localName)) yield* put(node, parent, scripts);
     }
-  };
+  }
 
   return {
-    read,
+    async read(markup, parent) {
+      const steps = reading(markup, parent);
+      while (steps.next().done !== true) await drained();
+    },
     added(script) {
+      takeMap(script);
       if (taken.has(script) || scriptKind(script) === "none") return;
       taken.add(script);
       if (scriptKind(script) === "module" || script.hasAttribute("src")) later(script);
@@ -233,9 +293,12 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
     },
     async runDeferred() {
       // (one may add another, and that one comes by itself)
-      for (const script of deferred) {
-        if (scriptKind(script) === "module") await runModule(script);
-        else runClassic(script, null);
+      for (const [script, imports] of deferred) {
+        if (scriptKind(script) === "module") await runModule(script, imports);
+        else {
+          runClassic(script, null);
+          await drained();
+        }
       }
     },
     async settled() {
@@ -244,6 +307,9 @@ export function runScripts({ modules, origin, fileOf, run, define, onThrown, onE
         await last;
       }
     },
-    notRun: () => [...missing].map(([script, why]) => `${scriptName(script)} — ${why}`),
+    notRun() {
+      isTold = true;
+      return [...missing].map(([script, why]) => `${scriptName(script)} — ${why}`);
+    },
   };
 }

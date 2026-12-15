@@ -32,32 +32,44 @@ interface Parts {
   readonly bodyAttributes: string;
 }
 
+/** Where the head ends: at the first thing that a head does not hold. `isWhole`: the text is a document, not a fragment. */
+function headEnd(text: string, isWhole: boolean): number {
+  let end = 0;
+  let inHead = isWhole;
+  LEADING.lastIndex = 0;
+  for (let match = LEADING.exec(text); match !== null; match = LEADING.exec(text)) {
+    if (/^<head/i.test(match[0])) inHead = true;
+    // (one a fragment begins with is the fragment's)
+    else if (match[1]?.toLowerCase() === "template" && !inHead) break;
+    end = LEADING.lastIndex;
+  }
+  return end;
+}
+
 function partsOf(text: string): Parts {
   let htmlAttributes = "";
   for (const match of text.matchAll(TAGS)) {
     const tag = match[2]?.toLowerCase();
     if (tag === "html") htmlAttributes = match[3];
     if (tag !== "body") continue;
-    const start = match.index + match[0].length;
-    const end = [...text.slice(start).matchAll(/<\/body\s*>/gi)].at(-1)?.index;
-    return { head: text.slice(0, match.index), body: text.slice(start, end === undefined ? undefined : start + end), htmlAttributes, bodyAttributes: match[3] };
+    // A parser begins the body at the first thing that is none of the head's, wherever the tag is …
+    const before = text.slice(0, match.index);
+    const head = headEnd(before, true);
+    const early = before.slice(head).replace(/<\/?(?:html|head)(?:\s[^>]*)?>/gi, "");
+    // … and puts what comes after it into it too.
+    const rest = text.slice(match.index + match[0].length);
+    const end = [...rest.matchAll(/<\/body\s*>/gi)].at(-1);
+    const body = end === undefined ? rest : rest.slice(0, end.index) + rest.slice(end.index + end[0].length);
+    return { head: before.slice(0, head), body: early + body.replace(/<\/html\s*>\s*$/i, ""), htmlAttributes, bodyAttributes: match[3] };
   }
-  let end = 0;
-  let inHead = false;
-  LEADING.lastIndex = 0;
-  for (let match = LEADING.exec(text); match !== null; match = LEADING.exec(text)) {
-    if (/^<\/?head/i.test(match[0])) inHead = match[0][1] !== "/";
-    // (one a fragment begins with is the fragment's)
-    else if (match[1]?.toLowerCase() === "template" && !inHead) break;
-    end = LEADING.lastIndex;
-  }
+  const end = headEnd(text, /<head[\s>]/i.test(text.slice(0, 1000)));
   return { head: text.slice(0, end), body: text.slice(end), htmlAttributes, bodyAttributes: "" };
 }
 
 /**
- * The markup inside the document's `<body>`; to the end of the text when its `</body>` is missing. Of a
- * file without a `<body>` tag (a fragment, or a document that leaves the tag out, as HTML allows), all
- * but what a browser takes for the head's.
+ * The markup of the document's body: what is inside its `<body>`, what stands after it, and what stands
+ * in its head and is none of a head's. Of a file without a `<body>` tag (a fragment, or a document that
+ * leaves the tag out, as HTML allows), all but what a browser takes for the head's.
  */
 export function bodyOf(text: string): string {
   return partsOf(text).body;
@@ -69,27 +81,9 @@ export interface Head {
   readonly base: string | null;
   /** What is inside it, for happy-dom's parser: without a `<noscript>`, and the title's `<` escaped. */
   readonly markup: string;
-  /** The `imports` of its `<script type="importmap">`s. */
-  readonly imports: Readonly<Record<string, string>>;
   /** The attributes of `<html>` and `<body>`, as written. */
   readonly htmlAttributes: string;
   readonly bodyAttributes: string;
-}
-
-/** The import maps of the document, later ones adding to the first. One that is not JSON gives nothing, as in a browser. */
-function importsOf(text: string): Record<string, string> {
-  const imports: Record<string, string> = {};
-  for (const [, json] of text.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<script\b[^>]*\btype\s*=\s*["']?importmap\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-    try {
-      const map = JSON.parse(json) as { imports?: Record<string, unknown> } | null;
-      for (const [name, url] of Object.entries(map?.imports ?? {})) {
-        if (typeof url === "string" && !Object.hasOwn(imports, name)) imports[name] = url;
-      }
-    } catch {
-      // the modules that need it fail, and say the name
-    }
-  }
-  return imports;
 }
 
 /** The tags around a head's markup — and what may only hold one as text. */
@@ -98,7 +92,7 @@ const AROUND = new RegExp(
   "gi",
 );
 
-/** The document's head: its markup, the `<base href>` in it, and the import maps of the page. */
+/** The document's head: its markup, and the `<base href>` in it. */
 export function headOf(text: string): Head {
   const { htmlAttributes, bodyAttributes, ...parts } = partsOf(text);
   const head = parts.head.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "");
@@ -111,7 +105,6 @@ export function headOf(text: string): Head {
       if (/^title$/i.test(name ?? "")) return `${tag}${text.replace(/</g, "&lt;")}</title>`;
       return /^noscript$/i.test(name ?? "") ? "" : all;
     }).trim(),
-    imports: importsOf(text),
     htmlAttributes,
     bodyAttributes,
   };
@@ -122,9 +115,9 @@ const BUNDLE = /(?:^|[^@\w-])wcstack(?:@[\w.-]+)?\/auto\b/;
 const BUNDLED = new Set(["@wcstack/state", "@wcstack/router", "@wcstack/fetch", "@wcstack/storage"]);
 
 /**
- * Of `packages`, the ones the page uses but does not load: in a browser their elements would stay
- * undefined and do nothing, while the host defines them. Only a page that names `@wcstack/state` (or the
- * bundle) is judged — another gets its packages in a way its text does not show (a bundler's entry).
+ * Of `packages`, whose elements no script that ran here defined, the ones the page does not name either —
+ * for a page some of whose scripts could not run. One that does not name `@wcstack/state` (or the bundle)
+ * gets its packages in a way its text does not show (a bundler's entry), and is not judged.
  */
 export function notLoaded(text: string, packages: readonly string[]): string[] {
   const code = text.replace(/<!--[\s\S]*?-->/g, "");
@@ -135,12 +128,13 @@ export function notLoaded(text: string, packages: readonly string[]): string[] {
 /** What a `<script>` is. */
 export type ScriptKind = "classic" | "module" | /** Nothing to run: data, an import map, one for old browsers, an empty one. */ "none";
 
-const JAVASCRIPT = /^(?:(?:text|application)\/(?:x-)?(?:java|ecma)script)?$/i;
+const JAVASCRIPT = /^(?:(?:text|application)\/(?:x-)?(?:java|ecma)script|text\/(?:jscript|livescript|javascript1\.[0-5]))?$/i;
 
 export function scriptKind(script: Element): ScriptKind {
-  const type = (script.getAttribute("type") ?? script.getAttribute("language")?.replace(/^(?=.)/, "text/") ?? "").trim();
+  const type = script.getAttribute("type") ?? script.getAttribute("language")?.replace(/^(?=.)/, "text/") ?? "";
+  // (" module " is none, and " text/javascript " is one)
   const isModule = /^module$/i.test(type);
-  if (!isModule && (!JAVASCRIPT.test(type) || script.hasAttribute("nomodule"))) return "none";
+  if (!isModule && (!JAVASCRIPT.test(type.trim()) || script.hasAttribute("nomodule"))) return "none";
   if (!script.hasAttribute("src") && (script.textContent ?? "") === "") return "none";
   return isModule ? "module" : "classic";
 }
@@ -148,6 +142,67 @@ export function scriptKind(script: Element): ScriptKind {
 /** A script in an answer: its address, or how its code begins. */
 export function scriptName(script: Element): string {
   return script.getAttribute("src") ?? `inline: ${(script.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 80)}`;
+}
+
+/** Elements whose text is no markup, and what may hold their tags as a text: a comment, the attributes of any other tag. */
+const TEXT = new RegExp(`<!--[\\s\\S]*?(?:-->|$)|(<(script|style|textarea|title|noscript)(?=[\\s>/])${ATTRIBUTES}>)([\\s\\S]*?)(</\\2\\s*>|$)|<[a-z]${ATTRIBUTES}>`, "gi");
+
+/** Gives an element the attributes of another. (A parser takes names that `setAttribute()` does not: those are left out.) */
+export function copyAttributes(from: Element | null | undefined, to: Element): void {
+  for (const { name, value } of from?.attributes ?? []) {
+    try {
+      to.setAttribute(name, value);
+    } catch {
+      // "<script" — of a tag that was never closed
+    }
+  }
+}
+
+/** The comment that stands where a script or a style sheet was. */
+const CUT = /^wcs-cut:(\d+)$/;
+
+/**
+ * A markup without its scripts and style sheets, for happy-dom's parser: it takes a `<` in one for a
+ * tag's when no space follows (`i<3`), and puts a script between a table's rows out as text. A comment
+ * stands for each; `putBack()` makes them of it.
+ */
+export function withoutTexts(markup: string): { readonly markup: string; readonly cut: readonly { readonly tag: string; readonly name: string; readonly text: string }[] } {
+  const cut: { tag: string; name: string; text: string }[] = [];
+  return {
+    cut,
+    markup: markup.replace(TEXT, (all: string, tag: string | undefined, name: string | undefined, text: string, end: string) => {
+      if (tag === undefined) return all;
+      // (a text to a browser that runs scripts)
+      if (/^noscript$/i.test(name as string)) return `${tag}${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}${end}`;
+      // (its character references are read, so this one is the same; a first line that is empty is none)
+      if (/^t/i.test(name as string)) return `${tag}${text.replace(/^\r?\n/, "").replace(/</g, "&lt;")}${end}`;
+      cut.push({ tag, name: (name as string).toLowerCase(), text });
+      return `<!--wcs-cut:${cut.length - 1}-->`;
+    }),
+  };
+}
+
+/** Puts the scripts and style sheets back where they were in what was read of the markup. `onScript` hears of those outside a template. */
+export function putBack(root: ParentNode & Node, { cut }: ReturnType<typeof withoutTexts>, onScript: (script: Element) => void, inTemplate = false): void {
+  const { ownerDocument } = root as { ownerDocument: Document };
+  for (const node of [...root.childNodes]) {
+    if (node.nodeType === 8) {
+      const found = CUT.exec((node as Comment).data);
+      const one = found === null ? undefined : cut[Number(found[1])];
+      if (one === undefined) continue;
+      // (its attributes as the parser reads them)
+      const holder = ownerDocument.createElement("template");
+      holder.innerHTML = one.tag.replace(/^<\w+/, "<i").replace(/\/?>$/, "></i>");
+      const element = ownerDocument.createElement(one.name);
+      copyAttributes(holder.content.firstElementChild, element);
+      element.textContent = one.text;
+      if (one.name === "script" && !inTemplate) onScript(element);
+      root.replaceChild(element, node);
+    } else if (node.nodeType === 1) {
+      const isTemplate = (node as Element).localName === "template";
+      putBack(isTemplate ? (node as HTMLTemplateElement).content : node as Element, { cut, markup: "" }, onScript, inTemplate || isTemplate);
+    }
+  }
 }
 
 /** (Each part begins where no other can: one way to read a text, however long.) */

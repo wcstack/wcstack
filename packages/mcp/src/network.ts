@@ -179,6 +179,8 @@ export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Networ
     const method = (init.method ?? request?.method ?? "GET").toUpperCase();
     const signal = init.signal ?? request?.signal;
     signal?.throwIfAborted();
+    // (the page's own: `URL.createObjectURL(blob)`, a `data:` URL)
+    if (url.protocol === "blob:" || url.protocol === "data:") return originals[0](url, init);
 
     // (looked up, and the id taken, in the same turn: requests made together keep their order)
     const file = method === "GET" && url.origin === origin ? fileOf(url) : null;

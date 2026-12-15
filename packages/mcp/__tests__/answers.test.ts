@@ -54,6 +54,19 @@ describe("stateAnswerSince", () => {
   });
 });
 
+describe("stateAnswerSince の settable", () => {
+  const many: StateKey[] = Array.from({ length: 30 }, (_, i) => ({ key: `key${i}`, kind: "getter", type: "number", value: i, settable: true }));
+  const changed = (key: Partial<StateKey>): StateKey[] => many.map((one, i) => (i === 0 ? { ...one, ...key } : one));
+
+  it("値が変わっただけの getter は、書き込めるとは改めて言わない(ほかが書き込めなくなったように読める)", () => {
+    expect(stateAnswerSince(many, changed({ value: "new" }))).toEqual({ getters: { key0: "new" }, asBefore: expect.any(String) });
+    expect(stateAnswerSince(many, [...many, { key: "more", kind: "getter", type: "number", value: 1, settable: true }])).toEqual({ getters: { more: 1 }, settable: ["more"], asBefore: expect.any(String) });
+    // 書き込めなくなったものがあれば、全部書く
+    const now = changed({ settable: undefined });
+    expect(stateAnswerSince(many, now)).toEqual(stateAnswer(now));
+  });
+});
+
 describe("changesAnswer", () => {
   it("書かれたものとそうでないものを分け、行のパスには番号を付ける", () => {
     const changes: StateChange[] = [

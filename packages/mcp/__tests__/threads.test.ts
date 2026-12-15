@@ -23,6 +23,11 @@ const stderr: string[] = [];
 
 beforeAll(async () => {
   site = copySite();
+  // a page's own code has no `process` (in a browser there is none); a package beside the page has Node's
+  mkdirSync(join(site.root, "node_modules/of-node"), { recursive: true });
+  writeFileSync(join(site.root, "node_modules/of-node/package.json"), `{"type":"module","exports":"./index.js"}`);
+  writeFileSync(join(site.root, "node_modules/of-node/index.js"), "export const exit = (code) => process.exit(code); export const print = (text) => new Promise((done) => process.stdout.write(text, done));");
+  writeFileSync(join(site.root, "of-node.js"), `export * from "of-node";`);
   thread = await builtThread();
   pages = createPages({ root: site.root, thread: thread.url, stderr: (line) => stderr.push(line) });
 });
@@ -142,7 +147,7 @@ describe("サイトが保存したもの", () => {
 
 describe("cookie", () => {
   it("パスと期限を保って次のページに残る。答えの後でページが落ちても", async () => {
-    write("jar.html", `set(text) { document.cookie = text; }, get jar() { return 0; }, read() { return document.cookie; }, die() { setTimeout(() => process.exit(1), 30); }`);
+    write("jar.html", `set(text) { document.cookie = text; }, get jar() { return 0; }, read() { return document.cookie; }, die() { import("http://localhost/of-node.js").then(({ exit }) => setTimeout(() => exit(1), 30)); }`);
     await pages.open("jar.html", { fresh: true, url: "/shop/page" });
     for (const text of ["sid=abc; path=/", "role=admin; path=/admin", "short=1; path=/; max-age=1", "long=1; path=/; max-age=600"]) await pages.ask("call", "set", [text]);
     await pages.ask("call", "die");
@@ -219,7 +224,7 @@ describe("戻ってこないページ", () => {
     } finally {
       await short.close();
     }
-  }, 20_000);
+  });
 
   it("出力しながら終わらないループでも、サーバーは続く。出力は一度に千行まで", async () => {
     write("talks.html", `n: 0, talk() { console.error("the cause\\r\\nof it"); for (;;) console.log("round", this.n); }, count(n) { for (let i = 0; i < n; i++) console.log("line " + i); return n; }`);
@@ -243,7 +248,7 @@ describe("戻ってこないページ", () => {
   });
 
   it("process.exit() したページは閉じ、サーバーは続く", async () => {
-    write("exit.html", `bye() { setTimeout(() => { console.error("cannot go on"); process.exit(3); }, 60); }`);
+    write("exit.html", `bye() { import("http://localhost/of-node.js").then(({ exit }) => setTimeout(() => { console.error("cannot go on"); exit(3); }, 60)); }`);
     await pages.open("exit.html");
     expect((await pages.ask("call", "bye")).error).toBeUndefined();
     await delay(200);
@@ -252,13 +257,13 @@ describe("戻ってこないページ", () => {
     expect((await pages.ask("tree")).error).toMatch(/exit code 3/);
     const first = await pages.ask("describe");
     expect(first.error).toMatch(/The page was closed: its thread ended with exit code 3/);
-    expect(first.report.console).toEqual([{ level: "error", text: "cannot go on" }]);
+    expect(first.report.console.filter(({ level }) => level === "error")).toEqual([{ level: "error", text: "cannot go on" }]);
     expect((await pages.ask("describe")).error).toMatch(/exit code 3/);
     expect((await valueOf(pages.open("inline.html"))).page).toBe("inline.html");
   });
 
   it("見るだけで投げる値が state にあっても、答えは来る", async () => {
-    write("proxy.html", `odd: null, n: 0, fill() { const { proxy, revoke } = Proxy.revocable({}, {}); this.odd = proxy; revoke(); this.n = 1; }, async wrote() { await new Promise((done) => process.stdout.write(new TextEncoder().encode("bytes"), done)); return "written"; }`);
+    write("proxy.html", `odd: null, n: 0, fill() { const { proxy, revoke } = Proxy.revocable({}, {}); this.odd = proxy; revoke(); this.n = 1; }, async wrote() { await (await import("http://localhost/of-node.js")).print(new TextEncoder().encode("bytes")); return "written"; }`);
     await pages.open("proxy.html");
     const { error, report } = await pages.ask("call", "fill");
     expect(error).toBeUndefined();
@@ -277,6 +282,19 @@ describe("戻ってこないページ", () => {
     const { value, report } = await pages.ask("call", "after");
     expect((value as { result: unknown }).result).toEqual(recorded.process.value);
     expect(report.console).toEqual([{ level: "log", text: "clicked" }]);
+  });
+
+  it("誰も受け取らない Promise の失敗は、まずページに聞こえる(unhandledrejection)。引き受けなければ console に出る", async () => {
+    const { head, body } = PAGES.rejections as { head: string; body: string };
+    writeFileSync(join(site.root, "rejections.html"), `<html><head>${head}</head><body><wcs-state><script type="module">export default { heard() { return window.seen ?? seen; }, again() { Promise.reject(new Error("again")); } };</script></wcs-state>${body}</body></html>`);
+    await pages.open("rejections.html");
+    const { value, report } = await pages.ask("call", "heard");
+    expect((value as { result: unknown }).result).toEqual(["nobody caught it", true]);
+    expect(report.console).toEqual([]);
+    write("unheard.html", `n: 0`, `<script>Promise.reject(new Error("unheard"));</script>`);
+    const opened = await pages.open("unheard.html");
+    const later = await pages.ask("wait");
+    expect([...opened.report.console, ...later.report.console].map(({ text }) => text.split("\n")[0])).toEqual(["Unhandled rejection in the page: Error: unheard"]);
   });
 
   it("どんな値を投げても、どんな値が state にあっても、ページは続く", async () => {
@@ -313,14 +331,14 @@ describe("戻ってこないページ", () => {
   });
 
   it("呼び出しの外で投げたものは console に出て、ページは続く。stdout に書いたものは stderr へ", async () => {
-    write("throws.html", `n: 5, late() { setTimeout(() => { throw new Error("late throw"); }, 0); Promise.reject(new Error("late reject")); process.stdout.write("to stdout\\n"); }`);
+    write("throws.html", `n: 5, late() { setTimeout(() => { throw new Error("late throw"); }, 0); Promise.reject(new Error("late reject")); import("http://localhost/of-node.js").then(({ print }) => print("to stdout\\n")); }`);
     await pages.open("throws.html");
     const printed = [...(await pages.ask("call", "late")).report.console];
-    for (let i = 0; i < 100 && printed.length < 2; i++) {
+    for (let i = 0; i < 100 && printed.filter(({ level }) => level === "error").length < 2; i++) {
       await delay(10);
       printed.push(...(await pages.ask("describe")).report.console);
     }
-    expect(printed.map(({ text }) => text.split("\n")[0]).sort()).toEqual(["Uncaught exception in the page: Error: late throw", "Unhandled rejection in the page: Error: late reject"]);
+    expect(printed.filter(({ level }) => level === "error").map(({ text }) => text.split("\n")[0]).sort()).toEqual(["Uncaught exception in the page: Error: late throw", "Unhandled rejection in the page: Error: late reject"]);
     expect(await valueOf(pages.ask("read", "n"))).toBe(5);
     expect(stderr).toContain("to stdout");
   });

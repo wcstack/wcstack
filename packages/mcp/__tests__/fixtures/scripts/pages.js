@@ -54,7 +54,7 @@ export const PAGES = {
     async after() {
       document.querySelector("#b").addEventListener("click", () => { console.log("clicked"); window.clicked = true; });
       document.querySelector("#b").click();
-      return [process.env, window.process.env, clicked];
+      return [process.env.NODE_ENV, window.process.env.NODE_ENV, clicked];
     },
   },
   // ---- the document as the head is read
@@ -248,5 +248,136 @@ export const PAGES = {
       await tick();
       return [...out, went.split(" ")[0]];
     },
+  },
+  // ---- found by a review: what is easily written, and does something else in a browser than here
+  afterBody: {
+    document: `<!DOCTYPE html><html><head><title>t</title><script>var seen = [];</script><p id="early">early</p><meta name="late"></head><body class="b"><p id="p">loading</p></body><script>p.textContent = "ready"; seen.push(document.currentScript.parentNode.localName);</script><i id="i"></i></html>`,
+    after: () => [seen, p.textContent, [...document.body.children].map((e) => e.localName), document.body.className, document.querySelector("meta[name=late]").parentNode.localName, [...document.head.children].map((e) => e.localName)],
+  },
+  lessThan: {
+    head: script(`var seen = [];`),
+    body: `<ul id="u"></ul><script>for(let i=0;i<3;i++)u.append(i)</script><p id="after">after</p><script type="module">window.small=(n)=>n<5</script><style>@media (width<600px){p{color:red}}</style><textarea>a<b</textarea><b id="last"></b><script>seen.push(u.textContent, !!after, "a</b"<"b")</script>`,
+    after: () => [seen, small(4), document.querySelector("style").textContent, document.querySelector("textarea").value, !!document.getElementById("last")],
+  },
+  innerHtml: {
+    head: script(`var seen = []; customElements.define("h-tag", class extends HTMLElement { static observedAttributes = ["a"]; constructor() { super(); seen.push("new " + this.getAttribute("a") + " " + this.childNodes.length); } attributeChangedCallback(n, o, v) { seen.push(n + v); }
+      connectedCallback() { seen.push("in " + this.textContent); const t = this.textContent; this.innerHTML = "<b>#" + t + "</b>"; } });`),
+    body: `<ul id="u"></ul><div id="s"></div>`,
+    after() {
+      u.innerHTML = "<li><h-tag a='1'>x</h-tag></li>";
+      const loose = document.createElement("div"); loose.innerHTML = "<h-tag a='2'>y</h-tag>"; seen.push(loose.firstChild.constructor.name); document.body.append(loose);
+      s.attachShadow({ mode: "open" }).innerHTML = "<h-tag a='3'>z</h-tag>";
+      const t = document.createElement("template"); t.innerHTML = "<h-tag a='4'>t</h-tag>"; seen.push(t.content.firstChild.constructor.name);
+      const copy = document.importNode(t.content, true); seen.push("imported " + (copy.firstChild.constructor.name !== "HTMLElement")); document.body.append(copy);
+      return [seen, u.innerHTML, loose.innerHTML, s.shadowRoot.innerHTML];
+    },
+  },
+  constructedOnce: {
+    head: script(`let count = 0; customElements.define("c-a", class extends HTMLElement { constructor() { super(); this.n = ++count; } connectedCallback() { this.textContent = "item " + this.n; } });`),
+    body: `<c-a></c-a><template><c-a></c-a></template><c-a></c-a>`,
+    after: () => [[...document.querySelectorAll("c-a")].map((e) => e.textContent), count],
+  },
+  texts: {
+    files: { "bad-module.js": `throw new Error("bad")`, "hash.js": `#!/usr/bin/env node\nseen.push("hashbang");` },
+    head: script(`var seen = []; window.onerror = function (message) { seen.push(message); };`),
+    body: `<p data-x="<script>no</script>" title='<style>'>x</p><noscript><p class="off">off</p></noscript><textarea>
+first</textarea><script>const top = 1;</script><script>(function () { const top = 2; seen.push(top); })();</script><script type=" module ">seen.push("spaces")</script><script type="module" src="/bad-module.js" onload="seen.push('load')"></script><script type="module" src="/hash.js"></script>
+      <script type="module">const map = document.createElement("script"); map.type = "importmap"; map.textContent = '{"imports":{"added":"/hash.js"}}'; document.head.append(map); await import("added"); seen.push("by an added map");
+        const code = URL.createObjectURL(new Blob(["export const n = 5;"], { type: "text/javascript" })); seen.push((await import(code)).n); const file = URL.createObjectURL(new Blob(["a,b"], { type: "text/csv" })); seen.push(file.startsWith("blob:"), await (await fetch(file)).text()); URL.revokeObjectURL(file);</script>`,
+    async after() { await tick(); return [seen, document.querySelector("p").dataset.x, document.querySelector("p").title, document.querySelectorAll(".off").length, document.querySelector("noscript").textContent, document.querySelector("textarea").value]; },
+  },
+  elementNames: {
+    body: `<p id="first">1</p><p id="second">2</p><p id="third">3</p><p id="fourth">4</p><script>var first = document.getElementById("first"); var second = 5; function third() { return "f"; }
+      window.names = [first.textContent, second, window.second, typeof third, fourth.textContent]; first.remove(); names.push(first.textContent, window.first === first); fourth.remove(); names.push(typeof fourth, "fourth" in window);</script>
+      <script type="module">const fourth = "module's"; names.push(fourth, second, typeof window.third); document.body.insertAdjacentHTML("beforeend", "<b id='second'></b><b id='fifth'></b>"); names.push(second, fifth.localName, window.fifth.localName);</script>`,
+    after: () => names,
+  },
+  upgradedOnce: {
+    head: script(`var seen = [];`),
+    body: `<template id="t"><u-a id="cloned" a="1"><b></b></u-a></template><div id="h"></div><u-a id="one" a="1"></u-a><u-a id="two"></u-a><script>var loose = document.createElement("div"); loose.innerHTML = "<u-a id='loose'></u-a>"; var two = document.getElementById("two");
+      customElements.define("u-a", class extends HTMLElement { static observedAttributes = ["a", "c"]; constructor() { super(); seen.push("new " + this.id); if (this.id === "one") { this.setAttribute("c", "9"); two.remove(); } }
+        attributeChangedCallback(n, o, v) { seen.push(this.id + " " + n + v); } connectedCallback() { seen.push("in " + this.id); } disconnectedCallback() { seen.push("out " + this.id); } });</script>`,
+    after() {
+      seen.push("--"); h.append(t.content.cloneNode(true)); seen.push("--"); h.append(loose); seen.push("--"); h.append(two); seen.push("--");
+      h.append(document.getElementById("one").cloneNode(true)); document.body.append(h); seen.push("--");
+      for (const [name, options] of [["nodash"], ["u-a"], ["u-b", undefined]]) try { customElements.define(name, class extends HTMLElement {}, options); } catch (e) { seen.push(e.name); }
+      return [seen, window.one instanceof HTMLCollection];
+    },
+  },
+  badConstructor: {
+    head: script(`var seen = []; customElements.define("bad-child", class extends HTMLElement { constructor() { super(); this.innerHTML = "<h2>Card</h2>"; } }); customElements.define("bad-attribute", class extends HTMLElement { constructor() { super(); this.className = "x"; } });
+      customElements.define("good-one", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }); } });`),
+    body: `<div id="h"><bad-child id="parsed"></bad-child></div>`,
+    after() {
+      for (const name of ["bad-child", "bad-attribute", "good-one"]) { const e = document.createElement(name); h.append(e); seen.push([name, e.outerHTML, e instanceof HTMLUnknownElement, e instanceof customElements.get(name)]); }
+      // (what is there already may be given children as it is upgraded)
+      h.insertAdjacentHTML("beforeend", "<later-one></later-one>"); customElements.define("later-one", class extends HTMLElement { constructor() { super(); this.innerHTML = "<i></i>"; } });
+      return [seen, document.getElementById("parsed").outerHTML, h.lastChild.outerHTML];
+    },
+  },
+  templateScripts: {
+    head: script(`var seen = [];`),
+    body: `<template id="t"><script>seen.push("from a template")</script></template><table><tbody><tr><td>1</td></tr><script>seen.push("in a table " + document.currentScript.parentNode.localName)</script><tr><td>2</td></tr></tbody></table><div id="h"></div><script id="once">seen.push("once")</script>`,
+    after() {
+      h.append(t.content.cloneNode(true)); h.append(t.content);
+      h.append(document.getElementById("once").cloneNode(true));
+      const other = document.createElement("template"); other.innerHTML = "<script>seen.push('never')<\/script>"; h.append(other.content.cloneNode(true));
+      h.append(document.createRange().createContextualFragment("<script>seen.push('fragment')<\/script>"));
+      return [seen, document.querySelector("table").textContent];
+    },
+  },
+  undeclared: {
+    head: script(`var seen = [];`),
+    body: `<script type="module">try { for (counter = 0; counter < 3; counter++); seen.push("worked"); } catch (e) { seen.push(e.name + " " + e.message); } window.Shared = 1; Shared = 2; seen.push(window.Shared); globalThis.Other = 3; seen.push(window.Other, Other);
+      Object.defineProperty(window, "Defined", { configurable: true, value: 4 }); seen.push(Defined, typeof process, typeof Buffer, typeof global, typeof setImmediate); try { process.env.X; } catch { seen.push("no process"); }</script><p id="named"></p><script>Sloppy = 5; seen.push(window.Sloppy, named.id, typeof nothing);</script>`,
+    after: () => seen,
+  },
+  importMaps: {
+    files: { "maps/a.js": `import name from "inner"; export default "a " + name;`, "maps/b.js": `export default "b";`, "maps/c.js": `export default "c";` },
+    head: script(`var seen = [];`) + `<script type="module">import("late").then((m) => seen.push("late " + m.default), (e) => seen.push("late no")); import("inner").catch(() => seen.push("no inner"));</script><script type="importmap">{"imports":{"bad":"maps/b.js","a":"./maps/a.js","late":"./maps/b.js"},"scopes":{"/maps/":{"inner":"./maps/c.js"}}}</script>`,
+    body: `<script type="module">import a from "a"; seen.push(a); await import("bad").then(() => seen.push("bad works"), () => seen.push("bad fails")); seen.push(import.meta.resolve("a").replace(location.origin, ""), import.meta.resolve("./x.js").replace(location.origin, "")); const { url } = import.meta; seen.push(url.replace(location.origin, "")); const text = "pass import.meta.url to it"; seen.push(text);
+      try { import.meta.resolve("nothing"); } catch (e) { seen.push(e.name); }</script>`,
+    after: async () => { await tick(); return seen.sort(); },
+  },
+  associated: {
+    head: script(`var seen = []; customElements.define("f-none", class extends HTMLElement { constructor() { super(); this.i = this.attachInternals(); try { this.i.setFormValue("x"); } catch (e) { seen.push(e.name); } try { this.i.form; } catch (e) { seen.push(e.name); } } });
+      customElements.define("f-some", class extends HTMLElement { static formAssociated = true; constructor() { super(); this.i = this.attachInternals(); this.i.setFormValue("y"); } formResetCallback() { seen.push("reset"); } });`),
+    body: `<form id="f" action="/sent"><f-none name="a"></f-none><f-some name="b"></f-some><button id="go">go</button></form>`,
+    after() {
+      f.addEventListener("submit", (e) => { e.preventDefault(); seen.push("submitted " + JSON.stringify([...new FormData(f)])); });
+      f.addEventListener("invalid", (e) => { seen.push("invalid " + e.target.localName); }, true);
+      go.click(); document.querySelector("f-some").i.setValidity({ customError: true }, "no"); go.click(); f.noValidate = true; go.click(); f.reset();
+      return [seen, f.checkValidity()];
+    },
+  },
+  microtasks: {
+    head: script(`var seen = [];`),
+    files: { "micro-1.js": `(async () => { for (let i = 0; i < 5; i++) await null; window.M2 = 1; })();`, "micro-2.js": `seen.push(typeof M2);`, "micro-dep.js": `await new Promise((done) => { setTimeout(done, 40); }); window.M3 = 1; export {};` },
+    body: `<script>(async () => { for (let i = 0; i < 5; i++) await null; window.M1 = 1; })();</script><script>seen.push(typeof M1);</script><script defer src="/micro-1.js"></script><script defer src="/micro-2.js"></script><script type="module">import "/micro-dep.js";</script><script type="module">seen.push(typeof M3);</script>`,
+    after: () => seen,
+  },
+  definedSelector: {
+    head: script(`var seen = [];`),
+    body: `<d-one></d-one><d-two></d-two><p></p><script>customElements.define("d-one", class extends HTMLElement {});</script>`,
+    after: () => [[...document.querySelectorAll(":not(:defined)")].map((e) => e.localName), document.querySelectorAll("body > :defined").length, document.querySelector("d-two").matches(":defined"), document.querySelector("d-one:defined") !== null, document.querySelector("p").closest(":not(:defined)")],
+  },
+  rejections: {
+    head: script(`var seen = []; window.addEventListener("unhandledrejection", function (e) { seen.push(e.reason.message, e.promise instanceof Promise); e.preventDefault(); });`),
+    body: `<script>Promise.reject(new Error("nobody caught it"));</script>`,
+    after: async () => { await tick(); return seen; },
+  },
+  connectedOrder: {
+    head: script(`var seen = []; for (const name of ["o-a", "o-b"]) customElements.define(name, class extends HTMLElement { connectedCallback() { seen.push("in " + this.id); } disconnectedCallback() { seen.push("out " + this.id); } });`),
+    body: `<div id="h"></div>`,
+    after() {
+      const tree = document.createElement("div"); const outer = document.createElement("o-a"); outer.id = "outer"; const inner = document.createElement("o-b"); inner.id = "inner"; outer.append(inner); tree.append(outer);
+      h.append(tree); tree.remove(); h.innerHTML = "<o-a id='one'><o-b id='two'></o-b></o-a>"; return seen;
+    },
+  },
+  writes: {
+    files: { "write-defer.js": `document.write("<i id='no'></i>"); seen.push("wrote");` },
+    head: script(`var seen = [];`),
+    body: `<script>document.writeln("<b id='yes'></b>"); seen.push(!!document.getElementById("yes"));</script><script defer src="/write-defer.js"></script>`,
+    after: () => [seen, !!document.getElementById("yes"), !!document.getElementById("no"), document.body.childElementCount],
   },
 };

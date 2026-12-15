@@ -98,12 +98,8 @@
  },
  "process": {
   "value": [
-   {
-    "NODE_ENV": "production"
-   },
-   {
-    "NODE_ENV": "production"
-   },
+   "production",
+   "production",
    true
   ],
   "errors": []
@@ -447,6 +443,298 @@
   "value": [
    "next a",
    "slot"
+  ],
+  "errors": []
+ },
+ "afterBody": {
+  "value": [
+   [
+    "body"
+   ],
+   "ready",
+   [
+    "p",
+    "meta",
+    "p",
+    "script",
+    "i"
+   ],
+   "b",
+   "body",
+   [
+    "title",
+    "script"
+   ]
+  ],
+  "errors": []
+ },
+ "lessThan": {
+  "value": [
+   [
+    "012",
+    true,
+    true
+   ],
+   true,
+   "@media (width<600px){p{color:red}}",
+   "a<b",
+   true
+  ],
+  "errors": []
+ },
+ "innerHtml": {
+  "value": [
+   [
+    "new 1 1",
+    "a1",
+    "in x",
+    "new 2 1",
+    "a2",
+    "",
+    "in y",
+    "new 3 1",
+    "a3",
+    "in z",
+    "HTMLElement",
+    "new 4 1",
+    "a4",
+    "imported true",
+    "in t"
+   ],
+   "<li><h-tag a=\"1\"><b>#x</b></h-tag></li>",
+   "<h-tag a=\"2\"><b>#y</b></h-tag>",
+   "<h-tag a=\"3\"><b>#z</b></h-tag>"
+  ],
+  "errors": []
+ },
+ "constructedOnce": {
+  "value": [
+   [
+    "item 1",
+    "item 2"
+   ],
+   2
+  ],
+  "errors": []
+ },
+ "texts": {
+  "value": [
+   [
+    "Uncaught SyntaxError: Identifier 'top' has already been declared",
+    2,
+    "Uncaught Error: bad",
+    "load",
+    "hashbang",
+    "by an added map",
+    5,
+    true,
+    "a,b"
+   ],
+   "<script>no</script>",
+   "<style>",
+   0,
+   "<p class=\"off\">off</p>",
+   "first"
+  ],
+  "errors": [
+   "Identifier 'top' has already been declared",
+   "bad"
+  ]
+ },
+ "elementNames": {
+  "value": [
+   "1",
+   5,
+   5,
+   "function",
+   "4",
+   "1",
+   true,
+   "undefined",
+   false,
+   "module's",
+   5,
+   "function",
+   5,
+   "b",
+   "b"
+  ],
+  "errors": []
+ },
+ "upgradedOnce": {
+  "value": [
+   [
+    "new one",
+    "one a1",
+    "in one",
+    "new two",
+    "--",
+    "new cloned",
+    "cloned a1",
+    "in cloned",
+    "--",
+    "new loose",
+    "in loose",
+    "--",
+    "in two",
+    "--",
+    "new one",
+    "out two",
+    "one a1",
+    "one c9",
+    "in one",
+    "out cloned",
+    "in cloned",
+    "out loose",
+    "in loose",
+    "out one",
+    "in one",
+    "--",
+    "SyntaxError",
+    "NotSupportedError"
+   ],
+   true
+  ],
+  "errors": []
+ },
+ "badConstructor": {
+  "value": [
+   [
+    [
+     "bad-child",
+     "<bad-child></bad-child>",
+     true,
+     false
+    ],
+    [
+     "bad-attribute",
+     "<bad-attribute></bad-attribute>",
+     true,
+     false
+    ],
+    [
+     "good-one",
+     "<good-one></good-one>",
+     false,
+     true
+    ]
+   ],
+   "<bad-child id=\"parsed\"></bad-child>",
+   "<later-one><i></i></later-one>"
+  ],
+  "errors": [
+   "The result must not have children",
+   "Failed to execute 'createElement' on 'Document': The result must not have children",
+   "Failed to execute 'createElement' on 'Document': The result must not have attributes"
+  ]
+ },
+ "templateScripts": {
+  "value": [
+   [
+    "in a table tbody",
+    "once",
+    "from a template",
+    "from a template",
+    "fragment"
+   ],
+   "1seen.push(\"in a table \" + document.currentScript.parentNode.localName)2"
+  ],
+  "errors": []
+ },
+ "undeclared": {
+  "value": [
+   5,
+   "named",
+   "undefined",
+   "ReferenceError counter is not defined",
+   2,
+   3,
+   3,
+   4,
+   "undefined",
+   "undefined",
+   "undefined",
+   "undefined",
+   "no process"
+  ],
+  "errors": []
+ },
+ "importMaps": {
+  "value": [
+   "/importMaps",
+   "/maps/a.js",
+   "/x.js",
+   "TypeError",
+   "a c",
+   "bad fails",
+   "late b",
+   "no inner",
+   "pass import.meta.url to it"
+  ],
+  "errors": []
+ },
+ "associated": {
+  "value": [
+   [
+    "NotSupportedError",
+    "NotSupportedError",
+    "submitted [[\"b\",\"y\"]]",
+    "invalid f-some",
+    "submitted [[\"b\",\"y\"]]",
+    "reset",
+    "invalid f-some"
+   ],
+   false
+  ],
+  "errors": []
+ },
+ "microtasks": {
+  "value": [
+   "number",
+   "number",
+   "undefined"
+  ],
+  "errors": []
+ },
+ "definedSelector": {
+  "value": [
+   [
+    "d-two"
+   ],
+   3,
+   false,
+   true,
+   null
+  ],
+  "errors": []
+ },
+ "rejections": {
+  "value": [
+   "nobody caught it",
+   true
+  ],
+  "errors": []
+ },
+ "connectedOrder": {
+  "value": [
+   "in outer",
+   "in inner",
+   "out outer",
+   "out inner",
+   "in one",
+   "in two"
+  ],
+  "errors": []
+ },
+ "writes": {
+  "value": [
+   [
+    true,
+    "wrote"
+   ],
+   true,
+   false,
+   3
   ],
   "errors": []
  }
