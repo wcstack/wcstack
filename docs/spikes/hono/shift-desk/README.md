@@ -63,9 +63,15 @@ node server.ts            # http://localhost:3000（PORT=… で変更）
 - **`secureHeaders()` の既定のヘッダーが全応答に付く。** bfcache からの復帰を含め、本体 spec はそのまま通る。
 - **SSE のフレームの欄の順序が違う**（`writeSSE()` は `event:` `data:` `id:` の順）。EventSource には違いが無い。
 
+## 原本のページの直し（2026-12-17）
+
+main が原本のページの不具合を 5 つ直した（[wcstack/wcstack#899](https://github.com/wcstack/wcstack/pull/899) の `4920db0e5`）: 開き直すたびに戻っていた待ち時間、ログアウトのあとに届いた 401 で止まる更新、読み込み中に届いた発言の取りこぼし、前の人のトークンが次の人のセッションに入ること、前の人の下書きと送信待ちが次の人のものになること。ここの `public/` は原本のコピーなので、`index.html` と `state.js` を写し直した。原本の `server.js` は変わっておらず、Hono 版のサーバーも変えていない。
+
+本体 spec にはその 8 件が足された。写し直す前のページでは、Hono 版（Node）で 8 件とも落ちる。
+
 ## Bun と Deno
 
-同じ [app.ts](app.ts) が Bun 1.4.5 と Deno 2.9.6 でも動き、本体 spec 13 件 + 独自 5 件が Node・Bun・Deno のどれでも通る（Windows 11、Hono 5.0.1、2026-12-12。2026-12-13 に main を取り込んで本体 spec が 14 件になり、足された 1 件は 4.34.0 の dist では落ちる — 下の「本体 spec の 2 件と、4.34.0 の Attr ノード」）。違ったところ:
+同じ [app.ts](app.ts) が Bun 1.4.5 と Deno 2.9.6 でも動き、本体 spec 13 件 + 独自 5 件が Node・Bun・Deno のどれでも通る（Windows 11、Hono 5.0.1、2026-12-12。2026-12-13 に main を取り込んで本体 spec が 14 件になり、足された 1 件は 4.34.0 の dist では落ちる — 下の「本体 spec の 2 件と、4.34.0 の Attr ノード」。2026-12-17 の取り込みで 22 件になり、足された 8 件は 3 つのどれでも通る）。違ったところ:
 
 - **Bun は、何も流れない接続を 10 秒で切る。** `Bun.serve()` の `idleTimeout` の既定が 10 秒で（実測では、最後の書き込みから 9〜12 秒）、イベントストリームは静かになるたびに切られていた。このストリームにはハートビートが無く、窓口がチケットを作るのは 20 秒ごとなので、ページを開いて眺めているだけで、イベントのたびにその約 10 秒後に切れて開き直す（40 秒で 3 回開いた。最初は「Reconnecting…」が 3 秒出た）。Chromium はそのたびに `ERR_INCOMPLETE_CHUNKED_ENCODING` を記録し、Bun も標準エラーに一度 ``Bun.serve() timed out a request after 10 seconds. Pass `idleTimeout` to configure.`` と書く。Node と Deno は静かな応答を切らない。[runtime.bun.ts](runtime.bun.ts) で `idleTimeout: 0`（切らない）にして、Bun でも開いたままになった（2026-12-11。3 つのどれでも、80 秒何も流れないあいだ開いていた）。
   - 本体 spec はこれを見ていない（直す前も、当時の 12 件は全部通っていた）。独自の「静かなストリーム: 15 秒何も流れなくても…」で固定した（直す前の Bun では、12 秒で切られて落ちる）。
@@ -79,11 +85,11 @@ node server.ts            # http://localhost:3000（PORT=… で変更）
 ## テスト
 
 ```bash
-npm run test:e2e                                                      # 本体 spec 14 件 + 独自 5 件
+npm run test:e2e                                                      # 本体 spec 22 件 + 独自 5 件
 TARGET=original npx playwright test -c e2e/playwright.config.ts outages   # 独自 5 件を原本に対して
 ```
 
-[e2e/run.mjs](e2e/run.mjs) は、wcstack 本体の spec（[`e2e/tests/shift-desk.spec.ts`](../../../../e2e/tests/shift-desk.spec.ts)、13 件）を毎回リポジトリから読み、起動するサーバーだけをこのアプリに差し替えて走らせる。`WCSTACK=<wcstack の checkout>` を付けると、そちらの spec を読む（別のブランチの spec を当てるとき）。Playwright の Chromium（`npx playwright install chromium`）が要る。
+[e2e/run.mjs](e2e/run.mjs) は、wcstack 本体の spec（[`e2e/tests/shift-desk.spec.ts`](../../../../e2e/tests/shift-desk.spec.ts)、22 件）を毎回リポジトリから読み、起動するサーバーだけをこのアプリに差し替えて走らせる。`WCSTACK=<wcstack の checkout>` を付けると、そちらの spec を読む（別のブランチの spec を当てるとき）。Playwright の Chromium（`npx playwright install chromium`）が要る。
 
 [e2e/outages.spec.ts](e2e/outages.spec.ts) は本体 spec が届かないところを見る独自の 5 件: サーバーが接続を落とす、502 がしばらく続く、2000 件を一度に流す、15 秒何も流れないストリーム（15 秒かかる）、チャットのハンドシェイクが断られる。`TARGET=original` で同じ 5 件を原本に対して走らせる（先に、リポジトリの `examples/shift-desk` で `npm ci`）。両方で通ることは、ページやブラウザの動きであって Hono の動きではない、という確認になる。
 
@@ -91,7 +97,7 @@ TARGET=original npx playwright test -c e2e/playwright.config.ts outages   # 独�
 
 原因は wcstack 本体で見つかった（[wcstack/wcstack#868](https://github.com/wcstack/wcstack/pull/868)、2026-12-12 に main へ）。`@wcstack/state` 4.30.0〜4.34.0 の診断は、ページの準備の 5 秒後に 1 度だけ要素を見て回る。そこで `el.attributes` を反復するので、ブラウザが属性ごとに Attr ノードを作り、要素が生きている間持ち続ける（このページで +226）。「チケットを 100 回開いても DOM ノードは増えず…」は、この点検が 2 回の計測の間に来たときだけそれを数えて落ちた。機械が混むほど、そうなりやすい。#868 は点検を属性の名前で読むように直し、本体 spec に、時計を止めて点検を必ず計測の間に置く「ページの準備から 5 秒後の点検は DOM ノードを残さない」を足した。
 
-main を取り込んだあと（2026-12-13）、足された 1 件は Node・Bun・Deno のどれでも落ちる（+224）。研究が描画とクライアントに使う dist はコミットされている 4.34.0 で、直しは src にしか無いため。main の src からビルドした state では、Hono 版でも通った（Node）。4.35 が出たら通る。原本のサーバーでも同じで、Hono にもランタイムにも関係がない。
+main を取り込んだあと（2026-12-13）、足された 1 件は Node・Bun・Deno のどれでも落ちる（+224）。研究が描画とクライアントに使う dist はコミットされている 4.34.0 で、直しは src にしか無いため。main の src からビルドした state では、Hono 版でも通った（Node）。4.35 が出たら通る。原本のサーバーでも同じで、Hono にもランタイムにも関係がない。（2026-12-17: main の `a2b080078` の src からビルドした state では、Node・Bun・Deno のどれでも通った。）
 
 以下は、原因が分かる前の記録（2026-12-11）。
 

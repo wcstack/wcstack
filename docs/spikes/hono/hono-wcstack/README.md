@@ -112,7 +112,7 @@ app.get("/profile", ssr.handler(
 - **`app.fetch()` に回す**: Hono のアプリは `Request` を受けて `Response` を返す関数なので、描画中の API 要求をソケット無しで答えられる。ssr-news の移植では、HTTP で自分自身へ送る形より描画が速かった（中央値 19 ms と 26 ms。ただしばらつきも同じくらい）。要求がネットワークから来たのか描画から来たのかを `c.env.render` で見分けられる。ネットワークからの要求には付けられない値なので、ログの区別などに使える。
 - **相対 URL を解決する**: `@wcstack/server` 4.34 までは、描画中の相対 URL の解決を `globalThis.URL` の差し替えに頼っていて、それを使うのは Node の `fetch` だけだった。Bun と Deno では、`inProcess` を使わない形で要求が失敗した（[wcstack/wcstack#850](https://github.com/wcstack/wcstack/issues/850)）。
 - **Bun で写す**: `@wcstack/server` は `?wcs-render=<n>` を付けて描画ごとに別のモジュールにするが、Bun は問い合わせ文字列を見ずにパスごとに 1 つしか持たない。写さないと全部の描画が 1 つの状態を共有し、前のリクエストのデータで描く（#850）。写しは元のファイルの隣に置くので、state の相対 import はそのまま解決される。名前にはプロセスをまたいで一意な UUID を入れる。
-- 後の 2 つは [wcstack/wcstack#851](https://github.com/wcstack/wcstack/pull/851) で `@wcstack/server` 自身が引き受ける。その版では、ここでの写しは「写しの写し」になるだけで害は無い。
+- 後の 2 つは [wcstack/wcstack#851](https://github.com/wcstack/wcstack/pull/851) で `@wcstack/server` 自身が引き受ける。その版では、ここでの写しに害は無いが、[#898](https://github.com/wcstack/wcstack/pull/898) も入る 4.35 では無駄になる: server は `.js` の state を import せずに評価し、コンパイルしたものをファイルごとに取っておく。写しは描画のたびに別のファイルなので、毎回コンパイルし直す。4.35 に上げたら `copyStateModulesOnBun: false` にする。
 
 ## 確かめたこと（2026-12-11、Hono 5.0.1）
 

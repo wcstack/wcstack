@@ -4,7 +4,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 
 - **知りたかったこと**: `@wcstack/server` の描画、`<wcs-sse>`、`<wcs-ws>`、`<wcs-upload>` は、`node:http` で書いた原本のサーバーの外 — Hono と、Node 以外のランタイム — でもそのまま動くか。動かないなら、どこが Node を前提にしているか。
 - **位置づけ**: 研究の記録。パッケージではなく、npm にも出していない。`docs/` の下なので CI は走らない（`ci.yml` も `e2e.yml` もここを選ばない）— 確かめるには下の「動かす」を手元で走らせる。main に入れるかどうかは決めていない（2026-12-12、`research/hono` ブランチ）。
-- **状態**（2026-12-13）: 3 つとも動く。落ちる e2e は、Bun の family-ledger の 1 件と、shift-desk の本体 spec に main で足された 1 件（4.34.0 の state の不具合を見る。4.35 で通る）だけ（下の表の注）。途中で見つけた不具合は、wcstack と Hono と happy-dom に報告した（「外に出したもの」）。
+- **状態**（2026-12-17。main の `a2b080078` まで取り込んだ）: 3 つとも動く。落ちる e2e は、Bun の family-ledger の 1 件と、shift-desk の本体 spec の 1 件（4.34.0 の state の不具合を見る。4.35 で通る）だけ（下の表の注）。途中で見つけた不具合は、wcstack と Hono と happy-dom に報告した（「外に出したもの」）。
 
 ## 結果
 
@@ -13,13 +13,15 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | | Node | Bun | Deno | workerd |
 |---|---|---|---|---|
 | [ssr-news](ssr-news/README.md) — 既定・`LOOPBACK=1`・`CSP=1` のどれでも | 18 | 18 | 18 | 18 |
-| [shift-desk](shift-desk/README.md) | 18、ほかに 1 件が落ちる | 18、ほかに 1 件が落ちる | 18、ほかに 1 件が落ちる | — |
+| [shift-desk](shift-desk/README.md) | 26、ほかに 1 件が落ちる | 26、ほかに 1 件が落ちる | 26、ほかに 1 件が落ちる | — |
 | [family-ledger](family-ledger/README.md) | 26 | 23、ほかに 1 件が落ちる | 24 | — |
 
 - ssr-news の 18 件は、本体 spec 13 件と独自の 5 件。独自のうち 3 件は、2026-12-13 に足した seed の確かめ（[ssr-news](ssr-news/README.md) の「seed の確かめ用ページ」）。
 - **Bun の family-ledger で落ちる 1 件**は、本体 spec の「サーバーが再起動しても、ライブの更新はひとりでに戻り…」。切られたストリームについて Chromium がコンソールに出す行が、Bun では `ERR_CONNECTION_RESET` になり、spec が許す 2 つに入らない。ページの動きは同じで、判定は変えていない（[family-ledger](family-ledger/README.md) の「Bun と Deno」）。
 - family-ledger の Bun と Deno の件数が Node より 2 件少ないのは、独自 spec の最後の 2 件が `@hono/node-server` の動作の記録で、Node の Hono 版でだけ走るから。
-- **shift-desk で落ちる 1 件**は、本体 spec に main で足された「ページの準備から 5 秒後の点検は DOM ノードを残さない」（[wcstack/wcstack#868](https://github.com/wcstack/wcstack/pull/868)）。`@wcstack/state` 4.30.0〜4.34.0 の診断は、準備の 5 秒後の点検で属性ごとに Attr ノードを作って残す。コミットされている 4.34.0 の dist では、3 つのランタイムとも +224 で落ちる。main の src からビルドした state では通るので、4.35 で通る。前から「機械が混むと落ちる」と書いていた「チケットを 100 回開いても DOM ノードは増えず…」の原因もこれだった（[shift-desk](shift-desk/README.md) の「本体 spec の 2 件と、4.34.0 の Attr ノード」）。
+- **shift-desk で落ちる 1 件**は、本体 spec に main で足された「ページの準備から 5 秒後の点検は DOM ノードを残さない」（[wcstack/wcstack#868](https://github.com/wcstack/wcstack/pull/868)）。`@wcstack/state` 4.30.0〜4.34.0 の診断は、準備の 5 秒後の点検で属性ごとに Attr ノードを作って残す。コミットされている 4.34.0 の dist では、3 つのランタイムとも +224 で落ちる。main の src からビルドした state では 3 つとも通るので、4.35 で通る。前から「機械が混むと落ちる」と書いていた「チケットを 100 回開いても DOM ノードは増えず…」の原因もこれだった（[shift-desk](shift-desk/README.md) の「本体 spec の 2 件と、4.34.0 の Attr ノード」）。
+
+- 2026-12-17 に main を取り込んで、shift-desk の件数が 8 件増えた。main が原本のページの不具合を直し（[wcstack/wcstack#899](https://github.com/wcstack/wcstack/pull/899)）、本体 spec に 1 件ずつ足したもの。原本のサーバーは変わっていないので、ここでもページ（`index.html` と `state.js`）を原本から写し直しただけで、Hono 版のサーバーは変えずに通る。
 
 ## フォルダ
 
@@ -40,6 +42,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 
 - **ページは変えずに済む。** 3 つとも、原本の HTML と state をそのまま配って本体 spec が通った。wcstack の側がサーバーに求めるのは HTTP の形だけ（SSE のフレーム、WebSocket のハンドシェイク、multipart の受け口、描画した HTML）。
 - **`@wcstack/server` は Node を前提にしているところがあった。** Bun では描画ごとの state が共有され、Bun と Deno では描画中の相対 URL の `fetch` が失敗し、workerd では happy-dom の `Window` が作れなかった。移植の側で回避し（[hono-wcstack](hono-wcstack/README.md)）、本体に報告した（下の #850・#852）。
+- **4.34.0 までの `@wcstack/server` は、描画のたびに state のモジュールを 1 つと、そのリクエストで state に書いた値をプロセスに残す**（[wcstack/wcstack#876](https://github.com/wcstack/wcstack/issues/876)）。Node・Bun・Deno・workerd のどれでも同じで、Hono とは関係がない。ssr-news のトップで 1 回 約 37 KB（main で測った値。4.34.0 ではこのほかに、描画のウィンドウも残る — [#854](https://github.com/wcstack/wcstack/pull/854)）。どちらも main では直った（#854、#898）。4.35 が出るまで、描いたページのキャッシュ（`cacheTtl`）は描画の回数を減らすだけで、止めはしない。
 - **Hono のアプリは `Request` を受けて `Response` を返す関数なので、描画中の API 要求をソケット無しで自分で答えられる。** HTTP で自分へ送る原本の形との速さの差は小さい（描画の中央値で 19 ms と 26 ms、ばらつきも同じくらい）。得るものは、要求が描画から来たのかネットワークから来たのかを見分けられること（[hono-wcstack](hono-wcstack/README.md) の「なぜこうなっているか」）。
 - **Bun は、何も流れない接続を 10 秒で切る。** ハートビートの間隔がそれより長い SSE は、既定のままだと切られては開き直す。`Bun.serve()` に `idleTimeout: 0` を渡す（[shift-desk](shift-desk/README.md)・[family-ledger](family-ledger/README.md) の「Bun と Deno」）。
 - **`@hono/node-server` は、本体を受け取っている途中に返した答えを届けないことがある**（`bodyLimit()` の 413、本体を読む前の 401）。family-ledger は残りを読み捨ててから答える形で避けている（下の node-server#435）。
@@ -53,6 +56,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | [wcstack/wcstack#849](https://github.com/wcstack/wcstack/pull/849) | 原本 4 つ（shift-desk・family-ledger・homeroom・router-auth）のログインが、表に無い名前や継承されたキーで通る | main に入った（2026-12-12）。本体 spec に 1 件ずつ足され、Hono 版はそのまま通る | — |
 | [wcstack/wcstack#850](https://github.com/wcstack/wcstack/issues/850) → [#851](https://github.com/wcstack/wcstack/pull/851) | `@wcstack/server` が Bun と Deno で Node と違う 3 点 | 修正が main に入った（2026-12-12）。npm にはまだ出ていない（4.34.0 のまま） | [upstream/wcstack-server-runtimes](upstream/wcstack-server-runtimes/README.md) |
 | [wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852) → [#853](https://github.com/wcstack/wcstack/pull/853) | `@wcstack/server` が workerd で動かない 2 点 | 修正が main に入った（2026-12-12）。npm にはまだ出ていない | [upstream/wcstack-server-runtimes/workerd](upstream/wcstack-server-runtimes/README.md)、[runtimes/workers-probe](runtimes/workers-probe/README.md) |
+| [wcstack/wcstack#876](https://github.com/wcstack/wcstack/issues/876) → [#898](https://github.com/wcstack/wcstack/pull/898) | 描画のたびに state のモジュールとリクエストのデータが残る（Issue は happy-dom の研究から。直しを Node・Bun・Deno・workerd で確かめた） | 修正が main に入った（2026-12-17）。npm にはまだ出ていない | Issue のコメントと #898 |
 | [honojs/node-server#435](https://github.com/honojs/node-server/issues/435)（修正の PR は [#436](https://github.com/honojs/node-server/pull/436)、別の方） | アップロードの途中で返した答えが届かない | どちらも open。#436 のビルドで直ることは確かめた | [upstream/node-server-drain](upstream/node-server-drain/README.md) |
 | [capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657) | workerd で `new Window()` が失敗する | open | [upstream/happy-dom-workerd](upstream/happy-dom-workerd/README.md) |
 
@@ -62,7 +66,7 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 
 | 待っているもの | 外すもの |
 |---|---|
-| #851 の入った `@wcstack/server` | [hono-wcstack](hono-wcstack/README.md) の、Bun での state の写し（`copyStateModulesOnBun`）と、相対 URL の解決 |
+| #851 の入った `@wcstack/server` | [hono-wcstack](hono-wcstack/README.md) の、Bun での state の写し（`copyStateModulesOnBun`）と、相対 URL の解決。#898 も入った版では、写しは無駄にもなる: server は `.js` の state をファイルごとに 1 度だけコンパイルするのに、写しは描画のたびに別のファイルなので、毎回コンパイルし直す |
 | #853 の入った `@wcstack/server`（4.35 の見込み） | ssr-news の wrangler の設定 2 つにある `vm` の alias、[hono-wcstack/workerd-vm.js](hono-wcstack/workerd-vm.js)、そのビルドを確かめるための [ssr-news/wrangler.pr852.jsonc](ssr-news/wrangler.pr852.jsonc) と [upstream の wrangler.pr.jsonc](upstream/wcstack-server-runtimes/workerd/wrangler.pr.jsonc) |
 | node-server#436 の入った `@hono/node-server` | family-ledger の読み捨てのミドルウェア（`DRAIN`）。[uploads.spec.ts](family-ledger/e2e/uploads.spec.ts) の「記録」2 件も見直す |
 | #868 の入った `@wcstack/state`（4.35 の見込み） | 外すものは無い。shift-desk の本体 spec で落ちている 1 件が通るはず |
@@ -75,6 +79,8 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | main | #851 の行の 2 つ | 12 通りとも通る |
 | main に #853 を合わせたもの（コンフリクト無しで合わさる） | #851 の行の 2 つと、`wrangler.local.jsonc` の `vm` の alias | 12 通りとも通る |
 | 4.34.0（コミットされている dist。npm と同じ） | 同じ | 落ちる。既定の設定の Bun で 2 件（state の共有）、`LOOPBACK=1` の Bun と Deno で 12 件ずつ、workerd で 13 件 |
+
+#898 で server が state を読む仕組みが変わったので、回避策を付けたままの形も確かめた（2026-12-17）。main（`a2b080078`）の src からビルドした state と server で、ssr-news の既定の設定が 4 ランタイムとも 18 件、shift-desk が 3 ランタイムとも 27 件通る。
 
 リリースまで外せないのは、npm の版で描く道があるから。[prod.spec.ts](ssr-news/e2e/prod.spec.ts)（`--prod`）は `WCS_LOCAL` 無しで走るので、外した形では、main のビルドがあっても `LOOPBACK=1` の Bun・Deno・workerd で落ちた。4.35 が出たら、このブランチに main を取り込み（`WCS_LOCAL=1` が読む `packages/*/dist` は、リリースで作り直される）、ssr-news の `@wcstack/*` をその版に上げて上の表のものを消し、「動かす」の 18 通りを走らせる。
 

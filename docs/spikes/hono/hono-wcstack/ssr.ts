@@ -46,7 +46,8 @@ export type WcstackSsrOptions = {
   /**
    * On Bun, give each render its own copy of a <wcs-state src> module (default true). Bun keeps one module per file
    * path, whatever the query @wcstack/server adds to make each render's module its own, so every render would share
-   * one state object — @wcstack/server does it itself from 4.35 (wcstack/wcstack#851); a copy of a copy is harmless.
+   * one state object. From 4.35 @wcstack/server needs no copy (wcstack/wcstack#851, #898): pass false there, or every
+   * render compiles the state again — it keeps what it compiled by the file, and each copy is another file.
    */
   copyStateModulesOnBun?: boolean;
   /** Told after each render. */
