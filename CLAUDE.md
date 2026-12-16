@@ -14,7 +14,7 @@ This file states the current state and the invariants. What each release changed
 
 ## Project Overview
 
-**wcstack** (Web Components Stack) is a monorepo of focused TypeScript packages for building Web Components-based SPAs. The design philosophy is standards-first (Custom Elements, Shadow DOM, ES Modules, Import Maps), zero-config, buildless, with zero runtime dependencies (the exceptions are `@wcstack/server`, which depends on `@wcstack/state` and `happy-dom`, and the private `@wcstack/mcp`, a Node tool that depends on the MCP SDK and the wcstack packages it hosts). Each package is a self-contained custom element (or core utility) that can be dropped onto a page via CDN/Import Map and composed like LEGO bricks.
+**wcstack** (Web Components Stack) is a monorepo of focused TypeScript packages for building Web Components-based SPAs. The design philosophy is standards-first (Custom Elements, Shadow DOM, ES Modules, Import Maps), zero-config, buildless, with zero runtime dependencies (the exceptions are `@wcstack/server`, which depends on `@wcstack/state`, `happy-dom` and `acorn`, and the private `@wcstack/mcp`, a Node tool that depends on the MCP SDK and the wcstack packages it hosts). Each package is a self-contained custom element (or core utility) that can be dropped onto a page via CDN/Import Map and composed like LEGO bricks.
 
 **`@wcstack/state` is the 4.0 engine**, rewritten on the `research/state-engine` branch (developed there as `packages/state-next`, which is gone) and released as 4.0.0. Everything specific to it is in [The `@wcstack/state` 4.0 engine](#the-wcstackstate-40-engine).
 

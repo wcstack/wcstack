@@ -83,25 +83,26 @@ describe('renderToString — Bun と Deno でも Node と同じに描く（#850�
     });
   });
 
-  describe('Bun: <wcs-state src> のモジュール', () => {
+  // `.js` は import せずに評価する（stateModule.ts、#876）ので、写しが要るのは、ランタイムに任せるファイル（`.ts` など）だけ
+  describe('Bun: import する <wcs-state src> のモジュール（TypeScript）', () => {
     let dir: string;
     const bootstraps = () => [
       async () => (await import('../../state/src/exports')).bootstrapState(),
     ];
-    const page = `<wcs-state enable-ssr src="/js/state.js"></wcs-state><p id="title" data-wcs="textContent: title"></p><p id="evaluation" data-wcs="textContent: evaluation"></p><p id="visits" data-wcs="textContent: visits"></p><p id="file" data-wcs="textContent: file"></p>`;
+    const page = `<wcs-state enable-ssr src="/js/state.ts"></wcs-state><p id="title" data-wcs="textContent: title"></p><p id="evaluation" data-wcs="textContent: evaluation"></p><p id="visits" data-wcs="textContent: visits"></p><p id="file" data-wcs="textContent: file"></p>`;
 
     beforeAll(() => {
       dir = mkdtempSync(join(tmpdir(), 'wcs-state-src-bun-'));
       mkdirSync(join(dir, 'js'));
       writeFileSync(join(dir, 'js', 'format.js'), `export const shout = (s) => s.toUpperCase();\n`);
-      writeFileSync(join(dir, 'js', 'state.js'), [
+      writeFileSync(join(dir, 'js', 'state.ts'), [
         `import { shout } from "./format.js";`,
         `globalThis.__wcsBunEvaluations = (globalThis.__wcsBunEvaluations ?? 0) + 1;`,
         `export default {`,
         `  title: shout("from a copy"),`,
         `  evaluation: globalThis.__wcsBunEvaluations,`,
         `  file: import.meta.url.split("/").pop(),`,
-        `  visits: 0,`,
+        `  visits: 0 as number,`,
         `  $connectedCallback() { this.visits++; },`,
         `};`,
         ``,
@@ -127,18 +128,18 @@ describe('renderToString — Bun と Deno でも Node と同じに描く（#850�
       const first = await asBun(() => renderToString(page, options()));
       expect(readdirSync(join(dir, 'js')).filter((name) => name.startsWith('.wcs-render-'))).toEqual([]);
       const second = await asBun(() => renderToString(page, options()));
-      expect(readdirSync(join(dir, 'js')).sort()).toEqual(['format.js', 'state.js']);
+      expect(readdirSync(join(dir, 'js')).sort()).toEqual(['format.js', 'state.ts']);
 
       // 問い合わせ（?wcs-render=）ではなく、別のパスの写しから読んだ — Bun はパスごとにモジュールを 1 つ持つ
-      expect(text(first, 'file')).toMatch(/^\.wcs-render-[0-9a-f-]{36}-state\.js$/);
-      expect(text(second, 'file')).toMatch(/^\.wcs-render-[0-9a-f-]{36}-state\.js$/);
+      expect(text(first, 'file')).toMatch(/^\.wcs-render-[0-9a-f-]{36}-state\.ts$/);
+      expect(text(second, 'file')).toMatch(/^\.wcs-render-[0-9a-f-]{36}-state\.ts$/);
       expect(text(second, 'file')).not.toBe(text(first, 'file'));
       expect(text(first, 'title')).toBe('FROM A COPY');
       expect(text(first, 'visits')).toBe('1');
       expect(text(second, 'visits')).toBe('1');
       expect(Number(text(second, 'evaluation'))).toBe(Number(text(first, 'evaluation')) + 1);
       // src は出力に書いたまま（クライアントはブラウザの URL で読む）
-      expect(second).toContain('src="/js/state.js"');
+      expect(second).toContain('src="/js/state.ts"');
     });
 
     it('写しを書けなければ、理由を言って失敗する', async () => {
@@ -148,7 +149,7 @@ describe('renderToString — Bun と Deno でも Node と同じに描く（#850�
           url: 'http://localhost:3000/',
           bootstraps: bootstraps(),
           resolveModule: (url) => join(dir, 'missing', url.pathname),
-        }))).rejects.toThrow(/Bun loads a module once per file, so each render of <wcs-state src> imports a copy of .*state\.js written next to it .*failed/);
+        }))).rejects.toThrow(/Bun loads a module once per file, so each render of <wcs-state src> imports a copy of .*state\.ts written next to it .*failed/);
       } finally {
         error.mockRestore();
       }
