@@ -97,11 +97,19 @@ async function expectQueueEqualsServer(page: Page, timeout = 15_000): Promise<vo
   }, { timeout }).toBe("equal");
 }
 
-async function login(page: Page, user = "ana"): Promise<void> {
-  await page.goto(`${APP}/login`);
+/** いま出ているログインの画面から入る（文書は読み直さない） */
+async function submitLogin(page: Page, user: string): Promise<void> {
   await page.locator("section.login input[name=user]").fill(user);
   await page.locator("section.login input[name=password]").fill("pw");
   await page.locator("section.login button[type=submit]").click();
+}
+async function logOut(page: Page): Promise<void> {
+  await page.locator("button", { hasText: "Log out" }).click();
+  await expect(page.locator("section.login")).toBeVisible();
+}
+async function login(page: Page, user = "ana"): Promise<void> {
+  await page.goto(`${APP}/login`);
+  await submitLogin(page, user);
   await expect(page.locator("section.queue tbody tr.row").first()).toBeVisible();
   await expect(page.locator(".conn")).toHaveText("Live");
   await expectQueueEqualsServer(page);
@@ -286,6 +294,175 @@ test("スリープのあと（時計の空白）: ログインは求められず
   await context.close();
 });
 
+test("サーバーが 502 を返すあいだ、ストリームを開き直す間隔は延び、つながると最初の間隔から数え直す", async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = collectErrors(page);
+  // 開いた時刻はページの中で取る: setTimeout は早くは鳴らないので、間隔の下限は機械が混んでいても崩れない
+  await page.addInitScript(() => {
+    const opened: number[] = ((window as any).__streams = []);
+    window.EventSource = new Proxy(window.EventSource, {
+      construct(target, args) { opened.push(performance.now()); return Reflect.construct(target, args); },
+    });
+  });
+  const opened = () => page.evaluate(() => (window as any).__streams.slice() as number[]);
+  const gaveUp = () => readState(page, (s) => s.sseErrorInfo?.recoverable === false);
+  const gaps = (times: number[]) => times.slice(1).map((t, i) => t - times[i]);
+  await login(page);
+
+  // 落ちた接続はまずブラウザが自分で開き直し（3 秒後）、502 で諦める。その先を開き直すのはページ
+  let before = (await opened()).length;
+  await hook("/api/test/restart?ms=600000");
+  await expect.poll(async () => (await opened()).length, { timeout: 20_000 }).toBe(before + 3);
+  const [second, third] = gaps((await opened()).slice(before));
+  expect(second).toBeGreaterThan(1_900);       // 1 秒、2 秒、4 秒 … 毎秒ではない
+  expect(third).toBeGreaterThan(3_900);
+  await expect(page.locator(".conn")).toHaveText("Reconnecting…");
+
+  // 次の開き直し（8 秒後）を待つあいだにサーバーが戻り、起き上がりの処理が先に開く: 待っていた分は取りやめる
+  await expect.poll(gaveUp).toBe(true);
+  await hook("/api/test/restart?ms=0");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".conn")).toHaveText("Live");
+  before = (await opened()).length;
+  await page.waitForTimeout(8_500);
+  expect((await opened()).length).toBe(before);
+
+  // つながったので、次に落ちたときは 1 秒から
+  await hook("/api/test/restart?ms=600000");
+  await expect.poll(gaveUp, { timeout: 20_000 }).toBe(true);
+  const from = await page.evaluate(() => performance.now());
+  await expect.poll(async () => (await opened()).length, { timeout: 20_000 }).toBe(before + 1);
+  expect((await opened()).at(-1)! - from).toBeLessThan(4_000);
+  expect(unexpected(errors, httpError(502), /ERR_INCOMPLETE_CHUNKED_ENCODING/, /ERR_CONNECTION_RESET/)).toEqual([]);
+});
+
+test("ログアウトのあとに届いた 401 は、次のログインのトークンの更新を止めない", async ({ page }) => {
+  const errors = collectErrors(page);
+  let late: (() => void) | null = null;
+  let hold = true;
+  await page.route("**/api/tickets?*", async (route) => {
+    if (!hold) return route.continue();
+    hold = false;
+    await new Promise<void>((answer) => { late = answer; });
+    await route.fulfill({ status: 401, contentType: "application/json", body: '{"error":"expired"}' });
+  });
+  await page.goto(`${APP}/login`);
+  await submitLogin(page, "ana");
+  await expect(page).toHaveURL(`${APP}/`);
+  await expect.poll(() => late !== null).toBe(true);
+  await logOut(page);
+  const answered = page.waitForResponse((r) => r.url().includes("/api/tickets?") && r.status() === 401);
+  late!();
+  await answered;
+
+  await submitLogin(page, "ana");
+  await expect(page.locator(".conn")).toHaveText("Live");
+  // トークンが切れ、接続も落ちる: ストリームはトークンを更新してからでないと開かない
+  await hook("/api/test/expire");
+  await hook("/api/test/drop");
+  await expect.poll(async () => (await serverState()).connections.streams, { timeout: 15_000 }).toBe(1);
+  await expect(page.locator(".conn")).toHaveText("Live");
+  expect(unexpected(errors, httpError(401), /ERR_INCOMPLETE_CHUNKED_ENCODING/, /ERR_CONNECTION_RESET/)).toEqual([]);
+});
+
+test("更新の返事を待つあいだにログアウトして別の人がログインしても、トークンはその人のまま", async ({ page }) => {
+  const errors = collectErrors(page);
+  let late: (() => void) | null = null;
+  await page.route("**/api/refresh", async (route) => {
+    const answer = await route.fetch();                       // ana のトークンは更新された。返事だけが遅れる
+    await new Promise<void>((go) => { late = go; });
+    await route.fulfill({ response: answer });
+  });
+  await login(page, "ana");
+  await hook("/api/test/expire");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));   // 期限はページから見えない: 401 が更新を起こす
+  await expect.poll(() => late !== null).toBe(true);
+  await logOut(page);
+  await submitLogin(page, "ben");
+  await expect(page.locator(".conn")).toHaveText("Live");
+  const token = await readState(page, (s) => s.token as string);
+
+  const answered = page.waitForResponse("**/api/refresh");
+  late!();
+  await answered;
+  const [a] = await queueIds(page);
+  await navigate(page, `/tickets/${a}`);
+  await expect(page).toHaveTitle(new RegExp(`^#${a} `));
+  await page.locator("section.ticket button", { hasText: "Claim" }).click();
+  await expect(page.locator("section.ticket .meta")).toContainText("claimed by");
+  expect((await serverState()).tickets[a].claimedBy).toBe("ben");
+  expect(await readState(page, (s) => s.token as string)).toBe(token);
+  expect(unexpected(errors, httpError(401))).toEqual([]);
+});
+
+/** チケットの読み込みを遅らせる: サーバーはすぐに答え、返事は arrives() まで届かない。発言はそのあいだに届く */
+async function slowTicket(page: Page, id: number) {
+  let late: (() => void) | null = null;
+  const held = () => expect.poll(() => late !== null, { timeout: 15_000 }).toBe(true);
+  return {
+    held,
+    async start() {
+      await page.route(`**/api/tickets/${id}`, async (route) => {
+        const answer = await route.fetch();
+        await new Promise<void>((go) => { late = go; });
+        await route.fulfill({ response: answer });
+      });
+    },
+    async arrives() {
+      const answered = page.waitForResponse(`**/api/tickets/${id}`);
+      late!();
+      late = null;
+      await (await answered).finished();
+    },
+  };
+}
+async function customerSays(page: Page, id: number, text: string): Promise<void> {
+  await expect.poll(async () => (await serverState()).connections.chats).toEqual([id]);
+  const before = (await serverTicket(id)).messages.length;
+  await hook(`/api/test/customer?ticket=${id}&text=${encodeURIComponent(text)}`);
+  await expect.poll(async () => (await serverTicket(id)).messages.length).toBe(before + 1);
+  // チャットで送ってからストリームへ流す: ストリームが追いついたら、チャットの発言も届いている
+  await expect.poll(async () => await readState(page, (s) => s.seq) === (await serverState()).seq).toBe(true);
+}
+
+test("チケットを開いて読み込むあいだに届いた発言も、会話に出る", async ({ page }) => {
+  const errors = collectErrors(page);
+  await login(page);
+  const [a] = await queueIds(page);
+  const load = await slowTicket(page, a);
+  await load.start();
+  await navigate(page, `/tickets/${a}`);
+  await load.held();
+  await customerSays(page, a, "While it was loading");
+  await load.arrives();
+  const said = page.locator("section.ticket .chat li");
+  await expect(said).toHaveCount((await serverTicket(a)).messages.length);
+  await expect(said.last()).toContainText("While it was loading");
+  expect(errors).toEqual([]);
+});
+
+test("チャットがつなぎ直してチケットを読み直すあいだに届いた発言は、読み直しのあとも残る", async ({ page }) => {
+  const errors = collectErrors(page);
+  await login(page);
+  const [a] = await queueIds(page);
+  await openTicket(page, a);
+  const load = await slowTicket(page, a);
+  await load.start();
+  // 落ちているあいだの発言は読み直しだけが持ち、読み直すあいだの発言はチャットだけが持つ
+  await hook("/api/test/restart?ms=600000");
+  await hook(`/api/test/customer?ticket=${a}&text=${encodeURIComponent("While the line was down")}`);
+  await expect.poll(async () => (await serverTicket(a)).messages.length).toBe(2);
+  await hook("/api/test/restart?ms=0");
+  await load.held();
+  await customerSays(page, a, "While it was loading again");
+  const said = page.locator("section.ticket .chat li p");
+  await expect(said.last()).toHaveText("While it was loading again");
+  await load.arrives();
+  await expect(said.filter({ hasText: "While the line was down" })).toHaveCount(1);      // 読み直したものが画面に出た
+  expect(await said.allTextContents()).toEqual((await serverTicket(a)).messages.map((m) => m.text));
+  expect(unexpected(errors, httpError(502), /ERR_INCOMPLETE_CHUNKED_ENCODING/, /ERR_CONNECTION_RESET/, /WebSocket connection to .* failed/)).toEqual([]);
+});
+
 test("今日の数は地元の真夜中にゼロから数え直し、見出しの日付が変わる", async ({ page }) => {
   const errors = collectErrors(page);
   await hook(`/api/test/reset?at=${Date.parse("2026-10-26T23:58:30+09:00")}`);
@@ -376,6 +553,112 @@ test("リフレッシュが拒まれたら、書きかけと送信待ちを残�
   await expect.poll(async () => (await serverTicket(a)).messages.filter((m) => m.text.startsWith("Queued")).map((m) => m.text))
     .toEqual(["Queued one", "Queued two"]);
   expect(unexpected(errors, httpError(401), /ERR_INTERNET_DISCONNECTED/, /WebSocket connection to .* failed/)).toEqual([]);
+});
+
+test("送信待ちと下書きは書いた人のもの: 次にログインした人の名前では送られず、入力欄にも出ず、本人が戻ると続きから", async ({ page, context }) => {
+  const errors = collectErrors(page);
+  const box = page.locator("section.ticket textarea");
+  const waiting = page.locator("section.ticket .outbox li");
+  await login(page, "ana");
+  const [a] = await queueIds(page);
+  await openTicket(page, a);
+  await context.setOffline(true);
+  await expect(page.locator(".banner.offline")).toBeVisible();
+  await box.fill("Queued by ana");
+  await page.locator("section.ticket button", { hasText: "Send reply" }).click();
+  await expect(waiting).toHaveCount(1);
+  await box.fill("Half a reply by ana");
+  await logOut(page);
+  await context.setOffline(false);
+
+  await submitLogin(page, "ben");
+  await expect(page.locator(".conn")).toHaveText("Live");
+  await expect(page.locator(".banner.info")).toBeHidden();
+  await navigate(page, `/tickets/${a}`);
+  await expect(page.locator("section.ticket .chat-state")).toHaveText("Chat connected");
+  await expect(box).toHaveValue("");
+  await expect(waiting).toHaveCount(0);
+  await box.fill("Sent by ben");
+  await page.locator("section.ticket button", { hasText: "Send reply" }).click();
+  await expect(page.locator("section.ticket .chat")).toContainText("Sent by ben");
+  await box.fill("Half a reply by ben");
+  await logOut(page);
+
+  await submitLogin(page, "ana ");             // サーバーは前後の空白を除いた名前を受ける: ページにとっても同じ人
+  const byOperators = async () => (await serverTicket(a)).messages.filter((m) => m.from !== "customer").map((m) => `${m.from}: ${m.text}`);
+  await expect.poll(byOperators).toEqual(["ben: Sent by ben", "ana: Queued by ana"]);
+  await navigate(page, `/tickets/${a}`);
+  await expect(box).toHaveValue("Half a reply by ana");
+  await expect(waiting).toHaveCount(0);
+  expect(unexpected(errors, /ERR_INTERNET_DISCONNECTED/, /WebSocket connection to .* failed/)).toEqual([]);
+});
+
+test("送信待ちを送る途中で別の人がログインしたら、残りは本人が戻るまで送られない", async ({ page, context }) => {
+  const errors = collectErrors(page);
+  await login(page, "ana");
+  const [a] = await queueIds(page);
+  await openTicket(page, a);
+  let late: (() => void) | null = null;
+  await page.route(`**/api/tickets/${a}/replies`, async (route) => {
+    if (late) return route.continue();
+    const answer = await route.fetch();
+    await new Promise<void>((go) => { late = go; });
+    await route.fulfill({ response: answer });
+  });
+  await context.setOffline(true);
+  await expect(page.locator(".banner.offline")).toBeVisible();
+  for (const text of ["Queued one", "Queued two"]) {
+    await page.locator("section.ticket textarea").fill(text);
+    await page.locator("section.ticket button", { hasText: "Send reply" }).click();
+  }
+  await context.setOffline(false);
+  await expect.poll(() => late !== null, { timeout: 15_000 }).toBe(true);      // 一つ目の答えを待っている
+  await logOut(page);
+  await submitLogin(page, "ben");
+  await expect(page.locator(".conn")).toHaveText("Live");
+  late!();
+  await expect.poll(() => readState(page, (s) => s.flushing)).toBe(false);
+  await logOut(page);
+  await submitLogin(page, "ana");
+  await expect.poll(async () => (await serverTicket(a)).messages.filter((m) => m.text.startsWith("Queued")).map((m) => `${m.from}: ${m.text}`))
+    .toEqual(["ana: Queued one", "ana: Queued two"]);
+  expect(unexpected(errors, /ERR_INTERNET_DISCONNECTED/, /WebSocket connection to .* failed/)).toEqual([]);
+});
+
+test("返信の答えを待つあいだに別の人がログインしても、その返信は書いた人のもの", async ({ page }) => {
+  const errors = collectErrors(page);
+  const box = page.locator("section.ticket textarea");
+  await login(page, "ana");
+  const [a] = await queueIds(page);
+  await openTicket(page, a);
+  // ana のトークンは切れている。その答え（401）だけが遅れる
+  let late: (() => void) | null = null;
+  await page.route(`**/api/tickets/${a}/replies`, async (route) => {
+    if (late) return route.continue();
+    const answer = await route.fetch();
+    await new Promise<void>((go) => { late = go; });
+    await route.fulfill({ response: answer });
+  });
+  await hook("/api/test/expire");
+  await box.fill("Written by ana");
+  await page.locator("section.ticket button", { hasText: "Send reply" }).click();
+  await expect.poll(() => late !== null).toBe(true);
+  await logOut(page);
+  await submitLogin(page, "ben");
+  await expect(page.locator(".conn")).toHaveText("Live");
+  await navigate(page, `/tickets/${a}`);
+  await expect(page.locator("section.ticket .chat-state")).toHaveText("Chat connected");
+  await box.fill("Half a reply by ben");
+  const answered = page.waitForResponse((r) => r.url().endsWith("/replies") && r.status() === 401);
+  late!();
+  await answered;
+  await expect.poll(() => readState(page, (s) => s.sending)).toBe(false);
+  await expect(box).toHaveValue("Half a reply by ben");          // ana への答えは ben の下書きを消さない
+  await logOut(page);
+
+  await submitLogin(page, "ana");
+  await expect.poll(async () => (await serverTicket(a)).messages.filter((m) => m.text === "Written by ana").map((m) => m.from)).toEqual(["ana"]);
+  expect(unexpected(errors, httpError(401))).toEqual([]);
 });
 
 test("チケットを 100 回開いても DOM ノードは増えず、タイトルはそのチケットのもの", async ({ page }) => {
