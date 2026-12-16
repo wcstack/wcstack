@@ -51,6 +51,29 @@ export const SSR_ORCHESTRATED_VALUE = "orchestrated";
  */
 export const SSR_MODULE_RESOLVER_KEY = Symbol.for("wcstack.ssr.resolveModule");
 
+/**
+ * Global key the renderer installs a state loader under, for the length of one render. A provider
+ * asks it, before it loads the state itself, for the state of a `<wcs-state>` whose source is a
+ * module: a `src`, or an inline `<script type="module">`.
+ *
+ * A module system keeps every module it imported for the life of the process, with the object the
+ * module exports — the state, and so what a render wrote into it. A server that imports the state
+ * anew for each render grows by one module, and one request's data, per render. The renderer's
+ * loader evaluates the module for the render without leaving it behind.
+ *
+ *   - old renderer + new provider  -> no loader found, the provider loads the state itself
+ *   - new renderer + old provider  -> the provider does not ask; it imports what
+ *     SSR_MODULE_RESOLVER_KEY names, as before
+ */
+export const SSR_STATE_LOADER_KEY = Symbol.for("wcstack.ssr.loadState");
+
+/**
+ * `url` is the absolute URL of the `src`; or, with `text` (the inline script's), the URL of the
+ * document it is in. Returns the state object, the render's own, or null to leave the source to the
+ * provider. It throws, or rejects, when the state cannot be loaded.
+ */
+export type SsrStateLoader = (url: string, text?: string) => Promise<Record<string, any>> | null;
+
 export interface IWcsSsrSnapshotBuilder {
   readonly protocol: "wcs-ssr-snapshot";
   /** Integer protocol version. All versions >= 1 are participant-compatible. */

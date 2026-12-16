@@ -1,12 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PropertySymbol, Window } from 'happy-dom';
-import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE } from './protocol/ssrSnapshot';
+import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE, SSR_STATE_LOADER_KEY, type SsrStateLoader } from './protocol/ssrSnapshot';
 import { importsDataUrls, vmRunsCode } from './runtimeSupport';
 import { setInnerHTML } from './setInnerHTML';
+import { compileStateModule } from './stateModule';
 
 /**
  * globalThis を差し替える renderToString の並列実行を防止する Mutex。
@@ -253,8 +255,9 @@ export interface RenderOptions {
    * Node のモジュールローダは `file:` と `data:` しか読まないので、これが無いと `src` の状態は
    * サーバーで描けない — 厳しい CSP の下で文書が勧める形なのに（docs/seam-apps.md、ssr-news。著者の決定は
    * docs/v4-direction-2026-10.md §5.1）。`null` / `undefined` を返した URL と、この選択肢の無い描画は、
-   * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに読み直す（inline の状態と同じく、状態の
-   * オブジェクトをリクエストの間で共有しない）。`.json` の `src` は従来どおり fetch で読む。
+   * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに評価し直す（inline の状態と同じく、状態の
+   * オブジェクトをリクエストの間で共有しない）。`.js` / `.mjs` は import せずに評価するので、描画の後に残らない
+   * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
    */
   resolveModule?: (url: URL) => string | URL | null | undefined;
 }
@@ -690,10 +693,31 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
 
 /** 描画の番号（`resolveModule` のモジュールを描画ごとに分ける） */
 let renders = 0;
+/** 状態のモジュールを import した回数（同じ描画の 2 度目の読み込みも、別のモジュールにする） */
+let stateImports = 0;
 
 /**
- * `<wcs-state src>` のモジュールの読み先（ssr-snapshot プロトコルの SSR_MODULE_RESOLVER_KEY）を、この描画の
- * 間だけ置く。`file:` / `data:` はそのまま読ませる。ほかの URL は `resolve` が返すファイルへ — Node と Deno と
+ * import した状態の、一番上の層の写し。モジュールは自分のオブジェクトをプロセスの終わりまで持つので、描画が書いた値
+ * （`this.user = …`）は写しのほうに置いて、描画と一緒に回収させる。ゲッター・セッター・メソッドはそのまま移る。
+ * 中のオブジェクトと配列を写さないのは、モジュールの中のコードが同じものを手元の名前で読み書きしていることが
+ * あるから（`const rows = []; export default { rows, … }`）— 描画がその中へ書いた値は残る。
+ */
+function ownState(state: Record<string, any>): Record<string, any> {
+  return typeof state === 'object' ? Object.create(Object.getPrototypeOf(state), Object.getOwnPropertyDescriptors(state)) : state;
+}
+
+/**
+ * 状態のモジュールを読む 2 つの口（ssr-snapshot プロトコル）を、この描画の間だけ置く。
+ *
+ * **SSR_STATE_LOADER_KEY**（`@wcstack/state` 4.35 から）— 状態そのものを渡す。モジュールは import せずに評価する
+ * （stateModule.ts）: ランタイムは import したモジュールを、描画が状態に書いた値ごと、プロセスの終わりまで持つので、
+ * 描画ごとに import すると描画のたびに 1 つ残った（#876）。評価できないものは、下の URL から import して、状態の
+ * 一番上の層を写して渡す — コードを実行できないランタイム（workerd）、JavaScript のファイルでないもの（`.ts`）、
+ * 書き換えられないもの。inline でそうなるものは null を返して state に任せる（構文の誤りは、state が今までどおり
+ * 言う。workerd では installInlineModuleUrls が断る）。
+ *
+ * **SSR_MODULE_RESOLVER_KEY**（前の state が読む）— `<wcs-state src>` の読み先の URL。`file:` / `data:` はそのまま
+ * 読ませる。ほかの URL は `resolve` が返すファイルへ — Node と Deno と
  * workerd（Cloudflare Workers。Worker と一緒にアップロードしたモジュールを `/bundle` に置く）はモジュールを
  * URL ごとに持ち続けるので、描画の番号を問い合わせに付けて、その描画だけのモジュールにする
  * （付けないと、状態のオブジェクトがリクエストの間で共有される）。Bun（1.4.5）はモジュールをファイルの
@@ -704,24 +728,28 @@ let renders = 0;
  */
 function installModuleResolver(resolve: RenderOptions['resolveModule']): () => void {
   const g = globalThis as Record<symbol, unknown>;
-  const had = Object.prototype.hasOwnProperty.call(g, SSR_MODULE_RESOLVER_KEY);
-  const previous = g[SSR_MODULE_RESOLVER_KEY];
+  const keys = [SSR_MODULE_RESOLVER_KEY, SSR_STATE_LOADER_KEY];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(g, key));
   const render = ++renders;
   const onePerPath = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
   const written: string[] = [];
-  g[SSR_MODULE_RESOLVER_KEY] = (url: string): string | null => {
-    const u = new URL(url);
-    if (u.protocol === 'file:' || u.protocol === 'data:') return null;
+
+  /** `url` のモジュールのファイル */
+  const locate = (u: URL): URL => {
     const local = resolve?.(u);
     if (local === null || local === undefined) {
       throw new Error(
-        `[@wcstack/server] <wcs-state src> names ${url}, which Node cannot import (its loader reads file: and data: URLs). ` +
+        `[@wcstack/server] <wcs-state src> names ${u.href}, which Node cannot import (its loader reads file: and data: URLs). ` +
         (resolve === undefined
           ? 'Pass renderToString({ resolveModule }) to map it to a local file, or write the state inline.'
           : 'resolveModule returned no file for it.'),
       );
     }
-    const file = local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
+    return local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
+  };
+
+  /** `file` を、この描画だけのモジュールにする URL */
+  const ownUrl = (file: URL): URL => {
     if (onePerPath) {
       const path = fileURLToPath(file);
       // 名前はプロセスをまたいで一意に（同じフォルダのファイルを、いくつものプロセスが描く）
@@ -737,14 +765,52 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
         );
       }
       written.push(copy);
-      return pathToFileURL(copy).href;
+      return pathToFileURL(copy);
     }
-    file.searchParams.set('wcs-render', String(render));
-    return file.href;
+    const own = new URL(file.href);
+    own.searchParams.set('wcs-render', String(render));
+    return own;
   };
+
+  const loadFile = async (file: URL): Promise<Record<string, any>> => {
+    if (vmRunsCode() && /\.m?js$/i.test(file.pathname)) {
+      // 読めなければ、import に言わせる（無いファイルの名前と、それを import したもの）
+      const source = await readFile(fileURLToPath(file), 'utf8').catch(() => null);
+      const module = source === null ? null : compileStateModule(source, file);
+      if (module !== null) return module.evaluate();
+    }
+    const url = ownUrl(file);
+    if (!onePerPath) url.hash = String(++stateImports);
+    const { default: state } = await import(/* @vite-ignore */ url.href) as { default?: Record<string, any> };
+    return ownState(state ?? {});
+  };
+
+  g[SSR_MODULE_RESOLVER_KEY] = (url: string): string | null => {
+    const u = new URL(url);
+    return u.protocol === 'file:' || u.protocol === 'data:' ? null : ownUrl(locate(u)).href;
+  };
+  const loadState: SsrStateLoader = (url, text) => {
+    if (text !== undefined) {
+      const module = vmRunsCode() ? compileStateModule(text, null) : null;
+      return module && module.evaluate().catch((error) => {
+        throw new Error(
+          `[@wcstack/server] Failed to evaluate the inline <script type="module"> of <wcs-state>: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      });
+    }
+    // state が自分で読むもの: JSON（fetch で。element.ts の loadSrc と同じ見分け方）と、data: URL
+    if (/\.json(?:[?#]|$)/.test(url) || url.startsWith('data:')) return null;
+    const u = new URL(url);
+    return loadFile(u.protocol === 'file:' ? u : locate(u));
+  };
+  g[SSR_STATE_LOADER_KEY] = loadState;
+
   return () => {
-    if (had) g[SSR_MODULE_RESOLVER_KEY] = previous;
-    else delete g[SSR_MODULE_RESOLVER_KEY];
+    keys.forEach((key, i) => {
+      if (previous[i]) Object.defineProperty(g, key, previous[i]);
+      else delete g[key];
+    });
     for (const copy of written) {
       try {
         rmSync(copy, { force: true });
