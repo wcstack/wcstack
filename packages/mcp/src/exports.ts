@@ -1,7 +1,7 @@
 export { createPages } from "./threads.js";
 export type { Pages, PagesOptions, OpenInit, Asked, Asking } from "./threads.js";
 export type { PageCall, PageCalls, Report } from "./pagePort.js";
-export type { OpenedPage, StateKey, StateKeyKind, StateChange, CallResult, Returned, Position, Whereabouts, FireInit, FireResult, InvalidControl } from "./host.js";
+export type { OpenedPage, StateKey, StateKeyKind, StateChange, CallResult, Returned, Position, Waited, Whereabouts, FireInit, FireResult, InvalidControl } from "./host.js";
 export type { Contents, DialogAnswer, StoredChange } from "./window.js";
 export type { PageRequest, RequestAnswer } from "./network.js";
 export { createMcpServer, STATE_URI, MAX_RESULT_CHARS, MAX_CHANGES, MAX_REQUESTS, MAX_LIST_CHARS } from "./server.js";

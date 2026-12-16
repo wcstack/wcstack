@@ -67,6 +67,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 |---|---|---|
 | `page_open` | `file`, `url?`, `fresh?`, `stored?` | 開いているページの代わりに HTML ファイルを、あるアドレス（後述）で開きます。`{ page, location, state, undefinedElements, scriptsNotRun, missingScripts }` — `state_describe` と同じ形の state（`<wcs-state>` のないページと、state がリクエストへの答えを待っている間は `null`）、ここでは何も定義していないカスタム要素、動かなかったページのスクリプトとその理由、そして、ここでは要素が動くのにページのどのスクリプトも読み込んでいないパッケージ |
 | `page_go` | `steps` | ページの中で「戻る」（`-1`）や「進む」（`1`）を押します。`{ location, back, forward }` — 移った先のアドレスと、それぞれの方向に残っている履歴の数 |
+| `page_wait` | `ms`, `through?` | ページの時間を、その分だけ一度に進めます（後述）。`{ passed, now }`。途中で止まったときは `stopped` と `left` も返します |
 | `state_describe` | — | `{ page, state }` — トップレベルのキーで表した state。`data`（リストも）と `getters`: 今の値つき（JSON で 200 文字以下のとき）。`rowGetters`: 行ごとに値を持つパスの getter（`items.*.subtotal`）。`settable`: setter のある getter。`methods`: 書かれたとおりの先頭（`add(name, price = 0)`）。`notShown`: それより長い値や `undefined` が何であるか（`"array(12)"`、`"getter, undefined"`）。`errors`: getter が投げたもの。空になる部分は省きます |
 | `state_read` | `path`, `indexes?` | `{ value }`。値が無ければ `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | ページのコードと同じように代入し、ページが追随するのを待って、読み戻した `{ value }` を返します |
@@ -132,7 +133,7 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 - ページが取りやめたリクエスト — 新しい検索に代わった、要素がなくなった — は、`"aborted": true` を付けてもう一度だけ載ります。届いた順と違う順に答えれば、遅れて届く応答を試せます。
 - `--root` の下にあるファイルの `GET` には、静的サーバーと同じく、そのファイルで答えます: `<wcs-state src="./state.json">`、`fetch("./items.json")`。
 - リクエストが待っていても、ツールは答えを返します。`$connectedCallback` がリクエストを待つページは、バインディングが済んだ状態で開きます。メソッドがリクエストを待つ `state_call` は `{ "pending": true }` と答えます。どちらもリクエストに答えると続きが動きます。ほかのもの（ページ自身の「はい」ボタンのクリックなど）を待つメソッドも、長くて 3 秒で同じ答えになります。後で返した値は、後の答えに載ります: `"returned": [ { "method": "save", "result": "ok" } ]`。
-- デバウンスやタイマーには、ここでも実際の時間がかかります。答えの後にしたこと — 入力が止まってから検索が出すリクエストなど — は、次の答えに載ります。
+- デバウンスやタイマーには、ここでも実際の時間がかかります。答えの後にしたこと — 入力が止まってから検索が出すリクエストなど — は、次の答えか、`page_wait`（後述）の答えに載ります。
 
 開いたままの接続も、`opens` の付いたリクエストとして `requests` で待ちます。`<wcs-sse>` や `EventSource`、`<wcs-ws>` や `WebSocket` です。`network_respond` で開くか、`status` か `fail` で断ります。開いた後は、サーバーが送るように、`network_send` で何度でも送れます。
 
@@ -153,6 +154,25 @@ agent → network_send    { "id": 1, "fail": true }                             
 - `data` は、文字列ならそのまま、それ以外は JSON で送ります。`EventSource` には `event`（名前）、`lastEventId`、`retry` も渡せます。
 - ページが `WebSocket` で送ったものは、答えの `received` に載ります: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`。ページが閉じたときは `{ "id": 4, "closed": 1000 }` です。
 - `close` はサーバーとして接続を終えます。`true` か、`WebSocket` なら終了コードと `reason` です。`fail` は回線が切れたときと同じです。ページは、ブラウザと同じようにつなぎ直します。`EventSource` は 3 秒後（または `retry`）に、最後のイベントの id を `last-event-id` ヘッダーに付けて、`<wcs-ws auto-reconnect>` は `reconnect-interval` の後です。新しい id の新しいリクエストとして、その後の答えに載ります。
+
+### 時間を進められる
+
+ページの時計はふだん実時間どおりに進み、`page_wait` で先へ進められます。途中で期限の来るタイマーが、`Date` をそれぞれの時刻にして順に動きます。デバウンス、定期的な取得、接続のやり直し、トークンの期限切れ、真夜中 — どれも待たずに済みます。
+
+```
+agent → dom_fire  { "selector": "input[type=search]", "type": "input", "value": "desk" }
+      ← { "defaultPrevented": false, "changed": { "written": { "query": "desk" }, … }, "requests": [], … }
+
+agent → page_wait { "ms": 5000 }                                                          // デバウンスは 300 ms
+      ← { "passed": 298, "left": 4702, "stopped": "request", "now": "2026-12-17T21:04:05.123+09:00",
+          …, "requests": [ { "id": 2, "method": "GET", "url": "/api/search?q=desk" } ], … }
+```
+
+- ページが何かをリクエストしたところで止まり、残りを `left` で伝えます。間に合うように答えてから、残りの分をもう一度呼んでください。前の答えに載ったリクエストでは止まりません。`through: true` は、サーバーの答えが遅いときのように、新しいリクエストがあっても進みます。
+- ページが別のページを求めたとき（`"leaves"`）と、動かすものが多すぎて実時間で 3 秒ほどかかったとき（`"limit"`）も止まります。
+- その後に開いたページは、再読み込みと同じく、同じ時刻から続きます。`page_open` の答えの `now` がその時刻です。`fresh: true` は実時間から始めます。
+- `setTimeout`、`setInterval`、`Date`、`performance.now()` と、つなぎ直しを待つ `EventSource` がこの時計に従います。`requestAnimationFrame`、`AbortSignal.timeout()`、日付を渡さない `Intl` は従いません。
+- 開いたままのページと同じく、途中のタイマーはすべて動きます。ノートパソコンのスリープ（期限の来たタイマーが、起きたときに 1 回ずつ動く）は別のもので、ここでは再現できません。
 
 ### ページにはアドレスがある
 
@@ -176,7 +196,7 @@ agent → page_go   { "steps": -1 }
 - ページが履歴に何かしたとき、答えに `history` が付き、したことを順に並べます。`push /items/2` は新しい項目、`replace /login` はいまの項目のアドレスの置き換え、`back /items` と `forward /items` は、すでにある項目への移動です。削除の後で一覧を足してしまい、消したページが 1 つ前に残る誤りは、`["replace /items"]` のはずが `["push /items"]` になって現れます。続けて何度も置き換えたときは最後のものだけを載せ、アドレスの変わらない置き換えは載せません。載るのは最後の 20 件です。
 - `localStorage`、`sessionStorage`、cookie の中身は、再読み込みと同じく、次の `page_open` にも残ります。`fresh: true` は先に空にします。`stored` は、いまある中身に加えて `localStorage` に値を入れます。`{ "shop.session": { "token": "t" } }` なら、前にログインした会員としてページを開きます（文字列はそのまま、それ以外は JSON で保存します）。
 - `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
-- `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
+- `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`、`page_wait`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
 - ページの `<title>` も見られます: `dom_snapshot { "selector": "title" }`。
 - 開いたことのあるファイルは、違うところだけを伝えます。`state` には、そのファイルについての最後の `page_open` か `state_describe` の答えと違うキー、`gone` にはなくなったキーがあり、`asBefore` が省いた数を言います。長い値が前と違えば、`notShown` に種類だけが載ります。すべてを見るには `state_describe` を使ってください。
 

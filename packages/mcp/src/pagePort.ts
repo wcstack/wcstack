@@ -4,7 +4,7 @@
  * report of what happened on the page since the last answer, made in the same turn.
  */
 import type { ConsoleMessage } from "./consoleTap.js";
-import { createPageHost, type OpenedPage, type PageHost, type PageHostOptions, type Position, type Returned, type StateChange, type StateKey, type CallResult, type FireResult, type Whereabouts } from "./host.js";
+import { createPageHost, type OpenedPage, type PageHost, type PageHostOptions, type Position, type Returned, type StateChange, type StateKey, type CallResult, type FireResult, type Waited, type Whereabouts } from "./host.js";
 import { textOf, toJsonable } from "./json.js";
 import type { PageRequest, Received } from "./network.js";
 import type { Contents, DialogAnswer, StoredChange } from "./window.js";
@@ -21,6 +21,7 @@ export interface PageCalls {
   go: [args: Parameters<PageHost["go"]>, value: Position];
   respond: [args: Parameters<PageHost["respond"]>, value: void];
   send: [args: Parameters<PageHost["send"]>, value: void];
+  pass: [args: Parameters<PageHost["pass"]>, value: Waited];
   /** Nothing but the report. */
   wait: [args: [], value: void];
   /** All that the site has stored. */
@@ -44,6 +45,8 @@ export interface Report extends Whereabouts {
   readonly history?: readonly string[];
   /** The cookies, when they changed. */
   readonly cookies?: readonly string[];
+  /** How far the page's clock is ahead of the real one, when it is. */
+  readonly ahead?: number;
 }
 
 export interface Question {
@@ -92,6 +95,7 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
       returned: part(() => host.takeReturned(), []),
       stored: part(() => host.takeStored(), []),
       ...(cookies === undefined ? {} : { cookies }),
+      ...(host.ahead === 0 ? {} : { ahead: host.ahead }),
       ...part(() => host.takeWhereabouts(), {}),
       ...(history.length === 0 ? {} : { history }),
       ...(received.length === 0 ? {} : { received }),

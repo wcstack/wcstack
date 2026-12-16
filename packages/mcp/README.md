@@ -67,6 +67,7 @@ It needs Node 20 or later, and speaks MCP over stdio under both protocol revisio
 |---|---|---|
 | `page_open` | `file`, `url?`, `fresh?`, `stored?` | Opens an HTML file in place of the page open, at an address (below). `{ page, location, state, undefinedElements, scriptsNotRun, missingScripts }` — the state as `state_describe` gives it (`null` for a page without a `<wcs-state>`, or while its state waits for the answer to a request), the custom elements nothing defines here, the scripts of the page that did not run, each with why, and the packages whose elements run here though no script of the page loads them |
 | `page_go` | `steps` | Presses Back (`-1`) or Forward (`1`), within the page. `{ location, back, forward }` — the address it is at then, and how many entries are left either way |
+| `page_wait` | `ms`, `through?` | Lets that much of the page's time pass at once (below). `{ passed, now }`, with `stopped` and `left` when something stopped it before |
 | `state_describe` | — | `{ page, state }` — the state by its top-level keys. `data` (lists too) and `getters`: each with the value it has now, when its JSON is 200 characters or fewer. `rowGetters`: the path getters, which have a value per row (`items.*.subtotal`). `settable`: the getters with a setter. `methods`: as their heads are written (`add(name, price = 0)`). `notShown`: what a value is that is longer, or `undefined` (`"array(12)"`, `"getter, undefined"`). `errors`: what a getter threw. A part that would be empty is left out |
 | `state_read` | `path`, `indexes?` | `{ value }`; a value that is not there is `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | Assigns as the page's code would, waits for the page to follow, and answers `{ value }` read back |
@@ -132,7 +133,7 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 - A request the page gives up — a newer search took its place, its element went — is listed once more, with `"aborted": true`. Answering the requests in another order than they came is how to try a late answer.
 - A `GET` for a file under `--root` is answered with the file, as a static server would: `<wcs-state src="./state.json">`, `fetch("./items.json")`.
 - A request that waits blocks no tool. A page whose `$connectedCallback` awaits a request is open, with its bindings up; a `state_call` whose method awaits one answers `{ "pending": true }`. Both go on once the request is answered. A method that waits for something else — a click on the page's own "Yes" — is answered the same way after 3 s at most. What such a method returns later is in a later answer: `"returned": [ { "method": "save", "result": "ok" } ]`.
-- A debounce or a timer takes its time here too. What it does after an answer — the request a search sends once the typing stops — is in the next one.
+- A debounce or a timer takes its time here too. What it does after an answer — the request a search sends once the typing stops — is in the next one, or in that of a `page_wait` (below).
 
 A connection that stays open waits in `requests` too, marked `opens`: a `<wcs-sse>` or an `EventSource`, a `<wcs-ws>` or a `WebSocket`. `network_respond` opens it, or refuses it with a `status` or `fail`. Then `network_send` sends over it, as often as the server would:
 
@@ -153,6 +154,25 @@ agent → network_send    { "id": 1, "fail": true }                             
 - `data` is sent as it is when it is a string, else as JSON. An `EventSource` also takes `event` (its name), `lastEventId` and `retry`.
 - What the page sends over a `WebSocket` is in the answer's `received`: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`, and `{ "id": 4, "closed": 1000 }` when it closes it.
 - `close` ends the connection as the server does — `true`, or a `WebSocket`'s close code with a `reason` — and `fail` as a lost one. The page connects again as it would in a browser: an `EventSource` after 3 s (or `retry`), with the last event's id in its `last-event-id` header, a `<wcs-ws auto-reconnect>` after its `reconnect-interval`. That is a new request with a new id, in an answer after that.
+
+### Time can be let pass
+
+The page's clock goes as the real one does, and `page_wait` puts it forward: the timers that come due run in order, each with `Date` at its time. A debounce, a poll, a connection that is tried again, a token that expires, midnight — none has to be waited for:
+
+```
+agent → dom_fire  { "selector": "input[type=search]", "type": "input", "value": "desk" }
+      ← { "defaultPrevented": false, "changed": { "written": { "query": "desk" }, … }, "requests": [], … }
+
+agent → page_wait { "ms": 5000 }                                                          // the debounce is 300 ms
+      ← { "passed": 298, "left": 4702, "stopped": "request", "now": "2026-12-17T21:04:05.123+09:00",
+          …, "requests": [ { "id": 2, "method": "GET", "url": "/api/search?q=desk" } ], … }
+```
+
+- It stops where the page requests something, so that the answer can come in time, and says how much is `left`: answer, and call it again for that. A request an answer has listed before does not stop it again. `through: true` goes on through new ones too, as while the server is slow to answer.
+- It also stops where the page asks for another page (`"leaves"`), and after about 3 s of real time when there is too much to run (`"limit"`).
+- A page opened after that goes on from the same time, as on a reload; `now` in the answer of `page_open` says which. `fresh: true` starts at the real time again.
+- `setTimeout`, `setInterval`, `Date` and `performance.now()` go by this clock, and so does an `EventSource` that waits to connect again. `requestAnimationFrame`, `AbortSignal.timeout()` and `Intl` without a date do not.
+- All the timers on the way run, as on a page left open. A laptop that slept is another thing — there each timer that came due runs once on waking — and is not to be had here.
 
 ### The page has an address
 
@@ -176,7 +196,7 @@ agent → page_go   { "steps": -1 }
 - An answer has `history` when the page did something to its history, in the order it did: `push /items/2` is a new entry, `replace /login` another address for the one there was, `back /items` and `forward /items` lead to one there is. So a delete that pushes the list, and leaves the deleted page one step back, shows as `["push /items"]` where `["replace /items"]` was meant. Of several replacements in a row only the last is listed, and one that keeps the address is not. The last 20 are listed.
 - `localStorage`, `sessionStorage` and the cookies keep what was stored from one `page_open` to the next, as on a reload. `fresh: true` empties them first. `stored` puts values in `localStorage` beside what is there: `{ "shop.session": { "token": "t" } }` opens the page as a member who logged in before. (A string is stored as it is, anything else as JSON.)
 - A `<wcs-link>` is hidden and draws an `<a>` after itself: click that one (`a[href='/items/2']`). A click on the `<wcs-link>` is refused, with the `<a>` in the message.
-- `confirm()`, `prompt()` and `alert()` are answered at once — OK, unless the call that brings them up (`dom_fire`, `state_call`, `state_write`, `network_respond`, `page_go`) says `dialog: "dismiss"` — and listed in `console`: `confirm("Discard your changes?") → Cancel`.
+- `confirm()`, `prompt()` and `alert()` are answered at once — OK, unless the call that brings them up (`dom_fire`, `state_call`, `state_write`, `network_respond`, `page_go`, `page_wait`) says `dialog: "dismiss"` — and listed in `console`: `confirm("Discard your changes?") → Cancel`.
 - The page's `<title>` is there too: `dom_snapshot { "selector": "title" }`.
 - A file opened again is told of by what differs: its `state` has the keys that are not as your last `page_open` or `state_describe` of it gave them, `gone` the ones it has no more, and `asBefore` says how many are left out. A long value that is another than it was is under `notShown`, by its type. `state_describe` gives them all.
 

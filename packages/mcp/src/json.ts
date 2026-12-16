@@ -4,6 +4,8 @@
  * is named, so what the agent reads says what was there.
  */
 
+import { inspect } from "node:util";
+
 /** How deep a value is followed before `"[depth]"` stands in for the rest. */
 const MAX_DEPTH = 32;
 
@@ -14,6 +16,15 @@ export function textOf(thrown: unknown): string {
     return typeof thrown === "object" && thrown !== null ? JSON.stringify(toJsonable(thrown)) : String(thrown);
   } catch {
     return "something that cannot be shown";
+  }
+}
+
+/** The same of what was thrown where no call hears of it: an `Error` with where it came from, anything else as Node prints it. */
+export function thrownText(thrown: unknown): string {
+  try {
+    return thrown instanceof Error ? String(thrown.stack ?? thrown.message) : inspect(thrown);
+  } catch {
+    return textOf(thrown);
   }
 }
 

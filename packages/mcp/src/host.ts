@@ -25,9 +25,10 @@ import { resolve } from "node:path";
 import { waitForReady } from "@wcstack/server";
 import { fire as dispatch, installDom, mount, type StateHandle } from "@wcstack/testing";
 import { giveObjectUrls } from "./blobs.js";
+import { installClock, type PageClock } from "./clock.js";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
 import { formValueOf, internalValidity } from "./internals.js";
-import { isList, placeOf, textOf, toJsonable, typeOf } from "./json.js";
+import { isList, placeOf, textOf, thrownText, toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type Received, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
@@ -90,6 +91,8 @@ export interface OpenedPage {
    * on another site, or it imports what is not to be had here (a package, a file that needs a build).
    */
   readonly scriptsNotRun: readonly string[];
+  /** The page's time (as `Waited.now`), when its clock is ahead of the real one. */
+  readonly now?: string;
 }
 
 /** How a page is opened. */
@@ -104,6 +107,23 @@ export interface Visited {
   readonly stored?: Contents;
   /** The last request of the pages before: the page's count on from it. */
   readonly lastRequest?: number;
+  /** How far the clock of the pages before was ahead of the real one, in ms: time does not go back. */
+  readonly ahead?: number;
+}
+
+/** What came of letting time pass. */
+export interface Waited {
+  /** How much passed, in ms. */
+  readonly passed: number;
+  /** How much of what was asked did not, when something stopped it. */
+  readonly left?: number;
+  /**
+   * What stopped it: the page asked for something (`"request"`), for another page (`"leaves"`), or there was
+   * too much to run (`"limit"`).
+   */
+  readonly stopped?: string;
+  /** The page's time then, where the server runs: `"2026-12-17T21:04:05.123+09:00"`. */
+  readonly now: string;
 }
 
 /** Where the page is, or asked to go. */
@@ -291,6 +311,13 @@ export interface PageHost {
   /** What the page sent over its connections since the last call, and which it closed. */
   takeReceived(): Received[];
   /**
+   * Lets `ms` of the page's time pass at once: its timers run in order, each at its time. Stops when the page
+   * asks for something new, so that it can be answered in time — unless `through` — or for another page.
+   */
+  pass(ms: number, through?: boolean): Promise<Waited>;
+  /** How far the page's clock is ahead of the real one, in ms. */
+  readonly ahead: number;
+  /**
    * What the page printed since the last call. (Not @wcstack/state's word, 5 s after a page opened,
    * that an element is undefined: `open()` said which are, and the advice to load a script is no help here.)
    */
@@ -309,6 +336,18 @@ export interface PageHost {
   onChange(listener: () => void): () => void;
   /** Takes the page out, puts the console and the globals back. The host is then finished. */
   close(): Promise<void>;
+}
+
+/** The longest time that is let pass at once: a year. */
+const LONGEST_PASS_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** A time as the page's user reads it, and a program too: `2026-12-17T21:04:05.123+09:00`. */
+function localTime(ms: number): string {
+  const date = new Date(ms);
+  const two = (n: number): string => String(n).padStart(2, "0");
+  const off = -date.getTimezoneOffset();
+  const there = new Date(ms + off * 60_000).toISOString().slice(0, -1);
+  return `${there}${off < 0 ? "-" : "+"}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;
 }
 
 const HOST_OPTIONS: OptionSpec = {
@@ -842,12 +881,17 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     for (const one of name === "wcstack" ? BUNDLE : [name]) bootstraps.get(one)?.();
   };
   let restoreDom: () => Promise<void>;
+  let clock!: PageClock;
   let network: Network;
   let browser: PageWindow;
   let scripts: PageScripts;
   let takeObjectUrls = (): void => undefined;
   try {
     restoreDom = await installDom({ url: `${ORIGIN}/` });
+    clock = installClock(window, (error) => {
+      browser.thrown(error);
+      tap.push("error", `Uncaught exception in the page: ${thrownText(error)}`);
+    });
     browser = equipWindow({
       onDialog: (said) => tap.push("info", said),
       onError: (error) => tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`),
@@ -856,6 +900,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     network = holdRequests({
       origin: ORIGIN,
       fileOf,
+      clock,
       onThrown(error) {
         browser.thrown(error);
         tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`);
@@ -1077,7 +1122,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return page;
     },
 
-    open(file, { url, stored = { local: {}, session: {}, cookies: [] }, lastRequest = 0 } = {}) {
+    open(file, { url, stored = { local: {}, session: {}, cookies: [] }, lastRequest = 0, ahead = 0 } = {}) {
       return inTurn(async () => {
         if (closed) throw new Error("The page host is closed.");
         if (used) throw new Error("This page host has opened its page: another page takes another host.");
@@ -1085,6 +1130,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         const { head, page: name } = visit;
         used = true;
         served = visit.served;
+        clock.ahead = ahead;
         browser.openAt(visit.address, stored);
         network.countFrom(lastRequest);
         modules.use({ file: resolve(site.root, name), get base() { return document.baseURI; } });
@@ -1117,6 +1163,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           undefinedElements: unknownTags,
           scriptsNotRun,
           missingScripts: scriptsNotRun.length === 0 ? missing : notLoaded(visit.text, missing),
+          ...(clock.ahead === 0 ? {} : { now: localTime(clock.now()) }),
         };
       });
     },
@@ -1320,6 +1367,21 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
 
     takeReceived: () => network.received(),
 
+    pass(ms, through = false) {
+      return inTurn(async () => {
+        checkOpen();
+        if (!Number.isInteger(ms) || ms < 1 || ms > LONGEST_PASS_MS) throw new Error(`"ms" must be a whole number of ms, from 1 to ${LONGEST_PASS_MS} (a year); got ${JSON.stringify(ms)}.`);
+        const stop = (): string | null => (browser.isLeaving() ? "leaves" : !through && network.isAsking() ? "request" : null);
+        const { passed, stopped } = await clock.pass(ms, { stop, limit: Math.min(timeout, CALL_MS) });
+        await calm();
+        return { passed, ...(stopped === undefined ? {} : { left: Math.max(0, ms - passed), stopped }), now: localTime(clock.now()) };
+      });
+    },
+
+    get ahead() {
+      return clock.ahead;
+    },
+
     takeReturned() {
       const out = returned;
       returned = [];
@@ -1378,6 +1440,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       takeObjectUrls();
       network.restore();
       browser.restore();
+      clock.restore();
       try {
         await restoreDom();
       } finally {
