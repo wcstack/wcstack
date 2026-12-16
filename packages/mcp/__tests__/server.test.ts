@@ -451,14 +451,14 @@ describe("ページのアドレスとダイアログ", () => {
     expect((await call("page_open", { file: "route.html" })).payload.location).toBe("/app/");
     expect((await call("page_open", { file: "route.html", url: "/app/one", fresh: true })).payload.location).toBe("/app/one");
     expect((await call("state_read", { path: "n" })).payload).toEqual({ value: 1 });
-    expect((await call("dom_fire", { selector: "#go", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "/app/two" });
+    expect((await call("dom_fire", { selector: "#go", type: "click" })).payload).toEqual({ defaultPrevented: false, location: "/app/two", history: ["push /app/two"] });
     expect((await call("state_read", { path: "n" })).payload).toEqual({ value: 1 });
     const bad = await call("page_open", { file: "route.html", url: "https://example.com/" });
     expect(bad.payload.error).toMatch(/"url" must be an address of the page's own site/);
   });
 
   it("page_go で戻り、戻る先がなければ error", async () => {
-    expect((await call("page_go", { steps: -1 })).payload).toEqual({ location: "/app/one", back: 0, forward: 1 });
+    expect((await call("page_go", { steps: -1 })).payload).toEqual({ location: "/app/one", back: 0, forward: 1, history: ["back /app/one"] });
     const { payload, isError } = await call("page_go", { steps: -1 });
     expect(isError).toBe(true);
     expect(payload.error).toContain("0 back and 1 forward");
@@ -470,6 +470,20 @@ describe("ページのアドレスとダイアログ", () => {
     expect(changed).toEqual({});
     expect(printed).toEqual([{ level: "info", text: `confirm("Drop it?") → Cancel` }]);
     expect((await call("dom_fire", { selector: "#drop", type: "click" })).changed).toEqual({ written: { n: 0 } });
+  });
+
+  it("history は、したことを順に言う。多すぎるときは最後のものと、省いた数", async () => {
+    writeFileSync(join(site.root, "moves.html"), `<html><head><base href="/app/"><script>history.replaceState(null, "", "/app/start");</script></head><body><wcs-state><script type="module">export default {
+      one() { history.pushState(null, "", "/app/a?x=1#y"); history.replaceState(null, "", "/app/b"); history.replaceState({ n: 1 }, "", "/app/c"); history.replaceState({ n: 2 }, "", "/app/c"); history.pushState(null, "", "/app/c"); },
+      many() { for (let i = 0; i < 25; i++) history.pushState(null, "", "/app/" + i); }, away() { history.go(-2); } };</script></wcs-state></body></html>`);
+    expect((await call("page_open", { file: "moves.html", fresh: true })).payload).toMatchObject({ location: "/app/start", history: ["replace /app/start"] });
+    // 続けて置き換えたものは最後だけ、アドレスの変わらない置き換えは出ない。同じアドレスでも、足せば出る
+    expect((await call("state_call", { method: "one" })).payload.history).toEqual(["push /app/a?x=1#y", "replace /app/c", "push /app/c"]);
+    expect((await call("state_call", { method: "away" })).payload).toMatchObject({ location: "/app/start", history: ["back /app/start"] });
+    expect((await call("state_read", { path: "one" })).payload).not.toHaveProperty("history");
+    const { history } = (await call("state_call", { method: "many" })).payload as { history: string[] };
+    expect(history).toHaveLength(21);
+    expect([history[0], history[1], history.at(-1)]).toEqual(["… 5 more before", "push /app/5", "push /app/24"]);
   });
 
   it("読み込みながら別のアドレスを求めたページの答えは、leaves とその意味で始まる", async () => {

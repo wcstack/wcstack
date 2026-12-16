@@ -267,6 +267,12 @@ export interface PageHost {
   contents(): Contents;
   /** Where the page went since the last call (or since it was opened). Empty when it stayed. */
   takeWhereabouts(): Whereabouts;
+  /**
+   * What the page did to its history since the last call (as it was opened, too), in the order it did: a new
+   * entry (`"push /items/2"`), another address for the one there was (`"replace /login"`), or the one gone
+   * back or forward to (`"back /items"`).
+   */
+  takeMoves(): string[];
   /** The state's data and getters by top-level key (no methods, no path getters). */
   tree(): Record<string, unknown>;
   /**
@@ -1239,6 +1245,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       toldLocation = location;
       return { ...(moved ? { location } : {}), ...(leaves === null ? {} : { leaves }) };
     },
+
+    takeMoves: () => browser.takeMoves(),
 
     tree() {
       const handle = state();

@@ -356,7 +356,7 @@ describe("報告", () => {
     await pages.open("leaving.html", { fresh: true, stored: { session: "s" } });
     await pages.ask("call", "later");
     await delay(60);
-    pages.keep({ changes: [], requests: [], console: [{ level: "log", text: "the page before" }], returned: [], stored: [], leaves: "/login" });
+    pages.keep({ changes: [], requests: [], console: [{ level: "log", text: "the page before" }], returned: [], stored: [], leaves: "/login", history: ["push /before"] });
     pages.say("warn", "from the server");
     write("next.html", `has: "", $connectedCallback() { this.has = String(localStorage.getItem("session")); }`);
     const { value, report } = await pages.open("next.html");
@@ -368,8 +368,9 @@ describe("報告", () => {
     write("moves.html", `$connectedCallback() { location.href = "/login"; const c = new AbortController(); fetch("/api/a", { signal: c.signal }).catch(() => {}); c.abort(); fetch("/api/b"); }`);
     const { report } = await pages.open("moves.html");
     expect(report.leaves).toBe("/login");
-    pages.keep(report);
+    pages.keep({ ...report, history: ["push /a"] });
     const { report: next } = await pages.ask("describe");
+    expect(next.history).toEqual(["push /a"]);
     expect(next.leaves).toBe("/login");
     expect(next.requests.map(({ url, aborted }) => [url, aborted ?? false])).toEqual([["/api/b", false], ["/api/a", true]]);
   });

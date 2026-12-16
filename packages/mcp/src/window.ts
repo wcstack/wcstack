@@ -14,7 +14,7 @@ import { constants, createContext, runInContext, runInThisContext, type Context 
 import { joinGlobals } from "./globals.js";
 import { textOf } from "./json.js";
 import { attachInternals, checkInternals, resetInternals } from "./internals.js";
-import { installNavigation } from "./navigation.js";
+import { installNavigation, type Move } from "./navigation.js";
 import { symbolIn } from "./tree.js";
 import { upgradeAsBrowsersDo } from "./upgrade.js";
 
@@ -53,6 +53,8 @@ export interface PageWindow {
    * path, query and fragment of one of the same site, else the whole URL.
    */
   takeLeave(): string | null;
+  /** What the page did to its history since the last call (or since `openAt()`), in the order it did: `"push /items/2"`. */
+  takeMoves(): string[];
   /** Back (below 0) or forward in the page's own history, as a user goes. Rejects when it has no such entry. */
   go(steps: number): Promise<void>;
   /** Waits for the page to be where it asked to go; `false` when it asked for nothing. */
@@ -214,7 +216,14 @@ export function equipWindow({ onDialog, onError, onScript }: PageWindowOptions):
   let writer: ((markup: string) => void) | null = null;
   /** The page is loaded: until then `location` adds no entry to the history. */
   let loaded = true;
+  let moves: { readonly how: Move; readonly to: string }[] = [];
   const navigation = installNavigation(win, {
+    onMove(how, url) {
+      const { pathname, search, hash } = new URL(url);
+      // (of several addresses given to one entry, one after another, the last is the one a user comes back to)
+      if (how === "replace" && moves.at(-1)?.how === "replace") moves.pop();
+      moves.push({ how, to: `${pathname}${search}${hash}` });
+    },
     onLeave: (url) => {
       // (one or the other: a browser that leaves sends no form any more)
       planned = null;
@@ -576,6 +585,11 @@ export function equipWindow({ onDialog, onError, onScript }: PageWindowOptions):
       const asked = new URL(leave);
       leave = null;
       return asked.origin === location.origin ? `${asked.pathname}${asked.search}${asked.hash}` : asked.href;
+    },
+    takeMoves() {
+      const taken = moves.map(({ how, to }) => `${how} ${to}`);
+      moves = [];
+      return taken;
     },
     async go(steps) {
       if (Number.isInteger(steps) && await navigation.go(steps)) return;

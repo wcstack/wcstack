@@ -55,6 +55,29 @@ const open = (init: Visited = {}) => {
 const heading = (): string => host.snapshot("wcs-outlet h1");
 
 describe("<wcs-router>", () => {
+  it.skipIf(!canHookModules)("履歴に足したのか、置き換えたのかが分かる(Chromium 149 の navigation.entries() と同じ)", async () => {
+    writeFileSync(join(site.root, "guard.js"), "export const allowed = () => false;");
+    await open({ url: "/account" });
+    // ガードが送った先は、いまの項目を置き換える
+    expect(host.takeMoves()).toEqual(["replace /"]);
+    const after = async (selector: string): Promise<string[]> => {
+      await host.fire(selector, "click");
+      return host.takeMoves();
+    };
+    expect(await after("#plain")).toEqual(["push /items/3"]);
+    expect(await after("#open")).toEqual(["push /items/7"]);
+    expect(await after("#search button")).toEqual(["push /?q=tea"]);
+    expect(await after("#plain")).toEqual(["push /items/3"]);
+    // いまいるアドレスへのリンクは、何も足さない
+    expect(await after("#plain")).toEqual([]);
+    expect(await host.go(-1)).toEqual({ location: "/?q=tea", back: 3, forward: 1 });
+    expect(host.takeMoves()).toEqual(["back /?q=tea"]);
+    await host.go(1);
+    expect(host.takeMoves()).toEqual(["forward /items/3"]);
+    host.takeRequests();
+    host.takeConsole();
+  });
+
   it("<base href> で開き、最初のルートを描く", async () => {
     const opened = await open();
     expect(opened.location).toBe("/");

@@ -139,17 +139,20 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 
 ```
 agent → page_open { "file": "index.html", "url": "/account", "fresh": true }          // 初めての訪問で、会員のページへ
-      ← { "page": "index.html", "location": "/login?next=%2Faccount", … }            // ルートのガードが送った先
+      ← { "page": "index.html", "location": "/login?next=%2Faccount", …,              // ルートのガードが送った先
+          "history": ["replace /login?next=%2Faccount"] }
 
 agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
-      ← { "defaultPrevented": false, "changed": { "written": { "routeName": "home", … }, … }, …, "location": "/" }
+      ← { "defaultPrevented": false, "changed": { "written": { "routeName": "home", … }, … }, …, "location": "/",
+          "history": ["push /"] }
 
 agent → page_go   { "steps": -1 }
-      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, … }
+      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, …, "history": ["back /login?next=%2Faccount"] }
 ```
 
 - `url` を省略すると、`<base href>` のあるページはそこで、ないページは `--root` からのファイルのパスで開きます（`shop/index.html` なら `/shop/`）。`<base href>` はページ自身のディレクトリともみなします。`/` で配信する前提で書かれたアプリが `shop/` にあれば、その `/state.js` は `shop/` の中から見つかります。そこにないファイルは `--root` の下を探します。
 - アドレスが前と変わったとき、答えに `location` が付きます。ルーターがリンクやフォームを引き受けた、ページのコードが動かした、フラグメントへ移った、などです。何かが別のページを求め、だれも引き受けなかったとき — リンク、どのハンドラもキャンセルしなかったフォーム、`location.href = …` — は `leaves` が付きます。`#prevent` を忘れた、`action` のないフォームのように、自分自身をもう一度求めたときも同じです。ブラウザならそれを読み込みますが、ここではページもアドレスもそのままで、別のページは `page_open` で開きます。
+- ページが履歴に何かしたとき、答えに `history` が付き、したことを順に並べます。`push /items/2` は新しい項目、`replace /login` はいまの項目のアドレスの置き換え、`back /items` と `forward /items` は、すでにある項目への移動です。削除の後で一覧を足してしまい、消したページが 1 つ前に残る誤りは、`["replace /items"]` のはずが `["push /items"]` になって現れます。続けて何度も置き換えたときは最後のものだけを載せ、アドレスの変わらない置き換えは載せません。載るのは最後の 20 件です。
 - `localStorage`、`sessionStorage`、cookie の中身は、再読み込みと同じく、次の `page_open` にも残ります。`fresh: true` は先に空にします。`stored` は、いまある中身に加えて `localStorage` に値を入れます。`{ "shop.session": { "token": "t" } }` なら、前にログインした会員としてページを開きます（文字列はそのまま、それ以外は JSON で保存します）。
 - `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
 - `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
@@ -170,7 +173,7 @@ agent → page_go   { "steps": -1 }
   ```
 - `requests` は、答えを待っているページのリクエストを古い順に並べ、続けて、前の答えの後にページが取りやめたものを並べます。各要素は `{ id, method, url }` で、あれば `headers`、`body`（最初の 2,000 文字）、`aborted` も付きます。どの答えにもあり、待っているものがなければ `[]` です。載るのは 50 件までで、残りの数は `requestsMore` が伝えます。
 - `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
-- `location` と `leaves` は、ページが移った先、求めた先です（上記）。そのときだけ付きます。
+- `location`、`history`、`leaves` は、ページが移った先、移り方、求めた先です（上記）。そのときだけ付きます。
 - `stored` は、前の答えの後に `localStorage`（`"session": true` の付いたものは `sessionStorage`）で変わったものの一覧です。各キーに、いまの `value`、200 文字を超えるなら代わりに `length`、ページが消したなら `"removed": true` が付きます。そのときだけ付き、載るのは 50 件までで、残りの数は `storedMore` が伝えます（cookie も残りますが、ここには載りません）。保存済みのログインを開始時に消してしまうページなら、ここに出ます: `"stored": [ { "key": "shop.session", "removed": true } ]`。
 - `returned` は、`state_call` が `pending` と答えたメソッドのうち、前の答えの後に終わったものの一覧です。各要素は `{ method, result }` で、結果が 200 文字を超えるときは代わりに `type`、例外を投げたときは `error` が付きます。そのときだけ付きます。
 - ツールが返す中身が 100,000 文字を超えるときは、もっと絞るよう伝えるメッセージで断ります — より深いパスか、セレクタを指定してください。`requests` と `console` にはそれぞれ別に 30,000 文字までの場所があり、載らなかった数を伝えます。
@@ -219,7 +222,7 @@ serveStdio(() => createMcpServer(pages));                   // すべての接�
 
 | エクスポート | 説明 |
 |---|---|
-| `createPages(options?)` | MCP なしのページ: `open(file, init?)` と、`describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait`（報告だけ） / `contents`（保存されているものすべて） / `tree` のための `ask(call, …args)`。どれも `value` か `error` と、（`tree` 以外は）前の答えの後にページで起きたことの `report`（`changes`、`requests`、`console`、`returned`、`stored`、`location`、`leaves`）で解決します。ほかに `onChange`、`close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
+| `createPages(options?)` | MCP なしのページ: `open(file, init?)` と、`describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait`（報告だけ） / `contents`（保存されているものすべて） / `tree` のための `ask(call, …args)`。どれも `value` か `error` と、（`tree` 以外は）前の答えの後にページで起きたことの `report`（`changes`、`requests`、`console`、`returned`、`stored`、`location`、`history`、`leaves`）で解決します。ほかに `onChange`、`close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
 | `createMcpServer(pages)` | 上のツールとリソースを持つ `McpServer`（`@modelcontextprotocol/server`） |
 | `run(argv, io)` | `wcs-mcp` が実行するもの。`{ pages, close() }` で解決するか、実行するものがないとき（`--help`、引数の間違い）は終了コードで解決します |
 
