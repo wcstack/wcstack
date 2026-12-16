@@ -147,6 +147,18 @@ describe("<wcs-sse> と <wcs-ws>", () => {
     await refused(e.id, { data: 1, event: "a\nb" }).toThrow(/one line/);
     await refused(e.id, {}).toThrow(/Nothing to send/);
     await refused(e.id, { close: true, fail: true }).toThrow(/give one of them/);
+    // 断る答えには、本文があってもよい。ページには見えない
+    new Function('window.late = new WebSocket("/late")')();
+    const late = await waiting();
+    await expect(host.respond(late, { fail: true, body: {} })).rejects.toThrow(/has no body/);
+    await host.respond(late, { status: 401, body: { error: "expired" } });
+    expect((window as unknown as { late: WebSocket }).late.readyState).toBe(3);
+    // 断られた接続(200 でも、種類が text/event-stream でないもの)は、開いていない
+    new Function('window.html = new EventSource("/html")')();
+    const html = await waiting();
+    await host.respond(html, { headers: { "content-type": "text/html" } });
+    expect((window as unknown as { html: EventSource }).html.readyState).toBe(2);
+    await refused(html, { data: 1 }).toThrow(/No connection \d+ is open/);
     await refused(9999, { data: 1 }).toThrow(new RegExp(`Open: ${e.id} \\(EventSource http://localhost/e\\), ${w.id} \\(WebSocket ws://localhost/w\\)`));
     // 待つ接続があっても、メソッドの答えは待たされない
     expect(texts()).toEqual([]);

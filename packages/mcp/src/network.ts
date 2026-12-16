@@ -232,7 +232,8 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
       const connection = asked.get(id);
       if (connection !== undefined) {
         const { shown: { opens }, stream } = connection;
-        if (body !== undefined) throw new Error(`Request ${id} opens a connection (${opens}), and has no body: leave "body" out, and send over it with network_send.`);
+        // (the body of a refusal is the server's to send, and not the page's to read)
+        if (body !== undefined && (fail || status === 200 || status === 101)) throw new Error(`Request ${id} opens a connection (${opens}), and has no body: leave "body" out, and send over it with network_send.`);
         if (!fail && (!Number.isInteger(status) || status < 100 || status > 599)) throw new Error(`"status" must be an HTTP status; got ${JSON.stringify(status)}.`);
         const sent = new Headers(headers);
         asked.delete(id);
@@ -241,8 +242,8 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
           return;
         }
         // (in the list before the page hears of it: its "open" listener may send)
-        if (status === 200 || (status === 101 && opens === "WebSocket")) open.set(id, stream);
-        stream.answer(status, sent);
+        open.set(id, stream);
+        if (!stream.answer(status, sent)) open.delete(id);
         return;
       }
       const request = held.get(id);

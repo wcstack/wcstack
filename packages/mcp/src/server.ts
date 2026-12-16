@@ -351,7 +351,7 @@ export function createMcpServer(pages: Pages): McpServer {
       title: "Send over a connection of the page",
       description:
         'Sends a message over a connection that network_respond opened — an EventSource (wcs-sse) or a WebSocket (wcs-ws), by the "id" its request had — as the page\'s server would, and waits for the page to follow. Or ends it: "close" as the server does, "fail" as a lost connection. An EventSource connects again by itself after 3 s, and a wcs-ws with auto-reconnect when it was not closed with 1000: a new request, with a new id, is in a later answer.',
-      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer } & ServerMessage>({
+      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer; close?: boolean | number } & Omit<ServerMessage, "close">>({
         type: "object",
         properties: {
           id: { type: "integer", description: 'The connection\'s "id": its request\'s.' },
@@ -359,7 +359,7 @@ export function createMcpServer(pages: Pages): McpServer {
           event: { type: "string", description: 'EventSource only: the event\'s name (default "message").' },
           lastEventId: { type: "string", description: 'EventSource only: the message\'s id, which the page gives back as "last-event-id" when it connects again.' },
           retry: { type: "integer", minimum: 0, description: "EventSource only: how long the page waits before it connects again, in ms (default 3000)." },
-          close: { description: "Ends the connection, after the data: true, or a WebSocket's close code (true is 1000)." },
+          close: { type: ["boolean", "integer"], description: "Ends the connection, after the data: true, or a WebSocket's close code (true is 1000)." },
           reason: { type: "string", description: "WebSocket only: the reason beside the close code." },
           fail: { type: "boolean", description: "true: the connection is lost, as when the network goes." },
           dialog: DIALOG,
@@ -367,7 +367,10 @@ export function createMcpServer(pages: Pages): McpServer {
         required: ["id"],
       }),
     },
-    ({ id, dialog, ...message }) => answer(pages.ask({ call: "send", dialog }, id, message), () => ({ [message.close !== undefined || message.fail === true ? "ended" : "sent"]: id })),
+    ({ id, dialog, close, ...rest }) => {
+      const message: ServerMessage = { ...rest, ...(close === false || close === undefined ? {} : { close }) };
+      return answer(pages.ask({ call: "send", dialog }, id, message), () => ({ [message.close !== undefined || message.fail === true ? "ended" : "sent"]: id }));
+    },
   );
 
   mcp.registerResource(

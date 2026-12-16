@@ -31,8 +31,8 @@ export interface ServerMessage {
 export interface Stream {
   readonly kind: StreamKind;
   readonly url: string;
-  /** The server answers: the connection opens, or the page hears that it does not. */
-  answer(status: number, headers: Headers): void;
+  /** The server answers: the connection opens (true), or the page hears that it does not. */
+  answer(status: number, headers: Headers): boolean;
   send(message: { readonly data: string; readonly event?: string; readonly lastEventId?: string }): void;
   /** `EventSource`: how long the page waits before it connects again. */
   wait(ms: number): void;
@@ -186,11 +186,12 @@ export function streamClasses({ ask, onSent, onClosed, onThrown }: StreamHolder)
           if (status === 200 && (type === null || /^text\/event-stream\b/i.test(type))) {
             this.#state = 1;
             this.dispatchEvent(new Event("open"));
-            return;
+            return true;
           }
           // (for good: the page does not connect again)
           this.#end();
           this.dispatchEvent(new Event("error"));
+          return false;
         },
         send: ({ data, event = "", lastEventId }) => {
           if (lastEventId !== undefined) this.#lastEventId = lastEventId;
@@ -246,12 +247,13 @@ export function streamClasses({ ask, onSent, onClosed, onThrown }: StreamHolder)
         answer: (status, headers) => {
           if (status !== 101 && status !== 200) {
             this.#over(1006, "", false, true);
-            return;
+            return false;
           }
           // (a browser takes no connection whose server chose none of the protocols it named)
           this.#protocol = headers.get("sec-websocket-protocol") ?? names[0] ?? "";
           this.#state = 1;
           this.dispatchEvent(new Event("open"));
+          return true;
         },
         send: ({ data }) => { if (this.#state === 1) this.dispatchEvent(new MessageEvent("message", { data, origin: url.origin })); },
         wait: () => undefined,

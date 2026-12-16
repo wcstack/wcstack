@@ -454,6 +454,7 @@ describe("network_send と received", () => {
     expect((await call("network_send", { id: raw, data: "hi" })).payload).toEqual({ sent: raw, received: [{ id: raw, data: "hi!" }, { id: raw, data: [1, 2] }] });
     expect((await call("state_read", { path: "heard" })).payload).not.toHaveProperty("received");
     expect((await call("network_send", { id: raw, data: "bye" })).payload.received).toEqual([{ id: raw, data: "bye!" }, { id: raw, data: [1, 2] }, { id: raw, closed: 3000 }]);
+    expect((await call("network_send", { id: id["/events"], data: 1, close: false, fail: false })).payload).toEqual({ sent: id["/events"] });
     const { isError, payload } = await call("network_send", { id: raw, data: "late" });
     expect(isError).toBe(true);
     expect(payload.error).toMatch(/^No connection \d+ is open\. Open: .*EventSource/);
