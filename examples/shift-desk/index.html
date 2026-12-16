@@ -167,7 +167,7 @@
             <wcs-ws auto-reconnect reconnect-interval="3000" max-reconnects="30" stale-after="45000"
               data-wcs="command.connect: $command.chatConnect; url: chatUrl; connected: chatConnected; eventToken.message: chatReceived; send: chatOutgoing; error: chatError"></wcs-ws>
             <wcs-throttle wait="2000" data-wcs="source: draft; value: draftThrottled"></wcs-throttle>
-            <!-- the reply draft of this ticket: localStorage, one key per ticket (see README, "Drafts") -->
+            <!-- the reply draft of this ticket: localStorage, one key per operator and ticket (see README, "Drafts") -->
             <wcs-storage data-wcs="storageKey: draftKey; value#init=element: draft"></wcs-storage>
             <wcs-debounce wait="4000" data-wcs="source: typingPulse; value: typingSettled"></wcs-debounce>
           </section>
