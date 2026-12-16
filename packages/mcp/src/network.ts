@@ -6,7 +6,7 @@
  *
  * A `GET` for a file under the host's root is answered with the file, as a static server would:
  * `<wcs-state src="./state.json">` is such a request, and the page is not open before it is answered.
- * Nothing goes to a real network.
+ * Nothing goes to a real network: a `WebSocket` finds no server, and closes as it does without a connection.
  */
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
@@ -101,6 +101,53 @@ function bodyText(body: unknown): string {
 
 const cut = (text: string): string => (text.length <= MAX_BODY_CHARS ? text : `${text.slice(0, MAX_BODY_CHARS)}… (+${text.length - MAX_BODY_CHARS} characters)`);
 
+/** A `WebSocket` that gets no connection. */
+function unconnected(onNote: (text: string) => void): unknown {
+  return class WebSocket extends EventTarget {
+    static readonly CONNECTING = 0;
+    static readonly OPEN = 1;
+    static readonly CLOSING = 2;
+    static readonly CLOSED = 3;
+    readonly CONNECTING = 0;
+    readonly OPEN = 1;
+    readonly CLOSING = 2;
+    readonly CLOSED = 3;
+    readonly url: string;
+    readonly protocol = "";
+    readonly extensions = "";
+    readonly bufferedAmount = 0;
+    readyState = 0;
+    binaryType = "blob";
+    onopen: ((event: Event) => void) | null = null;
+    onmessage: ((event: Event) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    onclose: ((event: Event) => void) | null = null;
+
+    constructor(to: string | URL) {
+      super();
+      const url = new URL(String(to), document.baseURI);
+      url.protocol = url.protocol.replace(/^http/, "ws");
+      if (!/^wss?:$/.test(url.protocol)) throw new DOMException(`Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${url.protocol.slice(0, -1)}' is not allowed.`, "SyntaxError");
+      this.url = url.href;
+      onNote(`new WebSocket(${JSON.stringify(this.url)}) → no connection: there is no network here`);
+      setTimeout(() => {
+        this.readyState = 3;
+        // (the window's `EventTarget` calls `onerror` and `onclose` too)
+        this.dispatchEvent(new Event("error"));
+        this.dispatchEvent(Object.assign(new Event("close"), { code: 1006, reason: "", wasClean: false }));
+      }, 0);
+    }
+
+    send(): void {
+      if (this.readyState === 0) throw new DOMException("Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.", "InvalidStateError");
+    }
+
+    close(): void {
+      if (this.readyState === 0) this.readyState = 2;
+    }
+  };
+}
+
 interface Held {
   readonly shown: PageRequest;
   readonly resolve: (response: Response) => void;
@@ -112,10 +159,12 @@ export interface NetworkOptions {
   readonly origin: string;
   /** The path under the host's root that a URL of the page's origin names, whether or not a file is there. */
   readonly fileOf: (url: URL) => string | null;
+  /** Hears of a connection that the page asked for and does not get. */
+  readonly onNote: (text: string) => void;
 }
 
 /** Holds what the page asks `fetch()` for, the window's and the global one. One at a time in a thread. */
-export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
+export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Network {
   const NativeRequest = globalThis.Request;
   const held = new Map<number, Held>();
   let givenUp: PageRequest[] = [];
@@ -130,6 +179,8 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
     const method = (init.method ?? request?.method ?? "GET").toUpperCase();
     const signal = init.signal ?? request?.signal;
     signal?.throwIfAborted();
+    // (the page's own: `URL.createObjectURL(blob)`, a `data:` URL)
+    if (url.protocol === "blob:" || url.protocol === "data:") return originals[0](url, init);
 
     // (looked up, and the id taken, in the same turn: requests made together keep their order)
     const file = method === "GET" && url.origin === origin ? fileOf(url) : null;
@@ -160,8 +211,10 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
     });
   };
 
-  const inWindow = window as unknown as { fetch: unknown };
+  const inWindow = window as unknown as { fetch: unknown; WebSocket: unknown };
   const originals = [globalThis.fetch, inWindow.fetch] as const;
+  const { WebSocket } = inWindow;
+  inWindow.WebSocket = unconnected(onNote);
   globalThis.fetch = hold as typeof fetch;
   inWindow.fetch = hold;
   // `new Request("/api/items")`: Node's takes whole URLs only
@@ -236,6 +289,7 @@ export function holdRequests({ origin, fileOf }: NetworkOptions): Network {
     restore() {
       [globalThis.fetch, inWindow.fetch] = originals as [typeof fetch, unknown];
       globalThis.Request = NativeRequest;
+      inWindow.WebSocket = WebSocket;
     },
   };
 }

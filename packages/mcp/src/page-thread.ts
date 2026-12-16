@@ -36,6 +36,7 @@ process.stderr.write = write;
 // Page code that fails outside a call — in a timer, in a promise nobody awaits — must not end the
 // page: in a browser it does not, and the agent reads of it with the next answer.
 let report = (text: string): void => { print(text); };
+let isTaken = (_reason: unknown, _promise: unknown): boolean => false;
 const shown = (thrown: unknown): string => {
   try {
     return thrown instanceof Error ? String(thrown.stack ?? thrown.message) : inspect(thrown);
@@ -43,7 +44,10 @@ const shown = (thrown: unknown): string => {
     return textOf(thrown);
   }
 };
-process.on("unhandledRejection", (reason) => report(`Unhandled rejection in the page: ${shown(reason)}`));
+process.on("unhandledRejection", (reason, promise) => {
+  // (a page may hear of it, and see to it)
+  if (!isTaken(reason, promise)) report(`Unhandled rejection in the page: ${shown(reason)}`);
+});
 process.on("uncaughtException", (thrown) => report(`Uncaught exception in the page: ${shown(thrown)}`));
 
 // What Node says of itself (a feature is experimental, …) is for who runs the server, not the page's.
@@ -53,6 +57,7 @@ process.on("warning", ({ name, message }) => { print(`(node) ${name}: ${message}
 try {
   const host = await servePage(port, workerData as PageHostOptions);
   report = (text) => host.report("error", text);
+  isTaken = (reason, promise) => host.rejected(reason, promise);
 } catch (error) {
   tell({ kind: "failed", why: shown(error) });
 }
