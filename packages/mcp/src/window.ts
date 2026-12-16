@@ -53,6 +53,8 @@ export interface PageWindow {
    * path, query and fragment of one of the same site, else the whole URL.
    */
   takeLeave(): string | null;
+  /** Whether `takeLeave()` has one to give. */
+  isLeaving(): boolean;
   /** What the page did to its history since the last call (or since `openAt()`), in the order it did: `"push /items/2"`. */
   takeMoves(): string[];
   /** Back (below 0) or forward in the page's own history, as a user goes. Rejects when it has no such entry. */
@@ -580,6 +582,7 @@ export function equipWindow({ onDialog, onError, onScript }: PageWindowOptions):
       return out;
     },
     address: () => `${location.pathname}${location.search}${location.hash}`,
+    isLeaving: () => leave !== null,
     takeLeave() {
       if (leave === null) return null;
       const asked = new URL(leave);

@@ -5,7 +5,8 @@
  *
  * What the page hears, and when, is what Chromium was recorded to do (__tests__/fixtures/streams).
  */
-import { clearTimeout, setImmediate, setTimeout } from "node:timers";
+import { setImmediate } from "node:timers";
+import type { PageClock } from "./clock.js";
 
 export type StreamKind = "EventSource" | "WebSocket";
 
@@ -46,6 +47,8 @@ export interface Stream {
 
 /** Who holds the connections (src/network.ts). */
 export interface StreamHolder {
+  /** The page's clock: an `EventSource` waits by it before it connects again. */
+  readonly clock: Pick<PageClock, "setTimeout" | "clearTimeout">;
   /** Takes a connection that the page asks for, and gives its number. */
   ask(stream: Stream, headers: Readonly<Record<string, string>>): number;
   /** The page sent something over one. */
@@ -132,7 +135,7 @@ const mayClose = (code: number): boolean => code === 1000 || (code >= 3000 && co
 const RETRY_MS = 3000;
 
 /** The two classes for a page's window. `drop()` ends what is left of them. */
-export function streamClasses({ ask, onSent, onClosed, onThrown }: StreamHolder): { readonly EventSource: unknown; readonly WebSocket: unknown } {
+export function streamClasses({ clock, ask, onSent, onClosed, onThrown }: StreamHolder): { readonly EventSource: unknown; readonly WebSocket: unknown } {
   class PageEventSource extends emitter(onThrown, ["open", "message", "error"]) {
     static readonly CONNECTING = 0;
     static readonly OPEN = 1;
@@ -146,7 +149,7 @@ export function streamClasses({ ask, onSent, onClosed, onThrown }: StreamHolder)
     #id = 0;
     #lastEventId = "";
     #retry = RETRY_MS;
-    #timer: NodeJS.Timeout | undefined;
+    #timer: number | undefined;
 
     constructor(url: string | URL, { withCredentials = false }: { withCredentials?: boolean } = {}) {
       super();
@@ -173,7 +176,7 @@ export function streamClasses({ ask, onSent, onClosed, onThrown }: StreamHolder)
 
     #end(): void {
       this.#state = 2;
-      clearTimeout(this.#timer);
+      clock.clearTimeout(this.#timer);
       this.#timer = undefined;
     }
 
@@ -206,7 +209,7 @@ export function streamClasses({ ask, onSent, onClosed, onThrown }: StreamHolder)
 
     #again(): void {
       this.#state = 0;
-      this.#timer = setTimeout(() => {
+      this.#timer = clock.setTimeout(() => {
         this.#timer = undefined;
         this.#connect();
       }, this.#retry);
