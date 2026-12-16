@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@wcstack/state": "5.0.0-rc.1",
+    "acorn": "^8.18.0",
     "happy-dom": "^21.0.4"
   },
   "devDependencies": {

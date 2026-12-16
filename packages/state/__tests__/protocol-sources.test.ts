@@ -93,6 +93,13 @@ describe("state が自前で持つプロトコルの定数は、正本と一致�
     expect(readFileSync(resolve(__dirname, "..", "src", "ssr", "ssr.ts"), "utf8")).toContain(`Symbol.for("${proto.SSR_SNAPSHOT_BUILDER_KEY.description}")`);
   });
 
+  it("SSR の状態のローダーと、モジュールの読み先: state が読む鍵は正本のもの", async () => {
+    const proto = await ssrSnapshot();
+    const source = (...path: string[]): string => readFileSync(resolve(__dirname, "..", "src", ...path), "utf8");
+    expect(source("ssr", "load.ts")).toContain(`Symbol.for("${proto.SSR_STATE_LOADER_KEY.description}")`);
+    expect(source("element.ts")).toContain(`Symbol.for("${proto.SSR_MODULE_RESOLVER_KEY.description}")`);
+  });
+
   describe("wc-bindable の宣言の読み方: 正本の読み手（readBindableDeclaration）と state の readBindable", () => {
     const getter = (e: Event): unknown => (e as CustomEvent).detail;
     const declare = (wcBindable: unknown) => class extends EventTarget {
