@@ -139,22 +139,25 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 
 ```
 agent → page_open { "file": "index.html", "url": "/account", "fresh": true }          // a first visit, to a page for members
-      ← { "page": "index.html", "location": "/login?next=%2Faccount", … }            // where the route's guard sent it
+      ← { "page": "index.html", "location": "/login?next=%2Faccount", …,              // where the route's guard sent it
+          "history": ["replace /login?next=%2Faccount"] }
 
 agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
-      ← { "defaultPrevented": false, "changed": { "written": { "routeName": "home", … }, … }, …, "location": "/" }
+      ← { "defaultPrevented": false, "changed": { "written": { "routeName": "home", … }, … }, …, "location": "/",
+          "history": ["push /"] }
 
 agent → page_go   { "steps": -1 }
-      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, … }
+      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, …, "history": ["back /login?next=%2Faccount"] }
 ```
 
 - Without `url`, a page with a `<base href>` is opened there, another at its file's path under `--root` — `shop/index.html` at `/shop/`. A `<base href>` is also taken for the page's own directory: the app in `shop/`, written to be served at `/`, finds its `/state.js` in `shop/`. A file that is not there is looked for under `--root`.
 - An answer has `location` when the address is not what it was: the router took a link or a form over, the page's code moved it, a fragment. It has `leaves` when something asked for another page, and nothing took it over — a link, a form no handler cancelled, `location.href = …` — or for itself again, as a form without an `action` does when its `#prevent` is missing. A browser would load it; here the page stays, at its address, and `page_open` opens one.
+- An answer has `history` when the page did something to its history, in the order it did: `push /items/2` is a new entry, `replace /login` another address for the one there was, `back /items` and `forward /items` lead to one there is. So a delete that pushes the list, and leaves the deleted page one step back, shows as `["push /items"]` where `["replace /items"]` was meant. Of several replacements in a row only the last is listed, and one that keeps the address is not. The last 20 are listed.
 - `localStorage`, `sessionStorage` and the cookies keep what was stored from one `page_open` to the next, as on a reload. `fresh: true` empties them first. `stored` puts values in `localStorage` beside what is there: `{ "shop.session": { "token": "t" } }` opens the page as a member who logged in before. (A string is stored as it is, anything else as JSON.)
 - A `<wcs-link>` is hidden and draws an `<a>` after itself: click that one (`a[href='/items/2']`). A click on the `<wcs-link>` is refused, with the `<a>` in the message.
 - `confirm()`, `prompt()` and `alert()` are answered at once — OK, unless the call that brings them up (`dom_fire`, `state_call`, `state_write`, `network_respond`, `page_go`) says `dialog: "dismiss"` — and listed in `console`: `confirm("Discard your changes?") → Cancel`.
 - The page's `<title>` is there too: `dom_snapshot { "selector": "title" }`.
-- A file opened again is told of by what differs: its `state` has the keys that are not as your last `page_open` or `state_describe` of it gave them, `gone` the ones it has no more, and `asBefore` says how many are left out. `state_describe` gives them all.
+- A file opened again is told of by what differs: its `state` has the keys that are not as your last `page_open` or `state_describe` of it gave them, `gone` the ones it has no more, and `asBefore` says how many are left out. A long value that is another than it was is under `notShown`, by its type. `state_describe` gives them all.
 
 One resource, `wcs-state://root`, is the open page and its state as JSON (`{ page, state }`). The server announces an update at every drain of the page and whenever another page is opened.
 
@@ -170,7 +173,7 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
   ```
 - `requests` lists the requests of the page that wait for an answer, oldest first, then those it gave up since the last answer — each `{ id, method, url }`, with `headers`, `body` (its first 2,000 characters) and `aborted` when there is something to say. Every answer has it, `[]` when nothing waits. 50 at most; `requestsMore` says how many were left out.
 - `console` lists what the page printed since the last answer, each `{ level, text }` (`count` when it was printed several times in a row). Every answer has it, `[]` when the page printed nothing. `@wcstack/state` reports wiring mistakes there, so read it after `page_open`. An error is shown by its message and an element by its start tag.
-- `location` and `leaves` say where the page went, or asked to go (above). An answer has them only then.
+- `location`, `history` and `leaves` say where the page went, how, and where it asked to go (above). An answer has them only then.
 - `stored` lists what changed in `localStorage` (and, marked `"session": true`, in `sessionStorage`) since the last answer: each key with the `value` there now, its `length` when it is longer than 200 characters, or `"removed": true`. An answer has it only then; it lists 50 at most, and `storedMore` says how many were left out. (A cookie is kept too, but not listed.) A page that wipes its saved session as it starts says so here: `"stored": [ { "key": "shop.session", "removed": true } ]`.
 - `returned` lists the methods that returned since the last answer, of those a `state_call` had answered `pending`: each `{ method, result }`, with the result's `type` in its place when it is longer than 200 characters, or `error`. An answer has it only then.
 - What a tool gives is refused over 100,000 characters, with a message asking for less — a deeper path, or a selector. `requests` and `console` have room for 30,000 more each, and say how much was left out.
@@ -219,7 +222,7 @@ serveStdio(() => createMcpServer(pages));                   // the same pages be
 
 | Export | Description |
 |---|---|
-| `createPages(options?)` | The pages, without MCP: `open(file, init?)`, and `ask(call, …args)` for `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait` (nothing but the report) / `contents` (all that is stored) / `tree`. Each resolves with a `value` or an `error`, and — but for `tree` — with a `report` of what happened on the page since the last one: `changes`, `requests`, `console`, `returned`, `stored`, `location`, `leaves`. Also `onChange`, `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
+| `createPages(options?)` | The pages, without MCP: `open(file, init?)`, and `ask(call, …args)` for `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait` (nothing but the report) / `contents` (all that is stored) / `tree`. Each resolves with a `value` or an `error`, and — but for `tree` — with a `report` of what happened on the page since the last one: `changes`, `requests`, `console`, `returned`, `stored`, `location`, `history`, `leaves`. Also `onChange`, `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
 | `createMcpServer(pages)` | An `McpServer` (`@modelcontextprotocol/server`) with the tools and the resource above |
 | `run(argv, io)` | What `wcs-mcp` runs. Resolves with `{ pages, close() }`, or with an exit code when there is nothing to run (`--help`, a wrong argument) |
 

@@ -53,7 +53,12 @@ export interface PageNavigation {
   touched(): void;
 }
 
+/** What a move made of the history: a new entry, another address for the one there was, or one gone back or forward to. */
+export type Move = "push" | "replace" | "back" | "forward";
+
 export interface PageNavigationOptions {
+  /** The page moved within itself. (Not told of an entry that got its own address again.) */
+  readonly onMove: (how: Move, url: string) => void;
   /** The page asked for another page, or for its own again: the whole URL. */
   readonly onLeave: (url: string) => void;
   /** A link with `download` was followed. */
@@ -135,7 +140,7 @@ async function breathe(): Promise<void> {
 }
 
 /** Gives the window its `navigation`, and takes over its `history`. For one page, as long as the window lasts. */
-export function installNavigation(win: Win, { onLeave, onDownload, onMissing }: PageNavigationOptions): PageNavigation {
+export function installNavigation(win: Win, { onMove, onLeave, onDownload, onMissing }: PageNavigationOptions): PageNavigation {
   const { history, location } = win;
   const { Event, EventTarget, ErrorEvent, PopStateEvent, HashChangeEvent } = win;
   const turn = setTimeout;
@@ -280,6 +285,7 @@ export function installNavigation(win: Win, { onLeave, onDownload, onMissing }: 
   /** Puts the page at the request's address. */
   const commit = ({ type, url, classic, state, entry }: Request): void => {
     const from = current();
+    const was = index;
     let gone: Entry[] = [];
     if (type === "traverse") index = entries.indexOf(entry as Entry);
     else if (type === "reload") keep(state);
@@ -290,6 +296,8 @@ export function installNavigation(win: Win, { onLeave, onDownload, onMissing }: 
       states.set(current(), { classic: classic ?? null, kept: state });
     }
     setUrl(url);
+    if (type === "traverse") onMove(index < was ? "back" : "forward", url);
+    else if (type === "push" || (type === "replace" && url !== from.url)) onMove(type, url);
     navigation.dispatchEvent(new CurrentEntryChangeEvent("currententrychange", { navigationType: type, from }));
     for (const one of gone) one.dispatchEvent(new Event("dispose"));
   };

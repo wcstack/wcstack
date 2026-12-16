@@ -229,6 +229,7 @@ const joined = (first: Report, then: Report): Report => ({
   console: [...first.console, ...then.console],
   returned: [...first.returned, ...then.returned],
   stored: [...first.stored, ...then.stored],
+  ...(first.history === undefined ? {} : { history: [...first.history, ...then.history ?? []] }),
 });
 
 export function createPages(options: PagesOptions = {}): Pages {

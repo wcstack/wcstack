@@ -20,6 +20,7 @@
  * One host at a time in a thread, since the window's globals and the console are the thread's own, and
  * one page for a host: in a server each page has a thread (src/threads.ts), which ends with it.
  */
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { waitForReady } from "@wcstack/server";
 import { fire as dispatch, installDom, mount, type StateHandle } from "@wcstack/testing";
@@ -52,6 +53,8 @@ export interface StateKey {
    * characters. A longer one is left out — read it.
    */
   readonly value?: unknown;
+  /** In `describe()`, of a value that is left out: another text whenever the value is another. */
+  readonly digest?: string;
   /** In `describe()`: what a getter threw when it was read. */
   readonly error?: string;
   /** `method`: its head as written (`"add(name, price)"`, `"async save()"`). */
@@ -267,6 +270,12 @@ export interface PageHost {
   contents(): Contents;
   /** Where the page went since the last call (or since it was opened). Empty when it stayed. */
   takeWhereabouts(): Whereabouts;
+  /**
+   * What the page did to its history since the last call (as it was opened, too), in the order it did: a new
+   * entry (`"push /items/2"`), another address for the one there was (`"replace /login"`), or the one gone
+   * back or forward to (`"back /items"`).
+   */
+  takeMoves(): string[];
   /** The state's data and getters by top-level key (no methods, no path getters). */
   tree(): Record<string, unknown>;
   /**
@@ -421,6 +430,14 @@ function shortValue(value: unknown): { value?: unknown } {
   return json !== undefined && JSON.stringify(json).length <= SHOWN_VALUE_CHARS ? { value: json } : {};
 }
 
+/** The same for `describe()`, which says of a long value whether it is another than before. */
+function described(value: unknown): { value?: unknown; digest?: string } {
+  const json = toJsonable(value);
+  if (json === undefined) return {};
+  const text = JSON.stringify(json);
+  return text.length <= SHOWN_VALUE_CHARS ? { value: json } : { digest: createHash("sha1").update(text).digest("base64").slice(0, 12) };
+}
+
 /** What a method returned, as JSON when it is short, else what it is. */
 function resultOf(value: unknown): { result: unknown } | { type: string } {
   const shown = shortValue(value);
@@ -453,7 +470,7 @@ function keysOf(handle: StateHandle, withValues = false): StateKey[] {
           if (!withValues || key.includes("*")) return getter;
           try {
             const value = state[key];
-            return { ...getter, type: typeOf(value), ...shortValue(value) };
+            return { ...getter, type: typeOf(value), ...described(value) };
           } catch (error) {
             return { ...getter, error: messageOf(error) };
           }
@@ -463,7 +480,7 @@ function keysOf(handle: StateHandle, withValues = false): StateKey[] {
           const signature = signatureOf(value as (...args: never[]) => unknown);
           return signature === undefined ? { key, kind: "method" } : { key, kind: "method", signature };
         }
-        return { key, kind: isList(value) ? "list" : "data", type: typeOf(value), ...(withValues ? shortValue(value) : {}) };
+        return { key, kind: isList(value) ? "list" : "data", type: typeOf(value), ...(withValues ? described(value) : {}) };
       }));
 }
 
@@ -572,14 +589,20 @@ interface Display {
 /** The events of a user's that are heard outside the shadow root they come about in. */
 const COMPOSED = /^(?:(?:before)?input|key(?:down|up|press)|(?:dbl|aux)?click|contextmenu|wheel|(?:mouse|pointer|touch|drag|composition|clipboard)\w*|drop|copy|cut|paste|focus(?:in|out)?|blur)$/;
 
+/** The selectors of a list: at each comma that is in no bracket and no quotes. */
+const listed = (selector: string): string[] => selector.match(/(?:"[^"]*"|'[^']*'|\[(?:"[^"]*"|'[^']*'|[^\]"'])*\]|\((?:[^()]|\([^()]*\))*\)|[^,])+/g) ?? [selector];
+
 /** The elements a selector matches; each `>>>` in it goes into the open shadow roots of those before it. */
 function elementsAt(selector: string): Element[] {
-  const [first, ...inside] = selector.split(/\s*>>>\s*/);
   try {
-    return inside.reduce<Element[]>(
-      (found, part) => found.flatMap(({ shadowRoot }) => (shadowRoot === null ? [] : [...shadowRoot.querySelectorAll(part)])),
-      [...document.querySelectorAll(first)],
-    );
+    if (!selector.includes(">>>")) return [...document.querySelectorAll(selector)];
+    return [...new Set(listed(selector).flatMap((one) => {
+      const [first, ...inside] = one.trim().split(/\s*>>>\s*/);
+      return inside.reduce<Element[]>(
+        (found, part) => found.flatMap(({ shadowRoot }) => (shadowRoot === null ? [] : [...shadowRoot.querySelectorAll(part)])),
+        [...document.querySelectorAll(first)],
+      );
+    }))];
   } catch (error) {
     throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
   }
@@ -1145,8 +1168,13 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           return [...root.childNodes].filter((node) => (node as Element).localName !== "style").map((node) => write(node, shown)).join("").trim();
         }).join("\n");
       }
-      const found = elementsAt(selector);
-      if (found.length === 0) throw noneAt(selector);
+      const all = new Set(elementsAt(selector));
+      if (all.size === 0) throw noneAt(selector);
+      // (one inside another that matches is shown there)
+      const found = [...all].filter((el) => {
+        for (let at = el.parentElement; at !== null; at = at.parentElement) if (all.has(at)) return false;
+        return true;
+      });
       const shown = new Map<Node, Display>();
       return found.map((el) => {
         const root = el.getRootNode() instanceof ShadowRoot ? el.getRootNode() as ShadowRoot : body;
@@ -1239,6 +1267,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       toldLocation = location;
       return { ...(moved ? { location } : {}), ...(leaves === null ? {} : { leaves }) };
     },
+
+    takeMoves: () => browser.takeMoves(),
 
     tree() {
       const handle = state();

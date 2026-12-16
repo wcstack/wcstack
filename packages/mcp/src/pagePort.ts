@@ -37,6 +37,8 @@ export interface Report extends Whereabouts {
   readonly console: readonly ConsoleMessage[];
   readonly returned: readonly Returned[];
   readonly stored: readonly StoredChange[];
+  /** What the page did to its history (`PageHost.takeMoves()`), when it did something. */
+  readonly history?: readonly string[];
   /** The cookies, when they changed. */
   readonly cookies?: readonly string[];
 }
@@ -79,6 +81,7 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
   };
   const reportNow = (): Report => {
     const cookies = part(() => host.takeCookies(), undefined);
+    const history = part(() => host.takeMoves(), []);
     return {
       changes: part(() => host.takeChanges(), []),
       requests: part(() => host.takeRequests(), []),
@@ -86,6 +89,7 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
       stored: part(() => host.takeStored(), []),
       ...(cookies === undefined ? {} : { cookies }),
       ...part(() => host.takeWhereabouts(), {}),
+      ...(history.length === 0 ? {} : { history }),
       // (last: the others may have added to it)
       console: host.takeConsole(),
     };

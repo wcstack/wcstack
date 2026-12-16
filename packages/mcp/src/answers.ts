@@ -74,7 +74,7 @@ export function stateAnswer(keys: readonly StateKey[]): StateAnswer {
 
 /**
  * What differs from `before`, the keys an earlier answer gave — or the whole state, when that is no
- * longer. (A value too long to show was not given then either: one is "as before" when its type is.)
+ * longer. (A value too long to show was not given then either: one that is another now is in "notShown".)
  */
 export function stateAnswerSince(before: readonly StateKey[], keys: readonly StateKey[]): StateAnswer | StateAnswerSince {
   const was = new Map(before.map((key) => [key.key, JSON.stringify(key)]));

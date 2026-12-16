@@ -35,6 +35,9 @@ export const MAX_CHANGES = 50;
 /** The most requests an answer lists in "requests"; past them, "requestsMore" says how many were left out. */
 export const MAX_REQUESTS = 50;
 
+/** The most moves an answer lists in "history": the last ones, after a line that says how many there were before. */
+export const MAX_MOVES = 20;
+
 /**
  * How much room "requests" and "console" each have beside what was asked for, in characters of JSON.
  * The first request is listed whatever it takes: the agent must see it to answer it.
@@ -83,6 +86,7 @@ const INSTRUCTIONS = [
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   'Every answer\'s "changed" says what changed in the state since the last answer ({}: nothing), by path and with the value there now. Under "written": each path something wrote, a row\'s with its indexes ("todos.*.done [1]"). Under "unwritten": each top-level key whose value is not what it was though nothing wrote it — a getter that reads what was written, or a list changed in place, which neither the page nor a getter that reads it follows. A value that is long is named by its type, under "notShown". A path written and put back since is listed too.',
   'An answer has "location" when the page\'s address is not what it was (a router took a link over, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page and no router took it over, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
+  'An answer has "history" when the page did something to its history, in the order it did: "push /items/2" is a new entry (Back leads to the one before), "replace /login" gives the entry there was another address (Back does not lead to the old one), "back /items" and "forward /items" go to one there is.',
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
@@ -133,7 +137,7 @@ export function createMcpServer(pages: Pages): McpServer {
     }
     // What changed in the state, what the page asks for, and what it printed ride along; none turns an
     // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
-    const { changes, requests, console: printed, returned, stored, location, leaves } = report;
+    const { changes, requests, console: printed, returned, stored, location, history, leaves } = report;
     payload.changed = changesAnswer(changes.slice(0, MAX_CHANGES));
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
     const listed = fitting(requests, MAX_REQUESTS, 1);
@@ -148,6 +152,7 @@ export function createMcpServer(pages: Pages): McpServer {
     if (stored.length > 0) payload.stored = stored.slice(0, MAX_CHANGES).map(storedOf);
     if (stored.length > MAX_CHANGES) payload.storedMore = stored.length - MAX_CHANGES;
     if (location !== undefined) payload.location = location;
+    if (history !== undefined) payload.history = history.length <= MAX_MOVES ? history : [`… ${history.length - MAX_MOVES} more before`, ...history.slice(-MAX_MOVES)];
     if (leaves !== undefined) payload.leaves = leaves;
     const text = JSON.stringify(payload);
     return { content: [{ type: "text" as const, text }], structuredContent: payload, ...(failed ? { isError: true } : {}) };
@@ -275,7 +280,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Read the rendered HTML",
       description:
-        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->. An element that begins with <!--shadow root: "my-dial >>>"--> has more to see: that selector shows what is in it.',
+        'The page as it is rendered now: the elements a selector matches (one inside another of them is shown there only), or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->. An element that begins with <!--shadow root: "my-dial >>>"--> has more to see: that selector shows what is in it.',
       inputSchema: fromJsonSchema<{ selector?: string }>({ type: "object", properties: { selector: SELECTOR } }),
       annotations: { readOnlyHint: true },
     },

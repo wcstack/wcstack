@@ -315,6 +315,9 @@ describe("Shadow root の中", () => {
     expect(host.snapshot()).toContain(`<!--shadow root: "my-dial >>>"-->`);
     expect(host.snapshot("my-dial >>>")).toBe(`<button part="plus">+</button><input part="number" value="2"><my-mark><!--shadow root: "my-mark >>>"--></my-mark>`);
     expect(host.snapshot("#d >>> input")).toBe(`<input part="number" value="2">`);
+    // コンマで並べられる。属性の中や :is() の中のコンマは、区切りではない
+    expect(host.snapshot(`#d >>> input, #d >>> button[part="plus"], #none >>> i`)).toBe(`<input part="number" value="2">\n<button part="plus">+</button>`);
+    expect(host.snapshot(`#d >>> :is(input, button), [data-x="a,b"] >>> i`)).toBe(`<button part="plus">+</button>\n<input part="number" value="2">`);
     expect(host.snapshot("#d >>> my-mark >>>")).toBe("<i>deep</i>");
     await host.fire("#d >>> [part=plus]", "click");
     expect(host.read("n")).toBe(3);
