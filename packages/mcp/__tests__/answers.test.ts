@@ -54,6 +54,14 @@ describe("stateAnswerSince", () => {
   });
 });
 
+describe("stateAnswerSince の長い値", () => {
+  it("種類が同じでも、中身が違えば notShown に出る", () => {
+    const many: StateKey[] = Array.from({ length: 30 }, (_, i) => ({ key: `key${i}`, kind: "data", type: "object", digest: `d${i}` }));
+    const now = many.map((key, i) => (i === 3 ? { ...key, digest: "other" } : key));
+    expect(stateAnswerSince(many, now)).toEqual({ notShown: { key3: "object" }, asBefore: expect.stringMatching(/^29 more/) });
+  });
+});
+
 describe("stateAnswerSince の settable", () => {
   const many: StateKey[] = Array.from({ length: 30 }, (_, i) => ({ key: `key${i}`, kind: "getter", type: "number", value: i, settable: true }));
   const changed = (key: Partial<StateKey>): StateKey[] => many.map((one, i) => (i === 0 ? { ...one, ...key } : one));

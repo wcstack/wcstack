@@ -122,7 +122,9 @@ describe("page_open", () => {
     page(`fresh() {}, big: "y".repeat(300)`, 2);
     expect((await call("page_open", { file: "again.html" })).payload.state).toEqual({
       data: { count: 2 }, getters: { twice: 4 }, methods: ["fresh()"], gone: ["old"],
-      asBefore: "21 more key(s) are as your last page_open or state_describe of this file gave them; state_describe gives them all.",
+      // (長い値は、別の値になったことだけを言う)
+      notShown: { big: "string" },
+      asBefore: "20 more key(s) are as your last page_open or state_describe of this file gave them; state_describe gives them all.",
     });
     const all = (await call("state_describe")).payload.state;
     expect(Object.keys(all.data)).toHaveLength(21);

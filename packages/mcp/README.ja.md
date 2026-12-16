@@ -157,7 +157,7 @@ agent → page_go   { "steps": -1 }
 - `<wcs-link>` は隠れた要素で、自分の後ろに `<a>` を描きます。クリックするのはその `<a>` です（`a[href='/items/2']`）。`<wcs-link>` へのクリックは断り、メッセージにその `<a>` を示します。
 - `confirm()`、`prompt()`、`alert()` にはその場で答えます。それを出した呼び出し（`dom_fire`、`state_call`、`state_write`、`network_respond`、`page_go`）に `dialog: "dismiss"` がなければ OK です。どれも `console` に載ります: `confirm("Discard your changes?") → Cancel`。
 - ページの `<title>` も見られます: `dom_snapshot { "selector": "title" }`。
-- 開いたことのあるファイルは、違うところだけを伝えます。`state` には、そのファイルについての最後の `page_open` か `state_describe` の答えと違うキー、`gone` にはなくなったキーがあり、`asBefore` が省いた数を言います。すべてを見るには `state_describe` を使ってください。
+- 開いたことのあるファイルは、違うところだけを伝えます。`state` には、そのファイルについての最後の `page_open` か `state_describe` の答えと違うキー、`gone` にはなくなったキーがあり、`asBefore` が省いた数を言います。長い値が前と違えば、`notShown` に種類だけが載ります。すべてを見るには `state_describe` を使ってください。
 
 リソースは 1 つ、`wcs-state://root` です。開いているページとその state を JSON（`{ page, state }`）で返します。サーバーは、ページの更新のたびと、別のページを開いたときに更新を通知します。
 

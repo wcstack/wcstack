@@ -157,7 +157,7 @@ agent → page_go   { "steps": -1 }
 - A `<wcs-link>` is hidden and draws an `<a>` after itself: click that one (`a[href='/items/2']`). A click on the `<wcs-link>` is refused, with the `<a>` in the message.
 - `confirm()`, `prompt()` and `alert()` are answered at once — OK, unless the call that brings them up (`dom_fire`, `state_call`, `state_write`, `network_respond`, `page_go`) says `dialog: "dismiss"` — and listed in `console`: `confirm("Discard your changes?") → Cancel`.
 - The page's `<title>` is there too: `dom_snapshot { "selector": "title" }`.
-- A file opened again is told of by what differs: its `state` has the keys that are not as your last `page_open` or `state_describe` of it gave them, `gone` the ones it has no more, and `asBefore` says how many are left out. `state_describe` gives them all.
+- A file opened again is told of by what differs: its `state` has the keys that are not as your last `page_open` or `state_describe` of it gave them, `gone` the ones it has no more, and `asBefore` says how many are left out. A long value that is another than it was is under `notShown`, by its type. `state_describe` gives them all.
 
 One resource, `wcs-state://root`, is the open page and its state as JSON (`{ page, state }`). The server announces an update at every drain of the page and whenever another page is opened.
 

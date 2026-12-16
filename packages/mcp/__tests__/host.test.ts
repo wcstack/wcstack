@@ -259,7 +259,13 @@ describe("state を書く", () => {
     await host.write("note", "x".repeat(198)); // JSON で 200 文字
     expect(keyOf(host.describe(), "note")).toEqual({ key: "note", kind: "data", type: "string", value: "x".repeat(198) });
     await host.write("note", "x".repeat(199));
-    expect(keyOf(host.describe(), "note")).toEqual({ key: "note", kind: "data", type: "string" });
+    const long = keyOf(host.describe(), "note")!;
+    expect(long).toEqual({ key: "note", kind: "data", type: "string", digest: expect.any(String) });
+    // 別の長い値なら digest も別、同じ値なら同じ
+    await host.write("note", "y".repeat(199));
+    expect(keyOf(host.describe(), "note")!.digest).not.toBe(long.digest);
+    await host.write("note", "x".repeat(199));
+    expect(keyOf(host.describe(), "note")!.digest).toBe(long.digest);
     await host.write("note", null);
   });
 
