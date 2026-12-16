@@ -6,12 +6,14 @@
  *
  * A `GET` for a file under the host's root is answered with the file, as a static server would:
  * `<wcs-state src="./state.json">` is such a request, and the page is not open before it is answered.
- * Nothing goes to a real network: a `WebSocket` finds no server, and closes as it does without a connection.
+ * Nothing goes to a real network. An `EventSource` and a `WebSocket` wait for the agent too, who opens
+ * them, sends over them and hears what the page sends (src/streams.ts).
  */
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
 import { isFile } from "./site.js";
+import { streamClasses, type ServerMessage, type Stream, type StreamKind } from "./streams.js";
 
 /** A request the page made, waiting for its answer — or given up by the page. */
 export interface PageRequest {
@@ -25,6 +27,18 @@ export interface PageRequest {
   readonly body?: string;
   /** The page gave it up (its `AbortSignal`): a newer request took its place, its element went, … */
   readonly aborted?: true;
+  /** It is a connection that stays open once it is answered: `send()` sends over it. */
+  readonly opens?: StreamKind;
+}
+
+/** What the page did with an open connection: sent something over it, or closed it. */
+export interface Received {
+  /** The connection's number: its request's. */
+  readonly id: number;
+  /** What it sent, as text. */
+  readonly data?: string;
+  /** It closed the connection; of a `WebSocket`, with this code. */
+  readonly closed?: true | number;
 }
 
 /** The answer to a request. */
@@ -44,8 +58,12 @@ export interface RequestAnswer {
 export interface Network {
   /** The requests waiting for an answer, oldest first, then those the page gave up since the last call. */
   take(): PageRequest[];
-  /** Answers a request that waits. Throws for one that does not, or for an answer HTTP cannot carry. */
+  /** Answers a request that waits. Throws for one that does not, or for an answer HTTP cannot carry. A connection opens, unless `status` or `fail` refuses it. */
   respond(id: number, answer: RequestAnswer): void;
+  /** Sends over an open connection, or ends it. Throws for one that is not open, or for what its kind cannot carry. */
+  send(id: number, message: ServerMessage): void;
+  /** What the page sent over its connections, and which it closed, since the last call. */
+  received(): Received[];
   /** Counts on from the requests of the pages before: an id an agent has from one of them names no request of this one. */
   countFrom(id: number): void;
   /**
@@ -87,6 +105,10 @@ const TYPES: Readonly<Record<string, string>> = {
   ".csv": "text/csv",
 };
 
+/** What a page sends over a connection, as text. */
+const sentText = (data: unknown): string =>
+  (data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? `[${data.byteLength} bytes]` : data instanceof Blob ? `[${data.size} bytes]` : String(data));
+
 /** A request's body as text. */
 function bodyText(body: unknown): string {
   if (typeof body === "string") return body;
@@ -101,53 +123,6 @@ function bodyText(body: unknown): string {
 
 const cut = (text: string): string => (text.length <= MAX_BODY_CHARS ? text : `${text.slice(0, MAX_BODY_CHARS)}… (+${text.length - MAX_BODY_CHARS} characters)`);
 
-/** A `WebSocket` that gets no connection. */
-function unconnected(onNote: (text: string) => void): unknown {
-  return class WebSocket extends EventTarget {
-    static readonly CONNECTING = 0;
-    static readonly OPEN = 1;
-    static readonly CLOSING = 2;
-    static readonly CLOSED = 3;
-    readonly CONNECTING = 0;
-    readonly OPEN = 1;
-    readonly CLOSING = 2;
-    readonly CLOSED = 3;
-    readonly url: string;
-    readonly protocol = "";
-    readonly extensions = "";
-    readonly bufferedAmount = 0;
-    readyState = 0;
-    binaryType = "blob";
-    onopen: ((event: Event) => void) | null = null;
-    onmessage: ((event: Event) => void) | null = null;
-    onerror: ((event: Event) => void) | null = null;
-    onclose: ((event: Event) => void) | null = null;
-
-    constructor(to: string | URL) {
-      super();
-      const url = new URL(String(to), document.baseURI);
-      url.protocol = url.protocol.replace(/^http/, "ws");
-      if (!/^wss?:$/.test(url.protocol)) throw new DOMException(`Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${url.protocol.slice(0, -1)}' is not allowed.`, "SyntaxError");
-      this.url = url.href;
-      onNote(`new WebSocket(${JSON.stringify(this.url)}) → no connection: there is no network here`);
-      setTimeout(() => {
-        this.readyState = 3;
-        // (the window's `EventTarget` calls `onerror` and `onclose` too)
-        this.dispatchEvent(new Event("error"));
-        this.dispatchEvent(Object.assign(new Event("close"), { code: 1006, reason: "", wasClean: false }));
-      }, 0);
-    }
-
-    send(): void {
-      if (this.readyState === 0) throw new DOMException("Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.", "InvalidStateError");
-    }
-
-    close(): void {
-      if (this.readyState === 0) this.readyState = 2;
-    }
-  };
-}
-
 interface Held {
   readonly shown: PageRequest;
   readonly resolve: (response: Response) => void;
@@ -159,14 +134,18 @@ export interface NetworkOptions {
   readonly origin: string;
   /** The path under the host's root that a URL of the page's origin names, whether or not a file is there. */
   readonly fileOf: (url: URL) => string | null;
-  /** Hears of a connection that the page asked for and does not get. */
-  readonly onNote: (text: string) => void;
+  /** Hears of what a listener of a connection threw. */
+  readonly onThrown: (error: unknown) => void;
 }
 
 /** Holds what the page asks `fetch()` for, the window's and the global one. One at a time in a thread. */
-export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Network {
+export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Network {
   const NativeRequest = globalThis.Request;
   const held = new Map<number, Held>();
+  /** The connections that wait for an answer, with what is told of each, and those that are open. */
+  const asked = new Map<number, { readonly shown: PageRequest; readonly stream: Stream }>();
+  const open = new Map<number, Stream>();
+  let received: Received[] = [];
   let givenUp: PageRequest[] = [];
   let lastId = 0;
   let lastAt = 0;
@@ -211,10 +190,28 @@ export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Networ
     });
   };
 
-  const inWindow = window as unknown as { fetch: unknown; WebSocket: unknown };
+  const inWindow = window as unknown as { fetch: unknown; WebSocket: unknown; EventSource?: unknown };
   const originals = [globalThis.fetch, inWindow.fetch] as const;
   const { WebSocket } = inWindow;
-  inWindow.WebSocket = unconnected(onNote);
+  Object.assign(inWindow, streamClasses({
+    ask(stream, headers) {
+      const id = ++lastId;
+      const shown: PageRequest = { id, method: "GET", url: cut(stream.kind === "EventSource" && new URL(stream.url).origin === origin ? stream.url.slice(origin.length) : stream.url), opens: stream.kind, ...(Object.keys(headers).length === 0 ? {} : { headers }) };
+      asked.set(id, { shown, stream });
+      return id;
+    },
+    onSent(id, data) {
+      received.push({ id, data: cut(sentText(data)) });
+    },
+    onClosed(id, code) {
+      const waiting = asked.get(id);
+      if (waiting !== undefined) givenUp.push({ ...waiting.shown, aborted: true });
+      else if (open.has(id)) received.push({ id, closed: code ?? true });
+      asked.delete(id);
+      open.delete(id);
+    },
+    onThrown,
+  }));
   globalThis.fetch = hold as typeof fetch;
   inWindow.fetch = hold;
   // `new Request("/api/items")`: Node's takes whole URLs only
@@ -226,15 +223,31 @@ export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Networ
 
   return {
     take() {
-      const out = [...[...held.values()].map(({ shown }) => shown), ...givenUp];
+      const out = [...[...held.values(), ...asked.values()].map(({ shown }) => shown).sort((a, b) => a.id - b.id), ...givenUp];
       givenUp = [];
       return out;
     },
 
     respond(id, { status = 200, body, headers = {}, fail = false }) {
+      const connection = asked.get(id);
+      if (connection !== undefined) {
+        const { shown: { opens }, stream } = connection;
+        if (body !== undefined) throw new Error(`Request ${id} opens a connection (${opens}), and has no body: leave "body" out, and send over it with network_send.`);
+        if (!fail && (!Number.isInteger(status) || status < 100 || status > 599)) throw new Error(`"status" must be an HTTP status; got ${JSON.stringify(status)}.`);
+        const sent = new Headers(headers);
+        asked.delete(id);
+        if (fail) {
+          stream.lose();
+          return;
+        }
+        // (in the list before the page hears of it: its "open" listener may send)
+        if (status === 200 || (status === 101 && opens === "WebSocket")) open.set(id, stream);
+        stream.answer(status, sent);
+        return;
+      }
       const request = held.get(id);
       if (request === undefined) {
-        const waiting = [...held.values()].map(({ shown }) => `${shown.id} (${shown.method} ${shown.url})`);
+        const waiting = [...held.values(), ...asked.values()].map(({ shown }) => `${shown.id} (${shown.opens ?? shown.method} ${shown.url})`);
         throw new Error(`No request ${JSON.stringify(id)} waits for an answer. Waiting: ${waiting.join(", ") || "(none)"}.`);
       }
       if (fail) {
@@ -256,6 +269,33 @@ export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Networ
       const response = new Response(content, { status, headers: sent });
       held.delete(id);
       request.resolve(response);
+    },
+
+    send(id, { data, event, lastEventId, retry, close, reason, fail = false }) {
+      const stream = open.get(id);
+      if (stream === undefined) {
+        const list = [...open].map(([one, { kind, url }]) => `${one} (${kind} ${url})`);
+        throw new Error(`No connection ${JSON.stringify(id)} is open.${asked.has(id) ? " It waits: network_respond opens it." : ""} Open: ${list.join(", ") || "(none)"}.`);
+      }
+      const isSocket = stream.kind === "WebSocket";
+      if (isSocket && (event ?? lastEventId ?? retry) !== undefined) throw new Error(`Connection ${id} is a WebSocket: its messages have "data" only, no "event", "lastEventId" or "retry".`);
+      if (!isSocket && (typeof close === "number" || reason !== undefined)) throw new Error(`Connection ${id} is an EventSource, which ends without a code: "close": true.`);
+      if (typeof close === "number" && (!Number.isInteger(close) || close < 1000 || close > 4999 || [1004, 1005, 1006, 1015].includes(close))) throw new Error(`"close" must be true, or a close code a server may send (1000, 1001, 1011, 3000 to 4999, …); got ${close}.`);
+      if (event !== undefined && /[\r\n]/.test(event)) throw new Error(`"event" is one line.`);
+      if (data === undefined && retry === undefined && close === undefined && !fail) throw new Error(`Nothing to send: give "data", or "close" or "fail" to end the connection.`);
+      if (fail && close !== undefined) throw new Error(`"fail" is a connection lost, "close" one that the server ends: give one of them.`);
+      if (retry !== undefined) stream.wait(retry);
+      if (data !== undefined) stream.send({ data: typeof data === "string" ? data : JSON.stringify(data), event, lastEventId });
+      // (the page may have closed it on that message)
+      if ((close === undefined && !fail) || !open.delete(id)) return;
+      if (fail) stream.lose();
+      else stream.end(typeof close === "number" ? close : 1000, reason ?? "");
+    },
+
+    received() {
+      const out = received;
+      received = [];
+      return out;
     },
 
     countFrom(id) {
@@ -289,7 +329,9 @@ export function holdRequests({ origin, fileOf, onNote }: NetworkOptions): Networ
     restore() {
       [globalThis.fetch, inWindow.fetch] = originals as [typeof fetch, unknown];
       globalThis.Request = NativeRequest;
+      for (const stream of [...[...asked.values()].map(({ stream }) => stream), ...open.values()]) stream.drop();
       inWindow.WebSocket = WebSocket;
+      delete inWindow.EventSource;
     },
   };
 }

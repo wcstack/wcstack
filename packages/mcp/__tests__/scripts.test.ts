@@ -91,7 +91,7 @@ describe("<head> のスクリプト", () => {
 
   it("動かせないものは、理由とともに scriptsNotRun に出る。@wcstack を読み込むだけのもの、データ、コメントの中は出ない", async () => {
     const { scriptsNotRun } = await open(`<!-- <script src="/old.js"></script> --><script type="importmap">{"imports":{}}</script>
-      <script type="module" src="https://esm.run/@wcstack/state/auto"></script><script type="module" src="https://esm.run/@wcstack/websocket@4/auto"></script>
+      <script type="module" src="https://esm.run/@wcstack/state/auto"></script><script type="module" src="https://esm.run/@wcstack/upload@4/auto"></script>
       <script src="https://cdn.example.com/lib.js"></script><script src="/nope.js"></script><script nomodule src="/old.js"></script><script></script>
       <script src="http://localhost/..%2foutside.js"></script><script src="http://[">1</script>
       <title>"<script src='no.js'>"</title><script>document.head.appendChild(document.createElement("script")).src = "/added.js";</script>`,
@@ -126,9 +126,9 @@ describe.skipIf(!canHookModules)("モジュール", () => {
 
   it("ページの要素は、ページのモジュールが定義する。/auto は要素を定義し、手元にないパッケージのものは何もしない", async () => {
     const { undefinedElements, scriptsNotRun, missingScripts } = await open("", `${state(`label: "a", picked: ""`)}
-      <my-label data-wcs="label: label; picked: picked"></my-label><wcs-ws></wcs-ws><wcs-timer></wcs-timer>
+      <my-label data-wcs="label: label; picked: picked"></my-label><wcs-upload></wcs-upload><wcs-timer></wcs-timer>
       <script type="module">
-        import "https://esm.run/@wcstack/state/auto"; import "https://esm.run/@wcstack/websocket/auto"; import "https://esm.run/@wcstack/timer/auto";
+        import "https://esm.run/@wcstack/state/auto"; import "https://esm.run/@wcstack/upload/auto"; import "https://esm.run/@wcstack/timer/auto";
         window.seenTimer = customElements.get("wcs-timer") !== undefined;
         customElements.define("my-label", class extends HTMLElement {
           static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "picked", event: "picked" }], inputs: [{ name: "label" }] };
@@ -136,7 +136,7 @@ describe.skipIf(!canHookModules)("モジュール", () => {
           connectedCallback() { this.addEventListener("click", () => { this.picked = "yes"; this.dispatchEvent(new CustomEvent("picked", { detail: "yes" })); }); }
         });
       </script>`);
-    expect({ undefinedElements, scriptsNotRun, missingScripts }).toEqual({ undefinedElements: ["wcs-ws"], scriptsNotRun: [], missingScripts: [] });
+    expect({ undefinedElements, scriptsNotRun, missingScripts }).toEqual({ undefinedElements: ["wcs-upload"], scriptsNotRun: [], missingScripts: [] });
     expect((window as unknown as { seenTimer: boolean }).seenTimer).toBe(true);
     expect(host.snapshot("my-label")).toContain("&lt;a&gt;");
     await host.fire("my-label", "click");
@@ -369,14 +369,6 @@ describe("要素とウィンドウ", () => {
     expect(() => element.attachInternals()).toThrow(/already attached/);
     expect(() => (document.querySelector("form") as unknown as typeof element).attachInternals()).toThrow(/non-custom/);
     expect(texts()).toEqual([]);
-  });
-
-  it("WebSocket は、つながらずに閉じる。どこへつなごうとしたかが console に出る", async () => {
-    await open("", `${state("n: 0")}<script>window.socketSaid = []; var socket = new WebSocket("/live"); socket.onerror = function () { socketSaid.push("error"); }; socket.addEventListener("close", function (e) { socketSaid.push("close " + e.code + " " + e.wasClean); });
-      try { socket.send("x"); } catch (error) { socketSaid.push(error.name); } try { new WebSocket("ftp://x/"); } catch (error) { socketSaid.push(error.name); }</script>`);
-    await new Promise((done) => { setTimeout(done, 20); });
-    expect((window as unknown as { socketSaid: string[] }).socketSaid).toEqual(["InvalidStateError", "SyntaxError", "error", "close 1006 false"]);
-    expect(texts()).toEqual([`new WebSocket("ws://localhost/live") → no connection: there is no network here`]);
   });
 
   it("ページを開いた後に足したスクリプトも動く", async () => {

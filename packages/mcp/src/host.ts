@@ -29,11 +29,12 @@ import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./
 import { formValueOf, internalValidity } from "./internals.js";
 import { isList, placeOf, textOf, toJsonable, typeOf } from "./json.js";
 import { followPageModules } from "./modules.js";
-import { holdRequests, type Network, type PageRequest, type RequestAnswer } from "./network.js";
+import { holdRequests, type Network, type PageRequest, type Received, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
 import { bodyOf, copyAttributes, notLoaded } from "./page.js";
 import { runScripts, type PageScripts } from "./scripts.js";
 import { ORIGIN, siteIn, type Served } from "./site.js";
+import type { ServerMessage } from "./streams.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
 
 /** What a top-level key of the state is. */
@@ -283,8 +284,12 @@ export interface PageHost {
    * gave up since the last call.
    */
   takeRequests(): PageRequest[];
-  /** Answers a request of the page, and waits for the page to follow. */
+  /** Answers a request of the page, and waits for the page to follow. One that `opens` a connection is open then. */
   respond(id: number, answer?: RequestAnswer): Promise<void>;
+  /** Sends a message over an open connection of the page (an `EventSource`, a `WebSocket`), or ends it, and waits for the page to follow. */
+  send(id: number, message: ServerMessage): Promise<void>;
+  /** What the page sent over its connections since the last call, and which it closed. */
+  takeReceived(): Received[];
   /**
    * What the page printed since the last call. (Not @wcstack/state's word, 5 s after a page opened,
    * that an element is undefined: `open()` said which are, and the advice to load a script is no help here.)
@@ -314,8 +319,8 @@ const HOST_OPTIONS: OptionSpec = {
 
 /**
  * The wcstack elements the host runs beside `<wcs-state>`, by package: those whose platform API is
- * there without a browser. A request is held for the agent (src/network.ts), a timer is a timer, and
- * the router has the window's history. (An `<wcs-infinite-scroll>` is defined with them, but nothing
+ * there without a browser. A request, and a connection that stays open, is held for the agent
+ * (src/network.ts), a timer is a timer, and the router has the window's history. (An `<wcs-infinite-scroll>` is defined with them, but nothing
  * scrolls here.) `load` gives what defines them: the packages are loaded late, as they need the window.
  */
 const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly load: () => Promise<() => void> }>> = {
@@ -327,6 +332,8 @@ const IO: Readonly<Record<string, { readonly tags: readonly string[]; readonly l
   "@wcstack/fetch": { tags: ["wcs-fetch", "wcs-fetch-header", "wcs-fetch-body", "wcs-infinite-scroll"], load: async () => (await import("@wcstack/fetch")).bootstrapFetch },
   "@wcstack/debounce": { tags: ["wcs-debounce", "wcs-throttle"], load: async () => (await import("@wcstack/debounce")).bootstrapDebounce },
   "@wcstack/timer": { tags: ["wcs-timer"], load: async () => (await import("@wcstack/timer")).bootstrapTimer },
+  "@wcstack/sse": { tags: ["wcs-sse"], load: async () => (await import("@wcstack/sse")).bootstrapSse },
+  "@wcstack/websocket": { tags: ["wcs-ws"], load: async () => (await import("@wcstack/websocket")).bootstrapWebSocket },
 };
 
 const STATE = "@wcstack/state";
@@ -846,7 +853,14 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       onError: (error) => tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`),
       onScript: (script) => { scripts.added(script); },
     });
-    network = holdRequests({ origin: ORIGIN, fileOf, onNote: (said) => tap.push("info", said) });
+    network = holdRequests({
+      origin: ORIGIN,
+      fileOf,
+      onThrown(error) {
+        browser.thrown(error);
+        tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`);
+      },
+    });
     scripts = runScripts({
       modules,
       origin: ORIGIN,
@@ -1295,6 +1309,16 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         await calm();
       });
     },
+
+    send(id, message) {
+      return inTurn(async () => {
+        checkOpen();
+        network.send(id, message);
+        await calm();
+      });
+    },
+
+    takeReceived: () => network.received(),
 
     takeReturned() {
       const out = returned;

@@ -4,7 +4,7 @@
 
 An AI agent writes a wcstack page and has no browser to try it in. It reads its own HTML again, decides it looks right, and hands it over — with a binding path misspelt, or a button wired to nothing.
 
-`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent nine tools: open the page, look at its state, change it, click as a user would, go back, answer what the page requests, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
+`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent ten tools: open the page, look at its state, change it, click as a user would, go back, answer what the page requests, send over its open connections, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
 
 > **Research preview.** The package is private and not on npm: it lives on the `research/mcp` branch. Run it from a checkout.
 
@@ -73,7 +73,8 @@ It needs Node 20 or later, and speaks MCP over stdio under both protocol revisio
 | `state_call` | `method`, `args?` | Calls a method with positional arguments, waits for it (an async one too) and for the page. `{ result }`, or `{ result: null, undefined: true }` when it returned nothing; `{ pending: true }` when it has not returned (below) |
 | `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out, wherever they are in it). Form controls show what they hold now, and the elements of rows carry `data-wcs-bound` (below) |
 | `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }`; for a click that submitted a form, `submit` or `invalid` (below). |
-| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | Answers a request the page made (below) and waits for the page to follow. `{ answered }` |
+| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | Answers a request the page made (below) and waits for the page to follow; one that opens a connection is open then. `{ answered }` |
+| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?` | Sends over a connection of the page, or ends it (below), and waits for the page to follow. `{ sent }` or `{ ended }`, with its `id` |
 
 A path is a key or a dot path under one. `*` stands for a list row, and `indexes` gives one row index per `*`: `state_read { "path": "items.*.name", "indexes": [1] }` reads the second row's name.
 
@@ -133,6 +134,26 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 - A request that waits blocks no tool. A page whose `$connectedCallback` awaits a request is open, with its bindings up; a `state_call` whose method awaits one answers `{ "pending": true }`. Both go on once the request is answered. A method that waits for something else — a click on the page's own "Yes" — is answered the same way after 3 s at most. What such a method returns later is in a later answer: `"returned": [ { "method": "save", "result": "ok" } ]`.
 - A debounce or a timer takes its time here too. What it does after an answer — the request a search sends once the typing stops — is in the next one.
 
+A connection that stays open waits in `requests` too, marked `opens`: a `<wcs-sse>` or an `EventSource`, a `<wcs-ws>` or a `WebSocket`. `network_respond` opens it, or refuses it with a `status` or `fail`. Then `network_send` sends over it, as often as the server would:
+
+```
+agent → page_open       { "file": "state-sse-dashboard/index.html" }
+      ← { …, "requests": [ { "id": 1, "method": "GET", "url": "/api/metrics?host=a", "opens": "EventSource", "headers": { "accept": "text/event-stream" } }, … ], … }
+
+agent → network_respond { "id": 1 }                                                         // the page is connected
+      ← { "answered": 1, "changed": { "written": { "sseLoading": false, "sseConnected": true }, "unwritten": { "leftStatusText": "connected" } }, … }
+
+agent → network_send    { "id": 1, "event": "metric", "data": { "cpu": 10, "rps": 42 } }    // the event goes to who listens
+      ← { "sent": 1, "changed": { "written": { "leftSamples": [ { "cpu": 10, "rps": 42 } ], "leftCount": 1 }, … }, … }
+
+agent → network_send    { "id": 1, "fail": true }                                           // the line is lost
+      ← { "ended": 1, "changed": { "written": { "sseConnected": false, "sseLoading": true }, "unwritten": { "leftStatusText": "connecting…" } }, … }
+```
+
+- `data` is sent as it is when it is a string, else as JSON. An `EventSource` also takes `event` (its name), `lastEventId` and `retry`.
+- What the page sends over a `WebSocket` is in the answer's `received`: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`, and `{ "id": 4, "closed": 1000 }` when it closes it.
+- `close` ends the connection as the server does — `true`, or a `WebSocket`'s close code with a `reason` — and `fail` as a lost one. The page connects again as it would in a browser: an `EventSource` after 3 s (or `retry`), with the last event's id in its `last-event-id` header, a `<wcs-ws auto-reconnect>` after its `reconnect-interval`. That is a new request with a new id, in an answer after that.
+
 ### The page has an address
 
 `<wcs-router>` runs, over the window's history. A single-page app is one file shown at many addresses, so `page_open` takes the one to open it at:
@@ -171,8 +192,9 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
   ```json
   "changed": { "written": { "todos.*.done [1]": true }, "unwritten": { "remaining": 1 } }
   ```
-- `requests` lists the requests of the page that wait for an answer, oldest first, then those it gave up since the last answer — each `{ id, method, url }`, with `headers`, `body` (its first 2,000 characters) and `aborted` when there is something to say. Every answer has it, `[]` when nothing waits. 50 at most; `requestsMore` says how many were left out.
+- `requests` lists the requests of the page that wait for an answer, oldest first, then those it gave up since the last answer — each `{ id, method, url }`, with `headers`, `body` (its first 2,000 characters), `opens` and `aborted` when there is something to say. Every answer has it, `[]` when nothing waits. 50 at most; `requestsMore` says how many were left out.
 - `console` lists what the page printed since the last answer, each `{ level, text }` (`count` when it was printed several times in a row). Every answer has it, `[]` when the page printed nothing. `@wcstack/state` reports wiring mistakes there, so read it after `page_open`. An error is shown by its message and an element by its start tag.
+- `received` lists what the page sent over its open connections since the last answer, and which it closed (above). An answer has it only then; it lists 50 at most, and `receivedMore` says how many were left out.
 - `location`, `history` and `leaves` say where the page went, how, and where it asked to go (above). An answer has them only then.
 - `stored` lists what changed in `localStorage` (and, marked `"session": true`, in `sessionStorage`) since the last answer: each key with the `value` there now, its `length` when it is longer than 200 characters, or `"removed": true`. An answer has it only then; it lists 50 at most, and `storedMore` says how many were left out. (A cookie is kept too, but not listed.) A page that wipes its saved session as it starts says so here: `"stored": [ { "key": "shop.session", "removed": true } ]`.
 - `returned` lists the methods that returned since the last answer, of those a `state_call` had answered `pending`: each `{ method, result }`, with the result's `type` in its place when it is longer than 200 characters, or `error`. An answer has it only then.
@@ -182,7 +204,7 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
 
 ## What runs, and what does not
 
-- **`@wcstack/state`, `router`, `fetch`, `storage`, `debounce` and `timer` run** — the real packages, at this package's version. The elements of another package — a `<wcs-ws>` — stay unknown elements and do nothing; `page_open` lists those as `undefinedElements`. The page's own elements are what its scripts define. An `<wcs-infinite-scroll>` is defined, but nothing scrolls here.
+- **`@wcstack/state`, `router`, `fetch`, `storage`, `debounce`, `timer`, `sse` and `websocket` run** — the real packages, at this package's version. The elements of another package — a `<wcs-upload>` — stay unknown elements and do nothing; `page_open` lists those as `undefinedElements`. The page's own elements are what its scripts define. An `<wcs-infinite-scroll>` is defined, but nothing scrolls here.
 - **The page's scripts run as a browser runs them.** The page is read from its start, and a classic script runs where it is reached: one in the `<head>` before there is a `document.body`, one in the body before what comes after it. Deferred scripts and modules run at the end of the page, in its order; then come `DOMContentLoaded` and `load`. A script the page adds runs too, and `onclick="…"` in the markup. `window.App = …` and `App` are the same thing. What any of it throws is in `console`. The order is the one recorded from Chromium.
 - **A page that comes too early fails here too.** Until `@wcstack/state` is loaded a `<wcs-state>` is a plain element: a classic script in the body finds no `createState()` or `setInitialState()` on it. Nor is its state there when the page's modules, `DOMContentLoaded` and `load` run — inline, or a `src`; one in `json=` is. (In a browser that is a race: a page with much to load may have it by `load`. Here the state is always the later one, so that code which counts on it fails.) An inline state also runs once more, as the module script of the page that it is: a request at its top level is made twice.
 - **A page may ask for another address as it is loaded**: its language's, a login. The answer of `page_open` then begins with `leaves`, which says which, and `page_open` with that `url` opens it. (The rest of that answer is of the page as it was about to be left.)
@@ -200,7 +222,7 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
 
 ## Trust
 
-The page's code is JavaScript, and it runs in a thread of the server's process with the server's rights — the same as running the page's tests. The thread keeps pages apart; it is no sandbox. Open pages you would run tests of. `page_open`, `<wcs-state src>` and a request answered with a file read none outside `--root`, nor through a link that leads out of it. But the page's code is not confined: it can read and write whatever the process can. Its `fetch()` and its `WebSocket` reach no network; a package it imports from beside the page has Node's own ways out.
+The page's code is JavaScript, and it runs in a thread of the server's process with the server's rights — the same as running the page's tests. The thread keeps pages apart; it is no sandbox. Open pages you would run tests of. `page_open`, `<wcs-state src>` and a request answered with a file read none outside `--root`, nor through a link that leads out of it. But the page's code is not confined: it can read and write whatever the process can. Its `fetch()`, its `EventSource` and its `WebSocket` reach no network; a package it imports from beside the page has Node's own ways out.
 
 Over stdio, stdout carries the protocol. Everything the page prints goes to stderr instead, and into the next answer's `console`.
 
@@ -222,7 +244,7 @@ serveStdio(() => createMcpServer(pages));                   // the same pages be
 
 | Export | Description |
 |---|---|
-| `createPages(options?)` | The pages, without MCP: `open(file, init?)`, and `ask(call, …args)` for `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait` (nothing but the report) / `contents` (all that is stored) / `tree`. Each resolves with a `value` or an `error`, and — but for `tree` — with a `report` of what happened on the page since the last one: `changes`, `requests`, `console`, `returned`, `stored`, `location`, `history`, `leaves`. Also `onChange`, `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
+| `createPages(options?)` | The pages, without MCP: `open(file, init?)`, and `ask(call, …args)` for `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `send` / `wait` (nothing but the report) / `contents` (all that is stored) / `tree`. Each resolves with a `value` or an `error`, and — but for `tree` — with a `report` of what happened on the page since the last one: `changes`, `requests`, `received`, `console`, `returned`, `stored`, `location`, `history`, `leaves`. Also `onChange`, `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
 | `createMcpServer(pages)` | An `McpServer` (`@modelcontextprotocol/server`) with the tools and the resource above |
 | `run(argv, io)` | What `wcs-mcp` runs. Resolves with `{ pages, close() }`, or with an exit code when there is nothing to run (`--help`, a wrong argument) |
 
