@@ -70,7 +70,7 @@ describe("サーバーの自己紹介", () => {
 
   it("9 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["page_open", "page_go", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond"]);
+    expect(tools.map((t) => t.name)).toEqual(["page_open", "page_go", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond", "network_send"]);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
     expect(readOnly).toEqual(["state_describe", "state_read", "dom_snapshot"]);
     const write = tools.find((t) => t.name === "state_write")!;
@@ -439,6 +439,27 @@ describe("network_respond と requests", () => {
     expect(requests).toHaveLength(MAX_REQUESTS);
     expect(requests[0].url).toBe("/api/0");
     expect(requestsMore).toBe(3);
+  });
+});
+
+describe("network_send と received", () => {
+  it("開いた接続で送り、ページが送ったものは received に出る。終えれば ended", async () => {
+    writeFileSync(join(site.root, "live.html"), `<body><wcs-state><script type="module">export default { heard: [], add(text) { this.heard = [...this.heard, text]; } };</script></wcs-state><p data-wcs="textContent: heard|join(' ')"></p>
+      <wcs-ws url="/chat" data-wcs="message: last"></wcs-ws><script>window.ws = new WebSocket("/raw"); ws.onmessage = (e) => { ws.send(e.data + "!"); ws.send("[1,2]"); if (e.data === "bye") ws.close(3000); }; window.es = new EventSource("/events");</script></body>`);
+    const { requests } = await call("page_open", { file: "live.html", fresh: true });
+    const id = Object.fromEntries((requests as unknown as { id: number; url: string; opens: string }[]).map((one) => [one.url, one.id]));
+    expect((requests as unknown as { opens: string }[]).map(({ opens }) => opens)).toEqual(["WebSocket", "EventSource", "WebSocket"]);
+    for (const one of Object.values(id)) expect((await call("network_respond", { id: one })).payload).toEqual({ answered: one });
+    const raw = id["ws://localhost/raw"];
+    expect((await call("network_send", { id: raw, data: "hi" })).payload).toEqual({ sent: raw, received: [{ id: raw, data: "hi!" }, { id: raw, data: [1, 2] }] });
+    expect((await call("state_read", { path: "heard" })).payload).not.toHaveProperty("received");
+    expect((await call("network_send", { id: raw, data: "bye" })).payload.received).toEqual([{ id: raw, data: "bye!" }, { id: raw, data: [1, 2] }, { id: raw, closed: 3000 }]);
+    expect((await call("network_send", { id: id["/events"], data: 1, close: false, fail: false })).payload).toEqual({ sent: id["/events"] });
+    const { isError, payload } = await call("network_send", { id: raw, data: "late" });
+    expect(isError).toBe(true);
+    expect(payload.error).toMatch(/^No connection \d+ is open\. Open: .*EventSource/);
+    expect((await call("network_send", { id: id["/events"], close: true })).payload).toEqual({ ended: id["/events"] });
+    expect((await call("network_send", { id: id["ws://localhost/chat"], fail: true })).payload).toMatchObject({ ended: id["ws://localhost/chat"] });
   });
 });
 

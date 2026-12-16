@@ -1,5 +1,5 @@
 /**
- * The page host as an MCP server: nine tools and one resource.
+ * The page host as an MCP server: ten tools and one resource.
  *
  * Every tool answers with one JSON object, as text and as `structuredContent`. A failure is the
  * same shape with `error` and `isError` — the agent reads why and tries again. Three things ride along
@@ -17,8 +17,9 @@ import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
 import { changesAnswer, stateAnswer, stateAnswerSince } from "./answers.js";
 import type { ConsoleMessage } from "./consoleTap.js";
 import { SHOWN_VALUE_CHARS, type FireInit, type StateKey } from "./host.js";
-import type { RequestAnswer } from "./network.js";
+import type { Received, RequestAnswer } from "./network.js";
 import type { Report } from "./pagePort.js";
+import type { ServerMessage } from "./streams.js";
 import type { Asked, OpenInit, Pages } from "./threads.js";
 import { VERSION } from "./version.js";
 import type { DialogAnswer, StoredChange } from "./window.js";
@@ -29,7 +30,7 @@ export const STATE_URI = "wcs-state://root";
 /** The longest answer a tool gives, in characters of JSON; past it the agent is told to ask for less. */
 export const MAX_RESULT_CHARS = 100_000;
 
-/** The most changes an answer lists in "changed"; past them, "changedMore" says how many were left out. */
+/** The most changes an answer lists in "changed" (and the most it has in "stored" and "received"); past them, "changedMore" says how many were left out. */
 export const MAX_CHANGES = 50;
 
 /** The most requests an answer lists in "requests"; past them, "requestsMore" says how many were left out. */
@@ -78,11 +79,22 @@ function storedOf({ key, text, session }: StoredChange): Stored {
   }
 }
 
+/** What the page sent over a connection, as an answer lists it: the JSON in it, else its text. */
+function receivedOf({ id, data, closed }: Received): Payload {
+  if (data === undefined) return { id, closed };
+  try {
+    return { id, data: JSON.parse(data) as unknown };
+  } catch {
+    return { id, data };
+  }
+}
+
 const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
   "Start with page_open; open the page again after editing its files.",
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
   'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" ("headers" and "body" are there when it has any) until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
+  'A connection that stays open — a wcs-sse or an EventSource, a wcs-ws or a WebSocket — waits there too, marked "opens": network_respond opens it (or refuses it, with "status" or "fail"), then network_send sends over it, and ends it. What the page sends over a WebSocket is in "received".',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
   'Every answer\'s "changed" says what changed in the state since the last answer ({}: nothing), by path and with the value there now. Under "written": each path something wrote, a row\'s with its indexes ("todos.*.done [1]"). Under "unwritten": each top-level key whose value is not what it was though nothing wrote it — a getter that reads what was written, or a list changed in place, which neither the page nor a getter that reads it follows. A value that is long is named by its type, under "notShown". A path written and put back since is listed too.',
   'An answer has "location" when the page\'s address is not what it was (a router took a link over, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page and no router took it over, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
@@ -90,7 +102,7 @@ const INSTRUCTIONS = [
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
-  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: the elements of another package (wcs-ws) stay undefined, and page_open lists those. The page's own scripts run as in a browser, in its order; page_open lists those that cannot run here, with why (\"scriptsNotRun\").",
+  "Only @wcstack/state, router, fetch, storage, debounce, timer, sse and websocket run here: the elements of another package (wcs-upload) stay undefined, and page_open lists those. The page's own scripts run as in a browser, in its order; page_open lists those that cannot run here, with why (\"scriptsNotRun\").",
 ].join(" ");
 
 /** What `page_open` says of a page that asked for another address as it was loaded. */
@@ -137,7 +149,7 @@ export function createMcpServer(pages: Pages): McpServer {
     }
     // What changed in the state, what the page asks for, and what it printed ride along; none turns an
     // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
-    const { changes, requests, console: printed, returned, stored, location, history, leaves } = report;
+    const { changes, requests, console: printed, returned, stored, location, history, leaves, received } = report;
     payload.changed = changesAnswer(changes.slice(0, MAX_CHANGES));
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
     const listed = fitting(requests, MAX_REQUESTS, 1);
@@ -148,6 +160,8 @@ export function createMcpServer(pages: Pages): McpServer {
       kept.push({ level: "warn", text: `${printed.length - kept.length} more message(s) were left out: the answer was full.` });
     }
     payload.console = kept;
+    if (received !== undefined) payload.received = received.slice(0, MAX_CHANGES).map(receivedOf);
+    if (received !== undefined && received.length > MAX_CHANGES) payload.receivedMore = received.length - MAX_CHANGES;
     if (returned.length > 0) payload.returned = returned;
     if (stored.length > 0) payload.stored = stored.slice(0, MAX_CHANGES).map(storedOf);
     if (stored.length > MAX_CHANGES) payload.storedMore = stored.length - MAX_CHANGES;
@@ -314,7 +328,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Answer a request of the page",
       description:
-        'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true. Opening a page forgets those of the one before.',
+        'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true. Opening a page forgets those of the one before. One marked "opens" is a connection: the answer opens it, without a body, and network_send sends over it; another "status" than 200, or "fail", refuses it.',
       inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer } & RequestAnswer>({
         type: "object",
         properties: {
@@ -329,6 +343,34 @@ export function createMcpServer(pages: Pages): McpServer {
       }),
     },
     ({ id, dialog, ...response }) => answer(pages.ask({ call: "respond", dialog }, id, response), () => ({ answered: id })),
+  );
+
+  mcp.registerTool(
+    "network_send",
+    {
+      title: "Send over a connection of the page",
+      description:
+        'Sends a message over a connection that network_respond opened — an EventSource (wcs-sse) or a WebSocket (wcs-ws), by the "id" its request had — as the page\'s server would, and waits for the page to follow. Or ends it: "close" as the server does, "fail" as a lost connection. An EventSource connects again by itself after 3 s, and a wcs-ws with auto-reconnect when it was not closed with 1000: a new request, with a new id, is in a later answer.',
+      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer; close?: boolean | number } & Omit<ServerMessage, "close">>({
+        type: "object",
+        properties: {
+          id: { type: "integer", description: 'The connection\'s "id": its request\'s.' },
+          data: { description: "The message: a string as it is, anything else as JSON." },
+          event: { type: "string", description: 'EventSource only: the event\'s name (default "message").' },
+          lastEventId: { type: "string", description: 'EventSource only: the message\'s id, which the page gives back as "last-event-id" when it connects again.' },
+          retry: { type: "integer", minimum: 0, description: "EventSource only: how long the page waits before it connects again, in ms (default 3000)." },
+          close: { type: ["boolean", "integer"], description: "Ends the connection, after the data: true, or a WebSocket's close code (true is 1000)." },
+          reason: { type: "string", description: "WebSocket only: the reason beside the close code." },
+          fail: { type: "boolean", description: "true: the connection is lost, as when the network goes." },
+          dialog: DIALOG,
+        },
+        required: ["id"],
+      }),
+    },
+    ({ id, dialog, close, ...rest }) => {
+      const message: ServerMessage = { ...rest, ...(close === false || close === undefined ? {} : { close }) };
+      return answer(pages.ask({ call: "send", dialog }, id, message), () => ({ [message.close !== undefined || message.fail === true ? "ended" : "sent"]: id }));
+    },
   );
 
   mcp.registerResource(

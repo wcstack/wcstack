@@ -4,7 +4,7 @@
 
 AI エージェントは wcstack のページを書いても、それを試すブラウザを持っていません。自分の HTML を読み直し、正しそうだと判断して渡します — バインディングのパスを打ち間違えたまま、あるいはボタンがどこにも繋がっていないままで。
 
-`@wcstack/mcp` は [MCP](https://modelcontextprotocol.io) サーバー `wcs-mcp` です。ページをヘッドレスで（[`@wcstack/testing`](../testing/README.ja.md) と同じく happy-dom 上で）動かし、エージェントに 9 つのツールを渡します。ページを開く、state を見る、書き換える、利用者のようにクリックする、前の画面に戻る、ページのリクエストに答える、ページが表示している内容を読む。配線の間違いについて `@wcstack/state` が出力した内容は、答えと一緒に返ります。
+`@wcstack/mcp` は [MCP](https://modelcontextprotocol.io) サーバー `wcs-mcp` です。ページをヘッドレスで（[`@wcstack/testing`](../testing/README.ja.md) と同じく happy-dom 上で）動かし、エージェントに 10 個のツールを渡します。ページを開く、state を見る、書き換える、利用者のようにクリックする、前の画面に戻る、ページのリクエストに答える、開いている接続で送る、ページが表示している内容を読む。配線の間違いについて `@wcstack/state` が出力した内容は、答えと一緒に返ります。
 
 > **研究段階のプレビューです。** このパッケージは private で、npm には公開していません。`research/mcp` ブランチにあります。チェックアウトから実行してください。
 
@@ -74,6 +74,7 @@ Node 20 以降が必要です。MCP は stdio で話し、プロトコルの 202
 | `dom_snapshot` | `selector?` | `{ html }` — セレクタに一致した要素、または body 全体（`<wcs-state>` とスクリプトは、body のどこにあっても除く）。フォームのコントロールはいまの状態を示し、行の要素には `data-wcs-bound`（後述）が付きます |
 | `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | 最初に一致した要素でイベントを起こします。`value` / `checked` は、入力と同じく先に代入します。`{ defaultPrevented }`。フォームを送信した click には `submit` か `invalid`（後述）も返します |
 | `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | ページが出したリクエスト（後述）に答え、ページが追随するのを待ちます。`{ answered }` |
+| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?` | ページの開いている接続で送るか、接続を終え（後述）、ページが追いつくのを待ちます。`{ sent }` か `{ ended }` で、その `id` を返します |
 
 パスはキー、またはその下のドットパスです。`*` はリストの行を表し、`indexes` に `*` 1 つにつき行番号を 1 つ渡します。`state_read { "path": "items.*.name", "indexes": [1] }` は 2 行目の name を読みます。
 
@@ -133,6 +134,26 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 - リクエストが待っていても、ツールは答えを返します。`$connectedCallback` がリクエストを待つページは、バインディングが済んだ状態で開きます。メソッドがリクエストを待つ `state_call` は `{ "pending": true }` と答えます。どちらもリクエストに答えると続きが動きます。ほかのもの（ページ自身の「はい」ボタンのクリックなど）を待つメソッドも、長くて 3 秒で同じ答えになります。後で返した値は、後の答えに載ります: `"returned": [ { "method": "save", "result": "ok" } ]`。
 - デバウンスやタイマーには、ここでも実際の時間がかかります。答えの後にしたこと — 入力が止まってから検索が出すリクエストなど — は、次の答えに載ります。
 
+開いたままの接続も、`opens` の付いたリクエストとして `requests` で待ちます。`<wcs-sse>` や `EventSource`、`<wcs-ws>` や `WebSocket` です。`network_respond` で開くか、`status` か `fail` で断ります。開いた後は、サーバーが送るように、`network_send` で何度でも送れます。
+
+```
+agent → page_open       { "file": "state-sse-dashboard/index.html" }
+      ← { …, "requests": [ { "id": 1, "method": "GET", "url": "/api/metrics?host=a", "opens": "EventSource", "headers": { "accept": "text/event-stream" } }, … ], … }
+
+agent → network_respond { "id": 1 }                                                         // ページがつながる
+      ← { "answered": 1, "changed": { "written": { "sseLoading": false, "sseConnected": true }, "unwritten": { "leftStatusText": "connected" } }, … }
+
+agent → network_send    { "id": 1, "event": "metric", "data": { "cpu": 10, "rps": 42 } }    // 聞いている所へ届く
+      ← { "sent": 1, "changed": { "written": { "leftSamples": [ { "cpu": 10, "rps": 42 } ], "leftCount": 1 }, … }, … }
+
+agent → network_send    { "id": 1, "fail": true }                                           // 回線が切れる
+      ← { "ended": 1, "changed": { "written": { "sseConnected": false, "sseLoading": true }, "unwritten": { "leftStatusText": "connecting…" } }, … }
+```
+
+- `data` は、文字列ならそのまま、それ以外は JSON で送ります。`EventSource` には `event`（名前）、`lastEventId`、`retry` も渡せます。
+- ページが `WebSocket` で送ったものは、答えの `received` に載ります: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`。ページが閉じたときは `{ "id": 4, "closed": 1000 }` です。
+- `close` はサーバーとして接続を終えます。`true` か、`WebSocket` なら終了コードと `reason` です。`fail` は回線が切れたときと同じです。ページは、ブラウザと同じようにつなぎ直します。`EventSource` は 3 秒後（または `retry`）に、最後のイベントの id を `last-event-id` ヘッダーに付けて、`<wcs-ws auto-reconnect>` は `reconnect-interval` の後です。新しい id の新しいリクエストとして、その後の答えに載ります。
+
 ### ページにはアドレスがある
 
 `<wcs-router>` は window の履歴の上で動きます。シングルページアプリは、1 つのファイルがたくさんのアドレスで表示されるものなので、`page_open` は開くアドレスを受け取ります。
@@ -171,8 +192,9 @@ agent → page_go   { "steps": -1 }
   ```json
   "changed": { "written": { "todos.*.done [1]": true }, "unwritten": { "remaining": 1 } }
   ```
-- `requests` は、答えを待っているページのリクエストを古い順に並べ、続けて、前の答えの後にページが取りやめたものを並べます。各要素は `{ id, method, url }` で、あれば `headers`、`body`（最初の 2,000 文字）、`aborted` も付きます。どの答えにもあり、待っているものがなければ `[]` です。載るのは 50 件までで、残りの数は `requestsMore` が伝えます。
+- `requests` は、答えを待っているページのリクエストを古い順に並べ、続けて、前の答えの後にページが取りやめたものを並べます。各要素は `{ id, method, url }` で、あれば `headers`、`body`（最初の 2,000 文字）、`opens`、`aborted` も付きます。どの答えにもあり、待っているものがなければ `[]` です。載るのは 50 件までで、残りの数は `requestsMore` が伝えます。
 - `console` は、前の答えの後にページが出力したものの一覧で、各要素は `{ level, text }` です（続けて何度も出力されたものには `count` が付きます）。どの答えにもあり、ページが何も出力していなければ `[]` です。`@wcstack/state` は配線の間違いをここに報告するので、`page_open` の後に読んでください。エラーはそのメッセージ、要素はその開始タグで表します。
+- `received` は、前の答えの後にページが開いている接続で送ったものと、閉じた接続です（上記）。そのときだけ付き、載るのは 50 件までで、残りの数は `receivedMore` が伝えます。
 - `location`、`history`、`leaves` は、ページが移った先、移り方、求めた先です（上記）。そのときだけ付きます。
 - `stored` は、前の答えの後に `localStorage`（`"session": true` の付いたものは `sessionStorage`）で変わったものの一覧です。各キーに、いまの `value`、200 文字を超えるなら代わりに `length`、ページが消したなら `"removed": true` が付きます。そのときだけ付き、載るのは 50 件までで、残りの数は `storedMore` が伝えます（cookie も残りますが、ここには載りません）。保存済みのログインを開始時に消してしまうページなら、ここに出ます: `"stored": [ { "key": "shop.session", "removed": true } ]`。
 - `returned` は、`state_call` が `pending` と答えたメソッドのうち、前の答えの後に終わったものの一覧です。各要素は `{ method, result }` で、結果が 200 文字を超えるときは代わりに `type`、例外を投げたときは `error` が付きます。そのときだけ付きます。
@@ -182,7 +204,7 @@ agent → page_go   { "steps": -1 }
 
 ## 動くもの、動かないもの
 
-- **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのパッケージの要素（`<wcs-ws>` など）は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。ページ独自の要素は、ページのスクリプトが定義します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
+- **動くのは `@wcstack/state`、`router`、`fetch`、`storage`、`debounce`、`timer`、`sse`、`websocket` です** — 本物のパッケージの、このパッケージと同じバージョンです。ほかのパッケージの要素（`<wcs-upload>` など）は未知の要素のまま何もせず、`page_open` がそれらを `undefinedElements` として列挙します。ページ独自の要素は、ページのスクリプトが定義します。`<wcs-infinite-scroll>` は定義されますが、ここでは何もスクロールしません。
 - **ページのスクリプトは、ブラウザと同じように動きます。** ページは先頭から読まれ、ふつうのスクリプトは読まれた所で動きます。`<head>` のものは `document.body` ができる前、本文のものはその後ろにあるものより前です。`defer` のものとモジュールは、ページを読み終えてから書かれた順に動き、その後に `DOMContentLoaded` と `load` が来ます。ページが後から足したスクリプトと、マークアップの `onclick="…"` も動きます。`window.App = …` と `App` は同じものです。どこで投げたものも `console` に出ます。順番は Chromium で記録したものです。
 - **早すぎるコードは、ここでも失敗します。** `@wcstack/state` が読み込まれるまで、`<wcs-state>` はただの要素です。本文のふつうのスクリプトからは、`createState()` も `setInitialState()` も見つかりません。インラインや `src` の state は、ページのモジュール、`DOMContentLoaded`、`load` の時点でもまだありません（`json=` のものはあります）。ブラウザではどちらが先かは決まっておらず、読み込むものが多いページでは `load` に間に合うこともあります。ここでは state がいつも後なので、間に合うことを当てにしたコードは失敗します。また、インラインの state は、ページのモジュールスクリプトとしてもう一度動きます。最上位で送るリクエストは 2 回になります。
 - **読み込みの途中で、別のアドレスへ移ろうとするページがあります**（言語つきのアドレス、ログインなど）。そのとき `page_open` の答えは `leaves` で始まり、その先を示すので、それを `url` に渡して開いてください（その答えの残りは、離れようとしていたページのものです）。
@@ -200,7 +222,7 @@ agent → page_go   { "steps": -1 }
 
 ## 信頼
 
-ページのコードは JavaScript で、サーバーのプロセスのスレッドの中で、サーバーの権限で動きます — ページのテストを実行するのと同じです。スレッドはページどうしを分けるもので、サンドボックスではありません。テストを実行してよいページだけを開いてください。`page_open`、`<wcs-state src>`、ファイルで答えるリクエストは、`--root` の外のファイルを読みません。外へ出るリンク（シンボリックリンク）の先も同じです。ただし、ページのコードは閉じ込められていません。プロセスが読み書きできるものは何でも読み書きできます。`fetch()` と `WebSocket` はネットワークに届きませんが、ページの横から `import` したパッケージには、Node 自身の出口があります。
+ページのコードは JavaScript で、サーバーのプロセスのスレッドの中で、サーバーの権限で動きます — ページのテストを実行するのと同じです。スレッドはページどうしを分けるもので、サンドボックスではありません。テストを実行してよいページだけを開いてください。`page_open`、`<wcs-state src>`、ファイルで答えるリクエストは、`--root` の外のファイルを読みません。外へ出るリンク（シンボリックリンク）の先も同じです。ただし、ページのコードは閉じ込められていません。プロセスが読み書きできるものは何でも読み書きできます。`fetch()`、`EventSource`、`WebSocket` はネットワークに届きませんが、ページの横から `import` したパッケージには、Node 自身の出口があります。
 
 stdio では stdout がプロトコルを運びます。ページが出力したものはすべて stderr に送られ、次の答えの `console` に入ります。
 
@@ -222,7 +244,7 @@ serveStdio(() => createMcpServer(pages));                   // すべての接�
 
 | エクスポート | 説明 |
 |---|---|
-| `createPages(options?)` | MCP なしのページ: `open(file, init?)` と、`describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait`（報告だけ） / `contents`（保存されているものすべて） / `tree` のための `ask(call, …args)`。どれも `value` か `error` と、（`tree` 以外は）前の答えの後にページで起きたことの `report`（`changes`、`requests`、`console`、`returned`、`stored`、`location`、`history`、`leaves`）で解決します。ほかに `onChange`、`close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
+| `createPages(options?)` | MCP なしのページ: `open(file, init?)` と、`describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `send` / `wait`（報告だけ） / `contents`（保存されているものすべて） / `tree` のための `ask(call, …args)`。どれも `value` か `error` と、（`tree` 以外は）前の答えの後にページで起きたことの `report`（`changes`、`requests`、`received`、`console`、`returned`、`stored`、`location`、`history`、`leaves`）で解決します。ほかに `onChange`、`close`。オプション: `root`（省略時はカレントディレクトリ）、`timeout`（ページの準備を待つ ms、省略時 10000）、`stderr`（ページの console の送り先） |
 | `createMcpServer(pages)` | 上のツールとリソースを持つ `McpServer`（`@modelcontextprotocol/server`） |
 | `run(argv, io)` | `wcs-mcp` が実行するもの。`{ pages, close() }` で解決するか、実行するものがないとき（`--help`、引数の間違い）は終了コードで解決します |
 
