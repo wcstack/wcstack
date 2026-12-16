@@ -7,6 +7,34 @@
 /** How deep a value is followed before `"[depth]"` stands in for the rest. */
 const MAX_DEPTH = 32;
 
+/** What was thrown, as text. Anything can be: an `Error`, a string, `null`, an object without a prototype. */
+export function textOf(thrown: unknown): string {
+  try {
+    if (thrown instanceof Error) return String(thrown.message);
+    return typeof thrown === "object" && thrown !== null ? JSON.stringify(toJsonable(thrown)) : String(thrown);
+  } catch {
+    return "something that cannot be shown";
+  }
+}
+
+/** Reads part of a value, whose own code (a getter, `toJSON()`) may throw. */
+function attempt(read: () => unknown): unknown {
+  try {
+    return read();
+  } catch (error) {
+    return `[error: ${textOf(error)}]`;
+  }
+}
+
+/** `Array.isArray()`, which throws for a proxy that was revoked. */
+export function isList(value: unknown): value is unknown[] {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function convert(value: unknown, depth: number, parents: object[]): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
@@ -19,7 +47,7 @@ function convert(value: unknown, depth: number, parents: object[]): unknown {
   if (parents.includes(object)) return "[circular]";
   if (depth >= MAX_DEPTH) return "[depth]";
   if (typeof (object as { toJSON?: unknown }).toJSON === "function") {
-    return convert((object as { toJSON(): unknown }).toJSON(), depth + 1, [...parents, object]);
+    return convert(attempt(() => (object as { toJSON(): unknown }).toJSON()), depth + 1, [...parents, object]);
   }
   // a DOM node (an element handle kept in the state): its tag, not its tree
   if (typeof (object as { nodeType?: unknown }).nodeType === "number") {
@@ -34,8 +62,8 @@ function convert(value: unknown, depth: number, parents: object[]): unknown {
   if (object instanceof Map) return { "[Map]": [...object].map(([k, v]) => [item(k), item(v)]) };
   if (object instanceof Set) return { "[Set]": [...object].map(item) };
   const out: Record<string, unknown> = {};
-  for (const [key, v] of Object.entries(object)) {
-    const converted = convert(v, depth + 1, inside);
+  for (const key of Object.keys(object)) {
+    const converted = convert(attempt(() => (object as Record<string, unknown>)[key]), depth + 1, inside);
     if (converted !== undefined) out[key] = converted;
   }
   return out;
@@ -49,12 +77,17 @@ function convert(value: unknown, depth: number, parents: object[]): unknown {
  * object and is `null` in an array, as in JSON.
  */
 export function toJsonable(value: unknown): unknown {
-  return convert(value, 0, []);
+  return attempt(() => convert(value, 0, []));
+}
+
+/** A state path with the rows of its `*`, as an answer writes it: `"todos.*.done [1]"`. */
+export function placeOf(path: string, indexes: readonly number[] = []): string {
+  return indexes.length === 0 ? path : `${path} [${indexes.join(",")}]`;
 }
 
 /** A short name for what a value is: `"string"`, `"null"`, `"array(3)"`, `"object"`, … */
 export function typeOf(value: unknown): string {
   if (value === null) return "null";
-  if (Array.isArray(value)) return `array(${value.length})`;
+  if (isList(value)) return `array(${value.length})`;
   return typeof value;
 }

@@ -5,23 +5,31 @@ import { run, USAGE, type Running } from "../src/main";
 import { STATE_URI } from "../src/server";
 import { VERSION } from "../src/version";
 import { copySite, type Site } from "./site";
+import { builtThread, type BuiltThread } from "./thread";
+
+// (the thread's module is built first, and each page is a thread: on a busy machine that takes its time)
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let site: Site;
+let thread: BuiltThread;
 let printed: string[];
 let stderr: string[];
 
 const io = (extra: { transport?: InMemoryTransport; cwd?: string } = {}) => ({
   print: (text: string) => { printed.push(text); },
   stderr: (line: string) => { stderr.push(line); },
+  thread: thread.url,
   ...extra,
 });
 
-beforeAll(() => {
+beforeAll(async () => {
   site = copySite();
+  thread = await builtThread();
 });
 
 afterAll(() => {
   site.remove();
+  thread.remove();
 });
 
 beforeEach(() => {
@@ -90,8 +98,8 @@ describe("サーバーとして動く", () => {
   it("最初のページを開いた状態で始まる(2025-11-25 の接続)", async () => {
     const c = await start(["--root", site.root, "cart/index.html"]);
     expect(c.getNegotiatedProtocolVersion()).toBe("2025-11-25");
-    expect(running!.host.page).toBe("cart/index.html");
-    expect(await text(c, "state_read", { path: "total" })).toEqual({ value: 275 });
+    expect(running!.pages.page).toBe("cart/index.html");
+    expect(await text(c, "state_read", { path: "total" })).toEqual({ value: 275, changed: {}, requests: [{ id: 1, method: "GET", url: "/api/items" }], console: [] });
     expect(stderr.join("\n")).toContain(`wcs-mcp ${VERSION}: serving pages under ${site.root}`);
   });
 
@@ -104,7 +112,7 @@ describe("サーバーとして動く", () => {
     });
     const subscription = await c.listen({ resourceSubscriptions: [STATE_URI] });
     expect(subscription.honoredFilter).toEqual({ resourceSubscriptions: [STATE_URI] });
-    expect(await text(c, "state_write", { path: "count", value: 9 })).toEqual({ value: 9 });
+    expect(await text(c, "state_write", { path: "count", value: 9 })).toMatchObject({ value: 9, changed: { written: { count: 9 }, unwritten: { label: "9 clicks" } }, console: [] });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(updated).toContain(STATE_URI);
     await subscription.close();
@@ -112,14 +120,14 @@ describe("サーバーとして動く", () => {
 
   it("ページを指定しなければ、開かずに始まる。root は cwd", async () => {
     const c = await start([], {}, site.root);
-    expect(running!.host.page).toBeNull();
-    expect(running!.host.root).toBe(site.root);
+    expect(running!.pages.page).toBeNull();
+    expect(running!.pages.root).toBe(site.root);
     expect((await text(c, "page_open", { file: "inline.html" })).page).toBe("inline.html");
   });
 
   it("最初のページが開けなくても始まり、理由が最初の答えの console に載る", async () => {
     const c = await start(["--root", site.root, "nope.html"]);
-    expect(running!.host.page).toBeNull();
+    expect(running!.pages.page).toBeNull();
     const answer = await text(c, "state_describe");
     expect(answer.error).toMatch(/No page is open/);
     expect(JSON.stringify(answer.console)).toContain(`wcs-mcp could not open \\"nope.html\\" at the start`);

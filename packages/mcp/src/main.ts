@@ -1,12 +1,12 @@
 /**
  * `wcs-mcp` — what the bin runs, apart from the process's own wiring (src/cli.ts): read the
- * arguments, open the host, serve it over stdio.
+ * arguments, make the pages ready, serve them over stdio.
  */
 import { parseArgs } from "node:util";
 import type { Transport } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createPageHost, type PageHost } from "./host.js";
 import { createMcpServer } from "./server.js";
+import { createPages, type Pages } from "./threads.js";
 import { VERSION } from "./version.js";
 
 export const USAGE = `wcs-mcp ${VERSION} — an MCP server (stdio) that runs a wcstack page headlessly
@@ -29,11 +29,13 @@ export interface RunIo {
   readonly cwd?: string;
   /** The transport to serve on, instead of the process's stdio (a test's in-memory pair). */
   readonly transport?: Transport;
+  /** See `PagesOptions.thread`. */
+  readonly thread?: URL;
 }
 
 export interface Running {
-  readonly host: PageHost;
-  /** Ends the connection and closes the host. */
+  readonly pages: Pages;
+  /** Ends the connection and the pages. */
   close(): Promise<void>;
 }
 
@@ -68,33 +70,31 @@ export async function run(argv: readonly string[], io: RunIo): Promise<Running |
     return 0;
   }
 
-  let host: PageHost;
+  let pages: Pages;
   try {
-    host = await createPageHost({ root: values.root ?? io.cwd, stderr: io.stderr });
+    pages = createPages({ root: values.root ?? io.cwd, stderr: io.stderr, thread: io.thread });
   } catch (error) {
     io.stderr(`wcs-mcp: ${(error as Error).message}`);
     return 1;
   }
   const [page] = positionals;
   if (page !== undefined) {
-    try {
-      await host.open(page);
-    } catch (error) {
-      // the server still starts: the agent reads this with its first answer, and opens a page itself
-      host.report("error", `wcs-mcp could not open "${page}" at the start: ${(error as Error).message}`);
-    }
+    // (the server starts whatever came of it: the agent reads this with its first answer, and opens a page itself)
+    const { error, report } = await pages.open(page);
+    pages.keep(report);
+    if (error !== undefined) pages.say("error", `wcs-mcp could not open "${page}" at the start: ${error}`);
   }
 
-  const handle = serveStdio(() => createMcpServer(host), {
+  const handle = serveStdio(() => createMcpServer(pages), {
     transport: io.transport,
     onerror: (error) => io.stderr(`wcs-mcp: ${error.message}`),
   });
-  io.stderr(`wcs-mcp ${VERSION}: serving pages under ${host.root}`);
+  io.stderr(`wcs-mcp ${VERSION}: serving pages under ${pages.root}`);
   return {
-    host,
+    pages,
     async close() {
       await handle.close();
-      await host.close();
+      await pages.close();
     },
   };
 }

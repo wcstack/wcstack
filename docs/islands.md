@@ -2,16 +2,18 @@
 
 **日本語版**: [islands.ja.md](./islands.ja.md)
 
-Most wcstack documents assume the page is wcstack's: one HTML file, the state binds it once, `@wcstack/router` inserts what it shows. Two common pages break that assumption. A **server-rendered site** builds its pages from its own templates and swaps them with htmx or Turbo, and wcstack adds a few interactive pieces — islands — to it. A **widget** is pasted into other sites' pages, some of which run wcstack themselves, at another version. This guide says what changes on such pages, what wcstack does, and what the page has to do. It comes from the `community-hall` seam app: a community hall's CMS site with htmx 2 and five wcstack islands, and a booking widget on a partner inn's Turbo site that runs wcstack 4.17 for its own contact form ([seam-apps.md](./seam-apps.md)).
+Most wcstack documents assume the page is wcstack's: one HTML file, the state binds it once, `@wcstack/router` inserts what it shows. Three common pages break that assumption. A **server-rendered site** builds its pages from its own templates and swaps them with htmx or Turbo, and wcstack adds a few interactive pieces — islands — to it. A **widget** is pasted into other sites' pages, some of which run wcstack themselves, at another version. A **page React or Vue draws** — an Inertia app — leaves wcstack a part of a component. This guide says what changes on such pages, what wcstack does, and what the page has to do. It comes from the `community-hall` seam app: a community hall's CMS site with htmx 2 and five wcstack islands, and a booking widget on a partner inn's Turbo site that runs wcstack 4.17 for its own contact form ([seam-apps.md](./seam-apps.md)). What it says of Blade, Livewire, React and Vue was measured on Laravel pages, with wcstack 4.34, Livewire 4.4, Inertia 3.11, React 19 and Vue 3.5.
 
 ## What changes
 
 | On the page | What happens | What to do |
 |---|---|---|
 | The body is replaced (htmx's `hx-boost`, Turbo Drive) | The root `<wcs-state>` goes with the old body; the new body's root binds the new page. | Put one root in the body the navigator swaps. Not in a part it keeps (`hx-preserve`, `data-turbo-permanent`): the old root stays, and the new page's markup is never bound. |
-| A part of the page is replaced (`hx-get` into `#results`, a Turbo frame) | The new markup is not bound: the state walked the page once. Since 4.20 the `diagnostics` add-on warns (`[wcs/inserted-unbound]`). | Hand each inserted element to the binder, and let go of what is thrown away ([Handing over inserted markup](#handing-over-inserted-markup)). |
-| Back / Forward restores a cached copy (htmx's history, Turbo's snapshot cache) | The copy is the page as it was drawn: no `<template>` to render from, no comment binding to update. It looks right and never changes. Since 4.20 the `diagnostics` add-on warns (`[wcs/rendered-copy]`). | Turn that cache off where islands are: `hx-history="false"` on `<body>`; `<meta name="turbo-cache-control" content="no-cache">`. Back then loads the page from the server (a round trip; htmx restores no scroll position without its snapshot). |
+| A part of the page is replaced (`hx-get` into `#results`, a Turbo frame, an `@if` in a Livewire component) | The new markup is not bound: the state walked the page once. Since 4.20 the `diagnostics` add-on warns (`[wcs/inserted-unbound]`). | Hand each inserted element to the binder, and let go of what is thrown away ([Handing over inserted markup](#handing-over-inserted-markup)). |
+| Back / Forward restores a cached copy (htmx's history, Turbo's snapshot cache, Livewire's `wire:navigate`) | The copy is the page as it was drawn: no `<template>` to render from, no comment binding to update. It looks right and never changes. Since 4.20 the `diagnostics` add-on warns (`[wcs/rendered-copy]`). | Turn that cache off where islands are: `hx-history="false"` on `<body>`; `<meta name="turbo-cache-control" content="no-cache">`. Back then loads the page from the server (a round trip; htmx restores no scroll position without its snapshot). On Livewire, load the page again ([On a Livewire page](#on-a-livewire-page)). |
 | The server updates an element a binding renders (`hx-swap-oob`) | The bound element is replaced by an unbound one: the binding goes on writing into the old element, which is gone. | One owner per element: the island renders it, or the server does. |
+| Livewire renders a component again | It rewrites the component's DOM to match the server's HTML: the text, rows and attributes the bindings drew there are gone, and the next write to the list fails (`reading 'insertBefore'`). | Put the component's islands in an element with `wire:ignore`, keep the root and the volumes outside the components, and pass values as events ([On a Livewire page](#on-a-livewire-page)). |
+| An island sits inside a React or Vue component | Bindings written in the component's template enter the page after the walk: they are not bound. A `<template>` written there has an empty `.content`: handed over, its `for:` draws no row. Since 4.35 (not released yet) the `diagnostics` add-on warns (`[wcs/template-children]`); up to 4.34 nothing said so. | Have the component render an empty element, and build the island in it from an HTML string ([An island in a React or Vue component](#an-island-in-a-react-or-vue-component)). Where the I/O nodes are enough, use them through an [adapter](./framework-adapter-integration.md), without a state. |
 | htmx attributes inside a `for:` / `if:` template | Rows are cloned after htmx processed the page: htmx never sees an `hx-get` in a row. A binding that changes an `hx-*` attribute is not seen either (htmx reads them when it processes the element). | Keep `hx-*` outside wcstack templates, or call `htmx.process()` on the rows. |
 | htmx decides on the event a binding answers | htmx acts during the event's dispatch; wcstack applies bindings a microtask later. An attribute a binding sets (`attr.data-invalid:`) still has its previous value when htmx reads it. | Decide in htmx's own events (`htmx:confirm`), or add a `delay:` to the trigger. |
 | The server's templates also use `{{ }}` | A CMS field the server leaves in the page would become a binding. | `$behavior: { enableMustache: false }` in the state, and write bindings as `data-wcs` and comment bindings (`<!--@@: x-->`). Since 4.20 the lint follows the declaration. |
@@ -38,10 +40,11 @@ The server writes the page's values as a JSON data block, and a volume mounts it
 
 The behaviour (methods, getters) stays in a static file, `site.js`, and only the data is the page's own. The values are in the tree at `user.*` before the page is bound: the first render has them, and so do the root's getters and its `$connectedCallback` (`this["user.name"]`). After that they are ordinary state — bindings write back to them and the root's methods write them. Nothing is added to a Content-Security-Policy ([csp.md](./csp.md)), and on a swapped page (htmx's `hx-boost`, Turbo Drive) each page's volume carries that page's values.
 
-- **Write the JSON with the helper the framework has for a JSON script** — Django's `json_script`, Jinja's `|tojson`, Rails' `json_escape`, Razor's `Json.Serialize`. A `<` in the data has to be written `\u003c`: otherwise a `</script>` in a value ends the block. JSON takes no comments.
+- **Write the JSON with the helper the framework has for a JSON script** — Django's `json_script`, Jinja's `|tojson`, Rails' `json_escape`, Razor's `Json.Serialize`, Laravel's `@json($user)`. A `<` in the data has to be written `\u003c`: otherwise a `</script>` in a value ends the block, and a `<!--<script>` keeps it from ending — the volume, the root and the rest of the page become its text, and the console is silent. JSON takes no comments.
+- **Blade's `@json` takes one variable.** It splits what is between its parentheses at every comma, as a value, options and a depth. `@json(['name' => $name, 'roles' => $roles])` and `@json($user->only(['name', 'email']))` therefore lose the escaping of `<`, and look right until a value holds `<!--<script>` (a `</script>` does not show it: PHP writes `/` as `\/`). To build the value in the view, write `{!! Js::encode([...]) !!}`. `Js::from` and `@js` write a JavaScript expression, not JSON, and the volume fails to initialize.
 - **The seed, then the volume, then the root.** The volume reads the script when it starts. Where the tags are defined while the page still arrives (an `async` script and a streamed response), a seed written after the volume is not there yet — `no <script> with id "init"`, and the volume is not grafted — and a root written before the volume binds the page without it: its `$connectedCallback` reads `undefined`.
 - **The root does not declare the mount's key.** A root state that has a `user` of its own refuses the volume (`will not graft: the root state already has "user"`), and the page shows the root's values. Nothing fills in for the seed either: a key it leaves out is `undefined`, and an empty script is `{}`. Have the server write every key the page reads.
-- **The lint does not see a seed the template writes.** With the JSON written out in the file, it checks the paths under `user.*`. With `{{ seed|tojson }}` or `<%= … %>` in its place it reports nothing under the mount — a misspelt `user.nmae` passes. The root's paths are checked as before.
+- **The lint does not see a seed the template writes.** With the JSON written out in the file, it checks the paths under `user.*`. With `{{ seed|tojson }}`, `@json($user)` or `<%= … %>` in its place it reports nothing under the mount — a misspelt `user.nmae` passes. The root's paths are checked as before.
 
 When the root is to own the shape — for its defaults, or for the lint — declare the keys in the root and read the seed in `$connectedCallback`:
 
@@ -55,7 +58,7 @@ export default {
 };
 ```
 
-The page is bound with the declared values, and the server's are written after that. A volume with `json=` takes the same data in an attribute, where the quoting is the template's to get right: Jinja's `|tojson` is not safe in a double-quoted attribute.
+The page is bound with the declared values, and the server's are written after that. A volume with `json=` takes the same data in an attribute, where the quoting is the template's to get right: Jinja's `|tojson` and Blade's `@json` are not safe in a double-quoted attribute (in Blade, write `json="{{ Js::encode($user) }}"`).
 
 ## Handing over inserted markup
 
@@ -87,6 +90,130 @@ document.addEventListener("turbo:frame-render", (e) => {
 - **Before `@wcstack/state` has loaded** the binder is `undefined`; markup inserted before then is bound by the first walk.
 
 The rules are in the state README ([Inserting markup yourself](../packages/state/README.md#inserting-markup-yourself)) and the protocol in [binder-protocol-design.md](./binder-protocol-design.md) §10.
+
+## On a Livewire page
+
+Livewire renders a component on the server and rewrites the component's DOM to match. Outside the components the page is bound as any server-rendered page is. Inside one, an island needs an element Livewire leaves alone:
+
+```blade
+{{-- the page: the root, outside every component --}}
+<script type="application/json" id="init">@json($user)</script>
+<wcs-state mount="user" state="init"></wcs-state>
+<wcs-state src="/js/site.js"></wcs-state>
+
+<div data-wcs="onprofile-renamed: renamed">
+  <livewire:profile :name="$user['name']" />
+</div>
+
+{{-- the component's view --}}
+<div>
+  <p>{{ $name }}</p>
+  <div wire:ignore>
+    <p data-wcs="textContent: user.name"></p>
+  </div>
+</div>
+```
+
+and the page hands over the islands Livewire adds later:
+
+```js
+const ISLAND = "[wire\\:ignore]";
+const binder = () => globalThis[Symbol.for("wcstack.binder")];
+const islandsIn = (el) => (el.matches?.(ISLAND) ? [el] : [...(el.querySelectorAll?.(ISLAND) ?? [])]);
+
+// the islands Livewire adds to a component, and the ones it takes out
+document.addEventListener("livewire:init", () => {
+  Livewire.hook("morph.added", ({ el }) => { for (const island of islandsIn(el)) binder()?.bind(island); });
+  Livewire.hook("morph.removed", ({ el }) => { for (const island of islandsIn(el)) binder()?.release?.(island); });
+});
+
+// Back / Forward after wire:navigate: not the copy as drawn, the page from the server (the URL has changed already)
+document.addEventListener("livewire:navigate", (e) => {
+  if (!e.detail.cached) return;
+  e.preventDefault();
+  location.reload();
+});
+```
+
+Load it from a `<script type="module">` in the `<head>`: that is in time for `livewire:init`.
+
+- **`wire:ignore` around every island.** Only those are handed over: an island without it would be bound, and emptied by the component's next render.
+- **The root and the volumes stay outside the components.** A volume in a part Livewire takes out and puts back is refused the second time (`will not graft: another volume already holds "card"`), and the new markup shows the old value.
+- **Values cross as events.** To the component: `Livewire.dispatch("rename", { name: this.draft })` in a method of the state, and `#[On('rename')]` on the component's. From it: `$this->dispatch('profile-renamed', name: $name)`, which bubbles to the element around the component (`onprofile-renamed: renamed`); the value is `event.detail.name`.
+- **`wire:model` or `data-wcs` on an input, not both.** What the state writes into the input fires no `input` event, so Livewire keeps its own value.
+- **Back after `wire:navigate`** would show two values at once: the state starts from the page's seed, and the component has what it last held. Following a `wire:navigate` link needs nothing: the new body's root starts with the new page's values.
+- **Content-Security-Policy.** wcstack's part runs under `script-src 'self'`. Livewire's default build needs `'unsafe-eval'` for `wire:click`; with `csp_safe` on in `config/livewire.php`, both run without it.
+
+## An island in a React or Vue component
+
+When a team writes its pages in React or Vue and wants a camera, a socket or a stream, the I/O nodes work through an adapter, without a state ([framework-adapter-integration.md](./framework-adapter-integration.md)): start there. An island is for markup with `data-wcs` inside such a page: markup the server-rendered pages use too, or a page being moved from one to the other. The root goes outside the element the framework renders into (in an Inertia app, in the root view beside `#app`), with the server's values in a seed as above (there, `@json($page['props']['user'])`).
+
+```js
+// bridge.js — used by React and Vue
+const binder = () => globalThis[Symbol.for("wcstack.binder")];
+
+// The island: wcstack draws what is in el. html is a constant — values go through the state. Returns the cleanup.
+export function mountIsland(el, html) {
+  el.innerHTML = html;
+  const nodes = [...el.children];
+  for (const node of nodes) binder()?.bind(node);
+  return () => {
+    for (const node of nodes) binder()?.release?.(node);
+    el.replaceChildren();
+  };
+}
+
+// Props to state, as a copy (Vue's props are Proxies, which structuredClone refuses)
+export async function writeState(path, value) {
+  await customElements.whenDefined("wcs-state");
+  const root = document.querySelector("wcs-state:not([mount])");
+  await root.initializePromise;
+  root.createState("writable", (state) => { state[path] = JSON.parse(JSON.stringify(value)); });
+}
+```
+
+```jsx
+// React
+export function Island({ html, on, ...rest }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => mountIsland(ref.current, html), [html]);
+  useEffect(() => { // the events that bubble out of the island
+    const el = ref.current;
+    const entries = Object.entries(on ?? {});
+    for (const [type, fn] of entries) el.addEventListener(type, fn);
+    return () => { for (const [type, fn] of entries) el.removeEventListener(type, fn); };
+  });
+  return <div ref={ref} {...rest} />;
+}
+
+// in a component
+useEffect(() => { writeState("user", user); }, [user]);
+return <Island html={card} on={{ rename: (event) => save(event.detail) }} />;
+```
+
+```vue
+<!-- Island.vue — its events arrive as <Island @rename="…"> -->
+<script setup>
+import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { mountIsland } from "./bridge.js";
+
+const props = defineProps({ html: String });
+const el = useTemplateRef("el");
+let unmount;
+onMounted(() => { unmount = mountIsland(el.value, props.html); });
+onBeforeUnmount(() => unmount());
+</script>
+
+<template><div ref="el"></div></template>
+```
+
+- **An HTML string, not the component's template.** React and Vue create a `<template>` and append its children to the element, not to its `.content`: a `for:` or an `if:` there draws nothing (`[wcs/template-children]`, since 4.35 (not released yet)). React also fails when it takes out a `<template>` wcstack has replaced by its mark (`NotFoundError` from `removeChild`).
+- **Built anew each time it is mounted.** Released nodes are not bound again. React's Strict Mode runs an effect, its cleanup and the effect again in development: an island that keeps its nodes — `dangerouslySetInnerHTML`, with `bind` in the effect and `release` in its cleanup — stops changing there, and works in the production build.
+- **Values go from props to the state, and back as events.** In Vue, `watch(() => props.user, (user) => writeState("user", user), { immediate: true })`. Without the copy, a write to the state changes the props themselves. Do not write from the state into a path that comes from props; keep what the user is typing under a key of its own. An effect (a `watch`) runs when its prop changes, and Inertia keeps the object of a prop that came back equal: a value the state changed stays on the page when the server's did not change.
+- **The root outlives the component**, and with Inertia the page: so do its values.
+- **Dispatch from `event.target`** in a handler of the state. `event.currentTarget` is the root there, since `onclick:` is delegated.
+- **`stopPropagation()` in a component around the island** — a dialog's content, often — stops a delegated `onclick:` with no word. `onclick#direct:` is not stopped.
+- **Keep the markup in an `.html` file** (`import card from "./card.html?raw"` with Vite). The lint reads neither `.jsx` nor `.vue`. It reads that file, and checks its paths when a `wcstack.manifest.json` beside it declares the [`stateSchema`](../packages/lint/README.md#declaring-a-state-contract-stateschema).
 
 ## A widget on a page that runs its own wcstack
 
@@ -127,4 +254,4 @@ customElements.define("partner-widget", PartnerWidget);
 
 - **The lint** reads the server's templates, in which `{{ }}` is the server's syntax, and fragments that have no `<wcs-state>`. Since 4.20 it follows `enableMustache: false` and reports a file with bindings and no state (`wcs/state-absent`) instead of passing it unchecked. To check a fragment's paths, lint the pages as the browser gets them: render them through the server, put each fragment into its page, and run `wcs-validate --root=<the site's public directory>` on the result.
 - **The diagnostics add-on** (in `@wcstack/state` and `/auto`) reports inserted markup nothing bound (`[wcs/inserted-unbound]`) and a cached copy of a drawn page (`[wcs/rendered-copy]`). A main-flow test that fails on any console warning catches both.
-- **Unit tests** with `@wcstack/testing` import a state module anew for each `mount()`, so they never saw two roots share one module's object (fixed in 4.20). Test page-to-page flows in a browser.
+- **Unit tests** with `@wcstack/testing` import a state module anew for each `mount()`, so they never saw two roots share one module's object (fixed in 4.20). happy-dom puts the children appended to a `<template>` in its `.content`, as no browser does: a `for:` written in JSX draws its rows in a unit test and none on the page. Test page-to-page flows, and islands inside components, in a browser.

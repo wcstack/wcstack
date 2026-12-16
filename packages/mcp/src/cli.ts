@@ -4,6 +4,9 @@
  */
 import { run } from "./main.js";
 
+// (a client may close its end of stderr: a line that cannot be written is no reason to stop)
+process.stderr.on("error", () => undefined);
+
 const outcome = await run(process.argv.slice(2), {
   print: (text) => { process.stdout.write(text); },
   stderr: (line) => { process.stderr.write(`${line}\n`); },
@@ -12,17 +15,8 @@ const outcome = await run(process.argv.slice(2), {
 if (typeof outcome === "number") {
   process.exitCode = outcome;
 } else {
-  // Page code that fails outside a call — in a timer, in a promise nobody awaits — must not take
-  // the server down: it is the page that is wrong, and the agent reads it with its next answer.
-  process.on("unhandledRejection", (reason) => {
-    outcome.host.report("error", `Unhandled rejection in the page: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
-  });
-  process.on("uncaughtException", (error) => {
-    outcome.host.report("error", `Uncaught exception in the page: ${error.stack ?? error.message}`);
-  });
-
   // The client closing its end is the end (the stdio binding: exit promptly when stdin closes);
-  // the page's timers would otherwise keep the process alive.
+  // the pages' threads would otherwise keep the process alive.
   let ending = false;
   const end = (): void => {
     if (ending) return;
