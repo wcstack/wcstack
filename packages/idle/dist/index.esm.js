@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/idle","version":"4.34.0"};
+var pkg = {"name":"@wcstack/idle","version":"5.0.0-rc.1"};
 
 /**
  * idleCapabilities.ts
@@ -595,8 +595,8 @@ class WcsIdle extends HTMLElement {
     }
     // Never lets setAttribute stringify null / undefined: `null` removes the
     // attribute (the 60000ms default), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     set threshold(value) {
         reflectAttribute(this, "threshold", value);
     }

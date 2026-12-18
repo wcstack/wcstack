@@ -40,6 +40,7 @@ import { hooks } from "../hooks";
 import { VERSION } from "../version";
 import { isOuter, setsContent, templateContent, textSpec, walkBindings, walked } from "../dom/plan";
 import { majorMinor } from "./element";
+import { forgetRegistries } from "../element";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 /** The snapshot element's tag (`config.tagNames.ssr`, `wcs-ssr` by default). */
 const tag = (): string => config.tagNames.ssr;
@@ -314,7 +315,9 @@ const IMPL = Symbol.for("wcstack.state.ssr.impl");
 
 export function installBuilder(): void {
   const g = globalThis as any;
-  g[IMPL] = { build, reset() { ids = 0; } };
+  // reset(): the server, at the end of each render — the ids, and the registries <wcs-state> was
+  // defined in (the render's registry is done with; the list would otherwise grow one a render)
+  g[IMPL] = { build, reset() { ids = 0; forgetRegistries(); } };
   // another engine's builder (the current @wcstack/state) is not replaced
   if (g[BUILDER] === undefined) {
     g[BUILDER] = { protocol: "wcs-ssr-snapshot", version: 1, build: (doc: Document) => g[IMPL].build(doc), reset: () => g[IMPL].reset() };

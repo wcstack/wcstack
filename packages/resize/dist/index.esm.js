@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/resize","version":"4.34.0"};
+var pkg = {"name":"@wcstack/resize","version":"5.0.0-rc.1"};
 
 /**
  * Headless element-size primitive. A thin, framework-agnostic wrapper around the
@@ -515,7 +515,9 @@ class WcsResize extends HTMLElement {
             { name: "round", attribute: "round" },
             { name: "once", attribute: "once" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // Core の commands をそのまま継承（単一情報源）。<wcs-intersect>/<wcs-sse> と同型。
         // spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
@@ -595,7 +597,7 @@ class WcsResize extends HTMLElement {
     // target is a selector that matches nothing, so nothing would be observed):
     // `null` removes the attribute (the default), `undefined` restores the
     // attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     get target() {
         return this.getAttribute("target") ?? "";
     }

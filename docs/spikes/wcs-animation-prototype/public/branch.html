@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>branch — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1><code>if:</code> の中の入場と、切断</h1>
+
+<wcs-state>
+  <script type="module">
+    export default {
+      $commandTokens: ["playLost", "playRendered"],
+      $eventTokens: ["autoFinished", "autoCanceled", "topFinished"],
+      $on: {
+        topFinished(state) {
+          state.topFinishCount += 1;
+        },
+        autoFinished(state) {
+          state.autoFinishCount += 1;
+        },
+        autoCanceled(state) {
+          state.autoCancelCount += 1;
+        },
+      },
+      frames: [{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "translateY(0px)" }],
+      timing: { duration: 400, easing: "linear" },
+
+      // 1. 出した直後に emit する: 枝はまだ描かれていない
+      showLost: false,
+      lostState: "idle",
+      openLost() {
+        this.showLost = true;
+        this.$command.playLost.emit();
+      },
+
+      // 2. 描かれてから $renderedCallback で emit する
+      showRendered: false,
+      renderedState: "idle",
+      openRendered() {
+        this.showRendered = true;
+      },
+      $renderedCallback(paths) {
+        if (paths.includes("showRendered") && this.showRendered) this.$command.playRendered.emit();
+      },
+
+      // 3. autoplay 属性: コマンドも $renderedCallback も要らない
+      showAuto: false,
+      autoState: "idle",
+      autoFinishCount: 0,
+      autoCancelCount: 0,
+      openAuto() {
+        this.showAuto = true;
+      },
+      closeAuto() {
+        this.showAuto = false;
+      },
+
+      // 4. ページの直下の autoplay: 要素は state より先に接続され、キーフレームは後から届く
+      topState: "idle",
+      topFinishCount: 0,
+    };
+  </script>
+</wcs-state>
+
+<h2>1. 出した直後に emit</h2>
+<button id="open-lost" data-wcs="onclick: openLost">開く</button>
+<span class="out">playState: <span id="lost-state" data-wcs="textContent: lostState"></span></span>
+<template data-wcs="if: showLost">
+  <wcs-animation id="lost" data-wcs="keyframes: frames; timing: timing; command.play: $command.playLost; playState: lostState">
+    <div class="panel">パネル 1</div>
+  </wcs-animation>
+</template>
+
+<h2>2. $renderedCallback から emit</h2>
+<button id="open-rendered" data-wcs="onclick: openRendered">開く</button>
+<span class="out">playState: <span id="rendered-state" data-wcs="textContent: renderedState"></span></span>
+<template data-wcs="if: showRendered">
+  <wcs-animation id="rendered" data-wcs="keyframes: frames; timing: timing; command.play: $command.playRendered; playState: renderedState">
+    <div class="panel">パネル 2</div>
+  </wcs-animation>
+</template>
+
+<h2>3. autoplay</h2>
+<button id="open-auto" data-wcs="onclick: openAuto">開く</button>
+<button id="close-auto" data-wcs="onclick: closeAuto">閉じる</button>
+<span class="out">
+  playState: <span id="auto-state" data-wcs="textContent: autoState"></span> /
+  finished: <span id="auto-finish-count" data-wcs="textContent: autoFinishCount"></span> /
+  canceled: <span id="auto-cancel-count" data-wcs="textContent: autoCancelCount"></span>
+</span>
+<template data-wcs="if: showAuto">
+  <wcs-animation id="auto" autoplay data-wcs="keyframes: frames; timing: timing; playState: autoState; eventToken.finished: autoFinished; eventToken.canceled: autoCanceled">
+    <div id="auto-panel" class="panel">パネル 3</div>
+  </wcs-animation>
+</template>
+
+<h2>4. ページの直下の autoplay</h2>
+<span class="out">
+  playState: <span id="top-state" data-wcs="textContent: topState"></span> /
+  finished: <span id="top-finish-count" data-wcs="textContent: topFinishCount"></span>
+</span>
+<wcs-animation id="top" autoplay data-wcs="keyframes: frames; timing: timing; playState: topState; eventToken.finished: topFinished">
+  <div class="panel">パネル 4</div>
+</wcs-animation>
+</body>
+</html>

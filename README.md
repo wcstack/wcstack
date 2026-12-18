@@ -70,7 +70,7 @@ Claude Code reads [CLAUDE.md](./CLAUDE.md) (the more detailed, tool-specific gui
 
 ## Packages
 
-Forty-eight independent runtime packages + one tooling extension package. Zero runtime dependencies (except happy-dom for SSR). No build step required.
+Forty-eight independent runtime packages + one tooling extension package. Zero runtime dependencies (except happy-dom and acorn for SSR). No build step required.
 
 ### What if HTML had reactive data binding?
 
@@ -358,7 +358,7 @@ For production, pin the version and add an `integrity` attribute. `dist/auto.min
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.1/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -368,7 +368,7 @@ Using several packages? The **`wcstack` entry bundle** packs the SPA core — st
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0-rc.1/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 

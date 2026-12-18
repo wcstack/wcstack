@@ -43,9 +43,12 @@ export class WebSocketCore extends EventTarget {
       { name: "errorInfo", event: "wcs-ws:error-info-changed", semantics: "state" },
       { name: "readyState", event: "wcs-ws:readystate-changed", semantics: "state" },
     ],
+    // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): the members whose value must be truthy for the command
+    // to be carried out. `send` while not connected is refused (`[wcs/command-not-ready]`: the message is lost). A binder
+    // makes the call whatever it names (@wcstack/state does); the hint is for tooling and diagnostics.
     commands: [
       { name: "connect" },
-      { name: "send" },
+      { name: "send", requires: ["connected"] },
       { name: "close" },
     ],
   };

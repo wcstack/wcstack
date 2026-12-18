@@ -33,10 +33,10 @@ describe('$behavior', () => {
       [WcsDiagnosticCode.BehaviorInvalid, 'error', 'enableDirectionalInitialSync'],
     ]);
     expect(found[0].message).toBe('"sameValueGuard" is a $behavior key 5.0 removed (the same-value guard is always on; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)');
-    expect(found[1].message).toContain('direction-aware initial sync is always on — #init= / #sync= always work');
+    expect(found[1].message).toContain('direction-aware initial sync is always on — #init= always works');
     const ja = diagnose(state(`  $behavior: { sameValueGuard: true, enableDirectionalInitialSync: false },`), 'ja');
     expect(ja[0].message).toContain('"sameValueGuard" は 5.0 で外れた $behavior のキーです（同値ガードは常に有効');
-    expect(ja[1].message).toContain('#init= / #sync= はいつでも書けます');
+    expect(ja[1].message).toContain('#init= はいつでも書けます');
   });
 
   it('知らないキーは wcs/behavior-invalid（error）で、近い名前を提案する', () => {

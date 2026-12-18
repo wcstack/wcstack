@@ -20,8 +20,8 @@ export class Storage extends HTMLElement {
     // 5.0). No `attribute` hints are given: the `storageKey` / `type` / `manual` setters
     // reflect to their attributes themselves, and a binding system that mirrored
     // inputs[].attribute (@wcstack/state 3.x) would set the attribute twice (`value` /
-    // `trigger` are not attribute-backed). `commands` (load / save / remove) are inherited
-    // unchanged from the Core via the spread above.
+    // `trigger` are not attribute-backed). `commands` are the Core's load / save / remove,
+    // each requiring the key under the element's name for it (below).
     // `initial: "target"` (proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0): the
     // element holds `value` (what it loaded) and `trigger` (false) when a binding is made, so a binder's seed does not
     // overwrite the stored value or run a save on load. A key that is not stored holds `undefined`: the seed stays.
@@ -31,6 +31,12 @@ export class Storage extends HTMLElement {
       { name: "value", initial: "target" },
       { name: "manual" },
       { name: "trigger", initial: "target" },
+    ],
+    // the Core's commands, requiring `storageKey` where the Core requires `key` (the element has no `key` since 5.0)
+    commands: [
+      { name: "load", requires: ["storageKey"] },
+      { name: "save", requires: ["storageKey"] },
+      { name: "remove", requires: ["storageKey"] },
     ],
   };
   static get observedAttributes(): string[] { return ["storage-key", "type"]; }

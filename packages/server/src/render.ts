@@ -1,7 +1,14 @@
-import { pathToFileURL } from 'node:url';
-import { Window } from 'happy-dom';
-import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE } from './protocol/ssrSnapshot';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PropertySymbol, Window } from 'happy-dom';
+import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE, SSR_STATE_LOADER_KEY, type SsrStateLoader } from './protocol/ssrSnapshot';
+import { importsDataUrls, vmRunsCode } from './runtimeSupport';
 import { setInnerHTML } from './setInnerHTML';
+import { compileStateModule } from './stateModule';
 
 /**
  * globalThis を差し替える renderToString の並列実行を防止する Mutex。
@@ -40,24 +47,133 @@ export const GLOBALS_KEYS = [
   'Event', 'CustomEvent',
 ];
 
+/**
+ * happy-dom の Window が、作るたびに VM の文脈（`node:vm`）で window に写す名前（happy-dom 21.0.4 の
+ * `lib/window/VMGlobalPropertyScript.js` の `this.X = globalThis.X;`）。__tests__ が、入っている happy-dom の
+ * スクリプトと突き合わせる。
+ */
+export const WINDOW_INTRINSICS: readonly string[] = [
+  'ArrayBuffer', 'Boolean', 'DataView', 'Date', 'Error', 'EvalError', 'Float32Array', 'Float64Array',
+  'GLOBAL', 'Infinity', 'Int16Array', 'Int32Array', 'Int8Array', 'Intl', 'JSON', 'Map', 'Math', 'NaN',
+  'Number', 'Promise', 'RangeError', 'ReferenceError', 'RegExp', 'Reflect', 'Set', 'Symbol', 'SyntaxError',
+  'String', 'TypeError', 'URIError', 'Uint16Array', 'Uint32Array', 'Uint8Array', 'Uint8ClampedArray',
+  'WeakMap', 'WeakSet', 'decodeURI', 'decodeURIComponent', 'encodeURI', 'encodeURIComponent', 'eval',
+  'escape', 'global', 'isFinite', 'isNaN', 'parseFloat', 'parseInt', 'root', 'undefined', 'unescape',
+  'AbortController', 'AbortSignal', 'Array', 'Object', 'Function',
+];
+
+/**
+ * 描画の window。`node:vm` がコードを実行できるランタイム（Node・Bun・Deno）では happy-dom の Window そのもの。
+ * できないランタイム（Cloudflare Workers の workerd — `node:vm` がスタブで、`Script.runInContext` が必ず投げる）
+ * では、happy-dom が VM の文脈で window に写す組み込みの値を、この realm から直接写す（happy-dom 自身の
+ * GlobalWindow と同じ形）。以前は workerd では `new Window()` が投げ、どの描画も失敗した（#852）。VM の文脈は
+ * この写しのためだけに作られていた — happy-dom に JavaScript を評価させない（enableJavaScriptEvaluation は
+ * 既定の false）ので。写すのは関数とオブジェクトで、この realm の global（Node の `global`）は写さない: VM の
+ * 文脈を通した window でも、`global` / `GLOBAL` / `root` と `Infinity` / `NaN` / `undefined` は undefined のまま。
+ */
+export class RenderWindow extends Window {
+  protected [PropertySymbol.setupVMContext](): void {
+    if (vmRunsCode()) {
+      super[PropertySymbol.setupVMContext]();
+      return;
+    }
+    const window = this as unknown as Record<string, unknown>;
+    const realm = globalThis as unknown as Record<string, unknown>;
+    for (const name of WINDOW_INTRINSICS) {
+      const value = realm[name];
+      if ((typeof value === 'function' || (typeof value === 'object' && value !== null)) && value !== globalThis) {
+        window[name] = value;
+      }
+    }
+  }
+}
+
 export function installGlobals(window: Window): () => void {
+  return installRenderGlobals(window, false);
+}
+
+/**
+ * installGlobals の中身。`refuseInlineModules`: data: URL を import できないランタイム（workerd）の描画 — inline
+ * の状態は、読めない data: URL を渡さず、理由を言う例外で初期化を失敗させる（installInlineModuleUrls）。
+ */
+function installRenderGlobals(window: Window, refuseInlineModules: boolean): () => void {
   const saved: Record<string, any> = {};
   for (const key of GLOBALS_KEYS) {
     saved[key] = (globalThis as any)[key];
     (globalThis as any)[key] = (window as any)[key];
   }
-  // URL.createObjectURL を無効化して、
-  // loadFromInnerScript が base64 data: URL フォールバックを使うようにする
-  const origCreateObjectURL = URL.createObjectURL;
-  (URL as any).createObjectURL = undefined;
+  const restoreInlineModules = installInlineModuleUrls(refuseInlineModules);
   return () => {
-    URL.createObjectURL = origCreateObjectURL;
+    restoreInlineModules();
     for (const key of GLOBALS_KEYS) {
       (globalThis as any)[key] = saved[key];
     }
   };
 }
 
+/** `installInlineModuleUrls` の Blob が覚えている、作られたときの中身 */
+const blobParts = new WeakMap<Blob, readonly unknown[]>();
+/** inline の状態を読んだ回数（data: URL を読み込みごとに別にする） */
+let inlineLoads = 0;
+
+/** data: URL を import できないランタイムで、inline の状態を読もうとしたとき */
+const INLINE_STATE_UNSUPPORTED =
+  '[@wcstack/server] An inline <script type="module"> state cannot be evaluated in this runtime, which imports no data: URL ' +
+  '(Cloudflare Workers, which refuses eval as well). Put the state in a file — <wcs-state src="./state.js"> — and map it with ' +
+  'renderToString({ resolveModule }) to a module the runtime can load (on Cloudflare Workers, one uploaded with the Worker).';
+
+/**
+ * inline の `<wcs-state>`（`<script type="module">`）は、その Blob に `URL.createObjectURL` が付けた URL から
+ * import される。blob: URL はサーバーのランタイム（Node・Bun・Deno）が import しないので、この間だけ
+ * JavaScript の Blob には base64 の data: URL を返す。percent-encoding ではなく base64 なのは、Bun（1.4.5）が
+ * 本文に `.` のある percent-encoded の data: URL を JavaScript として読まず、`default` が URL の文字列の
+ * モジュールを返すから — 4.34 までは createObjectURL を外して state の percent-encoded のフォールバックに
+ * 任せていて、Bun では inline の状態がほとんど初期化に失敗した（#850）。読み込みごとに末尾の注釈で URL を
+ * 変え、描画の間でモジュールを共有しない。中身は同期で要るので、この間の `Blob` は作られたときの中身を覚える
+ * （`instanceof Blob` は元の Blob のものに従う）。ほかの Blob は元の createObjectURL に渡す。
+ *
+ * `refuse`: data: URL を import できないランタイム（Cloudflare Workers の workerd。eval も無く、実行時に文字列から
+ * モジュールを作る道が無い）。inline の状態には URL を渡さず、何をすればよいかを言って投げる — 以前は data: URL を
+ * 渡し、state の「Module not found: data:…」に CSP の案内が付いた（#852）。
+ */
+function installInlineModuleUrls(refuse: boolean): () => void {
+  const NativeBlob = globalThis.Blob;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  class RememberingBlob extends NativeBlob {
+    constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+      super(parts, options);
+      if (parts) blobParts.set(this, parts);
+    }
+    static [Symbol.hasInstance](value: unknown): boolean {
+      return value instanceof NativeBlob;
+    }
+  }
+  globalThis.Blob = RememberingBlob as typeof Blob;
+  URL.createObjectURL = (obj: Blob | MediaSource): string => {
+    const parts = blobParts.get(obj as Blob);
+    if (parts && /^(?:application|text)\/javascript\b/.test((obj as Blob).type) && parts.every((p) => typeof p === 'string')) {
+      if (refuse) throw new Error(INLINE_STATE_UNSUPPORTED);
+      return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
+    }
+    return origCreateObjectURL.call(URL, obj as Blob);
+  };
+  URL.revokeObjectURL = (url: string): void => {
+    if (!url.startsWith('data:')) origRevokeObjectURL.call(URL, url);
+  };
+  return () => {
+    globalThis.Blob = NativeBlob;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  };
+}
+
+/**
+ * `"/"` で始まる URL を `baseUrl` で解決させる。`URL` のコンストラクタ（`new URL("/x")`）と `fetch("/x")` の
+ * 両方 — `URL` を差し替えるだけでは、それを内部で使う Node の fetch（undici）にしか効かず、Bun と Deno の
+ * fetch は相対 URL で失敗していた（#850）。fetch は文字列の URL だけを解決して渡す（`URL` と `Request` は
+ * そのまま）。
+ */
 export function installBaseUrl(baseUrl: string): () => void {
   const OrigURL = globalThis.URL;
   const base = baseUrl;
@@ -73,7 +189,15 @@ export function installBaseUrl(baseUrl: string): () => void {
   // 静的メソッドを引き継ぐ
   globalThis.URL.createObjectURL = OrigURL.createObjectURL;
   globalThis.URL.revokeObjectURL = OrigURL.revokeObjectURL;
-  return () => { globalThis.URL = OrigURL; };
+  const origFetch = globalThis.fetch;
+  if (typeof origFetch === 'function') {
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      origFetch(typeof input === 'string' && input.startsWith('/') ? new OrigURL(input, base).href : input, init)) as typeof fetch;
+  }
+  return () => {
+    globalThis.URL = OrigURL;
+    globalThis.fetch = origFetch;
+  };
 }
 
 /**
@@ -131,8 +255,9 @@ export interface RenderOptions {
    * Node のモジュールローダは `file:` と `data:` しか読まないので、これが無いと `src` の状態は
    * サーバーで描けない — 厳しい CSP の下で文書が勧める形なのに（docs/seam-apps.md、ssr-news。著者の決定は
    * docs/v4-direction-2026-10.md §5.1）。`null` / `undefined` を返した URL と、この選択肢の無い描画は、
-   * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに読み直す（inline の状態と同じく、状態の
-   * オブジェクトをリクエストの間で共有しない）。`.json` の `src` は従来どおり fetch で読む。
+   * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに評価し直す（inline の状態と同じく、状態の
+   * オブジェクトをリクエストの間で共有しない）。`.js` / `.mjs` は import せずに評価するので、描画の後に残らない
+   * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
    */
   resolveModule?: (url: URL) => string | URL | null | undefined;
 }
@@ -350,6 +475,7 @@ async function settlePendingWork(root: ParentNode & Node, maxIterations = 10): P
  * - Shadow DOM のレンダリング（Declarative Shadow DOM 非対応）
  * - イベントハンドラの登録（クライアント側のハイドレーションで復元）
  * - `<wcs-autoloader>` による動的コンポーネント読み込み
+ * - data: URL を import しないランタイム（Cloudflare Workers）での inline の状態（`src` のファイルにする — README「Cloudflare Workers」）
  * - guard 付きルートのサーバー描画（設計上・クライアントで guard 実行）、
  *   `<wcs-layout>` ルートの採用（クライアント描画へフォールバック）、
  *   `<wcs-head>` のサーバー反映（body のみの出力に head は載らない）
@@ -400,8 +526,10 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
   let documentOrNull: Document | null = null;
 
   try {
-    window = options?.url ? new Window({ url: options.url }) : new Window();
-    restoreGlobals = installGlobals(window);
+    // data: URL を import できないランタイム（workerd）では、inline の状態を理由を言って失敗させる（プロセスで 1 回確かめる）
+    const refuseInlineModules = !(await importsDataUrls());
+    window = options?.url ? new RenderWindow({ url: options.url }) : new RenderWindow();
+    restoreGlobals = installRenderGlobals(window, refuseInlineModules);
     restoreResolver = installModuleResolver(options?.resolveModule);
     const document = window.document as unknown as Document;
     documentOrNull = document;
@@ -429,6 +557,16 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
     for (const bootstrap of bootstraps) {
       await bootstrap();
     }
+    // ここでジョブを終える（Node のマクロタスクを 1 つ譲る）。V8 は `WeakRef` の deref() が返した値を、そのジョブが
+    // 終わるまで回収しない。以前の `@wcstack/state` の define()（bootstrapState）は、自分を定義したすべての
+    // CustomElementRegistry — まだ回収されていない、前の描画のもの — を deref() していた。レジストリはその描画の
+    // ウィンドウを、ウィンドウはそのページを持つ。譲らないと、描画はここから後始末の setImmediate まで 1 つのジョブで
+    // 進み、その間の GC はそれらを回収できず、次の描画の define() が、GC より先にまた deref() した — 描画を続けると、
+    // 前の描画はページごと 1 つも回収されなかった（実測: ウィンドウを閉じても、ヒープの上限 512 MB のプロセスが
+    // 1,000 行の一覧を描き続けるとメモリを使い切って落ちた）。state の define() はもう deref() しないが、ほかの
+    // bootstrap が同じことをしても守れるよう、譲る処理は残す。
+    // **ここより後で、前の描画のものを deref() しないこと**
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
     // SSR モードを html 要素に設定。snapshot builder（bootstraps の実行が
     // 登録し得る — ssr-snapshot プロトコル）が居れば orchestrated を宣言し、
@@ -523,17 +661,18 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
       // 例外でプロセスを落とした（seam app ssr-news）。グローバルを差し替えて追跡するのではなく（描画の間も
       // 同じプロセスのほかの処理が走る）、文書の中身を外して各要素に自分の後始末（disconnectedCallback:
       // 要求の中断・タイマーの停止）をさせ、その続きが happy-dom のグローバルのまま走り終えるよう、Node の
-      // マクロタスクを 1 つ譲ってから戻す。happy-dom 自身の非同期の仕事は abort() で止める
+      // マクロタスクを 1 つ譲ってから戻す。happy-dom 自身の非同期の仕事は、ウィンドウを閉じて止める（closeWindow）
       () => {
         emptyOut(documentOrNull?.body);
         emptyOut(documentOrNull?.head);
       },
       () => new Promise<void>((resolve) => setImmediate(resolve)),
-      () => window?.happyDOM.abort(),
+      // **グローバルを戻す前に**閉じる。閉じると、文書に残っている要素（body と head の外に置かれたもの）の
+      // disconnectedCallback が走り、それはまだグローバルの document や CustomEvent を読む
+      () => closeWindow(window),
       () => restoreBaseUrl?.(),
       () => restoreResolver?.(),
       () => restoreGlobals?.(),
-      () => window?.close(),
       // スナップショット提供側（state）がこのレンダリングのために貯めたモジュール大域を
       // 捨てさせる（ssr-snapshot プロトコルの任意メンバ）。構造テンプレートの台帳は
       // モジュール寿命で削除の口が無く、放っておくと 1 プロセスで描くたびに積み上がる。
@@ -554,39 +693,154 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
 
 /** 描画の番号（`resolveModule` のモジュールを描画ごとに分ける） */
 let renders = 0;
+/** 状態のモジュールを import した回数（同じ描画の 2 度目の読み込みも、別のモジュールにする） */
+let stateImports = 0;
 
 /**
- * `<wcs-state src>` のモジュールの読み先（ssr-snapshot プロトコルの SSR_MODULE_RESOLVER_KEY）を、この描画の
- * 間だけ置く。`file:` / `data:` はそのまま読ませる。ほかの URL は `resolve` が返すファイルへ — Node は
- * モジュールを URL ごとに持ち続けるので、描画の番号を問い合わせに付けて、その描画だけのモジュールにする
- * （付けないと、状態のオブジェクトがリクエストの間で共有される）。`resolve` が無いか何も返さなければ、
- * 何をすればよいかを言って投げる（以前は Node の ERR_UNSUPPORTED_ESM_URL_SCHEME だけだった）。
+ * import した状態の、一番上の層の写し。モジュールは自分のオブジェクトをプロセスの終わりまで持つので、描画が書いた値
+ * （`this.user = …`）は写しのほうに置いて、描画と一緒に回収させる。ゲッター・セッター・メソッドはそのまま移る。
+ * 中のオブジェクトと配列を写さないのは、モジュールの中のコードが同じものを手元の名前で読み書きしていることが
+ * あるから（`const rows = []; export default { rows, … }`）— 描画がその中へ書いた値は残る。
+ */
+function ownState(state: Record<string, any>): Record<string, any> {
+  return typeof state === 'object' ? Object.create(Object.getPrototypeOf(state), Object.getOwnPropertyDescriptors(state)) : state;
+}
+
+/**
+ * 状態のモジュールを読む 2 つの口（ssr-snapshot プロトコル）を、この描画の間だけ置く。
+ *
+ * **SSR_STATE_LOADER_KEY**（`@wcstack/state` 5.0 から）— 状態そのものを渡す。モジュールは import せずに評価する
+ * （stateModule.ts）: ランタイムは import したモジュールを、描画が状態に書いた値ごと、プロセスの終わりまで持つので、
+ * 描画ごとに import すると描画のたびに 1 つ残った（#876）。評価できないものは、下の URL から import して、状態の
+ * 一番上の層を写して渡す — コードを実行できないランタイム（workerd）、JavaScript のファイルでないもの（`.ts`）、
+ * 書き換えられないもの。inline でそうなるものは null を返して state に任せる（構文の誤りは、state が今までどおり
+ * 言う。workerd では installInlineModuleUrls が断る）。
+ *
+ * **SSR_MODULE_RESOLVER_KEY**（前の state が読む）— `<wcs-state src>` の読み先の URL。`file:` / `data:` はそのまま
+ * 読ませる。ほかの URL は `resolve` が返すファイルへ — Node と Deno と
+ * workerd（Cloudflare Workers。Worker と一緒にアップロードしたモジュールを `/bundle` に置く）はモジュールを
+ * URL ごとに持ち続けるので、描画の番号を問い合わせに付けて、その描画だけのモジュールにする
+ * （付けないと、状態のオブジェクトがリクエストの間で共有される）。Bun（1.4.5）はモジュールをファイルの
+ * パスごとに持ち、問い合わせも断片（state が同じ描画の 2 度目の読み込みに付ける `#n`）も別のモジュールに
+ * しないので、読み込みのたびにファイルの写しを隣に作ってそれを読ませ（相対の import は同じに解決する）、
+ * 描画の後で消す — 4.34 までは Bun ですべての描画が 1 つの状態を共有した（#850）。`resolve` が無いか何も
+ * 返さなければ、何をすればよいかを言って投げる（以前は Node の ERR_UNSUPPORTED_ESM_URL_SCHEME だけだった）。
  */
 function installModuleResolver(resolve: RenderOptions['resolveModule']): () => void {
   const g = globalThis as Record<symbol, unknown>;
-  const had = Object.prototype.hasOwnProperty.call(g, SSR_MODULE_RESOLVER_KEY);
-  const previous = g[SSR_MODULE_RESOLVER_KEY];
+  const keys = [SSR_MODULE_RESOLVER_KEY, SSR_STATE_LOADER_KEY];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(g, key));
   const render = ++renders;
-  g[SSR_MODULE_RESOLVER_KEY] = (url: string): string | null => {
-    const u = new URL(url);
-    if (u.protocol === 'file:' || u.protocol === 'data:') return null;
+  const onePerPath = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
+  const written: string[] = [];
+
+  /** `url` のモジュールのファイル */
+  const locate = (u: URL): URL => {
     const local = resolve?.(u);
     if (local === null || local === undefined) {
       throw new Error(
-        `[@wcstack/server] <wcs-state src> names ${url}, which Node cannot import (its loader reads file: and data: URLs). ` +
+        `[@wcstack/server] <wcs-state src> names ${u.href}, which Node cannot import (its loader reads file: and data: URLs). ` +
         (resolve === undefined
           ? 'Pass renderToString({ resolveModule }) to map it to a local file, or write the state inline.'
           : 'resolveModule returned no file for it.'),
       );
     }
-    const file = local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
-    file.searchParams.set('wcs-render', String(render));
-    return file.href;
+    return local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
   };
+
+  /** `file` を、この描画だけのモジュールにする URL */
+  const ownUrl = (file: URL): URL => {
+    if (onePerPath) {
+      const path = fileURLToPath(file);
+      // 名前はプロセスをまたいで一意に（同じフォルダのファイルを、いくつものプロセスが描く）
+      const copy = join(dirname(path), `.wcs-render-${randomUUID()}-${basename(path)}`);
+      try {
+        copyFileSync(path, copy);
+      } catch (error) {
+        throw new Error(
+          `[@wcstack/server] Bun loads a module once per file, so each render of <wcs-state src> imports a copy of ${path} ` +
+          `written next to it (so that no state object is shared between requests); writing ${copy} failed: ` +
+          (error instanceof Error ? error.message : String(error)),
+          { cause: error },
+        );
+      }
+      written.push(copy);
+      return pathToFileURL(copy);
+    }
+    const own = new URL(file.href);
+    own.searchParams.set('wcs-render', String(render));
+    return own;
+  };
+
+  const loadFile = async (file: URL): Promise<Record<string, any>> => {
+    if (vmRunsCode() && /\.m?js$/i.test(file.pathname)) {
+      // 読めなければ、import に言わせる（無いファイルの名前と、それを import したもの）
+      const source = await readFile(fileURLToPath(file), 'utf8').catch(() => null);
+      const module = source === null ? null : compileStateModule(source, file);
+      if (module !== null) return module.evaluate();
+    }
+    const url = ownUrl(file);
+    if (!onePerPath) url.hash = String(++stateImports);
+    const { default: state } = await import(/* @vite-ignore */ url.href) as { default?: Record<string, any> };
+    return ownState(state ?? {});
+  };
+
+  g[SSR_MODULE_RESOLVER_KEY] = (url: string): string | null => {
+    const u = new URL(url);
+    return u.protocol === 'file:' || u.protocol === 'data:' ? null : ownUrl(locate(u)).href;
+  };
+  const loadState: SsrStateLoader = (url, text) => {
+    if (text !== undefined) {
+      const module = vmRunsCode() ? compileStateModule(text, null) : null;
+      return module && module.evaluate().catch((error) => {
+        throw new Error(
+          `[@wcstack/server] Failed to evaluate the inline <script type="module"> of <wcs-state>: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      });
+    }
+    // state が自分で読むもの: JSON（fetch で。element.ts の loadSrc と同じ見分け方）と、data: URL
+    if (/\.json(?:[?#]|$)/.test(url) || url.startsWith('data:')) return null;
+    const u = new URL(url);
+    return loadFile(u.protocol === 'file:' ? u : locate(u));
+  };
+  g[SSR_STATE_LOADER_KEY] = loadState;
+
   return () => {
-    if (had) g[SSR_MODULE_RESOLVER_KEY] = previous;
-    else delete g[SSR_MODULE_RESOLVER_KEY];
+    keys.forEach((key, i) => {
+      if (previous[i]) Object.defineProperty(g, key, previous[i]);
+      else delete g[key];
+    });
+    for (const copy of written) {
+      try {
+        rmSync(copy, { force: true });
+      } catch (error) {
+        console.error(`[@wcstack/server] could not remove ${copy}, the copy of a <wcs-state src> module a render imported on Bun.`, error);
+      }
+    }
   };
+}
+
+/**
+ * 描画のウィンドウを閉じる（`happyDOM.close()`）。ウィンドウのタイマーや fetch など happy-dom 自身の非同期の
+ * 仕事を止め、文書を壊し、happy-dom がプロセスの寿命で持つ表（ウィンドウ → ブラウザの枠）から外す。
+ *
+ * - **`window.close()` ではない。** あちらはブラウザと同じく、スクリプトが開いたウィンドウ（opener のあるもの）
+ *   しか閉じず、`new Window()` で作ったものには何もしない。以前はそれを呼んでいたので、描画のたびにウィンドウが
+ *   1 つ表に残り、プロセスのメモリが描画の回数だけ増えた（実測: 最小のページで 1 回 約 250 KB、1,000 行の一覧で
+ *   約 22 MB）。
+ * - **返る Promise は待たない。** 上の仕事は呼び出しの中で同期に終わる。Promise は 1 ms のタイマーの後に解決
+ *   するが（happy-dom は「マイクロタスクが尽きた」ことをタイマーで知る）、その後に残っているのは枠からウィンドウ
+ *   への参照を切ることだけで、描画の結果にも次の描画にも関わらない。待てば、その間 `renderMutex` を握ったまま
+ *   描画 1 回ごとにタイマー 1 回分（1 ms 以上。Windows ではタイマーの刻みの都合で約 15 ms を実測）を足すことに
+ *   なる — 以前は `happyDOM.abort()` を待って、そうなっていた。
+ *
+ * 待たないので、失敗は自分で受ける（放っておくと捕まらない reject がプロセスを落とす）。
+ */
+function closeWindow(window: Window | null): void {
+  window?.happyDOM.close().catch((error) => {
+    console.error('[@wcstack/server] renderToString cleanup step failed.', error);
+  });
 }
 
 /**

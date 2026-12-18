@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents working in this repository. (Claude Code users: [CLAUDE.md](./CLAUDE.md) is the more detailed, tool-specific guide; this file is the vendor-neutral summary.)
 
-**wcstack** (Web Components Stack) is a monorepo of focused TypeScript packages for building Web Components-based SPAs — standards-first (Custom Elements, Shadow DOM, ES Modules, Import Maps), zero-config, buildless, with zero runtime dependencies (except `@wcstack/server`, which depends on `@wcstack/state` and `happy-dom`). Project site: **https://wcstack.github.io**
+**wcstack** (Web Components Stack) is a monorepo of focused TypeScript packages for building Web Components-based SPAs — standards-first (Custom Elements, Shadow DOM, ES Modules, Import Maps), zero-config, buildless, with zero runtime dependencies (except `@wcstack/server`, which depends on `@wcstack/state`, `happy-dom` and `acorn`). Project site: **https://wcstack.github.io**
 
 ## Building an app WITH wcstack?
 

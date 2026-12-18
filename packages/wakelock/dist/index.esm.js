@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/wakelock","version":"4.34.0"};
+var pkg = {"name":"@wcstack/wakelock","version":"5.0.0-rc.1"};
 
 /**
  * wakelockCapabilities.ts
@@ -731,7 +731,7 @@ class WcsWakeLock extends HTMLElement {
     // "undefined" `type` would reach the Core and make the next request reject):
     // `null` removes the attribute (the documented default), `undefined` restores
     // the attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     get active() {
         // Reflects the *attribute*, not the Core's desired intent (`_core.active`). These
         // can diverge: invoking the `request` / `release` commands directly (e.g. via a

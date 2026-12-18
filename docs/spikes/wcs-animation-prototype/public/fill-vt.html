@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>fill + view-transition — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/vendor/view-transition/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1>終値を state に書く形と、<code>&lt;wcs-view-transition&gt;</code></h1>
+<p>タグがあると、構造を変える更新（<code>if:</code> の切り替え）は 1 フレーム後に着地する。終値の書き込みが同じ更新に入ったときを見る。</p>
+
+<wcs-view-transition></wcs-view-transition>
+
+<wcs-state>
+  <script type="module">
+    export default {
+      $commandTokens: ["playB", "playD", "releaseD"],
+      $eventTokens: ["doneB", "doneD"],
+      $on: {
+        // B: fill なし。終値と、構造の変化を同じ更新で書く
+        doneB(state) {
+          state.opacityB = "0.2";
+          state.shownB = true;
+        },
+        // D: fill: "forwards" で終値を保ったまま、同じことを書く
+        doneD(state) {
+          state.opacityD = "0.2";
+          state.shownD = true;
+        },
+      },
+      // D: 書き込みが描かれてから、効果を外す
+      $renderedCallback(paths) {
+        if (paths.includes("opacityD") && this.opacityD === "0.2") this.$command.releaseD.emit();
+      },
+      fade: [{ opacity: 1 }, { opacity: 0.2 }],
+      plain: { duration: 200 },
+      forwards: { duration: 200, fill: "forwards" },
+      opacityB: "1",
+      shownB: false,
+      opacityD: "1",
+      shownD: false,
+    };
+  </script>
+</wcs-state>
+
+<h2>B: fill なし ＋ 終値と <code>if:</code> を同じ更新で</h2>
+<wcs-animation id="b" data-wcs="keyframes: fade; timing: plain; command.play: $command.playB; eventToken.finished: doneB">
+  <div id="box-b" class="box" data-wcs="style.opacity: opacityB">B</div>
+</wcs-animation>
+<button id="play-b" data-wcs="onclick: $command.playB">再生</button>
+<template data-wcs="if: shownB"><span id="done-b">済</span></template>
+
+<h2>D: fill: "forwards" ＋ 描かれてから cancel</h2>
+<wcs-animation id="d" data-wcs="keyframes: fade; timing: forwards; command.play: $command.playD; command.cancel: $command.releaseD; eventToken.finished: doneD">
+  <div id="box-d" class="box" data-wcs="style.opacity: opacityD">D</div>
+</wcs-animation>
+<button id="play-d" data-wcs="onclick: $command.playD">再生</button>
+<template data-wcs="if: shownD"><span id="done-d">済</span></template>
+</body>
+</html>

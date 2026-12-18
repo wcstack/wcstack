@@ -76,6 +76,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -405,8 +416,9 @@ declare class Fetch extends HTMLElement {
      *
      * `url` and `init` are for this request only — the element's attributes do not change. They are what a command
      * token carries (`this.$command.load.emit("/api/users", { method: "GET" })` with `command.fetch: $command.load`):
-     * a command runs before the bindings of its update, so a `url` written in the same handler has not reached the
-     * element yet, and the request went to the one before (docs/seam-apps.md, town-archive). `init` takes `method`,
+     * up to @wcstack/state 4.x a command ran before the bindings of its update, so a `url` written in the same handler had
+     * not reached the element yet, and the request went to the one before (docs/seam-apps.md, town-archive; 5.0 applies
+     * the element's inputs written before the emit first). `init` takes `method`,
      * `headers` (added to the `<wcs-fetch-header>` ones, replacing a same name) and `body` (in place of the
      * element's, which is then kept for the next request). `url` is a non-empty string or a `URL`. Anything else in
      * its place is not this request's url, and `init` is ignored with it: the event an `on…: $command.x` binding

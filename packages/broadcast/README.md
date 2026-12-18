@@ -147,6 +147,8 @@ You do not need the event-token to *read* the latest message — bind `message` 
 | `post`  | Post a structured-cloneable value to every other context (never rejects — failures go to `error`). |
 | `close` | Leave the channel (idempotent).                                                         |
 
+Since 5.0 (not released yet) the declaration says what `post` requires: `requires: ["name"]`, as the element opens a channel only with one (a `manual` element waits for `open()` too) — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a post with no channel open is refused as before (`[wcs/command-not-ready]`).
+
 State-driven invocation uses the command-token protocol:
 
 ```html

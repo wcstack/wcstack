@@ -75,7 +75,7 @@ expect(app.root.querySelector("#pager")!.shadowRoot!.querySelector(".info")!.tex
 
 `mount()` は happy-dom の 4 つの角も均して、ページがブラウザと同じに振る舞うようにします:
 
-- ブラウザ風の `URL.createObjectURL` があればプロセスにつき 1 回それを無効化する — Node は `blob:` URL を import できず、これが無いとインライン `<script type="module">` の state が永久に読み込み中になる（ローダーは SSR と同じく `data:` URL 経路に倒れる）。
+- ブラウザ風の `URL.createObjectURL` があればプロセスにつき 1 回それを無効化する — Node は `blob:` URL を import できず、これが無いとインライン `<script type="module">` の state が永久に読み込み中になる（ローダーは `data:` URL 経路に倒れる）。
 - happy-dom の `textContent` / `innerText` setter を DOM 仕様どおりに文字列化するよう包む — happy-dom は数値 `0` を空文字にし（`innerText` は数値で throw する）、`textContent: count` のバインドが 0 で消えるのは happy-dom 下だけになるため。
 - 4.26 から、HTML を `@wcstack/server` の `setInnerHTML` で挿入する。表の中に書いた `<template>` を、ブラウザと同じ所に置く。happy-dom のパーサは `<table>`・`<thead>`・`<tbody>`・`<tfoot>`・`<tr>`・`<colgroup>` の中の `<template>` を表の外へ追い出し、その行やセルを表の中に残すので、`<tbody><template data-wcs="for: rows"><tr>…` のページ（`<tr>` のセルの `for:` も）は `[wcs/wildcard-rank] ".name" is relative: it needs an enclosing "for" template` で mount できなかった — 4.25 までは、そうしたページをヘッドレスでテストできなかった。
 - 4.31 から、ページを文書の外で組み立ててから入れる。要素は子のそろった木として接続する — ブラウザのパーサが、モジュールのスクリプトが upgrade する前に残すページと同じ。happy-dom は開始タグの時点で要素を接続し、子はまだ無い: `<wcs-link>` は `<a>` へ移す文字を持たず、ルーターが basename を読む前に `href` を作っていた（`/app/next` が `/next`）。

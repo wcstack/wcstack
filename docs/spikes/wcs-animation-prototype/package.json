@@ -1,0 +1,12 @@
+{
+  "name": "wcs-animation-prototype",
+  "private": true,
+  "type": "module",
+  "description": "A <wcs-animation> prototype (one Web Animations Animation per element) wired to @wcstack/state, to settle the open points of docs/animation-tag-design.md",
+  "scripts": {
+    "serve": "node server.mjs",
+    "test": "node test/browsers.test.mjs && node test/headless.test.mjs",
+    "test:browsers": "node test/browsers.test.mjs",
+    "test:headless": "node test/headless.test.mjs"
+  }
+}

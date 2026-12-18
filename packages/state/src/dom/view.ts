@@ -81,9 +81,8 @@ export interface Spec {
   twoWay: string | null;
   /** On a custom element: the binding is resolved when the element's class is defined. */
   custom: boolean;
-  /** `#init=` / `#sync=` (binding authority on wc-bindable members). */
+  /** `#init=` (binding authority on wc-bindable members; 5.0 removed `#sync=`). */
   init: string | null;
-  sync: string | null;
   /** `#ro`: the element never writes back. */
   ro: boolean;
   prevent: boolean;
@@ -615,13 +614,9 @@ export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | 
     // 5.0: a custom element's inputs in a row or a branch wait for the block to be in the page (Engine.connect), so the
     // element connects first, as one of the page does. Up to 4.x they were applied off the document, and an element that
     // renders from its defaults in connectedCallback lost them (the catalogue's element-input-before-connected). A binding
-    // refused then fails alone, as one refused while the block is built (buildBlock)
+    // the element's class refuses then fails alone (whenDefined)
     if (block && s.custom) engine.later.push(() => {
-      if (block!.alive) try {
-        go();
-      } catch (error) {
-        failSpec(engine, error, s, node);
-      }
+      if (block!.alive) go();
     });
     else go();
     return;
@@ -639,7 +634,8 @@ export function attachCustomOrPlain(engine: Engine, s: Spec, el: Element, row: S
     attachProperty(engine, s, el, s.name, s.pattern!, row, owner, bd);
     return;
   }
-  const b = new Binding(engine, K_PROP, el, s.name, s.pattern!, row, owner, s.filters, initialOf(engine, s, row));
+  // (no declaration: `text:` is `textContent:`, as on a native element — dom/plan.ts specFor)
+  const b = new Binding(engine, K_PROP, el, s.name === "text" ? "textContent" : s.name, s.pattern!, row, owner, s.filters, initialOf(engine, s, row));
   b.inFilters = s.inFilters;
   if (hooks.hostBinding?.(b, s.ro)) return;
   adopt(engine, b, true);

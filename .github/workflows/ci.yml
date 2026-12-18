@@ -116,6 +116,18 @@ jobs:
           node-version: 22
       - run: node --test scripts/compute-next-version.test.mjs
 
+  verify-script:
+    # scripts/verify.mjs runs CI's checks on a branch that gets no CI, and puts back the dists
+    # its builds rewrote. What it puts back is tested here: a dist left rewritten stays in the
+    # working tree, and the `Verified:` line then names a commit with changes it does not have.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/verify.test.mjs
+
   bindable-conformance:
     # settable wcBindable member ⇒ declared in inputs. A runtime check that
     # imports each package's committed dist bundle and inspects the *evaluated*

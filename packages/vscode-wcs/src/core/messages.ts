@@ -72,6 +72,26 @@ export interface WcsMessageCatalog {
   /** `attr.on*:` — `name` is the attribute as written (`onClick`): a handler string, which the 5.0 state refuses. */
   attrHandler(name: string): string;
   /**
+   * `#sync=call` / `#sync=connect` — `modifier` is the modifier as written (`sync=connect`): 5.0 removed it, and the state
+   * refuses it as an unknown modifier (the page fails to initialize).
+   */
+  syncModifierRemoved(modifier: string): string;
+  /**
+   * wcs/command-not-ready (info): a `command.<method>: $command.<token>` binding whose command requires `inputs` the
+   * element neither binds nor sets in its markup.
+   */
+  commandRequiresUnset(tag: string, method: string, token: string, inputs: readonly string[]): string;
+  /**
+   * wcs/command-not-ready (warning): the state's method `emitter` emits `$command.<token>` without reading `paths`, the
+   * paths the element binds its required outputs `members` to.
+   */
+  commandRequiresUnchecked(emitter: string, token: string, tag: string, method: string, members: readonly string[], paths: readonly string[]): string;
+  /**
+   * wcs/command-not-ready (warning): `on<event>: $command.<token>` on an element that nothing disables, while the command
+   * requires the outputs `members` (bound to `paths`).
+   */
+  commandRequiresUnguarded(event: string, token: string, tag: string, method: string, members: readonly string[], paths: readonly string[]): string;
+  /**
    * root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドがイベント引数の
    * `currentTarget` を読む（要素ではなく root になる）。`suggestedProperty` は書き換え先の左辺
    * （書かれた修飾子から `delegate` を外した形 — `onclick#prevent,delegate` → `onclick#prevent`）。
@@ -333,6 +353,8 @@ export interface WcsMessageCatalog {
   inPlaceChange(source: string, target: string): string;
   // --- ioNodeValidator ---
   tagMemberUnknown(property: string, tag: string): string;
+  /** A custom element whose definition the lint has not read: the bindings it leaves unchecked. */
+  tagDefinitionUnread(tag: string, bindings: readonly string[]): string;
   /**
    * `on` で始まるメンバーをドット無しで束縛した。提案する書き方には**書かれた修飾子**を
    * そのまま残す（`once#ro:` には `.once#ro:` と言う — 修飾子を落とすと直しの手が 1 つ増える）。
@@ -586,6 +608,22 @@ function collectionFix(key: string, method: string, kind: 'Set' | 'Map'): string
   return method === 'set' ? `${k} = new Map([...${k}, [key, value]])` : `${k} = new Map([...${k}].filter(([k]) => k !== key))`;
 }
 
+/** `"a"・"b"` (wcs/command-not-ready). */
+function quoteJa(names: readonly string[]): string {
+  return names.map((n) => `"${n}"`).join('・');
+}
+
+/** `"a"`, `"a" and "b"`, `"a", "b" and "c"` (wcs/command-not-ready). */
+function quoteEn(names: readonly string[]): string {
+  const q = names.map((n) => `"${n}"`);
+  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`;
+}
+
+/** How a state's method reads `path`: `this.online`, or `this["ws.connected"]` for a nested one. */
+function thisRead(path: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(path) ? `this.${path}` : `this[${JSON.stringify(path)}]`;
+}
+
 /** `a, b, c` — past MAX_LISTED_KEYS, `… (+N)`. */
 function listKeys(keys: readonly string[]): string {
   return keys.length <= MAX_LISTED_KEYS ? keys.join(', ') : `${keys.slice(0, MAX_LISTED_KEYS).join(', ')} … (+${keys.length - MAX_LISTED_KEYS})`;
@@ -632,6 +670,14 @@ const ja: WcsMessageCatalog = {
     `修飾子 #${modifier} はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
   attrHandler: (name) =>
     `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。@wcstack/state 5.0 はこの束縛を拒み、ページの初期化が失敗します（全部入りの入口が入れる script-guard の後付け）。イベントを束ねてください: ${name.toLowerCase()}: に state のメソッド`,
+  commandRequiresUnset: (tag, method, token, inputs) =>
+    `<${tag}> の "${method}" は、${quoteJa(inputs)} が真でないと実行されません（wc-bindable の requires）。この要素はそれを束ねもマークアップに書きもしていないので、スクリプトが設定しない限り、$command.${token} は拒まれます（[wcs/command-not-ready]）。${inputs[0]} を束ねるか（${inputs[0]}: <パス>）、マークアップに書いてください`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) =>
+    `"${emitter}" は $command.${token} を出しますが、${quoteJa(paths)} を読みません。<${tag}> の "${method}" は ${quoteJa(members)}（${quoteJa(paths)} に束ねたもの）が真でないと実行されず、それまでの呼び出しは拒まれて、運んだものは失われます（[wcs/command-not-ready]）。先に確かめてください（if (!${thisRead(paths[0])}) return;）`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) =>
+    `on${event}: $command.${token} は ${event} のたびに出しますが、<${tag}> の "${method}" は ${quoteJa(members)}（${quoteJa(paths)} に束ねたもの）が真でないと実行されず、それまでの呼び出しは拒まれます（[wcs/command-not-ready]）。準備ができるまで要素を止めるか（disabled: ${paths[0]}|not）、それを確かめるメソッドから出してください`,
+  syncModifierRemoved: (modifier) =>
+    `修飾子 #${modifier} は 5.0 で外れました。要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に読まれます。@wcstack/state 5.0 は知らない修飾子としてこの束縛を拒み、ページの初期化が失敗します。外してください（docs/migration-v5.ja.md#sync-removed）`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
     `#delegate の "${eventName}" は root の聞き手が走らせるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素で聞くには #delegate を外して "${suggested}:" と書くか、event.target.closest(...) で要素を探してください`,
   getterCycle: (cycle) => `パス getter が循環参照しています: ${cycle}`,
@@ -762,7 +808,7 @@ const ja: WcsMessageCatalog = {
   storageKeyRemoved: (value, kept) =>
     `<wcs-storage key="${value}">: 5.0 から、キーは storage-key だけで、key は読まれません — ${kept === null || kept === '' ? 'この要素にはキーが無く、何も読み込まず、何も保存しません' : `この要素は "${kept}" に値を置きます（4.x は key を使いました）`}。storage-key="${value}" と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeyBinding: () =>
-    `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。ページの初期化か、その束縛が失敗します）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+    `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。その束縛が失敗して報告されます）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeyAttrBinding: () =>
     `<wcs-storage> の attr.key: — 5.0 から、属性 key は読まれず、この束縛では要素にキーが入りません（何も読み込まず、何も保存しません）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeySpread: (path) =>
@@ -836,7 +882,9 @@ const ja: WcsMessageCatalog = {
   inPlaceChange: (src, t) =>
     `${src} は state の値をその場で変えるので、リアクティブ更新をトリガーしません。新しい値を作って ${t} に代入してください`,
   tagMemberUnknown: (prop, tag) =>
-    `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、root では state が初期化に失敗します）`,
+    `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、その束縛が失敗して報告されます）`,
+  tagDefinitionUnread: (tag, bindings) =>
+    `<${tag}> の定義（クラスと、その static wcBindable）を lint は読めていないので、この要素の束縛は検査していません: ${bindings.join('、')}。要素が宣言していないメンバーの束縛は実行時に失敗し（#38）、出力だけのメンバーに束ねたパスへ書いても要素には届きません。lint が読むのは、ページが相対パスで読み込むスクリプトや部品のファイルの中の定義（static wcBindable はリテラルで書かれたもの）で、/ から始まるパスは wcs-validate --root=<サイトのルート> を付けたときだけ読みます。パッケージや URL から来る要素は、実行時にだけ検査されます`,
   nameAlias: (written, canonical) =>
     `"${written}" は 4.0 で外れました（"${canonical}" の 3.x の旧名で、ランタイムは読んだ時点で throw します）。"${canonical}" と書いてください`,
   declarationAliasRead: (alias, canonical) =>
@@ -850,7 +898,7 @@ const ja: WcsMessageCatalog = {
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" は $behavior のキーではありません（${keys.join('・')} の ${keys.length} つだけ。ランタイムは読み込み時に throw します）${suggestion}`,
   behaviorKeyRemoved: (key) =>
-    `"${key}" は 5.0 で外れた $behavior のキーです（${key === 'sameValueGuard' ? '同値ガードは常に有効' : '方向を見る初期同期は常に有効で、#init= / #sync= はいつでも書けます'}。ランタイムは読み込み時に throw します）。外してください。（docs/migration-v5.ja.md#behavior-removed）`,
+    `"${key}" は 5.0 で外れた $behavior のキーです（${key === 'sameValueGuard' ? '同値ガードは常に有効' : '方向を見る初期同期は常に有効で、#init= はいつでも書けます'}。ランタイムは読み込み時に throw します）。外してください。（docs/migration-v5.ja.md#behavior-removed）`,
   behaviorValueType: (key, type) =>
     `$behavior の "${key}" は ${type === 'boolean' ? 'true か false' : type} である必要があります（ランタイムは読み込み時に throw します）`,
   configInVolume: (key, mountPath) =>
@@ -912,7 +960,7 @@ const ja: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken のキー "${name}" は <${tag}> の wcBindable プロパティではありません。生 DOM イベント名は発火しません — プロパティ名を指定してください（宣言済み: ${declared}）`,
   handleBoundAsValue: (name, tag) =>
-    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。@wcstack/state 5.0 はパスに束ねません（#55。ページの初期化か、その束縛が失敗します）— eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください（docs/migration-v5.ja.md#handle-as-value）`,
+    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。@wcstack/state 5.0 はパスに束ねません（#55。その束縛が失敗して報告されます）— eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください（docs/migration-v5.ja.md#handle-as-value）`,
   ariaAttrUnknown: (name) =>
     `"${name}" は WAI-ARIA の属性ではありません。setAttribute はそのまま書き込みますが、支援技術には黙って無視されます`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -1103,6 +1151,14 @@ const en: WcsMessageCatalog = {
     `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
   attrHandler: (name) =>
     `attr.${name}: writes a handler as a string, which the browser runs as code. @wcstack/state 5.0 refuses the binding, and the page fails to initialize (the script-guard add-on, which the full entries install). Bind the event instead: ${name.toLowerCase()}: with a method of the state`,
+  commandRequiresUnset: (tag, method, token, inputs) =>
+    `"${method}" of <${tag}> is carried out only while ${quoteEn(inputs)} ${inputs.length === 1 ? 'is' : 'are'} truthy (wc-bindable's requires), and this element neither binds nor sets ${inputs.length === 1 ? 'it' : 'them'} in its markup: unless a script sets ${inputs.length === 1 ? 'it' : 'them'}, $command.${token} is refused ([wcs/command-not-ready]). Bind ${inputs[0]} (${inputs[0]}: <path>), or set it in the markup.`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) =>
+    `"${emitter}" emits $command.${token} without reading ${quoteEn(paths)}. "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? 'is' : 'are'} truthy: a call before then is refused, and what it carries is lost ([wcs/command-not-ready]). Check it first (if (!${thisRead(paths[0])}) return;)`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) =>
+    `on${event}: $command.${token} emits on every ${event}, while "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? 'is' : 'are'} truthy: a call before then is refused ([wcs/command-not-ready]). Disable the element until then (disabled: ${paths[0]}|not), or emit from a method that checks it`,
+  syncModifierRemoved: (modifier) =>
+    `The #${modifier} modifier was removed in 5.0: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. @wcstack/state 5.0 refuses the binding as an unknown modifier, and the page fails to initialize. Take it out (docs/migration-v5.md#sync-removed)`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
     `A "${eventName}" binding with #delegate is run by the root's listener, so event.currentTarget in "${handler}" is the root, not this element. Take #delegate out — write "${suggested}:" — to listen on the element, or find the element with event.target.closest(...)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
@@ -1233,7 +1289,7 @@ const en: WcsMessageCatalog = {
   storageKeyRemoved: (value, kept) =>
     `<wcs-storage key="${value}">: since 5.0 the key is storage-key only, and key is not read — ${kept === null || kept === '' ? 'this element has no key: it loads nothing and saves nothing' : `this element keeps its value under "${kept}" (4.x took the key)`}. Write storage-key="${value}" (docs/migration-v5.md#storage-key)`,
   storageKeyBinding: () =>
-    `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the page fails to initialize, or the binding does). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+    `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeyAttrBinding: () =>
     `attr.key: on a <wcs-storage> — since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeySpread: (path) =>
@@ -1307,7 +1363,9 @@ const en: WcsMessageCatalog = {
   inPlaceChange: (src, t) =>
     `${src} changes the state's value in place, which does not trigger a reactive update. Build a new value and assign it to ${t}`,
   tagMemberUnknown: (prop, tag) =>
-    `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38; at the root the state fails to initialize)`,
+    `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38: the binding fails and is reported)`,
+  tagDefinitionUnread: (tag, bindings) =>
+    `The lint has not read the definition of <${tag}> (its class, and the static wcBindable there), so this element's bindings are not checked: ${bindings.join(', ')}. A binding to a member the element does not declare fails at run time (#38), and a write to a path bound to an output-only member does not reach the element. The lint reads a definition in a script or a part's file the page loads by a relative path (a static wcBindable written as a literal), and a path from / only under wcs-validate --root=<the site's root>; an element from a package or a URL is checked only at run time`,
   nameAlias: (written, canonical) =>
     `"${written}" was removed in 4.0 (the 3.x old name of "${canonical}"; the runtime throws when it is read) — write "${canonical}"`,
   declarationAliasRead: (alias, canonical) =>
@@ -1321,7 +1379,7 @@ const en: WcsMessageCatalog = {
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" is not a $behavior key (only ${keys.join(', ')}; the runtime throws at load time)${suggestion}`,
   behaviorKeyRemoved: (key) =>
-    `"${key}" is a $behavior key 5.0 removed (${key === 'sameValueGuard' ? 'the same-value guard is always on' : 'direction-aware initial sync is always on — #init= / #sync= always work'}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
+    `"${key}" is a $behavior key 5.0 removed (${key === 'sameValueGuard' ? 'the same-value guard is always on' : 'direction-aware initial sync is always on — #init= always works'}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
   behaviorValueType: (key, type) =>
     `$behavior "${key}" must be ${type === 'boolean' ? 'true or false' : type} (the runtime throws at load time)`,
   configInVolume: (key, mountPath) =>
@@ -1383,7 +1441,7 @@ const en: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken key "${name}" is not a wcBindable property of <${tag}>. Raw DOM event names never fire — use the property name (declared: ${declared})`,
   handleBoundAsValue: (name, tag) =>
-    `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 — the page fails to initialize, or the binding does). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
+    `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 — the binding fails and is reported). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
   ariaAttrUnknown: (name) =>
     `"${name}" is not a WAI-ARIA attribute. setAttribute writes it anyway, and assistive technology silently ignores it`,
   liveRegionInserted: (attribute, by, condition) =>

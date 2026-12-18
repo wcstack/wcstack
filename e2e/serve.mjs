@@ -31,28 +31,45 @@ const MIME_TYPES = {
 // package's own `exports` map, so the page gets the file a bundler or the CDN
 // would: `.` is index.esm.js, `./auto` is auto.min.js. A subpath the map does
 // not name is left untouched.
+//
+// A package of another repository that an example loads from the CDN
+// (@wc-bindable/core, websocket-chat's vanilla page) is served the same way
+// from e2e/node_modules, when e2e/package.json lists it: the version is the one
+// e2e/package-lock.json holds, and no test waits on the network. (The CDN once
+// answered that page's import with an error: the page never connected, and the
+// test passed only on its retry.) The examples' own servers still load it from
+// the CDN.
 const exportsCache = new Map();
 
-function localEntry(pkg, subpath) {
-  if (!exportsCache.has(pkg)) {
+/** The URL of the file `subpath` names in the `exports` of the package in `dir` (a folder of the repository). */
+function entryOf(dir, subpath) {
+  if (!exportsCache.has(dir)) {
     let map = null;
     try {
-      map = JSON.parse(readFileSync(join(ROOT, "packages", pkg, "package.json"), "utf-8")).exports ?? null;
+      map = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf-8")).exports ?? null;
     } catch {
-      // not a package of this repository: leave its URLs alone
+      // not there: leave its URLs alone
     }
-    exportsCache.set(pkg, map);
+    exportsCache.set(dir, map);
   }
-  const target = exportsCache.get(pkg)?.["." + subpath];
+  const target = exportsCache.get(dir)?.["." + subpath];
   const file = typeof target === "string" ? target : target?.import ?? target?.default;
-  return typeof file === "string" ? `/packages/${pkg}/${file.replace(/^\.\//, "")}` : null;
+  return typeof file === "string" ? `/${dir}/${file.replace(/^\.\//, "")}` : null;
 }
 
+const PINNED = Object.keys(JSON.parse(readFileSync(join(ROOT, "e2e", "package.json"), "utf-8")).devDependencies ?? {});
+const PINNED_CDN = new RegExp(
+  `https://esm\\.run/(${PINNED.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(?:@[^/"'\\s]+)?((?:/[\\w-]+)*)(?=["'\\s])`,
+  "g",
+);
+
 function rewriteCdn(html) {
-  return html.replace(
-    /https:\/\/esm\.run\/@wcstack\/([\w-]+)(?:@[^/"'\s]+)?((?:\/[\w-]+)*)(?=["'\s])/g,
-    (match, pkg, subpath) => localEntry(pkg, subpath) ?? match,
-  );
+  return html
+    .replace(
+      /https:\/\/esm\.run\/@wcstack\/([\w-]+)(?:@[^/"'\s]+)?((?:\/[\w-]+)*)(?=["'\s])/g,
+      (match, pkg, subpath) => entryOf(`packages/${pkg}`, subpath) ?? match,
+    )
+    .replace(PINNED_CDN, (match, name, subpath) => entryOf(`e2e/node_modules/${name}`, subpath) ?? match);
 }
 
 // ---------------------------------------------------------------------------

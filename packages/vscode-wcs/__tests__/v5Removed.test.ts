@@ -4,6 +4,7 @@
  * `<wcs-storage>` の `key`（wcs/storage-key-removed — storageKeyValidator.test.ts）。ほか（`$postUpdate` の `*`、要素のほかの
  * 入力より前に書いた `trigger:`）は 5.0 の振る舞いになり、言うことが無い。`wcs/v5-migration` の code は 5.0 の lint には無い。
  * 予告した state の後付け `v5-migration` も 5.0 で無くなり、その名前は `wcs/feature-unknown`（docs/migration-v5.md#v5-migration-removed）。
+ * 予告の後で決めた `#sync=` の取り外しは `wcs/template-syntax` の error（docs/migration-v5.md#sync-removed）。
  */
 import { describe, it, expect } from 'vitest';
 import { validateDocument } from '../src/core/validateDocument.js';
@@ -57,6 +58,32 @@ describe('attr.on*:（5.0 では wcs/template-syntax の error）', () => {
       '  label: "",\n  go() {},\n  code: "",',
       `<button data-wcs="attr.title: label; attr.on-air: label; onclick: go">x</button>
 <div data-wcs-ignore><button data-wcs="attr.onclick: code">y</button></div>`,
+    );
+    expect(of(html, WcsDiagnosticCode.TemplateSyntax)).toEqual([]);
+  });
+});
+
+// 5.0 removed `#sync=`: the state refuses it as an unknown modifier (#33) as the bindings are planned (state's dom/plan.ts).
+// 4.34 did not announce it — the removal was decided after it (docs/migration-v5.md#sync-removed)
+describe('#sync=（5.0 で外した — wcs/template-syntax の error）', () => {
+  it('修飾子の位置で error にし、5.0 で外れたと言う（call も connect も、ほかの修飾子と並べても、空白があっても）', () => {
+    const html = statePage(
+      '  v: null,\n  go() {},',
+      `<input data-wcs="value#init=element,sync=connect: v"><input data-wcs="value#sync=call: v">
+<button data-wcs="onclick#prevent, sync = call: go">x</button>`,
+    );
+    const found = of(html, WcsDiagnosticCode.TemplateSyntax);
+    expect(found.map((d) => [d.severity, textOf(html, d)])).toEqual([['error', 'sync=connect'], ['error', 'sync=call'], ['error', 'sync = call']]);
+    expect(found[0].message).toBe('The #sync=connect modifier was removed in 5.0: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. @wcstack/state 5.0 refuses the binding as an unknown modifier, and the page fails to initialize. Take it out (docs/migration-v5.md#sync-removed)');
+    expect(of(html, WcsDiagnosticCode.TemplateSyntax, 'ja')[0].message).toContain('修飾子 #sync=connect は 5.0 で外れました');
+  });
+
+  it('#init= と、値の無い sync・sync を名前に含むだけの束縛、修飾子を取らない左辺、data-wcs-ignore の中は言わない', () => {
+    const html = statePage(
+      '  v: null,\n  sync: null,\n  rows: [],',
+      `<input data-wcs="value#init=element: v; value#ro: sync"><span data-wcs="textContent: sync"></span>
+<template data-wcs="for: rows"><input data-wcs="value#init=element: .v"></template>
+<div data-wcs-ignore><input data-wcs="value#sync=connect: v"></div>`,
     );
     expect(of(html, WcsDiagnosticCode.TemplateSyntax)).toEqual([]);
   });

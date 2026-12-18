@@ -9,6 +9,11 @@ import { registerComponents } from "../src/registerComponents";
  * 保存・復元する。getter `formSnapshot` が各フィールドを `this` 経由で読むので、どの
  * フィールドが変わっても再評価 → `<wcs-storage value>` へ流れて write-through 保存される。
  * setter `formSnapshot` が復元経路（`#init=element` で要素のロード済み値が初回に流れ込む）。
+ * 保存の無いキーは setter を通らない（5.0: キーは undefined を読み、種が残って 1 回保存される。4.x は null が
+ * setter に渡った — docs/migration-v5.md#storage-missing-key）。
+ *
+ * このテストは隣の @wcstack/state の dist を読む（file:../state）。dist はリリースでしか作り直さないので、state の
+ * 挙動を変えた変更の検証では古い dist と組み合わさる: state をビルドしてから走らせる。
  *
  * これは #234（アクセサペアへの書き込みが getter キャッシュに代入値を固定していた）の
  * 修理後に初めて成立するパターンなので、退行検知としても置く。
@@ -93,18 +98,21 @@ describe("integration: フォームをアクセサペア 1 つで保存・復元
     expect(m.name.value).toBe("Ada");
     expect(m.email.value).toBe("ada@example.com");
     expect(readForm(m.stateEl)).toEqual({ name: "Ada", email: "ada@example.com" });
+    // 保存値は setter を 1 回だけ通る
+    expect(m.setterCalls()).toBe(1);
     // 復元後の再保存は同じ内容（永続化済みデータは上書きされない）
     expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ name: "Ada", email: "ada@example.com" });
   });
 
-  it("空キーでは null が setter に渡り、state の初期値が保たれる", async () => {
+  it("空キーでは setter は呼ばれず、state の初期値が保たれて 1 回保存される（4.x は null が setter に渡った）", async () => {
     const m = await mount();
     host = m.host;
 
     expect(m.name.value).toBe("");
     expect(readForm(m.stateEl)).toEqual({ name: "", email: "" });
-    // null の書き込みでも getter は再評価される（アクセサペアの書き込みは dirty 化）ので、
-    // 初回に seed が 1 回だけ書かれる。README §2 に明記した挙動。
+    // 5.0: 保存の無いキーは undefined を読むので、最初の同期は種を残す（setter には何も渡らない）。
+    // 束縛が getter の値を要素に当て、seed が 1 回だけ書かれる。README §2 に明記した挙動。
+    expect(m.setterCalls()).toBe(0);
     expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ name: "", email: "" });
   });
 
@@ -120,6 +128,8 @@ describe("integration: フォームをアクセサペア 1 つで保存・復元
     typeInto(m.email, "grace@example.com");
     await tick();
     expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ name: "Grace", email: "grace@example.com" });
+    // 保存の往復は setter を再帰させない: 通ったのは、復元の 1 回だけ
+    expect(m.setterCalls()).toBe(1);
   });
 
   it("保存 → value-changed の往復が setter を再帰させず、要素と state が一致して止まる", async () => {
@@ -133,8 +143,8 @@ describe("integration: フォームをアクセサペア 1 つで保存・復元
     expect(m.storage.value).toEqual({ name: "Linus", email: "" });
     expect(readForm(m.stateEl)).toEqual({ name: "Linus", email: "" });
     // 保存が dispatch する value-changed は同一参照の書き戻し（write confirmation）として
-    // 止まり、setter は初回の #init=element の 1 回しか呼ばれない
-    expect(m.setterCalls()).toBe(1);
+    // 止まり、setter は呼ばれない（空キーなので、最初の同期でも呼ばれていない — 4.x は null の 1 回）
+    expect(m.setterCalls()).toBe(0);
     // 2 回目の書き込みも前回の値に固定されない（#234 の退行検知）
     typeInto(m.name, "Margaret");
     await tick();

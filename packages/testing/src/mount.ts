@@ -155,8 +155,8 @@ let inlineScriptLoaderPatched = false;
  * Route `<wcs-state>` inline `<script type="module">` through the `data:` URL
  * loader. Node cannot import `blob:` URLs, so the browser path (`URL.createObjectURL`)
  * would leave an inline-script state pending forever; the loader falls back to a
- * `data:` URL when `createObjectURL` is absent — the same switch `@wcstack/server`
- * flips for SSR. Applied once per process, only when a browser-style
+ * `data:` URL when `createObjectURL` is absent — the switch `@wcstack/server` flipped
+ * for SSR up to 4.34 (it now gives the Blob a base64 `data:` URL instead). Applied once per process, only when a browser-style
  * `createObjectURL` is present (i.e. under vitest's happy-dom environment).
  */
 function patchInlineScriptLoader(): void {

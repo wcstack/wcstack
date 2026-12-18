@@ -163,6 +163,8 @@ wireNotificationClicks();
 | `close(tag)` | `tag` の通知を閉じる。                                                            |
 | `closeAll()` | この要素が表示した全通知を閉じる。                                                |
 
+5.0（未リリース）から、宣言は `notify` が要るものを言います: `requires: ["granted"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、許可の無いときの通知は今までどおり拒まれます（`[wcs/command-not-ready]`）。
+
 ## `:state()` による CSS スタイリング
 
 `<wcs-notify>` は 5 つの boolean 出力ステートを

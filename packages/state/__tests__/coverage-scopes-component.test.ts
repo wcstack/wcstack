@@ -356,8 +356,9 @@ describe("コンポーネントのライフサイクル", () => {
     }
   });
 
-  it("独立して動き出した後に書き足した結線は、ページの束縛の誤りとして報告する（黙って捨てない）。コンポーネントは自分の木のまま", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("独立して動き出した後に書き足した結線は、その束縛の失敗として報告する（黙って捨てない）。ページは初期化され、コンポーネントは自分の木のまま", async () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
     try {
       const tag = define(`<p>{{ name }}</p>`, () => ({ name: "own" }));
       const h = document.createElement(`cov-cmp-page-${seq++}`);
@@ -370,12 +371,18 @@ describe("コンポーネントのライフサイクル", () => {
       c.setAttribute("data-wcs", "state: user");
       const el = root.querySelector("wcs-state") as any;
       el.setInitialState({ user: { name: "tree" } });
-      await expect(el.connectedCallbackPromise).rejects.toThrow(`<${tag}>.state has loaded its state: the wiring "state" added afterwards cannot reach it`);
+      // (5.0: the page is drawn. Up to 4.x it failed to initialize for this one binding — which of the two loaded first
+      // decided whether there was a page: #834)
+      await el.connectedCallbackPromise;
       await settle();
+      expect(text(root, ".host")).toBe("tree");
+      expect(reported.mock.calls.map((c) => ((c[0] as Error).cause as Error).message)).toEqual([
+        expect.stringContaining(`<${tag}>.state has loaded its state: the wiring "state" added afterwards cannot reach it`),
+      ]);
       expect(text(c.shadowRoot, "p")).toBe("own");
       expect(c.state.name).toBe("own");
     } finally {
-      error.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 });

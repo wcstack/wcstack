@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/midi","version":"4.34.0"};
+var pkg = {"name":"@wcstack/midi","version":"5.0.0-rc.1"};
 
 /**
  * midiCapabilities.ts
@@ -862,8 +862,8 @@ class WcsMidi extends HTMLElement {
     // and the booleans do not use toggleAttribute (an `undefined` force flips the
     // attribute): `null` removes the attribute (the default — every port, every
     // channel, off), `undefined` restores the attribute the element started with
-    // (wc-bindable producer guidance P1; React 19 and a direct assignment deliver
-    // it, @wcstack/state does not).
+    // (wc-bindable producer guidance P1; @wcstack/state, React 19 and a direct
+    // assignment deliver it).
     get input() { return this.getAttribute("input") ?? ""; }
     set input(value) { reflectAttribute(this, "input", value); }
     get output() { return this.getAttribute("output") ?? ""; }

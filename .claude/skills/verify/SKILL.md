@@ -18,13 +18,18 @@ CI selects the packages a change affects and runs each one's checks. `scripts/ve
    ```bash
    node scripts/verify.mjs --base main --worktree --heavy
    ```
-   It runs lint, build, the `@wcstack/state` size and coupling gates, typecheck and `test:coverage`. A committed `dist` that the build rewrote is put back, as long as it was clean before (dists are rebuilt only at a release).
+   It runs lint, build, the `@wcstack/state` size and coupling gates, typecheck and `test:coverage`. Every committed `dist` a build rewrote is put back — another package's too: `testing`'s build rebuilds `state`, `router` and `server` — as long as it was clean before the run (dists are rebuilt only at a release).
 3. **When the change touches a page, an example or a package's runtime**, run the e2e suite as e2e.yml does:
    ```bash
    node scripts/verify.mjs --e2e                 # every spec, Chromium
    node scripts/verify.mjs --e2e -- tests/town-archive.spec.ts --repeat-each=10
    ```
    It rebuilds the packages whose dist is older than their src (`--stale-dists` lists them), runs the suite and puts the dists back.
+
+   The suite starts its own static server on port 4173 and never uses one that is already listening: if the port is taken — another run, maybe in another working tree, or `npm run serve` — it stops with `… is already used` before any test. Give the run a port of its own, between 4174 and 4197 (from 4199 up are the ports of the specs' own servers), and leave `reuseExistingServer` off:
+   ```bash
+   PORT=4180 node scripts/verify.mjs --e2e
+   ```
 4. **When the change touches a gate input** (a baseline, a gate script, coverage thresholds, the e2e config, a workflow):
    ```bash
    node scripts/gate-changes.mjs --base main --worktree

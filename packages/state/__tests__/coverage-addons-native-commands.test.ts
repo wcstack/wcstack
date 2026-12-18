@@ -50,6 +50,22 @@ async function failure(html: string, state: Record<string, any>): Promise<string
   }
 }
 
+/**
+ * What a custom element's class refused: the page initializes and the one binding fails alone (5.0, #834) — the
+ * message of the refusal, the cause of the one report.
+ */
+async function refusal(html: string, state: Record<string, any>): Promise<string> {
+  const reported = vi.fn();
+  vi.stubGlobal("reportError", reported);
+  try {
+    await page(html, state);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(reported).toHaveBeenCalledTimes(1);
+  return ((reported.mock.calls[0][0] as Error).cause as Error).message;
+}
+
 describe("ネイティブ要素の command.（native-commands）", () => {
   it("state の emit で <dialog> の showModal / close が呼ばれ、引数はそのまま渡る", async () => {
     const { root, run } = await page(
@@ -238,10 +254,10 @@ describe("呼べるメソッドの表", () => {
     expect(errors).toEqual([expect.stringContaining(`#${M.NativeNoCommand} "input" "stepUp"`)]);
   });
 
-  it("wcBindable の無いカスタム要素は、後付けがあっても従来どおり #1202", async () => {
+  it("wcBindable の無いカスタム要素は、後付けがあっても従来どおり #1202（その束縛だけが失敗する）", async () => {
     const tag = `cov-native-el-${seq++}`;
     customElements.define(tag, class extends HTMLElement {});
-    expect(await failure(`<${tag} data-wcs="command.focus: $command.t"></${tag}>`, { $commandTokens: ["t"] }))
+    expect(await refusal(`<${tag} data-wcs="command.focus: $command.t"></${tag}>`, { $commandTokens: ["t"] }))
       .toBe(`[@wcstack/state] #${M.NoBindable} "${tag}" "command.focus"`);
   });
 
@@ -251,7 +267,7 @@ describe("呼べるメソッドの表", () => {
       static wcBindable = { protocol: "wc-bindable", version: 1, properties: [], commands: [{ name: "go" }] };
       go(...args: unknown[]): unknown[] { return args; }
     });
-    expect(await failure(`<${tag} data-wcs="command.focus: $command.t"></${tag}>`, { $commandTokens: ["t"] }))
+    expect(await refusal(`<${tag} data-wcs="command.focus: $command.t"></${tag}>`, { $commandTokens: ["t"] }))
       .toBe(`[@wcstack/state] #${M.NoCommand} "${tag}" "focus"`);
     // the event is passed to a custom element's method, as before
     const { root, run } = await page(`<${tag} data-wcs="command.go: $command.t"></${tag}>`, { $commandTokens: ["t"] });

@@ -29,6 +29,12 @@ export interface ElementContract {
   readonly commands: readonly string[];
   /** A built-in tag's: the parameters each command's method declares (generated/builtinTags.generated.ts). */
   readonly commandArity?: Readonly<Record<string, number>>;
+  /**
+   * The members each command requires (wc-bindable 0.11's `requires`: their value must be truthy for the command to be
+   * carried out) — a built-in tag's from the catalog, a page element's from its literal declaration. Absent when no
+   * command declares one.
+   */
+  readonly commandRequires?: Readonly<Record<string, readonly string[]>>;
   /** The outputs declared `semantics: "handle"` (a live resource). Absent when there is none. */
   readonly handles?: readonly string[];
 }

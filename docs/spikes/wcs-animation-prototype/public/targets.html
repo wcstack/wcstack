@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>targets — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1>対象の解決</h1>
+
+<wcs-state>
+  <script type="module">
+    export default {
+      $commandTokens: ["playWrap", "playFar", "playSelf", "playBad", "playMoving"],
+      frames: [{ opacity: 1 }, { opacity: 0.2 }],
+      timing: { duration: 200, fill: "forwards" },
+      badError: null,
+      get badErrorCode() {
+        return this.badError?.code ?? "";
+      },
+      movingTarget: "#one",
+    };
+  </script>
+</wcs-state>
+
+<h2>省略: 最初の子要素</h2>
+<wcs-animation id="by-wrap" data-wcs="keyframes: frames; timing: timing; command.play: $command.playWrap">
+  <div id="wrapped" class="box">子要素</div>
+</wcs-animation>
+<button id="play-wrap" data-wcs="onclick: $command.playWrap">再生</button>
+
+<h2>セレクタ</h2>
+<wcs-animation id="by-selector" target="#far" data-wcs="keyframes: frames; timing: timing; command.play: $command.playFar"></wcs-animation>
+<div id="far" class="box">離れた要素</div>
+<button id="play-far" data-wcs="onclick: $command.playFar">再生</button>
+
+<h2>self</h2>
+<wcs-animation id="by-self" target="self" class="box" data-wcs="keyframes: frames; timing: timing; command.play: $command.playSelf">自分</wcs-animation>
+<button id="play-self" data-wcs="onclick: $command.playSelf">再生</button>
+
+<h2>何も指さないセレクタ</h2>
+<wcs-animation id="by-bad" target="#nope" data-wcs="keyframes: frames; timing: timing; command.play: $command.playBad; errorInfo: badError"></wcs-animation>
+<button id="play-bad" data-wcs="onclick: $command.playBad">再生</button>
+<span class="out">errorInfo.code: <span id="bad-code" data-wcs="textContent: badErrorCode"></span></span>
+<!-- 同じ失敗を、errorInfo を束ねずに起こす要素（診断アドオンが言うかを見る） -->
+<wcs-animation id="by-bad-unread" target="#nope" data-wcs="keyframes: frames; timing: timing; command.play: $command.playBad"></wcs-animation>
+
+<h2>state から対象を付け替える</h2>
+<wcs-animation id="by-state" data-wcs="target: movingTarget; keyframes: frames; timing: timing; command.play: $command.playMoving"></wcs-animation>
+<div id="one" class="box">one</div>
+<div id="two" class="box">two</div>
+<button id="play-moving" data-wcs="onclick: $command.playMoving">再生</button>
+</body>
+</html>

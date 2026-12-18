@@ -334,7 +334,8 @@ async function api(req, res, url) {
   // --- open endpoints
   if (path === "/api/login" && method === "POST") {
     const body = await readJson(req);
-    const user = USERS[body?.id];
+    // an ID the table itself holds: an inherited key ("constructor", "toString") has no password either
+    const user = typeof body?.id === "string" && Object.hasOwn(USERS, body.id) ? USERS[body.id] : undefined;
     if (!user || user.password !== body?.password) { send(res, 401, { error: "ユーザーIDかパスワードが違います。" }); return; }
     const token = randomUUID();
     tokens.set(token, { userId: user.id, expiresAt: Date.now() + TOKEN_TTL * 1000 });

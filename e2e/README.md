@@ -27,6 +27,20 @@ npm test
 手動でページを確認したい場合は `npm run serve` で `http://127.0.0.1:4173/examples/<name>/`
 (パッケージ配下のデモは `/packages/<pkg>/examples/<name>/`) を開けます。
 
+**すでに待ち受けているサーバーは使い回しません** (`reuseExistingServer: false`)。ポート (既定は 4173) が
+使われていると、テストは 1 本も走らずに `http://localhost:4173 is already used` で止まります。
+
+- 理由: そのサーバーが別の作業ツリーの実行のものだと、**その木のファイルでテストする**ことになります
+  (何も報告されません)。その実行が終わるとサーバーも止められ、残りのテストはすべて接続を断られます。
+- 別の実行や手動のサーバーと並べて走らせるときは、自分のポートを渡します: `PORT=4180 npm test`
+  (`node ../scripts/verify.mjs --e2e` も同じ。`serve.mjs` も `PORT` を読むので、手動のサーバーを
+  よけるなら `PORT=4174 npm run serve`)。番号は 4174〜4197 から選んでください。4199 以降は、下のスペックが
+  立てるサーバーのポートです (4199 は `router-i18n` の 1 つ目のワーカー)。
+- Playwright のメッセージは `reuseExistingServer:true` にする手も挙げますが、戻さないでください。
+- アプリのサーバーを自分で立てるスペック (`5700 + 10 × ワーカー番号` などの固定ポート) は、`PORT` では
+  動きません。同じスペックを 2 つの実行で同時に走らせると、後のほうのサーバーが起動に失敗して、
+  そのスペックが落ちます。
+
 各テストは共通して次を検証します:
 
 1. ページを開き、`pageerror`(未捕捉例外) と `console.error` を収集する
@@ -157,7 +171,7 @@ happy-dom では再現しない挙動を対象にしています。
 | `io-move-row` | 並べ替えで動いた行の中の `<wcs-fetch>` が、進行中の要求を中断せず送り直しもしない（docs/timing-and-firing-contract.md §25）。`connectedMoveCallback` をブラウザが呼ぶのは `moveBefore()` のある実ブラウザだけ（Chromium・Firefox） |
 | `view-transition-route` / `view-transition-list` | 実 `document.startViewTransition` に対する遷移の開始回数と DOM の一回適用（router ルート差し替え / state リスト更新・auto naming） |
 | `audio-graph-poc` / `audio-offline` | Web Audio のグラフ配線とレンダリング (OfflineAudioContext) |
-| `arrival-order/*`（`arrival-order.spec.ts`） | 到着順の全列挙（docs/formal-methods-study.md §9）。ページが求めるもの（パッケージのスクリプト、state のファイル、ボリューム、部品の定義、最初の応答）を保留し、スクリプトのタグの並びのすべてと、その下で取りうる到着順のすべてを回して法則を確かめる: 最後に見えるものは順によらず同じ、最初の同期の勝者は表のとおり、コマンドは実行されるか報告される、ハンドラは 1 回。11 ページで 121 通り。罠のページ（誤りの目録の項目をそのまま書いたもの）の反例は期待値に固定してある。`ARRIVAL_DUMP=1` で順ごとの結果、`ARRIVAL_PACKAGES=<dir>` で別のビルドの dist |
+| `arrival-order/*`（`arrival-order.spec.ts`） | 到着順の全列挙（docs/formal-methods-study.md §9）。ページが求めるもの（パッケージのスクリプト、state のファイル、ボリューム、部品の定義、最初の応答）を保留し、スクリプトのタグの並びのすべてと、その下で取りうる到着順のすべてを回して法則を確かめる: 最後に見えるものは順によらず同じ、最初の同期の勝者は表のとおり、コマンドは実行されるか報告される、ハンドラは 1 回。12 ページで 126 通り。罠のページ（誤りの目録の項目をそのまま書いたもの）の反例は期待値に固定してある。`ARRIVAL_DUMP=1` で順ごとの結果、`ARRIVAL_PACKAGES=<dir>` で別のビルドの dist |
 | `v5-defaults`（`state-v5-defaults.spec.ts`） | 5.0 の既定のうち、実ブラウザでしか確かめられないもの（docs/migration-v5.md）: `action` も `method` も無いフォームは `#prevent` が無くても送られず、ページは読み直されない。同じ id の別のオブジェクトを渡した一覧は、行の要素を残す。行と枝の中のカスタム要素は接続された後に入力を受け取り、`connectedCallback` で既定値から描く要素も state の値を見せる（ブラウザは行を複製するときに要素をアップグレードし、happy-dom は文書に入るまでしない）。fixture のフォームは、わざと `#prevent` を書いていない（4.34 は初めの 2 つを後付け `v5-migration` で予告した。後付けは 5.0 で無くなった） |
 
 ### 未対象の examples

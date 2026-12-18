@@ -45,22 +45,50 @@ describe('installGlobals', () => {
     expect((globalThis as any).document).toBe(originalDocument);
   });
 
-  it('URL.createObjectURL を無効化する', () => {
+  it('JavaScript の Blob には、URL.createObjectURL が base64 の data: URL を読み込みごとに別に返す（#850）', () => {
     const window = new Window();
     restore = installGlobals(window);
 
-    // loadFromInnerScript が base64 フォールバックを使うために無効化
-    expect(URL.createObjectURL).toBeUndefined();
+    // inline の状態（state の loadInnerScript）が作る Blob。本文の "." で Bun が JavaScript として読まなくならないよう base64
+    const source = 'export default { message: "a dot." };';
+    const first = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+    const second = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+    expect(first).toMatch(/^data:text\/javascript;base64,[A-Za-z0-9+/=]+$/);
+    expect(Buffer.from(first.slice(first.indexOf(',') + 1), 'base64').toString('utf8')).toMatch(/^export default \{ message: "a dot\." \};\n\/\/\d+$/);
+    expect(second).not.toBe(first);
+    // data: URL の revoke は何もしない
+    expect(() => URL.revokeObjectURL(first)).not.toThrow();
   });
 
-  it('restore で URL.createObjectURL が復元される', () => {
-    const original = URL.createObjectURL;
+  it('JavaScript でない Blob は、元の URL.createObjectURL が blob: URL を返す', () => {
+    const window = new Window();
+    restore = installGlobals(window);
+
+    const url = URL.createObjectURL(new Blob(['hello'], { type: 'text/plain' }));
+    expect(url).toMatch(/^blob:/);
+    URL.revokeObjectURL(url);
+  });
+
+  it('この間の Blob で作ったものも元の Blob で作ったものも、instanceof Blob になる', async () => {
+    const before = new Blob(['made before']);
+    const window = new Window();
+    restore = installGlobals(window);
+
+    expect(before instanceof Blob).toBe(true);
+    expect(new Blob(['made during']) instanceof Blob).toBe(true);
+    expect(await new Blob(['made during']).text()).toBe('made during');
+  });
+
+  it('restore で URL.createObjectURL・URL.revokeObjectURL・Blob が復元される', () => {
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL, Blob: globalThis.Blob };
     const window = new Window();
     restore = installGlobals(window);
 
     restore();
     restore = null;
 
-    expect(URL.createObjectURL).toBe(original);
+    expect(URL.createObjectURL).toBe(original.create);
+    expect(URL.revokeObjectURL).toBe(original.revoke);
+    expect(globalThis.Blob).toBe(original.Blob);
   });
 });

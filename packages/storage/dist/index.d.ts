@@ -23,6 +23,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -168,15 +179,21 @@ declare class Storage extends HTMLElement {
     private _internals;
     private _everConnected;
     private _loadPending;
+    private _toldKey;
     constructor();
     get debugStates(): string[];
     private _initInternals;
     private _wireStates;
     private _syncCore;
-    get key(): string;
-    set key(value: string | null | undefined);
     get storageKey(): string;
     set storageKey(value: string | null | undefined);
+    /**
+     * @deprecated Removed in 5.0: the key is `storageKey` (docs/migration-v5.md#storage-key). Reading it gives
+     * `undefined`; an assignment sets nothing and is told.
+     */
+    get key(): undefined;
+    set key(value: unknown);
+    private _refuseKey;
     get type(): StorageType;
     set type(value: StorageType | null | undefined);
     private _warnedType;
@@ -195,7 +212,6 @@ declare class Storage extends HTMLElement {
     save(): void;
     remove(): void;
     attributeChangedCallback(name: string, _oldValue: string | null, _newValue: string | null): void;
-    private _announceKey;
     connectedCallback(): void;
     connectedMoveCallback(): void;
     disconnectedCallback(): void;

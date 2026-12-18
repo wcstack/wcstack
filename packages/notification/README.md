@@ -163,6 +163,8 @@ It relays each click over `BroadcastChannel("wcs-notify")` (primary) and `client
 | `close(tag)` | Dismiss the notification(s) with `tag`.                                           |
 | `closeAll()` | Dismiss every notification this element has shown.                                |
 
+Since 5.0 (not released yet) the declaration says what `notify` requires: `requires: ["granted"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a notification shown without the permission is refused as before (`[wcs/command-not-ready]`).
+
 ## CSS styling with `:state()`
 
 `<wcs-notify>` reflects five boolean output states onto its

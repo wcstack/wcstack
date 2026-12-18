@@ -229,6 +229,8 @@ npm install @wcstack/upload
 - ネットワークエラー → `null` で resolve（エラー内容は `error` / `wcs-upload:error` で取得）
 - 中断（abort）→ `null` で resolve
 
+5.0（未リリース）から、宣言は `upload()` が要るものを言います: `requires: ["url", "files"]`（`UploadCore.upload(url, files)` は引数で受けるので何も要らない）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、それが無いときのアップロードは今までどおり拒まれます（`[wcs/command-not-ready]`）。
+
 `null` は正常な resolve 値でもあるため、失敗判定に resolve 値を使わないでください。代わりに `error` / `status`（または `wcs-upload:error` / `wcs-upload:response` イベント）を観測します。これは `@wcstack/fetch` と同じ設計で、エラーは promise の reject ではなく状態として流れます。
 
 > ヘッドレス Core についての注記: `UploadCore.upload(url, files)` は `async` だが **throw も reject もしない**。同期的に検出できる引数エラー（`url` 欠落・`files` が空）は `error` プロパティに素の `{ message }` オブジェクトとして載せ、`wcs-upload:error` を発火し、呼び出しは `null` で resolve する。Shell の `upload()` はこの経路に到達しない: Shell が `url`／ファイルのライフサイクルを所有しており、`url` 未指定・ファイル未指定を **サイレントな** no-op（`error` を設定せずイベントも発火しない）として扱い `null` を返す。

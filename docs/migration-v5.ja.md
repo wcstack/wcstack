@@ -1,6 +1,6 @@
 # 5.0 への準備（4.x から）
 
-- **状態**: 下書き。5.0 はまだ出ていない。4.34 が予告するもの — 5.0 が変える既定、ページがそれに当たると分かる方法、変わる前と後で同じに動く書き方 — をまとめる。決定は [v5-direction-2026-11.md](./v5-direction-2026-11.md) の §8。「未確定」と書いた節は、まだ動くことがある。
+- **状態**: 下書き。5.0 はまだ出ていない。**5.0.0-rc.1 が npm の `next` にある**（2026-12-06 から。`npm install @wcstack/state@next`、または `https://esm.run/@wcstack/state@next/auto`）ので、ページを試せる。4.34 が予告するもの — 5.0 が変える既定、ページがそれに当たると分かる方法、変わる前と後で同じに動く書き方 — をまとめる。決定は [v5-direction-2026-11.md](./v5-direction-2026-11.md) の §8。「未確定」と書いた節は、まだ動くことがある。
 - **English**: [migration-v5.md](./migration-v5.md)
 
 5.0 は機能を足さず、エンジンも書き直さない。[誤りの目録](./mistake-catalogue.ja.md)が示す、作者がはまる既定を変える — いちばん普通に書いたページが、動くページになるように。罠をすでに避けて書いたページ（`#prevent`・`#init=element`・`$listKeys`）は、その変更の影響を受けない。
@@ -35,15 +35,18 @@
 | `javascript:` の URL と `attr.on*:` を拒む | 束ねた `href` / `src` が `javascript:` の URL を受け取った。`attr.on*:` を束ねた | [javascript-url](#javascript-url)、[attr-on](#attr-on) |
 | handle を state のパスに束ねない | `semantics: "handle"` の出力をパスに束ねた | [handle-as-value](#handle-as-value) |
 | `$errorCallback` があっても、束縛の失敗は `reportError()` に届く | `$errorCallback` のある state で束縛が失敗した | [error-callback](#error-callback) |
+| カスタム要素が拒んだ束縛は、クラスがいつ届いても、その 1 本だけが失敗する | — | [binding-fails-alone](#binding-fails-alone) |
 | `$behavior` の `sameValueGuard` と `enableDirectionalInitialSync` を外す | どちらかを `false` にした state | [behavior-removed](#behavior-removed) |
 | 要素の入力に `undefined` を書く | `[wcs/input-undefined]`（4.17 から） | [undefined-input](#undefined-input) |
 | `on*:` のハンドラは要素で聞く。委譲は書いたときだけ | `[wcs/delegated-current-target]`（ハンドラが throw したとき） | [event-delegation](#event-delegation) |
 | router は basename を導かない | `[wcs/base-href-missing]` | [base-href](#base-href) |
+| router の basename の内側へ POST するフォームは、サーバーへ送られる | — | [post-form](#post-form) |
 | `<wcs-storage>` のキーは `storage-key` だけ | `<wcs-storage>` に `key` を渡した | [storage-key](#storage-key) |
 | 要素の入力を、`trigger:` と `radio:` より先に当てる。コマンドは、その前に書いた入力を持って呼ばれる | —（lint） | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
 | 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
 | 行・枝の中のカスタム要素は、接続された後に入力を受け取る | — | [input-after-connect](#input-after-connect) |
+| `#sync=` を外す | —（lint） | [sync-removed](#sync-removed) |
 | Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
 | 後付け `v5-migration` を外す | —（lint） | [v5-migration-removed](#v5-migration-removed) |
 
@@ -130,7 +133,7 @@
 ## handle を state のパスに束ねない
 
 - **4.x**: `semantics: "handle"` と宣言された出力（生きた `MediaStream` など）を、パスに束ねられる。動くが、スナップショットも DevTools も SSR も運べない。lint が報告する（`wcs/handle-bound-as-value`、warning）。
-- **5.0**: そうした出力をパスに束ねるのを拒む（`#55`、`[wcs/handle-bound-as-value]`）: ページの初期化が失敗する —— `for:` / `if:` の中と、ページを束ねた後にパッケージが読み込まれる要素では、その束縛が失敗して報告される。スプレッドはその出力を除く。`eventToken.<出力>:` では、4.x と同じく受け取れる。入力でもある出力は、入力として束ねる。lint の `wcs/handle-bound-as-value` は error になる。
+- **5.0**: そうした出力をパスに束ねるのを拒む（`#55`、`[wcs/handle-bound-as-value]`）: その束縛が失敗して報告され、ページの残りは束ねられる（[binding-fails-alone](#binding-fails-alone)）。スプレッドはその出力を除く。`eventToken.<出力>:` では、4.x と同じく受け取れる。入力でもある出力は、入力として束ねる。lint の `wcs/handle-bound-as-value` は error になる。
 - **影響を受けるページ**: それを束ねるページと、スプレッドが state に入れた handle（`cam.streamReady`）を読むページ。
 - **知らせ**: ページの要素がそれを束ねていたら `[wcs/v5-migration]`（スプレッドには言わない）。lint の warning。
 - **どちらでも動く形**: handle を、使う要素に渡す。パッケージの README に形がある（`<wcs-camera>` → `<video>`・`<wcs-recorder>`）: `eventToken.streamReady:` で受け、`$on` のハンドラからストリームを引数にコマンドを出す。
@@ -143,6 +146,14 @@
 - **影響を受けるページ**: コールバックの中で `reportError(error)` を呼んでいるページは、2 回報告する。コールバックを静かな boundary として使っていたページは、失敗が聞こえるようになる: エラーの報告係や、ページの捕まえられないエラーを 0 件に保つテストが、その失敗を見る（例の street-reports の boundary のテストは、5.0 からそれを期待する）。
 - **知らせ**: `$errorCallback` のある state で束縛が失敗したとき、`[wcs/v5-migration]`。
 - **どちらでも動く形**: 今はコールバックの中で `reportError(error)` を呼び、5.0 でその行を外す。
+
+<a id="binding-fails-alone"></a>
+## カスタム要素が拒んだ束縛は、その 1 本だけが失敗する
+
+- **4.x**: 要素のクラスがそろって初めて分かる誤り —— `wcBindable` が宣言していないメンバー（`#38`）、メンバーの形が許さない `#init=`（`#39`）、宣言の無い要素や、そのコマンド・プロパティを宣言していない要素への `command.`・`eventToken.`・スプレッド（`#1202`〜`#1204`、`#1501`）、state が宣言していない token を右辺に書いた `command.`（`#1302`）—— は、ページを束ねるより前にクラスが定義されていると、ページの初期化ごと失敗する: その要素より後ろは、無関係な要素も含めて何も束ねられない。クラスが後から定義される（autoloader、遅れて届くスクリプト）ときと、`for:` / `if:` の中では、その束縛だけが失敗する。2 つのスクリプトが届く順で、ページが描かれるかどうかが決まる。
+- **5.0**: どの順でも、どこでも —— ページの直下でも、`for:` / `if:` の中でも、ルートの内容でも —— その束縛だけが失敗する。失敗は報告され（`reportError()`、`$errorCallback`）、要素のほかの束縛とページの残りは束ねられ、`connectedCallbackPromise` は resolve する。パスに束ねた handle も同じように拒む（[handle-as-value](#handle-as-value)）。マークアップだけで決まる誤り —— 構文エラー、未知の修飾子やフィルター —— と、ページの直下でネイティブ要素が拒んだ束縛は、今までどおり初期化を失敗させる。
+- **影響を受けるページ**: そうした束縛でページが失敗することを期待するテスト —— reject する `connectedCallbackPromise` と、それを待つもの（`getBindingsReady()`、`@wcstack/testing` の `mount()`、`@wcstack/server` の `renderToString()`）。報告された失敗を読む形に直す。何も描かなかったページが、その束縛が運ぶはずだった分だけを欠いて描かれるので、誤りに気づきにくくなる: エラーの報告係を聞かせておき、ビルドに lint を入れておく。
+- **どちらでも動く形**: 束縛を直す —— 要素が宣言しているメンバーを束ねる。ほかの人が書いた要素なら、その作者にメンバーを宣言してもらう。lint は、宣言を読める要素について報告する（`wcs/tag-member-unknown`）。
 
 <a id="behavior-removed"></a>
 ## `$behavior` の 2 つを外す
@@ -177,6 +188,14 @@
 - **5.0**: 何も導かない。どちらも無ければ basename は空で、ルートはオリジンの根から当てる。警告も、lint の `wcs/base-href-missing` も無くなる。
 - **影響を受けるページ**: 導出に頼る、サブフォルダで配るアプリ。最初の URL に合うルートが無いので `fallback` のルートが表示される。それが無ければ、エラー `No route matched for path: …` が、basename が空であることを言う。オリジンの根にあるアプリは、ディープリンクが正しく動くようになる。
 - **どちらでも動く形**: `<base href="/app/">` か、`<wcs-router>` の `basename="/app"` を書く。相対 URL のあるページは、どのみち `<base href>` を書く: 無いと、ディープリンクのパスの下で解決される。
+
+<a id="post-form"></a>
+## POST するフォームは、サーバーへ送られる
+
+- **4.x**: Navigation API のあるブラウザでは、`action` が basename の内側にある `<form method="post">` を、router がルートの遷移として受ける: 要求は送られず、項目は捨てられ、URL だけが `action` に変わって、そのパスのルート（無ければ fallback）が描かれる。何も知らせない。Navigation API の無いブラウザは、フォームを送る。
+- **5.0**: どのブラウザでもフォームはサーバーへ送られ、サーバーの返した文書がページを置き換える。`leaveConfirm` があれば、ページを離れるリンクと同じく、router が先に聞く。basename の内側への `method="get"` のフォームは、今までどおり SPA の遷移。
+- **影響を受けるページ**: POST するフォームでルートが変わることに頼っていたページ —— ハンドラが項目を控え、送信をそのまま「ありがとう」のルートへ進ませる形。5.0 ではその送信がサーバーに届くので、サーバーが答えなければならない。
+- **どちらでも動く形**: 送信を止め、ハンドラからナビゲーションする（`onsubmit#prevent:` で受けて `navigateUrl` を書く）。ナビゲーションするだけのフォームは `method="get"` にできる。
 
 <a id="storage-key"></a>
 ## `<wcs-storage>` のキーは `storage-key`
@@ -217,9 +236,18 @@
 ## 行・枝の中のカスタム要素は、接続された後に入力を受け取る
 
 - **4.x**: `for:` の行と `if:` の枝は挿入する前に束ねるので、その中のカスタム要素は `connectedCallback` が走る前に入力を受け取る —— ページの要素は先に接続されている。`connectedCallback` で既定値から描く要素は、行の中では既定値を見せ、持っていたが未採用だった入力を失う。`#sync=call` は行の要素を接続の前に読み、`#sync=connect` は待つ。
-- **5.0**: 行や枝の中のカスタム要素の入力 —— プロパティの束縛とスプレッド —— は、行や枝がページに入った後に当たる: `connectedCallback` の後、同じ更新の中で `$renderedCallback` より前。ページの要素と同じ。要素が持っているメンバー（`initial: "target"`）は、行の中でも、接続したときに読み込んだ値を取る。`#sync=call` は接続後の要素を読み、`#sync=connect` はそこでは何も変えない。ほかの束縛（`attr.`・`class.`・イベント・`command.`）は、今までどおり行を組むときに作る。
-- **影響を受けるページ**: 入力を `connectedCallback` でだけ読み、setter では描かない要素: 4.x の行では動き、5.0 の行では既定値を見せる。ページの直下では、どちらの版でもそうなる。接続する前の値を読むために、行の要素を `#sync=call` で読んでいたページ。
+- **5.0**: 行や枝の中のカスタム要素の入力 —— プロパティの束縛とスプレッド —— は、行や枝がページに入った後に当たる: `connectedCallback` の後、同じ更新の中で `$renderedCallback` より前。ページの要素と同じ。要素が持っているメンバー（`initial: "target"`）は、行の中でも、接続したときに読み込んだ値を取り、`#init=element` は接続後の要素を読む —— `#sync=` には選ぶものが残らないので、外した（[sync-removed](#sync-removed)）。ほかの束縛（`attr.`・`class.`・イベント・`command.`）は、今までどおり行を組むときに作る。
+- **影響を受けるページ**: 入力を `connectedCallback` でだけ読み、setter では描かない要素: 4.x の行では動き、5.0 の行では既定値を見せる。ページの直下では、どちらの版でもそうなる。接続する前の値を読むために、行の要素を読んでいた（`#init=element`・出力）ページ。
 - **どちらでも動く形**: 今のプロパティから描く —— `connectedCallback` だけでなく setter でも。ページの要素は、どちらの版でもそれが要る。
+
+<a id="sync-removed"></a>
+## `#sync=` を外す
+
+- **4.x**: `#sync=` は、要素の値を取る束縛（`#init=element`・`#init=auto`・出力）がそれを読む時点を選んだ: `call`（既定）は束縛を作るとき、`connect` は要素が接続されてから —— 行の要素はまだ接続されていなかった。出力でないメンバーへの `#sync=connect` は拒まれた（`#40`）。
+- **5.0**: 要素は、行や枝の中でも、束縛を作るときには接続済みで（[input-after-connect](#input-after-connect)）、そのとき読まれる: 選ぶ時点が残らない。修飾子を外し、`#40` も一緒に外した。
+- **影響を受けるページ**: `#sync=call` か `#sync=connect` を書いたページ。その束縛は知らない修飾子として拒まれ（`#33`。diagnostics の後付けがあると `… 5.0 removed it: … Take it out.`）、ページの初期化が失敗する。
+- **知らせ**: 5.0 の lint が報告する（`wcs/template-syntax`、error）。4.34 は知らせない —— 外すと決めたのは 4.34 の後。
+- **どちらでも動く形**: 外す。`#sync=call` は既定だったので、4.x でも同じに動く。`#sync=connect` を外すと、4.x は行の要素を接続の前に読む: その行に両方で動く形は無い —— 接続の前から値を持つ要素（constructor で持つ）か、値を得たときにそれを dispatch する要素は、どちらの版でも何も書かずに同じに読まれる。
 
 <a id="node-22"></a>
 ## Node で走るパッケージは Node 22 以降を宣言する

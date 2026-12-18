@@ -51,7 +51,8 @@ describe('1. wcs/path-readonly — カスタム要素の出力を setter の無�
   });
 
   // state の src（dom/wc.ts の attachProperty）を happy-dom で動かした結果:
-  //   出力だけ:  既定・#ro・#init=element・#sync=connect → 初期化が失敗 / #init=none → イベントのたびに失敗 / #ro,init=none → 書かない
+  //   出力だけ:  既定・#ro・#init=element → 初期化が失敗 / #init=none → イベントのたびに失敗 / #ro,init=none → 書かない
+  //              （5.0 で外れた #sync= は、それ自体が拒まれる — bindingValidator の syncModifierRemoved）
   //   双方向:    既定・#init=none・#init=state・#init=auto → イベントのたびに失敗 / #init=element（#ro でも）→ 初期化が失敗 /
   //              #ro・#ro,init=auto → 書かない（auto は state の値が undefined のときだけ書く — ここでは分からない）
   it('修飾子ごとの判定がランタイムと同じであること（出力だけのメンバー）', () => {
@@ -59,7 +60,7 @@ describe('1. wcs/path-readonly — カスタム要素の出力を setter の無�
       const found = readonly(page(GETTER, `<wcs-wakelock data-wcs="held${mods}: keepAwake"></wcs-wakelock>`));
       return found.length === 0 ? 'silent' : found[0].message.includes('fails to initialize') ? 'init' : 'event';
     };
-    expect(['', '#ro', '#init=element', '#ro,init=element', '#sync=connect', '#ro,sync=connect'].map(verdict)).toEqual(['init', 'init', 'init', 'init', 'init', 'init']);
+    expect(['', '#ro', '#init=element', '#ro,init=element'].map(verdict)).toEqual(['init', 'init', 'init', 'init']);
     expect(verdict('#init=none')).toBe('event');
     expect(verdict('#ro,init=none')).toBe('silent');
     expect(verdict('#init=none,ro')).toBe('silent');

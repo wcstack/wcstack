@@ -578,8 +578,8 @@ async function renderInWindow(html, options, timeoutMs) {
         const document = window.document;
         documentOrNull = document;
         // url 指定時は <base href> を注入する（既定 "/"）。ブラウザで <base> を置く
-        // SPA と同じ条件を再現し、深い URL での basename 誤認を防ぐ
-        // （docs/ssr-router-design.md §3.1）。
+        // SPA と同じ条件を再現する — 深い URL でも、相対 URL と router の basename は
+        // ここから決まる（docs/ssr-router-design.md §3.1）。
         if (options?.url !== undefined || options?.baseHref !== undefined) {
             const base = document.createElement('base');
             base.setAttribute('href', options.baseHref ?? '/');
@@ -764,7 +764,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "4.34.0";
+var version = "5.0.0-rc.1";
 var pkg = {
 	version: version};
 

@@ -51,6 +51,8 @@ test.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  server.stderr?.resume();
   await new Promise<void>((resolveReady, rejectReady) => {
     const timer = setTimeout(() => rejectReady(new Error("demo server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {
@@ -485,5 +487,14 @@ test.describe("examples/router-auth", () => {
     expect(api.map((r) => r.path)).toEqual([`/api/orders/${second}`]);
 
     expect(messages).toEqual([]);
+  });
+
+  test("API のログインは会員名とそのパスワードの組でだけ通る: 空の本体・知らない名前・継承されたキーは 401", async () => {
+    const login = async (body: object) =>
+      (await fetch(`${BASE}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+    for (const body of [{}, { username: "carol" }, { username: "alice" }, { username: "alice", password: "wrong" }, { username: "constructor" }, { username: "toString" }, { username: "__proto__" }]) {
+      expect(await login(body), JSON.stringify(body)).toBe(401);
+    }
+    expect(await login({ username: "alice", password: "alice123" })).toBe(200);
   });
 });

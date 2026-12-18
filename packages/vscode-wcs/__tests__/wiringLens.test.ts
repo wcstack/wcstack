@@ -186,11 +186,10 @@ describe('wiringLens: hover（§5-2）', () => {
     expect(getHoverAt(html, base + attr.indexOf("'#'") + 1)).toBeNull();
   });
 
-  it('key=value 修飾子 init= / sync= の hover が権限とタイミングを説明すること', () => {
+  it('key=value 修飾子 init= の hover が権限を説明し、5.0 で外れた sync= には何も出さないこと（wcs/template-syntax の error が言う）', () => {
     const initHover = getHoverAt(SAMPLE, offsetIn('value#init=element,sync=connect', 'init'), { locale: 'en' })!;
     expect(initHover.markdown).toContain('initial sync');
-    const syncHover = getHoverAt(SAMPLE, offsetIn('value#init=element,sync=connect', 'sync=connect'), { locale: 'en' })!;
-    expect(syncHover.markdown).toContain('snapshot');
+    expect(getHoverAt(SAMPLE, offsetIn('value#init=element,sync=connect', 'sync=connect'), { locale: 'en' })).toBeNull();
   });
 
   it('on<event> 修飾子の hover がトリガーイベント上書きを説明すること', () => {

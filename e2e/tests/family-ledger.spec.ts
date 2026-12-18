@@ -32,6 +32,8 @@ test.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error("family-ledger server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {
@@ -722,4 +724,13 @@ test("CSV は見ている記録だけを絞り込みと並び順のままコピ�
     await context.close();
     await other.close();
   }
+});
+
+test("ログインは登録されたメールアドレスとそのパスワードの組でだけ通る: 空の本体・知らないアドレス・継承されたキーは 401", async () => {
+  const login = async (body: object) =>
+    (await fetch(`${APP}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+  for (const body of [{}, { email: "nobody@example.com" }, { email: MOM }, { email: MOM, password: "nope" }, { email: "constructor" }, { email: "__proto__" }]) {
+    expect(await login(body), JSON.stringify(body)).toBe(401);
+  }
+  expect(await login({ email: MOM, password: "pass" })).toBe(200);
 });

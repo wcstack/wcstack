@@ -1,6 +1,6 @@
 // wcstack wc-bindable settable-surface conformance check.
 //
-// Invariant (state README "Binding Authority (#init= / #sync=)"): a wcBindable
+// Invariant (state README "Binding Authority (#init=)"): a wcBindable
 // member that is settable — the class prototype chain defines a setter for it —
 // MUST also be declared in `inputs`. A settable member declared only in
 // `properties` is classified output-only under directional initial sync

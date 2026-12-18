@@ -1,6 +1,6 @@
 # Preparing for 5.0 (from 4.x)
 
-- **Status**: a draft. 5.0 is not released. This is what 4.34 announces: the defaults 5.0 changes, how a page learns that it is affected, and what to write so that the page does the same before and after. The decisions are in [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §8; a section marked *not final* may still move.
+- **Status**: a draft. 5.0 is not released; **5.0.0-rc.1 is on npm `next`** since 2026-12-06 (`npm install @wcstack/state@next`, or `https://esm.run/@wcstack/state@next/auto`), and a page can be tried on it. This is what 4.34 announces: the defaults 5.0 changes, how a page learns that it is affected, and what to write so that the page does the same before and after. The decisions are in [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §8; a section marked *not final* may still move.
 - **日本語**: [migration-v5.ja.md](./migration-v5.ja.md)
 
 5.0 adds no feature and does not rewrite the engine. It changes the defaults that the [mistake catalogue](./mistake-catalogue.md) shows authors fall into, so that the page as most people write it is the page that works. A page that already writes around a trap — `#prevent`, `#init=element`, `$listKeys` — is not affected by that change.
@@ -35,15 +35,18 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | `javascript:` URLs and `attr.on*:` are refused | a bound `href` / `src` given a `javascript:` URL; an `attr.on*:` binding | [javascript-url](#javascript-url), [attr-on](#attr-on) |
 | A handle is not bound to a path of the state | a `semantics: "handle"` output bound to a path | [handle-as-value](#handle-as-value) |
 | A binding's failure reaches `reportError()` even with `$errorCallback` | a binding that failed in a state with `$errorCallback` | [error-callback](#error-callback) |
+| A binding a custom element refuses fails alone, whenever the element's class arrives | — | [binding-fails-alone](#binding-fails-alone) |
 | `$behavior`'s `sameValueGuard` and `enableDirectionalInitialSync` are removed | a state that sets one to `false` | [behavior-removed](#behavior-removed) |
 | `undefined` is written to an element's input | `[wcs/input-undefined]` (since 4.17) | [undefined-input](#undefined-input) |
 | An `on*:` handler listens on its element; delegation is opt-in | `[wcs/delegated-current-target]`, when a handler throws | [event-delegation](#event-delegation) |
 | The router derives no basename | `[wcs/base-href-missing]` | [base-href](#base-href) |
+| A form that posts under the router's basename is sent to the server | — | [post-form](#post-form) |
 | `<wcs-storage>` takes its key as `storage-key` only | `<wcs-storage>` given a `key` | [storage-key](#storage-key) |
 | An element's inputs are applied before its `trigger:` and `radio:`; a command is called with the inputs written before it | — (lint) | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
 | A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
 | A custom element in a row or a branch gets its inputs after it connects | — | [input-after-connect](#input-after-connect) |
+| `#sync=` is removed | — (lint) | [sync-removed](#sync-removed) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 | The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
@@ -130,7 +133,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## A handle is not bound to a path of the state
 
 - **4.x**: an output declared `semantics: "handle"` (a live `MediaStream`, say) can be bound to a path. It works, but a snapshot, DevTools and SSR cannot carry it. The lint reports it (`wcs/handle-bound-as-value`, warning).
-- **5.0**: binding such an output to a path is refused (`#55`, `[wcs/handle-bound-as-value]`): the page fails to initialize — in a `for:` / `if:`, and for an element whose package loads after the page is bound, the binding fails and is reported. A spread leaves the output out. `eventToken.<output>:` receives it, as in 4.x. An output that is an input too is bound as an input. The lint's `wcs/handle-bound-as-value` is an error.
+- **5.0**: binding such an output to a path is refused (`#55`, `[wcs/handle-bound-as-value]`): the binding fails and is reported, and the rest of the page is bound ([binding-fails-alone](#binding-fails-alone)). A spread leaves the output out. `eventToken.<output>:` receives it, as in 4.x. An output that is an input too is bound as an input. The lint's `wcs/handle-bound-as-value` is an error.
 - **Affected**: a page that binds one, and a page that reads the handle a spread put in the state (`cam.streamReady`).
 - **Told**: `[wcs/v5-migration]` for an element of the page that binds one — not for a spread; the lint's warning.
 - **For both**: give the handle to the element that uses it, as the package's README shows (`<wcs-camera>` → `<video>`, `<wcs-recorder>`): `eventToken.streamReady:`, and a command with the stream from its `$on` handler.
@@ -143,6 +146,14 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a page whose callback already calls `reportError(error)` will report twice. A page that used the callback as a quiet boundary is heard now: an error reporter, or a test that holds the page's uncaught errors at none, sees the failure (the street-reports example's boundary test expects it since 5.0).
 - **Told**: `[wcs/v5-migration]` when a binding fails in a state with `$errorCallback`.
 - **For both**: call `reportError(error)` in the callback now, and take the line out in 5.0.
+
+<a id="binding-fails-alone"></a>
+## A binding a custom element refuses fails alone
+
+- **4.x**: a binding found wrong once the element's class is there — a member its `wcBindable` does not declare (`#38`), an `#init=` the member's shape does not allow (`#39`), a `command.`, an `eventToken.` or a spread on an element with no declaration, or without that command or property (`#1202` – `#1204`, `#1501`), a `command.` whose token the state does not declare (`#1302`) — fails the page's initialization when the class is defined before the page is bound: nothing after the element is bound, the unrelated elements included. When the class is defined after (an autoloader, a script that arrives late), and in a `for:` / `if:`, only that binding fails. The order two scripts arrive in decides whether the page is drawn.
+- **5.0**: only that binding fails, in every order and everywhere — at page level, in a `for:` / `if:`, in a route's content. It is reported (`reportError()`, `$errorCallback`); the element's other bindings and the rest of the page are bound, and `connectedCallbackPromise` resolves. A handle bound to a path is refused the same way ([handle-as-value](#handle-as-value)). What the markup alone decides — a syntax error, an unknown modifier or filter — and a binding a native element refuses at page level still fail the initialization.
+- **Affected**: a test that expects the page to fail for such a binding — a rejected `connectedCallbackPromise`, and what awaits it (`getBindingsReady()`, `@wcstack/testing`'s `mount()`, `@wcstack/server`'s `renderToString()`): read the reported failure instead. A page that drew nothing draws everything but what that binding fed, so the mistake is easier to miss: keep an error reporter listening, and the lint in the build.
+- **For both**: fix the binding — bind a member the element declares, or, for an element someone else wrote, have its author declare the member. The lint reports it for the elements whose declaration it can read (`wcs/tag-member-unknown`).
 
 <a id="behavior-removed"></a>
 ## Two `$behavior` options are removed
@@ -177,6 +188,14 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **5.0**: nothing is derived: without either, the basename is empty, and the routes are matched from the origin's root. The warning is gone, and so is the lint's `wcs/base-href-missing`.
 - **Affected**: an app served from a subfolder that counts on the derivation: no route matches its first URL, so its `fallback` route shows; without one, the error `No route matched for path: …` says that the basename is empty. An app at the origin's root gets its deep links right.
 - **For both**: write `<base href="/app/">`, or `basename="/app"` on `<wcs-router>`. A page with relative URLs wants `<base href>` in any case: without it they resolve under a deep link's path.
+
+<a id="post-form"></a>
+## A form that posts is sent to the server
+
+- **4.x**: in a browser with the Navigation API, the router takes a `<form method="post">` whose `action` is under its basename as a route change: nothing is sent, the fields are dropped, the URL becomes the `action`, and the route for that path (or the fallback) is drawn, without a word. A browser without the Navigation API sends the form.
+- **5.0**: the form is sent to the server in every browser, and the document the server answers with replaces the page. With `leaveConfirm` set the router asks first, as for a link that leaves the page. A `method="get"` form under the basename stays an SPA navigation.
+- **Affected**: a page that counted on a posting form changing the route — a handler that keeps the fields and lets the submission go on to a "thanks" route. On 5.0 the submission reaches the server, which has to answer it.
+- **For both**: prevent the submission and navigate from the handler (`onsubmit#prevent:`, then write `navigateUrl`); a form that only navigates can be `method="get"`.
 
 <a id="storage-key"></a>
 ## `<wcs-storage>` takes its key as `storage-key`
@@ -217,9 +236,18 @@ What it does not see: the notices about an element's own bindings (a stored valu
 ## Custom elements in rows and branches get their inputs after they connect
 
 - **4.x**: a `for:` row or an `if:` branch is bound before it is inserted, so a custom element in it receives its inputs before its `connectedCallback` runs — an element of the page is connected first. An element that renders from its defaults in `connectedCallback` shows the defaults in a row, and loses an entry it held but had not accepted yet. `#sync=call` reads a row's element before it connects; `#sync=connect` waits.
-- **5.0**: the inputs of a custom element in a row or a branch — its property bindings and its spread — are applied once the row or branch is in the page: after its `connectedCallback`, in the same update and before `$renderedCallback`, as for an element of the page. A member the element holds (`initial: "target"`) takes what it loaded as it connected, in a row too. `#sync=call` reads the connected element, and `#sync=connect` changes nothing there. Its other bindings (`attr.`, `class.`, events, `command.`) are made as before, as the row is built.
-- **Affected**: an element that reads its inputs in `connectedCallback` only, and does not render them in its setters: it worked in a row on 4.x and shows its defaults there on 5.0, as it does on the page on both. A row element read with `#sync=call` for the value it had before it connected.
+- **5.0**: the inputs of a custom element in a row or a branch — its property bindings and its spread — are applied once the row or branch is in the page: after its `connectedCallback`, in the same update and before `$renderedCallback`, as for an element of the page. A member the element holds (`initial: "target"`) takes what it loaded as it connected, in a row too, and `#init=element` reads the connected element — `#sync=` has nothing left to choose, and is removed ([sync-removed](#sync-removed)). Its other bindings (`attr.`, `class.`, events, `command.`) are made as before, as the row is built.
+- **Affected**: an element that reads its inputs in `connectedCallback` only, and does not render them in its setters: it worked in a row on 4.x and shows its defaults there on 5.0, as it does on the page on both. A row element read (`#init=element`, an output) for the value it had before it connected.
 - **For both**: render from the current properties, in the setters as well as in `connectedCallback` — what an element of the page needs on both.
+
+<a id="sync-removed"></a>
+## `#sync=` is removed
+
+- **4.x**: `#sync=` chose when a binding that takes the element's value (`#init=element`, `#init=auto`, an output) read it: `call` (the default) as the binding was made, `connect` once the element was connected — which a row's element was not yet. `#sync=connect` on a member that is not an output was refused (`#40`).
+- **5.0**: an element is connected when its bindings are made, in a row and a branch too ([input-after-connect](#input-after-connect)), and is read then: there is no moment left to choose. The modifier is removed, and `#40` with it.
+- **Affected**: a page that writes `#sync=call` or `#sync=connect`. The binding is refused as an unknown modifier (`#33`; with the diagnostics add-on: `… 5.0 removed it: … Take it out.`), and the page fails to initialize.
+- **Told**: the 5.0 lint reports it (`wcs/template-syntax`, error). 4.34 does not tell it: the removal was decided after it.
+- **For both**: take it out. `#sync=call` was the default, so the page does the same on 4.x. Without `#sync=connect`, 4.x reads a row's element before it connects: there is no form for that row on both — an element that has its value before it connects (in its constructor), or dispatches it once it has it, is read the same on both without one.
 
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later

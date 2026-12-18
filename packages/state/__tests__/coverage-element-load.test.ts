@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { bootstrapState, configure, DirtyStrategy, getBindingsReady } from "../src/index";
 import { setConfig } from "../src/config";
-import { define, registries } from "../src/element";
+import { define, forgetRegistries, registries } from "../src/element";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
@@ -393,9 +393,41 @@ describe("configure と bootstrapState(config)", () => {
     const live = registries();
     expect(live).not.toContain(registry);
     expect(live).toContain(customElements);
-    // defining in it again registers it with a live reference
+  });
+
+  /** A registry of its own, for the tests of define and the list of registries. */
+  const fakeRegistry = (): CustomElementRegistry => {
+    const defined = new Map<string, CustomElementConstructor>();
+    return {
+      get: (n: string) => defined.get(n),
+      define: (n: string, c: CustomElementConstructor) => { defined.set(n, c); },
+    } as unknown as CustomElementRegistry;
+  };
+
+  it("define は、前に定義した登録簿の WeakRef を deref しない（deref された登録簿は、そのジョブの終わりまで回収されない）", () => {
+    const registry = fakeRegistry();
+    define(registry);
+    const deref = vi.spyOn(WeakRef.prototype, "deref");
+    try {
+      define(fakeRegistry());
+      define(registry);
+      expect(deref).not.toHaveBeenCalled();
+    } finally {
+      deref.mockRestore();
+    }
+    expect(registries()).toContain(registry);
+  });
+
+  it("forgetRegistries は登録簿を忘れ、同じ登録簿にもう一度定義すれば登録し直す", () => {
+    const registry = fakeRegistry();
     define(registry);
     expect(registries()).toContain(registry);
+    forgetRegistries();
+    expect(registries()).toEqual([]);
+    define(registry);
+    // the global registry back, for the tests after this one
+    define(customElements);
+    expect(registries()).toEqual([registry, customElements]);
   });
 
   it("bootstrapState の設定は、その後の束ねに効く（bindAttributeName）", async () => {

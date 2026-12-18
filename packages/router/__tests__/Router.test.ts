@@ -698,6 +698,110 @@ describe('Router', () => {
       other.remove();
     });
 
+    // #829: Navigation API のあるブラウザで、basename の内側への POST のフォームを router が受けて、本文が
+    // サーバーへ送られなかった（URL だけが action に変わり、そのパスのルートが描かれた）
+    describe('POST のフォーム送信（navigate イベントの formData）はページを離れる — basename の内側でも受けない', () => {
+      const posted = (): FormData => {
+        const data = new FormData();
+        data.set('title', 'hello');
+        return data;
+      };
+
+      it('formData を持つ navigate は intercept せず、取り消しもしない（ブラウザがサーバーへ送る）', () => {
+        const { router } = committedRouter();
+        const confirm = stubConfirm(false);
+        const post = navEventTo('http://localhost/save', { formData: posted() });
+        (router as any)._onNavigateFunc(post);
+        expect(post.intercept).not.toHaveBeenCalled();
+        expect(post.preventDefault).not.toHaveBeenCalled();
+        // (no leaveConfirm: nothing is asked)
+        expect(confirm).not.toHaveBeenCalled();
+        // 同じ URL への送信（action の無いフォーム）も同じ
+        const same = navEventTo('http://localhost/edit', { formData: posted() });
+        (router as any)._onNavigateFunc(same);
+        expect(same.intercept).not.toHaveBeenCalled();
+      });
+
+      it('GET のフォーム（formData が null）と、formData の無い navigate は、今までどおり SPA の遷移として受ける', () => {
+        const { router } = committedRouter();
+        const get = navEventTo('http://localhost/search?q=a', { formData: null });
+        (router as any)._onNavigateFunc(get);
+        expect(get.intercept).toHaveBeenCalledTimes(1);
+        const link = navEventTo('http://localhost/products');
+        (router as any)._onNavigateFunc(link);
+        expect(link.intercept).toHaveBeenCalledTimes(1);
+      });
+
+      it('leaveConfirm があれば文言で聞き、断られたら取り消す。受け入れたら送り、その beforeunload では聞き直さない', () => {
+        vi.useFakeTimers();
+        try {
+          const { router } = committedRouter();
+          document.body.appendChild(router);
+          router.leaveConfirm = 'Discard your changes?';
+          const confirm = stubConfirm(false, true);
+          const declined = navEventTo('http://localhost/save', { formData: posted() });
+          (router as any)._onNavigateFunc(declined);
+          expect(confirm).toHaveBeenCalledWith('Discard your changes?');
+          expect(declined.preventDefault).toHaveBeenCalledTimes(1);
+          expect(declined.intercept).not.toHaveBeenCalled();
+
+          const accepted = navEventTo('http://localhost/save', { formData: posted() });
+          (router as any)._onNavigateFunc(accepted);
+          expect(confirm).toHaveBeenCalledTimes(2);
+          expect(accepted.preventDefault).not.toHaveBeenCalled();
+          expect(accepted.intercept).not.toHaveBeenCalled();
+          const unload = new Event('beforeunload', { cancelable: true });
+          (router as any)._onBeforeUnload(unload);
+          expect(unload.defaultPrevented).toBe(false);
+          vi.runAllTimers();
+          router.remove();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('取り消せない送信・最初の表示の前・ページが取り消した送信では聞かない（どれも受けない）', () => {
+        const confirm = stubConfirm(false);
+        const { router } = committedRouter();
+        router.leaveConfirm = 'Discard?';
+        const fixed = navEventTo('http://localhost/save', { formData: posted(), cancelable: false });
+        (router as any)._onNavigateFunc(fixed);
+        const prevented = navEventTo('http://localhost/save', { formData: posted(), defaultPrevented: true });
+        (router as any)._onNavigateFunc(prevented);
+        const fresh = document.createElement('wcs-router') as Router;
+        fresh.leaveConfirm = 'Discard?';
+        const early = navEventTo('http://localhost/save', { formData: posted() });
+        (fresh as any)._onNavigateFunc(early);
+        expect(confirm).not.toHaveBeenCalled();
+        for (const ev of [fixed, prevented, early]) expect(ev.intercept).not.toHaveBeenCalled();
+      });
+
+      it('マルチ Router: 別の router の basename の内側への送信も、どの router も受けない。聞くのは leaveConfirm を持つ router だけ（basename の外へのリンクと同じ）', () => {
+        const { router } = committedRouter();
+        (router as any)._basename = '/en';
+        router.leaveConfirm = 'Discard?';
+        const other = document.createElement('wcs-router') as Router;
+        other.setAttribute('basename', '/ja');
+        document.body.append(other);
+        (other as any)._basename = '/ja'; // (its initialization is asynchronous)
+        other.commitNavigation({ params: {}, typedParams: {}, routeName: '', search: '', path: '/' });
+        const confirm = stubConfirm(true);
+        // (control: a link to /ja/save is the other router's route change — this router does not ask)
+        const link = navEventTo('http://localhost/ja/save');
+        (router as any)._onNavigateFunc(link);
+        expect(confirm).not.toHaveBeenCalled();
+        // the same URL as a POST leaves the page for both
+        const post = navEventTo('http://localhost/ja/save', { formData: posted() });
+        (router as any)._onNavigateFunc(post);
+        (other as any)._onNavigateFunc(post);
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(confirm).toHaveBeenCalledWith('Discard?');
+        expect(post.intercept).not.toHaveBeenCalled();
+        expect(post.preventDefault).not.toHaveBeenCalled();
+        other.remove();
+      });
+    });
+
     it('beforeunload は leaveConfirm がある間だけ聞き、その間は取り消す', () => {
       const router = document.createElement('wcs-router') as Router;
       const add = vi.spyOn(window, 'addEventListener');

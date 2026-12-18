@@ -61,7 +61,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/sse","version":"4.34.0"};
+var pkg = {"name":"@wcstack/sse","version":"5.0.0-rc.1"};
 
 /**
  * sseCapabilities.ts
@@ -773,7 +773,9 @@ class WcsSse extends HTMLElement {
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "staleAfter", attribute: "stale-after" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // Core の commands をそのまま継承（単一情報源）。<wcs-broadcast>/<wcs-worker> と
         // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
@@ -867,7 +869,7 @@ class WcsSse extends HTMLElement {
     // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url は
     // attributeChangedCallback が EventSource を /undefined へ張ってしまう）。`null` は属性を
     // 外して既定値へ、`undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer
-    // guidance P1。React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+    // guidance P1。@wcstack/state、React 19、直接の代入は undefined を書く）。
     get url() {
         return this.getAttribute("url") || "";
     }

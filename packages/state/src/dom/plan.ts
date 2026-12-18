@@ -19,7 +19,7 @@ export const bindAttr = (): string => config.bindAttributeName;
 function blank(): Spec {
   return {
     node: 0, kind: K_PROP, name: "", pattern: null, filters: null, initial: UNSET, listener: null, plan: null, branches: null,
-    inFilters: null, twoWay: null, custom: false, init: null, sync: null, ro: false, prevent: false, stop: false, token: null, exclude: null,
+    inFilters: null, twoWay: null, custom: false, init: null, ro: false, prevent: false, stop: false, token: null, exclude: null,
     slot: -1, delegated: false,
   };
 }
@@ -54,33 +54,32 @@ interface Flags {
   /** `#onchange` → "change": the event that writes back instead of the default. */
   event: string | null;
   init: string | null;
-  sync: string | null;
 }
 
 const INITS = ["state", "element", "auto", "none"];
-const SYNCS = ["call", "connect"];
 
-/** `#ro`, `#prevent`, `#stop`, `#onchange`, `#init=…`, `#sync=…` (`#direct`: specFor). */
+/**
+ * `#ro`, `#prevent`, `#stop`, `#onchange`, `#init=…` (`#direct`: specFor). 5.0 removed `#sync=` (`call` / `connect`):
+ * an element is connected when its bindings are made — in a row and a branch too, since 5.0 — so there is nothing left
+ * to wait for. It is an unknown modifier now (the diagnostics add-on says that 5.0 removed it).
+ */
 function flags(engine: Engine, mods: string[]): Flags {
   const on = mods.find((m) => m.startsWith("on"));
-  // (the keys are compared, never used as property names: the build renames `init` / `sync`)
+  // (the key is compared, never used as a property name: the build renames `init`)
   let init: string | null = null;
-  let sync: string | null = null;
   for (const m of mods) {
     const i = m.indexOf("=");
     if (i < 0) continue;
     const key = m.slice(0, i).trim();
     const value = m.slice(i + 1).trim();
-    const isInit = key === "init";
-    if (!isInit && key !== "sync") raise(M.ModifierUnknown, [key, m]);
-    if ((isInit ? init : sync) !== null) raise(M.ModifierTwice, [key]);
-    if (!(isInit ? INITS : SYNCS).includes(value)) raise(M.ModifierValue, [key, value]);
-    if (isInit) init = value;
-    else sync = value;
+    if (key !== "init") raise(M.ModifierUnknown, [key, m]);
+    if (init !== null) raise(M.ModifierTwice, [key]);
+    if (!INITS.includes(value)) raise(M.ModifierValue, [key, value]);
+    init = value;
   }
   return {
     ro: mods.includes("ro"), prevent: mods.includes("prevent"), stop: mods.includes("stop"),
-    event: on ? on.slice(2) : null, init, sync,
+    event: on ? on.slice(2) : null, init,
   };
 }
 
@@ -116,7 +115,7 @@ export const isOuter = (s: Spec): boolean => s.kind === K_PROP && (s.name === "o
  * (they are a value), or replaces the element (they are out of the page).
  */
 export const setsContent = (s: Spec): boolean =>
-  s.kind === K_HTML || isOuter(s) || (s.kind === K_PROP && isContent(s.name));
+  s.kind === K_HTML || isOuter(s) || (s.kind === K_PROP && (isContent(s.name) || s.name === "text"));
 
 /** An `elseif:` / `else:` template with no `if:` before it. */
 export function notAfterIf(type: string): never {
@@ -183,7 +182,7 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
   const pattern = boundPattern(engine, path, list);
   const spec: Spec = {
     ...blank(), node, kind: K_PROP, name: b.propName, pattern,
-    filters: buildFilters(b.outFilters), inFilters: buildFilters(b.inFilters), ro: f.ro, init: f.init, sync: f.sync,
+    filters: buildFilters(b.outFilters), inFilters: buildFilters(b.inFilters), ro: f.ro, init: f.init,
   };
   if (b.bindingType === "radio" || b.bindingType === "checkbox") {
     if (f.init === "element" || f.init === "auto") raise(M.InitUnsupported, [b.bindingType, f.init]);
@@ -212,7 +211,10 @@ export function specFor(engine: Engine, b: ParsedBinding, list: Pattern | null, 
     spec.kind = K_HTML;
     return spec;
   }
-  spec.name = b.propName === "text" ? "textContent" : b.propName;
+  // `text:` is `textContent:` — on a custom element only once its class is there and declares no member named
+  // `text` (view.ts attachCustomOrPlain): one that does is bound by its name (#843; up to 4.x the name was always read
+  // as textContent, which a declaration refuses — `<wcs-clipboard data-wcs="text: pasted">` could not be written)
+  spec.name = b.propName === "text" && !custom ? "textContent" : b.propName;
   // an HTML sink is never a wc-bindable member: written at once, through the policy
   spec.custom = custom && !isHtmlSink(spec.name);
   if (!custom && !f.ro && isTwoWay(el, spec.name)) spec.twoWay = f.event ?? (el.localName === "select" ? "change" : "input");

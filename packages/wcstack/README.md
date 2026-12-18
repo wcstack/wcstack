@@ -43,7 +43,7 @@ For an app that uses the SPA core anyway, **this package ships the bundle**: `wc
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0-rc.1/dist/auto.min.js"
         integrity="sha384-…"></script>
 ```
 
@@ -213,9 +213,8 @@ Multiple bindings are separated by `;`:
 | `#delegate` | On an `on*:` binding only: one listener on the root runs it — since 5.0 (not released yet), for a long list with a handler in every row (see [Event handlers](#event-handlers)) |
 | `#onchange` | Use `change` instead of `input` for two-way binding |
 | `#init=<authority>` | Who wins the **initial** sync: `element` (the element's own value seeds the state — use with `<wcs-storage>` and monitors), `state`, `auto`, `none`. Without it the default comes from the member's `wcBindable` declaration |
-| `#sync=<timing>` | When an element-authority binding reads the element: `call` (default — when the binding attaches) or `connect` (once the element is in the document) |
 
-Combine after one `#`, comma separated: `value#ro,init=none: path`, `value#init=element,sync=connect: path`, `onclick#direct,stop: save`. A second `#` is a parse error.
+Combine after one `#`, comma separated: `value#ro,init=none: path`, `onclick#direct,stop: save`. A second `#` is a parse error. Do not write `#sync=` — it is removed since 5.0 (not released yet), and refused as an unknown modifier: an element is connected when its bindings are made, in a row and a branch too, and is read then.
 
 ### Paths
 

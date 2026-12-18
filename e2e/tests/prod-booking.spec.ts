@@ -38,6 +38,8 @@ test.beforeAll(async () => {
     env: { ...process.env, PORT: String(BASE_PORT), WCS_LOCAL: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error("prod-booking server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {
@@ -256,6 +258,10 @@ test("本番のエラーはページの error リスナーに届く（split-impo
 test("script の無い <wcs-guard-handler>（HTML を処理するバンドラーが外す）は管理ページを閉じ、guard の行き先へ送る", async ({ page }) => {
   await reset("pinned");
   await page.goto(app("pinned"));
+  // (the token is written once the page is bound. 5.0 saves the seed of a key that is not stored — `adminSession: null`
+  // — at the first sync, so a token written before that sync was overwritten by it: this test wrote it right after
+  // goto(), and failed whenever the machine was slow enough for the sync to come later. 4.x saved no seed)
+  await roomsShown(page);
   await page.evaluate(() => localStorage.setItem("booking.admin", JSON.stringify({ token: "admin" })));
   await page.goto(app("pinned", "admin"));
   await expect(page.locator("#page-admin")).toBeVisible();   // with its script, the guard lets the admin in

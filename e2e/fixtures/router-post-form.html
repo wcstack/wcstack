@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>fixture: a form that posts under the router's basename</title>
+  <!-- #829: in a browser with the Navigation API, the router took a POST form whose action is under
+       its basename as a route change. Nothing was sent, the fields were dropped, the URL became the
+       action and the fallback route was drawn. A browser without the Navigation API sent it. A form
+       that posts is sent to the server now; a GET form under the basename stays an SPA navigation. -->
+  <base href="/e2e/fixtures/">
+  <script type="module" src="/packages/router/dist/auto.min.js"></script>
+</head>
+<body>
+  <form method="post" action="/e2e/fixtures/save">
+    <input name="title" value="hello">
+    <button>post inside</button>
+  </form>
+  <form method="post" action="/e2e/outside/save">
+    <input name="title" value="hello">
+    <button>post outside</button>
+  </form>
+  <form method="get" action="/e2e/fixtures/search">
+    <input name="q" value="a">
+    <button>get inside</button>
+  </form>
+
+  <wcs-router>
+    <template>
+      <wcs-route path="/"><h1 id="view">home</h1></wcs-route>
+      <wcs-route path="/search"><h1 id="view">search</h1></wcs-route>
+      <wcs-route fallback><h1 id="view">not-found</h1></wcs-route>
+    </template>
+  </wcs-router>
+  <wcs-outlet></wcs-outlet>
+</body>
+</html>

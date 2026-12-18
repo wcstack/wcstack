@@ -36,6 +36,8 @@ test.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error("homeroom server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {
@@ -677,4 +679,14 @@ test("保存した設定とセッションは、4.2.0 から今の版へも、�
   await expect(page.getByLabel("お知らせの添付ファイル一覧を表示する")).toBeChecked();
   await expect(page.locator(".app")).not.toHaveClass(/text-large/);
   clean(log);
+});
+
+test("ログインは登録された ID とそのパスワードの組でだけ通る: 空の本体・知らない ID・継承されたキーは 401", async () => {
+  const login = async (body: object) =>
+    (await fetch(`${APP}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+  for (const body of [{}, { id: "nobody" }, { id: "sato" }, { id: "sato", password: "nope" }, { id: "constructor" }, { id: "toString" }, { id: "__proto__" }]) {
+    expect(await login(body), JSON.stringify(body)).toBe(401);
+  }
+  const [id, password] = ACCOUNTS.teacher;
+  expect(await login({ id, password })).toBe(200);
 });

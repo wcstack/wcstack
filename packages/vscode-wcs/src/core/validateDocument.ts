@@ -44,6 +44,7 @@ import { validateCollectionMutations } from "../service/collectionMutationValida
 import { validateStreamDeclarations } from "../service/streamDeclarationValidator.js";
 import { validateHtmlSinkInputs } from "../service/htmlSinkInputValidator.js";
 import { validateStorageKeys } from "../service/storageKeyValidator.js";
+import { validateCommandRequires } from "../service/commandRequiresValidator.js";
 import { validateEventsBeforeBinding } from "../service/eventBeforeBindingValidator.js";
 import { validateModuleTopReads } from "../service/moduleTopReadValidator.js";
 import { validateStateAbsent, validateStateSchemaDrift, validateStateSources } from "../service/stateSourceValidator.js";
@@ -279,6 +280,9 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   out.push(...validateStreamDeclarations(text, stateTagName, locale));
   // the key of a <wcs-storage> given as `key`, which 5.0 does not read
   out.push(...validateStorageKeys(text, bindAttribute, stateTagName, locale, fileReader));
+  // a command whose `requires` (wc-bindable 0.11) the page does not look at, or emits without checking: the element
+  // refuses it until then (the runtime's [wcs/command-not-ready])
+  out.push(...validateCommandRequires(text, bindAttribute, stateTagName, locale, fileReader));
   // `$scan` 宣言（runtime の scan/processScanDeclaration.ts と同じ診断 code。3 コード持ち）
   out.push(...validateScanDeclarations(text, stateTagName, locale));
   // `$recursion` 宣言と `**` の使い方（runtime の recursion/ と同じ診断 code）。

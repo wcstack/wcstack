@@ -100,7 +100,7 @@ describe("getConfig と設定", () => {
   // 有効になったかを言う
   it.each([
     ["sameValueGuard", "the same-value guard is always on"],
-    ["enableDirectionalInitialSync", "direction-aware initial sync is always on (#init= / #sync= always work)"],
+    ["enableDirectionalInitialSync", "direction-aware initial sync is always on (#init= always works)"],
   ])("$behavior.%s は 5.0 で外した: 書いた状態は初期化に失敗する", async (key, now) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(page(`<p>{{ n }}</p>`, { n: 1, $behavior: { [key]: true } })).rejects.toThrow(`$behavior: "${key}" is not one of its options, or not of the option's type. 5.0 removed it: ${now}. Take it out.`);

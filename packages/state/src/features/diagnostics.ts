@@ -13,7 +13,7 @@ import { raiseError } from "../parser/raiseError";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 import { config } from "../config";
 import type { WcsState } from "../element";
-import { Binding, K_PROP, type RowPlan } from "../dom/view";
+import { Binding, K_PROP, type RowPlan, type Spec } from "../dom/view";
 import { walked } from "../dom/plan";
 import type { StateList } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
@@ -719,15 +719,19 @@ function habits(engine: Engine): void {
   for (const el of (engine.root as ParentNode).querySelectorAll("*")) {
     // (`data-wcs-ignore`: nothing in it is bound)
     if (el.localName === "template" || el.closest(`[${attr}-ignore]`) !== null) continue;
-    for (const a of el.attributes) {
+    // (by name, never `el.attributes`: walking that makes the browser create an `Attr` node for each attribute and
+    // keep it as long as the element lives — one more node per attribute of the page, left by a look. A name with
+    // an upper-case letter on an HTML element — `setAttributeNS` only, never the parser — is not found by name)
+    for (const name of el.getAttributeNames()) {
+      const value = el.getAttribute(name) ?? "";
       // (the directive, alone in the element's `data-wcs` — beside another binding the parser refuses it; elsewhere, `{{`)
-      const d = a.name === attr ? /^\s*((?:else)?if|for)\s*:/.exec(a.value)?.[1] : undefined;
-      const key = `${el.localName} ${d ?? a.name}`;
-      if ((d === undefined && (a.name === attr || !a.value.includes("{{"))) || toldHabits.has(key)) continue;
+      const d = name === attr ? /^\s*((?:else)?if|for)\s*:/.exec(value)?.[1] : undefined;
+      const key = `${el.localName} ${d ?? name}`;
+      if ((d === undefined && (name === attr || !value.includes("{{"))) || toldHabits.has(key)) continue;
       toldHabits.add(key);
       console.warn(d === undefined
-        ? `[@wcstack/state] [wcs/attribute-mustache] <${el.localName} ${a.name}="${a.value}">: {{ }} is read in text only; here it stays as written. Bind it: ${attr}="attr.${a.name}: <path>".`
-        : `[@wcstack/state] [wcs/structural-element] <${el.localName} ${attr}="${a.value}">: "${d}:" works on a <template> only; here it does nothing. Wrap the element in <template ${attr}="${d}: …">.`);
+        ? `[@wcstack/state] [wcs/attribute-mustache] <${el.localName} ${name}="${value}">: {{ }} is read in text only; here it stays as written. Bind it: ${attr}="attr.${name}: <path>".`
+        : `[@wcstack/state] [wcs/structural-element] <${el.localName} ${attr}="${value}">: "${d}:" works on a <template> only; here it does nothing. Wrap the element in <template ${attr}="${d}: …">.`);
     }
   }
 }
@@ -752,7 +756,7 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
   for (const s of plan.specs) {
     if (s.plan !== null) planValueTags(s.plan, out);
     for (const br of s.branches ?? []) planValueTags(br.plan, out);
-    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null && s.sync === null) {
+    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null) {
       let n: Node = plan.fragment;
       for (const i of plan.nodePaths[s.node]) n = n.childNodes[i];
       out.add((n as Element).localName);
@@ -767,7 +771,7 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
  * it — what the user enters does not reach state; with `value` among the properties only, state never writes it,
  * and the control's first value replaces the one state had (a saved draft is lost as the page loads). A form
  * control's value goes both ways. Looked at with the undefined elements (the same elements, the same moment);
- * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`, `#sync=`).
+ * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`).
  */
 function formControls(engine: Engine): void {
   const tags = new Set<string>();
@@ -1030,6 +1034,29 @@ function renderedCopy(engine: Engine, phase: string): void {
     console.warn(`[@wcstack/state] [wcs/rendered-copy] ${describeState(el)} binds a copy of a page it had drawn (a <!--${(n as Comment).data}--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and its lists, branches and texts never change. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${ISLANDS_GUIDE}`);
     return;
   }
+}
+
+/** The bindings of the templates already told about: a component drawn again builds the same template again. */
+const toldTemplates = new Set<string>();
+
+/**
+ * A `for:` / `if:` template whose markup is on the element itself, not in its `.content`: an empty template is
+ * a plan as any other, so it draws rows and branches of nothing, and nothing fails (#878). The HTML parser and
+ * `innerHTML` fill `.content`; `createElement` and `appendChild` do not, and that is how React's JSX and Vue's
+ * templates build a `<template>`. Heard where the page walker puts a template's anchor in its place (the
+ * `ssrMark` slot): the first walk, and what is handed over later. Not seen: a template inside another one's
+ * content. Told, not mended: wcstack takes the template out of the page, and React, which still holds it, fails
+ * when it removes it. (happy-dom puts appended children in `.content`: a unit test there draws the rows.)
+ */
+function templateChildren(_engine: Engine, _anchor: Node, source: Element | string | Spec[]): void {
+  const t = source as HTMLTemplateElement;
+  // (a mustache's expression, an element's specs and an SVG <template> have no `content`)
+  if (t.content?.childNodes.length !== 0 || ![...t.childNodes].some((n) => n.nodeType === 1 || (n.nodeType === 3 && (n as Text).data.trim() !== ""))) return;
+  const attr = config.bindAttributeName;
+  const text = t.getAttribute(attr)!;
+  if (toldTemplates.has(text)) return;
+  toldTemplates.add(text);
+  console.warn(`[@wcstack/state] [wcs/template-children] <template ${attr}="${text.length > 60 ? `${text.slice(0, 57)}...` : text}"> draws nothing: its markup is on the element itself, not in its .content. createElement and appendChild put it there, which is how React's JSX and Vue's templates build a <template>; the HTML parser and innerHTML fill .content. Write this markup as an HTML string, set it with innerHTML, and hand the new nodes over. ${ISLANDS_GUIDE}`);
 }
 
 /**
@@ -1382,6 +1409,7 @@ export const diagnostics: Feature = {
     };
     hooks.handlerThrew = handlerThrew;
     hooks.element = chain(chain(chain(chain(chain(chain(hooks.element, secondRoot), bodyBinding), renderedCopy), eventBeforeBinding), lookLater), watchUnbound);
+    hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
     hooks.written = chain(chain(chain(hooks.written, written), elementWrote), setterWrote);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);

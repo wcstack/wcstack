@@ -72,9 +72,12 @@ export class NotificationCore extends EventTarget {
       { name: "closed", event: "wcs-notify:close", semantics: "event", getter: (e: Event) => (e as CustomEvent).detail },
       { name: "shown", event: "wcs-notify:show", semantics: "event", getter: (e: Event) => (e as CustomEvent).detail },
     ],
+    // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): `notify` without the permission is refused
+    // (`[wcs/command-not-ready]`). A binder makes the call whatever it names; the hint is for tooling and diagnostics.
+    // The element inherits these commands.
     commands: [
       { name: "request", async: true },
-      { name: "notify" },
+      { name: "notify", requires: ["granted"] },
       { name: "close" },
       { name: "closeAll" },
     ],

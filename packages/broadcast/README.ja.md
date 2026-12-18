@@ -147,6 +147,8 @@ post は DOM クリック（autoTrigger）または command-token から起動�
 | `post`  | structured clone 可能な値を他のすべてのコンテキストに post する（reject しない — 失敗は `error` へ）。 |
 | `close` | チャンネルから離脱する（冪等）。                                                        |
 
+5.0（未リリース）から、宣言は `post` が要るものを言います: `requires: ["name"]`（要素は name があるときだけチャンネルを開く。`manual` の要素は `open()` も待つ）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、チャンネルが開いていないときの post は今までどおり拒まれます（`[wcs/command-not-ready]`）。
+
 状態からの起動には command-token プロトコルを使います。
 
 ```html

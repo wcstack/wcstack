@@ -66,7 +66,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/debounce","version":"4.34.0"};
+var pkg = {"name":"@wcstack/debounce","version":"5.0.0-rc.1"};
 
 /**
  * Build the wc-bindable `properties` list for a debounce/throttle element, with
@@ -656,8 +656,8 @@ class Debounce extends HTMLElement {
     // The setters never let setAttribute stringify null / undefined: `null`
     // removes the attribute (the default — for `trailing`, which `no-trailing`
     // carries inverted, that means on), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     get wait() {
         const attr = this.getAttribute("wait");
         if (attr === null || attr.trim() === "")

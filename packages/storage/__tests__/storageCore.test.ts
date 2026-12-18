@@ -41,6 +41,13 @@ describe("StorageCore", () => {
     expect(commands.every((c) => c.async === undefined)).toBe(true);
   });
 
+  it("load/save/remove はどれも key を要る（wc-bindable 0.11 の requires）。名前は宣言したメンバー", () => {
+    const decl = StorageCore.wcBindable;
+    expect(decl.commands!.map((c) => [c.name, c.requires])).toEqual([["load", ["key"]], ["save", ["key"]], ["remove", ["key"]]]);
+    const members = [...decl.properties.map((p) => p.name), ...decl.inputs!.map((i) => i.name)];
+    for (const c of decl.commands!) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+  });
+
   it("wcBindable inputs/commandsのnameがそれぞれ一意である", () => {
     const inputNames = StorageCore.wcBindable.inputs!.map((i) => i.name);
     const commandNames = StorageCore.wcBindable.commands!.map((c) => c.name);

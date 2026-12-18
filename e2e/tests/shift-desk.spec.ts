@@ -38,6 +38,8 @@ test.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT), TZ },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error("shift-desk server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {
@@ -118,6 +120,17 @@ async function openTicket(page: Page, id: number, query = ""): Promise<void> {
 /** ルーターのナビゲーション（文書は読み直さない: パラメータだけの移動） */
 async function navigate(page: Page, path: string): Promise<void> {
   await page.evaluate((p) => (document.querySelector("wcs-router") as any).navigate(p), path);
+}
+/** ページの持つ DOM ノードの数（文書につながっていないもの・Attr も数える）。GC のあとで数える */
+async function nodeCounter(page: Page): Promise<() => Promise<number>> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  return async () => {
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("HeapProfiler.collectGarbage");
+    const { metrics } = await cdp.send("Performance.getMetrics");
+    return metrics.find((m) => m.name === "Nodes")!.value;
+  };
 }
 const unexpected = (messages: string[], ...allow: RegExp[]) => messages.filter((m) => !allow.some((re) => re.test(m)));
 const httpError = (status: number) => new RegExp(`Failed to load resource: the server responded with a status of ${status}`);
@@ -370,14 +383,7 @@ test("チケットを 100 回開いても DOM ノードは増えず、タイト�
   const errors = collectErrors(page);
   await login(page);
   const ids = await queueIds(page);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Performance.enable");
-  const nodes = async () => {
-    await cdp.send("HeapProfiler.collectGarbage");
-    await cdp.send("HeapProfiler.collectGarbage");
-    const { metrics } = await cdp.send("Performance.getMetrics");
-    return metrics.find((m) => m.name === "Nodes")!.value;
-  };
+  const nodes = await nodeCounter(page);
   // キューから開き、次のチケットへパラメータだけで移り、キューへ戻る（ルートの入れ替えとパラメータの移動の両方）
   const visit = async (i: number) => {
     const id = ids[i % ids.length];
@@ -395,6 +401,23 @@ test("チケットを 100 回開いても DOM ノードは増えず、タイト�
   const after = await nodes();
   // 4.7.0 では束縛した <wcs-head><title> がタイトルの書き換えごとにノードを残した（この 100 往復で +400）。4.8.0 は 0
   expect(after - warm).toBeLessThan(60);
+  expect(errors).toEqual([]);
+});
+
+test("ページの準備から 5 秒後の点検は DOM ノードを残さない", async ({ page }) => {
+  // diagnostics は準備の 5 秒後に 1 度、ページの要素を見て回る。4.30.0〜4.34.0 はそこで el.attributes を反復し、
+  // ブラウザが属性ごとに Attr ノードを作って要素が生きている間持ち続けた（このページで +226）。上の試験は、
+  // 点検が 2 回の計測の間に来たとき（機械が混んでいるとき）だけそれを数えて落ちた。ここでは時計を止めて、必ず間に置く
+  const errors = collectErrors(page);
+  const now = (await serverState()).now;
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1);
+  await login(page);
+  const nodes = await nodeCounter(page);
+  const before = await nodes();
+  await page.clock.runFor(6_000);
+  const after = await nodes();
+  expect(after - before).toBeLessThan(20);
   expect(errors).toEqual([]);
 });
 
@@ -444,4 +467,13 @@ test("二つのタブ: もう一方のタブが開いているチケットがキ
   await expect(row.locator(".tabs-here")).toHaveText("");
   await expect(page.locator("section.queue .prefs")).toContainText("no other tab");
   expect(errors).toEqual([]);
+});
+
+test("ログインは表にある利用者とそのパスワードの組でだけ通る: 空の本体・知らない名前・パスワード無し・継承されたキーは 401", async () => {
+  const login = async (body: object) =>
+    (await fetch(`${APP}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status;
+  for (const body of [{}, { user: "mallory" }, { user: "ana" }, { user: "ana", password: "nope" }, { user: "constructor" }, { user: "__proto__" }]) {
+    expect(await login(body), JSON.stringify(body)).toBe(401);
+  }
+  expect(await login({ user: "ana", password: "pw" })).toBe(200);
 });

@@ -246,7 +246,9 @@ async function api(req, res, url) {
 
   if (path === "/api/login" && method === "POST") {
     const b = await readJson(req);
-    const u = b && USERS[String(b.email || "").toLowerCase()];
+    const email = String(b?.email || "").toLowerCase();
+    // an address the table itself holds: an inherited key ("constructor", "__proto__") has no password either
+    const u = b && Object.hasOwn(USERS, email) ? USERS[email] : undefined;
     if (!u || u.password !== b.password) return send(res, 401, { error: "invalid credentials" });
     const token = randomUUID();
     const expiresAt = Date.now() + state.ttl;

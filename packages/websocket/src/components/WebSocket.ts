@@ -34,7 +34,8 @@ export class WcsWebSocket extends HTMLElement {
     ],
     commands: [
       { name: "connect" },
-      { name: "sendMessage" },
+      // the Core's `send`, which requires `connected` (see WebSocketCore)
+      { name: "sendMessage", requires: ["connected"] },
       { name: "close" },
     ],
   };

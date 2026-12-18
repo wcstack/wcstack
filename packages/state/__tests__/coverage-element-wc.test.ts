@@ -1,7 +1,7 @@
 /**
  * coverage-element-wc.test.ts — wiring to wc-bindable custom elements (src/dom/wc.ts):
  * declaration reading, late definition, echo suppression, input/output filters, initial
- * authority (`#init=` / `#sync=`), command / event tokens, spread and the attribute mirror.
+ * authority (`#init=`; 5.0 removed `#sync=`), command / event tokens, spread and the attribute mirror.
  * The core alone (no diagnostics add-on): errors read as numbered messages.
  */
 import { describe, it, expect, beforeAll, vi } from "vitest";
@@ -53,6 +53,25 @@ async function failure(html: string, state: Record<string, any>): Promise<string
   } finally {
     error.mockRestore();
   }
+}
+
+/**
+ * What a custom element's class refused: the page initializes, and the one binding fails alone — reported once, as
+ * `#12` (binding failed to apply) with the refusal as its cause, whose message this returns. Up to 4.x a class defined
+ * before the page was bound failed the page for it, and one defined after failed the binding (#834).
+ */
+async function refusal(html: string, state: Record<string, any>): Promise<string> {
+  const reported = vi.fn();
+  vi.stubGlobal("reportError", reported);
+  try {
+    await page(html, state);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(reported).toHaveBeenCalledTimes(1);
+  const error = reported.mock.calls[0][0] as Error;
+  expect(error.message).toMatch(core(M.BindingFailed));
+  return (error.cause as Error).message;
 }
 
 /** A two-way member `value` (declared in properties and inputs). */
@@ -124,7 +143,7 @@ describe("wc-bindable の宣言の読み取り", () => {
     expect(results).toEqual(["ran"]);
     expect((root.querySelector(tag) as any).got).toEqual([[1, 2]]);
     // "go" is a method of the class but a bare string in commands: not a declared command
-    const message = await failure(`<${tag} data-wcs="command.go: $command.t"></${tag}>`, { $commandTokens: ["t"] });
+    const message = await refusal(`<${tag} data-wcs="command.go: $command.t"></${tag}>`, { $commandTokens: ["t"] });
     expect(message).toMatch(core(M.NoCommand));
     expect(message).toBe(`[@wcstack/state] #1203 "${tag}" "go"`);
   });
@@ -234,7 +253,7 @@ describe("要素 → 状態の書き戻し", () => {
   });
 });
 
-describe("初期同期の権限（#init= / #sync=）", () => {
+describe("初期同期の権限（#init=）", () => {
   it("init=auto は状態に値があれば状態が勝ち、undefined なら要素の値で状態を埋める", async () => {
     const tag = nextTag();
     defineTwoWay(tag, "element");
@@ -261,7 +280,7 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     expect(read("st")).toBe("emitted");
   });
 
-  describe("3.3 と同じく、誤った #init= / #sync= と宣言に無いメンバーは初期化を失敗させる（5.0 から handle の出力も）", () => {
+  describe("誤った #init= と宣言に無いメンバー: 書き方の誤りとネイティブ要素は初期化を失敗させ、カスタム要素のクラスが断るものはその束縛だけが失敗する（5.0）", () => {
     const out = nextTag();
     const both = nextTag();
     const input = nextTag();
@@ -277,22 +296,46 @@ describe("初期同期の権限（#init= / #sync=）", () => {
         static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "stream", event: `${handle}:stream`, semantics: "handle" }] };
       });
     });
+    // what the element's class decides: known only once the class is there, so the binding fails alone whenever it
+    // arrives (up to 4.x these failed the page, when the class was defined before the page was bound: #834)
     it.each<[string, M, string]>([
       [`<${out} data-wcs="status#init=auto: st"></${out}>`, M.InitIncompatible, '"auto" "status"'],
       [`<${out} data-wcs="status#init=state: st"></${out}>`, M.InitIncompatible, '"state" "status"'],
       [`<${input} data-wcs="label#init=element: st"></${input}>`, M.InitIncompatible, '"element" "label"'],
       [`<${input} data-wcs="label#init=auto: st"></${input}>`, M.InitIncompatible, '"auto" "label"'],
-      [`<${input} data-wcs="label#sync=connect: st"></${input}>`, M.SyncConnectNeedsOutput, '"label"'],
       [`<${both} data-wcs="title: st"></${both}>`, M.MemberUndeclared, `"title" "${both}"`],
       [`<${handle} data-wcs="stream: st"></${handle}>`, M.HandleBound, `"stream" "${handle}"`],
+    ])("その束縛だけ: %s", async (html, id, values) => {
+      // (the page's own binding beside it is made)
+      const reported = vi.fn();
+      vi.stubGlobal("reportError", reported);
+      let root!: ShadowRoot;
+      try {
+        ({ root } = await page(`${html}<p data-wcs="textContent: st"></p>`, { st: "x" }));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(root.querySelector("p")!.textContent).toBe("x");
+      expect(reported).toHaveBeenCalledTimes(1);
+      const error = reported.mock.calls[0][0] as Error;
+      expect(error.message).toMatch(core(M.BindingFailed));
+      const message = (error.cause as Error).message;
+      expect(message).toMatch(core(id));
+      expect(message.replace(core(id), "")).toBe(values);
+    });
+
+    // what the markup alone decides (the modifier list, a native element): the page fails to initialize, as in 3.3
+    it.each<[string, M, string]>([
+      // (5.0 removed #sync=: 4.x refused this one as #40, "sync=connect requires observable property")
+      [`<${input} data-wcs="label#sync=connect: st"></${input}>`, M.ModifierUnknown, '"sync" "sync=connect"'],
       [`<button data-wcs="onclick#init=state: go"></button>`, M.EventInitNone, ""],
       [`<input data-wcs="value#foo=1: st">`, M.ModifierUnknown, '"foo" "foo=1"'],
       [`<input data-wcs="value#init=none,init=state: st">`, M.ModifierTwice, '"init"'],
       [`<input data-wcs="value#init=later: st">`, M.ModifierValue, '"init" "later"'],
-      [`<input data-wcs="value#sync=later: st">`, M.ModifierValue, '"sync" "later"'],
+      [`<${both} data-wcs="value#init=element,sync=call: st"></${both}>`, M.ModifierUnknown, '"sync" "sync=call"'],
       [`<input type="radio" value="a" data-wcs="radio#init=element: st">`, M.InitUnsupported, '"radio" "element"'],
       [`<input type="checkbox" value="a" data-wcs="checkbox#init=auto: arr">`, M.InitUnsupported, '"checkbox" "auto"'],
-    ])("%s", async (html, id, values) => {
+    ])("初期化の失敗: %s", async (html, id, values) => {
       const message = await failure(html, { st: "x", arr: [], go() {} });
       expect(message).toMatch(core(id));
       expect(message.replace(core(id), "")).toBe(values);
@@ -300,7 +343,7 @@ describe("初期同期の権限（#init= / #sync=）", () => {
 
     it("許される組み合わせは通る（両方向のメンバーの init=auto、イベントの init=none、ネイティブ要素の init=none）", async () => {
       const { root } = await page(
-        `<${both} data-wcs="value#init=auto: st"></${both}><button data-wcs="onclick#init=none: go"></button><input data-wcs="value#init=none,sync=call: st">`,
+        `<${both} data-wcs="value#init=auto: st"></${both}><button data-wcs="onclick#init=none: go"></button><input data-wcs="value#init=none: st">`,
         { st: "x", go() {} },
       );
       expect((root.querySelector(both) as any).value).toBe("x");
@@ -350,60 +393,26 @@ describe("初期同期の権限（#init= / #sync=）", () => {
     });
   }
 
-  it("sync=connect は接続済みの要素ならその場で読む。5.0 では行の要素も束ねる時には接続済みなので、sync=call も接続後の値を読む（4.x は接続前の値）", async () => {
+  it("init=element は要素の値をその場で一度だけ読む。5.0 では行の要素も束ねる時には接続済みなので、接続後の値を読む（4.x は接続前の値で、待つには外れた sync=connect が要った）", async () => {
     const tag = nextTag();
     defineLoader(tag);
-    const { read } = await page(
-      `<${tag} data-wcs="value#init=element,sync=connect: top"></${tag}>`
-      + `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element,sync=connect: .connect; value#init=element: .call"></${tag}></template>`,
-      { top: null, rows: [{ connect: null, call: null }] },
+    const { read, root } = await page(
+      `<${tag} data-wcs="value#init=element: top"></${tag}>`
+      + `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element: .call"></${tag}></template>`,
+      { top: null, rows: [{ call: null }] },
     );
     await flush();
     expect(read("top")).toBe("persisted");
-    expect(read("rows.0.connect")).toBe("persisted");
     expect(read("rows.0.call")).toBe("persisted");
-  });
-
-  it("sync=connect の読み取りを待つ間に行が消えたら、要素を読まない（5.0 で待つのは、行が置かれた時に接続から外れていた要素）", async () => {
-    const tag = nextTag();
-    // an element that leaves the page as it connects: its binding, made once its row is in the page, finds it disconnected
-    customElements.define(tag, class extends HTMLElement {
-      static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: `${tag}:change` }], inputs: [{ name: "value" }] };
-      reads = 0;
-      get value(): unknown {
-        this.reads++;
-        return "persisted";
-      }
-      set value(_x: unknown) {}
-      connectedCallback(): void {
-        this.remove();
-      }
-    });
-    const seen: any[] = [];
-    const watcher = new MutationObserver((records) => {
-      for (const r of records) for (const n of r.addedNodes) if ((n as Element).localName === tag) seen.push(n);
-    });
-    const { el, read, root } = await page(
-      `<template data-wcs="for: rows"><${tag} data-wcs="value#init=element,sync=connect: .snap"></${tag}></template>`,
-      { rows: [] },
-    );
-    watcher.observe(root, { subtree: true, childList: true });
-    // a re-set applies synchronously: the row is built and placed, then removed, before the deferred read runs
-    el.setInitialState({ rows: [{ snap: null }] });
-    el.setInitialState({ rows: [] });
-    await flush();
-    watcher.disconnect();
-    expect(seen.length).toBe(1);
-    expect(seen[0].reads).toBe(0);
-    expect(read("rows")).toEqual([]);
+    for (const c of root.querySelectorAll(tag)) expect((c as any).reads).toBe(1);
   });
 });
 
 describe("コマンドトークン（command.<method>:）", () => {
-  it("wcBindable の無い要素への command. は wcs/token-misconfigured で初期化に失敗する", async () => {
+  it("wcBindable の無い要素への command. は wcs/token-misconfigured で、その束縛だけが失敗する", async () => {
     const tag = nextTag();
     customElements.define(tag, class extends HTMLElement {});
-    const message = await failure(`<${tag} data-wcs="command.go: $command.t"></${tag}>`, { $commandTokens: ["t"] });
+    const message = await refusal(`<${tag} data-wcs="command.go: $command.t"></${tag}>`, { $commandTokens: ["t"] });
     expect(message).toMatch(core(M.NoBindable));
     expect(message).toBe(`[@wcstack/state] #1202 "${tag}" "command.go"`);
   });
@@ -494,14 +503,14 @@ describe("イベントトークン（eventToken.<property>:）", () => {
     });
   }
 
-  it("wcBindable の無い要素・宣言に無いプロパティへの eventToken. は初期化に失敗する", async () => {
+  it("wcBindable の無い要素・宣言に無いプロパティへの eventToken. は、その束縛だけが失敗する", async () => {
     const plain = nextTag();
     customElements.define(plain, class extends HTMLElement {});
-    const noBindable = await failure(`<${plain} data-wcs="eventToken.value: made"></${plain}>`, { $eventTokens: ["made"] });
+    const noBindable = await refusal(`<${plain} data-wcs="eventToken.value: made"></${plain}>`, { $eventTokens: ["made"] });
     expect(noBindable).toBe(`[@wcstack/state] #1202 "${plain}" "eventToken.value"`);
     const tag = nextTag();
     defineNotifier(tag);
-    const noProperty = await failure(`<${tag} data-wcs="eventToken.nope: made"></${tag}>`, { $eventTokens: ["made"] });
+    const noProperty = await refusal(`<${tag} data-wcs="eventToken.nope: made"></${tag}>`, { $eventTokens: ["made"] });
     expect(noProperty).toMatch(core(M.NoProperty));
     expect(noProperty).toBe(`[@wcstack/state] #1204 "${tag}" "nope"`);
   });
@@ -594,10 +603,10 @@ describe("スプレッド（...:）", () => {
     });
   }
 
-  it("wcBindable の無い要素へのスプレッドは wcs/spread-no-bindable で初期化に失敗する", async () => {
+  it("wcBindable の無い要素へのスプレッドは wcs/spread-no-bindable で、その束縛だけが失敗する", async () => {
     const tag = nextTag();
     customElements.define(tag, class extends HTMLElement {});
-    const message = await failure(`<${tag} data-wcs="...: obj"></${tag}>`, { obj: {} });
+    const message = await refusal(`<${tag} data-wcs="...: obj"></${tag}>`, { obj: {} });
     expect(message).toMatch(core(M.SpreadNoBindable));
     expect(message).toBe(`[@wcstack/state] #1501 "${tag}" ${JSON.stringify('"...: obj"')}`);
   });

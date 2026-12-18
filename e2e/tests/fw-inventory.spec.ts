@@ -34,6 +34,8 @@ test.beforeAll(async () => {
     env: { ...process.env, PORT: String(PORT), TICK: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)
+  server.stderr?.resume();
   await new Promise<void>((resolveReady, rejectReady) => {
     const timer = setTimeout(() => rejectReady(new Error("demo server did not start in 30s")), 30_000);
     server.stdout?.on("data", (chunk: Buffer) => {

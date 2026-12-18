@@ -415,6 +415,8 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `sendMessage(data)` | Send data over the connection |
 | `close(code?, reason?)` | Close the connection. Since 4.25, anything that is not a number in `code`'s place is ignored, and `reason` with it — the event an `on…: $command.x` binding emits first: a "Disconnect" button wired straight to the token closes the connection (the event reached `WebSocket.close()`, which threw, and the socket stayed open) |
 
+Since 5.0 (not released yet) the declaration says what `sendMessage` (and `WebSocketCore`'s `send`) requires: `requires: ["connected"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a message sent before the socket is open is refused as before (`[wcs/command-not-ready]`).
+
 ## wc-bindable-protocol
 
 Both `WebSocketCore` and `<wcs-ws>` declare a `wc-bindable-protocol` contract, making them interoperable with any framework, adapter, remote proxy, or tooling layer that understands the protocol.

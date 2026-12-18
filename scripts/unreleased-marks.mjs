@@ -21,6 +21,11 @@
 //
 // It reads the README.md / README.ja.md of the root and of every package but vscode-wcs, which
 // is versioned on its own. The released version is packages/state/package.json's.
+//
+// A prerelease has not released its major.minor: at 5.0.0-rc.1 the marks of 5.0 stay — release.yml
+// keeps them through an rc series and strips them at the final release — and "since 5.0" without
+// the mark is still refused. (Up to 5.0.0-rc.1 the check read an rc as the release, and refused
+// every mark the release had just kept.)
 
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname, relative } from "node:path";
@@ -76,20 +81,27 @@ export function unmarked(text) {
 
 const line = (text, index) => text.slice(0, index).split("\n").length;
 
+/** Whether `released` (a package version) has released the major.minor `v`: an rc of X.Y.0 has released up to the one before X.Y. */
+const releasedBy = (released) => {
+  const cur = minor(released);
+  return released.includes("-") ? (v) => after(cur, v) : (v) => !after(v, cur);
+};
+
 export function check(files, released) {
   const problems = [];
   const cur = minor(released);
+  const isReleased = releasedBy(released);
   for (const f of files) {
     const text = readFileSync(f, "utf8");
     const where = (i) => `${relative(ROOT, f)}:${line(text, i)}`;
     for (const m of marks(text)) {
       if (m.version === null) problems.push(`${where(m.index)}: a mark without its version ("${m.text}") — write \`X.Y ${MARK_EN}\` / \`X.Y${MARK_JA}\``);
-      else if (!after(minor(m.version), cur)) problems.push(`${where(m.index)}: ${m.version} is released (${released}) — drop the mark`);
+      else if (isReleased(minor(m.version))) problems.push(`${where(m.index)}: ${m.version} is released (${released}) — drop the mark`);
     }
     for (const u of unmarked(text)) {
       // (another major is a browser's or a platform's version — "Chrome 21.0 以降")
       const v = minor(u.version);
-      if (v[0] === cur[0] && after(v, cur)) problems.push(`${where(u.index)}: "${u.text}" names ${u.version}, which is not released (${released}) — mark it: \`${u.version} ${MARK_EN}\` / \`${u.version}${MARK_JA}\``);
+      if (v[0] === cur[0] && !isReleased(v)) problems.push(`${where(u.index)}: "${u.text}" names ${u.version}, which is not released (${released}) — mark it: \`${u.version} ${MARK_EN}\` / \`${u.version}${MARK_JA}\``);
     }
   }
   return problems;
@@ -147,7 +159,7 @@ function main(argv) {
   if (problems.length > 0) return 1;
   let n = 0;
   for (const f of files) n += marks(readFileSync(f, "utf8")).length;
-  console.log(`unreleased marks: ${n} in ${files.length} READMEs, all of versions after ${released}`);
+  console.log(`unreleased marks: ${n} in ${files.length} READMEs, all of versions ${released.includes("-") ? `not released yet (${released} is a prerelease)` : `after ${released}`}`);
   return 0;
 }
 

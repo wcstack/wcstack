@@ -36,6 +36,8 @@ base.beforeAll(async () => {
     env: { ...process.env, WCS_LOCAL: "1", HALL_PORT: String(HALL_PORT), INN_PORT: String(INN_PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
+  server.stderr?.resume();
   await new Promise<void>((ready, fail) => {
     const up = new Set<string>();
     const timer = setTimeout(() => fail(new Error("community-hall server did not start in 30s")), 30_000);
@@ -238,6 +240,18 @@ test.describe("会館のサイト（htmx 2 の上のアイランド）", () => {
     await expect(page).toHaveURL(/sort=title/);
     await expect(page.locator(".card-title")).toHaveText(filteredTitles);
     await expect(page.getByLabel("並び順")).toHaveValue("title");
+    guard.consoleClean();
+  });
+
+  // URL の語はそのまま page-seed に載る。サーバーが JSON の中の < を \u003c と書かなければ、語の中の </script> がデータ
+  // ブロックを終わらせ、続きがページのスクリプトとして走り、切れた JSON でルートの $connectedCallback が失敗した。
+  test("絞り込みの語に </script> があっても page-seed はそこで終わらない — 語は検索欄と seed に文字のまま入る", async ({ page, guard }) => {
+    const q = "</script><script>window.__seedBroke = 1</script>";
+    await page.goto(`${HALL}/events?q=${encodeURIComponent(q)}`);
+    await ready(page);                                      // seed を読む $connectedCallback が終わる
+    expect(await page.evaluate(() => "__seedBroke" in window)).toBe(false);
+    expect(await page.evaluate(() => JSON.parse(document.getElementById("page-seed")!.textContent!).filter.q)).toBe(q);
+    await expect(page.locator("#q")).toHaveValue(q);
     guard.consoleClean();
   });
 

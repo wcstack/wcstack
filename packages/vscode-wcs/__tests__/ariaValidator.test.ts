@@ -65,7 +65,7 @@ describe('validateAriaAttributes: 基本', () => {
 describe('validateAriaAttributes: 修飾子付きの属性名', () => {
   it('修飾子（#ro）を属性名の一部と数えないこと（誤報しない側）', () => {
     expect(validateAriaAttributes(`<button data-wcs="attr.aria-label#ro: name">x</button>`)).toEqual([]);
-    expect(validateAriaAttributes(`<button data-wcs="attr.aria-label#init=element,sync=connect: name">x</button>`)).toEqual([]);
+    expect(validateAriaAttributes(`<button data-wcs="attr.aria-label#ro,init=none: name">x</button>`)).toEqual([]);
   });
 
   it('修飾子が付いていても本物のタイポは検出すること（見落とさない側）', () => {

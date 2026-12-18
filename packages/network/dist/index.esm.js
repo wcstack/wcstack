@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/network","version":"4.34.0"};
+var pkg = {"name":"@wcstack/network","version":"5.0.0-rc.1"};
 
 const UNSUPPORTED_SNAPSHOT = Object.freeze({
     effectiveType: null,

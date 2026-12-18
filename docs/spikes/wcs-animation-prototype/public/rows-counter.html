@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>rows-counter — &lt;wcs-animation&gt;</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="/vendor/state/auto.min.js"></script>
+<script type="module" src="/wcs-animation.js"></script>
+</head>
+<body>
+<h1><code>trigger</code> なしで、state が決めて行を再生する</h1>
+
+<wcs-state>
+  <script type="module">
+    let nextId = 4;
+    export default {
+      items: [
+        { id: 1, name: "ボルト", pulse: 0 },
+        { id: 2, name: "ナット", pulse: 0 },
+        { id: 3, name: "ワッシャー", pulse: 0 },
+      ],
+      flashFrames: [{ backgroundColor: "rgb(255, 224, 138)" }, { backgroundColor: "rgba(255, 224, 138, 0)" }],
+      flashTiming: { duration: 400 },
+      // 描かれた後に再生したい行の id（無ければ null）
+      pending: null,
+      lastRenderedPaths: "",
+      // 今ある行: 行のカウンタを増やす
+      flash(event, index) {
+        this[`items.${index}.pulse`] = this.items[index].pulse + 1;
+      },
+      // 足す行: 最初の値は基準になるので、描かれてから増やす
+      addAndFlash() {
+        const id = nextId++;
+        this.items = this.items.concat({ id, name: `部品 ${id}`, pulse: 0 });
+        this.pending = id;
+      },
+      // 比較: 足すのと同じ更新で増やす（最初の値が 1 になるだけで、再生されない）
+      addWithCount() {
+        const id = nextId++;
+        this.items = this.items.concat({ id, name: `部品 ${id}`, pulse: 1 });
+      },
+      $renderedCallback(paths) {
+        if (this.pending === null) return;
+        this.lastRenderedPaths = paths.join(",");
+        const index = this.items.findIndex((item) => item.id === this.pending);
+        this.pending = null;
+        if (index >= 0) this[`items.${index}.pulse`] = this.items[index].pulse + 1;
+      },
+    };
+  </script>
+</wcs-state>
+
+<p>
+  <button id="add-and-flash" data-wcs="onclick: addAndFlash">行を足して光らせる</button>
+  <button id="add-with-count" data-wcs="onclick: addWithCount">行を足す（同じ更新でカウンタを 1 に）</button>
+  <span class="out">$renderedCallback の paths: <span id="rendered-paths" data-wcs="textContent: lastRenderedPaths"></span></span>
+</p>
+
+<h2><code>restartOn: .pulse</code> — 行のカウンタ</h2>
+<ul id="by-counter">
+  <template data-wcs="for: items">
+    <li>
+      <wcs-animation data-kind="counter" data-wcs="attr.data-id: .id; keyframes: flashFrames; timing: flashTiming; restartOn: .pulse">
+        <span class="cell" data-wcs="textContent: .name"></span>
+      </wcs-animation>
+      <button data-wcs="onclick: flash">光らせる</button>
+      <span class="out">pulse: <span class="count" data-wcs="textContent: .pulse"></span></span>
+    </li>
+  </template>
+</ul>
+
+<h2><code>autoplay</code> — 行が描かれるたび</h2>
+<ul id="by-autoplay">
+  <template data-wcs="for: items">
+    <li>
+      <wcs-animation autoplay data-kind="autoplay" data-wcs="attr.data-id: .id; keyframes: flashFrames; timing: flashTiming">
+        <span class="cell" data-wcs="textContent: .name"></span>
+      </wcs-animation>
+    </li>
+  </template>
+</ul>
+</body>
+</html>
