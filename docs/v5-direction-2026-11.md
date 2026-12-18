@@ -437,7 +437,23 @@ core の余地を作った（2026-12-03。著者の選択、比べた案: コマ
 
 ### 4.5 TypeScript 7 の content mapper
 
-設計は済んでいて、未実装（[typescript-content-mapper.ja.md](./typescript-content-mapper.ja.md)）。その文書の §8 に、いつ出すかなど著者が決める 5 点がある（推奨は、7.1 の stable の後に、1 つの minor の間 experimental として出す）。5.0 とは独立に進める。
+設計と実装は済んでいる（[typescript-content-mapper.ja.md](./typescript-content-mapper.ja.md)、#826）。その文書の §8 に、いつ出すかなど著者が決めた 7 点がある（いつ出すかは、7.1 の stable の後に、1 つの minor の間 experimental として）。5.0 とは独立に進める。
+
+7.1.1-rc（2026-12-04。stable は 2 週間以内の見込み）が出たので、対応を確かめた（2026-12-05、著者の求め）。実装は 10 月に beta に対して作った draft の #523 にあった。
+- 著者の選択で、#523 を `release/5.0` の上へ移し、RC に合わせた。rc の間 main は patch だけなので、出すのは 7.1 の stable の後の最初の 5.0 の rc（experimental）。
+- 合わせたのは次のとおり（設計書の §3・§8）。
+  - ブロックの出力は `.mjs`。4.26 から仮想コードは JavaScript なので、10 月の `.mts` と同じ理由でこれにした。
+  - 正規の出力は空の `.ts`。RC が足した TS18125（宣言の出力とモジュール形式をそろえる）に通るようにした。
+  - manifest に `extensions` を書く（RC から）。プロジェクトの項目は `{ "package": "@wcstack/typescript" }` だけで済む。
+  - 7.1 の `wcs-tsc` の点検は、`noImplicitThis` を求めない（4.26 からの 5 / 6 と同じ）。
+  - 例の `state-intersect-scroll` の `resolve()` に引数を渡した。TypeScript 7 が素の JavaScript でも出す TS2810 を消し、5.9 の `wcs-tsc` と完全に一致させた（20 件）。
+- 言語サーバーで mapper を動かすのは、設計書どおり `initializationOptions.runExternalCode`（RC は `tsc --lsp --runExternalCode` を断る）。
+- TypeScript 7 は `strict` が既定で on なので、README の例に `"strict": false` を書いた。`wcs-tsc` は自分では足さない（設計書 §8 の 6。2026-12-19 に決定）。
+
+7.1 の stable（7.1.2、2026-12-17）が出たので、devDependency をそれに上げた（2026-12-19）。出すのは次の 5.0 の rc（experimental）。
+- content mapper のスキーマと拡張の API は RC と同じファイルで、発表が挙げる RC からの content mapper の変更は文書だけ。
+- 一致は 7.1.2 でも RC と同じ: 例の 82 ファイルで、5.9 の `wcs-tsc` と同じ 20 件を同じ位置に。言語サーバーは `runExternalCode` 付きでだけ答える。
+- 著者の決定（2026-12-19、どちらも推奨どおり）: `strict` は文書で勧めるだけ（設計書 §8 の 6）。CI の一致の確かめはゲートにする（§8 の 7。`ci.yml` は main への PR でしか走らないので、効くのは 5.0 が main に入ってから）。
 
 ### 4.6 仕様の層の段階 1
 
@@ -756,3 +772,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
     - この木の state・router・server のビルドの上で、兄弟のパッケージの試験: camera 253・fetch 384・storage 229・upload 214・testing 60 件、すべて通過。
     - e2e の全体を Chromium で 1 回（`PORT=4180`。mcp・server・state・testing をこの木から作った）: 796 件すべて通過。
   - 確かめていないこと: Node 24 と 26。Workers は、#898 で main の木を `wrangler dev` の上で動かしただけ。
+- 2026-12-19: **TypeScript 7.1 の stable（7.1.2、2026-12-17）に合わせた（#826）。** devDependency の `typescript-7` を 7.1.1-rc から 7.1.2 に上げ、`release/5.0` を取り込んだ（衝突は CHANGELOG の Fixed の 1 か所だけ）。§4.5 と設計書 §8 の 6・7 は著者の決定（推奨どおり）。
+  - このブランチで確かめたこと（Windows、Node 22）: state をソースから組んだ上で、vscode-wcs 1,970・lint のスモーク 45・typescript 147（7.1.2 に対する端から端までのテストを含む）、すべて通過。`verify.mjs --heavy` の state と typescript（lint・build・ゲート・typecheck・カバレッジ）も通過。一致の確かめ（ゲートにした段）は 20 件と 20 件で OK、ページ検査は 0 error。
+  - 確かめていないこと: testing の段（この変更は server と testing に触れない）。e2e（例のページは変えていない）。
+  - 残る罠: コミット済みの `packages/typescript/dist` には `content-mapper.cjs` が無い（dist はリリースで組み直す）。build を挟まない `verify.mjs` の quick tier では、typescript の `contentMapper.e2e.test.ts` が「先に `npm run build` を」と言って落ちる。CI・heavy tier・リリースは build の後に試験するので通る。次の 5.0 の rc で dist が組み直されると消える。
