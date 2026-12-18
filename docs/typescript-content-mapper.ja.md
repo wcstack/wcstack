@@ -2,13 +2,13 @@
 
 **English**: [typescript-content-mapper.md](./typescript-content-mapper.md)
 
-- **状態**: 実装済み・experimental・未リリース（TypeScript 7.1 の stable の後の最初の 5.0 の rc で出す予定 — §8）。設計は 2026-10-24 に TypeScript 7.1.0-beta（2026-10-20 公開）に対して、リポジトリの外の試作から書き、実装は同じ日に 7.1.0-beta と 7.1.0-dev.20261023.1 で測った。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc（2026-12-04 公開。発表は stable を 2 週間以内と見込み、それまでは重大な修正だけ）で確かめ直した: §3 の数値は RC のもので、RC が変えたことは §2〜§5 にある。§8 の決定は著者のもの。
+- **状態**: 実装済み・experimental・未リリース（次の 5.0 の rc で出す — §8）。設計は 2026-10-24 に TypeScript 7.1.0-beta（2026-10-20 公開）に対して、リポジトリの外の試作から書き、実装は同じ日に 7.1.0-beta と 7.1.0-dev.20261023.1 で測った。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc（2026-12-04 公開。発表は stable を 2 週間以内と見込み、それまでは重大な修正だけ）で確かめ直した: §3 の数値は RC のもので、RC が変えたことは §2〜§5 にある。TypeScript 7.1 は 2026-12-17 に 7.1.2 として出て、2026-12-19 に devDependency をそれに上げた: content mapper のスキーマと拡張の API は RC と同じで、発表が挙げる RC からの content mapper の変更は文書だけで、§3 の一致は 7.1.2 でも成り立つ。§8 の決定は著者のもの。
 - **読み手**: `@wcstack/typescript` と `packages/vscode-wcs` の TypeScript 7 の対応を保守する人と、いつ出すかを決める著者。
 - **ここまでに出したもの**: 4.6.1 は TypeScript 7 を名指しで断る（peer は `typescript >=5.0 <7`、2 つのコマンドは版を名指しして exit 2）。4.6.2 は getter の本体を検査する（§5.3）。mapper はこれをそのまま受け継ぐ。
 
 ## 1. なぜ: TypeScript 7 は `wcs-tsc` と `wcs-schema` の足場を外した
 
-TypeScript 7 はネイティブ（Go）のコンパイラである。npm のパッケージは JavaScript のコンパイラ API を公開しない。`typescript` 7.0.2・7.1.0-beta・7.1.1-rc のルートの export は `./lib/version.cjs`（`{ version, versionMajorMinor }`）で、`exports` に `./lib/tsc` は無い。
+TypeScript 7 はネイティブ（Go）のコンパイラである。npm のパッケージは JavaScript のコンパイラ API を公開しない。`typescript` 7.0.2・7.1.0-beta・7.1.1-rc・7.1.2 のルートの export は `./lib/version.cjs`（`{ version, versionMajorMinor }`）で、`exports` に `./lib/tsc` は無い。
 
 | 道具 | 5 / 6 での仕組み | 7 では |
 |---|---|---|
@@ -67,7 +67,7 @@ content mapper（[microsoft/typescript-go#4712](https://github.com/microsoft/typ
 | 出力の拡張子 | ブロックは `.mjs`、正規の出力は空の `.ts`。4.26 からプラグインの仮想コードは JavaScript なので、ブロックは `.mjs` —— 10 月に `.mts` を選んだのと同じ理由: `.js` / `.ts` の出力は、import も export も無いブロックだとスクリプトになり、プリアンブルの宣言がページをまたいで衝突する（TS2451 / TS2393）。`module: nodenext`（7.1 の `tsc --init` が書く）で `"type": "module"` が無いと CommonJS になり、`import` / `export default` がすべて TS1295 になる。インラインの `<script type="module">` はいつも ES モジュールで、`.mjs` はそれをそのまま言う。RC は TS18125 を足した: 正規の出力の拡張子は、宣言の出力（`index.d.html.ts`）と同じモジュール形式でなければならない。空の正規の出力は `.mts` で、それに通らないので `.ts` にした —— 中身が無いので衝突するものも無い |
 | CDN の import | 試作の ambient の `declare module "https://*"` の supplemental は、`moduleDetection: force` で壊れる（augmentation になって TS2664、import は TS2307 のまま）。URL の module specifier ごとの ignore の directive（TS2307 を出さず、束縛は `any`）は、どの設定でも動く |
 | プリアンブル | `lib` に DOM が無いと、プリアンブルの `HTMLElement` が合成テキストの位置で TS2304 になり、ブロックごとに出た。プリアンブルの仮想範囲への ignore の directive で、Volar と同じ振る舞い（プリアンブルの診断を捨てる）になる |
-| `wcs-tsc` との一致 | 7.1.1-rc で、`examples/` の `.html` 82 ファイル（CI の `examples/tsconfig.wcs-tsc.json`）に対し、mapper は 5.9 の `wcs-tsc` と同じ 20 件の診断を同じ位置に出す。7.1 はもう 1 件、`state-intersect-scroll` の TS2810（`resolve()` を引数なしで呼ぶ `new Promise`）を出した。これは 7.1 が素の `.js` でも出し、5.9 は出さない —— mapper ではなく TypeScript 7 のもので、ページは引数を渡すようにした（10 月は 33 ページ・25 件、7.1.0-beta と nightly）。ブロックの間の多バイト文字も正しく戻る |
+| `wcs-tsc` との一致 | 7.1.1-rc と 7.1.2 で、`examples/` の `.html` 82 ファイル（CI の `examples/tsconfig.wcs-tsc.json`）に対し、mapper は 5.9 の `wcs-tsc` と同じ 20 件の診断を同じ位置に出す。7.1 はもう 1 件、`state-intersect-scroll` の TS2810（`resolve()` を引数なしで呼ぶ `new Promise`）を出した。これは 7.1 が素の `.js` でも出し、5.9 は出さない —— mapper ではなく TypeScript 7 のもので、ページは引数を渡すようにした（10 月は 33 ページ・25 件、7.1.0-beta と nightly）。ブロックの間の多バイト文字も正しく戻る |
 | `strict` | TypeScript 7 は、tsconfig が書かなければ `strict` で検査する。同じページで、試作は `"strict": false` が無いと 224 件（大半は暗黙の `any`: TS7006 84・TS7053 19・TS7005 14）、あると 21 件だった —— インラインのスクリプトは JavaScript で、注釈は JSDoc でしか書けない |
 | 項目の `include`（RC） | 書いてあるとおりに絞る: `include` のある項目は、合う `.html` だけを対応付ける |
 | 言語サーバー | `tsc --lsp --stdio` に `initializationOptions: { runExternalCode: true }` を渡すと、`.html` の hover・定義（正しいブロックへ）・診断を HTML の位置で返す。渡さなければ `.html` には何も返さない。`tsc --lsp` に `--runExternalCode` を引数で渡すと起動しない |
@@ -169,18 +169,19 @@ npx tsc --noEmit --runExternalCode        # tsconfig.json に mapper を書い�
 
 ## 7. `wcs-schema` は別の移植
 
-content mapper は `wcs-schema` に触れない。`wcs-schema` は `.ts` / `.js` の state ファイルをチェッカーで読む。TypeScript 7.1 の `typescript/sync` の API には、使っているチェッカーの呼び出し（`getPropertiesOfType`・`getTypeOfSymbolAtLocation`・`isArrayType`・`isTupleType`・`getTypeArguments`・`getIndexInfosOfType`・`typeToString`・`getCallSignatures`）がある。オブジェクトは `Disposable` で、ネイティブのコンパイラと IPC で話す。beta は API を不安定と呼んでいた。7.1.1-rc で experimental の印が付くのは `typescript/wasm` だけだが、発表はまだ API への意見を求めている。移植は、その API の上にもう 1 つ `program.ts` / `typeToSchema.ts` を書き、入っているメジャー版で選ぶことになる。7.1 が stable になってから計画する。それまで `wcs-schema` と `loadStateFile` は 7 を名指しで断る。
+content mapper は `wcs-schema` に触れない。`wcs-schema` は `.ts` / `.js` の state ファイルをチェッカーで読む。TypeScript 7.1 の `typescript/sync` の API には、使っているチェッカーの呼び出し（`getPropertiesOfType`・`getTypeOfSymbolAtLocation`・`isArrayType`・`isTupleType`・`getTypeArguments`・`getIndexInfosOfType`・`typeToString`・`getCallSignatures`）がある。オブジェクトは `Disposable` で、ネイティブのコンパイラと IPC で話す。beta は API を不安定と呼んでいた。7.1.1-rc でも 7.1 でも experimental の印が付くのは `typescript/wasm` だけで、7.1 の発表は API の文書がレビュー中だと言う（microsoft/TypeScript#65981）。移植は、その API の上にもう 1 つ `program.ts` / `typeToSchema.ts` を書き、入っているメジャー版で選ぶことになる。7.1 は stable になった（2026-12-17）が、移植はまだ計画していない。別の変更として計画する。済むまで `wcs-schema` と `loadStateFile` は 7 を名指しで断る。
 
 ## 8. 決定
 
-2026-10-24 に推奨どおりに決めた。実装の前に計画を独立にレビューし、その指摘は §3〜§5 に入れてある。
+2026-10-24 に推奨どおりに決めた（6 と 7 は 2026-12-19 に、これも推奨どおり）。実装の前に計画を独立にレビューし、その指摘は §3〜§5 に入れてある。
 
-1. **いつ。** 2026-10-24 にブランチで、7.1.0-beta に対して作った（nightly でも確かめた）。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc で確かめた。7.1 の stable の後に — devDependency の `typescript-7` を stable に上げて — マージし、1 つの minor の間は experimental として出す。10 月の予定は 7.1 の stable の後の最初の minor（いちばん早くて 4.8。4.7 は次の継ぎ目アプリに充てた — [v4-direction-2026-10.md](./v4-direction-2026-10.md) §4）だった。5.0 の rc の間、main は patch だけなので（[v5-direction-2026-11.md](./v5-direction-2026-11.md) §8 の 1）、7.1 の stable の後の最初の 5.0 の rc で出す。README の印は `5.0（未リリース）`。
+1. **いつ。** 2026-10-24 にブランチで、7.1.0-beta に対して作った（nightly でも確かめた）。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc で確かめた。7.1 の stable の後に — devDependency の `typescript-7` を stable に上げて — マージし、1 つの minor の間は experimental として出す。10 月の予定は 7.1 の stable の後の最初の minor（いちばん早くて 4.8。4.7 は次の継ぎ目アプリに充てた — [v4-direction-2026-10.md](./v4-direction-2026-10.md) §4）だった。5.0 の rc の間、main は patch だけなので（[v5-direction-2026-11.md](./v5-direction-2026-11.md) §8 の 1）、7.1 の stable の後の最初の 5.0 の rc で出す。README の印は `5.0（未リリース）`。TypeScript 7.1 は 2026-12-17 に出た（7.1.2）。2026-12-19 に devDependency をそれに上げ、一致を確かめ直した（§3）。
 2. **peer の範囲**: `typescript: ">=5.0 <7 || >=7.1"`。`wcs-tsc` は要る版（5 / 6、または 7.1 以降）を確かめる。`wcs-schema` は §7 まで 5 / 6 のまま。
 3. **CLI の形**: 両方 — 続けて使えるように `wcs-tsc` が自分で `tsc --runExternalCode` を動かし（§5.2）、素の `tsc` の呼び方を文書に書く。
 4. **エディタ**: この作業では変えず、重なりを文書に書く。次に案 A を別の変更で、TypeScript 7 の拡張が VS Code の既定になったら案 B（§6）。
 5. **オプション**: `stateTagName`（既定 `wcs-state`）と `urlImports`（既定 `any`）。診断の出所は `wcs`。出力は、ブロックが `.mjs`、正規の出力が空の `.ts`（§3。`release/5.0` へ移すまではどちらも `.mts`）。
-6. **7 の下の `strict`**（未決。RC で分かった）: ページのプロジェクトには `"strict": false` を文書で勧める（推奨。§5.1）か、利用者の tsconfig が書かないときは `wcs-tsc` の一時の設定が足すか —— `--wcs-defaults` がオプションを足すのと同じやり方。
+6. **7 の下の `strict`**（RC で分かった）: ページのプロジェクトには `"strict": false` を文書で勧め（§5.1）、`wcs-tsc` は何も足さない。利用者の tsconfig は書いたとおりの意味で、素の `tsc --runExternalCode` も同じ結果を出す。比べた案: 利用者の tsconfig が書かないときは `wcs-tsc` の一時の設定が足す —— `--wcs-defaults` がオプションを足すのと同じやり方。
+7. **CI の一致の確かめはゲートにする**（§9 が名指した条件、7.1 の stable を満たした）: `wcs-validate` job のこの段は、`examples/` で 7.1 の mapper と 5.9 の `wcs-tsc` が違うとき、また言語サーバーが `runExternalCode` 無しで答えるか付けて答えないとき、ビルドを落とす。TS2810（§3）のように TypeScript 7 だけが出す違いでも落ちる: ページを直すか、スクリプトにその違いを教える。`ci.yml` は main への PR でしか走らないので、効くのは 5.0 が main に入ってから。比べた案: mapper に experimental の印がある間は非ゲート。
 
 ## 9. テスト
 
@@ -196,7 +197,7 @@ content mapper は `wcs-schema` に触れない。`wcs-schema` は `.ts` / `.js`
   - HTML の位置での診断、ブロック・ページの間で衝突しないこと。
   - `urlImports: "error"`、tsconfig の位置でのオプションの診断、フラグが無いときの TS18068、§4.5 のオプションの組み合わせ。
   - ビルドした `wcs-tsc` を 7.1 で、ビルドした `content-mapper.cjs` を標準入出力で。
-- **一致と言語サーバー**（CI の `wcs-validate` job。7.1 が stable になるまで非ゲート。`packages/typescript/scripts/content-mapper-parity.mjs`）:
+- **一致と言語サーバー**（CI の `wcs-validate` job。7.1 が stable になったのでゲート —— §8 の 7。`packages/typescript/scripts/content-mapper-parity.mjs`）:
   - 7.1 の `tsc --runExternalCode` を `examples/` にかけた結果が、5.9 の `wcs-tsc` とちょうど同じになること。
   - `tsc --lsp --stdio` が、`runExternalCode` 付きでページの hover と診断に答え、付けなければ何も返さないこと。
   - `WCS_TS7_TSC` で別のビルドに対して動かせる。
@@ -204,9 +205,10 @@ content mapper は `wcs-schema` に触れない。`wcs-schema` は `.ts` / `.js`
 
 ## 10. 参照
 
+- [Announcing TypeScript 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/)（2026-12-17: stable。RC からの content mapper の変更は文書だけ —— [ハンドブックの content mapper のページ](https://www.typescriptlang.org/docs/handbook/content-mappers/introduction.html)）
 - [Announcing TypeScript 7.1 Beta](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/)
 - [Announcing TypeScript 7.1 RC](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-rc/)（2026-12-04: VS Code の content mapper の許可、mapper の `outputExtensions` と `include` のための `--disableDynamicImportExtensionRewriting`、API の入口）
-- `typescript@7.1.1-rc` の `schemas/contentmapper.schema.json` と `dist/vscode/extensionApi.d.ts`（出荷されたプロトコルと拡張の API）
+- `typescript@7.1.2` の `schemas/contentmapper.schema.json` と `dist/vscode/extensionApi.d.ts`（出荷されたプロトコルと拡張の API。7.1.1-rc のものと同じファイル）
 - [microsoft/typescript-go#4712 — Content mappers](https://github.com/microsoft/typescript-go/pull/4712)（プロトコル、範囲の対応、LSP での起動、出力、インクリメンタル。VS Code が `tsc --lsp` に `--runExternalCode` を渡すという一文は、7.1.1-rc と合わない。§2）
 - [microsoft/TypeScript#63936 — Content mappers round 2](https://github.com/microsoft/TypeScript/pull/63936)（`protocolVersion` の削除、診断のコードの必須化）。wire の型は `tsc/internal/contentmapper/hostimpl.go`、範囲の検査は `tsc/internal/spanmap/spanmap.go`
 - [microsoft/TypeScript#63800 — API usage patterns for complex editor extensions](https://github.com/microsoft/TypeScript/issues/63800)

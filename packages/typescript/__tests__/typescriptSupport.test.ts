@@ -11,6 +11,7 @@ describe("unsupportedTypeScript", () => {
     expect(unsupportedTypeScript("6.0.3")).toBeUndefined();
     expect(unsupportedTypeScript("7.0.2")).toBe("7.0.2");
     expect(unsupportedTypeScript("7.1.0-beta")).toBe("7.1.0-beta");
+    expect(unsupportedTypeScript("7.1.2")).toBe("7.1.2");
     expect(unsupportedTypeScript(undefined)).toBeUndefined();
     expect(unsupportedTypeScript("not a version")).toBeUndefined();
   });
@@ -29,6 +30,7 @@ describe("typeScriptSupport — wcs-tsc の振り分け", () => {
     expect(typeScriptSupport("7.0.2")).toBe("unsupported");
     expect(typeScriptSupport("7.0.1-rc")).toBe("unsupported");
     expect(typeScriptSupport("7.1.0-beta")).toBe("content-mapper");
+    expect(typeScriptSupport("7.1.2")).toBe("content-mapper");
     expect(typeScriptSupport("7.1.0-dev.20261023.1")).toBe("content-mapper");
     expect(typeScriptSupport("7.2.0")).toBe("content-mapper");
     expect(typeScriptSupport("8.0.0")).toBe("content-mapper");
