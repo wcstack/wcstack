@@ -71,7 +71,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # what CI runs
 | What tells the author | Entries |
 |---|---|
 | The design (cannot be written, or harmless) | 46 |
-| The runtime | 114 |
+| The runtime | 115 |
 | The lint only — conditional silence | 36 |
 | The documents only — silence | 70 |
 | Lint codes not counted | 21 |
@@ -302,6 +302,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # what CI runs
 | Binds a getter without a setter where the binding writes back: `value:` on an `<input>`, `<select>` or `<textarea>`, `checked:`, `radio:` / `checkbox:`. | Same code: every edit throws `"celsius" is a getter without a setter` (since 4.17 with the code, `[wcs/path-readonly]`, and the fix); the field shows what was typed, and the state keeps its value. Found by a 7GUIs evaluation (Temperature). Add a setter, or bind it one way with `#ro`. | `wcs/path-readonly` (error) |
 | Builds with Vite a page whose `<wcs-state src>` names a local file — `src="./src/state.ts"` — with no plugin for it. | Without the code: The engine imports the file at run time, so `vite build` does not see it: it keeps the attribute and emits no file. The dev server serves the `.ts`, so only production fails — the state 404s and `<wcs-state src="…"> failed to initialize.` Found by the lending-desk seam app (docs/seam-apps.md). Since 4.26, `wcstack()` from `@wcstack/typescript/vite` emits every local `<wcs-state src>` file with the build. | — |
 | Declares in a volume what only a root runs: `$stream`, `$watch`, `$listKeys`, `$renderedCallback` (refused), or `$commandTokens`, `$eventTokens`, `$on`, `$errorCallback` (not run). | Without the code: The scopes add-on refuses the volume with `console.error`, or ignores the declaration with `console.warn`. | `wcs/volume-declaration` (varies) |
+| Writes a volume and no root `<wcs-state>`: the data half of an island (`<wcs-state mount="user" state="init">`) without the behaviour half. | Without the code: The volume waits for a root and nothing is drawn. Since 5.0 the diagnostics add-on says it once after the page's `load` when the page has bindings (`[wcs/volume-without-root]`); up to 4.x nothing was said (3.5.4 reported it, #893). | — |
 | `$watch` is not an object, a key starts with `$` or holds `@`, or a handler is not a function. | Without the code: The temporal add-on throws at load, and the state fails to initialize. | `wcs/watch-declaration-invalid` (error) |
 | A `$watch` key names a path the state does not declare. | Same code: The diagnostics add-on warns `[wcs/watch-path-missing]` after load (silent on `/core`, and under a getter or a list that is still empty). | `wcs/watch-path-missing` (warning) |
 | Uses more `*` (or `$2`) than the enclosing `for:`s give, or a `*` of another list's rows. | Same code: `#1401` – `#1403` when the bindings are planned: the state fails to initialize. The lint warns on purpose (it cannot rebuild every `for` scope). | `wcs/wildcard-rank` (warning) |

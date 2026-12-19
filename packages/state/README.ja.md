@@ -435,6 +435,8 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 ボリュームはデータ・getter・setter・メソッドを持ち、`$connectedCallback` / `$disconnectedCallback` を宣言できます。そのどれの中でも `this` はマウントパスを基点にします: `this.items` はツリーの `cart.items` で、パスを取る `$` API（`$getAll`・`$setAll`・`$update`・`$resolve`・`$postUpdate`・`$dependOn`・`$eq`・`$eqPath`・`$eqIndex`）もマウント相対のパスを取ります。getter と setter はツリーの `cart.<キー>` のアクセサになり、メソッドはパスで呼べます —— `onclick: cart.checkout`、ルートからは `this["cart.checkout"]()`。読み込み順は自由です: ルートより先に接続されたボリュームは、ルートのエンジンが作られるとき、ページがバインドされる前に接ぎ木されます。ルートの `<wcs-state>` がページから外れている間に接続されたボリュームは、それが戻されたときに接ぎ木されます。
 
+**ボリュームにはルートが要ります。** ボリュームは、そのルートのノードのルートの `<wcs-state>` に接ぎ木し、それが来るまで待ちます: ボリュームだけのページは何も描きません —— ルートを足します（空の `<wcs-state></wcs-state>` で足ります）。5.0（未リリース）から、ページに束縛があれば、diagnostics の後付けがページの `load` の後に 1 回そう言います（`[wcs/volume-without-root]`）。レイアウトが全ページに置くボリュームは、描くものの無いページでは黙って待ち、ルートが来れば接ぎ木します。
+
 **ページが束ねられた後に届くボリューム** — `src=` のファイルがルートのものより遅いとき。そのパスの下の束縛は、接ぎ木されるまで `undefined` を読み、その間は「無い」とは報告されません。4.28 から、そのパスの下への要素の書き込み — 束縛の書き戻しや、束ねた時点で要素が持っていた値（`<wcs-storage data-wcs="value#init=element: settings.stored">`）— は預かり、ボリュームが接ぎ木されたときに着きます。4.27 までは `Path "settings" does not exist` で失敗し、ページを束ねている最中の書き込みはルートごと落としました: ページは何も束ねられず、2 つのファイルの届く順で決まりました。接ぎ木されなかったボリュームは理由を報告し、預かった書き込みは捨てます。
 
 コードの書き込みは預かりません。ルートの `$connectedCallback` と `$watch` は、まだ届いていないボリューム抜きで走ります: `this["settings.theme"]` は `undefined`、`this.settings.theme` と書き込みは `Path "settings" does not exist` を投げ、ボリュームのメソッドはまだありません（`this["map.load"] is not a function`）。ボリュームの `connectedCallbackPromise` は接ぎ木の後に解決します — ボリュームを呼ぶ前に待ってください:

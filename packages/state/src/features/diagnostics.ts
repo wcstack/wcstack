@@ -1384,6 +1384,30 @@ function removedDeclarations(target: Record<string, any>): void {
   for (const [old, name] of REMOVED_DECLARATIONS) if (target[old] !== undefined) raise(M.DeclarationRemoved, [old, name]);
 }
 
+// ---------------------------------------------------------------- a volume with no root
+
+/** The root nodes a volume was claimed in, looked at once. */
+const volumeRoots = new WeakSet<Node>();
+
+/**
+ * A volume grafts onto its root node's root `<wcs-state>` and waits for one (#893): with none, nothing is drawn and
+ * nothing said so (3.5.4 reported it; 4.x did not). Looked at once per root node, after the page's `load`: said if no
+ * root `<wcs-state>` is there and the node has bindings. A volume a layout puts on every page waits quietly on a page
+ * with nothing to draw, and still grafts when a root comes.
+ */
+function volumeClaimed(el: Element, root: Node): void {
+  if (volumeRoots.has(root)) return;
+  volumeRoots.add(root);
+  const look = (): void => void setTimeout(() => {
+    const r = root as ParentNode;
+    if (!r.querySelector(`${config.tagNames.state}:not([mount]):not([bind-component])`) && r.querySelector(`[${config.bindAttributeName}]`)) {
+      console.warn(`[@wcstack/state] [wcs/volume-without-root] <wcs-state mount="${el.getAttribute("mount")}"> has no root <wcs-state> to graft onto: nothing is drawn until one is added.`);
+    }
+  });
+  if (document.readyState === "complete") look();
+  else document.defaultView?.addEventListener("load", look, { once: true });
+}
+
 export const diagnostics: Feature = {
   name: "diagnostics",
   hooks,
@@ -1408,6 +1432,12 @@ export const diagnostics: Feature = {
       declaredKeys.set(engine, new Set(keysOf(target)));
     };
     hooks.handlerThrew = handlerThrew;
+    // asked before what claims it, whichever add-on was installed first
+    const claim = hooks.claim;
+    hooks.claim = (el, root) => {
+      if (el.hasAttribute("mount")) volumeClaimed(el, root);
+      return claim ? claim(el, root) : null;
+    };
     hooks.element = chain(chain(chain(chain(chain(chain(hooks.element, secondRoot), bodyBinding), renderedCopy), eventBeforeBinding), lookLater), watchUnbound);
     hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
