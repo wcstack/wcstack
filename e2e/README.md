@@ -114,7 +114,9 @@ state-field-report も) は `WCS_HOST=127.0.0.1,::1` を渡し、サーバーは
 
 ブラウザに無い (または headless で使えない) プラットフォーム API は、spec が
 `page.addInitScript()` で差し替えるか (EyeDropper・Notification・wakeLock・センサー・
-MIDI)、Chromium の機能で与えます (カメラは `--use-fake-device-for-media-stream`、
+MIDI)、Chromium の機能で与えます (カメラは `--use-fake-device-for-media-stream` と、映像をソフトウェアで
+符号化させる `--disable-accelerated-video-encode` —— ハードウェアの符号化器は最初の映像まで約 1.8 秒かかり、
+それより短い録画はヘッダーだけの WebM になる (docs/verification-practices-study.ja.md §4.4)。
 権限と位置は Playwright のコンテキスト権限と geolocation エミュレーション。権限を指定
 しない headless の Permissions API は `prompt`、`permissions: []` は `denied`)。
 
