@@ -71,7 +71,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 作者に知らせるもの | 項目 |
 |---|---|
 | 設計（書けない、または害が無い） | 46 |
-| 実行時 | 115 |
+| 実行時 | 116 |
 | lint だけ — 条件付きの沈黙 | 36 |
 | 文書だけ — 沈黙 | 70 |
 | 数えない lint の code | 21 |
@@ -303,6 +303,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 書き戻す束縛（`<input>`・`<select>`・`<textarea>` の `value:`、`checked:`、`radio:` / `checkbox:`）に、setter の無い getter を束ねる。 | 同じ code: 入力のたびに `"celsius" is a getter without a setter` を投げる（4.17 から code `[wcs/path-readonly]` と直し方付き）。欄は打った値を見せ、state は元の値のまま。 7GUIs の評価（Temperature）で見つかった。setter を足すか、`#ro` で一方向にする。 | `wcs/path-readonly` (error) |
 | `<wcs-state src>` がローカルのファイル — `src="./src/state.ts"` — を名指すページを、そのためのプラグイン無しに Vite でビルドする。 | code なし: エンジンはそのファイルを実行時に import するので、`vite build` からは見えない: 属性を残し、ファイルを出さない。開発サーバーは `.ts` を配るので、落ちるのは本番だけ — state は 404 になり `<wcs-state src="…"> failed to initialize.` 継ぎ目アプリ lending-desk が見つけた（docs/seam-apps.ja.md）。 4.26 から、`@wcstack/typescript/vite` の `wcstack()` が、ローカルの `<wcs-state src>` のファイルをすべてビルドと一緒に出す。 | — |
 | root だけが走らせる宣言をボリュームに書く: `$stream`・`$watch`・`$listKeys`・`$renderedCallback`（拒む）、`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback`（走らせない）。 | code なし: scopes の後付けが `console.error` でボリュームを拒むか、`console.warn` で宣言を無視する。 | `wcs/volume-declaration` (varies) |
+| ボリュームを書き、ルートの `<wcs-state>` を書かない: アイランドのデータの側（`<wcs-state mount="user" state="init">`）だけで、振る舞いの側が無い。 | code なし: ボリュームはルートを待ち、何も描かれない。5.0 から、ページに束縛があれば、diagnostics の後付けがページの `load` の後に 1 回言う（`[wcs/volume-without-root]`）。4.x までは何も言わなかった（3.5.4 は言っていた、#893）。 | — |
 | `$watch` がオブジェクトでない、キーが `$` で始まる・`@` を含む、ハンドラが関数でない。 | code なし: temporal の後付けが読み込みで throw し、state は初期化に失敗する。 | `wcs/watch-declaration-invalid` (error) |
 | `$watch` のキーが、state の宣言に無いパスを名指す。 | 同じ code: diagnostics の後付けが読み込みの後に `[wcs/watch-path-missing]` で警告する（`/core`、getter の下、まだ空の一覧の下では無言）。 | `wcs/watch-path-missing` (warning) |
 | 囲む `for:` が与えるより多い `*`（や `$2`）、またはほかの一覧の行の `*` を使う。 | 同じ code: 束縛の計画で `#1401`〜`#1403`、state は初期化に失敗する。lint は意図して警告にしている（すべての `for` のスコープを組み直せないため）。 | `wcs/wildcard-rank` (warning) |
