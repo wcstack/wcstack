@@ -172,6 +172,38 @@ describe("forms add-on: 変換中の欄", () => {
     expect(a.value).toBe("BACK");
   });
 
+  it("変換の途中で外れた欄にページが focus() を戻しても、その後の書き込みは欄に届き、次の 1 文字で失われない（#892）", async () => {
+    const { $, read, write } = await page(`<p><input id="a" data-wcs="value: a"></p>`, { a: "" });
+    const a = $("#a");
+    const p = a.parentElement!;
+    a.focus();
+    composition(a, "compositionstart");
+    type(a, "にほん");
+    // (out of the page it gets no compositionend; the page gives it the focus back, as docs/forms.md says)
+    a.remove();
+    p.append(a);
+    a.focus();
+    await write((s) => { s.a = "later"; });
+    expect(a.value).toBe("later");
+    type(a, "laterx");
+    expect(read((s) => s.a)).toBe("laterx");
+  });
+
+  it("変換中に預かった書き込みは、外れた欄にフォーカスが戻ったときに当てる（#892）", async () => {
+    const { $, write } = await page(`<p><input id="a" data-wcs="value: a"></p>`, { a: "" });
+    const a = $("#a");
+    const p = a.parentElement!;
+    a.focus();
+    composition(a, "compositionstart");
+    await write((s) => { s.a = "held"; });
+    expect(a.value).toBe("");
+    a.remove();
+    p.append(a);
+    a.focus();
+    await flush();
+    expect(a.value).toBe("held");
+  });
+
   it("変換中の欄を shadow root に持つ要素（デザインシステムのテキスト欄）への書き込みも預かる", async () => {
     const { $, read, write } = await page(`<forms-ds-text data-wcs="value: kana; label: label"></forms-ds-text>`, named({ label: "a" }));
     const ds = $<any>("forms-ds-text");
