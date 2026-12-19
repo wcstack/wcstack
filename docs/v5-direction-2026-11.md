@@ -719,7 +719,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
     - `verify.mjs --heavy`（state・wcstack・devtools・router）: 全ステップ通過。
     - この木の state のビルドの上で、兄弟のパッケージの試験: camera 253・fetch 384・storage 229・upload 214・testing 60 件、すべて通過。
     - e2e の全体を Chromium で 3 回（state・router・server・testing をこの木から作った）。3 回目は 811 件すべて通過。
-      - 1 回目: 810 通過・1 失敗。state-collab-board の 1 件が `net::ERR_NO_BUFFER_SPACE`（機械のソケットが足りない）をコンソールに見た。この spec を 10 周（70 件）しても出ない。原因は確かめていない。
+      - 1 回目: 810 通過・1 失敗。state-collab-board の 1 件が `net::ERR_NO_BUFFER_SPACE`（機械のソケットが足りない）をコンソールに見た。この spec を 10 周（70 件）しても出ない。原因は確かめていない（→ 下の 2026-12-19 の項。手元の Windows がソケットの操作を断ったもので、アプリではない）。
       - 2 回目: 809 通過・1 失敗・1 未実行。`PORT=4199` で走らせたため。router-i18n の spec は、自分のサーバーを 4199 + ワーカーの番号で立てるので、ワーカー 0 に当たるとぶつかる。3 回目は既定の 4173 で走らせた。
     - 新しい spec は 12 回続けて通過し、コミット済みの 5.0.0-rc.1 の dist では落ちる。fixture は Chromium 149・Firefox 151・WebKit 26.5 で同じ結果。
     - 本物の React 19.3.1 と Vue 3.5.47 のページで警告が出る。islands の手引きのコード（日英、React は Strict Mode）では出ない。
@@ -737,7 +737,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
       - 3 回目: 失敗したときにコンソール・通信・router と state の値を書き出す試験を 40 件足して走らせた（立てたばかりのサーバーで `/` を開いて一覧を待つ。コミットはしていない）。836 件すべて通過で、何も捕まらなかった。
   - `verify.mjs` は、この変更ではパッケージを選ばない。ゲートの入力は `e2e/playwright.config.ts`（上の決定のとおり。retries と flaky の扱いは変えていない）。
   - 覆っていないもの: アプリのサーバーを自分で立てる 25 の spec の固定ポートは、どの作業ツリーでも同じまま。同じ spec を 2 つの実行で同時に走らせると、後のほうが `demo server exited with 1` で落ちる（先の実行は通る）。
-  - 残り: 上の router-spa の 1 件。全体を 3 回走らせて 1 度だけで、再現できていない。
+  - 残り: 上の router-spa の 1 件。全体を 3 回走らせて 1 度だけで、再現できていない（→ 下の 2026-12-19 の項で、形を確かめた）。
 - 2026-12-13: **main を取り込んだ（PR #887）。** 前の取り込み（#861）の後に main へ入ったのは 13 件。6 件は、先に別の PR で入れてあった: #864（#865）・#868（#874）・#880（#881）・#882（#883）・#877 と #884（どちらも #885。上の項で「まだ開いている」と書いた #884 は、#885 に入れた内容のまま main に入った）。残りの 7 件を main のマージで入れた: #853（server: Cloudflare Workers で描く、#852）、#862 と #871（`packages/mcp`: ページを画面なしで動かして、MCP のクライアントに state を読み書きさせる）、#863（state のテスト 2 件が、雛形の行を足さずに置き換える）、#866（e2e の spec が自分のサーバーの stderr を読む）、#869（到着順の試験が、すべての `<wcs-state>` の落ち着きを待つ）、#873（e2e が `@wc-bindable/core` を CDN でなく手元から配る）。
   - 衝突は 12 のファイル。10 は、同じ内容を 5.0 の言葉で書いてあるこちらを残した（CHANGELOG・`CLAUDE.md`・islands と誤りの目録の文書（日英）・state の README（日英）・`diagnostics.ts`・`mistake-catalogue.json`）。このうち CHANGELOG と `CLAUDE.md` には、main の Workers と mcp の記述を足した。server の README（日英）は main を取った。state の `src` は、取り込む前と同じ。
   - main の server の README が「4.35（未リリース）」と書く Workers の 6 か所（日英 3 ずつ）は、#861 と同じく「5.0（未リリース）」にした。**4.35.0 を 5.0.0 より前に main から出すなら、#861 の項の 14 か所とコメント 2 つに加えて、この 6 か所も「4.35 から」になる。**
@@ -776,6 +776,11 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - このブランチで確かめたこと（Windows、Node 22）: state をソースから組んだ上で、vscode-wcs 1,970・lint のスモーク 45・typescript 147（7.1.2 に対する端から端までのテストを含む）、すべて通過。`verify.mjs --heavy` の state と typescript（lint・build・ゲート・typecheck・カバレッジ）も通過。一致の確かめ（ゲートにした段）は 20 件と 20 件で OK、ページ検査は 0 error。
   - 確かめていないこと: testing の段（この変更は server と testing に触れない）。e2e（例のページは変えていない）。
   - 残る罠: コミット済みの `packages/typescript/dist` には `content-mapper.cjs` が無い（dist はリリースで組み直す）。build を挟まない `verify.mjs` の quick tier では、typescript の `contentMapper.e2e.test.ts` が「先に `npm run build` を」と言って落ちる。CI・heavy tier・リリースは build の後に試験するので通る。次の 5.0 の rc で dist が組み直されると消える。
+- 2026-12-19: **e2e の試験が落ちたとき、そのページの落ちたリクエストが失敗の下に出る。** main の #903 と同じ変更。違うのは数だけで、`collectErrors()` を使う spec はこのブランチでは 77（main は 76）。上の #885 の項の「残り」の router-spa の 1 件を調べた結果で、経緯は `docs/verification-practices-study.md` §4.3。
+  - 分かったこと: router-spa の失敗のスクリーンショットは、router のスクリプトの取得を中断したページとバイト単位で同じだった。落ちたリクエストを記録した全体実行 18 回で、`net::ERR_NO_BUFFER_SPACE`（Windows がソケットの操作を断る）が 3 回出た。毎回別の試験・別のリクエストで、1 回は state の `auto.min.js` が届かず、同じ形で 10 秒待った。製品ではなく、ポートの枯渇でもない。どの層が断るのかは確かめていない。router-spa の失敗そのものは捕まえ直せておらず、形からの推定である。上の #878 の項の state-collab-board の 1 件も、同じエラーだった。
+  - 変更: `collectErrors()`（`e2e/tests/helpers.ts`）が、ページの落ちたリクエスト（`requestfailed`）を `request failed` という添付にする。list レポーターが失敗の下に出し、通った試験には何も出さない。1 ページにつき初めの 10 件まで。合否は変えない。`e2e/README.md` に読み方、検討文書の §4.3（日英）に経緯を書いた。
+  - このブランチで確かめたこと: e2e の全体を、全プロジェクトで 1 回走らせた（`PORT=4183`。state・router・server・testing をこの木から作った）。903 件すべて通過。添付の出方は main の #903 で確かめた（使い捨ての spec で、落ちた試験の下にリクエストが出て、通った試験には出ない）。
+  - `verify.mjs` は、この変更ではパッケージを選ばない。ゲートの入力には触れない。
 - 2026-12-19: **変換中にページから外れた欄にフォーカスが戻ると、その後の書き込みが欄に届く（#892）。** main の #905 と同じ変更。forms の後付けは、変換中の欄への書き込みを預かる。外れた欄には `compositionend` が来ないので、次の書き込みのときに欄がフォーカスを失っていれば変換の終わりとしていた。その前にページが欄を戻して `focus()` を呼ぶと（`moveBefore()` の無いブラウザーで docs/forms.md が勧めるとおり）、以後の書き込みを預かり続け、state だけが変わり、次の 1 文字で欄の古い文字が state に戻った（データの損失）。変換中の欄に `focusin` が来たら、変換の終わりとする。変換中の欄はもうフォーカスを持っているので、もう一度来るのは一度失ったときだけである。
   - サイズ（このブランチのビルド）: `core.min.js` は 20,396 B のまま。`features/forms` は 1,654 → 1,672 B（上限 1,703 B）、`index.esm.js` は 64,534 → 64,554 B、`auto.min.js` は 61,183 → 61,200 B。
   - このブランチで確かめたこと: issue の再現 2 つを forms の試験にした（変更の前は 2 つとも落ちる）。`verify.mjs --heavy`（state・wcstack・devtools・router）: 全ステップ通過。e2e の全体を全プロジェクトで 1 回（`PORT=4183`。state・router・server・testing をこの木から作った）: 903 件すべて通過。衝突は CHANGELOG の Fixed の 1 か所だけ。
