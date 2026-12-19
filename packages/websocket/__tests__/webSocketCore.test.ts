@@ -58,6 +58,8 @@ describe("WebSocketCore", () => {
     originalWebSocket = globalThis.WebSocket;
     (globalThis as any).WebSocket = MockWebSocket;
     MockWebSocket.resetInstances();
+    // 再接続の待ちは既定で ±50% 揺らぐ（#856）。Math.random が 0.5 なら 1 倍: ここの試験は、待ちをちょうど reconnectInterval で数える
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
 
   afterEach(() => {
@@ -418,6 +420,56 @@ describe("WebSocketCore", () => {
       MockWebSocket.instances[0].simulateMessage("hello");
 
       expect(messages).toEqual(["hello"]);
+    });
+  });
+
+  describe("再接続の待ちの揺らぎ（reconnectJitter、5.0 — #856）", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** 開いた接続が異常クローズしてから、次のソケットができるまでの ms（`random` は Math.random の値） */
+    function waited(random: number, options: Parameters<WebSocketCore["connect"]>[1]): number {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      const core = new WebSocketCore();
+      core.connect("ws://localhost:8080", { autoReconnect: true, reconnectInterval: 1000, ...options });
+      MockWebSocket.instances[0].simulateOpen();
+      MockWebSocket.instances[0].simulateClose(1006, "abnormal");
+      let ms = 0;
+      while (MockWebSocket.instances.length < 2 && ms < 5000) { vi.advanceTimersByTime(1); ms++; }
+      core.close();
+      return ms;
+    }
+
+    it("既定は reconnectInterval の ±50%: 同時に切れた接続が同じ瞬間につなぎ直さない", () => {
+      expect(waited(0, {})).toBe(500);
+      MockWebSocket.resetInstances();
+      expect(waited(0.75, {})).toBe(1250);
+    });
+
+    it("reconnectJitter: 0 はちょうど reconnectInterval（4.x と同じ）", () => {
+      expect(waited(0, { reconnectJitter: 0 })).toBe(1000);
+    });
+
+    it("1 より大きい値は 1、負の値と NaN は既定の 0.5", () => {
+      expect(waited(0.75, { reconnectJitter: 2 })).toBe(1500);
+      MockWebSocket.resetInstances();
+      expect(waited(0, { reconnectJitter: -1 })).toBe(500);
+      MockWebSocket.resetInstances();
+      expect(waited(0, { reconnectJitter: Number.NaN })).toBe(500);
+    });
+
+    it("stale-after で手放した後の開き直しも揺らぐ", () => {
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      const core = new WebSocketCore();
+      core.connect("ws://example/chat", { staleAfter: 1000, autoReconnect: true, reconnectInterval: 200 });
+      MockWebSocket.instances[0].simulateOpen();
+      vi.advanceTimersByTime(1000);
+      expect(MockWebSocket.instances).toHaveLength(1);
+      vi.advanceTimersByTime(99);
+      expect(MockWebSocket.instances).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(MockWebSocket.instances).toHaveLength(2);
+      core.close();
     });
   });
 

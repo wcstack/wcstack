@@ -176,7 +176,7 @@ npm install @wcstack/websocket
 
 接続が異常切断された場合（クローズコード 1000 以外）、`<wcs-ws>` は自動的に再接続します:
 
-- `reconnect-interval` ミリ秒待機（デフォルト: 3000）
+- `reconnect-interval` ミリ秒待機（デフォルト: 3000）。待ちは `reconnect-jitter` で無作為に揺れる: 5.0（未リリース）から既定で ±50% —— デプロイや proxy の切り替えで同時に切れた接続が、同じ瞬間につなぎ直さない。`reconnect-jitter="0"` は 4.x と同じくちょうど待つ
 - 最大 `max-reconnects` 回リトライ（デフォルト: Infinity）
 - 再接続成功時にリトライカウントをリセット
 
@@ -389,6 +389,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `manual` | `boolean` | `false` | 自動接続を無効化 |
 | `auto-reconnect` | `boolean` | `false` | 自動再接続を有効化 |
 | `reconnect-interval` | `number` | `3000` | 再接続間隔（ミリ秒） |
+| `reconnect-jitter` | `number` | `0.5` | 再接続間隔を無作為に揺らす割合。`0`（ちょうど）から `1`。5.0（未リリース）から。4.x はちょうど待った |
 | `max-reconnects` | `number` | `Infinity` | 最大再接続回数 |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | 受信バイナリフレームを `message` でどう表現するか。`arraybuffer` 以外の値は `blob` に正規化される |
 | `stale-after` | `number` | `0` | この時間（ms）メッセージが届かない開いた接続を失われたとみなす（`0`: しない）。接続するときに読む。4.8 から |
@@ -467,6 +468,7 @@ static wcBindable = {
     { name: "protocols", attribute: "protocols" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "binaryType", attribute: "binary-type" },
     { name: "manual", attribute: "manual" },

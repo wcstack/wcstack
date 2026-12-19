@@ -42,6 +42,7 @@
 | router は basename を導かない | `[wcs/base-href-missing]` | [base-href](#base-href) |
 | router の basename の内側へ POST するフォームは、サーバーへ送られる | — | [post-form](#post-form) |
 | `<wcs-storage>` のキーは `storage-key` だけ | `<wcs-storage>` に `key` を渡した | [storage-key](#storage-key) |
+| `<wcs-ws>` と `<wcs-sse>` は、再接続の前の待ちを ±50% 揺らす | — | [reconnect-jitter](#reconnect-jitter) |
 | 要素の入力を、`trigger:` と `radio:` より先に当てる。コマンドは、その前に書いた入力を持って呼ばれる | —（lint） | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` は引数なしで出す | —（lint） | [command-event-argument](#command-event-argument) |
 | 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
@@ -206,6 +207,15 @@
 - **影響を受けるページ**: ストレージに `key` で名前を付けているすべてのページ —— 保存したものは、同じキーの下に残っている: 同じ値で `storage-key` を書く。両方に違う値を書いたページ: 4.x は `key` を、5.0 は `storage-key` を使う。
 - **知らせ**: `key` を渡された `<wcs-storage>` が 1 回警告する（`[wcs/v5-migration]`）。lint も報告する（`wcs/v5-migration`）。
 - **どちらでも動く形**: `storage-key="cart"`。束縛では `storageKey: <パス>`。スプレッドの下のスロットは `storageKey`。
+
+<a id="reconnect-jitter"></a>
+## 再接続の待ちは ±50% 揺れる
+
+- **4.x**: `<wcs-ws auto-reconnect>` と `<wcs-sse auto-reconnect>` は、試すたびに、ちょうど `reconnect-interval` だけ待つ。同時に切れた接続 —— デプロイ、proxy の切り替え、再起動 —— は、毎回同じ瞬間に試し直す: 10 タブで測ったデプロイでは、すべてのハンドシェイクが 0.01 秒の幅に集まった（#856）。
+- **5.0**: 待ちは `reconnect-interval` × (1 ± `reconnect-jitter`) の中で無作為に揺れる。既定は `0.5` で、最初の 1 回にも掛かる: 既定の 3000 ms なら 1.5 秒から 4.5 秒。測ると、10 本のハンドシェイクは 0.95 秒の幅に散り、最後のタブが戻る時刻は変わらなかった（1.67 秒と 1.71 秒）。`stale-after` の開き直しも同じに待つ。
+- **影響を受けるページ**: 待ちをミリ秒で数える試験と、次の試行までの残りを表示するページ。
+- **知らせ**: —（時間の話）。
+- **どちらでも動く形**: `reconnect-jitter="0"` は 4.x と同じく、ちょうど `reconnect-interval` 待つ。4.x はこの属性を無視する。試験では `Math.random` を固定する（`0.5` でちょうどの間隔）。
 
 <a id="inputs-before-commands"></a>
 ## 入力が先、命令が後

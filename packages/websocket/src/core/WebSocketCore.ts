@@ -14,6 +14,10 @@ export interface WebSocketConnectOptions {
   protocols?: string | string[];
   autoReconnect?: boolean;
   reconnectInterval?: number;
+  // The wait before a reconnect varies at random within reconnectInterval × (1 ± reconnectJitter), from 0 to 1
+  // (default 0.5, since 5.0): connections that dropped together — a deploy, a proxy switching over — do not all
+  // come back in the same instant (#856). 0 waits exactly reconnectInterval, as up to 4.x.
+  reconnectJitter?: number;
   maxReconnects?: number;
   // How incoming binary frames are surfaced on `message`. "blob" (the platform
   // default) or "arraybuffer" for direct byte processing. Applied to every
@@ -65,6 +69,7 @@ export class WebSocketCore extends EventTarget {
   // 自動再接続
   private _autoReconnect: boolean = false;
   private _reconnectInterval: number = 3000;
+  private _reconnectJitter: number = 0.5;
   private _maxReconnects: number = Infinity;
   private _reconnectCount: number = 0;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -275,6 +280,8 @@ export class WebSocketCore extends EventTarget {
     this._protocols = options.protocols;
     this._autoReconnect = options.autoReconnect ?? false;
     this._reconnectInterval = options.reconnectInterval ?? 3000;
+    const jitter = options.reconnectJitter;
+    this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
     this._maxReconnects = options.maxReconnects ?? Infinity;
     this._binaryType = options.binaryType ?? "blob";
     this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
@@ -448,7 +455,7 @@ export class WebSocketCore extends EventTarget {
       if (gen !== this._gen) return;
       this._reconnectCount++;
       this._doConnect();
-    }, this._reconnectInterval);
+    }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
   }
 
   // stale-after の見張り。開いている間、最後の open / メッセージから staleAfter ms 何も届かなければ、

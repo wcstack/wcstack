@@ -54,6 +54,7 @@ export class SseCore extends EventTarget {
   // 一過性の切断（CONNECTING）には手を出さない。回数は開き直しの試行ごとに数え、open で 0 に戻る。
   private _autoReconnect: boolean = false;
   private _reconnectInterval: number = 3000;
+  private _reconnectJitter: number = 0.5;
   private _maxReconnects: number = Infinity;
   private _reconnectCount: number = 0;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -259,6 +260,8 @@ export class SseCore extends EventTarget {
     this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
     this._autoReconnect = options.autoReconnect ?? false;
     this._reconnectInterval = options.reconnectInterval ?? 3000;
+    const jitter = options.reconnectJitter;
+    this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
     this._maxReconnects = options.maxReconnects ?? Infinity;
     this._reconnectUrl = options.reconnectUrl ?? null;
     this._reconnectCount = 0;
@@ -445,7 +448,7 @@ export class SseCore extends EventTarget {
       this._reconnectCount++;
       this._url = url;
       this._doConnect();
-    }, this._reconnectInterval);
+    }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
   }
 
   private _clearReconnectTimer(): void {
