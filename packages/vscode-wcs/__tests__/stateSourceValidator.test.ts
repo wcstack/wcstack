@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateStateSources } from '../src/service/stateSourceValidator.js';
+import { validateStateObjects, validateStateSources } from '../src/service/stateSourceValidator.js';
 import { validateDocument } from '../src/core/validateDocument.js';
 import { WcsDiagnosticCode } from '../src/core/diagnostics.js';
 
@@ -48,5 +48,56 @@ describe('読めない <wcs-state src>（wcs/state-src-unread — lint の限界
     // the same page with a src the reader reads reports the typo instead
     const readable = validateDocument(page('src="app/state.js"', '<p data-wcs="textContent: roomNmae"></p>'), { fileReader: reader, locale: 'en' });
     expect(readable.map((d) => d.code)).toEqual([WcsDiagnosticCode.BindingPathMissing]);
+  });
+});
+
+describe('オブジェクトでない状態（wcs/state-not-object — 5.0 は #56 で初期化に失敗する、#867）', () => {
+  const objects = (html: string, extra: Record<string, string> = {}) =>
+    validateStateObjects(html, 'wcs-state', 'en', (path) => extra[path] ?? files[path]);
+
+  it('json= の null・配列・数値・文字列を json= の上で error で言い、何であるかを名指すこと', () => {
+    for (const [json, kind] of [['null', 'null'], ['[{"name":"a"}]', 'an array'], ['3', 'a number'], ['"x"', 'a string']]) {
+      const html = page(`json='${json}'`);
+      const diags = objects(html);
+      expect(diags.map((d) => [d.code, d.severity]), json).toEqual([[WcsDiagnosticCode.StateNotObject, 'error']]);
+      expect(html.slice(diags[0].start, diags[0].end)).toBe(`json='${json}'`);
+      expect(diags[0].message).toContain(`must be an object, not ${kind}`);
+    }
+  });
+
+  it('state= が指す JSON の script（ログインしていない利用者の null）を、その <wcs-state> の開始タグの上で言うこと', () => {
+    const html = '<script type="application/json" id="init">null</script><wcs-state mount="user" state="init"></wcs-state>';
+    const diags = objects(html);
+    expect(diags.map((d) => d.code)).toEqual([WcsDiagnosticCode.StateNotObject]);
+    expect(html.slice(diags[0].start, diags[0].end)).toBe('<wcs-state mount="user" state="init">');
+    expect(diags[0].message).toContain('<script id="init">');
+  });
+
+  it('.json の src を読めれば、その中身も見ること（ja の文面）', () => {
+    const html = page('src="list.json"');
+    const diags = validateStateObjects(html, 'wcs-state', 'ja', (path) => (path === 'list.json' ? '[1, 2]' : undefined));
+    expect(diags.map((d) => d.code)).toEqual([WcsDiagnosticCode.StateNotObject]);
+    expect(html.slice(diags[0].start, diags[0].end)).toBe('src="list.json"');
+    expect(diags[0].message).toContain('配列');
+  });
+
+  it('オブジェクト・空の script・JSON でない文字列・モジュール・bind-component・読めない src は言わないこと', () => {
+    expect(objects(page(`json='{"name":""}'`))).toEqual([]);
+    expect(objects('<script type="application/json" id="e">  </script><wcs-state state="e"></wcs-state>')).toEqual([]);
+    expect(objects(page(`json='{bad'`))).toEqual([]);
+    expect(objects(page('src="app/state.js"'))).toEqual([]);
+    expect(objects(page('src="data.json"'))).toEqual([]);
+    expect(objects(page('src="missing.json"'))).toEqual([]);
+    expect(objects(page(`bind-component="state" json='null'`))).toEqual([]);
+    expect(objects('<wcs-state><script type="module">export default [];</script></wcs-state>')).toEqual([]);
+  });
+
+  it('実行時と同じ順に、読まれる 1 つだけを見ること（state= があれば json= は読まれない）', () => {
+    expect(objects('<script type="application/json" id="o">{"a":1}</script><wcs-state state="o" json=\'null\'></wcs-state>')).toEqual([]);
+  });
+
+  it('validateDocument からも出ること', () => {
+    const diags = validateDocument(page(`json='null'`, '<p data-wcs="textContent: name"></p>'), { locale: 'en' });
+    expect(diags.filter((d) => d.code === WcsDiagnosticCode.StateNotObject)).toHaveLength(1);
   });
 });

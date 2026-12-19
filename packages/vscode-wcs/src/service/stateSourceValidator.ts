@@ -28,9 +28,16 @@
  *   only where both sides are known: the root state's script read in full (inline or `src=`; no spread, no computed
  *   key, no `$stream` / `$scan`, which make keys), the schema's top-level `properties`, and not a property that is a
  *   volume's mount root (`mount="cart"` grafts `cart`).
+ *
+ * - StateNotObject (`wcs/state-not-object`, error; since 5.0): a state that is not an object — `null` (a server's
+ *   "nobody signed in"), a list, a number, a string — in the source the runtime reads, in its order: the JSON script
+ *   `state=` names, a `.json` `src` (with a file reader), `json=`. 5.0 fails the element's initialization (`#56`);
+ *   up to 4.x `null` failed with a TypeError naming `$stream` or `$features`, and an array loaded as an object (#867).
+ *   Left out: a `bind-component` element (its sources are refused), a module (`export default` is not evaluated), an
+ *   empty script (the runtime reads it as `{}`) and text that is not JSON (the runtime's SyntaxError says where).
  */
 
-import { createTemplateTester, findIgnoredRanges, parseWcsStateElements } from '../language/htmlParse.js';
+import { createTemplateTester, findIgnoredRanges, findScriptJsonById, parseWcsStateElements } from '../language/htmlParse.js';
 import { getMessages } from '../core/messages.js';
 import { WcsDiagnosticCode, type WcsDiagnostic } from '../core/diagnostics.js';
 import type { JsonSchemaNode } from '../core/sidecar/types.js';
@@ -61,6 +68,50 @@ export function validateStateSources(
       severity: 'info',
       wholeState: true,
     });
+  }
+  return out;
+}
+
+/** What a JSON text holds when it is not an object (`null`, `an array`, `a number` …); undefined for an object or no JSON. */
+function notObject(text: string): string | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'an array';
+  return typeof value === 'object' ? undefined : `a ${typeof value}`;
+}
+
+export function validateStateObjects(
+  html: string,
+  stateTagName: string = 'wcs-state',
+  locale?: string,
+  fileReader?: FileReader,
+): WcsDiagnostic[] {
+  const out: WcsDiagnostic[] = [];
+  const report = (where: string, kind: string, start: number, end: number): void => {
+    out.push({ code: WcsDiagnosticCode.StateNotObject, start, end, message: getMessages(locale).stateNotObject(where, kind), severity: 'error' });
+  };
+  for (const element of parseWcsStateElements(html, stateTagName)) {
+    if (element.bindComponent) continue;
+    // the runtime's order (element.ts, loadState): state=, then src, then json=
+    if (element.stateAttr !== undefined) {
+      const text = findScriptJsonById(html, element.stateAttr);
+      const kind = text === null || text.trim() === '' ? undefined : notObject(text);
+      if (kind !== undefined) report(`<script id="${element.stateAttr}">`, kind, element.tagStart, element.tagEnd);
+      continue;
+    }
+    if (element.srcAttr !== undefined) {
+      const text = element.srcAttr.endsWith('.json') ? fileReader?.(element.srcAttr) : undefined;
+      const kind = text ? notObject(text) : undefined;
+      if (kind !== undefined && element.srcSpan !== undefined) report(`src="${element.srcAttr}"`, kind, element.srcSpan.start, element.srcSpan.end);
+      continue;
+    }
+    const kind = element.jsonAttr === undefined ? undefined : notObject(element.jsonAttr);
+    if (kind !== undefined && element.jsonSpan !== undefined) report('json=', kind, element.jsonSpan.start, element.jsonSpan.end);
   }
   return out;
 }

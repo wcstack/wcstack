@@ -75,6 +75,7 @@ export const enum M {
   FilterCurrencyInvalid = 53,
   FilterTimeZoneInvalid = 54,
   HandleBound = 55,
+  StateNotObject = 56,
   // [wcs/binding-syntax]
   BindTextNoColon = 101,
   StructuralTakesNoModifiers = 102,
