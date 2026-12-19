@@ -29,10 +29,14 @@ export default defineConfig({
     {
       name: "chromium-media",
       testMatch: /state-field-report\.spec\.ts/,
-      // one worker for the file: a fake camera encoding in many browsers at once starves the encoder
-      // (a short take comes out as a header-only WebM)
+      // One worker for the file: a fake camera encoding in many browsers at once is slow. And the software video
+      // encoder: where Chromium encodes VP8 in hardware (a Windows machine with an Intel GPU, since a 2026-12 update),
+      // the encoder gives its first frame about 1.8 s after a recording starts, and a shorter take comes out as a
+      // header-only WebM (110 B) however it is stopped — the field report's 1.2 s and 1.5 s takes failed every time
+      // (docs/verification-practices-study.md §4.4). CI's Linux has no hardware encoder: it ran this way already.
+      // (This note once put header-only takes down to the encoder starving in parallel; it may have been this.)
       fullyParallel: false,
-      use: { ...devices["Desktop Chrome"], channel: "chromium", launchOptions: { args: ["--use-fake-device-for-media-stream"] } },
+      use: { ...devices["Desktop Chrome"], channel: "chromium", launchOptions: { args: ["--use-fake-device-for-media-stream", "--disable-accelerated-video-encode"] } },
     },
     // The production form differs between browsers where the CSP / SRI guides once said "Chromium only": import map
     // integrity and Trusted Types. prod-booking's checks tagged @browsers run in Firefox too (examples/prod-booking).
