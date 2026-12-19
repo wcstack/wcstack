@@ -62,6 +62,7 @@ const RENDERED: [M, unknown[], string][] = [
   [M.InitUnsupported, ["radio", "element"], 'Binding type "radio" does not support init=element.'],
   [M.MemberUndeclared, ["title", "x-el"], '[wcs/tag-member-unknown] "title" is not a wcBindable member of <x-el>.'],
   [M.HandleBound, ["stream", "x-cam"], '[wcs/handle-bound-as-value] "stream" of <x-cam> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).'],
+  [M.StateNotObject, [null], 'the state must be an object, got null: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]}).'],
   [M.InitIncompatible, ["auto", "status"], 'init=auto is incompatible with wcBindable member "status".'],
   [M.RenderChain, [], `render chain depth limit exceeded (${MAX_RENDER_CHAIN} drains that rendering itself started); bindings for this batch were not applied.`],
   [M.InlineBlocked, [], 'The inline <script> of <wcs-state> was blocked by Content-Security-Policy. Inline state is evaluated through a blob: URL: give the page\'s nonce to the <script> that loads @wcstack/state, or allow blob: in script-src. Moving the state into an external file (src="./state.js") needs neither. See https://github.com/wcstack/wcstack/blob/main/docs/csp.md'],

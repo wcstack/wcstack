@@ -163,6 +163,14 @@
       "evidence": [{ "file": "packages/state/src/engine.ts", "text": "raise(M.FeaturesNotArray)" }]
     },
     {
+      "id": "state-not-object",
+      "lint": [{ "code": "wcs/state-not-object", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Gives `<wcs-state>` a state that is not an object: `null` for nobody signed in, a list (`[…]`), a number or a string — in `json=`, the JSON script `state=` names, a `.json` `src` or a module's `export default`.", "ja": "`<wcs-state>` にオブジェクトでない状態を渡す: ログインしていない利用者の `null`、一覧（`[…]`）、数値や文字列 — `json=`、`state=` が指す JSON の script、`.json` の `src`、モジュールの `export default` で。" },
+      "effect": { "en": "Since 5.0 the element fails to initialize with `#56`, which says what it got (a volume reports it and the page is bound). Up to 4.x `null` failed with a TypeError naming `$stream` or `$features`, and an array — a number or a string in a volume — loaded as an object it is not (#867).", "ja": "5.0 から、要素は何を受け取ったかを言う `#56` で初期化に失敗する（ボリュームは報告して、ページは束ねる）。4.x までは、`null` は `$stream` や `$features` を名指す TypeError で失敗し、配列（ボリュームでは数値と文字列も）はオブジェクトでないものがオブジェクトとして載った（#867）。" },
+      "evidence": [{ "file": "packages/state/src/element.ts", "text": "raise(M.StateNotObject" }]
+    },
+    {
       "id": "features-attribute-not-root",
       "lint": [{ "code": "wcs/features-invalid", "severity": "warning" }],
       "runtime": "silent", "harm": "broken",

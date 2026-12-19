@@ -92,6 +92,7 @@ The same message reads differently depending on whether the diagnostics feature 
 | 53 | — | `FilterCurrencyInvalid` | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` | `<code>` |
 | 54 | — | `FilterTimeZoneInvalid` | `filter <filter> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` | `<filter>` `<zone>` |
 | 55 | `wcs/handle-bound-as-value` (in the sentence) | `HandleBound` — since 5.0 (not released yet) | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` | `<name>` `<tag>` |
+| 56 | — | `StateNotObject` — since 5.0 (not released yet) | `the state must be an object, got <kind>: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]}).` — `<kind>` is `null`, `an array`, `number`, `string` … (#867; the lint: `wcs/state-not-object`) | the state |
 | 101 | `wcs/binding-syntax` | `BindTextNoColon` | `Invalid bindText: "<binding>". Missing ':' separator between propPart and statePart.` | `<binding>` |
 | 102 | `wcs/binding-syntax` | `StructuralTakesNoModifiers` | `"<binding>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` | `<binding>` `<keyword>` |
 | 103 | `wcs/binding-syntax` | `ElseTakesNoValue` | `"<binding>": "else" takes no value — write "else:".` | `<binding>` |

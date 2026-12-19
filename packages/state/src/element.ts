@@ -48,6 +48,15 @@ async function loadInnerScript(script: HTMLScriptElement): Promise<Record<string
 /** The module URLs a `<wcs-state src>` of this document imported. */
 const imported = new Set<string>();
 
+/**
+ * The state it loaded, which is an object (#867): `null` and, on a root, a number or a string failed further on with
+ * a TypeError that named no cause; an array, and a number or a string in a volume, loaded as an object they are not.
+ */
+const object = (state: unknown): Record<string, any> =>
+  state && typeof state == "object" && !Array.isArray(state)
+    ? (state as Record<string, any>)
+    : raise(M.StateNotObject, [state]);
+
 async function loadSrc(src: string): Promise<Record<string, any>> {
   const url = new URL(src, document.baseURI).href;
   if (/\.json(?:[?#]|$)/.test(url)) {
@@ -185,7 +194,7 @@ export class WcsState extends HTMLElementBase {
       if (!claimed.lenient && this.parentNode instanceof ShadowRoot) enroll(this);
       void (claimed.load ? claimed.load() : this.loadState()).then((state) => {
         this.loaded = true;
-        return claimed.start(state, () => this.built());
+        return claimed.start(object(state), () => this.built());
       }).then(() => {
         this.resolveInitialize();
         this.resolveConnected();
@@ -297,7 +306,7 @@ export class WcsState extends HTMLElementBase {
       if (this.hasAttribute("mount") || this.hasAttribute("bind-component") || host?.hasAttribute("data-wc-definition")) {
         requireFeature("scopes", "<wcs-state>");
       }
-      const state = await this.loadState();
+      const state = object(await this.loadState());
       const loading = loadFeatures(state);
       if (loading) await loading;
       // taken out of its root while it loaded (the page's content replaced, or moved to another root):

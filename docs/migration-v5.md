@@ -47,6 +47,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
 | A custom element in a row or a branch gets its inputs after it connects | — | [input-after-connect](#input-after-connect) |
 | `#sync=` is removed | — (lint) | [sync-removed](#sync-removed) |
+| A state that is not an object fails the element's initialization | `#56`, which says what it got | [state-object](#state-object) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 | The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
@@ -248,6 +249,15 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a page that writes `#sync=call` or `#sync=connect`. The binding is refused as an unknown modifier (`#33`; with the diagnostics add-on: `… 5.0 removed it: … Take it out.`), and the page fails to initialize.
 - **Told**: the 5.0 lint reports it (`wcs/template-syntax`, error). 4.34 does not tell it: the removal was decided after it.
 - **For both**: take it out. `#sync=call` was the default, so the page does the same on 4.x. Without `#sync=connect`, 4.x reads a row's element before it connects: there is no form for that row on both — an element that has its value before it connects (in its constructor), or dispatches it once it has it, is read the same on both without one.
+
+<a id="state-object"></a>
+## A state is an object
+
+- **4.x**: a state that is not an object failed or loaded wrong, depending on where it was. `null` — what a server sends for nobody signed in — failed with a TypeError that named `$stream` (a volume) or `$features` (a root), not the `null`. A number or a string failed on a root (`Invalid value used as weak map key`) and loaded without a word in a volume. An array loaded as an object, with the keys `0`, `1` … and `length`: `for: user` said it was not an array, and `user.name` was missing.
+- **5.0**: the element fails to initialize with `#56` — `the state must be an object, got null: …`, `got an array: …` — whatever the source: `json=`, the JSON script `state=` names, a `src` (`.json`, or a module's `export default`), an inline module's `export default`. A volume reports it and its `connectedCallbackPromise` resolves, so the root and the rest of the page are bound, as for any volume that fails; a root fails the page's initialization, as `null` did.
+- **Affected**: a page whose server sends `null` for a missing value, a list as the whole state (`[…]`), or a bare value.
+- **Told**: `#56` at run time; the 5.0 lint reports a JSON source it can read (`wcs/state-not-object`, error). 4.34 does not tell it: this was decided after it.
+- **For both**: send an object. Give the keys with empty values when there is nothing (`{"name": "", "roles": []}` rather than `null`), and wrap a list (`{"items": […]}`). It does the same on 4.x.
 
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later

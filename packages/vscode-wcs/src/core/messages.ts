@@ -180,6 +180,8 @@ export interface WcsMessageCatalog {
   stateSrcUnread(src: string): string;
   /** 束縛があるのに `<wcs-state>` の無いファイル（`stateTag` は state のタグ名）: パスを検査していない。 */
   stateAbsent(stateTag: string): string;
+  /** オブジェクトでない状態（`where` は json= / state= の script / src、`kind` は null・an array・a number・a string など）。 */
+  stateNotObject(where: string, kind: string): string;
   /** 双方向の束縛（`value:` / `checked:` / `radio:` / `checkbox:`）が setter の無い getter を指す。 */
   pathReadonlyTwoWay(path: string, property: string): string;
   /**
@@ -738,6 +740,8 @@ const ja: WcsMessageCatalog = {
     : `パス "${p}" は状態定義に存在しません。読みは undefined になり、そこから計算した値は黙って違います`,
   stateSrcUnread: (src) =>
     `"${src}" を読めないので、この state のパスもスクリプトの規則も検査していません。src はこのファイルからの相対パスで読みます（URL は読まず、/ から始まるパスは wcs-validate --root=<サイトのルート> のときだけその下で読みます）。サーバーと同じ並びに置いたファイルを、このファイルからの相対パスで指すか、--root を渡してください`,
+  stateNotObject: (where, kind) =>
+    `${where} の状態はオブジェクトでなければなりませんが、${({ null: 'null', 'an array': '配列', 'a number': '数値', 'a string': '文字列', 'a boolean': '真偽値' } as Record<string, string>)[kind] ?? kind} です。@wcstack/state 5.0 はこの <wcs-state> の初期化に失敗します（#56）。値が無いときも項目をそろえ（null ではなく {"name": ""}）、一覧は包みます（{"items": […]}）`,
   stateAbsent: (tag) =>
     `このファイルには束縛がありますが <${tag}> が無いので、束縛のパスは検査していません（ページが取り込む断片や、state をスクリプトで作るページ）。state のあるページを検査するか、このファイルの隣（か上）の wcstack.manifest.json の stateSchema にパスを宣言すると検査されます`,
   pathDynamicUnknownValue: (path, n, name, from) =>
@@ -1219,6 +1223,8 @@ const en: WcsMessageCatalog = {
     : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
   stateSrcUnread: (src) =>
     `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
+  stateNotObject: (where, kind) =>
+    `The state ${where} gives must be an object, not ${kind}: @wcstack/state 5.0 fails to initialize this <wcs-state> (#56). Give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]})`,
   stateAbsent: (tag) =>
     `This file has bindings but no <${tag}>, so the paths they bind are not checked (a fragment a page includes, or a page whose state is made by script). Check the page that holds the state, or declare the paths in the stateSchema of a wcstack.manifest.json next to (or above) this file to have them checked`,
   pathDynamicUnknownValue: (path, n, name, from) =>

@@ -114,6 +114,7 @@ export const SENTENCES: Record<M, Sentence> = {
   // (no code of its own hundred: the code lint reports for the same binding is written here; the core passes the tag)
   [M.MemberUndeclared]: (name, tag) => `[wcs/tag-member-unknown] "${name}" is not a wcBindable member of <${tag}>.`,
   [M.HandleBound]: (name, tag) => `[wcs/handle-bound-as-value] "${name}" of <${tag}> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).`,
+  [M.StateNotObject]: (value) => `the state must be an object, got ${Array.isArray(value) ? "an array" : value === null ? "null" : typeof value}: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]}).`,
   [M.InitIncompatible]: (init, name) => `init=${init} is incompatible with wcBindable member "${name}".`,
   [M.OptionInvalid]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}${Object.hasOwn(REMOVED_BEHAVIOR, key) ? ` 5.0 removed it: ${REMOVED_BEHAVIOR[key]}. Take it out.` : ""}`,
   [M.BehaviorChanged]: () => "a re-set state may not change $behavior: create the element again.",

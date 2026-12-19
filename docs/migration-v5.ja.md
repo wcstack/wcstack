@@ -47,6 +47,7 @@
 | 投げたコマンドは、`emit()` の結果に reject した promise を残す | — | [command-completion](#command-completion) |
 | 行・枝の中のカスタム要素は、接続された後に入力を受け取る | — | [input-after-connect](#input-after-connect) |
 | `#sync=` を外す | —（lint） | [sync-removed](#sync-removed) |
+| オブジェクトでない状態は、要素の初期化を失敗させる | 何を受け取ったかを言う `#56` | [state-object](#state-object) |
 | Node で走るパッケージは Node 22 以降を宣言する | npm（インストール時） | [node-22](#node-22) |
 | 後付け `v5-migration` を外す | —（lint） | [v5-migration-removed](#v5-migration-removed) |
 
@@ -248,6 +249,15 @@
 - **影響を受けるページ**: `#sync=call` か `#sync=connect` を書いたページ。その束縛は知らない修飾子として拒まれ（`#33`。diagnostics の後付けがあると `… 5.0 removed it: … Take it out.`）、ページの初期化が失敗する。
 - **知らせ**: 5.0 の lint が報告する（`wcs/template-syntax`、error）。4.34 は知らせない —— 外すと決めたのは 4.34 の後。
 - **どちらでも動く形**: 外す。`#sync=call` は既定だったので、4.x でも同じに動く。`#sync=connect` を外すと、4.x は行の要素を接続の前に読む: その行に両方で動く形は無い —— 接続の前から値を持つ要素（constructor で持つ）か、値を得たときにそれを dispatch する要素は、どちらの版でも何も書かずに同じに読まれる。
+
+<a id="state-object"></a>
+## 状態はオブジェクト
+
+- **4.x**: オブジェクトでない状態は、置き場所しだいで失敗するか、違う形で載った。`null` —— ログインしていない利用者にサーバーが出すもの —— は、`null` ではなく `$stream`（ボリューム）や `$features`（ルート）を名指す TypeError で失敗した。数値と文字列は、ルートでは失敗し（`Invalid value used as weak map key`）、ボリュームでは何も言わずに載った。配列は、`0`・`1` … と `length` をキーに持つオブジェクトとして載った: `for: user` は配列でないと言い、`user.name` は無かった。
+- **5.0**: 要素は `#56` で初期化に失敗する —— `the state must be an object, got null: …`、`got an array: …`。渡し方によらない: `json=`、`state=` が指す JSON の script、`src`（`.json`、またはモジュールの `export default`）、中に書いたモジュールの `export default`。ボリュームは報告して `connectedCallbackPromise` を resolve するので、ルートとページの残りは束ねられる（失敗するほかのボリュームと同じ）。ルートは、`null` のときと同じく、ページの初期化を失敗させる。
+- **影響を受けるページ**: 無い値をサーバーが `null` で出すページ、状態の全体を一覧（`[…]`）で渡すページ、値をそのまま渡すページ。
+- **知らせ**: 実行時の `#56`。5.0 の lint は、読める JSON の渡し方を報告する（`wcs/state-not-object`、error）。4.34 は知らせない —— 決めたのは 4.34 の後。
+- **どちらでも動く形**: オブジェクトを渡す。値が無いときも項目をそろえ（`null` ではなく `{"name": "", "roles": []}`）、一覧は包む（`{"items": […]}`）。4.x でも同じに動く。
 
 <a id="node-22"></a>
 ## Node で走るパッケージは Node 22 以降を宣言する
