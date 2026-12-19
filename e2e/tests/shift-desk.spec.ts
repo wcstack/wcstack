@@ -35,7 +35,7 @@ test.beforeAll(async () => {
   }
   server = spawn(process.execPath, ["examples/shift-desk/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT), TZ },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", WCS_LOCAL: "1", PORT: String(PORT), TZ },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
