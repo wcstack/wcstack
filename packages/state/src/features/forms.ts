@@ -107,6 +107,16 @@ function composedEnd(): void {
   });
 }
 
+/**
+ * The field being composed gets the focus again: it lost it, and its composition with it. A field taken out of
+ * the page mid-composition sends no end, and a page that puts it back calls focus() (a row moved without
+ * moveBefore()): before the next binding is applied, the check there finds it focused and would hold every write
+ * from then on (#892). Firefox and WebKit send no `focusout` as it leaves; all three send this.
+ */
+function refocused(e: Event): void {
+  if (e.composedPath()[0] === composing) release();
+}
+
 // ---------------------------------------------------------------- what state knows of a control
 
 let watching = false;
@@ -347,6 +357,7 @@ function listen(root: Node): void {
   composers.add(doc);
   doc.addEventListener("compositionstart", composed, true);
   doc.addEventListener("compositionend", composedEnd, true);
+  doc.addEventListener("focusin", refocused, true);
 }
 
 export const forms: Feature = {
