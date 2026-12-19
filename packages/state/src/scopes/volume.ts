@@ -251,7 +251,9 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
     // out of the page (the page's content replaced): that one yields, and never grafts. (One out of
     // the page that no other volume asks for still grafts when its root comes.)
     if (other !== undefined && other !== v && (other.engine === null ? other.el.isConnected : live(other.engine))) {
-      return `will not graft: another volume already holds "${path}".`;
+      // (one that left the page holds it still — a grafted volume keeps its path: a part of the page replaced with the
+      // root left in place, #870 — and the new data goes to the root's path instead)
+      return `will not graft: another volume already holds "${path}"${other.el.isConnected ? "." : ` (it left the page, but a grafted volume keeps its path): write the new data to "${path}" on the root instead.`}`;
     }
     if (other !== undefined && other !== v && other.engine === null) {
       const list = waiting.get(root);

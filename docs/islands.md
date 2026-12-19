@@ -8,8 +8,8 @@ Most wcstack documents assume the page is wcstack's: one HTML file, the state bi
 
 | On the page | What happens | What to do |
 |---|---|---|
-| The body is replaced (htmx's `hx-boost`, Turbo Drive) | The root `<wcs-state>` goes with the old body; the new body's root binds the new page. | Put one root in the body the navigator swaps. Not in a part it keeps (`hx-preserve`, `data-turbo-permanent`): the old root stays, and the new page's markup is never bound. |
-| A part of the page is replaced (`hx-get` into `#results`, a Turbo frame, an `@if` in a Livewire component) | The new markup is not bound: the state walked the page once. Since 4.20 the `diagnostics` add-on warns (`[wcs/inserted-unbound]`). | Hand each inserted element to the binder, and let go of what is thrown away ([Handing over inserted markup](#handing-over-inserted-markup)). |
+| The body is replaced (htmx's `hx-boost`, Turbo Drive) | The root `<wcs-state>` goes with the old body; the new body's root binds the new page. | Put one root in the body the navigator swaps. Not in a part it keeps (`hx-preserve`, `data-turbo-permanent`): the old root stays, and the new page's markup is never bound. Nor the root's bindings: in a kept part they stay wired to the old page's state, and what is typed there never reaches the new one (#894). An island that should outlive the page keeps its own root `<wcs-state>` in the kept element's shadow root. |
+| A part of the page is replaced (`hx-get` into `#results`, a Turbo frame, an `@if` in a Livewire component) | The new markup is not bound: the state walked the page once. Since 4.20 the `diagnostics` add-on warns (`[wcs/inserted-unbound]`). | Hand each inserted element to the binder, and let go of what is thrown away ([Handing over inserted markup](#handing-over-inserted-markup)). A seed volume in the new markup is refused from the second time on: write its data to the root's path ([Passing the server's values](#passing-the-servers-values)). |
 | Back / Forward restores a cached copy (htmx's history, Turbo's snapshot cache, Livewire's `wire:navigate`) | The copy is the page as it was drawn: no `<template>` to render from, no comment binding to update. It looks right and never changes. Since 4.20 the `diagnostics` add-on warns (`[wcs/rendered-copy]`). | Turn that cache off where islands are: `hx-history="false"` on `<body>`; `<meta name="turbo-cache-control" content="no-cache">`. Back then loads the page from the server (a round trip; htmx restores no scroll position without its snapshot). On Livewire, load the page again ([On a Livewire page](#on-a-livewire-page)). |
 | The server updates an element a binding renders (`hx-swap-oob`) | The bound element is replaced by an unbound one: the binding goes on writing into the old element, which is gone. | One owner per element: the island renders it, or the server does. |
 | Livewire renders a component again | It rewrites the component's DOM to match the server's HTML: the text, rows and attributes the bindings drew there are gone, and the next write to the list fails (`reading 'insertBefore'`). | Put the component's islands in an element with `wire:ignore`, keep the root and the volumes outside the components, and pass values as events ([On a Livewire page](#on-a-livewire-page)). |
@@ -18,7 +18,7 @@ Most wcstack documents assume the page is wcstack's: one HTML file, the state bi
 | htmx decides on the event a binding answers | htmx acts during the event's dispatch; wcstack applies bindings a microtask later. An attribute a binding sets (`attr.data-invalid:`) still has its previous value when htmx reads it. | Decide in htmx's own events (`htmx:confirm`), or add a `delay:` to the trigger. |
 | The server's templates also use `{{ }}` | A CMS field the server leaves in the page would become a binding. | `$behavior: { enableMustache: false }` in the state, and write bindings as `data-wcs` and comment bindings (`<!--@@: x-->`). Since 4.20 the lint follows the declaration. |
 | Two `<wcs-state src="x.js">` in one document over time | Up to 4.19 they shared one object: the next page started with what the last one wrote. | Since 4.20 each gets its own evaluation of the module. |
-| A volume (`mount=`) on a swapped page | Up to 4.19 every other htmx swap refused the new page's volume (htmx inserts the new content before it removes the old). | Since 4.20 the volume is decided when it starts. |
+| A volume (`mount=`) on a swapped page | Up to 4.19 every other htmx swap refused the new page's volume (htmx inserts the new content before it removes the old). | Since 4.20 the volume is decided when it starts. That is for a page whose body is replaced: where only a part is, the root stays and so does the path the first volume took (the row above). |
 
 ## Where the root goes
 
@@ -44,6 +44,33 @@ The behaviour (methods, getters) stays in a static file, `site.js`, and only the
 - **Blade's `@json` takes one variable.** It splits what is between its parentheses at every comma, as a value, options and a depth. `@json(['name' => $name, 'roles' => $roles])` and `@json($user->only(['name', 'email']))` therefore lose the escaping of `<`, and look right until a value holds `<!--<script>` (a `</script>` does not show it: PHP writes `/` as `\/`). To build the value in the view, write `{!! Js::encode([...]) !!}`. `Js::from` and `@js` write a JavaScript expression, not JSON, and the volume fails to initialize.
 - **The seed, then the volume, then the root.** The volume reads the script when it starts. Where the tags are defined while the page still arrives (an `async` script and a streamed response), a seed written after the volume is not there yet — `no <script> with id "init"`, and the volume is not grafted — and a root written before the volume binds the page without it: its `$connectedCallback` reads `undefined`.
 - **The root does not declare the mount's key.** A root state that has a `user` of its own refuses the volume (`will not graft: the root state already has "user"`), and the page shows the root's values. Nothing fills in for the seed either: a key it leaves out is `undefined`, and an empty script is `{}`. Have the server write every key the page reads.
+- **One volume per path, for as long as the root lives.** A grafted volume keeps its path when its element leaves the page — there is no unmount. Where only a part of the page is replaced and the root stays (a Turbo frame, `hx-get` into a region), a fragment that brings the same seed volume again is refused (`will not graft: another volume already holds "detail"` — since 5.0 it adds that the holder left the page and to write the new data to `detail` on the root), and the bindings in the new markup draw the old data. Write the later data to the root's path instead, before the new markup is handed over (Turbo: `turbo:before-frame-render`'s `event.detail.newFrame`):
+
+  ```js
+  // the page's root: querySelector("wcs-state") may find a volume
+  const root = document.querySelector("wcs-state:not([mount]):not([bind-component])");
+
+  function rootHas(path) {
+    try {
+      let value;
+      root.createState("readonly", (state) => { value = state[path]; });
+      return value !== undefined;
+    } catch {
+      return false; // not declared yet (#301): the first volume grafts it
+    }
+  }
+
+  // the fragment's seed written where the first volume grafted, and its volume taken out
+  function takeSeed(fragment, path) {
+    const volume = fragment.querySelector(`wcs-state[mount="${path}"]`);
+    const seed = volume && fragment.querySelector(`script[type="application/json"]#${volume.getAttribute("state")}`);
+    if (!seed || !rootHas(path)) return;
+    root.createState("writable", (state) => { state[path] = JSON.parse(seed.textContent); });
+    volume.remove();
+  }
+  ```
+
+  Grafting the new volume over the old one would break "there is no unmount": a volume's getters and methods are on the root, and what the user changed would go.
 - **The lint does not see a seed the template writes.** With the JSON written out in the file, it checks the paths under `user.*`. With `{{ seed|tojson }}`, `@json($user)` or `<%= … %>` in its place it reports nothing under the mount — a misspelt `user.nmae` passes. The root's paths are checked as before.
 
 When the root is to own the shape — for its defaults, or for the lint — declare the keys in the root and read the seed in `$connectedCallback`:
@@ -85,7 +112,9 @@ document.addEventListener("turbo:frame-render", (e) => {
 ```
 
 - **The new nodes, not their container.** An element the page walk visited is left alone when it is handed over again, with everything in it: handing over `#results` after a swap into it binds nothing.
-- **A `for:` / `if:` template at the top of a fragment** is not rendered when handed over (`#204`): its rows would sit beside it, out of the inserter's reach. Put it inside an element.
+- **A `for:` / `if:` template at the top of a fragment** is not rendered when handed over (`#204`): its rows would sit beside it, out of the inserter's reach. Put it inside an element. The same goes for a `{{ }}` or a comment binding at the top: the binder takes elements, so it stays text — and the first page, which the walk bound, shows it right.
+- **Not with morphing.** A Turbo frame with `refresh="morph"` and a Stream with `method="morph"` patch the old DOM to the server's HTML: the text and rows the bindings drew are removed, and later writes do not reach what is left. Replace the children where there are bindings, and morph only where there are none.
+- **Not what the inserter keeps.** Turbo moves a `data-turbo-permanent` element (htmx an `hx-preserve` one) into the new content. Releasing the old children releases it too, and its bindings stop: leave it out of what you release (and out of the frame's children you take out). The root's bindings in it stay wired to that root, which is right only on the page that root binds (the table above).
 - **`release` is for good, and takes whatever is bound under the node** — what you handed over, and what the page walk bound there first (the server's first results). It unregisters the subtree's bindings and disposes its `for:` / `if:` views (since 4.20, binder protocol version 2, the `release` add-on — in `@wcstack/state` and `/auto`). Without it, a page that replaces its results for an hour keeps every set it showed, and each change writes into all of them. Released nodes are not bound again. Do not release what comes back (a panel you hide and show).
 - **Before `@wcstack/state` has loaded** the binder is `undefined`; markup inserted before then is bound by the first walk.
 
