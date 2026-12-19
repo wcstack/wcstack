@@ -1,9 +1,16 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as vm from 'node:vm';
 import { compileStateModule } from '../src/stateModule';
+
+// 何でコンパイルしたかを見るだけで、動きは変えない（#901）
+vi.mock('node:vm', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:vm')>();
+  return { ...original, compileFunction: vi.fn(original.compileFunction) };
+});
 
 /**
  * 状態のモジュールを import せずに評価する（#876）。期待する値は書かず、**同じファイルを import した結果**と比べる:
@@ -180,6 +187,29 @@ describe('compileStateModule', () => {
     it('絶対の URL と node: は import できる', async () => {
       const source = `import { a } from ${JSON.stringify(pathToFileURL(join(dir, 'lib.js')).href)}; import { posix } from "node:path"; export default { out: [a, posix.join("x", "y")] };`;
       expect((await compileStateModule(source, null)!.evaluate()).out).toEqual(['lib a', 'x/y']);
+    });
+
+    // vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を持ち続ける（ヒープの上限が近づく
+    // まで）。inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）ので、描画のたびに積もっていた: 6.5 KB の
+    // 本文を 200 回、毎回違う値で描くと、gc() の後に 4.3 MB 残った（間接の eval では 0.3 MB 前後。Node 22）。ヒープで確かめる
+    // 試験は、カバレッジを取ると評価したスクリプトを計測が持つので、どちらも 6.4 MB になり見分けられない。何でコンパイルしたかを見る
+    it('本文は vm.compileFunction でコンパイルしない。ファイルは、名前を付けてする（#901）', async () => {
+      const compileFunction = vi.mocked(vm.compileFunction);
+      compileFunction.mockClear();
+      const inline = compileStateModule('export default { from: "inline #901" };', null)!;
+      expect((await inline.evaluate()).from).toBe('inline #901');
+      expect(compileFunction).not.toHaveBeenCalled();
+      const source = 'export default { from: "file #901" };\n';
+      const file = write(source);
+      expect((await compileStateModule(source, file)!.evaluate()).from).toBe('file #901');
+      expect(compileFunction).toHaveBeenCalledTimes(1);
+      expect(compileFunction.mock.calls[0][2]).toEqual({ filename: fileURLToPath(file) });
+    });
+
+    it('投げたエラーは、書いた行を指す（#901）', async () => {
+      const state = await compileStateModule('const a = 1;\nconst b = 2;\nexport default { boom() { throw new Error("line three"); } };\n', null)!.evaluate();
+      const stack = (() => { try { state.boom(); } catch (e) { return (e as Error).stack!; } })();
+      expect(stack).toMatch(/<anonymous>:3:/);
     });
   });
 });
