@@ -72,6 +72,10 @@ export const WcsDiagnosticCode = {
   // 検査していない — それをファイルに 1 回だけ、最初の束縛の上で言う。stateSchema があれば検査するので黙る。info
   // （継ぎ目アプリ community-hall — 何も出ず `nothing to check:` にも載らないので、検査済みに見えた）。
   StateAbsent: "wcs/state-absent",
+  // オブジェクトでない状態（`null`・配列・数値・文字列）を `json=`・`state=` の JSON の script・`.json` の `src` で渡す。
+  // 5.0 は要素の初期化を `#56` で失敗させる（4.x は `null` を `$stream` / `$features` の TypeError で落とし、配列は
+  // オブジェクトとして黙って載せた — #867）。error。
+  StateNotObject: "wcs/state-not-object",
   // --- existing binding-expression validators (retrofitted) ---
   FilterUnknown: "wcs/filter-unknown",
   FilterArity: "wcs/filter-arity",
