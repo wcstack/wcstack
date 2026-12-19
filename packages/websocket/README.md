@@ -176,7 +176,7 @@ auto-reset:      true  → false  Dispatches wcs-ws:trigger-changed
 
 When the connection drops unexpectedly (close code other than 1000), `<wcs-ws>` automatically reconnects:
 
-- waits `reconnect-interval` ms (default: 3000)
+- waits `reconnect-interval` ms (default: 3000), varied at random by `reconnect-jitter`: since 5.0 (not released yet), ±50% by default, so connections a deploy or a proxy switching over dropped together do not all come back in the same instant. `reconnect-jitter="0"` waits exactly, as up to 4.x
 - retries up to `max-reconnects` times (default: Infinity)
 - resets the retry count on successful reconnection
 
@@ -392,6 +392,7 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `manual` | `boolean` | `false` | Disable auto-connect |
 | `auto-reconnect` | `boolean` | `false` | Enable automatic reconnection |
 | `reconnect-interval` | `number` | `3000` | Reconnection delay in ms |
+| `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the delay varies by at random, from `0` (exact) to `1`. Since 5.0 (not released yet); 4.x waited exactly |
 | `max-reconnects` | `number` | `Infinity` | Maximum reconnection attempts |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | How incoming binary frames are surfaced on `message`. Any value other than `arraybuffer` normalizes to `blob` |
 | `stale-after` | `number` | `0` | Treat an open connection that received no message for this many milliseconds as lost (`0`: never). Read when connecting. Since 4.8 |
@@ -470,6 +471,7 @@ static wcBindable = {
     { name: "protocols", attribute: "protocols" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "binaryType", attribute: "binary-type" },
     { name: "manual", attribute: "manual" },

@@ -202,7 +202,7 @@ To stop reconnection, call `close()`, clear `url` (since 4.26), or remove the el
   data-wcs="url: eventsUrl; message: lastEvent; connected: isConnected"></wcs-sse>
 ```
 
-- It waits `reconnect-interval` ms (default `3000`), then opens the element's `url` as it is at that moment — a `url` built by a getter carries what the page wrote into it since, a refreshed token included. An attempt that finds no `url` does nothing. The new `EventSource` sends no `Last-Event-ID`: the server starts from the position in the `url` (above), the one the page last wrote, so events the page already applied may come again — skip them by their id.
+- It waits `reconnect-interval` ms (default `3000`), varied at random by `reconnect-jitter` — since 5.0 (not released yet) ±50% by default, so streams a restart closed together do not all reopen in the same instant; `reconnect-jitter="0"` waits exactly, as up to 4.x — then opens the element's `url` as it is at that moment — a `url` built by a getter carries what the page wrote into it since, a refreshed token included. An attempt that finds no `url` does nothing. The new `EventSource` sends no `Last-Event-ID`: the server starts from the position in the `url` (above), the one the page last wrote, so events the page already applied may come again — skip them by their id.
 - It tries up to `max-reconnects` times in a row (default `Infinity`). The count starts again when the stream opens, and on `connect()` / `trigger`. When it is used up, the last error stays.
 - Only a stream the browser gave up on is reopened. A drop the browser reconnects itself (`CONNECTING`) is left to the browser, and `stale-after`'s reopen of a silent stream (below) is its own — at once, not counted; if that new stream then gives up, `auto-reconnect` takes it.
 - While it waits, the state is the give-up's: `connected` and `loading` are `false`, `readyState` is `CLOSED (2)`, and `error` / `errorInfo` hold the failure (`recoverable: false` says what the browser did; `auto-reconnect` does not change it). The attempt sets `loading` and clears `error`, as `connect()` does.
@@ -395,6 +395,7 @@ sseEl.close();
 | `raw` | `boolean` | `false` | Disable JSON auto-parsing |
 | `auto-reconnect` | `boolean` | `false` | Reopen a stream the browser gave up on (an HTTP error, `readyState` `CLOSED`). Since 4.9 |
 | `reconnect-interval` | `number` | `3000` | Milliseconds to wait before each reopen. Since 4.9 |
+| `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the wait varies by at random, from `0` (exact) to `1` — the same as `<wcs-ws>`. Since 5.0 (not released yet); 4.x waited exactly |
 | `max-reconnects` | `number` | `Infinity` | Most reopens in a row; the count starts again when the stream opens. Since 4.9 |
 | `stale-after` | `number` | `0` | Reopen an open stream that received no event for this many milliseconds (`0`: never). Since 4.8 |
 | `manual` | `boolean` | `false` | Disable auto-connect |
@@ -457,6 +458,7 @@ static wcBindable = {
     { name: "raw", attribute: "raw" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "staleAfter", attribute: "stale-after" },
     { name: "manual", attribute: "manual" },

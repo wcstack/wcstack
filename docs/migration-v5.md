@@ -42,6 +42,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | The router derives no basename | `[wcs/base-href-missing]` | [base-href](#base-href) |
 | A form that posts under the router's basename is sent to the server | — | [post-form](#post-form) |
 | `<wcs-storage>` takes its key as `storage-key` only | `<wcs-storage>` given a `key` | [storage-key](#storage-key) |
+| `<wcs-ws>` and `<wcs-sse>` vary the wait before a reconnect by ±50% | — | [reconnect-jitter](#reconnect-jitter) |
 | An element's inputs are applied before its `trigger:` and `radio:`; a command is called with the inputs written before it | — (lint) | [inputs-before-commands](#inputs-before-commands) |
 | `on…: $command.x` emits with no arguments | — (lint) | [command-event-argument](#command-event-argument) |
 | A command that throws leaves a rejected promise in `emit()`'s result | — | [command-completion](#command-completion) |
@@ -205,6 +206,15 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: every page that names its storage `key` — what it kept is still there, under the same key: write `storage-key` with the same value. A page that writes both with different values: 4.x took `key`, 5.0 takes `storage-key`.
 - **Told**: `<wcs-storage>` warns once (`[wcs/v5-migration]`) when it is given a `key`; the lint reports it (`wcs/v5-migration`).
 - **For both**: `storage-key="cart"`, `storageKey: <path>` in a binding, and the slot `storageKey` under a spread.
+
+<a id="reconnect-jitter"></a>
+## A reconnect waits ±50%
+
+- **4.x**: `<wcs-ws auto-reconnect>` and `<wcs-sse auto-reconnect>` wait exactly `reconnect-interval` before each attempt. Connections that dropped together — a deploy, a proxy switching over, a restart — try again in the same instant, every time: on a deploy measured with ten tabs, every handshake arrived within 0.01 s (#856).
+- **5.0**: the wait varies at random within `reconnect-interval` × (1 ± `reconnect-jitter`), `0.5` by default, the first attempt included: with the default 3000 ms, between 1.5 s and 4.5 s. Measured, the ten handshakes spread over 0.95 s and the last tab was back as soon as before (1.67 s against 1.71 s). `stale-after`'s reopen waits the same way.
+- **Affected**: a test that counts the wait to the millisecond, and a page that shows a countdown to the next attempt.
+- **Told**: — (a timing).
+- **For both**: `reconnect-jitter="0"` waits exactly `reconnect-interval`, as in 4.x; 4.x ignores the attribute. In a test, fix `Math.random` (`0.5` gives exactly the interval).
 
 <a id="inputs-before-commands"></a>
 ## Inputs before commands
