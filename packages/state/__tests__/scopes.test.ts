@@ -151,6 +151,20 @@ describe("volume <wcs-state mount>", () => {
     error.mockRestore();
   });
 
+  it("道を持つ volume がページから去っていれば、断る文面がそう言い、ルートの道に書くよう案内する（ページの一部の入れ替え、#870）", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { root, read } = await host(`<wcs-state></wcs-state><wcs-state mount="v" json='{"a":1}'></wcs-state>`, [{}]);
+    root.querySelector('wcs-state[mount="v"]')!.remove();
+    const second = document.createElement("wcs-state") as any;
+    second.setAttribute("mount", "v");
+    second.setAttribute("json", '{"a":2}');
+    root.appendChild(second);
+    await second.connectedCallbackPromise;
+    expect(read("v.a")).toBe(1);
+    expect(error).toHaveBeenCalledWith('[@wcstack/state] <wcs-state mount="v"> will not graft: another volume already holds "v" (it left the page, but a grafted volume keeps its path): write the new data to "v" on the root instead.');
+    error.mockRestore();
+  });
+
   it("volume の再セットと、volume を持つ根の再セットは投げる", async () => {
     const { els } = await host(`<wcs-state></wcs-state><wcs-state mount="v"></wcs-state>`, [{}, { a: 1 }]);
     expect(() => els[1].setInitialState({ a: 2 })).toThrow("re-setting a volume is not supported");
