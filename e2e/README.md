@@ -47,6 +47,22 @@ npm test
 2. バインディングが動いた証拠となる UI (フェッチ結果の一覧行・ステータス文言など) の描画を待つ
 3. 収集したエラーが 0 件であることを assert する
 
+テストが落ちたとき、そのページの**落ちたリクエスト**が失敗の下に出ます (`collectErrors()` が
+`request failed` という添付にします):
+
+```
+attachment #1: request failed (text/plain)
+GET http://127.0.0.1:4173/packages/router/dist/auto.min.js (script): net::ERR_NO_BUFFER_SPACE
+```
+
+- 描画を待つテストは「element(s) not found」で止まり、3. に届きません。スクリプトが 1 本届かなかった
+  ページは、サーバーが返したままの姿で残ります。先にこの添付を見てください。
+- `net::ERR_NO_BUFFER_SPACE` は Windows がソケットの操作を断ったもので、アプリでもサーバーでも
+  ありません。手元の Windows では全体実行の約 6 回に 1 回、毎回別のテストで起きます
+  (docs/verification-practices-study.ja.md §4.3)。
+- 通ったテストには何も出ません。テストがわざと落とすリクエストも添付になりますが、見えるのは
+  そのテストが落ちたときだけです。1 ページにつき初めの 10 件まで。400 以上の応答は集めません。
+
 CDN 書き換え (下記) の対象は examples だけですが、fixture も同じ `serve.mjs` が配信するため
 `/packages/*/dist/` を直接参照します。どちらも**コミット済み dist ではなくワーキングツリーの
 dist** を見るので、`packages/*/src` を変更したら該当パッケージで `npm run build` してから
