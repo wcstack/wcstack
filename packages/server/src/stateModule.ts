@@ -335,8 +335,13 @@ function compile(source: string, file: URL | null): StateModule | null {
   if (rewritten === null) return null;
   const { code, requested, scope } = rewritten;
   let run: (scope: object) => Promise<void>;
+  const body = `"use strict"; return (async () => { ${code}\n})();`;
   try {
-    run = vm.compileFunction(`"use strict"; return (async () => { ${code}\n})();`, [scope], file ? { filename: fileURLToPath(file) } : {}) as typeof run;
+    // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
+    // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
+    // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
+    // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
+    run = (file ? vm.compileFunction(body, [scope], { filename: fileURLToPath(file) }) : (0, eval)(`(function (${scope}) { ${body} })`)) as typeof run;
   } catch {
     return null;
   }
