@@ -46,7 +46,7 @@ function startServer(port) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['examples/street-reports/server.js'], {
       cwd: REPO_ROOT,
-      env: { ...process.env, WCS_LOCAL: '1', PORT: String(port) },
+      env: { ...process.env, WCS_HOST: '127.0.0.1', WCS_LOCAL: '1', PORT: String(port) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
