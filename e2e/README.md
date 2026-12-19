@@ -100,6 +100,15 @@ SSR) は、spec がそのサーバーを `WCS_LOCAL=1` で**ワーカーごと�
 (`router-i18n` / `router-spa` / `ssr` / `packages/state/examples/streams`)。
 `WCS_LOCAL=1` はデモのサーバー側で esm.run をローカルの dist に書き換える同じ手口です。
 
+`127.0.0.1` でつなぐ spec は `WCS_HOST=127.0.0.1` も渡し、デモのサーバーをそのアドレスで待たせます
+(`examples/shared/server.js` と、自分で `listen` する music-room・ssr・ssr-news・streams が読みます)。
+渡さないとサーバーは Node の既定の `::` で待ち、Windows では、同じポートを `127.0.0.1` か `0.0.0.0` で
+待つ別のプログラムがいても両方が起動して、`127.0.0.1` への要求はその相手が受けます。試験は「ページが白い」
+「404 が返る」と落ち、ポートの取り合いだとは分かりません (#891)。渡すと、相手が先にいれば spec は起動で
+止まり (`EADDRINUSE`)、相手が後から来れば相手のほうが起動できません。
+`localhost` でつなぐ spec と、`localhost` と `127.0.0.1` を両方使う 3 本 (shift-desk・stamp-rally・
+state-field-report) は、まだ渡していません (#891 の残り)。
+
 ブラウザに無い (または headless で使えない) プラットフォーム API は、spec が
 `page.addInitScript()` で差し替えるか (EyeDropper・Notification・wakeLock・センサー・
 MIDI)、Chromium の機能で与えます (カメラは `--use-fake-device-for-media-stream`、

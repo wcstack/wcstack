@@ -81,7 +81,10 @@ export function createDemoServer({ port, root, defaultFile = "index.html", api, 
     }
   });
 
-  server.listen(port, () => {
+  // WCS_HOST: the address to listen on (the e2e specs pass 127.0.0.1). Without it, `::` as Node's default — and on
+  // Windows a program listening on 127.0.0.1 or 0.0.0.0 at the same port then starts as well, and answers what is
+  // sent to 127.0.0.1 in this server's place (#891)
+  server.listen(port, process.env.WCS_HOST, () => {
     console.log(`🚀 Demo server running at http://localhost:${port}`);
     for (const line of notes) console.log(`   ${line}`);
   });
