@@ -776,3 +776,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - このブランチで確かめたこと（Windows、Node 22）: state をソースから組んだ上で、vscode-wcs 1,970・lint のスモーク 45・typescript 147（7.1.2 に対する端から端までのテストを含む）、すべて通過。`verify.mjs --heavy` の state と typescript（lint・build・ゲート・typecheck・カバレッジ）も通過。一致の確かめ（ゲートにした段）は 20 件と 20 件で OK、ページ検査は 0 error。
   - 確かめていないこと: testing の段（この変更は server と testing に触れない）。e2e（例のページは変えていない）。
   - 残る罠: コミット済みの `packages/typescript/dist` には `content-mapper.cjs` が無い（dist はリリースで組み直す）。build を挟まない `verify.mjs` の quick tier では、typescript の `contentMapper.e2e.test.ts` が「先に `npm run build` を」と言って落ちる。CI・heavy tier・リリースは build の後に試験するので通る。次の 5.0 の rc で dist が組み直されると消える。
+- 2026-12-19: **変換中にページから外れた欄にフォーカスが戻ると、その後の書き込みが欄に届く（#892）。** main の #905 と同じ変更。forms の後付けは、変換中の欄への書き込みを預かる。外れた欄には `compositionend` が来ないので、次の書き込みのときに欄がフォーカスを失っていれば変換の終わりとしていた。その前にページが欄を戻して `focus()` を呼ぶと（`moveBefore()` の無いブラウザーで docs/forms.md が勧めるとおり）、以後の書き込みを預かり続け、state だけが変わり、次の 1 文字で欄の古い文字が state に戻った（データの損失）。変換中の欄に `focusin` が来たら、変換の終わりとする。変換中の欄はもうフォーカスを持っているので、もう一度来るのは一度失ったときだけである。
+  - サイズ（このブランチのビルド）: `core.min.js` は 20,396 B のまま。`features/forms` は 1,654 → 1,672 B（上限 1,703 B）、`index.esm.js` は 64,534 → 64,554 B、`auto.min.js` は 61,183 → 61,200 B。
+  - このブランチで確かめたこと: issue の再現 2 つを forms の試験にした（変更の前は 2 つとも落ちる）。`verify.mjs --heavy`（state・wcstack・devtools・router）: 全ステップ通過。e2e の全体を全プロジェクトで 1 回（`PORT=4183`。state・router・server・testing をこの木から作った）: 903 件すべて通過。衝突は CHANGELOG の Fixed の 1 か所だけ。
+  - 確かめていないこと: ウィンドウを切り替えても変換を続ける IME（issue のとおり）。そうした IME があれば、フォーカスが戻ったところで変換を終わりとし、その後の書き込みを欄に当てる。
