@@ -2034,6 +2034,13 @@
       "note": { "en": "Found by the garden-plots seam app (docs/seam-apps.md).", "ja": "継ぎ目アプリ garden-plots が見つけた（docs/seam-apps.ja.md）。" }
     },
     {
+      "id": "volume-without-root",
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes a volume and no root `<wcs-state>`: the data half of an island (`<wcs-state mount=\"user\" state=\"init\">`) without the behaviour half.", "ja": "ボリュームを書き、ルートの `<wcs-state>` を書かない: アイランドのデータの側（`<wcs-state mount=\"user\" state=\"init\">`）だけで、振る舞いの側が無い。" },
+      "effect": { "en": "The volume waits for a root and nothing is drawn. Since 5.0 the diagnostics add-on says it once after the page's `load` when the page has bindings (`[wcs/volume-without-root]`); up to 4.x nothing was said (3.5.4 reported it, #893).", "ja": "ボリュームはルートを待ち、何も描かれない。5.0 から、ページに束縛があれば、diagnostics の後付けがページの `load` の後に 1 回言う（`[wcs/volume-without-root]`）。4.x までは何も言わなかった（3.5.4 は言っていた、#893）。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/volume-without-root]" }]
+    },
+    {
       "id": "volume-reads-root",
       "lint": [],
       "runtime": "silent", "harm": "stale",
