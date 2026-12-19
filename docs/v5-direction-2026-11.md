@@ -538,6 +538,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
 - **#857 upload の raw**: `body="raw"`（既定 `multipart`）でファイル 1 つをそのまま送る。2 つ以上なら送らずに `error`。Content-Type は `<wcs-upload-header>`、無ければ `file.type`、それも空なら `application/octet-stream`。今の「Content-Type を付けると警告する」は multipart のときだけ。ヘッダーの組を渡す入力と、応答のヘッダーの出力は外す。
 - **#870 の案 3**: データだけの volume は、持ち主がページを去っていれば引き継げるようにする（「unmount は無い」を変える）。部分の入れ替えで seed を使うページが多いと分かってから。それまでは文書の書き方（ルートの道に書く）と、断るときの文言（#915）。
 - **#894 の知らせ**: 新しいルートの中に前のルートが歩いた要素があれば名指す（`[wcs/rendered-copy]` の、キャッシュを切っていても出る誤った案内もこれで直す）。歩いた要素の集合で見分ける案は試していない。Light DOM の部品の中身や SSR の印の付いた要素が当たりうるので、試作して誤報を測ってから。
+- **空のクリップを知らせる**（2026-12-19、e2e の調べから — docs/verification-practices-study.ja.md §4.4）: ハードウェアの映像の符号化器のある機械では、約 2 秒より短い録画がヘッダーだけの WebM（Cluster が無い、110 B）になり、`<wcs-recorder>` はそれを普通のクリップとして渡す。`recorded` の前に先頭を読み、映像が無ければ知らせる（`error` か警告）。入れ物ごとの見分けが要る（Safari は mp4）。Chromium への報告は著者の判断。
 
 ## 7. 5.0 の出し方
 
@@ -815,3 +816,5 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - #915（#870・#894）: islands の文書（main #914 と同じ。ルートの道に書く短い書き方は happy-dom で 3 回の入れ替えを確かめた — まだ宣言されていない道を読むと `#301` で投げるので `try` の中で読む）と、持ち主がページを去ったときの断る文言（scopes +57 B）。
   - #917（#891 の残り）: main #916 と同じ。
   - 確かめたこと（Windows）: 各 PR で `verify.mjs --heavy` と、組み直した dist の上の e2e。e2e で毎回出た失敗は 2 件で、どちらも変更と関係が無い: state-field-report の録画の 2 件（chromium-media）は、この日の昼から、どのブランチでも（朝に全体が通った f70cb0da5 でも）落ちる — この機械の側で、調べていない。ほかに 1 回ずつ: street-reports の `net::ERR_NO_BUFFER_SPACE`（検証の手法の §4.3）、Firefox の `<wcs-fetch>` の `NetworkError`（ページ遷移の途中。localhost の 11 本の実行で、変更ありの 7 回中 2 回、無しの 5 回中 0 回。#916 の CI では出ていない）。
+- 2026-12-19: **e2e の chromium-media は、映像をソフトウェアで符号化する（`--disable-accelerated-video-encode`）。** main の #919 と同じ変更。state-field-report の、録画を途中で切る 2 つの試験（1.2 秒でページを離れる、1.5 秒で権限を取り上げる）が、ある機械で昼から毎回落ちた。クリップは 110 B のヘッダーだけの WebM だった。その機械の Chromium は VP8 をハードウェアで符号化し、その符号化器は最初の映像を出すまで約 1.8 秒かかる。それより短い録画は、どう終わってもヘッダーだけになる（MediaRecorder だけで、1 回ごとにブラウザを起動し直して測った。timeslice は効かない）。この試験が見るのはアプリの振る舞いで、CI の Linux にはハードウェアの符号化器が無いので、CI はもともとこの形で走っていた。決定は著者（2026-12-19）。記録は検証の手法の文書の §4.4、利用者のブラウザで空のクリップを知らせることは §6.5 の候補。
+  - このブランチで確かめたこと: state-field-report の spec を chromium-media で 3 回（state・router・server・testing をこの木から作った）: 45 件すべて通過（変更の前は、その 2 件が 10 回中 10 回落ちた）。cherry-pick に衝突は無かった。
