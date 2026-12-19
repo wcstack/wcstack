@@ -203,6 +203,7 @@ data: {"side":"buy","qty":10}
 ```
 
 - `reconnect-interval` ms（既定 `3000`）待ってから、要素の `url` をその時点のもので開きます — getter が作る `url` は、その間にページが書いたもの（更新したトークンも）を運びます。`url` が無い試行は何もしません。新しい `EventSource` は `Last-Event-ID` を送らないので、サーバーは `url` の位置（上）— ページが最後に書いたもの — から始めます。当て済みのイベントがまた来ることがあるので、id で飛ばしてください。
+- 待ちは `reconnect-jitter` で無作為に揺れます: 5.0（未リリース）から既定で ±50% で、再起動で同時に閉じたストリームが同じ瞬間に開き直しません。`reconnect-jitter="0"` は 4.x と同じくちょうど待ちます。
 - 続けて最大 `max-reconnects` 回（既定 `Infinity`）試します。回数はストリームが開いたとき、`connect()` / `trigger` で数え直します。尽きたら、最後の error が残ります。
 - 開き直すのは、ブラウザが諦めたストリームだけです。ブラウザが自分で再接続する切断（`CONNECTING`）はブラウザに任せ、`stale-after` が黙ったストリームを開き直すのは別のもの（下）— その場で、数えない — です。その新しいストリームが諦めたら、`auto-reconnect` が引き取ります。
 - 待つ間の状態は諦めたときのものです: `connected` と `loading` は `false`、`readyState` は `CLOSED (2)`、`error` / `errorInfo` はその失敗（`recoverable: false` はブラウザがしたことを言う。`auto-reconnect` はそれを変えない）。試行は `connect()` と同じく `loading` を立て、`error` を消します。
@@ -392,6 +393,7 @@ sseEl.close();
 | `raw` | `boolean` | `false` | JSON 自動パースを無効化 |
 | `auto-reconnect` | `boolean` | `false` | ブラウザが諦めたストリーム（HTTP のエラー、`readyState` が `CLOSED`）を開き直す。4.9 から |
 | `reconnect-interval` | `number` | `3000` | 開き直しの前に待つ時間（ms）。4.9 から |
+| `reconnect-jitter` | `number` | `0.5` | 待ちを無作為に揺らす割合。`0`（ちょうど）から `1`。`<wcs-ws>` と同じ。5.0（未リリース）から。4.x はちょうど待った |
 | `max-reconnects` | `number` | `Infinity` | 続けて開き直す最大回数。ストリームが開くと数え直す。4.9 から |
 | `stale-after` | `number` | `0` | この時間（ms）イベントが届かない開いたストリームを開き直す（`0`: しない）。4.8 から |
 | `manual` | `boolean` | `false` | 自動接続を無効化 |
@@ -454,6 +456,7 @@ static wcBindable = {
     { name: "raw", attribute: "raw" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "staleAfter", attribute: "stale-after" },
     { name: "manual", attribute: "manual" },

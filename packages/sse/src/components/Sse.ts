@@ -45,6 +45,7 @@ export class WcsSse extends HTMLElement {
       { name: "raw", attribute: "raw" },
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
+      { name: "reconnectJitter", attribute: "reconnect-jitter" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
@@ -198,6 +199,17 @@ export class WcsSse extends HTMLElement {
     reflectAttribute(this, "reconnect-interval", value);
   }
 
+  // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+  get reconnectJitter(): number {
+    const attr = this.getAttribute("reconnect-jitter");
+    const parsed = attr ? Number(attr) : 0.5;
+    return Number.isNaN(parsed) ? 0.5 : parsed;
+  }
+
+  set reconnectJitter(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-jitter", value);
+  }
+
   get maxReconnects(): number {
     const attr = this.getAttribute("max-reconnects");
     const parsed = attr ? parseInt(attr, 10) : Infinity;
@@ -303,6 +315,7 @@ export class WcsSse extends HTMLElement {
       staleAfter: this.staleAfter,
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
+      reconnectJitter: this.reconnectJitter,
       maxReconnects: this.maxReconnects,
       // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
       // 空なら何もしない。

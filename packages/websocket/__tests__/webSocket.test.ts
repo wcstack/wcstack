@@ -61,6 +61,8 @@ describe("WcsWebSocket コンポーネント", () => {
     MockWebSocket.resetInstances();
     setConfig({ autoTrigger: false });
     bootstrapWebSocket();
+    // 再接続の待ちは既定で ±50% 揺らぐ（#856）。Math.random が 0.5 なら 1 倍: ここの試験は、待ちをちょうど reconnectInterval で数える
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
 
   afterEach(() => {
@@ -86,7 +88,7 @@ describe("WcsWebSocket コンポーネント", () => {
     const names = WcsWebSocket.wcBindable.properties.map(p => p.name);
     expect(names).toEqual(["message", "connected", "loading", "error", "errorInfo", "readyState", "trigger", "send"]);
     expect(WcsWebSocket.wcBindable.inputs?.map(input => input.name)).toEqual([
-      "url", "protocols", "autoReconnect", "reconnectInterval", "maxReconnects", "binaryType", "staleAfter", "manual", "trigger", "send"
+      "url", "protocols", "autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects", "binaryType", "staleAfter", "manual", "trigger", "send"
     ]);
     expect(WcsWebSocket.wcBindable.commands?.map(command => command.name)).toEqual(["connect", "sendMessage", "close"]);
   });
@@ -131,6 +133,13 @@ describe("WcsWebSocket コンポーネント", () => {
     it("reconnectInterval属性が不正な数値の場合はデフォルト値を返す", () => {
       const el = createElement({ "reconnect-interval": "abc" });
       expect(el.reconnectInterval).toBe(3000);
+    });
+
+    it("reconnect-jitter 属性: 既定は 0.5、数値はそのまま（範囲は core が丸める）、不正な値は既定（5.0 — #856）", () => {
+      expect(createElement().reconnectJitter).toBe(0.5);
+      expect(createElement({ "reconnect-jitter": "0" }).reconnectJitter).toBe(0);
+      expect(createElement({ "reconnect-jitter": "0.2" }).reconnectJitter).toBe(0.2);
+      expect(createElement({ "reconnect-jitter": "abc" }).reconnectJitter).toBe(0.5);
     });
 
     it("maxReconnects属性のデフォルト値がInfinity", () => {
@@ -1150,6 +1159,22 @@ describe("WcsWebSocket コンポーネント", () => {
       el.remove();
       vi.useRealTimers();
     });
+
+    it("reconnect-jitter 属性は接続に渡る: 0 なら Math.random によらず、ちょうど reconnect-interval で待つ（#856）", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      const el = createElement({ url: "ws://localhost:8080", "auto-reconnect": "", "reconnect-interval": "500", "reconnect-jitter": "0" });
+      document.body.appendChild(el);
+      await flush();
+      MockWebSocket.instances[0].simulateOpen();
+      MockWebSocket.instances[0].simulateClose(1006);
+      vi.advanceTimersByTime(499);
+      expect(MockWebSocket.instances).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(MockWebSocket.instances).toHaveLength(2);
+      el.remove();
+      vi.useRealTimers();
+    });
   });
 
   describe("セッター", () => {
@@ -1158,6 +1183,13 @@ describe("WcsWebSocket コンポーネント", () => {
       el.reconnectInterval = 5000;
       expect(el.getAttribute("reconnect-interval")).toBe("5000");
       expect(el.reconnectInterval).toBe(5000);
+    });
+
+    it("reconnectJitter をプロパティで設定でき、属性に映る", () => {
+      const el = createElement();
+      el.reconnectJitter = 0;
+      expect(el.getAttribute("reconnect-jitter")).toBe("0");
+      expect(el.reconnectJitter).toBe(0);
     });
 
     it("maxReconnectsをプロパティで設定できる", () => {

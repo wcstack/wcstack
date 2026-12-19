@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { WcsSse } from "../src/components/Sse";
 import { SseCore } from "../src/core/SseCore";
 
@@ -76,15 +76,19 @@ function createEl(attrs: Record<string, string> = {}): WcsSse {
 
 describe("WcsSse", () => {
   let originalEventSource: typeof EventSource;
+  let random: MockInstance;
 
   beforeEach(() => {
     originalEventSource = globalThis.EventSource;
     (globalThis as any).EventSource = MockEventSource;
     MockEventSource.resetInstances();
     document.body.innerHTML = "";
+    // 再接続の待ちは既定で ±50% 揺らぐ（#856）。Math.random が 0.5 なら 1 倍: ここの試験は、待ちをちょうど reconnectInterval で数える
+    random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
 
   afterEach(() => {
+    random.mockRestore();
     (globalThis as any).EventSource = originalEventSource;
   });
 
@@ -256,19 +260,20 @@ describe("WcsSse", () => {
       expect(names).toContain("trigger");
     });
 
-    it("inputs に url/withCredentials/events/raw/autoReconnect/reconnectInterval/maxReconnects/staleAfter/manual/trigger を持つ", () => {
+    it("inputs に url/withCredentials/events/raw/autoReconnect/reconnectInterval/reconnectJitter/maxReconnects/staleAfter/manual/trigger を持つ", () => {
       const names = WcsSse.wcBindable.inputs?.map(i => i.name);
       expect(names).toEqual([
         "url", "withCredentials", "events", "raw",
-        "autoReconnect", "reconnectInterval", "maxReconnects", "staleAfter", "manual", "trigger",
+        "autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects", "staleAfter", "manual", "trigger",
       ]);
     });
 
     it("auto-reconnect 系の入力は <wcs-ws> と同じ名前・同じ属性を宣言する", () => {
       const inputs = WcsSse.wcBindable.inputs ?? [];
-      expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "maxReconnects"].includes(i.name))).toEqual([
+      expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects"].includes(i.name))).toEqual([
         { name: "autoReconnect", attribute: "auto-reconnect" },
         { name: "reconnectInterval", attribute: "reconnect-interval" },
+        { name: "reconnectJitter", attribute: "reconnect-jitter" },
         { name: "maxReconnects", attribute: "max-reconnects" },
       ]);
     });
@@ -587,6 +592,24 @@ describe("WcsSse", () => {
   describe("auto-reconnect", () => {
     beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
     afterEach(() => { vi.useRealTimers(); });
+
+    it("reconnect-jitter 属性: 既定は 0.5、不正な値は既定、プロパティは属性に映り、接続に渡る（0 ならちょうど reconnect-interval — #856）", async () => {
+      expect(createEl({}).reconnectJitter).toBe(0.5);
+      expect(createEl({ "reconnect-jitter": "abc" }).reconnectJitter).toBe(0.5);
+      const prop = createEl({});
+      prop.reconnectJitter = 0.2;
+      expect(prop.getAttribute("reconnect-jitter")).toBe("0.2");
+      random.mockReturnValue(0);
+      const el = createEl({ url: "/feed", "auto-reconnect": "", "reconnect-interval": "1000", "reconnect-jitter": "0" });
+      document.body.appendChild(el);
+      await flush();
+      MockEventSource.last.simulateError(MockEventSource.CLOSED);
+      vi.advanceTimersByTime(999);
+      expect(MockEventSource.instances).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(MockEventSource.instances).toHaveLength(2);
+      el.remove();
+    });
 
     it("恒久エラー(CLOSED)のストリームを reconnect-interval ms 後に開き直す（接続のオプションも同じ）", async () => {
       const el = createEl({ url: "/feed", events: "price", "auto-reconnect": "", "reconnect-interval": "1000" });
