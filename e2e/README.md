@@ -106,8 +106,11 @@ SSR) は、spec がそのサーバーを `WCS_LOCAL=1` で**ワーカーごと�
 待つ別のプログラムがいても両方が起動して、`127.0.0.1` への要求はその相手が受けます。試験は「ページが白い」
 「404 が返る」と落ち、ポートの取り合いだとは分かりません (#891)。渡すと、相手が先にいれば spec は起動で
 止まり (`EADDRINUSE`)、相手が後から来れば相手のほうが起動できません。
-`localhost` でつなぐ spec と、`localhost` と `127.0.0.1` を両方使う 3 本 (shift-desk・stamp-rally・
-state-field-report) は、まだ渡していません (#891 の残り)。
+`localhost` でつなぐ spec (`localhost` と `127.0.0.1` を別のオリジンとして両方使う shift-desk・stamp-rally・
+state-field-report も) は `WCS_HOST=127.0.0.1,::1` を渡し、サーバーは両方で待ちます: ブラウザが `localhost` を
+どちらにつないでも (#891 の測定では Chromium と WebKit は `::1`、Firefox は `127.0.0.1`)、答えるのは例のサーバー
+です。カンマで並べた 2 つ目からは、それぞれ別のサーバーが待ち、要求をはじめのサーバーに渡します (自分で `listen`
+する city-library・community-hall・fw-inventory も読みます)。IPv6 の無い機械では `::1` を飛ばします。
 
 ブラウザに無い (または headless で使えない) プラットフォーム API は、spec が
 `page.addInitScript()` で差し替えるか (EyeDropper・Notification・wakeLock・センサー・

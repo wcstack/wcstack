@@ -63,7 +63,7 @@ let server: ChildProcess;
 base.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/garden-plots/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)

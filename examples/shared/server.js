@@ -81,10 +81,20 @@ export function createDemoServer({ port, root, defaultFile = "index.html", api, 
     }
   });
 
-  // WCS_HOST: the address to listen on (the e2e specs pass 127.0.0.1). Without it, `::` as Node's default — and on
-  // Windows a program listening on 127.0.0.1 or 0.0.0.0 at the same port then starts as well, and answers what is
-  // sent to 127.0.0.1 in this server's place (#891)
-  server.listen(port, process.env.WCS_HOST, () => {
+  // WCS_HOST: the address to listen on, or several, comma-separated (the e2e specs pass 127.0.0.1, and 127.0.0.1,::1
+  // where they connect with localhost). Without it, `::` as Node's default — and on Windows a program listening on
+  // 127.0.0.1 or 0.0.0.0 at the same port then starts as well, and answers what is sent to 127.0.0.1 in this server's
+  // place (#891). Each address after the first gets a server of its own, which hands its requests and upgrades here.
+  const [host, ...more] = (process.env.WCS_HOST ?? "").split(",").filter(Boolean);
+  for (const other of more) {
+    const extra = createServer((req, res) => server.emit("request", req, res));
+    extra.on("upgrade", (req, socket, head) => server.emit("upgrade", req, socket, head));
+    // (a machine without IPv6 has no ::1: left out, and localhost reaches 127.0.0.1)
+    extra.on("error", (error) => { if (error.code !== "EADDRNOTAVAIL") throw error; });
+    extra.listen(port, other);
+    server.on("close", () => extra.close());
+  }
+  server.listen(port, host, () => {
     console.log(`🚀 Demo server running at http://localhost:${port}`);
     for (const line of notes) console.log(`   ${line}`);
   });
