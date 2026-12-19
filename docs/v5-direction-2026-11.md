@@ -776,3 +776,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - このブランチで確かめたこと（Windows、Node 22）: state をソースから組んだ上で、vscode-wcs 1,970・lint のスモーク 45・typescript 147（7.1.2 に対する端から端までのテストを含む）、すべて通過。`verify.mjs --heavy` の state と typescript（lint・build・ゲート・typecheck・カバレッジ）も通過。一致の確かめ（ゲートにした段）は 20 件と 20 件で OK、ページ検査は 0 error。
   - 確かめていないこと: testing の段（この変更は server と testing に触れない）。e2e（例のページは変えていない）。
   - 残る罠: コミット済みの `packages/typescript/dist` には `content-mapper.cjs` が無い（dist はリリースで組み直す）。build を挟まない `verify.mjs` の quick tier では、typescript の `contentMapper.e2e.test.ts` が「先に `npm run build` を」と言って落ちる。CI・heavy tier・リリースは build の後に試験するので通る。次の 5.0 の rc で dist が組み直されると消える。
+- 2026-12-19: **server が inline の状態を、間接の eval でコンパイルする（#901）。** main の #907 と同じ変更。上の 2026-12-17 の項（#876）から、server は状態を `vm.compileFunction` で 1 度だけ関数にしていた。V8 は、それがコンパイルした本文の約 3 倍を、関数が要らなくなってもヒープの上限が近づくまで持つ。ファイルの本文はファイルが変わるまで同じだが、inline の本文は、テンプレートがリクエストの値を埋めると描画ごとに違い、描画のたびに積もった（6.5 KB の本文を 200 回、毎回違う値で描くと `gc()` の後に 4.3 MB。間接の eval では 0.3 MB 前後。Node 22）。issue の案の `new Function` は本文の前に 2 行を足すので、スタックが書いた行の 2 行下を指す。間接の eval は書いた行のまま（4.34.0 と #876 と同じ）。ファイルは今までどおり `vm.compileFunction` で、スタックがファイルの名前を言う。
+  - 試験は、何でコンパイルしたかと、スタックが指す行を見る。ヒープで見る試験は、カバレッジを取ると計測が評価したスクリプトを持つので、どちらのコンパイルでも 6.4 MB 増えて見分けられない（CI は `test:coverage` で走る）。
+  - このブランチで確かめたこと: 足した 2 つの試験は、変更の前は 1 つが落ちる（`Function` にすると、もう 1 つが落ちる）。`verify.mjs --heavy`（server）: 全ステップ通過。e2e の ssr-example と ssr-news（state・router・server・testing をこの木から作った）: 17 件すべて通過。衝突は無かった。
+  - 確かめていないこと（issue のとおり）: Node 24 と 26、Bun、Deno、Linux。この機械には Bun も Deno も無い。
