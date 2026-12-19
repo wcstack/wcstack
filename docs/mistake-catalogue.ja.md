@@ -71,7 +71,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 作者に知らせるもの | 項目 |
 |---|---|
 | 設計（書けない、または害が無い） | 46 |
-| 実行時 | 114 |
+| 実行時 | 115 |
 | lint だけ — 条件付きの沈黙 | 36 |
 | 文書だけ — 沈黙 | 70 |
 | 数えない lint の code | 21 |
@@ -288,6 +288,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | setter の中でその setter 自身のパスに書く（`set count(v) { this.count = v }`）、または互いに書き合う 2 つの setter を書く。 | 同じ code: setter のパスはアクセサそのものなので、書けば setter がまた呼ばれ、スタックが溢れるまで続く: 4.16 までは何も名指さない `RangeError`。4.17 から diagnostics の後付けが、setter の呼び出しが 64 段に達したところで循環を添えて `[wcs/setter-cycle]` を投げる。 lint は自分のパスに書く setter を error、2 つ以上の循環を各 setter に warning（条件で止まりうる）で報告する。値は getter が読むデータのパス（`_count`）に置く。 | `wcs/setter-cycle` (varies) |
 | `<wcs-listen>` → state → `<wcs-speak>` を、聞き取り中に読み上げを止めずに繋ぐ。 | code なし: マイクが読み上げを聞き、聞いたものがまた話され、回るたびに長くなる。ページの `<wcs-listen>` が聞いている間に話し始めると、`<wcs-speak>` が `[wcs/speech-echo]` で 1 回警告する。 | — |
 | `wcBindable` の宣言の無いタグ（`<wcs-fetch-header>`）に spread（`...:`）する。 | 同じ code: 取り付けの時点で `#1501`。5.0 から、その束縛だけが失敗して報告される（4.x までは、ページを束ねるより前に要素のクラスが定義されていると state が初期化に失敗した）。ページ直下のネイティブ要素では state が初期化に失敗し、行では束縛が失敗する。 | `wcs/spread-no-bindable` (error) |
+| `<wcs-state>` にオブジェクトでない状態を渡す: ログインしていない利用者の `null`、一覧（`[…]`）、数値や文字列 — `json=`、`state=` が指す JSON の script、`.json` の `src`、モジュールの `export default` で。 | code なし: 5.0 から、要素は何を受け取ったかを言う `#56` で初期化に失敗する（ボリュームは報告して、ページは束ねる）。4.x までは、`null` は `$stream` や `$features` を名指す TypeError で失敗し、配列（ボリュームでは数値と文字列も）はオブジェクトでないものがオブジェクトとして載った（#867）。 | `wcs/state-not-object` (error) |
 | `$stream` のエントリを、`fold` があって `initial` の無い形（`answer: { args, source, fold: foldAnswer }`）か、`source` の無い形で書く。 | code なし: ランタイムは state を取り込むときに拒む（`$stream entry "answer": fold needs an initial value.`）: ページは初期化に失敗し、何も束ねられない — 回答のコンソールのすべてのルートが死んだ。4.32 までの lint は `$stream` を読まなかった。オブジェクトリテラルで書き切ったエントリ（spread・計算されたキー・後で置き換えうる spread の無いもの）を報告する。 継ぎ目アプリ counter-assist（`$stream` の上の LLM の回答のコンソール — docs/seam-apps.ja.md）が見つけた。2026-11-28 に著者が lint の規則を置くと決めた（docs/v4-direction-2026-10.md §5.29）。 | `wcs/stream-declaration` (error) |
 | `$stream` の source から流れでないものを返す: `body` ではなく `Response`、または何も返さない（`return` 忘れ）。 | code なし: 毎回の実行がすぐ TypeError で失敗し、それは `$streamError` にしか届かない。4.33 から diagnostics の後付けが、source が返したものと直し方を流れごとに 1 回言う。ページが失敗を読んでいても言う（`[wcs/stream-source-shape]`）。 継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 `response.body`・async generator・ReadableStream を返す。 | — |
 | `<template>` でない要素に `if:` / `elseif:` / `else:` / `for:` を書く: `<p data-wcs="if: open">`・`<li data-wcs="for: items">`。 | code なし: ランタイムはその名前のプロパティを書くだけで、ほかに何もしない: 要素は常に表示され、一覧は行ごとではなく 1 つ — 何も言わない。ほかの束縛と並べたときは、lint もランタイムも既に拒む（`wcs/template-syntax`）。 継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。 直し方: 要素を `<template data-wcs="if: …">` の中に入れる。ランタイムの diagnostics の後付けは 4.30 から、ページ自身の要素について `[wcs/structural-element]` を報告する（別の変更）。 | `wcs/structural-element` (error) |

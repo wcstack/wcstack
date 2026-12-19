@@ -92,6 +92,7 @@
 | 53 | — | `FilterCurrencyInvalid` | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` | `<code>` |
 | 54 | — | `FilterTimeZoneInvalid` | `filter <filter> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` | `<filter>` `<zone>` |
 | 55 | `wcs/handle-bound-as-value`（文の中に） | `HandleBound`（5.0（未リリース）から） | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` | `<name>` `<tag>` |
+| 56 | — | `StateNotObject`（5.0（未リリース）から） | `the state must be an object, got <kind>: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]}).` — `<kind>` は `null`・`an array`・`number`・`string` など（#867。lint は `wcs/state-not-object`） | 状態 |
 | 101 | `wcs/binding-syntax` | `BindTextNoColon` | `Invalid bindText: "<binding>". Missing ':' separator between propPart and statePart.` | `<binding>` |
 | 102 | `wcs/binding-syntax` | `StructuralTakesNoModifiers` | `"<binding>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` | `<binding>` `<keyword>` |
 | 103 | `wcs/binding-syntax` | `ElseTakesNoValue` | `"<binding>": "else" takes no value — write "else:".` | `<binding>` |
