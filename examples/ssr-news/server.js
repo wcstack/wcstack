@@ -301,4 +301,5 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`ssr-news: ${ORIGIN}${LOCAL ? " (WCS_LOCAL: repository builds)" : ""}`));
+// WCS_HOST: the address to listen on, as in the repository's examples/shared/server.js (#891)
+server.listen(PORT, process.env.WCS_HOST, () => console.log(`ssr-news: ${ORIGIN}${LOCAL ? " (WCS_LOCAL: repository builds)" : ""}`));
