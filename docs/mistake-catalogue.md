@@ -71,7 +71,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # what CI runs
 | What tells the author | Entries |
 |---|---|
 | The design (cannot be written, or harmless) | 46 |
-| The runtime | 115 |
+| The runtime | 116 |
 | The lint only — conditional silence | 36 |
 | The documents only — silence | 70 |
 | Lint codes not counted | 21 |
