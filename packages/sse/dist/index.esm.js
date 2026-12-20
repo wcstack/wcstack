@@ -61,7 +61,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/sse","version":"5.0.0-rc.1"};
+var pkg = {"name":"@wcstack/sse","version":"5.0.0-rc.2"};
 
 /**
  * sseCapabilities.ts
@@ -172,6 +172,7 @@ class SseCore extends EventTarget {
     // 一過性の切断（CONNECTING）には手を出さない。回数は開き直しの試行ごとに数え、open で 0 に戻る。
     _autoReconnect = false;
     _reconnectInterval = 3000;
+    _reconnectJitter = 0.5;
     _maxReconnects = Infinity;
     _reconnectCount = 0;
     _reconnectTimer = null;
@@ -357,6 +358,8 @@ class SseCore extends EventTarget {
         this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
         this._autoReconnect = options.autoReconnect ?? false;
         this._reconnectInterval = options.reconnectInterval ?? 3000;
+        const jitter = options.reconnectJitter;
+        this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
         this._maxReconnects = options.maxReconnects ?? Infinity;
         this._reconnectUrl = options.reconnectUrl ?? null;
         this._reconnectCount = 0;
@@ -546,7 +549,7 @@ class SseCore extends EventTarget {
             this._reconnectCount++;
             this._url = url;
             this._doConnect();
-        }, this._reconnectInterval);
+        }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
     }
     _clearReconnectTimer() {
         if (this._reconnectTimer !== null) {
@@ -770,6 +773,7 @@ class WcsSse extends HTMLElement {
             { name: "raw", attribute: "raw" },
             { name: "autoReconnect", attribute: "auto-reconnect" },
             { name: "reconnectInterval", attribute: "reconnect-interval" },
+            { name: "reconnectJitter", attribute: "reconnect-jitter" },
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "staleAfter", attribute: "stale-after" },
             { name: "manual", attribute: "manual" },
@@ -913,6 +917,15 @@ class WcsSse extends HTMLElement {
     set reconnectInterval(value) {
         reflectAttribute(this, "reconnect-interval", value);
     }
+    // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+    get reconnectJitter() {
+        const attr = this.getAttribute("reconnect-jitter");
+        const parsed = attr ? Number(attr) : 0.5;
+        return Number.isNaN(parsed) ? 0.5 : parsed;
+    }
+    set reconnectJitter(value) {
+        reflectAttribute(this, "reconnect-jitter", value);
+    }
     get maxReconnects() {
         const attr = this.getAttribute("max-reconnects");
         const parsed = attr ? parseInt(attr, 10) : Infinity;
@@ -1000,6 +1013,7 @@ class WcsSse extends HTMLElement {
             staleAfter: this.staleAfter,
             autoReconnect: this.autoReconnect,
             reconnectInterval: this.reconnectInterval,
+            reconnectJitter: this.reconnectJitter,
             maxReconnects: this.maxReconnects,
             // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
             // 空なら何もしない。

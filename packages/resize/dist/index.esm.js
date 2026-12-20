@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/resize","version":"5.0.0-rc.1"};
+var pkg = {"name":"@wcstack/resize","version":"5.0.0-rc.2"};
 
 /**
  * Headless element-size primitive. A thin, framework-agnostic wrapper around the

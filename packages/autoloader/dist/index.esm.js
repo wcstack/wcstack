@@ -155,7 +155,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/autoloader","version":"5.0.0-rc.1"};
+var pkg = {"name":"@wcstack/autoloader","version":"5.0.0-rc.2"};
 
 const COMPONENT_KEYWORD = "@components/";
 function loadImportmap() {

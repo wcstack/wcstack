@@ -6879,17 +6879,20 @@ var IMPORT_STATEMENT_RE = /import\s+(?:[\s\S]*?\sfrom\s*)?['"][^'"]+['"]\s*;?/g;
 function buildCombinedScript(blocks) {
   const out = new VirtualCodeBuilder(WCS_PREAMBLE);
   const bodies = blocks.map((block) => {
-    const stripped = stripWcsImport(block.content);
+    const { code: stripped, blanks } = stripWcsImportRanges(block.content);
+    const gaps = [...blanks];
     const userCode = stripped.replace(IMPORT_STATEMENT_RE, (match, offset2) => {
       out.user(stripped, offset2, offset2 + match.length, block.contentStart);
       out.text("\n");
+      gaps.push([offset2, offset2 + match.length]);
       return " ".repeat(match.length);
     });
-    return { block, userCode };
+    gaps.sort((a, b) => a[0] - b[0]);
+    return { block, userCode, gaps };
   });
-  bodies.forEach(({ block, userCode }, index) => {
+  bodies.forEach(({ block, userCode, gaps }, index) => {
     const annotations = getterAnnotationOffsets(userCode);
-    const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations);
+    const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations, gaps);
     out.text("{\n");
     const exportMatch = /export\s+default\s+/.exec(userCode);
     if (exportMatch === null) {
@@ -6928,18 +6931,30 @@ var VirtualCodeBuilder = class {
   /**
    * `userCode.slice(from, to)` を足し、`sourceStart + from` から HTML へ結ぶ。
    * `annotations` のうち範囲内のオフセットの前に `GETTER_RETURN_ANNOTATION` を挟む。
+   * `gaps`（空白にした区間）はテキストだけ足し、結ばない。
    */
-  user(userCode, from, to, sourceStart, annotations = []) {
+  user(userCode, from, to, sourceStart, annotations = [], gaps = []) {
     let at2 = from;
     for (const offset2 of annotations) {
       if (offset2 < from || offset2 >= to) continue;
-      this.piece(userCode, at2, offset2, sourceStart);
+      this.piece(userCode, at2, offset2, sourceStart, gaps);
       this.code += GETTER_RETURN_ANNOTATION;
       at2 = offset2;
     }
-    this.piece(userCode, at2, to, sourceStart);
+    this.piece(userCode, at2, to, sourceStart, gaps);
   }
-  piece(userCode, from, to, sourceStart) {
+  piece(userCode, from, to, sourceStart, gaps) {
+    let at2 = from;
+    for (const [gapStart, gapEnd] of gaps) {
+      if (gapEnd <= at2 || gapStart >= to) continue;
+      this.mapped(userCode, at2, Math.max(at2, gapStart), sourceStart);
+      const end = Math.min(to, gapEnd);
+      this.code += userCode.slice(Math.max(at2, gapStart), end);
+      at2 = end;
+    }
+    this.mapped(userCode, at2, to, sourceStart);
+  }
+  mapped(userCode, from, to, sourceStart) {
     if (to <= from) return;
     this.mappings.push({ sourceOffsets: [sourceStart + from], generatedOffsets: [this.code.length], lengths: [to - from], data: fullFeatures });
     this.code += userCode.slice(from, to);
@@ -6984,8 +6999,8 @@ function createWcsHtmlVirtualCode(blocks, html) {
   };
 }
 function createScriptVirtualCode(block, index) {
-  const userCode = stripWcsImport(block.content);
-  const { code: wrappedCode, mappings } = wrapWithDefineState(userCode, block);
+  const { code: userCode, blanks } = stripWcsImportRanges(block.content);
+  const { code: wrappedCode, mappings } = wrapWithDefineState(userCode, block, blanks);
   return {
     id: `wcs-script-${index}`,
     languageId: "javascript",
@@ -7003,10 +7018,10 @@ function createScriptVirtualCode(block, index) {
     mappings
   };
 }
-function wrapWithDefineState(userCode, block) {
+function wrapWithDefineState(userCode, block, gaps = []) {
   const out = new VirtualCodeBuilder(WCS_PREAMBLE);
   const annotations = getterAnnotationOffsets(userCode);
-  const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations);
+  const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations, gaps);
   const match = /\bdefineState\s*\(/.test(userCode) ? null : /export\s+default\s+/.exec(userCode);
   if (match === null) {
     user(0, userCode.length);
@@ -7022,10 +7037,18 @@ function wrapWithDefineState(userCode, block) {
   return { code: out.code, mappings: out.mappings };
 }
 function stripWcsImport(code) {
-  return code.replace(
+  return stripWcsImportRanges(code).code;
+}
+function stripWcsImportRanges(code) {
+  const blanks = [];
+  const stripped = code.replace(
     /import\s*\{[^}]*\}\s*from\s*['"](?:@wcstack\/state(?:\/[^'"]*)?|https?:\/\/[^'"]*\/@wcstack\/state(?:@[^'"/]*)?(?:\/[^'"]*)?)['"];?[ \t]*/g,
-    (match) => match.replace(/[^\n]/g, " ")
+    (match, offset2) => {
+      blanks.push([offset2, offset2 + match.length]);
+      return match.replace(/[^\n]/g, " ");
+    }
   );
+  return { code: stripped, blanks };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

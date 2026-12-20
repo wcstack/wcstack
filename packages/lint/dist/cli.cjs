@@ -223,6 +223,10 @@ var WcsDiagnosticCode = {
   // 検査していない — それをファイルに 1 回だけ、最初の束縛の上で言う。stateSchema があれば検査するので黙る。info
   // （継ぎ目アプリ community-hall — 何も出ず `nothing to check:` にも載らないので、検査済みに見えた）。
   StateAbsent: "wcs/state-absent",
+  // オブジェクトでない状態（`null`・配列・数値・文字列）を `json=`・`state=` の JSON の script・`.json` の `src` で渡す。
+  // 5.0 は要素の初期化を `#56` で失敗させる（4.x は `null` を `$stream` / `$features` の TypeError で落とし、配列は
+  // オブジェクトとして黙って載せた — #867）。error。
+  StateNotObject: "wcs/state-not-object",
   // --- existing binding-expression validators (retrofitted) ---
   FilterUnknown: "wcs/filter-unknown",
   FilterArity: "wcs/filter-arity",
@@ -1183,6 +1187,10 @@ var SENTENCES = {
     55
     /* HandleBound */
   ]: (name, tag) => `[wcs/handle-bound-as-value] "${name}" of <${tag}> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).`,
+  [
+    56
+    /* StateNotObject */
+  ]: (value) => `the state must be an object, got ${Array.isArray(value) ? "an array" : value === null ? "null" : typeof value}: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": [\u2026]}).`,
   [
     39
     /* InitIncompatible */
@@ -2728,7 +2736,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.0.0-rc.1";
+var version = "5.0.0-rc.2";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -13232,6 +13240,7 @@ var BUILTIN_TAGS = {
       "raw": "raw",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
+      "reconnectJitter": "reconnect-jitter",
       "maxReconnects": "max-reconnects",
       "staleAfter": "stale-after",
       "manual": "manual",
@@ -13482,6 +13491,7 @@ var BUILTIN_TAGS = {
       "protocols": "protocols",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
+      "reconnectJitter": "reconnect-jitter",
       "maxReconnects": "max-reconnects",
       "binaryType": "binary-type",
       "staleAfter": "stale-after",
@@ -13680,6 +13690,7 @@ var ja = {
   nestedWritePathMissing: (p) => `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u307F\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u65B0\u3057\u3044\u30AD\u30FC\u3092\u4F5C\u308B\u3060\u3051\u3067\u3001\u5BA3\u8A00\u3057\u305F\u30D1\u30B9\u306E\u675F\u7E1B\u306B\u306F\u5C4A\u304D\u307E\u305B\u3093`,
   readPathMissing: (p, top) => top ? `"${p}" \u306F state \u304C\u5BA3\u8A00\u3057\u3066\u3044\u306A\u3044\u30AD\u30FC\u3067\u3059\u3002\u8AAD\u3093\u3060\u6642\u70B9\u3067\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\uFF08#301\uFF09` : `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u8AAD\u307F\u306F undefined \u306B\u306A\u308A\u3001\u305D\u3053\u304B\u3089\u8A08\u7B97\u3057\u305F\u5024\u306F\u9ED9\u3063\u3066\u9055\u3044\u307E\u3059`,
   stateSrcUnread: (src) => `"${src}" \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u3053\u306E state \u306E\u30D1\u30B9\u3082\u30B9\u30AF\u30EA\u30D7\u30C8\u306E\u898F\u5247\u3082\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002src \u306F\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u8AAD\u307F\u307E\u3059\uFF08URL \u306F\u8AAD\u307E\u305A\u3001/ \u304B\u3089\u59CB\u307E\u308B\u30D1\u30B9\u306F wcs-validate --root=<\u30B5\u30A4\u30C8\u306E\u30EB\u30FC\u30C8> \u306E\u3068\u304D\u3060\u3051\u305D\u306E\u4E0B\u3067\u8AAD\u307F\u307E\u3059\uFF09\u3002\u30B5\u30FC\u30D0\u30FC\u3068\u540C\u3058\u4E26\u3073\u306B\u7F6E\u3044\u305F\u30D5\u30A1\u30A4\u30EB\u3092\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u6307\u3059\u304B\u3001--root \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`,
+  stateNotObject: (where, kind) => `${where} \u306E\u72B6\u614B\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3051\u308C\u3070\u306A\u308A\u307E\u305B\u3093\u304C\u3001${{ null: "null", "an array": "\u914D\u5217", "a number": "\u6570\u5024", "a string": "\u6587\u5B57\u5217", "a boolean": "\u771F\u507D\u5024" }[kind] ?? kind} \u3067\u3059\u3002@wcstack/state 5.0 \u306F\u3053\u306E <wcs-state> \u306E\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u307E\u3059\uFF08#56\uFF09\u3002\u5024\u304C\u7121\u3044\u3068\u304D\u3082\u9805\u76EE\u3092\u305D\u308D\u3048\uFF08null \u3067\u306F\u306A\u304F {"name": ""}\uFF09\u3001\u4E00\u89A7\u306F\u5305\u307F\u307E\u3059\uFF08{"items": [\u2026]}\uFF09`,
   stateAbsent: (tag) => `\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u306F\u675F\u7E1B\u304C\u3042\u308A\u307E\u3059\u304C <${tag}> \u304C\u7121\u3044\u306E\u3067\u3001\u675F\u7E1B\u306E\u30D1\u30B9\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u30DA\u30FC\u30B8\u304C\u53D6\u308A\u8FBC\u3080\u65AD\u7247\u3084\u3001state \u3092\u30B9\u30AF\u30EA\u30D7\u30C8\u3067\u4F5C\u308B\u30DA\u30FC\u30B8\uFF09\u3002state \u306E\u3042\u308B\u30DA\u30FC\u30B8\u3092\u691C\u67FB\u3059\u308B\u304B\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u96A3\uFF08\u304B\u4E0A\uFF09\u306E wcstack.manifest.json \u306E stateSchema \u306B\u30D1\u30B9\u3092\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   pathDynamicUnknownValue: (path, n, name, from) => `"${path}" \u306E\u5024${name === void 0 ? "" : from === void 0 ? `\uFF08${name}\uFF09` : `\uFF08${name}\u3002"${from}" \u304B\u3089 import\uFF09`}\u306F\u9759\u7684\u306B\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E0B\u306B\u675F\u306D\u305F\u30D1\u30B9\uFF08${n} \u4EF6\uFF09\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30AD\u30FC\u306B JSDoc \u306E @type \u2014 \u5F62\u304B\u3001\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u30EA\u30C6\u30E9\u30EB\u3092\u6307\u3059 typeof import("./file.js").name\uFF08\u8F9E\u66F8\u306A\u3089\u5168\u90E8\u306E\u30AD\u30FC\u3092\u6301\u3064\u65E2\u5B9A\u306E\u8A00\u8A9E\u306E\u30D5\u30A1\u30A4\u30EB\uFF09\u2014 \u3092\u4ED8\u3051\u308B\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   pathDynamicUnknownType: (path, n, type) => `"${path}" \u306E JSDoc \u306E\u578B ${type} \u306F\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E0B\u306B\u675F\u306D\u305F\u30D1\u30B9\uFF08${n} \u4EF6\uFF09\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u8AAD\u3080\u306E\u306F\u3001\u8AAD\u3081\u308B\u30D5\u30A1\u30A4\u30EB\u306E export interface / export type\u3001.js \u306E @typedef\uFF09\u3002\u5F62\u3092\u305D\u306E\u5834\u3067\u66F8\u304F\u304B\u3001\u540C\u3058\u30B9\u30AF\u30EA\u30D7\u30C8\u306E @typedef \u306B\u3059\u308B\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
@@ -13993,6 +14004,7 @@ var en = {
   nestedWritePathMissing: (p) => `Path "${p}" does not exist in the state definition. The write creates a new key in the object and reaches no binding of a declared path`,
   readPathMissing: (p, top) => top ? `"${p}" is not a key the state declares. Reading it throws (#301)` : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
   stateSrcUnread: (src) => `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
+  stateNotObject: (where, kind) => `The state ${where} gives must be an object, not ${kind}: @wcstack/state 5.0 fails to initialize this <wcs-state> (#56). Give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": [\u2026]})`,
   stateAbsent: (tag) => `This file has bindings but no <${tag}>, so the paths they bind are not checked (a fragment a page includes, or a page whose state is made by script). Check the page that holds the state, or declare the paths in the stateSchema of a wcstack.manifest.json next to (or above) this file to have them checked`,
   pathDynamicUnknownValue: (path, n, name, from) => `The value of "${path}"${name === void 0 ? "" : from === void 0 ? ` (${name})` : ` (${name}, imported from "${from}")`} cannot be read statically, so the ${n === 1 ? "path" : `${n} paths`} bound under it ${n === 1 ? "is" : "are"} not checked. Give the key a JSDoc @type \u2014 its shape, or typeof import("./file.js").name for a module's literal (for a dictionary, the default language's file, which has every key) \u2014 or declare it in the stateSchema of wcstack.manifest.json to have them checked`,
   pathDynamicUnknownType: (path, n, type) => `The JSDoc type ${type} of "${path}" cannot be read, so the ${n === 1 ? "path" : `${n} paths`} bound under it ${n === 1 ? "is" : "are"} not checked (read are an export interface / export type of a file it can read, and a @typedef in a .js). Write the shape in place, make it a @typedef in the same script, or declare it in the stateSchema of wcstack.manifest.json to have them checked`,
@@ -23171,6 +23183,41 @@ function validateStateSources(html, stateTagName = "wcs-state", locale2, fileRea
   }
   return out;
 }
+function notObject(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  return typeof value === "object" ? void 0 : `a ${typeof value}`;
+}
+function validateStateObjects(html, stateTagName = "wcs-state", locale2, fileReader) {
+  const out = [];
+  const report = (where, kind, start, end) => {
+    out.push({ code: WcsDiagnosticCode.StateNotObject, start, end, message: getMessages(locale2).stateNotObject(where, kind), severity: "error" });
+  };
+  for (const element2 of parseWcsStateElements(html, stateTagName)) {
+    if (element2.bindComponent) continue;
+    if (element2.stateAttr !== void 0) {
+      const text3 = findScriptJsonById(html, element2.stateAttr);
+      const kind2 = text3 === null || text3.trim() === "" ? void 0 : notObject(text3);
+      if (kind2 !== void 0) report(`<script id="${element2.stateAttr}">`, kind2, element2.tagStart, element2.tagEnd);
+      continue;
+    }
+    if (element2.srcAttr !== void 0) {
+      const text3 = element2.srcAttr.endsWith(".json") ? fileReader?.(element2.srcAttr) : void 0;
+      const kind2 = text3 ? notObject(text3) : void 0;
+      if (kind2 !== void 0 && element2.srcSpan !== void 0) report(`src="${element2.srcAttr}"`, kind2, element2.srcSpan.start, element2.srcSpan.end);
+      continue;
+    }
+    const kind = element2.jsonAttr === void 0 ? void 0 : notObject(element2.jsonAttr);
+    if (kind !== void 0 && element2.jsonSpan !== void 0) report("json=", kind, element2.jsonSpan.start, element2.jsonSpan.end);
+  }
+  return out;
+}
 function validateStateSchemaDrift(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
   if (applicationSchema === void 0) return [];
   const schemaKeys = schemaTopLevelKeys(applicationSchema);
@@ -24039,6 +24086,8 @@ function validateScope(text3, options, env, inDefinition) {
   const found = [
     ...validateText(text3, options, applicationSchema, env),
     ...validateStateSources(text3, stateTagName, options.locale, fileReader),
+    // a state that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
+    ...validateStateObjects(text3, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text3, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
     ...validateStateSchemaDrift(text3, stateTagName, options.locale, fileReader, applicationSchema)

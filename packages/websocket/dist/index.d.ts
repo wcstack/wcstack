@@ -149,6 +149,7 @@ interface WebSocketConnectOptions {
     protocols?: string | string[];
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
     maxReconnects?: number;
     binaryType?: BinaryType;
     staleAfter?: number;
@@ -165,6 +166,7 @@ declare class WebSocketCore extends EventTarget {
     private _readyState;
     private _autoReconnect;
     private _reconnectInterval;
+    private _reconnectJitter;
     private _maxReconnects;
     private _reconnectCount;
     private _reconnectTimer;
@@ -272,6 +274,8 @@ declare class WcsWebSocket extends HTMLElement {
     set autoReconnect(value: boolean | null | undefined);
     get reconnectInterval(): number;
     set reconnectInterval(value: number | null | undefined);
+    get reconnectJitter(): number;
+    set reconnectJitter(value: number | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get binaryType(): BinaryType;

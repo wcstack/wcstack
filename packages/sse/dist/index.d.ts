@@ -107,6 +107,12 @@ interface SseConnectOptions {
     autoReconnect?: boolean;
     /** Milliseconds to wait before each reopen (default 3000). */
     reconnectInterval?: number;
+    /**
+     * The wait before a reopen varies at random within `reconnectInterval` × (1 ± `reconnectJitter`), from 0 to 1
+     * (default 0.5, since 5.0): streams a restart or a maintenance closed together do not all reopen in the same
+     * instant (#856). 0 waits exactly `reconnectInterval`, as up to 4.x. The same as `<wcs-ws>`.
+     */
+    reconnectJitter?: number;
     /** Most reopens in a row (default Infinity); the count starts again when the stream opens. */
     maxReconnects?: number;
     /**
@@ -199,6 +205,7 @@ declare class SseCore extends EventTarget {
     private _staleTimer;
     private _autoReconnect;
     private _reconnectInterval;
+    private _reconnectJitter;
     private _maxReconnects;
     private _reconnectCount;
     private _reconnectTimer;
@@ -296,6 +303,8 @@ declare class WcsSse extends HTMLElement {
     set autoReconnect(value: boolean | null | undefined);
     get reconnectInterval(): number;
     set reconnectInterval(value: number | null | undefined);
+    get reconnectJitter(): number;
+    set reconnectJitter(value: number | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get manual(): boolean;
