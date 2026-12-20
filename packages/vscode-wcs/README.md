@@ -1,8 +1,8 @@
 # WcStack IntelliSense
 
-A VS Code extension for [@wcstack/state](https://github.com/wcstack/wcstack) 4.0. Provides TypeScript language features for `<wcs-state>` inline scripts, and completions / hover / navigation / diagnostics for `data-wcs` bindings in HTML.
+A VS Code extension for [@wcstack/state](https://github.com/wcstack/wcstack) 5.0. Provides TypeScript language features for `<wcs-state>` inline scripts, and completions / hover / navigation / diagnostics for `data-wcs` bindings in HTML.
 
-> **@wcstack/state 4.0.** The bundled parser and manifest are 4.0's, and the checks follow the 4.0 rules: names 4.0 removed (the 3.2 old names, `$scan`, `substr`) are reported with their replacement, numeric index paths (`items.0.name`, `groups.0.items.1.v`) are not, and the 4.0 settings (`$behavior`, `$features`, `<wcs-state features>`) and the `#direct` modifier are understood. For a project still on 3.x, keep extension 1.21.x (1.21.0 bundles 3.5 and points out, as `wcs/v4-migration` hints, what 4.0 changes).
+> **@wcstack/state 5.0.** The bundled parser and manifest are 5.0's, and the checks follow the 5.0 rules: what 5.0 removed (`#sync=`, `$behavior`'s `sameValueGuard` / `enableDirectionalInitialSync`, the `v5-migration` add-on, `<wcs-storage key>`, `attr.on*:`) is reported as an error with what to write instead; the warnings about what 5.0 made the default (a form sent without `#prevent`, a basename derived from the URL, `radio:` before `value:`, a command bound straight to an event) are gone; and `on…#delegate:` is understood. For a project still on 4.x, keep extension 2.27.x (2.27.0 bundles 4.34 and points out, as `wcs/v5-migration` hints, what 5.0 changes); on 3.x, 1.21.x.
 
 The same validator core is shipped headlessly as the `wcs-validate` CLI ([`@wcstack/lint`](https://www.npmjs.com/package/@wcstack/lint)), so the editor and CI report the same diagnostic codes on the same ranges.
 
