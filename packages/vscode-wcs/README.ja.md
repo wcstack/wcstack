@@ -1,8 +1,8 @@
 # WcStack IntelliSense
 
-[@wcstack/state](https://github.com/wcstack/wcstack) 4.0 用の VSCode 拡張。HTML 内の `<wcs-state>` インラインスクリプトと `data-wcs` 属性にTypeScript 言語機能を提供します。
+[@wcstack/state](https://github.com/wcstack/wcstack) 5.0 用の VSCode 拡張。HTML 内の `<wcs-state>` インラインスクリプトと `data-wcs` 属性にTypeScript 言語機能を提供します。
 
-> **@wcstack/state 4.0。** 同梱のパーサと manifest は 4.0 のもので、検査は 4.0 の規則に従います: 4.0 で外れた名前（3.2 の旧名・`$scan`・`substr`）は書き換え先を添えて報告し、数値の添字のパス（`items.0.name`・`groups.0.items.1.v`）は報告しません。4.0 の設定（`$behavior`・`$features`・`<wcs-state features>`）と修飾子 `#direct` を理解します。3.x のプロジェクトでは拡張 1.21.x を使ってください（1.21.0 は 3.5 を同梱し、4.0 で変わる形を `wcs/v4-migration` の案内で知らせます）。
+> **@wcstack/state 5.0。** 同梱のパーサと manifest は 5.0 のもので、検査は 5.0 の規則に従います: 5.0 で外れたもの（`#sync=`・`$behavior` の `sameValueGuard` / `enableDirectionalInitialSync`・後付け `v5-migration`・`<wcs-storage key>`・`attr.on*:`）は、書き換え先を添えて error で報告します。5.0 が既定にしたもの（`#prevent` の無い送信・URL から導かれる basename・`value:` より前の `radio:`・イベントに直結したコマンド）の警告は外れました。`on…#delegate:` を理解します。4.x のプロジェクトでは拡張 2.27.x を使ってください（2.27.0 は 4.34 を同梱し、5.0 で変わる形を `wcs/v5-migration` の案内で知らせます）。3.x では 1.21.x です。
 
 ## Features
 
