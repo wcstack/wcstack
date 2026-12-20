@@ -15,7 +15,7 @@ import { config } from "../config";
 import type { WcsState } from "../element";
 import { Binding, K_PROP, type RowPlan, type Spec } from "../dom/view";
 import { walked } from "../dom/plan";
-import type { StateList } from "../list";
+import type { StateList, StateRow } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
 import { didYouMean, LINT_HINT } from "../diagnostics/guidance";
 import { explain, render } from "../diagnostics/explain";
@@ -1190,6 +1190,56 @@ function listValue(engine: Engine, l: StateList): void {
   });
 }
 
+// ---------------------------------------------------------------- one object in two arrays (F26, #401)
+
+/** The rows of the data lists (neither a getter's nor under one), by their item, per engine. */
+const rowsByItem = new WeakMap<Engine, WeakMap<object, StateRow[]>>();
+/** The pairs of list paths told about, per engine. */
+const toldShared = new WeakMap<Engine, Set<string>>();
+
+/**
+ * A data list synced: its rows are filed under their items. A row that left, or took another item since, is
+ * passed over when read; an item in one row only keeps an array of one.
+ */
+function fileRows(engine: Engine, l: StateList): void {
+  if (l.pattern.getter || l.pattern.underGetter) return;
+  let byItem = rowsByItem.get(engine);
+  if (!byItem) rowsByItem.set(engine, (byItem = new WeakMap()));
+  for (const r of l.rows) {
+    const o = r.item;
+    if (o === null || typeof o != "object") continue;
+    const rows = byItem.get(o);
+    if (!rows) byItem.set(o, [r]);
+    else if (!rows.includes(r)) byItem.set(o, [...rows.filter((x) => x.alive && x.item === o), r]);
+  }
+}
+
+/** A concrete path: `pattern`'s wildcards filled with `idx`. */
+const at = (pattern: Pattern, idx: number[]): string => {
+  let i = 0;
+  return pattern.path.replace(/\*/g, () => `${idx[i++]}`);
+};
+
+/**
+ * A write into the item of a data list's row. The engine reaches the lists over the same array and those a
+ * getter connects; the row of another array holding the same object is not reached — its bindings, its getters
+ * and a `$getAll` over it keep the old value (F26, the known limitation of 4.x). Said once per pair of list paths.
+ */
+function sharedWrite(engine: Engine, p: Pattern, row: StateRow | null, _old: unknown, _value: unknown, direct: boolean): void {
+  if (!row || !direct || p.last === "*") return;
+  const l = row.list;
+  const o = row.item;
+  if (l.pattern.getter || l.pattern.underGetter || o === null || typeof o != "object") return;
+  const other = rowsByItem.get(engine)?.get(o)?.find((x) => x.alive && x.item === o && x.list.arr !== l.arr);
+  if (!other) return;
+  const key = `${l.pattern.path} ${other.list.pattern.path}`;
+  const told = toldShared.get(engine) ?? new Set<string>();
+  if (told.has(key)) return;
+  toldShared.set(engine, told.add(key));
+  const list = at(other.list.pattern, engine.indexesOf(other.list.parentRow));
+  console.warn(`[@wcstack/state] [wcs/shared-object-two-arrays] "${at(p, engine.indexesOf(row))}" was written in an object that is also "${list}.${other.index}", in another array: the write does not reach it there — its bindings, its getters and a $getAll over it keep the old value (#401). Put a copy in each array, or call $postUpdate("${list}") after the write.`);
+}
+
 /**
  * A drain made patterns (`loose`, before its sweep): a getter may have read a path for the first time — in a
  * row added since, or down a branch of its own code. Checked as the bindings' are; a drain that read no new
@@ -1441,10 +1491,10 @@ export const diagnostics: Feature = {
     hooks.element = chain(chain(chain(chain(chain(chain(hooks.element, secondRoot), bodyBinding), renderedCopy), eventBeforeBinding), lookLater), watchUnbound);
     hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
-    hooks.written = chain(chain(chain(hooks.written, written), elementWrote), setterWrote);
+    hooks.written = chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeSetter);
-    hooks.listSynced = chain(chain(hooks.listSynced, listValue), rowsArrived);
+    hooks.listSynced = chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows);
     hooks.dollar = first(known, hooks.dollar, (_engine, key) => (Object.hasOwn(REMOVED_APIS, key) ? raise(M.ApiRemoved, [key, REMOVED_APIS[key]]) : undefined));
     watchStyles();
     // (a page restored from the back/forward cache is not leaving any more; a server render has no window to hear)
