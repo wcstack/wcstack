@@ -7,7 +7,7 @@
 // Not state: bookkeeping no binding reads.
 let refreshing = null;            // the refresh in flight, shared by every caller
 let streamRetry = null;           // the timer that reopens a stream that gave up
-let streamBackoff = 1000;
+let streamBackoff = 1000;         // the wait before the next reopen: doubled each time, until the stream opens
 let pendingEvents = [];           // stream events waiting for the next batch (a reconnect replays many at once)
 let flushTimer = null;
 let lastTickAt = 0;               // when the 1-second clock last ticked: a long gap means sleep, freeze or throttling
@@ -39,6 +39,8 @@ export default {
   loginLoading: false,
   loginMessage: "",
   appError: "",
+  /** @type {string | null} */
+  operator: null,         // whose drafts and waiting replies the page shows: the last one logged in, kept when a session ends
 
   // ---------------------------------------------------------------- router
   routeParams: {},
@@ -71,6 +73,10 @@ export default {
   ticketLoading: false,
   /** @type {Ticket | null} */
   ticketLive: null,
+  // what was said while the page watched (the chat, our own replies): laid over the ticket as it was loaded, like
+  // ticketLive — a load answered before a message was said, and received after it, does not have it
+  /** @type {{ id: number | null, messages: Message[] }} */
+  ticketSaid: { id: null, messages: [] },
   draft: null,            // <wcs-storage> per ticket: null is what an empty key loads as
   replyMessage: "",
   actionMessage: "",
@@ -97,7 +103,7 @@ export default {
   idleUserState: null,    // null until <wcs-idle> started, then "active" / "idle"
   idleError: null,
   offline: false,
-  /** @type {{ clientId: string, ticketId: number, text: string, at: number }[] | null} */
+  /** @type {{ clientId: string, user: string, ticketId: number, text: string, at: number }[] | null} */
   outbox: null,
   flushing: false,
   lastFlushTry: 0,
@@ -191,7 +197,7 @@ export default {
   get ticketElsewhereLabel() {
     return this.ticketId && this.openElsewhere.includes(this.ticketId) ? "This ticket is open in another tab too — its draft is shared." : "";
   },
-  get draftKey() { return this.ticketId ? `shift-desk.draft.${this.ticketId}` : null; },
+  get draftKey() { return this.ticketId && this.operator ? `shift-desk.draft.${this.operator}.${this.ticketId}` : null; },
   get prefsSnapshot() { return { notifyUrgent: this["prefs.notifyUrgent"], notifyMessages: this["prefs.notifyMessages"] }; },
   set prefsSnapshot(v) { if (v && typeof v === "object") this.prefs = { ...this.prefs, ...v }; },
   get connectionLabel() {
@@ -239,15 +245,22 @@ export default {
     return !t || this.acting || t.status !== "open";
   },
   get replyDisabled() { return !this.ticket || this.ticket.status !== "open"; },
-  /** @returns {{ id: string, from: string, text: string, at: number, mine: boolean, atDate: Date }[]} */
-  get conversation() {
+  /** @returns {Message[]} */
+  get messages() {
     const r = this.ticket;
     if (!r) return [];
+    const said = this.ticketSaid;
+    if (said.id !== r.id) return r.messages;
+    const loaded = new Set(r.messages.map((m) => m.id));
+    return r.messages.concat(said.messages.filter((m) => !loaded.has(m.id)));
+  },
+  /** @returns {{ id: string, from: string, text: string, at: number, mine: boolean, atDate: Date }[]} */
+  get conversation() {
     const me = this["session.user"];
-    return r.messages.slice(-CAPS.chat).map((m) => ({ id: m.id, from: m.from, text: m.text, at: m.at, mine: m.from === me, atDate: new Date(m.at) }));
+    return this.messages.slice(-CAPS.chat).map((m) => ({ id: m.id, from: m.from, text: m.text, at: m.at, mine: m.from === me, atDate: new Date(m.at) }));
   },
   get olderHiddenLabel() {
-    const n = (this.ticket?.messages.length ?? 0) - CAPS.chat;
+    const n = this.messages.length - CAPS.chat;
     return n > 0 ? `${n} older messages are not shown` : "";
   },
   get chatUrl() { return this.ticketId && this.chatToken ? `/ws/chat?ticket=${this.ticketId}&token=${this.chatToken}` : null; },
@@ -263,7 +276,8 @@ export default {
   get presenceOn() { return this.idleUserState !== null; },
   get presenceLabel() { return this.idleUserState === null ? "Presence off" : this.idleUserState === "idle" ? "Away" : "Active"; },
   get isAway() { return this.idleUserState === "idle"; },
-  get outboxList() { return Array.isArray(this.outbox) ? this.outbox : []; },
+  get outboxAll() { return Array.isArray(this.outbox) ? this.outbox : []; },       // every operator's of this browser
+  get outboxList() { return this.outboxAll.filter((o) => o.user === this.operator); },
   get outboxEmpty() { return this.outboxList.length === 0; },
   get outboxLabel() {
     const n = this.outboxList.length;
@@ -326,7 +340,7 @@ export default {
   $watch: {
     loginResult(result) {
       if (!result?.token) return;
-      this.session = { user: this["loginForm.user"], token: result.token, refreshToken: result.refreshToken, expiresAt: result.expiresAt };
+      this.session = { user: this["loginBody.user"], token: result.token, refreshToken: result.refreshToken, expiresAt: result.expiresAt };
       this["loginForm.password"] = "";
       this.loginMessage = "";
       const next = this["routeQuery.next"];
@@ -344,8 +358,16 @@ export default {
       this.streamToken = this.token;
       this.streamSince = snap.seq;
     },
+    sseConnected(connected) {
+      if (!connected) return;
+      // the stream is back, whoever opened it: the next failure starts from 1 s, and a reopen still waiting would
+      // only close this one. Not when errorInfo turns null: every attempt clears it, so the wait would never grow.
+      streamBackoff = 1000;
+      clearTimeout(streamRetry);
+      streamRetry = null;
+    },
     sseErrorInfo(info) {
-      if (!info) { streamBackoff = 1000; return; }
+      if (!info) return;
       // A stream that gave up (an HTTP error: a 502, a 401 from an expired token in the url) is not retried by the
       // browser: reopen it, with a fresh token. Told from errorInfo, not from readyState (sse README).
       if (info.recoverable === false) { if (this.streamUrl) this.scheduleStreamReopen(); return; }
@@ -395,7 +417,10 @@ export default {
       this.today = { date: key, opened: 0, closed: 0, breached: 0 };
       this.pollStats();
     },
-    session(s) { if (s?.token && !this.outboxEmpty) this.flushOutbox(); },
+    session(s) {
+      if (s?.user) this.operator = s.user;
+      if (s?.token && !this.outboxEmpty) this.flushOutbox();
+    },
   },
 
   $on: {
@@ -467,16 +492,18 @@ export default {
     this.navigateUrl = message && !here.startsWith("/login") ? "/login?next=" + encodeURIComponent(here) : "/login";
   },
   async refreshSession() {
+    const refreshToken = this["session.refreshToken"];
+    if (!refreshToken) return false;       // logged out: a 401 may still arrive, and there is nothing to renew
     if (!refreshing) {
       refreshing = (async () => {
-        const refreshToken = this["session.refreshToken"];
-        if (!refreshToken) return false;
         try {
           const res = await fetch("/api/refresh", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken }),
           });
-          if (res.ok) {
-            const body = await res.json();
+          const body = res.ok ? await res.json() : null;
+          // logged out meanwhile, and somebody else may have logged in: the answer is for a session that is over
+          if (this["session.refreshToken"] !== refreshToken) return false;
+          if (body) {
             this.session = { ...this.session, token: body.token, expiresAt: body.expiresAt };
             return true;
           }
@@ -510,6 +537,7 @@ export default {
     });
   },
   async api(method, path, body) {
+    const user = this["session.user"];
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = this.token;
       let res;
@@ -522,7 +550,8 @@ export default {
       } catch {
         return { status: 0, data: null };
       }
-      if (res.status === 401 && attempt === 0 && (await this.refreshSession())) continue;
+      // asked again only for the one who asked: somebody else may have logged in since
+      if (res.status === 401 && attempt === 0 && this["session.user"] === user && (await this.refreshSession())) continue;
       const data = await res.json().catch(() => null);
       return { status: res.status, data };
     }
@@ -591,10 +620,8 @@ export default {
     }
     if (msg.type !== "message") return;
     if (msg.from === "customer") this.customerTyping = false;
-    const r = this.ticketResult;
-    if (r && r.id === this.ticketId && !r.messages.some((m) => m.id === msg.id)) {
-      this.ticketResult = { ...r, messages: r.messages.concat({ id: msg.id, from: msg.from, text: msg.text, at: msg.at }).slice(-CAPS.chatKept) };
-    }
+    this.addMessage(this.ticketId, { id: msg.id, from: msg.from, text: msg.text, at: msg.at });
+    const r = this.ticket;
     if (msg.from === "customer" && this.pageHidden && r && this["prefs.notifyMessages"]) {
       this.notify(`${r.customer} wrote`, msg.text, r.id);
     }
@@ -642,8 +669,8 @@ export default {
   },
 
   // ---------------------------------------------------------------- the outbox
-  enqueue(ticketId, text, clientId = crypto.randomUUID()) {
-    this.outbox = this.outboxList.concat({ clientId, ticketId, text, at: Date.now() });
+  enqueue(user, ticketId, text, clientId = crypto.randomUUID()) {
+    this.outbox = this.outboxAll.concat({ clientId, user, ticketId, text, at: Date.now() });
   },
   async flushOutbox() {
     if (this.flushing || this.offline || !this.loggedIn || this.outboxEmpty) return;
@@ -651,21 +678,22 @@ export default {
     this.lastFlushTry = Date.now();
     try {
       for (const item of this.outboxList) {
+        if (item.user !== this["session.user"]) break;       // another operator by now: it waits for its writer
         const res = await this.api("POST", `/api/tickets/${item.ticketId}/replies`, { text: item.text, clientId: item.clientId });
         if (res.status === 0 || res.status === 401 || res.status >= 500) break;     // still unreachable — try later
-        this.outbox = this.outboxList.filter((o) => o.clientId !== item.clientId);
-        if (res.status === 201) this.addSentMessage(item.ticketId, { id: res.data.id, from: this["session.user"], text: item.text, at: res.data.at });
+        this.outbox = this.outboxAll.filter((o) => o.clientId !== item.clientId);
+        if (res.status === 201) this.addMessage(item.ticketId, { id: res.data.id, from: item.user, text: item.text, at: res.data.at });
         else this.appError = `A reply to #${item.ticketId} was not sent (${res.status === 409 ? "the ticket is closed" : "HTTP " + res.status}): “${item.text}”`;
       }
     } finally {
       this.flushing = false;
     }
   },
-  addSentMessage(ticketId, msg) {
-    const r = this.ticketResult;
-    if (r && r.id === ticketId && !r.messages.some((m) => m.id === msg.id)) {
-      this.ticketResult = { ...r, messages: r.messages.concat(msg) };
-    }
+  addMessage(ticketId, msg) {
+    if (!ticketId || ticketId !== this.ticketId) return;
+    const said = this.ticketSaid.id === ticketId ? this.ticketSaid.messages : [];
+    if (said.some((m) => m.id === msg.id)) return;         // our own reply comes twice: the answer and the chat
+    this.ticketSaid = { id: ticketId, messages: said.concat(msg).slice(-CAPS.chatKept) };
   },
 
   // ---------------------------------------------------------------- notifications
@@ -740,9 +768,13 @@ export default {
     const t = this.ticket;
     const text = (this.draft ?? "").trim();
     if (!t || !text || this.sending) return;
+    const user = this["session.user"];
+    const key = this.draftKey;
+    // the answer may come when another ticket, or another operator, has the box
+    const clearDraft = () => { if (this.draftKey === key) this.draft = ""; };
     if (this.offline || !this.outboxEmpty) {          // keep the order: behind what already waits
-      this.enqueue(t.id, text);
-      this.draft = "";
+      this.enqueue(user, t.id, text);
+      clearDraft();
       this.flushOutbox();
       return;
     }
@@ -752,14 +784,14 @@ export default {
     const res = await this.api("POST", `/api/tickets/${t.id}/replies`, { text, clientId });
     this.sending = false;
     if (res.status === 201) {
-      this.draft = "";
-      this.addSentMessage(t.id, { id: res.data.id, from: this["session.user"], text, at: res.data.at });
+      clearDraft();
+      this.addMessage(t.id, { id: res.data.id, from: user, text, at: res.data.at });
       return;
     }
-    if (res.status === 0 || res.status >= 500 || (res.status === 401 && this.loggedIn === false)) {
-      // unreachable, or the session ended: the outbox sends it again with the same clientId
-      this.enqueue(t.id, text, clientId);
-      this.draft = "";
+    if (res.status === 0 || res.status >= 500 || (res.status === 401 && this["session.user"] !== user)) {
+      // unreachable, or the session ended: the outbox sends it again, as its writer, with the same clientId
+      this.enqueue(user, t.id, text, clientId);
+      clearDraft();
       return;
     }
     if (res.status === 422) { this.replyMessage = res.data?.errors?.text ?? "Check the reply."; return; }

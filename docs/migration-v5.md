@@ -40,7 +40,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | `undefined` is written to an element's input | `[wcs/input-undefined]` (since 4.17) | [undefined-input](#undefined-input) |
 | An `on*:` handler listens on its element; delegation is opt-in | `[wcs/delegated-current-target]`, when a handler throws | [event-delegation](#event-delegation) |
 | The router derives no basename | `[wcs/base-href-missing]` | [base-href](#base-href) |
-| A form that posts under the router's basename is sent to the server | — | [post-form](#post-form) |
+| A form that posts under the router's basename is sent to the server (since 4.35) | — | [post-form](#post-form) |
 | `<wcs-storage>` takes its key as `storage-key` only | `<wcs-storage>` given a `key` | [storage-key](#storage-key) |
 | `<wcs-ws>` and `<wcs-sse>` vary the wait before a reconnect by ±50% | — | [reconnect-jitter](#reconnect-jitter) |
 | An element's inputs are applied before its `trigger:` and `radio:`; a command is called with the inputs written before it | — (lint) | [inputs-before-commands](#inputs-before-commands) |
@@ -194,9 +194,9 @@ What it does not see: the notices about an element's own bindings (a stored valu
 <a id="post-form"></a>
 ## A form that posts is sent to the server
 
-- **4.x**: in a browser with the Navigation API, the router takes a `<form method="post">` whose `action` is under its basename as a route change: nothing is sent, the fields are dropped, the URL becomes the `action`, and the route for that path (or the fallback) is drawn, without a word. A browser without the Navigation API sends the form.
-- **5.0**: the form is sent to the server in every browser, and the document the server answers with replaces the page. With `leaveConfirm` set the router asks first, as for a link that leaves the page. A `method="get"` form under the basename stays an SPA navigation.
-- **Affected**: a page that counted on a posting form changing the route — a handler that keeps the fields and lets the submission go on to a "thanks" route. On 5.0 the submission reaches the server, which has to answer it.
+- **Up to 4.34**: in a browser with the Navigation API, the router takes a `<form method="post">` whose `action` is under its basename as a route change: nothing is sent, the fields are dropped, the URL becomes the `action`, and the route for that path (or the fallback) is drawn, without a word. A browser without the Navigation API sends the form.
+- **Since 4.35** (so on 5.0): the form is sent to the server in every browser, and the document the server answers with replaces the page. With `leaveConfirm` set the router asks first, as for a link that leaves the page. A `method="get"` form under the basename stays an SPA navigation.
+- **Affected**: a page that counted on a posting form changing the route — a handler that keeps the fields and lets the submission go on to a "thanks" route. Since 4.35 the submission reaches the server, which has to answer it.
 - **For both**: prevent the submission and navigate from the handler (`onsubmit#prevent:`, then write `navigateUrl`); a form that only navigates can be `method="get"`.
 
 <a id="storage-key"></a>

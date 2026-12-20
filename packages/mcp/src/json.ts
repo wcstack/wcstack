@@ -9,8 +9,8 @@ const MAX_DEPTH = 32;
 
 /** What was thrown, as text. Anything can be: an `Error`, a string, `null`, an object without a prototype. */
 export function textOf(thrown: unknown): string {
-  if (thrown instanceof Error) return thrown.message;
   try {
+    if (thrown instanceof Error) return String(thrown.message);
     return typeof thrown === "object" && thrown !== null ? JSON.stringify(toJsonable(thrown)) : String(thrown);
   } catch {
     return "something that cannot be shown";
@@ -78,6 +78,11 @@ function convert(value: unknown, depth: number, parents: object[]): unknown {
  */
 export function toJsonable(value: unknown): unknown {
   return attempt(() => convert(value, 0, []));
+}
+
+/** A state path with the rows of its `*`, as an answer writes it: `"todos.*.done [1]"`. */
+export function placeOf(path: string, indexes: readonly number[] = []): string {
+  return indexes.length === 0 ? path : `${path} [${indexes.join(",")}]`;
 }
 
 /** A short name for what a value is: `"string"`, `"null"`, `"array(3)"`, `"object"`, … */

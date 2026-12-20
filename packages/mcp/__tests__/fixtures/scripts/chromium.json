@@ -1,0 +1,741 @@
+{
+ "version": "149.0.7827.55",
+ "ga4": {
+  "value": [
+   [
+    [
+     "js",
+     1
+    ],
+    [
+     "config",
+     "G-X"
+    ]
+   ],
+   true,
+   "function"
+  ],
+  "errors": []
+ },
+ "gtm": {
+  "value": [
+   [
+    {
+     "event": "gtm.js"
+    }
+   ],
+   [
+    "https://www.googletagmanager.com/gtm.js?id=GTM-X",
+    ""
+   ]
+  ],
+  "errors": []
+ },
+ "namespace": {
+  "value": [
+   {
+    "api": "/v2",
+    "ready": true,
+    "again": 1
+   },
+   true,
+   2,
+   2,
+   2,
+   true,
+   "undefined",
+   false,
+   true
+  ],
+  "errors": []
+ },
+ "umd": {
+  "value": [
+   1,
+   1,
+   2,
+   true
+  ],
+  "errors": []
+ },
+ "onlyForScripts": {
+  "value": [
+   [
+    1,
+    2,
+    "function",
+    4,
+    "function"
+   ],
+   null,
+   null,
+   null,
+   4,
+   "function"
+  ],
+  "errors": []
+ },
+ "lateGlobal": {
+  "value": "hi",
+  "errors": []
+ },
+ "wrapped": {
+  "value": [
+   "mine",
+   "asked",
+   true,
+   true,
+   true,
+   [
+    "/api/a"
+   ],
+   [
+    "/api/a",
+    "timer"
+   ]
+  ],
+  "errors": []
+ },
+ "process": {
+  "value": [
+   "production",
+   "production",
+   true
+  ],
+  "errors": []
+ },
+ "body": {
+  "value": [
+   [
+    null
+   ],
+   ""
+  ],
+  "errors": [
+   "Cannot read properties of null (reading 'classList')"
+  ]
+ },
+ "pieces": {
+  "value": [
+   [
+    "me",
+    "1",
+    "head",
+    null,
+    {
+     "a": 1
+    },
+    "stylesheet",
+    "style",
+    null
+   ],
+   "a < b & c",
+   "/dark.css",
+   null,
+   null,
+   null
+  ],
+  "errors": []
+ },
+ "write": {
+  "value": [
+   [
+    true,
+    "/x/"
+   ],
+   [
+    "a",
+    "b"
+   ],
+   "/x/y"
+  ],
+  "errors": []
+ },
+ "loading": {
+  "value": [
+   "loading",
+   "state interactive 2",
+   "on interactive",
+   "DOMContentLoaded interactive true",
+   "window too",
+   "state complete 2",
+   "on complete",
+   "load complete",
+   "onload",
+   "pageshow false"
+  ],
+  "errors": []
+ },
+ "bodyOnload": {
+  "value": [
+   "body load",
+   "click true",
+   "hash"
+  ],
+  "errors": []
+ },
+ "bodyInline": {
+  "value": [
+   [
+    [
+     "loading",
+     true,
+     false,
+     "s1",
+     "section",
+     null
+    ],
+    [
+     true,
+     1,
+     3
+    ]
+   ],
+   "set",
+   [
+    "p",
+    "section",
+    "script",
+    "hr",
+    "i"
+   ],
+   1
+  ],
+  "errors": []
+ },
+ "bodyWrite": {
+  "value": [
+   [
+    true,
+    "ul",
+    "wrote"
+   ],
+   [
+    "one",
+    "two",
+    "three"
+   ]
+  ],
+  "errors": []
+ },
+ "bodyThrows": {
+  "value": [
+   1,
+   "error error",
+   2
+  ],
+  "errors": [
+   "nope is not defined",
+   "Unexpected end of input"
+  ]
+ },
+ "notScripts": {
+  "value": [
+   "upper",
+   "module all the same"
+  ],
+  "errors": []
+ },
+ "order": {
+  "value": [
+   [
+    "classic c",
+    "defer inline",
+    "last",
+    "state interactive",
+    "head module true interactive",
+    "defer interactive d",
+    "dep",
+    "module interactive null undefined",
+    "loaded",
+    "body module",
+    "after await",
+    "DOMContentLoaded",
+    "state complete",
+    "load"
+   ],
+   "undefined",
+   "undefined"
+  ],
+  "errors": []
+ },
+ "moduleImports": {
+  "value": [
+   [
+    "/deep/lib.js",
+    "/deep/data.json?x=1",
+    "part",
+    1,
+    1,
+    "/deep/"
+   ],
+   1,
+   "part"
+  ],
+  "errors": []
+ },
+ "moduleThrows": {
+  "value": [
+   1,
+   "heard gone is not defined",
+   "heard from the dependency",
+   "element",
+   2
+  ],
+  "errors": [
+   "gone is not defined",
+   "from the dependency"
+  ]
+ },
+ "moduleWaits": {
+  "value": [
+   [
+    "starts",
+    "next",
+    "DOMContentLoaded"
+   ],
+   [
+    "starts",
+    "next",
+    "DOMContentLoaded",
+    "goes on"
+   ]
+  ],
+  "errors": []
+ },
+ "added": {
+  "value": [
+   [
+    "inline true",
+    "after inline",
+    "after src undefined",
+    "cloned",
+    "after clone",
+    "module"
+   ],
+   [
+    "file x",
+    "onerror",
+    "onload 1",
+    "second"
+   ],
+   true
+  ],
+  "errors": []
+ },
+ "upgraded": {
+  "value": [
+   [
+    "HTMLElement",
+    "undefined",
+    "new one 1 true",
+    "one a null 1",
+    "one c null 3",
+    "in one 1 body",
+    "new two 1 true",
+    "in two 1 x-x",
+    "new three 0 true",
+    "three c null ",
+    "in three 1 body",
+    "next line",
+    "defined true"
+   ],
+   true,
+   5,
+   "X",
+   "b"
+  ],
+  "errors": []
+ },
+ "definedInBody": {
+  "value": [
+   [
+    "one 1",
+    "two 0"
+   ],
+   true
+  ],
+  "errors": [
+   "no early",
+   "no "
+  ]
+ },
+ "upgradedShadow": {
+  "value": [
+   [
+    "v in one",
+    "w 2"
+   ],
+   "one",
+   true
+  ],
+  "errors": []
+ },
+ "throws": {
+  "value": [
+   [
+    [
+     "string",
+     "string",
+     "number",
+     "missing is not defined"
+    ],
+    [
+     "string",
+     "string",
+     "number",
+     "gone is not defined"
+    ]
+   ],
+   [
+    "missing is not defined",
+    "gone is not defined"
+   ],
+   1,
+   "undefined",
+   1
+  ],
+  "errors": [
+   "missing is not defined",
+   "gone is not defined"
+  ]
+ },
+ "throwsLoaded": {
+  "value": 1,
+  "errors": [
+   "nope is not defined",
+   "nor is not defined"
+  ]
+ },
+ "inline": {
+  "value": [
+   [
+    [
+     "b",
+     "click",
+     "tea",
+     "object"
+    ],
+    "stay",
+    "p",
+    "changed",
+    "set"
+   ],
+   "/inline"
+  ],
+  "errors": []
+ },
+ "hashInHead": {
+  "value": [
+   0,
+   "#/home"
+  ],
+  "errors": []
+ },
+ "hashAtLoad": {
+  "value": [
+   0,
+   "#/shown"
+  ],
+  "errors": []
+ },
+ "linkTakenOut": {
+  "value": [
+   "next a",
+   "slot"
+  ],
+  "errors": []
+ },
+ "afterBody": {
+  "value": [
+   [
+    "body"
+   ],
+   "ready",
+   [
+    "p",
+    "meta",
+    "p",
+    "script",
+    "i"
+   ],
+   "b",
+   "body",
+   [
+    "title",
+    "script"
+   ]
+  ],
+  "errors": []
+ },
+ "lessThan": {
+  "value": [
+   [
+    "012",
+    true,
+    true
+   ],
+   true,
+   "@media (width<600px){p{color:red}}",
+   "a<b",
+   true
+  ],
+  "errors": []
+ },
+ "innerHtml": {
+  "value": [
+   [
+    "new 1 1",
+    "a1",
+    "in x",
+    "new 2 1",
+    "a2",
+    "",
+    "in y",
+    "new 3 1",
+    "a3",
+    "in z",
+    "HTMLElement",
+    "new 4 1",
+    "a4",
+    "imported true",
+    "in t"
+   ],
+   "<li><h-tag a=\"1\"><b>#x</b></h-tag></li>",
+   "<h-tag a=\"2\"><b>#y</b></h-tag>",
+   "<h-tag a=\"3\"><b>#z</b></h-tag>"
+  ],
+  "errors": []
+ },
+ "constructedOnce": {
+  "value": [
+   [
+    "item 1",
+    "item 2"
+   ],
+   2
+  ],
+  "errors": []
+ },
+ "texts": {
+  "value": [
+   [
+    "Uncaught SyntaxError: Identifier 'top' has already been declared",
+    2,
+    "Uncaught Error: bad",
+    "load",
+    "hashbang",
+    "by an added map",
+    5,
+    true,
+    "a,b"
+   ],
+   "<script>no</script>",
+   "<style>",
+   0,
+   "<p class=\"off\">off</p>",
+   "first"
+  ],
+  "errors": [
+   "Identifier 'top' has already been declared",
+   "bad"
+  ]
+ },
+ "elementNames": {
+  "value": [
+   "1",
+   5,
+   5,
+   "function",
+   "4",
+   "1",
+   true,
+   "undefined",
+   false,
+   "module's",
+   5,
+   "function",
+   5,
+   "b",
+   "b"
+  ],
+  "errors": []
+ },
+ "upgradedOnce": {
+  "value": [
+   [
+    "new one",
+    "one a1",
+    "in one",
+    "new two",
+    "--",
+    "new cloned",
+    "cloned a1",
+    "in cloned",
+    "--",
+    "new loose",
+    "in loose",
+    "--",
+    "in two",
+    "--",
+    "new one",
+    "out two",
+    "one a1",
+    "one c9",
+    "in one",
+    "out cloned",
+    "in cloned",
+    "out loose",
+    "in loose",
+    "out one",
+    "in one",
+    "--",
+    "SyntaxError",
+    "NotSupportedError"
+   ],
+   true
+  ],
+  "errors": []
+ },
+ "badConstructor": {
+  "value": [
+   [
+    [
+     "bad-child",
+     "<bad-child></bad-child>",
+     true,
+     false
+    ],
+    [
+     "bad-attribute",
+     "<bad-attribute></bad-attribute>",
+     true,
+     false
+    ],
+    [
+     "good-one",
+     "<good-one></good-one>",
+     false,
+     true
+    ]
+   ],
+   "<bad-child id=\"parsed\"></bad-child>",
+   "<later-one><i></i></later-one>"
+  ],
+  "errors": [
+   "The result must not have children",
+   "Failed to execute 'createElement' on 'Document': The result must not have children",
+   "Failed to execute 'createElement' on 'Document': The result must not have attributes"
+  ]
+ },
+ "templateScripts": {
+  "value": [
+   [
+    "in a table tbody",
+    "once",
+    "from a template",
+    "from a template",
+    "fragment"
+   ],
+   "1seen.push(\"in a table \" + document.currentScript.parentNode.localName)2"
+  ],
+  "errors": []
+ },
+ "undeclared": {
+  "value": [
+   5,
+   "named",
+   "undefined",
+   "ReferenceError counter is not defined",
+   2,
+   3,
+   3,
+   4,
+   "undefined",
+   "undefined",
+   "undefined",
+   "undefined",
+   "no process"
+  ],
+  "errors": []
+ },
+ "importMaps": {
+  "value": [
+   "/importMaps",
+   "/maps/a.js",
+   "/x.js",
+   "TypeError",
+   "a c",
+   "bad fails",
+   "late b",
+   "no inner",
+   "pass import.meta.url to it"
+  ],
+  "errors": []
+ },
+ "associated": {
+  "value": [
+   [
+    "NotSupportedError",
+    "NotSupportedError",
+    "submitted [[\"b\",\"y\"]]",
+    "invalid f-some",
+    "submitted [[\"b\",\"y\"]]",
+    "reset",
+    "invalid f-some"
+   ],
+   false
+  ],
+  "errors": []
+ },
+ "microtasks": {
+  "value": [
+   "number",
+   "number",
+   "undefined"
+  ],
+  "errors": []
+ },
+ "definedSelector": {
+  "value": [
+   [
+    "d-two"
+   ],
+   3,
+   false,
+   true,
+   null
+  ],
+  "errors": []
+ },
+ "rejections": {
+  "value": [
+   "nobody caught it",
+   true
+  ],
+  "errors": []
+ },
+ "connectedOrder": {
+  "value": [
+   "in outer",
+   "in inner",
+   "out outer",
+   "out inner",
+   "in one",
+   "in two"
+  ],
+  "errors": []
+ },
+ "writes": {
+  "value": [
+   [
+    true,
+    "wrote"
+   ],
+   true,
+   false,
+   3
+  ],
+  "errors": []
+ }
+}

@@ -13,7 +13,7 @@ wcstack の文書のほとんどは、ページが wcstack のものだと仮定
 | 戻る／進むがキャッシュの写しを戻す（htmx の履歴、Turbo のスナップショットのキャッシュ、Livewire の `wire:navigate`） | 写しは描いたままのページです: 描き直す元の `<template>` も、更新するコメントの束縛もありません。見た目は正しく、二度と変わりません。4.20 から `diagnostics` add-on が警告します（`[wcs/rendered-copy]`）。 | アイランドのあるページではキャッシュを切ります: `<body>` に `hx-history="false"`、`<meta name="turbo-cache-control" content="no-cache">`。戻るはサーバーからページを読み込みます（往復が 1 回増え、htmx はスナップショットが無いとスクロール位置を戻しません）。Livewire では、ページを読み込み直します（[Livewire のページで](#livewire-のページで)）。 |
 | 束縛が描く要素をサーバーが更新する（`hx-swap-oob`） | 束縛された要素が束縛の無い要素に置き換わり、束縛はもう無い古い要素へ書き続けます。 | 1 つの要素の持ち主は 1 人: アイランドが描くか、サーバーが描くか。 |
 | Livewire がコンポーネントを描き直す | コンポーネントの DOM をサーバーの HTML に合わせて書き直します: 束縛がそこに描いた文字・行・属性は消え、次に一覧へ書き込むと失敗します（`reading 'insertBefore'`）。 | コンポーネントの中のアイランドを `wire:ignore` の付いた要素に入れ、ルートと volume はコンポーネントの外に置き、値はイベントで渡します（[Livewire のページで](#livewire-のページで)）。 |
-| アイランドを React や Vue のコンポーネントの中に置く | コンポーネントのテンプレートに書いた束縛は、ページの走査より後に入るので束縛されません。そこに書いた `<template>` は `.content` が空です: 渡しても `for:` は 1 行も描きません。5.0（未リリース）から `diagnostics` add-on が警告します（`[wcs/template-children]`）。4.34 までは何も言いませんでした。 | コンポーネントには空の要素を描かせ、その中に HTML の文字列からアイランドを作ります（[React や Vue のコンポーネントの中のアイランド](#react-や-vue-のコンポーネントの中のアイランド)）。I/O ノードだけで足りるなら、状態を使わずに[アダプター](./framework-adapter-integration.ja.md)経由で使います。 |
+| アイランドを React や Vue のコンポーネントの中に置く | コンポーネントのテンプレートに書いた束縛は、ページの走査より後に入るので束縛されません。そこに書いた `<template>` は `.content` が空です: 渡しても `for:` は 1 行も描きません。4.35 から `diagnostics` add-on が警告します（`[wcs/template-children]`）。4.34 までは何も言いませんでした。 | コンポーネントには空の要素を描かせ、その中に HTML の文字列からアイランドを作ります（[React や Vue のコンポーネントの中のアイランド](#react-や-vue-のコンポーネントの中のアイランド)）。I/O ノードだけで足りるなら、状態を使わずに[アダプター](./framework-adapter-integration.ja.md)経由で使います。 |
 | `for:` / `if:` のテンプレートの中の htmx の属性 | 行は htmx がページを処理した後で複製されるので、行の中の `hx-get` は htmx に見えません。`hx-*` を変える束縛も見えません（htmx は要素を処理するときにそれを読みます）。 | `hx-*` は wcstack のテンプレートの外に置くか、行に `htmx.process()` を呼びます。 |
 | 束縛が応えるイベントで htmx が決める | htmx はイベントの配送の中で動き、wcstack は束縛を 1 マイクロタスク後に当てます。束縛が付ける属性（`attr.data-invalid:`）は、htmx が読むときにはまだ前の値です。 | htmx 自身のイベント（`htmx:confirm`）で決めるか、トリガーに `delay:` を付けます。 |
 | サーバーのテンプレートも `{{ }}` を使う | サーバーがページに残した CMS の欄が束縛になってしまいます。 | 状態に `$behavior: { enableMustache: false }` を書き、束縛は `data-wcs` とコメントの束縛（`<!--@@: x-->`）で書きます。4.20 から lint もこの宣言に従います。 |
@@ -236,7 +236,7 @@ onBeforeUnmount(() => unmount());
 <template><div ref="el"></div></template>
 ```
 
-- **コンポーネントのテンプレートではなく、HTML の文字列で書きます。** React と Vue は `<template>` を作り、子を `.content` ではなく要素そのものに足します: そこの `for:` や `if:` は何も描きません（5.0（未リリース）から `[wcs/template-children]`）。また React は、wcstack が目印に置き換えた `<template>` を外そうとして失敗します（`removeChild` の `NotFoundError`）。
+- **コンポーネントのテンプレートではなく、HTML の文字列で書きます。** React と Vue は `<template>` を作り、子を `.content` ではなく要素そのものに足します: そこの `for:` や `if:` は何も描きません（4.35 から `[wcs/template-children]`）。また React は、wcstack が目印に置き換えた `<template>` を外そうとして失敗します（`removeChild` の `NotFoundError`）。
 - **付けるたびに作り直します。** 手放したノードは束縛し直されません。React の Strict Mode は、開発時に effect・その後始末・もう一度 effect、と走らせます: ノードを持ち続けるアイランド —— `dangerouslySetInnerHTML` で置き、effect で `bind`、後始末で `release` するもの —— は、そこでは変わらなくなり、本番ビルドでは動きます。
 - **値は props から状態へ、戻りはイベントで渡します。** Vue では `watch(() => props.user, (user) => writeState("user", user), { immediate: true })` と書きます。写しを渡さないと、状態への書き込みが props そのものを変えます。props から来たパスへ状態から書き込まず、利用者が入力中の値は別のキーに持ってください。effect（`watch`）は prop が変わったときに走り、Inertia は等しい値で返ってきた prop のオブジェクトを使い続けます: サーバーの値が変わらなければ、状態が変えた値はページに残ります。
 - **ルートはコンポーネントより長生きします。** Inertia ではページよりも長生きし、その値も残ります。

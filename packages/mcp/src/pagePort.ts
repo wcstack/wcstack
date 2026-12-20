@@ -6,7 +6,7 @@
 import type { ConsoleMessage } from "./consoleTap.js";
 import { createPageHost, type OpenedPage, type PageHost, type PageHostOptions, type Position, type Returned, type StateChange, type StateKey, type CallResult, type FireResult, type Whereabouts } from "./host.js";
 import { textOf, toJsonable } from "./json.js";
-import type { PageRequest } from "./network.js";
+import type { PageRequest, Received } from "./network.js";
 import type { Contents, DialogAnswer, StoredChange } from "./window.js";
 
 /** What a page can be asked, by the name of the `PageHost` method: the arguments, and the answer. */
@@ -20,6 +20,7 @@ export interface PageCalls {
   fire: [args: Parameters<PageHost["fire"]>, value: FireResult];
   go: [args: Parameters<PageHost["go"]>, value: Position];
   respond: [args: Parameters<PageHost["respond"]>, value: void];
+  send: [args: Parameters<PageHost["send"]>, value: void];
   /** Nothing but the report. */
   wait: [args: [], value: void];
   /** All that the site has stored. */
@@ -34,9 +35,13 @@ export type PageCall = keyof PageCalls;
 export interface Report extends Whereabouts {
   readonly changes: readonly StateChange[];
   readonly requests: readonly PageRequest[];
+  /** What the page sent over its open connections, when it sent something. */
+  readonly received?: readonly Received[];
   readonly console: readonly ConsoleMessage[];
   readonly returned: readonly Returned[];
   readonly stored: readonly StoredChange[];
+  /** What the page did to its history (`PageHost.takeMoves()`), when it did something. */
+  readonly history?: readonly string[];
   /** The cookies, when they changed. */
   readonly cookies?: readonly string[];
 }
@@ -79,6 +84,8 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
   };
   const reportNow = (): Report => {
     const cookies = part(() => host.takeCookies(), undefined);
+    const received = part(() => host.takeReceived(), []);
+    const history = part(() => host.takeMoves(), []);
     return {
       changes: part(() => host.takeChanges(), []),
       requests: part(() => host.takeRequests(), []),
@@ -86,6 +93,8 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
       stored: part(() => host.takeStored(), []),
       ...(cookies === undefined ? {} : { cookies }),
       ...part(() => host.takeWhereabouts(), {}),
+      ...(history.length === 0 ? {} : { history }),
+      ...(received.length === 0 ? {} : { received }),
       // (last: the others may have added to it)
       console: host.takeConsole(),
     };
@@ -101,7 +110,12 @@ export async function servePage(port: Port, options: PageHostOptions): Promise<P
         came = { error: textOf(error) };
       }
       host.answerDialogs("accept");
-      port.postMessage({ kind: "answer", id, ...came, ...(call === "tree" ? {} : { report: reportNow() }) });
+      try {
+        port.postMessage({ kind: "answer", id, ...came, ...(call === "tree" ? {} : { report: reportNow() }) });
+      } catch (error) {
+        // (without an answer the page would be taken for one that hangs)
+        port.postMessage({ kind: "answer", id, error: `The answer cannot be sent: ${textOf(error)}` });
+      }
     })();
   });
   // (a page may write many times in a turn: one word for them)
