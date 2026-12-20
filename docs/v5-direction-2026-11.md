@@ -832,3 +832,4 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - 大きさ: diagnostics 16,573 → 16,935 B（rc.2 の基準値の上限 17,070 B まで 135 B）。core は 0 B。
   - 確かめたこと: 単体の試験 9 件（#401 の形 A と B、ルートの 2 つの一覧、組ごとに 1 回、同じ配列・getter の一覧・要素の置き換え・外れたオブジェクト・プリミティブには言わない。形 A では、言うとおりもう片方の行が古い値のままであることも見る）。state の全体と `test:coverage`、規模の検証（33 件）。作り直した dist の上の e2e の全体（804 件、例のアプリのどれも言わなかった）。隣の dist を読む camera・fetch・storage・upload と、router・devtools・testing の試験。
   - 残り: 閉じるか、共有を拒むかは、§5 のとおり後で決める。
+  - 同じ日に文面を直した: 「its getters and a $getAll over it keep the old value」は言い過ぎだった。古い値のままなのは、もう片方の行の束縛、その行 getter、その getter への `$getAll` で、そのキーの読み取りは `$getAll` も含めて新しい値を見る（state README の「`$getAll` には新しい値が見える」のとおり。skill の 5.0 の下書きが README と CHANGELOG の食い違いとして見つけ、実際に動かして確かめた）。知らせ・CHANGELOG・目録の effect を直し、それを押さえる試験を 1 件足した（10 件）。同じ見直しで、CHANGELOG の「入力を `trigger:` などの前に」の項目に残っていた「コマンドを更新の後に届ける半分はまだこの下書きに無い」を、採らなかった設計として直した。
