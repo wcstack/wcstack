@@ -538,7 +538,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
 - **#857 upload の raw**: `body="raw"`（既定 `multipart`）でファイル 1 つをそのまま送る。2 つ以上なら送らずに `error`。Content-Type は `<wcs-upload-header>`、無ければ `file.type`、それも空なら `application/octet-stream`。今の「Content-Type を付けると警告する」は multipart のときだけ。ヘッダーの組を渡す入力と、応答のヘッダーの出力は外す。
 - **#870 の案 3**: データだけの volume は、持ち主がページを去っていれば引き継げるようにする（「unmount は無い」を変える）。部分の入れ替えで seed を使うページが多いと分かってから。それまでは文書の書き方（ルートの道に書く）と、断るときの文言（#915）。
 - **#894 の知らせ**: 新しいルートの中に前のルートが歩いた要素があれば名指す（`[wcs/rendered-copy]` の、キャッシュを切っていても出る誤った案内もこれで直す）。歩いた要素の集合で見分ける案は試していない。Light DOM の部品の中身や SSR の印の付いた要素が当たりうるので、試作して誤報を測ってから。
-- **空のクリップを知らせる**（2026-12-19、e2e の調べから — docs/verification-practices-study.ja.md §4.4）: ハードウェアの映像の符号化器のある機械では、約 2 秒より短い録画がヘッダーだけの WebM（Cluster が無い、110 B）になり、`<wcs-recorder>` はそれを普通のクリップとして渡す。`recorded` の前に先頭を読み、映像が無ければ知らせる（`error` か警告）。入れ物ごとの見分けが要る（Safari は mp4）。Chromium への報告は著者の判断。
+- **空のクリップを知らせる**（2026-12-19、e2e の調べから — docs/verification-practices-study.ja.md §4.4）: ハードウェアの映像の符号化器のある機械では、約 2 秒より短い録画がヘッダーだけの WebM（Cluster が無い、110 B）になり、`<wcs-recorder>` はそれを普通のクリップとして渡す。`recorded` の前に先頭を読み、映像が無ければ知らせる（`error` か警告）。入れ物ごとの見分けが要る（Safari は mp4）。Chromium に報告した（2026-12-21、[issue 599028673](https://issues.chromium.org/issues/599028673)）。
 
 ## 7. 5.0 の出し方
 
