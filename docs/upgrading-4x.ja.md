@@ -577,7 +577,19 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策は無い: このリリースは挙動を変えない。5.0 でも同じに動く書き方は [migration-v5.ja.md](./migration-v5.ja.md) にある。
 
-## 4.34.0 でもまだ要るもの
+### 4.35.0
+
+2026-12-20 — [CHANGELOG](../CHANGELOG.md#4350--2026-12-20)
+
+- `@wcstack/router`: **basename の内側を `action` にした `<form method="post">` は、サーバーへ送られる** —— Navigation API のあるブラウザでも、無いブラウザと同じに（#829）。そうしたフォームがルートを変えることに頼っていたページ —— 項目を取っておき、送信を別のルートへ進ませるハンドラ —— は、これからはフォームを送るので、サーバーが答える必要がある: 送信を止めてハンドラから遷移する（`onsubmit#prevent: …`）。`leaveConfirm` があれば、router が先に聞く。`method="get"` のフォームは SPA の遷移のまま。
+- `@wcstack/state`（diagnostics の後付け。`.` と `/auto`）: 新しい警告 `[wcs/template-children]` —— 中身が `.content` ではなく要素そのものにある `for:` / `if:` のテンプレート（React の JSX と Vue のテンプレートはそう作る）は、何も言わずに何も描かなかった。テストでコンソールを確かめるページは、これを見ることがある。ページの準備から 5 秒後の点検は、ページの属性ごとにノードを残さなくなった。
+- `@wcstack/state`（forms の後付け）: 変換中（IME）にページから外れ、フォーカスを取り戻した欄に、また書くようになった（#892）。4.34 までは、その後の書き込みをすべて預かり続け、次に打った 1 文字で欄の古い文字が state に戻った。
+- `@wcstack/server`: `renderToString()` は Bun・Deno・Cloudflare Workers（`nodejs_compat`）で描き、描画は状態のモジュールもデータもプロセスに残さない（#876）。server は状態のファイルを 1 度だけコンパイルして、描画ごとに走らせる: ローダーのフックはそれを見ず、`import.meta.url` に `?wcs-render=` は付かない（server の README）。`@wcstack/state` 4.35 が要る。古い state では、これまでどおり state がモジュールを import する。
+- `@wcstack/clipboard`: README の読み取りの例は、出力をスプレッド（`...: clip`）で束ねる。4.34 の `text: pasted` は、ページの初期化を失敗させていた。
+
+要らなくなった回避策: 変換中の欄を動かす前に、自分で `compositionend` を出すこと（#892）と、描画が残したものを手放させるためにサーバーのプロセスを立て直すこと（#876）。
+
+## 4.35.0 でもまだ要るもの
 
 - ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。
 - 別のライブラリが入れるマークアップ（htmx の入れ替え、Turbo のフレーム）は入れた側が binder に渡し、捨てるときに手放す。描いたページを戻す履歴のキャッシュは、アイランドのあるページでは切る（[islands.ja.md](./islands.ja.md)）。

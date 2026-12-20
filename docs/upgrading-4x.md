@@ -577,7 +577,19 @@ Workarounds became unnecessary: an empty `ReadableStream` returned for "nothing 
 
 No workaround became unnecessary: this release changes no behavior. What to write so that a page does the same on 5.0 is in [migration-v5.md](./migration-v5.md).
 
-## Still needed on 4.34.0
+### 4.35.0
+
+2026-12-20 — [CHANGELOG](../CHANGELOG.md#4350--2026-12-20)
+
+- `@wcstack/router`: **a `<form method="post">` whose `action` is under the basename is sent to the server** in a browser with the Navigation API, as in one without it (#829). A page that counted on such a form changing the route — a handler that keeps the fields and lets the submission go on to another route — sends the form now, and the server has to answer it: prevent the submission and navigate from the handler (`onsubmit#prevent: …`). With `leaveConfirm` set, the router asks first. A `method="get"` form stays an SPA navigation.
+- `@wcstack/state` (the diagnostics add-on, in `.` and `/auto`): a new warning, `[wcs/template-children]` — a `for:` / `if:` template whose markup is on the element itself, not in its `.content` (React's JSX and Vue's templates build them so), drew nothing without a word. A page that checks its console in tests may see it. The look 5 s after the page was ready no longer leaves a node for every attribute of the page.
+- `@wcstack/state` (the forms add-on): a field taken out of the page while it was composed (an IME), and given the focus again, is written again (#892). Up to 4.34 every later write was held, and the next character typed wrote the field's old text back.
+- `@wcstack/server`: `renderToString()` renders in Bun, Deno and Cloudflare Workers (`nodejs_compat`), and a render leaves neither its state's module nor its data in the process (#876). The server compiles a state file once and runs it for each render: a loader hook does not see it, and `import.meta.url` has no `?wcs-render=` (the server's README). It needs `@wcstack/state` 4.35; with an older one the state imports its module as before.
+- `@wcstack/clipboard`: the README's read example binds the outputs through a spread (`...: clip`); its `text: pasted` failed the page's initialization on 4.34.
+
+Workarounds became unnecessary: dispatching `compositionend` yourself before moving a field that is being composed (#892), and restarting a server process to let go of what renders left behind (#876).
+
+## Still needed on 4.35.0
 
 - A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).
 - Markup another library inserts (htmx's swaps, a Turbo frame) is handed to the binder by whoever inserts it, and released when it is thrown away; a history cache that restores a drawn page is turned off on pages with islands ([islands.md](./islands.md)).
