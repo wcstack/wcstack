@@ -291,4 +291,4 @@ What it does not see: the notices about an element's own bindings (a stored valu
 
 ## Not decided yet
 
-- **One object in two lists** (#401): told at run time first; whether 5.0 closes it or refuses the shape is decided later. It is not a condition of 5.0.
+- **One object in two lists** (#401): told at run time first — since 5.0 the `diagnostics` add-on says so at the first write that does not reach the other list (`[wcs/shared-object-two-arrays]`). Whether a later release closes it or refuses the shape is decided later. It is not a condition of 5.0.
