@@ -198,6 +198,7 @@ From midday on 2026-12-19 the two tests of `state-field-report.spec.ts` that cut
 - **A trap in measuring it.** In one browser, after a few recordings, Chromium went back to the software encoder, so a 250 ms timeslice looked like a fix. Each case needs a fresh browser.
 - **Decided (the author, 2026-12-19): `chromium-media` runs Chromium with `--disable-accelerated-video-encode`.** The tests are about what the app does when a recording is cut off, not about the browser's encoder. CI's Linux has no hardware encoder, so CI ran this way already. The config's note that put header-only takes down to an encoder starved by browsers in parallel may have been this.
 - **Not covered: a user's browser.** On a machine with such an encoder, a take shorter than about 2 s is an empty clip, and `<wcs-recorder>` hands it over as a clip. Telling an empty clip is a 5.x candidate (docs/v5-direction-2026-11.md §6.5, on `release/5.0`).
+- **Reported to Chromium (2026-12-21): [issue 599028673](https://issues.chromium.org/issues/599028673).** It reproduces on Google Chrome 159.0.8154.108, Chromium 159.0.8154.6 and Chromium 149.0.7827.55, two rounds each, every case in a new process. The hardware encoder returns its first encoded frame about 1.8–2.0 s after `start()`, and `stop()` or the end of the tracks finalizes the file without waiting for it, so a shorter take loses all of its video. The report asks for the encoder to be flushed, or for an `error` instead of an empty file.
 
 ### 4.5 `failOnFlakyTests` on, the observe gates kept (decided 2026-12-20)
 
