@@ -2233,3 +2233,21 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
 - **残り**:
   - town-archive の `read ECONNRESET`（上）は 1 回見ただけで、原因が分かっていない。
   - core の残りは 4 B。v5-direction §8 の 1 では、4.x はこの予告の minor で締め、次は `release/5.0` を切って 5.0 の作業（§4.3 の core の棚卸しから）に移る。
+
+### 4.35.0 の公開（2026-12-20）
+
+- **中身**: minor。4.34.0 の後に main へ入ったものを、4.x の利用者にも出した（著者の指示、2026-12-20「4 系列も出そう」。5.0.0-rc.2 と並べて出す）。v5-direction §8 の 1 では 4.x は 4.34.0 で締める予定だったが、rc の間に main へ入った修正と追加（データを残す・送らないなどの欠陥が多い）を 5.0.0 まで止めない判断。core は 20,476 → 20,473 B（-3 B）。
+  - router: Navigation API のあるブラウザで、basename の内側への `<form method="post">` をルートの遷移として受けていた（送らず、項目を捨てた）。今はサーバーへ送る（#839、#829）。
+  - state: `for:` / `if:` のテンプレートで、マークアップが `.content` に無いもの（JSX・Vue のテンプレート・`appendChild()`）を `[wcs/template-children]` で知らせる（#882、#878）。forms の IME: 組み立て中に外され、戻ってフォーカスを得た欄が、それ以降の書き込みを持ち続けていた（#905、#892）。diagnostics の 5 秒後の見回りが、属性ごとに `Attr` ノードを作っていた（#868）。`define()` が前の描画のレジストリを `WeakRef` から読み、描画中の GC がそのウィンドウを回収できなかった（#854 の一部）。
+  - server: Bun と Deno で Node と同じに描く（#851、#850）。Cloudflare Workers（`nodejs_compat`）で描く（#853、#852）。描画のウィンドウを閉じ、タイマーを待たない（#854）。描画が状態のモジュールとデータをプロセスに残さない（#898、#876）。inline の状態を間接の `eval` でコンパイルする（#907、#901）。
+  - clipboard: README の読み取りの例（`text: pasted` は初期化に失敗した）を spread に（#845、#843）。
+  - 文書: islands（種のボリューム #858・#859、Blade と Livewire と React / Vue の中のアイランド #880、部分の差し替えと保たれる要素 #914）。テストと e2e: 失敗した要求を添付する #903、例のサーバーを 127.0.0.1（と ::1）で #909・#916、chromium-media の映像をソフトウェアで符号化する #919 ほか。research/mcp（private、公開されない）の PR 9 本も main に入っている。
+- **準備**: PR #921（merge commit a7ea10ec3）。CHANGELOG を `[4.35.0] — 2026-12-20` として締め、docs/upgrading-4x.md（日英）に 4.35.0 の節、固定版 18 か所、release.yml が外さない「未リリース」の印 6 か所（目録の JSON と islands の文書）。拡張は出さない（2.27.0 の後に lint の変更が無い）。
+- **main で `minor`（run 50560350310）**: 成功した（00:37:52Z → 01:18:39Z）。版を上げたコミット 831e1bedf、タグ `v4.35.0`、GitHub Release（`sri.json` 付き）。起動は、著者の指示で Claude が `gh workflow run` で行った。
+  - 検証: 直後は npm 45/49（wcstack・websocket・tilt・worker がまだ見えなかった —— 実行のログには 4 つとも `+ …@4.35.0` があった）、約 3 分後に 49/49。その後、npm 49/49・`latest` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 25/25・固定 URL 8/8。
+- **公開後の作業**:
+  - PR #922: サイズの基準値を 4.35.0 の dist で取り直した（slack は無かった）。`index.esm.js` 66,029 → 66,432 B、`auto.min.js` 62,648 → 63,067 B、分割の core 24,786 → 24,813 B、diagnostics 16,037 → 16,270 B、ssr 5,782 → 5,940 B。`core.min.js` は 20,473 B（残り 7 B）。結合の基準値は変わらない。CLAUDE.md・AGENTS.md は数と版を置き換えた。
+  - wcstack-skill: PR #85（merge commit ab72ded）と注釈付きタグ `v4.35.0`。basename の内側の POST のフォーム、コンポーネントの中の `data-wcs` と `[wcs/template-children]`、保たれる部分と種のボリューム、server の Bun・Deno・Workers とモジュールを残さない描画、versions に 4.34 以下の行。skill の clipboard の例が #843 と同じ `text: pasted` を教えていたのも直した。刻印と固定 28 か所（固定 URL 12/12）。
+  - LP（wcstack.github.io 5d07f59）: リリースの表示、v4.35.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-DzMp0uZw…`。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、大きさは約 91 KB のまま（93,348 B）、llms（スキルの v4.35.0 から）。ローカル 7/7（ステップ 16 の app は、公開するフォルダとしてルートに置いて開いた）、公開後のサイト 6/6。
+- **残り**:
+  - 5.0.0-rc.2: main を `release/5.0` に取り込む。`release/5.0` で「5.0（未リリース）」にしていた main の 4.35 の印（v5-direction §10 の 4 か所の注記: server の README の 14 か所と Workers の 6 か所、#876 の 10 か所、文書と目録の 8 か所、コメント 3 つ）は「4.35 から」に戻る。
