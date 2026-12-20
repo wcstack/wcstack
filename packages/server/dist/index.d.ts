@@ -2,6 +2,12 @@ import { Window } from 'happy-dom';
 
 declare const GLOBALS_KEYS: string[];
 declare function installGlobals(window: Window): () => void;
+/**
+ * `"/"` で始まる URL を `baseUrl` で解決させる。`URL` のコンストラクタ（`new URL("/x")`）と `fetch("/x")` の
+ * 両方 — `URL` を差し替えるだけでは、それを内部で使う Node の fetch（undici）にしか効かず、Bun と Deno の
+ * fetch は相対 URL で失敗していた（#850）。fetch は文字列の URL だけを解決して渡す（`URL` と `Request` は
+ * そのまま）。
+ */
 declare function installBaseUrl(baseUrl: string): () => void;
 /**
  * 同期の bootstrap 関数、または非同期ローダー。
@@ -57,8 +63,9 @@ interface RenderOptions {
      * Node のモジュールローダは `file:` と `data:` しか読まないので、これが無いと `src` の状態は
      * サーバーで描けない — 厳しい CSP の下で文書が勧める形なのに（docs/seam-apps.md、ssr-news。著者の決定は
      * docs/v4-direction-2026-10.md §5.1）。`null` / `undefined` を返した URL と、この選択肢の無い描画は、
-     * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに読み直す（inline の状態と同じく、状態の
-     * オブジェクトをリクエストの間で共有しない）。`.json` の `src` は従来どおり fetch で読む。
+     * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに評価し直す（inline の状態と同じく、状態の
+     * オブジェクトをリクエストの間で共有しない）。`.js` / `.mjs` は import せずに評価するので、描画の後に残らない
+     * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
      */
     resolveModule?: (url: URL) => string | URL | null | undefined;
 }
@@ -172,6 +179,7 @@ declare function waitForReady(root: ParentNode & Node, options?: WaitForReadyOpt
  * - Shadow DOM のレンダリング（Declarative Shadow DOM 非対応）
  * - イベントハンドラの登録（クライアント側のハイドレーションで復元）
  * - `<wcs-autoloader>` による動的コンポーネント読み込み
+ * - data: URL を import しないランタイム（Cloudflare Workers）での inline の状態（`src` のファイルにする — README「Cloudflare Workers」）
  * - guard 付きルートのサーバー描画（設計上・クライアントで guard 実行）、
  *   `<wcs-layout>` ルートの採用（クライアント描画へフォールバック）、
  *   `<wcs-head>` のサーバー反映（body のみの出力に head は載らない）

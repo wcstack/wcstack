@@ -78,7 +78,7 @@ function setConfig(partialConfig) {
 }
 
 var name = "@wcstack/router";
-var version = "4.34.0";
+var version = "4.35.0";
 var pkg = {
 	name: name,
 	version: version};
@@ -3714,6 +3714,14 @@ class Router extends HTMLElement {
             // 文書でルートを描き直すだけになり、更新を促す「再読み込み」も Service Worker の更新も効かなかった
             // （docs/seam-apps.md、prod-booking）。未保存の変更の確認は beforeunload の側（leaveConfirm）
             navEvent.navigationType === "reload") {
+            return;
+        }
+        // POST のフォーム送信はサーバーへ送る — basename の内側への送信も、ページを離れるナビゲーション。受ける
+        // （intercept() する）と同じ文書の遷移になり、要求は送られず、項目は捨てられた: URL だけが action に変わって
+        // そのパスのルート（無ければ fallback）が描かれ、Navigation API の無いブラウザではサーバーへ届いた（#829）。
+        // leaveConfirm の文言で聞く。GET のフォームは formData が null で、今までどおり SPA の遷移
+        if (navEvent.formData != null) {
+            this._confirmUnload(navEvent);
             return;
         }
         // 書いたままの href がフラグメントだけのリンク（スキップリンク）。sourceElement はこの文書のリンクだけ見る

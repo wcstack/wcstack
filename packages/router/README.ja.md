@@ -549,7 +549,7 @@ a.active { font-weight: bold; color: blue; }
 
 **読み直しについて**: 4.7 から、ページが求める読み直し — `location.reload()`・`history.go(0)`・`navigation.reload()` — は文書を読み直す。`leaveConfirm` があればブラウザ自身の確認が出る。4.6 までは router が同じ文書の中のルートの遷移として受けたので、「更新があります — 再読み込み」のボタンも Service Worker の更新も効かなかった。これと POST のフォーム（次の項）のほかは、basename 配下のナビゲーションは、`location.replace(location.href)` も含めて SPA の遷移のまま。
 
-**フォームについて**: 4.35（未リリース）から、POST するフォーム — `<form method="post">` — は、`action` が basename の内側でもサーバーへ送られる。router はそのナビゲーションを受けず、サーバーの返した文書がページを置き換える。`leaveConfirm` があれば、送る前に聞く。4.34 までは、Navigation API のあるブラウザで、router が basename の内側への POST をルートの遷移として受けていた: 要求は送られず、項目は捨てられ、URL だけが `action` に変わって、そのパスのルート（無ければ fallback）が描かれた —— Navigation API の無いブラウザでは送られたので、ブラウザで挙動が分かれた。`method="get"` のフォームは URL のナビゲーションなので、basename の内側なら今までどおり SPA の遷移になる（項目はクエリになる）。フォームをページの中で扱うなら、送信を止めて（`@wcstack/state` の `onsubmit:`）、`<wcs-fetch>` で送る。
+**フォームについて**: 4.35 から、POST するフォーム — `<form method="post">` — は、`action` が basename の内側でもサーバーへ送られる。router はそのナビゲーションを受けず、サーバーの返した文書がページを置き換える。`leaveConfirm` があれば、送る前に聞く。4.34 までは、Navigation API のあるブラウザで、router が basename の内側への POST をルートの遷移として受けていた: 要求は送られず、項目は捨てられ、URL だけが `action` に変わって、そのパスのルート（無ければ fallback）が描かれた —— Navigation API の無いブラウザでは送られたので、ブラウザで挙動が分かれた。`method="get"` のフォームは URL のナビゲーションなので、basename の内側なら今までどおり SPA の遷移になる（項目はクエリになる）。フォームをページの中で扱うなら、送信を止めて（`@wcstack/state` の `onsubmit:`）、`<wcs-fetch>` で送る。
 
 ## 自動バインディング (`data-bind`)
 
