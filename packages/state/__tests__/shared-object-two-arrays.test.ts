@@ -52,7 +52,7 @@ describe("1 つのオブジェクトを 2 つの配列に置いて、片方の�
     // （言うとおり、書いた行は描き直され、もう片方の行は古いまま）
     expect([...root.querySelectorAll("i")].map((i) => i.textContent)).toEqual(["10", "88", "77", "20"]);
     expect(got).toEqual([
-      '[@wcstack/state] [wcs/shared-object-two-arrays] "nodes.0.children.1.value" was written in an object that is also "nodes.1.children.1", in another array: the write does not reach it there — its bindings, its getters and a $getAll over it keep the old value (#401). Put a copy in each array, or call $postUpdate("nodes.1.children") after the write.',
+      '[@wcstack/state] [wcs/shared-object-two-arrays] "nodes.0.children.1.value" was written in an object that is also "nodes.1.children.1", in another array: the write does not reach it there — its bindings, its row getters and a $getAll over those getters keep the old value (#401). Put a copy in each array, or call $postUpdate("nodes.1.children") after the write.',
     ]);
   });
 
@@ -86,8 +86,21 @@ describe("1 つのオブジェクトを 2 つの配列に置いて、片方の�
     );
     const got = await warnings(() => write(el, "items.0.title", "c"));
     expect(got).toEqual([
-      '[@wcstack/state] [wcs/shared-object-two-arrays] "items.0.title" was written in an object that is also "picked.0", in another array: the write does not reach it there — its bindings, its getters and a $getAll over it keep the old value (#401). Put a copy in each array, or call $postUpdate("picked") after the write.',
+      '[@wcstack/state] [wcs/shared-object-two-arrays] "items.0.title" was written in an object that is also "picked.0", in another array: the write does not reach it there — its bindings, its row getters and a $getAll over those getters keep the old value (#401). Put a copy in each array, or call $postUpdate("picked") after the write.',
     ]);
+  });
+
+  it("言うとおり、もう片方の行・その行 getter・その getter への $getAll は古い値のまま、キーの $getAll は新しい値を見る", async () => {
+    const t = { title: "a" };
+    const { root, el } = await page(
+      `<ul><template data-wcs="for: items"><li>{{ .title }}</li></template></ul><ol><template data-wcs="for: picked"><li>{{ .label }}</li></template></ol>`,
+      { items: [t], picked: [t], get "picked.*.label"() { return (this as any)["picked.*.title"].toUpperCase(); } },
+    );
+    await warnings(() => write(el, "items.0.title", "c"));
+    let read: unknown[] = [];
+    el.createState("readonly", (s: any) => { read = [s["picked.0.label"], s.$getAll("picked.*.label"), s.$getAll("picked.*.title")]; });
+    expect(read).toEqual(["A", ["A"], ["c"]]);
+    expect(root.querySelector("ol li")!.textContent).toBe("A");
   });
 
   it("同じ配列を 2 つのパスが持つとき（書き込みは両方に届く）は言わず、もう片方も描き直される", async () => {

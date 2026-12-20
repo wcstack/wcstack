@@ -1222,8 +1222,9 @@ const at = (pattern: Pattern, idx: number[]): string => {
 
 /**
  * A write into the item of a data list's row. The engine reaches the lists over the same array and those a
- * getter connects; the row of another array holding the same object is not reached — its bindings, its getters
- * and a `$getAll` over it keep the old value (F26, the known limitation of 4.x). Said once per pair of list paths.
+ * getter connects; the row of another array holding the same object is not reached — its bindings, its row
+ * getters and a `$getAll` over those getters keep the old value; a read of its keys, a `$getAll` over them
+ * included, sees the new one (F26, the known limitation of 4.x). Said once per pair of list paths.
  */
 function sharedWrite(engine: Engine, p: Pattern, row: StateRow | null, _old: unknown, _value: unknown, direct: boolean): void {
   if (!row || !direct || p.last === "*") return;
@@ -1237,7 +1238,7 @@ function sharedWrite(engine: Engine, p: Pattern, row: StateRow | null, _old: unk
   if (told.has(key)) return;
   toldShared.set(engine, told.add(key));
   const list = at(other.list.pattern, engine.indexesOf(other.list.parentRow));
-  console.warn(`[@wcstack/state] [wcs/shared-object-two-arrays] "${at(p, engine.indexesOf(row))}" was written in an object that is also "${list}.${other.index}", in another array: the write does not reach it there — its bindings, its getters and a $getAll over it keep the old value (#401). Put a copy in each array, or call $postUpdate("${list}") after the write.`);
+  console.warn(`[@wcstack/state] [wcs/shared-object-two-arrays] "${at(p, engine.indexesOf(row))}" was written in an object that is also "${list}.${other.index}", in another array: the write does not reach it there — its bindings, its row getters and a $getAll over those getters keep the old value (#401). Put a copy in each array, or call $postUpdate("${list}") after the write.`);
 }
 
 /**
