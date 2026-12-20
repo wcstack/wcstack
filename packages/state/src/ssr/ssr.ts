@@ -300,6 +300,9 @@ function forms(doc: Document): void {
 
 /** The builder the server calls before it serializes (protocol wcs-ssr-snapshot v1). */
 function build(doc: Document): void {
+  // the ids of one document count from 0: renders that run at the same time (a server may run
+  // several) do not share the counter, and each output is the one a render alone gives
+  ids = 0;
   // first: moving the rows into their regions (snapshot) may change what a select has selected
   forms(doc);
   for (const el of Array.from(doc.querySelectorAll(`${config.tagNames.state}[enable-ssr]`))) {
