@@ -6,10 +6,11 @@ export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  // The retries are for diagnosis. A test that passes only on a retry is listed (flaky-summary-reporter.ts,
-  // observe mode). failOnFlakyTests: !!process.env.CI comes once the fixes of the flaky specs have landed and the
-  // count has stayed at 0 for 10 runs in a row (the author's decision, docs/verification-practices-study.md §3.1).
+  // The retries are for diagnosis: a test that passes only on a retry fails the run all the same (failOnFlakyTests),
+  // and flaky-summary-reporter.ts lists it with its first failure, kept with the retry's trace. On since 2026-12-20,
+  // after 23 runs in a row with no flaky test (the author's decision, docs/verification-practices-study.md §3.1, §4.5).
   retries: process.env.CI ? 2 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: process.env.CI ? [["list"], ["./flaky-summary-reporter.ts"]] : "list",
   // CI runners are slow to first paint; the debounce/fetch chains need headroom.
   expect: { timeout: 10_000 },
