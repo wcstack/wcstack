@@ -139,11 +139,11 @@ Each new gate starts in observe mode, as the article says, and enforces once its
 1. **A submit made before binding is made again** (#724). Stopping it alone would leave the first click during loading doing nothing, and the e2e login helpers flaky. After the typed values are back, the form is submitted with the button that was pressed. Disabling the button while sending prevents a second submit. Recorded in v4-direction §5.22. Compared: stop only (the decision as first written); stop and warn in diagnostics (only the developer hears it).
 2. **No Stop hook that runs tests at the end of a turn, for now** (§2.3). PRs to main always get CI, and the branches without CI are rarely used. A Stop hook would cost minutes at the end of every turn that changed `packages/`. Revisit it in observe mode if the observe gates show commits going in untested. Compared: observe, which reports and does not block; enforce, which refuses the stop and lets the third through.
 3. **The forms add-on's 640 B slack (#724) is removed when the release re-records the baselines.** A slack survives `--update`, so #728's checklist reminds whoever changes the baseline. Compared: re-record the entry now (an unreleased number in the baseline); keep the slack (a gate loosened by 40 % of the add-on for good).
-4. **`failOnFlakyTests` is turned on once #722, #723 and #724 have landed and the job summary has shown 0 flaky tests for 10 runs in a row.** Compared: at once after the three land (an unknown flaky spec would block unrelated PRs); never (the retries keep turning defects green).
+4. **`failOnFlakyTests` is turned on once #722, #723 and #724 have landed and the job summary has shown 0 flaky tests for 10 runs in a row.** Compared: at once after the three land (an unknown flaky spec would block unrelated PRs); never (the retries keep turning defects green). Turned on 2026-12-20 (§4.5).
 
 Later, by the same rule:
 
-- The observe gates (#725's `gate-changes` and the base's size gate, #728's checklist) get a decision after about 10 PRs. `gate-changes` could fail a PR whose description names no decision. The checklist stays advice by nature.
+- The observe gates (#725's `gate-changes` and the base's size gate, #728's checklist) get a decision after about 10 PRs. `gate-changes` could fail a PR whose description names no decision. The checklist stays advice by nature. Decided 2026-12-20: both stay in observe mode (§4.5).
 - The skill's lint hooks (wcstack/wcstack-skill#74) become enforcing by default only after static-wiring-dx D10's cold-start probe.
 
 ## 4. Progress
@@ -153,7 +153,7 @@ Later, by the same rule:
 | Step | Section | State |
 |---|---|---|
 | 1 | §2.7 | done with this document (#721) |
-| 2 | §2.4 | the root causes found (§2.4.1); the observe-mode reporter and the V7 fix in #722; the two defects decided (v4-direction §5.22) and fixed in #723 (nested events) and #724 (forms before binding); `failOnFlakyTests` waits for those to land and the count to stay at 0 |
+| 2 | §2.4 | the root causes found (§2.4.1); the observe-mode reporter and the V7 fix in #722; the two defects decided (v4-direction §5.22) and fixed in #723 (nested events) and #724 (forms before binding); `failOnFlakyTests` waits for those to land and the count to stay at 0; on since 2026-12-20 (§4.5) |
 | 3 | §2.1 | #725: `gate-changes` (CI job and script), the base's size gate over the PR's build, `ask` rules in `.claude/settings.json` — all observe mode |
 | 4 | §2.5 | (a) #726: the property over random writes, against a fresh render; it caught a deliberately broken keyed diff in three writes. (b) #726: the parser against the frozen 3.5.4 one, 2,500 generated texts, no difference. (c) #729: the router's path laws (fast-check) and the input-attribute rules (bounded exhaustive, in all 33 copies); each caught a deliberately broken variant the example tests let through |
 | 5 | §2.8 | done in the user-level skill (outside the repository): 3 rounds, the fixer runs build / test / lint, a ledger of rejected findings, Important / Nit, the repository's REVIEW.md |
@@ -198,3 +198,12 @@ From midday on 2026-12-19 the two tests of `state-field-report.spec.ts` that cut
 - **A trap in measuring it.** In one browser, after a few recordings, Chromium went back to the software encoder, so a 250 ms timeslice looked like a fix. Each case needs a fresh browser.
 - **Decided (the author, 2026-12-19): `chromium-media` runs Chromium with `--disable-accelerated-video-encode`.** The tests are about what the app does when a recording is cut off, not about the browser's encoder. CI's Linux has no hardware encoder, so CI ran this way already. The config's note that put header-only takes down to an encoder starved by browsers in parallel may have been this.
 - **Not covered: a user's browser.** On a machine with such an encoder, a take shorter than about 2 s is an empty clip, and `<wcs-recorder>` hands it over as a clip. Telling an empty clip is a 5.x candidate (docs/v5-direction-2026-11.md §6.5, on `release/5.0`).
+
+### 4.5 `failOnFlakyTests` on, the observe gates kept (decided 2026-12-20)
+
+The two decisions §3.1 left for later, with what they were taken on. The flaky tests were counted over the e2e workflow's 64 runs on pull requests since #762 (2026-11-27), and the gates over the 111 merges to main since 2026-11-23.
+
+- **Flaky tests.** 3 runs had one flaky test each, and each was found and fixed: street-reports' debounced search in Firefox (2026-11-27, #783), a part in arrival-order (2026-12-12, #869), and websocket-chat's vanilla "Connected", which loaded `@wc-bindable/core` from a CDN (2026-12-12, #873). One run failed outright — 17 town-archive tests on a branch whose defect was fixed before it merged — which is a failure, not a flaky test. Since the last flaky test, 23 runs in a row over 13 branches had none.
+- **Decided (the author, 2026-12-20, as recommended): `failOnFlakyTests: !!process.env.CI`.** The rule of §3.1 (10 runs in a row) was met twice over. The retries stay, for diagnosis: a test that passes on a retry now fails the run, and its first failure and the retry's trace are kept (§4.1). A local run has no retries, as before.
+- **The observe gates.** 20 of the 111 merges changed a gate input — a baseline 11, the e2e config 8, a workflow 3, the coverage thresholds 1 (a merge can change more than one) — and all 20 named the decision in their description. The checklist, as it is now, run over each merge's diff lists at least one item for 69 of them: most often `e2e-flaky` (31), `skill-references` (26), `router-suite-reads-state` and `siblings-read-state-dist` (11 each).
+- **Decided (the author, 2026-12-20, as recommended): both stay in observe mode.** `gate-changes` could fail a pull request whose description names no decision, but none has needed it yet: revisit it when one does. The checklist is advice by nature: an item listed for 62 % of the merges is a reminder, not a verdict.
