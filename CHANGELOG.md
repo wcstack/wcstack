@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `wcstack`: **the npm description and the README point to a README that can be read.** They said to run `npm view wcstack readme` (and `npm view @wcstack/<package> readme` for each package), which prints nothing: npm's registry does not serve the wcstack READMEs (checked 2026-12-21, for every version; a recent React release is the same). They now point to the README in the package, or on jsDelivr for any version or dist-tag (`https://cdn.jsdelivr.net/npm/wcstack/README.md`, `https://cdn.jsdelivr.net/npm/@wcstack/state@<version>/README.md`). The npm description changes with the next release.
+
 ## [4.35.0] — 2026-12-20
 
 ### Upgrading
