@@ -34,7 +34,7 @@
 npm install @wcstack/media-query
 ```
 
-CDN（バージョン固定）: `https://esm.run/@wcstack/media-query@5.0.0-rc.1/auto`
+CDN（バージョン固定）: `https://esm.run/@wcstack/media-query@5.0.0-rc.2/auto`
 
 ## クイックスタート
 
