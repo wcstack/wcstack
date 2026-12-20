@@ -3,11 +3,13 @@
  * (保存されたもの)が残ること、戻ってこないページで止まらないこと。
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { createPages, type Pages } from "../src/threads";
+// @ts-expect-error — plain JavaScript (fixtures/scripts/record.mjs)
+import { PAGES } from "./fixtures/scripts/pages.js";
 import { copySite, type Site } from "./site";
 import { builtThread, type BuiltThread } from "./thread";
 
@@ -21,6 +23,11 @@ const stderr: string[] = [];
 
 beforeAll(async () => {
   site = copySite();
+  // a page's own code has no `process` (in a browser there is none); a package beside the page has Node's
+  mkdirSync(join(site.root, "node_modules/of-node"), { recursive: true });
+  writeFileSync(join(site.root, "node_modules/of-node/package.json"), `{"type":"module","exports":"./index.js"}`);
+  writeFileSync(join(site.root, "node_modules/of-node/index.js"), "export const exit = (code) => process.exit(code); export const print = (text) => new Promise((done) => process.stdout.write(text, done));");
+  writeFileSync(join(site.root, "of-node.js"), `export * from "of-node";`);
   thread = await builtThread();
   pages = createPages({ root: site.root, thread: thread.url, stderr: (line) => stderr.push(line) });
 });
@@ -140,7 +147,7 @@ describe("サイトが保存したもの", () => {
 
 describe("cookie", () => {
   it("パスと期限を保って次のページに残る。答えの後でページが落ちても", async () => {
-    write("jar.html", `set(text) { document.cookie = text; }, get jar() { return 0; }, read() { return document.cookie; }, die() { setTimeout(() => process.exit(1), 30); }`);
+    write("jar.html", `set(text) { document.cookie = text; }, get jar() { return 0; }, read() { return document.cookie; }, die() { import("http://localhost/of-node.js").then(({ exit }) => setTimeout(() => exit(1), 30)); }`);
     await pages.open("jar.html", { fresh: true, url: "/shop/page" });
     for (const text of ["sid=abc; path=/", "role=admin; path=/admin", "short=1; path=/; max-age=1", "long=1; path=/; max-age=600"]) await pages.ask("call", "set", [text]);
     await pages.ask("call", "die");
@@ -217,28 +224,31 @@ describe("戻ってこないページ", () => {
     } finally {
       await short.close();
     }
-  }, 20_000);
+  });
 
   it("出力しながら終わらないループでも、サーバーは続く。出力は一度に千行まで", async () => {
-    write("talks.html", `n: 0, talk() { for (;;) console.log("round", this.n); }, count(n) { for (let i = 0; i < n; i++) console.log("line " + i); return n; }`);
+    write("talks.html", `n: 0, talk() { console.error("the cause\\r\\nof it"); for (;;) console.log("round", this.n); }, count(n) { for (let i = 0; i < n; i++) console.log("line " + i); return n; }`);
     await pages.open("talks.html");
     stderr.length = 0;
     expect(await valueOf(pages.ask("call", "count", [5000]))).toEqual({ result: 5000 });
-    for (let i = 0; i < 100 && !stderr.some((line) => line.includes("left out")); i++) await delay(10);
+    for (let i = 0; i < 100 && !stderr.some((line) => line.includes("and more")); i++) await delay(10);
     expect(stderr.filter((line) => line.startsWith("[log] line"))).toHaveLength(1000);
-    expect(stderr).toContain("… 4000 more lines were left out");
+    expect(stderr.at(-1)).toBe("… and more: no more than 1000 lines of one turn are shown");
     stderr.length = 0;
     const started = Date.now();
     const { error, report } = await pages.ask("call", "talk");
     expect(error).toMatch(/endless loop/);
     expect(Date.now() - started).toBeLessThan(15_000);
-    expect(report.console).toHaveLength(50);
+    // 原因が出やすい最初と、最後。間を省いたことも言う
+    expect(report.console.slice(0, 2)).toEqual([{ level: "error", text: "the cause\r\nof it" }, { level: "log", text: "round 0" }]);
+    expect(report.console[9]).toMatchObject({ level: "warn", text: "… 951 lines left out here …" });
+    expect(report.console.at(-1)!.text).toMatch(/\n… and more: no more than 1000 lines/);
     expect(stderr.length).toBeLessThanOrEqual(1001);
     expect((await valueOf(pages.open("inline.html"))).page).toBe("inline.html");
   });
 
   it("process.exit() したページは閉じ、サーバーは続く", async () => {
-    write("exit.html", `bye() { setTimeout(() => { console.error("cannot go on"); process.exit(3); }, 60); }`);
+    write("exit.html", `bye() { import("http://localhost/of-node.js").then(({ exit }) => setTimeout(() => { console.error("cannot go on"); exit(3); }, 60)); }`);
     await pages.open("exit.html");
     expect((await pages.ask("call", "bye")).error).toBeUndefined();
     await delay(200);
@@ -247,13 +257,13 @@ describe("戻ってこないページ", () => {
     expect((await pages.ask("tree")).error).toMatch(/exit code 3/);
     const first = await pages.ask("describe");
     expect(first.error).toMatch(/The page was closed: its thread ended with exit code 3/);
-    expect(first.report.console).toEqual([{ level: "error", text: "cannot go on" }]);
+    expect(first.report.console.filter(({ level }) => level === "error")).toEqual([{ level: "error", text: "cannot go on" }]);
     expect((await pages.ask("describe")).error).toMatch(/exit code 3/);
     expect((await valueOf(pages.open("inline.html"))).page).toBe("inline.html");
   });
 
   it("見るだけで投げる値が state にあっても、答えは来る", async () => {
-    write("proxy.html", `odd: null, n: 0, fill() { const { proxy, revoke } = Proxy.revocable({}, {}); this.odd = proxy; revoke(); this.n = 1; }, async wrote() { await new Promise((done) => process.stdout.write(new TextEncoder().encode("bytes"), done)); return "written"; }`);
+    write("proxy.html", `odd: null, n: 0, fill() { const { proxy, revoke } = Proxy.revocable({}, {}); this.odd = proxy; revoke(); this.n = 1; }, async wrote() { await (await import("http://localhost/of-node.js")).print(new TextEncoder().encode("bytes")); return "written"; }`);
     await pages.open("proxy.html");
     const { error, report } = await pages.ask("call", "fill");
     expect(error).toBeUndefined();
@@ -264,12 +274,50 @@ describe("戻ってこないページ", () => {
     expect(stderr).toContain("bytes");
   });
 
+  it("process という名前を自分のものにするページも、動き、出力も届く(Chromium の記録と同じ)", async () => {
+    const { head, body, after } = PAGES.process as { head: string; body: string; after(): unknown };
+    const recorded = JSON.parse(readFileSync(new URL("./fixtures/scripts/chromium.json", import.meta.url), "utf8")) as Record<string, { value: unknown }>;
+    writeFileSync(join(site.root, "process.html"), `<html><head>${head}</head><body><wcs-state><script type="module">export default { ${after.toString()} };</script></wcs-state>${body}</body></html>`);
+    await pages.open("process.html");
+    const { value, report } = await pages.ask("call", "after");
+    expect((value as { result: unknown }).result).toEqual(recorded.process.value);
+    expect(report.console).toEqual([{ level: "log", text: "clicked" }]);
+  });
+
+  it("誰も受け取らない Promise の失敗は、まずページに聞こえる(unhandledrejection)。引き受けなければ console に出る", async () => {
+    const { head, body } = PAGES.rejections as { head: string; body: string };
+    writeFileSync(join(site.root, "rejections.html"), `<html><head>${head}</head><body><wcs-state><script type="module">export default { heard() { return window.seen ?? seen; }, again() { Promise.reject(new Error("again")); } };</script></wcs-state>${body}</body></html>`);
+    await pages.open("rejections.html");
+    const { value, report } = await pages.ask("call", "heard");
+    expect((value as { result: unknown }).result).toEqual(["nobody caught it", true]);
+    expect(report.console).toEqual([]);
+    write("unheard.html", `n: 0`, `<script>Promise.reject(new Error("unheard"));</script>`);
+    const opened = await pages.open("unheard.html");
+    const later = await pages.ask("wait");
+    expect([...opened.report.console, ...later.report.console].map(({ text }) => text.split("\n")[0])).toEqual(["Unhandled rejection in the page: Error: unheard"]);
+  });
+
   it("どんな値を投げても、どんな値が state にあっても、ページは続く", async () => {
-    write("odd.html", `box: null, fill() { this.box = { toJSON() { throw new Error("no"); } }; }, fail(how) { throw how === "bare" ? Object.create(null) : how; }, later(how) { setTimeout(() => { throw how; }, 0); }`);
+    write("odd.html", `box: null, fill() { this.box = { toJSON() { throw new Error("no"); } }; }, fail(how) { throw how === "bare" ? Object.create(null) : how; }, later(how) { setTimeout(() => { throw how; }, 0); },
+      odd(how) {
+        if (how === "revoked") { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; }
+        return Object.defineProperty(new Error(), "message", how === "symbol" ? { value: Symbol("s") } : { get() { throw new Error("no"); } });
+      },
+      strange(how) { throw this.odd(how); }, strangeLater(how) { const thrown = this.odd(how); setTimeout(() => { throw thrown; }, 0); }`);
     await pages.open("odd.html");
     expect((await pages.ask("call", "fill")).report.changes).toEqual([{ path: "box", value: "[error: no]" }]);
     expect((await pages.ask("call", "fail", ["bare"])).error).toBe("{}");
     expect((await pages.ask("call", "fail", [null])).error).toBe("null");
+    for (const [how, error] of [["symbol", "Symbol(s)"], ["getter", "something that cannot be shown"], ["revoked", "something that cannot be shown"]]) {
+      const started = Date.now();
+      expect((await pages.ask("call", "strange", [how])).error).toBe(error);
+      const later = await pages.ask("call", "strangeLater", [how]);
+      expect(later.error).toBeUndefined();
+      await delay(20);
+      const said = [...later.report.console, ...(await pages.ask("wait")).report.console];
+      expect(said.map(({ text }) => text)).toEqual([expect.stringMatching(/^Uncaught exception in the page: /)]);
+      expect(Date.now() - started).toBeLessThan(3000);
+    }
     const printed: string[] = [];
     for (const how of [null, "quota reached", { code: 4 }]) {
       const { report } = await pages.ask("call", "later", [how]);
@@ -283,14 +331,14 @@ describe("戻ってこないページ", () => {
   });
 
   it("呼び出しの外で投げたものは console に出て、ページは続く。stdout に書いたものは stderr へ", async () => {
-    write("throws.html", `n: 5, late() { setTimeout(() => { throw new Error("late throw"); }, 0); Promise.reject(new Error("late reject")); process.stdout.write("to stdout\\n"); }`);
+    write("throws.html", `n: 5, late() { setTimeout(() => { throw new Error("late throw"); }, 0); Promise.reject(new Error("late reject")); import("http://localhost/of-node.js").then(({ print }) => print("to stdout\\n")); }`);
     await pages.open("throws.html");
     const printed = [...(await pages.ask("call", "late")).report.console];
-    for (let i = 0; i < 100 && printed.length < 2; i++) {
+    for (let i = 0; i < 100 && printed.filter(({ level }) => level === "error").length < 2; i++) {
       await delay(10);
       printed.push(...(await pages.ask("describe")).report.console);
     }
-    expect(printed.map(({ text }) => text.split("\n")[0]).sort()).toEqual(["Uncaught exception in the page: Error: late throw", "Unhandled rejection in the page: Error: late reject"]);
+    expect(printed.filter(({ level }) => level === "error").map(({ text }) => text.split("\n")[0]).sort()).toEqual(["Uncaught exception in the page: Error: late throw", "Unhandled rejection in the page: Error: late reject"]);
     expect(await valueOf(pages.ask("read", "n"))).toBe(5);
     expect(stderr).toContain("to stdout");
   });
@@ -308,7 +356,7 @@ describe("報告", () => {
     await pages.open("leaving.html", { fresh: true, stored: { session: "s" } });
     await pages.ask("call", "later");
     await delay(60);
-    pages.keep({ changes: [], requests: [], console: [{ level: "log", text: "the page before" }], returned: [], stored: [], leaves: "/login" });
+    pages.keep({ changes: [], requests: [], console: [{ level: "log", text: "the page before" }], returned: [], stored: [], leaves: "/login", history: ["push /before"] });
     pages.say("warn", "from the server");
     write("next.html", `has: "", $connectedCallback() { this.has = String(localStorage.getItem("session")); }`);
     const { value, report } = await pages.open("next.html");
@@ -320,8 +368,9 @@ describe("報告", () => {
     write("moves.html", `$connectedCallback() { location.href = "/login"; const c = new AbortController(); fetch("/api/a", { signal: c.signal }).catch(() => {}); c.abort(); fetch("/api/b"); }`);
     const { report } = await pages.open("moves.html");
     expect(report.leaves).toBe("/login");
-    pages.keep(report);
+    pages.keep({ ...report, history: ["push /a"] });
     const { report: next } = await pages.ask("describe");
+    expect(next.history).toEqual(["push /a"]);
     expect(next.leaves).toBe("/login");
     expect(next.requests.map(({ url, aborted }) => [url, aborted ?? false])).toEqual([["/api/b", false], ["/api/a", true]]);
   });
@@ -435,5 +484,18 @@ describe("Pages", () => {
     expect((await own.open("inline.html")).error).toMatch(/The pages are closed/);
     expect(own.page).toBeNull();
     await own.close();
+  });
+
+  it("次のページを開きはじめたところで閉じても、新しいページは動かない", async () => {
+    const lines: string[] = [];
+    const own = createPages({ root: site.root, thread: thread.url, stderr: (line) => { lines.push(line); } });
+    write("beats.html", `n: 0, $connectedCallback() { setInterval(() => console.log("beat"), 20); }`);
+    await own.open("inline.html");
+    const opening = own.open("beats.html");
+    await Promise.resolve();
+    await own.close();
+    expect((await opening).error).toMatch(/The pages are closed/);
+    await delay(1500);
+    expect(lines.filter((line) => line.includes("beat"))).toEqual([]);
   });
 });

@@ -40,7 +40,7 @@
 | 要素の入力に `undefined` を書く | `[wcs/input-undefined]`（4.17 から） | [undefined-input](#undefined-input) |
 | `on*:` のハンドラは要素で聞く。委譲は書いたときだけ | `[wcs/delegated-current-target]`（ハンドラが throw したとき） | [event-delegation](#event-delegation) |
 | router は basename を導かない | `[wcs/base-href-missing]` | [base-href](#base-href) |
-| router の basename の内側へ POST するフォームは、サーバーへ送られる | — | [post-form](#post-form) |
+| router の basename の内側へ POST するフォームは、サーバーへ送られる（4.35 から） | — | [post-form](#post-form) |
 | `<wcs-storage>` のキーは `storage-key` だけ | `<wcs-storage>` に `key` を渡した | [storage-key](#storage-key) |
 | `<wcs-ws>` と `<wcs-sse>` は、再接続の前の待ちを ±50% 揺らす | — | [reconnect-jitter](#reconnect-jitter) |
 | 要素の入力を、`trigger:` と `radio:` より先に当てる。コマンドは、その前に書いた入力を持って呼ばれる | —（lint） | [inputs-before-commands](#inputs-before-commands) |
@@ -194,9 +194,9 @@
 <a id="post-form"></a>
 ## POST するフォームは、サーバーへ送られる
 
-- **4.x**: Navigation API のあるブラウザでは、`action` が basename の内側にある `<form method="post">` を、router がルートの遷移として受ける: 要求は送られず、項目は捨てられ、URL だけが `action` に変わって、そのパスのルート（無ければ fallback）が描かれる。何も知らせない。Navigation API の無いブラウザは、フォームを送る。
-- **5.0**: どのブラウザでもフォームはサーバーへ送られ、サーバーの返した文書がページを置き換える。`leaveConfirm` があれば、ページを離れるリンクと同じく、router が先に聞く。basename の内側への `method="get"` のフォームは、今までどおり SPA の遷移。
-- **影響を受けるページ**: POST するフォームでルートが変わることに頼っていたページ —— ハンドラが項目を控え、送信をそのまま「ありがとう」のルートへ進ませる形。5.0 ではその送信がサーバーに届くので、サーバーが答えなければならない。
+- **4.34 まで**: Navigation API のあるブラウザでは、`action` が basename の内側にある `<form method="post">` を、router がルートの遷移として受ける: 要求は送られず、項目は捨てられ、URL だけが `action` に変わって、そのパスのルート（無ければ fallback）が描かれる。何も知らせない。Navigation API の無いブラウザは、フォームを送る。
+- **4.35 から**（5.0 でも）: どのブラウザでもフォームはサーバーへ送られ、サーバーの返した文書がページを置き換える。`leaveConfirm` があれば、ページを離れるリンクと同じく、router が先に聞く。basename の内側への `method="get"` のフォームは、今までどおり SPA の遷移。
+- **影響を受けるページ**: POST するフォームでルートが変わることに頼っていたページ —— ハンドラが項目を控え、送信をそのまま「ありがとう」のルートへ進ませる形。4.35 からはその送信がサーバーに届くので、サーバーが答えなければならない。
 - **どちらでも動く形**: 送信を止め、ハンドラからナビゲーションする（`onsubmit#prevent:` で受けて `navigateUrl` を書く）。ナビゲーションするだけのフォームは `method="get"` にできる。
 
 <a id="storage-key"></a>

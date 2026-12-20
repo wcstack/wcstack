@@ -248,6 +248,27 @@ describe("自分のアドレスを求めるページ", () => {
     expect(host.takeWhereabouts()).toEqual({ location: "/same.html#x" });
   });
 
+  it("navigate を取り消すページ: リンクはどこも求めず、戻るは利用者が触ったあとの一度だけ取り消せる", async () => {
+    await open("guarded.html", `n: 0, guard() { navigation.addEventListener("navigate", (e) => { this.n++; e.preventDefault(); }); }, push() { history.pushState(null, "", "/two"); }`,
+      `<a id="out" href="/elsewhere">o</a><p id="p">p</p>`);
+    await host.call("push");
+    await host.call("guard");
+    host.takeWhereabouts();
+    // 触る前は、ブラウザの戻るボタンを取り消せない
+    expect(await host.go(-1)).toEqual({ location: "/guarded.html", back: 0, forward: 1 });
+    expect(await host.go(1)).toEqual({ location: "/two", back: 1, forward: 0 });
+    await host.fire("#out", "click");
+    expect(host.takeWhereabouts()).toEqual({});
+    expect(await host.go(-1)).toEqual({ location: "/two", back: 1, forward: 0 });
+    expect(await host.go(-1)).toEqual({ location: "/guarded.html", back: 0, forward: 1 });
+  });
+
+  it("戻る・進むを続けるページも、待ち続けない", async () => {
+    await open("restless.html", `go() { history.pushState(null, "", "/b"); addEventListener("popstate", () => { history.go(location.pathname === "/b" ? -1 : 1); }); history.back(); }`);
+    expect(await host.call("go")).toEqual({ result: undefined });
+    expect(host.page).toBe("restless.html");
+  });
+
   it("一つの処理の中で動いた二つのフラグメントは、二つの履歴になる", async () => {
     await open("frags.html", `two() { location.hash = "a"; location.hash = "b"; }`);
     await host.call("two");
@@ -285,5 +306,15 @@ describe("保存されたもの", () => {
     expect(await set("b=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT")).toEqual(["a=2; path=/app"]);
     expect(await set("a=; path=/app; max-age=-1")).toEqual([]);
     expect(host.contents().cookies).toEqual([]);
+    // 自分のホスト名の domain は、書かないのと同じ
+    await host.call("set", ["sid=1; domain=.LOCALHOST; path=/"]);
+    expect(host.contents().cookies).toEqual(["sid=1; path=/"]);
+    await host.call("set", ["sid=; max-age=0; path=/"]);
+    expect(host.contents().cookies).toEqual([]);
+    // HttpOnly は、ブラウザと同じくページのコードでは作れない
+    host.takeConsole();
+    expect(await host.call("set", ["sid=1; HttpOnly; path=/"])).toEqual({ result: "" });
+    expect(host.contents().cookies).toEqual([]);
+    expect(host.takeConsole()).toEqual([{ level: "info", text: 'document.cookie: "sid" is HttpOnly → not set: only a server can set such a cookie' }]);
   });
 });

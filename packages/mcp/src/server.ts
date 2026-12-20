@@ -1,22 +1,25 @@
 /**
- * The page host as an MCP server: nine tools and one resource.
+ * The page host as an MCP server: ten tools and one resource.
  *
  * Every tool answers with one JSON object, as text and as `structuredContent`. A failure is the
- * same shape with `error` and `isError` — the agent reads why and tries again. Three lists ride along
+ * same shape with `error` and `isError` — the agent reads why and tries again. Three things ride along
  * on every answer, there when empty too: what changed in the state (`changed`), what the page asks
  * the network for (`requests`), and what it printed (`console`) — `@wcstack/state` reports a wiring
  * mistake there, and that is the report the agent is here for. Where the page went (`location`,
  * `leaves`) is there when it went somewhere, `stored` when the page stored something, and `returned`
  * when a method answered as pending has returned.
  *
- * The server holds nothing of its own: the page lives in its thread (src/threads.ts), so one `Pages`
+ * The server holds nothing of the page's: that lives in its thread (src/threads.ts), so one `Pages`
  * can stand behind every instance a transport makes (`serveStdio(() => createMcpServer(pages))`), under
  * either protocol revision (2025-11-25, 2026-07-28).
  */
 import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
+import { changesAnswer, stateAnswer, stateAnswerSince } from "./answers.js";
 import type { ConsoleMessage } from "./consoleTap.js";
-import { SHOWN_VALUE_CHARS, type FireInit } from "./host.js";
-import type { RequestAnswer } from "./network.js";
+import { SHOWN_VALUE_CHARS, type FireInit, type StateKey } from "./host.js";
+import type { Received, RequestAnswer } from "./network.js";
+import type { Report } from "./pagePort.js";
+import type { ServerMessage } from "./streams.js";
 import type { Asked, OpenInit, Pages } from "./threads.js";
 import { VERSION } from "./version.js";
 import type { DialogAnswer, StoredChange } from "./window.js";
@@ -27,11 +30,14 @@ export const STATE_URI = "wcs-state://root";
 /** The longest answer a tool gives, in characters of JSON; past it the agent is told to ask for less. */
 export const MAX_RESULT_CHARS = 100_000;
 
-/** The most changes an answer lists in "changed"; past them, "changedMore" says how many were left out. */
+/** The most changes an answer lists in "changed" (and the most it has in "stored" and "received"); past them, "changedMore" says how many were left out. */
 export const MAX_CHANGES = 50;
 
 /** The most requests an answer lists in "requests"; past them, "requestsMore" says how many were left out. */
 export const MAX_REQUESTS = 50;
+
+/** The most moves an answer lists in "history": the last ones, after a line that says how many there were before. */
+export const MAX_MOVES = 20;
 
 /**
  * How much room "requests" and "console" each have beside what was asked for, in characters of JSON.
@@ -73,19 +79,34 @@ function storedOf({ key, text, session }: StoredChange): Stored {
   }
 }
 
+/** What the page sent over a connection, as an answer lists it: the JSON in it, else its text. */
+function receivedOf({ id, data, closed }: Received): Payload {
+  if (data === undefined) return { id, closed };
+  try {
+    return { id, data: JSON.parse(data) as unknown };
+  } catch {
+    return { id, data };
+  }
+}
+
 const INSTRUCTIONS = [
   "Runs one wcstack page headlessly (happy-dom): its <wcs-state> and its data-wcs bindings work as in a browser, and nothing is displayed.",
   "Start with page_open; open the page again after editing its files.",
   "Then look at the state (state_describe, state_read), change it (state_write, state_call), act as a user would (dom_fire), and check what the page shows (dom_snapshot).",
   'There is no network: you are the server. What the page requests (a wcs-fetch, a fetch() in the state) waits in every answer\'s "requests" ("headers" and "body" are there when it has any) until you answer it with network_respond, so the page can be looked at while it loads. Only a GET for a file under the server\'s root is answered by itself, with the file.',
+  'A connection that stays open — a wcs-sse or an EventSource, a wcs-ws or a WebSocket — waits there too, marked "opens": network_respond opens it (or refuses it, with "status" or "fail"), then network_send sends over it, and ends it. What the page sends over a WebSocket is in "received".',
   'Every answer\'s "console" lists what the page printed since the last answer (empty: nothing) — @wcstack/state reports wiring mistakes there.',
-  'Every answer\'s "changed" lists what changed in the state since the last answer (empty: nothing): each path written, with the "indexes" of its rows, then, marked "written": false, each top-level key whose value is not what it was (a getter that reads what was written; a list changed in place, which neither the page nor a getter that reads it follows) — each with the "value" it has now when it is short, else its "type". A path written and put back since is listed too.',
-  'An answer has "location" when the page\'s address is not what it was (a router, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
+  'Every answer\'s "changed" says what changed in the state since the last answer ({}: nothing), by path and with the value there now. Under "written": each path something wrote, a row\'s with its indexes ("todos.*.done [1]"). Under "unwritten": each top-level key whose value is not what it was though nothing wrote it — a getter that reads what was written, or a list changed in place, which neither the page nor a getter that reads it follows. A value that is long is named by its type, under "notShown". A path written and put back since is listed too.',
+  'An answer has "location" when the page\'s address is not what it was (a router took a link over, a fragment, page_go), and "leaves" when a link, a form or the page\'s code asked for another page and no router took it over, or for this one again (a form whose submit nothing prevented): a browser would load it; here the page stays as it is (page_open opens one).',
+  'An answer has "history" when the page did something to its history, in the order it did: "push /items/2" is a new entry (Back leads to the one before), "replace /login" gives the entry there was another address (Back does not lead to the old one), "back /items" and "forward /items" go to one there is.',
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
   "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
-  "Only @wcstack/state, router, fetch, storage, debounce and timer run here: any other custom element (wcs-ws, the page's own) stays undefined, and page_open lists those. Of the page's scripts, the state's and a route guard's run; the others do not.",
+  "Only @wcstack/state, router, fetch, storage, debounce, timer, sse and websocket run here: the elements of another package (wcs-upload) stay undefined, and page_open lists those. The page's own scripts run as in a browser, in its order; page_open lists those that cannot run here, with why (\"scriptsNotRun\").",
 ].join(" ");
+
+/** What `page_open` says of a page that asked for another address as it was loaded. */
+const LEFT = 'The page asked for this other address as it was loaded, so a browser would show that one and not what follows here: call page_open with it as "url".';
 
 type Payload = Record<string, unknown>;
 
@@ -100,7 +121,7 @@ const INDEXES = {
   description: 'One row index per "*" in the path, outermost first, from 0. Leave out for a path without "*".',
 } as const;
 
-const SELECTOR = { type: "string", description: "A CSS selector." } as const;
+const SELECTOR = { type: "string", description: 'A CSS selector. ">>>" goes into an open shadow root: "my-dial >>> button".' } as const;
 
 const DIALOG = {
   type: "string",
@@ -115,9 +136,9 @@ export function createMcpServer(pages: Pages): McpServer {
   );
 
   /** An answer: what the page gave, as `shape` puts it, and what happened on the page meanwhile. */
-  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T) => Payload) => {
+  const answer = async <T>(asked: Promise<Asked<T>>, shape: (value: T, report: Report) => Payload) => {
     const { value, error, report } = await asked;
-    let payload: Payload = error === undefined ? shape(value as T) : { error };
+    let payload: Payload = error === undefined ? shape(value as T, report) : { error };
     let failed = error !== undefined;
     const size = JSON.stringify(payload).length;
     if (!failed && size > MAX_RESULT_CHARS) {
@@ -128,8 +149,8 @@ export function createMcpServer(pages: Pages): McpServer {
     }
     // What changed in the state, what the page asks for, and what it printed ride along; none turns an
     // answer into a failure. All are there when empty too, so that "nothing" is said, not left to be guessed.
-    const { changes, requests, console: printed, returned, stored, location, leaves } = report;
-    payload.changed = changes.slice(0, MAX_CHANGES);
+    const { changes, requests, console: printed, returned, stored, location, history, leaves, received } = report;
+    payload.changed = changesAnswer(changes.slice(0, MAX_CHANGES));
     if (changes.length > MAX_CHANGES) payload.changedMore = changes.length - MAX_CHANGES;
     const listed = fitting(requests, MAX_REQUESTS, 1);
     payload.requests = listed;
@@ -139,13 +160,25 @@ export function createMcpServer(pages: Pages): McpServer {
       kept.push({ level: "warn", text: `${printed.length - kept.length} more message(s) were left out: the answer was full.` });
     }
     payload.console = kept;
+    if (received !== undefined) payload.received = received.slice(0, MAX_CHANGES).map(receivedOf);
+    if (received !== undefined && received.length > MAX_CHANGES) payload.receivedMore = received.length - MAX_CHANGES;
     if (returned.length > 0) payload.returned = returned;
     if (stored.length > 0) payload.stored = stored.slice(0, MAX_CHANGES).map(storedOf);
     if (stored.length > MAX_CHANGES) payload.storedMore = stored.length - MAX_CHANGES;
     if (location !== undefined) payload.location = location;
+    if (history !== undefined) payload.history = history.length <= MAX_MOVES ? history : [`… ${history.length - MAX_MOVES} more before`, ...history.slice(-MAX_MOVES)];
     if (leaves !== undefined) payload.leaves = leaves;
     const text = JSON.stringify(payload);
     return { content: [{ type: "text" as const, text }], structuredContent: payload, ...(failed ? { isError: true } : {}) };
+  };
+
+  /** The keys of each page's state as this client was given them last, by file: opened again, a page is told of by what differs. */
+  const told = new Map<string, readonly StateKey[]>();
+  const stateOf = (page: string, keys: readonly StateKey[] | null): unknown => {
+    if (keys === null) return null;
+    const before = told.get(page);
+    told.set(page, keys);
+    return before === undefined ? stateAnswer(keys) : stateAnswerSince(before, keys);
   };
 
   mcp.registerTool(
@@ -153,7 +186,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Open a page",
       description:
-        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), the state's keys as state_describe gives them, \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), and \"missingScripts\" (packages whose elements run here but which no script of the page loads: in a browser they would do nothing). Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
+        "Opens an HTML file in the headless host, in place of the page open: runs its <wcs-state> and binds the page. Answers with its address (\"location\"), its \"state\" as state_describe gives it — of a file opened before, only what is not as that answer gave it, and \"asBefore\" — \"undefinedElements\" (custom elements on the page that nothing defines here, and which do nothing), \"scriptsNotRun\" (scripts of the page that could not run here, each with why: on another site, no such file, an import that is not to be had), and \"missingScripts\" (packages whose elements run here but which no script of the page defined, @wcstack/state too: in a browser they would do nothing, unless the page's server puts the script in). An answer that begins with \"leaves\" is of a page that asked for another address as it was loaded (its language's, a login): open it with that \"url\". Open the page again after editing its files: it starts anew, as in a browser, with what the site has stored.",
       inputSchema: fromJsonSchema<{ file: string } & OpenInit>({
         type: "object",
         properties: {
@@ -165,7 +198,12 @@ export function createMcpServer(pages: Pages): McpServer {
         required: ["file"],
       }),
     },
-    ({ file, ...init }) => answer(pages.open(file, init), (opened) => ({ ...opened })),
+    // (said first: an agent that reads the state of a page no browser would show takes it for the one it asked for)
+    ({ file, ...init }) => answer(pages.open(file, init), (opened, { leaves }) => ({
+      ...(leaves === undefined ? {} : { leaves, note: LEFT }),
+      ...opened,
+      state: stateOf(opened.page, opened.state),
+    })),
   );
 
   mcp.registerTool(
@@ -188,10 +226,14 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Describe the state",
       description:
-        'Lists the top-level keys of the page\'s state: data, lists, getters (a path getter\'s key is its path, "items.*.subtotal") and methods (with their parameters). "type" is what a value is now, and "value" the value itself when it is short — read a longer one, or a path getter\'s, with state_read. A getter that throws gives "error".',
+        'Gives the page\'s state by its top-level keys: "data" (lists too) and "getters" with the value each has now, "rowGetters" (a getter with a value per row, by its path: "items.*.subtotal"), "settable" (the getters that can be written), and "methods" with their parameters. "notShown" says what a value is that is long ("array(12)") or undefined: read it, or a row getter\'s, with state_read. "errors" has what a getter threw. A part with nothing in it is left out.',
       annotations: { readOnlyHint: true },
     },
-    () => answer(pages.ask("describe"), (keys) => ({ page: pages.page, keys })),
+    () => answer(pages.ask("describe"), (keys) => {
+      const page = pages.page as string;
+      told.set(page, keys);
+      return { page, state: stateAnswer(keys) };
+    }),
   );
 
   mcp.registerTool(
@@ -252,7 +294,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Read the rendered HTML",
       description:
-        'The page as it is rendered now: the elements a selector matches, or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->.',
+        'The page as it is rendered now: the elements a selector matches (one inside another of them is shown there only), or — without one — the whole body (its <wcs-state> and scripts left out). A form control shows what it holds now: "value", "checked", "selected". The rows a for: template renders keep no data-wcs, and a {{ }} text leaves none: such an element carries data-wcs-bound="checked: todos.*.done [1]" — the property, the state path, and the row index of each "*" (state_read\'s path and indexes) — and the comment a for: leaves where its template was names the list: <!--wcs-for: todos-->. These are in this answer only, not on the page, so no selector matches them; event handlers are not listed, and an if: leaves a bare <!--wcs-if-->. An element that begins with <!--shadow root: "my-dial >>>"--> has more to see: that selector shows what is in it.',
       inputSchema: fromJsonSchema<{ selector?: string }>({ type: "object", properties: { selector: SELECTOR } }),
       annotations: { readOnlyHint: true },
     },
@@ -286,7 +328,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Answer a request of the page",
       description:
-        'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true. Opening a page forgets those of the one before.',
+        'Answers a request listed in "requests" — by its "id" — as the page\'s server would, and waits for the page to follow. Leave a request unanswered to see the page while it loads; answer an older one after a newer one to see a late answer; a request the page gives up is listed once more, with "aborted": true. Opening a page forgets those of the one before. One marked "opens" is a connection: the answer opens it, without a body, and network_send sends over it; another "status" than 200, or "fail", refuses it.',
       inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer } & RequestAnswer>({
         type: "object",
         properties: {
@@ -301,6 +343,34 @@ export function createMcpServer(pages: Pages): McpServer {
       }),
     },
     ({ id, dialog, ...response }) => answer(pages.ask({ call: "respond", dialog }, id, response), () => ({ answered: id })),
+  );
+
+  mcp.registerTool(
+    "network_send",
+    {
+      title: "Send over a connection of the page",
+      description:
+        'Sends a message over a connection that network_respond opened — an EventSource (wcs-sse) or a WebSocket (wcs-ws), by the "id" its request had — as the page\'s server would, and waits for the page to follow. Or ends it: "close" as the server does, "fail" as a lost connection. An EventSource connects again by itself after 3 s, and a wcs-ws with auto-reconnect when it was not closed with 1000: a new request, with a new id, is in a later answer.',
+      inputSchema: fromJsonSchema<{ id: number; dialog?: DialogAnswer; close?: boolean | number } & Omit<ServerMessage, "close">>({
+        type: "object",
+        properties: {
+          id: { type: "integer", description: 'The connection\'s "id": its request\'s.' },
+          data: { description: "The message: a string as it is, anything else as JSON." },
+          event: { type: "string", description: 'EventSource only: the event\'s name (default "message").' },
+          lastEventId: { type: "string", description: 'EventSource only: the message\'s id, which the page gives back as "last-event-id" when it connects again.' },
+          retry: { type: "integer", minimum: 0, description: "EventSource only: how long the page waits before it connects again, in ms (default 3000)." },
+          close: { type: ["boolean", "integer"], description: "Ends the connection, after the data: true, or a WebSocket's close code (true is 1000)." },
+          reason: { type: "string", description: "WebSocket only: the reason beside the close code." },
+          fail: { type: "boolean", description: "true: the connection is lost, as when the network goes." },
+          dialog: DIALOG,
+        },
+        required: ["id"],
+      }),
+    },
+    ({ id, dialog, close, ...rest }) => {
+      const message: ServerMessage = { ...rest, ...(close === false || close === undefined ? {} : { close }) };
+      return answer(pages.ask({ call: "send", dialog }, id, message), () => ({ [message.close !== undefined || message.fail === true ? "ended" : "sent"]: id }));
+    },
   );
 
   mcp.registerResource(

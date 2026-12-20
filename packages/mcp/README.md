@@ -4,25 +4,24 @@
 
 An AI agent writes a wcstack page and has no browser to try it in. It reads its own HTML again, decides it looks right, and hands it over — with a binding path misspelt, or a button wired to nothing.
 
-`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent nine tools: open the page, look at its state, change it, click as a user would, go back, answer what the page requests, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
+`@wcstack/mcp` is an [MCP](https://modelcontextprotocol.io) server, `wcs-mcp`, that runs the page headlessly — under happy-dom, as [`@wcstack/testing`](../testing/README.md) does — and gives the agent ten tools: open the page, look at its state, change it, click as a user would, go back, answer what the page requests, send over its open connections, and read what the page shows. What `@wcstack/state` prints about a wiring mistake comes back with the answer.
 
 > **Research preview.** The package is private and not on npm: it lives on the `research/mcp` branch. Run it from a checkout.
 
 ```
 agent → page_open   { "file": "index.html" }
       ← { "page": "index.html", "location": "/",
-          "state": [ { "key": "count", "kind": "data", "type": "number", "value": 0 },
-                     { "key": "increment", "kind": "method", "signature": "increment()" } ],
-          "undefinedElements": [], "missingScripts": [],
-          "changed": [], "requests": [],
+          "state": { "data": { "count": 0 }, "methods": [ "increment()" ] },
+          "undefinedElements": [], "scriptsNotRun": [], "missingScripts": [],
+          "changed": {}, "requests": [],
           "console": [ { "level": "error",
                          "text": "… [wcs/binding-path-missing] Path \"cuont\" does not exist on the state tree. Did you mean \"count\"? … <p data-wcs=\"textContent: cuont\">" } ] }
 
 agent → dom_fire     { "selector": "button", "type": "click" }
-      ← { "defaultPrevented": false, "changed": [ { "path": "count", "value": 1 } ], "requests": [], "console": [] }
+      ← { "defaultPrevented": false, "changed": { "written": { "count": 1 } }, "requests": [], "console": [] }
 
 agent → dom_snapshot { "selector": "#count" }
-      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "changed": [], "requests": [], "console": [] }
+      ← { "html": "<p id=\"count\" data-wcs=\"textContent: count\">1</p>", "changed": {}, "requests": [], "console": [] }
 ```
 
 ## Run it
@@ -66,32 +65,33 @@ It needs Node 20 or later, and speaks MCP over stdio under both protocol revisio
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `page_open` | `file`, `url?`, `fresh?`, `stored?` | Opens an HTML file in place of the page open, at an address (below). `{ page, location, state, undefinedElements, missingScripts }` — the state's keys as `state_describe` gives them (`null` for a page without a `<wcs-state>`, or while its state waits for the answer to a request), the custom elements nothing defines here, and the packages whose elements run here though no script of the page loads them |
+| `page_open` | `file`, `url?`, `fresh?`, `stored?` | Opens an HTML file in place of the page open, at an address (below). `{ page, location, state, undefinedElements, scriptsNotRun, missingScripts }` — the state as `state_describe` gives it (`null` for a page without a `<wcs-state>`, or while its state waits for the answer to a request), the custom elements nothing defines here, the scripts of the page that did not run, each with why, and the packages whose elements run here though no script of the page loads them |
 | `page_go` | `steps` | Presses Back (`-1`) or Forward (`1`), within the page. `{ location, back, forward }` — the address it is at then, and how many entries are left either way |
-| `state_describe` | — | `{ page, keys }` — each top-level key with its `kind`: `data` / `list`, `getter` (a path getter's key is its path, `items.*.subtotal`; `settable` when it has a setter), `method` (with its `signature`). Data, lists and getters other than path getters also carry the `type` of the value now, and the `value` itself when its JSON is 200 characters or fewer; a getter that throws carries `error` |
+| `state_describe` | — | `{ page, state }` — the state by its top-level keys. `data` (lists too) and `getters`: each with the value it has now, when its JSON is 200 characters or fewer. `rowGetters`: the path getters, which have a value per row (`items.*.subtotal`). `settable`: the getters with a setter. `methods`: as their heads are written (`add(name, price = 0)`). `notShown`: what a value is that is longer, or `undefined` (`"array(12)"`, `"getter, undefined"`). `errors`: what a getter threw. A part that would be empty is left out |
 | `state_read` | `path`, `indexes?` | `{ value }`; a value that is not there is `{ value: null, undefined: true }` |
 | `state_write` | `path`, `value`, `indexes?` | Assigns as the page's code would, waits for the page to follow, and answers `{ value }` read back |
 | `state_call` | `method`, `args?` | Calls a method with positional arguments, waits for it (an async one too) and for the page. `{ result }`, or `{ result: null, undefined: true }` when it returned nothing; `{ pending: true }` when it has not returned (below) |
 | `dom_snapshot` | `selector?` | `{ html }` — the elements the selector matches, or the whole body (its `<wcs-state>` and scripts left out, wherever they are in it). Form controls show what they hold now, and the elements of rows carry `data-wcs-bound` (below) |
 | `dom_fire` | `selector`, `type`, `value?`, `checked?`, `dialog?`, `detail?` | Dispatches an event on the first match — `value` / `checked` are assigned first, as typing would. `{ defaultPrevented }`; for a click that submitted a form, `submit` or `invalid` (below). |
-| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | Answers a request the page made (below) and waits for the page to follow. `{ answered }` |
+| `network_respond` | `id`, `status?`, `body?`, `headers?`, `fail?` | Answers a request the page made (below) and waits for the page to follow; one that opens a connection is open then. `{ answered }` |
+| `network_send` | `id`, `data?`, `event?`, `lastEventId?`, `retry?`, `close?`, `reason?`, `fail?` | Sends over a connection of the page, or ends it (below), and waits for the page to follow. `{ sent }` or `{ ended }`, with its `id` |
 
 A path is a key or a dot path under one. `*` stands for a list row, and `indexes` gives one row index per `*`: `state_read { "path": "items.*.name", "indexes": [1] }` reads the second row's name.
 
 `state_call` and `dom_fire` reach the same method two ways. `state_call` calls it; `dom_fire` clicks the button that is bound to it, so it also checks the HTML's wiring. A method that reads its row through a `*` path (`this["items.*.name"]`) has a row only when an element of that row calls it: click that element.
 
-A `click` is a user's click: it ticks a checkbox (which then fires `input` and `change`), picks a radio button, submits the form of a submit button, and reaches the control of a label. A click on a disabled control, or inside one, is refused with an error. Every other event only runs its handlers — typing is an `input` with `value`, and a `submit` fired on a form runs the form's handler without a button. `defaultPrevented` tells whether a handler cancelled the event fired.
+A `click` is a user's click: it ticks a checkbox (which then fires `input` and `change`), picks a radio button, follows a link, submits the form of a submit button, and reaches the control of a label. A click on a disabled control, or inside one, is refused with an error. Every other event only runs its handlers — typing is an `input` with `value`, and a `submit` fired on a form runs the form's handler without a button. `defaultPrevented` tells whether a handler cancelled the event fired.
 
 A click on a submit button answers for the submit it caused, which its own `defaultPrevented` does not:
 
 ```
 agent → dom_fire { "selector": "#add", "type": "click" }
-      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "changed": [ … ], … }    // onsubmit#prevent ran
+      ← { "defaultPrevented": false, "submit": { "defaultPrevented": true }, "changed": { … }, … }    // onsubmit#prevent ran
 
 agent → dom_fire { "selector": "#join", "type": "click" }
       ← { "defaultPrevented": false,
           "invalid": [ { "element": "<input id=\"email\" type=\"email\" required>", "validity": ["valueMissing"] } ],
-          "changed": [], … }    // nothing was submitted
+          "changed": {}, … }    // nothing was submitted
 ```
 
 `invalid` lists the controls that refused the submit — a required one left empty, a value of the wrong type or pattern — with the `ValidityState` checks each fails, and `message` when the page set one (`setCustomValidity()`). A browser would point the user at the first and submit nothing; so does the host.
@@ -124,7 +124,7 @@ agent → dom_snapshot    { "selector": ".spinner" }                            
       ← { "html": "<div class=\"spinner\" aria-hidden=\"true\"></div>", … }
 
 agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "price": 2400 } ] }
-      ← { "answered": 1, "changed": [ { "path": "searchFetch.value", "value": [ … ] }, … ], "requests": [], … }
+      ← { "answered": 1, "changed": { "written": { "searchFetch.value": [ … ], … }, … }, "requests": [], … }
 ```
 
 - `body` is any JSON value, sent as `application/json`; for another kind, pass a string and its `content-type` in `headers`. `status` is 200 unless given. `fail: true` fails the request as a missing connection does.
@@ -134,27 +134,51 @@ agent → network_respond { "id": 1, "body": [ { "id": 10, "name": "Desk Mat", "
 - A request that waits blocks no tool. A page whose `$connectedCallback` awaits a request is open, with its bindings up; a `state_call` whose method awaits one answers `{ "pending": true }`. Both go on once the request is answered. A method that waits for something else — a click on the page's own "Yes" — is answered the same way after 3 s at most. What such a method returns later is in a later answer: `"returned": [ { "method": "save", "result": "ok" } ]`.
 - A debounce or a timer takes its time here too. What it does after an answer — the request a search sends once the typing stops — is in the next one.
 
+A connection that stays open waits in `requests` too, marked `opens`: a `<wcs-sse>` or an `EventSource`, a `<wcs-ws>` or a `WebSocket`. `network_respond` opens it, or refuses it with a `status` or `fail`. Then `network_send` sends over it, as often as the server would:
+
+```
+agent → page_open       { "file": "state-sse-dashboard/index.html" }
+      ← { …, "requests": [ { "id": 1, "method": "GET", "url": "/api/metrics?host=a", "opens": "EventSource", "headers": { "accept": "text/event-stream" } }, … ], … }
+
+agent → network_respond { "id": 1 }                                                         // the page is connected
+      ← { "answered": 1, "changed": { "written": { "sseLoading": false, "sseConnected": true }, "unwritten": { "leftStatusText": "connected" } }, … }
+
+agent → network_send    { "id": 1, "event": "metric", "data": { "cpu": 10, "rps": 42 } }    // the event goes to who listens
+      ← { "sent": 1, "changed": { "written": { "leftSamples": [ { "cpu": 10, "rps": 42 } ], "leftCount": 1 }, … }, … }
+
+agent → network_send    { "id": 1, "fail": true }                                           // the line is lost
+      ← { "ended": 1, "changed": { "written": { "sseConnected": false, "sseLoading": true }, "unwritten": { "leftStatusText": "connecting…" } }, … }
+```
+
+- `data` is sent as it is when it is a string, else as JSON. An `EventSource` also takes `event` (its name), `lastEventId` and `retry`.
+- What the page sends over a `WebSocket` is in the answer's `received`: `[ { "id": 4, "data": { "type": "chat", "text": "hi" } } ]`, and `{ "id": 4, "closed": 1000 }` when it closes it.
+- `close` ends the connection as the server does — `true`, or a `WebSocket`'s close code with a `reason` — and `fail` as a lost one. The page connects again as it would in a browser: an `EventSource` after 3 s (or `retry`), with the last event's id in its `last-event-id` header, a `<wcs-ws auto-reconnect>` after its `reconnect-interval`. That is a new request with a new id, in an answer after that.
+
 ### The page has an address
 
 `<wcs-router>` runs, over the window's history. A single-page app is one file shown at many addresses, so `page_open` takes the one to open it at:
 
 ```
 agent → page_open { "file": "index.html", "url": "/account", "fresh": true }          // a first visit, to a page for members
-      ← { "page": "index.html", "location": "/login?next=%2Faccount", … }            // where the route's guard sent it
+      ← { "page": "index.html", "location": "/login?next=%2Faccount", …,              // where the route's guard sent it
+          "history": ["replace /login?next=%2Faccount"] }
 
 agent → dom_fire  { "selector": "a[href='/']", "type": "click" }
-      ← { "defaultPrevented": true, "changed": [ { "path": "routeName", "value": "home" }, … ], …, "location": "/" }
+      ← { "defaultPrevented": false, "changed": { "written": { "routeName": "home", … }, … }, …, "location": "/",
+          "history": ["push /"] }
 
 agent → page_go   { "steps": -1 }
-      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, … }
+      ← { "location": "/login?next=%2Faccount", "back": 0, "forward": 1, …, "history": ["back /login?next=%2Faccount"] }
 ```
 
 - Without `url`, a page with a `<base href>` is opened there, another at its file's path under `--root` — `shop/index.html` at `/shop/`. A `<base href>` is also taken for the page's own directory: the app in `shop/`, written to be served at `/`, finds its `/state.js` in `shop/`. A file that is not there is looked for under `--root`.
-- An answer has `location` when the address is not what it was. It has `leaves` when something asked for another page — a link, a form no handler cancelled, `location.href = …` — or for itself again, as a form without an `action` does when its `#prevent` is missing. A browser would load it; here the page stays, at its address, and `page_open` opens one.
+- An answer has `location` when the address is not what it was: the router took a link or a form over, the page's code moved it, a fragment. It has `leaves` when something asked for another page, and nothing took it over — a link, a form no handler cancelled, `location.href = …` — or for itself again, as a form without an `action` does when its `#prevent` is missing. A browser would load it; here the page stays, at its address, and `page_open` opens one.
+- An answer has `history` when the page did something to its history, in the order it did: `push /items/2` is a new entry, `replace /login` another address for the one there was, `back /items` and `forward /items` lead to one there is. So a delete that pushes the list, and leaves the deleted page one step back, shows as `["push /items"]` where `["replace /items"]` was meant. Of several replacements in a row only the last is listed, and one that keeps the address is not. The last 20 are listed.
 - `localStorage`, `sessionStorage` and the cookies keep what was stored from one `page_open` to the next, as on a reload. `fresh: true` empties them first. `stored` puts values in `localStorage` beside what is there: `{ "shop.session": { "token": "t" } }` opens the page as a member who logged in before. (A string is stored as it is, anything else as JSON.)
 - A `<wcs-link>` is hidden and draws an `<a>` after itself: click that one (`a[href='/items/2']`). A click on the `<wcs-link>` is refused, with the `<a>` in the message.
 - `confirm()`, `prompt()` and `alert()` are answered at once — OK, unless the call that brings them up (`dom_fire`, `state_call`, `state_write`, `network_respond`, `page_go`) says `dialog: "dismiss"` — and listed in `console`: `confirm("Discard your changes?") → Cancel`.
 - The page's `<title>` is there too: `dom_snapshot { "selector": "title" }`.
+- A file opened again is told of by what differs: its `state` has the keys that are not as your last `page_open` or `state_describe` of it gave them, `gone` the ones it has no more, and `asBefore` says how many are left out. A long value that is another than it was is under `notShown`, by its type. `state_describe` gives them all.
 
 One resource, `wcs-state://root`, is the open page and its state as JSON (`{ page, state }`). The server announces an update at every drain of the page and whenever another page is opened.
 
@@ -163,14 +187,15 @@ One resource, `wcs-state://root`, is the open page and its state as JSON (`{ pag
 Every tool answers with one JSON object, as text and as `structuredContent`.
 
 - A failure is `{ "error": "…" }` with `isError`. The message says what to do next: `The state has no "cuont". Its keys: count, items, …`.
-- `changed` lists what changed in the state since the last answer, `[]` when nothing did. First each path written — by a write here, a binding, the page's code, a timer that ran since — with the `indexes` of its rows; then, marked `"written": false`, each top-level key whose value is not what it was and that no path written already names: a getter that reads what was written, or a list the page changed in place, which no binding follows, nor a getter that reads it — the page needs a new array (a path getter, `items.*.subtotal`, has a value per row and is not compared: read it). The state is the page's own: what a component keeps in its shadow root is not listed. Each comes with its `value` when its JSON is 200 characters or fewer, else its `type` (`error` for a getter that throws). A click whose `changed` is empty wrote nothing: it has no handler there, or one ran and left the state as it was. The value is the one there now: a path written and put back since — a router's `navigateUrl` — is listed with the value it started with. An answer lists 50 changes at most; `changedMore` says how many were left out.
+- `changed` says what changed in the state since the last answer, `{}` when nothing did: by path, with the value there now. `written` has each path something wrote — a write here, a binding, the page's code, a timer that ran since — with the indexes of its rows after it, as in `data-wcs-bound`. `unwritten` has each top-level key whose value is not what it was and that no path written already names: a getter that reads what was written, or a list the page changed in place, which no binding follows, nor a getter that reads it — the page needs a new array (a path getter, `items.*.subtotal`, has a value per row and is not compared: read it). The state is the page's own: what a component keeps in its shadow root is not listed. A value whose JSON is longer than 200 characters is in `notShown`, by its type, and what a getter threw in `errors`. A click whose `changed` is empty wrote nothing: it has no handler there, or one ran and left the state as it was. The value is the one there now: a path written and put back since — a router's `navigateUrl` — is listed with the value it started with. An answer lists 50 changes at most; `changedMore` says how many were left out.
 
   ```json
-  "changed": [ { "path": "todos.*.done", "indexes": [1], "value": true }, { "path": "remaining", "value": 1, "written": false } ]
+  "changed": { "written": { "todos.*.done [1]": true }, "unwritten": { "remaining": 1 } }
   ```
-- `requests` lists the requests of the page that wait for an answer, oldest first, then those it gave up since the last answer — each `{ id, method, url }`, with `headers`, `body` (its first 2,000 characters) and `aborted` when there is something to say. Every answer has it, `[]` when nothing waits. 50 at most; `requestsMore` says how many were left out.
+- `requests` lists the requests of the page that wait for an answer, oldest first, then those it gave up since the last answer — each `{ id, method, url }`, with `headers`, `body` (its first 2,000 characters), `opens` and `aborted` when there is something to say. Every answer has it, `[]` when nothing waits. 50 at most; `requestsMore` says how many were left out.
 - `console` lists what the page printed since the last answer, each `{ level, text }` (`count` when it was printed several times in a row). Every answer has it, `[]` when the page printed nothing. `@wcstack/state` reports wiring mistakes there, so read it after `page_open`. An error is shown by its message and an element by its start tag.
-- `location` and `leaves` say where the page went, or asked to go (above). An answer has them only then.
+- `received` lists what the page sent over its open connections since the last answer, and which it closed (above). An answer has it only then; it lists 50 at most, and `receivedMore` says how many were left out.
+- `location`, `history` and `leaves` say where the page went, how, and where it asked to go (above). An answer has them only then.
 - `stored` lists what changed in `localStorage` (and, marked `"session": true`, in `sessionStorage`) since the last answer: each key with the `value` there now, its `length` when it is longer than 200 characters, or `"removed": true`. An answer has it only then; it lists 50 at most, and `storedMore` says how many were left out. (A cookie is kept too, but not listed.) A page that wipes its saved session as it starts says so here: `"stored": [ { "key": "shop.session", "removed": true } ]`.
 - `returned` lists the methods that returned since the last answer, of those a `state_call` had answered `pending`: each `{ method, result }`, with the result's `type` in its place when it is longer than 200 characters, or `error`. An answer has it only then.
 - What a tool gives is refused over 100,000 characters, with a message asking for less — a deeper path, or a selector. `requests` and `console` have room for 30,000 more each, and say how much was left out.
@@ -179,19 +204,25 @@ Every tool answers with one JSON object, as text and as `structuredContent`.
 
 ## What runs, and what does not
 
-- **`@wcstack/state`, `router`, `fetch`, `storage`, `debounce` and `timer` run** — the real packages, at this package's version. Any other custom element — a `<wcs-ws>`, the page's own — stays an unknown element and does nothing; `page_open` lists those as `undefinedElements`. An `<wcs-infinite-scroll>` is defined, but nothing scrolls here.
-- **The page's scripts do not run** — the CDN one-liners in `<head>`, or an inline `<script>` beside the markup. So those packages run whether the page loads them or not: `missingScripts` lists the ones whose elements the page uses without naming the package anywhere, which in a browser would do nothing (a page that does not name `@wcstack/state` either, a bundler's, is not judged). The state's own script does: `<wcs-state src="./state.js">`, `json=`, or an inline `<script type="module">` inside `<wcs-state>`.
-- **Modules are found as in a browser**: `"./lib.js"` beside the file, `"/lib.js"` and the site's own URLs under the page's root, a name through the page's import map. `@wcstack/…` from a CDN is this package's own copy, whatever version the URL names; any other module from the network fails, and the error names it. An inline state or guard cannot `import` a relative module — in a browser neither. Every `.js` is an ES module, whatever a `package.json` beside it says. This needs Node 22.15 or later; on an older one, only files relative to a state in its own file are found.
-- **Open the page again after an edit.** Each `page_open` starts in a thread of its own, with a new window and every module read anew; the page before is gone with all it left running. Only what the site stored stays, as in a browser. (What that page did after its last answer is not told any more.)
-- **A page that does not come back is closed.** Code in an endless loop is given up after some seconds, with its thread; the answer says so, with what the page printed, and the next `page_open` works.
-- **There is no Navigation API**, so the router does as in a browser without it: `<wcs-link>`, `navigateUrl`, Back and Forward move within the page, and a plain `<a href="/items/3">` is a page load (`leaves`), which a browser with the API hands to the router.
+- **`@wcstack/state`, `router`, `fetch`, `storage`, `debounce`, `timer`, `sse` and `websocket` run** — the real packages, at this package's version. The elements of another package — a `<wcs-upload>` — stay unknown elements and do nothing; `page_open` lists those as `undefinedElements`. The page's own elements are what its scripts define. An `<wcs-infinite-scroll>` is defined, but nothing scrolls here.
+- **The page's scripts run as a browser runs them.** The page is read from its start, and a classic script runs where it is reached: one in the `<head>` before there is a `document.body`, one in the body before what comes after it. Deferred scripts and modules run at the end of the page, in its order; then come `DOMContentLoaded` and `load`. A script the page adds runs too, and `onclick="…"` in the markup. `window.App = …` and `App` are the same thing. What any of it throws is in `console`. The order is the one recorded from Chromium.
+- **A page that comes too early fails here too.** Until `@wcstack/state` is loaded a `<wcs-state>` is a plain element: a classic script in the body finds no `createState()` or `setInitialState()` on it. Nor is its state there when the page's modules, `DOMContentLoaded` and `load` run — inline, or a `src`; one in `json=` is. (In a browser that is a race: a page with much to load may have it by `load`. Here the state is always the later one, so that code which counts on it fails.) An inline state also runs once more, as the module script of the page that it is: a request at its top level is made twice.
+- **A page may ask for another address as it is loaded**: its language's, a login. The answer of `page_open` then begins with `leaves`, which says which, and `page_open` with that `url` opens it. (The rest of that answer is of the page as it was about to be left.)
+- **What cannot run is listed** as `scriptsNotRun`, by its `src` or how its code begins, with why: it is on another site, there is no such file under the root, or it imports what is not to be had here — a package that is not installed beside the page, a `.jsx` or `.vue` file that needs a build. One that the page adds later is in `console`. The page gets the `error` event a browser without a connection would give it. Modules need Node 22.15 or later; on an older one they are listed too.
+- **`@wcstack/…/auto` defines the elements that run here**, where the page loads it, and nothing for another package. Those that nothing on the page has defined by then are defined all the same, at the end of the page, and `missingScripts` lists the ones the page uses, `@wcstack/state` among them: in a browser they would do nothing. (An `import "@wcstack/state"` without the `/auto` defines nothing. Of a file whose server puts the scripts in, or a part of a page, the list says that too: it goes by the file.) Where a script of the page could not run here, it may be the one that defines them: then only those are listed whose package the page names nowhere.
+- **Modules are found as in a browser**: `"./lib.js"` beside the file, `"/lib.js"` and the site's own URLs under the page's root, a name through the page's import map. `@wcstack/…` from a CDN is this package's own copy, whatever version the URL names; any other module from the network fails, and the error names it. An inline state or guard cannot `import` a relative module — in a browser neither; an inline script of the page can. `import.meta.url` is the address in the site, and the import map is held to what a browser takes: an address in it begins with `/`, `./` or `../`, and it comes before the module that needs it. Every `.js` is an ES module, whatever a `package.json` beside it says. What works here and in a browser only after a build — a package installed beside the page and imported by its name, a TypeScript file, a style sheet imported without `with { type: "css" }` — the `console` names. A module of Node's own is refused, and `process` is not there for the page's code. This needs Node 22.15 or later; on an older one, only files relative to a state in its own file are found.
+- **Open the page again after an edit.** Each `page_open` starts in a thread of its own, with a new window and every module read anew; the page before is gone with all it left running. Only what the site stored stays, as in a browser. (What that page did after its last answer is not told any more, and what it stored in a call that never came back is lost.)
+- **A page that does not come back is closed.** Code in an endless loop is given up after some seconds, with its thread; the answer says so, with what the page printed — its first 10 lines and its last 40 — and the next `page_open` works.
+- **The page goes places as in a browser with the Navigation API**: a plain `<a href="/items/3">`, a form with `GET`, `history.pushState()` and Back all fire `navigate`, and the router takes over what is its own. The order of the events is the one recorded from Chromium, or from Firefox where that one keeps to the standard. `intercept({ precommitHandler })` is not done, which the `console` says, and `beforeunload` is not fired. A link with `download` saves nothing; the `console` says what it would have. So it does for a `mailto:` link, with which a browser stays on the page.
 - **There is one window.** `window.open()` and a link or a form with `target="_blank"` open nothing, and the `console` says so.
-- **Shadow roots are not in a snapshot**, and of the properties no attribute reflects, only a form control's `value`, `checked` and `selected` are (not `indeterminate`, say): read the state for the others.
-- **happy-dom is not a browser.** Layout, real event timing and a late `customElements.define` are not reproduced — the blind spots [`@wcstack/testing`](../testing/README.md#blind-spots) lists. Keep a real-browser test for what depends on them.
+- **A shadow root is looked into with `>>>`**: `dom_snapshot` shows what is in one for `"my-dial >>>"` (its styles left out), and `dom_fire` reaches `"my-dial >>> button"`. An element that has an open one begins with `<!--shadow root: "my-dial >>>"-->`. A closed one stays closed.
+- **Of the properties no attribute reflects**, a snapshot has a form control's `value`, `checked` and `selected` (not `indeterminate`, say), and the value that an element of the page's own gives its form (`setFormValue()`): read the state for the others.
+- **An element of the page's own in a form** goes with it and stops it when it is not valid, as `attachInternals()` says. It is not told of a `<fieldset disabled>`. `is="…"` makes none, and the `console` says so.
+- **happy-dom is not a browser.** Layout, real event timing and painting are not reproduced — a `<canvas>` has no context —, nor are the other blind spots [`@wcstack/testing`](../testing/README.md#blind-spots) lists, but for a late `customElements.define`. Keep a real-browser test for what depends on them.
 
 ## Trust
 
-The page's state is JavaScript, and it runs in a thread of the server's process with the server's rights — the same as running the page's tests. The thread keeps pages apart; it is no sandbox. Open pages you would run tests of. `page_open`, `<wcs-state src>` and a request answered with a file read none outside `--root`, nor through a link that leads out of it. But the state's code is not confined: it can read and write whatever the process can. Its `fetch()` reaches no network; another way out (a `WebSocket`) is not closed.
+The page's code is JavaScript, and it runs in a thread of the server's process with the server's rights — the same as running the page's tests. The thread keeps pages apart; it is no sandbox. Open pages you would run tests of. `page_open`, `<wcs-state src>` and a request answered with a file read none outside `--root`, nor through a link that leads out of it. But the page's code is not confined: it can read and write whatever the process can. Its `fetch()`, its `EventSource` and its `WebSocket` reach no network; a package it imports from beside the page has Node's own ways out.
 
 Over stdio, stdout carries the protocol. Everything the page prints goes to stderr instead, and into the next answer's `console`.
 
@@ -213,7 +244,7 @@ serveStdio(() => createMcpServer(pages));                   // the same pages be
 
 | Export | Description |
 |---|---|
-| `createPages(options?)` | The pages, without MCP: `open(file, init?)`, and `ask(call, …args)` for `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `wait` (nothing but the report) / `contents` (all that is stored) / `tree`. Each resolves with a `value` or an `error`, and — but for `tree` — with a `report` of what happened on the page since the last one: `changes`, `requests`, `console`, `returned`, `stored`, `location`, `leaves`. Also `onChange`, `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
+| `createPages(options?)` | The pages, without MCP: `open(file, init?)`, and `ask(call, …args)` for `describe` / `read` / `write` / `call` / `snapshot` / `fire` / `go` / `respond` / `send` / `wait` (nothing but the report) / `contents` (all that is stored) / `tree`. Each resolves with a `value` or an `error`, and — but for `tree` — with a `report` of what happened on the page since the last one: `changes`, `requests`, `received`, `console`, `returned`, `stored`, `location`, `history`, `leaves`. Also `onChange`, `close`. Options: `root` (default: the current directory), `timeout` (ms a page may take to become ready, default 10000), `stderr` (where the page's console goes) |
 | `createMcpServer(pages)` | An `McpServer` (`@modelcontextprotocol/server`) with the tools and the resource above |
 | `run(argv, io)` | What `wcs-mcp` runs. Resolves with `{ pages, close() }`, or with an exit code when there is nothing to run (`--help`, a wrong argument) |
 

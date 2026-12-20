@@ -709,7 +709,7 @@ function ownState(state: Record<string, any>): Record<string, any> {
 /**
  * 状態のモジュールを読む 2 つの口（ssr-snapshot プロトコル）を、この描画の間だけ置く。
  *
- * **SSR_STATE_LOADER_KEY**（`@wcstack/state` 5.0 から）— 状態そのものを渡す。モジュールは import せずに評価する
+ * **SSR_STATE_LOADER_KEY**（`@wcstack/state` 4.35 から）— 状態そのものを渡す。モジュールは import せずに評価する
  * （stateModule.ts）: ランタイムは import したモジュールを、描画が状態に書いた値ごと、プロセスの終わりまで持つので、
  * 描画ごとに import すると描画のたびに 1 つ残った（#876）。評価できないものは、下の URL から import して、状態の
  * 一番上の層を写して渡す — コードを実行できないランタイム（workerd）、JavaScript のファイルでないもの（`.ts`）、
