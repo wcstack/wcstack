@@ -8,7 +8,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
-**5.0.0-rc.1** is on npm `next` (2026-12-06; `latest` is 4.35.0, 2026-12-20). The draft of 5.0, kept here for the whole rc series ([docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) — Japanese; what a 4.x page writes to do the same on 5.0 is in [docs/migration-v5.md](./docs/migration-v5.md)). 5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.
+**5.0.0-rc.2** is on npm `next` (2026-12-20; rc.1 on 2026-12-06; `latest` is 4.35.0). The draft of 5.0, kept here for the whole rc series ([docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) — Japanese; what a 4.x page writes to do the same on 5.0 is in [docs/migration-v5.md](./docs/migration-v5.md)). 5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.
 
 ### Added
 
