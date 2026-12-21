@@ -35,7 +35,9 @@ beforeAll(async () => {
   core.installFeatures(features);
   core.bootstrapState();
   entry = core;
-}, 60000);
+  // (esbuild and terser over every split file: about 33 s alone, 64 s in a full coverage run beside the other
+  // workers, 2026-12-21 — past 60 s once the 5.0 add-ons grew)
+}, 180000);
 
 describe("分割ビルド（core.js ＋ features）での突き合わせ（ゴールデン）", () => {
   for (const s of scenarios) {

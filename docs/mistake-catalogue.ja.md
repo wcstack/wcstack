@@ -71,7 +71,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 作者に知らせるもの | 項目 |
 |---|---|
 | 設計（書けない、または害が無い） | 46 |
-| 実行時 | 117 |
+| 実行時 | 118 |
 | lint だけ — 条件付きの沈黙 | 37 |
 | 文書だけ — 沈黙 | 69 |
 | 数えない lint の code | 21 |
@@ -308,6 +308,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | `$watch` がオブジェクトでない、キーが `$` で始まる・`@` を含む、ハンドラが関数でない。 | code なし: temporal の後付けが読み込みで throw し、state は初期化に失敗する。 | `wcs/watch-declaration-invalid` (error) |
 | `$watch` のキーが、state の宣言に無いパスを名指す。 | 同じ code: diagnostics の後付けが読み込みの後に `[wcs/watch-path-missing]` で警告する（`/core`、getter の下、まだ空の一覧の下では無言）。 | `wcs/watch-path-missing` (warning) |
 | 囲む `for:` が与えるより多い `*`（や `$2`）、またはほかの一覧の行の `*` を使う。 | 同じ code: 束縛の計画で `#1401`〜`#1403`、state は初期化に失敗する。lint は意図して警告にしている（すべての `for` のスコープを組み直せないため）。 | `wcs/wildcard-rank` (warning) |
+| 一覧の 2 つの項目に同じ `id` を付ける（写した行、試験のデータ）。 | code なし: 5.0 から行は `id` で合わせるが、それは 2 つの項目が同じ id を持たないときだけで、そうした一覧は参照で合わせ、取り直した一覧はすべての行を描き直す —— 行にページが入れたもの（入力中の欄、開いた details）は失われる。diagnostics の後付けが、一覧のパスごとに 1 回、その id と一緒に言う（`[wcs/duplicate-row-id]`）。rc.2 までは何も言わなかった。 継ぎ目アプリ org-planner で見つかった（間違い 12: 別の人が動き、案を保存できなくなった）。 | — |
 | センサーの `frequency` に、正の数でない値を書く（`<wcs-accelerometer frequency="60hz">`、`frequency="0"`）。 | code なし: センサーはブラウザの既定の頻度（毎秒 10 回ほど）で動く: 歩数は数えられるが、振る動きは取りこぼしうる。4.25 から、要素は `start()` で 1 回警告し（`[wcs/frequency-invalid]`）、lint はリテラルを報告する。4.24 までは何も知らせなかった。ブラウザが許す以上の頻度は、何も言わずに頭打ちになる。 継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 数だけを書く: `frequency="60"`。 | `wcs/frequency-invalid` (warning) |
 | `$listKeys` に getter を名指す（`visibleTurns` が getter なのに `$listKeys: { visibleTurns: "id" }`）。 | code なし: 行を保つのは宣言したパスに配列を代入したときで、getter の一覧は代入されない: 宣言は何もしない。5.0 から、重ならない `id` を持つオブジェクトの getter の行はそれでも保たれ、別のフィールドで見分けるオブジェクトは取り直しのたびに作り直される —— 4.x までは getter の行はどれもそうだった。4.33 から list-keys の後付けが宣言を受け取るときに言う（`[wcs/list-keys-getter]`）。4.32 までは何も言わなかった。 継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 一覧を代入するパス —— getter が読むもの —— を名指す。 | — |
 | ページが全画面になる前に画面の向きを固定する。または、同じハンドラーで両方を頼む。 | code なし: 固定が効くのは、文書が全画面の間だけ: それより前に頼むと断られ（`not-allowed`）、ビューアは縦のまま。断りは `<wcs-screen-orientation>` の `errorInfo` に入る。それを読まないページは、diagnostics の後付けが挙げる（`[wcs/io-error-unobserved]`、4.25）。headless のデスクトップの Chromium はどこでも固定を認めるので、そこでのテストでは見えない。 継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 `<wcs-fullscreen>` の `active` に束ねたパスの `$watch` から固定し、戻ったら解く。 | — |

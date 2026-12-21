@@ -1215,6 +1215,27 @@ function fileRows(engine: Engine, l: StateList): void {
 }
 
 /** A concrete path: `pattern`'s wildcards filled with `idx`. */
+/**
+ * A list synced whose items all carry an id: since 5.0 its rows are matched by it (list.ts byIds), but only while no
+ * two items share one — then it is matched by reference, as up to 4.x, and a list fetched again draws every row
+ * again (org-planner, mistake 12). Said once per list path (in toldLists: a list told it is not an array has no rows).
+ */
+function duplicateIds(_engine: Engine, l: StateList): void {
+  const p = l.pattern;
+  if (toldLists.has(p)) return;
+  const seen = new Set<unknown>();
+  for (const r of l.rows) {
+    const id = (r.item as { id?: unknown } | null)?.id;
+    if (id == null) return;
+    if (seen.has(id)) {
+      toldLists.add(p);
+      console.warn(`[@wcstack/state] [wcs/duplicate-row-id] "${p.path}" has two rows with the id ${JSON.stringify(id)}: they are matched by reference, not by id — a list fetched again draws them all again.`);
+      return;
+    }
+    seen.add(id);
+  }
+}
+
 const at = (pattern: Pattern, idx: number[]): string => {
   let i = 0;
   return pattern.path.replace(/\*/g, () => `${idx[i++]}`);
@@ -1495,7 +1516,7 @@ export const diagnostics: Feature = {
     hooks.written = chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeSetter);
-    hooks.listSynced = chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows);
+    hooks.listSynced = chain(chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows), duplicateIds);
     hooks.dollar = first(known, hooks.dollar, (_engine, key) => (Object.hasOwn(REMOVED_APIS, key) ? raise(M.ApiRemoved, [key, REMOVED_APIS[key]]) : undefined));
     watchStyles();
     // (a page restored from the back/forward cache is not leaving any more; a server render has no window to hear)

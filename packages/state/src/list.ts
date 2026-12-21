@@ -111,6 +111,8 @@ export function reconcile(list: StateList, next: unknown, hooks: ReconcileHooks)
   const n = arr.length;
   const o = old.length;
   const rows: StateRow[] = new Array(n);
+  // rows that take a new item by id, and that item: told after the list holds its new rows (below)
+  const changed: unknown[] = [];
 
   let start = 0;
   while (start < n && start < o && old[start].item === arr[start]) {
@@ -165,7 +167,7 @@ export function reconcile(list: StateList, next: unknown, hooks: ReconcileHooks)
         row = (byId ??= byIds(arr, byItem)).get(idOf(item));
         if (row) {
           byItem.delete(row.item);
-          hooks.itemChanged(row, item);
+          changed.push(row, item);
         }
       }
       rows[i] = row ?? new StateRow(list, i, item);
@@ -186,6 +188,10 @@ export function reconcile(list: StateList, next: unknown, hooks: ReconcileHooks)
   }
   list.rows = rows;
   list.arr = arr;
+  // A row taking a new item lands as a write: getters are evaluated again, and one can read this list. Told while the
+  // list still held its old array, that read reconciled the list again inside this one, handed a later row its item
+  // first, and this one then marked that live row dead (org-planner F11: "The host row of <x> was removed.").
+  for (let i = 0; i < changed.length; ) hooks.itemChanged(changed[i++] as StateRow, changed[i++]);
   return old;
 }
 

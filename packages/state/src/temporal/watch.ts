@@ -190,7 +190,11 @@ export class WatchRuntime {
     for (const [p, row, before, value] of early) {
       if ((row === null || row.alive) && Object.is(engine.readUntracked(p, row), value)) {
         held.add(p);
-        for (const w of this.watches) if (w.p === p) this.hit(w, row, before, true);
+        // that path's watches and those under it in the same row, as a write there fires them (written): the
+        // router's first params fire "routeParams.id" too — org-planner F12, docs/seam-apps.md
+        for (const w of this.watches) {
+          if (w.p.depth === p.depth && w.p.isUnder(p)) this.hit(w, row, w.getter ? w.last.get(row ?? ROOT) : w.p === p ? before : undefined, true);
+        }
       }
     }
     // (a root getter's sources are known now: priming evaluated it)
