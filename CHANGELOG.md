@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/server`: **`renderToString(html, { concurrent: true })` renders alongside other renders.** A render held one mutex from its start to its end, the wait for the page's API included, so a process rendered one page at a time: with an API that answers in 100 ms, `examples/ssr` rendered 9 pages a second however many requests came in, and 64 requests at once waited 5 s for an answer. A `concurrent` render does not take the mutex. What a render installs — the 17 names of `GLOBALS_KEYS`, the `URL` and `fetch` that resolve against `baseUrl`, the `Blob` and `URL.createObjectURL` that hand an inline state to the runtime, and the two keys `@wcstack/state` reads a state's module through — becomes accessors on `globalThis` that give each render its own values (`AsyncLocalStorage`); code outside a render sees the process's own. The first `concurrent` render puts the accessors in place, once, after any render without `concurrent` in progress has ended; from then on every render goes through them, and a render without `concurrent` still waits for the others without it. Each output is byte for byte the one a render alone gives. Pages rendered at the same time must give `@wcstack/state` the same configuration (there is one, and each `bootstrapState()` writes it), and its add-ons must be installed before renders run at the same time (the full entry's first `bootstrapState()` does).
+
 ### Fixed
 
 - `wcstack`: **the npm description and the README point to a README that can be read.** They said to run `npm view wcstack readme` (and `npm view @wcstack/<package> readme` for each package), which prints nothing: npm's registry does not serve the wcstack READMEs (checked 2026-12-21, for every version; a recent React release is the same). They now point to the README in the package, or on jsDelivr for any version or dist-tag (`https://cdn.jsdelivr.net/npm/wcstack/README.md`, `https://cdn.jsdelivr.net/npm/@wcstack/state@<version>/README.md`). The npm description changes with the next release.
