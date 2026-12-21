@@ -16,7 +16,8 @@
  *     `customElements.define("x-card", X)`.
  * Only what is certain is read: `state = { … }` as an object literal on the class (a field, or `this.state = { … }`
  * in its constructor), with no spread and no computed key. Anything else — a file the reader cannot read, a state
- * built by a call — gives no part, and nothing is said about the tag.
+ * built by a call — gives no part, and nothing is said about the tag. The template is read when it is one string
+ * literal of the module; one built with `${…}` is not, and that is said (`templateUnread`, componentPartValidator.ts).
  *
  * pure (DOM / vscode 非依存): files come through the `FileReader`.
  */
@@ -48,6 +49,13 @@ export interface ClassPart {
   readonly keys: readonly string[];
   /** The part's template (the string that holds its `<wcs-state bind-component>`), and where it starts in the file. */
   readonly template: { readonly html: string; readonly start: number } | null;
+  /**
+   * Why the part's template was not read, when the module has one the lint cannot take: `expression` — a template literal
+   * with `${…}` holds the `<wcs-state bind-component>` (`\`<style>${STYLE}</style><wcs-state bind-component="state">…\``);
+   * `several` — more than one string of the module holds one, and which is this part's cannot be told. Where in the
+   * file (the first such string). Null when the template was read, or the module holds none (it may come from elsewhere).
+   */
+  readonly templateUnread: { readonly reason: 'expression' | 'several'; readonly start: number; readonly end: number } | null;
 }
 
 /** Where a text mounts a part: the element's bindings of the part's state property. */
@@ -148,18 +156,38 @@ function classFor(module: Module, tag: string, defaultExport: boolean, fileReade
   return defaultExport ? defaultClass(module, fileReader, cache, 0) : null;
 }
 
-/** The module's strings that hold a part's template (`bind-component` in them), with where each starts. */
-function templatesOf(module: Module): { html: string; start: number }[] {
-  const out: { html: string; start: number }[] = [];
+/**
+ * A string of the module that holds a part's template (`bind-component` in it), and where it is in the file. For a
+ * template literal with `${…}`, `html` is the part between the `${…}` that holds `bind-component`.
+ */
+interface TemplateString {
+  readonly html: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * The module's strings that hold a part's template: the ones the lint reads (one string literal: a quoted string, a
+ * template literal without `${…}`), and the template literals with `${…}` that hold one, which it cannot read (what is
+ * inserted is not known).
+ */
+function templatesOf(module: Module): { read: TemplateString[]; built: TemplateString[] } {
+  const read: TemplateString[] = [];
+  const built: TemplateString[] = [];
   for (const n of nodes(module.program)) {
-    if (n.type === 'TemplateLiteral' && n.expressions.length === 0 && n.quasis.length === 1) {
-      const html = n.quasis[0].value.raw;
-      if (html.includes('bind-component')) out.push({ html, start: n.quasis[0].start });
+    if (n.type === 'TemplateLiteral') {
+      if (n.expressions.length === 0 && n.quasis.length === 1) {
+        const html = n.quasis[0].value.raw;
+        if (html.includes('bind-component')) read.push({ html, start: n.quasis[0].start, end: n.quasis[0].end });
+        continue;
+      }
+      const holder = n.quasis.find((q) => q.value.raw.includes('bind-component'));
+      if (holder !== undefined) built.push({ html: holder.value.raw, start: n.start, end: n.end });
     } else if (n.type === 'Literal' && typeof n.value === 'string' && n.value.includes('bind-component')) {
-      out.push({ html: module.text.slice(n.start + 1, n.end - 1), start: n.start + 1 });
+      read.push({ html: module.text.slice(n.start + 1, n.end - 1), start: n.start + 1, end: n.end - 1 });
     }
   }
-  return out;
+  return { read, built };
 }
 
 /** The property a template's `<wcs-state bind-component>` names. */
@@ -189,8 +217,18 @@ function stateObjectOf(cls: ClassNode, name: string): (AnyNode & { type: 'Object
 
 function partOf(tag: string, module: Module, cls: ClassNode): ClassPart | null {
   const templates = templatesOf(module);
-  const template = templates.length === 1 ? templates[0] : null;
-  const stateName = template === null ? 'state' : stateNameOf(template.html);
+  const found = templates.read.length === 1 ? templates.read[0] : null;
+  const template = found === null ? null : { html: found.html, start: found.start };
+  const built = template === null && templates.read.length === 0 && templates.built.length > 0 ? templates.built[0] : null;
+  const unread = template !== null ? null
+    : templates.read.length > 1 ? { reason: 'several' as const, start: templates.read[0].start, end: templates.read[0].end }
+      : built !== null ? { reason: 'expression' as const, start: built.start, end: built.end }
+        : null;
+  // (a template built with `${…}` still names its state property in the text around the `${…}` — unless the name is
+  // what is inserted: `bind-component="${PROP}"`)
+  const builtName = built === null ? null : stateNameOf(built.html);
+  const stateName = template !== null ? stateNameOf(template.html)
+    : builtName !== null && /^[A-Za-z_$][\w$]*$/.test(builtName) ? builtName : 'state';
   const object = stateObjectOf(cls, stateName);
   if (object === null) return null;
   const getters: string[] = [];
@@ -203,7 +241,10 @@ function partOf(tag: string, module: Module, cls: ClassNode): ClassPart | null {
     if (!key.includes('.') && !keys.includes(key)) keys.push(key);
     if (property.kind === 'get' && !key.includes('.') && !key.startsWith('$') && !getters.includes(key)) getters.push(key);
   }
-  return { tag, path: module.path, text: module.text, stateName, stateStart: object.start, stateEnd: object.end, getters, keys, template };
+  return {
+    tag, path: module.path, text: module.text, stateName, stateStart: object.start, stateEnd: object.end, getters, keys, template,
+    templateUnread: unread,
+  };
 }
 
 /** The last document read (several validators ask for the same page's parts in one run). */

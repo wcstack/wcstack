@@ -411,6 +411,11 @@ export interface WcsMessageCatalog {
   partPathMissing(path: string, tag: string, key: string, prop: string, object: string | null): string;
   /** Appended to it when `key` is a top-level path of the page's own state. */
   partPathOfPage(key: string, prop: string): string;
+  /**
+   * The template of a mounted class part (`tag`) the lint has not read (`wcs/tag-definition-unread`): built with `${…}`
+   * (`expression`), or one of several strings of the module that hold a `<wcs-state bind-component>` (`several`).
+   */
+  partTemplateUnread(tag: string, reason: 'expression' | 'several'): string;
   /** A `<wcs-state bind-component>` in a DCC definition (`tag`): the runtime refuses the definition. */
   dccBindComponent(tag: string): string;
   /** A second `<wcs-state>` of the definition's own (not in a template of its content). */
@@ -924,6 +929,10 @@ const ja: WcsMessageCatalog = {
       : `マウント先のオブジェクト（"${object}"）にもありません`}。部品の中の読みはマウント先へ落ちて何も失敗しないので、表示は空になります（実行時も [wcs/binding-path-missing] で知らせます）`,
   partPathOfPage: (key, prop) =>
     `。"${key}" はページの state のパスです: 部品からは読めないので、渡してください（${prop}.${key}: ${key}）`,
+  partTemplateUnread: (tag, reason) =>
+    `<${tag}> のテンプレートを lint は読めていないので、その中のパスは検査していません（綴りを誤ったパスは、部品の中では空の欄になるだけで、何も言われません）。lint が読むのは、部品のクラスのモジュールの中の 1 つの文字列リテラルのテンプレートで、${reason === 'expression'
+      ? 'これは ${…} で組み立てています。マークアップを 1 つの文字列で書くと検査されます（スタイルなどは ${…} で差し込まず、adoptedStyleSheets や別の要素で入れる）'
+      : 'このモジュールには <wcs-state bind-component> を持つ文字列が複数あり、どれが <' + tag + '> のものか分かりません。部品ごとにファイルを分けると検査されます'}`,
   dccBindComponent: (tag) =>
     `<${tag} data-wc-definition> の中の <wcs-state> に bind-component があります。DCC の state は定義のテンプレートのもので、インスタンスごとに読み込まれます。ランタイムはこの定義を拒み（a <wcs-state bind-component> cannot define a component）、<${tag}> はどのページでも定義されません。bind-component を外すか、クラスの部品として書いてください`,
   dccSecondState: (tag) =>
@@ -1411,6 +1420,10 @@ const en: WcsMessageCatalog = {
       : `the object it is mounted on ("${object}") has no such key`}. Inside a part a read falls through to that object and fails nothing, so the field is empty (the runtime says so with [wcs/binding-path-missing])`,
   partPathOfPage: (key, prop) =>
     `. "${key}" is a path of the page's state: a part does not read it there — hand it over (${prop}.${key}: ${key})`,
+  partTemplateUnread: (tag, reason) =>
+    `The lint has not read the template of <${tag}>, so the paths in it are not checked (a misspelled one only shows an empty field inside a part, and nothing says so). The lint reads a template written as one string literal of the module the part's class is in; ${reason === 'expression'
+      ? 'this one is built with ${…}. Write the markup as one string to have it checked (put a style in through adoptedStyleSheets or an element of its own, not ${…})'
+      : 'this module has several strings with a <wcs-state bind-component>, and which is <' + tag + '>\'s cannot be told. Give each part a file of its own to have it checked'}`,
   dccBindComponent: (tag) =>
     `The <wcs-state> in <${tag} data-wc-definition> has bind-component. A DCC's state belongs to the definition's template and is loaded per instance: the runtime refuses this definition (a <wcs-state bind-component> cannot define a component), and <${tag}> is defined on no page. Drop bind-component, or write the part as a class`,
   dccSecondState: (tag) =>
