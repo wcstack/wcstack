@@ -285,6 +285,27 @@ describe('Layout', () => {
       expect((globalThis as any).fetch).toHaveBeenCalledTimes(1);
     });
 
+    it('キャッシュは文書ごとで、別の文書（サーバーの次の描画）は読み直すこと', async () => {
+      const fetchMock = vi.fn(async () => new Response(`<div>${fetchMock.mock.calls.length}</div>`));
+      (globalThis as any).fetch = fetchMock;
+      const load = async () => {
+        const layout = document.createElement('wcs-layout') as Layout;
+        layout.setAttribute('src', '/per-document.html');
+        return (await layout.loadTemplate()).innerHTML;
+      };
+      expect([await load(), await load()]).toEqual(['<div>1</div>', '<div>1</div>']);
+      const createElement = document.createElement.bind(document);
+      const next = document.implementation.createHTMLDocument('');
+      next.createElement = createElement as typeof next.createElement;
+      vi.stubGlobal('document', next);
+      try {
+        expect([await load(), await load()]).toEqual(['<div>2</div>', '<div>2</div>']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(await load()).toBe('<div>1</div>');
+    });
+
     it('_clearLayoutCacheでキャッシュをクリアできること', async () => {
       const mockHtml = '<div>Clear cache</div>';
       const fetchMock = vi.fn().mockResolvedValue({
