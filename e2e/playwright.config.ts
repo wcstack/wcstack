@@ -70,9 +70,12 @@ export default defineConfig({
     // new question, hostile HTML through the sanitizer, the CSP and Trusted Types, the conversation over a reload, a
     // Shift_JIS file read in a worker and its 中止, and the call display following the control page over SSE,
     // reconnecting after the server drops the streams (counter-assist).
+    // And the org-planner seam app: a drag in the tree (through the nodes' nested shadow roots) and in the SVG chart,
+    // pointer capture and <wcs-raf>, a move by the keyboard (cut and paste, undo and redo), search, a deep link to a
+    // node, and a save that conflicts with another tab (org-planner).
     {
       name: "firefox",
-      testMatch: /(prod-booking|router-fragment-links|city-library|audio-gesture|signals-delegate|io-move-row|ekiden-entry|fetch-infinite-scroll|town-archive|router-encoded-paths|io-screen-sensors|stamp-rally|sse-unload|lending-desk|garden-plots|street-reports|router-leave-hold|counter-assist)\.spec\.ts/,
+      testMatch: /(prod-booking|router-fragment-links|city-library|audio-gesture|signals-delegate|io-move-row|ekiden-entry|fetch-infinite-scroll|town-archive|router-encoded-paths|io-screen-sensors|stamp-rally|sse-unload|lending-desk|garden-plots|street-reports|router-leave-hold|counter-assist|org-planner)\.spec\.ts/,
       grep: /@browsers/,
       use: { ...devices["Desktop Firefox"] },
     },
