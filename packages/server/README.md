@@ -357,7 +357,7 @@ createServer(async (req, res) => {
 
 - Automatically awaits all custom elements with `static hasConnectedCallbackPromise = true`
 - Uses a stabilization loop: after awaiting, re-scans the DOM for newly added custom elements (up to 10 iterations), ensuring elements dynamically inserted during `$connectedCallback` are also awaited
-- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
+- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36 (not released yet), a `<wcs-layout src>` the loading of its file). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
 
 ### Router SSR
 

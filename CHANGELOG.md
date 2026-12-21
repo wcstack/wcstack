@@ -11,6 +11,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Upgrading
 
 - `@wcstack/state` with `@wcstack/server`: **a page rendered without options no longer takes the options of the page rendered before it.** `bootstrapState()`'s options stayed in the process, so a server that passed them in one render only — the first, say — rendered the later pages with them too. Pass them in every render's `bootstraps`. A server that passes the same options every time sees no change, and neither does a page in a browser.
+- `@wcstack/router` with `@wcstack/server`: **`<wcs-layout src>` asks for its file in every render, and the render waits for it.** The file was read once per process. A server that cannot reach the file at the page's own origin sent the page at once with an empty outlet; it now waits until the request fails, or `timeoutMs` runs out. Put the template in the page (`layout="id"`) to save the request. A page in a browser reads the file once, as before.
 
 ### Added
 
@@ -19,6 +20,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Fixed
 
 - `@wcstack/state`: **on a server, each render has its own configuration.** `bootstrapState()`'s options were one object for the process. A page given none was rendered with those of the page before it, and with `{ concurrent: true }` a page was rendered with the options of whichever page bootstrapped last, without a word: 6,000 renders of a page in four `locale`s, 16 at a time, gave 3,000 pages in another page's locale; now none. The ssr add-on, when it is installed on a server, makes the options accessors over the values of the current `document`, which `@wcstack/server` gives each render. With `/core` and without that add-on the configuration is still the process's. In a browser nothing changes. Not a byte in the core; about 130 B in the ssr add-on.
+- `@wcstack/router`: **on a server, each render has its own `<head>` and layout files.** The router kept them in the module, for the process.
+  - `<wcs-head>` replaced a page's `<base>` with that of the first page the process had rendered: with a `baseHref` per page (one per language, say), `document.baseURI` was wrong from the second page on, so a relative `<wcs-state src>` in a route read the first page's file (`/en/cart.js` for a page under `/ja/`). With `{ concurrent: true }`, pages also got each other's `<title>` and `<meta>` in the render's `<head>`, which is not in the output.
+  - `<wcs-layout src="/layout.html">` gave every page the file loaded for the first one, another host's included, until the process ended.
+  - The first page to use a layout file was sent with an empty `<wcs-layout-outlet>`: the server did not wait for the file. The outlet reports the load as its `pendingPromise` now, as `<wcs-fetch>` does its request.
 - `wcstack`: **the npm description and the README point to a README that can be read.** They said to run `npm view wcstack readme` (and `npm view @wcstack/<package> readme` for each package), which prints nothing: npm's registry does not serve the wcstack READMEs (checked 2026-12-21, for every version; a recent React release is the same). They now point to the README in the package, or on jsDelivr for any version or dist-tag (`https://cdn.jsdelivr.net/npm/wcstack/README.md`, `https://cdn.jsdelivr.net/npm/@wcstack/state@<version>/README.md`). The npm description changes with the next release.
 
 ## [4.35.0] — 2026-12-20
