@@ -3718,7 +3718,7 @@ To drive the page the way a user does, keep the state inline (methods included) 
 
 ### 2. Bare Node (no vitest)
 
-`@wcstack/server` already exports the globals swap it uses for SSR; reuse it. **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
+`@wcstack/server` already exports the globals swap it uses for SSR; reuse it, with `happy-dom` in your own `devDependencies` (since 4.37 (not released yet) the server no longer brings it). **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
 
 ```js
 import { Window } from "happy-dom";

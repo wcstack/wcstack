@@ -2,7 +2,7 @@
  * SSR → ハイドレーション結合テスト
  *
  * 1. サーバー側: renderToString() で HTML を生成
- * 2. クライアント側: happy-dom 環境で bootstrapState() → ハイドレーション
+ * 2. クライアント側: happy-dom 環境（environment.ts — サーバーと同じ @wcstack/happy-dom）で bootstrapState() → ハイドレーション
  * 3. 状態変化後の DOM 更新を検証
  */
 import { describe, it, expect, beforeAll } from 'vitest';

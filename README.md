@@ -70,7 +70,7 @@ Claude Code reads [CLAUDE.md](./CLAUDE.md) (the more detailed, tool-specific gui
 
 ## Packages
 
-Forty-eight independent runtime packages + one tooling extension package. Zero runtime dependencies (except happy-dom and acorn for SSR). No build step required.
+Forty-eight independent runtime packages + one tooling extension package. Zero runtime dependencies (except `@wcstack/happy-dom`, a fork of happy-dom, and acorn for SSR). No build step required.
 
 ### What if HTML had reactive data binding?
 

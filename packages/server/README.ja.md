@@ -15,7 +15,7 @@
 - **ハイドレーションデータの自動生成**: 状態のデータとページ直下のテンプレートを含む `<wcs-ssr>` 要素を生成し、行・枝・テキストバインディングをコメントで印付けして、クライアント側でシームレスにハイドレーション
 - **非同期データ取得**: `$connectedCallback` 内の `fetch()` に対応 — サーバーは `$connectedCallback` と準備完了を知らせる要素、そして — 4.3 から — 束縛が始めた要求を待ってから直列化する（[wcs-fetch を使ったサーバー通信](#wcs-fetch-を使ったサーバー通信) を参照）
 - **RenderCore**: `wc-bindable` プロトコルに準拠したヘッドレスのイベント駆動レンダリングクラス。`html` / `loading` / `error` の状態を監視可能
-- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は happy-dom（DOM）と、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
+- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は DOM — happy-dom、4.37（未リリース）からはそれを速くした fork（[DOM のライブラリ](#dom-のライブラリ)）— と、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
 
 ### ユニークな機能
 - **ドロップイン SSR**: クライアント側テンプレートの変更不要。`<wcs-state>` に `enable-ssr` を追加して `renderToString()` で呼び出すだけ
@@ -156,7 +156,7 @@ static wcBindable = {
 
 | 関数 | 説明 |
 |----------|-------------|
-| `installGlobals(window)` | happy-dom のグローバルを `globalThis` にインストールし、JavaScript の `Blob` には base64 の `data:` URL を返す `URL.createObjectURL` を置く（4.35 から。4.34 までは `URL.createObjectURL` を外していた）。復元関数を返す |
+| `installGlobals(window)` | happy-dom の window（自分で入れた `happy-dom` のものでも `@wcstack/happy-dom` のものでも）のグローバルを `globalThis` にインストールし、JavaScript の `Blob` には base64 の `data:` URL を返す `URL.createObjectURL` を置く（4.35 から。4.34 までは `URL.createObjectURL` を外していた）。復元関数を返す |
 | `waitForReady(root, { maxIterations? })` | `root`（`document` または `ShadowRoot`）配下で readiness プロトコルに従う全カスタム要素を待つ — `static hasConnectedCallbackPromise` を持つ要素の `connectedCallbackPromise`（待機中に増えた要素も再走査。`<wcs-router>` の初期ルートなど）、次に `static getBindingsReady(root)`（`<wcs-state>` のバインディング構築）。`renderToString` がシリアライズ前に行う待機そのもので、[`@wcstack/testing`](../testing/README.ja.md) の `mount()` が再利用する。バインディング初期化に失敗すると reject |
 | `setInnerHTML(target, html)` | 4.26 から。`target.innerHTML = html`（要素・`ShadowRoot`・`<template>` の中身）と同じ。ただし表の中に書いた `<template>` はブラウザと同じ所に置く — happy-dom のパーサは表の外へ追い出す（[バインディングと構造レンダリング](#バインディングと構造レンダリング) を参照）。表の要素の無い HTML は、そのまま `innerHTML` に渡す。`renderToString` はこれでページをパースし、`@wcstack/testing` の `mount()` はこれでページを挿入する。テストが happy-dom の下で自分で挿入する HTML にも使う |
 
@@ -427,6 +427,15 @@ const ssrBody = await renderToString(template, {
 });
 ```
 
+## DOM のライブラリ
+
+4.37（未リリース）から、サーバーは [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) の上で描く。happy-dom 21.0.4 に描画のための修正を足した fork で、4.36 までは `happy-dom` そのものだった。ページの HTML は、happy-dom がブラウザと違う読み方をする `<template>` を除いて同じ: 終了タグの無い表の中の `<template>` と、`innerHTML:` の束縛が入れる HTML の中のそれを、ブラウザと同じく読むようになる。1,000 行の一覧は約 1.8 倍、10,000 行の一覧は約 9 倍、最小のページは 1.3 倍の速さで描く。ほかの違いは[その README](https://github.com/wcstack/happy-dom/blob/wcs/v21.0.4/wcstack/README.md) にある。
+
+- **`happy-dom` は、もうサーバーと一緒には入らない。** `happy-dom` を自分で import するプロジェクト（`installGlobals()` に渡す `new Window()`、vitest の `environment: "happy-dom"`）は、自分の依存に書く: `npm install -D happy-dom`。`installGlobals()`・`waitForReady()`・`setInnerHTML()` は、これまでどおりその window の上で動く。
+- **happy-dom の window がすでにあるプロセスでは、その window のライブラリで描く。** vitest の `environment: "happy-dom"` の下と、`installGlobals()` の後がそう。要素のクラスは、パッケージが評価されたときの `HTMLElement` を継ぎ、別のライブラリの文書はそれを作れない（`TypeError: Illegal constructor`）。どちらで描くかは、プロセスの最初の描画が決める: 描画してから自分の window でハイドレーションするテストは、先に window を用意する。
+- **最初の描画が読み込む。** `@wcstack/server` の import では読まない。数百ミリ秒かかり、`timeoutMs` には数えない。最初の訪問者を待たせたくなければ、サーバーが待ち受けを始める前に 1 ページ描いておく。
+- 依存は 1 つの版に固定してある。happy-dom のセキュリティの修正は `@wcstack/server` のリリースで届き、`npm audit` は happy-dom の勧告を fork に当てはめない。
+
 ## Cloudflare Workers
 
 4.35 から、`renderToString()` は Cloudflare Workers の実行環境 workerd でも描く。互換フラグ `nodejs_compat` が要る（happy-dom とサーバーは Node の組み込みを import する）。4.34 までは、どの描画も happy-dom の `new Window()` で投げた（`The "contextifiedObject" argument must be an vm.Context`、#852）。
@@ -442,7 +451,7 @@ const ssrBody = await renderToString(template, {
 
 ### レンダリングパイプライン
 
-1. **グローバルのセットアップ**: happy-dom の `Window` を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。4.35 から、サーバーはローダー（ssr-snapshot プロトコル）も置く: `@wcstack/state` は、モジュールで書かれた状態（inline と `src`）をそれに頼み、ローダーがその描画のために評価する。ローダーが `@wcstack/state` に任せた inline の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35 から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35 からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。4.35 から、`node:vm` がコードを実行できないところ（Cloudflare Workers）では window の組み込みの値をそれ無しで置き、`data:` URL を import しないランタイムでは、読めない URL を渡さずに inline の状態を理由を言って失敗させる（[Cloudflare Workers](#cloudflare-workers)）。
+1. **グローバルのセットアップ**: happy-dom の `Window`（[DOM のライブラリ](#dom-のライブラリ)）を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。4.35 から、サーバーはローダー（ssr-snapshot プロトコル）も置く: `@wcstack/state` は、モジュールで書かれた状態（inline と `src`）をそれに頼み、ローダーがその描画のために評価する。ローダーが `@wcstack/state` に任せた inline の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35 から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35 からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。4.35 から、`node:vm` がコードを実行できないところ（Cloudflare Workers）では window の組み込みの値をそれ無しで置き、`data:` URL を import しないランタイムでは、読めない URL を渡さずに inline の状態を理由を言って失敗させる（[Cloudflare Workers](#cloudflare-workers)）。
 
 2. **SSR モード**: `<html>` 要素に `data-wcs-server` 属性を設定。`@wcstack/state` はこの属性を検出して SSR 動作を有効化。
 

@@ -3,7 +3,7 @@ import terser from '@rollup/plugin-terser';
 import json from '@rollup/plugin-json';
 import dts from 'rollup-plugin-dts';
 
-const external = ['happy-dom', '@wcstack/state', 'acorn'];
+const external = ['@wcstack/happy-dom', '@wcstack/state', 'acorn'];
 
 const typescriptPlugin = typescript({
   tsconfig: './tsconfig.json',

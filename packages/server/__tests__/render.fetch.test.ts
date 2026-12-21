@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { Window } from 'happy-dom';
+import { Window } from '@wcstack/happy-dom';
 import { renderToString } from '../src/render';
 
 // v2: <wcs-ssr> は name 属性を持たない（1 rootNode 1 ツリー）

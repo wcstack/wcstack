@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Window } from 'happy-dom';
+import { Window } from '@wcstack/happy-dom';
 import { renderToString, normalizeRenderTimeout, DEFAULT_RENDER_TIMEOUT_MS, MAX_RENDER_TIMEOUT_MS } from '../src/render';
 import { getSsrSnapshotBuilder } from '../src/protocol/ssrSnapshot';
 
