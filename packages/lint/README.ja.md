@@ -251,7 +251,10 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 5.0（未リリース）から。継ぎ目アプリ org-planner — 部署を `$recursion` の木に持ち、SVG に `for:` で描く、5.0.0-rc.2 の組織の計画の道具 — から:
 
+- **`wcs/recursion-unsupported`**（error）は、`$eqPath` の鍵のパスと `$eqIndex` のパスの `**` も言います。どちらもパスをそのままパターンにするので、呼ぶたびに `**` を拒みます: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` は、どの行でも失敗しました。鍵を読んでから比べてください: `this.$eq("selectedId", this["tree.**.id"])`。`$eq` / `$eqPath` のパスは `this[…]` と同じに読まれ（`**` は深さに束縛される）、`$getAll` のパスと同じに検査します: `$recursion` を宣言していない `**`、アンカーに合わない `**` を言います。
 - **JSDoc の `@typedef {object} Node` と `@property` の行を読みます** —— `{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前（`object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）を、TypeScript と同じに読みます。読んでいたのは `@typedef {{ id: string, name: string }} Node` の形だけで、もう一方の形では `Node` は素の `object` でした: `/** @type {Node[]} */ items: []` の行のフィールドがどれも `wcs/binding-path-missing` の誤報でした。読めない型の `@property` がある `@typedef` は、これまでどおり読みません。
+
+新しい error は `--errors-only` で出ます。
 
 ## 生成 → 検証 → 修正ループでの利用
 

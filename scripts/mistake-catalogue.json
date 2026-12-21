@@ -439,9 +439,10 @@
       "id": "recursion-unsupported",
       "lint": [{ "code": "wcs/recursion-unsupported", "severity": "error" }],
       "runtime": "same", "harm": "broken",
-      "mistake": { "en": "Uses `**` where it is not read (a binding, a `$watch` key, `$postUpdate`), or without `$recursion`.", "ja": "`**` を読まない場所（束縛・`$watch` のキー・`$postUpdate`）で、または `$recursion` なしで使う。" },
+      "mistake": { "en": "Uses `**` where it is not read (a binding, a `$watch` key, `$postUpdate`, `$eqPath`'s key path, `$eqIndex`), or without `$recursion`.", "ja": "`**` を読まない場所（束縛・`$watch` のキー・`$postUpdate`・`$eqPath` の鍵のパス・`$eqIndex`）で、または `$recursion` なしで使う。" },
       "effect": { "en": "`#1101`: planning fails, or the call throws; an undeclared `**` getter key fails at load.", "ja": "`#1101`。計画が失敗するか、呼び出しが throw する。宣言の無い `**` の getter のキーは読み込みで失敗する。" },
-      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "\"recursion-unsupported\"" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "\"recursion-unsupported\"" }],
+      "note": { "en": "Since 5.0 the lint also reports `$eqPath(path, \"tree.**.id\")` in a recursive getter, which throws on every row (the org-planner seam app — it said nothing): read the key and compare it, `this.$eq(path, this[\"tree.**.id\"])`. A `**` in the path of `$eq` / `$eqPath` is read as `this[…]` reads it.", "ja": "5.0 から、lint は再帰 getter の `$eqPath(path, \"tree.**.id\")` も報告する。どの行でも throw する（継ぎ目アプリ org-planner — lint は何も言わなかった）: 鍵を読んでから比べる — `this.$eq(path, this[\"tree.**.id\"])`。`$eq` / `$eqPath` のパスの `**` は `this[…]` と同じに読まれる。" }
     },
     {
       "id": "spread-no-bindable",

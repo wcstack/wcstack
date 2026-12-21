@@ -251,7 +251,10 @@ The new errors are printed with `--errors-only` too; the new warnings fail `--st
 
 Since 5.0 (not released yet), from the org-planner seam app — an organization planner on 5.0.0-rc.2 that keeps its units in a tree with `$recursion` and draws them in SVG with `for:`:
 
+- **`wcs/recursion-unsupported`** (error) also reports `**` in the key path of `$eqPath` and in the path of `$eqIndex`. Both are made into a pattern directly, which refuses `**` on every call: `this.$eqPath("selectedId", "tree.**.id")` in a recursive getter failed every row. Read the key and compare it: `this.$eq("selectedId", this["tree.**.id"])`. The path of `$eq` / `$eqPath` is read as `this[…]` reads one — a `**` there is bound to the depth — and is checked as a `$getAll` path is: a `**` with no `$recursion` declared, or not on its anchor, is reported.
 - **A JSDoc `@typedef {object} Node` with `@property` lines is read** — `{Object}`, a `@typedef` with no type, `@prop`, an optional `[name]` / `[name=default]`, and a dotted name (`owner.name` under an `object` field, `members[].id` under an `object[]` one) as TypeScript reads them. Only `@typedef {{ id: string, name: string }} Node` was, and the other form left `Node` a plain `object`: each row field of `/** @type {Node[]} */ items: []` was a false `wcs/binding-path-missing`. A `@property` whose type cannot be read leaves the typedef unread, as before.
+
+The new error is printed with `--errors-only`.
 
 ## Use in generate–validate–fix loops
 

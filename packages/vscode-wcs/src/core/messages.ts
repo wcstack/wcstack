@@ -510,7 +510,8 @@ export interface WcsMessageCatalog {
   // --- recursionValidator（$recursion / `**`） ---
   /**
    * `**` を解釈しない場所に `**` がある（`data-wcs` / mustache / `$watch` キー /
-   * `$listKeys` キー / `$resolve` / `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）/ 代入）、
+   * `$listKeys` キー / `$resolve` / `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）/ 代入 /
+   * `$eqPath` の鍵のパス / `$eqIndex` のパス）、
    * または `$recursion` 宣言が無い。場所は `RecursionWildcardSite`。
    */
   recursionUnsupported(path: string, where: RecursionWildcardSite): string;
@@ -558,7 +559,7 @@ export type MountPathProblem = 'empty' | 'emptySegment' | 'wildcard' | 'whitespa
 /** `**` が現れた場所（`**` を解釈しない消費者）。 */
 export type RecursionWildcardSite =
   | 'binding' | 'watch' | 'resolve' | 'update' | 'undeclared'
-  | 'assignment' | 'postUpdate' | 'dependOn' | 'trackDependency' | 'listKeys';
+  | 'assignment' | 'postUpdate' | 'dependOn' | 'trackDependency' | 'listKeys' | 'eqPath' | 'eqIndex';
 /** `$getAll` が `**` に対して拒否する添字の形。 */
 export type RecursionGetAllProblem = 'prefix' | 'notArray';
 /** `$setAll` が `**` に対して拒否する形。 */
@@ -1041,6 +1042,10 @@ const ja: WcsMessageCatalog = {
         return `$trackDependency("${p}") に "**" は渡せません。依存の登録は展開後の具体パス（固定本数の "*"）に対してのみ成立します`;
       case 'listKeys':
         return `$listKeys のキー "${p}" に "**" は使えません。キー付きリストは 1 本の具体リストパスです — 深さごとに宣言してください（例: "nodes.*.children"）`;
+      case 'eqPath':
+        return `$eqPath(path, "${p}") の鍵のパスに "**" は渡せません（ランタイムは呼ぶたびに throw し、その getter を読む束縛はどの行でも失敗します）。再帰 getter の中では鍵を読んでから比べてください: this.$eq(path, this["${p}"])`;
+      case 'eqIndex':
+        return `$eqIndex("${p}") に "**" は渡せません（ランタイムは呼ぶたびに throw します）。$eqIndex のパスは具体パス（固定本数の "*"）です`;
       default:
         return `"${p}" は "**" を含みますが、この state には $recursion 宣言がありません。$recursion = { "<anchor>": "<repeat>" }（例: { "nodes.*": "children.*" }）を宣言してください（宣言が無いと、ランタイムは読み込み時に #1101 で throw し、state は初期化に失敗します）`;
     }
@@ -1525,6 +1530,10 @@ const en: WcsMessageCatalog = {
         return `$trackDependency("${p}") cannot take "**" — a dependency is registered against a concrete path (a fixed number of "*")`;
       case 'listKeys':
         return `$listKeys key "${p}" cannot contain "**" — a keyed list is one concrete list path. Declare the key per depth instead (for example "nodes.*.children")`;
+      case 'eqPath':
+        return `$eqPath(path, "${p}") cannot take "**" in its key path (the runtime throws on every call, and every binding that reads the getter fails, on every row). Inside a recursive getter, read the key and compare it: this.$eq(path, this["${p}"])`;
+      case 'eqIndex':
+        return `$eqIndex("${p}") cannot take "**" (the runtime throws on every call) — its path is a concrete path (a fixed number of "*")`;
       default:
         return `"${p}" contains "**" but this state declares no $recursion anchor. Declare $recursion = { "<anchor>": "<repeat>" } (for example { "nodes.*": "children.*" }) — without it the runtime throws #1101 at load and the state fails to initialize`;
     }

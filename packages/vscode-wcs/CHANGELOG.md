@@ -30,6 +30,7 @@
 - イベントの委譲は書いたときだけ（5.0。`on…#delegate:` — delegation の後付け）: `wcs/delegated-current-target` は `#delegate` の束縛だけを見て、`#delegate` を外した左辺を案内する（`onclick#prevent,delegate` → `onclick#prevent`）。`#delegate` の無い `on*:` は要素で聞くので、`currentTarget` を読んでも報告しない（4.x はこの型の `on*:` をすべて委譲し、`#direct` を案内した）。イベント束縛以外の `#delegate` は `#direct` と同じく「無視される」warning（`wcs/template-syntax`）。補完と hover が `delegate` を知り、`direct` の説明は 5.0 の既定であることを言う。
 - `wcs/state-not-object`（新規、error）: オブジェクトでない状態 —— サーバーがログインしていない利用者に出す `null`・一覧・数値・文字列 —— を、実行時が読む渡し方（`state=` が指す JSON の script、読める `.json` の `src`、`json=`）で渡した形。5.0 の state は要素の初期化を `#56` で失敗させる（#867）。モジュールの `export default` は評価しないので言わない。
 - JSDoc の `@typedef {object} Name` と `@property` の行の形を読む（`{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前 —— `object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）。`@typedef {{ … }} Name` の形しか読まず、`Name` を素の `object` として、`/** @type {Node[]} */ items: []` の行のフィールドを `wcs/binding-path-missing` と誤報していた（継ぎ目アプリ org-planner）。読めない型の `@property` がある `@typedef` は、今までどおり読まない。
+- `wcs/recursion-unsupported`: `$eqPath` の鍵のパスと `$eqIndex` のパスの `**` を言う（error）。どちらもパスをそのままパターンにするので、呼ぶたびに `**` を拒む: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` はどの行でも失敗し、拡張は何も言わなかった（継ぎ目アプリ org-planner）。文面は動く形 `this.$eq(path, this["tree.**.id"])` を案内する。`$eq` / `$eqPath` のパスは `this[…]` と同じに読まれる（`**` は深さに束縛される）ので、`$getAll` のパスと同じに検査する —— `$recursion` の無い `**`、アンカーに合わない `**` を言う。
 
 ## 2.27.0 — 2026-11-29
 
