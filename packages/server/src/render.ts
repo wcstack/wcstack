@@ -413,8 +413,9 @@ export interface RenderOptions {
    * - 一度でも使うと、以後そのプロセスの描画はすべてこのアクセサを通る。`concurrent` の無い描画は、mutex で
    *   互いに順番を待つ。アクセサを置くのは最初の `concurrent` の描画で、そのときだけ、進んでいる
    *   `concurrent` の無い描画が終わるのを待つ（グローバルを差し替えている最中に置かない）。
-   * - 同時に描くページは、`@wcstack/state` に同じ設定を渡すこと（設定はモジュールに 1 つで、bootstrap の
-   *   たびに書き換わる）。
+   * - `@wcstack/state` の設定は、ssr アドオンが描画の `document` ごとに持つ（packages/state/src/ssr/config.ts）。
+   *   `/core` でそのアドオンを入れないときと、ほかのパッケージの設定は、モジュールに 1 つで、bootstrap のたびに
+   *   書き換わる。同時に描くページには同じものを渡すこと。
    * - Node のもの（タイマー、`crypto` など）は、今と同じく、どの描画にも同じものが見える。
    */
   concurrent?: boolean;
