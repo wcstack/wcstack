@@ -72,7 +72,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 |---|---|
 | 設計（書けない、または害が無い） | 46 |
 | 実行時 | 117 |
-| lint だけ — 条件付きの沈黙 | 36 |
+| lint だけ — 条件付きの沈黙 | 37 |
 | 文書だけ — 沈黙 | 69 |
 | 数えない lint の code | 21 |
 
@@ -156,6 +156,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 |---|---|---|---|---|
 | I/O ノードの入力をパスに束ね（`<wcs-storage>` の `value: cart`、`<wcs-fetch>` の `body: form`）、その下へ書く（`this["cart.0.quantity"] = 2`）。 | `wcs/input-nested-write` (error) | 書き込みが当て直すのはそのパスとその下の束縛だけで、上は当て直さない。storage は変更を保存せず（再読み込みで戻る）、fetch は次の要求を本文なしで送る。 | データの損失 | 設計で消す — 4.x。入力ごとの wc-bindable の印（下が変わったら代入し直す）で消せる。すべての入力でそうするのは破壊的。 |
 | フォームの部品が書き戻すものを HTML の書き込み先に束ねる: `<textarea data-wcs="value: question">` と `<p data-wcs="html: question">`（`innerHTML:` / `outerHTML:` / `srcdoc:` も）。 | `wcs/html-sink-input` (warning) | 利用者が打った文字がマークアップとしてページに入る: `<b>` は太字になり、`<img src=x onerror=…>` は走る — ポリシーかフィルタが消毒するのでなければ。消毒すれば、打ったものと違うものが表示される。何も言わない。lint は 2 つのパスを state のパスとして比べる（`for:` の行の `.q` は `list.*.q`）。別のパスを通って届く文字（メソッドが写す）は辿らない。 | 安全 | lint のまま（実行時には見えない）。継ぎ目アプリ counter-assist（市民の質問を `html:` で表示した。Trusted Types のポリシーが消毒した — 無ければ走っていた。docs/seam-apps.ja.md）が見つけた。2026-11-28 に著者が lint の規則を置くと決めた（docs/v4-direction-2026-10.md §5.29）。直し方: 利用者の文字は `textContent:` で束ねる。 |
+| `<svg>`（または `<math>`）の中 — そこの `<template>` の中も — に HTML の要素を書く: `<svg><template data-wcs="for: items"><g><div>{{ .name }}</div></g></template></svg>`。 | `wcs/html-in-foreign-content` (warning) | ブラウザの HTML パーサは `<div>`・`<p>`・`<span>`・`<table>` など（仕様の一覧）の前で `<svg>` を閉じ、その要素を、後ろから `</svg>` までと一緒に SVG の外に置く。そこの `for:` のテンプレートからも出るので、その束縛はページの直下で読まれる: 行の `.name` は `[wcs/wildcard-rank] ".name" is relative…` — 別の話の文面 — で state の初期化を失敗させる。それ以外の所では、要素が図の外に表示される。5.0 から、lint が `<svg>` / `<math>` ごとに最初の 1 つを報告する。5.0.0-rc.2 までは書いたとおりにファイルを読み、何も言わなかった。 | 出ない・違う場所 | lint のまま（実行時には見えない）。継ぎ目アプリ org-planner（5.0.0-rc.2 の組織の計画の道具）が見つけた。ランタイムが見るのはパーサが作った DOM で、書いたものではない。SVG の要素（`<text>`・`<tspan>`・`<g>`）を書くか、HTML は中身が HTML の `<foreignObject>` に入れる。 |
 | `<wcs-route>` かレイアウトのテンプレートの直下のテキストに `{{ }}` を書く。 | `wcs/route-bare-mustache` (warning) | 最初に着いたルートでだけ描かれ、遷移で入ったルートでは `{{ … }}` がそのまま出る。 | 出ない・違う場所 | 実行時に知らせる — 4.x。router が警告できる: 自分のルートの中身のテキストノードに `{{` が残っていれば、それは束ねられていない（state は束ねたテキストを置き換える）。遷移でテキストを束ねるには、state が描いたテキストに印を付ける必要がある — core のバイトと binder の変更。 |
 | 添字で配列の要素に代入する: `this.items[0] = x` — または同じ形でオブジェクトのキーに: `this.errors[id] = x`。 | `wcs/array-index-assign` (error) | 新しい配列を代入するまで、行は古い要素を表示し続ける。オブジェクトのキーなら、それを読む束縛・getter・`$watch` は変わらない。 | 古い表示 | 実行時に知らせる — 4.x。diagnostics の後付けで、同じく行と配列を突き合わせる。4.21 から lint は、配列と分からない先をオブジェクトのキーとして言う（新しいオブジェクトを代入するか、ドットパスで書く）。4.20 までは `budgetErrors: {}` にも「配列の添字」と言っていた（継ぎ目アプリ ledger-repair）。 |
 | 配列をその場で変える: `this.items.push(x)` などの破壊的メソッド 9 つ。 | `wcs/array-mutation` (error) | 行は増えも減りもしない — `this.items = this.items` や `$postUpdate("items")` の後でも。行が合うのは新しい配列だけ。 | 古い表示 | 実行時に知らせる — 4.x。diagnostics の後付けが、更新の後に一覧の行と配列を突き合わせられる（core は 0 B）。 |

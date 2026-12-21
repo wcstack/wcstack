@@ -252,11 +252,12 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 5.0（未リリース）から。継ぎ目アプリ org-planner — 部署を `$recursion` の木に持ち、SVG に `for:` で描く、5.0.0-rc.2 の組織の計画の道具 — から:
 
+- **`wcs/html-in-foreign-content`**（warning） — `<svg>` や `<math>` の中に書いた HTML の要素のうち、ブラウザの HTML パーサが外へ出すもの: 仕様の一覧（`<div>`・`<p>`・`<span>`・`<table>`・`<ul>`・`<li>`・`<h1>`〜`<h6>`・`<img>`・`<br>` など、`color` / `face` / `size` を持つ `<font>`）。パーサはその前で `<svg>` を閉じ、要素を、その後ろから `</svg>` までと一緒に SVG の外 —— そこの `<template>` の外 —— に置きます: `<svg><template data-wcs="for: items"><g><div>{{ .name }}</div></g></template></svg>` の `{{ .name }}` はページの直下に出て、state は別の話の文面（`[wcs/wildcard-rank] ".name" is relative…`）で初期化に失敗します。lint は書いたとおりにファイルを読み、何も言いませんでした。`<svg>` / `<math>` ごとに最初の 1 つで言います（その後ろでは、ブラウザはもう SVG の外にいる）。中身が HTML の要素 —— SVG の `<foreignObject>`・`<desc>`・`<title>`、MathML の `<mi>`・`<mo>`・`<mn>`・`<ms>`・`<mtext>`・`<annotation-xml encoding="text/html">` —— の中は言いません。SVG の要素（`<text>`・`<tspan>`・`<g>`）を書くか、HTML は `<foreignObject>` に入れてください。
 - **`wcs/recursion-unsupported`**（error）は、`$eqPath` の鍵のパスと `$eqIndex` のパスの `**` も言います。どちらもパスをそのままパターンにするので、呼ぶたびに `**` を拒みます: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` は、どの行でも失敗しました。鍵を読んでから比べてください: `this.$eq("selectedId", this["tree.**.id"])`。`$eq` / `$eqPath` のパスは `this[…]` と同じに読まれ（`**` は深さに束縛される）、`$getAll` のパスと同じに検査します: `$recursion` を宣言していない `**`、アンカーに合わない `**` を言います。
 - **JSDoc の `@typedef {object} Node` と `@property` の行を読みます** —— `{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前（`object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）を、TypeScript と同じに読みます。読んでいたのは `@typedef {{ id: string, name: string }} Node` の形だけで、もう一方の形では `Node` は素の `object` でした: `/** @type {Node[]} */ items: []` の行のフィールドがどれも `wcs/binding-path-missing` の誤報でした。読めない型の `@property` がある `@typedef` は、これまでどおり読みません。
 - `${…}` で組み立てたクラスの部品のテンプレートは、読めていないと言います（`wcs/tag-definition-unread`、info —— 上）。
 
-新しい error は `--errors-only` で出ます。
+新しい error は `--errors-only` で出て、新しい warning は `--strict` で落ちます。
 
 ## 生成 → 検証 → 修正ループでの利用
 
