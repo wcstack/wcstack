@@ -282,7 +282,7 @@ export default class extends HTMLElement {
     expect(found[0].message).toContain('("user.tiles.*") has no such key');
   });
 
-  it('テンプレートを読めない部品（テンプレートが 2 つ・文字列でない）は黙る。日本語の文面', () => {
+  it('テンプレートを読めない部品（テンプレートが 2 つ・文字列でない）のパスは検査しない（読めなかったことは info で言う — 下）。日本語の文面', () => {
     const two = `const A = '<wcs-state bind-component="state"></wcs-state><i data-wcs="textContent: nmae"></i>';
 const B = '<wcs-state bind-component="state"></wcs-state>';
 export default class extends HTMLElement { state = {}; connectedCallback() { this.innerHTML = Math.random() > 2 ? B : A; } }`;
@@ -292,5 +292,72 @@ export default class extends HTMLElement { state = {}; connectedCallback() { thi
     expect(ja).toHaveLength(1);
     expect(ja[0].message).toContain('<x-card> のテンプレートのパス "nmae" は解決しません');
     expect(ja[0].message).toContain('マウント先のオブジェクト（"user"）にもありません');
+  });
+});
+
+// 継ぎ目アプリ org-planner: `${…}` で組み立てたテンプレート（\`<style>${STYLE}</style>…\`）を lint は黙って読まず、
+// その中の打ち間違いは報告されなかった（同じ打ち間違いでも、1 つの文字列リテラルのテンプレートなら報告される）
+describe('読めなかった部品のテンプレート — wcs/tag-definition-unread（org-planner）', () => {
+  const PAGE = `<script type="module" src="./x-a.js"></script>
+<wcs-state><script type="module">export default { item: { name: "n" } };</script></wcs-state>
+<x-a data-wcs="state: item"></x-a>`;
+  const built = `const STYLE = "b { color: red }";
+const T = \`<style>\${STYLE}</style><wcs-state bind-component="state"></wcs-state><b data-wcs="textContent: nmae"></b>\`;
+class XA extends HTMLElement { state = { name: "a" }; constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = T; } }
+customElements.define("x-a", XA);`;
+  const unread = (html: string, files: Record<string, string>, locale = 'en'): WcsDiagnostic[] =>
+    run(html, files, locale).filter((d) => d.code === WcsDiagnosticCode.TagDefinitionUnread);
+
+  it('${…} で組み立てたテンプレートは、部品のファイルのテンプレートの位置に info で 1 回言う（ページではマウントの束縛の上）', () => {
+    const found = unread(PAGE, { './x-a.js': built });
+    expect(found.map((d) => [d.severity, d.tag, PAGE.slice(d.start, d.end), d.origin!.path, built.slice(d.origin!.start, d.origin!.start + 15)])).toEqual([
+      ['info', 'x-a', 'state: item', './x-a.js', '`<style>${STYLE'],
+    ]);
+    expect(found[0].message).toContain('The lint has not read the template of <x-a>, so the paths in it are not checked');
+    expect(found[0].message).toContain('this one is built with ${…}');
+    expect(unread(PAGE, { './x-a.js': built }, 'ja')[0].message).toContain('<x-a> のテンプレートを lint は読めていないので');
+    // 読めないので、その中の打ち間違い（nmae）は言わない — 言えるのは「読んでいない」ことだけ
+    expect(run(PAGE, { './x-a.js': built }).filter((d) => d.code === WcsDiagnosticCode.BindingPathMissing)).toEqual([]);
+  });
+
+  it('同じ部品を何度マウントしても 1 回。テンプレートを持つ文字列が複数あれば、その理由で言う', () => {
+    const twice = `${PAGE}\n<x-a data-wcs="state: item"></x-a>`;
+    expect(unread(twice, { './x-a.js': built })).toHaveLength(1);
+    const several = `const A = '<wcs-state bind-component="state"></wcs-state><b data-wcs="textContent: nmae"></b>';
+const B = '<wcs-state bind-component="state"></wcs-state>';
+class XA extends HTMLElement { state = { name: "a" }; connectedCallback() { this.innerHTML = Math.random() > 2 ? B : A; } }
+customElements.define("x-a", XA);`;
+    const found = unread(PAGE, { './x-a.js': several });
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('several strings with a <wcs-state bind-component>');
+    expect(several.slice(found[0].origin!.start, found[0].origin!.end)).toContain('textContent: nmae');
+  });
+
+  it('近いが読める形は黙り、テンプレートの打ち間違いを従来どおり言う: 1 つの文字列リテラル・${…} の無いテンプレートリテラル・${…} の外の別の文字列', () => {
+    const literal = built.replace('<style>${STYLE}</style>', '<style>b { color: red }</style>');
+    // （${…} を含むがテンプレートを持たない文字列は数えない）
+    const beside = `${literal}\nconst label = \`count: \${1 + 1}\`;`;
+    for (const file of [literal, beside, literal.replace(/\`/g, "'")]) {
+      const html = PAGE;
+      expect(unread(html, { './x-a.js': file })).toEqual([]);
+      const found = run(html, { './x-a.js': file }).filter((d) => d.code === WcsDiagnosticCode.BindingPathMissing && d.origin !== undefined);
+      expect(found.map((d) => file.slice(d.origin!.start, d.origin!.end))).toEqual(['nmae']);
+    }
+  });
+
+  it('${…} で組み立てたテンプレートでも、そこに書いた bind-component の名前でマウントを読むこと（名前を差し込むなら state のまま）', () => {
+    const named = built.replace('bind-component="state"', 'bind-component="data"').replace('state = { name: "a" }', 'data = { name: "a" }');
+    const page = PAGE.replace('data-wcs="state: item"', 'data-wcs="data: item"');
+    const found = run(page, { './x-a.js': named }).filter((d) => d.code === WcsDiagnosticCode.TagDefinitionUnread);
+    expect(found.map((d) => [page.slice(d.start, d.end), d.message.includes('the template of <x-a>')])).toEqual([['data: item', true]]);
+    const inserted = built.replace('bind-component="state"', 'bind-component="${PROP}"');
+    expect(unread(PAGE, { './x-a.js': `const PROP = "state";\n${inserted}` })).toHaveLength(1);
+  });
+
+  it('マウントしないページ・テンプレートの無いモジュール・reader の無い実行では言わない', () => {
+    expect(unread(PAGE.replace('<x-a data-wcs="state: item"></x-a>', '<x-a></x-a>'), { './x-a.js': built })).toEqual([]);
+    const elsewhere = 'import T from "./t.js";\nclass XA extends HTMLElement { state = { name: "a" }; connectedCallback() { this.innerHTML = T; } }\ncustomElements.define("x-a", XA);';
+    expect(unread(PAGE, { './x-a.js': elsewhere })).toEqual([]);
+    expect(validateDocument(PAGE, { locale: 'en' }).filter((d) => d.code === WcsDiagnosticCode.TagDefinitionUnread)).toEqual([]);
   });
 });

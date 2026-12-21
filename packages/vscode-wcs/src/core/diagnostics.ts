@@ -349,6 +349,13 @@ export const WcsDiagnosticCode = {
   InlineImport: "wcs/inline-import",
   // `key:`（React の key）。`key` という名前のプロパティを書くだけ。warning。
   KeyBinding: "wcs/key-binding",
+  // `<svg>` / `<math>` の中（その中の `<template>` も）に書いた HTML の要素のうち、HTML のパーサが外へ出すもの（`<div>`・
+  // `<p>`・`<span>`・`<table>` など — 仕様の "in foreign content" の一覧）。パーサはその前で SVG を閉じ、要素と、その後ろから
+  // `</svg>` までを外に置く。`<svg><template data-wcs="for: items"><g><div>{{ .name }}` の `{{ .name }}` はページの直下に
+  // 出て、state は別の話の文面（`[wcs/wildcard-rank]`）で初期化に失敗する（継ぎ目アプリ org-planner — lint は何も言わ
+  // なかった）。`<foreignObject>` などの中身は HTML なので対象外。`<svg>` ごとに最初の 1 つ。warning
+  // （service/foreignContentValidator.ts）。
+  HtmlInForeignContent: "wcs/html-in-foreign-content",
   // --- streams, user text and a stream's first event (継ぎ目アプリ counter-assist: LLM の回答のコンソール・CSV の
   // 取り込み・SSE の呼び出し表示。わざとした 25 の誤りに lint は何も言わなかった） ---
   // `$stream` のエントリ（オブジェクトリテラル）に `source` が無い、または `fold` があって `initial` が無い。ランタイムは

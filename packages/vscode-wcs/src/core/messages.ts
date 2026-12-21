@@ -411,6 +411,16 @@ export interface WcsMessageCatalog {
   partPathMissing(path: string, tag: string, key: string, prop: string, object: string | null): string;
   /** Appended to it when `key` is a top-level path of the page's own state. */
   partPathOfPage(key: string, prop: string): string;
+  /**
+   * The template of a mounted class part (`tag`) the lint has not read (`wcs/tag-definition-unread`): built with `${…}`
+   * (`expression`), or one of several strings of the module that hold a `<wcs-state bind-component>` (`several`).
+   */
+  partTemplateUnread(tag: string, reason: 'expression' | 'several'): string;
+  /**
+   * An HTML element (`element`) in `<svg>` / `<math>` content (`root`) that the HTML parser puts outside it;
+   * `inTemplate`: a `<template>` in that content was open, which it leaves too.
+   */
+  htmlInForeignContent(element: string, root: 'svg' | 'math', inTemplate: boolean): string;
   /** A `<wcs-state bind-component>` in a DCC definition (`tag`): the runtime refuses the definition. */
   dccBindComponent(tag: string): string;
   /** A second `<wcs-state>` of the definition's own (not in a template of its content). */
@@ -510,7 +520,8 @@ export interface WcsMessageCatalog {
   // --- recursionValidator（$recursion / `**`） ---
   /**
    * `**` を解釈しない場所に `**` がある（`data-wcs` / mustache / `$watch` キー /
-   * `$listKeys` キー / `$resolve` / `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）/ 代入）、
+   * `$listKeys` キー / `$resolve` / `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）/ 代入 /
+   * `$eqPath` の鍵のパス / `$eqIndex` のパス）、
    * または `$recursion` 宣言が無い。場所は `RecursionWildcardSite`。
    */
   recursionUnsupported(path: string, where: RecursionWildcardSite): string;
@@ -558,7 +569,7 @@ export type MountPathProblem = 'empty' | 'emptySegment' | 'wildcard' | 'whitespa
 /** `**` が現れた場所（`**` を解釈しない消費者）。 */
 export type RecursionWildcardSite =
   | 'binding' | 'watch' | 'resolve' | 'update' | 'undeclared'
-  | 'assignment' | 'postUpdate' | 'dependOn' | 'trackDependency' | 'listKeys';
+  | 'assignment' | 'postUpdate' | 'dependOn' | 'trackDependency' | 'listKeys' | 'eqPath' | 'eqIndex';
 /** `$getAll` が `**` に対して拒否する添字の形。 */
 export type RecursionGetAllProblem = 'prefix' | 'notArray';
 /** `$setAll` が `**` に対して拒否する形。 */
@@ -923,6 +934,16 @@ const ja: WcsMessageCatalog = {
       : `マウント先のオブジェクト（"${object}"）にもありません`}。部品の中の読みはマウント先へ落ちて何も失敗しないので、表示は空になります（実行時も [wcs/binding-path-missing] で知らせます）`,
   partPathOfPage: (key, prop) =>
     `。"${key}" はページの state のパスです: 部品からは読めないので、渡してください（${prop}.${key}: ${key}）`,
+  partTemplateUnread: (tag, reason) =>
+    `<${tag}> のテンプレートを lint は読めていないので、その中のパスは検査していません（綴りを誤ったパスは、部品の中では空の欄になるだけで、何も言われません）。lint が読むのは、部品のクラスのモジュールの中の 1 つの文字列リテラルのテンプレートで、${reason === 'expression'
+      ? 'これは ${…} で組み立てています。マークアップを 1 つの文字列で書くと検査されます（スタイルなどは ${…} で差し込まず、adoptedStyleSheets や別の要素で入れる）'
+      : 'このモジュールには <wcs-state bind-component> を持つ文字列が複数あり、どれが <' + tag + '> のものか分かりません。部品ごとにファイルを分けると検査されます'}`,
+  htmlInForeignContent: (element, root, inTemplate) =>
+    `<${element}> は <${root}> の中に残りません: ブラウザの HTML パーサはその前で <${root}> を閉じ、<${element}> と、その後ろから </${root}> までを ${root === 'svg' ? 'SVG' : 'MathML'} の外に置きます${inTemplate
+      ? '。中の <template> の外にも出るので、その束縛と {{ }} は出た先で読まれます（行の ".name" のようなパスはそこで wcs/wildcard-rank になり、state の初期化が失敗します）'
+      : ''}。${root === 'svg'
+      ? '<svg> の中には SVG の要素（<text>・<tspan>・<g>）を書くか、HTML は <foreignObject> の中に入れてください'
+      : '<math> の中には MathML の要素を書くか、HTML は <mtext> か <annotation-xml encoding="text/html"> の中に入れてください'}`,
   dccBindComponent: (tag) =>
     `<${tag} data-wc-definition> の中の <wcs-state> に bind-component があります。DCC の state は定義のテンプレートのもので、インスタンスごとに読み込まれます。ランタイムはこの定義を拒み（a <wcs-state bind-component> cannot define a component）、<${tag}> はどのページでも定義されません。bind-component を外すか、クラスの部品として書いてください`,
   dccSecondState: (tag) =>
@@ -1041,6 +1062,10 @@ const ja: WcsMessageCatalog = {
         return `$trackDependency("${p}") に "**" は渡せません。依存の登録は展開後の具体パス（固定本数の "*"）に対してのみ成立します`;
       case 'listKeys':
         return `$listKeys のキー "${p}" に "**" は使えません。キー付きリストは 1 本の具体リストパスです — 深さごとに宣言してください（例: "nodes.*.children"）`;
+      case 'eqPath':
+        return `$eqPath(path, "${p}") の鍵のパスに "**" は渡せません（ランタイムは呼ぶたびに throw し、その getter を読む束縛はどの行でも失敗します）。再帰 getter の中では鍵を読んでから比べてください: this.$eq(path, this["${p}"])`;
+      case 'eqIndex':
+        return `$eqIndex("${p}") に "**" は渡せません（ランタイムは呼ぶたびに throw します）。$eqIndex のパスは具体パス（固定本数の "*"）です`;
       default:
         return `"${p}" は "**" を含みますが、この state には $recursion 宣言がありません。$recursion = { "<anchor>": "<repeat>" }（例: { "nodes.*": "children.*" }）を宣言してください（宣言が無いと、ランタイムは読み込み時に #1101 で throw し、state は初期化に失敗します）`;
     }
@@ -1406,6 +1431,16 @@ const en: WcsMessageCatalog = {
       : `the object it is mounted on ("${object}") has no such key`}. Inside a part a read falls through to that object and fails nothing, so the field is empty (the runtime says so with [wcs/binding-path-missing])`,
   partPathOfPage: (key, prop) =>
     `. "${key}" is a path of the page's state: a part does not read it there — hand it over (${prop}.${key}: ${key})`,
+  partTemplateUnread: (tag, reason) =>
+    `The lint has not read the template of <${tag}>, so the paths in it are not checked (a misspelled one only shows an empty field inside a part, and nothing says so). The lint reads a template written as one string literal of the module the part's class is in; ${reason === 'expression'
+      ? 'this one is built with ${…}. Write the markup as one string to have it checked (put a style in through adoptedStyleSheets or an element of its own, not ${…})'
+      : 'this module has several strings with a <wcs-state bind-component>, and which is <' + tag + '>\'s cannot be told. Give each part a file of its own to have it checked'}`,
+  htmlInForeignContent: (element, root, inTemplate) =>
+    `<${element}> does not stay in <${root}>: the browser's HTML parser closes the <${root}> before it, and puts the <${element}> — with what follows it up to </${root}> — outside the ${root === 'svg' ? 'SVG' : 'MathML'}${inTemplate
+      ? '. It leaves the <template> in it too, so its bindings and {{ }} are read where it lands (a row\'s path like ".name" fails there with wcs/wildcard-rank, and the state does not initialize)'
+      : ''}. ${root === 'svg'
+      ? 'Write SVG elements in <svg> (<text>, <tspan>, <g>), or put the HTML in a <foreignObject>'
+      : 'Write MathML elements in <math>, or put the HTML in an <mtext> or an <annotation-xml encoding="text/html">'}`,
   dccBindComponent: (tag) =>
     `The <wcs-state> in <${tag} data-wc-definition> has bind-component. A DCC's state belongs to the definition's template and is loaded per instance: the runtime refuses this definition (a <wcs-state bind-component> cannot define a component), and <${tag}> is defined on no page. Drop bind-component, or write the part as a class`,
   dccSecondState: (tag) =>
@@ -1525,6 +1560,10 @@ const en: WcsMessageCatalog = {
         return `$trackDependency("${p}") cannot take "**" — a dependency is registered against a concrete path (a fixed number of "*")`;
       case 'listKeys':
         return `$listKeys key "${p}" cannot contain "**" — a keyed list is one concrete list path. Declare the key per depth instead (for example "nodes.*.children")`;
+      case 'eqPath':
+        return `$eqPath(path, "${p}") cannot take "**" in its key path (the runtime throws on every call, and every binding that reads the getter fails, on every row). Inside a recursive getter, read the key and compare it: this.$eq(path, this["${p}"])`;
+      case 'eqIndex':
+        return `$eqIndex("${p}") cannot take "**" (the runtime throws on every call) — its path is a concrete path (a fixed number of "*")`;
       default:
         return `"${p}" contains "**" but this state declares no $recursion anchor. Declare $recursion = { "<anchor>": "<repeat>" } (for example { "nodes.*": "children.*" }) — without it the runtime throws #1101 at load and the state fails to initialize`;
     }

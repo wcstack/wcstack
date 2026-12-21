@@ -72,7 +72,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 |---|---|
 | 設計（書けない、または害が無い） | 46 |
 | 実行時 | 118 |
-| lint だけ — 条件付きの沈黙 | 36 |
+| lint だけ — 条件付きの沈黙 | 37 |
 | 文書だけ — 沈黙 | 69 |
 | 数えない lint の code | 21 |
 
@@ -156,6 +156,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 |---|---|---|---|---|
 | I/O ノードの入力をパスに束ね（`<wcs-storage>` の `value: cart`、`<wcs-fetch>` の `body: form`）、その下へ書く（`this["cart.0.quantity"] = 2`）。 | `wcs/input-nested-write` (error) | 書き込みが当て直すのはそのパスとその下の束縛だけで、上は当て直さない。storage は変更を保存せず（再読み込みで戻る）、fetch は次の要求を本文なしで送る。 | データの損失 | 設計で消す — 4.x。入力ごとの wc-bindable の印（下が変わったら代入し直す）で消せる。すべての入力でそうするのは破壊的。 |
 | フォームの部品が書き戻すものを HTML の書き込み先に束ねる: `<textarea data-wcs="value: question">` と `<p data-wcs="html: question">`（`innerHTML:` / `outerHTML:` / `srcdoc:` も）。 | `wcs/html-sink-input` (warning) | 利用者が打った文字がマークアップとしてページに入る: `<b>` は太字になり、`<img src=x onerror=…>` は走る — ポリシーかフィルタが消毒するのでなければ。消毒すれば、打ったものと違うものが表示される。何も言わない。lint は 2 つのパスを state のパスとして比べる（`for:` の行の `.q` は `list.*.q`）。別のパスを通って届く文字（メソッドが写す）は辿らない。 | 安全 | lint のまま（実行時には見えない）。継ぎ目アプリ counter-assist（市民の質問を `html:` で表示した。Trusted Types のポリシーが消毒した — 無ければ走っていた。docs/seam-apps.ja.md）が見つけた。2026-11-28 に著者が lint の規則を置くと決めた（docs/v4-direction-2026-10.md §5.29）。直し方: 利用者の文字は `textContent:` で束ねる。 |
+| `<svg>`（または `<math>`）の中 — そこの `<template>` の中も — に HTML の要素を書く: `<svg><template data-wcs="for: items"><g><div>{{ .name }}</div></g></template></svg>`。 | `wcs/html-in-foreign-content` (warning) | ブラウザの HTML パーサは `<div>`・`<p>`・`<span>`・`<table>` など（仕様の一覧）の前で `<svg>` を閉じ、その要素を、後ろから `</svg>` までと一緒に SVG の外に置く。そこの `for:` のテンプレートからも出るので、その束縛はページの直下で読まれる: 行の `.name` は `[wcs/wildcard-rank] ".name" is relative…` — 別の話の文面 — で state の初期化を失敗させる。それ以外の所では、要素が図の外に表示される。5.0 から、lint が `<svg>` / `<math>` ごとに最初の 1 つを報告する。5.0.0-rc.2 までは書いたとおりにファイルを読み、何も言わなかった。 | 出ない・違う場所 | lint のまま（実行時には見えない）。継ぎ目アプリ org-planner（5.0.0-rc.2 の組織の計画の道具）が見つけた。ランタイムが見るのはパーサが作った DOM で、書いたものではない。SVG の要素（`<text>`・`<tspan>`・`<g>`）を書くか、HTML は中身が HTML の `<foreignObject>` に入れる。 |
 | `<wcs-route>` かレイアウトのテンプレートの直下のテキストに `{{ }}` を書く。 | `wcs/route-bare-mustache` (warning) | 最初に着いたルートでだけ描かれ、遷移で入ったルートでは `{{ … }}` がそのまま出る。 | 出ない・違う場所 | 実行時に知らせる — 4.x。router が警告できる: 自分のルートの中身のテキストノードに `{{` が残っていれば、それは束ねられていない（state は束ねたテキストを置き換える）。遷移でテキストを束ねるには、state が描いたテキストに印を付ける必要がある — core のバイトと binder の変更。 |
 | 添字で配列の要素に代入する: `this.items[0] = x` — または同じ形でオブジェクトのキーに: `this.errors[id] = x`。 | `wcs/array-index-assign` (error) | 新しい配列を代入するまで、行は古い要素を表示し続ける。オブジェクトのキーなら、それを読む束縛・getter・`$watch` は変わらない。 | 古い表示 | 実行時に知らせる — 4.x。diagnostics の後付けで、同じく行と配列を突き合わせる。4.21 から lint は、配列と分からない先をオブジェクトのキーとして言う（新しいオブジェクトを代入するか、ドットパスで書く）。4.20 までは `budgetErrors: {}` にも「配列の添字」と言っていた（継ぎ目アプリ ledger-repair）。 |
 | 配列をその場で変える: `this.items.push(x)` などの破壊的メソッド 9 つ。 | `wcs/array-mutation` (error) | 行は増えも減りもしない — `this.items = this.items` や `$postUpdate("items")` の後でも。行が合うのは新しい配列だけ。 | 古い表示 | 実行時に知らせる — 4.x。diagnostics の後付けが、更新の後に一覧の行と配列を突き合わせられる（core は 0 B）。 |
@@ -277,7 +278,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | 再帰（`**`）の getter か、その展開形へ書く。 | 同じ code: `[wcs/recursion-readonly]` を throw する。 | `wcs/recursion-readonly` (error) |
 | `**` のパスの `$setAll` に、途中までの添字・mapper・spread を渡す。 | 同じ code: `[wcs/recursion-setall-form]` を throw する（添字を省くと `#9`）。 | `wcs/recursion-setall-form` (error) |
 | `**` を通した `$setAll` で、ノード・子の一覧・その length に書く。 | 同じ code: `[wcs/recursion-structural-write]` を throw する。 | `wcs/recursion-structural-write` (error) |
-| `**` を読まない場所（束縛・`$watch` のキー・`$postUpdate`）で、または `$recursion` なしで使う。 | 同じ code: `#1101`。計画が失敗するか、呼び出しが throw する。宣言の無い `**` の getter のキーは読み込みで失敗する。 | `wcs/recursion-unsupported` (error) |
+| `**` を読まない場所（束縛・`$watch` のキー・`$postUpdate`・`$eqPath` の鍵のパス・`$eqIndex`）で、または `$recursion` なしで使う。 | 同じ code: `#1101`。計画が失敗するか、呼び出しが throw する。宣言の無い `**` の getter のキーは読み込みで失敗する。 5.0 から、lint は再帰 getter の `$eqPath(path, "tree.**.id")` も報告する。どの行でも throw する（継ぎ目アプリ org-planner — lint は何も言わなかった）: 鍵を読んでから比べる — `this.$eq(path, this["tree.**.id"])`。`$eq` / `$eqPath` のパスの `**` は `this[…]` と同じに読まれる。 | `wcs/recursion-unsupported` (error) |
 | 行からの相対パスを `$resolve`・`$setAll`・`$update` に渡す: `this.$update(".count", [i], (n) => n + 1)`。 | code なし: 行は `indexes` で指すので相対パスは展開されず、呼び出しは例外になる: `$resolve` と `$update` は `#901`（書かれたままのパスには添字に対応する `*` が無い）、`$setAll` は `#301`（キー `""`）。どちらの文面も相対パスとは言わない。lint は言う。 | `wcs/wildcard-rank` (error) |
 | リストの行のものでないアクセサの中で、行からの相対パス（`this[".name"]`）を読み書きする: `get first() { return this[".first"] }`。 | 同じ code: 基準になる行が無い。アクセサの評価のたびに `#1402` になり、それを読む束縛はすべて失敗する。lint はここでは error を出す（行があるかはアクセサのキーで決まる）。 lint はメソッドの中の相対パスを検査しない。行は呼び出し側（`for:` の行のハンドラ、`$setAll` の mapper）で決まる。行の無いところで呼べば、同じく `#1402` になる。 | `wcs/wildcard-rank` (error) |
 | ルートの `$connectedCallback` や `$watch` から、ボリュームのメソッドを呼ぶ・そのキーを読み書きする — ボリュームのファイルがまだ届いていないうちに。 | code なし: `this["map.load"] is not a function`、`this.map.x` と書き込みは `Path "map" does not exist on the state tree`。`this["map.x"]` は `undefined` を読む。2 つのファイルの届く順で決まる。ボリュームの `connectedCallbackPromise` は接ぎ木の後に解決する: それを待つ。 継ぎ目アプリ garden-plots が見つけた（docs/seam-apps.ja.md）。 README の「読み込み順は自由」は、ルートより先に接続したボリュームのことだった。 | — |
@@ -388,7 +389,7 @@ node scripts/sync-mistake-catalogue.mjs --check   # CI が走らせる
 | `wcs/path-reserved-name` | code の表に予約されているだけで、まだ出さない。 |
 | `wcs/state-absent` | lint の限界で、作者の誤りとは限らない: 束縛があるのに `<wcs-state>` の無いファイル — CMS の部分テンプレート・ファイルに分けたルートの中身 — には、パスを照らす state が無いので検査しない。それを最初の束縛の上で 1 回だけ言う（info）。4.19 までは何も言わず、`nothing to check:` にも載らなかった。 |
 | `wcs/state-src-unread` | 作者の誤りではなく lint の限界: 読めない `<wcs-state src>` — / から始まるパス・URL・無いファイル — の state は、パスもスクリプトの規則も検査しない。それを属性の上で 1 回だけ言う（info）。4.6 までは何も言わなかった。 |
-| `wcs/tag-definition-unread` | 作者の誤りではなく lint の限界: 定義（クラスと、その `static wcBindable`）を lint が読めていないカスタム要素 — CDN から読み込むパッケージの要素、`--root` の無い実行で / から始まるパスに置かれた部品、spread で組み立てた宣言 — の束縛は、宣言と照らしていない。それをタグごとに 1 回、最初の束縛の上で、検査していない束縛を挙げて言う（info）。4.x までは何も言わず、`<ai-agent>` が宣言していないメンバーを束ねたページが 0 errors で通った（#834）。 |
+| `wcs/tag-definition-unread` | 作者の誤りではなく lint の限界: 定義（クラスと、その `static wcBindable`）を lint が読めていないカスタム要素 — CDN から読み込むパッケージの要素、`--root` の無い実行で / から始まるパスに置かれた部品、spread で組み立てた宣言 — の束縛は、宣言と照らしていない。それをタグごとに 1 回、最初の束縛の上で、検査していない束縛を挙げて言う（info）。4.x までは何も言わず、`<ai-agent>` が宣言していないメンバーを束ねたページが 0 errors で通った（#834）。5.0 からは、lint が読めていないクラスの部品のテンプレート — `${…}` で組み立てたもの、または `<wcs-state bind-component>` を持つ文字列がモジュールに複数あるもの — も言う。その中のパスは検査していない。部品ごとに 1 回、部品のファイルに（継ぎ目アプリ org-planner: そこの打ち間違いは通り、1 つの文字列で書いたテンプレートの同じ打ち間違いは報告された）。 |
 | `wcs/type-annotation` | 初期値と食い違う JSDoc の `@type` が惑わすのは型の検査だけで、ページは値で動く。 |
 
 <!-- mistake-catalogue:end -->

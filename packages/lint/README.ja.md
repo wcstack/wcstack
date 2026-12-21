@@ -196,11 +196,12 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 - **部品が公開する getter は、ページのパスです。** 部品の state の getter は、部品をマウントした所のパスで読めます — `user.display`、行にマウントしたなら行の中の `.display`。部品の中の部品も同じです。4.28 までは、それを読むページに「パスが存在しない」（`wcs/binding-path-missing`）と言い、回避策 — ページのデータの JSDoc の型に getter を手で宣言する — は、後の改名を隠していました。部品から無くなった getter は、ほかの無いパスと同じに報告します。
 - **部品のメソッドは、ページと同じに検査します**: `this.tenant.name = v`（`wcs/nested-assign`）と `this.plots.push(p)`（`wcs/array-mutation`）は、部品でもエラーです。所見は部品のファイルの、その行に出ます。
 - **部品のテンプレートのパスで、先頭のキーをどこも与えないもの**は `wcs/binding-path-missing`（warning）で、部品のファイルに出ます: そのキーが部品自身の state のものでなく、ページが渡してもおらず（`state.view:`）、マウント先のオブジェクトにも無いとき — テンプレートの `nmae`、ページが `state.veiw:` と書いた所の `view.x`、部品の中で読んだページのパス（`pageTitle`: 渡してください）。部品の中では、そういう読みはマウント先へ落ちて何も失敗しません。実行時は 4.28 から報告していて、これは同じ基準です。マウント先のオブジェクトは、形が分かるとき（種・JSDoc の型・スキーマ）だけ判定します: 空で始まるリストの行には何も言いません。先頭のキーより深い所は言いません。
-- 確かなときだけ読みます: オブジェクトリテラルの `state = { … }`（フィールドか、コンストラクタの `this.state = { … }`）で、スプレッドも計算されたキーも無いもの。テンプレートは、モジュールの中の 1 つの文字列。lint が読めないファイル（`--root` なしの `/` から始まるパス）、呼び出しで作る state、見つからないクラスは、部品として読みません。4.x まではそのタグに何も言いませんでした。5.0（未リリース）からは、タグの定義を読めていないと言います（下）。
+- 確かなときだけ読みます: オブジェクトリテラルの `state = { … }`（フィールドか、コンストラクタの `this.state = { … }`）で、スプレッドも計算されたキーも無いもの。テンプレートは、モジュールの中の 1 つの文字列。lint が読めないファイル（`--root` なしの `/` から始まるパス）、呼び出しで作る state、見つからないクラスは、部品として読みません。4.x まではそのタグに何も言いませんでした。5.0（未リリース）からは、タグの定義を読めていないと言います（下）。`${…}` で組み立てたテンプレートや、`<wcs-state bind-component>` を持つ文字列がモジュールに複数あるときのテンプレートも読みません。5.0（未リリース）からは、それも言います（下）。
 
 **lint が定義を読めていない要素** —— 5.0（未リリース）から:
 
 - **`wcs/tag-definition-unread`**（info） — 束縛のあるカスタム要素で、定義（クラスと、その `static wcBindable`）を lint が読めていないもの: CDN や URL から読み込むパッケージの要素、import map が `/` から始まるパスで名指す部品のファイル（`--root` の無い実行）、スプレッドで組み立てた宣言。その束縛は宣言と照らしていません。それをタグごとに 1 回、最初の束縛の上で、検査していない束縛 —— プロパティ・`command.`・`eventToken.`・スプレッド —— を挙げて言います。4.x までは何も言わず、CDN から読み込む `<ai-agent>` に `prompt:` と `trigger:` を束ねたページ —— 要素の宣言は `prompt` を載せず、`trigger` は出力だけ —— が 0 errors で通って、動きませんでした。実行時は、要素が宣言していないメンバーの束縛が失敗し（`#38`。5.0（未リリース）からはその束縛だけ）、出力だけのメンバーに束ねたパスへ書いても要素には届きません。
+- **lint が読めていないクラスの部品のテンプレート**も、同じ code（info）で言います: `${…}` で組み立てたテンプレート（`` const T = `<style>${STYLE}</style><wcs-state bind-component="state">…` ``）、または `<wcs-state bind-component>` を持つ文字列が部品のモジュールに複数あるときのテンプレート。その中のパスは検査していません: そこの打ち間違いは通り、1 つの文字列で書いたテンプレートの同じ打ち間違いは `wcs/binding-path-missing` でした（継ぎ目アプリ org-planner）。部品ごとに 1 回、部品のファイルのテンプレートの位置に出ます。マークアップを 1 つの文字列で書くか（スタイルは `${…}` ではなく `adoptedStyleSheets` で入れる）、部品ごとにファイルを分けてください。
 - 自分の部品なら、lint にファイルを渡してください: import map に相対パスで書くか、`/` から始まるパスなら `--root=<サイトのルート>` を付けます。ほかの人が書いた要素なら、ページで変えることはありません —— この告知は、実行時に確かめられることを言っています。
 - 言わないもの: 組み込みの `wcs-*` タグ、ページのスクリプトがリテラルの宣言で定義する要素、DCC。`HTMLElement` まで辿っても `static wcBindable` の無いページのクラス（実行時も何も照らさず、プロパティの束縛は素の書き込みです）。クラスの部品の state のプロパティ（`state: user`）。ファイルを読まない実行。`--strict` でも info のままです。
 
@@ -246,6 +247,17 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 - **`wcs/input-nested-write`** は 2 つ目の直し方も言います: 要素には別のキーを束ねて、保存したいときにそのキーへコピーを代入する。これまで勧めていた getter は、パスの下への書き込みのたびに読み直され、`<wcs-storage>` はそのたびに保存します — コンソールでは、流れてくるトークンごとに。
 
 新しい error は `--errors-only` でも出て、新しい warning は `--strict` で落ちます。
+
+## 木と図のページに言うこと
+
+5.0（未リリース）から。継ぎ目アプリ org-planner — 部署を `$recursion` の木に持ち、SVG に `for:` で描く、5.0.0-rc.2 の組織の計画の道具 — から:
+
+- **`wcs/html-in-foreign-content`**（warning） — `<svg>` や `<math>` の中に書いた HTML の要素のうち、ブラウザの HTML パーサが外へ出すもの: 仕様の一覧（`<div>`・`<p>`・`<span>`・`<table>`・`<ul>`・`<li>`・`<h1>`〜`<h6>`・`<img>`・`<br>` など、`color` / `face` / `size` を持つ `<font>`）。パーサはその前で `<svg>` を閉じ、要素を、その後ろから `</svg>` までと一緒に SVG の外 —— そこの `<template>` の外 —— に置きます: `<svg><template data-wcs="for: items"><g><div>{{ .name }}</div></g></template></svg>` の `{{ .name }}` はページの直下に出て、state は別の話の文面（`[wcs/wildcard-rank] ".name" is relative…`）で初期化に失敗します。lint は書いたとおりにファイルを読み、何も言いませんでした。`<svg>` / `<math>` ごとに最初の 1 つで言います（その後ろでは、ブラウザはもう SVG の外にいる）。中身が HTML の要素 —— SVG の `<foreignObject>`・`<desc>`・`<title>`、MathML の `<mi>`・`<mo>`・`<mn>`・`<ms>`・`<mtext>`・`<annotation-xml encoding="text/html">` —— の中は言いません。SVG の要素（`<text>`・`<tspan>`・`<g>`）を書くか、HTML は `<foreignObject>` に入れてください。
+- **`wcs/recursion-unsupported`**（error）は、`$eqPath` の鍵のパスと `$eqIndex` のパスの `**` も言います。どちらもパスをそのままパターンにするので、呼ぶたびに `**` を拒みます: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` は、どの行でも失敗しました。鍵を読んでから比べてください: `this.$eq("selectedId", this["tree.**.id"])`。`$eq` / `$eqPath` のパスは `this[…]` と同じに読まれ（`**` は深さに束縛される）、`$getAll` のパスと同じに検査します: `$recursion` を宣言していない `**`、アンカーに合わない `**` を言います。
+- **JSDoc の `@typedef {object} Node` と `@property` の行を読みます** —— `{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前（`object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）を、TypeScript と同じに読みます。読んでいたのは `@typedef {{ id: string, name: string }} Node` の形だけで、もう一方の形では `Node` は素の `object` でした: `/** @type {Node[]} */ items: []` の行のフィールドがどれも `wcs/binding-path-missing` の誤報でした。読めない型の `@property` がある `@typedef` は、これまでどおり読みません。
+- `${…}` で組み立てたクラスの部品のテンプレートは、読めていないと言います（`wcs/tag-definition-unread`、info —— 上）。
+
+新しい error は `--errors-only` で出て、新しい warning は `--strict` で落ちます。
 
 ## 生成 → 検証 → 修正ループでの利用
 

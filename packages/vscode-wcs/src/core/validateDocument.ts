@@ -21,6 +21,7 @@ import { validateAriaAttributes } from "../service/ariaValidator.js";
 import { validateLiveRegions } from "../service/liveRegionValidator.js";
 import { validateFormInputs } from "../service/formInputValidator.js";
 import { validateBindingHosts } from "../service/bindingHostValidator.js";
+import { validateForeignContent } from "../service/foreignContentValidator.js";
 import { validateIoAttributes } from "../service/ioAttributeValidator.js";
 import { validateOutputPathWrites } from "../service/outputPathValidator.js";
 import { validateDocumentEnv } from "../service/documentEnvValidator.js";
@@ -235,6 +236,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   // bindings on an element where they never take effect: on <body> / <html> (the state binds what is inside <body>),
   // an event handler on a <wcs-link> (its host is display: none)
   out.push(...validateBindingHosts(text, bindAttribute, stateTagName, locale));
+  // an HTML element in <svg> / <math> content that the browser's parser puts outside it (and outside a template there)
+  out.push(...validateForeignContent(text, locale));
   // a literal attribute of a built-in tag that does not mean what was written: a root-margin without px or %, a
   // sensor's frequency that is not a positive number, a target that names an id as a tag
   out.push(...validateIoAttributes(text, bindAttribute, locale));
