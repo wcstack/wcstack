@@ -357,7 +357,7 @@ createServer(async (req, res) => {
 
 - `static hasConnectedCallbackPromise = true` プロトコル準拠の全カスタム要素を自動待機
 - 安定化ループ: await 後に DOM を再走査し、`$connectedCallback` 中に動的追加されたカスタム要素も待機（最大 10 回）
-- その後、4.3 から、接続の後に要素が始めた仕事を待つ: クラスに `static hasPendingPromise = true` を持つ要素は、それを `pendingPromise` として知らせる（無ければ `null`。`<wcs-fetch>` は自分の要求を知らせ、成功でも失敗でも決着する）。`timeoutMs` の残りの範囲で待ち、それが描いたものも続けて待つ。上限を使い切ったら、それ抜きで警告とともに描く。`waitForReady()`（と `@wcstack/testing` の `mount()`）はこの段を行わない
+- その後、4.3 から、接続の後に要素が始めた仕事を待つ: クラスに `static hasPendingPromise = true` を持つ要素は、それを `pendingPromise` として知らせる（無ければ `null`。`<wcs-fetch>` は自分の要求を知らせ、成功でも失敗でも決着する。4.36（未リリース）から、`<wcs-layout src>` はファイルの読み込みを知らせる）。`timeoutMs` の残りの範囲で待ち、それが描いたものも続けて待つ。上限を使い切ったら、それ抜きで警告とともに描く。`waitForReady()`（と `@wcstack/testing` の `mount()`）はこの段を行わない
 
 ### Router SSR
 
