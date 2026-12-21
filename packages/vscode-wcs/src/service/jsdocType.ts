@@ -398,7 +398,11 @@ function readBracedType(comment: string, tag: string, from = 0): { type: string;
   tagRegex.lastIndex = from;
   const tagMatch = tagRegex.exec(comment);
   if (!tagMatch) return null;
-  const open = tagMatch.index + tagMatch[0].length - 1;
+  return readBracesAt(comment, tagMatch.index + tagMatch[0].length - 1);
+}
+
+/** The type expression in the braces that open at `open` (balanced), and the offset after the closing brace. */
+function readBracesAt(comment: string, open: number): { type: string; end: number } | null {
   let depth = 0;
   for (let i = open; i < comment.length; i++) {
     const ch = comment[i];
@@ -450,21 +454,119 @@ function jsDocCommentBefore(content: string, propIndex: number): string | undefi
  * （型をまとめて 1 つのブロックに書く形 — 先頭の 1 つしか読まないと、残りの型で宣言した行のフィールドが偽の
  * `wcs/binding-path-missing` になった: 継ぎ目アプリ town-archive）。読めない型表現の `@typedef` は飛ばして次へ進む。
  * 同じ名前が 2 度あれば後の宣言が勝つ（JavaScript の評価順ではなく、単に後勝ち）。
+ *
+ * The other common form is read too: `@typedef {object} Node` (or `{Object}`, or no type at all) followed by
+ * `@property {string} id` lines — the type is an object with those fields. Up to 5.0.0-rc.2 only the
+ * `@typedef {{ id: string }} Node` form was read, and `Node` stayed a plain `object`: every row field bound under
+ * `/** @type {Node[]} *\/ items: []` was a false `wcs/binding-path-missing` (the org-planner seam app). A dotted
+ * name (`@property {string} owner.name`, `@property {string} members[].id`) is a field of the field before the dot,
+ * as TypeScript reads it; `[name]` / `[name=default]` (optional) is the field `name`. A `@property` whose type
+ * cannot be read leaves the typedef unread, as a `{{ … }}` that cannot be read does.
  */
 export function collectJsDocTypedefs(script: string, scan: string): Map<string, JsDocType> {
   const typedefs = new Map<string, JsDocType>();
   for (const { text: comment } of findJsDocComments(script, scan)) {
-    let from = 0;
-    for (;;) {
-      const braced = readBracedType(comment, 'typedef', from);
-      if (braced === null) break;
-      from = braced.end;
-      const name = /^\s*([$A-Za-z_][$\w]*)/.exec(comment.slice(braced.end));
-      const type = parseJsDocType(braced.type);
-      if (name && type !== null) typedefs.set(name[1], type);
+    const tags = [...comment.matchAll(/@typedef\b/g)].map((m) => m.index);
+    for (let i = 0; i < tags.length; i++) {
+      const segmentEnd = i + 1 < tags.length ? tags[i + 1] : comment.length;
+      let after = tags[i] + '@typedef'.length;
+      // (no type: `@typedef Node` followed by `@property` lines)
+      let type: JsDocType | undefined;
+      if (/^\s*\{/.test(comment.slice(after, segmentEnd))) {
+        const braced = readBracesAt(comment, comment.indexOf('{', after));
+        if (braced === null || braced.end > segmentEnd) continue;
+        const parsed = parseJsDocType(braced.type);
+        if (parsed === null) continue;
+        type = parsed;
+        after = braced.end;
+      }
+      const name = /^\s*([$A-Za-z_][$\w]*)/.exec(comment.slice(after, segmentEnd));
+      if (name === null) continue;
+      // (`@property` lines do not change a type written out: `@typedef {{ id: number }} Row` stays that)
+      if (type !== undefined && !isPlainObjectName(type)) {
+        typedefs.set(name[1], type);
+        continue;
+      }
+      const properties = readPropertyTags(comment.slice(after + name[0].length, segmentEnd));
+      if (properties === null) continue;
+      if (properties.length > 0) typedefs.set(name[1], { kind: 'object', fields: fieldsOfProperties(properties) });
+      else if (type !== undefined) typedefs.set(name[1], type);
     }
   }
   return typedefs;
+}
+
+/** `object` / `Object` as a type name: an object whose fields the JSDoc lists with `@property`. */
+function isPlainObjectName(type: JsDocType): boolean {
+  return type.kind === 'name' && (type.name === 'object' || type.name === 'Object');
+}
+
+/** One `@property` (or `@prop`) tag: the field's name split at its dots (`members[]` keeps its `[]`), and its type. */
+interface PropertyTag {
+  readonly segments: readonly string[];
+  readonly type: JsDocType;
+}
+
+/**
+ * The `@property {T} name` / `@prop {T} name` tags of a typedef's part of a comment, in order. A tag with no type is
+ * a field of any type; null when a tag's type cannot be read (the typedef is then not read at all).
+ */
+function readPropertyTags(text: string): PropertyTag[] | null {
+  const out: PropertyTag[] = [];
+  for (const tag of text.matchAll(/@prop(?:erty)?(?=[\s{])/g)) {
+    let at = tag.index + tag[0].length;
+    let type: JsDocType = UNKNOWN;
+    const brace = /^\s*\{/.exec(text.slice(at));
+    if (brace !== null) {
+      const braced = readBracesAt(text, at + brace[0].length - 1);
+      if (braced === null) return null;
+      // (Closure's `{string=}` is an optional field of that type)
+      const parsed = parseJsDocType(braced.type.trim().replace(/=$/, ''));
+      if (parsed === null) return null;
+      type = parsed;
+      at = braced.end;
+    }
+    const name = /^\s*\[?\s*([$A-Za-z_][$\w]*(?:\[\])?(?:\.[$A-Za-z_][$\w]*(?:\[\])?)*)/.exec(text.slice(at));
+    if (name === null) continue;
+    out.push({ segments: name[1].split('.'), type });
+  }
+  return out;
+}
+
+/**
+ * The fields the `@property` tags give, in the order their names first appear. A dotted name is a field of the field
+ * before the dot: of its object when that one is `object` / `Object` (or not listed), of its rows when the name is
+ * written `members[].id` and that one is a list of `object` (or not listed). Under a field of another type the dotted
+ * names are not read (the field keeps its type).
+ */
+function fieldsOfProperties(properties: readonly PropertyTag[]): JsDocField[] {
+  const order: string[] = [];
+  const own = new Map<string, JsDocType>();
+  const below = new Map<string, { rows: boolean; properties: PropertyTag[] }>();
+  for (const property of properties) {
+    const [head, ...rest] = property.segments;
+    const rows = head.endsWith('[]');
+    const name = rows ? head.slice(0, -2) : head;
+    if (!order.includes(name)) order.push(name);
+    if (rest.length === 0) {
+      own.set(name, property.type);
+      continue;
+    }
+    const group = below.get(name) ?? { rows, properties: [] };
+    group.properties.push({ segments: rest, type: property.type });
+    below.set(name, group);
+  }
+  return order.map((name) => {
+    const base = own.get(name);
+    const group = below.get(name);
+    if (group === undefined) return { name, type: base ?? UNKNOWN };
+    const inner: JsDocType = { kind: 'object', fields: fieldsOfProperties(group.properties) };
+    if (group.rows) {
+      const listOfObjects = base === undefined || (base.kind === 'array' && isPlainObjectName(base.element));
+      return { name, type: listOfObjects ? { kind: 'array', element: inner } : base! };
+    }
+    return { name, type: base === undefined || isPlainObjectName(base) ? inner : base };
+  });
 }
 
 // ============================================================

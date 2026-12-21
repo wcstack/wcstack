@@ -368,3 +368,111 @@ export default {};`;
     });
   });
 });
+
+// 継ぎ目アプリ org-planner: `@typedef {object} Node` と `@property` の行で書いた型を読まず、`Node` を素の object として
+// `/** @type {Node[]} */ items: []` の行のフィールド `.name` を wcs/binding-path-missing にしていた
+describe('@typedef {object} と @property の形（org-planner）', () => {
+  const page = (script: string, body: string): string => `<wcs-state><script type="module">\n${script}\n</script></wcs-state>\n${body}`;
+  const STATE = `export default {\n  /** @type {Node[]} */\n  items: [],\n};`;
+  const ROWS = `<ul><template data-wcs="for: items"><li data-wcs="textContent: .name"></li><li data-wcs="textContent: .id"></li></template></ul>`;
+
+  it('@property で宣言した行のフィールドに wcs/binding-path-missing を出さないこと（org-planner の形）', () => {
+    const html = page(`/**\n * @typedef {object} Node\n * @property {string} id\n * @property {string} name\n */\n${STATE}`, ROWS);
+    expect(ofCode(validate(html), WcsDiagnosticCode.BindingPathMissing)).toEqual([]);
+  });
+
+  it('@property に無いフィールドは従来どおり報告し、近い名前を挙げること', () => {
+    const html = page(`/**\n * @typedef {object} Node\n * @property {string} id\n * @property {string} name\n */\n${STATE}`,
+      `<ul><template data-wcs="for: items"><li data-wcs="textContent: .nmae"></li></template></ul>`);
+    const found = ofCode(validate(html), WcsDiagnosticCode.BindingPathMissing);
+    expect(found.map((d) => [d.severity, html.slice(d.start, d.end)])).toEqual([['warning', '.nmae']]);
+    expect(found[0].message).toContain('Did you mean "name"?');
+  });
+
+  it('{Object}・型の無い @typedef・@prop・省略可能な [name] / [name=default]・{string=} も読むこと', () => {
+    const script = `/**
+ * @typedef {Object} A
+ * @property {number} id - the id
+ * @prop {string} [label]
+ * @property {string=} [note="none"]
+ */
+/**
+ * @typedef B
+ * @property {boolean} done
+ */
+export default {};`;
+    const typedefs = collectJsDocTypedefs(script, maskCommentsAndStrings(script));
+    expect(typedefs.get('A')).toEqual({
+      kind: 'object',
+      fields: [
+        { name: 'id', type: { kind: 'name', name: 'number' } },
+        { name: 'label', type: { kind: 'name', name: 'string' } },
+        { name: 'note', type: { kind: 'name', name: 'string' } },
+      ],
+    });
+    expect(typedefs.get('B')).toEqual({ kind: 'object', fields: [{ name: 'done', type: { kind: 'name', name: 'boolean' } }] });
+  });
+
+  it('ドットの名前は前のフィールドの中: owner.name はオブジェクトの、members[].id は行のフィールドになること', () => {
+    const script = `/**
+ * @typedef {object} Team
+ * @property {string} id
+ * @property {object} owner
+ * @property {string} owner.name
+ * @property {object[]} members
+ * @property {string} members[].id
+ * @property {Node} lead
+ * @property {string} lead.ignored
+ */
+export default { /** @type {Team[]} */ teams: [] };`;
+    const paths = analyzeStatePaths(script).map((p) => p.path);
+    expect(paths).toEqual(expect.arrayContaining([
+      'teams.*.id', 'teams.*.owner', 'teams.*.owner.name', 'teams.*.members', 'teams.*.members.*', 'teams.*.members.*.id', 'teams.*.lead',
+    ]));
+    // 型が object でないフィールド（ここでは別の名前）の下のドットの名前は読まない
+    expect(paths).not.toContain('teams.*.lead.ignored');
+  });
+
+  it('同じコメントの 2 つの @typedef の @property はそれぞれの型に入ること', () => {
+    const script = `/**
+ * @typedef {object} Photo
+ * @property {number} id
+ * @typedef {object} Area
+ * @property {string} code
+ */
+export default {};`;
+    const typedefs = collectJsDocTypedefs(script, maskCommentsAndStrings(script));
+    expect(typedefs.get('Photo')).toEqual({ kind: 'object', fields: [{ name: 'id', type: { kind: 'name', name: 'number' } }] });
+    expect(typedefs.get('Area')).toEqual({ kind: 'object', fields: [{ name: 'code', type: { kind: 'name', name: 'string' } }] });
+  });
+
+  it('近いが違う形は従来どおり: @property の無い {object} は object のまま、{{ … }} の型は @property で変えないこと', () => {
+    const script = `/**
+ * @typedef {object} Bare
+ */
+/**
+ * @typedef {{ id: number }} Literal
+ * @property {string} extra
+ */
+/**
+ * @typedef {{ id: number }} Typed
+ * @property {{ x: }} unreadable
+ */
+export default {};`;
+    const typedefs = collectJsDocTypedefs(script, maskCommentsAndStrings(script));
+    expect(typedefs.get('Bare')).toEqual({ kind: 'name', name: 'object' });
+    expect(typedefs.get('Literal')).toEqual({ kind: 'object', fields: [{ name: 'id', type: { kind: 'name', name: 'number' } }] });
+    // 読めない @property があっても、書き出した型はそのまま
+    expect(typedefs.get('Typed')).toEqual({ kind: 'object', fields: [{ name: 'id', type: { kind: 'name', name: 'number' } }] });
+  });
+
+  it('読めない型の @property がある @typedef は読まないこと（形を推測しない）', () => {
+    const script = `/**
+ * @typedef {object} Broken
+ * @property {{ x: }} bad
+ * @property {string} name
+ */
+export default {};`;
+    expect(collectJsDocTypedefs(script, maskCommentsAndStrings(script)).has('Broken')).toBe(false);
+  });
+});

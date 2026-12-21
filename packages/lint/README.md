@@ -247,6 +247,12 @@ Since 4.33, from the counter-assist seam app — an answer console that streams 
 
 The new errors are printed with `--errors-only` too; the new warnings fail `--strict`.
 
+## What a tree and a drawing are told
+
+Since 5.0 (not released yet), from the org-planner seam app — an organization planner on 5.0.0-rc.2 that keeps its units in a tree with `$recursion` and draws them in SVG with `for:`:
+
+- **A JSDoc `@typedef {object} Node` with `@property` lines is read** — `{Object}`, a `@typedef` with no type, `@prop`, an optional `[name]` / `[name=default]`, and a dotted name (`owner.name` under an `object` field, `members[].id` under an `object[]` one) as TypeScript reads them. Only `@typedef {{ id: string, name: string }} Node` was, and the other form left `Node` a plain `object`: each row field of `/** @type {Node[]} */ items: []` was a false `wcs/binding-path-missing`. A `@property` whose type cannot be read leaves the typedef unread, as before.
+
 ## Use in generate–validate–fix loops
 
 Stable diagnostic codes, `source:line:col` ranges, and the exit-code contract make this CLI a drop-in gate for CI and for AI code-generation flows: generate HTML → `npx @wcstack/lint --errors-only` → read the diagnostics, fix, and re-run until exit code `0`. The gate covers `data-wcs` pages: when the output ends with `not read:` or `nothing to check:`, those files were not checked.

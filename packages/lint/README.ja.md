@@ -247,6 +247,12 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 新しい error は `--errors-only` でも出て、新しい warning は `--strict` で落ちます。
 
+## 木と図のページに言うこと
+
+5.0（未リリース）から。継ぎ目アプリ org-planner — 部署を `$recursion` の木に持ち、SVG に `for:` で描く、5.0.0-rc.2 の組織の計画の道具 — から:
+
+- **JSDoc の `@typedef {object} Node` と `@property` の行を読みます** —— `{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前（`object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）を、TypeScript と同じに読みます。読んでいたのは `@typedef {{ id: string, name: string }} Node` の形だけで、もう一方の形では `Node` は素の `object` でした: `/** @type {Node[]} */ items: []` の行のフィールドがどれも `wcs/binding-path-missing` の誤報でした。読めない型の `@property` がある `@typedef` は、これまでどおり読みません。
+
 ## 生成 → 検証 → 修正ループでの利用
 
 安定した diagnostic code・`source:line:col` range・exit code 契約により、CI のゲートにも AI コード生成フローにもそのまま組み込めます: HTML を生成 → `npx @wcstack/lint --errors-only` → 診断を読んで修正 → exit code `0` になるまで再実行。このゲートが覆うのは `data-wcs` のページです: 出力が `not read:` や `nothing to check:` で終わるときは、そのファイルは検査されていません。
