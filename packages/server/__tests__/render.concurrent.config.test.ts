@@ -4,19 +4,16 @@ import { renderToString } from '../src/render';
 /**
  * `@wcstack/state` の設定（`bootstrapState(config)`）と、同時に進む描画。
  *
- * 設定はモジュールに 1 つで、AsyncLocalStorage では切り替わらない。README は「同時に描くページには同じ設定を渡す」と
- * 決めている。ここでは、その決まりの中で成り立つことと、決まりを外れると何が起きるかを確かめる。
+ * 設定のオブジェクトはプロセスに 1 つだが、server では ssr アドオンが、描画の document ごとの値を読み書きする
+ * アクセサにする（packages/state/src/ssr/config.ts）。前は、同時に描くと、先のページが後のページの設定で描かれた。
  *
- * 設定はプロセスに残るので、ほかのテストとファイルを分けた。スナップショット（`enable-ssr`）を使わない理由は
- * render.concurrent.test.ts と同じ（テンプレートの id の連番）。
+ * state をソースから読むのは、コミット済みの dist が前のリリースのものだから（render.stateSrc.test.ts と同じ）。
  */
-type Config = { bindAttributeName?: string; commentForPrefix?: string; locale?: string; tagNames?: { state?: string } };
-const DEFAULTS = { bindAttributeName: 'data-wcs', commentForPrefix: 'wcs-for', locale: 'en', tagNames: { state: 'wcs-state' } } satisfies Config;
+type Config = { bindAttributeName?: string; commentForPrefix?: string; locale?: string; tagNames?: { state?: string; ssr?: string } };
 
-/** 既定に `config` を重ねて渡す（渡さなかったものは、前の描画の設定のまま残るため） */
-const bootstrapWith = (config: Config) => async (): Promise<void> => {
-  const { bootstrapState } = await import('@wcstack/state');
-  bootstrapState({ ...DEFAULTS, ...config });
+const bootstrapWith = (config?: Config) => async (): Promise<void> => {
+  const { bootstrapState } = await import('../../state/src/exports');
+  bootstrapState(config);
 };
 const text = (html: string, id: string) => html.match(new RegExp(`<p id="${id}"[^>]*>([^<]*)</p>`))?.[1];
 
@@ -50,7 +47,7 @@ async function overlap(first: () => Promise<string>, second: () => Promise<strin
 describe('renderToString — concurrent と、state の設定', () => {
   // the accessors are there from here on: the first concurrent render would wait for a serial one in progress
   beforeAll(async () => {
-    await renderToString('<p>warm</p>', { concurrent: true, bootstraps: [bootstrapWith({})] });
+    await renderToString('<p>warm</p>', { concurrent: true, bootstraps: [bootstrapWith()] });
   });
 
   it('同じ設定（既定でないもの）を渡すページは、同時に描いても 1 つずつ描いたときと同じ HTML になる', async () => {
@@ -68,7 +65,7 @@ describe('renderToString — concurrent と、state の設定', () => {
     expect(together).toEqual([...alone, ...alone]);
   });
 
-  it('設定の違うページは、どれにも concurrent を付けなければ混ざらない（同時に進む描画を使った後でも）', async () => {
+  it('concurrent の無い描画どうしも、設定が違っても混ざらない（同時に進む描画を使った後でも）', async () => {
     const outs = await Promise.all([
       renderToString(page('data-wcs="textContent: n|locale"'), { bootstraps: [bootstrapWith({ locale: 'de-DE' })] }),
       renderToString(page('data-wcs="textContent: n|locale"'), { bootstraps: [bootstrapWith({ locale: 'en-US' })] }),
@@ -77,35 +74,51 @@ describe('renderToString — concurrent と、state の設定', () => {
     expect(outs.map((html) => text(html, 'n'))).toEqual(['1.234,5', '1,234.5', '1.234,5']);
   });
 
-  /**
-   * ここからは、決まりを外れたときの今の動きを固定する。黙って違う HTML になる（エラーも警告も出ない）。
-   * 設定が描画ごとになったら、期待値をそれぞれの設定のものに変え、README の `concurrent` の項も直す。
-   */
-  describe('設定の違うページを同時に描くと、先のページは後のページの設定で描かれる（README の concurrent の制限）', () => {
-    const hold = `await globalThis.${HOLD}();`;
+  const hold = `await globalThis.${HOLD}();`;
 
-    it.each([
-      ['concurrent の描画', true],
-      ['concurrent の無い描画 — 同時に進む描画とは順番を待たない', false],
-    ])('locale（先のページは %s）', async (_name, concurrent) => {
-      const bind = 'data-wcs="textContent: n|locale"';
-      const [first, second] = await overlap(
-        () => renderToString(page(bind, hold), { concurrent, bootstraps: [bootstrapWith({ locale: 'de-DE' })] }),
-        () => renderToString(page(bind), { concurrent: true, bootstraps: [bootstrapWith({ locale: 'en-US' })] }),
-      );
-      expect(text(second, 'n')).toBe('1,234.5');
-      // its own setting would give 1.234,5
-      expect(text(first, 'n')).toBe('1,234.5');
-    });
+  it.each([
+    ['concurrent の描画', true],
+    ['concurrent の無い描画', false],
+  ])('設定の違うページを同時に描いても、それぞれの設定で描く: locale（先のページは %s）', async (_name, concurrent) => {
+    const bind = 'data-wcs="textContent: n|locale"';
+    const [first, second] = await overlap(
+      () => renderToString(page(bind, hold), { concurrent, bootstraps: [bootstrapWith({ locale: 'de-DE' })] }),
+      () => renderToString(page(bind), { concurrent: true, bootstraps: [bootstrapWith({ locale: 'en-US' })] }),
+    );
+    expect([first, second].map((html) => text(html, 'n'))).toEqual(['1.234,5', '1,234.5']);
+  });
 
-    it('bindAttributeName（先のページの束縛は 1 つも作られない）', async () => {
-      const [first, second] = await overlap(
-        () => renderToString(page('data-a="textContent: n"', hold), { concurrent: true, bootstraps: [bootstrapWith({ bindAttributeName: 'data-a' })] }),
-        () => renderToString(page('data-b="textContent: n"'), { concurrent: true, bootstraps: [bootstrapWith({ bindAttributeName: 'data-b' })] }),
-      );
-      expect(text(second, 'n')).toBe('1234.5');
-      // its own setting would give 1234.5
-      expect(text(first, 'n')).toBe('');
-    });
+  it('同じく、束縛の属性・目印のコメント・タグの名前（スナップショットの <wcs-ssr> も）', async () => {
+    const own = (tag: string, attr: string, first = ''): string =>
+      `<${tag} enable-ssr><script type="module">${first} export default { n: 5, xs: [1, 2], on: false }</script></${tag}><p id="n" ${attr}="textContent: n"></p>` +
+      `<ul><template ${attr}="for: xs"><li>{{ . }}</li></template></ul><template ${attr}="if: on"><i></i></template>`;
+    const a = { bindAttributeName: 'data-a', commentForPrefix: 'a-for', tagNames: { state: 'a-state', ssr: 'a-ssr' } };
+    const render = (html: string, config: Config | undefined, concurrent = true) => renderToString(html, { concurrent, bootstraps: [bootstrapWith(config)] });
+    const body = (html: string) => html.replace(/<script type="module">.*?<\/script>/s, '');
+    const alone = [body(await render(own('a-state', 'data-a'), a, false)), body(await render(own('wcs-state', 'data-wcs'), undefined, false))];
+    expect(alone[0]).toMatch(/^<a-ssr version=.*<template id="wcs-t0" data-a="for: xs">/s);
+    expect(alone[1]).toMatch(/^<wcs-ssr version=.*<template id="wcs-t0" data-wcs="for: xs">/s);
+
+    const together = await overlap(() => render(own('a-state', 'data-a', hold), a), () => render(own('wcs-state', 'data-wcs'), undefined));
+    expect(together.map(body)).toEqual(alone);
+  });
+
+  it('設定を渡さないページは、前に描いたページの設定を引き継がない', async () => {
+    await renderToString('<p>before</p>', { bootstraps: [bootstrapWith({ locale: 'de-DE', bindAttributeName: 'data-before' })] });
+    const read: unknown[] = [];
+    const readConfig = async () => { const { locale, bindAttributeName } = (await import('../../state/src/exports')).getConfig(); read.push([locale, bindAttributeName]); };
+    const html = await renderToString(page('data-wcs="textContent: n|locale"'), { bootstraps: [bootstrapWith(), readConfig] });
+    expect(text(html, 'n')).toBe('1,234.5');
+    await readConfig();
+    // in the render, and outside any
+    expect(read).toEqual([['en', 'data-wcs'], ['en', 'data-wcs']]);
+  });
+
+  it('同時に描く多くのページが、それぞれの locale で描かれる', async () => {
+    const bind = 'data-wcs="textContent: n|locale"';
+    const locales = ['de-DE', 'en-US', 'fr-FR', 'ja-JP', 'de-CH'];
+    const jobs = Array.from({ length: 40 }, (_, i) => locales[i % locales.length]);
+    const outs = await Promise.all(jobs.map((locale) => renderToString(page(bind), { concurrent: true, bootstraps: [bootstrapWith({ locale })] })));
+    expect(outs.map((html) => text(html, 'n')!.replace(/&nbsp;/g, '\u00a0'))).toEqual(jobs.map((locale) => (1234.5).toLocaleString(locale)));
   });
 });
