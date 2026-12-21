@@ -797,7 +797,7 @@ The recipes — a field that formats what is typed, Enter while composing, a rea
 
 The text node is split at the braces: the literal text stays, and each `{{ }}` becomes a text node of its own that shows the value. `$behavior: { enableMustache: false }` turns this off for a state tree ([`$behavior`](#behavior)); the braces then stay as text.
 
-Before the state loads, a `{{ }}` outside a `<template>` is visible as it is written. Where that flash matters and the page is not server-rendered, write a comment binding instead.
+Before the state loads, a `{{ }}` outside a `<template>` is visible as it is written. Where that flash matters and the page is not server-rendered, write a comment binding instead. An element a binding hides is visible until the state applies it, too — and for good if the state fails to initialize (an "offline" banner and a "saving…" one shown together, `org-planner`): write `hidden` in the markup of what must not show first, and let `hidden: …` take it away.
 
 #### Comment bindings
 
@@ -1876,6 +1876,10 @@ Two things bite here, and both were hit for real:
 
 Fixed depths need none of this: the expanded paths are ordinary paths, so nested `for` templates bind `nodes.*.total` and `nodes.*.children.*.total` like anything else.
 
+**How many nodes.** Each node drawn this way is a component: a shadow root, its own `<wcs-state>` and its bindings. In the `org-planner` seam app ([docs/seam-apps.md](../../docs/seam-apps.md)) that cost about 1.6 ms a node in Chromium on a desktop, in proportion to the number of nodes: opening all 2,689 nodes of an organization took 4.2 s, and four times as long on a CPU four times slower — 161 s for 11,441 nodes. The state's own work for the same tree (opening every node, a search, the counts) was 13–60 ms. So draw a node's children only while it is open (`<template data-wcs="if: open">` around them), and where a few hundred nodes can be drawn at once — open all, a search that opens what it finds — draw the visible nodes as **one flat list**: a getter that walks the tree into rows (`{ id, depth, label, open }`, only the nodes whose ancestors are open), under one `for:`, indented by `depth`. The same 2,689 rows drawn that way took one twentieth of the time.
+
+**Two trees of one shape.** A state has one anchor, and a union read (`$getAll(path, [])`) covers every tree under it: it cannot be limited to one of them. To show a second tree beside the first — a plan and the current organization — keep the second one outside the recursion and give it what it shows already computed, or put both under the anchor and keep only the rows of one tree from the union (a field of each node says which).
+
 ### Not in this version
 
 Each of these is a diagnostic, never a silent reinterpretation:
@@ -1944,6 +1948,7 @@ Since 5.0 (not released yet) an `on*:` handler listens on its element: `event.cu
 - The handler is stored on its element, so a row's goes with the row, and a node your own script inserts beside it changes nothing (4.x found a row's delegated handler by its element's position in the row).
 - Two delegated handlers of one type on one element (`onclick#delegate: a; onclick#delegate: b`) both run; a `#stop` on the first does not stop the second, as in the DOM.
 - Only `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated. Another type, and an event a custom element dispatches with `bubbles: false`, are heard on the element itself.
+- A drag that calls `setPointerCapture()` changes where the next `click` goes: in Chromium it is dispatched at the element holding the capture, so the delegated `click` of the element pressed does not run. Select in `pointerup` when the press did not turn into a drag (the `org-planner` seam app).
 
 Two-way bindings (`value:`, `checked:`, `radio:`, `checkbox:`) and `eventToken.` bindings keep their listener on the element. `#direct` or `#delegate` on a binding that is not an event binding does nothing (`@wcstack/lint` warns about it).
 
