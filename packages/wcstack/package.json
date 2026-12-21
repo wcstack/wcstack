@@ -1,7 +1,7 @@
 {
   "name": "wcstack",
   "version": "5.0.0-rc.2",
-  "description": "wcstack SPA-core bundle: reactive state, router, fetch, storage and autoloader as one script tag with one SRI hash. Also the entry point for the wcstack ecosystem - run `npm view wcstack readme` for the full authoring guide.",
+  "description": "wcstack SPA-core bundle: reactive state, router, fetch, storage and autoloader as one script tag with one SRI hash. Also the entry point for the wcstack ecosystem - its README is the full authoring guide: https://cdn.jsdelivr.net/npm/wcstack/README.md",
   "type": "module",
   "exports": {
     "./auto": {

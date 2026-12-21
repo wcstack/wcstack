@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, rmSync } from 'node:fs';
@@ -32,6 +33,117 @@ class Mutex {
 }
 
 const renderMutex = new Mutex();
+
+/**
+ * 同時に進む描画（`RenderOptions.concurrent`）の、描画ごとの値。`AsyncLocalStorage` で、その描画の中で
+ * 走るコードにだけ見える。後始末で空にする（描画の中で作られた非同期の資源は、スコープを持ち続けるため）。
+ */
+interface RenderScope {
+  window?: Window;
+  URL?: typeof URL;
+  Blob?: typeof Blob;
+  fetch?: typeof fetch;
+  /** `URL` を作り直しても（`baseUrl`）、同じ描画は同じものを使う */
+  inline?: InlineModuleUrls;
+  resolver?: (url: string) => string | null;
+  loadState?: SsrStateLoader;
+}
+const renderScope = new AsyncLocalStorage<RenderScope>();
+let switching = false;
+/** アクセサが描画の外のコードに返す、プロセスの値（描画の外で代入されたものを含む） */
+const outside: Record<string | symbol, unknown> = {};
+/** スコープにまだ値が無い */
+const UNSET = Symbol('unset');
+
+/**
+ * `globalThis` の、描画が置く名前を、いまの描画の値を返すアクセサにする（プロセスで一度）。描画の外では、
+ * プロセスのもとの値（その後に代入されたものを含む）を返す。アクセサは描画の外で作る — 描画の中で作った関数を
+ * グローバルに置くと、その関数が描画のスコープを閉じ込め、描画のウィンドウを持ち続ける。
+ */
+function installSwitching(): void {
+  if (switching) return;
+  switching = true;
+  const g = globalThis as Record<string | symbol, unknown>;
+  const switchName = (key: string | symbol, inside: (scope: RenderScope) => unknown): void => {
+    const original = Object.getOwnPropertyDescriptor(g, key);
+    outside[key] = original ? ('value' in original ? original.value : original.get?.call(g)) : undefined;
+    Object.defineProperty(g, key, {
+      configurable: true,
+      enumerable: original?.enumerable ?? true,
+      get() {
+        const scope = renderScope.getStore();
+        const value = scope ? inside(scope) : UNSET;
+        return value === UNSET ? outside[key] : value;
+      },
+      set(value) {
+        if (!renderScope.getStore()) outside[key] = value;
+      },
+    });
+  };
+  for (const key of GLOBALS_KEYS) {
+    switchName(key, (scope) => (scope.window ? (scope.window as unknown as Record<string, unknown>)[key] : UNSET));
+  }
+  switchName('URL', (scope) => scope.URL ?? UNSET);
+  switchName('Blob', (scope) => scope.Blob ?? UNSET);
+  switchName('fetch', (scope) => scope.fetch ?? UNSET);
+  switchName(SSR_MODULE_RESOLVER_KEY, (scope) => scope.resolver ?? UNSET);
+  switchName(SSR_STATE_LOADER_KEY, (scope) => scope.loadState ?? UNSET);
+}
+
+/**
+ * 最初の `concurrent` の描画がアクセサを置く。mutex を取ってから — `concurrent` の無い描画がグローバルを
+ * 差し替えている最中に置くと、その描画の値をプロセスの値として覚え、その描画の後始末（状態の口は
+ * defineProperty と delete で戻す）がアクセサを消す。
+ */
+async function installSwitchingBetweenRenders(): Promise<void> {
+  const releaseMutex = await renderMutex.acquire();
+  try {
+    installSwitching();
+  } finally {
+    releaseMutex();
+  }
+}
+
+/**
+ * 同時に進む描画の値をスコープに置く（installRenderGlobals と installModuleResolver の代わりで、グローバルには
+ * 触れない）。返す関数はスコープを空にし、Bun で書いた状態のファイルの写しを消す。
+ */
+function enterRenderScope(
+  scope: RenderScope,
+  window: Window,
+  refuseInlineModules: boolean,
+  resolve: RenderOptions['resolveModule'],
+): () => void {
+  const loaders = moduleLoaders(resolve);
+  const inline = inlineModuleUrls(refuseInlineModules, outside.Blob as typeof Blob, outside.URL as typeof URL);
+  scope.window = window;
+  scope.Blob = inline.Blob;
+  scope.URL = scopedURL(inline, undefined);
+  scope.inline = inline;
+  scope.resolver = loaders.resolver;
+  scope.loadState = loaders.loadState;
+  return () => {
+    scope.window = scope.URL = scope.Blob = scope.fetch = scope.inline = scope.resolver = scope.loadState = undefined;
+    loaders.removeCopies();
+  };
+}
+
+/** 同時に進む描画の `URL`（installInlineModuleUrls と installBaseUrl の両方を、プロセスの `URL` に触れずに） */
+function scopedURL(inline: InlineModuleUrls, base: string | undefined): typeof URL {
+  const Scoped = urlAgainst(outside.URL as typeof URL, base);
+  Scoped.createObjectURL = inline.createObjectURL;
+  Scoped.revokeObjectURL = inline.revokeObjectURL;
+  return Scoped;
+}
+
+/** 同時に進む描画の installBaseUrl */
+function scopeBaseUrl(scope: RenderScope, base: string): void {
+  scope.URL = scopedURL(scope.inline!, base);
+  const origFetch = outside.fetch;
+  if (typeof origFetch === 'function') {
+    scope.fetch = fetchAgainst(origFetch as typeof fetch, outside.URL as typeof URL, base);
+  }
+}
 
 export const GLOBALS_KEYS = [
   'document', 'customElements', 'HTMLElement',
@@ -140,6 +252,31 @@ function installInlineModuleUrls(refuse: boolean): () => void {
   const NativeBlob = globalThis.Blob;
   const origCreateObjectURL = URL.createObjectURL;
   const origRevokeObjectURL = URL.revokeObjectURL;
+  const urls = inlineModuleUrls(refuse, NativeBlob, URL);
+  globalThis.Blob = urls.Blob;
+  URL.createObjectURL = urls.createObjectURL;
+  URL.revokeObjectURL = urls.revokeObjectURL;
+  return () => {
+    globalThis.Blob = NativeBlob;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  };
+}
+
+/** inline の状態を data: URL から読ませる `Blob` と、`URL` の 2 つの静的メソッド（installInlineModuleUrls を参照） */
+interface InlineModuleUrls {
+  Blob: typeof Blob;
+  createObjectURL: (obj: Blob | MediaSource) => string;
+  revokeObjectURL: (url: string) => void;
+}
+
+/**
+ * installInlineModuleUrls が置くもの。`NativeBlob` と `OrigURL` はプロセスのもの。同時に進む描画（concurrent）は、
+ * グローバルに置かずに描画のスコープに持つ。
+ */
+function inlineModuleUrls(refuse: boolean, NativeBlob: typeof Blob, OrigURL: typeof URL): InlineModuleUrls {
+  const origCreateObjectURL = OrigURL.createObjectURL;
+  const origRevokeObjectURL = OrigURL.revokeObjectURL;
   class RememberingBlob extends NativeBlob {
     constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
       super(parts, options);
@@ -149,22 +286,19 @@ function installInlineModuleUrls(refuse: boolean): () => void {
       return value instanceof NativeBlob;
     }
   }
-  globalThis.Blob = RememberingBlob as typeof Blob;
-  URL.createObjectURL = (obj: Blob | MediaSource): string => {
-    const parts = blobParts.get(obj as Blob);
-    if (parts && /^(?:application|text)\/javascript\b/.test((obj as Blob).type) && parts.every((p) => typeof p === 'string')) {
-      if (refuse) throw new Error(INLINE_STATE_UNSUPPORTED);
-      return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
-    }
-    return origCreateObjectURL.call(URL, obj as Blob);
-  };
-  URL.revokeObjectURL = (url: string): void => {
-    if (!url.startsWith('data:')) origRevokeObjectURL.call(URL, url);
-  };
-  return () => {
-    globalThis.Blob = NativeBlob;
-    URL.createObjectURL = origCreateObjectURL;
-    URL.revokeObjectURL = origRevokeObjectURL;
+  return {
+    Blob: RememberingBlob as typeof Blob,
+    createObjectURL: (obj: Blob | MediaSource): string => {
+      const parts = blobParts.get(obj as Blob);
+      if (parts && /^(?:application|text)\/javascript\b/.test((obj as Blob).type) && parts.every((p) => typeof p === 'string')) {
+        if (refuse) throw new Error(INLINE_STATE_UNSUPPORTED);
+        return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
+      }
+      return origCreateObjectURL.call(OrigURL, obj as Blob);
+    },
+    revokeObjectURL: (url: string): void => {
+      if (!url.startsWith('data:')) origRevokeObjectURL.call(OrigURL, url);
+    },
   };
 }
 
@@ -176,28 +310,37 @@ function installInlineModuleUrls(refuse: boolean): () => void {
  */
 export function installBaseUrl(baseUrl: string): () => void {
   const OrigURL = globalThis.URL;
-  const base = baseUrl;
-  globalThis.URL = class extends OrigURL {
+  globalThis.URL = urlAgainst(OrigURL, baseUrl);
+  // 静的メソッドを引き継ぐ
+  globalThis.URL.createObjectURL = OrigURL.createObjectURL;
+  globalThis.URL.revokeObjectURL = OrigURL.revokeObjectURL;
+  const origFetch = globalThis.fetch;
+  if (typeof origFetch === 'function') {
+    globalThis.fetch = fetchAgainst(origFetch, OrigURL, baseUrl);
+  }
+  return () => {
+    globalThis.URL = OrigURL;
+    globalThis.fetch = origFetch;
+  };
+}
+
+/** `"/"` で始まる文字列を `base` で解決する `URL`（`base` が無ければ `OrigURL` と同じに解決する） */
+function urlAgainst(OrigURL: typeof URL, base: string | undefined): typeof URL {
+  return class extends OrigURL {
     constructor(input: string | URL, inputBase?: string | URL) {
-      if (typeof input === 'string' && input.startsWith('/') && inputBase === undefined) {
+      if (base !== undefined && typeof input === 'string' && input.startsWith('/') && inputBase === undefined) {
         super(input, base);
       } else {
         super(input as string, inputBase);
       }
     }
   } as typeof URL;
-  // 静的メソッドを引き継ぐ
-  globalThis.URL.createObjectURL = OrigURL.createObjectURL;
-  globalThis.URL.revokeObjectURL = OrigURL.revokeObjectURL;
-  const origFetch = globalThis.fetch;
-  if (typeof origFetch === 'function') {
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-      origFetch(typeof input === 'string' && input.startsWith('/') ? new OrigURL(input, base).href : input, init)) as typeof fetch;
-  }
-  return () => {
-    globalThis.URL = OrigURL;
-    globalThis.fetch = origFetch;
-  };
+}
+
+/** `"/"` で始まる文字列の URL を `base` で解決してから `origFetch` に渡す fetch（`URL` と `Request` はそのまま） */
+function fetchAgainst(origFetch: typeof fetch, OrigURL: typeof URL, base: string): typeof fetch {
+  return ((input: RequestInfo | URL, init?: RequestInit) =>
+    origFetch(typeof input === 'string' && input.startsWith('/') ? new OrigURL(input, base).href : input, init)) as typeof fetch;
 }
 
 /**
@@ -260,6 +403,22 @@ export interface RenderOptions {
    * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
    */
   resolveModule?: (url: URL) => string | URL | null | undefined;
+  /**
+   * `true` のとき、この描画は mutex を待たず、ほかの描画と同時に進む。API を待つページを多く返すサーバーでは、
+   * 待つ間にほかの描画を進められる。描画が置くもの — `GLOBALS_KEYS` の 17 個、`baseUrl` で解決する `URL` と
+   * `fetch`、inline の状態を読ませる `Blob` と `URL.createObjectURL` / `revokeObjectURL`、状態のモジュールを読む
+   * 2 つの口（ssr-snapshot プロトコル）— は、プロセスに一度だけ置くアクセサが、いまの描画の値を返す
+   * （`AsyncLocalStorage`。描画の中で始まった Promise やタイマーの続きにも、その描画の値が見える）。描画の外の
+   * コードには、プロセスのもとの値が見える。
+   * - 一度でも使うと、以後そのプロセスの描画はすべてこのアクセサを通る。`concurrent` の無い描画は、mutex で
+   *   互いに順番を待つ。アクセサを置くのは最初の `concurrent` の描画で、そのときだけ、進んでいる
+   *   `concurrent` の無い描画が終わるのを待つ（グローバルを差し替えている最中に置かない）。
+   * - `@wcstack/state` の設定は、ssr アドオンが描画の `document` ごとに持つ（packages/state/src/ssr/config.ts）。
+   *   `/core` でそのアドオンを入れないときと、ほかのパッケージの設定は、モジュールに 1 つで、bootstrap のたびに
+   *   書き換わる。同時に描くページには同じものを渡すこと。
+   * - Node のもの（タイマー、`crypto` など）は、今と同じく、どの描画にも同じものが見える。
+   */
+  concurrent?: boolean;
 }
 
 /** 既定のレンダリング上限（ms）。`RenderOptions.timeoutMs` で変えられる。 */
@@ -497,7 +656,11 @@ async function settlePendingWork(root: ParentNode & Node, maxIterations = 10): P
  */
 export async function renderToString(html: string, options?: RenderOptions): Promise<string> {
   const timeoutMs = normalizeRenderTimeout(options?.timeoutMs);
-  // globalThis を差し替えるため、同時に1つしか実行できない
+  if (options?.concurrent) {
+    if (!switching) await installSwitchingBetweenRenders();
+    return renderScope.run({}, () => renderInWindow(html, options, timeoutMs));
+  }
+  // globalThis を差し替えるため、同時に1つしか実行できない（同時に進む描画が一度でもあった後は、アクセサを通る）
   const releaseMutex = await renderMutex.acquire();
   // **acquire() と releaseMutex() の間に、try の外で throw しうる文を 1 つも置かないこと。**
   // ここは 2 文（呼び出しと try）だけで、レンダリングの本体も後始末も内側に閉じている。
@@ -506,7 +669,9 @@ export async function renderToString(html: string, options?: RenderOptions): Pro
   // 抜けて、**以後そのプロセスの全レンダリングが永久 pending** になっていた（実測・サイクル 5 指摘 2）。
   // 番人は __tests__/render.test.ts の「mutex を try の外で漏らさない」。
   try {
-    return await renderInWindow(html, options, timeoutMs);
+    return await (switching
+      ? renderScope.run({}, () => renderInWindow(html, options, timeoutMs))
+      : renderInWindow(html, options, timeoutMs));
   } finally {
     releaseMutex();
   }
@@ -529,8 +694,14 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
     // data: URL を import できないランタイム（workerd）では、inline の状態を理由を言って失敗させる（プロセスで 1 回確かめる）
     const refuseInlineModules = !(await importsDataUrls());
     window = options?.url ? new RenderWindow({ url: options.url }) : new RenderWindow();
-    restoreGlobals = installRenderGlobals(window, refuseInlineModules);
-    restoreResolver = installModuleResolver(options?.resolveModule);
+    // アクセサがあれば（同時に進む描画が一度でもあった後）、グローバルを差し替えずに描画のスコープに置く
+    const scope = renderScope.getStore();
+    if (scope) {
+      restoreGlobals = enterRenderScope(scope, window, refuseInlineModules, options?.resolveModule);
+    } else {
+      restoreGlobals = installRenderGlobals(window, refuseInlineModules);
+      restoreResolver = installModuleResolver(options?.resolveModule);
+    }
     const document = window.document as unknown as Document;
     documentOrNull = document;
     // url 指定時は <base href> を注入する（既定 "/"）。ブラウザで <base> を置く
@@ -546,9 +717,13 @@ async function renderInWindow(html: string, options: RenderOptions | undefined, 
     // baseUrl 省略時は url の origin を既定にする。
     const effectiveBaseUrl =
       options?.baseUrl ?? (options?.url ? new URL(options.url).origin : undefined);
-    restoreBaseUrl = effectiveBaseUrl
-      ? installBaseUrl(effectiveBaseUrl)
-      : null;
+    if (scope) {
+      if (effectiveBaseUrl) scopeBaseUrl(scope, effectiveBaseUrl);
+    } else {
+      restoreBaseUrl = effectiveBaseUrl
+        ? installBaseUrl(effectiveBaseUrl)
+        : null;
+    }
 
     // bootstrap の解決。非同期ローダー（BootstrapFunction 参照）を許容するため
     // await する。try 内で行うのは、throw 時にもグローバル復元を保証するため。
@@ -730,6 +905,24 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
   const g = globalThis as Record<symbol, unknown>;
   const keys = [SSR_MODULE_RESOLVER_KEY, SSR_STATE_LOADER_KEY];
   const previous = keys.map((key) => Object.getOwnPropertyDescriptor(g, key));
+  const loaders = moduleLoaders(resolve);
+  g[SSR_MODULE_RESOLVER_KEY] = loaders.resolver;
+  g[SSR_STATE_LOADER_KEY] = loaders.loadState;
+  return () => {
+    keys.forEach((key, i) => {
+      if (previous[i]) Object.defineProperty(g, key, previous[i]);
+      else delete g[key];
+    });
+    loaders.removeCopies();
+  };
+}
+
+/** 状態のモジュールを読む 2 つの口（installModuleResolver が置き、同時に進む描画はスコープに持つ）と、Bun で書いた写しを消す関数 */
+function moduleLoaders(resolve: RenderOptions['resolveModule']): {
+  resolver: (url: string) => string | null;
+  loadState: SsrStateLoader;
+  removeCopies: () => void;
+} {
   const render = ++renders;
   const onePerPath = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
   const written: string[] = [];
@@ -785,7 +978,7 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
     return ownState(state ?? {});
   };
 
-  g[SSR_MODULE_RESOLVER_KEY] = (url: string): string | null => {
+  const resolver = (url: string): string | null => {
     const u = new URL(url);
     return u.protocol === 'file:' || u.protocol === 'data:' ? null : ownUrl(locate(u)).href;
   };
@@ -804,13 +997,8 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
     const u = new URL(url);
     return loadFile(u.protocol === 'file:' ? u : locate(u));
   };
-  g[SSR_STATE_LOADER_KEY] = loadState;
 
-  return () => {
-    keys.forEach((key, i) => {
-      if (previous[i]) Object.defineProperty(g, key, previous[i]);
-      else delete g[key];
-    });
+  const removeCopies = (): void => {
     for (const copy of written) {
       try {
         rmSync(copy, { force: true });
@@ -819,6 +1007,7 @@ function installModuleResolver(resolve: RenderOptions['resolveModule']): () => v
       }
     }
   };
+  return { resolver, loadState, removeCopies };
 }
 
 /**

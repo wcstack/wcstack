@@ -3603,6 +3603,8 @@ All options with defaults:
 
 Every package's `bootstrapXxx()` — `bootstrapRouter`, `bootstrapFetch`, `bootstrapAutoloader`, … — applies the same rule. Pages that only load the `/auto` entries call them without options: they keep the defaults, and set the locale through `<html lang>`. `getConfig()` returns the current configuration (read-only).
 
+On a server, each render of `@wcstack/server` has its own configuration, since 5.0 (not released yet): a render starts from the defaults, and its `bootstrapState()` changes only its own, so one page's `locale` does not reach another's. Up to 4.35 the options stayed for the pages rendered after it. The `ssr` add-on does that; with `/core` and without the add-on, the configuration is still the process's.
+
 ### `$behavior`
 
 How a state tree behaves is declared by its state, not by the page:
