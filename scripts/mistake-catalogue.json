@@ -921,6 +921,14 @@
       "note": { "en": "Left as the known limitation of 4.x (#401, decided 2026-10-17): reaching it needs an index from objects to the rows of every list, which costs core bytes and work on every row. `$postUpdate` on the other list is the way around it. Told at run time first (v5-direction §8, 3); whether to close it or refuse the shape is decided later.", "ja": "4.x の既知の制限として残す（#401、2026-10-17 決定）。届けるにはオブジェクトからすべての一覧の行を引く索引が要り、core のバイトと行ごとの手間がかかる。回避はもう片方の一覧の `$postUpdate`。まず実行時に知らせる（v5-direction §8 の 3）。閉じるか、その形を拒むかは後で決める。" }
     },
     {
+      "id": "duplicate-row-id",
+      "runtime": "loud", "harm": "degraded",
+      "mistake": { "en": "Gives two items of a list the same `id` (a copied row, a test fixture).", "ja": "一覧の 2 つの項目に同じ `id` を付ける（写した行、試験のデータ）。" },
+      "effect": { "en": "Since 5.0 rows are matched by `id`, but only while no two items share one: such a list is matched by reference, and a list fetched again draws every row again — what the page put in a row (a field being typed, an open details) is lost. The diagnostics add-on says so once per list path (`[wcs/duplicate-row-id]`), with the id; up to rc.2 nothing was said.", "ja": "5.0 から行は `id` で合わせるが、それは 2 つの項目が同じ id を持たないときだけで、そうした一覧は参照で合わせ、取り直した一覧はすべての行を描き直す —— 行にページが入れたもの（入力中の欄、開いた details）は失われる。diagnostics の後付けが、一覧のパスごとに 1 回、その id と一緒に言う（`[wcs/duplicate-row-id]`）。rc.2 までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/duplicate-row-id]" }],
+      "note": { "en": "Found by the org-planner seam app (mistake 12: the wrong person moved, and the plan could no longer be saved).", "ja": "継ぎ目アプリ org-planner で見つかった（間違い 12: 別の人が動き、案を保存できなくなった）。" }
+    },
+    {
       "id": "link-aria-not-forwarded",
       "runtime": "silent", "harm": "degraded",
       "mistake": { "en": "Binds `attr.aria-*:` on a `<wcs-link>`.", "ja": "`<wcs-link>` に `attr.aria-*:` を束ねる。" },
