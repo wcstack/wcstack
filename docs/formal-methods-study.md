@@ -234,4 +234,22 @@ What they found, besides the `error` / `errorInfo` pair (upload, credential, eye
 - **`NothingLeft` needed no re-entrancy**: each operation of eyedropper and credential that a later one replaced stayed in the lane's list for the life of the element.
 - Beside the suites: a method, URL or header the browser refuses made `UploadCore.upload()` reject, and left `loading` true. It is an `invalid-argument` failure now.
 
-**Left.** 23 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.
+### 10.2 worker, sse, camera and speech recognition (2026-12-23)
+
+The four that hold one resource of the platform until something ends it — a worker, an `EventSource`, a camera's stream, a recognition session — and take it again by themselves: `restart-on-error`, `auto-reconnect` and `stale-after`, a page shown again, `max-restarts`. They share one more description, `one-resource.ts`: a package's file gives the commands, what the platform can do now, and the laws. The reference is what was asked last (§3.3 of the guidelines again), compared with the fake platform's own facts.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `WorkerCore` | 1 restart | 91 | *OneWorker*: `start a → start b{running-changed: start a}`; *StopStays*: `start a → start b{running-changed: terminate}` |
+| `SseCore` | 1 reconnect, `stale-after` on | 38 | *OneConnection*: `connect a → connect b{loading-changed: connect a}`; *StopStays*: `connect a → connect b{loading-changed: close}`; *ConnectedIsOpen*: `connect a → open{loading-changed: connect b}` |
+| `CameraCore` | 2 requests not answered yet (3: 306 states, 4 s) | 222 | *StopStays*: `start → stop`; *ActiveIsLive*: `start → grant(1){permission-changed: start}`; *ReadyIsLive*: `start → grant(1){active-changed: start}` |
+| `ListenCore` | 1 restart, one result a session | 134 one-shot, 259 continuous | *LastStartListens*: `start → stop → start`; *OwnWords*: `start → stop → say{final-changed: start}`; *StopStays*: `start → abort → end → start{error-info-changed: stop}` |
+
+**Two of these need no re-entrancy**, and no test had them:
+
+- **A camera stopped while the browser was asking came on.** `stop()` had no stream to stop yet, and the answer did not look whether the camera was still wanted. In Chromium and Firefox, `start()` then `stop()` left one live track and `active` true.
+- **A `start()` soon after `stop()` was lost.** The browser refuses a second session until the first one's `end`, and `ListenCore` took the refusal for "already listening". It waits for that `end` now. With Chromium's own recognition, `start → abort → start` went from never listening to listening.
+
+With a command inside an event: a worker the page terminated in its `error` event was started again by `restart-on-error`; a second worker or `EventSource` was left with nobody to stop it; an `EventSource` closed in the event of its opening left `connected` true. These were also reproduced in real browsers with the built packages, and are gone with the fix.
+
+**Left.** 19 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.
