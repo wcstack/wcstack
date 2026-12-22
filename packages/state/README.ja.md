@@ -2596,6 +2596,8 @@ $on: {
 
 ハンドラーが受け取るのは、要素が出したそのイベントです: `event.detail` は要素が入れたもので、束ねたプロパティの値とは限りません。複数のプロパティが 1 つのイベントを共有する所 —— `<wcs-accelerometer>` の `x` / `y` / `z`（`wcs-accelerometer:reading`）、`<wcs-tilt>` の `alpha` / `beta` / `gamma`（`wcs-tilt:change`）—— では、`eventToken.x` と `eventToken.y` は同じイベントを聞き、`event.detail` は値の全体（`{ x, y, z }`）です。イベントの `detail` は各要素の README にあります。`event.target` はその要素なので、ハンドラーから今のプロパティを読むこともできます。4.27 から、トークンはその要素自身のイベントでだけ発火します。入れ子にした要素から bubble してきた同じ名前のイベントは入れ子の要素のトークンを発火し、こちらは発火せず、`#prevent` / `#stop` もそのイベントに触れません（4.26 までは両方が発火し、外側には内側の要素の `event` が渡っていました）。
 
+同じ出力に束ねたパス（`errorInfo: info`、`...: all`）は、ハンドラーが走る時点で、もうそのイベントの値になっています。どちらを先に書いても同じです。4.36（未リリース）から。それまで、先に書いた `eventToken.` は、パスが 1 つ前の値のうちに走りました。ハンドラーから再試行すると（`state.$command.retry.emit()`）、成功した後も、パスに最初の失敗が残りました。
+
 ```javascript
 class MyTarget extends HTMLElement {
   static wcBindable = {
