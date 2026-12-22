@@ -191,3 +191,27 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 **4.34 の予告で法則を 1 つ足した**（v4-direction §5.31）: *AnnouncedInEveryOrder* — 5.0 で変わることをしたページには、どの順でも予告（`[wcs/v5-migration]`）が出る。保存値のページで、最初の版の欠落をすぐに見つけた: `<wcs-storage>` のパッケージが state の束縛より後に届く 2 通り（5 通り中）で、予告が出なかった。state は未定義の要素への束縛を定義まで待つので、後付けも定義を待ってから見るように直した。
 
 **5.0 では**、既定を変えるたびにこのスイートを回す。`trigger` の反例は「入力が先、命令が後」（v5-direction §3.4 の A）で消える見込みで、`storage` の既定の行（state が勝ち、保存値を上書きする）は §3.1 の 2 で期待値が変わる。増えた反例は、期待値を書き換える前に著者へ持っていく。
+
+## 10. fetch・websocket・wakelock の Core（2026-12-23）
+
+§5-2 は、lane と I/O ノードの Core を挙げていた。lane は済んだ（§8）。Core は #953 がこの 3 つの試作とともに提案し、見つかったものを #952 が報告した。修正とスイートは一緒に入れた: `fetchCore.exhaustive.test.ts`・`webSocketCore.exhaustive.test.ts`・`wakeLockCore.exhaustive.test.ts`。
+
+上のスイートと違うのは 2 点で、どちらも #953 による:
+
+- **長さではなく、状態で止める。** Core の内部の状態と偽のプラットフォームの状態を合わせて鍵にし、見たことのある状態の先は掘らない。新しい状態が無くなれば、結果は列の長さによらない。
+- **イベントの中のコマンドを操作に入れる。** 一手ごとに「最初の X のイベントの中で Y を呼ぶ」を付けられる。下の違反は、どれもこれを足したときにだけ出た: 再入なしなら、直す前のコードでも法則は成り立つ。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `FetchCore` | CI では要求 2 件（3 件は 925 状態で 5 秒、4 件は 5,915 状態で 47 秒） | 141 | *LatestWins*: `fetch → missing(1){error-info-changed: fetch}` |
+| `WebSocketCore` | 閉じ終わっていないソケット 3 本、再接続 1 回、`stale-after` あり（4 本は 588 状態で 4 秒） | 280 | `readyState` のイベントの中で閉じると `TypeError`。スイートはそこで止まる |
+| `WakeLockCore` | 無し | 31 | *OneLock*: `request → deny{error-info-changed: request} → grant{error-info-changed: request}` |
+
+法則は実行モデルと指針から取った: *BindingsAgree*（イベントが知らせた値と、要素の持つ値が同じ）、*PairAgrees*（`error` と `errorInfo`）、*LatestWins* と *LoadingWhileRunning*（fetch）、*OneConnection*・*OneLock*、*QuietAgrees*（待つものが無くなれば、出力はプラットフォームの実際と一致する）、*StopStays*・*StopReleases*、*LastConnectOpens*・*LastRequestHolds*、*NeverThrows*。
+
+#952 のほかに、スイートが見つけたもの:
+
+- **束縛した側と要素の値が食い違っていた。** 断られた `send()` の `errorInfo` のイベントの中で `connect()` すると、要素の `error` は `null` なのに、束ねた `error` には断られた失敗が残った。`_setError` は値を先に入れて `errorInfo` を発火し、その後、もう消えた失敗を運ぶ `error` を発火していた。規則は [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) §3.3 に書いた。
+- **修正の最初の版が誤っていた**: `_onOpen` は発火の後に `_socketGen` と `_gen` を比べていたが、受けた側の `connect()` は両方を進める。スイートは `connect → open{loading-changed: connect}` を出した。
+
+**残り。** 同じ書き方の 2 つの発火は、ほかの 19 の Core にもある。upload・credential・contacts・share・eyedropper は、fetch と同じく 2 つを 1 つの手で発火している。順番は #953 の表にある。探索の部分は約 60 行で、3 つのファイルに同じものを置いた。次のパッケージが加わるときに `test-support/` へ移す（[io-node-pattern-testing-plan.ja.md](./io-node-pattern-testing-plan.ja.md) §9）。
