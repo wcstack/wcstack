@@ -226,6 +226,45 @@ describe("FetchCore Phase 4 — stale-write guard at commit point", () => {
     expect(core.value).toEqual({ call: 2 });
   });
 
+  it("errorInfo のイベントの中で再試行すると、前の要求の error を書かない（#952）", async () => {
+    // errorInfo と error は 2 つのイベントで届く。1 つ目の中で置き換えられたら、2 つ目は書かない。
+    fetchSpy.mockResolvedValueOnce(new Response("missing", { status: 404, statusText: "Not Found" }));
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ call: 2 }));
+
+    const core = new FetchCore();
+    const errors: any[] = [];
+    core.addEventListener("wcs-fetch:error", (e: Event) => errors.push((e as CustomEvent).detail));
+    let retried: Promise<any> | null = null;
+    core.addEventListener("wcs-fetch:error-info-changed", (e: Event) => {
+      if ((e as CustomEvent).detail !== null) retried ??= core.fetch("/api/second");
+    });
+
+    await core.fetch("/api/first");
+    await retried;
+
+    expect(core.value).toEqual({ call: 2 });
+    expect(core.errorInfo).toBeNull();
+    expect(core.error).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it("受け付けられない呼び出しの errorInfo のイベントの中で fetch() しても、その error は残らない（#952）", async () => {
+    fetchSpy.mockResolvedValueOnce(jsonResponse({ call: 1 }));
+
+    const core = new FetchCore();
+    let retried: Promise<any> | null = null;
+    core.addEventListener("wcs-fetch:error-info-changed", (e: Event) => {
+      if ((e as CustomEvent).detail !== null) retried ??= core.fetch("/api/first");
+    });
+
+    await core.fetch("");
+    await retried;
+
+    expect(core.value).toEqual({ call: 1 });
+    expect(core.errorInfo).toBeNull();
+    expect(core.error).toBeNull();
+  });
+
   it("supersede された blob 応答は objectURL を生成せずリークしない", async () => {
     const created: string[] = [];
     const revoked: string[] = [];

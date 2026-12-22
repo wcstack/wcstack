@@ -177,8 +177,19 @@ export class FetchCore extends EventTarget {
     });
   }
 
-  private _setErrorInfo(code: string, phase: WcsIoErrorPhase, recoverable: boolean, message: string, capabilityId?: string): void {
-    this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+  // `errorInfo` and `error` tell one fact in two events, and a listener of the first may start
+  // something newer: a retry clears the pair, a refused fetch("") writes its own. The second
+  // half is written only while the first still stands and, for a request, while its ticket may
+  // still commit (issue #952). What already fired is not rolled back.
+  private _commitErrorPair(info: WcsIoErrorInfo | null, error: any, ticket?: OperationTicket): void {
+    this._commitErrorInfo(info);
+    if (this._errorInfo !== info) return;
+    if (ticket !== undefined && !this._lane.canCommit(ticket)) return;
+    this._setError(error);
+  }
+
+  private _failure(code: string, phase: WcsIoErrorPhase, recoverable: boolean, message: string, capabilityId?: string): WcsIoErrorInfo {
+    return { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) };
   }
 
   // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
@@ -276,8 +287,8 @@ export class FetchCore extends EventTarget {
     if (!url) {
       // Existing `error` shape is unchanged (§7.2 / 07 §互換性); the taxonomy is
       // projected only through the additive `errorInfo`.
-      this._setErrorInfo(WCS_FETCH_ERROR_CODE.InvalidArgument, "start", false, "url attribute is required.");
-      this._setError({ message: "url attribute is required." });
+      const message = "url attribute is required.";
+      this._commitErrorPair(this._failure(WCS_FETCH_ERROR_CODE.InvalidArgument, "start", false, message), { message });
       return null;
     }
 
@@ -288,8 +299,8 @@ export class FetchCore extends EventTarget {
     const assessment = this.platformAssessment;
     if (!requiredCapabilitiesAvailable(assessment, FetchCore.REQUIRED_CAPABILITIES)) {
       const missing = FetchCore.REQUIRED_CAPABILITIES.find((id) => assessment.availability.get(id) !== "available");
-      this._setErrorInfo(WCS_FETCH_ERROR_CODE.CapabilityMissing, "start", false, `Required capability "${missing}" is unavailable.`, missing);
-      this._setError({ message: `Required capability "${missing}" is unavailable.` });
+      const message = `Required capability "${missing}" is unavailable.`;
+      this._commitErrorPair(this._failure(WCS_FETCH_ERROR_CODE.CapabilityMissing, "start", false, message, missing), { message });
       return null;
     }
 
@@ -326,7 +337,7 @@ export class FetchCore extends EventTarget {
     this._inFlight = current;
 
     this._commitStep(ticket, () => this._setLoading(true));
-    this._commitStep(ticket, () => { this._commitErrorInfo(null); this._setError(null); });
+    this._commitStep(ticket, () => this._commitErrorPair(null, null, ticket));
 
     const {
       method = "GET",
@@ -346,10 +357,11 @@ export class FetchCore extends EventTarget {
       timeoutTimer = setTimeout(() => {
         if (!this._lane.claimTerminal(ticket, "timeout")) return;
         const message = `Request timed out after ${timeout}ms.`;
-        this._commitStep(ticket, () => {
-          this._setErrorInfo(WCS_FETCH_ERROR_CODE.Timeout, "execute", true, message);
-          this._setError({ name: "TimeoutError", message });
-        });
+        this._commitStep(ticket, () => this._commitErrorPair(
+          this._failure(WCS_FETCH_ERROR_CODE.Timeout, "execute", true, message),
+          { name: "TimeoutError", message },
+          ticket,
+        ));
         this._commitStep(ticket, () => this._setResponse(null, 0));
         this._commitStep(ticket, () => this._setLoading(false));
         this._lane.abort(ticket);
@@ -424,10 +436,11 @@ export class FetchCore extends EventTarget {
         if (!this._lane.claimTerminal(ticket, "error")) {
           return null;
         }
-        this._commitStep(ticket, () => {
-          this._setErrorInfo(WCS_FETCH_ERROR_CODE.HttpError, "execute", true, `HTTP ${response.status} ${response.statusText}`);
-          this._setError(error);
-        });
+        this._commitStep(ticket, () => this._commitErrorPair(
+          this._failure(WCS_FETCH_ERROR_CODE.HttpError, "execute", true, `HTTP ${response.status} ${response.statusText}`),
+          error,
+          ticket,
+        ));
         // Notify `status` observers on HTTP errors too. The `status` property is
         // surfaced via the `wcs-fetch:response` event (getter reads detail.status),
         // so without dispatching it here a bind() subscriber would never see the
@@ -464,15 +477,16 @@ export class FetchCore extends EventTarget {
       if (!this._lane.claimTerminal(ticket, "error")) {
         return null;
       }
-      this._commitStep(ticket, () => {
-        const message = String(e?.message ?? "Network request failed.");
-        this._setErrorInfo(WCS_FETCH_ERROR_CODE.Network, "execute", true, message);
-        // Coalesce a falsy rejection (Promise.reject(null)/throw null) to a non-null
-        // envelope so the `error` same-value guard (cleared to null at start) cannot
-        // suppress a genuine terminal error — keeping `error`/`wcs-fetch:error` in sync
-        // with `errorInfo`. Truthy errors (real TypeErrors) pass through unchanged.
-        this._setError(e ?? { message });
-      });
+      const message = String(e?.message ?? "Network request failed.");
+      // Coalesce a falsy rejection (Promise.reject(null)/throw null) to a non-null
+      // envelope so the `error` same-value guard (cleared to null at start) cannot
+      // suppress a genuine terminal error — keeping `error`/`wcs-fetch:error` in sync
+      // with `errorInfo`. Truthy errors (real TypeErrors) pass through unchanged.
+      this._commitStep(ticket, () => this._commitErrorPair(
+        this._failure(WCS_FETCH_ERROR_CODE.Network, "execute", true, message),
+        e ?? { message },
+        ticket,
+      ));
       // Reset value/status on network errors too, mirroring the HTTP-error path.
       // Without this, a prior successful request's value/status would linger while
       // `error` is non-null. status=0 is the web-platform convention for "no HTTP

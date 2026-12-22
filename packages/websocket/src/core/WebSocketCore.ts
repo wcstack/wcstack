@@ -143,10 +143,19 @@ export class WebSocketCore extends EventTarget {
     this._publishClosed();
   }
 
-  private _publishClosed(): void {
+  // Each setter dispatches synchronously, so a listener may call connect() / close() / dispose()
+  // between two of them. A run that has been replaced that way must not go on (issue #952): every
+  // multi-step path below looks again after each event.
+
+  /** Publishes the end of a connection; false when a listener replaced it (connect() / dispose()) on the way. */
+  private _publishClosed(): boolean {
+    const gen = this._gen;
     this._setConnected(false);
+    if (gen !== this._gen) return false;
     this._setLoading(false);
+    if (gen !== this._gen) return false;
     this._setReadyState(WS_CLOSED);
+    return gen === this._gen;
   }
 
   get message(): any {
@@ -225,6 +234,9 @@ export class WebSocketCore extends EventTarget {
     // family. Every non-null error carries a code (the clear path is the only
     // caller without one, and it is short-circuited here), so `code!` holds.
     this._commitErrorInfo(error === null ? null : deriveWebSocketErrorInfo(error, code!));
+    // A listener of `errorInfo` replaced the error (connect() clears it, a refused send() sets its
+    // own) and told it: telling this one now would leave the old error on a page that binds it.
+    if (this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-ws:error", {
       detail: error,
       bubbles: true,
@@ -262,11 +274,12 @@ export class WebSocketCore extends EventTarget {
     }
 
     // 新しい接続を開始するため世代を更新し、進行中のソケット/再接続を無効化する。
-    this._gen++;
+    const gen = ++this._gen;
+    this._intentionalClose = false;
 
     // 既存の接続をクローズ
-    this._intentionalClose = true;
-    this._closeInternal();
+    this._closeInternal(gen);
+    if (this._startCalledOff(gen)) return;
 
     this._url = url;
     this._protocols = options.protocols;
@@ -276,7 +289,6 @@ export class WebSocketCore extends EventTarget {
     this._binaryType = options.binaryType ?? "blob";
     this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
     this._reconnectCount = 0;
-    this._intentionalClose = false;
 
     this._doConnect();
   }
@@ -360,45 +372,70 @@ export class WebSocketCore extends EventTarget {
 
   // --- Internal ---
 
+  /**
+   * Whether a listener called off the start of a connection that has no socket yet. connect() and
+   * dispose() moved the generation and told their own state; close() found no socket to close, so
+   * the `loading` this start left is ended here.
+   */
+  private _startCalledOff(gen: number): boolean {
+    if (gen !== this._gen) return true;
+    if (!this._intentionalClose) return false;
+    if (this._loading) this._setLoading(false);
+    return true;
+  }
+
   private _doConnect(): void {
-    this._setLoading(true);
-    this._setError(null);
-
-    // 接続開始時点の世代を捕捉。dispose()/再 connect() 後に発火した古いソケット
-    // イベントはこの gen が stale になり、状態を書き換えない（_onOpen ほかが
+    // 接続開始時点の世代を、最初のイベントより前に捕捉する（後だと、イベントの中の dispose() が
+    // 進めた世代を自分のものとして接続してしまう）。dispose()/再 connect() 後に発火した古い
+    // ソケットイベントはこの gen が stale になり、状態を書き換えない（_onOpen ほかが
     // _socketGen と this._gen を突き合わせて判定する）。
-    this._socketGen = this._gen;
+    const gen = this._gen;
+    this._socketGen = gen;
 
+    this._setLoading(true);
+    if (this._startCalledOff(gen)) return;
+    this._setError(null);
+    if (this._startCalledOff(gen)) return;
+
+    let ws: WebSocket;
     try {
-      this._ws = this._protocols
+      ws = this._protocols
         ? new WebSocket(this._url, this._protocols)
         : new WebSocket(this._url);
     } catch (e) {
       this._setLoading(false);
+      if (gen !== this._gen) return;
       this._setError(e, WCS_WEBSOCKET_ERROR_CODE.ConnectionError);
       return;
     }
+    this._ws = ws;
 
     // Binary frames default to Blob; opt into ArrayBuffer for direct byte access.
-    this._ws.binaryType = this._binaryType;
+    ws.binaryType = this._binaryType;
 
+    ws.addEventListener("open", this._onOpen);
+    ws.addEventListener("message", this._onMessage);
+    ws.addEventListener("error", this._onError);
+    ws.addEventListener("close", this._onClose);
+
+    // Last: a listener may close or replace the socket, which takes the listeners above off again.
     this._setReadyState(WS_CONNECTING);
-
-    this._ws.addEventListener("open", this._onOpen);
-    this._ws.addEventListener("message", this._onMessage);
-    this._ws.addEventListener("error", this._onError);
-    this._ws.addEventListener("close", this._onClose);
   }
 
   private _onOpen = (): void => {
-    if (this._socketGen !== this._gen) return;
+    const gen = this._gen;
+    if (this._socketGen !== gen) return;
     this._reconnectCount = 0;
     // ready again: a send refused in the next outage is said again
     this._toldNotReady = false;
     this._lastActivity = Date.now();
     this._armStale();
+    // close() keeps the generation (the socket's close event tells the end), so it is asked too
+    const calledOff = (): boolean => gen !== this._gen || this._intentionalClose;
     this._setLoading(false);
+    if (calledOff()) return;
     this._setConnected(true);
+    if (calledOff()) return;
     this._setReadyState(WS_OPEN);
   };
 
@@ -426,9 +463,7 @@ export class WebSocketCore extends EventTarget {
     this._removeListeners();
     this._ws = null;
     if (this._socketGen !== this._gen) return;
-    this._setConnected(false);
-    this._setLoading(false);
-    this._setReadyState(WS_CLOSED);
+    if (!this._publishClosed()) return;
 
     // 異常クローズ時の自動再接続（正常終了 1000 は除外）
     if (!this._intentionalClose && this._autoReconnect && event.code !== 1000 && this._reconnectCount < this._maxReconnects) {
@@ -476,10 +511,10 @@ export class WebSocketCore extends EventTarget {
     } catch {
       // a socket that cannot be closed any more is gone anyway
     }
-    this._setConnected(false);
-    this._setLoading(false);
-    this._setReadyState(WS_CLOSED);
+    const gen = this._gen;
+    if (!this._publishClosed()) return;
     this._setError({ message: `No message for ${this._staleAfter} ms: the connection is treated as lost.` }, WCS_WEBSOCKET_ERROR_CODE.ConnectionError);
+    if (gen !== this._gen) return;
     if (!this._intentionalClose && this._autoReconnect && this._reconnectCount < this._maxReconnects) {
       this._scheduleReconnect();
     }
@@ -510,7 +545,7 @@ export class WebSocketCore extends EventTarget {
     this._ws.removeEventListener("close", this._onClose);
   }
 
-  private _closeInternal(): void {
+  private _closeInternal(gen: number): void {
     this._clearReconnectTimer();
     this._clearStaleTimer();
     const ws = this._ws;
@@ -528,6 +563,7 @@ export class WebSocketCore extends EventTarget {
     // 旧接続の状態をリセット（コンストラクタ例外時に stale 状態が残るのを防止）
     if (this._connected) {
       this._setConnected(false);
+      if (gen !== this._gen) return;
     }
     if (this._readyState !== WS_CLOSED) {
       this._setReadyState(WS_CLOSED);

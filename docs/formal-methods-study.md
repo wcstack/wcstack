@@ -191,3 +191,24 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 **The 4.34 announcements added a law** (v4-direction (ja) §5.31): *AnnouncedInEveryOrder* — a page that does something 5.0 changes is told (`[wcs/v5-migration]`) in every order. On the page of stored values it found a gap in the first version at once: in the 2 orders of 5 where `<wcs-storage>`'s package arrives after the state has bound the page, nothing was said. The state's bindings wait for an element's definition, so the add-on now waits for it too and looks then.
 
 **In 5.0** the suite is run with every change of a default. The `trigger` page's counterexample should go with "inputs before commands" (v5-direction §3.4 A), and the default row of `storage` (state wins and overwrites the stored value) changes its expectation with §3.1 item 2. A counterexample that appears goes to the author before an expectation is rewritten.
+
+## 10. The Cores of the I/O nodes (2026-12-22)
+
+What follows the lane in §5-2. The Cores of `fetch`, `websocket` and `wakelock` are each driven by `packages/<package>/__tests__/*Core.exhaustive.test.ts`. They are written as in §3, with two additions.
+
+- **Stop at the states, not at a depth.** The Core's internal state and the fake platform's make one key, and a state seen before is not explored again. Once no new state appears, the result does not depend on the length of the sequence. What the key leaves out is missed, so the broken variants check it
+- **A call from inside an event is part of a step.** Each step is combined with at most one "in this event, call that command". Events arrive synchronously, so a page whose `$on` calls a command does this
+
+Every defect found was of that second kind (#952): an operation tells its result in several events, another starts in the middle, and the first went on writing. All three Cores fail the check without the fix.
+
+| Core | Bound (CI) | States | Wider bound, by hand | States |
+|---|---|---|---|---|
+| `FetchCore` | 2 requests | 92 where an abort takes effect at once, 286 where it does not | 3 requests | 182, 1,590 |
+| `WebSocketCore` | 3 sockets left, 1 reconnect | 174 | 5 sockets | 272 |
+| `WakeLockCore` | none | 38 | — | — |
+
+In each the states run out and no law is broken. The three take a few seconds together.
+
+**A disposal between `errorInfo` and `error`.** The two arrive in separate events. When `dispose()` is called in the `errorInfo` event, `FetchCore` does not write `error`. This follows [trace conformance](./io-node-trace-conformance.md) §6.5-5 (stop the remaining updates once the run is no longer eligible), and leaves `errorInfo` alone.
+
+**A finding left open.** `FetchCore.dispose()` aborts the request in flight but does not lower `loading`. `<wcs-fetch>` calls `abort()` when it is disconnected, so only code that uses the Core alone sees it. It has nothing to do with calls from inside an event, so it is not fixed here, and the check does not look at `loading` after a disposal.

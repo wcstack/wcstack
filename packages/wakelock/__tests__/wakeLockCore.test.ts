@@ -209,6 +209,35 @@ describe("WakeLockCore", () => {
     expect(core.held).toBe(true);
   });
 
+  it("前の失敗が消える error のイベントの中で release() すると、held は立たない（#952）", async () => {
+    wl.restore();
+    const failing = installWakeLock({ reject: new Error("denied") });
+    const core = makeCore();
+    await core.request();
+    failing.restore();
+    wl = installWakeLock();
+    core.addEventListener("wcs-wakelock:error", () => core.release(), { once: true });
+    await core.request();
+    expect(wl.last()!.released).toBe(true);
+    expect(core.held).toBe(false);
+  });
+
+  it("前の失敗が消える error のイベントの中で request() しても、ロックは 1 つだけ取る（#952）", async () => {
+    wl.restore();
+    const failing = installWakeLock({ reject: new Error("denied") });
+    const core = makeCore();
+    await core.request();
+    failing.restore();
+    wl = installWakeLock();
+    core.addEventListener("wcs-wakelock:error", () => void core.request(), { once: true });
+    await core.request();
+    await Promise.resolve();
+    expect(wl.request).toHaveBeenCalledTimes(1);
+    expect(core.held).toBe(true);
+    core.release();
+    expect(wl.sentinels.filter((sentinel) => !sentinel.released)).toEqual([]);
+  });
+
   it("レースガード: 取得 await 中に release されたら、遅延 resolve した sentinel を破棄する", async () => {
     wl.restore();
     const deferred = installWakeLock({ deferred: true });
