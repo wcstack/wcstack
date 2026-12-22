@@ -500,6 +500,13 @@ var WcsDiagnosticCode = {
   InlineImport: "wcs/inline-import",
   // `key:`（React の key）。`key` という名前のプロパティを書くだけ。warning。
   KeyBinding: "wcs/key-binding",
+  // `<svg>` / `<math>` の中（その中の `<template>` も）に書いた HTML の要素のうち、HTML のパーサが外へ出すもの（`<div>`・
+  // `<p>`・`<span>`・`<table>` など — 仕様の "in foreign content" の一覧）。パーサはその前で SVG を閉じ、要素と、その後ろから
+  // `</svg>` までを外に置く。`<svg><template data-wcs="for: items"><g><div>{{ .name }}` の `{{ .name }}` はページの直下に
+  // 出て、state は別の話の文面（`[wcs/wildcard-rank]`）で初期化に失敗する（継ぎ目アプリ org-planner — lint は何も言わ
+  // なかった）。`<foreignObject>` などの中身は HTML なので対象外。`<svg>` ごとに最初の 1 つ。warning
+  // （service/foreignContentValidator.ts）。
+  HtmlInForeignContent: "wcs/html-in-foreign-content",
   // --- streams, user text and a stream's first event (継ぎ目アプリ counter-assist: LLM の回答のコンソール・CSV の
   // 取り込み・SSE の呼び出し表示。わざとした 25 の誤りに lint は何も言わなかった） ---
   // `$stream` のエントリ（オブジェクトリテラル）に `source` が無い、または `fold` があって `initial` が無い。ランタイムは
@@ -2736,7 +2743,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.0.0-rc.2";
+var version = "5.0.0-rc.3";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -8907,7 +8914,9 @@ function readBracedType(comment, tag, from = 0) {
   tagRegex.lastIndex = from;
   const tagMatch = tagRegex.exec(comment);
   if (!tagMatch) return null;
-  const open = tagMatch.index + tagMatch[0].length - 1;
+  return readBracesAt(comment, tagMatch.index + tagMatch[0].length - 1);
+}
+function readBracesAt(comment, open) {
   let depth = 0;
   for (let i = open; i < comment.length; i++) {
     const ch = comment[i];
@@ -8942,17 +8951,84 @@ function jsDocCommentBefore(content, propIndex) {
 function collectJsDocTypedefs(script, scan) {
   const typedefs = /* @__PURE__ */ new Map();
   for (const { text: comment } of findJsDocComments(script, scan)) {
-    let from = 0;
-    for (; ; ) {
-      const braced = readBracedType(comment, "typedef", from);
-      if (braced === null) break;
-      from = braced.end;
-      const name = /^\s*([$A-Za-z_][$\w]*)/.exec(comment.slice(braced.end));
-      const type = parseJsDocType(braced.type);
-      if (name && type !== null) typedefs.set(name[1], type);
+    const tags = [...comment.matchAll(/@typedef\b/g)].map((m) => m.index);
+    for (let i = 0; i < tags.length; i++) {
+      const segmentEnd = i + 1 < tags.length ? tags[i + 1] : comment.length;
+      let after = tags[i] + "@typedef".length;
+      let type;
+      if (/^\s*\{/.test(comment.slice(after, segmentEnd))) {
+        const braced = readBracesAt(comment, comment.indexOf("{", after));
+        if (braced === null || braced.end > segmentEnd) continue;
+        const parsed = parseJsDocType(braced.type);
+        if (parsed === null) continue;
+        type = parsed;
+        after = braced.end;
+      }
+      const name = /^\s*([$A-Za-z_][$\w]*)/.exec(comment.slice(after, segmentEnd));
+      if (name === null) continue;
+      if (type !== void 0 && !isPlainObjectName(type)) {
+        typedefs.set(name[1], type);
+        continue;
+      }
+      const properties = readPropertyTags(comment.slice(after + name[0].length, segmentEnd));
+      if (properties === null) continue;
+      if (properties.length > 0) typedefs.set(name[1], { kind: "object", fields: fieldsOfProperties(properties) });
+      else if (type !== void 0) typedefs.set(name[1], type);
     }
   }
   return typedefs;
+}
+function isPlainObjectName(type) {
+  return type.kind === "name" && (type.name === "object" || type.name === "Object");
+}
+function readPropertyTags(text3) {
+  const out = [];
+  for (const tag of text3.matchAll(/@prop(?:erty)?(?=[\s{])/g)) {
+    let at2 = tag.index + tag[0].length;
+    let type = UNKNOWN;
+    const brace = /^\s*\{/.exec(text3.slice(at2));
+    if (brace !== null) {
+      const braced = readBracesAt(text3, at2 + brace[0].length - 1);
+      if (braced === null) return null;
+      const parsed = parseJsDocType(braced.type.trim().replace(/=$/, ""));
+      if (parsed === null) return null;
+      type = parsed;
+      at2 = braced.end;
+    }
+    const name = /^\s*\[?\s*([$A-Za-z_][$\w]*(?:\[\])?(?:\.[$A-Za-z_][$\w]*(?:\[\])?)*)/.exec(text3.slice(at2));
+    if (name === null) continue;
+    out.push({ segments: name[1].split("."), type });
+  }
+  return out;
+}
+function fieldsOfProperties(properties) {
+  const order = [];
+  const own4 = /* @__PURE__ */ new Map();
+  const below = /* @__PURE__ */ new Map();
+  for (const property of properties) {
+    const [head, ...rest] = property.segments;
+    const rows = head.endsWith("[]");
+    const name = rows ? head.slice(0, -2) : head;
+    if (!order.includes(name)) order.push(name);
+    if (rest.length === 0) {
+      own4.set(name, property.type);
+      continue;
+    }
+    const group = below.get(name) ?? { rows, properties: [] };
+    group.properties.push({ segments: rest, type: property.type });
+    below.set(name, group);
+  }
+  return order.map((name) => {
+    const base = own4.get(name);
+    const group = below.get(name);
+    if (group === void 0) return { name, type: base ?? UNKNOWN };
+    const inner = { kind: "object", fields: fieldsOfProperties(group.properties) };
+    if (group.rows) {
+      const listOfObjects = base === void 0 || base.kind === "array" && isPlainObjectName(base.element);
+      return { name, type: listOfObjects ? { kind: "array", element: inner } : base };
+    }
+    return { name, type: base === void 0 || isPlainObjectName(base) ? inner : base };
+  });
 }
 function flattenJsDocType(type, typedefs, depth = 0) {
   if (type.kind === "union") return type.members.flatMap((member) => flattenJsDocType(member, typedefs, depth));
@@ -13783,6 +13859,8 @@ var ja = {
   volumeDeclarationNotRun: (key, mountPath) => `${key} \u306F\u30DC\u30EA\u30E5\u30FC\u30E0\uFF08mount="${mountPath}"\uFF09\u3067\u306F\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F console.warn \u3067\u77E5\u3089\u305B\u3001\u3053\u306E\u5BA3\u8A00\u3092\u7121\u8996\u3057\u307E\u3059 \u2014 root \u306E state \u306E\u3082\u306E\u3067\u3059\uFF09\u3002root \u306E state \u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044`,
   partPathMissing: (path, tag, key, prop, object) => `<${tag}> \u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30D1\u30B9 "${path}" \u306F\u89E3\u6C7A\u3057\u307E\u305B\u3093: "${key}" \u306F\u90E8\u54C1\u306E state \u306E\u30AD\u30FC\u3067\u306F\u306A\u304F\u3001\u6E21\u3055\u308C\u3066\u3082\u304A\u3089\u305A\uFF08${prop}.${key}: \u2026\uFF09\u3001${object === null ? `\u90E8\u54C1\u306F\u3069\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3082\u30DE\u30A6\u30F3\u30C8\u3055\u308C\u3066\u3044\u307E\u305B\u3093\uFF08${prop}: \u2026\uFF09` : `\u30DE\u30A6\u30F3\u30C8\u5148\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\uFF08"${object}"\uFF09\u306B\u3082\u3042\u308A\u307E\u305B\u3093`}\u3002\u90E8\u54C1\u306E\u4E2D\u306E\u8AAD\u307F\u306F\u30DE\u30A6\u30F3\u30C8\u5148\u3078\u843D\u3061\u3066\u4F55\u3082\u5931\u6557\u3057\u306A\u3044\u306E\u3067\u3001\u8868\u793A\u306F\u7A7A\u306B\u306A\u308A\u307E\u3059\uFF08\u5B9F\u884C\u6642\u3082 [wcs/binding-path-missing] \u3067\u77E5\u3089\u305B\u307E\u3059\uFF09`,
   partPathOfPage: (key, prop) => `\u3002"${key}" \u306F\u30DA\u30FC\u30B8\u306E state \u306E\u30D1\u30B9\u3067\u3059: \u90E8\u54C1\u304B\u3089\u306F\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}.${key}: ${key}\uFF09`,
+  partTemplateUnread: (tag, reason) => `<${tag}> \u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u3092 lint \u306F\u8AAD\u3081\u3066\u3044\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E2D\u306E\u30D1\u30B9\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u7DB4\u308A\u3092\u8AA4\u3063\u305F\u30D1\u30B9\u306F\u3001\u90E8\u54C1\u306E\u4E2D\u3067\u306F\u7A7A\u306E\u6B04\u306B\u306A\u308B\u3060\u3051\u3067\u3001\u4F55\u3082\u8A00\u308F\u308C\u307E\u305B\u3093\uFF09\u3002lint \u304C\u8AAD\u3080\u306E\u306F\u3001\u90E8\u54C1\u306E\u30AF\u30E9\u30B9\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u4E2D\u306E 1 \u3064\u306E\u6587\u5B57\u5217\u30EA\u30C6\u30E9\u30EB\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u3067\u3001${reason === "expression" ? "\u3053\u308C\u306F ${\u2026} \u3067\u7D44\u307F\u7ACB\u3066\u3066\u3044\u307E\u3059\u3002\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u3092 1 \u3064\u306E\u6587\u5B57\u5217\u3067\u66F8\u304F\u3068\u691C\u67FB\u3055\u308C\u307E\u3059\uFF08\u30B9\u30BF\u30A4\u30EB\u306A\u3069\u306F ${\u2026} \u3067\u5DEE\u3057\u8FBC\u307E\u305A\u3001adoptedStyleSheets \u3084\u5225\u306E\u8981\u7D20\u3067\u5165\u308C\u308B\uFF09" : "\u3053\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306B\u306F <wcs-state bind-component> \u3092\u6301\u3064\u6587\u5B57\u5217\u304C\u8907\u6570\u3042\u308A\u3001\u3069\u308C\u304C <" + tag + "> \u306E\u3082\u306E\u304B\u5206\u304B\u308A\u307E\u305B\u3093\u3002\u90E8\u54C1\u3054\u3068\u306B\u30D5\u30A1\u30A4\u30EB\u3092\u5206\u3051\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059"}`,
+  htmlInForeignContent: (element2, root, inTemplate) => `<${element2}> \u306F <${root}> \u306E\u4E2D\u306B\u6B8B\u308A\u307E\u305B\u3093: \u30D6\u30E9\u30A6\u30B6\u306E HTML \u30D1\u30FC\u30B5\u306F\u305D\u306E\u524D\u3067 <${root}> \u3092\u9589\u3058\u3001<${element2}> \u3068\u3001\u305D\u306E\u5F8C\u308D\u304B\u3089 </${root}> \u307E\u3067\u3092 ${root === "svg" ? "SVG" : "MathML"} \u306E\u5916\u306B\u7F6E\u304D\u307E\u3059${inTemplate ? '\u3002\u4E2D\u306E <template> \u306E\u5916\u306B\u3082\u51FA\u308B\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u3068 {{ }} \u306F\u51FA\u305F\u5148\u3067\u8AAD\u307E\u308C\u307E\u3059\uFF08\u884C\u306E ".name" \u306E\u3088\u3046\u306A\u30D1\u30B9\u306F\u305D\u3053\u3067 wcs/wildcard-rank \u306B\u306A\u308A\u3001state \u306E\u521D\u671F\u5316\u304C\u5931\u6557\u3057\u307E\u3059\uFF09' : ""}\u3002${root === "svg" ? "<svg> \u306E\u4E2D\u306B\u306F SVG \u306E\u8981\u7D20\uFF08<text>\u30FB<tspan>\u30FB<g>\uFF09\u3092\u66F8\u304F\u304B\u3001HTML \u306F <foreignObject> \u306E\u4E2D\u306B\u5165\u308C\u3066\u304F\u3060\u3055\u3044" : '<math> \u306E\u4E2D\u306B\u306F MathML \u306E\u8981\u7D20\u3092\u66F8\u304F\u304B\u3001HTML \u306F <mtext> \u304B <annotation-xml encoding="text/html"> \u306E\u4E2D\u306B\u5165\u308C\u3066\u304F\u3060\u3055\u3044'}`,
   dccBindComponent: (tag) => `<${tag} data-wc-definition> \u306E\u4E2D\u306E <wcs-state> \u306B bind-component \u304C\u3042\u308A\u307E\u3059\u3002DCC \u306E state \u306F\u5B9A\u7FA9\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u3082\u306E\u3067\u3001\u30A4\u30F3\u30B9\u30BF\u30F3\u30B9\u3054\u3068\u306B\u8AAD\u307F\u8FBC\u307E\u308C\u307E\u3059\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u3053\u306E\u5B9A\u7FA9\u3092\u62D2\u307F\uFF08a <wcs-state bind-component> cannot define a component\uFF09\u3001<${tag}> \u306F\u3069\u306E\u30DA\u30FC\u30B8\u3067\u3082\u5B9A\u7FA9\u3055\u308C\u307E\u305B\u3093\u3002bind-component \u3092\u5916\u3059\u304B\u3001\u30AF\u30E9\u30B9\u306E\u90E8\u54C1\u3068\u3057\u3066\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   dccSecondState: (tag) => `<${tag} data-wc-definition> \u306B 2 \u3064\u76EE\u306E <wcs-state> \u304C\u3042\u308A\u307E\u3059\u3002\u5B9A\u7FA9\u306E state \u306F 1 \u3064\u3067\u3059: \u305D\u308C\u305E\u308C\u304C\u30BF\u30B0\u3092\u5B9A\u7FA9\u3057\u3088\u3046\u3068\u3057\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F 2 \u3064\u76EE\u3092\u62D2\u307F\u307E\u3059\uFF08<${tag}> is already defined\uFF09\u3002\u30A4\u30F3\u30B9\u30BF\u30F3\u30B9\u3067\u3082 2 \u3064\u76EE\u306E root \u3068\u3057\u3066\u62D2\u307E\u308C\u307E\u3059\u30021 \u3064\u306B\u307E\u3068\u3081\u3066\u304F\u3060\u3055\u3044`,
   dccListNotArray: (key) => `${key} \u306F state \u306E\u30E1\u30F3\u30D0\u30FC\u540D\u306E\u30EA\u30B9\u30C8\u3067\u3059\uFF08${key}: ["name", \u2026]\uFF09\u3002\u30EA\u30B9\u30C8\u3067\u306A\u3044\u3068\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u3053\u306E\u5B9A\u7FA9\u3092\u62D2\u307F\u3001\u30BF\u30B0\u306F\u3069\u306E\u30DA\u30FC\u30B8\u3067\u3082\u5B9A\u7FA9\u3055\u308C\u307E\u305B\u3093`,
@@ -13860,6 +13938,10 @@ var ja = {
         return `$trackDependency("${p}") \u306B "**" \u306F\u6E21\u305B\u307E\u305B\u3093\u3002\u4F9D\u5B58\u306E\u767B\u9332\u306F\u5C55\u958B\u5F8C\u306E\u5177\u4F53\u30D1\u30B9\uFF08\u56FA\u5B9A\u672C\u6570\u306E "*"\uFF09\u306B\u5BFE\u3057\u3066\u306E\u307F\u6210\u7ACB\u3057\u307E\u3059`;
       case "listKeys":
         return `$listKeys \u306E\u30AD\u30FC "${p}" \u306B "**" \u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u30AD\u30FC\u4ED8\u304D\u30EA\u30B9\u30C8\u306F 1 \u672C\u306E\u5177\u4F53\u30EA\u30B9\u30C8\u30D1\u30B9\u3067\u3059 \u2014 \u6DF1\u3055\u3054\u3068\u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u4F8B: "nodes.*.children"\uFF09`;
+      case "eqPath":
+        return `$eqPath(path, "${p}") \u306E\u9375\u306E\u30D1\u30B9\u306B "**" \u306F\u6E21\u305B\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u547C\u3076\u305F\u3073\u306B throw \u3057\u3001\u305D\u306E getter \u3092\u8AAD\u3080\u675F\u7E1B\u306F\u3069\u306E\u884C\u3067\u3082\u5931\u6557\u3057\u307E\u3059\uFF09\u3002\u518D\u5E30 getter \u306E\u4E2D\u3067\u306F\u9375\u3092\u8AAD\u3093\u3067\u304B\u3089\u6BD4\u3079\u3066\u304F\u3060\u3055\u3044: this.$eq(path, this["${p}"])`;
+      case "eqIndex":
+        return `$eqIndex("${p}") \u306B "**" \u306F\u6E21\u305B\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u547C\u3076\u305F\u3073\u306B throw \u3057\u307E\u3059\uFF09\u3002$eqIndex \u306E\u30D1\u30B9\u306F\u5177\u4F53\u30D1\u30B9\uFF08\u56FA\u5B9A\u672C\u6570\u306E "*"\uFF09\u3067\u3059`;
       default:
         return `"${p}" \u306F "**" \u3092\u542B\u307F\u307E\u3059\u304C\u3001\u3053\u306E state \u306B\u306F $recursion \u5BA3\u8A00\u304C\u3042\u308A\u307E\u305B\u3093\u3002$recursion = { "<anchor>": "<repeat>" }\uFF08\u4F8B: { "nodes.*": "children.*" }\uFF09\u3092\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u5BA3\u8A00\u304C\u7121\u3044\u3068\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B #1101 \u3067 throw \u3057\u3001state \u306F\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u307E\u3059\uFF09`;
     }
@@ -14097,6 +14179,8 @@ var en = {
   volumeDeclarationNotRun: (key, mountPath) => `${key} is not run in a volume (mount="${mountPath}"): the runtime says so with console.warn and ignores this declaration \u2014 it belongs to the root state. Declare it there`,
   partPathMissing: (path, tag, key, prop, object) => `Path "${path}" in <${tag}>'s template does not resolve: "${key}" is not a key of the part's state, it is not handed to it (${prop}.${key}: \u2026), and ${object === null ? `the part is mounted on no object (${prop}: \u2026)` : `the object it is mounted on ("${object}") has no such key`}. Inside a part a read falls through to that object and fails nothing, so the field is empty (the runtime says so with [wcs/binding-path-missing])`,
   partPathOfPage: (key, prop) => `. "${key}" is a path of the page's state: a part does not read it there \u2014 hand it over (${prop}.${key}: ${key})`,
+  partTemplateUnread: (tag, reason) => `The lint has not read the template of <${tag}>, so the paths in it are not checked (a misspelled one only shows an empty field inside a part, and nothing says so). The lint reads a template written as one string literal of the module the part's class is in; ${reason === "expression" ? "this one is built with ${\u2026}. Write the markup as one string to have it checked (put a style in through adoptedStyleSheets or an element of its own, not ${\u2026})" : "this module has several strings with a <wcs-state bind-component>, and which is <" + tag + ">'s cannot be told. Give each part a file of its own to have it checked"}`,
+  htmlInForeignContent: (element2, root, inTemplate) => `<${element2}> does not stay in <${root}>: the browser's HTML parser closes the <${root}> before it, and puts the <${element2}> \u2014 with what follows it up to </${root}> \u2014 outside the ${root === "svg" ? "SVG" : "MathML"}${inTemplate ? `. It leaves the <template> in it too, so its bindings and {{ }} are read where it lands (a row's path like ".name" fails there with wcs/wildcard-rank, and the state does not initialize)` : ""}. ${root === "svg" ? "Write SVG elements in <svg> (<text>, <tspan>, <g>), or put the HTML in a <foreignObject>" : 'Write MathML elements in <math>, or put the HTML in an <mtext> or an <annotation-xml encoding="text/html">'}`,
   dccBindComponent: (tag) => `The <wcs-state> in <${tag} data-wc-definition> has bind-component. A DCC's state belongs to the definition's template and is loaded per instance: the runtime refuses this definition (a <wcs-state bind-component> cannot define a component), and <${tag}> is defined on no page. Drop bind-component, or write the part as a class`,
   dccSecondState: (tag) => `A second <wcs-state> in <${tag} data-wc-definition>. A definition has one state: each tries to define the tag, and the runtime refuses the second (<${tag}> is already defined) \u2014 and in an instance, as a second root. Put them in one`,
   dccListNotArray: (key) => `${key} is a list of the state's member names (${key}: ["name", \u2026]). The runtime refuses a definition where it is not a list, and the tag is defined on no page`,
@@ -14174,6 +14258,10 @@ var en = {
         return `$trackDependency("${p}") cannot take "**" \u2014 a dependency is registered against a concrete path (a fixed number of "*")`;
       case "listKeys":
         return `$listKeys key "${p}" cannot contain "**" \u2014 a keyed list is one concrete list path. Declare the key per depth instead (for example "nodes.*.children")`;
+      case "eqPath":
+        return `$eqPath(path, "${p}") cannot take "**" in its key path (the runtime throws on every call, and every binding that reads the getter fails, on every row). Inside a recursive getter, read the key and compare it: this.$eq(path, this["${p}"])`;
+      case "eqIndex":
+        return `$eqIndex("${p}") cannot take "**" (the runtime throws on every call) \u2014 its path is a concrete path (a fixed number of "*")`;
       default:
         return `"${p}" contains "**" but this state declares no $recursion anchor. Declare $recursion = { "<anchor>": "<repeat>" } (for example { "nodes.*": "children.*" }) \u2014 without it the runtime throws #1101 at load and the state fails to initialize`;
     }
@@ -15254,16 +15342,22 @@ function classFor(module2, tag, defaultExport, fileReader, cache2) {
   return defaultExport ? defaultClass(module2, fileReader, cache2, 0) : null;
 }
 function templatesOf(module2) {
-  const out = [];
+  const read = [];
+  const built = [];
   for (const n of nodes(module2.program)) {
-    if (n.type === "TemplateLiteral" && n.expressions.length === 0 && n.quasis.length === 1) {
-      const html = n.quasis[0].value.raw;
-      if (html.includes("bind-component")) out.push({ html, start: n.quasis[0].start });
+    if (n.type === "TemplateLiteral") {
+      if (n.expressions.length === 0 && n.quasis.length === 1) {
+        const html = n.quasis[0].value.raw;
+        if (html.includes("bind-component")) read.push({ html, start: n.quasis[0].start, end: n.quasis[0].end });
+        continue;
+      }
+      const holder = n.quasis.find((q) => q.value.raw.includes("bind-component"));
+      if (holder !== void 0) built.push({ html: holder.value.raw, start: n.start, end: n.end });
     } else if (n.type === "Literal" && typeof n.value === "string" && n.value.includes("bind-component")) {
-      out.push({ html: module2.text.slice(n.start + 1, n.end - 1), start: n.start + 1 });
+      read.push({ html: module2.text.slice(n.start + 1, n.end - 1), start: n.start + 1, end: n.end - 1 });
     }
   }
-  return out;
+  return { read, built };
 }
 function stateNameOf(html) {
   const m = /<wcs-state\b[^>]*\bbind-component\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
@@ -15288,8 +15382,12 @@ function stateObjectOf(cls, name) {
 }
 function partOf(tag, module2, cls) {
   const templates = templatesOf(module2);
-  const template = templates.length === 1 ? templates[0] : null;
-  const stateName = template === null ? "state" : stateNameOf(template.html);
+  const found = templates.read.length === 1 ? templates.read[0] : null;
+  const template = found === null ? null : { html: found.html, start: found.start };
+  const built = template === null && templates.read.length === 0 && templates.built.length > 0 ? templates.built[0] : null;
+  const unread = template !== null ? null : templates.read.length > 1 ? { reason: "several", start: templates.read[0].start, end: templates.read[0].end } : built !== null ? { reason: "expression", start: built.start, end: built.end } : null;
+  const builtName = built === null ? null : stateNameOf(built.html);
+  const stateName = template !== null ? stateNameOf(template.html) : builtName !== null && /^[A-Za-z_$][\w$]*$/.test(builtName) ? builtName : "state";
   const object = stateObjectOf(cls, stateName);
   if (object === null) return null;
   const getters = [];
@@ -15301,7 +15399,18 @@ function partOf(tag, module2, cls) {
     if (!key.includes(".") && !keys.includes(key)) keys.push(key);
     if (property.kind === "get" && !key.includes(".") && !key.startsWith("$") && !getters.includes(key)) getters.push(key);
   }
-  return { tag, path: module2.path, text: module2.text, stateName, stateStart: object.start, stateEnd: object.end, getters, keys, template };
+  return {
+    tag,
+    path: module2.path,
+    text: module2.text,
+    stateName,
+    stateStart: object.start,
+    stateEnd: object.end,
+    getters,
+    keys,
+    template,
+    templateUnread: unread
+  };
 }
 var lastRead4 = null;
 function mayMountParts(html) {
@@ -19529,6 +19638,146 @@ function attributeStart(html, attr, bindAttribute) {
   return name === null ? attr.valueStart : from + name.index;
 }
 
+// src/service/foreignContentValidator.ts
+var BREAKOUT_TAGS = /* @__PURE__ */ new Set([
+  "b",
+  "big",
+  "blockquote",
+  "body",
+  "br",
+  "center",
+  "code",
+  "dd",
+  "div",
+  "dl",
+  "dt",
+  "em",
+  "embed",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "head",
+  "hr",
+  "i",
+  "img",
+  "li",
+  "listing",
+  "menu",
+  "meta",
+  "nobr",
+  "ol",
+  "p",
+  "pre",
+  "ruby",
+  "s",
+  "small",
+  "span",
+  "strong",
+  "strike",
+  "sub",
+  "sup",
+  "table",
+  "tt",
+  "u",
+  "ul",
+  "var"
+]);
+var FONT_BREAKOUT_ATTRIBUTES = ["color", "face", "size"];
+var VOID_ELEMENTS3 = /* @__PURE__ */ new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr"
+]);
+var SVG_HTML_CONTENT = /* @__PURE__ */ new Set(["foreignobject", "desc", "title"]);
+var MATHML_HTML_CONTENT = /* @__PURE__ */ new Set(["mi", "mo", "mn", "ms", "mtext"]);
+function hasHtmlContent(name, foreign, attrs) {
+  if (foreign === "svg") return SVG_HTML_CONTENT.has(name);
+  if (MATHML_HTML_CONTENT.has(name)) return true;
+  return name === "annotation-xml" && /^(?:text\/html|application\/xhtml\+xml)$/i.test(extractAttribute(attrs, "encoding") ?? "");
+}
+function validateForeignContent(html, locale2) {
+  const lower2 = asciiLowerCase(html);
+  if (!lower2.includes("<svg") && !lower2.includes("<math")) return [];
+  const msgs = getMessages(locale2);
+  const out = [];
+  const stack = [];
+  const tag = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<(\/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const skipText = (name, match2) => {
+    const close = name === "plaintext" ? -1 : lower2.indexOf(`</${name}`, match2.index + match2[0].length);
+    if (close === -1) return false;
+    tag.lastIndex = close;
+    return true;
+  };
+  let match;
+  while ((match = tag.exec(html)) !== null) {
+    if (match[2] === void 0) continue;
+    const name = asciiLowerCase(match[2]);
+    if (match[1] === "/") {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].name !== name) continue;
+        stack.length = i;
+        break;
+      }
+      continue;
+    }
+    const attrs = match[3];
+    const top = stack[stack.length - 1];
+    if (top !== void 0 && top.foreign !== null && !top.htmlContent) {
+      const breaks = BREAKOUT_TAGS.has(name) || name === "font" && FONT_BREAKOUT_ATTRIBUTES.some((a) => parseAttributeNames(attrs).has(a));
+      if (!breaks) {
+        if ((name === "script" || name === "style") && !/\/\s*$/.test(attrs)) {
+          if (!skipText(name, match)) break;
+          continue;
+        }
+        if (!/\/\s*$/.test(attrs)) {
+          const foreign = name === "svg" && top.name === "annotation-xml" ? "svg" : top.foreign;
+          stack.push({ name, foreign, htmlContent: hasHtmlContent(name, foreign, attrs) });
+        }
+        continue;
+      }
+      let first = stack.length;
+      while (first > 0 && stack[first - 1].foreign !== null && !stack[first - 1].htmlContent) first--;
+      const closed = stack.slice(first);
+      const root = closed[0].foreign;
+      const inTemplate = closed.some((e) => e.name === "template");
+      const start = match.index + 1;
+      out.push({
+        code: WcsDiagnosticCode.HtmlInForeignContent,
+        start,
+        end: start + match[2].length,
+        message: msgs.htmlInForeignContent(name, root, inTemplate),
+        severity: "warning"
+      });
+      stack.length = first;
+    }
+    if (name === "svg" || name === "math") {
+      if (!/\/\s*$/.test(attrs)) stack.push({ name, foreign: name, htmlContent: false });
+      continue;
+    }
+    if (VOID_ELEMENTS3.has(name)) continue;
+    if (RAW_TEXT_ELEMENTS.has(name)) {
+      if (!skipText(name, match)) break;
+      continue;
+    }
+    stack.push({ name, foreign: null, htmlContent: true });
+  }
+  return out;
+}
+
 // src/service/ioAttributeValidator.ts
 var ROOT_MARGIN_TAGS = /* @__PURE__ */ new Set(["wcs-intersect", "wcs-infinite-scroll"]);
 var NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
@@ -21210,13 +21459,15 @@ function validateScanDeclarations(html, stateTagName = "wcs-state", locale2) {
 }
 
 // src/service/recursionValidator.ts
-var RECURSION_APIS = ["getAll", "setAll", "resolve", "update", "postUpdate", "dependOn", "trackDependency"];
+var RECURSION_APIS = ["getAll", "setAll", "resolve", "update", "postUpdate", "dependOn", "trackDependency", "eqPath", "eqIndex", "eq"];
+var EQ_READ_APIS = /* @__PURE__ */ new Set(["$eq", "$eqPath"]);
 var UNSUPPORTED_API_SITE = {
   $resolve: "resolve",
   $update: "update",
   $postUpdate: "postUpdate",
   $dependOn: "dependOn",
-  $trackDependency: "trackDependency"
+  $trackDependency: "trackDependency",
+  $eqIndex: "eqIndex"
 };
 var BRACKET_ASSIGNMENT = new RegExp(`${ROOT_BRACKET}${ASSIGN_TAIL}`, "g");
 var PRE_BRACKET_INCDEC2 = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
@@ -21456,6 +21707,21 @@ function validateApiCalls(script, offset2, spec, getterSuffixes, undeclared, msg
     if (parsed === null) continue;
     regex.lastIndex = parsed.end;
     if (parsed.args.length === 0) continue;
+    if (api === "$eqPath" && parsed.args.length > 1) {
+      const keyArg = parsed.args[1];
+      const keyPath = literalString(keyArg);
+      if (keyPath !== null && hasRecursionWildcard(keyPath)) {
+        const keyStart = offset2 + parsed.starts[1] + (keyArg.length - keyArg.trimStart().length);
+        push2(
+          out,
+          WcsDiagnosticCode.RecursionUnsupported,
+          keyStart,
+          offset2 + parsed.starts[1] + keyArg.trimEnd().length,
+          msgs.recursionUnsupported(keyPath, "eqPath")
+        );
+        continue;
+      }
+    }
     const pathArg = parsed.args[0];
     const path = literalString(pathArg);
     if (path === null) continue;
@@ -21499,6 +21765,7 @@ function validateApiCalls(script, offset2, spec, getterSuffixes, undeclared, msg
       push2(out, WcsDiagnosticCode.RecursionAnchor, start, end, msgs.recursionAnchorMismatch(path, spec.recursiveAnchor));
       continue;
     }
+    if (EQ_READ_APIS.has(api)) continue;
     if (api === "$getAll") {
       if (parsed.args.length > 1) {
         const indexesArg = parsed.args[1];
@@ -24022,6 +24289,21 @@ function validateClassPartTemplates(text3, bindAttribute = "data-wcs", stateTagN
   walkMountSites(text3, bindAttribute, parts, ({ site, inside, at: at2, top }) => {
     const part = site.part;
     const template = part.template;
+    const unread = part.templateUnread;
+    if (unread !== null && !said.has(`${part.path}\0${unread.start}\0${part.tag}`)) {
+      said.add(`${part.path}\0${unread.start}\0${part.tag}`);
+      let position = positions.get(part);
+      if (position === void 0) positions.set(part, position = createPositionMapper(part.text));
+      out.push({
+        code: WcsDiagnosticCode.TagDefinitionUnread,
+        start: top.valueStart,
+        end: top.valueEnd,
+        message: msgs.partTemplateUnread(part.tag, unread.reason),
+        severity: "info",
+        tag: part.tag,
+        origin: { path: part.path, start: unread.start, end: unread.end, startPosition: position(unread.start), endPosition: position(unread.end) }
+      });
+    }
     if (template === null) return;
     if (at2 !== null && !known(at2)) return;
     let list = uses.get(part);
@@ -24151,6 +24433,7 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateLiveRegions(text3, bindAttribute, stateTagName, locale2));
   out.push(...validateFormInputs(text3, bindAttribute, stateTagName, locale2, fileReader, applicationSchema));
   out.push(...validateBindingHosts(text3, bindAttribute, stateTagName, locale2));
+  out.push(...validateForeignContent(text3, locale2));
   out.push(...validateIoAttributes(text3, bindAttribute, locale2));
   out.push(...validateHtmlSinkInputs(text3, bindAttribute, locale2));
   out.push(...validateEventsBeforeBinding(text3, bindAttribute, stateTagName, locale2));

@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/storage","version":"5.0.0-rc.2"};
+var pkg = {"name":"@wcstack/storage","version":"5.0.0-rc.3"};
 
 // Single source of truth for the custom event names dispatched by StorageCore /
 // Storage. These names appear in two places that must stay in lock-step:

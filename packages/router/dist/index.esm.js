@@ -78,7 +78,7 @@ function setConfig(partialConfig) {
 }
 
 var name = "@wcstack/router";
-var version = "5.0.0-rc.2";
+var version = "5.0.0-rc.3";
 var pkg = {
 	name: name,
 	version: version};
@@ -1120,13 +1120,26 @@ function trustAuthoredHTML(html) {
     return html;
 }
 
-const cache = new Map();
+/**
+ * 読み込んだレイアウトのファイル（`src` → 中身）。文書ごとに持つ: サーバーは描画ごとに文書を作り、同じ `src` が
+ * 指すファイルは、ページの URL（ホスト）やリクエストの時刻で変わる。プロセスに 1 つだったときは、後のページが
+ * 最初に描いたページのレイアウトになった。
+ */
+const caches = new WeakMap();
+function layoutCache() {
+    let cache = caches.get(document);
+    if (cache === undefined) {
+        cache = new Map();
+        caches.set(document, cache);
+    }
+    return cache;
+}
 class Layout extends HTMLElement {
     _uuid = getUUID();
     constructor() {
         super();
     }
-    async _loadTemplateFromSource(source) {
+    async _loadTemplateFromSource(source, cache) {
         try {
             const response = await fetch(source);
             if (!response.ok) {
@@ -1161,12 +1174,13 @@ class Layout extends HTMLElement {
         // 共有 identity policy で署名してよい層（docs/csp.md §7）。利用側が独自 policy を
         // 注入していればそちらが優先される。
         if (source) {
+            const cache = layoutCache();
             if (cache.has(source)) {
                 template.innerHTML = trustAuthoredHTML(cache.get(source) || '');
             }
             else {
                 // _loadTemplateFromSource は内部で cache.set を実行する
-                template.innerHTML = trustAuthoredHTML(await this._loadTemplateFromSource(source) || '');
+                template.innerHTML = trustAuthoredHTML(await this._loadTemplateFromSource(source, cache) || '');
             }
         }
         else if (layoutId) {
@@ -1603,6 +1617,13 @@ function warnNoDefaultSlot(outlet) {
         `Put a <slot></slot> where the page goes.`, outlet);
 }
 class LayoutOutlet extends HTMLElement {
+    /**
+     * readiness プロトコルの「接続の後に始めた仕事」: `src` のレイアウトの読み込み。サーバーはこれを待ってから
+     * 直列化する（@wcstack/server の README「Custom Element Waiting」）。以前は待たず、outlet は空のまま出力された。
+     * 読み込みの失敗は待ち終わりで、outlet は空のまま。
+     */
+    static hasPendingPromise = true;
+    _pending = null;
     _layout = null;
     _initialized = false;
     _initializing = false;
@@ -1623,6 +1644,10 @@ class LayoutOutlet extends HTMLElement {
     }
     get name() {
         return this.layout.name;
+    }
+    /** 実行中のレイアウトの読み込みと配置。無ければ null */
+    get pendingPromise() {
+        return this._pending;
     }
     async _initialize() {
         this._initializing = true;
@@ -1716,7 +1741,13 @@ class LayoutOutlet extends HTMLElement {
             return;
         if (!this._initialized) {
             this._disconnectedDuringInit = false;
-            await this._initialize();
+            this._pending = this._initialize();
+            try {
+                await this._pending;
+            }
+            finally {
+                this._pending = null;
+            }
             // 初期化中（await 中）に切断された場合は副作用を残さない
             if (this._disconnectedDuringInit || !this.isConnected) {
                 return;
@@ -4706,20 +4737,18 @@ class Link extends HTMLElement {
 }
 
 /**
- * グローバルHeadスタック
- * 最後に接続されたHeadが優先される
+ * 文書ごとに持つ。サーバーは描画ごとに文書を作るので、プロセスに 1 つだと、後のページの `<base>` が最初に
+ * 描いたページのものに置き換わり、同時に描くページの `<title>` や `<meta>` が互いの `<head>` に入った。
  */
-const headStack = [];
-/**
- * 初期の<head>内容を記憶（最初のHead接続時に保存）
- *
- * 設計仕様: `initialHeadCaptured` は最初の Head 接続時に一度だけ true になる。
- * SPA ライフタイム中の初期 head 状態は、最初の Head が接続された瞬間がベースラインで、
- * それ以降に追加された <head> 要素は「初期値」ではなく「現在の値」として扱う。
- * テストや SPA リセットで初期値を再キャプチャしたい場合は `_resetHeadStack()` を呼ぶ。
- */
-const initialHeadValues = new Map();
-let initialHeadCaptured = false;
+const headStates = new WeakMap();
+function headState() {
+    let state = headStates.get(document);
+    if (state === undefined) {
+        state = { stack: [], initial: new Map(), captured: false };
+        headStates.set(document, state);
+    }
+    return state;
+}
 /**
  * 要素ごとの `_getKey` 結果のキャッシュ。
  * 初期化時/キャプチャ時に算出し、以降の `_reapplyHead` ループで再計算しないようにする。
@@ -4761,20 +4790,22 @@ class Head extends HTMLElement {
     connectedCallback() {
         this._initialize();
         // 初回のみ初期状態を保存
-        if (!initialHeadCaptured) {
+        const state = headState();
+        if (!state.captured) {
             this._captureInitialHead();
-            initialHeadCaptured = true;
+            state.captured = true;
         }
         // スタックに追加
-        headStack.push(this);
+        state.stack.push(this);
         // headを再適用
         this._reapplyHead();
     }
     disconnectedCallback() {
         // スタックから削除
-        const index = headStack.indexOf(this);
+        const { stack } = headState();
+        const index = stack.indexOf(this);
         if (index !== -1) {
-            headStack.splice(index, 1);
+            stack.splice(index, 1);
         }
         // headを再適用（スタックが空なら初期状態に戻す）
         this._reapplyHead();
@@ -4869,7 +4900,7 @@ class Head extends HTMLElement {
      *
      * 設計仕様: 同一 key の要素が複数 `document.head` 内に存在する場合は **first-wins**
      * （DOM 順で最初の要素のみ採用）。これは `_captureInitialHead` および
-     * `initialHeadValues` の挙動とも整合する。
+     * `HeadState.initial` の挙動とも整合する。
      * 重複は基本的にユーザーの記述ミスだが、_getKey の粒度（href/name 等の主要属性のみ）に
      * よる「論理的重複」もあり得るため、サイレントに first-wins とする。
      * 厳密な重複検出が必要な場合は呼び出し側で行う。
@@ -4889,11 +4920,11 @@ class Head extends HTMLElement {
      * document.head内の全ての要素をスキャンして保存する
      */
     _captureInitialHead() {
-        const head = document.head;
-        for (const child of Array.from(head.children)) {
+        const { initial } = headState();
+        for (const child of Array.from(document.head.children)) {
             const key = this._getKey(child);
-            if (!initialHeadValues.has(key)) {
-                initialHeadValues.set(key, child.cloneNode(true));
+            if (!initial.has(key)) {
+                initial.set(key, child.cloneNode(true));
             }
         }
     }
@@ -4902,15 +4933,16 @@ class Head extends HTMLElement {
      * 後のHeadが優先される（上書き）
      */
     _reapplyHead() {
+        const { stack, initial } = headState();
         // 全スタックのHeadが扱うキーを収集
         const allKeys = new Set();
-        for (const head of headStack) {
+        for (const head of stack) {
             for (const child of head._childElementArray) {
                 allKeys.add(this._getKey(child));
             }
         }
         // 初期値にあるキーも追加
-        for (const key of initialHeadValues.keys()) {
+        for (const key of initial.keys()) {
             allKeys.add(key);
         }
         // 現在のheadにある要素のキーも追加（管理下から外れたものを削除するため）
@@ -4923,8 +4955,8 @@ class Head extends HTMLElement {
         for (const key of allKeys) {
             // スタックを逆順に見て、最初に見つかった値を使用
             let targetElement = null;
-            for (let i = headStack.length - 1; i >= 0; i--) {
-                const head = headStack[i];
+            for (let i = stack.length - 1; i >= 0; i--) {
+                const head = stack[i];
                 for (const child of head._childElementArray) {
                     if (this._getKey(child) === key) {
                         targetElement = this._cloneOf(child);
@@ -4935,10 +4967,8 @@ class Head extends HTMLElement {
                     break;
             }
             // スタックに該当がなければ初期値を使用
-            if (!targetElement && initialHeadValues.has(key)) {
-                const initial = initialHeadValues.get(key);
-                // initialHeadValuesにはnullを保存しないため、has(key)がtrueならinitialは必ず存在しElementである
-                targetElement = initial.cloneNode(true);
+            if (!targetElement) {
+                targetElement = initial.get(key)?.cloneNode(true) ?? null;
             }
             // headを更新
             const current = headElementMap.get(key) ?? null;

@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/media-query","version":"5.0.0-rc.2"};
+var pkg = {"name":"@wcstack/media-query","version":"5.0.0-rc.3"};
 
 const UNSUPPORTED_SNAPSHOT = Object.freeze({
     matched: false,

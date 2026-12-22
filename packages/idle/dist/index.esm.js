@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/idle","version":"5.0.0-rc.2"};
+var pkg = {"name":"@wcstack/idle","version":"5.0.0-rc.3"};
 
 /**
  * idleCapabilities.ts

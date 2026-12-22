@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { rmSync, copyFileSync } from 'node:fs';
@@ -724,6 +725,95 @@ class Mutex {
     }
 }
 const renderMutex = new Mutex();
+const renderScope = new AsyncLocalStorage();
+let switching = false;
+/** アクセサが描画の外のコードに返す、プロセスの値（描画の外で代入されたものを含む） */
+const outside = {};
+/** スコープにまだ値が無い */
+const UNSET = Symbol('unset');
+/**
+ * `globalThis` の、描画が置く名前を、いまの描画の値を返すアクセサにする（プロセスで一度）。描画の外では、
+ * プロセスのもとの値（その後に代入されたものを含む）を返す。アクセサは描画の外で作る — 描画の中で作った関数を
+ * グローバルに置くと、その関数が描画のスコープを閉じ込め、描画のウィンドウを持ち続ける。
+ */
+function installSwitching() {
+    if (switching)
+        return;
+    switching = true;
+    const g = globalThis;
+    const switchName = (key, inside) => {
+        const original = Object.getOwnPropertyDescriptor(g, key);
+        outside[key] = original ? ('value' in original ? original.value : original.get?.call(g)) : undefined;
+        Object.defineProperty(g, key, {
+            configurable: true,
+            enumerable: original?.enumerable ?? true,
+            get() {
+                const scope = renderScope.getStore();
+                const value = scope ? inside(scope) : UNSET;
+                return value === UNSET ? outside[key] : value;
+            },
+            set(value) {
+                if (!renderScope.getStore())
+                    outside[key] = value;
+            },
+        });
+    };
+    for (const key of GLOBALS_KEYS) {
+        switchName(key, (scope) => (scope.window ? scope.window[key] : UNSET));
+    }
+    switchName('URL', (scope) => scope.URL ?? UNSET);
+    switchName('Blob', (scope) => scope.Blob ?? UNSET);
+    switchName('fetch', (scope) => scope.fetch ?? UNSET);
+    switchName(SSR_MODULE_RESOLVER_KEY, (scope) => scope.resolver ?? UNSET);
+    switchName(SSR_STATE_LOADER_KEY, (scope) => scope.loadState ?? UNSET);
+}
+/**
+ * 最初の `concurrent` の描画がアクセサを置く。mutex を取ってから — `concurrent` の無い描画がグローバルを
+ * 差し替えている最中に置くと、その描画の値をプロセスの値として覚え、その描画の後始末（状態の口は
+ * defineProperty と delete で戻す）がアクセサを消す。
+ */
+async function installSwitchingBetweenRenders() {
+    const releaseMutex = await renderMutex.acquire();
+    try {
+        installSwitching();
+    }
+    finally {
+        releaseMutex();
+    }
+}
+/**
+ * 同時に進む描画の値をスコープに置く（installRenderGlobals と installModuleResolver の代わりで、グローバルには
+ * 触れない）。返す関数はスコープを空にし、Bun で書いた状態のファイルの写しを消す。
+ */
+function enterRenderScope(scope, window, refuseInlineModules, resolve) {
+    const loaders = moduleLoaders(resolve);
+    const inline = inlineModuleUrls(refuseInlineModules, outside.Blob, outside.URL);
+    scope.window = window;
+    scope.Blob = inline.Blob;
+    scope.URL = scopedURL(inline, undefined);
+    scope.inline = inline;
+    scope.resolver = loaders.resolver;
+    scope.loadState = loaders.loadState;
+    return () => {
+        scope.window = scope.URL = scope.Blob = scope.fetch = scope.inline = scope.resolver = scope.loadState = undefined;
+        loaders.removeCopies();
+    };
+}
+/** 同時に進む描画の `URL`（installInlineModuleUrls と installBaseUrl の両方を、プロセスの `URL` に触れずに） */
+function scopedURL(inline, base) {
+    const Scoped = urlAgainst(outside.URL, base);
+    Scoped.createObjectURL = inline.createObjectURL;
+    Scoped.revokeObjectURL = inline.revokeObjectURL;
+    return Scoped;
+}
+/** 同時に進む描画の installBaseUrl */
+function scopeBaseUrl(scope, base) {
+    scope.URL = scopedURL(scope.inline, base);
+    const origFetch = outside.fetch;
+    if (typeof origFetch === 'function') {
+        scope.fetch = fetchAgainst(origFetch, outside.URL, base);
+    }
+}
 const GLOBALS_KEYS = [
     'document', 'customElements', 'HTMLElement',
     'DocumentFragment', 'Node', 'NodeFilter', 'Comment', 'Text',
@@ -823,6 +913,23 @@ function installInlineModuleUrls(refuse) {
     const NativeBlob = globalThis.Blob;
     const origCreateObjectURL = URL.createObjectURL;
     const origRevokeObjectURL = URL.revokeObjectURL;
+    const urls = inlineModuleUrls(refuse, NativeBlob, URL);
+    globalThis.Blob = urls.Blob;
+    URL.createObjectURL = urls.createObjectURL;
+    URL.revokeObjectURL = urls.revokeObjectURL;
+    return () => {
+        globalThis.Blob = NativeBlob;
+        URL.createObjectURL = origCreateObjectURL;
+        URL.revokeObjectURL = origRevokeObjectURL;
+    };
+}
+/**
+ * installInlineModuleUrls が置くもの。`NativeBlob` と `OrigURL` はプロセスのもの。同時に進む描画（concurrent）は、
+ * グローバルに置かずに描画のスコープに持つ。
+ */
+function inlineModuleUrls(refuse, NativeBlob, OrigURL) {
+    const origCreateObjectURL = OrigURL.createObjectURL;
+    const origRevokeObjectURL = OrigURL.revokeObjectURL;
     class RememberingBlob extends NativeBlob {
         constructor(parts, options) {
             super(parts, options);
@@ -833,24 +940,21 @@ function installInlineModuleUrls(refuse) {
             return value instanceof NativeBlob;
         }
     }
-    globalThis.Blob = RememberingBlob;
-    URL.createObjectURL = (obj) => {
-        const parts = blobParts.get(obj);
-        if (parts && /^(?:application|text)\/javascript\b/.test(obj.type) && parts.every((p) => typeof p === 'string')) {
-            if (refuse)
-                throw new Error(INLINE_STATE_UNSUPPORTED);
-            return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
-        }
-        return origCreateObjectURL.call(URL, obj);
-    };
-    URL.revokeObjectURL = (url) => {
-        if (!url.startsWith('data:'))
-            origRevokeObjectURL.call(URL, url);
-    };
-    return () => {
-        globalThis.Blob = NativeBlob;
-        URL.createObjectURL = origCreateObjectURL;
-        URL.revokeObjectURL = origRevokeObjectURL;
+    return {
+        Blob: RememberingBlob,
+        createObjectURL: (obj) => {
+            const parts = blobParts.get(obj);
+            if (parts && /^(?:application|text)\/javascript\b/.test(obj.type) && parts.every((p) => typeof p === 'string')) {
+                if (refuse)
+                    throw new Error(INLINE_STATE_UNSUPPORTED);
+                return 'data:text/javascript;base64,' + Buffer.from(`${parts.join('')}\n//${++inlineLoads}`, 'utf8').toString('base64');
+            }
+            return origCreateObjectURL.call(OrigURL, obj);
+        },
+        revokeObjectURL: (url) => {
+            if (!url.startsWith('data:'))
+                origRevokeObjectURL.call(OrigURL, url);
+        },
     };
 }
 /**
@@ -861,10 +965,24 @@ function installInlineModuleUrls(refuse) {
  */
 function installBaseUrl(baseUrl) {
     const OrigURL = globalThis.URL;
-    const base = baseUrl;
-    globalThis.URL = class extends OrigURL {
+    globalThis.URL = urlAgainst(OrigURL, baseUrl);
+    // 静的メソッドを引き継ぐ
+    globalThis.URL.createObjectURL = OrigURL.createObjectURL;
+    globalThis.URL.revokeObjectURL = OrigURL.revokeObjectURL;
+    const origFetch = globalThis.fetch;
+    if (typeof origFetch === 'function') {
+        globalThis.fetch = fetchAgainst(origFetch, OrigURL, baseUrl);
+    }
+    return () => {
+        globalThis.URL = OrigURL;
+        globalThis.fetch = origFetch;
+    };
+}
+/** `"/"` で始まる文字列を `base` で解決する `URL`（`base` が無ければ `OrigURL` と同じに解決する） */
+function urlAgainst(OrigURL, base) {
+    return class extends OrigURL {
         constructor(input, inputBase) {
-            if (typeof input === 'string' && input.startsWith('/') && inputBase === undefined) {
+            if (base !== undefined && typeof input === 'string' && input.startsWith('/') && inputBase === undefined) {
                 super(input, base);
             }
             else {
@@ -872,17 +990,10 @@ function installBaseUrl(baseUrl) {
             }
         }
     };
-    // 静的メソッドを引き継ぐ
-    globalThis.URL.createObjectURL = OrigURL.createObjectURL;
-    globalThis.URL.revokeObjectURL = OrigURL.revokeObjectURL;
-    const origFetch = globalThis.fetch;
-    if (typeof origFetch === 'function') {
-        globalThis.fetch = ((input, init) => origFetch(typeof input === 'string' && input.startsWith('/') ? new OrigURL(input, base).href : input, init));
-    }
-    return () => {
-        globalThis.URL = OrigURL;
-        globalThis.fetch = origFetch;
-    };
+}
+/** `"/"` で始まる文字列の URL を `base` で解決してから `origFetch` に渡す fetch（`URL` と `Request` はそのまま） */
+function fetchAgainst(origFetch, OrigURL, base) {
+    return ((input, init) => origFetch(typeof input === 'string' && input.startsWith('/') ? new OrigURL(input, base).href : input, init));
 }
 /** 既定のレンダリング上限（ms）。`RenderOptions.timeoutMs` で変えられる。 */
 const DEFAULT_RENDER_TIMEOUT_MS = 30_000;
@@ -1105,7 +1216,12 @@ async function settlePendingWork(root, maxIterations = 10) {
  */
 async function renderToString(html, options) {
     const timeoutMs = normalizeRenderTimeout(options?.timeoutMs);
-    // globalThis を差し替えるため、同時に1つしか実行できない
+    if (options?.concurrent) {
+        if (!switching)
+            await installSwitchingBetweenRenders();
+        return renderScope.run({}, () => renderInWindow(html, options, timeoutMs));
+    }
+    // globalThis を差し替えるため、同時に1つしか実行できない（同時に進む描画が一度でもあった後は、アクセサを通る）
     const releaseMutex = await renderMutex.acquire();
     // **acquire() と releaseMutex() の間に、try の外で throw しうる文を 1 つも置かないこと。**
     // ここは 2 文（呼び出しと try）だけで、レンダリングの本体も後始末も内側に閉じている。
@@ -1114,7 +1230,9 @@ async function renderToString(html, options) {
     // 抜けて、**以後そのプロセスの全レンダリングが永久 pending** になっていた（実測・サイクル 5 指摘 2）。
     // 番人は __tests__/render.test.ts の「mutex を try の外で漏らさない」。
     try {
-        return await renderInWindow(html, options, timeoutMs);
+        return await (switching
+            ? renderScope.run({}, () => renderInWindow(html, options, timeoutMs))
+            : renderInWindow(html, options, timeoutMs));
     }
     finally {
         releaseMutex();
@@ -1136,8 +1254,15 @@ async function renderInWindow(html, options, timeoutMs) {
         // data: URL を import できないランタイム（workerd）では、inline の状態を理由を言って失敗させる（プロセスで 1 回確かめる）
         const refuseInlineModules = !(await importsDataUrls());
         window = options?.url ? new RenderWindow({ url: options.url }) : new RenderWindow();
-        restoreGlobals = installRenderGlobals(window, refuseInlineModules);
-        restoreResolver = installModuleResolver(options?.resolveModule);
+        // アクセサがあれば（同時に進む描画が一度でもあった後）、グローバルを差し替えずに描画のスコープに置く
+        const scope = renderScope.getStore();
+        if (scope) {
+            restoreGlobals = enterRenderScope(scope, window, refuseInlineModules, options?.resolveModule);
+        }
+        else {
+            restoreGlobals = installRenderGlobals(window, refuseInlineModules);
+            restoreResolver = installModuleResolver(options?.resolveModule);
+        }
         const document = window.document;
         documentOrNull = document;
         // url 指定時は <base href> を注入する（既定 "/"）。ブラウザで <base> を置く
@@ -1151,9 +1276,15 @@ async function renderInWindow(html, options, timeoutMs) {
         // 相対 URL を baseUrl で解決する URL コンストラクタパッチをインストール。
         // baseUrl 省略時は url の origin を既定にする。
         const effectiveBaseUrl = options?.baseUrl ?? (options?.url ? new URL(options.url).origin : undefined);
-        restoreBaseUrl = effectiveBaseUrl
-            ? installBaseUrl(effectiveBaseUrl)
-            : null;
+        if (scope) {
+            if (effectiveBaseUrl)
+                scopeBaseUrl(scope, effectiveBaseUrl);
+        }
+        else {
+            restoreBaseUrl = effectiveBaseUrl
+                ? installBaseUrl(effectiveBaseUrl)
+                : null;
+        }
         // bootstrap の解決。非同期ローダー（BootstrapFunction 参照）を許容するため
         // await する。try 内で行うのは、throw 時にもグローバル復元を保証するため。
         const bootstraps = options?.bootstraps ?? await loadDefaultBootstraps();
@@ -1312,6 +1443,21 @@ function installModuleResolver(resolve) {
     const g = globalThis;
     const keys = [SSR_MODULE_RESOLVER_KEY, SSR_STATE_LOADER_KEY];
     const previous = keys.map((key) => Object.getOwnPropertyDescriptor(g, key));
+    const loaders = moduleLoaders(resolve);
+    g[SSR_MODULE_RESOLVER_KEY] = loaders.resolver;
+    g[SSR_STATE_LOADER_KEY] = loaders.loadState;
+    return () => {
+        keys.forEach((key, i) => {
+            if (previous[i])
+                Object.defineProperty(g, key, previous[i]);
+            else
+                delete g[key];
+        });
+        loaders.removeCopies();
+    };
+}
+/** 状態のモジュールを読む 2 つの口（installModuleResolver が置き、同時に進む描画はスコープに持つ）と、Bun で書いた写しを消す関数 */
+function moduleLoaders(resolve) {
     const render = ++renders;
     const onePerPath = typeof globalThis.Bun !== 'undefined';
     const written = [];
@@ -1361,7 +1507,7 @@ function installModuleResolver(resolve) {
         const { default: state } = await import(/* @vite-ignore */ url.href);
         return ownState(state ?? {});
     };
-    g[SSR_MODULE_RESOLVER_KEY] = (url) => {
+    const resolver = (url) => {
         const u = new URL(url);
         return u.protocol === 'file:' || u.protocol === 'data:' ? null : ownUrl(locate(u)).href;
     };
@@ -1378,14 +1524,7 @@ function installModuleResolver(resolve) {
         const u = new URL(url);
         return loadFile(u.protocol === 'file:' ? u : locate(u));
     };
-    g[SSR_STATE_LOADER_KEY] = loadState;
-    return () => {
-        keys.forEach((key, i) => {
-            if (previous[i])
-                Object.defineProperty(g, key, previous[i]);
-            else
-                delete g[key];
-        });
+    const removeCopies = () => {
         for (const copy of written) {
             try {
                 rmSync(copy, { force: true });
@@ -1395,6 +1534,7 @@ function installModuleResolver(resolve) {
             }
         }
     };
+    return { resolver, loadState, removeCopies };
 }
 /**
  * 描画のウィンドウを閉じる（`happyDOM.close()`）。ウィンドウのタイマーや fetch など happy-dom 自身の非同期の
@@ -1444,7 +1584,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "5.0.0-rc.2";
+var version = "5.0.0-rc.3";
 var pkg = {
 	version: version};
 
