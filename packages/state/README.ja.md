@@ -3179,6 +3179,23 @@ export default {
 - `$connectedCallback` は要素が接続される**たびに**呼ばれます（一度削除された後の再接続も含みます）。再確立が必要なセットアップ処理に適しています。これは要素の接続で、ページのものではありません: ページがスリープから復帰したとき、凍結から再開したとき、back/forward cache から戻ったとき、可視になったときには走りません — [開いたままのページ](../../docs/long-lived-pages.ja.md) を見てください。
 - `$disconnectedCallback` は同期的に呼び出されます。タイマーのクリア、イベントリスナーの削除、リソースの解放といったクリーンアップ処理に使用してください。
 - `$renderedCallback(paths, indexesListByPath)` は、その drain で live binding が適用された path の一覧を受け取ります。binding のない state 書き込みでは呼ばれず、`paths` にも現れません。ワイルドカードをもつパスが更新された場合は、`indexesListByPath` から対象のインデックス情報も取得可能です。マウントされたコンポーネントのバインディングは、したがってその私有キーも、ホストの `paths` には決して現れません。`async` を使用できますが、戻り値は await されません。throw または reject した場合は `console.error` で報告されます。
+
+  束縛が 1 つも適用されない更新では呼ばれず、パスが今持っているプリミティブと同じ値の書き込みは、何も適用しません（同値ガードが落とす）。「次の描画の後に」と取っておいた処理はそのまま残り、後の関係のない更新で走ります。値が変わるときだけ取っておいてください:
+
+  ```js
+  let after = null;
+  export default {
+    zoom: "week",
+    changeZoom(event) {
+      const zoom = event.target.dataset.zoom;
+      if (zoom === this.zoom) return;      // 何も描かれないので、後に走らせるものも無い
+      this.zoom = zoom;
+      after = () => { /* スクロール位置を戻す */ };
+    },
+    $renderedCallback() { const run = after; after = null; run?.(); },
+  };
+  ```
+
 - `$errorCallback(error, info)` はバインディングの**ページ内エラー境界**です。バインディングの適用が throw したとき（パス getter やフィルタが throw した、構造ディレクティブが失敗した）、その失敗は隔離され（同じバッチの残りは適用され、値も DOM も巻き戻されません）、報告されます（[本番でのエラーの報告](#本番でのエラーの報告)）。フックを宣言すると、失敗はそこにも届きます —— 4.x までは報告の代わりに: `error` は throw された値、`info` はバインディングを識別する `{ path, bindingType, node }`（`path` は `data-wcs` に書いた形のまま。ワイルドカードもそのまま。`for:` で描画していないリスト —— `$getAll` か `$watch` だけが保持しているリスト —— では `node` は `null`）。`for:` / `if:` の行の中で取り付け時に拒否されたバインディング（未宣言の token、要素が宣言していないメンバ）も、そのバインディングの失敗としてここに報告され、行はそのまま構築されます。`this` は書き込み可能な state proxy なので、メッセージを state に書いて普通に描画するのが基本形です:
 
   ```js
