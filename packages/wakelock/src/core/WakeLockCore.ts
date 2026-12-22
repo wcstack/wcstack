@@ -245,7 +245,10 @@ export class WakeLockCore extends EventTarget {
   // --- Internal ---
 
   private async _acquire(): Promise<void> {
-    if (this._held) return; // idempotent: already holding a sentinel
+    // idempotent: already holding a sentinel. The sentinel and not `_held`: between the two, the
+    // events of the cleared error are fired, and a request() from one of them took a second lock,
+    // which no release() let go (#952)
+    if (this._sentinel) return;
     if (this._acquiring) return; // an acquire is already in flight — don't double-request
     const wakeLock = this._wakeLock();
     if (!wakeLock) return; // unsupported — stay active, never acquire (silent no-op)
@@ -293,7 +296,8 @@ export class WakeLockCore extends EventTarget {
       this._sentinel = sentinel;
       sentinel.addEventListener("release", this._onRelease);
       this._setError(null);
-      this._setHeld(true);
+      // (a listener of the cleared error may have released it: nothing is held then, #952)
+      if (this._sentinel === sentinel) this._setHeld(true);
     } else if (failed !== null) {
       // A live (non-superseded) failure: surface it. Never retried — the intent is
       // honored but the environment denied it, so looping would spin.

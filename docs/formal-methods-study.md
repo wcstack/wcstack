@@ -191,3 +191,27 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 **The 4.34 announcements added a law** (v4-direction (ja) §5.31): *AnnouncedInEveryOrder* — a page that does something 5.0 changes is told (`[wcs/v5-migration]`) in every order. On the page of stored values it found a gap in the first version at once: in the 2 orders of 5 where `<wcs-storage>`'s package arrives after the state has bound the page, nothing was said. The state's bindings wait for an element's definition, so the add-on now waits for it too and looks then.
 
 **In 5.0** the suite is run with every change of a default. The `trigger` page's counterexample should go with "inputs before commands" (v5-direction §3.4 A), and the default row of `storage` (state wins and overwrites the stored value) changes its expectation with §3.1 item 2. A counterexample that appears goes to the author before an expectation is rewritten.
+
+## 10. The Cores of fetch, websocket and wakelock (2026-12-23)
+
+§5-2 named the lane and the I/O nodes' Cores. The lane was done (§8); #953 proposed the Cores, with a prototype for these three, and #952 reported what it found. The fix and the suites went in together: `fetchCore.exhaustive.test.ts`, `webSocketCore.exhaustive.test.ts` and `wakeLockCore.exhaustive.test.ts`.
+
+Two things differ from the suites above, both from #953:
+
+- **The search stops at states, not at a length.** The Core's internal state and the fake platform's make a key, and a state seen before is not dug into. When no new state is left, the result does not depend on the length of the sequence.
+- **A command inside an event is an operation.** Each step may carry "in the first event X, call Y". Every violation below appeared only with it: the laws hold without re-entrancy even in the code before the fix.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `FetchCore` | 2 requests in CI (3: 925 states, 5 s; 4: 5,915, 47 s) | 141 | *LatestWins*: `fetch → missing(1){error-info-changed: fetch}` |
+| `WebSocketCore` | 3 sockets not closed yet, 1 reconnect, `stale-after` on (4: 588 states, 4 s) | 280 | a `TypeError` out of a connect whose `readyState` event closes; the suite stops at it |
+| `WakeLockCore` | none | 31 | *OneLock*: `request → deny{error-info-changed: request} → grant{error-info-changed: request}` |
+
+The laws, from the execution model and the guidelines: *BindingsAgree* (what the events told is what the element holds), *PairAgrees* (`error` and `errorInfo`), *LatestWins* and *LoadingWhileRunning* (fetch), *OneConnection* / *OneLock*, *QuietAgrees* (when nothing is awaited, the outputs are the platform's facts), *StopStays* / *StopReleases*, *LastConnectOpens* / *LastRequestHolds*, *NeverThrows*.
+
+What the suites found beyond #952:
+
+- **A binding and its element disagreed.** `send()` refused, `connect()` inside its `errorInfo` event: the element's `error` was `null` and a bound `error` kept the refusal. `_setError` wrote the value first and fired `errorInfo`, then fired `error` with a failure already cleared. The rule is in [async-io-node-guidelines.md](./async-io-node-guidelines.md) §3.3.
+- **The first version of the fix was wrong**: `_onOpen` compared `_socketGen` with `_gen` after its event, and a `connect()` from the listener moves both. The suite gave `connect → open{loading-changed: connect}`.
+
+**Left.** The same pair of events, written the same way, is in 19 more Cores, and upload, credential, contacts, share and eyedropper fire the two in one step as fetch did. #953 lists the Cores in the order to take them. The explorer is about 60 lines, copied in the three files; it moves to `test-support/` when the next package joins ([io-node-pattern-testing-plan.md](./io-node-pattern-testing-plan.md) §9).
