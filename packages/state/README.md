@@ -3192,6 +3192,23 @@ All hooks except `$disconnectedCallback` support `async` — you can use `async/
 - `$connectedCallback` is called **every time** the element is connected (including re-insertion after removal), making it suitable for setup that should be re-established. It is the element's connection, not the page's: it does not run when the page wakes from sleep, resumes from a freeze, comes back from the back/forward cache or becomes visible — see [Pages that stay open](../../docs/long-lived-pages.md)
 - `$disconnectedCallback` is called synchronously — use it for cleanup such as clearing timers, removing event listeners, or releasing resources
 - `$renderedCallback(paths, indexesListByPath)` receives the paths whose live bindings were applied in that drain. Unbound state writes do not invoke it or appear in `paths`. For wildcard updates, `indexesListByPath` contains the updated index sets. A mounted component's bindings, and so its private keys, never appear in the host's `paths`. Can be `async`, but the return value is not awaited; one that throws or rejects is reported with `console.error`
+
+  An update that applies no binding does not call it, and writing the primitive a path already holds applies none (the same-value guard drops it). An action kept for "the next render" is then left behind, and runs at a later, unrelated update. Keep it only when the value changes:
+
+  ```js
+  let after = null;
+  export default {
+    zoom: "week",
+    changeZoom(event) {
+      const zoom = event.target.dataset.zoom;
+      if (zoom === this.zoom) return;      // nothing will be drawn, so nothing to run after it
+      this.zoom = zoom;
+      after = () => { /* put the scroll position back */ };
+    },
+    $renderedCallback() { const run = after; after = null; run?.(); },
+  };
+  ```
+
 - `$errorCallback(error, info)` is the in-page **error boundary** for bindings. When applying a binding throws — a path getter or filter threw, a structural directive failed — the failure is isolated (the rest of the batch still applies, and neither the value nor the DOM is rolled back) and reported ([Reporting errors in production](#reporting-errors-in-production)). Declare the hook and the failure comes to you as well — up to 4.x instead of the report: `error` is what was thrown, `info` is `{ path, bindingType, node }` identifying the binding (`path` as written in `data-wcs`, wildcards intact; `node` is `null` for a list that no `for:` renders — one only `$getAll` or `$watch` keeps). A binding refused as it is attached inside a `for:` / `if:` row (an undeclared token, a member the element does not declare) is reported here too, as that binding's failure, and the row is still built. `this` is the writable state proxy, so the usual shape is to write the message into state and render it like anything else:
 
   ```js
