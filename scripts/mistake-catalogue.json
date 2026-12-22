@@ -657,9 +657,16 @@
       "lint": [],
       "runtime": "silent", "harm": "data-loss",
       "mistake": { "en": "Changes the shape of an object kept in `<wcs-storage>` between two versions of the app, with the same key.", "ja": "`<wcs-storage>` に残すオブジェクトの形を、同じキーのまま、アプリの 2 つの版の間で変える。" },
-      "effect": { "en": "The new version reads what the old one saved, and a tab still open on the old version receives the new shape through the `storage` event — it shows wrong values and its later saves are lost, without a word. With an accessor pair on both sides (the storage README's form), each tab saves its own shape over the other's and the two never stop: about 4,500 saves a second in Chromium.", "ja": "新しい版は古い版が保存したものを読み、古い版を開いたままのタブは `storage` イベントで新しい形を受け取る — 違う値を見せ、その後の保存は失われる。何も言わない。両方がアクセサペア（storage の README の形）なら、互いに自分の形で上書きし合って止まらない（Chromium で毎秒約 4,500 回の保存）。" },
+      "effect": { "en": "The new version reads what the old one saved, and a tab still open on the old version receives the new shape through the `storage` event — it shows wrong values and its later saves are lost, without a word. With an accessor pair on both sides (the storage README's form), each tab saves its own shape over the other's: up to 4.35 the two never stopped, about 4,500 saves a second in Chromium; since then the element stops after 100 in a row (the entry on two tabs that answer each other).", "ja": "新しい版は古い版が保存したものを読み、古い版を開いたままのタブは `storage` イベントで新しい形を受け取る — 違う値を見せ、その後の保存は失われる。何も言わない。両方がアクセサペア（storage の README の形）なら、互いに自分の形で上書きし合う。4.35 までは止まらなかった（Chromium で毎秒約 4,500 回の保存）。その後は、要素が続けて 100 回で止める（互いに応え合う 2 つのタブの項目）。" },
       "disposition": "docs-only",
-      "note": { "en": "The storage README: change the key with the shape, and read the old key once for the seed. Migrating in the setter under the same key does not end while an old tab is open.", "ja": "storage の README: 形を変えるときにキーを変え、古いキーは種として 1 回だけ読む。同じキーのまま setter で移すと、古いタブが開いている間は終わらない。" }
+      "note": { "en": "The storage README: change the key with the shape, and read the old key once for the seed. Migrating in the setter under the same key loses what the user types while an old tab is open.", "ja": "storage の README: 形を変えるときにキーを変え、古いキーは種として 1 回だけ読む。同じキーのまま setter で移すと、古いタブが開いている間は、打った文字が失われる。" }
+    },
+    {
+      "id": "storage-tabs-answer",
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Saves, through an accessor pair on `<wcs-storage>`'s `value`, a text that is not the one another tab just saved: a random id or a time stamp in the getter, a setter that merges with the keys in another order, two shapes under one key.", "ja": "`<wcs-storage>` の `value` に束ねたアクセサペアから、別のタブがいま保存したのと違う文字列を保存する: getter に乱数の id や時刻を入れる、setter で合わせてキーの順が変わる、1 つのキーに 2 つの形。" },
+      "effect": { "en": "Each tab takes in what the other saved and saves its own, thousands of times a second in Chromium. The element stops saving its answers after 100 in a row: each goes to `error` (`save-loop`), and it warns `[wcs/storage-save-loop]` once per key. Up to 4.35 it went on until a tab was closed.", "ja": "どちらのタブも、相手の保存を受け取って自分のものを保存する（Chromium で毎秒数千回）。要素は、応えが 100 回続いたら保存をやめる: 応えは `error` に入り（`save-loop`）、キーごとに 1 回 `[wcs/storage-save-loop]` で警告する。4.35 までは、タブを閉じるまで続いた。" },
+      "evidence": [{ "file": "packages/storage/src/core/StorageCore.ts", "text": "[wcs/storage-save-loop]" }]
     },
     {
       "id": "basename-without-base",
