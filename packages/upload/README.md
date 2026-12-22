@@ -225,6 +225,7 @@ The promise **resolves** in every terminal case and never rejects:
 - success → resolves to the parsed response body (`value`)
 - no files / no `url` → resolves to `null` (no-op; no request is started and no error is dispatched)
 - validation failure → resolves to `null` (and dispatches `wcs-upload:error`)
+- a `method`, `url` or header the browser refuses → resolves to `null` (`error`, and `errorInfo` with the code `invalid-argument`). Since 4.36 (not released yet); before, the call rejected and `loading` stayed `true`
 - HTTP error (status >= 400) → resolves to `null` (the error object is exposed on `error` / `wcs-upload:error`)
 - network error → resolves to `null` (the error is exposed on `error` / `wcs-upload:error`)
 - abort → resolves to `null`

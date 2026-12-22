@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { dirtyDists, putBackDists } from "./verify.mjs";
+import { dirtyDists, putBackDists, select } from "./verify.mjs";
 
 const SCRIPT = join(import.meta.dirname, "verify.mjs");
 
@@ -172,4 +172,12 @@ describe("the heavy tier", () => {
     assert.match(out, /\[verify\] heavy tier for: c\n/);
     assert.equal(r.read("packages/c/dist/index.js"), "c, built\n");
   }));
+});
+
+describe("the packages a change selects", () => {
+  it("a file of test-support/ selects the packages whose tests import it", () => {
+    const users = select(["test-support/io-patterns/explore.ts"]);
+    for (const pkg of ["fetch", "share", "upload", "wakelock"]) assert.ok(users.includes(pkg), pkg);
+    for (const pkg of ["state", "timer", "wcstack"]) assert.ok(!users.includes(pkg), pkg);
+  });
 });
