@@ -214,4 +214,24 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 - **束縛した側と要素の値が食い違っていた。** 断られた `send()` の `errorInfo` のイベントの中で `connect()` すると、要素の `error` は `null` なのに、束ねた `error` には断られた失敗が残った。`_setError` は値を先に入れて `errorInfo` を発火し、その後、もう消えた失敗を運ぶ `error` を発火していた。規則は [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) §3.3 に書いた。
 - **修正の最初の版が誤っていた**: `_onOpen` は発火の後に `_socketGen` と `_gen` を比べていたが、受けた側の `connect()` は両方を進める。スイートは `connect → open{loading-changed: connect}` を出した。
 
-**残り。** 同じ書き方の 2 つの発火は、ほかの 19 の Core にもある。upload・credential・contacts・share・eyedropper は、fetch と同じく 2 つを 1 つの手で発火している。順番は #953 の表にある。探索の部分は約 60 行で、3 つのファイルに同じものを置いた。次のパッケージが加わるときに `test-support/` へ移す（[io-node-pattern-testing-plan.ja.md](./io-node-pattern-testing-plan.ja.md) §9）。
+### 10.1 upload・credential・contacts・share・eyedropper（2026-12-23）
+
+fetch と同じく、lane の上で一度に 1 つの操作を走らせる 5 つ。探索と「一度に 1 つの操作」の記述は、`test-support/io-patterns/`（`explore.ts`・`one-operation.ts`）に 1 つだけ置き、5 つのスイートで共有する。各パッケージのファイルは、コマンド・プラットフォームの答え方・答えごとに書かれる値だけを渡す。要素の値は小さな手本と比べる。手本の決まりは、指針の §3.3 の 1 つだけ: **イベントの中で呼んだコマンドは、その一手の後に呼んだのと同じに効く**。止められた実行は、その先を書かない。
+
+| Core | lane | 状態の数（再入あり）、要求 2 件 | 3 件 | 直す前 |
+|---|---|---|---|---|
+| `ShareCore`・`ContactsCore` | `exhaust` | 86 | 568（2 秒） | *LatestWins*: `share → close(1){loading-changed: share}`、*StaleIsSilent*: `share{loading-changed: dispose}` |
+| `EyedropperCore` | `latest` | 150 | 1,357（16 秒） | *PairAgrees*: `open → fail(1){error-info-changed: open}`、*NothingLeft*: `open → open` |
+| `CredentialCore` | `latest` | 587 | 8 GB では閉じない | *StaleIsSilent*: `get{loading-changed: get}`、*PairAgrees* と *NothingLeft* は eyedropper と同じ |
+| `UploadCore` | `latest` | 419 | 閉じた（28 秒） | *StaleIsSilent*: `upload{loading-changed: upload}`、*QuietAgrees*: `upload{loading-changed: abort}` |
+
+CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_CALLS` で変えられる。新しい法則は 3 つ: *StaleIsSilent*（置き換えられた・破棄された実行は、プラットフォームに何も頼まず、何も書かない）、*AsksOnce*（コマンド 1 回に要求 1 回）、*NothingLeft*（終わった操作を lane が持ち続けない）。
+
+`error` と `errorInfo` の組（upload・credential・eyedropper。share と contacts は、操作が終わっていないので、そこからの再試行を断る）のほかに、見つけたもの:
+
+- **誰も待っていない要求を出していた。** `upload()` の最初の `loading` のイベントの中で `upload()` すると、ファイルを 2 回送った。そこで `abort()` しても、アップロードは止まらなかった。credential はブラウザに 2 回頼み、share と contacts は、そのイベントの中で破棄された要素のためにダイアログを開いた。
+- **終わった後のコマンドを断っていた。** share と contacts は、lane が手を離す前に `loading: false` を知らせていた。そのイベントからの `share()` は、何も言わずに捨てられた。
+- **`NothingLeft` は再入なしでも破れた**: eyedropper と credential では、後の操作に置き換えられた操作が、要素がある限り lane の一覧に残った。
+- スイートの外で見つけたもの: ブラウザが断るメソッド・URL・ヘッダーを渡すと、`UploadCore.upload()` が reject し、`loading` が true のまま残った。今は `invalid-argument` の失敗になる。
+
+**残り。** ほかの 23 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。

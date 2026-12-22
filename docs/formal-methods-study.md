@@ -214,4 +214,24 @@ What the suites found beyond #952:
 - **A binding and its element disagreed.** `send()` refused, `connect()` inside its `errorInfo` event: the element's `error` was `null` and a bound `error` kept the refusal. `_setError` wrote the value first and fired `errorInfo`, then fired `error` with a failure already cleared. The rule is in [async-io-node-guidelines.md](./async-io-node-guidelines.md) §3.3.
 - **The first version of the fix was wrong**: `_onOpen` compared `_socketGen` with `_gen` after its event, and a `connect()` from the listener moves both. The suite gave `connect → open{loading-changed: connect}`.
 
-**Left.** The same pair of events, written the same way, is in 19 more Cores, and upload, credential, contacts, share and eyedropper fire the two in one step as fetch did. #953 lists the Cores in the order to take them. The explorer is about 60 lines, copied in the three files; it moves to `test-support/` when the next package joins ([io-node-pattern-testing-plan.md](./io-node-pattern-testing-plan.md) §9).
+### 10.1 upload, credential, contacts, share and eyedropper (2026-12-23)
+
+The five that run one operation at a time on the lane, as fetch does. Their suites share the explorer and one description of such an operation, in `test-support/io-patterns/` (`explore.ts`, `one-operation.ts`); a package's file gives the commands, the platform's answers and what each answer writes. What the element holds is compared with a small reference whose one rule is §3.3 of the guidelines: **a command called inside an event takes effect as one called right after the step**, and the run it stopped writes nothing further.
+
+| Core | Lane | States (re-entrant), 2 requests | 3 requests | Before the fix |
+|---|---|---|---|---|
+| `ShareCore`, `ContactsCore` | `exhaust` | 86 | 568 (2 s) | *LatestWins*: `share → close(1){loading-changed: share}`; *StaleIsSilent*: `share{loading-changed: dispose}` |
+| `EyedropperCore` | `latest` | 150 | 1,357 (16 s) | *PairAgrees*: `open → fail(1){error-info-changed: open}`; *NothingLeft*: `open → open` |
+| `CredentialCore` | `latest` | 587 | not closed in 8 GB | *StaleIsSilent*: `get{loading-changed: get}`; *PairAgrees* and *NothingLeft* as eyedropper |
+| `UploadCore` | `latest` | 419 | closed (28 s) | *StaleIsSilent*: `upload{loading-changed: upload}`; *QuietAgrees*: `upload{loading-changed: abort}` |
+
+CI runs share and contacts with 3 requests and the others with 2; `CORE_CALLS` changes it. Three laws are new: *StaleIsSilent* (a run replaced or disposed asks the platform for nothing and writes nothing), *AsksOnce* (one command, one request) and *NothingLeft* (the lane keeps no entry of an operation that ended).
+
+What they found, besides the `error` / `errorInfo` pair (upload, credential, eyedropper; share and contacts refuse a retry there, since the operation is not over):
+
+- **A request nobody waits for was sent.** `upload()` inside the first `loading` event of an `upload()` sent the files twice, and `abort()` there did not stop the upload. credential asked the browser twice, and share and contacts opened their dialog for an element disposed in that event.
+- **A command was refused after the operation had ended.** share and contacts told `loading: false` before the lane let go, so a `share()` from that event was dropped without a word.
+- **`NothingLeft` needed no re-entrancy**: each operation of eyedropper and credential that a later one replaced stayed in the lane's list for the life of the element.
+- Beside the suites: a method, URL or header the browser refuses made `UploadCore.upload()` reject, and left `loading` true. It is an `invalid-argument` failure now.
+
+**Left.** 23 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.

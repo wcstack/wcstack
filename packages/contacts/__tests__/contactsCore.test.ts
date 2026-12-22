@@ -701,4 +701,34 @@ describe("ContactsCore", () => {
       expect(() => core.dispose()).not.toThrow();
     });
   });
+
+  describe("イベントの中で呼ばれたコマンド（#953）", () => {
+    // happy-dom は { once: true } を、呼んだ後に外す（ブラウザは前）: 中で同じイベントが起きると、また呼ばれる
+    const onFirst = (core: EventTarget, event: string, run: () => void): void => {
+      let called = false;
+      core.addEventListener(event, () => { if (!called) { called = true; run(); } });
+    };
+
+    it("loading が false になったイベントの中の select() は、断られずに始まる", async () => {
+      const fn = installSelect(() => Promise.resolve([{ name: ["a"] }]));
+      const core = new ContactsCore();
+      let again: Promise<unknown> | null = null;
+      core.addEventListener("wcs-contacts:loading-changed", (e) => {
+        if (!(e as CustomEvent).detail) again ??= core.select(["name"]);
+      });
+      await core.select(["name"]);
+      await again;
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(core.loading).toBe(false);
+    });
+
+    it("始まりのイベントの中で dispose() されたら、連絡先の選択を開かない", async () => {
+      const fn = installSelect(() => Promise.resolve([{ name: ["a"] }]));
+      const core = new ContactsCore();
+      onFirst(core, "wcs-contacts:loading-changed", () => core.dispose());
+      await expect(core.select(["name"])).resolves.toBeNull();
+      expect(fn).not.toHaveBeenCalled();
+      expect(core.loading).toBe(false);
+    });
+  });
 });
