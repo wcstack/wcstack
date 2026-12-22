@@ -193,9 +193,9 @@
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -273,7 +273,7 @@ already defined by another copy of @wcstack/state that does not name its version
 ページが名指したアドオンを、同じビルドから読み込みます。
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -3589,6 +3589,8 @@ bootstrapState({
 ```
 
 すべてのパッケージの `bootstrapXxx()` —— `bootstrapRouter`・`bootstrapFetch`・`bootstrapAutoloader` … —— が同じ規則に従います。`/auto` のエントリを読み込むだけのページはこれらをオプションなしで呼ぶので、既定値のままで、ロケールは `<html lang>` で設定します。`getConfig()` は現在の設定（読み取り専用）を返します。
+
+サーバーでは、5.0（未リリース）から、`@wcstack/server` のレンダリングごとに設定を持ちます。レンダリングは既定値から始まり、その `bootstrapState()` が変えるのは自分の設定だけなので、あるページの `locale` がほかのページに届きません。4.35 までは、渡したオプションが、その後に描くページにも残りました。これは `ssr` アドオンの働きです。`/core` を使い、このアドオンを入れないときは、設定は今までどおりプロセスに 1 つです。
 
 ### `$behavior`
 

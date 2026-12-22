@@ -631,6 +631,7 @@ The router runs its guards first and hands only the hide/show pair to the transi
 - If the server output does not verify against the current URL and route definitions, the client silently falls back to normal client-side rendering.
 - Guarded routes are never rendered on the server — a guard is an authorization point and runs client-side; the outlet is served empty.
 - Routes using `<wcs-layout>` are rendered on the server but not adopted: the client renders the route again, so the server's nodes are replaced — what a reader typed into them before the client loaded is lost.
+- A layout's file (`<wcs-layout src>`) is read once per render, since 5.0 (not released yet), and the server waits for it. A file that cannot be loaded leaves the outlet empty. A template in the page (`layout="id"`) needs no request.
 - `<wcs-link>` renders its anchor on the server (with `active` / `aria-current`) and adopts it on the client — in a `for:` row or an `if:` branch too.
 - `<wcs-head>` keeps its children on the server (the output is the body only, so the server's `<head>` is not in it): the client applies them to `document.head` when it adopts the route. Write the `<title>` and description a crawler should see in the HTML you wrap the output in.
 

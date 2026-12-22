@@ -434,6 +434,8 @@ test.describe("カレンダー（calendar.spec.ts）", () => {
     if (addDaysIso(today, 10).slice(0, 7) !== today.slice(0, 7)) await page.getByTestId("next-month").click();
     await expect(day(page, addDaysIso(today, 10))).toContainText("空き 0");
     await expect(day(page, addDaysIso(today, 10))).toHaveClass(/none/);
+    // and d+11 is next month when d+10 is the last day of one
+    if (addDaysIso(today, 11).slice(0, 7) !== addDaysIso(today, 10).slice(0, 7)) await page.getByTestId("next-month").click();
     await expect(day(page, addDaysIso(today, 11))).toContainText("空き 1");
     expectQuietConsole();
   });

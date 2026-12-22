@@ -771,6 +771,43 @@ describe('Head', () => {
 // hreflang をキーに含めないと、代表ロケールと x-default を同じ href で併記した
 // alternate リンクが同一キーになり、片方が head から落ちる。i18n では
 // x-default が既定言語版を指す標準的な書き方なので、実際に踏む。
+describe('Head — 文書ごとの状態（サーバーは描画ごとに文書を作る）', () => {
+  const page = (base: string, title: string): Document => {
+    const doc = document.implementation.createHTMLDocument('');
+    doc.head.innerHTML = `<base href="${base}">`;
+    const head = document.createElement('wcs-head') as Head;
+    head.innerHTML = `<title>${title}</title>`;
+    vi.stubGlobal('document', doc);
+    head.connectedCallback();
+    heads.set(doc, head);
+    return doc;
+  };
+  const heads = new Map<Document, Head>();
+
+  beforeEach(() => _resetHeadStack());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    heads.clear();
+    _resetHeadStack();
+  });
+
+  it('後の文書の <base> を、最初の文書のものに置き換えないこと', () => {
+    const first = page('/', 'First');
+    const second = page('/ja/', 'Second');
+    expect(second.head.innerHTML).toBe('<base href="/ja/"><title>Second</title>');
+    expect(first.head.innerHTML).toBe('<base href="/"><title>First</title>');
+  });
+
+  it('先の文書の Head が外れても、後の文書の <head> に触れないこと', () => {
+    const first = page('/', 'First');
+    const second = page('/ja/', 'Second');
+    vi.stubGlobal('document', first);
+    heads.get(first)!.disconnectedCallback();
+    expect(first.head.innerHTML).toBe('<base href="/">');
+    expect(second.head.innerHTML).toBe('<base href="/ja/"><title>Second</title>');
+  });
+});
+
 describe('Head — hreflang alternate', () => {
   beforeEach(() => {
     _resetHeadStack();

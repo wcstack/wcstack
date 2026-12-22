@@ -43,7 +43,7 @@ For an app that uses the SPA core anyway, **this package ships the bundle**: `wc
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0-rc.2/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0-rc.3/dist/auto.min.js"
         integrity="sha384-…"></script>
 ```
 
@@ -464,7 +464,7 @@ Plus 25+ more wrapping camera, speech, geolocation, notifications, clipboard, se
 
 - **Agent skill** (complete binding syntax, router skeletons, tag catalog): https://github.com/wcstack/wcstack-skill
 - **Repository guide for agents**: https://github.com/wcstack/wcstack/blob/main/AGENTS.md
-- **Per-package docs**: `npm view @wcstack/state readme`, `npm view @wcstack/router readme`, …
+- **Per-package docs**: each package's README, in the package itself (`node_modules/@wcstack/state/README.md`) or from jsDelivr for any version: https://cdn.jsdelivr.net/npm/@wcstack/state/README.md, https://cdn.jsdelivr.net/npm/@wcstack/router@<version>/README.md, … (`npm view <package> readme` prints nothing: npm's registry does not serve these READMEs)
 
 ## License
 

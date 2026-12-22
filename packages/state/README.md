@@ -194,9 +194,9 @@ leaves features out, it can compose them instead:
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -276,7 +276,7 @@ receptacle the owning add-on fills on install).
 core, and the add-ons the page names from the same build.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.2/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.3/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -3602,6 +3602,8 @@ All options with defaults:
 ```
 
 Every package's `bootstrapXxx()` — `bootstrapRouter`, `bootstrapFetch`, `bootstrapAutoloader`, … — applies the same rule. Pages that only load the `/auto` entries call them without options: they keep the defaults, and set the locale through `<html lang>`. `getConfig()` returns the current configuration (read-only).
+
+On a server, each render of `@wcstack/server` has its own configuration, since 5.0 (not released yet): a render starts from the defaults, and its `bootstrapState()` changes only its own, so one page's `locale` does not reach another's. Up to 4.35 the options stayed for the pages rendered after it. The `ssr` add-on does that; with `/core` and without the add-on, the configuration is still the process's.
 
 ### `$behavior`
 

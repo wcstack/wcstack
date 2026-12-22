@@ -20,10 +20,9 @@ No build step and nothing to install to run it: the page loads state, router, fe
 network from the CDN. The server is Node only (`examples/shared/server.js` plus this app's API); the organization is
 generated the same on every start, and the plans are kept in memory.
 
-The page is written for 5.0, and needs the fixes of two of the author's findings (#936, #937), which came after
-5.0.0-rc.2. The unpinned CDN lines serve npm's `latest` — 4.35.0 until 5.0.0 is released — so until then run it with
-`WCS_LOCAL=1` over dists built from this tree's sources (`npm run build` in `packages/state`; the committed dist is
-rc.2's).
+The page is written for 5.0, and needs the fixes of two of the author's findings (#936, #937), which 5.0.0-rc.3 is the
+first release to have. The unpinned CDN lines serve npm's `latest` — 4.x until 5.0.0 is released — so until then run it
+with `WCS_LOCAL=1`, over this tree's dists.
 
 ## The views
 

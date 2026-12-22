@@ -27,6 +27,13 @@ function warnNoDefaultSlot(outlet: Element): void {
 }
 
 export class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
+  /**
+   * readiness プロトコルの「接続の後に始めた仕事」: `src` のレイアウトの読み込み。サーバーはこれを待ってから
+   * 直列化する（@wcstack/server の README「Custom Element Waiting」）。以前は待たず、outlet は空のまま出力された。
+   * 読み込みの失敗は待ち終わりで、outlet は空のまま。
+   */
+  static hasPendingPromise = true;
+  private _pending: Promise<void> | null = null;
   private _layout: (ILayout & Pick<Element,'childNodes'>) | null = null;
   private _initialized: boolean = false;
   private _initializing: boolean = false;
@@ -49,6 +56,11 @@ export class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
   
   get name(): string {
     return this.layout.name;
+  }
+
+  /** 実行中のレイアウトの読み込みと配置。無ければ null */
+  get pendingPromise(): Promise<void> | null {
+    return this._pending;
   }
 
   private async _initialize(): Promise<void> {
@@ -139,7 +151,12 @@ export class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
     if (this._layout === null) return;
     if (!this._initialized) {
       this._disconnectedDuringInit = false;
-      await this._initialize();
+      this._pending = this._initialize();
+      try {
+        await this._pending;
+      } finally {
+        this._pending = null;
+      }
       // 初期化中（await 中）に切断された場合は副作用を残さない
       if (this._disconnectedDuringInit || !this.isConnected) {
         return;
