@@ -234,4 +234,22 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 - **`NothingLeft` は再入なしでも破れた**: eyedropper と credential では、後の操作に置き換えられた操作が、要素がある限り lane の一覧に残った。
 - スイートの外で見つけたもの: ブラウザが断るメソッド・URL・ヘッダーを渡すと、`UploadCore.upload()` が reject し、`loading` が true のまま残った。今は `invalid-argument` の失敗になる。
 
-**残り。** ほかの 23 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。
+### 10.2 worker・sse・camera・音声認識（2026-12-23）
+
+プラットフォームの資源 — worker、`EventSource`、カメラのストリーム、認識のセッション — を 1 つ、終わるまで持ち続ける 4 つ。自分から取り直すこともある（`restart-on-error`、`auto-reconnect` と `stale-after`、ページが再び見えたとき、`max-restarts`）。この 4 つのための記述 `one-resource.ts` を足して共有した。各パッケージのファイルは、コマンド・プラットフォームが今起こせること・法則を渡す。手本は「最後に頼まれたこと」で（決まりは同じく指針の §3.3）、偽のプラットフォームの実際と比べる。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `WorkerCore` | 再起動 1 回 | 91 | *OneWorker*: `start a → start b{running-changed: start a}`、*StopStays*: `start a → start b{running-changed: terminate}` |
+| `SseCore` | 開き直し 1 回、`stale-after` あり | 38 | *OneConnection*: `connect a → connect b{loading-changed: connect a}`、*StopStays*: `connect a → connect b{loading-changed: close}`、*ConnectedIsOpen*: `connect a → open{loading-changed: connect b}` |
+| `CameraCore` | 答えを待つ要求 2 件（3 件: 306 状態、4 秒） | 222 | *StopStays*: `start → stop`、*ActiveIsLive*: `start → grant(1){permission-changed: start}`、*ReadyIsLive*: `start → grant(1){active-changed: start}` |
+| `ListenCore` | 再開 1 回、結果はセッションごとに 1 回 | 1 回だけ 134、continuous 259 | *LastStartListens*: `start → stop → start`、*OwnWords*: `start → stop → say{final-changed: start}`、*StopStays*: `start → abort → end → start{error-info-changed: stop}` |
+
+**このうち 2 つは、再入なしでも起きる。** どのテストにも無かった:
+
+- **ブラウザが許可を尋ねている間に止めたカメラが、後から点いた。** `stop()` の時点では止めるストリームがまだ無く、答えを受けた側は、まだカメラが要るのかを見ていなかった。Chromium と Firefox で、`start()` の後に `stop()` すると、生きたトラックが 1 本残り、`active` は true だった。
+- **`stop()` のすぐ後の `start()` が失われた。** ブラウザは、前のセッションの `end` まで次のセッションを断る。`ListenCore` はそれを「もう聞いている」と受け取っていた。今はその `end` を待って始める。Chromium の本物の音声認識でも、`start → abort → start` は、聞き始めないままだったのが、聞き始めるようになった。
+
+イベントの中のコマンドで起きたもの: `error` のイベントの中でページが止めた worker を、`restart-on-error` が起動し直した。2 つ目の worker や `EventSource` が、誰にも止められないまま残った。開いたイベントの中で閉じた `EventSource` の `connected` が true になった。これらも、ビルドしたパッケージを実ブラウザで動かして再現し、修正で消えることを確かめた。
+
+**残り。** ほかの 19 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。

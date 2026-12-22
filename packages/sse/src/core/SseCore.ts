@@ -60,8 +60,11 @@ export class SseCore extends EventTarget {
   // 開き直しの url を試行のときに返す（null: connect() に渡された url）。Shell はそのときの url を渡す。
   private _reconnectUrl: (() => string) | null = null;
 
-  // Generation guard (§3.4): bumped on every _doConnect (new live stream) and on
-  // dispose(). The shared arrow-function listeners (_onOpen/_onMessage/_onError)
+  // Generation guard (§3.4): bumped by whatever ends the stream at hand — connect(), close(),
+  // suspend(), dispose(), a stale stream reopened (all through _closeInternal). It tells a
+  // step whether it is still the current one after each event it dispatches: a listener may
+  // issue the next command there (async-io-node-guidelines.md §3.3, #953).
+  // The shared arrow-function listeners (_onOpen/_onMessage/_onError)
   // capture the generation of the connection they belong to in _connGen; once
   // dispose() (or a superseding connect()) advances _gen, a still-attached
   // listener from a torn-down stream sees a stale _connGen and writes nothing.
@@ -93,7 +96,6 @@ export class SseCore extends EventTarget {
   }
 
   dispose(): void {
-    this._gen++;
     this._closeInternal();
   }
 
@@ -179,6 +181,10 @@ export class SseCore extends EventTarget {
     // family. Non-null errors always carry a kind (kind! is a type assertion, not
     // a runtime branch).
     this._commitErrorInfo(error === null ? null : deriveSseErrorInfo(kind!, this._errorMessage(error)));
+    // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+    // is still the element's, so a binding never keeps a failure the element no longer has
+    // (async-io-node-guidelines.md §3.3).
+    if (this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-sse:error", {
       detail: error,
       bubbles: true,
@@ -245,12 +251,14 @@ export class SseCore extends EventTarget {
     // する。CLOSED（恒久エラー後）は guard を外れて再接続できる。
     // ※ events/raw/withCredentials は observedAttributes 外で宣言的には変更できないため
     //   url 一致のみで判定する（broadcast の open() が name 一致で冪等化するのと同型）。
-    if (this._es && this._url === url && this._readyState !== SSE_CLOSED) {
+    // ※ 見るのは EventSource 自身の readyState: ブラウザが諦めた知らせ（error）の中では、この要素の
+    //   readyState はまだ前の値で、そこからの再試行が no-op になっていた（#953）。
+    if (this._es && this._url === url && this._es.readyState !== SSE_CLOSED) {
       return;
     }
 
-    // 既存の接続をクローズ
-    this._closeInternal();
+    // 既存の接続をクローズ。その知らせを受けた側が次の connect() か close() を呼んだら、ここで終わる
+    if (!this._closeInternal()) return;
 
     this._url = url;
     this._withCredentials = options.withCredentials ?? false;
@@ -286,20 +294,19 @@ export class SseCore extends EventTarget {
 
   private _doConnect(): void {
     // 状態通知（_setLoading/_setError）は同期 dispatch するため、リスナが再入的に
-    // connect(別url)/close() を呼ぶと this._es を差し替え得る。_onError と同じ所有権
-    // ガードを敷くため、(1) EventSource 生成・リスナ登録を *先に* 済ませて this._es を
-    // 確定させ、(2) 確定後に状態通知を出す、という順序にする。通知 dispatch で再入が
-    // 起きても、その時点で外側は自分の es を確定済みなので「dispatch 後に this._es を
-    // 上書きする」逸脱が起きない。
+    // connect(別url)/close() を呼ぶと this._es を差し替え得る。(1) EventSource 生成・リスナ登録を
+    // *先に* 済ませて this._es を確定させ、(2) 確定後に状態通知を出す、という順序にする。通知の中で
+    // 再入が起きても、その時点で外側は自分の es を確定済みなので、再入側の _closeInternal がそれを
+    // 閉じ、外側は世代が進んだのを見て残りの通知を放棄する。
+    const gen = this._gen;
     let es: EventSource;
     try {
       es = this._withCredentials
         ? new EventSource(this._url, { withCredentials: true })
         : new EventSource(this._url);
     } catch (e) {
-      // 生成失敗：dispatch はまだしていないので this._es 上書き競合は無い。
-      this._es = null;
-      this._setLoading(false);
+      // 生成失敗：dispatch はまだしていないので this._es 上書き競合は無い。前の接続は片付け済みで、
+      // connected / loading / readyState はもう閉じた値になっている。
       // stream 未確立の構築失敗 → connection-error / start / recoverable=false
       // (EventSource が無いためブラウザの自動再接続は起きない)。
       this._setError(e as Error, "connection-start");
@@ -307,11 +314,9 @@ export class SseCore extends EventTarget {
     }
 
     this._es = es;
-    // この接続の世代を確定（§3.4）。以降この es のリスナはこの世代に属する。dispose()
-    // で _gen が進むとこの es のリスナは stale 判定になり状態を書かなくなる。
-    this._connGen = ++this._gen;
-    // この時点の events を捕捉（再入で this._events が差し替わってもこの es の解除に使う）。
-    const events = this._events;
+    // この接続の世代を確定（§3.4）。以降この es のリスナはこの世代に属する。close()/dispose()
+    // などで _gen が進むと、この es のリスナは stale 判定になり状態を書かなくなる。
+    this._connGen = gen;
 
     es.addEventListener("open", this._onOpen);
     es.addEventListener("message", this._onMessage);
@@ -320,17 +325,16 @@ export class SseCore extends EventTarget {
     // SSE 仕様上、名前付きイベントも message と同じく MessageEvent として配送される
     // （data/lastEventId を持つ）ため _onMessage(event: MessageEvent) で受けて問題ない。
     // addEventListener のシグネチャ上 EventListener へのキャストが要るだけで実害はない。
-    for (const name of events) {
+    for (const name of this._events) {
       es.addEventListener(name, this._onMessage as EventListener);
     }
 
-    // ここから状態通知。各 dispatch のリスナが再入して this._es を差し替えたら、以降の
-    // 通知を放棄し、自分が生成した es をリスナごと破棄する（リーク防止＋再入側の状態を
-    // 上書きしない。_onError の `if (this._es !== es) return;` と同型の所有権ガード）。
+    // ここから状態通知。各 dispatch のリスナが次の connect()/close() を呼んだら、以降の通知を
+    // 放棄する（この es は、再入側の _closeInternal がリスナごと片付けている）。
     this._setLoading(true);
-    if (this._es !== es) { this._removeListeners(es, events); es.close(); return; }
+    if (gen !== this._gen) return;
     this._setError(null);
-    if (this._es !== es) { this._removeListeners(es, events); es.close(); return; }
+    if (gen !== this._gen) return;
     this._setReadyState(es.readyState);
   }
 
@@ -342,9 +346,15 @@ export class SseCore extends EventTarget {
     this._reconnectCount = 0;
     this._lastActivity = Date.now();
     this._armStale();
+    // 知らせを受けた側が閉じた・つなぎ直したら、残りはもうこの接続のことではない（続けると、
+    // 閉じた後に connected=true を書いてしまう）。
+    const gen = this._gen;
     this._setLoading(false);
+    if (gen !== this._gen) return;
     this._setConnected(true);
+    if (gen !== this._gen) return;
     this._setReadyState(SSE_OPEN);
+    if (gen !== this._gen) return;
     // 接続確立時に error をクリアする。ネイティブ再接続（トランジェントエラー後）は
     // _doConnect を経由せず open が直接発火するため、ここでクリアしないと
     // connected=true のまま古い error Event が残り state に不整合が露出する。
@@ -418,7 +428,7 @@ export class SseCore extends EventTarget {
     // 揃え済みなので _closeInternal は使わず（再 dispatch 不要）、参照だけ解放する。
     if (state === SSE_CLOSED) {
       // ここでは所有権ガードを通過済みのため this._es === es。
-      this._removeListeners(es, this._events);
+      this._removeListeners(es);
       this._es = null;
       // 見張るものは次の open まで無い
       this._clearStaleTimer();
@@ -455,15 +465,12 @@ export class SseCore extends EventTarget {
     }
   }
 
-  // 特定の EventSource とその登録時の events からリスナを解除する。再入で this._es や
-  // this._events が差し替わった後でも、捕捉済みの es/events を渡せば正しく解除できる。
-  // 呼び出し側が常に非 null の es を渡す（_closeInternal は `if (this._es)` 内、
-  // _doConnect は生成直後の es を渡す）ため null ガードは置かない。
-  private _removeListeners(es: EventSource, events: string[]): void {
+  // this._events は、次の connect() が今の接続を片付けた後にだけ差し替わるので、いつも es の登録時のもの。
+  private _removeListeners(es: EventSource): void {
     es.removeEventListener("open", this._onOpen);
     es.removeEventListener("message", this._onMessage);
     es.removeEventListener("error", this._onError);
-    for (const name of events) {
+    for (const name of this._events) {
       es.removeEventListener(name, this._onMessage as EventListener);
     }
   }
@@ -490,9 +497,10 @@ export class SseCore extends EventTarget {
     // error に残す（回復できるもの。次の open が消す）。位置は url（`since=`）か、サーバーが最初に
     // 送る `id:` で伝える — 新しい EventSource は Last-Event-ID を送らない。
     const lost = new Error(`No event for ${this._staleAfter} ms: the stream is treated as lost and reopened.`);
-    this._closeInternal();
+    if (!this._closeInternal()) return;
+    const gen = this._gen;
     this._doConnect();
-    if (this._es !== null) this._setError(lost, "connection-transient");
+    if (gen === this._gen && this._es !== null) this._setError(lost, "connection-transient");
   };
 
   private _clearStaleTimer(): void {
@@ -502,18 +510,24 @@ export class SseCore extends EventTarget {
     }
   }
 
-  private _closeInternal(): void {
+  // Ends the stream at hand and publishes the end. Returns false when a listener of one of the
+  // events issued the next command: that one has published the rest, and the caller stops.
+  private _closeInternal(): boolean {
+    const gen = ++this._gen;
     this._clearStaleTimer();
     this._clearReconnectTimer();
     if (this._es) {
-      this._removeListeners(this._es, this._events);
+      this._removeListeners(this._es);
       this._es.close();
       this._es = null;
     }
     // EventSource.close() はイベントを発火しないため状態を手動でリセット。
     // 各 setter が same-value ガードを持つので、冗長な dispatch は起きない。
     this._setConnected(false);
+    if (gen !== this._gen) return false;
     this._setLoading(false);
+    if (gen !== this._gen) return false;
     this._setReadyState(SSE_CLOSED);
+    return gen === this._gen;
   }
 }

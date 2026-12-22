@@ -579,3 +579,146 @@ describe("ListenCore", () => {
     });
   });
 });
+
+describe("イベントの中で呼ばれたコマンド（#953）", () => {
+  /** ブラウザと同じく、前のセッションの end が来るまで start() を断る。 */
+  let rec: FakeRecognition;
+  let live: boolean;
+  const create = () => {
+    const recs = installSpeechRecognition();
+    const core = new ListenCore();
+    rec = recs[0]!;
+    live = false;
+    rec.start.mockImplementation(() => { if (live) throw new Error("recognition has already started"); live = true; });
+    return core;
+  };
+  const end = () => { live = false; rec.fireEnd(); };
+  beforeEach(() => removePermissions());
+  afterEach(() => { uninstallSpeechRecognition(); });
+  // happy-dom は once のリスナーを、呼んだ後に外す（標準は呼ぶ前）。中でもう一度発火すると、また呼ばれる
+  const onFirst = (core: ListenCore, event: string, run: () => void, when: (detail: any) => boolean = () => true) => {
+    let done = false;
+    core.addEventListener(`wcs-listen:${event}`, (e) => {
+      if (done || !when((e as CustomEvent).detail)) return;
+      done = true;
+      run();
+    });
+  };
+
+  it("終わりかけのセッションがある間の start() は、その end の後に始まる（それまでは黙って失われた）", () => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    core.abort();
+    core.start();
+    const told = collect(core, "wcs-listen:listening-changed");
+    rec.fireError("aborted"); // 前のセッションのもの
+    expect(core.error).toBeNull();
+    end();
+    expect(live).toBe(true);
+    rec.fireStart();
+    expect(told).toEqual([false, true]);
+    expect(core.listening).toBe(true);
+  });
+
+  it("end を待つ間に、前のセッションの結果が来ても、新しい書き起こしに混ざらない", () => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    core.stop();
+    core.start();
+    rec.fireResult(makeResults([{ transcript: "old", isFinal: true }]));
+    expect([core.finalTranscript, core.result]).toEqual(["", null]);
+  });
+
+  it("end を待つ間に stop() すると、始まらない", () => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    core.stop();
+    core.start();
+    core.stop();
+    end();
+    expect(live).toBe(false);
+    expect(core.listening).toBe(false);
+  });
+
+  it("end を待つ start() は、end が来ないブラウザに備えて、もう一度呼べば頼み直す", () => {
+    const core = create();
+    core.start();
+    core.abort();
+    core.start();
+    live = false; // end を出さずに終わった
+    core.start();
+    expect(live).toBe(true);
+  });
+
+  it("待っていた end の知らせの中で stop() すると、始まらない", () => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    core.stop();
+    core.start();
+    onFirst(core, "listening-changed", () => core.stop());
+    end();
+    expect(live).toBe(false);
+  });
+
+  it("listening=false の知らせの中で start() すると、次のセッションが始まる", () => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    onFirst(core, "listening-changed", () => core.start());
+    end();
+    expect(live).toBe(true);
+    rec.fireStart();
+    expect(core.listening).toBe(true);
+  });
+
+  it.each(["interim-changed", "final-changed", "error"])("start() が前の値を消す %s の中で stop() すると、始まらない", (event) => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    rec.fireResult(makeResults([{ transcript: "a", isFinal: true }, { transcript: "b" }]));
+    rec.fireError("network");
+    end();
+    onFirst(core, event, () => core.stop());
+    core.start();
+    expect(live).toBe(false);
+    expect(core.listening).toBe(false);
+  });
+
+  it("start() が前の失敗を消す errorInfo の中でもう一度 start() しても、二重に頼まない", () => {
+    const core = create();
+    core.start();
+    rec.fireError("network");
+    end();
+    rec.start.mockClear();
+    onFirst(core, "error-info-changed", () => core.start());
+    core.start();
+    expect(rec.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("断られた知らせの中で start() すると、error は新しいセッションのものになる", () => {
+    const core = create();
+    core.start();
+    const told = collect(core, "wcs-listen:error");
+    onFirst(core, "error-info-changed", () => core.start());
+    rec.fireError("not-allowed");
+    expect(core.error).toBeNull();
+    expect(told).toEqual([null]);
+    end();
+    expect(live).toBe(true);
+  });
+
+  it.each([["final-changed", ["a", "", null]], ["interim-changed", ["a", "b", null]]] as const)("結果を知らせる %s の中で dispose() すると、残りを書かない", (event, left) => {
+    const core = create();
+    core.start();
+    rec.fireStart();
+    onFirst(core, event, () => core.dispose());
+    rec.fireResult(makeResults([{ transcript: "a", isFinal: true }, { transcript: "b" }]));
+    expect([core.finalTranscript, core.interimTranscript, core.result]).toEqual(left);
+    rec.fireStart(); // 遅れて届いた知らせ
+    expect(core.listening).toBe(false);
+  });
+});
