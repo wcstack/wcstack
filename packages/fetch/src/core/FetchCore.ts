@@ -179,12 +179,11 @@ export class FetchCore extends EventTarget {
 
   // `errorInfo` and `error` tell one fact in two events, and a listener of the first may start
   // something newer: a retry clears the pair, a refused fetch("") writes its own. The second
-  // half is written only while the first still stands and, for a request, while its ticket may
-  // still commit (issue #952). What already fired is not rolled back.
-  private _commitErrorPair(info: WcsIoErrorInfo | null, error: any, ticket?: OperationTicket): void {
+  // half is written only while the first still stands (issue #952). A dispose() replaces
+  // nothing, so the pair is completed after it: the ticket is not asked again in between.
+  private _commitErrorPair(info: WcsIoErrorInfo | null, error: any): void {
     this._commitErrorInfo(info);
     if (this._errorInfo !== info) return;
-    if (ticket !== undefined && !this._lane.canCommit(ticket)) return;
     this._setError(error);
   }
 
@@ -337,7 +336,7 @@ export class FetchCore extends EventTarget {
     this._inFlight = current;
 
     this._commitStep(ticket, () => this._setLoading(true));
-    this._commitStep(ticket, () => this._commitErrorPair(null, null, ticket));
+    this._commitStep(ticket, () => this._commitErrorPair(null, null));
 
     const {
       method = "GET",
@@ -360,7 +359,6 @@ export class FetchCore extends EventTarget {
         this._commitStep(ticket, () => this._commitErrorPair(
           this._failure(WCS_FETCH_ERROR_CODE.Timeout, "execute", true, message),
           { name: "TimeoutError", message },
-          ticket,
         ));
         this._commitStep(ticket, () => this._setResponse(null, 0));
         this._commitStep(ticket, () => this._setLoading(false));
@@ -439,7 +437,6 @@ export class FetchCore extends EventTarget {
         this._commitStep(ticket, () => this._commitErrorPair(
           this._failure(WCS_FETCH_ERROR_CODE.HttpError, "execute", true, `HTTP ${response.status} ${response.statusText}`),
           error,
-          ticket,
         ));
         // Notify `status` observers on HTTP errors too. The `status` property is
         // surfaced via the `wcs-fetch:response` event (getter reads detail.status),
@@ -485,7 +482,6 @@ export class FetchCore extends EventTarget {
       this._commitStep(ticket, () => this._commitErrorPair(
         this._failure(WCS_FETCH_ERROR_CODE.Network, "execute", true, message),
         e ?? { message },
-        ticket,
       ));
       // Reset value/status on network errors too, mirroring the HTTP-error path.
       // Without this, a prior successful request's value/status would linger while

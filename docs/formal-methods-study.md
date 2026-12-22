@@ -203,12 +203,12 @@ Every defect found was of that second kind (#952): an operation tells its result
 
 | Core | Bound (CI) | States | Wider bound, by hand | States |
 |---|---|---|---|---|
-| `FetchCore` | 2 requests | 92 where an abort takes effect at once, 286 where it does not | 3 requests | 182, 1,590 |
+| `FetchCore` | 2 requests | 76 where an abort takes effect at once, 221 where it does not | 3 requests | 141, 1,164 |
 | `WebSocketCore` | 3 sockets left, 1 reconnect | 174 | 5 sockets | 272 |
 | `WakeLockCore` | none | 38 | — | — |
 
 In each the states run out and no law is broken. The three take a few seconds together.
 
-**A disposal between `errorInfo` and `error`.** The two arrive in separate events. When `dispose()` is called in the `errorInfo` event, `FetchCore` does not write `error`. This follows [trace conformance](./io-node-trace-conformance.md) §6.5-5 (stop the remaining updates once the run is no longer eligible), and leaves `errorInfo` alone.
+**A disposal between `errorInfo` and `error`.** The two arrive in separate events. When `dispose()` is called in the `errorInfo` event, `FetchCore` still writes `error`: they are two faces of one failure, and with only the first a page that watches `error` never learns of it (the author's decision, 2026-12-22). Nothing after it is written: not `status`, `value` or `loading`. This is an exception, for this pair only, to §3.4 and §6.5-5 of the [trace conformance](./io-node-trace-conformance.md) draft (stop the remaining updates once the run is no longer eligible). When a newer request or a refused call replaced the failure, `error` is not written.
 
 **A finding left open.** `FetchCore.dispose()` aborts the request in flight but does not lower `loading`. `<wcs-fetch>` calls `abort()` when it is disconnected, so only code that uses the Core alone sees it. It has nothing to do with calls from inside an event, so it is not fixed here, and the check does not look at `loading` after a disposal.

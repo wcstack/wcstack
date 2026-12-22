@@ -61,7 +61,9 @@ class World {
       core.addEventListener(event, (e: Event) => {
         const value = (this.bound[name] = getter === undefined ? (e as CustomEvent).detail : getter(e));
         const owner = name === "status" || name === "loading" ? null : ownerOf(value);
-        if (owner !== null && owner !== "refused" && owner !== String(this.current)) {
+        // errorInfo を知らせた後の破棄は何も置き換えないので、対の error までは書く
+        const completes = name === "error" && this.current === null && owner === ownerOf(this.bound.errorInfo);
+        if (owner !== null && owner !== "refused" && owner !== String(this.current) && !completes) {
           this.broken.add(`StaleIsSilent: 置き換え・破棄された要求が ${name} を書いた`);
         }
       });
@@ -156,13 +158,12 @@ async function settle(w: World): Promise<void> {
   }
   const { value, error, errorInfo, loading } = w.core;
   if (w.core._lane.inFlightCount > 0) w.broken.add("OneResource: lane に要求が残る");
-  // 破棄の後は、残りを書かない（trace conformance §6.5-5）。errorInfo だけが書かれていることがある。
-  // FetchCore.dispose() は loading も下ろさない（<wcs-fetch> は dispose() ではなく abort() で終える）
+  if (ownerOf(error) !== ownerOf(errorInfo)) {
+    w.broken.add(`PairAgrees: error は ${ownerOf(error)}、errorInfo は ${ownerOf(errorInfo)} の失敗を指す`);
+  }
+  // FetchCore.dispose() は loading を下ろさない（<wcs-fetch> は dispose() ではなく abort() で終える）
   if (w.current === null) return;
   if (loading) w.broken.add("QuietAgrees: 静まっても loading が true");
-  if (ownerOf(error) !== ownerOf(errorInfo)) {
-    w.broken.add(`QuietAgrees: error は ${ownerOf(error)}、errorInfo は ${ownerOf(errorInfo)} の失敗を指す`);
-  }
   if (w.outcome === "success" && error === null && ownerOf(value) !== String(w.current)) {
     w.broken.add("LatestWins: 最後の要求が成功したのに、値がその要求のものでない");
   }
@@ -265,6 +266,21 @@ describe("FetchCore — 有界全列挙の検出力（わざと壊した Core）
         },
       }),
       "StaleIsSilent",
+    ],
+    [
+      "errorInfo のイベントの中で破棄されると、error を書かない",
+      broken({
+        dispose() {
+          this.disposed = true;
+          FetchCore.prototype.dispose.call(this);
+        },
+        _commitErrorPair(info: unknown, error: unknown) {
+          this.disposed = false;
+          this._commitErrorInfo(info);
+          if (this._errorInfo === info && !this.disposed) this._setError(error);
+        },
+      }),
+      "PairAgrees",
     ],
     ["書く前に、まだ今の要求かを確かめない", broken({ _commitStep: (_ticket: unknown, step: () => void) => step() }), "RunningIsLoading"],
   ];

@@ -248,6 +248,22 @@ describe("FetchCore Phase 4 — stale-write guard at commit point", () => {
     expect(errors).toEqual([]);
   });
 
+  it("errorInfo のイベントの中で dispose() しても、対の error までは書く（#952）", async () => {
+    // 破棄は何も置き換えない。errorInfo だけが残ると、error を見るページは失敗を知らないままになる。
+    fetchSpy.mockResolvedValueOnce(new Response("missing", { status: 404, statusText: "Not Found" }));
+
+    const core = new FetchCore();
+    const errors: any[] = [];
+    core.addEventListener("wcs-fetch:error", (e: Event) => errors.push((e as CustomEvent).detail));
+    core.addEventListener("wcs-fetch:error-info-changed", () => core.dispose());
+
+    await core.fetch("/api/first");
+
+    expect(core.errorInfo).toMatchObject({ message: "HTTP 404 Not Found" });
+    expect(core.error).toMatchObject({ status: 404 });
+    expect(errors).toEqual([core.error]);
+  });
+
   it("受け付けられない呼び出しの errorInfo のイベントの中で fetch() しても、その error は残らない（#952）", async () => {
     fetchSpy.mockResolvedValueOnce(jsonResponse({ call: 1 }));
 
