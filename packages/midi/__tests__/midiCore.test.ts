@@ -1034,4 +1034,38 @@ describe("MidiCore", () => {
       expect(MidiCore.wcBindable.commands?.map((c) => c.name)).toEqual(["request", "close", "send"]);
     });
   });
+
+  describe("つなぎ直し・イベントの中のコマンド（issue #953）", () => {
+    it("つながったままの request() で別の MIDIAccess が届くと、前の受け手を外す", async () => {
+      const first = new FakeMidiAccess();
+      installMidi({ access: first });
+      const core = new MidiCore();
+      await core.request();
+      installMidi({ access: new FakeMidiAccess() });
+      await core.request();
+      expect(first.onstatechange).toBeNull();
+      core.close();
+      expect(() => first.addInput(new FakeMidiInput("in-9", "Late"))).not.toThrow();
+    });
+
+    it("devices の知らせの中の close の後は、つながったと知らせない", async () => {
+      const { access } = installMidi();
+      const core = new MidiCore();
+      const connected = record(core, "wcs-midi:statechange");
+      core.addEventListener("wcs-midi:devices", () => core.close(), { once: true });
+      await core.request();
+      expect(core.connected).toBe(false);
+      expect(connected).toEqual([]);
+      expect(access.onstatechange).toBeNull();
+    });
+
+    it("error の知らせの中の request は、errorInfo と食い違わせない", async () => {
+      installMidi({ reject: new DOMException("denied", "NotAllowedError") });
+      const core = new MidiCore();
+      const pairs: [string | null, string | undefined][] = [];
+      core.addEventListener("wcs-midi:error", () => pairs.push([core.error, core.errorInfo?.code]));
+      await core.request();
+      expect(pairs).toEqual([["denied", "not-allowed"]]);
+    });
+  });
 });

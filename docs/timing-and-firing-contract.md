@@ -354,7 +354,7 @@ Reference: [`packages/geolocation/src/core/GeolocationCore.ts`](../packages/geol
 
 ### 13.1 Three generation counters — the one-shot is capture-only, the watch bumps
 - `_permGen`: for the permission query. Bumped per query and on `dispose()` (the same shape as §11.4)
-- `_acqGen`: for the one-shot. **Only `dispose()` bumps it**; `getCurrentPosition()` merely captures — so concurrent one-shots do not swallow each other's success (the same judgment as share / contacts being capture-only). Since the Geolocation API has no AbortController, the generation guard is the only means of invalidating an in-flight one-shot
+- `_acqGen`: for the one-shot. **Only `dispose()` bumps it**; `getCurrentPosition()` merely captures — so concurrent one-shots do not swallow each other's success (the same judgment as share / contacts being capture-only). Since the Geolocation API has no AbortController, the generation guard is the only means of invalidating an in-flight one-shot. `loading` is `true` while any one-shot runs (`_running` counts them; 4.37), and the outputs are what arrived last
 - `_watchGen`: bumped by `watch()` / `clearWatch()` / `dispose()`. A callback from an old watch arriving after a clearWatch→watch restart cannot be rejected by a null check on `_watchId` (the new watch has re-set it), so it is rejected by generation comparison
 
 ### 13.2 `position` has no same-value guard (fires per fix) / a successful fix clears the error

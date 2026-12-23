@@ -160,7 +160,7 @@ wireNotificationClicks();
 | ------------ | --------------------------------------------------------------------------------- |
 | `request()`  | `Notification.requestPermission()`。正規化した権限状態を解決する。                |
 | `notify(title, options?)` | 通知を表示し、識別タグを返す。                                       |
-| `close(tag)` | `tag` の通知を閉じる。                                                            |
+| `close(tag)` | `tag` の通知を閉じる。まだ表示されていない Service Worker の通知は、表示され次第に閉じる。4.37（未リリース）から。それまでは、Firefox で開いたまま残っていた。 |
 | `closeAll()` | この要素が表示した全通知を閉じる。                                                |
 
 ## `:state()` による CSS スタイリング
