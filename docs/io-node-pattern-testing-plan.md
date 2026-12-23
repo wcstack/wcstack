@@ -213,7 +213,7 @@ packages/fetch/__tests__/patterns/binding.test.ts
 test-support/io-patterns/recorder.ts   # After both pilots establish a shared shape.
 ```
 
-`test-support/io-patterns/` exists since 2026-12-23, for another kind of test: the explorer of the Cores' exhaustive suites and the descriptions of a one-at-a-time operation, of a resource held until something ends it, of an element put into a state the page has one of, and a fake Permissions API and clock ([formal-methods-study.md](./formal-methods-study.md) §10). A change under `test-support/` selects every package whose `__tests__` import it (`scripts/verify.mjs`, which CI calls), so there is no list of consumers to keep.
+`test-support/io-patterns/` exists since 2026-12-23, for another kind of test: the explorer of the Cores' exhaustive suites and the descriptions of a one-at-a-time operation, of a resource held until something ends it, of an element put into a state the page has one of, of a Generic Sensor, and a fake Permissions API and clock ([formal-methods-study.md](./formal-methods-study.md) §10). A change under `test-support/` selects every package whose `__tests__` import it (`scripts/verify.mjs`, which CI calls), so there is no list of consumers to keep.
 
 Existing Vitest includes discover tests under `__tests__`. Keep initial helpers within each package. When extracting shared code, use `test-support/io-patterns/` as its single source; do not add test-only dependencies to production `io-core` or `src/protocol`. Shared helpers return records without importing Vitest; assertions use each package's Vitest installation. Never directly edit synchronized generated files.
 

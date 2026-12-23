@@ -304,4 +304,22 @@ What these have in common is that they go on by themselves after a command: a pe
 
 With a command inside an event, the last tick of a bounded run is the one a page meets: a `start()` there was dropped, because the run said `running` until the event had been told. The run is over before its last tick is told now. The same holds for a `trigger()` inside `fired`, which was thrown away with the payload that had just been told.
 
-**Left.** 7 more Cores tell `error` after `errorInfo` without looking whether it is still the element's: accelerometer, ambient-light-sensor, broadcast, gyroscope, magnetometer, storage and tilt. #953 lists them, and those without an `error`, in the order to take them.
+### 10.6 storage, broadcast, intersection, media-query and the sensors (2026-12-24)
+
+The last nine keep a subscription: to a storage area, a channel, an observer, a media query, a sensor. The four Generic Sensor Cores share one description, `sensor.ts`, run in two browsers: one that has the sensor's class, and iOS, which has `devicemotion` and a permission to ask for.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `StorageCore` | 2 values, another tab, a storage that refuses | one key 168, two keys 84 | *KeepsTheLast* and *ValueIsLast*: `saveA{loading-changed: saveB}`; *LastArrivalWins*: `saveA{loading-changed: refused}`; *BindingsAgree*: `refused{error-info-changed: saveA}` |
+| `BroadcastCore` | 2 channel names | 30 | *OneChannel*: `post → openA{error: openA}`; *SendsWhatWasAsked*: `post → openA{error: post}`; *BindingsAgree*: `post{error-info-changed: openA}` |
+| `IntersectionCore` | 2 targets, 2 records at once | 27 | *VisibleIsFact*: `watchA → enter{change: reset}`; *EntryIsLast*: `watchA → passBy{change: watchB}` |
+| `MediaQueryCore` | 2 queries | 36 | none |
+| `AccelerometerCore`, `GyroscopeCore` | 2 `requestPermission()` not answered yet | sensor 57, motion 108 | *BindingsAgree*: `start → fail{error-info-changed: ask}` |
+| `TiltCore` | the same; iOS, Android, no API | 216, 72, 2 | none |
+| `MagnetometerCore`, `AmbientLightSensorCore` | none | 27 | *BindingsAgree*: `fault → start{error-info-changed: start}` |
+
+None of the nine broke a law without re-entrancy. The one a page can lose something by is storage: its operations are synchronous, but told their events first and wrote after them, so a `save()` from a `loading` listener was overwritten by the older one that was still waiting for its events to return, and a change of the key there sent the value to the other key. Storage is read or written before the first event now.
+
+`TiltCore` tells its pair without the check the others needed: no command of it changes `error` at once while a failure is being told. #953 had left magnetometer and ambient-light-sensor out, for having no two events in a row; the pair is two.
+
+**All 36 Cores of #953 have their suite**, and these two. network and resize have none: each step of theirs tells one event, as the last thing it does (an observer of one element gets one record at a time).

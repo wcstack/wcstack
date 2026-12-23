@@ -39,6 +39,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
   - `<wcs-audio>`: an element taken out of the page inside `warnings` threw a `TypeError` and left its nodes connected, and a note played there did not sound. `warnings` is told when the graph is built, not in the middle of it.
   - `<wcs-defined>`: an element taken out of the page inside its first `change` left the `timeout` running.
   - `<wcs-speak>`, `<wcs-recorder>`: a command from the `errorInfo` event left the earlier failure in a bound `error`. In `<wcs-audio>`, which tells `error` first, `errorInfo` was still the previous one in the `error` event.
+- `@wcstack/storage`: **a `save` issued inside an event of the element is no longer overwritten by the one that was telling it** (#953). `<wcs-storage>` told `loading` and the cleared `error` first and wrote after them, so a `save` or `remove` from a handler of those was undone by the older one, and a change of `storage-key` there sent the value to the new key. It reads or writes the storage before the first event now: `value` is already the new one in the handler of `loading`; the events and their order are the same.
+- `@wcstack/broadcast`: a command inside the event of an `error` that `open` clears takes effect (#953). Opening another channel there left two open, `close` left the new one open, and `post` was refused as if no channel were open.
+- `@wcstack/intersection`: `reset` inside `change` clears a `visible` that the same change sets, and once `change` made the element observe another target, the records left of the earlier one are not told (#953).
+- `@wcstack/storage`, `@wcstack/broadcast`, `@wcstack/accelerometer`, `@wcstack/gyroscope`, `@wcstack/magnetometer`, `@wcstack/ambient-light-sensor`: a command from the `errorInfo` event that fails or succeeds at once left the earlier failure in a bound `error` (#953).
 
 ## [4.36.0] — 2026-12-23
 

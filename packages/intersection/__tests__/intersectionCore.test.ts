@@ -382,4 +382,28 @@ describe("IntersectionCore", () => {
       expect(onChange).toHaveBeenCalledOnce();
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("change の知らせの中の reset は、その交差で付いた visible を消す", () => {
+      const core = new IntersectionCore();
+      const visible: boolean[] = [];
+      core.addEventListener("wcs-intersect:visible-changed", (e) => visible.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-intersect:change", () => core.reset(), { once: true });
+      core.observe(el);
+      ctrl.emit({ isIntersecting: true });
+      expect(core.visible).toBe(false);
+      expect(visible.at(-1) ?? false).toBe(false);
+    });
+
+    it("change の知らせの中で別の要素を見始めたら、前の要素の残りの記録は知らせない", () => {
+      const core = new IntersectionCore();
+      const entries: boolean[] = [];
+      core.addEventListener("wcs-intersect:change", (e) => entries.push((e as CustomEvent).detail.isIntersecting));
+      core.addEventListener("wcs-intersect:change", () => core.observe(document.createElement("p")), { once: true });
+      core.observe(el);
+      ctrl.last.emit([makeEntry({ isIntersecting: false }), makeEntry({ isIntersecting: true })]);
+      expect(entries).toEqual([false]);
+      expect(core.visible).toBe(false);
+    });
+  });
 });

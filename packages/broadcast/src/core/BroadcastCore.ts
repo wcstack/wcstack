@@ -135,6 +135,9 @@ export class BroadcastCore extends EventTarget {
     // error name (or null on clear). Fires before the `error` event so an observer
     // binding both sees the classification first, mirroring the io-node family.
     this._commitErrorInfo(error === null ? null : deriveBroadcastErrorInfo(error));
+    // A listener of that event may have issued the next command: `error` is told only
+    // while it is still the element's (async-io-node-guidelines.md §3.3).
+    if (this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-broadcast:error", {
       detail: error,
       bubbles: true,
@@ -175,7 +178,6 @@ export class BroadcastCore extends EventTarget {
     // this guard that would create a channel and immediately tear it down.
     if (this._channel && this._name === name) return;
     this._closeChannel();
-    this._setError(null);
     // Capture the generation for this channel (§3.4). The listeners below close
     // over `gen`; an event that fires after dispose() (which bumps _gen) is
     // recognised as stale and dropped without writing state to a torn-down
@@ -202,6 +204,8 @@ export class BroadcastCore extends EventTarget {
     this._name = name;
     // ready again: a post refused in the next outage is said again
     this._toldNotReady = false;
+    // Last: a listener of that event may close the channel, or open another.
+    this._setError(null);
   }
 
   /**
