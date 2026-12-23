@@ -6,13 +6,14 @@
   --line: #d5ddd8;
   --bg: #f4f7f5;
   --danger: #b3261e;
+  --header: 3.2rem;
   font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.app-header { display: flex; align-items: center; gap: 2rem; padding: 0.6rem 1.5rem; background: var(--green); color: #fff; }
+.app-header { display: flex; align-items: center; gap: 2rem; min-height: var(--header); padding: 0.6rem 1.5rem; background: var(--green); color: #fff; }
 .app-header h1 { font-size: 1.15rem; margin: 0; }
 .app-header nav { display: flex; gap: 0.5rem; }
 .app-header nav a { color: #fff; text-decoration: none; padding: 0.35rem 0.9rem; border-radius: 4px; }
@@ -30,6 +31,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 /* 問い合わせ */
 .ask-page { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1.5rem; align-items: start; }
+/* The form stays where it is while an answer streams in: the column is as tall as the window from the start, and the form
+   sticks at main's padding. When it moved down line by line, 停止 left the pointer between the press and the release, and
+   the click went to the form. */
+.conversation { display: flex; flex-direction: column; min-height: calc(100dvh - var(--header) - 2rem); }
 .toolbar { display: flex; justify-content: space-between; align-items: center; }
 .turns { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-direction: column; gap: 1rem; }
 .turn { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 0.8rem 1rem; }
@@ -54,7 +59,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .sources ol { margin: 0; }
 .sources li.flash { background: #fff3b0; }
 .retry { margin-top: 0.4rem; }
-.ask-form { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; position: sticky; bottom: 0.5rem; }
+.ask-form { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; position: sticky; bottom: 1rem; margin-top: auto; }
 .ask-form textarea { font: inherit; width: 100%; padding: 0.5rem; border: 1px solid var(--line); border-radius: 4px; resize: vertical; }
 .ask-form .buttons { display: flex; gap: 0.5rem; }
 .articles { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 0.8rem 1rem; position: sticky; top: 1rem; }
