@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>fixture: two tabs that answer each other's saves</title>
+  <!-- issue #963: <wcs-storage> in two tabs whose pages make different texts of one value. `#old` and `#new` are two
+       versions of one app under one key, the new one migrating in the setter; `#random` puts a random id in what it saves.
+       Each took in what the other saved and saved its own, thousands of times a second. `#ticks` saves a new value on
+       a timer in both tabs, which is no answer and goes on. -->
+  <script>
+    window.saves = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "k") window.saves++;
+      return setItem.call(this, key, value);
+    };
+  </script>
+  <script type="module" src="/packages/storage/dist/auto.min.js"></script>
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+</head>
+<body>
+  <wcs-state>
+    <script type="module">
+      const shapes = {
+        old: {
+          text: "Ada",
+          get saved() { return { name: this.text }; },
+          set saved(v) { if (v?.name) this.text = v.name; },
+        },
+        new: {
+          text: "Ada",
+          get saved() { return { first: this.text }; },
+          set saved(v) { if (v) this.text = v.first ?? v.name; },
+        },
+        random: {
+          text: "Ada",
+          get saved() { return { name: this.text, id: Math.random() }; },
+          set saved(v) { if (v) this.text = v.name; },
+        },
+        ticks: { text: "", saved: null },
+      };
+      export default Object.defineProperties({ failure: null }, {
+        ...Object.getOwnPropertyDescriptors(shapes[location.hash.slice(1)]),
+        code: { get() { return this["failure.code"] ?? "none"; }, enumerable: true, configurable: true },
+      });
+    </script>
+  </wcs-state>
+  <wcs-storage storage-key="k" data-wcs="value#init=element: saved; errorInfo: failure"></wcs-storage>
+  <input data-wcs="value: text">
+  <output data-wcs="textContent: code"></output>
+</body>
+</html>

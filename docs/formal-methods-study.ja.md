@@ -197,3 +197,65 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 - `trigger` の反例は「入力が先、命令が後」（v5-direction §3.4 の A）で消え、`KNOWN` から外れた。
 - 最初の同期（§3.1 の 2）で、`storage` の既定の行の期待値が変わった: 5.0 の authority の表のとおり、保存値が勝つ。`trigger` のページも変わった。スロットを `true` で始めていたが、種の `true` はもう走らない。**手引きの「どちらでも動く形」—— `$connectedCallback` で `trigger` に `true` を書く —— は、5 通り中 1 通りで要求を落とした**: state のファイルが fetch のスクリプトより先に効くと、要素は定義されたときに最初の同期を受け、その `false` がページの書いた値に勝った。著者は、state が読み込まれた後にコードが書いたパスは種ではない、と決めた（`engine.wrote`）。ページは `$connectedCallback` で書く形になり、どの順でも要求が 1 回出る。上流への提案（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）には、まだこの区別が無い。
 - 行・枝の中のカスタム要素が接続の後に入力を受け取るようにした変更（§3.4 の E）では、どのページも変わらなかった。
+
+## 10. fetch・websocket・wakelock の Core（2026-12-23）
+
+§5-2 は、lane と I/O ノードの Core を挙げていた。lane は済んだ（§8）。Core は #953 がこの 3 つの試作とともに提案し、見つかったものを #952 が報告した。修正とスイートは一緒に入れた: `fetchCore.exhaustive.test.ts`・`webSocketCore.exhaustive.test.ts`・`wakeLockCore.exhaustive.test.ts`。
+
+上のスイートと違うのは 2 点で、どちらも #953 による:
+
+- **長さではなく、状態で止める。** Core の内部の状態と偽のプラットフォームの状態を合わせて鍵にし、見たことのある状態の先は掘らない。新しい状態が無くなれば、結果は列の長さによらない。
+- **イベントの中のコマンドを操作に入れる。** 一手ごとに「最初の X のイベントの中で Y を呼ぶ」を付けられる。下の違反は、どれもこれを足したときにだけ出た: 再入なしなら、直す前のコードでも法則は成り立つ。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `FetchCore` | CI では要求 2 件（3 件は 925 状態で 5 秒、4 件は 5,915 状態で 47 秒） | 141 | *LatestWins*: `fetch → missing(1){error-info-changed: fetch}` |
+| `WebSocketCore` | 閉じ終わっていないソケット 3 本、再接続 1 回、`stale-after` あり（4 本は 588 状態で 4 秒） | 280 | `readyState` のイベントの中で閉じると `TypeError`。スイートはそこで止まる |
+| `WakeLockCore` | 無し | 31 | *OneLock*: `request → deny{error-info-changed: request} → grant{error-info-changed: request}` |
+
+法則は実行モデルと指針から取った: *BindingsAgree*（イベントが知らせた値と、要素の持つ値が同じ）、*PairAgrees*（`error` と `errorInfo`）、*LatestWins* と *LoadingWhileRunning*（fetch）、*OneConnection*・*OneLock*、*QuietAgrees*（待つものが無くなれば、出力はプラットフォームの実際と一致する）、*StopStays*・*StopReleases*、*LastConnectOpens*・*LastRequestHolds*、*NeverThrows*。
+
+#952 のほかに、スイートが見つけたもの:
+
+- **束縛した側と要素の値が食い違っていた。** 断られた `send()` の `errorInfo` のイベントの中で `connect()` すると、要素の `error` は `null` なのに、束ねた `error` には断られた失敗が残った。`_setError` は値を先に入れて `errorInfo` を発火し、その後、もう消えた失敗を運ぶ `error` を発火していた。規則は [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) §3.3 に書いた。
+- **修正の最初の版が誤っていた**: `_onOpen` は発火の後に `_socketGen` と `_gen` を比べていたが、受けた側の `connect()` は両方を進める。スイートは `connect → open{loading-changed: connect}` を出した。
+
+### 10.1 upload・credential・contacts・share・eyedropper（2026-12-23）
+
+fetch と同じく、lane の上で一度に 1 つの操作を走らせる 5 つ。探索と「一度に 1 つの操作」の記述は、`test-support/io-patterns/`（`explore.ts`・`one-operation.ts`）に 1 つだけ置き、5 つのスイートで共有する。各パッケージのファイルは、コマンド・プラットフォームの答え方・答えごとに書かれる値だけを渡す。要素の値は小さな手本と比べる。手本の決まりは、指針の §3.3 の 1 つだけ: **イベントの中で呼んだコマンドは、その一手の後に呼んだのと同じに効く**。止められた実行は、その先を書かない。
+
+| Core | lane | 状態の数（再入あり）、要求 2 件 | 3 件 | 直す前 |
+|---|---|---|---|---|
+| `ShareCore`・`ContactsCore` | `exhaust` | 86 | 568（2 秒） | *LatestWins*: `share → close(1){loading-changed: share}`、*StaleIsSilent*: `share{loading-changed: dispose}` |
+| `EyedropperCore` | `latest` | 150 | 1,357（16 秒） | *PairAgrees*: `open → fail(1){error-info-changed: open}`、*NothingLeft*: `open → open` |
+| `CredentialCore` | `latest` | 587 | 8 GB では閉じない | *StaleIsSilent*: `get{loading-changed: get}`、*PairAgrees* と *NothingLeft* は eyedropper と同じ |
+| `UploadCore` | `latest` | 419 | 閉じた（28 秒） | *StaleIsSilent*: `upload{loading-changed: upload}`、*QuietAgrees*: `upload{loading-changed: abort}` |
+
+CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_CALLS` で変えられる。新しい法則は 3 つ: *StaleIsSilent*（置き換えられた・破棄された実行は、プラットフォームに何も頼まず、何も書かない）、*AsksOnce*（コマンド 1 回に要求 1 回）、*NothingLeft*（終わった操作を lane が持ち続けない）。
+
+`error` と `errorInfo` の組（upload・credential・eyedropper。share と contacts は、操作が終わっていないので、そこからの再試行を断る）のほかに、見つけたもの:
+
+- **誰も待っていない要求を出していた。** `upload()` の最初の `loading` のイベントの中で `upload()` すると、ファイルを 2 回送った。そこで `abort()` しても、アップロードは止まらなかった。credential はブラウザに 2 回頼み、share と contacts は、そのイベントの中で破棄された要素のためにダイアログを開いた。
+- **終わった後のコマンドを断っていた。** share と contacts は、lane が手を離す前に `loading: false` を知らせていた。そのイベントからの `share()` は、何も言わずに捨てられた。
+- **`NothingLeft` は再入なしでも破れた**: eyedropper と credential では、後の操作に置き換えられた操作が、要素がある限り lane の一覧に残った。
+- スイートの外で見つけたもの: ブラウザが断るメソッド・URL・ヘッダーを渡すと、`UploadCore.upload()` が reject し、`loading` が true のまま残った。今は `invalid-argument` の失敗になる。
+
+### 10.2 worker・sse・camera・音声認識（2026-12-23）
+
+プラットフォームの資源 — worker、`EventSource`、カメラのストリーム、認識のセッション — を 1 つ、終わるまで持ち続ける 4 つ。自分から取り直すこともある（`restart-on-error`、`auto-reconnect` と `stale-after`、ページが再び見えたとき、`max-restarts`）。この 4 つのための記述 `one-resource.ts` を足して共有した。各パッケージのファイルは、コマンド・プラットフォームが今起こせること・法則を渡す。手本は「最後に頼まれたこと」で（決まりは同じく指針の §3.3）、偽のプラットフォームの実際と比べる。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `WorkerCore` | 再起動 1 回 | 91 | *OneWorker*: `start a → start b{running-changed: start a}`、*StopStays*: `start a → start b{running-changed: terminate}` |
+| `SseCore` | 開き直し 1 回、`stale-after` あり | 38 | *OneConnection*: `connect a → connect b{loading-changed: connect a}`、*StopStays*: `connect a → connect b{loading-changed: close}`、*ConnectedIsOpen*: `connect a → open{loading-changed: connect b}` |
+| `CameraCore` | 答えを待つ要求 2 件（3 件: 306 状態、4 秒） | 222 | *StopStays*: `start → stop`、*ActiveIsLive*: `start → grant(1){permission-changed: start}`、*ReadyIsLive*: `start → grant(1){active-changed: start}` |
+| `ListenCore` | 再開 1 回、結果はセッションごとに 1 回 | 1 回だけ 134、continuous 259 | *LastStartListens*: `start → stop → start`、*OwnWords*: `start → stop → say{final-changed: start}`、*StopStays*: `start → abort → end → start{error-info-changed: stop}` |
+
+**このうち 2 つは、再入なしでも起きる。** どのテストにも無かった:
+
+- **ブラウザが許可を尋ねている間に止めたカメラが、後から点いた。** `stop()` の時点では止めるストリームがまだ無く、答えを受けた側は、まだカメラが要るのかを見ていなかった。Chromium と Firefox で、`start()` の後に `stop()` すると、生きたトラックが 1 本残り、`active` は true だった。
+- **`stop()` のすぐ後の `start()` が失われた。** ブラウザは、前のセッションの `end` まで次のセッションを断る。`ListenCore` はそれを「もう聞いている」と受け取っていた。今はその `end` を待って始める。Chromium の本物の音声認識でも、`start → abort → start` は、聞き始めないままだったのが、聞き始めるようになった。
+
+イベントの中のコマンドで起きたもの: `error` のイベントの中でページが止めた worker を、`restart-on-error` が起動し直した。2 つ目の worker や `EventSource` が、誰にも止められないまま残った。開いたイベントの中で閉じた `EventSource` の `connected` が true になった。これらも、ビルドしたパッケージを実ブラウザで動かして再現し、修正で消えることを確かめた。
+
+**残り。** ほかの 19 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。

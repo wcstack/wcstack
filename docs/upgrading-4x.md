@@ -589,8 +589,24 @@ No workaround became unnecessary: this release changes no behavior. What to writ
 
 Workarounds became unnecessary: dispatching `compositionend` yourself before moving a field that is being composed (#892), and restarting a server process to let go of what renders left behind (#876).
 
-## Still needed on 4.35.0
+### 4.36.0
 
+2026-12-23 — [CHANGELOG](../CHANGELOG.md#4360--2026-12-23)
+
+- `@wcstack/state`: **an `$on` handler finds the event's value in the path bound to the same output, in whichever order the two are written** (#965). With `eventToken.errorInfo: failed` before `errorInfo: info`, `state.info` in the handler was the previous value. A handler that compares the two values keeps the previous one itself.
+- `<wcs-fetch>`, `<wcs-ws>`, `<wcs-wakelock>`, `<wcs-upload>`, `<wcs-credential>`, `<wcs-contacts>`, `<wcs-share>`, `<wcs-eyedropper>`, `<wcs-worker>`, `<wcs-sse>`, `<wcs-camera>`, `<wcs-listen>`: **a command issued inside an event of the element takes effect as one issued after it** (#952, #953). A retry from the `errorInfo` event left the old `error` beside the new value, and a stop from inside an event could leave a connection, a lock or a worker running. `error` and `errorInfo` are both set before either event.
+- `<wcs-camera>`: `stop()` while the browser asks for the permission keeps the camera off; it came on after the `stop()`. `<wcs-listen>`: `start()` soon after `stop()` or `abort()` begins when the old session has ended; it was lost.
+- `<wcs-upload>`: a `method`, `url` or header the browser refuses goes to `error` and `errorInfo` (`invalid-argument`), and `upload()` resolves to `null`. The call rejected, so a page that caught that reads `error` instead.
+- `<wcs-storage>`: **two tabs that answer each other's saves stop after 100 in a row** (#963), with `errorInfo.code` `save-loop` and `[wcs/storage-save-loop]` in the console. A page sees it only where the two tabs make different texts of one value: two versions of the app under one key, or a random id or a time stamp in the getter. The README told you to migrate a stored object in the setter under the same key, which is how the first of them comes about: change the key with the shape.
+- `@wcstack/server`: `renderToString(html, { concurrent: true })` renders alongside other renders, for a server whose pages wait for an API. Without the option a render waits for the one before it, as before.
+- `@wcstack/server` with `@wcstack/state`: **each render starts from the default configuration.** A server that passed `bootstrapState()`'s options in its first render only passes them in every render's `bootstraps`.
+- `@wcstack/server` with `@wcstack/router`: each render has its own `<head>` and reads its `<wcs-layout src>` file itself, and waits for it. A server that cannot reach that file at the page's own origin waits until the request fails or `timeoutMs` runs out: put the template in the page (`layout="id"`).
+
+Workarounds became unnecessary, for the elements above: putting off a retry or a stop issued in a handler (`queueMicrotask`, `setTimeout`), and writing `errorInfo:` before `eventToken.errorInfo:`.
+
+## Still needed on 4.36.0
+
+- A stored value outlives a deploy, and nothing checks it: change the `<wcs-storage>` key with the shape of the object, and seed the new key from the old one once (storage README §2).
 - A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).
 - Markup another library inserts (htmx's swaps, a Turbo frame) is handed to the binder by whoever inserts it, and released when it is thrown away; a history cache that restores a drawn page is turned off on pages with islands ([islands.md](./islands.md)).
 - Firefox has no scoped custom element registries: a widget on a page that runs its own wcstack decides what to do there ([islands.md](./islands.md)).

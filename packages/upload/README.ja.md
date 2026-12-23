@@ -225,6 +225,7 @@ npm install @wcstack/upload
 - 成功 → パース済みレスポンスボディ（`value`）で resolve
 - ファイル未指定 / `url` 未指定 → `null` で resolve（no-op。リクエストは開始されずエラーも発火しない）
 - バリデーション失敗 → `null` で resolve（`wcs-upload:error` を発火）
+- ブラウザが断る `method`・`url`・ヘッダー → `null` で resolve（`error` と、コードが `invalid-argument` の `errorInfo`）。4.36 から。それまでは呼び出しが reject し、`loading` が `true` のまま残った
 - HTTP エラー（status >= 400）→ `null` で resolve（エラー内容は `error` / `wcs-upload:error` で取得）
 - ネットワークエラー → `null` で resolve（エラー内容は `error` / `wcs-upload:error` で取得）
 - 中断（abort）→ `null` で resolve

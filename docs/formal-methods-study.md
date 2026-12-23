@@ -197,3 +197,65 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 - The `trigger` page's counterexample went with "inputs before commands" (v5-direction §3.4 A): its entry left `KNOWN`.
 - The first sync (§3.1 item 2) changed the expectation of `storage`'s default row: the stored value wins, as the authority table says since 5.0. It changed the `trigger` page too, which seeded its slot `true`: a seed `true` no longer runs. **The guide's form for both — write the trigger `true` in `$connectedCallback` — then lost the request in 1 order of 5**: when the state's file took effect before fetch's script, the element got its first sync when it was defined, and its `false` won over what the page had written. The author chose that a path code wrote after the state loaded is not a seed (`engine.wrote`); the page writes the trigger in `$connectedCallback` now, and sends one request in every order. The proposal upstream ([wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)) does not have the distinction yet.
 - Custom elements in rows getting their inputs after they connect (§3.4 E) left every page as it was.
+
+## 10. The Cores of fetch, websocket and wakelock (2026-12-23)
+
+§5-2 named the lane and the I/O nodes' Cores. The lane was done (§8); #953 proposed the Cores, with a prototype for these three, and #952 reported what it found. The fix and the suites went in together: `fetchCore.exhaustive.test.ts`, `webSocketCore.exhaustive.test.ts` and `wakeLockCore.exhaustive.test.ts`.
+
+Two things differ from the suites above, both from #953:
+
+- **The search stops at states, not at a length.** The Core's internal state and the fake platform's make a key, and a state seen before is not dug into. When no new state is left, the result does not depend on the length of the sequence.
+- **A command inside an event is an operation.** Each step may carry "in the first event X, call Y". Every violation below appeared only with it: the laws hold without re-entrancy even in the code before the fix.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `FetchCore` | 2 requests in CI (3: 925 states, 5 s; 4: 5,915, 47 s) | 141 | *LatestWins*: `fetch → missing(1){error-info-changed: fetch}` |
+| `WebSocketCore` | 3 sockets not closed yet, 1 reconnect, `stale-after` on (4: 588 states, 4 s) | 280 | a `TypeError` out of a connect whose `readyState` event closes; the suite stops at it |
+| `WakeLockCore` | none | 31 | *OneLock*: `request → deny{error-info-changed: request} → grant{error-info-changed: request}` |
+
+The laws, from the execution model and the guidelines: *BindingsAgree* (what the events told is what the element holds), *PairAgrees* (`error` and `errorInfo`), *LatestWins* and *LoadingWhileRunning* (fetch), *OneConnection* / *OneLock*, *QuietAgrees* (when nothing is awaited, the outputs are the platform's facts), *StopStays* / *StopReleases*, *LastConnectOpens* / *LastRequestHolds*, *NeverThrows*.
+
+What the suites found beyond #952:
+
+- **A binding and its element disagreed.** `send()` refused, `connect()` inside its `errorInfo` event: the element's `error` was `null` and a bound `error` kept the refusal. `_setError` wrote the value first and fired `errorInfo`, then fired `error` with a failure already cleared. The rule is in [async-io-node-guidelines.md](./async-io-node-guidelines.md) §3.3.
+- **The first version of the fix was wrong**: `_onOpen` compared `_socketGen` with `_gen` after its event, and a `connect()` from the listener moves both. The suite gave `connect → open{loading-changed: connect}`.
+
+### 10.1 upload, credential, contacts, share and eyedropper (2026-12-23)
+
+The five that run one operation at a time on the lane, as fetch does. Their suites share the explorer and one description of such an operation, in `test-support/io-patterns/` (`explore.ts`, `one-operation.ts`); a package's file gives the commands, the platform's answers and what each answer writes. What the element holds is compared with a small reference whose one rule is §3.3 of the guidelines: **a command called inside an event takes effect as one called right after the step**, and the run it stopped writes nothing further.
+
+| Core | Lane | States (re-entrant), 2 requests | 3 requests | Before the fix |
+|---|---|---|---|---|
+| `ShareCore`, `ContactsCore` | `exhaust` | 86 | 568 (2 s) | *LatestWins*: `share → close(1){loading-changed: share}`; *StaleIsSilent*: `share{loading-changed: dispose}` |
+| `EyedropperCore` | `latest` | 150 | 1,357 (16 s) | *PairAgrees*: `open → fail(1){error-info-changed: open}`; *NothingLeft*: `open → open` |
+| `CredentialCore` | `latest` | 587 | not closed in 8 GB | *StaleIsSilent*: `get{loading-changed: get}`; *PairAgrees* and *NothingLeft* as eyedropper |
+| `UploadCore` | `latest` | 419 | closed (28 s) | *StaleIsSilent*: `upload{loading-changed: upload}`; *QuietAgrees*: `upload{loading-changed: abort}` |
+
+CI runs share and contacts with 3 requests and the others with 2; `CORE_CALLS` changes it. Three laws are new: *StaleIsSilent* (a run replaced or disposed asks the platform for nothing and writes nothing), *AsksOnce* (one command, one request) and *NothingLeft* (the lane keeps no entry of an operation that ended).
+
+What they found, besides the `error` / `errorInfo` pair (upload, credential, eyedropper; share and contacts refuse a retry there, since the operation is not over):
+
+- **A request nobody waits for was sent.** `upload()` inside the first `loading` event of an `upload()` sent the files twice, and `abort()` there did not stop the upload. credential asked the browser twice, and share and contacts opened their dialog for an element disposed in that event.
+- **A command was refused after the operation had ended.** share and contacts told `loading: false` before the lane let go, so a `share()` from that event was dropped without a word.
+- **`NothingLeft` needed no re-entrancy**: each operation of eyedropper and credential that a later one replaced stayed in the lane's list for the life of the element.
+- Beside the suites: a method, URL or header the browser refuses made `UploadCore.upload()` reject, and left `loading` true. It is an `invalid-argument` failure now.
+
+### 10.2 worker, sse, camera and speech recognition (2026-12-23)
+
+The four that hold one resource of the platform until something ends it — a worker, an `EventSource`, a camera's stream, a recognition session — and take it again by themselves: `restart-on-error`, `auto-reconnect` and `stale-after`, a page shown again, `max-restarts`. They share one more description, `one-resource.ts`: a package's file gives the commands, what the platform can do now, and the laws. The reference is what was asked last (§3.3 of the guidelines again), compared with the fake platform's own facts.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `WorkerCore` | 1 restart | 91 | *OneWorker*: `start a → start b{running-changed: start a}`; *StopStays*: `start a → start b{running-changed: terminate}` |
+| `SseCore` | 1 reconnect, `stale-after` on | 38 | *OneConnection*: `connect a → connect b{loading-changed: connect a}`; *StopStays*: `connect a → connect b{loading-changed: close}`; *ConnectedIsOpen*: `connect a → open{loading-changed: connect b}` |
+| `CameraCore` | 2 requests not answered yet (3: 306 states, 4 s) | 222 | *StopStays*: `start → stop`; *ActiveIsLive*: `start → grant(1){permission-changed: start}`; *ReadyIsLive*: `start → grant(1){active-changed: start}` |
+| `ListenCore` | 1 restart, one result a session | 134 one-shot, 259 continuous | *LastStartListens*: `start → stop → start`; *OwnWords*: `start → stop → say{final-changed: start}`; *StopStays*: `start → abort → end → start{error-info-changed: stop}` |
+
+**Two of these need no re-entrancy**, and no test had them:
+
+- **A camera stopped while the browser was asking came on.** `stop()` had no stream to stop yet, and the answer did not look whether the camera was still wanted. In Chromium and Firefox, `start()` then `stop()` left one live track and `active` true.
+- **A `start()` soon after `stop()` was lost.** The browser refuses a second session until the first one's `end`, and `ListenCore` took the refusal for "already listening". It waits for that `end` now. With Chromium's own recognition, `start → abort → start` went from never listening to listening.
+
+With a command inside an event: a worker the page terminated in its `error` event was started again by `restart-on-error`; a second worker or `EventSource` was left with nobody to stop it; an `EventSource` closed in the event of its opening left `connected` true. These were also reproduced in real browsers with the built packages, and are gone with the fix.
+
+**Left.** 19 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.

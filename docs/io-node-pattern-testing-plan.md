@@ -213,13 +213,15 @@ packages/fetch/__tests__/patterns/binding.test.ts
 test-support/io-patterns/recorder.ts   # After both pilots establish a shared shape.
 ```
 
+`test-support/io-patterns/` exists since 2026-12-23, for another kind of test: the explorer of the Cores' exhaustive suites and the descriptions of a one-at-a-time operation and of a resource held until something ends it ([formal-methods-study.md](./formal-methods-study.md) §10). A change under `test-support/` selects every package whose `__tests__` import it (`scripts/verify.mjs`, which CI calls), so there is no list of consumers to keep.
+
 Existing Vitest includes discover tests under `__tests__`. Keep initial helpers within each package. When extracting shared code, use `test-support/io-patterns/` as its single source; do not add test-only dependencies to production `io-core` or `src/protocol`. Shared helpers return records without importing Vitest; assertions use each package's Vitest installation. Never directly edit synchronized generated files.
 
 The fetch package owns the real-tag binding pilot. When that work starts, declare state/debounce as local development dependencies and update the lockfile; do not depend on undeclared sibling `node_modules`. If consuming package exports, build state/debounce from source before running tests so stale committed dist cannot produce a misleading pass.
 
 [Current CI](../.github/workflows/ci.yml) mainly selects packages from changes under `packages/<name>/`. In the same change that extracts shared helpers:
 
-- Select all consumer package tests when `test-support/io-patterns/**` changes.
+- Select all consumer package tests when `test-support/io-patterns/**` changes (done, see above).
 - Select the binding pilot for changes to fetch/state/debounce, binding fixtures, relevant shared protocol/IO-core sources, runner, or CI definitions; install/build its dependencies first.
 - Update the consumer inventory and change detection whenever a new tag joins.
 

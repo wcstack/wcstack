@@ -163,7 +163,7 @@ Like `<wcs-geo>`, it has two phases: a **one-shot** recognition (default) and a 
 
 | Command | Meaning |
 |---|---|
-| `start()` | begin a session (resets transcripts) |
+| `start()` | begin a session (resets transcripts). While a stopped session is still ending, the new one begins at its end — the browser runs one at a time — and what the old one still says is dropped. Since 4.36; before, such a `start()` was lost |
 | `stop()` | stop gracefully (no auto-restart) |
 | `abort()` | stop immediately |
 
