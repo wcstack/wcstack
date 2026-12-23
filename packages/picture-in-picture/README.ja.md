@@ -189,7 +189,7 @@ if (pip.error) {
 | コマンド                      | 説明 |
 |-------------------------------|------|
 | `requestPictureInPicture()`   | `target` の `<video>` を解決し、Picture-in-Picture を要求する。例外を投げない: `<video>` でない target・非対応API・gesture 制約による reject（`NotAllowedError`）は全て `error` に集約される。 |
-| `exitPictureInPicture()`      | Picture-in-Picture を終了する。何も PiP 中でなければ**silent no-op**（`@wcstack/fullscreen` の `exitFullscreen()` と同型 — `docs/fullscreen-tag-design.md` §7 参照）。 |
+| `exitPictureInPicture()`      | Picture-in-Picture を終了する。何も PiP 中でなければ**silent no-op**（`@wcstack/fullscreen` の `exitFullscreen()` と同型 — `docs/fullscreen-tag-design.md` §7 参照）。ブラウザがまだ要求に答えていない間に呼ぶと、要求が通り次第終了します。4.37（未リリース）から。それまでは、そのような呼び出しは忘れられていました。 |
 
 ### ユーザージェスチャー要件
 

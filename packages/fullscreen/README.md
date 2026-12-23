@@ -117,7 +117,7 @@ In a frame the policy forbids, WebKit (Safari) writes an error to the console ea
 | Command             | Async | Description |
 | --------------------- | ------ | ------------ |
 | `requestFullscreen()` | yes   | Resolve `target` and call `requestFullscreen()` on it. |
-| `exitFullscreen()`     | yes   | Call `document.exitFullscreen()`. Silent no-op if nothing is currently fullscreen. |
+| `exitFullscreen()`     | yes   | Call `document.exitFullscreen()`. Silent no-op if nothing is currently fullscreen. Called while the browser has not answered a request yet, it leaves fullscreen as soon as the request is granted. Since 4.37 (not released yet); before, such a call was forgotten. |
 
 ## Attributes / Inputs
 

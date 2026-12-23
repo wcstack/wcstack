@@ -368,6 +368,19 @@ describe("<wcs-fullscreen>", () => {
       expect(el.active).toBe(true);
     });
 
+    it("接続時の change の中で外されたら、document を聞き始めない", async () => {
+      const { el, events } = await activeEl();
+      el.remove();
+      const listen = vi.spyOn(document, "addEventListener");
+      el.addEventListener("wcs-fullscreen:change", () => el.remove(), { once: true });
+
+      document.body.appendChild(el); // target はまだ fullscreen: change（true）を接続の途中で知らせる
+
+      expect(el.isConnected).toBe(false);
+      expect(events).toEqual([{ active: false }, { active: true }, { active: false }]);
+      expect(listen.mock.calls.filter(([type]) => type.includes("fullscreen"))).toEqual([]);
+    });
+
     it("切断のあいだに fullscreen が終わっていれば、再接続しても false のまま", async () => {
       const { el, events } = await activeEl();
       el.remove();

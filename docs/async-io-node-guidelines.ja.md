@@ -134,7 +134,7 @@ private _setState(v: T): void {
 - イベントは必ず `bubbles: true`
 - `detail` には新しい値**そのもの**を載せる。プロトコル既定の getter は `(e) => e.detail` なので、`getter` なしで宣言した property はどのアダプタでも `detail` がそのまま読まれる。`detail` がオブジェクトになる property（1 イベントから複数 property を派生させる形、§4.2）は `getter` を宣言しなければならない（MUST）。いずれの形でも public getter と取り出される値は同じ論理状態を表すこと（§3.3.1）
 - **イベント性のもの（クリック・メッセージ等、毎回発火が意味を持つ）は同値ガードしない**。状態性のもの（permission・loading 等）はガードする。どちらかを設計ドキュメントで明示する
-- **受けた側は、イベントの中で次のコマンドを呼んでよい（前提にすること — MUST）。** 発火は同期で、event token と command token も同期である: `$on` から `$command.retry.emit()` を呼べば、`dispatchEvent` が戻る前に要素へ届く。発火の後も書き続ける実行は、自分がまだ現在の実行かを確かめ（発火の前に捕捉した世代、または lane の門）、違えばそこで止まらなければならない（MUST）。2 つのイベントで知らせる 2 つの値（`error` と `errorInfo`）は、最初の発火の前に両方を入れ（MUST）、2 つ目の発火は、運ぶ値が今も要素の値であるときだけ行う。そうしないと、要素がもう持っていない失敗が束縛した側に残る（issue #952）。12 のパッケージ（fetch・websocket・wakelock・upload・credential・contacts・share・eyedropper・worker・sse・camera・speech）の `*Core.exhaustive.test.ts` は、すべてのイベントの中でコマンドを呼ぶ（[formal-methods-study.ja.md](./formal-methods-study.ja.md) §10）
+- **受けた側は、イベントの中で次のコマンドを呼んでよい（前提にすること — MUST）。** 発火は同期で、event token と command token も同期である: `$on` から `$command.retry.emit()` を呼べば、`dispatchEvent` が戻る前に要素へ届く。発火の後も書き続ける実行は、自分がまだ現在の実行かを確かめ（発火の前に捕捉した世代、または lane の門）、違えばそこで止まらなければならない（MUST）。2 つのイベントで知らせる 2 つの値（`error` と `errorInfo`）は、最初の発火の前に両方を入れ（MUST）、2 つ目の発火は、運ぶ値が今も要素の値であるときだけ行う。そうしないと、要素がもう持っていない失敗が束縛した側に残る（issue #952）。16 のパッケージ（fetch・websocket・wakelock・upload・credential・contacts・share・eyedropper・worker・sse・camera・speech・fullscreen・pointer-lock・picture-in-picture・screen-orientation）の `*Core.exhaustive.test.ts` は、すべてのイベントの中でコマンドを呼ぶ（[formal-methods-study.ja.md](./formal-methods-study.ja.md) §10）
 
 ### 3.3.1 producer snapshot contract（MUST）
 

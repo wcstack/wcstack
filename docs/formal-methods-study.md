@@ -252,4 +252,19 @@ The four that hold one resource of the platform until something ends it — a wo
 
 With a command inside an event: a worker the page terminated in its `error` event was started again by `restart-on-error`; a second worker or `EventSource` was left with nobody to stop it; an `EventSource` closed in the event of its opening left `connected` true. These were also reproduced in real browsers with the built packages, and are gone with the fix.
 
-**Left.** 19 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.
+### 10.3 fullscreen, pointer lock, Picture-in-Picture and screen orientation (2026-12-24)
+
+The first three put one element into a state the page has one of. The browser decides, and answers a request later: with the call's promise, or, for the prefixed fullscreen API and Firefox's pointer lock, with an event on the document alone. What the page asked for can also be undone from outside (Esc, another element). They share one more description, `one-target.ts`; screen orientation uses `one-resource.ts`.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `FullscreenCore` | 2 requests or exits not answered yet | 478 with a promise, 150 with events | *LastWins*: `observe → request → exit`; *ListensWhileWatching*: `observe{supported-changed: dispose}`; *BindingsAgree*: `observe → requestNothing{error-info-changed: requestNothing}`; *ActiveIsFact*: `observe → requestNothing{error-info-changed: request} → grant{error-info-changed: dispose}` |
+| `PointerLockCore` | the same | 320 with a promise, 139 with events | the first three as fullscreen; *ErrorIsLast*: `observe → request → other → exit → deny` |
+| `PipCore` | the same | 350 | the first three as fullscreen |
+| `ScreenOrientationCore` | none (the browser refuses a waiting `lock()` itself) | 420 | *ListensWhileWatching* as fullscreen; *BindingsAgree*: `observe{change: landscape} → deny{error-info-changed: unlock}` |
+
+**An exit while the browser was answering was forgotten**, and that needs no re-entrancy: `exitFullscreen()` found nothing fullscreen, did nothing, and the page went fullscreen after it. In Chromium, Firefox and WebKit a click that asks and leaves stayed in fullscreen; so did the pointer lock and Picture-in-Picture where the browser has them. The exit does not cancel the request — a refusal is still told, as a test already asked — and what it would leave is left as soon as it is granted.
+
+One thing is outside the laws: where events answer, they do not say whose request they answer, so a request made before a `dispose()` and granted after the next `observe()` looks like one from outside, and an exit in between does not undo it.
+
+**Left.** 15 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.
