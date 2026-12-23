@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Upgrading
+
+- `@wcstack/server`: **`happy-dom` is no longer installed with it.** A project that imports `happy-dom` without listing it — `new Window()` for `installGlobals()`, vitest's `environment: "happy-dom"` — found it only because the server depended on it: add it with `npm install -D happy-dom`. The server's helpers and `@wcstack/testing` work on its window as before.
+
+### Changed
+
+- `@wcstack/server`: **renders on [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom), a fork of happy-dom 21.0.4 with fixes for rendering.** On the same server, a list of 1 000 rows renders 1.8 times as fast as on happy-dom, a list of 10 000 rows 9 times, `examples/ssr` with 1 000 users 1.8 times and a minimal page 1.3 times (Linux, CI), with the same HTML byte for byte on the 23 pages compared.
+  - A `<select>` has the option selected that browsers select, which changes what a component reads from it during a render. A `<template>` in a table is read as in browsers where `setInnerHTML()` does not reach: without its end tag, or in the HTML an `innerHTML:` binding sets.
+  - The dependency is an exact version (`21.0.4-wcs.4`), as `@wcstack/state`'s is: a new version of happy-dom comes with a release of the server.
+  - A process that already has a happy-dom window — vitest's `environment: "happy-dom"`, `installGlobals()` — renders on that window's library, so a test that has called `bootstrapState()` renders as before: the element classes extend the window's `HTMLElement`, which another library cannot construct (`TypeError: Illegal constructor`). The first render decides; a test that renders first and then sets up a window of its own has to do it the other way round.
+  - The first render loads it, not the import of `@wcstack/server`: a test that uses only the server's helpers on its own `happy-dom`, as `@wcstack/testing` does, does not load a second DOM (330 to 570 ms for each test file, measured on Windows).
+  - `installGlobals()` takes the window of any version of happy-dom, in its types too (`GlobalsWindow`).
+
 ## [4.36.0] — 2026-12-23
 
 ### Upgrading

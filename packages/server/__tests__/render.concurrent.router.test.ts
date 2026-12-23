@@ -88,9 +88,13 @@ describe('renderToString — <wcs-head> と、描画ごとの文書', () => {
       connectedCallbackPromise!: Promise<void>;
       connectedCallback() {
         const doc = document;
-        this.connectedCallbackPromise = sleep(20).then(() => {
+        this.connectedCallbackPromise = (async () => {
+          // 状態が <title> を書くのを待つ（混んだ機械では、決まった時間では足りない）。その後の 20 ms は、
+          // 混ざるなら、ほかのページのものが入る時間
+          for (let i = 0; doc.title === '' && i < 400; i++) await sleep(5);
+          await sleep(20);
           sink.push({ base: doc.baseURI, title: doc.title, metas: [...doc.querySelectorAll('head meta')].map((m) => m.getAttribute('name')!) });
-        });
+        })();
       }
     });
   };

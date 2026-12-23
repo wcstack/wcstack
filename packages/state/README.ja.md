@@ -3701,7 +3701,7 @@ it("描画・再描画・ハンドラ実行", async () => {
 
 ### 2. 素の Node（vitest なし）
 
-`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
+`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（4.37（未リリース）から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
 
 ```js
 import { Window } from "happy-dom";

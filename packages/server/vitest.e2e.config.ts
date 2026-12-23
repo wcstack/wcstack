@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     globals: true,
-    environment: 'happy-dom',
+    environment: './__e2e__/environment.ts',
     include: ['__e2e__/**/*.{test,spec}.{js,ts}'],
   },
 });
