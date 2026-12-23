@@ -26,6 +26,19 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
   - `stop` inside the `errorInfo` that `start()` clears was followed by the stopped session's `userState` and `screenState`.
   - A command from the `errorInfo` event left the earlier failure in a bound `error`; with `<wcs-midi>`, which tells `error` first, `errorInfo` was still the previous one in the `error` event.
   - An element taken out of the page inside its first permission event kept listening for the permission's changes.
+- `@wcstack/camera`: **`<wcs-recorder>` no longer loses a clip or a recording after `stop()`** (#953). A browser delivers the clip a moment after `stop()`. An element that left the page in that moment dropped the clip, and a `start()` in it was dropped as a second one of the same recording: it begins the next recording now, once the clip has arrived. Seen in Chromium and Firefox.
+- `@wcstack/camera`: `start()` on `<wcs-recorder>` with a stream whose tracks have all ended threw a `NotSupportedError`. It goes to `error` and `errorInfo` now, as every other failure.
+- `@wcstack/timer`: **`resume` waits for the time left of the period** also after a change of `interval`, and after an earlier run that was stopped in the middle of a period (#953). It counted from `elapsed`, which goes on over both, so the first tick came up to a whole period early or late.
+- `@wcstack/speech`: `<wcs-speak>` stayed `paused` while it spoke, when an utterance had failed while paused and another was waiting (#953).
+- `@wcstack/timer`, `@wcstack/raf`, `@wcstack/debounce`, `@wcstack/defined`, `@wcstack/speech` (`<wcs-speak>`), `@wcstack/camera` (`<wcs-recorder>`), `@wcstack/audio`: **a command issued inside an event of the element takes effect as one issued after it** (#953).
+  - `<wcs-timer>`, `<wcs-raf>`: `start` in the handler of the last `tick` of a `repeat` or `once` run was dropped; it begins the next run. The element's own `running` is `false` in that handler already; `wcs-timer:running-changed` and `wcs-raf:running-changed` still come after it.
+  - `<wcs-timer>`: a change of `interval` inside `running` left two intervals ticking, and `stop` there left `elapsed` counting.
+  - `<wcs-debounce>`, `<wcs-throttle>`: `trigger` inside `fired` (or a `source` written inside `settled`) was lost, and `flush` there told the same payload twice.
+  - `<wcs-speak>`: `cancel` inside the `pending` event of a `speak` did not cancel it, and a `speak` there was spoken first.
+  - `<wcs-recorder>`: `stop` inside the events of a `start()` did not stop it, and a `start` inside `recorded` was dropped.
+  - `<wcs-audio>`: an element taken out of the page inside `warnings` threw a `TypeError` and left its nodes connected, and a note played there did not sound. `warnings` is told when the graph is built, not in the middle of it.
+  - `<wcs-defined>`: an element taken out of the page inside its first `change` left the `timeout` running.
+  - `<wcs-speak>`, `<wcs-recorder>`: a command from the `errorInfo` event left the earlier failure in a bound `error`. In `<wcs-audio>`, which tells `error` first, `errorInfo` was still the previous one in the `error` event.
 
 ## [4.36.0] — 2026-12-23
 

@@ -743,3 +743,43 @@ describe("RafCore: rAF 不在環境（never-throw・§3.7 呼び出し時解決�
     }
   });
 });
+
+describe("RafCore: イベントの中のコマンド（issue #953）", () => {
+  it("最後のフレームの tick の中の start は、次の run を始める", () => {
+    const { core, scheduler } = createCore();
+    const running = collectBooleans(core, "wcs-raf:running-changed");
+    core.addEventListener("wcs-raf:tick", () => core.start({ repeat: 1 }), { once: true });
+    core.start({ repeat: 1 });
+    scheduler.pump(100);
+    expect(core.running).toBe(true);
+    expect(scheduler.pending).toBe(1);
+    scheduler.pump(116);
+    expect(core.tick).toBe(2);
+    expect(core.running).toBe(false);
+    expect(running.at(-1)).toBe(false);
+  });
+
+  it("tick の中の observe は、動いているループを数え直さない", () => {
+    const { core, scheduler } = createCore();
+    const ticks = collectTicks(core);
+    core.addEventListener("wcs-raf:tick", () => { void core.observe(); }, { once: true });
+    core.start();
+    scheduler.pump(100);
+    expect(scheduler.pending).toBe(1);
+    scheduler.pump(116);
+    expect(ticks.map(({ dt }) => dt)).toEqual([0, 16]);
+    core.dispose();
+  });
+
+  it("dispose が知らせる running-changed の中の observe は、購読を残す", () => {
+    const { core } = createCore();
+    void core.observe();
+    core.start();
+    const suspended = collectBooleans(core, "wcs-raf:suspended-changed");
+    core.addEventListener("wcs-raf:running-changed", () => { void core.observe(); core.start(); }, { once: true });
+    core.dispose();
+    setVisibility("hidden");
+    expect(suspended).toEqual([true]);
+    core.dispose();
+  });
+});

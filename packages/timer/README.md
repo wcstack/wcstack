@@ -125,11 +125,11 @@ When `<wcs-timer>` is connected to the DOM, it automatically starts an interval 
 
 | Command   | Description                                                              |
 | --------- | ----------------------------------------------------------------------- |
-| `start`   | Begin ticking (no-op if already running).                               |
+| `start`   | Begin ticking (no-op if already running). Called in the handler of the last `tick` of a `repeat` / `once` run, it begins the next run. Since 4.37 (not released yet); before, that call was dropped. |
 | `stop`    | Stop ticking; `tick` / `elapsed` are retained.                          |
 | `reset`   | Stop and reset `tick` / `elapsed` to `0`. The change is published: `wcs-timer:tick` is dispatched with `{ count: 0, elapsed: 0 }`, so an `eventToken.tick` handler runs for a reset too — test `event.detail.count > 0` where only a real tick should act. |
 | `pause`   | Suspend ticking, preserving the partial period and elapsed time.        |
-| `resume`  | Continue from a `pause`, honoring the remaining time of the period.     |
+| `resume`  | Continue from a `pause`, honoring the remaining time of the period. Up to 4.36 that time was wrong after a change of `interval`, or when an earlier run had been stopped in the middle of a period. |
 
 A live `interval` change is applied immediately only while the timer is **running**. Changing `interval` while **paused** has no effect on the current period; the new value takes effect on the next `start`.
 

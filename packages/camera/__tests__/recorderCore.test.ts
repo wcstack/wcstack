@@ -664,4 +664,74 @@ describe("RecorderCore", () => {
       expect(isRecording(stream)).toBe(false);
     });
   });
+
+  describe("始まらない録画、終わりかけの録画、イベントの中のコマンド（issue #953）", () => {
+    it("MediaRecorder.start() が投げても投げ返さず、error に流す（トラックが全部終わった stream）", () => {
+      const core = new RecorderCore();
+      const recording = capture(core, "wcs-recorder:recording-changed");
+      const start = vi.spyOn(FakeMediaRecorder.prototype, "start")
+        .mockImplementation(() => { throw Object.assign(new Error("tracks ended"), { name: "NotSupportedError" }); });
+      try {
+        core.attachStream(makeStream());
+        expect(() => core.start()).not.toThrow();
+      } finally {
+        start.mockRestore();
+      }
+      expect(core.error?.name).toBe("NotSupportedError");
+      expect(core.recording).toBe(false);
+      expect(recording).toEqual([]);
+      core.start();
+      expect(core.recording).toBe(true);
+      expect(core.error).toBeNull();
+    });
+
+    describe("stop() の後、クリップが届く前（ブラウザでは onstop が後から来る）", () => {
+      beforeEach(() => { FakeMediaRecorder.deferStop = true; });
+      afterEach(() => { FakeMediaRecorder.deferStop = false; });
+
+      it("dispose しても、クリップは届く", () => {
+        const core = new RecorderCore();
+        const recorded = capture(core, "wcs-recorder:recorded");
+        core.attachStream(makeStream());
+        core.start();
+        core.stop();
+        core.dispose();
+        expect(core.recording).toBe(false);
+        FakeMediaRecorder.instances.at(-1)!.finishStop(new Blob(["clip"]));
+        expect(recorded).toHaveLength(1);
+      });
+
+      it("start は、クリップが届いてから次の録画を始める。stop はそれを取り消す", () => {
+        const core = new RecorderCore();
+        const recorded = capture(core, "wcs-recorder:recorded");
+        core.attachStream(makeStream());
+        core.start();
+        const first = FakeMediaRecorder.instances.at(-1)!;
+        core.stop();
+        core.start();
+        expect(FakeMediaRecorder.instances.at(-1)).toBe(first);
+        first.finishStop(new Blob(["clip"]));
+        expect(recorded).toHaveLength(1);
+        expect(core.recording).toBe(true);
+        const second = FakeMediaRecorder.instances.at(-1)!;
+        expect(second).not.toBe(first);
+        core.stop();
+        core.start();
+        core.stop();
+        second.finishStop();
+        expect(core.recording).toBe(false);
+        expect(FakeMediaRecorder.instances.at(-1)).toBe(second);
+      });
+    });
+
+    it("recorded の中の start は、次の録画を始める", () => {
+      const core = new RecorderCore();
+      core.attachStream(makeStream());
+      core.start();
+      core.addEventListener("wcs-recorder:recorded", () => core.start(), { once: true });
+      core.stop();
+      expect(core.recording).toBe(true);
+      expect(FakeMediaRecorder.instances.at(-1)!.state).toBe("recording");
+    });
+  });
 });
