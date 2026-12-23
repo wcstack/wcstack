@@ -4,7 +4,7 @@
  * must reach the core through the names the build shortened. vitest isolates this file.
  */
 import { describe, it, expect, beforeAll } from "vitest";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -22,6 +22,8 @@ let entry: { getBindingsReady(root: Node): Promise<void> };
 
 beforeAll(async () => {
   const outdir = resolve(__dirname, "../node_modules/.cache/state-next/split");
+  // The chunks' names carry a hash: without this, every build's stay here and are minified again on each run.
+  rmSync(outdir, { recursive: true, force: true });
   mkdirSync(outdir, { recursive: true });
   await build({
     entryPoints: { core: resolve(__dirname, "../src/core.ts"), ...Object.fromEntries(FEATURES.map((f) => [`features/${f}`, resolve(__dirname, `../src/features/${f}.ts`)])) },

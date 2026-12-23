@@ -654,4 +654,34 @@ describe("ShareCore", () => {
       }
     });
   });
+
+  describe("イベントの中で呼ばれたコマンド（#953）", () => {
+    // happy-dom は { once: true } を、呼んだ後に外す（ブラウザは前）: 中で同じイベントが起きると、また呼ばれる
+    const onFirst = (core: EventTarget, event: string, run: () => void): void => {
+      let called = false;
+      core.addEventListener(event, () => { if (!called) { called = true; run(); } });
+    };
+
+    it("loading が false になったイベントの中の share() は、断られずに始まる", async () => {
+      const fn = installShare(() => Promise.resolve());
+      const core = new ShareCore();
+      let again: Promise<unknown> | null = null;
+      core.addEventListener("wcs-share:loading-changed", (e) => {
+        if (!(e as CustomEvent).detail) again ??= core.share({ title: "a" });
+      });
+      await core.share({ title: "a" });
+      await again;
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(core.loading).toBe(false);
+    });
+
+    it("始まりのイベントの中で dispose() されたら、共有のダイアログを開かない", async () => {
+      const fn = installShare(() => Promise.resolve());
+      const core = new ShareCore();
+      onFirst(core, "wcs-share:loading-changed", () => core.dispose());
+      await expect(core.share({ title: "a" })).resolves.toBeNull();
+      expect(fn).not.toHaveBeenCalled();
+      expect(core.loading).toBe(false);
+    });
+  });
 });

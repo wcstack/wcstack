@@ -637,3 +637,101 @@ describe("CameraCore", () => {
     });
   });
 });
+
+describe("イベントの中で呼ばれたコマンド（#953）", () => {
+  let media: InstalledMedia;
+  beforeEach(() => { media = installMedia(); });
+  afterEach(() => { media.uninstall(); vi.unstubAllGlobals(); });
+  // happy-dom は once のリスナーを、呼んだ後に外す（標準は呼ぶ前）。中でもう一度発火すると、また呼ばれる
+  const onFirst = (core: CameraCore, event: string, run: () => void, when: (detail: any) => boolean = () => true) => {
+    let done = false;
+    core.addEventListener(`wcs-camera:${event}`, (e) => {
+      if (done || !when((e as CustomEvent).detail)) return;
+      done = true;
+      run();
+    });
+  };
+
+  it("取得を待つ間に stop() すると、許可が下りても点かない（イベントの外でも起きていた）", async () => {
+    const stream = new FakeMediaStream("late");
+    media.resolveWith(stream);
+    const core = new CameraCore();
+    core.start();
+    core.stop();
+    await flush();
+    expect(stream.getTracks().every((track) => track.stopped)).toBe(true);
+    expect(core.active).toBe(false);
+  });
+
+  it.each(["permission-changed", "device-changed", "active-changed"])("取得を知らせる %s の中で stop() すると、消えたストリームを渡さず、点いていると言わない", async (event) => {
+    const stream = new FakeMediaStream("s");
+    media.resolveWith(stream);
+    const core = new CameraCore();
+    const ready: unknown[] = [];
+    core.addEventListener("wcs-camera:stream-ready", (e) => ready.push(e));
+    onFirst(core, event, () => core.stop());
+    core.start();
+    await flush();
+    expect(ready).toEqual([]);
+    expect(core.active).toBe(false);
+    expect(core.permission).toBe("granted");
+    expect(core.devices).toHaveLength(1); // 一覧の更新は、止めても続ける
+  });
+
+  it("前の失敗が消えるイベントの中で dispose() すると、その先を書かない", async () => {
+    const core = new CameraCore();
+    media.rejectWith("NotReadableError");
+    core.start();
+    await flush();
+    media.resolveWith(new FakeMediaStream("s"));
+    onFirst(core, "error", () => core.dispose());
+    core.start();
+    await flush();
+    expect([core.active, core.permission, core.devices]).toEqual([false, "prompt", []]);
+  });
+
+  it("許可の知らせの中で dispose() すると、その先を書かない", async () => {
+    media.resolveWith(new FakeMediaStream("s"));
+    const core = new CameraCore();
+    onFirst(core, "permission-changed", () => core.dispose());
+    core.start();
+    await flush();
+    expect([core.active, core.deviceId, core.devices]).toEqual([false, null, []]);
+  });
+
+  it("断られた知らせの中で start() すると、その望みは残る（隠れて戻ったときに取り直せる）", async () => {
+    media.rejectWith("NotAllowedError");
+    const core = new CameraCore();
+    onFirst(core, "error-info-changed", () => { media.resolveWith(new FakeMediaStream("again")); core.start(); });
+    core.start();
+    await flush();
+    expect([core.active, core.error, core.permission]).toEqual([true, null, "granted"]);
+    core.suspend();
+    core.resume();
+    await flush();
+    expect(core.active).toBe(true);
+  });
+
+  it("取り直すための片付けのイベントの中で stop() すると、取得を頼まない", async () => {
+    media.resolveWith(new FakeMediaStream("s"));
+    const core = new CameraCore();
+    core.start();
+    await flush();
+    onFirst(core, "active-changed", () => core.stop());
+    core.switchCamera();
+    await flush();
+    expect(media.control.calls).toHaveLength(1);
+    expect(core.active).toBe(false);
+  });
+
+  it("使えないカメラの知らせの中で start() しても、前の失敗を後から知らせない", async () => {
+    vi.stubGlobal("isSecureContext", false);
+    const core = new CameraCore();
+    const told: unknown[] = [];
+    core.addEventListener("wcs-camera:error", (e) => told.push((e as CustomEvent).detail));
+    onFirst(core, "error-info-changed", () => core.start());
+    core.start();
+    await flush();
+    expect(told).toEqual([core.error]);
+  });
+});

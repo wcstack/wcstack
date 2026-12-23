@@ -213,13 +213,15 @@ packages/fetch/__tests__/patterns/binding.test.ts
 test-support/io-patterns/recorder.ts   # After both pilots establish a shared shape.
 ```
 
+`test-support/io-patterns/` は 2026-12-23 にできた。ただし別の種類の試験のためのもので、Core の全列挙の探索と、「一度に 1 つの操作」と「終わるまで持ち続ける資源」の記述が入っている（[formal-methods-study.ja.md](./formal-methods-study.ja.md) §10）。`test-support/` の変更は、`__tests__` から import しているパッケージをすべて選ぶ（CI の呼ぶ `scripts/verify.mjs`）ので、consumer の一覧を保つ必要は無い。
+
 `__tests__` 以下に置けば既存の Vitest include で実行される。初期の helper は各パッケージ内に置く。共有化するときは `test-support/io-patterns/` を唯一のソースとし、production の `io-core` や `src/protocol` にテスト専用依存を入れない。共有 helper は Vitest を直接 import せず、記録データを返し、各 package の Vitest で assertion する。同期済み生成ファイルは直接編集しない。
 
 実タグの binding pilot は fetch パッケージが所有し、必要になった段階で state/debounce をローカル開発依存として宣言し lockfile を更新する。未宣言の兄弟 `node_modules` に依存させない。package export を使う場合は state/debounce をソースからビルドして実行し、古い committed dist に対してだけ緑になるのを防ぐ。
 
 [現在の CI](../.github/workflows/ci.yml) は主に `packages/<name>/` の変更で対象を選ぶ。共有 helper の抽出と同じ変更で、次を追加する。
 
-- `test-support/io-patterns/**` 変更時は全 consumer の package test を選択する。
+- `test-support/io-patterns/**` 変更時は全 consumer の package test を選択する（済み。上のとおり）。
 - fetch/state/debounce、binding fixture、関連する共有 protocol/IO-core ソース、runner、CI 定義の変更時は binding pilot を選択し、依存の install/build を先に行う。
 - 新しいタグを参加させるときは consumer 一覧と変更検出を同時に更新する。
 

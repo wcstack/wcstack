@@ -1216,3 +1216,79 @@ describe("WebSocketCore", () => {
     });
   });
 });
+
+describe("WebSocketCore — イベントの中からの次のコマンド（issue #952）", () => {
+  let originalWebSocket: typeof WebSocket;
+  beforeEach(() => {
+    originalWebSocket = globalThis.WebSocket;
+    (globalThis as any).WebSocket = MockWebSocket;
+    MockWebSocket.resetInstances();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    globalThis.WebSocket = originalWebSocket;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const sockets = () => MockWebSocket.instances;
+  // happy-dom は once のリスナーを、呼んだ後に外す（標準は呼ぶ前）。中でもう一度発火すると、また呼ばれる
+  const once = (core: WebSocketCore, event: string, run: () => void) => {
+    let done = false;
+    core.addEventListener(`wcs-ws:${event}`, () => {
+      if (done) return;
+      done = true;
+      run();
+    });
+  };
+
+  it("切断のイベントの中で connect() しても、auto-reconnect の接続は増えない", () => {
+    const core = new WebSocketCore();
+    const options = { autoReconnect: true, reconnectInterval: 10 };
+    core.connect("ws://x", options);
+    sockets()[0]!.simulateOpen();
+    once(core, "connected-changed", () => core.connect("ws://x", options));
+    sockets()[0]!.simulateClose(1006);
+    expect(core.loading).toBe(true);
+    sockets()[1]!.simulateOpen();
+    vi.advanceTimersByTime(1000);
+    expect(sockets()).toHaveLength(2);
+    expect(core.connected).toBe(true);
+  });
+
+  it("接続を始めるイベントの中で dispose() すると、ソケットを開かない", () => {
+    const core = new WebSocketCore();
+    once(core, "loading-changed", () => core.dispose());
+    core.connect("ws://x");
+    expect(sockets()).toHaveLength(0);
+    expect(core.loading).toBe(false);
+  });
+
+  it("接続を始めるイベントの中で close() すると、ソケットを開かず loading も戻る", () => {
+    const core = new WebSocketCore();
+    once(core, "loading-changed", () => core.close());
+    core.connect("ws://x");
+    expect(sockets()).toHaveLength(0);
+    expect(core.loading).toBe(false);
+    expect(core.readyState).toBe(MockWebSocket.CLOSED);
+  });
+
+  it("readyState のイベントの中で close() しても connect() は投げず、開いたソケットは閉じる", () => {
+    const core = new WebSocketCore();
+    once(core, "readystate-changed", () => core.close());
+    expect(() => core.connect("ws://x")).not.toThrow();
+    sockets()[0]!.simulateOpen();
+    expect(sockets()[0]!.close).toHaveBeenCalled();
+    expect(core.connected).toBe(false);
+  });
+
+  it("断られた send() の errorInfo で connect() すると、束縛した側に error が残らない", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const core = new WebSocketCore();
+    const bound: unknown[] = [];
+    core.addEventListener("wcs-ws:error", (e) => bound.push((e as CustomEvent).detail));
+    once(core, "error-info-changed", () => core.connect("ws://x"));
+    core.send("x");
+    expect(core.error).toBeNull();
+    expect(bound.at(-1)).toBeNull();
+  });
+});

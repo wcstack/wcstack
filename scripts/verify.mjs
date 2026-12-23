@@ -14,7 +14,8 @@
 //       release.yml's "Build all packages";
 //     - `devtools` and `router` when packages/state/ changed (their suites run packages/state/src: devtools'
 //       protocol drift test, router's routeRange.state test);
-//     - `state` when only its gates or their baselines in scripts/ changed.
+//     - `state` when only its gates or their baselines in scripts/ changed;
+//     - every package whose __tests__ import test-support/ when a file there changed.
 //
 // Usage:
 //   node scripts/verify.mjs --base <ref> [--head <ref> | --worktree] --list [--json]   the selection
@@ -64,7 +65,14 @@ export function select(changed, root = ROOT) {
   if (!touches('wcstack') && members.some(touches)) selected.push('wcstack');
   if (touches('state')) for (const pkg of ['devtools', 'router']) if (!selected.includes(pkg)) selected.push(pkg);
   if (changed.some((f) => /^scripts\/(check-state-[a-z]+\.mjs|state-[a-z]+-baseline\.json)$/.test(f)) && !selected.includes('state')) selected.push('state');
+  if (changed.some((f) => f.startsWith('test-support/'))) for (const pkg of all) if (!selected.includes(pkg) && usesTestSupport(pkg, root)) selected.push(pkg);
   return selected;
+}
+
+/** Whether a test of the package imports the shared test code (test-support/). */
+function usesTestSupport(pkg, root) {
+  const dir = join(root, 'packages', pkg, '__tests__');
+  return existsSync(dir) && readdirSync(dir, { recursive: true }).some((f) => /\.[cm]?[jt]s$/.test(f) && readFileSync(join(dir, f), 'utf8').includes('/test-support/'));
 }
 
 /**

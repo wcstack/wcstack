@@ -49,7 +49,6 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | A custom element in a row or a branch gets its inputs after it connects | — | [input-after-connect](#input-after-connect) |
 | `#sync=` is removed | — (lint) | [sync-removed](#sync-removed) |
 | A state that is not an object fails the element's initialization | `#56`, which says what it got | [state-object](#state-object) |
-| On a server, each render has its own options and layout files | — | [server-per-render](#server-per-render) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 | The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
@@ -269,14 +268,6 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a page whose server sends `null` for a missing value, a list as the whole state (`[…]`), or a bare value.
 - **Told**: `#56` at run time; the 5.0 lint reports a JSON source it can read (`wcs/state-not-object`, error). 4.34 does not tell it: this was decided after it.
 - **For both**: send an object. Give the keys with empty values when there is nothing (`{"name": "", "roles": []}` rather than `null`), and wrap a list (`{"items": […]}`). It does the same on 4.x.
-
-<a id="server-per-render"></a>
-## On a server, each render has its own options and layout files
-
-- **4.x** (up to 4.35): with `@wcstack/server`, the options given to `bootstrapState()` stay in the process, so a page rendered without options takes those of the page rendered before it. The router reads the file of a `<wcs-layout src>` once per process and gives it to every later page, another host's included; it does not wait for it, so the first page is sent with an empty outlet.
-- **5.0**: a render starts from the defaults and takes only the options its own `bootstraps` pass (the `ssr` add-on does this; it is in the full entries). It reads its layout's file itself, and the server waits for it.
-- **Affected**: a server that passes its options in one render only (the first, say): its other pages are rendered with the defaults. A server that cannot reach the layout's file at the page's own origin: the render waits until the request fails, or `timeoutMs` runs out, and then sends the empty outlet 4.x sent at once. A page in a browser is not affected.
-- **For both**: pass the options in every render's `bootstraps`. Put the layout's template in the page (`layout="id"`), which needs no request.
 
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later

@@ -1,7 +1,7 @@
 import { STORAGE_EVENTS } from "../events.js";
 import { IWcBindable, StorageType, WcsStorageError } from "../types.js";
 import { WcsIoErrorInfo } from "./platformCapability.js";
-import { deriveStorageErrorInfo } from "./storageCapabilities.js";
+import { deriveStorageErrorInfo, WCS_STORAGE_ERROR_CODE } from "./storageCapabilities.js";
 
 /** What JSON cannot keep, named for the warning; `null` for a value it keeps. */
 function unkept(v: unknown): string | null {
@@ -12,6 +12,20 @@ function unkept(v: unknown): string | null {
   if (v instanceof Set) return "a Set";
   if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return "binary data";
   return null;
+}
+
+/** Answers in a row (see `_isEndless`) after which the element stops saving them. */
+const MAX_ANSWERS = 100;
+/** The longest pause (ms) inside one exchange of answers. */
+const ROUND = 250;
+
+/** What another tab saved. */
+interface Received {
+  text: string | null;
+  at: number;
+  /** Still in the task that brought it. */
+  now: boolean;
+  answered: boolean;
 }
 
 export class StorageCore extends EventTarget {
@@ -56,6 +70,14 @@ export class StorageCore extends EventTarget {
   /** Whether `[wcs/command-not-ready]` was said in this outage (an operation without a key; a key resets it). */
   private _toldNoKey = false;
   private _type: StorageType = "local";
+  /** What another tab saved last. */
+  private _received: Received | null = null;
+  /** The text of the last answer, its time, and how many came in a row. */
+  private _answer: string | null | undefined = undefined;
+  private _answeredAt = 0;
+  private _answers = 0;
+  /** This key's exchange did not end: its answers are no longer saved. */
+  private _endless = false;
   private _storageListener: ((e: StorageEvent) => void) | null = null;
   // Generation guard: bumped on dispose(). The cross-tab `storage` listener
   // captures the generation active when startSync() ran; a callback that fires
@@ -134,7 +156,13 @@ export class StorageCore extends EventTarget {
     // string via `getAttribute("storage-key") ?? ""`). Coercing to String keeps a
     // non-string assignment from poisoning the cross-tab `e.key !== _key`
     // comparison; empty keys are still rejected at operation time.
-    this._key = String(value);
+    const key = String(value);
+    if (key !== this._key) {
+      this._received = null;
+      this._answers = 0;
+      this._endless = false;
+    }
+    this._key = key;
     // ready again: an operation refused in the next outage is said again
     if (this._key) this._toldNoKey = false;
   }
@@ -277,11 +305,13 @@ export class StorageCore extends EventTarget {
       const storage = this._getStorage();
 
       if (value === null || value === undefined) {
+        if (this._isEndless(null)) return this._refuseAnswer();
         storage.removeItem(this._key);
         // The key holds nothing now. Saving `null` (clearing) keeps `null` as the value, as written; saving
         // `undefined` leaves no value, as a load of the key would (5.0 — up to 4.x both read back null).
         this._setValue(value);
       } else if (typeof value === "string") {
+        if (this._isEndless(value)) return this._refuseAnswer();
         storage.setItem(this._key, value);
         this._setValue(value);
       } else {
@@ -293,6 +323,7 @@ export class StorageCore extends EventTarget {
           }
           return v;
         });
+        if (this._isEndless(json)) return this._refuseAnswer();
         storage.setItem(this._key, json);
         this._setValue(value);
         if (lost !== null) this._warnUnkept(lost);
@@ -303,6 +334,53 @@ export class StorageCore extends EventTarget {
       this._setError(this._toStorageError("save", e), this._errName(e));
       this._setLoading(false);
     }
+  }
+
+  // Two tabs whose pages make different texts of one value answer each other without end: what one saves arrives in
+  // the other, whose state takes it in and saves its own, and so on, thousands of times a second (issue #963). Two
+  // versions of an app under one key do it, and so does a getter with something new in each text (a random id; a time
+  // stamp, until both tabs write the same millisecond) or with merged keys in another order.
+  // An *answer* is a save of another text than the one received, made in the task that brought it — or later, the
+  // text of the last answer again: a page that updates in a frame or in a task of its own. A page that saves on a
+  // timer in both tabs answers nothing. Merging tabs do answer, and end after a few.
+  private _isEndless(text: string | null): boolean {
+    const received = this._received;
+    if (received === null || text === received.text) return false;
+    const at = performance.now();
+    const again = text === this._answer && at - received.at < ROUND;
+    this._answer = text;
+    if (!received.now && !again) return false;
+    if (!received.answered) {
+      received.answered = true;
+      this._answers = received.at - this._answeredAt < ROUND ? this._answers + 1 : 1;
+    }
+    this._answeredAt = at;
+    if (this._answers > MAX_ANSWERS && !this._endless) {
+      this._endless = true;
+      this._warnEndless();
+    }
+    return this._endless;
+  }
+
+  // Not saved: storage keeps what the other tab saved, and the two are quiet. What the page changes after that is
+  // saved as before.
+  private _refuseAnswer(): void {
+    this._setError({
+      operation: "save",
+      message: `Not saved: another tab keeps replacing what this one saves under "${this._key}".`,
+    }, WCS_STORAGE_ERROR_CODE.SaveLoop);
+    this._setLoading(false);
+  }
+
+  private _warnEndless(): void {
+    console.warn(
+      `[@wcstack/storage] [wcs/storage-save-loop] Another tab and this one kept replacing what the other saved under ` +
+        `"${this._key}", ${MAX_ANSWERS} times in a row. This element no longer saves in answer to another tab (each goes ` +
+        "to `error`); what this page changes is still saved. The two pages make different texts of one value: two versions " +
+        "of the app under one key (change the key with the shape), or a getter whose text is new each time — a random id, a " +
+        "time stamp, merged keys in another order. See \"Persisting a form as one object\" in the README. (Said once per key.)",
+      this._target,
+    );
   }
 
   // An operation without a key does nothing, and only a page that binds `error` heard of it. In React and
@@ -383,6 +461,8 @@ export class StorageCore extends EventTarget {
       // value" inconsistency could persist after a cross-tab update.
       this._setError(null);
 
+      const received: Received = { text: e.newValue, at: performance.now(), now: true, answered: false };
+      this._received = received;
       if (e.newValue === null) {
         // removed in another tab: no value (5.0; up to 4.x null)
         this._setValue(undefined);
@@ -393,6 +473,14 @@ export class StorageCore extends EventTarget {
           this._setValue(e.newValue);
         }
       }
+      // The end of this task and its microtasks. (Not a timer: a hidden page's run once a second. Posted after the
+      // event, so a framework that renders in a message of its own, as React does, comes before it.)
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        received.now = false;
+        port1.close();
+      };
+      port2.postMessage(null);
     };
 
     globalThis.addEventListener("storage", this._storageListener);

@@ -877,4 +877,38 @@ describe("CredentialCore", () => {
       expect(() => core.dispose()).not.toThrow();
     });
   });
+
+  describe("イベントの中で呼ばれたコマンド（#953）", () => {
+    // happy-dom は { once: true } を、呼んだ後に外す（ブラウザは前）: 中で同じイベントが起きると、また呼ばれる
+    const onFirst = (core: EventTarget, event: string, run: () => void): void => {
+      let called = false;
+      core.addEventListener(event, () => { if (!called) { called = true; run(); } });
+    };
+
+    it("errorInfo のイベントの中でやり直すと、前の失敗は error に残らない", async () => {
+      const fn = installGet(() => Promise.resolve(new FakeCredential("a", "password")));
+      fn.mockRejectedValueOnce(new DOMException("busy", "NetworkError"));
+      const core = new CredentialCore();
+      let again: Promise<unknown> | null = null;
+      core.addEventListener("wcs-credential:error-info-changed", (e) => {
+        if ((e as CustomEvent).detail) again ??= core.get({ password: true } as CredentialRequestOptions);
+      });
+      await core.get({ password: true } as CredentialRequestOptions);
+      await again;
+      expect(core.value).toMatchObject({ id: "a" });
+      expect(core.error).toBeNull();
+      expect(core.errorInfo).toBeNull();
+    });
+
+    it("始まりのイベントの中で次の get() が始まったら、前の get() はブラウザに頼まない", async () => {
+      const fn = installGet(() => Promise.resolve(null));
+      const core = new CredentialCore();
+      let next: Promise<unknown> | null = null;
+      onFirst(core, "wcs-credential:loading-changed", () => { next = core.get({ mediation: "silent" }); });
+      await expect(core.get({ mediation: "optional" })).resolves.toBeNull();
+      await next;
+      expect(fn.mock.calls).toEqual([[{ mediation: "silent" }]]);
+      expect((core as any)._lane.inFlightCount).toBe(0);
+    });
+  });
 });
