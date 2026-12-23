@@ -267,4 +267,19 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 
 法則の外に置いたものが 1 つある。イベントで答えるブラウザは、誰の要求への答えかを言わない。`dispose()` の前の要求が、次の `observe()` の後に通ったら、外から入ったのと同じに見えるので、その間の解除は効かない。
 
-**残り。** ほかの 15 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。
+### 10.4 geolocation・clipboard・notification・midi・idle・permission（2026-12-24）
+
+どれも、自分の仕事のほかに許可を見張る。そこで偽の Permissions API `permissions.ts` を足して共有した。試験が言ったときに答え、答えは利用者が後から変えられ、付いたままの受け手を数える。記述は `one-resource.ts` を使う。操作と許可は状態の数を掛け合わせるので、4 つのスイートは組に分けた。geolocation と clipboard は、再入なしで全部を合わせたものも動かす（1,008 状態と 8,584 状態）。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `GeolocationCore` | 答えを待つ取得 2 件 | 取得と監視 104、許可 340 | *OneWatch*: `watch → dispose`、*LoadingWhileRunning*: `get → get → fix(1)`、*LastArrivalWins*: `get → watch → lose → fix(1)`、*BindingsAgree*: `get → fail(1){error-info-changed: get}` |
+| `ClipboardCore` | 終わっていない操作 2 件 | 操作 468、許可 950 | *BindingsAgree*: `startMonitor → dispose`、*LoadingWhileRunning*: `readText → readText → done(1)`、*MonitorsWhileAsked*: `startMonitor{monitoring-changed: stopMonitor}`、*ListensOnce*: `answer{read-permission-changed: dispose}` |
+| `NotificationCore` | 通知 2 件 | constructor 108、Service Worker 45、許可 520 | *CloseCloses*: `observe → notify → close`（Service Worker）、*BindingsAgree*: `observe → notify{error-info-changed: notify}`、*ListensOnce*: `observe → answer{permission-change: dispose}` |
+| `MidiCore` | 答えを待つ要求 2 件 | 接続 260、許可 702 | *ConnectedIsLive*: `request → grant → request`、*StopStays*: `request → grant{devices: close}`、*PairAgrees*: `request → deny{permission: request} → grant{error: send}`、*ListensOnce*: `request → answer{permission: dispose}` |
+| `IdleCore` | 答えを待つ `requestPermission()` 2 件 | 156 | *StaleIsSilent*: `start → deny{error-info-changed: start} → begin{error-info-changed: stop}`、*BindingsAgree*（API なし）: `start{error-info-changed: start}` |
+| `PermissionCore` | 答えを待つ問い合わせ 3 件 | 274 | *ListensOnce*: `observe → answer{change: dispose}`、*StateIsFact*: `observe → answer{change: observeUnknown} → answer → flip` |
+
+**6 つのうち 4 つは、再入なしでも法則を破った。** 共通するのは、同時に進むものがもう 1 つあること: もう 1 つの操作（まだ走っているのに `loading` が `false` になった）、閉じるときにまだ表示されていない通知、2 度目の要求が置き換えた `MIDIAccess`。閉じた通知は実物のブラウザでも試した。Firefox では、直す前は 5 回中 5 回開いたまま残り、直した後は 1 度も残らない。Chromium は、2 つの呼び出しの順をブラウザが守る。
+
+**残り。** ほかの 9 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。`error` を持たない Core も含めて、順番は #953 の表にある。

@@ -15,6 +15,17 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
   - A command from the `errorInfo` event that fails or succeeds at once left the earlier failure in a bound `error`, though the element's own was the new one, or `null`.
   - An element taken out of the page inside its first `supported` event kept listening to the document (or the video, or the screen), and `<wcs-fullscreen>` could say `active` again after it.
   - `<wcs-pointer-lock>`: an `exitPointerLock()` that releases a lock replaces a request still waiting for its answer, as `<wcs-fullscreen>`'s does: its refusal no longer reaches `error` after the exit.
+- `@wcstack/notification`: **a Service Worker notification closed before it is displayed is closed** (#953). `close(tag)` or `closeAll()` right after `notify()` looked for the notification before the browser had it, and it stayed on the screen: every time in Firefox; Chromium keeps the order itself. The calls for one tag run in the order they were made now. And where one notification replaced another with the same `tag` (the `constructor` backend), the `close` event of the first made the element forget the second, which `close(tag)` then left open.
+- `@wcstack/geolocation`, `@wcstack/clipboard`: **`loading` stays `true` until the last of overlapping operations has ended** (#953). Two `getCurrentPosition()`, or a read and a write, may run at the same time; the first to end cleared `loading` for both. A success also clears the failure of an operation that ended before it.
+- `@wcstack/geolocation`, `@wcstack/clipboard`: `dispose()` on a Core used without its tag ends what runs. `GeolocationCore` left the browser's watch running and `watching` `true` unless `clearWatch()` was called first, and `ClipboardCore` did not tell that `monitoring` had become `false`. The tags call `clearWatch()` / `stopMonitor()` themselves, so a page sees no change.
+- `@wcstack/midi`: a `request()` made while connected left the element listening to the access it replaced: after `close()`, plugging a device in threw a `TypeError` in the console.
+- `@wcstack/geolocation`, `@wcstack/clipboard`, `@wcstack/notification`, `@wcstack/midi`, `@wcstack/idle`, `@wcstack/permission`: **a command issued inside an event of the element takes effect as one issued after it** (#953).
+  - `clearWatch` inside `watching` left the browser watching, with `watching` `false`; `stopMonitor` inside `monitoring` left the element listening to `copy`, `cut` and `paste`.
+  - `close` inside `devices` left `<wcs-midi>` saying `connected` with no device.
+  - `close(tag)` inside the `errorInfo` that `notify()` clears did not close the notification.
+  - `stop` inside the `errorInfo` that `start()` clears was followed by the stopped session's `userState` and `screenState`.
+  - A command from the `errorInfo` event left the earlier failure in a bound `error`; with `<wcs-midi>`, which tells `error` first, `errorInfo` was still the previous one in the `error` event.
+  - An element taken out of the page inside its first permission event kept listening for the permission's changes.
 
 ## [4.36.0] — 2026-12-23
 

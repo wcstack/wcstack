@@ -163,7 +163,7 @@ Add the `monitor` attribute to republish document `copy` / `cut` / `paste` as re
 | ---------------- | ---------------------------------------- | -------------------------------------------------------------------- |
 | `text`           | `wcs-clipboard:read`                     | Plain text from the last `readText()` / `read()` (or `null`).        |
 | `items`          | `wcs-clipboard:read`                     | Normalized `ClipboardItem` snapshot from `read()` (`{ types, data }[]`), or `null`. |
-| `loading`        | `wcs-clipboard:loading-changed`          | `true` during any async read/write.                                  |
+| `loading`        | `wcs-clipboard:loading-changed`          | `true` during any async read/write. Operations may overlap: it stays `true` until the last of them has ended. Since 4.37 (not released yet); before, the first to end cleared it. |
 | `error`          | `wcs-clipboard:error`                    | Normalized `{ name, message }` (e.g. `NotAllowedError`, `NotSupportedError`). |
 | `errorInfo`      | `wcs-clipboard:error-info-changed`       | Serializable failure taxonomy (`WcsIoErrorInfo`), or `null`. Additive — derived from `error.name` (`NotSupportedError` → `capability-missing`, `NotAllowedError` → `not-allowed`, else → `clipboard-error`). The `error` shape is unchanged. |
 | `readPermission` | `wcs-clipboard:read-permission-changed`  | `"prompt"` / `"granted"` / `"denied"` / `"unsupported"` for `clipboard-read`. |

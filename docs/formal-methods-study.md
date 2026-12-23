@@ -267,4 +267,19 @@ The first three put one element into a state the page has one of. The browser de
 
 One thing is outside the laws: where events answer, they do not say whose request they answer, so a request made before a `dispose()` and granted after the next `observe()` looks like one from outside, and an exit in between does not undo it.
 
-**Left.** 15 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.
+### 10.4 geolocation, clipboard, notification, MIDI, idle and permission (2026-12-24)
+
+Each of these watches a permission besides what it does, so they share one more fake, `permissions.ts`: a Permissions API that answers when the test says so, whose answer the user can change, and which counts the listeners left on it. They use `one-resource.ts`. Operations and the permission multiply each other's states, so four of the suites are split into lanes; for geolocation and clipboard a run without re-entrancy takes all the lanes together as well (1,008 and 8,584 states).
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `GeolocationCore` | 2 requests not answered yet | acquisitions 104, permission 340 | *OneWatch*: `watch → dispose`; *LoadingWhileRunning*: `get → get → fix(1)`; *LastArrivalWins*: `get → watch → lose → fix(1)`; *BindingsAgree*: `get → fail(1){error-info-changed: get}` |
+| `ClipboardCore` | 2 operations not ended yet | operations 468, permission 950 | *BindingsAgree*: `startMonitor → dispose`; *LoadingWhileRunning*: `readText → readText → done(1)`; *MonitorsWhileAsked*: `startMonitor{monitoring-changed: stopMonitor}`; *ListensOnce*: `answer{read-permission-changed: dispose}` |
+| `NotificationCore` | 2 notifications | constructor 108, Service Worker 45, permission 520 | *CloseCloses*: `observe → notify → close` (Service Worker); *BindingsAgree*: `observe → notify{error-info-changed: notify}`; *ListensOnce*: `observe → answer{permission-change: dispose}` |
+| `MidiCore` | 2 requests not answered yet | access 260, permission 702 | *ConnectedIsLive*: `request → grant → request`; *StopStays*: `request → grant{devices: close}`; *PairAgrees*: `request → deny{permission: request} → grant{error: send}`; *ListensOnce*: `request → answer{permission: dispose}` |
+| `IdleCore` | 2 `requestPermission()` not answered yet | 156 | *StaleIsSilent*: `start → deny{error-info-changed: start} → begin{error-info-changed: stop}`; *BindingsAgree* (no API): `start{error-info-changed: start}` |
+| `PermissionCore` | 3 queries not answered yet | 274 | *ListensOnce*: `observe → answer{change: dispose}`; *StateIsFact*: `observe → answer{change: observeUnknown} → answer → flip` |
+
+**Four of the six broke a law without re-entrancy.** What they have in common is a second thing going on at the same time: another operation (`loading` went `false` while one still ran), the notification that is not displayed yet when it is closed, the `MIDIAccess` that a second request replaces. The closed notification was tried in real browsers: in Firefox it stayed open 5 times out of 5 before the fix and never after it; Chromium runs the two calls in order itself.
+
+**Left.** 9 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio tells `error` first, and writes `errorInfo` after its event. #953 lists them, and those without an `error`, in the order to take them.

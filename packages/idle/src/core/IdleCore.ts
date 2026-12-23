@@ -170,6 +170,9 @@ export class IdleCore extends EventTarget {
     // event so an observer binding both sees the classification first, mirroring the
     // io-node family.
     this._commitErrorInfo(error === null ? null : deriveIdleErrorInfo(name, this._errorInfoMessage(error)));
+    // A listener of that event may have issued the next command: `error` is told only
+    // while it is still the element's (async-io-node-guidelines.md §3.3).
+    if (this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-idle:error", {
       detail: error,
       bubbles: true,
@@ -253,6 +256,7 @@ export class IdleCore extends EventTarget {
       // ready again: a start refused in the next outage is said again
       this._toldNotReady = false;
       this._setError(null);
+      if (gen !== this._gen) return; // a listener of that event stopped, or started another session
       this._setState(detector.userState, detector.screenState);
     } catch (e: any) {
       // No separate AbortError check: stop()/dispose() bump `_gen` *before*

@@ -698,4 +698,42 @@ describe("ClipboardCore", () => {
       expect(bubbles).toBe(true);
     });
   });
+
+  describe("重なり・後片付け・イベントの中のコマンド（issue #953）", () => {
+    it("重なった操作は、最後の 1 つが終わるまで loading のまま", async () => {
+      const mock = installClipboard();
+      const ends: ((text: string) => void)[] = [];
+      mock.readText.mockImplementation(() => new Promise((resolve) => { ends.push(resolve); }));
+      removePermissions();
+      const core = new ClipboardCore();
+      const reads = [core.readText(), core.readText()];
+      ends[0]("a");
+      await reads[0];
+      expect(core.loading).toBe(true);
+      ends[1]("b");
+      await reads[1];
+      expect(core.loading).toBe(false);
+      expect(core.text).toBe("b");
+    });
+
+    it("dispose は、monitoring=false を知らせる", () => {
+      removePermissions();
+      const core = new ClipboardCore();
+      core.startMonitor();
+      const told: boolean[] = [];
+      core.addEventListener("wcs-clipboard:monitoring-changed", (e) => told.push((e as CustomEvent).detail));
+      core.dispose();
+      expect(told).toEqual([false]);
+    });
+
+    it("monitoring-changed の中の stopMonitor は、document の受け手を残さない", () => {
+      removePermissions();
+      const core = new ClipboardCore();
+      core.addEventListener("wcs-clipboard:monitoring-changed", () => core.stopMonitor(), { once: true });
+      core.startMonitor();
+      dispatchPaste("x");
+      expect(core.monitoring).toBe(false);
+      expect(core.pasted).toBeNull();
+    });
+  });
 });
