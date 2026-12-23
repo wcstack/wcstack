@@ -398,4 +398,44 @@ describe("DebounceCore", () => {
     vi.advanceTimersByTime(100);
     expect(core.value).toBeUndefined();
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("fired の中の trigger は、次の一回として確定する", () => {
+      const core = new DebounceCore("wcs-debounce", undefined, { wait: 100 });
+      const fired: any[][] = [];
+      core.addEventListener("wcs-debounce:fired", (e) => {
+        fired.push((e as CustomEvent).detail.args);
+        if (fired.length === 1) core.trigger("next");
+      });
+      core.trigger("first");
+      vi.advanceTimersByTime(100);
+      expect(fired).toEqual([["first"]]);
+      expect(core.pending).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(fired).toEqual([["first"], ["next"]]);
+      expect(core.pending).toBe(false);
+    });
+
+    it("fired の中の flush は、同じものを二度知らせない", () => {
+      const core = new DebounceCore("wcs-debounce", undefined, { wait: 100 });
+      let fired = 0;
+      core.addEventListener("wcs-debounce:fired", () => { if (++fired === 1) core.flush(); });
+      core.trigger("a");
+      core.flush();
+      expect(fired).toBe(1);
+    });
+
+    it("pending-changed の中の cancel は、今の trigger を取り消す", () => {
+      const core = new DebounceCore("wcs-debounce", undefined, { wait: 100 });
+      let fired = 0;
+      core.addEventListener("wcs-debounce:fired", () => fired++);
+      core.addEventListener("wcs-debounce:pending-changed", () => core.cancel(), { once: true });
+      core.trigger("a");
+      expect(core.pending).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(1000);
+      expect(fired).toBe(0);
+      expect(core.pending).toBe(false);
+    });
+  });
 });

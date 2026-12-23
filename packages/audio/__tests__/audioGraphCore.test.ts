@@ -1163,4 +1163,71 @@ describe("AudioGraphCore", () => {
     param.setValueAtTime(2, 0);
     expect(param.names).toEqual(["cancelScheduledValues", "setValueAtTime"]);
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    const WARNS: Patch = { nodes: [{ kind: "lfo", key: "l" }], voices: GATELESS.voices };
+
+    it("warnings の中の dispose は、組み立てた物を残さず、投げない", () => {
+      const core = make();
+      core.addEventListener("wcs-audio:warnings", () => core.dispose(), { once: true });
+      expect(() => core.setPatch(WARNS)).not.toThrow();
+      expect(ctx.snapshot()).toEqual([]);
+      expect(core.state).toBe("suspended");
+    });
+
+    it("warnings の中の noteOn は鳴り、allNotesOff は投げない", () => {
+      const core = make();
+      core.addEventListener("wcs-audio:warnings", () => { core.allNotesOff(); core.noteOn(60); }, { once: true });
+      core.setPatch(WARNS);
+      expect(core.voices).toBe(1);
+    });
+
+    it("statechange の中の dispose は、パッチを組み立てさせない", () => {
+      const core = make();
+      ctx.setState("running");
+      core.addEventListener("wcs-audio:statechange", () => core.dispose(), { once: true });
+      expect(core.setPatch(SIMPLE)).toBe(false);
+      expect(ctx.snapshot()).toEqual([]);
+      expect(core.state).toBe("suspended");
+    });
+
+    it("error の知らせの中で、errorInfo はもう同じ失敗を指す", async () => {
+      const core = make();
+      core.setPatch(SIMPLE);
+      ctx.resumeRejection = Object.assign(new Error("denied"), { name: "NotAllowedError" });
+      let seen: string | undefined;
+      core.addEventListener("wcs-audio:error", () => { seen = core.errorInfo?.message; }, { once: true });
+      await core.resume();
+      expect(seen).toBe("denied");
+    });
+
+    it("error の中の setPatch がまた失敗したら、errorInfo は新しい方だけを知らせる", () => {
+      const core = make({ createContext: () => null });
+      const infos = record(core, "wcs-audio:error-info-changed");
+      core.addEventListener("wcs-audio:error", () => { core.setPatch(SIMPLE); }, { once: true });
+      core.setPatch(SIMPLE);
+      expect(infos).toEqual([core.errorInfo]);
+    });
+
+    it("resume の結果が statechange より先に来ても、その中の dispose の後には何も繋がない", async () => {
+      const core = make();
+      core.setPatch(FULL);
+      ctx.resume = async () => { ctx.state = "running"; };
+      core.addEventListener("wcs-audio:statechange", () => core.dispose(), { once: true });
+      await core.resume();
+      expect(ctx.snapshot()).toEqual([]);
+      expect(core.state).toBe("suspended");
+    });
+
+    it("失敗が消えた知らせの中の dispose の後、resume は拒否しない", async () => {
+      const core = make();
+      core.setPatch(SIMPLE);
+      ctx.resumeRejection = new Error("denied");
+      await core.resume();
+      ctx.resumeRejection = null;
+      core.addEventListener("wcs-audio:error", () => core.dispose(), { once: true });
+      await expect(core.resume()).resolves.toBeUndefined();
+      expect(core.state).toBe("suspended");
+    });
+  });
 });

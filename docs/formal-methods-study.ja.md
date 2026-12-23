@@ -282,4 +282,26 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 
 **6 つのうち 4 つは、再入なしでも法則を破った。** 共通するのは、同時に進むものがもう 1 つあること: もう 1 つの操作（まだ走っているのに `loading` が `false` になった）、閉じるときにまだ表示されていない通知、2 度目の要求が置き換えた `MIDIAccess`。閉じた通知は実物のブラウザでも試した。Firefox では、直す前は 5 回中 5 回開いたまま残り、直した後は 1 度も残らない。Chromium は、2 つの呼び出しの順をブラウザが守る。
 
-**残り。** ほかの 9 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。`error` を持たない Core も含めて、順番は #953 の表にある。
+### 10.5 timer・debounce・raf・defined・音声合成・録画・audio（2026-12-24）
+
+共通するのは、コマンドの後もひとりでに進むこと: 周期、静かな時間、フレーム、発話の列、`stop()` より後に終わる録画、音のグラフ。timer・debounce・defined のために、偽の時計 `clock.ts` を足して共有した。時刻は 1 ずつか、次のタイマーまで進む。timer と raf の手本は数行の模型で、回数と時間を一手ごとに比べる。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `TimerCore` | 周期 2 種、終わらない run と 2 回の run | 901 | *TicksOnTime*: `start → wait → slower → pause → resume`、*RunningIsAsked*: `startTwo → expire → expire{tick: start}` |
+| `DebounceCore` | 5 種（debounce、leading 2 種、max-wait、throttle） | 95・65・71・63・29 | *LastCallIsTold*: `trigger → flush{fired: trigger}`、*TellsOnlyOwed*: `trigger → flush{fired: flush}`、*PendingIsWaiting*: `trigger{pending-changed: cancel}` |
+| `RafCore` | 終わらない run と 2 フレームの run | 504 | *RunningIsAsked*: `startTwo → frame → frame{tick: start}`、*TimeIsContinuous*: `start → frame{tick: observe} → frame`、*ListensOnce*: `start → dispose{running-changed: observe}` |
+| `DefinedCore` | タグ 3 つ、うち 1 つはブラウザが断る | 432 | *OneTimeout*: `all{change: dispose}` |
+| `SpeakCore` | ブラウザの列に発話 2 つ | 発話 672、声の一覧 6 | *PausedIsFact*: `speak → speak → start → pause → turn → resume → fail → start`、*SpeaksWhatWasAsked*: `speak{pending-changed: speak}`、*BindingsAgree*: `speak → fail{error-info-changed: speak}` |
+| `RecorderCore` | まだ届いていないイベント 3 つ | 一時停止 465、終わるストリーム 560 | *NeverThrows*: `attach → die → start`、*ClipsArrive*: `attach → start → stop → dispose`、*LastCommandWins*: `attach → start → stop → onstart → start`、*StopStays*: `start{error: attach} → start{error: stop}` |
+| `AudioGraphCore` | 答えを待つ `resume()` / `suspend()` 2 件、声 2 つ | 文脈 212、音 52 | *NeverThrows* と *NothingLeft*: `patchA{warnings: dispose}`、*VoicesAreFact*: `patchA{warnings: low}`、*ReadyResolves*: `patchA{warnings: resume} → deny{error: resume} → grant{error: dispose}` |
+
+**7 つのうち 3 つは、再入なしでも法則を破った。** 5 件ある:
+
+- **`<wcs-timer>` の `resume` が、残り時間を待たなかった。** 周期を変えた後と、前の run を周期の途中で止めた後である。残りを `elapsed` から数えていたが、`elapsed` はどちらもまたいで続く。
+- **`<wcs-recorder>` が、`stop()` の後のクリップと録画を失った。** ブラウザがクリップを渡すのは、`stop()` が戻った後である。その間に外れた要素はクリップを捨て（録画中に外れた要素は、4.5 から捨てない）、その間の `start()` は、同じ録画への重なった呼び出しとして捨てられた。また、ストリームのトラックが全部終わっていると、`start()` が投げた。3 つとも Chromium と Firefox で再現し、修正で消えた。
+- **`<wcs-speak>` が、話している間も `paused` のままだった。** 一時停止の間に発話が失敗し、次が待っていたとき。ブラウザは列を再開するが、次の発話には自分の `resume` のイベントが無い。
+
+イベントの中のコマンドでは、回数を決めた run の最後の tick がページの出会うところである。そこでの `start()` は捨てられた。イベントを知らせ終わるまで、run が `running` のままだったからである。今は、最後の tick を知らせる前に run を終える。`fired` の中の `trigger()` も同じで、知らせたばかりのペイロードと一緒に捨てられていた。
+
+**残り。** ほかの 7 の Core（accelerometer・ambient-light-sensor・broadcast・gyroscope・magnetometer・storage・tilt）も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。`error` を持たない Core も含めて、順番は #953 の表にある。
