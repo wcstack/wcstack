@@ -979,4 +979,60 @@ describe("StorageCore", () => {
       expect(order).toEqual(["errorInfo", "error"]);
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    /** 最初の 1 回だけ動く。happy-dom の once は、中で同じイベントが起きると、もう一度動く。 */
+    const first = (run: () => void) => { let done = false; return () => { if (!done) { done = true; run(); } }; };
+
+    it("loading の知らせの中で保存したものは、外側の保存に上書きされない", () => {
+      const core = new StorageCore();
+      core.key = "k";
+      const values: unknown[] = [];
+      core.addEventListener("wcs-storage:value-changed", (e) => values.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-storage:loading-changed", first(() => core.save("second")));
+      core.save("first");
+      expect(localStorage.getItem("k")).toBe("second");
+      expect(core.value).toBe("second");
+      expect(values.at(-1)).toBe("second");
+      expect(core.loading).toBe(false);
+    });
+
+    it("loading の知らせの中で key を替えても、呼んだときの key に保存する", () => {
+      const core = new StorageCore();
+      core.key = "a";
+      core.addEventListener("wcs-storage:loading-changed", first(() => { core.key = "b"; }));
+      core.save("for a");
+      expect(localStorage.getItem("a")).toBe("for a");
+      expect(localStorage.getItem("b")).toBeNull();
+    });
+
+    it("loading の知らせの中の save が失敗したら、その失敗が残る", () => {
+      const core = new StorageCore();
+      core.key = "k";
+      const loop: Record<string, unknown> = {};
+      loop.self = loop;
+      core.addEventListener("wcs-storage:loading-changed", first(() => core.save(loop)));
+      core.save("first");
+      expect(core.error).toMatchObject({ operation: "save" });
+      expect(core.value).toBe("first");
+      expect(core.loading).toBe(false);
+    });
+
+    it("ほかのタブの値を知らせる途中で保存したら、value の最後の知らせは保存した値", () => {
+      const core = new StorageCore();
+      core.key = "k";
+      core.startSync();
+      const loop: Record<string, unknown> = {};
+      loop.self = loop;
+      core.save(loop);
+      expect(core.error).not.toBeNull();
+      const values: unknown[] = [];
+      core.addEventListener("wcs-storage:value-changed", (e) => values.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-storage:error", first(() => core.save("mine")));
+      window.dispatchEvent(new StorageEvent("storage", { key: "k", newValue: JSON.stringify("theirs"), storageArea: localStorage }));
+      expect(core.value).toBe("mine");
+      expect(values.at(-1)).toBe("mine");
+      core.stopSync();
+    });
+  });
 });

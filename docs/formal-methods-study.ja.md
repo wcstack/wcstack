@@ -304,4 +304,22 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 
 イベントの中のコマンドでは、回数を決めた run の最後の tick がページの出会うところである。そこでの `start()` は捨てられた。イベントを知らせ終わるまで、run が `running` のままだったからである。今は、最後の tick を知らせる前に run を終える。`fired` の中の `trigger()` も同じで、知らせたばかりのペイロードと一緒に捨てられていた。
 
-**残り。** ほかの 7 の Core（accelerometer・ambient-light-sensor・broadcast・gyroscope・magnetometer・storage・tilt）も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。`error` を持たない Core も含めて、順番は #953 の表にある。
+### 10.6 storage・broadcast・intersection・media-query とセンサー（2026-12-24）
+
+最後の 9 つは、購読を 1 つ持ち続ける。相手は、保存領域、チャンネル、観察者、メディアクエリ、センサーである。Generic Sensor の 4 つの Core は、1 つの記述 `sensor.ts` を共有し、2 つのブラウザで動かす。センサーのクラスのあるものと、`devicemotion` と許可の問い合わせを持つ iOS である。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `StorageCore` | 値 2 種、ほかのタブ、断る保存領域 | 鍵 1 つ 168、鍵 2 つ 84 | *KeepsTheLast* と *ValueIsLast*: `saveA{loading-changed: saveB}`、*LastArrivalWins*: `saveA{loading-changed: refused}`、*BindingsAgree*: `refused{error-info-changed: saveA}` |
+| `BroadcastCore` | チャンネル名 2 つ | 30 | *OneChannel*: `post → openA{error: openA}`、*SendsWhatWasAsked*: `post → openA{error: post}`、*BindingsAgree*: `post{error-info-changed: openA}` |
+| `IntersectionCore` | 相手 2 つ、一度に記録 2 件 | 27 | *VisibleIsFact*: `watchA → enter{change: reset}`、*EntryIsLast*: `watchA → passBy{change: watchB}` |
+| `MediaQueryCore` | 条件 2 つ | 36 | なし |
+| `AccelerometerCore`・`GyroscopeCore` | 答えを待つ `requestPermission()` 2 件 | センサー 57、motion 108 | *BindingsAgree*: `start → fail{error-info-changed: ask}` |
+| `TiltCore` | 同じ。iOS、Android、API なし | 216・72・2 | なし |
+| `MagnetometerCore`・`AmbientLightSensorCore` | なし | 27 | *BindingsAgree*: `fault → start{error-info-changed: start}` |
+
+9 つとも、再入なしでは法則を破らなかった。ページが何かを失いうるのは storage である。操作は同期だが、先にイベントを知らせ、その後で書いていた。そのため、`loading` の受け手が呼んだ `save()` は、イベントが戻るのを待っていた古い `save()` に上書きされた。そこで鍵を替えると、値はもう一方の鍵に入った。今は、最初のイベントの前に読み書きを済ませる。
+
+`TiltCore` は、ほかの Core に要った確認なしで組を知らせている。失敗を知らせている間に、`error` をその場で変えるコマンドが無いからである。#953 は、続く発火が無いとして magnetometer と ambient-light-sensor を対象から外していたが、組は 2 つの発火である。
+
+**#953 の 36 の Core すべてに、全列挙が付いた。** この 2 つにも付けた。network と resize には無い。どの一手も、最後に 1 つのイベントを知らせて終わるからである（要素を 1 つだけ見る観察者には、記録は 1 件ずつ届く）。
