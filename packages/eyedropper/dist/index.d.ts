@@ -213,7 +213,7 @@ declare class EyedropperCore extends EventTarget {
     private _setValue;
     private _setError;
     private _setCancelled;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     /**
      * Cancels an in-flight `open()` call, if any (a no-op otherwise). Aborts the

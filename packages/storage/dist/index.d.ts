@@ -120,6 +120,14 @@ declare class StorageCore extends EventTarget {
     /** Whether `[wcs/command-not-ready]` was said in this outage (an operation without a key; a key resets it). */
     private _toldNoKey;
     private _type;
+    /** What another tab saved last. */
+    private _received;
+    /** The text of the last answer, its time, and how many came in a row. */
+    private _answer;
+    private _answeredAt;
+    private _answers;
+    /** This key's exchange did not end: its answers are no longer saved. */
+    private _endless;
     private _storageListener;
     private _gen;
     private _ready;
@@ -151,6 +159,9 @@ declare class StorageCore extends EventTarget {
     private _setValue;
     load(): any;
     save(value: any): void;
+    private _isEndless;
+    private _refuseAnswer;
+    private _warnEndless;
     private _warnNoKey;
     private _warnUnkept;
     remove(): void;
@@ -219,6 +230,8 @@ declare const WCS_STORAGE_ERROR_CODE: {
     readonly QuotaExceeded: "quota-exceeded";
     /** `SecurityError` — storage アクセス拒否(cookie 無効 / third-party context 等)。retry では回復しない。 */
     readonly NotAllowed: "not-allowed";
+    /** 他のタブと互いの保存を上書きし合って止まらないため、応えの保存をやめた(#963)。retry では回復しない。 */
+    readonly SaveLoop: "save-loop";
     /** その他の caught 例外。 */
     readonly StorageError: "storage-error";
 };

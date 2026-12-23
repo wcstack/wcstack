@@ -62,7 +62,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/camera","version":"4.35.0"};
+var pkg = {"name":"@wcstack/camera","version":"4.36.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -517,6 +517,11 @@ class CameraCore extends EventTarget {
         // error detail (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveMediaErrorInfo(error));
+        // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+        // is still the element's, so a binding never keeps a failure the element no longer has
+        // (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._dispatch("wcs-camera:error", error);
     }
     // Called only from _setError (which already collapses the null→null transition), so
@@ -628,7 +633,6 @@ class CameraCore extends EventTarget {
         this._subscribed = false;
         this._gen++;
         this._desired = false;
-        this._release();
         if (hasMediaDevices() && typeof navigator.mediaDevices.removeEventListener === "function") {
             navigator.mediaDevices.removeEventListener("devicechange", this._onDeviceChange);
         }
@@ -636,6 +640,8 @@ class CameraCore extends EventTarget {
         this._micWatcher?.dispose();
         this._camWatcher = null;
         this._micWatcher = null;
+        // last: a listener of `active` going false may start the element again
+        this._release();
     }
     // --- Internal ---
     _initPermissions() {
@@ -699,50 +705,59 @@ class CameraCore extends EventTarget {
         this._micWatcher = new MediaPermissionWatcher("microphone", (s) => this._setAudioPermission(s));
         return this._micWatcher.observe();
     }
+    // Events are synchronous, so a listener of one may issue the next command
+    // (async-io-node-guidelines.md §3.3, #953): start() / switchCamera() / suspend() / dispose() move
+    // `_gen`, and stop() clears `_desired`.
     _restart() {
-        this._release();
-        void this._acquire();
-    }
-    async _acquire() {
         const gen = ++this._gen;
+        this._release();
+        if (gen !== this._gen || !this._desired)
+            return;
+        void this._acquire(gen);
+    }
+    async _acquire(gen) {
         // Not asked of the browser when the page cannot use the device: its NotAllowedError
         // would read as the user's refusal, which the site settings would fix and these cannot.
         const off = hasMediaDevices() ? mediaUnavailable(!!this._constraints.audio) : null;
         if (off !== null) {
+            // (before the events: a listener that starts again wants the camera again)
+            this._desired = false;
             this._setError(off.error);
+            if (gen !== this._gen)
+                return;
             if (off.device === "camera")
                 this._setPermission("unsupported");
             else
                 this._setAudioPermission("unsupported");
-            this._desired = false;
-            this._setActive(false);
             return;
         }
         const constraints = buildConstraints(this._constraints);
         const { stream, error } = await requestUserMedia(constraints);
-        // Superseded by a newer acquire (rapid restart) or disposed while in flight:
-        // stop the orphan stream and bail without mutating state. The `ended` listeners
+        // Superseded by a newer acquire (rapid restart) or disposed while in flight, or stopped while
+        // the browser was asking (stop() — the camera came on after it): stop the orphan stream and
+        // bail without mutating state. The `ended` listeners
         // are attached only AFTER this gen check (below), so stopping the orphan here
         // cannot fire _onTrackEnded — no spurious `ended` event / state mutation. Keep
         // this stop strictly before listener attachment if the order is ever refactored.
-        if (gen !== this._gen) {
+        if (gen !== this._gen || !this._desired) {
             stopAllTracks(stream ?? null);
             return;
         }
         if (error) {
+            // Hard denial: drop `desired` so a later visibility-restore (resume()) does
+            // not silently re-attempt getUserMedia on every page-visible. A transient
+            // failure (NotReadableError = device busy) keeps `desired` so it can recover.
+            // Dropped before the events: a listener that starts again wants the camera again.
+            const denied = error.name === "NotAllowedError";
+            if (denied || error.name === "unsupported")
+                this._desired = false;
             this._setError(error);
-            if (error.name === "NotAllowedError") {
+            if (gen !== this._gen)
+                return;
+            if (denied)
                 this._setPermission("denied");
-                // Hard denial: drop `desired` so a later visibility-restore (resume()) does
-                // not silently re-attempt getUserMedia on every page-visible. A transient
-                // failure (NotReadableError = device busy) keeps `desired` so it can recover.
-                this._desired = false;
-            }
-            else if (error.name === "unsupported") {
+            else if (error.name === "unsupported")
                 this._setPermission("unsupported");
-                this._desired = false;
-            }
-            this._setActive(false);
             return;
         }
         const live = stream;
@@ -751,8 +766,12 @@ class CameraCore extends EventTarget {
             track.addEventListener("ended", this._onTrackEnded);
         }
         this._setError(null);
+        if (gen !== this._gen)
+            return;
         // getUserMedia success is authoritative for permission.
         this._setPermission("granted");
+        if (gen !== this._gen)
+            return;
         // Only assert mic-granted when the grant actually produced an audio track. With
         // today's boolean `audio` this is equivalent to `_constraints.audio`, but it stays
         // correct under a future non-mandatory `{ audio: {...} }` constraint where the
@@ -760,11 +779,18 @@ class CameraCore extends EventTarget {
         if (this._constraints.audio && live.getAudioTracks().length > 0) {
             this._setAudioPermission("granted");
         }
-        this._updateDeviceId(live);
-        this._setActive(true);
+        // Told only while the stream is still the element's: a listener of an event before may have
+        // stopped it, and `active` said true, and `streamReady` handed out a dead stream, after that.
+        if (this._stream === live)
+            this._updateDeviceId(live);
+        if (this._stream === live)
+            this._setActive(true);
         // Publish the live handle for the direct element→element channel.
-        this._dispatch("wcs-camera:stream-ready", live);
-        // Labels become available after a grant; refresh the device list.
+        if (this._stream === live)
+            this._dispatch("wcs-camera:stream-ready", live);
+        // Labels become available after a grant; refresh the device list (stopped or not).
+        if (gen !== this._gen)
+            return;
         const devices = await enumerateVideoDevices();
         if (gen === this._gen) {
             this._setDevices(devices);

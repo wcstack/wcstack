@@ -789,6 +789,13 @@ declare class Layout extends HTMLElement implements ILayout {
 }
 
 declare class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
+    /**
+     * readiness プロトコルの「接続の後に始めた仕事」: `src` のレイアウトの読み込み。サーバーはこれを待ってから
+     * 直列化する（@wcstack/server の README「Custom Element Waiting」）。以前は待たず、outlet は空のまま出力された。
+     * 読み込みの失敗は待ち終わりで、outlet は空のまま。
+     */
+    static hasPendingPromise: boolean;
+    private _pending;
     private _layout;
     private _initialized;
     private _initializing;
@@ -798,6 +805,8 @@ declare class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
     get layout(): ILayout;
     set layout(value: ILayout);
     get name(): string;
+    /** 実行中のレイアウトの読み込みと配置。無ければ null */
+    get pendingPromise(): Promise<void> | null;
     private _initialize;
     connectedCallback(): Promise<void>;
     disconnectedCallback(): void;
@@ -888,7 +897,7 @@ declare class Head extends HTMLElement {
      *
      * 設計仕様: 同一 key の要素が複数 `document.head` 内に存在する場合は **first-wins**
      * （DOM 順で最初の要素のみ採用）。これは `_captureInitialHead` および
-     * `initialHeadValues` の挙動とも整合する。
+     * `HeadState.initial` の挙動とも整合する。
      * 重複は基本的にユーザーの記述ミスだが、_getKey の粒度（href/name 等の主要属性のみ）に
      * よる「論理的重複」もあり得るため、サイレントに first-wins とする。
      * 厳密な重複検出が必要な場合は呼び出し側で行う。

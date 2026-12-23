@@ -2609,7 +2609,7 @@ The key is a property name rather than a raw event name so the binding goes thro
 
 The handler receives that event as the element dispatched it: `event.detail` is whatever the element put there, which is not always the bound property's value. Where several properties share one event — `<wcs-accelerometer>`'s `x` / `y` / `z` on `wcs-accelerometer:reading`, `<wcs-tilt>`'s `alpha` / `beta` / `gamma` on `wcs-tilt:change` — `eventToken.x` and `eventToken.y` hear the same event, and `event.detail` is the whole reading (`{ x, y, z }`). An element's README gives its events' `detail`; `event.target` is the element, so its current properties can be read from the handler too. Since 4.27, the token fires only for the element's own event: a nested element's bubbling event of the same name fires the nested element's token, not this one, and `#prevent` / `#stop` leave it alone (up to 4.26 it fired both, the outer one with the inner element's `event`).
 
-A path bound to the same output (`errorInfo: info`, `...: all`) holds the event's value by the time the handler runs, in whichever order the two are written. Since 4.36 (not released yet); before, an `eventToken.` written first ran while the path still held the previous value, and a retry from the handler (`state.$command.retry.emit()`) left the first failure in the path after it had succeeded.
+A path bound to the same output (`errorInfo: info`, `...: all`) holds the event's value by the time the handler runs, in whichever order the two are written. Since 4.36; before, an `eventToken.` written first ran while the path still held the previous value, and a retry from the handler (`state.$command.retry.emit()`) left the first failure in the path after it had succeeded.
 
 ```javascript
 class MyTarget extends HTMLElement {
@@ -3550,7 +3550,7 @@ All options with defaults:
 
 Every package's `bootstrapXxx()` — `bootstrapRouter`, `bootstrapFetch`, `bootstrapAutoloader`, … — applies the same rule. Pages that only load the `/auto` entries call them without options: they keep the defaults, and set the locale through `<html lang>`. `getConfig()` returns the current configuration (read-only).
 
-On a server, each render of `@wcstack/server` has its own configuration, since 4.36 (not released yet): a render starts from the defaults, and its `bootstrapState()` changes only its own, so one page's `locale` does not reach another's. Up to 4.35 the options stayed for the pages rendered after it. The `ssr` add-on does that; with `/core` and without the add-on, the configuration is still the process's.
+On a server, each render of `@wcstack/server` has its own configuration, since 4.36: a render starts from the defaults, and its `bootstrapState()` changes only its own, so one page's `locale` does not reach another's. Up to 4.35 the options stayed for the pages rendered after it. The `ssr` add-on does that; with `/core` and without the add-on, the configuration is still the process's.
 
 ### `$behavior`
 

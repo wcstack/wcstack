@@ -68,7 +68,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/fetch","version":"4.35.0"};
+var pkg = {"name":"@wcstack/fetch","version":"4.36.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -570,13 +570,13 @@ class FetchCore extends EventTarget {
             lastError: this._errorInfo ?? undefined,
         });
     }
-    _setErrorInfo(code, phase, recoverable, message, capabilityId) {
-        this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+    // A failure: `error` with its classification.
+    _fail(error, code, phase, recoverable, message, capabilityId) {
+        this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
     }
-    // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-    // and event dispatch so the additive `errorInfo` wc-bindable property stays in sync
-    // with `error`. Each failure builds a fresh object (reference guard passes); the
-    // clear path passes null (suppresses a redundant null→null per successful fetch).
+    // Called only from `_setError`, which writes the two together. Each failure builds a
+    // fresh object (the reference guard passes); the clear path passes null (suppresses a
+    // redundant null→null per successful fetch).
     _commitErrorInfo(info) {
         if (this._errorInfo === info)
             return;
@@ -593,15 +593,22 @@ class FetchCore extends EventTarget {
             bubbles: true,
         }));
     }
-    _setError(error) {
+    _setError(error, info) {
         // Same-value guard (async-io-node-guidelines.md §3.3). `error` is state-ish,
         // so suppressing redundant null→null dispatches (every fetch start clears a
         // usually-already-null error) avoids a spurious wcs-fetch:error per successful
         // request. Reference identity is sufficient: each failure builds a fresh
         // object, and the clear path always passes null.
-        if (this._error === error)
-            return;
+        const changed = this._error !== error;
+        // Both values are written before either event, `errorInfo` is told first, and
+        // `error` only while it is still the element's: a listener of the first event may
+        // have started the next request (a retry on `errorInfo.recoverable`), which has
+        // cleared both by then. Telling this failure after that left it on the page beside
+        // the retry's success (#952, async-io-node-guidelines.md §3.3).
         this._error = error;
+        this._commitErrorInfo(info);
+        if (!changed || this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-fetch:error", {
             detail: error,
             bubbles: true,
@@ -662,8 +669,8 @@ class FetchCore extends EventTarget {
         if (!url) {
             // Existing `error` shape is unchanged (§7.2 / 07 §互換性); the taxonomy is
             // projected only through the additive `errorInfo`.
-            this._setErrorInfo(WCS_FETCH_ERROR_CODE.InvalidArgument, "start", false, "url attribute is required.");
-            this._setError({ message: "url attribute is required." });
+            const message = "url attribute is required.";
+            this._fail({ message }, WCS_FETCH_ERROR_CODE.InvalidArgument, "start", false, message);
             return null;
         }
         // Phase 6 (§7.2): probe required capabilities just before starting. If the
@@ -673,8 +680,8 @@ class FetchCore extends EventTarget {
         const assessment = this.platformAssessment;
         if (!requiredCapabilitiesAvailable(assessment, FetchCore.REQUIRED_CAPABILITIES)) {
             const missing = FetchCore.REQUIRED_CAPABILITIES.find((id) => assessment.availability.get(id) !== "available");
-            this._setErrorInfo(WCS_FETCH_ERROR_CODE.CapabilityMissing, "start", false, `Required capability "${missing}" is unavailable.`, missing);
-            this._setError({ message: `Required capability "${missing}" is unavailable.` });
+            const message = `Required capability "${missing}" is unavailable.`;
+            this._fail({ message }, WCS_FETCH_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
             return null;
         }
         const p = this._doFetch(url, options);
@@ -706,7 +713,7 @@ class FetchCore extends EventTarget {
         const current = { method: String(options.method ?? "GET").toUpperCase(), url };
         this._inFlight = current;
         this._commitStep(ticket, () => this._setLoading(true));
-        this._commitStep(ticket, () => { this._commitErrorInfo(null); this._setError(null); });
+        this._commitStep(ticket, () => this._setError(null, null));
         const { method = "GET", body = null, contentType = null, forceText = false, responseType = "auto", timeout = 0, } = options;
         // Timeout terminal (§5.1 / §7): a timer claims the `timeout` outcome via the
         // same terminal CAS as success/error, commits a guarded TimeoutError, THEN
@@ -718,10 +725,7 @@ class FetchCore extends EventTarget {
                 if (!this._lane.claimTerminal(ticket, "timeout"))
                     return;
                 const message = `Request timed out after ${timeout}ms.`;
-                this._commitStep(ticket, () => {
-                    this._setErrorInfo(WCS_FETCH_ERROR_CODE.Timeout, "execute", true, message);
-                    this._setError({ name: "TimeoutError", message });
-                });
+                this._commitStep(ticket, () => this._fail({ name: "TimeoutError", message }, WCS_FETCH_ERROR_CODE.Timeout, "execute", true, message));
                 this._commitStep(ticket, () => this._setResponse(null, 0));
                 this._commitStep(ticket, () => this._setLoading(false));
                 this._lane.abort(ticket);
@@ -797,10 +801,7 @@ class FetchCore extends EventTarget {
                 if (!this._lane.claimTerminal(ticket, "error")) {
                     return null;
                 }
-                this._commitStep(ticket, () => {
-                    this._setErrorInfo(WCS_FETCH_ERROR_CODE.HttpError, "execute", true, `HTTP ${response.status} ${response.statusText}`);
-                    this._setError(error);
-                });
+                this._commitStep(ticket, () => this._fail(error, WCS_FETCH_ERROR_CODE.HttpError, "execute", true, `HTTP ${response.status} ${response.statusText}`));
                 // Notify `status` observers on HTTP errors too. The `status` property is
                 // surfaced via the `wcs-fetch:response` event (getter reads detail.status),
                 // so without dispatching it here a bind() subscriber would never see the
@@ -839,12 +840,11 @@ class FetchCore extends EventTarget {
             }
             this._commitStep(ticket, () => {
                 const message = String(e?.message ?? "Network request failed.");
-                this._setErrorInfo(WCS_FETCH_ERROR_CODE.Network, "execute", true, message);
                 // Coalesce a falsy rejection (Promise.reject(null)/throw null) to a non-null
                 // envelope so the `error` same-value guard (cleared to null at start) cannot
                 // suppress a genuine terminal error — keeping `error`/`wcs-fetch:error` in sync
                 // with `errorInfo`. Truthy errors (real TypeErrors) pass through unchanged.
-                this._setError(e ?? { message });
+                this._fail(e ?? { message }, WCS_FETCH_ERROR_CODE.Network, "execute", true, message);
             });
             // Reset value/status on network errors too, mirroring the HTTP-error path.
             // Without this, a prior successful request's value/status would linger while

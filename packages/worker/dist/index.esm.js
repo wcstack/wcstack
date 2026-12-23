@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/worker","version":"4.35.0"};
+var pkg = {"name":"@wcstack/worker","version":"4.36.0"};
 
 /**
  * workerCapabilities.ts
@@ -280,6 +280,11 @@ class WorkerCore extends EventTarget {
     // cancels the pending timer from inside the Core, so this guard is
     // defense-in-depth for any path that fires the callback after invalidation.
     _gen = 0;
+    // The spawn in progress (start(), or a restart), from its first event until its worker
+    // exists. Events are synchronous: a listener that calls start() replaces it, one that calls
+    // terminate() or dispose() clears it, and the spawn stops there instead of leaving a worker
+    // nobody holds (async-io-node-guidelines.md §3.3, #953).
+    _starting = null;
     // SSR (§3.8): a worker is command-driven (spawned on start()), so there is no
     // asynchronous probe to await — readiness is immediate.
     _ready = Promise.resolve();
@@ -350,6 +355,11 @@ class WorkerCore extends EventTarget {
         // event so an observer binding both sees the classification first, mirroring the
         // io-node family.
         this._commitErrorInfo(error === null ? null : deriveWorkerErrorInfo(error));
+        // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+        // is still the element's, so a binding never keeps a failure the element no longer has
+        // (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-worker:error", {
             detail: error,
             bubbles: true,
@@ -396,7 +406,11 @@ class WorkerCore extends EventTarget {
         if (this._worker && this._src === src)
             return;
         this._clearRestartTimer();
+        const starting = (this._starting = {});
         this._terminateWorker();
+        // a listener of `running` going false started another worker, or stopped this start
+        if (this._starting !== starting)
+            return;
         this._src = src;
         this._type = options.type ?? "module";
         this._name = options.name ?? "";
@@ -405,6 +419,8 @@ class WorkerCore extends EventTarget {
         this._restartInterval = options.restartInterval ?? 0;
         this._restartCount = 0;
         this._setError(null);
+        if (this._starting !== starting)
+            return;
         this._spawn();
     }
     /**
@@ -459,6 +475,7 @@ class WorkerCore extends EventTarget {
     }
     /** Terminate the worker. Idempotent — a no-op when none is running. */
     terminate() {
+        this._starting = null;
         this._clearRestartTimer();
         this._terminateWorker();
     }
@@ -482,16 +499,21 @@ class WorkerCore extends EventTarget {
         // §3.4: invalidate any in-flight async (a pending restart timer) before
         // tearing down, so a stale timer that somehow fires cannot re-spawn.
         this._gen++;
+        this._starting = null;
         this._clearRestartTimer();
+        const error = this._error;
         this._terminateWorker();
         // Clear the error, with its event (timing-and-firing-contract §22): a route the
         // element leaves keeps its nodes — bindings included — for the next entry, and a
         // reset nobody heard left the old error in state (the respawn's own clear then
-        // hit the same-value guard). errorInfo follows `error` through _setError.
-        this._setError(null);
+        // hit the same-value guard). errorInfo follows `error` through _setError. (Not the error
+        // of a start() a listener of the event above made.)
+        if (this._error === error)
+            this._setError(null);
     }
     // --- Internal ---
     _spawn() {
+        this._starting = null;
         try {
             // `new Worker(url)` は TrustedScriptURL sink。src は作者が書いた属性値なので
             // 共有 identity policy で署名してよい層（docs/csp.md §7）。TT 非対応ブラウザでは
@@ -525,6 +547,7 @@ class WorkerCore extends EventTarget {
     // (the platform does not auto-terminate it), so restart-on-error explicitly
     // re-spawns a fresh worker when enabled and the bound is not exhausted.
     _onError = (event) => {
+        const worker = this._worker;
         this._setError({
             name: "Error",
             message: event.message || "Worker script error.",
@@ -532,6 +555,10 @@ class WorkerCore extends EventTarget {
             lineno: event.lineno,
             colno: event.colno,
         });
+        // A listener terminated the worker, or started another: there is nothing to restart. (Scheduled
+        // anyway, the restart brought back a worker the page had just stopped.)
+        if (this._worker !== worker)
+            return;
         if (this._restartOnError && this._restartCount < this._maxRestarts) {
             this._scheduleRestart();
         }
@@ -546,13 +573,18 @@ class WorkerCore extends EventTarget {
                 return;
             this._restartTimer = null;
             this._restartCount++;
+            const starting = (this._starting = {});
             this._terminateWorker();
+            if (this._starting !== starting)
+                return;
             // Clear the crash error BEFORE re-spawning so a successful restart leaves a
             // consistent running=true / error=null state (an `error` binding must not
             // keep showing the previous script's failure once the fresh worker is live).
             // Order matters: _spawn() re-sets `error` if the new spawn itself fails, so
             // a failed restart still surfaces its own error rather than null.
             this._setError(null);
+            if (this._starting !== starting)
+                return;
             this._spawn();
         }, this._restartInterval);
     }

@@ -166,6 +166,7 @@ declare class WebSocketCore extends EventTarget {
     private _staleTimer;
     private _gen;
     private _socketGen;
+    private _attempt;
     private _ready;
     /**
      * Whether `[wcs/command-not-ready]` was said in this outage: a `send()` refused because the
@@ -214,8 +215,8 @@ declare class WebSocketCore extends EventTarget {
      * closed now and its close event publishes the end. A socket still connecting is let go instead
      * (unless `abortConnecting`): closing it before its handshake makes Chromium print "WebSocket is
      * closed before the connection is established." — on every route left right after it was
-     * entered (docs/seam-apps.md, homeroom). Returns true when it let one go: its events no longer
-     * reach the core, so the caller publishes the end.
+     * entered (docs/seam-apps.md, homeroom). Returns true when it let one go, or stopped a connect
+     * that has no socket yet: no event of a socket will reach the core, so the caller publishes the end.
      */
     private _stop;
     /**

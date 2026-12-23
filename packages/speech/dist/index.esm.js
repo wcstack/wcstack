@@ -74,7 +74,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/speech","version":"4.35.0"};
+var pkg = {"name":"@wcstack/speech","version":"4.36.0"};
 
 /**
  * speechCapabilities.ts
@@ -1266,6 +1266,19 @@ class ListenCore extends EventTarget {
     _continuous = false;
     _maxRestarts = 0;
     _restartCount = 0;
+    // The browser's session, which outlives stop() / abort() until its `end`:
+    // - `_live`: from a start() it took until that `end`;
+    // - `_stale`: what it still says is no longer this element's (start() was called again, or
+    //   the element was disposed of);
+    // - `_waiting`: start() was called while it was ending. The browser refuses that call
+    //   ("recognition has already started"), so the new session starts at the old one's `end`.
+    _live = false;
+    _stale = false;
+    _waiting = false;
+    // Moved by every command that takes effect. Events are synchronous: a listener of an event
+    // of start() may call the next command, and the start stops there
+    // (async-io-node-guidelines.md §3.3, #953).
+    _run = 0;
     // Permission tracking — same machinery as GeolocationCore.
     _permissionStatus = null;
     _permissionSubscribed = false;
@@ -1363,6 +1376,11 @@ class ListenCore extends EventTarget {
         // error code (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(value === null ? null : deriveListenErrorInfo(value));
+        // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+        // is still the element's, so a binding never keeps a failure the element no longer has
+        // (async-io-node-guidelines.md §3.3).
+        if (this._error !== value)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-listen:error", { detail: value, bubbles: true }));
     }
     // Called only from _setError (which already guards on error identity), so
@@ -1382,15 +1400,21 @@ class ListenCore extends EventTarget {
      * Begin a recognition session. Resets the transcripts (a fresh, user-initiated
      * listen), applies options, and starts. Idempotent while already listening: a
      * redundant start() is ignored so the browser does not throw "recognition has
-     * already started".
+     * already started". Called while a stopped session is still ending, it starts at that
+     * session's end, and what the old session still says is dropped.
      */
     start(options = {}) {
         if (!this._recognition) {
             this._setError(this._unsupportedError());
             return;
         }
-        if (this._active)
+        // (waiting for an `end`: asks the browser again, in case it never comes)
+        if (this._active && !this._waiting)
             return;
+        const run = ++this._run;
+        this._active = true;
+        this._waiting = false;
+        this._stale = this._live;
         this._continuous = options.continuous ?? false;
         // `maxRestarts` is a restart *count*, so floor any fractional input to an
         // integer (e.g. 2.5 → 2). `_restartCount` increments by 1, so a fractional
@@ -1407,23 +1431,33 @@ class ListenCore extends EventTarget {
         }
         // Fresh session: clear prior transcripts and error.
         this._setInterim("");
+        if (run !== this._run)
+            return;
         this._setFinal("");
+        if (run !== this._run)
+            return;
         this._setError(null);
-        this._active = true;
+        if (run !== this._run)
+            return;
         this._safeStart();
     }
     stop() {
         if (!this._recognition)
             return;
         // Clear intent first so the end handler does not auto-restart.
-        this._active = false;
+        this._clearIntent();
         this._recognition.stop();
     }
     abort() {
         if (!this._recognition)
             return;
-        this._active = false;
+        this._clearIntent();
         this._recognition.abort();
+    }
+    _clearIntent() {
+        this._run++;
+        this._active = false;
+        this._waiting = false;
     }
     /**
      * Re-establish the permission `change` subscription after a dispose().
@@ -1455,7 +1489,8 @@ class ListenCore extends EventTarget {
         // so a reparented element preserves its last state, mirroring how
         // GeolocationCore.dispose() leaves `position` / `error` intact. The next
         // start() clears the transcripts and error for its fresh session anyway.
-        this._active = false;
+        this._clearIntent();
+        this._stale = this._live;
         this._permissionSubscribed = false;
         this._permGen++;
         if (this._recognition) {
@@ -1473,19 +1508,23 @@ class ListenCore extends EventTarget {
         // its `end` (which the guard drops after teardown) may not have fired yet; a route
         // the element leaves keeps its nodes — bindings included — for the next entry, so
         // a reset nobody heard would leave the page showing a session that is gone. A
-        // reconnect+start's `onstart` still transitions false→true.
-        this._setListening(false);
+        // reconnect+start's `onstart` still transitions false→true. (Last: a listener may
+        // use the element again.)
         if (this._permissionStatus) {
             this._permissionStatus.removeEventListener("change", this._onPermissionChange);
             this._permissionStatus = null;
         }
+        this._setListening(false);
     }
     // --- Internal: recognition lifecycle ---
     _attachHandlers(recognition) {
         recognition.onstart = () => {
-            this._setListening(true);
+            if (!this._stale)
+                this._setListening(true);
         };
         recognition.onresult = (event) => {
+            if (this._stale)
+                return;
             try {
                 this._handleResult(event);
             }
@@ -1494,7 +1533,8 @@ class ListenCore extends EventTarget {
             }
         };
         recognition.onerror = (event) => {
-            this._setError(this._normalizeError(event));
+            if (this._stale)
+                return;
             // Terminal errors must not be retried — they would spin the restart loop.
             // The set is deliberately limited to the permission-class errors that can
             // never self-recover within a session. Transient failures
@@ -1502,11 +1542,24 @@ class ListenCore extends EventTarget {
             // terminal: they are recoverable, so a continuous session restarts through
             // them, bounded by `maxRestarts` (the cap is the guard against a persistent
             // transient failure spinning forever).
+            // Written before the event: a listener that calls start() asks for a new session.
             if (event && (event.error === "not-allowed" || event.error === "service-not-allowed")) {
                 this._active = false;
             }
+            this._setError(this._normalizeError(event));
         };
         recognition.onend = () => {
+            this._live = false;
+            if (this._waiting) {
+                // The session start() was waiting for is over: tell its end, then start — unless a
+                // listener of that event stopped it, or started it already.
+                this._waiting = false;
+                const run = this._run;
+                this._setListening(false);
+                if (run === this._run)
+                    this._safeStart();
+                return;
+            }
             if (this._active && this._continuous && this._restartCount < this._maxRestarts) {
                 // Auto-restart bridges a silence-induced `end`. Keep `listening` true
                 // across the gap rather than flickering true→false→true: from the
@@ -1523,9 +1576,10 @@ class ListenCore extends EventTarget {
                     this._setListening(false);
                 return;
             }
-            // No restart: the session is fully over.
-            this._setListening(false);
+            // No restart: the session is fully over. (Intent first: a listener of the event that
+            // calls start() was refused as a start while listening.)
             this._active = false;
+            this._setListening(false);
         };
     }
     _handleResult(event) {
@@ -1549,10 +1603,15 @@ class ListenCore extends EventTarget {
                 interim += transcript;
             }
         }
+        // (after each event: a listener may have started a new session, or disposed of the element)
         if (finalChunk !== "") {
             this._setFinal(this._finalTranscript + finalChunk);
+            if (this._stale)
+                return;
         }
         this._setInterim(interim);
+        if (this._stale)
+            return;
         // Any result is progress — reset the restart budget so only *consecutive*
         // empty restarts count toward the cap.
         this._restartCount = 0;
@@ -1580,11 +1639,17 @@ class ListenCore extends EventTarget {
     _safeStart() {
         try {
             this._recognition.start();
+            this._live = true;
+            this._stale = false;
         }
         catch {
-            // start() throws if already started; surface nothing — the live session
-            // continues. Reset intent so state stays consistent.
-            this._active = false;
+            // start() throws while the previous session is not over: its `end` starts this one.
+            // With no session of ours to wait for, surface nothing and reset the intent so
+            // state stays consistent.
+            if (this._live)
+                this._waiting = true;
+            else
+                this._active = false;
         }
     }
     // --- Internal: feature detection & permission (mirrors GeolocationCore) ---

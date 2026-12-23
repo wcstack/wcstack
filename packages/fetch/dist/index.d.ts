@@ -269,7 +269,7 @@ declare class FetchCore extends EventTarget {
      * `web.abort-controller` is missing. Dev / sidecar view.
      */
     get platformAssessment(): PlatformAssessment;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     private _setLoading;
     private _setError;

@@ -173,6 +173,7 @@ declare class UploadCore extends EventTarget {
     private _status;
     private _errorInfo;
     private _xhr;
+    private _starting;
     private _promise;
     private _lane;
     private _ready;
@@ -209,9 +210,10 @@ declare class UploadCore extends EventTarget {
     private _setError;
     setError(error: any): void;
     private _setResponse;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     abort(): void;
+    private _abortXhr;
     upload(url: string, files: FileList | File[], options?: UploadRequestOptions): Promise<any>;
     private _doUpload;
 }

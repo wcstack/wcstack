@@ -68,6 +68,22 @@ interface RenderOptions {
      * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
      */
     resolveModule?: (url: URL) => string | URL | null | undefined;
+    /**
+     * `true` のとき、この描画は mutex を待たず、ほかの描画と同時に進む。API を待つページを多く返すサーバーでは、
+     * 待つ間にほかの描画を進められる。描画が置くもの — `GLOBALS_KEYS` の 17 個、`baseUrl` で解決する `URL` と
+     * `fetch`、inline の状態を読ませる `Blob` と `URL.createObjectURL` / `revokeObjectURL`、状態のモジュールを読む
+     * 2 つの口（ssr-snapshot プロトコル）— は、プロセスに一度だけ置くアクセサが、いまの描画の値を返す
+     * （`AsyncLocalStorage`。描画の中で始まった Promise やタイマーの続きにも、その描画の値が見える）。描画の外の
+     * コードには、プロセスのもとの値が見える。
+     * - 一度でも使うと、以後そのプロセスの描画はすべてこのアクセサを通る。`concurrent` の無い描画は、mutex で
+     *   互いに順番を待つ。アクセサを置くのは最初の `concurrent` の描画で、そのときだけ、進んでいる
+     *   `concurrent` の無い描画が終わるのを待つ（グローバルを差し替えている最中に置かない）。
+     * - `@wcstack/state` の設定は、ssr アドオンが描画の `document` ごとに持つ（packages/state/src/ssr/config.ts）。
+     *   `/core` でそのアドオンを入れないときと、ほかのパッケージの設定は、モジュールに 1 つで、bootstrap のたびに
+     *   書き換わる。同時に描くページには同じものを渡すこと。
+     * - Node のもの（タイマー、`crypto` など）は、今と同じく、どの描画にも同じものが見える。
+     */
+    concurrent?: boolean;
 }
 interface WaitForReadyOptions {
     /**

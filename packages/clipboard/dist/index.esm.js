@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/clipboard","version":"4.35.0"};
+var pkg = {"name":"@wcstack/clipboard","version":"4.36.0"};
 
 /**
  * clipboardCapabilities.ts

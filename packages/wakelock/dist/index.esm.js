@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/wakelock","version":"4.35.0"};
+var pkg = {"name":"@wcstack/wakelock","version":"4.36.0"};
 
 /**
  * wakelockCapabilities.ts
@@ -320,8 +320,11 @@ class WakeLockCore extends EventTarget {
     }
     // --- Internal ---
     async _acquire() {
-        if (this._held)
-            return; // idempotent: already holding a sentinel
+        // idempotent: already holding a sentinel. The sentinel and not `_held`: between the two, the
+        // events of the cleared error are fired, and a request() from one of them took a second lock,
+        // which no release() let go (#952)
+        if (this._sentinel)
+            return;
         if (this._acquiring)
             return; // an acquire is already in flight — don't double-request
         const wakeLock = this._wakeLock();
@@ -375,7 +378,9 @@ class WakeLockCore extends EventTarget {
             this._sentinel = sentinel;
             sentinel.addEventListener("release", this._onRelease);
             this._setError(null);
-            this._setHeld(true);
+            // (a listener of the cleared error may have released it: nothing is held then, #952)
+            if (this._sentinel === sentinel)
+                this._setHeld(true);
         }
         else if (failed !== null) {
             // A live (non-superseded) failure: surface it. Never retried — the intent is
