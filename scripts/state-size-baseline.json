@@ -2,28 +2,28 @@
   "$comment": "gzip level 9 of packages/state/dist (4.0) at the recorded release, each file gzipped on its own. check-state-size.mjs --check allows +3 % over these plus an entry's optional \"slack\" in bytes (kept across --update). \"with its chunks\" sums the entry and every chunk it imports; \"beyond the core\" sums the files of its closure that split/core.js does not load. The absolute limits (core.min.js 20,480 B = 20 KiB, define.js 1,024 B) live in the script. Update with --update after a release build.",
   "index.esm.js": {
     "files": 1,
-    "bytes": 189776,
-    "gzip": 66432
+    "bytes": 190171,
+    "gzip": 66553
   },
   "auto.min.js": {
     "files": 1,
-    "bytes": 178298,
-    "gzip": 63067
+    "bytes": 178693,
+    "gzip": 63181
   },
   "split/core.js (with its chunks)": {
     "files": 12,
-    "bytes": 59534,
-    "gzip": 24813
+    "bytes": 59537,
+    "gzip": 24815
   },
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
     "bytes": 5656,
-    "gzip": 2515
+    "gzip": 2513
   },
   "split/features/diagnostics.js (beyond the core)": {
     "files": 1,
     "bytes": 43065,
-    "gzip": 16270
+    "gzip": 16272
   },
   "split/features/formats.js (beyond the core)": {
     "files": 1,
@@ -48,7 +48,7 @@
   "split/features/recursion.js (beyond the core)": {
     "files": 1,
     "bytes": 5953,
-    "gzip": 2626
+    "gzip": 2624
   },
   "split/features/release.js (beyond the core)": {
     "files": 1,
@@ -62,13 +62,13 @@
   },
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
-    "bytes": 15151,
-    "gzip": 5940
+    "bytes": 15539,
+    "gzip": 6076
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
     "bytes": 9890,
-    "gzip": 4015
+    "gzip": 4016
   },
   "split/features/v5-migration.js (beyond the core)": {
     "files": 1,
@@ -78,6 +78,6 @@
   "split/auto.js (beyond the core)": {
     "files": 1,
     "bytes": 1114,
-    "gzip": 655
+    "gzip": 658
   }
 }
