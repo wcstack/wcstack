@@ -6,7 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
-## [Unreleased]
+## [4.37.0] — 2026-12-24
+
+### Upgrading
+
+- `@wcstack/timer`, `@wcstack/raf`: **the element says `running` `false` in the handler of the last `tick` of a `repeat` or `once` run**, and a `start` there begins the next run instead of being dropped. A handler that read the element's `running` there to tell the last tick from the others got `true` for all of them. `running-changed` comes after that `tick` as before, so a bound path changes when it did.
+- `@wcstack/camera`: **`start()` on `<wcs-recorder>` while the last recording is stopping waits for its clip**, where it did nothing. A page that called it to no effect records now; `stop()` takes it back.
+- `@wcstack/storage`: **`value` is already the new one in the handler of `loading`**: the storage is read or written before the first event. The events, their order and what they carry are the same.
 
 ### Fixed
 
