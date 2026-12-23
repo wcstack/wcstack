@@ -252,4 +252,19 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 
 イベントの中のコマンドで起きたもの: `error` のイベントの中でページが止めた worker を、`restart-on-error` が起動し直した。2 つ目の worker や `EventSource` が、誰にも止められないまま残った。開いたイベントの中で閉じた `EventSource` の `connected` が true になった。これらも、ビルドしたパッケージを実ブラウザで動かして再現し、修正で消えることを確かめた。
 
-**残り。** ほかの 19 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。
+### 10.3 fullscreen・pointer-lock・picture-in-picture・screen-orientation（2026-12-24）
+
+最初の 3 つは、ページに 1 つしかない状態に、要素を 1 つ入れる。決めるのはブラウザで、答えは後から来る: 呼び出しの Promise か、接頭辞つきの全画面 API と Firefox のポインターロックなら、document のイベントだけで来る。頼んだことは外からも変わる（Esc、別の要素）。この 3 つのための記述 `one-target.ts` を足して共有した。screen-orientation は `one-resource.ts` を使う。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `FullscreenCore` | 答えを待つ要求と解除 2 件 | Promise 478、イベント 150 | *LastWins*: `observe → request → exit`、*ListensWhileWatching*: `observe{supported-changed: dispose}`、*BindingsAgree*: `observe → requestNothing{error-info-changed: requestNothing}`、*ActiveIsFact*: `observe → requestNothing{error-info-changed: request} → grant{error-info-changed: dispose}` |
+| `PointerLockCore` | 同じ | Promise 320、イベント 139 | 最初の 3 つは fullscreen と同じ、*ErrorIsLast*: `observe → request → other → exit → deny` |
+| `PipCore` | 同じ | 350 | 最初の 3 つは fullscreen と同じ |
+| `ScreenOrientationCore` | 無し（待っている `lock()` はブラウザが断る） | 420 | *ListensWhileWatching* は fullscreen と同じ、*BindingsAgree*: `observe{change: landscape} → deny{error-info-changed: unlock}` |
+
+**ブラウザが答える前の解除が忘れられていた。** これは再入なしでも起きる: `exitFullscreen()` は全画面のものが無いのを見て何もせず、その後でページが全画面になった。Chromium・Firefox・WebKit で、1 回のクリックの中で要求して解除すると、全画面のまま残った。ポインターロックと Picture-in-Picture も、それを持つブラウザで同じだった。解除は要求を取り消さない — 前からあるテストのとおり、断られたことは知らせる。解除するはずだったものは、要求が通り次第に解除する。
+
+法則の外に置いたものが 1 つある。イベントで答えるブラウザは、誰の要求への答えかを言わない。`dispose()` の前の要求が、次の `observe()` の後に通ったら、外から入ったのと同じに見えるので、その間の解除は効かない。
+
+**残り。** ほかの 15 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。

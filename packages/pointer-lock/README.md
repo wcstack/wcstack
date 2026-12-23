@@ -144,7 +144,7 @@ The value is read from the browser each time it is asked for (never cached), so 
 | Command              | Async | Description |
 | --------------------- | ----- | ------------ |
 | `requestPointerLock`  | yes   | Resolve `target` and call `requestPointerLock()` on it. Never-throw: failures (an unresolvable `target`, `NotAllowedError` for a missing gesture, or an unsupported API) are captured into `error`, not thrown. |
-| `exitPointerLock`     | **no**| Calls `document.exitPointerLock()`. **Synchronous** — unlike `@wcstack/fullscreen`'s `exitFullscreen()` (which is Promise-based), `exitPointerLock()` returns `void`. Silent no-op if nothing is currently locked or the API is unsupported. |
+| `exitPointerLock`     | **no**| Calls `document.exitPointerLock()`. **Synchronous** — unlike `@wcstack/fullscreen`'s `exitFullscreen()` (which is Promise-based), `exitPointerLock()` returns `void`. Silent no-op if nothing is currently locked or the API is unsupported. Called while the browser has not answered a request yet, it leaves the lock as soon as the request is granted. Since 4.37 (not released yet); before, such a call was forgotten. |
 
 ## Attributes / Inputs
 
@@ -227,7 +227,7 @@ Some older WebKit builds expose `webkitRequestPointerLock` / `webkitExitPointerL
 
 - **User gesture required.** See above — this is a platform constraint, not something this node can work around.
 - **In Firefox a refusal arrives as an event, after the command has settled.** Bind `error` rather than reading it after `await` — see "A refusal that arrives as an event" above.
-- **`exitPointerLock()` is synchronous**, unlike `@wcstack/fullscreen`'s Promise-based `exitFullscreen()`. It carries no `_gen` generation guard of its own (only `requestPointerLock()`, being asynchronous, needs one); it is still wrapped in `try/catch` defensively so a non-conformant implementation can never throw out of it.
+- **`exitPointerLock()` is synchronous**, unlike `@wcstack/fullscreen`'s Promise-based `exitFullscreen()`. Only `requestPointerLock()`, being asynchronous, needs the `_gen` generation guard; an exit that releases a lock replaces a request still waiting for its answer. It is still wrapped in `try/catch` defensively so a non-conformant implementation can never throw out of it.
 - **`movementX`/`movementY` are out of scope for v1.** See above.
 - **No autoTrigger.** Because `requestPointerLock()` needs a user-gesture context, the primary activation path is the command-token protocol (`command.requestPointerLock: $command.<token>` on `<wcs-pointer-lock>`) rather than a `data-*target` click shortcut.
 - **SSR (`@wcstack/server`).** Declares `static hasConnectedCallbackPromise = true` and exposes `connectedCallbackPromise`; since `observe()` is synchronous, this promise always settles immediately.

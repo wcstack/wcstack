@@ -144,7 +144,7 @@ promise を返した呼び出しの要求には、その promise だけが答え
 | コマンド              | Async | 説明 |
 | --------------------- | ----- | ------------ |
 | `requestPointerLock`  | あり  | `target`を解決し、それに対して`requestPointerLock()`を呼びます。never-throw: 失敗（targetが未解決、gesture不在の`NotAllowedError`、非対応API等）は例外でなく `error` に格納されます。 |
-| `exitPointerLock`     | **無し** | `document.exitPointerLock()` を呼びます。**同期API** — `@wcstack/fullscreen`の`exitFullscreen()`（Promiseベース）と異なり、`exitPointerLock()`は`void`を返します。何もロックされていない、またはAPI非対応時はsilent no-opです。 |
+| `exitPointerLock`     | **無し** | `document.exitPointerLock()` を呼びます。**同期API** — `@wcstack/fullscreen`の`exitFullscreen()`（Promiseベース）と異なり、`exitPointerLock()`は`void`を返します。何もロックされていない、またはAPI非対応時はsilent no-opです。ブラウザがまだ要求に答えていない間に呼ぶと、要求が通り次第ロックを解除します。4.37（未リリース）から。それまでは、そのような呼び出しは忘れられていました。 |
 
 ## 属性 / 入力
 
@@ -224,7 +224,7 @@ wcs-pointer-lock:state(active) ~ .crosshair { display: none; } /* デフォル�
 
 - **user gesture が必須。** 上記参照 — プラットフォームの制約であり、本ノードで回避する手段はありません。
 - **Firefox では、拒否はコマンドが決着した後にイベントで届く。** `await` の後に読むのではなく `error` をバインドしてください — 上記「イベントで届く拒否」参照。
-- **`exitPointerLock()`は同期API**、`@wcstack/fullscreen`のPromiseベースの`exitFullscreen()`とは異なります。単独の`_gen`世代ガードは持ちません（非同期の`requestPointerLock()`のみがガードを必要とします）。それでも非準拠実装が例外を投げないよう防御的に`try/catch`で包んでいます。
+- **`exitPointerLock()`は同期API**、`@wcstack/fullscreen`のPromiseベースの`exitFullscreen()`とは異なります。`_gen`世代ガードを必要とするのは、非同期の`requestPointerLock()`だけです。ロックを解除した呼び出しは、答えを待っている要求を置き換えます。非準拠実装が例外を投げないよう防御的に`try/catch`で包んでいます。
 - **`movementX`/`movementY`はv1ではスコープ外。** 上記参照。
 - **autoTriggerなし。** `requestPointerLock()`はuser gesture文脈を必要とするため、主な起動経路は`data-*target`のクリックショートカットではなくcommand-tokenプロトコル（`<wcs-pointer-lock>`上の`command.requestPointerLock: $command.<token>`）です。
 - **SSR（`@wcstack/server`）。** `static hasConnectedCallbackPromise = true`を宣言し`connectedCallbackPromise`を公開します。`observe()`が同期的なため、このpromiseは常に即座にsettleします。

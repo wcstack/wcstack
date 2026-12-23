@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `@wcstack/fullscreen`, `@wcstack/pointer-lock`, `@wcstack/picture-in-picture`: **an exit called while the browser is still answering a request takes effect** (#953). There was nothing to leave yet, so `exitFullscreen()`, `exitPointerLock()` and `exitPictureInPicture()` did nothing, and the page went into fullscreen (took the pointer, opened the small window) after them. It is left as soon as the request is granted now. Seen in Chromium, Firefox and WebKit with the two commands in one click. A refusal of that request still reaches `error`.
+- `@wcstack/fullscreen`, `@wcstack/pointer-lock`, `@wcstack/picture-in-picture`, `@wcstack/screen-orientation`: **a command issued inside an event of the element takes effect as one issued after it** (#953), as for the packages of 4.36.
+  - A command from the `errorInfo` event that fails or succeeds at once left the earlier failure in a bound `error`, though the element's own was the new one, or `null`.
+  - An element taken out of the page inside its first `supported` event kept listening to the document (or the video, or the screen), and `<wcs-fullscreen>` could say `active` again after it.
+  - `<wcs-pointer-lock>`: an `exitPointerLock()` that releases a lock replaces a request still waiting for its answer, as `<wcs-fullscreen>`'s does: its refusal no longer reaches `error` after the exit.
+
 ## [4.36.0] — 2026-12-23
 
 ### Upgrading

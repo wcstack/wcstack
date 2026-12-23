@@ -450,6 +450,20 @@ describe("PipCore", () => {
     });
   });
 
+  it("request() の最初のイベントの中で破棄されたら、ブラウザに頼まない", async () => {
+    installPipSupport();
+    installPictureInPictureElement(null);
+    const video = makeVideo();
+    const asked = vi.spyOn(video, "requestPictureInPicture");
+    const core = new PipCore();
+    core.addEventListener("wcs-pip:supported-changed", () => core.dispose());
+
+    await core.requestPictureInPicture(video); // まだ observe していない: supported をここで知らせる
+
+    expect(asked).not.toHaveBeenCalled();
+    expect(core.active).toBe(false);
+  });
+
   describe("exitPictureInPicture()", () => {
     it("何も PiP でない状態では silent no-op（error も立たず例外も出ない）", async () => {
       removePictureInPictureElement();

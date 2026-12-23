@@ -174,8 +174,7 @@ export class ScreenOrientationCore extends EventTarget {
   // (no probe to await), so the returned promise is only for API uniformity
   // with other IO nodes.
   observe(): Promise<void> {
-    // `supported` first, so a listener of the snapshot's event below reads it right.
-    this._publishSupported();
+    // Subscribed before the events: a listener that disposes there takes this off too.
     if (!this._subscribed) {
       this._subscribed = true;
       const api = this._api();
@@ -183,8 +182,10 @@ export class ScreenOrientationCore extends EventTarget {
         this._orientation = api;
         api.addEventListener("change", this._onChange);
       }
-      this._apply(this._read());
     }
+    // `supported` first, so a listener of the snapshot's event below reads it right.
+    this._publishSupported();
+    if (this._subscribed) this._apply(this._read());
     return this._ready;
   }
 
@@ -306,6 +307,9 @@ export class ScreenOrientationCore extends EventTarget {
     // observer binding both sees the classification first, mirroring the io-node
     // family.
     this._commitErrorInfo(error === null ? null : deriveScreenOrientationErrorInfo(name, this._errorInfoMessage(error)));
+    // A listener of that event may have issued the next command: `error` is told only
+    // while it is still the element's (async-io-node-guidelines.md §3.3).
+    if (this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-orientation:error", {
       detail: error,
       bubbles: true,

@@ -192,6 +192,9 @@ export class WcsFullscreen extends HTMLElement {
     // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
     upgradeProperties(this);
     this._reresolve();
+    // A target that is fullscreen already was announced there, and a listener may have
+    // taken this element out: it stays disposed.
+    if (!this.isConnected) return;
     this._connectedCallbackPromise = this._core.observe();
   }
 
