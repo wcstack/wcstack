@@ -194,9 +194,9 @@ leaves features out, it can compose them instead:
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.35.0/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.35.0/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.35.0/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -275,7 +275,7 @@ receptacle the owning add-on fills on install).
 core, and the add-ons the page names from the same build.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.35.0/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -2608,6 +2608,8 @@ $on: {
 The key is a property name rather than a raw event name so the binding goes through the same `wcBindable` contract that command bindings use — and so a namespaced event name (`ns:evt`) cannot collide with the binding's `:` separator. The framework looks up `properties[].event` and attaches a listener for that real event:
 
 The handler receives that event as the element dispatched it: `event.detail` is whatever the element put there, which is not always the bound property's value. Where several properties share one event — `<wcs-accelerometer>`'s `x` / `y` / `z` on `wcs-accelerometer:reading`, `<wcs-tilt>`'s `alpha` / `beta` / `gamma` on `wcs-tilt:change` — `eventToken.x` and `eventToken.y` hear the same event, and `event.detail` is the whole reading (`{ x, y, z }`). An element's README gives its events' `detail`; `event.target` is the element, so its current properties can be read from the handler too. Since 4.27, the token fires only for the element's own event: a nested element's bubbling event of the same name fires the nested element's token, not this one, and `#prevent` / `#stop` leave it alone (up to 4.26 it fired both, the outer one with the inner element's `event`).
+
+A path bound to the same output (`errorInfo: info`, `...: all`) holds the event's value by the time the handler runs, in whichever order the two are written. Since 4.36 (not released yet); before, an `eventToken.` written first ran while the path still held the previous value, and a retry from the handler (`state.$command.retry.emit()`) left the first failure in the path after it had succeeded.
 
 ```javascript
 class MyTarget extends HTMLElement {

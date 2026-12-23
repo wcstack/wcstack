@@ -121,7 +121,10 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   b.inFilters = spec.inFilters;
   // state → element (every member but an output-only one)
   adopt(engine, b, !outputOnly);
-  // element → state (a declared property)
+  // element → state (a declared property). Captured, so that it is called before the element's `eventToken.` and
+  // handlers whatever the order written: a command one of them issues dispatches the next event before this one is
+  // done, and the older value was written last (#965). Attached in the order written all the same — a token written
+  // first hears what a later input makes the element say at once
   if (out !== null && !spec.ro) {
     el.addEventListener(out.event, (e) => {
       if (e.target !== el) return;
@@ -138,7 +141,7 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
       // back to the element it came from
       if (b.filters === null) b.value = v;
       engine.write(b.pattern, b.row, v, out.occurrence, true);
-    });
+    }, true);
   }
   // initial authority: output-only members seed state from the element, others the other way
   const authority = init ?? (outputOnly ? "element" : "state");
