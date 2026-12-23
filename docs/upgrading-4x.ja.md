@@ -589,8 +589,24 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策: 変換中の欄を動かす前に、自分で `compositionend` を出すこと（#892）と、描画が残したものを手放させるためにサーバーのプロセスを立て直すこと（#876）。
 
-## 4.35.0 でもまだ要るもの
+### 4.36.0
 
+2026-12-23 — [CHANGELOG](../CHANGELOG.md#4360--2026-12-23)
+
+- `@wcstack/state`: **`$on` のハンドラーの中では、同じ出力に束ねたパスが、どちらを先に書いても、そのイベントの値を持つ**（#965）。`eventToken.errorInfo: failed` を `errorInfo: info` より前に書くと、ハンドラーの中の `state.info` は 1 つ前の値だった。2 つの値を比べるハンドラーは、前の値を自分で持つ。
+- `<wcs-fetch>`・`<wcs-ws>`・`<wcs-wakelock>`・`<wcs-upload>`・`<wcs-credential>`・`<wcs-contacts>`・`<wcs-share>`・`<wcs-eyedropper>`・`<wcs-worker>`・`<wcs-sse>`・`<wcs-camera>`・`<wcs-listen>`: **要素のイベントの中で出したコマンドが、イベントの後に出したのと同じに効く**（#952・#953）。`errorInfo` のイベントからの再試行では、新しい値の横に古い `error` が残り、イベントの中からの停止では、接続・ロック・ワーカーが動いたままになることがあった。`error` と `errorInfo` は、どちらのイベントよりも前に両方が決まる。
+- `<wcs-camera>`: ブラウザが許可を尋ねている間の `stop()` は、カメラを点けない。`stop()` の後に点いていた。`<wcs-listen>`: `stop()` や `abort()` の直後の `start()` は、前のセッションが終わったときに始まる。失われていた。
+- `<wcs-upload>`: ブラウザが断る `method`・`url`・ヘッダーは `error` と `errorInfo`（`invalid-argument`）になり、`upload()` は `null` で resolve する。それまでは reject したので、それを catch していたページは `error` を読む。
+- `<wcs-storage>`: **互いの保存に応え続ける 2 つのタブは、続けて 100 回で止まる**（#963）。`errorInfo.code` は `save-loop`、コンソールには `[wcs/storage-save-loop]` が出る。ページがこれを見るのは、2 つのタブが 1 つの値から違うテキストを作るときだけ: 1 つのキーを使うアプリの 2 つの版、getter の中の乱数の id や時刻。README は、保存した形を同じキーのまま setter で移行するよう勧めていて、1 つ目はそこから生まれる: 形を変えるときは、キーも変える。
+- `@wcstack/server`: `renderToString(html, { concurrent: true })` は、ほかの描画と同時に進む。API を待つページを返すサーバーのためのもの。付けなければ、これまでどおり前の描画を待つ。
+- `@wcstack/server` と `@wcstack/state`: **描画は毎回、既定の設定から始まる。** `bootstrapState()` のオプションを最初の描画だけに渡していたサーバーは、毎回の `bootstraps` で渡す。
+- `@wcstack/server` と `@wcstack/router`: 描画ごとに自分の `<head>` を持ち、`<wcs-layout src>` のファイルを自分で読んで、それを待つ。ページのオリジンでそのファイルに届かないサーバーは、リクエストが失敗するか `timeoutMs` が尽きるまで待つ: テンプレートをページに入れる（`layout="id"`）。
+
+要らなくなった回避策（上の要素で）: ハンドラーの中の再試行や停止を後に回すこと（`queueMicrotask`・`setTimeout`）と、`errorInfo:` を `eventToken.errorInfo:` より前に書くこと。
+
+## 4.36.0 でもまだ要るもの
+
+- 保存した値はデプロイより長生きし、誰もそれを検査しない: オブジェクトの形を変えるときは `<wcs-storage>` のキーも変え、新しいキーの最初の値は、古いキーから 1 度だけ読む（storage の README §2）。
 - ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。
 - 別のライブラリが入れるマークアップ（htmx の入れ替え、Turbo のフレーム）は入れた側が binder に渡し、捨てるときに手放す。描いたページを戻す履歴のキャッシュは、アイランドのあるページでは切る（[islands.ja.md](./islands.ja.md)）。
 - Firefox には scoped custom element registry が無い: 自分の wcstack を動かしているページに置くウィジェットは、そこで何をするかを決める（[islands.ja.md](./islands.ja.md)）。
