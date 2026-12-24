@@ -178,6 +178,6 @@ describe("the packages a change selects", () => {
   it("a file of test-support/ selects the packages whose tests import it", () => {
     const users = select(["test-support/io-patterns/explore.ts"]);
     for (const pkg of ["fetch", "share", "upload", "wakelock"]) assert.ok(users.includes(pkg), pkg);
-    for (const pkg of ["state", "timer", "wcstack"]) assert.ok(!users.includes(pkg), pkg);
+    for (const pkg of ["state", "signals", "wcstack"]) assert.ok(!users.includes(pkg), pkg);
   });
 });

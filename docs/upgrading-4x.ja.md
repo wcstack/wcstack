@@ -604,7 +604,22 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策（上の要素で）: ハンドラーの中の再試行や停止を後に回すこと（`queueMicrotask`・`setTimeout`）と、`errorInfo:` を `eventToken.errorInfo:` より前に書くこと。
 
-## 4.36.0 でもまだ要るもの
+### 4.37.0
+
+2026-12-24 — [CHANGELOG](../CHANGELOG.md#4370--2026-12-24)
+
+- **I/O のすべての要素で、要素のイベントの中で出したコマンドが、イベントの後に出したのと同じに効く**（#953）。4.36.0 の 12 に、残りが加わった。たとえば、`<wcs-timer>`・`<wcs-raf>` の `repeat` / `once` の最後の `tick` のハンドラーの `start` は次の run を始め、`<wcs-debounce>` の `fired` の中の `trigger` は数えられ、`<wcs-storage>` の `loading` のハンドラーの `save` は、古い保存に上書きされない。
+- `<wcs-timer>`・`<wcs-raf>`: その最後の `tick` のハンドラーでは、要素自身の `running` はもう `false`。`running-changed` はこれまでどおりその後に来るので、束ねたパスが変わる時は同じ。
+- `<wcs-timer>`: `resume` は、`interval` を変えた後も、前の run を周期の途中で止めた後も、周期の残り時間を待つ。
+- `<wcs-recorder>`: `stop()` のクリップは、要素が直後にページを離れても届き、クリップが届く前の `start()` は、届いてから次の録画を始める。どちらも失われていた。トラックが全部終わったストリームは `error` と `errorInfo` になる。`start()` が投げていた。
+- `<wcs-fullscreen>`・`<wcs-pointer-lock>`・`<wcs-pip>`: ブラウザが要求に答えている間の終了が効く。終了の後に、全画面になっていた（ポインターを取っていた、小窓を開いていた）。
+- `<wcs-notify>`: `notify()` の直後の `close(tag)`・`closeAll()` は、まだ表示されていない Service Worker の通知も閉じる。Firefox では残っていた。
+- `<wcs-geo>`・`<wcs-clipboard>`: 重なった操作の最後が終わるまで、`loading` は `true` のまま。
+- `<wcs-storage>`: `loading`（`true`）のハンドラーでは、`value` はもう新しい値。イベントとその順は同じ。`<wcs-audio>`: `warnings` は、グラフを組み立てる途中ではなく、組み終わってから知らせる。
+
+要らなくなった回避策: ハンドラーの中のコマンドを後に回すこと（`queueMicrotask`・`setTimeout`。4.36.0 で済まなかった要素で）、`recorded` まで `<wcs-recorder>` をページに残したり次の `start()` を待たせたりすること、終了の前に `active` を待つこと。
+
+## 4.37.0 でもまだ要るもの
 
 - 保存した値はデプロイより長生きし、誰もそれを検査しない: オブジェクトの形を変えるときは `<wcs-storage>` のキーも変え、新しいキーの最初の値は、古いキーから 1 度だけ読む（storage の README §2）。
 - ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。

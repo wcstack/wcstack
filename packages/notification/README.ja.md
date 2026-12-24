@@ -160,7 +160,7 @@ wireNotificationClicks();
 | ------------ | --------------------------------------------------------------------------------- |
 | `request()`  | `Notification.requestPermission()`。正規化した権限状態を解決する。                |
 | `notify(title, options?)` | 通知を表示し、識別タグを返す。                                       |
-| `close(tag)` | `tag` の通知を閉じる。                                                            |
+| `close(tag)` | `tag` の通知を閉じる。まだ表示されていない Service Worker の通知は、表示され次第に閉じる。4.37 から。それまでは、Firefox で開いたまま残っていた。 |
 | `closeAll()` | この要素が表示した全通知を閉じる。                                                |
 
 5.0（未リリース）から、宣言は `notify` が要るものを言います: `requires: ["granted"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、許可の無いときの通知は今までどおり拒まれます（`[wcs/command-not-ready]`）。

@@ -604,7 +604,22 @@ Workarounds became unnecessary: dispatching `compositionend` yourself before mov
 
 Workarounds became unnecessary, for the elements above: putting off a retry or a stop issued in a handler (`queueMicrotask`, `setTimeout`), and writing `errorInfo:` before `eventToken.errorInfo:`.
 
-## Still needed on 4.36.0
+### 4.37.0
+
+2026-12-24 — [CHANGELOG](../CHANGELOG.md#4370--2026-12-24)
+
+- **Every I/O element: a command issued inside an event of the element takes effect as one issued after it** (#953). 4.36.0 did it for twelve; the rest follow. Among them: a `start` in the handler of the last `tick` of a `repeat` or `once` run of `<wcs-timer>` / `<wcs-raf>` begins the next run, a `trigger` inside `<wcs-debounce>`'s `fired` counts, and a `save` in the handler of `<wcs-storage>`'s `loading` is no longer overwritten by the older one.
+- `<wcs-timer>`, `<wcs-raf>`: the element's own `running` is `false` in the handler of that last `tick` already. `running-changed` still comes after it, so a bound path changes when it did.
+- `<wcs-timer>`: `resume` waits for the time left of the period also after a change of `interval`, and after an earlier run stopped in the middle of a period.
+- `<wcs-recorder>`: the clip of a `stop()` arrives also when the element leaves the page right after it, and a `start()` before the clip has come begins the next recording once it has. Both were lost. A stream whose tracks have all ended goes to `error` and `errorInfo`; `start()` threw.
+- `<wcs-fullscreen>`, `<wcs-pointer-lock>`, `<wcs-pip>`: an exit while the browser is still answering the request takes effect. The page went into fullscreen (took the pointer, opened the small window) after it.
+- `<wcs-notify>`: `close(tag)` and `closeAll()` right after `notify()` close a Service Worker notification that is not displayed yet; in Firefox it stayed.
+- `<wcs-geo>`, `<wcs-clipboard>`: `loading` stays `true` until the last of overlapping operations has ended.
+- `<wcs-storage>`: `value` is already the new one in the handler of `loading` (`true`); the events and their order are the same. `<wcs-audio>`: `warnings` is told once the graph is built, not in the middle of it.
+
+Workarounds became unnecessary: putting off a command issued in a handler (`queueMicrotask`, `setTimeout`), for the elements 4.36.0 did not cover; keeping a `<wcs-recorder>` in the page, or its next `start()` back, until `recorded`; waiting for `active` before an exit.
+
+## Still needed on 4.37.0
 
 - A stored value outlives a deploy, and nothing checks it: change the `<wcs-storage>` key with the shape of the object, and seed the new key from the old one once (storage README §2).
 - A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).

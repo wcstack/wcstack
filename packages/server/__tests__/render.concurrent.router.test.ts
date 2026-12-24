@@ -80,7 +80,10 @@ describe('renderToString — <wcs-layout> と、描画ごとの文書', () => {
 });
 
 describe('renderToString — <wcs-head> と、描画ごとの文書', () => {
-  /** ページのコードから見えた、文書の `<head>` と基準の URL（出力は body だけなので、描画の中で読む） */
+  /**
+   * ページのコードから見えた、文書の `<head>` と基準の URL（出力は body だけなので、描画の中で読む）。
+   * 題名は状態が書くまで待つ: 決まった時間だけ待つと、遅い機械では書く前に読む（4.37.0 の公開がこれで止まった）。
+   */
   type Seen = { base: string; title: string; metas: string[] };
   const read = (sink: Seen[]) => () => {
     customElements.define('x-read', class extends HTMLElement {
@@ -88,9 +91,11 @@ describe('renderToString — <wcs-head> と、描画ごとの文書', () => {
       connectedCallbackPromise!: Promise<void>;
       connectedCallback() {
         const doc = document;
-        this.connectedCallbackPromise = sleep(20).then(() => {
+        this.connectedCallbackPromise = (async () => {
+          await sleep(20); // ほかの描画が書く間を置く
+          for (let i = 0; doc.title === '' && i < 200; i++) await sleep(5);
           sink.push({ base: doc.baseURI, title: doc.title, metas: [...doc.querySelectorAll('head meta')].map((m) => m.getAttribute('name')!) });
-        });
+        })();
       }
     });
   };

@@ -184,6 +184,7 @@ async requestFullscreen(element: Element | null): Promise<void> {
 - **決定: 何もfullscreenでない状態で`exitFullscreen()`を呼んだら、何もせずresolveする** ✅ — プラットフォームのネイティブ`document.exitFullscreen()`自体が、fullscreen中の要素が無い場合に`Promise`をrejectする（`InvalidStateError` [WHATWG仕様上は成功時と同じresolve契約だが実装依存でrejectするケースがある]）ことがあるが、本ノードはこれを利用者からは観測させない。呼び出し前に`document.fullscreenElement`（レガシー込み）を確認し、`null`なら即座に`resolve`して終える。
 - ~~案: 何もfullscreenでない時にexitを呼ぶのはエラーとして`error`に流す~~ — 不採用。理由: (1) 「何もfullscreenでない」は`active`プロパティで既に観測可能な状態であり、`exitFullscreen()`を安全に何度呼んでも良い「べき等な後片付けコマンド」として扱う方が呼び出し側の分岐が減る。(2) never-throw原則と整合させるなら「エラーでない」が最も自然な既定——プラットフォーム自身の`exitFullscreen()`も「fullscreenを解除する」という意図の宣言であり、既に解除済みなら目的は達成されているとみなせる。
 - **スコープの注意（§2.1との非対称）**: `active`の判定が「自分の解決済みtarget」単位であるのに対し、`exitFullscreen()`とそのno-op判定は**document全体**が単位（ネイティブ`document.exitFullscreen()`がdocumentグローバルAPIであるため）。複数インスタンス下では、自分のtargetがfullscreenでないインスタンスから呼んでも、別インスタンスのtargetがfullscreen中ならそれを解除する。プラットフォームの挙動をそのまま透過する設計であり、README「複数インスタンス」節に明記する。
+- **要求の途中の解除（issue #953、4.37）**: ブラウザがまだ要求に答えていない間も「何もfullscreenでない」ので、上のno-opに入る。世代は繰り上げない（要求が断られたら、その`error`は知らせる）が、最後のコマンドが解除だったことは覚えておき（`_leaveGen`）、要求が通り次第に解除する。覚えておかなければ、同じクリックの中で要求と解除を続けて呼んだページは、全画面のまま残る（Chromium・Firefox・WebKitで確認）。pointer-lockとpicture-in-pictureも同じ。
 
 ```typescript
 async exitFullscreen(): Promise<void> {

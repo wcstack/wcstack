@@ -727,4 +727,43 @@ describe("GeolocationCore", () => {
       expect(core.error?.message).toBe("Geolocation needs a secure context (https:, or http://localhost), and this page is not one.");
     });
   });
+
+  describe("重なり・後片付け・イベントの中のコマンド（issue #953）", () => {
+    it("重なった取得は、最後の 1 つが終わるまで loading のまま", () => {
+      const geo = installGeolocation();
+      geo.getCurrentPosition.mockImplementation(() => {});
+      removePermissions();
+      const core = new GeolocationCore();
+      void core.getCurrentPosition();
+      void core.getCurrentPosition();
+      const [[first], [second]] = geo.getCurrentPosition.mock.calls;
+      first(makePosition());
+      expect(core.loading).toBe(true);
+      second(makePosition());
+      expect(core.loading).toBe(false);
+    });
+
+    it("dispose は、clearWatch を先に呼ばれなくても監視を放し、watching=false を知らせる", () => {
+      const geo = installGeolocation();
+      removePermissions();
+      const core = new GeolocationCore();
+      core.watch();
+      const told: boolean[] = [];
+      core.addEventListener("wcs-geo:watching-changed", (e) => told.push((e as CustomEvent).detail));
+      core.dispose();
+      expect(geo.clearWatch).toHaveBeenCalledTimes(1);
+      expect(core.watching).toBe(false);
+      expect(told).toEqual([false]);
+    });
+
+    it("watching-changed の中の clearWatch は、監視を始めさせない", () => {
+      const geo = installGeolocation();
+      removePermissions();
+      const core = new GeolocationCore();
+      core.addEventListener("wcs-geo:watching-changed", () => core.clearWatch(), { once: true });
+      core.watch();
+      expect(geo.watchPosition).not.toHaveBeenCalled();
+      expect(core.watching).toBe(false);
+    });
+  });
 });

@@ -160,7 +160,7 @@ It relays each click over `BroadcastChannel("wcs-notify")` (primary) and `client
 | ------------ | --------------------------------------------------------------------------------- |
 | `request()`  | `Notification.requestPermission()`; resolves to the normalized permission state.  |
 | `notify(title, options?)` | Show a notification; returns its identifying tag.                    |
-| `close(tag)` | Dismiss the notification(s) with `tag`.                                           |
+| `close(tag)` | Dismiss the notification(s) with `tag`. A Service Worker notification that is not displayed yet is dismissed as soon as it is. Since 4.37; before, Firefox left it open. |
 | `closeAll()` | Dismiss every notification this element has shown.                                |
 
 Since 5.0 (not released yet) the declaration says what `notify` requires: `requires: ["granted"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a notification shown without the permission is refused as before (`[wcs/command-not-ready]`).

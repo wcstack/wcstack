@@ -150,7 +150,7 @@ guidelines §3.4 は「`_gen` を持て」とだけ定めている。本節は�
 | **`latest`** | 新しい開始が古い実行を置換する（switchMap 型） | 中断（可能なら §6.2）＋世代 bump で結果破棄 | fetch, upload, camera(acquire), credential, eyedropper, idle(start), fullscreen, screen-orientation(lock), recorder(start) |
 | **`queue`** | 積んで順に実行。明示 cancel で全消し | 生かす（先行が完了するまで待つ） | speak |
 | **`exhaust`** | 実行中・確立中は新規開始を冪等 no-op にする | 生かす | timer/raf の start（running 中冪等）, sse（同一 url）, broadcast（同一 name）, worker（同一 src）, wakelock（`_acquiring` フラグ）, geolocation watch（watching 中冪等） |
-| **`overlap`** | 複数 in-flight を許容するが**個別追跡はしない**。各完了が到着順に観測面へ上書き（後着勝ち）。世代は capture-only（dispose のみ無効化） | 生かす（どれも置換されない） | share / contacts（実際は OS モーダルが直列化）, clipboard の read/write, geolocation の getCurrentPosition |
+| **`overlap`** | 複数 in-flight を許容するが**個別追跡はしない**。各完了が到着順に観測面へ上書き（後着勝ち。成功は、先に届いた失敗を消す）。`loading` だけは数えていて、最後の操作が終わるまで `true` のまま。世代は capture-only（dispose のみ無効化） | 生かす（どれも置換されない） | share / contacts（実際は OS モーダルが直列化）, clipboard の read/write, geolocation の getCurrentPosition |
 | **`parallel`** | 複数 in-flight を**個別に追跡**する | — | **予約語。先例なし・スコープ外**（[multi-promise-io-node-design.md](./multi-promise-io-node-design.md) の (a)/(b)/(c) 選択が先） |
 
 - 迷ったら: one-shot は `latest`、stream の確立コマンドは `exhaust` を既定とする（SHOULD — 既存分布の最頻であり、「古いリクエストの結果が新しい結果を上書きする」問題を既定で塞ぐ）

@@ -298,10 +298,8 @@ export class DefinedCore extends EventTarget {
       }
     }
 
-    this._recompute();
-    this._publish();
-    this._finishIfDone();
-
+    // Armed before the event: a listener that disposes there, or changes what is
+    // watched, clears it too (async-io-node-guidelines.md §3.3).
     if (timeoutMs > 0) {
       // No generation guard here: dispose() (the only thing that invalidates this
       // watch) clears this timeout, so a stale-gen callback can never fire. The
@@ -316,6 +314,10 @@ export class DefinedCore extends EventTarget {
         this._finishIfDone();
       }, timeoutMs);
     }
+
+    this._recompute();
+    this._publish();
+    this._finishIfDone();
   }
 
   // `defined` is the aggregation of `count` against `total` per mode. For `all`,
