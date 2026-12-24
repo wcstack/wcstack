@@ -1,5 +1,5 @@
 /**
- * The page host as an MCP server: ten tools and one resource.
+ * The page host as an MCP server: eleven tools and one resource.
  *
  * Every tool answers with one JSON object, as text and as `structuredContent`. A failure is the
  * same shape with `error` and `isError` — the agent reads why and tries again. Three things ride along
@@ -101,7 +101,7 @@ const INSTRUCTIONS = [
   'An answer has "history" when the page did something to its history, in the order it did: "push /items/2" is a new entry (Back leads to the one before), "replace /login" gives the entry there was another address (Back does not lead to the old one), "back /items" and "forward /items" go to one there is.',
   'An answer has "stored" when localStorage (or sessionStorage: "session": true) is not what it was: each key with the "value" there now, or its "length" in characters when it is long, or "removed": true.',
   'A confirm() or prompt() that a call brings up is accepted (a prompt() gives its default text), unless the call says "dialog": "dismiss", and listed in the console with its answer.',
-  "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one.",
+  "Time passes between calls as it does for a user: what a debounce or a timer does since an answer is in the next one. page_wait lets more of it pass at once: the 300 ms of a debounce, the minute of a poll, the hours until a token expires.",
   "Only @wcstack/state, router, fetch, storage, debounce, timer, sse and websocket run here: the elements of another package (wcs-upload) stay undefined, and page_open lists those. The page's own scripts run as in a browser, in its order; page_open lists those that cannot run here, with why (\"scriptsNotRun\").",
 ].join(" ");
 
@@ -192,7 +192,7 @@ export function createMcpServer(pages: Pages): McpServer {
         properties: {
           file: { type: "string", description: `The page's file, relative to the server's root directory (${pages.root}).` },
           url: { type: "string", description: 'The address to open it at, for a page that a router shows at several: "/products/3?tab=spec". Leave out for the page\'s <base href>, or its path under the root (that of its directory for an index.html).' },
-          fresh: { type: "boolean", description: "true: as a first visit, with localStorage and sessionStorage emptied. Else they keep what was stored, as on a reload." },
+          fresh: { type: "boolean", description: "true: as a first visit, with localStorage and sessionStorage emptied, at the real time. Else they keep what was stored, and the clock what page_wait made of it, as on a reload." },
           stored: { type: "object", description: 'What localStorage holds as the page opens, by key, beside what is there (with "fresh": alone): { "shop.session": { "token": "t" } } opens it as a member who logged in before. A string is stored as it is, anything else as JSON.' },
         },
         required: ["file"],
@@ -219,6 +219,25 @@ export function createMcpServer(pages: Pages): McpServer {
       }),
     },
     ({ steps, dialog }) => answer(pages.ask({ call: "go", dialog }, steps), (position) => ({ ...position })),
+  );
+
+  mcp.registerTool(
+    "page_wait",
+    {
+      title: "Let time pass",
+      description:
+        'Lets time pass on the page, at once: its clock (Date too) goes on by "ms", and its timers run on the way, in order, each at its time. Answers with how much "passed" and the page\'s time "now". It stops as soon as the page requests something, so that you can answer it in time: then "stopped" is "request", and "left" says how much of "ms" is still to pass (call again for it). It stops too when the page asks for another page ("leaves"), or has more to run than a few seconds allow ("limit"). Reloading the page with page_open does not turn the clock back, unless "fresh".',
+      inputSchema: fromJsonSchema<{ ms: number; through?: boolean; dialog?: DialogAnswer }>({
+        type: "object",
+        properties: {
+          ms: { type: "integer", minimum: 1, description: "How long, in ms: 300, 60000, 86400000 for a day." },
+          through: { type: "boolean", description: "true: does not stop for a request, as while the server is slow to answer." },
+          dialog: DIALOG,
+        },
+        required: ["ms"],
+      }),
+    },
+    ({ ms, through, dialog }) => answer(pages.ask({ call: "pass", dialog }, ms, through), (waited) => ({ ...waited })),
   );
 
   mcp.registerTool(
@@ -271,7 +290,7 @@ export function createMcpServer(pages: Pages): McpServer {
     {
       title: "Call a state method",
       description:
-        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing — or { "pending": true } when it has not returned: it waits for the answer to a request and goes on after network_respond, or for something else that did not come in a few seconds (a click on a button of the page). A later answer then has "returned", with what it returned ("result", or its "type" when it is long) or threw ("error"). A method that a row\'s element calls and that reads its row through a "*" path (this["items.*.name"]) has no row here: fire the event on that element (dom_fire) instead.',
+        'Calls a method of the state with positional arguments, waits for it (an async method too) and for the page to follow. Answers with what the method returned, { "result": … }, or { "result": null, "undefined": true } when it returned nothing — or { "pending": true } when it has not returned: it waits for the answer to a request and goes on after network_respond, or for something else that did not come in a few seconds (a click on a button of the page, a timer: page_wait). A later answer then has "returned", with what it returned ("result", or its "type" when it is long) or threw ("error"). A method that a row\'s element calls and that reads its row through a "*" path (this["items.*.name"]) has no row here: fire the event on that element (dom_fire) instead.',
       inputSchema: fromJsonSchema<{ method: string; args?: unknown[]; dialog?: DialogAnswer }>({
         type: "object",
         properties: {
