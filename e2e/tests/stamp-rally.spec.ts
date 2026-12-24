@@ -3,6 +3,7 @@ import { test as base, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 import { iosSensors, pickers } from "./stamp-rally-standins";
 
 // examples/stamp-rally — みどり市 まち歩きスタンプラリー（継ぎ目アプリ、docs/seam-apps.md の stamp-rally）。歩く人が
@@ -85,6 +86,7 @@ const test = base.extend({
   console: [async ({}, use) => { await use([]); }, { scope: "test" }],
   page: async ({ page, console: log, request }, use, testInfo) => {
     await request.post("/api/_test/reset");
+    attachFailedRequests(page);
     const errors = [];
     page.on("console", (m) => {
       if (m.type() !== "error" && m.type() !== "warning") return;

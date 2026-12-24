@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 import { fileURLToPath } from "node:url";
 
 // examples/counter-assist — みどり市 窓口支援コンソール（継ぎ目アプリ、docs/seam-apps.md の counter-assist）。
@@ -126,6 +127,11 @@ const test = base.extend({
 
   baseURL: async ({ server }, use) => {
     await use(server.url);
+  },
+
+  page: async ({ page }, use) => {
+    attachFailedRequests(page);
+    await use(page);
   },
 });
 
@@ -429,6 +435,31 @@ async function choose(page, file) {
 }
 const status = (page) => page.getByTestId("import-status");
 
+// (added after landing) The 300,000 rows are read in about a second here, so a test that acts while they are read was
+// sometimes late: 中止 was disabled again, the badge empty. This makes the worker's reading of a file take at least
+// READING_MS, its chunks spread over that time; the page, the file and the app's code stay what they are.
+const READING_MS = 6000;
+async function paceReading(page) {
+  await page.route("**/js/import/worker.js", async (route) => {
+    const response = await route.fetch();
+    const prelude = `{
+  const stream = Blob.prototype.stream;
+  Blob.prototype.stream = function () {
+    const start = performance.now(), size = this.size;
+    let sent = 0;
+    return stream.call(this).pipeThrough(new TransformStream({
+      async transform(chunk, out) {
+        const at = start + (${READING_MS} * (sent += chunk.length)) / size;
+        await new Promise((resolve) => setTimeout(resolve, at - performance.now()));
+        out.enqueue(chunk);
+      },
+    }));
+  };
+}\n`;
+    await route.fulfill({ response, body: prelude + (await response.text()) });
+  });
+}
+
 for (const [file, label] of [
   ["test-data/small-utf8.csv", "UTF-8（BOMなし）"],
   ["test-data/small-utf8-bom.csv", "UTF-8（BOMあり）"],
@@ -472,6 +503,7 @@ test("the three encodings give the same summary", async ({ page }) => {
 });
 
 test("progress (rows, bytes, %), the page stays responsive, and 中止 stops at once leaving nothing @browsers", async ({ page }) => {
+  await paceReading(page);
   await open(page, "/import");
   await page.evaluate(() => {
     window.__long = [];
@@ -563,6 +595,7 @@ test("a field that never closes its quote is reported", async ({ page }) => {
 });
 
 test("leaving /import while a file is read: the import goes on and its result is there on return", async ({ page }) => {
+  await paceReading(page);
   await open(page, "/import");
   await choose(page, "test-data/large-sjis.csv");
   await expect(status(page)).toHaveText(/^読み込み中…/);

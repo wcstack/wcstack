@@ -3,6 +3,7 @@ import { test as base, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { attachFailedRequests } from "./helpers";
 
 // examples/org-planner — みどり市 組織再編プランナー（継ぎ目アプリ、docs/seam-apps.md の org-planner）。
 // 人事課が市役所の組織再編を練る画面: 組織（市長・12 の部・65 の課・231 の係・2,380 人の職員）を開いて、検索して、
@@ -17,8 +18,7 @@ import { fileURLToPath } from "node:url";
 //   /packages/<pkg>/dist/… になる。
 // - 作者のページは 5.0.0-rc.2 に固定していた。例のページは、作者の回避策のうち直しで要らなくなった 2 つを外してある —
 //   木を差し替える前に一覧を空にして 1 タスク待つこと（#936）と、直接のリンクで routeParams.id を手で読むこと（#937）。
-//   どちらの直しも rc.2 には無い: release/5.0 のコミット済みの dist（rc.2）ではなく、e2e.yml や
-//   `node scripts/verify.mjs --e2e` のように src から作り直した dist で走らせる。
+//   どちらの直しも 5.0.0-rc.3 から入っている（rc.2 には無い）。
 // - 作者の config は 1 つのサーバーと 1 つのワーカー（workers: 1、fullyParallel: false）。ここではワーカーごとに
 //   サーバーを立てる。どのテストも作者の beforeEach の POST /api/_test/reset から始まるので、同じワーカーの続くテストは
 //   前のテストの案を見ない。
@@ -100,6 +100,7 @@ async function resetServer(request) {
 /** open the page fresh (no draft, no remembered plan) and collect console errors */
 async function openApp(page, path = "/") {
   const errors = [];
+  attachFailedRequests(page);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   await page.goto("/");

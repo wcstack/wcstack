@@ -3,6 +3,7 @@ import { test as base, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/town-archive — みどり市 まちの記憶アーカイブ（継ぎ目アプリ、docs/seam-apps.md の town-archive）。写真
 // 12,000 点の長い一覧が 2 つ: 公開側（state + router）は 60 件ずつ読み込む一覧 — 絞り込みは URL に、列数は格子の
@@ -70,6 +71,7 @@ const test = base.extend<any>({
 
 function watch(page, consoleLog, errors) {
   page.on("console", (m) => consoleLog.push({ type: m.type(), text: m.text() }));
+  attachFailedRequests(page);
   page.on("pageerror", (e) => errors.push(e.message));
 }
 
