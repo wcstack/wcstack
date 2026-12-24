@@ -111,6 +111,7 @@ test.describe("packages/state/examples/calendar", () => {
   test("Today ボタンで今月に戻る", async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto("/packages/state/examples/calendar/");
+    await expect(page.locator("td.today")).toHaveCount(1);
 
     for (let i = 0; i < 5; i++) await page.locator("button", { hasText: "Next" }).click();
     await expect(page.locator("td.today")).toHaveCount(0);

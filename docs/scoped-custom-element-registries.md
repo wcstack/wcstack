@@ -1,10 +1,10 @@
 # Scoped custom element registries in wcstack
 
 - **Written**: 2026-08-23
-- **Status**: phases 0 and 1 are implemented. Phases 2 and 3 are designed here and **not started** — phase 2 is
-  blocked on Firefox, phase 3 is not.
-- **Platform baseline**: Chrome/Edge 146 (2026-03) and Safari 26 (2025-09) ship the feature enabled by default.
-  Firefox has not shipped it ([bugzilla 1874414](https://bugzilla.mozilla.org/show_bug.cgi?id=1874414)).
+- **Status**: phases 0 and 1 are implemented. Phases 2 and 3 are designed here and **not started**. Phase 2 waited
+  for Firefox, which has shipped the feature since.
+- **Platform baseline**: Safari 26 (2025-09), Chrome/Edge 146 (2026-03) and Firefox 159 (2026-10-27) ship the feature
+  enabled by default ([MDN's compatibility data](https://github.com/mdn/browser-compat-data), read 2026-12-24).
 - **日本語版**: [scoped-custom-element-registries.ja.md](./scoped-custom-element-registries.ja.md)
 
 A scoped registry lets a shadow tree resolve custom element names against its own
@@ -38,28 +38,29 @@ The shipped surface:
 | `new CustomElementRegistry()` | Create an independent registry |
 | `attachShadow({ customElementRegistry })` | Associate one with a shadow root; `null` means "no registry yet" |
 | `document.createElement(tag, { customElementRegistry })` | Scope an element and its descendants, wherever it is later inserted |
+| `document.importNode(node, { customElementRegistry })` | Make the clone and its descendants for a registry. Without the option they are the document's |
 | `registry.initialize(root)` | Set this registry on the subtree's **null-registry** nodes, then upgrade |
 | `<template shadowrootmode shadowrootcustomelementregistry>` | Tell the parser to leave the declarative shadow root's registry `null` |
 | `Element` / `Document` / `ShadowRoot` `.customElementRegistry` | Read-only; the registry governing that node |
 
 ## 2. The constraint that shapes the roadmap: Firefox
 
-Firefox has not shipped scoped registries, and wcstack is a buildless, CDN-first stack whose pages are expected
-to run the same everywhere. That yields one rule:
+Firefox shipped scoped registries only in 159 (2026-10-27), and wcstack is a buildless, CDN-first stack whose pages are
+expected to run the same everywhere, in browsers before it too. That yields one rule:
 
 > **Scoping may improve isolation. It may never carry semantics.**
 
-A page whose *behaviour* depends on two trees resolving the same tag name differently is a page that breaks on
-Firefox — not gracefully, but by silently binding to the wrong component. So any wcstack feature built on
+A page whose *behaviour* depends on two trees resolving the same tag name differently is a page that breaks in a
+browser without them — not gracefully, but by silently binding to the wrong component. So any wcstack feature built on
 scoping has to be judged by what it degrades to when `Node.customElementRegistry` is `undefined`.
 
 This inverts the intuitive ordering of the two remaining phases:
 
-- **Phase 2 (DCC local definitions) is gated on Firefox.** Its entire value is "the same tag name means
-  different things in different scopes", which is exactly the semantics the rule forbids while a major engine
+- **Phase 2 (DCC local definitions) waited for Firefox.** Its entire value is "the same tag name means
+  different things in different scopes", which is exactly the semantics the rule forbids in a browser that
   lacks the feature.
 - **Phase 3 (widget / island mode) is not gated.** Its value is "do not pollute the host page", and it degrades
-  to today's behaviour — a global define, with the existing `if (!registry.get(tag))` guard — on Firefox.
+  to today's behaviour — a global define, with the existing `if (!registry.get(tag))` guard — in a browser without them.
 
 ## 3. What already landed (phases 0 and 1)
 
@@ -104,7 +105,7 @@ ADR-15 §3.4's fail-fast on a duplicate DCC tag name is unchanged in kind — un
 
 ## 4. Phase 2 — DCC local definitions
 
-**Blocked on Firefox shipping.** Do not start before then; see §2.
+**No longer blocked.** Firefox shipped in 159 (2026-10-27). Not started: G4 below is still to be decided.
 
 ### What it would unlock
 
@@ -138,8 +139,9 @@ nothing. Phase 1 exists so that seeding is possible; deciding *what* to seed is 
   no dependency manifest for a DCC today.
 - **G3** — What does the duplicate-name diagnostic say once uniqueness is per registry? The current message
   ("`X` is already registered") stops being actionable when the reader cannot tell *which* scope collided.
-- **G4** — What is the authored contract on Firefox? Two same-name DCCs must still fail fast there, which means
-  an author who relies on scoping has written a page that only works in two of three engines. Either the feature
+- **G4** — What is the authored contract in a browser without scoped registries (Firefox up to 158, Chrome up to 145,
+  Safari up to 18)? Two same-name DCCs must still fail fast there, which means an author who relies on scoping has
+  written a page that only works in recent browsers. Either the feature
   is documented as progressive isolation only (never same-name), or it waits for Baseline.
 
 G4 is the one that decides whether phase 2 is worth doing at all.
@@ -183,22 +185,30 @@ const shadow = host.attachShadow({ mode: "open", customElementRegistry: registry
    re-associated to that registry and upgraded synchronously. Even an element already upgraded by a global
    definition of the same name reports the scoped registry after insertion, while keeping its global class. An
    element removed from the scoped tree keeps the scoped registry. `document.importNode(node, { customElementRegistry })`
-   exists and scopes the clone from creation. Safari has not been measured.
+   exists and scopes the clone from creation.
+   **Today's browsers do as expected (measured 2026-12-24, #956).** In Chrome 159, Chromium 161, Firefox 162 and
+   WebKit 27.2 a clone made without the option keeps the global registry when it is inserted, and is not upgraded: a
+   custom element in a `for:` row or an `if:` branch of a scoped shadow root stayed empty with `state` up to 4.37.0.
+   `state` now hands `importNode` the registry of the `<template>` element, so a clone belongs to the shadow root's
+   registry from creation and is upgraded there. A template whose registry is `null` gets the document's: `importNode`
+   throws a `TypeError` when it is given `null`.
 3. **Import maps are document-scoped.** [`importmap.ts`](../packages/autoloader/src/importmap.ts) reads
    `document.querySelectorAll('script[type="importmap"]')`. An island cannot bring its own module map; it reads
    the host page's. That is probably the right semantics — module resolution *is* document-global — but it means
    `<wcs-autoloader>` inside a widget resolves against a map the widget does not control, and that has to be
    said out loud rather than discovered.
+4. **`@wcstack/router` needs the global registry.** Defined into a scoped registry only, it fails on the first
+   `<wcs-route>` (`route.initialize is not a function`): its parser upgrades the route's clone with the global
+   `customElements`. The URL belongs to the page, so an island has little reason to route.
 
 ### Decision gates
 
 - **G5** — Does `wcstack` gain a runtime entry (`bootstrapAll(registry)`), or does the widget recipe stay
   hand-written documentation? Giving the meta-package a runtime changes what installing it means.
-- **G6** — Does structural rendering need scope-aware cloning? On Chromium, item 2 says the clone ends up in the
-  destination's registry without it; what remains is Safari, and whether to scope clones at creation
-  (`importNode` with a registry) so the elements are upgraded before insertion.
+- **G6** — Does structural rendering need scope-aware cloning? **Decided (2026-12-24, #956): yes**, and it has it — see
+  item 2.
 - **G7** — Is `<wcs-autoloader>` supported inside an island, and against whose import map?
-- **G8** — What is the Firefox fallback contract? The widget's `define` is skipped when the host page already
+- **G8** — What is the fallback contract in a browser without them? The widget's `define` is skipped when the host page already
   defined the tag, so the widget silently runs on the host's version. That is acceptable for a patch-level skew
   and not for a major one, and wcstack has no version negotiation to detect the difference.
 
@@ -220,8 +230,7 @@ work, not of this document.
 
 ## 7. When to revisit
 
-Phase 3's gates can be opened now; the blocking work is the phase-3 item 2 measurement, not a browser — done on
-Chromium 149, still open on Safari.
-Phase 2 waits for Firefox to ship — track
-[bugzilla 1874414](https://bugzilla.mozilla.org/show_bug.cgi?id=1874414) and
-[the web-features entry](https://web-platform-dx.github.io/web-features-explorer/features/scoped-custom-element-registries/).
+Phase 3's gates can be opened now: the measurement that blocked it (item 2) is done in all three engines.
+Phase 2 no longer waits for a browser; whether to start it, and what it does in a browser before Firefox 159, is not
+decided. [The web-features entry](https://web-platform-dx.github.io/web-features-explorer/features/scoped-custom-element-registries/)
+says when the feature becomes widely available.
