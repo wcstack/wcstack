@@ -1,0 +1,109 @@
+name: Deep checks
+
+# The exhaustive and property tests, deeper than a pull request runs them (docs/verification-practices-study.md §4.6).
+# A pull request runs them shallow, in the packages it selects; here they run once a week on main. A failure opens an
+# issue, or adds a comment to the one that is still open.
+on:
+  schedule:
+    - cron: "17 18 * * 6" # Sunday 03:17 in Japan
+  workflow_dispatch:
+  # A change to this workflow must run it, or the change lands untested.
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/deep.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  exhaustive:
+    # One step deeper than CI, or two. Measured on 2026-12-24 (4 cores, three at a time): 7 s to 3 minutes each, and no
+    # law was broken. Not deeper, because the explorer keeps every state it has seen: contacts and share at 5 ran out of
+    # a 3.5 GB heap, and credential at 3 of an 8 GB one, so credential stays as CI runs it. The Cores with no such
+    # setting already run until no new state is left, so a deeper run of them would do the same again.
+    name: ${{ matrix.package }} (${{ matrix.depth }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: router, file: navigation, depth: NAV_DEPTH=5 }
+          - { package: fetch, file: operationLane, depth: LANE_DEPTH=7 }
+          - { package: camera, file: cameraCore, depth: CORE_CALLS=4 }
+          - { package: clipboard, file: clipboardCore, depth: CORE_CALLS=3 }
+          - { package: contacts, file: contactsCore, depth: CORE_CALLS=4 }
+          - { package: eyedropper, file: eyedropperCore, depth: CORE_CALLS=4 }
+          - { package: geolocation, file: geolocationCore, depth: CORE_CALLS=4 }
+          - { package: share, file: shareCore, depth: CORE_CALLS=4 }
+          - { package: upload, file: uploadCore, depth: CORE_CALLS=3 }
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/${{ matrix.package }}/package-lock.json
+      - run: npm ci
+      # --testTimeout: operationLane's tests have no timeout of their own, and at this depth they pass Vitest's 5 s.
+      - run: env ${{ matrix.depth }} npx vitest run --testTimeout=600000 __tests__/${{ matrix.file }}.exhaustive.test.ts
+
+  property:
+    # fast-check draws new inputs on every run, so running a file again and again for ten minutes tries that many more.
+    # The first failure stops the loop; its log has the seed and the shortest input that fails.
+    name: ${{ matrix.package }} (${{ matrix.file }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: state, file: property.equivalence }
+          - { package: state, file: parser.differential }
+          - { package: signals, file: reactive.property }
+          - { package: router, file: paths.property }
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/${{ matrix.package }}/package-lock.json
+      - run: npm ci
+      - name: Run it with new inputs for ten minutes
+        run: |
+          set -euo pipefail
+          runs=0
+          while [ "$SECONDS" -lt 600 ]; do
+            npx vitest run "__tests__/${{ matrix.file }}.test.ts" > "$RUNNER_TEMP/run.log" 2>&1 || { cat "$RUNNER_TEMP/run.log"; exit 1; }
+            runs=$((runs + 1))
+          done
+          echo "${{ matrix.package }} ${{ matrix.file }}: $runs runs, no failure" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: [exhaustive, property]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Deep checks: the weekly run failed"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body="$RUN at $GITHUB_SHA. The failed job's log has the shortest sequence that breaks a law, or the seed and the input of a property test. Pin it as a test with the fix."
+          open=$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

@@ -250,8 +250,8 @@ onBeforeUnmount(() => unmount());
 ウィジェットに自分の [scoped custom element registry](./scoped-custom-element-registries.md) を持つ shadow root を与え、wcstack のタグはその registry に定義します。どのパッケージの `bootstrapXxx(config, registry)` も第 2 引数に registry を取り、`@wcstack/state` の `bootstrapState(config, registry)` も同じです:
 
 ```js
-import { bootstrapState } from "https://esm.run/@wcstack/state@4.20.0";
-import { bootstrapSse } from "https://esm.run/@wcstack/sse@4.20.0";
+import { bootstrapState } from "https://esm.run/@wcstack/state@4.37.1";
+import { bootstrapSse } from "https://esm.run/@wcstack/sse@4.37.1";
 
 let registry = null;
 function widgetRegistry() {
@@ -273,7 +273,7 @@ class PartnerWidget extends HTMLElement {
 customElements.define("partner-widget", PartnerWidget);
 ```
 
-- パッケージの主の入口（`bootstrapState` を export する）を import し、`/auto`（ページのグローバルな registry に定義する）は使いません。版は固定します。
+- パッケージの主の入口（`bootstrapState` を export する）を import し、`/auto`（ページのグローバルな registry に定義する）は使いません。版は 4.37.1 以降に固定します。それより前では、ウィジェットの `for:` の行や `if:` の枝に置いたカスタム要素が、今のブラウザで空のままになります（#956）。
 - shadow root はウィジェット自身のルートです: そこに状態の木が 1 つ、ページのものと並び、どちらのスタイルシートも相手に届きません。
 - **ブラウザ。** scoped registry は Chrome / Edge 146・Safari 26・Firefox 159 から使えます（[scoped-custom-element-registries.md](./scoped-custom-element-registries.md)）。`new CustomElementRegistry()` が投げるところでウィジェットが何をするかを決めてください —— `community-hall` のものは、ページの写しで動く代わりに、会館のサイトのイベントへのリンクを出します。
 - **Turbo。** Turbo のスナップショットはページの複製で、複製には shadow root がありません: そこから戻ったウィジェットは `connectedCallback` で始め直します。Turbo のプレビュー（`<html>` の `data-turbo-preview`）はすぐに捨てられるので、そこでは仮の表示にすれば接続を 1 本省けます。

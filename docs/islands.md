@@ -250,8 +250,8 @@ A page defines `<wcs-state>` once: the first copy of `@wcstack/state` it evaluat
 Give the widget a shadow root with a [scoped custom element registry](./scoped-custom-element-registries.md) of its own, and define wcstack's tags into that registry. Every package's `bootstrapXxx(config, registry)` takes the registry as its second argument, `@wcstack/state`'s `bootstrapState(config, registry)` included:
 
 ```js
-import { bootstrapState } from "https://esm.run/@wcstack/state@4.20.0";
-import { bootstrapSse } from "https://esm.run/@wcstack/sse@4.20.0";
+import { bootstrapState } from "https://esm.run/@wcstack/state@4.37.1";
+import { bootstrapSse } from "https://esm.run/@wcstack/sse@4.37.1";
 
 let registry = null;
 function widgetRegistry() {
@@ -273,7 +273,7 @@ class PartnerWidget extends HTMLElement {
 customElements.define("partner-widget", PartnerWidget);
 ```
 
-- Import the package's main entry (it exports `bootstrapState`), not `/auto` (which defines into the page's global registry), and pin the version.
+- Import the package's main entry (it exports `bootstrapState`), not `/auto` (which defines into the page's global registry), and pin the version: 4.37.1 or later. Before it a custom element in a `for:` row or an `if:` branch of the widget stays empty in today's browsers (#956).
 - The shadow root is the widget's own root: one state tree there, beside the page's, and neither stylesheet reaches the other.
 - **Browsers.** Scoped registries ship in Chrome / Edge 146, Safari 26 and Firefox 159 ([scoped-custom-element-registries.md](./scoped-custom-element-registries.md)). Where `new CustomElementRegistry()` throws, decide what the widget does — `community-hall`'s shows a link to the event on the hall's site rather than run on the page's copy.
 - **Turbo.** Turbo's snapshot is a clone of the page, and a clone has no shadow root: a widget restored from it starts again in `connectedCallback`. Turbo's preview (`data-turbo-preview` on `<html>`) is thrown away a moment later; a placeholder there saves a connection.

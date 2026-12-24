@@ -619,12 +619,21 @@ Workarounds became unnecessary, for the elements above: putting off a retry or a
 
 Workarounds became unnecessary: putting off a command issued in a handler (`queueMicrotask`, `setTimeout`), for the elements 4.36.0 did not cover; keeping a `<wcs-recorder>` in the page, or its next `start()` back, until `recorded`; waiting for `active` before an exit.
 
-## Still needed on 4.37.0
+### 4.37.1
+
+2026-12-25 — [CHANGELOG](../CHANGELOG.md#4371--2026-12-25)
+
+- `@wcstack/state`: in a shadow root with a `CustomElementRegistry` of its own, **a custom element in a `for:` row or an `if:` branch works in today's browsers** (#956). With 4.37.0 it stayed empty in Chrome 158 and later, Firefox and WebKit, whatever the page did; only elements outside rows and branches worked. A page without scoped registries is not affected.
+- `@wcstack/state`: a tag that both the page and the shadow root define has the shadow root's class in a row or a branch too. It had the page's there.
+
+Workarounds became unnecessary: defining a widget's element in the page's registry as well, so that its rows show something.
+
+## Still needed on 4.37.1
 
 - A stored value outlives a deploy, and nothing checks it: change the `<wcs-storage>` key with the shape of the object, and seed the new key from the old one once (storage README §2).
 - A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).
 - Markup another library inserts (htmx's swaps, a Turbo frame) is handed to the binder by whoever inserts it, and released when it is thrown away; a history cache that restores a drawn page is turned off on pages with islands ([islands.md](./islands.md)).
-- Firefox has no scoped custom element registries: a widget on a page that runs its own wcstack decides what to do there ([islands.md](./islands.md)).
+- Firefox before 159 and Chrome before 146 have no scoped custom element registries: a widget on a page that runs its own wcstack decides what to do there ([islands.md](./islands.md)).
 - The lint reads a part only where it finds its file: a page that names its parts from `/` (`"@components/x-card": "/parts/x-card.js"`) is linted with `--root=<the site's directory>`, and the editor, which has no root, says nothing of those parts. A part whose state is not an object literal is not read, and neither is what a part's methods read (lint README, "What a page assembled from parts is told"): unit tests cover the rest.
 - A page's state outlives its route: the selection, the search text and the last record are still there when the user comes back, and nothing says so. Reset what the page should forget in a `$watch` on the router's `routeName` (router README, "The state outlives the route"; [coming-from-react.md](./coming-from-react.md)).
 - A write to one row's field (`this["todos.0.done"] = v`, a two-way `checked: .done` in a row) does not re-evaluate a getter that reads the field from the row object (`this.todos.filter((t) => !t.done)`): assign the list, or read the fields through `$getAll("todos.*.done", [])` (state README, "`$listKeys`"). The lint reports it (`wcs/getter-untracked-read`) when the field is written by path.

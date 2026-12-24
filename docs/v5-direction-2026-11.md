@@ -579,7 +579,7 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - rc は `release/*` のブランチから `premajor-rc` / `prerelease-rc` で出し、npm `next` に載る。stable は main から `release` で出す。`major` は常に拒まれる。
   - rc の間、main は patch だけにする（§8 の 1）。ブランチと main が離れないようにするため。
   - rc の間、CHANGELOG は次の major の下書きを `[Unreleased]` に置く。
-  - `ci.yml` と `e2e.yml` は main への PR でしか走らない。ブランチでは `node scripts/verify.mjs --base main --worktree` を手元で回す。
+  - `ci.yml` と `e2e.yml` は main と `release/**` への PR で走る（2026-12-24 から。それまでは main だけ）。PR を作らずに push するときは `node scripts/verify.mjs --base main --worktree` を手元で回す。
 - **一緒に出すもの**: 移行の手引き（`docs/migration-v5.md` と `.ja.md`）、5.0 の規則を持つ VS Code 拡張の major、wcstack-skill、サイズの基準値の取り直し。
 - **SSR**: エンジンは `<wcs-ssr version>` を major.minor で比べるので、`@wcstack/server` とクライアントは一緒にデプロイする（4.0 と同じ）。
 
@@ -921,3 +921,6 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - 検証: 直後（20:23Z）は npm 46/49（wcstack・worker・wakelock がまだ見えなかった —— 実行のログには 49 個とも `+ …@5.0.0-rc.4` があった）、次に見た 21:30Z には全部そろっていた。npm 49/49・`next` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 26/26・固定 URL 8/8。`latest` は 49 パッケージとも 4.37.1 のまま。`esm.run` の `@next/auto` は rc.4 を返す。
   - #956 を公開済みの版で確かめた（jsDelivr の `auto.min.js`、自分の登録簿を持つ shadow root の中の入れ子の `for:` と `if:`）: Chrome 159・Chromium 161・Firefox 162・WebKit 27.2 のどれでも、rc.3 では行と枝が空で、rc.4 では値が出る。
   - サイズの基準値を rc.4 の dist で取り直した（slack は無い）: `core.min.js` 20,416 B（上限まで 64 B）、分割の core 24,739 B、`index.esm.js` 65,499 B、`auto.min.js` 62,095 B、diagnostics 17,066 B（上限 17,578 B）、ssr 6,076 B、scopes 9,525 B。結合の基準値は変わらない。CLAUDE.md・AGENTS.md・CHANGELOG の下書きの最初の行・migration-v5 の状態の行を rc.4 にした。
+- 2026-12-25: **4.37.1 の公開の後、main を取り込んだ。** ソースで入るものは無い（4.37.1 の中身の #956 の直しは、rc.4 の前に取り込み済み）。
+  - main から入ったもの: `release/**` への PR でも `ci.yml` と `e2e.yml` が走る（#986）、e2e を 3 つに分けて並べる（#987）、週 1 回の深い検査 `deep.yml`（#989。定期の実行は main だけ）、`REVIEW.md` と脅威モデル `docs/SECURITY.md`（#985）、router-admin の spec が見出しを待つ（#992）、4.37.1 の公開の記録（#995）。
+  - dist・`package.json`・`package-lock.json`・サイズの基準値・README の固定版はこちら（rc.4）。CHANGELOG は `[Unreleased]` から 4.37.1 で出た #956 の項目を外し、main の `[4.37.1]` を `[4.37.0]` の上に置いた。git は衝突を出さずに下書きの見出しを `[4.37.1]` に変えるので、取り込みのたびに見る。

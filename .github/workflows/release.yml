@@ -141,8 +141,8 @@ jobs:
       #     prerelease-rc once v<X.Y.Z> is tagged, a target that is tagged already.
       # The script reads the tags (checkout's fetch-depth 0 fetched them all) and
       # prints the tag the release notes start from (previous_tag).
-      # The unit tests run first: CI runs only on pull requests to main, so on an
-      # rc branch this is the only place they run before a publish.
+      # The unit tests run first: CI runs only on pull requests, so for a
+      # commit pushed to an rc branch this is the only place they run before a publish.
       # Then two checks of the world outside the tree, both repeated or settled
       # before anything is published:
       #   - the branch is still where the run was dispatched (the branch is frozen

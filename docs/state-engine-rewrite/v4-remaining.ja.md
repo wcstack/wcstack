@@ -2287,3 +2287,23 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
 - **残り**:
   - main を `release/5.0` に取り込む。試しに取り込んで、衝突は CHANGELOG・CLAUDE.md・`StorageCore.ts` の 3 つだけと確かめてある（5.0 の storage は、キーが無いときに `undefined` を返す）。印は「4.37 から」になる（公開の前は `unreleased-marks.mjs` が 5.0 の側で断るので、公開を待った）。
   - #953 に書いた、仕様と実装の食い違い（execution model の §4.1・§8・§12 と conformance の一覧）。
+
+### 4.37.1 の公開（2026-12-25）
+
+- **中身**: patch。#956 の直し（#984）だけ。自分の `CustomElementRegistry` を持つ shadow root の中で、`for:` の行と `if:` の枝に置いたカスタム要素が空のままだった。測ったのは Chrome 159・Chromium 161・Firefox 162・WebKit 27.2（4.37.0 ではどれも空、直した版ではどれも動く）。Chromium 149 では行は動くが、ページと shadow root の両方が定義するタグがページのクラスになっていた。
+  - 原因: 行を `importNode(content, true)` で複製していた。複製は document の登録簿の要素になり、今のブラウザは差し込んでも付け替えない（DOM 標準のとおり）。テンプレートの登録簿を渡すようにし、行が置かれるのを待つ処理を外した。core は 20,474 → 20,435 B（残り 45 B）。
+  - CI で見えなかった理由: e2e の Playwright が 1.61.1（Chromium 149）に固定されている。上げるか、安定版の Chrome のジョブを足すかは未決（#956 の残りの完了条件）。Chromium 159 で e2e の全体を走らせると、この直しと関係なく 9 件落ちる: stamp-rally の 6 件（`DeviceOrientationEvent.requestPermission` が加わった）、bfcache の 2 件（headless shell は復元しない）、city-library の 1 件（時間帯の表記が `GMT+0`）。
+  - #984 の最初の CI は e2e の flaky 1 件で落ちた。`state-mount` の試験が、ページが結び付く前にボタンを押していた。`load` の瞬間のクリックは、4.37.0 でも直した版でも 40 回中 40 回失われる。同じ形の 6 本の spec が、結び付いた値を待ってから操作する。
+- **準備**: PR #988（merge commit e6c0812af）。CHANGELOG を `[4.37.1] — 2026-12-25` として締め、docs/upgrading-4x.md（日英）に 4.37.1 の節、固定版 18 か所。拡張は出さない（2.27.0 の後に lint の変更が無い）。
+- **main で `patch`、1 回目（run 51646258043）**: 計画の段で止まった。起動と同じ頃に #986・#987・#989・#992 が main に入り、run の先頭が main の先頭でなくなったため。npm・タグ・Release には何も出ていない。入ったのは CI・試験・文書だけで、`packages/` は変わっていない。
+- **2 回目（run 51646468977、main 4cba107f4）**: 成功した（18:45:15Z → 19:22:11Z）。版を上げたコミット c8c3207e3、タグ `v4.37.1`、GitHub Release（`sri.json` 付き）。起動は 2 回とも、著者の指示で Claude が `gh workflow run` で行った。
+  - 検証: 直後は npm 42/49（実行のログには 49 個とも `+ …@4.37.1` があった）、約 6 分後に全部そろった。npm 49/49・`latest` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 25/25・固定 URL 8/8。`next` は 5.0.0-rc.3 のまま。
+- **公開後の作業**:
+  - サイズの基準値を 4.37.1 の dist で取り直した（slack は無い。この記録と同じ PR）。`index.esm.js` 66,553 → 66,503 B、`auto.min.js` 63,182 → 63,146 B、分割の core 24,816 → 24,772 B。add-on は release・ssr・temporal・`split/auto.js` が 1〜3 B 減った。結合の基準値は変わらない。CLAUDE.md・AGENTS.md は版と数字を置き換えた。
+  - docs/islands.md（日英）のウィジェットの例の固定版を 4.20.0 から 4.37.1 に上げ、理由を書いた。
+  - wcstack-skill: PR #90（マージの後に注釈付きタグ `v4.37.1`）。islands・router・state-binding・versions の該当箇所と、刻印と固定 28 か所（固定 URL 12/12）。
+  - LP: wcstack.github.io の PR #4。リリースの表示、v4.37.1 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-6kgHR03u…`。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、大きさは約 92 KB（94,124 B）、llms（スキルの v4.37.1 から）。
+- **残り**:
+  - `release/5.0` には直しだけを先に入れてある（#990）。版を上げたコミットとこの記録は、次に main を取り込むときに入る。そのとき 5.0 の CHANGELOG の「Fixed」にある #956 の項目を外す。
+  - `packages/state` の Windows でのビルドが、esbuild の書いた直後のファイルを terser が上書きする所でまれに止まる（`UNKNOWN`、errno -4094）。やり直すと通る。原因は別のプロセスがファイルをつかんでいることと推定（未確認）。
+  - `<wcs-tilt>` と `<wcs-accelerometer>` が、新しい Chromium の `requestPermission()` の答え `"prompt"` を `denied` と報告する。
