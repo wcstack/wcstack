@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `@wcstack/sse`: **Firefox no longer logs `The connection to <url> was interrupted while the page was loading.` now and then when the page leaves by the address bar or a script's navigation.** Since 4.32 a `beforeunload` with no `navigate` event just before it closed the stream one task later, in every browser, and Firefox could interrupt it first. Only WebKit needs that wait, for its links that stay in the document; every other browser closes the stream in `beforeunload` again, as up to 4.31. WebKit is told by `navigator.vendor`. Seen once in CI and not reproduced on demand.
+
 ## [4.37.1] — 2026-12-25
 
 ### Fixed

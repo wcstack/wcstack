@@ -24,6 +24,10 @@ const pageOrder = (): PageOrder | undefined => {
   if (o === undefined) pageOrders.set(n, o = { early: false, before: -Infinity, navigate: -Infinity });
   return o;
 };
+// WebKit（Safari、iOS のブラウザ）か。beforeunload が navigate より先に来るのは WebKit だけで、それは最初の
+// beforeunload の時点では観察できない（navigate がまだ来ていない）ので、ここだけは名前で見分ける。待つのは WebKit
+// だけでよい: Firefox は待つと、まれにメッセージを出す（_onBeforeUnload）
+const isWebKit = (): boolean => /^Apple/.test(navigator.vendor);
 // EventSource.CLOSED（Core と同じく、モジュールの読み込み時に EventSource を要らない）
 const SSE_CLOSED = 2;
 
@@ -370,17 +374,20 @@ export class WcsSse extends HTMLElement {
   // 4.32 から: 順がまだ分からない文書で、直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ。
   // WebKit の navigate は同じタスクの中で続くので、最初のリンクでも閉じない（4.31 までは閉じて開き直し、その
   // 間にサーバが送ったものを落としていた — v4-direction §5.28）。直前に navigate があれば規格の順（ページが
-  // 離れる）なのですぐ閉じる。次のタスクは pagehide より先に来るので、Firefox のメッセージは出ない（Chromium・
-  // Firefox・WebKit で測った）。
+  // 離れる）なのですぐ閉じる。
+  //
+  // 4.38 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
+  // タブを閉じる）ページが離れる知らせなので、すぐ閉じる。次のタスクまで待つと、Firefox が先に接続を中断して
+  // メッセージを出すことがまれにあった（CI の lending-desk、2026-12-24）。
 
   private _onBeforeUnload = (): void => {
     // (a document where beforeunload comes before navigate: it does not mean the page goes — pagehide closes)
     const order = pageOrder();
-    if (order !== undefined) {
+    if (order !== undefined && isWebKit()) {
       if (order.early) return;
       const now = performance.now();
       if (now - order.navigate >= EARLY_UNLOAD_WINDOW) {
-        // (no navigate just before: the order is not known yet. WebKit sends its navigate in this same task, and
+        // (no navigate just before: the order is not known yet. The browser sends its navigate in this same task, and
         // then the document may stay — so the close waits for the next task, and does not happen if it came)
         order.before = now;
         if (this._closeTimer === null) this._closeTimer = setTimeout(this._closeAfterBeforeUnload, 0);
