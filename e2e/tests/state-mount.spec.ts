@@ -6,6 +6,9 @@ import { collectErrors } from "./helpers";
 // 4 ページ（mount-root / mount-row / mount-light / mount-volume）は当初 v1.32 で成立しない
 // 目標ページとして fixme で止めてあり、Phase 1〜3 の着地で順に外した — 現在は全ページ有効
 //（受け入れ ID は設計書 §7 / 計画 §7 のマトリクス）。
+//
+// 操作の前に、結び付いた表示を待つ。状態はページの load の後に読み込まれるので、HTML に書いてあるボタンは
+// それより先に押せてしまい、そのクリックはどこにも届かない。
 
 const rowIds = async (locator: import("@playwright/test").Locator) =>
   locator.evaluateAll((els) => els.map((el) => el.getAttribute("data-row-id")));
@@ -22,6 +25,7 @@ test.describe("e2e/fixtures/mount-root — 丸ごとマウント state: path", (
 
   test("M2/M13: 中の入力がツリーに届き、親スコープのバインドが更新される", async ({ page }) => {
     await page.goto("/e2e/fixtures/mount-root.html");
+    await expect(page.locator("#card >>> .edit")).toHaveValue("Alice");
     await page.locator("#card >>> .edit").fill("Eve");
     await page.locator("#card >>> .edit").dispatchEvent("input");
     await expect(page.locator("#host-name")).toHaveText("Eve");
@@ -30,6 +34,7 @@ test.describe("e2e/fixtures/mount-root — 丸ごとマウント state: path", (
 
   test("M3: 親の user 丸ごと差し替えと部分書き込みが中に届く", async ({ page }) => {
     await page.goto("/e2e/fixtures/mount-root.html");
+    await expect(page.locator("#card >>> .name")).toHaveText("Alice");
     await page.click("#rename");
     await expect(page.locator("#card >>> .name")).toHaveText("Carol");
     await page.click("#replace");
@@ -38,6 +43,7 @@ test.describe("e2e/fixtures/mount-root — 丸ごとマウント state: path", (
 
   test("M5: 部分マウント state.theme: theme が併用できる", async ({ page }) => {
     await page.goto("/e2e/fixtures/mount-root.html");
+    await expect(page.locator("#card >>> .theme")).toHaveText("light");
     await page.click("#toggle-theme");
     await expect(page.locator("#card >>> .theme")).toHaveText("dark");
   });
@@ -59,6 +65,7 @@ test.describe("e2e/fixtures/mount-row — 行そのものをマウント state: 
 
   test("M4: 行フィールドの書き込みがその行だけを更新する（id 不変）", async ({ page }) => {
     await page.goto("/e2e/fixtures/mount-row.html");
+    await expect(page.locator(row(2))).toHaveText("Ben");
     const before = await rowIds(page.locator("#rows user-row >>> .name"));
     await page.click("#rename-row");
     await expect(page.locator(row(2))).toHaveText("Bennett");
@@ -68,12 +75,14 @@ test.describe("e2e/fixtures/mount-row — 行そのものをマウント state: 
 
   test("M7: 親が行の配列を差し替えると中の for が追随する", async ({ page }) => {
     await page.goto("/e2e/fixtures/mount-row.html");
+    await expect(page.locator(tags(1))).toHaveText(["x"]);
     await page.click("#add-tag");
     await expect(page.locator(tags(1))).toHaveText(["x", "w"]);
   });
 
   test("M17: swap と丸ごと差し替えで行コンポーネントが付け替わる", async ({ page }) => {
     await page.goto("/e2e/fixtures/mount-row.html");
+    await expect(page.locator(row(1))).toHaveText("Anna");
     await page.click("#swap");
     await expect(page.locator(row(1))).toHaveText("Ben");
     await expect(page.locator(row(2))).toHaveText("Anna");

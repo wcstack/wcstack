@@ -154,9 +154,11 @@ function lateRegistry(tag: string, cls: CustomElementConstructor) {
 }
 
 /**
- * スコープ付き registry を持つ shadow root（3.x の scopedRegistry と同じく、Chromium 149 で測った振る舞いを模す）:
- * DocumentFragment の中の要素は global registry を返し（global はこのタグを定義しない）、スコープ付きの
- * shadow root に入るとその registry に付け替わって upgrade される。
+ * スコープ付き registry を持つ shadow root（DOM 標準の振る舞いを模す。Chrome 158 から）: 要素の registry は作られたときに
+ * 決まり、置かれた先では変わらない。`importNode()` は渡された registry で、渡されなければ document の registry（global。
+ * このタグを定義しない）で作り、`cloneNode()` は元の registry を引き継ぐ。shadow root に書かれたものはその registry を持つ。
+ * 3.x の scopedRegistry は Chromium 149 で測った振る舞い（global で作った要素も、差し込むとスコープ付きに付け替わる）を
+ * 模していて、`importNode()` に registry を渡さない欠陥（#956）を通した。
  */
 function scopedRegistry(tag: string, cls: CustomElementConstructor) {
   const scoped = {
@@ -177,13 +179,31 @@ function scopedRegistry(tag: string, cls: CustomElementConstructor) {
     upgrade: () => {},
   };
   let scope: ShadowRoot | null = null;
+  const made = new WeakMap<Node, object>();
+  const mark = (node: Node, registry: object): void => {
+    made.set(node, registry);
+    node.childNodes.forEach((n) => mark(n, registry));
+  };
+  const { cloneNode } = Node.prototype;
+  vi.spyOn(Node.prototype, "cloneNode").mockImplementation(function (this: Node, deep?: boolean) {
+    const copy = cloneNode.call(this, deep);
+    const registry = made.get(this);
+    if (registry) mark(copy, registry);
+    return copy;
+  });
+  const { importNode } = document;
+  vi.spyOn(document, "importNode").mockImplementation(((node: Node, options?: boolean | { customElementRegistry?: object }) => {
+    const copy = importNode.call(document, node, Boolean(options));
+    mark(copy, (typeof options === "object" && options.customElementRegistry) || global);
+    return copy;
+  }) as typeof document.importNode);
   Object.defineProperty(HTMLElement.prototype, "customElementRegistry", {
     configurable: true,
     get(this: Element) {
-      if (this.localName !== tag) return undefined;
-      if (this.getRootNode() !== scope) return global;
-      scoped.upgrade(this);
-      return scoped;
+      if (this.localName !== tag && this.localName !== "template") return undefined;
+      const registry = made.get(this) ?? (this.getRootNode() === scope ? scoped : global);
+      if (registry === scoped) scoped.upgrade(this);
+      return registry;
     },
   });
   return {
@@ -580,7 +600,7 @@ describe("#352 定義待ちの間に外して戻した要素にも、定義の�
 const ITEMS = () => ({ items: [{ name: "a", status: "-" }, { name: "b", status: "-" }] });
 
 describe("#357 スコープ付き registry の shadow root の一覧の行（happy-dom では registry の口で模す）", () => {
-  // 既出（fixes.test.ts F29）: 最初の描画の行のプロパティの束縛が、置かれた後の registry で定義を待つ（global も定義する模型）
+  // 既出（fixes.test.ts F29）: 行の要素がテンプレートの registry で作られ、そこで定義を待つ
 
   it.each([["プロパティの束縛", "name: .name"], ["spread", "...: ."]])(
     "%s: 最初に描いた行にも値が入り、global registry を待たず、足した行・書き込みにも追従する", async (_form, rowBind) => {
