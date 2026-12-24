@@ -61,7 +61,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/sse","version":"4.37.0"};
+var pkg = {"name":"@wcstack/sse","version":"4.37.1"};
 
 /**
  * sseCapabilities.ts

@@ -64,7 +64,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/contacts","version":"4.37.0"};
+var pkg = {"name":"@wcstack/contacts","version":"4.37.1"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.

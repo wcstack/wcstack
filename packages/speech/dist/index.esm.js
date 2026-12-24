@@ -74,7 +74,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/speech","version":"4.37.0"};
+var pkg = {"name":"@wcstack/speech","version":"4.37.1"};
 
 /**
  * speechCapabilities.ts

@@ -3050,7 +3050,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "4.37.0";
+var version = "4.37.1";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;

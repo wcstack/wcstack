@@ -66,7 +66,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/debounce","version":"4.37.0"};
+var pkg = {"name":"@wcstack/debounce","version":"4.37.1"};
 
 /**
  * Build the wc-bindable `properties` list for a debounce/throttle element, with
