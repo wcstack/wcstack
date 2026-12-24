@@ -75,16 +75,10 @@ export const registryOf = (el: Element): CustomElementRegistry =>
  * upgraded, unless its block went away in the meantime (`pending`). A native element has no definition to wait
  * for: it is attached at once (and refused there, as a custom element with no declaration is).
  */
-export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block | null, attach: (bindable: Bindable | null) => void, later = false): void {
+export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block | null, attach: (bindable: Bindable | null) => void): void {
   const tag = el.localName;
   if (!tag.includes("-")) return attach(null);
   const r = registryOf(el);
-  // a row built in a fragment takes the registry of the shadow root it goes into (a scoped one)
-  // when it is placed, in this drain: wait for that before waiting for a definition
-  if (!later && !el.isConnected && !r.get(tag) && "customElementRegistry" in el) {
-    queueMicrotask(() => whenDefined(engine, s, el, owner, attach, true));
-    return;
-  }
   // What the element's class refuses — a member it does not declare, an `#init=` its shape does not allow, a handle, a
   // command or a property it lacks — fails that binding alone, whenever the class arrives (5.0). Up to 4.x a class
   // defined before the page was bound failed the whole page for it, and one defined after failed the binding: the
@@ -98,9 +92,7 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
       failSpec(engine, error, s, el);
     }
   };
-  if (!later && r.get(tag)) return run();
-  // a row gone while it waited for its registry waits for nothing (its block's cleanups have run)
-  if (owner && !owner.alive) return;
+  if (r.get(tag)) return run();
   // later, outside any drain: the failure and what was applied are reported by a drain (one for every
   // element the definition upgrades: one `$renderedCallback`)
   pending(r.whenDefined(tag), owner, () => {

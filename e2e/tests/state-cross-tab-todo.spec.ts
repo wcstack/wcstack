@@ -42,6 +42,7 @@ test.describe("examples/state-cross-tab-todo", () => {
     const page = await context.newPage();
     const errors = collectErrors(page);
     await page.goto("/examples/state-cross-tab-todo/");
+    await expect(page.getByText("This tab is").locator("b")).not.toBeEmpty();
 
     await page.locator(".add-form input").fill("survive reload");
     await page.locator(".add-form button").click();
