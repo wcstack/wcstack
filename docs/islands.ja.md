@@ -276,7 +276,7 @@ customElements.define("partner-widget", PartnerWidget);
 
 - パッケージの主の入口（`bootstrapState` を export する）を import し、`/auto`（ページのグローバルな registry に定義する）は使いません。版は固定します。
 - shadow root はウィジェット自身のルートです: そこに状態の木が 1 つ、ページのものと並び、どちらのスタイルシートも相手に届きません。
-- **ブラウザ。** scoped registry は Chrome / Edge 146 と Safari 26 が出しています。Firefox はまだ出していません（[scoped-custom-element-registries.md](./scoped-custom-element-registries.md)）。`new CustomElementRegistry()` が投げるところでウィジェットが何をするかを決めてください —— `community-hall` のものは、ページの写しで動く代わりに、会館のサイトのイベントへのリンクを出します。
+- **ブラウザ。** scoped registry は Chrome / Edge 146・Safari 26・Firefox 159 から使えます（[scoped-custom-element-registries.md](./scoped-custom-element-registries.md)）。`new CustomElementRegistry()` が投げるところでウィジェットが何をするかを決めてください —— `community-hall` のものは、ページの写しで動く代わりに、会館のサイトのイベントへのリンクを出します。
 - **Turbo。** Turbo のスナップショットはページの複製で、複製には shadow root がありません: そこから戻ったウィジェットは `connectedCallback` で始め直します。Turbo のプレビュー（`<html>` の `data-turbo-preview`）はすぐに捨てられるので、そこでは仮の表示にすれば接続を 1 本省けます。
 
 ## そうしたサイトの確かめ方

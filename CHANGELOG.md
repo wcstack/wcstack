@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `@wcstack/state`: **a custom element in a `for:` row or an `if:` branch works in a shadow root with a scoped `CustomElementRegistry`, in today's browsers** (#956). It stayed empty in Chrome since 158, and in Firefox and WebKit too (measured in Chrome 159, Chromium 161, Firefox 162 and WebKit 27.2): the rows were cloned for the document's registry, and a browser no longer moves such a clone to the shadow root's when it is placed there. The rows are cloned for the registry of their `<template>` now. In an older Chrome the row took the shadow root's registry but kept the class of the document's, where both define the tag; it has the shadow root's class there too. `core.min.js`: 20,474 → 20,435 B.
+
 ## [4.37.0] — 2026-12-24
 
 ### Upgrading

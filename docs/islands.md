@@ -276,7 +276,7 @@ customElements.define("partner-widget", PartnerWidget);
 
 - Import the package's main entry (it exports `bootstrapState`), not `/auto` (which defines into the page's global registry), and pin the version.
 - The shadow root is the widget's own root: one state tree there, beside the page's, and neither stylesheet reaches the other.
-- **Browsers.** Scoped registries ship in Chrome / Edge 146 and Safari 26; Firefox has not shipped them ([scoped-custom-element-registries.md](./scoped-custom-element-registries.md)). Where `new CustomElementRegistry()` throws, decide what the widget does — `community-hall`'s shows a link to the event on the hall's site rather than run on the page's copy.
+- **Browsers.** Scoped registries ship in Chrome / Edge 146, Safari 26 and Firefox 159 ([scoped-custom-element-registries.md](./scoped-custom-element-registries.md)). Where `new CustomElementRegistry()` throws, decide what the widget does — `community-hall`'s shows a link to the event on the hall's site rather than run on the page's copy.
 - **Turbo.** Turbo's snapshot is a clone of the page, and a clone has no shadow root: a widget restored from it starts again in `connectedCallback`. Turbo's preview (`data-turbo-preview` on `<html>`) is thrown away a moment later; a placeholder there saves a connection.
 
 ## Checking such a site
