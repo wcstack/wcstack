@@ -2,7 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    # release/**: the next major is built there for months, and a release from it publishes to npm `next`
+    # (docs/verification-practices-study.md §4.6)
+    branches: [main, "release/**"]
 
 jobs:
   detect-changes:

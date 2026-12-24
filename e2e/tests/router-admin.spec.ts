@@ -508,6 +508,8 @@ test.describe("examples/router-admin", () => {
 
     // 再読み込みした新規フォームからも保存できる
     await page.goto(`${BASE}/en/products/new`);
+    // 結び付いた見出しを待つ: フォームは状態より先に描かれ、そこで入れた値と押した保存はどこにも届かない
+    await expect(main(page).locator("h1")).toHaveText("New product");
     await page.locator("#new-sku").fill("SKU-500");
     await page.locator("#new-name").fill("Reloaded");
     await page.locator("#new-price").fill("100");
