@@ -27,6 +27,7 @@ This file states the current state and the invariants. What each release changed
 - `config-templates/` — canonical `rollup.config.js` / `eslint.config.js`. `scripts/sync-package-configs.mjs` writes the `@wcstack/*` copies; packages in its `DEVIATIONS` keep a hand-written file (or none, like `lint`), and `packages/wcstack` (a hand-kept copy) and `packages/vscode-wcs` are outside the sync.
 - `scripts/` — the sync scripts, `sync-readme-agents-banner.mjs` (the AI-agents line under each package README's H1), the `@wcstack/state` size / coupling gates (`check-state-*.mjs`), `gate-changes.mjs` (what a change does to the gates' inputs), `verify.mjs` (CI's package selection, and a local run of its checks), `conformance-*.mjs`, `generate-sri.mjs`, and `audit-state-*` measurement tooling.
 - `e2e/` — Playwright real-browser tests over the local `packages/*/dist` (own `package.json`; `.github/workflows/e2e.yml`).
+- `REVIEW.md` — what a review of a change looks for, what it skips and when it stops. `docs/SECURITY.md` — the threat model: what is trusted, what wcstack guarantees, what it leaves to the page. Judge a security finding against it.
 - `examples/`, `docs/` — see below. `CHANGELOG.md` follows Keep a Changelog; `packages/vscode-wcs` keeps its own.
 
 Generated copies carry a do-not-edit banner: edit the canonical source and re-run the sync script. CI's `protocol-types-sync` job runs each sync script with `--check` and fails on drift.
