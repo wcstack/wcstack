@@ -8,12 +8,12 @@
   "auto.min.js": {
     "files": 1,
     "bytes": 178693,
-    "gzip": 63181
+    "gzip": 63182
   },
   "split/core.js (with its chunks)": {
     "files": 12,
     "bytes": 59537,
-    "gzip": 24815
+    "gzip": 24816
   },
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
@@ -63,7 +63,7 @@
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
     "bytes": 15539,
-    "gzip": 6076
+    "gzip": 6075
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
