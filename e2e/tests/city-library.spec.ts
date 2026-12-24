@@ -2,6 +2,7 @@ import { test, expect, type Browser, type Locator, type Page } from "@playwright
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/city-library — 東京の市立図書館の利用者向けサイト（日本語・英語・アラビア語、継ぎ目アプリ、docs/seam-apps.md の
 // city-library）。キーボードとスクリーンリーダーの利用者のために、公開文書だけから初めての作者が書き、4.10.0 で要らなく
@@ -92,6 +93,7 @@ function watchConsole(page: Page): ConsoleLog {
     if (/^Failed to load resource: /.test(m.text())) log.resources.push(m.text());
     else log.problems.push(`${m.type()}: ${m.text()}`);
   });
+  attachFailedRequests(page);
   page.on("pageerror", (e) => log.problems.push(`pageerror: ${e.message}`));
   return log;
 }
