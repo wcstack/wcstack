@@ -741,9 +741,11 @@ describe("WcsSse", () => {
     // the event alone, as a browser dispatches it
     const dispatchBeforeUnload = (): void => { window.dispatchEvent(new Event("beforeunload")); };
     // a page leaving with no navigate event before its beforeunload (the address bar, closing the tab), and the next
-    // task: since 4.32 a document whose order is not known yet closes there (v4-direction §5.28)
+    // task: WebKit closes there while the order is not known (since 4.32), every other browser at once (since 4.38)
     const beforeUnload = (): void => { dispatchBeforeUnload(); vi.advanceTimersByTime(0); };
     let navigation: EventTarget;
+    const asBrowser = (vendor: string): void => { vi.spyOn(navigator, "vendor", "get").mockReturnValue(vendor); };
+    const asWebKit = (): void => asBrowser("Apple Computer, Inc.");
 
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -754,6 +756,7 @@ describe("WcsSse", () => {
       document.body.innerHTML = "";
       delete (globalThis as any).navigation;
       vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     async function live(attrs: Record<string, string> = { url: "/feed" }): Promise<{ el: WcsSse; es: MockEventSource }> {
@@ -827,7 +830,26 @@ describe("WcsSse", () => {
       expect(MockEventSource.instances).toHaveLength(3);
     });
 
-    it("直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ（2 回目の beforeunload でも待ちは 1 つ）", async () => {
+    // 待つと、Firefox が先に接続を中断してコンソールに書くことがある（v4-direction §5.28 の 3）
+    it.each([["Firefox", ""], ["Chromium", "Google Inc."]])("%s では、直前に navigate の無い beforeunload でもすぐ閉じる（次のタスクを待たない）", async (_name, vendor) => {
+      asBrowser(vendor);
+      const { el, es } = await live();
+      dispatchBeforeUnload();
+      expect(es.close).toHaveBeenCalledTimes(1);
+      expect(el.connected).toBe(false);
+      // only the reopen waits
+      expect(vi.getTimerCount()).toBe(1);
+      // すぐ後の navigate（「留まる」と答えてすぐの遷移）でも、beforeunload で閉じるのをやめない
+      navigation.dispatchEvent(new Event("navigate"));
+      navigation.dispatchEvent(new Event("currententrychange"));
+      await flush();
+      MockEventSource.last.simulateOpen();
+      dispatchBeforeUnload();
+      expect(MockEventSource.last.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("WebKit では、直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ（2 回目の beforeunload でも待ちは 1 つ）", async () => {
+      asWebKit();
       const { el, es } = await live();
       dispatchBeforeUnload();
       dispatchBeforeUnload();
@@ -841,7 +863,8 @@ describe("WcsSse", () => {
       expect(vi.getTimerCount()).toBe(1);
     });
 
-    it("閉じるのを待つ間に pagehide が来たら pagehide で閉じ、bfcache から戻っても待っていた閉じる処理は走らない", async () => {
+    it("WebKit で閉じるのを待つ間に pagehide が来たら pagehide で閉じ、bfcache から戻っても待っていた閉じる処理は走らない", async () => {
+      asWebKit();
       const { es } = await live();
       dispatchBeforeUnload();
       window.dispatchEvent(pageEvent("pagehide", true));
@@ -859,6 +882,8 @@ describe("WcsSse", () => {
     // WebKit は beforeunload を navigate より先に出す（規格の順は navigate が先）。リンクの遷移のたびに閉じて
     // 開き直すと、その間にサーバが送ったものを落とす（docs/seam-apps.md、street-reports）
     describe("beforeunload が navigate より先に来るブラウザ（WebKit）", () => {
+      beforeEach(asWebKit);
+
       const linkNavigation = async (): Promise<void> => {
         dispatchBeforeUnload();
         navigation.dispatchEvent(new Event("navigate"));

@@ -2,7 +2,6 @@
 // Propagates the single-source toolchain configs (/config-templates/*) into each
 // @wcstack/* package as a generated, do-not-edit copy:
 //   packages/<pkg>/rollup.config.js
-//   packages/<pkg>/eslint.config.js
 //
 // Packages are auto-discovered from packages/*/package.json (@wcstack/* scope),
 // so new packages are covered without editing this script. A package whose build
@@ -31,9 +30,6 @@ const DEVIATIONS = {
     signals: "no src/auto bootstrap (design decision G2); lazy typescript plugin instantiation",
     typescript: "node CLI package (wcs-schema / wcs-tsc bins), no src/auto bootstrap; extra bin entries and node built-ins external",
     testing: "vitest/node test-helper library, no src/auto bootstrap; peers (@wcstack/state, @wcstack/server, happy-dom) and node built-ins external",
-  },
-  "eslint.config.js": {
-    lint: "no src/ TypeScript to lint; `npm run lint` syntax-checks its two build/test scripts via node --check",
   },
 };
 

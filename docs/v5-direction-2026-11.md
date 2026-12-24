@@ -920,3 +920,7 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
 - 2026-12-25: **4.37.1 の公開の後、main を取り込んだ。** ソースで入るものは無い（4.37.1 の中身の #956 の直しは、rc.4 の前に取り込み済み）。
   - main から入ったもの: `release/**` への PR でも `ci.yml` と `e2e.yml` が走る（#986）、e2e を 3 つに分けて並べる（#987）、週 1 回の深い検査 `deep.yml`（#989。定期の実行は main だけ）、`REVIEW.md` と脅威モデル `docs/SECURITY.md`（#985）、router-admin の spec が見出しを待つ（#992）、4.37.1 の公開の記録（#995）。
   - dist・`package.json`・`package-lock.json`・サイズの基準値・README の固定版はこちら（rc.4）。CHANGELOG は `[Unreleased]` から 4.37.1 で出た #956 の項目を外し、main の `[4.37.1]` を `[4.37.0]` の上に置いた。git は衝突を出さずに下書きの見出しを `[4.37.1]` に変えるので、取り込みのたびに見る。
+- 2026-12-25: **main の道具の置き換えと、その後の変更を取り込んだ。**
+  - main から入ったもの: `npm ci` の監査を CI で止める（#993）、lint を oxlint に、型検査を tsrs に替える（#994）、`<wcs-sse>` が `beforeunload` で 1 タスク待つのを WebKit だけにする（#991）、非同期の実行モデルの文書を実装に揃える（#953）と、変えた行だけのミューテーションテスト（#958）（ともに #998）。
+  - 衝突は `packages/typescript` の `package.json` と `package-lock.json`、CHANGELOG だけ。`typescript-7`（content mapper の検査が使う）は残し、lock は作り直した。5.0 だけにあるソースも、直すところなしで oxlint と tsrs を通った。
+  - sse の README の「4.38（未リリース）」は「5.0（未リリース）」にした（`unreleased-marks.mjs` が 5.0 の側で断るため）。4.38 が出たら「4.38 から」に戻し、CHANGELOG の `[Unreleased]` から sse の項目を外す。

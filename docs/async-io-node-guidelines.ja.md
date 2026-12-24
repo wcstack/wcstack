@@ -78,7 +78,6 @@ packages/<name>/
   package.json             # "type":"module"、rollup 出力、coverage 閾値
   tsconfig.json            # ルートを extends
   rollup.config.js
-  eslint.config.js
   vitest.config.ts
   README.md / README.ja.md
 ```
@@ -409,7 +408,7 @@ upgrade 後もそれが prototype の accessor を隠し続けるため、setter
 
 ## 7. ビルド
 
-ルートの方針に従う: `rimraf dist` → `tsc` → `rollup -c`。Rollup は `src/exports.ts` から:
+ルートの方針に従う: `rimraf dist` → `tsrs --noEmit` → `rollup -c`。Rollup は `src/exports.ts` から:
 
 - `dist/index.esm.js`
 - `dist/index.d.ts`（rollup-plugin-dts）

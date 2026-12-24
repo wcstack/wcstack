@@ -30,8 +30,8 @@ const IO_NODES = [
   "accelerometer", "ambient-light-sensor", "audio", "broadcast", "camera", "clipboard",
   "contacts", "credential", "debounce", "defined", "eyedropper", "fetch",
   "fullscreen", "geolocation", "gyroscope", "idle", "intersection", "magnetometer",
-  "midi", "network", "notification", "permission", "picture-in-picture", "pointer-lock",
-  "resize", "screen-orientation", "share", "speech", "sse", "storage", "tilt",
+  "media-query", "midi", "network", "notification", "permission", "picture-in-picture", "pointer-lock",
+  "raf", "resize", "screen-orientation", "share", "speech", "sse", "storage", "tilt",
   "timer", "upload", "wakelock", "websocket", "worker",
 ];
 
@@ -56,6 +56,7 @@ const DEVIATIONS = {
   wakelock: { "DOM-independent": "visibilitychange / document.visibilityState are the only re-acquire signals; no alternative (deviation noted inline in WakeLockCore)" },
   fullscreen: { "DOM-independent": "fullscreenchange fires on document and document.fullscreenElement/exitFullscreen() are document-scoped; subscription on document is normative (fullscreen-tag-design.md §2/§5)" },
   "pointer-lock": { "DOM-independent": "pointerlockchange fires on document and document.pointerLockElement/exitPointerLock() are document-scoped; same normative pattern as fullscreen (pointer-lock-tag-design.md §1/§5)" },
+  raf: { "DOM-independent": "visibilitychange / document.visibilityState tell when frames stop in a hidden page (`suspended`); no alternative, and without a document it stays false (raf-tag-design.md G2)" },
   tilt: { "stale-async guard": "requestPermission()'s post-await write is a benign permissionState/error value set with no subscription/resource management to race; _gen ruled unnecessary (device-orientation-tag-design.md §4, corrected rationale)" },
   accelerometer: { "stale-async guard": "requestPermission()'s post-await write is a benign permissionState/error value set with no subscription/resource management to race; the same shape as tilt (timing-and-firing-contract.md §8.2, §9.7)" },
   gyroscope: { "stale-async guard": "requestPermission()'s post-await write is a benign permissionState/error value set with no subscription/resource management to race; the same shape as tilt (timing-and-firing-contract.md §8.2, §9.7)" },

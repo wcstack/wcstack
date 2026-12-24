@@ -1,5 +1,6 @@
 node_modules/
 coverage/
+.mutator/
 .tsc-out/
 .vscode/
 examples/**/dist/
