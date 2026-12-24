@@ -12,6 +12,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/state`: **a custom element in a `for:` row or an `if:` branch works in a shadow root with a scoped `CustomElementRegistry`, in today's browsers** (#956). It stayed empty in Chrome since 158, and in Firefox and WebKit too (measured in Chrome 159, Chromium 161, Firefox 162 and WebKit 27.2): the rows were cloned for the document's registry, and a browser no longer moves such a clone to the shadow root's when it is placed there. The rows are cloned for the registry of their `<template>` now. In an older Chrome the row took the shadow root's registry but kept the class of the document's, where both define the tag; it has the shadow root's class there too. `core.min.js`: 20,474 → 20,435 B.
 
+- `@wcstack/sse`: **Firefox no longer logs `The connection to <url> was interrupted while the page was loading.` now and then when the page leaves by the address bar or a script's navigation.** Since 4.32 a `beforeunload` with no `navigate` event just before it closed the stream one task later, in every browser, and Firefox could interrupt it first. Only WebKit needs that wait, for its links that stay in the document; every other browser closes the stream in `beforeunload` again, as up to 4.31. WebKit is told by `navigator.vendor`. Seen once in CI and not reproduced on demand.
+
 ## [4.37.0] — 2026-12-24
 
 ### Upgrading
