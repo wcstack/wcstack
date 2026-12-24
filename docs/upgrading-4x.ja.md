@@ -619,12 +619,21 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策: ハンドラーの中のコマンドを後に回すこと（`queueMicrotask`・`setTimeout`。4.36.0 で済まなかった要素で）、`recorded` まで `<wcs-recorder>` をページに残したり次の `start()` を待たせたりすること、終了の前に `active` を待つこと。
 
-## 4.37.0 でもまだ要るもの
+### 4.37.1
+
+2026-12-25 — [CHANGELOG](../CHANGELOG.md#4371--2026-12-25)
+
+- `@wcstack/state`: 自分の `CustomElementRegistry` を持つ shadow root の中で、**`for:` の行や `if:` の枝に置いたカスタム要素が、今のブラウザで動く**（#956）。4.37.0 では、Chrome 158 以降と Firefox・WebKit で、ページが何をしても空のままだった。動いたのは、行と枝の外に置いた要素だけ。スコープ付きレジストリを使わないページには関係しない。
+- `@wcstack/state`: ページと shadow root の両方が定義しているタグは、行や枝の中でも shadow root のクラスになる。そこではページのクラスになっていた。
+
+要らなくなった回避策: 行に何かを出すために、ウィジェットの要素をページのレジストリにも定義すること。
+
+## 4.37.1 でもまだ要るもの
 
 - 保存した値はデプロイより長生きし、誰もそれを検査しない: オブジェクトの形を変えるときは `<wcs-storage>` のキーも変え、新しいキーの最初の値は、古いキーから 1 度だけ読む（storage の README §2）。
 - ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。
 - 別のライブラリが入れるマークアップ（htmx の入れ替え、Turbo のフレーム）は入れた側が binder に渡し、捨てるときに手放す。描いたページを戻す履歴のキャッシュは、アイランドのあるページでは切る（[islands.ja.md](./islands.ja.md)）。
-- Firefox には scoped custom element registry が無い: 自分の wcstack を動かしているページに置くウィジェットは、そこで何をするかを決める（[islands.ja.md](./islands.ja.md)）。
+- 159 より前の Firefox と 146 より前の Chrome には、scoped custom element registry が無い: 自分の wcstack を動かしているページに置くウィジェットは、そこで何をするかを決める（[islands.ja.md](./islands.ja.md)）。
 - lint が部品を読むのは、そのファイルを見つけられるときだけ: 部品を `/` から名指すページ（`"@components/x-card": "/parts/x-card.js"`）は `--root=<サイトのディレクトリ>` を付けて lint する。root を持たないエディタは、そういう部品には何も言わない。state がオブジェクトリテラルでない部品は読まず、部品のメソッドが読むパスも検査しない（lint の README、「部品で組み立てたページに言うこと」）: 残りは単体テストで見る。
 - ページの state はルートより長生きする: 選択・検索の文字・最後に表示したレコードは、戻ってきたときにも残っていて、誰もそれを知らせない。ページが忘れるべきものは、router の `routeName` への `$watch` で戻す（router の README「state はルートより長生きします」、[coming-from-react.ja.md](./coming-from-react.ja.md)）。
 - 1 つの行の項目への書き込み（`this["todos.0.done"] = v`、行の中の双方向の `checked: .done`）は、その項目を行オブジェクトから読む getter（`this.todos.filter((t) => !t.done)`）を評価し直さない: 一覧を代入するか、項目を `$getAll("todos.*.done", [])` で読む（state の README「`$listKeys`」）。項目がパスで書かれていれば、lint が言う（`wcs/getter-untracked-read`）。
