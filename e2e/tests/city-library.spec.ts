@@ -499,7 +499,8 @@ test("予約の準備完了の知らせは、サイトのどこにいてもペ�
 
 for (const zone of [
   { id: "America/Los_Angeles", reader: "Wed, 5:00 PM PDT – Thu, 4:00 AM PDT" },
-  { id: "Europe/London", reader: "Thu, 12:00 AM GMT – Thu, 11:00 AM GMT" },
+  // Intl's short name of the zone is "GMT" or "GMT+0", by the browser's version (Chromium 158 and 159 differ)
+  { id: "Europe/London", reader: /^Thu, 12:00 AM GMT(\+0)? – Thu, 11:00 AM GMT(\+0)?$/ },
 ]) {
   test(`@browsers ${zone.id} から見ても開館時間は東京の時刻で、読み手の時刻は別の列に出る`, async ({ browser }) => {
     const context = await browser.newContext({ timezoneId: zone.id, locale: "en-US" });

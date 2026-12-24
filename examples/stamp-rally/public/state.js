@@ -197,9 +197,12 @@ export default {
     const iosKnown = this.tiltPermission !== "unknown" ? this.tiltPermission : this.iosAnswer ?? "unknown";
     const motionKnown = this.motionPermission !== "unknown" ? this.motionPermission : this.iosAnswer ?? "unknown";
     const deniedA = webPerm(this.permAccelerometer) === "denied", deniedG = webPerm(this.permGyroscope) === "denied";
-    const orientPerm = ios ? iosPerm(iosKnown) : deniedA || deniedG ? "denied" : null;
-    const motionPerm = ios ? iosPerm(motionKnown) : deniedA ? "denied" : null;
-    const gyroPerm = ios ? iosPerm(motionKnown) : deniedG ? "denied" : null;
+    // Chromium asks the iPhone's question too (153 and later) and also has the site's settings, which take the permission
+    // away without the elements hearing of it: a "denied" there goes before the answer to the question
+    const orientPerm = deniedA || deniedG ? "denied" : ios ? iosPerm(iosKnown) : null;
+    const motionPerm = deniedA ? "denied" : ios ? iosPerm(motionKnown) : null;
+    const gyroPerm = deniedG ? "denied" : ios ? iosPerm(motionKnown) : null;
+    const safari = ios && !deniedA && !deniedG;
     const blockedA = this.whyAccelerometer === "policy-blocked", blockedG = this.whyGyroscope === "policy-blocked";
     const inputs = {
       orientation: { ...availability({ supported: this.tiltSupported, policyBlocked: blockedA || blockedG }), permission: orientPerm, readings: this.seenOrientation },
@@ -221,8 +224,8 @@ export default {
       const status = lineStatus(inputs[key]);
       return {
         key, label, status, text: STATUS_TEXT[status],
-        advice: lineAdvice(status, { ios: ios && SENSOR_LINES.includes(key), framed: caps.framed }),
-        canAsk: status === "prompt" || (status === "denied" && ios && SENSOR_LINES.includes(key) && this.tiltPermission === "unknown"),
+        advice: lineAdvice(status, { ios: safari && SENSOR_LINES.includes(key), framed: caps.framed }),
+        canAsk: status === "prompt" || (status === "denied" && safari && SENSOR_LINES.includes(key) && this.tiltPermission === "unknown"),
         offerNewTab: status === "policy" && caps.framed,
       };
     });

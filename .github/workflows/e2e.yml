@@ -16,7 +16,18 @@ on:
       - "scripts/verify.mjs"
       # A change to this workflow must run it, or the change lands untested.
       - ".github/workflows/e2e.yml"
+  # Once a week on main with the latest Playwright, not the lockfile's: its Chromium is ahead of Chrome's stable
+  # channel, so a browser's change shows before most readers have it. A pull request keeps the pinned browsers
+  # (docs/verification-practices-study.md §4.8). A failure opens an issue.
+  schedule:
+    - cron: "17 19 * * 6" # Sunday 04:17 in Japan
   workflow_dispatch:
+    inputs:
+      playwright:
+        description: "Playwright, and the browsers it brings"
+        type: choice
+        options: [pinned, latest]
+        default: pinned
 
 # The audit is most of an npm ci without a cache, and no job reads its result (ci.yml says the same).
 env:
@@ -138,6 +149,11 @@ jobs:
         working-directory: examples/community-hall
         run: npm ci --omit=dev
       - run: npm ci
+      - name: Replace the pinned Playwright with the latest
+        if: ${{ github.event_name == 'schedule' || inputs.playwright == 'latest' }}
+        run: |
+          npm install --no-save @playwright/test@latest
+          echo "$(npx playwright --version) (latest)" | tee -a "$GITHUB_STEP_SUMMARY"
       # firefox: the "firefox" project runs prod-booking's checks where browsers differ (import map
       # integrity, Trusted Types) — e2e/playwright.config.ts
       - run: npx playwright install --with-deps chromium firefox
@@ -151,3 +167,26 @@ jobs:
           name: playwright-report-${{ matrix.shard }}
           path: e2e/test-results/
           retention-days: 14
+
+  # As deep.yml: a new issue, or a comment on the one that is still open.
+  report:
+    needs: [e2e]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "E2E: the weekly run on the latest Playwright failed"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body="$RUN at $GITHUB_SHA. A browser may have changed: run the failed spec with the pinned Playwright and with the latest one. Fix what the change broke, and raise the pin in e2e/package-lock.json with it."
+          open=$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
