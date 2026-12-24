@@ -323,7 +323,7 @@ test.describe("写真のページと、一覧へ戻る", () => {
 
     // Back when the page before has been painted, as a person presses it. Within a few milliseconds of the Back
     // before, Firefox 162 sometimes scrolls to the top by itself after the list is placed, `scrollRestoration`
-    // "manual" or not (6 of 38 rounds; none 50 ms apart, and none in 151): docs/verification-practices-study.md §4.7
+    // "manual" or not (6 of 38 rounds; none 50 ms apart, and none in 151): docs/verification-practices-study.md §4.8
     const painted = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.goBack();
     await expect(page).toHaveURL(url2);

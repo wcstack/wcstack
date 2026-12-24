@@ -226,4 +226,4 @@ happy-dom では再現しない挙動を対象にしています。
 
 PR では `package-lock.json` の Playwright（とそのブラウザ）で走ります。毎週日曜の実行だけは、その時点の
 最新の Playwright を入れて main で走らせ、失敗すると issue を開きます。手で走らせるときは
-`workflow_dispatch` の `playwright` に `latest` を選びます（docs/verification-practices-study.ja.md §4.7）。
+`workflow_dispatch` の `playwright` に `latest` を選びます（docs/verification-practices-study.ja.md §4.8）。

@@ -18,7 +18,7 @@ on:
       - ".github/workflows/e2e.yml"
   # Once a week on main with the latest Playwright, not the lockfile's: its Chromium is ahead of Chrome's stable
   # channel, so a browser's change shows before most readers have it. A pull request keeps the pinned browsers
-  # (docs/verification-practices-study.md §4.7). A failure opens an issue.
+  # (docs/verification-practices-study.md §4.8). A failure opens an issue.
   schedule:
     - cron: "17 19 * * 6" # Sunday 04:17 in Japan
   workflow_dispatch:
