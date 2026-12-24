@@ -221,3 +221,14 @@ Boris Cherny's [thread on how he uses Claude Code](https://x.com/bcherny/status/
 5. **The e2e suite in parallel jobs.**
 
 Not taken: approving pull requests automatically. A release ships from main, and main has no branch protection.
+
+### 4.7 The e2e browsers, and a weekly run on the latest ones (decided 2026-12-25)
+
+Playwright was pinned to 1.61.1 (Chromium 149, Firefox 151) from June 2026. In 149 a row's clone took the shadow root's registry; in 151 it no longer did, so #956 was in every Chrome from then on, and the suite stayed green until someone met the empty rows in Chrome 158. The Playwright with Chromium 151 had been out since July.
+
+- **Decided (the author, 2026-12-25, as recommended): Playwright 1.66.1 (Chromium 161, Firefox 162), and a weekly run on the latest one.** `e2e.yml` runs on main every Sunday with `@playwright/test@latest` in place of the lockfile's, and a failure opens an issue. Playwright's Chromium is ahead of Chrome's stable channel (161 with 159 stable, on 2026-12-24), so the run tells before most readers' browsers change. A pull request keeps the pinned browsers: a browser's change must not fail an unrelated change. When the weekly run is green, raising the pin is a lockfile change; when it is not, the fix goes with it.
+- **Not taken: Chrome stable on every pull request.** It would stop unrelated pull requests, and it leaves Firefox out.
+- **What the new browsers changed, all in two specs.** Chromium has `DeviceOrientationEvent.requestPermission()` (in 153, not in 151), so stamp-rally waits for a tap there as on an iPhone; Firefox has Picture-in-Picture, and words its warning about an unknown policy name differently; London's winter time is `GMT` or `GMT+0`, by the version (158 and 159 differ).
+- **A defect in the app, found on the way.** With the question answered and the sensors then turned off in Chrome's site settings, stamp-rally's device check stayed at "checking": it took the browser for an iPhone, which has no such settings. The settings go first now.
+- **A dropped reading.** Chromium 161 now and then fires no `deviceorientationabsolute` for a single emulated reading given just after the sensor started (1 of 15 runs, seen with a listener of the test's own). A phone keeps giving readings, so the spec gives the reading again while it waits.
+- **What is given up:** nothing runs in Chromium 149 any more. #984 was the last change checked there.
