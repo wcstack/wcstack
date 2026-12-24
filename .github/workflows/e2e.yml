@@ -21,6 +21,14 @@ on:
 jobs:
   e2e:
     runs-on: ubuntu-latest
+    # The suite in three parts, each on a machine of its own: in one job the tests took about 9 of its 12 minutes
+    # (2026-12). More workers in one job would have been the other way, but the specs' timing depends on the load
+    # (docs/verification-practices-study.md §2.4). A part that fails does not stop the others, so one run shows
+    # every failure. Each part builds the stale dists itself. Another number of parts is a change to `shard` alone.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: e2e
@@ -129,13 +137,13 @@ jobs:
       # firefox: the "firefox" project runs prod-booking's checks where browsers differ (import map
       # integrity, Trusted Types) — e2e/playwright.config.ts
       - run: npx playwright install --with-deps chromium firefox
-      - run: npm test
+      - run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Kept when a test failed, or passed only on a retry (flaky-summary-reporter.ts writes test-results/flaky.json): the
       # first failure's error-context.md and screenshot, and the retry's trace. A passing job threw the first failure
       # of a flaky test away (docs/verification-practices-study.md §4.1, the author's decision of 2026-11-28).
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (failure() || hashFiles('e2e/test-results/flaky.json') != '') }}
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: e2e/test-results/
           retention-days: 14
