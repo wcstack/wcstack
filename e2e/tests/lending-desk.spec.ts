@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 import type { LoginResponse, Reservation, ReservationRequest, TestLogEntry } from "../../examples/lending-desk/shared/api.ts";
 import type { CartLine } from "../../examples/lending-desk/src/lib/cart.ts";
 
@@ -132,6 +133,7 @@ class Api {
 }
 
 function watchPage(page: Page, log: ConsoleEntry[]): void {
+  attachFailedRequests(page);
   page.on("console", (m) => {
     if (m.text().startsWith("[vite]")) return;
     log.push({ type: m.type(), text: m.text() });
