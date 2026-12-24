@@ -917,3 +917,7 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - 5.0 で違うところ: `whenDefined` は、クラスが断った束縛だけを失敗させる（#834）まま、行が置かれるのを待つ分だけを外した。`command.` の試験は、テンプレートの登録簿で定義を待つことを見る。
   - main の試験の直しも入った: 6 本の spec が、結び付いた値を待ってから操作する（`load` の直後のクリックは、結び付く前なのでどこにも届かない）。
   - 確かめたこと（この取り込みに CI は走らない）: state の lint・型検査・ビルド・サイズと結合のゲート（`core.min.js` 20,445 → 20,416 B、上限まで 64 B）、state（3,646 件）・router・devtools・wcstack の `test:coverage`。同じ変更を入れて作り直した dist の上で、e2e の全体（Chromium と Firefox）を再試行なしで 1 回: 936 件とも通った。
+- 2026-12-25: **5.0.0-rc.4 を出した。** 準備の #983 と #956 の直しの #990 の後、`release/5.0`（062c3382c）で `release.yml` を `prerelease-rc` で実行した（run 51654133094、2026-12-24 の 19:36:28Z → 20:22:48Z、成功）。版を上げたコミット a6796edf5、タグ `v5.0.0-rc.4`、GitHub のプレリリース（`sri.json` 付き）。起動は、著者の指示で Claude が `gh workflow run` で行った。
+  - 検証: 直後（20:23Z）は npm 46/49（wcstack・worker・wakelock がまだ見えなかった —— 実行のログには 49 個とも `+ …@5.0.0-rc.4` があった）、次に見た 21:30Z には全部そろっていた。npm 49/49・`next` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 26/26・固定 URL 8/8。`latest` は 49 パッケージとも 4.37.1 のまま。`esm.run` の `@next/auto` は rc.4 を返す。
+  - #956 を公開済みの版で確かめた（jsDelivr の `auto.min.js`、自分の登録簿を持つ shadow root の中の入れ子の `for:` と `if:`）: Chrome 159・Chromium 161・Firefox 162・WebKit 27.2 のどれでも、rc.3 では行と枝が空で、rc.4 では値が出る。
+  - サイズの基準値を rc.4 の dist で取り直した（slack は無い）: `core.min.js` 20,416 B（上限まで 64 B）、分割の core 24,739 B、`index.esm.js` 65,499 B、`auto.min.js` 62,095 B、diagnostics 17,066 B（上限 17,578 B）、ssr 6,076 B、scopes 9,525 B。結合の基準値は変わらない。CLAUDE.md・AGENTS.md・CHANGELOG の下書きの最初の行・migration-v5 の状態の行を rc.4 にした。
