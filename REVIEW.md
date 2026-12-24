@@ -23,7 +23,7 @@ What a review of a change in this repository looks for. CLAUDE.md has the rules 
 
 ## Nit — five at most, then only their count
 
-Naming, wording, a simpler way to write the same thing. Nothing that ESLint, tsc or a sync script already reports.
+Naming, wording, a simpler way to write the same thing. Nothing that oxlint, tsrs or a sync script already reports.
 
 ## Pre-existing
 

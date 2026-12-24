@@ -253,7 +253,7 @@ export class ScreenOrientationCore extends EventTarget {
   // API resolution is call-time, never cached (§3.7, §7): lets tests
   // install/remove screen.orientation freely and lets an unsupported
   // environment be detected correctly on every observe()/command call.
-  private _api(): (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined {
+  private _api(): (ScreenOrientation & { lock?(o: string): Promise<void> }) | undefined {
     return typeof screen !== "undefined" && screen.orientation ? screen.orientation : undefined;
   }
 

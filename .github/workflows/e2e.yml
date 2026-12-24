@@ -18,6 +18,10 @@ on:
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
 
+# The audit is most of an npm ci without a cache, and no job reads its result (ci.yml says the same).
+env:
+  NPM_CONFIG_AUDIT: "false"
+
 jobs:
   e2e:
     runs-on: ubuntu-latest

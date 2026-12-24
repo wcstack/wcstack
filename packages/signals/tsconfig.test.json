@@ -3,7 +3,7 @@
   // `__tests__` (`expectTypeOf`, `@ts-expect-error`). The main `tsconfig.json` excludes
   // `**/*.test.ts`, so without this the test files were never type-checked — a
   // back-compat break in a public type (e.g. bindNode's command args) could slip
-  // through. `npm run typecheck` runs `tsc --noEmit -p tsconfig.test.json` so a wrong
+  // through. `npm run typecheck` runs `tsrs --noEmit -p tsconfig.test.json` so a wrong
   // type, a leftover `@ts-expect-error`, or a missing one all FAIL the build.
   "extends": "../../tsconfig.json",
   "compilerOptions": {

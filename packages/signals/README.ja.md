@@ -577,10 +577,10 @@ class MyEl extends Base { protected render() { /* … */ } }
 ## 開発
 
 ```bash
-npm run build            # clean → tsc → rollup(index + dom の 2 エントリ)
+npm run build            # clean → tsrs → rollup(index + dom の 2 エントリ)
 npm test                 # vitest run
 npm run test:coverage    # カバレッジ(閾値 100/100/100/100)
-npm run lint             # eslint src
+npm run lint             # oxlint src
 ```
 
 ## ライセンス

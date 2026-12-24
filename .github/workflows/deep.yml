@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+# The audit is most of an npm ci without a cache, and no job reads its result (ci.yml says the same).
+env:
+  NPM_CONFIG_AUDIT: "false"
+
 jobs:
   exhaustive:
     # One step deeper than CI, or two. Measured on 2026-12-24 (4 cores, three at a time): 7 s to 3 minutes each, and no
