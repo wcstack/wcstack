@@ -209,3 +209,15 @@ The two decisions §3.1 left for later, with what they were taken on. The flaky 
 - **Decided (the author, 2026-12-20, as recommended): `failOnFlakyTests: !!process.env.CI`.** The rule of §3.1 (10 runs in a row) was met twice over. The retries stay, for diagnosis: a test that passes on a retry now fails the run, and its first failure and the retry's trace are kept (§4.1). A local run has no retries, as before.
 - **The observe gates.** 20 of the 111 merges changed a gate input — a baseline 11, the e2e config 8, a workflow 3, the coverage thresholds 1 (a merge can change more than one) — and all 20 named the decision in their description. The checklist, as it is now, run over each merge's diff lists at least one item for 69 of them: most often `e2e-flaky` (31), `skill-references` (26), `router-suite-reads-state` and `siblings-read-state-dist` (11 each).
 - **Decided (the author, 2026-12-20, as recommended): both stay in observe mode.** `gate-changes` could fail a pull request whose description names no decision, but none has needed it yet: revisit it when one does. The checklist is advice by nature: an item listed for 62 % of the merges is a reminder, not a verdict.
+
+### 4.6 A second article: what it added (decided 2026-12-24)
+
+Boris Cherny's [thread on how he uses Claude Code](https://x.com/bcherny/status/2135821783450460597) (2026-12-24) and the article it links to, [on code review](https://claude.dev/blog/solving-code-review-at-anthropic/), were compared with the repository. Most of it was already here from this study: the `verify` skill, the visible gate changes, `failOnFlakyTests`, the size limits. The author took five additions, each in its own pull request but the first two:
+
+1. **[REVIEW.md](../REVIEW.md).** §2.8 has the review skill read it, and the file did not exist.
+2. **[SECURITY.md](./SECURITY.md)**, a threat model. What wcstack trusts and what it leaves to the page was spread over the package READMEs and csp.md.
+3. **A weekly deep run** of the exhaustive and property tests, which a pull request runs shallow and only for the packages it selects.
+4. **CI on pull requests to `release/*`**, which had none.
+5. **The e2e suite in parallel jobs.**
+
+Not taken: approving pull requests automatically. A release ships from main, and main has no branch protection.
