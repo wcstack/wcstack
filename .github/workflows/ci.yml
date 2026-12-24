@@ -6,6 +6,11 @@ on:
     # (docs/verification-practices-study.md §4.6)
     branches: [main, "release/**"]
 
+# npm ci's audit took about 45 of the 50 s an install takes without a cache (measured 2026-12-25: 46–53 s with it,
+# 4 s without), and no job reads its result.
+env:
+  NPM_CONFIG_AUDIT: "false"
+
 jobs:
   detect-changes:
     runs-on: ubuntu-latest
