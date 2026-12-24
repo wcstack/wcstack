@@ -326,4 +326,4 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 
 ### 10.7 仕様の側の食い違い（2026-12-25）
 
-#953 は、法則を書き出す間に見つけた仕様と実装の食い違いも挙げていた。動作は変えず、[async-execution-model.ja.md](./async-execution-model.ja.md) を実装に揃えた。§8 は再試行の回数を「有限」と求めていたが、websocket・sse・worker の既定は `Infinity` である。今は、ページが上限を決められることを求め、再試行が opt-in なら無制限の既定を認める。§4.1 は、許可の答えを待つだけのノードを免除に加えた。§12 の表は、すべての I/O ノードを今の姿で載せる。`conformance-io-nodes.mjs` は raf と media-query も調べる。
+#953 は、法則を書き出す間に見つけた仕様と実装の食い違いも挙げていた。動作は変えず、[async-execution-model.ja.md](./async-execution-model.ja.md) を実装に揃えた。§8 は再試行の回数を「有限」と求めていたが、websocket・sse・worker の既定は `Infinity` である。今は、ページが上限を決められることを求め、再試行が opt-in なら無制限の既定を認める（著者の決定、2026-12-25。「有限」は 2026-07-11 の最初の版からあったが、決めた記録が無く、websocket と worker の既定はそれより前からあった）。§4.1 は、許可の答えを待つだけのノードを免除に加えた。§12 の表は、すべての I/O ノードを今の姿で載せる。`conformance-io-nodes.mjs` は raf と media-query も調べる。
