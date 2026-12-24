@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/family-ledger — 二人で使う家計簿（継ぎ目アプリ、docs/seam-apps.md の family-ledger）。AI の作成スキルだけを
 // 入口にした初めての作者が書き、4.9.0 で要らなくなった回避策を外したもの: <wcs-upload-header> でトークンを付ける
@@ -100,6 +101,7 @@ function watchConsole(page: Page): ConsoleLog {
     if (/^Failed to load resource: /.test(m.text())) log.resources.push(m.text());
     else log.problems.push(`${m.type()}: ${m.text()}`);
   });
+  attachFailedRequests(page);
   page.on("pageerror", (e) => log.problems.push(`pageerror: ${e.message}`));
   return log;
 }

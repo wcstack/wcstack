@@ -2,6 +2,7 @@ import { test, expect, type CDPSession, type Locator, type Page } from "@playwri
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/ekiden-entry — 市の駅伝のチーム参加申込（継ぎ目アプリ、docs/seam-apps.md の ekiden-entry）。ほとんどが
 // フォームのページ: IME で打つ氏名とフリガナ、打ちながら整形する欄、3 種類の自動入力、並べ替えて動かす走者の行、
@@ -58,6 +59,7 @@ const NETWORK_LOG = /^Failed to load resource: (the server responded with a stat
 /** ページのエラー・警告を集める。テストの終わりに `clean()` で、何も無いことを確かめる */
 function watch(page: Page): { clean(): void } {
   const problems: string[] = [];
+  attachFailedRequests(page);
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error" && m.type() !== "warning") return;
