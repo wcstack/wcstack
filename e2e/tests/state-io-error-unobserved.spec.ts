@@ -11,6 +11,7 @@ test.describe("e2e/fixtures/io-error-unobserved", () => {
     page.on("console", (m) => { if (m.type() === "warning" || m.type() === "error") messages.push(m.text()); });
     page.on("pageerror", (e) => messages.push(`pageerror: ${e.message}`));
     await page.goto("/e2e/fixtures/io-error-unobserved.html");
+    await expect(page.locator("#readActive")).toHaveText("false");
 
     // errorInfo を束ねた要素: ページが読んでいるので、何も言わない
     await page.click("#readGo");
