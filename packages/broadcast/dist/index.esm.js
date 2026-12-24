@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/broadcast","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/broadcast","version":"5.0.0-rc.4"};
 
 /**
  * broadcastCapabilities.ts
@@ -233,6 +233,10 @@ class BroadcastCore extends EventTarget {
         // error name (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveBroadcastErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-broadcast:error", {
             detail: error,
             bubbles: true,
@@ -271,7 +275,6 @@ class BroadcastCore extends EventTarget {
         if (this._channel && this._name === name)
             return;
         this._closeChannel();
-        this._setError(null);
         // Capture the generation for this channel (§3.4). The listeners below close
         // over `gen`; an event that fires after dispose() (which bumps _gen) is
         // recognised as stale and dropped without writing state to a torn-down
@@ -300,6 +303,8 @@ class BroadcastCore extends EventTarget {
         this._name = name;
         // ready again: a post refused in the next outage is said again
         this._toldNotReady = false;
+        // Last: a listener of that event may close the channel, or open another.
+        this._setError(null);
     }
     /**
      * Post a structured-cloneable value to every other context on the channel.

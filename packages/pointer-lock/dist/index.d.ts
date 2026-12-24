@@ -156,6 +156,7 @@ declare class PointerLockCore extends EventTarget {
     private _subscribed;
     private _gen;
     private _request;
+    private _leaveGen;
     private _supportedPublished;
     private _ready;
     constructor(target?: EventTarget);
@@ -202,8 +203,13 @@ declare class PointerLockCore extends EventTarget {
      * though the platform API is synchronous and documented as not throwing in
      * this case, a synchronous throw from a non-conformant/fake implementation
      * must never escape (never-throw).
+     *
+     * While the browser has not answered a request yet, there is nothing to release
+     * either: the request goes on (a refusal still reaches `error`), and the lock is
+     * released as soon as it is granted.
      */
     exitPointerLock(): void;
+    private _leaveIfAsked;
     private _requestPointerLockFn;
     private _exitPointerLockFn;
     private _pointerLockElement;
@@ -213,6 +219,7 @@ declare class PointerLockCore extends EventTarget {
     private _onLockError;
     private _publishSupported;
     private _applyActive;
+    private _isActive;
     private _setActive;
     private _setError;
     private _commitErrorInfo;

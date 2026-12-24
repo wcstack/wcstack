@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/permission","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/permission","version":"5.0.0-rc.4"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -220,7 +220,9 @@ class PermissionCore extends EventTarget {
                 bubbles: true,
             }));
         }
-        if (stateChanged) {
+        // A listener of that event may have disposed and observed another permission: the
+        // state is told only while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (stateChanged && this._state === state) {
             this._target.dispatchEvent(new CustomEvent("wcs-permission:change", {
                 detail: state,
                 bubbles: true,
@@ -315,8 +317,9 @@ class PermissionCore extends EventTarget {
             if (gen !== this._permGen)
                 return;
             this._permissionStatus = status;
-            this._setState(status.state);
+            // Subscribed before the events: a listener that disposes there takes this off too.
             status.addEventListener("change", this._onPermissionChange);
+            this._setState(status.state);
         }, () => {
             if (gen !== this._permGen)
                 return;

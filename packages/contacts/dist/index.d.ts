@@ -261,11 +261,13 @@ declare class ContactsCore extends EventTarget {
     observe(): Promise<void>;
     dispose(): void;
     private _publishSupported;
+    private _commitStep;
+    private _end;
     private _setLoading;
     private _setValue;
     private _setError;
     private _setCancelled;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     select(properties: ContactProperty[], options?: ContactsSelectOptions): Promise<ContactInfo[] | null>;
 }

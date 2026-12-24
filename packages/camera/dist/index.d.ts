@@ -468,6 +468,7 @@ declare class RecorderCore extends EventTarget {
     private _startTime;
     private _gen;
     private _closing;
+    private _next;
     private _ready;
     /**
      * Whether `[wcs/command-not-ready]` was said in this outage: a `start()` refused because the
@@ -494,6 +495,7 @@ declare class RecorderCore extends EventTarget {
     get errorInfo(): WcsIoErrorInfo | null;
     get ready(): Promise<void>;
     private _setRecording;
+    private _tellRecording;
     private _setPaused;
     private _setDuration;
     private _setMimeType;

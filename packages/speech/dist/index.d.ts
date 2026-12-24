@@ -382,7 +382,8 @@ declare class SpeakCore extends EventTarget {
      * utterance callbacks. Call from the Shell's `disconnectedCallback`.
      */
     dispose(): void;
-    private _finishUtterance;
+    private _releaseUtterance;
+    private _tellFinished;
     private _hasApi;
     private _initVoices;
     private _onVoicesChanged;
@@ -490,6 +491,10 @@ declare class ListenCore extends EventTarget {
     private _continuous;
     private _maxRestarts;
     private _restartCount;
+    private _live;
+    private _stale;
+    private _waiting;
+    private _run;
     private _permissionStatus;
     private _permissionSubscribed;
     private _permGen;
@@ -523,11 +528,13 @@ declare class ListenCore extends EventTarget {
      * Begin a recognition session. Resets the transcripts (a fresh, user-initiated
      * listen), applies options, and starts. Idempotent while already listening: a
      * redundant start() is ignored so the browser does not throw "recognition has
-     * already started".
+     * already started". Called while a stopped session is still ending, it starts at that
+     * session's end, and what the old session still says is dropped.
      */
     start(options?: ListenOptions): void;
     stop(): void;
     abort(): void;
+    private _clearIntent;
     /**
      * Re-establish the permission `change` subscription after a dispose().
      */

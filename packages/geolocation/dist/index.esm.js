@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/geolocation","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/geolocation","version":"5.0.0-rc.4"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -228,6 +228,13 @@ class GeolocationCore extends EventTarget {
     // API has no AbortController, so a generation guard is the only way to neutralize
     // an in-flight one-shot. (watch is already stopped by clearWatch on disconnect.)
     _acqGen = 0;
+    // One-shot acquisitions may overlap (docs/async-execution-model.md §5): `loading` is
+    // true while any is running.
+    _running = 0;
+    // Bumped by every _setError(), a clear of an already-null error included: a failure
+    // about to be told after another event sees whether a listener of that event issued a
+    // command that wrote the error since.
+    _errorSeq = 0;
     // Monotonic id of the current watch lifecycle, bumped by watch(), clearWatch(),
     // and dispose(). Each watch() captures it; both watch callbacks bail if it is
     // stale. Unlike a live `_watchId === null` check, this distinguishes the current
@@ -303,6 +310,9 @@ class GeolocationCore extends EventTarget {
         if (this._watching === watching)
             return;
         this._watching = watching;
+        this._tellWatching(watching);
+    }
+    _tellWatching(watching) {
         this._target.dispatchEvent(new CustomEvent("wcs-geo:watching-changed", {
             detail: watching,
             bubbles: true,
@@ -322,6 +332,7 @@ class GeolocationCore extends EventTarget {
         // derived getters and so must re-fire even on an identical reference), `error`
         // has no derived state — so suppressing redundant null→null dispatches (e.g.
         // a successful fix clearing an already-null error) avoids spurious events.
+        this._errorSeq++;
         if (this._error === error)
             return;
         this._error = error;
@@ -330,6 +341,10 @@ class GeolocationCore extends EventTarget {
         // observer binding both sees the classification first, mirroring the io-node
         // family. No lane here — geolocation's fixes don't compete (dispose-only guard).
         this._commitErrorInfo(error === null ? null : deriveGeoErrorInfo(error.code, error.message, this._unsupportedErrors.has(error)));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-geo:error", {
             detail: error,
             bubbles: true,
@@ -359,6 +374,9 @@ class GeolocationCore extends EventTarget {
      * Acquire a single position fix. Resolves once the fix arrives or the request
      * fails — never rejects: failures are surfaced through the `error` property so
      * they flow into the declarative state, symmetrical with FetchCore.
+     *
+     * Calls may overlap: `loading` stays true until the last of them has ended, and
+     * `position` / `error` are what arrived last.
      */
     getCurrentPosition(options = {}) {
         return new Promise((resolve) => {
@@ -368,8 +386,14 @@ class GeolocationCore extends EventTarget {
                 return;
             }
             const gen = this._acqGen;
+            this._running++;
             this._setLoading(true);
             this._setError(null);
+            // A listener of those events disposed: nobody waits for a fix any more.
+            if (gen !== this._acqGen) {
+                resolve();
+                return;
+            }
             navigator.geolocation.getCurrentPosition((pos) => {
                 // Stale: the element was disposed (disconnected) while this fix was in
                 // flight. Drop it so a torn-down element never dispatches wcs-geo:*.
@@ -382,9 +406,13 @@ class GeolocationCore extends EventTarget {
                 // callback as an unhandled rejection, leaves the promise pending (which
                 // would hang SSR's connectedCallbackPromise), or leaves `loading` stuck
                 // true. Loading is cleared first so it holds even if a later step throws.
+                this._running--;
                 try {
-                    this._setLoading(false);
-                    this._setPosition(this._normalizePosition(pos));
+                    this._setLoading(this._running > 0);
+                    // A fix clears the failure of an acquisition that ended before it.
+                    this._setError(null);
+                    if (gen === this._acqGen)
+                        this._setPosition(this._normalizePosition(pos));
                 }
                 catch {
                     // Surface the unexpected failure as an error so observers are not left
@@ -397,9 +425,14 @@ class GeolocationCore extends EventTarget {
                     resolve();
                     return;
                 }
+                this._running--;
+                const seq = this._errorSeq;
                 try {
-                    this._setLoading(false);
-                    this._setError(this._normalizeError(err));
+                    this._setLoading(this._running > 0);
+                    // A listener of that event may have disposed, or issued the next command,
+                    // which cleared the error: this failure is no longer the element's.
+                    if (gen === this._acqGen && seq === this._errorSeq)
+                        this._setError(this._normalizeError(err));
                 }
                 catch {
                     this._setError(this._unexpectedError());
@@ -421,11 +454,16 @@ class GeolocationCore extends EventTarget {
         }
         if (this._watching)
             return;
-        this._setError(null);
-        this._setWatching(true);
         // Open a new watch generation so any queued callback from a prior watch
-        // (cleared then restarted) is recognized as stale below.
+        // (cleared then restarted) is recognized as stale below. Opened before the events:
+        // a listener that clears the watch there, or starts one, supersedes this call.
         const wgen = ++this._watchGen;
+        this._setError(null);
+        if (wgen !== this._watchGen)
+            return;
+        this._setWatching(true);
+        if (wgen !== this._watchGen)
+            return;
         this._watchId = navigator.geolocation.watchPosition((pos) => {
             // Stale: this callback belongs to a watch that was cleared (or the element
             // disposed), possibly already superseded by a restart. A live
@@ -442,6 +480,8 @@ class GeolocationCore extends EventTarget {
                 // The _setError same-value guard makes this free when error is already
                 // null.
                 this._setError(null);
+                if (wgen !== this._watchGen)
+                    return; // a listener cleared the watch
                 this._setPosition(this._normalizePosition(pos));
             }
             catch {
@@ -464,6 +504,10 @@ class GeolocationCore extends EventTarget {
         }, options);
     }
     clearWatch() {
+        this._releaseWatch();
+        this._setWatching(false);
+    }
+    _releaseWatch() {
         if (this._watchId !== null) {
             navigator.geolocation.clearWatch(this._watchId);
             this._watchId = null;
@@ -471,7 +515,6 @@ class GeolocationCore extends EventTarget {
         // Invalidate the current watch generation so any callback the browser may
         // still deliver after teardown bails.
         this._watchGen++;
-        this._setWatching(false);
     }
     /**
      * Establish permission monitoring (§3.5). Idempotent: a no-op while a
@@ -516,20 +559,25 @@ class GeolocationCore extends EventTarget {
         // Invalidate any in-flight one-shot acquisition so its success/error callback
         // bails instead of dispatching on a disconnected element.
         this._acqGen++;
-        // Likewise invalidate the watch generation. The Shell already calls
-        // clearWatch() before dispose(), but a direct headless dispose() (without a
-        // preceding clearWatch) still neutralizes any queued watch callback.
-        this._watchGen++;
+        this._running = 0;
+        if (this._permissionStatus) {
+            this._permissionStatus.removeEventListener("change", this._onPermissionChange);
+            this._permissionStatus = null;
+        }
+        // Likewise the watch. The Shell calls clearWatch() before dispose(); a direct
+        // headless dispose() releases the browser's watch here. Written before the events:
+        // a listener that starts watching there does so on a Core that watches nothing.
+        const watching = this._watching;
+        this._releaseWatch();
+        this._watching = false;
         // Clear loading, with its event (timing-and-firing-contract §22): the bailed
         // callback above will not clear it, and a route the element leaves keeps its
         // nodes — bindings included — for the next entry, so a reset nobody heard would
         // leave the page showing an acquisition that is gone. Clearing it also keeps the
         // loading=true edge of the next acquisition after a reconnect.
         this._setLoading(false);
-        if (this._permissionStatus) {
-            this._permissionStatus.removeEventListener("change", this._onPermissionChange);
-            this._permissionStatus = null;
-        }
+        if (watching && !this._watching)
+            this._tellWatching(false);
     }
     // --- Internal ---
     _hasGeolocation() {
@@ -567,8 +615,9 @@ class GeolocationCore extends EventTarget {
             if (gen !== this._permGen)
                 return;
             this._permissionStatus = status;
-            this._setPermission(status.state);
+            // Subscribed before the event: a listener that disposes there takes this off too.
             status.addEventListener("change", this._onPermissionChange);
+            this._setPermission(status.state);
         }, () => {
             if (gen !== this._permGen)
                 return;

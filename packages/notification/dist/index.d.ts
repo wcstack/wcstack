@@ -243,6 +243,7 @@ declare class NotificationCore extends EventTarget {
     private _toldNotReady;
     private _constructed;
     private _swTags;
+    private _swCalls;
     private _channel;
     private _serviceWorker;
     private _clicksSubscribed;
@@ -316,6 +317,7 @@ declare class NotificationCore extends EventTarget {
     private _show;
     private _showViaConstructor;
     private _showViaSw;
+    private _callSw;
     private _closeSw;
     private _subscribeClicks;
     private _onInbound;

@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/ambient-light-sensor","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/ambient-light-sensor","version":"5.0.0-rc.4"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -266,6 +266,10 @@ class AmbientLightSensorCore extends EventTarget {
         // error name (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveAmbientLightSensorErrorInfo(error.error, error.message));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-ambient-light-sensor:error", {
             detail: error,
             bubbles: true,

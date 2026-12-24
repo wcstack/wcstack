@@ -238,6 +238,8 @@ declare class GeolocationCore extends EventTarget {
     private _permissionSubscribed;
     private _permGen;
     private _acqGen;
+    private _running;
+    private _errorSeq;
     private _watchGen;
     private _ready;
     constructor(target?: EventTarget);
@@ -262,6 +264,7 @@ declare class GeolocationCore extends EventTarget {
     get ready(): Promise<void>;
     private _setPosition;
     private _setWatching;
+    private _tellWatching;
     private _setLoading;
     private _setError;
     private _commitErrorInfo;
@@ -270,6 +273,9 @@ declare class GeolocationCore extends EventTarget {
      * Acquire a single position fix. Resolves once the fix arrives or the request
      * fails — never rejects: failures are surfaced through the `error` property so
      * they flow into the declarative state, symmetrical with FetchCore.
+     *
+     * Calls may overlap: `loading` stays true until the last of them has ended, and
+     * `position` / `error` are what arrived last.
      */
     getCurrentPosition(options?: GeoOptions): Promise<void>;
     /**
@@ -280,6 +286,7 @@ declare class GeolocationCore extends EventTarget {
      */
     watch(options?: GeoOptions): void;
     clearWatch(): void;
+    private _releaseWatch;
     /**
      * Establish permission monitoring (§3.5). Idempotent: a no-op while a
      * subscription is already live (so the first connect after construction does

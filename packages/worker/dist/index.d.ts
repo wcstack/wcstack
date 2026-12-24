@@ -241,6 +241,7 @@ declare class WorkerCore extends EventTarget {
     private _restartCount;
     private _restartTimer;
     private _gen;
+    private _starting;
     private _ready;
     /**
      * Whether `[wcs/command-not-ready]` was said in this outage: a `post()` refused because the

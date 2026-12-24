@@ -242,11 +242,13 @@ declare class ShareCore extends EventTarget {
     observe(): Promise<void>;
     dispose(): void;
     private _publishSupported;
+    private _commitStep;
+    private _end;
     private _setLoading;
     private _setValue;
     private _setError;
     private _setCancelled;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     share(data?: WcsShareData): Promise<WcsShareData | null>;
 }

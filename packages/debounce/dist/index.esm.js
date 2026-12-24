@@ -66,7 +66,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/debounce","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/debounce","version":"5.0.0-rc.4"};
 
 /**
  * Build the wc-bindable `properties` list for a debounce/throttle element, with
@@ -148,6 +148,8 @@ class DebounceCore extends EventTarget {
     // Generation stamped onto the live timer at arm time, compared in
     // `_timerExpired` against `_gen` to drop callbacks that outlived a dispose().
     _timerGen = 0;
+    // Bumped by every schedule: one that sees another number after its event was replaced.
+    _calls = 0;
     // Last-wins pending payload. `_pendingKind === null` doubles as the "consumed /
     // empty" sentinel (lodash clears `lastArgs` in invokeFunc): a trailing edge with
     // no fresh call since the last fire sees `null` and does not re-fire, which is
@@ -247,9 +249,7 @@ class DebounceCore extends EventTarget {
         this._clearTimer();
         this._lastInvokeTime = 0;
         this._lastCallTime = undefined;
-        this._pendingKind = null;
-        this._pendingValue = undefined;
-        this._pendingArgs = undefined;
+        this._dropPayload();
         this._setPending(false);
     }
     /**
@@ -265,10 +265,7 @@ class DebounceCore extends EventTarget {
         if (this._pendingKind !== null) {
             this._invoke(now);
         }
-        this._pendingKind = null;
-        this._pendingValue = undefined;
-        this._pendingArgs = undefined;
-        this._setPending(false);
+        this._closeWindow();
     }
     // --- Engine (lodash port) ---
     _schedule(kind, value, args) {
@@ -282,7 +279,12 @@ class DebounceCore extends EventTarget {
             this._pendingArgs = args;
         }
         this._lastCallTime = now;
+        const call = ++this._calls;
         this._setPending(true);
+        // A listener of that event scheduled a later payload, which replaced this one and
+        // has its own timer, or it published (flush) or dropped (cancel) this one.
+        if (call !== this._calls || this._pendingKind === null)
+            return;
         if (isInvoking) {
             if (this._timerId === null) {
                 this._leadingEdge(now);
@@ -351,24 +353,35 @@ class DebounceCore extends EventTarget {
         if (this._trailing && this._pendingKind !== null) {
             this._invoke(now);
         }
+        this._closeWindow();
+    }
+    // The window is over: drop what it did not publish. A listener of the event it did
+    // publish may have scheduled the next one, whose window is open (its timer runs).
+    _closeWindow() {
+        if (this._timerId !== null)
+            return;
+        this._dropPayload();
+        this._setPending(false);
+    }
+    _dropPayload() {
         this._pendingKind = null;
         this._pendingValue = undefined;
         this._pendingArgs = undefined;
-        this._setPending(false);
     }
     _invoke(now) {
         this._lastInvokeTime = now;
-        const kind = this._pendingKind;
+        const kind = this._pendingKind, value = this._pendingValue, args = this._pendingArgs;
+        // Mark consumed (mirrors lodash clearing `lastArgs`), before the event: what a
+        // listener schedules there is the next payload.
+        this._dropPayload();
         if (kind === "value") {
-            this._value = this._pendingValue;
-            this._dispatch(`${this._prefix}:settled`, { value: this._value });
+            this._value = value;
+            this._dispatch(`${this._prefix}:settled`, { value });
         }
         else if (kind === "signal") {
-            this._lastArgs = this._pendingArgs ?? [];
+            this._lastArgs = args ?? [];
             this._dispatch(`${this._prefix}:fired`, { args: this._lastArgs });
         }
-        // Mark consumed (mirrors lodash clearing `lastArgs`).
-        this._pendingKind = null;
     }
     _setPending(pending) {
         if (this._pending === pending)

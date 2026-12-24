@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/fullscreen","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/fullscreen","version":"5.0.0-rc.4"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -216,6 +216,10 @@ class FullscreenCore extends EventTarget {
     // fullscreenerror is this instance's only while this is set and waiting — the
     // event does not say whose request failed.
     _request = null;
+    // The generation in which exitFullscreen() found nothing fullscreen to leave. While
+    // it is the current one, exitFullscreen() is the last command: a request the browser
+    // grants later is left at once (_leaveIfAsked()).
+    _leaveGen = -1;
     // `supported` as last dispatched (never the value itself — the getter probes at
     // call time). Starts at false, so observe() announces a page that can use it.
     _supportedPublished = false;
@@ -290,12 +294,13 @@ class FullscreenCore extends EventTarget {
     // IO nodes. Also publishes `supported` when it differs from the last value
     // dispatched.
     observe() {
-        this._publishSupported();
+        // Subscribed before the event: a listener that disposes there takes these off too.
         if (!this._subscribed) {
             this._subscribed = true;
             document.addEventListener(this._fullscreenChangeEventName(), this._onFullscreenChange);
             document.addEventListener(this._fullscreenErrorEventName(), this._onFullscreenError);
         }
+        this._publishSupported();
         return this._ready;
     }
     dispose() {
@@ -350,10 +355,13 @@ class FullscreenCore extends EventTarget {
                 // request's answer.
                 this._request = null;
                 await result;
-                if (gen !== this._gen)
-                    return; // stale: dispose()/superseding call ran
-                this._setError(null);
-                this._applyActive();
+                if (gen === this._gen) { // otherwise stale: dispose()/superseding call ran
+                    this._setError(null);
+                    // A listener of that event may have issued the next command (§3.3).
+                    if (gen === this._gen)
+                        this._applyActive();
+                }
+                this._leaveIfAsked();
                 return;
             }
             // The prefixed API returns nothing: the answer is a fullscreenchange or a
@@ -367,6 +375,8 @@ class FullscreenCore extends EventTarget {
             // The request is made: the failure before it is no longer the latest
             // attempt's. From here the events answer.
             this._setError(null);
+            if (gen !== this._gen)
+                return; // a listener of that event issued the next command
             this._applyActive();
             request.waiting = true;
         }
@@ -381,14 +391,20 @@ class FullscreenCore extends EventTarget {
      * Exit fullscreen. Silent no-op (§7) when nothing is currently fullscreen or
      * the API is unsupported — both are treated as "already achieved the exit
      * intent", not as errors, keeping repeated calls safe and never-throw.
+     *
+     * While the browser has not answered a request yet, there is nothing to leave
+     * either: the request goes on (a refusal still reaches `error`), and fullscreen
+     * is left as soon as it is granted.
      */
     async exitFullscreen() {
         // no-op checks come BEFORE the generation bump: a call that does nothing
         // must not supersede an in-flight requestFullscreen() — bumping first
         // would make the pending request's settle handling stale and silently
         // swallow its error/active updates.
-        if (this._fullscreenElement() === null)
-            return; // already not fullscreen: silent no-op
+        if (this._fullscreenElement() === null) { // already not fullscreen: silent no-op
+            this._leaveGen = this._gen; // but one a pending request would enter is left
+            return;
+        }
         const fn = this._exitFullscreenFn();
         if (!fn)
             return; // unsupported: silent no-op (semantically already "not fullscreen")
@@ -399,6 +415,8 @@ class FullscreenCore extends EventTarget {
             if (gen !== this._gen)
                 return; // stale
             this._setError(null);
+            if (gen !== this._gen)
+                return; // a listener of that event issued the next command
             this._applyActive();
         }
         catch (e) {
@@ -406,6 +424,12 @@ class FullscreenCore extends EventTarget {
                 return; // stale
             this._setError(e);
         }
+    }
+    // A request was granted. If exitFullscreen() was called while the browser had not
+    // answered it, and nothing since, leave now.
+    _leaveIfAsked() {
+        if (this._leaveGen === this._gen)
+            void this.exitFullscreen();
     }
     // --- API resolution layer (§4): call-time, never cached. Lets tests
     // install/remove the standard/legacy APIs freely and lets an unsupported
@@ -447,10 +471,14 @@ class FullscreenCore extends EventTarget {
     }
     // --- Internal ---
     _onFullscreenChange = () => {
-        this._applyActive();
         // The target is fullscreen: a request that was waiting for its answer has it.
-        if (this._active)
+        // Taken off before the event: a listener may make the next request there.
+        const granted = this._request !== null && this._isActive();
+        if (granted)
             this._request = null;
+        this._applyActive();
+        if (granted)
+            this._leaveIfAsked();
     };
     // A refusal that arrives as an event. The prefixed API returns no promise, so
     // this is the only place its refusal shows. A request whose call returned a
@@ -490,8 +518,10 @@ class FullscreenCore extends EventTarget {
     // resolved target always yields active=false — there is nothing for this
     // instance to claim as "mine".
     _applyActive() {
-        const next = this._resolvedTarget !== null && this._fullscreenElement() === this._resolvedTarget;
-        this._setActive(next);
+        this._setActive(this._isActive());
+    }
+    _isActive() {
+        return this._resolvedTarget !== null && this._fullscreenElement() === this._resolvedTarget;
     }
     _setActive(v) {
         if (this._active === v)
@@ -516,6 +546,10 @@ class FullscreenCore extends EventTarget {
         // Keep the additive errorInfo taxonomy in sync; fire it before the `error`
         // event so an observer of both sees the classification first (io-node family).
         this._commitErrorInfo(error === null ? null : deriveFullscreenErrorInfo(error, kind));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-fullscreen:error", {
             detail: error,
             bubbles: true,
@@ -815,6 +849,10 @@ class WcsFullscreen extends HTMLElement {
         // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
         upgradeProperties(this);
         this._reresolve();
+        // A target that is fullscreen already was announced there, and a listener may have
+        // taken this element out: it stays disposed.
+        if (!this.isConnected)
+            return;
         this._connectedCallbackPromise = this._core.observe();
     }
     // dispose() publishes `active: false` when it was true (timing contract §22):

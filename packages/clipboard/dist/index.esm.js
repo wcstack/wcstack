@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/clipboard","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/clipboard","version":"5.0.0-rc.4"};
 
 /**
  * clipboardCapabilities.ts
@@ -184,6 +184,13 @@ class ClipboardCore extends EventTarget {
     // The Clipboard API has no AbortController, so a generation guard is the only
     // way to neutralize an in-flight op.
     _acqGen = 0;
+    // Reads and writes may overlap (docs/async-execution-model.md §5): `loading` is true
+    // while any is running.
+    _running = 0;
+    // Bumped by every _setError(), a clear of an already-null error included: a failure
+    // about to be told after another event sees whether a listener of that event issued a
+    // command that wrote the error since.
+    _errorSeq = 0;
     // SSR (§3.8): resolves once the first permission probe settles, so the state
     // binder can await a real snapshot before reading. Set by _initPermissions();
     // Promise.resolve() when the Permissions API is unsupported (no async probe).
@@ -274,6 +281,7 @@ class ClipboardCore extends EventTarget {
         // null→null dispatches (e.g. a successful op clearing an already-null error)
         // avoids spurious events. Reference identity is sufficient: each failure
         // builds a fresh object, and the clear path always passes the literal null.
+        this._errorSeq++;
         if (this._error === error)
             return;
         this._error = error;
@@ -282,6 +290,10 @@ class ClipboardCore extends EventTarget {
         // observer binding both sees the classification first, mirroring the io-node
         // family. No lane here — clipboard's read/write ops don't compete.
         this._commitErrorInfo(error === null ? null : deriveClipboardErrorInfo(error.name, error.message));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-clipboard:error", {
             detail: error,
             bubbles: true,
@@ -319,6 +331,9 @@ class ClipboardCore extends EventTarget {
         if (this._monitoring === monitoring)
             return;
         this._monitoring = monitoring;
+        this._tellMonitoring(monitoring);
+    }
+    _tellMonitoring(monitoring) {
         this._target.dispatchEvent(new CustomEvent("wcs-clipboard:monitoring-changed", {
             detail: monitoring,
             bubbles: true,
@@ -398,13 +413,14 @@ class ClipboardCore extends EventTarget {
     startMonitor() {
         if (this._monitoring)
             return;
-        this._setMonitoring(true);
         // §4 deviation: document-scoped Web API; no element-free alternative.
         // copy/cut/paste fire on `document`, so monitoring necessarily listens there
         // rather than on a Core-owned element. Registered as an allowed deviation.
         document.addEventListener("copy", this._onCopy);
         document.addEventListener("cut", this._onCut);
         document.addEventListener("paste", this._onPaste);
+        // Subscribed before the event: a listener that stops there takes these off too.
+        this._setMonitoring(true);
     }
     stopMonitor() {
         this._removeMonitorListeners();
@@ -436,12 +452,7 @@ class ClipboardCore extends EventTarget {
         // Invalidate any in-flight read/write so its resolution bails instead of
         // dispatching on a disconnected element.
         this._acqGen++;
-        // Clear loading, with its event (timing-and-firing-contract §22): the bailed
-        // resolution will not clear it, and a route the element leaves keeps its nodes —
-        // bindings included — for the next entry, so a reset nobody heard would leave the
-        // page showing an operation that is gone. Clearing it also keeps the loading=true
-        // edge of the next op after a reconnect.
-        this._setLoading(false);
+        this._running = 0;
         if (this._readStatus) {
             this._readStatus.removeEventListener("change", this._onReadChange);
             this._readStatus = null;
@@ -450,10 +461,20 @@ class ClipboardCore extends EventTarget {
             this._writeStatus.removeEventListener("change", this._onWriteChange);
             this._writeStatus = null;
         }
-        // Remove monitor listeners silently. The Shell calls stopMonitor() before
-        // dispose(), but a direct headless dispose() still tears them down.
+        // The Shell calls stopMonitor() before dispose(); a direct headless dispose() tears
+        // the monitor down here. Written before the events: a listener that starts
+        // monitoring there does so on a Core that monitors nothing.
+        const monitoring = this._monitoring;
         this._removeMonitorListeners();
         this._monitoring = false;
+        // Clear loading, with its event (timing-and-firing-contract §22): the bailed
+        // resolution will not clear it, and a route the element leaves keeps its nodes —
+        // bindings included — for the next entry, so a reset nobody heard would leave the
+        // page showing an operation that is gone. Clearing it also keeps the loading=true
+        // edge of the next op after a reconnect.
+        this._setLoading(false);
+        if (monitoring && !this._monitoring)
+            this._tellMonitoring(false);
     }
     // --- Internal: write/read runners ---
     _runWrite(op) {
@@ -469,6 +490,8 @@ class ClipboardCore extends EventTarget {
      * Shared async-op lifecycle for read/write: capability check, loading toggle,
      * generation guard, never-reject error handling. When `op` returns a read
      * detail it is published; when it returns null (a write) nothing is published.
+     * Operations may overlap: `loading` stays true until the last of them has ended,
+     * and the outputs are what arrived last.
      */
     async _runOp(op) {
         if (!this._hasClipboard()) {
@@ -476,23 +499,35 @@ class ClipboardCore extends EventTarget {
             return;
         }
         const gen = this._acqGen;
+        this._running++;
         this._setLoading(true);
         this._setError(null);
+        // A listener of those events disposed: the clipboard is not touched any more.
+        if (gen !== this._acqGen)
+            return;
         try {
             const detail = await op();
             // Stale: the element was disposed (disconnected) while this op was in
             // flight. Drop it so a torn-down element never dispatches wcs-clipboard:*.
             if (gen !== this._acqGen)
                 return;
-            this._setLoading(false);
-            if (detail)
+            this._running--;
+            this._setLoading(this._running > 0);
+            // A success clears the failure of an operation that ended before it.
+            this._setError(null);
+            if (detail && gen === this._acqGen)
                 this._setRead(detail);
         }
         catch (err) {
             if (gen !== this._acqGen)
                 return;
-            this._setLoading(false);
-            this._setError(this._normalizeError(err));
+            this._running--;
+            const seq = this._errorSeq;
+            this._setLoading(this._running > 0);
+            // A listener of that event may have disposed, or issued the next command, which
+            // cleared the error: this failure is no longer the element's.
+            if (gen === this._acqGen && seq === this._errorSeq)
+                this._setError(this._normalizeError(err));
         }
     }
     // --- Internal: monitor handlers ---
@@ -556,8 +591,9 @@ class ClipboardCore extends EventTarget {
             if (gen !== this._permGen)
                 return;
             assignStatus(status);
-            setState(status.state);
+            // Subscribed before the event: a listener that disposes there takes this off too.
             status.addEventListener("change", onChange);
+            setState(status.state);
         }, () => {
             if (gen !== this._permGen)
                 return;

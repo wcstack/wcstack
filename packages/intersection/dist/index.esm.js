@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/intersection","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/intersection","version":"5.0.0-rc.4"};
 
 /**
  * Headless visibility primitive. A thin, framework-agnostic wrapper around the
@@ -161,6 +161,9 @@ class IntersectionCore extends EventTarget {
         if (this._visible === visible)
             return;
         this._visible = visible;
+        this._tellVisible(visible);
+    }
+    _tellVisible(visible) {
         this._target.dispatchEvent(new CustomEvent("wcs-intersect:visible-changed", {
             detail: visible,
             bubbles: true,
@@ -300,11 +303,18 @@ class IntersectionCore extends EventTarget {
             return;
         for (const entry of entries) {
             const normalized = this._normalizeEntry(entry);
-            this._setEntry(normalized);
             // Latch on the first (and any) intersecting observation; never auto-clears.
-            if (normalized.isIntersecting) {
-                this._setVisible(true);
-            }
+            // Written before the change event, and told after it unless a listener reset it
+            // there (async-io-node-guidelines.md §3.3).
+            const latched = normalized.isIntersecting && !this._visible;
+            if (latched)
+                this._visible = true;
+            this._setEntry(normalized);
+            if (latched && this._visible)
+                this._tellVisible(true);
+            // A listener of those events stopped observing, or observes another element.
+            if (gen !== this._gen)
+                return;
         }
     }
     _normalizeEntry(entry) {

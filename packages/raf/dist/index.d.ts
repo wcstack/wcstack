@@ -235,6 +235,7 @@ declare class RafCore extends EventTarget {
     private _visibilityDoc;
     private _reducedMotion;
     private _mql;
+    private _gateClosed;
     private _injectedMatchMedia;
     constructor(target?: EventTarget, scheduler?: RafScheduler, matchMedia?: RafMatchMedia);
     get tick(): number;
@@ -249,6 +250,7 @@ declare class RafCore extends EventTarget {
     dispose(): void;
     private _dispatchTick;
     private _setRunning;
+    private _tellRunning;
     private _setSuspended;
     private _updateSuspended;
     private _reducedGate;

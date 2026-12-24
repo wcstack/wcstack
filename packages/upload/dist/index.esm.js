@@ -71,7 +71,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/upload","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/upload","version":"5.0.0-rc.4"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -479,6 +479,11 @@ class UploadCore extends EventTarget {
     _status = 0;
     _errorInfo = null;
     _xhr = null;
+    // The upload being started, until its XHR exists. Its events are synchronous, and a
+    // listener may start the next upload, abort or dispose: each takes this away, and the
+    // start stops instead of sending files nobody waits for. `ticket` is null until the
+    // lane has issued it (while the previous XHR is being aborted).
+    _starting = null;
     _promise = Promise.resolve(null);
     // Concurrency lane (io-core). `latest`: a new upload supersedes the in-flight one
     // (switchMap). `withSignal: false`: upload uses XMLHttpRequest.abort() rather than
@@ -580,15 +585,21 @@ class UploadCore extends EventTarget {
             bubbles: true,
         }));
     }
-    _setError(error) {
+    // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+    // first, and `error` only while it is still the element's: a listener of the first
+    // event may have started the next operation, which cleared both by then
+    // (async-io-node-guidelines.md §3.3).
+    _setError(error, info) {
         // Same-value guard (async-io-node-guidelines.md §3.3). `error` is state-ish,
         // so suppressing redundant null→null dispatches (every upload start clears a
         // usually-already-null error) avoids a spurious wcs-upload:error per
         // successful upload. Reference identity is sufficient: each failure builds a
         // fresh object, and the clear path always passes null.
-        if (this._error === error)
-            return;
+        const changed = this._error !== error;
         this._error = error;
+        this._commitErrorInfo(info);
+        if (!changed || this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-upload:error", {
             detail: error,
             bubbles: true,
@@ -600,7 +611,7 @@ class UploadCore extends EventTarget {
     // rest of the @wcstack IO nodes. A later successful upload() clears it via
     // _setError(null). Dispatches wcs-upload:error like any other error transition.
     setError(error) {
-        this._setError(error);
+        this._setError(error, this._errorInfo);
     }
     _setResponse(value, status) {
         this._value = value;
@@ -610,13 +621,13 @@ class UploadCore extends EventTarget {
             bubbles: true,
         }));
     }
-    // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-    // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-    // sync with `error`. Each failure builds a fresh object (reference guard passes);
-    // the clear path passes null (suppresses a redundant null→null per upload start).
-    _setErrorInfo(code, phase, recoverable, message, capabilityId) {
-        this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+    // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+    _fail(error, code, phase, recoverable, message, capabilityId) {
+        this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
     }
+    // Called only from `_setError`, which writes the two together. Each failure builds a
+    // fresh object (the reference guard passes); the clear path passes null (suppresses a
+    // redundant null→null at every start).
     _commitErrorInfo(info) {
         if (this._errorInfo === info)
             return;
@@ -633,23 +644,33 @@ class UploadCore extends EventTarget {
         // begin()), unifying the loading-release path with success/error/network. When a
         // superseding upload or dispose() has already advanced the epoch/owner gen, the
         // handler's claim fails and it writes nothing (stale-drop).
-        if (this._xhr) {
-            this._xhr.abort();
-            this._xhr = null;
+        const starting = this._starting;
+        this._starting = null;
+        this._abortXhr();
+        // Not sent yet: there is no XHR whose `abort` event would end it. Settled before the
+        // event, so the start that is still on the stack writes nothing more.
+        if (starting?.ticket && this._lane.claimTerminal(starting.ticket, "aborted")) {
+            this._lane.finalize(starting.ticket);
+            this._setLoading(false);
         }
+    }
+    // Taken off the element before it is aborted: the `abort` event fires inside the call,
+    // and a listener may put the next upload's XHR in its place.
+    _abortXhr() {
+        const xhr = this._xhr;
+        this._xhr = null;
+        xhr?.abort();
     }
     async upload(url, files, options = {}) {
         // never-throw: 引数バリデーション失敗は例外ではなく error プロパティに流し、
         // サニタイズ値(null)を返す。command-token 経路からの呼び出しが unhandled
         // rejection にならず、「upload() は全終了ケースで resolve」契約とも整合する。
         if (!url) {
-            this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "url is required.");
-            this._setError({ message: "url is required." });
+            this._fail({ message: "url is required." }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "url is required.");
             return null;
         }
         if (!files || files.length === 0) {
-            this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "files are required.");
-            this._setError({ message: "files are required." });
+            this._fail({ message: "files are required." }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "files are required.");
             return null;
         }
         const p = this._doUpload(url, files, options);
@@ -663,22 +684,28 @@ class UploadCore extends EventTarget {
         if (!requiredCapabilitiesAvailable(assessment, UploadCore.REQUIRED_CAPABILITIES)) {
             const missing = UploadCore.REQUIRED_CAPABILITIES.find((id) => assessment.availability.get(id) !== "available");
             const message = `Required capability "${missing}" is unavailable.`;
-            this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
-            this._setError({ message });
+            this._fail({ message }, WCS_UPLOAD_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
             return Promise.resolve(null);
         }
         // Abort the previous XHR BEFORE advancing the epoch, so its `abort` handler
         // claims `aborted` while still latest (preserving the loading true→false→true
         // supersede sequence). Then begin() advances the epoch for THIS upload.
-        this.abort();
+        const starting = { ticket: null };
+        this._starting = starting;
+        this._abortXhr();
+        if (this._starting !== starting)
+            return Promise.resolve(null);
         const started = this._lane.begin(); // `latest` begin never returns null
         const { ticket } = started;
+        starting.ticket = ticket;
         this._commitStep(ticket, () => this._setLoading(true));
-        this._commitStep(ticket, () => {
-            this._setProgress(0);
-            this._commitErrorInfo(null);
-            this._setError(null);
-        });
+        this._commitStep(ticket, () => this._setProgress(0));
+        this._commitStep(ticket, () => this._setError(null, null));
+        if (this._starting !== starting) {
+            this._lane.finalize(ticket);
+            return Promise.resolve(null);
+        }
+        this._starting = null;
         const { method = "POST", headers = {}, fieldName = "file", } = options;
         const formData = new FormData();
         for (let i = 0; i < files.length; i++) {
@@ -726,8 +753,7 @@ class UploadCore extends EventTarget {
                     const error = { status: xhr.status, statusText: xhr.statusText, body: xhr.responseText };
                     this._commitStep(ticket, () => {
                         this._status = xhr.status; // HTTP error keeps status (no wcs-upload:response — value not reset)
-                        this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.HttpError, "execute", true, `HTTP ${xhr.status} ${xhr.statusText}`);
-                        this._setError(error);
+                        this._fail(error, WCS_UPLOAD_ERROR_CODE.HttpError, "execute", true, `HTTP ${xhr.status} ${xhr.statusText}`);
                     });
                     this._commitStep(ticket, () => this._setLoading(false));
                     this._lane.finalize(ticket);
@@ -743,15 +769,15 @@ class UploadCore extends EventTarget {
                 }
                 const message = "Network error";
                 this._commitStep(ticket, () => {
-                    this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.Network, "execute", true, message);
-                    this._setError({ message });
+                    this._fail({ message }, WCS_UPLOAD_ERROR_CODE.Network, "execute", true, message);
                 });
                 this._commitStep(ticket, () => this._setLoading(false));
                 this._lane.finalize(ticket);
                 resolve(null);
             });
             xhr.addEventListener("abort", () => {
-                this._xhr = null;
+                if (this._xhr === xhr)
+                    this._xhr = null;
                 // abort is a routine cancellation, not a failure: claim the `aborted`
                 // terminal and clear loading only (no error/errorInfo). A superseded /
                 // disposed ticket fails the claim and drops.
@@ -761,11 +787,24 @@ class UploadCore extends EventTarget {
                 this._lane.finalize(ticket);
                 resolve(null);
             });
-            xhr.open(method, url);
-            for (const [name, value] of Object.entries(headers)) {
-                xhr.setRequestHeader(name, value);
+            // never-throw (§3.6): a method, URL or header the browser refuses is thrown by the
+            // call itself, before anything is sent, and no event of the XHR follows.
+            try {
+                xhr.open(method, url);
+                for (const [name, value] of Object.entries(headers)) {
+                    xhr.setRequestHeader(name, value);
+                }
+                xhr.send(formData);
             }
-            xhr.send(formData);
+            catch (e) {
+                this._xhr = null;
+                this._lane.claimTerminal(ticket, "error");
+                const message = String(e?.message ?? e);
+                this._commitStep(ticket, () => this._fail({ message }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, message));
+                this._commitStep(ticket, () => this._setLoading(false));
+                this._lane.finalize(ticket);
+                resolve(null);
+            }
         });
     }
 }

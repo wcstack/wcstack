@@ -261,7 +261,7 @@ declare class CredentialCore extends EventTarget {
     private _setValue;
     private _setError;
     private _setCancelled;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     private _normalizeError;
     private _isCancellation;

@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/credential","version":"5.0.0-rc.3"};
+var pkg = {"name":"@wcstack/credential","version":"5.0.0-rc.4"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -637,10 +637,16 @@ class CredentialCore extends EventTarget {
             bubbles: true,
         }));
     }
-    _setError(error) {
-        if (this._error === error)
-            return;
+    // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+    // first, and `error` only while it is still the element's: a listener of the first
+    // event may have started the next operation, which cleared both by then
+    // (async-io-node-guidelines.md §3.3).
+    _setError(error, info) {
+        const changed = this._error !== error;
         this._error = error;
+        this._commitErrorInfo(info);
+        if (!changed || this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-credential:error", {
             detail: error,
             bubbles: true,
@@ -655,13 +661,13 @@ class CredentialCore extends EventTarget {
             bubbles: true,
         }));
     }
-    // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-    // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-    // sync with `error`. Each failure builds a fresh object (reference guard passes);
-    // the clear path passes null (suppresses a redundant null→null per call start).
-    _setErrorInfo(code, phase, recoverable, message, capabilityId) {
-        this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+    // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+    _fail(error, code, phase, recoverable, message, capabilityId) {
+        this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
     }
+    // Called only from `_setError`, which writes the two together. Each failure builds a
+    // fresh object (the reference guard passes); the clear path passes null (suppresses a
+    // redundant null→null at every start).
     _commitErrorInfo(info) {
         if (this._errorInfo === info)
             return;
@@ -697,12 +703,14 @@ class CredentialCore extends EventTarget {
         this._commitStep(ticket, () => this._setLoading(true));
         // Reset the previous outcome before starting so a stale cancelled/error/
         // errorInfo does not linger into this call's result.
-        this._commitStep(ticket, () => {
-            this._commitErrorInfo(null);
-            this._setError(null);
-            this._setCancelled(false);
-        });
+        this._commitStep(ticket, () => this._setError(null, null));
+        this._commitStep(ticket, () => this._setCancelled(false));
         try {
+            // A listener of those events started the next get()/store() or disposed of the
+            // element: ask the browser nothing. It cannot be asked to forget it (no signal),
+            // and its answer could be the next one's refusal.
+            if (!this._lane.canCommit(ticket))
+                return null;
             const value = await op();
             // Terminal CAS: a stale (superseded / dispose-invalidated) completion loses
             // the claim and is dropped without writing state.
@@ -714,7 +722,6 @@ class CredentialCore extends EventTarget {
             // stopped by the commit guard rather than clobbering the newer op.
             this._commitStep(ticket, () => this._setValue(value));
             this._commitStep(ticket, () => this._setLoading(false));
-            this._lane.finalize(ticket);
             return value;
         }
         catch (e) {
@@ -728,13 +735,15 @@ class CredentialCore extends EventTarget {
                 }
                 else {
                     const norm = this._normalizeError(e);
-                    this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
-                    this._setError(norm);
+                    this._fail(norm, WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
                 }
             });
             this._commitStep(ticket, () => this._setLoading(false));
-            this._lane.finalize(ticket);
             return null;
+        }
+        finally {
+            // Also when superseded: the lane keeps nothing of an operation that is over.
+            this._lane.finalize(ticket);
         }
     }
     // never-throw + unsupported: probe at call time what this call needs, and when
@@ -748,14 +757,12 @@ class CredentialCore extends EventTarget {
         const availability = this.platformAssessment.availability;
         if (availability.get(CredentialCore.CONTAINER_CAPABILITY) !== "available") {
             const message = "Credential Management API is not supported in this browser.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.CONTAINER_CAPABILITY);
-            this._setError({ message });
+            this._fail({ message }, WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.CONTAINER_CAPABILITY);
             return false;
         }
         if (needsPasswordCredential && availability.get(CredentialCore.PASSWORD_CAPABILITY) !== "available") {
             const message = "Password credentials are not supported in this browser.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.PASSWORD_CAPABILITY);
-            this._setError({ name: "NotSupportedError", message });
+            this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.PASSWORD_CAPABILITY);
             return false;
         }
         return true;
@@ -773,8 +780,7 @@ class CredentialCore extends EventTarget {
         const request = options !== null && typeof options === "object" ? options : {};
         if ("publicKey" in request) {
             const message = "WebAuthn (publicKey) is out of scope for @wcstack/credential v1. Use a dedicated WebAuthn node instead.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
-            this._setError({ name: "NotSupportedError", message });
+            this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
             return null;
         }
         if (!this._capabilitiesPresent(Boolean(request.password) || request.federated != null)) {
@@ -795,8 +801,7 @@ class CredentialCore extends EventTarget {
     async store(credential) {
         if (credential?.type === "public-key") {
             const message = "WebAuthn (publicKey) credentials are out of scope for @wcstack/credential v1. Use a dedicated WebAuthn node instead.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
-            this._setError({ name: "NotSupportedError", message });
+            this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
             return null;
         }
         if (!this._capabilitiesPresent(true)) {
@@ -855,15 +860,13 @@ class CredentialCore extends EventTarget {
             await credentials.preventSilentAccess();
             if (generation !== this._lane.ownerGeneration)
                 return;
-            this._commitErrorInfo(null);
-            this._setError(null);
+            this._setError(null, null);
         }
         catch (e) {
             if (generation !== this._lane.ownerGeneration)
                 return;
             const norm = this._normalizeError(e);
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
-            this._setError(norm);
+            this._fail(norm, WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
         }
     }
 }

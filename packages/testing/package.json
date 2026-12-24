@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/testing",
-  "version": "5.0.0-rc.3",
+  "version": "5.0.0-rc.4",
   "description": "Headless test helpers for wcstack pages: mount HTML under happy-dom, await bindings, read/write state, settle updates - the README recipe as one import.",
   "type": "module",
   "main": "./dist/index.esm.js",
@@ -47,8 +47,8 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@wcstack/server": "5.0.0-rc.3",
-    "@wcstack/state": "5.0.0-rc.3",
+    "@wcstack/server": "5.0.0-rc.4",
+    "@wcstack/state": "5.0.0-rc.4",
     "happy-dom": ">=20"
   },
   "peerDependenciesMeta": {
