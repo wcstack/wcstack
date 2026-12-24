@@ -157,6 +157,8 @@ declare class TimerCore extends EventTarget {
     private _repeat;
     private _accumulatedElapsed;
     private _segmentStart;
+    private _periodStart;
+    private _remaining;
     constructor(target?: EventTarget);
     get tick(): number;
     get elapsed(): number;
@@ -166,12 +168,15 @@ declare class TimerCore extends EventTarget {
     dispose(): void;
     private _dispatchTick;
     private _setRunning;
+    private _tellRunning;
     start(options?: TimerStartOptions): void;
     changeInterval(interval: number): void;
     stop(): void;
     reset(): void;
     pause(): void;
     resume(): void;
+    private _isRun;
+    private _armInterval;
     private _onResumeBoundary;
     private _fire;
     private _clearTimer;

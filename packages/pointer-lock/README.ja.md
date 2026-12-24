@@ -144,7 +144,7 @@ promise を返した呼び出しの要求には、その promise だけが答え
 | コマンド              | Async | 説明 |
 | --------------------- | ----- | ------------ |
 | `requestPointerLock`  | あり  | `target`を解決し、それに対して`requestPointerLock()`を呼びます。never-throw: 失敗（targetが未解決、gesture不在の`NotAllowedError`、非対応API等）は例外でなく `error` に格納されます。 |
-| `exitPointerLock`     | **無し** | `document.exitPointerLock()` を呼びます。**同期API** — `@wcstack/fullscreen`の`exitFullscreen()`（Promiseベース）と異なり、`exitPointerLock()`は`void`を返します。何もロックされていない、またはAPI非対応時はsilent no-opです。ブラウザがまだ要求に答えていない間に呼ぶと、要求が通り次第ロックを解除します。4.37（未リリース）から。それまでは、そのような呼び出しは忘れられていました。 |
+| `exitPointerLock`     | **無し** | `document.exitPointerLock()` を呼びます。**同期API** — `@wcstack/fullscreen`の`exitFullscreen()`（Promiseベース）と異なり、`exitPointerLock()`は`void`を返します。何もロックされていない、またはAPI非対応時はsilent no-opです。ブラウザがまだ要求に答えていない間に呼ぶと、要求が通り次第ロックを解除します。4.37 から。それまでは、そのような呼び出しは忘れられていました。 |
 
 ## 属性 / 入力
 

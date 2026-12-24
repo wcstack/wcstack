@@ -117,7 +117,7 @@ npm install @wcstack/fullscreen
 | コマンド               | 非同期 | 説明 |
 | ----------------------- | ------ | ---- |
 | `requestFullscreen()`   | あり  | `target` を解決し、その要素に対して `requestFullscreen()` を呼ぶ。 |
-| `exitFullscreen()`      | あり  | `document.exitFullscreen()` を呼ぶ。何もfullscreenでなければ何もせず終了する（silent no-op）。ブラウザがまだ要求に答えていない間に呼ぶと、要求が通り次第解除します。4.37（未リリース）から。それまでは、そのような呼び出しは忘れられていました。 |
+| `exitFullscreen()`      | あり  | `document.exitFullscreen()` を呼ぶ。何もfullscreenでなければ何もせず終了する（silent no-op）。ブラウザがまだ要求に答えていない間に呼ぶと、要求が通り次第解除します。4.37 から。それまでは、そのような呼び出しは忘れられていました。 |
 
 ## 属性 / 入力
 

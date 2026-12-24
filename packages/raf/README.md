@@ -113,7 +113,7 @@ Deliberately absent vs `<wcs-timer>`: `interval` (rAF has no period) and `immedi
 
 | Command   | Description |
 | --------- | ----------------------------------------------------------------------- |
-| `start`   | Begin the frame loop (no-op if already running). Called in the handler of the last `tick` of a `repeat` / `once` run, it begins the next run. Since 4.37 (not released yet); before, that call was dropped. |
+| `start`   | Begin the frame loop (no-op if already running). Called in the handler of the last `tick` of a `repeat` / `once` run, it begins the next run. Since 4.37; before, that call was dropped. |
 | `stop`    | Stop; `tick` / `elapsed` are retained. |
 | `reset`   | Stop and reset `tick` / `elapsed` / `dt` to `0`. |
 | `pause`   | Suspend the loop, preserving values and the bounded-run remainder. |

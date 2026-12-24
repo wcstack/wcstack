@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/pointer-lock","version":"4.36.0"};
+var pkg = {"name":"@wcstack/pointer-lock","version":"4.37.0"};
 
 /**
  * pointerLockCapabilities.ts
@@ -189,9 +189,9 @@ class PointerLockCore extends EventTarget {
     // so a later observe() resumes cleanly.
     _subscribed = false;
     // Core-level generation guard (§3.4 of the guidelines / §6 of
-    // fullscreen-tag-design.md): only requestPointerLock() is asynchronous and
-    // needs it. exitPointerLock() is synchronous and has no stale-resolution
-    // race to guard against.
+    // fullscreen-tag-design.md): requestPointerLock() is asynchronous and needs it.
+    // exitPointerLock() is synchronous; one that releases a lock bumps it, since it
+    // supersedes a request still waiting for its answer.
     _gen = 0;
     // The request this instance made that an event may still answer, or null.
     // Chromium and WebKit answer with the call's promise; Firefox (and the prefixed
@@ -199,6 +199,10 @@ class PointerLockCore extends EventTarget {
     // the document. A pointerlockerror is this instance's only while this is set
     // and waiting — the event does not say whose request failed.
     _request = null;
+    // The generation in which exitPointerLock() found nothing locked to release. While
+    // it is the current one, exitPointerLock() is the last command: a lock the browser
+    // grants later is released at once (_leaveIfAsked()).
+    _leaveGen = -1;
     // `supported` as last dispatched (never the value itself — the getter probes at
     // call time). Starts at false, so observe() announces a page that has the API.
     _supportedPublished = false;
@@ -244,13 +248,14 @@ class PointerLockCore extends EventTarget {
     // updates the tracked resolved target without re-subscribing to `document`.
     // Also publishes `supported` when it differs from the last value dispatched.
     observe(target) {
-        this._publishSupported();
         this._resolvedTarget = target;
+        // Subscribed before the event: a listener that disposes there takes these off too.
         if (!this._subscribed) {
             this._subscribed = true;
             document.addEventListener(this._pointerLockChangeEventName(), this._onChange);
             document.addEventListener(this._pointerLockErrorEventName(), this._onLockError);
         }
+        this._publishSupported();
         this._applyActive();
         return this._ready;
     }
@@ -310,10 +315,11 @@ class PointerLockCore extends EventTarget {
                 // so the event is not this request's answer.
                 this._request = null;
                 await result;
-                if (gen !== this._gen)
-                    return; // stale
-                this._setError(null);
-                this._applyActive();
+                if (gen === this._gen) { // otherwise stale
+                    this._setError(null);
+                    this._applyActive();
+                }
+                this._leaveIfAsked();
                 return;
             }
             // Firefox (and the prefixed API) return nothing: the answer is a
@@ -328,7 +334,7 @@ class PointerLockCore extends EventTarget {
             // attempt's. From here the events answer.
             this._setError(null);
             this._applyActive();
-            request.waiting = true;
+            request.waiting = true; // harmless on a request a listener of those events replaced
         }
         catch (e) {
             if (gen !== this._gen)
@@ -346,14 +352,22 @@ class PointerLockCore extends EventTarget {
      * though the platform API is synchronous and documented as not throwing in
      * this case, a synchronous throw from a non-conformant/fake implementation
      * must never escape (never-throw).
+     *
+     * While the browser has not answered a request yet, there is nothing to release
+     * either: the request goes on (a refusal still reaches `error`), and the lock is
+     * released as soon as it is granted.
      */
     exitPointerLock() {
         try {
-            if (this._pointerLockElement() === null)
-                return; // already unlocked: silent no-op
+            if (this._pointerLockElement() === null) { // already unlocked: silent no-op
+                this._leaveGen = this._gen; // but a lock a pending request would take is released
+                return;
+            }
             const fn = this._exitPointerLockFn();
             if (!fn)
                 return; // unsupported: silent no-op (semantically already "not locked")
+            this._gen++; // an exit that runs supersedes a request still waiting for its answer
+            this._request = null;
             fn();
             this._setError(null);
             this._applyActive();
@@ -361,6 +375,12 @@ class PointerLockCore extends EventTarget {
         catch (e) {
             this._setError(e);
         }
+    }
+    // A request was granted. If exitPointerLock() was called while the browser had not
+    // answered it, and nothing since, release the lock now.
+    _leaveIfAsked() {
+        if (this._leaveGen === this._gen)
+            this.exitPointerLock();
     }
     // --- API resolution (call-time, never cached — §3.7) ---
     // Resolved from `Element.prototype` rather than `el.requestPointerLock`
@@ -416,10 +436,14 @@ class PointerLockCore extends EventTarget {
         return "onpointerlockerror" in document ? "pointerlockerror" : "webkitpointerlockerror";
     }
     _onChange = () => {
-        this._applyActive();
-        // The target is locked: a request that was waiting for its answer has it.
-        if (this._active)
+        // The target is locked: a request that was waiting for its answer has it. Taken
+        // off before the event: a listener may make the next request there.
+        const granted = this._request !== null && this._isActive();
+        if (granted)
             this._request = null;
+        this._applyActive();
+        if (granted)
+            this._leaveIfAsked();
     };
     // A refusal that arrives as an event. Firefox reports a refused
     // requestPointerLock() (no user gesture, say) only here — the call returns no
@@ -458,8 +482,10 @@ class PointerLockCore extends EventTarget {
     // instance's own resolved target, not merely "is *something* locked" — so
     // multiple concurrent instances each report the correct `active` value.
     _applyActive() {
-        const next = this._resolvedTarget !== null && this._pointerLockElement() === this._resolvedTarget;
-        this._setActive(next);
+        this._setActive(this._isActive());
+    }
+    _isActive() {
+        return this._resolvedTarget !== null && this._pointerLockElement() === this._resolvedTarget;
     }
     // Same-value guard (MUST, §3.3 of the guidelines). detail itself is the
     // bare boolean value (no getter needed) per docs/pointer-lock-tag-design.md
@@ -487,6 +513,10 @@ class PointerLockCore extends EventTarget {
         // Keep the additive errorInfo taxonomy in sync; fire it before the `error`
         // event so an observer of both sees the classification first (io-node family).
         this._commitErrorInfo(error === null ? null : derivePointerLockErrorInfo(error, kind));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-pointer-lock:error", {
             detail: error,
             bubbles: true,

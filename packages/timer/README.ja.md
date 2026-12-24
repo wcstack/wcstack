@@ -118,7 +118,7 @@ npm install @wcstack/timer
 
 | コマンド  | 説明                                                             |
 | --------- | ---------------------------------------------------------------- |
-| `start`   | tick を開始（既に動作中なら no-op）。`repeat` / `once` の最後の `tick` のハンドラで呼ぶと、次の run を始めます。4.37（未リリース）から。それまで、その呼び出しは捨てられました。 |
+| `start`   | tick を開始（既に動作中なら no-op）。`repeat` / `once` の最後の `tick` のハンドラで呼ぶと、次の run を始めます。4.37 から。それまで、その呼び出しは捨てられました。 |
 | `stop`    | tick を停止。`tick` / `elapsed` は保持されます。                 |
 | `reset`   | 停止し `tick` / `elapsed` を `0` に戻します。この変化は発行されます: `wcs-timer:tick` が `{ count: 0, elapsed: 0 }` で出るので、`eventToken.tick` のハンドラーは reset でも走ります —— 本物の tick でだけ動かしたいときは `event.detail.count > 0` を確かめてください。 |
 | `pause`   | 周期の途中経過と経過時間を保持したまま一時停止します。           |

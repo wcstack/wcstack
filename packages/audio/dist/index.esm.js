@@ -129,7 +129,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/audio","version":"4.36.0"};
+var pkg = {"name":"@wcstack/audio","version":"4.37.0"};
 
 /**
  * audioCapabilities.ts
@@ -671,6 +671,11 @@ class AudioGraphCore extends EventTarget {
     // Bumped by every resume()/suspend() and by dispose(): an in-flight transition
     // that settles after a newer one (or after teardown) must not publish.
     _gen = 0;
+    // Bumped by every setPatch() and dispose(): a call that sees another number after an
+    // event was replaced by a listener's.
+    _patchCall = 0;
+    // Warnings a build has found, told once it is complete (see _tellWarnings).
+    _untold = [];
     _ready = Promise.resolve();
     constructor(options, target) {
         super();
@@ -751,8 +756,11 @@ class AudioGraphCore extends EventTarget {
         // Force the next setPatch() to rebuild rather than compare against a key
         // whose graph no longer exists.
         this._structureKey = null;
+        this._patchCall++;
         this._publishVoices();
-        if (this._state !== UNSUPPORTED)
+        // A listener of that event may have installed a patch again: the context is held,
+        // and its state is told.
+        if (this._ctx === null && this._state !== UNSUPPORTED)
             this._setState("suspended");
     }
     // --- Patch ---
@@ -764,7 +772,11 @@ class AudioGraphCore extends EventTarget {
      * is why the structure key deliberately excludes numbers.
      */
     setPatch(patch) {
+        const call = ++this._patchCall;
         if (!this._ensureContext())
+            return false;
+        // A listener of the context's state disposed, or installed a later patch.
+        if (call !== this._patchCall)
             return false;
         this._patch = patch;
         const key = structureKey(patch);
@@ -834,10 +846,16 @@ class AudioGraphCore extends EventTarget {
             return Promise.resolve();
         const gen = ++this._gen;
         this._ready = ctx.resume().then(() => {
+            // A listener of each event may have issued the next command, or disposed
+            // (async-io-node-guidelines.md §3.3).
             if (gen !== this._gen)
                 return;
             this._setError(null);
+            if (gen !== this._gen)
+                return;
             this._syncState();
+            if (gen !== this._gen)
+                return;
             // Chromium can drop an edge into a sink-only AnalyserNode that was wired
             // while the context was suspended. Re-kick the taps once it is running.
             this.rekickTaps();
@@ -893,7 +911,10 @@ class AudioGraphCore extends EventTarget {
             for (const gate of this._live.gates)
                 gate.on(t, velocity);
         }
+        this._tellWarnings();
         this._publishVoices();
+        if (this._ctx !== ctx)
+            return; // a listener of those events disposed
         this._target.dispatchEvent(new CustomEvent("wcs-audio:noteon", { detail: { note, velocity }, bubbles: true }));
     }
     noteOff(note) {
@@ -922,6 +943,8 @@ class AudioGraphCore extends EventTarget {
         }
         this.sweep(t);
         this._publishVoices();
+        if (this._ctx !== ctx)
+            return; // a listener of that event disposed
         this._target.dispatchEvent(new CustomEvent("wcs-audio:noteoff", { detail: { note }, bubbles: true }));
     }
     allNotesOff() {
@@ -931,7 +954,8 @@ class AudioGraphCore extends EventTarget {
         const t = ctx.currentTime;
         for (const allocator of this._allocators)
             allocator.disposeAll();
-        for (const gate of this._live.gates)
+        // No live graph yet: called from an event of the first setPatch().
+        for (const gate of this._live?.gates ?? [])
             gate.off(t);
         this._held = [];
         this._publishVoices();
@@ -981,8 +1005,9 @@ class AudioGraphCore extends EventTarget {
         // headphones (limiter.ts).
         this._limiter = buildLimiter(ctx);
         this._wireMaster();
-        this._syncState();
+        // Subscribed before the event: a listener that disposes there takes this off too.
         ctx.addEventListener?.("statechange", this._onContextState);
+        this._syncState();
         return true;
     }
     _wireMaster() {
@@ -1059,7 +1084,14 @@ class AudioGraphCore extends EventTarget {
     _warn(message, node) {
         // Fresh array assigned before notifying (producer snapshot contract).
         this._warnings = [...this._warnings, { message, key: node.key }];
-        this._target.dispatchEvent(new CustomEvent("wcs-audio:warnings", { detail: this._warnings, bubbles: true }));
+        this._untold.push(this._warnings);
+    }
+    // Called when the graph is built: a listener may play it, replace it or dispose. One
+    // that builds again tells what is left here first, so the last told is the last found.
+    _tellWarnings() {
+        for (let told = this._untold.shift(); told; told = this._untold.shift()) {
+            this._target.dispatchEvent(new CustomEvent("wcs-audio:warnings", { detail: told, bubbles: true }));
+        }
     }
     _rebuild() {
         this._teardown();
@@ -1071,6 +1103,7 @@ class AudioGraphCore extends EventTarget {
             master.connect(tap);
             this._masterTaps.push(tap);
         }
+        this._tellWarnings();
         this._publishVoices();
     }
     _teardown() {
@@ -1286,17 +1319,21 @@ class AudioGraphCore extends EventTarget {
         this._voices = voices;
         this._target.dispatchEvent(new CustomEvent("wcs-audio:voices", { detail: voices, bubbles: true }));
     }
+    // errorInfo transitions with error (no same-value guard on a failure: a fresh object
+    // is built per failure). Both are written before either is told.
     _setError(error, name) {
-        if (this._error !== error) {
-            this._error = error;
-            this._target.dispatchEvent(new CustomEvent("wcs-audio:error", { detail: error, bubbles: true }));
-        }
-        this._commitErrorInfo(error === null ? null : deriveAudioErrorInfo(name, error));
-    }
-    _commitErrorInfo(info) {
+        const changed = this._error !== error;
+        const info = error === null ? null : deriveAudioErrorInfo(name, error);
         if (this._errorInfo === null && info === null)
             return;
+        this._error = error;
         this._errorInfo = info;
+        if (changed)
+            this._target.dispatchEvent(new CustomEvent("wcs-audio:error", { detail: error, bubbles: true }));
+        // A listener of that event may have issued the next command: errorInfo is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._errorInfo !== info)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-audio:error-info-changed", { detail: info, bubbles: true }));
     }
 }

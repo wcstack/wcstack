@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/accelerometer","version":"4.36.0"};
+var pkg = {"name":"@wcstack/accelerometer","version":"4.37.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -307,6 +307,10 @@ class AccelerometerCore extends EventTarget {
         // error name (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveAccelerometerErrorInfo(error.error, error.message, askRefused));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-accelerometer:error", {
             detail: error,
             bubbles: true,

@@ -144,7 +144,7 @@ The value is read from the browser each time it is asked for (never cached), so 
 | Command              | Async | Description |
 | --------------------- | ----- | ------------ |
 | `requestPointerLock`  | yes   | Resolve `target` and call `requestPointerLock()` on it. Never-throw: failures (an unresolvable `target`, `NotAllowedError` for a missing gesture, or an unsupported API) are captured into `error`, not thrown. |
-| `exitPointerLock`     | **no**| Calls `document.exitPointerLock()`. **Synchronous** — unlike `@wcstack/fullscreen`'s `exitFullscreen()` (which is Promise-based), `exitPointerLock()` returns `void`. Silent no-op if nothing is currently locked or the API is unsupported. Called while the browser has not answered a request yet, it leaves the lock as soon as the request is granted. Since 4.37 (not released yet); before, such a call was forgotten. |
+| `exitPointerLock`     | **no**| Calls `document.exitPointerLock()`. **Synchronous** — unlike `@wcstack/fullscreen`'s `exitFullscreen()` (which is Promise-based), `exitPointerLock()` returns `void`. Silent no-op if nothing is currently locked or the API is unsupported. Called while the browser has not answered a request yet, it leaves the lock as soon as the request is granted. Since 4.37; before, such a call was forgotten. |
 
 ## Attributes / Inputs
 

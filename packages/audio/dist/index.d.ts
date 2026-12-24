@@ -224,6 +224,8 @@ declare class AudioGraphCore extends EventTarget {
     private _error;
     private _errorInfo;
     private _gen;
+    private _patchCall;
+    private _untold;
     private _ready;
     constructor(options?: {
         createContext?: () => BaseAudioContext | null;
@@ -322,6 +324,7 @@ declare class AudioGraphCore extends EventTarget {
     private _seedDesired;
     private _applyValues;
     private _warn;
+    private _tellWarnings;
     private _rebuild;
     private _teardown;
     private _createInstance;
@@ -338,7 +341,6 @@ declare class AudioGraphCore extends EventTarget {
     private _setState;
     private _publishVoices;
     private _setError;
-    private _commitErrorInfo;
 }
 
 /**

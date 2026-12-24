@@ -74,7 +74,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/speech","version":"4.36.0"};
+var pkg = {"name":"@wcstack/speech","version":"4.37.0"};
 
 /**
  * speechCapabilities.ts
@@ -460,6 +460,10 @@ class SpeakCore extends EventTarget {
         // error code (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveSpeakErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-speak:error", {
             detail: error,
             bubbles: true,
@@ -531,6 +535,9 @@ class SpeakCore extends EventTarget {
             this._started++;
             this._setSpeaking(true);
             this._setPending(this._queued > 0);
+            // The utterance before this one may have failed while paused: resumed since, it
+            // has no `resume` event of its own to tell it.
+            this._setPaused(false);
             this._setBoundary(null, null);
         };
         utterance.onboundary = (event) => {
@@ -564,18 +571,25 @@ class SpeakCore extends EventTarget {
         utterance.onend = () => {
             if (gen !== this._gen)
                 return;
-            this._finishUtterance(started);
+            this._tellFinished(this._releaseUtterance(started));
         };
         utterance.onerror = (event) => {
             if (gen !== this._gen)
                 return;
+            // Counted before the error is told: a speak() in that event comes after this
+            // utterance, and a cancel() there leaves nothing of it to tell.
+            const idle = this._releaseUtterance(started);
             this._setError(this._normalizeError(event));
-            this._finishUtterance(started);
+            if (gen === this._gen)
+                this._tellFinished(idle);
         };
-        this._setError(null);
+        // Handed to the browser before the events: a listener that cancels there cancels
+        // this one too, and one that speaks is queued after it (async-io-node-guidelines.md
+        // §3.3). The browser tells the utterance's own events later.
         this._queued++;
-        this._setPending(true);
         synth.speak(utterance);
+        this._setError(null);
+        this._setPending(this._queued > 0);
     }
     /**
      * Clear the queue and stop the current utterance immediately. Resets all
@@ -600,7 +614,8 @@ class SpeakCore extends EventTarget {
         this._queued = 0;
         this._started = 0;
         this._setSpeaking(false);
-        this._setPending(false);
+        // Counted again: a listener of the event before may have called speak().
+        this._setPending(this._queued > 0);
         this._setPaused(false);
         this._setBoundary(null, null);
     }
@@ -655,28 +670,36 @@ class SpeakCore extends EventTarget {
         // resets error / boundary for its own lifecycle.
         this._queued = 0;
         this._started = 0;
-        this._setSpeaking(false);
-        this._setPaused(false);
-        this._setPending(false);
+        // Before the events: a listener that observes again there subscribes anew.
         if (this._hasApi()) {
             window.speechSynthesis.removeEventListener("voiceschanged", this._onVoicesChanged);
         }
+        this._setSpeaking(false);
+        this._setPaused(false);
+        // Counted again: a listener of the events before may have called speak().
+        this._setPending(this._queued > 0);
     }
     // --- Internal ---
     // `started` is the per-utterance flag set by its onstart. An utterance that
     // ended/errored after starting releases a `_started` slot; one that never
     // started (terminal event before onstart) releases its `_queued` slot instead,
     // so `pending` correctly returns to false.
-    _finishUtterance(started) {
+    // Returns whether nothing is left to speak.
+    _releaseUtterance(started) {
         if (started) {
             this._started = Math.max(0, this._started - 1);
         }
         else {
             this._queued = Math.max(0, this._queued - 1);
         }
+        return this._started === 0 && this._queued === 0;
+    }
+    // `idle` as it was when the utterance ended: what a listener has queued since has not
+    // started, so the pause and the word are still those of what is over.
+    _tellFinished(idle) {
         this._setSpeaking(this._started > 0);
         this._setPending(this._queued > 0);
-        if (this._started === 0 && this._queued === 0) {
+        if (idle) {
             this._setPaused(false);
             this._setBoundary(null, null);
         }
@@ -690,8 +713,9 @@ class SpeakCore extends EventTarget {
         if (!this._hasApi())
             return;
         this._voicesSubscribed = true;
-        this._loadVoices();
+        // Subscribed before the event: a listener that disposes there takes this off too.
         window.speechSynthesis.addEventListener("voiceschanged", this._onVoicesChanged);
+        this._loadVoices();
     }
     _onVoicesChanged = () => {
         this._loadVoices();

@@ -162,6 +162,7 @@ declare class DebounceCore extends EventTarget {
     private _lastInvokeTime;
     private _timerId;
     private _timerGen;
+    private _calls;
     private _pendingKind;
     private _pendingValue;
     private _pendingArgs;
@@ -202,6 +203,8 @@ declare class DebounceCore extends EventTarget {
     private _timerExpired;
     private _leadingEdge;
     private _trailingEdge;
+    private _closeWindow;
+    private _dropPayload;
     private _invoke;
     private _setPending;
     private _dispatch;

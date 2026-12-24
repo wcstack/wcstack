@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/defined","version":"4.36.0"};
+var pkg = {"name":"@wcstack/defined","version":"4.37.0"};
 
 function toAdapter(registry) {
     if (typeof registry !== "object" || registry === null)
@@ -354,9 +354,8 @@ class DefinedCore extends EventTarget {
                 this._markInvalid(tag);
             }
         }
-        this._recompute();
-        this._publish();
-        this._finishIfDone();
+        // Armed before the event: a listener that disposes there, or changes what is
+        // watched, clears it too (async-io-node-guidelines.md §3.3).
         if (timeoutMs > 0) {
             // No generation guard here: dispose() (the only thing that invalidates this
             // watch) clears this timeout, so a stale-gen callback can never fire. The
@@ -372,6 +371,9 @@ class DefinedCore extends EventTarget {
                 this._finishIfDone();
             }, timeoutMs);
         }
+        this._recompute();
+        this._publish();
+        this._finishIfDone();
     }
     // `defined` is the aggregation of `count` against `total` per mode. For `all`,
     // `total > 0` guards the empty config (decision: empty → not defined).

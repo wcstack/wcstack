@@ -210,6 +210,8 @@ declare class ClipboardCore extends EventTarget {
     private _permissionSubscribed;
     private _permGen;
     private _acqGen;
+    private _running;
+    private _errorSeq;
     private _ready;
     constructor(target?: EventTarget);
     get ready(): Promise<void>;
@@ -238,6 +240,7 @@ declare class ClipboardCore extends EventTarget {
     private _setReadPermission;
     private _setWritePermission;
     private _setMonitoring;
+    private _tellMonitoring;
     private _setCopied;
     private _setCut;
     private _setPasted;
@@ -291,6 +294,8 @@ declare class ClipboardCore extends EventTarget {
      * Shared async-op lifecycle for read/write: capability check, loading toggle,
      * generation guard, never-reject error handling. When `op` returns a read
      * detail it is published; when it returns null (a write) nothing is published.
+     * Operations may overlap: `loading` stays true until the last of them has ended,
+     * and the outputs are what arrived last.
      */
     private _runOp;
     private _onCopy;

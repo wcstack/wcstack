@@ -1,4 +1,4 @@
-var pkg = {"name":"@wcstack/devtools","version":"4.36.0"};
+var pkg = {"name":"@wcstack/devtools","version":"4.37.0"};
 
 /**
  * protocol/types.ts

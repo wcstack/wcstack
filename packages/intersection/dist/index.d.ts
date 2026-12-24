@@ -218,6 +218,7 @@ declare class IntersectionCore extends EventTarget {
     get observing(): boolean;
     private _setEntry;
     private _setVisible;
+    private _tellVisible;
     private _setObserving;
     /**
      * Start observing `element`. Idempotent while already observing the same

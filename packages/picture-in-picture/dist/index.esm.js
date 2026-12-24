@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/picture-in-picture","version":"4.36.0"};
+var pkg = {"name":"@wcstack/picture-in-picture","version":"4.37.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -209,6 +209,10 @@ class PipCore extends EventTarget {
     // and each async command start. A completion that lands after dispose() (or
     // after a superseding call) is stale and MUST NOT write state.
     _gen = 0;
+    // The generation in which exitPictureInPicture() found nothing to leave. While it is
+    // the current one, exitPictureInPicture() is the last command: a request the browser
+    // grants later is left at once (_leaveIfAsked()).
+    _leaveGen = -1;
     // `supported` as last dispatched (never the value itself — the getter probes at
     // call time). Starts at false, so observe() announces a page that can use it.
     _supportedPublished = false;
@@ -268,16 +272,16 @@ class PipCore extends EventTarget {
      * `supported` when it differs from the last value dispatched.
      */
     observe(element) {
+        // Wired before the event: a listener that disposes there takes these off too.
+        if (this._video !== element) {
+            this._detach();
+            this._video = element;
+            if (element) {
+                element.addEventListener("enterpictureinpicture", this._onEnter);
+                element.addEventListener("leavepictureinpicture", this._onLeave);
+            }
+        }
         this._publishSupported();
-        if (this._video === element) {
-            return this._ready;
-        }
-        this._detach();
-        this._video = element;
-        if (element) {
-            element.addEventListener("enterpictureinpicture", this._onEnter);
-            element.addEventListener("leavepictureinpicture", this._onLeave);
-        }
         this._syncActive();
         return this._ready;
     }
@@ -319,6 +323,8 @@ class PipCore extends EventTarget {
         // FullscreenCore.requestFullscreen()'s unconditional `this._resolvedTarget
         // = element` assignment — docs/fullscreen-tag-design.md §6).
         this.observe(element);
+        if (gen !== this._gen)
+            return; // a listener of its events disposed, or issued the next command
         const fn = this._requestPictureInPictureFn(element);
         if (!fn) {
             this._setError({ message: "Picture-in-Picture API is not supported." }, "capability-missing");
@@ -326,10 +332,13 @@ class PipCore extends EventTarget {
         }
         try {
             await fn.call(element);
-            if (gen !== this._gen)
-                return; // stale
+            if (gen !== this._gen) { // stale
+                this._leaveIfAsked();
+                return;
+            }
             this._setError(null);
             this._syncActive(); // belt-and-suspenders (mirrors FullscreenCore's _applyActive() on success)
+            this._leaveIfAsked();
         }
         catch (e) {
             if (gen !== this._gen)
@@ -341,6 +350,10 @@ class PipCore extends EventTarget {
      * Exit Picture-in-Picture. Mirrors FullscreenCore.exitFullscreen(): a
      * silent no-op (resolve, no error) when nothing is currently in
      * Picture-in-Picture — see fullscreen-tag-design.md §7.
+     *
+     * While the browser has not answered a request yet, there is nothing to leave
+     * either: the request goes on (a refusal still reaches `error`), and
+     * Picture-in-Picture is left as soon as it is granted.
      */
     async exitPictureInPicture() {
         // no-op checks come BEFORE the generation bump: a call that does nothing
@@ -348,8 +361,10 @@ class PipCore extends EventTarget {
         // first would make the pending request's settle handling stale and
         // silently swallow its error update (mirrors
         // FullscreenCore.exitFullscreen()).
-        if (this._pictureInPictureElement() === null)
-            return; // already not in PiP: silent no-op
+        if (this._pictureInPictureElement() === null) { // already not in PiP: silent no-op
+            this._leaveGen = this._gen; // but one a pending request would enter is left
+            return;
+        }
         const fn = this._exitPictureInPictureFn();
         if (!fn)
             return; // unsupported: silent no-op (semantically already "not in PiP")
@@ -366,6 +381,12 @@ class PipCore extends EventTarget {
                 return;
             this._setError(e);
         }
+    }
+    // A request was granted. If exitPictureInPicture() was called while the browser had
+    // not answered it, and nothing since, leave now.
+    _leaveIfAsked() {
+        if (this._leaveGen === this._gen)
+            void this.exitPictureInPicture();
     }
     // --- Internal: API resolution (call-time, never cached — §3.7) ---
     // Unlike FullscreenCore's _elementFullscreenFn(), a naive direct property
@@ -443,6 +464,10 @@ class PipCore extends EventTarget {
         // Keep the additive errorInfo taxonomy in sync; fire it before the `error`
         // event so an observer of both sees the classification first (io-node family).
         this._commitErrorInfo(error === null ? null : derivePictureInPictureErrorInfo(error, kind));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-pip:error", {
             detail: error,
             bubbles: true,

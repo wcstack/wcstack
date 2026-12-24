@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/midi","version":"4.36.0"};
+var pkg = {"name":"@wcstack/midi","version":"4.37.0"};
 
 /**
  * midiCapabilities.ts
@@ -355,19 +355,37 @@ class MidiCore extends EventTarget {
             this._pendingGen = -1;
             if (remember)
                 this._grantedSysex = sysex;
+            // A request made while connected got another access: the one it replaces is
+            // let go of, so that close() leaves no listener on it.
+            if (this._access)
+                this._access.onstatechange = null;
             this._access = access;
             access.onstatechange = this._onStateChange;
-            this._setError(null);
-            this._setPermission("granted");
             this._hookInputs(access);
+            // A listener of each event may have closed it, and then nothing more is told
+            // (async-io-node-guidelines.md §3.3). A request() there leaves it connected:
+            // this access is held until another one arrives.
+            this._setError(null);
+            if (this._access !== access)
+                return;
+            this._setPermission("granted");
+            if (this._access !== access)
+                return;
             this._publishDevices(access);
+            if (this._access !== access)
+                return;
             this._setConnected(true);
         }, (error) => {
             if (gen !== this._gen)
                 return;
             this._pendingGen = -1;
             this._grantedSysex = null;
+            const told = this._errorInfo;
             this._setPermission("denied");
+            // A listener of that event may have asked again, and its request decides now,
+            // or called a send() that failed later than this request.
+            if (gen !== this._gen || this._errorInfo !== told)
+                return;
             this._setError(this._messageOf(error), error?.name);
         });
         return this._ready;
@@ -378,8 +396,9 @@ class MidiCore extends EventTarget {
      * published. A later `request()` re-acquires; `observe()` does not by itself.
      */
     close() {
-        this._release();
+        // Before the events: a request() inside one of them is remembered.
         this._grantedSysex = null;
+        this._release();
     }
     /**
      * Send a raw MIDI message to the selected output port (or the first available
@@ -408,11 +427,14 @@ class MidiCore extends EventTarget {
     dispose() {
         // Unlike close(), keeps what the last request() acquired: a later observe()
         // acquires it again when its permission is still granted.
-        this._release();
+        //
+        // The listener goes before the events: a request() inside one of them watches
+        // the permission again.
         if (this._permissionStatus) {
             this._permissionStatus.removeEventListener("change", this._onPermissionChange);
             this._permissionStatus = null;
         }
+        this._release();
     }
     // --- Internal: access ---
     // A disconnect publishes what it changes (timing-and-firing-contract §22).
@@ -425,6 +447,8 @@ class MidiCore extends EventTarget {
             this._access.onstatechange = null;
             this._access = null;
         }
+        // No access is held whatever a listener of the first event calls: a request()
+        // is answered later.
         this._setConnected(false);
         this._setDevices([]);
     }
@@ -494,8 +518,9 @@ class MidiCore extends EventTarget {
             if (gen !== this._gen)
                 return;
             this._permissionStatus = status;
-            this._setPermission(status.state);
+            // Before the event: a dispose() inside it takes the listener off.
             status.addEventListener("change", this._onPermissionChange);
+            this._setPermission(status.state);
         }, () => { });
     }
     _onPermissionChange = (event) => {
@@ -630,19 +655,21 @@ class MidiCore extends EventTarget {
         this._permission = permission;
         this._target.dispatchEvent(new CustomEvent("wcs-midi:permission", { detail: permission, bubbles: true }));
     }
+    // errorInfo transitions with error (no same-value guard on a failure: a fresh
+    // object is built per failure). Both are written before either is told.
     _setError(error, name) {
-        if (this._error !== error) {
-            this._error = error;
-            this._target.dispatchEvent(new CustomEvent("wcs-midi:error", { detail: error, bubbles: true }));
-        }
-        this._commitErrorInfo(error === null ? null : deriveMidiErrorInfo(name, error));
-    }
-    // errorInfo transitions exactly when error does (no independent same-value
-    // guard: a fresh object is built per transition).
-    _commitErrorInfo(info) {
+        const changed = this._error !== error;
+        const info = error === null ? null : deriveMidiErrorInfo(name, error);
         if (this._errorInfo === null && info === null)
             return;
+        this._error = error;
         this._errorInfo = info;
+        if (changed)
+            this._target.dispatchEvent(new CustomEvent("wcs-midi:error", { detail: error, bubbles: true }));
+        // A listener of that event may have issued the next command: errorInfo is told
+        // only while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._errorInfo !== info)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-midi:error-info-changed", { detail: info, bubbles: true }));
     }
 }

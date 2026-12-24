@@ -71,7 +71,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/notification","version":"4.36.0"};
+var pkg = {"name":"@wcstack/notification","version":"4.37.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -265,6 +265,10 @@ class NotificationCore extends EventTarget {
     // so its tags are tracked separately and closed via registration.getNotifications().
     _constructed = new Map();
     _swTags = new Set();
+    // The last Service Worker call of each tag that has not ended yet. Calls for one tag
+    // run in the order they were made: a notification is in getNotifications() only once
+    // it is displayed, so a close called before that would find nothing to close.
+    _swCalls = new Map();
     // Click subscription handles (SW relay).
     _channel = null;
     _serviceWorker = null;
@@ -339,6 +343,10 @@ class NotificationCore extends EventTarget {
         // observer binding both sees the classification first, mirroring the io-node
         // family.
         this._commitErrorInfo(error === null ? null : deriveNotifyErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-notify:error", {
             detail: error,
             bubbles: true,
@@ -379,8 +387,10 @@ class NotificationCore extends EventTarget {
     observe(mode = "auto") {
         this._mode = mode;
         if (!this._permissionSubscribed) {
-            this._ready = this._initPermission();
+            // Subscribed before the permission's event: a listener that disposes there takes
+            // these off too.
             this._subscribeClicks();
+            this._ready = this._initPermission();
         }
         return this._ready;
     }
@@ -431,7 +441,6 @@ class NotificationCore extends EventTarget {
         const payload = options.data;
         const data = { __wcsId: tag, payload };
         const backendOptions = { ...options, tag, data };
-        this._setError(null);
         this._show(title, backendOptions, tag, payload);
         return tag;
     }
@@ -512,8 +521,9 @@ class NotificationCore extends EventTarget {
                 if (gen !== this._gen)
                     return;
                 this._permissionStatus = status;
-                this._setPermission(this._normalize(status.state));
+                // Subscribed before the event: a listener that disposes there takes this off too.
                 status.addEventListener("change", this._onPermissionChange);
+                this._setPermission(this._normalize(status.state));
             }, () => {
                 if (gen !== this._gen)
                     return;
@@ -541,6 +551,8 @@ class NotificationCore extends EventTarget {
         return "prompt";
     }
     // --- Internal: showing ---
+    // The backend that takes the notification clears the failure before it, and only once
+    // the notification can be closed: a listener of that event may close it.
     _show(title, options, tag, payload) {
         if (this._mode === "sw") {
             this._showViaSw(title, options, tag, payload);
@@ -584,7 +596,9 @@ class NotificationCore extends EventTarget {
             this._emit("click", { tag, data: payload, action: "" });
         };
         n.onclose = () => {
-            this._constructed.delete(tag);
+            // A newer notification with the same tag has replaced this one: it stays tracked.
+            if (this._constructed.get(tag) === n)
+                this._constructed.delete(tag);
             if (gen !== this._gen)
                 return;
             this._emit("close", { tag, data: payload, action: "" });
@@ -594,6 +608,7 @@ class NotificationCore extends EventTarget {
                 return;
             this._setError(this._err("show-failed", "The notification failed to display."));
         };
+        this._setError(null);
         return true;
     }
     _showViaSw(title, options, tag, payload) {
@@ -608,7 +623,7 @@ class NotificationCore extends EventTarget {
         // bail before showNotification on a stale gen — a notify() issued while
         // connected still shows. The stale-gen guards only suppress dispatching the
         // observable `show` / `error` back onto a torn-down element.
-        sw.ready
+        this._callSw(tag, () => sw.ready
             .then((registration) => registration.showNotification(title, options))
             .then(() => {
             if (gen !== this._gen)
@@ -619,7 +634,17 @@ class NotificationCore extends EventTarget {
             if (gen !== this._gen)
                 return;
             this._setError(this._err("show-failed", "ServiceWorkerRegistration.showNotification() failed."));
+        }));
+        this._setError(null);
+    }
+    // Run `call` (which never rejects) after the earlier calls for `tag`.
+    _callSw(tag, call) {
+        const before = this._swCalls.get(tag);
+        const ended = (before ? before.then(call) : call()).then(() => {
+            if (this._swCalls.get(tag) === ended)
+                this._swCalls.delete(tag);
         });
+        this._swCalls.set(tag, ended);
     }
     // Close the SW notification(s) carrying `tag`. Always scoped to a single tag —
     // both callers (close / closeAll) iterate their own tracked tags, so the whole
@@ -628,14 +653,14 @@ class NotificationCore extends EventTarget {
         const sw = navigator.serviceWorker;
         if (!sw)
             return;
-        sw.ready.then((registration) => {
+        this._callSw(tag, () => sw.ready.then((registration) => {
             return registration.getNotifications({ tag }).then((list) => {
                 for (const n of list)
                     n.close();
             });
         }).catch(() => {
             // Closing is best-effort; a failure to enumerate is not surfaced.
-        });
+        }));
     }
     // --- Internal: click relay (SW) ---
     _subscribeClicks() {
