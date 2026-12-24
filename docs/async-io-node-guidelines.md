@@ -78,7 +78,6 @@ packages/<name>/
   package.json             # "type":"module", rollup outputs, coverage thresholds
   tsconfig.json            # extends the root
   rollup.config.js
-  eslint.config.js
   vitest.config.ts
   README.md / README.ja.md
 ```
@@ -374,7 +373,7 @@ Reuse `packages/notification/src/config.ts` as-is:
 
 ## 7. Build
 
-Follow the root policy: `rimraf dist` → `tsc` → `rollup -c`. Rollup produces, from `src/exports.ts`:
+Follow the root policy: `rimraf dist` → `tsrs --noEmit` → `rollup -c`. Rollup produces, from `src/exports.ts`:
 
 - `dist/index.esm.js`
 - `dist/index.d.ts` (rollup-plugin-dts)

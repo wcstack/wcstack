@@ -329,3 +329,7 @@ None of the nine broke a law without re-entrancy. The one a page can lose someth
 `TiltCore` tells its pair without the check the others needed: no command of it changes `error` at once while a failure is being told. #953 had left magnetometer and ambient-light-sensor out, for having no two events in a row; the pair is two.
 
 **All 36 Cores of #953 have their suite**, and these two. network and resize have none: each step of theirs tells one event, as the last thing it does (an observer of one element gets one record at a time).
+
+### 10.7 Where the documents disagreed (2026-12-25)
+
+While writing the laws down, #953 also listed where the documents and the code disagree. No behaviour changed; [async-execution-model.md](./async-execution-model.md) now says what the code does. Its §8 required a finite number of retries, while websocket, sse and worker default to `Infinity`: it now requires that the page can set the bound, and allows an unlimited default where the retry is opt-in (the author's decision, 2026-12-25; "finite" had been there since the first version of 2026-07-11 with no record of a decision, and the defaults of websocket and worker are older). §4.1 adds the nodes that only wait for the answer to a permission request to the exemption. The table in §12 lists every I/O node as it is now. `conformance-io-nodes.mjs` checks raf and media-query too.
