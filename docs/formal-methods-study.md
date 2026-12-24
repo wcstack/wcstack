@@ -258,4 +258,74 @@ The four that hold one resource of the platform until something ends it — a wo
 
 With a command inside an event: a worker the page terminated in its `error` event was started again by `restart-on-error`; a second worker or `EventSource` was left with nobody to stop it; an `EventSource` closed in the event of its opening left `connected` true. These were also reproduced in real browsers with the built packages, and are gone with the fix.
 
-**Left.** 19 more Cores tell `error` after `errorInfo` without looking whether it is still the element's; audio and midi tell `error` first, and write `errorInfo` after its event. #953 lists them in the order to take them.
+### 10.3 fullscreen, pointer lock, Picture-in-Picture and screen orientation (2026-12-24)
+
+The first three put one element into a state the page has one of. The browser decides, and answers a request later: with the call's promise, or, for the prefixed fullscreen API and Firefox's pointer lock, with an event on the document alone. What the page asked for can also be undone from outside (Esc, another element). They share one more description, `one-target.ts`; screen orientation uses `one-resource.ts`.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `FullscreenCore` | 2 requests or exits not answered yet | 478 with a promise, 150 with events | *LastWins*: `observe → request → exit`; *ListensWhileWatching*: `observe{supported-changed: dispose}`; *BindingsAgree*: `observe → requestNothing{error-info-changed: requestNothing}`; *ActiveIsFact*: `observe → requestNothing{error-info-changed: request} → grant{error-info-changed: dispose}` |
+| `PointerLockCore` | the same | 320 with a promise, 139 with events | the first three as fullscreen; *ErrorIsLast*: `observe → request → other → exit → deny` |
+| `PipCore` | the same | 350 | the first three as fullscreen |
+| `ScreenOrientationCore` | none (the browser refuses a waiting `lock()` itself) | 420 | *ListensWhileWatching* as fullscreen; *BindingsAgree*: `observe{change: landscape} → deny{error-info-changed: unlock}` |
+
+**An exit while the browser was answering was forgotten**, and that needs no re-entrancy: `exitFullscreen()` found nothing fullscreen, did nothing, and the page went fullscreen after it. In Chromium, Firefox and WebKit a click that asks and leaves stayed in fullscreen; so did the pointer lock and Picture-in-Picture where the browser has them. The exit does not cancel the request — a refusal is still told, as a test already asked — and what it would leave is left as soon as it is granted.
+
+One thing is outside the laws: where events answer, they do not say whose request they answer, so a request made before a `dispose()` and granted after the next `observe()` looks like one from outside, and an exit in between does not undo it.
+
+### 10.4 geolocation, clipboard, notification, MIDI, idle and permission (2026-12-24)
+
+Each of these watches a permission besides what it does, so they share one more fake, `permissions.ts`: a Permissions API that answers when the test says so, whose answer the user can change, and which counts the listeners left on it. They use `one-resource.ts`. Operations and the permission multiply each other's states, so four of the suites are split into lanes; for geolocation and clipboard a run without re-entrancy takes all the lanes together as well (1,008 and 8,584 states).
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `GeolocationCore` | 2 requests not answered yet | acquisitions 104, permission 340 | *OneWatch*: `watch → dispose`; *LoadingWhileRunning*: `get → get → fix(1)`; *LastArrivalWins*: `get → watch → lose → fix(1)`; *BindingsAgree*: `get → fail(1){error-info-changed: get}` |
+| `ClipboardCore` | 2 operations not ended yet | operations 468, permission 950 | *BindingsAgree*: `startMonitor → dispose`; *LoadingWhileRunning*: `readText → readText → done(1)`; *MonitorsWhileAsked*: `startMonitor{monitoring-changed: stopMonitor}`; *ListensOnce*: `answer{read-permission-changed: dispose}` |
+| `NotificationCore` | 2 notifications | constructor 108, Service Worker 45, permission 520 | *CloseCloses*: `observe → notify → close` (Service Worker); *BindingsAgree*: `observe → notify{error-info-changed: notify}`; *ListensOnce*: `observe → answer{permission-change: dispose}` |
+| `MidiCore` | 2 requests not answered yet | access 260, permission 702 | *ConnectedIsLive*: `request → grant → request`; *StopStays*: `request → grant{devices: close}`; *PairAgrees*: `request → deny{permission: request} → grant{error: send}`; *ListensOnce*: `request → answer{permission: dispose}` |
+| `IdleCore` | 2 `requestPermission()` not answered yet | 156 | *StaleIsSilent*: `start → deny{error-info-changed: start} → begin{error-info-changed: stop}`; *BindingsAgree* (no API): `start{error-info-changed: start}` |
+| `PermissionCore` | 3 queries not answered yet | 274 | *ListensOnce*: `observe → answer{change: dispose}`; *StateIsFact*: `observe → answer{change: observeUnknown} → answer → flip` |
+
+**Four of the six broke a law without re-entrancy.** What they have in common is a second thing going on at the same time: another operation (`loading` went `false` while one still ran), the notification that is not displayed yet when it is closed, the `MIDIAccess` that a second request replaces. The closed notification was tried in real browsers: in Firefox it stayed open 5 times out of 5 before the fix and never after it; Chromium runs the two calls in order itself.
+
+### 10.5 timer, debounce, raf, defined, speech synthesis, recorder and audio (2026-12-24)
+
+What these have in common is that they go on by themselves after a command: a period, a quiet time, a frame, a queue of utterances, a recording that ends later than its `stop()`, a graph. timer, debounce and defined share one more fake, `clock.ts`, whose time moves by one, or to the next timer. For timer and raf the reference is a model of a few lines, and its counts and times are compared after every step.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `TimerCore` | two intervals, runs without end or of 2 ticks | 901 | *TicksOnTime*: `start → wait → slower → pause → resume`; *RunningIsAsked*: `startTwo → expire → expire{tick: start}` |
+| `DebounceCore` | five kinds (debounce, two leading ones, max-wait, throttle) | 95, 65, 71, 63, 29 | *LastCallIsTold*: `trigger → flush{fired: trigger}`; *TellsOnlyOwed*: `trigger → flush{fired: flush}`; *PendingIsWaiting*: `trigger{pending-changed: cancel}` |
+| `RafCore` | runs without end or of 2 frames | 504 | *RunningIsAsked*: `startTwo → frame → frame{tick: start}`; *TimeIsContinuous*: `start → frame{tick: observe} → frame`; *ListensOnce*: `start → dispose{running-changed: observe}` |
+| `DefinedCore` | 3 tags, one of them refused by the browser | 432 | *OneTimeout*: `all{change: dispose}` |
+| `SpeakCore` | 2 utterances in the browser's queue | speech 672, voices 6 | *PausedIsFact*: `speak → speak → start → pause → turn → resume → fail → start`; *SpeaksWhatWasAsked*: `speak{pending-changed: speak}`; *BindingsAgree*: `speak → fail{error-info-changed: speak}` |
+| `RecorderCore` | 3 events not delivered yet | pausing 465, a stream that ends 560 | *NeverThrows*: `attach → die → start`; *ClipsArrive*: `attach → start → stop → dispose`; *LastCommandWins*: `attach → start → stop → onstart → start`; *StopStays*: `start{error: attach} → start{error: stop}` |
+| `AudioGraphCore` | 2 `resume()` / `suspend()` not answered yet, 2 voices | context 212, notes 52 | *NeverThrows* and *NothingLeft*: `patchA{warnings: dispose}`; *VoicesAreFact*: `patchA{warnings: low}`; *ReadyResolves*: `patchA{warnings: resume} → deny{error: resume} → grant{error: dispose}` |
+
+**Three of the seven broke a law without re-entrancy**, five times:
+
+- **`<wcs-timer>`'s `resume` did not wait for the time left** when the interval had changed, or an earlier run had been stopped in the middle of a period: it counted the time left from `elapsed`, which goes on over both.
+- **`<wcs-recorder>` lost a clip, and a recording, after `stop()`.** A browser delivers the clip later than `stop()` returns. An element removed in between dropped it (one removed while recording did not, since 4.5), and a `start()` in between was taken for a second one of the same recording. And `start()` threw when the tracks of its stream had all ended. The three were reproduced in Chromium and Firefox, and are gone with the fix.
+- **`<wcs-speak>` stayed `paused` while it spoke**, when an utterance failed while it was paused and another was waiting: the browser resumes the queue, and the next utterance has no `resume` event of its own.
+
+With a command inside an event, the last tick of a bounded run is the one a page meets: a `start()` there was dropped, because the run said `running` until the event had been told. The run is over before its last tick is told now. The same holds for a `trigger()` inside `fired`, which was thrown away with the payload that had just been told.
+
+### 10.6 storage, broadcast, intersection, media-query and the sensors (2026-12-24)
+
+The last nine keep a subscription: to a storage area, a channel, an observer, a media query, a sensor. The four Generic Sensor Cores share one description, `sensor.ts`, run in two browsers: one that has the sensor's class, and iOS, which has `devicemotion` and a permission to ask for.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `StorageCore` | 2 values, another tab, a storage that refuses | one key 168, two keys 84 | *KeepsTheLast* and *ValueIsLast*: `saveA{loading-changed: saveB}`; *LastArrivalWins*: `saveA{loading-changed: refused}`; *BindingsAgree*: `refused{error-info-changed: saveA}` |
+| `BroadcastCore` | 2 channel names | 30 | *OneChannel*: `post → openA{error: openA}`; *SendsWhatWasAsked*: `post → openA{error: post}`; *BindingsAgree*: `post{error-info-changed: openA}` |
+| `IntersectionCore` | 2 targets, 2 records at once | 27 | *VisibleIsFact*: `watchA → enter{change: reset}`; *EntryIsLast*: `watchA → passBy{change: watchB}` |
+| `MediaQueryCore` | 2 queries | 36 | none |
+| `AccelerometerCore`, `GyroscopeCore` | 2 `requestPermission()` not answered yet | sensor 57, motion 108 | *BindingsAgree*: `start → fail{error-info-changed: ask}` |
+| `TiltCore` | the same; iOS, Android, no API | 216, 72, 2 | none |
+| `MagnetometerCore`, `AmbientLightSensorCore` | none | 27 | *BindingsAgree*: `fault → start{error-info-changed: start}` |
+
+None of the nine broke a law without re-entrancy. The one a page can lose something by is storage: its operations are synchronous, but told their events first and wrote after them, so a `save()` from a `loading` listener was overwritten by the older one that was still waiting for its events to return, and a change of the key there sent the value to the other key. Storage is read or written before the first event now.
+
+`TiltCore` tells its pair without the check the others needed: no command of it changes `error` at once while a failure is being told. #953 had left magnetometer and ambient-light-sensor out, for having no two events in a row; the pair is two.
+
+**All 36 Cores of #953 have their suite**, and these two. network and resize have none: each step of theirs tells one event, as the last thing it does (an observer of one element gets one record at a time).

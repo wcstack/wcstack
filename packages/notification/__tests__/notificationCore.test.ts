@@ -873,3 +873,37 @@ describe("安全でない origin（このページで通知は使えない）", 
     expect(core.error?.message).toBe("Notifications needs a secure context (https:, or http://localhost), and this page is not one.");
   });
 });
+
+describe("閉じる・差し替える・イベントの中のコマンド（issue #953）", () => {
+  it("Service Worker の通知は、表示される前の close でも閉じる", async () => {
+    installNotification({ permission: "granted" });
+    const { showNotification, notifications } = installServiceWorker();
+    let display!: () => void;
+    showNotification.mockImplementation((_title: string, options: any) => new Promise<void>((resolve) => {
+      display = () => { notifications.push({ tag: options.tag, close: vi.fn() }); resolve(); };
+    }));
+    const core = make();
+    await core.observe("sw");
+    const tag = core.notify("hi");
+    core.close(tag);
+    await flush();
+    display();
+    await flush();
+    await flush();
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].close).toHaveBeenCalledTimes(1);
+  });
+
+  it("同じ tag で差し替えた後の、前の通知の close イベントは、新しい通知を忘れさせない", async () => {
+    installNotification({ permission: "granted" });
+    const core = make();
+    await core.observe("constructor");
+    core.notify("one", { tag: "t" });
+    const first = FakeNotification.instances.at(-1)!;
+    core.notify("two", { tag: "t" });
+    const second = FakeNotification.instances.at(-1)!;
+    first.onclose?.();
+    core.close("t");
+    expect(second.closed).toBe(true);
+  });
+});

@@ -86,7 +86,9 @@ $on: {
 
 組み立てた `Blob` は structured-clone 可能なので *値* であり、state に流せます——例えば `new File([blob], "clip.webm", { type: blob.type })` を [`@wcstack/upload`](../upload/) へ。object URL は管理され、新しいクリップ前と **`disconnectedCallback`（dispose）時** に前の URL を revoke します。
 
-**録画中に文書から外れたとき**（ルートを離れた、`if:` の枝が閉じた）: 4.4 までは録画を捨て、`recorded` も出さず、state の `recording` は `true` のままでした。4.5 から、ストリームのトラックが終わったときと同じく録画を止めます。`recording` / `paused` はその場で `false` に戻してイベントで知らせ、クリップはブラウザが渡したとき（少し後）に `wcs-recorder:recorded` で届きます。その `objectURL` は、次のクリップか次の切断まで有効です。
+**録画中に文書から外れたとき**（ルートを離れた、`if:` の枝が閉じた）: 4.4 までは録画を捨て、`recorded` も出さず、state の `recording` は `true` のままでした。4.5 から、ストリームのトラックが終わったときと同じく録画を止めます。`recording` / `paused` はその場で `false` に戻してイベントで知らせ、クリップはブラウザが渡したとき（少し後）に `wcs-recorder:recorded` で届きます。その `objectURL` は、次のクリップか次の切断まで有効です。離れる直前に `stop()` したクリップも届きます。4.37 から。それまでは失われました。
+
+**`stop()` のすぐ後の `start()`**: ブラウザがクリップを渡すのは `stop()` の少し後で、それまで `recording` は `true` のままです。その間の `start()` は、クリップが届いてから次の録画を始めます。もう一度 `stop()` すれば取り消します。4.37 から。それまで、その `start()` は捨てられました。
 
 > **`objectURL` の寿命は recorder に束縛されます。** dispose が最後の object URL を revoke し、**さらに次の録画は前のクリップの URL を新規発行前に revoke する**ため、古い URL を指したままの `<video src>` / `<wcs-upload>` は `<wcs-recorder>` が外れる・次のクリップが完成した時点で壊れます。常に最新の `objectURL` / `recorded` 値を追従し、古い URL を保持しないでください。URL を寿命の長い消費側へ渡す場合は、URL を使い終わるまで recorder を接続したままにするか、`Blob` から自前で URL を作り（`URL.createObjectURL(blob)`）revoke も自分で管理してください。structured-clone 可能な **`blob`** にはこの結合がありません——`Blob` を state に流し、利用箇所で URL を生成するのが安全です。
 

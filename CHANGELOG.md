@@ -8,7 +8,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
-**5.0.0-rc.3** is on npm `next` (2026-12-23; rc.2 on 2026-12-20, rc.1 on 2026-12-06; `latest` is 4.36.0). The draft of 5.0, kept here for the whole rc series ([docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) — Japanese; what a 4.x page writes to do the same on 5.0 is in [docs/migration-v5.md](./docs/migration-v5.md)). 5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.
+**5.0.0-rc.3** is on npm `next` (2026-12-23; rc.2 on 2026-12-20, rc.1 on 2026-12-06; `latest` is 4.37.0). The draft of 5.0, kept here for the whole rc series ([docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) — Japanese; what a 4.x page writes to do the same on 5.0 is in [docs/migration-v5.md](./docs/migration-v5.md)). 5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.
 
 ### Added
 
@@ -97,6 +97,50 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 - The mistake catalogue lists the lint's `wcs/command-not-ready` (added with the `requires` declarations) under `io-command-before-ready`: `scripts/sync-mistake-catalogue.mjs --check` had been failing on a lint code with no entry, unnoticed on a branch without CI.
 - Follows wc-bindable-protocol 0.14.0 and 1.0.0-rc.2. The canonical declaration reader (`/protocol/wc-bindable-reader.ts`) no longer checks an input's `initial`: 1.0 does not define the key (wcstack's proposal, [wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67), is open), and discovery refuses no key it does not define (1.0's conformance vector 61, which a test of `@wcstack/state` now runs over the reader and over the engine's own reading). It had refused a value other than `"target"` / `"source"` since this draft's first sync. `@wcstack/state` reads `initial: "target"` only, as before. The React and Vue examples take `@wc-bindable/*` 0.14 (fw-inventory was type-checked, built and run through its e2e spec; the other four had the dependency and the lockfile moved). `semantics` on a property descriptor — which every wcstack element declares since 1.24, and the specification does not define — is proposed upstream as [wc-bindable-protocol#118](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/118): since 0.13 the specification asks a producer's own data to sit under a key that contains `:`, so the field should become the specification's or move.
 - CI checks the TypeScript 7.1 content mapper against `wcs-tsc` on 5.9 over `examples/` — the same diagnostics at the same positions, and `tsc --lsp` answering a page only with `runExternalCode` — as a gate of the `wcs-validate` job, since TypeScript 7.1 is stable ([docs/typescript-content-mapper.md](./docs/typescript-content-mapper.md) §8, 7). A fixture end-to-end test of the mapper runs in `@wcstack/typescript`'s tests, against the `typescript-7` devDependency (`typescript@7.1.2`).
+
+## [4.37.0] — 2026-12-24
+
+### Upgrading
+
+- `@wcstack/timer`, `@wcstack/raf`: **the element says `running` `false` in the handler of the last `tick` of a `repeat` or `once` run**, and a `start` there begins the next run instead of being dropped. A handler that read the element's `running` there to tell the last tick from the others got `true` for all of them. `running-changed` comes after that `tick` as before, so a bound path changes when it did.
+- `@wcstack/camera`: **`start()` on `<wcs-recorder>` while the last recording is stopping waits for its clip**, where it did nothing. A page that called it to no effect records now; `stop()` takes it back.
+- `@wcstack/storage`: **`value` is already the new one in the handler of `loading`**: the storage is read or written before the first event. The events, their order and what they carry are the same.
+
+### Fixed
+
+- `@wcstack/fullscreen`, `@wcstack/pointer-lock`, `@wcstack/picture-in-picture`: **an exit called while the browser is still answering a request takes effect** (#953). There was nothing to leave yet, so `exitFullscreen()`, `exitPointerLock()` and `exitPictureInPicture()` did nothing, and the page went into fullscreen (took the pointer, opened the small window) after them. It is left as soon as the request is granted now. Seen in Chromium, Firefox and WebKit with the two commands in one click. A refusal of that request still reaches `error`.
+- `@wcstack/fullscreen`, `@wcstack/pointer-lock`, `@wcstack/picture-in-picture`, `@wcstack/screen-orientation`: **a command issued inside an event of the element takes effect as one issued after it** (#953), as for the packages of 4.36.
+  - A command from the `errorInfo` event that fails or succeeds at once left the earlier failure in a bound `error`, though the element's own was the new one, or `null`.
+  - An element taken out of the page inside its first `supported` event kept listening to the document (or the video, or the screen), and `<wcs-fullscreen>` could say `active` again after it.
+  - `<wcs-pointer-lock>`: an `exitPointerLock()` that releases a lock replaces a request still waiting for its answer, as `<wcs-fullscreen>`'s does: its refusal no longer reaches `error` after the exit.
+- `@wcstack/notification`: **a Service Worker notification closed before it is displayed is closed** (#953). `close(tag)` or `closeAll()` right after `notify()` looked for the notification before the browser had it, and it stayed on the screen: every time in Firefox; Chromium keeps the order itself. The calls for one tag run in the order they were made now. And where one notification replaced another with the same `tag` (the `constructor` backend), the `close` event of the first made the element forget the second, which `close(tag)` then left open.
+- `@wcstack/geolocation`, `@wcstack/clipboard`: **`loading` stays `true` until the last of overlapping operations has ended** (#953). Two `getCurrentPosition()`, or a read and a write, may run at the same time; the first to end cleared `loading` for both. A success also clears the failure of an operation that ended before it.
+- `@wcstack/geolocation`, `@wcstack/clipboard`: `dispose()` on a Core used without its tag ends what runs. `GeolocationCore` left the browser's watch running and `watching` `true` unless `clearWatch()` was called first, and `ClipboardCore` did not tell that `monitoring` had become `false`. The tags call `clearWatch()` / `stopMonitor()` themselves, so a page sees no change.
+- `@wcstack/midi`: a `request()` made while connected left the element listening to the access it replaced: after `close()`, plugging a device in threw a `TypeError` in the console.
+- `@wcstack/geolocation`, `@wcstack/clipboard`, `@wcstack/notification`, `@wcstack/midi`, `@wcstack/idle`, `@wcstack/permission`: **a command issued inside an event of the element takes effect as one issued after it** (#953).
+  - `clearWatch` inside `watching` left the browser watching, with `watching` `false`; `stopMonitor` inside `monitoring` left the element listening to `copy`, `cut` and `paste`.
+  - `close` inside `devices` left `<wcs-midi>` saying `connected` with no device.
+  - `close(tag)` inside the `errorInfo` that `notify()` clears did not close the notification.
+  - `stop` inside the `errorInfo` that `start()` clears was followed by the stopped session's `userState` and `screenState`.
+  - A command from the `errorInfo` event left the earlier failure in a bound `error`; with `<wcs-midi>`, which tells `error` first, `errorInfo` was still the previous one in the `error` event.
+  - An element taken out of the page inside its first permission event kept listening for the permission's changes.
+- `@wcstack/camera`: **`<wcs-recorder>` no longer loses a clip or a recording after `stop()`** (#953). A browser delivers the clip a moment after `stop()`. An element that left the page in that moment dropped the clip, and a `start()` in it was dropped as a second one of the same recording: it begins the next recording now, once the clip has arrived. Seen in Chromium and Firefox.
+- `@wcstack/camera`: `start()` on `<wcs-recorder>` with a stream whose tracks have all ended threw a `NotSupportedError`. It goes to `error` and `errorInfo` now, as every other failure.
+- `@wcstack/timer`: **`resume` waits for the time left of the period** also after a change of `interval`, and after an earlier run that was stopped in the middle of a period (#953). It counted from `elapsed`, which goes on over both, so the first tick came up to a whole period early or late.
+- `@wcstack/speech`: `<wcs-speak>` stayed `paused` while it spoke, when an utterance had failed while paused and another was waiting (#953).
+- `@wcstack/timer`, `@wcstack/raf`, `@wcstack/debounce`, `@wcstack/defined`, `@wcstack/speech` (`<wcs-speak>`), `@wcstack/camera` (`<wcs-recorder>`), `@wcstack/audio`: **a command issued inside an event of the element takes effect as one issued after it** (#953).
+  - `<wcs-timer>`, `<wcs-raf>`: `start` in the handler of the last `tick` of a `repeat` or `once` run was dropped; it begins the next run. The element's own `running` is `false` in that handler already; `wcs-timer:running-changed` and `wcs-raf:running-changed` still come after it.
+  - `<wcs-timer>`: a change of `interval` inside `running` left two intervals ticking, and `stop` there left `elapsed` counting.
+  - `<wcs-debounce>`, `<wcs-throttle>`: `trigger` inside `fired` (or a `source` written inside `settled`) was lost, and `flush` there told the same payload twice.
+  - `<wcs-speak>`: `cancel` inside the `pending` event of a `speak` did not cancel it, and a `speak` there was spoken first.
+  - `<wcs-recorder>`: `stop` inside the events of a `start()` did not stop it, and a `start` inside `recorded` was dropped.
+  - `<wcs-audio>`: an element taken out of the page inside `warnings` threw a `TypeError` and left its nodes connected, and a note played there did not sound. `warnings` is told when the graph is built, not in the middle of it.
+  - `<wcs-defined>`: an element taken out of the page inside its first `change` left the `timeout` running.
+  - `<wcs-speak>`, `<wcs-recorder>`: a command from the `errorInfo` event left the earlier failure in a bound `error`. In `<wcs-audio>`, which tells `error` first, `errorInfo` was still the previous one in the `error` event.
+- `@wcstack/storage`: **a `save` issued inside an event of the element is no longer overwritten by the one that was telling it** (#953). `<wcs-storage>` told `loading` and the cleared `error` first and wrote after them, so a `save` or `remove` from a handler of those was undone by the older one, and a change of `storage-key` there sent the value to the new key. It reads or writes the storage before the first event now: `value` is already the new one in the handler of `loading`; the events and their order are the same.
+- `@wcstack/broadcast`: a command inside the event of an `error` that `open` clears takes effect (#953). Opening another channel there left two open, `close` left the new one open, and `post` was refused as if no channel were open.
+- `@wcstack/intersection`: `reset` inside `change` clears a `visible` that the same change sets, and once `change` made the element observe another target, the records left of the earlier one are not told (#953).
+- `@wcstack/storage`, `@wcstack/broadcast`, `@wcstack/accelerometer`, `@wcstack/gyroscope`, `@wcstack/magnetometer`, `@wcstack/ambient-light-sensor`: a command from the `errorInfo` event that fails or succeeds at once left the earlier failure in a bound `error` (#953).
 
 ## [4.36.0] — 2026-12-23
 

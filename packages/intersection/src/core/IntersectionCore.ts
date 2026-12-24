@@ -115,6 +115,10 @@ export class IntersectionCore extends EventTarget {
   private _setVisible(visible: boolean): void {
     if (this._visible === visible) return;
     this._visible = visible;
+    this._tellVisible(visible);
+  }
+
+  private _tellVisible(visible: boolean): void {
     this._target.dispatchEvent(new CustomEvent("wcs-intersect:visible-changed", {
       detail: visible,
       bubbles: true,
@@ -265,11 +269,15 @@ export class IntersectionCore extends EventTarget {
     if (gen !== this._gen) return;
     for (const entry of entries) {
       const normalized = this._normalizeEntry(entry);
-      this._setEntry(normalized);
       // Latch on the first (and any) intersecting observation; never auto-clears.
-      if (normalized.isIntersecting) {
-        this._setVisible(true);
-      }
+      // Written before the change event, and told after it unless a listener reset it
+      // there (async-io-node-guidelines.md §3.3).
+      const latched = normalized.isIntersecting && !this._visible;
+      if (latched) this._visible = true;
+      this._setEntry(normalized);
+      if (latched && this._visible) this._tellVisible(true);
+      // A listener of those events stopped observing, or observes another element.
+      if (gen !== this._gen) return;
     }
   }
 

@@ -258,4 +258,74 @@ CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_
 
 イベントの中のコマンドで起きたもの: `error` のイベントの中でページが止めた worker を、`restart-on-error` が起動し直した。2 つ目の worker や `EventSource` が、誰にも止められないまま残った。開いたイベントの中で閉じた `EventSource` の `connected` が true になった。これらも、ビルドしたパッケージを実ブラウザで動かして再現し、修正で消えることを確かめた。
 
-**残り。** ほかの 19 の Core も、`errorInfo` の後の `error` を、まだ要素の値かどうかを見ずに知らせている。audio と midi は `error` を先に知らせ、`errorInfo` はそのイベントの後に書く。順番は #953 の表にある。
+### 10.3 fullscreen・pointer-lock・picture-in-picture・screen-orientation（2026-12-24）
+
+最初の 3 つは、ページに 1 つしかない状態に、要素を 1 つ入れる。決めるのはブラウザで、答えは後から来る: 呼び出しの Promise か、接頭辞つきの全画面 API と Firefox のポインターロックなら、document のイベントだけで来る。頼んだことは外からも変わる（Esc、別の要素）。この 3 つのための記述 `one-target.ts` を足して共有した。screen-orientation は `one-resource.ts` を使う。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `FullscreenCore` | 答えを待つ要求と解除 2 件 | Promise 478、イベント 150 | *LastWins*: `observe → request → exit`、*ListensWhileWatching*: `observe{supported-changed: dispose}`、*BindingsAgree*: `observe → requestNothing{error-info-changed: requestNothing}`、*ActiveIsFact*: `observe → requestNothing{error-info-changed: request} → grant{error-info-changed: dispose}` |
+| `PointerLockCore` | 同じ | Promise 320、イベント 139 | 最初の 3 つは fullscreen と同じ、*ErrorIsLast*: `observe → request → other → exit → deny` |
+| `PipCore` | 同じ | 350 | 最初の 3 つは fullscreen と同じ |
+| `ScreenOrientationCore` | 無し（待っている `lock()` はブラウザが断る） | 420 | *ListensWhileWatching* は fullscreen と同じ、*BindingsAgree*: `observe{change: landscape} → deny{error-info-changed: unlock}` |
+
+**ブラウザが答える前の解除が忘れられていた。** これは再入なしでも起きる: `exitFullscreen()` は全画面のものが無いのを見て何もせず、その後でページが全画面になった。Chromium・Firefox・WebKit で、1 回のクリックの中で要求して解除すると、全画面のまま残った。ポインターロックと Picture-in-Picture も、それを持つブラウザで同じだった。解除は要求を取り消さない — 前からあるテストのとおり、断られたことは知らせる。解除するはずだったものは、要求が通り次第に解除する。
+
+法則の外に置いたものが 1 つある。イベントで答えるブラウザは、誰の要求への答えかを言わない。`dispose()` の前の要求が、次の `observe()` の後に通ったら、外から入ったのと同じに見えるので、その間の解除は効かない。
+
+### 10.4 geolocation・clipboard・notification・midi・idle・permission（2026-12-24）
+
+どれも、自分の仕事のほかに許可を見張る。そこで偽の Permissions API `permissions.ts` を足して共有した。試験が言ったときに答え、答えは利用者が後から変えられ、付いたままの受け手を数える。記述は `one-resource.ts` を使う。操作と許可は状態の数を掛け合わせるので、4 つのスイートは組に分けた。geolocation と clipboard は、再入なしで全部を合わせたものも動かす（1,008 状態と 8,584 状態）。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `GeolocationCore` | 答えを待つ取得 2 件 | 取得と監視 104、許可 340 | *OneWatch*: `watch → dispose`、*LoadingWhileRunning*: `get → get → fix(1)`、*LastArrivalWins*: `get → watch → lose → fix(1)`、*BindingsAgree*: `get → fail(1){error-info-changed: get}` |
+| `ClipboardCore` | 終わっていない操作 2 件 | 操作 468、許可 950 | *BindingsAgree*: `startMonitor → dispose`、*LoadingWhileRunning*: `readText → readText → done(1)`、*MonitorsWhileAsked*: `startMonitor{monitoring-changed: stopMonitor}`、*ListensOnce*: `answer{read-permission-changed: dispose}` |
+| `NotificationCore` | 通知 2 件 | constructor 108、Service Worker 45、許可 520 | *CloseCloses*: `observe → notify → close`（Service Worker）、*BindingsAgree*: `observe → notify{error-info-changed: notify}`、*ListensOnce*: `observe → answer{permission-change: dispose}` |
+| `MidiCore` | 答えを待つ要求 2 件 | 接続 260、許可 702 | *ConnectedIsLive*: `request → grant → request`、*StopStays*: `request → grant{devices: close}`、*PairAgrees*: `request → deny{permission: request} → grant{error: send}`、*ListensOnce*: `request → answer{permission: dispose}` |
+| `IdleCore` | 答えを待つ `requestPermission()` 2 件 | 156 | *StaleIsSilent*: `start → deny{error-info-changed: start} → begin{error-info-changed: stop}`、*BindingsAgree*（API なし）: `start{error-info-changed: start}` |
+| `PermissionCore` | 答えを待つ問い合わせ 3 件 | 274 | *ListensOnce*: `observe → answer{change: dispose}`、*StateIsFact*: `observe → answer{change: observeUnknown} → answer → flip` |
+
+**6 つのうち 4 つは、再入なしでも法則を破った。** 共通するのは、同時に進むものがもう 1 つあること: もう 1 つの操作（まだ走っているのに `loading` が `false` になった）、閉じるときにまだ表示されていない通知、2 度目の要求が置き換えた `MIDIAccess`。閉じた通知は実物のブラウザでも試した。Firefox では、直す前は 5 回中 5 回開いたまま残り、直した後は 1 度も残らない。Chromium は、2 つの呼び出しの順をブラウザが守る。
+
+### 10.5 timer・debounce・raf・defined・音声合成・録画・audio（2026-12-24）
+
+共通するのは、コマンドの後もひとりでに進むこと: 周期、静かな時間、フレーム、発話の列、`stop()` より後に終わる録画、音のグラフ。timer・debounce・defined のために、偽の時計 `clock.ts` を足して共有した。時刻は 1 ずつか、次のタイマーまで進む。timer と raf の手本は数行の模型で、回数と時間を一手ごとに比べる。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `TimerCore` | 周期 2 種、終わらない run と 2 回の run | 901 | *TicksOnTime*: `start → wait → slower → pause → resume`、*RunningIsAsked*: `startTwo → expire → expire{tick: start}` |
+| `DebounceCore` | 5 種（debounce、leading 2 種、max-wait、throttle） | 95・65・71・63・29 | *LastCallIsTold*: `trigger → flush{fired: trigger}`、*TellsOnlyOwed*: `trigger → flush{fired: flush}`、*PendingIsWaiting*: `trigger{pending-changed: cancel}` |
+| `RafCore` | 終わらない run と 2 フレームの run | 504 | *RunningIsAsked*: `startTwo → frame → frame{tick: start}`、*TimeIsContinuous*: `start → frame{tick: observe} → frame`、*ListensOnce*: `start → dispose{running-changed: observe}` |
+| `DefinedCore` | タグ 3 つ、うち 1 つはブラウザが断る | 432 | *OneTimeout*: `all{change: dispose}` |
+| `SpeakCore` | ブラウザの列に発話 2 つ | 発話 672、声の一覧 6 | *PausedIsFact*: `speak → speak → start → pause → turn → resume → fail → start`、*SpeaksWhatWasAsked*: `speak{pending-changed: speak}`、*BindingsAgree*: `speak → fail{error-info-changed: speak}` |
+| `RecorderCore` | まだ届いていないイベント 3 つ | 一時停止 465、終わるストリーム 560 | *NeverThrows*: `attach → die → start`、*ClipsArrive*: `attach → start → stop → dispose`、*LastCommandWins*: `attach → start → stop → onstart → start`、*StopStays*: `start{error: attach} → start{error: stop}` |
+| `AudioGraphCore` | 答えを待つ `resume()` / `suspend()` 2 件、声 2 つ | 文脈 212、音 52 | *NeverThrows* と *NothingLeft*: `patchA{warnings: dispose}`、*VoicesAreFact*: `patchA{warnings: low}`、*ReadyResolves*: `patchA{warnings: resume} → deny{error: resume} → grant{error: dispose}` |
+
+**7 つのうち 3 つは、再入なしでも法則を破った。** 5 件ある:
+
+- **`<wcs-timer>` の `resume` が、残り時間を待たなかった。** 周期を変えた後と、前の run を周期の途中で止めた後である。残りを `elapsed` から数えていたが、`elapsed` はどちらもまたいで続く。
+- **`<wcs-recorder>` が、`stop()` の後のクリップと録画を失った。** ブラウザがクリップを渡すのは、`stop()` が戻った後である。その間に外れた要素はクリップを捨て（録画中に外れた要素は、4.5 から捨てない）、その間の `start()` は、同じ録画への重なった呼び出しとして捨てられた。また、ストリームのトラックが全部終わっていると、`start()` が投げた。3 つとも Chromium と Firefox で再現し、修正で消えた。
+- **`<wcs-speak>` が、話している間も `paused` のままだった。** 一時停止の間に発話が失敗し、次が待っていたとき。ブラウザは列を再開するが、次の発話には自分の `resume` のイベントが無い。
+
+イベントの中のコマンドでは、回数を決めた run の最後の tick がページの出会うところである。そこでの `start()` は捨てられた。イベントを知らせ終わるまで、run が `running` のままだったからである。今は、最後の tick を知らせる前に run を終える。`fired` の中の `trigger()` も同じで、知らせたばかりのペイロードと一緒に捨てられていた。
+
+### 10.6 storage・broadcast・intersection・media-query とセンサー（2026-12-24）
+
+最後の 9 つは、購読を 1 つ持ち続ける。相手は、保存領域、チャンネル、観察者、メディアクエリ、センサーである。Generic Sensor の 4 つの Core は、1 つの記述 `sensor.ts` を共有し、2 つのブラウザで動かす。センサーのクラスのあるものと、`devicemotion` と許可の問い合わせを持つ iOS である。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `StorageCore` | 値 2 種、ほかのタブ、断る保存領域 | 鍵 1 つ 168、鍵 2 つ 84 | *KeepsTheLast* と *ValueIsLast*: `saveA{loading-changed: saveB}`、*LastArrivalWins*: `saveA{loading-changed: refused}`、*BindingsAgree*: `refused{error-info-changed: saveA}` |
+| `BroadcastCore` | チャンネル名 2 つ | 30 | *OneChannel*: `post → openA{error: openA}`、*SendsWhatWasAsked*: `post → openA{error: post}`、*BindingsAgree*: `post{error-info-changed: openA}` |
+| `IntersectionCore` | 相手 2 つ、一度に記録 2 件 | 27 | *VisibleIsFact*: `watchA → enter{change: reset}`、*EntryIsLast*: `watchA → passBy{change: watchB}` |
+| `MediaQueryCore` | 条件 2 つ | 36 | なし |
+| `AccelerometerCore`・`GyroscopeCore` | 答えを待つ `requestPermission()` 2 件 | センサー 57、motion 108 | *BindingsAgree*: `start → fail{error-info-changed: ask}` |
+| `TiltCore` | 同じ。iOS、Android、API なし | 216・72・2 | なし |
+| `MagnetometerCore`・`AmbientLightSensorCore` | なし | 27 | *BindingsAgree*: `fault → start{error-info-changed: start}` |
+
+9 つとも、再入なしでは法則を破らなかった。ページが何かを失いうるのは storage である。操作は同期だが、先にイベントを知らせ、その後で書いていた。そのため、`loading` の受け手が呼んだ `save()` は、イベントが戻るのを待っていた古い `save()` に上書きされた。そこで鍵を替えると、値はもう一方の鍵に入った。今は、最初のイベントの前に読み書きを済ませる。
+
+`TiltCore` は、ほかの Core に要った確認なしで組を知らせている。失敗を知らせている間に、`error` をその場で変えるコマンドが無いからである。#953 は、続く発火が無いとして magnetometer と ambient-light-sensor を対象から外していたが、組は 2 つの発火である。
+
+**#953 の 36 の Core すべてに、全列挙が付いた。** この 2 つにも付けた。network と resize には無い。どの一手も、最後に 1 つのイベントを知らせて終わるからである（要素を 1 つだけ見る観察者には、記録は 1 件ずつ届く）。

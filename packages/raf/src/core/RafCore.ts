@@ -163,6 +163,8 @@ export class RafCore extends EventTarget {
   // preference clearing — a permanent wedge (docs/a11y-design.md §6-2).
   private _reducedMotion: "run" | "pause" = "run";
   private _mql: RafMediaQuery | null = null;
+  // The gate as last applied to the run (see _applyReducedGate).
+  private _gateClosed: boolean = false;
   private _injectedMatchMedia: RafMatchMedia | null;
 
   constructor(target?: EventTarget, scheduler?: RafScheduler, matchMedia?: RafMatchMedia) {
@@ -220,12 +222,6 @@ export class RafCore extends EventTarget {
     if (this._visibilityDoc === null && typeof document !== "undefined") {
       this._visibilityDoc = document;
       document.addEventListener("visibilitychange", this._onVisibilityChange);
-      // Sync `suspended` to the visibility state at subscription time: with a
-      // start()-before-observe() ordering (headless Core usage) the document
-      // may already be hidden, and waiting for the next visibilitychange
-      // would report suspended=false until then. Same-value guarded, so the
-      // common visible-at-observe case dispatches nothing.
-      this._updateSuspended();
     }
     if (this._mql === null) {
       const matchMedia = this._resolveMatchMedia();
@@ -236,21 +232,25 @@ export class RafCore extends EventTarget {
           const mql = matchMedia("(prefers-reduced-motion: reduce)");
           mql.addEventListener("change", this._onReducedMotionChange);
           this._mql = mql;
-          // 購読時点の preference を反映する（visibility の同期と同じ理由:
-          // reduce 中に observe された場合、次の change を待つと偽の
-          // suspended=false を報告し、アーム済みフレームも生き残る）。
-          this._applyReducedGate();
         } catch {
           this._mql = null;
         }
       }
     }
+    // Sync `suspended` and the gate to the states at subscription time: with a
+    // start()-before-observe() ordering (headless Core usage) the document may
+    // already be hidden, or motion reduced, and waiting for the next change
+    // would report suspended=false (and keep an armed frame) until then.
+    // Same-value guarded, so the common case dispatches nothing. Told once both
+    // are subscribed: a listener that disposes there takes them off too.
+    this._applyReducedGate();
     return this._ready;
   }
 
   dispose(): void {
     this._gen++;
-    this.stop();
+    // The subscriptions go before the events: a listener that observes again there
+    // subscribes anew.
     if (this._visibilityDoc !== null) {
       this._visibilityDoc.removeEventListener("visibilitychange", this._onVisibilityChange);
       this._visibilityDoc = null;
@@ -258,7 +258,9 @@ export class RafCore extends EventTarget {
     if (this._mql !== null) {
       this._mql.removeEventListener("change", this._onReducedMotionChange);
       this._mql = null;
+      this._gateClosed = false;
     }
+    this.stop();
   }
 
   // --- State setters with event dispatch ---
@@ -273,6 +275,10 @@ export class RafCore extends EventTarget {
   private _setRunning(running: boolean): void {
     if (this._running === running) return;
     this._running = running;
+    this._tellRunning(running);
+  }
+
+  private _tellRunning(running: boolean): void {
     this._target.dispatchEvent(new CustomEvent("wcs-raf:running-changed", {
       detail: running,
       bubbles: true,
@@ -318,11 +324,16 @@ export class RafCore extends EventTarget {
   // boundary (G3). The `_handle === null` check keeps a redundant change event
   // from stacking a second loop; the re-arm is a no-op while paused-by-user
   // (`_running` false) or already armed.
+  //
+  // Opening is an edge of the gate, not a missing handle: inside a frame the
+  // handle is null too, and an observe() called there interrupts nothing.
   private _applyReducedGate(): void {
+    const opened = this._gateClosed && !this._reducedGate();
+    this._gateClosed = this._reducedGate();
     if (this._running) {
-      if (this._reducedGate()) {
+      if (this._gateClosed) {
         this._clearHandle();
-      } else if (this._handle === null) {
+      } else if (opened && this._handle === null) {
         this._lastTs = null;
         const scheduler = this._resolveScheduler();
         if (scheduler !== null) {
@@ -463,25 +474,21 @@ export class RafCore extends EventTarget {
     this._tick++;
     this._dt = dt;
     this._elapsed += dt;
-    this._dispatchTick(timestamp);
 
     // Auto-stop once this run has fired the requested number of frames
     // (repeat=0 runs forever). Counted per-run via `_runStartTick`, so a
     // re-start after a completed bounded run fires N frames again. `once` is
     // expressed by the Shell as repeat=1.
     //
-    // The cleanup mirrors stop() exactly, because a tick listener may have
-    // synchronously paused — or paused and resumed — DURING the final frame's
-    // dispatch above. The run's budget is exhausted either way, so clear the
-    // pause (a later resume() must be a no-op, not an N+1th frame) and cancel
-    // any handle a re-entrant resume() armed (it would otherwise survive as a
-    // ghost frame and tick past the budget). On the normal path both are
-    // already clear (no-ops). A stop()→start() restart is NOT affected: the
-    // new run re-baselines `_runStartTick`, so this branch is not taken.
-    if (this._repeat > 0 && (this._tick - this._runStartTick) >= this._repeat) {
-      this._clearHandle();
-      this._paused = false;
-      this._setRunning(false);
+    // The run is over with its last frame, and written so before the tick is
+    // told: a listener that pauses there pauses nothing (a later resume() must
+    // be a no-op, not an N+1th frame), and one that calls start() begins the
+    // next run instead of being refused as redundant.
+    const last = this._repeat > 0 && (this._tick - this._runStartTick) >= this._repeat;
+    if (last) this._running = false;
+    this._dispatchTick(timestamp);
+    if (last) {
+      if (!this._running) this._tellRunning(false);
       return;
     }
 

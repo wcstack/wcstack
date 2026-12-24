@@ -381,7 +381,7 @@ intersection §2.2 と同じ churn 対策。element か options（`box` / `round
 
 ### 13.1 世代カウンタは3系統 — one-shot は capture-only、watch は bump
 - `_permGen`: permission query 用。query ごと＋`dispose()` で bump（§11.4 と同じ形）
-- `_acqGen`: one-shot 用。**bump するのは `dispose()` のみ**で、`getCurrentPosition()` は捕捉するだけ — 並行 one-shot が互いの成功を握りつぶさない（share / contacts の capture-only と同じ判断）。Geolocation API に AbortController が無いため、in-flight one-shot の無効化は世代ガードが唯一の手段
+- `_acqGen`: one-shot 用。**bump するのは `dispose()` のみ**で、`getCurrentPosition()` は捕捉するだけ — 並行 one-shot が互いの成功を握りつぶさない（share / contacts の capture-only と同じ判断）。Geolocation API に AbortController が無いため、in-flight one-shot の無効化は世代ガードが唯一の手段。`loading` は one-shot が 1 つでも走っている間 `true`（`_running` で数える。4.37）、ほかの出力は最後に届いたもの
 - `_watchGen`: `watch()` / `clearWatch()` / `dispose()` で bump。clearWatch→watch の再起動後に届く旧 watch のコールバックは `_watchId` の null チェックでは弾けない（新 watch が再設定するため）ので、世代比較で弾く
 
 ### 13.2 `position` は同値ガード無し（毎 fix 発火）/ 成功 fix は error をクリア

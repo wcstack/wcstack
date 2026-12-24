@@ -236,6 +236,25 @@ test("停止 keeps what arrived, marked 中断, and closes the stream on the ser
   expect(closes.at(-1).reason).toBe("client-abort");
 });
 
+// Not one of the author's: 停止 failed now and then above, because the form moved down as the answer grew and the button
+// (37 px high) had left the pointer when it was released; the click went to the form (2026-12-24).
+test("停止 pressed while lines arrive is still under the pointer when it is released @browsers", async ({ page, request }) => {
+  await shapeNext(request, { tokenMs: 40 });
+  await open(page, "/");
+  await ask(page, "住民票がほしい");
+  const turn = lastTurn(page);
+  const button = page.getByRole("button", { name: "停止" });
+  await expect(turn.locator(".status")).toHaveText(/生成中… [1-9]\d* トークン/);
+  const before = await button.boundingBox();
+  const height = (await turn.boundingBox()).height;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await expect.poll(async () => (await turn.boundingBox()).height).toBeGreaterThan(height + 100); // lines have come
+  expect(Math.round((await button.boundingBox()).y)).toBe(Math.round(before.y));
+  await page.mouse.up();
+  await expect(turn.locator(".status")).toHaveText(/^中断（\d+ トークン）$/);
+});
+
 test("再生成 asks the same question again and the new answer replaces the old one", async ({ page, request }) => {
   await shapeNext(request, { tokenMs: 5 });
   await open(page, "/");

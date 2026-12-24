@@ -2269,3 +2269,21 @@ main（3.3.0 の `a796d712` から 3.4.0・3.5.0 の `dda6320c` まで、78 コ�
   - LP: wcstack.github.io の PR #2。リリースの表示、v4.36.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-WpuOfivZ…`。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、大きさは約 92 KB（94,097 B）、llms（スキルの v4.36.0 から）。
 - **残り**:
   - main を `release/5.0` に取り込む。`release/5.0` で「5.0（未リリース）」にしていた main の 4.36 の印（router・server・state の README）は「4.36 から」に戻し、CHANGELOG の下書きから 4.36.0 で出た項目を外す。#967 で 5.0 の core は 20,445 B になる見込み（測定済み）。
+
+### 4.37.0 の公開（2026-12-24）
+
+- **中身**: minor。#953 の残りの Core（#972〜#975）。I/O の 24 パッケージの src が変わり、`@wcstack/state` の src は変わらない（core 20,474 B のまま、残り 6 B）。patch にしなかったのは、いま動いているページから見える挙動が 3 つ変わるから（CHANGELOG の `Upgrading`: 最後の `tick` での `running`、停止中の recorder の `start()`、storage の `loading` のときの `value`）。
+  - 要素のイベントの中で出したコマンドが、後に出したのと同じに効く。4.36.0 の 12 個に続き、すべての I/O 要素で。#953 の 36 の Core すべてに全数検査が付いた（magnetometer と ambient-light-sensor にも付けた）。media-query と tilt は直すところが無く、検査だけを足した。
+  - 再入が無くても起きる欠陥が 7 つ出た: `stop()` の直後に失われる `<wcs-recorder>` の録画と次の `start()`、`interval` を変えた後の `<wcs-timer>` の `resume`、全画面・ポインターロック・ピクチャーインピクチャーの要求に答えている間の終了、表示の前に閉じた Service Worker の通知（Firefox）、重なった操作の先に終わる `loading`（`<wcs-geo>`・`<wcs-clipboard>`）、話している間の `<wcs-speak>` の `paused`、`close()` の後の `<wcs-midi>` の `TypeError`。
+  - 例: counter-assist の入力欄が、答えが流れてくる間に動かない（#977）。Firefox の e2e が 1 回落ちたのを調べて見つけた —— 押している間に「停止」のボタンが 46〜74 px 動き、クリックが外れていた。4.36.0 の dist でも起きる。
+- **準備**: PR #978（merge commit 901bfe014）。CHANGELOG を `[4.37.0] — 2026-12-24` として締め、docs/upgrading-4x.md（日英）に 4.37.0 の節、固定版 18 か所。「未リリース」の印は README の 20 か所だけで、release.yml が外した。拡張は出さない（2.27.0 の後に lint の変更が無い）。#976（server を `@wcstack/happy-dom` に）は入れていない（著者の判断、2026-12-24）。
+- **main で `minor`、1 回目（run 51466869172）**: 公開の前の「Test all packages」で止まった。npm・タグ・Release には何も出ていない。落ちたのは server の `render.concurrent.router.test.ts` の 1 件で、`<head>` を読む側が 20 ms の固定で待ち、状態が題名を書く前に読んでいた（書き込みを 30 ms 遅らせると手元でも同じ失敗）。題名が書かれるまで待つように直した（#979、テストだけ）。
+- **2 回目（run 51480054025、main 631af2051）**: 成功した（01:11:34Z → 01:47:00Z）。版を上げたコミット 784e4e847、タグ `v4.37.0`、GitHub Release（`sri.json` 付き）。起動は、著者の指示で Claude が `gh workflow run` で行った。
+  - 検証: 直後は npm 44/49（signals・typescript・storage・worker・wcstack がまだ見えなかった —— 実行のログには 49 個とも `+ …@4.37.0` があった）、約 2 分後に全部そろった。npm 49/49・`latest` 49/49・来歴証明 49/49・SRI 44/44・分割エントリのダイジェスト 25/25・固定 URL 8/8。`next` は 5.0.0-rc.3 のまま。
+- **公開後の作業**:
+  - サイズの基準値を 4.37.0 の dist で取り直した（slack は無い。この記録と同じ PR）。src が変わらないので差は版の文字列による 1 B ずつ: `auto.min.js` 63,181 → 63,182 B、分割の core 24,815 → 24,816 B、ssr 6,076 → 6,075 B。`index.esm.js` 66,553 B と `core.min.js` 20,474 B はそのまま。結合の基準値も変わらない。 CLAUDE.md・AGENTS.md は版を置き換えた。
+  - wcstack-skill: PR #89 と注釈付きタグ `v4.37.0`。すべての I/O 要素でイベントの中のコマンド、最後の `tick` の `running`、要求中の終了、recorder・通知・`loading`、versions に 4.36 以下の行。刻印と固定 28 か所（固定 URL 12/12）。
+  - LP: wcstack.github.io の PR #3。リリースの表示、v4.37.0 の一文（日英）、固定版、ステップ 16 の integrity（`sha384-lS6rAHoQ…`。手元の dist・`sri.json`・jsDelivr のファイルの 3 つで一致）、大きさは約 92 KB（94,284 B）、llms（スキルの v4.37.0 から）。
+- **残り**:
+  - main を `release/5.0` に取り込む。試しに取り込んで、衝突は CHANGELOG・CLAUDE.md・`StorageCore.ts` の 3 つだけと確かめてある（5.0 の storage は、キーが無いときに `undefined` を返す）。印は「4.37 から」になる（公開の前は `unreleased-marks.mjs` が 5.0 の側で断るので、公開を待った）。
+  - #953 に書いた、仕様と実装の食い違い（execution model の §4.1・§8・§12 と conformance の一覧）。

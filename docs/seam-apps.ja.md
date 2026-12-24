@@ -1052,6 +1052,8 @@ spec（Chromium で 24 件、うち 9 件は Firefox でも）は、例のサー
 | 道具 | **`defineState` を URL から import する `src=` の state は、tsconfig の `paths` を通してしか型が付かない。** URL の版の固定を外し、作者の `paths` が固定したファイルを名指したままだと、`wcs-schema` は作者の 2 つの schema を違う形に作る —— リテラル型が広がり（`ready: false` が `const` を失う）、`$streamStatus.answer` を読む getter が 4 つの状態を失う: 11 か所。作者のファイルでは、4.33 の `wcs-schema check` は最新と言う。`@wcstack/typescript` の README はこのために固定した jsDelivr の URL を示している | 例は schema と tsconfig なしで着地させた: lint はそれなしで両方の state を読む。記録 |
 | lint × CI | **このリポジトリの lint の実行は、signals のページを読まない。** CI は `--root` を渡さず、`display.html` はモジュールを `/js/queue/display-main.js` から読む: 「nothing to check」。`--root=examples/counter-assist/public` を付けると、lint はモジュールを読み（4.33 の `wcs/signals-dual-entry`）、何も見つけない。lint の README のとおり: `/` からのモジュールは `--root` があるときだけ読む | 記録。CI の実行はすべての例を 1 つのコマンドで見るので、例ごとの root を持たない |
 
+**後から見つかった（2026-12-24）: 「停止」が止めないことがあった。** 作者のテストが Firefox で 1 度落ち、続く 30 回は通った。ボタンのあるフォームは回答の下にあり、行が届くたびに 46〜74px ずつ下がっていた。ボタンの高さは 37px である。押してから離すまでに動くと、ブラウザはクリックをフォームに渡し、回答は流れ続ける。4.36.0 で 150 ミリ秒押すと 6 回中 3 回そうなり、Chromium でも起きた。wcstack ではなく、アプリの配置である。今は、フォームが初めから画面の下端にある。行が届く間ボタンを押し続けるテストを足した。
+
 ### 5.0 の予告を、アプリにかけた（2026-11-29）
 
 4.33.0 の次の minor は、5.0 で変わることを、それをしたページに言う（`[wcs/v5-migration]`、[migration-v5.ja.md](./migration-v5.ja.md)）。アプリの spec はコンソールを読むので、予告を入れたビルドでそれを回すことは、各アプリに「5.0 で変わることをしているか」を尋ねると同時に、各予告に「作者が見たことのないページについて正しいか」を尋ねることになった。Chromium で、8 本の spec の 113 件が予告で落ちた。正しかった予告は 2 つで、残りは予告のほうの誤りだった（[v4-direction-2026-10.md](./v4-direction-2026-10.md) §5.31）。

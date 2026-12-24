@@ -595,4 +595,44 @@ describe("SpeakCore", () => {
       });
     });
   });
+
+  describe("一時停止と失敗、イベントの中のコマンド（issue #953）", () => {
+    it("止めている間に失敗した発話の次が始まると、paused は false に戻る", () => {
+      const core = new SpeakCore();
+      core.speak("a");
+      core.speak("b");
+      synth.fireStart(0);
+      core.pause();
+      synth.firePause(0);
+      expect(core.paused).toBe(true);
+      synth.fireError("synthesis-failed", 0);
+      core.resume();
+      synth.fireStart(1);
+      expect(core.speaking).toBe(true);
+      expect(core.paused).toBe(false);
+    });
+
+    it("pending-changed の中の cancel は、今の発話を取り消す", () => {
+      const core = new SpeakCore();
+      const order: string[] = [];
+      synth.speak.mockImplementation(() => { order.push("speak"); });
+      synth.cancel.mockImplementation(() => { order.push("cancel"); });
+      core.addEventListener("wcs-speak:pending-changed", () => { if (core.pending) core.cancel(); });
+      core.speak("a");
+      expect(order).toEqual(["speak", "cancel"]);
+      expect(core.pending).toBe(false);
+    });
+
+    it("失敗の知らせの中の speak は、失敗を消したまま次を話す", () => {
+      const core = new SpeakCore();
+      const errors = collect(core, "wcs-speak:error");
+      core.speak("a");
+      core.addEventListener("wcs-speak:error-info-changed", () => core.speak("b"), { once: true });
+      synth.fireError("synthesis-failed", 0);
+      expect(core.error).toBeNull();
+      expect(core.errorInfo).toBeNull();
+      expect(core.pending).toBe(true);
+      expect(errors.at(-1) ?? null).toBeNull();
+    });
+  });
 });

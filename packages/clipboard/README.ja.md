@@ -163,7 +163,7 @@ DOM の autoTrigger は書き込み（`writeText`）のみを起動します。�
 | ----------------- | ----------------------------------------- | --------------------------------------------------------------------- |
 | `text`            | `wcs-clipboard:read`                      | 直近の `readText()` / `read()` のプレーンテキスト（なければ `null`）。 |
 | `items`           | `wcs-clipboard:read`                      | `read()` から正規化した `ClipboardItem` スナップショット（`{ types, data }[]`）、なければ `null`。 |
-| `loading`         | `wcs-clipboard:loading-changed`           | 非同期の read/write 中は `true`。                                     |
+| `loading`         | `wcs-clipboard:loading-changed`           | 非同期の read/write 中は `true`。操作が重なったときは、最後の 1 つが終わるまで `true` のままです。4.37 から。それまでは、最初に終わったものが `false` にしていました。 |
 | `error`           | `wcs-clipboard:error`                     | 正規化された `{ name, message }`（例: `NotAllowedError`, `NotSupportedError`）。 |
 | `errorInfo`       | `wcs-clipboard:error-info-changed`        | serializable な失敗 taxonomy（`WcsIoErrorInfo`）、または `null`。追加的で `error.name` から導出（`NotSupportedError` → `capability-missing`、`NotAllowedError` → `not-allowed`、その他 → `clipboard-error`）。`error` の shape は不変。 |
 | `readPermission`  | `wcs-clipboard:read-permission-changed`   | `clipboard-read` の `"prompt"` / `"granted"` / `"denied"` / `"unsupported"`。 |
