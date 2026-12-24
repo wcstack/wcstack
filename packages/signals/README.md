@@ -579,10 +579,10 @@ Warnings:
 ## Development
 
 ```bash
-npm run build            # clean → tsc → rollup (dual entry: index + dom)
+npm run build            # clean → tsrs → rollup (dual entry: index + dom)
 npm test                 # vitest run
 npm run test:coverage    # coverage (thresholds 100/100/100/100)
-npm run lint             # eslint src
+npm run lint             # oxlint src
 ```
 
 ## License
