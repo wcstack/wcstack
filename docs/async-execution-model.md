@@ -18,7 +18,7 @@
 3. Generation guards are designed as two concepts: **world generation** (the `dispose()` boundary) and **operation generation** (per lane) (§4). `dispose()` invalidates every lane (MUST)
 4. **The first-class means of cancellation is bumping the generation.** `AbortSignal` and native handles are additional means for releasing resources; correctness rests on the generation (§6)
 5. A timeout is "a cancellation whose reason is running out of time". Its result is an `error` envelope (`name: "TimeoutError"`); it does not raise the `cancelled` axis (§7)
-6. Automatic retry MUST be **finite**. It MUST NOT retry after an **intentional stop** or a **permanent error** (§8)
+6. Automatic retry MUST have an **upper bound the page can set**. It MUST NOT retry after an **intentional stop** or a **permanent error** (§8)
 7. Failures are never-throw, landing in the `error` property. The envelope MUST at minimum expose a readable `message`. **A user-initiated dismissal is not an error — it belongs on the `cancelled` axis** (§9)
 8. State properties MUST have a same-value guard; event-natured values MUST NOT (guidelines §3.3). Any other deduplication is chosen from the decision table in §10
 9. The reference state machine in §3 is **normative as internal semantics**; there is no obligation to expose a `status` enum as an observable (and if you do, it is additive and does not change protocol vocabulary)
@@ -123,20 +123,22 @@ Guidelines §3.4 says only "have a `_gen`". This section defines its **canonical
 - MUST bump on `dispose()`. Bumping on `observe()` is optional
 - **Every async continuation** (a then, a callback, a timer, a retry timer, a listener registration) MUST capture the generation when it starts and compare it when it fires. Retry timers included (worker's capture of its restart timer is the precedent)
 - Where there are separate counters per lane, `dispose()` MUST bump **all of them** — miss even one and that lane keeps writing stale values into a torn-down element ([multi-promise-io-node-design.md](./multi-promise-io-node-design.md) (ja) §3)
-- **Exemption**: a node whose every path is synchronous (the four sensor siblings, network, tilt, …) has no async continuation to compare against and needs no generation (precedents recorded in timing contract §8.2 / §9.4 / §10.3). The grounds for the exemption — that every path is synchronous — MUST be recorded in the timing contract
+- **Exemption**: a node needs no generation in either of these cases, and which one it is MUST be recorded in the timing contract
+  - every path is synchronous, so there is no async continuation to compare against (magnetometer, ambient-light-sensor, network, resize; timing contract §9.4 / §10.3 / §12.4 are the precedents)
+  - what it writes after waiting is only the browser's answer itself (the permission state and `error`), touching no subscription and no resource (`requestPermission()` of accelerometer, gyroscope and tilt; timing contract §8.2 / §9.7; idle's command of the same name too, §14.4). Overlapping calls write in the order their answers arrive
 
 ### 4.2 operation generation
 
 - A lane whose exclusivity mode is `latest` (§5) **bumps on every operation start**, invalidating the continuations of the superseded older operation
 - `overlap` / `exhaust` / `queue` lanes do not bump per operation (that is what the mode means). They only capture the generation; only dispose (and an explicit cancel) invalidates
-- One counter MAY serve as both world and operation generation (fetch's `_gen` bumps on operation start *and* on dispose, covering both). But "does this lane bump per operation?" is an explicit design decision per lane, and the reason MUST be written in a field comment (share's "capture-only, bumped on dispose alone" and credential's "per-call bump" comments are the precedents)
+- One counter MAY serve as both world and operation generation (fetch's `_gen` bumps on operation start *and* on dispose, covering both). But "does this lane bump per operation?" is an explicit design decision per lane, and the reason MUST be written in a field comment (the comments on share's `OperationLane` (`exhaust`) and credential's `OperationLane` (`latest`) are the precedents)
 - **A boolean flag MUST NOT be used instead** — dispose→observe flips it false→true again and old continuations slip through (guidelines §3.4)
 
 ### 4.3 Lanes
 
 - A lane is an independent unit of exclusivity. **Generations and cancellations MUST NOT interfere across lanes** — starting or cancelling an operation in one lane must not invalidate what is in flight in another
 - Examples: geolocation has three lanes (one-shot acquisition `_acqGen`, watch `_watchGen`, permission `_permGen`); clipboard has two (async op `_acqGen`, permission `_permGen`)
-- Several commands MAY share one lane (credential's `get()`/`store()` share a single `_gen` and supersede each other). Where they do, the design document MUST state that supersession happens between those commands
+- Several commands MAY share one lane (credential's `get()`/`store()` share a single lane and supersede each other). Where they do, the design document MUST state that supersession happens between those commands
 - **A permission probe is a standard lane.** A node that monitors permission SHOULD isolate it as its own `_permGen` lane (precedents: geolocation / clipboard / listen / permission)
 
 ---
@@ -147,14 +149,14 @@ Each lane MUST declare one of the following.
 
 | Mode | Meaning | What happens to the older in-flight work | Precedents |
 |---|---|---|---|
-| **`latest`** | a new start supersedes the running execution (switchMap style) | aborted where possible (§6.2) and its result discarded by the generation bump | fetch, upload, camera(acquire), credential, eyedropper, idle(start), fullscreen, screen-orientation(lock), recorder(start) |
+| **`latest`** | a new start supersedes the running execution (switchMap style) | aborted where possible (§6.2) and its result discarded by the generation bump | fetch, upload, camera(acquire), credential, eyedropper, idle(start), fullscreen, pointer-lock, picture-in-picture, screen-orientation(lock), midi(request), audio(resume/suspend) |
 | **`queue`** | queued and run in order; an explicit cancel clears everything | kept alive (waits for its predecessor) | speak |
-| **`exhaust`** | while running or establishing, a new start is an idempotent no-op | kept alive | timer/raf start (idempotent while running), sse (same url), broadcast (same name), worker (same src), wakelock (`_acquiring` flag), geolocation watch (idempotent while watching) |
-| **`overlap`** | several in-flight operations are allowed but **not tracked individually**; each completion overwrites the observation surface in arrival order (last arrival wins), a success clearing an earlier failure; `loading` alone is counted, and stays `true` until the last operation has ended. The generation is capture-only (invalidated by dispose alone) | kept alive (nothing is superseded) | share / contacts (in practice serialized by the OS modal), clipboard read/write, geolocation getCurrentPosition |
+| **`exhaust`** | while running or establishing, a new start is an idempotent no-op | kept alive | share / contacts (while the dialog is open), recorder(start, while recording), timer/raf start (idempotent while running), sse (same url), broadcast (same name), worker (same src), wakelock (`_acquiring` flag), geolocation watch (idempotent while watching) |
+| **`overlap`** | several in-flight operations are allowed but **not tracked individually**; each completion overwrites the observation surface in arrival order (last arrival wins), a success clearing an earlier failure; `loading` alone is counted, and stays `true` until the last operation has ended. The generation is capture-only (invalidated by dispose alone) | kept alive (nothing is superseded) | clipboard read/write, geolocation getCurrentPosition |
 | **`parallel`** | several in-flight operations **tracked individually** | — | **reserved word; no precedent, out of scope** (the (a)/(b)/(c) choice in [multi-promise-io-node-design.md](./multi-promise-io-node-design.md) (ja) comes first) |
 
 - When in doubt: one-shot defaults to `latest`, a stream's establishment command to `exhaust` (SHOULD — these are the modes of the existing majority, and they close off the "an old request's result overwrites a newer one" problem by default)
-- Choose `overlap` only where superseding carries no meaning (SHOULD): a modal operation the platform serializes (share), or an operation that completes quickly from a single supplier (clipboard). **The design document MUST state that last-arrival-wins overwriting can occur**
+- Choose `overlap` only where superseding carries no meaning (SHOULD), such as an operation that completes quickly from a single supplier (clipboard). A modal of which the platform opens one at a time (share, contacts) is `exhaust`. **The design document MUST state that last-arrival-wins overwriting can occur**
 - `exhaust`'s "ignore" has to mean **idempotent** (converging on the same desired state), not silently dropped. Restarting with changed settings is done through `dispose()`→`observe()` or an explicit restart command (guidelines §3.5)
 - websocket's `connect()` is classified as `latest` for the connection lane (a new connect closes and replaces the old connection). "Stream, therefore exhaust" is not the rule — declaring **per lane** is the discipline here
 
@@ -186,8 +188,8 @@ A node with automatic retry (reconnect / restart / re-acquire / auto-restart) MU
 
 | Element | Meaning | Norm |
 |---|---|---|
-| `max` | the budget of retry attempts | **MUST be finite.** Unbounded retry is forbidden |
-| `interval` | how long to wait before retrying | The default is a fixed interval (every node that has retry today uses a fixed one). Exponential backoff MAY be added additively as an opt-in input; when it is, the default stays fixed (protecting existing behavior) |
+| `max` | the budget of retry attempts | **The page MUST be able to set an upper bound.** A retry repeated on a timer has an input for the count. Its default SHOULD be finite; where the retry itself is opt-in, the default MAY be `Infinity` (`max-reconnects` of websocket and sse, `max-restarts` of worker: the node does not know when the other side comes back, and one that gave up stays disconnected after it has). The README MUST then say that the default is unlimited. A node that re-acquires at most once per outside event (wakelock and camera, when the page becomes visible again) needs no such input |
+| `interval` | how long to wait before retrying | The default is a fixed interval (every node that has retry today uses a fixed one). Where the bound defaults to `Infinity`, the interval alone limits how fast it repeats (worker's `restart-interval` defaults to 0, so a worker that may crash as it starts needs `max-restarts` or an interval). Exponential backoff MAY be added additively as an opt-in input; when it is, the default stays fixed (protecting existing behavior) |
 | `resetOn` | which "forward progress" signal restores the budget | SHOULD reset on a successful establishment (open) or on receiving a result (websocket resets on open; listen resets on receiving a result). A cumulative cap with no reset condition (worker) is also acceptable, but has to be stated |
 | `excludeWhen` | conditions under which retry is forbidden | It MUST NOT retry after an **intentional stop** (close/stop/dispose, WebSocket close code 1000) or a **permanent error** (permission denied / `NotAllowedError` / not-allowed) |
 
@@ -195,7 +197,7 @@ Additional norms:
 
 - **Distinguish transient from permanent errors** (SHOULD — camera's `NotReadableError` (transient: keep desired) versus `NotAllowedError` (permanent: drop desired))
 - Automatic re-acquisition in a hold node happens only while desired is set. On a permanent refusal it MUST drop desired (§3.3)
-- Where the platform has reconnection built in, delegate rather than duplicating it (SHOULD — sse delegates to EventSource's native reconnection and uses `readyState` to tell reconnecting from permanently CLOSED)
+- Where the platform has reconnection built in, delegate rather than duplicating it (SHOULD — sse delegates to EventSource's native reconnection and uses `readyState` to tell reconnecting from permanently CLOSED; its `auto-reconnect` reopens only what the browser gave up on, CLOSED. EventSource does not say why it gave up, so a permanent error cannot be told apart, and what stops it is `max-reconnects`)
 - The safe default for retry is **off** (SHOULD — listen's `maxRestarts=0` default; in some domains, such as an echo loop, retrying is itself harmful)
 - A retry timer's continuation is subject to generation comparison too (MUST, §4.1)
 
@@ -248,7 +250,7 @@ As in guidelines §3.6: public methods do not throw, and where they return a Pro
 
 ---
 
-## 12. Inventory of existing nodes (informative, as of 2026-07-11)
+## 12. Inventory of existing nodes (informative, as of 2026-12-25)
 
 This table **ratifies**; it is not normative. It describes the existing implementations in the vocabulary of this document. Deviations and notes are recorded after it.
 
@@ -256,10 +258,10 @@ This table **ratifies**; it is not normative. It describes the existing implemen
 |---|---|---|---|---|---|---|
 | fetch | one-shot | 1 (per-op bump) | latest | AbortController + generation | — | — |
 | upload | one-shot | 1 (per-op bump) | latest | XHR.abort() + generation | — | — |
-| websocket | stream | 2 (`_gen` + `_socketGen`) | connect=latest | close(), intent flag | fixed interval, cap, code 1000 excluded, reset on open | — |
-| sse | stream | 2 (`_gen` + `_connGen`) | exhaust (same url) | close() | delegated to EventSource | — |
-| broadcast | stream | 1 (open + dispose) | exhaust (same name) | close() | — | — |
-| worker | stream | 1 | exhaust (same src) | terminate() | restartOnError, fixed interval, cumulative cap | — |
+| websocket | stream | 2 (`_gen` + `_socketGen`) | connect=latest | close(), intent flag | auto-reconnect (off by default): fixed interval, cap (default `Infinity`), code 1000 excluded, reset on open. `stale-after` treats a silent connection as lost | — |
+| sse | stream | 2 (`_gen` + `_connGen`) | exhaust (same url); another url replaces | close() | delegated to EventSource. What it gave up on: auto-reconnect (off by default), fixed interval, cap (default `Infinity`), reset on open. `stale-after` reopens a silent stream | — |
+| broadcast | stream | 1 (open + dispose) | exhaust (same name); another name replaces | close() | — | — |
+| worker | stream | 1 | exhaust (same src); another src replaces | terminate() | restart-on-error (off by default): fixed interval (default 0), cumulative cap (default `Infinity`) | — |
 | timer | stream | 2 (`_gen` + `_runGen`) | exhaust (idempotent while running) | stop() | — | — |
 | raf | stream | 1 (arming counter) | exhaust (idempotent while running) | stop() + cancelAnimationFrame (best-effort) | — | — |
 | geolocation | one-shot + stream + monitor | 3 (`_acqGen`/`_watchGen`/`_permGen`) | acquisition=overlap (capture-only), watch=exhaust | clearWatch(), generation | — | native `timeout` passed through |
@@ -270,25 +272,33 @@ This table **ratifies**; it is not normative. It describes the existing implemen
 | notification | one-shot + fire + monitor | 1 (observe + dispose) | overlap (tracked individually by tag) | close(tag)/closeAll() | only the show backend's TypeError fallback | — |
 | wakelock | hold | 1 + `_acquiring` flag | exhaust (idempotent while acquiring) | release(), generation | visibility re-acquisition + lease renewal + coalesced retry (stops on denial) | — |
 | camera | hold | 1 (bumped on acquire) | latest (switchMap; an orphan stream is stopped and discarded) | generation (orphan stopped) | visibility resume, transient/permanent distinction | — |
-| recorder | session | 1 (bumped on start) | latest (start is idempotent while recording) | stop() | — | — |
+| recorder | session | 1 (bumped on start) | exhaust (start is idempotent while recording; one issued while the clip of a `stop()` is awaited begins once it has arrived) | stop() | — | — |
 | permission | monitor | 1 (`_permGen`) | — (query captures) | generation | — | — |
 | defined | monitor (monotonically terminal) | 1 | — (monotonic) | generation + timeout clear | — | note: `timeout` resolves pending→missing (§7) |
-| share | one-shot | 1 (**bumped on dispose only**) | overlap (the OS modal serializes) | none (dismissal→cancelled) | — | — |
-| contacts | one-shot | 1 (bumped on dispose only) | overlap (same) | dismissal→cancelled | — | — |
+| share | one-shot | 1 (`OperationLane`) | exhaust | none (dismissal→cancelled) | — | — |
+| contacts | one-shot | 1 (`OperationLane`) | exhaust | dismissal→cancelled | — | — |
 | credential | one-shot | 1 (**per-call bump, shared by get/store**) | latest (supersedes across commands) | dismissal (`NotAllowedError`)→cancelled | — | — |
 | eyedropper | one-shot | 1 (per-op bump) | latest | AbortController + generation | — | — |
 | idle | one-shot establishment + monitor | 1 (bumped on start/stop/dispose) | latest (start supersedes) | AbortController + generation | — | — |
 | fullscreen | one-shot + monitor | 1 (per-op bump) | latest | generation | — | — |
 | screen-orientation | monitor + one-shot(lock) | lock lane (last wins) | lock=latest | generation invalidated by unlock()/dispose() | — | — |
-| the four sensor siblings / network / tilt | monitor / stream | **none (exempt: every path is synchronous**, §4.1) | — | stop() | — | — |
+| pointer-lock | one-shot + monitor | 1 (per-op bump) | latest (an exit while a request awaits its answer leaves as soon as it is granted) | generation | — | — |
+| picture-in-picture | one-shot + monitor | 1 (per-op bump) | latest (same) | generation | — | — |
+| midi | one-shot establishment + stream + monitor | 1 (bumped on request/close/dispose; `_pendingGen` marks the request in flight) | request=latest, observe=exhaust (does nothing while requesting or connected) | close(), generation | — | — |
+| audio | one-shot(resume/suspend) + graph | 1 (bumped on resume/suspend/dispose) | latest | generation | — | — |
+| debounce / throttle | clock (coalesces calls) | 1 (**bumped on dispose only**) | — (the last call's value stays) | cancel() | — | note: `max-wait` bounds the wait; it is not §7's timeout |
+| intersection | monitor | 1 (bumped on observe/reobserve/dispose) | latest (the observer is rebuilt) | dispose(), generation | — | — |
+| media-query | monitor | 1 (bumped per subscription and on dispose) | latest (a new query subscribes again) | dispose(), generation | — | — |
+| accelerometer / gyroscope / tilt | monitor / stream + one-shot(requestPermission) | **none (exempt**, §4.1: only the answer is written after the wait) | requestPermission=overlap | stop() | — | — |
+| magnetometer / ambient-light-sensor / network / resize | monitor / stream | **none (exempt**, §4.1: every path is synchronous) | — | stop() / dispose() | — | — |
 
 **Recorded deviations and notes**:
 
 - listen is controlled by an `_active` intent flag plus a restart budget rather than an operation generation. Ratified as intent management for a stream session (the async continuations that need a generation exist only on the permission lane)
 - fetch's and upload's HTTP error envelope `{ status, statusText, body }` is ratified as the dialect of §9.2
 - websocket / share / fullscreen putting a raw Error / Event into `error` is ratified under §9.2 (new nodes normalize into the envelope)
-- All four nodes with retry (websocket / worker / listen / wakelock) use a fixed interval; there is still no adopter of exponential backoff (per §8's `interval` norm, introducing it would be opt-in)
-- timer / raf / permission / the sensor family have no error surface at all (they have no persistent failure mode). §9 applies only to nodes that do
+- Of the four nodes that retry repeatedly, websocket / sse / worker use a fixed interval and listen restarts right after the session's `end`; there is still no adopter of exponential backoff (per §8's `interval` norm, introducing it would be opt-in)
+- timer / raf / permission / network / resize / media-query / intersection / debounce have no error surface at all (they have no persistent failure mode). §9 applies only to nodes that do
 
 ---
 
@@ -300,7 +310,7 @@ In addition to guidelines §10, a node with async execution does not merge until
 - [ ] Each lane's exclusivity mode (§5) is declared. For `latest`, it bumps per operation; otherwise the reason for capture-only is written in a field comment
 - [ ] `dispose()` invalidates the generation of **every lane** (with a test)
 - [ ] Cancellation rests on the generation, with a native abort as a best-effort companion (§6). Where an AbortController is used, cleanup goes through an identity check
-- [ ] Where automatic retry exists, it is described with §8's four elements (max/interval/resetOn/excludeWhen) and is finite, excludes intentional stops, and excludes permanent errors (with tests)
+- [ ] Where automatic retry exists, it is described with §8's four elements (max/interval/resetOn/excludeWhen) and has an input for the bound (if it defaults to `Infinity`: opt-in, and stated in the README), excludes intentional stops, and excludes permanent errors (with tests)
 - [ ] Where a `timeout` exists, its result is an error with `name: "TimeoutError"` and it does not raise `cancelled` (§7)
 - [ ] The error envelope exposes `message` (plus `name`) (§9.2). Clear-on-success versus sticky is declared and recorded in the timing contract
 - [ ] A user-initiated dismissal is normalized onto the `cancelled` axis (§9.3)

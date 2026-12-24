@@ -18,7 +18,7 @@
 3. 世代ガードは **world generation**（`dispose()` 境界）と **operation generation**（レーン単位）の2概念で設計する（§4）。`dispose()` は全レーンを無効化する（MUST）
 4. **キャンセルの第一級手段は世代 bump**。`AbortSignal` / ネイティブハンドルはリソース解放のための追加手段であり、正しさは世代が担う（§6）
 5. タイムアウトは「時間切れを理由とするキャンセル」。結果は `error` envelope（`name: "TimeoutError"`）であり、`cancelled` 軸は立てない（§7）
-6. 自動再試行は必ず**有限**（MUST）。**意図的停止**と**恒久エラー**の後に再試行してはならない（MUST NOT、§8）
+6. 自動再試行には、ページが決められる**上限**を持たせる（MUST）。**意図的停止**と**恒久エラー**の後に再試行してはならない（MUST NOT、§8）
 7. 失敗は never-throw で `error` プロパティへ。envelope は最低 `message` を読める形（MUST）。**利用者都合の中断（dismiss）は error ではなく `cancelled` 軸**（§9）
 8. 状態プロパティは同値ガード MUST・イベント性は同値ガード MUST NOT（guidelines §3.3）。それ以外の重複排除は §10 の決定表から選ぶ
 9. §3 の参照状態機械は**内部意味論の規範**であり、`status` enum を observable として公開する義務はない（公開する場合も additive とし、プロトコル語彙は変えない）
@@ -123,20 +123,22 @@ guidelines §3.4 は「`_gen` を持て」とだけ定めている。本節は�
 - `dispose()` で必ず bump（MUST）。`observe()` での bump は任意
 - **すべての非同期継続**（then / コールバック / タイマー / 再試行タイマー / リスナー登録）は開始時に世代を捕捉し、発火時に照合する（MUST）。再試行タイマーも対象（worker の restart タイマー捕捉が先例）
 - レーンごとに別カウンタを持つ場合、`dispose()` は**全カウンタ**を bump しなければならない（MUST — 1本でも取りこぼすと、そのレーンだけ torn-down 要素への stale 書き込みが残る。[multi-promise-io-node-design.md](./multi-promise-io-node-design.md) §3）
-- **免除**: 全パスが同期のノード（sensor 4兄弟・network・tilt 等）には照合すべき非同期継続が存在しないため世代は不要（timing 契約 §8.2 / §9.4 / §10.3 に記録済みの先例）。免除の根拠（全パス同期であること）を timing 契約に記録する（MUST）
+- **免除**: 次のどちらかなら世代は不要。どちらに当たるかを timing 契約に記録する（MUST）
+  - 全パスが同期で、照合すべき非同期継続が存在しない（magnetometer・ambient-light-sensor・network・resize。timing 契約 §9.4 / §10.3 / §12.4 が先例）
+  - 待った後に書くのが、ブラウザの答えそのもの（許可の状態と `error`）だけで、購読もリソースも触らない（accelerometer・gyroscope・tilt の `requestPermission()`。timing 契約 §8.2 / §9.7。idle の同じコマンドも、§14.4）。重なった呼び出しは、答えの届いた順に書く
 
 ### 4.2 operation generation（操作世代）
 
 - 排他モード `latest`（§5）のレーンは**操作開始ごとに bump** し、置換された古い操作の継続を無効化する
 - `overlap` / `exhaust` / `queue` のレーンは per-op bump しない（それがモードの定義）。世代は捕捉のみ行い、dispose（と明示 cancel）だけが無効化する
-- 1つのカウンタが world と op を兼ねてよい（fetch の `_gen` は「操作開始でも dispose でも bump」で両方を担う）。ただし「per-op bump するか否か」はレーンごとの明示的な設計判断であり、フィールドコメントに理由を書く（MUST — share の「capture-only、dispose のみ bump」・credential の「per-call bump」のコメントが先例）
+- 1つのカウンタが world と op を兼ねてよい（fetch の `_gen` は「操作開始でも dispose でも bump」で両方を担う）。ただし「per-op bump するか否か」はレーンごとの明示的な設計判断であり、フィールドコメントに理由を書く（MUST — share の `OperationLane`（`exhaust`）と credential の `OperationLane`（`latest`）のコメントが先例）
 - **boolean フラグでの代替は禁止**（MUST NOT — dispose→observe で false→true に戻り、古い継続がすり抜ける。guidelines §3.4）
 
 ### 4.3 レーン
 
 - レーン = 独立した排他単位。**レーン間で世代・キャンセルが干渉してはならない（MUST）** — 片方のレーンの操作開始やキャンセルが、もう片方の in-flight を無効化してはいけない
 - 例: geolocation は 3レーン（one-shot 取得 `_acqGen` / watch `_watchGen` / permission `_permGen`）、clipboard は 2レーン（非同期 op `_acqGen` / permission `_permGen`）
-- 1レーンを複数コマンドが共有してもよい（credential の `get()`/`store()` が単一 `_gen` を共有し相互 supersede する先例）。共有する場合、コマンド間で supersede が起きることを設計ドキュメントに明記する（MUST）
+- 1レーンを複数コマンドが共有してもよい（credential の `get()`/`store()` が単一の lane を共有し相互 supersede する先例）。共有する場合、コマンド間で supersede が起きることを設計ドキュメントに明記する（MUST）
 - **permission probe は標準レーン**。permission 監視を持つノードは専用の `_permGen` レーンとして分離する（SHOULD — geolocation / clipboard / listen / permission の先例）
 
 ---
@@ -147,14 +149,14 @@ guidelines §3.4 は「`_gen` を持て」とだけ定めている。本節は�
 
 | モード | 意味 | 古い in-flight の扱い | 先例 |
 |---|---|---|---|
-| **`latest`** | 新しい開始が古い実行を置換する（switchMap 型） | 中断（可能なら §6.2）＋世代 bump で結果破棄 | fetch, upload, camera(acquire), credential, eyedropper, idle(start), fullscreen, screen-orientation(lock), recorder(start) |
+| **`latest`** | 新しい開始が古い実行を置換する（switchMap 型） | 中断（可能なら §6.2）＋世代 bump で結果破棄 | fetch, upload, camera(acquire), credential, eyedropper, idle(start), fullscreen, pointer-lock, picture-in-picture, screen-orientation(lock), midi(request), audio(resume/suspend) |
 | **`queue`** | 積んで順に実行。明示 cancel で全消し | 生かす（先行が完了するまで待つ） | speak |
-| **`exhaust`** | 実行中・確立中は新規開始を冪等 no-op にする | 生かす | timer/raf の start（running 中冪等）, sse（同一 url）, broadcast（同一 name）, worker（同一 src）, wakelock（`_acquiring` フラグ）, geolocation watch（watching 中冪等） |
-| **`overlap`** | 複数 in-flight を許容するが**個別追跡はしない**。各完了が到着順に観測面へ上書き（後着勝ち。成功は、先に届いた失敗を消す）。`loading` だけは数えていて、最後の操作が終わるまで `true` のまま。世代は capture-only（dispose のみ無効化） | 生かす（どれも置換されない） | share / contacts（実際は OS モーダルが直列化）, clipboard の read/write, geolocation の getCurrentPosition |
+| **`exhaust`** | 実行中・確立中は新規開始を冪等 no-op にする | 生かす | share / contacts（ダイアログが開いている間）, recorder(start、録画中), timer/raf の start（running 中冪等）, sse（同一 url）, broadcast（同一 name）, worker（同一 src）, wakelock（`_acquiring` フラグ）, geolocation watch（watching 中冪等） |
+| **`overlap`** | 複数 in-flight を許容するが**個別追跡はしない**。各完了が到着順に観測面へ上書き（後着勝ち。成功は、先に届いた失敗を消す）。`loading` だけは数えていて、最後の操作が終わるまで `true` のまま。世代は capture-only（dispose のみ無効化） | 生かす（どれも置換されない） | clipboard の read/write, geolocation の getCurrentPosition |
 | **`parallel`** | 複数 in-flight を**個別に追跡**する | — | **予約語。先例なし・スコープ外**（[multi-promise-io-node-design.md](./multi-promise-io-node-design.md) の (a)/(b)/(c) 選択が先） |
 
 - 迷ったら: one-shot は `latest`、stream の確立コマンドは `exhaust` を既定とする（SHOULD — 既存分布の最頻であり、「古いリクエストの結果が新しい結果を上書きする」問題を既定で塞ぐ）
-- `overlap` を選ぶのは「置換が意味を持たない」場合に限る（SHOULD）: プラットフォームが直列化するモーダル操作（share）、完了が速く供給者が単一の操作（clipboard）。**後着勝ちの上書きが起きうることを設計ドキュメントに明記する（MUST）**
+- `overlap` を選ぶのは「置換が意味を持たない」場合に限る（SHOULD）: 完了が速く供給者が単一の操作（clipboard）など。プラットフォームが一度に 1 つしか開かないモーダル（share・contacts）は `exhaust` にする。**後着勝ちの上書きが起きうることを設計ドキュメントに明記する（MUST）**
 - `exhaust` の「無視」は黙殺ではなく**冪等**（同じ望ましい状態に収束する）であることが条件。設定を変えての再開始は `dispose()`→`observe()` か明示 restart コマンドで行う（guidelines §3.5）
 - websocket の `connect()` は接続レーンとしては `latest`（新 connect が旧接続を閉じて置換）に分類する。「stream だから exhaust」ではなく、**レーン単位**で宣言するのが本書の規律
 
@@ -186,8 +188,8 @@ guidelines §3.4 は「`_gen` を持て」とだけ定めている。本節は�
 
 | 要素 | 意味 | 規範 |
 |---|---|---|
-| `max`（上限） | 再試行回数の予算 | **有限であること（MUST）**。無限再試行は禁止 |
-| `interval`（間隔） | 再試行までの待ち | 既定は固定間隔（現行の全採用ノードが固定間隔）。指数バックオフは opt-in 入力として additive に追加してよい（MAY）。導入時は既定を fixed のままにする（既存挙動保護） |
+| `max`（上限） | 再試行回数の予算 | **ページが上限を決められること（MUST）**。時間で繰り返す再試行は、回数の入力を持つ。既定は有限にする（SHOULD）。ただし再試行そのものが opt-in なら、既定を `Infinity` にしてよい（MAY — websocket・sse の `max-reconnects`、worker の `max-restarts`。相手がいつ戻るかをノードは知らず、途中で諦めると、戻った後もつながらないままになる）。その場合は、既定が無制限であることを README に書く（MUST）。外の出来事 1 回につき高々 1 回だけ取り直すもの（wakelock・camera の、ページが再び見えたとき）に、回数の入力は要らない |
+| `interval`（間隔） | 再試行までの待ち | 既定は固定間隔（現行の全採用ノードが固定間隔）。上限の既定が `Infinity` のノードでは、間隔だけが繰り返しの速さを抑える（worker の `restart-interval` の既定は 0 なので、起動直後に落ちる worker には `max-restarts` か間隔を指定する）。指数バックオフは opt-in 入力として additive に追加してよい（MAY）。導入時は既定を fixed のままにする（既存挙動保護） |
 | `resetOn`（予算リセット） | どの「前進シグナル」で回数を戻すか | 成功確立（open）や成果受信（result）でリセットする（SHOULD — websocket は open で、listen は result 受信でリセットする先例）。リセット条件を持たない累積 cap（worker）も許容されるが、その旨を明記する |
 | `excludeWhen`（除外条件） | 再試行してはならない条件 | **意図的停止**（close/stop/dispose、WebSocket close code 1000）と**恒久エラー**（permission denied / `NotAllowedError` / not-allowed）では再試行してはならない（MUST NOT） |
 
@@ -195,7 +197,7 @@ guidelines §3.4 は「`_gen` を持て」とだけ定めている。本節は�
 
 - **一時エラーと恒久エラーを区別する**（SHOULD — camera の `NotReadableError`（一時: desired 維持）と `NotAllowedError`（恒久: desired 破棄）の先例）
 - hold 型の自動再獲得は desired が立っている間のみ。恒久拒否で desired を落とす（MUST、§3.3）
-- プラットフォームが再接続を内蔵しているなら委譲し、自前実装と二重化しない（SHOULD — sse は EventSource のネイティブ再接続に委譲し、`readyState` で再接続中/恒久 CLOSED を判別する先例）
+- プラットフォームが再接続を内蔵しているなら委譲し、自前実装と二重化しない（SHOULD — sse は EventSource のネイティブ再接続に委譲し、`readyState` で再接続中/恒久 CLOSED を判別する先例。`auto-reconnect` が開き直すのは、ブラウザが諦めた CLOSED だけ。諦めた理由を EventSource は知らせないので、恒久エラーかどうかは見分けられず、止めるのは `max-reconnects`）
 - 再試行の安全既定は **off**（SHOULD — listen の `maxRestarts=0` 既定が先例。エコーループ等、再試行自体が害になるドメインがある）
 - 再試行タイマーの継続も世代照合の対象（MUST、§4.1）
 
@@ -248,7 +250,7 @@ guidelines §3.6 のとおり。公開メソッドは例外を投げず、Promis
 
 ---
 
-## 12. 既存ノード実態インベントリ（informative、2026-07-11 時点）
+## 12. 既存ノード実態インベントリ（informative、2026-12-25 時点）
 
 本表は**追認**であり規範ではない。本書の語彙で既存実装を記述したもの。逸脱・特記は末尾に記録する。
 
@@ -256,10 +258,10 @@ guidelines §3.6 のとおり。公開メソッドは例外を投げず、Promis
 |---|---|---|---|---|---|---|
 | fetch | one-shot | 1（per-op bump） | latest | AbortController＋世代 | — | — |
 | upload | one-shot | 1（per-op bump） | latest | XHR.abort()＋世代 | — | — |
-| websocket | stream | 2（`_gen`＋`_socketGen`） | connect=latest | close()・意図フラグ | 固定間隔・cap・code1000 除外・open でリセット | — |
-| sse | stream | 2（`_gen`＋`_connGen`） | exhaust（同一 url） | close() | EventSource ネイティブ委譲 | — |
-| broadcast | stream | 1（open＋dispose） | exhaust（同一 name） | close() | — | — |
-| worker | stream | 1 | exhaust（同一 src） | terminate() | restartOnError 固定間隔・累積 cap | — |
+| websocket | stream | 2（`_gen`＋`_socketGen`） | connect=latest | close()・意図フラグ | auto-reconnect（既定 off）: 固定間隔・cap（既定 `Infinity`）・code1000 除外・open でリセット。`stale-after` で切れたとみなす | — |
+| sse | stream | 2（`_gen`＋`_connGen`） | exhaust（同一 url）、別の url は置換 | close() | EventSource ネイティブ委譲。諦めたものは auto-reconnect（既定 off）: 固定間隔・cap（既定 `Infinity`）・open でリセット。`stale-after` で開き直す | — |
+| broadcast | stream | 1（open＋dispose） | exhaust（同一 name）、別の name は置換 | close() | — | — |
+| worker | stream | 1 | exhaust（同一 src）、別の src は置換 | terminate() | restart-on-error（既定 off）: 固定間隔（既定 0）・累積 cap（既定 `Infinity`） | — |
 | timer | stream | 2（`_gen`＋`_runGen`） | exhaust（running 冪等） | stop() | — | — |
 | raf | stream | 1（arming counter） | exhaust（running 冪等） | stop()＋cancelAnimationFrame（best-effort） | — | — |
 | geolocation | one-shot＋stream＋monitor | 3（`_acqGen`/`_watchGen`/`_permGen`） | 取得=overlap（capture-only）・watch=exhaust | clearWatch()・世代 | — | ネイティブ `timeout` 素通し |
@@ -270,25 +272,33 @@ guidelines §3.6 のとおり。公開メソッドは例外を投げず、Promis
 | notification | one-shot＋fire＋monitor | 1（observe＋dispose） | overlap（tag で個別管理） | close(tag)/closeAll() | show backend の TypeError フォールバックのみ | — |
 | wakelock | hold | 1＋`_acquiring` フラグ | exhaust（獲得中冪等） | release()・世代 | visibility 再獲得＋lease-renewal＋coalesced retry（denied で停止） | — |
 | camera | hold | 1（acquire で bump） | latest（switchMap。orphan stream は停止して破棄） | 世代（orphan 停止） | visibility resume・一時/恒久区別 | — |
-| recorder | セッション | 1（start で bump） | latest（recording 中は start 冪等） | stop() | — | — |
+| recorder | セッション | 1（start で bump） | exhaust（recording 中は start 冪等。`stop()` のクリップを待つ間の start は、届いてから始める） | stop() | — | — |
 | permission | monitor | 1（`_permGen`） | —（query は capture） | 世代 | — | — |
 | defined | monitor（単調終端） | 1 | —（単調） | 世代＋timeout clear | — | ※`timeout` は pending→missing 確定機能（§7 注意） |
-| share | one-shot | 1（**dispose のみ bump**） | overlap（OS モーダルが直列化） | なし（dismiss→cancelled） | — | — |
-| contacts | one-shot | 1（dispose のみ bump） | overlap（同上） | dismiss→cancelled | — | — |
+| share | one-shot | 1（`OperationLane`） | exhaust | なし（dismiss→cancelled） | — | — |
+| contacts | one-shot | 1（`OperationLane`） | exhaust | dismiss→cancelled | — | — |
 | credential | one-shot | 1（**per-call bump、get/store 共有**） | latest（コマンド間 supersede あり） | dismiss（`NotAllowedError`）→cancelled | — | — |
 | eyedropper | one-shot | 1（per-op bump） | latest | AbortController＋世代 | — | — |
 | idle | one-shot 確立＋monitor | 1（start/stop/dispose で bump） | latest（start は supersede 型） | AbortController＋世代 | — | — |
 | fullscreen | one-shot＋monitor | 1（per-op bump） | latest | 世代 | — | — |
 | screen-orientation | monitor＋one-shot(lock) | lock レーン（後勝ち） | lock=latest | unlock()/dispose() で世代無効化 | — | — |
-| sensor 4兄弟 / network / tilt | monitor / stream | **なし（全パス同期のため免除**、§4.1） | — | stop() | — | — |
+| pointer-lock | one-shot＋monitor | 1（per-op bump） | latest（要求の答えを待つ間の解除は、通り次第に解除する） | 世代 | — | — |
+| picture-in-picture | one-shot＋monitor | 1（per-op bump） | latest（同上） | 世代 | — | — |
+| midi | one-shot 確立＋stream＋monitor | 1（request/close/dispose で bump。`_pendingGen` は待っている要求の印） | request=latest、observe=exhaust（要求中・接続中は何もしない） | close()・世代 | — | — |
+| audio | one-shot(resume/suspend)＋グラフ | 1（resume/suspend/dispose で bump） | latest | 世代 | — | — |
+| debounce / throttle | 時計（呼び出しをまとめる） | 1（**dispose のみ bump**） | —（最後の呼び出しの値が残る） | cancel() | — | ※`max-wait` は待つ長さの上限で、§7 とは別 |
+| intersection | monitor | 1（observe/reobserve/dispose で bump） | latest（観察者を作り直す） | dispose()・世代 | — | — |
+| media-query | monitor | 1（購読ごとと dispose で bump） | latest（条件を変えると購読し直す） | dispose()・世代 | — | — |
+| accelerometer / gyroscope / tilt | monitor / stream＋one-shot(requestPermission) | **なし（免除**、§4.1。待った後に書くのは答えだけ） | requestPermission=overlap | stop() | — | — |
+| magnetometer / ambient-light-sensor / network / resize | monitor / stream | **なし（免除**、§4.1。全パス同期） | — | stop() / dispose() | — | — |
 
 **逸脱・特記の記録**:
 
 - listen は操作世代でなく `_active` 意図フラグ＋restart budget で制御する。stream セッションの「意図」管理として追認（世代が必要な非同期継続は permission レーン側にのみ存在する）
 - fetch / upload の HTTP エラー envelope `{ status, statusText, body }` は §9.2 の方言として追認
 - websocket / share / fullscreen が生 Error / Event を error に流すのは §9.2 の追認対象（新規ノードは envelope へ正規化）
-- 再試行を持つ4ノード（websocket / worker / listen / wakelock）はいずれも固定間隔で、指数バックオフの採用例はまだ無い（§8 の `interval` 規範どおり、導入する場合は opt-in）
-- timer / raf / permission / sensor 系は error 面自体を持たない（永続失敗モードが無い）。§9 は「error 面を持つノード」にのみ適用される
+- 繰り返す再試行を持つ4ノードのうち、websocket / sse / worker は固定間隔、listen はセッションの `end` の直後に再開する。指数バックオフの採用例はまだ無い（§8 の `interval` 規範どおり、導入する場合は opt-in）
+- timer / raf / permission / network / resize / media-query / intersection / debounce は error 面自体を持たない（永続失敗モードが無い）。§9 は「error 面を持つノード」にのみ適用される
 
 ---
 
@@ -300,7 +310,7 @@ guidelines §10 に加えて、非同期実行を持つノードは以下を満�
 - [ ] 各レーンの排他モード（§5）を宣言した。`latest` なら per-op bump、それ以外なら capture-only である理由をフィールドコメントに書いた
 - [ ] `dispose()` が**全レーン**の世代を無効化する（テストあり）
 - [ ] キャンセルは世代が正、ネイティブ中断は best-effort 併用（§6）。AbortController を使うなら identity check で後始末する
-- [ ] 自動再試行があるなら §8 の4要素（max/interval/resetOn/excludeWhen）で記述し、有限・意図的停止除外・恒久エラー除外を満たす（テストあり）
+- [ ] 自動再試行があるなら §8 の4要素（max/interval/resetOn/excludeWhen）で記述し、上限の入力（既定が `Infinity` なら opt-in であることと README の記載）・意図的停止除外・恒久エラー除外を満たす（テストあり）
 - [ ] `timeout` を持つなら結果は `name: "TimeoutError"` の error であり `cancelled` を立てない（§7）
 - [ ] error envelope は `message`（＋`name`）を読める形（§9.2）。成功時クリア or sticky を宣言し timing 契約に記録した
 - [ ] 利用者都合の dismiss は `cancelled` 軸に正規化した（§9.3）

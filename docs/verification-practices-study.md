@@ -221,3 +221,17 @@ Boris Cherny's [thread on how he uses Claude Code](https://x.com/bcherny/status/
 5. **The e2e suite in parallel jobs.**
 
 Not taken: approving pull requests automatically. A release ships from main, and main has no branch protection.
+
+### 4.7 Mutation testing on the lines a pull request changes (#958, added 2026-12-25)
+
+The coverage thresholds are close to 100 %, but coverage only says that a test ran the line. Breaking the code a little and looking whether a test fails showed that in debounce no test notices 86 of 669 changes: with the `event.preventDefault()` its README describes removed, every test still passes.
+
+`mutation.yml` runs [mizchi/mutator](https://github.com/mizchi/mutator) over the lines a pull request to main changes, and says the changes no test noticed as warnings on the diff and in the job summary.
+
+- **Observe mode.** What it finds never fails the pull request: some of the changes alter no behaviour. Whether to keep it is decided after about ten pull requests.
+- **The changed lines only.** `state` alone has 16,742 mutants, and running them all would take about a day.
+- **Not on pull requests to `release/**`.** One that merges main would go over the lines main's own pull requests already did.
+- **Left out:** the generated copies (`src/protocol/`, `operationLane.ts`, `platformCapability.ts`), `mcp` (its tests fail under mutator) and `testing` (it fails on Vitest 5).
+- **At most ten warnings a step.** That is GitHub's limit; the job summary has them all.
+
+This job alone uses Node 24 and Vitest 5. Moving the whole repository to Vitest 5 would make the replacement unnecessary; that is decided separately.

@@ -1,0 +1,138 @@
+name: Mutation (observe)
+
+# Mutation testing on the lines a pull request changes: each is broken a little, and a change no test notices is said on
+# the diff and in the job summary (docs/verification-practices-study.md §4.7). Coverage says a test ran the line, not
+# that a test checked what it did. Observe mode: a finding never fails the pull request. Many findings are gaps in the
+# tests; some change nothing a test could see.
+on:
+  pull_request:
+    branches: [main]
+    # A change to this workflow must run it, or the change lands untested.
+    paths: ["packages/*/src/**", ".github/workflows/mutation.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  NPM_CONFIG_AUDIT: "false"
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.detect.outputs.packages }}
+      trial: ${{ steps.detect.outputs.trial }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Only the packages whose own src changed. scripts/verify.mjs also selects the packages that depend on
+      # them, which have no changed line to mutate. The generated copies (protocol/, io-core/) are left out,
+      # and so are mcp (its tests fail under mutator only) and testing (helpers.test.ts fails on Vitest 5).
+      # With none selected and this workflow changed: a trial run, over one small file of debounce.
+      - id: detect
+        run: |
+          set -euo pipefail
+          packages=$(git diff --name-only --diff-filter=d "$BASE_SHA" HEAD -- 'packages/*/src/*.ts' \
+              ':(exclude)packages/*/src/protocol/*' \
+              ':(exclude)packages/*/src/core/operationLane.ts' \
+              ':(exclude)packages/*/src/core/platformCapability.ts' \
+              ':(exclude)packages/mcp/*' ':(exclude)packages/testing/*' \
+              ':(exclude)packages/vscode-wcs/*' ':(exclude)packages/wcstack/*' \
+            | cut -d/ -f2 | sort -u | jq -Rnc '[inputs]')
+          trial=false
+          if [ "$packages" = '[]' ] && ! git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/mutation.yml; then
+            packages='["debounce"]'
+            trial=true
+          fi
+          echo "selected: $packages (trial: $trial)"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "trial=$trial" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    needs: detect
+    if: ${{ needs.detect.outputs.packages != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        package: ${{ fromJson(needs.detect.outputs.packages) }}
+    env:
+      PACKAGE: ${{ matrix.package }}
+      TRIAL: ${{ needs.detect.outputs.trial }}
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # mutator needs 24; the other jobs stay on 22
+          cache: npm
+          cache-dependency-path: packages/${{ matrix.package }}/package-lock.json
+      - run: npm ci
+      # For this job only (--no-save): mutator supports Vitest 5, and the lockfiles are on 4.x (4.0.x fails).
+      # --force: @vitest/coverage-v8 and @vitest/ui stay on 4.x; mutator uses neither.
+      # Installed in the package, not run with npx: from npx's cache Vite does not load mutator's setup file.
+      # Before the link step below, which an npm install would undo.
+      - name: Install mutator and Vitest 5 (not saved)
+        run: npm install --no-save --force --no-fund @mizchi/mutator@0.5.10 vitest@5.1.2
+      # The same two steps as ci.yml's `ci` job: server's tests need the state of this tree.
+      - name: Build @wcstack/state from source
+        if: ${{ matrix.package == 'server' }}
+        working-directory: packages/state
+        run: |
+          npm ci
+          npm run build
+      - name: Link the freshly built state into server's node_modules
+        if: ${{ matrix.package == 'server' }}
+        run: |
+          rm -rf node_modules/@wcstack/state
+          mkdir -p node_modules/@wcstack
+          ln -s ../../../state node_modules/@wcstack/state
+      - run: npm run build
+      # The verdicts of the earlier pushes: only what changed since is run again.
+      - uses: actions/cache@v4
+        with:
+          path: packages/${{ matrix.package }}/.mutator
+          key: mutator-${{ matrix.package }}-${{ github.event.pull_request.number }}-${{ github.sha }}
+          restore-keys: mutator-${{ matrix.package }}-${{ github.event.pull_request.number }}-
+      # mutator writes an annotation for each mutant no test detects, with the path from the package's root;
+      # sed makes it the path from the repository's, so that it shows on the pull request's diff.
+      # GitHub keeps the first ten warnings of a step: the job summary has them all.
+      - name: Run mutator on the changed lines
+        id: mutator
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [ "$TRIAL" = true ]; then target=(--include src/autoTrigger.ts); else target=(--since "$BASE_SHA"); fi
+          node_modules/.bin/mutator "${target[@]}" --time-budget 600 \
+            --exclude 'src/protocol/**' \
+            --exclude 'src/core/operationLane.ts' \
+            --exclude 'src/core/platformCapability.ts' \
+            | sed -uE "s#^(::[a-z]+ file=)#\1packages/$PACKAGE/#" \
+            | tee "$RUNNER_TEMP/mutation.txt"
+      - name: Job summary
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.mutator.outcome }}
+        run: |
+          {
+            echo "### Mutation: $PACKAGE"
+            if [ "$TRIAL" = true ]; then echo; echo 'A trial run over `src/autoTrigger.ts`: this pull request changes the workflow and no source.'; fi
+            echo
+            echo '```'
+            sed -n '/^mutants:/,$p' "$RUNNER_TEMP/mutation.txt" | grep -v '^::' || echo 'no result (see the log)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # said, because the step above cannot fail the job
+          if [ "$OUTCOME" != success ]; then echo "::warning title=Mutation ($PACKAGE)::mutator did not finish ($OUTCOME): see its log"; fi
