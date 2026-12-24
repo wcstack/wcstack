@@ -579,7 +579,7 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - rc は `release/*` のブランチから `premajor-rc` / `prerelease-rc` で出し、npm `next` に載る。stable は main から `release` で出す。`major` は常に拒まれる。
   - rc の間、main は patch だけにする（§8 の 1）。ブランチと main が離れないようにするため。
   - rc の間、CHANGELOG は次の major の下書きを `[Unreleased]` に置く。
-  - `ci.yml` と `e2e.yml` は main への PR でしか走らない。ブランチでは `node scripts/verify.mjs --base main --worktree` を手元で回す。
+  - `ci.yml` と `e2e.yml` は main と `release/**` への PR で走る（2026-12-24 から。それまでは main だけ）。PR を作らずに push するときは `node scripts/verify.mjs --base main --worktree` を手元で回す。
 - **一緒に出すもの**: 移行の手引き（`docs/migration-v5.md` と `.ja.md`）、5.0 の規則を持つ VS Code 拡張の major、wcstack-skill、サイズの基準値の取り直し。
 - **SSR**: エンジンは `<wcs-ssr version>` を major.minor で比べるので、`@wcstack/server` とクライアントは一緒にデプロイする（4.0 と同じ）。
 
@@ -917,3 +917,6 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - 5.0 で違うところ: `whenDefined` は、クラスが断った束縛だけを失敗させる（#834）まま、行が置かれるのを待つ分だけを外した。`command.` の試験は、テンプレートの登録簿で定義を待つことを見る。
   - main の試験の直しも入った: 6 本の spec が、結び付いた値を待ってから操作する（`load` の直後のクリックは、結び付く前なのでどこにも届かない）。
   - 確かめたこと（この取り込みに CI は走らない）: state の lint・型検査・ビルド・サイズと結合のゲート（`core.min.js` 20,445 → 20,416 B、上限まで 64 B）、state（3,646 件）・router・devtools・wcstack の `test:coverage`。同じ変更を入れて作り直した dist の上で、e2e の全体（Chromium と Firefox）を再試行なしで 1 回: 936 件とも通った。
+- 2026-12-25: **4.37.1 の公開の後、main を取り込んだ。** ソースで入るものは無い（4.37.1 の中身の #956 の直しは、rc.4 の前に取り込み済み）。
+  - main から入ったもの: `release/**` への PR でも `ci.yml` と `e2e.yml` が走る（#986）、e2e を 3 つに分けて並べる（#987）、週 1 回の深い検査 `deep.yml`（#989。定期の実行は main だけ）、`REVIEW.md` と脅威モデル `docs/SECURITY.md`（#985）、router-admin の spec が見出しを待つ（#992）、4.37.1 の公開の記録（#995）。
+  - dist・`package.json`・`package-lock.json`・サイズの基準値・README の固定版はこちら（rc.4）。CHANGELOG は `[Unreleased]` から 4.37.1 で出た #956 の項目を外し、main の `[4.37.1]` を `[4.37.0]` の上に置いた。git は衝突を出さずに下書きの見出しを `[4.37.1]` に変えるので、取り込みのたびに見る。
