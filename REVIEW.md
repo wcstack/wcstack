@@ -2,6 +2,8 @@
 
 What a review of a change in this repository looks for. CLAUDE.md has the rules themselves; this file says which ones matter most, what to skip, and when to stop. A reviewer reads it from the base branch, never from the change under review.
 
+- **日本語版**: [REVIEW.ja.md](./REVIEW.ja.md)
+
 ## What failure looks like here
 
 - **A page fails without a word.** A binding, a command or an event does nothing and no message says so. This is the worst outcome: rank it above an exception.

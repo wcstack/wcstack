@@ -214,7 +214,7 @@
 
 Boris Cherny の [Claude Code の使い方のスレッド](https://x.com/bcherny/status/2135821783450460597)（2026-12-24）と、そこからリンクされた[コードレビューの記事](https://claude.dev/blog/solving-code-review-at-anthropic/)を、リポジトリと照らし合わせた。多くはこの検討で導入済みだった: `verify` スキル、ゲートの変更の可視化、`failOnFlakyTests`、サイズの上限。作者は次の 5 つを足すと決めた。最初の 2 つは 1 つの PR に、残りはそれぞれ別の PR にする。
 
-1. **[REVIEW.md](../REVIEW.md)。** §2.8 でレビューのスキルが読むことにしたが、ファイルが無かった。
+1. **[REVIEW.ja.md](../REVIEW.ja.md)。** §2.8 でレビューのスキルが読むことにしたが、ファイルが無かった。
 2. **[SECURITY.ja.md](./SECURITY.ja.md)**（脅威モデル）。何を信頼し、何をページに任せるかが、各パッケージの README と csp.md に散らばっていた。
 3. **週 1 回の深い検査。** 全列挙テストとプロパティテストは、PR では浅く、選ばれたパッケージだけで走る。
 4. **`release/*` への PR の CI。** これまで無かった。

@@ -2,7 +2,7 @@
 
 - **対象読者**: 脆弱性を報告する人、変更をレビューする人、ページのセキュリティ要件に wcstack が合うかを判断する人
 - **位置づけ**: まとめ。規範となる文は各行のリンク先にある。リンク先を変えたら、ここも変える
-- **関連**: [csp.ja.md](./csp.ja.md)、[sri.ja.md](./sri.ja.md)、[REVIEW.md](../REVIEW.md)
+- **関連**: [csp.ja.md](./csp.ja.md)、[sri.ja.md](./sri.ja.md)、[REVIEW.ja.md](../REVIEW.ja.md)
 - **English**: [SECURITY.md](./SECURITY.md)
 
 ## 脆弱性の報告
