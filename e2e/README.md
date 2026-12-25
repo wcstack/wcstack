@@ -223,3 +223,7 @@ happy-dom では再現しない挙動を対象にしています。
 コミット済み dist が古くてもスイートは常にワーキングツリー相当を検証します。
 スイートは 3 つのジョブに分けて並列に走らせます（`--shard`）。手元で 1 つ分だけ走らせるには
 `npm test -- --shard=2/3`。落ちたテストの成果物は、ジョブごとに `playwright-report-<番号>` に入ります。
+
+PR では `package-lock.json` の Playwright（とそのブラウザ）で走ります。毎週日曜の実行だけは、その時点の
+最新の Playwright を入れて main で走らせ、失敗すると issue を開きます。手で走らせるときは
+`workflow_dispatch` の `playwright` に `latest` を選びます（docs/verification-practices-study.ja.md §4.8）。
