@@ -928,3 +928,4 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - main から入ったもの: `npm ci` の監査を CI で止める（#993）、lint を oxlint に、型検査を tsrs に替える（#994）、`<wcs-sse>` が `beforeunload` で 1 タスク待つのを WebKit だけにする（#991）、非同期の実行モデルの文書を実装に揃える（#953）と、変えた行だけのミューテーションテスト（#958）（ともに #998）。
   - 衝突は `packages/typescript` の `package.json` と `package-lock.json`、CHANGELOG だけ。`typescript-7`（content mapper の検査が使う）は残し、lock は作り直した。5.0 だけにあるソースも、直すところなしで oxlint と tsrs を通った。
   - sse の README の「4.38（未リリース）」は「5.0（未リリース）」にした（`unreleased-marks.mjs` が 5.0 の側で断るため）。4.38 が出たら「4.38 から」に戻し、CHANGELOG の `[Unreleased]` から sse の項目を外す。
+- 2026-12-25: **e2e のブラウザの更新を main から取り込んだ（#999）。** Playwright 1.66.1（Chromium 161・Firefox 162）になり、このブランチの e2e も #956 の挙動を見られる版で走る。最新の Playwright での週 1 回の実行は main だけ。衝突は CLAUDE.md の 1 か所（全数検査の行はこちらの「12 pages, 126 orders」を残した）。
