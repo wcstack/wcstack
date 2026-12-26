@@ -6,7 +6,7 @@
  * nearest name (did-you-mean, the same rule as lint), how to fix it, and a pointer to lint where
  * lint really detects the case. The full `auto` bundle installs it.
  */
-import { chain, first, handled, hooks, known, type Feature } from "../hooks";
+import { chain, first, handled, hooks, known, type Claimed, type Feature } from "../hooks";
 import type { Engine } from "../engine";
 import { parsePath, type Pattern } from "../pattern";
 import { raiseError } from "../parser/raiseError";
@@ -219,8 +219,9 @@ function check(engine: Engine): void {
     while (up !== null && !wrote?.has(up)) up = up.parent;
     if (up !== null) continue;
     // under the mount path of a volume on the page still loading: checked again once it settles (3.x D22)
-    const v = [...((engine.root as ParentNode | null)?.querySelectorAll(`${config.tagNames.state}[mount]`) ?? [])]
-      .find((e) => !settled.has(e) && (p.path + ".").startsWith(e.getAttribute("mount") + "."));
+    const covers = [...((engine.root as ParentNode | null)?.querySelectorAll(`${config.tagNames.state}[mount]`) ?? [])]
+      .filter((e) => (p.path + ".").startsWith(e.getAttribute("mount") + "."));
+    const v = covers.find((e) => !settled.has(e));
     if (v !== undefined) {
       done.delete(p);
       void (v as WcsState).initializePromise.then(() => {
@@ -229,6 +230,8 @@ function check(engine: Engine): void {
       });
       continue;
     }
+    // under a volume that was refused or did not load: that is reported, and is why the path is not there (#1008)
+    if (covers.some((e) => (e as unknown as { claimed: Claimed | null }).claimed?.pending?.())) continue;
     // a row of `for: groups.0.items` with a row getter declared on `groups.*.items.*` (#388)
     const w = engine.patterns.peek(parsePath(p.path).pattern);
     let rowGetter = "";
@@ -1480,6 +1483,50 @@ function volumeClaimed(el: Element, root: Node): void {
   else document.defaultView?.addEventListener("load", look, { once: true });
 }
 
+// ---------------------------------------------------------------- where the state comes from
+
+/** What `connectedCallback` starts, and what waits for `setInitialState()`: private members of `WcsState` (element.ts). */
+interface Sourced extends HTMLElement {
+  loadState(): Promise<Record<string, any>>;
+  receiveInitial: unknown;
+}
+
+const MODULE = '<script type="module">export default { … }</script>';
+
+/** The elements looked at (one taken out before its state came starts again). */
+const sourced = new WeakSet<Element>();
+
+/**
+ * A `<wcs-state>` connected, before it loads its state.
+ * - Its JSON (`state=`, `json=`, a `.json` `src`) does not parse: the browser's message says where, not that the text is
+ *   written as a JavaScript object, so what was thrown says that too (#1011).
+ * - It names no source, and holds JSON or `export default` that is not a module script: nothing of it is read, and it
+ *   waits for `setInitialState()` without a word. Told after the page's `load`, if it still waits (#1005).
+ */
+function sources(element: HTMLElement): void {
+  const el = element as Sourced;
+  if (el.hasAttribute("bind-component") || sourced.has(el)) return;
+  sourced.add(el);
+  const src = el.getAttribute("src");
+  if (el.hasAttribute("state") || (src === null ? el.hasAttribute("json") : /\.json(?:[?#]|$)/.test(src))) {
+    const load = el.loadState;
+    el.loadState = () => load.call(el).catch((e: unknown) => {
+      // (`<`: an HTML page came in the file's place, not a mistake in how it is written)
+      if (!(e instanceof SyntaxError) || e.message.includes("'<'")) throw e;
+      throw new SyntaxError(`${e.message} — the state is read as JSON, not as a JavaScript object: keys and strings in double quotes, no comments, no trailing comma. For a JavaScript object use ${MODULE} or src="./state.js".`, { cause: e });
+    });
+    return;
+  }
+  if (src !== null) return;
+  const look = (): void => void setTimeout(() => {
+    if (!el.isConnected || !el.receiveInitial) return;
+    if (!el.querySelector('script[type="application/json"]') && !/^\s*(\{|export\s+default\b)/.test(el.textContent!)) return;
+    console.warn(`[@wcstack/state] [wcs/state-content-ignored] The state written inside <${el.localName}${el.hasAttribute("mount") ? ` mount="${el.getAttribute("mount")}"` : ""}> is not read: it waits for setInitialState(), and nothing is drawn. Put the JSON script outside it and name its id (state="data"), or use json=, src="./data.json" or ${MODULE}.`);
+  });
+  if (document.readyState === "complete") look();
+  else document.defaultView?.addEventListener("load", look, { once: true });
+}
+
 export const diagnostics: Feature = {
   name: "diagnostics",
   hooks,
@@ -1507,6 +1554,7 @@ export const diagnostics: Feature = {
     // asked before what claims it, whichever add-on was installed first
     const claim = hooks.claim;
     hooks.claim = (el, root) => {
+      sources(el);
       if (el.hasAttribute("mount")) volumeClaimed(el, root);
       return claim ? claim(el, root) : null;
     };

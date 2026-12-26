@@ -151,6 +151,8 @@ export interface Claimed {
   start(state: Record<string, any>, built: () => void): Promise<void> | void;
   /** A failure resolves `connectedCallbackPromise` instead (a volume settles without grafting, as 3.x). */
   lenient?: boolean;
+  /** A volume that has not grafted. Once its promise settled: refused, or its state failed to load (reported). */
+  pending?(): boolean;
   connected(): void;
   disconnected(): void;
   /** `setInitialState` after the start. */

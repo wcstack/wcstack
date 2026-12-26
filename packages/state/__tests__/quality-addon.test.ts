@@ -280,7 +280,7 @@ describe("SSR と volume（B2）", () => {
     const spy = vi.spyOn(console, "error").mockImplementation((...a) => { errors.push(a.map(String).join(" ")); });
     try {
       await host(`<wcs-state enable-ssr></wcs-state><wcs-state mount="cart"></wcs-state>`, [{ cart: 1 }, { n: 1 }]);
-      expect(errors).toContain(`[@wcstack/state] <wcs-state mount="cart"> will not graft: the root state already has "cart".`);
+      expect(errors).toContain(`[@wcstack/state] <wcs-state mount="cart"> will not graft: the root state already has "cart". Remove it from the root state, or set it to undefined.`);
     } finally {
       spy.mockRestore();
     }

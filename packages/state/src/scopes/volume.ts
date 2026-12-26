@@ -147,7 +147,9 @@ function graft(v: Volume, engine: Engine): void {
   let at: any = target;
   for (const s of segs) at = at == null ? undefined : at[s];
   // a root hydrated from a server snapshot (ssr/ssr.ts) has the volume's data there already: adopted
-  if (at !== undefined && (engine as any).hydrated !== true) return fail(v, `will not graft: the root state already has "${v.path}".`);
+  if (at !== undefined && (engine as any).hydrated !== true) return fail(v, `will not graft: the root state already has "${v.path}".${
+    // (what a volume grafted there before is not the author's to remove)
+    grafted.get(engine)?.some((o) => o.path === v.path) ? "" : " Remove it from the root state, or set it to undefined."}`);
   const chroot = chrootOf(engine, v.path);
   v.chroot = chroot;
   // the data; accessors and methods (bound to the chroot) apart, as root accessors at `p.<key>`,
@@ -275,6 +277,7 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
   return {
     // a volume that cannot load resolves its connectedCallbackPromise (3.x; it reports, as below)
     lenient: true,
+    pending: () => v.engine === null,
     start(state): Promise<void> | void {
       if (contested) problem = take();
       if (problem !== null) return fail(v, problem);
