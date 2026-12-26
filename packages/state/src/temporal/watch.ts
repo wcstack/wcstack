@@ -232,6 +232,15 @@ export class WatchRuntime {
     });
   }
 
+  /**
+   * The page gives a DCC an input (the `given` hook), before the watches are active: kept in `early` as an element's
+   * write is. The definition's `$connectedCallback` ran, or waits for something, and did not see it; whether an
+   * input comes before that or here depends on which of the two states loaded first — docs/seam-apps.md, garden-plots.
+   */
+  given(on: boolean): void {
+    this.relaying = on && !this.active;
+  }
+
   /** Calls fn for every row at p.depth, creating the lists on the way (they then stay synced). */
   private eachRow(p: Pattern, k: number, parent: StateRow | null, fn: (row: StateRow) => void): void {
     const engine = this.engine;

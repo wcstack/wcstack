@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>fixture: :state(loading) and :state(error) of wcs-state</title>
+  <!-- #1004: what a page shows while a state's file is on its way, or when it failed, is CSS — the page has
+       no bindings to show it with before the root has loaded. The spec holds and fails the two files. -->
+  <style>
+    .spinner, .failed { display: none; }
+    body:has(wcs-state:state(loading)) .spinner { display: block; }
+    body:has(wcs-state:state(error)) .failed { display: block; }
+  </style>
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+</head>
+<body>
+  <wcs-state mount="recipes" src="./state-css-states.recipes.json"></wcs-state>
+  <wcs-state src="./state-css-states.root.json"></wcs-state>
+  <p class="spinner">Loading</p>
+  <p class="failed">Failed</p>
+  <h1 data-wcs="textContent: title"></h1>
+  <ul><template data-wcs="for: recipes.items"><li data-wcs="textContent: .name"></li></template></ul>
+</body>
+</html>

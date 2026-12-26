@@ -30,6 +30,11 @@ export interface Hooks {
   /** A write landed: `direct` for a data write (then `old` is the value before, `value` the new one). */
   /** `element`: an element wrote it (a binding's write-back or its initial value), not code. */
   written?: ((engine: Engine, p: Pattern, row: StateRow | null, old: unknown, value: unknown, direct: boolean, element?: boolean) => void) | null;
+  /**
+   * The page is about to give an instance's state a value (`on`), and gave it: a DCC's input, written through the
+   * element's accessor. The temporal add-on keeps one that comes before the watches start (WatchRuntime.early).
+   */
+  given?: ((engine: Engine, on: boolean) => void) | null;
   /** A change reached a getter occurrence whose cached value was current (it may now differ). */
   getterReached?: ((engine: Engine, g: Pattern, row: StateRow | null) => void) | null;
   /** A list was reconciled with a new value; `old` are its rows before. */

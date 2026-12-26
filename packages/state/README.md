@@ -432,6 +432,23 @@ The browser also evaluates form 5's `<script type="module">` itself — being in
 
 > **Under a Content-Security-Policy:** form 5 (inline `<script type="module">`) is evaluated through a `blob:` URL and therefore requires either the page's nonce on the `<script>` that loads state (the blob: import inherits it) or `script-src blob:`. If you enforce a strict CSP, use form 4 (`src="./state.js"`) instead — it needs no extra directive. Note that the browser evaluates form 5's `<script>` itself as well: under a CSP that shows up as one violation in the console unless that `<script>` carries the nonce too, and otherwise (with that nonce, or with no CSP) its top-level code runs twice — keep side effects out of it. See [docs/csp.md](../../docs/csp.md).
 
+### Showing that a state is loading, or failed
+
+Since 5.0 (not released yet), `<wcs-state>` has two custom states that CSS reads with [`:state()`](https://developer.mozilla.org/en-US/docs/Web/CSS/:state), under the names `<wcs-fetch>` uses:
+
+| State | On while |
+|---|---|
+| `loading` | from the first connection until the bindings are built (a volume: until it is grafted) |
+| `error` | initialization failed: the source could not be read, or a volume was refused. A failed `$connectedCallback` is not one: the page is bound |
+
+```css
+.spinner, .failed { display: none; }
+body:has(wcs-state:state(loading)) .spinner { display: block; }
+body:has(wcs-state:state(error)) .failed { display: block; }
+```
+
+A spinner bound with `data-wcs` cannot show this for the root state: until it has loaded there are no bindings, and if it fails there never are. To show one only when the load takes a while, delay it in CSS (`animation: appear .2s .3s both`). A `<wcs-state>` waiting for `setInitialState()`, and a volume waiting for its root, are `loading` too. Data the page fetches later is `<wcs-fetch>`'s to report (`loading` / `error`). Where the browser has no `:state()` (before Chrome 125, Safari 17.4 and Firefox 126), neither state is set, and a rule with `:state()` in it is ignored.
+
 ### Mounting Additional State (`mount=`)
 
 There is **one state tree per root**. To split state across modules, mount a volume: its data grafts onto the root tree at the mount path, and bindings read it by prefix.

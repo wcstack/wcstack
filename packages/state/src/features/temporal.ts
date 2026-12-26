@@ -64,6 +64,7 @@ export const temporal: Feature = {
     hooks.declare = chain(hooks.declare, declare);
     hooks.element = chain(hooks.element, element);
     hooks.written = chain(hooks.written, (engine, p, row, old, value, direct, element) => live(engine)?.watch.written(p, row, old, value, direct, element));
+    hooks.given = chain(hooks.given, (engine, on) => live(engine)?.watch.given(on));
     hooks.getterReached = chain(hooks.getterReached, (engine, g, row) => {
       const rt = live(engine);
       if (rt === undefined) return;
