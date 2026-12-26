@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/wakelock","version":"5.0.0-rc.5"};
+var pkg = {"name":"@wcstack/wakelock","version":"5.0.0"};
 
 /**
  * wakelockCapabilities.ts

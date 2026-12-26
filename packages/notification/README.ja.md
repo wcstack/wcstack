@@ -140,7 +140,7 @@ wireNotificationClicks();
 
 `notice` は reactive な入力（属性なし）: 変化した値を書くと通知を表示します。`notify(title, options)` の per-call オプションはこれら属性既定値にキー単位で優先します。
 
-**`null` と `undefined`。** 属性に対応する入力（`mode`・`body`・`icon`・`badge`・`tag`・`lang`・`dir`・`requireInteraction`・`silent`・`renotify`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0（未リリース）から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`notice` はどちらも無視します（値が無いことは通知ではありません）。
+**`null` と `undefined`。** 属性に対応する入力（`mode`・`body`・`icon`・`badge`・`tag`・`lang`・`dir`・`requireInteraction`・`silent`・`renotify`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`notice` はどちらも無視します（値が無いことは通知ではありません）。
 
 ## Observable プロパティ（出力）
 
@@ -163,7 +163,7 @@ wireNotificationClicks();
 | `close(tag)` | `tag` の通知を閉じる。まだ表示されていない Service Worker の通知は、表示され次第に閉じる。4.37 から。それまでは、Firefox で開いたまま残っていた。 |
 | `closeAll()` | この要素が表示した全通知を閉じる。                                                |
 
-5.0（未リリース）から、宣言は `notify` が要るものを言います: `requires: ["granted"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、許可の無いときの通知は今までどおり拒まれます（`[wcs/command-not-ready]`）。
+5.0 から、宣言は `notify` が要るものを言います: `requires: ["granted"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、許可の無いときの通知は今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 ## `:state()` による CSS スタイリング
 

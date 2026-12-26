@@ -325,13 +325,13 @@ interface IGuardContext {          // frozen snapshot of the match being entered
 | an object | Enter the route **and** commit the object as `<wcs-router>.data` (a loader — see below). When several guards on the chain return objects they are shallow-merged parent → child. |
 | a non-empty string | Cancel and redirect to that absolute path — a **dynamic** redirect target. It wins over the `guard` attribute. |
 | `false` (or any other falsy value: `undefined`, `null`, `""`) | Cancel and redirect to the path in the `guard` attribute. |
-| it throws, or its promise rejects | Since 5.0 (not released yet): as `false`, and what was thrown is reported with `console.error` (`[wcs/guard-failed]`). Up to 4.x the navigation failed: the URL had changed, and the page before stayed (a blank page on a direct load). |
+| it throws, or its promise rejects | Since 5.0: as `false`, and what was thrown is reported with `console.error` (`[wcs/guard-failed]`). Up to 4.x the navigation failed: the URL had changed, and the page before stayed (a blank page on a direct load). |
 
 A cancelled navigation commits nothing and fires nothing, whichever way it was cancelled.
 
 #### GuardHandler (wcs-guard-handler)
 
-Place as a child of `<wcs-route>` to declaratively define a guard decision function. Export the function as the `default export` from a `<script type="module">` — or, since 5.0 (not released yet), from a file named by `src`. The `<wcs-guard-handler>` element itself is removed from the DOM after parsing.
+Place as a child of `<wcs-route>` to declaratively define a guard decision function. Export the function as the `default export` from a `<script type="module">` — or, since 5.0, from a file named by `src`. The `<wcs-guard-handler>` element itself is removed from the DOM after parsing.
 
 ```html
 <wcs-route path="/dashboard" guard="/login">
@@ -346,7 +346,7 @@ Place as a child of `<wcs-route>` to declaratively define a guard decision funct
 </wcs-route>
 ```
 
-- **In a file** — since 5.0 (not released yet): `<wcs-guard-handler src="./guard.js"></wcs-guard-handler>`, with the function as the file's `default export`. `src` resolves against the document's base URL (`<base href>`, else the page), as `<wcs-state src>` does, and the file's own relative `import`s resolve against the file. With both, `src` is used. A file that cannot be loaded is reported with `console.error` and closes the route, as an inline guard does
+- **In a file** — since 5.0: `<wcs-guard-handler src="./guard.js"></wcs-guard-handler>`, with the function as the file's `default export`. `src` resolves against the document's base URL (`<base href>`, else the page), as `<wcs-state src>` does, and the file's own relative `import`s resolve against the file. With both, `src` is used. A file that cannot be loaded is reported with `console.error` and closes the route, as an inline guard does
 - The handler enables guard handling by itself, and every navigation into the route waits for it — the first one included. The `guard` attribute is the redirect for a falsy result (default `/`)
 - If the function returns `false`, navigation is cancelled and the user is redirected to the `guard` path; a non-empty string redirects there instead (e.g. `` return `/login?next=${encodeURIComponent(toPath)}` ``). `toPath` has no query string: rebuild it from the third argument's `searchParams` when the target needs it (`new URLSearchParams(searchParams)`)
 - A redirect **replaces** the history entry of the cancelled navigation, so Back does not lead to the guarded URL (and straight back to the redirect). It is not logged — it is what the guard is for. Guards that keep redirecting each other are stopped after 10 redirects in a row, with an error naming the last one. A `navigate()` / `replace()` whose navigation is redirected rejects with an `AbortError`
@@ -360,7 +360,7 @@ Place as a child of `<wcs-route>` to declaratively define a guard decision funct
 - If there is no `src` and no `<script type="module">` — a bundler that processes the HTML may have taken it out — the guard cannot run, and every navigation into the route is redirected to the `guard` path (default `/`), as when the script fails to load: reported with `console.error` (`[wcs/guard-handler-ignored]`). Up to 4.6 the route was shown unguarded — or, with a `guard` attribute, never shown — since 4.7 it is closed
 - An inline script is evaluated from a `blob:` URL, against which a relative or root-relative `import` (`"./guards.js"`, `"/js/guards.js"`) does not resolve. To share code with the page, move the guard to a file (`src`, above), import a full URL inside the function — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — or a name the page's import map gives (`{ "imports": { "@app/": "/js/" } }`, then `import { check } from "@app/guards.js"`). A guard whose import fails is reported with `console.error` and closes its route (every navigation into it is redirected); since 4.23 the report names the `blob:` base and these two ways — before, it pointed at the Content-Security-Policy
 - On a page load, a guard that takes time (an `await import()`, a `fetch`) and then redirects places the route it redirects to after `@wcstack/state` has walked the page. Since 4.23 that route's content is bound like any other; up to 4.22 nothing bound it (its `data-wcs` did nothing, and a second later the console said `[wcs/inserted-unbound]`) — a guard that answered at once was not affected
-- **Under a Content-Security-Policy**, an inline guard script is evaluated through a `blob:` URL, so it needs either the page's nonce on the `<script>` that loads router (the blob: import inherits it) or `script-src blob:`. (Router retries through a `data:` URL when the blob: import fails, so `script-src data:` would also pass — do not open it; it is the riskier source.) A guard in a file (`src`, since 5.0 (not released yet)) needs neither: `script-src` has to allow the file only. See [docs/csp.md](../../docs/csp.md)
+- **Under a Content-Security-Policy**, an inline guard script is evaluated through a `blob:` URL, so it needs either the page's nonce on the `<script>` that loads router (the blob: import inherits it) or `script-src blob:`. (Router retries through a `data:` URL when the blob: import fails, so `script-src data:` would also pass — do not open it; it is the riskier source.) A guard in a file (`src`, since 5.0) needs neither: `script-src` has to allow the file only. See [docs/csp.md](../../docs/csp.md)
 - **Under `require-trusted-types-for 'script'`**, `<wcs-layout>` expands its template through a Trusted Types policy named `wcstack`, so the CSP needs `trusted-types wcstack;` (or your own policy, injected as described in [docs/csp.md](../../docs/csp.md) section 7)
 
 #### Loading data before a route commits
@@ -552,7 +552,7 @@ a.active { font-weight: bold; color: blue; }
 <!-- state: get "recipes.*.detailUrl"() { return `/recipes/${this["recipes.*.id"]}`; } -->
 ```
 
-The attribute is `to`, not `href`: a link given only `href` — `href="/x"`, `data-wcs="href: .detailUrl"` — makes an `<a>` with no `href`, and a click does nothing. Since 5.0 (not released yet) the router warns once (`[wcs/link-href]`), and the lint reports it.
+The attribute is `to`, not `href`: a link given only `href` — `href="/x"`, `data-wcs="href: .detailUrl"` — makes an `<a>` with no `href`, and a click does nothing. Since 5.0 the router warns once (`[wcs/link-href]`), and the lint reports it.
 
 **`to` as a property** (since 4.24): `to` is also a property that writes the attribute, so `data-wcs="to: .href"` works as `attr.to: .href` does (`null` removes the attribute). Up to 4.23 a binding that wrote the property left the `<a>` with no `href`, and nothing said so.
 
@@ -732,7 +732,7 @@ Since 4.10, a link whose `href` as written is a bare fragment — a skip link, `
 
 1. The `basename` attribute on `<wcs-router basename="/app">`
 2. If `<base href="/app/">` exists, derive from `new URL(document.baseURI).pathname`
-3. If neither exists, the basename is the **empty string** `""`, whatever URL the page was opened at: the app's root is the origin's root, and a deep link (`/products/3`) is routed as it is. Since 5.0 (not released yet). Up to 4.x it was derived from `location.pathname`: a direct load of `/products/3` made `/products/3` the basename, showed the root route and resolved links under it (the router warned `[wcs/base-href-missing]`)
+3. If neither exists, the basename is the **empty string** `""`, whatever URL the page was opened at: the app's root is the origin's root, and a deep link (`/products/3`) is routed as it is. Since 5.0. Up to 4.x it was derived from `location.pathname`: a direct load of `/products/3` made `/products/3` the basename, showed the root route and resolved links under it (the router warned `[wcs/base-href-missing]`)
 
 An app in a subfolder names the folder: `<base href="/app/">`, or the attribute. An app at the root needs neither for its routes — but a page's **relative URLs** (`<wcs-state src="state.js">`, `<wcs-fetch url="api/…">`, an image, the import map) resolve under the URL it was opened at, so on a deep link they miss: write `<base href="/">`, or root-absolute URLs.
 
@@ -754,7 +754,7 @@ Examples:
 
 ### 1.3 basename and direct links
 
-* If basename is `""`, every path of the origin is the app's, and `/index.html` is its root. An app in a subfolder that names no basename has no route for its first URL: its `fallback` route shows, or without one the error `No route matched for path: /app`, which says that the basename is empty. Since 5.0 (not released yet); up to 4.x an empty basename with no `<base>`, opened at another path than `/`, was an error by itself
+* If basename is `""`, every path of the origin is the app's, and `/index.html` is its root. An app in a subfolder that names no basename has no route for its first URL: its `fallback` route shows, or without one the error `No route matched for path: /app`, which says that the basename is empty. Since 5.0; up to 4.x an empty basename with no `<base>`, opened at another path than `/`, was an error by itself
 * If basename is `"/app"`:
 
 	* `"/app"` and `"/app/"` are **the same** (app root)

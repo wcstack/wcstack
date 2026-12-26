@@ -119,7 +119,7 @@ post は DOM クリック（autoTrigger）または command-token から起動�
 | `name`    | string  | `""`    | 参加するチャンネル名。変更すると新しいチャンネルで開き直す。                  |
 | `manual`  | boolean | `false` | 接続時や `name` 変更時にチャンネルを自動で開かない。代わりに `open()` を呼ぶ。接続時と各 `name` 変更時に評価される。`observedAttributes` に**含まれない**ため、既に接続済みの要素で `manual` をトグルしても即座の効果はない（*次回*の接続や `name` 変更時の挙動を変えるだけ）。 |
 
-**`null` と `undefined`。** 2 つの入力（`name`・`manual`）はどちらも属性に対応し、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、その名前のチャンネルを開くこともありません（`@wcstack/state` は 5.0（未リリース）から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`name` をクリアしても開いているチャンネルは閉じません — 閉じるには `close()` を呼びます。
+**`null` と `undefined`。** 2 つの入力（`name`・`manual`）はどちらも属性に対応し、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、その名前のチャンネルを開くこともありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`name` をクリアしても開いているチャンネルは閉じません — 閉じるには `close()` を呼びます。
 
 ### DOM トリガ属性（autoTrigger、クリックで post）
 
@@ -147,7 +147,7 @@ post は DOM クリック（autoTrigger）または command-token から起動�
 | `post`  | structured clone 可能な値を他のすべてのコンテキストに post する（reject しない — 失敗は `error` へ）。 |
 | `close` | チャンネルから離脱する（冪等）。                                                        |
 
-5.0（未リリース）から、宣言は `post` が要るものを言います: `requires: ["name"]`（要素は name があるときだけチャンネルを開く。`manual` の要素は `open()` も待つ）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、チャンネルが開いていないときの post は今までどおり拒まれます（`[wcs/command-not-ready]`）。
+5.0 から、宣言は `post` が要るものを言います: `requires: ["name"]`（要素は name があるときだけチャンネルを開く。`manual` の要素は `open()` も待つ）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、チャンネルが開いていないときの post は今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 状態からの起動には command-token プロトコルを使います。
 

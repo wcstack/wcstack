@@ -191,7 +191,7 @@ Multiple bindings are separated by `;`:
 | `attr.NAME` | Set an attribute (SVG-aware) |
 | `radio` | Radio group (two-way) |
 | `checkbox` | Checkbox group bound to an array (two-way) |
-| `onclick`, `on*` | Event handler — since 5.0 (not released yet) it listens on its element, and `#delegate` puts it on the root, as 4.x did for the common bubbling events (see [Event handlers](#event-handlers)) |
+| `onclick`, `on*` | Event handler — since 5.0 it listens on its element, and `#delegate` puts it on the root, as 4.x did for the common bubbling events (see [Event handlers](#event-handlers)) |
 | `.NAME` | Explicit property (3.1) — the same binding as `NAME:`, except it is never an event |
 
 **A property whose name starts with `on` needs the dotted form (3.1).** `online: x` is parsed as an event binding: it listens for a `"line"` event and **never writes the element's `online` property**. Put a dot in front to bind the property itself:
@@ -207,14 +207,14 @@ Multiple bindings are separated by `;`:
 | Modifier | Meaning |
 |---|---|
 | `#ro` | Read-only — disables the two-way write-back |
-| `#prevent` | `event.preventDefault()` on handlers. Since 5.0 (not released yet) `onsubmit:` prevents without it a form with neither `action` nor `method` (nor `formaction` / `formmethod` on its button): a form the browser should send gets one of them |
+| `#prevent` | `event.preventDefault()` on handlers. Since 5.0 `onsubmit:` prevents without it a form with neither `action` nor `method` (nor `formaction` / `formmethod` on its button): a form the browser should send gets one of them |
 | `#stop` | `event.stopPropagation()` on handlers |
-| `#direct` | On an `on*:` binding only: listen on the element itself instead of delegating to the root — since 5.0 (not released yet) what every `on*:` does; still accepted (see [Event handlers](#event-handlers)) |
-| `#delegate` | On an `on*:` binding only: one listener on the root runs it — since 5.0 (not released yet), for a long list with a handler in every row (see [Event handlers](#event-handlers)) |
+| `#direct` | On an `on*:` binding only: listen on the element itself instead of delegating to the root — since 5.0 what every `on*:` does; still accepted (see [Event handlers](#event-handlers)) |
+| `#delegate` | On an `on*:` binding only: one listener on the root runs it — since 5.0, for a long list with a handler in every row (see [Event handlers](#event-handlers)) |
 | `#onchange` | Use `change` instead of `input` for two-way binding |
 | `#init=<authority>` | Who wins the **initial** sync: `element` (the element's own value seeds the state — use with `<wcs-storage>` and monitors), `state`, `auto`, `none`. Without it the default comes from the member's `wcBindable` declaration |
 
-Combine after one `#`, comma separated: `value#ro,init=none: path`, `onclick#direct,stop: save`. A second `#` is a parse error. Do not write `#sync=` — it is removed since 5.0 (not released yet), and refused as an unknown modifier: an element is connected when its bindings are made, in a row and a branch too, and is read then.
+Combine after one `#`, comma separated: `value#ro,init=none: path`, `onclick#direct,stop: save`. A second `#` is a parse error. Do not write `#sync=` — it is removed since 5.0, and refused as an unknown modifier: an element is connected when its bindings are made, in a row and a branch too, and is read then.
 
 ### Paths
 
@@ -292,7 +292,7 @@ removeItem(event, index) {
 }
 ```
 
-**Since 5.0 (not released yet) an `on*:` handler listens on its element**: `event.currentTarget` is the element, `#stop` stops your own listeners on its ancestors, an ancestor's `stopPropagation()` does not affect it, and it follows the element anywhere. A handler of an element the page threw away (a removed row) runs nothing. `#direct` says the same and is still accepted. Two-way bindings (`value:`, `checked:`) always listen on the element. Up to 4.x the handlers of the bubbling events below were delegated, as `#delegate` does.
+**Since 5.0 an `on*:` handler listens on its element**: `event.currentTarget` is the element, `#stop` stops your own listeners on its ancestors, an ancestor's `stopPropagation()` does not affect it, and it follows the element anywhere. A handler of an element the page threw away (a removed row) runs nothing. `#direct` says the same and is still accepted. Two-way bindings (`value:`, `checked:`) always listen on the element. Up to 4.x the handlers of the bubbling events below were delegated, as `#delegate` does.
 
 **`on*#delegate:` delegates** (the `delegation` add-on, in the full entries): one listener per event type sits on the root the state binds (the document, a shadow root, or a Light DOM component's host) and runs the handlers of the elements the event passed, innermost first. Only `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated; another type listens on the element. Write it on a long list with a handler in every row: with a listener on every element, 1,000 such rows take 12–20 % longer to build. It combines with `#prevent` / `#stop` (`onclick#delegate,stop: save`). With `#delegate`:
 
@@ -304,7 +304,7 @@ removeItem(event, index) {
 - `<wcs-state>` loads its state, builds and applies every binding under its root, then runs `$connectedCallback`. By then the bindings exist, so `$connectedCallback` can emit commands to a defined element right away. A custom element whose class is not defined yet gets its property / `command.` / `eventToken.` bindings when it is defined: `await customElements.whenDefined("wcs-fetch")` before poking it.
 - A state source that fails (a `src=` that throws, a `src="*.json"` that cannot be fetched, a `state="id"` with no `<script type="application/json" id="id">`) or a binding at page level that cannot be read (a syntax error, an unknown filter, #121, #203, #1403) fails initialization: `connectedCallbackPromise` rejects with the error, and the console reports it once — `[@wcstack/state] <wcs-state src="./state.js"> failed to initialize.` followed by the error. Run the lint (below) before you deploy.
 - A `$connectedCallback` that throws or rejects is reported as `… $connectedCallback failed.`; `connectedCallbackPromise` rejects, but `getBindingsReady()` resolves — the page is bound.
-- A binding that fails inside a `for:` / `if:` row, or that fails to apply later, is reported (`reportError()`: the page's error handlers and the console), and goes to `$errorCallback(error, { path, bindingType, node })` too when the state declares one — since 5.0 (not released yet) both; up to 4.x the hook instead of the report. The rest of the page keeps working.
+- A binding that fails inside a `for:` / `if:` row, or that fails to apply later, is reported (`reportError()`: the page's error handlers and the console), and goes to `$errorCallback(error, { path, bindingType, node })` too when the state declares one — since 5.0 both; up to 4.x the hook instead of the report. The rest of the page keeps working.
 - One root `<wcs-state>` per document or shadow root: a second one fails to initialize. Graft more state with `mount=`.
 - On `/core` without the `diagnostics` feature, messages carry a number and the values (`[@wcstack/state] #501 "uc"`) instead of the code and the sentence: look the number up in [`docs/state-errors.md`](https://github.com/wcstack/wcstack/blob/main/docs/state-errors.md).
 
@@ -339,7 +339,7 @@ GOOD: <li data-wcs="class.done: done">
 <!-- In a delegated handler (#delegate), currentTarget is the root. -->
 BAD:  select(event) { event.currentTarget.classList.add("on"); }   <!-- with onclick#delegate: select -->
 GOOD: select(event) { event.target.closest("li").classList.add("on"); }
-GOOD: <li data-wcs="onclick: select">     <!-- since 5.0 (not released yet) currentTarget is the <li>; on 4.x write onclick#direct -->
+GOOD: <li data-wcs="onclick: select">     <!-- since 5.0 currentTarget is the <li>; on 4.x write onclick#direct -->
 
 <!-- Markup inside an element whose content a binding sets is not bound. -->
 BAD:  <div data-wcs="textContent: title"><b data-wcs="textContent: count"></b></div>
@@ -387,7 +387,7 @@ How a state tree behaves, and which features it needs, is declared in the state:
 
 ```javascript
 export default {
-  $behavior: { enableMustache: false },   // the one key, true by default — 5.0 (not released yet) removed sameValueGuard and enableDirectionalInitialSync: always on
+  $behavior: { enableMustache: false },   // the one key, true by default — 5.0 removed sameValueGuard and enableDirectionalInitialSync: always on
   $features: ["temporal"],                // the features this state needs (checked; loaded by the split auto entry)
   count: 0,
 };
@@ -404,7 +404,7 @@ export default {
 
 - **Bind user text with `textContent:`, `{{ }}` or a comment binding.** A value a binding writes is never read as a binding: `{{ }}` or `data-wcs` inside a value stays literal.
 - **`innerHTML:` / `html:` only with HTML you sanitized** — install a sanitizing Trusted Types policy (`docs/csp.md` §7).
-- **`href:` / `src:` do not write a `javascript:` URL, and `attr.on*:` is refused** — since 5.0 (not released yet), in this bundle and the full entries (the `script-guard` add-on): the URL is not written and is reported (`[wcs/javascript-url]`), and an `attr.on*:` binding fails the page's initialization. Bind the event instead (`onclick:` with a method of the state). Up to 4.x both were written as they were. Other URLs are not checked: validate the value, and use a CSP whose `script-src` has no `'unsafe-inline'`.
+- **`href:` / `src:` do not write a `javascript:` URL, and `attr.on*:` is refused** — since 5.0, in this bundle and the full entries (the `script-guard` add-on): the URL is not written and is reported (`[wcs/javascript-url]`), and an `attr.on*:` binding fails the page's initialization. Bind the event instead (`onclick:` with a method of the state). Up to 4.x both were written as they were. Other URLs are not checked: validate the value, and use a CSP whose `script-src` has no `'unsafe-inline'`.
 - **Never put user content into the page's markup** — a server template that is not wcstack SSR, or HTML your code inserts. The page walk reads every `{{ … }}`, `data-wcs` attribute and comment binding (`<!--@@: x-->`) in the markup as a binding (client-side template injection), and `$behavior.enableMustache: false` does not stop comment bindings. Since 4.3, an element marked `data-wcs-ignore` is not walked, with everything in it — mark the element a server template fills with user content. Better still, deliver such content as state data — a `<script type="application/json">` read with `state="id"`, a `src=` module, `fetch` — and bind it with `textContent:`.
 
 ---

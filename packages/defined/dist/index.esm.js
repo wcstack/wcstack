@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/defined","version":"5.0.0-rc.5"};
+var pkg = {"name":"@wcstack/defined","version":"5.0.0"};
 
 function toAdapter(registry) {
     if (typeof registry !== "object" || registry === null)

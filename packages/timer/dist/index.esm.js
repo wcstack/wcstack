@@ -70,7 +70,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/timer","version":"5.0.0-rc.5"};
+var pkg = {"name":"@wcstack/timer","version":"5.0.0"};
 
 /**
  * Headless timer primitive. A thin, framework-agnostic wrapper around

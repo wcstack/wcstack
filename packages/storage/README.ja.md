@@ -73,7 +73,7 @@ npm install @wcstack/storage
 - `storage-key` を設定すると接続時に自動読み込み
 - `value` にバインドすると双方向永続化
 - 任意で `loading`、`error` もバインド
-- `value` バインディングに `#init=element` を付けて保存値を初期同期の勝者にする — 理由は「5. load-before-bind」を参照。5.0（未リリース）からは修飾子なしで要素が勝ち、保存の無いキーは種を残します。ここの例は、4.x でも同じに動く `#init=element` を付けたままにしています
+- `value` バインディングに `#init=element` を付けて保存値を初期同期の勝者にする — 理由は「5. load-before-bind」を参照。5.0 からは修飾子なしで要素が勝ち、保存の無いキーは種を残します。ここの例は、4.x でも同じに動く `#init=element` を付けたままにしています
 
 ### 2. フォームを 1 つのオブジェクトとして永続化する
 
@@ -134,9 +134,9 @@ npm install @wcstack/storage
   },
   ```
 
-- 空キーでは、初回ロードで seed オブジェクトが 1 回保存されます。4.x では `null` が setter を通り、アクセサペアへの書き込みが常に getter を再評価するから。5.0（未リリース）からはキーが `undefined` を読み、代わりに束縛が getter のオブジェクトを要素に当てるからです。どちらでも、永続化済みデータが上書きされることはありません —— 保存済みオブジェクトは復元され、同じ内容で再保存されます
+- 空キーでは、初回ロードで seed オブジェクトが 1 回保存されます。4.x では `null` が setter を通り、アクセサペアへの書き込みが常に getter を再評価するから。5.0 からはキーが `undefined` を読み、代わりに束縛が getter のオブジェクトを要素に当てるからです。どちらでも、永続化済みデータが上書きされることはありません —— 保存済みオブジェクトは復元され、同じ内容で再保存されます
 
-`value` を `form` へ直接束ねないのは、束縛がそのパス自身への代入でしか当て直されないからです。`form.name`（リストなら `cart.0.quantity`）への書き込みでは `value: form` は当て直されず、変更は保存されません —— エラーは出ず、再読み込みで古い値に戻ります。上の getter はフィールドをすべてパスで読むので、編集のたびに再評価されます。リストも同じ形で、保存するものを返す行 getter と、それを集める `$getAll` を使います（`get "cart.*.saved"() { … }`、`get savedCart() { return this.$getAll("cart.*.saved", []); }`）。`wcs-validate` は直接の形を `wcs/input-nested-write` で報告します。`@wcstack/state` かこのパッケージを 4.x に固定したページでは、`null` 以外でシードしたスロットへの `#init=element`（`wcs/storage-init-seed`）と、`#init=element` なしで束ねたアクセサペア（getter の最初の値が保存値の上に保存される。`wcs/storage-seed-clobber`）も報告します。5.0 ではどちらも起きません（5.0（未リリース）から）。
+`value` を `form` へ直接束ねないのは、束縛がそのパス自身への代入でしか当て直されないからです。`form.name`（リストなら `cart.0.quantity`）への書き込みでは `value: form` は当て直されず、変更は保存されません —— エラーは出ず、再読み込みで古い値に戻ります。上の getter はフィールドをすべてパスで読むので、編集のたびに再評価されます。リストも同じ形で、保存するものを返す行 getter と、それを集める `$getAll` を使います（`get "cart.*.saved"() { … }`、`get savedCart() { return this.$getAll("cart.*.saved", []); }`）。`wcs-validate` は直接の形を `wcs/input-nested-write` で報告します。`@wcstack/state` かこのパッケージを 4.x に固定したページでは、`null` 以外でシードしたスロットへの `#init=element`（`wcs/storage-init-seed`）と、`#init=element` なしで束ねたアクセサペア（getter の最初の値が保存値の上に保存される。`wcs/storage-seed-clobber`）も報告します。5.0 ではどちらも起きません（5.0 から）。
 
 このパターンは `packages/storage/__tests__/integration.accessorPairForm.test.ts` が実 `@wcstack/state` に対して固定しています。
 
@@ -231,7 +231,7 @@ localStorage の変更は、別のタブからの更新も自動的に検知さ�
 
 ### 5. load-before-bind: `#init=element`
 
-**5.0（未リリース）から**、要素は `value` を `initial: "target"` と宣言しています（[state の authority の表](../state/README.ja.md#バインディング-authority-init)）: ただの `value: todos` で保存値が最初の同期に勝ち、保存の無いキーは `undefined` を読んで種を残します（そのあと種が保存されます）。`#init=element` でも、保存の無いキーは種を残します。state が読み込まれた後、要素が定義される前にページが書いた値は種ではないので、state の値が勝ちます。以下は 4.x の話と、どちらでも動く形です。
+**5.0 から**、要素は `value` を `initial: "target"` と宣言しています（[state の authority の表](../state/README.ja.md#バインディング-authority-init)）: ただの `value: todos` で保存値が最初の同期に勝ち、保存の無いキーは `undefined` を読んで種を残します（そのあと種が保存されます）。`#init=element` でも、保存の無いキーは種を残します。state が読み込まれた後、要素が定義される前にページが書いた値は種ではないので、state の値が勝ちます。以下は 4.x の話と、どちらでも動く形です。
 
 `<wcs-storage>` は自身の `connectedCallback` で永続値をロードして通知します。スクリプトのロード状況によっては、これは `<wcs-state>` のバインディング確立**前**に起こりえます — 帰結は 2 つ:
 
@@ -259,8 +259,8 @@ localStorage の変更は、別のタブからの更新も自動的に検知さ�
 
 - `#init=element` は**初期の state→element 書き込みを行わず**（clobber しない）、**要素の現在の `value` を state スロットへ pull します**（取り逃さない）。
 - authority が支配するのは*初期同期のみ*です。以後の `todos` 代入は通常どおり state→element に流れるので、自動保存は生きたままです。
-- シードは要素の実初期値（空キーなら `null`）に合わせ、読み出しは派生 getter で null ガードしてください。4.x では、`[]` や `""` のような都合のよいシードは、どのみち初期 pull で置き換えられます。5.0（未リリース）からは残ります。
-- 方向認識の初期同期は、5.0（未リリース）から常に有効です。4.x までは無効にでき（`$behavior: { enableDirectionalInitialSync: false }`）、そのときは `#init=` が throw しました。
+- シードは要素の実初期値（空キーなら `null`）に合わせ、読み出しは派生 getter で null ガードしてください。4.x では、`[]` や `""` のような都合のよいシードは、どのみち初期 pull で置き換えられます。5.0 からは残ります。
+- 方向認識の初期同期は、5.0 から常に有効です。4.x までは無効にでき（`$behavior: { enableDirectionalInitialSync: false }`）、そのときは `#init=` が throw しました。
 - 動作する実例: `examples/state-cross-tab-todo`、`examples/state-color-palette`。
 
 ## ステートサーフェス vs コマンドサーフェス
@@ -283,13 +283,13 @@ HTML、JS、または `@wcstack/state` バインディングからストレー�
 
 | プロパティ | 型 | 説明 |
 |------------|------|------|
-| `storageKey` | `string` | ストレージキー（属性は `storage-key`。4.6 から）。5.0（未リリース）から、名前はこれだけです: [`key` は外れました](#key-は外れました50) |
+| `storageKey` | `string` | ストレージキー（属性は `storage-key`。4.6 から）。5.0 から、名前はこれだけです: [`key` は外れました](#key-は外れました50) |
 | `type` | `"local" \| "session"` | ストレージタイプ |
 | `value` | `any` | 設定すると自動保存（`manual` でない場合） |
 | `trigger` | `boolean` | 単方向の保存トリガー |
 | `manual` | `boolean` | 自動読み込み・自動保存を無効化 |
 
-**`null` と `undefined`。** 属性に対応する入力（`storageKey`・`type`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値（key なし・`local`・manual でない）に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0（未リリース）から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`value = null` はストレージからキーを削除します（`manual` モードでは次の保存用に `null` をステージします）。`value = undefined` は何もしません — 保存済みのエントリは残り、何もステージしません。`trigger` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`storageKey`・`type`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値（key なし・`local`・manual でない）に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`value = null` はストレージからキーを削除します（`manual` モードでは次の保存用に `null` をステージします）。`value = undefined` は何もしません — 保存済みのエントリは残り、何もステージしません。`trigger` はどちらも無視します。
 
 ## `:state()` による CSS スタイリング
 
@@ -403,7 +403,7 @@ unbind();
 | オブジェクト / 配列 | `JSON.stringify()` 結果 | `JSON.parse()` 結果 |
 | 文字列 | そのまま | JSON パース成功時はパース結果、失敗時はそのまま文字列 |
 | 数値 / boolean | `JSON.stringify()` 結果 | `JSON.parse()` 結果 |
-| `null` / `undefined` | キーを削除 | `undefined` —— 保存の無いキー。5.0（未リリース）から。4.x までは `null` |
+| `null` / `undefined` | キーを削除 | `undefined` —— 保存の無いキー。5.0 から。4.x までは `null` |
 | `Blob` / `File`、`Map` / `Set`、バイナリ（値のどこにあっても） | `{}`（JSON はどれも保てない） | 空のオブジェクト |
 
 これは Core の `save(value)` の挙動です。保存した下書きに入れた録画クリップや選んだファイルは、再読み込みの後 `{}` で返ってきます。そうした値は保存する値の外に置いてください（IndexedDB かサーバに置く）。4.5 から、そうした値を持つ保存は、何がどこにあるかを添えて要素ごとに 1 回警告します（`[wcs/storage-unserializable]`）。要素の `value` セッターは `null` でキーを削除しますが、`undefined` は無視します（[入力 / コマンドサーフェス](#入力--コマンドサーフェス)参照）。
@@ -434,11 +434,11 @@ Core の構造サーフェスは wcstack I/O ノード横断の規範です([asy
 | `save()` | 現在の値をストレージに保存 |
 | `remove()` | ストレージからキーを削除 |
 
-5.0（未リリース）から、宣言は `load()`・`save()`・`remove()` が要るものを言います: `requires: ["storageKey"]`（`StorageCore` は `["key"]`）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、キーの無いときの呼び出しは今までどおり拒まれます（`[wcs/command-not-ready]`）。
+5.0 から、宣言は `load()`・`save()`・`remove()` が要るものを言います: `requires: ["storageKey"]`（`StorageCore` は `["key"]`）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、キーの無いときの呼び出しは今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 #### `key` は外れました（5.0）
 
-5.0（未リリース）から、要素のキーは `storage-key`（プロパティは `storageKey`）だけです。4.x までは最初の名前 `key` もありましたが、React と Vue はこれを自分のものにします（[フレームワーク連携](#フレームワーク連携)）。4.34 が予告しました（`[wcs/v5-migration]`）。
+5.0 から、要素のキーは `storage-key`（プロパティは `storageKey`）だけです。4.x までは最初の名前 `key` もありましたが、React と Vue はこれを自分のものにします（[フレームワーク連携](#フレームワーク連携)）。4.34 が予告しました（`[wcs/v5-migration]`）。
 
 `key` を渡された要素（属性でも、プロパティでも）にはキーが無く、何も読み込まず、何も保存しません。書くべき `storage-key` を添えて、`[wcs/storage-key-removed]` で 1 回そう言います。`wcs-validate` はマークアップを同じ code で報告します（error）。プロパティ `key` を読むと `undefined` です。`storage-key` と同じ値の `key`（古い版のためにも書いた形）には言いません。違う値なら言います（4.x は `key` を使っていました）。`@wcstack/state` では、`key:` は要素のメンバーではなく（`#38`）、スプレッド（`...: store`）は `store.key` でなく `store.storageKey` を読みます。ヘッドレスの `StorageCore` は今までどおり `key` を取ります。
 
@@ -544,7 +544,7 @@ interface WcsStorageValues<T = unknown> extends WcsStorageCoreValues<T> {
 - `value` が状態パスにバインドされ、UI に反映
 - ユーザーが UI を操作すると状態が変わり、自動的にストレージに書き戻し
 - リロードしても状態が復元される
-- バインドに `#init=element` を付け、スロットは `null` で開始する（クイックスタート 5）ため、リロードが保存値を上書きしない —— 5.0（未リリース）からは、ただの `value:` の束縛でも同じ
+- バインドに `#init=element` を付け、スロットは `null` で開始する（クイックスタート 5）ため、リロードが保存値を上書きしない —— 5.0 からは、ただの `value:` の束縛でも同じ
 
 永続化が通常の状態更新と同じように見えるようになります。
 
@@ -552,7 +552,7 @@ interface WcsStorageValues<T = unknown> extends WcsStorageCoreValues<T> {
 
 `<wcs-storage>` は CSBC + `wc-bindable-protocol` なので、`@wc-bindable/*` の薄いアダプタを通じて任意のフレームワークで動作します。
 
-**フレームワークのテンプレートでは、`key` でなく `storage-key` を書いてください**（4.6 から）。React と Vue は `key` を自分のものとして取り、要素に渡しません。JSX や Vue のテンプレートの `<wcs-storage key="…">` には key が無く、何も読み込まず、何も保存しません。要素は最初の保存のときに `[wcs/command-not-ready]` で警告します。`storage-key`（プロパティは `storageKey`）はどのフレームワークでも要素に届き、5.0（未リリース）からはこれが唯一の名前です。以下の例はこれを使います。4.5 以前では、ref を通してプロパティを設定してください: `el.key = "app-settings"`。
+**フレームワークのテンプレートでは、`key` でなく `storage-key` を書いてください**（4.6 から）。React と Vue は `key` を自分のものとして取り、要素に渡しません。JSX や Vue のテンプレートの `<wcs-storage key="…">` には key が無く、何も読み込まず、何も保存しません。要素は最初の保存のときに `[wcs/command-not-ready]` で警告します。`storage-key`（プロパティは `storageKey`）はどのフレームワークでも要素に届き、5.0 からはこれが唯一の名前です。以下の例はこれを使います。4.5 以前では、ref を通してプロパティを設定してください: `el.key = "app-settings"`。
 
 ### React
 
@@ -741,7 +741,7 @@ bootstrapStorage({
 - **`error` の形状**: ストレージ失敗時、`error` には失敗した呼び出し（`load` / `save` / `remove`、あるいはヘッドレスで不正な `type` を代入した場合の `type`）を示す `WcsStorageError`（`{ operation, message }`）が設定される。操作は **never-throw**: key 未設定での操作呼び出しは throw せず `error` に `{ operation, message: "key is required." }` として流れ（`wcs-storage:error` も発火）、要素が `[wcs/command-not-ready]` で警告する。警告は key がまた来るまで 1 回（4.8 から。それまでは要素ごとに 1 回）。したがって実際には `error` は常に `WcsStorageError` か `null` のいずれかになる。より広い `WcsStorageError | Error | null` 型は前方互換性と兄弟パッケージとの一貫性のために維持している。
 - **`errorInfo` の分類**: 同じ失敗を、シリアライズ可能な `WcsIoErrorInfo`（安定した `code` / `phase` / `recoverable`）に分類する**追加の**バインド可能な出力（`wcs-storage:error-info-changed`）です。`error` の形は変えません。入力の不備（不正な `type`、`key` なし）は `invalid-argument`（phase `start`、回復不可）。ストレージの例外は phase `execute` で、`Error.name` で分けます: `QuotaExceededError` → `quota-exceeded`（空きができれば成功するので回復可）、`SecurityError` → `not-allowed`（ストレージへのアクセスを拒まれた。回復不可）、それ以外 → `storage-error`。要素が保存しなくなった、別のタブへの応えは `save-loop`（phase `execute`、回復不可。[§2](#2-フォームを-1-つのオブジェクトとして永続化する)）。`errorInfo` は `error` と同時に変わり、操作が成功すると `null` に戻ります。型 `WcsIoErrorInfo` と定数 `WCS_STORAGE_ERROR_CODE` は export しています。
 - JSON 自動シリアライズにより、オブジェクト / 配列 / プリミティブを透過的に扱える
-- `null` の保存はストレージからのキー削除として扱われる（Core の `save(undefined)` も同じ）。要素の `value` への `undefined` の代入は何もせず、保存済みのエントリを残す。5.0（未リリース）からは、何も持たないキーは `undefined` を読み —— 読み込み、`remove()`、ほかのタブでの削除 —— 書いた `null` は次の読み込みまで `null` のまま。4.x まではどれも `null` を読んだ
+- `null` の保存はストレージからのキー削除として扱われる（Core の `save(undefined)` も同じ）。要素の `value` への `undefined` の代入は何もせず、保存済みのエントリを残す。5.0 からは、何も持たないキーは `undefined` を読み —— 読み込み、`remove()`、ほかのタブでの削除 —— 書いた `null` は次の読み込みまで `null` のまま。4.x まではどれも `null` を読んだ
 - `storage` イベントによるクロスタブ同期は localStorage でのみ動作。Shell は接続時（および再 attach 時）に監視を現在の `storage-key` / `type` へ結びつけるため、自動ロードが走らない `manual` モードでもクロスタブ同期が機能する。接続後に `storage-key` 属性を変更した場合も常に Core の key を再同期するため、`manual` モードや key を空にした場合でもクロスタブ同期は新しい key を追従する。クロスタブ更新が成功すると残存していた `error` もクリアされる（`load()` / `save()` / `remove()` が成功時に冒頭で error を null にするのと同様）。これにより、過去の失敗で残った error と新鮮な value が共存しない。
 - `manual` は保存タイミングを明示的に制御したい場合に有用
 

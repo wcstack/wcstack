@@ -29,7 +29,7 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 npm install @wcstack/server
 ```
 
-Since 5.0 (not released yet) the package declares Node 22 or later (`engines`).
+Since 5.0 the package declares Node 22 or later (`engines`).
 
 ## Quick Start
 
@@ -359,7 +359,7 @@ createServer(async (req, res) => {
 
 - Automatically awaits all custom elements with `static hasConnectedCallbackPromise = true`
 - Uses a stabilization loop: after awaiting, re-scans the DOM for newly added custom elements (up to 10 iterations), ensuring elements dynamically inserted during `$connectedCallback` are also awaited
-- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36, a `<wcs-layout src>` the loading of its file; since 5.0 (not released yet), a volume, `<wcs-state mount="…">`, its `$connectedCallback`, whose data was missing from the HTML before). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
+- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36, a `<wcs-layout src>` the loading of its file; since 5.0, a volume, `<wcs-state mount="…">`, its `$connectedCallback`, whose data was missing from the HTML before). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
 
 ### Router SSR
 

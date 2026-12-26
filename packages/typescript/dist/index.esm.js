@@ -806,7 +806,7 @@ function loadSchemaCore() {
     return cached;
 }
 
-var version = "5.0.0-rc.5";
+var version = "5.0.0";
 var pkg = {
 	version: version};
 

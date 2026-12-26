@@ -101,7 +101,7 @@ DOM の autoTrigger は書き込み（`writeText`）のみを起動します。�
 
 > 読み取りにはフォーカスと読み取りパーミッションが必要で、ブラウザが許可を求めることがあります。拒否された読み取りを扱うには `error` をバインドしてください。
 >
-> `text: pasted` が要素の出力 `text` を束ねるのは、`@wcstack/state` 5.0（未リリース）からです。4.x までの state は、どの要素でも `text:` を `textContent:` と読み、この要素では拒みました（`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`）。4.x では、出力をスプレッド（`...: clip`）で束ね、`clip.text` を読んでください。
+> `text: pasted` が要素の出力 `text` を束ねるのは、`@wcstack/state` 5.0 からです。4.x までの state は、どの要素でも `text:` を `textContent:` と読み、この要素では拒みました（`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`）。4.x では、出力をスプレッド（`...: clip`）で束ね、`clip.text` を読んでください。
 
 ### 4. ユーザーのクリップボード操作を監視（event-token）
 
@@ -130,7 +130,7 @@ DOM の autoTrigger は書き込み（`writeText`）のみを起動します。�
 | --------- | ------- | ------- | --------------------------------------------------------------------------- |
 | `monitor` | boolean | `false` | 接続時にドキュメントの `copy` / `cut` / `paste` を購読し、`copied` / `cut` / `pasted` として再発行する。 |
 
-**`null` と `undefined`。** 属性に対応する入力 `monitor` は、`null` を「クリア」として扱います。属性を外し、入力は既定値（オフ）に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれていれば付いた状態、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0（未リリース）から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。
+**`null` と `undefined`。** 属性に対応する入力 `monitor` は、`null` を「クリア」として扱います。属性を外し、入力は既定値（オフ）に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれていれば付いた状態、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。
 
 ### DOM トリガ属性（autoTrigger、クリックでコピー）
 
