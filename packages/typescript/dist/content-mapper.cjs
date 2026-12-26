@@ -5875,13 +5875,22 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
     const tagEnd = wcsMatch.end;
     pos = wcsMatch.end;
     const scriptBlocks = [];
+    let ignoredContent;
+    let textFrom = pos;
+    const readText = (end) => {
+      const m = /^\s*(?=(\{|export\s+default\b))/.exec(html.slice(textFrom, end));
+      if (m === null || ignoredContent !== void 0) return;
+      const start = textFrom + m[0].length;
+      ignoredContent = { kind: m[1] === "{" ? "json" : "script", start, end: start + html.slice(start, end).trimEnd().length };
+    };
     let wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
     let wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
     while (pos < wcsEnd) {
       if (html.startsWith("<!--", pos)) {
         const commentEnd = html.indexOf("-->", pos + 4);
         if (commentEnd === -1) break;
-        pos = commentEnd + 3;
+        readText(pos);
+        pos = textFrom = commentEnd + 3;
         continue;
       }
       const inner = matchRawTextElement(html, lower2, pos);
@@ -5889,6 +5898,7 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         pos++;
         continue;
       }
+      readText(pos);
       if (inner.tag === "script") {
         const typeAttr = extractAttribute(inner.open.tagContent, "type");
         if (typeAttr?.toLowerCase() === "module" && inner.closed) {
@@ -5902,6 +5912,12 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
             bindComponent,
             ...modulePath !== null ? { modulePath } : {}
           });
+        } else if (inner.closed && ignoredContent === void 0) {
+          const type = typeAttr?.toLowerCase().trim() ?? "";
+          const isModuleText = /^\s*export\s+default\b/.test(html.slice(inner.open.end, inner.contentEnd));
+          if (type === "application/json" || isModuleText && (type === "" || type === "text/javascript")) {
+            ignoredContent = { kind: isModuleText ? "script" : "json", start: pos, end: inner.open.end };
+          }
         }
       }
       if (!inner.closed) {
@@ -5910,13 +5926,15 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         wcsEnd = len;
         break;
       }
-      pos = afterCloseTag(html, inner.contentEnd);
+      pos = textFrom = afterCloseTag(html, inner.contentEnd);
       if (pos > wcsEnd) {
         wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
         wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
       }
     }
+    if (wcsCloseIdx !== -1) readText(wcsEnd);
     elements.push({
+      ...ignoredContent !== void 0 ? { ignoredContent } : {},
       mountPath,
       bindComponent,
       jsonAttr,

@@ -747,6 +747,8 @@ declare class RouteCore extends EventTarget {
      * - falsy（false / undefined / null / ""）→ `guard` 属性のパスへ
      * - オブジェクト → 許可し、ロード済みデータとして返す（runGuardPhase が集約）
      * - true → 許可（データ無し = null）
+     * - 例外・reject → falsy と同じく `guard` 属性のパスへ（5.0 から。読み込めなかったガードと同じく閉じる側に倒す。
+     *   それまでは遷移ごと失敗し、URL だけ変わって前の画面が残った — #1010）。報告は runGuardPhase
      */
     guardCheck(matchResult: IRouteMatchResult): Promise<GuardData | null>;
 }
@@ -833,6 +835,7 @@ declare class Link extends HTMLElement implements ILink {
     private _anchorElement;
     private _initialized;
     private _onClick?;
+    private _href;
     constructor();
     get uuid(): string;
     /**
@@ -843,6 +846,15 @@ declare class Link extends HTMLElement implements ILink {
      */
     get to(): string;
     set to(value: string | null | undefined);
+    /**
+     * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+     * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+     * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+     */
+    get href(): unknown;
+    set href(value: unknown);
+    /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+    private _checkHref;
     /**
      * 最寄りの Router を返す。
      *
@@ -867,7 +879,7 @@ declare class Link extends HTMLElement implements ILink {
     private _setAnchorHref;
     connectedCallback(): void;
     /**
-     * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+     * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
      * hides the accessor: take it in through the setter
      */
     private _adoptOwnTo;

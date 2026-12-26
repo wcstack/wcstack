@@ -70,7 +70,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/raf","version":"5.0.0-rc.4"};
+var pkg = {"name":"@wcstack/raf","version":"5.0.0-rc.5"};
 
 /**
  * Headless requestAnimationFrame primitive — `TimerCore`'s sibling with the

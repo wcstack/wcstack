@@ -62,7 +62,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/camera","version":"5.0.0-rc.4"};
+var pkg = {"name":"@wcstack/camera","version":"5.0.0-rc.5"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.

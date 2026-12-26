@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/websocket","version":"5.0.0-rc.4"};
+var pkg = {"name":"@wcstack/websocket","version":"5.0.0-rc.5"};
 
 /**
  * websocketCapabilities.ts
@@ -393,6 +393,7 @@ class WebSocketCore extends EventTarget {
             this._warnNotReady();
             return;
         }
+        // The DOM lib of TypeScript 6 and later refuses a view over a SharedArrayBuffer here; the browser decides, as before.
         this._ws.send(data);
     }
     _warnNotReady() {

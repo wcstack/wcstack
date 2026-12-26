@@ -86,6 +86,13 @@ var WcsDiagnosticCode = {
   // 5.0 は要素の初期化を `#56` で失敗させる（4.x は `null` を `$stream` / `$features` の TypeError で落とし、配列は
   // オブジェクトとして黙って載せた — #867）。error。
   StateNotObject: "wcs/state-not-object",
+  // JSON で渡す状態（`state=` が指す `<script type="application/json">`・`json=`・`.json` の `src`）が JSON として読めない:
+  // JS のオブジェクトの書き方（引用符の無いキー・単一引用符・コメント・末尾のカンマ・`export default`）が混ざった形
+  // （人が書いたレシピ帳アプリ — #1011）。ランタイムは JSON.parse の SyntaxError で初期化に失敗し、画面には何も出ない。error。
+  StateJsonInvalid: "wcs/state-json-invalid",
+  // `state` / `src` / `json` の無い `<wcs-state>` の中に JSON の script（か JSON・`export default` の文字）を書いた形。
+  // 中で読まれるのは `<script type="module">` だけなので、`setInitialState()` を待ち続けて何も描かない（#1005）。warning。
+  StateContentIgnored: "wcs/state-content-ignored",
   // --- existing binding-expression validators (retrofitted) ---
   FilterUnknown: "wcs/filter-unknown",
   FilterArity: "wcs/filter-arity",
@@ -408,6 +415,9 @@ var WcsDiagnosticCode = {
   // `display: none` で、利用者がクリックするのはリンクが自分の隣に作る `<a>` なので、ハンドラは走らない。ハンドラは
   // リンクの中の要素（子は `<a>` へ移る）か囲む要素に書き、ハンドラから遷移するなら router の `navigateUrl` に書く。error。
   LinkHandler: "wcs/link-handler",
+  // `<wcs-link>` に `to` が無く、行き先を `href` で渡した形（`href="/x"`・`href: .url`・`attr.href: .url`）。リンクが読むのは
+  // `to` だけなので、生成される `<a>` に href が付かず、押しても何も起きない（人が書いたレシピ帳アプリ — #1006）。error。
+  LinkHref: "wcs/link-href",
   // `<wcs-intersect>` / `<wcs-infinite-scroll>` のリテラルの `root-margin` をブラウザが拒む（`root-margin="200"`・
   // `"0 0 900 0"`）: 値は 1〜4 個、それぞれ px か % の付いた数値で、0 にも単位が要る（Chromium・Firefox で確かめた —
   // `rootMargin must be specified in pixels or percent`）。`<wcs-intersect>` は何も監視せず `observing` が false のまま、
@@ -515,6 +525,9 @@ var WcsDiagnosticCode = {
   // `<wcs-state mount="...">` の値が runtime の validateVolumeMountPath で raise する形
   // （空・空セグメント・ワイルドカード・予約文字 $ # @）。runtime と同条件・同文言（v2）。
   MountPathInvalid: "wcs/mount-path-invalid",
+  // `mount="p"` と、ルートの state のキー `p`（値が undefined でない）の衝突: ランタイムは「will not graft: the root state
+  // already has …」でボリュームを拒み、その下は何も描かれない（人が書いたレシピ帳アプリの `recipes: []` — #1008）。error。
+  MountPathTaken: "wcs/mount-path-taken",
   // `<wcs-storage key="…">`（と `attr.key:`、`<パス>.key` を渡すスプレッド）。5.0 は `key` を読まず、要素にはキーが無いので、
   // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
   // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
@@ -2182,13 +2195,22 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
     const tagEnd = wcsMatch.end;
     pos = wcsMatch.end;
     const scriptBlocks = [];
+    let ignoredContent;
+    let textFrom = pos;
+    const readText = (end) => {
+      const m = /^\s*(?=(\{|export\s+default\b))/.exec(html.slice(textFrom, end));
+      if (m === null || ignoredContent !== void 0) return;
+      const start = textFrom + m[0].length;
+      ignoredContent = { kind: m[1] === "{" ? "json" : "script", start, end: start + html.slice(start, end).trimEnd().length };
+    };
     let wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
     let wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
     while (pos < wcsEnd) {
       if (html.startsWith("<!--", pos)) {
         const commentEnd = html.indexOf("-->", pos + 4);
         if (commentEnd === -1) break;
-        pos = commentEnd + 3;
+        readText(pos);
+        pos = textFrom = commentEnd + 3;
         continue;
       }
       const inner = matchRawTextElement(html, lower2, pos);
@@ -2196,6 +2218,7 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         pos++;
         continue;
       }
+      readText(pos);
       if (inner.tag === "script") {
         const typeAttr = extractAttribute(inner.open.tagContent, "type");
         if (typeAttr?.toLowerCase() === "module" && inner.closed) {
@@ -2209,6 +2232,12 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
             bindComponent,
             ...modulePath !== null ? { modulePath } : {}
           });
+        } else if (inner.closed && ignoredContent === void 0) {
+          const type = typeAttr?.toLowerCase().trim() ?? "";
+          const isModuleText = /^\s*export\s+default\b/.test(html.slice(inner.open.end, inner.contentEnd));
+          if (type === "application/json" || isModuleText && (type === "" || type === "text/javascript")) {
+            ignoredContent = { kind: isModuleText ? "script" : "json", start: pos, end: inner.open.end };
+          }
         }
       }
       if (!inner.closed) {
@@ -2217,13 +2246,15 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         wcsEnd = len;
         break;
       }
-      pos = afterCloseTag(html, inner.contentEnd);
+      pos = textFrom = afterCloseTag(html, inner.contentEnd);
       if (pos > wcsEnd) {
         wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
         wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
       }
     }
+    if (wcsCloseIdx !== -1) readText(wcsEnd);
     elements.push({
+      ...ignoredContent !== void 0 ? { ignoredContent } : {},
       mountPath,
       bindComponent,
       jsonAttr,
@@ -2288,6 +2319,9 @@ function collectTemplateTags(html) {
   return tags;
 }
 function findScriptJsonById(html, id) {
+  return findScriptJsonBlock(html, id)?.content ?? null;
+}
+function findScriptJsonBlock(html, id) {
   let pos = 0;
   const len = html.length;
   while (pos < len) {
@@ -2308,7 +2342,7 @@ function findScriptJsonById(html, id) {
       const contentStart = scriptMatch.end;
       const scriptCloseIdx = findCloseTag(html, contentStart, "script");
       if (scriptCloseIdx === -1) return null;
-      return html.slice(contentStart, scriptCloseIdx);
+      return { content: html.slice(contentStart, scriptCloseIdx), contentStart };
     }
     pos = scriptMatch.end;
   }
@@ -3075,7 +3109,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.0.0-rc.4";
+var version = "5.0.0-rc.5";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -10641,6 +10675,67 @@ function collectGetterResultShapes(script, rootStart, props, effective, paths) {
     }
     if (paths.length === before) break;
   }
+  markUnreadGetters(getters, paths);
+}
+function markUnreadGetters(getters, paths) {
+  const unread = /* @__PURE__ */ new Map();
+  for (const [name, prop] of getters) {
+    if (prop.declaredType !== void 0) continue;
+    const candidate = paths.find((p) => p.path === name && p.kind === "computed");
+    if (candidate === void 0 || candidate.typed === true || candidate.openKeys === true) continue;
+    if (paths.some((p) => p.path.startsWith(`${name}.`) && p.path !== `${name}.*` && p.path !== `${name}.length` && (p.kind === "data" || p.kind === "list"))) continue;
+    if (paths.some((p) => p.path === `${name}.*` && (p.opaque !== void 0 || p.openKeys === true || p.typed === true))) continue;
+    const text3 = unreadReturn(prop.value, paths);
+    if (text3 !== null) unread.set(name, text3);
+  }
+  for (const [name, text3] of unread) {
+    const flat = text3.replace(/\s+/g, " ");
+    paths.find((p) => p.path === name && p.kind === "computed").opaque = { name: flat.length <= MAX_UNREAD_TEXT ? flat : `${flat.slice(0, MAX_UNREAD_TEXT - 1)}\u2026` };
+  }
+}
+function unreadReturn(body, paths) {
+  const scan = maskCommentsAndStrings(body);
+  const aliases = collectAliases(body, paths);
+  const scalars = /* @__PURE__ */ new Set();
+  for (const m of scan.matchAll(/\b(?:const|let|var)\s+([$\w]+)\s*=(?![=>])/g)) {
+    const value = readExpression(body, scan, m.index + m[0].length);
+    if (!isFilledLater(scan, m[1]) && isScalarExpression(value, scalars, paths)) scalars.add(m[1]);
+  }
+  for (const start of ownReturnEnds(scan)) {
+    const text3 = readExpression(body, scan, start);
+    if (isScalarExpression(text3, scalars, paths)) continue;
+    const name = /^[$A-Za-z_][$\w]*$/.exec(text3)?.[0];
+    if (name !== void 0 && isFilledLater(scan, name)) return text3;
+    const shape = expressionShape(text3, paths, aliases);
+    if (shape === null) return text3;
+    if (shape.isList || shape.fields.length > 0) continue;
+    if (shape.mirrors.some(({ from }) => !hasPath(paths, from) || paths.some((p) => p.path === from && (p.opaque !== void 0 || p.openKeys === true)))) return text3;
+  }
+  return null;
+}
+function isFilledLater(scan, name) {
+  const id = name.replace(/\$/g, "\\$&");
+  return new RegExp(
+    String.raw`(?<![$\w.])${id}\s*(?:\??\.\s*(?:push|unshift|splice|fill)\s*\(|(?:\.\s*[$\w]+|\[[^\]]*\])+\s*(?:\?\?|\|\||&&)?=(?![=>]))` + String.raw`|(?<!(?:const|let|var)\s+|[$\w.])${id}\s*=(?![=>])|\bObject\s*\.\s*assign\s*\(\s*${id}\b`
+  ).test(scan);
+}
+var SCALAR_CALL = /(?:^(?:Number|String|Boolean|parseInt|parseFloat|JSON\s*\.\s*stringify|Math\s*\.\s*\w+)|\.\s*(?:join|toFixed|toString|toLocaleString|toLocaleDateString|toLocaleTimeString|toISOString|toUpperCase|toLowerCase|trim|padStart|padEnd|replace|replaceAll|includes|some|every|has|indexOf|findIndex|startsWith|endsWith|getTime|format))\s*\([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*\)$/;
+function isScalarExpression(text3, scalars, paths) {
+  const expr = stripWrappingParens(text3.trim());
+  if (expr === "") return true;
+  const scan = maskCommentsAndStrings(expr);
+  const ternary = splitTernary(scan);
+  if (ternary !== null) {
+    return [expr.slice(ternary[0] + 1, ternary[1]), expr.slice(ternary[1] + 1)].every((part) => isScalarExpression(part, scalars, paths));
+  }
+  const operands = splitTopLevel(scan, /\|\||\?\?|&&/g);
+  if (operands.length > 1) return operands.every(([s, e]) => isScalarExpression(expr.slice(s, e), scalars, paths));
+  if (/^(?:null|undefined|true|false|NaN|Infinity)$/.test(expr) || /^-?[\d.]/.test(expr) || /^(?:!|typeof\b|["'`][^"'`]*["'`]$)/.test(scan)) return true;
+  if (splitTopLevel(scan, /[=!]==?|[<>]=?|(?<!\+)\+(?!\+)|(?<!-)-(?!-)|\*|\/|%|\binstanceof\b|\bin\b/g).length > 1 && !/=>/.test(scan)) return true;
+  if (/\.\s*(?:length|size)$/.test(scan) || scalars.has(expr) || SCALAR_CALL.test(scan)) return true;
+  const path = /^this\s*(?:\.\s*([$\w]+)|\[\s*(["'])([^"']+)\2\s*\])$/.exec(expr);
+  const seed = path === null ? void 0 : paths.find((p) => p.path === (path[1] ?? path[3]));
+  return seed?.typeHint !== void 0 && /^(?:string|number|boolean)$/.test(seed.typeHint);
 }
 function getterResultShape(body, paths) {
   const scan = maskCommentsAndStrings(body);
@@ -14098,6 +14193,21 @@ var ja = {
   nestedWritePathMissing: (p) => `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u307F\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u65B0\u3057\u3044\u30AD\u30FC\u3092\u4F5C\u308B\u3060\u3051\u3067\u3001\u5BA3\u8A00\u3057\u305F\u30D1\u30B9\u306E\u675F\u7E1B\u306B\u306F\u5C4A\u304D\u307E\u305B\u3093`,
   readPathMissing: (p, top) => top ? `"${p}" \u306F state \u304C\u5BA3\u8A00\u3057\u3066\u3044\u306A\u3044\u30AD\u30FC\u3067\u3059\u3002\u8AAD\u3093\u3060\u6642\u70B9\u3067\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\uFF08#301\uFF09` : `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u8AAD\u307F\u306F undefined \u306B\u306A\u308A\u3001\u305D\u3053\u304B\u3089\u8A08\u7B97\u3057\u305F\u5024\u306F\u9ED9\u3063\u3066\u9055\u3044\u307E\u3059`,
   stateSrcUnread: (src) => `"${src}" \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u3053\u306E state \u306E\u30D1\u30B9\u3082\u30B9\u30AF\u30EA\u30D7\u30C8\u306E\u898F\u5247\u3082\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002src \u306F\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u8AAD\u307F\u307E\u3059\uFF08URL \u306F\u8AAD\u307E\u305A\u3001/ \u304B\u3089\u59CB\u307E\u308B\u30D1\u30B9\u306F wcs-validate --root=<\u30B5\u30A4\u30C8\u306E\u30EB\u30FC\u30C8> \u306E\u3068\u304D\u3060\u3051\u305D\u306E\u4E0B\u3067\u8AAD\u307F\u307E\u3059\uFF09\u3002\u30B5\u30FC\u30D0\u30FC\u3068\u540C\u3058\u4E26\u3073\u306B\u7F6E\u3044\u305F\u30D5\u30A1\u30A4\u30EB\u3092\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u6307\u3059\u304B\u3001--root \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" \u306F JavaScript \u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u66F8\u304D\u65B9\u3067\u3001JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093`,
+      comment: "JSON \u306B\u30B3\u30E1\u30F3\u30C8\u306F\u66F8\u3051\u307E\u305B\u3093",
+      unquotedKey: `\u30AD\u30FC ${token} \u304C\u4E8C\u91CD\u5F15\u7528\u7B26\u3067\u56F2\u307E\u308C\u3066\u3044\u307E\u305B\u3093 \u2014 "${token}" \u3068\u66F8\u304D\u307E\u3059`,
+      singleQuote: `${token} \u306E\u5F15\u7528\u7B26\u304C\u9055\u3044\u307E\u3059 \u2014 JSON \u306E\u6587\u5B57\u5217\u3068\u30AD\u30FC\u306F\u4E8C\u91CD\u5F15\u7528\u7B26\u3067\u56F2\u307F\u307E\u3059`,
+      trailingComma: "\u6700\u5F8C\u306E\u8981\u7D20\u306E\u5F8C\u306E\u30AB\u30F3\u30DE\u306F\u66F8\u3051\u307E\u305B\u3093",
+      jsValue: `${token} \u306F JSON \u306E\u5024\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u66F8\u3051\u308B\u306E\u306F\u6587\u5B57\u5217\u30FB\u6570\u5024\u30FBtrue\u30FBfalse\u30FBnull\u30FB\u914D\u5217\u30FB\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\uFF09`,
+      other: `${token} \u306E\u6240\u3067 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093`
+    }[kind];
+    return `${where} \u306F JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093${line === void 0 ? "" : `\uFF08${line}\uFF09`}: ${what}\u3002@wcstack/state \u306F\u3053\u306E <wcs-state> \u306E\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u3001\u753B\u9762\u306B\u306F\u4F55\u3082\u51FA\u307E\u305B\u3093\u3002JavaScript \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u66F8\u304F\u306A\u3089\u3001<wcs-state> \u306E\u4E2D\u306E <script type="module">export default { \u2026 }</script> \u304B src="./state.js" \u306B\u3057\u307E\u3059`;
+  },
+  stateContentIgnored: (tag, content) => `<${tag}> \u306E\u4E2D\u306E${content === "json" ? " JSON " : '\u3001type="module" \u306E\u7121\u3044 export default '}\u306F\u8AAD\u307E\u308C\u307E\u305B\u3093\u3002\u4E2D\u3067\u8AAD\u307E\u308C\u308B\u306E\u306F <script type="module"> \u3060\u3051\u306A\u306E\u3067\u3001\u3053\u306E <${tag}> \u306F setInitialState() \u3092\u5F85\u3061\u7D9A\u3051\u3001\u4F55\u3082\u63CF\u304D\u307E\u305B\u3093\u3002${content === "json" ? `JSON \u306E script \u3092 <${tag}> \u306E\u5916\u306B\u7F6E\u3044\u3066 id \u3067\u6307\u3059\uFF08<script type="application/json" id="data">{ \u2026 }</script> \u3068 <${tag} state="data">\uFF09\u304B\u3001json='{ \u2026 }'\u3001src="./data.json" \u306B\u3057\u3066\u304F\u3060\u3055\u3044` : '<script type="module">export default { \u2026 }</script> \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044'}`,
+  linkHref: (written, fix) => `<wcs-link> \u306F ${written} \u3092\u8AAD\u307F\u307E\u305B\u3093\u3002\u884C\u304D\u5148\u306F to \u3067\u6E21\u3057\u307E\u3059\uFF08${fix}\uFF09\u3002to \u304C\u7121\u3044\u3068\u3001\u751F\u6210\u3055\u308C\u308B <a> \u306B href \u304C\u4ED8\u304B\u305A\u3001\u62BC\u3057\u3066\u3082\u4F55\u3082\u8D77\u304D\u307E\u305B\u3093`,
+  mountPathTaken: (path, value) => `\u30EB\u30FC\u30C8\u306E state \u304C "${path}" \u3092\u6301\u3063\u3066\u3044\u308B${value === void 0 ? "" : `\uFF08${value}\uFF09`}\u306E\u3067\u3001mount="${path}" \u306E\u30DC\u30EA\u30E5\u30FC\u30E0\u306F\u63A5\u304E\u6728\u3055\u308C\u305A\u3001\u305D\u306E\u4E0B\u306F\u63CF\u304B\u308C\u307E\u305B\u3093\uFF08will not graft: the root state already has "${path}"\uFF09\u3002\u30EB\u30FC\u30C8\u306E state \u304B\u3089 "${path}" \u3092\u6D88\u3059\u304B\u3001undefined \u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u8AAD\u307F\u8FBC\u3080\u524D\u306E\u5024\u306F\u30DC\u30EA\u30E5\u30FC\u30E0\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304D\u307E\u3059`,
   stateNotObject: (where, kind) => `${where} \u306E\u72B6\u614B\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3051\u308C\u3070\u306A\u308A\u307E\u305B\u3093\u304C\u3001${{ null: "null", "an array": "\u914D\u5217", "a number": "\u6570\u5024", "a string": "\u6587\u5B57\u5217", "a boolean": "\u771F\u507D\u5024" }[kind] ?? kind} \u3067\u3059\u3002@wcstack/state 5.0 \u306F\u3053\u306E <wcs-state> \u306E\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u307E\u3059\uFF08#56\uFF09\u3002\u5024\u304C\u7121\u3044\u3068\u304D\u3082\u9805\u76EE\u3092\u305D\u308D\u3048\uFF08null \u3067\u306F\u306A\u304F {"name": ""}\uFF09\u3001\u4E00\u89A7\u306F\u5305\u307F\u307E\u3059\uFF08{"items": [\u2026]}\uFF09`,
   stateAbsent: (tag) => `\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u306F\u675F\u7E1B\u304C\u3042\u308A\u307E\u3059\u304C <${tag}> \u304C\u7121\u3044\u306E\u3067\u3001\u675F\u7E1B\u306E\u30D1\u30B9\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u30DA\u30FC\u30B8\u304C\u53D6\u308A\u8FBC\u3080\u65AD\u7247\u3084\u3001state \u3092\u30B9\u30AF\u30EA\u30D7\u30C8\u3067\u4F5C\u308B\u30DA\u30FC\u30B8\uFF09\u3002state \u306E\u3042\u308B\u30DA\u30FC\u30B8\u3092\u691C\u67FB\u3059\u308B\u304B\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u96A3\uFF08\u304B\u4E0A\uFF09\u306E wcstack.manifest.json \u306E stateSchema \u306B\u30D1\u30B9\u3092\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   pathDynamicUnknownValue: (path, n, name, from) => `"${path}" \u306E\u5024${name === void 0 ? "" : from === void 0 ? `\uFF08${name}\uFF09` : `\uFF08${name}\u3002"${from}" \u304B\u3089 import\uFF09`}\u306F\u9759\u7684\u306B\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E0B\u306B\u675F\u306D\u305F\u30D1\u30B9\uFF08${n} \u4EF6\uFF09\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30AD\u30FC\u306B JSDoc \u306E @type \u2014 \u5F62\u304B\u3001\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u30EA\u30C6\u30E9\u30EB\u3092\u6307\u3059 typeof import("./file.js").name\uFF08\u8F9E\u66F8\u306A\u3089\u5168\u90E8\u306E\u30AD\u30FC\u3092\u6301\u3064\u65E2\u5B9A\u306E\u8A00\u8A9E\u306E\u30D5\u30A1\u30A4\u30EB\uFF09\u2014 \u3092\u4ED8\u3051\u308B\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
@@ -14418,6 +14528,21 @@ var en = {
   nestedWritePathMissing: (p) => `Path "${p}" does not exist in the state definition. The write creates a new key in the object and reaches no binding of a declared path`,
   readPathMissing: (p, top) => top ? `"${p}" is not a key the state declares. Reading it throws (#301)` : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
   stateSrcUnread: (src) => `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" is how a JavaScript module is written, not JSON`,
+      comment: "JSON has no comments",
+      unquotedKey: `the key ${token} is not in double quotes \u2014 write "${token}"`,
+      singleQuote: `${token} has the wrong quotes \u2014 JSON's strings and keys are in double quotes`,
+      trailingComma: "a comma after the last item is not allowed",
+      jsValue: `${token} is not a JSON value (a string, a number, true, false, null, an array or an object)`,
+      other: `it stops being JSON at ${token}`
+    }[kind];
+    return `${where} is not valid JSON${line === void 0 ? "" : ` (${line})`}: ${what}. @wcstack/state fails to initialize this <wcs-state>, and nothing is drawn. To write a JavaScript object, use <script type="module">export default { \u2026 }</script> inside <wcs-state>, or src="./state.js"`;
+  },
+  stateContentIgnored: (tag, content) => `The ${content === "json" ? "JSON" : 'export default without type="module"'} inside <${tag}> is not read: only a <script type="module"> in it is, so this <${tag}> waits for setInitialState() and draws nothing. ${content === "json" ? `Put the JSON script outside and name it (<script type="application/json" id="data">{ \u2026 }</script> and <${tag} state="data">), or use json='{ \u2026 }' or src="./data.json"` : 'Write <script type="module">export default { \u2026 }</script>'}`,
+  linkHref: (written, fix) => `<wcs-link> does not read ${written}: its destination is "to" (${fix}). Without it the <a> it generates has no href, and a click does nothing`,
+  mountPathTaken: (path, value) => `The root state has "${path}"${value === void 0 ? "" : ` (${value})`}, so the volume mount="${path}" is not grafted and nothing under it is drawn (will not graft: the root state already has "${path}"). Remove "${path}" from the root state, or set it to undefined; a value to show before anything else goes in the volume's own file`,
   stateNotObject: (where, kind) => `The state ${where} gives must be an object, not ${kind}: @wcstack/state 5.0 fails to initialize this <wcs-state> (#56). Give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": [\u2026]})`,
   stateAbsent: (tag) => `This file has bindings but no <${tag}>, so the paths they bind are not checked (a fragment a page includes, or a page whose state is made by script). Check the page that holds the state, or declare the paths in the stateSchema of a wcstack.manifest.json next to (or above) this file to have them checked`,
   pathDynamicUnknownValue: (path, n, name, from) => `The value of "${path}"${name === void 0 ? "" : from === void 0 ? ` (${name})` : ` (${name}, imported from "${from}")`} cannot be read statically, so the ${n === 1 ? "path" : `${n} paths`} bound under it ${n === 1 ? "is" : "are"} not checked. Give the key a JSDoc @type \u2014 its shape, or typeof import("./file.js").name for a module's literal (for a dictionary, the default language's file, which has every key) \u2014 or declare it in the stateSchema of wcstack.manifest.json to have them checked`,
@@ -19728,10 +19853,10 @@ function sharedRadioName(html, attr, parsed, bindAttribute) {
 var UNBOUND_HOSTS = /* @__PURE__ */ new Set(["body", "html"]);
 var LINK_TAG3 = "wcs-link";
 function validateBindingHosts(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2) {
+  const out = linkHrefs(html, bindAttribute, stateTagName, locale2);
   const attrs = findAllBindAttributes(html, bindAttribute).filter((attr) => attr.tagName !== void 0 && (UNBOUND_HOSTS.has(attr.tagName) || attr.tagName === LINK_TAG3));
-  if (attrs.length === 0) return [];
+  if (attrs.length === 0) return out;
   const msgs = getMessages(locale2);
-  const out = [];
   const contexts = analyzeElementContexts(html, attrs.map((attr) => attr.valueStart), bindAttribute, stateTagName);
   const isBound = (attr) => contexts.get(attr.valueStart)?.bound === true;
   let insideTemplate = null;
@@ -19765,6 +19890,51 @@ function validateBindingHosts(html, bindAttribute = "data-wcs", stateTagName = "
         severity: "error",
         tag: LINK_TAG3,
         message: msgs.linkHandler(property, parsed.path.trim())
+      });
+    }
+  }
+  return out;
+}
+function linkHrefs(html, bindAttribute, stateTagName, locale2) {
+  const out = [];
+  const msgs = getMessages(locale2);
+  for (const tag of findStartTagRegions(html)) {
+    if (tag.tagName !== LINK_TAG3) continue;
+    const attributes = html.slice(tag.start, tag.end);
+    if (parseAttributeNames(attributes).has("to")) continue;
+    const bind = extractAttributeSpan(attributes, bindAttribute, tag.start);
+    const written = [];
+    let pos = bind?.valueStart ?? 0;
+    let given = false;
+    for (const binding of bind === null ? [] : splitBindingExpressions(html.slice(bind.valueStart, bind.valueEnd))) {
+      const start = pos + (binding.length - binding.trimStart().length);
+      pos += binding.length + 1;
+      const parsed = parseBindingExpression(binding);
+      const property = parsed.property.replace(/#.*$/, "").trim();
+      if (property === "..." || property === "to" || property === ".to" || property === "attr.to") given = true;
+      if (property === "href" || property === ".href" || property === "attr.href") written.push({ property, path: (parsed.path ?? "").trim(), start });
+    }
+    if (given) continue;
+    const bound = bind !== null && written.length > 0 && analyzeElementContexts(html, [bind.valueStart], bindAttribute, stateTagName).get(bind.valueStart)?.bound === true;
+    for (const { property, path, start } of bound ? written : []) {
+      out.push({
+        code: WcsDiagnosticCode.LinkHref,
+        start,
+        end: start + property.length,
+        severity: "error",
+        tag: LINK_TAG3,
+        message: msgs.linkHref(`"${property}:"`, `to: ${path}`)
+      });
+    }
+    const plain = extractAttributeSpan(attributes, "href", tag.start);
+    if (plain !== null) {
+      out.push({
+        code: WcsDiagnosticCode.LinkHref,
+        start: plain.start,
+        end: plain.end,
+        severity: "error",
+        tag: LINK_TAG3,
+        message: msgs.linkHref(html.slice(plain.start, plain.end), `to="${html.slice(plain.valueStart, plain.valueEnd)}"`)
       });
     }
   }
@@ -22129,6 +22299,56 @@ function validateMountAttributes(html, stateTagName = "wcs-state", locale2) {
   }
   return diagnostics;
 }
+function validateMountPathTaken(html, stateTagName = "wcs-state", locale2, fileReader) {
+  const elements = parseWcsStateElements(html, stateTagName);
+  const insideTemplate = createTemplateTester(html);
+  const volumes = elements.filter((e) => e.mountPath !== null && !insideTemplate(e.tagStart) && findMountPathProblem(e.mountPath) === null);
+  const roots = elements.filter((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
+  if (volumes.length === 0 || roots.length !== 1 || /<wcs-ssr[\s>]/i.test(html)) return [];
+  const valueAt = rootValues(html, roots[0], stateTagName, fileReader);
+  if (valueAt === null) return [];
+  const out = [];
+  for (const volume of volumes) {
+    const path = volume.mountPath;
+    const value = valueAt(path);
+    if (value === void 0) continue;
+    const flat = value.replace(/\s+/g, " ");
+    const attribute = /(?:^|\s)(mount\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))/i.exec(html.slice(volume.tagStart, volume.tagEnd));
+    const start = volume.tagStart + (attribute === null ? 0 : attribute.index + attribute[0].length - attribute[1].length);
+    out.push({
+      code: WcsDiagnosticCode.MountPathTaken,
+      start,
+      end: attribute === null ? volume.tagEnd : start + attribute[1].length,
+      message: getMessages(locale2).mountPathTaken(path, flat.length <= 30 ? flat : `${flat.slice(0, 29)}\u2026`),
+      severity: "error"
+    });
+  }
+  return out;
+}
+function rootValues(html, root, stateTagName, fileReader) {
+  const block = parseLoadedScriptBlocks(html, stateTagName).find((b) => b.contentStart >= root.tagEnd && root.scriptBlocks.some((own4) => own4.contentStart === b.contentStart));
+  if (block !== void 0) {
+    const paths = analyzeStatePaths(block.content);
+    return (path) => {
+      const found = paths.find((p) => p.path === path && p.kind === "data");
+      if (found?.rawInitial === void 0 || found.opaque !== void 0 && found.opaque.spread === void 0) return void 0;
+      return /^(?:undefined|void 0)$/.test(found.rawInitial) ? void 0 : found.rawInitial;
+    };
+  }
+  const text3 = root.stateAttr !== void 0 ? findScriptJsonById(html, root.stateAttr) : root.srcAttr !== void 0 ? root.srcAttr.endsWith(".json") ? fileReader?.(root.srcAttr) : void 0 : root.jsonAttr;
+  if (text3 === null || text3 === void 0) return null;
+  let state;
+  try {
+    state = JSON.parse(text3);
+  } catch {
+    return null;
+  }
+  return (path) => {
+    let at2 = state;
+    for (const segment of path.split(".")) at2 = at2 === null || typeof at2 !== "object" ? void 0 : at2[segment];
+    return at2 === void 0 ? void 0 : JSON.stringify(at2);
+  };
+}
 
 // src/service/scopeDeclarationValidator.ts
 var VOLUME_REJECTED = Object.freeze([
@@ -22444,7 +22664,7 @@ function validateScriptReads(html, stateTagName = "wcs-state", locale2, fileRead
       for (const candidate of opaque2) {
         const path = prefix + candidate.path;
         const count = boundPaths().filter((b) => b.startsWith(`${path}.`) && !pathExistsInCandidates(b, candidates, candidateSet)).length;
-        const span = spans.find((s) => candidate.path === s.name || candidate.path.startsWith(`${s.name}.`));
+        const span = spans.find((s) => candidate.path === s.name) ?? spans.find((s) => candidate.path.startsWith(`${s.name}.`));
         if (count === 0 || span === void 0) continue;
         out.push({
           code: WcsDiagnosticCode.PathDynamicUnknown,
@@ -23590,6 +23810,85 @@ function children(node) {
   return out;
 }
 
+// src/service/jsonSyntax.ts
+var TEMPLATED = /\{\{|\{%|<%|<\?|\$\{|\[\[/;
+function findJsonProblem(text3) {
+  if (text3.trim() === "") return null;
+  try {
+    JSON.parse(text3);
+    return null;
+  } catch {
+  }
+  if (TEMPLATED.test(text3)) return null;
+  const module2 = /^\s*(export\s+default|module\.exports|import|export|const|let|var|return)\b/.exec(text3);
+  if (module2 !== null) return at2("module", module2[0].length - module2[1].length, module2[1].length);
+  let i = 0;
+  let problem = null;
+  function at2(kind, start, length) {
+    return { kind, start, end: start + length, token: text3.slice(start, start + length) };
+  }
+  const stop = (kind, length = 1) => {
+    problem ??= at2(kind, Math.min(i, Math.max(0, text3.length - 1)), length);
+    return false;
+  };
+  const space = () => {
+    while (/[ \t\r\n]/.test(text3[i] ?? "")) i++;
+    return text3.startsWith("//", i) || text3.startsWith("/*", i) ? stop("comment", 2) : true;
+  };
+  const string2 = () => {
+    const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/.exec(text3.slice(i));
+    if (m === null) return stop("other");
+    i += m[0].length;
+    return true;
+  };
+  const quoted = () => /^(['`])(?:\\[\s\S]|(?!\1)[^\\])*\1/.exec(text3.slice(i))?.[0].length ?? 1;
+  const members = (close, member) => {
+    i++;
+    if (!space()) return false;
+    if (text3[i] === close) return i++, true;
+    for (; ; ) {
+      if (!member() || !space()) return false;
+      if (text3[i] === close) return i++, true;
+      if (text3[i] !== ",") return stop("other");
+      const comma = i++;
+      if (!space()) return false;
+      if (text3[i] === close) {
+        i = comma;
+        return stop("trailingComma");
+      }
+    }
+  };
+  const key = () => {
+    if (text3[i] === "'" || text3[i] === "`") return stop("singleQuote", quoted());
+    const name = /^(?:[$_\p{L}][$\w\p{L}]*|\d+)/u.exec(text3.slice(i));
+    if (name !== null) return stop("unquotedKey", name[0].length);
+    if (text3[i] !== '"') return stop("other");
+    if (!string2() || !space()) return false;
+    if (text3[i] !== ":") return stop("other");
+    i++;
+    return space() && value();
+  };
+  const value = () => {
+    const c = text3[i];
+    if (c === "{") return members("}", key);
+    if (c === "[") return members("]", value);
+    if (c === '"') return string2();
+    if (c === "'" || c === "`") return stop("singleQuote", quoted());
+    const literal2 = /^(?:true|false|null)\b|^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])/.exec(text3.slice(i));
+    if (literal2 !== null) {
+      i += literal2[0].length;
+      return true;
+    }
+    const word = /^[$_\p{L}][$\w\p{L}.]*/u.exec(text3.slice(i));
+    return word === null ? stop("other") : stop("jsValue", word[0].length);
+  };
+  if (space() && value() && space()) stop("other");
+  const found = problem;
+  if (found === null) return null;
+  const top = text3.slice(0, found.start).trim() === "";
+  return top && (found.kind === "jsValue" || found.kind === "other") ? null : found;
+}
+
 // src/service/stateSourceValidator.ts
 function validateStateSources(html, stateTagName = "wcs-state", locale2, fileReader) {
   if (fileReader === void 0) return [];
@@ -23627,24 +23926,62 @@ function validateStateObjects(html, stateTagName = "wcs-state", locale2, fileRea
   const report = (where, kind, start, end) => {
     out.push({ code: WcsDiagnosticCode.StateNotObject, start, end, message: getMessages(locale2).stateNotObject(where, kind), severity: "error" });
   };
+  const invalid = (where, problem, start, end, line) => {
+    const token = problem.token.replace(/\s+/g, " ");
+    out.push({
+      code: WcsDiagnosticCode.StateJsonInvalid,
+      start,
+      end,
+      severity: "error",
+      message: getMessages(locale2).stateJsonInvalid(where, problem.kind, token.length <= 40 ? token : `${token.slice(0, 39)}\u2026`, line)
+    });
+  };
   for (const element2 of parseWcsStateElements(html, stateTagName)) {
     if (element2.bindComponent) continue;
     if (element2.stateAttr !== void 0) {
-      const text3 = findScriptJsonById(html, element2.stateAttr);
-      const kind2 = text3 === null || text3.trim() === "" ? void 0 : notObject(text3);
-      if (kind2 !== void 0) report(`<script id="${element2.stateAttr}">`, kind2, element2.tagStart, element2.tagEnd);
+      const block = findScriptJsonBlock(html, element2.stateAttr);
+      if (block === null || block.content.trim() === "") continue;
+      const where = `<script id="${element2.stateAttr}">`;
+      const problem = findJsonProblem(block.content);
+      const kind = problem === null ? notObject(block.content) : void 0;
+      if (problem !== null) invalid(where, problem, block.contentStart + problem.start, block.contentStart + problem.end);
+      if (kind !== void 0) report(where, kind, element2.tagStart, element2.tagEnd);
       continue;
     }
     if (element2.srcAttr !== void 0) {
       const text3 = element2.srcAttr.endsWith(".json") ? fileReader?.(element2.srcAttr) : void 0;
-      const kind2 = text3 ? notObject(text3) : void 0;
-      if (kind2 !== void 0 && element2.srcSpan !== void 0) report(`src="${element2.srcAttr}"`, kind2, element2.srcSpan.start, element2.srcSpan.end);
+      if (!text3 || element2.srcSpan === void 0) continue;
+      const where = `src="${element2.srcAttr}"`;
+      const problem = findJsonProblem(text3);
+      const kind = problem === null ? notObject(text3) : void 0;
+      if (problem !== null) {
+        const before = text3.slice(0, problem.start).split("\n");
+        invalid(where, problem, element2.srcSpan.start, element2.srcSpan.end, `${element2.srcAttr}:${before.length}:${before[before.length - 1].length + 1}`);
+      }
+      if (kind !== void 0) report(where, kind, element2.srcSpan.start, element2.srcSpan.end);
       continue;
     }
-    const kind = element2.jsonAttr === void 0 ? void 0 : notObject(element2.jsonAttr);
-    if (kind !== void 0 && element2.jsonSpan !== void 0) report("json=", kind, element2.jsonSpan.start, element2.jsonSpan.end);
+    if (element2.jsonAttr !== void 0) {
+      if (element2.jsonSpan === void 0) continue;
+      const { start, end, valueStart } = element2.jsonSpan;
+      const text3 = decodeEntities(element2.jsonAttr);
+      const problem = findJsonProblem(text3);
+      const kind = problem === null ? notObject(text3) : void 0;
+      const exact = text3 === element2.jsonAttr;
+      if (problem !== null) invalid("json=", problem, exact ? valueStart + problem.start : start, exact ? valueStart + problem.end : end);
+      if (kind !== void 0) report("json=", kind, start, end);
+      continue;
+    }
+    if (element2.scriptBlocks.length === 0 && element2.ignoredContent !== void 0) {
+      const { kind, start, end } = element2.ignoredContent;
+      out.push({ code: WcsDiagnosticCode.StateContentIgnored, start, end, message: getMessages(locale2).stateContentIgnored(stateTagName, kind), severity: "warning" });
+    }
   }
   return out;
+}
+var ENTITIES = { quot: '"', apos: "'", "#39": "'", "#34": '"', lt: "<", gt: ">", amp: "&" };
+function decodeEntities(value) {
+  return value.replace(/&(quot|apos|#39|#34|lt|gt|amp);/g, (_, name) => ENTITIES[name]);
 }
 function validateStateSchemaDrift(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
   if (applicationSchema === void 0) return [];
@@ -24126,7 +24463,8 @@ function validateScope(text3, options, env, inDefinition) {
   const found = [
     ...validateText(text3, options, applicationSchema, env),
     ...validateStateSources(text3, stateTagName, options.locale, fileReader),
-    // a state that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
+    // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
+    // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text3, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text3, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
@@ -24220,6 +24558,7 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateConfigDeclarations(text3, stateTagName, locale2));
   out.push(...validateNamedState(text3, bindAttribute, stateTagName, locale2));
   out.push(...validateMountAttributes(text3, stateTagName, locale2));
+  out.push(...validateMountPathTaken(text3, stateTagName, locale2, fileReader));
   out.push(...validateScopeDeclarations(text3, stateTagName, locale2));
   for (const d of validateStateTypes(text3, stateTagName, locale2)) {
     out.push({ code: WcsDiagnosticCode.TypeAnnotation, start: d.start, end: d.end, message: d.message, severity: d.severity });
