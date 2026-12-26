@@ -1,6 +1,8 @@
 /**
  * The command-token / event-token pub/sub primitive (the same shape as @wcstack/state's
  * `Token`). A subscriber that throws is reported and the others still receive the call.
+ * `emit` returns the subscribers' completions, in subscription order: what each returned (a promise is the same
+ * object), and a rejected promise for one that threw (5.0: the wc-bindable applier profile's A3; up to 4.x `undefined`).
  */
 import { raise, M, text } from "./messages";
 import { report } from "./parser/raiseError";
@@ -36,7 +38,10 @@ export class Token {
       try {
         results.push(fn(...args));
       } catch (error) {
-        results.push(undefined);
+        const p = Promise.reject(error);
+        // (handled: it is reported here, by name — a caller that does not look must not hear it twice)
+        p.catch(() => {});
+        results.push(p);
         report(error, `[@wcstack/state] ${text(M.TokenSubscriberThrew, [this.name])}`);
       }
     }
@@ -82,7 +87,7 @@ export function eventTokens(
   if (on === null || typeof on !== "object") raise(M.OnNotObject);
   for (const [name, handler] of Object.entries(on)) {
     const token = tokens.get(name);
-    if (token === undefined) raise(M.OnEntryUndeclared, [name]);
+    if (!token) raise(M.OnEntryUndeclared, [name]);
     if (typeof handler !== "function") raise(M.OnEntryNotFunction, [name]);
     token.subscribe((...args) => deliver(handler as (...a: unknown[]) => unknown, args));
   }

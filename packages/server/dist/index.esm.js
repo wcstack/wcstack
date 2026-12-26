@@ -1086,7 +1086,7 @@ async function waitForReady(root, options) {
 /**
  * 要素が接続の後に始めた仕事を待つ（readiness プロトコルの任意の段）。`static hasPendingPromise = true`
  * を持つ要素の `pendingPromise`（実行中の仕事。無ければ null）— state が束縛で `url` を書いた
- * `<wcs-fetch>` の要求など。その結果は状態へ届き、それが描いたもの（行と、その中の要素）も続けて待つ
+ * `<wcs-fetch>` の要求、ボリューム（`<wcs-state mount>`）の `$connectedCallback` など。その結果は状態へ届き、それが描いたもの（行と、その中の要素）も続けて待つ
  * （waitForReady をもう一度）。以前は待たず、ページは値の無いまま（「Loading…」で）直列化された
  * （docs/seam-apps.md、ssr-news。著者の決定は docs/v4-direction-2026-10.md §5.1）。仕事の失敗は待ち終わりと
  * して扱う（要素が自分の error に出す）。
@@ -1266,8 +1266,8 @@ async function renderInWindow(html, options, timeoutMs) {
         const document = window.document;
         documentOrNull = document;
         // url 指定時は <base href> を注入する（既定 "/"）。ブラウザで <base> を置く
-        // SPA と同じ条件を再現し、深い URL での basename 誤認を防ぐ
-        // （docs/ssr-router-design.md §3.1）。
+        // SPA と同じ条件を再現する — 深い URL でも、相対 URL と router の basename は
+        // ここから決まる（docs/ssr-router-design.md §3.1）。
         if (options?.url !== undefined || options?.baseHref !== undefined) {
             const base = document.createElement('base');
             base.setAttribute('href', options.baseHref ?? '/');
@@ -1324,7 +1324,7 @@ async function renderInWindow(html, options, timeoutMs) {
         await withDeadline(settlePendingWork(document).then(() => true), 
         // （0 は無制限なので、使い切った予算は 0 ではなく 1 ms）
         timeoutMs <= 0 ? 0 : Math.max(1, timeoutMs - (Date.now() - startedAt)), () => {
-            console.warn(`[@wcstack/server] [wcs/ssr-pending-timeout] A request an element started during the render (a <wcs-fetch> whose url a binding set) ` +
+            console.warn(`[@wcstack/server] [wcs/ssr-pending-timeout] Work an element started during the render (the request of a <wcs-fetch> whose url a binding set, a volume's $connectedCallback) ` +
                 `did not finish within ${timeoutMs} ms: the page is rendered without its result, which loads on the client. ` +
                 `Raise or disable the limit with the "timeoutMs" option.`);
             return false;
@@ -1584,7 +1584,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "4.37.1";
+var version = "5.0.0";
 var pkg = {
 	version: version};
 

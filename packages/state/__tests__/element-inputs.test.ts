@@ -1,56 +1,29 @@
 /**
- * element-inputs.test.ts — what the diagnostics add-on says about a binding to a custom element's member
- * (the music-room seam app, docs/seam-apps.md): a member the element does not declare (#38, with the lint's
- * code `wcs/tag-member-unknown` and the tag), and `undefined` after a value on an input, which state does
- * not write (B8): the element keeps the previous value (`[wcs/input-undefined]`).
+ * element-inputs.test.ts — what the diagnostics add-on says about a binding to a custom element's member the element does not
+ * declare (the music-room seam app, docs/seam-apps.md): #38, with the lint's code `wcs/tag-member-unknown` and the tag.
+ * 5.0: the binding fails alone and the page initializes (#834) — up to 4.x the page failed to initialize when the element's
+ * class was defined before the page was bound. (`undefined` after a value on an input is written since 5.0 —
+ * undefined-input.test.ts; up to 4.x it was not, and the add-on said so.)
  */
-import { describe, it, expect, beforeAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { bootstrapState, diagnostics, getBindingsReady, installFeatures } from "../src/index";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
 
-/** An I/O node's input: `null` (or never set) is its default, 0.5. */
-class Delay extends HTMLElement {
-  static wcBindable = { protocol: "wc-bindable", version: 1, inputs: [{ name: "mix" }, { name: "time" }] };
-  #mix: number | null = null;
-  time: unknown = 0;
-  get mix(): number {
-    return this.#mix ?? 0.5;
-  }
-  set mix(v: number | null) {
-    this.#mix = v;
-  }
-}
-
-/** A two-way member `value` (the element writes it back). */
-class Knob extends HTMLElement {
-  static wcBindable = {
-    protocol: "wc-bindable", version: 1,
-    properties: [{ name: "value", event: "ei-knob:change" }],
-    inputs: [{ name: "value" }],
-  };
-  value: unknown = 1;
-}
-
-/** An input with no getter: what the element keeps cannot be read. */
-class Sink extends HTMLElement {
-  static wcBindable = { protocol: "wc-bindable", version: 1, inputs: [{ name: "level" }] };
-  written: unknown[] = [];
-  set level(v: unknown) {
-    this.written.push(v);
-  }
-}
-
 beforeAll(() => {
-  customElements.define("ei-delay", Delay);
-  customElements.define("ei-knob", Knob);
-  customElements.define("ei-sink", Sink);
   installFeatures([diagnostics]);
   bootstrapState();
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** The page, and what its bindings reported as they failed (`reportError()`). */
 async function page(html: string, state: Record<string, any>) {
+  const reported = vi.fn();
+  vi.stubGlobal("reportError", reported);
   const h = document.createElement(`element-inputs-${seq++}`);
   const root = h.attachShadow({ mode: "open" });
   root.innerHTML = `<wcs-state></wcs-state>${html}`;
@@ -64,140 +37,53 @@ async function page(html: string, state: Record<string, any>) {
     el.createState("writable", fn);
     await flush();
   };
-  return { root, el, write };
+  return { root, write, reported, errors: () => reported.mock.calls.map((c) => c[0] as Error) };
 }
-
-/** The warnings `run` leads to (console.warn, first argument). */
-async function warnings(run: () => Promise<unknown> | unknown): Promise<string[]> {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    await run();
-    await flush();
-    return warn.mock.calls.map((c) => String(c[0]));
-  } finally {
-    warn.mockRestore();
-  }
-}
-
-const said = (binding: string, tag: string, kept: string, path: string): string =>
-  `[@wcstack/state] [wcs/input-undefined] "${binding}" on <${tag}> is undefined after a value, and state never writes undefined to an element's input: <${tag}> keeps ${kept}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${path}" a value. 5.0 writes undefined: the element goes back to what it started with (docs/migration-v5.md#undefined-input).`;
 
 describe("宣言されていないメンバーへの束縛（#38 / wcs/tag-member-unknown）", () => {
-  it("lint と同じ code とタグを名指し、属性の書き方と lint の案内が付く", async () => {
+  it("lint と同じ code とタグを名指し、属性の書き方・要素の作者への案内・lint の案内が付く", async () => {
     customElements.define("ei-env", class extends HTMLElement {
       static wcBindable = { protocol: "wc-bindable", version: 1, inputs: [{ name: "attack" }] };
     });
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    let message = "";
-    try {
-      await page(`<ei-env data-wcs="out: envOut"></ei-env>`, { envOut: "filter" });
-    } catch (e) {
-      message = (e as Error).message;
-    } finally {
-      error.mockRestore();
-    }
-    expect(message).toBe(
-      '[@wcstack/state] [wcs/tag-member-unknown] "out" is not a wcBindable member of <ei-env>. Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup (out="…") or bound as attr.out:. Validate statically: npx @wcstack/lint <file>.',
-    );
+    const { errors } = await page(`<ei-env data-wcs="out: envOut"></ei-env>`, { envOut: "filter" });
+    expect(errors().map((e) => (e.cause as Error).message)).toEqual([
+      '[@wcstack/state] [wcs/tag-member-unknown] "out" is not a wcBindable member of <ei-env>. Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup (out="…") or bound as attr.out:. ' +
+      'If the element does take "out", its declaration is what lacks it: the element\'s author adds { name: "out" } to inputs. Validate statically: npx @wcstack/lint <file>.',
+    ]);
+    expect(errors()[0].message).toMatch(/^\[@wcstack\/state\] binding "prop: envOut" failed to apply\. Error: \[@wcstack\/state\] \[wcs\/tag-member-unknown\] "out" /);
   });
-});
 
-describe("要素の入力に値のあとの undefined（wcs/input-undefined）", () => {
-  it("親を書き替えてキーが無くなると、束縛を書いたとおりに名指し、要素が持ち続ける値と直し方を 1 回言う", async () => {
-    const { root, write } = await page(`<ei-delay data-wcs="mix: sound.mix; time: sound.time"></ei-delay>`, {
-      sound: { mix: 0.3, time: 0.2 },
+  // #834 のページ: <ai-agent> の宣言に prompt が無く、trigger は properties にしか無い。4.x はクラスが先に定義されていると
+  // ページごと初期化に失敗し、無関係な <p> も描かれなかった
+  it("宣言に無いメンバーが 1 つあっても、その束縛だけが失敗し、要素のほかの束縛と無関係な要素は描かれる。$errorCallback にも届く", async () => {
+    const tag = `ei-agent-${seq++}`;
+    customElements.define(tag, class extends HTMLElement {
+      static wcBindable = {
+        protocol: "wc-bindable", version: 1,
+        properties: [{ name: "trigger", event: `${tag}:trigger` }],
+        inputs: [{ name: "provider" }],
+      };
+      provider = "";
+      trigger = false;
     });
-    const delay = root.querySelector("ei-delay") as Delay;
-    expect(delay.mix).toBe(0.3);
-    // a stored sound saved before the key existed
-    expect(await warnings(() => write((s) => { s.sound = { time: 0.25 }; }))).toEqual([said("mix: sound.mix", "ei-delay", "a number (0.3)", "sound.mix")]);
-    // (B8 as before: the element keeps it)
-    expect(delay.mix).toBe(0.3);
-    expect(delay.time).toBe(0.25);
-    // once per binding: a value again, then undefined again, says nothing more
-    expect(await warnings(async () => {
-      await write((s) => { s.sound = { mix: 0.4, time: 0.25 }; });
-      await write((s) => { s.sound = { time: 0.25 }; });
-    })).toEqual([]);
-    expect(delay.mix).toBe(0.4);
-  });
-
-  it("setInitialState で state を入れ替えたときも言う（再設定はすべての束縛を適用し直す）", async () => {
-    const { root, el } = await page(`<ei-delay data-wcs="mix: sound.mix"></ei-delay>`, { sound: { mix: 0.3 } });
-    expect(await warnings(() => el.setInitialState({ sound: {} }))).toEqual([said("mix: sound.mix", "ei-delay", "a number (0.3)", "sound.mix")]);
-    expect((root.querySelector("ei-delay") as Delay).mix).toBe(0.3);
-  });
-
-  it("undefined を返し始めた getter も同じ。スプレッドの束縛はメンバーごとの束縛として名指す", async () => {
-    const { root, write } = await page(
-      `<ei-delay class="g" data-wcs="mix: wet"></ei-delay><ei-delay class="s" data-wcs="...: patch"></ei-delay>`,
+    const heard: unknown[][] = [];
+    const { root, write, errors } = await page(
+      `<${tag} data-wcs="prompt: userInput; provider: provider; trigger: sendRequested"></${tag}><p data-wcs="textContent: other"></p>`,
       {
-        on: true,
-        patch: { mix: 0.7, time: 0.1 },
-        get wet() { return this.on ? 0.6 : undefined; },
+        userInput: "hello", provider: "local", sendRequested: null, other: "ok",
+        $errorCallback(e: Error, info: { path: string; bindingType: string; node: Node }) { heard.push([e.message, info.path, info.bindingType, info.node]); },
       },
     );
-    expect(await warnings(() => write((s) => { s.on = false; }))).toEqual([said("mix: wet", "ei-delay", "a number (0.6)", "wet")]);
-    expect((root.querySelector(".g") as Delay).mix).toBe(0.6);
-    expect(await warnings(() => write((s) => { s.patch = { time: 0.1 }; }))).toEqual([said("mix: patch.mix", "ei-delay", "a number (0.7)", "patch.mix")]);
-  });
-
-  it("束縛ごとに 1 回: 同じパスを読む 2 つの要素はそれぞれ言い、行の束縛も行ごと（新しいオブジェクトの行は新しい要素なので言わない）", async () => {
-    const { write } = await page(
-      `<ei-delay data-wcs="mix: a.mix"></ei-delay><ei-delay data-wcs="mix: a.mix"></ei-delay>`
-      + `<template data-wcs="for: rows"><ei-delay data-wcs="mix: .mix"></ei-delay></template>`,
-      { a: { mix: 0.3 }, rows: [{ mix: 0.1 }, { mix: 0.2 }] },
-    );
-    const w = await warnings(async () => {
-      await write((s) => { s.a = {}; });
-      await write((s) => { s["rows.0.mix"] = undefined; s["rows.1.mix"] = undefined; });
-      // (new objects are new rows: new elements, at their defaults)
-      await write((s) => { s.rows = [{ mix: 0.3 }]; });
-      await write((s) => { s.rows = [{}]; });
-    });
-    expect(w).toEqual([
-      said("mix: a.mix", "ei-delay", "a number (0.3)", "a.mix"),
-      said("mix: a.mix", "ei-delay", "a number (0.3)", "a.mix"),
-      said("mix: rows.*.mix", "ei-delay", "a number (0.1)", "rows.*.mix"),
-      said("mix: rows.*.mix", "ei-delay", "a number (0.2)", "rows.*.mix"),
-    ]);
-  });
-
-  it("言わない: 値を持ったことの無い束縛、null（書かれて既定に戻る）とその後の undefined、表示の束縛（textContent:）", async () => {
-    const { root, write } = await page(
-      `<ei-delay class="never" data-wcs="mix: later.mix"></ei-delay>`
-      + `<ei-delay class="cleared" data-wcs="mix: sound.mix"></ei-delay>`
-      + `<p data-wcs="textContent: sound.mix"></p>`,
-      { later: {}, sound: { mix: 0.3 } },
-    );
-    const w = await warnings(async () => {
-      await write((s) => { s.later = { other: 1 }; });
-      await write((s) => { s.sound = { mix: null }; });
-      await write((s) => { s.sound = {}; });
-    });
-    expect(w).toEqual([]);
-    expect((root.querySelector(".never") as Delay).mix).toBe(0.5);
-    // null is written: the I/O node goes back to its default
-    expect((root.querySelector(".cleared") as Delay).mix).toBe(0.5);
-    expect(root.querySelector("p")!.textContent).toBe("");
-  });
-
-  it("言わない: 要素が自分で undefined を書き戻したとき、要素の値が読めない（getter の無い）入力", async () => {
-    const { root, write } = await page(
-      `<ei-knob data-wcs="value: knob"></ei-knob><ei-sink data-wcs="level: level"></ei-sink>`,
-      { knob: 2, level: 3 },
-    );
-    const knob = root.querySelector("ei-knob") as Knob;
-    const sink = root.querySelector("ei-sink") as Sink;
-    expect(knob.value).toBe(2);
-    expect(sink.written).toEqual([3]);
-    const w = await warnings(async () => {
-      knob.value = undefined;
-      knob.dispatchEvent(new CustomEvent("ei-knob:change", { detail: undefined }));
-      await flush();
-      await write((s) => { s.level = undefined; });
-    });
-    expect(w).toEqual([]);
-    expect(sink.written).toEqual([3]);
+    const agent = root.querySelector(tag) as any;
+    expect(root.querySelector("p")!.textContent).toBe("ok");
+    expect(agent.provider).toBe("local");
+    // (the output is bound: the element's value reached the state)
+    await write((s) => { s.other = "still drawn"; s.provider = "remote"; });
+    expect(root.querySelector("p")!.textContent).toBe("still drawn");
+    expect(agent.provider).toBe("remote");
+    expect("prompt" in agent).toBe(false);
+    expect(errors()).toHaveLength(1);
+    expect((errors()[0].cause as Error).message).toContain(`[wcs/tag-member-unknown] "prompt" is not a wcBindable member of <${tag}>.`);
+    expect(heard).toEqual([[expect.stringContaining(`[wcs/tag-member-unknown] "prompt"`), "userInput", "prop", agent]]);
   });
 });

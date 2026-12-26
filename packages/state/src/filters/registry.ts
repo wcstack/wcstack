@@ -116,7 +116,7 @@ export function resolveFilter(name: string, options: string[], literals: readonl
     return resolved;
   }
   const definition = definitions.get(name);
-  if (definition === undefined) {
+  if (!definition) {
     unknownFilter(name, definitions.keys());
   }
   // Same vocabulary as lint's wcs/filter-arity

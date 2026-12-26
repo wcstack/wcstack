@@ -2,9 +2,9 @@
 
 > 🤖 **AI coding agents**: This README is a package-level reference, not the primary entry point for building a wcstack application. If you have not already done so, first read the repository [README](https://github.com/wcstack/wcstack#readme) and [AGENTS.md](https://github.com/wcstack/wcstack/blob/main/AGENTS.md), then use the [wcstack-app skill](https://github.com/wcstack/wcstack-skill).
 
-> **This README describes 4.0.** Coming from 3.x? Read [Upgrading from 3.x](#upgrading-from-3x) and the [3.x → 4.0 migration guide](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md).
+> **This README describes 5.0.** Coming from 4.x? Read [Migrating to 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md). Coming from 3.x? Read [Upgrading from 3.x](#upgrading-from-3x) and the [3.x → 4.0 migration guide](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md).
 
-> **How much to read.** An app of inputs and the values computed from them — most apps — needs five sections: [Basic usage](#basic-usage), [Updating state](#updating-state) (assign to the path; a new array, not an array changed in place), [Binding syntax](#binding-syntax), [Structural directives](#structural-directives) and [Path getters](#path-getters-computed-properties) (wildcard getters and `$getAll`). Add [Web Component binding](#web-component-binding) and [Binding authority](#binding-authority-init--sync) when the page wires custom elements or I/O nodes (`<wcs-fetch>`, `<wcs-storage>`), and [`$listKeys`](#listkeys--identity-for-refetched-rows) when rows come back as new objects (a refetch, a restore from storage). For text, `{{ }}` and `<!--@@: path -->` are the same binding: write the comment form outside a `<template>` — it shows nothing before the state loads — and either inside. The rest is reference: the [features table](#features-derived-from-this-principle) names the section for each question, and `npx @wcstack/lint` reports most of the mistakes the sections warn about.
+> **How much to read.** An app of inputs and the values computed from them — most apps — needs five sections: [Basic usage](#basic-usage), [Updating state](#updating-state) (assign to the path; a new array, not an array changed in place), [Binding syntax](#binding-syntax), [Structural directives](#structural-directives) and [Path getters](#path-getters-computed-properties) (wildcard getters and `$getAll`). Add [Web Component binding](#web-component-binding) and [Binding authority](#binding-authority-init) when the page wires custom elements or I/O nodes (`<wcs-fetch>`, `<wcs-storage>`), and [`$listKeys`](#listkeys--identity-for-refetched-rows) when rows come back as new objects (a refetch, a restore from storage). For text, `{{ }}` and `<!--@@: path -->` are the same binding: write the comment form outside a `<template>` — it shows nothing before the state loads — and either inside. The rest is reference: the [features table](#features-derived-from-this-principle) names the section for each question, and `npx @wcstack/lint` reports most of the mistakes the sections warn about.
 
 **This is not another convenient frontend framework. It brings a lineage established outside frontend development — the one where a path string is the contract between view and model — onto web standards.**
 
@@ -128,9 +128,9 @@ Every row is a section of this README. Unless it appears under [Where the neighb
 |---|---|---|
 | **Path model** | Dot paths address state; `*` is an abstract index, `**` a depth, `$1` / `$2` name the axes | [First principle](#first-principle-path-as-the-universal-contract) · [Loop index variables](#loop-index-variables-1-2-) |
 | **Binding syntax** | One `data-wcs` attribute carries property / text / class / style / attribute / event bindings; `{{ }}` and `<!--@@: path-->` in text; the same inside `<svg>` | [Binding syntax](#binding-syntax) · [Mustache](#mustache-syntax) · [SVG](#svg-support) |
-| **Events** | `on*:` handlers of the common bubbling events are delegated to the root; `#direct` attaches one to its element | [Event handling](#event-handling) |
+| **Events** | Since 5.0 an `on*:` handler listens on its element; `#delegate` (the `delegation` add-on) puts it on the root, as 4.x did for every bubbling event | [Event handling](#event-handling) |
 | **Structural directives** | `for` and `if` / `elseif` / `else` on `<template>` elements | [Structural directives](#structural-directives) |
-| **Row identity** | Rows diff by reference, so a sort or a filter reuses the DOM; `$listKeys` keeps row DOM and row objects across refetched arrays | [`$listKeys`](#listkeys--identity-for-refetched-rows) |
+| **Row identity** | Rows diff by reference, so a sort or a filter reuses the DOM; since 5.0 a refetched list of objects with unique `id`s keeps its rows; `$listKeys` keeps the row objects too, or keys by another field | [`$listKeys`](#listkeys--identity-for-refetched-rows) |
 | **Forms** | Two-way binding for `input` / `select` / `textarea`, a radio group to one value, a checkbox group to an array, `#ro` / `#onchange` / `#prevent` / `#stop` | [Two-way binding](#two-way-binding) · [Modifiers](#modifiers) |
 | **Filters** | 48 built-ins, chainable, locale-aware formatting that reads `<html lang>` | [Filters](#filters) · [Locale](#locale) |
 | **Derived state** | Path getters declare virtual properties at any depth from one flat place; they chain, and they take setters | [Path getters](#path-getters-computed-properties) |
@@ -140,7 +140,7 @@ Every row is a section of this README. Unless it appears under [Where the neighb
 | **What makes a getter run** | Getters are lazy. Demand comes from a live binding, a `$watch` or a `$stream` `args` — and from nowhere else | [Demand roots](#demand-roots--what-makes-a-getter-run) |
 | **Modularity** | `mount=` grafts a module onto the one tree; `state: path` mounts a subtree onto a component; the per-property form maps single keys, and a mounted component's getters are exported at its mount point | [Volumes](#mounting-additional-state-mount) · [Whole-object mount](#whole-object-mount-state-path) |
 | **Components** | Two mutually exclusive mechanisms: a JavaScript class with `bind-component`, or HTML-only DCC | [Choosing a mechanism](#choosing-a-component-mechanism) |
-| **Wiring to other elements** | The wc-bindable protocol, spread (`...: obj`), `#init=` / `#sync=` authority, settable inputs | [Binding authority](#binding-authority-init--sync) · [Spread](#spread-binding-) · [Inputs](#inputs-and-the-attribute-hint) |
+| **Wiring to other elements** | The wc-bindable protocol, spread (`...: obj`), `#init=` authority, settable inputs | [Binding authority](#binding-authority-init) · [Spread](#spread-binding-) · [Inputs](#inputs-and-the-attribute-hint) |
 | **Tokens** | Command tokens call an element's methods from state; event tokens carry the element's events back | [Command token](#command-token-method-binding) · [Event token](#event-token-event-binding) |
 | **Time** | `$stream` folds an async source, `$watch` reacts headlessly | [Choosing a time mechanism](#choosing-a-time-mechanism) |
 | **Initialization and lifecycle** | Six ways to supply the state; `$connectedCallback` … `$stateReadyCallback`; `bootstrapState()` / `createState()` | [State initialization](#state-initialization) · [Lifecycle hooks](#lifecycle-hooks) · [API reference](#api-reference) |
@@ -194,9 +194,9 @@ leaves features out, it can compose them instead:
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -256,7 +256,8 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/devtools` | The DevTools hook protocol source |
 | `@wcstack/state/features/release` | The binder's `release(subtree)`: lets go of markup you handed over and then threw away — [Inserting markup yourself](#inserting-markup-yourself). Since 4.20 |
 | `@wcstack/state/features/forms` | What a form does outside the `input` event: a field being composed (an IME) is not written, a value that arrives with no `input` event reaches state, a reset leaves the form and state in agreement — [Forms](#forms-what-happens-outside-the-input-event). Since 4.23 |
-| `@wcstack/state/features/v5-migration` | What 5.0 changes for this page, said once in the console when the page does it — [What 5.0 changes for your page](#what-50-changes-for-your-page-v5-migration). Since 4.34 |
+| `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 |
+| `@wcstack/state/features/script-guard` | Refuses what a binding would have the browser run as script: `attr.on*:`, and a `javascript:` URL in `href` / `src` — [Security](#security). Since 5.0 |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 
@@ -275,7 +276,7 @@ receptacle the owning add-on fills on install).
 core, and the add-ons the page names from the same build.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -298,10 +299,13 @@ The add-ons are named in two places, for two different reasons:
 | Who reads it | Only the split auto entry | Every entry: the split auto entry loads the missing add-ons; the other entries check that they are installed and fail the state with `[wcs/feature-not-installed]` otherwise |
 
 The names are `formats`, `diagnostics`, `temporal`, `list-keys`, `scopes`, `recursion`, `ssr`,
-`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23) and `v5-migration` (since 4.34). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
+`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `delegation` and `script-guard` (both since 5.0). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
 before it defines `<wcs-state>`; in `$features` it fails that state (`[wcs/feature-unknown]` on the
 split auto entry, `[wcs/feature-not-installed]` elsewhere). A `$features` that is not an array throws
-`#46`, and a volume may not declare one.
+`#46`, and a volume may not declare one. `v5-migration`, the add-on with which 4.34 told a page what 5.0
+changes, is gone since 5.0: its name fails like any other, and a page that imports
+`@wcstack/state/features/v5-migration` or `v5Migration` fails to load
+([Migrating to 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md#v5-migration-removed)).
 
 Load `dist/split/auto.js` from a plain, version-pinned `/npm/` path, never through `esm.run`, for the
 reason above. It is not in `exports`: a bundler cannot follow the URLs it builds at run time, so a
@@ -319,14 +323,6 @@ it, so only the build fails). Since 4.26, add `wcstack()` from `@wcstack/typescr
 to the Vite config: it keeps those scripts in the page and emits every `<wcs-state src>` file with the build
 ([Building with Vite](../typescript/README.md#building-with-vite)). Up to 4.25, mark the scripts
 `vite-ignore` and emit the `src=` file yourself.
-
-### What 5.0 changes for your page (`v5-migration`)
-
-Since 4.34, a page that does something 5.0 changes is told once in the console, as `[wcs/v5-migration]`, when it does it: a list given other objects with the ids its rows had, a stored value the first sync writes over, a form the browser sent because nothing prevented it, a `$postUpdate` with a `*`, a number input that wrote a string, a `javascript:` URL in a bound `href`. The text says what happened, what 5.0 does and what to write for both, and ends with its section of [Preparing for 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md), which lists every change.
-
-The `v5-migration` add-on says them. It is in `@wcstack/state`, `/auto` and the `wcstack/auto` bundle; a `/core` page installs `@wcstack/state/features/v5-migration` to hear them. It changes nothing a page does and adds nothing to the core, and 5.0 removes it. What can be read from the markup and the scripts alone is the lint's (`wcs/v5-migration`).
-
-It tells what a page can write differently today. A list a getter returns and a `<wcs-storage>` bound to a path with a setter are not told (5.0 keeps a getter's rows too, and 4.x has no form that does; a setter decides what a `null` does), and the notices about an element's own bindings look at the elements of the page and of content handed over later, not at those inside a `for:` or an `if:`. The guide says what 5.0 changes for those.
 
 ## Basic Usage
 
@@ -420,6 +416,26 @@ It tells what a page can write differently today. A list a getter returns and a 
 
 Resolution order: `state` → `src` (.json / .js) → `json` → inner `<script>` → wait for `setInitialState()`.
 
+**The state is an object.** Since 5.0, a source that gives `null`, an array, a number or a string fails the element's initialization with `#56`, which says what it got (a volume reports it, and the page is bound). Give the keys with empty values when there is nothing — `{"name": "", "roles": []}` rather than `null`, the usual "nobody signed in" from a server — and wrap a list: `{"items": […]}`. The lint reports a JSON source it can read (`wcs/state-not-object`).
+
+**JSON is not a JavaScript object.** Forms 1, 2 and a `.json` `src` are read with `JSON.parse`: keys and strings in double quotes, no comments, no comma after the last item, no `export default`.
+
+```text
+{ items: [], unit: 'g', }          a JavaScript object: forms 4 and 5 (export default { … })
+{ "items": [], "unit": "g" }       JSON: forms 1, 2 and 3
+```
+
+A JavaScript object written where JSON is read fails the initialization; since 5.0 the message says so, and the lint reports the place (`wcs/state-json-invalid`). JSON goes outside the element (form 1): inside `<wcs-state>` only a `<script type="module">` is read, and since 5.0 JSON written there is told (`[wcs/state-content-ignored]`).
+
+**Which way for data in a file?**
+
+| | Use it for | While it loads, and when it fails |
+|---|---|---|
+| `<wcs-state src="./data.json">` | the page's whole state is that file: no getters, no methods | the page waits, as for any root: `:state(loading)` / `:state(error)` (below) |
+| `<wcs-state mount="recipes" src="./recipes.json">` | a file read once, beside a state with its own getters and methods | the page is bound and paths under `recipes` read `undefined` until it grafts; `:state(loading)` / `:state(error)` on the volume. Do not declare `recipes` on the root ([below](#mounting-additional-state-mount)) |
+| `import data from "./data.json" with { type: "json" }` in `state.js` | the state's own code needs it from the start: `export default { recipes: data.items, … }` | part of loading the state: a file that fails, fails the state. In the current browsers since 2025 ([MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/import/with)); not from an inline script, whose relative imports do not resolve |
+| `<wcs-fetch url="./recipes.json" data-wcs="value: recipes; loading: busy; error: failed">` | data that is fetched again, depends on the state, or needs its own message | `loading` and `error` are values the page binds ([`@wcstack/fetch`](../fetch/README.md)) |
+
 **Each `<wcs-state src="x.js">` has a state of its own** (since 4.20). A browser evaluates a module once per URL, and its `export default` becomes the state, which the engine writes into. A second `<wcs-state>` in the document that names the same module — a DCC's or a component's next instance, a page whose body htmx or Turbo replaced — imports it under another fragment (`x.js#2`), which the browser evaluates again. Up to 4.19 they all shared the first one's object, so the next instance, or the next page, started with what the first had written. The first `<wcs-state>` gets the module the page's other scripts import; each later one runs the module's top-level code again — keep side effects out of it.
 
 A root `<wcs-state>` taken out of its root while its state loads (the page's content replaced, or the element moved) mounts nothing there and starts again where it is connected next, at once if it already is: a state given by `setInitialState()` is kept for that, but a `state` / `src` / `json` / inline-script source is read again — a fetch runs again, and an inline module is evaluated again, its top-level code included.
@@ -434,6 +450,23 @@ The browser also evaluates form 5's `<script type="module">` itself — being in
 
 > **Under a Content-Security-Policy:** form 5 (inline `<script type="module">`) is evaluated through a `blob:` URL and therefore requires either the page's nonce on the `<script>` that loads state (the blob: import inherits it) or `script-src blob:`. If you enforce a strict CSP, use form 4 (`src="./state.js"`) instead — it needs no extra directive. Note that the browser evaluates form 5's `<script>` itself as well: under a CSP that shows up as one violation in the console unless that `<script>` carries the nonce too, and otherwise (with that nonce, or with no CSP) its top-level code runs twice — keep side effects out of it. See [docs/csp.md](../../docs/csp.md).
 
+### Showing that a state is loading, or failed
+
+Since 5.0, `<wcs-state>` has two custom states that CSS reads with [`:state()`](https://developer.mozilla.org/en-US/docs/Web/CSS/:state), under the names `<wcs-fetch>` uses:
+
+| State | On while |
+|---|---|
+| `loading` | from the first connection until the bindings are built (a volume: until it is grafted) |
+| `error` | initialization failed: the source could not be read, or a volume was refused. A failed `$connectedCallback` is not one: the page is bound |
+
+```css
+.spinner, .failed { display: none; }
+body:has(wcs-state:state(loading)) .spinner { display: block; }
+body:has(wcs-state:state(error)) .failed { display: block; }
+```
+
+A spinner bound with `data-wcs` cannot show this for the root state: until it has loaded there are no bindings, and if it fails there never are. To show one only when the load takes a while, delay it in CSS (`animation: appear .2s .3s both`). A `<wcs-state>` waiting for `setInitialState()`, and a volume waiting for its root, are `loading` too. Data the page fetches later is `<wcs-fetch>`'s to report (`loading` / `error`). Where the browser has no `:state()` (before Chrome 125, Safari 17.4 and Firefox 126), neither state is set, and a rule with `:state()` in it is ignored.
+
 ### Mounting Additional State (`mount=`)
 
 There is **one state tree per root**. To split state across modules, mount a volume: its data grafts onto the root tree at the mount path, and bindings read it by prefix.
@@ -446,6 +479,8 @@ There is **one state tree per root**. To split state across modules, mount a vol
 ```
 
 A volume holds data, getters, setters and methods, and may declare `$connectedCallback` / `$disconnectedCallback`. Inside all of them `this` is rooted at the mount path: `this.items` is the tree's `cart.items`, and the `$` APIs that take a path (`$getAll`, `$setAll`, `$update`, `$resolve`, `$postUpdate`, `$dependOn`, `$eq`, `$eqPath`, `$eqIndex`) take it relative to the mount. Its getters and setters become accessors of the tree at `cart.<key>`, and its methods are reachable by path — `onclick: cart.checkout`, `this["cart.checkout"]()` from the root. Load order does not matter: a volume connected before the root is grafted when the root's engine is created, before the page is bound, and one connected while the root `<wcs-state>` is out of the page is grafted when it is put back.
+
+**A volume needs a root.** It grafts onto the root `<wcs-state>` of its root node and waits for one: a page with only volumes draws nothing — add a root, an empty `<wcs-state></wcs-state>` will do. Since 5.0 the diagnostics add-on says so once, after the page's `load`, when the page has bindings (`[wcs/volume-without-root]`). A volume a layout puts on every page waits quietly where there is nothing to draw, and grafts when a root comes.
 
 **A volume that arrives after the page is bound** — its `src=` file later than the root's. Bindings under its path read `undefined` until it grafts, and are not reported as missing meanwhile. Since 4.28, an element's write under its path — a binding's write-back, or the value an element holds when it is bound, as `<wcs-storage data-wcs="value#init=element: settings.stored">` does — is kept and lands when the volume grafts. Up to 4.27 it failed with `Path "settings" does not exist`, and one made while the page was being bound failed the root: nothing on the page was bound, by the order two files arrived in. A volume that does not graft reports why, and what was kept goes with it.
 
@@ -462,7 +497,7 @@ async $connectedCallback() {
 
 A volume does not run the declarations that react to the whole tree. `$watch`, `$stream`, `$listKeys`, `$renderedCallback`, `$recursion`, `$behavior` and `$features` — and the removed `$scan`, `$streams` and `$updatedCallback` — refuse the volume: it is not grafted, and `console.error` names the element and says `$watch is not run in a volume — declare it on the root state.` Declare them on the root state with full paths — inside the root's handlers `this` is the root (`$watch: { "cart.total"(cur) { … } }`), and the root's `$renderedCallback(paths)` receives paths written from the root (`cart.items.*.name`), so filter them by the prefix. `$commandTokens`, `$eventTokens`, `$on` and `$errorCallback` are not run, with a `console.warn`. A volume takes no injections either: a `data-wcs` on the volume element (`state.taxRate: settings.taxRate`) refuses it — read the root path in a root getter (`get cartTotalWithTax() { return this["cart.subtotal"] * (1 + this["settings.taxRate"]); }`).
 
-A volume that is refused settles without grafting, reports why, and resolves its `connectedCallbackPromise`; so does one whose state fails to load. Other refusals: a mount path another volume already holds (`will not graft: another volume already holds "cart".`), a path the root state already has (`will not graft: the root state already has "cart".` — except under SSR, where the volume adopts the server's data there), and a volume in the shadow root of a component wired to its host (`will not graft: its component is wired to its host.` — that component reads the host's tree; put the data in the host's state). If the root `<wcs-state>` fails to initialize, the volumes waiting for it, and those that load later, report `will not graft: the root state failed to initialize.` and settle instead of waiting forever. That is the end of the line for them: connecting a corrected root afterwards does not bring them back — remove the broken root and the volumes and add new elements. A throw from a volume's `$connectedCallback` is reported with `console.error`, and the volume stays grafted.
+A volume that is refused settles without grafting, reports why, and resolves its `connectedCallbackPromise`; so does one whose state fails to load. Other refusals: a mount path another volume already holds (`will not graft: another volume already holds "cart".`), a path the root state already has (`will not graft: the root state already has "cart".` — except under SSR, where the volume adopts the server's data there; an initial `cart: []` or `cart: null` on the root is such a value, so leave the key out or write `cart: undefined`, and since 5.0 the message says so and the lint reports it: `wcs/mount-path-taken`), and a volume in the shadow root of a component wired to its host (`will not graft: its component is wired to its host.` — that component reads the host's tree; put the data in the host's state). If the root `<wcs-state>` fails to initialize, the volumes waiting for it, and those that load later, report `will not graft: the root state failed to initialize.` and settle instead of waiting forever. That is the end of the line for them: connecting a corrected root afterwards does not bring them back — remove the broken root and the volumes and add new elements. A throw from a volume's `$connectedCallback` is reported with `console.error`, and the volume stays grafted.
 
 A grafted volume keeps its data and its mount path when it is detached: there is no unmount. A volume still waiting for its root when it is taken out of the page (the page's content replaced) yields its mount path to a new volume that claims it, and settles without grafting. Since 4.20, a volume whose mount path another volume holds when it connects is decided when it starts, its state loaded: htmx inserts a page's new content before it removes the old, so the new page's volume met the old page's, still in the document then, and every other swap refused it. The root may write the paths under it, but a write that would replace an object a volume is grafted under (`this.shop = …` with `mount="shop.cart"`) throws, and so does re-setting the root (`setInitialState()`) or the volume. Mount paths must be static (`*`, `$`, `#`, `@` and whitespace are rejected). Changing `mount` after the element has initialized is not supported, and the change is ignored — remove the element and add a new one with the desired path.
 
@@ -541,6 +576,26 @@ Writing one element (`this["items.0"] = obj`) is a path assignment too: it repla
 position, and the row at that position shows the new value. To move rows together with their
 values, assign a new array — see [`$resolve`](#resolve--access-by-explicit-index).
 
+### Sets and Maps
+
+A `Set` or a `Map` in the state follows the same rule: `add`, `delete`, `clear` and a Map's `set` change it in place, and nothing bound to the key, nor a getter that reads it, is updated — nothing says so (`@wcstack/lint` reports it: `wcs/collection-mutation`). Assign a new one:
+
+```javascript
+// ✅ A new Set / Map assigned to the path — works in every browser
+this.selected = new Set([...this.selected, id]);                       // add
+this.selected = new Set([...this.selected].filter((x) => x !== id));   // delete
+this.byId = new Map([...this.byId, [key, value]]);                     // set
+
+// ✅ The Set methods of ES2025 return a new Set (Chrome 122+, Firefox 127+, Safari 17+)
+this.selected = this.selected.union(new Set([id]));                    // add
+this.selected = this.selected.difference(new Set([id]));               // delete
+this.selected = this.selected.symmetricDifference(new Set([id]));      // toggle
+
+// ❌ In-place change — no path assignment, change NOT detected
+this.selected.add(id);
+this.byId.set(key, value);
+```
+
 ## Binding Syntax
 
 ### `data-wcs` Attribute
@@ -560,7 +615,7 @@ The separators `;` and `|` split only outside quotes, so a quoted filter argumen
 | Part | Description | Example |
 |---|---|---|
 | `property` | DOM property to bind | `value`, `textContent`, `checked` |
-| `#modifier` | Binding modifier | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct` |
+| `#modifier` | Binding modifier | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct`, `#delegate` |
 | `path` | State property path | `count`, `user.name`, `users.*.name` |
 | `\|filter` | Transform filter chain | `\|gt(0)`, `\|round\|locale` |
 
@@ -571,11 +626,11 @@ The separators `;` and `|` split only outside quotes, so a quoted filter argumen
 | `value` | Element value (two-way for inputs) |
 | `checked` | Checkbox / radio checked state (two-way) |
 | `textContent` | Text content |
-| `text` | Alias for textContent |
+| `text` | Alias for textContent — on a custom element whose `static wcBindable` declares a member named `text`, that member (since 5.0: [Binding authority](#binding-authority-init)) |
 | `html` | innerHTML |
 | `class.NAME` | Toggle a CSS class |
 | `style.PROP` | Set a CSS style property |
-| `attr.NAME` | Set an attribute (supports SVG namespace) |
+| `attr.NAME` | Set an attribute (supports SVG namespace). Since 5.0 `attr.on*:` is refused, and a `javascript:` URL is not written to `attr.href:` / `attr.src:` — [Security](#security) |
 | `radio` | Radio button group binding (two-way) |
 | `checkbox` | Checkbox group binding to array (two-way) |
 | `onclick`, `on*` | Event handler binding — see [Event Handling](#event-handling) |
@@ -595,11 +650,11 @@ The dotted form is the same binding as the undotted one, except that it is never
 |---|---|
 | `#ro` | Read-only — disables two-way binding |
 | `#prevent` | Calls `event.preventDefault()` on event handlers |
-| `#stop` | Calls `event.stopPropagation()` on event handlers — on a delegated handler it stops the `on*:` handlers further out, not your own listeners on ancestors (see [Event Handling](#event-handling)) |
-| `#direct` | On an `on*:` binding: attach the listener to the element itself instead of delegating it to the root — see [Event Handling](#event-handling) |
+| `#stop` | Calls `event.stopPropagation()` on event handlers — on a delegated handler (`#delegate`) it stops only the delegated handlers further out (see [Event Handling](#event-handling)) |
+| `#direct` | On an `on*:` binding: the listener on the element itself — what every `on*:` does since 5.0; still accepted |
+| `#delegate` | On an `on*:` binding: one listener on the root runs it (the `delegation` add-on) — since 5.0; see [Event Handling](#event-handling) |
 | `#onchange` | Uses `change` event instead of `input` for two-way binding |
-| `#init=<authority>` | Binding authority / initial sync direction — see [Binding Authority](#binding-authority-init--sync) |
-| `#sync=<timing>` | Element snapshot timing — see [Binding Authority](#binding-authority-init--sync) |
+| `#init=<authority>` | Binding authority / initial sync direction — see [Binding Authority](#binding-authority-init) (`#sync=` is removed since 5.0) |
 
 Multiple modifiers are comma-separated after a single `#`: `value#ro,init=none: path`, `onclick#direct,stop: save`.
 
@@ -620,17 +675,22 @@ Automatically enabled for:
 
 `<input type="button">` is excluded. Use `#ro` to disable, `#onchange` to change the event. The listener that writes the value back sits on the element itself — two-way bindings, radio and checkbox are never delegated.
 
-### Binding Authority (`#init=` / `#sync=`)
+**A number input writes a number** (since 5.0). `value:` on `<input type="number">` writes the number the field holds, and `null` while it holds none — empty, or text that is not a number yet (`-`, `1e`). Input filters receive that number. A field that shows the value written is not written again: `1.0` being typed stays `1.0` while the state holds `1`. Up to 4.x it wrote the field's string, so `count + 1` was `"51"`. Every other control writes its string as before — a text input, a range, a `<select>`, a `<textarea>`: convert on the way in (`value|number:`), or bind `valueAsNumber:`.
 
-**The problem this solves.** An element that already holds a value when its binding attaches — `<wcs-storage>` after loading a persisted value, a clock, a widget restoring its own snapshot — is overwritten by the state seed, because the initial sync of a two-way binding writes state→element. Adding `#init=element` to that one binding makes the *element* win the initial sync instead; later changes flow both ways as usual. That case (load-before-bind) is spelled out below; the rest of this section is the general rule it is an instance of.
+<a id="binding-authority-init--sync"></a>
 
-For custom elements that declare `static wcBindable`, every prop binding resolves an **authority** — which side wins the **initial sync** when the binding attaches. The steady-state direction is decided separately, by the member's declared shape: an output-only member never accepts state writes (a permanent contract), while a two-way member flows both ways after the initial sync regardless of which side won it. The default authority is derived from where the member is declared (on by default; `$behavior: { enableDirectionalInitialSync: false }` turns it off for a state tree — see [`$behavior`](#behavior)):
+### Binding Authority (`#init=`)
+
+**The problem this solves.** An element that already holds a value when its binding attaches — `<wcs-storage>` after loading a persisted value, a clock, a widget restoring its own snapshot — is overwritten by the state seed, because the initial sync of a two-way binding writes state→element. Adding `#init=element` to that one binding makes the *element* win the initial sync instead; later changes flow both ways as usual. That case (load-before-bind) is spelled out below; the rest of this section is the general rule it is an instance of. Since 5.0 the element can say so itself: an input declared `initial: "target"` is held by the element at the first sync, and `<wcs-storage>`'s `value` and every wcstack `trigger` declare it — no modifier is needed there.
+
+For custom elements that declare `static wcBindable`, every prop binding resolves an **authority** — which side wins the **initial sync** when the binding attaches. The steady-state direction is decided separately, by the member's declared shape: an output-only member never accepts state writes (a permanent contract), while a two-way member flows both ways after the initial sync regardless of which side won it. The default authority is derived from where the member is declared (always on since 5.0; up to 4.x `$behavior: { enableDirectionalInitialSync: false }` turned it off for a state tree):
 
 | Member declared in | Default authority | Effect |
 |---|---|---|
 | `properties` only (output-only) | `element` | The element's value flows into state; **state never writes this member** |
 | `inputs` only | `state` | State writes the element |
 | `properties` + `inputs` (two-way) | `state` | Classic behavior — state writes first, element events update state afterwards |
+| `properties` + `inputs`, the input declaring `initial: "target"` | `element`; `state` while the element's value is `undefined` | Since 5.0. The element's value — what `<wcs-storage>` loaded, a `trigger`'s `false` — goes to the state; with none, the state's goes to the element. The hint is wcstack's proposal, adopted upstream in direction ([wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)): it is not in wc-bindable 1.0, and lands in the first revision after it. A binder that does not know it skips it |
 | — (no `wcBindable`; plain HTML elements) | `state` | Unchanged behavior |
 
 > **Authoring rule:** declare every settable member in **both** `properties` and `inputs`. A member declared only in `properties` is output-only — state→element writes are suppressed for the life of the binding, and the element's own initial value overwrites whatever the state seeded. (`@wcstack` I/O node Shells and DCC `$bindables` follow this rule.)
@@ -665,7 +725,7 @@ class YenInput extends HTMLElement {
 
 Whichever you pick, `element.value` and the value extracted from the event must be the same logical state (the protocol's *Producer State Consistency Invariant*): the initial sync reads the property, every later update reads the event. Both shapes are in use inside wcstack — `<wcs-fetch>`'s `loading` dispatches the boolean as `detail` with no `getter`, its `value` reads `detail.value` through one — and DCC `$bindables` declare `getter: (e) => e.target[name]` because a sub-path write has no single value to put in `detail`. The default itself is not going to change: it is normative for every wc-bindable adapter (`@wc-bindable/core`'s `bind()` and the framework adapters implement the same `e.detail`), and the protocol classes a different default as a breaking change requiring a new protocol identifier.
 
-**State's own write coming back.** When state writes a member (`element.value = v`) and the element dispatches the member's event from that setter, synchronously, with the same value (`Object.is`), the event is state's own write echoing back: it is not written to the state, and the setter of an accessor pair bound there does not run. This is part of the binding — no `$behavior` key changes it. An event dispatched later (after an `await`, from a timer) or carrying another object (a copy, JSON parsed again) is the element's own write: it reaches the state, and an accessor pair's setter runs. Write such a setter so that receiving what the state already holds changes nothing. Persisting a whole form through `<wcs-storage>` with a getter / setter pair relies on this rule: [Persisting a form as one object](../storage/README.md#2-persisting-a-form-as-one-object).
+**State's own write coming back.** When state writes a member (`element.value = v`) and the element dispatches the member's event from that setter, synchronously, with the same value (`Object.is`), the event is state's own write echoing back: it is not written to the state, and the setter of an accessor pair bound there does not run. This is part of the binding — no `$behavior` key changes it. An event dispatched later (after an `await`, from a timer) or carrying another object (a copy, JSON parsed again) is the element's own write: it reaches the state, and an accessor pair's setter runs. Write such a setter so that receiving what the state already holds changes nothing. Persisting a whole form through `<wcs-storage>` with a getter / setter pair relies on this rule: [Persisting a form as one object](../storage/README.md#2-persisting-a-form-as-one-object). When state writes `undefined` [after a value](#spread-binding-) (since 5.0), what the element dispatches from that setter is what it went back to: it is not written to the state either, and the path stays `undefined`.
 
 Override the authority per binding with `#init=`:
 
@@ -683,26 +743,29 @@ Override the authority per binding with `#init=`:
 <wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
-`#sync=` controls **when** the element snapshot is read for element-authority bindings:
-
-| Value | Meaning |
-|---|---|
-| `sync=call` (default) | Read immediately when the binding attaches |
-| `sync=connect` | Defer the read until the element is connected to the document |
+Since 5.0 `<wcs-storage>` declares `initial: "target"` on `value`, so `value: todos` alone does the same, and a key that is not stored (`undefined`) leaves the seed. `#init=element` is still accepted — a page that also runs on 4.x needs it.
 
 ```html
-<x-clock  data-wcs="value#init=element: clock.now"></x-clock>
-<x-input  data-wcs="value#init=auto: form.name"></x-input>
-<x-widget data-wcs="value#init=element,sync=connect: widget.snapshot"></x-widget>
+<x-clock data-wcs="value#init=element: clock.now"></x-clock>
+<x-input data-wcs="value#init=auto: form.name"></x-input>
 ```
 
-With `sync=connect`, state→element writes stay suppressed until the connect snapshot has resolved the initial race.
+The element's value is read as the binding is made, and the element is connected by then — since 5.0 in a `for:` row and an `if:` branch too, as at page level ([below](#inputs-and-the-attribute-hint)).
+
+**`#sync=` is removed** since 5.0: with a connected element there is no moment left to choose. Up to 4.x it chose when an element-authority binding read the element — `sync=call` (the default) as the binding was made, `sync=connect` once the element was connected, which a row's element was not yet. A binding that still writes it is refused as an unknown modifier (`#33`; with the `diagnostics` add-on the message says that 5.0 removed it), so the page fails to initialize, and the lint reports it (`wcs/template-syntax`). Take it out: `value#init=element,sync=connect:` becomes `value#init=element:`.
 
 Notes:
 
-- With `$behavior: { enableDirectionalInitialSync: false }` (opt-out), writing `#init=`/`#sync=` throws (`#31`), members are not checked against the declaration, and state wins every initial sync, output-only members included.
+- Since 5.0 there is no opt-out: a state that writes `$behavior: { enableDirectionalInitialSync: false }` is refused (`#44`). Up to 4.x it made `#init=`/`#sync=` throw (`#31`), skipped the member checks and let state win every initial sync, output-only members included.
 - Do not seed state with placeholder values (`value: []`, `query: ""`) for output-only members — the element's real initial value (often `null`/`undefined`) replaces the seed. Match the seed to the element's actual initial value and null-guard display values with a derived getter.
-- A binding to a member the declaration does not list throws `#38` — since 4.17 with the lint's code and the tag: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.` (up to 4.16: `Property "x" is not declared by wcBindable.`); an attribute of the tag is written in the markup or bound as `attr.x:`. So does an `#init=` the member's shape does not allow (`#39`), and `sync=connect` on a member that is not an observable property (`#40`). Authority governs only the initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6).
+- A binding to a member the declaration does not list is refused (`#38`) — since 4.17 with the lint's code and the tag: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.` (up to 4.16: `Property "x" is not declared by wcBindable.`); an attribute of the tag is written in the markup or bound as `attr.x:`. So is an `#init=` the member's shape does not allow (`#39`). Since 5.0 the refused binding fails alone, whenever the element's class is defined: it is reported, and the element's other bindings and the rest of the page are bound ([Initialization failures](#initialization-failures)). Authority governs only the initial sync (`docs/architecture-hardening/09-remediation-design.md` §3.6).
+- **`text:` names a member where the element declares one** — since 5.0. `text:` is the short form of `textContent:`, and up to 4.x it was read so on every element, before the element's class was looked at: an element with a declaration has no member `textContent`, so the binding was refused (`#38`, naming a `textContent` the page did not write), and a member named `text` — `<wcs-clipboard>`'s output — could be bound only through a spread. Now, once the class is there:
+  - the declaration has a member `text`: `text:` binds it, with the member's direction and authority (`<wcs-clipboard data-wcs="text: pasted">`);
+  - the declaration has none: the binding is refused as any undeclared member is (`#38`, naming `text`);
+  - the class has no declaration: `text:` is `textContent:`, as on a native element.
+
+  `textContent:` written out is never a member's name. The element's children are not bound in any of the three cases — whether they are markup is decided as the markup is read, before the class is known ([What the page walk binds](#what-the-page-walk-binds)): bind the member through a spread (`...:`) where the children carry bindings.
+- An output declared `semantics: "handle"` is a live resource, not a value — `<wcs-camera>`'s `streamReady` is the `MediaStream` — and no path is bound to it. Since 5.0 such a binding is refused (`#55`, `[wcs/handle-bound-as-value]`, which the lint reports too) — it fails alone and is reported, as a member the declaration does not list — and a spread leaves the member out; a handle the element also declares as an input is bound as one. Receive it with [`eventToken.<output>:`](#event-token-event-binding) and hand it to the next element as a command argument. Up to 4.x it was bound, and an object no snapshot, DevTools view or SSR can carry went into the state.
 
 ### Radio Binding
 
@@ -715,7 +778,7 @@ Bind a radio button group to a single state value with `radio`:
 
 The radio button whose `value` matches the state value is automatically checked. When the user selects a different radio button, the state is updated. Use `#ro` for read-only.
 
-**The value comes first.** Bindings are applied in the order they are written, and `radio:` compares the element's `value` when it is applied. Written before the binding that gives the radio its value — `radio: theme; attr.value: .value` in a row — it compares the browser's `"on"`, and no radio is checked at the first render; nothing says so, and a later write of the state checks the right one. Write `attr.value: .value; radio: theme` (or `value: .; radio: …`, as below). The same holds for `checkbox:`. Since 4.29 the lint reports the other order (`wcs/radio-before-value`).
+**The value before the comparison.** `radio:` compares the element's `value` when it is applied. Since 5.0 an element's `radio:` / `checkbox:` / `trigger` are applied after its other bindings — as the element is bound, and in each update's pass — so `radio: theme; attr.value: .value` in a row compares the value the row gives, in either order. Up to 4.x bindings were applied in the order written: written before the binding that gives the radio its value, it compared the browser's `"on"`, and no radio was checked at the first render, without a word (a later write of the state checked the right one). For 4.x, write `attr.value: .value; radio: theme` (or `value: .; radio: …`, as below); the lint reported the other order (`wcs/radio-before-value`, 4.29 – 4.34).
 
 Inside a `for` loop:
 
@@ -748,13 +811,13 @@ A two-way binding hears one event — `input` on a field — and state writes a 
 - **A value that arrives with no `input` event reaches state.** Some autofills fire `change` alone, and a browser or an extension can put a value in a field with no event at all. On `change`, and before a form's `submit` handlers run, a field whose value is not the one state last saw there is told to state.
 - **After a reset, the form and state agree.** `<button type="reset">` and `form.reset()` put the controls back to the defaults of the markup, and state kept its values: the fields were empty, and the next reload brought everything back. Now each control of the form that state binds writes its reset value to state, and is then written from state again — so a control that does not write back (a radio group with no `checked` radio in the markup, a `#ro` field) shows state's value again. To clear a form to values of your own, a method that assigns them to state is still the direct way.
 
-"Told to state" is an `input` event — and a `change` event, where a binding may hear that one — that does not bubble, dispatched on the control. Its own two-way binding hears it as it hears the user: through its input filters, on its `#on<event>`, or not at all with `#ro`. A handler bound higher up does not run (`oninput:` is delegated), and a listener you put on the control itself does.
+"Told to state" is an `input` event — and a `change` event, where a binding may hear that one — that does not bubble, dispatched on the control. Its own two-way binding hears it as it hears the user: through its input filters, on its `#on<event>`, or not at all with `#ro`. A handler bound higher up does not run, as the event does not bubble — nor does an `on*#delegate:` handler on the control, which runs at the root. Since 5.0 an `on*:` handler bound on the control itself runs, as a listener you put there does; up to 4.x `oninput:` was delegated and did not.
 
 What it does not do: a checkbox or a radio a script checks with no event is not seen; a form control of your own resets itself (dispatch its event from `formResetCallback`); and a write that changes a field's text still sends the caret to the end.
 
-**Before state has bound the form.** The router draws a route as soon as its script runs, and state binds it once the root state has loaded — a `src=` file or an inline module, which can take a second on a slow network. Since 4.27 the `forms` add-on covers that window. What the user typed there is given back when the form is bound, and told to state; up to 4.26 the binding wrote the state's value over it. A form whose submit is prevented (`onsubmit#prevent`) is never sent by the browser; up to 4.26 a submit in the window went out as the browser's own GET, with the fields — a password too — in the URL and the history. Such a submit is made again once the form is bound, after the typed values are back. Only a control the user changed counts (an `input` or `change` event): a value a script or a history cache (Turbo, htmx) put there is left to state. A form in a shadow root, and a server-rendered page before its scripts have run, are outside it — give the latter a `method` and an `action` of its own.
+**Before state has bound the form.** The router draws a route as soon as its script runs, and state binds it once the root state has loaded — a `src=` file or an inline module, which can take a second on a slow network. Since 4.27 the `forms` add-on covers that window. What the user typed there is given back when the form is bound, and told to state; up to 4.26 the binding wrote the state's value over it. A form whose submit state prevents (`onsubmit#prevent`, and since 5.0 an `onsubmit:` on a form with neither `action` nor `method`) is never sent by the browser; up to 4.26 a submit in the window went out as the browser's own GET, with the fields — a password too — in the URL and the history. Such a submit is made again once the form is bound, after the typed values are back. Only a control the user changed counts (an `input` or `change` event): a value a script or a history cache (Turbo, htmx) put there is left to state. A form in a shadow root, and a server-rendered page before its scripts have run, are outside it — give the latter a `method` and an `action` of its own.
 
-**A form control of your own declares `value` both ways.** A custom element with `static formAssociated = true` whose `value` state binds is a field the user enters into, so `value` belongs in both `wcBindable.properties` (with the event it dispatches) and `wcBindable.inputs`. Each other shape is silent: with no declaration, or `value` among the inputs only, what the user enters never reaches state; with `value` among the properties only, state never writes the control, and the control's first value replaces the one state had — a saved draft is lost as the page loads. Since 4.23 the `diagnostics` add-on says so, once per tag, 5 s after the page was ready: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`. A binding whose direction you wrote (`#ro`, `#init=`, `#sync=`) is not told about.
+**A form control of your own declares `value` both ways.** A custom element with `static formAssociated = true` whose `value` state binds is a field the user enters into, so `value` belongs in both `wcBindable.properties` (with the event it dispatches) and `wcBindable.inputs`. Each other shape is silent: with no declaration, or `value` among the inputs only, what the user enters never reaches state; with `value` among the properties only, state never writes the control, and the control's first value replaces the one state had — a saved draft is lost as the page loads. Since 4.23 the `diagnostics` add-on says so, once per tag, 5 s after the page was ready: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`. A binding whose direction you wrote (`#ro`, `#init=`) is not told about.
 
 The recipes — a field that formats what is typed, Enter while composing, a reading (furigana) field, number fields, the radios of a row, a server's errors on rows that move, steps, form-associated custom elements — are in [docs/forms.md](../../docs/forms.md).
 
@@ -769,7 +832,7 @@ The recipes — a field that formats what is typed, Enter while composing, a rea
 
 The text node is split at the braces: the literal text stays, and each `{{ }}` becomes a text node of its own that shows the value. `$behavior: { enableMustache: false }` turns this off for a state tree ([`$behavior`](#behavior)); the braces then stay as text.
 
-Before the state loads, a `{{ }}` outside a `<template>` is visible as it is written. Where that flash matters and the page is not server-rendered, write a comment binding instead.
+Before the state loads, a `{{ }}` outside a `<template>` is visible as it is written. Where that flash matters and the page is not server-rendered, write a comment binding instead. An element a binding hides is visible until the state applies it, too — and for good if the state fails to initialize (an "offline" banner and a "saving…" one shown together, `org-planner`): write `hidden` in the markup of what must not show first, and let `hidden: …` take it away.
 
 #### Comment bindings
 
@@ -809,7 +872,7 @@ export default {
 
 Runtime reads `customClass.wcBindable.properties + inputs` and expands each name into an individual binding (`usersFetch.value`, `usersFetch.url`, ...).
 
-**Scope**: spread covers the *data surfaces* (properties + inputs). `commands` and event tokens are intentionally **not** included — wire them explicitly so the pub/sub points remain visible in HTML.
+**Scope**: spread covers the *data surfaces* (properties + inputs). `commands` and event tokens are intentionally **not** included — wire them explicitly so the pub/sub points remain visible in HTML. Since 5.0 an output declared `semantics: "handle"` is not included either ([it is not bound to a path](#binding-authority-init)).
 
 **Inside a for loop**: use `...: items.*` (recommended) or the dot shortcut `...: .`:
 
@@ -825,7 +888,11 @@ Runtime reads `customClass.wcBindable.properties + inputs` and expands each name
 <wcs-fetch data-wcs="...: usersFetch; status: alternateStatus"></wcs-fetch>
 ```
 
-**`undefined` is "no opinion"** — when an expanded state path resolves to `undefined` (e.g. the slot object doesn't initialize that input), the property write is **skipped** and the element keeps its own default. You only need to initialize the paths you actually use; `usersFetch: { value: null, loading: false }` is enough even though `<wcs-fetch>` also declares `method` / `manual` / `body`. To explicitly clear a value, assign `null` — `null` is always written. (This skip applies to every property binding that feeds an element input, not just spread, and also when the path held a value before: the element keeps the last value state wrote. That is stricter than the wc-bindable applier profile (0.10.0, A2), which writes `undefined` after a value so the element returns to its initial state; state does not claim that profile. Other writers — React 19, a direct assignment — do deliver `undefined`, and the wcstack I/O nodes treat it as "no value supplied". Since 4.17 the `diagnostics` add-on warns once per binding when an input's binding gets `undefined` after a value — a parent replaced by an object without the key, a stored record saved before the key existed, a getter that starts returning `undefined` — naming the binding, the value the element keeps and the fix: `[wcs/input-undefined] "mix: sound.delayMix" on <wcs-delay> is undefined after a value, …: <wcs-delay> keeps a number (0.3). Write null to clear it …`. A binding that never had a value, `null`, and display surfaces are not reported.) **Display surfaces are different:** `textContent` / `innerText` / `innerHTML`, mustache and comment-binding text, `attr.*`, `style.*` and `class.*` have no element default worth keeping, so `undefined` and `null` both mean "no value" there — the text becomes empty, the attribute or style is removed, and the class is taken off. `class.*` is the narrow case: only `undefined` and `null` mean "no value"; **any other non-boolean still throws**, because a class binding is a boolean toggle and a truthy string is far more likely a mistake than an intent. Write `class.on: flag|truthy` when you mean "treat it as truthy".
+**`undefined` is "no opinion"** — when an expanded state path resolves to `undefined` (e.g. the slot object doesn't initialize that input), the property write is **skipped** and the element keeps its own default. You only need to initialize the paths you actually use; `usersFetch: { value: null, loading: false }` is enough even though `<wcs-fetch>` also declares `method` / `manual` / `body`. To explicitly clear a value, assign `null` — `null` is always written.
+
+**`undefined` after a value takes the value away** — since 5.0. A parent replaced by an object without the key, a stored record saved before the key existed, a getter that starts returning `undefined`: the input is written `undefined`, as it is, and the element goes back to what it started with — a wcstack I/O node to the attribute it started with (or its documented default), a [DCC](#declarative-custom-components-dcc) to what its own state declares. This is the wc-bindable applier profile's A2 (0.10.0), and it holds for every property binding that feeds an input a custom element declares, not just spread. Up to 4.x state never wrote `undefined`: the element kept the last value, and the `diagnostics` add-on said so once per binding (`[wcs/input-undefined]`). Where an element should keep a value, keep it in the state. A native element's property (`value:`, `href:`) and one of a custom element that declares nothing are not written `undefined`, before a value or after one.
+
+**Display surfaces are different:** `textContent` / `innerText` / `innerHTML`, mustache and comment-binding text, `attr.*`, `style.*` and `class.*` have no element default worth keeping, so `undefined` and `null` both mean "no value" there — the text becomes empty, the attribute or style is removed, and the class is taken off. `class.*` is the narrow case: only `undefined` and `null` mean "no value"; **any other non-boolean still throws**, because a class binding is a boolean toggle and a truthy string is far more likely a mistake than an intent. Write `class.on: flag|truthy` when you mean "treat it as truthy".
 
 **Filters keep the contract.** The emptiness test runs on the value *after* the filters, so a filter that built its result with `String(value)` would turn an absent value back into the characters `"undefined"`. The formatting family (`upper`, `lower`, `capitalize`, `trim`, `slice`, `padStart`, `padEnd`, `repeat`, `reverse`, `truncate`, `unit`) passes `undefined` / `null` straight through instead, so `attr.title: x|trim` removes the attribute just as `attr.title: x` does. Since 4.7 the date family (`date`, `time`, `datetime`, `ymd`, `hms`) passes them through too: a date that arrives later (a fetch, a route) renders nothing until it is there — up to 4.6 it was rejected on every load, and no `coalesce` value could stand for a missing date. Since 4.20 so does the number display family (`toFixed`, `round`, `floor`, `ceil`, `percent`, `locale`, `currency`): a total, a price or a count is absent until its fetch or its island's state arrives, and up to 4.19 `total|locale` failed on every fresh load. A value of another type (a string) still throws. Three groups deliberately do **not**: the filters for which an absent value *is* the input (`defaults`, `coalesce`, `nullIfEmpty`, `boolean`, `truthy`, `falsy`, `not`, `eq`, `ne`), the conversions whose whole job is to convert (`int`, `float`, `number`, `string` — `undefined|string` is still `"undefined"`), and the filters that check the value's type (the arithmetic and array families, e.g. `add` / `join`). Those last ones throw, which is confined to the one binding and reported through `$errorCallback` — put a `coalesce` in front when the value can legitimately be absent (`price|coalesce(0)|add(100)`).
 
@@ -844,7 +911,7 @@ Runtime reads `customClass.wcBindable.properties + inputs` and expands each name
 When a `<wcs-state>` binds its root (the document, a shadow root, or a Light DOM component's host), it walks the markup once and reads the `data-wcs` attributes, `{{ }}` and comment bindings in it:
 
 - **A value is never markup.** What a binding puts into the page — a `textContent:` or `innerHTML:` value, the children a custom element renders from a bound value — is never read as bindings: `{{ }}`, `data-wcs` and comment bindings in it stay text.
-- The children of an element whose content a binding sets (`textContent:`, `text:`, `innerText:`, `innerHTML:`, `html:`) are not bound, at page level or inside templates — also when `#init=element` or `#init=none` leaves the children you wrote in place. Nor are the children of a page-level element bound with `outerHTML:` / `outerText:`. Put markup that needs bindings in a separate element.
+- The children of an element whose content a binding sets (`textContent:`, `text:`, `innerText:`, `innerHTML:`, `html:`) are not bound, at page level or inside templates — also when `#init=element` or `#init=none` leaves the children you wrote in place, and also under a custom element whose `text:` turns out to name a member (since 5.0). Nor are the children of a page-level element bound with `outerHTML:` / `outerText:`. Put markup that needs bindings in a separate element.
 - The content of `<script>`, `<style>`, `<noscript>` and `<iframe>` is not walked; the element's own `data-wcs` (`srcdoc:`, `attr.src:`) still binds.
 - **`<body>` and `<html>` themselves are not bound.** In a document the walk starts at the children of `<body>`: `data-wcs` on `<body>` (`class.dark: dark`, `onkeydown: onKey`) or on `<html>` (`attr.lang: lang`) does nothing. Put the binding on an element inside `<body>` — a wrapper, `<main>` — or write the value from `$connectedCallback` or a `$watch` (`document.documentElement.lang = this.lang`). Since 4.24, the `diagnostics` add-on says so, once per document (`[wcs/body-binding]`, the lint's code, where it is an error); up to 4.23 nothing did.
 - **A binding takes a path and filters, not an expression.** `!loading`, `count + 1`, `status === 'new'`, a ternary, a call with an argument (`format(date)`) and a template string are each read as the name of a path, and no such path exists. Write a filter (`loading|not`, `count|gt(0)`, `status|eq(new)`) or a getter. Since 4.30 the message says so — `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.` — where it used to offer a near name (`Did you mean "loading"?`), and `@wcstack/lint` reports it as `wcs/binding-expression`.
@@ -882,7 +949,7 @@ This means **no explicit `key` attribute is needed for adding, removing, or reor
 
 **A row a reorder moves keeps what a removal would reset** — focus, an iframe's page, a running CSS animation or transition — where the browser has [`moveBefore()`](https://developer.mozilla.org/en-US/docs/Web/API/Element/moveBefore) (Chromium 133+, Firefox 144+), since 4.14. The differ moves as few rows as it can, and a row it leaves in place keeps that state in any browser; in a browser without `moveBefore()` — Safari — a row it moves loses it, as every browser did up to 4.13. A custom element in a moved row still gets `disconnectedCallback` and `connectedCallback`, unless its class defines `connectedMoveCallback`, which the browser then calls instead. Since 4.23 the wcstack I/O nodes whose work does not depend on where they are define it: a `<wcs-fetch>` or a `<wcs-upload>` in a moved row keeps its request, a `<wcs-ws>` its connection, a `<wcs-timer>` its count ([docs/timing-and-firing-contract.md §25](../../docs/timing-and-firing-contract.md)). Up to 4.22 a reorder aborted them without a word, and where the row is taken out and put back (Safari) it still does.
 
-The exception is data that arrives as **freshly created objects** — `fetch(...).json()`, `JSON.parse` from storage, a WebSocket/SSE full snapshot, or a Worker `postMessage`. Those rows never match by reference, so every row is torn down and rebuilt. See [`$listKeys`](#listkeys--identity-for-refetched-rows) below.
+Data that arrives as **freshly created objects** — `fetch(...).json()`, `JSON.parse` from storage, a WebSocket/SSE full snapshot, or a Worker `postMessage` — never matches by reference. Since 5.0 such a list is matched by `id` instead, when every item is a plain object with an `id` (not `null`) that no other item has: an item takes the row of the old item with its `id`, which keeps its DOM and what the page put in it — typed text, the focus, an open `<details>` — and shows the new object, the one now in the state. A list a getter returns is matched so too. A list where an item has no `id`, repeats one, or is not a plain object is matched by reference only, without an error, and its rows are torn down and rebuilt — as every refetched list was up to 4.x. A repeated `id` is the one of these a list of ids makes by mistake (a copied row, a test fixture): since 5.0 the `diagnostics` add-on says so once per list path (`[wcs/duplicate-row-id]`), with the id. There is no option to turn it off; for objects keyed by another field, see [`$listKeys`](#listkeys--identity-for-refetched-rows) below.
 
 **`for:` takes no output filters.** `for: items|take(2)` fails initialization with `[wcs/binding-syntax] #121`, whatever the filter. A row of `for: items` is `items.<index>`, so the rows of a filtered array would name other elements, and writes through them would land on the wrong ones. Declare a getter that returns the filtered list, and loop over it:
 
@@ -906,7 +973,7 @@ It looks at a list's first value, at a later value that replaces an array, and, 
 
 #### `$listKeys` — identity for refetched rows
 
-When rows carry DOM state the bindings do not own — focus, an in-flight IME composition, `<details>` open state, inner scroll position, `<canvas>` contents, `<video>` playback — rebuilding the rows loses it. Declare a key so the framework can recognize rows across a refresh:
+When rows carry DOM state the bindings do not own — focus, an in-flight IME composition, `<details>` open state, inner scroll position, `<canvas>` contents, `<video>` playback — rebuilding the rows loses it. Since 5.0 a list of plain objects with unique `id`s keeps its rows without a declaration (above). For the rest — a key in another field, or computed — declare a key so the framework can recognize rows across a refresh:
 
 ```js
 {
@@ -928,16 +995,16 @@ this.items = await (await fetch("/api/items")).json();
 
 Notes:
 
-- **Opt-in and per-path.** Lists without a declaration behave exactly as before, at no cost.
+- **Opt-in and per-path.** A list without a declaration is matched by reference — and, since 5.0, by `id` (above) — at no cost.
 - **Nesting is opt-in too.** Only declared paths are matched by key; undeclared nested arrays are replaced by reference as usual. This lets you adopt it one list at a time.
 - **A no-op refresh is free.** If nothing changed, no field is written and no DOM work happens at all.
 - **An assignment reaches whatever reads the list.** A getter that reads it (`get done() { return this.cards.filter((c) => c.status === "done"); }`) is evaluated again after an assignment that changed a field of a row. Since 4.30: up to 4.29 it was told only when rows were added, removed or moved, so a refresh that changed one row's `status` left the getter with its old result — the card left one column and entered no other, and the next refresh did not repair it.
 - **A write to one row's field is another matter** — with or without `$listKeys`: a getter that reads a row's field from the row object (`c.status`) does not depend on that field. `this["cards.1.status"] = "done"` re-evaluates a derived list that holds the row and not one that should receive it. Assign the list (`this.cards = this.cards.map(…)`), or read the fields through `this.$getAll("cards.*.status", [])`, which the write does reach.
-- **Rows must be plain objects**, and keys must be present and unique. Duplicate keys, missing keys, and class instances raise an error immediately rather than degrading silently.
-- **Fields dropped from a row are cleared with `null`**, which is this package's vocabulary for an explicit clear (`undefined` means "the state has no opinion" and skips the write).
+- **Rows must be plain objects**, and keys must be present and unique. Duplicate keys, missing keys, and class instances raise an error immediately rather than degrading silently. (The match by `id` without a declaration never throws: such a list is matched by reference.)
+- **Fields dropped from a row are cleared with `null`**, which is this package's vocabulary for an explicit clear (`undefined` means "no value" — [an input goes back to what its element started with](#spread-binding-)).
 - A field whose name is not one path segment (`@odata.etag`, `2fa`, `a.b`), or that has the name of a row getter, is copied into the kept row as it is, and the row is updated as a whole. A `__proto__` key from JSON is not copied.
 - The stored array is rebuilt from matched row objects, so `this.items !== theArrayYouAssigned` afterwards.
-- **Name the path the list is assigned to, not a getter.** Rows are kept when an array is assigned to the path, and a getter's list is never assigned, so `$listKeys` on a getter does nothing — a getter that returns a new object for a row on every change rebuilds that row's element every time, keys or not. Since 4.33, the list-keys add-on says so when the declaration is received (`[wcs/list-keys-getter]`); up to 4.32 nothing did. Name the list the getter reads, or keep the rows in a list of the state and write a changing field by path (`this["turns.3.tail"] = text`).
+- **Name the path the list is assigned to, not a getter.** Rows are kept when an array is assigned to the path, and a getter's list is never assigned, so `$listKeys` on a getter does nothing. Since 5.0 a getter's rows of objects with unique `id`s are kept without it; up to 4.x a getter that returned a new object for a row on every change rebuilt that row's element every time, keys or not. Since 4.33, the list-keys add-on says so when the declaration is received (`[wcs/list-keys-getter]`); up to 4.32 nothing did. Name the list the getter reads, or keep the rows in a list of the state and write a changing field by path (`this["turns.3.tail"] = text`).
 - `$listKeys` is the `list-keys` add-on: the full entries include it; a `/core` page installs `@wcstack/state/features/list-keys`. A mounted component's `$listKeys` keys its own lists; a volume may not declare one.
 
 #### Dot Shorthand
@@ -1425,7 +1492,7 @@ Three rules decide what the dependency graph sees. None of them matters until yo
 |---|---|
 | **Only path reads through `this` are tracked.** `this.form` tracks `form`; `this["form.name"]` tracks `form.name`; `this.form.name` tracks **`form` only** — the `.name` is a plain property access on the object that came back. `Date.now()`, the DOM, a module variable, a closed-over object register nothing | The getter is never re-evaluated for that input; the first value sticks (the examples above). A getter that reads `this.form.name` does not re-run when a bound `<input data-wcs="value: form.name">` changes — read `this["form.name"]` |
 | **Reads inside a setter are not tracked.** A setter is an imperative assignment, not a derivation, so nothing it reads becomes a dependency of anything | A setter that reads `this.a` to decide what to write does not run again when `a` changes — only a getter re-runs |
-| **The same-value guard applies to primitives only.** A primitive write `Object.is`-equal to the current value is dropped before anything is enqueued; an object or array write always passes, even the same reference | Assigning the same string again fires nothing; assigning the same object again re-fires its bindings and `$watch` (`$behavior.sameValueGuard`; a `semantics: "event"` property is exempt either way). A list is the exception: its rows follow the array's items only when a **new** array is assigned. The same array assigned again — or `$postUpdate` — re-reads what is below the rows it has, but adds, removes or replaces no row: `cards[i] = card; this.cards = cards` keeps showing the old card. Assign a new array (`this.cards = cards.with(i, card)`, `[...cards, x]`); lint reports the in-place change (`wcs/array-index-assign`, `wcs/array-mutation`) |
+| **The same-value guard applies to primitives only.** A primitive write `Object.is`-equal to the current value is dropped before anything is enqueued; an object or array write always passes, even the same reference | Assigning the same string again fires nothing; assigning the same object again re-fires its bindings and `$watch` (always on since 5.0 — up to 4.x `$behavior.sameValueGuard: false` turned it off; a `semantics: "event"` property is exempt either way). A list is the exception: its rows follow the array's items only when a **new** array is assigned. The same array assigned again — or `$postUpdate` — re-reads what is below the rows it has, but adds, removes or replaces no row: `cards[i] = card; this.cards = cards` keeps showing the old card. Assign a new array (`this.cards = cards.with(i, card)`, `[...cards, x]`); lint reports the in-place change (`wcs/array-index-assign`, `wcs/array-mutation`) |
 
 The first rule is the one static analysis can catch: `wcs-validate` and the VS Code extension report `wcs/getter-untracked-read` when a getter reads `this.form.name` and the document writes `form.name` somewhere (a `value:` binding, a spread, `this["form.name"] = …`). A root that is only ever replaced wholesale — router params, a `$stream` fold — is left alone. Since 4.9 it is an **error** when a binding on the page writes the path the getter reads — `<wcs-fetch data-wcs="...: monthFetch">` writes `monthFetch.value`, so a getter reading `this.monthFetch.value` never sees the response — and stays a warning when only the script writes it. Since 4.24, the same code also reports, as a warning, a getter that reads the window or the document — `innerWidth`, `scrollY`, `matchMedia(…)`, `navigator.onLine`, `document.hidden` and the like — and names what to bind instead (`<wcs-resize>`, `<wcs-media-query>`, `<wcs-network>`), or says to keep the value in state and write it from an event handler where no element gives it (the scroll position, the page's visibility).
 
@@ -1511,7 +1578,7 @@ Inside state objects (getters / methods), the following APIs are available via `
 | `this.$setAll(path, indexes, value, options?)` | Write to every address matching a wildcard path |
 | `this.$update(path, indexes, fn)` | Since 4.16: change one address from its current value — `fn` runs at that row (see [`$update`](#update--change-one-address)) |
 | `this.$resolve(path, indexes, value?)` | Resolve a wildcard path with specific indexes |
-| `this.$postUpdate(path)` | Manually trigger update notification for a path. A `*` in it is the current row's index, as in a getter: called from an event handler of a row, `$postUpdate("rows.*.cells.*.text")` announces that row's cell only. To announce several rows, name each one (`` this.$postUpdate(`rows.${r}.cells.${c}.text`) ``) |
+| `this.$postUpdate(path)` | Manually trigger update notification for a path. Since 5.0 a `*` in it is every row and an index that row: `$postUpdate("rows.*.label")` announces every row's label, `$postUpdate("rows.3.cells.*.text")` every cell of row 3, from anywhere. A path relative to the row (`.label`, `.cells.*.text`) is the caller's row on its own levels. One row: write its index (`` this.$postUpdate(`rows.${r}.label`) ``). Up to 4.x a `*` was the current row's index, as in a getter, and outside a row it announced nothing |
 | `this.$dependOn(path)` | Manually register a dependency for cache invalidation |
 | `this.$untracked(fn)` | Read values inside fn without registering dependencies |
 | `this.$eq(path, key)` / `$eqPath(path, keyPath)` / `$eqIndex(path, level?)` | Keyed subscription for "is this row's key the value of `path`?" (see [Keyed selection](#keyed-selection-eq--eqpath--eqindex)) |
@@ -1649,7 +1716,7 @@ export default {
 };
 ```
 
-**One object at two positions.** When the same object sits at two positions of one list (`items: [o, o, …]`), a write to a key below one of those rows (`this["items.0.name"] = "z"`) reaches every row holding it, their row getters and `$getAll` (since 4.3). The array is looked at once for such a write, and again after an element of it is written in place. Two arrays at plain keys that share an object (`backup = items; items = items.filter(…)`, both rendered) are not related that way: a write below a row of one does not reach the other's row, although plain reads, root getters and `$getAll` see the new value. Call `$postUpdate` on the other list (`$postUpdate("backup")`) after such a write, and every row of that list shows the object again. So do two outer rows holding different arrays that share an object (`groups: [{ items: a }, { items: [...a] }]`): call `$postUpdate` on the other list (`"groups.1.items"`) or on the outer one (`"groups"`). This is a known limitation of this version. When a getter relates the arrays — a TodoMVC-style filter (`get shown()` returning a filtered copy of `todos`, rendered with `for: shown`), a sort, a slice — a write from either side reaches every row holding the object and the `todos.*` readers, and the getters whose array holds it are evaluated again (a checked row leaves an "active" filter, a renamed row moves in a sorted view). A getter whose array does not hold the written object is not evaluated again: it read the array, not the object — read `$getAll("todos.*.done")` in it to follow every row.
+**One object at two positions.** When the same object sits at two positions of one list (`items: [o, o, …]`), a write to a key below one of those rows (`this["items.0.name"] = "z"`) reaches every row holding it, their row getters and `$getAll` (since 4.3). The array is looked at once for such a write, and again after an element of it is written in place. Two arrays at plain keys that share an object (`backup = items; items = items.filter(…)`, both rendered) are not related that way: a write below a row of one does not reach the other's row, although plain reads, root getters and `$getAll` see the new value. Call `$postUpdate` on the other list (`$postUpdate("backup")`) after such a write, and every row of that list shows the object again. So do two outer rows holding different arrays that share an object (`groups: [{ items: a }, { items: [...a] }]`): call `$postUpdate` on the other list (`"groups.1.items"`) or on the outer one (`"groups"`). This is a known limitation of this version. Since 5.0 the `diagnostics` add-on says so at the first such write, once per pair of lists (`[wcs/shared-object-two-arrays]`), with the list to call `$postUpdate` on. When a getter relates the arrays — a TodoMVC-style filter (`get shown()` returning a filtered copy of `todos`, rendered with `for: shown`), a sort, a slice — a write from either side reaches every row holding the object and the `todos.*` readers, and the getters whose array holds it are evaluated again (a checked row leaves an "active" filter, a renamed row moves in a sorted view). A getter whose array does not hold the written object is not evaluated again: it read the array, not the object — read `$getAll("todos.*.done")` in it to follow every row.
 
 ## Recursive Paths (`$recursion`)
 
@@ -1717,12 +1784,12 @@ k=2   nodes.*.children.*.children.*
 | Where `**` appears | What it means |
 |---|---|
 | A getter key — `get "nodes.**.total"()` | Bound to the depth being evaluated |
-| A path read inside that getter — `this["nodes.**.value"]` | Bound to the same depth |
+| A path read inside that getter — `this["nodes.**.value"]`, and the path of `$eq(path, key)` / `$eqPath(path, keyPath)` | Bound to the same depth |
 | `$getAll(path)`, indexes **omitted** | Bound to that depth; only the wildcards *after* `**` expand |
 | `$getAll(path, [])`, **explicit** | **Union of every depth** — depth-first, pre-order, ascending index |
 | `$getAll(path, [i, …])` | Rejected: a prefix cannot say which depth it applies to (`wcs/recursion-getall-form`) |
 | `$setAll(path, [], value)` | Broadcast to every depth, in that same order |
-| `$resolve`, `$update`, `$postUpdate`, `$dependOn`, `$watch` keys, `$listKeys` keys, `data-wcs` in markup, direct assignment | Rejected (`wcs/recursion-unsupported`) |
+| `$resolve`, `$update`, `$postUpdate`, `$dependOn`, `$eqIndex`, the key path of `$eqPath`, `$watch` keys, `$listKeys` keys, `data-wcs` in markup, direct assignment | Rejected (`wcs/recursion-unsupported`). For `$eqPath`, read the key and compare it: `this.$eq("selectedId", this["nodes.**.id"])` |
 
 The bound forms need a depth to bind to, so they only resolve **inside** a recursive getter — or inside an ordinary row getter under the anchor, or an event handler bound to such a row — each of those runs for a real row to read the depth from. Read `this["nodes.**.value"]` from the top level and you get `wcs/recursion-context`, not a silent guess at which node you meant. The depth is read from the innermost evaluation frame only, the same frame the row index comes from: a plain getter that a recursive getter calls (`get "nodes.**.x"() { return this.helper }` with `get helper() { return this["nodes.**.value"] }`) has no row of its own and gets `wcs/recursion-context` too — read `**` in the recursive getter and pass the value on. The union form needs no depth, so it can be read from anywhere: a top-level getter, a plain row getter, a method.
 
@@ -1844,6 +1911,10 @@ Two things bite here, and both were hit for real:
 
 Fixed depths need none of this: the expanded paths are ordinary paths, so nested `for` templates bind `nodes.*.total` and `nodes.*.children.*.total` like anything else.
 
+**How many nodes.** Each node drawn this way is a component: a shadow root, its own `<wcs-state>` and its bindings. In the `org-planner` seam app ([docs/seam-apps.md](../../docs/seam-apps.md)) that cost about 1.6 ms a node in Chromium on a desktop, in proportion to the number of nodes: opening all 2,689 nodes of an organization took 4.2 s, and four times as long on a CPU four times slower — 161 s for 11,441 nodes. The state's own work for the same tree (opening every node, a search, the counts) was 13–60 ms. So draw a node's children only while it is open (`<template data-wcs="if: open">` around them), and where a few hundred nodes can be drawn at once — open all, a search that opens what it finds — draw the visible nodes as **one flat list**: a getter that walks the tree into rows (`{ id, depth, label, open }`, only the nodes whose ancestors are open), under one `for:`, indented by `depth`. The same 2,689 rows drawn that way took one twentieth of the time.
+
+**Two trees of one shape.** A state has one anchor, and a union read (`$getAll(path, [])`) covers every tree under it: it cannot be limited to one of them. To show a second tree beside the first — a plan and the current organization — keep the second one outside the recursion and give it what it shows already computed, or put both under the anchor and keep only the rows of one tree from the union (a field of each node says which).
+
 ### Not in this version
 
 Each of these is a diagnostic, never a silent reinterpretation:
@@ -1862,7 +1933,7 @@ Bind event handlers with `on*` properties:
 
 ```html
 <button data-wcs="onclick: handleClick">Click me</button>
-<form data-wcs="onsubmit#prevent: handleSubmit">...</form>
+<form data-wcs="onsubmit: handleSubmit">...</form>
 ```
 
 Handler methods receive the event and loop indexes:
@@ -1888,29 +1959,33 @@ export default {
 
 `this` in a handler is the writable state. A dotted name is a path: `onclick: cart.checkout` calls the method of the volume mounted at `cart`. A handler that throws, or returns a Promise that rejects, is reported with `console.error`; the event is not affected.
 
-### Delegated events
+### `onsubmit:` and the browser's submission
 
-`on*:` bindings for `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are **delegated**: one listener per event type sits on the root the state binds — the document, a shadow root, or, inside a Light DOM mounted component, the host element — and it runs the handlers of the elements the event passed, innermost first. So:
+Since 5.0 `onsubmit:` keeps the browser from sending a `<form>` whose HTML names neither where nor how to send it: no `action` or `method` on the form, no `formaction` or `formmethod` on the button that sent it. Such a form would go to the page's own URL — the page loaded again, or with a router its fields, a password among them, in the URL and the history. A form that names either is sent as before, after the handler (`<form method="dialog">` closes its dialog), unless the binding says `#prevent`. There is no way to turn the default off: a form the browser should send gets `method="get"` or an `action`. Up to 4.x the browser sent every form whose binding did not say `#prevent` and whose handler did not call `event.preventDefault()`.
 
-- `event.currentTarget` in the handler is that root, not the element. Find the element from `event.target` (`event.target.closest("li")`), or use the loop index the handler receives (`removeItem(event, index)`). Since 4.4, when a delegated handler whose source reads `currentTarget` throws (`getBoundingClientRect is not a function`), the `diagnostics` add-on says why after the error, once per handler (`[wcs/delegated-current-target]`, the lint's code).
-- `#stop` on an inner `on*:` binding stops the `on*:` handlers further out. It cannot stop a listener your own code added to an ancestor (`addEventListener` on a clickable card): that listener ran before the event reached the root.
-- Your code calling `stopPropagation()` on an ancestor (a modal's content keeping clicks from the overlay) keeps the delegated handlers inside it from running at all.
-- An element moved under another root (a dialog moved from a shadow root to `document.body`) no longer runs its delegated handlers.
-- Inside a `for:` row or an `if:` block, a delegated handler is found by its element's position in the block. An element that follows a custom element under the same parent keeps its handler on itself instead — since 4.24 — because a custom element may add nodes beside itself: `<wcs-link>` puts its `<a>` right after itself. Up to 4.23, a button after a `<wcs-link>` in a row ran no handler, or the next button's: written with no whitespace between them, a click on ★ ran the handler of the button after it. A node **your own script** inserts before an element in a row still moves what follows it: bind `onclick#direct:` on the elements of a row your code changes.
-- Two handlers of one type on one element (`onclick: a; onclick: b`) both run; a `#stop` on the first does not stop the second, as in the DOM.
+### Where a handler listens
 
-Other event types, and an event a custom element dispatches with `bubbles: false`, are heard on the element itself. Two-way bindings (`value:`, `checked:`, `radio:`, `checkbox:`) and `eventToken.` bindings keep their listener on the element.
-
-### `#direct`
-
-`on*#direct:` attaches the listener to the element itself instead of delegating it: `currentTarget` is the element, `#stop` stops your own listeners on ancestors, an ancestor's `stopPropagation()` does not keep it from running, and it still runs after the element moves under another root. It combines with `#prevent` and `#stop`; inside `for:` / `if:` it is attached per row and removed with the row.
+Since 5.0 an `on*:` handler listens on its element: `event.currentTarget` is the element, `#stop` stops your own listeners on its ancestors, an ancestor's `stopPropagation()` keeps it from running only where the DOM runs that ancestor first, and it still runs after the element moves under another root. A handler of an element the page threw away runs nothing: a row's handler runs while its row exists, a root-level element's while the element is in the document. `#direct` says the same and is still accepted. Up to 4.x the handlers of the common bubbling events were delegated to the root, as `#delegate` does below — `currentTarget` was the root.
 
 ```html
-<!-- a button inside a card whose click listener your own code added -->
-<button data-wcs="onclick#direct,stop: save">Save</button>
+<!-- a button inside a card whose click listener your own code added: #stop keeps the card's listener from running -->
+<button data-wcs="onclick#stop: save">Save</button>
 ```
 
-Handlers run where the DOM puts them. An outer `#direct` handler runs **before** the delegated handlers inside it, because those run at the root, after the event has passed the outer element. So an inner `#stop` cannot stop an outer `#direct` handler unless the inner binding is `#direct` too (`onclick#direct,stop:`). `#direct` on a binding that is not an event binding does nothing (`@wcstack/lint` warns about it).
+### `#delegate` — one listener on the root
+
+`on*#delegate:` delegates a handler: one listener per event type sits on the root the state binds — the document, a shadow root, or, inside a Light DOM mounted component, the host element — and it runs the handlers of the elements the event passed, innermost first. It is for a long list with a handler in every row: building 1,000 rows of two handlers each takes 12–20 % longer with a listener on every element (Chromium, CPU ×4, the js-framework-benchmark page). It is the `delegation` add-on, which the full entries include; a `/core` page installs `@wcstack/state/features/delegation`, and without it `#delegate` fails with `[wcs/feature-not-installed]`. A delegated handler behaves as 4.x's did, except where it is kept:
+
+- `event.currentTarget` in the handler is that root, not the element. Find the element from `event.target` (`event.target.closest("li")`), or use the loop index the handler receives (`removeItem(event, index)`). When a delegated handler whose source reads `currentTarget` throws (`getBoundingClientRect is not a function`), the `diagnostics` add-on says why after the error, once per handler (`[wcs/delegated-current-target]`, the lint's code).
+- `#stop` on an inner delegated binding stops the delegated handlers further out. It cannot stop a listener on an ancestor — your own `addEventListener`, or an `on*:` without `#delegate` — which ran before the event reached the root: an outer handler on its element runs **before** the delegated handlers inside it.
+- Your code calling `stopPropagation()` on an ancestor (a modal's content keeping clicks from the overlay) keeps the delegated handlers inside it from running at all.
+- An element moved under another root (a dialog moved from a shadow root to `document.body`) no longer runs its delegated handlers.
+- The handler is stored on its element, so a row's goes with the row, and a node your own script inserts beside it changes nothing (4.x found a row's delegated handler by its element's position in the row).
+- Two delegated handlers of one type on one element (`onclick#delegate: a; onclick#delegate: b`) both run; a `#stop` on the first does not stop the second, as in the DOM.
+- Only `click`, `dblclick`, `input`, `change`, `submit`, `keydown`, `keyup`, `mousedown`, `mouseup`, `pointerdown` and `pointerup` are delegated. Another type, and an event a custom element dispatches with `bubbles: false`, are heard on the element itself.
+- A drag that calls `setPointerCapture()` changes where the next `click` goes: in Chromium it is dispatched at the element holding the capture, so the delegated `click` of the element pressed does not run. Select in `pointerup` when the press did not turn into a drag (the `org-planner` seam app).
+
+Two-way bindings (`value:`, `checked:`, `radio:`, `checkbox:`) and `eventToken.` bindings keep their listener on the element. `#direct` or `#delegate` on a binding that is not an event binding does nothing (`@wcstack/lint` warns about it).
 
 ## Filters
 
@@ -2342,6 +2417,8 @@ This keeps the path contract intact: state never holds a reference to the elemen
 
 When `onClickFetch` runs, every element subscribed to the `fetchUsers` token has its `fetch(...)` method called with the forwarded arguments.
 
+**What the element is called with.** Since 5.0, `emit` first applies what the update has already written for the element it calls — the element's bindings, those of what is in it (a `<wcs-fetch-header>`, a form's fields) and those of what it is in (a wrapper's `hidden:`), its inputs before its `trigger:`, `radio:` and `checkbox:` — and then calls it, at once. So `this.payload = entry; this.$command.post.emit()` sends the new payload, as written. A write after the emit is not seen (`this.$command.close.emit(); this.url = next` closes the connection to the old url), and the rest of the update waits for it as before: the bindings of other elements, and what a `for:` or an `if:` renders. A binding that fails here is applied again with the update, and reported there; one an update leaves (its branch closes) is not reported. Up to 4.x a command ran before the bindings of its update: the request went out with the payload of the time before.
+
 ### `$commandTokens` Declaration
 
 The `$commandTokens` array declares the channels exposed under the `$command` namespace on state. Tokens are accessed as `this.$command.<name>` and are memoized — the same name always returns the same token instance.
@@ -2402,7 +2479,7 @@ Validation rules (enforced at binding time):
 - `methodName` must appear (by `name`) in `wcBindable.commands` (on a native element: in the table of [Native Element Commands](#native-element-commands))
 - `<tokenName>` must be declared in `$commandTokens` (`$command.typo` throws `[wcs/token-undeclared]`)
 
-A custom element is checked once its class is defined — its method is not subscribed before that, and never when no definition comes ([every binding on a custom element waits for its definition](#inputs-and-the-attribute-hint)); a native element at once — against the [native-commands](#native-element-commands) table where the add-on is installed (`@wcstack/state` and `/auto` include it), and refused otherwise (`[wcs/token-misconfigured]` `#1202`). A violation found while the page is bound fails the `<wcs-state>`'s initialization; one found inside a `for:` / `if:` row, or when a class is defined after the page was bound, fails that one binding, which goes to `$errorCallback`, and the row is still built ([Initialization failures](#initialization-failures)).
+A custom element is checked once its class is defined — its method is not subscribed before that, and never when no definition comes ([every binding on a custom element waits for its definition](#inputs-and-the-attribute-hint)); a native element at once — against the [native-commands](#native-element-commands) table where the add-on is installed (`@wcstack/state` and `/auto` include it), and refused otherwise (`[wcs/token-misconfigured]` `#1202`). Since 5.0 a violation on a custom element fails that one binding, wherever the element is and whenever its class is defined: it is reported and goes to `$errorCallback`, and the rest of the page is still built. Up to 4.x it failed the `<wcs-state>`'s initialization when the class was defined before the page was bound, and that one binding when it was defined after. A native element's violation found while the page is bound fails the initialization; inside a `for:` / `if:` row it fails that one binding, and the row is still built ([Initialization failures](#initialization-failures)).
 
 ### Token API
 
@@ -2418,7 +2495,9 @@ interface CommandToken {
 
 `emit` returns an array of return values from each subscriber (in subscribe order). For `Promise`-returning methods, wrap with `Promise.all(token.emit(...))` to await all of them.
 
-**One subscriber throwing does not stop the others.** A token is a fan-out point and the subscribers do not know about each other, so `emit` calls every one of them: a subscriber that throws is reported with `console.error` (naming the token) and leaves `undefined` at its position in the result array, and the remaining subscribers still receive the call. The exception does **not** reach the emitter — the same rule as a state event handler, because the firing path does not wait for the handler and a DOM-event origin has no caller to throw back to. If a caller needs to know, have the subscriber return a value (or a rejected `Promise`) rather than throw. A `Promise`-returning subscriber that rejects is not caught here at all; that is what `Promise.all(token.emit(...))` is for.
+**One subscriber throwing does not stop the others.** A token is a fan-out point and the subscribers do not know about each other, so `emit` calls every one of them: a subscriber that throws is reported with `console.error` (naming the token), and the remaining subscribers still receive the call. The exception is not thrown at the emitter — the same rule as a state event handler, because the firing path does not wait for the handler and a DOM-event origin has no caller to throw back to. Since 5.0 its place in the result array holds a `Promise` rejected with it, so the completion reaches the caller: `await Promise.all(token.emit(...))` rejects with it. It is marked as handled, because it was reported: a caller that does not look is not told again as an unhandled rejection. Up to 4.x the place held `undefined`. A `Promise` a subscriber returns is the same object in the array, and one that rejects is not caught here at all; that is what `Promise.all(token.emit(...))` is for.
+
+With this, an element is called with the arguments as they were given, its completion goes back to the caller, and an input is written to its property only (and `undefined` after a value as it is): the wc-bindable applier profile's A1–A3. Since 5.0 state claims the profile. An element out of the document is not addressed by a token (below).
 
 ### Subscription Lifecycle
 
@@ -2445,9 +2524,9 @@ A command token does not have to be emitted from state code. A DOM event binding
 | Form | Right-hand side | Behavior on event |
 |---|---|---|
 | `onclick: someMethod` | a state method name | `state.someMethod(event, ...listIndexes)` |
-| `onclick: $command.someToken` | a `$command.<name>` path | `state.$command.someToken.emit(event, ...listIndexes)` |
+| `onclick: $command.someToken` | a `$command.<name>` path | `state.$command.someToken.emit()` — since 5.0; up to 4.x `.emit(event, ...listIndexes)` |
 
-This is pure wiring: the event endpoint is connected to a command-token endpoint, with no logic in between. The `emit` arguments are passed through exactly like a handler call — the DOM `Event` first, then any enclosing list indexes — so subscribers receive `(event, ...listIndexes)`. Inside a subscriber, pull what you need from the event (`event.target.value`, `event.detail`, …).
+This is pure wiring: the event endpoint is connected to a command-token endpoint, with no logic in between, and since 5.0 the token is emitted with no arguments. A command that takes data gets it from a state method that emits it: `onclick: share` with `share() { this.$command.share.emit({ title: this.title }); }`. Up to 4.x the arguments were passed through like a handler call's — the DOM `Event` first, then any enclosing list indexes — and a command that takes data received the event in its place (`<wcs-credential>`'s `get(event)` resolved `null`, `<wcs-screen-orientation>`'s `lock(event)` failed in the browser).
 
 - The right-hand side must be `$command.<name>` with `<name>` declared in `$commandTokens`. A path that does not resolve to a `CommandToken` (e.g. a typo) fails at event time. A DOM event cannot be thrown back at, so it is reported once per event with `console.error` rather than propagated (the same landing as a state handler that rejects).
 - Modifiers work unchanged: `onclick#prevent: $command.someToken` calls `preventDefault()` before emitting (`#stop` likewise).
@@ -2497,10 +2576,10 @@ A native element may run only the methods of this table. Any other method throws
 
 Left out on purpose: the methods that write HTML, an attribute or the tree (`insertAdjacentHTML`, `setAttribute`, `remove`, … — bind `html:` / `attr.` instead); those that change a control's value without an `input` event, so the state would not see it (`form.reset()`, `stepUp()`, `stepDown()`, `setRangeText()` — write the state instead); `form.submit()`, which skips validation and the `submit` event (`requestSubmit` does neither); and the fullscreen / pointer-lock / picture-in-picture requests, which `@wcstack/fullscreen`, `@wcstack/pointer-lock` and `@wcstack/picture-in-picture` cover along with their state.
 
-- **Arguments.** A native method receives the `emit` arguments unless the first one is an `Event`. An `on…: $command.x` binding emits `(event, ...listIndexes)`, which no native method takes — `close(event)` would set the dialog's `returnValue` to `"[object PointerEvent]"`, `requestSubmit(event)` would throw — so it is called with none. From the state, `emit("saved")`, `emit({ preventScroll: true })` or `emit({ block: "center" })` pass through. A custom element's method still receives everything.
+- **Arguments.** A native method receives the `emit` arguments unless the first one is an `Event`. An `on…: $command.x` binding emits no arguments since 5.0. Up to 4.x it emitted `(event, ...listIndexes)`, which no native method takes — `close(event)` would set the dialog's `returnValue` to `"[object PointerEvent]"`, `requestSubmit(event)` would throw — so a method is called with none when the first argument is an `Event`. From the state, `emit("saved")`, `emit({ preventScroll: true })` or `emit({ block: "center" })` pass through. A custom element's method still receives everything.
 - **The table decides, not the browser.** A method in the table binds in every browser (and on the server). Where a browser lacks it (`requestClose` in an older one), the call fails when the token is emitted and is reported like any subscriber that throws.
-- **Return values and errors** follow the custom elements': `emit` returns `checkValidity()`'s boolean or `play()`'s `Promise`. A method that throws (`showModal()` on a dialog already open non-modally, `showPopover()` on an element without `popover`) is reported with `console.error`, and the other subscribers still run. A rejected `Promise` is not caught: `await Promise.all(this.$command.play.emit())` from the state to handle an autoplay refusal.
-- **Rendering comes later.** Writes render in a microtask, so `this.editing = true; this.$command.focusTitle.emit();` reaches an input that is still hidden — or, inside `if:`, not built yet. Emit once it is drawn, from `$renderedCallback`:
+- **Return values and errors** follow the custom elements': `emit` returns `checkValidity()`'s boolean or `play()`'s `Promise`. A method that throws (`showModal()` on a dialog already open non-modally, `showPopover()` on an element without `popover`) is reported with `console.error`, its place holds a rejected `Promise` (since 5.0), and the other subscribers still run. A rejected `Promise` is not caught: `await Promise.all(this.$command.play.emit())` from the state to handle an autoplay refusal.
+- **Rendering comes later.** Writes render in a microtask. Since 5.0 an emit applies first what the update wrote for the element and for what it is in, so `this.editing = true; this.$command.focusTitle.emit();` focuses an input whose wrapper's `hidden: editing|not` is off by then; up to 4.x the input was still hidden. An input inside an `if:` the same update opens is not built yet: emit once it is drawn, from `$renderedCallback`:
 
   ```html
   <template data-wcs="if: editing">
@@ -2846,13 +2925,13 @@ The handler runs with `this` bound to a **writable** state proxy, so it can writ
 | `prev` | The value at the **start of the batch** (first-write-wins). Recorded **only when a primitive is written** to the watched path itself (the value before may be an object) — see below. For a getter: its previous evaluation |
 | `...indexes` | Only for wildcard paths: this scope's own loop indexes, same convention as `$1`, `$2` |
 
-**`prev` comes only with primitive writes.** It reuses the old value the same-value guard reads before writing a primitive, so watch costs no extra read — and it is `undefined` when the new value is a reference type (an in-place mutation would give you the same reference anyway), when an object above the path was written, for `$postUpdate`, for a row that entered the list, and when `$behavior.sameValueGuard` is off. A primitive written over an object passes that object as `prev`.
+**`prev` comes only with primitive writes.** It reuses the old value the same-value guard reads before writing a primitive, so watch costs no extra read — and it is `undefined` when the new value is a reference type (an in-place mutation would give you the same reference anyway), when an object above the path was written, for `$postUpdate`, and for a row that entered the list (up to 4.x also when `$behavior.sameValueGuard` was off). A primitive written over an object passes that object as `prev`.
 
 **Watch adds almost no firing condition of its own.** It fires for whatever landed in the update batch: an equal primitive write is already dropped before it is enqueued (so you effectively get change-only firing), while an occurrence write — a `semantics: "event"` property — is deliberately *not* dropped, and still fires with `cur === prev`. Two cases compare values: a key with a numeric index (`"items.0.v"`) fires only when the value at that index changed, and a row getter (`items.*.label`) on a row that a list assignment or re-sort kept fires only when its value changed — unless a write in the same batch changed something the getter read outside its row (`now`, `items.length`, a root getter that reads them) or wrote the same path in another row. If you need edge detection, compare `cur` and `prev` in the handler.
 
 **Watching a getter makes it eager.** A computed getter is normally lazy, and its dependencies are only recorded when it is evaluated — so an unrendered getter would never fire at all. Declaring one in `$watch` evaluates it once at connect — for every row, when it is a wildcard getter (`items.*.tax`) — and again at the end of every batch that touches its dependencies. Its `prev` is the previous evaluation, and a change that reaches it fires the watch whether or not the value changed (but for the two cases above). Watch a heavy computed and you pay that evaluation on every batch; exceptions inside it surface through the watch instead of staying dormant. An evaluation at connect that throws is reported (`$watch initial evaluation of "…" threw.`), that watch's first `prev` is `undefined`, and everything else goes on.
 
-**A value an element already had fires too.** Watches start after `$connectedCallback`; a write before then does not fire them. But an element bound to a watched path may already hold its value when the binding attaches — an open `<wcs-sse>`'s `connected`, the router's first `typedParams` — or may report it a moment later, depending on how fast the page loaded. So an element's write to a watched path before the watches start fires the watch once when they start, with `prev` the seed, if the path still holds that value. A watch on a root getter that reads such a path — `get loggedIn() { return this["session.token"] != null; }` over a `<wcs-storage>`'s saved session — fires once too, with `prev` `undefined` (the getter had no value before). Since 4.24, this follows an accessor pair: when the element's value goes through a setter (`set widthRaw(v) { if (v) this.width = v; }` bound to `<wcs-resize>`'s `width`), the paths the setter wrote count as written by the element, so a watch on `width`, or on a getter that reads it, fires once as well. Up to 4.23 they did not, in the browsers where the value arrives while the bindings attach (Chromium, Firefox). A write from code before then — `$connectedCallback` — still fires nothing, and a value equal to the seed was never written.
+**A value an element already had fires too.** Watches start after `$connectedCallback`; a write before then does not fire them. But an element bound to a watched path may already hold its value when the binding attaches — an open `<wcs-sse>`'s `connected`, the router's first `typedParams` — or may report it a moment later, depending on how fast the page loaded. So an element's write to a watched path before the watches start fires the watch once when they start, with `prev` the seed, if the path still holds that value. A watch on a root getter that reads such a path — `get loggedIn() { return this["session.token"] != null; }` over a `<wcs-storage>`'s saved session — fires once too, with `prev` `undefined` (the getter had no value before). Since 5.0, so does a watch on a path under it — `"routeParams.id"` under the router's first `typedParams` — with `prev` `undefined`, as a write there fires it; up to 4.35 only the watch on the path the element wrote fired, and a page opened at `/node/u1` never selected `u1`. Since 4.24, this follows an accessor pair: when the element's value goes through a setter (`set widthRaw(v) { if (v) this.width = v; }` bound to `<wcs-resize>`'s `width`), the paths the setter wrote count as written by the element, so a watch on `width`, or on a getter that reads it, fires once as well. Up to 4.23 they did not, in the browsers where the value arrives while the bindings attach (Chromium, Firefox). A write from code before then — `$connectedCallback` — still fires nothing, and a value equal to the seed was never written.
 
 Firing order is defined in three layers, and only the middle one is yours to steer:
 
@@ -2868,8 +2947,8 @@ Key rules:
 
 - **Paths of the tree only** — a key may not be empty, start with `$`, contain `@` (the v1 name selector), or name an `Object.prototype` member (`toString`); such a declaration throws (`$watch path "…" is not a path of the state tree.`). A key with `**` throws `[wcs/recursion-unsupported]`. A key that does not resolve on the state is warned about by the `diagnostics` add-on (`wcs/watch-path-missing`).
 - **Intermediate values are not observable** — a batch that goes `a → b → c` fires once with `cur = c`, `prev = a`, the same contract as binding updates.
-- **Rows follow the list as it stands at the drain** — a row written and then removed, replaced or cut off in the same job does not fire, a row that only moved into another position does not fire, and each position fires at most once. Assigning an array fires for the rows that entered the list; a row kept by identity did not change and does not fire.
-- **Row-level diffs want `$listKeys`** — data that arrives as fresh objects (a refetch) enters as all-new rows, so the row watch fires for *every* row with `prev === undefined`. With `$listKeys` declared, the key match decomposes the assignment into per-field writes, so only changed rows fire and `prev` is a real scalar.
+- **Rows follow the list as it stands at the drain** — a row written and then removed, replaced or cut off in the same job does not fire, a row that only moved into another position does not fire, and each position fires at most once. Assigning an array fires for the rows that entered the list and, since 5.0, for the rows kept by `id` (each takes a new object); a row kept by identity did not change and does not fire.
+- **Row-level diffs want `$listKeys`** — data that arrives as fresh objects (a refetch) fires the row watch for *every* row with `prev === undefined`: the rows that come in and, since 5.0, the rows kept by `id`. With `$listKeys` declared, the key match decomposes the assignment into per-field writes, so only changed rows fire and `prev` is a real scalar.
 - **A row watch is headless too** — it needs no `for:` and no `$listKeys`: the watch keeps the lists it ranges over in step itself. Reassigning the same array or a copy of it, and `$postUpdate("items")`, do not fire it — no row entered the list and no row path was written — but a getter over the rows (`$getAll("items.*.price", [])`) sees values changed in place.
 - **Shared arrays fire per position** — when several outer rows hold the same array, writing one of its elements fires `$watch("groups.*.items.*")` once for every outer row that holds it, each with its own indexes: the value changed at every one of those paths.
 - **Handler exceptions are isolated** — a throw is reported (`$watch "…" failed; the other watches still run.`) and the remaining watches (and stream restarts) still run.
@@ -2879,7 +2958,7 @@ Key rules:
 
 ## Inputs and the `attribute` Hint
 
-`wcBindable.inputs` declares the members state may set (state → element). Under directional initial sync (default on), it is what marks a member as **settable from state**: a member declared only in `properties` becomes output-only and state writes to it are suppressed — see [Binding Authority](#binding-authority-init--sync).
+`wcBindable.inputs` declares the members state may set (state → element). Under directional initial sync (default on), it is what marks a member as **settable from state**: a member declared only in `properties` becomes output-only and state writes to it are suppressed — see [Binding Authority](#binding-authority-init).
 
 State writes an input's **property**, and only the property. An entry's optional `attribute` names the HTML attribute that corresponds to the property in markup (`<my-chip label-text="…">`); it is a declaration for tooling, as the wc-bindable protocol defines it, and state does not write it (wc-bindable 0.10.0's applier profile, A1: an applier writes the property, never the hinted attribute, and does not fall back to it before the element is upgraded — state waits for the definition). Reflecting a property to its attribute — for `attributeChangedCallback`, CSS attribute selectors or DevTools — is the element's job, in its setter, with the encoding only the element knows (a boolean as a present / absent attribute, `"on"` / `"off"`, JSON …):
 
@@ -2910,10 +2989,12 @@ class MyChip extends HTMLElement {
 Notes:
 
 - 3.x also wrote the attribute after the property (`String(value)`, JSON for an object). An element that reflects in its setter is unaffected; one that has no setter and relied on the binder to write its attribute needs a setter now (Migration guide, §3.4).
+- **`initial: "target"`** on an input that is also in `properties` says that the element holds its value when a binding is made — what it loaded or restored, a `trigger`'s `false`: since 5.0 the state takes it at the first sync instead of writing its seed over it ([Binding Authority](#binding-authority-init)). Declare it on a member your element loads or restores itself. A binder that does not know the hint (it is proposed upstream as [wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)) skips it.
+- **A setter receives `undefined`** when the path goes from a value to `undefined` (since 5.0; [above](#spread-binding-)): take it as "no value" and go back to what the element started with — its markup's value, or its default (wc-bindable's producer guidance P1) — and do not put the string `"undefined"` on the attribute. The setters above do: their markup has neither attribute. One that throws on it (`v.trim()`) fails, as a binding. React 19, `@wcstack/signals` and a direct assignment deliver `undefined` too.
 - Native HTML elements ignore `inputs` entirely — the declaration only applies to custom elements that expose `static wcBindable`.
 - **Every binding on a custom element waits for its definition**, not only its wc-bindable members: a property binding of any name (`textContent:`, `text:`, `title:`, `value:` …), a spread, `command.` and `eventToken.`. None of them is applied before `customElements.whenDefined(tag)` resolves in the registry that defines the element: an undefined `<my-badge data-wcs="attr.cat: cat; textContent: label">` gets its `cat` attribute and stays empty. What is applied at once, defined or not: `attr.*`, `class.*`, `style.*`, `html:` / `innerHTML:`, `radio:` / `checkbox:`, and the `on*:` listeners. The wait has no limit, so a definition that never comes — a script the page did not load (`@wcstack/upload/auto` left out), an autoloader path that fails — leaves those bindings unapplied without an error. Since 4.11 the `diagnostics` add-on reports it: 5 s after the page was ready — its `load`, or the state's `$connectedCallback` when that is later — it looks once at the root the `<wcs-state>` binds, and warns once per tag about an element with such a binding that is still not defined (`[wcs/element-undefined]`). For a `wcs-*` tag it says to load the wcstack package that defines it (its `/auto`) without naming one — `wcs-<name>` is not always `@wcstack/<name>` (`<wcs-ws>` is `@wcstack/websocket`, `<wcs-link>` the router) — for another tag the script that defines it. It sees the page's elements and the `for:` / `if:` rows and branches rendered at that moment; an element added later, and the rows a component's own state renders, are not looked at.
 - **A failure nothing reads is reported.** An I/O node never throws: a command that fails — a fullscreen request with no user gesture, a share the browser has no sheet for, a `target` that resolves to nothing, a sensor the page may not use — ends in the element's `error` / `errorInfo`, and a page that binds neither stays as it was, without a word. Since 4.25, the `diagnostics` add-on says so: for an element state binds whose class declares `errorInfo` or `error` among its `wcBindable.properties`, and whose `data-wcs` reads none of `error`, `errorInfo`, `status`, `connected` and `readyState` (a connection's failure is read as "not connected") and has no `eventToken.` (a handler sees the event) and no spread, it warns when the element reports a failure, once per tag and code — `[wcs/io-error-unobserved] <wcs-fullscreen> reported a failure (not-allowed): "…" — and nothing reads it …`. Bind `errorInfo` (`errorInfo: path`) and show it; `errorInfo.code` tells a missing API (`capability-missing`) from a refusal (`not-allowed`). It looks at the page's elements that carry their `data-wcs` — when the root connects, 5 seconds after the page was ready (an element defined since) and a second after the root's content changes (a route's content) — and reports at once a failure an element already holds. Not reported: a failure while the page is going away (a request the navigation cut). Not seen: an element in a `for:` row or an `if:` branch (the plan holds its bindings), and a failure the page reads in another way — a listener of its own, `:state(error)` in CSS: bind `errorInfo:` to say so, or put the element under `data-wcs-ignore`.
-- A `for:` row or an `if:` branch is bound before it is inserted: a custom element in it receives its inputs (`element.value = …`) before its `connectedCallback` runs. At page level the element is connected first. A `connectedCallback` that renders from its defaults overwrites what the setters received — render from the current properties instead. (An outside evaluation's amount field lost an entry it had not accepted yet this way when its page moved from 3.x to 4.0.) The other early write, a property set before the element is defined, is the [I/O node guidelines](../../docs/async-io-node-guidelines.md)' `upgradeProperties` step.
+- Since 5.0 a custom element in a `for:` row or an `if:` branch receives its inputs (`element.value = …`) once the row or branch is in the page — after its `connectedCallback`, in the same update and before `$renderedCallback` — as one at page level does. Up to 4.x a row or a branch was bound before it was inserted, so the setters ran before `connectedCallback`, and a `connectedCallback` that renders from its defaults overwrote what they received. (An outside evaluation's amount field lost an entry it had not accepted yet this way when its page moved from 3.x to 4.0.) Render from the current properties, in the setters as well as in `connectedCallback`: an element of the page needs it on every version. The other early write, a property set before the element is defined, is the [I/O node guidelines](../../docs/async-io-node-guidelines.md)' `upgradeProperties` step.
 
 ## Choosing a Component Mechanism
 
@@ -2992,7 +3073,7 @@ export default {
 
 This generates:
 
-- `static wcBindable` on the class — protocol metadata for framework adapters. Each `$bindables` member is declared in both `properties` and `inputs` (two-way), so parent-state → DCC writes keep working under directional initial sync — see [Binding Authority](#binding-authority-init--sync). Each `$commands` member becomes a `commands` entry
+- `static wcBindable` on the class — protocol metadata for framework adapters. Each `$bindables` member is declared in both `properties` and `inputs` (two-way), so parent-state → DCC writes keep working under directional initial sync — see [Binding Authority](#binding-authority-init). Each `$commands` member becomes a `commands` entry
 - Getter/setter on the prototype for `$bindables`, a method for `$commands` — both go through the reactive proxy
 - `CustomEvent` dispatch — `my-counter:count-changed` fires on every mutation of a `$bindables` member (a write of the member, of a path under it, or its `$postUpdate`); `detail` carries the written value only for a write of the member itself, and the declared `getter` reads the member off the element
 
@@ -3066,6 +3147,7 @@ Since 4.28, [`@wcstack/autoloader`](../autoloader/README.md#declarative-custom-c
 - **Properties, not attributes.** `<my-counter count="3">` is not read: a DCC's inputs are the properties `$bindables` lists, written by a binding (`data-wcs="count: path"`) or by code (`element.count = 3`). Since 4.28 the `scopes` add-on says so once per tag and name — `[wcs/dcc-attribute] <my-counter count="…">: a DCC does not read attributes.` Up to 4.27 the attribute was ignored without a word.
 - **The first value.** What the page writes before the instance's state is there is in the state before its bindings are built and `$connectedCallback` runs — since 4.28. Up to 4.27 it landed after `$connectedCallback` and before the watches started, so neither that callback nor a `$watch` on the member saw it — only a getter did. A later write is an ordinary one: `$watch` hears it.
 - **Whole values.** A DCC and the page each run a state of their own, and an object or an array handed over is the same object on both sides. A write of a field inside it (`this["tabs.0.label"] = …` in the DCC) changes the shared object and fires the member's change event, and the page's bindings on that exact path and its getters follow — a row of the page's `for: tabs` does not, and a write of the page's inside the object does not reach the DCC's rows. Write the member itself: `this.tabs = this.tabs.map(…)` in the DCC, a new array or object from the page.
+- **No value.** A bindable given `undefined` — by a binding whose path goes from a value to `undefined`, or by code — goes back to what the instance's own state declares, and the page's path stays `undefined`: since 5.0. An object or an array comes back as it was declared: what the instance changed inside its own is not kept. Given before the instance's state is there, `undefined` takes back what was given before it. An accessor has nothing to go back to, and its setter gets `undefined`. Up to 4.x a binding did not write it, and an assignment by code set the member to `undefined` — as an assignment in the component's own state still does.
 
 **The lint and a DCC.** Since 4.29 `@wcstack/lint` reads a definition: its markup is checked against its own state, `$bindables` / `$commands` the runtime would refuse are errors (`wcs/dcc-declaration`), what a page binds on an instance is checked against them (`wcs/tag-member-unknown`), and an input written as an attribute is a warning (`wcs/dcc-attribute`). A definition in a file of its own is read through the page's import map.
 
@@ -3147,7 +3229,24 @@ All hooks except `$disconnectedCallback` support `async` — you can use `async/
 - `$connectedCallback` is called **every time** the element is connected (including re-insertion after removal), making it suitable for setup that should be re-established. It is the element's connection, not the page's: it does not run when the page wakes from sleep, resumes from a freeze, comes back from the back/forward cache or becomes visible — see [Pages that stay open](../../docs/long-lived-pages.md)
 - `$disconnectedCallback` is called synchronously — use it for cleanup such as clearing timers, removing event listeners, or releasing resources
 - `$renderedCallback(paths, indexesListByPath)` receives the paths whose live bindings were applied in that drain. Unbound state writes do not invoke it or appear in `paths`. For wildcard updates, `indexesListByPath` contains the updated index sets. A mounted component's bindings, and so its private keys, never appear in the host's `paths`. Can be `async`, but the return value is not awaited; one that throws or rejects is reported with `console.error`
-- `$errorCallback(error, info)` is the in-page **error boundary** for bindings. When applying a binding throws — a path getter or filter threw, a structural directive failed — the failure is isolated (the rest of the batch still applies, and neither the value nor the DOM is rolled back) and, without this hook, reported with `console.error`. Declare the hook and the report comes to you instead: `error` is what was thrown, `info` is `{ path, bindingType, node }` identifying the binding (`path` as written in `data-wcs`, wildcards intact; `node` is `null` for a list that no `for:` renders — one only `$getAll` or `$watch` keeps). A binding refused as it is attached inside a `for:` / `if:` row (an undeclared token, a member the element does not declare) is reported here too, as that binding's failure, and the row is still built. `this` is the writable state proxy, so the usual shape is to write the message into state and render it like anything else:
+
+  An update that applies no binding does not call it, and writing the primitive a path already holds applies none (the same-value guard drops it). An action kept for "the next render" is then left behind, and runs at a later, unrelated update. Keep it only when the value changes:
+
+  ```js
+  let after = null;
+  export default {
+    zoom: "week",
+    changeZoom(event) {
+      const zoom = event.target.dataset.zoom;
+      if (zoom === this.zoom) return;      // nothing will be drawn, so nothing to run after it
+      this.zoom = zoom;
+      after = () => { /* put the scroll position back */ };
+    },
+    $renderedCallback() { const run = after; after = null; run?.(); },
+  };
+  ```
+
+- `$errorCallback(error, info)` is the in-page **error boundary** for bindings. When applying a binding throws — a path getter or filter threw, a structural directive failed — the failure is isolated (the rest of the batch still applies, and neither the value nor the DOM is rolled back) and reported ([Reporting errors in production](#reporting-errors-in-production)). Declare the hook and the failure comes to you as well — up to 4.x instead of the report: `error` is what was thrown, `info` is `{ path, bindingType, node }` identifying the binding (`path` as written in `data-wcs`, wildcards intact; `node` is `null` for a list that no `for:` renders — one only `$getAll` or `$watch` keeps). A binding refused as it is attached inside a `for:` / `if:` row (an undeclared token, a member the element does not declare) is reported here too, as that binding's failure, and the row is still built. `this` is the writable state proxy, so the usual shape is to write the message into state and render it like anything else:
 
   ```js
   export default {
@@ -3161,7 +3260,7 @@ All hooks except `$disconnectedCallback` support `async` — you can use `async/
 
   The hook runs after the batch (after `$renderedCallback`), is not awaited, and an exception thrown inside it is reported to the console without breaking the drain. DevTools still receives every failure as `state:binding-apply-error` whether or not the hook exists. A volume (`<wcs-state mount>`) does not run it (`console.warn`); a mounted component's receives the failures of the component's own bindings. It does not cover `$watch` handlers (isolated and reported separately), a `$renderedCallback` that throws (reported with `console.error`), or a `$connectedCallback` that fails ([Initialization failures](#initialization-failures)).
 
-  Since 4.7 the errors the engine reports reach the page's error handlers (`window.onerror`, an `error` listener) through `reportError()` ([Reporting errors in production](#reporting-errors-in-production)) — except a binding failure of a state that declares `$errorCallback`: it goes to the hook only, and the page's error handlers never see it. A page whose error reporter must see binding failures too hands them on from the hook: `$errorCallback(error, { path }) { this.loadError = …; reportError(error); }`. (A state written for 4.2 that rendered its binding failures this way, as above, kept every one of them from the error reporter its page relied on after the upgrade — the `homeroom` seam app.)
+  Since 4.7 the errors the engine reports reach the page's error handlers (`window.onerror`, an `error` listener) through `reportError()` ([Reporting errors in production](#reporting-errors-in-production)), and since 5.0 so does a binding failure of a state that declares `$errorCallback`: the hook and the page's error handlers both hear it. Up to 4.x it went to the hook only, and a page whose error reporter had to see binding failures handed them on from the hook — `$errorCallback(error, { path }) { this.loadError = …; reportError(error); }`; take that `reportError` out on 5.0, or each failure is reported twice. (A state written for 4.2 that rendered its binding failures this way, as above, kept every one of them from the error reporter its page relied on after the upgrade — the `homeroom` seam app.)
 - In Web Components, define `async $stateReadyCallback(stateProp)` to receive a hook when the bound state becomes available via `bind-component`
 
 ## Transition animations
@@ -3239,7 +3338,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 28 | | `filter <name> requires a number value, not <what it was>` (a string adds: `— put |number before |<name>, or convert it where it is read`) |
 | 29 | | `filter <name> requires a date value (a Date), not <what it was>` (a string or a number adds: `— make the Date where it is read: a getter returning new Date(…)`; since 4.9, a date-only string such as `"2026-10-01"` also says that `new Date("2026-10-01")` is midnight UTC — the day before west of Greenwich — and `new Date(y, m - 1, d)` is that day where the page is) |
 | 30 | | `filter <name> requires an array value` |
-| 31 | | `init=/sync= modifiers require enableDirectionalInitialSync.` |
+| 31 | | Retired in 5.0 with `$behavior.enableDirectionalInitialSync` (up to 4.x: `init=/sync= modifiers require enableDirectionalInitialSync.`) |
 | 32 | | `"<text>": the "@name" selector was removed in v2 — there is a single state tree. …` |
 | 33 | | `Unknown binding modifier "<key>" in "<modifier>".` |
 | 34 | | `Binding modifier "<key>" may only be specified once.` |
@@ -3248,7 +3347,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 37 | | `Binding type "<type>" does not support init=<init>.` |
 | 38 | `tag-member-unknown` (4.17) | `"<name>" is not a wcBindable member of <<tag>>.` (up to 4.16: `Property "<name>" is not declared by wcBindable.`) |
 | 39 | | `init=<init> is incompatible with wcBindable member "<name>".` |
-| 40 | | `sync=connect requires observable property "<name>".` |
+| 40 | | Retired in 5.0 with `#sync=` (up to 4.x: `sync=connect requires observable property "<name>".`) |
 | 41 | | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` |
 | 42 | | `The inline <script> of <wcs-state> was blocked by Content-Security-Policy. …` |
 | 43 | | `Failed to evaluate the inline <script> of <wcs-state>: <detail>. …` |
@@ -3263,6 +3362,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 52 | | `filter <name> takes a style of full, long, medium or short, not "<style>"` (since 4.10, a time zone in the style's place (one with a `/`, or `UTC`) adds: `— a time zone is the third argument, after the locale and the style, and an empty argument keeps its default: <name>(,,<zone>), <name>(en-US,long,<zone>)`) |
 | 53 | | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` |
 | 54 | | `filter <name> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` (since 4.10) |
+| 55 | `handle-bound-as-value` | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` (since 5.0) |
 | 101 | `binding-syntax` | `Invalid bindText: "<text>". Missing ':' separator between propPart and statePart.` |
 | 102 | `binding-syntax` | `"<text>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` |
 | 103 | `binding-syntax` | `"<text>": "else" takes no value — write "else:".` |
@@ -3367,7 +3467,7 @@ Anything that follows mechanically from the path string is reported at runtime a
 | `wcs/accessor-list-path` | Since 4.22: the body of an accessor declared for several lists reads or writes the rows of one of them by a full path (`this["users.*.first"]`). At the rows of the other lists that path has no row: a read gives `undefined`, a write throws `#3`. The `diagnostics` add-on warns once per accessor when the state is declared (it reads `this[...]` with a literal path only) | Write the path relative to the row (`this[".first"]`) |
 | `wcs/getter-depth-exceeded` | Getter evaluation nests deeper than the engine evaluates in one pass (128 frames), with no occurrence visited twice — the data is simply that deep | Aggregate in fewer levels, or flatten the tree |
 | `wcs/index-param-range` | `$N` must name an existing wildcard level: `$1` through `$128`, no leading zeros | Use a level that exists |
-| `wcs/recursion-unsupported` | `**` reached something that does not interpret it — markup, a `$watch` or `$listKeys` key, `$resolve` / `$update` / `$postUpdate` / `$dependOn`, an assignment — or the state declares no `$recursion` at all | Use a concrete path, or declare the anchor |
+| `wcs/recursion-unsupported` | `**` reached something that does not interpret it — markup, a `$watch` or `$listKeys` key, `$resolve` / `$update` / `$postUpdate` / `$dependOn` / `$eqIndex`, the key path of `$eqPath`, an assignment — or the state declares no `$recursion` at all | Use a concrete path, or declare the anchor |
 | `wcs/recursion-declaration-invalid` | The `$recursion` declaration or a `**` getter key has a shape this version refuses: an anchor or repeat that is not a list element or carries an index segment (`"nodes.0.items.*"`), more than one anchor, a `**` key that is not a getter or has a setter — and, with the `diagnostics` add-on, a getter that names the structure, two getters expanding to one concrete path, a concrete getter with the same name as an expansion. The linter reports it first; at runtime it throws when the declaration is read | Fix the declaration as the message says |
 | `wcs/recursion-anchor` | A `**` path that does not match the one declared anchor (this version takes exactly one self-recursive anchor per state), or whose suffix after `**` is not well-formed — none at all (`get "nodes.**"`), an empty segment (`nodes.**.`, `nodes.**..x`) or a bare `*` right after `**` (`nodes.**.*`) | Spell the anchor as declared, and a real path after it |
 | `wcs/recursion-context` | A **bound** `**` was read where there is no depth to bind to — the top level, or a getter outside the anchor | Read it from a recursive or row getter, or pass `[]` to union every depth |
@@ -3405,10 +3505,12 @@ What fails initialization:
 
 - A source that cannot be read ([State Initialization](#state-initialization)).
 - An invalid declaration: a removed name (`$scan`, `$streams`, `$updatedCallback`; with the `diagnostics` add-on), a `$behavior` / `$features` / `$commandTokens` / `$eventTokens` / `$on` of the wrong shape, a declaration whose add-on is not installed (`[wcs/feature-not-installed]`).
-- A markup error found while the page is bound: a syntax error, an unknown filter or a wrong argument count, a wildcard-rank error, `for:` with filters, `outerHTML:` in a template, a wc-bindable misconfiguration on an element whose class is already defined. The walk stops at the error: what comes before it in document order is bound, what comes after it is not. Run `npx @wcstack/lint` before you deploy.
+- A markup error found while the page is bound: a syntax error, an unknown filter or a wrong argument count, a wildcard-rank error, `for:` with filters, `outerHTML:` in a template, `attr.on*:` (since 5.0, with the `script-guard` add-on — [Security](#security)), a `command.`, an `eventToken.` or a spread a native element refuses. The walk stops at the error: what comes before it in document order is bound, what comes after it is not. Run `npx @wcstack/lint` before you deploy.
 - A second root `<wcs-state>` on a root that another one already binds (`#47`). There is one state tree per root; graft a subtree with `mount=`. The one that binds is the one whose state is ready first, not the first in the document: a `json=` state is ready at once, so it takes the root before an earlier `src=` or inline state, which is then the one refused, and the page binds against the wrong state. Since 4.9 the `diagnostics` add-on names both when the first binds (`[wcs/second-root]`).
 
-Inside a `for:` / `if:` row, an error found while a binding is attached (an undeclared token, a member the element does not declare) is that binding's failure instead: it goes to `$errorCallback`, and the row is still built. A binding to a top-level key the state does not have is a failed apply, not an initialization failure. An element that failed to initialize cannot be re-armed — `setInitialState()` throws (`#14`); remove it and create a new one.
+**A binding a custom element refuses fails alone** — since 5.0. What is found once the element's class is there is that binding's failure, not the page's: a member its `wcBindable` does not declare (`#38`), an `#init=` the member's shape does not allow (`#39`), a handle bound to a path (`#55`), a `command.`, an `eventToken.` or a spread on an element with no declaration, or without that command or property (`#1202` – `#1204`, `#1501`), a `command.` whose token the state does not declare (`#1302`). The failure is reported and goes to `$errorCallback`; the element's other bindings and the rest of the page are bound. It is the same at page level, in a `for:` / `if:` row and in content handed over later (a route), and the same whether the element's class is defined before the page is bound or after. Up to 4.x a class defined before the page was bound failed the whole initialization — nothing after the element was bound, the unrelated elements included — and one defined after failed the one binding: the order two scripts arrived in decided whether the page was drawn. An element someone else wrote, whose declaration lacks a member, is the usual case; the lint reads only the declarations it can reach.
+
+Inside a `for:` / `if:` row, a native element's binding refused as it is attached is that binding's failure too: it goes to `$errorCallback`, and the row is still built. A binding to a top-level key the state does not have is a failed apply, not an initialization failure. An element that failed to initialize cannot be re-armed — `setInitialState()` throws (`#14`); remove it and create a new one.
 
 **A failing `$connectedCallback` is not an initialization failure.** `$connectedCallback` runs once the bindings are built; one that throws or rejects is reported as `<wcs-state …> $connectedCallback failed.` (`#50`) followed by the error, and `connectedCallbackPromise` rejects with it — but the page is bound: `getBindingsReady()` resolves, and the element can still be re-set. On a reconnect, a root's `$connectedCallback` that throws or rejects is reported the same way, and a root's `$disconnectedCallback` that throws or rejects as `<wcs-state …> $disconnectedCallback failed.` (`#51`) followed by the error — neither escapes the element's callback. A mounted component's failing `$connectedCallback` on a reconnect is reported with `console.error`.
 
@@ -3427,7 +3529,7 @@ Inside a `for:` / `if:` row, an error found while a binding is attached (an unde
 
 ### One failing binding is confined to that binding
 
-If applying a binding throws, the rest of that batch, `$renderedCallback`, `$watch`, and `$stream` restarts all still run. The failure is not swallowed — it goes to `$errorCallback`, or else it is reported ([Reporting errors in production](#reporting-errors-in-production)), followed by the error, and to DevTools (`state:binding-apply-error`):
+If applying a binding throws, the rest of that batch, `$renderedCallback`, `$watch`, and `$stream` restarts all still run. The failure is not swallowed — it is reported ([Reporting errors in production](#reporting-errors-in-production)), followed by the error, goes to `$errorCallback` when the state declares one (since 5.0 as well as the report; up to 4.x instead of it), and to DevTools (`state:binding-apply-error`):
 
 ```
 [@wcstack/state] binding "text: items.*.label" failed to apply.
@@ -3437,7 +3539,7 @@ A list that fails to sync or render (a missing key, a getter that throws) is rep
 
 ### Reporting errors in production
 
-Since 4.7, every error the engine reports goes through the platform's `reportError()`: a `<wcs-state>` that fails to initialize, a binding that fails to apply (when no `$errorCallback` takes it), and a getter, filter, event handler, lifecycle callback, `$watch` handler or token subscriber of the page that throws — and an update loop it cuts. The page's error handlers see each one as an uncaught error, and the console shows it once. Up to 4.6 they went to `console.error` only, so an error reporter built on `window.onerror` heard nothing — not even when the whole page failed to initialize.
+Since 4.7, every error the engine reports goes through the platform's `reportError()`: a `<wcs-state>` that fails to initialize, a binding that fails to apply (since 5.0 also when `$errorCallback` hears it), and a getter, filter, event handler, lifecycle callback, `$watch` handler or token subscriber of the page that throws — and an update loop it cuts. The page's error handlers see each one as an uncaught error, and the console shows it once. Up to 4.6 they went to `console.error` only, so an error reporter built on `window.onerror` heard nothing — not even when the whole page failed to initialize.
 
 The reported `Error` says where and what: its message is the engine's (the element, the binding) followed by the original error, which is its `cause`. Without the `diagnostics` add-on the engine's part is the message number and its values (`#12 "prop" "count" "textContent" 1 TypeError: …`, `#49 "wcs-state" Error: … #501 "uc"`) — look them up in [Error messages and numbers](#error-messages-and-numbers).
 
@@ -3447,7 +3549,7 @@ window.addEventListener("error", (e) => {
 });
 ```
 
-`$errorCallback` still takes a state's binding failures instead (render them, report them yourself — `reportError(error)` in the hook hands them to the page's error handlers too). Where there is no `reportError()` — happy-dom, Node, `@wcstack/server` — the report is `console.error`, as before. Warnings stay `console.warn`.
+`$errorCallback` hears a state's binding failures as well — render them; since 5.0 the report is made either way. Up to 4.x the hook took them instead, and `reportError(error)` in the hook handed them on. Where there is no `reportError()` — happy-dom, Node, `@wcstack/server` — the report is `console.error`, as before. Warnings stay `console.warn`.
 
 ### A write made while rendering cannot loop forever
 
@@ -3482,12 +3584,12 @@ Every failure mode reports and continues; nothing already applied is reverted:
 In short:
 
 - **Removed:** `$scan` (fold in a `$watch` or an `$on` handler); the 3.2 old names — the filters `inc` `dec` `fix` `uc` `lc` `cap` `rep` `rev` `pad` `null`, `$trackDependency` / `$untrackDependency`, `$updatedCallback` / `$streams`; the `substr` filter (`slice(start, start + length)`); the `bootstrapState()` options `debug`, `commentTextPrefix` and `enablePropagationContext`; `IStateElement.listPaths` / `getterPaths` / `setterPaths` / `nextVersion()`.
-- **Configuration:** `enableMustache`, `sameValueGuard` and `enableDirectionalInitialSync` move from `bootstrapState()` to the `$behavior` of each root state, and every package's `bootstrapXxx()` throws on an option it does not have ([Configuration](#configuration)).
-- **Events:** `on*:` handlers of the common bubbling events are delegated to the root, so `event.currentTarget` is the root; `#direct` opts a binding out ([Event Handling](#event-handling)).
+- **Configuration:** `enableMustache`, `sameValueGuard` and `enableDirectionalInitialSync` move from `bootstrapState()` to the `$behavior` of each root state (in 5.0 the last two are gone: always on), and every package's `bootstrapXxx()` throws on an option it does not have ([Configuration](#configuration)).
+- **Events:** `on*:` handlers of the common bubbling events are delegated to the root, so `event.currentTarget` is the root; `#direct` opts a binding out ([Event Handling](#event-handling)). (5.0 listens on the element again; `#delegate` delegates.)
 - **Lists:** writing a list element replaces the value at that position — to move rows, assign a new array ([`$resolve`](#resolve--access-by-explicit-index)); `for:` takes no filters ([Loop](#loop-for)); `data-wcs` is removed from row and branch elements, and `outerHTML:` / `outerText:` cannot be used inside templates ([What the page walk binds](#what-the-page-walk-binds)).
 - **Volumes:** a volume no longer runs `$watch`, `$listKeys` or `$renderedCallback`, and takes no injections ([`mount=`](#mounting-additional-state-mount)).
 - **SSR:** the output of a 3.x server is rendered again on the client ([Server-Side Rendering](#server-side-rendering)).
-- **`$watch`:** a row watch fires without a `for:` or `$listKeys`, a watch on a row getter is evaluated for every row, and assigning a whole array fires only the rows that came in ([Watch](#watch-watch)).
+- **`$watch`:** a row watch fires without a `for:` or `$listKeys`, a watch on a row getter is evaluated for every row, and assigning a whole array fires only the rows that came in — and, since 5.0, the rows kept by `id` ([Watch](#watch-watch)).
 - **TypeScript:** import `defineState` from `@wcstack/state/define` — imported from `@wcstack/state`, it keeps the engine in a bundle ([TypeScript Support](#typescript-support)).
 
 `@wcstack/lint`, `@wcstack/typescript` and the VS Code extension (from 2.0.0) carry the 4.0 rules in the releases published with 4.0. Keep the 3.5-era versions for 3.x projects: the 4.0 rules report forms 3.x still accepts.
@@ -3502,7 +3604,12 @@ In short:
 - Bind user HTML with `innerHTML:` / `html:` only after sanitizing it. The HTML sinks (`innerHTML:`, `outerHTML:`, `srcdoc:`, `html:`) pass every value that is not already a `TrustedHTML` through the policy you install (`setTrustedTypesPolicy()`, or `globalThis[Symbol.for("wcstack.trustedTypes.policy")]`), with or without Trusted Types in the browser — so an installed sanitizer always runs. This package never signs a value with an identity policy ([docs/csp.md §7](../../docs/csp.md)).
 - Do not let a server template or your own code write user content into the page's markup: deliver it as data (in the state, or fetched into it). HTML escaping is not enough — it leaves `{{ }}` as it is.
 
-**Values are not checked.** A `javascript:` URL bound to `href:`, `src:` or `attr.href:`, and a handler string bound to `attr.onclick:` (any `attr.on*:`), are written as they are. Validate URLs yourself, and run the page under a Content-Security-Policy without `unsafe-inline` in `script-src`, which keeps both from running ([docs/csp.md](../../docs/csp.md)).
+**What would run as script is refused** — since 5.0, by the `script-guard` add-on, which `@wcstack/state`, `/auto` and the `wcstack/auto` bundle install (a `/core` page installs `@wcstack/state/features/script-guard`; the split auto entry loads it when the page names it):
+
+- **A `javascript:` URL is not written to `href` or `src`** — the property, `attr.href:` / `attr.src:`, or a custom element's input of that name. It is read as the browser's URL parser reads it (any case, leading spaces and control characters, a tab or a newline inside), after the binding's own filters. The refused value counts as `undefined`: a native element's property keeps what it has, an input a custom element declares goes back to what the element started with, `attr.` removes the attribute. It is reported through `reportError()`, once per binding as written: `[wcs/javascript-url] "href: link" was given a javascript: URL ("javascript:alert(1)"), which the browser runs as script: not written (5.0). …`. A link that should run code binds the event: `onclick:` with a method of the state.
+- **`attr.on*:` is refused when the bindings are planned** — `attr.onclick: code` writes a handler as a string, which the browser runs as code. The page's initialization fails, as for a binding written wrong (`[wcs/template-syntax]`; inside a `for:` / `if:` too, and in content a router hands over, which is reported). Bind the event: `onclick:` with a method of the state. The lint reports it as an error.
+
+Up to 4.x both were written as they were, and so they are on a `/core` page without the add-on. Other values are not checked: a URL in `action`, `formaction` or an `<object>`'s `data`, a member a spread (`...:`) writes, a URL your own code writes, and the other schemes. Validate URLs yourself, and run the page under a Content-Security-Policy without `unsafe-inline` in `script-src`, which keeps a `javascript:` URL and an inline handler from running whatever wrote them ([docs/csp.md](../../docs/csp.md)).
 
 **Keep the comments in SSR output.** Text bindings and the row and branch markers of `@wcstack/server`'s output are comments. Removing them in a later step (html-minifier's `removeComments` and the like) breaks hydration, and a `{{ }}` inside a server-rendered value may then be read as a binding on the client.
 
@@ -3558,7 +3665,7 @@ How a state tree behaves is declared by its state, not by the page:
 
 ```javascript
 export default {
-  $behavior: { enableMustache: false, sameValueGuard: false },
+  $behavior: { enableMustache: false },
   count: 0,
 };
 ```
@@ -3566,9 +3673,8 @@ export default {
 | Key | Default | Description |
 |---|---|---|
 | `enableMustache` | `true` | `{{ }}` in text is a binding ([Mustache Syntax](#mustache-syntax)). `false` leaves the braces as text; comment bindings are bound either way |
-| `sameValueGuard` | `true` | Drop a primitive write whose value is `Object.is`-equal to the current one before anything is enqueued — bindings and `$watch` effectively fire on change only; reference types always pass. `false` lets equal writes through and makes `$watch`'s `prev` `undefined` |
-| `enableDirectionalInitialSync` | `true` | Direction-aware binding authority (`#init=` / `#sync=` binding modifiers) — see [Binding Authority](#binding-authority-init--sync). `false` opts out: `#init=` / `#sync=` throw, and state wins every initial sync |
 
+- Since 5.0 `enableMustache` is the only key. The same-value guard (a primitive write `Object.is`-equal to the current value is dropped before anything is enqueued) and direction-aware initial sync ([Binding Authority](#binding-authority-init)) are always on: a state that names `sameValueGuard` or `enableDirectionalInitialSync` is refused (`#44`; with the diagnostics add-on the message says what is always on). Up to 4.x both were keys here, `true` by default.
 - Each key is a boolean. An unknown key, a value that is not a boolean, or a `$behavior` that is not an object — `null` and an array included — throws (`#44`).
 - It applies to the tree of the `<wcs-state>` that declares it, its volumes included. **Each root state declares its own** — the page's root, a root `<wcs-state>` in a shadow root, a mounted component, a DCC: nothing is inherited from a host. A volume may not declare one ([`mount=`](#mounting-additional-state-mount)).
 - A re-set (`setInitialState()` on an initialized element) may not change it: that throws `#45` — create the element again. A re-set state without `$behavior` is compared with the defaults, so repeat the declaration in it.
@@ -3629,12 +3735,12 @@ CSP all resolve against it), and two alternatives were weighed — the router re
 Read [docs/i18n-design.md](../../docs/i18n-design.md) §9-1 before choosing a
 different shape; `examples/router-i18n` is the reference layout.
 
-> `$behavior.enableDirectionalInitialSync` and `enableContractAnalyzer` are **architecture-hardening**
+> Direction-aware initial sync and `enableContractAnalyzer` are **architecture-hardening**
 > features; their normative reference is `docs/architecture-hardening/`.
-> `enableDirectionalInitialSync` defaults **on**: it assigns per-property
+> Direction-aware initial sync is always **on** since 5.0, which removed its
+> opt-out (`$behavior.enableDirectionalInitialSync`): it assigns per-property
 > initial-sync authority (an output-only `wcBindable` member reads its initial value
-> element→state; two-way / input members keep state→element), and the key is a permanent
-> opt-out. `enableContractAnalyzer`
+> element→state; two-way / input members keep state→element). `enableContractAnalyzer`
 > is opt-in (default `false`, zero runtime cost when off); when on, the exported
 > `analyzeContract()` API reports drift between a live `static wcBindable` surface and
 > a sidecar manifest for dev-time diagnostics.
@@ -3718,7 +3824,7 @@ To drive the page the way a user does, keep the state inline (methods included) 
 
 ### 2. Bare Node (no vitest)
 
-`@wcstack/server` already exports the globals swap it uses for SSR; reuse it, with `happy-dom` in your own `devDependencies` (since 4.38 (not released yet) the server no longer brings it). **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
+`@wcstack/server` already exports the globals swap it uses for SSR; reuse it, with `happy-dom` in your own `devDependencies` (since 5.1 (not released yet) the server no longer brings it). **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
 
 ```js
 import { Window } from "happy-dom";
@@ -3839,7 +3945,7 @@ Installs every add-on (from `@wcstack/state`; the `/core` entry's `bootstrapStat
 | `createStateAsync(mutability, callback)` | Async version of `createState`. A readonly proxy stays readonly across the callback's `await`s, and refuses the writes of `$setAll` and `$resolve(path, indexes, value)` too |
 | `setInitialState(state)` | Set state programmatically — see below |
 
-`setInitialState(state)` before initialization supplies the initial state. On an initialized element it replaces the whole state and re-applies every binding to the new state before it returns. A re-set is not a write: it fires no `$watch` handler and no `$renderedCallback`. A path the new state lacks reads `undefined`, at any depth: a binding to it is emptied (an element input keeps its own value, as for any `undefined` value — since 4.17 the `diagnostics` add-on warns about one that had a value, `[wcs/input-undefined]`), a list whose key the new state lacks renders no rows, and a getter that reads it gets `undefined`. A top-level key the old state had — a getter on a class state's prototype included — stays that way until it is written; a key no state had fails to read, as anywhere (`#301`). This is kept on the element: the new state object is not written to, so a frozen state (Immer, Redux Toolkit) can be re-set too. A list that cannot be read (its getter throws) is reported as its `for` failure, and the re-set goes on. Lists are matched by array identity, so pass a new array when a list's length changed — re-setting with the same array instance after pushing to or splicing it in place is not supported. It throws, and leaves the old state in place, when the new state's `$behavior` differs (`#45`) or a declaration has the wrong shape. It throws on a loaded volume (`<wcs-state mount="…">` — its data was copied into the root tree, so write the paths under the mount path on the root instead), on a component (`bind-component`) or DCC definition, on a tree with grafted volumes or mounted components, and on an element that failed to initialize (`#14`) — such an element cannot be re-armed; remove it and create a new one. A root whose `$connectedCallback` failed after its bindings were built can be re-set. After a re-set, `Object.keys(this)`, `in`, `delete`, `for…in`, spreading (`{ ...this }`) and `JSON.stringify(this)` work on the new state.
+`setInitialState(state)` before initialization supplies the initial state. On an initialized element it replaces the whole state and re-applies every binding to the new state before it returns. A re-set is not a write: it fires no `$watch` handler and no `$renderedCallback`. A path the new state lacks reads `undefined`, at any depth: a binding to it is emptied (an input that had a value is written `undefined` and the element goes back to what it started with, as [after any value](#spread-binding-) — since 5.0; up to 4.x it kept its value, as a native element's property does), a list whose key the new state lacks renders no rows, and a getter that reads it gets `undefined`. A top-level key the old state had — a getter on a class state's prototype included — stays that way until it is written; a key no state had fails to read, as anywhere (`#301`). This is kept on the element: the new state object is not written to, so a frozen state (Immer, Redux Toolkit) can be re-set too. A list that cannot be read (its getter throws) is reported as its `for` failure, and the re-set goes on. Lists are matched by array identity, so pass a new array when a list's length changed — re-setting with the same array instance after pushing to or splicing it in place is not supported. It throws, and leaves the old state in place, when the new state's `$behavior` differs (`#45`) or a declaration has the wrong shape. It throws on a loaded volume (`<wcs-state mount="…">` — its data was copied into the root tree, so write the paths under the mount path on the root instead), on a component (`bind-component`) or DCC definition, on a tree with grafted volumes or mounted components, and on an element that failed to initialize (`#14`) — such an element cannot be re-armed; remove it and create a new one. A root whose `$connectedCallback` failed after its bindings were built can be re-set. After a re-set, `Object.keys(this)`, `in`, `delete`, `for…in`, spreading (`{ ...this }`) and `JSON.stringify(this)` work on the new state.
 
 ## Architecture
 

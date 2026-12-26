@@ -14,7 +14,9 @@ import { WebSocketCore } from "../src/core/WebSocketCore";
  */
 
 const SOCKETS = Number(process.env.CORE_SOCKETS ?? 3);
+// 待ち時間を ±50% ばらつかせない（5.0 の既定、#856）。乱数が入ると、再接続の一手が見つからず、状態も尽きない
 const RECONNECT = 10;
+const STEADY = { reconnectInterval: RECONNECT, reconnectJitter: 0 };
 const STALE = 1000;
 
 // --- 偽のプラットフォーム ---
@@ -48,7 +50,7 @@ function command(e: Env, name: string): boolean {
   if (name === "connect" && rest(e).length >= SOCKETS) return false;
   if (name !== "send") e.last = name === "connect" ? "connect" : "stop";
   try {
-    if (name === "connect") e.core.connect("ws://x", { autoReconnect: true, reconnectInterval: RECONNECT, maxReconnects: 1, staleAfter: STALE });
+    if (name === "connect") e.core.connect("ws://x", { autoReconnect: true, ...STEADY, maxReconnects: 1, staleAfter: STALE });
     else if (name === "send") e.core.send("x");
     else if (name === "close") e.core.close();
     else e.core.dispose();
@@ -142,7 +144,7 @@ const harness = (Core: typeof WebSocketCore, reentrant: boolean): Harness<Env> =
 
 beforeEach(() => {
   vi.stubGlobal("WebSocket", Socket);
-  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => { const timer = { run, ms }; env.timers.push(timer); return timer; });
+  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => { expect([RECONNECT, STALE]).toContain(ms); const timer = { run, ms }; env.timers.push(timer); return timer; });
   vi.stubGlobal("clearTimeout", (timer: Env["timers"][number]) => { env.timers = env.timers.filter((each) => each !== timer); });
   vi.spyOn(Date, "now").mockImplementation(() => env.now);
   vi.spyOn(console, "warn").mockImplementation(() => {}); // つながっていない間の send() が言う

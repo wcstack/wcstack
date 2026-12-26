@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/lint",
-  "version": "4.37.1",
+  "version": "5.0.0",
   "description": "Static-contract validator CLI (wcs-validate) for wcstack data-wcs bindings and wcstack.manifest.json sidecars. Thin npm wrapper around the wcstack-intellisense validator core.",
   "type": "module",
   "bin": {
@@ -37,5 +37,8 @@
   "bugs": {
     "url": "https://github.com/wcstack/wcstack/issues"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
 }

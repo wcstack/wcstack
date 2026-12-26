@@ -45,12 +45,12 @@ export default {
   cancelId: null,
   cancelTrigger: false,
 
-  // preferences, kept by <wcs-storage key="booking.prefs">: { dayView, currency }. The setters keep the keys
+  // preferences, kept by <wcs-storage storage-key="booking.prefs">: { dayView, currency }. The setters keep the keys
   // they do not know, so what a later version adds survives a write from this one.
   /** @type {{ dayView?: string, currency?: string } | null} */
   prefsStored: null,
 
-  // admin session, kept by <wcs-storage key="booking.admin"> (the guard reads localStorage directly)
+  // admin session, kept by <wcs-storage storage-key="booking.admin"> (the guard reads localStorage directly)
   /** @type {{ token: string } | null} */
   adminSession: null,
   /** @type {{ bookings: number, rooms: number } | null} */

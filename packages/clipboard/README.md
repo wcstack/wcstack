@@ -87,21 +87,23 @@ path for reads. Drive a read from a command-token, or call `readText()` /
 <wcs-state>
   <script type="module">
     export default {
-      clip: { text: "", loading: false },
+      pasted: "",
+      busy: false,
       $commandTokens: ["paste"],
       onPaste() { this.$command.paste.emit(); }
     };
   </script>
 </wcs-state>
 
-<wcs-clipboard data-wcs="command.readText: $command.paste; ...: clip"></wcs-clipboard>
-<button data-wcs="onclick: onPaste; disabled: clip.loading">Paste</button>
-<p data-wcs="textContent: clip.text"></p>
+<wcs-clipboard
+  data-wcs="command.readText: $command.paste; text: pasted; loading: busy"></wcs-clipboard>
+<button data-wcs="onclick: onPaste">Paste</button>
+<p data-wcs="textContent: pasted"></p>
 ```
 
 > Reading requires focus + read permission; the browser may prompt. Bind `error` to handle a denied read.
 >
-> The outputs are bound through a spread (`...: clip`): `clip.text` is the text read, `clip.loading` is true while a read runs. Up to 4.34 this example wrote `text: pasted`, which does not work: `@wcstack/state` 4.x reads `text:` as `textContent:` on every element and refuses it on this one (`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`), so the page failed to initialize.
+> `text: pasted` binds the element's `text` output since `@wcstack/state` 5.0. Up to 4.x the state read `text:` as `textContent:` on every element and refused it on this one (`[wcs/tag-member-unknown] "textContent" is not a wcBindable member of <wcs-clipboard>`): there, bind the outputs through a spread (`...: clip`) and read `clip.text`.
 
 ### 4. Monitor the user's clipboard activity (event-token)
 
@@ -130,7 +132,7 @@ Add the `monitor` attribute to republish document `copy` / `cut` / `paste` as re
 | --------- | ------- | ------- | --------------------------------------------------------------------------- |
 | `monitor` | boolean | `false` | Subscribe to document `copy` / `cut` / `paste` on connect and republish them as `copied` / `cut` / `pasted`. |
 
-**`null` and `undefined`.** `monitor`, backed by its attribute, takes `null` as "clear": the attribute is removed and the input falls back to its default (off). `undefined` means "no value supplied": the attribute goes back to what it was before the first write — present if the markup wrote it, otherwise absent. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.)
+**`null` and `undefined`.** `monitor`, backed by its attribute, takes `null` as "clear": the attribute is removed and the input falls back to its default (off). `undefined` means "no value supplied": the attribute goes back to what it was before the first write — present if the markup wrote it, otherwise absent. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.)
 
 ### DOM trigger attributes (autoTrigger, copy-on-click)
 

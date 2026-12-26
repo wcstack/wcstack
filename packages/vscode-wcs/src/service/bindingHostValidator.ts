@@ -16,14 +16,18 @@
  *   handler never runs. Reported where a state binds the element (forContext's `bound`: not in a template the page's
  *   own script clones, nor in raw text). The tag is the router's default name — `config.tagNames` is not visible here,
  *   as for the other `<wcs-link>` rules. `wcs/delegated-current-target` is not stacked on such a binding
- *   (bindingValidator): the handler never runs, so `#direct` is no fix.
+ *   (bindingValidator): the handler never runs, so taking `#delegate` off is no fix.
+ * - `wcs/link-href` (error): a `<wcs-link>` with no `to` whose destination is written as `href` — `href="/recipes"`,
+ *   `href: .detailUrl`, `attr.href: .detailUrl`. The link reads `to` only: the `<a>` it generates gets no `href`, a
+ *   click does nothing, and nothing said so (issue #1006, the recipe app a person wrote). Not said beside a `to`, nor
+ *   beside a spread, which may bind it.
  *
  * pure (no DOM, no vscode). The bindings are read with bindingValidator's scan and parser.
  */
 
 import { WcsDiagnostic, WcsDiagnosticCode } from '../core/diagnostics.js';
 import { getMessages } from '../core/messages.js';
-import { createTemplateTester } from '../language/htmlParse.js';
+import { createTemplateTester, extractAttributeSpan, findStartTagRegions, parseAttributeNames } from '../language/htmlParse.js';
 import { findAllBindAttributes, parseBindingExpression, splitBindingExpressions, type BindAttrLocation } from './bindingValidator.js';
 import { analyzeElementContexts } from './forContext.js';
 
@@ -37,11 +41,11 @@ export function validateBindingHosts(
   stateTagName: string = 'wcs-state',
   locale?: string,
 ): WcsDiagnostic[] {
+  const out: WcsDiagnostic[] = linkHrefs(html, bindAttribute, stateTagName, locale);
   const attrs = findAllBindAttributes(html, bindAttribute)
     .filter((attr) => attr.tagName !== undefined && (UNBOUND_HOSTS.has(attr.tagName) || attr.tagName === LINK_TAG));
-  if (attrs.length === 0) return [];
+  if (attrs.length === 0) return out;
   const msgs = getMessages(locale);
-  const out: WcsDiagnostic[] = [];
   const contexts = analyzeElementContexts(html, attrs.map((attr) => attr.valueStart), bindAttribute, stateTagName);
   const isBound = (attr: BindAttrLocation): boolean => contexts.get(attr.valueStart)?.bound === true;
   let insideTemplate: ((offset: number) => boolean) | null = null;
@@ -78,6 +82,46 @@ export function validateBindingHosts(
         severity: 'error',
         tag: LINK_TAG,
         message: msgs.linkHandler(property, parsed.path.trim()),
+      });
+    }
+  }
+  return out;
+}
+
+/** `wcs/link-href`: the `<wcs-link>`s given an `href` and no `to`. */
+function linkHrefs(html: string, bindAttribute: string, stateTagName: string, locale?: string): WcsDiagnostic[] {
+  const out: WcsDiagnostic[] = [];
+  const msgs = getMessages(locale);
+  for (const tag of findStartTagRegions(html)) {
+    if (tag.tagName !== LINK_TAG) continue;
+    const attributes = html.slice(tag.start, tag.end);
+    if (parseAttributeNames(attributes).has('to')) continue;
+    const bind = extractAttributeSpan(attributes, bindAttribute, tag.start);
+    const written: { property: string; path: string; start: number }[] = [];
+    let pos = bind?.valueStart ?? 0;
+    let given = false;
+    for (const binding of bind === null ? [] : splitBindingExpressions(html.slice(bind.valueStart, bind.valueEnd))) {
+      const start = pos + (binding.length - binding.trimStart().length);
+      pos += binding.length + 1; // ';'
+      const parsed = parseBindingExpression(binding);
+      const property = parsed.property.replace(/#.*$/, '').trim();
+      if (property === '...' || property === 'to' || property === '.to' || property === 'attr.to') given = true;
+      if (property === 'href' || property === '.href' || property === 'attr.href') written.push({ property, path: (parsed.path ?? '').trim(), start });
+    }
+    if (given) continue;
+    const bound = bind !== null && written.length > 0
+      && analyzeElementContexts(html, [bind.valueStart], bindAttribute, stateTagName).get(bind.valueStart)?.bound === true;
+    for (const { property, path, start } of bound ? written : []) {
+      out.push({
+        code: WcsDiagnosticCode.LinkHref, start, end: start + property.length, severity: 'error', tag: LINK_TAG,
+        message: msgs.linkHref(`"${property}:"`, `to: ${path}`),
+      });
+    }
+    const plain = extractAttributeSpan(attributes, 'href', tag.start);
+    if (plain !== null) {
+      out.push({
+        code: WcsDiagnosticCode.LinkHref, start: plain.start, end: plain.end, severity: 'error', tag: LINK_TAG,
+        message: msgs.linkHref(html.slice(plain.start, plain.end), `to="${html.slice(plain.valueStart, plain.valueEnd)}"`),
       });
     }
   }

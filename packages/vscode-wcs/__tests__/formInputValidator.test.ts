@@ -5,9 +5,8 @@
  *   - L3 `wcs/number-written-as-string`: 変換の無い双方向の `value:` が、数値のパスに文字列を書く
  *   - L4 `wcs/two-way-output-filter`: 双方向の `value:` に付けた出力フィルタ（入力中の欄を書き換える）
  *
- * それに、継ぎ目アプリ garden-plots の取り込みで見つけた 1 つ（4.29）:
- *
- *   - L5 `wcs/radio-before-value`: `radio:` / `checkbox:` を、値を与える束縛より前に書いた（最初の描画で何も選ばれない）
+ * （継ぎ目アプリ garden-plots の取り込みで見つけた L5 `wcs/radio-before-value` — `radio:` / `checkbox:` を値を与える束縛より前に
+ * 書いた — は 4.29〜4.34 の規則で、5.0 は外した: state が要素の `radio:` / `checkbox:` / `trigger` をほかの束縛の後に当てる）
  */
 import { describe, it, expect } from 'vitest';
 import { validateDocument } from '../src/core/validateDocument.js';
@@ -15,7 +14,6 @@ import { WcsDiagnosticCode, type WcsDiagnostic } from '../src/core/diagnostics.j
 
 const FORM_CODES: readonly string[] = [
   WcsDiagnosticCode.RadioNameShared, WcsDiagnosticCode.NumberWrittenAsString, WcsDiagnosticCode.TwoWayOutputFilter,
-  WcsDiagnosticCode.RadioBeforeValue,
 ];
 const STATE = `export default {
   count: 0, price: 1200, ratio: 0.5, name: "", code: "", note: null, lang: "ja", selectedId: 1, sex: "m",
@@ -137,15 +135,20 @@ describe('L2 wcs/radio-name-shared — 行ごとのラジオが同じ name を�
 });
 
 describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無い value: が文字列を書く', () => {
-  it('type="number" の value: を数値の種に束ねると、パスの上で報告する（warning。valueAsNumber と入力フィルタを言う）', () => {
-    const html = page('<input type="number" data-wcs="value: count">');
+  it('type="range" の value: を数値の種に束ねると、パスの上で報告する（warning。valueAsNumber と入力フィルタを言う）', () => {
+    const html = page('<input type="range" data-wcs="value: count">');
     const found = find(html);
     expect(found.map((d) => [d.code, d.severity, html.slice(d.start, d.end), d.statePath])).toEqual([
       [WcsDiagnosticCode.NumberWrittenAsString, 'warning', 'count', 'count'],
     ]);
-    expect(found[0].message).toBe('"count" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: valueAsNumber: count, or an input filter on the left side, value|number: count (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input)');
+    expect(found[0].message).toBe('"count" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: valueAsNumber: count, or an input filter on the left side, value|number: count (also |int, |float). Since 5.0 the value: of an <input type="number"> writes a number by itself (docs/migration-v5.md#number-input)');
     const [ja] = find(html, 'ja');
-    expect(ja.message).toBe('"count" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: valueAsNumber: count、または左辺の入力フィルタ value|number: count（|int・|float も）。5.0 は、数値の入力の双方向の value: に数値を書かせます（docs/migration-v5.ja.md#number-input）');
+    expect(ja.message).toBe('"count" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: valueAsNumber: count、または左辺の入力フィルタ value|number: count（|int・|float も）。5.0 からは、<input type="number"> の value: はそれだけで数値を書きます（docs/migration-v5.ja.md#number-input）');
+  });
+
+  // 5.0: a number input's two-way value: writes a number (state's dom/view.ts fieldValue): nothing to report
+  it('type="number" の value: は、5.0 では数値を書くので言わない（行のフィールドも）', () => {
+    expect(said('<input type="number" data-wcs="value: count">\n<template data-wcs="for: rows"><input type="number" data-wcs="value: .qty"></template>')).toEqual([]);
   });
 
   it('valueAsNumber を持たない入力（text・textarea・select）では入力フィルタだけを言う', () => {
@@ -160,10 +163,10 @@ describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無�
   });
 
   it('行のフィールド（value: .qty）も、展開したパスの型で報告する', () => {
-    const html = page('<template data-wcs="for: rows"><input type="number" data-wcs="value: .qty"><input data-wcs="value: .memo"></template>');
+    const html = page('<template data-wcs="for: rows"><input inputmode="numeric" data-wcs="value: .qty"><input data-wcs="value: .memo"></template>');
     const found = find(html);
     expect(found.map((d) => [html.slice(d.start, d.end), d.statePath])).toEqual([['.qty', 'rows.*.qty']]);
-    expect(found[0].message).toContain('value|number: .qty (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input) (expanded: rows.*.qty)');
+    expect(found[0].message).toContain('value|number: .qty (also |int, |float). Since 5.0 the value: of an <input type="number"> writes a number by itself (docs/migration-v5.md#number-input) (expanded: rows.*.qty)');
   });
 
   it('書かれた修飾子と入力フィルタは残して、変換を足す形を言う', () => {
@@ -174,8 +177,8 @@ describe('L3 wcs/number-written-as-string — 数値のパスに、変換の無�
   });
 
   it('JSDoc の @type（number・number | null）と stateSchema の number でも報告する', () => {
-    expect(said('<input type="number" data-wcs="value: age">')).toEqual([[WcsDiagnosticCode.NumberWrittenAsString, 'age']]);
-    const html = '<wcs-state json=\'{"qty":"x"}\'></wcs-state>\n<input type="number" data-wcs="value: qty">';
+    expect(said('<input data-wcs="value: age">')).toEqual([[WcsDiagnosticCode.NumberWrittenAsString, 'age']]);
+    const html = '<wcs-state json=\'{"qty":"x"}\'></wcs-state>\n<input data-wcs="value: qty">';
     const schema = { type: 'object', properties: { qty: { type: 'number' } } } as const;
     const found = validateDocument(html, { locale: 'en', applicationSchema: schema }).filter((d) => FORM_CODES.includes(d.code));
     expect(found.map((d) => html.slice(d.start, d.end))).toEqual(['qty']);
@@ -321,14 +324,12 @@ describe('ekiden-entry の誤りの写し（mistakes/）で規則が言うこと
 </template>`)).toEqual([[WcsDiagnosticCode.RadioNameShared, 'name="sex"']]);
   });
 
-  it('11-count-not-a-number: 個数の欄を変換せずに数値のパスへ（2 つの欄それぞれに）', () => {
+  // 5.0: the copy's fields are number inputs, which write a number (state's dom/view.ts fieldValue)
+  it('11-count-not-a-number: 個数の欄（type="number"）を変換せずに数値のパスへ — 5.0 では数値を書くので、何も言わない', () => {
     const state = 'export default { options: { lunchJa: 0, lunchWestern: 0 }, errs: { options: { lunchJa: "", lunchWestern: "" } } };';
     const html = page(`<input type="number" id="opt-lunch-ja" min="0" max="20" data-wcs="value: options.lunchJa; attr.aria-invalid: errs.options.lunchJa|truthy|string">
 <input type="number" id="opt-lunch-w" min="0" max="20" data-wcs="value: options.lunchWestern; attr.aria-invalid: errs.options.lunchWestern|truthy|string">`, state);
-    expect(validateDocument(html, { locale: 'en' }).map((d) => [d.code, html.slice(d.start, d.end)])).toEqual([
-      [WcsDiagnosticCode.NumberWrittenAsString, 'options.lunchJa'],
-      [WcsDiagnosticCode.NumberWrittenAsString, 'options.lunchWestern'],
-    ]);
+    expect(validateDocument(html, { locale: 'en' }).map((d) => [d.code, html.slice(d.start, d.end)])).toEqual([]);
   });
 
   it('03-formatted-number-in-field: 打つ欄に金額の書式', () => {
@@ -344,45 +345,12 @@ describe('ekiden-entry の誤りの写し（mistakes/）で規則が言うこと
   });
 });
 
-describe('L5 wcs/radio-before-value — radio: / checkbox: が、値を与える束縛より前にある', () => {
-  it('行の中の radio: を attr.value: より前に書くと、radio の上で報告する（warning。直した順を言う）', () => {
-    const html = page('<template data-wcs="for: rows"><input type="radio" data-wcs="radio: selectedId; attr.value: .id"></template>');
-    const found = find(html);
-    expect(found.map((d) => [d.code, html.slice(d.start, d.end), d.severity])).toEqual([
-      [WcsDiagnosticCode.RadioBeforeValue, 'radio', 'warning'],
-    ]);
-    expect(found[0].message).toContain('"radio:" is written before "attr.value:", which gives this radio its value');
-    expect(found[0].message).toContain('Write the value first: attr.value: .id; radio: selectedId');
-  });
-
-  it('value: が後ろにある形・修飾子の付いた radio#ro:・間に別の束縛がある形でも報告する', () => {
-    expect(said('<template data-wcs="for: options"><input type="radio" data-wcs="radio: lang; value: ."></template>'))
-      .toEqual([[WcsDiagnosticCode.RadioBeforeValue, 'radio']]);
-    expect(said('<template data-wcs="for: options"><input type="radio" data-wcs="  radio#ro: lang; attr.title: .; attr.value: ."></template>'))
-      .toEqual([[WcsDiagnosticCode.RadioBeforeValue, 'radio#ro']]);
-  });
-
-  it('checkbox: も同じ（文面はチェックボックスと言う）', () => {
-    const html = page('<template data-wcs="for: options"><input type="checkbox" data-wcs="checkbox: options; attr.value: ."></template>');
-    const found = find(html);
-    expect(found.map((d) => [d.code, html.slice(d.start, d.end)])).toEqual([[WcsDiagnosticCode.RadioBeforeValue, 'checkbox']]);
-    expect(found[0].message).toContain('which gives this checkbox its value');
-    expect(found[0].message).toContain('Write the value first: attr.value: .; checkbox: options');
-  });
-
-  it('値の束縛が前にある・値がマークアップのリテラルだけ・checked: の束縛は黙る', () => {
-    expect(said('<template data-wcs="for: rows"><input type="radio" data-wcs="attr.value: .id; radio: selectedId"></template>')).toEqual([]);
-    expect(said('<template data-wcs="for: options"><input type="radio" data-wcs="value: .; radio: lang"></template>')).toEqual([]);
-    expect(said('<input type="radio" value="ja" data-wcs="radio: lang"><input type="radio" value="en" data-wcs="radio: lang">')).toEqual([]);
-    expect(said('<template data-wcs="for: rows"><input type="checkbox" data-wcs="checked: .picked; attr.value: .id"></template>')).toEqual([]);
-  });
-
-  it('入力でない要素（カスタム要素）は読まない。日本語の文面', () => {
-    expect(said('<template data-wcs="for: options"><my-radio data-wcs="radio: lang; attr.value: ."></my-radio></template>')).toEqual([]);
-    const html = page('<template data-wcs="for: options"><input type="radio" data-wcs="radio: lang; attr.value: ."></template>');
-    const ja = find(html, 'ja');
-    expect(ja).toHaveLength(1);
-    expect(ja[0].message).toContain('「radio:」が、このラジオに値を与える「attr.value:」より前に書かれています');
-    expect(ja[0].message).toContain('値を先に書いてください: attr.value: .; radio: lang');
+// 5.0 applies an element's radio: / checkbox: / trigger after its other bindings (state's dom/view.ts isLast —
+// inputs-before-commands.test.ts): wcs/radio-before-value, which 4.29 – 4.34 reported here, is gone
+describe('L5（4.29 の wcs/radio-before-value は 5.0 で外した — 書く順は問わない）', () => {
+  it('radio: / checkbox: を値の束縛より前に書いても、何も言わないこと', () => {
+    const html = page('<template data-wcs="for: rows"><input type="radio" data-wcs="radio: selectedId; attr.value: .id"></template>'
+      + '<template data-wcs="for: options"><input type="checkbox" data-wcs="checkbox: options; attr.value: ."></template>');
+    expect(validateDocument(html, { locale: 'en' }).filter((d) => d.code === 'wcs/radio-before-value')).toEqual([]);
   });
 });

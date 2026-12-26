@@ -48,6 +48,21 @@ export function isInsideForTemplate(html: string, offset: number, bindAttrName: 
 }
 
 /**
+ * 指定オフセットが `if:` / `elseif:` / `else:` の <template> の内側にあるか（`isInsideForTemplate` の条件版）。
+ * 条件の枝の中の要素は、条件が偽のあいだページに無い（wcs/command-not-ready: 条件で出し入れされるボタン）。
+ */
+export function isInsideConditionalTemplate(html: string, offset: number, bindAttrName: string = 'data-wcs'): boolean {
+  const escaped = bindAttrName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const openRegex = new RegExp(`<template[^>]*${escaped}\\s*=\\s*["']\\s*(?:if|elseif|else)\\s*:`, 'gi');
+  let match: RegExpExecArray | null;
+  while ((match = openRegex.exec(html)) !== null) {
+    if (match.index >= offset) break;
+    if (getForTemplateDepthAt(html, match.index, offset, bindAttrName) > 0) return true;
+  }
+  return false;
+}
+
+/**
  * 指定オフセットを囲む最も内側の `for` テンプレートのパスを返す。
  * for テンプレート外の場合は null。
  *

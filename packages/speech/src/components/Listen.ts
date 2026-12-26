@@ -31,7 +31,9 @@ export class WcsListen extends HTMLElement {
       { name: "interim", attribute: "interim" },
       { name: "maxRestarts", attribute: "max-restarts" },
       { name: "manual", attribute: "manual" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
     ],
     commands: ListenCore.wcBindable.commands,
   };
@@ -110,8 +112,8 @@ export class WcsListen extends HTMLElement {
   //
   // Setters never let setAttribute stringify null / undefined: `null` removes
   // the attribute (the default), `undefined` restores the attribute the element
-  // started with (wc-bindable producer guidance P1; React 19 and a direct
-  // assignment deliver it, @wcstack/state does not).
+  // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+  // and a direct assignment deliver it).
 
   get lang(): string {
     return this.getAttribute("lang") ?? "";

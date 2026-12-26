@@ -139,7 +139,7 @@ $on: {
 | `max-restarts`     | number  | `Infinity` | worker の生存期間にわたる自動再起動の**累積**回数の上限（連続クラッシュ数ではない — 安定稼働ではカウンタはリセットされない）。新しい `start()` / `src` 変更でのみリセットされる。 |
 | `restart-interval` | number  | `0`        | 自動再起動前の遅延（ミリ秒）。                                              |
 
-**`null` と `undefined`。** 属性に対応する入力（`src`・`type`・`name`・`manual`・`keepAlive`・`restartOnError`・`maxRestarts`・`restartInterval`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。こうして戻った `src` はほかの `src` 変更と同じくそのスクリプトを起動し、クリアした `src` では何も起動しません（動作中の worker はそのまま残ります）。
+**`null` と `undefined`。** 属性に対応する入力（`src`・`type`・`name`・`manual`・`keepAlive`・`restartOnError`・`maxRestarts`・`restartInterval`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。こうして戻った `src` はほかの `src` 変更と同じくそのスクリプトを起動し、クリアした `src` では何も起動しません（動作中の worker はそのまま残ります）。
 
 ### DOM トリガ属性（autoTrigger、クリックで post）
 
@@ -180,6 +180,8 @@ DOM トリガは**常に文字列を post します** — リテラルの `data-
 | `start`     | `src` 属性から worker を spawn する（以前に spawn した worker は terminate する。同じ `src` では冪等）。 |
 | `post`      | structured clone 可能な値を worker に post する（reject しない — 失敗は `error` へ）。ヘッドレスな `WorkerCore.post(data, transfer?)` は transfer リストも受け付ける。 |
 | `terminate` | worker を terminate する（冪等）。                                                          |
+
+5.0 から、宣言は `post` が要るものを言います: `requires: ["running"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、worker が動いていないときの post は今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 状態からの起動には command-token プロトコルを使います。
 

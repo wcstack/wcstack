@@ -391,7 +391,8 @@ describe('ekiden-entry の再現ページ（repro/lint/member.html）', () => {
 <form><input data-wcs="value: team.kana"><button type="reset">クリア</button></form>
 </body></html>`;
 
-  it('4.22 の出力（偽の binding-path-missing 3 件・aria の binding-type-expectation 2 件）が消え、新しい規則が 2 件出る（4.30 からインラインの state の相対 import も）', () => {
+  // (5.0: the number input writes a number — wcs/number-written-as-string, which 4.23 – 4.34 reported here, is gone)
+  it('4.22 の出力（偽の binding-path-missing 3 件・aria の binding-type-expectation 2 件）が消え、新しい規則が 1 件出る（4.30 からインラインの state の相対 import も。数値の欄は 5.0 で数値を書くので言わない）', () => {
     const found = validate(PAGE, 'en', { 'shape.js': SHAPE });
     expect(found.map((d) => [d.code, d.severity, textOf(PAGE, d)])).toEqual([
       // インラインの state は blob: URL から評価されるので、"./shape.js" はブラウザでは解決しない（4.30 の wcs/inline-import）
@@ -399,7 +400,6 @@ describe('ekiden-entry の再現ページ（repro/lint/member.html）', () => {
       [WcsDiagnosticCode.PathDynamicUnknown, 'info', 'team'],
       [WcsDiagnosticCode.PathDynamicUnknown, 'info', 'rep'],
       [WcsDiagnosticCode.PathDynamicUnknown, 'info', 'whole'],
-      [WcsDiagnosticCode.NumberWrittenAsString, 'warning', 'count'],
       [WcsDiagnosticCode.RadioNameShared, 'warning', 'name="sex"'],
     ]);
   });

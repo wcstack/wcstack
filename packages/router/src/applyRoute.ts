@@ -23,7 +23,9 @@ export async function applyRoute(
   outlet: IOutlet,
   fullPath: string,
   lastPath: string,
-  search: string = ""
+  search: string = "",
+  /** appended to the "No route matched" error (the router's first navigation: a missing basename) */
+  hint: string = ""
 ): Promise<boolean> {
   const path = sliceBasename(fullPath, routerNode.basename);
   // このナビゲーションの番号。ガードを待つ間に次のナビゲーションが始まったら（読み込み中に別のリンク）、
@@ -64,7 +66,7 @@ export async function applyRoute(
         lastPath: lastPath
       };
     } else {
-      raiseError(`${config.tagNames.router} No route matched for path: ${path}`);
+      raiseError(`${config.tagNames.router} No route matched for path: ${path}${hint}`);
     }
   }
   matchResult.lastPath = lastPath;

@@ -2,6 +2,44 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
+## 3.0.0 — 2026-12-27
+
+`@wcstack/state` 5.0 の規則で検証する。`@wcstack/state` 5.0.0 と一緒に出す（docs/v5-direction-2026-11.md §7）。4.x のプロジェクトは 2.27.x に留まる。
+
+- `$behavior` の `sameValueGuard` / `enableDirectionalInitialSync`（5.0 で外れた。常に有効）は `wcs/behavior-invalid`（error）で、`true` でも報告し、5.0 で外れたことと何が常に有効かを言う。`wcs/v5-migration` はこの 2 つを言わなくなった。
+- `wcs/path-readonly`: `$behavior: { enableDirectionalInitialSync: false }` のページを読み分けない（出力は束ねた時点で書かれる、と常に判定する）。
+- `$behavior` の型（preamble）は manifest から作るので、5.0 の state を同梱すると `enableMustache` だけになる。
+- `wcs/v5-migration` は、リテラルのパスに `*` を含む `$postUpdate` を言わなくなった（5.0 は `*` をすべての行にした）。
+- `wcs/storage-key-removed`（新規、error）: `<wcs-storage>` のキーを `key` で渡した形 — 属性、`attr.key:`、state に `<パス>.key` があって `<パス>.storageKey` が無いスプレッド。5.0 の要素は `key` を読まない（何も読み込まず、何も保存しない）。`key:` の束縛は `wcs/tag-member-unknown`。`@wcstack/storage` か `wcstack` の束を 5 より前の major に固定したページには言わない。
+- `wcs/v5-migration`（info）を外した: 残っていたのは `<wcs-storage>` の `key` だけで、5.0 では上の error になった。
+- `wcs/handle-bound-as-value` を error にした: 5.0 の state は、`semantics: "handle"` と宣言された出力をパスに束ねるのを拒む（#55）。ページが定義した要素の、リテラルで書いた `semantics: "handle"` も読む。入力でもある handle は言わない。スプレッドの展開（書き込みの検査・`→ N props` の表示）は、state と同じく handle を除く。
+- `wcs/base-href-missing`（warning）を外した: 5.0 の router は basename を導かない。根で配るページには `<base href>` が要らず、名指さずにサブフォルダで配ったページは、実行時のエラーが basename が空だと言う。
+- `wcs/radio-before-value`（warning）を外し、`wcs/v5-migration` は入力より前に書いた `trigger:` を言わなくなった: 5.0 の state は要素の `radio:` / `checkbox:` / `trigger` を、ほかの束縛の後に当てる（束ねるときも更新でも）。
+- `wcs/command-event-argument`（warning）を外した: 5.0 の state は `on*: $command.x` の直結を引数なしで emit するので、データを取るコマンドがイベントを受け取ることはもう無い。
+- `wcs/number-written-as-string` は `<input type="number">` を言わなくなった（5.0 の state は、その双方向の `value:` に数値を書かせ、空欄は `null`）。文字の入力・range・`<select>`・`<textarea>` は今までどおり言う。文面の最後は、5.0 からは `<input type="number">` がそれだけで数値を書く、と言う。
+- `attr.on*:`（文字列で書いたハンドラ）は `wcs/template-syntax` の error になった。5.0 の state は束縛を計画するときに拒み、ページの初期化が失敗する（全部入りの入口が入れる script-guard の後付け）。4.34 の `wcs/v5-migration`（info）はこれを言わなくなった。判定は今までどおり、`attr.` の後が `on` と文字だけの名前。
+- `wcs/getter-untracked-read` の一覧の形が、一覧を渡した `Object.groupBy` / `Map.groupBy` / `Array.from` と、行のイテレータのメソッド（`this.list.values().filter(…)`・`Iterator.from(this.list)`。ES2024・ES2025）も読む。行の項目で分ける・合計する getter が、行の項目の書き込みで古いまま黙っていた（docs/es20xx-adoption-study.md §2.2）。
+- `onsubmit:` が既定で送信を止める（5.0。`action` も `method` も無く、送ったボタンに `formaction` も `formmethod` も無いフォーム）: `wcs/submit-without-prevent`（error）を外した。5.0 では報告するものが残らない —— どれも無いフォームは実行時が止め、どれかを書いたフォームは送るためのもの。
+- 行は `id` でも突き合わされる（5.0）: `wcs/key-binding` の文面が、key は要らない理由に、どの行も重ならない `id` を持てばその `id` で突き合わされることを足し、`$listKeys` は別のフィールドで見分けるときのものと言う。
+- 後付け `v5-migration`（4.34 の予告）は 5.0 で外れた: `features=` / `$features` のその名前は `wcs/feature-unknown`（error。後付けの名前は今までどおり manifest の `features`）になり、文面は 5.0 で外れたことを言う（`$behavior` の外れたキーと同じ形）。
+- 最初の同期は要素が勝つ（5.0。入力の `initial: "target"` — `<wcs-storage>` の `value` と、`trigger` を持つ要素）: `wcs/storage-seed-clobber`・`wcs/storage-init-seed`・`wcs/trigger-seeded-truthy` は、state かその要素のパッケージ（か `wcstack` の束）を 5 より前の major に固定したページにだけ言う。5.0 のページではどれも起きない。固定の判定は `wcs/storage-key-removed` と同じもの（`pinnedRelease.ts`）。
+- `wcs/tag-definition-unread`（新規、info）: 定義（クラスと、その `static wcBindable`）を lint が読めていないカスタム要素の束縛は、`wcs/tag-member-unknown` の検査をしていない。それをタグごとに 1 回、最初の束縛の上で言い、検査していない束縛を挙げる。CDN から読み込むパッケージの要素、import map が / から始まるパスで名指す部品（`--root` の無い実行）、spread で組み立てた宣言が当たる。これまでは何も言わず、宣言に無い `prompt` と出力だけの `trigger` を束ねた `<ai-agent>` のページが 0 errors で通って、動かなかった（#834）。lint の限界の告知で、`--strict` でも info のまま。ページのクラスに `static wcBindable` が無いと確かなとき、クラスの部品の state のプロパティ、ファイルを読まない実行では言わない。リポジトリのページでは 28 件（例の 3 本 — どれも部品を / から始まるパスで名指していて、`--root` を付けると 26 件は消える）。
+- `wcs/tag-member-unknown`・`wcs/handle-bound-as-value`・`<wcs-storage>` の `key:` の文面: 5.0 の state は、カスタム要素が拒んだ束縛をその 1 本だけ失敗させて報告する（#834）。「ページの初期化が失敗する」と言っていた所を直した。
+- `wcs/command-not-ready`（新規、info / warning）: 準備の前に拒まれるコマンドを、条件を見ずに出す形。wc-bindable 0.11 の `requires`（実行するのに値が真でなければならない、宣言したメンバー）を読む — 5.0 の `<wcs-ws>` の `sendMessage`（`connected`）、`<wcs-worker>` の `post`（`running`）、`<wcs-notify>` の `notify`（`granted`）、`<wcs-storage>` の `load` / `save` / `remove`（`storageKey`）、`<wcs-upload>` の `upload`（`url`・`files`）、`<wcs-broadcast>` の `post`（`name`）。要る入力を束ねもマークアップに書きもしない `command.<method>:` 束縛は info。要素が束ねた要る出力を見ずに出す emit（そのパスを読まない root の state のメソッド、何も止めない `on*: $command.x`）は warning。getter を読む・ほかのメソッドや `$` の API を呼ぶ・`this` を分けて読むメソッドと、`for:` の行の中の要素では黙る。要素が束ねていない要る出力も言わない: 5.0 の宣言でリポジトリの全ページにかけると、出力も言う初めの版は `<wcs-notify>` の 3 ページすべてに誤報を出した（`permission` か `<wcs-permission>` で許可を見ていた）。code は実行時の `[wcs/command-not-ready]` と同じ。組み込みタグの宣言はコミット済みの dist から生成するので、効くのは 5.0 のリリースから（`emit-builtin-tags.mjs` は `commandRequires` を書く）。ページが自分で定義する要素は、リテラルの `requires: ["…"]` を読む。
+- 修飾子 `#sync=`（`call` / `connect`）は 5.0 で外れた: `wcs/template-syntax` の error になった。要素は、行や枝の中でも束ねる時には接続済みで、値はその時に読まれるので、選ぶ時点が残っていない。5.0 の state は知らない修飾子（`#33`）として束縛を計画するときに拒み、ページの初期化が失敗する。4.34 は予告していない（取り外しは 4.34 の後に決めた）。hover は `#sync=` を説明しなくなった。修飾子を取らない左辺（構造の `for:` など・spread）では、今までどおり `wcs/binding-syntax` だけが言う。
+- イベントの委譲は書いたときだけ（5.0。`on…#delegate:` — delegation の後付け）: `wcs/delegated-current-target` は `#delegate` の束縛だけを見て、`#delegate` を外した左辺を案内する（`onclick#prevent,delegate` → `onclick#prevent`）。`#delegate` の無い `on*:` は要素で聞くので、`currentTarget` を読んでも報告しない（4.x はこの型の `on*:` をすべて委譲し、`#direct` を案内した）。イベント束縛以外の `#delegate` は `#direct` と同じく「無視される」warning（`wcs/template-syntax`）。補完と hover が `delegate` を知り、`direct` の説明は 5.0 の既定であることを言う。
+- `wcs/state-not-object`（新規、error）: オブジェクトでない状態 —— サーバーがログインしていない利用者に出す `null`・一覧・数値・文字列 —— を、実行時が読む渡し方（`state=` が指す JSON の script、読める `.json` の `src`、`json=`）で渡した形。5.0 の state は要素の初期化を `#56` で失敗させる（#867）。モジュールの `export default` は評価しないので言わない。
+- `wcs/html-in-foreign-content`（新規、warning）: `<svg>` / `<math>` の中（そこの `<template>` の中も）に書いた HTML の要素のうち、ブラウザの HTML パーサが外へ出すもの（仕様の一覧 —— `<div>`・`<p>`・`<span>`・`<table>`・`<ul>` など、`color` / `face` / `size` を持つ `<font>`）。パーサはその前で `<svg>` を閉じ、要素を、その後ろから `</svg>` までと一緒に SVG の外 —— そこの `<template>` の外 —— に置く。`<svg><template data-wcs="for: items"><g><div>{{ .name }}</div></g></template></svg>` の `{{ .name }}` はページの直下で読まれ、state は別の話の文面（`[wcs/wildcard-rank]`）で初期化に失敗したが、拡張は書いたとおりに読むので何も言わなかった（継ぎ目アプリ org-planner）。`<svg>` / `<math>` ごとに最初の 1 つ。中身が HTML の要素（SVG の `<foreignObject>`・`<desc>`・`<title>`、MathML の `<mi>`・`<mo>`・`<mn>`・`<ms>`・`<mtext>`・`<annotation-xml encoding="text/html">`）の中は言わない。
+- `wcs/tag-definition-unread`: 読めていないクラスの部品のテンプレートも言う —— `${…}` で組み立てたもの、または `<wcs-state bind-component>` を持つ文字列が部品のモジュールに複数あるもの。その中のパスは検査していない。部品ごとに 1 回、部品のファイルのテンプレートの位置に（エディタではマウントする要素の上に）。継ぎ目アプリ org-planner: そこの打ち間違いは通り、1 つの文字列で書いたテンプレートの同じ打ち間違いは報告された。
+- JSDoc の `@typedef {object} Name` と `@property` の行の形を読む（`{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前 —— `object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）。`@typedef {{ … }} Name` の形しか読まず、`Name` を素の `object` として、`/** @type {Node[]} */ items: []` の行のフィールドを `wcs/binding-path-missing` と誤報していた（継ぎ目アプリ org-planner）。読めない型の `@property` がある `@typedef` は、今までどおり読まない。
+- `wcs/recursion-unsupported`: `$eqPath` の鍵のパスと `$eqIndex` のパスの `**` を言う（error）。どちらもパスをそのままパターンにするので、呼ぶたびに `**` を拒む: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` はどの行でも失敗し、拡張は何も言わなかった（継ぎ目アプリ org-planner）。文面は動く形 `this.$eq(path, this["tree.**.id"])` を案内する。`$eq` / `$eqPath` のパスは `this[…]` と同じに読まれる（`**` は深さに束縛される）ので、`$getAll` のパスと同じに検査する —— `$recursion` の無い `**`、アンカーに合わない `**` を言う。
+- 人が手で書いたレシピ帳アプリ（5.0.0-rc.4）から:
+  - `wcs/state-json-invalid`（新規、error）: JSON で渡す状態（`state=` が指す script・`json=`・`.json` の `src`）が JSON として読めない。引用符の無いキー・単一引用符・コメント・末尾のカンマ・`export default` を見分けて、その場所で言う（#1011）。
+  - `wcs/state-content-ignored`（新規、warning）: 読む元の無い `<wcs-state>` の中に直接書いた JSON・`export default`（#1005）。
+  - `wcs/link-href`（新規、error）: `to` が無く `href` を渡した `<wcs-link>`（#1006）。
+  - `wcs/mount-path-taken`（新規、error）: `mount=` と同じパスの値を持つルートの state（#1008）。
+  - 結果を読めない getter の下のパスは `wcs/binding-path-missing` / `wcs/watch-path-missing` にせず、getter の上で 1 回 `wcs/path-dynamic-unknown`（info）を言う（#1007）。
+
 ## 2.27.0 — 2026-11-29
 
 `@wcstack/state` 4.34.0 から作った（npm の `@wcstack/lint` 4.34.0・`@wcstack/typescript` 4.34.0 と同じ判定）。5.0 の予告（著者の決定 2026-11-29 — docs/v4-direction-2026-10.md §5.31、手引きは docs/migration-v5.ja.md）。`@wcstack/state` 4.34 の `v5-migration` の後付けが実行時に言うものの、静的な対。

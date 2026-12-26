@@ -17,7 +17,7 @@ import {
 //   OneEventOneHandler       1 つの出来事で、ハンドラは 1 回だけ走る
 //   NothingReported          文書どおりに書いたページは、どの順でも warning / error を出さない
 //   ReportedWhenWrong        （罠のページ）意図と違う結果になる順では、何かが報告される
-//   AnnouncedInEveryOrder    5.0 で変わることをしたページには、どの順でも予告が出る（4.34 の [wcs/v5-migration]）
+//   （AnnouncedInEveryOrder — 4.34 の予告 [wcs/v5-migration] がどの順でも出ること — は、5.0 が予告したことを既定にして無くなった）
 //
 // ページは 2 種類。文書どおりに書いたページは、どの順でも法則を破らない。既知の罠のページ（誤りの目録の項目を
 // そのまま書いたもの）は、4.33 の時点で出る反例を下の KNOWN に固定してある — この一覧が減ることで、5.0 の既定の変更を
@@ -156,17 +156,14 @@ const stream = (literal: boolean): Scenario => ({
   },
 });
 
-const FIRST_SYNC_NOTICE = /\[wcs\/v5-migration\].*#storage-first-sync\)$/;
 const DARK = JSON.stringify({ theme: "dark" });
 const LIGHT = JSON.stringify({ theme: "light" });
 /**
  * 保存値と最初の同期。state の README の authority の表の、双方向のメンバが取りうる 4 行。法則 3。
- * （b の「state が勝ち、保存値を上書きする」は目録の storage-seed-clobber で、5.0 が既定を変える — v5-direction §3.1 の 2。
- * そのとき、ここの期待値が変わる。）
- *
- * 4.34 から、state が保存値を上書きする b と d には 5.0 の予告（[wcs/v5-migration]、docs/migration-v5.md#storage-first-sync）が
- * 出る。@wcstack/state の後付けは、要素が先に定義されていればページを束ねるときに、後から定義されるなら定義されたときに
- * 見る — どの順でも言う（AnnouncedInEveryOrder）。この法則が、後のほうを見ていなかった最初の版を 5 通り中 2 通りで見つけた。
+ * 5.0 から、b（修飾子の無い既定）も要素が勝つ: `<wcs-storage>` の `value` は入力の `initial: "target"` を宣言し、state はそれを
+ * 読む（v5-direction §3.1 の 2。目録の storage-seed-clobber は設計で消えた）。4.x – 4.34 は state が勝ち、保存値を上書きした
+ * （4.34 は b と d に [wcs/v5-migration] の予告を出し、どの順でも出ることを法則 AnnouncedInEveryOrder が確かめていた）。
+ * d は `#init=auto` が書いたとおり、state の側に値があるので state が勝つ。
  */
 const storage: Scenario = {
   name: "storage",
@@ -180,15 +177,11 @@ const storage: Scenario = {
   check: (run) => [
     ...sameEnd(run, {
       a: "dark", "stored a": DARK, // #init=element: 要素（保存値）が勝つ
-      b: "light", "stored b": LIGHT, // 既定: state が勝ち、保存値は上書きされる
+      b: "dark", "stored b": DARK, // 既定: 5.0 から要素（保存値）が勝つ — initial: "target"
       c: "dark", "stored c": DARK, // #init=auto、state の側が空: 要素が勝つ
       d: "light", "stored d": LIGHT, // #init=auto、state の側に値: state が勝つ
     }).map(([, what]): Violation => ["FirstSyncWinner", what]),
-    ...["b", "d"].flatMap((path): Violation[] =>
-      run.reports.some((report) => FIRST_SYNC_NOTICE.test(report) && report.includes(`"${path}" started with`))
-        ? []
-        : [["AnnouncedInEveryOrder", `${path} の上書きに、5.0 の予告が出なかった`]]),
-    ...nothingReported(run, [FIRST_SYNC_NOTICE]),
+    ...nothingReported(run),
   ],
 };
 
@@ -244,7 +237,15 @@ const volumeRootCode: Scenario = {
   },
 };
 
-/** `trigger:` を `url:` より前に書き、束ねた時点で真（目録の trigger-before-inputs）。順によらず要求は出ない。法則 2 */
+/**
+ * `trigger:` を `url:` より前に書く（目録の trigger-before-inputs）。4.x は順によらず要求が出なかった。5.0 は要素の入力を
+ * trigger より先に当てるので、どの順でも要求が 1 回出る（反例の一覧に何も無い）。法則 2
+ *
+ * 5.0 の最初の同期（v5-direction §3.1 の 2）で、真で始めた trigger は走らなくなった（要素が勝つ — trigger-seeded-truthy）。
+ * それで、このページは `$connectedCallback` で真を書く。要素のパッケージがその後に届いても、state が読み込んだ後に
+ * コードが書いたパスは state が勝つ（engine.ts の wrote）。それが無い版は、state-file が fetch より先に効く 1 / 5 通りで
+ * 要求を黙って落とした（要素の false が、書いた true に勝った）。種の true のままのこのページは、5 / 5 通りで要求が出ない。
+ */
 const trigger: Scenario = {
   name: "trigger",
   page: `${FIXTURES}/trigger.html`,
@@ -257,6 +258,27 @@ const trigger: Scenario = {
     if (run.requests.length > 1) out.push(["OneEventOneHandler", `trigger 1 つで要求が ${run.requests.length} 回`]);
     return out;
   },
+};
+
+/**
+ * 要素が宣言していないメンバーを束ねる（目録の tag-member-unknown。#834）。4.x は、要素のパッケージがページを束ねるより前に
+ * 効くと、その 1 本でページの初期化ごと失敗した（無関係な other も描かれない）。後から効くと、その束縛だけが失敗した。
+ * 5.0 は、どの順でもその束縛だけが失敗する: 要素のほかの束縛とページの残りは束ねられ、拒んだことはどの順でも報告される
+ * （反例の一覧に何も無い）。法則 SameEnd・ReportedWhenWrong
+ */
+const refused: Scenario = {
+  name: "refused",
+  page: `${FIXTURES}/refused.html`,
+  arrivals: [script("state"), script("fetch"), file("state-file", "refused.state.js")],
+  served: { "/api/arrival/report": json({ title: "weekly" }) },
+  probe: readProbes,
+  check: (run) => [
+    ...sameEnd(run, { other: "ok", report: "weekly" }),
+    // このページはどの順でも誤っている（拒まれる束縛がある）ので、どの順でも報告があるはず
+    ...(run.reports.some((report) => report.includes("[wcs/tag-member-unknown]"))
+      ? []
+      : [["ReportedWhenWrong", "宣言に無いメンバーへの束縛が拒まれたことが、報告されなかった"] as Violation]),
+  ],
 };
 
 /**
@@ -278,10 +300,11 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
     "ReportedWhenWrong: 意図と違う結果になり、何も報告されなかった — root-file が volume-file より先に効くとき（1 / 2 通り）",
     'SameEnd: greeting は ""（期待は "Hello"） — root-file が volume-file より先に効くとき（1 / 2 通り）',
   ],
-  // trigger-before-inputs: 順によらない。[wcs/command-not-ready] が報告する
-  trigger: [
-    'SameEnd: report は ""（期待は "weekly"） — どの順でも（5 / 5 通り）',
-  ],
+  // (trigger-before-inputs: 4.33 – 4.34 had 'SameEnd: report は ""（期待は "weekly"） — どの順でも（5 / 5 通り）'. 5.0 applies
+  // an element's inputs before its trigger — dom/view.ts isLast — and the page sends its request in every order)
+  // (tag-member-unknown, the page `refused`: 4.34 had 'SameEnd: other は ""（期待は "ok"） — fetch が state-file より先に効くとき
+  // （4 / 5 通り）' and the same for report — the page failed to initialize for the one binding. 5.0 fails that binding
+  // alone whenever the element's class arrives — dom/wc.ts whenDefined — and reports it in every order: #834)
 };
 
 const dump = (scenario: Scenario, runs: readonly Run[]): string => [
@@ -306,7 +329,7 @@ test.describe("到着順の全列挙 — 文書どおりに書いたページ", 
 });
 
 test.describe("到着順の全列挙 — 既知の罠のページ", () => {
-  for (const scenario of [command, stream(true), volumeRootCode, trigger]) {
+  for (const scenario of [command, stream(true), volumeRootCode, trigger, refused]) {
     everyOrderOf(scenario, "反例は、目録の項目の分だけ");
   }
 });

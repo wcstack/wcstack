@@ -196,6 +196,30 @@ describe("state-collab-board / router-admin: 要素が bind のときに既に�
     expect(calls).toEqual([["token", "t1", undefined], ["loggedIn", true]]);
   });
 
+  it("要素が書いたオブジェクトの下のパスの $watch も、起動後に 1 回呼ばれる（org-planner F12: router の最初の params の routeParams.id）", async () => {
+    const tag = connectedTag({ id: "u1" });
+    const calls: unknown[][] = [];
+    await page(`<${tag} data-wcs="connected: routeParams"></${tag}>`, {
+      routeParams: {},
+      $watch: {
+        routeParams(cur: unknown) { calls.push(["routeParams", JSON.stringify(cur)]); },
+        "routeParams.id"(cur: unknown, prev: unknown) { calls.push(["routeParams.id", cur, prev]); },
+      },
+    });
+    expect(calls).toEqual([["routeParams", '{"id":"u1"}'], ["routeParams.id", "u1", undefined]]);
+  });
+
+  it("$connectedCallback が要素の値を書き換えたら、その下のパスの $watch も呼ばない", async () => {
+    const tag = connectedTag({ id: "u1" });
+    const calls: unknown[] = [];
+    await page(`<${tag} data-wcs="connected: routeParams"></${tag}>`, {
+      routeParams: {},
+      $connectedCallback(this: any) { this.routeParams = { id: "mine" }; },
+      $watch: { "routeParams.id"(cur: unknown) { calls.push(cur); } },
+    });
+    expect(calls).toEqual([]);
+  });
+
   it("$connectedCallback が要素の値を書き換えたら getter の $watch も呼ばない", async () => {
     const tag = connectedTag(true);
     const calls: unknown[] = [];

@@ -153,7 +153,7 @@ describe('renderToString + router', () => {
 
     // 実ブラウザの「パース完了 → define → upgrade」を happy-dom で再現するため
     // ラッパー div 経由で一括接続する。<base> はサーバー側で renderToString が
-    // 注入したのと同じ条件（深い URL での basename 誤認防止）をクライアントにも作る
+    // 注入したのと同じ条件をクライアントにも作る（深い URL でも、相対 URL と basename がここから決まる）
     const base = document.createElement('base');
     base.setAttribute('href', '/');
     document.head.appendChild(base);

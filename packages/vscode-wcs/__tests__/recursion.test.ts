@@ -1545,3 +1545,74 @@ describe('接尾辞が整形されていない `**` パス（空セグメント�
     expect(foldSuffixIndexes('')).toBe('');
   });
 });
+
+// 継ぎ目アプリ org-planner: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` は、呼ぶたびに
+// `[wcs/recursion-unsupported] "tree.**.id" uses "**", which is not accepted here` を投げ、どの行も失敗した
+// （動く形は `this.$eq("selectedId", this["tree.**.id"])`）。lint は何も言わなかった
+describe('$eq / $eqPath / $eqIndex の `**`（org-planner）', () => {
+  const TREE = `
+  $recursion: { "tree.*": "children.*" },
+  selectedId: "b",
+  selectedIndex: 0,
+  tree: [{ id: "a", children: [] }, { id: "b", children: [] }]`;
+
+  it('$eqPath の鍵のパスの `**` は error。位置は鍵のパスで、$eq と this[…] の形を案内すること', () => {
+    const html = makeState(`${TREE},
+  get "tree.**.selected"() { return this.$eqPath("selectedId", "tree.**.id"); }`);
+    const diags = validateRecursion(html, 'wcs-state', 'en');
+    expect(codes(diags)).toEqual([WcsDiagnosticCode.RecursionUnsupported]);
+    expect(diags[0].severity).toBe('error');
+    expect(html.slice(diags[0].start, diags[0].end)).toBe('"tree.**.id"');
+    expect(diags[0].message).toContain('$eqPath(path, "tree.**.id") cannot take "**" in its key path');
+    expect(diags[0].message).toContain('this.$eq(path, this["tree.**.id"])');
+    expect(validateRecursion(html, 'wcs-state', 'ja')[0].message).toContain('$eqPath(path, "tree.**.id") の鍵のパスに "**" は渡せません');
+  });
+
+  it('$eqIndex のパスの `**` は error（宣言があっても無くても）', () => {
+    for (const state of [TREE, `\n  tree: []`]) {
+      const html = makeState(`${state},
+  get "tree.*.first"() { return this.$eqIndex("tree.**.id"); }`);
+      const diags = validateRecursion(html, 'wcs-state', 'en');
+      expect(codes(diags)).toEqual([WcsDiagnosticCode.RecursionUnsupported]);
+      expect(diags[0].message).toContain('$eqIndex("tree.**.id") cannot take "**"');
+    }
+  });
+
+  it('近いが正しい形は黙る: $eq(path, this["…**…"])・$eqPath の具体パスの鍵・$eq / $eqPath のパスの `**`（深さに束縛される）・$eqIndex の具体パス', () => {
+    const html = makeState(`${TREE},
+  get "tree.**.selEq"() { return this.$eq("selectedId", this["tree.**.id"]); },
+  get "tree.**.isB"() { return this.$eq("tree.**.id", "b"); },
+  get "tree.**.selPath"() { return this.$eqPath("tree.**.id", "selectedId"); },
+  get "tree.*.selRow"() { return this.$eqPath("selectedId", "tree.*.id"); },
+  get "tree.*.first"() { return this.$eqIndex("selectedIndex"); },
+  note() { return "this.$eqPath('selectedId', 'tree.**.id')"; }`);
+    expect(validateRecursion(html)).toEqual([]);
+  });
+
+  it('$eq / $eqPath のパスの `**` も、宣言が無ければ・アンカーと合わなければ、読みと同じに言うこと', () => {
+    const undeclared = makeState(`
+  tree: [],
+  get "tree.*.isB"() { return this.$eq("tree.**.id", "b"); }`);
+    expect(codes(validateRecursion(undeclared))).toEqual([WcsDiagnosticCode.RecursionUnsupported]);
+    const mismatch = makeState(`${TREE},
+  get "tree.**.isB"() { return this.$eqPath("nodes.**.id", "selectedId"); }`);
+    expect(codes(validateRecursion(mismatch))).toEqual([WcsDiagnosticCode.RecursionAnchor]);
+  });
+
+  it('validateDocument でも同じ 1 件（org-planner の再現ページの形）', () => {
+    const html = `<wcs-state><script type="module">
+export default {
+  $recursion: { "tree.*": "children.*" },
+  selectedId: "b",
+  tree: [{ id: "a", children: [] }, { id: "b", children: [] }],
+  get "tree.**.selPath"() { return this.$eqPath("selectedId", "tree.**.id"); },
+  get "tree.**.selEq"() { return this.$eq("selectedId", this["tree.**.id"]); },
+};
+</script></wcs-state>
+<ul><template data-wcs="for: tree"><li data-wcs="textContent: .selPath"></li><li data-wcs="textContent: .selEq"></li></template></ul>`;
+    const diags = validateDocument(html, { locale: 'en' });
+    expect(diags.map((d) => [d.code, d.severity, html.slice(d.start, d.end)])).toEqual([
+      [WcsDiagnosticCode.RecursionUnsupported, 'error', '"tree.**.id"'],
+    ]);
+  });
+});

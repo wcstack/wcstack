@@ -109,7 +109,7 @@ export class WcsRecorder extends HTMLElement {
   // mime-type would be requested from MediaRecorder): `null` removes the
   // attribute (no request — the browser's default), `undefined` restores the
   // attribute the element started with (wc-bindable producer guidance P1;
-  // React 19 and a direct assignment deliver it, @wcstack/state does not).
+  // @wcstack/state, React 19 and a direct assignment deliver it).
   get mimeType(): string { return this._core.mimeType; }
   set mimeType(value: string | null | undefined) { reflectAttribute(this, "mime-type", value); }
 

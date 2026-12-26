@@ -49,7 +49,7 @@
 → **帰結**: `eventToken.value` ＋ `$on` で蓄積する設計（`packages/fetch/examples/infinite-scroll`）は、ハンドラ先頭で status を弾かないと `null` を append して壊れる。
 
 ### 1.5 `trigger` は url 空なら無視（4.5 からは警告付き）
-`url` が空のときの `trigger=true` は **何もせず**（fetch 走らず・イベント無し・フラグは false のまま）。url を入れてから再度 `true` を書けば実行される。4.4 までは無言だった。4.5 からは要素ごとに 1 回警告する（`[wcs/command-not-ready]`）。よくある原因は、1 つの `data-wcs` で `trigger` を `url` より前に書くこと（束縛は書いた順に当たる）。走った trigger は、その時点で要素が持つ `url`・`method`・`body` と補助要素を送る。更新では、`@wcstack/state` は束縛をパスを書いた順に当てる（§4.4）。
+`url` が空のときの `trigger=true` は **何もせず**（fetch 走らず・イベント無し・フラグは false のまま）。url を入れてから再度 `true` を書けば実行される。4.4 までは無言だった。4.5 からは要素ごとに 1 回警告する（`[wcs/command-not-ready]`）。4.x までのよくある原因は、1 つの `data-wcs` で `trigger` を `url` より前に書くことだった（束縛は書いた順に当たった。5.0 からは要素の `trigger` がほかの束縛の後に当たる — §4.4）。走った trigger は、その時点で要素が持つ `url`・`method`・`body` と補助要素を送る。更新では、`@wcstack/state` は束縛をパスを書いた順に当てる（§4.4）。
 
 ### 1.6 `body` は `fetch()` ごとに null へリセット / `method="HEAD"` は body 読まない
 （補足。詳細は fetch README「Design Notes」）
@@ -131,12 +131,22 @@ async $connectedCallback() {
 
 `<wcs-state>` の無い root では `getBindingsReady()` はすぐに解決するのでハングしない。
 
+5.0 から、双方向のメンバーも要素が持てる: `initial: "target"` を宣言した入力（`<wcs-storage>` の `value`、wcstack のすべての `trigger`）は、最初の同期で要素の値を取り、state の値を取るのは、要素に値が無い（`undefined`）ときか、state が読み込まれた後にコードがそのパスを書いたとき（要素のパッケージが届く前に `$connectedCallback` で頼んだ実行）だけ。要素が勝つ最初の同期でも、値の無い要素は種を置き換えない: 双方向のメンバーは state の値を取り、出力だけのメンバーはパスをそのままにする。4.x までは、束縛が `#init=element` と言わないかぎり、双方向のメンバーの最初の同期は state が勝った。
+
+5.0から、`for:` の行や `if:` の枝の中のカスタム要素は、入力 —— プロパティの束縛とスプレッド —— を、行や枝がページに入った後に受け取る: `connectedCallback` の後、drain の同じパス（またはページの同じ束縛）の中で、`$renderedCallback` より前。ページの要素と同じ順。ほかの束縛（`attr.`・`class.`・イベント・`command.`・`eventToken.`）は、行を組むときに作る。4.x までは行や枝を挿入する前に束ねたので、その要素は接続する前に入力を受け取った（目録の `element-input-before-connected`）。
+
 なお **monitor 系ノードの初回スナップショットを読むのに待ちは要らない**。それは directional initial sync（既定 ON）が構造的に解決しており、バインド確立時のプロパティ読み取りで届く（§7.1・§10.1）。
 
 3.x: 初期適用は `buildBindings`（`initializePromise` の後の別 microtask）で走ったので、`$connectedCallback` の実行時点では何も保証されず、要素を叩く前に `await customElements.get("wcs-state").getBindingsReady(document)` が要った。この待ちは 4.0 でもそのまま動く（すでに決着している）。
 
-### 4.2 `undefined` 書き込みはスキップ（明示クリアは `null`）
-`@wcstack/state` は `undefined` を properties/inputs に書かない（書き込み自体をスキップ）。前にそのパスが値を持っていても同じ。これは state 自身の規則で、wc-bindable 0.10.0 の applier プロファイル（A2）は値の後の `undefined` を書いて要素を初期状態に戻させる。state はこのプロファイルを宣言しない。ほかの書き手（React 19、`@wcstack/signals` の `bindInput`、直接の代入）は `undefined` を届けるので、I/O ノードは引き続き `undefined` を扱う（producer ガイダンス P1）。詳細、SPEC 提案と上流の回答は [spec-proposal-undefined-write-skip.md](./spec-proposal-undefined-write-skip.md)。
+### 4.2 `undefined` は、値の前には書かず、値の後には書く（明示クリアは `null`）
+束縛が値を持ったことの無い間、`@wcstack/state` はカスタム要素の入力に `undefined` を書かない: まだ値が無いだけで、要素は自分の値を保つ。5.0から、値の後の `undefined` はそのまま書く —— 値が取り除かれたので、要素は始めに持っていたものに戻る（wc-bindable 0.10.0 の applier プロファイル A2）。数えるのは束縛が評価した値で、実際に代入したかは問わない（要素がすでに持っていた値は代入しない）。`null` は普通の値。
+
+→ **帰結 1**: I/O ノードは、React 19・`@wcstack/signals` の `bindInput`・直接の代入からと同じく、state からも `undefined` を受け取り、始めに持っていた属性に戻る（producer ガイダンス P1）。DCC は自分の state が宣言した値に戻る。
+
+→ **帰結 2**: 要素がその setter の中から同期的に dispatch するイベント（双方向のメンバーが戻る）は、state 自身の書き込みが返ってきたもので、state へは書かれない: パスは `undefined` のまま。後から dispatch するイベントは、要素自身のもの。
+
+**変わらない**もの: ネイティブ要素のプロパティと、`wcBindable` を宣言しないカスタム要素のプロパティには、`undefined` を書かない。4.x はどの入力にも、値の後でも `undefined` を書かず、要素は最後の値を持ち続けた。詳細、SPEC 提案と上流の回答は [spec-proposal-undefined-write-skip.md](./spec-proposal-undefined-write-skip.md)。
 
 
 ### 4.3 `<wcs-view-transition>` があると drain は microtask ではなくフレームで着地する
@@ -159,7 +169,11 @@ arbiter が預からない —— `run()` の中で同期的に適用し、順�
 ### 4.4 1 回の更新の中では、束縛はパスを書いた順に当たる
 書き込みは、そのパスの束縛をその場でキューに積み、それを読む getter をたどって、その束縛をすぐ後に積む（dirty 戦略、`strategy/dirty.ts`）。drain はそのキューを積んだ順に当てる（`Engine.drain`）。だから 1 回の更新 —— 1 つのハンドラ、1 つのタスク —— の書き込みは、パスを書いた順に当たる。要素をまたいでも同じで、ある要素の束縛と別の要素の束縛は、ページの中の要素の順ではなく書き込みの順に従う。もう積まれている束縛は、そのパスがまた書かれても位置を変えない。getter の束縛は、それが読む最初のパスを書いたところに積まれる。各パスで先に来るものが 2 つある: 行を作ったり動かしたりする一覧と、`if` / `elseif` の条件（閉じる枝が自分の束縛を連れて行くように）。ページの最初の束縛では、1 つの `data-wcs` の束縛はそこに書いた順に当たる（§1.5）。
 
-→ **帰結**: ある入力が書かれたときに動く要素は、ほかの入力をその時点の値で使う。`<wcs-fetch>` の `trigger` は、trigger が当たった時点で持っている `url`・`method`・`body` と、子の `<wcs-fetch-header>` / `<wcs-fetch-body>` を送り（§1.5）、`<wcs-upload>` の `trigger` は `url` と `files` を読む。`Authorization` ヘッダを `session.token` の getter に束ねたログアウトのハンドラ `this.logoutTrigger = true; this.session = null;` はヘッダ付きでログアウトを送る。`this.session = null; this.logoutTrigger = true;` は先にヘッダを外し、ヘッダなしで送る —— サーバーはセッションを終わらせられず、何も言わない（継ぎ目アプリ `homeroom`、4.2.0 と 4.10.1。`examples/router-auth` は trigger を先に書く）。ハンドラが書くもの —— `body`、`url` —— が要る要求は、それを trigger より先に書く。
+5.0 から、コマンドのトークンの emit もこの順に加わる: 要素を呼ぶ前に、その要素について更新が積んだもの —— 要素の束縛、その中のものの束縛、それを囲むものの束縛を、入力を `trigger:` / `radio:` / `checkbox:` より先に —— を当てる（`@wcstack/state` の engine.ts の `applyFor`）。だからコマンドは、ハンドラが emit の前に書いたものを見て、後に書くものは見ない。更新の残り —— ほかの要素の束縛、一覧と `if` の条件 —— は今までどおり drain が当て、先に当てて失敗した束縛はそこでもう一度当てる（報告もそこ）。4.x まではコマンドが更新のすべての束縛より先に走り、`this.payload = entry; this.$command.post.emit()` はその前の本文を送った。
+
+5.0 から、要素の中の 1 つだけは書いた順にならない: その `trigger`・`radio:`・`checkbox:` の束縛は、その要素のほかの束縛の後に当たる —— 束ねるときも、パスの中でも（パスでは、それより後に積まれたその要素自身の束縛の最後のすぐ後に）（`@wcstack/state` の dom/view.ts の `isLast`）。ほかの要素の束縛は、補助の子（`<wcs-fetch-header>`）も含め、書いた順のまま。4.x までは `trigger: go; url: listUrl` は url の届く前に発火し、ハンドラは url を trigger より先に書く必要があった。
+
+→ **帰結**: ある入力が書かれたときに動く要素は、ほかの入力をその時点の値で使う。`<wcs-fetch>` の `trigger` は、trigger が当たった時点で持っている `url`・`method`・`body` と、子の `<wcs-fetch-header>` / `<wcs-fetch-body>` を送り（§1.5）、`<wcs-upload>` の `trigger` は `url` と `files` を読む。`Authorization` ヘッダを `session.token` の getter に束ねたログアウトのハンドラ `this.logoutTrigger = true; this.session = null;` はヘッダ付きでログアウトを送る。`this.session = null; this.logoutTrigger = true;` は先にヘッダを外し、ヘッダなしで送る —— サーバーはセッションを終わらせられず、何も言わない（継ぎ目アプリ `homeroom`、4.2.0 と 4.10.1。`examples/router-auth` は trigger を先に書く）。要素自身にハンドラが書くもの —— `body`、`url` —— は、5.0 からはどちらの順でも要求に載る（4.x までは trigger より先に書く）。補助の子が持つものは、今も書いた順に従う。
 
 ---
 
@@ -780,7 +794,7 @@ getter は読まれるたびにブラウザを調べ、何も保存しない。�
 - **文書が残る**: `navigation` の `currententrychange`（同じ文書の遷移が確定した）が、マイクロタスクでストリームをまた開く —— 遷移がページに書かせる `url` が開くものになる —— 。そうでなければ、`pagehide` が来なかったときにタイマーが開く。開くのは `connect()` で、そのときの `url` とオプションを読む。閉じている間の 2 回目の `beforeunload` は待ち直す（2 本開くことは無い）。
 - **`pagehide`**（persisted かどうかによらず）: 閉じたままにし、タイマーを外す。開いていた —— または `beforeunload` で閉じた —— ストリームは、ページが back/forward cache に入りうるとき（`persisted`）覚えておく。
 - **`navigate` より先に来る `beforeunload`**（4.30 から。WebKit）: 要素は文書（その `navigation` オブジェクト）ごとに、直前に `navigate` の無かった最後の `beforeunload` の時刻と、最後の `navigate` の時刻を持つ。そういう `beforeunload` の後 50 ms 以内の `navigate` で、その文書に印を付ける: 以後そこでは `beforeunload` は何もせず（リスナはストリームの次の変化で外れる）、閉じるのは `pagehide`。`navigate` の後に来る `beforeunload` —— 規格の順: 実際のアンロード、ダウンロード、「留まる」—— は数えないので、Chromium や Firefox の文書に印は付かない。`@wcstack/router` と `<wcs-link>` のクリック 5 回で測った: WebKit 26.5 は 4.29.0 でストリームを 6 回、これで 2 回開いた。Chromium 149 と Firefox 151 は前後とも 1 回。戻る / 進むと `pushState` は、3 つのどれでも `beforeunload` を出さない。
-- **待つのは WebKit だけ**（4.38 から）: 4.32 からは、直前に `navigate` の無い `beforeunload` では、どのブラウザでも次のタスクで閉じていた。WebKit の最初のリンクでも閉じないためである（その `navigate` は同じタスクで来る）。けれどもページは `navigate` の無いままでも離れ（アドレスバー、タブを閉じる）、そこではまれに Firefox がそのタスクより先に接続を中断し、メッセージを出した。待つのは WebKit だけにし、`navigator.vendor`（`Apple…`）で見分ける: 最初の `beforeunload` の時点では、順はまだ観察できない。ほかのブラウザは `beforeunload` の中で閉じ、その文書に印は付かない。
+- **待つのは WebKit だけ**（5.0 から）: 4.32 からは、直前に `navigate` の無い `beforeunload` では、どのブラウザでも次のタスクで閉じていた。WebKit の最初のリンクでも閉じないためである（その `navigate` は同じタスクで来る）。けれどもページは `navigate` の無いままでも離れ（アドレスバー、タブを閉じる）、そこではまれに Firefox がそのタスクより先に接続を中断し、メッセージを出した。待つのは WebKit だけにし、`navigator.vendor`（`Apple…`）で見分ける: 最初の `beforeunload` の時点では、順はまだ観察できない。ほかのブラウザは `beforeunload` の中で閉じ、その文書に印は付かない。
 - **`persisted` の `pageshow`**: 覚えておいたストリームをまた開く。4.8 からの `<wcs-ws>` と同じ（websocket の README、「back/forward cache」）。
 
 また開くのは、要素がこうして閉じたものだけ。`close()`、クリアした `url`（§30.1）、要素を外すことは開き直しを取り消し、`connect()` / `trigger` と `url` の変化はそれを引き取る。ページがつないだ `manual` の要素はまた開く（要素が閉じたのはページの接続だから）。ページが一度もつながなかったものには、開き直すものが無い。閉じていた間に送られたイベントは届かない: `connected` が `true` になったら追いつくのはページで、ほかの再接続の後と同じ（sse の README、再接続）。

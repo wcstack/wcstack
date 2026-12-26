@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/server",
-  "version": "4.37.1",
+  "version": "5.0.0",
   "description": "Server-side rendering for wcstack Web Components.",
   "type": "module",
   "main": "./dist/index.esm.js",
@@ -41,9 +41,12 @@
     "url": "https://github.com/wcstack/wcstack/issues"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@wcstack/happy-dom": "21.0.4-wcs.4",
-    "@wcstack/state": "4.37.1",
+    "@wcstack/state": "5.0.0",
     "acorn": "^8.18.0"
   },
   "devDependencies": {

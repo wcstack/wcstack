@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Link } from '../src/components/Link';
+import { Link, _resetHrefWarning } from '../src/components/Link';
 import { Router } from '../src/components/Router';
 import './setup';
 
@@ -1777,3 +1777,61 @@ describe('行き先がまだ無いリンク（to が空）', () => {
   });
 });
 
+
+describe('to でなく href を渡されたリンク（#1006）', () => {
+  const told = (warn: any) => warn.mock.calls.filter(([m]: [unknown]) => String(m).includes('[wcs/link-href]'));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  let warn: any;
+
+  beforeEach(() => {
+    _resetHrefWarning();
+    document.body.innerHTML = '<wcs-router></wcs-router>';
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  const add = (prepare: (link: any) => void): any => {
+    const link = document.createElement('wcs-link');
+    prepare(link);
+    document.body.appendChild(link);
+    return link;
+  };
+
+  it.each([
+    ['属性', (link: any) => link.setAttribute('href', '/x')],
+    ['プロパティ', (link: any) => { link.href = '/x'; }],
+    ['定義の前に書かれたプロパティ', (link: any) => { Object.defineProperty(link, 'href', { value: '/x', configurable: true, writable: true }); }],
+  ])('%s の href は、to で書くことを警告すること', async (_name, prepare) => {
+    const link = add(prepare);
+    await settle();
+    expect(told(warn)).toHaveLength(1);
+    expect(told(warn)[0][0]).toContain('to="/path"');
+    expect(told(warn)[0][1]).toBe(link);
+  });
+
+  it('つながった後に書かれた href も警告し、2 本目からは言わないこと', async () => {
+    const link = add(() => {});
+    link.href = '/x';
+    expect(link.href).toBe('/x');
+    add((other) => other.setAttribute('href', '/y'));
+    await settle();
+    add((other) => other.setAttribute('href', '/z'));
+    await settle();
+    expect(told(warn)).toHaveLength(1);
+  });
+
+  it('to のあるリンク・同じ束縛で後から to が来るリンク・外したリンク・消した href には言わないこと', async () => {
+    add((link) => { link.setAttribute('to', '/x'); link.setAttribute('href', '/x'); });
+    const late = add((link) => link.setAttribute('href', '/x'));
+    late.to = '/x';
+    add((link) => link.setAttribute('href', '/x')).remove();
+    const cleared = add((link) => link.setAttribute('to', '/x'));
+    cleared.setAttribute('href', '/y');
+    cleared.removeAttribute('href');
+    await settle();
+    expect(told(warn)).toEqual([]);
+  });
+});

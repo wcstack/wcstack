@@ -356,7 +356,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -366,7 +366,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@4.37.1/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -506,7 +506,7 @@ npm run lint             # ESLint
 
 React から来た人へ: [docs/coming-from-react.ja.md](./docs/coming-from-react.ja.md) —— どの構文がどこへ行くか、どの習慣が噛みつくか。
 
-リリース履歴: [CHANGELOG.md](./CHANGELOG.md)（英語）。4.x の中での更新 —— 各リリースで動いているページに何が変わるか、どの回避策が要らなくなったか: [docs/upgrading-4x.ja.md](./docs/upgrading-4x.ja.md)。3.x からの移行: [docs/migration-v4.ja.md](./docs/migration-v4.ja.md)。2.x からの移行: [docs/migration-v3.ja.md](./docs/migration-v3.ja.md)。1.x からの移行: [docs/migration-v2.ja.md](./docs/migration-v2.ja.md)。
+リリース履歴: [CHANGELOG.md](./CHANGELOG.md)（英語）。4.x の中での更新 —— 各リリースで動いているページに何が変わるか、どの回避策が要らなくなったか: [docs/upgrading-4x.ja.md](./docs/upgrading-4x.ja.md)。4.x からの移行: [docs/migration-v5.ja.md](./docs/migration-v5.ja.md)。3.x からの移行: [docs/migration-v4.ja.md](./docs/migration-v4.ja.md)。2.x からの移行: [docs/migration-v3.ja.md](./docs/migration-v3.ja.md)。1.x からの移行: [docs/migration-v2.ja.md](./docs/migration-v2.ja.md)。
 
 ## License
 

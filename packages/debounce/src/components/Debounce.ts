@@ -115,8 +115,8 @@ export class Debounce extends HTMLElement {
   // The setters never let setAttribute stringify null / undefined: `null`
   // removes the attribute (the default — for `trailing`, which `no-trailing`
   // carries inverted, that means on), `undefined` restores the attribute the
-  // element started with (wc-bindable producer guidance P1; React 19 and a
-  // direct assignment deliver it, @wcstack/state does not).
+  // element started with (wc-bindable producer guidance P1; @wcstack/state,
+  // React 19 and a direct assignment deliver it).
 
   get wait(): number {
     const attr = this.getAttribute("wait");

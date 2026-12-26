@@ -49,10 +49,13 @@ export class WcsSse extends HTMLElement {
       { name: "raw", attribute: "raw" },
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
+      { name: "reconnectJitter", attribute: "reconnect-jitter" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
     ],
     // Core の commands をそのまま継承（単一情報源）。<wcs-broadcast>/<wcs-worker> と
     // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
@@ -143,7 +146,7 @@ export class WcsSse extends HTMLElement {
   // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url は
   // attributeChangedCallback が EventSource を /undefined へ張ってしまう）。`null` は属性を
   // 外して既定値へ、`undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer
-  // guidance P1。React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+  // guidance P1。@wcstack/state、React 19、直接の代入は undefined を書く）。
 
   get url(): string {
     return this.getAttribute("url") || "";
@@ -198,6 +201,17 @@ export class WcsSse extends HTMLElement {
 
   set reconnectInterval(value: number | null | undefined) {
     reflectAttribute(this, "reconnect-interval", value);
+  }
+
+  // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+  get reconnectJitter(): number {
+    const attr = this.getAttribute("reconnect-jitter");
+    const parsed = attr ? Number(attr) : 0.5;
+    return Number.isNaN(parsed) ? 0.5 : parsed;
+  }
+
+  set reconnectJitter(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-jitter", value);
   }
 
   get maxReconnects(): number {
@@ -305,6 +319,7 @@ export class WcsSse extends HTMLElement {
       staleAfter: this.staleAfter,
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
+      reconnectJitter: this.reconnectJitter,
       maxReconnects: this.maxReconnects,
       // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
       // 空なら何もしない。
@@ -376,7 +391,7 @@ export class WcsSse extends HTMLElement {
   // 間にサーバが送ったものを落としていた — v4-direction §5.28）。直前に navigate があれば規格の順（ページが
   // 離れる）なのですぐ閉じる。
   //
-  // 4.38 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
+  // 5.0 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
   // タブを閉じる）ページが離れる知らせなので、すぐ閉じる。次のタスクまで待つと、Firefox が先に接続を中断して
   // メッセージを出すことがまれにあった（CI の lending-desk、2026-12-24）。
 

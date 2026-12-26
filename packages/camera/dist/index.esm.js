@@ -62,7 +62,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/camera","version":"4.37.1"};
+var pkg = {"name":"@wcstack/camera","version":"5.0.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -1097,8 +1097,8 @@ class WcsCamera extends HTMLElement {
     // The setters never let setAttribute stringify null / undefined (a "undefined"
     // device-id would become an exact constraint no camera matches): `null`
     // removes the attribute (the default), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     get audio() { return this.hasAttribute("audio"); }
     set audio(value) { reflectBooleanAttribute(this, "audio", value); }
     get facingMode() {
@@ -1846,7 +1846,7 @@ class WcsRecorder extends HTMLElement {
     // mime-type would be requested from MediaRecorder): `null` removes the
     // attribute (no request — the browser's default), `undefined` restores the
     // attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     get mimeType() { return this._core.mimeType; }
     set mimeType(value) { reflectAttribute(this, "mime-type", value); }
     get timeslice() { return this._numberAttr("timeslice"); }

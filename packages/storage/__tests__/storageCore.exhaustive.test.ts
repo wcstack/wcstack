@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const read = (w: World): void => { w.value = w.kept.get(w.core.key) ?? null; w.code = null; };
+const read = (w: World): void => { w.value = w.kept.get(w.core.key); w.code = null; };
 const config = (Core: typeof StorageCore, lane: Lane): OneResource<World> => {
   const save = (text: string) => (w: World): void => {
     if (w.full) w.code = "quota-exceeded";
@@ -51,11 +51,11 @@ const config = (Core: typeof StorageCore, lane: Lane): OneResource<World> => {
   const use = (key: string) => (w: World): void => { w.core.key = key; read(w); w.core.load(); };
   return {
     prefix: "wcs-storage:",
-    outputs: { "value-changed": [["value", (d) => d]], "loading-changed": [["loading", (d) => d]], "error": [["error", (d) => d]], "error-info-changed": [["errorInfo", (d) => d]] },
+    outputs: { "value-changed": [["value", (d) => d ?? undefined]] /* CustomEvent の detail は、undefined を null で運ぶ */, "loading-changed": [["loading", (d) => d]], "error": [["error", (d) => d]], "error-info-changed": [["errorInfo", (d) => d]] },
     make() {
       const core = new Core();
       core.key = "k1";
-      return { core, data: new Map(), listeners: new Set(), full: false, kept: new Map(), value: null, code: null, synced: false };
+      return { core, data: new Map(), listeners: new Set(), full: false, kept: new Map(), value: undefined, code: null, synced: false };
     },
     commands: {
       saveA: save("a"),

@@ -78,7 +78,7 @@ function setConfig(partialConfig) {
 }
 
 var name = "@wcstack/router";
-var version = "4.37.1";
+var version = "5.0.0";
 var pkg = {
 	name: name,
 	version: version};
@@ -103,9 +103,13 @@ function raiseError(message, options) {
 
 class GuardCancel extends Error {
     fallbackPath;
-    constructor(message, fallbackPath) {
+    /** guard 関数が投げた（または reject した）ときの、その中身。runGuardPhase が報告する */
+    failure;
+    constructor(message, fallbackPath, failure) {
         super(message);
         this.fallbackPath = fallbackPath;
+        if (failure !== undefined)
+            this.failure = failure;
     }
 }
 
@@ -746,6 +750,8 @@ class RouteCore extends EventTarget {
      * - falsy（false / undefined / null / ""）→ `guard` 属性のパスへ
      * - オブジェクト → 許可し、ロード済みデータとして返す（runGuardPhase が集約）
      * - true → 許可（データ無し = null）
+     * - 例外・reject → falsy と同じく `guard` 属性のパスへ（5.0 から。読み込めなかったガードと同じく閉じる側に倒す。
+     *   それまでは遷移ごと失敗し、URL だけ変わって前の画面が残った — #1010）。報告は runGuardPhase
      */
     async guardCheck(matchResult) {
         if (this._hasGuard && this._waitForSetGuardHandler) {
@@ -754,7 +760,13 @@ class RouteCore extends EventTarget {
         if (this._guardHandler) {
             const toPath = matchResult.path;
             const fromPath = matchResult.lastPath;
-            const result = await this._guardHandler(toPath, fromPath, createGuardContext(matchResult));
+            let result;
+            try {
+                result = await this._guardHandler(toPath, fromPath, createGuardContext(matchResult));
+            }
+            catch (error) {
+                throw new GuardCancel('Navigation cancelled: the guard failed.', this._guardFallbackPath, { error });
+            }
             if (typeof result === 'string' && result !== '') {
                 throw new GuardCancel('Navigation cancelled by guard.', result);
             }
@@ -1789,15 +1801,15 @@ const CSP_GUIDE = "https://github.com/wcstack/wcstack/blob/main/docs/csp.md";
  * 元のエラーを主にして CSP は参照先を添えるに留める。
  *
  * blob: の import は、router を読み込んだ `<script>` の nonce を引き継ぐので、そこに nonce を
- * 付ければ通る（docs/csp.md §5）。ガードは state と違ってインライン専用（`<wcs-route>` 直下の
- * `<script>`）なので、`src=` に逃がすという回避策が無い。nonce を付けられない構成で CSP を敷くなら、
- * blob: の許可が必須になる。
+ * 付ければ通る（docs/csp.md §5）。nonce を付けられない構成なら、`src=` で外部ファイルに出せば
+ * blob: を経由しない（5.0、#1003）。
  */
 function describeImportFailure(error, firstError, cspBlocked) {
     if (cspBlocked) {
         return `The guard <script> was blocked by Content-Security-Policy. ` +
-            `Guard scripts are inline-only and are evaluated through a blob: URL: ` +
-            `give the page's nonce to the <script> that loads @wcstack/router, or allow blob: in script-src. See ${CSP_GUIDE}`;
+            `An inline guard script is evaluated through a blob: URL: move it to a file ` +
+            `(<${config.tagNames.guardHandler} src="./guard.js">), give the page's nonce to the <script> that loads @wcstack/router, ` +
+            `or allow blob: in script-src. See ${CSP_GUIDE}`;
     }
     const detail = `loadGuardHandler: failed to import guard script. ` +
         `data: URL error: ${error?.message ?? String(error)}` +
@@ -1809,9 +1821,26 @@ function describeImportFailure(error, firstError, cspBlocked) {
         return `${detail}. A guard <script> is evaluated from a blob: URL, against which a relative or ` +
             `root-relative import ("./x.js", "/js/x.js") does not resolve: import a full URL inside the guard function — ` +
             `await import(new URL("/js/x.js", location.href).href) — or a name the page's import map gives ` +
-            `({ "imports": { "@app/": "/js/" } }).`;
+            `({ "imports": { "@app/": "/js/" } }) — or move the guard to a file (<${config.tagNames.guardHandler} src="./guard.js">), ` +
+            `whose imports resolve against it.`;
     }
     return `${detail}. If this page sets a Content-Security-Policy, see ${CSP_GUIDE}`;
+}
+/**
+ * `src=` のガード: `<wcs-state src>` と同じく、文書の基準 URL で解決して import する。サーバーでは、
+ * レンダラーがその URL に当てるローカルのモジュールを読む（Node のローダーは http: を読めない）。
+ */
+async function importFile(src) {
+    const url = new URL(src, document.baseURI).href;
+    const target = globalThis[Symbol.for("wcstack.ssr.resolveModule")]?.(url) ?? url;
+    let mod;
+    try {
+        mod = await import(/* @vite-ignore */ target);
+    }
+    catch (e) {
+        raiseError(`loadGuardHandler: failed to import "${src}" (${url}): ${e?.message ?? String(e)}`, { cause: e });
+    }
+    return typeof mod.default === "function" ? mod.default : null;
 }
 async function importModule(script, route) {
     let scriptModule = null;
@@ -1848,8 +1877,14 @@ async function importModule(script, route) {
             }
         }
         if (!scriptModule) {
-            // Fallback: Base64 data: URL (for test environments)
-            const b64 = btoa(String.fromCodePoint(...new TextEncoder().encode(scriptText)));
+            // Fallback: Base64 data: URL (for test environments). The bytes go into the binary string in chunks: spread
+            // into one call (String.fromCodePoint(...bytes)), every byte was an argument, and a script past some tens of
+            // kilobytes went over the engine's limit — a RangeError, and the guard never loaded (5.0)
+            const bytes = new TextEncoder().encode(scriptText);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000)
+                binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            const b64 = btoa(binary);
             try {
                 scriptModule = await import(`data:application/javascript;base64,${b64}`);
             }
@@ -1871,14 +1906,14 @@ async function importModule(script, route) {
     }
     return null;
 }
-function loadGuardHandler(script, route) {
-    importModule(script, route).then(handler => {
+function loadGuardHandler(source, route) {
+    (typeof source === "string" ? importFile(source) : importModule(source, route)).then(handler => {
         if (handler) {
             route.guardHandler = handler;
         }
         else {
             // default export が関数でない: 黙ってリダイレクトに倒すと理由が分からないので知らせる
-            console.error(`${config.tagNames.guardHandler}: the <script type="module"> has no default-exported function, so the route's guard redirects every navigation.`);
+            console.error(`${config.tagNames.guardHandler}: ${typeof source === "string" ? `"${source}"` : `the <script type="module">`} has no default-exported function, so the route's guard redirects every navigation.`);
             // ハンドラが取得できなかった場合は guardCheck の待ちを解除する
             route.notifyGuardHandlerLoadFailed();
         }
@@ -1954,17 +1989,18 @@ async function _parseNode(routerNode, node, routeParentNode, routesByPath) {
                 // （README は外に置けば無視されると書いていた）。どちらでもない形と、守れない形は黙らない — その
                 // ルートは守られず、保護したページが見えるので console.error（docs/mistake-catalogue.md）
                 const route = routeParentNode ?? previousRoute;
-                const script = element.querySelector('script[type="module"]');
+                // `src` が先、無ければ中のスクリプト（`<wcs-state>` と同じ順）。空の `src` は無いのと同じ
+                const source = element.getAttribute("src") || element.querySelector('script[type="module"]');
                 if (route === null) {
                     console.error(`[@wcstack/router] [wcs/guard-handler-ignored] A <${config.tagNames.guardHandler}> outside a <${config.tagNames.route}> guards nothing: put it inside the route it guards.`);
                 }
-                else if (!script) {
+                else if (!source) {
                     // スクリプトの無いハンドラは、読み込めなかったハンドラと同じく閉じる側に倒す: 守るはずのページを開けない。
                     // バンドラが HTML のインラインスクリプトを取り去ると、この形になる。以前は「守られない」と知らせて開け、
                     // `guard` 属性があれば知らせとは逆に、来ないハンドラを待って描かなかった（docs/seam-apps.md、prod-booking）
                     route.enableGuard();
                     route.notifyGuardHandlerLoadFailed();
-                    console.error(`[@wcstack/router] [wcs/guard-handler-ignored] The <${config.tagNames.guardHandler}> of route "${route.absolutePath}" has no <script type="module">, so its guard cannot run: every navigation into the route is redirected to "${route.getAttribute("guard") || "/"}".`);
+                    console.error(`[@wcstack/router] [wcs/guard-handler-ignored] The <${config.tagNames.guardHandler}> of route "${route.absolutePath}" has no src and no <script type="module">, so its guard cannot run: every navigation into the route is redirected to "${route.getAttribute("guard") || "/"}".`);
                 }
                 else {
                     if (routeParentNode === null) {
@@ -1974,7 +2010,7 @@ async function _parseNode(routerNode, node, routeParentNode, routesByPath) {
                     // 最初のナビゲーションの guard 相がハンドラを待てるように。属性が無いと待たずに通し、
                     // 最初の表示だけ守られなかった（docs/seam-apps.md、router-auth）
                     route.enableGuard();
-                    loadGuardHandler(script, route);
+                    loadGuardHandler(source, route);
                 }
                 continue;
             }
@@ -2521,7 +2557,7 @@ function bindRouteContent(route) {
  * ガード相の単独実装。何も触らずに全ルートの guardCheck を待ち、GuardCancel なら
  * フォールバックへの再ナビゲートを予約して false を返す。
  *
- * リダイレクトは設計どおりの使い方なので、コンソールには何も出さない。履歴は**置き換える** —
+ * リダイレクトは設計どおりの使い方なので、コンソールには何も出さない（ガードが例外を投げたときだけ、それを報告する）。履歴は**置き換える** —
  * 守られた URL は表示されていないので「戻る」の行き先にしない（push だと、戻るたびに同じ
  * リダイレクトへ戻される）。初期化（connectedCallbackPromise）の後で行う — 初期化中の遷移は
  * navigate リスナに捕まらず、文書ごと読み直される。guard 同士が送り合うループは
@@ -2555,6 +2591,10 @@ async function runGuardPhase(routerNode, matchResult, superseded = () => false) 
         if (e instanceof GuardCancel) {
             if (superseded())
                 return false;
+            if (e.failure !== undefined) {
+                console.error(`[@wcstack/router] [wcs/guard-failed] A guard failed on the way to "${matchResult.path}": the route is not entered, ` +
+                    `and the navigation redirects to "${e.fallbackPath}", as when a guard returns false.`, e.failure.error);
+            }
             const count = (redirectCounts.get(routerNode) ?? 0) + 1;
             if (count > MAX_GUARD_REDIRECTS) {
                 redirectCounts.delete(routerNode);
@@ -2695,7 +2735,9 @@ const latestNavigation = new WeakMap();
  * 読みにせず呼び出し元が明示供給する（docs/router-state-contract-design.md §3.6 —
  * テスト容易性と権威の明示のため）。
  */
-async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "") {
+async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "", 
+/** appended to the "No route matched" error (the router's first navigation: a missing basename) */
+hint = "") {
     const path = sliceBasename(fullPath, routerNode.basename);
     // このナビゲーションの番号。ガードを待つ間に次のナビゲーションが始まったら（読み込み中に別のリンク）、
     // ガード相の後で何もせずに降りる — 当てると、URL は後のナビゲーションのまま前のルートが画面に出た
@@ -2734,7 +2776,7 @@ async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "") {
             };
         }
         else {
-            raiseError(`${config.tagNames.router} No route matched for path: ${path}`);
+            raiseError(`${config.tagNames.router} No route matched for path: ${path}${hint}`);
         }
     }
     matchResult.lastPath = lastPath;
@@ -3886,22 +3928,10 @@ class Router extends HTMLElement {
         this._initializing = true;
         try {
             const ssr = inSsr();
-            this._basename = this._normalizeBasename(this.getAttribute("basename") || this._getBasename() || "");
-            const hasBaseTag = document.querySelector('base[href]') !== null;
-            const url = new URL(window.location.href);
-            if (this._basename === "" && !hasBaseTag && url.pathname !== "/") {
-                raiseError(`${config.tagNames.router} basename is empty, but current path is not "/".`);
-            }
-            // basename の属性も <base href> も無いと、basename は今のページの URL から導かれる — アプリの根でない
-            // URL（ディープリンク・再読み込み）では、そのページのパスが basename になり、根のルートが表示され、
-            // リンクもその下で解決される。lint と同じ code で知らせる（docs/mistake-catalogue.md）
-            if (!ssr && this._basename !== "" && !hasBaseTag && !this.getAttribute("basename")) {
-                console.warn(`[@wcstack/router] [wcs/base-href-missing] The basename "${this._basename}" was taken from this page's URL: ` +
-                    `the page has no <base href> and <${config.tagNames.router}> no basename, so routes and links resolve under it, ` +
-                    `and a deep link or a reload away from the app's root shows the wrong route. ` +
-                    `Add <base href="/"> (or the app's folder) to <head>. ` +
-                    `5.0 derives no basename: without either, it is empty (docs/migration-v5.md#base-href).`);
-            }
+            // 5.0: with neither the attribute nor a <base href>, the basename is empty (the app's root). Up to 4.x it was taken
+            // from the page's URL: a deep link or a reload made the page's own path the basename, and routes and links resolved
+            // under it (docs/migration-v5.md#base-href)
+            this._basename = this._normalizeBasename(this.getAttribute("basename") || (document.querySelector('base[href]') !== null ? this._getBasename() : ""));
             this._outlet = this._getOutlet();
             this._outlet.routesNode = this;
             this._template = this._getTemplate();
@@ -3961,7 +3991,12 @@ class Router extends HTMLElement {
                 }
                 rootNode.appendChild(fragment);
             }
-            await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "");
+            // 5.0 derives no basename: an app served from a folder, with no <base href>, has no route for its first URL
+            const hint = this._basename === "" && fullPath !== "/" && document.querySelector("base[href]") === null
+                ? ` — the basename is empty, as this page has no <base href> and <${config.tagNames.router}> no basename: an app served ` +
+                    `from a folder names it (<base href="/folder/">, or basename="/folder"). 5.0 derives none (docs/migration-v5.md#base-href)`
+                : "";
+            await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "", hint);
             if (adoptable || getBinder() !== null) {
                 // 初期描画の内容を binder へ差し出す。
                 // - adoptable（描き直し）: state がサーバー DOM を既にハイドレート済み（初期走査
@@ -4367,9 +4402,11 @@ class Router extends HTMLElement {
 // 含む — には追従しない。`for:` の行・`if:` の枝の中のリンクは接続前に束ねられるので、
 // その時の値はコピーされる。README の明記された制限）。
 const MIRRORED_ATTRIBUTES = ['title', 'rel', 'target', 'download', 'hreflang', 'lang', 'dir'];
+/** `href` を渡されたリンクの警告を出したか（1 ページに 1 回 — `for:` の行が同じことを言い続けない） */
+let hrefWarned = false;
 class Link extends HTMLElement {
     static get observedAttributes() {
-        return ['to', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
+        return ['to', 'href', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
     }
     _childNodeArray = [];
     _uuid = getUUID();
@@ -4378,6 +4415,7 @@ class Link extends HTMLElement {
     _anchorElement = null;
     _initialized = false;
     _onClick;
+    _href = undefined;
     constructor() {
         super();
     }
@@ -4395,6 +4433,30 @@ class Link extends HTMLElement {
     }
     set to(value) {
         reflectAttribute(this, "to", value);
+    }
+    /**
+     * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+     * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+     * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+     */
+    get href() {
+        return this._href;
+    }
+    set href(value) {
+        this._href = value;
+        this._checkHref();
+    }
+    /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+    _checkHref() {
+        if (hrefWarned || this.hasAttribute('to') || inSsr())
+            return;
+        setTimeout(() => {
+            if (hrefWarned || !this.isConnected || this.hasAttribute('to'))
+                return;
+            hrefWarned = true;
+            console.warn(`[@wcstack/router] [wcs/link-href] A <${config.tagNames.link}> was given "href" and has no "to": its destination is ` +
+                `"to", so its <a> has no href and a click does nothing. Write to="/path", or bind data-wcs="to: …".`, this);
+        });
     }
     /**
      * 最寄りの Router を返す。
@@ -4518,7 +4580,7 @@ class Link extends HTMLElement {
         this._connect();
     }
     /**
-     * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+     * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
      * hides the accessor: take it in through the setter
      */
     _adoptOwnTo() {
@@ -4526,6 +4588,12 @@ class Link extends HTMLElement {
             const value = this.to;
             delete this.to;
             this.to = value;
+        }
+        // (an `href` written then is one too; the accessor says so — its own reader finds it as it was)
+        if (Object.prototype.hasOwnProperty.call(this, "href")) {
+            const value = this.href;
+            delete this.href;
+            this.href = value;
         }
     }
     /**
@@ -4649,6 +4717,11 @@ class Link extends HTMLElement {
             if (this._anchorElement) {
                 this._updateActiveState();
             }
+            return;
+        }
+        if (name === 'href') {
+            if (newValue !== null)
+                this._checkHref();
             return;
         }
         if (name === 'to' && oldValue !== newValue) {

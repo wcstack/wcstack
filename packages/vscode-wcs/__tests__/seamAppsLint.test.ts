@@ -1,7 +1,8 @@
 /**
  * seamAppsLint.test.ts — 継ぎ目アプリ（docs/seam-apps.md）で lint が黙っていた形。
  *
- *   - `<form>` の `onsubmit:` の `#prevent` 忘れ（`wcs/submit-without-prevent`、router-auth）
+ *   - `<form>` の `onsubmit:` の `#prevent` 忘れ（router-auth）: 4.x の `wcs/submit-without-prevent`。5.0 の `onsubmit:` が
+ *     送り先も送り方も書いていないフォームを送らせないので、規則は外れ、ここでは黙ることを確かめる
  *   - 別名・`Object.assign`・`$on` の state 引数を通したその場の変更（`wcs/nested-assign` / `wcs/array-*`、state-collab-board）
  *   - `$on` の state 引数を通した書き込みも `wcs/getter-untracked-read` の証拠（state-collab-board）
  *   - getter の中の `location`（`wcs/getter-untracked-read`、router-admin）
@@ -23,32 +24,20 @@ export default { ${body} };
 </script></wcs-state>
 `;
 
-describe('wcs/submit-without-prevent — onsubmit の #prevent 忘れ', () => {
-  const page = (form: string, extra = '') => state(`
+// 5.0: `onsubmit:` keeps the browser from sending a form whose HTML names neither where nor how (state's dom/plan.ts
+// `sends`), so wcs/submit-without-prevent is gone: nothing is reported on such a form, nor on one that names either
+describe('onsubmit の #prevent 忘れ（router-auth）— 5.0 では規則が外れ、何も言わない', () => {
+  it('#prevent も preventDefault も無いハンドラを <form> の onsubmit に束ねても、action のあるフォームでも黙る', () => {
+    const page = (form: string) => state(`
   username: "",
-  login(e) { this.username = "x"; },
-  stop(e) { e.preventDefault(); this.username = "x"; },
-  ${extra}`) + form;
-
-  it('#prevent も preventDefault も無いハンドラを <form> の onsubmit に束ねると error（4.21 から。4.20 までは warning）', () => {
-    const html = page(`<form data-wcs="onsubmit: login"><input name="password"></form>`);
-    const found = ofCode(validate(html), WcsDiagnosticCode.SubmitWithoutPrevent);
-    expect(found).toHaveLength(1);
-    expect(found[0].severity).toBe('error');
-    expect(textOf(html, found[0])).toBe('onsubmit');
-    expect(found[0].message).toContain('onsubmit#prevent: login');
-  });
-
-  it('#prevent 付き・preventDefault を呼ぶハンドラ・action 付きのフォーム・form でない要素・読めないハンドラでは黙る', () => {
-    const forms = [
-      `<form data-wcs="onsubmit#prevent: login"></form>`,
-      `<form data-wcs="onsubmit#prevent,stop: login"></form>`,
-      `<form data-wcs="onsubmit: stop"></form>`,
+  login(e) { this.username = "x"; },`) + form;
+    for (const form of [
+      `<form data-wcs="onsubmit: login"><input name="password"></form>`,
       `<form action="/login" method="post" data-wcs="onsubmit: login"></form>`,
-      `<div data-wcs="onsubmit: login"></div>`,
-      `<form data-wcs="onsubmit: unknownHandler"></form>`,
-    ];
-    for (const form of forms) expect(ofCode(validate(page(form)), WcsDiagnosticCode.SubmitWithoutPrevent)).toEqual([]);
+    ]) {
+      const html = page(form);
+      expect(validate(html).filter((d) => textOf(html, d) === 'onsubmit')).toEqual([]);
+    }
   });
 });
 

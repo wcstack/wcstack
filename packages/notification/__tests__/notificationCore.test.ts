@@ -701,6 +701,13 @@ describe("初期の observable サーフェス", () => {
     await expect(core.ready).resolves.toBeUndefined();
   });
 
+  it("notify は granted を要る（wc-bindable 0.11 の requires。要素も継ぐ）。名前は宣言したメンバー", () => {
+    const decl = NotificationCore.wcBindable;
+    expect(decl.commands!.filter((c) => c.requires).map((c) => [c.name, c.requires])).toEqual([["notify", ["granted"]]]);
+    const members = decl.properties.map((p) => p.name);
+    for (const c of decl.commands!) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+  });
+
   it("command と event-token のサーフェスを持つ wc-bindable マニフェストを公開する", () => {
     const names = NotificationCore.wcBindable.commands!.map((c) => c.name);
     expect(names).toEqual(["request", "notify", "close", "closeAll"]);

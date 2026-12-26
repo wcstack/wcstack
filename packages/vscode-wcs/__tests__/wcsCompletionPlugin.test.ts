@@ -93,12 +93,13 @@ describe('provideCompletionItems: 修飾子の textEdit（拡張が書き換え�
     expect(replacedText(html, ro)).toBe('');
   });
 
-  it('修飾子の候補に 4.0 の direct（委譲しないイベント束縛）を含むこと', () => {
+  it('修飾子の候補に 4.0 の direct（委譲しないイベント束縛）と 5.0 の delegate（委譲の opt-in）を含むこと', () => {
     const html = `${STATE}<button data-wcs="onclick#prevent,: save"></button>`;
     const offset = html.indexOf('onclick#prevent,') + 'onclick#prevent,'.length;
     const result = completeAt(html, offset)!;
-    expect(result.items.map(i => i.label)).toEqual(['prevent', 'stop', 'ro', 'direct']);
+    expect(result.items.map(i => i.label)).toEqual(['prevent', 'stop', 'ro', 'direct', 'delegate']);
     expect(replacedText(html, result.items.find(i => i.label === 'direct')!)).toBe('');
+    expect(replacedText(html, result.items.find(i => i.label === 'delegate')!)).toBe('');
   });
 
   it('入力途中（`#r`）ではその 1 語だけを置換範囲にすること', () => {

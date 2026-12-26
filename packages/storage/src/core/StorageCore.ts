@@ -46,16 +46,21 @@ export class StorageCore extends EventTarget {
       { name: "key" },
       { name: "type" },
     ],
-    // load / save / remove are synchronous, so none carry the `async` hint.
+    // load / save / remove are synchronous, so none carry the `async` hint. Each requires a `key` (`requires`,
+    // wc-bindable 0.11 — a declaration, stable in 1.0): without one it is refused (`[wcs/command-not-ready]`). A binder
+    // makes the call whatever it names; the hint is for tooling and diagnostics.
     commands: [
-      { name: "load" },
-      { name: "save" },
-      { name: "remove" },
+      { name: "load", requires: ["key"] },
+      { name: "save", requires: ["key"] },
+      { name: "remove", requires: ["key"] },
     ],
   };
 
   private _target: EventTarget;
-  private _value: any = null;
+  // What the key holds: `undefined` while it holds nothing (5.0 — up to 4.x `null`), `null` once `null` was saved
+  // (cleared), until the next load. `undefined` is "no value", so a binder's first sync keeps its seed
+  // (wc-bindable producer guidance P1; the `initial: "target"` hint the Shell declares).
+  private _value: any = undefined;
   private _loading: boolean = false;
   private _error: any = null;
   private _errorInfo: WcsIoErrorInfo | null = null;
@@ -152,7 +157,7 @@ export class StorageCore extends EventTarget {
 
   set key(value: string) {
     // Defensive normalization for direct Core use (the Shell already passes a
-    // string via `getAttribute("key") || ""`). Coercing to String keeps a
+    // string via `getAttribute("storage-key") ?? ""`). Coercing to String keeps a
     // non-string assignment from poisoning the cross-tab `e.key !== _key`
     // comparison; empty keys are still rejected at operation time.
     const key = String(value);
@@ -299,9 +304,10 @@ export class StorageCore extends EventTarget {
     return value;
   }
 
-  // The value of a stored text: JSON, or the text itself where it is none.
+  // The value of a stored text: JSON, or the text itself where it is none. A key that is not stored has no value
+  // (5.0; up to 4.x null, which a binder's first sync wrote over its seed).
   private _parse(text: string | null): any {
-    if (text === null) return null;
+    if (text === null) return undefined;
     try {
       return JSON.parse(text);
     } catch {
@@ -324,11 +330,9 @@ export class StorageCore extends EventTarget {
       let lost: string | null = null;
 
       if (value === null || value === undefined) {
-        // Normalize the removed value to null (matching remove() and load() of a
-        // missing key) so saving `undefined` does not leave the getter returning
-        // `undefined`. README's serialization table documents null/undefined as
-        // "null" on read-back.
-        text = value = null;
+        // The key holds nothing now. Saving `null` (clearing) keeps `null` as the value, as written; saving
+        // `undefined` leaves no value, as a load of the key would (5.0 — up to 4.x both read back null).
+        text = null;
       } else if (typeof value === "string") {
         text = value;
       } else {
@@ -398,7 +402,7 @@ export class StorageCore extends EventTarget {
   }
 
   // An operation without a key does nothing, and only a page that binds `error` heard of it. In React and
-  // Vue the usual cause is `key` itself: both keep it for themselves and never hand it to the element
+  // Vue the usual cause is a `key` in the template: both keep it and never hand it to the element
   // (docs/seam-apps.md, fw-inventory). Said once per outage (the I/O command policy,
   // docs/v4-direction-2026-10.md): a key resets it. Once per element was once per page life — a
   // route puts the same element back on every entry, so the next outage went unsaid
@@ -408,8 +412,8 @@ export class StorageCore extends EventTarget {
     this._toldNoKey = true;
     console.warn(
       `[@wcstack/storage] [wcs/command-not-ready] ${operation}() was refused: there is no key, so nothing is ` +
-        "loaded or stored. It goes to `error` too. Give the element a `key` — in React and Vue, which keep `key` " +
-        "for themselves, write `storage-key`. (Said once until the element has a key again.)",
+        "loaded or stored. It goes to `error` too. Give the element a `storage-key` (its property is `storageKey`; a " +
+        "StorageCore takes `key`). (Said once until there is a key again.)",
       this._target,
     );
   }
@@ -444,7 +448,8 @@ export class StorageCore extends EventTarget {
       this._tell(null, this._toStorageError("remove", e), this._errName(e));
       return;
     }
-    this._tell(null);
+    // no value, as a load of the key would read (5.0; up to 4.x null)
+    this._tell(undefined);
   }
 
   startSync(): void {

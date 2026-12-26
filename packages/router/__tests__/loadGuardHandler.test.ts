@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { parse } from '../src/parse';
 import { loadGuardHandler } from '../src/loadGuardHandler';
 import { Router } from '../src/components/Router';
@@ -316,8 +316,8 @@ describe('wcs-guard-handler', () => {
       // blob: の import は router を読み込んだ <script> の nonce を引き継ぐ（docs/csp.md §5）
       expect(error.message).toMatch(/give the page's nonce to the <script> that loads @wcstack\/router/);
       expect(error.message).toMatch(/allow blob: in script-src/);
-      // ガードはインライン専用で src= に逃がせないことを明示する
-      expect(error.message).toMatch(/inline-only/);
+      // blob: を経由しない逃げ道（外部ファイル）も示す
+      expect(error.message).toMatch(/<wcs-guard-handler src="\.\/guard\.js">/);
     } finally {
       (URL as any).createObjectURL = original;
       errorSpy.mockRestore();
@@ -474,6 +474,27 @@ describe('wcs-guard-handler', () => {
     expect(typeof route.guardHandler).toBe('function');
   });
 
+  // the data: URL fallback (where the Blob URL import fails, as here in happy-dom) turned the bytes into a string by
+  // spreading them all into one call: past the engine's argument limit it threw a RangeError (docs/es20xx-adoption-study.md §2.4)
+  it('大きなガードスクリプト（1 MB を超える）も data: URL の経路で読み込めること（引数の上限で RangeError にならない）', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const notifyMock = vi.fn();
+    const route: Partial<IRoute> = { notifyGuardHandlerLoadFailed: notifyMock };
+    const script = document.createElement('script');
+    script.setAttribute('type', 'module');
+    // multibyte text too: the bytes, not the characters, are what is encoded
+    script.text = `// ${'あx'.repeat(400_000)}\nexport default function() { return "loaded"; }`;
+
+    loadGuardHandler(script, route as IRoute);
+
+    await vi.waitFor(() => {
+      expect(typeof (route as any).guardHandler === 'function' || notifyMock.mock.calls.length > 0).toBe(true);
+    });
+    expect(notifyMock).not.toHaveBeenCalled();
+    expect((route as any).guardHandler()).toBe('loaded');
+    errorSpy.mockRestore();
+  });
+
   it('uuid が未設定の partial route mock でも loadGuardHandler が動作すること', async () => {
     // partial mock では uuid undefined だが、フォールバックの空文字列で動作する
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -521,5 +542,83 @@ describe('wcs-guard-handler', () => {
     // wcs-guard-handlerはDOMに残らない
     const guardHandlerEl = result.querySelector('wcs-guard-handler');
     expect(guardHandlerEl).toBeNull();
+  });
+
+  describe('src（外部ファイルのガード、#1003）', () => {
+    const RESOLVER = Symbol.for('wcstack.ssr.resolveModule');
+    const dataUrl = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
+
+    async function parseRoute(handler: string): Promise<Route> {
+      const router = document.createElement('wcs-router') as Router;
+      document.body.appendChild(router);
+      const template = document.createElement('template');
+      template.innerHTML = `<wcs-route path="/protected" guard="/login">${handler}</wcs-route>`;
+      (router as any)._template = template;
+      await parse(router);
+      return router.routeChildNodes[0] as Route;
+    }
+    const loaded = (route: Route) => vi.waitFor(() => { expect(() => route.guardHandler).not.toThrow(); });
+
+    afterEach(() => {
+      delete (globalThis as any)[RESOLVER];
+      vi.restoreAllMocks();
+    });
+
+    it('src のモジュールの default export がガードになること', async () => {
+      const route = await parseRoute(`<wcs-guard-handler src="${dataUrl('export default (to) => to === "/protected"')}"></wcs-guard-handler>`);
+      await loaded(route);
+      expect(await (route.guardHandler as any)('/protected', '/')).toBe(true);
+      expect(await (route.guardHandler as any)('/other', '/')).toBe(false);
+    });
+
+    it('src とスクリプトの両方があれば src を使うこと', async () => {
+      const route = await parseRoute(`<wcs-guard-handler src="${dataUrl('export default () => "/from-src"')}"><script type="module">export default () => "/inline";</script></wcs-guard-handler>`);
+      await loaded(route);
+      expect((route.guardHandler as any)()).toBe('/from-src');
+    });
+
+    it('相対の src は文書の基準 URL で解決し、サーバーではレンダラーのリゾルバーが当てたモジュールを読むこと', async () => {
+      const asked: string[] = [];
+      (globalThis as any)[RESOLVER] = (url: string) => {
+        asked.push(url);
+        return dataUrl('export default () => "/resolved"');
+      };
+      const route = await parseRoute('<wcs-guard-handler src="./guards/a.js"></wcs-guard-handler>');
+      await loaded(route);
+      expect(asked).toEqual([new URL('./guards/a.js', document.baseURI).href]);
+      expect((route.guardHandler as any)()).toBe('/resolved');
+    });
+
+    it('読み込めない src は、ファイル名を挙げて報告し、ルートを閉じること', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const bad = dataUrl('export default {');
+      const route = await parseRoute(`<wcs-guard-handler src="${bad}"></wcs-guard-handler>`);
+      await vi.waitFor(() => { expect(errorSpy).toHaveBeenCalled(); });
+      const error = errorSpy.mock.calls[0][1] as Error;
+      expect(error.message).toContain(`failed to import "${bad}"`);
+      expect(error.cause).toBeDefined();
+      await expect(route.guardCheck({ path: '/protected', lastPath: '/', params: {}, typedParams: {} } as any)).rejects.toThrow(/guard handler failed to load/);
+    });
+
+    it('Error でない値で失敗した src も報告すること', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await parseRoute(`<wcs-guard-handler src="${dataUrl('throw "plain"; export default 1')}"></wcs-guard-handler>`);
+      await vi.waitFor(() => { expect(errorSpy).toHaveBeenCalled(); });
+      expect((errorSpy.mock.calls[0][1] as Error).message).toContain('plain');
+    });
+
+    it('default export が関数でない src は、ファイル名を挙げて知らせること', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const url = dataUrl('export const guard = 1');
+      await parseRoute(`<wcs-guard-handler src="${url}"></wcs-guard-handler>`);
+      await vi.waitFor(() => { expect(errorSpy).toHaveBeenCalled(); });
+      expect(errorSpy.mock.calls[0][0]).toContain(`"${url}" has no default-exported function`);
+    });
+
+    it('空の src は無いのと同じで、中のスクリプトを使うこと', async () => {
+      const route = await parseRoute('<wcs-guard-handler src=""><script type="module">export default () => "/inline";</script></wcs-guard-handler>');
+      await loaded(route);
+      expect((route.guardHandler as any)()).toBe('/inline');
+    });
   });
 });

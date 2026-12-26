@@ -1,7 +1,7 @@
 import type { IWritableConfig } from "./public/types";
 import { Engine } from "./engine";
 import { engines, mount } from "./dom/mount";
-import { drainBinds, installBinder } from "./dom/binder";
+import { drainBinds, dropEarly, installBinder } from "./dom/binder";
 import { DirtyStrategy } from "./strategy/dirty";
 import { config, setConfig } from "./config";
 import type { Strategy } from "./strategy/types";
@@ -47,6 +47,15 @@ async function loadInnerScript(script: HTMLScriptElement): Promise<Record<string
 
 /** The module URLs a `<wcs-state src>` of this document imported. */
 const imported = new Set<string>();
+
+/**
+ * The state it loaded, which is an object (#867): `null` and, on a root, a number or a string failed further on with
+ * a TypeError that named no cause; an array, and a number or a string in a volume, loaded as an object they are not.
+ */
+const object = (state: unknown): Record<string, any> =>
+  state && typeof state == "object" && !Array.isArray(state)
+    ? (state as Record<string, any>)
+    : raise(M.StateNotObject, [state]);
 
 async function loadSrc(src: string): Promise<Record<string, any>> {
   const url = new URL(src, document.baseURI).href;
@@ -139,6 +148,8 @@ export class WcsState extends HTMLElementBase {
   /** The root's bindings are built (getBindingsReady resolves, whatever `$connectedCallback` does). */
   bound?: boolean;
   private receiveInitial: ((state: Record<string, any>) => void) | null = null;
+  /** What CSS reads as `:state(loading)` / `:state(error)`. */
+  private cssStates?: CustomStateSet;
 
   constructor() {
     super();
@@ -152,15 +163,28 @@ export class WcsState extends HTMLElementBase {
     });
   }
 
+  /**
+   * Where the initialization is, for CSS (#1004): `loading` from the first connection until the bindings
+   * are built (a volume: until it grafts), `error` when it failed. The page's own bindings cannot show
+   * either for the root: there are none yet, or never.
+   */
+  phase(name?: "loading" | "error"): void {
+    try {
+      const states = (this.cssStates ??= this.attachInternals().states);
+      states.delete("loading");
+      if (name) states.add(name);
+    } catch { /* no custom states (happy-dom), or a browser that takes dashed names only (Chromium < 125) */ }
+  }
+
   connectedCallback(): void {
     if (this.started) {
-      if (this.claimed !== null) {
+      if (this.claimed) {
         this.claimed.connected();
         return;
       }
       enroll(this);
       const engine = this.engine;
-      if (engine !== null) {
+      if (engine) {
         // back in the page: it holds its root again (unless another <wcs-state> bound it meanwhile),
         // binds what was handed over while it was out, and the add-ons hear of it (the volumes that
         // connected meanwhile graft) — then $connectedCallback runs again
@@ -175,6 +199,7 @@ export class WcsState extends HTMLElementBase {
       return;
     }
     this.started = true;
+    this.phase("loading");
     const root = this.getRootNode();
     const claimed = hooks.claim?.(this, root);
     if (claimed) {
@@ -183,10 +208,11 @@ export class WcsState extends HTMLElementBase {
       // root's, as 3.x: getBindingsReady there waits for it — until its bindings are built, as a
       // root's — and fails with it (a volume never fails)
       if (!claimed.lenient && this.parentNode instanceof ShadowRoot) enroll(this);
-      void (claimed.load === undefined ? this.loadState() : claimed.load()).then((state) => {
+      void (claimed.load ? claimed.load() : this.loadState()).then((state) => {
         this.loaded = true;
-        return claimed.start(state, () => this.built());
+        return claimed.start(object(state), () => this.built());
       }).then(() => {
+        this.phase();
         this.resolveInitialize();
         this.resolveConnected();
       }, (e) => this.fail(e, claimed.lenient));
@@ -197,12 +223,12 @@ export class WcsState extends HTMLElementBase {
   }
 
   disconnectedCallback(): void {
-    if (this.claimed !== null) {
+    if (this.claimed) {
       this.claimed.disconnected();
       return;
     }
     const engine = this.engine;
-    if (engine === null) return;
+    if (!engine) return;
     // out of the page, it lets go of its root (it holds it again when it is back): what outlives the
     // page's content — its root node, the document — does not keep its state and the DOM it bound
     // (a root that failed before its mount has none: enroll takes the root it is in now)
@@ -224,11 +250,11 @@ export class WcsState extends HTMLElementBase {
       this.claimed!.reset(state);
       return;
     }
-    if (this.engine !== null) {
+    if (this.engine) {
       this.engine.reset(state);
       return;
     }
-    if (this.receiveInitial !== null) {
+    if (this.receiveInitial) {
       const receive = this.receiveInitial;
       this.receiveInitial = null;
       receive(state);
@@ -240,7 +266,7 @@ export class WcsState extends HTMLElementBase {
   /** Runs `callback` with a state proxy; its writes are applied in the next drain. */
   createState(mutability: "readonly" | "writable", callback: (state: Record<string, any>) => void): void {
     const engine = this.engine;
-    if (engine === null) raise(M.NotInitialized);
+    if (!engine) raise(M.NotInitialized);
     if (mutability === "readonly") engine.readonlyDepth++;
     try {
       callback(engine.proxy);
@@ -252,7 +278,7 @@ export class WcsState extends HTMLElementBase {
   /** `createState` whose callback may await; a readonly proxy stays readonly across its awaits. */
   async createStateAsync(mutability: "readonly" | "writable", callback: (state: Record<string, any>) => Promise<void>): Promise<void> {
     const engine = this.engine;
-    if (engine === null) raise(M.NotInitialized);
+    if (!engine) raise(M.NotInitialized);
     await callback(mutability === "writable" ? engine.proxy : new Proxy(engine.proxy, {
       // as in createState("readonly"), the writes of $setAll, $update and $resolve (path, indexes, value) refuse;
       // read with this view as the receiver, a method comes as it is and runs on this view
@@ -275,7 +301,7 @@ export class WcsState extends HTMLElementBase {
       const find = (r: Node): HTMLScriptElement | undefined =>
         [...(r as Document).querySelectorAll<HTMLScriptElement>('script[type="application/json"]')].find((x) => x.id === id);
       const script = find(this.getRootNode()) ?? find(document);
-      if (script === undefined) return Promise.reject(new Error(`[@wcstack/state] ${text(M.NoScript, [id])}`));
+      if (!script) return Promise.reject(new Error(`[@wcstack/state] ${text(M.NoScript, [id])}`));
       return Promise.resolve(JSON.parse(script.textContent || "{}"));
     }
     const src = this.getAttribute("src");
@@ -283,8 +309,8 @@ export class WcsState extends HTMLElementBase {
     const json = this.getAttribute("json");
     if (json !== null) return Promise.resolve(JSON.parse(json));
     const script = this.querySelector('script[type="module"]') as HTMLScriptElement | null;
-    if (script !== null) return loadInnerScript(script);
-    if (this.initial !== null) return Promise.resolve(this.initial);
+    if (script) return loadInnerScript(script);
+    if (this.initial) return Promise.resolve(this.initial);
     return new Promise((resolve) => {
       this.receiveInitial = resolve;
     });
@@ -297,7 +323,7 @@ export class WcsState extends HTMLElementBase {
       if (this.hasAttribute("mount") || this.hasAttribute("bind-component") || host?.hasAttribute("data-wc-definition")) {
         requireFeature("scopes", "<wcs-state>");
       }
-      const state = await this.loadState();
+      const state = object(await this.loadState());
       const loading = loadFeatures(state);
       if (loading) await loading;
       // taken out of its root while it loaded (the page's content replaced, or moved to another root):
@@ -336,6 +362,7 @@ export class WcsState extends HTMLElementBase {
   /** The bindings are built (before `$connectedCallback`): getBindingsReady resolves, initializePromise too. */
   private built(): void {
     this.bound = true;
+    this.phase();
     this.resolveInitialize();
   }
 
@@ -346,6 +373,7 @@ export class WcsState extends HTMLElementBase {
    * it, or resolves for a claim that is `lenient` (a volume).
    */
   private fail(e: unknown, lenient?: boolean): void {
+    if (!this.bound) this.phase("error");
     this.report(this.bound ? M.ConnectedFailed : M.InitFailed, e);
     this.resolveInitialize();
     if (lenient) this.resolveConnected();
@@ -393,11 +421,13 @@ export function registries(): CustomElementRegistry[] {
 
 /**
  * Forgets the registries: the ssr add-on's reset(), which a server calls at the end of each render,
- * when that render's registry is done with. Without it, `refs` keeps one reference per render.
+ * when that render's registry is done with. Without it, `refs` keeps one reference per render. What
+ * the render's page left for a mount that never came goes too.
  */
 export function forgetRegistries(): void {
   refs = [];
   known = new WeakSet();
+  dropEarly();
 }
 
 /**
@@ -411,7 +441,7 @@ export function define(registry: CustomElementRegistry = customElements): void {
     refs.push(new WeakRef(registry));
   }
   const tag = config.tagNames.state;
-  if (registry.get(tag) === undefined) registry.define(tag, class extends WcsState {});
+  if (!registry.get(tag)) registry.define(tag, class extends WcsState {});
   hooks.tags?.(registry);
 }
 

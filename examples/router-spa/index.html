@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!-- Required for deep links: without it the router derives its basename from
-       document.baseURI, which on a direct load of /products/3 would be the deep
-       path itself. <base href="/"> pins the app root (README §1.1). -->
+  <!-- Pins the app root for deep links: a relative URL resolves from it at
+       /products/3 too. Up to 4.x the router also derived its basename from
+       document.baseURI, which without it is the deep path itself on a direct
+       load; 5.0 derives none (router README §1.1). -->
   <base href="/">
   <title>wcstack: router + state + fetch demo</title>
   <style>
@@ -149,13 +150,22 @@
         this.replaceUrl = "?";
       },
 
-      // Detail URL derived from the path. Off the detail page this returns
-      // undefined, and undefined is never written to the element (write-skip
-      // semantics) — so <wcs-fetch> keeps its last url and stays quiet.
-      // Re-visiting the same product therefore does NOT refetch (same-value
-      // guard): the cached value is shown instantly.
+      // Detail URL derived from the product opened last, which the state keeps
+      // while another page is shown — so the url does not change there, and
+      // <wcs-fetch> stays quiet. Re-visiting the same product therefore does NOT
+      // refetch (same-value guard): the cached value is shown instantly.
+      // (undefined means "no url yet" here: before the first visit. Going back
+      // to undefined would take the element's url away since 5.0, and the next
+      // visit would fetch again.)
+      openedId: null,
+      $watch: {
+        // also runs for the id a deep link starts with
+        productId(id) {
+          if (id !== null) this.openedId = id;
+        },
+      },
       get "productFetch.url"() {
-        return this.productId ? "/api/products/" + this.productId : undefined;
+        return this.openedId === null ? undefined : "/api/products/" + this.openedId;
       },
 
       // --- List page flags --------------------------------------------

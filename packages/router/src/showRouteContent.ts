@@ -50,7 +50,7 @@ function bindRouteContent(route: IRoute): void {
  * ガード相の単独実装。何も触らずに全ルートの guardCheck を待ち、GuardCancel なら
  * フォールバックへの再ナビゲートを予約して false を返す。
  *
- * リダイレクトは設計どおりの使い方なので、コンソールには何も出さない。履歴は**置き換える** —
+ * リダイレクトは設計どおりの使い方なので、コンソールには何も出さない（ガードが例外を投げたときだけ、それを報告する）。履歴は**置き換える** —
  * 守られた URL は表示されていないので「戻る」の行き先にしない（push だと、戻るたびに同じ
  * リダイレクトへ戻される）。初期化（connectedCallbackPromise）の後で行う — 初期化中の遷移は
  * navigate リスナに捕まらず、文書ごと読み直される。guard 同士が送り合うループは
@@ -85,6 +85,13 @@ export async function runGuardPhase(
   } catch (e) {
     if (e instanceof GuardCancel) {
       if (superseded()) return false;
+      if (e.failure !== undefined) {
+        console.error(
+          `[@wcstack/router] [wcs/guard-failed] A guard failed on the way to "${matchResult.path}": the route is not entered, ` +
+          `and the navigation redirects to "${e.fallbackPath}", as when a guard returns false.`,
+          e.failure.error,
+        );
+      }
       const count = (redirectCounts.get(routerNode) ?? 0) + 1;
       if (count > MAX_GUARD_REDIRECTS) {
         redirectCounts.delete(routerNode);

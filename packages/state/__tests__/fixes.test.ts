@@ -1348,4 +1348,28 @@ describe("F29 要素の登録簿（customElementRegistry）", () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("行の要素の command. も、テンプレートの登録簿で定義を待つ", async () => {
+    const tag = `fix-scoped-${seq++}`;
+    Object.defineProperty(HTMLElement.prototype, "customElementRegistry", { configurable: true, get: () => scoped });
+    try {
+      const calls: unknown[] = [];
+      const { root, write } = await page(
+        `<ul><template data-wcs="for: items"><li><${tag} data-wcs="command.go: $command.go"></${tag}></li></template></ul>`,
+        { items: [{ n: "a" }], $commandTokens: ["go"], fire() { (this as any).$command.go.emit("x"); } },
+      );
+      expect(waits).toContain(tag);
+      customElements.define(tag, class extends HTMLElement {
+        static wcBindable = { protocol: "wc-bindable", version: 1, commands: [{ name: "go" }] };
+        go(v: unknown) { calls.push(v); }
+      });
+      await flush();
+      await flush();
+      await write((s) => { s.fire(); });
+      expect(calls).toEqual(["x"]);
+      expect(root.querySelectorAll(tag).length).toBe(1);
+    } finally {
+      delete (HTMLElement.prototype as any).customElementRegistry;
+    }
+  });
 });

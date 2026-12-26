@@ -188,13 +188,11 @@ since 4.7 it says so (`wcs/state-src-unread`, info) — that state's paths and s
 checked. Since 4.10, tell it where the site's root is — `npx @wcstack/lint --root=public public/ja/index.html` — and it
 reads `/state.js` (and the modules it imports from `/…`) under that directory.
 
-## 5. Router guards — a nonce or blob:
+## 5. Router guards — a nonce, blob:, or a file
 
 A `<wcs-route>` guard script is likewise evaluated through a blob: URL ([loadGuardHandler.ts](../packages/router/src/loadGuardHandler.ts)). As in §4, **a nonce on the `<script>` that loads router covers it** (checked with the real router bundle on Chromium, Firefox and WebKit, 2026-09-28). The guard's `<script>` sits inside a `<template>`, so the browser never evaluates it itself (neither effect in §4 occurs).
 
-Unlike state, though, **guards are inline-only — there is no `src=` escape hatch**. Where no nonce can be issued, using guards makes `script-src blob:` necessary. (When the blob: import fails, router retries through a `data:` URL, so `script-src data:` lets guards through too — but `data:` is the riskier source to allow; do not open it.)
-
-This asymmetry is known; external-file support is not implemented. To keep a strict policy without a nonce, skip guards and control access on the route-rendering side instead.
+Where no nonce can be issued, **put the guard in a file, as for state** (since 5.0): `<wcs-guard-handler src="./guard.js">` is an ordinary module import, and `script-src` has to allow the file only. Up to 4.x guards were inline-only, and `script-src blob:` was necessary. (When the blob: import fails, router retries through a `data:` URL, so `script-src data:` lets guards through too — but `data:` is the riskier source to allow; do not open it.)
 
 ## 6. I/O nodes that talk to the network
 

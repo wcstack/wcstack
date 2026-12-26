@@ -101,8 +101,8 @@ export class WcsMidi extends HTMLElement {
   // and the booleans do not use toggleAttribute (an `undefined` force flips the
   // attribute): `null` removes the attribute (the default — every port, every
   // channel, off), `undefined` restores the attribute the element started with
-  // (wc-bindable producer guidance P1; React 19 and a direct assignment deliver
-  // it, @wcstack/state does not).
+  // (wc-bindable producer guidance P1; @wcstack/state, React 19 and a direct
+  // assignment deliver it).
 
   get input(): string { return this.getAttribute("input") ?? ""; }
   set input(value: string | null | undefined) { reflectAttribute(this, "input", value); }

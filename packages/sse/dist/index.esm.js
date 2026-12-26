@@ -61,7 +61,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/sse","version":"4.37.1"};
+var pkg = {"name":"@wcstack/sse","version":"5.0.0"};
 
 /**
  * sseCapabilities.ts
@@ -172,6 +172,7 @@ class SseCore extends EventTarget {
     // 一過性の切断（CONNECTING）には手を出さない。回数は開き直しの試行ごとに数え、open で 0 に戻る。
     _autoReconnect = false;
     _reconnectInterval = 3000;
+    _reconnectJitter = 0.5;
     _maxReconnects = Infinity;
     _reconnectCount = 0;
     _reconnectTimer = null;
@@ -367,6 +368,8 @@ class SseCore extends EventTarget {
         this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
         this._autoReconnect = options.autoReconnect ?? false;
         this._reconnectInterval = options.reconnectInterval ?? 3000;
+        const jitter = options.reconnectJitter;
+        this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
         this._maxReconnects = options.maxReconnects ?? Infinity;
         this._reconnectUrl = options.reconnectUrl ?? null;
         this._reconnectCount = 0;
@@ -555,7 +558,7 @@ class SseCore extends EventTarget {
             this._reconnectCount++;
             this._url = url;
             this._doConnect();
-        }, this._reconnectInterval);
+        }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
     }
     _clearReconnectTimer() {
         if (this._reconnectTimer !== null) {
@@ -766,6 +769,10 @@ const pageOrder = () => {
         pageOrders.set(n, o = { early: false, before: -Infinity, navigate: -Infinity });
     return o;
 };
+// WebKit（Safari、iOS のブラウザ）か。beforeunload が navigate より先に来るのは WebKit だけで、それは最初の
+// beforeunload の時点では観察できない（navigate がまだ来ていない）ので、ここだけは名前で見分ける。待つのは WebKit
+// だけでよい: Firefox は待つと、まれにメッセージを出す（_onBeforeUnload）
+const isWebKit = () => /^Apple/.test(navigator.vendor);
 // EventSource.CLOSED（Core と同じく、モジュールの読み込み時に EventSource を要らない）
 const SSE_CLOSED = 2;
 class WcsSse extends HTMLElement {
@@ -786,10 +793,13 @@ class WcsSse extends HTMLElement {
             { name: "raw", attribute: "raw" },
             { name: "autoReconnect", attribute: "auto-reconnect" },
             { name: "reconnectInterval", attribute: "reconnect-interval" },
+            { name: "reconnectJitter", attribute: "reconnect-jitter" },
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "staleAfter", attribute: "stale-after" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // Core の commands をそのまま継承（単一情報源）。<wcs-broadcast>/<wcs-worker> と
         // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
@@ -883,7 +893,7 @@ class WcsSse extends HTMLElement {
     // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url は
     // attributeChangedCallback が EventSource を /undefined へ張ってしまう）。`null` は属性を
     // 外して既定値へ、`undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer
-    // guidance P1。React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+    // guidance P1。@wcstack/state、React 19、直接の代入は undefined を書く）。
     get url() {
         return this.getAttribute("url") || "";
     }
@@ -926,6 +936,15 @@ class WcsSse extends HTMLElement {
     }
     set reconnectInterval(value) {
         reflectAttribute(this, "reconnect-interval", value);
+    }
+    // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+    get reconnectJitter() {
+        const attr = this.getAttribute("reconnect-jitter");
+        const parsed = attr ? Number(attr) : 0.5;
+        return Number.isNaN(parsed) ? 0.5 : parsed;
+    }
+    set reconnectJitter(value) {
+        reflectAttribute(this, "reconnect-jitter", value);
     }
     get maxReconnects() {
         const attr = this.getAttribute("max-reconnects");
@@ -1014,6 +1033,7 @@ class WcsSse extends HTMLElement {
             staleAfter: this.staleAfter,
             autoReconnect: this.autoReconnect,
             reconnectInterval: this.reconnectInterval,
+            reconnectJitter: this.reconnectJitter,
             maxReconnects: this.maxReconnects,
             // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
             // 空なら何もしない。
@@ -1082,17 +1102,20 @@ class WcsSse extends HTMLElement {
     // 4.32 から: 順がまだ分からない文書で、直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ。
     // WebKit の navigate は同じタスクの中で続くので、最初のリンクでも閉じない（4.31 までは閉じて開き直し、その
     // 間にサーバが送ったものを落としていた — v4-direction §5.28）。直前に navigate があれば規格の順（ページが
-    // 離れる）なのですぐ閉じる。次のタスクは pagehide より先に来るので、Firefox のメッセージは出ない（Chromium・
-    // Firefox・WebKit で測った）。
+    // 離れる）なのですぐ閉じる。
+    //
+    // 5.0 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
+    // タブを閉じる）ページが離れる知らせなので、すぐ閉じる。次のタスクまで待つと、Firefox が先に接続を中断して
+    // メッセージを出すことがまれにあった（CI の lending-desk、2026-12-24）。
     _onBeforeUnload = () => {
         // (a document where beforeunload comes before navigate: it does not mean the page goes — pagehide closes)
         const order = pageOrder();
-        if (order !== undefined) {
+        if (order !== undefined && isWebKit()) {
             if (order.early)
                 return;
             const now = performance.now();
             if (now - order.navigate >= EARLY_UNLOAD_WINDOW) {
-                // (no navigate just before: the order is not known yet. WebKit sends its navigate in this same task, and
+                // (no navigate just before: the order is not known yet. The browser sends its navigate in this same task, and
                 // then the document may stay — so the close waits for the next task, and does not happen if it came)
                 order.before = now;
                 if (this._closeTimer === null)

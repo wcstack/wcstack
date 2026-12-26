@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="/">
+  <title>みどり市 組織再編プランナー</title>
+  <link rel="stylesheet" href="css/app.css">
+  <!-- my own components first (they must be defined before state mounts them), then every I/O package, state last -->
+  <script type="module" src="js/org-node.js"></script>
+  <script type="module" src="js/base-node.js"></script>
+  <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/storage/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/raf/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/debounce/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/network/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/router/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
+</head>
+<body>
+<wcs-state src="js/state.js"></wcs-state>
+
+<!-- I/O nodes -->
+<wcs-fetch data-wcs="url: orgUrl; eventToken.value: orgArrived"></wcs-fetch>
+<wcs-fetch url="/api/plans" data-wcs="...: plansFetch; command.fetch: $command.loadPlans; eventToken.value: plansArrived"></wcs-fetch>
+<wcs-fetch manual data-wcs="command.fetch: $command.loadPlan; eventToken.value: planArrived"></wcs-fetch>
+<wcs-fetch manual data-wcs="command.fetch: $command.createPlan; eventToken.value: planCreated">
+  <wcs-fetch-header name="Content-Type" value="application/json"></wcs-fetch-header>
+</wcs-fetch>
+<wcs-fetch manual data-wcs="loading: saveFetch.loading; error: saveFetch.error; status: saveFetch.status; command.fetch: $command.putPlan; eventToken.value: planPut">
+  <wcs-fetch-header name="Content-Type" value="application/json"></wcs-fetch-header>
+</wcs-fetch>
+<wcs-fetch manual data-wcs="command.fetch: $command.deletePlan; eventToken.value: planDeleted"></wcs-fetch>
+<wcs-storage storage-key="midori-org-planner.draft" data-wcs="value: draftSaved"></wcs-storage>
+<wcs-storage storage-key="midori-org-planner.lastPlan" data-wcs="value: lastPlan"></wcs-storage>
+<wcs-raf manual data-wcs="command.start: $command.frameStart; command.stop: $command.frameStop; eventToken.tick: frame"></wcs-raf>
+<wcs-debounce wait="250" data-wcs="source: queryInput; value: query"></wcs-debounce>
+<wcs-network data-wcs="offline: offline"></wcs-network>
+
+<div class="app" data-wcs="attr.data-ready: ready|string; attr.data-view: viewName">
+  <header class="top">
+    <h1>みどり市 組織再編プランナー</h1>
+    <div class="plan-bar">
+      <label>表示する案
+        <select data-wcs="onchange: choosePlan; value#ro: currentPlanValue" aria-label="表示する案">
+          <option value="">現行（読み取り専用）</option>
+          <template data-wcs="for: planOptions">
+            <option data-wcs="attr.value: .id; textContent: .label"></option>
+          </template>
+        </select>
+      </label>
+      <input type="text" placeholder="新しい案の名前" aria-label="新しい案の名前" data-wcs="value: newPlanName">
+      <button type="button" data-wcs="onclick: newPlan">新しい案</button>
+      <span class="sep"></span>
+      <input type="text" aria-label="案の名前" data-wcs="value: planNameText; disabled: readOnly">
+      <button type="button" data-wcs="onclick: renamePlan; disabled: readOnly">名前を変更</button>
+      <button type="button" data-wcs="onclick: deletePlan; disabled: readOnly">案を削除</button>
+      <span class="sep"></span>
+      <button type="button" class="primary" data-wcs="onclick: saveClick; disabled: cannotSave">保存</button>
+      <button type="button" data-wcs="onclick: undo; disabled: cannotUndo; attr.title: undoTitle" aria-keyshortcuts="Control+Z">元に戻す</button>
+      <button type="button" data-wcs="onclick: redo; disabled: cannotRedo; attr.title: redoTitle" aria-keyshortcuts="Control+Y">やり直す</button>
+    </div>
+    <div class="status-bar">
+      <span class="mode" data-wcs="textContent: modeText; class.plan: isPlan"></span>
+      <span class="unsaved" data-wcs="textContent: unsavedText; hidden: dirty|not"></span>
+      <span class="offline" data-wcs="hidden: offline|not">オフラインです（保存できません）</span>
+      <span class="saving" data-wcs="hidden: saving|not">保存中…</span>
+      <span class="history" data-wcs="textContent: historyText; hidden: readOnly"></span>
+      <span class="total">職員 <!--@@: totalStaff--> 人</span>
+    </div>
+    <div class="live" role="status" aria-live="polite">
+      <span class="msg" data-wcs="textContent: message"></span>
+      <span class="err" data-wcs="textContent: errorText"></span>
+      <span class="cut" data-wcs="textContent: cutText"></span>
+      <button type="button" class="link" data-wcs="onclick: dismissMessage; hidden: message|falsy">×</button>
+    </div>
+    <nav class="views" aria-label="表示">
+      <wcs-link to="/">組織ツリー</wcs-link>
+      <wcs-link to="/chart">組織図</wcs-link>
+      <wcs-link to="/diff">差分</wcs-link>
+      <wcs-link to="/compare">比較</wcs-link>
+    </nav>
+  </header>
+
+  <div class="main">
+    <div class="views-area">
+      <!-- 組織ツリー -->
+      <section class="view tree-view" aria-label="組織ツリー" data-wcs="hidden: notTree">
+        <div class="toolbar">
+          <button type="button" data-wcs="onclick: expandAll">すべて開く</button>
+          <button type="button" data-wcs="onclick: collapseAll">すべて閉じる</button>
+          <button type="button" data-wcs="onclick: openDept">部まで</button>
+          <button type="button" data-wcs="onclick: openSection">課まで</button>
+          <button type="button" data-wcs="onclick: openUnit">係まで</button>
+          <span class="sep"></span>
+          <input type="search" class="search" placeholder="検索（名前・役職・組織名）" aria-label="検索" data-wcs="value: queryInput">
+          <button type="button" data-wcs="onclick: clearSearch; disabled: searching|not">検索をクリア</button>
+          <span class="search-summary" role="status" data-wcs="textContent: searchSummary"></span>
+        </div>
+        <div class="tree-scroll">
+          <div id="tree" role="tree" aria-label="組織" class="tree"
+               data-wcs="onclick: treeClick; onkeydown: treeKey; onpointerdown: treePointerDown; onpointermove: pointerMove; onpointerup: pointerUp; onpointercancel: cancelGesture">
+            <template data-wcs="for: tree">
+              <org-node role="treeitem" data-wcs="state: .; attr.data-id: .id; attr.aria-expanded: .ariaExpanded; attr.aria-selected: .ariaSelected; attr.tabindex: .tabIndex; attr.aria-label: .ariaLabel"></org-node>
+            </template>
+          </div>
+        </div>
+        <template data-wcs="if: searching">
+          <div class="search-results">
+            <h2>検索結果</h2>
+            <ol>
+              <template data-wcs="for: searchShown">
+                <li data-wcs="onclick#delegate: pickSearch; class.selected: .selected">
+                  <span class="k">{{ .kindLabel }}</span> {{ .name }} <span class="t">{{ .title }}</span> <span class="w">{{ .where }}</span>
+                </li>
+              </template>
+            </ol>
+          </div>
+        </template>
+      </section>
+
+      <!-- 組織図 -->
+      <section class="view chart-view" aria-label="組織図" data-wcs="hidden: notChart">
+        <div class="toolbar">
+          <label><input type="checkbox" data-wcs="checked: showStaff"> 職員を表示</label>
+          <button type="button" data-wcs="onclick: fitChart">全体を表示</button>
+          <button type="button" data-wcs="onclick: zoomIn" aria-label="拡大">＋</button>
+          <button type="button" data-wcs="onclick: zoomOut" aria-label="縮小">－</button>
+          <span class="zoom" data-wcs="textContent: zoomText"></span>
+          <button type="button" data-wcs="onclick: chartExpandAll">すべて展開</button>
+          <button type="button" data-wcs="onclick: chartCollapseAll">部だけ</button>
+          <span class="count">箱 <!--@@: chartCount--> 個（描画 <!--@@: shownCount--> 個）</span>
+        </div>
+        <svg id="chart-svg" class="chart" role="img" aria-label="組織図"
+             data-wcs="onpointerdown: chartPointerDown; onpointermove: pointerMove; onpointerup: pointerUp; onpointercancel: cancelGesture; onwheel#prevent: chartWheel; style.cursor: chartCursor; class.far: chartFar; class.near: chartNear">
+          <g class="viewport" data-wcs="attr.transform: viewTransform">
+            <g class="lines">
+              <template data-wcs="for: chartLinesShown">
+                <path data-wcs="attr.d: .d"></path>
+              </template>
+            </g>
+            <g class="boxes">
+              <template data-wcs="for: chartShown">
+                <g data-wcs="attr.class: .cls; attr.data-id: .id; attr.transform: .tr; class.selected: .selected; class.target: .dropTarget; class.refused: .dropRefused; onclick#delegate: chartBoxClick">
+                  <rect data-wcs="attr.width: .w; attr.height: .h" rx="6"></rect>
+                  <text class="name" y="18" data-wcs="attr.x: .cx">{{ .name }}</text>
+                  <text class="sub" y="34" data-wcs="attr.x: .cx">{{ .line2 }}</text>
+                  <text class="badge" y="47" data-wcs="attr.x: .cx">{{ .badge }}</text>
+                  <template data-wcs="if: .foldable">
+                    <g class="fold" data-wcs="onclick#delegate: chartFold">
+                      <circle r="8" cy="0" data-wcs="attr.cx: .cx"></circle>
+                      <text y="4" data-wcs="attr.x: .cx">{{ .foldLabel }}</text>
+                    </g>
+                  </template>
+                </g>
+              </template>
+            </g>
+          </g>
+        </svg>
+      </section>
+
+      <!-- 差分 -->
+      <section class="view diff-view" aria-label="差分" data-wcs="hidden: notDiff">
+        <h2>差分（現行との違い）</h2>
+        <p class="summary" data-wcs="textContent: diffSummary"></p>
+        <template data-wcs="if: diffEmpty">
+          <p class="empty">現行との違いはありません。</p>
+        </template>
+        <table class="diff">
+          <thead><tr><th>種類</th><th>対象</th><th>名前</th><th>内容</th></tr></thead>
+          <tbody>
+            <template data-wcs="for: diffList">
+              <tr data-wcs="onclick#delegate: pickDiff; class.selected: .selected; attr.data-type: .type; attr.data-id: .id">
+                <td>{{ .typeLabel }}</td><td>{{ .kindLabel }}</td><td>{{ .name }}</td><td>{{ .detail }}</td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 比較 -->
+      <section class="view compare-view" aria-label="比較" data-wcs="hidden: notCompare">
+        <div id="compare" class="compare" data-wcs="onclick: compareClick">
+          <div class="col">
+            <h2>現行</h2>
+            <div class="tree" role="tree" aria-label="現行">
+              <template data-wcs="for: base">
+                <base-node role="treeitem" data-wcs="state: .; state.marks: diffMarks; state.sel: selectedId; attr.data-id: .id"></base-node>
+              </template>
+            </div>
+          </div>
+          <div class="col">
+            <h2 data-wcs="textContent: modeText"></h2>
+            <div class="tree" role="tree" aria-label="再編案">
+              <template data-wcs="for: tree">
+                <org-node role="treeitem" data-wcs="state: .; attr.data-id: .id; attr.aria-expanded: .ariaExpanded; attr.aria-selected: .ariaSelected; attr.aria-label: .ariaLabel"></org-node>
+              </template>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- the chosen node -->
+    <aside class="panel" aria-label="詳細">
+      <template data-wcs="if: hasPanel">
+        <div class="panel-body">
+          <p class="path" data-wcs="textContent: panel.pathText"></p>
+          <h2><span class="k" data-wcs="textContent: panel.kindLabel"></span> <span data-wcs="textContent: panel.name"></span></h2>
+          <p data-wcs="hidden: panel.isStaff|not">役職: <span data-wcs="textContent: panel.title"></span></p>
+          <p data-wcs="hidden: panel.isStaff">現員 <strong data-wcs="textContent: panel.headcount"></strong> 人
+            <span data-wcs="hidden: panel.isUnit|not">／ 定員 <strong data-wcs="textContent: panel.capacity"></strong> 人</span>
+            <span class="badge" data-wcs="hidden: panel.badge|falsy; textContent: panel.badge; attr.data-badge: panel.badgeKind"></span>
+          </p>
+          <p class="change" data-wcs="hidden: panel.change|falsy">変更: <span data-wcs="textContent: panel.change"></span></p>
+          <p class="missing" data-wcs="hidden: panelMissing|not">このノードはこの案にありません。</p>
+
+          <div class="edit" data-wcs="hidden: panel.canRename|not">
+            <label>名称 <input type="text" data-wcs="value: renameText; attr.placeholder: panel.name"></label>
+            <button type="button" data-wcs="onclick: renameSelected">名称を変更</button>
+          </div>
+          <div class="edit" data-wcs="hidden: panel.canCapacity|not">
+            <label>定員 <input type="number" min="0" step="1" data-wcs="value: capacityText"></label>
+            <button type="button" data-wcs="onclick: setCapacity">定員を変更</button>
+          </div>
+          <div class="edit" data-wcs="hidden: panel.canAddUnit|not">
+            <label>係を追加 <input type="text" placeholder="新しい係の名前" data-wcs="value: newUnitName"></label>
+            <button type="button" data-wcs="onclick: addUnit">追加</button>
+          </div>
+          <div class="edit" data-wcs="hidden: panel.canMove|not">
+            <button type="button" data-wcs="onclick: cutSelected">切り取り（Ctrl+X）</button>
+          </div>
+          <div class="edit" data-wcs="hidden: cutId|falsy">
+            <button type="button" data-wcs="onclick: pasteToSelected">ここに貼り付け（Ctrl+V）</button>
+          </div>
+          <div class="edit" data-wcs="hidden: panel.canDelete|not">
+            <button type="button" class="danger" data-wcs="onclick: deleteSelected">係を削除</button>
+          </div>
+
+          <h3>所属</h3>
+          <ul class="members">
+            <template data-wcs="for: panelMembers">
+              <li data-wcs="onclick#delegate: pickMember; class.selected: .selected"><span class="k">{{ .kindLabel }}</span> {{ .name }} <span class="t">{{ .title }}</span> <span class="c">{{ .count }}</span></li>
+            </template>
+          </ul>
+        </div>
+      </template>
+      <template data-wcs="else:">
+        <p class="hint">ノードを選ぶと詳細が表示されます。</p>
+      </template>
+    </aside>
+  </div>
+
+  <!-- conflict dialog -->
+  <template data-wcs="if: hasConflict">
+    <div class="dialog-backdrop">
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="conflict-title">
+        <h2 id="conflict-title">保存が競合しました</h2>
+        <p data-wcs="textContent: conflictText"></p>
+        <div class="actions">
+          <button type="button" data-wcs="onclick: conflictLoad">サーバーの案を読み込む（手元の編集を破棄）</button>
+          <button type="button" class="danger" data-wcs="onclick: conflictOverwrite">手元の案で上書きする</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <div class="drag-ghost" aria-hidden="true" data-wcs="hidden: dragHidden; style.transform: dragTransform; class.valid: drag.valid; textContent: dragText"></div>
+</div>
+
+<wcs-router data-wcs="routeName: routeName; typedParams: routeParams; path: routePath; navigateUrl: navigateUrl">
+  <template>
+    <wcs-route path="/" name="tree"><wcs-head><title>組織ツリー — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/node/:id" name="treeNode"><wcs-head><title>組織ツリー — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/chart" name="chart"><wcs-head><title>組織図 — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/chart/node/:id" name="chartNode"><wcs-head><title>組織図 — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/diff" name="diff"><wcs-head><title>差分 — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/diff/node/:id" name="diffNode"><wcs-head><title>差分 — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/compare" name="compare"><wcs-head><title>比較 — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route path="/compare/node/:id" name="compareNode"><wcs-head><title>比較 — みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+    <wcs-route fallback name="tree"><wcs-head><title>みどり市 組織再編プランナー</title></wcs-head></wcs-route>
+  </template>
+</wcs-router>
+<wcs-outlet></wcs-outlet>
+</body>
+</html>

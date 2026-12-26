@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!-- Required for deep links: without it, loading /notices/3 makes that path the basename. -->
+  <!-- For deep links: at /notices/3 a relative URL (state.js) resolves from the root.
+       (Up to 4.x, without it the router also took that path as its basename.) -->
   <base href="/">
   <title>3年B組 連絡帳</title>
   <link rel="stylesheet" href="/app.css">

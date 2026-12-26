@@ -5866,13 +5866,22 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
     const tagEnd = wcsMatch.end;
     pos = wcsMatch.end;
     const scriptBlocks = [];
+    let ignoredContent;
+    let textFrom = pos;
+    const readText = (end) => {
+      const m = /^\s*(?=(\{|export\s+default\b))/.exec(html.slice(textFrom, end));
+      if (m === null || ignoredContent !== void 0) return;
+      const start = textFrom + m[0].length;
+      ignoredContent = { kind: m[1] === "{" ? "json" : "script", start, end: start + html.slice(start, end).trimEnd().length };
+    };
     let wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
     let wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
     while (pos < wcsEnd) {
       if (html.startsWith("<!--", pos)) {
         const commentEnd = html.indexOf("-->", pos + 4);
         if (commentEnd === -1) break;
-        pos = commentEnd + 3;
+        readText(pos);
+        pos = textFrom = commentEnd + 3;
         continue;
       }
       const inner = matchRawTextElement(html, lower2, pos);
@@ -5880,6 +5889,7 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         pos++;
         continue;
       }
+      readText(pos);
       if (inner.tag === "script") {
         const typeAttr = extractAttribute(inner.open.tagContent, "type");
         if (typeAttr?.toLowerCase() === "module" && inner.closed) {
@@ -5893,6 +5903,12 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
             bindComponent,
             ...modulePath !== null ? { modulePath } : {}
           });
+        } else if (inner.closed && ignoredContent === void 0) {
+          const type = typeAttr?.toLowerCase().trim() ?? "";
+          const isModuleText = /^\s*export\s+default\b/.test(html.slice(inner.open.end, inner.contentEnd));
+          if (type === "application/json" || isModuleText && (type === "" || type === "text/javascript")) {
+            ignoredContent = { kind: isModuleText ? "script" : "json", start: pos, end: inner.open.end };
+          }
         }
       }
       if (!inner.closed) {
@@ -5901,13 +5917,15 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         wcsEnd = len;
         break;
       }
-      pos = afterCloseTag(html, inner.contentEnd);
+      pos = textFrom = afterCloseTag(html, inner.contentEnd);
       if (pos > wcsEnd) {
         wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
         wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
       }
     }
+    if (wcsCloseIdx !== -1) readText(wcsEnd);
     elements.push({
+      ...ignoredContent !== void 0 ? { ignoredContent } : {},
       mountPath,
       bindComponent,
       jsonAttr,
@@ -6028,7 +6046,7 @@ var config = {
   locale: typeof document !== "undefined" ? document.documentElement?.lang || "en" : "en",
   enableContractAnalyzer: false
 };
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "v5-migration"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard"];
 var NATIVE_COMMANDS = {
   "*": ["focus", "blur", "click", "scrollIntoView", "showPopover", "hidePopover", "togglePopover"],
   "dialog": ["show", "showModal", "close", "requestClose"],
@@ -6540,10 +6558,10 @@ var WCS_MANIFEST_VERSION = 2;
 var builtinFilterAliases = Object.freeze({});
 var DECLARATION_ALIASES = Object.freeze({});
 var STATE_API_ALIASES = Object.freeze({});
-var MODIFIER_FLAGS = Object.freeze(["prevent", "stop", "ro", "direct"]);
-var MODIFIER_KEYS = Object.freeze(["init", "sync"]);
+var MODIFIER_FLAGS = Object.freeze(["prevent", "stop", "ro", "direct", "delegate"]);
+var MODIFIER_KEYS = Object.freeze(["init"]);
 var INDEX_PARAM_PREFIX = "$";
-var BEHAVIOR_OPTION_KEYS = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+var BEHAVIOR_OPTION_KEYS = ["enableMustache"];
 function getWcsManifest() {
   return {
     version: WCS_MANIFEST_VERSION,
@@ -6879,17 +6897,20 @@ var IMPORT_STATEMENT_RE = /import\s+(?:[\s\S]*?\sfrom\s*)?['"][^'"]+['"]\s*;?/g;
 function buildCombinedScript(blocks) {
   const out = new VirtualCodeBuilder(WCS_PREAMBLE);
   const bodies = blocks.map((block) => {
-    const stripped = stripWcsImport(block.content);
+    const { code: stripped, blanks } = stripWcsImportRanges(block.content);
+    const gaps = [...blanks];
     const userCode = stripped.replace(IMPORT_STATEMENT_RE, (match, offset2) => {
       out.user(stripped, offset2, offset2 + match.length, block.contentStart);
       out.text("\n");
+      gaps.push([offset2, offset2 + match.length]);
       return " ".repeat(match.length);
     });
-    return { block, userCode };
+    gaps.sort((a, b) => a[0] - b[0]);
+    return { block, userCode, gaps };
   });
-  bodies.forEach(({ block, userCode }, index) => {
+  bodies.forEach(({ block, userCode, gaps }, index) => {
     const annotations = getterAnnotationOffsets(userCode);
-    const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations);
+    const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations, gaps);
     out.text("{\n");
     const exportMatch = /export\s+default\s+/.exec(userCode);
     if (exportMatch === null) {
@@ -6928,18 +6949,30 @@ var VirtualCodeBuilder = class {
   /**
    * `userCode.slice(from, to)` を足し、`sourceStart + from` から HTML へ結ぶ。
    * `annotations` のうち範囲内のオフセットの前に `GETTER_RETURN_ANNOTATION` を挟む。
+   * `gaps`（空白にした区間）はテキストだけ足し、結ばない。
    */
-  user(userCode, from, to, sourceStart, annotations = []) {
+  user(userCode, from, to, sourceStart, annotations = [], gaps = []) {
     let at2 = from;
     for (const offset2 of annotations) {
       if (offset2 < from || offset2 >= to) continue;
-      this.piece(userCode, at2, offset2, sourceStart);
+      this.piece(userCode, at2, offset2, sourceStart, gaps);
       this.code += GETTER_RETURN_ANNOTATION;
       at2 = offset2;
     }
-    this.piece(userCode, at2, to, sourceStart);
+    this.piece(userCode, at2, to, sourceStart, gaps);
   }
-  piece(userCode, from, to, sourceStart) {
+  piece(userCode, from, to, sourceStart, gaps) {
+    let at2 = from;
+    for (const [gapStart, gapEnd] of gaps) {
+      if (gapEnd <= at2 || gapStart >= to) continue;
+      this.mapped(userCode, at2, Math.max(at2, gapStart), sourceStart);
+      const end = Math.min(to, gapEnd);
+      this.code += userCode.slice(Math.max(at2, gapStart), end);
+      at2 = end;
+    }
+    this.mapped(userCode, at2, to, sourceStart);
+  }
+  mapped(userCode, from, to, sourceStart) {
     if (to <= from) return;
     this.mappings.push({ sourceOffsets: [sourceStart + from], generatedOffsets: [this.code.length], lengths: [to - from], data: fullFeatures });
     this.code += userCode.slice(from, to);
@@ -6984,8 +7017,8 @@ function createWcsHtmlVirtualCode(blocks, html) {
   };
 }
 function createScriptVirtualCode(block, index) {
-  const userCode = stripWcsImport(block.content);
-  const { code: wrappedCode, mappings } = wrapWithDefineState(userCode, block);
+  const { code: userCode, blanks } = stripWcsImportRanges(block.content);
+  const { code: wrappedCode, mappings } = wrapWithDefineState(userCode, block, blanks);
   return {
     id: `wcs-script-${index}`,
     languageId: "javascript",
@@ -7003,10 +7036,10 @@ function createScriptVirtualCode(block, index) {
     mappings
   };
 }
-function wrapWithDefineState(userCode, block) {
+function wrapWithDefineState(userCode, block, gaps = []) {
   const out = new VirtualCodeBuilder(WCS_PREAMBLE);
   const annotations = getterAnnotationOffsets(userCode);
-  const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations);
+  const user = (from, to) => out.user(userCode, from, to, block.contentStart, annotations, gaps);
   const match = /\bdefineState\s*\(/.test(userCode) ? null : /export\s+default\s+/.exec(userCode);
   if (match === null) {
     user(0, userCode.length);
@@ -7022,10 +7055,18 @@ function wrapWithDefineState(userCode, block) {
   return { code: out.code, mappings: out.mappings };
 }
 function stripWcsImport(code) {
-  return code.replace(
+  return stripWcsImportRanges(code).code;
+}
+function stripWcsImportRanges(code) {
+  const blanks = [];
+  const stripped = code.replace(
     /import\s*\{[^}]*\}\s*from\s*['"](?:@wcstack\/state(?:\/[^'"]*)?|https?:\/\/[^'"]*\/@wcstack\/state(?:@[^'"/]*)?(?:\/[^'"]*)?)['"];?[ \t]*/g,
-    (match) => match.replace(/[^\n]/g, " ")
+    (match, offset2) => {
+      blanks.push([offset2, offset2 + match.length]);
+      return match.replace(/[^\n]/g, " ");
+    }
   );
+  return { code: stripped, blanks };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

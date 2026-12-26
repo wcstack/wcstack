@@ -60,8 +60,17 @@ import {
  * `$resolve` / `$update`（4.16）/ `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）は受け付けない ＝
  * 受け付けないことを報告する（ランタイムは `getPathInfo` の不変条件で `wcs/recursion-unsupported`）。
  * 正式名と旧名の**両方**を並べること — 片方だけだと、そちらを書いた人にしか診断が出ない。
+ *
+ * The `$eq` family: `$eq(path, key)` and `$eqPath(path, keyPath)` read `path` as the proxy reads a path — `**` there is
+ * bound to the depth being evaluated, as in `this["nodes.**.x"]` (the recursion add-on wraps the engine's resolve).
+ * `$eqPath`'s key path and `$eqIndex`'s path are made into a pattern directly, which refuses `**` on every call
+ * (state's engine.ts: `this.pattern(keyPath)` → `onPatternCreated`): `this.$eqPath("selectedId", "tree.**.id")` in a
+ * recursive getter failed every row (the org-planner seam app), where `this.$eq("selectedId", this["tree.**.id"])` works.
  */
-const RECURSION_APIS = ['getAll', 'setAll', 'resolve', 'update', 'postUpdate', 'dependOn', 'trackDependency'] as const;
+const RECURSION_APIS = ['getAll', 'setAll', 'resolve', 'update', 'postUpdate', 'dependOn', 'trackDependency', 'eqPath', 'eqIndex', 'eq'] as const;
+
+/** The `$eq` APIs whose first argument is a path read as the proxy reads one (a `**` there is bound to the depth). */
+const EQ_READ_APIS: ReadonlySet<string> = new Set(['$eq', '$eqPath']);
 
 /**
  * `**` を解釈しない API（`$getAll` / `$setAll` 以外）→ `recursionUnsupported` の site。
@@ -74,6 +83,7 @@ const UNSUPPORTED_API_SITE = {
   $postUpdate: 'postUpdate',
   $dependOn: 'dependOn',
   $trackDependency: 'trackDependency',
+  $eqIndex: 'eqIndex',
 } as const;
 
 /**
@@ -375,6 +385,17 @@ function validateApiCalls(
     if (parsed === null) continue;
     regex.lastIndex = parsed.end;
     if (parsed.args.length === 0) continue;
+    // `$eqPath(path, keyPath)`: the key path is refused before the path is read (the runtime's order)
+    if (api === '$eqPath' && parsed.args.length > 1) {
+      const keyArg = parsed.args[1];
+      const keyPath = literalString(keyArg);
+      if (keyPath !== null && hasRecursionWildcard(keyPath)) {
+        const keyStart = offset + parsed.starts[1] + (keyArg.length - keyArg.trimStart().length);
+        push(out, WcsDiagnosticCode.RecursionUnsupported, keyStart, offset + parsed.starts[1] + keyArg.trimEnd().length,
+          msgs.recursionUnsupported(keyPath, 'eqPath'));
+        continue;
+      }
+    }
     const pathArg = parsed.args[0];
     const path = literalString(pathArg);
     if (path === null) continue;
@@ -412,6 +433,8 @@ function validateApiCalls(
       push(out, WcsDiagnosticCode.RecursionAnchor, start, end, msgs.recursionAnchorMismatch(path, spec.recursiveAnchor));
       continue;
     }
+    // (a bound read, as `this["nodes.**.x"]`: whether there is a depth to bind is the runtime's — wcs/recursion-context)
+    if (EQ_READ_APIS.has(api)) continue;
     if (api === '$getAll') {
       // 添字省略（＝評価深さへの束縛。`undefined` リテラルも同じ）と `[]`（＝全深さ）は正当。
       // 非空の接頭辞と、配列でないと断定できる値（`null` / 文字列・数値・真偽値・オブジェクト

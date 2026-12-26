@@ -327,6 +327,17 @@ describe('RouteCore', () => {
   });
 
   describe('guardCheck', () => {
+    it('例外を投げた・reject したガードは、falsy と同じく guard 属性のパスへ拒み、投げられたものを持つこと', async () => {
+      const failure = new TypeError('Cannot read properties of undefined');
+      for (const handler of [() => { throw failure; }, async () => { throw failure; }]) {
+        const core = new RouteCore();
+        core.parsePath('/recipes/:id', { hasGuard: true, guardFallback: '/recipes' });
+        core.guardHandler = handler;
+        await expect(core.guardCheck({ path: '/recipes/1', routes: [], params: {}, typedParams: {}, lastPath: '/' }))
+          .rejects.toMatchObject({ fallbackPath: '/recipes', failure: { error: failure } });
+      }
+    });
+
     it('guardがない場合は何もしない', async () => {
       const core = new RouteCore();
       core.parsePath('/test');

@@ -82,18 +82,24 @@ describe("forms add-on: state が束ねる前のフォーム（v4-direction §5.
     expect(heard).toEqual([]);
   });
 
-  it("onsubmit#prevent を宣言したフォームは、state が束ねる前でもブラウザが送らない。#prevent の無いフォーム・form でないものは止めない", () => {
+  // 5.0: state's onsubmit: prevents a form that names neither where nor how (dom/plan.ts sends — submit-default.test.ts):
+  // before it binds the form, the browser does not send one either. A button's formaction / formmethod is left to state:
+  // the submit is kept, and submitted again with that button once the form is bound, when state lets the browser send it
+  it("state が防ぐ送信（#prevent、5.0 からは action も method も無いフォームの onsubmit:）は、束ねる前でもブラウザが送らない（送ったボタンの formaction / formmethod は束ねた後の state に任せる）。action・method のある onsubmit: のフォーム・束縛の無いフォーム・form でないものは止めない", () => {
     const host = document.createElement("div");
-    host.innerHTML = `<form id="p" data-wcs="onsubmit#prevent: go"></form><form id="ps" data-wcs="value: x; onsubmit#stop, prevent: go"></form>
-      <form id="h" data-wcs="onsubmit: go"></form><form id="n"></form><div id="d" data-wcs="onsubmit#prevent: go"></div>`;
+    host.innerHTML = `<form id="p" action="/x" data-wcs="onsubmit#prevent: go"></form><form id="ps" data-wcs="value: x; onsubmit#stop, prevent: go"></form>
+      <form id="h" data-wcs="onsubmit: go"><button id="hb">b</button><button id="hf" formaction="/y">f</button><button id="hm" formmethod="get">m</button></form>
+      <form id="a" action="/x" data-wcs="onsubmit: go"></form><form id="m" method="post" data-wcs="onsubmit: go"></form>
+      <form id="n"></form><div id="d" data-wcs="onsubmit#prevent: go"></div>`;
     document.body.appendChild(host);
     try {
-      const submit = (id: string) => {
-        const e = new Event("submit", { bubbles: true, cancelable: true });
+      const submit = (id: string, by?: string) => {
+        const e = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: by === undefined ? null : host.querySelector(`#${by}`) as HTMLElement });
         host.querySelector(`#${id}`)!.dispatchEvent(e);
         return e.defaultPrevented;
       };
-      expect(["p", "ps", "h", "n", "d"].map(submit)).toEqual([true, true, false, false, false]);
+      expect(["p", "ps", "h", "a", "m", "n", "d"].map((id) => submit(id))).toEqual([true, true, true, false, false, false, false]);
+      expect([submit("h", "hb"), submit("h", "hf"), submit("h", "hm")]).toEqual([true, true, true]);
     } finally {
       host.remove();
     }

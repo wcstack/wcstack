@@ -23,6 +23,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -736,6 +747,8 @@ declare class RouteCore extends EventTarget {
      * - falsy（false / undefined / null / ""）→ `guard` 属性のパスへ
      * - オブジェクト → 許可し、ロード済みデータとして返す（runGuardPhase が集約）
      * - true → 許可（データ無し = null）
+     * - 例外・reject → falsy と同じく `guard` 属性のパスへ（5.0 から。読み込めなかったガードと同じく閉じる側に倒す。
+     *   それまでは遷移ごと失敗し、URL だけ変わって前の画面が残った — #1010）。報告は runGuardPhase
      */
     guardCheck(matchResult: IRouteMatchResult): Promise<GuardData | null>;
 }
@@ -822,6 +835,7 @@ declare class Link extends HTMLElement implements ILink {
     private _anchorElement;
     private _initialized;
     private _onClick?;
+    private _href;
     constructor();
     get uuid(): string;
     /**
@@ -832,6 +846,15 @@ declare class Link extends HTMLElement implements ILink {
      */
     get to(): string;
     set to(value: string | null | undefined);
+    /**
+     * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+     * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+     * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+     */
+    get href(): unknown;
+    set href(value: unknown);
+    /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+    private _checkHref;
     /**
      * 最寄りの Router を返す。
      *
@@ -856,7 +879,7 @@ declare class Link extends HTMLElement implements ILink {
     private _setAnchorHref;
     connectedCallback(): void;
     /**
-     * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+     * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
      * hides the accessor: take it in through the setter
      */
     private _adoptOwnTo;

@@ -1,0 +1,17 @@
+{
+  "name": "wcstack-org-planner",
+  "private": true,
+  "type": "module",
+  "description": "Seam app: trees and diagrams, touched directly — a city office's reorganization planner: the organization as a tree written once with $recursion and drawn by a self-referential component, the same plan as an SVG chart, moves by dragging in either view or by the keyboard, undo, a diff against the current organization, and saving with conflict detection.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@wcstack/server": "^5.0.0-rc.2",
+    "@wcstack/state": "^5.0.0-rc.2",
+    "@wcstack/testing": "^5.0.0-rc.2",
+    "happy-dom": "^21.0.4",
+    "vitest": "^5.1.2"
+  }
+}

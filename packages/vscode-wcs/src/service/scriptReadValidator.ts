@@ -36,6 +36,8 @@
  *   `wcs/binding-path-missing` (the stamp-rally seam app — the contacts README's own Quick Start). Said once per slot,
  *   at its key (at the binding when no script of the page declares it); a JSDoc `@type` on the key has its paths
  *   checked, and then nothing is said.
+ *   And a getter whose result it could not read (`return Array.from(map.values())`, a local filled in a loop, a row
+ *   found in a volume's list — stateAnalyzer's `markUnreadGetters`), with no JSDoc `@type` / `@returns` (issue #1007).
  *
  * The existence is the bindings' (bindingValidator): the candidates of the document's states with the stateSchema's,
  * a stateSchema deciding where it is declared (`nonexistent` only), silence in a state that could not be read.
@@ -134,7 +136,7 @@ export function validateScriptReads(
         // (a path under it that something else declares — a getter `get "items.*.size"()`, a `$recursion`'s rows, a
         // key written beside a spread — is checked: it is not one of those the message counts)
         const count = boundPaths().filter((b) => b.startsWith(`${path}.`) && !pathExistsInCandidates(b, candidates, candidateSet)).length;
-        const span = spans.find((s) => candidate.path === s.name || candidate.path.startsWith(`${s.name}.`));
+        const span = spans.find((s) => candidate.path === s.name) ?? spans.find((s) => candidate.path.startsWith(`${s.name}.`));
         if (count === 0 || span === undefined) continue;
         out.push({
           code: WcsDiagnosticCode.PathDynamicUnknown,

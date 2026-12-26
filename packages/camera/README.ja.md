@@ -46,13 +46,13 @@ $on: {
 
 **属性:** `facing-mode`（`user`/`environment`）・`device-id`・`audio`（マイクを有効化）・`width`・`height`・`autostart`・`keep-alive`（ページ非表示時に停止しない・録画中に立てる）。
 
-**`null` と `undefined`。** 入力（`audio`・`facingMode`・`deviceId`・`width`・`height`・`autostart`・`keepAlive`）はすべて属性に対応し、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります（`facingMode` は `user`、デバイス指定なし、幅・高さの制約なし、boolean は off）。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、どのカメラにも一致しない `deviceId` の exact 制約になることもありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。
+**`null` と `undefined`。** 入力（`audio`・`facingMode`・`deviceId`・`width`・`height`・`autostart`・`keepAlive`）はすべて属性に対応し、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります（`facingMode` は `user`、デバイス指定なし、幅・高さの制約なし、boolean は off）。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、どのカメラにも一致しない `deviceId` の exact 制約になることもありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。
 
 **コマンド:** `start()`・`stop()`・`switchCamera()`（前後カメラ切替）。
 
 **バインド可能な値:** `active`（ストリーム生存）・`permission` / `audioPermission`（`prompt`/`granted`/`denied`/`unsupported`。4.5 から、このページでカメラ／マイクを使えないとき — secure context でない、Permissions-Policy が切っている — も `unsupported`。そのとき `start()` はブラウザに聞かず、`errorInfo` は理由付きの `capability-missing`）・`deviceId`（ストリームが使っているデバイス。`wcs-camera:device-changed` で publish。プロパティを読むと、決まった後はこの値、それまでは要求した `device-id` を返す。要求そのものは属性に残る）・`devices`（映像入力の一覧。`[{ deviceId, label, groupId, kind: "videoinput" }]`。許可されるまで label は空）・`error`・`errorInfo`（`WcsIoErrorInfo | null`——`error` から派生するシリアライズ可能な失敗分類。`wcs-camera:error-info-changed` で publish。下記「注意・落とし穴」参照）。
 
-**イベント（event-token）:** `streamReady`（`wcs-camera:stream-ready`、detail = 生 `MediaStream`）・`error`・`ended`（OS によるトラック剥奪）。`streamReady` の「プロパティ」は event-token 配線用で、値としてバインドしないでください。
+**イベント（event-token）:** `streamReady`（`wcs-camera:stream-ready`、detail = 生 `MediaStream`）・`error`・`ended`（OS によるトラック剥奪）。`streamReady` の「プロパティ」は event-token 配線用で、値としてバインドしないでください。5.0 から、`@wcstack/state` はその束縛を拒み（`[wcs/handle-bound-as-value]`）、スプレッドはこれを除きます。
 
 ### ライフサイクル
 

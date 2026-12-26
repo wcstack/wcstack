@@ -15,7 +15,7 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 - **Automatic Hydration Data**: Generates `<wcs-ssr>` elements containing the state's data and the page-level templates, and marks rows, branches and text bindings with comments, for seamless client-side hydration.
 - **Async Data Fetching**: Supports `$connectedCallback` with `fetch()` — the server waits for `$connectedCallback` and the elements that report readiness before it serializes, and — since 4.3 — for a request a binding started (see [Server Communication with wcs-fetch](#server-communication-with-wcs-fetch)).
 - **RenderCore**: A headless, event-driven rendering class that follows the `wc-bindable` protocol for observable `html` / `loading` / `error` state.
-- **Zero Browser Dependencies**: Runs in Node.js. Its runtime dependencies are a DOM — happy-dom, and since 4.38 (not released yet) a faster fork of it: [The DOM Library](#the-dom-library) — and, since 4.35, acorn (it reads a state's module: [Long-lived processes](#rendertostringhtml-string-options-renderoptions-promisestring)). Since 4.35, in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850). Since 4.35, in Cloudflare Workers too — see [Cloudflare Workers](#cloudflare-workers).
+- **Zero Browser Dependencies**: Runs in Node.js. Its runtime dependencies are a DOM — happy-dom, and since 5.1 (not released yet) a faster fork of it: [The DOM Library](#the-dom-library) — and, since 4.35, acorn (it reads a state's module: [Long-lived processes](#rendertostringhtml-string-options-renderoptions-promisestring)). Since 4.35, in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850). Since 4.35, in Cloudflare Workers too — see [Cloudflare Workers](#cloudflare-workers).
 
 ### Unique Features
 - **Drop-in SSR**: No changes to your client-side templates. Add `enable-ssr` to `<wcs-state>` and render with `renderToString()`.
@@ -28,6 +28,8 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 ```bash
 npm install @wcstack/server
 ```
+
+Since 5.0 the package declares Node 22 or later (`engines`).
 
 ## Quick Start
 
@@ -106,7 +108,7 @@ Renders an HTML string containing `@wcstack/state` templates. Returns fully-rend
 > - Importing a package by its name (`import x from "pkg"`, `"#name"`) makes Node 22 print an `ExperimentalWarning` once per process (`vm.USE_MAIN_CONTEXT_DEFAULT_LOADER`); a relative path, a URL and `node:` do not.
 > - A module the server cannot compile so is imported as in 4.34, and stays: a file other than `.js` / `.mjs`, one without a default export, one that uses `import.meta` beyond `url`, `filename` and `dirname`; and any in Cloudflare Workers, which refuses `eval`. Of these, what a render assigns to the state's own keys (`this.user = …`) goes with the render; what it writes into an object the module itself made (`this["form.name"] = …`) stays.
 >
-> This needs `@wcstack/state` 4.35 (the version the server depends on). With an older one in your `bootstraps`, the state imports its module itself, as before.
+> This needs `@wcstack/state` 4.35 or later (the server depends on the state of its own version). With an older one in your `bootstraps`, the state imports its module itself, as before.
 
 > The last cleanup step asks the state provider to drop what it kept for that render (`reset()` on the ssr-snapshot builder). `@wcstack/state` 4.0 restarts its template ids there, so each render numbers its templates from `wcs-t0` again instead of counting up across renders. It runs after the window is closed, and it is optional: a provider without it is simply not asked. A snapshot is always scoped to its own document either way.
 
@@ -357,7 +359,7 @@ createServer(async (req, res) => {
 
 - Automatically awaits all custom elements with `static hasConnectedCallbackPromise = true`
 - Uses a stabilization loop: after awaiting, re-scans the DOM for newly added custom elements (up to 10 iterations), ensuring elements dynamically inserted during `$connectedCallback` are also awaited
-- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36, a `<wcs-layout src>` the loading of its file). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
+- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36, a `<wcs-layout src>` the loading of its file; since 5.0, a volume, `<wcs-state mount="…">`, its `$connectedCallback`, whose data was missing from the HTML before). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
 
 ### Router SSR
 
@@ -429,7 +431,7 @@ const ssrBody = await renderToString(template, {
 
 ## The DOM Library
 
-Since 4.38 (not released yet), the server renders on [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom), a fork of happy-dom 21.0.4 with fixes for rendering; up to 4.37, on `happy-dom` itself. A page's HTML is the same, but where happy-dom reads a `<template>` differently from browsers: a table's `<template>` without its end tag, or in the HTML an `innerHTML:` binding sets, is now read as they read it. A list of 1 000 rows renders about 1.8 times as fast, one of 10 000 rows about 9 times, a minimal page 1.3 times. What else differs is listed in [its README](https://github.com/wcstack/happy-dom/blob/wcs/v21.0.4/wcstack/README.md).
+Since 5.1 (not released yet), the server renders on [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom), a fork of happy-dom 21.0.4 with fixes for rendering; up to 5.0, on `happy-dom` itself. A page's HTML is the same, but where happy-dom reads a `<template>` differently from browsers: a table's `<template>` without its end tag, or in the HTML an `innerHTML:` binding sets, is now read as they read it. A list of 1 000 rows renders about 1.8 times as fast, one of 10 000 rows about 9 times, a minimal page 1.3 times. What else differs is listed in [its README](https://github.com/wcstack/happy-dom/blob/wcs/v21.0.4/wcstack/README.md).
 
 - **`happy-dom` no longer comes with the server.** A project that imports `happy-dom` itself — `new Window()` for `installGlobals()`, vitest's `environment: "happy-dom"` — has to list it: `npm install -D happy-dom`. `installGlobals()`, `waitForReady()` and `setInnerHTML()` work on its window as before.
 - **A process that already has a happy-dom window renders on that window's library** — under vitest's `environment: "happy-dom"`, or after `installGlobals()`. An element class extends the `HTMLElement` that is there when its package is evaluated, and a document of another library cannot construct it (`TypeError: Illegal constructor`). The first render decides, for the process: a test that renders a page and then hydrates it in its own window sets up the window first.

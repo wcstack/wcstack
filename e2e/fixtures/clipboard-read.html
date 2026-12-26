@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
+  <title>fixture: the clipboard README's read example</title>
+  <!-- #843: the read example of packages/clipboard/README.md, as written there: `text: pasted` on <wcs-clipboard>.
+       `text:` is the short form of `textContent:`, and up to 4.x it was read so on every element: a <wcs-clipboard>
+       declares no `textContent`, so the binding was refused (#38) — with the element's script first the page failed to
+       initialize, and the member `text` could be bound only through a spread. Since 5.0 `text:` on an element whose
+       declaration has a member named `text` binds that member. -->
+  <script type="module" src="/packages/state/dist/auto.min.js"></script>
+  <script type="module" src="/packages/clipboard/dist/auto.min.js"></script>
+</head>
+<body>
+  <wcs-state>
+    <script type="module">
+      export default {
+        pasted: "",
+        busy: false,
+        $commandTokens: ["paste"],
+        onPaste() { this.$command.paste.emit(); }
+      };
+    </script>
+  </wcs-state>
+
+  <wcs-clipboard
+    data-wcs="command.readText: $command.paste; text: pasted; loading: busy"></wcs-clipboard>
+  <button data-wcs="onclick: onPaste">Paste</button>
+  <p id="pasted" data-wcs="textContent: pasted"></p>
+</body>
+</html>

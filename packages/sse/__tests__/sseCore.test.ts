@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { SseCore } from "../src/core/SseCore";
 
 // EventSource モック（happy-dom には EventSource が無い）
@@ -61,14 +61,18 @@ class MockEventSource extends EventTarget {
 
 describe("SseCore", () => {
   let originalEventSource: typeof EventSource;
+  let random: MockInstance;
 
   beforeEach(() => {
     originalEventSource = globalThis.EventSource;
     (globalThis as any).EventSource = MockEventSource;
     MockEventSource.resetInstances();
+    // 再接続の待ちは既定で ±50% 揺らぐ（#856）。Math.random が 0.5 なら 1 倍: ここの試験は、待ちをちょうど reconnectInterval で数える
+    random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
 
   afterEach(() => {
+    random.mockRestore();
     (globalThis as any).EventSource = originalEventSource;
   });
 
@@ -637,6 +641,37 @@ describe("SseCore", () => {
   // ブラウザが諦めたストリーム（HTTP のエラー: 再起動中の 502、期限切れのトークンの 401）を
   // EventSource は再試行しない。継ぎ目アプリ 3 本が同じタイマーを手で書いた（state-collab-board・
   // shift-desk・family-ledger）。<wcs-ws> と同じ名前・同じ意味の opt-in。
+  describe("開き直しの待ちの揺らぎ（reconnectJitter、5.0 — #856。<wcs-ws> と同じ）", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** ブラウザが諦めてから、次の EventSource ができるまでの ms（`r` は Math.random の値） */
+    function waited(r: number, options: Parameters<SseCore["connect"]>[1]): number {
+      random.mockReturnValue(r);
+      const core = new SseCore();
+      core.connect("/feed", { autoReconnect: true, reconnectInterval: 1000, ...options });
+      MockEventSource.last.simulateOpen();
+      MockEventSource.last.simulateError(MockEventSource.CLOSED);
+      let ms = 0;
+      while (MockEventSource.instances.length < 2 && ms < 5000) { vi.advanceTimersByTime(1); ms++; }
+      core.close();
+      MockEventSource.resetInstances();
+      return ms;
+    }
+
+    it("既定は reconnectInterval の ±50%", () => {
+      expect(waited(0, {})).toBe(500);
+      expect(waited(0.75, {})).toBe(1250);
+    });
+
+    it("0 はちょうど reconnectInterval。1 より大きい値は 1、負の値と NaN は既定", () => {
+      expect(waited(0, { reconnectJitter: 0 })).toBe(1000);
+      expect(waited(0.75, { reconnectJitter: 2 })).toBe(1500);
+      expect(waited(0, { reconnectJitter: -1 })).toBe(500);
+      expect(waited(0, { reconnectJitter: Number.NaN })).toBe(500);
+    });
+  });
+
   describe("autoReconnect: ブラウザが諦めたストリームを開き直す", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });

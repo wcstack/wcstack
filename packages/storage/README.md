@@ -54,8 +54,8 @@ Primitive values (strings, numbers, booleans) work with just a `value` binding f
 <wcs-state>
   <script type="module">
     export default {
-      // null is what an empty key loads as — seed the element's real initial
-      // value, not a convenient one (see "5. Load-before-bind" below)
+      // up to 4.x null is what an empty key loads as — seed the element's real
+      // initial value, not a convenient one (see "5. Load-before-bind" below)
       username: null,
     };
   </script>
@@ -72,7 +72,7 @@ This is the default mode:
 - Set a `storage-key` to auto-load on connection
 - Bind to `value` for two-way persistence
 - Optionally bind `loading` and `error` as well
-- Add `#init=element` to the `value` binding so the stored value wins the initial sync — see [5. Load-before-bind](#5-load-before-bind-initelement) for why
+- Add `#init=element` to the `value` binding so the stored value wins the initial sync — see [5. Load-before-bind](#5-load-before-bind-initelement) for why. Since 5.0 the element wins it without the modifier, and a key that is not stored leaves the seed; the examples here keep `#init=element`, which does the same on 4.x
 
 ### 2. Persisting a form as one object
 
@@ -133,9 +133,9 @@ Five details that are easy to get wrong:
   },
   ```
 
-- With an empty key the first load writes the seed object once: `null` goes through the setter, and a write to an accessor pair always re-evaluates the getter. Nothing persisted is ever overwritten — a stored object is restored, then re-saved unchanged.
+- With an empty key the first load saves the seed object once. On 4.x `null` goes through the setter, and a write to an accessor pair always re-evaluates the getter; since 5.0 the key reads `undefined`, and the binding applies the getter's object to the element instead. Either way nothing persisted is ever overwritten — a stored object is restored, then re-saved unchanged.
 
-Why not bind `value` straight to `form`? A binding is re-applied only when its own path is assigned. A write to `form.name` — or, for a list, to `cart.0.quantity` — does not re-apply `value: form`, so the change is never saved: no error, and a reload brings back the old value. The getter above reads every field by path, so it re-evaluates on each edit. A list works the same way: a row getter that returns what to save and `$getAll` to collect it (`get "cart.*.saved"() { … }`, `get savedCart() { return this.$getAll("cart.*.saved", []); }`). `wcs-validate` reports the direct form as `wcs/input-nested-write`, `#init=element` on a slot seeded with anything but `null` as `wcs/storage-init-seed`, and an accessor pair bound without `#init=element` (whose getter's starting value is saved over the stored one) as `wcs/storage-seed-clobber`.
+Why not bind `value` straight to `form`? A binding is re-applied only when its own path is assigned. A write to `form.name` — or, for a list, to `cart.0.quantity` — does not re-apply `value: form`, so the change is never saved: no error, and a reload brings back the old value. The getter above reads every field by path, so it re-evaluates on each edit. A list works the same way: a row getter that returns what to save and `$getAll` to collect it (`get "cart.*.saved"() { … }`, `get savedCart() { return this.$getAll("cart.*.saved", []); }`). `wcs-validate` reports the direct form as `wcs/input-nested-write`. On a page that pins `@wcstack/state` or this package to 4.x it also reports `#init=element` on a slot seeded with anything but `null` (`wcs/storage-init-seed`) and an accessor pair bound without `#init=element`, whose getter's starting value is saved over the stored one (`wcs/storage-seed-clobber`); 5.0 does neither (since 5.0).
 
 This pattern is fixed by `packages/storage/__tests__/integration.accessorPairForm.test.ts` against the real `@wcstack/state`.
 
@@ -230,6 +230,8 @@ localStorage changes are automatically detected from other tabs:
 
 ### 5. Load-before-bind: `#init=element`
 
+**Since 5.0** the element declares `value` as `initial: "target"` ([the state's authority table](../state/README.md#binding-authority-init)): the stored value wins the first sync with a plain `value: todos`, and a key that is not stored reads `undefined` and leaves the seed (which is then saved). With `#init=element`, a key that is not stored leaves the seed too. A value the page writes after the state loaded, before the element is defined, is not a seed: the state's wins. What follows is the 4.x story, and the form that works on both.
+
 `<wcs-storage>` loads and announces the persisted value in its own `connectedCallback`. Depending on script loading, that can happen **before** `<wcs-state>` finishes attaching its bindings — with two consequences:
 
 1. **Clobber**: `value` is the one *bidirectional* member on this element, so its default binding authority is `state`. The initial state→element apply writes the state slot's seed into `value`, and the write-through save **overwrites the persisted data on every reload**.
@@ -256,8 +258,8 @@ One modifier closes both. `#init=element` makes the **element** the authority fo
 
 - `#init=element` **skips the initial state→element write** (no clobber) and **pulls the element's current `value` into the state slot** (no missed load).
 - Authority governs the *initial sync only*: every later `todos` assignment still flows state→element, so auto-save keeps working.
-- Seed the slot with the element's real initial value (`null` for an empty key) and null-guard reads through a derived getter. A convenient `[]` / `""` seed does not survive the initial pull anyway.
-- Needs `enableDirectionalInitialSync`, on by default (since v1.21.0; in 4.0 a key of the root state's `$behavior`, no longer a `bootstrapState()` option). If you turn it off (`$behavior: { enableDirectionalInitialSync: false }`), `#init=` throws; seed `undefined` and pull once in `$connectedCallback` instead.
+- Seed the slot with the element's real initial value (`null` for an empty key) and null-guard reads through a derived getter. On 4.x a convenient `[]` / `""` seed does not survive the initial pull anyway; since 5.0 it does.
+- Direction-aware initial sync is always on since 5.0. Up to 4.x it could be turned off (`$behavior: { enableDirectionalInitialSync: false }`), and then `#init=` threw.
 - Working examples: `examples/state-cross-tab-todo`, `examples/state-color-palette`.
 
 ## State Surface vs Command Surface
@@ -281,14 +283,13 @@ Controls storage operations from HTML, JS, or `@wcstack/state` bindings:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `storageKey` | `string` | Storage key (the attribute `storage-key`; since 4.6) |
-| `key` | `string` | The same input under its first name. React and Vue keep `key` for themselves (see [Framework Integration](#framework-integration)), and 5.0 removes it: since 4.34 an element given a `key` says so once, as `[wcs/v5-migration]` |
+| `storageKey` | `string` | Storage key (the attribute `storage-key`; since 4.6). Its one name since 5.0: [`key` is gone](#key-is-gone-50) |
 | `type` | `"local" \| "session"` | Storage type |
 | `value` | `any` | Setting this auto-saves (when not `manual`) |
 | `trigger` | `boolean` | One-way save trigger |
 | `manual` | `boolean` | Disables auto-load and auto-save |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`key`, `type`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default (no key, `local`, not manual). `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) `value = null` removes the key from storage (in `manual` mode it stages `null` for the next save); `value = undefined` does nothing — the stored entry is kept and nothing is staged. `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`storageKey`, `type`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default (no key, `local`, not manual). `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) `value = null` removes the key from storage (in `manual` mode it stages `null` for the next save); `value = undefined` does nothing — the stored entry is kept and nothing is staged. `trigger` ignores both.
 
 ## CSS styling with `:state()`
 
@@ -402,7 +403,7 @@ unbind();
 | Object / Array | `JSON.stringify()` result | `JSON.parse()` result |
 | String | As-is | Parsed if valid JSON, otherwise the raw string |
 | Number / boolean | `JSON.stringify()` result | `JSON.parse()` result |
-| `null` / `undefined` | Key removed | `null` |
+| `null` / `undefined` | Key removed | `undefined` — a key not stored, since 5.0; `null` up to 4.x |
 | A `Blob` / `File`, a `Map` / `Set`, binary data (anywhere in the value) | `{}` (JSON keeps none of them) | an empty object |
 
 This is the Core's `save(value)`. A recorded clip or a picked file kept in a saved draft comes back as `{}` after a reload; keep such values out of the stored one (IndexedDB or a server keeps them). Since 4.5 a save that holds one warns once per element (`[wcs/storage-unserializable]`), naming what and where. The element's `value` setter removes the key on `null` but ignores `undefined` (see [Input / Command Surface](#input--command-surface)).
@@ -416,7 +417,6 @@ The structural Core surface is normative across wcstack IO nodes ([async-io-node
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `storage-key` | `string` | — | Storage key (since 4.6) |
-| `key` | `string` | — | The storage key under its first name; it wins when both are written. 5.0 removes it — write `storage-key` |
 | `type` | `"local" \| "session"` | `local` | Storage type |
 | `manual` | `boolean` | `false` | Disables auto-load and auto-save |
 
@@ -435,6 +435,14 @@ The structural Core surface is normative across wcstack IO nodes ([async-io-node
 | `save()` | Save current value to storage |
 | `remove()` | Remove key from storage |
 
+Since 5.0 the declaration says what `load()`, `save()` and `remove()` requires: `requires: ["storageKey"]` (`StorageCore`'s: `["key"]`) — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a call without a key is refused as before (`[wcs/command-not-ready]`).
+
+#### `key` is gone (5.0)
+
+Since 5.0 the element's key is `storage-key` (the property `storageKey`) only. Up to 4.x it had a first name, `key`, which React and Vue keep for themselves ([Framework Integration](#framework-integration)); 4.34 announced the removal (`[wcs/v5-migration]`).
+
+An element given a `key` — the attribute, or the property — has no key: it loads nothing and saves nothing. It says so once, as `[wcs/storage-key-removed]`, with the `storage-key` to write; `wcs-validate` reports the markup under the same code (error). Reading the property `key` gives `undefined`. A `key` with the `storage-key`'s own value, written for an older release too, is not told; with another value it is, since 4.x took the `key`. In `@wcstack/state`, `key:` is not a member of the element (`#38`), and a spread (`...: store`) reads `store.storageKey`, not `store.key`. The headless `StorageCore` still takes its `key`.
+
 ## wc-bindable-protocol
 
 Both `StorageCore` and `<wcs-storage>` conform to the wc-bindable-protocol, enabling interop with any protocol-aware framework or component.
@@ -442,7 +450,7 @@ Both `StorageCore` and `<wcs-storage>` conform to the wc-bindable-protocol, enab
 The declaration follows the full wc-bindable interface model — three independent surfaces:
 
 - **`properties`** — observable outputs that `bind()` subscribes to (`value`, `loading`, `error`, and the Shell's `trigger`)
-- **`inputs`** — the settable surface (`key`, `type`, …); declarative metadata that tooling, codegen, and remote proxying read
+- **`inputs`** — the settable surface (`storageKey` — the Core's `key` —, `type`, …); declarative metadata that tooling, codegen, and remote proxying read
 - **`commands`** — invocable methods (`load`, `save`, `remove`); a binding system such as `@wcstack/state` can invoke them by name
 
 Per the protocol, only `properties` is interpreted by core `bind()`; `inputs` / `commands` (and the `attribute` / `async` hints) are descriptive. They do **not** create implicit two-way data flow.
@@ -488,7 +496,6 @@ static wcBindable = {
     { name: "trigger", event: "wcs-storage:trigger-changed" },
   ],
   inputs: [
-    { name: "key" },
     { name: "storageKey" },
     { name: "type" },
     { name: "value" },
@@ -498,7 +505,7 @@ static wcBindable = {
 };
 ```
 
-The Shell's inputs intentionally carry no `attribute` hint: the `key` / `storageKey` / `type` / `manual` setters already reflect to their attributes, so a binding system that mirrors `inputs[].attribute` would set the attribute twice.
+The Shell's inputs intentionally carry no `attribute` hint: the `storageKey` / `type` / `manual` setters already reflect to their attributes, so a binding system that mirrors `inputs[].attribute` would set the attribute twice.
 
 ## TypeScript Types
 
@@ -539,7 +546,7 @@ interface WcsStorageValues<T = unknown> extends WcsStorageCoreValues<T> {
 - `value` is bound to a state path, reflected in the UI
 - User interactions update state, which auto-saves back to storage
 - State survives page reloads
-- The binding takes `#init=element` and the slot starts as `null` (Quick Start 5), so a reload never overwrites what was saved
+- The binding takes `#init=element` and the slot starts as `null` (Quick Start 5), so a reload never overwrites what was saved — since 5.0 a plain `value:` binding does the same
 
 Persistence looks just like any other state update.
 
@@ -547,7 +554,7 @@ Persistence looks just like any other state update.
 
 `<wcs-storage>` is CSBC + `wc-bindable-protocol`, so it works in any framework via thin `@wc-bindable/*` adapters.
 
-**Write `storage-key` in a framework's template, not `key`** (since 4.6). React and Vue keep `key` for themselves and never hand it to the element: `<wcs-storage storage-key="…">` in JSX or a Vue template has no key, so it loads and stores nothing, and the element now warns `[wcs/command-not-ready]` at its first save. `storage-key` (the property `storageKey`) is the same input; the examples below use it in every framework. On 4.5 and earlier, set the property through a ref: `el.key = "app-settings"`.
+**Write `storage-key` in a framework's template, not `key`** (since 4.6). React and Vue keep `key` for themselves and never hand it to the element: `<wcs-storage key="…">` in JSX or a Vue template has no key, so it loads and stores nothing, and the element warns `[wcs/command-not-ready]` at its first save. `storage-key` (the property `storageKey`) reaches the element in every framework, and is the one name since 5.0; the examples below use it. On 4.5 and earlier, set the property through a ref: `el.key = "app-settings"`.
 
 ### React
 
@@ -722,22 +729,22 @@ bootstrapStorage({
 
 ## Design Notes
 
-- **Since 4.8, a reconnect loads in a microtask.** The first connect loads at once — a binding attached in the same task pulls `value` and expects it loaded. A reconnect loads one microtask later, with the `key` as it is then ([timing contract](../../docs/timing-and-firing-contract.md) §23): `@wcstack/router` puts a route's elements back on a parameter-only navigation before `@wcstack/state` writes the next route's inputs, and loading at once read the previous route's key and published its value for a moment.
+- **Since 4.8, a reconnect loads in a microtask.** The first connect loads at once — a binding attached in the same task pulls `value` and expects it loaded. A reconnect loads one microtask later, with the `storage-key` as it is then ([timing contract](../../docs/timing-and-firing-contract.md) §23): `@wcstack/router` puts a route's elements back on a parameter-only navigation before `@wcstack/state` writes the next route's inputs, and loading at once read the previous route's key and published its value for a moment.
 - `value`, `loading`, `error` are **output state**
-- `key`, `type`, `trigger` are **input / command surface**
-- `trigger` is intentionally one-way: writing `true` saves, reset signals completion. `save()` is never-throw (a failure such as an unset `key` is routed to the `error` property, not thrown); `trigger` is reset to `false` and the completion event fires regardless, so it never gets stuck in the `true` state.
+- `storageKey`, `type`, `trigger` are **input / command surface**
+- `trigger` is intentionally one-way: writing `true` saves, reset signals completion. `save()` is never-throw (a failure such as an unset key is routed to the `error` property, not thrown); `trigger` is reset to `false` and the completion event fires regardless, so it never gets stuck in the `true` state.
 - The `value` setter auto-saves when not in `manual` mode
 - **`value` setter vs `save()` / `trigger`**: assigning `value` (non-manual) persists the *assigned* argument (write-through). `save()` and `trigger`, by contrast, persist the *current* `value` — which a prior `load()` or a cross-tab `storage` event may have updated. This means `trigger`/`save()` can write back a value that arrived from another tab.
 - **`value` in `manual` mode**: the `value` setter **stages** the value (no storage write) instead of persisting it. `el.value = x` updates the readable value (`el.value === x`) but does **not** touch storage; the actual write happens only via `save()` / `trigger`. This is what makes the `value: …` + `trigger: …` binding pair work — the bound value is staged, then committed on trigger.
 - **No echo guard on the non-manual `value` path**: only the *staging* path (the Core `value` setter, used in `manual` mode) skips a same-value `value-changed` re-dispatch. The main non-manual path (`value` setter → `save()`) is deliberately write-through: every assignment persists and re-emits `value-changed`, even when the assigned value equals the current one. This is intentional — the write-through contract above must hold, and same-tab `storage` events do not re-fire, so there is no feedback loop. In a `data-wcs="value: x"` two-way binding the echoed `value-changed` is harmless: `@wcstack/state` dedups the round-trip on its side.
 - **`save` command arity**: the headless Core takes `save(value)`, while the Shell exposes `save()` (persists the current value). Both appear under the same `commands` name `save`; the protocol's `commands` metadata is descriptive and arity-less, so this is contractual, not a protocol violation.
 - **Invalid `type`**: any `type` attribute other than `"session"` is treated as `"local"`. An invalid value (e.g. `type="sesion"`) falls back to `local` rather than throwing, and the element warns `[wcs/storage-type-invalid]` once per value: the data is kept on disk after the session ends.
-- **Runtime `type` change**: changing the `type` attribute after connection updates the Core's storage area for subsequent operations but does **not** re-load from the new area (only `key` changes auto-reload in non-manual mode). Re-load explicitly with `load()` if you need the value from the newly selected area.
+- **Runtime `type` change**: changing the `type` attribute after connection updates the Core's storage area for subsequent operations but does **not** re-load from the new area (only `storage-key` changes auto-reload in non-manual mode). Re-load explicitly with `load()` if you need the value from the newly selected area.
 - **`error` shape**: on a storage failure, `error` is set to a `WcsStorageError` (`{ operation, message }`) identifying which call failed (`load` / `save` / `remove`, or `type` for an invalid headless `type` assignment). Operations are **never-throw**: calling one with no key does **not** throw — it is surfaced on `error` as `{ operation, message: "key is required." }` (and dispatched as `wcs-storage:error`), and the element warns `[wcs/command-not-ready]`, once until it has a key again (since 4.8; before, once per element). In practice `error` is therefore always either a `WcsStorageError` or `null`; the wider `WcsStorageError | Error | null` type is kept for forward compatibility and consistency with sibling packages.
 - **`errorInfo` taxonomy**: an **additive** bindable output (`wcs-storage:error-info-changed`) that classifies the same failure into a serializable `WcsIoErrorInfo` with a stable `code` / `phase` / `recoverable`, without changing the `error` shape. Validation failures (invalid `type` / missing `key`) are `invalid-argument` (phase `start`, not recoverable). A caught storage exception is phase `execute` and classified by its `Error.name`: `QuotaExceededError` → `quota-exceeded` (recoverable — succeeds once space is freed), `SecurityError` → `not-allowed` (storage access denied, not recoverable), anything else → `storage-error`. An answer to another tab that the element no longer saves is `save-loop` (phase `execute`, not recoverable; [§2](#2-persisting-a-form-as-one-object)). `errorInfo` transitions exactly when `error` does (cleared to `null` on any successful operation); the shared `WcsIoErrorInfo` type and the `WCS_STORAGE_ERROR_CODE` constants are exported.
 - JSON auto-serialization handles objects, arrays, and primitives transparently
-- Saving `null` removes the key from storage (so does the Core's `save(undefined)`); assigning `undefined` to the element's `value` is a no-op that keeps the stored entry
-- Cross-tab sync via `storage` event works only with localStorage. The Shell binds the watcher to its current `key` / `type` on connect (and re-binds on re-attach), so cross-tab sync works even in `manual` mode where no auto-load runs. Changing the `key` attribute after connection always re-syncs the Core key, so cross-tab sync follows the new key even in `manual` mode or when the key is cleared. A successful cross-tab update also clears any stale `error` (just like `load()` / `save()` / `remove()` do at the start of a successful operation), so a fresh value never coexists with a leftover error from an earlier failure.
+- Saving `null` removes the key from storage (so does the Core's `save(undefined)`); assigning `undefined` to the element's `value` is a no-op that keeps the stored entry. Since 5.0 a key that holds nothing reads `undefined` — a load, `remove()`, a removal in another tab — and a `null` written stays `null` until the next load; up to 4.x all of them read `null`
+- Cross-tab sync via `storage` event works only with localStorage. The Shell binds the watcher to its current `storage-key` / `type` on connect (and re-binds on re-attach), so cross-tab sync works even in `manual` mode where no auto-load runs. Changing the `storage-key` attribute after connection always re-syncs the Core key, so cross-tab sync follows the new key even in `manual` mode or when the key is cleared. A successful cross-tab update also clears any stale `error` (just like `load()` / `save()` / `remove()` do at the start of a successful operation), so a fresh value never coexists with a leftover error from an earlier failure.
 - `manual` is useful when you want explicit control over save timing
 
 ## License

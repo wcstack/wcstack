@@ -176,7 +176,7 @@ npm install @wcstack/websocket
 
 接続が異常切断された場合（クローズコード 1000 以外）、`<wcs-ws>` は自動的に再接続します:
 
-- `reconnect-interval` ミリ秒待機（デフォルト: 3000）
+- `reconnect-interval` ミリ秒待機（デフォルト: 3000）。待ちは `reconnect-jitter` で無作為に揺れる: 5.0 から既定で ±50% —— デプロイや proxy の切り替えで同時に切れた接続が、同じ瞬間につなぎ直さない。`reconnect-jitter="0"` は 4.x と同じくちょうど待つ
 - 最大 `max-reconnects` 回リトライ（デフォルト: Infinity）
 - 再接続成功時にリトライカウントをリセット
 
@@ -212,7 +212,7 @@ HTML、JS、または `@wcstack/state` バインディングから接続とメ�
 | `send` | `any` | 値を設定するとデータを送信（オブジェクトは自動文字列化）。ソケットが開く前は拒まれる: `error`（`invalid-state`）に流れ、メッセージは失われ、要素が `[wcs/command-not-ready]` で警告する（ソケットがまた開くまで 1 回 — 4.8 から。それまでは 1 要素につき 1 回） |
 | `manual` | `boolean` | DOM 接続時の自動接続を無効化 |
 
-**`null` と `undefined`。** 属性に対応する入力（`url`・`protocols`・`autoReconnect`・`reconnectInterval`・`maxReconnects`・`binaryType`・`staleAfter`・`manual` — [要素一覧](#要素一覧)参照）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。こうして戻った `url` はほかの `url` 変更と同じく接続し直します。4.26 から、クリアした `url` —— `null`、`""`、属性の除去、マークアップに無いときの `undefined` —— は `close()` と同じに接続を閉じます: 開いているソケットは閉じ、その `close` イベントが `connected: false` と `readyState` `3` を知らせます。接続中のソケットは手放して終わりをその場で知らせ、待っている `auto-reconnect` も外します。サインアウトで `null` を返す getter は、前の利用者の接続を閉じます。4.25 までは開いたまま届き続け、`close()` を呼ぶ必要がありました。`manual` の要素の接続も閉じます（閉じることは接続ではありません）。判断はマイクロタスクで行うので（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）、タスクの終わりに接続と同じ `url` になっていれば —— クリアして書き戻した、変えて戻した —— 閉じも接続し直しもしません。`trigger` と `send` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`url`・`protocols`・`autoReconnect`・`reconnectInterval`・`maxReconnects`・`binaryType`・`staleAfter`・`manual` — [要素一覧](#要素一覧)参照）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。こうして戻った `url` はほかの `url` 変更と同じく接続し直します。4.26 から、クリアした `url` —— `null`、`""`、属性の除去、マークアップに無いときの `undefined` —— は `close()` と同じに接続を閉じます: 開いているソケットは閉じ、その `close` イベントが `connected: false` と `readyState` `3` を知らせます。接続中のソケットは手放して終わりをその場で知らせ、待っている `auto-reconnect` も外します。サインアウトで `null` を返す getter は、前の利用者の接続を閉じます。4.25 までは開いたまま届き続け、`close()` を呼ぶ必要がありました。`manual` の要素の接続も閉じます（閉じることは接続ではありません）。判断はマイクロタスクで行うので（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）、タスクの終わりに接続と同じ `url` になっていれば —— クリアして書き戻した、変えて戻した —— 閉じも接続し直しもしません。`trigger` と `send` はどちらも無視します。
 
 ## `:state()` による CSS スタイリング
 
@@ -389,6 +389,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `manual` | `boolean` | `false` | 自動接続を無効化 |
 | `auto-reconnect` | `boolean` | `false` | 自動再接続を有効化 |
 | `reconnect-interval` | `number` | `3000` | 再接続間隔（ミリ秒） |
+| `reconnect-jitter` | `number` | `0.5` | 再接続間隔を無作為に揺らす割合。`0`（ちょうど）から `1`。5.0 から。4.x はちょうど待った |
 | `max-reconnects` | `number` | `Infinity` | 最大再接続回数 |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | 受信バイナリフレームを `message` でどう表現するか。`arraybuffer` 以外の値は `blob` に正規化される |
 | `stale-after` | `number` | `0` | この時間（ms）メッセージが届かない開いた接続を失われたとみなす（`0`: しない）。接続するときに読む。4.8 から |
@@ -411,6 +412,8 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `connect()` | WebSocket 接続を開く |
 | `sendMessage(data)` | 接続経由でデータを送信 |
 | `close(code?, reason?)` | 接続を閉じる。4.25 から、`code` の位置にある数でないもの —— `on…: $command.x` の束縛が最初に渡すイベント —— は無視し、`reason` も一緒に無視します: トークンに直結した「切断」ボタンで接続が閉じます（以前はイベントが `WebSocket.close()` に届いて例外になり、ソケットは開いたままでした） |
+
+5.0 から、宣言は `sendMessage`（と `WebSocketCore` の `send`）が要るものを言います: `requires: ["connected"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、ソケットが開く前に送るメッセージは今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 ## wc-bindable-protocol
 
@@ -465,6 +468,7 @@ static wcBindable = {
     { name: "protocols", attribute: "protocols" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "binaryType", attribute: "binary-type" },
     { name: "manual", attribute: "manual" },

@@ -119,12 +119,23 @@ export function rootMoved(engine: Engine, phase: string): void {
   }
 }
 
-/** Reports a volume that will not graft, releases its slot and settles its promise. */
+/** Reports a volume that will not graft (`:state(error)` too), releases its slot and settles its promise. */
 function fail(v: Volume, message: string): void {
   report(`${PREFIX(v.path)} ${message}`);
+  (v.el as WcsState).phase("error");
   release(v);
   v.settle?.();
   v.settle = null;
+}
+
+/**
+ * What the element is still doing, for a server (the readiness protocol's `pendingPromise`, as a
+ * `<wcs-fetch>`'s request): its `$connectedCallback`, whose data the server's HTML went out without.
+ * Not `connectedCallbackPromise`: that one says that the volume has grafted, and the root's own
+ * `$connectedCallback` may be waiting for it to call into the volume (README).
+ */
+interface Pending extends HTMLElement {
+  pendingPromise?: Promise<void> | null;
 }
 
 function callLifecycle(v: Volume, name: "$connectedCallback" | "$disconnectedCallback"): void {
@@ -132,7 +143,13 @@ function callLifecycle(v: Volume, name: "$connectedCallback" | "$disconnectedCal
   if (typeof fn !== "function") return;
   try {
     const r = fn.call(v.chroot);
-    if (r !== null && typeof r === "object" && typeof r.then === "function") r.then(undefined, report);
+    if (r !== null && typeof r === "object" && typeof r.then === "function") {
+      const el: Pending = v.el;
+      const done: Promise<void> = Promise.resolve(r).then(() => {}, report).then(() => {
+        if (el.pendingPromise === done) el.pendingPromise = null;
+      });
+      if (name === "$connectedCallback") el.pendingPromise = done;
+    }
   } catch (e) {
     report(e);
   }
@@ -146,7 +163,9 @@ function graft(v: Volume, engine: Engine): void {
   let at: any = target;
   for (const s of segs) at = at == null ? undefined : at[s];
   // a root hydrated from a server snapshot (ssr/ssr.ts) has the volume's data there already: adopted
-  if (at !== undefined && (engine as any).hydrated !== true) return fail(v, `will not graft: the root state already has "${v.path}".`);
+  if (at !== undefined && (engine as any).hydrated !== true) return fail(v, `will not graft: the root state already has "${v.path}".${
+    // (what a volume grafted there before is not the author's to remove)
+    grafted.get(engine)?.some((o) => o.path === v.path) ? "" : " Remove it from the root state, or set it to undefined."}`);
   const chroot = chrootOf(engine, v.path);
   v.chroot = chroot;
   // the data; accessors and methods (bound to the chroot) apart, as root accessors at `p.<key>`,
@@ -242,6 +261,8 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
   const path = el.getAttribute("mount");
   if (path === null) return null;
   const v: Volume = { el, root, path, state: null, engine: null, chroot: null, settle: null };
+  // (a server asks the class first; set here, not in the core's: only a volume has one)
+  (el.constructor as { hasPendingPromise?: boolean }).hasPendingPromise = true;
   /** Takes the mount path on `root`, or says which volume holds it. */
   const take = (): string | null => {
     let held = slots.get(root);
@@ -251,7 +272,9 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
     // out of the page (the page's content replaced): that one yields, and never grafts. (One out of
     // the page that no other volume asks for still grafts when its root comes.)
     if (other !== undefined && other !== v && (other.engine === null ? other.el.isConnected : live(other.engine))) {
-      return `will not graft: another volume already holds "${path}".`;
+      // (one that left the page holds it still — a grafted volume keeps its path: a part of the page replaced with the
+      // root left in place, #870 — and the new data goes to the root's path instead)
+      return `will not graft: another volume already holds "${path}"${other.el.isConnected ? "." : ` (it left the page, but a grafted volume keeps its path): write the new data to "${path}" on the root instead.`}`;
     }
     if (other !== undefined && other !== v && other.engine === null) {
       const list = waiting.get(root);
@@ -272,6 +295,7 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
   return {
     // a volume that cannot load resolves its connectedCallbackPromise (3.x; it reports, as below)
     lenient: true,
+    pending: () => v.engine === null,
     start(state): Promise<void> | void {
       if (contested) problem = take();
       if (problem !== null) return fail(v, problem);

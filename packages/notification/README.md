@@ -140,7 +140,7 @@ It relays each click over `BroadcastChannel("wcs-notify")` (primary) and `client
 
 `notice` is a reactive input (no attribute): writing a changed value shows a notification. Per-call `notify(title, options)` options win per-key over these attribute defaults.
 
-**`null` and `undefined`.** The inputs backed by an attribute (`mode`, `body`, `icon`, `badge`, `tag`, `lang`, `dir`, `requireInteraction`, `silent`, `renotify`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) `notice` ignores both — no value is not a notification.
+**`null` and `undefined`.** The inputs backed by an attribute (`mode`, `body`, `icon`, `badge`, `tag`, `lang`, `dir`, `requireInteraction`, `silent`, `renotify`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) `notice` ignores both — no value is not a notification.
 
 ## Observable Properties (outputs)
 
@@ -162,6 +162,8 @@ It relays each click over `BroadcastChannel("wcs-notify")` (primary) and `client
 | `notify(title, options?)` | Show a notification; returns its identifying tag.                    |
 | `close(tag)` | Dismiss the notification(s) with `tag`. A Service Worker notification that is not displayed yet is dismissed as soon as it is. Since 4.37; before, Firefox left it open. |
 | `closeAll()` | Dismiss every notification this element has shown.                                |
+
+Since 5.0 the declaration says what `notify` requires: `requires: ["granted"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a notification shown without the permission is refused as before (`[wcs/command-not-ready]`).
 
 ## CSS styling with `:state()`
 

@@ -2,9 +2,9 @@
 
 > 🤖 **AI coding agents**: This README is a package-level reference, not the primary entry point for building a wcstack application. If you have not already done so, first read the repository [README](https://github.com/wcstack/wcstack#readme) and [AGENTS.md](https://github.com/wcstack/wcstack/blob/main/AGENTS.md), then use the [wcstack-app skill](https://github.com/wcstack/wcstack-skill).
 
-> **この README は 4.0 を説明しています。** 3.x から移行する場合は、[3.x からのアップグレード](#3x-からのアップグレード) と [3.x → 4.0 移行ガイド](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.ja.md) を読んでください。
+> **この README は 5.0 を説明しています。** 4.x から移行する場合は、[5.0 への移行](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) を読んでください。3.x から移行する場合は、[3.x からのアップグレード](#3x-からのアップグレード) と [3.x → 4.0 移行ガイド](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.ja.md) を読んでください。
 
-> **どこまで読めば足りるか。** 入力と、そこから計算した値でできたアプリ —— たいていのアプリ —— に要るのは 5 つの節です: [基本的な使い方](#基本的な使い方)、[状態の更新](#状態の更新)（パスへ代入する。配列はその場で変えず、新しい配列を代入する）、[バインディング構文](#バインディング構文)、[構造ディレクティブ](#構造ディレクティブ)、[パス getter](#パス-getter算出プロパティ)（ワイルドカード getter と `$getAll`）。カスタム要素や I/O ノード（`<wcs-fetch>`・`<wcs-storage>`）を配線するページでは [Web Component バインディング](#web-component-バインディング) と [バインディング authority](#バインディング-authority-init--sync) を、行が新しいオブジェクトとして戻ってくるとき（取り直し、ストレージからの復元）は [`$listKeys`](#listkeys--再取得された行の同一性) を足してください。テキストの `{{ }}` と `<!--@@: path -->` は同じバインドです: `<template>` の外ではコメントの形（state が読み込まれる前に何も見せない）、中ではどちらでもかまいません。残りはリファレンスです: [機能の表](#この原理から導かれる機能)が問いごとに節を示し、各節が注意する誤りのほとんどは `npx @wcstack/lint` が報告します。
+> **どこまで読めば足りるか。** 入力と、そこから計算した値でできたアプリ —— たいていのアプリ —— に要るのは 5 つの節です: [基本的な使い方](#基本的な使い方)、[状態の更新](#状態の更新)（パスへ代入する。配列はその場で変えず、新しい配列を代入する）、[バインディング構文](#バインディング構文)、[構造ディレクティブ](#構造ディレクティブ)、[パス getter](#パス-getter算出プロパティ)（ワイルドカード getter と `$getAll`）。カスタム要素や I/O ノード（`<wcs-fetch>`・`<wcs-storage>`）を配線するページでは [Web Component バインディング](#web-component-バインディング) と [バインディング authority](#バインディング-authority-init) を、行が新しいオブジェクトとして戻ってくるとき（取り直し、ストレージからの復元）は [`$listKeys`](#listkeys--再取得された行の同一性) を足してください。テキストの `{{ }}` と `<!--@@: path -->` は同じバインドです: `<template>` の外ではコメントの形（state が読み込まれる前に何も見せない）、中ではどちらでもかまいません。残りはリファレンスです: [機能の表](#この原理から導かれる機能)が問いごとに節を示し、各節が注意する誤りのほとんどは `npx @wcstack/lint` が報告します。
 
 **これは便利な既存FWの別実装ではありません。パスがビューとモデルの契約になる——フロントエンドの外で確立した系譜を、Web標準の上に持ち込む試みです。**
 
@@ -128,9 +128,9 @@
 |---|---|---|
 | **パスモデル** | ドットパスが state を指す。`*` は抽象添字、`**` は深さ、`$1` / `$2` は軸の名前 | [第一原理](#第一原理-パスが唯一の契約) · [ループインデックス変数](#ループインデックス変数1-2-) |
 | **バインディング構文** | 1 つの `data-wcs` 属性にプロパティ / テキスト / class / style / 属性 / イベントを載せる。テキストでは `{{ }}` と `<!--@@: path-->`、`<svg>` の内側でも同じ | [バインディング構文](#バインディング構文) · [Mustache](#mustache-構文) · [SVG](#svg-サポート) |
-| **イベント** | よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲される。`#direct` を付けたものは要素自身に付く | [イベントハンドリング](#イベントハンドリング) |
+| **イベント** | 5.0 から、`on*:` のハンドラは要素で聞く。`#delegate`（`delegation` の後付け）を付けるとルートで聞く —— 4.x がバブルするイベントすべてにしていたこと | [イベントハンドリング](#イベントハンドリング) |
 | **構造ディレクティブ** | `<template>` 上の `for` と `if` / `elseif` / `else` | [構造ディレクティブ](#構造ディレクティブ) |
-| **行の同一性** | 行は参照で差分を取るので、並べ替えや絞り込みで DOM を再利用する。`$listKeys` は再取得した配列でも行 DOM と行オブジェクトを保つ | [`$listKeys`](#listkeys--再取得された行の同一性) |
+| **行の同一性** | 行は参照で差分を取るので、並べ替えや絞り込みで DOM を再利用する。5.0 から、重ならない `id` を持つオブジェクトの一覧は、再取得しても行を保つ。`$listKeys` は行オブジェクトも保つか、別のフィールドで照合する | [`$listKeys`](#listkeys--再取得された行の同一性) |
 | **フォーム** | `input` / `select` / `textarea` の双方向バインディング、ラジオグループと単一値、チェックボックスグループと配列、`#ro` / `#onchange` / `#prevent` / `#stop` | [双方向バインディング](#双方向バインディング) · [修飾子](#修飾子) |
 | **フィルタ** | 48 種類の組み込み、チェーン可能、`<html lang>` を見るロケール依存フォーマット | [フィルタ](#フィルタ) · [ロケール](#ロケール) |
 | **派生状態** | パス getter がデータツリーの任意の深さの仮想プロパティを 1 箇所にフラットに宣言する。チェーンでき、setter も書ける | [パス getter](#パス-getter算出プロパティ) |
@@ -140,7 +140,7 @@
 | **getter が動く条件** | getter は遅延評価。評価需要は live binding・`$watch`・`$stream` の `args` の 3 箇所からしか生まれない | [評価のきっかけ](#評価のきっかけdemand-root) |
 | **モジュール化** | `mount=` がモジュールを 1 本のツリーに接ぎ木し、`state: path` が部分木をコンポーネントにマウントする。個別対応付けは単一キーを繋ぎ、マウントされたコンポーネントの getter はマウント点で公開される | [ボリューム](#追加の状態をマウントするmount) · [丸ごとマウント](#丸ごとマウントstate-path) |
 | **コンポーネント** | 排他的な 2 方式 — JavaScript クラス＋`bind-component` か、HTML だけの DCC か | [機構の選び方](#コンポーネント機構の選び方) |
-| **他要素との配線** | wc-bindable プロトコル、spread（`...: obj`）、`#init=` / `#sync=` の authority、settable な入力 | [バインディング authority](#バインディング-authority-init--sync) · [Spread](#spread-バインディング-) · [Inputs](#inputs-と-attribute-ヒント) |
+| **他要素との配線** | wc-bindable プロトコル、spread（`...: obj`）、`#init=` の authority、settable な入力 | [バインディング authority](#バインディング-authority-init) · [Spread](#spread-バインディング-) · [Inputs](#inputs-と-attribute-ヒント) |
 | **トークン** | command token が state から要素のメソッドを呼び、event token が要素のイベントを state へ戻す | [Command token](#command-tokenメソッドバインディング) · [Event token](#event-tokenイベントバインディング) |
 | **時間** | `$stream` が非同期ソースを fold し、`$watch` が headless に反応する | [時間を扱う機構の選び方](#時間を扱う機構の選び方) |
 | **初期化とライフサイクル** | state の供給は 6 通り。`$connectedCallback` 〜 `$stateReadyCallback`、`bootstrapState()` / `createState()` | [状態の初期化](#状態の初期化) · [ライフサイクルフック](#ライフサイクルフック) · [API リファレンス](#api-リファレンス) |
@@ -193,9 +193,9 @@
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -252,7 +252,8 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/formats` | 残りの 38 個のフィルタ: 算術・型変換・デフォルト（`add`・`int`・`coalesce` …）と書式（`upper`・`date`・`currency`・`round`・`truncate` …） |
 | `@wcstack/state/features/devtools` | DevTools Hook Protocol への source 登録 |
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
-| `@wcstack/state/features/v5-migration` | 5.0 でこのページの何が変わるかを、ページがそれをしたときにコンソールで 1 回言う — [5.0 でページの何が変わるか](#50-でページの何が変わるかv5-migration)。4.34 から |
+| `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0 から |
+| `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
@@ -272,7 +273,7 @@ already defined by another copy of @wcstack/state that does not name its version
 ページが名指したアドオンを、同じビルドから読み込みます。
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -294,11 +295,14 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`v5-migration`（4.34 から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`delegation` と `script-guard`（どちらも 5.0 から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
-`$features` は `#46` を throw し、ボリュームは `$features` を宣言できません。
+`$features` は `#46` を throw し、ボリュームは `$features` を宣言できません。4.34 が 5.0 の変更をページに
+知らせた後付け `v5-migration` は、5.0 で無くなりました: 名前はほかの名前と同じに失敗し、
+`@wcstack/state/features/v5-migration` や `v5Migration` を import するページは読み込めません
+（[5.0 への移行](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md#v5-migration-removed)）。
 
 `dist/split/auto.js` も、上と同じ理由で、版を固定した素の `/npm/` パスから読み、`esm.run` は通さない
 でください。`exports` には入っていません: 実行時に組み立てる URL をバンドラは追えないので、バンドルする
@@ -315,14 +319,6 @@ state ごとにアドオンを読み込むのは分割版の auto エントリ�
 Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してください: それらのスクリプトをページに残し、
 `<wcs-state src>` のファイルをビルドと一緒に出します（[Vite でビルドする](../typescript/README.ja.md#vite-でビルドする)）。
 4.25 までは、スクリプトに `vite-ignore` を付け、`src=` のファイルは自分で出してください。
-
-### 5.0 でページの何が変わるか（`v5-migration`）
-
-4.34 から、5.0 で変わることをしたページには、それをしたときにコンソールで 1 回、`[wcs/v5-migration]` が出ます: 行が持っていた id の別のオブジェクトを渡した一覧、最初の同期が上書きした保存値、何も止めなかったのでブラウザが送ったフォーム、`*` を含む `$postUpdate`、文字列を書いた数値の入力、束ねた `href` の `javascript:` の URL。文は、何が起きたか・5.0 がどうするか・どちらでも動く書き方を言い、最後に [5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) の節の名前が付きます。変更の一覧はその手引きにあります。
-
-知らせるのは `v5-migration` add-on です。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルに入っていて、`/core` のページは `@wcstack/state/features/v5-migration` を入れると出ます。ページの動きは何も変えず、core にも何も足しません。5.0 で add-on ごと無くなります。マークアップとスクリプトだけから読めるものは、lint が言います（`wcs/v5-migration`）。
-
-知らせるのは、ページが今日ちがう書き方をできるものです。getter が返す一覧と、setter のあるパスに束ねた `<wcs-storage>` には知らせません（getter の行も 5.0 では残りますが、4.x にはそれと同じにする書き方がありません。`null` をどうするかは setter が決めます）。要素の束縛についての知らせは、ページの要素と、後から渡された内容の要素を見ます。`for:` や `if:` の中の要素は見ません。それらについて 5.0 が何を変えるかは、手引きに書いてあります。
 
 ## 基本的な使い方
 
@@ -416,6 +412,26 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 解決順序: `state` → `src` (.json / .js) → `json` → 内包 `<script>` → `setInitialState()` 待機。
 
+**状態はオブジェクトです。** 5.0 から、`null`・配列・数値・文字列を渡すと、要素は何を受け取ったかを言う `#56` で初期化に失敗します（ボリュームは報告して、ページは束ねます）。値が無いときも項目をそろえ —— サーバーがログインしていない利用者によく出す `null` ではなく `{"name": "", "roles": []}` —— 一覧は包みます: `{"items": […]}`。lint は、読める JSON の渡し方を報告します（`wcs/state-not-object`）。
+
+**JSON は JavaScript のオブジェクトではありません。** 1 番・2 番と、`.json` を指す `src` は `JSON.parse` で読みます: キーと文字列は二重引用符で囲み、コメント・最後の要素の後のカンマ・`export default` は書けません。
+
+```text
+{ items: [], unit: 'g', }          JavaScript のオブジェクト: 4 番と 5 番（export default { … }）
+{ "items": [], "unit": "g" }       JSON: 1 番・2 番・3 番
+```
+
+JSON を読む所に JavaScript のオブジェクトを書くと、初期化に失敗します。5.0 から、文面がそう言い、lint が場所を示します（`wcs/state-json-invalid`）。JSON は要素の外に置きます（1 番）: `<wcs-state>` の中で読まれるのは `<script type="module">` だけで、5.0 から、そこに書いた JSON を知らせます（`[wcs/state-content-ignored]`）。
+
+**ファイルのデータは、どう読み込むか**
+
+| | 向いているもの | 読み込み中と、失敗したとき |
+|---|---|---|
+| `<wcs-state src="./data.json">` | ページの状態の全部がそのファイル: getter もメソッドも無い | ルートなので、ページが待つ: `:state(loading)` / `:state(error)`（下） |
+| `<wcs-state mount="recipes" src="./recipes.json">` | 1 回だけ読むファイルを、getter とメソッドを持つ state の隣に置く | ページは束ねられ、`recipes` の下のパスは接ぎ木されるまで `undefined`。ボリュームの `:state(loading)` / `:state(error)`。ルートに `recipes` を書かないこと（[下](#追加の状態をマウントするmount)） |
+| `state.js` の中の `import data from "./data.json" with { type: "json" }` | state のコードが初めから使う: `export default { recipes: data.items, … }` | state の読み込みの一部: 読めなければ state も失敗する。2025 年から今のブラウザにある（[MDN](https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Statements/import/with)）。内包スクリプトの相対 import は解決しないので、そこには書けない |
+| `<wcs-fetch url="./recipes.json" data-wcs="value: recipes; loading: busy; error: failed">` | 取り直す、状態によって変わる、独自の文を出したいデータ | `loading` と `error` は、ページが束ねる値（[`@wcstack/fetch`](../fetch/README.ja.md)） |
+
 **`<wcs-state src="x.js">` はそれぞれ自分の状態を持ちます**（4.20 から）。ブラウザはモジュールを URL ごとに 1 回だけ評価し、その `export default` が状態になって、エンジンはそこへ書き込みます。同じ文書で同じモジュールを指す 2 つ目の `<wcs-state>` —— DCC やコンポーネントの次のインスタンス、htmx や Turbo が body を入れ替えたページ —— は、別の断片（`x.js#2`）を付けて import し、ブラウザはそれを評価し直します。4.19 までは全員が 1 つ目のオブジェクトを共有し、次のインスタンスや次のページは 1 つ目が書いた値で始まりました。1 つ目の `<wcs-state>` はページのほかのスクリプトが import するのと同じモジュールを受け取り、2 つ目からはモジュールのトップレベルのコードがもう一度走ります —— 副作用を置かないでください。
 
 状態の読み込み中にルートから外されたルートの `<wcs-state>`（ページの中身が入れ替わった、要素が移された）は、そこには何もマウントせず、次に接続された場所で（すでに接続されていればすぐに）始め直します。`setInitialState()` で渡された状態はそのために保持しますが、`state` / `src` / `json` / 内包スクリプトのソースは読み直します —— fetch はもう一度走り、内包モジュールはトップレベルのコードも含めてもう一度評価されます。
@@ -425,6 +441,23 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 5 番の `<script type="module">` はブラウザ自身も評価します（`<wcs-state>` の中にあっても止まりません）。export はどこにも届かないので state には影響しませんが、トップレベルのコードは 2 回走ります（ブラウザが 1 回、state が 1 回）。トップレベルに副作用（リクエスト・ログ出力・グローバルへの代入）を置かないでください。CSP 下では下の注記を参照してください。
 
 > **Content-Security-Policy 下では:** 5 番（内包 `<script type="module">`）は `blob:` URL 経由で評価されるため、state を読み込む `<script>` にページの nonce を付けるか（blob: の import がその nonce を引き継ぎます）、`script-src blob:` が必要です。厳格な CSP を敷く場合は 4 番（`src="./state.js"`）を使ってください。追加ディレクティブは不要です。なお 5 番の `<script>` はブラウザ自身も評価します。CSP 下では、その `<script>` にも nonce を付けない限りコンソールに違反が 1 件出ます。nonce を付けた場合や CSP が無い場合は、トップレベルのコードが 2 回走ります（副作用を置かないこと）。詳細は [docs/csp.ja.md](../../docs/csp.ja.md)。
+
+### 読み込み中と失敗を表示する
+
+5.0 から、`<wcs-state>` は、CSS が [`:state()`](https://developer.mozilla.org/ja/docs/Web/CSS/:state) で読めるカスタム状態を 2 つ持ちます。名前は `<wcs-fetch>` と同じです。
+
+| 状態 | 付いている間 |
+|---|---|
+| `loading` | 最初に接続してから、バインディングが構築されるまで（ボリュームは接ぎ木されるまで） |
+| `error` | 初期化に失敗した: ソースを読めなかったか、ボリュームが拒否された。`$connectedCallback` の失敗は含みません（ページは束ねられています） |
+
+```css
+.spinner, .failed { display: none; }
+body:has(wcs-state:state(loading)) .spinner { display: block; }
+body:has(wcs-state:state(error)) .failed { display: block; }
+```
+
+`data-wcs` で束ねたスピナーは、ルートの state についてはこれを表示できません: 読み込むまでバインディングが無く、失敗すればずっとありません。時間がかかるときだけ出すには、CSS で遅らせてください（`animation: appear .2s .3s both`）。`setInitialState()` を待っている `<wcs-state>` と、ルートを待っているボリュームも `loading` です。ページが後から取りに行くデータは、`<wcs-fetch>` の `loading` / `error` で表示します。`:state()` の無いブラウザ（Chrome 125、Safari 17.4、Firefox 126 より前）ではどちらの状態も付かず、`:state()` を含む規則は無視されます。
 
 ### 追加の状態をマウントする（`mount=`）
 
@@ -438,6 +471,8 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 ```
 
 ボリュームはデータ・getter・setter・メソッドを持ち、`$connectedCallback` / `$disconnectedCallback` を宣言できます。そのどれの中でも `this` はマウントパスを基点にします: `this.items` はツリーの `cart.items` で、パスを取る `$` API（`$getAll`・`$setAll`・`$update`・`$resolve`・`$postUpdate`・`$dependOn`・`$eq`・`$eqPath`・`$eqIndex`）もマウント相対のパスを取ります。getter と setter はツリーの `cart.<キー>` のアクセサになり、メソッドはパスで呼べます —— `onclick: cart.checkout`、ルートからは `this["cart.checkout"]()`。読み込み順は自由です: ルートより先に接続されたボリュームは、ルートのエンジンが作られるとき、ページがバインドされる前に接ぎ木されます。ルートの `<wcs-state>` がページから外れている間に接続されたボリュームは、それが戻されたときに接ぎ木されます。
+
+**ボリュームにはルートが要ります。** ボリュームは、そのルートのノードのルートの `<wcs-state>` に接ぎ木し、それが来るまで待ちます: ボリュームだけのページは何も描きません —— ルートを足します（空の `<wcs-state></wcs-state>` で足ります）。5.0 から、ページに束縛があれば、diagnostics の後付けがページの `load` の後に 1 回そう言います（`[wcs/volume-without-root]`）。レイアウトが全ページに置くボリュームは、描くものの無いページでは黙って待ち、ルートが来れば接ぎ木します。
 
 **ページが束ねられた後に届くボリューム** — `src=` のファイルがルートのものより遅いとき。そのパスの下の束縛は、接ぎ木されるまで `undefined` を読み、その間は「無い」とは報告されません。4.28 から、そのパスの下への要素の書き込み — 束縛の書き戻しや、束ねた時点で要素が持っていた値（`<wcs-storage data-wcs="value#init=element: settings.stored">`）— は預かり、ボリュームが接ぎ木されたときに着きます。4.27 までは `Path "settings" does not exist` で失敗し、ページを束ねている最中の書き込みはルートごと落としました: ページは何も束ねられず、2 つのファイルの届く順で決まりました。接ぎ木されなかったボリュームは理由を報告し、預かった書き込みは捨てます。
 
@@ -454,7 +489,7 @@ async $connectedCallback() {
 
 ボリュームは、ツリー全体に反応する宣言を実行しません。`$watch`・`$stream`・`$listKeys`・`$renderedCallback`・`$recursion`・`$behavior`・`$features` —— そして削除された `$scan`・`$streams`・`$updatedCallback` —— を宣言したボリュームは拒否されます: 接ぎ木されず、`console.error` が要素を名指して `$watch is not run in a volume — declare it on the root state.` と伝えます。これらはルートの state にフルパスで宣言してください —— ルートのハンドラの中では `this` はルートで（`$watch: { "cart.total"(cur) { … } }`）、ルートの `$renderedCallback(paths)` はルートから書いたパス（`cart.items.*.name`）を受け取るので、接頭辞で絞り込みます。`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` は、`console.warn` を出して実行されません。ボリュームは注入も受けません: ボリューム要素に `data-wcs`（`state.taxRate: settings.taxRate`）があると、そのボリュームは拒否されます —— ルートのパスはルートの getter で読んでください（`get cartTotalWithTax() { return this["cart.subtotal"] * (1 + this["settings.taxRate"]); }`）。
 
-拒否されたボリュームは、接ぎ木せずに決着し、理由を報告して、`connectedCallbackPromise` を resolve します。state の読み込みに失敗したボリュームも同じです。そのほかの拒否: 別のボリュームがすでに持っているマウントパス（`will not graft: another volume already holds "cart".`）、ルートの state がすでに持っているパス（`will not graft: the root state already has "cart".` —— ただし SSR では、ボリュームはそこにあるサーバーのデータを引き継ぎます）、ホストに配線されたコンポーネントの shadow root の中のボリューム（`will not graft: its component is wired to its host.` —— そのコンポーネントはホストのツリーを読むので、データはホストの state に置いてください）。ルートの `<wcs-state>` が初期化に失敗した場合、それを待っていたボリュームと、後から読み込まれるボリュームは `will not graft: the root state failed to initialize.` を報告し、永久に待たずに決着します。それが終点です: あとから修正版のルートを接続しても復帰しません —— 壊れたルートとボリュームを取り除き、新しい要素を追加してください。ボリュームの `$connectedCallback` が throw した場合は `console.error` で報告され、ボリュームは接ぎ木されたままです。
+拒否されたボリュームは、接ぎ木せずに決着し、理由を報告して、`connectedCallbackPromise` を resolve します。state の読み込みに失敗したボリュームも同じです。そのほかの拒否: 別のボリュームがすでに持っているマウントパス（`will not graft: another volume already holds "cart".`）、ルートの state がすでに持っているパス（`will not graft: the root state already has "cart".` —— ただし SSR では、ボリュームはそこにあるサーバーのデータを引き継ぎます。ルートに書いた初期値 `cart: []` や `cart: null` もその値なので、キーを書かないか、`cart: undefined` にします。5.0 から、文面がそう言い、lint も報告します: `wcs/mount-path-taken`）、ホストに配線されたコンポーネントの shadow root の中のボリューム（`will not graft: its component is wired to its host.` —— そのコンポーネントはホストのツリーを読むので、データはホストの state に置いてください）。ルートの `<wcs-state>` が初期化に失敗した場合、それを待っていたボリュームと、後から読み込まれるボリュームは `will not graft: the root state failed to initialize.` を報告し、永久に待たずに決着します。それが終点です: あとから修正版のルートを接続しても復帰しません —— 壊れたルートとボリュームを取り除き、新しい要素を追加してください。ボリュームの `$connectedCallback` が throw した場合は `console.error` で報告され、ボリュームは接ぎ木されたままです。
 
 接ぎ木済みのボリュームは、外してもデータとマウントパスを保ちます: アンマウントはありません。ルートを待っている間にページから外されたボリューム（ページの中身が入れ替わった）は、同じマウントパスを求める新しいボリュームにそれを譲り、接ぎ木せずに settle します。4.20 から、接続したときに別のボリュームが持っていたマウントパスは、状態を読み終えて始めるときに決め直します: htmx はページの新しい中身を入れてから古い中身を外すので、新しいページのボリュームはまだ文書にある古いページのボリュームと出会い、入れ替えの 2 回に 1 回は拒否されていました。ルートはその下のパスに書き込めますが、ボリュームの接ぎ木先より上にあるオブジェクトを置き換える書き込み（`mount="shop.cart"` のときの `this.shop = …`）は throw し、ルートやボリュームの再設定（`setInitialState()`）も throw します。マウントパスは静的パスのみです（`*`・`$`・`#`・`@`・空白は不可）。初期化後に `mount` 属性を変更することはできず、変更は無視されます —— 要素を取り除き、望むパスで新しい要素を追加してください。
 
@@ -532,6 +567,26 @@ this.items.sort((a, b) => a.id - b.id);
 要素 1 つへの書き込み（`this["items.0"] = obj`）もパスへの代入です: その位置の値を置き換え、その位置の
 行が新しい値を表示します。行を値ごと動かすには、新しい配列を代入してください —— [`$resolve`](#resolve--明示的なインデックスでのアクセス) を参照。
 
+### Set と Map
+
+state の `Set` と `Map` も同じルールです。`add`・`delete`・`clear` と Map の `set` はその場で書き換えるので、そのキーに束ねたものも、それを読む getter も更新されず、何も言いません（`@wcstack/lint` は `wcs/collection-mutation` で報告します）。新しいものを代入してください：
+
+```javascript
+// ✅ 新しい Set / Map をパスに代入 — どのブラウザでも動く
+this.selected = new Set([...this.selected, id]);                       // 追加
+this.selected = new Set([...this.selected].filter((x) => x !== id));   // 削除
+this.byId = new Map([...this.byId, [key, value]]);                     // set
+
+// ✅ ES2025 の Set のメソッドは新しい Set を返す（Chrome 122+・Firefox 127+・Safari 17+）
+this.selected = this.selected.union(new Set([id]));                    // 追加
+this.selected = this.selected.difference(new Set([id]));               // 削除
+this.selected = this.selected.symmetricDifference(new Set([id]));      // 切り替え
+
+// ❌ その場での変更 — パスへの代入なし、変更は検知されない
+this.selected.add(id);
+this.byId.set(key, value);
+```
+
 ## バインディング構文
 
 ### `data-wcs` 属性
@@ -551,7 +606,7 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | 要素 | 説明 | 例 |
 |---|---|---|
 | `property` | バインドする DOM プロパティ | `value`, `textContent`, `checked` |
-| `#modifier` | バインディング修飾子 | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct` |
+| `#modifier` | バインディング修飾子 | `#ro`, `#prevent`, `#stop`, `#onchange`, `#direct`, `#delegate` |
 | `path` | 状態プロパティパス | `count`, `user.name`, `users.*.name` |
 | `\|filter` | 変換フィルタチェーン | `\|gt(0)`, `\|round\|locale` |
 
@@ -562,11 +617,11 @@ property[#modifier]: path[|filter[|filter(args)...]]
 | `value` | 要素の値（input では双方向） |
 | `checked` | チェックボックス / ラジオボタンの選択状態（双方向） |
 | `textContent` | テキストコンテンツ |
-| `text` | textContent のエイリアス |
+| `text` | textContent のエイリアス。`static wcBindable` が `text` というメンバを宣言するカスタム要素では、そのメンバ（5.0 から: [バインディング authority](#バインディング-authority-init)） |
 | `html` | innerHTML |
 | `class.NAME` | CSS クラスの切り替え |
 | `style.PROP` | CSS スタイルプロパティの設定 |
-| `attr.NAME` | 属性の設定（SVG 名前空間対応） |
+| `attr.NAME` | 属性の設定（SVG 名前空間対応）。5.0 から、`attr.on*:` は拒まれ、`attr.href:` / `attr.src:` に `javascript:` の URL は書かれない —— [セキュリティ](#セキュリティ) |
 | `radio` | ラジオボタングループバインディング（双方向） |
 | `checkbox` | チェックボックスグループの配列バインディング（双方向） |
 | `onclick`, `on*` | イベントハンドラバインディング — [イベントハンドリング](#イベントハンドリング) 参照 |
@@ -586,11 +641,11 @@ property[#modifier]: path[|filter[|filter(args)...]]
 |---|---|
 | `#ro` | 読み取り専用 — 双方向バインディングを無効化 |
 | `#prevent` | イベントハンドラで `event.preventDefault()` を呼び出す |
-| `#stop` | イベントハンドラで `event.stopPropagation()` を呼び出す — 委譲されたハンドラでは、外側の `on*:` ハンドラを止めるが、祖先に自分で付けたリスナーは止めない（[イベントハンドリング](#イベントハンドリング) 参照） |
-| `#direct` | `on*:` バインディングで、リスナーをルートへ委譲せず要素自身に付ける — [イベントハンドリング](#イベントハンドリング) 参照 |
+| `#stop` | イベントハンドラで `event.stopPropagation()` を呼び出す — 委譲されたハンドラ（`#delegate`）では、外側の委譲されたハンドラだけを止める（[イベントハンドリング](#イベントハンドリング) 参照） |
+| `#direct` | `on*:` バインディングで、リスナーを要素自身に付ける —— 5.0 からはどの `on*:` もそうする。今も書ける |
+| `#delegate` | `on*:` バインディングで、ルートの 1 つのリスナーが実行する（`delegation` の後付け）—— 5.0 から。[イベントハンドリング](#イベントハンドリング) 参照 |
 | `#onchange` | 双方向バインディングで `input` の代わりに `change` イベントを使用 |
-| `#init=<authority>` | バインディングの authority / 初期同期の向き — [バインディング authority](#バインディング-authority-init--sync) 参照 |
-| `#sync=<timing>` | 要素スナップショットの読み取りタイミング — [バインディング authority](#バインディング-authority-init--sync) 参照 |
+| `#init=<authority>` | バインディングの authority / 初期同期の向き — [バインディング authority](#バインディング-authority-init) 参照（`#sync=` は 5.0 から外れました） |
 
 複数の修飾子は 1 つの `#` の後にカンマ区切りで書きます: `value#ro,init=none: path`、`onclick#direct,stop: save`
 
@@ -611,17 +666,22 @@ property[#modifier]: path[|filter[|filter(args)...]]
 
 `<input type="button">` は除外されます。`#ro` で無効化、`#onchange` でイベントを変更できます。値を書き戻すリスナーは要素自身に付きます —— 双方向バインディング・radio・checkbox は委譲されません。
 
-### バインディング authority (`#init=` / `#sync=`)
+**数値の入力は数値を書きます**（5.0 から）。`<input type="number">` の `value:` は、欄が持つ数値を書き、数値を持たない間 —— 空欄、まだ数でない文字（`-`・`1e`）—— は `null` を書きます。入力フィルタはその数値を受け取ります。書いた値を表示している欄には書き直しません: 打っている途中の `1.0` は、state が `1` を持つ間も `1.0` のままです。4.x までは欄の文字列を書いたので、`count + 1` が `"51"` になりました。ほかの部品 —— 文字の入力・range・`<select>`・`<textarea>` —— は今までどおり文字列を書きます: 書き戻すときに変換する（`value|number:`）か、`valueAsNumber:` を束ねてください。
 
-**これが解決する問題。** バインディングが attach する時点で既に値を持っている要素 —— 永続値をロード済みの `<wcs-storage>`、時計、自分のスナップショットを復元するウィジェット —— は state の初期値に上書きされます。双方向バインディングの初期同期が state→element に書くからです。そのバインディングにだけ `#init=element` を付けると、初期同期は*要素*が勝ちます。以後の変更は通常どおり両方向に流れます。このケース（load-before-bind）は下で具体的に説明します。この節の残りは、それを一例として含む一般規則です。
+<a id="バインディング-authority-init--sync"></a>
 
-`static wcBindable` を宣言したカスタム要素への prop バインディングは、**authority**（バインディング attach 時の**初期同期**をどちら側が勝つか）を解決します。定常時の方向は authority とは別に、メンバの宣言形状で決まります: output-only メンバは state からの書き込みを恒久的に受け付けず（契約）、双方向メンバは初期同期の勝者と無関係に以後は両方向に流れます。既定 authority はメンバの宣言位置から導出されます（既定 ON。`$behavior: { enableDirectionalInitialSync: false }` でその state ツリーについて OFF にできます — [`$behavior`](#behavior) 参照）：
+### バインディング authority (`#init=`)
+
+**これが解決する問題。** バインディングが attach する時点で既に値を持っている要素 —— 永続値をロード済みの `<wcs-storage>`、時計、自分のスナップショットを復元するウィジェット —— は state の初期値に上書きされます。双方向バインディングの初期同期が state→element に書くからです。そのバインディングにだけ `#init=element` を付けると、初期同期は*要素*が勝ちます。以後の変更は通常どおり両方向に流れます。このケース（load-before-bind）は下で具体的に説明します。この節の残りは、それを一例として含む一般規則です。5.0 からは、要素の側がそれを宣言できます: `initial: "target"` を宣言した入力は最初の同期で要素が持ち、`<wcs-storage>` の `value` と wcstack のすべての `trigger` がそれを宣言しています —— そこには修飾子が要りません。
+
+`static wcBindable` を宣言したカスタム要素への prop バインディングは、**authority**（バインディング attach 時の**初期同期**をどちら側が勝つか）を解決します。定常時の方向は authority とは別に、メンバの宣言形状で決まります: output-only メンバは state からの書き込みを恒久的に受け付けず（契約）、双方向メンバは初期同期の勝者と無関係に以後は両方向に流れます。既定 authority はメンバの宣言位置から導出されます（5.0 から常に ON。4.x までは `$behavior: { enableDirectionalInitialSync: false }` でその state ツリーについて OFF にできました）：
 
 | メンバの宣言位置 | 既定 authority | 効果 |
 |---|---|---|
 | `properties` のみ（output-only） | `element` | 要素の値が state に流れる。**state からこのメンバへは書き込まれない** |
 | `inputs` のみ | `state` | state が要素に書き込む |
 | `properties` + `inputs`（双方向） | `state` | 従来挙動 — state が先に書き、以後は要素イベントが state を更新 |
+| `properties` + `inputs`、入力が `initial: "target"` を宣言 | `element`。要素の値が `undefined` の間は `state` | 5.0 から。要素の値 —— `<wcs-storage>` が読み込んだもの、`trigger` の `false` —— が state に入り、値が無ければ state の値が要素に入ります。このヒントは wcstack の提案で、上流は方向として採用しました（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）。wc-bindable 1.0 には入らず、その後の最初の改訂で入ります。知らない binder は読み飛ばします |
 | —（`wcBindable` 非宣言・素の HTML 要素） | `state` | 従来と不変 |
 
 > **作法：** settable なメンバは **`properties` と `inputs` の両方**に宣言してください。`properties` にしか宣言されていないメンバは output-only 扱いになり、state→element 書き込みがバインディングの生存期間ずっと抑止され、要素側の初期値が state 側のシード値を上書きします（`@wcstack` の I/O ノード Shell と DCC の `$bindables` はこの作法に従っています）。
@@ -656,7 +716,7 @@ class YenInput extends HTMLElement {
 
 どちらを選んでも、`element.value` とイベントから取り出す値は同じ論理状態を表していなければなりません（プロトコルの *Producer State Consistency Invariant*）。初期同期はプロパティを読み、以後の更新はイベントを読むからです。wcstack 内部でも両形が使われています —— `<wcs-fetch>` の `loading` は `getter` なしで真偽値を `detail` に載せ、`value` は `getter` で `detail.value` を読みます。DCC の `$bindables` が `getter: (e) => e.target[name]` を宣言するのは、サブパス書き込みには `detail` に載せる単一の値が無いからです。既定そのものを変える予定はありません。`e.detail` はすべての wc-bindable アダプタに対する規範（`@wc-bindable/core` の `bind()` とフレームワークアダプタも同じ既定）で、プロトコル上、既定の変更は新しいプロトコル識別子を要する破壊的変更に分類されています。
 
-**state 自身の書き込みが返ってくるとき。** state がメンバーに書き（`element.value = v`）、要素がその setter の中から同期的に、同じ値（`Object.is`）でそのメンバーのイベントを dispatch したとき、そのイベントは state 自身の書き込みが返ってきたもの（書き戻し）です。state へは書かれず、そこに束ねたアクセサペアの setter も走りません。これはバインディングの一部で、`$behavior` のどのキーでも変わりません。後から dispatch したイベント（`await` の後、タイマーから）や、別のオブジェクト（コピー、JSON を読み直したもの）を運ぶイベントは要素自身の書き込みです。state へ届き、アクセサペアの setter が走ります。そうした setter は、state がすでに持っている値を受け取っても何も変わらないように書いてください。`<wcs-storage>` と getter / setter の組でフォーム全体を保存する形は、この規則の上に立っています: [フォームを 1 つのオブジェクトとして永続化する](../storage/README.ja.md#2-フォームを-1-つのオブジェクトとして永続化する)。
+**state 自身の書き込みが返ってくるとき。** state がメンバーに書き（`element.value = v`）、要素がその setter の中から同期的に、同じ値（`Object.is`）でそのメンバーのイベントを dispatch したとき、そのイベントは state 自身の書き込みが返ってきたもの（書き戻し）です。state へは書かれず、そこに束ねたアクセサペアの setter も走りません。これはバインディングの一部で、`$behavior` のどのキーでも変わりません。後から dispatch したイベント（`await` の後、タイマーから）や、別のオブジェクト（コピー、JSON を読み直したもの）を運ぶイベントは要素自身の書き込みです。state へ届き、アクセサペアの setter が走ります。そうした setter は、state がすでに持っている値を受け取っても何も変わらないように書いてください。`<wcs-storage>` と getter / setter の組でフォーム全体を保存する形は、この規則の上に立っています: [フォームを 1 つのオブジェクトとして永続化する](../storage/README.ja.md#2-フォームを-1-つのオブジェクトとして永続化する)。state が [値の後の](#spread-バインディング-) `undefined` を書いたとき（5.0 から）、要素がその setter の中から dispatch するのは戻った先の値です: これも state へは書かれず、パスは `undefined` のままです。
 
 authority はバインディング単位で `#init=` により上書きできます：
 
@@ -674,26 +734,29 @@ authority はバインディング単位で `#init=` により上書きできま
 <wcs-storage storage-key="todos" type="local" data-wcs="value#init=element: todos"></wcs-storage>
 ```
 
-`#sync=` は element authority のバインディングで要素スナップショットを**いつ**読むかを制御します：
-
-| 値 | 意味 |
-|---|---|
-| `sync=call`（既定） | バインディングの attach 時に即読み取り |
-| `sync=connect` | 要素が document に接続されるまで読み取りを保留 |
+5.0 からは、`<wcs-storage>` が `value` に `initial: "target"` を宣言しているので、`value: todos` だけで同じになり、保存の無いキー（`undefined`）は初期値を残します。`#init=element` は今も受け付けます —— 4.x でも動かすページには要ります。
 
 ```html
-<x-clock  data-wcs="value#init=element: clock.now"></x-clock>
-<x-input  data-wcs="value#init=auto: form.name"></x-input>
-<x-widget data-wcs="value#init=element,sync=connect: widget.snapshot"></x-widget>
+<x-clock data-wcs="value#init=element: clock.now"></x-clock>
+<x-input data-wcs="value#init=auto: form.name"></x-input>
 ```
 
-`sync=connect` では、接続時スナップショットが初期競合を解決するまで state→element 書き込みも保留されます。
+要素の値はバインディングを作るときに読まれ、そのとき要素は接続済みです —— 5.0 から、`for:` の行や `if:` の枝の中でも、ページの直下と同じく（[下](#inputs-と-attribute-ヒント)）。
+
+**`#sync=` は 5.0 から外れました**: 要素が接続済みなら、選ぶ時点が残っていません。4.x までは、element authority のバインディングが要素を読む時点を選びました —— `sync=call`（既定）はバインディングを作るとき、`sync=connect` は要素が接続されてから（行の要素はまだ接続されていませんでした）。まだ書いているバインディングは知らない修飾子として拒まれ（`#33`。`diagnostics` の後付けがあると、5.0 で外れたと言います）、ページの初期化が失敗します。lint も報告します（`wcs/template-syntax`）。外してください: `value#init=element,sync=connect:` は `value#init=element:` になります。
 
 注意：
 
-- `$behavior: { enableDirectionalInitialSync: false }`（opt-out）のとき、`#init=`/`#sync=` を書くと throw し（`#31`）、メンバは宣言と照合されず、output-only メンバも含めてすべての初期同期で state が勝ちます。
+- 5.0 から opt-out はありません: `$behavior: { enableDirectionalInitialSync: false }` を書いた state は拒まれます（`#44`）。4.x までは、`#init=`/`#sync=` を書くと throw し（`#31`）、メンバを宣言と照合せず、output-only メンバも含めてすべての初期同期で state が勝ちました。
 - output-only メンバに対して state 側に都合のよい初期値（`value: []`、`query: ""` 等）をシードしないでください — 要素側の実初期値（多くは `null`/`undefined`）がシードを置き換えます。シードは要素の実初期値に合わせ、表示用の値は派生 getter で null ガードしてください。
-- 宣言に載っていないメンバへのバインディングは `#38` を throw します。4.17 から、文面に lint と同じ code とタグが付きます: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.`（4.16 までは `Property "x" is not declared by wcBindable.`）。タグの属性なら、マークアップに書くか `attr.x:` で束ねます。メンバの形状が許さない `#init=`（`#39`）、観測可能なプロパティでないメンバへの `sync=connect`（`#40`）も同様です。authority が支配するのは初期同期だけです（`docs/architecture-hardening/09-remediation-design.ja.md` §3.6）。
+- 宣言に載っていないメンバへのバインディングは拒まれます（`#38`）。4.17 から、文面に lint と同じ code とタグが付きます: `[wcs/tag-member-unknown] "x" is not a wcBindable member of <my-el>.`（4.16 までは `Property "x" is not declared by wcBindable.`）。タグの属性なら、マークアップに書くか `attr.x:` で束ねます。メンバの形状が許さない `#init=`（`#39`）も同様です。5.0 から、拒まれたバインディングは、要素のクラスがいつ定義されても、その 1 本だけが失敗します: 報告され、要素のほかのバインディングとページの残りはバインドされます（[初期化の失敗](#初期化の失敗)）。authority が支配するのは初期同期だけです（`docs/architecture-hardening/09-remediation-design.ja.md` §3.6）。
+- **要素が `text` というメンバを宣言していれば、`text:` はそのメンバです** —— 5.0 から。`text:` は `textContent:` の短い形で、4.x までは要素のクラスを見る前に、どの要素でもそう読みました。宣言を持つ要素に `textContent` というメンバは無いので束縛は拒まれ（`#38`。文面はページに書いていない `textContent` を名指しました）、`text` という名前のメンバ —— `<wcs-clipboard>` の出力 —— は、スプレッドでしか束ねられませんでした。5.0 は、クラスがそろった時点で分けます:
+  - 宣言に `text` というメンバがある: `text:` はそのメンバを、メンバの向きと authority で束ねます（`<wcs-clipboard data-wcs="text: pasted">`）。
+  - 宣言はあるが `text` が無い: 宣言に載っていないメンバとして拒みます（`#38`。`text` を名指します）。
+  - クラスに宣言が無い: `text:` は `textContent:` です（ネイティブ要素と同じ）。
+
+  書き下した `textContent:` は、メンバの名前にはなりません。要素の子は、3 つのどの場合もバインドされません —— 子がマークアップかどうかは、クラスが分かる前、マークアップを読む時点で決まります（[ページ走査が何をバインドするか](#ページ走査が何をバインドするか)）。子に束縛を持たせるなら、メンバはスプレッド（`...:`）で束ねてください。
+- `semantics: "handle"` と宣言された出力は、値ではなく生きたリソースで（`<wcs-camera>` の `streamReady` は `MediaStream`）、パスには束ねられません。5.0 から、そうした束縛は拒まれ（`#55`、`[wcs/handle-bound-as-value]`。lint も報告します）、宣言に載っていないメンバと同じく、その 1 本だけが失敗して報告されます。スプレッドはそのメンバを除きます。要素が入力としても宣言した handle は、入力として束ねられます。[`eventToken.<出力>:`](#event-tokenイベントバインディング) で受け、コマンドの引数として次の要素へ渡してください。4.x までは束ねられ、スナップショットも DevTools も SSR も運べないオブジェクトが state に入りました。
 
 ### ラジオボタンバインディング
 
@@ -706,7 +769,7 @@ authority はバインディング単位で `#init=` により上書きできま
 
 状態値と一致する `value` を持つラジオボタンが自動的にチェックされます。ユーザーが別のラジオボタンを選択すると、状態が更新されます。`#ro` で読み取り専用にできます。
 
-**値を先に書きます。** 束縛は書いた順に当たり、`radio:` は、当たるときに要素の `value` を比べます。ラジオに値を与える束縛より前に書くと — 行の中の `radio: theme; attr.value: .value` — ブラウザの既定の `"on"` と比べるので、最初の描画ではどのラジオもチェックされません。何も知らせず、後から state に書くと正しいものがチェックされます。`attr.value: .value; radio: theme`（または下の例の `value: .; radio: …`）と書いてください。`checkbox:` も同じです。4.29 から、逆の順は lint が報告します（`wcs/radio-before-value`）。
+**比べる前に値を。** `radio:` は、当たるときに要素の `value` を比べます。5.0 から、要素の `radio:` / `checkbox:` / `trigger` は、その要素のほかの束縛の後に当たります —— 束ねるときも、更新のたびのパスでも。そのため行の中の `radio: theme; attr.value: .value` は、どちらの順でも行が与えた値と比べます。4.x までは書いた順に当たり、ラジオに値を与える束縛より前に書くとブラウザの既定の `"on"` と比べたので、最初の描画ではどのラジオもチェックされず、何も知らせませんでした（後から state に書くと正しいものがチェックされた）。4.x では `attr.value: .value; radio: theme`（または下の例の `value: .; radio: …`）と書いてください。逆の順は lint が報告しました（`wcs/radio-before-value`、4.29〜4.34）。
 
 `for` ループ内での使用：
 
@@ -739,13 +802,13 @@ authority はバインディング単位で `#init=` により上書きできま
 - **`input` イベントなしで入った値を state に届けます。** 自動入力には `change` だけを出すものがあり、ブラウザや拡張機能はイベントをまったく出さずに値を入れることもあります。`change` のときと、フォームの `submit` のハンドラが走る前に、state が最後に見た値と違う値を持つ欄を state に知らせます。
 - **reset の後、フォームと state が合います。** `<button type="reset">` と `form.reset()` はコントロールをマークアップの既定値に戻しますが、state は値を持ったままでした: 欄は空になり、次の再読み込みで全部戻ってきます。今は、フォームのコントロールのうち state が束ねているものが、reset 後の値を state に書き、その後で state から書き直されます。書き戻さないコントロール（マークアップで `checked` の付いた radio が無いグループ、`#ro` の欄）には、state の値がもう一度出ます。自分で決めた値に戻すなら、その値を state に代入するメソッドが、今も一番直接の書き方です。
 
-「state に知らせる」とは、コントロールの上で、バブルしない `input` イベント（その束縛が聞くかもしれないところでは `change` も）を出すことです。そのコントロール自身の双方向バインディングは、利用者の入力と同じように聞きます: 入力フィルタを通し、`#on<event>` のイベントで、`#ro` なら聞きません。上に束ねたハンドラは走りません（`oninput:` は委譲です）。コントロール自身に付けたリスナーは走ります。
+「state に知らせる」とは、コントロールの上で、バブルしない `input` イベント（その束縛が聞くかもしれないところでは `change` も）を出すことです。そのコントロール自身の双方向バインディングは、利用者の入力と同じように聞きます: 入力フィルタを通し、`#on<event>` のイベントで、`#ro` なら聞きません。上に束ねたハンドラは、イベントがバブルしないので走りません —— コントロールに束ねた `on*#delegate:` のハンドラも、ルートで走るので走りません。5.0 から、コントロール自身に束ねた `on*:` のハンドラは、そこに付けたリスナーと同じく走ります。4.x までは `oninput:` が委譲されていたので走りませんでした。
 
 しないこと: スクリプトがイベントなしでチェックした checkbox と radio は見えません。自作のフォーム部品の reset は部品の仕事です（`formResetCallback` で自分のイベントを出します）。欄の文字を変える書き込みは、今もキャレットを末尾に送ります。
 
-**state がフォームを束ねる前。** router は自分のスクリプトが走るとすぐにルートを描き、state はルートの state（`src=` のファイルかインラインのモジュール。遅い回線では 1 秒かかることもある）を読み込んでから束ねます。4.27 から、`forms` 後付けがこの間も受け持ちます。その間に打った値は、フォームを束ねたときに戻り、state に伝わります（4.26 までは、束縛が state の値で上書きしていました）。送信を止めるフォーム（`onsubmit#prevent`）は、ブラウザが送ることはありません。4.26 までは、その間の送信がブラウザ自身の GET になり、欄の値（パスワードも）が URL と履歴に載りました。その送信は、フォームを束ね、打った値を戻した後にやり直します。数えるのは利用者が変えたコントロール（`input` か `change` が出たもの）だけで、スクリプトや履歴のキャッシュ（Turbo、htmx）が入れた値は state に任せます。shadow root の中のフォームと、スクリプトが走る前のサーバー描画のページは対象外です。後者には、フォーム自身の `method` と `action` を持たせてください。
+**state がフォームを束ねる前。** router は自分のスクリプトが走るとすぐにルートを描き、state はルートの state（`src=` のファイルかインラインのモジュール。遅い回線では 1 秒かかることもある）を読み込んでから束ねます。4.27 から、`forms` 後付けがこの間も受け持ちます。その間に打った値は、フォームを束ねたときに戻り、state に伝わります（4.26 までは、束縛が state の値で上書きしていました）。state が送信を止めるフォーム（`onsubmit#prevent`、5.0 からは `action` も `method` も無いフォームの `onsubmit:` も）は、ブラウザが送ることはありません。4.26 までは、その間の送信がブラウザ自身の GET になり、欄の値（パスワードも）が URL と履歴に載りました。その送信は、フォームを束ね、打った値を戻した後にやり直します。数えるのは利用者が変えたコントロール（`input` か `change` が出たもの）だけで、スクリプトや履歴のキャッシュ（Turbo、htmx）が入れた値は state に任せます。shadow root の中のフォームと、スクリプトが走る前のサーバー描画のページは対象外です。後者には、フォーム自身の `method` と `action` を持たせてください。
 
-**自作のフォーム部品は `value` を両方向に宣言します。** `static formAssociated = true` のカスタム要素の `value` を state が束ねるなら、それは利用者が入力する欄なので、`value` は `wcBindable.properties`（出すイベントと一緒に）と `wcBindable.inputs` の両方に要ります。それ以外の形は、どれも何も知らせません: 宣言が無いか、`value` が inputs にだけあると、利用者の入力は state に届きません。`value` が properties にだけあると、state は部品に書かず、部品の最初の値が state の値を置き換えます — 保存した下書きが、ページを読み込んだときに消えます。4.23 から、`diagnostics` add-on がタグごとに 1 回、ページの準備ができてから 5 秒後に知らせます: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`。向きを自分で書いた束縛（`#ro`・`#init=`・`#sync=`）は知らせません。
+**自作のフォーム部品は `value` を両方向に宣言します。** `static formAssociated = true` のカスタム要素の `value` を state が束ねるなら、それは利用者が入力する欄なので、`value` は `wcBindable.properties`（出すイベントと一緒に）と `wcBindable.inputs` の両方に要ります。それ以外の形は、どれも何も知らせません: 宣言が無いか、`value` が inputs にだけあると、利用者の入力は state に届きません。`value` が properties にだけあると、state は部品に書かず、部品の最初の値が state の値を置き換えます — 保存した下書きが、ページを読み込んだときに消えます。4.23 から、`diagnostics` add-on がタグごとに 1 回、ページの準備ができてから 5 秒後に知らせます: `[wcs/form-control-one-way] <my-date> is a form control (static formAssociated) that declares "value" as an output only …`。向きを自分で書いた束縛（`#ro`・`#init=`）は知らせません。
 
 書き方 — 打った文字を整形する欄、変換中の Enter、フリガナの欄、数の欄、行の中の radio、動く行に付けるサーバーの誤り、ステップ、フォーム関連カスタム要素 — は [docs/forms.ja.md](../../docs/forms.ja.md) にあります。
 
@@ -760,7 +823,7 @@ authority はバインディング単位で `#init=` により上書きできま
 
 テキストノードは波括弧の位置で分割されます: 文字どおりのテキストはそのまま残り、`{{ }}` はそれぞれ値を表示する独立したテキストノードになります。`$behavior: { enableMustache: false }` でその state ツリーについて OFF にできます（[`$behavior`](#behavior)）。その場合、波括弧はテキストのまま残ります。
 
-state が読み込まれる前は、`<template>` の外の `{{ }}` は書いたとおりに見えています。そのちらつきが問題になり、ページがサーバー描画でない場合は、代わりにコメントバインディングを書いてください。
+state が読み込まれる前は、`<template>` の外の `{{ }}` は書いたとおりに見えています。そのちらつきが問題になり、ページがサーバー描画でない場合は、代わりにコメントバインディングを書いてください。バインディングで隠す要素も、state が適用するまでは見えています —— state の初期化が失敗すればずっと（「オフラインです」と「保存中…」の帯が同時に出た、`org-planner`）: 先に見せてはいけないものはマークアップに `hidden` を書き、`hidden: …` に外させてください。
 
 #### コメントバインディング
 
@@ -800,7 +863,7 @@ export default {
 
 ランタイムが `customClass.wcBindable.properties + inputs` を読み取り、各 name を個別バインディング（`usersFetch.value`、`usersFetch.url`、...）に展開します。
 
-**対象範囲**：spread は *データサーフェス*（properties + inputs）のみを対象とします。`commands` や event token は **対象外** — pub/sub の発火点が HTML から読めるように、明示配線を維持してください。
+**対象範囲**：spread は *データサーフェス*（properties + inputs）のみを対象とします。`commands` や event token は **対象外** — pub/sub の発火点が HTML から読めるように、明示配線を維持してください。5.0 から、`semantics: "handle"` と宣言された出力も対象外です（[パスには束ねられません](#バインディング-authority-init)）。
 
 **for ループ内**：`...: items.*`（推奨）または dot ショートカット `...: .` を使います：
 
@@ -816,7 +879,11 @@ export default {
 <wcs-fetch data-wcs="...: usersFetch; status: alternateStatus"></wcs-fetch>
 ```
 
-**`undefined` は「無意見」** — 展開された state パスが `undefined` に解決される場合（slot オブジェクトでその input を初期化していない場合など）、プロパティ書き込みは**スキップ**され、要素側の既定値がそのまま生きます。実際に使うパスだけ初期化すれば十分で、`<wcs-fetch>` が `method` / `manual` / `body` を宣言していても `usersFetch: { value: null, loading: false }` だけで動きます。明示的にクリアしたい場合は `null` を代入してください（`null` は常に書き込まれます）。（このスキップは spread に限らず、要素の input に値を渡すすべてのプロパティバインディングに適用されます。前にそのパスが値を持っていても同じで、要素には状態が最後に書いた値が残ります。これは wc-bindable の applier プロファイル（0.10.0 の A2）より厳しい規則で、A2 は値の後の `undefined` を書いて要素を初期状態に戻させます。状態はこのプロファイルを宣言しません。ほかの書き手 — React 19 や直接の代入 — は `undefined` を届けるので、wcstack の I/O ノードは `undefined` を「値が無い」として扱います。4.17 から、入力への束縛が値のあとに `undefined` になると — キーの無いオブジェクトで親を置き換えた、キーができる前に保存した記録を読み込んだ、getter が `undefined` を返し始めた — `diagnostics` の後付けが束縛ごとに 1 回警告し、束縛と要素が持ち続ける値と直し方を名指します: `[wcs/input-undefined] "mix: sound.delayMix" on <wcs-delay> is undefined after a value, …: <wcs-delay> keeps a number (0.3). Write null to clear it …`。値を持ったことの無い束縛、`null`、表示の表面は言いません。）**表示の表面は別です:** `textContent` / `innerText` / `innerHTML`・mustache やコメントバインディングのテキスト・`attr.*`・`style.*`・`class.*` には生かすべき要素側の既定値が無いので、`undefined` も `null` も「値が無い」— テキストは空になり、属性やスタイルは削除され、クラスは外れます。`class.*` だけは範囲が狭く、「値が無い」扱いになるのは `undefined` と `null` だけです — **それ以外の非 boolean は今も throw します**。クラスの束縛は真偽の切り替えなので、truthy な文字列は意図というより書き間違いである方がずっと多いためです。「truthy として扱う」つもりなら `class.on: flag|truthy` と書いてください。
+**`undefined` は「無意見」** — 展開された state パスが `undefined` に解決される場合（slot オブジェクトでその input を初期化していない場合など）、プロパティ書き込みは**スキップ**され、要素側の既定値がそのまま生きます。実際に使うパスだけ初期化すれば十分で、`<wcs-fetch>` が `method` / `manual` / `body` を宣言していても `usersFetch: { value: null, loading: false }` だけで動きます。明示的にクリアしたい場合は `null` を代入してください（`null` は常に書き込まれます）。
+
+**値の後の `undefined` は、値を取り除きます** —— 5.0 から。キーの無いオブジェクトで親を置き換えた、キーができる前に保存した記録を読み込んだ、getter が `undefined` を返し始めた: 入力には `undefined` がそのまま書かれ、要素は始めに持っていたものに戻ります —— wcstack の I/O ノードは始めに持っていた属性（無ければ文書化した既定値）に、[DCC](#宣言的カスタムコンポーネント-dcc) は自分の状態が宣言した値に。これは wc-bindable の applier プロファイルの A2（0.10.0）で、spread に限らず、カスタム要素が宣言した入力に値を渡すすべてのプロパティバインディングに当てはまります。4.x までは、状態は `undefined` を決して書かず、要素は最後の値を持ち続け、`diagnostics` の後付けが束縛ごとに 1 回そう言いました（`[wcs/input-undefined]`）。要素に値を保たせたいところでは、その値を状態が持ってください。ネイティブ要素のプロパティ（`value:`・`href:`）と、何も宣言しないカスタム要素のプロパティには、値の前でも後でも `undefined` を書きません。
+
+**表示の表面は別です:** `textContent` / `innerText` / `innerHTML`・mustache やコメントバインディングのテキスト・`attr.*`・`style.*`・`class.*` には生かすべき要素側の既定値が無いので、`undefined` も `null` も「値が無い」— テキストは空になり、属性やスタイルは削除され、クラスは外れます。`class.*` だけは範囲が狭く、「値が無い」扱いになるのは `undefined` と `null` だけです — **それ以外の非 boolean は今も throw します**。クラスの束縛は真偽の切り替えなので、truthy な文字列は意図というより書き間違いである方がずっと多いためです。「truthy として扱う」つもりなら `class.on: flag|truthy` と書いてください。
 
 **フィルタを挟んでも契約は保たれます。** 空値の判定はフィルタ**後**の値に対して行われるため、`String(value)` で結果を組み立てるフィルタは、値が無いときに `"undefined"` という**文字**を作ってしまいかねません。書式の族（`upper` / `lower` / `capitalize` / `trim` / `slice` / `padStart` / `padEnd` / `repeat` / `reverse` / `truncate` / `unit`）は代わりに `undefined` / `null` を素通しするので、`attr.title: x|trim` はフィルタの無い `attr.title: x` と同じく属性を消します。4.7 から、日付の族（`date` / `time` / `datetime` / `ymd` / `hms`）も素通しします: 後から届く日付（fetch、ルート）は、届くまで何も描きません — 4.6 までは読み込むたびに拒否され、無い日付の代わりになる `coalesce` の値もありませんでした。4.20 から、数の表示の族（`toFixed` / `round` / `floor` / `ceil` / `percent` / `locale` / `currency`）も素通しします: 合計・価格・件数は fetch やアイランドの状態が届くまで無く、4.19 までは `total|locale` が新しく開くたびに失敗しました。別の型の値（文字列）は今も throw します。次の 3 群は**意図的に素通ししません**: 空値そのものが入力として意味を持つフィルタ（`defaults` / `coalesce` / `nullIfEmpty` / `boolean` / `truthy` / `falsy` / `not` / `eq` / `ne`）、変換が仕事のフィルタ（`int` / `float` / `number` / `string` — `undefined|string` は今も `"undefined"`）、値の型を検査するフィルタ（算術・配列の族。`add` / `join` など）。最後の群は throw しますが、それは束縛 1 本に閉じ込められ `$errorCallback` に報告されます。値が無いことが正当にありうるなら前に `coalesce` を置いてください（`price|coalesce(0)|add(100)`）。
 
@@ -835,7 +902,7 @@ export default {
 `<wcs-state>` は自分のルート（document、shadow root、または Light DOM コンポーネントのホスト）をバインドするとき、マークアップを 1 回走査し、その中の `data-wcs` 属性・`{{ }}`・コメントバインディングを読みます:
 
 - **値は決してマークアップにならない。** バインディングがページに入れるもの —— `textContent:` や `innerHTML:` の値、カスタム要素がバインドされた値から描画する子 —— がバインディングとして読まれることはありません: その中の `{{ }}`・`data-wcs`・コメントバインディングは、ただのテキストのまま残ります。
-- バインディングが中身を設定する要素（`textContent:`・`text:`・`innerText:`・`innerHTML:`・`html:`）の子はバインドされません。ページレベルでもテンプレートの中でも同じで、`#init=element` や `#init=none` によって書いた子がそのまま残る場合も同じです。`outerHTML:` / `outerText:` をバインドしたページレベルの要素の子もバインドされません。バインディングが必要なマークアップは別の要素に置いてください。
+- バインディングが中身を設定する要素（`textContent:`・`text:`・`innerText:`・`innerHTML:`・`html:`）の子はバインドされません。ページレベルでもテンプレートの中でも同じで、`#init=element` や `#init=none` によって書いた子がそのまま残る場合も、カスタム要素の `text:` がメンバの名前だった場合（5.0 から）も同じです。`outerHTML:` / `outerText:` をバインドしたページレベルの要素の子もバインドされません。バインディングが必要なマークアップは別の要素に置いてください。
 - `<script>`・`<style>`・`<noscript>`・`<iframe>` の中身は走査しません。その要素自身の `data-wcs`（`srcdoc:`、`attr.src:`）はバインドされます。
 - **`<body>` と `<html>` そのものはバインドされません。** 文書では、走査は `<body>` の子から始まります。`<body>` に書いた `data-wcs`（`class.dark: dark`・`onkeydown: onKey`）も、`<html>` に書いたもの（`attr.lang: lang`）も何もしません。バインディングは `<body>` の中の要素（ラッパーや `<main>`）に置くか、値を `$connectedCallback` や `$watch` から書いてください（`document.documentElement.lang = this.lang`）。4.24 から、`diagnostics` アドオンが文書につき 1 回知らせます（`[wcs/body-binding]`。lint の同じ code はエラーです）。4.23 までは何も知らせませんでした。
 - **バインディングに書けるのはパスとフィルタで、式ではありません。** `!loading`・`count + 1`・`status === 'new'`・三項演算子・引数つきの呼び出し（`format(date)`）・テンプレート文字列は、どれもパスの名前として読まれ、そんなパスはありません。フィルタ（`loading|not`・`count|gt(0)`・`status|eq(new)`）か getter を書きます。4.30 から、メッセージがそう言います —— `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.`（これまでは近い名前を勧めていました: `Did you mean "loading"?`）。`@wcstack/lint` は `wcs/binding-expression` として報告します。
@@ -873,7 +940,7 @@ export default {
 
 **並べ替えで動かした行は、取り外しでリセットされるもの —— フォーカス、iframe の中のページ、実行中の CSS アニメーションやトランジション —— を保ちます**。ブラウザに [`moveBefore()`](https://developer.mozilla.org/ja/docs/Web/API/Element/moveBefore) があるとき（Chromium 133 以降、Firefox 144 以降）で、4.14 からです。差分はできるだけ少ない行だけを動かし、その場に残した行はどのブラウザでもそれを保ちます。`moveBefore()` の無いブラウザ —— Safari —— では、動かした行はそれを失います（4.13 まではどのブラウザでもそうでした）。動かした行の中のカスタム要素には、今までどおり `disconnectedCallback` と `connectedCallback` が呼ばれます。そのクラスが `connectedMoveCallback` を定義していれば、ブラウザは代わりにそれを呼びます。4.23 から、置かれた場所に仕事がよらない wcstack の I/O ノードはそれを定義します: 動いた行の中の `<wcs-fetch>` と `<wcs-upload>` は要求を、`<wcs-ws>` は接続を、`<wcs-timer>` はカウントを続けます（[docs/timing-and-firing-contract.ja.md §25](../../docs/timing-and-firing-contract.ja.md)）。4.22 までは、並べ替えが何も知らせずにそれらを中断していました。行を取り出して入れ直すところ（Safari）では、今も中断します。
 
-例外は、**新しく生成されたオブジェクトとして届くデータ**です。`fetch(...).json()`、ストレージからの `JSON.parse`、WebSocket / SSE の全件スナップショット、Worker の `postMessage` などがこれにあたります。これらの行は参照で照合できないため、全行が破棄・再構築されます。次の [`$listKeys`](#listkeys--再取得された行の同一性) を参照してください。
+**新しく生成されたオブジェクトとして届くデータ** —— `fetch(...).json()`、ストレージからの `JSON.parse`、WebSocket / SSE の全件スナップショット、Worker の `postMessage` など —— は、参照では照合できません。5.0 から、そうした一覧は代わりに `id` で照合されます。どの項目も `id`（`null` でない）を持つ plain object で、ほかの項目と `id` が重ならないとき、項目は同じ `id` の古い項目の行を受け継ぎます: 行の DOM と、ページがそこに置いたもの —— 入力中の文字、フォーカス、開いた `<details>` —— が残り、行は新しいオブジェクト（いま状態にあるもの）を描きます。getter が返す一覧も同じく照合されます。`id` の無い項目、重なる `id`、plain object でない項目を含む一覧は、エラーなしに参照だけで照合され、行は破棄・再構築されます —— 4.x までは、再取得したどの一覧もそうでした。重なる `id` は、id を持つ一覧が誤って作る形です（写した行、試験のデータ）: 5.0 から、`diagnostics` の後付けが、一覧のパスごとに 1 回、その id と一緒に言います（`[wcs/duplicate-row-id]`）。外す設定はありません。別のフィールドで見分けるオブジェクトは、次の [`$listKeys`](#listkeys--再取得された行の同一性) を参照してください。
 
 **`for:` は出力フィルタを取りません。** `for: items|take(2)` は、フィルタが何であれ `[wcs/binding-syntax] #121` で初期化を失敗させます。`for: items` の行は `items.<index>` なので、フィルタ後の配列の行は別の要素を指してしまい、その行を通した書き込みが間違った要素に届きます。絞り込んだリストを返す getter を宣言し、それをループしてください:
 
@@ -897,7 +964,7 @@ no rows (null and undefined render none on purpose). Validate statically: npx @w
 
 #### `$listKeys` — 再取得された行の同一性
 
-行がバインディングの管理外の DOM 状態（フォーカス、IME 変換中の文字列、`<details>` の開閉、行内スクロール位置、`<canvas>` の描画内容、`<video>` の再生位置）を持つ場合、行の再構築でそれらは失われます。キーを宣言すると、リフレッシュをまたいで行を同定できます：
+行がバインディングの管理外の DOM 状態（フォーカス、IME 変換中の文字列、`<details>` の開閉、行内スクロール位置、`<canvas>` の描画内容、`<video>` の再生位置）を持つ場合、行の再構築でそれらは失われます。5.0 から、重ならない `id` を持つ plain object の一覧は、宣言なしに行を保ちます（上）。それ以外 —— 別のフィールドのキーや、計算するキー —— は、キーを宣言すると、リフレッシュをまたいで行を同定できます：
 
 ```js
 {
@@ -919,16 +986,16 @@ this.items = await (await fetch("/api/items")).json();
 
 補足：
 
-- **opt-in かつパス単位**です。宣言していないリストは従来どおりの挙動で、追加コストもありません。
+- **opt-in かつパス単位**です。宣言していないリストは参照で —— 5.0 からは `id` でも（上）—— 照合され、追加コストもありません。
 - **ネストも opt-in** です。宣言されたパスだけがキー照合され、未宣言のネスト配列は従来どおり参照置換されます。リスト単位で段階的に導入できます。
 - **無変化のリフレッシュはゼロコスト**です。何も変わっていなければフィールド書き込みも DOM 操作も一切発生しません。
 - **代入は、その一覧を読むものに届きます。** 一覧を読む getter（`get done() { return this.cards.filter((c) => c.status === "done"); }`）は、行のフィールドを変えた代入の後に、もう一度評価されます。4.30 から: 4.29 までは、行が増えた・減った・動いたときにしか伝わらず、1 つの行の `status` を変えるリフレッシュの後も getter は古い結果のままでした —— カードは元の列から消えてどの列にも入らず、次のリフレッシュでも直りませんでした。
 - **1 つの行のフィールドへの書き込みは別の話です** —— `$listKeys` の有無に関係なく: 行のフィールドを行オブジェクトから読む getter（`c.status`）は、そのフィールドに依存しません。`this["cards.1.status"] = "done"` は、その行を持っている派生リストだけを評価し直し、受け取るはずのリストは評価し直しません。一覧を代入するか（`this.cards = this.cards.map(…)`）、フィールドを `this.$getAll("cards.*.status", [])` で読んでください（こちらには書き込みが届きます）。
-- **行は plain object** である必要があり、キーは存在かつ一意でなければなりません。キーの重複・欠落・クラスインスタンスは、静かに劣化させず即座にエラーになります。
-- **行から消えたフィールドは `null` でクリア**されます。`null` はこのパッケージにおける明示的なクリアの語彙です（`undefined` は「状態が値を持たない」を意味し、書き込み自体がスキップされます）。
+- **行は plain object** である必要があり、キーは存在かつ一意でなければなりません。キーの重複・欠落・クラスインスタンスは、静かに劣化させず即座にエラーになります。（宣言の無い `id` での照合は投げません: そうした一覧は参照で照合されます。）
+- **行から消えたフィールドは `null` でクリア**されます。`null` はこのパッケージにおける明示的なクリアの語彙です（`undefined` は「値が無い」を意味します —— [入力は、要素が始めに持っていたものに戻ります](#spread-バインディング-)）。
 - 名前が 1 つのパスセグメントにならないフィールド（`@odata.etag`・`2fa`・`a.b`）や、行 getter と同じ名前のフィールドは、据え置かれる行へそのままコピーされ、行は全体として更新されます。JSON から来た `__proto__` キーはコピーされません。
 - 格納される配列は照合済みの行オブジェクトから組み直されるため、代入後は `this.items !== 代入した配列` になります。
-- **getter ではなく、一覧が代入されるパスを挙げてください。** 行が保たれるのはそのパスに配列が代入されたときで、getter の一覧は代入されないので、getter に付けた `$listKeys` は何もしません —— 変化のたびに行の新しいオブジェクトを返す getter は、キーがあってもなくても、その行の要素を毎回作り直します。4.33 から、list-keys アドオンが宣言を受け取ったときにそれを言います（`[wcs/list-keys-getter]`）。4.32 までは何も言いませんでした。getter が読む一覧を挙げるか、行を状態の一覧に持ち、変わるフィールドをパスで書いてください（`this["turns.3.tail"] = text`）。
+- **getter ではなく、一覧が代入されるパスを挙げてください。** 行が保たれるのはそのパスに配列が代入されたときで、getter の一覧は代入されないので、getter に付けた `$listKeys` は何もしません。5.0 から、重ならない `id` を持つオブジェクトの getter の行は、それ無しで保たれます。4.x までは、変化のたびに行の新しいオブジェクトを返す getter は、キーがあってもなくても、その行の要素を毎回作り直していました。4.33 から、list-keys アドオンが宣言を受け取ったときにそれを言います（`[wcs/list-keys-getter]`）。4.32 までは何も言いませんでした。getter が読む一覧を挙げるか、行を状態の一覧に持ち、変わるフィールドをパスで書いてください（`this["turns.3.tail"] = text`）。
 - `$listKeys` は `list-keys` アドオンです: 全部入りのエントリには含まれており、`/core` のページは `@wcstack/state/features/list-keys` を入れます。マウントされたコンポーネントの `$listKeys` はそのコンポーネント自身のリストにキーを付けます。ボリュームは宣言できません。
 
 #### ドット省略記法
@@ -1416,7 +1483,7 @@ getter の例外は握り潰されません。評価された場所（バイン�
 |---|---|
 | **追跡されるのは `this` を通した *パス* の読み取りだけ。** `this.form` は `form` を、`this["form.name"]` は `form.name` を追跡する。`this.form.name` が追跡するのは **`form` だけ** —— `.name` は返ってきたオブジェクトへの素のプロパティアクセスでしかない。`Date.now()`・DOM・モジュール変数・クロージャで掴んだオブジェクトは何も登録しない | その入力に対して getter は二度と再評価されず、最初の値が残り続ける（上の例）。`this.form.name` を読む getter は、`<input data-wcs="value: form.name">` を編集しても再実行されない —— `this["form.name"]` で読む |
 | **setter の中の読み取りは追跡しない。** setter は命令的な代入であって派生ではないので、その中で読んだものは何の依存にもならない | 何を書くかを `this.a` を読んで決める setter は、`a` が変わっても再実行されない。再実行されるのは getter だけ |
-| **同値ガードはプリミティブにだけ効く。** 現在値と `Object.is` で等しいプリミティブの書き込みはキューに入る前に落とされる。オブジェクト・配列の書き込みは同じ参照でも必ず通る | 同じ文字列を再代入しても何も起きない。同じオブジェクトを再代入するとバインディングと `$watch` が再発火する（`$behavior.sameValueGuard`。`semantics: "event"` のプロパティはどちらにせよ対象外）。一覧は例外で、行が配列の要素に合わせ直されるのは**新しい**配列を代入したときだけ。同じ配列の再代入や `$postUpdate` は、ある行の下を読み直すが、行を追加・削除・置き換えしない: `cards[i] = card; this.cards = cards` は古いカードを出し続ける。新しい配列を代入する（`this.cards = cards.with(i, card)`、`[...cards, x]`）。lint はその場の変更を報告する（`wcs/array-index-assign`、`wcs/array-mutation`） |
+| **同値ガードはプリミティブにだけ効く。** 現在値と `Object.is` で等しいプリミティブの書き込みはキューに入る前に落とされる。オブジェクト・配列の書き込みは同じ参照でも必ず通る | 同じ文字列を再代入しても何も起きない。同じオブジェクトを再代入するとバインディングと `$watch` が再発火する（5.0 から常に有効。4.x までは `$behavior.sameValueGuard: false` で外せた。`semantics: "event"` のプロパティはどちらにせよ対象外）。一覧は例外で、行が配列の要素に合わせ直されるのは**新しい**配列を代入したときだけ。同じ配列の再代入や `$postUpdate` は、ある行の下を読み直すが、行を追加・削除・置き換えしない: `cards[i] = card; this.cards = cards` は古いカードを出し続ける。新しい配列を代入する（`this.cards = cards.with(i, card)`、`[...cards, x]`）。lint はその場の変更を報告する（`wcs/array-index-assign`、`wcs/array-mutation`） |
 
 規則 1 は静的解析で捕まえられる唯一の規則です。getter が `this.form.name` を読んでいて、ドキュメントのどこかで `form.name` を書いている（`value:` バインド・spread・`this["form.name"] = …`）と、`wcs-validate` と VS Code 拡張が `wcs/getter-untracked-read` を報告します。ルートを丸ごと置換するだけの設計（router の params・`$stream` の fold）には出ません。4.9 から、getter が読むパスをページの束縛が書くとき — `<wcs-fetch data-wcs="...: monthFetch">` は `monthFetch.value` を書くので、`this.monthFetch.value` を読む getter は応答を見ない — は **error** で、スクリプトだけが書くときは warning のままです。4.24 から、同じ code で、ウィンドウと文書を読む getter — `innerWidth`・`scrollY`・`matchMedia(…)`・`navigator.onLine`・`document.hidden` など — も warning で報告し、代わりに束ねるもの（`<wcs-resize>`・`<wcs-media-query>`・`<wcs-network>`）を言います。出す要素が無いもの（スクロール位置・ページの可視性）は、値を state に置いてイベントハンドラから書くよう言います。
 
@@ -1502,7 +1569,7 @@ export default {
 | `this.$setAll(path, indexes, value, options?)` | ワイルドカードパスにマッチする全アドレスへ一括書き込み |
 | `this.$update(path, indexes, fn)` | 4.16 から: 1 つのアドレスを今の値から書き換える。`fn` はその行の文脈で走る（[`$update`](#update--1-つのアドレスを書き換える) 参照） |
 | `this.$resolve(path, indexes, value?)` | ワイルドカードパスを特定のインデックスで解決 |
-| `this.$postUpdate(path)` | 指定パスの更新通知を手動で発行。中の `*` は getter と同じく今の行の添字で、行のイベントのハンドラから呼ぶと `$postUpdate("rows.*.cells.*.text")` はその行のセルだけを通知する。複数の行を通知するには、それぞれを名指す（`` this.$postUpdate(`rows.${r}.cells.${c}.text`) ``） |
+| `this.$postUpdate(path)` | 指定パスの更新通知を手動で発行。5.0 から、中の `*` はすべての行、添字はその行: `$postUpdate("rows.*.label")` はすべての行のラベルを、`$postUpdate("rows.3.cells.*.text")` は 3 番の行のすべてのセルを、どこから呼んでも通知する。行からの相対パス（`.label`・`.cells.*.text`）は、自分の段では呼んだ行。1 行だけなら添字を書く（`` this.$postUpdate(`rows.${r}.label`) ``）。4.x までは `*` は getter と同じく今の行の添字で、行の外では何も通知しなかった |
 | `this.$dependOn(path)` | キャッシュ無効化のための依存関係を手動で登録 |
 | `this.$untracked(fn)` | fn 実行中の依存追跡を抑止して値を読む |
 | `this.$eq(path, key)` / `$eqPath(path, keyPath)` / `$eqIndex(path, level?)` | 鍵付き購読: 「`path` の値はこの行の鍵か」（[鍵付き選択](#鍵付き選択eq--eqpath--eqindex)） |
@@ -1640,7 +1707,7 @@ export default {
 };
 ```
 
-**同じオブジェクトが 2 つの位置にあるとき。** 1 つのリストの 2 つの位置に同じオブジェクトがあると（`items: [o, o, …]`）、片方の行の下のキーへの書き込み（`this["items.0.name"] = "z"`）は、そのオブジェクトを持つすべての行、その行 getter、`$getAll` に届きます（4.3 から）。配列はそうした書き込みのために 1 回だけ調べ、その要素がその場で書かれると調べ直します。普通のキーの 2 つの配列が同じオブジェクトを持つ場合（`backup = items; items = items.filter(…)` で両方を描画する形）は、こうは結び付きません: 片方の行の下への書き込みはもう片方の行に届きません（素の読み取り・ルートの getter・`$getAll` には新しい値が見えます）。こうした書き込みの後に、もう片方のリストの `$postUpdate`（`$postUpdate("backup")`）を呼ぶと、そのリストのすべての行がオブジェクトを表示し直します。外側の 2 つの行が、同じオブジェクトを持つ別々の配列を持つ場合（`groups: [{ items: a }, { items: [...a] }]`）も同じで、もう片方の一覧（`"groups.1.items"`）か外側の一覧（`"groups"`）の `$postUpdate` を呼んでください。これはこのバージョンの既知の制約です。getter が配列を結び付ける場合 —— TodoMVC 風の絞り込み（`todos` を絞り込んだコピーを返す `get shown()` を `for: shown` で描画する形）、並べ替え、切り出し —— は、どちら側から書いても、オブジェクトを持つすべての行と `todos.*` を読むものに届き、そのオブジェクトを配列に持つ getter は評価し直されます（チェックした行は未完了の絞り込みから抜け、名前を変えた行は並べ替えた表示で動きます）。書いたオブジェクトを配列に持たない getter は評価し直しません: 配列を読んだのであって、オブジェクトは読んでいないためです —— どの行にも追従させるには、その中で `$getAll("todos.*.done")` を読んでください。
+**同じオブジェクトが 2 つの位置にあるとき。** 1 つのリストの 2 つの位置に同じオブジェクトがあると（`items: [o, o, …]`）、片方の行の下のキーへの書き込み（`this["items.0.name"] = "z"`）は、そのオブジェクトを持つすべての行、その行 getter、`$getAll` に届きます（4.3 から）。配列はそうした書き込みのために 1 回だけ調べ、その要素がその場で書かれると調べ直します。普通のキーの 2 つの配列が同じオブジェクトを持つ場合（`backup = items; items = items.filter(…)` で両方を描画する形）は、こうは結び付きません: 片方の行の下への書き込みはもう片方の行に届きません（素の読み取り・ルートの getter・`$getAll` には新しい値が見えます）。こうした書き込みの後に、もう片方のリストの `$postUpdate`（`$postUpdate("backup")`）を呼ぶと、そのリストのすべての行がオブジェクトを表示し直します。外側の 2 つの行が、同じオブジェクトを持つ別々の配列を持つ場合（`groups: [{ items: a }, { items: [...a] }]`）も同じで、もう片方の一覧（`"groups.1.items"`）か外側の一覧（`"groups"`）の `$postUpdate` を呼んでください。これはこのバージョンの既知の制約です。5.0 から、`diagnostics` add-on が、そうした最初の書き込みで、2 つの一覧の組ごとに 1 回、`$postUpdate` を呼ぶ一覧と一緒に知らせます（`[wcs/shared-object-two-arrays]`）。getter が配列を結び付ける場合 —— TodoMVC 風の絞り込み（`todos` を絞り込んだコピーを返す `get shown()` を `for: shown` で描画する形）、並べ替え、切り出し —— は、どちら側から書いても、オブジェクトを持つすべての行と `todos.*` を読むものに届き、そのオブジェクトを配列に持つ getter は評価し直されます（チェックした行は未完了の絞り込みから抜け、名前を変えた行は並べ替えた表示で動きます）。書いたオブジェクトを配列に持たない getter は評価し直しません: 配列を読んだのであって、オブジェクトは読んでいないためです —— どの行にも追従させるには、その中で `$getAll("todos.*.done")` を読んでください。
 
 ## 再帰パス（`$recursion`）
 
@@ -1708,12 +1775,12 @@ k=2   nodes.*.children.*.children.*
 | `**` が現れる場所 | 意味 |
 |---|---|
 | getter のキー（`get "nodes.**.total"()`） | 評価されている深さに束縛 |
-| その getter 本体でのパス読み（`this["nodes.**.value"]`） | 同じ深さに束縛 |
+| その getter 本体でのパス読み（`this["nodes.**.value"]`）、`$eq(path, key)` / `$eqPath(path, keyPath)` のパス | 同じ深さに束縛 |
 | `$getAll(path)`（添字**省略**） | その深さに束縛。展開されるのは `**` より**後ろ**のワイルドカードだけ |
 | `$getAll(path, [])`（**明示**） | **全深さの合併** —— 深さ優先・行きがけ・添字昇順 |
 | `$getAll(path, [i, …])` | 拒否。接頭辞ではどの深さの話か言えない（`wcs/recursion-getall-form`） |
 | `$setAll(path, [], value)` | 全深さへのブロードキャスト（合併と同じ走査・同じ順序） |
-| `$resolve` / `$update` / `$postUpdate` / `$dependOn` / `$watch` のキー / `$listKeys` のキー / markup の `data-wcs` / 直接代入 | 拒否（`wcs/recursion-unsupported`） |
+| `$resolve` / `$update` / `$postUpdate` / `$dependOn` / `$eqIndex` / `$eqPath` の鍵のパス / `$watch` のキー / `$listKeys` のキー / markup の `data-wcs` / 直接代入 | 拒否（`wcs/recursion-unsupported`）。`$eqPath` は、鍵を読んでから比べる: `this.$eq("selectedId", this["nodes.**.id"])` |
 
 束縛形は束縛先の深さを必要とするので、**再帰 getter の中**でしか解決できません（アンカー配下の普通の行 getter や、その行に紐づくイベントハンドラも同じく、深さを読み取れる実体の行について実行されるので使えます）。トップレベルで `this["nodes.**.value"]` を読むと `wcs/recursion-context` になります —— どのノードのつもりだったかを黙って推測することはありません。深さは行の添字と同じく**最も内側の評価フレームだけ**から読みます。再帰 getter が呼ぶ普通の getter（`get "nodes.**.x"() { return this.helper }` と `get helper() { return this["nodes.**.value"] }`）は自分の行を持たないので、これも `wcs/recursion-context` になります —— `**` は再帰 getter の側で読み、値を渡してください。合併形は深さを要求しないので、トップレベルの getter でも普通の行 getter でもメソッドでも読めます。
 
@@ -1835,6 +1902,10 @@ customElements.define("tree-node", class extends HTMLElement {
 
 深さが固定なら、ここまでは要りません。展開後のパスは普通のパスなので、入れ子の `for` テンプレートから `nodes.*.total` や `nodes.*.children.*.total` を他と同じようにバインドできます。
 
+**ノードの数。** この形で描くノードは、1 つずつがコンポーネントです: shadow root、それ自身の `<wcs-state>`、そのバインディング。継ぎ目アプリ `org-planner`（[docs/seam-apps.md](../../docs/seam-apps.md)）では、デスクトップの Chromium で 1 ノードあたり約 1.6 ms、ノードの数に比例しました: 組織の 2,689 ノードをすべて開くのに 4.2 秒、CPU が 4 倍遅いとその 4 倍 —— 11,441 ノードで 161 秒です。同じ木の state の側の仕事（すべてのノードを開く、検索、集計）は 13〜60 ms でした。ですから、ノードの子は開いている間だけ描き（子を `<template data-wcs="if: open">` で囲む）、数百のノードが一度に描かれうるところ —— すべて開く、見つけたものを開く検索 —— では、見えているノードを **1 つの平らな一覧** として描いてください: 木をたどって行（`{ id, depth, label, open }`、先祖がすべて開いているノードだけ）にする getter を 1 つの `for:` の下に置き、`depth` で字下げします。同じ 2,689 行をこう描くと、時間は 20 分の 1 でした。
+
+**同じ形の 2 本の木。** state の錨は 1 つで、和集合の読み取り（`$getAll(path, [])`）はその下のすべての木にかかります: そのうちの 1 本に絞ることはできません。1 本目の横に 2 本目の木 —— 案と今の組織 —— を見せるには、2 本目は再帰の外に置いて見せるものを計算済みで渡すか、両方を錨の下に置いて和集合から片方の木の行だけを残してください（どちらの木かは各ノードのフィールドで見分けます）。
+
 ### このバージョンに含まれないもの
 
 以下はいずれも診断になります。黙って別の意味に解釈されることはありません。
@@ -1853,7 +1924,7 @@ customElements.define("tree-node", class extends HTMLElement {
 
 ```html
 <button data-wcs="onclick: handleClick">クリック</button>
-<form data-wcs="onsubmit#prevent: handleSubmit">...</form>
+<form data-wcs="onsubmit: handleSubmit">...</form>
 ```
 
 ハンドラメソッドはイベントとループインデックスを受け取ります：
@@ -1879,29 +1950,33 @@ export default {
 
 ハンドラの中の `this` は書き込み可能な state です。ドットを含む名前はパスです: `onclick: cart.checkout` は `cart` にマウントされたボリュームのメソッドを呼びます。throw したハンドラや、reject する Promise を返したハンドラは `console.error` で報告され、イベントには影響しません。
 
-### 委譲されるイベント
+### `onsubmit:` とブラウザの送信
 
-`click`・`dblclick`・`input`・`change`・`submit`・`keydown`・`keyup`・`mousedown`・`mouseup`・`pointerdown`・`pointerup` の `on*:` バインディングは**委譲**されます: イベント種別ごとに 1 つのリスナーが、state がバインドするルート —— document、shadow root、あるいは Light DOM のマウントされたコンポーネントの中ではホスト要素 —— に置かれ、イベントが通過した要素のハンドラを内側から順に実行します。そのため:
+5.0 から、`onsubmit:` は、送り先も送り方も HTML が書いていない `<form>` を、ブラウザに送らせません: フォームに `action` も `method` も無く、送ったボタンに `formaction` も `formmethod` も無いものです。そうしたフォームはページ自身の URL へ送られます —— ページが読み直されるか、router があれば欄の値（パスワードも）が URL と履歴に載ります。どちらかを書いたフォームは、今までどおりハンドラの後に送られます（`<form method="dialog">` はダイアログを閉じます）。束縛に `#prevent` があれば止まります。既定を外す書き方はありません: ブラウザに送らせたいフォームには `method="get"` か `action` を書きます。4.x までは、束縛に `#prevent` が無く、ハンドラも `event.preventDefault()` を呼ばないフォームは、どれもブラウザが送っていました。
 
-- ハンドラの中の `event.currentTarget` は要素ではなく、そのルートです。要素は `event.target` から探すか（`event.target.closest("li")`）、ハンドラが受け取るループインデックスを使ってください（`removeItem(event, index)`）。4.4 から、ソースが `currentTarget` を読む委譲されたハンドラが throw すると（`getBoundingClientRect is not a function`）、`diagnostics` アドオンがエラーの後に、ハンドラごとに 1 回その理由を言います（`[wcs/delegated-current-target]`、lint と同じ code）。
-- 内側の `on*:` バインディングの `#stop` は、それより外側の `on*:` ハンドラを止めます。自分のコードが祖先に付けたリスナー（クリックできるカードへの `addEventListener`）は止められません: そのリスナーは、イベントがルートに届く前に実行済みです。
-- 自分のコードが祖先で `stopPropagation()` を呼ぶと（モーダルの中身がオーバーレイにクリックを渡さないようにする場合など）、その内側の委譲されたハンドラはまったく実行されません。
-- 別のルートの下へ移した要素（shadow root から `document.body` へ移したダイアログ）では、委譲されたハンドラはもう実行されません。
-- `for:` の行や `if:` のブロックの中では、委譲されたハンドラは、ブロックの中での要素の位置で探されます。同じ親の下でカスタム要素の後ろにある要素は、ハンドラを要素自身に持ちます（4.24 から）。カスタム要素は自分の隣にノードを足すことがあるからです: `<wcs-link>` は自分の直後に `<a>` を置きます。4.23 までは、行の中で `<wcs-link>` の後ろに置いたボタンは、ハンドラが実行されないか、次のボタンのハンドラが実行されました: 空白を挟まずに書くと、★ のクリックでその後ろのボタンのハンドラが動きました。**自分のスクリプト**が行の中の要素の前に差し込んだノードは、今もその後ろをずらします: コードが中身を変える行の要素には `onclick#direct:` を使ってください。
-- 1 つの要素に同じ種別のハンドラが 2 つあれば（`onclick: a; onclick: b`）、どちらも実行されます。DOM と同じく、1 つ目の `#stop` は 2 つ目を止めません。
+### ハンドラが聞く場所
 
-それ以外のイベント種別と、カスタム要素が `bubbles: false` で dispatch するイベントは、要素自身で受け取ります。双方向バインディング（`value:`・`checked:`・`radio:`・`checkbox:`）と `eventToken.` バインディングは、リスナーを要素に置いたままです。
-
-### `#direct`
-
-`on*#direct:` は、リスナーを委譲せずに要素自身に付けます: `currentTarget` は要素で、`#stop` は祖先に自分で付けたリスナーを止め、祖先の `stopPropagation()` に実行を妨げられず、要素が別のルートの下へ移った後も実行されます。`#prevent`・`#stop` と組み合わせられ、`for:` / `if:` の中では行ごとに付けられ、行とともに外されます。
+5.0 から、`on*:` のハンドラは要素で聞きます: `event.currentTarget` は要素で、`#stop` は祖先に自分で付けたリスナーを止め、祖先の `stopPropagation()` に実行を妨げられるのは DOM がその祖先を先に実行するときだけで、要素が別のルートの下へ移った後も実行されます。ページが捨てた要素のハンドラは何もしません: 行のハンドラは行がある間、ルート直下の要素のハンドラは要素が文書にある間だけ実行されます。`#direct` は同じことを言い、今も書けます。4.x までは、よく使うバブリングイベントのハンドラは、下の `#delegate` と同じくルートへ委譲されていました —— `currentTarget` はルートでした。
 
 ```html
-<!-- 自分のコードがクリックリスナーを付けたカードの中のボタン -->
-<button data-wcs="onclick#direct,stop: save">保存</button>
+<!-- 自分のコードがクリックリスナーを付けたカードの中のボタン: #stop でカードのリスナーを止める -->
+<button data-wcs="onclick#stop: save">保存</button>
 ```
 
-ハンドラは DOM が置く場所で実行されます。外側の `#direct` ハンドラは、その内側の委譲されたハンドラより**先に**実行されます。委譲されたハンドラは、イベントが外側の要素を通過した後にルートで実行されるからです。そのため、内側の `#stop` が外側の `#direct` ハンドラを止められるのは、内側のバインディングも `#direct` の場合（`onclick#direct,stop:`）だけです。イベントバインディングでないバインディングの `#direct` は何もしません（`@wcstack/lint` が警告します）。
+### `#delegate` —— ルートの 1 つのリスナー
+
+`on*#delegate:` はハンドラを委譲します: イベント種別ごとに 1 つのリスナーが、state がバインドするルート —— document、shadow root、あるいは Light DOM のマウントされたコンポーネントの中ではホスト要素 —— に置かれ、イベントが通過した要素のハンドラを内側から順に実行します。行ごとにハンドラを持つ長い一覧のためのものです: ハンドラが 2 つの行を 1,000 行作ると、要素ごとにリスナーを付ける形では 12〜20 % 長くかかります（Chromium、CPU 4 倍、js-framework-benchmark のページ）。全部入りの入口が含む `delegation` の後付けで、`/core` のページは `@wcstack/state/features/delegation` を入れます。入れずに `#delegate` を書くと `[wcs/feature-not-installed]` で失敗します。委譲されたハンドラは、置かれる場所のほかは 4.x のものと同じに動きます:
+
+- ハンドラの中の `event.currentTarget` は要素ではなく、そのルートです。要素は `event.target` から探すか（`event.target.closest("li")`）、ハンドラが受け取るループインデックスを使ってください（`removeItem(event, index)`）。ソースが `currentTarget` を読む委譲されたハンドラが throw すると（`getBoundingClientRect is not a function`）、`diagnostics` アドオンがエラーの後に、ハンドラごとに 1 回その理由を言います（`[wcs/delegated-current-target]`、lint と同じ code）。
+- 内側の委譲されたバインディングの `#stop` は、それより外側の委譲されたハンドラを止めます。祖先のリスナー —— 自分の `addEventListener`、または `#delegate` の無い `on*:` —— は止められません: イベントがルートに届く前に実行済みです。要素で聞く外側のハンドラは、その内側の委譲されたハンドラより**先に**実行されます。
+- 自分のコードが祖先で `stopPropagation()` を呼ぶと（モーダルの中身がオーバーレイにクリックを渡さないようにする場合など）、その内側の委譲されたハンドラはまったく実行されません。
+- 別のルートの下へ移した要素（shadow root から `document.body` へ移したダイアログ）では、委譲されたハンドラはもう実行されません。
+- ハンドラは要素に置かれるので、行のハンドラは行と一緒に無くなり、自分のスクリプトが隣に差し込んだノードは何も変えません（4.x は、行の委譲されたハンドラを、行の中での要素の位置で探していました）。
+- 1 つの要素に同じ種別の委譲されたハンドラが 2 つあれば（`onclick#delegate: a; onclick#delegate: b`）、どちらも実行されます。DOM と同じく、1 つ目の `#stop` は 2 つ目を止めません。
+- 委譲されるのは `click`・`dblclick`・`input`・`change`・`submit`・`keydown`・`keyup`・`mousedown`・`mouseup`・`pointerdown`・`pointerup` だけです。それ以外のイベント種別と、カスタム要素が `bubbles: false` で dispatch するイベントは、要素自身で受け取ります。
+- `setPointerCapture()` を呼ぶドラッグは、次の `click` の行き先を変えます: Chromium ではキャプチャを持つ要素に送られ、押した要素の委譲した `click` は走りません。押してもドラッグにならなかったときは `pointerup` で選んでください（継ぎ目アプリ `org-planner`）。
+
+双方向バインディング（`value:`・`checked:`・`radio:`・`checkbox:`）と `eventToken.` バインディングは、リスナーを要素に置いたままです。イベントバインディングでないバインディングの `#direct` と `#delegate` は何もしません（`@wcstack/lint` が警告します）。
 
 ## フィルタ
 
@@ -2329,6 +2404,8 @@ this.shadowRoot.innerHTML = `
 
 `onClickFetch` が実行されると、`fetchUsers` token を購読しているすべての要素の `fetch(...)` メソッドが転送された引数とともに呼び出されます。
 
+**要素が何を持って呼ばれるか。** 5.0 から、`emit` は、呼ぶ要素についてその更新がすでに書いたものを先に当ててから —— 要素の束縛、その中のもの（`<wcs-fetch-header>`、フォームの欄）の束縛、それを囲むもの（包む要素の `hidden:`）の束縛を、入力を `trigger:`・`radio:`・`checkbox:` より先に —— その場で呼びます。だから `this.payload = entry; this.$command.post.emit()` は、書いたとおり新しい本文を送ります。emit の後の書き込みは見ません（`this.$command.close.emit(); this.url = next` は、前の url の接続を閉じます）。更新の残り —— ほかの要素の束縛と、`for:` や `if:` が描くもの —— は、今までどおり更新を待ちます。ここで失敗した束縛は、更新でもう一度当て、そこで報告します。更新で無くなる束縛（枝が閉じる）は報告しません。4.x まではコマンドが更新の束縛より先に走り、要求はその前の本文で出ていました。
+
 ### `$commandTokens` 宣言
 
 `$commandTokens` 配列は、state 上の `$command` 名前空間に公開するチャネルを宣言します。token は `this.$command.<name>` でアクセスでき、memo 化されます —— 同じ名前は常に同一の token インスタンスを返します。
@@ -2389,7 +2466,7 @@ class MyFetcher extends HTMLElement {
 - `methodName` は `wcBindable.commands` に（`name` で）現れること（ネイティブ要素では [ネイティブ要素のコマンド](#ネイティブ要素のコマンド) の表にあること）
 - `<tokenName>` は `$commandTokens` で宣言されていること（`$command.typo` は `[wcs/token-undeclared]` を throw する）
 
-カスタム要素はクラスが定義された時点で検査され（それまでメソッドは購読されず、定義が来なければ購読されないままです —— [カスタム要素の束縛はすべて定義を待つ](#inputs-と-attribute-ヒント)）、ネイティブ要素はその場で検査されます —— アドオンが入っていれば（`@wcstack/state` と `/auto` には含まれています）[native-commands](#ネイティブ要素のコマンド) の表と照合し、入っていなければ拒否します（`[wcs/token-misconfigured]` `#1202`）。ページのバインド中に見つかった違反は `<wcs-state>` の初期化を失敗させます。`for:` / `if:` の行の中で見つかった違反や、ページのバインド後にクラスが定義されて見つかった違反は、そのバインディング 1 本の失敗として `$errorCallback` に届き、行はそのまま構築されます（[初期化の失敗](#初期化の失敗)）。
+カスタム要素はクラスが定義された時点で検査され（それまでメソッドは購読されず、定義が来なければ購読されないままです —— [カスタム要素の束縛はすべて定義を待つ](#inputs-と-attribute-ヒント)）、ネイティブ要素はその場で検査されます —— アドオンが入っていれば（`@wcstack/state` と `/auto` には含まれています）[native-commands](#ネイティブ要素のコマンド) の表と照合し、入っていなければ拒否します（`[wcs/token-misconfigured]` `#1202`）。5.0 から、カスタム要素での違反は、要素がどこにあっても、クラスがいつ定義されても、そのバインディング 1 本の失敗です: 報告されて `$errorCallback` に届き、ページの残りはそのまま構築されます。4.x までは、ページのバインドより前にクラスが定義されていると `<wcs-state>` の初期化が失敗し、後から定義されるとそのバインディング 1 本の失敗でした。ネイティブ要素の違反は、ページのバインド中に見つかると初期化を失敗させ、`for:` / `if:` の行の中ではそのバインディング 1 本の失敗になり、行はそのまま構築されます（[初期化の失敗](#初期化の失敗)）。
 
 ### Token API
 
@@ -2405,7 +2482,9 @@ interface CommandToken {
 
 `emit` は各購読者の戻り値の配列を（subscribe 順で）返します。`Promise` を返すメソッドは `Promise.all(token.emit(...))` でラップしてすべてを待ち受けてください。
 
-**1 つの購読者が throw しても、残りへの配信は止まりません。** token はファンアウトの口で購読者どうしは互いを知らないため、`emit` は全員を呼びます。投げた購読者は `console.error`（token 名つき）で報告され、結果配列のその位置は `undefined` になり、残りの購読者には届きます。例外は emitter へは**届きません** — state のイベントハンドラと同じ規則で、発火経路はハンドラの完了を待たず、DOM イベント起点では投げ返す呼び出し元が存在しないためです。呼び出し側に知らせたいときは throw ではなく戻り値（または reject した `Promise`）で返してください。`Promise` を返す購読者の reject はここでは捕捉しません。そのための `Promise.all(token.emit(...))` です。
+**1 つの購読者が throw しても、残りへの配信は止まりません。** token はファンアウトの口で購読者どうしは互いを知らないため、`emit` は全員を呼びます。投げた購読者は `console.error`（token 名つき）で報告され、残りの購読者には届きます。例外は emitter へ投げ返しません — state のイベントハンドラと同じ規則で、発火経路はハンドラの完了を待たず、DOM イベント起点では投げ返す呼び出し元が存在しないためです。5.0 から、結果配列のその位置には、その例外で reject した `Promise` が入り、完了が呼び出し側に届きます: `await Promise.all(token.emit(...))` はその例外で reject します。報告済みなので処理済みの印を付けてあり、見ない呼び出し側に未処理の reject としてもう一度知らせることはありません。4.x まではその位置は `undefined` でした。購読者が返した `Promise` は配列の中でも同じオブジェクトで、その reject はここでは捕捉しません。そのための `Promise.all(token.emit(...))` です。
+
+これで、要素は渡された引数のとおりに呼ばれ、その完了は呼び出し側に戻り、入力はプロパティにだけ書かれます（値の後の `undefined` もそのまま）: wc-bindable の applier プロファイルの A1〜A3 です。5.0 から、状態はこのプロファイルを名乗ります。文書の外にある要素は、token の宛先になりません（下）。
 
 ### 購読のライフサイクル
 
@@ -2432,9 +2511,9 @@ command token は state コードから emit する必要はありません。DO
 | 形式 | 右辺 | イベント時の動作 |
 |---|---|---|
 | `onclick: someMethod` | state メソッド名 | `state.someMethod(event, ...listIndexes)` |
-| `onclick: $command.someToken` | `$command.<name>` パス | `state.$command.someToken.emit(event, ...listIndexes)` |
+| `onclick: $command.someToken` | `$command.<name>` パス | `state.$command.someToken.emit()` —— 5.0 から。4.x までは `.emit(event, ...listIndexes)` |
 
-これは純粋な配線です。イベント端点を command token 端点に接続するだけで、間にロジックは入りません。`emit` の引数はハンドラ呼び出しとまったく同じく透過されます —— まず DOM の `Event`、続いて内包するリストインデックス —— なので購読者は `(event, ...listIndexes)` を受け取ります。購読者の中で必要なものをイベントから取り出してください（`event.target.value`、`event.detail` など）。
+これは純粋な配線です。イベント端点を command token 端点に接続するだけで、間にロジックは入りません。5.0 からトークンは引数なしで emit されます。データを取るコマンドには、それを emit する state のメソッドから渡します: `onclick: share` と `share() { this.$command.share.emit({ title: this.title }); }`。4.x までは引数をハンドラ呼び出しと同じく透過していました —— まず DOM の `Event`、続いて内包するリストインデックス —— ので、データを取るコマンドはその位置にイベントを受け取りました（`<wcs-credential>` の `get(event)` は `null` で解決し、`<wcs-screen-orientation>` の `lock(event)` はブラウザで失敗した）。
 
 - 右辺は `$command.<name>` であり、`<name>` は `$commandTokens` で宣言されていること。`CommandToken` に解決されないパス（例: typo）はイベント時に失敗する。DOM のイベントには投げ返せないので、伝播ではなくイベントごとに 1 回 `console.error` で報告される（reject した state ハンドラと同じ着地）。
 - 修飾子はそのまま機能する: `onclick#prevent: $command.someToken` は emit の前に `preventDefault()` を呼ぶ（`#stop` も同様）。
@@ -2484,10 +2563,10 @@ export default {
 
 意図して入れていないもの: HTML・属性・木を書き換えるメソッド（`insertAdjacentHTML`・`setAttribute`・`remove` など —— `html:` / `attr.` で束縛してください）、`input` イベント無しでコントロールの値を変えるため state が変化を知らないもの（`form.reset()`・`stepUp()`・`stepDown()`・`setRangeText()` —— state を書き換えてください）、入力検証と `submit` イベントを飛ばす `form.submit()`（`requestSubmit` はどちらも飛ばしません）、そして状態の出力も持つ `@wcstack/fullscreen`・`@wcstack/pointer-lock`・`@wcstack/picture-in-picture` が扱うフルスクリーン / ポインタロック / ピクチャーインピクチャーの要求です。
 
-- **引数。** ネイティブのメソッドは `emit` の引数を受け取ります。ただし第 1 引数が `Event` なら引数なしで呼びます。`on…: $command.x` のバインディングは `(event, ...listIndexes)` を emit しますが、これを受け取るネイティブメソッドはありません —— `close(event)` は dialog の `returnValue` を `"[object PointerEvent]"` にし、`requestSubmit(event)` は throw します。state からの `emit("saved")`・`emit({ preventScroll: true })`・`emit({ block: "center" })` はそのまま渡ります。カスタム要素のメソッドは従来どおりすべてを受け取ります。
+- **引数。** ネイティブのメソッドは `emit` の引数を受け取ります。ただし第 1 引数が `Event` なら引数なしで呼びます。`on…: $command.x` のバインディングは 5.0 から引数なしで emit します。4.x までは `(event, ...listIndexes)` を emit し、これを受け取るネイティブメソッドはありませんでした —— `close(event)` は dialog の `returnValue` を `"[object PointerEvent]"` にし、`requestSubmit(event)` は throw します —— ので、第 1 引数が `Event` ならメソッドを引数なしで呼びます。state からの `emit("saved")`・`emit({ preventScroll: true })`・`emit({ block: "center" })` はそのまま渡ります。カスタム要素のメソッドは従来どおりすべてを受け取ります。
 - **決めるのは表で、ブラウザではありません。** 表にあるメソッドはどのブラウザでも（サーバーでも）束縛できます。そのメソッドを持たないブラウザ（古いブラウザの `requestClose` など）では、token が emit されたときに呼び出しが失敗し、throw した購読者と同じく報告されます。
-- **戻り値と例外**はカスタム要素と同じです: `emit` は `checkValidity()` の真偽値や `play()` の `Promise` を返します。throw したメソッド（非モーダルで開いている dialog への `showModal()`、`popover` の無い要素への `showPopover()`）は `console.error` で報告され、ほかの購読者には届きます。reject した `Promise` は捕捉しません: 自動再生の拒否を扱うには、state から `await Promise.all(this.$command.play.emit())` してください。
-- **描画は後から走ります。** 書き込みはマイクロタスクで描画されるので、`this.editing = true; this.$command.focusTitle.emit();` の emit は、まだ表示されていない入力欄に —— `if:` の中なら、まだ作られていない入力欄に —— 届きます。描かれてから `$renderedCallback` で emit してください：
+- **戻り値と例外**はカスタム要素と同じです: `emit` は `checkValidity()` の真偽値や `play()` の `Promise` を返します。throw したメソッド（非モーダルで開いている dialog への `showModal()`、`popover` の無い要素への `showPopover()`）は `console.error` で報告され、その位置には reject した `Promise` が入り（5.0 から）、ほかの購読者には届きます。reject した `Promise` は捕捉しません: 自動再生の拒否を扱うには、state から `await Promise.all(this.$command.play.emit())` してください。
+- **描画は後から走ります。** 書き込みはマイクロタスクで描画されます。5.0 から、emit は、その要素とそれを囲むものについて更新が書いたものを先に当てるので、`this.editing = true; this.$command.focusTitle.emit();` は、包む要素の `hidden: editing|not` が外れた入力欄にフォーカスします。4.x までは、入力欄はまだ隠れていました。同じ更新で開く `if:` の中の入力欄は、まだ作られていません: 描かれてから `$renderedCallback` で emit してください：
 
   ```html
   <template data-wcs="if: editing">
@@ -2833,13 +2912,13 @@ $renderedCallback(paths) {
 | `prev` | **バッチ開始時点**の値（first-write-wins）。記録されるのは、watch しているパスそのものに**プリミティブを書いたときだけ**（書く前の値はオブジェクトでもよい。下記）。getter では前回の評価値 |
 | `...indexes` | ワイルドカードパスのときのみ。そのスコープ自身のループ添字（`$1` / `$2` と同じ規約） |
 
-**`prev` はプリミティブの書き込みにだけ付きます。** same-value guard がプリミティブを書く前に読む旧値を再利用するため watch のための追加読みは発生せず、その帰結として書く値が参照型（in-place 変異では同じ参照になるため）・パスより上のオブジェクトが書かれたとき・`$postUpdate` 経由・リストに入ってきた行・`$behavior.sameValueGuard` オフのときは `undefined` になります。オブジェクトの上にプリミティブを書いたときは、そのオブジェクトが `prev` に渡ります。
+**`prev` はプリミティブの書き込みにだけ付きます。** same-value guard がプリミティブを書く前に読む旧値を再利用するため watch のための追加読みは発生せず、その帰結として書く値が参照型（in-place 変異では同じ参照になるため）・パスより上のオブジェクトが書かれたとき・`$postUpdate` 経由・リストに入ってきた行では `undefined` になります（4.x までは `$behavior.sameValueGuard` をオフにしたときも）。オブジェクトの上にプリミティブを書いたときは、そのオブジェクトが `prev` に渡ります。
 
 **`$watch` は独自の発火条件をほとんど持ちません。** 更新バッチに載ったものをそのまま発火します: 同値の primitive 書き込みは enqueue 前に落ちている（＝実質的に変化時のみ発火）一方、occurrence（`semantics: "event"` の property）は**意図的に**落とされないので `cur === prev` で発火します。値を比べるのは 2 つの場合です: 数値の添字を含むキー（`"items.0.v"`）は、その位置の値が変わったときだけ発火し、リストの代入や並べ替えで据え置かれた行の行 getter（`items.*.label`）は、値が変わったときだけ発火します —— ただし、同じバッチの書き込みが、getter が行の外で読んだもの（`now`・`items.length`・それらを読むルートの getter）を変えた場合や、別の行の同じパスを書いた場合は別です。エッジ検出が要るならハンドラ内で `cur` と `prev` を比較してください。
 
 **getter を watch すると eager になります。** computed は本来 lazy で、依存は評価時にしか記録されません —— つまり描画していない getter は本来一度も発火しません。`$watch` に宣言すると接続時に 1 回 —— ワイルドカード getter（`items.*.tax`）なら全行について —— 評価され、以後は依存に触れたバッチの終端で毎回評価されます。`prev` は前回の評価値で、変更が届けば、値が変わったかどうかに関わらず watch は発火します（上の 2 つの場合を除く）。重い computed を watch すればその評価コストが毎バッチ乗り、getter 内の例外は眠ったままにならず watch 経由で表面化します。接続時の評価が throw した場合は報告され（`$watch initial evaluation of "…" threw.`）、その watch の最初の `prev` は `undefined` になり、ほかはすべて続行します。
 
-**要素が既に持っていた値でも発火します。** watch は `$connectedCallback` の後に始まり、それより前の書き込みでは発火しません。しかし watch するパスに束ねた要素は、バインディングがつながった時点で値を既に持っていること（開いている `<wcs-sse>` の `connected`、router の最初の `typedParams`）も、少し後に報告することもあり、どちらになるかはページの読み込みの速さで変わります。そこで、watch が始まる前に要素が watch するパスへ書いた値は、始まったときにそのパスがまだその値なら、`prev` をシードにして 1 回発火します。そのパスを読む根の getter の watch —— `<wcs-storage>` が保存していたセッションを読む `get loggedIn() { return this["session.token"] != null; }` —— も 1 回発火し、`prev` は `undefined` です（getter にはそれより前の値がありません）。4.24 から、これはアクセサの組も通ります: 要素の値が setter を通るとき（`<wcs-resize>` の `width` に束ねた `set widthRaw(v) { if (v) this.width = v; }`）、setter が書いたパスも要素が書いたものとして数えるので、`width` の watch も、それを読む getter の watch も 1 回発火します。4.23 までは、バインディングがつながる間に値が届くブラウザ（Chromium・Firefox）では発火しませんでした。それより前のコードからの書き込み —— `$connectedCallback` —— は今までどおり発火せず、シードと同じ値はそもそも書き込まれません。
+**要素が既に持っていた値でも発火します。** watch は `$connectedCallback` の後に始まり、それより前の書き込みでは発火しません。しかし watch するパスに束ねた要素は、バインディングがつながった時点で値を既に持っていること（開いている `<wcs-sse>` の `connected`、router の最初の `typedParams`）も、少し後に報告することもあり、どちらになるかはページの読み込みの速さで変わります。そこで、watch が始まる前に要素が watch するパスへ書いた値は、始まったときにそのパスがまだその値なら、`prev` をシードにして 1 回発火します。そのパスを読む根の getter の watch —— `<wcs-storage>` が保存していたセッションを読む `get loggedIn() { return this["session.token"] != null; }` —— も 1 回発火し、`prev` は `undefined` です（getter にはそれより前の値がありません）。5.0 から、その下のパスの watch —— router の最初の `typedParams` の下の `"routeParams.id"` —— も、そこへの書き込みと同じく 1 回発火し、`prev` は `undefined` です。4.35 までは、要素が書いたパスそのものの watch だけが発火し、`/node/u1` で開いたページは `u1` を選びませんでした。4.24 から、これはアクセサの組も通ります: 要素の値が setter を通るとき（`<wcs-resize>` の `width` に束ねた `set widthRaw(v) { if (v) this.width = v; }`）、setter が書いたパスも要素が書いたものとして数えるので、`width` の watch も、それを読む getter の watch も 1 回発火します。4.23 までは、バインディングがつながる間に値が届くブラウザ（Chromium・Firefox）では発火しませんでした。それより前のコードからの書き込み —— `$connectedCallback` —— は今までどおり発火せず、シードと同じ値はそもそも書き込まれません。
 
 発火順序は 3 層に分かれ、利用者が意思を持てるのは真ん中の層だけです。
 
@@ -2855,8 +2934,8 @@ $renderedCallback(paths) {
 
 - **ツリーのパスのみ** —— キーは空にできず、`$` で始めることも、`@`（v1 の名前セレクタ）を含むことも、`Object.prototype` のメンバ（`toString`）を名指すこともできません。そうした宣言は throw します（`$watch path "…" is not a path of the state tree.`）。`**` を含むキーは `[wcs/recursion-unsupported]` を throw します。state 上で解決しないキーは `diagnostics` アドオンが警告します（`wcs/watch-path-missing`）。
 - **中間値は観測できません** —— 1 バッチ内の `a → b → c` は `cur = c` / `prev = a` で 1 回だけ発火します（binding 更新と同じ契約）。
-- **行は drain の時点のリストに従います** —— 同じ job で行を書いてから取り除いた・置き換えた・リストを短くした行は発火せず、位置だけが移った行も発火しません。1 つの位置が発火するのは多くても 1 回です。配列を代入すると、リストに入ってきた行が発火します。同一性で据え置かれた行は変化していないので発火しません。
-- **行単位の差分を見たいなら `$listKeys`** —— 新しいオブジェクトとして届くデータ（再取得）は全行が新しい行として入ってくるので、行 watch は**全行**について `prev === undefined` で発火します。`$listKeys` を宣言すればキー突合が代入を per-field 書き込みに分解するので、変化した行だけが発火し `prev` もスカラで取れます。
+- **行は drain の時点のリストに従います** —— 同じ job で行を書いてから取り除いた・置き換えた・リストを短くした行は発火せず、位置だけが移った行も発火しません。1 つの位置が発火するのは多くても 1 回です。配列を代入すると、リストに入ってきた行と、5.0 からは `id` で受け継がれた行（どれも新しいオブジェクトを受け取る）が発火します。同一性で据え置かれた行は変化していないので発火しません。
+- **行単位の差分を見たいなら `$listKeys`** —— 新しいオブジェクトとして届くデータ（再取得）では、行 watch は**全行**について `prev === undefined` で発火します: 入ってきた行と、5.0 からは `id` で受け継がれた行です。`$listKeys` を宣言すればキー突合が代入を per-field 書き込みに分解するので、変化した行だけが発火し `prev` もスカラで取れます。
 - **行 watch も headless です** —— `for:` も `$listKeys` も要りません: watch は、自分が範囲とするリストを自分で追従させます。同じ配列やその写しの代入と `$postUpdate("items")` では発火しません —— どの行もリストに入っておらず、どの行パスも書かれていないためです —— が、行を読む getter（`$getAll("items.*.price", [])`）はその場で変えた値を読みます。
 - **共有配列は位置ごとに発火します** —— 複数の外側の行が同じ配列を持っているとき、その要素の 1 つへの書き込みは、その配列を持つ外側の行ごとに 1 回ずつ、それぞれの添字で `$watch("groups.*.items.*")` を発火させます: それらのどのパスでも値が変わったからです。
 - **ハンドラの例外は隔離されます** —— throw は報告され（`$watch "…" failed; the other watches still run.`）、残りの watch（と stream の restart）は続行します。
@@ -2866,7 +2945,7 @@ $renderedCallback(paths) {
 
 ## Inputs と attribute ヒント
 
-`wcBindable.inputs` は、状態が書いてよいメンバー（state → 要素）を宣言します。方向認識初期同期（既定 ON）の下では、メンバが **state から settable であること**を示すのが `inputs` です。settable なのに `properties` にしか宣言されていないメンバは output-only 扱いになり、state からの書き込みが抑止されます — [バインディング authority](#バインディング-authority-init--sync) を参照してください。
+`wcBindable.inputs` は、状態が書いてよいメンバー（state → 要素）を宣言します。方向認識初期同期（既定 ON）の下では、メンバが **state から settable であること**を示すのが `inputs` です。settable なのに `properties` にしか宣言されていないメンバは output-only 扱いになり、state からの書き込みが抑止されます — [バインディング authority](#バインディング-authority-init) を参照してください。
 
 状態が書くのは入力の**プロパティ**だけです。エントリの省略できる `attribute` は、マークアップでそのプロパティに対応する HTML 属性の名前（`<my-chip label-text="…">`）です。wc-bindable プロトコルの定めるとおりツールのための宣言で、状態はこの属性を書きません（wc-bindable 0.10.0 の applier プロファイル A1: applier はプロパティを書き、ヒントの属性は書かない。要素が upgrade される前に属性へ逃げることもしない — 状態は定義を待ちます）。プロパティを属性に反映する（`attributeChangedCallback`・CSS の属性セレクタ・DevTools のため）のは要素の仕事で、setter の中で、要素だけが知っている書き方で行います（boolean は属性の有無、`"on"` / `"off"`、JSON など）:
 
@@ -2897,10 +2976,12 @@ class MyChip extends HTMLElement {
 補足：
 
 - 3.x はプロパティの後に属性にも書いていました（`String(value)`、オブジェクトは JSON）。setter で反映する要素は影響を受けません。setter を持たず、binder が属性を書くことに頼っていた要素には、setter が要ります（移行ガイド §3.4）。
+- `properties` にもある入力の **`initial: "target"`** は、束縛を張る時点の値を要素が持つことを表します —— 読み込んだ・復元した値、`trigger` の `false`: 5.0 から、state は最初の同期でその値を取り、種で上書きしません（[バインディング authority](#バインディング-authority-init)）。要素が自分で読み込む・復元するメンバーに宣言してください。このヒントを知らない binder（上流に [wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67) として提案中）は読み飛ばします。
+- **setter は `undefined` を受け取ります** —— パスが値から `undefined` になったときです（5.0 から。[上](#spread-バインディング-)）。「値が無い」として受け取り、要素が始めに持っていたもの —— マークアップの値か、既定値 —— に戻してください（wc-bindable の producer ガイダンス P1）。属性に文字列 `"undefined"` は書きません。上の setter はそうなっています（マークアップにどちらの属性も無いので）。`undefined` で throw する setter（`v.trim()`）は、束縛の失敗になります。React 19、`@wcstack/signals`、直接の代入も `undefined` を届けます。
 - ネイティブ HTML 要素は `inputs` を完全に無視します —— 宣言が効くのは `static wcBindable` を公開するカスタム要素だけです。
 - **カスタム要素の束縛は、wc-bindable のメンバーに限らず、すべてその要素の定義を待ちます**: どんな名前のプロパティの束縛も（`textContent:`、`text:`、`title:`、`value:` …）、スプレッドも、`command.` と `eventToken.` も。要素を定義するレジストリで `customElements.whenDefined(tag)` が解決するまで、どれも当たりません: 未定義の `<my-badge data-wcs="attr.cat: cat; textContent: label">` は、`cat` 属性は付き、中身は空のままです。定義の有無に関わらずすぐに当たるのは、`attr.*`、`class.*`、`style.*`、`html:` / `innerHTML:`、`radio:` / `checkbox:` と、`on*:` のリスナーです。待つ時間に限りは無いので、来ない定義 —— ページが読み込まなかったスクリプト（`@wcstack/upload/auto` の書き忘れ）、失敗した autoloader のパス —— は、それらの束縛をエラー無しに当たらないままにします。4.11 から、`diagnostics` アドオンがそれを報告します: ページがそろってから —— `load`、または state の `$connectedCallback` がそれより後ならその時点から —— 5 秒後に、`<wcs-state>` がバインドするルートを 1 回見て、そうした束縛を持ちまだ定義されていない要素を、タグごとに 1 回警告します（`[wcs/element-undefined]`）。`wcs-*` のタグには、それを定義する wcstack のパッケージ（の `/auto`）を読み込むよう言いますが、パッケージの名前は挙げません —— `wcs-<名前>` が `@wcstack/<名前>` とは限らないからです（`<wcs-ws>` は `@wcstack/websocket`、`<wcs-link>` は router）。ほかのタグには、それを定義するスクリプトを読み込むよう言います。見るのはページの要素と、その時点で描かれている `for:` / `if:` の行と枝です。後から加わった要素と、コンポーネント自身の state が描く行は見ません。
 - **誰も読まない失敗は報告されます。** I/O ノードは投げません: 失敗したコマンド —— ユーザーの操作なしの全画面の要求、共有シートの無いブラウザでの共有、何も指さない `target`、ページが使えないセンサー —— は要素の `error` / `errorInfo` に入り、そのどちらも束ねていないページは、何も言わずにそのままです。4.25 から、`diagnostics` アドオンがそれを言います: 状態が束ねる要素で、クラスが `wcBindable.properties` に `errorInfo` か `error` を宣言し、その `data-wcs` が `error`・`errorInfo`・`status`・`connected`・`readyState` のどれも読まず（接続の失敗は「つながっていない」として読める）、`eventToken.`（ハンドラーがイベントを見る）もスプレッドも無いものが失敗を報告したとき、タグと code ごとに 1 回警告します —— `[wcs/io-error-unobserved] <wcs-fullscreen> reported a failure (not-allowed): "…" — and nothing reads it …`。`errorInfo` を束ねて（`errorInfo: path`）見せてください。`errorInfo.code` で、API が無い（`capability-missing`）のか断られた（`not-allowed`）のかが分かります。見るのは `data-wcs` を持つページの要素です —— ルートが接続したとき、ページがそろってから 5 秒後（その間に定義された要素）、ルートの中身が変わってから 1 秒後（ルートの中身）—— 要素がすでに持っている失敗は、その場で報告します。報告しないもの: ページを離れる間の失敗（遷移が切った要求）。見ないもの: `for:` の行や `if:` の枝の中の要素（束縛は plan が持っています）と、ページが別の方法で読んでいる失敗 —— 自前のリスナー、CSS の `:state(error)`。その場合は `errorInfo:` を束ねてそう示すか、要素を `data-wcs-ignore` の下に置いてください。
-- `for:` の行と `if:` の枝は、挿入する前にバインドします。その中のカスタム要素は、`connectedCallback` が走る前に入力（`element.value = …`）を受け取ります。ページの直下では、要素は先に接続されています。既定値から描く `connectedCallback` は、setter が受け取ったものを上書きします —— 今のプロパティから描いてください（外部の評価では、金額欄が、まだ採用していない入力をこれで失いました。ページを 3.x から 4.0 に上げたときです）。もう 1 つの早い書き込み、要素が定義される前に代入されたプロパティは、[I/O ノードのガイドライン](../../docs/async-io-node-guidelines.ja.md)の `upgradeProperties` の手順が扱います。
+- 5.0 から、`for:` の行や `if:` の枝の中のカスタム要素は、行や枝がページに入った後 —— `connectedCallback` の後、同じ更新の中で `$renderedCallback` より前 —— に入力（`element.value = …`）を受け取ります。ページの直下の要素と同じです。4.x までは行や枝を挿入する前にバインドしたので、setter が `connectedCallback` より先に走り、既定値から描く `connectedCallback` が、受け取ったものを上書きしました（外部の評価では、金額欄が、まだ採用していない入力をこれで失いました。ページを 3.x から 4.0 に上げたときです）。今のプロパティから描いてください —— `connectedCallback` だけでなく setter でも。ページの直下の要素は、どの版でもそれが要ります。もう 1 つの早い書き込み、要素が定義される前に代入されたプロパティは、[I/O ノードのガイドライン](../../docs/async-io-node-guidelines.ja.md)の `upgradeProperties` の手順が扱います。
 
 ## コンポーネント機構の選び方
 
@@ -2979,7 +3060,7 @@ export default {
 
 これにより以下が生成されます：
 
-- クラスの `static wcBindable` — フレームワークアダプタ用のプロトコルメタデータ。各 `$bindables` メンバは `properties` と `inputs` の両方に宣言され（双方向）、方向認識初期同期の下でも親 state → DCC の書き込みが機能します — [バインディング authority](#バインディング-authority-init--sync) 参照。各 `$commands` メンバは `commands` エントリになります
+- クラスの `static wcBindable` — フレームワークアダプタ用のプロトコルメタデータ。各 `$bindables` メンバは `properties` と `inputs` の両方に宣言され（双方向）、方向認識初期同期の下でも親 state → DCC の書き込みが機能します — [バインディング authority](#バインディング-authority-init) 参照。各 `$commands` メンバは `commands` エントリになります
 - `$bindables` はプロトタイプの getter/setter、`$commands` はメソッド — いずれもリアクティブプロキシ経由
 - `CustomEvent` のディスパッチ — `$bindables` メンバが変更されるたび（メンバ自体の書き込み、その下のパスの書き込み、その `$postUpdate`）に `my-counter:count-changed` が発火。`detail` が書き込まれた値を運ぶのはメンバ自体への書き込みのときだけで、宣言された `getter` はメンバを要素から読む
 
@@ -3053,6 +3134,7 @@ export default {
 - **属性ではなくプロパティ。** `<my-counter count="3">` は読まれません: DCC の入力は `$bindables` に並べたプロパティで、束縛（`data-wcs="count: path"`）かコード（`element.count = 3`）が書きます。4.28 から、`scopes` の後付けがタグと名前ごとに 1 度そう言います — `[wcs/dcc-attribute] <my-counter count="…">: a DCC does not read attributes.` 4.27 までは、属性は何も言わずに無視されていました。
 - **最初の値。** インスタンスの状態ができる前にページが書いた値は、束縛が作られ `$connectedCallback` が走る前に状態に入っています（4.28 から）。4.27 までは `$connectedCallback` の後、watch が始まる前に着いたので、そのコールバックも、そのメンバーの `$watch` も見ませんでした — 見たのは getter だけです。後からの書き込みはふつうの書き込みで、`$watch` に届きます。
 - **値ごと。** DCC とページは、それぞれ自分の状態を動かしていて、渡したオブジェクトや配列は両側で同じオブジェクトです。その中の項目への書き込み（DCC の `this["tabs.0.label"] = …`）は、共有しているオブジェクトを変え、メンバーの変更イベントを出します。ページの、そのパスそのものへの束縛と getter は付いてきます — ページの `for: tabs` の行は付いてきません。ページがオブジェクトの中に書いても、DCC の行には届きません。メンバーそのものを書いてください: DCC では `this.tabs = this.tabs.map(…)`、ページからは新しい配列やオブジェクトを。
+- **値が無いとき。** `undefined` を渡された bindable —— パスが値から `undefined` になった束縛でも、コードからの代入でも —— は、インスタンス自身の状態が宣言した値に戻り、ページのパスは `undefined` のままです: 5.0 から。オブジェクトと配列は宣言したときの中身で戻ります: インスタンスが自分のものの中を変えていても、それは残りません。インスタンスの状態ができる前に渡された `undefined` は、その前に渡した値を取り消します。アクセサには戻る先が無いので、setter が `undefined` を受け取ります。4.x までは、束縛は書かず、コードからの代入はメンバーを `undefined` にしていました（コンポーネント自身の状態での代入は、今もそうです）。
 
 **lint と DCC。** 4.29 から、`@wcstack/lint` は定義を読みます: 定義のマークアップは定義の state に対して検査し、実行時が拒む `$bindables` / `$commands` はエラー（`wcs/dcc-declaration`）、ページがインスタンスに束ねるものはそれらと突き合わせ（`wcs/tag-member-unknown`）、属性で書いた入力は警告です（`wcs/dcc-attribute`）。別のファイルに置いた定義は、ページの import map から辿って読みます。
 
@@ -3134,7 +3216,24 @@ export default {
 - `$connectedCallback` は要素が接続される**たびに**呼ばれます（一度削除された後の再接続も含みます）。再確立が必要なセットアップ処理に適しています。これは要素の接続で、ページのものではありません: ページがスリープから復帰したとき、凍結から再開したとき、back/forward cache から戻ったとき、可視になったときには走りません — [開いたままのページ](../../docs/long-lived-pages.ja.md) を見てください。
 - `$disconnectedCallback` は同期的に呼び出されます。タイマーのクリア、イベントリスナーの削除、リソースの解放といったクリーンアップ処理に使用してください。
 - `$renderedCallback(paths, indexesListByPath)` は、その drain で live binding が適用された path の一覧を受け取ります。binding のない state 書き込みでは呼ばれず、`paths` にも現れません。ワイルドカードをもつパスが更新された場合は、`indexesListByPath` から対象のインデックス情報も取得可能です。マウントされたコンポーネントのバインディングは、したがってその私有キーも、ホストの `paths` には決して現れません。`async` を使用できますが、戻り値は await されません。throw または reject した場合は `console.error` で報告されます。
-- `$errorCallback(error, info)` はバインディングの**ページ内エラー境界**です。バインディングの適用が throw したとき（パス getter やフィルタが throw した、構造ディレクティブが失敗した）、その失敗は隔離され（同じバッチの残りは適用され、値も DOM も巻き戻されません）、このフックが無ければ `console.error` で報告されます。フックを宣言すると報告はそこへ届きます: `error` は throw された値、`info` はバインディングを識別する `{ path, bindingType, node }`（`path` は `data-wcs` に書いた形のまま。ワイルドカードもそのまま。`for:` で描画していないリスト —— `$getAll` か `$watch` だけが保持しているリスト —— では `node` は `null`）。`for:` / `if:` の行の中で取り付け時に拒否されたバインディング（未宣言の token、要素が宣言していないメンバ）も、そのバインディングの失敗としてここに報告され、行はそのまま構築されます。`this` は書き込み可能な state proxy なので、メッセージを state に書いて普通に描画するのが基本形です:
+
+  束縛が 1 つも適用されない更新では呼ばれず、パスが今持っているプリミティブと同じ値の書き込みは、何も適用しません（同値ガードが落とす）。「次の描画の後に」と取っておいた処理はそのまま残り、後の関係のない更新で走ります。値が変わるときだけ取っておいてください:
+
+  ```js
+  let after = null;
+  export default {
+    zoom: "week",
+    changeZoom(event) {
+      const zoom = event.target.dataset.zoom;
+      if (zoom === this.zoom) return;      // 何も描かれないので、後に走らせるものも無い
+      this.zoom = zoom;
+      after = () => { /* スクロール位置を戻す */ };
+    },
+    $renderedCallback() { const run = after; after = null; run?.(); },
+  };
+  ```
+
+- `$errorCallback(error, info)` はバインディングの**ページ内エラー境界**です。バインディングの適用が throw したとき（パス getter やフィルタが throw した、構造ディレクティブが失敗した）、その失敗は隔離され（同じバッチの残りは適用され、値も DOM も巻き戻されません）、報告されます（[本番でのエラーの報告](#本番でのエラーの報告)）。フックを宣言すると、失敗はそこにも届きます —— 4.x までは報告の代わりに: `error` は throw された値、`info` はバインディングを識別する `{ path, bindingType, node }`（`path` は `data-wcs` に書いた形のまま。ワイルドカードもそのまま。`for:` で描画していないリスト —— `$getAll` か `$watch` だけが保持しているリスト —— では `node` は `null`）。`for:` / `if:` の行の中で取り付け時に拒否されたバインディング（未宣言の token、要素が宣言していないメンバ）も、そのバインディングの失敗としてここに報告され、行はそのまま構築されます。`this` は書き込み可能な state proxy なので、メッセージを state に書いて普通に描画するのが基本形です:
 
   ```js
   export default {
@@ -3148,7 +3247,7 @@ export default {
 
   フックはバッチの後（`$renderedCallback` の後）に走り、await されず、フック内で throw しても console に報告されるだけで drain は壊れません。DevTools にはフックの有無に関わらず全失敗が `state:binding-apply-error` として届きます。ボリューム（`<wcs-state mount>`）は実行しません（`console.warn`）。マウントされたコンポーネントのフックは、そのコンポーネント自身のバインディングの失敗を受け取ります。`$watch` ハンドラの失敗（別途隔離・報告）、throw した `$renderedCallback`（`console.error` で報告）、失敗した `$connectedCallback`（[初期化の失敗](#初期化の失敗)）は対象外です。
 
-  4.7 から、エンジンが報告するエラーは `reportError()` を通ってページのエラーハンドラ（`window.onerror`、`error` リスナー）に届きます（[本番でのエラーの報告](#本番でのエラーの報告)）—— ただし `$errorCallback` を宣言した state のバインディングの失敗は別です: それはフックにだけ届き、ページのエラーハンドラには届きません。エラーの報告係にバインディングの失敗も見せたいページは、フックから渡します: `$errorCallback(error, { path }) { this.loadError = …; reportError(error); }`。（4.2 向けに書かれ、上の例のようにバインディングの失敗を描いていた state は、アップグレードの後、ページが頼っていたエラーの報告係から、その失敗をすべて遠ざけていました —— 継ぎ目アプリ `homeroom`。）
+  4.7 から、エンジンが報告するエラーは `reportError()` を通ってページのエラーハンドラ（`window.onerror`、`error` リスナー）に届き（[本番でのエラーの報告](#本番でのエラーの報告)）、5.0 からは `$errorCallback` を宣言した state のバインディングの失敗も届きます: フックとページのエラーハンドラの両方が聞きます。4.x まではフックにだけ届き、エラーの報告係にバインディングの失敗も見せたいページは、フックから渡していました —— `$errorCallback(error, { path }) { this.loadError = …; reportError(error); }`。5.0 ではその `reportError` を外してください。外さないと失敗ごとに 2 回報告されます。（4.2 向けに書かれ、上の例のようにバインディングの失敗を描いていた state は、アップグレードの後、ページが頼っていたエラーの報告係から、その失敗をすべて遠ざけていました —— 継ぎ目アプリ `homeroom`。）
 - Web Component を使用している場合は、コンポーネント側に `async $stateReadyCallback(stateProp)` を定義おくことで、`bind-component` でバインドした状態が利用可能になった瞬間にフックとして呼び出されます。
 
 ## 遷移アニメーション
@@ -3226,7 +3325,7 @@ li {
 | 28 | | `filter <name> requires a number value, not <what it was>` (a string adds: `— put |number before |<name>, or convert it where it is read`) |
 | 29 | | `filter <name> requires a date value (a Date), not <what it was>` (a string or a number adds: `— make the Date where it is read: a getter returning new Date(…)`。4.9 から、`"2026-10-01"` のような日付だけの文字列には、`new Date("2026-10-01")` は UTC の真夜中 — グリニッジより西では前の日 — で、`new Date(y, m - 1, d)` がページのある場所のその日だ、とも言う) |
 | 30 | | `filter <name> requires an array value` |
-| 31 | | `init=/sync= modifiers require enableDirectionalInitialSync.` |
+| 31 | | 5.0 で `$behavior.enableDirectionalInitialSync` と一緒に廃止（4.x まで: `init=/sync= modifiers require enableDirectionalInitialSync.`） |
 | 32 | | `"<text>": the "@name" selector was removed in v2 — there is a single state tree. …` |
 | 33 | | `Unknown binding modifier "<key>" in "<modifier>".` |
 | 34 | | `Binding modifier "<key>" may only be specified once.` |
@@ -3235,7 +3334,7 @@ li {
 | 37 | | `Binding type "<type>" does not support init=<init>.` |
 | 38 | `tag-member-unknown`（4.17 から） | `"<name>" is not a wcBindable member of <<tag>>.`（4.16 までは `Property "<name>" is not declared by wcBindable.`） |
 | 39 | | `init=<init> is incompatible with wcBindable member "<name>".` |
-| 40 | | `sync=connect requires observable property "<name>".` |
+| 40 | | 5.0 で `#sync=` と一緒に廃止（4.x まで: `sync=connect requires observable property "<name>".`） |
 | 41 | | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` |
 | 42 | | `The inline <script> of <wcs-state> was blocked by Content-Security-Policy. …` |
 | 43 | | `Failed to evaluate the inline <script> of <wcs-state>: <detail>. …` |
@@ -3250,6 +3349,7 @@ li {
 | 52 | | `filter <name> takes a style of full, long, medium or short, not "<style>"`（4.10 から、書式の場所のタイムゾーン（`/` を含むものと `UTC`）には `— a time zone is the third argument, after the locale and the style, and an empty argument keeps its default: <name>(,,<zone>), <name>(en-US,long,<zone>)` が付く） |
 | 53 | | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` |
 | 54 | | `filter <name> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"`（4.10 から） |
+| 55 | `handle-bound-as-value` | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).`（5.0 から） |
 | 101 | `binding-syntax` | `Invalid bindText: "<text>". Missing ':' separator between propPart and statePart.` |
 | 102 | `binding-syntax` | `"<text>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` |
 | 103 | `binding-syntax` | `"<text>": "else" takes no value — write "else:".` |
@@ -3354,7 +3454,7 @@ dropped. Validate statically: npx @wcstack/lint <file>.
 | `wcs/accessor-list-path` | 4.22 から: 複数のリストに宣言したアクセサの本体が、そのうち 1 つのリストの行をフルパス（`this["users.*.first"]`）で読み書きしている。ほかのリストの行ではそのパスに行が無く、読みは `undefined`、書きは `#3`。`diagnostics` の後付けは宣言時にアクセサごとに 1 回警告する（`this[...]` のリテラルのパスだけを見る） | 行からの相対パスで書く（`this[".first"]`） |
 | `wcs/getter-depth-exceeded` | getter の評価が 1 パスで評価できる深さ（128 段）を超え、かつ同じ出現を 2 度通っていない ＝ データが単に深い | 集計の段数を減らすか、木を平らにする |
 | `wcs/index-param-range` | `$N` は実在するワイルドカード段を指すこと（`$1`〜`$128`・先頭ゼロ不可） | 実在する段を使う |
-| `wcs/recursion-unsupported` | `**` を解釈しない場所へ `**` が渡った —— markup・`$watch` / `$listKeys` のキー・`$resolve` / `$update` / `$postUpdate` / `$dependOn`・代入、あるいは state が `$recursion` を宣言していない | 具体パスを使うか、アンカーを宣言する |
+| `wcs/recursion-unsupported` | `**` を解釈しない場所へ `**` が渡った —— markup・`$watch` / `$listKeys` のキー・`$resolve` / `$update` / `$postUpdate` / `$dependOn` / `$eqIndex`・`$eqPath` の鍵のパス・代入、あるいは state が `$recursion` を宣言していない | 具体パスを使うか、アンカーを宣言する |
 | `wcs/recursion-declaration-invalid` | `$recursion` 宣言か `**` getter のキーが、このバージョンが受け付けない形 —— 要素を指さない・途中に添字セグメントを持つ（`"nodes.0.items.*"`）アンカー / 反復サブパス、複数アンカー、getter でない・setter を持つ `**` キー —— そして `diagnostics` アドオンがあれば、構造を名指す getter、同じ具体パスへ展開する 2 本の getter、展開形と同名の具体 getter。lint が先に出し、実行時は宣言を読んだ時点で throw する | 文面のとおり宣言を直す |
 | `wcs/recursion-anchor` | 宣言済みのアンカーと合致しない `**` パス（このバージョンは state ごとに単一の自己再帰アンカー）、または `**` の後ろが整形されていない —— 何も無い（`get "nodes.**"`）、空セグメント（`nodes.**.` / `nodes.**..x`）や `**` 直後の素の `*`（`nodes.**.*`） | 宣言どおりに綴り、その後ろに実在するパスを書く |
 | `wcs/recursion-context` | **束縛**形の `**` を、束縛先の深さが無い場所で読んだ —— トップレベル、またはアンカー外の getter | 再帰 getter か行 getter の中から読むか、`[]` で全深さを合併する |
@@ -3392,10 +3492,12 @@ this.$getAll("matrix.*.*", [row]);
 
 - 読めないソース（[状態の初期化](#状態の初期化)）。
 - 不正な宣言: 削除された名前（`$scan`・`$streams`・`$updatedCallback`。`diagnostics` アドオンがあるとき）、形の誤った `$behavior` / `$features` / `$commandTokens` / `$eventTokens` / `$on`、アドオンが入っていない宣言（`[wcs/feature-not-installed]`）。
-- ページのバインド中に見つかったマークアップの誤り: 構文エラー、未知のフィルタや誤った引数の個数、wildcard-rank のエラー、フィルタ付きの `for:`、テンプレートの中の `outerHTML:`、クラスが定義済みの要素での wc-bindable の設定ミス。走査はそのエラーで止まります: 文書順でそれより前はバインドされ、後はバインドされません。デプロイの前に `npx @wcstack/lint` を実行してください。
+- ページのバインド中に見つかったマークアップの誤り: 構文エラー、未知のフィルタや誤った引数の個数、wildcard-rank のエラー、フィルタ付きの `for:`、テンプレートの中の `outerHTML:`、`attr.on*:`（5.0 から、`script-guard` の後付けがあるとき —— [セキュリティ](#セキュリティ)）、ネイティブ要素が拒む `command.`・`eventToken.`・スプレッド。走査はそのエラーで止まります: 文書順でそれより前はバインドされ、後はバインドされません。デプロイの前に `npx @wcstack/lint` を実行してください。
 - 別の `<wcs-state>` がすでにバインドしているルートの上の、2 つ目のルート `<wcs-state>`（`#47`）。state ツリーはルートごとに 1 本です。部分木は `mount=` で接ぎ木してください。バインドするのは、文書で先のものではなく、状態が先にそろったものです: `json=` の state はすぐにそろうので、文書で先の `src=` やインラインの state より先にルートを取り、拒まれるのは後者になり、ページは違う state でバインドされます。4.9 から、`diagnostics` の後付けが、先にバインドしたときに両方を名指しします（`[wcs/second-root]`）。
 
-`for:` / `if:` の行の中で、バインディングの取り付け時に見つかったエラー（未宣言の token、要素が宣言していないメンバ）は、初期化の失敗ではなく、そのバインディングの失敗になります: `$errorCallback` に届き、行はそのまま構築されます。state にないトップレベルのキーへのバインディングは、初期化の失敗ではなく適用の失敗です。初期化に失敗した要素は再始動できません —— `setInitialState()` は throw します（`#14`）。取り除いて新しい要素を作ってください。
+**カスタム要素が拒んだバインディングは、その 1 本だけが失敗します** —— 5.0 から。要素のクラスがそろって初めて分かる誤りは、ページの失敗ではなく、そのバインディングの失敗です: `wcBindable` が宣言していないメンバ（`#38`）、メンバの形状が許さない `#init=`（`#39`）、パスに束ねた handle（`#55`）、宣言の無い要素や、そのコマンド・プロパティを宣言していない要素への `command.`・`eventToken.`・スプレッド（`#1202`〜`#1204`、`#1501`）、state が宣言していない token を右辺に書いた `command.`（`#1302`）。失敗は報告されて `$errorCallback` に届き、要素のほかのバインディングとページの残りはバインドされます。ページの直下でも、`for:` / `if:` の行の中でも、後から渡された内容（ルート）でも同じで、要素のクラスがページのバインドより前に定義されても後でも同じです。4.x までは、クラスが先に定義されていると初期化ごと失敗し（その要素より後ろは、無関係な要素も含めて何もバインドされません）、後から定義されるとそのバインディング 1 本の失敗でした: 2 つのスクリプトが届く順で、ページが描かれるかどうかが決まりました。よくあるのは、ほかの人が書いた要素の宣言にメンバが足りない場合です。lint が照合できるのは、宣言を読める要素だけです。
+
+`for:` / `if:` の行の中では、ネイティブ要素のバインディングが取り付け時に拒まれた場合も、そのバインディングの失敗になります: `$errorCallback` に届き、行はそのまま構築されます。state にないトップレベルのキーへのバインディングは、初期化の失敗ではなく適用の失敗です。初期化に失敗した要素は再始動できません —— `setInitialState()` は throw します（`#14`）。取り除いて新しい要素を作ってください。
 
 **失敗した `$connectedCallback` は初期化の失敗ではありません。** `$connectedCallback` はバインディングが構築された後に走ります。throw または reject したものは `<wcs-state …> $connectedCallback failed.`（`#50`）に続けてエラーとして報告され、`connectedCallbackPromise` はそのエラーで reject します —— ただしページはバインドされています: `getBindingsReady()` は resolve し、要素は再設定もできます。再接続時に throw または reject したルートの `$connectedCallback` も同じ形で報告され、throw または reject したルートの `$disconnectedCallback` は `<wcs-state …> $disconnectedCallback failed.`（`#51`）に続けてエラーとして報告されます —— どちらも要素のコールバックの外へは漏れません。マウントされたコンポーネントの再接続時に失敗した `$connectedCallback` は `console.error` で報告されます。
 
@@ -3414,7 +3516,7 @@ this.$getAll("matrix.*.*", [row]);
 
 ### バインディング 1 本の失敗は 1 本に閉じ込められます
 
-バインディングの適用が throw しても、そのバッチの残り・`$renderedCallback`・`$watch`・`$stream` の restart はすべて続行します。失敗は握り潰されず、`$errorCallback` に、それが無ければ報告され（[本番でのエラーの報告](#本番でのエラーの報告)）、エラーを続けて出し、DevTools（`state:binding-apply-error`）にも届きます。
+バインディングの適用が throw しても、そのバッチの残り・`$renderedCallback`・`$watch`・`$stream` の restart はすべて続行します。失敗は握り潰されず、報告され（[本番でのエラーの報告](#本番でのエラーの報告)）、エラーを続けて出し、state が宣言していれば `$errorCallback` に届き（5.0 からは報告と一緒に。4.x までは報告の代わりに）、DevTools（`state:binding-apply-error`）にも届きます。
 
 ```
 [@wcstack/state] binding "text: items.*.label" failed to apply.
@@ -3424,7 +3526,7 @@ this.$getAll("matrix.*.*", [row]);
 
 ### 本番でのエラーの報告
 
-4.7 から、エンジンが報告するエラーはすべてプラットフォームの `reportError()` を通ります: 初期化に失敗した `<wcs-state>`、適用に失敗したバインディング（`$errorCallback` が受けないとき）、ページの getter・フィルタ・イベントハンドラ・ライフサイクルのコールバック・`$watch` のハンドラ・トークンの購読者の throw、そしてエンジンが打ち切った更新のループ。ページのエラーハンドラはどれも捕まえられなかったエラーとして受け取り、コンソールには 1 回出ます。4.6 までは `console.error` にだけ出たので、`window.onerror` で作ったエラーの収集には何も届きませんでした — ページ全体の初期化が失敗したときでさえ。
+4.7 から、エンジンが報告するエラーはすべてプラットフォームの `reportError()` を通ります: 初期化に失敗した `<wcs-state>`、適用に失敗したバインディング（5.0 からは `$errorCallback` が聞くときも）、ページの getter・フィルタ・イベントハンドラ・ライフサイクルのコールバック・`$watch` のハンドラ・トークンの購読者の throw、そしてエンジンが打ち切った更新のループ。ページのエラーハンドラはどれも捕まえられなかったエラーとして受け取り、コンソールには 1 回出ます。4.6 までは `console.error` にだけ出たので、`window.onerror` で作ったエラーの収集には何も届きませんでした — ページ全体の初期化が失敗したときでさえ。
 
 報告される `Error` は、どこで何が起きたかを言います: メッセージはエンジンの文面（要素、バインディング）に元のエラーを続けたもので、元のエラーは `cause` に入ります。`diagnostics` アドオンが無いと、エンジンの文面はメッセージ番号と値です（`#12 "prop" "count" "textContent" 1 TypeError: …`、`#49 "wcs-state" Error: … #501 "uc"`）— [エラーメッセージと番号](#エラーメッセージと番号) で引けます。
 
@@ -3434,7 +3536,7 @@ window.addEventListener("error", (e) => {
 });
 ```
 
-`$errorCallback` は、これまでどおり state のバインディングの失敗を代わりに受けます（描く、自分で報告する —— フックの中で `reportError(error)` を呼べば、ページのエラーハンドラにも渡ります）。`reportError()` の無い環境 — happy-dom、Node、`@wcstack/server` — では、これまでどおり `console.error` です。警告は `console.warn` のままです。
+`$errorCallback` も state のバインディングの失敗を聞きます —— 描いてください。5.0 からは、どちらにしても報告されます。4.x まではフックが代わりに受け、フックの中の `reportError(error)` がページのエラーハンドラへ渡していました。`reportError()` の無い環境 — happy-dom、Node、`@wcstack/server` — では、これまでどおり `console.error` です。警告は `console.warn` のままです。
 
 ### 描画中の書き込みは無限ループになりません
 
@@ -3469,12 +3571,12 @@ window.addEventListener("error", (e) => {
 要点:
 
 - **削除:** `$scan`（`$watch` か `$on` のハンドラで畳む）、3.2 の旧名 —— フィルタ `inc` `dec` `fix` `uc` `lc` `cap` `rep` `rev` `pad` `null`、`$trackDependency` / `$untrackDependency`、`$updatedCallback` / `$streams` ——、`substr` フィルタ（`slice(start, start + length)`）、`bootstrapState()` のオプション `debug`・`commentTextPrefix`・`enablePropagationContext`、`IStateElement.listPaths` / `getterPaths` / `setterPaths` / `nextVersion()`。
-- **設定:** `enableMustache`・`sameValueGuard`・`enableDirectionalInitialSync` は `bootstrapState()` から各ルート state の `$behavior` へ移り、すべてのパッケージの `bootstrapXxx()` は持たないオプションで throw します（[設定](#設定)）。
-- **イベント:** よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲されるので、`event.currentTarget` はルートです。`#direct` でバインディングを委譲から外せます（[イベントハンドリング](#イベントハンドリング)）。
+- **設定:** `enableMustache`・`sameValueGuard`・`enableDirectionalInitialSync` は `bootstrapState()` から各ルート state の `$behavior` へ移り（5.0 で後の 2 つは無くなった: 常に有効）、すべてのパッケージの `bootstrapXxx()` は持たないオプションで throw します（[設定](#設定)）。
+- **イベント:** よく使うバブリングイベントの `on*:` ハンドラはルートへ委譲されるので、`event.currentTarget` はルートです。`#direct` でバインディングを委譲から外せます（[イベントハンドリング](#イベントハンドリング)）。（5.0 は要素で聞くのに戻し、`#delegate` で委譲する。）
 - **リスト:** リストの要素への書き込みはその位置の値を置き換えます —— 行を動かすには新しい配列を代入します（[`$resolve`](#resolve--明示的なインデックスでのアクセス)）。`for:` はフィルタを取りません（[ループ](#ループ-for)）。行と枝の要素からは `data-wcs` が取り除かれ、テンプレートの中では `outerHTML:` / `outerText:` を使えません（[ページ走査が何をバインドするか](#ページ走査が何をバインドするか)）。
 - **ボリューム:** ボリュームはもう `$watch`・`$listKeys`・`$renderedCallback` を実行せず、注入も受けません（[`mount=`](#追加の状態をマウントするmount)）。
 - **SSR:** 3.x のサーバーの出力は、クライアントで描画し直されます（[サーバーサイドレンダリング](#サーバーサイドレンダリング)）。
-- **`$watch`:** 行の watch は `for:` も `$listKeys` も無くても発火し、行 getter の watch はすべての行で評価され、配列を丸ごと代入すると入ってきた行だけが発火します（[Watch](#watchwatch)）。
+- **`$watch`:** 行の watch は `for:` も `$listKeys` も無くても発火し、行 getter の watch はすべての行で評価され、配列を丸ごと代入すると入ってきた行だけが —— 5.0 からは `id` で受け継がれた行も —— 発火します（[Watch](#watchwatch)）。
 - **TypeScript:** `defineState` は `@wcstack/state/define` から import します —— `@wcstack/state` から import すると、バンドルにエンジンが残ります（[TypeScript サポート](#typescript-サポート)）。
 
 `@wcstack/lint`・`@wcstack/typescript`・VS Code 拡張（2.0.0 から）は、4.0 と同時に公開されるリリースで 4.0 の規則を持ちます。3.x のプロジェクトでは 3.5 時代のバージョンを使い続けてください: 4.0 の規則は、3.x がまだ受け付ける書き方を報告します。
@@ -3489,7 +3591,12 @@ window.addEventListener("error", (e) => {
 - ユーザーの HTML を `innerHTML:` / `html:` でバインドするのは、サニタイズした後だけにしてください。HTML のシンク（`innerHTML:`・`outerHTML:`・`srcdoc:`・`html:`）は、すでに `TrustedHTML` であるものを除くすべての値を、設置したポリシー（`setTrustedTypesPolicy()`、または `globalThis[Symbol.for("wcstack.trustedTypes.policy")]`）に通します。ブラウザに Trusted Types があってもなくても同じなので、設置したサニタイザは必ず走ります。このパッケージが identity ポリシーで値に署名することはありません（[docs/csp.ja.md §7](../../docs/csp.ja.md)）。
 - サーバーのテンプレートや自分のコードに、ユーザーの内容をページのマークアップへ書かせないでください: データとして届けてください（state の中に入れるか、state へ取得する）。HTML エスケープでは足りません —— `{{ }}` はそのまま残ります。
 
-**値は検査しません。** `href:`・`src:`・`attr.href:` にバインドした `javascript:` URL や、`attr.onclick:`（任意の `attr.on*:`）にバインドしたハンドラ文字列は、そのまま書き込まれます。URL は自分で検証し、`script-src` に `unsafe-inline` を含まない Content-Security-Policy の下でページを動かしてください。そうすればどちらも実行されません（[docs/csp.ja.md](../../docs/csp.ja.md)）。
+**スクリプトとして実行されるものは拒みます** —— 5.0 から、`script-guard` の後付けが。`@wcstack/state`・`/auto`・`wcstack/auto` のバンドルはこれを入れます（`/core` のページは `@wcstack/state/features/script-guard` を入れる。分割 auto の入口は、ページが名前を挙げたときに読み込む）。
+
+- **`href` と `src` に `javascript:` の URL を書きません** —— プロパティでも、`attr.href:` / `attr.src:` でも、その名前のカスタム要素の入力でも。ブラウザの URL の読み方で読みます（大文字小文字、先頭の空白と制御文字、途中のタブと改行）。束縛自身のフィルタの後に見ます。拒んだ値は `undefined` と同じに扱います: ネイティブ要素のプロパティは持っている値を残し、カスタム要素が宣言した入力は要素が始めに持っていたものに戻り、`attr.` は属性を外します。`reportError()` に、書いた束縛ごとに 1 回報告します: `[wcs/javascript-url] "href: link" was given a javascript: URL ("javascript:alert(1)"), which the browser runs as script: not written (5.0). …`。コードを走らせるリンクは、イベントを束ねてください: `onclick:` に state のメソッド。
+- **`attr.on*:` は、束縛を計画するときに拒みます** —— `attr.onclick: code` はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。書き損じた束縛と同じく、ページの初期化が失敗します（`[wcs/template-syntax]`。`for:` / `if:` の中でも同じ。router が渡した内容では報告します）。イベントを束ねてください: `onclick:` に state のメソッド。lint は error で言います。
+
+4.x まではどちらもそのまま書き込まれ、後付けの無い `/core` のページでも同じです。ほかの値は検査しません: `action`・`formaction`・`<object>` の `data` の URL、スプレッド（`...:`）が書くメンバー、自分のコードが書く URL、ほかのスキーム。URL は自分で検証し、`script-src` に `unsafe-inline` を含まない Content-Security-Policy の下でページを動かしてください。そうすれば、誰が書いた `javascript:` の URL もインラインのハンドラも実行されません（[docs/csp.ja.md](../../docs/csp.ja.md)）。
 
 **SSR の出力のコメントは残してください。** `@wcstack/server` の出力では、テキストバインディングと、行や枝のマーカーはコメントです。後段でそれを取り除く（html-minifier の `removeComments` など）とハイドレーションが壊れ、さらにサーバーで描画された値の中の `{{ }}` がクライアントでバインディングとして読まれることがあります。
 
@@ -3545,7 +3652,7 @@ state ツリーの振る舞いは、ページではなくその state が宣言�
 
 ```javascript
 export default {
-  $behavior: { enableMustache: false, sameValueGuard: false },
+  $behavior: { enableMustache: false },
   count: 0,
 };
 ```
@@ -3553,9 +3660,8 @@ export default {
 | キー | デフォルト | 説明 |
 |---|---|---|
 | `enableMustache` | `true` | テキストの中の `{{ }}` はバインディング（[Mustache 構文](#mustache-構文)）。`false` なら波括弧はテキストのまま残る。コメントバインディングはどちらでもバインドされる |
-| `sameValueGuard` | `true` | 現在値と `Object.is` で同値なプリミティブ書き込みを enqueue 前に落とす — バインディングと `$watch` は実質「変化時のみ」発火する（参照型は常に通す）。`false` で同値書き込みを通し、`$watch` の `prev` は `undefined` になる |
-| `enableDirectionalInitialSync` | `true` | 方向認識のバインディング authority（`#init=` / `#sync=` バインド modifier）— [バインディング authority](#バインディング-authority-init--sync) 参照。`false` で opt-out: `#init=` / `#sync=` は throw し、すべての初期同期で state が勝つ |
 
+- 5.0 から、キーは `enableMustache` だけです。同値ガード（現在値と `Object.is` で同値なプリミティブの書き込みを enqueue 前に落とす）と方向認識の初期同期（[バインディング authority](#バインディング-authority-init)）は常に有効で、`sameValueGuard` か `enableDirectionalInitialSync` を書いた state は拒まれます（`#44`。diagnostics の後付けがあると、何が常に有効かを言います）。4.x までは、どちらもここのキーで、既定は `true` でした。
 - 各キーは boolean です。未知のキー、boolean でない値、オブジェクトでない `$behavior`（`null` と配列も含む）は throw します（`#44`）。
 - 宣言した `<wcs-state>` のツリーに、そのボリュームも含めて適用されます。**ルートの state はそれぞれ自分で宣言します** —— ページのルート、shadow root の中のルートの `<wcs-state>`、マウントされたコンポーネント、DCC: ホストから継承されるものはありません。ボリュームは宣言できません（[`mount=`](#追加の状態をマウントするmount)）。
 - 再設定（初期化済みの要素への `setInitialState()`）でこれを変えることはできません: 変えると `#45` を throw します —— 要素を作り直してください。`$behavior` を持たない再設定の state は既定値と比べられるので、宣言を繰り返し書いてください。
@@ -3613,11 +3719,11 @@ router 自身が `<html lang>` を読む案と、リンク単位の intercept �
 記録として残した。別の形を選ぶ前に [docs/i18n-design.md](../../docs/i18n-design.md)
 §9-1 を読むこと。`examples/router-i18n` が参照レイアウト。
 
-> `$behavior.enableDirectionalInitialSync` と `enableContractAnalyzer` は **architecture-hardening** 機能で、
-> 規範は `docs/architecture-hardening/` にあります。`enableDirectionalInitialSync` は**既定 on**:
-> プロパティ単位で初期同期の authority を割り当て（output-only な `wcBindable` メンバは初期値を
-> element→state で読み取り、双方向 / input メンバは state→element を維持）、このキーは恒久的な
-> opt-out として残します。`enableContractAnalyzer` は opt-in
+> 方向認識の初期同期と `enableContractAnalyzer` は **architecture-hardening** 機能で、
+> 規範は `docs/architecture-hardening/` にあります。方向認識の初期同期は 5.0 から**常に on** で、
+> その opt-out（`$behavior.enableDirectionalInitialSync`）は無くなりました: プロパティ単位で初期同期の
+> authority を割り当てます（output-only な `wcBindable` メンバは初期値を element→state で読み取り、
+> 双方向 / input メンバは state→element を維持）。`enableContractAnalyzer` は opt-in
 > （既定 `false`・無効時ランタイムコストゼロ）で、有効な場合、公開 API `analyzeContract()`
 > が稼働中の `static wcBindable` サーフェスと sidecar manifest の drift を開発時診断として
 > 報告します。
@@ -3701,7 +3807,7 @@ it("描画・再描画・ハンドラ実行", async () => {
 
 ### 2. 素の Node（vitest なし）
 
-`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（4.38（未リリース）から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
+`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（5.1（未リリース）から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
 
 ```js
 import { Window } from "happy-dom";
@@ -3822,7 +3928,7 @@ bootstrapState(config?, registry?);
 | `createStateAsync(mutability, callback)` | `createState` の非同期版。readonly のプロキシはコールバックの `await` をまたいでも readonly のままで、`$setAll` と `$resolve(path, indexes, value)` の書き込みも拒否する |
 | `setInitialState(state)` | プログラムから状態を設定 — 下記参照 |
 
-`setInitialState(state)` は、初期化前なら初期 state を渡します。初期化済みの要素では state 全体を入れ替え、戻る前にすべてのバインディングを新しい state で適用し直します。再設定は書き込みではないので、`$watch` のハンドラも `$renderedCallback` も呼びません。新しい state に無いパスは、深さによらず `undefined` と読みます。そこへのバインディングは空になり（要素の入力は、ほかの `undefined` の値と同じく自分の値を保ちます。4.17 から、値を持っていた入力については `diagnostics` の後付けが警告します — `[wcs/input-undefined]`）、新しい state にキーが無いリストは行を描かず、それを読む getter は `undefined` を得ます。古い state にあったトップレベルのキーは、クラスの state のプロトタイプにある getter も含めて、書き込まれるまでこのままです。どの state にも無かったキーは、どこでも同じく読むと失敗します（`#301`）。この扱いは要素の側で覚えていて、新しい state のオブジェクトには書き込まないので、凍結した state（Immer・Redux Toolkit）でも再設定できます。読めないリスト（getter が throw する）はその `for` の失敗として報告され、再設定は続行します。リストは配列の同一性で突き合わせるので、長さが変わったリストは新しい配列で渡してください（push や splice でその場で長さを変えた同じ配列インスタンスでの再設定は非対応です）。新しい state の `$behavior` が違う場合（`#45`）や、宣言の形が誤っている場合は throw し、古い state をそのまま残します。読み込み済みのボリューム（`<wcs-state mount="…">` —— データはルートの木へ複製済みなので、ルートのマウントパスの下へ書いてください）、コンポーネント（`bind-component`）や DCC の定義、ボリュームやマウント済みコンポーネントのあるツリー、初期化に失敗した要素（`#14`）では throw します —— 失敗した要素は再始動できないので、取り除いて作り直してください。バインディングの構築後に `$connectedCallback` が失敗したルートは再設定できます。再設定の後の `Object.keys(this)`・`in`・`delete`・`for…in`・スプレッド（`{ ...this }`）・`JSON.stringify(this)` は、新しい state に対して働きます。
+`setInitialState(state)` は、初期化前なら初期 state を渡します。初期化済みの要素では state 全体を入れ替え、戻る前にすべてのバインディングを新しい state で適用し直します。再設定は書き込みではないので、`$watch` のハンドラも `$renderedCallback` も呼びません。新しい state に無いパスは、深さによらず `undefined` と読みます。そこへのバインディングは空になり（値を持っていた入力には `undefined` が書かれ、[値の後の](#spread-バインディング-) `undefined` と同じく、要素は始めに持っていたものに戻ります —— 5.0 から。4.x までは、ネイティブ要素のプロパティと同じく、自分の値を保っていました）、新しい state にキーが無いリストは行を描かず、それを読む getter は `undefined` を得ます。古い state にあったトップレベルのキーは、クラスの state のプロトタイプにある getter も含めて、書き込まれるまでこのままです。どの state にも無かったキーは、どこでも同じく読むと失敗します（`#301`）。この扱いは要素の側で覚えていて、新しい state のオブジェクトには書き込まないので、凍結した state（Immer・Redux Toolkit）でも再設定できます。読めないリスト（getter が throw する）はその `for` の失敗として報告され、再設定は続行します。リストは配列の同一性で突き合わせるので、長さが変わったリストは新しい配列で渡してください（push や splice でその場で長さを変えた同じ配列インスタンスでの再設定は非対応です）。新しい state の `$behavior` が違う場合（`#45`）や、宣言の形が誤っている場合は throw し、古い state をそのまま残します。読み込み済みのボリューム（`<wcs-state mount="…">` —— データはルートの木へ複製済みなので、ルートのマウントパスの下へ書いてください）、コンポーネント（`bind-component`）や DCC の定義、ボリュームやマウント済みコンポーネントのあるツリー、初期化に失敗した要素（`#14`）では throw します —— 失敗した要素は再始動できないので、取り除いて作り直してください。バインディングの構築後に `$connectedCallback` が失敗したルートは再設定できます。再設定の後の `Object.keys(this)`・`in`・`delete`・`for…in`・スプレッド（`{ ...this }`）・`JSON.stringify(this)` は、新しい state に対して働きます。
 
 ## アーキテクチャ
 

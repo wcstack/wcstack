@@ -98,6 +98,18 @@ export interface Hooks {
   /** The handler `path` of a delegated `on<type>:` threw (reported already): diagnostics says when `currentTarget` is why. */
   handlerThrew?: ((engine: Engine, path: string, type: string) => void) | null;
   /**
+   * `on<type>#delegate:` (the delegation add-on; 5.0 attaches every handler to its element otherwise). `delegates`:
+   * as a plan is made, whether the type is delegated — it bubbles — and the root listens for it from then on.
+   * `delegateTo`: an element's handler `h` of a delegated spec, which the root's listener runs.
+   */
+  delegates?: ((engine: Engine, type: string) => boolean) | null;
+  delegateTo?: ((engine: Engine, node: Node, s: Spec, h: (e: Event) => void) => void) | null;
+  /**
+   * A binding's spec was made, as the page or a template is planned (the rows and branches too): an add-on may
+   * refuse it by throwing, or add an output filter (script-guard: `attr.on*:`, a `javascript:` URL in `href` / `src`).
+   */
+  planned?: ((s: Spec) => void) | null;
+  /**
    * `command.<method>:` on an element with no wc-bindable declaration: how a native element's
    * method is called (native-commands), or null for a custom element. The add-on throws for a
    * method a native element may not be commanded to run.
@@ -139,6 +151,8 @@ export interface Claimed {
   start(state: Record<string, any>, built: () => void): Promise<void> | void;
   /** A failure resolves `connectedCallbackPromise` instead (a volume settles without grafting, as 3.x). */
   lenient?: boolean;
+  /** A volume that has not grafted. Once its promise settled: refused, or its state failed to load (reported). */
+  pending?(): boolean;
   connected(): void;
   disconnected(): void;
   /** `setInitialState` after the start. */

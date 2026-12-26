@@ -176,7 +176,7 @@ auto-reset:      true  → false  Dispatches wcs-ws:trigger-changed
 
 When the connection drops unexpectedly (close code other than 1000), `<wcs-ws>` automatically reconnects:
 
-- waits `reconnect-interval` ms (default: 3000)
+- waits `reconnect-interval` ms (default: 3000), varied at random by `reconnect-jitter`: since 5.0, ±50% by default, so connections a deploy or a proxy switching over dropped together do not all come back in the same instant. `reconnect-jitter="0"` waits exactly, as up to 4.x
 - retries up to `max-reconnects` times (default: Infinity)
 - resets the retry count on successful reconnection
 
@@ -212,7 +212,7 @@ These properties control connection and messaging from HTML, JS, or `@wcstack/st
 | `send` | `any` | Set to transmit data (auto-stringifies objects). Before the socket is open it is refused: it goes to `error` (`invalid-state`), the message is lost, and the element warns `[wcs/command-not-ready]` (once until the socket opens again — since 4.8; before, once per element) |
 | `manual` | `boolean` | Disables auto-connect on DOM attach |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `protocols`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `binaryType`, `staleAfter`, `manual` — see [Elements](#elements)) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) A `url` restored this way reconnects like any other `url` change. Since 4.26, a cleared `url` — `null`, `""`, the attribute removed, or `undefined` back to a markup without one — closes the connection, as `close()` does: an open socket is closed and its `close` event publishes `connected: false` and `readyState` `3`, a socket still connecting is let go with the end published at once, and a pending `auto-reconnect` is dropped. A getter that returns `null` when the user signs out closes the previous user's connection; up to 4.25 it stayed open and kept delivering, and you had to call `close()`. It closes a `manual` element's connection too (closing is not connecting). The decision is taken in the microtask ([timing contract](../../docs/timing-and-firing-contract.md) §23): a `url` that ends the task as the one the connection already has — cleared and written back, or changed and changed back — neither closes nor reconnects. `trigger` and `send` ignore both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `protocols`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `binaryType`, `staleAfter`, `manual` — see [Elements](#elements)) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) A `url` restored this way reconnects like any other `url` change. Since 4.26, a cleared `url` — `null`, `""`, the attribute removed, or `undefined` back to a markup without one — closes the connection, as `close()` does: an open socket is closed and its `close` event publishes `connected: false` and `readyState` `3`, a socket still connecting is let go with the end published at once, and a pending `auto-reconnect` is dropped. A getter that returns `null` when the user signs out closes the previous user's connection; up to 4.25 it stayed open and kept delivering, and you had to call `close()`. It closes a `manual` element's connection too (closing is not connecting). The decision is taken in the microtask ([timing contract](../../docs/timing-and-firing-contract.md) §23): a `url` that ends the task as the one the connection already has — cleared and written back, or changed and changed back — neither closes nor reconnects. `trigger` and `send` ignore both.
 
 ## CSS styling with `:state()`
 
@@ -392,6 +392,7 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `manual` | `boolean` | `false` | Disable auto-connect |
 | `auto-reconnect` | `boolean` | `false` | Enable automatic reconnection |
 | `reconnect-interval` | `number` | `3000` | Reconnection delay in ms |
+| `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the delay varies by at random, from `0` (exact) to `1`. Since 5.0; 4.x waited exactly |
 | `max-reconnects` | `number` | `Infinity` | Maximum reconnection attempts |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | How incoming binary frames are surfaced on `message`. Any value other than `arraybuffer` normalizes to `blob` |
 | `stale-after` | `number` | `0` | Treat an open connection that received no message for this many milliseconds as lost (`0`: never). Read when connecting. Since 4.8 |
@@ -414,6 +415,8 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `connect()` | Open the WebSocket connection |
 | `sendMessage(data)` | Send data over the connection |
 | `close(code?, reason?)` | Close the connection. Since 4.25, anything that is not a number in `code`'s place is ignored, and `reason` with it — the event an `on…: $command.x` binding emits first: a "Disconnect" button wired straight to the token closes the connection (the event reached `WebSocket.close()`, which threw, and the socket stayed open) |
+
+Since 5.0 the declaration says what `sendMessage` (and `WebSocketCore`'s `send`) requires: `requires: ["connected"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a message sent before the socket is open is refused as before (`[wcs/command-not-ready]`).
 
 ## wc-bindable-protocol
 
@@ -468,6 +471,7 @@ static wcBindable = {
     { name: "protocols", attribute: "protocols" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "binaryType", attribute: "binary-type" },
     { name: "manual", attribute: "manual" },
