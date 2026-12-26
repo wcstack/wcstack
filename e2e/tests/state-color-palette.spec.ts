@@ -84,6 +84,9 @@ async function openWith(page: Page, palette: string[] | null = null) {
   await page.goto(PAGE);
   if (palette !== null) {
     // 永続値を置いてから読み込み直す(接続時ロードの経路で並ぶ)
+    // 結び付くまで待つ: 保存値が無いページは、最初の同期で初期値の null を <wcs-storage> に渡し、キーを消す。
+    // その同期は goto() が待つ load より後に来るので、待たずに置いた値は消されることがある
+    await expect(ui(page).empty).toBeVisible();
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(palette.map((hex) => ({ hex })))] as const);
     await page.reload();
     await expect(ui(page).swatches).toHaveCount(palette.length);
