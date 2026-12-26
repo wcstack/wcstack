@@ -307,7 +307,8 @@ export class WebSocketCore extends EventTarget {
       this._warnNotReady();
       return;
     }
-    this._ws.send(data);
+    // The DOM lib of TypeScript 6 and later refuses a view over a SharedArrayBuffer here; the browser decides, as before.
+    this._ws.send(data as string | Blob | BufferSource);
   }
 
   private _warnNotReady(): void {

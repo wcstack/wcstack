@@ -54,7 +54,7 @@ export default defineConfig({
     // And the router's route paths: a static segment as written, the URL's segments percent-decoded (router-encoded-paths, #694).
     // And the screen and sensor nodes: Firefox reports a refused pointer lock as an event, with no rejected promise
     // (io-screen-sensors).
-    // And the stamp-rally seam app: its device check as Firefox is (no Picture-in-Picture, eye dropper or saved
+    // And the stamp-rally seam app: its device check as Firefox is (no eye dropper or saved
     // passwords; a forbidding frame told only by fullscreenEnabled), the orientation lock Firefox refuses while
     // fullscreen, the pointer lock, and saved passwords where the browser has no PasswordCredential (stamp-rally).
     // And <wcs-sse> when the page leaves: Firefox logged a stream open at a full navigation (sse-unload).

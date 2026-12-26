@@ -371,7 +371,8 @@ declare class SpeakCore extends EventTarget {
      * utterance callbacks. Call from the Shell's `disconnectedCallback`.
      */
     dispose(): void;
-    private _finishUtterance;
+    private _releaseUtterance;
+    private _tellFinished;
     private _hasApi;
     private _initVoices;
     private _onVoicesChanged;

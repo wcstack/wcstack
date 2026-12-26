@@ -319,7 +319,7 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
   - rc は `release/*` のブランチから `premajor-rc` / `prerelease-rc` で出し、npm `next` に載る。stable は main から `release` で出す。`major` は常に拒まれる。
   - rc の間、main は patch だけにする（§8 の 1）。ブランチと main が離れないようにするため。
   - rc の間、CHANGELOG は次の major の下書きを `[Unreleased]` に置く。
-  - `ci.yml` と `e2e.yml` は main への PR でしか走らない。ブランチでは `node scripts/verify.mjs --base main --worktree` を手元で回す。
+  - `ci.yml` と `e2e.yml` は main と `release/**` への PR で走る（2026-12-24 から。それまでは main だけ）。PR を作らずに push するときは `node scripts/verify.mjs --base main --worktree` を手元で回す。
 - **一緒に出すもの**: 移行の手引き（`docs/migration-v5.md` と `.ja.md`）、5.0 の規則を持つ VS Code 拡張の major、wcstack-skill、サイズの基準値の取り直し。
 - **SSR**: エンジンは `<wcs-ssr version>` を major.minor で比べるので、`@wcstack/server` とクライアントは一緒にデプロイする（4.0 と同じ）。
 

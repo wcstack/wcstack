@@ -6,7 +6,7 @@
 //
 //   - every packages/* whose package.json is named @wcstack/* (private ones too), and the unscoped `wcstack`
 //     entry bundle (not the vscode-wcs extension);
-//   - a change to the root tsconfig.json selects every package;
+//   - a change to the root tsconfig.json or .oxlintrc.json selects every package;
 //   - otherwise a package is selected when a file under packages/<name>/ changed, and then:
 //     - `wcstack` when one of its file:../ members changed: it inlines their dist/auto.min.js, so a member
 //       change is what breaks it — a renamed tag fails its tag census, a member bundle that gained a static
@@ -57,7 +57,7 @@ export function allPackages(root = ROOT) {
 /** The packages a list of changed files selects, in the order ci.yml's bash produced them. */
 export function select(changed, root = ROOT) {
   const all = allPackages(root);
-  if (changed.includes('tsconfig.json')) return all;
+  if (changed.includes('tsconfig.json') || changed.includes('.oxlintrc.json')) return all;
   const touches = (pkg) => changed.some((f) => f.startsWith(`packages/${pkg}/`));
   const selected = all.filter(touches);
   const deps = JSON.parse(readFileSync(join(root, 'packages/wcstack/package.json'), 'utf8')).devDependencies ?? {};

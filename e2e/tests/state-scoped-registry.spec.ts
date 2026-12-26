@@ -5,6 +5,10 @@ import { collectErrors } from "./helpers";
 // happy-dom has no scoped registries, so this is the only place the contract is checked.
 // @wcstack/state 3.3 waited on the global registry for these elements (the issue); the 4.0 engine
 // reads the element's own registry.
+// #956: an element keeps the registry it was made for. Up to Chromium 149 one made for the global registry took the
+// shadow root's when it was placed there; since Chrome 158 it does not (as the DOM standard says), and the rows, cloned
+// without naming a registry, stayed empty. <x-both>, which the global registry defines too, shows it in the older ones:
+// the clone was upgraded to the global class before it was placed.
 
 declare global {
   interface Window {
@@ -26,6 +30,10 @@ test("スコープ付き registry の要素に、最初に描いた行・後か�
   await expect.poll(() => texts(page, ".root x-greet")).toEqual(["hello z"]);
   // the global registry never learns the tag
   expect(await page.evaluate(() => customElements.get("x-greet"))).toBeUndefined();
+  // a tag both registries define: a row, a branch in the row and a branch at the root have the scoped class
+  await expect.poll(() => texts(page, ".nested x-both")).toEqual(["hello a", "hello a", "hello b", "hello b"]);
+  await expect.poll(() => texts(page, ".branch x-both")).toEqual(["hello z"]);
+  expect(await page.evaluate(() => (document.getElementById("outside") as any).greeting)).toBe("global undefined");
 
   // a row added later, and a write
   await page.evaluate(() => window.__write((s) => { s.people = [...s.people, { name: "c" }]; s["one.name"] = "Z"; }));

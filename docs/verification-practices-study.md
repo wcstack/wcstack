@@ -187,6 +187,7 @@ One local run of the suite on `release/5.0` in three failed one test: the first 
 - **What it is not.** Not the product: state subscribes to the router's outputs before it reads their values, the router commits its values before it dispatches, and no spec writes a `dist` during a run. Not the dynamic ports running out, which is how the first sighting was read (docs/seam-apps.md, street-reports): at the refusals 4,100–4,400 of the 15,800 usable ports were held (a closed connection holds its port for 120 s), and 10,000 connections from Node to one server, holding 11,400 ports, failed none. Not a connection attempt that failed (the system's counter did not move at those instants), not the firewall (its discard counters read 0), and not what other sessions were doing in WSL (two of the four refusals had such a command within seconds, two had none within minutes).
 - **Not established.** Which layer of Windows refuses, and why: that takes an ETW trace of the TCP/IP and Winsock providers, from an elevated shell. It has been seen on one machine (Windows 11, an Insider build); CI runs on Linux.
 - **What changed: a failure names the request.** A test that waits for content says "element(s) not found" and never reaches its `expect(errors)`: nothing named the script that did not arrive. `collectErrors()` (`e2e/tests/helpers.ts`, used by 76 specs) now attaches to the test each request of the page that failed. The list reporter prints attachments under a failure — `GET http://127.0.0.1:4173/packages/router/dist/auto.min.js (script): net::ERR_NO_BUFFER_SPACE` — and nothing for a test that passes, so the requests a test fails on purpose show only if that test fails. The first ten of a page are listed. It changes no result. Answers of 400 and up are not collected: that takes a listener for every response of every page, and recording more about every test has changed what tests observe before (§4.1).
+- **The seam apps' specs name it too (2026-12-24).** Eleven of them watch the console their author's way, not with `collectErrors()`, so a failure there still named nothing: counter-assist's import stayed at "読み込み中… 0 行" for 10 s in one local run. The same screen came up twice under load, both times with the socket for `<wcs-worker>`'s script refused (`net::ERR_ADDRESS_IN_USE`, the dynamic ports nearly all held by the load itself): the element is never defined, and the command that starts the reading is lost, which the page does say in the console. The cause of the failure itself is inferred from that. `attachFailedRequests()` is exported now, and the eleven call it.
 - **Also seen in those runs, not looked into.** `town-archive.spec.ts`'s "写真を直接開くとアーカイブ全体を歩ける…" failed once in the eighteen, with no refused request.
 
 ### 4.4 A short take comes out empty: the hardware video encoder (found and decided 2026-12-19)
@@ -208,3 +209,41 @@ The two decisions §3.1 left for later, with what they were taken on. The flaky 
 - **Decided (the author, 2026-12-20, as recommended): `failOnFlakyTests: !!process.env.CI`.** The rule of §3.1 (10 runs in a row) was met twice over. The retries stay, for diagnosis: a test that passes on a retry now fails the run, and its first failure and the retry's trace are kept (§4.1). A local run has no retries, as before.
 - **The observe gates.** 20 of the 111 merges changed a gate input — a baseline 11, the e2e config 8, a workflow 3, the coverage thresholds 1 (a merge can change more than one) — and all 20 named the decision in their description. The checklist, as it is now, run over each merge's diff lists at least one item for 69 of them: most often `e2e-flaky` (31), `skill-references` (26), `router-suite-reads-state` and `siblings-read-state-dist` (11 each).
 - **Decided (the author, 2026-12-20, as recommended): both stay in observe mode.** `gate-changes` could fail a pull request whose description names no decision, but none has needed it yet: revisit it when one does. The checklist is advice by nature: an item listed for 62 % of the merges is a reminder, not a verdict.
+
+### 4.6 A second article: what it added (decided 2026-12-24)
+
+Boris Cherny's [thread on how he uses Claude Code](https://x.com/bcherny/status/2135821783450460597) (2026-12-24) and the article it links to, [on code review](https://claude.dev/blog/solving-code-review-at-anthropic/), were compared with the repository. Most of it was already here from this study: the `verify` skill, the visible gate changes, `failOnFlakyTests`, the size limits. The author took five additions, each in its own pull request but the first two:
+
+1. **[REVIEW.md](../REVIEW.md).** §2.8 has the review skill read it, and the file did not exist.
+2. **[SECURITY.md](./SECURITY.md)**, a threat model. What wcstack trusts and what it leaves to the page was spread over the package READMEs and csp.md.
+3. **A weekly deep run** of the exhaustive and property tests, which a pull request runs shallow and only for the packages it selects.
+4. **CI on pull requests to `release/*`**, which had none.
+5. **The e2e suite in parallel jobs.**
+
+Not taken: approving pull requests automatically. A release ships from main, and main has no branch protection.
+
+### 4.7 Mutation testing on the lines a pull request changes (#958, added 2026-12-25)
+
+The coverage thresholds are close to 100 %, but coverage only says that a test ran the line. Breaking the code a little and looking whether a test fails showed that in debounce no test notices 86 of 669 changes: with the `event.preventDefault()` its README describes removed, every test still passes.
+
+`mutation.yml` runs [mizchi/mutator](https://github.com/mizchi/mutator) over the lines a pull request to main changes, and says the changes no test noticed as warnings on the diff and in the job summary.
+
+- **Observe mode.** What it finds never fails the pull request: some of the changes alter no behaviour. Whether to keep it is decided after about ten pull requests.
+- **The changed lines only.** `state` alone has 16,742 mutants, and running them all would take about a day.
+- **Not on pull requests to `release/**`.** One that merges main would go over the lines main's own pull requests already did.
+- **Left out:** the generated copies (`src/protocol/`, `operationLane.ts`, `platformCapability.ts`), `mcp` (its tests fail under mutator) and `testing` (it fails on Vitest 5).
+- **At most ten warnings a step.** That is GitHub's limit; the job summary has them all.
+
+This job alone uses Node 24 and Vitest 5. Moving the whole repository to Vitest 5 would make the replacement unnecessary; that is decided separately.
+
+### 4.8 The e2e browsers, and a weekly run on the latest ones (decided 2026-12-25)
+
+Playwright was pinned to 1.61.1 (Chromium 149, Firefox 151) from June 2026. In 149 a row's clone took the shadow root's registry; in 151 it no longer did, so #956 was in every Chrome from then on, and the suite stayed green until someone met the empty rows in Chrome 158. The Playwright with Chromium 151 had been out since July.
+
+- **Decided (the author, 2026-12-25, as recommended): Playwright 1.66.1 (Chromium 161, Firefox 162), and a weekly run on the latest one.** `e2e.yml` runs on main every Sunday with `@playwright/test@latest` in place of the lockfile's, and a failure opens an issue. Playwright's Chromium is ahead of Chrome's stable channel (161 with 159 stable, on 2026-12-24), so the run tells before most readers' browsers change. A pull request keeps the pinned browsers: a browser's change must not fail an unrelated change. When the weekly run is green, raising the pin is a lockfile change; when it is not, the fix goes with it.
+- **Not taken: Chrome stable on every pull request.** It would stop unrelated pull requests, and it leaves Firefox out.
+- **What the new browsers changed, in three specs.** Chromium has `DeviceOrientationEvent.requestPermission()` (in 153, not in 151), so stamp-rally waits for a tap there as on an iPhone; Firefox has Picture-in-Picture, and words its warning about an unknown policy name differently; London's winter time is `GMT` or `GMT+0`, by the version (158 and 159 differ).
+- **A defect in the app, found on the way.** With the question answered and the sensors then turned off in Chrome's site settings, stamp-rally's device check stayed at "checking": it took the browser for an iPhone, which has no such settings. The settings go first now.
+- **A dropped reading.** Chromium 161 now and then fires no `deviceorientationabsolute` for a single emulated reading given just after the sensor started (1 of 15 runs, seen with a listener of the test's own). A phone keeps giving readings, so the spec gives the reading again while it waits.
+- **Back within milliseconds of Back.** Coming back to town-archive's list, Firefox 162 sometimes scrolls to the top by itself about 10 ms after the page put the list in place, though `history.scrollRestoration` is `"manual"` and no script scrolls (6 of 38 rounds; Firefox 151: none of 32). It needs the Backs a few milliseconds apart: with 50 ms between them, none of 62. The spec now goes back once the page before has been painted (none of 186), as a person does; the app is unchanged. No page smaller than the app reproduces it yet, so it is not reported to Mozilla.
+- **What is given up:** nothing runs in Chromium 149 any more. #984 was the last change checked there.

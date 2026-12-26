@@ -660,4 +660,21 @@ describe("MagnetometerCore", () => {
       expect(byName("error").getter).toBeUndefined();
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("errorInfo の知らせの中で始め直して別の理由で失敗したら、error の最後の知らせは、今の error", () => {
+      const installed = installSensor(GLOBAL_NAME, { x: 0, y: 0, z: 0 });
+      const core = new MagnetometerCore();
+      const errors: unknown[] = [];
+      core.addEventListener("wcs-magnetometer:error", (e) => errors.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-magnetometer:error-info-changed", () => {
+        removeSensor(GLOBAL_NAME);
+        core.start();
+      }, { once: true });
+      core.start();
+      installed.current!.emitError("NotReadableError", "gone");
+      expect(core.error?.error).toBe("unsupported");
+      expect(errors).toEqual([core.error]);
+    });
+  });
 });

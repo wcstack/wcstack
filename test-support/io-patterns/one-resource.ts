@@ -80,7 +80,7 @@ export function exploreOneResource<W extends { readonly core: EventTarget }>(
       const see = (each: Record<string, boolean>): void => { for (const [law, ok] of Object.entries(each)) if (!ok) laws.add(law); };
       const agree = (): void => {
         const { error, errorInfo } = e.world.core as unknown as { error: unknown; errorInfo: unknown };
-        see({ BindingsAgree: e.told().length === 0, PairAgrees: (error === null) === (errorInfo === null), NeverThrows: !e.threw });
+        see({ BindingsAgree: e.told().length === 0, PairAgrees: errorInfo === undefined || (error === null) === (errorInfo === null), NeverThrows: !e.threw });
       };
       agree();
       see(config.now(e.world));

@@ -193,9 +193,9 @@
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -272,7 +272,7 @@ already defined by another copy of @wcstack/state that does not name its version
 ページが名指したアドオンを、同じビルドから読み込みます。
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.36.0/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -3701,7 +3701,7 @@ it("描画・再描画・ハンドラ実行", async () => {
 
 ### 2. 素の Node（vitest なし）
 
-`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（4.37（未リリース）から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
+`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（4.38（未リリース）から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
 
 ```js
 import { Window } from "happy-dom";

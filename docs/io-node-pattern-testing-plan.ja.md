@@ -213,7 +213,7 @@ packages/fetch/__tests__/patterns/binding.test.ts
 test-support/io-patterns/recorder.ts   # After both pilots establish a shared shape.
 ```
 
-`test-support/io-patterns/` は 2026-12-23 にできた。ただし別の種類の試験のためのもので、Core の全列挙の探索と、「一度に 1 つの操作」と「終わるまで持ち続ける資源」の記述が入っている（[formal-methods-study.ja.md](./formal-methods-study.ja.md) §10）。`test-support/` の変更は、`__tests__` から import しているパッケージをすべて選ぶ（CI の呼ぶ `scripts/verify.mjs`）ので、consumer の一覧を保つ必要は無い。
+`test-support/io-patterns/` は 2026-12-23 にできた。ただし別の種類の試験のためのもので、Core の全列挙の探索と、「一度に 1 つの操作」「終わるまで持ち続ける資源」「ページに 1 つしかない状態に入れる要素」「Generic Sensor」の記述と、偽の Permissions API と時計が入っている（[formal-methods-study.ja.md](./formal-methods-study.ja.md) §10）。`test-support/` の変更は、`__tests__` から import しているパッケージをすべて選ぶ（CI の呼ぶ `scripts/verify.mjs`）ので、consumer の一覧を保つ必要は無い。
 
 `__tests__` 以下に置けば既存の Vitest include で実行される。初期の helper は各パッケージ内に置く。共有化するときは `test-support/io-patterns/` を唯一のソースとし、production の `io-core` や `src/protocol` にテスト専用依存を入れない。共有 helper は Vitest を直接 import せず、記録データを返し、各 package の Vitest で assertion する。同期済み生成ファイルは直接編集しない。
 

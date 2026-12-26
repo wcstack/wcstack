@@ -1,10 +1,10 @@
 # wcstack における Scoped Custom Element Registry
 
 - **作成**: 2026-08-23
-- **状態**: Phase 0 と Phase 1 は実装済み。Phase 2 と Phase 3 はこの文書で設計し **未着手** —
-  Phase 2 は Firefox 待ち、Phase 3 は待つ必要がない。
-- **プラットフォーム状況**: Chrome/Edge 146（2026-03）と Safari 26（2025-09）が既定で出荷済み。
-  Firefox は未出荷（[bugzilla 1874414](https://bugzilla.mozilla.org/show_bug.cgi?id=1874414)）。
+- **状態**: Phase 0 と Phase 1 は実装済み。Phase 2 と Phase 3 はこの文書で設計し **未着手**。Phase 2 が待っていた
+  Firefox は、その後に出荷した。
+- **プラットフォーム状況**: Safari 26（2025-09）、Chrome/Edge 146（2026-03）、Firefox 159（2026-10-27）が既定で出荷済み
+  （[MDN の互換データ](https://github.com/mdn/browser-compat-data)、2026-12-24 に確認）。
 - **English**: [scoped-custom-element-registries.md](./scoped-custom-element-registries.md)
 
 Scoped registry は、シャドウツリーがカスタム要素名を `window.customElements` ではなく自分の
@@ -38,27 +38,28 @@ Scoped registry は、シャドウツリーがカスタム要素名を `window.c
 | `new CustomElementRegistry()` | 独立したレジストリを作る |
 | `attachShadow({ customElementRegistry })` | シャドウルートに関連付ける。`null` は「まだレジストリ無し」 |
 | `document.createElement(tag, { customElementRegistry })` | 要素とその子孫をスコープ化。後でどこへ挿しても変わらない |
+| `document.importNode(node, { customElementRegistry })` | 複製とその子孫を、渡したレジストリのものとして作る。渡さなければ document のレジストリ |
 | `registry.initialize(root)` | サブツリーの **null レジストリ** ノードにこのレジストリを設定し、upgrade する |
 | `<template shadowrootmode shadowrootcustomelementregistry>` | 宣言的シャドウルートのレジストリを `null` のままにするようパーサに指示 |
 | `Element` / `Document` / `ShadowRoot` の `.customElementRegistry` | 読み取り専用。そのノードを支配するレジストリ |
 
 ## 2. ロードマップを決める制約: Firefox
 
-Firefox は scoped registry を出荷していない。wcstack はビルドレス・CDN 前提のスタックで、ページはどこでも
-同じに動くことが期待される。ここから規範が 1 つ出る。
+Firefox が scoped registry を出荷したのは 159（2026-10-27）からである。wcstack はビルドレス・CDN 前提のスタックで、
+ページはそれより古いブラウザも含めてどこでも同じに動くことが期待される。ここから規範が 1 つ出る。
 
 > **スコープ化は隔離を改善してよい。意味論を担ってはならない。**
 
-2 つのツリーが同じタグ名を別々に解決することに *挙動* が依存するページは、Firefox で壊れる。しかも優雅にでは
+2 つのツリーが同じタグ名を別々に解決することに *挙動* が依存するページは、それを持たないブラウザで壊れる。しかも優雅にでは
 なく、無言で誤ったコンポーネントに束ねられる形で壊れる。したがってスコープ化の上に建てる wcstack の機能は、
 `Node.customElementRegistry` が `undefined` のときに何へ縮退するかで評価しなければならない。
 
 これは残り 2 フェーズの直感的な順序を反転させる。
 
-- **Phase 2（DCC のローカル定義）は Firefox 待ち。** その価値はまるごと「同じタグ名が別スコープで別の意味を
-  持つ」ことであり、主要エンジンの 1 つが未対応の間はまさに上の規範が禁じる意味論そのものになる。
+- **Phase 2（DCC のローカル定義）は Firefox を待っていた。** その価値はまるごと「同じタグ名が別スコープで別の意味を
+  持つ」ことであり、未対応のブラウザではまさに上の規範が禁じる意味論そのものになる。
 - **Phase 3（ウィジェット／アイランド）は待つ必要がない。** その価値は「ホストページを汚さない」ことで、
-  Firefox では既存の `if (!registry.get(tag))` ガード付き global define ＝今日の挙動へ縮退する。
+  未対応のブラウザでは既存の `if (!registry.get(tag))` ガード付き global define ＝今日の挙動へ縮退する。
 
 ## 3. 着地済み（Phase 0 / 1）
 
@@ -100,7 +101,7 @@ ADR-15 §3.4 の DCC タグ名重複 fail-fast は性質として不変。一意
 
 ## 4. Phase 2 — DCC のローカル定義
 
-**Firefox の出荷待ちでブロック。** それ以前に着手しないこと（§2）。
+**もうブロックされていない。** Firefox は 159（2026-10-27）で出荷した。未着手で、下の G4 が決まっていない。
 
 ### 何が可能になるか
 
@@ -134,8 +135,8 @@ wcstack が制御している `attachShadow` 呼び出しが 1 つある。[`def
   依存マニフェストが無い。
 - **G3** — 一意性がレジストリ単位になったとき、重複名の診断は何を言うべきか。現在の文言（「`X` は既に登録済み」）
   は、読み手が *どの* スコープで衝突したか分からない時点で行動に繋がらなくなる。
-- **G4** — Firefox での契約はどうなるか。そこでも同名 DCC 2 つは即エラーであるべきで、つまりスコープ化に依存した
-  著者は 3 エンジン中 2 つでしか動かないページを書いたことになる。この機能を「漸進的な隔離のみ（同名は不可）」と
+- **G4** — scoped registry の無いブラウザ（Firefox 158・Chrome 145・Safari 18 まで）での契約はどうなるか。そこでも同名
+  DCC 2 つは即エラーであるべきで、つまりスコープ化に依存した著者は新しいブラウザでしか動かないページを書いたことになる。この機能を「漸進的な隔離のみ（同名は不可）」と
   文書化するか、Baseline 入りを待つかのどちらかである。
 
 Phase 2 をそもそもやる価値があるかを決めるのは G4 である。
@@ -179,22 +180,28 @@ const shadow = host.attachShadow({ mode: "open", customElementRegistry: registry
    付け替わり、その場で upgrade される。同じ名前の global 定義で upgrade 済みの要素でさえ、差し込んだ後は scoped
    レジストリを返す（クラスは global のまま）。scoped なツリーから外した要素は scoped レジストリのまま。
    `document.importNode(node, { customElementRegistry })` は存在し、クローンを生成時からスコープ化する。
-   Safari は未計測。
+   **今のブラウザは予想どおりに動く（2026-12-24 に計測、#956）。** Chrome 159・Chromium 161・Firefox 162・WebKit 27.2
+   では、オプションなしで作ったクローンは差し込んでも global レジストリのままで、upgrade されない。`state` 4.37.0 までは、
+   scoped な shadow root の中の `for:` の行と `if:` の枝のカスタム要素が空のままになった。いまの `state` は
+   `<template>` 要素のレジストリを `importNode` に渡すので、クローンは生成時から shadow root のレジストリに属し、そこで
+   upgrade される。レジストリが `null` のテンプレートには document のレジストリを使う（`null` を渡すと `importNode` は
+   `TypeError` を投げる）。
 3. **Import map はドキュメント単位。** [`importmap.ts`](../packages/autoloader/src/importmap.ts) は
    `document.querySelectorAll('script[type="importmap"]')` を読む。アイランドは自分のモジュールマップを
    持ち込めず、ホストページのものを読む。モジュール解決は本来ドキュメント全体のものなので恐らくこれが正しい
    意味論だが、ウィジェット内の `<wcs-autoloader>` はウィジェットが制御できないマップに対して解決する、という
    ことである。発見されるのではなく明示されるべき点。
+4. **`@wcstack/router` には global レジストリが要る。** scoped registry だけに定義すると、最初の `<wcs-route>` で失敗する
+   （`route.initialize is not a function`）。パーサがルートの複製を global の `customElements` で upgrade するため。URL は
+   ページのものなので、アイランドがルーティングする理由は少ない。
 
 ### 決定ゲート
 
 - **G5** — `wcstack` にランタイムエントリ（`bootstrapAll(registry)`）を持たせるか、ウィジェットのレシピを
   手書きドキュメントのままにするか。メタパッケージにランタイムを持たせることは、それをインストールする意味を変える。
-- **G6** — 構造レンダリングにスコープ対応クローンが要るか。Chromium では項目 2 のとおり、無くてもクローンは
-  差し込み先のレジストリに収まる。残るのは Safari と、差し込む前に upgrade させるためにクローンを生成時から
-  スコープ化する（レジストリ付きの `importNode`）かどうか。
+- **G6** — 構造レンダリングにスコープ対応クローンが要るか。**決着（2026-12-24、#956）: 要る。** 入れてある（項目 2）。
 - **G7** — アイランド内の `<wcs-autoloader>` を対応とするか。するなら誰の import map に対してか。
-- **G8** — Firefox での縮退契約は何か。ホストページが既にそのタグを定義していればウィジェットの `define` は
+- **G8** — scoped registry の無いブラウザでの縮退契約は何か。ホストページが既にそのタグを定義していればウィジェットの `define` は
   スキップされ、ウィジェットは無言でホストのバージョン上で動く。パッチレベルの差なら許容でき、メジャーなら
   できないが、wcstack にその違いを検出するバージョン折衝は無い。
 
@@ -214,9 +221,7 @@ scoped registry は並列 SSR を解禁 **しない**。[`render.ts`](../package
 
 ## 7. 再検討の時期
 
-Phase 3 のゲートは今すぐ開けられる。ブロッカーはブラウザではなく Phase 3 項目 2 の計測である — Chromium 149 では
-済み、Safari は未計測。
-Phase 2 は Firefox の出荷待ち。
-[bugzilla 1874414](https://bugzilla.mozilla.org/show_bug.cgi?id=1874414) と
-[web-features のエントリ](https://web-platform-dx.github.io/web-features-explorer/features/scoped-custom-element-registries/)
-を追うこと。
+Phase 3 のゲートは今すぐ開けられる。止めていた計測（項目 2）は、3 つのエンジンすべてで済んだ。
+Phase 2 はもうブラウザを待っていない。着手するか、Firefox 159 より前のブラウザで何をするかは決めていない。広く使えるように
+なる時期は [web-features のエントリ](https://web-platform-dx.github.io/web-features-explorer/features/scoped-custom-element-registries/)
+で分かる。

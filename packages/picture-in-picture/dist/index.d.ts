@@ -140,6 +140,7 @@ declare class PipCore extends EventTarget {
     private _errorInfo;
     private _video;
     private _gen;
+    private _leaveGen;
     private _supportedPublished;
     private _ready;
     constructor(target?: EventTarget);
@@ -186,8 +187,13 @@ declare class PipCore extends EventTarget {
      * Exit Picture-in-Picture. Mirrors FullscreenCore.exitFullscreen(): a
      * silent no-op (resolve, no error) when nothing is currently in
      * Picture-in-Picture — see fullscreen-tag-design.md §7.
+     *
+     * While the browser has not answered a request yet, there is nothing to leave
+     * either: the request goes on (a refusal still reaches `error`), and
+     * Picture-in-Picture is left as soon as it is granted.
      */
     exitPictureInPicture(): Promise<void>;
+    private _leaveIfAsked;
     private _requestPictureInPictureFn;
     private _exitPictureInPictureFn;
     private _pictureInPictureElement;

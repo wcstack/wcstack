@@ -131,6 +131,7 @@ declare class FullscreenCore extends EventTarget {
     private _resolvedTarget;
     private _gen;
     private _request;
+    private _leaveGen;
     private _supportedPublished;
     private _subscribed;
     private _ready;
@@ -179,8 +180,13 @@ declare class FullscreenCore extends EventTarget {
      * Exit fullscreen. Silent no-op (§7) when nothing is currently fullscreen or
      * the API is unsupported — both are treated as "already achieved the exit
      * intent", not as errors, keeping repeated calls safe and never-throw.
+     *
+     * While the browser has not answered a request yet, there is nothing to leave
+     * either: the request goes on (a refusal still reaches `error`), and fullscreen
+     * is left as soon as it is granted.
      */
     exitFullscreen(): Promise<void>;
+    private _leaveIfAsked;
     private _requestFullscreenFn;
     private _elementFullscreenFn;
     private _exitFullscreenFn;
@@ -191,6 +197,7 @@ declare class FullscreenCore extends EventTarget {
     private _onFullscreenError;
     private _publishSupported;
     private _applyActive;
+    private _isActive;
     private _setActive;
     private _setError;
     private _commitErrorInfo;

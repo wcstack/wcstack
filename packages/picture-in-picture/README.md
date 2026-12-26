@@ -189,7 +189,7 @@ The value is read from the browser each time it is asked for (never cached), so 
 | Command                      | Description |
 |-------------------------------|--------------|
 | `requestPictureInPicture()`   | Resolve the `target` `<video>` and request Picture-in-Picture for it. Never throws: a non-`<video>` target, an unsupported API, or a gesture-context rejection (`NotAllowedError`) all funnel into `error`. |
-| `exitPictureInPicture()`      | Exit Picture-in-Picture. **Silent no-op** if nothing is currently in Picture-in-Picture (mirrors `@wcstack/fullscreen`'s `exitFullscreen()` — see `docs/fullscreen-tag-design.md` §7). |
+| `exitPictureInPicture()`      | Exit Picture-in-Picture. **Silent no-op** if nothing is currently in Picture-in-Picture (mirrors `@wcstack/fullscreen`'s `exitFullscreen()` — see `docs/fullscreen-tag-design.md` §7). Called while the browser has not answered a request yet, it leaves Picture-in-Picture as soon as the request is granted. Since 4.37; before, such a call was forgotten. |
 
 ### User gesture requirement
 

@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/community-hall — みどり市民会館のサイト（継ぎ目アプリ、docs/seam-apps.md の community-hall）。wcstack がページを
 // 持たない: 自前の CMS（{{ }} のテンプレート）が描き htmx 2 が入れ替えるサイトに、wcstack のアイランド（マイリスト・SSE の
@@ -77,6 +78,7 @@ const test = base.extend<{ guard: Guard }>({
     const pageErrors: string[] = [];
     const watch = (page: Page) => {
       page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") messages.push({ type: m.type(), text: m.text() }); });
+      attachFailedRequests(page);
       page.on("pageerror", (e) => pageErrors.push(`${page.url()}: ${e.message}`));
     };
     context.pages().forEach(watch);

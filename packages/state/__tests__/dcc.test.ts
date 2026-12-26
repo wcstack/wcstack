@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
-import { bootstrapState, getBindingsReady, installFeatures, scopes } from "../src/index";
+import { bootstrapState, getBindingsReady, installFeatures, scopes, temporal } from "../src/index";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
 
 beforeAll(() => {
-  installFeatures([scopes]);
+  installFeatures([scopes, temporal]);
   bootstrapState();
 });
 
@@ -122,6 +122,75 @@ describe("DCC", () => {
     await flush();
     expect(el.count).toBe(9);
     expect(root.querySelector("div")!.textContent).toBe("9");
+  });
+
+  describe("$connectedCallback の後、$watch が始まる前にページが渡した値", () => {
+    // garden-plots の midori-pager: 自分の状態が先に読めた部品に、ページの total が、$connectedCallback の終わりと
+    // $watch の開始の間に届くことがあり（Firefox の e2e で 200 回に 2 回）、watch が呼ばれず 1 ページのままだった
+    const setup = async (extra: Record<string, any> = {}) => {
+      let go!: () => void;
+      const gate = new Promise<void>((r) => (go = r));
+      const log: unknown[] = [];
+      // (accessors of `extra` are kept as accessors)
+      const state = () => Object.defineProperties({
+        total: 0,
+        other: 0,
+        get pair() { return (this as any).other; },
+        set pair(v: number) { (this as any).other = v; },
+        $connectedCallback(this: any) { log.push(["connected", this.total]); return gate; },
+        $watch: {
+          total(this: any, value: unknown, prev: unknown) { log.push(["total", value, prev]); },
+          other(this: any, value: unknown) { log.push(["other", value]); },
+        },
+        $bindables: ["total", "pair"],
+      } as Record<string, any>, Object.getOwnPropertyDescriptors(extra));
+      const { tag } = await defineComponent(`<p>{{ total }}</p>`, state);
+      const el = document.createElement(tag) as any;
+      document.body.appendChild(el);
+      el.stateElement.setInitialState(state());
+      await el.stateElement.initializePromise;
+      await flush();
+      const open = async () => {
+        go();
+        await el.stateElement.connectedCallbackPromise;
+        await flush();
+      };
+      return { el, log, open };
+    };
+
+    it("watch が始まったときに 1 度だけ呼ばれる", async () => {
+      const { el, log, open } = await setup();
+      el.total = 120;
+      await flush();
+      expect(log).toEqual([["connected", 0]]);
+      await open();
+      expect(log).toEqual([["connected", 0], ["total", 120, 0]]);
+      el.total = 40;
+      await flush();
+      expect(log.slice(2)).toEqual([["total", 40, 120]]);
+    });
+
+    it("アクセサのペアに渡した値は、setter が書いた先の watch に届く", async () => {
+      const { el, log, open } = await setup();
+      el.pair = 7;
+      await open();
+      expect(log).toEqual([["connected", 0], ["other", 7]]);
+    });
+
+    it("部品のコードが $connectedCallback で書いた値では、これまでどおり呼ばれない", async () => {
+      const { el, log, open } = await setup({ $connectedCallback(this: any) { this.total = 5; return Promise.resolve().then(() => { this.other = 6; }); } });
+      await open();
+      expect(el.total).toBe(5);
+      expect(log).toEqual([]);
+    });
+
+    it("渡した値を断った setter の後も、コードの書き込みはページの値として扱わない", async () => {
+      const { el, log, open } = await setup({ get pair() { return 0; }, set pair(_v: number) { throw new Error("refused"); } });
+      expect(() => { el.pair = 1; }).toThrow("refused");
+      el.stateElement.createState("writable", (s: any) => { s.other = 9; });
+      await open();
+      expect(log).toEqual([["connected", 0]]);
+    });
   });
 
   it.each([

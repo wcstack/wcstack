@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Run what CI would check for the change in this wcstack checkout — the affected packages' lint and tests (quick), or build, the state gates, typecheck and coverage too (heavy) — and say what was run in the commit. Use before committing, before opening a pull request, and on a branch with no pull request to main (research/*, release/*), where ci.yml does not run.
+description: Run what CI would check for the change in this wcstack checkout — the affected packages' lint and tests (quick), or build, the state gates, typecheck and coverage too (heavy) — and say what was run in the commit. Use before committing, before opening a pull request, and on a branch with no pull request to main or release/* (research/*), where ci.yml does not run.
 ---
 
 # verify

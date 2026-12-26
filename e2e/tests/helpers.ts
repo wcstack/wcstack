@@ -24,7 +24,8 @@ export function collectErrors(page: Page): string[] {
 
 // Only `requestfailed` (no answer at all: refused, reset, aborted, a socket the machine would not give). An answer
 // of 400 or more would take a listener for every response of every page.
-function attachFailedRequests(page: Page): void {
+// Exported for the specs that watch the console their own way (the seam apps' keep their author's watcher).
+export function attachFailedRequests(page: Page): void {
   let info: ReturnType<typeof test.info>;
   try {
     info = test.info();

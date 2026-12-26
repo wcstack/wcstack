@@ -32,5 +32,7 @@
   <button id="lostGo" data-wcs="onclick: $command.lostGo">fullscreen (nothing reads the failure)</button>
   <button id="readGo" data-wcs="onclick: $command.readGo">fullscreen (errorInfo is bound)</button>
   <output id="readCode" data-wcs="textContent: readCode"></output>
+  <!-- shows "false" once the page is bound: the test waits for it before it clicks -->
+  <output id="readActive" data-wcs="textContent: read"></output>
 </body>
 </html>

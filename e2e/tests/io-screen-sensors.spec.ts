@@ -51,6 +51,7 @@ test.describe("e2e/fixtures/io-screen — 全画面とカーソルの捕捉", ()
 
   test("カーソルの捕捉の最中に要素が外れると active は false になる @browsers", async ({ page }) => {
     await page.goto("/e2e/fixtures/io-screen.html");
+    await expect(page.locator("#pl")).toHaveText("false");
     await page.click("#plGo");
     await expect(page.locator("#pl")).toHaveText("true");
     await page.evaluate(() => (document.querySelector("#hide") as HTMLElement).click());
@@ -112,6 +113,7 @@ test.describe("e2e/fixtures/io-sensors — iPhone の問い、北、devicemotion
   test("利用者が断れば denied になる @browsers", async ({ page }) => {
     await page.addInitScript(iphoneSensors);
     await page.goto("/e2e/fixtures/io-sensors.html");
+    await expect(page.locator("#tiltPerm")).toHaveText("unknown");
     await page.evaluate(() => { (window as any).__ios.answer = "denied"; });
     await page.click("#allow");
     await expect(page.locator("#tiltPerm")).toHaveText("denied");

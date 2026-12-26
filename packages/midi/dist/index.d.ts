@@ -305,7 +305,6 @@ declare class MidiCore extends EventTarget {
     private _setConnected;
     private _setPermission;
     private _setError;
-    private _commitErrorInfo;
 }
 
 /**

@@ -8,7 +8,7 @@
     "serve": "node serve.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "^1.66.1",
     "@wc-bindable/core": "0.14.0"
   }
 }

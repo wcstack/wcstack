@@ -413,7 +413,11 @@ export const templateContent = (t: HTMLTemplateElement): DocumentFragment => {
  * blocks never parse or resolve anything. `list` is the enclosing `for` (for `.` paths).
  */
 export function compilePlan(engine: Engine, template: HTMLTemplateElement, list: Pattern | null, asRow: boolean): RowPlan {
-  const frag = document.importNode(templateContent(template), true);
+  // the clones belong to the registry of the shadow root the template is in (a scoped one, #956): nothing puts an
+  // element made for the document's registry into a scoped one later. A browser without the option reads the object as true (deep)
+  const frag = (document as any).importNode(templateContent(template), {
+    customElementRegistry: (template as any).customElementRegistry ?? customElements,
+  }) as DocumentFragment;
   const targets: Node[] = [];
   const specs: Spec[] = [];
   const target = (node: Node): number => targets.push(node) - 1;

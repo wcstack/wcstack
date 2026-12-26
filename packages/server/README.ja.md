@@ -15,7 +15,7 @@
 - **ハイドレーションデータの自動生成**: 状態のデータとページ直下のテンプレートを含む `<wcs-ssr>` 要素を生成し、行・枝・テキストバインディングをコメントで印付けして、クライアント側でシームレスにハイドレーション
 - **非同期データ取得**: `$connectedCallback` 内の `fetch()` に対応 — サーバーは `$connectedCallback` と準備完了を知らせる要素、そして — 4.3 から — 束縛が始めた要求を待ってから直列化する（[wcs-fetch を使ったサーバー通信](#wcs-fetch-を使ったサーバー通信) を参照）
 - **RenderCore**: `wc-bindable` プロトコルに準拠したヘッドレスのイベント駆動レンダリングクラス。`html` / `loading` / `error` の状態を監視可能
-- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は DOM — happy-dom、4.37（未リリース）からはそれを速くした fork（[DOM のライブラリ](#dom-のライブラリ)）— と、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
+- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は DOM — happy-dom、4.38（未リリース）からはそれを速くした fork（[DOM のライブラリ](#dom-のライブラリ)）— と、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
 
 ### ユニークな機能
 - **ドロップイン SSR**: クライアント側テンプレートの変更不要。`<wcs-state>` に `enable-ssr` を追加して `renderToString()` で呼び出すだけ
@@ -429,7 +429,7 @@ const ssrBody = await renderToString(template, {
 
 ## DOM のライブラリ
 
-4.37（未リリース）から、サーバーは [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) の上で描く。happy-dom 21.0.4 に描画のための修正を足した fork で、4.36 までは `happy-dom` そのものだった。ページの HTML は、happy-dom がブラウザと違う読み方をする `<template>` を除いて同じ: 終了タグの無い表の中の `<template>` と、`innerHTML:` の束縛が入れる HTML の中のそれを、ブラウザと同じく読むようになる。1,000 行の一覧は約 1.8 倍、10,000 行の一覧は約 9 倍、最小のページは 1.3 倍の速さで描く。ほかの違いは[その README](https://github.com/wcstack/happy-dom/blob/wcs/v21.0.4/wcstack/README.md) にある。
+4.38（未リリース）から、サーバーは [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) の上で描く。happy-dom 21.0.4 に描画のための修正を足した fork で、4.37 までは `happy-dom` そのものだった。ページの HTML は、happy-dom がブラウザと違う読み方をする `<template>` を除いて同じ: 終了タグの無い表の中の `<template>` と、`innerHTML:` の束縛が入れる HTML の中のそれを、ブラウザと同じく読むようになる。1,000 行の一覧は約 1.8 倍、10,000 行の一覧は約 9 倍、最小のページは 1.3 倍の速さで描く。ほかの違いは[その README](https://github.com/wcstack/happy-dom/blob/wcs/v21.0.4/wcstack/README.md) にある。
 
 - **`happy-dom` は、もうサーバーと一緒には入らない。** `happy-dom` を自分で import するプロジェクト（`installGlobals()` に渡す `new Window()`、vitest の `environment: "happy-dom"`）は、自分の依存に書く: `npm install -D happy-dom`。`installGlobals()`・`waitForReady()`・`setInnerHTML()` は、これまでどおりその window の上で動く。
 - **happy-dom の window がすでにあるプロセスでは、その window のライブラリで描く。** vitest の `environment: "happy-dom"` の下と、`installGlobals()` の後がそう。要素のクラスは、パッケージが評価されたときの `HTMLElement` を継ぎ、別のライブラリの文書はそれを作れない（`TypeError: Illegal constructor`）。どちらで描くかは、プロセスの最初の描画が決める: 描画してから自分の window でハイドレーションするテストは、先に window を用意する。

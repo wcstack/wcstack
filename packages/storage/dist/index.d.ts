@@ -130,6 +130,7 @@ declare class StorageCore extends EventTarget {
     private _endless;
     private _storageListener;
     private _gen;
+    private _op;
     private _ready;
     constructor(target?: EventTarget);
     get ready(): Promise<void>;
@@ -157,10 +158,12 @@ declare class StorageCore extends EventTarget {
     private _toStorageError;
     private _errName;
     private _setValue;
+    private _tellValue;
+    private _tell;
     load(): any;
+    private _parse;
     save(value: any): void;
     private _isEndless;
-    private _refuseAnswer;
     private _warnEndless;
     private _warnNoKey;
     private _warnUnkept;

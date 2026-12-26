@@ -478,4 +478,59 @@ describe("TimerCore", () => {
     expect(tickProp.getter!(ev)).toBe(7);
     expect(elapsedProp.getter!(ev)).toBe(700);
   });
+
+  describe("周期の残りと、イベントの中のコマンド（issue #953）", () => {
+    it("resume は、前の run で動いた時間を混ぜずに、この周期の残りを待つ", () => {
+      const core = new TimerCore();
+      core.start({ interval: 1000 });
+      vi.advanceTimersByTime(700);
+      core.stop();
+      core.start({ interval: 1000 });
+      vi.advanceTimersByTime(300);
+      core.pause();
+      core.resume();
+      vi.advanceTimersByTime(699);
+      expect(core.tick).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(core.tick).toBe(1);
+    });
+
+    it("resume は、changeInterval の後の周期の残りを待つ", () => {
+      const core = new TimerCore();
+      core.start({ interval: 1000 });
+      vi.advanceTimersByTime(500);
+      core.changeInterval(300);
+      vi.advanceTimersByTime(100);
+      core.pause();
+      core.resume();
+      vi.advanceTimersByTime(199);
+      expect(core.tick).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(core.tick).toBe(1);
+    });
+
+    it("最後の tick の中の start は、次の run を始める", () => {
+      const core = new TimerCore();
+      const states: boolean[] = [];
+      core.addEventListener("wcs-timer:running-changed", (e) => states.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-timer:tick", () => core.start({ interval: 1000, repeat: 1 }), { once: true });
+      core.start({ interval: 1000, repeat: 1 });
+      vi.advanceTimersByTime(1000);
+      expect(core.running).toBe(true);
+      vi.advanceTimersByTime(1000);
+      expect(core.tick).toBe(2);
+      expect(core.running).toBe(false);
+      expect(states.at(-1)).toBe(false);
+    });
+
+    it("running-changed の中の stop は、刻みも経過時間も残さない", () => {
+      const core = new TimerCore();
+      core.addEventListener("wcs-timer:running-changed", () => core.stop(), { once: true });
+      core.start({ interval: 1000, immediate: true });
+      vi.advanceTimersByTime(5000);
+      expect(core.tick).toBe(0);
+      expect(core.elapsed).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
 });

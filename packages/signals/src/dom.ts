@@ -1041,7 +1041,7 @@ export function Index<T>(list: ListAccessor<T>, each: IndexEach<T>): ListView {
 // only reach it from within), and `getMountPoint` is `protected` (overridable). This
 // is the same surface the previous concrete `abstract class SignalsElement` exposed.
 // (Used only via `typeof` below; the lint rule does not see that as a value use.)
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 declare abstract class SignalsElementType extends HTMLElement {
   /** Build the view with `h` + signals. Runs inside an ownership root. */
   protected abstract render(): Node;

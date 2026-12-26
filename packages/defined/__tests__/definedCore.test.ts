@@ -533,4 +533,19 @@ describe("DefinedCore", () => {
       expect(events).toHaveLength(0);
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("最初の change の中の dispose は、timeout を残さない", () => {
+      vi.useFakeTimers();
+      try {
+        const { core, events } = watch();
+        core.addEventListener("wcs-defined:change", () => core.dispose(), { once: true });
+        core.observe([uniqueTag()], "all", 1000);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(events).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

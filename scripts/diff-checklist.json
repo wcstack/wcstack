@@ -28,7 +28,7 @@
     },
     {
       "id": "generated-files",
-      "paths": ["^packages/vscode-wcs/src/service/generated/builtinTags\\.generated\\.ts$", "^packages/vscode-wcs/wcs\\.html-data\\.json$", "^packages/[^/]+/src/protocol/", "^packages/[^/]+/src/core/(operation-lane|platform-capability)\\.ts$", "^packages/[^/]+/(rollup|eslint)\\.config\\.js$"],
+      "paths": ["^packages/vscode-wcs/src/service/generated/builtinTags\\.generated\\.ts$", "^packages/vscode-wcs/wcs\\.html-data\\.json$", "^packages/[^/]+/src/protocol/", "^packages/[^/]+/src/core/(operation-lane|platform-capability)\\.ts$", "^packages/[^/]+/rollup\\.config\\.js$"],
       "check": "A generated copy changed: edit the canonical source (protocol/, io-core/, config-templates/, emit-builtin-tags.mjs) and re-run its sync script; CI's --check fails on drift.",
       "source": "CLAUDE.md, Repository Layout (generated copies carry a do-not-edit banner)"
     },

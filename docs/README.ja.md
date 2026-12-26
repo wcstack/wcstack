@@ -28,6 +28,7 @@
 |---|---|
 | [csp.md](./csp.md) | [csp.ja.md](./csp.ja.md) |
 | [sri.md](./sri.md) | [sri.ja.md](./sri.ja.md) |
+| [SECURITY.md](./SECURITY.md) | [SECURITY.ja.md](./SECURITY.ja.md) |
 | [framework-adapter-integration.md](./framework-adapter-integration.md) | [framework-adapter-integration.ja.md](./framework-adapter-integration.ja.md) |
 | [async-execution-model.md](./async-execution-model.md) | [async-execution-model.ja.md](./async-execution-model.ja.md) |
 | [async-io-node-guidelines.md](./async-io-node-guidelines.md) | [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) |

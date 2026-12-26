@@ -963,10 +963,10 @@ describe("D5・D6: 定義が遅れて来るカスタム要素", () => {
   });
 });
 
-describe("D6: 置かれる前に消えた行（登録簿を待つ経路）", () => {
-  it("行が置かれた後の登録簿を待つ間に行が消えたら、定義されても束縛を付けない", async () => {
+describe("D6: 置かれてすぐ消えた行（登録簿のあるブラウザ）", () => {
+  it("行の要素の定義を待つ間に行が消えたら、定義されても束縛を付けない", async () => {
     const tag = `quality-scoped-gone-${seq++}`;
-    // the row elements' registry (a stand-in for a scoped one): the wait for it goes through a microtask
+    // the row elements' registry (a stand-in for a scoped one)
     Object.defineProperty(HTMLElement.prototype, "customElementRegistry", {
       configurable: true,
       get(this: Element) { return customElements; },
@@ -974,7 +974,7 @@ describe("D6: 置かれる前に消えた行（登録簿を待つ経路）", () 
     try {
       const { engine, proxy } = setup(`<ul><template data-wcs="for: items"><li><${tag} data-wcs="foo: .v"></${tag}></li></template></ul>`, { items: [] });
       await flush();
-      // built and removed within the same task, before the row's wait starts
+      // built and removed within the same task
       proxy.items = [{ v: 1 }];
       engine.drain();
       proxy.items = [];
