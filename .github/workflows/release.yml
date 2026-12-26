@@ -78,12 +78,11 @@ jobs:
       # The unscoped `wcstack` entry bundle is appended LAST, never sorted in:
       # its build inlines the member packages' dist/auto.min.js files
       # (state / router / fetch / storage / autoloader), so it must build after
-      # every member has been (re)built — in BOTH passes, so "Test all
-      # packages" tests a coherent bundle and the rebuild embeds the bumped
-      # VERSION constants. Plain sorted order happens to satisfy that today,
-      # but would break silently the moment a member sorting after "wcstack"
-      # (websocket, worker, ...) joins the bundle profile, so the ordering is
-      # explicit (docs/distribution-robustness-impl-plan.md D7). The entry
+      # every member has been built, so "Test all packages" tests a coherent
+      # bundle that embeds the bumped VERSION constants. Plain sorted order
+      # happens to satisfy that today, but would break silently the moment a
+      # member sorting after "wcstack" (websocket, worker, ...) joins the bundle
+      # profile, so the ordering is explicit (docs/distribution-robustness-impl-plan.md D7). The entry
       # package builds and tests like any other package since plan Phase 4;
       # `list` and `publish_list` are now the same set, kept as two outputs so
       # the consuming steps stay unchanged.
@@ -199,33 +198,10 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Build all packages
-        run: |
-          for pkg in ${{ steps.discover.outputs.list }}; do
-            echo "::group::build — $pkg"
-            (cd "packages/$pkg" && npm run build)
-            echo "::endgroup::"
-          done
-
-      # "Plan the release" read the committed state dist, which lags src between
-      # releases; the build above just replaced it. Plan again from the fresh
-      # wcs-manifest.json so a stale committed dist cannot carry a run past the
-      # engine guard. Only the engine guard can change its answer here: the
-      # versions, the bump, the branch and the tags are the ones planned with,
-      # so the target is the same whenever the script passes.
-      - name: Re-check the plan against the fresh state build
-        run: |
-          set -euo pipefail
-          node scripts/compute-next-version.mjs \
-            --bump "${{ inputs.version_type }}" \
-            --branch "$GITHUB_REF_NAME" --ref-type "$GITHUB_REF_TYPE" \
-            --state-manifest packages/state/dist/wcs-manifest.json \
-            ${{ steps.plan.outputs.current_versions }} > /dev/null
-
       # @wcstack/server's npm ci installs @wcstack/state from the registry, which
       # lags src until this very release is published — its tests would gate the
       # release against the previous release's state behavior. Link the sibling
-      # build (fresh from "Build all packages" above) so the test loop sees
+      # (built fresh by "Build all packages" below) so the build and the tests see
       # "fresh state × server", same as ci.yml's server matrix job.
       - name: Link sibling @wcstack/state into server (registry lags until publish)
         run: |
@@ -267,7 +243,7 @@ jobs:
 
       # The READMEs on the branch mark what is not released yet ("Since 4.3 (not
       # released yet)"). A stable release removes the marks of its own major.minor
-      # before the rebuild and the publish, and refuses one of another version —
+      # before the build and the publish, and refuses one of another version —
       # a patch cut while the branch holds the next minor's behavior, which would
       # ship it as "not released" (scripts/unreleased-marks.mjs,
       # docs/v4-direction-2026-10.md §5.1). An rc keeps them: it is not on latest.
@@ -289,23 +265,40 @@ jobs:
           done
           echo "All packages are at v$expected"
 
-      # Rebuild after version bump so dist files embed the new VERSION constant
-      # (`export const VERSION = pkg.version` is bundled at build time).
-      - name: Rebuild after version bump
+      # The one build of the release, after the bump: dist files embed the new
+      # VERSION constant (`export const VERSION = pkg.version` is bundled at build
+      # time). It used to run before the bump too; for 5.0.0-rc.5 one pass and two
+      # gave the same dist, byte for byte, because the order above builds every
+      # package after the ones it bundles.
+      - name: Build all packages (at the target version)
         run: |
           for pkg in ${{ steps.discover.outputs.list }}; do
-            echo "::group::rebuild — $pkg"
+            echo "::group::build — $pkg"
             (cd "packages/$pkg" && npm run build)
             echo "::endgroup::"
           done
 
-      # The tests run here, at the target version, and not before the bump: each
-      # package's prepublishOnly runs them again inside "Publish to npm", one
-      # package at a time, so a test that only fails at the new version (router's
-      # VERSION check could not read "4.0.0-rc.1") used to stop the publish loop
-      # midway, after the earlier packages were on npm (4.0.0-rc.1 went out
-      # partial). Every test passing at the target version before the first
-      # publish keeps prepublishOnly from failing on that account.
+      # "Plan the release" read the committed state dist, which lags src between
+      # releases; the build above just replaced it. Plan again from the fresh
+      # wcs-manifest.json so a stale committed dist cannot carry a run past the
+      # engine guard. Only the engine guard can change its answer here: the
+      # versions, the bump, the branch and the tags are the ones planned with,
+      # so the target is the same whenever the script passes.
+      - name: Re-check the plan against the fresh state build
+        run: |
+          set -euo pipefail
+          node scripts/compute-next-version.mjs \
+            --bump "${{ inputs.version_type }}" \
+            --branch "$GITHUB_REF_NAME" --ref-type "$GITHUB_REF_TYPE" \
+            --state-manifest packages/state/dist/wcs-manifest.json \
+            ${{ steps.plan.outputs.current_versions }} > /dev/null
+
+      # The tests run here, at the target version, and not before the bump: a test
+      # that only fails at the new version (router's VERSION check could not read
+      # "4.0.0-rc.1") must stop the run before the first package is on npm. It once
+      # failed in router's prepublishOnly, midway through the publish loop, and
+      # 4.0.0-rc.1 went out partial. This is the only run of the tests: "Publish to
+      # npm" skips prepublishOnly, which would repeat this build and these tests.
       - name: Test all packages (at the target version)
         run: |
           for pkg in ${{ steps.discover.outputs.list }}; do
@@ -426,6 +419,13 @@ jobs:
       # ("You must specify a tag using --tag when publishing a prerelease
       # version"); older npm would have moved `latest` onto the rc.
       #
+      # `--ignore-scripts` skips each package's prepublishOnly (build +
+      # test:coverage), which stays for a publish by hand. Both ran above, on this
+      # tree and at this version; repeating them took 11 of the 16 minutes of this
+      # step, and a test that failed there left the release partial. It also means
+      # that what is published is the tree that was committed and that the SRI
+      # digests were computed from, not another build of it.
+      #
       # A package npm has never seen cannot have a trusted publisher — npm only
       # accepts the configuration for one that already exists — so a newly added
       # package needs a manual first publish before it can ride this workflow.
@@ -446,7 +446,7 @@ jobs:
                 exit 1
               fi
               echo "::group::publish — $name (dist-tag ${{ steps.plan.outputs.dist_tag }})"
-              (cd "packages/$pkg" && npm publish --access public --tag "${{ steps.plan.outputs.dist_tag }}")
+              (cd "packages/$pkg" && npm publish --ignore-scripts --access public --tag "${{ steps.plan.outputs.dist_tag }}")
             fi
             echo "::endgroup::"
           done
