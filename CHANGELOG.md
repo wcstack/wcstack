@@ -2,13 +2,15 @@
 
 All notable changes to the wcstack packages are documented here. All published `@wcstack/*` packages and the `wcstack` entry package share one version and are released in lockstep; a release bumps every package whether or not it changed. The VS Code extension (`packages/vscode-wcs`) is versioned separately and keeps [its own changelog](./packages/vscode-wcs/CHANGELOG.md).
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). What counts as a breaking change is defined in the root README under [Versioning and breaking changes](./README.md#versioning-and-breaking-changes). Upgrading from an earlier 4.x release: the [4.x upgrade guide](./docs/upgrading-4x.md) gathers, release by release, what a working page sees change and the workarounds each release made unnecessary. Upgrading from 3.x: read the [3.x → 4.0 migration guide](./docs/migration-v4.md) first; from 2.x, the [v2 → v3 migration guide](./docs/migration-v3.md); from 1.x, the [v1 → v2 migration guide](./docs/migration-v2.md).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). What counts as a breaking change is defined in the root README under [Versioning and breaking changes](./README.md#versioning-and-breaking-changes). Upgrading from an earlier 4.x release: the [4.x upgrade guide](./docs/upgrading-4x.md) gathers, release by release, what a working page sees change and the workarounds each release made unnecessary. Upgrading from 4.x: read [Migrating to 5.0](./docs/migration-v5.md). From 3.x: read the [3.x → 4.0 migration guide](./docs/migration-v4.md) first; from 2.x, the [v2 → v3 migration guide](./docs/migration-v3.md); from 1.x, the [v1 → v2 migration guide](./docs/migration-v2.md).
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
 ## [Unreleased]
 
-**5.0.0-rc.5** is on npm `next` (2026-12-27; rc.4 on 2026-12-25, rc.3 on 2026-12-23, rc.2 on 2026-12-20, rc.1 on 2026-12-06; `latest` is 4.37.1). The draft of 5.0, kept here for the whole rc series ([docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) — Japanese; what a 4.x page writes to do the same on 5.0 is in [docs/migration-v5.md](./docs/migration-v5.md)). 5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.
+## [5.0.0] — 2026-12-27
+
+**5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.** What a 4.x page writes to do the same on 5.0 is in the [migration guide](./docs/migration-v5.md); run the page on 4.37 first, whose console names what 5.0 changes. The decisions and what each measured are in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). Release candidates: rc.1 (2026-12-06) to rc.5 (2026-12-27).
 
 ### Added
 
@@ -2348,7 +2350,8 @@ Repairs from the pre-release quality loop, all with tests: `setInitialState` on 
 
 1.29.0 and earlier predate this file. Their contents are in the merged pull requests (`gh pr list --state merged`) and the git history; each GitHub Release page carries the SRI digests for that version.
 
-[Unreleased]: https://github.com/wcstack/wcstack/compare/v4.0.3...HEAD
+[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/wcstack/wcstack/compare/v4.37.1...v5.0.0
 [4.0.3]: https://github.com/wcstack/wcstack/compare/v4.0.2...v4.0.3
 [4.0.2]: https://github.com/wcstack/wcstack/compare/v4.0.1...v4.0.2
 [4.0.1]: https://github.com/wcstack/wcstack/compare/v4.0.0...v4.0.1

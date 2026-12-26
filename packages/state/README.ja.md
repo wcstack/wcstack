@@ -2,7 +2,7 @@
 
 > 🤖 **AI coding agents**: This README is a package-level reference, not the primary entry point for building a wcstack application. If you have not already done so, first read the repository [README](https://github.com/wcstack/wcstack#readme) and [AGENTS.md](https://github.com/wcstack/wcstack/blob/main/AGENTS.md), then use the [wcstack-app skill](https://github.com/wcstack/wcstack-skill).
 
-> **この README は 4.0 を説明しています。** 3.x から移行する場合は、[3.x からのアップグレード](#3x-からのアップグレード) と [3.x → 4.0 移行ガイド](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.ja.md) を読んでください。
+> **この README は 5.0 を説明しています。** 4.x から移行する場合は、[5.0 への移行](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md) を読んでください。3.x から移行する場合は、[3.x からのアップグレード](#3x-からのアップグレード) と [3.x → 4.0 移行ガイド](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.ja.md) を読んでください。
 
 > **どこまで読めば足りるか。** 入力と、そこから計算した値でできたアプリ —— たいていのアプリ —— に要るのは 5 つの節です: [基本的な使い方](#基本的な使い方)、[状態の更新](#状態の更新)（パスへ代入する。配列はその場で変えず、新しい配列を代入する）、[バインディング構文](#バインディング構文)、[構造ディレクティブ](#構造ディレクティブ)、[パス getter](#パス-getter算出プロパティ)（ワイルドカード getter と `$getAll`）。カスタム要素や I/O ノード（`<wcs-fetch>`・`<wcs-storage>`）を配線するページでは [Web Component バインディング](#web-component-バインディング) と [バインディング authority](#バインディング-authority-init) を、行が新しいオブジェクトとして戻ってくるとき（取り直し、ストレージからの復元）は [`$listKeys`](#listkeys--再取得された行の同一性) を足してください。テキストの `{{ }}` と `<!--@@: path -->` は同じバインドです: `<template>` の外ではコメントの形（state が読み込まれる前に何も見せない）、中ではどちらでもかまいません。残りはリファレンスです: [機能の表](#この原理から導かれる機能)が問いごとに節を示し、各節が注意する誤りのほとんどは `npx @wcstack/lint` が報告します。
 
@@ -193,9 +193,9 @@
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.5/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.5/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.5/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -273,7 +273,7 @@ already defined by another copy of @wcstack/state that does not name its version
 ページが名指したアドオンを、同じビルドから読み込みます。
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0-rc.5/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -302,7 +302,7 @@ already defined by another copy of @wcstack/state that does not name its version
 `$features` は `#46` を throw し、ボリュームは `$features` を宣言できません。4.34 が 5.0 の変更をページに
 知らせた後付け `v5-migration` は、5.0（未リリース）で無くなりました: 名前はほかの名前と同じに失敗し、
 `@wcstack/state/features/v5-migration` や `v5Migration` を import するページは読み込めません
-（[5.0 への準備](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md#v5-migration-removed)）。
+（[5.0 への移行](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.ja.md#v5-migration-removed)）。
 
 `dist/split/auto.js` も、上と同じ理由で、版を固定した素の `/npm/` パスから読み、`esm.run` は通さない
 でください。`exports` には入っていません: 実行時に組み立てる URL をバンドラは追えないので、バンドルする

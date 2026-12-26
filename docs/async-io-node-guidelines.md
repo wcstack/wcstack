@@ -179,7 +179,7 @@ A `handle` is a live resource with external state and a lifecycle of its own, su
 - The declaration MUST carry `semantics: "handle"`. Stating it only in a source comment or the README leaves a general adapter unable to tell it from ordinary state.
 - Which side is the owner — producer or consumer — and who releases it on swap, stop, or dispose MUST be recorded in the design document and the README.
 - It MUST NOT be made to look like ordinary state through cloning, freezing, or a serializable projection.
-- It SHOULD be passed over a ref / callback / direct-channel surface separate from the state snapshot. Where the current protocol forces it into `wcBindable.properties`, the README MUST also state that it is a live resource and describe its lifecycle, in addition to `semantics: "handle"`. (`@wcstack/state` binds no path to such an output since 5.0 (not released yet): `eventToken.<output>:` receives it.)
+- It SHOULD be passed over a ref / callback / direct-channel surface separate from the state snapshot. Where the current protocol forces it into `wcBindable.properties`, the README MUST also state that it is a live resource and describe its lifecycle, in addition to `semantics: "handle"`. (`@wcstack/state` binds no path to such an output since 5.0: `eventToken.<output>:` receives it.)
 
 #### Managed resource values
 
@@ -326,7 +326,7 @@ A composite state (permission's four values, say) fires a single event and expos
 ### 4.3 Kinds of input
 
 - **Attribute-linked inputs** (declarative config, e.g. `mode` / `body`): `get` reads via `getAttribute`, `set` reflects the attribute in the element's own encoding (no binder writes it: wc-bindable applier profile A1, producer guidance P3). Idempotent. `undefined` means "no value supplied" and restores the attribute the element started with (the authored markup, or no attribute → the documented default); `null` clears it (no attribute → the documented default). Neither reaches the attribute as the string `"undefined"` / `"null"` (P1 / P2; `src/protocol/inputAttribute.ts`)
-- **Reactive command-properties** (a dynamic value causing a side effect, e.g. `notice` / `say`): no attribute; the setter same-value guards and then calls a Core method. `undefined` / `null` are normalized to a no-op: `@wcstack/state` writes `undefined` after a value since 5.0 (not released yet), as React 19 (a prop removed after it had a value), `@wcstack/signals`' `bindInput` and a direct assignment do. Make it suppressible with the `manual` attribute
+- **Reactive command-properties** (a dynamic value causing a side effect, e.g. `notice` / `say`): no attribute; the setter same-value guards and then calls a Core method. `undefined` / `null` are normalized to a no-op: `@wcstack/state` writes `undefined` after a value since 5.0, as React 19 (a prop removed after it had a value), `@wcstack/signals`' `bindInput` and a direct assignment do. Make it suppressible with the `manual` attribute
 
 ### 4.4 SSR
 

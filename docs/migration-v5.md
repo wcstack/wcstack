@@ -1,9 +1,9 @@
-# Preparing for 5.0 (from 4.x)
+# Migrating to 5.0 (from 4.x)
 
-- **Status**: a draft. 5.0 is not released; **5.0.0-rc.5 is on npm `next`** since 2026-12-27 (rc.1 since 2026-12-06) (`npm install @wcstack/state@next`, or `https://esm.run/@wcstack/state@next/auto`), and a page can be tried on it. This is what 4.34 announces: the defaults 5.0 changes, how a page learns that it is affected, and what to write so that the page does the same before and after. The decisions are in [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §8; a section marked *not final* may still move.
+- **Status**: for 5.0.0, on npm `latest` since 2026-12-27. The defaults 5.0 changes, how a page learns that it is affected — 4.34 – 4.37 announce them — and what to write so that the page does the same before and after. The decisions are in [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §8.
 - **日本語**: [migration-v5.ja.md](./migration-v5.ja.md)
 
-5.0 adds no feature and does not rewrite the engine. It changes the defaults that the [mistake catalogue](./mistake-catalogue.md) shows authors fall into, so that the page as most people write it is the page that works. A page that already writes around a trap — `#prevent`, `#init=element`, `$listKeys` — is not affected by that change.
+5.0 does not rewrite the engine. It changes the defaults that the [mistake catalogue](./mistake-catalogue.md) shows authors fall into, so that the page as most people write it is the page that works. A page that already writes around a trap — `#prevent`, `#init=element`, `$listKeys` — is not affected by that change.
 
 ## How to prepare
 

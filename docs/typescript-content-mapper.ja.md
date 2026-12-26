@@ -2,7 +2,7 @@
 
 **English**: [typescript-content-mapper.md](./typescript-content-mapper.md)
 
-- **状態**: 実装済み・experimental・未リリース（次の 5.0 の rc で出す — §8）。設計は 2026-10-24 に TypeScript 7.1.0-beta（2026-10-20 公開）に対して、リポジトリの外の試作から書き、実装は同じ日に 7.1.0-beta と 7.1.0-dev.20261023.1 で測った。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc（2026-12-04 公開。発表は stable を 2 週間以内と見込み、それまでは重大な修正だけ）で確かめ直した: §3 の数値は RC のもので、RC が変えたことは §2〜§5 にある。TypeScript 7.1 は 2026-12-17 に 7.1.2 として出て、2026-12-19 に devDependency をそれに上げた: content mapper のスキーマと拡張の API は RC と同じで、発表が挙げる RC からの content mapper の変更は文書だけで、§3 の一致は 7.1.2 でも成り立つ。§8 の決定は著者のもの。
+- **状態**: 実装済み・experimental・5.0 で出す（§8）。設計は 2026-10-24 に TypeScript 7.1.0-beta（2026-10-20 公開）に対して、リポジトリの外の試作から書き、実装は同じ日に 7.1.0-beta と 7.1.0-dev.20261023.1 で測った。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc（2026-12-04 公開。発表は stable を 2 週間以内と見込み、それまでは重大な修正だけ）で確かめ直した: §3 の数値は RC のもので、RC が変えたことは §2〜§5 にある。TypeScript 7.1 は 2026-12-17 に 7.1.2 として出て、2026-12-19 に devDependency をそれに上げた: content mapper のスキーマと拡張の API は RC と同じで、発表が挙げる RC からの content mapper の変更は文書だけで、§3 の一致は 7.1.2 でも成り立つ。§8 の決定は著者のもの。
 - **読み手**: `@wcstack/typescript` と `packages/vscode-wcs` の TypeScript 7 の対応を保守する人と、いつ出すかを決める著者。
 - **ここまでに出したもの**: 4.6.1 は TypeScript 7 を名指しで断る（peer は `typescript >=5.0 <7`、2 つのコマンドは版を名指しして exit 2）。4.6.2 は getter の本体を検査する（§5.3）。mapper はこれをそのまま受け継ぐ。
 
@@ -175,7 +175,7 @@ content mapper は `wcs-schema` に触れない。`wcs-schema` は `.ts` / `.js`
 
 2026-10-24 に推奨どおりに決めた（6 と 7 は 2026-12-19 に、これも推奨どおり）。実装の前に計画を独立にレビューし、その指摘は §3〜§5 に入れてある。
 
-1. **いつ。** 2026-10-24 にブランチで、7.1.0-beta に対して作った（nightly でも確かめた）。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc で確かめた。7.1 の stable の後に — devDependency の `typescript-7` を stable に上げて — マージし、1 つの minor の間は experimental として出す。10 月の予定は 7.1 の stable の後の最初の minor（いちばん早くて 4.8。4.7 は次の継ぎ目アプリに充てた — [v4-direction-2026-10.md](./v4-direction-2026-10.md) §4）だった。5.0 の rc の間、main は patch だけなので（[v5-direction-2026-11.md](./v5-direction-2026-11.md) §8 の 1）、7.1 の stable の後の最初の 5.0 の rc で出す。README の印は `5.0（未リリース）`。TypeScript 7.1 は 2026-12-17 に出た（7.1.2）。2026-12-19 に devDependency をそれに上げ、一致を確かめ直した（§3）。
+1. **いつ。** 2026-10-24 にブランチで、7.1.0-beta に対して作った（nightly でも確かめた）。2026-12-05 に `release/5.0` の上へ移し、7.1.1-rc で確かめた。7.1 の stable の後に — devDependency の `typescript-7` を stable に上げて — マージし、1 つの minor の間は experimental として出す。10 月の予定は 7.1 の stable の後の最初の minor（いちばん早くて 4.8。4.7 は次の継ぎ目アプリに充てた — [v4-direction-2026-10.md](./v4-direction-2026-10.md) §4）だった。5.0 の rc の間、main は patch だけなので（[v5-direction-2026-11.md](./v5-direction-2026-11.md) §8 の 1）、7.1 の stable の後の最初の 5.0 の rc で出す。README の印は `5.0`。TypeScript 7.1 は 2026-12-17 に出た（7.1.2）。2026-12-19 に devDependency をそれに上げ、一致を確かめ直した（§3）。
 2. **peer の範囲**: `typescript: ">=5.0 <7 || >=7.1"`。`wcs-tsc` は要る版（5 / 6、または 7.1 以降）を確かめる。`wcs-schema` は §7 まで 5 / 6 のまま。
 3. **CLI の形**: 両方 — 続けて使えるように `wcs-tsc` が自分で `tsc --runExternalCode` を動かし（§5.2）、素の `tsc` の呼び方を文書に書く。
 4. **エディタ**: この作業では変えず、重なりを文書に書く。次に案 A を別の変更で、TypeScript 7 の拡張が VS Code の既定になったら案 B（§6）。

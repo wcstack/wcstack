@@ -240,7 +240,7 @@ onBeforeUnmount(() => unmount());
 - **付けるたびに作り直します。** 手放したノードは束縛し直されません。React の Strict Mode は、開発時に effect・その後始末・もう一度 effect、と走らせます: ノードを持ち続けるアイランド —— `dangerouslySetInnerHTML` で置き、effect で `bind`、後始末で `release` するもの —— は、そこでは変わらなくなり、本番ビルドでは動きます。
 - **値は props から状態へ、戻りはイベントで渡します。** Vue では `watch(() => props.user, (user) => writeState("user", user), { immediate: true })` と書きます。写しを渡さないと、状態への書き込みが props そのものを変えます。props から来たパスへ状態から書き込まず、利用者が入力中の値は別のキーに持ってください。effect（`watch`）は prop が変わったときに走り、Inertia は等しい値で返ってきた prop のオブジェクトを使い続けます: サーバーの値が変わらなければ、状態が変えた値はページに残ります。
 - **ルートはコンポーネントより長生きします。** Inertia ではページよりも長生きし、その値も残ります。
-- **クリック。** 5.0（未リリース）から、`onclick:` は要素で聞きます: 状態のハンドラは `event.currentTarget` からイベントを出せて、アイランドの外側のコンポーネントの `stopPropagation()` —— ダイアログの中身によくあります —— にも止められません。`#delegate` を付けたハンドラと、4.x で `#direct` の無いハンドラは、ルートで走ります: そこでの `event.currentTarget` はルートなので `event.target` から出し、その `stopPropagation()` には何も言わずに止められます。
+- **クリック。** 5.0から、`onclick:` は要素で聞きます: 状態のハンドラは `event.currentTarget` からイベントを出せて、アイランドの外側のコンポーネントの `stopPropagation()` —— ダイアログの中身によくあります —— にも止められません。`#delegate` を付けたハンドラと、4.x で `#direct` の無いハンドラは、ルートで走ります: そこでの `event.currentTarget` はルートなので `event.target` から出し、その `stopPropagation()` には何も言わずに止められます。
 - **マークアップは `.html` のファイルに置きます**（Vite なら `import card from "./card.html?raw"`）。lint は `.jsx` も `.vue` も読みません。そのファイルなら読み、隣の `wcstack.manifest.json` が [`stateSchema`](../packages/lint/README.ja.md#state-の契約を宣言するstateschema) を宣言していれば、パスを検査します。
 
 ## 自分の wcstack を動かしているページに置くウィジェット

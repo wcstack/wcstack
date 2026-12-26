@@ -23,7 +23,7 @@ Do not guess at syntax that is not documented here. wcstack has little presence 
 
 Both are spelled out under [What does not work](#what-does-not-work).
 
-This guide describes **`@wcstack/state` 4.0** and the packages released with it. Upgrading an existing 3.x app: read the [3.x → 4.0 migration guide](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md) instead.
+This guide describes **`@wcstack/state` 5.0** and the packages released with it. Upgrading an existing 4.x app: read [Migrating to 5.0](https://github.com/wcstack/wcstack/blob/main/docs/migration-v5.md) instead; a 3.x app: read the [3.x → 4.0 migration guide](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md) instead.
 
 ---
 
@@ -43,7 +43,7 @@ For an app that uses the SPA core anyway, **this package ships the bundle**: `wc
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0-rc.5/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0/dist/auto.min.js"
         integrity="sha384-…"></script>
 ```
 

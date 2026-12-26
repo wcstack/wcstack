@@ -110,7 +110,7 @@ wc-bindable binding on `<wcs-router>` is the only coupling.
   resolves from it at `/products/3` too. Up to 4.x the router also derived its
   basename from `document.baseURI`, which without it is the deep path itself on
   a direct load of `/products/3` — every deep link resolved to the app root.
-  Since 5.0 (not released yet) it derives none, and the app would be at the
+  Since 5.0 it derives none, and the app would be at the
   origin's root without it. (See the router README, "basename resolution
   order".)
 - **The server needs an SPA fallback**: `server.js` serves `index.html` for any
@@ -136,7 +136,7 @@ wc-bindable binding on `<wcs-router>` is the only coupling.
   product opened last (`openedId`, kept by a `$watch` on `productId`), so it does
   not change outside the detail page — `<wcs-fetch>` does nothing there, and a
   re-visit of the same product shows the value it has. A url that went back to
-  `undefined` would be taken from the element since 5.0 (not released yet), and
+  `undefined` would be taken from the element since 5.0, and
   the next visit would fetch again; up to 4.x the element kept it.
 - **No stale flash**: `detailReady` requires `value.id === productId`, so
   navigating from product A to product B shows the spinner, never A's data
