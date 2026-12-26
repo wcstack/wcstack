@@ -325,6 +325,7 @@ interface IGuardContext {          // frozen snapshot of the match being entered
 | an object | Enter the route **and** commit the object as `<wcs-router>.data` (a loader — see below). When several guards on the chain return objects they are shallow-merged parent → child. |
 | a non-empty string | Cancel and redirect to that absolute path — a **dynamic** redirect target. It wins over the `guard` attribute. |
 | `false` (or any other falsy value: `undefined`, `null`, `""`) | Cancel and redirect to the path in the `guard` attribute. |
+| it throws, or its promise rejects | Since 5.0 (not released yet): as `false`, and what was thrown is reported with `console.error` (`[wcs/guard-failed]`). Up to 4.x the navigation failed: the URL had changed, and the page before stayed (a blank page on a direct load). |
 
 A cancelled navigation commits nothing and fires nothing, whichever way it was cancelled.
 
@@ -541,6 +542,17 @@ a.active { font-weight: bold; color: blue; }
 ```
 
 **Attribute forwarding**: when the `<a>` is generated, all `aria-*` attributes plus seven fixed names (`title`, `rel`, `target`, `download`, `hreflang`, `lang`, `dir`) are copied from the host to the anchor (`lang` / `dir` matter to screen readers — they set the announcement language and direction of the link text). `to`, `style`, and `class` are never forwarded (the host is `display:none`, and `class` carries the `active` contract). After connection, only the seven fixed names keep tracking changes; **an `aria-*` value is copied once, when the anchor is created**, and a later change never reaches the anchor. With a `data-wcs` binding (`<wcs-link data-wcs="attr.aria-label: ...">`) it depends on when the value is written: a `<wcs-link>` in a `for:` row or an `if:` branch is bound before it is connected, so its first value is on the host when the anchor is created and is copied — but a later change of that value is not; a `<wcs-link>` in the page markup may have its anchor before state binds it, and then the value never arrives. Write `aria-*` that does not change as static attributes, and give a link a name that changes through its content: the host's children are moved into the anchor, so a bound `<span data-wcs="textContent: …">` inside `<wcs-link>` keeps updating.
+
+**In a list**, the row's own path is the destination:
+
+```html
+<template data-wcs="for: recipes">
+  <wcs-link data-wcs="to: .detailUrl"><span data-wcs="textContent: .name"></span></wcs-link>
+</template>
+<!-- state: get "recipes.*.detailUrl"() { return `/recipes/${this["recipes.*.id"]}`; } -->
+```
+
+The attribute is `to`, not `href`: a link given only `href` — `href="/x"`, `data-wcs="href: .detailUrl"` — makes an `<a>` with no `href`, and a click does nothing. Since 5.0 (not released yet) the router warns once (`[wcs/link-href]`), and the lint reports it.
 
 **`to` as a property** (since 4.24): `to` is also a property that writes the attribute, so `data-wcs="to: .href"` works as `attr.to: .href` does (`null` removes the attribute). Up to 4.23 a binding that wrote the property left the `<a>` with no `href`, and nothing said so.
 

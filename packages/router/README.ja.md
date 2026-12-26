@@ -325,6 +325,7 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 | オブジェクト | 進入し、**かつ**そのオブジェクトを `<wcs-router>.data` として commit する（loader — 下記）。チェーン上の複数 guard がオブジェクトを返したときは親→子の順で浅くマージ |
 | 空でない文字列 | キャンセルし、その絶対パスへリダイレクト — **動的**なリダイレクト先。`guard` 属性より優先 |
 | `false`（その他の falsy: `undefined` / `null` / `""` も同じ） | キャンセルし、`guard` 属性のパスへリダイレクト |
+| 例外を投げた、または reject した | 5.0（未リリース）から: `false` と同じ。投げられたものは `console.error` で報告する（`[wcs/guard-failed]`）。4.x まではナビゲーションが失敗し、URL だけ変わって前の画面が残った（URL を直接開いたときは白紙） |
 
 どの形でキャンセルされても、そのナビゲーションは何も commit せず何も発火しない。
 
@@ -541,6 +542,17 @@ a.active { font-weight: bold; color: blue; }
 ```
 
 **属性の転送**: `<a>` の生成時に、すべての `aria-*` 属性と固定 7 名（`title` / `rel` / `target` / `download` / `hreflang` / `lang` / `dir`）をホストから anchor へコピーする（`lang` / `dir` はスクリーンリーダーの読み上げ言語・方向に直結する）。`to` / `style` / `class` は決して転送しない（ホストは `display:none` であり、`class` は `active` 契約を持つ）。接続後に追従するのは固定 7 名のみで、**`aria-*` の値は anchor を作るときに 1 度だけコピーされ**、その後の変更は anchor に届かない。`data-wcs` のバインド（`<wcs-link data-wcs="attr.aria-label: ...">`）では、値をいつ書くかで決まる: `for:` の行や `if:` の枝の中の `<wcs-link>` は接続より前に束ねられるので、最初の値は anchor を作るときにホストにあってコピーされる — ただしその値の後の変更は届かない。ページのマークアップの `<wcs-link>` は、state が束ねる前に anchor を持つことがあり、そのとき値は届かない。変わらない `aria-*` は静的属性で書き、変わるリンクの名前は中身で与える: ホストの子は anchor へ移されるので、`<wcs-link>` の中の束ねた `<span data-wcs="textContent: …">` は更新され続ける。
+
+**一覧の中では**、行のパスを行き先にします:
+
+```html
+<template data-wcs="for: recipes">
+  <wcs-link data-wcs="to: .detailUrl"><span data-wcs="textContent: .name"></span></wcs-link>
+</template>
+<!-- state: get "recipes.*.detailUrl"() { return `/recipes/${this["recipes.*.id"]}`; } -->
+```
+
+書くのは `href` ではなく `to` です: `href` だけを渡したリンク（`href="/x"`、`data-wcs="href: .detailUrl"`）は、`href` の無い `<a>` を作り、押しても何も起きません。5.0（未リリース）から、router が 1 回警告し（`[wcs/link-href]`）、lint も報告します。
 
 **プロパティとしての `to`**（4.24 から）: `to` は属性を書くプロパティでもあるので、`data-wcs="to: .href"` は `attr.to: .href` と同じに動きます（`null` は属性を外します）。4.23 までは、プロパティを書くバインディングでは `<a>` に `href` が付かず、何も知らせませんでした。
 
