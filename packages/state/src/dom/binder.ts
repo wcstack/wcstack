@@ -40,6 +40,15 @@ export function drainBinds(): void {
   flushPendingBinds();
 }
 
+/**
+ * Lets go of what left its page while it waited here. Only a mount drains `early`, so a server's pages
+ * without a `<wcs-state>` left what the router had handed over in it, and each render's window with it.
+ * What a render in progress handed over is still in its page: it stays.
+ */
+export function dropEarly(): void {
+  for (const subtree of early.keys()) if (!subtree.isConnected) early.delete(subtree);
+}
+
 /** Installs the binder on the protocol's global slot, unless another copy already has it. */
 export function installBinder(): void {
   const slot = globalThis as Record<symbol, unknown>;

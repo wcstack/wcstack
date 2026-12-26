@@ -207,6 +207,33 @@ describe("サーバのスナップショット", () => {
     define(customElements);
   });
 
+  it("reset は、早く渡されて待つうちにページから外れた部分木を手放す（ページにあるものは待ち続ける）", async () => {
+    const h = document.createElement("div");
+    const root = h.attachShadow({ mode: "open" });
+    root.innerHTML = "<wcs-state></wcs-state>";
+    const el = root.querySelector("wcs-state") as any;
+    el.setInitialState({ msg: "hi" });
+    document.body.appendChild(h);
+    await el.connectedCallbackPromise;
+    // the root is out of the page: what is handed over waits for it
+    el.remove();
+    const [left, stayed] = ["left", "stayed"].map((id) => {
+      const p = document.createElement("p");
+      p.id = id;
+      p.setAttribute("data-wcs", "textContent: msg");
+      root.appendChild(p);
+      (globalThis as any)[Symbol.for("wcstack.binder")].bind(p);
+      return p;
+    });
+    left.remove();
+    builder().reset();
+    root.appendChild(left);
+    root.appendChild(el);
+    expect([left.textContent, stayed.textContent]).toEqual(["", "hi"]);
+    h.remove();
+    define(customElements);
+  });
+
   it("別のエンジンのビルダーがあれば置き換えず、実装だけを最新にする", () => {
     const g = globalThis as any;
     const ours = g[BUILDER];

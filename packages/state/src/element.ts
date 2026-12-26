@@ -1,7 +1,7 @@
 import type { IWritableConfig } from "./public/types";
 import { Engine } from "./engine";
 import { engines, mount } from "./dom/mount";
-import { drainBinds, installBinder } from "./dom/binder";
+import { drainBinds, dropEarly, installBinder } from "./dom/binder";
 import { DirtyStrategy } from "./strategy/dirty";
 import { config, setConfig } from "./config";
 import type { Strategy } from "./strategy/types";
@@ -393,11 +393,13 @@ export function registries(): CustomElementRegistry[] {
 
 /**
  * Forgets the registries: the ssr add-on's reset(), which a server calls at the end of each render,
- * when that render's registry is done with. Without it, `refs` keeps one reference per render.
+ * when that render's registry is done with. Without it, `refs` keeps one reference per render. What
+ * the render's page left for a mount that never came goes too.
  */
 export function forgetRegistries(): void {
   refs = [];
   known = new WeakSet();
+  dropEarly();
 }
 
 /**
