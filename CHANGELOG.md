@@ -10,6 +10,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Fixed
 
+- `@wcstack/state`: **a `$watch` in a Declarative Custom Component fires for an input the page gives while the component is connecting.** Watches start after `$connectedCallback`; an input that came once that callback had run — or while an `async` one waited — was in the state, and no watch fired for it, so a part that builds its data in a watch kept what it built from its defaults. Which of the two states loads first decided it (found by the `garden-plots` pager in Firefox, on 5.0). Such an input now fires its watch once as the watches start, as a bound element's early write does.
+  - `core.min.js`: unchanged. The `scopes` add-on: +16 B; `temporal`: +27 B.
 - `@wcstack/sse`: **Firefox no longer logs `The connection to <url> was interrupted while the page was loading.` now and then when the page leaves by the address bar or a script's navigation.** Since 4.32 a `beforeunload` with no `navigate` event just before it closed the stream one task later, in every browser, and Firefox could interrupt it first. Only WebKit needs that wait, for its links that stay in the document; every other browser closes the stream in `beforeunload` again, as up to 4.31. WebKit is told by `navigator.vendor`. Seen once in CI and not reproduced on demand.
 
 ## [4.37.1] — 2026-12-25

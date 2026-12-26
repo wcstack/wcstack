@@ -681,9 +681,10 @@ test("チケットを 100 回開いても DOM ノードは増えず、タイト�
   for (let i = 0; i < 20; i++) await visit(i);
   const warm = await nodes();
   for (let i = 20; i < 120; i++) await visit(i);
-  const after = await nodes();
-  // 4.7.0 では束縛した <wcs-head><title> がタイトルの書き換えごとにノードを残した（この 100 往復で +400）。4.8.0 は 0
-  expect(after - warm).toBeLessThan(60);
+  // 4.7.0 では束縛した <wcs-head><title> がタイトルの書き換えごとにノードを残した（この 100 往復で +400）。4.8.0 は 0。
+  // 離れたばかりのチケットの 1 画面ぶん（+68）は、直後の GC ではまだ片づいていないことがあり、次に数えると無い。
+  // 漏れたノードは残り続けるので、落ち着くまで数え直す
+  await expect.poll(async () => (await nodes()) - warm).toBeLessThan(60);
   expect(errors).toEqual([]);
 });
 

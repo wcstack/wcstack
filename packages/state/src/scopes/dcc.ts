@@ -16,7 +16,7 @@
  */
 import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
-import type { Claimed } from "../hooks";
+import { hooks, type Claimed } from "../hooks";
 import { config } from "../config";
 import { raiseError } from "../parser/raiseError";
 
@@ -139,8 +139,15 @@ function define(tag: string, content: DocumentFragment, mode: ShadowRootMode, st
         get(this: Element) { return inner(this)?.proxy[name]; },
         set(this: Element, value: unknown) {
           const engine = inner(this);
-          if (engine !== null) engine.proxy[name] = value;
-          else {
+          if (engine !== null) {
+            // (told: `$connectedCallback` may be over, or waiting, with the watches not started yet)
+            hooks.given?.(engine, true);
+            try {
+              engine.proxy[name] = value;
+            } finally {
+              hooks.given?.(engine, false);
+            }
+          } else {
             let q = pending.get(this);
             if (q === undefined) pending.set(this, (q = []));
             q.push([name, value]);
