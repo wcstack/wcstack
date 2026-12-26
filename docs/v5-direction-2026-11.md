@@ -958,3 +958,7 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - 検証（22:08Z）: npm 49/49・`latest` 49/49・来歴証明 49/49・tarball の整合性 49/49。`next` は 49 パッケージとも 5.0.0-rc.5 のまま。`sri.json` のダイジェスト 44/44 は、npm の tarball の中のファイルと合う。README の未リリースの印は 0。CDN の固定 URL は、この環境から届かないので確かめていない。
   - レシピ帳アプリを npm の 5.0.0 の dist で Chromium 161 と Firefox 162 で動かし、rc.5 と同じに動くことを見た。
   - サイズの基準値を 5.0.0 の dist で取り直した（slack は無い）: `core.min.js` 20,477 B（上限まで 3 B）、分割の core 24,826 B、`index.esm.js` 66,247 B、`auto.min.js` 62,846 B、diagnostics 17,544 B、ssr 6,079 B、scopes 9,662 B。結合の基準値は変わらない。
+- 2026-12-27: **拡張 3.0.0 を出した。** main（fc4725fb0、`packages/state/dist` は 5.0.0 のリリースのビルド）で `npm run package`。891 ファイル（2.27.0 の 890 と、5.0 からの正規の出力 `dist/content-mapper.cjs`）、5,205,362 B、SHA-256 `291ae37c8fdabc1d0f50c29ff355853882be6dbbb93aafad9cff6760ea457e8f`。
+  - 確かめたこと: vscode-wcs のテスト 2,034 件と型検査。`dist/cli.cjs` は npm の `@wcstack/lint@5.0.0` のものとバイト単位で同じ。
+  - 著者が公開した（Marketplace の更新時刻は 2026-12-26 の 23:03Z）。Marketplace の vsix（`…/wcstack-intellisense/3.0.0/vspackage`）の SHA-256 が手元のものと一致し、注釈付きタグ `vscode-wcs-v3.0.0` を fc4725fb0 に付けた。
+  - 正式版の後に残るもの: wcstack-skill の更新、npm `next` の扱い。
