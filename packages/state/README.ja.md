@@ -414,6 +414,24 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 **状態はオブジェクトです。** 5.0（未リリース）から、`null`・配列・数値・文字列を渡すと、要素は何を受け取ったかを言う `#56` で初期化に失敗します（ボリュームは報告して、ページは束ねます）。値が無いときも項目をそろえ —— サーバーがログインしていない利用者によく出す `null` ではなく `{"name": "", "roles": []}` —— 一覧は包みます: `{"items": […]}`。lint は、読める JSON の渡し方を報告します（`wcs/state-not-object`）。
 
+**JSON は JavaScript のオブジェクトではありません。** 1 番・2 番と、`.json` を指す `src` は `JSON.parse` で読みます: キーと文字列は二重引用符で囲み、コメント・最後の要素の後のカンマ・`export default` は書けません。
+
+```text
+{ items: [], unit: 'g', }          JavaScript のオブジェクト: 4 番と 5 番（export default { … }）
+{ "items": [], "unit": "g" }       JSON: 1 番・2 番・3 番
+```
+
+JSON を読む所に JavaScript のオブジェクトを書くと、初期化に失敗します。5.0（未リリース）から、文面がそう言い、lint が場所を示します（`wcs/state-json-invalid`）。JSON は要素の外に置きます（1 番）: `<wcs-state>` の中で読まれるのは `<script type="module">` だけで、5.0（未リリース）から、そこに書いた JSON を知らせます（`[wcs/state-content-ignored]`）。
+
+**ファイルのデータは、どう読み込むか**
+
+| | 向いているもの | 読み込み中と、失敗したとき |
+|---|---|---|
+| `<wcs-state src="./data.json">` | ページの状態の全部がそのファイル: getter もメソッドも無い | ルートなので、ページが待つ: `:state(loading)` / `:state(error)`（下） |
+| `<wcs-state mount="recipes" src="./recipes.json">` | 1 回だけ読むファイルを、getter とメソッドを持つ state の隣に置く | ページは束ねられ、`recipes` の下のパスは接ぎ木されるまで `undefined`。ボリュームの `:state(loading)` / `:state(error)`。ルートに `recipes` を書かないこと（[下](#追加の状態をマウントするmount)） |
+| `state.js` の中の `import data from "./data.json" with { type: "json" }` | state のコードが初めから使う: `export default { recipes: data.items, … }` | state の読み込みの一部: 読めなければ state も失敗する。2025 年から今のブラウザにある（[MDN](https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Statements/import/with)）。内包スクリプトの相対 import は解決しないので、そこには書けない |
+| `<wcs-fetch url="./recipes.json" data-wcs="value: recipes; loading: busy; error: failed">` | 取り直す、状態によって変わる、独自の文を出したいデータ | `loading` と `error` は、ページが束ねる値（[`@wcstack/fetch`](../fetch/README.ja.md)） |
+
 **`<wcs-state src="x.js">` はそれぞれ自分の状態を持ちます**（4.20 から）。ブラウザはモジュールを URL ごとに 1 回だけ評価し、その `export default` が状態になって、エンジンはそこへ書き込みます。同じ文書で同じモジュールを指す 2 つ目の `<wcs-state>` —— DCC やコンポーネントの次のインスタンス、htmx や Turbo が body を入れ替えたページ —— は、別の断片（`x.js#2`）を付けて import し、ブラウザはそれを評価し直します。4.19 までは全員が 1 つ目のオブジェクトを共有し、次のインスタンスや次のページは 1 つ目が書いた値で始まりました。1 つ目の `<wcs-state>` はページのほかのスクリプトが import するのと同じモジュールを受け取り、2 つ目からはモジュールのトップレベルのコードがもう一度走ります —— 副作用を置かないでください。
 
 状態の読み込み中にルートから外されたルートの `<wcs-state>`（ページの中身が入れ替わった、要素が移された）は、そこには何もマウントせず、次に接続された場所で（すでに接続されていればすぐに）始め直します。`setInitialState()` で渡された状態はそのために保持しますが、`state` / `src` / `json` / 内包スクリプトのソースは読み直します —— fetch はもう一度走り、内包モジュールはトップレベルのコードも含めてもう一度評価されます。
@@ -471,7 +489,7 @@ async $connectedCallback() {
 
 ボリュームは、ツリー全体に反応する宣言を実行しません。`$watch`・`$stream`・`$listKeys`・`$renderedCallback`・`$recursion`・`$behavior`・`$features` —— そして削除された `$scan`・`$streams`・`$updatedCallback` —— を宣言したボリュームは拒否されます: 接ぎ木されず、`console.error` が要素を名指して `$watch is not run in a volume — declare it on the root state.` と伝えます。これらはルートの state にフルパスで宣言してください —— ルートのハンドラの中では `this` はルートで（`$watch: { "cart.total"(cur) { … } }`）、ルートの `$renderedCallback(paths)` はルートから書いたパス（`cart.items.*.name`）を受け取るので、接頭辞で絞り込みます。`$commandTokens`・`$eventTokens`・`$on`・`$errorCallback` は、`console.warn` を出して実行されません。ボリュームは注入も受けません: ボリューム要素に `data-wcs`（`state.taxRate: settings.taxRate`）があると、そのボリュームは拒否されます —— ルートのパスはルートの getter で読んでください（`get cartTotalWithTax() { return this["cart.subtotal"] * (1 + this["settings.taxRate"]); }`）。
 
-拒否されたボリュームは、接ぎ木せずに決着し、理由を報告して、`connectedCallbackPromise` を resolve します。state の読み込みに失敗したボリュームも同じです。そのほかの拒否: 別のボリュームがすでに持っているマウントパス（`will not graft: another volume already holds "cart".`）、ルートの state がすでに持っているパス（`will not graft: the root state already has "cart".` —— ただし SSR では、ボリュームはそこにあるサーバーのデータを引き継ぎます）、ホストに配線されたコンポーネントの shadow root の中のボリューム（`will not graft: its component is wired to its host.` —— そのコンポーネントはホストのツリーを読むので、データはホストの state に置いてください）。ルートの `<wcs-state>` が初期化に失敗した場合、それを待っていたボリュームと、後から読み込まれるボリュームは `will not graft: the root state failed to initialize.` を報告し、永久に待たずに決着します。それが終点です: あとから修正版のルートを接続しても復帰しません —— 壊れたルートとボリュームを取り除き、新しい要素を追加してください。ボリュームの `$connectedCallback` が throw した場合は `console.error` で報告され、ボリュームは接ぎ木されたままです。
+拒否されたボリュームは、接ぎ木せずに決着し、理由を報告して、`connectedCallbackPromise` を resolve します。state の読み込みに失敗したボリュームも同じです。そのほかの拒否: 別のボリュームがすでに持っているマウントパス（`will not graft: another volume already holds "cart".`）、ルートの state がすでに持っているパス（`will not graft: the root state already has "cart".` —— ただし SSR では、ボリュームはそこにあるサーバーのデータを引き継ぎます。ルートに書いた初期値 `cart: []` や `cart: null` もその値なので、キーを書かないか、`cart: undefined` にします。5.0（未リリース）から、文面がそう言い、lint も報告します: `wcs/mount-path-taken`）、ホストに配線されたコンポーネントの shadow root の中のボリューム（`will not graft: its component is wired to its host.` —— そのコンポーネントはホストのツリーを読むので、データはホストの state に置いてください）。ルートの `<wcs-state>` が初期化に失敗した場合、それを待っていたボリュームと、後から読み込まれるボリュームは `will not graft: the root state failed to initialize.` を報告し、永久に待たずに決着します。それが終点です: あとから修正版のルートを接続しても復帰しません —— 壊れたルートとボリュームを取り除き、新しい要素を追加してください。ボリュームの `$connectedCallback` が throw した場合は `console.error` で報告され、ボリュームは接ぎ木されたままです。
 
 接ぎ木済みのボリュームは、外してもデータとマウントパスを保ちます: アンマウントはありません。ルートを待っている間にページから外されたボリューム（ページの中身が入れ替わった）は、同じマウントパスを求める新しいボリュームにそれを譲り、接ぎ木せずに settle します。4.20 から、接続したときに別のボリュームが持っていたマウントパスは、状態を読み終えて始めるときに決め直します: htmx はページの新しい中身を入れてから古い中身を外すので、新しいページのボリュームはまだ文書にある古いページのボリュームと出会い、入れ替えの 2 回に 1 回は拒否されていました。ルートはその下のパスに書き込めますが、ボリュームの接ぎ木先より上にあるオブジェクトを置き換える書き込み（`mount="shop.cart"` のときの `this.shop = …`）は throw し、ルートやボリュームの再設定（`setInitialState()`）も throw します。マウントパスは静的パスのみです（`*`・`$`・`#`・`@`・空白は不可）。初期化後に `mount` 属性を変更することはできず、変更は無視されます —— 要素を取り除き、望むパスで新しい要素を追加してください。
 

@@ -84,7 +84,8 @@ describe('オブジェクトでない状態（wcs/state-not-object — 5.0 は #
   it('オブジェクト・空の script・JSON でない文字列・モジュール・bind-component・読めない src は言わないこと', () => {
     expect(objects(page(`json='{"name":""}'`))).toEqual([]);
     expect(objects('<script type="application/json" id="e">  </script><wcs-state state="e"></wcs-state>')).toEqual([]);
-    expect(objects(page(`json='{bad'`))).toEqual([]);
+    // (JSON でない文字列は wcs/state-json-invalid が言う — recipeAppLint.test.ts)
+    expect(objects(page(`json='{bad'`)).filter((d) => d.code === WcsDiagnosticCode.StateNotObject)).toEqual([]);
     expect(objects(page('src="app/state.js"'))).toEqual([]);
     expect(objects(page('src="data.json"'))).toEqual([]);
     expect(objects(page('src="missing.json"'))).toEqual([]);

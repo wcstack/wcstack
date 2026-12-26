@@ -237,6 +237,8 @@ A second `<wcs-state mount="cart" src="./cart.js">` grafts its module onto the r
   ```
 
 - **Declarations go on the root state**, with full paths (`$watch: { "cart.total"(cur) { … } }`). A volume that declares `$watch`, `$listKeys`, `$renderedCallback`, `$stream`, `$recursion`, `$behavior` or `$features`, or carries an injection, is not grafted (`console.error` says why). `$commandTokens`, `$eventTokens`, `$on` and `$errorCallback` in a volume are ignored with a `console.warn`.
+- **Do not declare the mount path on the root**: `cart: []` or `cart: null` there refuses the volume (`will not graft: the root state already has "cart"`). Leave the key out, or write `cart: undefined`.
+- A volume may be a JSON file (`<wcs-state mount="recipes" src="./recipes.json">`): JSON, so keys and strings in double quotes, no comments, no trailing comma.
 - The root's `$renderedCallback(paths)` receives the whole tree's paths (`cart.items.*.name`); filter them by prefix.
 
 ### Structural directives
@@ -249,6 +251,15 @@ Always on a `<template>` element:
 <template data-wcs="elseif: isLoading"> ... </template>
 <template data-wcs="else:"> ... </template>
 ```
+
+- **A link per row** is a `<wcs-link>` whose `to` is the row's path — `to`, not `href`:
+
+  ```html
+  <template data-wcs="for: recipes">
+    <wcs-link data-wcs="to: .detailUrl"><span data-wcs="textContent: .name"></span></wcs-link>
+  </template>
+  <!-- state: get "recipes.*.detailUrl"() { return `/recipes/${this["recipes.*.id"]}`; } -->
+  ```
 
 - **`for:` takes no filters.** `for: items|take(2)` fails initialization with `[wcs/binding-syntax]` #121. Declare a getter that returns the list to show (`get firstTwo() { return this.items.slice(0, 2); }`) and loop over it (`for: firstTwo`).
 - **`outerHTML:` / `outerText:` cannot be used inside `for:` / `if:` templates** (`[wcs/template-syntax]` #203): a row or branch keeps its nodes by position. Bind `innerHTML:` on a wrapper element instead.

@@ -15,6 +15,8 @@
  * sidecar パイプライン（Manifest* / Drift*）のメッセージは従来から英語のみ。
  */
 
+import type { JsonProblemKind } from '../service/jsonSyntax.js';
+
 export type WcsLocale = 'ja' | 'en';
 
 /** locale 文字列（'ja-JP' / 'en-US' / undefined 等）を ja / en に解決する。未指定は ja。 */
@@ -178,6 +180,14 @@ export interface WcsMessageCatalog {
   pathDynamicUnknownObjectSpread(path: string, count: number, spread: string, from?: string): string;
   /** 読めない `<wcs-state src>`: その state のパスもスクリプトの規則も検査しない。 */
   stateSrcUnread(src: string): string;
+  /** JSON で渡す状態が JSON として読めない。`where` は json= / state= の script / src、`line` は `.json` のファイルの中の行と桁。 */
+  stateJsonInvalid(where: string, kind: JsonProblemKind, token: string, line?: string): string;
+  /** 読む元の無い `<wcs-state>` の中の JSON（`json`）か `export default`（`script`）— どちらも読まれない。 */
+  stateContentIgnored(tag: string, content: 'json' | 'script'): string;
+  /** `to` の無い `<wcs-link>` に `href` を書いた（`written` は書いたとおりの左辺か属性、`fix` は直した形）。 */
+  linkHref(written: string, fix: string): string;
+  /** `mount="path"` と同じキーをルートの state が持っている（`value` は短くした初期値）。 */
+  mountPathTaken(path: string, value: string | undefined): string;
   /** 束縛があるのに `<wcs-state>` の無いファイル（`stateTag` は state のタグ名）: パスを検査していない。 */
   stateAbsent(stateTag: string): string;
   /** オブジェクトでない状態（`where` は json= / state= の script / src、`kind` は null・an array・a number・a string など）。 */
@@ -751,6 +761,24 @@ const ja: WcsMessageCatalog = {
     : `パス "${p}" は状態定義に存在しません。読みは undefined になり、そこから計算した値は黙って違います`,
   stateSrcUnread: (src) =>
     `"${src}" を読めないので、この state のパスもスクリプトの規則も検査していません。src はこのファイルからの相対パスで読みます（URL は読まず、/ から始まるパスは wcs-validate --root=<サイトのルート> のときだけその下で読みます）。サーバーと同じ並びに置いたファイルを、このファイルからの相対パスで指すか、--root を渡してください`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" は JavaScript のモジュールの書き方で、JSON ではありません`,
+      comment: 'JSON にコメントは書けません',
+      unquotedKey: `キー ${token} が二重引用符で囲まれていません — "${token}" と書きます`,
+      singleQuote: `${token} の引用符が違います — JSON の文字列とキーは二重引用符で囲みます`,
+      trailingComma: '最後の要素の後のカンマは書けません',
+      jsValue: `${token} は JSON の値ではありません（書けるのは文字列・数値・true・false・null・配列・オブジェクト）`,
+      other: `${token} の所で JSON として読めません`,
+    }[kind];
+    return `${where} は JSON として読めません${line === undefined ? '' : `（${line}）`}: ${what}。@wcstack/state はこの <wcs-state> の初期化に失敗し、画面には何も出ません。JavaScript のオブジェクトで書くなら、<wcs-state> の中の <script type="module">export default { … }</script> か src="./state.js" にします`;
+  },
+  stateContentIgnored: (tag, content) =>
+    `<${tag}> の中の${content === 'json' ? ' JSON ' : '、type="module" の無い export default '}は読まれません。中で読まれるのは <script type="module"> だけなので、この <${tag}> は setInitialState() を待ち続け、何も描きません。${content === 'json' ? `JSON の script を <${tag}> の外に置いて id で指す（<script type="application/json" id="data">{ … }</script> と <${tag} state="data">）か、json='{ … }'、src="./data.json" にしてください` : '<script type="module">export default { … }</script> と書いてください'}`,
+  linkHref: (written, fix) =>
+    `<wcs-link> は ${written} を読みません。行き先は to で渡します（${fix}）。to が無いと、生成される <a> に href が付かず、押しても何も起きません`,
+  mountPathTaken: (path, value) =>
+    `ルートの state が "${path}" を持っている${value === undefined ? '' : `（${value}）`}ので、mount="${path}" のボリュームは接ぎ木されず、その下は描かれません（will not graft: the root state already has "${path}"）。ルートの state から "${path}" を消すか、undefined にしてください。読み込む前の値はボリュームのファイルに書きます`,
   stateNotObject: (where, kind) =>
     `${where} の状態はオブジェクトでなければなりませんが、${({ null: 'null', 'an array': '配列', 'a number': '数値', 'a string': '文字列', 'a boolean': '真偽値' } as Record<string, string>)[kind] ?? kind} です。@wcstack/state 5.0 はこの <wcs-state> の初期化に失敗します（#56）。値が無いときも項目をそろえ（null ではなく {"name": ""}）、一覧は包みます（{"items": […]}）`,
   stateAbsent: (tag) =>
@@ -1248,6 +1276,24 @@ const en: WcsMessageCatalog = {
     : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
   stateSrcUnread: (src) =>
     `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" is how a JavaScript module is written, not JSON`,
+      comment: 'JSON has no comments',
+      unquotedKey: `the key ${token} is not in double quotes — write "${token}"`,
+      singleQuote: `${token} has the wrong quotes — JSON's strings and keys are in double quotes`,
+      trailingComma: 'a comma after the last item is not allowed',
+      jsValue: `${token} is not a JSON value (a string, a number, true, false, null, an array or an object)`,
+      other: `it stops being JSON at ${token}`,
+    }[kind];
+    return `${where} is not valid JSON${line === undefined ? '' : ` (${line})`}: ${what}. @wcstack/state fails to initialize this <wcs-state>, and nothing is drawn. To write a JavaScript object, use <script type="module">export default { … }</script> inside <wcs-state>, or src="./state.js"`;
+  },
+  stateContentIgnored: (tag, content) =>
+    `The ${content === 'json' ? 'JSON' : 'export default without type="module"'} inside <${tag}> is not read: only a <script type="module"> in it is, so this <${tag}> waits for setInitialState() and draws nothing. ${content === 'json' ? `Put the JSON script outside and name it (<script type="application/json" id="data">{ … }</script> and <${tag} state="data">), or use json='{ … }' or src="./data.json"` : 'Write <script type="module">export default { … }</script>'}`,
+  linkHref: (written, fix) =>
+    `<wcs-link> does not read ${written}: its destination is "to" (${fix}). Without it the <a> it generates has no href, and a click does nothing`,
+  mountPathTaken: (path, value) =>
+    `The root state has "${path}"${value === undefined ? '' : ` (${value})`}, so the volume mount="${path}" is not grafted and nothing under it is drawn (will not graft: the root state already has "${path}"). Remove "${path}" from the root state, or set it to undefined; a value to show before anything else goes in the volume's own file`,
   stateNotObject: (where, kind) =>
     `The state ${where} gives must be an object, not ${kind}: @wcstack/state 5.0 fails to initialize this <wcs-state> (#56). Give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]})`,
   stateAbsent: (tag) =>

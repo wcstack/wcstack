@@ -1386,6 +1386,92 @@ function collectGetterResultShapes(
     }
     if (paths.length === before) break;
   }
+  markUnreadGetters(getters, paths);
+}
+
+/**
+ * Marks a getter `opaque` when nothing gives the shape of its result: an own `return` the analyzer cannot read
+ * (`Array.from(map.values())`, a local filled in a loop, `.find(…)` on a volume's list the script does not hold), no
+ * field read from another `return`, and no JSDoc type. The paths bound under it are not checked, and scriptReadValidator
+ * says so once with `wcs/path-dynamic-unknown`; before, each was a false `wcs/binding-path-missing` (issue #1007, the
+ * recipe app a person wrote). A getter whose every `return` is a scalar has nothing under it: those stay reported.
+ */
+function markUnreadGetters(getters: ReadonlyMap<string, PropertyInfo>, paths: PathCandidate[]): void {
+  const unread = new Map<string, string>();
+  for (const [name, prop] of getters) {
+    if (prop.declaredType !== undefined) continue;
+    const candidate = paths.find((p) => p.path === name && p.kind === 'computed');
+    if (candidate === undefined || candidate.typed === true || candidate.openKeys === true) continue;
+    // (a path getter under it — `get "recipe.servings"()` — says nothing of what the getter itself returns)
+    if (paths.some((p) => p.path.startsWith(`${name}.`) && p.path !== `${name}.*` && p.path !== `${name}.length`
+      && (p.kind === 'data' || p.kind === 'list'))) continue;
+    if (paths.some((p) => p.path === `${name}.*` && (p.opaque !== undefined || p.openKeys === true || p.typed === true))) continue;
+    const text = unreadReturn(prop.value as string, paths);
+    if (text !== null) unread.set(name, text);
+  }
+  for (const [name, text] of unread) {
+    const flat = text.replace(/\s+/g, ' ');
+    (paths.find((p) => p.path === name && p.kind === 'computed') as PathCandidate).opaque =
+      { name: flat.length <= MAX_UNREAD_TEXT ? flat : `${flat.slice(0, MAX_UNREAD_TEXT - 1)}…` };
+  }
+}
+
+/** The first own `return` of a getter's body whose value may hold paths the analyzer does not know, or null. */
+function unreadReturn(body: string, paths: PathCandidate[]): string | null {
+  const scan = maskCommentsAndStrings(body);
+  const aliases = collectAliases(body, paths);
+  const scalars = new Set<string>();
+  for (const m of scan.matchAll(/\b(?:const|let|var)\s+([$\w]+)\s*=(?![=>])/g)) {
+    const value = readExpression(body, scan, (m.index as number) + m[0].length);
+    if (!isFilledLater(scan, m[1]) && isScalarExpression(value, scalars, paths)) scalars.add(m[1]);
+  }
+  for (const start of ownReturnEnds(scan)) {
+    const text = readExpression(body, scan, start);
+    if (isScalarExpression(text, scalars, paths)) continue;
+    const name = /^[$A-Za-z_][$\w]*$/.exec(text)?.[0];
+    if (name !== undefined && isFilledLater(scan, name)) return text;
+    const shape = expressionShape(text, paths, aliases);
+    if (shape === null) return text;
+    if (shape.isList || shape.fields.length > 0) continue;
+    // a mirror of a path the script does not hold (a volume's, an element's slot), or of one whose value is unread
+    if (shape.mirrors.some(({ from }) => !hasPath(paths, from) || paths.some((p) => p.path === from && (p.opaque !== undefined || p.openKeys === true)))) return text;
+  }
+  return null;
+}
+
+/** Is the local `name` of a body given its contents after its declaration (`names.push(…)`, `o.a = …`, `o = …`)? */
+function isFilledLater(scan: string, name: string): boolean {
+  const id = name.replace(/\$/g, '\\$&');
+  return new RegExp(
+    String.raw`(?<![$\w.])${id}\s*(?:\??\.\s*(?:push|unshift|splice|fill)\s*\(|(?:\.\s*[$\w]+|\[[^\]]*\])+\s*(?:\?\?|\|\||&&)?=(?![=>]))`
+    + String.raw`|(?<!(?:const|let|var)\s+|[$\w.])${id}\s*=(?![=>])|\bObject\s*\.\s*assign\s*\(\s*${id}\b`,
+  ).test(scan);
+}
+
+/** Calls whose result is a string, a number or a boolean. */
+const SCALAR_CALL = /(?:^(?:Number|String|Boolean|parseInt|parseFloat|JSON\s*\.\s*stringify|Math\s*\.\s*\w+)|\.\s*(?:join|toFixed|toString|toLocaleString|toLocaleDateString|toLocaleTimeString|toISOString|toUpperCase|toLowerCase|trim|padStart|padEnd|replace|replaceAll|includes|some|every|has|indexOf|findIndex|startsWith|endsWith|getTime|format))\s*\([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*\)$/;
+
+/**
+ * Is the value of the expression one with nothing a path reaches: a literal, a template, a comparison or a sum, a
+ * negation, a call that gives a string / number / boolean, `null` / `undefined`, `x.length` / `x.size`, a local that
+ * holds one, or a path of the state seeded with one?
+ */
+function isScalarExpression(text: string, scalars: ReadonlySet<string>, paths: readonly PathCandidate[]): boolean {
+  const expr = stripWrappingParens(text.trim());
+  if (expr === '') return true;
+  const scan = maskCommentsAndStrings(expr);
+  const ternary = splitTernary(scan);
+  if (ternary !== null) {
+    return [expr.slice(ternary[0] + 1, ternary[1]), expr.slice(ternary[1] + 1)].every((part) => isScalarExpression(part, scalars, paths));
+  }
+  const operands = splitTopLevel(scan, /\|\||\?\?|&&/g);
+  if (operands.length > 1) return operands.every(([s, e]) => isScalarExpression(expr.slice(s, e), scalars, paths));
+  if (/^(?:null|undefined|true|false|NaN|Infinity)$/.test(expr) || /^-?[\d.]/.test(expr) || /^(?:!|typeof\b|["'`][^"'`]*["'`]$)/.test(scan)) return true;
+  if (splitTopLevel(scan, /[=!]==?|[<>]=?|(?<!\+)\+(?!\+)|(?<!-)-(?!-)|\*|\/|%|\binstanceof\b|\bin\b/g).length > 1 && !/=>/.test(scan)) return true;
+  if (/\.\s*(?:length|size)$/.test(scan) || scalars.has(expr) || SCALAR_CALL.test(scan)) return true;
+  const path = /^this\s*(?:\.\s*([$\w]+)|\[\s*(["'])([^"']+)\2\s*\])$/.exec(expr);
+  const seed = path === null ? undefined : paths.find((p) => p.path === (path[1] ?? path[3]));
+  return seed?.typeHint !== undefined && /^(?:string|number|boolean)$/.test(seed.typeHint);
 }
 
 /**

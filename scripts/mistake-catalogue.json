@@ -171,6 +171,33 @@
       "evidence": [{ "file": "packages/state/src/element.ts", "text": "raise(M.StateNotObject" }]
     },
     {
+      "id": "state-json-as-object",
+      "lint": [{ "code": "wcs/state-json-invalid", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes a JSON source of a state as a JavaScript object — keys without quotes, single quotes, a comment, a trailing comma, `export default` — in the script `state=` names, `json=` or a `.json` `src`.", "ja": "JSON で渡す状態（`state=` が指す script・`json=`・`.json` の `src`）を JavaScript のオブジェクトのように書く: 引用符の無いキー、単一引用符、コメント、末尾のカンマ、`export default`。" },
+      "effect": { "en": "The element fails to initialize with the `SyntaxError` of `JSON.parse`, and nothing is drawn. Since 5.0 the diagnostics add-on adds that the source is read as JSON and where a JavaScript object goes; up to 4.x the message was the browser's alone.", "ja": "要素は `JSON.parse` の `SyntaxError` で初期化に失敗し、何も描かれない。5.0 から diagnostics の後付けが、JSON として読むことと、JavaScript のオブジェクトの置き場所を添える。4.x まではブラウザの文面だけだった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "the state is read as JSON, not as a JavaScript object" }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1011): the first thing its author ran into.", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1011）。作者が最初につまずいた所。" }
+    },
+    {
+      "id": "state-content-ignored",
+      "lint": [{ "code": "wcs/state-content-ignored", "severity": "warning" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes JSON inside a `<wcs-state>` — a `<script type=\"application/json\">` or bare text — with no `state=`, `src=` or `json=`.", "ja": "`state=`・`src=`・`json=` の無い `<wcs-state>` の中に JSON を書く —— `<script type=\"application/json\">` か、文字のまま。" },
+      "effect": { "en": "Only a `<script type=\"module\">` in it is read: the element waits for `setInitialState()` and nothing is drawn. Since 5.0 the diagnostics add-on warns once after the page's `load`; up to 4.x nothing said so.", "ja": "中で読まれるのは `<script type=\"module\">` だけで、要素は `setInitialState()` を待ち続け、何も描かれない。5.0 から diagnostics の後付けがページの `load` の後に 1 回警告する。4.x までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/state-content-ignored]" }],
+      "note": { "en": "Found while the recipe app's notes were reproduced (#1005).", "ja": "レシピ帳アプリのメモを再現する中で見つけた（#1005）。" }
+    },
+    {
+      "id": "mount-path-taken",
+      "lint": [{ "code": "wcs/mount-path-taken", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Gives the root state an initial value at a volume's mount path: `recipes: []` beside `<wcs-state mount=\"recipes\">`.", "ja": "ボリュームのマウントパスに、ルートの state で初期値を置く: `<wcs-state mount=\"recipes\">` の隣の `recipes: []`。" },
+      "effect": { "en": "The volume is refused with `will not graft: the root state already has \"recipes\".`, and nothing under it is drawn. Since 5.0 the message says to remove the key or set it to `undefined`, and the paths under it are not reported as missing on top.", "ja": "ボリュームは `will not graft: the root state already has \"recipes\".` で拒まれ、その下は何も描かれない。5.0 から、文面がキーを消すか `undefined` にすると言い、その下のパスを「無い」とは重ねて言わない。" },
+      "evidence": [{ "file": "packages/state/src/scopes/volume.ts", "text": "Remove it from the root state, or set it to undefined." }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1008).", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1008）。" }
+    },
+    {
       "id": "features-attribute-not-root",
       "lint": [{ "code": "wcs/features-invalid", "severity": "warning" }],
       "runtime": "silent", "harm": "broken",
@@ -706,6 +733,24 @@
       "effect": { "en": "A `<wcs-state>` binds the document's `<body>` (and shadow roots), never its `<head>`: the title keeps the braces as written, and nothing says so. A route's `<wcs-head>` is bound, because the router hands its clone to the binder.", "ja": "`<wcs-state>` が束ねるのは文書の `<body>`（とシャドウルート）で、`<head>` はけっして束ねない: タイトルは書いたままの中括弧を出し、何も言わない。ルートの `<wcs-head>` は、router が写しを binder に渡すので束ねられる。" },
       "disposition": "static-only",
       "note": { "en": "Since 4.20 the lint reports it (`wcs/template-syntax`, warning) in an explicit `<head>`, with the page's state readable and `enableMustache` on, and checks no path there. Found by the community-hall seam app, whose CMS wrote `{{pageTitle}}` in the `<title>`; up to 4.19 the lint suggested the comment form there, which is not bound inside `<title>` either. The engine does not walk the head, so it cannot see the braces without a walk of its own.", "ja": "4.20 から lint が報告する（`wcs/template-syntax`、warning）— 明示の `<head>` の中で、ページの state が読めて `enableMustache` が有効のとき。そこのパスは検査しない。継ぎ目アプリ community-hall で見つかった（CMS が `<title>` に `{{pageTitle}}` を書いた）。4.19 までの lint はそこでコメントの形を勧めていたが、`<title>` の中ではそれも束ねられない。エンジンは head を歩かないので、自分で歩かないと中括弧は見えない。" }
+    },
+    {
+      "id": "link-href",
+      "lint": [{ "code": "wcs/link-href", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Gives a `<wcs-link>` its destination as `href` — `href=\"/x\"`, `data-wcs=\"href: .detailUrl\"` — as an `<a>` takes it.", "ja": "`<wcs-link>` に行き先を `href` で渡す（`href=\"/x\"`、`data-wcs=\"href: .detailUrl\"`）。`<a>` の書き方。" },
+      "effect": { "en": "The link reads `to` only: its `<a>` gets no `href`, and a click does nothing. Since 5.0 the router warns once per page; up to 4.x nothing said so.", "ja": "リンクが読むのは `to` だけ: `<a>` に `href` が付かず、押しても何も起きない。5.0 から router が 1 ページに 1 回警告する。4.x までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/router/src/components/Link.ts", "text": "[wcs/link-href]" }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1006).", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1006）。" }
+    },
+    {
+      "id": "guard-throws",
+      "lint": [],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "A route's guard reads data that failed to load, and throws.", "ja": "ルートのガードが、読み込めなかったデータを読んで例外を投げる。" },
+      "effect": { "en": "Since 5.0 it is as if the guard returned `false`: the navigation redirects to the `guard` path, and the error is reported. Up to 4.x the navigation failed: the URL changed and the page before stayed — a blank page on a direct load.", "ja": "5.0 から、ガードが `false` を返したのと同じ: `guard` のパスへリダイレクトし、エラーを報告する。4.x まではナビゲーションが失敗し、URL だけ変わって前の画面が残った（直接開いたときは白紙）。" },
+      "evidence": [{ "file": "packages/router/src/showRouteContent.ts", "text": "[wcs/guard-failed]" }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1010).", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1010）。" }
     },
     {
       "id": "link-without-router",
