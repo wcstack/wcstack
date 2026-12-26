@@ -49,6 +49,7 @@ What it does not see: the notices about an element's own bindings (a stored valu
 | A custom element in a row or a branch gets its inputs after it connects | — | [input-after-connect](#input-after-connect) |
 | `#sync=` is removed | — (lint) | [sync-removed](#sync-removed) |
 | A state that is not an object fails the element's initialization | `#56`, which says what it got | [state-object](#state-object) |
+| A route's guard that throws closes the route | `[wcs/guard-failed]` | [guard-throws](#guard-throws) |
 | The packages that run on Node declare Node 22 or later | npm, on install | [node-22](#node-22) |
 | The `v5-migration` add-on is removed | — (lint) | [v5-migration-removed](#v5-migration-removed) |
 
@@ -268,6 +269,15 @@ What it does not see: the notices about an element's own bindings (a stored valu
 - **Affected**: a page whose server sends `null` for a missing value, a list as the whole state (`[…]`), or a bare value.
 - **Told**: `#56` at run time; the 5.0 lint reports a JSON source it can read (`wcs/state-not-object`, error). 4.34 does not tell it: this was decided after it.
 - **For both**: send an object. Give the keys with empty values when there is nothing (`{"name": "", "roles": []}` rather than `null`), and wrap a list (`{"items": […]}`). It does the same on 4.x.
+
+<a id="guard-throws"></a>
+## A guard that throws closes the route
+
+- **4.x**: a guard (or a loader) that threw, or whose promise rejected, failed the navigation: the URL had changed, the page before stayed — a blank page on a direct load — and nothing went to the `guard` path. The console said `applyRoute failed`, and `navigate()` rejected with what was thrown.
+- **5.0**: it is as if the guard had returned `false`: the navigation is redirected to the route's `guard` path (default `/`), and what was thrown is reported with `console.error` (`[wcs/guard-failed]`). `navigate()` rejects with an `AbortError`, as for any redirect.
+- **Affected**: a page whose guard reads data that can fail to load, and that counted on staying where it was.
+- **Told**: `[wcs/guard-failed]` at run time. 4.34 does not tell it: this was decided after it.
+- **For both**: catch the failure in the guard and return the path to go to (`try { … } catch { return "/error"; }`).
 
 <a id="node-22"></a>
 ## The packages that run on Node declare Node 22 or later
