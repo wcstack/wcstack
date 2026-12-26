@@ -1,10 +1,10 @@
-# Design proposal: an entry that runs a state without a DOM (`@wcstack/state/headless`)
+# Design: an entry that runs a state without a DOM (`@wcstack/state/headless`)
 
 [日本語](./headless-state-design.ja.md)
 
-- **Status**: proposal (2026-12-27). Not implemented. §6 waits for the author's decisions.
+- **Status**: implemented for 5.1 (not released yet). Proposed on 2026-12-27; the author took every recommendation of §6 the same day.
 - **In one line**: a page's `state.js` computes on a server as it is, with no `<wcs-state>` and no happy-dom.
-- **Why**: the study of offering a wcstack app as an MCP server. A tax draft app's `state.js` ran unchanged on Cloudflare Workers, and Muse called it and got the right result (2026-12-27). There was no public entry for it, so the engine was bundled from `src`.
+- **Why**: the study of offering a wcstack app as an MCP server. A tax draft app's `state.js` ran unchanged on Cloudflare Workers, and Muse called it and got the right result (2026-12-27). There was no public entry for it then, so the engine was bundled from `src`.
 
 ---
 
@@ -51,15 +51,15 @@ The engine writes into the definition object it is given. On a server every requ
 - Class instances, `Date`s and functions are shared by reference. Changing one in place crosses requests; the README warns of it.
 - `structuredClone` is not used: it fails on functions and silently drops a class's prototype.
 - The definition's prototype is kept, for a state written as a class.
-- The copy of a frozen definition is writable (the prototype does not do this yet: a write throws).
+- The copy of a frozen definition is writable (in the prototype a write threw).
 
 ## 4. The output: one self-contained file
 
-`dist/headless.js` is a bundle of its own, like `index.esm.js`. Both ways were built and measured on main (5.0.0), gzip:
+`dist/headless.js` is a bundle of its own, like `index.esm.js`. Both ways were built and measured on main (5.0.0), gzip (prototype sizes; as implemented, A is 21,851 B):
 
 | Option | What headless loads | Effect on `split/core.js` |
 |---|---|---|
-| **A. A self-contained bundle (recommended)** | 21,770 B | None |
+| **A. A self-contained bundle (chosen)** | 21,770 B | None |
 | B. An entry in the split build | 27,238 B | 24,820 B to 25,691 B (+3.5 %), past the size gate's +3 % |
 
 With B, sharing cuts the core's chunks differently, and pages that never use headless get heavier. A leaves `core.min.js` (3 B under its limit) unchanged too.
@@ -78,9 +78,9 @@ On plain Node 22, with A:
 - A path that does not exist, a write while read-only and a write to a getter without a setter fail with a sentence.
 - The engine, `list-keys` and `recursion` do not touch `document`. `temporal` does only where it hears an element connect, which v1 never reaches.
 
-## 6. To decide
+## 6. Decided (2026-12-27, all as recommended)
 
-| | Question | Recommendation |
+| | Question | Decision |
 |---|---|---|
 | **H1** | The name | `@wcstack/state/headless` and `createHeadlessState`. `createState` is already the element's method |
 | **H2** | Whether `$watch` and `$stream` run | **Not in v1.** Running them needs an API to connect, disconnect and wait for things to settle, which a computation per request does not need. Add `connect()` when a case asks for it |

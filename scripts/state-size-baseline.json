@@ -10,6 +10,11 @@
     "bytes": 176906,
     "gzip": 62846
   },
+  "headless.js": {
+    "files": 1,
+    "bytes": 58525,
+    "gzip": 21851
+  },
   "split/core.js (with its chunks)": {
     "files": 12,
     "bytes": 58501,

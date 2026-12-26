@@ -8,6 +8,11 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/state`: **a page's state runs without a page** — the entry `@wcstack/state/headless` ([README](./packages/state/README.md#computing-without-a-page-wcstackstateheadless), [design](./docs/headless-state-design.md), #1024). `createHeadlessState(definition)` makes a state from a copy of the object a `<wcs-state>` loads, and `.read(fn)` / `.write(fn)` compute with it on a server, in a worker or in an MCP server, with no DOM and no change to the file. `$watch`, `$stream` and the lifecycle callbacks do not run. Found by offering a tax draft app as an MCP server: its `state.js` computed on Cloudflare Workers as it was, but only with the engine bundled from `src`.
+  - A file of its own, `dist/headless.js` (21,851 B gzip). No other entry's code changes.
+
 ## [5.0.0] — 2026-12-27
 
 **5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.** What a 4.x page writes to do the same on 5.0 is in the [migration guide](./docs/migration-v5.md); run the page on 4.37 first, whose console names what 5.0 changes. The decisions and what each measured are in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). Release candidates: rc.1 (2026-12-06) to rc.5 (2026-12-27).

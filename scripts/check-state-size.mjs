@@ -6,6 +6,7 @@
 // entry's optional `slack` in bytes (a standing allowance for an entry expected to grow; kept
 // across `--update`):
 //   index.esm.js, auto.min.js                 the full entries
+//   headless.js                               `/headless`, a page's state without a DOM (self-contained)
 //   split/core.js (with its chunks)           what a page on `/core` downloads: the entry and every
 //                                             chunk it imports, transitively
 //   split/features/<name>.js (beyond the core) an add-on's own weight: its closure minus the core's
@@ -48,7 +49,7 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 const update = args.includes('--update');
-if (!existsSync(join(dist, 'split/core.js'))) {
+if (!existsSync(join(dist, 'split/core.js')) || !existsSync(join(dist, 'headless.js'))) {
   console.error(`${tag} packages/state/dist is missing or incomplete; run npm run build in packages/state first`);
   process.exit(1);
 }
@@ -65,7 +66,7 @@ function closure(file, seen = new Set()) {
 const sizeOf = (files) => ({ files: files.length, bytes: files.reduce((n, f) => n + readFileSync(f).length, 0), gzip: files.reduce((n, f) => n + gzipOf(f), 0) });
 
 const current = {};
-for (const name of ['index.esm.js', 'auto.min.js']) current[name] = sizeOf([join(dist, name)]);
+for (const name of ['index.esm.js', 'auto.min.js', 'headless.js']) current[name] = sizeOf([join(dist, name)]);
 const core = closure(join(dist, 'split/core.js'));
 current['split/core.js (with its chunks)'] = sizeOf([...core]);
 const beyondCore = (file) => sizeOf([...closure(file)].filter((f) => !core.has(f)));

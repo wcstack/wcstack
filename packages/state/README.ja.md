@@ -257,6 +257,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
+| `@wcstack/state/headless` | 分割ビルドの一部ではなく、DOM のない所でページの state を動かす独立したファイル —— [ページなしで計算する](#ページなしで計算するwcstackstateheadless)。5.1（未リリース）から |
 
 アドオンが入っていない宣言は黙って無視されません。state の読み込み時に
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` を throw し
@@ -3844,6 +3845,51 @@ it("描画結果がスナップショットと一致する", async () => {
 });
 ```
 
+## ページなしで計算する（`@wcstack/state/headless`）
+
+5.1（未リリース）から。ページが読み込む state のファイルは、DOM のない所 —— API のルート・ワーカー・MCP サーバー・
+コマンドラインのツール —— でもそのまま計算に使えます。`<wcs-state>` も happy-dom も、ファイルの変更も要りません:
+
+```js
+import { createHeadlessState } from '@wcstack/state/headless';
+import definition from './state.js';               // ページと同じファイル
+
+export function calculate(input) {
+  const state = createHeadlessState(definition);   // 要求ごとに 1 つ
+  state.write((s) => { s.price = input.price; });
+  return state.read((s) => ({ total: s.total }));
+}
+```
+
+| API | 説明 |
+|---|---|
+| `createHeadlessState(definition)` | 定義の写しから state を 1 つ作る |
+| `.read(fn)` | 読み取り専用で `fn(s)` を呼び、結果を返す。中で書くと throw する |
+| `.write(fn)` | 書ける形で `fn(s)` を呼び、結果を返す |
+
+`s` は state のメソッドの `this` と同じものです: パス・getter・メソッド・`$getAll`・`$resolve`。書いた後に読む getter は、
+同じ `fn` の中でも新しい値です。`fn` は同期です。メソッドの `await` の後の書き込みも効きますが、読む前にそのメソッドを
+待ってください（`await state.write((s) => s.load())`）。
+
+ページが要るものは動きません:
+
+| 宣言 | ページなしでは |
+|---|---|
+| データ・getter・setter・メソッド・`$getAll`・`$setAll`・`$resolve`・`$update`・`$eq`・`$listKeys`・`$recursion` | 動く |
+| `$watch`・`$stream` | 宣言は受けるが始まらない。ストリームの値は `initial` のまま |
+| `$connectedCallback` などのライフサイクル | 呼ばれない |
+| `$command.<name>.emit()` | 受け手がいないので `[]` を返す |
+| `$stateElement` | `null` |
+| `mount=` のボリューム・`bind-component`・DCC | 使えない |
+
+**`$watch` で最新に保っている値は、元のままになります。** 導ける値は getter に書いてください。
+
+**定義は写しますが、中身のすべてではありません。** サーバーではモジュールを全要求が共有するので、プレーンなオブジェクトと
+配列は入れ子まで写し、ある要求の書き込みは別の要求に見えません。クラスのインスタンス・`Date`・`Map`・関数は参照を
+共有します。中を書き換えず、値ごと置き換えてください。オブジェクトの外にあるモジュールの変数も共有されます。
+
+このエントリは独立した 1 ファイルで、エラーの文を含めて gzip で約 22 KB です。ほかのアドオンは足せません。
+
 ## TypeScript サポート
 
 `defineState()` で状態オブジェクトをラップすると、メソッドや getter 内の `this` に型補完が効きます。ランタイムコストはゼロ（アイデンティティ関数）です。**`@wcstack/state/define`** から import してください。`defineState` と型だけを持ち、ほかには何も持ちません（69 B）:
@@ -3904,7 +3950,7 @@ bootstrapState(config?, registry?);
 | `builtinFilterAliases` | それを読むツールのために残してある。中身は空（4.0 にフィルタの別名はない） |
 | `analyzeContract()` | 開発時の contract analyzer。`enableContractAnalyzer` が off なら no-op |
 
-`@wcstack/state/core` は `bootstrapState`・`installFeatures`・`getBindingsReady`・`buildBindings`・`getConfig`・Trusted Types の関数・`defineState`・`VERSION` を export し、各 `@wcstack/state/features/<name>` は自分のアドオンを default export します。ツール向けのサブパスエントリ: `@wcstack/state/parser`（`data-wcs` パーサを DOM 非依存の純関数として公開）、`@wcstack/state/manifest`、`@wcstack/state/wcs-manifest.json`（manifest をビルド済み JSON として公開）。型 `IStateElement` も export されます。
+`@wcstack/state/core` は `bootstrapState`・`installFeatures`・`getBindingsReady`・`buildBindings`・`getConfig`・Trusted Types の関数・`defineState`・`VERSION` を export し、各 `@wcstack/state/features/<name>` は自分のアドオンを default export します。`@wcstack/state/headless` は `createHeadlessState` と型 `HeadlessState` を export します（5.1（未リリース）から）。ツール向けのサブパスエントリ: `@wcstack/state/parser`（`data-wcs` パーサを DOM 非依存の純関数として公開）、`@wcstack/state/manifest`、`@wcstack/state/wcs-manifest.json`（manifest をビルド済み JSON として公開）。型 `IStateElement` も export されます。
 
 ### `<wcs-state>` 要素
 
