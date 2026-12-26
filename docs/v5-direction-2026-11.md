@@ -961,4 +961,4 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
 - 2026-12-27: **拡張 3.0.0 を出した。** main（fc4725fb0、`packages/state/dist` は 5.0.0 のリリースのビルド）で `npm run package`。891 ファイル（2.27.0 の 890 と、5.0 からの正規の出力 `dist/content-mapper.cjs`）、5,205,362 B、SHA-256 `291ae37c8fdabc1d0f50c29ff355853882be6dbbb93aafad9cff6760ea457e8f`。
   - 確かめたこと: vscode-wcs のテスト 2,034 件と型検査。`dist/cli.cjs` は npm の `@wcstack/lint@5.0.0` のものとバイト単位で同じ。
   - 著者が公開した（Marketplace の更新時刻は 2026-12-26 の 23:03Z）。Marketplace の vsix（`…/wcstack-intellisense/3.0.0/vspackage`）の SHA-256 が手元のものと一致し、注釈付きタグ `vscode-wcs-v3.0.0` を fc4725fb0 に付けた。
-  - wcstack-skill の 5.0.0 は main に入っている（wcstack-skill#86・#91）。正式版の後に残るもの: skill のタグ `v5.0.0`、LP（wcstack.github.io は 4.37.1 のまま）、npm `next` の扱い。
+  - wcstack-skill の 5.0.0 は main に入っている（wcstack-skill#86・#91）。skill のタグ `v5.0.0` は 2026-12-27 に付けた（b47da969c）。LP は wcstack.github.io#6。正式版の後に残るもの: npm `next` の扱い。
