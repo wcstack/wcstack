@@ -31,7 +31,7 @@ import { validateScanDeclarations } from "../service/scanDeclarationValidator.js
 import { validateRecursion } from "../service/recursionValidator.js";
 import { validateConfigDeclarations } from "../service/configDeclarationValidator.js";
 import { validateNamedState } from "../service/namedStateValidator.js";
-import { validateMountAttributes } from "../service/mountAttrValidator.js";
+import { validateMountAttributes, validateMountPathTaken } from "../service/mountAttrValidator.js";
 import { validateScopeDeclarations } from "../service/scopeDeclarationValidator.js";
 import { validateSemantics } from "../service/semanticValidator.js";
 import { validateScriptStateUses } from "../service/scriptStateUseValidator.js";
@@ -147,7 +147,8 @@ function validateScope(text: string, options: ValidateDocumentOptions, env: stri
   const found = [
     ...validateText(text, options, applicationSchema, env),
     ...validateStateSources(text, stateTagName, options.locale, fileReader),
-    // a state that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
+    // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
+    // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
@@ -298,6 +299,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   out.push(...validateNamedState(text, bindAttribute, stateTagName, locale));
   // mount= の値検証（runtime の validateVolumeMountPath と同条件・同文言 — name= の鏡映と対称）
   out.push(...validateMountAttributes(text, stateTagName, locale));
+  // mount= のパスにルートの state が値を持っている（runtime はボリュームを拒む）
+  out.push(...validateMountPathTaken(text, stateTagName, locale, fileReader));
   // ボリュームが受け付けない宣言・bind-component と併記した読み込み（4.0 の scopes/volume.ts・component.ts と同条件）
   out.push(...validateScopeDeclarations(text, stateTagName, locale));
   // 単一カテゴリの validator は集約時に code を付与する。

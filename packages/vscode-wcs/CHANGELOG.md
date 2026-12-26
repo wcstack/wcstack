@@ -33,6 +33,12 @@
 - `wcs/tag-definition-unread`: 読めていないクラスの部品のテンプレートも言う —— `${…}` で組み立てたもの、または `<wcs-state bind-component>` を持つ文字列が部品のモジュールに複数あるもの。その中のパスは検査していない。部品ごとに 1 回、部品のファイルのテンプレートの位置に（エディタではマウントする要素の上に）。継ぎ目アプリ org-planner: そこの打ち間違いは通り、1 つの文字列で書いたテンプレートの同じ打ち間違いは報告された。
 - JSDoc の `@typedef {object} Name` と `@property` の行の形を読む（`{Object}`・型の無い `@typedef`・`@prop`・省略可能な `[name]` / `[name=default]`・ドットの名前 —— `object` のフィールドの下の `owner.name`、`object[]` の下の `members[].id`）。`@typedef {{ … }} Name` の形しか読まず、`Name` を素の `object` として、`/** @type {Node[]} */ items: []` の行のフィールドを `wcs/binding-path-missing` と誤報していた（継ぎ目アプリ org-planner）。読めない型の `@property` がある `@typedef` は、今までどおり読まない。
 - `wcs/recursion-unsupported`: `$eqPath` の鍵のパスと `$eqIndex` のパスの `**` を言う（error）。どちらもパスをそのままパターンにするので、呼ぶたびに `**` を拒む: 再帰 getter の `this.$eqPath("selectedId", "tree.**.id")` はどの行でも失敗し、拡張は何も言わなかった（継ぎ目アプリ org-planner）。文面は動く形 `this.$eq(path, this["tree.**.id"])` を案内する。`$eq` / `$eqPath` のパスは `this[…]` と同じに読まれる（`**` は深さに束縛される）ので、`$getAll` のパスと同じに検査する —— `$recursion` の無い `**`、アンカーに合わない `**` を言う。
+- 人が手で書いたレシピ帳アプリ（5.0.0-rc.4）から:
+  - `wcs/state-json-invalid`（新規、error）: JSON で渡す状態（`state=` が指す script・`json=`・`.json` の `src`）が JSON として読めない。引用符の無いキー・単一引用符・コメント・末尾のカンマ・`export default` を見分けて、その場所で言う（#1011）。
+  - `wcs/state-content-ignored`（新規、warning）: 読む元の無い `<wcs-state>` の中に直接書いた JSON・`export default`（#1005）。
+  - `wcs/link-href`（新規、error）: `to` が無く `href` を渡した `<wcs-link>`（#1006）。
+  - `wcs/mount-path-taken`（新規、error）: `mount=` と同じパスの値を持つルートの state（#1008）。
+  - 結果を読めない getter の下のパスは `wcs/binding-path-missing` / `wcs/watch-path-missing` にせず、getter の上で 1 回 `wcs/path-dynamic-unknown`（info）を言う（#1007）。
 
 ## 2.27.0 — 2026-11-29
 

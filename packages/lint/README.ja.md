@@ -259,6 +259,18 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 新しい error は `--errors-only` で出て、新しい warning は `--strict` で落ちます。
 
+## 最初のページで間違えること
+
+5.0（未リリース）から。人が 5.0.0-rc.4 で手で書いたレシピ帳アプリから:
+
+- **`wcs/state-json-invalid`**（error） — JSON で渡す状態（`state=` が指す script、`json=`、`.json` の `src`）が JSON として読めない: 引用符の無いキー、単一引用符、コメント、最後の要素の後のカンマ、`export default`。書き間違えた所で（`src` のファイルなら `src` の上で、ファイルの中の行と一緒に）言います。サーバーのテンプレートが埋める文字（`{{ … }}`・`<%= … %>`）は言いません。
+- **`wcs/state-content-ignored`**（warning） — `state=` / `src=` / `json=` の無い `<wcs-state>` の中に、JSON の script か、JSON・`export default` の文字を書いた。中で読まれるのは `<script type="module">` だけなので、`setInitialState()` を待ち続けて何も描きません。
+- **`wcs/link-href`**（error） — `<wcs-link>` に `href`（属性、`href:`、`attr.href:`）を渡し、`to` が無い: 押しても動かないリンク。
+- **`wcs/mount-path-taken`**（error） — `mount="recipes"` があるのに、ルートの state も `recipes` を持つ（`[]`・`null`）: ボリュームは拒まれます。`undefined` にするか、キーを書かないのが正しい形です。
+- **結果を読めない getter の下は「分からない」であって「無い」ではありません。** `return Array.from(map.values())`、ループで詰めた変数、ボリュームの一覧への `.find(…)`: その下に束ねたパスは検査せず、getter の上で 1 回 `wcs/path-dynamic-unknown`（info）を言います。今までは 1 件ずつ `wcs/binding-path-missing`（`wcs/watch-path-missing`）でした。getter に JSDoc の `@type` を付ければ検査します。
+
+新しい error は `--errors-only` で出て、新しい warning は `--strict` で落ちます。
+
 ## 生成 → 検証 → 修正ループでの利用
 
 安定した diagnostic code・`source:line:col` range・exit code 契約により、CI のゲートにも AI コード生成フローにもそのまま組み込めます: HTML を生成 → `npx @wcstack/lint --errors-only` → 診断を読んで修正 → exit code `0` になるまで再実行。このゲートが覆うのは `data-wcs` のページです: 出力が `not read:` や `nothing to check:` で終わるときは、そのファイルは検査されていません。

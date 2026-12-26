@@ -13,12 +13,19 @@
  *   - 空白は不可
  *   - 予約文字 `$` / `#` / `@` は位置を問わず不可
  *
+ * `wcs/mount-path-taken`（error、5.0 から）: 値は妥当でも、同じ文書のルートの state がそのパスに値を持っていれば、runtime は
+ * `will not graft: the root state already has "p".` でボリュームを拒み、その下は何も描かれない。`recipes: []` のように、一覧の
+ * 初期値をルートに置いた形（人が書いたレシピ帳アプリ — #1008）。`undefined` と、キーが無いのはよい。読めない値（名前・呼び出し）と
+ * getter は、値が分からないので言わない。
+ *
  * pure（DOM / vscode 非依存）。
  */
 
 import { WcsDiagnosticCode } from '../core/diagnostics.js';
 import { getMessages, type MountPathProblem } from '../core/messages.js';
-import { parseWcsStateElements } from '../language/htmlParse.js';
+import { createTemplateTester, findScriptJsonById, parseLoadedScriptBlocks, parseWcsStateElements } from '../language/htmlParse.js';
+import { analyzeStatePaths } from './stateAnalyzer.js';
+import type { FileReader } from './statePathResolver.js';
 import type { BindingDiagnostic } from './bindingValidator.js';
 
 /** runtime の `validPath` と同じ判定（拒む形の種類を返す。妥当なら null）。 */
@@ -64,4 +71,71 @@ export function validateMountAttributes(
   }
 
   return diagnostics;
+}
+
+/** The volumes whose mount path the document's root state already holds a value at (`wcs/mount-path-taken`). */
+export function validateMountPathTaken(
+  html: string,
+  stateTagName: string = 'wcs-state',
+  locale?: string,
+  fileReader?: FileReader,
+): BindingDiagnostic[] {
+  const elements = parseWcsStateElements(html, stateTagName);
+  const insideTemplate = createTemplateTester(html);
+  const volumes = elements.filter((e) => e.mountPath !== null && !insideTemplate(e.tagStart) && findMountPathProblem(e.mountPath) === null);
+  const roots = elements.filter((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
+  // (a root hydrated from a server's snapshot has the volume's data there already: adopted)
+  if (volumes.length === 0 || roots.length !== 1 || /<wcs-ssr[\s>]/i.test(html)) return [];
+  const valueAt = rootValues(html, roots[0], stateTagName, fileReader);
+  if (valueAt === null) return [];
+  const out: BindingDiagnostic[] = [];
+  for (const volume of volumes) {
+    const path = volume.mountPath as string;
+    const value = valueAt(path);
+    if (value === undefined) continue;
+    const flat = value.replace(/\s+/g, ' ');
+    const attribute = /(?:^|\s)(mount\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))/i.exec(html.slice(volume.tagStart, volume.tagEnd));
+    const start = volume.tagStart + (attribute === null ? 0 : attribute.index + attribute[0].length - attribute[1].length);
+    out.push({
+      code: WcsDiagnosticCode.MountPathTaken,
+      start,
+      end: attribute === null ? volume.tagEnd : start + attribute[1].length,
+      message: getMessages(locale).mountPathTaken(path, flat.length <= 30 ? flat : `${flat.slice(0, 29)}…`),
+      severity: 'error',
+    });
+  }
+  return out;
+}
+
+/** What the root state holds at a path, as text; undefined where it holds nothing or the value is not known. Null: not read. */
+function rootValues(
+  html: string,
+  root: ReturnType<typeof parseWcsStateElements>[number],
+  stateTagName: string,
+  fileReader?: FileReader,
+): ((path: string) => string | undefined) | null {
+  const block = parseLoadedScriptBlocks(html, stateTagName).find((b) => b.contentStart >= root.tagEnd && root.scriptBlocks.some((own) => own.contentStart === b.contentStart));
+  if (block !== undefined) {
+    const paths = analyzeStatePaths(block.content);
+    return (path) => {
+      const found = paths.find((p) => p.path === path && p.kind === 'data');
+      if (found?.rawInitial === undefined || found.opaque !== undefined && found.opaque.spread === undefined) return undefined;
+      return /^(?:undefined|void 0)$/.test(found.rawInitial) ? undefined : found.rawInitial;
+    };
+  }
+  const text = root.stateAttr !== undefined ? findScriptJsonById(html, root.stateAttr)
+    : root.srcAttr !== undefined ? (root.srcAttr.endsWith('.json') ? fileReader?.(root.srcAttr) : undefined)
+    : root.jsonAttr;
+  if (text === null || text === undefined) return null;
+  let state: unknown;
+  try {
+    state = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return (path) => {
+    let at: unknown = state;
+    for (const segment of path.split('.')) at = at === null || typeof at !== 'object' ? undefined : (at as Record<string, unknown>)[segment];
+    return at === undefined ? undefined : JSON.stringify(at);
+  };
 }

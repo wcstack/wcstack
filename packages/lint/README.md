@@ -259,6 +259,18 @@ Since 5.0 (not released yet), from the org-planner seam app — an organization 
 
 The new error is printed with `--errors-only`; the new warning fails `--strict`.
 
+## What a first page gets wrong
+
+Since 5.0 (not released yet), from the recipe app a person wrote by hand on 5.0.0-rc.4:
+
+- **`wcs/state-json-invalid`** (error) — a state given as JSON (the script `state=` names, `json=`, a `.json` `src`) that is not JSON: a key without quotes, single quotes, a comment, a comma after the last item, `export default`. Reported at the token, or at the `src` with the line in the file. A text a server's template fills in (`{{ … }}`, `<%= … %>`) is left alone.
+- **`wcs/state-content-ignored`** (warning) — a `<wcs-state>` with no `state=` / `src=` / `json=` that holds a JSON script, or JSON or `export default` as text. Only a `<script type="module">` in it is read, so it waits for `setInitialState()` and draws nothing.
+- **`wcs/link-href`** (error) — a `<wcs-link>` with an `href` (the attribute, `href:`, `attr.href:`) and no `to`: a link that does nothing.
+- **`wcs/mount-path-taken`** (error) — `mount="recipes"` where the root state has a `recipes` of its own (`[]`, `null`): the volume is refused. `undefined`, or no key, is right.
+- **A getter whose result the lint cannot read is unknown, not missing.** `return Array.from(map.values())`, a local filled in a loop, `.find(…)` on a volume's list: the paths bound under it are not checked, and one `wcs/path-dynamic-unknown` info at the getter says so. Each used to be a `wcs/binding-path-missing` (or a `wcs/watch-path-missing`). A JSDoc `@type` on the getter has them checked.
+
+The new errors are printed with `--errors-only`; the new warning fails `--strict`.
+
 ## Use in generate–validate–fix loops
 
 Stable diagnostic codes, `source:line:col` ranges, and the exit-code contract make this CLI a drop-in gate for CI and for AI code-generation flows: generate HTML → `npx @wcstack/lint --errors-only` → read the diagnostics, fix, and re-run until exit code `0`. The gate covers `data-wcs` pages: when the output ends with `not read:` or `nothing to check:`, those files were not checked.

@@ -76,6 +76,13 @@ export const WcsDiagnosticCode = {
   // 5.0 は要素の初期化を `#56` で失敗させる（4.x は `null` を `$stream` / `$features` の TypeError で落とし、配列は
   // オブジェクトとして黙って載せた — #867）。error。
   StateNotObject: "wcs/state-not-object",
+  // JSON で渡す状態（`state=` が指す `<script type="application/json">`・`json=`・`.json` の `src`）が JSON として読めない:
+  // JS のオブジェクトの書き方（引用符の無いキー・単一引用符・コメント・末尾のカンマ・`export default`）が混ざった形
+  // （人が書いたレシピ帳アプリ — #1011）。ランタイムは JSON.parse の SyntaxError で初期化に失敗し、画面には何も出ない。error。
+  StateJsonInvalid: "wcs/state-json-invalid",
+  // `state` / `src` / `json` の無い `<wcs-state>` の中に JSON の script（か JSON・`export default` の文字）を書いた形。
+  // 中で読まれるのは `<script type="module">` だけなので、`setInitialState()` を待ち続けて何も描かない（#1005）。warning。
+  StateContentIgnored: "wcs/state-content-ignored",
   // --- existing binding-expression validators (retrofitted) ---
   FilterUnknown: "wcs/filter-unknown",
   FilterArity: "wcs/filter-arity",
@@ -398,6 +405,9 @@ export const WcsDiagnosticCode = {
   // `display: none` で、利用者がクリックするのはリンクが自分の隣に作る `<a>` なので、ハンドラは走らない。ハンドラは
   // リンクの中の要素（子は `<a>` へ移る）か囲む要素に書き、ハンドラから遷移するなら router の `navigateUrl` に書く。error。
   LinkHandler: "wcs/link-handler",
+  // `<wcs-link>` に `to` が無く、行き先を `href` で渡した形（`href="/x"`・`href: .url`・`attr.href: .url`）。リンクが読むのは
+  // `to` だけなので、生成される `<a>` に href が付かず、押しても何も起きない（人が書いたレシピ帳アプリ — #1006）。error。
+  LinkHref: "wcs/link-href",
   // `<wcs-intersect>` / `<wcs-infinite-scroll>` のリテラルの `root-margin` をブラウザが拒む（`root-margin="200"`・
   // `"0 0 900 0"`）: 値は 1〜4 個、それぞれ px か % の付いた数値で、0 にも単位が要る（Chromium・Firefox で確かめた —
   // `rootMargin must be specified in pixels or percent`）。`<wcs-intersect>` は何も監視せず `observing` が false のまま、
@@ -505,6 +515,9 @@ export const WcsDiagnosticCode = {
   // `<wcs-state mount="...">` の値が runtime の validateVolumeMountPath で raise する形
   // （空・空セグメント・ワイルドカード・予約文字 $ # @）。runtime と同条件・同文言（v2）。
   MountPathInvalid: "wcs/mount-path-invalid",
+  // `mount="p"` と、ルートの state のキー `p`（値が undefined でない）の衝突: ランタイムは「will not graft: the root state
+  // already has …」でボリュームを拒み、その下は何も描かれない（人が書いたレシピ帳アプリの `recipes: []` — #1008）。error。
+  MountPathTaken: "wcs/mount-path-taken",
   // `<wcs-storage key="…">`（と `attr.key:`、`<パス>.key` を渡すスプレッド）。5.0 は `key` を読まず、要素にはキーが無いので、
   // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
   // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
