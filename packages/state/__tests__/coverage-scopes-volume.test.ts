@@ -176,6 +176,46 @@ describe("volume のライフサイクル", () => {
     volume.remove();
     expect(calls).toEqual(["connected:1", "disconnected:1"]);
   });
+
+  it("実行中の $connectedCallback は pendingPromise で知らせ（サーバーが待つ）、connectedCallbackPromise は接ぎ木で決着する", async () => {
+    const opens: (() => void)[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { root, els, settle, read } = await host(
+        `<wcs-state></wcs-state><wcs-state mount="v"></wcs-state><wcs-state mount="w"></wcs-state>`,
+        [{}, {
+          n: 0,
+          async $connectedCallback(this: any) {
+            await new Promise<void>((resolve) => { opens.push(resolve); });
+            this.n++;
+            if (this.n === 2) throw new Error("second");
+          },
+          async $disconnectedCallback() {},
+        }, { $connectedCallback() {} }],
+      );
+      const [, volume, sync] = els;
+      expect(volume.constructor.hasPendingPromise).toBe(true);
+      await settle(); // grafted, though its callback still runs
+      const first = volume.pendingPromise;
+      expect(first).toBeInstanceOf(Promise);
+      expect(sync.pendingPromise ?? null).toBeNull();
+      // back in the page before the first run ended: the second run is what it reports from then on
+      volume.remove();
+      root.appendChild(volume);
+      const second = volume.pendingPromise;
+      expect(second).not.toBe(first);
+      opens[0]();
+      await first;
+      expect([read("v.n"), volume.pendingPromise]).toEqual([1, second]);
+      // a failure is reported, and ends the wait
+      opens[1]();
+      await expect(second).resolves.toBeUndefined();
+      expect([read("v.n"), volume.pendingPromise]).toEqual([2, null]);
+      expect(error.mock.calls.flat().some((x) => (x as Error)?.message === "second")).toBe(true);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
 
 describe("取り除かれた根", () => {

@@ -128,12 +128,28 @@ function fail(v: Volume, message: string): void {
   v.settle = null;
 }
 
+/**
+ * What the element is still doing, for a server (the readiness protocol's `pendingPromise`, as a
+ * `<wcs-fetch>`'s request): its `$connectedCallback`, whose data the server's HTML went out without.
+ * Not `connectedCallbackPromise`: that one says that the volume has grafted, and the root's own
+ * `$connectedCallback` may be waiting for it to call into the volume (README).
+ */
+interface Pending extends HTMLElement {
+  pendingPromise?: Promise<void> | null;
+}
+
 function callLifecycle(v: Volume, name: "$connectedCallback" | "$disconnectedCallback"): void {
   const fn = v.state?.[name];
   if (typeof fn !== "function") return;
   try {
     const r = fn.call(v.chroot);
-    if (r !== null && typeof r === "object" && typeof r.then === "function") r.then(undefined, report);
+    if (r !== null && typeof r === "object" && typeof r.then === "function") {
+      const el: Pending = v.el;
+      const done: Promise<void> = Promise.resolve(r).then(() => {}, report).then(() => {
+        if (el.pendingPromise === done) el.pendingPromise = null;
+      });
+      if (name === "$connectedCallback") el.pendingPromise = done;
+    }
   } catch (e) {
     report(e);
   }
@@ -245,6 +261,8 @@ export function claimVolume(el: HTMLElement, root: Node): Claimed | null {
   const path = el.getAttribute("mount");
   if (path === null) return null;
   const v: Volume = { el, root, path, state: null, engine: null, chroot: null, settle: null };
+  // (a server asks the class first; set here, not in the core's: only a volume has one)
+  (el.constructor as { hasPendingPromise?: boolean }).hasPendingPromise = true;
   /** Takes the mount path on `root`, or says which volume holds it. */
   const take = (): string | null => {
     let held = slots.get(root);

@@ -391,7 +391,7 @@ export class WcsSse extends HTMLElement {
   // 間にサーバが送ったものを落としていた — v4-direction §5.28）。直前に navigate があれば規格の順（ページが
   // 離れる）なのですぐ閉じる。
   //
-  // 4.38 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
+  // 5.0 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
   // タブを閉じる）ページが離れる知らせなので、すぐ閉じる。次のタスクまで待つと、Firefox が先に接続を中断して
   // メッセージを出すことがまれにあった（CI の lending-desk、2026-12-24）。
 

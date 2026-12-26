@@ -741,7 +741,7 @@ describe("WcsSse", () => {
     // the event alone, as a browser dispatches it
     const dispatchBeforeUnload = (): void => { window.dispatchEvent(new Event("beforeunload")); };
     // a page leaving with no navigate event before its beforeunload (the address bar, closing the tab), and the next
-    // task: WebKit closes there while the order is not known (since 4.32), every other browser at once (since 4.38)
+    // task: WebKit closes there while the order is not known (since 4.32), every other browser at once (since 5.0)
     const beforeUnload = (): void => { dispatchBeforeUnload(); vi.advanceTimersByTime(0); };
     let navigation: EventTarget;
     const asBrowser = (vendor: string): void => { vi.spyOn(navigator, "vendor", "get").mockReturnValue(vendor); };
