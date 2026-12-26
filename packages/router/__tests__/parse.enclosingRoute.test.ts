@@ -101,7 +101,7 @@ describe('parse — 囲むルート', () => {
     expect(guarded).toEqual(['/a']);
     expect(failed).toHaveBeenCalledTimes(1);
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('route "/a" has no <script type="module">');
+    expect(errors[0]).toContain('route "/a" has no src and no <script type="module">');
     expect(errors[0]).toContain('redirected to "/"');
   });
 

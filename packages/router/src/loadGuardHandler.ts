@@ -16,15 +16,15 @@ const CSP_GUIDE = "https://github.com/wcstack/wcstack/blob/main/docs/csp.md";
  * 元のエラーを主にして CSP は参照先を添えるに留める。
  *
  * blob: の import は、router を読み込んだ `<script>` の nonce を引き継ぐので、そこに nonce を
- * 付ければ通る（docs/csp.md §5）。ガードは state と違ってインライン専用（`<wcs-route>` 直下の
- * `<script>`）なので、`src=` に逃がすという回避策が無い。nonce を付けられない構成で CSP を敷くなら、
- * blob: の許可が必須になる。
+ * 付ければ通る（docs/csp.md §5）。nonce を付けられない構成なら、`src=` で外部ファイルに出せば
+ * blob: を経由しない（5.0、#1003）。
  */
 function describeImportFailure(error: unknown, firstError: unknown, cspBlocked: boolean): string {
   if (cspBlocked) {
     return `The guard <script> was blocked by Content-Security-Policy. ` +
-      `Guard scripts are inline-only and are evaluated through a blob: URL: ` +
-      `give the page's nonce to the <script> that loads @wcstack/router, or allow blob: in script-src. See ${CSP_GUIDE}`;
+      `An inline guard script is evaluated through a blob: URL: move it to a file ` +
+      `(<${config.tagNames.guardHandler} src="./guard.js">), give the page's nonce to the <script> that loads @wcstack/router, ` +
+      `or allow blob: in script-src. See ${CSP_GUIDE}`;
   }
   const detail = `loadGuardHandler: failed to import guard script. ` +
     `data: URL error: ${(error as Error)?.message ?? String(error)}` +
@@ -36,9 +36,26 @@ function describeImportFailure(error: unknown, firstError: unknown, cspBlocked: 
     return `${detail}. A guard <script> is evaluated from a blob: URL, against which a relative or ` +
       `root-relative import ("./x.js", "/js/x.js") does not resolve: import a full URL inside the guard function — ` +
       `await import(new URL("/js/x.js", location.href).href) — or a name the page's import map gives ` +
-      `({ "imports": { "@app/": "/js/" } }).`;
+      `({ "imports": { "@app/": "/js/" } }) — or move the guard to a file (<${config.tagNames.guardHandler} src="./guard.js">), ` +
+      `whose imports resolve against it.`;
   }
   return `${detail}. If this page sets a Content-Security-Policy, see ${CSP_GUIDE}`;
+}
+
+/**
+ * `src=` のガード: `<wcs-state src>` と同じく、文書の基準 URL で解決して import する。サーバーでは、
+ * レンダラーがその URL に当てるローカルのモジュールを読む（Node のローダーは http: を読めない）。
+ */
+async function importFile(src: string): Promise<GuardHandler | null> {
+  const url = new URL(src, document.baseURI).href;
+  const target: string = (globalThis as any)[Symbol.for("wcstack.ssr.resolveModule")]?.(url) ?? url;
+  let mod: ScriptModule;
+  try {
+    mod = await import(/* @vite-ignore */ target) as ScriptModule;
+  } catch (e) {
+    raiseError(`loadGuardHandler: failed to import "${src}" (${url}): ${(e as Error)?.message ?? String(e)}`, { cause: e });
+  }
+  return typeof mod.default === "function" ? mod.default as GuardHandler : null;
 }
 
 async function importModule(script: HTMLScriptElement, route: IRoute): Promise<GuardHandler | null> {
@@ -101,13 +118,13 @@ async function importModule(script: HTMLScriptElement, route: IRoute): Promise<G
   return null;
 }
 
-export function loadGuardHandler(script: HTMLScriptElement, route: IRoute): void {
-  importModule(script, route).then(handler => {
+export function loadGuardHandler(source: HTMLScriptElement | string, route: IRoute): void {
+  (typeof source === "string" ? importFile(source) : importModule(source, route)).then(handler => {
     if (handler) {
       route.guardHandler = handler;
     } else {
       // default export が関数でない: 黙ってリダイレクトに倒すと理由が分からないので知らせる
-      console.error(`${config.tagNames.guardHandler}: the <script type="module"> has no default-exported function, so the route's guard redirects every navigation.`);
+      console.error(`${config.tagNames.guardHandler}: ${typeof source === "string" ? `"${source}"` : `the <script type="module">`} has no default-exported function, so the route's guard redirects every navigation.`);
       // ハンドラが取得できなかった場合は guardCheck の待ちを解除する
       route.notifyGuardHandlerLoadFailed();
     }

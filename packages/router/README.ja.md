@@ -330,7 +330,7 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 
 #### GuardHandler(wcs-guard-handler)
 
-`<wcs-route>` の子要素として配置し、ガード判定関数を宣言的に定義します。`<script type="module">` の `default export` で判定関数を返してください。`<wcs-guard-handler>` 要素自体はパース後にDOMから除去されます。
+`<wcs-route>` の子要素として配置し、ガード判定関数を宣言的に定義します。`<script type="module">` の `default export` で判定関数を返してください。5.0（未リリース）からは、`src` で指したファイルにも書けます。`<wcs-guard-handler>` 要素自体はパース後にDOMから除去されます。
 
 ```html
 <wcs-route path="/dashboard" guard="/login">
@@ -345,6 +345,7 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 </wcs-route>
 ```
 
+- **ファイルに置く** — 5.0（未リリース）から: `<wcs-guard-handler src="./guard.js"></wcs-guard-handler>` と書き、判定関数をそのファイルの `default export` にする。`src` は `<wcs-state src>` と同じく文書の基準 URL（`<base href>`、無ければページ）で解決し、ファイルの中の相対 `import` はそのファイルを基準に解決する。両方あれば `src` を使う。読み込めないファイルは `console.error` で報告し、インラインのガードと同じくルートを閉じる
 - ハンドラがあればそれだけでガードが有効になり、そのルートへのナビゲーションはどれも（最初の 1 回も）ハンドラを待つ。`guard` 属性は falsy を返したときのリダイレクト先（既定は `/`）
 - 判定関数が `false` を返すとナビゲーションがキャンセルされ、`guard` 属性のパスへ遷移。空でない文字列を返すとそのパスへ遷移（例: `` return `/login?next=${encodeURIComponent(toPath)}` ``）。`toPath` にクエリは含まれない。リダイレクト先に要るなら第 3 引数の `searchParams` から組み直す（`new URLSearchParams(searchParams)`）
 - リダイレクトは、キャンセルしたナビゲーションの履歴エントリを**置き換える**。だから「戻る」で守られた URL へ戻る（そしてすぐまたリダイレクトされる）ことはない。リダイレクトはガードの本来の使い方なので、コンソールには何も出さない。ガード同士が送り合うリダイレクトは、続けて 10 回で止め、最後の 1 回を名指すエラーを出す。リダイレクトされたナビゲーションの `navigate()` / `replace()` は `AbortError` で reject する
@@ -355,10 +356,10 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 - 第 3 引数に進入先マッチ（`params` / `typedParams` / `searchParams` / `routeName`）が渡る。`toPath` / `fromPath` は basename スライス後のパス
 - 中に置いた `<wcs-route>` を守る。その中のどこに置いてもよい — 入れ子のルートの前でも後でも、要素の中でも。親のガードは、子のルートへのナビゲーションでも走る
 - どの `<wcs-route>` の外に置いたものも、`console.error`（`[wcs/guard-handler-ignored]`）で報告する。同じ階層で前にルートがあれば、4.3 より前と同じくそのルートを守り続ける — 中へ移すこと。前にルートが無ければ何も守らない
-- `<script type="module">` がない場合 — HTML を処理するバンドラが取り去ることがある — guard は動かせず、ルートへのナビゲーションはすべて `guard` のパス（既定 `/`）へリダイレクトする。スクリプトの読み込みに失敗したときと同じ。`console.error`（`[wcs/guard-handler-ignored]`）で報告する。4.6 まではルートを守らずに表示した — `guard` 属性があると、逆に表示しなかった。4.7 から閉じる側に倒す
-- スクリプトは `blob:` URL から評価されるので、相対パスやルート相対パスの `import`（`"./guards.js"`、`"/js/guards.js"`）は解決できない。ページとコードを共有するには、関数の中で完全な URL を import する — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — か、ページの import map が与える名前を使う（`{ "imports": { "@app/": "/js/" } }` なら `import { check } from "@app/guards.js"`）。import に失敗したガードは `console.error` で報告され、そのルートを閉じる（入るナビゲーションはすべてリダイレクトする）。4.23 から、報告は `blob:` が基準であることとこの 2 つの書き方を言う — それまでは Content-Security-Policy を案内していた
+- `src` も `<script type="module">` もない場合 — HTML を処理するバンドラが取り去ることがある — guard は動かせず、ルートへのナビゲーションはすべて `guard` のパス（既定 `/`）へリダイレクトする。スクリプトの読み込みに失敗したときと同じ。`console.error`（`[wcs/guard-handler-ignored]`）で報告する。4.6 まではルートを守らずに表示した — `guard` 属性があると、逆に表示しなかった。4.7 から閉じる側に倒す
+- インラインのスクリプトは `blob:` URL から評価されるので、相対パスやルート相対パスの `import`（`"./guards.js"`、`"/js/guards.js"`）は解決できない。ページとコードを共有するには、ガードをファイルに置く（上の `src`）か、関数の中で完全な URL を import する — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — か、ページの import map が与える名前を使う（`{ "imports": { "@app/": "/js/" } }` なら `import { check } from "@app/guards.js"`）。import に失敗したガードは `console.error` で報告され、そのルートを閉じる（入るナビゲーションはすべてリダイレクトする）。4.23 から、報告は `blob:` が基準であることとこの 2 つの書き方を言う — それまでは Content-Security-Policy を案内していた
 - ページの読み込みで、時間のかかるガード（`await import()`、`fetch`）がリダイレクトすると、行き先のルートは `@wcstack/state` がページを走査した後に置かれる。4.23 から、その中身もほかのルートと同じに束縛する。4.22 までは何も束縛されなかった（`data-wcs` は何もせず、1 秒後にコンソールが `[wcs/inserted-unbound]` と言う）— すぐ答えるガードには起きない
-- **Content-Security-Policy 下では**、ガードスクリプトは `blob:` URL 経由で評価されるため、router を読み込む `<script>` にページの nonce を付けるか（blob: の import がその nonce を引き継ぐ）、`script-src blob:` が必要（blob: の import が失敗すると router は `data:` URL で読み直すので `script-src data:` でも通るが、危険の大きい source なので開けないこと）。ガードはインライン専用で、`<wcs-state>` のような `src=` 退避経路は存在しない。詳細は [docs/csp.ja.md](../../docs/csp.ja.md)
+- **Content-Security-Policy 下では**、インラインのガードスクリプトは `blob:` URL 経由で評価されるため、router を読み込む `<script>` にページの nonce を付けるか（blob: の import がその nonce を引き継ぐ）、`script-src blob:` が必要（blob: の import が失敗すると router は `data:` URL で読み直すので `script-src data:` でも通るが、危険の大きい source なので開けないこと）。ファイルに置いたガード（`src`、5.0（未リリース）から）にはどちらも要らない: `script-src` がそのファイルを許せばよい。詳細は [docs/csp.ja.md](../../docs/csp.ja.md)
 - **`require-trusted-types-for 'script'` 下では**、`<wcs-layout>` のテンプレート展開が `wcstack` という名前の Trusted Types policy を通るため、CSP に `trusted-types wcstack;` が必要（または自前の policy を注入する。詳細は [docs/csp.ja.md](../../docs/csp.ja.md) の §7）
 
 #### ルート commit 前のデータロード
