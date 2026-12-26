@@ -76,16 +76,17 @@ async function _parseNode(
         // （README は外に置けば無視されると書いていた）。どちらでもない形と、守れない形は黙らない — その
         // ルートは守られず、保護したページが見えるので console.error（docs/mistake-catalogue.md）
         const route = routeParentNode ?? previousRoute;
-        const script = element.querySelector('script[type="module"]');
+        // `src` が先、無ければ中のスクリプト（`<wcs-state>` と同じ順）。空の `src` は無いのと同じ
+        const source = element.getAttribute("src") || element.querySelector<HTMLScriptElement>('script[type="module"]');
         if (route === null) {
           console.error(`[@wcstack/router] [wcs/guard-handler-ignored] A <${config.tagNames.guardHandler}> outside a <${config.tagNames.route}> guards nothing: put it inside the route it guards.`);
-        } else if (!script) {
+        } else if (!source) {
           // スクリプトの無いハンドラは、読み込めなかったハンドラと同じく閉じる側に倒す: 守るはずのページを開けない。
           // バンドラが HTML のインラインスクリプトを取り去ると、この形になる。以前は「守られない」と知らせて開け、
           // `guard` 属性があれば知らせとは逆に、来ないハンドラを待って描かなかった（docs/seam-apps.md、prod-booking）
           route.enableGuard();
           route.notifyGuardHandlerLoadFailed();
-          console.error(`[@wcstack/router] [wcs/guard-handler-ignored] The <${config.tagNames.guardHandler}> of route "${route.absolutePath}" has no <script type="module">, so its guard cannot run: every navigation into the route is redirected to "${(route as unknown as Element).getAttribute("guard") || "/"}".`);
+          console.error(`[@wcstack/router] [wcs/guard-handler-ignored] The <${config.tagNames.guardHandler}> of route "${route.absolutePath}" has no src and no <script type="module">, so its guard cannot run: every navigation into the route is redirected to "${(route as unknown as Element).getAttribute("guard") || "/"}".`);
         } else {
           if (routeParentNode === null) {
             console.error(`[@wcstack/router] [wcs/guard-handler-ignored] A <${config.tagNames.guardHandler}> outside a <${config.tagNames.route}> guards the route before it, "${route.absolutePath}": put it inside that route.`);
@@ -94,7 +95,7 @@ async function _parseNode(
           // 最初のナビゲーションの guard 相がハンドラを待てるように。属性が無いと待たずに通し、
           // 最初の表示だけ守られなかった（docs/seam-apps.md、router-auth）
           route.enableGuard();
-          loadGuardHandler(script as HTMLScriptElement, route);
+          loadGuardHandler(source, route);
         }
         continue;
       } else if (tagName === "template") {

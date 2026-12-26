@@ -16,7 +16,7 @@
  */
 import type { Engine } from "../engine";
 import type { Pattern } from "../pattern";
-import type { Claimed } from "../hooks";
+import { hooks, type Claimed } from "../hooks";
 import { config } from "../config";
 import { raiseError } from "../parser/raiseError";
 
@@ -159,8 +159,15 @@ function define(tag: string, content: DocumentFragment, mode: ShadowRootMode, st
           // "no value" — since 5.0 the state writes it after a value (the wc-bindable applier profile, A2): a bindable goes back
           // to what the instance started with (producer guidance P1), and one given it before its state is there was given nothing
           const none = value === undefined && bindables.includes(name);
-          if (engine !== null) engine.proxy[name] = none ? copied(byEngine.get(engine)?.initial.get(name)) : value;
-          else {
+          if (engine !== null) {
+            // (told: `$connectedCallback` may be over, or waiting, with the watches not started yet)
+            hooks.given?.(engine, true);
+            try {
+              engine.proxy[name] = none ? copied(byEngine.get(engine)?.initial.get(name)) : value;
+            } finally {
+              hooks.given?.(engine, false);
+            }
+          } else {
             const q = pending.get(this) ?? [];
             pending.set(this, none ? q.filter(([n]) => n !== name) : [...q, [name, value]]);
           }

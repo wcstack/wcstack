@@ -148,6 +148,8 @@ export class WcsState extends HTMLElementBase {
   /** The root's bindings are built (getBindingsReady resolves, whatever `$connectedCallback` does). */
   bound?: boolean;
   private receiveInitial: ((state: Record<string, any>) => void) | null = null;
+  /** What CSS reads as `:state(loading)` / `:state(error)`. */
+  private cssStates?: CustomStateSet;
 
   constructor() {
     super();
@@ -159,6 +161,19 @@ export class WcsState extends HTMLElementBase {
     this.initializePromise = new Promise<void>((resolve) => {
       this.resolveInitialize = resolve;
     });
+  }
+
+  /**
+   * Where the initialization is, for CSS (#1004): `loading` from the first connection until the bindings
+   * are built (a volume: until it grafts), `error` when it failed. The page's own bindings cannot show
+   * either for the root: there are none yet, or never.
+   */
+  phase(name?: "loading" | "error"): void {
+    try {
+      const states = (this.cssStates ??= this.attachInternals().states);
+      states.delete("loading");
+      if (name) states.add(name);
+    } catch { /* no custom states (happy-dom), or a browser that takes dashed names only (Chromium < 125) */ }
   }
 
   connectedCallback(): void {
@@ -184,6 +199,7 @@ export class WcsState extends HTMLElementBase {
       return;
     }
     this.started = true;
+    this.phase("loading");
     const root = this.getRootNode();
     const claimed = hooks.claim?.(this, root);
     if (claimed) {
@@ -196,6 +212,7 @@ export class WcsState extends HTMLElementBase {
         this.loaded = true;
         return claimed.start(object(state), () => this.built());
       }).then(() => {
+        this.phase();
         this.resolveInitialize();
         this.resolveConnected();
       }, (e) => this.fail(e, claimed.lenient));
@@ -345,6 +362,7 @@ export class WcsState extends HTMLElementBase {
   /** The bindings are built (before `$connectedCallback`): getBindingsReady resolves, initializePromise too. */
   private built(): void {
     this.bound = true;
+    this.phase();
     this.resolveInitialize();
   }
 
@@ -355,6 +373,7 @@ export class WcsState extends HTMLElementBase {
    * it, or resolves for a claim that is `lenient` (a volume).
    */
   private fail(e: unknown, lenient?: boolean): void {
+    if (!this.bound) this.phase("error");
     this.report(this.bound ? M.ConnectedFailed : M.InitFailed, e);
     this.resolveInitialize();
     if (lenient) this.resolveConnected();

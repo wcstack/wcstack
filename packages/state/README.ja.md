@@ -424,6 +424,23 @@ Vite の設定に `@wcstack/typescript/vite` の `wcstack()` を足してくだ�
 
 > **Content-Security-Policy 下では:** 5 番（内包 `<script type="module">`）は `blob:` URL 経由で評価されるため、state を読み込む `<script>` にページの nonce を付けるか（blob: の import がその nonce を引き継ぎます）、`script-src blob:` が必要です。厳格な CSP を敷く場合は 4 番（`src="./state.js"`）を使ってください。追加ディレクティブは不要です。なお 5 番の `<script>` はブラウザ自身も評価します。CSP 下では、その `<script>` にも nonce を付けない限りコンソールに違反が 1 件出ます。nonce を付けた場合や CSP が無い場合は、トップレベルのコードが 2 回走ります（副作用を置かないこと）。詳細は [docs/csp.ja.md](../../docs/csp.ja.md)。
 
+### 読み込み中と失敗を表示する
+
+5.0（未リリース）から、`<wcs-state>` は、CSS が [`:state()`](https://developer.mozilla.org/ja/docs/Web/CSS/:state) で読めるカスタム状態を 2 つ持ちます。名前は `<wcs-fetch>` と同じです。
+
+| 状態 | 付いている間 |
+|---|---|
+| `loading` | 最初に接続してから、バインディングが構築されるまで（ボリュームは接ぎ木されるまで） |
+| `error` | 初期化に失敗した: ソースを読めなかったか、ボリュームが拒否された。`$connectedCallback` の失敗は含みません（ページは束ねられています） |
+
+```css
+.spinner, .failed { display: none; }
+body:has(wcs-state:state(loading)) .spinner { display: block; }
+body:has(wcs-state:state(error)) .failed { display: block; }
+```
+
+`data-wcs` で束ねたスピナーは、ルートの state についてはこれを表示できません: 読み込むまでバインディングが無く、失敗すればずっとありません。時間がかかるときだけ出すには、CSS で遅らせてください（`animation: appear .2s .3s both`）。`setInitialState()` を待っている `<wcs-state>` と、ルートを待っているボリュームも `loading` です。ページが後から取りに行くデータは、`<wcs-fetch>` の `loading` / `error` で表示します。`:state()` の無いブラウザ（Chrome 125、Safari 17.4、Firefox 126 より前）ではどちらの状態も付かず、`:state()` を含む規則は無視されます。
+
 ### 追加の状態をマウントする（`mount=`）
 
 状態のツリーは **1 つの root に 1 本**です。状態をモジュールに分けたい場合はボリュームをマウントします。データはマウントパスの位置でルートツリーに接ぎ木され、バインディングは接頭辞付きのパスで読みます。

@@ -119,9 +119,10 @@ export function rootMoved(engine: Engine, phase: string): void {
   }
 }
 
-/** Reports a volume that will not graft, releases its slot and settles its promise. */
+/** Reports a volume that will not graft (`:state(error)` too), releases its slot and settles its promise. */
 function fail(v: Volume, message: string): void {
   report(`${PREFIX(v.path)} ${message}`);
+  (v.el as WcsState).phase("error");
   release(v);
   v.settle?.();
   v.settle = null;

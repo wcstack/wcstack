@@ -929,3 +929,7 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - 衝突は `packages/typescript` の `package.json` と `package-lock.json`、CHANGELOG だけ。`typescript-7`（content mapper の検査が使う）は残し、lock は作り直した。5.0 だけにあるソースも、直すところなしで oxlint と tsrs を通った。
   - sse の README の「4.38（未リリース）」は「5.0（未リリース）」にした（`unreleased-marks.mjs` が 5.0 の側で断るため）。4.38 が出たら「4.38 から」に戻し、CHANGELOG の `[Unreleased]` から sse の項目を外す。
 - 2026-12-25: **e2e のブラウザの更新を main から取り込んだ（#999）。** Playwright 1.66.1（Chromium 161・Firefox 162）になり、このブランチの e2e も #956 の挙動を見られる版で走る。最新の Playwright での週 1 回の実行は main だけ。衝突は CLAUDE.md の 1 か所（全数検査の行はこちらの「12 pages, 126 orders」を残した）。
+- 2026-12-26: **人が書いたレシピ帳アプリ（§4.7、5.0.0-rc.4）から出た要望を 2 つ入れた（#1012）。** `<wcs-guard-handler src>`（#1003）と、`<wcs-state>` の `:state(loading)` / `:state(error)`（#1004）。
+  - サイズ（このブランチのビルド。基準値は rc.4 のまま）: `core.min.js` は 20,416 → 20,477 B（+61 B、**上限まで 3 B**）。core に入れることは著者が受け入れた（2026-12-26）。ルートの読み込みと失敗を知っているのは core だけだからである。次に core へ足す変更は、先に何かを削る。
+  - 同じ PR の CI で e2e が 2 本、再試行で通った。1 本は試験の側（`state-color-palette`: 結び付く前に置いた保存値を、最初の同期が消す。`prod-booking` と同じ形）。もう 1 本は state の欠陥だった: DCC の `$connectedCallback` の後、`$watch` が始まる前にページが渡した入力で、watch が呼ばれない（`garden-plots` の `midori-pager`、Firefox で 200 回に 2 回）。要素の早い書き込みと同じに、始まったときに 1 度呼ぶ。直した後は 300 回とも通った。
+  - 残り: 同じアプリからの指摘 #1005〜#1011 は未着手。ガードを `<wcs-state>` で動かす案は、後で決める。§4.7 の条件を満たしたかは、著者が決める。
