@@ -106,10 +106,13 @@ wc-bindable binding on `<wcs-router>` is the only coupling.
 
 ## Key Points
 
-- **`<base href="/">` is required for deep links.** Without it the router
-  derives its basename from `document.baseURI`, which on a direct load of
-  `/products/3` is the deep path itself — every deep link would then resolve to
-  the app root. (See the router README, "basename resolution order".)
+- **`<base href="/">` pins the app's root for deep links**: a relative URL
+  resolves from it at `/products/3` too. Up to 4.x the router also derived its
+  basename from `document.baseURI`, which without it is the deep path itself on
+  a direct load of `/products/3` — every deep link resolved to the app root.
+  Since 5.0 it derives none, and the app would be at the
+  origin's root without it. (See the router README, "basename resolution
+  order".)
 - **The server needs an SPA fallback**: `server.js` serves `index.html` for any
   extension-less non-API GET (`/products/3`, `/about`, …) so reloads and direct
   links reach the client-side router.
@@ -129,9 +132,12 @@ wc-bindable binding on `<wcs-router>` is the only coupling.
 - **A `/path` target never carries the current query**: keeping the category
   across pages is an explicit choice — `openProduct()` / `goToProducts()`
   append a suffix assembled from `searchParams` (`get categorySuffix()`).
-- **Off-page fetch stays quiet**: `get "productFetch.url"()` returns `undefined`
-  outside the detail page, and `undefined` is never written to an element
-  (write-skip semantics) — `<wcs-fetch>` keeps its last url and does nothing.
+- **Off-page fetch stays quiet**: `get "productFetch.url"()` is derived from the
+  product opened last (`openedId`, kept by a `$watch` on `productId`), so it does
+  not change outside the detail page — `<wcs-fetch>` does nothing there, and a
+  re-visit of the same product shows the value it has. A url that went back to
+  `undefined` would be taken from the element since 5.0, and
+  the next visit would fetch again; up to 4.x the element kept it.
 - **No stale flash**: `detailReady` requires `value.id === productId`, so
   navigating from product A to product B shows the spinner, never A's data
   under B's URL.

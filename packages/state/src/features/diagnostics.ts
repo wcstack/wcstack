@@ -6,16 +6,16 @@
  * nearest name (did-you-mean, the same rule as lint), how to fix it, and a pointer to lint where
  * lint really detects the case. The full `auto` bundle installs it.
  */
-import { chain, first, handled, hooks, known, type Feature } from "../hooks";
+import { chain, first, handled, hooks, known, type Claimed, type Feature } from "../hooks";
 import type { Engine } from "../engine";
 import { parsePath, type Pattern } from "../pattern";
 import { raiseError } from "../parser/raiseError";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 import { config } from "../config";
 import type { WcsState } from "../element";
-import { Binding, K_CUSTOM, K_PROP, type RowPlan, type Spec } from "../dom/view";
+import { Binding, K_PROP, type RowPlan, type Spec } from "../dom/view";
 import { walked } from "../dom/plan";
-import type { StateList } from "../list";
+import type { StateList, StateRow } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
 import { didYouMean, LINT_HINT } from "../diagnostics/guidance";
 import { explain, render } from "../diagnostics/explain";
@@ -219,8 +219,9 @@ function check(engine: Engine): void {
     while (up !== null && !wrote?.has(up)) up = up.parent;
     if (up !== null) continue;
     // under the mount path of a volume on the page still loading: checked again once it settles (3.x D22)
-    const v = [...((engine.root as ParentNode | null)?.querySelectorAll(`${config.tagNames.state}[mount]`) ?? [])]
-      .find((e) => !settled.has(e) && (p.path + ".").startsWith(e.getAttribute("mount") + "."));
+    const covers = [...((engine.root as ParentNode | null)?.querySelectorAll(`${config.tagNames.state}[mount]`) ?? [])]
+      .filter((e) => (p.path + ".").startsWith(e.getAttribute("mount") + "."));
+    const v = covers.find((e) => !settled.has(e));
     if (v !== undefined) {
       done.delete(p);
       void (v as WcsState).initializePromise.then(() => {
@@ -229,6 +230,8 @@ function check(engine: Engine): void {
       });
       continue;
     }
+    // under a volume that was refused or did not load: that is reported, and is why the path is not there (#1008)
+    if (covers.some((e) => (e as unknown as { claimed: Claimed | null }).claimed?.pending?.())) continue;
     // a row of `for: groups.0.items` with a row getter declared on `groups.*.items.*` (#388)
     const w = engine.patterns.peek(parsePath(p.path).pattern);
     let rowGetter = "";
@@ -535,9 +538,10 @@ function loud(t: Token): void {
 const explained = new WeakMap<Engine, Set<string>>();
 
 /**
- * The handler of a delegated `on<type>:` threw, and it reads `event.currentTarget`: that is the root there,
+ * The handler of a delegated `on<type>#delegate:` threw, and it reads `event.currentTarget`: that is the root there,
  * not the element (`getBoundingClientRect` is not a function, a `.value` is undefined). Said once per handler,
- * after the error (the author's decision, docs/v4-direction-2026-10.md §5.2 — a 7GUIs evaluation).
+ * after the error (the author's decision, docs/v4-direction-2026-10.md §5.2 — a 7GUIs evaluation). 5.0 delegates
+ * only what asks for it (`#delegate`, the delegation add-on); every other handler listens on its element.
  */
 function handlerThrew(engine: Engine, path: string, type: string): void {
   let v: any = engine.target;
@@ -547,7 +551,7 @@ function handlerThrew(engine: Engine, path: string, type: string): void {
   if (said === undefined) explained.set(engine, (said = new Set()));
   if (said.has(path)) return;
   said.add(path);
-  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for a delegated on${type}:. Write on${type}#direct:, or use event.target.closest(…). 5.0 puts the listener on the element, as #direct does (docs/migration-v5.md#event-delegation).${LINT_HINT}`);
+  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for on${type}#delegate:. Take #delegate out — the handler then listens on its element — or use event.target.closest(…).${LINT_HINT}`);
 }
 
 // ---------------------------------------------------------------- $on handlers that use this
@@ -755,7 +759,7 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
   for (const s of plan.specs) {
     if (s.plan !== null) planValueTags(s.plan, out);
     for (const br of s.branches ?? []) planValueTags(br.plan, out);
-    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null && s.sync === null) {
+    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null) {
       let n: Node = plan.fragment;
       for (const i of plan.nodePaths[s.node]) n = n.childNodes[i];
       out.add((n as Element).localName);
@@ -770,7 +774,7 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
  * it — what the user enters does not reach state; with `value` among the properties only, state never writes it,
  * and the control's first value replaces the one state had (a saved draft is lost as the page loads). A form
  * control's value goes both ways. Looked at with the undefined elements (the same elements, the same moment);
- * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`, `#sync=`).
+ * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`).
  */
 function formControls(engine: Engine): void {
   const tags = new Set<string>();
@@ -1189,6 +1193,78 @@ function listValue(engine: Engine, l: StateList): void {
   });
 }
 
+// ---------------------------------------------------------------- one object in two arrays (F26, #401)
+
+/** The rows of the data lists (neither a getter's nor under one), by their item, per engine. */
+const rowsByItem = new WeakMap<Engine, WeakMap<object, StateRow[]>>();
+/** The pairs of list paths told about, per engine. */
+const toldShared = new WeakMap<Engine, Set<string>>();
+
+/**
+ * A data list synced: its rows are filed under their items. A row that left, or took another item since, is
+ * passed over when read; an item in one row only keeps an array of one.
+ */
+function fileRows(engine: Engine, l: StateList): void {
+  if (l.pattern.getter || l.pattern.underGetter) return;
+  let byItem = rowsByItem.get(engine);
+  if (!byItem) rowsByItem.set(engine, (byItem = new WeakMap()));
+  for (const r of l.rows) {
+    const o = r.item;
+    if (o === null || typeof o != "object") continue;
+    const rows = byItem.get(o);
+    if (!rows) byItem.set(o, [r]);
+    else if (!rows.includes(r)) byItem.set(o, [...rows.filter((x) => x.alive && x.item === o), r]);
+  }
+}
+
+/** A concrete path: `pattern`'s wildcards filled with `idx`. */
+/**
+ * A list synced whose items all carry an id: since 5.0 its rows are matched by it (list.ts byIds), but only while no
+ * two items share one — then it is matched by reference, as up to 4.x, and a list fetched again draws every row
+ * again (org-planner, mistake 12). Said once per list path (in toldLists: a list told it is not an array has no rows).
+ */
+function duplicateIds(_engine: Engine, l: StateList): void {
+  const p = l.pattern;
+  if (toldLists.has(p)) return;
+  const seen = new Set<unknown>();
+  for (const r of l.rows) {
+    const id = (r.item as { id?: unknown } | null)?.id;
+    if (id == null) return;
+    if (seen.has(id)) {
+      toldLists.add(p);
+      console.warn(`[@wcstack/state] [wcs/duplicate-row-id] "${p.path}" has two rows with the id ${JSON.stringify(id)}: they are matched by reference, not by id — a list fetched again draws them all again.`);
+      return;
+    }
+    seen.add(id);
+  }
+}
+
+const at = (pattern: Pattern, idx: number[]): string => {
+  let i = 0;
+  return pattern.path.replace(/\*/g, () => `${idx[i++]}`);
+};
+
+/**
+ * A write into the item of a data list's row. The engine reaches the lists over the same array and those a
+ * getter connects; the row of another array holding the same object is not reached — its bindings, its row
+ * getters and a `$getAll` over those getters keep the old value; a read of its keys, a `$getAll` over them
+ * included, sees the new one (F26, the known limitation of 4.x). Said once per pair of list paths.
+ */
+function sharedWrite(engine: Engine, p: Pattern, row: StateRow | null, _old: unknown, _value: unknown, direct: boolean): void {
+  if (!row || !direct || p.last === "*") return;
+  const l = row.list;
+  const o = row.item;
+  if (l.pattern.getter || l.pattern.underGetter || o === null || typeof o != "object") return;
+  const other = rowsByItem.get(engine)?.get(o)?.find((x) => x.alive && x.item === o && x.list.arr !== l.arr);
+  if (!other) return;
+  const key = `${l.pattern.path} ${other.list.pattern.path}`;
+  const told = toldShared.get(engine) ?? new Set<string>();
+  if (told.has(key)) return;
+  toldShared.set(engine, told.add(key));
+  const list = at(other.list.pattern, engine.indexesOf(other.list.parentRow));
+  console.warn(`[@wcstack/state] [wcs/shared-object-two-arrays] "${at(p, engine.indexesOf(row))}" was written in an object that is also "${list}.${other.index}", in another array: the write does not reach it there — its bindings, its row getters and a $getAll over those getters keep the old value (#401). Put a copy in each array, or call $postUpdate("${list}") after the write.`);
+}
+
 /**
  * A drain made patterns (`loose`, before its sweep): a getter may have read a path for the first time — in a
  * row added since, or down a branch of its own code. Checked as the bindings' are; a drain that read no new
@@ -1200,44 +1276,27 @@ function drained(engine: Engine): void {
   for (const l of engine.rootLists.values()) if (l.view !== null && l.arr !== null) listValue(engine, l);
 }
 
-// ---------------------------------------------------------------- undefined after a value on an element's input
+// ---------------------------------------------------------------- a style given an object
 
 /** The bindings already told about (once per binding). */
-const toldInputs = new WeakSet<Binding>();
+const toldStyles = new WeakSet<Binding>();
 
 /**
- * A binding to a custom element's input whose value goes from a value to undefined: state never writes undefined
- * to an element's input (B8, dom/view.ts Binding.apply), so the element keeps the value it had while the page
- * says otherwise — a parent replaced by an object without the key (a stored sound saved before the key existed,
- * a link without the value), a getter that starts returning undefined, a filter that gives it
- * (docs/seam-apps.md, music-room). Said once per binding, with what the element keeps (its property; nothing when
- * that reads undefined, as after the element wrote undefined itself). null is written, so a value then null is
- * not told about, nor null then undefined, nor a binding that never had a value. Seen where the value and the
- * one before it meet — the binding's apply, wrapped here (0 B in the core): every change of the value goes through it.
+ * `style:` given an object (JSX's `style={{ width }}`): the element keeps no style, without a word (docs/seam-apps.md,
+ * street-reports). Said once per binding. Seen where the value is — the binding's apply, wrapped here (0 B in the core).
+ * (Up to 4.x this also told a custom element's input that went from a value to undefined, `[wcs/input-undefined]`: the state
+ * did not write it, and the element kept the value. Since 5.0 it is written, and the element restores what it started with.)
  */
-function watchInputs(): void {
+function watchStyles(): void {
   const proto = Binding.prototype;
   const apply = proto.apply;
   proto.apply = function (this: Binding): void {
-    const before = this.value;
     apply.call(this);
-    if (before != null && this.value === undefined && this.kind === K_CUSTOM) inputUndefined(this);
-    // `style:` given an object (JSX's `style={{ width }}`): the element keeps no style, without a word
-    // (docs/seam-apps.md, street-reports). Said once per binding.
-    if (this.name === "style" && this.value !== null && typeof this.value === "object" && !toldInputs.has(this)) {
-      toldInputs.add(this);
+    if (this.name === "style" && this.value !== null && typeof this.value === "object" && !toldStyles.has(this)) {
+      toldStyles.add(this);
       console.warn(`[@wcstack/state] [wcs/style-object] "style: ${this.pattern.path}" on <${(this.node as Element).localName}> is given an object: the element keeps no style. Bind each property (style.width: <path>, a string with its unit) or a CSS string (attr.style: <path>).`);
     }
   };
-}
-
-function inputUndefined(b: Binding): void {
-  const el = b.node as Element;
-  const kept = (el as any)[b.name];
-  if (kept === undefined || toldInputs.has(b)) return;
-  toldInputs.add(b);
-  const p = b.pattern.path;
-  console.warn(`[@wcstack/state] [wcs/input-undefined] "${b.name}: ${p}" on <${el.localName}> is undefined after a value, and state never writes undefined to an element's input: <${el.localName}> keeps ${was(kept)}. Write null to clear it (a wcstack I/O node goes back to its default), or give "${p}" a value. 5.0 writes undefined: the element goes back to what it started with (docs/migration-v5.md#undefined-input).`);
 }
 
 /** A re-set: every path is checked again against the new state. */
@@ -1400,6 +1459,74 @@ function removedDeclarations(target: Record<string, any>): void {
   for (const [old, name] of REMOVED_DECLARATIONS) if (target[old] !== undefined) raise(M.DeclarationRemoved, [old, name]);
 }
 
+// ---------------------------------------------------------------- a volume with no root
+
+/** The root nodes a volume was claimed in, looked at once. */
+const volumeRoots = new WeakSet<Node>();
+
+/**
+ * A volume grafts onto its root node's root `<wcs-state>` and waits for one (#893): with none, nothing is drawn and
+ * nothing said so (3.5.4 reported it; 4.x did not). Looked at once per root node, after the page's `load`: said if no
+ * root `<wcs-state>` is there and the node has bindings. A volume a layout puts on every page waits quietly on a page
+ * with nothing to draw, and still grafts when a root comes.
+ */
+function volumeClaimed(el: Element, root: Node): void {
+  if (volumeRoots.has(root)) return;
+  volumeRoots.add(root);
+  const look = (): void => void setTimeout(() => {
+    const r = root as ParentNode;
+    if (!r.querySelector(`${config.tagNames.state}:not([mount]):not([bind-component])`) && r.querySelector(`[${config.bindAttributeName}]`)) {
+      console.warn(`[@wcstack/state] [wcs/volume-without-root] <wcs-state mount="${el.getAttribute("mount")}"> has no root <wcs-state> to graft onto: nothing is drawn until one is added.`);
+    }
+  });
+  if (document.readyState === "complete") look();
+  else document.defaultView?.addEventListener("load", look, { once: true });
+}
+
+// ---------------------------------------------------------------- where the state comes from
+
+/** What `connectedCallback` starts, and what waits for `setInitialState()`: private members of `WcsState` (element.ts). */
+interface Sourced extends HTMLElement {
+  loadState(): Promise<Record<string, any>>;
+  receiveInitial: unknown;
+}
+
+const MODULE = '<script type="module">export default { … }</script>';
+
+/** The elements looked at (one taken out before its state came starts again). */
+const sourced = new WeakSet<Element>();
+
+/**
+ * A `<wcs-state>` connected, before it loads its state.
+ * - Its JSON (`state=`, `json=`, a `.json` `src`) does not parse: the browser's message says where, not that the text is
+ *   written as a JavaScript object, so what was thrown says that too (#1011).
+ * - It names no source, and holds JSON or `export default` that is not a module script: nothing of it is read, and it
+ *   waits for `setInitialState()` without a word. Told after the page's `load`, if it still waits (#1005).
+ */
+function sources(element: HTMLElement): void {
+  const el = element as Sourced;
+  if (el.hasAttribute("bind-component") || sourced.has(el)) return;
+  sourced.add(el);
+  const src = el.getAttribute("src");
+  if (el.hasAttribute("state") || (src === null ? el.hasAttribute("json") : /\.json(?:[?#]|$)/.test(src))) {
+    const load = el.loadState;
+    el.loadState = () => load.call(el).catch((e: unknown) => {
+      // (`<`: an HTML page came in the file's place, not a mistake in how it is written)
+      if (!(e instanceof SyntaxError) || e.message.includes("'<'")) throw e;
+      throw new SyntaxError(`${e.message} — the state is read as JSON, not as a JavaScript object: keys and strings in double quotes, no comments, no trailing comma. For a JavaScript object use ${MODULE} or src="./state.js".`, { cause: e });
+    });
+    return;
+  }
+  if (src !== null) return;
+  const look = (): void => void setTimeout(() => {
+    if (!el.isConnected || !el.receiveInitial) return;
+    if (!el.querySelector('script[type="application/json"]') && !/^\s*(\{|export\s+default\b)/.test(el.textContent!)) return;
+    console.warn(`[@wcstack/state] [wcs/state-content-ignored] The state written inside <${el.localName}${el.hasAttribute("mount") ? ` mount="${el.getAttribute("mount")}"` : ""}> is not read: it waits for setInitialState(), and nothing is drawn. Put the JSON script outside it and name its id (state="data"), or use json=, src="./data.json" or ${MODULE}.`);
+  });
+  if (document.readyState === "complete") look();
+  else document.defaultView?.addEventListener("load", look, { once: true });
+}
+
 export const diagnostics: Feature = {
   name: "diagnostics",
   hooks,
@@ -1424,15 +1551,22 @@ export const diagnostics: Feature = {
       declaredKeys.set(engine, new Set(keysOf(target)));
     };
     hooks.handlerThrew = handlerThrew;
+    // asked before what claims it, whichever add-on was installed first
+    const claim = hooks.claim;
+    hooks.claim = (el, root) => {
+      sources(el);
+      if (el.hasAttribute("mount")) volumeClaimed(el, root);
+      return claim ? claim(el, root) : null;
+    };
     hooks.element = chain(chain(chain(chain(chain(chain(hooks.element, secondRoot), bodyBinding), renderedCopy), eventBeforeBinding), lookLater), watchUnbound);
     hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
-    hooks.written = chain(chain(chain(hooks.written, written), elementWrote), setterWrote);
+    hooks.written = chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeSetter);
-    hooks.listSynced = chain(chain(hooks.listSynced, listValue), rowsArrived);
+    hooks.listSynced = chain(chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows), duplicateIds);
     hooks.dollar = first(known, hooks.dollar, (_engine, key) => (Object.hasOwn(REMOVED_APIS, key) ? raise(M.ApiRemoved, [key, REMOVED_APIS[key]]) : undefined));
-    watchInputs();
+    watchStyles();
     // (a page restored from the back/forward cache is not leaving any more; a server render has no window to hear)
     globalThis.addEventListener?.("pagehide", () => void (leaving = true));
     globalThis.addEventListener?.("pageshow", () => void (leaving = false));

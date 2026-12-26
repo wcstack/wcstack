@@ -41,6 +41,13 @@ describe("StorageCore", () => {
     expect(commands.every((c) => c.async === undefined)).toBe(true);
   });
 
+  it("load/save/remove はどれも key を要る（wc-bindable 0.11 の requires）。名前は宣言したメンバー", () => {
+    const decl = StorageCore.wcBindable;
+    expect(decl.commands!.map((c) => [c.name, c.requires])).toEqual([["load", ["key"]], ["save", ["key"]], ["remove", ["key"]]]);
+    const members = [...decl.properties.map((p) => p.name), ...decl.inputs!.map((i) => i.name)];
+    for (const c of decl.commands!) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+  });
+
   it("wcBindable inputs/commandsのnameがそれぞれ一意である", () => {
     const inputNames = StorageCore.wcBindable.inputs!.map((i) => i.name);
     const commandNames = StorageCore.wcBindable.commands!.map((c) => c.name);
@@ -54,9 +61,9 @@ describe("StorageCore", () => {
     expect(getter(event)).toEqual({ count: 1 });
   });
 
-  it("初期状態が正しい", () => {
+  it("初期状態が正しい（value は値が無い undefined。5.0 から — 4.x は null）", () => {
     const core = new StorageCore();
-    expect(core.value).toBeNull();
+    expect(core.value).toBeUndefined();
     expect(core.loading).toBe(false);
     expect(core.error).toBeNull();
     expect(core.key).toBe("");
@@ -93,8 +100,8 @@ describe("StorageCore", () => {
       core.remove();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain("[wcs/command-not-ready] save() was refused: there is no key");
-      expect(warn.mock.calls[0][0]).toContain("write `storage-key`");
-      expect(warn.mock.calls[0][0]).toContain("(Said once until the element has a key again.)");
+      expect(warn.mock.calls[0][0]).toContain("Give the element a `storage-key` (its property is `storageKey`; a StorageCore takes `key`)");
+      expect(warn.mock.calls[0][0]).toContain("(Said once until there is a key again.)");
       expect(warn.mock.calls[0][1]).toBe(target);
       // 別の要素は別に 1 回
       new StorageCore().remove();
@@ -237,13 +244,14 @@ describe("StorageCore", () => {
     expect(localStorage.getItem("undef-key")).toBeNull();
   });
 
-  it("undefinedを保存するとvalueはundefinedではなくnullへ正規化される", () => {
+  it("undefinedを保存するとキーは消え、valueは値が無いundefined（5.0。4.x は null）", () => {
     const core = new StorageCore();
     core.key = "undef-normalize-key";
+    core.save({ data: true });
 
     core.save(undefined);
-    // getter は undefined ではなく null を返す（remove()/欠損キーの load() と整合）
-    expect(core.value).toBeNull();
+    // remove()・欠損キーの load() と同じく、値が無い
+    expect(core.value).toBeUndefined();
   });
 
   it("nullを保存するとvalueがnullになる", () => {
@@ -255,13 +263,13 @@ describe("StorageCore", () => {
     expect(core.value).toBeNull();
   });
 
-  it("存在しないキーのload()はnullを返す", () => {
+  it("存在しないキーのload()はundefinedを返す（値が無い。5.0 から — 4.x は null で、束縛の最初の同期が初期値を上書きした）", () => {
     const core = new StorageCore();
     core.key = "nonexistent";
 
     const result = core.load();
-    expect(result).toBeNull();
-    expect(core.value).toBeNull();
+    expect(result).toBeUndefined();
+    expect(core.value).toBeUndefined();
   });
 
   it("JSON以外の文字列はそのまま返す", () => {
@@ -273,7 +281,7 @@ describe("StorageCore", () => {
     expect(result).toBe("not json");
   });
 
-  it("remove()でストレージからキーを削除し、valueをnullにする", () => {
+  it("remove()でストレージからキーを削除し、valueを値が無いundefinedにする（5.0。4.x は null）", () => {
     const core = new StorageCore();
     core.key = "remove-key";
     core.save({ data: "test" });
@@ -281,7 +289,7 @@ describe("StorageCore", () => {
 
     core.remove();
     expect(localStorage.getItem("remove-key")).toBeNull();
-    expect(core.value).toBeNull();
+    expect(core.value).toBeUndefined();
   });
 
   it("target未指定時はイベントが自身にディスパッチされる", () => {
@@ -526,7 +534,7 @@ describe("StorageCore", () => {
       expect(events).toHaveLength(1);
     });
 
-    it("初期nullと同一のnull代入はスキップされる", () => {
+    it("今の値と同一の代入はスキップされる（初期の undefined に undefined、null の後の null）", () => {
       const core = new StorageCore();
 
       const events: any[] = [];
@@ -534,8 +542,11 @@ describe("StorageCore", () => {
         events.push((e as CustomEvent).detail);
       });
 
-      core.value = null; // 初期値もnullなのでスキップ
+      core.value = undefined; // 初期値も undefined なのでスキップ
       expect(events).toHaveLength(0);
+      core.value = null;
+      core.value = null;
+      expect(events).toEqual([null]);
       expect(core.value).toBeNull();
     });
 
@@ -625,7 +636,7 @@ describe("StorageCore", () => {
       core.stopSync();
     });
 
-    it("newValueがnullの場合はvalueをnullにする", () => {
+    it("newValueがnullの場合（ほかのタブで消えた）はvalueを値が無いundefinedにする（5.0。4.x は null）", () => {
       const core = new StorageCore();
       core.key = "null-sync-key";
       core.type = "local";
@@ -638,7 +649,7 @@ describe("StorageCore", () => {
       });
       globalThis.dispatchEvent(event);
 
-      expect(core.value).toBeNull();
+      expect(core.value).toBeUndefined();
 
       core.stopSync();
     });
@@ -839,7 +850,7 @@ describe("StorageCore", () => {
       }));
 
       expect(events).toHaveLength(0);
-      expect(core.value).toBeNull();
+      expect(core.value).toBeUndefined();
 
       core.stopSync();
     });

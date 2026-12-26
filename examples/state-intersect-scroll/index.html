@@ -64,7 +64,8 @@
         };
         const timer = setTimeout(() => {
           signal.removeEventListener("abort", onAbort);
-          resolve();
+          // (an argument: TypeScript 7 checks a JavaScript `new Promise` with no type hint as taking one — TS2810)
+          resolve(undefined);
         }, ms);
         signal.addEventListener("abort", onAbort, { once: true });
       });

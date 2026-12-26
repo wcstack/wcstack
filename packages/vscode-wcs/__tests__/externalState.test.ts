@@ -23,12 +23,12 @@ const STATE = `export default {
     if (paths.includes("hidden")) this.$command.focusIt.emit();
   },
   rename() { this.items[0].on = true; this.items.push({ on: true }); },
-  save(e) { this.label = "s"; },
+  pick(e) { this.label = e.currentTarget.id; },
   $on: { tick(state) { this.label = "z"; } },
 };
 `;
 const MARKUP = `<p data-wcs="textContent: label"></p><ul><template data-wcs="for: items"><li data-wcs="class.on: .on"></li></template></ul>`
-  + `<form data-wcs="onsubmit: save"></form><p data-wcs="textContent: lable2"></p>`;
+  + `<button id="b" data-wcs="onclick#delegate: pick"></button><p data-wcs="textContent: lable2"></p>`;
 
 const reader = (files: Record<string, string>) => (path: string): string | undefined => files[path];
 const codes = (ds: readonly { code: string }[]): string[] => ds.map((d) => d.code).sort();
@@ -59,10 +59,10 @@ describe('外部 state（<wcs-state src>）にもスクリプトの規則をか�
     const push = inFile.find((d) => d.code === 'wcs/array-mutation')!;
     expect(STATE.slice(push.origin!.start, push.origin!.end)).toContain('push');
     // the page's own findings: once each, where they are in the page — one only the handler in the file tells
-    // (`save` does not prevent the submit), and a path the page alone already reported
+    // (`pick` reads event.currentTarget, the root for a `#delegate` handler), and a path the page alone already reported
     const own = found.filter((d) => d.origin === undefined);
     expect(own.map((d) => [d.code, html.slice(d.start, d.end)])).toEqual([
-      ['wcs/submit-without-prevent', 'onsubmit'],
+      ['wcs/delegated-current-target', 'onclick'],
       ['wcs/binding-path-missing', 'lable2'],
     ]);
   });
@@ -81,11 +81,11 @@ describe('外部 state（<wcs-state src>）にもスクリプトの規則をか�
     expect(inState).toContain(result.lines.find((l) => l.startsWith(`app/state.js:${line}:${column} error wcs/nested-assign `)));
     // nothing of the file's under the pages; each page keeps its own findings
     for (const page of ['app/a.html', 'app/b.html']) {
-      expect(result.lines.filter((l) => l.startsWith(`${page}:`)).map((l) => l.split(' ')[2])).toEqual(['wcs/submit-without-prevent', 'wcs/binding-path-missing']);
+      expect(result.lines.filter((l) => l.startsWith(`${page}:`)).map((l) => l.split(' ')[2])).toEqual(['wcs/delegated-current-target', 'wcs/binding-path-missing']);
     }
-    // the file's 4 errors once (not once per page — the fourth is the `$on` entry with no `$eventTokens`), and each
-    // page's wcs/submit-without-prevent (an error since 4.21)
-    expect(result.errorCount).toBe(6);
+    // the file's 4 errors once (not once per page — the fourth is the `$on` entry with no `$eventTokens`); each page's
+    // wcs/delegated-current-target is a warning
+    expect(result.errorCount).toBe(4);
     expect(result.exitCode).toBe(1);
   });
 

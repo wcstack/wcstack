@@ -107,11 +107,13 @@ state 管理の構造テンプレートに置いています。ルートは URL 
 
 ## 押さえどころ
 
-- **ディープリンクには `<base href="/">` が必須。** ないと router は
-  `document.baseURI` から basename を導出するため、`/products/3` を直接
-  ロードするとそのパス自体が basename になり、すべてのディープリンクが
-  アプリルートに解決されてしまいます（router README の「basename 解決順序」
-  参照）。
+- **`<base href="/">` がディープリンクのアプリの根を決める**: `/products/3` で
+  開いても、相対 URL はここから解決されます。4.x までは router も
+  `document.baseURI` から basename を導出したため、これがないと `/products/3` を
+  直接ロードしたときにそのパス自体が basename になり、すべてのディープリンクが
+  アプリルートに解決されていました。5.0からは導出せず、これが
+  なくてもアプリはオリジンの根にあるものとして動きます（router README の
+  「basename の決定順」参照）。
 - **サーバーには SPA フォールバックが必要**: `server.js` は拡張子なし・
   非 API の GET（`/products/3` や `/about`）すべてに `index.html` を返し、
   リロードや直リンクをクライアント側ルーターに届けます。
@@ -132,9 +134,11 @@ state 管理の構造テンプレートに置いています。ルートは URL 
   絞り込みを保つのは明示的な選択 — `openProduct()` / `goToProducts()` は
   `searchParams` から組み立てたサフィックス（`get categorySuffix()`）を
   付け足しています。
-- **ページ外の fetch は沈黙**: `get "productFetch.url"()` は詳細ページ以外で
-  `undefined` を返し、`undefined` は要素に書き込まれない（write-skip
-  セマンティクス）ため、`<wcs-fetch>` は直前の url を保持したまま何もしません。
+- **ページ外の fetch は沈黙**: `get "productFetch.url"()` は最後に開いた商品
+  （`openedId`。`productId` の `$watch` が覚える）から導くので、詳細ページの外では
+  変わらず、`<wcs-fetch>` は何もしません。同じ商品の再訪では、持っている値を
+  そのまま出します。url を `undefined` に戻すと、5.0からは要素の url が
+  無くなり、次の訪問で取り直します（4.x までは要素が持ち続けた）。
 - **stale 表示なし**: `detailReady` は `value.id === productId` を要求する
   ので、商品 A から商品 B への遷移中はスピナーが出て、B の URL の下に A の
   データが見えることはありません。

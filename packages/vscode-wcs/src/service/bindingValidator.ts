@@ -29,29 +29,55 @@ import { collectRecursionSpecs, hasRecursionWildcard, matchesRecursion } from '.
 import { candidateKeyOf, classifyIndexParam, hasIndexSegment, hasUnsafeSegment, isIndexSegment, MAX_INDEX_PARAM, toWildcardForm } from './indexPath.js';
 import { removedFilterMessage } from './removedNames.js';
 import { booleanAttributeText } from './attributeValues.js';
-import { createContractLookup, initModifier, memberRole, type ElementContract } from './elementMembers.js';
-import { isDirectionalSyncDisabled } from './stateBehavior.js';
+import { boundMembers, createContractLookup, initModifier, memberRole, type ElementContract } from './elementMembers.js';
 import { documentDeclaresNoTokens, type TokenKey } from './tokenDeclarations.js';
 
 /** フィルタ名 → FilterInfo のマップ */
 const filterMap = new Map<string, FilterInfo>(BUILTIN_FILTERS.map(f => [f.name, f]));
 
-/** 委譲しないイベント束縛の修飾子（4.0。manifest の `syntax.modifiers.flags` にある）。 */
+/**
+ * イベント束縛（`on*:`）だけが読む修飾子（manifest の `syntax.modifiers.flags` にある）。`direct` は 4.0 の
+ * 「委譲しない」で、5.0 では既定と同じ（受け付けるだけ）。`delegate` は 5.0 の委譲の opt-in（delegation の後付け）。
+ */
 const DIRECT_MODIFIER = 'direct';
+const DELEGATE_MODIFIER = 'delegate';
+const EVENT_ONLY_MODIFIERS = [DIRECT_MODIFIER, DELEGATE_MODIFIER] as const;
 
 /**
- * 左辺（`onclick#prevent,direct`）の修飾子リストにある `direct` の、左辺の中での位置。無ければ -1。
+ * 左辺（`onclick#prevent,direct`）の修飾子リストにある `name` の、左辺の中での位置。無ければ -1。
  * 修飾子は `#` の後ろのカンマ区切り（正本パーサの propModifiers と同じ切り方）。
  */
-function directModifierOffset(property: string): number {
+function modifierOffset(property: string, name: string): number {
   const hash = property.indexOf('#');
   if (hash === -1) return -1;
   let offset = hash + 1;
   for (const raw of property.slice(hash + 1).split(',')) {
-    if (raw.trim() === DIRECT_MODIFIER) return offset + raw.indexOf(DIRECT_MODIFIER);
+    if (raw.trim() === name) return offset + raw.indexOf(name);
     offset += raw.length + 1;
   }
   return -1;
+}
+
+/** 5.0 で外れた `#sync=`（`call` / `connect`）のキー。manifest の `syntax.modifiers.keyValue` にはもう無い。 */
+const SYNC_MODIFIER_KEY = 'sync';
+
+/**
+ * 左辺の修飾子リストにある、キーが `key` の `key=value` 修飾子（trim した原文と、左辺の中での位置）。無ければ null。
+ * キーの前後の空白は、ランタイム（state の dom/plan.ts の flags）と同じく読み飛ばす（`sync = connect`）。
+ */
+function keyValueModifier(property: string, key: string): { text: string; at: number } | null {
+  const hash = property.indexOf('#');
+  if (hash === -1) return null;
+  let offset = hash + 1;
+  for (const raw of property.slice(hash + 1).split(',')) {
+    const eq = raw.indexOf('=');
+    if (eq !== -1 && raw.slice(0, eq).trim() === key) {
+      const text = raw.trim();
+      return { text, at: offset + raw.indexOf(text) };
+    }
+    offset += raw.length + 1;
+  }
+  return null;
 }
 
 /** 束縛の左辺（`onclick#prevent,direct`）の修飾子（`#` の後ろのカンマ区切り、trim 済み）。 */
@@ -61,18 +87,25 @@ function modifiersOf(property: string): string[] {
   return property.slice(hash + 1).split(',').map((m) => m.trim()).filter((m) => m.length > 0);
 }
 
+/** 左辺から修飾子 `name` を外した形（`onclick` + [`prevent`, `delegate`] → `onclick#prevent`。残りが無ければ `onclick`）。 */
+function withoutModifier(property: string, modifiers: readonly string[], name: string): string {
+  const rest = modifiers.filter((m) => m !== name);
+  return rest.length === 0 ? property : `${property}#${rest.join(',')}`;
+}
+
 /**
- * 4.0 が `on*:` を root へ委譲するイベント（`dom/view.ts` の `BUBBLING` の写し。manifest には無いので、
- * `__tests__/delegatedCurrentTarget.test.ts` が src と突き合わせる）。これ以外のイベントは 4.0 でも要素に
- * リスナーを付けるので、`currentTarget` は要素のまま。
+ * 5.0 の `on*#delegate:` を root へ委譲するイベント（delegation の後付け `features/delegation.ts` の `BUBBLING` の写し。
+ * manifest には無いので、`__tests__/delegatedCurrentTarget.test.ts` が src と突き合わせる）。これ以外のイベントは
+ * `#delegate` を書いても要素にリスナーを付けるので、`currentTarget` は要素のまま。5.0 は `#delegate` の無い `on*:` を
+ * どれも要素で聞く（4.x はこの型を既定で委譲した）。
  */
 export const DELEGATED_EVENTS: ReadonlySet<string> = new Set([
   'click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'keyup', 'mousedown', 'mouseup', 'pointerdown', 'pointerup',
 ]);
 
 /**
- * カスタム要素が自分で dispatch しうるイベント。bubbles しない dispatch は 4.0 も要素で聞く
- * （`dom/view.ts` の attachEvent）ので、`currentTarget` がどちらになるか静的に決まらない。
+ * カスタム要素が自分で dispatch しうるイベント。bubbles しない dispatch は委譲の後付けも要素で聞く
+ * （`features/delegation.ts` の delegateTo）ので、`currentTarget` がどちらになるか静的に決まらない。
  */
 const CUSTOM_ELEMENT_OWN_EVENTS: ReadonlySet<string> = new Set(['input', 'change', 'submit']);
 
@@ -86,7 +119,7 @@ interface ElementSiteCandidate {
   readonly end: number;
   /**
    * 文面に出す左辺。outerHTML / outerText は名前（明示のプロパティ形の `.` を外す）、委譲されるイベントは
-   * 書き換え先（書かれた修飾子に `direct` を足した形）
+   * 書き換え先（書かれた修飾子から `delegate` を外した形）
    */
   readonly property: string;
 }
@@ -110,23 +143,6 @@ function collectCurrentTargetHandlers(
     if (readsEventCurrentTarget(params, body)) names.add(name);
   });
   return names;
-}
-
-/**
- * The page's state methods (read as `collectCurrentTargetHandlers` reads them) by handler name, and whether each
- * calls `preventDefault` — what `wcs/submit-without-prevent` needs. A handler that is not here (a function in a
- * data property, a root `src=`) is not known, and the check stays silent on it.
- */
-function collectPreventDefaultHandlers(
-  elements: readonly WcsStateInfo[],
-  html: string,
-  fileReader: FileReader | undefined,
-): ReadonlyMap<string, boolean> {
-  const handlers = new Map<string, boolean>();
-  forEachStateMethod(elements, html, fileReader, null, (name, _params, body) => {
-    handlers.set(name, /\bpreventDefault\b/.test(body));
-  });
-  return handlers;
 }
 
 /**
@@ -216,12 +232,6 @@ export function validateBindings(
     currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader);
     return currentTargetHandlers;
   };
-  // メソッドごとに preventDefault を呼ぶか（`wcs/submit-without-prevent`、遅延収集）
-  let preventDefaultHandlers: ReadonlyMap<string, boolean> | null = null;
-  const getPreventDefaultHandlers = (): ReadonlyMap<string, boolean> => {
-    preventDefaultHandlers ??= collectPreventDefaultHandlers(pathIndex.elements, html, fileReader);
-    return preventDefaultHandlers;
-  };
   // A token named in a binding while no state of the document declares any (no `$commandTokens` / `$eventTokens` key,
   // in states read in full — tokenDeclarations.ts): whether the binding is one a state binds is judged after the loop
   const absentTokenCandidates: { offset: number; start: number; end: number; message: string; severity: 'error' | 'warning' }[] = [];
@@ -229,9 +239,6 @@ export function validateBindings(
   const declaresNoTokens = (key: TokenKey): boolean => (noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key));
   // the members of the document's custom elements (the built-in tags' catalog, the page's own declarations)
   const contractOf = createContractLookup(html, fileReader);
-  // `$behavior: { enableDirectionalInitialSync: false }`: an output is not written when it is bound (dom/wc.ts)
-  let directionalOff: boolean | null = null;
-  const seedsFromElement = (): boolean => !(directionalOff ??= isDirectionalSyncDisabled(html, stateTagName, fileReader));
 
   for (const attr of attrs) {
     const bindings = splitBindingExpressions(attr.value);
@@ -282,23 +289,53 @@ export function validateBindings(
         continue;
       }
 
-      // `#direct`（4.0）はイベント束縛（`on*:`）だけが読む。それ以外（プロパティ・`eventToken.*`・
-      // 明示のプロパティ形 `.onclick:`）ではランタイムが黙って無視する。
+      // `#direct`（4.0）と `#delegate`（5.0）はイベント束縛（`on*:`）だけが読む。それ以外（プロパティ・
+      // `eventToken.*`・明示のプロパティ形 `.onclick:`）ではランタイムが黙って無視する。
       if (!propNoMod.startsWith('on')) {
-        const at = directModifierOffset(parsed.property);
-        if (at !== -1) {
+        for (const name of EVENT_ONLY_MODIFIERS) {
+          const at = modifierOffset(parsed.property, name);
+          if (at === -1) continue;
           const leading = binding.length - binding.trimStart().length;
           diagnostics.push({
             code: WcsDiagnosticCode.TemplateSyntax,
             start: bindingStart + leading + at,
-            end: bindingStart + leading + at + DIRECT_MODIFIER.length,
-            message: msgs.directNotEvent(propNoMod),
+            end: bindingStart + leading + at + name.length,
+            message: msgs.eventModifierNotEvent(name, propNoMod),
             severity: 'warning',
           });
         }
       }
 
       const leadingSpace = binding.length - binding.trimStart().length;
+
+      // `#sync=call` / `#sync=connect` は 5.0 で外れた: 要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に
+      // 読まれる。5.0 の state は知らない修飾子（#33）として束縛を計画するときに拒み、ページの初期化が失敗する。修飾子を
+      // 取らない左辺（構造の for / if / elseif / else と spread）は正本パーサが拒む（bindingSyntaxValidator）ので、重ねない
+      if (!(STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(propNoMod) && propNoMod !== '...') {
+        const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
+        if (sync !== null) {
+          diagnostics.push({
+            code: WcsDiagnosticCode.TemplateSyntax,
+            start: bindingStart + leadingSpace + sync.at,
+            end: bindingStart + leadingSpace + sync.at + sync.text.length,
+            message: msgs.syncModifierRemoved(sync.text),
+            severity: 'error',
+          });
+        }
+      }
+
+      // `attr.on*:` はハンドラを文字列で書き、ブラウザがそれをコードとして実行する。5.0 の state は束縛を計画するときに
+      // 拒む（script-guard の後付け。全部入りの入口に入る — `[wcs/template-syntax]` でページの初期化が失敗する）。
+      // 判定はランタイムと同じ（`attr.` の後が `on` と文字だけ）。4.34 は wcs/v5-migration（info）で予告した
+      if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
+        diagnostics.push({
+          code: WcsDiagnosticCode.TemplateSyntax,
+          start: bindingStart + leadingSpace,
+          end: bindingStart + leadingSpace + propNoMod.length,
+          message: msgs.attrHandler(propNoMod.slice('attr.'.length)),
+          severity: 'error',
+        });
+      }
 
       // 要素そのものを置き換える束縛（`outerHTML:` / `outerText:`）は、for / if テンプレートの中に
       // 置けない — 行や枝はノードを位置で持つ（4.0 は初期化で `[wcs/template-syntax]` #203 を投げる）。
@@ -316,35 +353,22 @@ export function validateBindings(
         }
       }
 
-      // 4.0 が root へ委譲するイベントの束縛（`onclick: select`。`#direct` 無し）で、ハンドラのメソッドが
+      // root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドが
       // イベント引数の `currentTarget` を読む（要素ではなく root になる）。カスタム要素の `input` / `change` /
-      // `submit` は対象外 — コンポーネントが自分で bubbles しない dispatch をすると、4.0 はそれを要素で聞くので、
+      // `submit` は対象外 — コンポーネントが自分で bubbles しない dispatch をすると、委譲の後付けはそれを要素で聞くので、
       // どちらになるかが静的に決まらない（ネイティブの bubbling は root で聞く）。自前の state を持つ template の中かは後で判定する。
+      // `#delegate` の無い `on*:` は 5.0 では要素で聞くので、`currentTarget` は要素（4.x はこの型を既定で委譲した）。
       // The handler is a method name: the root's (`pick`) or a volume's (`cart.pick`); `$command.<name>` is not a method
       if (propNoMod.startsWith('on') && parsed.path !== null) {
         const eventName = propNoMod.slice(2);
         const handler = parsed.path.trim();
         const modifiers = modifiersOf(parsed.property);
-        // `<form data-wcs="onsubmit: login">` without `#prevent`: the browser submits the form too — the page
-        // reloads, or with the router a GET puts the fields (a password too) in the URL and the history
-        // (docs/seam-apps.md, router-auth). Silent when the handler calls preventDefault, when it is not a method the
-        // page declares (it cannot be read), and on a form with an `action` (a native submission may be meant).
-        // Always a bug where it speaks, so an error (since 4.21; a warning up to 4.20 — the ledger-repair seam app:
-        // `--errors-only` hid it, and the password went into the URL).
-        if (eventName === 'submit' && attr.tagName === 'form' && !modifiers.includes('prevent')
-          && getPreventDefaultHandlers().get(handler) === false
-          && !/\saction\s*=/i.test(openTagBefore(html, attr.valueStart))) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.SubmitWithoutPrevent,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            message: msgs.submitWithoutPrevent(handler),
-            severity: 'error',
-          });
-        }
-        // (not on a `<wcs-link>`: its handler never runs — `wcs/link-handler` says so, and `#direct` would not help)
+        // (`<form data-wcs="onsubmit: login">` without `#prevent` was wcs/submit-without-prevent, an error, up to 4.x:
+        // the browser sent the form too. 5.0's `onsubmit:` keeps it from sending a form that names neither where nor
+        // how — state's dom/plan.ts `sends` — and one that names either is meant to be sent, so the rule is gone)
+        // (not on a `<wcs-link>`: its handler never runs — `wcs/link-handler` says so, and taking `#delegate` off would not help)
         if (DELEGATED_EVENTS.has(eventName)
-          && !modifiers.includes(DIRECT_MODIFIER)
+          && modifiers.includes(DELEGATE_MODIFIER)
           && attr.tagName !== undefined
           && attr.tagName !== LINK_TAG
           && !(attr.tagName.includes('-') && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName))
@@ -354,8 +378,9 @@ export function validateBindings(
             offset: attr.valueStart,
             start: bindingStart + leadingSpace,
             end: bindingStart + leadingSpace + propNoMod.length,
-            // 書き換え先の左辺: 書かれた修飾子に `direct` を足す（`onclick#prevent` → `onclick#prevent,direct`）
-            property: `${propNoMod}#${[...modifiers, DIRECT_MODIFIER].join(',')}`,
+            // 書き換え先の左辺: 書かれた修飾子から `delegate` を外す（`onclick#prevent,delegate` → `onclick#prevent`、
+            // `onclick#delegate` → `onclick`）
+            property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
             eventName,
             handler,
           });
@@ -583,8 +608,7 @@ export function validateBindings(
                 const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
                 const target = scopedPaths.find((p) => p.path === written);
                 if (target === undefined || target.kind !== 'computed' || target.settable === true) continue;
-                // (the page's `$behavior` is read only now: a getter without a setter is what this is about)
-                const atInit = write.seeds && seedsFromElement();
+                const atInit = write.seeds;
                 if (!atInit && !write.listens) continue;
                 const pathStart = bindingStart + binding.indexOf(parsed.path);
                 diagnostics.push({
@@ -874,10 +898,7 @@ interface OutputWrite {
   readonly name: string;
   /** For a spread: the member, written under the spread's path (`<path>.<member>`). Null for a member written out. */
   readonly member: string | null;
-  /**
-   * The element writes when it is bound, so the state fails to initialize — unless the page turned
-   * `enableDirectionalInitialSync` off (the caller's to read: only a binding on a getter needs it).
-   */
+  /** The element writes when it is bound, so the state fails to initialize (5.0: there is no opt-out). */
   readonly seeds: boolean;
   /** The element writes each time it reports a value (no `#ro`). */
   readonly listens: boolean;
@@ -888,14 +909,14 @@ interface OutputWrite {
 /**
  * The writes a custom element makes through one binding, as the runtime wires it (state's dom/wc.ts `attachProperty`
  * — checked against the runtime, __tests__/stampRallyLint.test.ts):
- *   - an output-only member (in `properties`, not in `inputs`) is written when it is bound — unless `#init=none`, or
- *     the page turned `enableDirectionalInitialSync` off — and each time its event fires, unless `#ro`
+ *   - an output-only member (in `properties`, not in `inputs`) is written when it is bound — unless `#init=none` — and
+ *     each time its event fires, unless `#ro`
  *   - a two-way member (in both) is written each time its event fires, unless `#ro`, and when it is bound only with
  *     `#init=element` (`#init=auto` writes when the state's value is undefined, which cannot be known here)
  *   - an input-only member is never written by its element; an event binding, `class.` / `attr.` / `style.` and a
  *     member the element does not declare are not member bindings
- * A spread binds every declared member but one bound explicitly after it (`later`, the bindings that follow), with
- * no modifiers. `property` is the left side without modifiers, `written` as written. A binding through which the
+ * A spread binds every declared member but a handle (an output-only `semantics: "handle"`: 5.0 binds no path to one —
+ * wcs/handle-bound-as-value) and one bound explicitly after it (`later`, the bindings that follow), with no modifiers. `property` is the left side without modifiers, `written` as written. A binding through which the
  * element writes nothing (`#ro,init=none`, a two-way member's `#ro`) gives no write.
  */
 function outputWrites(
@@ -906,8 +927,8 @@ function outputWrites(
 ): OutputWrite[] {
   if (property === '...') {
     const explicit = new Set(later.map((b) => parseBindingExpression(b).property.replace(/#.*$/, '').trim().replace(/^\./, '')));
-    return contract.properties
-      .filter((name) => !explicit.has(name))
+    return boundMembers(contract)
+      .filter((name) => contract.properties.includes(name) && !explicit.has(name))
       .map((name) => {
         const twoWay = memberRole(contract, name) === 'two-way';
         return { name, member: name, seeds: !twoWay, listens: true, twoWay };
@@ -918,7 +939,7 @@ function outputWrites(
   // (`once:` without the dot is an event binding — wcs/on-prefixed-member; a dotted name is a namespace)
   if (name.includes('.') || (!explicitForm && /^on\w/.test(name))) return [];
   const role = memberRole(contract, name);
-  if (role === null || role === 'input') return [];
+  if (role === null || role === 'input' || !boundMembers(contract).includes(name)) return [];
   const modifiers = modifiersOf(written);
   const init = initModifier(modifiers);
   // (`#init=state` / `#init=auto` on an output-only member: the runtime refuses the binding for that, not for the path)
@@ -926,12 +947,6 @@ function outputWrites(
   const seeds = role === 'output' ? init === null || init === 'element' : init === 'element';
   const listens = !modifiers.includes('ro');
   return seeds || listens ? [{ name, member: null, seeds, listens, twoWay: role === 'two-way' }] : [];
-}
-
-/** The start tag holding the attribute value at `valueStart` (from its `<` to the value). */
-function openTagBefore(html: string, valueStart: number): string {
-  const lt = html.lastIndexOf('<', valueStart);
-  return lt === -1 ? '' : html.slice(lt, valueStart);
 }
 
 /**

@@ -2,7 +2,7 @@
  * Wiring to custom elements that declare the wc-bindable protocol:
  *   static wcBindable = { protocol: "wc-bindable", version: 1,
  *     properties: [{ name, event, getter?, semantics? }],   // element → state
- *     inputs:     [{ name, attribute? }],                    // state → element
+ *     inputs:     [{ name, attribute?, initial? }],          // state → element
  *     commands:   [{ name, async? }] }                       // state invokes
  * Property bindings take their direction and initial authority from the declaration;
  * `command.<m>:` subscribes a method to a command token; `eventToken.<p>:` fires an event
@@ -30,6 +30,16 @@ export interface Bindable {
   /** The settable members. Their `attribute` hint is not used: the element reflects its own attributes. */
   inputs: Set<string>;
   commands: Set<string>;
+  /**
+   * What a path is bound to — the members a spread expands, in this order: the outputs that are not handles (since 5.0: a live
+   * resource is not a value, `eventToken.<output>:` receives one), then the inputs (a handle that is one too is a member).
+   */
+  members: Set<string>;
+  /**
+   * The two-way members whose element holds the value when a binding is made: their input declares
+   * `initial: "target"` (proposed upstream as wc-bindable-protocol#67).
+   */
+  held: Set<string>;
 }
 
 const bindableByClass = new WeakMap<CustomElementConstructor, Bindable | null>();
@@ -40,11 +50,16 @@ export function readBindable(cls: CustomElementConstructor): Bindable | null {
   const decl = (cls as any).wcBindable;
   let out: Bindable | null = null;
   if (decl !== null && typeof decl === "object" && decl.protocol === "wc-bindable" && Number.isInteger(decl.version) && decl.version >= 1) {
-    out = { properties: new Map(), inputs: new Set(), commands: new Set() };
+    out = { properties: new Map(), inputs: new Set(), commands: new Set(), members: new Set(), held: new Set() };
     for (const p of decl.properties ?? []) {
       out.properties.set(p.name, { event: p.event, getter: typeof p.getter === "function" ? p.getter : null, occurrence: p.semantics === "event" });
+      if (p.semantics !== "handle") out.members.add(p.name);
     }
-    for (const i of decl.inputs ?? []) out.inputs.add(i.name);
+    for (const i of decl.inputs ?? []) {
+      out.inputs.add(i.name);
+      out.members.add(i.name);
+      if (i.initial === "target") out.held.add(i.name);
+    }
     for (const c of decl.commands ?? []) if (c !== null && typeof c === "object" && typeof c.name === "string") out.commands.add(c.name);
   }
   bindableByClass.set(cls, out);
@@ -64,20 +79,24 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
   const tag = el.localName;
   if (!tag.includes("-")) return attach(null);
   const r = registryOf(el);
+  // What the element's class refuses — a member it does not declare, an `#init=` its shape does not allow, a handle, a
+  // command or a property it lacks — fails that binding alone, whenever the class arrives (5.0). Up to 4.x a class
+  // defined before the page was bound failed the whole page for it, and one defined after failed the binding: the
+  // order the scripts arrived in decided whether the page was drawn (#834)
   const run = (): void => {
-    const cls = r.get(tag);
-    r.upgrade(el);
-    attach(cls ? readBindable(cls) : null);
-  };
-  if (r.get(tag)) return run();
-  // later, outside any drain: a failure is the binding's; it and what was applied are reported by
-  // a drain (one for every element the definition upgrades: one `$renderedCallback`)
-  pending(r.whenDefined(tag), owner, () => {
     try {
-      run();
+      const cls = r.get(tag);
+      r.upgrade(el);
+      attach(cls ? readBindable(cls) : null);
     } catch (error) {
       failSpec(engine, error, s, el);
     }
+  };
+  if (r.get(tag)) return run();
+  // later, outside any drain: the failure and what was applied are reported by a drain (one for every
+  // element the definition upgrades: one `$renderedCallback`)
+  pending(r.whenDefined(tag), owner, () => {
+    run();
     engine.schedule();
   });
 }
@@ -88,7 +107,7 @@ export function whenDefined(engine: Engine, s: Spec, el: Element, owner: Block |
  */
 function pending(p: Promise<unknown>, owner: Block | null, fn: () => void): void {
   let f: (() => void) | null = fn;
-  if (owner !== null) (owner.cleanups ??= []).push(() => {
+  if (owner) (owner.cleanups ??= []).push(() => {
     f = null;
   });
   void p.then(() => f?.());
@@ -99,16 +118,12 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   row: StateRow | null, owner: Block | null, bd: Bindable): Binding {
   const out = bd.properties.get(name) ?? null;
   const input = bd.inputs.has(name);
-  // enableDirectionalInitialSync off (3.x opt-out): no member checks (and no init= / sync=, see
-  // plan.ts); state wins every initial sync, output-only included
-  const directional = engine.directional;
-  if (directional && out === null && !input) raise(M.MemberUndeclared, [name, el.localName]);
+  if (!bd.members.has(name)) raise(out ? M.HandleBound : M.MemberUndeclared, [name, el.localName]);
   // what the member's shape allows: output-only takes element / none, input-only state / none, two-way any
   const init = spec.init;
-  const refused = out === null ? init === "element" || init === "auto" : !input && (init === "state" || init === "auto");
+  const refused = out ? !input && (init === "state" || init === "auto") : init === "element" || init === "auto";
   if (refused) raise(M.InitIncompatible, [init, name]);
-  if (spec.sync === "connect" && out === null) raise(M.SyncConnectNeedsOutput, [name]);
-  const outputOnly = directional && out !== null && !input;
+  const outputOnly = out !== null && !input;
   const b = new Binding(engine, K_CUSTOM, el, name, pattern, row, owner, spec.filters, undefined);
   b.inFilters = spec.inFilters;
   // state → element (every member but an output-only one)
@@ -117,41 +132,45 @@ export function attachProperty(engine: Engine, spec: Spec, el: Element, name: st
   // handlers whatever the order written: a command one of them issues dispatches the next event before this one is
   // done, and the older value was written last (#965). Attached in the order written all the same — a token written
   // first hears what a later input makes the element say at once
-  if (out !== null && !spec.ro) {
+  if (out && !spec.ro) {
     el.addEventListener(out.event, (e) => {
       if (e.target !== el) return;
       let v: unknown;
-      if (out.getter !== null) v = out.getter(e);
+      if (out.getter) v = out.getter(e);
       else {
         v = (e as CustomEvent).detail;
         // the protocol's default getter: diagnostics tells the two shapes it can see are wrong
         if (!out.occurrence) hooks.detail?.(el, name, v);
       }
-      if (b.applying && Object.is(v, b.value)) return; // our own write echoing back
+      // our own write echoing back — after undefined, whatever the element restored
+      if (b.applying && (b.value === undefined || Object.is(v, b.value))) return;
       v = pipe(b.inFilters, v);
       // the element already shows this value: the apply this write causes must not echo it
       // back to the element it came from
-      if (b.filters === null) b.value = v;
+      if (!b.filters) b.value = v;
       engine.write(b.pattern, b.row, v, out.occurrence, true);
     }, true);
   }
-  // initial authority: output-only members seed state from the element, others the other way
-  const authority = init ?? (outputOnly ? "element" : "state");
+  // initial authority: output-only members seed state from the element, others the other way — but (5.0) a two-way
+  // member whose input declares `initial: "target"` is held by the element: `<wcs-storage>`'s loaded value, a trigger's
+  // false (the proposal of wc-bindable-protocol#67). `#init=` still decides for one binding
+  const authority = init ?? (outputOnly ? "element" : out && bd.held.has(name) ? "held" : "state");
   if (authority === "state") {
     if (!outputOnly) engine.applyBinding(b);
-  } else if (authority === "element" || authority === "auto") {
-    const seed = (): void => {
-      if (owner !== null && !owner.alive) return;
-      if (authority === "auto" && engine.readUntracked(b.pattern, b.row) !== undefined) {
-        if (!outputOnly) engine.applyBinding(b);
-        return;
-      }
-      const snapshot = (el as any)[name];
-      if (b.filters === null) b.value = snapshot; // seeded from the element: nothing to write back
+  } else if (authority !== "none") {
+    // (read now: since 5.0 the element is connected when its bindings are made, in a row and a branch too — 4.x's
+    // `#sync=connect` waited for that, and is gone)
+    const snapshot = (el as any)[name];
+    // `#init=auto`: the state, when its path has a value. Otherwise the state when the element has no value (5.0: `undefined`
+    // seeds nothing — `value#init=element` over a key not stored keeps the seed and saves it; up to 4.x the undefined replaced
+    // it), and for a held member also when code has written the path since the state loaded (not the seed any more:
+    // engine.wrote). An output-only member then keeps what its path holds
+    if (authority === "auto" ? engine.readUntracked(b.pattern, b.row) !== undefined : snapshot === undefined || authority === "held" && engine.wrote.has(b.pattern)) {
+      if (!outputOnly) engine.applyBinding(b);
+    } else {
+      if (!b.filters) b.value = snapshot; // seeded from the element: nothing to write back
       engine.write(b.pattern, b.row, snapshot, false, true);
-    };
-    if (spec.sync === "connect" && !el.isConnected) void Promise.resolve().then(seed);
-    else seed();
+    }
   }
   return b;
 }
@@ -168,31 +187,31 @@ export function attachCommand(engine: Engine, spec: Spec, el: Element, owner: Bl
   const method = spec.name;
   // (the path, "$command.<token>")
   const token = engine.command(spec.token!.slice(9));
-  const call = bd === null ? hooks.nativeCommand?.(el, method) : null;
+  const call = bd ? null : hooks.nativeCommand?.(el, method);
   if (!call) {
-    if (bd === null) noBindable(M.NoBindable, el, `command.${method}`);
+    if (!bd) noBindable(M.NoBindable, el, `command.${method}`);
     if (!bd.commands.has(method)) noBindable(M.NoCommand, el, method);
   }
   const ref = new WeakRef(el);
   const fn = (...args: unknown[]): unknown => {
     const target = ref.deref() as any;
-    if (target === undefined) {
-      unsubscribe();
-      return undefined;
-    }
+    if (!target) return unsubscribe();
     // detached for now (a route hidden with its nodes kept): not called, still subscribed
-    return target.isConnected ? (call ? call(target, args) : target[method](...args)) : undefined;
+    if (target.isConnected) {
+      engine.applyFor(target);
+      return call ? call(target, args) : target[method](...args);
+    }
   };
   const unsubscribe = token.subscribe(fn);
-  if (owner !== null) (owner.cleanups ??= []).push(unsubscribe);
+  if (owner) (owner.cleanups ??= []).push(unsubscribe);
 }
 
 /** `eventToken.<property>: <token>` — the property's event fires the event token. */
 export function attachEventToken(engine: Engine, spec: Spec, el: Element, row: StateRow | null, bd: Bindable | null): void {
   const prop = spec.name;
-  if (bd === null) noBindable(M.NoBindable, el, `eventToken.${prop}`);
+  if (!bd) noBindable(M.NoBindable, el, `eventToken.${prop}`);
   const decl = bd.properties.get(prop);
-  if (decl === undefined) noBindable(M.NoProperty, el, prop);
+  if (!decl) noBindable(M.NoProperty, el, prop);
   const name = spec.token!;
   el.addEventListener(decl.event, (e) => {
     if (e.target !== el) return;
@@ -208,12 +227,11 @@ export function attachEventToken(engine: Engine, spec: Spec, el: Element, row: S
 
 /** `...: path` — one property binding per declared property and input (explicit bindings win). */
 export function attachSpread(engine: Engine, spec: Spec, el: Element, row: StateRow | null, owner: Block | null, bd: Bindable | null): void {
-  if (bd === null) noBindable(M.SpreadNoBindable, el, `"...: ${spec.pattern!.path}"`);
-  const names = new Set([...bd.properties.keys(), ...bd.inputs]);
-  for (const name of names) {
+  if (!bd) noBindable(M.SpreadNoBindable, el, `"...: ${spec.pattern!.path}"`);
+  for (const name of bd.members) {
     if (spec.exclude?.includes(name)) continue;
     const p = engine.pattern(`${spec.pattern!.path}.${name}`);
     const r = p.depth === 0 ? null : row;
-    attachProperty(engine, { ...spec, init: null, sync: null }, el, name, p, r, owner, bd);
+    attachProperty(engine, { ...spec, init: null }, el, name, p, r, owner, bd);
   }
 }

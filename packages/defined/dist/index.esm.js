@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/defined","version":"4.37.1"};
+var pkg = {"name":"@wcstack/defined","version":"5.0.0-rc.5"};
 
 function toAdapter(registry) {
     if (typeof registry !== "object" || registry === null)
@@ -648,7 +648,7 @@ class WcsDefined extends HTMLElement {
     // never let setAttribute stringify null / undefined ("undefined" would be watched
     // as a tag name): `null` removes the attribute (the default), `undefined` restores
     // the attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     set tags(value) {
         reflectAttribute(this, "tags", value);
     }

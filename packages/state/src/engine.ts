@@ -10,15 +10,20 @@ import { hooks, requireFeature } from "./hooks";
 import { INDEX_PARAM, MAX_INDEX_PARAM } from "./parser/define";
 import { report } from "./parser/raiseError";
 
+/** dom/view.ts isLast, repeated (K_RADIO 9, K_CHECKBOX 10): importing view.ts here reorders the bundle. */
+const last = (b: Binding): boolean => b.kind === 9 || b.kind === 10 || b.name === "trigger";
+
 /** Declarations an add-on serves: without it installed they fail instead of doing nothing. */
 const DECLARATIONS: [string, string][] = [["$watch", "temporal"], ["$stream", "temporal"], ["$listKeys", "list-keys"], ["$recursion", "recursion"]];
 
 /**
- * The options of `$behavior` (each true by default): what an engine reads them as is `mustache` / `guard` / `directional`.
+ * The options of `$behavior`: `enableMustache` (true by default), read as `mustache`. 5.0 removed `sameValueGuard` and
+ * `enableDirectionalInitialSync`: the same-value guard and direction-aware initial sync are always on, and a state that
+ * names one is refused as for any key that is not an option (the diagnostics add-on says that 5.0 removed it).
  * The tooling manifest publishes the same list (`behaviorOptions`, public/manifest.ts — public-surface.test.ts pins
  * them equal; the manifest does not import the engine).
  */
-export const BEHAVIOR_KEYS: readonly string[] = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+export const BEHAVIOR_KEYS: readonly string[] = ["enableMustache"];
 
 /** `**` binds a depth only where a path is read: an assignment, $resolve, $postUpdate and $dependOn refuse it. */
 function unbound(path: string): string {
@@ -114,7 +119,7 @@ function sameValueZero(a: unknown, b: unknown): boolean {
 /** Drops a `$eq` subscription; a key nobody waits for any more leaves the map (it may be a row's item). */
 function unsubEq(source: Pattern, key: unknown, sub: EqSub): void {
   const set = source.eqSubs?.get(key);
-  if (set !== undefined && set.delete(sub) && set.size === 0) source.eqSubs!.delete(key);
+  if (set && set.delete(sub) && set.size === 0) source.eqSubs!.delete(key);
 }
 
 function dig(v: any, segs: readonly string[]): unknown {
@@ -127,14 +132,14 @@ function dig(v: any, segs: readonly string[]): unknown {
 
 /** The row at `depth` on the chain of `row` (itself or an ancestor), or null. */
 export function rowAt(row: StateRow | null, depth: number): StateRow | null {
-  while (row !== null && row.list.depth > depth) row = row.list.parentRow;
-  return row !== null && row.list.depth === depth ? row : null;
+  while (row && row.list.depth > depth) row = row.list.parentRow;
+  return row && row.list.depth === depth ? row : null;
 }
 
 /** The context row of `p`'s list at depth `k` — null when the context is a row of another list. */
 function ctxRow(ctx: StateRow | null, p: Pattern, k: number): StateRow | null {
   const r = rowAt(ctx, k);
-  return r !== null && r.list.pattern === p.lists[k] ? r : null;
+  return r && r.list.pattern === p.lists[k] ? r : null;
 }
 
 /**
@@ -144,10 +149,8 @@ function ctxRow(ctx: StateRow | null, p: Pattern, k: number): StateRow | null {
  */
 export class Engine implements ReconcileHooks {
   target!: Record<string, any>;
-  /** `$behavior` (fixed at construction): `{{ }}` text, the same-value guard, direction-aware initial sync. */
+  /** `$behavior.enableMustache` (fixed at construction): `{{ }}` in text is a binding. */
   mustache!: boolean;
-  guard!: boolean;
-  directional!: boolean;
   readonly patterns: PatternTable;
   readonly strategy: Strategy;
   readonly proxy: Record<string, any>;
@@ -163,12 +166,8 @@ export class Engine implements ReconcileHooks {
    * author's state object is not written to (it may be frozen, or a Proxy that refuses).
    */
   readonly dropped = new Set<string>();
-  /** The node the bindings were mounted on (delegated listeners live here); none before the mount. */
+  /** The node the bindings were mounted on (the delegation add-on listens here); none before the mount. */
   root?: Node;
-  /** Delegated event types → the property (per engine) their element handlers are stored under. */
-  private readonly delegated = new Map<string, symbol>();
-  /** Property (per engine) on a block's top node(s) holding the block, for delegated events. */
-  readonly blockKey = Symbol("wcs.block");
   /** The <wcs-state> element (`this.$stateElement`). */
   element: unknown = null;
   /**
@@ -191,6 +190,11 @@ export class Engine implements ReconcileHooks {
   readonly rootLists = new Map<Pattern, StateList>();
   readonly rootBindings = new Map<Pattern, Set<Binding>>();
   private queue: Binding[] = [];
+  /**
+   * 5.0: the custom elements' inputs of the rows and branches built since the last `connect()`, attached once the blocks
+   * are in the page (dom/view.ts attachSpec).
+   */
+  later: (() => void)[] = [];
   private dirtyLists: StateList[] = [];
   /** Lists over a changed getter, re-synced at the start of the next drain pass. */
   private staleLists: StateList[] = [];
@@ -221,6 +225,13 @@ export class Engine implements ReconcileHooks {
   private fedBack = false;
   private codeWrote = false;
   /**
+   * 5.0: the patterns code has written since the state was loaded — not its seed any more. A two-way member the element holds
+   * at the first sync (`initial: "target"`, dom/wc.ts) takes the state's value on such a path: the page asked for it (a
+   * trigger written true in `$connectedCallback` before the element's package arrived) and must not lose it to the
+   * element's `false`.
+   */
+  wrote = new Set<Pattern>();
+  /**
    * Inside `$renderedCallback` (until an async one settles) or a `$watch` handler: its writes are
    * reactions, fed back like an element's (MAX_RENDER_CHAIN).
    */
@@ -249,7 +260,7 @@ export class Engine implements ReconcileHooks {
   private readonly api: Record<string, unknown> = {
     $untracked: (fn: () => unknown) => {
       const f = this.top;
-      if (f === null) return fn();
+      if (!f) return fn();
       f.untracked++;
       try {
         return fn();
@@ -259,16 +270,16 @@ export class Engine implements ReconcileHooks {
     },
     $eqIndex: (path: string, level = 1) => {
       const row = rowAt(this.ctx, level);
-      if (row === null) raise(M.EqIndexNoRow, [path]);
+      if (!row) raise(M.EqIndexNoRow, [path]);
       const source = this.pattern(path);
       // a getter (or a path under one) changes without a write: an ordinary tracked read, and the
       // row's index is read as `$1` reads it (a moved row compares again)
-      if (source.getter !== null || source.underGetter) {
+      if (source.getter || source.underGetter) {
         this.watchIndex(level);
         return row.index === this.read(source, null);
       }
       const f = this.top;
-      if (f !== null) {
+      if (f) {
         const g = f.getter;
         const watchers = source.eqIndexWatchers ?? (source.eqIndexWatchers = []);
         if (!watchers.some((w) => w.getter === g && w.level === level)) {
@@ -286,7 +297,7 @@ export class Engine implements ReconcileHooks {
     },
     $dependOn: (path: string) => {
       this.resolve(unbound(path), this.ctx);
-      if (this.top !== null && this.top.untracked === 0) this.track(this.rp!, this.rr, this.top);
+      if (this.top && this.top.untracked === 0) this.track(this.rp!, this.rr, this.top);
     },
     $getAll: (path: string, indexes?: number[]) => this.getAll(path, indexes),
     $setAll: (path: string, indexes: number[], value: unknown, options?: { spread?: boolean }) =>
@@ -309,25 +320,29 @@ export class Engine implements ReconcileHooks {
       this.checkArity("$update", path, p, indexes, true);
       const row = this.rowOf(p, indexes, null);
       // (before fn runs: a row past the end throws as $resolve's write does)
-      if (p.depth > 0 && row === null) raise(M.NoRow, [p.path]);
+      if (p.depth > 0 && !row) raise(M.NoRow, [p.path]);
       const v = typeof fn === "function" ? this.callAt(fn as (cur: unknown, ...i: number[]) => unknown, row, [this.readUntracked(p, row), ...indexes]) : fn;
       if (v !== undefined) this.write(p, row, v);
     },
+    // 5.0: a `*` written in the path is every row — an index, that row (`rows.3.cells.*.text`) — and a path relative to
+    // the row keeps the caller's row on its own levels (`.label`, `.cells.*.text`). Decided 2026-11-28
+    // (docs/v5-direction-2026-11.md §8.5); 4.x took the caller's row for a `*` too, and outside a row none
     $postUpdate: (path: string) => {
-      this.resolve(unbound(path), this.ctx);
-      const p = this.rp!;
-      const row = this.rr;
-      // changed in place: an element is what its array holds now
-      if (p.last === WILDCARD && row !== null) {
-        row.item = row.list.arr![row.index];
-        twice.delete(row.list.arr!);
-        this.strategy.resetRow(row);
+      const ctx = this.ctx;
+      if (!unbound(path).includes("*")) {
+        this.resolve(path, ctx);
+        return this.posted(this.rp!, this.rr);
       }
-      this.touched(p, row);
-      if (row !== null) this.mirror(row, p, undefined, row.item, false);
-      // the value before is not known: the `$eq` / `$eqIndex` occurrences under every key change
-      if (p.depth === 0) this.rekeyEqUnder(p, undefined, undefined, true);
-      this.landed(p, row, undefined, undefined, false);
+      const { pattern, indexes } = parsePath(expandPath(path, ctx?.list.pattern));
+      const p = this.pattern(pattern, true);
+      // the index of each level, -1 or none for every row; a relative path's own levels are the caller's row's
+      // (`indexes` is a new array: parsePath keeps only the paths without an index)
+      const idx = indexes ?? [];
+      if (path.charCodeAt(0) === 46 /* . */) this.indexesOf(ctx).forEach((i, k) => (idx[k] = i));
+      // the rows there are (a list nothing reads has none to show it)
+      this.forAllRows(p.lists[p.depth]!, (row) => {
+        if (!idx.some((i, k) => i >= 0 && rowAt(row, k + 1)!.index !== i)) this.posted(p, row);
+      });
     },
   };
 
@@ -354,13 +369,13 @@ export class Engine implements ReconcileHooks {
         if (key.charCodeAt(0) === 36 /* $ */) return engine.dollar(key);
         if (key.indexOf(".") < 0) {
           const p = engine.patterns.peek(key);
-          if (p === undefined || p.getter === null) {
+          if (!p || !p.getter) {
             const v = t[key];
             // (a view of the proxy — the readonly createStateAsync's — gets it as it is)
             if (typeof v === "function") return (receiver === engine.proxy && engine.bound?.(v)) || v;
           }
           // a known top-level key: no path to parse
-          if (p !== undefined && p.depth === 0) return engine.read(p, null);
+          if (p && p.depth === 0) return engine.read(p, null);
         }
         engine.resolve(key, engine.ctx);
         return engine.read(engine.rp!, engine.rr);
@@ -392,18 +407,18 @@ export class Engine implements ReconcileHooks {
 
   private registerAccessors(target: object): void {
     const seen = new Set<string>();
-    for (let o: object | null = target; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+    for (let o: object | null = target; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
       for (const key of Object.getOwnPropertyNames(o)) {
         if (seen.has(key)) continue;
         seen.add(key);
         const d = Object.getOwnPropertyDescriptor(o, key)!;
-        if (d.get === undefined && d.set === undefined) continue;
+        if (!d.get && !d.set) continue;
         // one accessor for several paths (4.22): `get "users.*.fullname,employees.*.fullname"()`, no spaces
         for (const path of key.split(",")) {
           const p = this.pattern(path);
           p.getter = d.get ?? null;
           p.setter = d.set ?? null;
-          if (p.getter !== null && p.depth > 0) p.slot = this.slotCount++;
+          if (p.getter && p.depth > 0) p.slot = this.slotCount++;
         }
       }
     }
@@ -419,7 +434,7 @@ export class Engine implements ReconcileHooks {
     const parent = p.parent;
     p.underGetter = parent !== null && p.last !== WILDCARD && parent.depth === p.depth &&
       (parent.getter !== null || parent.underGetter);
-    if (p.getter === null) this.markupAccessor(p);
+    if (!p.getter) this.markupAccessor(p);
   }
 
   /**
@@ -466,7 +481,7 @@ export class Engine implements ReconcileHooks {
 
   /** The list of list pattern `p` in `row` (null: a root list), made on first use, synced. */
   childList(row: StateRow | null, p: Pattern): StateList {
-    const m = row === null ? this.rootLists : (row.children ??= new Map());
+    const m = row ? (row.children ??= new Map()) : this.rootLists;
     let l = m.get(p);
     if (l === undefined) m.set(p, (l = new StateList(p, row)));
     // (the list holds it: a path's read made it loose, `users.3.name` through `users`)
@@ -492,7 +507,7 @@ export class Engine implements ReconcileHooks {
     // out of the lists over its array before (filed again under the new one below)
     this.unfile(l);
     const old = reconcile(l, value, this);
-    if (old === null) return;
+    if (!old) return;
     // filed under its array: lists that share an array mirror writes
     // (a value that is not an array reconciles against a stand-in: nothing to share)
     if (l.arr === value) {
@@ -502,20 +517,20 @@ export class Engine implements ReconcileHooks {
       if (same.length > 1) for (const x of same) x.shared = true;
     }
     hooks.listSynced?.(this, l, old);
-    if ((l.view !== null || l.extra !== null) && !l.queued) {
+    if ((l.view || l.extra) && !l.queued) {
       l.queued = true;
       this.dirtyLists.push(l);
       this.schedule();
     }
     const keys = l.pattern.eqIndexKeys;
-    if (keys !== null) {
+    if (keys) {
       for (const { source, getter } of keys) {
         const sel = this.readUntracked(source, null) as number;
         const before = old[sel];
         const after = l.rows[sel];
         if (before === after) continue;
-        if (before !== undefined && before.alive) this.invalidateUnder(getter, before);
-        if (after !== undefined) this.invalidateUnder(getter, after);
+        if (before && before.alive) this.invalidateUnder(getter, before);
+        if (after) this.invalidateUnder(getter, after);
       }
     }
   }
@@ -524,15 +539,29 @@ export class Engine implements ReconcileHooks {
     this.strategy.onIndexChange(this, row);
   }
 
+  /**
+   * A kept row takes another item (5.0: the new item with its `id` — list.ts reconcile). It lands as a write of the
+   * element does: its getters forget, its lists sync, its bindings and dependents run again, and the add-ons hear of it
+   * (a row `$watch` fires for it, as for a row that came in).
+   */
+  itemChanged(row: StateRow, item: unknown): void {
+    const old = row.item;
+    row.item = item;
+    const e = this.pattern(`${row.list.pattern.path}.*`, true);
+    this.strategy.resetRow(row);
+    this.syncListsUnder(e, row);
+    this.landed(e, row, old, item, true);
+  }
+
   rowRemoved(row: StateRow): void {
     row.alive = false;
     const subs = row.eqSubs;
-    if (subs !== null) {
+    if (subs) {
       for (const e of subs) unsubEq(e.source, e.key, e.sub);
       row.eqSubs = null;
     }
     // the rows of its nested lists go with it, and the lists leave the ledger of their arrays
-    if (row.children !== null) {
+    if (row.children) {
       for (const l of row.children.values()) {
         this.unfile(l);
         for (const r of l.rows) this.rowRemoved(r);
@@ -543,7 +572,7 @@ export class Engine implements ReconcileHooks {
   /** Takes `l` out of the lists over its array; one left alone with it no longer mirrors. */
   private unfile(l: StateList): void {
     const was = this.listsByArray.get(l.arr!);
-    if (was === undefined) return;
+    if (!was) return;
     was.splice(was.indexOf(l) >>> 0, 1);
     l.shared = false;
     if (was.length === 1) was[0].shared = false;
@@ -559,7 +588,7 @@ export class Engine implements ReconcileHooks {
     const parsed = parsePath(expandPath(path, ctx?.list.pattern));
     const p = (this.rp = this.pattern(parsed.pattern, true));
     const idx = parsed.indexes;
-    this.rr = p.depth === 0 ? null : idx === null ? ctxRow(ctx, p, p.depth) : this.rowOf(p, idx, ctx, path);
+    this.rr = p.depth === 0 ? null : idx ? this.rowOf(p, idx, ctx, path) : ctxRow(ctx, p, p.depth);
   }
 
   /**
@@ -585,7 +614,7 @@ export class Engine implements ReconcileHooks {
         continue;
       }
       row = list.rows[i] ?? null;
-      if (row === null) break;
+      if (!row) break;
     }
     this.rp = p;
     return row;
@@ -593,20 +622,20 @@ export class Engine implements ReconcileHooks {
 
   /** Raw data read (no getter, no tracking). `row` is the row at p.depth. */
   readData(p: Pattern, row: StateRow | null): unknown {
-    return p.depth === 0 ? dig(this.target, p.tail) : row === null ? undefined : dig(row.item, p.tail);
+    return p.depth === 0 ? dig(this.target, p.tail) : row ? dig(row.item, p.tail) : undefined;
   }
 
   /** Tracked read. `row` is the row at p.depth (null at the root). */
   read(p: Pattern, row: StateRow | null): unknown {
     const f = this.top;
-    if (f !== null && f.untracked === 0) this.track(p, row, f);
-    if (p.getter !== null) return this.strategy.readGetter(this, p, row);
+    if (f && f.untracked === 0) this.track(p, row, f);
+    if (p.getter) return this.strategy.readGetter(this, p, row);
     if (p.underGetter) {
       const parent = this.read(p.parent!, row) as any;
       return parent == null ? undefined : parent[p.last];
     }
     // (`then` / `toJSON` are probes — await, JSON.stringify — not reads of the state: undefined)
-    if (p.parent === null && !(p.last in this.target) && !this.dropped.has(p.last) && p.last !== "then" && p.last !== "toJSON") {
+    if (!p.parent && !(p.last in this.target) && !this.dropped.has(p.last) && p.last !== "then" && p.last !== "toJSON") {
       raise(M.PathMissing, [p.path], p.last, Object.keys(this.target));
     }
     return this.readData(p, row);
@@ -614,7 +643,7 @@ export class Engine implements ReconcileHooks {
 
   readUntracked(p: Pattern, row: StateRow | null): unknown {
     const f = this.top;
-    if (f === null) return this.read(p, row);
+    if (!f) return this.read(p, row);
     f.untracked++;
     try {
       return this.read(p, row);
@@ -682,7 +711,7 @@ export class Engine implements ReconcileHooks {
     const e = f.epoch;
     for (const s of f.reads) s.mark = e;
     g.sources = g.sources.filter((s) => s.mark === e || s.depth > 0 ||
-      (!s.underGetter && Array.isArray(s.getter !== null ? s.rootValue : this.readData(s, null))) || this.unlink(s, g));
+      (!s.underGetter && Array.isArray(s.getter ? s.rootValue : this.readData(s, null))) || this.unlink(s, g));
   }
 
   /** `getter` reads `s` no more (its side is the caller's): `s` may hold nothing now. False (filtered out). */
@@ -704,8 +733,8 @@ export class Engine implements ReconcileHooks {
       this.loose = [];
       const parents = new Set<Pattern>();
       for (const p of c) {
-        if (p.pinned || p.dead || p.parent === null || p.children.length > 0 || p.dependents.length > 0 ||
-          (p.getter !== null && !(p.markup && p.slot < 0)) || p.eqSubs !== null) continue;
+        if (p.pinned || p.dead || !p.parent || p.children.length > 0 || p.dependents.length > 0 ||
+          (p.getter && !(p.markup && p.slot < 0)) || p.eqSubs) continue;
         p.dead = true;
         this.patterns.drop(p);
         parents.add(p.parent);
@@ -719,7 +748,7 @@ export class Engine implements ReconcileHooks {
   /** The getter evaluating now reads the index of its row at level `n`: a move of that row re-evaluates it. */
   private watchIndex(n: number): void {
     const f = this.top;
-    if (f !== null && f.untracked === 0) {
+    if (f && f.untracked === 0) {
       const g = f.getter;
       const listP = g.lists[n];
       if (listP) {
@@ -761,9 +790,9 @@ export class Engine implements ReconcileHooks {
     this.resolve(path, this.ctx);
     const source = this.rp!;
     const row = this.rr;
-    if (source.getter !== null || source.underGetter || source.depth > 0) return sameValueZero(this.read(source, row), key);
+    if (source.getter || source.underGetter || source.depth > 0) return sameValueZero(this.read(source, row), key);
     const f = this.top;
-    if (f !== null && f.untracked === 0) this.subscribeEq(source, key, f);
+    if (f && f.untracked === 0) this.subscribeEq(source, key, f);
     return sameValueZero(this.readUntracked(source, null), key);
   }
 
@@ -774,7 +803,7 @@ export class Engine implements ReconcileHooks {
   private subscribeEq(source: Pattern, key: unknown, f: Frame): void {
     const getter = f.getter;
     const row = f.row;
-    const list = row === null ? this.rootEqSubs : (row.eqSubs ?? (row.eqSubs = []));
+    const list = row ? (row.eqSubs ?? (row.eqSubs = [])) : this.rootEqSubs;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.sub.getter !== getter || e.source !== source) continue;
@@ -799,17 +828,17 @@ export class Engine implements ReconcileHooks {
   private rekeyEqUnder(p: Pattern, before: unknown, after: unknown, all?: boolean): void {
     this.forSubtree(p, (q) => {
       const map = q.eqSubs;
-      if (map === null && q.eqIndexWatchers === null) return;
+      if (!map && !q.eqIndexWatchers) return;
       const rest = q === p ? [] : q.path.slice(p.path.length + 1).split(".");
       const b = dig(before, rest);
       const a = dig(after, rest);
-      if (q.eqIndexWatchers !== null) this.rekeyEqIndex(q, b, a, all);
+      if (q.eqIndexWatchers) this.rekeyEqIndex(q, b, a, all);
       // the occurrences keyed under the value before and the value after
-      if (map !== null) for (const k of all ? map.keys() : [b, a]) {
+      if (map) for (const k of all ? map.keys() : [b, a]) {
         const set = map.get(k);
-        if (set === undefined) continue;
+        if (!set) continue;
         for (const sub of set) {
-          if (sub.row !== null && !sub.row.alive) {
+          if (sub.row && !sub.row.alive) {
             unsubEq(q, k, sub);
             continue;
           }
@@ -837,9 +866,10 @@ export class Engine implements ReconcileHooks {
     this.refuseWrite(p.path);
     if (element || this.feeding > 0) this.fedBack = true;
     else this.codeWrote = true;
+    if (!element) this.wrote.add(p);
     if (hooks.beforeWrite?.(this, p, row, value, element)) return;
     // a setter's write is not a data write: the add-ons hear of it without old and new values
-    if (p.setter !== null) {
+    if (p.setter) {
       // a setter that throws after it wrote: what it wrote still lands (3.x #361), and the error
       // propagates. One that throws before writing anything lands as well, as one that returns
       // without writing does (3.x notifies in `finally` too): `$watch` hears of it, a getter recomputes
@@ -850,11 +880,11 @@ export class Engine implements ReconcileHooks {
       }
       return;
     }
-    if (p.getter !== null) raise(M.GetterWithoutSetter, [p.path]);
-    if (p.depth > 0 && row === null) raise(M.NoRow, [p.path]);
+    if (p.getter) raise(M.GetterWithoutSetter, [p.path]);
+    if (p.depth > 0 && !row) raise(M.NoRow, [p.path]);
     // under a getter, the value before is read through it (the data has no such path)
     const old = p.underGetter ? this.readUntracked(p, row) : this.readData(p, row);
-    if (!occurrence && this.guard && Object.is(old, value) && Object(value) !== value) return;
+    if (!occurrence && Object.is(old, value) && Object(value) !== value) return;
     if (p.last === WILDCARD) {
       // element write: the position keeps its row, the row takes the new value
       const r = row!;
@@ -870,7 +900,7 @@ export class Engine implements ReconcileHooks {
       parent[p.last] = value;
     }
     this.syncListsUnder(p, row);
-    if (row !== null) this.mirror(row, p, old, value);
+    if (row) this.mirror(row, p, old, value);
     if (p.depth === 0) this.rekeyEqUnder(p, old, value);
     this.landed(p, row, old, value, true, element);
   }
@@ -898,10 +928,10 @@ export class Engine implements ReconcileHooks {
     const dup = suffix !== "" && holdsTwice(l.arr!);
     // another list has its array, or it is over a getter or a getter reads it: its object may be in
     // another array too. A plain list pays these checks only
-    if (!dup && !l.shared && l.pattern.getter === null && !l.pattern.dependents.length) return;
+    if (!dup && !l.shared && !l.pattern.getter && !l.pattern.dependents.length) return;
     const o = row.item;
     const land = (m: StateList, r: StateRow | undefined): void => {
-      if (r === undefined || r === row) return;
+      if (!r || r === row) return;
       const mp = this.pattern(`${m.pattern.path}.*${suffix}`, true);
       if (suffix === "") {
         r.item = value;
@@ -938,15 +968,30 @@ export class Engine implements ReconcileHooks {
     const up = (g: Pattern): void => {
       for (const s of g.sources) {
         if (seen.has(s) || !seen.add(s)) continue;
-        if (s.getter !== null) up(s);
+        if (s.getter) up(s);
         else if (!s.underGetter) {
           const a = this.readData(s, null);
           if (has(a)) down(a, s.dependents);
         }
       }
     };
-    if (l.pattern.getter !== null) up(l.pattern);
+    if (l.pattern.getter) up(l.pattern);
     else down(l.arr!, l.pattern.dependents);
+  }
+
+  /** `$postUpdate` at (p, row): what is there changed in place, and it lands as a write without its values. */
+  private posted(p: Pattern, row: StateRow | null): void {
+    // changed in place: an element is what its array holds now
+    if (p.last === WILDCARD && row) {
+      row.item = row.list.arr![row.index];
+      twice.delete(row.list.arr!);
+      this.strategy.resetRow(row);
+    }
+    this.touched(p, row);
+    if (row) this.mirror(row, p, undefined, row.item, false);
+    // the value before is not known: the `$eq` / `$eqIndex` occurrences under every key change
+    if (p.depth === 0) this.rekeyEqUnder(p, undefined, undefined, true);
+    this.landed(p, row, undefined, undefined, false);
   }
 
   /**
@@ -968,14 +1013,14 @@ export class Engine implements ReconcileHooks {
   }
 
   private syncListsUnder(p: Pattern, row: StateRow | null): void {
-    const ls = row === null ? this.rootLists : row.children;
-    if (ls !== null) for (const l of ls.values()) if (l.pattern.isUnder(p)) this.sync(l);
+    const ls = row ? row.children : this.rootLists;
+    if (ls) for (const l of ls.values()) if (l.pattern.isUnder(p)) this.sync(l);
   }
 
   /** The lists of `row` (the root lists at null) whose pattern is `p` or under it. */
   private forListsUnder(p: Pattern, row: StateRow | null, fn: (l: StateList) => void): void {
-    const ls = row === null ? this.rootLists : row.children;
-    if (ls !== null) for (const l of ls.values()) if (l.pattern.isUnder(p)) fn(l);
+    const ls = row ? row.children : this.rootLists;
+    if (ls) for (const l of ls.values()) if (l.pattern.isUnder(p)) fn(l);
   }
 
   /**
@@ -988,7 +1033,7 @@ export class Engine implements ReconcileHooks {
       this.forAllLists(getter.lists[level]!, (l) => {
         for (const k of all ? l.rows.keys() : [before, after]) {
           const r = typeof k === "number" ? l.rows[k] : undefined;
-          if (r !== undefined) this.invalidateUnder(getter, r);
+          if (r) this.invalidateUnder(getter, r);
         }
       });
     }
@@ -1011,34 +1056,6 @@ export class Engine implements ReconcileHooks {
     this.schedule();
   }
 
-  /**
-   * One listener per event type on the root, dispatching to the delegated element handlers.
-   * Returns the property the element's handler is stored under (one symbol per engine and
-   * type, so two engines never run each other's handlers).
-   */
-  delegate(type: string): symbol {
-    const known = this.delegated.get(type);
-    if (known !== undefined) return known;
-    const key = Symbol(`wcs.on${type}`);
-    this.delegated.set(type, key);
-    const root = this.root!;
-    const blockKey = this.blockKey;
-    root.addEventListener(type, (e) => {
-      for (let n = e.target as any; n !== null && n !== root; n = n.parentNode) {
-        // a handler stored on the element (a root-level one, or one a block pinned)
-        const fn = n[key];
-        if (fn !== undefined) {
-          fn(e);
-          if (e.cancelBubble) return;
-        }
-        // a block's top node: the handlers of the block's elements the event passed
-        const block = n[blockKey];
-        if (block !== undefined && block.alive && block.dispatch(type, e)) return;
-      }
-    });
-    return key;
-  }
-
   // ---------------------------------------------------------------- re-set
 
   /**
@@ -1054,7 +1071,7 @@ export class Engine implements ReconcileHooks {
     // and getters read undefined, until it is written. Its accessors too: those on a class state's
     // prototype, which for…in does not list, are the top-level patterns with a getter
     const dropped = this.dropped;
-    for (const p of this.patterns.all()) if (p.parent === null && p.getter !== null) dropped.add(p.last);
+    for (const p of this.patterns.all()) if (!p.parent && p.getter) dropped.add(p.last);
     this.loadTarget(target);
     for (const k in old) if (k[0] !== "$") dropped.add(k);
     for (const k of dropped) if (k in target) dropped.delete(k);
@@ -1082,15 +1099,13 @@ export class Engine implements ReconcileHooks {
     const c = target.$behavior === undefined ? {} : target.$behavior;
     if (typeof c !== "object" || !c || Array.isArray(c)) raise(M.OptionInvalid, ["state", "$behavior"]);
     for (const key in c) if (!BEHAVIOR_KEYS.includes(key) || typeof c[key] !== "boolean") raise(M.OptionInvalid, ["$behavior", key]);
-    const [mustache, guard, directional] = BEHAVIOR_KEYS.map((key) => c[key] ?? true);
+    const mustache = c.enableMustache ?? true;
     // a re-set keeps the engine, and what was built by the old options
-    if (this.target !== undefined && (mustache !== this.mustache || guard !== this.guard || directional !== this.directional)) raise(M.BehaviorChanged);
+    if (this.target && mustache !== this.mustache) raise(M.BehaviorChanged);
     // (read before anything is taken in: a malformed declaration leaves a re-set's old state in place)
     const commands = commandNamespace(target, this.commands);
     const events = eventTokens(target, this.deliverFn);
     this.mustache = mustache;
-    this.guard = guard;
-    this.directional = directional;
     hooks.declare?.(this, target);
     this.target = target;
     this.slotCount = 0;
@@ -1109,7 +1124,7 @@ export class Engine implements ReconcileHooks {
       row.cache = null;
       row.eqSubs = null;
       this.enqueueBound(element, row);
-      if (row.children !== null) for (const c of row.children.values()) this.resetList(c);
+      if (row.children) for (const c of row.children.values()) this.resetList(c);
     }
   }
 
@@ -1118,27 +1133,22 @@ export class Engine implements ReconcileHooks {
   /** The loop indexes of `row`, outermost first (`$1`, `$2`, …). */
   indexesOf(row: StateRow | null): number[] {
     const out: number[] = [];
-    for (let r = row; r !== null; r = r.list.parentRow) out.unshift(r.index);
+    for (let r = row; r; r = r.list.parentRow) out.unshift(r.index);
     return out;
   }
 
   /** An element event wired with `eventToken.<prop>: <name>` — the token is resolved at fire time. */
   fireEventToken(name: string, event: Event, row: StateRow | null): void {
     const token = this.events.get(name);
-    if (token === undefined) raise(M.EventTokenUndeclared, [name], name, this.events.keys());
+    if (!token) raise(M.EventTokenUndeclared, [name], name, this.events.keys());
     token.emit(event, ...this.indexesOf(row));
   }
 
   /** The `$command.<name>` token (declared in `$commandTokens`). */
   command(name: string): Token {
     const token = this.commands[name];
-    if (token === undefined) raise(M.CommandTokenUndeclared, [name], name, Object.keys(this.commands));
+    if (!token) raise(M.CommandTokenUndeclared, [name], name, Object.keys(this.commands));
     return token;
-  }
-
-  /** `onclick: $command.<name>` — emits the token with (event, ...listIndexes). */
-  emitCommand(name: string, event: Event, row: StateRow | null): void {
-    this.command(name).emit(event, ...this.indexesOf(row));
   }
 
   // ---------------------------------------------------------------- methods
@@ -1167,9 +1177,9 @@ export class Engine implements ReconcileHooks {
   enqueueBound(p: Pattern, row: StateRow | null): void {
     // a list over a getter (or under one) is re-synced in the drain: a data write syncs its
     // lists right away, but a getter's value is only known when it is read again
-    if (p.getter !== null) {
-      const ls = row === null ? this.rootLists : row.children;
-      if (ls !== null) {
+    if (p.getter) {
+      const ls = row ? row.children : this.rootLists;
+      if (ls) {
         for (const l of ls.values()) {
           if (!l.stale && l.pattern.isUnder(p)) {
             l.stale = true;
@@ -1178,23 +1188,23 @@ export class Engine implements ReconcileHooks {
         }
       }
     }
-    if (row === null) {
+    if (!row) {
       this.forSubtree(p, (q) => {
         const bs = this.rootBindings.get(q);
-        if (bs !== undefined) for (const b of bs) this.enqueue(b);
+        if (bs) for (const b of bs) this.enqueue(b);
       });
       return;
     }
     const bs = row.bindings;
-    if (bs !== null) for (let i = 0; i < bs.length; i++) if (bs[i].pattern.isUnder(p)) this.enqueue(bs[i]);
+    if (bs) for (let i = 0; i < bs.length; i++) if (bs[i].pattern.isUnder(p)) this.enqueue(bs[i]);
     // slot bindings of the row's renderings
     const view = row.view;
-    if (view !== null && view.slots !== null) view.enqueueSlots(this, p);
+    if (view && view.slots) view.enqueueSlots(this, p);
     const extra = row.list.extra;
-    if (extra !== null) {
+    if (extra) {
       for (const fv of extra) {
         const rv = fv.map!.get(row);
-        if (rv !== undefined && rv.slots !== null) rv.enqueueSlots(this, p);
+        if (rv && rv.slots) rv.enqueueSlots(this, p);
       }
     }
   }
@@ -1206,11 +1216,11 @@ export class Engine implements ReconcileHooks {
       for (let i = 0; i < deps.length; i++) {
         const g = deps[i];
         if (g.depth === 0) this.visitGetter(g, null, visit);
-        else if (row === null || q.depth === 0 || g.lists[1] !== q.lists[1] || (g.crossSources !== null && g.crossSources.has(q))) {
+        else if (!row || q.depth === 0 || g.lists[1] !== q.lists[1] || (g.crossSources && g.crossSources.has(q))) {
           this.forAllRows(g.lists[g.depth]!, (r) => this.visitGetter(g, r, visit));
         } else if (g.depth <= q.depth) {
           const r = rowAt(row, g.depth);
-          if (r !== null) this.visitGetter(g, r, visit);
+          if (r) this.visitGetter(g, r, visit);
         } else this.forRowsUnder(row, g, (r) => this.visitGetter(g, r, visit));
       }
     });
@@ -1240,12 +1250,12 @@ export class Engine implements ReconcileHooks {
   private forAllLists(listP: Pattern, fn: (l: StateList) => void): void {
     if (listP.depth === 0) {
       const l = this.rootLists.get(listP);
-      if (l !== undefined) fn(l);
+      if (l) fn(l);
       return;
     }
     this.forAllRows(listP.lists[listP.depth]!, (parent) => {
       const l = parent.children?.get(listP);
-      if (l !== undefined) fn(l);
+      if (l) fn(l);
     });
   }
 
@@ -1253,7 +1263,7 @@ export class Engine implements ReconcileHooks {
   forRowsUnder(row: StateRow, g: Pattern, fn: (row: StateRow) => void): void {
     if (row.list.depth === g.depth) return fn(row);
     const l = row.children?.get(g.lists[row.list.depth + 1]!);
-    if (l !== undefined) for (const r of l.rows) this.forRowsUnder(r, g, fn);
+    if (l) for (const r of l.rows) this.forRowsUnder(r, g, fn);
   }
 
   // ---------------------------------------------------------------- bindings & drain
@@ -1261,7 +1271,7 @@ export class Engine implements ReconcileHooks {
   /** Registers a binding where a change of its location finds it: its row, or the root table. */
   register(b: Binding): void {
     const row = b.row;
-    if (row !== null) {
+    if (row) {
       (row.bindings ?? (row.bindings = [])).push(b);
       return;
     }
@@ -1270,13 +1280,13 @@ export class Engine implements ReconcileHooks {
 
   unregister(b: Binding): void {
     const row = b.row;
-    if (row === null) {
+    if (!row) {
       this.rootBindings.get(b.pattern)?.delete(b);
       return;
     }
     // a row that left its list takes its registrations with it
     const bs = row.bindings;
-    if (row.alive && bs !== null) bs.splice(bs.indexOf(b) >>> 0, 1);
+    if (row.alive && bs) bs.splice(bs.indexOf(b) >>> 0, 1);
   }
 
   enqueue(b: Binding): void {
@@ -1286,8 +1296,38 @@ export class Engine implements ReconcileHooks {
     this.schedule();
   }
 
+  /**
+   * 5.0: what the update has for `el`, applied before a command calls it: the queued bindings of the element, of what is in it
+   * and of what it is in, in a pass's order (inputs before `radio:` / `checkbox:` / `trigger`). Up to 4.x the command ran before
+   * them all: `this.payload = entry; this.$command.post.emit()` sent the payload before. Not the `if` conditions and the lists:
+   * what they render is the drain's, and a page's view transition's. The bindings stay queued — the drain finds them applied, and
+   * applies again, and reports, one that failed here: an update may close the branch it is in, and not need it.
+   */
+  applyFor(el: Node): void {
+    for (const trailing of [false, true]) {
+      for (const b of this.queue) {
+        if (!b.chain && last(b) === trailing && (el.contains(b.node) || b.node.contains(el))) {
+          const was = b.value;
+          try {
+            b.apply();
+          } catch {
+            b.value = was;
+          }
+        }
+      }
+    }
+  }
+
+  /** Attaches what `later` holds: the end of a mount and of a drain's pass, when what they built is in the page. */
+  connect(): void {
+    for (const f of this.later.splice(0)) f();
+  }
+
   schedule(): void {
-    if (this.scheduled) return;
+    // (a drain's own writes are its next pass: a drain queued for them would find nothing, and — written by no one — end the
+    // render chain the loop guard counts. 5.0's inputs after the connection (connect) write a row's seeds after its elements
+    // queued their first events, and the empty drain ran before those: an update loop of rows went on uncounted (#353)
+    if (this.scheduled || this.draining) return;
     this.scheduled = true;
     queueMicrotask(this.drainFn);
   }
@@ -1365,7 +1405,7 @@ export class Engine implements ReconcileHooks {
           for (const l of lists) {
             l.queued = false;
             for (const v of [l.view, ...(l.extra ?? [])]) {
-              if (v === null || !v.alive) continue;
+              if (!v || !v.alive) continue;
               // a row that fails to build (a binding refused as it is attached) fails this view
               // alone: the rest of the pass is still applied (nothing stays queued)
               try {
@@ -1377,16 +1417,31 @@ export class Engine implements ReconcileHooks {
           }
           // `if` / `elseif` conditions first: a branch one closes takes its bindings with it, so
           // they are not applied with the value that closes it (a condition over a getter is
-          // queued after the bindings on the path it reads — docs/seam-apps.md, router-auth)
+          // queued after the bindings on the path it reads — docs/seam-apps.md, router-auth).
           for (let k = 0; k < 2; k++) {
             for (let i = 0; i < q.length; i++) {
               const b = q[i];
               // applied since it was queued (a row slot, when its row was built)
               if (!b.queued || (b.chain === null) === (k === 0)) continue;
+              // 5.0: an element's `radio:` / `checkbox:` / `trigger` waits for the element's own bindings queued after
+              // it in this pass (view.ts isLast, repeated — K_RADIO 9, K_CHECKBOX 10: importing view.ts here reorders
+              // the bundle, +151 B gzip measured). Another element's keep the order written (timing contract §4.4: a
+              // logout's trigger, written before the session is cleared, still sends the header of its child)
+              if (last(b)) {
+                // (the last of them: b goes right after it)
+                let j = q.length;
+                while (--j > i && !(q[j].queued && q[j].node === b.node && !last(q[j])));
+                if (j > i) {
+                  q.splice(j + 1, 0, b);
+                  q.splice(i--, 1);
+                  continue;
+                }
+              }
               b.queued = false;
-              if (b.owner === null || b.owner.alive) this.applyBinding(b);
+              if (!b.owner || b.owner.alive) this.applyBinding(b);
             }
           }
+          this.connect();
           // applied later by the arbiter, outside any drain: report its failures now. What that
           // apply and the `$watch` after it write (a write-back, `$renderedCallback`, a copied list)
           // is drained here, the next of this drain's chain, and applied in the same transition — a
@@ -1448,13 +1503,13 @@ export class Engine implements ReconcileHooks {
       this.errors.push([error, b]);
       return;
     }
-    if (this.rendered !== null) this.noteRendered(b.pattern, b.row);
+    if (this.rendered) this.noteRendered(b.pattern, b.row);
   }
 
   /** Records an applied binding for `$renderedCallback`. */
   noteRendered(p: Pattern, row: StateRow | null): void {
     const list = upsert(this.rendered!, p.path, newArray<number[]>);
-    if (row !== null) list.push(this.indexesOf(row));
+    if (row) list.push(this.indexesOf(row));
   }
 
   /** Starts collecting applied paths when the state declares `$renderedCallback`. */
@@ -1465,7 +1520,7 @@ export class Engine implements ReconcileHooks {
   /** `$renderedCallback` for the paths applied since the last report, then binding failures. */
   report(): void {
     const rendered = this.rendered;
-    if (rendered !== null && rendered.size > 0) {
+    if (rendered && rendered.size > 0) {
       this.rendered = new Map();
       const paths = [...rendered.keys()];
       const indexes: Record<string, number[][]> = {};
@@ -1494,6 +1549,9 @@ export class Engine implements ReconcileHooks {
       hooks.failed?.(this, error, binding);
       const path = binding.pattern.path;
       const type = binding.typeName();
+      // (the binding's member and kind name it as written; the node points at it). 5.0: with $errorCallback too — up to
+      // 4.x the callback alone heard it, and a page's error reporter heard nothing
+      report(error, `[@wcstack/state] ${text(M.BindingFailed, binding.name ? [type, path, binding.name, binding.kind] : [type, path])}`, binding.node);
       if (typeof hook === "function") {
         // quoted keys: the author reads them (mangle.mjs shortens the unquoted ones)
         try {
@@ -1502,9 +1560,6 @@ export class Engine implements ReconcileHooks {
         } catch (e) {
           report(e);
         }
-      } else {
-        // (the binding's member and kind name it as written; the node points at it)
-        report(error, `[@wcstack/state] ${text(M.BindingFailed, binding.name ? [type, path, binding.name, binding.kind] : [type, path])}`, binding.node);
       }
     }
   }
@@ -1535,7 +1590,7 @@ export class Engine implements ReconcileHooks {
         else walk(k + 1, r);
         idx.pop();
       };
-      for (const r of k - 1 < indexes.length ? [list.rows[indexes[k - 1]]] : list.rows) if (r !== undefined) visit(r);
+      for (const r of k - 1 < indexes.length ? [list.rows[indexes[k - 1]]] : list.rows) if (r) visit(r);
     };
     walk(1, null);
   }
@@ -1543,16 +1598,16 @@ export class Engine implements ReconcileHooks {
   private getAll(path: string, indexes?: number[]): unknown[] {
     // (a relative path: under the context row, `.lines.*.amount` in a getter of `orders.*`)
     const p = this.pattern((path = expandPath(path, this.ctx?.list.pattern)), true);
-    if (indexes !== undefined) this.checkArity("$getAll", path, p, indexes, false);
+    if (indexes) this.checkArity("$getAll", path, p, indexes, false);
     // by default the loop context, on the wildcard levels the path shares with it
     let idx = indexes;
-    if (idx === undefined) {
+    if (!idx) {
       idx = [];
       const ctx = this.ctx;
-      if (ctx !== null && p.depth > 0) {
+      if (ctx && p.depth > 0) {
         for (let k = 1; k <= p.depth; k++) {
           const r = ctxRow(ctx, p, k);
-          if (r === null) break;
+          if (!r) break;
           idx.push(r.index);
         }
         if (idx.length === 0) raise(M.GetAllNoCommonLevel, [path]);

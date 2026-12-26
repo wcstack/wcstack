@@ -23,7 +23,7 @@ export function bind(subtree: Node, options?: IWcsBindOptions): void {
   const engine = engines.get(subtree.getRootNode());
   // (once each: the router hands the same nodes over on every insertion. One handed over early is
   // walked by the first mount where it is: the declaration is not needed then)
-  if (engine === undefined || (engine.element as Node | null)?.isConnected === false) early.set(subtree as Element, options);
+  if (!engine || (engine.element as Node | null)?.isConnected === false) early.set(subtree as Element, options);
   else mountSubtree(engine, subtree as Element, options?.range);
 }
 

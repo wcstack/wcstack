@@ -322,8 +322,8 @@ describe('8. wcs/key-binding — key:（React の key）', () => {
     const html = page(row('<span data-wcs="key: .id; textContent: .name"></span>'));
     const found = keys(html);
     expect(found.map((d) => [d.severity, textOf(html, d)])).toEqual([['warning', 'key']]);
-    expect(found[0].message).toBe('"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and $listKeys keeps rows across refetched data');
-    expect(keys(html, 'ja')[0].message).toBe('"key:" は "key" という名前のプロパティを書くだけで、ほかに何もしません。key は要りません — 行は行のオブジェクトで突き合わされ、取り直したデータで行を保つのは $listKeys です');
+    expect(found[0].message).toBe('"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and by its id when every row has one no other has (5.0); $listKeys keys rows by another field');
+    expect(keys(html, 'ja')[0].message).toBe('"key:" は "key" という名前のプロパティを書くだけで、ほかに何もしません。key は要りません — 行は行のオブジェクトで、どの行も重ならない id を持てばその id で突き合わされます（5.0）。別のフィールドで見分けるなら $listKeys です');
   });
 
   it('カスタム要素の key:（<wcs-storage> の入力）・attr.key: は言わない', () => {

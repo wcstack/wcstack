@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/ambient-light-sensor","version":"4.37.1"};
+var pkg = {"name":"@wcstack/ambient-light-sensor","version":"5.0.0-rc.5"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -638,8 +638,8 @@ class WcsAmbientLightSensor extends HTMLElement {
     set frequency(value) {
         // `null` removes the attribute (the platform default); `undefined` restores
         // the attribute the element started with — the authored frequency, or none
-        // (wc-bindable producer guidance P1; React 19 and a direct assignment
-        // deliver it, @wcstack/state does not).
+        // (wc-bindable producer guidance P1; @wcstack/state, React 19 and a direct
+        // assignment deliver it).
         reflectAttribute(this, "frequency", value);
     }
     // --- Core delegated getters ---

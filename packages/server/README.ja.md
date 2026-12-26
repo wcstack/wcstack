@@ -29,6 +29,8 @@
 npm install @wcstack/server
 ```
 
+5.0（未リリース）から、パッケージは Node 22 以降を宣言します（`engines`）。
+
 ## クイックスタート
 
 ### `renderToString()` — ワンショットレンダリング
@@ -106,7 +108,7 @@ console.log(renderer.html);
 > - パッケージを名前で import する（`import x from "pkg"`、`"#name"`）と、Node 22 はプロセスで 1 回 `ExperimentalWarning`（`vm.USE_MAIN_CONTEXT_DEFAULT_LOADER`）を出します。相対パス・URL・`node:` では出ません。
 > - この形にコンパイルできないモジュールは、4.34 と同じく import するので、残ります: `.js` / `.mjs` でないファイル、default の輸出が無いもの、`import.meta` の `url`・`filename`・`dirname` 以外を使うもの。`eval` を拒む Cloudflare Workers では、すべてがそうです。その場合も、レンダリングが状態の自分のキーに代入した値（`this.user = …`）はレンダリングと一緒に無くなります。モジュール自身が作ったオブジェクトの中へ書いた値（`this["form.name"] = …`）は残ります。
 >
-> これには `@wcstack/state` 4.35（サーバーが依存する版）が要ります。`bootstraps` で古い版を渡すと、これまでどおり state が自分でモジュールを import します。
+> これには `@wcstack/state` 4.35 以降（サーバーは自分と同じ版の state に依存する）が要ります。`bootstraps` で古い版を渡すと、これまでどおり state が自分でモジュールを import します。
 
 > 後始末の最後に、state 側がそのレンダリングのために持っていたものを捨てさせます（ssr-snapshot builder の `reset()`）。`@wcstack/state` 4.0 はここでテンプレートの id を振り直すので、レンダリングをまたいで id が増え続けず、毎回 `wcs-t0` から番号が付きます。ウィンドウを閉じた後に走り、任意メンバなので、これを持たない提供側には呼ばれないだけです。どちらでもスナップショットは常に自分の文書の中で閉じています。
 
@@ -357,7 +359,7 @@ createServer(async (req, res) => {
 
 - `static hasConnectedCallbackPromise = true` プロトコル準拠の全カスタム要素を自動待機
 - 安定化ループ: await 後に DOM を再走査し、`$connectedCallback` 中に動的追加されたカスタム要素も待機（最大 10 回）
-- その後、4.3 から、接続の後に要素が始めた仕事を待つ: クラスに `static hasPendingPromise = true` を持つ要素は、それを `pendingPromise` として知らせる（無ければ `null`。`<wcs-fetch>` は自分の要求を知らせ、成功でも失敗でも決着する。4.36 から、`<wcs-layout src>` はファイルの読み込みを知らせる。4.38（未リリース）から、ボリューム `<wcs-state mount="…">` は自分の `$connectedCallback` を知らせる — それまで、そこで読んだデータは HTML に入らなかった）。`timeoutMs` の残りの範囲で待ち、それが描いたものも続けて待つ。上限を使い切ったら、それ抜きで警告とともに描く。`waitForReady()`（と `@wcstack/testing` の `mount()`）はこの段を行わない
+- その後、4.3 から、接続の後に要素が始めた仕事を待つ: クラスに `static hasPendingPromise = true` を持つ要素は、それを `pendingPromise` として知らせる（無ければ `null`。`<wcs-fetch>` は自分の要求を知らせ、成功でも失敗でも決着する。4.36 から、`<wcs-layout src>` はファイルの読み込みを知らせる。5.0（未リリース）から、ボリューム `<wcs-state mount="…">` は自分の `$connectedCallback` を知らせる — それまで、そこで読んだデータは HTML に入らなかった）。`timeoutMs` の残りの範囲で待ち、それが描いたものも続けて待つ。上限を使い切ったら、それ抜きで警告とともに描く。`waitForReady()`（と `@wcstack/testing` の `mount()`）はこの段を行わない
 
 ### Router SSR
 

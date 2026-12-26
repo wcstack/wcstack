@@ -99,6 +99,9 @@ function isValidInputDescriptor(value: unknown): value is IWcBindableInput {
   if (typeof value !== "object" || value === null) return false;
   const descriptor = value as Partial<IWcBindableInput>;
   if (typeof descriptor.name !== "string" || descriptor.name.length === 0) return false;
+  // `initial` (proposed upstream as wc-bindable-protocol#67) is not checked: the 1.0 revision does not define it, and
+  // discovery refuses no key it does not define (conformance vector 61) — a later revision validates a field it adds
+  // leniently. A reader takes `initial: "target"` and reads any other value as absent
   return descriptor.attribute === undefined || typeof descriptor.attribute === "string";
 }
 

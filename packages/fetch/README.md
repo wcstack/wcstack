@@ -385,7 +385,7 @@ These properties control request execution from HTML, JS, or `@wcstack/state` bi
 | `trigger` | `boolean` | One-way execution trigger |
 | `manual` | `boolean` | Disables auto-fetch on connect / URL change |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `target`, `manual`, `responseType`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) `body` takes both as "no JS body"; `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `target`, `manual`, `responseType`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0 (not released yet), as React 19 does when a prop that had a value is removed; a direct assignment can too.) `body` takes both as "no JS body"; `trigger` ignores both.
 
 ### A url with the command
 
@@ -406,7 +406,7 @@ save() {
 
 - `url` is this request's: a string, or (since 4.26) a `URL`. With none — or with something else in its place — the element's own `url` is fetched (with none, nothing), and `init` is ignored. The event an `onclick: $command.x` binding emits first, and an empty string, are ignored silently. Since 4.26, any other value — a number, an object: the id of a row emitted where the url goes — warns `[wcs/fetch-url-argument]`, once per element for each kind of value, saying what was given; up to 4.25 nothing was said, and with no `url` on the element nothing happened.
 - `init.method` replaces the element's `method`; `init.headers` are added to the `<wcs-fetch-header>` ones (a same name replaces it); `init.body` is sent in place of the element's `body`, which is then kept for the next request.
-- **Why it exists.** A command runs before the bindings of its update. With `url: pageUrl; command.fetch: $command.load`, a handler that changes what `pageUrl` reads and emits `load` in the same breath fetches the url **before** the change — the list is one page behind, and nothing says so. Give the url to the command, or write `url` first and run the request with `trigger` (bindings apply in the order written). Up to 4.23 `fetch()` ignored its arguments.
+- **Why it exists.** Up to `@wcstack/state` 4.x a command ran before the bindings of its update. With `url: pageUrl; command.fetch: $command.load`, a handler that changed what `pageUrl` reads and emitted `load` in the same breath fetched the url **before** the change — the list was one page behind, and nothing said so. Since 5.0 (not released yet) the state applies the element's inputs written before the emit first, so that form fetches the new url too; giving the url to the command works on every release. Up to 4.23 `fetch()` ignored its arguments.
 - A url given this way counts as the last one fetched: the binding that writes the same url to the element afterwards does not fetch it again.
 
 ## CSS styling with `:state()`

@@ -29,8 +29,8 @@
 
 <wcs-state features="scopes" src="state.js"></wcs-state>
 
-<wcs-storage key="booking.prefs" data-wcs="value#init=element: prefsStored"></wcs-storage>
-<wcs-storage key="booking.admin" data-wcs="value#init=element: adminSession"></wcs-storage>
+<wcs-storage storage-key="booking.prefs" data-wcs="value#init=element: prefsStored"></wcs-storage>
+<wcs-storage storage-key="booking.admin" data-wcs="value#init=element: adminSession"></wcs-storage>
 <wcs-fetch url="api/rooms" data-wcs="value: rooms; loading: roomsLoading; error: roomsError"></wcs-fetch>
 <wcs-fetch data-wcs="url: slotsUrl; value: slotsData; error: slotsError"></wcs-fetch>
 <wcs-fetch data-wcs="url: myBookingsUrl; value: myBookings"></wcs-fetch>

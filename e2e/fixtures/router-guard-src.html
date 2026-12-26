@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>fixture: a guard in a file</title>
+  <!-- <wcs-guard-handler src> (#1003): a module of its own, whose relative import resolves against it — and a
+       policy with neither a nonce nor blob: admits it, where an inline guard is refused (docs/csp.md §5). -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'">
+  <script type="module" src="/packages/router/dist/auto.min.js"></script>
+</head>
+<body>
+  <nav>
+    <wcs-link to="/">home</wcs-link>
+    <wcs-link to="/items/1">one</wcs-link>
+    <wcs-link to="/items/9">nine</wcs-link>
+    <wcs-link to="/missing">missing</wcs-link>
+  </nav>
+  <wcs-router basename="/e2e/fixtures">
+    <template>
+      <wcs-route path="/"><h1 class="view">home</h1></wcs-route>
+      <wcs-route path="/denied"><h1 class="view">denied</h1></wcs-route>
+      <wcs-route path="/items/:id(int)" guard="/denied">
+        <wcs-guard-handler src="./guards/item.js"></wcs-guard-handler>
+        <h1 class="view">item</h1>
+      </wcs-route>
+      <wcs-route path="/missing" guard="/denied">
+        <wcs-guard-handler src="./guards/none.js"></wcs-guard-handler>
+        <h1 class="view">missing</h1>
+      </wcs-route>
+      <wcs-route fallback><h1 class="view">home</h1></wcs-route>
+    </template>
+  </wcs-router>
+</body>
+</html>

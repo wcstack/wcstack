@@ -233,7 +233,8 @@ export default {
   },
 
   $errorCallback(error, { path }) {
+    // (since 5.0 the engine reports the failure itself, with this callback too — the reportError(error) 4.x needed here
+    // to keep it visible to the console and the tests would report it twice)
     this.appError = `表示の一部でエラーが起きました（${path}: ${error?.message ?? error}）`;
-    reportError(error); // keep it visible to the console and the tests (state README, "$errorCallback")
   },
 };

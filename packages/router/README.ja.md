@@ -136,7 +136,7 @@
 
 router は、スタンプしたルート本文の終わりにコメントの印 `<!--@@wcs-route-end:<path>-->`（SSR と同じ印）を置き、退場のときにルートの placeholder からこの印までをまとめて持ち出し、次の入場で戻します。ルート自身のノードのほか、その間に後から描かれたもの（直下のテンプレートが描いた行や枝など）も含みます。作者のコードがこの 2 つのコメントの間に差し込んだノードはルートと一緒に出入りします。ルート本文から外へ移したノード（`<body>` へ移したダイアログなど）は、これまでどおり退場のときにルート本文へ戻して持ちます。戻すのは持ち出したものなので、作者のコードがルート本文から取り除いた直下のノード（閉じたお知らせなど）は、次の入場でも戻りません。印はコメントなので、`wcs-outlet:empty` には影響しません。
 
-**例外: ナビゲーションをまたいで DOM を文書に置いたままにしたいときは state で切り替える（`<template data-wcs="if: …">`）。** ルートを離れると本文は文書から外され、入場のときに同じノードが戻されます。ノードが持つもの（入力途中のフォームの値）は残りますが、文書につながっていることが要るものは残りません。再生中の `<video>` は止まり（すでに Picture-in-Picture にある動画は、Chromium では小窓で流れ続けますが、どのブラウザでもそうとは限りません —— ページをまたいで流し続ける動画は、`<wcs-pip>` と一緒にルーターの外に置きます）、全画面の要素やポインターを捕捉している要素はどちらも解かれ、スクロール済みのリストはスクロール位置を失い（Chromium と WebKit）、`disconnectedCallback` で後始末する部品は初めからやり直します。そうした内容は router の外に置き、router の `routeName` / `typedParams` 出力が立てる state のフラグにバインドし、ルート要素は空（または `<wcs-head>` だけ）にします。
+**例外: ナビゲーションをまたいで DOM を文書に置いたままにしたいときは state で切り替える（`<template data-wcs="if: …">`）。** ルートを離れると本文は文書から外され、入場のときに同じノードが戻されます。ノードが持つもの（入力途中のフォームの値）は残りますが、文書につながっていることが要るものは残りません。再生中の `<video>` は止まり（すでに Picture-in-Picture にある動画は、Chromium では小窓で流れ続けますが、どのブラウザでもそうとは限りません —— ページをまたいで流し続ける動画は、`<wcs-pip>` と一緒にルーターの外に置きます）、全画面の要素やポインターを捕捉している要素はどちらも解かれ、スクロール済みのリストはスクロール位置を失い（Chromium と WebKit）、`disconnectedCallback` で後始末する部品は初めからやり直します —— パラメータだけの移動（`/node/1` → `/node/2`）でも同じなので、数千の部品で描くページ（部品の木）は、パラメータが変わるたびにそのすべてが切り離され、つなぎ直されます。そうした内容は router の外に置き、router の `routeName` / `typedParams` 出力が立てる state のフラグにバインドし、ルート要素は空（または `<wcs-head>` だけ）にします。
 
 **state はルートより長生きします。** ルートの本文は外されてまた戻され、`@wcstack/state` は文書に 1 つの state を保ちます: ページが書いたキー —— 選択、検索の文字、最後に表示したレコード —— は、戻ってきたときにも残っています。次のレコードを読み込んでいる間、state には前のレコードが残っています（`/reports/51` で、51 が届くまで通報 50）。誰もそれを知らせません。ページがアンマウントされるフレームワークは、これを自分で忘れます。ここでは、ページが忘れるべきものを、入る所・出る所で自分で戻します —— router の `routeName` を state に束ね、それを watch します:
 
@@ -325,12 +325,13 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 | オブジェクト | 進入し、**かつ**そのオブジェクトを `<wcs-router>.data` として commit する（loader — 下記）。チェーン上の複数 guard がオブジェクトを返したときは親→子の順で浅くマージ |
 | 空でない文字列 | キャンセルし、その絶対パスへリダイレクト — **動的**なリダイレクト先。`guard` 属性より優先 |
 | `false`（その他の falsy: `undefined` / `null` / `""` も同じ） | キャンセルし、`guard` 属性のパスへリダイレクト |
+| 例外を投げた、または reject した | 5.0（未リリース）から: `false` と同じ。投げられたものは `console.error` で報告する（`[wcs/guard-failed]`）。4.x まではナビゲーションが失敗し、URL だけ変わって前の画面が残った（URL を直接開いたときは白紙） |
 
 どの形でキャンセルされても、そのナビゲーションは何も commit せず何も発火しない。
 
 #### GuardHandler(wcs-guard-handler)
 
-`<wcs-route>` の子要素として配置し、ガード判定関数を宣言的に定義します。`<script type="module">` の `default export` で判定関数を返してください。`<wcs-guard-handler>` 要素自体はパース後にDOMから除去されます。
+`<wcs-route>` の子要素として配置し、ガード判定関数を宣言的に定義します。`<script type="module">` の `default export` で判定関数を返してください。5.0（未リリース）からは、`src` で指したファイルにも書けます。`<wcs-guard-handler>` 要素自体はパース後にDOMから除去されます。
 
 ```html
 <wcs-route path="/dashboard" guard="/login">
@@ -345,6 +346,7 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 </wcs-route>
 ```
 
+- **ファイルに置く** — 5.0（未リリース）から: `<wcs-guard-handler src="./guard.js"></wcs-guard-handler>` と書き、判定関数をそのファイルの `default export` にする。`src` は `<wcs-state src>` と同じく文書の基準 URL（`<base href>`、無ければページ）で解決し、ファイルの中の相対 `import` はそのファイルを基準に解決する。両方あれば `src` を使う。読み込めないファイルは `console.error` で報告し、インラインのガードと同じくルートを閉じる
 - ハンドラがあればそれだけでガードが有効になり、そのルートへのナビゲーションはどれも（最初の 1 回も）ハンドラを待つ。`guard` 属性は falsy を返したときのリダイレクト先（既定は `/`）
 - 判定関数が `false` を返すとナビゲーションがキャンセルされ、`guard` 属性のパスへ遷移。空でない文字列を返すとそのパスへ遷移（例: `` return `/login?next=${encodeURIComponent(toPath)}` ``）。`toPath` にクエリは含まれない。リダイレクト先に要るなら第 3 引数の `searchParams` から組み直す（`new URLSearchParams(searchParams)`）
 - リダイレクトは、キャンセルしたナビゲーションの履歴エントリを**置き換える**。だから「戻る」で守られた URL へ戻る（そしてすぐまたリダイレクトされる）ことはない。リダイレクトはガードの本来の使い方なので、コンソールには何も出さない。ガード同士が送り合うリダイレクトは、続けて 10 回で止め、最後の 1 回を名指すエラーを出す。リダイレクトされたナビゲーションの `navigate()` / `replace()` は `AbortError` で reject する
@@ -355,10 +357,10 @@ interface IGuardContext {          // 進入先マッチの frozen スナップ�
 - 第 3 引数に進入先マッチ（`params` / `typedParams` / `searchParams` / `routeName`）が渡る。`toPath` / `fromPath` は basename スライス後のパス
 - 中に置いた `<wcs-route>` を守る。その中のどこに置いてもよい — 入れ子のルートの前でも後でも、要素の中でも。親のガードは、子のルートへのナビゲーションでも走る
 - どの `<wcs-route>` の外に置いたものも、`console.error`（`[wcs/guard-handler-ignored]`）で報告する。同じ階層で前にルートがあれば、4.3 より前と同じくそのルートを守り続ける — 中へ移すこと。前にルートが無ければ何も守らない
-- `<script type="module">` がない場合 — HTML を処理するバンドラが取り去ることがある — guard は動かせず、ルートへのナビゲーションはすべて `guard` のパス（既定 `/`）へリダイレクトする。スクリプトの読み込みに失敗したときと同じ。`console.error`（`[wcs/guard-handler-ignored]`）で報告する。4.6 まではルートを守らずに表示した — `guard` 属性があると、逆に表示しなかった。4.7 から閉じる側に倒す
-- スクリプトは `blob:` URL から評価されるので、相対パスやルート相対パスの `import`（`"./guards.js"`、`"/js/guards.js"`）は解決できない。ページとコードを共有するには、関数の中で完全な URL を import する — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — か、ページの import map が与える名前を使う（`{ "imports": { "@app/": "/js/" } }` なら `import { check } from "@app/guards.js"`）。import に失敗したガードは `console.error` で報告され、そのルートを閉じる（入るナビゲーションはすべてリダイレクトする）。4.23 から、報告は `blob:` が基準であることとこの 2 つの書き方を言う — それまでは Content-Security-Policy を案内していた
+- `src` も `<script type="module">` もない場合 — HTML を処理するバンドラが取り去ることがある — guard は動かせず、ルートへのナビゲーションはすべて `guard` のパス（既定 `/`）へリダイレクトする。スクリプトの読み込みに失敗したときと同じ。`console.error`（`[wcs/guard-handler-ignored]`）で報告する。4.6 まではルートを守らずに表示した — `guard` 属性があると、逆に表示しなかった。4.7 から閉じる側に倒す
+- インラインのスクリプトは `blob:` URL から評価されるので、相対パスやルート相対パスの `import`（`"./guards.js"`、`"/js/guards.js"`）は解決できない。ページとコードを共有するには、ガードをファイルに置く（上の `src`）か、関数の中で完全な URL を import する — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — か、ページの import map が与える名前を使う（`{ "imports": { "@app/": "/js/" } }` なら `import { check } from "@app/guards.js"`）。import に失敗したガードは `console.error` で報告され、そのルートを閉じる（入るナビゲーションはすべてリダイレクトする）。4.23 から、報告は `blob:` が基準であることとこの 2 つの書き方を言う — それまでは Content-Security-Policy を案内していた
 - ページの読み込みで、時間のかかるガード（`await import()`、`fetch`）がリダイレクトすると、行き先のルートは `@wcstack/state` がページを走査した後に置かれる。4.23 から、その中身もほかのルートと同じに束縛する。4.22 までは何も束縛されなかった（`data-wcs` は何もせず、1 秒後にコンソールが `[wcs/inserted-unbound]` と言う）— すぐ答えるガードには起きない
-- **Content-Security-Policy 下では**、ガードスクリプトは `blob:` URL 経由で評価されるため、router を読み込む `<script>` にページの nonce を付けるか（blob: の import がその nonce を引き継ぐ）、`script-src blob:` が必要（blob: の import が失敗すると router は `data:` URL で読み直すので `script-src data:` でも通るが、危険の大きい source なので開けないこと）。ガードはインライン専用で、`<wcs-state>` のような `src=` 退避経路は存在しない。詳細は [docs/csp.ja.md](../../docs/csp.ja.md)
+- **Content-Security-Policy 下では**、インラインのガードスクリプトは `blob:` URL 経由で評価されるため、router を読み込む `<script>` にページの nonce を付けるか（blob: の import がその nonce を引き継ぐ）、`script-src blob:` が必要（blob: の import が失敗すると router は `data:` URL で読み直すので `script-src data:` でも通るが、危険の大きい source なので開けないこと）。ファイルに置いたガード（`src`、5.0（未リリース）から）にはどちらも要らない: `script-src` がそのファイルを許せばよい。詳細は [docs/csp.ja.md](../../docs/csp.ja.md)
 - **`require-trusted-types-for 'script'` 下では**、`<wcs-layout>` のテンプレート展開が `wcstack` という名前の Trusted Types policy を通るため、CSP に `trusted-types wcstack;` が必要（または自前の policy を注入する。詳細は [docs/csp.ja.md](../../docs/csp.ja.md) の §7）
 
 #### ルート commit 前のデータロード
@@ -541,6 +543,17 @@ a.active { font-weight: bold; color: blue; }
 
 **属性の転送**: `<a>` の生成時に、すべての `aria-*` 属性と固定 7 名（`title` / `rel` / `target` / `download` / `hreflang` / `lang` / `dir`）をホストから anchor へコピーする（`lang` / `dir` はスクリーンリーダーの読み上げ言語・方向に直結する）。`to` / `style` / `class` は決して転送しない（ホストは `display:none` であり、`class` は `active` 契約を持つ）。接続後に追従するのは固定 7 名のみで、**`aria-*` の値は anchor を作るときに 1 度だけコピーされ**、その後の変更は anchor に届かない。`data-wcs` のバインド（`<wcs-link data-wcs="attr.aria-label: ...">`）では、値をいつ書くかで決まる: `for:` の行や `if:` の枝の中の `<wcs-link>` は接続より前に束ねられるので、最初の値は anchor を作るときにホストにあってコピーされる — ただしその値の後の変更は届かない。ページのマークアップの `<wcs-link>` は、state が束ねる前に anchor を持つことがあり、そのとき値は届かない。変わらない `aria-*` は静的属性で書き、変わるリンクの名前は中身で与える: ホストの子は anchor へ移されるので、`<wcs-link>` の中の束ねた `<span data-wcs="textContent: …">` は更新され続ける。
 
+**一覧の中では**、行のパスを行き先にします:
+
+```html
+<template data-wcs="for: recipes">
+  <wcs-link data-wcs="to: .detailUrl"><span data-wcs="textContent: .name"></span></wcs-link>
+</template>
+<!-- state: get "recipes.*.detailUrl"() { return `/recipes/${this["recipes.*.id"]}`; } -->
+```
+
+書くのは `href` ではなく `to` です: `href` だけを渡したリンク（`href="/x"`、`data-wcs="href: .detailUrl"`）は、`href` の無い `<a>` を作り、押しても何も起きません。5.0（未リリース）から、router が 1 回警告し（`[wcs/link-href]`）、lint も報告します。
+
 **プロパティとしての `to`**（4.24 から）: `to` は属性を書くプロパティでもあるので、`data-wcs="to: .href"` は `attr.to: .href` と同じに動きます（`null` は属性を外します）。4.23 までは、プロパティを書くバインディングでは `<a>` に `href` が付かず、何も知らせませんでした。
 
 **ハンドラはリンクの上ではなく、中に置く。** `<wcs-link>` 自身は `display: none` で、クリックはリンクが隣に作る `<a>` で起きます: ホストに書いた `on*:`（`<wcs-link data-wcs="attr.to: .href; onclick: opened">`）は一度も走らず、実行時には何も出ません（`@wcstack/lint` は `wcs/link-handler` で報告します）。ハンドラは、リンクの中の要素（子は `<a>` の中へ移ります）か、外側の要素に束ねてください。`for:` の行の中で `<wcs-link>` の隣に置いたボタン（リンクであるカードの ★）は、自分のハンドラが動きます。`@wcstack/state` 4.23 までは、そのボタンの `onclick:` が走らないか、次のボタンのものが走りました。
@@ -719,7 +732,9 @@ router は、プラットフォームが既に正しく行うことについて�
 
 1. `<wcs-router basename="/app">` の `basename` 属性
 2. `<base href="/app/">` がある場合は `new URL(document.baseURI).pathname` から導出
-3. どちらも無い場合、`document.baseURI` は現在のドキュメント URL なので basename は `location.pathname` から導出される。**空文字** `""` になるのはドキュメント自体がルートで読み込まれた場合だけで、`/products/3` を直接開けば basename は `/products/3` になる。深いリンクを成立させるには `<base href="/">` か `basename` 属性が必要。こうして導いた basename が空でなければ、router は `[wcs/base-href-missing]` で警告する（`wcs-validate` がマークアップから報告するのと同じ code）
+3. どちらも無い場合、ページをどの URL で開いても basename は **空文字** `""`。アプリの根はオリジンの根で、ディープリンク（`/products/3`）はそのままルーティングされる。5.0（未リリース）から。4.x までは `location.pathname` から導出した: `/products/3` を直接開くと `/products/3` が basename になり、根のルートが表示され、リンクもその下で解決された（router は `[wcs/base-href-missing]` で警告した）
+
+サブフォルダのアプリは、フォルダを名指す: `<base href="/app/">` か属性。根にあるアプリのルートには、どちらも要らない —— ただし、ページの**相対 URL**（`<wcs-state src="state.js">`・`<wcs-fetch url="api/…">`・画像・import map）は開いた URL の下で解決されるので、ディープリンクでは外れる: `<base href="/">` を書くか、根からの絶対パスで書く。
 
 ### 1.2 basename の正規化（重要）
 
@@ -739,7 +754,7 @@ basename は **必ず次に正規化**する：
 
 ### 1.3 basename と直リンクの整合性
 
-* basename が `""` で `<base>` も無いのに、初期表示の `pathname !== "/"` の場合は **エラー**（現行思想を踏襲）
+* basename が `""` の場合、オリジンのどのパスもアプリのもので、`/index.html` は根。basename を名指さないサブフォルダのアプリには、最初の URL に合うルートが無い: `fallback` のルートが表示されるか、それが無ければエラー `No route matched for path: /app` になり、basename が空であることを言う。5.0（未リリース）から。4.x までは、basename が空で `<base>` も無いページを `/` 以外で開くと、それだけで **エラー** だった
 * basename が `"/app"` の場合：
 
   * `"/app"` と `"/app/"` は **同じ意味**（アプリの root）

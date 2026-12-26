@@ -4,7 +4,8 @@
  *
  *   - L1: ガードのモジュールのトップレベルでのセッションの読み（`wcs/session-read-at-module-top`。ガードは error、
  *     state のモジュールは warning）
- *   - G1: `wcs/submit-without-prevent` と `wcs/tag-package-missing` は error（`--errors-only` に隠れない）
+ *   - G1: `wcs/tag-package-missing` は error（`--errors-only` に隠れない）。`wcs/submit-without-prevent` も error にしたが、
+ *     5.0 で外れた（`onsubmit:` が、送り先も送り方も書いていないフォームを送らせない）
  *   - L3: 行のフィールドの打ち間違いに「もしかして」
  *   - L2: どの `eventToken.` 束縛も出さない `$eventTokens` の名前（`wcs/event-token-unbound`）
  *   - L4: オブジェクトのキーへの添字の形の代入を「配列の添字」と呼ばない
@@ -110,24 +111,25 @@ export default {
   });
 });
 
-describe('G1 — 必ず不具合の 2 つの warning は error（--errors-only に隠れない）', () => {
+describe('G1 — 必ず不具合の warning は error（--errors-only に隠れない）', () => {
   const PAGE = `<script type="module" src="https://esm.run/@wcstack/state/auto"></script>
 <script type="module" src="https://esm.run/@wcstack/router/auto"></script>
 ${state('loginForm: { email: "" }, login(e) { this.loginForm = { email: "" }; },')}
 <wcs-clipboard></wcs-clipboard>
 <form data-wcs="onsubmit: login"><input type="password"></form>`;
 
-  it('wcs/submit-without-prevent と wcs/tag-package-missing は error、wcs/binding-path-missing は warning のまま', () => {
-    const found = validate(`${PAGE}<p data-wcs="textContent: loginFrom.email"></p>`);
-    expect(ofCode(found, WcsDiagnosticCode.SubmitWithoutPrevent).map((d) => d.severity)).toEqual(['error']);
+  it('wcs/tag-package-missing は error、wcs/binding-path-missing は warning のまま。#prevent の無い onsubmit: は 5.0 では言わない', () => {
+    const html = `${PAGE}<p data-wcs="textContent: loginFrom.email"></p>`;
+    const found = validate(html);
+    expect(found.filter((d) => html.slice(d.start, d.end) === 'onsubmit')).toEqual([]);
     expect(ofCode(found, WcsDiagnosticCode.TagPackageMissing).map((d) => d.severity)).toEqual(['error']);
     expect(ofCode(found, WcsDiagnosticCode.BindingPathMissing).map((d) => d.severity)).toEqual(['warning']);
   });
 
-  it('CLI の --errors-only が両方を出し、exit 1 で終わる', () => {
+  it('CLI の --errors-only がそれを出し、exit 1 で終わる', () => {
     const result = runValidation([{ source: 'login.html', text: PAGE, kind: 'html' }], { errorsOnly: true, locale: 'en' });
     expect(result.exitCode).toBe(1);
-    expect(result.lines.filter((l) => / error wcs\//.test(l)).map((l) => l.split(' ')[2])).toEqual(['wcs/tag-package-missing', 'wcs/submit-without-prevent']);
+    expect(result.lines.filter((l) => / error wcs\//.test(l)).map((l) => l.split(' ')[2])).toEqual(['wcs/tag-package-missing']);
   });
 });
 

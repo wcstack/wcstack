@@ -15,6 +15,8 @@
  * sidecar パイプライン（Manifest* / Drift*）のメッセージは従来から英語のみ。
  */
 
+import type { JsonProblemKind } from '../service/jsonSyntax.js';
+
 export type WcsLocale = 'ja' | 'en';
 
 /** locale 文字列（'ja-JP' / 'en-US' / undefined 等）を ja / en に解決する。未指定は ja。 */
@@ -67,12 +69,34 @@ export interface WcsMessageCatalog {
   wildcardOtherList(path: string, over: string, loop: string): string;
   /** `for:` / `if:` テンプレートの中の `outerHTML:` / `outerText:`（4.0 は初期化で拒む。#203）。 */
   outerInTemplate(property: string): string;
-  /** `#direct` をイベント束縛（`on*:`）以外に付けた（ランタイムは黙って無視する）。 */
-  directNotEvent(property: string): string;
+  /** `#direct` / `#delegate` をイベント束縛（`on*:`）以外に付けた（ランタイムは黙って無視する）。 */
+  eventModifierNotEvent(modifier: string, property: string): string;
+  /** `attr.on*:` — `name` is the attribute as written (`onClick`): a handler string, which the 5.0 state refuses. */
+  attrHandler(name: string): string;
   /**
-   * 4.0 が root へ委譲するイベントの束縛（`onclick: select`）で、ハンドラのメソッドがイベント引数の
+   * `#sync=call` / `#sync=connect` — `modifier` is the modifier as written (`sync=connect`): 5.0 removed it, and the state
+   * refuses it as an unknown modifier (the page fails to initialize).
+   */
+  syncModifierRemoved(modifier: string): string;
+  /**
+   * wcs/command-not-ready (info): a `command.<method>: $command.<token>` binding whose command requires `inputs` the
+   * element neither binds nor sets in its markup.
+   */
+  commandRequiresUnset(tag: string, method: string, token: string, inputs: readonly string[]): string;
+  /**
+   * wcs/command-not-ready (warning): the state's method `emitter` emits `$command.<token>` without reading `paths`, the
+   * paths the element binds its required outputs `members` to.
+   */
+  commandRequiresUnchecked(emitter: string, token: string, tag: string, method: string, members: readonly string[], paths: readonly string[]): string;
+  /**
+   * wcs/command-not-ready (warning): `on<event>: $command.<token>` on an element that nothing disables, while the command
+   * requires the outputs `members` (bound to `paths`).
+   */
+  commandRequiresUnguarded(event: string, token: string, tag: string, method: string, members: readonly string[], paths: readonly string[]): string;
+  /**
+   * root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドがイベント引数の
    * `currentTarget` を読む（要素ではなく root になる）。`suggestedProperty` は書き換え先の左辺
-   * （書かれた修飾子に `direct` を足した形 — `onclick#prevent,direct`）。
+   * （書かれた修飾子から `delegate` を外した形 — `onclick#prevent,delegate` → `onclick#prevent`）。
    */
   delegatedCurrentTarget(suggestedProperty: string, eventName: string, handler: string): string;
   /** パス getter どうしの循環参照。 */
@@ -95,8 +119,6 @@ export interface WcsMessageCatalog {
   onHandlerThis(name: string): string;
   /** getter の中の `location` 読み（state ではないので追跡されない — 最初の URL のまま）。 */
   getterReadsLocation(read: string): string;
-  /** `<form>` の `onsubmit:` に `#prevent` が無く、ハンドラも preventDefault を呼ばない。 */
-  submitWithoutPrevent(handler: string): string;
   /** `<wcs-guard-handler>` のモジュールのトップレベル（export する関数の外）での `localStorage` / `sessionStorage` / `document.cookie` の読み。 */
   guardReadsAtModuleTop(read: string): string;
   /** `<wcs-state>` のモジュールのトップレベルでの同じ読み（state は読み込みの時点の値を持ち続ける）。 */
@@ -158,8 +180,18 @@ export interface WcsMessageCatalog {
   pathDynamicUnknownObjectSpread(path: string, count: number, spread: string, from?: string): string;
   /** 読めない `<wcs-state src>`: その state のパスもスクリプトの規則も検査しない。 */
   stateSrcUnread(src: string): string;
+  /** JSON で渡す状態が JSON として読めない。`where` は json= / state= の script / src、`line` は `.json` のファイルの中の行と桁。 */
+  stateJsonInvalid(where: string, kind: JsonProblemKind, token: string, line?: string): string;
+  /** 読む元の無い `<wcs-state>` の中の JSON（`json`）か `export default`（`script`）— どちらも読まれない。 */
+  stateContentIgnored(tag: string, content: 'json' | 'script'): string;
+  /** `to` の無い `<wcs-link>` に `href` を書いた（`written` は書いたとおりの左辺か属性、`fix` は直した形）。 */
+  linkHref(written: string, fix: string): string;
+  /** `mount="path"` と同じキーをルートの state が持っている（`value` は短くした初期値）。 */
+  mountPathTaken(path: string, value: string | undefined): string;
   /** 束縛があるのに `<wcs-state>` の無いファイル（`stateTag` は state のタグ名）: パスを検査していない。 */
   stateAbsent(stateTag: string): string;
+  /** オブジェクトでない状態（`where` は json= / state= の script / src、`kind` は null・an array・a number・a string など）。 */
+  stateNotObject(where: string, kind: string): string;
   /** 双方向の束縛（`value:` / `checked:` / `radio:` / `checkbox:`）が setter の無い getter を指す。 */
   pathReadonlyTwoWay(path: string, property: string): string;
   /**
@@ -206,11 +238,6 @@ export interface WcsMessageCatalog {
    * row's radios. `binding` is the binding that holds the row's value (`radio` / `checked`).
    */
   radioNameShared(name: string, binding: 'radio' | 'checked'): string;
-  /**
-   * `radio:` / `checkbox:` written before the binding that gives the control its value. `binding` and `value` are
-   * the two left sides as written (`radio#ro`, `attr.value`); `fix` is the two bindings in the order that works.
-   */
-  radioBeforeValue(binding: string, value: string, checkbox: boolean, fix: string): string;
   /** The right side of a binding is an expression. `fix`: the path and filter that write it (`x|not`), or null (a getter). */
   bindingExpression(expression: string, fix: string | null): string;
   /** An event binding whose right side is a call or a function. `method`: the method it calls, when it can be told. */
@@ -238,18 +265,14 @@ export interface WcsMessageCatalog {
    * back through a two-way `value:`. `path`: the sink's path as written.
    */
   htmlSinkInput(binding: string, control: string, path: string): string;
-  /** `$postUpdate("rows.*.x")` with a literal `*`: `path` as written, `list` the path up to the `*` (5.0: every row). */
-  v5PostUpdateWildcard(path: string, list: string): string;
-  /** `<wcs-storage key="…">`: `value` is the key written (5.0 takes `storage-key` only). */
-  v5StorageKey(value: string): string;
-  /** `key:` bound on a `<wcs-storage>` (5.0 takes `storageKey:` only). */
-  v5StorageKeyBinding(): string;
-  /** `attr.on*:` — `name` is the handler attribute (`onclick`), which 5.0 refuses. */
-  v5AttrOn(name: string): string;
-  /** `trigger:` written before `input`, another input of the same element (5.0 applies the inputs first). */
-  v5TriggerBeforeInput(input: string): string;
-  /** `$behavior: { <name>: false }` for an option 5.0 removes. */
-  v5BehaviorRemoved(name: string): string;
+  /** `<wcs-storage key="…">`: `value` is the key written, `kept` the tag's `storage-key` (null when it has none). 5.0 reads `storage-key` only. */
+  storageKeyRemoved(value: string, kept: string | null): string;
+  /** `key:` bound on a `<wcs-storage>`: not a member since 5.0 (#38). */
+  storageKeyBinding(): string;
+  /** `attr.key:` bound on a `<wcs-storage>`: the attribute is not read since 5.0. */
+  storageKeyAttrBinding(): string;
+  /** A spread on a `<wcs-storage>` whose state has `<path>.key` and no `<path>.storageKey`. */
+  storageKeySpread(path: string): string;
   /**
    * `eventToken.<output>:` on an I/O node (`tag`) that starts on its own from the literal attribute `attribute`
    * (`url`, `name`).
@@ -290,13 +313,6 @@ export interface WcsMessageCatalog {
    * `<value>` elements, the document has none, and it has an element with that id.
    */
   targetSelector(tag: string, value: string): string;
-  // --- commandArgumentValidator ---
-  /**
-   * An `on*:` binding (`property`, without modifiers) that emits a command token (`token`, `$command.<name>`) straight
-   * from the event: every subscriber is called with the event as its first argument, and `method` of `<tag>` — bound
-   * with `command.<method>: <token>` — declares parameters. `more`: how many other such subscribers the document has.
-   */
-  commandEventArgument(property: string, token: string, tag: string, method: string, more: number): string;
   // --- outputPathValidator ---
   /**
    * A script assigns `true` to `path`, which is bound only to outputs of custom elements — `member` of `<tag>`.
@@ -349,6 +365,8 @@ export interface WcsMessageCatalog {
   inPlaceChange(source: string, target: string): string;
   // --- ioNodeValidator ---
   tagMemberUnknown(property: string, tag: string): string;
+  /** A custom element whose definition the lint has not read: the bindings it leaves unchecked. */
+  tagDefinitionUnread(tag: string, bindings: readonly string[]): string;
   /**
    * `on` で始まるメンバーをドット無しで束縛した。提案する書き方には**書かれた修飾子**を
    * そのまま残す（`once#ro:` には `.once#ro:` と言う — 修飾子を落とすと直しの手が 1 つ増える）。
@@ -374,6 +392,8 @@ export interface WcsMessageCatalog {
   behaviorNotObject(keys: readonly string[]): string;
   /** `$behavior` の知らないキー（`keys` は受け付けるキー、`suggestion` は「もしかして」の suffix）。 */
   behaviorKeyUnknown(key: string, keys: readonly string[], suggestion: string): string;
+  /** `$behavior` の、5.0 で外れたキー（`sameValueGuard` / `enableDirectionalInitialSync` — 常に有効）。 */
+  behaviorKeyRemoved(key: string): string;
   /** `$behavior` の値の型が違う（`type` は manifest の `behaviorOptions[key].type`）。 */
   behaviorValueType(key: string, type: string): string;
   /** ボリューム（`mount=`）の `$behavior` / `$features`（ランタイムは接ぎ木を拒み、console.error で報告する）。 */
@@ -382,6 +402,8 @@ export interface WcsMessageCatalog {
   featuresNotArray(): string;
   /** `$features` / `features=` の知らない後付けの名前（`names` は manifest の `features`、`suggestion` は「もしかして」の suffix）。 */
   featureUnknown(name: string, names: readonly string[], suggestion: string): string;
+  /** `$features` / `features=` の、5.0 で外れた後付けの名前（`v5-migration` — 4.34 の予告）。 */
+  featureRemoved(name: string): string;
   // --- scopeDeclarationValidator（ボリューム・マウントしたコンポーネントの宣言。4.0） ---
   /** ボリュームが拒む宣言（scopes/volume.ts の REJECTED。ランタイムは接ぎ木を拒んで console.error）。 */
   volumeDeclarationRejected(key: string, mountPath: string): string;
@@ -399,6 +421,16 @@ export interface WcsMessageCatalog {
   partPathMissing(path: string, tag: string, key: string, prop: string, object: string | null): string;
   /** Appended to it when `key` is a top-level path of the page's own state. */
   partPathOfPage(key: string, prop: string): string;
+  /**
+   * The template of a mounted class part (`tag`) the lint has not read (`wcs/tag-definition-unread`): built with `${…}`
+   * (`expression`), or one of several strings of the module that hold a `<wcs-state bind-component>` (`several`).
+   */
+  partTemplateUnread(tag: string, reason: 'expression' | 'several'): string;
+  /**
+   * An HTML element (`element`) in `<svg>` / `<math>` content (`root`) that the HTML parser puts outside it;
+   * `inTemplate`: a `<template>` in that content was open, which it leaves too.
+   */
+  htmlInForeignContent(element: string, root: 'svg' | 'math', inTemplate: boolean): string;
   /** A `<wcs-state bind-component>` in a DCC definition (`tag`): the runtime refuses the definition. */
   dccBindComponent(tag: string): string;
   /** A second `<wcs-state>` of the definition's own (not in a template of its content). */
@@ -455,7 +487,6 @@ export interface WcsMessageCatalog {
   inputNestedWriteOneShot(tag: string, input: string, path: string, example: string): string;
   // --- documentEnvValidator ---
   devtoolsAfterState(): string;
-  baseHrefMissing(): string;
   /** `<wcs-router>` の直後に無い `<wcs-outlet>`（どの router にも使われない）。 */
   routerOutletMisplaced(): string;
   /** `<wcs-link>` の `to` が付けるキー（`toKeys`）が、どれも `query-keys`（`named`）に無い。 */
@@ -499,7 +530,8 @@ export interface WcsMessageCatalog {
   // --- recursionValidator（$recursion / `**`） ---
   /**
    * `**` を解釈しない場所に `**` がある（`data-wcs` / mustache / `$watch` キー /
-   * `$listKeys` キー / `$resolve` / `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）/ 代入）、
+   * `$listKeys` キー / `$resolve` / `$postUpdate` / `$dependOn`（旧名 `$trackDependency`）/ 代入 /
+   * `$eqPath` の鍵のパス / `$eqIndex` のパス）、
    * または `$recursion` 宣言が無い。場所は `RecursionWildcardSite`。
    */
   recursionUnsupported(path: string, where: RecursionWildcardSite): string;
@@ -547,7 +579,7 @@ export type MountPathProblem = 'empty' | 'emptySegment' | 'wildcard' | 'whitespa
 /** `**` が現れた場所（`**` を解釈しない消費者）。 */
 export type RecursionWildcardSite =
   | 'binding' | 'watch' | 'resolve' | 'update' | 'undeclared'
-  | 'assignment' | 'postUpdate' | 'dependOn' | 'trackDependency' | 'listKeys';
+  | 'assignment' | 'postUpdate' | 'dependOn' | 'trackDependency' | 'listKeys' | 'eqPath' | 'eqIndex';
 /** `$getAll` が `**` に対して拒否する添字の形。 */
 export type RecursionGetAllProblem = 'prefix' | 'notArray';
 /** `$setAll` が `**` に対して拒否する形。 */
@@ -599,6 +631,22 @@ function collectionFix(key: string, method: string, kind: 'Set' | 'Map'): string
   return method === 'set' ? `${k} = new Map([...${k}, [key, value]])` : `${k} = new Map([...${k}].filter(([k]) => k !== key))`;
 }
 
+/** `"a"・"b"` (wcs/command-not-ready). */
+function quoteJa(names: readonly string[]): string {
+  return names.map((n) => `"${n}"`).join('・');
+}
+
+/** `"a"`, `"a" and "b"`, `"a", "b" and "c"` (wcs/command-not-ready). */
+function quoteEn(names: readonly string[]): string {
+  const q = names.map((n) => `"${n}"`);
+  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`;
+}
+
+/** How a state's method reads `path`: `this.online`, or `this["ws.connected"]` for a nested one. */
+function thisRead(path: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(path) ? `this.${path}` : `this[${JSON.stringify(path)}]`;
+}
+
 /** `a, b, c` — past MAX_LISTED_KEYS, `… (+N)`. */
 function listKeys(keys: readonly string[]): string {
   return keys.length <= MAX_LISTED_KEYS ? keys.join(', ') : `${keys.slice(0, MAX_LISTED_KEYS).join(', ')} … (+${keys.length - MAX_LISTED_KEYS})`;
@@ -641,10 +689,20 @@ const ja: WcsMessageCatalog = {
     `"${p}" の "*" は "${over}" の行を指しますが、その段で囲む for テンプレートが描くのは "${loop}" です（4.0 はバインド確立時に throw します）。束縛の "*" は囲むループの行です — 別のリストの行は getter の中で $resolve(path, indexes) で読んでください`,
   outerInTemplate: (prop) =>
     `"${prop}:" は要素そのものを置き換えるので、for / if テンプレートの中では使えません（行や枝はノードを位置で持つため。4.0 は初期化で throw します）。包む要素に innerHTML: を束縛してください`,
-  directNotEvent: (prop) =>
-    `修飾子 #direct はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
+  eventModifierNotEvent: (modifier, prop) =>
+    `修飾子 #${modifier} はイベント束縛（on*:）だけに効きます。"${prop}" では無視されます`,
+  attrHandler: (name) =>
+    `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。@wcstack/state 5.0 はこの束縛を拒み、ページの初期化が失敗します（全部入りの入口が入れる script-guard の後付け）。イベントを束ねてください: ${name.toLowerCase()}: に state のメソッド`,
+  commandRequiresUnset: (tag, method, token, inputs) =>
+    `<${tag}> の "${method}" は、${quoteJa(inputs)} が真でないと実行されません（wc-bindable の requires）。この要素はそれを束ねもマークアップに書きもしていないので、スクリプトが設定しない限り、$command.${token} は拒まれます（[wcs/command-not-ready]）。${inputs[0]} を束ねるか（${inputs[0]}: <パス>）、マークアップに書いてください`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) =>
+    `"${emitter}" は $command.${token} を出しますが、${quoteJa(paths)} を読みません。<${tag}> の "${method}" は ${quoteJa(members)}（${quoteJa(paths)} に束ねたもの）が真でないと実行されず、それまでの呼び出しは拒まれて、運んだものは失われます（[wcs/command-not-ready]）。先に確かめてください（if (!${thisRead(paths[0])}) return;）`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) =>
+    `on${event}: $command.${token} は ${event} のたびに出しますが、<${tag}> の "${method}" は ${quoteJa(members)}（${quoteJa(paths)} に束ねたもの）が真でないと実行されず、それまでの呼び出しは拒まれます（[wcs/command-not-ready]）。準備ができるまで要素を止めるか（disabled: ${paths[0]}|not）、それを確かめるメソッドから出してください`,
+  syncModifierRemoved: (modifier) =>
+    `修飾子 #${modifier} は 5.0 で外れました。要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に読まれます。@wcstack/state 5.0 は知らない修飾子としてこの束縛を拒み、ページの初期化が失敗します。外してください（docs/migration-v5.ja.md#sync-removed）`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
-    `"${eventName}" イベントの束縛は root へ委譲されるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素にリスナーを付けるには "${suggested}:" と書くか、event.target.closest(...) で要素を探してください。5.0 は既定でリスナーを要素に付けます（docs/migration-v5.ja.md#event-delegation）`,
+    `#delegate の "${eventName}" は root の聞き手が走らせるので、"${handler}" の中の event.currentTarget はこの要素ではなく root になります。要素で聞くには #delegate を外して "${suggested}:" と書くか、event.target.closest(...) で要素を探してください`,
   getterCycle: (cycle) => `パス getter が循環参照しています: ${cycle}`,
   updatedCallbackUnbound: (p) =>
     `$renderedCallback は binding 駆動です。"${p}" はこのドキュメントのどのバインディングにも現れないため、この分岐は一度も実行されません。描画に依存せず反応するなら $watch を使ってください`,
@@ -703,6 +761,26 @@ const ja: WcsMessageCatalog = {
     : `パス "${p}" は状態定義に存在しません。読みは undefined になり、そこから計算した値は黙って違います`,
   stateSrcUnread: (src) =>
     `"${src}" を読めないので、この state のパスもスクリプトの規則も検査していません。src はこのファイルからの相対パスで読みます（URL は読まず、/ から始まるパスは wcs-validate --root=<サイトのルート> のときだけその下で読みます）。サーバーと同じ並びに置いたファイルを、このファイルからの相対パスで指すか、--root を渡してください`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" は JavaScript のモジュールの書き方で、JSON ではありません`,
+      comment: 'JSON にコメントは書けません',
+      unquotedKey: `キー ${token} が二重引用符で囲まれていません — "${token}" と書きます`,
+      singleQuote: `${token} の引用符が違います — JSON の文字列とキーは二重引用符で囲みます`,
+      trailingComma: '最後の要素の後のカンマは書けません',
+      jsValue: `${token} は JSON の値ではありません（書けるのは文字列・数値・true・false・null・配列・オブジェクト）`,
+      other: `${token} の所で JSON として読めません`,
+    }[kind];
+    return `${where} は JSON として読めません${line === undefined ? '' : `（${line}）`}: ${what}。@wcstack/state はこの <wcs-state> の初期化に失敗し、画面には何も出ません。JavaScript のオブジェクトで書くなら、<wcs-state> の中の <script type="module">export default { … }</script> か src="./state.js" にします`;
+  },
+  stateContentIgnored: (tag, content) =>
+    `<${tag}> の中の${content === 'json' ? ' JSON ' : '、type="module" の無い export default '}は読まれません。中で読まれるのは <script type="module"> だけなので、この <${tag}> は setInitialState() を待ち続け、何も描きません。${content === 'json' ? `JSON の script を <${tag}> の外に置いて id で指す（<script type="application/json" id="data">{ … }</script> と <${tag} state="data">）か、json='{ … }'、src="./data.json" にしてください` : '<script type="module">export default { … }</script> と書いてください'}`,
+  linkHref: (written, fix) =>
+    `<wcs-link> は ${written} を読みません。行き先は to で渡します（${fix}）。to が無いと、生成される <a> に href が付かず、押しても何も起きません`,
+  mountPathTaken: (path, value) =>
+    `ルートの state が "${path}" を持っている${value === undefined ? '' : `（${value}）`}ので、mount="${path}" のボリュームは接ぎ木されず、その下は描かれません（will not graft: the root state already has "${path}"）。ルートの state から "${path}" を消すか、undefined にしてください。読み込む前の値はボリュームのファイルに書きます`,
+  stateNotObject: (where, kind) =>
+    `${where} の状態はオブジェクトでなければなりませんが、${({ null: 'null', 'an array': '配列', 'a number': '数値', 'a string': '文字列', 'a boolean': '真偽値' } as Record<string, string>)[kind] ?? kind} です。@wcstack/state 5.0 はこの <wcs-state> の初期化に失敗します（#56）。値が無いときも項目をそろえ（null ではなく {"name": ""}）、一覧は包みます（{"items": […]}）`,
   stateAbsent: (tag) =>
     `このファイルには束縛がありますが <${tag}> が無いので、束縛のパスは検査していません（ページが取り込む断片や、state をスクリプトで作るページ）。state のあるページを検査するか、このファイルの隣（か上）の wcstack.manifest.json の stateSchema にパスを宣言すると検査されます`,
   pathDynamicUnknownValue: (path, n, name, from) =>
@@ -727,8 +805,6 @@ const ja: WcsMessageCatalog = {
         : atInit
           ? `setter を足す（set "${p}"(v) { … }）か、最初の値を state から取ってください（#init=element を外す）`
           : `setter を足す（set "${p}"(v) { … }）か、#ro で一方向にしてください（${member}#ro: ${p} — state から要素へは今までどおり書かれます）`}`,
-  submitWithoutPrevent: (h) =>
-    `onsubmit に #prevent が無く、"${h}" も preventDefault を呼びません。ブラウザはフォームも送るので、ページが読み直されるか、router があれば GET が欄の値（パスワードも）を URL と履歴に載せます。onsubmit#prevent: ${h} と書くか、ハンドラで event.preventDefault() を呼んでください。5.0 は、action も method も無いフォームの送信を既定で止めます（docs/migration-v5.ja.md#submit-default）`,
   guardReadsAtModuleTop: (r) =>
     `ガードのモジュールが、export する関数の外（トップレベル）で ${r} を読んでいます。モジュールはページの読み込みで 1 回だけ評価されるので、ガードはそのとき読んだ値を持ち続け、遷移のたびにその値で決めます（ログインした後もセッションが無いまま）。遷移のたびに走る、export した関数の中で読んでください`,
   stateReadsAtModuleTop: (r) =>
@@ -750,8 +826,6 @@ const ja: WcsMessageCatalog = {
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、false のとき ${a}="false" になります。論理属性は値に関係なく、在るだけで効きます: ${a}="false" でも ${a} のままです（属性を外すのは null / undefined だけ）。プロパティを束ねてください: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、属性は "true" か "false" になり、外れることはありません（外すのは null / undefined だけ）。属性の有無を見る側（CSS の [${a}]・hasAttribute()）には、どちらでも在ります。false の間は外すなら attr.${a}: ${rhs}|defaults(null)、文字の "true" / "false" が意図なら attr.${a}: ${rhs}|string と書いてください`,
-  radioBeforeValue: (binding, value, checkbox, fix) =>
-    `「${binding}:」が、この${checkbox ? 'チェックボックス' : 'ラジオ'}に値を与える「${value}:」より前に書かれています。束縛は書いた順に当たるので、値がまだブラウザの既定の "on" のうちに比べられ、最初の描画では何もチェックされません（何も知らせません。後から state に書くと正しいものがチェックされます）。値を先に書いてください: ${fix}。5.0 は要素の入力を radio: / checkbox: より先に当てます（docs/migration-v5.ja.md#inputs-before-commands）`,
   bindingExpression: (expression, fix) =>
     `束縛の右辺はパスとフィルタで、式ではありません: "${expression}" は評価されず、その名前のパスとして引かれます。${fix !== null ? `${fix} と書いてください` : 'その値を計算する getter を state に書き、getter の名前を束ねてください'}`,
   handlerExpression: (property, expression, method) =>
@@ -769,23 +843,19 @@ const ja: WcsMessageCatalog = {
   inlineImport: (specifier, guard) =>
     `インラインの ${guard ? '<wcs-guard-handler>' : '<wcs-state>'} のスクリプトは blob: URL から評価されるので、"${specifier}" は解決しません（${guard ? 'ガードは' : 'state は'}読み込みに失敗します）。${guard ? '完全な URL か、ページの import map が与える名前を import してください' : '完全な URL か、ページの import map が与える名前を import するか、state をファイルに移してください（src="./state.js"）'}`,
   keyBinding: () =>
-    `"key:" は "key" という名前のプロパティを書くだけで、ほかに何もしません。key は要りません — 行は行のオブジェクトで突き合わされ、取り直したデータで行を保つのは $listKeys です`,
+    `"key:" は "key" という名前のプロパティを書くだけで、ほかに何もしません。key は要りません — 行は行のオブジェクトで、どの行も重ならない id を持てばその id で突き合わされます（5.0）。別のフィールドで見分けるなら $listKeys です`,
   streamSourceMissing: (name) =>
     `$stream のエントリ "${name}" に source（関数）がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}" needs a source function.）ので、ページは初期化に失敗し、何も束ねられません。source: (args, signal) => … を書いてください（async iterable か ReadableStream を返す）`,
   streamFoldWithoutInitial: (name) =>
     `$stream のエントリ "${name}" は fold があって initial がありません。ランタイムは state を取り込むときに拒む（$stream entry "${name}": fold needs an initial value.）ので、ページは初期化に失敗し、何も束ねられません。最初のチャンクを畳み込む値を initial に書いてください（initial: "" / [] / {} / 0）`,
-  v5PostUpdateWildcard: (path, list) =>
-    `$postUpdate("${path}"): 4.x では * は呼んだ側のいる行です（行の外では何も更新されません）。5.0 ではすべての行になります。どちらでも 1 行だけにするには添字を書き（$postUpdate(\`${list}.\${index}…\`)）、どちらでもすべての行にするには一覧を名指します（$postUpdate("${list}")）。（docs/migration-v5.ja.md#post-update-wildcard）`,
-  v5StorageKey: (value) =>
-    `<wcs-storage key="${value}">: 5.0 では、キーは storage-key だけになります（React と Vue は key を自分のものにします）。storage-key="${value}" と書いてください。（docs/migration-v5.ja.md#storage-key）`,
-  v5StorageKeyBinding: () =>
-    `<wcs-storage> の key: — 5.0 では、キーは storageKey だけになります。同じパスで storageKey: と書いてください。（docs/migration-v5.ja.md#storage-key）`,
-  v5AttrOn: (name) =>
-    `attr.${name}: はハンドラを文字列で書き、ブラウザがそれをコードとして実行します。5.0 は attr.on*: を拒みます。イベントを束ねてください: ${name}: に state のメソッド。（docs/migration-v5.ja.md#attr-on）`,
-  v5TriggerBeforeInput: (input) =>
-    `trigger: が ${input}: より前に書かれています。束縛は書いた順に当たるので、4.x では真の trigger が ${input} の届く前に発火します。5.0 は要素の入力を先に当てます。どちらでも動くように、trigger: を最後に書いてください。（docs/migration-v5.ja.md#inputs-before-commands）`,
-  v5BehaviorRemoved: (name) =>
-    `$behavior の ${name}: false — 5.0 でこのオプションは無くなります（常に有効になります）。外して、ページを確かめてください。（docs/migration-v5.ja.md#behavior-removed）`,
+  storageKeyRemoved: (value, kept) =>
+    `<wcs-storage key="${value}">: 5.0 から、キーは storage-key だけで、key は読まれません — ${kept === null || kept === '' ? 'この要素にはキーが無く、何も読み込まず、何も保存しません' : `この要素は "${kept}" に値を置きます（4.x は key を使いました）`}。storage-key="${value}" と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageKeyBinding: () =>
+    `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。その束縛が失敗して報告されます）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageKeyAttrBinding: () =>
+    `<wcs-storage> の attr.key: — 5.0 から、属性 key は読まれず、この束縛では要素にキーが入りません（何も読み込まず、何も保存しません）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageKeySpread: (path) =>
+    `"...: ${path}" は、4.x までは "${path}.key" を <wcs-storage> のキーとして渡していました。5.0 から、要素のキーは storageKey だけなので、この要素にはキーが無く、何も読み込まず、何も保存しません。スロットの名前を "${path}.storageKey" にしてください（docs/migration-v5.ja.md#storage-key）`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" は、利用者が <${control}> に打った文字（その value: が同じパスに書き戻します）をマークアップとしてページに入れます: <b> は太字になり、<img src=x onerror=…> はスクリプトを走らせ、打ったものとは違うものが表示されます — フィルタが消毒するのでなければ。テキストとして束ねてください（textContent: ${path}）`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -795,7 +865,7 @@ const ja: WcsMessageCatalog = {
       ? '行ごとに違う name を束ねる（attr.name: .<行ごとに違うフィールド>）か、name を外してください（radio: は name が無くても、同じパスに束ねたラジオを選択に合わせます）'
       : '行ごとに違う name を束ねてください（attr.name: .<行ごとに違うフィールド>）。行をまたいで 1 つを選ばせるなら、全部を 1 つのパスに束ねます（value: .<行の id>; radio: <パス>）'}`,
   numberWrittenAsString: (path, left, asNumber) =>
-    `"${path}" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: ${asNumber ? `valueAsNumber: ${path}、または` : ''}左辺の入力フィルタ ${left}|number: ${path}（|int・|float も）。5.0 は、数値の入力の双方向の value: に数値を書かせます（docs/migration-v5.ja.md#number-input）`,
+    `"${path}" は state では数値ですが、value: が書き戻すのは要素の持つ文字列です。5 と入力した後の state は "5" で、"5" + 1 は "51" になります（何も知らせません）。書き戻すときに数値にしてください: ${asNumber ? `valueAsNumber: ${path}、または` : ''}左辺の入力フィルタ ${left}|number: ${path}（|int・|float も）。5.0 からは、<input type="number"> の value: はそれだけで数値を書きます（docs/migration-v5.ja.md#number-input）`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke
     ? `${prop}: は双方向で 1 打鍵ごとに書き戻し、出力フィルタ "${filters}" はそのたびに state の値を整形して欄へ書き直します。入力中の欄が書き換わり（キャレットは末尾へ飛び、IME の変換は途切れます）、state が受け取るのも欄の整形済みの文字です（出力フィルタは書き戻しで元に戻りません）。整形した文字は別の要素に表示する、欄の確定で書き戻して setter で整形する（${prop}#onchange:）、または一方向にしてください（${prop}#ro: ${rhs}）`
     : `${prop}: は双方向ですが、出力フィルタ "${filters}" は書き戻しで元に戻りません。要素が書き戻すのは表示している整形済みの値で、次はその値にフィルタが掛かります。左辺の入力フィルタで元に戻す（${left}|<フィルタ>: …）、整形した値は別の要素に表示する、または一方向にしてください（${prop}#ro: ${rhs}）`,
@@ -814,8 +884,6 @@ const ja: WcsMessageCatalog = {
     `frequency="${value}" は正の数値ではないので、<${tag}> はこれを「指定なし」として読み、センサーはブラウザの既定の頻度で動きます（何も知らせません）。${suggested === null ? '正の数値（Hz）を書くか、既定の頻度でよければ属性を外してください' : `数値だけを書いてください: frequency="${suggested}"`}`,
   targetSelector: (tag, value) =>
     `<${tag}> の target は CSS セレクタです。target="${value}" は <${value}> 要素を選びますが、この文書にその要素は無く、id="${value}" の要素があります。対象が見つからないので、${TARGET_EFFECT_JA[tag] ?? '要素は何もしません'}。id を指すなら target="#${value}" と書いてください`,
-  commandEventArgument: (property, token, tag, method, more) =>
-    `"${property}: ${token}" はトークンをイベントから直接 emit するので、受け側のコマンドはイベントを第 1 引数として呼ばれます。<${tag}> の ${method}() は引数を取るコマンドで、${method}(event) になります${more > 0 ? `（ほかに ${more} 件の受け側も同じです）` : ''}。state のメソッドから emit してください — ${property}: <メソッド> と書き、<メソッド>() { this.${token}.emit(…) } で ${method}() が受け取る値を渡します（渡す値が無ければ引数なしで emit します）。5.0 は、この直結の形を引数なしで emit します（docs/migration-v5.ja.md#command-event-argument）`,
   outputPathWritten: (path, tag, member, commands) =>
     `"${path}" は <${tag}> の出力 "${member}" に束ねてあります。出力は要素が書くもので、スクリプトの書き込みは要素に届きません。true を代入しても要素は何もせず、ページだけがそうなったことにします。${commands.length === 0
       ? `<${tag}> にコマンドは無く、この値は要素が知らせるものです。代入を外してください`
@@ -857,7 +925,9 @@ const ja: WcsMessageCatalog = {
   inPlaceChange: (src, t) =>
     `${src} は state の値をその場で変えるので、リアクティブ更新をトリガーしません。新しい値を作って ${t} に代入してください`,
   tagMemberUnknown: (prop, tag) =>
-    `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、root では state が初期化に失敗します）`,
+    `"${prop}" は <${tag}> の wcBindable メンバーではありません（ランタイムは宣言に無いメンバーへの束縛を #38 で拒み、その束縛が失敗して報告されます）`,
+  tagDefinitionUnread: (tag, bindings) =>
+    `<${tag}> の定義（クラスと、その static wcBindable）を lint は読めていないので、この要素の束縛は検査していません: ${bindings.join('、')}。要素が宣言していないメンバーの束縛は実行時に失敗し（#38）、出力だけのメンバーに束ねたパスへ書いても要素には届きません。lint が読むのは、ページが相対パスで読み込むスクリプトや部品のファイルの中の定義（static wcBindable はリテラルで書かれたもの）で、/ から始まるパスは wcs-validate --root=<サイトのルート> を付けたときだけ読みます。パッケージや URL から来る要素は、実行時にだけ検査されます`,
   nameAlias: (written, canonical) =>
     `"${written}" は 4.0 で外れました（"${canonical}" の 3.x の旧名で、ランタイムは読んだ時点で throw します）。"${canonical}" と書いてください`,
   declarationAliasRead: (alias, canonical) =>
@@ -870,6 +940,8 @@ const ja: WcsMessageCatalog = {
     `$behavior は { ${keys.map((k) => `${k}?`).join(', ')} } のオブジェクトである必要があります（ランタイムは読み込み時に throw します）`,
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" は $behavior のキーではありません（${keys.join('・')} の ${keys.length} つだけ。ランタイムは読み込み時に throw します）${suggestion}`,
+  behaviorKeyRemoved: (key) =>
+    `"${key}" は 5.0 で外れた $behavior のキーです（${key === 'sameValueGuard' ? '同値ガードは常に有効' : '方向を見る初期同期は常に有効で、#init= はいつでも書けます'}。ランタイムは読み込み時に throw します）。外してください。（docs/migration-v5.ja.md#behavior-removed）`,
   behaviorValueType: (key, type) =>
     `$behavior の "${key}" は ${type === 'boolean' ? 'true か false' : type} である必要があります（ランタイムは読み込み時に throw します）`,
   configInVolume: (key, mountPath) =>
@@ -878,6 +950,8 @@ const ja: WcsMessageCatalog = {
     `$features は後付けの名前の配列である必要があります（例: ["temporal", "formats"]。ランタイムは読み込み時に throw します）`,
   featureUnknown: (name, names, suggestion) =>
     `"${name}" は後付けの名前ではありません（${names.join('・')}）${suggestion}`,
+  featureRemoved: (name) =>
+    `"${name}" は 5.0 で外れた後付けです（4.34 が 5.0 の変更を知らせたもの。ランタイムは後付けでない名前と同じに失敗します）。外してください。（docs/migration-v5.ja.md#v5-migration-removed）`,
   volumeDeclarationRejected: (key, mountPath) =>
     `${key} はボリューム（mount="${mountPath}"）では実行されません。ランタイムは接ぎ木を拒んで console.error で報告します（この state は木に載りません）。root の state に宣言してください`,
   volumeDeclarationNotRun: (key, mountPath) =>
@@ -888,6 +962,16 @@ const ja: WcsMessageCatalog = {
       : `マウント先のオブジェクト（"${object}"）にもありません`}。部品の中の読みはマウント先へ落ちて何も失敗しないので、表示は空になります（実行時も [wcs/binding-path-missing] で知らせます）`,
   partPathOfPage: (key, prop) =>
     `。"${key}" はページの state のパスです: 部品からは読めないので、渡してください（${prop}.${key}: ${key}）`,
+  partTemplateUnread: (tag, reason) =>
+    `<${tag}> のテンプレートを lint は読めていないので、その中のパスは検査していません（綴りを誤ったパスは、部品の中では空の欄になるだけで、何も言われません）。lint が読むのは、部品のクラスのモジュールの中の 1 つの文字列リテラルのテンプレートで、${reason === 'expression'
+      ? 'これは ${…} で組み立てています。マークアップを 1 つの文字列で書くと検査されます（スタイルなどは ${…} で差し込まず、adoptedStyleSheets や別の要素で入れる）'
+      : 'このモジュールには <wcs-state bind-component> を持つ文字列が複数あり、どれが <' + tag + '> のものか分かりません。部品ごとにファイルを分けると検査されます'}`,
+  htmlInForeignContent: (element, root, inTemplate) =>
+    `<${element}> は <${root}> の中に残りません: ブラウザの HTML パーサはその前で <${root}> を閉じ、<${element}> と、その後ろから </${root}> までを ${root === 'svg' ? 'SVG' : 'MathML'} の外に置きます${inTemplate
+      ? '。中の <template> の外にも出るので、その束縛と {{ }} は出た先で読まれます（行の ".name" のようなパスはそこで wcs/wildcard-rank になり、state の初期化が失敗します）'
+      : ''}。${root === 'svg'
+      ? '<svg> の中には SVG の要素（<text>・<tspan>・<g>）を書くか、HTML は <foreignObject> の中に入れてください'
+      : '<math> の中には MathML の要素を書くか、HTML は <mtext> か <annotation-xml encoding="text/html"> の中に入れてください'}`,
   dccBindComponent: (tag) =>
     `<${tag} data-wc-definition> の中の <wcs-state> に bind-component があります。DCC の state は定義のテンプレートのもので、インスタンスごとに読み込まれます。ランタイムはこの定義を拒み（a <wcs-state bind-component> cannot define a component）、<${tag}> はどのページでも定義されません。bind-component を外すか、クラスの部品として書いてください`,
   dccSecondState: (tag) =>
@@ -929,7 +1013,7 @@ const ja: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken のキー "${name}" は <${tag}> の wcBindable プロパティではありません。生 DOM イベント名は発火しません — プロパティ名を指定してください（宣言済み: ${declared}）`,
   handleBoundAsValue: (name, tag) =>
-    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。state のパスに束ねると、スナップショットや SSR に載らないオブジェクトが state に入ります — eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください。5.0 は、パスに束ねた handle を拒みます（docs/migration-v5.ja.md#handle-as-value）`,
+    `<${tag}> の "${name}" は生きたリソース（ハンドル）で、値ではありません。@wcstack/state 5.0 はパスに束ねません（#55。その束縛が失敗して報告されます）— eventToken.${name}: で受け、コマンドの引数として次の要素へ直接渡してください（docs/migration-v5.ja.md#handle-as-value）`,
   ariaAttrUnknown: (name) =>
     `"${name}" は WAI-ARIA の属性ではありません。setAttribute はそのまま書き込みますが、支援技術には黙って無視されます`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -950,8 +1034,6 @@ const ja: WcsMessageCatalog = {
     `<${tag}> の入力 "${input}" に "${path}" を束ねていますが、ページはその下（"${example}"）へ書き込んでいます。束縛は "${path}" 自身への代入でしか当て直されず、<${tag}> は要求のたびに "${input}" を null に戻すので、次の要求は "${input}" なしで送られます — 要求を始めるハンドラで新しいオブジェクトを作って代入し（\`this.submitBody = { … }\`）、それを束ねてください`,
   devtoolsAfterState: () =>
     `@wcstack/devtools/auto は @wcstack/state/auto より先に読み込んでください（後からだと、DevTools のタイムラインは付いた時点から始まります。既にある配線は 4.0 が送り直します）`,
-  baseHrefMissing: () =>
-    `@wcstack/router を使う SPA には <head> 内の <base href="/">（またはそれを作る <head> の同期スクリプト — basename にロケールを置く形）が必要です（無いとディープリンクで basename が誤導出されます）。5.0 は basename を導きません（docs/migration-v5.ja.md#base-href）`,
   routerOutletMisplaced: () =>
     `この <wcs-outlet> は <wcs-router> の直後に無いので、どの router も使いません。router は自分の直後の要素だけを outlet として使い、そこに <wcs-outlet> が無ければ自前の outlet を作ります。ルートは router の直後に描かれ、この outlet は空のままです — <wcs-router> の直後へ移してください`,
   linkQueryKeyIgnored: (toKeys, named) =>
@@ -1008,6 +1090,10 @@ const ja: WcsMessageCatalog = {
         return `$trackDependency("${p}") に "**" は渡せません。依存の登録は展開後の具体パス（固定本数の "*"）に対してのみ成立します`;
       case 'listKeys':
         return `$listKeys のキー "${p}" に "**" は使えません。キー付きリストは 1 本の具体リストパスです — 深さごとに宣言してください（例: "nodes.*.children"）`;
+      case 'eqPath':
+        return `$eqPath(path, "${p}") の鍵のパスに "**" は渡せません（ランタイムは呼ぶたびに throw し、その getter を読む束縛はどの行でも失敗します）。再帰 getter の中では鍵を読んでから比べてください: this.$eq(path, this["${p}"])`;
+      case 'eqIndex':
+        return `$eqIndex("${p}") に "**" は渡せません（ランタイムは呼ぶたびに throw します）。$eqIndex のパスは具体パス（固定本数の "*"）です`;
       default:
         return `"${p}" は "**" を含みますが、この state には $recursion 宣言がありません。$recursion = { "<anchor>": "<repeat>" }（例: { "nodes.*": "children.*" }）を宣言してください（宣言が無いと、ランタイムは読み込み時に #1101 で throw し、state は初期化に失敗します）`;
     }
@@ -1118,10 +1204,20 @@ const en: WcsMessageCatalog = {
     `"${p}" ranges over the rows of "${over}", but the enclosing "for" template at that level renders "${loop}" (4.0 throws when the binding is established). A "*" in a binding is the row of the loop around it — read a row of another list in a getter, with $resolve(path, indexes)`,
   outerInTemplate: (prop) =>
     `"${prop}:" replaces its element, so it cannot be used inside a "for" / "if" template (a row or branch keeps its nodes by position; 4.0 throws at init). Bind innerHTML: on a wrapper element instead`,
-  directNotEvent: (prop) =>
-    `The #direct modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
+  eventModifierNotEvent: (modifier, prop) =>
+    `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
+  attrHandler: (name) =>
+    `attr.${name}: writes a handler as a string, which the browser runs as code. @wcstack/state 5.0 refuses the binding, and the page fails to initialize (the script-guard add-on, which the full entries install). Bind the event instead: ${name.toLowerCase()}: with a method of the state`,
+  commandRequiresUnset: (tag, method, token, inputs) =>
+    `"${method}" of <${tag}> is carried out only while ${quoteEn(inputs)} ${inputs.length === 1 ? 'is' : 'are'} truthy (wc-bindable's requires), and this element neither binds nor sets ${inputs.length === 1 ? 'it' : 'them'} in its markup: unless a script sets ${inputs.length === 1 ? 'it' : 'them'}, $command.${token} is refused ([wcs/command-not-ready]). Bind ${inputs[0]} (${inputs[0]}: <path>), or set it in the markup.`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) =>
+    `"${emitter}" emits $command.${token} without reading ${quoteEn(paths)}. "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? 'is' : 'are'} truthy: a call before then is refused, and what it carries is lost ([wcs/command-not-ready]). Check it first (if (!${thisRead(paths[0])}) return;)`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) =>
+    `on${event}: $command.${token} emits on every ${event}, while "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? 'is' : 'are'} truthy: a call before then is refused ([wcs/command-not-ready]). Disable the element until then (disabled: ${paths[0]}|not), or emit from a method that checks it`,
+  syncModifierRemoved: (modifier) =>
+    `The #${modifier} modifier was removed in 5.0: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. @wcstack/state 5.0 refuses the binding as an unknown modifier, and the page fails to initialize. Take it out (docs/migration-v5.md#sync-removed)`,
   delegatedCurrentTarget: (suggested, eventName, handler) =>
-    `"${eventName}" bindings are delegated to the root, so event.currentTarget in "${handler}" is the root, not this element. Write "${suggested}:" to keep the listener on the element, or find the element with event.target.closest(...). 5.0 puts the listener on the element by default (docs/migration-v5.md#event-delegation)`,
+    `A "${eventName}" binding with #delegate is run by the root's listener, so event.currentTarget in "${handler}" is the root, not this element. Take #delegate out — write "${suggested}:" — to listen on the element, or find the element with event.target.closest(...)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
   updatedCallbackUnbound: (p) =>
     `$renderedCallback is binding-driven. "${p}" is not bound anywhere in this document, so this branch never runs. Use $watch to react without depending on what is rendered`,
@@ -1180,6 +1276,26 @@ const en: WcsMessageCatalog = {
     : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
   stateSrcUnread: (src) =>
     `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" is how a JavaScript module is written, not JSON`,
+      comment: 'JSON has no comments',
+      unquotedKey: `the key ${token} is not in double quotes — write "${token}"`,
+      singleQuote: `${token} has the wrong quotes — JSON's strings and keys are in double quotes`,
+      trailingComma: 'a comma after the last item is not allowed',
+      jsValue: `${token} is not a JSON value (a string, a number, true, false, null, an array or an object)`,
+      other: `it stops being JSON at ${token}`,
+    }[kind];
+    return `${where} is not valid JSON${line === undefined ? '' : ` (${line})`}: ${what}. @wcstack/state fails to initialize this <wcs-state>, and nothing is drawn. To write a JavaScript object, use <script type="module">export default { … }</script> inside <wcs-state>, or src="./state.js"`;
+  },
+  stateContentIgnored: (tag, content) =>
+    `The ${content === 'json' ? 'JSON' : 'export default without type="module"'} inside <${tag}> is not read: only a <script type="module"> in it is, so this <${tag}> waits for setInitialState() and draws nothing. ${content === 'json' ? `Put the JSON script outside and name it (<script type="application/json" id="data">{ … }</script> and <${tag} state="data">), or use json='{ … }' or src="./data.json"` : 'Write <script type="module">export default { … }</script>'}`,
+  linkHref: (written, fix) =>
+    `<wcs-link> does not read ${written}: its destination is "to" (${fix}). Without it the <a> it generates has no href, and a click does nothing`,
+  mountPathTaken: (path, value) =>
+    `The root state has "${path}"${value === undefined ? '' : ` (${value})`}, so the volume mount="${path}" is not grafted and nothing under it is drawn (will not graft: the root state already has "${path}"). Remove "${path}" from the root state, or set it to undefined; a value to show before anything else goes in the volume's own file`,
+  stateNotObject: (where, kind) =>
+    `The state ${where} gives must be an object, not ${kind}: @wcstack/state 5.0 fails to initialize this <wcs-state> (#56). Give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]})`,
   stateAbsent: (tag) =>
     `This file has bindings but no <${tag}>, so the paths they bind are not checked (a fragment a page includes, or a page whose state is made by script). Check the page that holds the state, or declare the paths in the stateSchema of a wcstack.manifest.json next to (or above) this file to have them checked`,
   pathDynamicUnknownValue: (path, n, name, from) =>
@@ -1204,8 +1320,6 @@ const en: WcsMessageCatalog = {
         : atInit
           ? `Add a setter (set "${p}"(v) { … }), or take the first value from the state (remove #init=element)`
           : `Add a setter (set "${p}"(v) { … }), or bind it one way with #ro (${member}#ro: ${p} — the state still writes the element)`}`,
-  submitWithoutPrevent: (h) =>
-    `onsubmit has no #prevent and "${h}" does not call preventDefault, so the browser submits the form too: the page reloads, or with the router a GET puts the fields (a password too) in the URL and the history. Write onsubmit#prevent: ${h}, or call event.preventDefault() in the handler. 5.0 prevents the submission by default on a form with neither action nor method (docs/migration-v5.md#submit-default)`,
   guardReadsAtModuleTop: (r) =>
     `The guard's module reads ${r} at its top level, outside the function it exports. The module is evaluated once, when the page loads, so the guard keeps the value it read then and decides every navigation with it (after a login, the session is still not there). Read it inside the exported function, which runs on every navigation`,
   stateReadsAtModuleTop: (r) =>
@@ -1227,8 +1341,6 @@ const en: WcsMessageCatalog = {
     `"attr.${a}" is given a boolean. attr.* writes String(value), so false is written as ${a}="false" — and a boolean attribute is on whenever it is present, whatever its value: ${a}="false" still means ${a} (only null / undefined remove an attribute). Bind the property instead: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
     `"attr.${a}" is given a boolean. attr.* writes String(value), so the attribute is "true" or "false" and is never removed (only null / undefined remove it): whatever tests its presence — [${a}] in CSS, hasAttribute() — finds it either way. To remove it while false, write attr.${a}: ${rhs}|defaults(null); if the text "true" / "false" is what is meant, say so: attr.${a}: ${rhs}|string`,
-  radioBeforeValue: (binding, value, checkbox, fix) =>
-    `"${binding}:" is written before "${value}:", which gives this ${checkbox ? 'checkbox' : 'radio'} its value. Bindings are applied in the order written, so it is compared while its value is still the browser's default "on": nothing is checked at the first render — nothing says so, and a later write of the state checks the right one. Write the value first: ${fix}. 5.0 applies an element's inputs before its radio: / checkbox: (docs/migration-v5.md#inputs-before-commands)`,
   bindingExpression: (expression, fix) =>
     `A binding takes a path and filters, not an expression: "${expression}" is not evaluated, it is looked up as a path of that name. ${fix !== null ? `Write ${fix}` : 'Write a getter in the state that computes the value, and bind the getter\'s name'}`,
   handlerExpression: (property, expression, method) =>
@@ -1246,23 +1358,19 @@ const en: WcsMessageCatalog = {
   inlineImport: (specifier, guard) =>
     `An inline ${guard ? '<wcs-guard-handler>' : '<wcs-state>'} script is evaluated from a blob: URL, against which "${specifier}" does not resolve: the ${guard ? 'guard' : 'state'} fails to load. Import a full URL or a name the page's import map gives${guard ? '' : ', or move the state into a file (src="./state.js")'}`,
   keyBinding: () =>
-    `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and $listKeys keeps rows across refetched data`,
+    `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and by its id when every row has one no other has (5.0); $listKeys keys rows by another field`,
   streamSourceMissing: (name) =>
     `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => …, returning an async iterable or a ReadableStream`,
   streamFoldWithoutInitial: (name) =>
     `$stream entry "${name}" has a fold and no initial: the runtime refuses the state when it takes it in ($stream entry "${name}": fold needs an initial value.), so the page fails to initialize and nothing on it is bound. Give the value the first chunk is folded onto: initial: "" (or [], {}, 0)`,
-  v5PostUpdateWildcard: (path, list) =>
-    `$postUpdate("${path}"): in 4.x the * is the caller's row (outside a row, nothing is updated); in 5.0 it is every row. For one row in both, write its index ($postUpdate(\`${list}.\${index}…\`)); for every row in both, name the list ($postUpdate("${list}")). (docs/migration-v5.md#post-update-wildcard)`,
-  v5StorageKey: (value) =>
-    `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
-  v5StorageKeyBinding: () =>
-    `key: on a <wcs-storage> — 5.0 takes the key as storageKey only. Write storageKey: with the same path. (docs/migration-v5.md#storage-key)`,
-  v5AttrOn: (name) =>
-    `attr.${name}: writes a handler as a string, which the browser runs as code. 5.0 refuses attr.on*:. Bind the event: ${name}: with a method of the state. (docs/migration-v5.md#attr-on)`,
-  v5TriggerBeforeInput: (input) =>
-    `trigger: is written before ${input}:. Bindings apply in the order written, so in 4.x a trigger that is true fires before ${input} is there; 5.0 applies an element's inputs first. For both, write trigger: last. (docs/migration-v5.md#inputs-before-commands)`,
-  v5BehaviorRemoved: (name) =>
-    `$behavior's ${name}: false — 5.0 removes this option (it is always on). Take it out and check the page. (docs/migration-v5.md#behavior-removed)`,
+  storageKeyRemoved: (value, kept) =>
+    `<wcs-storage key="${value}">: since 5.0 the key is storage-key only, and key is not read — ${kept === null || kept === '' ? 'this element has no key: it loads nothing and saves nothing' : `this element keeps its value under "${kept}" (4.x took the key)`}. Write storage-key="${value}" (docs/migration-v5.md#storage-key)`,
+  storageKeyBinding: () =>
+    `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageKeyAttrBinding: () =>
+    `attr.key: on a <wcs-storage> — since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageKeySpread: (path) =>
+    `"...: ${path}" gave <wcs-storage> its key from "${path}.key" up to 4.x. Since 5.0 the element's key is storageKey, so this element has none: it loads nothing and saves nothing. Name the slot "${path}.storageKey" (docs/migration-v5.md#storage-key)`,
   htmlSinkInput: (binding, control, path) =>
     `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=…> runs script, and what is shown is not what was typed — unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) =>
@@ -1272,7 +1380,7 @@ const en: WcsMessageCatalog = {
       ? 'Bind a name that differs per row (attr.name: .<a row field>), or drop the name: radio: keeps the radios bound to one path in step without it'
       : 'Bind a name that differs per row (attr.name: .<a row field>) — or, for one choice over all the rows, bind them all to one path: value: .<the row\'s id>; radio: <path>'}`,
   numberWrittenAsString: (path, left, asNumber) =>
-    `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ''}an input filter on the left side, ${left}|number: ${path} (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input)`,
+    `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" — nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ''}an input filter on the left side, ${left}|number: ${path} (also |int, |float). Since 5.0 the value: of an <input type="number"> writes a number by itself (docs/migration-v5.md#number-input)`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke
     ? `${prop}: is two-way and writes back on every keystroke, and the output filter "${filters}" formats what the state holds each time: the field is rewritten while the user types — the caret jumps to the end, an IME composition is cut — and what the state receives is the field's formatted text (an output filter is not undone on the way back). Show the formatted text in another element, write back when the field is committed and format in a setter (${prop}#onchange:), or make the binding one-way: ${prop}#ro: ${rhs}`
     : `${prop}: is two-way, and nothing undoes the output filter "${filters}" on the way back: the element writes back the formatted value it shows, and the filter is then applied to that. Undo it with an input filter on the left side (${left}|<filter>: …), show the formatted value in another element, or make the binding one-way: ${prop}#ro: ${rhs}`,
@@ -1291,8 +1399,6 @@ const en: WcsMessageCatalog = {
     `frequency="${value}" is not a positive number, so <${tag}> reads it as "none" and the sensor runs at the browser's default rate, without a word. ${suggested === null ? 'Write a positive number (Hz), or remove the attribute for the default rate' : `Write the number alone: frequency="${suggested}"`}`,
   targetSelector: (tag, value) =>
     `The target of <${tag}> is a CSS selector: target="${value}" selects <${value}> elements, and this document has none — it has an element with id="${value}". No target is found, so ${TARGET_EFFECT_EN[tag] ?? 'the element does nothing'}. To name the id, write target="#${value}"`,
-  commandEventArgument: (property, token, tag, method, more) =>
-    `"${property}: ${token}" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. ${method}() of <${tag}> takes an argument there, and gets the event: ${method}(event)${more > 0 ? ` (and ${more} more such ${more === 1 ? 'receiver' : 'receivers'})` : ''}. Emit from a state method instead — write ${property}: <method>, with <method>() { this.${token}.emit(…) } passing what ${method}() takes (emit with no argument when there is nothing to pass). 5.0 emits with no arguments from this form (docs/migration-v5.md#command-event-argument)`,
   outputPathWritten: (path, tag, member, commands) =>
     `"${path}" is bound to "${member}" of <${tag}>, an output: the element writes it, and a write from a script does not reach the element. Assigning true makes the element do nothing — only the page now says so. ${commands.length === 0
       ? `<${tag}> has no command: the value is the element's to report. Remove the assignment`
@@ -1334,7 +1440,9 @@ const en: WcsMessageCatalog = {
   inPlaceChange: (src, t) =>
     `${src} changes the state's value in place, which does not trigger a reactive update. Build a new value and assign it to ${t}`,
   tagMemberUnknown: (prop, tag) =>
-    `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38; at the root the state fails to initialize)`,
+    `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38: the binding fails and is reported)`,
+  tagDefinitionUnread: (tag, bindings) =>
+    `The lint has not read the definition of <${tag}> (its class, and the static wcBindable there), so this element's bindings are not checked: ${bindings.join(', ')}. A binding to a member the element does not declare fails at run time (#38), and a write to a path bound to an output-only member does not reach the element. The lint reads a definition in a script or a part's file the page loads by a relative path (a static wcBindable written as a literal), and a path from / only under wcs-validate --root=<the site's root>; an element from a package or a URL is checked only at run time`,
   nameAlias: (written, canonical) =>
     `"${written}" was removed in 4.0 (the 3.x old name of "${canonical}"; the runtime throws when it is read) — write "${canonical}"`,
   declarationAliasRead: (alias, canonical) =>
@@ -1347,6 +1455,8 @@ const en: WcsMessageCatalog = {
     `$behavior must be an object { ${keys.map((k) => `${k}?`).join(', ')} } (the runtime throws at load time)`,
   behaviorKeyUnknown: (key, keys, suggestion) =>
     `"${key}" is not a $behavior key (only ${keys.join(', ')}; the runtime throws at load time)${suggestion}`,
+  behaviorKeyRemoved: (key) =>
+    `"${key}" is a $behavior key 5.0 removed (${key === 'sameValueGuard' ? 'the same-value guard is always on' : 'direction-aware initial sync is always on — #init= always works'}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
   behaviorValueType: (key, type) =>
     `$behavior "${key}" must be ${type === 'boolean' ? 'true or false' : type} (the runtime throws at load time)`,
   configInVolume: (key, mountPath) =>
@@ -1355,6 +1465,8 @@ const en: WcsMessageCatalog = {
     `$features must be an array of add-on names (for example ["temporal", "formats"]; the runtime throws at load time)`,
   featureUnknown: (name, names, suggestion) =>
     `"${name}" is not an add-on (${names.join(', ')})${suggestion}`,
+  featureRemoved: (name) =>
+    `"${name}" is an add-on 5.0 removed (4.34's notices of what 5.0 changes; the runtime fails as for a name that is not an add-on). Take it out. (docs/migration-v5.md#v5-migration-removed)`,
   volumeDeclarationRejected: (key, mountPath) =>
     `${key} is not run in a volume (mount="${mountPath}"): the runtime refuses to graft the volume and reports that with console.error (this state is not on the tree). Declare it on the root state`,
   volumeDeclarationNotRun: (key, mountPath) =>
@@ -1365,6 +1477,16 @@ const en: WcsMessageCatalog = {
       : `the object it is mounted on ("${object}") has no such key`}. Inside a part a read falls through to that object and fails nothing, so the field is empty (the runtime says so with [wcs/binding-path-missing])`,
   partPathOfPage: (key, prop) =>
     `. "${key}" is a path of the page's state: a part does not read it there — hand it over (${prop}.${key}: ${key})`,
+  partTemplateUnread: (tag, reason) =>
+    `The lint has not read the template of <${tag}>, so the paths in it are not checked (a misspelled one only shows an empty field inside a part, and nothing says so). The lint reads a template written as one string literal of the module the part's class is in; ${reason === 'expression'
+      ? 'this one is built with ${…}. Write the markup as one string to have it checked (put a style in through adoptedStyleSheets or an element of its own, not ${…})'
+      : 'this module has several strings with a <wcs-state bind-component>, and which is <' + tag + '>\'s cannot be told. Give each part a file of its own to have it checked'}`,
+  htmlInForeignContent: (element, root, inTemplate) =>
+    `<${element}> does not stay in <${root}>: the browser's HTML parser closes the <${root}> before it, and puts the <${element}> — with what follows it up to </${root}> — outside the ${root === 'svg' ? 'SVG' : 'MathML'}${inTemplate
+      ? '. It leaves the <template> in it too, so its bindings and {{ }} are read where it lands (a row\'s path like ".name" fails there with wcs/wildcard-rank, and the state does not initialize)'
+      : ''}. ${root === 'svg'
+      ? 'Write SVG elements in <svg> (<text>, <tspan>, <g>), or put the HTML in a <foreignObject>'
+      : 'Write MathML elements in <math>, or put the HTML in an <mtext> or an <annotation-xml encoding="text/html">'}`,
   dccBindComponent: (tag) =>
     `The <wcs-state> in <${tag} data-wc-definition> has bind-component. A DCC's state belongs to the definition's template and is loaded per instance: the runtime refuses this definition (a <wcs-state bind-component> cannot define a component), and <${tag}> is defined on no page. Drop bind-component, or write the part as a class`,
   dccSecondState: (tag) =>
@@ -1406,7 +1528,7 @@ const en: WcsMessageCatalog = {
   tagEventTokenKeyUnknown: (name, tag, declared) =>
     `eventToken key "${name}" is not a wcBindable property of <${tag}>. Raw DOM event names never fire — use the property name (declared: ${declared})`,
   handleBoundAsValue: (name, tag) =>
-    `"${name}" of <${tag}> is a live resource (a handle), not a value. Bound to a state path, it puts an object no snapshot or SSR can carry into the state — receive it with eventToken.${name}: and hand it to the next element as a command argument. 5.0 refuses a handle bound to a path (docs/migration-v5.md#handle-as-value)`,
+    `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 — the binding fails and is reported). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
   ariaAttrUnknown: (name) =>
     `"${name}" is not a WAI-ARIA attribute. setAttribute writes it anyway, and assistive technology silently ignores it`,
   liveRegionInserted: (attribute, by, condition) =>
@@ -1427,8 +1549,6 @@ const en: WcsMessageCatalog = {
     `"${path}" is bound to the input "${input}" of <${tag}>, but the page writes below it ("${example}"). A binding is re-applied only when "${path}" itself is assigned, and <${tag}> resets "${input}" to null after every request, so the next request goes without it — build a new object in the handler that starts the request (\`this.submitBody = { … }\`) and bind that`,
   devtoolsAfterState: () =>
     `Load @wcstack/devtools/auto before @wcstack/state/auto (loaded later, the DevTools timeline starts when it attaches; 4.0 sends it the wiring that is there already)`,
-  baseHrefMissing: () =>
-    `An SPA using @wcstack/router needs <base href="/"> in <head>, or a synchronous <head> script that creates one — the form for a locale in the basename (without it, deep links misderive the basename). 5.0 derives no basename (docs/migration-v5.md#base-href)`,
   routerOutletMisplaced: () =>
     `This <wcs-outlet> is not right after a <wcs-router>, so no router uses it: a router uses only the element right after it as its outlet, and makes an outlet of its own there when that is not a <wcs-outlet>. The routes render right after the router and this outlet stays empty — move it right after the <wcs-router>`,
   linkQueryKeyIgnored: (toKeys, named) =>
@@ -1486,6 +1606,10 @@ const en: WcsMessageCatalog = {
         return `$trackDependency("${p}") cannot take "**" — a dependency is registered against a concrete path (a fixed number of "*")`;
       case 'listKeys':
         return `$listKeys key "${p}" cannot contain "**" — a keyed list is one concrete list path. Declare the key per depth instead (for example "nodes.*.children")`;
+      case 'eqPath':
+        return `$eqPath(path, "${p}") cannot take "**" in its key path (the runtime throws on every call, and every binding that reads the getter fails, on every row). Inside a recursive getter, read the key and compare it: this.$eq(path, this["${p}"])`;
+      case 'eqIndex':
+        return `$eqIndex("${p}") cannot take "**" (the runtime throws on every call) — its path is a concrete path (a fixed number of "*")`;
       default:
         return `"${p}" contains "**" but this state declares no $recursion anchor. Declare $recursion = { "<anchor>": "<repeat>" } (for example { "nodes.*": "children.*" }) — without it the runtime throws #1101 at load and the state fails to initialize`;
     }

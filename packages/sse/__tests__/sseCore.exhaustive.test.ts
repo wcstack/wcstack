@@ -8,7 +8,9 @@ import { SseCore } from "../src/core/SseCore";
  * auto-reconnect（1 回まで）と stale-after を付けて接続する。
  */
 
+// 待ち時間を ±50% ばらつかせない（5.0 の既定、#856）。乱数が入ると、再接続の一手が見つからず、状態も尽きない
 const RECONNECT = 10;
+const STEADY = { reconnectInterval: RECONNECT, reconnectJitter: 0 };
 const STALE = 1000;
 
 class Source extends EventTarget {
@@ -34,7 +36,7 @@ let world: World;
 const live = (w: World): Source[] => w.sources.filter((each) => each.readyState !== 2);
 const connect = (url: "a" | "b" | "bad") => (w: World): void => {
   w.last = url;
-  w.core.connect(url, { autoReconnect: true, reconnectInterval: RECONNECT, maxReconnects: 1, staleAfter: STALE });
+  w.core.connect(url, { autoReconnect: true, ...STEADY, maxReconnects: 1, staleAfter: STALE });
 };
 const fire = (w: World, ms: number): void => {
   const timer = w.timers.find((each) => each.ms === ms)!;
@@ -102,7 +104,7 @@ const run = (Core: typeof SseCore, reentrant: boolean, depth?: number) =>
 
 beforeEach(() => {
   vi.stubGlobal("EventSource", Source);
-  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => { const timer = { run, ms }; world.timers.push(timer); return timer; });
+  vi.stubGlobal("setTimeout", (run: () => void, ms: number) => { expect([RECONNECT, STALE]).toContain(ms); const timer = { run, ms }; world.timers.push(timer); return timer; });
   vi.stubGlobal("clearTimeout", (timer: World["timers"][number]) => { world.timers = world.timers.filter((each) => each !== timer); });
   vi.spyOn(Date, "now").mockImplementation(() => world.time);
 });

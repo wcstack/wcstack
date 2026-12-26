@@ -154,6 +154,16 @@ describe('wiringLens: hover（§5-2）', () => {
     expect(ja.markdown).toContain('委譲せず');
   });
 
+  it('修飾子 #delegate（5.0）の hover が意味を説明すること', () => {
+    const html = `<wcs-state><script type="module">export default { go() {} };</script></wcs-state>
+<button data-wcs="onclick#delegate,stop: go"></button>`;
+    const hover = getHoverAt(html, html.indexOf('delegate') + 2, { locale: 'en' })!;
+    expect(hover.markdown).toContain('#delegate');
+    expect(hover.markdown).toContain('one listener on the root');
+    const ja = getHoverAt(html, html.indexOf('delegate') + 2, { locale: 'ja' })!;
+    expect(ja.markdown).toContain('root の 1 つの聞き手');
+  });
+
   it('フラグ修飾子 #ro の hover が意味を説明すること', () => {
     const hover = getHoverAt(SAMPLE, offsetIn('"value#ro: user.name"', 'ro'), { locale: 'en' })!;
     expect(hover.markdown).toContain('#ro');
@@ -176,11 +186,10 @@ describe('wiringLens: hover（§5-2）', () => {
     expect(getHoverAt(html, base + attr.indexOf("'#'") + 1)).toBeNull();
   });
 
-  it('key=value 修飾子 init= / sync= の hover が権限とタイミングを説明すること', () => {
+  it('key=value 修飾子 init= の hover が権限を説明し、5.0 で外れた sync= には何も出さないこと（wcs/template-syntax の error が言う）', () => {
     const initHover = getHoverAt(SAMPLE, offsetIn('value#init=element,sync=connect', 'init'), { locale: 'en' })!;
     expect(initHover.markdown).toContain('initial sync');
-    const syncHover = getHoverAt(SAMPLE, offsetIn('value#init=element,sync=connect', 'sync=connect'), { locale: 'en' })!;
-    expect(syncHover.markdown).toContain('snapshot');
+    expect(getHoverAt(SAMPLE, offsetIn('value#init=element,sync=connect', 'sync=connect'), { locale: 'en' })).toBeNull();
   });
 
   it('on<event> 修飾子の hover がトリガーイベント上書きを説明すること', () => {
@@ -493,6 +502,9 @@ describe('wiringLens: lens follow-ups（spread ヒント・$N スコープ・入
     // ユーザー定義タグ（my-widget）は unexpanded（D8）— ヒント無し
     expect(hints).toHaveLength(1);
     expect(hints[0].label).toBe('→ 13 props');
+    // <wcs-camera> は出力 9（handle の streamReady を除いて 8）と入力 7。deviceId は両方にある
+    const camera = '<wcs-state><script type="module">export default { cam: {} };</script></wcs-state>\n<wcs-camera data-wcs="...: cam"></wcs-camera>';
+    expect(getInlayHints(camera, 0, camera.length).filter((h) => h.kind === 'spread').map((h) => h.label)).toEqual(['→ 14 props']);
     const attr = '"...: fetchX"';
     const exprEnd = html.indexOf(attr) + attr.length - 1;
     expect(hints[0].offset).toBe(exprEnd);

@@ -19,7 +19,12 @@ export function mount(engine: Engine, root: Document | ShadowRoot | Element): vo
   const container: Node = root.nodeType === 9 ? (root as Document).body : root;
   engine.root = root;
   engines.set(root, engine);
-  walk(engine, [...container.childNodes]);
+  try {
+    walk(engine, [...container.childNodes]);
+  } finally {
+    // (also when the markup fails the page: the blocks built before that are in it, as 4.x bound them)
+    engine.connect();
+  }
   engine.report();
 }
 
@@ -37,11 +42,12 @@ export function mount(engine: Engine, root: Document | ShadowRoot | Element): vo
 export function mountSubtree(engine: Engine, subtree: Element, range?: boolean): void {
   try {
     const d = subtree.localName === "template" ? directive(subtree) : null;
-    if (d !== null && !range) raise(M.TemplateHandedOver, [d.bindingType]);
+    if (d && !range) raise(M.TemplateHandedOver, [d.bindingType]);
     walk(engine, [subtree]);
   } catch (e) {
     report(e);
   }
+  engine.connect();
   engine.report();
 }
 

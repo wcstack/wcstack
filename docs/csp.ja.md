@@ -187,13 +187,11 @@ state はインライン `<script>` のテキストを取り出し、blob: URL �
 パスもスクリプトの規則も検査されない。4.10 から、サイトのルートを教えれば — `npx @wcstack/lint --root=public public/ja/index.html` —
 `/state.js`（とそれが `/…` から import するモジュール）をそのディレクトリの下で読む。
 
-## 5. router のガード — nonce か blob:
+## 5. router のガード — nonce か blob: か、ファイル
 
 `<wcs-route>` のガードスクリプトも同じく blob: URL 経由で評価される（[loadGuardHandler.ts](../packages/router/src/loadGuardHandler.ts)）。§4 と同じく、**router を読み込む `<script>` に nonce を付ければ通る**（実物の router のバンドルで Chromium・Firefox・WebKit を確認、2026-09-28）。ガードの `<script>` は `<template>` の中にあるので、ブラウザ自身は評価しない（§4 の 2 点は起きない）。
 
-ただし **state と違ってインライン専用で、`src=` に逃がす経路が存在しない**。nonce を発行できない構成でガードを使うなら、`script-src blob:` が必要になる（blob: の import が失敗すると router は `data:` URL で読み直すので `script-src data:` でも通るが、`data:` は許可すると危険の大きい source なので開けないこと）。
-
-これは既知の非対称性であり、外部ファイル対応は未実装。nonce を発行できず CSP を厳格に保ちたい場合は、ガードを使わずルート表示側で制御する。
+nonce を発行できない構成では、**state と同じくガードをファイルに置く**（5.0 から）: `<wcs-guard-handler src="./guard.js">` は普通のモジュールの import なので、`script-src` がそのファイルを許せばよい。4.x まではインライン専用で、`script-src blob:` が必要だった（blob: の import が失敗すると router は `data:` URL で読み直すので `script-src data:` でも通るが、`data:` は許可すると危険の大きい source なので開けないこと）。
 
 ## 6. I/O ノードの通信系
 

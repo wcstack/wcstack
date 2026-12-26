@@ -50,6 +50,7 @@ import type { PathCandidate } from '../../service/stateAnalyzer.js';
 import { getEnclosingForPaths, getEnclosingFors } from '../../service/forContext.js';
 import { findBuiltinTagOccurrences, type IoTagOccurrence } from '../../service/ioNodeValidator.js';
 import { BUILTIN_TAGS } from '../../service/generated/builtinTags.generated.js';
+import { boundMembers } from '../../service/elementMembers.js';
 import { findAllBindAttributes } from '../../service/bindingValidator.js';
 import {
   findAllCommentBindings,
@@ -145,11 +146,11 @@ const LABELS: Record<WcsLocale, ILensLabels> = {
       prevent: 'calls event.preventDefault()',
       stop: 'calls event.stopPropagation()',
       ro: 'suppresses two-way write-back (read-only)',
-      direct: 'attaches the listener to this element instead of delegating it to the root (4.0): `currentTarget` is the element, `#stop` stops the page\'s listeners on ancestors, and an ancestor\'s `stopPropagation()` does not cut it off',
+      direct: 'attaches the listener to this element instead of delegating it to the root (4.0). 5.0 does so without it and still accepts it: `currentTarget` is the element, `#stop` stops the page\'s listeners on ancestors, and an ancestor\'s `stopPropagation()` does not cut it off',
+      delegate: 'runs the handler from one listener on the root for each event type (5.0, the delegation add-on) — cheaper to build for a long list with handlers in every row: `currentTarget` is the root, and an ancestor\'s `stopPropagation()` keeps the handler from running. An event that does not bubble still listens on the element',
     },
     keyValueModifiers: {
       init: 'binding authority for the initial sync — which side seeds the other when the binding attaches (`state` / `element` / `auto` / `none`)',
-      sync: 'when the element snapshot is read for element-authority bindings (`call` = on attach / `connect` = when connected)',
     },
   },
   ja: {
@@ -174,11 +175,11 @@ const LABELS: Record<WcsLocale, ILensLabels> = {
       prevent: 'event.preventDefault() を呼ぶ',
       stop: 'event.stopPropagation() を呼ぶ',
       ro: '双方向バインディングの書き戻しを抑止（読み取り専用）',
-      direct: 'イベントを root へ委譲せず、この要素に直接リスナーを付ける（4.0）: `currentTarget` は要素、`#stop` で祖先のページ側のリスナーを止められ、祖先の `stopPropagation()` に影響されない',
+      direct: 'イベントを root へ委譲せず、この要素に直接リスナーを付ける（4.0）。5.0 は書かなくてもそうし、書いても受け付ける: `currentTarget` は要素、`#stop` で祖先のページ側のリスナーを止められ、祖先の `stopPropagation()` に影響されない',
+      delegate: 'イベントの型ごとに root の 1 つの聞き手からハンドラを走らせる（5.0、delegation の後付け）— 行ごとにハンドラを持つ長いリストを作るのが速い: `currentTarget` は root で、祖先の `stopPropagation()` があるとハンドラは走らない。バブルしないイベントは要素で聞く',
     },
     keyValueModifiers: {
       init: '初期同期の権限指定 — バインド接続時にどちら側の値で初期化するか（`state` / `element` / `auto` / `none`）',
-      sync: 'element 権限時に要素スナップショットを読むタイミング（`call` = 接続即時 / `connect` = DOM 接続後）',
     },
   },
 };
@@ -827,7 +828,7 @@ export function getInlayHints(
     // --- spread の展開規模（式末尾に `→ N props`）。ブラウザ外の expandSpread は
     // builtinTags カタログ限定（D8）— ユーザー定義タグ・DCC は unexpanded = 出さない。
     // 展開対象は wcBindable の properties + inputs（dedupe。command / eventToken は
-    // spread 対象外の契約）。 ---
+    // spread 対象外の契約。5.0 からは、入力でもない handle の出力も）。 ---
     if (binding.parsed.bindingType === 'spread') {
       if (site.channel !== 'attribute') continue;
       const exprDocRange = site.lift(binding.exprRange);
@@ -835,7 +836,7 @@ export function getInlayHints(
       const owner = findOwnerBuiltinTag(pathDocRange.start);
       if (owner !== null) {
         const contract = BUILTIN_TAGS[owner.tagName];
-        const propCount = new Set([...Object.keys(contract.inputs), ...contract.properties]).size;
+        const propCount = boundMembers(contract).length;
         // 無宣言タグ（hasWcBindable: false）への spread はランタイムが raiseError
         // する構成 — ここはヒントを出さず、ioNodeValidator の
         // wcs/spread-no-bindable（error）が指摘する。真に空の wcBindable

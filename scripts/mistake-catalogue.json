@@ -163,6 +163,41 @@
       "evidence": [{ "file": "packages/state/src/engine.ts", "text": "raise(M.FeaturesNotArray)" }]
     },
     {
+      "id": "state-not-object",
+      "lint": [{ "code": "wcs/state-not-object", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Gives `<wcs-state>` a state that is not an object: `null` for nobody signed in, a list (`[…]`), a number or a string — in `json=`, the JSON script `state=` names, a `.json` `src` or a module's `export default`.", "ja": "`<wcs-state>` にオブジェクトでない状態を渡す: ログインしていない利用者の `null`、一覧（`[…]`）、数値や文字列 — `json=`、`state=` が指す JSON の script、`.json` の `src`、モジュールの `export default` で。" },
+      "effect": { "en": "Since 5.0 the element fails to initialize with `#56`, which says what it got (a volume reports it and the page is bound). Up to 4.x `null` failed with a TypeError naming `$stream` or `$features`, and an array — a number or a string in a volume — loaded as an object it is not (#867).", "ja": "5.0 から、要素は何を受け取ったかを言う `#56` で初期化に失敗する（ボリュームは報告して、ページは束ねる）。4.x までは、`null` は `$stream` や `$features` を名指す TypeError で失敗し、配列（ボリュームでは数値と文字列も）はオブジェクトでないものがオブジェクトとして載った（#867）。" },
+      "evidence": [{ "file": "packages/state/src/element.ts", "text": "raise(M.StateNotObject" }]
+    },
+    {
+      "id": "state-json-as-object",
+      "lint": [{ "code": "wcs/state-json-invalid", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes a JSON source of a state as a JavaScript object — keys without quotes, single quotes, a comment, a trailing comma, `export default` — in the script `state=` names, `json=` or a `.json` `src`.", "ja": "JSON で渡す状態（`state=` が指す script・`json=`・`.json` の `src`）を JavaScript のオブジェクトのように書く: 引用符の無いキー、単一引用符、コメント、末尾のカンマ、`export default`。" },
+      "effect": { "en": "The element fails to initialize with the `SyntaxError` of `JSON.parse`, and nothing is drawn. Since 5.0 the diagnostics add-on adds that the source is read as JSON and where a JavaScript object goes; up to 4.x the message was the browser's alone.", "ja": "要素は `JSON.parse` の `SyntaxError` で初期化に失敗し、何も描かれない。5.0 から diagnostics の後付けが、JSON として読むことと、JavaScript のオブジェクトの置き場所を添える。4.x まではブラウザの文面だけだった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "the state is read as JSON, not as a JavaScript object" }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1011): the first thing its author ran into.", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1011）。作者が最初につまずいた所。" }
+    },
+    {
+      "id": "state-content-ignored",
+      "lint": [{ "code": "wcs/state-content-ignored", "severity": "warning" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes JSON inside a `<wcs-state>` — a `<script type=\"application/json\">` or bare text — with no `state=`, `src=` or `json=`.", "ja": "`state=`・`src=`・`json=` の無い `<wcs-state>` の中に JSON を書く —— `<script type=\"application/json\">` か、文字のまま。" },
+      "effect": { "en": "Only a `<script type=\"module\">` in it is read: the element waits for `setInitialState()` and nothing is drawn. Since 5.0 the diagnostics add-on warns once after the page's `load`; up to 4.x nothing said so.", "ja": "中で読まれるのは `<script type=\"module\">` だけで、要素は `setInitialState()` を待ち続け、何も描かれない。5.0 から diagnostics の後付けがページの `load` の後に 1 回警告する。4.x までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/state-content-ignored]" }],
+      "note": { "en": "Found while the recipe app's notes were reproduced (#1005).", "ja": "レシピ帳アプリのメモを再現する中で見つけた（#1005）。" }
+    },
+    {
+      "id": "mount-path-taken",
+      "lint": [{ "code": "wcs/mount-path-taken", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Gives the root state an initial value at a volume's mount path: `recipes: []` beside `<wcs-state mount=\"recipes\">`.", "ja": "ボリュームのマウントパスに、ルートの state で初期値を置く: `<wcs-state mount=\"recipes\">` の隣の `recipes: []`。" },
+      "effect": { "en": "The volume is refused with `will not graft: the root state already has \"recipes\".`, and nothing under it is drawn. Since 5.0 the message says to remove the key or set it to `undefined`, and the paths under it are not reported as missing on top.", "ja": "ボリュームは `will not graft: the root state already has \"recipes\".` で拒まれ、その下は何も描かれない。5.0 から、文面がキーを消すか `undefined` にすると言い、その下のパスを「無い」とは重ねて言わない。" },
+      "evidence": [{ "file": "packages/state/src/scopes/volume.ts", "text": "Remove it from the root state, or set it to undefined." }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1008).", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1008）。" }
+    },
+    {
       "id": "features-attribute-not-root",
       "lint": [{ "code": "wcs/features-invalid", "severity": "warning" }],
       "runtime": "silent", "harm": "broken",
@@ -272,8 +307,8 @@
       "lint": [{ "code": "wcs/tag-member-unknown", "severity": "error" }],
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Binds a member a `wcs-*` tag (or a custom element the page defines) does not declare, a DOM property such as `hidden` or `textContent` included.", "ja": "`wcs-*` のタグ（やページが定義した自作要素）が宣言しないメンバーを束ねる（`hidden`・`textContent` などの DOM のプロパティも）。" },
-      "effect": { "en": "`#38` (a property), `#1203` / `#1204` (`command.` / `eventToken.`): at the root the state fails to initialize, in a row the binding fails. Only the HTML sinks are written without a declaration. Since 4.17 `#38` carries the lint's code and names the tag (`[wcs/tag-member-unknown] \"out\" is not a wcBindable member of <wcs-env>.`); it said only `Property \"out\" is not declared by wcBindable.` (the music-room seam app).", "ja": "`#38`（プロパティ）、`#1203`・`#1204`（`command.`・`eventToken.`）。root では state が初期化に失敗し、行では束縛が失敗する。宣言なしで書けるのは HTML の書き込み先だけ。4.17 から `#38` は lint の code を持ち、タグを名指す（`[wcs/tag-member-unknown] \"out\" is not a wcBindable member of <wcs-env>.`）。それまでは `Property \"out\" is not declared by wcBindable.` だけだった（継ぎ目アプリ music-room）。" },
-      "evidence": [{ "file": "packages/state/src/dom/wc.ts", "text": "raise(M.MemberUndeclared, [name, el.localName])" }, { "file": "packages/state/src/diagnostics/messages.ts", "text": "[wcs/tag-member-unknown]" }],
+      "effect": { "en": "`#38` (a property), `#1203` / `#1204` (`command.` / `eventToken.`): since 5.0 the binding fails alone and is reported, wherever the element is and whenever its class is defined. Up to 4.x the state failed to initialize when the class was defined before the page was bound, and the binding failed alone in a row or when the class came later — the order two scripts arrived in decided whether the page was drawn (#834). Only the HTML sinks are written without a declaration. Since 4.17 `#38` carries the lint's code and names the tag (`[wcs/tag-member-unknown] \"out\" is not a wcBindable member of <wcs-env>.`); it said only `Property \"out\" is not declared by wcBindable.` (the music-room seam app).", "ja": "`#38`（プロパティ）、`#1203`・`#1204`（`command.`・`eventToken.`）。5.0 から、要素がどこにあっても、クラスがいつ定義されても、その束縛だけが失敗して報告される。4.x までは、ページを束ねるより前にクラスが定義されていると state が初期化に失敗し、行の中やクラスが後から来たときはその束縛だけが失敗した — 2 つのスクリプトが届く順で、ページが描かれるかどうかが決まった（#834）。宣言なしで書けるのは HTML の書き込み先だけ。4.17 から `#38` は lint の code を持ち、タグを名指す（`[wcs/tag-member-unknown] \"out\" is not a wcBindable member of <wcs-env>.`）。それまでは `Property \"out\" is not declared by wcBindable.` だけだった（継ぎ目アプリ music-room）。" },
+      "evidence": [{ "file": "packages/state/src/dom/wc.ts", "text": "raise(out ? M.HandleBound : M.MemberUndeclared, [name, el.localName])" }, { "file": "packages/state/src/diagnostics/messages.ts", "text": "[wcs/tag-member-unknown]" }],
       "note": { "en": "A custom element the page defines itself (`customElements.define` in its scripts, an `src=` module and what it imports) is checked the same way, against its `static wcBindable`, when that declaration is a literal; a 7GUIs evaluation found its `eventToken.` / `command.` typos left to the runtime, which names no near member.", "ja": "ページが自分で定義した自作要素（スクリプト・`src=` のモジュールとその import の中の `customElements.define`）も、その `static wcBindable` が字面で読めるときは同じように照合する。7GUIs の評価で、その `eventToken.` / `command.` の打ち間違いが、近いメンバーを示さない実行時に任されていたことが見つかった。" }
     },
     {
@@ -289,10 +324,10 @@
       "id": "delegated-current-target",
       "lint": [{ "code": "wcs/delegated-current-target", "severity": "warning" }],
       "runtime": "silent", "harm": "broken",
-      "mistake": { "en": "A handler of a delegated event (`onclick:` and the other bubbling events) reads `event.currentTarget`.", "ja": "委譲されるイベント（`onclick:` などバブルするイベント）のハンドラが `event.currentTarget` を読む。" },
-      "effect": { "en": "It is the root, not the element: `getBoundingClientRect`, `setPointerCapture` or `new FormData(e.currentTarget)` act on the wrong node or throw. When the handler throws, the diagnostics add-on says why, once per handler (`[wcs/delegated-current-target]`); a `.value` that reads `undefined` stays silent.", "ja": "要素ではなく root なので、`getBoundingClientRect`・`setPointerCapture`・`new FormData(e.currentTarget)` が違うノードに効くか throw する。ハンドラが throw したときは、diagnostics の後付けがハンドラごとに 1 回その理由を言う（`[wcs/delegated-current-target]`）。`undefined` を読むだけの `.value` は黙ったまま。" },
-      "disposition": "design-out", "breaking": true,
-      "note": { "en": "The root listener could give the event an own `currentTarget` (the element) while the handler runs — about 60–90 B of core; it revisits the 2026-10-02 decision behind `#direct`.", "ja": "root のリスナーが、ハンドラの間だけイベントに自前の `currentTarget`（要素）を持たせられる — core に約 60〜90 B。2026-10-02 の `#direct` の決定を見直すことになる。" }
+      "mistake": { "en": "A handler bound `on*#delegate:` (an event that bubbles: `onclick:` and the others) reads `event.currentTarget`.", "ja": "`on*#delegate:` で束ねた（`onclick:` などバブルするイベントの）ハンドラが `event.currentTarget` を読む。" },
+      "effect": { "en": "It is the root, not the element: `getBoundingClientRect`, `setPointerCapture` or `new FormData(e.currentTarget)` act on the wrong node or throw. When the handler throws, the diagnostics add-on says why, once per handler (`[wcs/delegated-current-target]`); a `.value` that reads `undefined` stays silent. Since 5.0 a handler without `#delegate` listens on its element, and `currentTarget` is the element; 4.x delegated every `on*:` of these events.", "ja": "要素ではなく root なので、`getBoundingClientRect`・`setPointerCapture`・`new FormData(e.currentTarget)` が違うノードに効くか throw する。ハンドラが throw したときは、diagnostics の後付けがハンドラごとに 1 回その理由を言う（`[wcs/delegated-current-target]`）。`undefined` を読むだけの `.value` は黙ったまま。5.0 から、`#delegate` の無いハンドラは要素で聞き、`currentTarget` は要素。4.x はこのイベントの `on*:` をすべて委譲した。" },
+      "disposition": "static-only",
+      "note": { "en": "5.0 designed out the default (docs/v5-direction-2026-11.md §8.12, decided 2026-11-28): the mistake now takes the opt-in, where the author asked for the root's listener and `currentTarget` is the root as in 4.x. The add-on's root listener could give the event an own `currentTarget` (the element) while the handler runs — the bytes would be the add-on's, no longer the core's.", "ja": "5.0 は既定で消した（docs/v5-direction-2026-11.md §8.12、2026-11-28 の決定）: この誤りには opt-in が要り、そこでは作者が root の聞き手を頼んでいて、`currentTarget` は 4.x と同じく root。後付けの root のリスナーが、ハンドラの間だけイベントに自前の `currentTarget`（要素）を持たせられる — そのバイトは後付けのもので、もう core のものではない。" }
     },
     {
       "id": "aria-attr-unknown",
@@ -324,11 +359,10 @@
     {
       "id": "number-written-as-string",
       "lint": [{ "code": "wcs/number-written-as-string", "severity": "warning" }],
-      "runtime": "loud", "harm": "broken",
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Binds a two-way `value:` to a number with no conversion: `<input type=\"number\" data-wcs=\"value: count\">` beside `count: 0`.", "ja": "数値に、変換の無い双方向の `value:` を束ねる: `count: 0` と `<input type=\"number\" data-wcs=\"value: count\">`。" },
-      "effect": { "en": "An element's `value` is a string, so the first edit turns the number into a string: `count + 1` is `\"51\"`, a sum concatenates, and a stored draft holds strings. Nothing says so. The ekiden-entry seam app: 1 + 2 lunches came to 12, and the fee to ¥21,600 for ¥14,400. Since 4.34, the v5-migration add-on says so when a number input writes a string over a number (`[wcs/v5-migration]`).", "ja": "要素の `value` は文字列なので、最初の入力で数値が文字列になる: `count + 1` は `\"51\"`、足し算は連結になり、保存した下書きも文字列を持つ。何も知らせない。継ぎ目アプリ ekiden-entry: 弁当 1 個と 2 個が 12 個になり、参加費が ¥14,400 ではなく ¥21,600 になった。4.34 から、数値の入力が数値を文字列に書き換えたとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"number-input\"" }],
-      "note": { "en": "Since 4.23 the lint reports a path it knows to be a number (a seed, a JSDoc `@type`, a `stateSchema`; a row field too) and names `valueAsNumber:` and the input filter (`value|number:`). It does not see a number that arrives later (a fetch into a `null` seed); the 4.34 notice does. 5.0 agenda: a two-way `value:` on a number input writes a number, `null` when empty (decided 2026-11-28 and 2026-11-29).", "ja": "4.23 から lint が、数値と分かるパス（種・JSDoc の `@type`・`stateSchema`。行のフィールドも）で報告し、`valueAsNumber:` と入力フィルタ（`value|number:`）を言う。後から届く数値（`null` の種に入る fetch の結果）は lint には見えないが、4.34 の知らせには見える。5.0 の議題: 数値の入力の双方向の `value:` は数値を書き、空欄は `null`（2026-11-28 と 2026-11-29 に決定）。" }
+      "effect": { "en": "Since 5.0 a two-way `value:` on `<input type=\"number\">` writes the number, and `null` while the field holds none (empty, or text that is not a number yet). Up to 4.x it wrote the element's string, so the first edit turned the number into a string: `count + 1` was `\"51\"`, a sum concatenated, and a stored draft held strings; 4.34's v5-migration add-on said so when a number input wrote a string over a number (`[wcs/v5-migration]`). The ekiden-entry seam app: 1 + 2 lunches came to 12, and the fee to ¥21,600 for ¥14,400.", "ja": "5.0 から、`<input type=\"number\">` の双方向の `value:` は数値を書き、欄が数値を持たない間（空欄、まだ数でない文字）は `null` を書く。4.x までは要素の文字列を書いたので、最初の入力で数値が文字列になった: `count + 1` は `\"51\"`、足し算は連結になり、保存した下書きも文字列を持った。4.34 の v5-migration の後付けは、数値の入力が数値を文字列に書き換えたときにそう言った（`[wcs/v5-migration]`）。継ぎ目アプリ ekiden-entry: 弁当 1 個と 2 個が 12 個になり、参加費が ¥14,400 ではなく ¥21,600 になった。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §3.4 D, decided 2026-11-28; `null` for an empty field, 2026-11-29). A text input, a range, a `<select>` or a `<textarea>` bound to a number still writes a string: the lint reports those (since 4.23 — a seed, a JSDoc `@type`, a `stateSchema`, a row field), with `valueAsNumber:` and the input filter (`value|number:`).", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §3.4 の D、2026-11-28 の決定。空欄の `null` は 2026-11-29）。数値に束ねた文字の入力・range・`<select>`・`<textarea>` は今も文字列を書く: lint がそれを報告する（4.23 から。種・JSDoc の `@type`・`stateSchema`・行のフィールド）。`valueAsNumber:` と入力フィルタ（`value|number:`）を言う。" }
     },
     {
       "id": "two-way-output-filter",
@@ -432,16 +466,17 @@
       "id": "recursion-unsupported",
       "lint": [{ "code": "wcs/recursion-unsupported", "severity": "error" }],
       "runtime": "same", "harm": "broken",
-      "mistake": { "en": "Uses `**` where it is not read (a binding, a `$watch` key, `$postUpdate`), or without `$recursion`.", "ja": "`**` を読まない場所（束縛・`$watch` のキー・`$postUpdate`）で、または `$recursion` なしで使う。" },
+      "mistake": { "en": "Uses `**` where it is not read (a binding, a `$watch` key, `$postUpdate`, `$eqPath`'s key path, `$eqIndex`), or without `$recursion`.", "ja": "`**` を読まない場所（束縛・`$watch` のキー・`$postUpdate`・`$eqPath` の鍵のパス・`$eqIndex`）で、または `$recursion` なしで使う。" },
       "effect": { "en": "`#1101`: planning fails, or the call throws; an undeclared `**` getter key fails at load.", "ja": "`#1101`。計画が失敗するか、呼び出しが throw する。宣言の無い `**` の getter のキーは読み込みで失敗する。" },
-      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "\"recursion-unsupported\"" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "\"recursion-unsupported\"" }],
+      "note": { "en": "Since 5.0 the lint also reports `$eqPath(path, \"tree.**.id\")` in a recursive getter, which throws on every row (the org-planner seam app — it said nothing): read the key and compare it, `this.$eq(path, this[\"tree.**.id\"])`. A `**` in the path of `$eq` / `$eqPath` is read as `this[…]` reads it.", "ja": "5.0 から、lint は再帰 getter の `$eqPath(path, \"tree.**.id\")` も報告する。どの行でも throw する（継ぎ目アプリ org-planner — lint は何も言わなかった）: 鍵を読んでから比べる — `this.$eq(path, this[\"tree.**.id\"])`。`$eq` / `$eqPath` のパスの `**` は `this[…]` と同じに読まれる。" }
     },
     {
       "id": "spread-no-bindable",
       "lint": [{ "code": "wcs/spread-no-bindable", "severity": "error" }],
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Spreads (`...:`) onto a tag without a `wcBindable` declaration (`<wcs-fetch-header>`).", "ja": "`wcBindable` の宣言の無いタグ（`<wcs-fetch-header>`）に spread（`...:`）する。" },
-      "effect": { "en": "`#1501` when attached: at the root the state fails to initialize, in a row the binding fails.", "ja": "取り付けの時点で `#1501`。root では state が初期化に失敗し、行では束縛が失敗する。" },
+      "effect": { "en": "`#1501` when attached: since 5.0 the binding fails alone and is reported (up to 4.x the state failed to initialize when the element's class was defined before the page was bound). On a native element at page level the state fails to initialize, in a row the binding fails.", "ja": "取り付けの時点で `#1501`。5.0 から、その束縛だけが失敗して報告される（4.x までは、ページを束ねるより前に要素のクラスが定義されていると state が初期化に失敗した）。ページ直下のネイティブ要素では state が初期化に失敗し、行では束縛が失敗する。" },
       "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "\"spread-no-bindable\"" }]
     },
     {
@@ -457,7 +492,7 @@
       "lint": [{ "code": "wcs/token-misconfigured", "severity": "error" }],
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Wires a command token wrongly: `command.m:` whose right side is not `$command.…`, or a native element's method outside the `nativeCommands` table.", "ja": "コマンドのトークンを誤って結ぶ: 右辺が `$command.…` でない `command.m:`、または `nativeCommands` の表に無いネイティブ要素のメソッド。" },
-      "effect": { "en": "`#1201` – `#1205` when planned or attached: at the root the state fails to initialize.", "ja": "計画か取り付けの時点で `#1201`〜`#1205`。root では state が初期化に失敗する。" },
+      "effect": { "en": "`#1201` – `#1205` when planned or attached: at the root the state fails to initialize — except, since 5.0, what a custom element refuses (`#1202` – `#1204`: no declaration, or not that command or property), which fails that binding alone and is reported.", "ja": "計画か取り付けの時点で `#1201`〜`#1205`。root では state が初期化に失敗する — ただし 5.0 から、カスタム要素が拒むもの（`#1202`〜`#1204`: 宣言が無い、そのコマンドやプロパティが無い）は、その束縛だけが失敗して報告される。" },
       "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "\"token-misconfigured\"" }]
     },
     {
@@ -566,29 +601,26 @@
     {
       "id": "trigger-seeded-truthy",
       "lint": [{ "code": "wcs/trigger-seeded-truthy", "severity": "warning" }],
-      "runtime": "loud", "harm": "data-loss",
+      "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "Seeds the state slot bound to `trigger:` with `true`.", "ja": "`trigger:` に束ねた state のスロットを `true` で始める。" },
-      "effect": { "en": "The first sync writes `true`: `<wcs-fetch>` sends a request on load, `manual` or not, and `<wcs-storage manual>` saves what it holds. With no `url` yet, the `true` stays and the first real trigger does nothing. Since 4.34, the v5-migration add-on says so when the page is bound with the slot true, or when an element whose package loads later is defined (`[wcs/v5-migration]`).", "ja": "最初の同期が `true` を書く。`<wcs-fetch>` は `manual` でも読み込みで要求を送り、`<wcs-storage manual>` は持っている値を保存する。まだ `url` が無ければ `true` が残り、最初の本当の trigger が何もしない。4.34 から、スロットが真のままページを束ねるとき、またはパッケージが後から読み込まれる要素が定義されたとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"trigger-first-sync\"" }],
-      "note": { "en": "5.0 agenda: the element, not state, wins the first sync of `trigger` (a wc-bindable hint); a page that seeds `true` on purpose changes.", "ja": "5.0 の議題: `trigger` の最初の同期は state でなく要素が勝つ（wc-bindable の印）。わざと `true` で始めるページは変わる。" }
+      "effect": { "en": "Since 5.0 the element wins a trigger's first sync: nothing runs, and the slot becomes `false`. A run asked for after the state loaded (`$connectedCallback`, a handler) is not a seed and runs, also when the element's package arrives later. Up to 4.x the first sync wrote `true`: `<wcs-fetch>` sent a request on load, `manual` or not, and `<wcs-storage manual>` saved what it held; 4.34's v5-migration add-on said so (`[wcs/v5-migration]`).", "ja": "5.0 から、`trigger` の最初の同期は要素が勝つ: 何も走らず、スロットは `false` になる。state が読み込まれた後に頼んだ実行（`$connectedCallback`、ハンドラ）は種ではないので走る —— 要素のパッケージが後から届いても。4.x までは最初の同期が `true` を書いた: `<wcs-fetch>` は `manual` でも読み込みで要求を送り、`<wcs-storage manual>` は持っている値を保存した。4.34 の v5-migration の後付けがそう言った（`[wcs/v5-migration]`）。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §3.1.2, decided 2026-11-28; the mechanism chosen 2026-12-05): the element declares the input `initial: \"target\"` — a hint proposed upstream as wc-bindable-protocol#67 — and the state reads it. The lint speaks only on a page that pins the state or the element's package to 4.x. A page that seeded `true` on purpose, to run on load, writes it where the run should start.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §3.1 の 2。2026-11-28 の決定、仕組みは 2026-12-05 に決めた）: 要素が入力に `initial: \"target\"` —— 上流に wc-bindable-protocol#67 として提案したヒント —— を宣言し、state がそれを読む。lint は、state かその要素のパッケージを 4.x に固定したページにだけ言う。読み込みで走らせるためにわざと `true` で始めていたページは、走らせたい所で書く。" }
     },
     {
       "id": "storage-seed-clobber",
       "lint": [{ "code": "wcs/storage-seed-clobber", "severity": "error" }],
-      "runtime": "loud", "harm": "data-loss",
+      "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "Binds a non-manual `<wcs-storage>`'s `value`, without `#init=element`, to a path seeded with a literal, or to an accessor pair.", "ja": "manual でない `<wcs-storage>` の `value` を、`#init=element` なしで、リテラルで始めたパスかアクセサペアに束ねる。" },
-      "effect": { "en": "The element loads the saved value, then state writes its seed and the element saves it over the stored one, on every load. A `null` seed removes the key. Since 4.34, the v5-migration add-on says so with both values (`[wcs/v5-migration]`): when the page is bound, or — for an element whose package loads after that — when the element is defined.", "ja": "要素が保存値を読み込んだ後に state がシードを書き、要素がそれを保存値の上に保存する — 読み込みのたびに。`null` のシードはキーを消す。4.34 から、v5-migration の後付けが両方の値を添えてそう言う（`[wcs/v5-migration]`）: ページを束ねるとき。パッケージがその後に読み込まれる要素については、要素が定義されたとき。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"storage-first-sync\"" }],
-      "note": { "en": "5.0 agenda: the element wins the first sync of a loading storage.", "ja": "5.0 の議題: 読み込む storage の最初の同期は要素が勝つ。" }
+      "effect": { "en": "Since 5.0 the element wins the first sync: the stored value goes to the path, and nothing is saved over it. Up to 4.x the element loaded the saved value, then state wrote its seed and the element saved it over the stored one, on every load (a `null` seed removed the key); 4.34's v5-migration add-on said so (`[wcs/v5-migration]`).", "ja": "5.0 から、最初の同期は要素が勝つ: 保存値がパスに入り、その上に何も保存されない。4.x までは、要素が保存値を読み込んだ後に state がシードを書き、要素がそれを保存値の上に保存した — 読み込みのたびに（`null` のシードはキーを消した）。4.34 の v5-migration の後付けがそう言った（`[wcs/v5-migration]`）。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §3.1.2, decided 2026-11-28; the mechanism chosen 2026-12-05): the element declares the input `initial: \"target\"` — a hint proposed upstream as wc-bindable-protocol#67 — and the state reads it. The lint speaks only on a page that pins the state or the element's package to 4.x.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §3.1 の 2。2026-11-28 の決定、仕組みは 2026-12-05 に決めた）: 要素が入力に `initial: \"target\"` —— 上流に wc-bindable-protocol#67 として提案したヒント —— を宣言し、state がそれを読む。lint は、state かその要素のパッケージを 4.x に固定したページにだけ言う。" }
     },
     {
       "id": "storage-init-seed",
       "lint": [{ "code": "wcs/storage-init-seed", "severity": "warning" }],
-      "runtime": "loud", "harm": "broken",
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Binds `<wcs-storage>`'s `value#init=element` to a path seeded with a literal that is not `null` (`cart: []`).", "ja": "`<wcs-storage>` の `value#init=element` を、`null` でないリテラルで始めたパスに束ねる（`cart: []`）。" },
-      "effect": { "en": "An empty key reads as `null`, so the first pull replaces the seed: `for: cart` renders nothing, and code that reads `this.cart.length` throws a generic TypeError. Since 4.34, the v5-migration add-on says so when the page is bound with nothing stored, or when an element whose package loads later is defined (`[wcs/v5-migration]`).", "ja": "空のキーは `null` を読むので、最初の引き込みがシードを置き換える。`for: cart` は何も描かず、`this.cart.length` を読むコードは汎用の TypeError を投げる。4.34 から、何も保存されていないページを束ねるとき、またはパッケージが後から読み込まれる要素が定義されたとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"storage-missing-key\"" }],
-      "note": { "en": "5.0 agenda: an absent key reads as `undefined`, which keeps the seed (the README documents `null`).", "ja": "5.0 の議題: 無いキーは `undefined` を読み、シードを残す（README は `null` と書いている）。" }
+      "effect": { "en": "Since 5.0 a key that is not stored reads `undefined`, and an element with no value does not replace the seed: it stays, and is saved. Up to 4.x an empty key read as `null`, so the first pull replaced the seed — `for: cart` rendered nothing, and code that read `this.cart.length` threw a generic TypeError; 4.34's v5-migration add-on said so (`[wcs/v5-migration]`).", "ja": "5.0 から、保存の無いキーは `undefined` を読み、値の無い要素はシードを置き換えない: シードは残り、保存される。4.x までは空のキーが `null` を読み、最初の引き込みがシードを置き換えた — `for: cart` は何も描かず、`this.cart.length` を読むコードは汎用の TypeError を投げた。4.34 の v5-migration の後付けがそう言った（`[wcs/v5-migration]`）。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §3.1.2, decided 2026-11-28; the mechanism chosen 2026-12-05): the element declares the input `initial: \"target\"` — a hint proposed upstream as wc-bindable-protocol#67 — and the state reads it. The lint speaks only on a page that pins the state or the element's package to 4.x.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §3.1 の 2。2026-11-28 の決定、仕組みは 2026-12-05 に決めた）: 要素が入力に `initial: \"target\"` —— 上流に wc-bindable-protocol#67 として提案したヒント —— を宣言し、state がそれを読む。lint は、state かその要素のパッケージを 4.x に固定したページにだけ言う。" }
     },
     {
       "id": "input-nested-write",
@@ -601,12 +633,11 @@
     },
     {
       "id": "submit-without-prevent",
-      "lint": [{ "code": "wcs/submit-without-prevent", "severity": "error" }],
-      "runtime": "loud", "harm": "security",
+      "lint": [],
+      "runtime": "designed-out", "harm": "security",
       "mistake": { "en": "Binds `onsubmit:` on a `<form>` without `#prevent`, and the handler does not call `preventDefault`.", "ja": "`<form>` の `onsubmit:` を `#prevent` なしで束ね、ハンドラも `preventDefault` を呼ばない。" },
-      "effect": { "en": "The handler runs, then the browser submits the form: the page reloads, or with the router a GET puts the fields, a password too, in the URL and the history. Since 4.34, the v5-migration add-on says so when a form with neither `action` nor `method` is sent, and again on the next load of the tab — a page that is loaded again loses its console (`[wcs/v5-migration]`).", "ja": "ハンドラが走った後、ブラウザがフォームを送る。ページが読み直されるか、router があれば GET が欄 — パスワードも — を URL と履歴に載せる。4.34 から、`action` も `method` も無いフォームが送られたとき、v5-migration の後付けがそう言う。読み直されたページはコンソールを失うので、同じタブの次の読み込みでも言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"submit-default\"" }],
-      "note": { "en": "5.0 agenda: `onsubmit:` prevents by default on a form with neither `action` nor `method`. The 4.34 notice needs no hook in the core: the add-on hears `submit` itself, after the page's handlers. The lint's finding is an error since 4.21: as a warning up to 4.20, `--errors-only` hid it from the ledger-repair seam app's maintainer.", "ja": "5.0 の議題: `action` も `method` も無いフォームの `onsubmit:` は既定で防ぐ。4.34 の知らせに core のフックは要らなかった: 後付けが、ページのハンドラの後で `submit` を自分で聞く。lint の指摘は 4.21 から error: 4.20 までの warning は、継ぎ目アプリ ledger-repair の保守担当から `--errors-only` に隠れた。" }
+      "effect": { "en": "Since 5.0 `onsubmit:` keeps the browser from sending a form that names neither where nor how to send it: no `action` / `method` on the form, no `formaction` / `formmethod` on the button. Up to 4.x the handler ran, then the browser submitted the form: the page reloaded, or with the router a GET put the fields, a password too, in the URL and the history. 4.34's v5-migration add-on said so (`[wcs/v5-migration]`), and the lint reported it as an error (`wcs/submit-without-prevent`).", "ja": "5.0 から、`onsubmit:` は、送り先も送り方も書いていないフォーム（フォームに `action` / `method` が無く、ボタンに `formaction` / `formmethod` が無い）をブラウザに送らせない。4.x までは、ハンドラが走った後、ブラウザがフォームを送った。ページが読み直されるか、router があれば GET が欄 — パスワードも — を URL と履歴に載せた。4.34 の v5-migration の後付けがそう言い（`[wcs/v5-migration]`）、lint は error で報告した（`wcs/submit-without-prevent`）。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §8.6, decided 2026-11-28). A form that names either is meant to be sent, so the lint's rule had nothing left to report and is gone. The forms add-on holds such a submit before state binds the form. Found by the router-auth seam app; the lint's finding was an error since 4.21: as a warning up to 4.20, `--errors-only` hid it from the ledger-repair seam app's maintainer.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §8.6、2026-11-28 の決定）。どちらかを書いたフォームは送るためのものなので、lint の規則には報告するものが残らず、外れた。state がフォームを束ねる前の送信は、forms の後付けが止めておく。継ぎ目アプリ router-auth が見つけた。lint の指摘は 4.21 から error だった: 4.20 までの warning は、継ぎ目アプリ ledger-repair の保守担当から `--errors-only` に隠れた。" }
     },
     {
       "id": "devtools-after-state",
@@ -619,12 +650,11 @@
     },
     {
       "id": "base-href-missing",
-      "lint": [{ "code": "wcs/base-href-missing", "severity": "warning" }],
-      "runtime": "same", "harm": "wrong-place",
+      "lint": [],
+      "runtime": "designed-out", "harm": "wrong-place",
       "mistake": { "en": "Loads the router on a page with no `<base href>` and no `basename`.", "ja": "`<base href>` も `basename` も無いページで router を読み込む。" },
-      "effect": { "en": "On a deep link or a reload at `/products/3`, the router takes `/products/3` as the basename, shows the root route and resolves links under it; it warns `[wcs/base-href-missing]` with the basename it derived.", "ja": "`/products/3` へのディープリンクか再読み込みで、router は `/products/3` を basename にし、根のルートを表示して、リンクをその下で解決する。導いた basename を添えて `[wcs/base-href-missing]` で警告する。" },
-      "evidence": [{ "file": "packages/router/src/components/Router.ts", "text": "[wcs/base-href-missing]" }],
-      "note": { "en": "5.0 agenda: derive no basename, which changes sub-folder apps that rely on the derivation.", "ja": "5.0 の議題: basename を導かない。導出に頼るサブフォルダのアプリが変わる。" }
+      "effect": { "en": "Since 5.0 the router derives no basename: without either it is empty, and a deep link is routed from the origin's root. An app in a subfolder that names none gets its `fallback` route, or the error `No route matched for path: …`, which says that the basename is empty. Up to 4.x, on a deep link or a reload at `/products/3`, the router took `/products/3` as the basename, showed the root route and resolved links under it; it warned `[wcs/base-href-missing]` with the basename it derived, and the lint reported the page (same code).", "ja": "5.0 から router は basename を導かない: どちらも無ければ空で、ディープリンクはオリジンの根から当てる。名指さずにサブフォルダで配ったアプリは `fallback` のルートを表示するか、エラー `No route matched for path: …` が、basename が空であることを言う。4.x までは、`/products/3` へのディープリンクか再読み込みで、router は `/products/3` を basename にし、根のルートを表示して、リンクをその下で解決した。導いた basename を添えて `[wcs/base-href-missing]` で警告し、lint も同じ code でそのページを報告した。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §3.1.4, decided 2026-11-28). A relative URL on such a page still resolves under a deep link's path: `basename-without-base`.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §3.1 の 4、2026-11-28 の決定）。そうしたページの相対 URL は、今もディープリンクのパスの下で解決される: `basename-without-base`。" }
     },
     {
       "id": "signals-dual-entry",
@@ -672,10 +702,10 @@
       "id": "basename-without-base",
       "lint": [],
       "runtime": "silent", "harm": "broken",
-      "mistake": { "en": "Serves the app under a sub-path with `<wcs-router basename=\"/app\">` and no `<base href>`.", "ja": "サブパスの下で `<wcs-router basename=\"/app\">` を書き、`<base href>` を置かずに配る。" },
+      "mistake": { "en": "Uses relative URLs on a page with the router and no `<base href>` — under a sub-path with `<wcs-router basename=\"/app\">`, or, since 5.0, at the origin's root with neither.", "ja": "router のページに `<base href>` を置かずに、相対 URL を使う — サブパスの下で `<wcs-router basename=\"/app\">` を書くか、5.0 からは、どちらも書かずにオリジンの根で。" },
       "effect": { "en": "Routing works, but on a deep link every relative URL resolves under the page's URL — `<wcs-fetch url=\"api/…\">`, `<wcs-state src>`, the import map, the autoloader's `@components/` — and fails far from the cause (an HTML fallback read as data, a 404 component).", "ja": "ルーティングは動くが、ディープリンクでは相対 URL がすべてページの URL の下で解決される — `<wcs-fetch url=\"api/…\">`・`<wcs-state src>`・import map・autoloader の `@components/` — そして原因から遠いところで失敗する（データとして読んだ HTML のフォールバック、404 の部品）。" },
       "disposition": "lint-rule",
-      "note": { "en": "`wcs/base-href-missing` covers neither a `basename` nor a `<base>`; with the attribute it is silent. A rule could flag the attribute with relative URLs and no `<base>`.", "ja": "`wcs/base-href-missing` は basename も `<base>` も無いときだけ。属性があると無言。属性があり相対 URL があって `<base>` が無いページを知らせる規則を足せる。" }
+      "note": { "en": "Up to 4.x `wcs/base-href-missing` named a page with neither a `basename` nor a `<base>`, for the basename the router derived, and so told its relative URLs too; with the attribute it was silent, and 5.0 removed it. A rule could flag relative URLs on a page with the router and no `<base>`.", "ja": "4.x までは `wcs/base-href-missing` が、`basename` も `<base>` も無いページを（router が導く basename のために）名指し、相対 URL のことも結果として知らせていた。属性があると無言で、5.0 が外した。router のあるページの、`<base>` の無い相対 URL を知らせる規則を足せる。" }
     },
     {
       "id": "bundler-strips-inline-state",
@@ -703,6 +733,24 @@
       "effect": { "en": "A `<wcs-state>` binds the document's `<body>` (and shadow roots), never its `<head>`: the title keeps the braces as written, and nothing says so. A route's `<wcs-head>` is bound, because the router hands its clone to the binder.", "ja": "`<wcs-state>` が束ねるのは文書の `<body>`（とシャドウルート）で、`<head>` はけっして束ねない: タイトルは書いたままの中括弧を出し、何も言わない。ルートの `<wcs-head>` は、router が写しを binder に渡すので束ねられる。" },
       "disposition": "static-only",
       "note": { "en": "Since 4.20 the lint reports it (`wcs/template-syntax`, warning) in an explicit `<head>`, with the page's state readable and `enableMustache` on, and checks no path there. Found by the community-hall seam app, whose CMS wrote `{{pageTitle}}` in the `<title>`; up to 4.19 the lint suggested the comment form there, which is not bound inside `<title>` either. The engine does not walk the head, so it cannot see the braces without a walk of its own.", "ja": "4.20 から lint が報告する（`wcs/template-syntax`、warning）— 明示の `<head>` の中で、ページの state が読めて `enableMustache` が有効のとき。そこのパスは検査しない。継ぎ目アプリ community-hall で見つかった（CMS が `<title>` に `{{pageTitle}}` を書いた）。4.19 までの lint はそこでコメントの形を勧めていたが、`<title>` の中ではそれも束ねられない。エンジンは head を歩かないので、自分で歩かないと中括弧は見えない。" }
+    },
+    {
+      "id": "link-href",
+      "lint": [{ "code": "wcs/link-href", "severity": "error" }],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Gives a `<wcs-link>` its destination as `href` — `href=\"/x\"`, `data-wcs=\"href: .detailUrl\"` — as an `<a>` takes it.", "ja": "`<wcs-link>` に行き先を `href` で渡す（`href=\"/x\"`、`data-wcs=\"href: .detailUrl\"`）。`<a>` の書き方。" },
+      "effect": { "en": "The link reads `to` only: its `<a>` gets no `href`, and a click does nothing. Since 5.0 the router warns once per page; up to 4.x nothing said so.", "ja": "リンクが読むのは `to` だけ: `<a>` に `href` が付かず、押しても何も起きない。5.0 から router が 1 ページに 1 回警告する。4.x までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/router/src/components/Link.ts", "text": "[wcs/link-href]" }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1006).", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1006）。" }
+    },
+    {
+      "id": "guard-throws",
+      "lint": [],
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "A route's guard reads data that failed to load, and throws.", "ja": "ルートのガードが、読み込めなかったデータを読んで例外を投げる。" },
+      "effect": { "en": "Since 5.0 it is as if the guard returned `false`: the navigation redirects to the `guard` path, and the error is reported. Up to 4.x the navigation failed: the URL changed and the page before stayed — a blank page on a direct load.", "ja": "5.0 から、ガードが `false` を返したのと同じ: `guard` のパスへリダイレクトし、エラーを報告する。4.x まではナビゲーションが失敗し、URL だけ変わって前の画面が残った（直接開いたときは白紙）。" },
+      "evidence": [{ "file": "packages/router/src/showRouteContent.ts", "text": "[wcs/guard-failed]" }],
+      "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1010).", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1010）。" }
     },
     {
       "id": "link-without-router",
@@ -744,6 +792,7 @@
     },
     {
       "id": "io-command-before-ready",
+      "lint": [{ "code": "wcs/command-not-ready", "severity": "varies" }],
       "runtime": "loud", "harm": "data-loss",
       "mistake": { "en": "Calls an I/O node's command before it can carry it out: `send` on a `<wcs-ws>` that is not connected, `post` on a `<wcs-broadcast>` with no channel or a `<wcs-worker>` with no worker, a recorder `start` with no stream, `notify` on a `<wcs-notify>` whose permission is not granted.", "ja": "I/O ノードのコマンドを、実行できる前に呼ぶ: 接続していない `<wcs-ws>` の `send`、チャンネルの無い `<wcs-broadcast>` や worker の無い `<wcs-worker>` の `post`、ストリームの無い recorder の `start`、許可の無い `<wcs-notify>` の `notify`。" },
       "effect": { "en": "The call is refused and what it carried is lost. It goes to the node's `error` output, and the element warns `[wcs/command-not-ready]` once (an API the environment lacks is reported by `supported` instead).", "ja": "呼び出しは拒まれ、運んでいたものは失われる。ノードの `error` の出力に流れ、要素が `[wcs/command-not-ready]` で 1 回警告する（環境に無い API は `supported` が知らせる）。" },
@@ -753,15 +802,16 @@
         { "file": "packages/worker/src/core/WorkerCore.ts", "text": "[wcs/command-not-ready] post() was refused" },
         { "file": "packages/camera/src/core/RecorderCore.ts", "text": "[wcs/command-not-ready] start() was refused" },
         { "file": "packages/notification/src/core/NotificationCore.ts", "text": "[wcs/command-not-ready] notify() was refused" }
-      ]
+      ],
+      "note": { "en": "Since 5.0 the elements declare what a command needs (`requires`, wc-bindable 0.11), and the lint reads it (`wcs/command-not-ready`): info for a required input the page neither binds nor sets in the markup, warning for an emit that does not read the required output the page binds (a method of the root state, or `on*: $command.x` on an element no `if:` or `disabled` gates). It says nothing where it cannot follow the page, and nothing about an output the page does not bind.", "ja": "5.0 から、コマンドに必要なものを要素が宣言し（`requires`、wc-bindable 0.11）、lint がそれを読む（`wcs/command-not-ready`）: ページが束ねも書きもしていない必須の入力には info、ページが束ねている必須の出力を読まずに emit するもの（root の state のメソッド、`if:` や `disabled` で守られていない要素の `on*: $command.x`）には warning。ページを追えないところと、ページが束ねていない出力には何も言わない。" }
     },
     {
       "id": "list-refetch-without-keys",
-      "runtime": "loud", "harm": "data-loss",
-      "mistake": { "en": "Re-fetches a list without `$listKeys` while its rows hold unbound state: text being typed, focus, an open `<details>`.", "ja": "行が束ねていない状態（入力中の文字・フォーカス・開いた `<details>`）を持つ一覧を、`$listKeys` なしで取り直す。" },
-      "effect": { "en": "Fresh objects never match by reference, so every row is rebuilt and that state is lost. Since 4.34, the v5-migration add-on says so once per list when rows are made again for objects with the ids the old rows had (`[wcs/v5-migration]`).", "ja": "新しいオブジェクトは参照で一致しないので、すべての行が作り直され、その状態は失われる。4.34 から、古い行と同じ id のオブジェクトで行を作り直したとき、v5-migration の後付けが一覧ごとに 1 回そう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"rows-by-id\"" }],
-      "note": { "en": "5.0 agenda: rows are matched by `id` when every object carries one (in the core; no option to turn it off — docs/migration-v5.md). An info from the lint for a `for:` over fetched data whose rows hold inputs is not scheduled.", "ja": "5.0 の議題: どのオブジェクトも `id` を持てば、それで行を合わせる（core で。外す書き方は作らない — docs/migration-v5.ja.md）。取得したデータの `for:` で行に入力欄があるときの lint の info は、予定が無い。" }
+      "runtime": "silent", "harm": "data-loss",
+      "mistake": { "en": "Re-fetches a list whose objects are known by another field than an `id` of their own (`code`, `slug`) without `$listKeys`, while its rows hold unbound state: text being typed, focus, an open `<details>`.", "ja": "自分の `id` ではなく別のフィールド（`code`・`slug`）で見分けるオブジェクトの一覧を、行が束ねていない状態（入力中の文字・フォーカス・開いた `<details>`）を持つまま、`$listKeys` なしで取り直す。" },
+      "effect": { "en": "Fresh objects never match by reference, so every row is rebuilt and that state is lost; nothing says so. Since 5.0 objects with an `id` (plain objects, no id repeated) keep their rows without `$listKeys`; up to 4.x those were rebuilt too, and 4.34's v5-migration add-on said so for them (`[wcs/v5-migration]`).", "ja": "新しいオブジェクトは参照で一致しないので、すべての行が作り直され、その状態は失われる。何も言わない。5.0 から、`id` を持つ（plain なオブジェクトで、id が重ならない）オブジェクトは `$listKeys` なしで行を保つ。4.x ではそれも作り直され、4.34 の v5-migration の後付けがそれを言った（`[wcs/v5-migration]`）。" },
+      "disposition": "docs-only",
+      "note": { "en": "5.0 designed out the objects with an `id` (docs/v5-direction-2026-11.md §8.4, decided 2026-11-28): their rows are kept, a getter's list's too. What remains needs a key the runtime cannot know; `$listKeys: { list: \"code\" }` keeps such rows. An info from the lint for a `for:` over fetched data whose rows hold inputs is not scheduled.", "ja": "5.0 は `id` を持つオブジェクトを既定で消した（docs/v5-direction-2026-11.md §8.4、2026-11-28 の決定）: その行は保たれ、getter の一覧の行も保たれる。残るのは、ランタイムが知りえないキーの一覧で、`$listKeys: { list: \"code\" }` がその行を保つ。取得したデータの `for:` で行に入力欄があるときの lint の info は、予定が無い。" }
     },
     {
       "id": "guard-handler-ignored",
@@ -787,12 +837,11 @@
     },
     {
       "id": "url-or-handler-injection",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
-      "runtime": "loud", "harm": "security",
+      "lint": [],
+      "runtime": "designed-out", "harm": "security",
       "mistake": { "en": "Binds text a user controls to `href:`, `src:`, `attr.href:` or `attr.on*:`.", "ja": "利用者が決められる文字列を `href:`・`src:`・`attr.href:`・`attr.on*:` に束ねる。" },
-      "effect": { "en": "A `javascript:` URL or a handler string is written as it is: XSS, unless a CSP stops it. Since 4.34, the v5-migration add-on says so when a bound `href` / `src` holds a `javascript:` URL, and for an element of the page that binds `attr.on*:` (`[wcs/v5-migration]`).", "ja": "`javascript:` の URL やハンドラの文字列がそのまま書かれる。CSP が止めなければ XSS。4.34 から、束ねた `href` / `src` が `javascript:` の URL を持ったとき、またページの要素が `attr.on*:` を束ねているとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"javascript-url\"" }, { "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"attr-on\"" }],
-      "note": { "en": "4.0 chose not to refuse them in the core (2026-10-02); refusing is breaking. 5.0 agenda: `javascript:` URLs in `href:` / `src:` and `attr.on*:` are refused (decided 2026-11-28).", "ja": "4.0 は core で拒まないと決めた（2026-10-02）。拒むのは破壊的。5.0 の議題: `href:` / `src:` の `javascript:` の URL と `attr.on*:` を拒む（2026-11-28 に決定）。" }
+      "effect": { "en": "Since 5.0 the script-guard add-on, which the full entries install, refuses both: a `javascript:` URL is not written to `href` / `src` (reported once per binding as written, `[wcs/javascript-url]`), and `attr.on*:` fails the page's initialization (`[wcs/template-syntax]`, which the lint reports as an error). Up to 4.x both were written as they were: XSS, unless a CSP stops it; 4.34's v5-migration add-on said so (`[wcs/v5-migration]`), and the lint for `attr.on*:`.", "ja": "5.0 から、全部入りの入口が入れる script-guard の後付けがどちらも拒む: `href` / `src` に `javascript:` の URL は書かれず（書いた束縛ごとに 1 回報告 — `[wcs/javascript-url]`）、`attr.on*:` はページの初期化を失敗させる（`[wcs/template-syntax]`。lint も error で言う）。4.x まではどちらもそのまま書かれ、CSP が止めなければ XSS だった。4.34 の v5-migration の後付けがそう言い（`[wcs/v5-migration]`）、`attr.on*:` は lint も言った。" },
+      "note": { "en": "4.0 chose not to refuse them in the core (2026-10-02). Designed out by 5.0 (docs/v5-direction-2026-11.md §3.4 C, decided 2026-11-28) in an add-on, as the direction expected: a `/core` page without it still writes both. Not covered: a member a spread writes, a URL the page's own code writes, `action` / `formaction` / an `<object>`'s `data`.", "ja": "4.0 は core で拒まないと決めた（2026-10-02）。5.0 が後付けで設計から消した（docs/v5-direction-2026-11.md §3.4 の C、2026-11-28 の決定。見込みどおり後付けに置いた）。後付けの無い `/core` のページは今もどちらも書く。スプレッドが書くメンバー、ページ自身のコードが書く URL、`action` / `formaction` / `<object>` の `data` は対象外。" }
     },
     {
       "id": "user-content-in-markup",
@@ -874,12 +923,11 @@
     },
     {
       "id": "post-update-wildcard-current-row",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
-      "runtime": "loud", "harm": "stale",
+      "lint": [],
+      "runtime": "designed-out", "harm": "stale",
       "mistake": { "en": "Calls `$postUpdate` with a `*` meaning every row (`$postUpdate(\"rows.*.cells.*.text\")` from an event handler).", "ja": "すべての行のつもりで `*` を含むパスで `$postUpdate` を呼ぶ（イベントのハンドラから `$postUpdate(\"rows.*.cells.*.text\")`）。" },
-      "effect": { "en": "A `*` is the current row's index, as in a getter: only the row the event came from is announced, and the cells that depend on it stay stale. Since 4.34, the v5-migration add-on says so once per path, with the form for one row and the form for every row (`[wcs/v5-migration]`).", "ja": "`*` は getter と同じく今の行の添字で、イベントが来た行だけが通知され、それに依存するセルは古いまま。4.34 から、v5-migration の後付けがパスごとに 1 回、1 行だけの書き方とすべての行の書き方を添えてそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"post-update-wildcard\"" }],
-      "note": { "en": "Found by a 7GUIs evaluation (Cells); the README says so since 4.4. 5.0 agenda: the `*` is every row (decided 2026-11-28); one row is named by its index.", "ja": "7GUIs の評価（Cells）で見つかった。README は 4.4 からそう書く。5.0 の議題: `*` はすべての行（2026-11-28 に決定）。1 行だけは添字で名指す。" }
+      "effect": { "en": "Since 5.0 a `*` in the path is every row (an index, that row), from anywhere. Up to 4.x it was the current row's index, as in a getter: only the row the event came from was announced, and the cells that depend on the others stayed stale; 4.34's v5-migration add-on said so once per path (`[wcs/v5-migration]`), as did the lint.", "ja": "5.0 から、パスの `*` はどこから呼んでもすべての行（添字はその行）。4.x までは getter と同じく今の行の添字で、イベントが来た行だけが通知され、ほかの行に依存するセルは古いままだった。4.34 の v5-migration の後付けがパスごとに 1 回そう言い（`[wcs/v5-migration]`）、lint も言った。" },
+      "note": { "en": "Found by a 7GUIs evaluation (Cells); the README said so since 4.4. Designed out by 5.0 (docs/v5-direction-2026-11.md §8.5, decided 2026-11-28); one row is named by its index, and a path relative to the row (`.label`) is still the caller's row.", "ja": "7GUIs の評価（Cells）で見つかった。README は 4.4 からそう書いた。5.0 が既定で消した（docs/v5-direction-2026-11.md §8.5、2026-11-28 の決定）。1 行だけは添字で名指し、行からの相対パス（`.label`）は今までどおり呼んだ行。" }
     },
     {
       "id": "command-emit-before-render",
@@ -891,19 +939,25 @@
     },
     {
       "id": "undefined-write-skipped",
-      "runtime": "loud", "harm": "stale",
+      "runtime": "designed-out", "harm": "stale",
       "mistake": { "en": "Gives a custom element's input `undefined` after a value: a reset, a getter that returns `undefined`, a parent replaced by an object without the key (a stored value saved before the key existed, a link without some values).", "ja": "カスタム要素の入力に、値の後で `undefined` を渡す: リセット、`undefined` を返す getter、そのキーの無いオブジェクトで置き換えた親（キーができる前に保存した値、値の欠けたリンク）。" },
-      "effect": { "en": "4.0 never writes `undefined` (B8): the element keeps the previous value — the previous user's avatar, old text, the previous sound's echo while the link says another. Since 4.17 the diagnostics add-on warns `[wcs/input-undefined]` once per binding, naming the value the element keeps; writing `null` clears.", "ja": "4.0 は `undefined` を書かない（B8）。要素は前の値 — 前の利用者のアバター、古い文字、リンクが別の値を言う間も前の音色のエコー — を持ち続ける。4.17 から diagnostics の後付けが束縛ごとに 1 回 `[wcs/input-undefined]` と警告し、要素が持ち続ける値を言う。消すには `null` を書く。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/input-undefined]" }],
-      "note": { "en": "The music-room seam app hit it twice (a sound link without some values, a stored sound saved before a key existed). A native element's property (`value:` on an `<input>`) and an undeclared property of a page's own element keep their value the same way and are not reported yet.", "ja": "継ぎ目アプリ music-room が 2 度当たった（値の欠けた音色のリンク、キーができる前に保存した音色）。ネイティブ要素のプロパティ（`<input>` の `value:`）と、ページの自作要素の宣言の無いプロパティも同じく値を保つが、まだ知らせない。" }
+      "effect": { "en": "Since 5.0 it is written as it is, and the element goes back to what it started with (a wcstack I/O node to the attribute it started with, a DCC to what its own state declares). Up to 4.x it was not written (B8): the element kept the previous value — the previous user's avatar, old text, the previous sound's echo while the link says another — and from 4.17 the diagnostics add-on said so once per binding (`[wcs/input-undefined]`).", "ja": "5.0 から、そのまま書かれ、要素は始めに持っていたものに戻る（wcstack の I/O ノードは始めの属性に、DCC は自分の state が宣言した値に）。4.x までは書かず（B8）、要素は前の値 — 前の利用者のアバター、古い文字、リンクが別の値を言う間も前の音色のエコー — を持ち続け、4.17 から diagnostics の後付けが束縛ごとに 1 回そう言った（`[wcs/input-undefined]`）。" },
+      "note": { "en": "The music-room seam app hit it twice (a sound link without some values, a stored sound saved before a key existed). Designed out by 5.0 (the wc-bindable applier profile's A2; docs/v5-direction-2026-11.md §8.7, decided 2026-11-28). Native properties are `undefined-native-property`. A page that counted on the element keeping the value keeps it in the state (the router-spa example's `openedId`).", "ja": "継ぎ目アプリ music-room が 2 度当たった（値の欠けた音色のリンク、キーができる前に保存した音色）。5.0 が既定で消した（wc-bindable の applier profile の A2。docs/v5-direction-2026-11.md §8.7、2026-11-28 の決定）。ネイティブのプロパティは `undefined-native-property`。要素が値を持ち続けることに頼っていたページは、値を state に持つ（例の router-spa の `openedId`）。" }
+    },
+    {
+      "id": "undefined-native-property",
+      "runtime": "silent", "harm": "stale",
+      "mistake": { "en": "Gives a native element's property (`value:` on an `<input>`, `href:`), or a property of a page's own element that declares nothing, `undefined` after a value.", "ja": "ネイティブ要素のプロパティ（`<input>` の `value:`、`href:`）や、何も宣言しない自作要素のプロパティに、値の後で `undefined` を渡す。" },
+      "effect": { "en": "It is not written: the element keeps the previous value — a form reset to an object without the key keeps what was typed. Write `\"\"`; `attr.href:` takes a link away.", "ja": "書かれず、要素は前の値を持ち続ける — キーの無いオブジェクトにリセットしたフォームに、打った文字が残る。`\"\"` を書く。リンクは `attr.href:` なら外れる。" },
+      "disposition": "runtime-report",
+      "note": { "en": "Split from `undefined-write-skipped` when 5.0 designed that out for the inputs a custom element declares: a native property has no initial state of its own to go back to (`value = undefined` shows \"undefined\"). The diagnostics add-on could say it where the binding is applied (0 B in the core).", "ja": "5.0 が、カスタム要素の宣言した入力について `undefined-write-skipped` を消したときに分けた: ネイティブのプロパティには、戻る先の初期状態が無い（`value = undefined` は \"undefined\" と表示する）。束縛が当たるところで、diagnostics の後付けが言える（core は 0 B）。" }
     },
     {
       "id": "element-input-before-connected",
-      "runtime": "silent", "harm": "data-loss",
+      "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "A custom element in a `for:` row or an `if:` branch renders from its defaults in `connectedCallback`, over the inputs state set before.", "ja": "`for:` の行や `if:` の枝の中のカスタム要素が、`connectedCallback` で既定値から描き、state が先に設定した入力を上書きする。" },
-      "effect": { "en": "4.0 binds a row or a branch before it inserts it, so the setters have run when the element connects: it shows its defaults, and an entry it held but had not accepted yet is lost. At page level the element is connected first, so the same element works there.", "ja": "4.0 は行や枝を挿入する前にバインドするので、要素が接続されるときには setter が走り終えている。要素は既定値を見せ、持っていたが未採用だった入力は失われる。ページの直下では要素が先に接続されるので、同じ要素がそこでは動く。" },
-      "disposition": "docs-only",
-      "note": { "en": "Found by an outside evaluation (a tax return draft's amount field, when its page moved from 3.x to 4.0). An element's own write after it connects cannot be told from an edit. The state README's \"Inputs and the attribute hint\" says to render from the current properties.", "ja": "外部の評価で見つかった（確定申告の下書きの金額欄。ページを 3.x から 4.0 に上げたとき）。接続した後の要素自身の書き込みは、編集と見分けられない。state の README の「Inputs と attribute ヒント」が、今のプロパティから描くよう書いている。" }
+      "effect": { "en": "Since 5.0 the inputs of a custom element in a row or a branch are applied once the row or branch is in the page, after its `connectedCallback`, as at page level: it shows what state holds. Up to 4.x a row or a branch was bound before it was inserted, so the setters had run when the element connected: it showed its defaults, and an entry it held but had not accepted yet was lost.", "ja": "5.0 から、行や枝の中のカスタム要素の入力は、行や枝がページに入った後、`connectedCallback` の後に当たる。ページの直下と同じで、要素は state の値を見せる。4.x までは行や枝を挿入する前にバインドしたので、要素が接続されるときには setter が走り終えていた。要素は既定値を見せ、持っていたが未採用だった入力は失われた。" },
+      "note": { "en": "Found by an outside evaluation (a tax return draft's amount field, when its page moved from 3.x to 4.0). Designed out by 5.0 (docs/v5-direction-2026-11.md §3.4 E, decided 2026-12-05 once the core's bytes were counted).", "ja": "外部の評価で見つかった（確定申告の下書きの金額欄。ページを 3.x から 4.0 に上げたとき）。5.0 が既定で消した（docs/v5-direction-2026-11.md §3.4 の E。core のバイトを数えて、2026-12-05 に決めた）。" }
     },
     {
       "id": "object-twice-in-one-list",
@@ -913,11 +967,19 @@
     },
     {
       "id": "shared-object-two-arrays",
-      "runtime": "silent", "harm": "stale",
+      "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Puts one object in two arrays no getter connects (`backup = items`, both rendered) and writes below a row of one.", "ja": "1 つのオブジェクトを、getter が結ばない 2 つの配列に置き（`backup = items` で両方を描く）、片方の行の下へ書く。" },
-      "effect": { "en": "The write does not reach the other array's rows, row getters or `$getAll` aggregates over them.", "ja": "書き込みは、もう片方の配列の行・行 getter・それらの `$getAll` の集計に届かない。" },
-      "disposition": "design-out", "breaking": false,
-      "note": { "en": "Left as the known limitation of 4.x (#401, decided 2026-10-17): reaching it needs an index from objects to the rows of every list, which costs core bytes and work on every row. `$postUpdate` on the other list is the way around it.", "ja": "4.x の既知の制限として残す（#401、2026-10-17 決定）。届けるにはオブジェクトからすべての一覧の行を引く索引が要り、core のバイトと行ごとの手間がかかる。回避はもう片方の一覧の `$postUpdate`。" }
+      "effect": { "en": "The write does not reach the other array's rows, their row getters or `$getAll` aggregates over those getters (a read of its keys, a `$getAll` over them included, sees the new value). Since 5.0 the diagnostics add-on says so at the first such write, once per pair of lists, naming the row it does not reach and the list to call `$postUpdate` on (`[wcs/shared-object-two-arrays]`); up to 4.x nothing was said.", "ja": "書き込みは、もう片方の配列の行・その行 getter・その getter への `$getAll` の集計に届かない（そのキーの読み取りは、`$getAll` も含めて新しい値を見る）。5.0 から、diagnostics の後付けが、そうした最初の書き込みで、2 つの一覧の組ごとに 1 回、届かない行と `$postUpdate` を呼ぶ一覧を言う（`[wcs/shared-object-two-arrays]`）。4.x までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/shared-object-two-arrays]" }],
+      "note": { "en": "Left as the known limitation of 4.x (#401, decided 2026-10-17): reaching it needs an index from objects to the rows of every list, which costs core bytes and work on every row. `$postUpdate` on the other list is the way around it. Told at run time first (v5-direction §8, 3); whether to close it or refuse the shape is decided later.", "ja": "4.x の既知の制限として残す（#401、2026-10-17 決定）。届けるにはオブジェクトからすべての一覧の行を引く索引が要り、core のバイトと行ごとの手間がかかる。回避はもう片方の一覧の `$postUpdate`。まず実行時に知らせる（v5-direction §8 の 3）。閉じるか、その形を拒むかは後で決める。" }
+    },
+    {
+      "id": "duplicate-row-id",
+      "runtime": "loud", "harm": "degraded",
+      "mistake": { "en": "Gives two items of a list the same `id` (a copied row, a test fixture).", "ja": "一覧の 2 つの項目に同じ `id` を付ける（写した行、試験のデータ）。" },
+      "effect": { "en": "Since 5.0 rows are matched by `id`, but only while no two items share one: such a list is matched by reference, and a list fetched again draws every row again — what the page put in a row (a field being typed, an open details) is lost. The diagnostics add-on says so once per list path (`[wcs/duplicate-row-id]`), with the id; up to rc.2 nothing was said.", "ja": "5.0 から行は `id` で合わせるが、それは 2 つの項目が同じ id を持たないときだけで、そうした一覧は参照で合わせ、取り直した一覧はすべての行を描き直す —— 行にページが入れたもの（入力中の欄、開いた details）は失われる。diagnostics の後付けが、一覧のパスごとに 1 回、その id と一緒に言う（`[wcs/duplicate-row-id]`）。rc.2 までは何も言わなかった。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/duplicate-row-id]" }],
+      "note": { "en": "Found by the org-planner seam app (mistake 12: the wrong person moved, and the plan could no longer be saved).", "ja": "継ぎ目アプリ org-planner で見つかった（間違い 12: 別の人が動き、案を保存できなくなった）。" }
     },
     {
       "id": "link-aria-not-forwarded",
@@ -930,25 +992,37 @@
     },
     {
       "id": "handle-bound-as-value",
-      "lint": [{ "code": "wcs/handle-bound-as-value", "severity": "warning" }],
-      "runtime": "loud", "harm": "degraded",
-      "mistake": { "en": "Binds an output declared `semantics: \"handle\"` to a state path: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`, or writes the `MediaStream` from an event into state.", "ja": "`semantics: \"handle\"` と宣言された出力を state のパスに束ねる: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`、またはイベントの `MediaStream` を state に書く。" },
-      "effect": { "en": "It works: the live `MediaStream` sits in state, unproxied. But no snapshot, DevTools view or SSR can carry it, and the protocol says a handle takes a ref or callback, not a value slot. Since 4.34, the v5-migration add-on says so for an element of the page that binds a handle to a path (`[wcs/v5-migration]`) — not for one in a row's template.", "ja": "動く。生きた `MediaStream` が素のまま state に入る。ただしスナップショットも DevTools も SSR も運べず、プロトコルはハンドルを値の置き場ではなく ref か callback で受けると定める。4.34 から、ページの要素が handle をパスに束ねていると、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。行のテンプレートの中の要素には言わない。" },
-      "evidence": [{ "file": "protocol/wc-bindable.ts", "text": "consumers need an explicit" }],
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"handle-as-value\"" }],
-      "note": { "en": "Found by the state-field-report seam app (both forms worked, nothing said a word). The lint reads the binding form. 5.0 agenda: a handle output bound to a path is refused. A write from an event handler is beyond both.", "ja": "継ぎ目アプリ state-field-report が見つけた（どちらの形も動き、何も言わなかった）。lint は束縛の形を読む。5.0 の議題: パスに束ねた handle の出力を拒む。イベントのハンドラからの書き込みはどちらにも見えない。" }
+      "lint": [{ "code": "wcs/handle-bound-as-value", "severity": "error" }],
+      "runtime": "same", "harm": "broken",
+      "mistake": { "en": "Binds an output declared `semantics: \"handle\"` to a state path: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`.", "ja": "`semantics: \"handle\"` と宣言された出力を state のパスに束ねる: `<wcs-camera data-wcs=\"streamReady: cam.stream\">`。" },
+      "effect": { "en": "Since 5.0 the state refuses it (`#55`): the binding fails alone and is reported, and a spread leaves the output out. Up to 4.x it worked: the live `MediaStream` sat in state, unproxied, where no snapshot, DevTools view or SSR can carry it, and the protocol says a handle takes a ref or callback, not a value slot. 4.34's v5-migration add-on said so for an element of the page (`[wcs/v5-migration]`), and the lint as a warning.", "ja": "5.0 から state が拒む（`#55`）: その束縛だけが失敗して報告され、スプレッドはその出力を除く。4.x までは動いた: 生きた `MediaStream` が素のまま state に入り、スナップショットも DevTools も SSR も運べず、プロトコルはハンドルを値の置き場ではなく ref か callback で受けると定める。4.34 の v5-migration の後付けはページの要素についてそう言い（`[wcs/v5-migration]`）、lint は warning で言った。" },
+      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "[wcs/handle-bound-as-value]" }],
+      "note": { "en": "Found by the state-field-report seam app (docs/seam-apps.md). Refused by 5.0 (docs/v5-direction-2026-11.md §3.1.6, decided 2026-11-28). Receive it with `eventToken.<output>:` and hand it to the next element as a command argument. An output that is an input too is bound as an input.", "ja": "継ぎ目アプリ state-field-report が見つけた（docs/seam-apps.ja.md）。5.0 が拒む（docs/v5-direction-2026-11.md §3.1 の 6、2026-11-28 の決定）。`eventToken.<出力>:` で受け、コマンドの引数として次の要素へ渡す。入力でもある出力は、入力として束ねられる。" }
+    },
+    {
+      "id": "handle-written-from-event",
+      "lint": [],
+      "runtime": "silent", "harm": "degraded",
+      "mistake": { "en": "Writes a live resource an event brought into the state: `$on: { gotStream(state, e) { state.stream = e.detail; } }`.", "ja": "イベントが運んだ生きたリソースを state に書く: `$on: { gotStream(state, e) { state.stream = e.detail; } }`。" },
+      "effect": { "en": "It works: the live `MediaStream` sits in the state. No snapshot, DevTools view or SSR can carry it, and nothing says so.", "ja": "動く: 生きた `MediaStream` が state に入る。スナップショットも DevTools も SSR も運べず、何も言わない。" },
+      "disposition": "docs-only",
+      "note": { "en": "The other form of `handle-bound-as-value` (the state-field-report seam app wrote both): a page's own write can hold anything. The camera README hands the stream on as a command argument.", "ja": "`handle-bound-as-value` のもう 1 つの形（継ぎ目アプリ state-field-report は両方を書いた）: ページ自身の書き込みには何でも入る。camera の README は、ストリームをコマンドの引数として渡す。" }
+    },
+    {
+      "id": "text-member-read-as-content",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
+      "mistake": { "en": "Binds `text:` on a custom element whose declaration has a member named `text`: `<wcs-clipboard data-wcs=\"text: pasted\">`, the read example of the clipboard README.", "ja": "宣言に `text` というメンバーを持つカスタム要素に `text:` を束ねる: `<wcs-clipboard data-wcs=\"text: pasted\">`（clipboard の README の「読む」例）。" },
+      "effect": { "en": "Since 5.0 `text:` binds the member `text` where the element's class declares one; on a class with no declaration it is `textContent:`, as on a native element, and a declaration without a `text` refuses it by that name (`#38`). Up to 4.x `text:` was read as `textContent:` on every element before the class was looked at: a declaration has no `textContent`, so the binding was refused (`[wcs/tag-member-unknown] \"textContent\" is not a wcBindable member of <wcs-clipboard>`) — with the element's script first, the page failed to initialize — and the member could be bound only through a spread. The lint read `text:` by the declaration and passed the page.", "ja": "5.0 から、要素のクラスが `text` というメンバーを宣言していれば、`text:` はそのメンバーを束ねる。宣言の無いクラスではネイティブ要素と同じく `textContent:` で、`text` の無い宣言は、その名前で拒む（`#38`）。4.x までは、クラスを見る前に、どの要素でも `text:` を `textContent:` と読んだ: 宣言に `textContent` は無いので束縛は拒まれ（`[wcs/tag-member-unknown] \"textContent\" is not a wcBindable member of <wcs-clipboard>`）—— 要素のスクリプトが先だとページの初期化ごと失敗した —— メンバーはスプレッドでしか束ねられなかった。lint は `text:` を宣言で読むので、そのページを通していた。" },
+      "note": { "en": "Found by an element that wraps an A2UI renderer, whose output `text` had to be renamed (#843). Designed out by 5.0 on the state's side (docs/v5-direction-2026-11.md §8.24). The element's children stay unbound, as under `textContent:`: bind the member through a spread where they carry bindings.", "ja": "A2UI のレンダラを包む要素で見つかった。出力 `text` を改名するしかなかった（#843）。5.0 が state の側で設計から消した（docs/v5-direction-2026-11.md §8 の 24）。要素の子は `textContent:` のときと同じく束ねられない: 子に束縛を持たせるなら、メンバーはスプレッドで束ねる。" }
     },
     {
       "id": "trigger-before-inputs",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
-      "runtime": "loud", "harm": "broken",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Writes `trigger:` before `url:` (and `files:`) in one `data-wcs` on `<wcs-fetch>` / `<wcs-upload>`, so a row created with `trigger: true` fires before its inputs are there.", "ja": "`<wcs-fetch>` / `<wcs-upload>` の 1 つの `data-wcs` で、`trigger:` を `url:`（と `files:`）より前に書く。`trigger: true` で作った行は、入力が揃う前に発火する。" },
-      "effect": { "en": "Bindings apply in the order written: the trigger finds no url (or no files), and nothing is sent, with no `error`. The element warns `[wcs/command-not-ready]` once.", "ja": "束縛は書いた順に当たる。trigger は url（やファイル）を見つけられず、何も送らず、`error` も立てない。要素が `[wcs/command-not-ready]` で 1 回警告する。" },
-      "evidence": [
-        { "file": "packages/fetch/src/components/Fetch.ts", "text": "[wcs/command-not-ready] trigger was refused: there is no url" },
-        { "file": "packages/upload/src/components/Upload.ts", "text": "[wcs/command-not-ready] The upload was refused" }
-      ],
-      "note": { "en": "Found by the state-field-report seam app (an upload row per clip). The element could wait a microtask for the rest of its bindings before it reads them — a 5.0 question, since a direct assignment then reads `loading` later.", "ja": "継ぎ目アプリ state-field-report が見つけた（クリップごとのアップロードの行）。要素が残りの束縛をマイクロタスク 1 つ待ってから読むこともできる — 直接の代入では `loading` が遅れて立つので、5.0 の議題。" }
+      "effect": { "en": "Since 5.0 an element's inputs are applied before its `trigger`, as it is bound and in each update's pass: the trigger finds its url (or its files), and the request goes out in every order. Up to 4.x bindings applied in the order written: the trigger found no url (or no files), and nothing was sent, with no `error` — the element warned `[wcs/command-not-ready]` once, and 4.34's lint reported the order (`wcs/v5-migration`).", "ja": "5.0 から、要素の入力は、束ねるときも更新のたびのパスでも `trigger` より先に当たる: trigger は url（やファイル）を見つけ、どの順でも要求が出る。4.x までは書いた順に当たり、trigger は url（やファイル）を見つけられず、何も送らず、`error` も立たなかった —— 要素が `[wcs/command-not-ready]` を 1 回警告し、4.34 の lint がその順を報告した（`wcs/v5-migration`）。" },
+      "note": { "en": "Found by the state-field-report seam app (an upload row per clip). Designed out by 5.0 on the state's side (docs/v5-direction-2026-11.md §3.4 A and §8.20): the arrival-order suite's trap page `trigger` has no counterexample left. A spread (`...:`) still applies the members in the element's declared order.", "ja": "継ぎ目アプリ state-field-report で見つかった（クリップごとのアップロードの行）。5.0 が state の側で既定で消した（docs/v5-direction-2026-11.md §3.4 の A と §8 の 20）: 到着順の全列挙の罠のページ `trigger` に反例は残っていない。スプレッド（`...:`）は今も要素の宣言の順にメンバーを当てる。" }
     },
     {
       "id": "upload-retry-used-files",
@@ -979,13 +1053,22 @@
       "evidence": [{ "file": "packages/camera/src/core/CameraCore.ts", "text": "[wcs/camera-keep-alive-missing]" }]
     },
     {
+      "id": "storage-key-removed",
+      "lint": [{ "code": "wcs/storage-key-removed", "severity": "error" }, { "code": "wcs/tag-member-unknown", "severity": "error" }],
+      "runtime": "same", "harm": "data-loss",
+      "mistake": { "en": "Gives `<wcs-storage>` its key as `key`: the markup (`<wcs-storage key=\"cart\">`) or the property of 4.x, a `key:` binding, or the slot `key` under a spread.", "ja": "`<wcs-storage>` のキーを `key` で渡す: 4.x のマークアップ（`<wcs-storage key=\"cart\">`）やプロパティ、`key:` の束縛、スプレッドの下の `key` のスロット。" },
+      "effect": { "en": "Since 5.0 the element's key is `storage-key` (the property `storageKey`) only: the element has no key, loads nothing and saves nothing, and what the page kept is out of its reach. An element given the attribute or the property says so once when it connects or is assigned (`[wcs/storage-key-removed]`); a `key:` binding is refused (`#38`, `[wcs/tag-member-unknown]`). A spread with the slot `key` is told by the lint only, until the element is asked to save (`[wcs/command-not-ready]`).", "ja": "5.0 から、要素のキーは `storage-key`（プロパティは `storageKey`）だけ: 要素にはキーが無く、何も読み込まず、何も保存せず、ページが残したものに届かない。属性かプロパティを渡された要素は、つながったときか代入されたときに 1 回そう言う（`[wcs/storage-key-removed]`）。`key:` の束縛は拒まれる（`#38`、`[wcs/tag-member-unknown]`）。スプレッドの下の `key` は、保存を求められるまで（`[wcs/command-not-ready]`）lint だけが言う。" },
+      "evidence": [{ "file": "packages/storage/src/components/Storage.ts", "text": "[wcs/storage-key-removed]" }],
+      "note": { "en": "5.0 removed `key` (docs/v5-direction-2026-11.md §3.1.8, decided 2026-11-28); 4.34 announced it (`[wcs/v5-migration]`). The lint is silent on a page that pins `@wcstack/storage` to 4.x, where `key` works.", "ja": "5.0 が `key` を外した（docs/v5-direction-2026-11.md §3.1 の 8、2026-11-28 の決定）。4.34 が予告した（`[wcs/v5-migration]`）。`@wcstack/storage` を 4.x に固定したページでは `key` が効くので、lint は黙る。" }
+    },
+    {
       "id": "storage-key-in-framework",
-      "lint": [{ "code": "wcs/v5-migration", "severity": "info" }],
+      "lint": [],
       "runtime": "loud", "harm": "data-loss",
       "mistake": { "en": "Writes `key` on `<wcs-storage>` in JSX or a Vue template (`<wcs-storage key=\"cart\">`), as the storage README's React and Vue examples did.", "ja": "JSX や Vue のテンプレートで `<wcs-storage>` に `key` を書く（`<wcs-storage key=\"cart\">`）。storage の README の React と Vue の例がそうだった。" },
-      "effect": { "en": "React and Vue keep `key` for themselves and never hand it to the element: it has no key, so nothing is loaded or stored, and the refusal goes to `error` only. Since 4.6 the element warns `[wcs/command-not-ready]` once at the first load, save or remove, and `storage-key` (the property `storageKey`) is the same input under a name both frameworks leave alone. Since 4.34, an element given a `key` says once that 5.0 takes `storage-key` only (`[wcs/v5-migration]`).", "ja": "React と Vue は `key` を自分のものとして取り、要素に渡さない。要素には key が無く、何も読み込まず、何も保存せず、拒んだことは `error` に入るだけだった。4.6 から、最初の読み込み・保存・削除で要素が `[wcs/command-not-ready]` で 1 回警告する。`storage-key`（プロパティは `storageKey`）は、どちらのフレームワークも触らない名前の同じ入力。4.34 から、`key` を渡された要素は、5.0 では `storage-key` だけになると 1 回言う（`[wcs/v5-migration]`）。" },
+      "effect": { "en": "React and Vue keep `key` for themselves and never hand it to the element: it has no key, so nothing is loaded or stored, and the refusal goes to `error` only. Since 4.6 the element warns `[wcs/command-not-ready]` once at the first load, save or remove, and `storage-key` (the property `storageKey`) reaches the element in both; since 5.0 it is the key's one name.", "ja": "React と Vue は `key` を自分のものとして取り、要素に渡さない。要素には key が無く、何も読み込まず、何も保存せず、拒んだことは `error` に入るだけだった。4.6 から、最初の読み込み・保存・削除で要素が `[wcs/command-not-ready]` で 1 回警告する。`storage-key`（プロパティは `storageKey`）は、どちらのフレームワークでも要素に届く。5.0 からは、これがキーの唯一の名前になった。" },
       "evidence": [{ "file": "packages/storage/src/core/StorageCore.ts", "text": "was refused: there is no key, so nothing is" }],
-      "note": { "en": "Found by the fw-inventory seam app (React 19 and Vue 3 over the I/O nodes). A `<wcs-storage>` that only restores and never saves still says nothing: an element connected without a key is also what a `key:` binding looks like before state applies it. 5.0 agenda: `key` is removed, `storage-key` is the one name (decided 2026-11-28).", "ja": "継ぎ目アプリ fw-inventory（React 19 と Vue 3 から I/O ノードを使う）が見つけた。復元だけして保存しない `<wcs-storage>` は今も何も言わない。key の無いまま接続した要素は、state が `key:` の束縛を当てる前の姿でもある。5.0 の議題: `key` を外し、名前は `storage-key` だけにする（2026-11-28 に決定）。" }
+      "note": { "en": "Found by the fw-inventory seam app (React 19 and Vue 3 over the I/O nodes). A `<wcs-storage>` that only restores and never saves still says nothing here: an element connected without a key is also what a `storageKey:` binding looks like before state applies it.", "ja": "継ぎ目アプリ fw-inventory（React 19 と Vue 3 から I/O ノードを使う）が見つけた。復元だけして保存しない `<wcs-storage>` は、ここでは今も何も言わない。key の無いまま接続した要素は、state が `storageKey:` の束縛を当てる前の姿でもある。" }
     },
     {
       "id": "upload-files-before-url",
@@ -1287,11 +1370,10 @@
     {
       "id": "error-callback-hides-binding-failures",
       "lint": [],
-      "runtime": "loud", "harm": "degraded",
+      "runtime": "designed-out", "harm": "degraded",
       "mistake": { "en": "Declares `$errorCallback` and counts on `window.onerror` / an `error` listener to report what fails.", "ja": "`$errorCallback` を置き、失敗の報告を `window.onerror` / `error` のリスナーに任せる。" },
-      "effect": { "en": "Since 4.7 the engine's errors reach the page's error handlers through `reportError()`, but a state with `$errorCallback` sends its binding failures to the callback only: the error reporter never sees them (homeroom's 4.2.0-style callback, after the upgrade). Since 4.34, the v5-migration add-on says so when a binding fails in a state with `$errorCallback` (`[wcs/v5-migration]`).", "ja": "4.7 からエンジンのエラーは `reportError()` でページのエラーハンドラに届くが、`$errorCallback` のある state のバインディングの失敗はコールバックにだけ行く: エラーの報告に届かない（homeroom の 4.2.0 の形のコールバック、更新の後）。4.34 から、`$errorCallback` のある state で束縛が失敗したとき、v5-migration の後付けがそう言う（`[wcs/v5-migration]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/v5-migration.ts", "text": "tell(\"error-callback\"" }],
-      "note": { "en": "The state README: call `reportError(error)` inside `$errorCallback` (homeroom, 4.11). 5.0 agenda: the failure reaches `reportError()` as well as the callback (decided 2026-11-28).", "ja": "state の README: `$errorCallback` の中で `reportError(error)` を呼ぶ（homeroom、4.11）。5.0 の議題: 失敗はコールバックにも `reportError()` にも届く（2026-11-28 に決定）。" }
+      "effect": { "en": "Since 5.0 a binding's failure reaches `reportError()` and the callback both. Up to 4.x a state with `$errorCallback` sent its binding failures to the callback only: the error reporter never saw them (homeroom's 4.2.0-style callback, after the upgrade); 4.34's v5-migration add-on said so (`[wcs/v5-migration]`).", "ja": "5.0 から、束縛の失敗は `reportError()` とコールバックの両方に届く。4.x までは `$errorCallback` のある state が束縛の失敗をコールバックにだけ渡し、エラーの報告係はそれを一度も見なかった（homeroom の 4.2.0 の形のコールバック、アップグレードの後）。4.34 の v5-migration の後付けがそう言った（`[wcs/v5-migration]`）。" },
+      "note": { "en": "Designed out by 5.0 (docs/v5-direction-2026-11.md §8.15, decided 2026-11-28). A callback that calls `reportError(error)` itself (the 4.x workaround, homeroom 4.11) reports each failure twice on 5.0: take the line out.", "ja": "5.0 が既定で消した（docs/v5-direction-2026-11.md §8 の 15、2026-11-28 の決定）。自分で `reportError(error)` を呼ぶコールバック（4.x の回避、homeroom 4.11）は、5.0 では失敗ごとに 2 回報告する: その行を外す。" }
     },
     {
       "id": "unpinned-line-in-pinned-page",
@@ -1468,7 +1550,7 @@
       "mistake": { "en": "Binds `value:` on a form control of the page's own (`static formAssociated = true`) that declares `value` in `wcBindable.properties` only, in `inputs` only, or has no `wcBindable`.", "ja": "ページの自作のフォーム部品（`static formAssociated = true`）に `value:` を束ね、その部品は `value` を `wcBindable.properties` にだけ、または `inputs` にだけ宣言するか、`wcBindable` を持たない。" },
       "effect": { "en": "Output only: state never writes the control, and the control's first value replaces the one state had — a saved draft's date was erased as the page loaded. Input only, or no declaration: what the user enters never reaches state. Since 4.23 the diagnostics add-on warns once per tag, 5 s after the page was ready (`[wcs/form-control-one-way]`).", "ja": "出力だけ: state は部品に書かず、部品の最初の値が state の値を置き換える — 保存した下書きの日付が、ページを読み込んだときに消えた。入力だけ・宣言なし: 利用者の入力が state に届かない。4.23 から diagnostics の後付けが、ページの準備ができた 5 秒後に、タグごとに 1 回警告する（`[wcs/form-control-one-way]`）。" },
       "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/form-control-one-way]" }],
-      "note": { "en": "Found by the ekiden-entry seam app (docs/seam-apps.md). Declare `value` in both `properties` (with its event) and `inputs`. A binding whose direction is written (`#ro`, `#init=`, `#sync=`) is not told about. The lint does not read a `static wcBindable` in another file.", "ja": "継ぎ目アプリ ekiden-entry が見つけた（docs/seam-apps.ja.md）。 `value` を `properties`（イベントと一緒に）と `inputs` の両方に宣言する。向きを書いた束縛（`#ro`・`#init=`・`#sync=`）は知らせない。lint は別のファイルの `static wcBindable` を読まない。" }
+      "note": { "en": "Found by the ekiden-entry seam app (docs/seam-apps.md). Declare `value` in both `properties` (with its event) and `inputs`. A binding whose direction is written (`#ro`, `#init=`) is not told about. The lint does not read a `static wcBindable` in another file.", "ja": "継ぎ目アプリ ekiden-entry が見つけた（docs/seam-apps.ja.md）。 `value` を `properties`（イベントと一緒に）と `inputs` の両方に宣言する。向きを書いた束縛（`#ro`・`#init=`）は知らせない。lint は別のファイルの `static wcBindable` を読まない。" }
     },
     {
       "id": "fetch-body-gone",
@@ -1527,11 +1609,10 @@
     {
       "id": "command-before-binding",
       "lint": [],
-      "runtime": "silent", "harm": "data-loss",
+      "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "Writes an input and emits a command for the same element in one method (`this.payload = entry; this.$command.post.emit()` with `body: payload; command.fetch: $command.post`).", "ja": "1 つのメソッドで、同じ要素の入力を書いてコマンドも出す（`body: payload; command.fetch: $command.post` に対する `this.payload = entry; this.$command.post.emit()`）。" },
-      "effect": { "en": "A command calls the element at once, and the bindings of the update are applied after: the first request goes out with no body, and each later one carries the body of the send before.", "ja": "コマンドはその場で要素を呼び、その更新の束縛は後から当たる: 最初の要求は本文なしで出て、以後の要求は 1 つ前の送信の本文を運ぶ。" },
-      "disposition": "docs-only",
-      "note": { "en": "Found while the recipes of docs/forms.md were run (ekiden-entry). Use the input the element sends on: `body: payload; trigger: sending`, written in that order.", "ja": "docs/forms.ja.md の書き方を動かして確かめる中で見つけた（ekiden-entry）。要素が送信に使う入力を使う: `body: payload; trigger: sending` をこの順に書く。" }
+      "effect": { "en": "Since 5.0 the emit applies first what the update wrote for the element (its bindings, those of what is in it and of what it is in), so the request carries the new body. Up to 4.x a command called the element at once and the update's bindings were applied after: the first request went out with no body, and each later one carried the body of the send before.", "ja": "5.0 から、emit はその要素について更新が書いたもの（要素の束縛、その中のものと、それを囲むものの束縛）を先に当てるので、要求は新しい本文を運ぶ。4.x まではコマンドがその場で要素を呼び、更新の束縛は後から当たった: 最初の要求は本文なしで出て、以後の要求は 1 つ前の送信の本文を運んだ。" },
+      "note": { "en": "Found while the recipes of docs/forms.md were run (ekiden-entry). Designed out by 5.0 (docs/v5-direction-2026-11.md §8.20, decided 2026-12-03 over delivering the command after the update). What a handler writes after the emit is not seen: a page that clears what a command needs before emitting it sends without it on 5.0 (`this.session = null; this.$command.logout.emit()`).", "ja": "docs/forms.ja.md の書き方を動かして確かめる中で見つけた（ekiden-entry）。5.0 が既定で消した（docs/v5-direction-2026-11.md §8 の 20。2026-12-03、コマンドを更新の後に届ける案と比べて決めた）。emit の後にハンドラが書いたものは見ない: コマンドが要るものを emit の前に消すページは、5.0 ではそれ無しで送る（`this.session = null; this.$command.logout.emit()`）。" }
     },
     {
       "id": "link-handler",
@@ -1565,8 +1646,8 @@
       "lint": [],
       "runtime": "designed-out", "harm": "data-loss",
       "mistake": { "en": "Puts a button with an `on*:` handler after a `<wcs-link>` under the same parent, in a `for:` row or an `if:` block (a ★ and a 削除 beside the link of a card).", "ja": "`for:` の行や `if:` のブロックで、同じ親の下の `<wcs-link>` の後ろに、`on*:` のハンドラを持つボタンを置く（カードのリンクの隣の ★ と「削除」）。" },
-      "effect": { "en": "Since 4.24 the button runs its own handler: an element after a custom element keeps its delegated handler on itself. Up to 4.23 the handler was found by the element's position in the block, and `<wcs-link>` puts its `<a>` right after itself: with whitespace between them the buttons ran nothing, and written tight a click on ★ ran the next button's handler (削除) and a click on the link ran the ★'s. Nothing in the console.", "ja": "4.24 から、ボタンは自分のハンドラが動く: カスタム要素の後ろの要素は、委譲ハンドラを要素自身に持つ。4.23 までは、ハンドラはブロックの中での要素の位置で探され、`<wcs-link>` は自分の直後に `<a>` を置く: 空白を挟むとボタンは何も動かず、詰めて書くと ★ のクリックで次のボタンのハンドラ（削除）が、リンクのクリックで ★ のものが動いた。コンソールには何も出ない。" },
-      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). On 4.23, put such buttons before the link, or bind them `#direct`. A node the page's own script inserts into a row is still not accounted for (the entry `node-inserted-in-row`).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 4.23 では、そのボタンをリンクの前に置くか、`#direct` で束ねる。ページ自身のスクリプトが行に差し込むノードは、今も考慮されない（項目 `node-inserted-in-row`）。" }
+      "effect": { "en": "Since 4.24 the button runs its own handler: an element after a custom element keeps its delegated handler on itself, and since 5.0 every handler is kept on its element (`#delegate` included). Up to 4.23 the handler was found by the element's position in the block, and `<wcs-link>` puts its `<a>` right after itself: with whitespace between them the buttons ran nothing, and written tight a click on ★ ran the next button's handler (削除) and a click on the link ran the ★'s. Nothing in the console.", "ja": "4.24 から、ボタンは自分のハンドラが動く: カスタム要素の後ろの要素は、委譲ハンドラを要素自身に持つ。5.0 からは、どのハンドラも要素に持つ（`#delegate` も）。4.23 までは、ハンドラはブロックの中での要素の位置で探され、`<wcs-link>` は自分の直後に `<a>` を置く: 空白を挟むとボタンは何も動かず、詰めて書くと ★ のクリックで次のボタンのハンドラ（削除）が、リンクのクリックで ★ のものが動いた。コンソールには何も出ない。" },
+      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). On 4.23, put such buttons before the link, or bind them `#direct`. A node the page's own script inserts into a row is accounted for since 5.0 (the entry `node-inserted-in-row`).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 4.23 では、そのボタンをリンクの前に置くか、`#direct` で束ねる。ページ自身のスクリプトが行に差し込むノードは、5.0 から考慮される（項目 `node-inserted-in-row`）。" }
     },
     {
       "id": "infinite-scroll-first-page",
@@ -1597,7 +1678,7 @@
       "lint": [],
       "runtime": "designed-out", "harm": "stale",
       "mistake": { "en": "Gives `<wcs-fetch>`'s `fetch` command a url (`this.$command.load.emit(\"/api/users\")`), as the state README's command-token example does — or writes `url` and emits the command in one handler.", "ja": "`<wcs-fetch>` の `fetch` コマンドに url を渡す（state の README のコマンドトークンの例のとおり、`this.$command.load.emit(\"/api/users\")`）。または、1 つのハンドラの中で `url` を書いてコマンドを emit する。" },
-      "effect": { "en": "Since 4.24 `fetch(url, init)` runs the request with the url it is given. Up to 4.23 the argument was ignored and the element's own `url` was fetched — and a `url` written in the same handler reached the element after the request (a command runs before the bindings of its update), so the list was one page behind. Nothing said so.", "ja": "4.24 から、`fetch(url, init)` は渡された url で要求を実行する。4.23 までは引数を無視して要素自身の `url` を取りに行き、同じハンドラで書いた `url` は要求の後で要素に届いた（コマンドは同じ更新の束縛より先に走る）: 一覧が 1 ページ遅れた。何も知らせなかった。" },
+      "effect": { "en": "Since 4.24 `fetch(url, init)` runs the request with the url it is given. Up to 4.23 the argument was ignored and the element's own `url` was fetched — and a `url` written in the same handler reached the element after the request (up to 4.x a command ran before the bindings of its update; since 5.0 it gets the inputs written before it), so the list was one page behind. Nothing said so.", "ja": "4.24 から、`fetch(url, init)` は渡された url で要求を実行する。4.23 までは引数を無視して要素自身の `url` を取りに行き、同じハンドラで書いた `url` は要求の後で要素に届いた（4.x まではコマンドが同じ更新の束縛より先に走った。5.0 からは、その前に書いた入力を持って呼ばれる）: 一覧が 1 ページ遅れた。何も知らせなかった。" },
       "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Writing `url` and running the request with `trigger` works on every release: bindings apply in the order written. The entry `command-before-binding` is the same rule for `body`.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 `url` を書いて `trigger` で実行する形は、どの版でも動く: 束縛は書いた順に適用される。項目 `command-before-binding` は、同じ規則の `body` の場合。" }
     },
     {
@@ -1638,11 +1719,10 @@
     {
       "id": "node-inserted-in-row",
       "lint": [],
-      "runtime": "silent", "harm": "broken",
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Inserts a node into a `for:` row or an `if:` block from the page's own script (a tooltip, a badge, a drag handle), before elements that have `on*:` handlers.", "ja": "ページ自身のスクリプトで、`for:` の行や `if:` のブロックに、`on*:` のハンドラを持つ要素より前にノードを差し込む（ツールチップ、バッジ、ドラッグの取っ手）。" },
-      "effect": { "en": "A block's delegated handlers are found by the element's position, so every element after the inserted node under the same parent moves by one: its handler does not run, or its neighbour's does. Nothing in the console.", "ja": "ブロックの委譲ハンドラは要素の位置で探されるので、同じ親の下で、差し込んだノードより後ろの要素がどれも 1 つずれる: ハンドラが走らないか、隣のものが走る。コンソールには何も出ない。" },
-      "disposition": "docs-only",
-      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Bind `on*#direct:` on the elements of a row the page's code changes, or let state render what is inserted. A custom element that inserts a node beside itself is accounted for since 4.24.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 ページのコードが中身を変える行の要素は `on*#direct:` で束ねるか、差し込むものを state に描かせる。自分の隣にノードを差し込むカスタム要素は、4.24 から考慮される。" }
+      "effect": { "en": "Since 5.0 nothing moves: every handler is kept on its element, `#delegate` included. Up to 4.x a block's delegated handlers were found by the element's position, so every element after the inserted node under the same parent moved by one: its handler did not run, or its neighbour's did. Nothing in the console.", "ja": "5.0 から何もずれない: どのハンドラも要素に持つ（`#delegate` も）。4.x までは、ブロックの委譲ハンドラは要素の位置で探されたので、同じ親の下で、差し込んだノードより後ろの要素がどれも 1 つずれた: ハンドラが走らないか、隣のものが走った。コンソールには何も出なかった。" },
+      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). On 4.x, bind `on*#direct:` on the elements of a row the page's code changes, or let state render what is inserted. A custom element that inserts a node beside itself is accounted for since 4.24.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 4.x では、ページのコードが中身を変える行の要素は `on*#direct:` で束ねるか、差し込むものを state に描かせる。自分の隣にノードを差し込むカスタム要素は、4.24 から考慮される。" }
     },
     {
       "id": "threshold-one-tall-target",
@@ -1657,10 +1737,10 @@
       "id": "page-stoppropagation-around-handlers",
       "lint": [],
       "runtime": "silent", "harm": "broken",
-      "mistake": { "en": "Calls `stopPropagation()` from the page's own listener on an element around bound elements (a menu that closes on a click outside, a modal's content).", "ja": "束縛された要素を囲む要素の、ページ自身のリスナーから `stopPropagation()` を呼ぶ（外側のクリックで閉じるメニュー、モーダルの中身）。" },
-      "effect": { "en": "The delegated `on*:` handlers inside never run: they run at the root, which the event no longer reaches. The ★ on a card did nothing, and a card still opened through its plain link with none of the page's handler run. Nothing in the console.", "ja": "内側の委譲された `on*:` のハンドラは一度も走らない: それらはルートで走るが、イベントがそこまで届かない。カードの ★ は何もせず、カードは素のリンクとして開き、ページのハンドラは走らなかった。コンソールには何も出ない。" },
+      "mistake": { "en": "Calls `stopPropagation()` from the page's own listener on an element around elements bound `on*#delegate:` (a menu that closes on a click outside, a modal's content).", "ja": "`on*#delegate:` で束ねた要素を囲む要素の、ページ自身のリスナーから `stopPropagation()` を呼ぶ（外側のクリックで閉じるメニュー、モーダルの中身）。" },
+      "effect": { "en": "The delegated handlers inside never run: they run at the root, which the event no longer reaches. On 4.x, which delegated every `on*:` of a bubbling event, the ★ on a card did nothing, and a card still opened through its plain link with none of the page's handler run. Since 5.0 a handler without `#delegate` listens on its element and runs before the page's listener. Nothing in the console.", "ja": "内側の委譲されたハンドラは一度も走らない: それらはルートで走るが、イベントがそこまで届かない。バブルするイベントの `on*:` をすべて委譲した 4.x では、カードの ★ は何もせず、カードは素のリンクとして開き、ページのハンドラは走らなかった。5.0 から、`#delegate` の無いハンドラは要素で聞き、ページのリスナーより先に走る。コンソールには何も出ない。" },
       "disposition": "docs-only",
-      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Confirmed from the candidates list. Bind the inner handlers `#direct`, or do not stop the event (the state README, Delegated events).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 候補の一覧から確認した。内側のハンドラを `#direct` で束ねるか、イベントを止めない（state の README、委譲されるイベント）。" }
+      "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Confirmed from the candidates list. Take `#delegate` off the inner handlers (on 4.x, bind them `#direct`), or do not stop the event (the state README, `#delegate`).", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 候補の一覧から確認した。内側のハンドラから `#delegate` を外す（4.x では `#direct` で束ねる）か、イベントを止めない（state の README、`#delegate`）。" }
     },
     {
       "id": "page-increment-per-edge",
@@ -1700,12 +1780,11 @@
     },
     {
       "id": "command-event-argument",
-      "lint": [{ "code": "wcs/command-event-argument", "severity": "warning" }],
-      "runtime": "silent", "harm": "broken",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Wires `on…: $command.x` straight to a command that takes data (`<button data-wcs=\"onclick: $command.share\">` with `command.share: $command.share` on `<wcs-share>`; likewise `lock`, `select`, `get`, `sendMessage`, `speak`).", "ja": "データを受け取るコマンドに、`on…: $command.x` を直結する（`<wcs-share>` の `command.share: $command.share` に `<button data-wcs=\"onclick: $command.share\">`。`lock`・`select`・`get`・`sendMessage`・`speak` も同じ）。" },
-      "effect": { "en": "An `on…:` binding emits `(event, ...listIndexes)`, so the command gets the DOM event as its data: the share sheet, the orientation lock or the contact picker never opens and only `error` holds the browser's `TypeError`; `<wcs-credential>`'s `get(event)` resolves `null` with no error at all.", "ja": "`on…:` の束縛は `(event, ...listIndexes)` を出すので、コマンドは DOM のイベントをデータとして受け取る: 共有シートも向きの固定も連絡先ピッカーも開かず、ブラウザの `TypeError` が `error` に入るだけ。`<wcs-credential>` の `get(event)` は、エラーも無く `null` で解決する。" },
-      "disposition": "static-only",
-      "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Emit from a state method with the data. Four commands ignore a non-data first argument and may be wired straight: `<wcs-fetch>`'s `fetch`, and since 4.25 `<wcs-ws>`'s `close`, `<wcs-idle>`'s `start`, `<wcs-notify>`'s `close`.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 state のメソッドから、データを付けて出す。4 つのコマンドは、データでない最初の引数を無視するので直結できる: `<wcs-fetch>` の `fetch`、4.25 からは `<wcs-ws>` の `close`・`<wcs-idle>` の `start`・`<wcs-notify>` の `close`。" }
+      "effect": { "en": "Since 5.0 the direct form emits with no arguments: the command runs as if called with none. Up to 4.x an `on…:` binding emitted `(event, ...listIndexes)`, so the command got the DOM event as its data: the share sheet, the orientation lock or the contact picker never opened and only `error` held the browser's `TypeError`; `<wcs-credential>`'s `get(event)` resolved `null` with no error at all. The lint reported it (`wcs/command-event-argument`, 4.25 – 4.34).", "ja": "5.0 から、直結の形は引数なしで出す: コマンドは引数なしで呼ばれたのと同じに動く。4.x までは `on…:` の束縛が `(event, ...行の添字)` を出したので、コマンドは DOM のイベントをデータとして受け取った: 共有シート・向きの固定・連絡先のピッカーは開かず、`error` にブラウザの `TypeError` が入るだけ。`<wcs-credential>` の `get(event)` は何のエラーも無く `null` で解決した。lint が報告した（`wcs/command-event-argument`、4.25〜4.34）。" },
+      "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Designed out by 5.0 (docs/v5-direction-2026-11.md §8.15, decided 2026-11-28): to pass data, emit from a state method with it. The four commands that ignore a non-data first argument (`<wcs-fetch>`'s `fetch`, `<wcs-ws>`'s `close`, `<wcs-idle>`'s `start`, `<wcs-notify>`'s `close`) keep doing so, for the other appliers.", "ja": "継ぎ目アプリ stamp-rally で見つかった（docs/seam-apps.ja.md）。5.0 が既定で消した（docs/v5-direction-2026-11.md §8 の 15、2026-11-28 の決定）: データを渡すなら、state のメソッドからデータを付けて出す。データでない第 1 引数を無視する 4 つのコマンド（`<wcs-fetch>` の `fetch`、`<wcs-ws>` の `close`、`<wcs-idle>` の `start`、`<wcs-notify>` の `close`）は、ほかの applier のためにそのまま無視する。" }
     },
     {
       "id": "ws-close-wired-to-button",
@@ -2024,6 +2103,13 @@
       "note": { "en": "Found by the garden-plots seam app (docs/seam-apps.md).", "ja": "継ぎ目アプリ garden-plots が見つけた（docs/seam-apps.ja.md）。" }
     },
     {
+      "id": "volume-without-root",
+      "runtime": "loud", "harm": "broken",
+      "mistake": { "en": "Writes a volume and no root `<wcs-state>`: the data half of an island (`<wcs-state mount=\"user\" state=\"init\">`) without the behaviour half.", "ja": "ボリュームを書き、ルートの `<wcs-state>` を書かない: アイランドのデータの側（`<wcs-state mount=\"user\" state=\"init\">`）だけで、振る舞いの側が無い。" },
+      "effect": { "en": "The volume waits for a root and nothing is drawn. Since 5.0 the diagnostics add-on says it once after the page's `load` when the page has bindings (`[wcs/volume-without-root]`); up to 4.x nothing was said (3.5.4 reported it, #893).", "ja": "ボリュームはルートを待ち、何も描かれない。5.0 から、ページに束縛があれば、diagnostics の後付けがページの `load` の後に 1 回言う（`[wcs/volume-without-root]`）。4.x までは何も言わなかった（3.5.4 は言っていた、#893）。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/volume-without-root]" }]
+    },
+    {
       "id": "volume-reads-root",
       "lint": [],
       "runtime": "silent", "harm": "stale",
@@ -2061,12 +2147,11 @@
     },
     {
       "id": "radio-before-value",
-      "lint": [{ "code": "wcs/radio-before-value", "severity": "warning" }],
-      "runtime": "silent", "harm": "broken",
+      "lint": [],
+      "runtime": "designed-out", "harm": "broken",
       "mistake": { "en": "Writes `radio:` (or `checkbox:`) before the binding that gives the control its value: `data-wcs=\"radio: theme; attr.value: .value\"` in a `for:` row.", "ja": "`radio:`（または `checkbox:`）を、その要素に値を与える束縛より前に書く: `for:` の行の `data-wcs=\"radio: theme; attr.value: .value\"`。" },
-      "effect": { "en": "Bindings are applied in the order written, and `radio:` compares the element's `value` when it is applied — still the browser's `\"on\"`. No radio is checked at the first render, and nothing says so; a later write of the state checks the right one, which hides it in a page whose value arrives after the first render.", "ja": "束縛は書いた順に当たり、`radio:` は当たるときに要素の `value` を比べる — まだブラウザの既定の `\"on\"`。最初の描画ではどのラジオも選ばれず、何も言わない。後から state に書くと正しいものが選ばれるので、値が最初の描画の後に届くページでは隠れる。" },
-      "disposition": "static-only",
-      "note": { "en": "Found while landing the garden-plots seam app (docs/seam-apps.md): the saved theme reached the state before the page was drawn, and the settings page showed no choice. Since 4.29 the lint reports it at the `radio` / `checkbox` binding, with the order that works — the author's decision of 2026-11-24 (docs/v4-direction-2026-10.md §5.25); re-applying `radio:` when a later binding writes `value` was the other way, and would take core bytes.", "ja": "継ぎ目アプリ garden-plots の取り込みで見つけた（docs/seam-apps.ja.md）: 保存したテーマがページを描く前に state に届くようになり、設定のページがどれも選んでいなかった。 4.29 から、lint が `radio` / `checkbox` の束縛の上で、直した順とともに報告する — 2026-11-24 の著者の決定（docs/v4-direction-2026-10.md §5.25）。後ろの束縛が `value` を書いたときに `radio:` を当て直すのがもう 1 つの道で、core のバイトを使う。" }
+      "effect": { "en": "Since 5.0 an element's `radio:` / `checkbox:` / `trigger` are applied after its other bindings, as it is bound and in each update's pass: either order compares the value the row gives. Up to 4.x bindings were applied in the order written, and `radio:` compared the element's `value` while it was still the browser's `\"on\"`: no radio was checked at the first render, and nothing said so; a later write of the state checked the right one. The lint reported it (`wcs/radio-before-value`, 4.29 – 4.34).", "ja": "5.0 から、要素の `radio:` / `checkbox:` / `trigger` は、束ねるときも更新のたびのパスでも、ほかの束縛の後に当たる: どちらの順でも行が与えた値と比べる。4.x までは書いた順に当たり、`radio:` はまだブラウザの既定の `\"on\"` の `value` と比べた: 最初の描画ではどのラジオも選ばれず、何も言わなかった。後から state に書くと正しいものが選ばれた。lint が報告した（`wcs/radio-before-value`、4.29〜4.34）。" },
+      "note": { "en": "Found while landing the garden-plots seam app (docs/seam-apps.md): the saved theme reached the state before the page was drawn, and the settings page showed no choice. Designed out by 5.0 (docs/v5-direction-2026-11.md §3.4 A and §8.20, decided 2026-11-28 and 2026-12-02).", "ja": "継ぎ目アプリ garden-plots の取り込みで見つかった（docs/seam-apps.ja.md）: 保存したテーマがページを描く前に state に届き、設定のページは何も選んでいなかった。5.0 が既定で消した（docs/v5-direction-2026-11.md §3.4 の A と §8 の 20、2026-11-28 と 2026-12-02 の決定）。" }
     },
     {
       "id": "dcc-declaration-refused",
@@ -2120,7 +2205,7 @@
       "mistake": { "en": "Keeps a `Set` or a `Map` in the state and changes it in place: `selected: new Set()` with `this.selected.add(id)`, `this.byId.set(k, v)`, `.delete(…)`, `.clear()`.", "ja": "state に `Set` や `Map` を持ち、その場で変える: `selected: new Set()` と `this.selected.add(id)`・`this.byId.set(k, v)`・`.delete(…)`・`.clear()`。" },
       "effect": { "en": "The state sees assignments only: nothing bound to the key, and no getter that reads it, is updated — nothing says so. The lint reports it where the key's initial value in the state literal is `new Set(…)` / `new Map(…)` and the method does not assign the key again.", "ja": "state が見るのは代入だけ: そのキーに束ねたものも、それを読む getter も更新されず、何も言わない。lint は、state のリテラルでのキーの初期値が `new Set(…)` / `new Map(…)` で、メソッドがキーを代入し直さないときに報告する。" },
       "disposition": "static-only",
-      "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise. The fix: assign a new one (`this.selected = new Set([...this.selected, id])`), or keep an array / an object. A proxy over a Set's methods would take core bytes.", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。 直し方: 新しいものを代入する（`this.selected = new Set([...this.selected, id])`）か、配列 / オブジェクトで持つ。Set のメソッドを包むプロキシは core のバイトを使う。" }
+      "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise. The fix: assign a new one (`this.selected = new Set([...this.selected, id])`, or with ES2025's Set methods, which return a new Set: `this.selected.union(new Set([id]))` / `difference` / `symmetricDifference`), or keep an array / an object. A proxy over a Set's methods would take core bytes.", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。 直し方: 新しいものを代入する（`this.selected = new Set([...this.selected, id])`、または新しい Set を返す ES2025 の Set のメソッドで `this.selected.union(new Set([id]))` / `difference` / `symmetricDifference`）か、配列 / オブジェクトで持つ。Set のメソッドを包むプロキシは core のバイトを使う。" }
     },
     {
       "id": "row-id-shared",
@@ -2154,7 +2239,7 @@
       "lint": [{ "code": "wcs/key-binding", "severity": "warning" }],
       "runtime": "silent", "harm": "degraded",
       "mistake": { "en": "Writes React's `key` as a binding on a row's element: `<li data-wcs=\"key: .id\">`.", "ja": "行の要素に React の `key` を束縛として書く: `<li data-wcs=\"key: .id\">`。" },
-      "effect": { "en": "It sets a property named `key` and does nothing else; nothing says so. No key is needed: rows are matched by the row object, and `$listKeys` keeps rows across refetched data. Not reported on a custom element, whose `key` may be an input (`<wcs-storage>`).", "ja": "`key` という名前のプロパティを書くだけで、ほかに何もせず、何も言わない。key は要らない: 行は行のオブジェクトで突き合わされ、取り直したデータで行を保つのは `$listKeys`。カスタム要素の `key` は入力のことがある（`<wcs-storage>`）ので言わない。" },
+      "effect": { "en": "It sets a property named `key` and does nothing else; nothing says so. No key is needed: rows are matched by the row object, and since 5.0 by its `id` when every row has one no other has; `$listKeys` keys rows by another field. Not reported on a custom element, whose `key` may be an input (`<wcs-storage>`).", "ja": "`key` という名前のプロパティを書くだけで、ほかに何もせず、何も言わない。key は要らない: 行は行のオブジェクトで、5.0 からはどの行も重ならない `id` を持てばその `id` で突き合わされる。別のフィールドで見分けるなら `$listKeys`。カスタム要素の `key` は入力のことがある（`<wcs-storage>`）ので言わない。" },
       "disposition": "static-only",
       "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise.", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。" }
     },
@@ -2226,9 +2311,18 @@
       "lint": [],
       "runtime": "loud", "harm": "degraded",
       "mistake": { "en": "Names a getter in `$listKeys` (`$listKeys: { visibleTurns: \"id\" }` where `visibleTurns` is a getter).", "ja": "`$listKeys` に getter を名指す（`visibleTurns` が getter なのに `$listKeys: { visibleTurns: \"id\" }`）。" },
-      "effect": { "en": "Rows are kept when an array is assigned to the declared path, and a getter's list is never assigned: the declaration does nothing, and the rows are rebuilt on every refresh. Since 4.33 the list-keys add-on says so when it receives the declaration (`[wcs/list-keys-getter]`); up to 4.32 nothing did.", "ja": "行を保つのは宣言したパスに配列を代入したときで、getter の一覧は代入されない: 宣言は何もせず、取り直しのたびに行を作り直す。4.33 から list-keys の後付けが宣言を受け取るときに言う（`[wcs/list-keys-getter]`）。4.32 までは何も言わなかった。" },
+      "effect": { "en": "Rows are kept when an array is assigned to the declared path, and a getter's list is never assigned: the declaration does nothing. Since 5.0 a getter's rows of objects with unique `id`s are kept anyway; objects known by another field are rebuilt on every refresh, as every getter's rows were up to 4.x. Since 4.33 the list-keys add-on says so when it receives the declaration (`[wcs/list-keys-getter]`); up to 4.32 nothing did.", "ja": "行を保つのは宣言したパスに配列を代入したときで、getter の一覧は代入されない: 宣言は何もしない。5.0 から、重ならない `id` を持つオブジェクトの getter の行はそれでも保たれ、別のフィールドで見分けるオブジェクトは取り直しのたびに作り直される —— 4.x までは getter の行はどれもそうだった。4.33 から list-keys の後付けが宣言を受け取るときに言う（`[wcs/list-keys-getter]`）。4.32 までは何も言わなかった。" },
       "evidence": [{ "file": "packages/state/src/features/list-keys.ts", "text": "[wcs/list-keys-getter]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Name the path the list is assigned to — the one the getter reads.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 一覧を代入するパス —— getter が読むもの —— を名指す。" }
+    },
+    {
+      "id": "html-in-foreign-content",
+      "lint": [{ "code": "wcs/html-in-foreign-content", "severity": "warning" }],
+      "runtime": "silent", "harm": "wrong-place",
+      "mistake": { "en": "Writes an HTML element in `<svg>` (or `<math>`) content, a `<template>` there included: `<svg><template data-wcs=\"for: items\"><g><div>{{ .name }}</div></g></template></svg>`.", "ja": "`<svg>`（または `<math>`）の中 — そこの `<template>` の中も — に HTML の要素を書く: `<svg><template data-wcs=\"for: items\"><g><div>{{ .name }}</div></g></template></svg>`。" },
+      "effect": { "en": "The browser's HTML parser closes the `<svg>` before a `<div>`, `<p>`, `<span>`, `<table>`, … (the standard's list) and puts the element, with what follows it up to `</svg>`, outside the SVG. Out of a `for:` template there, its bindings are read at the page's level: a row's `.name` fails the state's initialization with `[wcs/wildcard-rank] \".name\" is relative…`, a message about something else; elsewhere the element shows outside the drawing. Since 5.0 the lint reports the first such tag in each `<svg>` / `<math>`; up to 5.0.0-rc.2 it read the file as written and said nothing.", "ja": "ブラウザの HTML パーサは `<div>`・`<p>`・`<span>`・`<table>` など（仕様の一覧）の前で `<svg>` を閉じ、その要素を、後ろから `</svg>` までと一緒に SVG の外に置く。そこの `for:` のテンプレートからも出るので、その束縛はページの直下で読まれる: 行の `.name` は `[wcs/wildcard-rank] \".name\" is relative…` — 別の話の文面 — で state の初期化を失敗させる。それ以外の所では、要素が図の外に表示される。5.0 から、lint が `<svg>` / `<math>` ごとに最初の 1 つを報告する。5.0.0-rc.2 までは書いたとおりにファイルを読み、何も言わなかった。" },
+      "disposition": "static-only",
+      "note": { "en": "Found by the org-planner seam app (an organization planner on 5.0.0-rc.2). The runtime sees the DOM the parser built, not what was written. Write SVG elements (`<text>`, `<tspan>`, `<g>`), or put the HTML in a `<foreignObject>`, whose content is HTML.", "ja": "継ぎ目アプリ org-planner（5.0.0-rc.2 の組織の計画の道具）が見つけた。ランタイムが見るのはパーサが作った DOM で、書いたものではない。SVG の要素（`<text>`・`<tspan>`・`<g>`）を書くか、HTML は中身が HTML の `<foreignObject>` に入れる。" }
     }
   ],
   "uncounted": [
@@ -2251,6 +2345,7 @@
     { "code": "wcs/path-dynamic-unknown", "why": { "en": "A limit of the lint, not an author's mistake: a top-level spread in a state with no `stateSchema` brings in keys no static reader sees, so the state's paths are not checked — said once, at the spread (info). Since 4.10, also a key whose value it cannot read (a name bound to a computed value, `{ t }` with `t` merged from the locale catalogs) when the page binds under it — said once, at the key; a JSDoc `@type {typeof import(\"./en.js\").default}` has those paths checked. Since 4.23, the same for a value written in place that is not a literal (`team: init.team` beside `const init = emptyEntry()`, `errs: emptyErrs()`): up to 4.22 each path under such a key was a false `wcs/binding-path-missing` (91 on the ekiden-entry seam app's page).", "ja": "作者の誤りではなく lint の限界: `stateSchema` の無い state のトップレベルの spread は静的には見えないキーを持ち込むので、その state のパスは検査しない — それを spread の上で 1 回だけ言う（info）。4.10 から、値を読めないキー（計算した値を束縛する名前。ロケールの辞書を合わせた `t` の `{ t }`）の下をページが束ねるときも、キーの上で 1 回だけ言う。JSDoc の `@type {typeof import(\"./en.js\").default}` を付けると、そのパスを検査する。4.23 から、その場に書いたリテラルでない値（`const init = emptyEntry()` の `team: init.team`・`errs: emptyErrs()`）も同じ: 4.22 までは、その下のパスが 1 件ずつ `wcs/binding-path-missing` の誤報だった（継ぎ目アプリ ekiden-entry のページで 91 件）。" } },
     { "code": "wcs/state-absent", "why": { "en": "A limit of the lint, not necessarily an author's mistake: a file with bindings and no `<wcs-state>` — a CMS's partial template, a route's content in a file of its own — has no state to check the paths against, so they are not checked; said once, at the first binding (info). Up to 4.19 it said nothing, and the file was not listed under `nothing to check:` either.", "ja": "lint の限界で、作者の誤りとは限らない: 束縛があるのに `<wcs-state>` の無いファイル — CMS の部分テンプレート・ファイルに分けたルートの中身 — には、パスを照らす state が無いので検査しない。それを最初の束縛の上で 1 回だけ言う（info）。4.19 までは何も言わず、`nothing to check:` にも載らなかった。" } },
     { "code": "wcs/state-src-unread", "why": { "en": "A limit of the lint, not an author's mistake: a `<wcs-state src>` it cannot read — a path from `/`, a URL, a file that is not there — leaves that state's paths and script rules unchecked; said once, at the attribute (info). Up to 4.6 it said nothing.", "ja": "作者の誤りではなく lint の限界: 読めない `<wcs-state src>` — / から始まるパス・URL・無いファイル — の state は、パスもスクリプトの規則も検査しない。それを属性の上で 1 回だけ言う（info）。4.6 までは何も言わなかった。" } },
-    { "code": "wcs/lint-version-behind", "why": { "en": "A tooling mismatch, not a mistake in the page: the page pins a newer minor than the lint's rules, so the lint does not check what that minor added and can report its correct syntax as an error (homeroom: 4.2.0's lint on a 4.10 page). Said once per page (warning).", "ja": "ページの誤りではなく道具の食い違い: ページが lint の規則より新しい minor を固定しているので、lint はその minor で加わったものを検査せず、その正しい書き方を error にもする（homeroom: 4.10 のページを 4.2.0 の lint で）。ページに 1 回言う（warning）。" } }
+    { "code": "wcs/lint-version-behind", "why": { "en": "A tooling mismatch, not a mistake in the page: the page pins a newer minor than the lint's rules, so the lint does not check what that minor added and can report its correct syntax as an error (homeroom: 4.2.0's lint on a 4.10 page). Said once per page (warning).", "ja": "ページの誤りではなく道具の食い違い: ページが lint の規則より新しい minor を固定しているので、lint はその minor で加わったものを検査せず、その正しい書き方を error にもする（homeroom: 4.10 のページを 4.2.0 の lint で）。ページに 1 回言う（warning）。" } },
+    { "code": "wcs/tag-definition-unread", "why": { "en": "A limit of the lint, not an author's mistake: a custom element whose definition (its class, and the `static wcBindable` there) the lint has not read — a package loaded from a CDN, a part's file named by a path from `/` in a run without `--root`, a declaration put together by a spread — has its bindings unchecked against a declaration; said once per tag, at its first such binding, with the bindings left unchecked (info). Up to 4.x it said nothing: a page that bound a member an `<ai-agent>` does not declare passed with 0 errors (#834). Since 5.0 also a class part's template the lint has not read — built with `${…}`, or one of several strings of its module that hold a `<wcs-state bind-component>` — whose paths are not checked; said once per part, in the part's file (the org-planner seam app: a typo there passed, where the same typo in a template written as one string was reported).", "ja": "作者の誤りではなく lint の限界: 定義（クラスと、その `static wcBindable`）を lint が読めていないカスタム要素 — CDN から読み込むパッケージの要素、`--root` の無い実行で / から始まるパスに置かれた部品、spread で組み立てた宣言 — の束縛は、宣言と照らしていない。それをタグごとに 1 回、最初の束縛の上で、検査していない束縛を挙げて言う（info）。4.x までは何も言わず、`<ai-agent>` が宣言していないメンバーを束ねたページが 0 errors で通った（#834）。5.0 からは、lint が読めていないクラスの部品のテンプレート — `${…}` で組み立てたもの、または `<wcs-state bind-component>` を持つ文字列がモジュールに複数あるもの — も言う。その中のパスは検査していない。部品ごとに 1 回、部品のファイルに（継ぎ目アプリ org-planner: そこの打ち間違いは通り、1 つの文字列で書いたテンプレートの同じ打ち間違いは報告された）。" } }
   ]
 }

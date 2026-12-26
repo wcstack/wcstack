@@ -23,6 +23,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -96,6 +107,12 @@ interface SseConnectOptions {
     autoReconnect?: boolean;
     /** Milliseconds to wait before each reopen (default 3000). */
     reconnectInterval?: number;
+    /**
+     * The wait before a reopen varies at random within `reconnectInterval` × (1 ± `reconnectJitter`), from 0 to 1
+     * (default 0.5, since 5.0): streams a restart or a maintenance closed together do not all reopen in the same
+     * instant (#856). 0 waits exactly `reconnectInterval`, as up to 4.x. The same as `<wcs-ws>`.
+     */
+    reconnectJitter?: number;
     /** Most reopens in a row (default Infinity); the count starts again when the stream opens. */
     maxReconnects?: number;
     /**
@@ -188,6 +205,7 @@ declare class SseCore extends EventTarget {
     private _staleTimer;
     private _autoReconnect;
     private _reconnectInterval;
+    private _reconnectJitter;
     private _maxReconnects;
     private _reconnectCount;
     private _reconnectTimer;
@@ -285,6 +303,8 @@ declare class WcsSse extends HTMLElement {
     set autoReconnect(value: boolean | null | undefined);
     get reconnectInterval(): number;
     set reconnectInterval(value: number | null | undefined);
+    get reconnectJitter(): number;
+    set reconnectJitter(value: number | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get manual(): boolean;

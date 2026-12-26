@@ -1,5 +1,5 @@
 /**
- * documentEnvValidator のテスト — 読み込み構成（script 順・base href・outlet・link・route の {{ }}・レイアウトの slot）。signals の混在は counterAssistLint.test.ts。
+ * documentEnvValidator のテスト — 読み込み構成（script 順・outlet・link・route の {{ }}・レイアウトの slot）。signals の混在は counterAssistLint.test.ts。
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -33,127 +33,31 @@ describe('validateDocumentEnv: script-order (devtools のみ)', () => {
   });
 });
 
-describe('validateDocumentEnv: base-href-missing', () => {
-  it('router/auto があるのに <base href> が無ければ警告する', () => {
-    const html = `<head>
-<script type="module" src="https://esm.run/@wcstack/router/auto"></script>
-<script type="module" src="https://esm.run/@wcstack/state/auto"></script>
-</head>`;
-    const diags = validateDocumentEnv(html);
-    expect(diags).toHaveLength(1);
-    expect(diags[0].code).toBe(WcsDiagnosticCode.BaseHrefMissing);
-  });
-
-  it('<base href="/"> があれば警告しない', () => {
-    const html = `<head>
-<base href="/">
-<script type="module" src="https://esm.run/@wcstack/router/auto"></script>
-<script type="module" src="https://esm.run/@wcstack/state/auto"></script>
-</head>`;
-    expect(validateDocumentEnv(html)).toHaveLength(0);
-  });
-
-  describe('<head> の同期スクリプトが <base> を作るページ（router README §1.4・examples/router-i18n — city-library の継ぎ目アプリ）', () => {
-    const router = '<script type="module" src="https://esm.run/@wcstack/router/auto"></script>';
-    const page = (script: string, attrs = '') => `<head>
-<script${attrs}>
-(function () {
-  var lang = location.pathname.split("/")[1] || "en";
-${script}
-})();
-</script>
-${router}
-</head><body><wcs-router><template></template></wcs-router><wcs-outlet></wcs-outlet></body>`;
-
-    it('document.createElement("base") で <base> を作るなら警告しない', () => {
-      const html = page(`  var base = document.createElement("base");
-  base.setAttribute("href", "/" + lang + "/");
-  document.head.appendChild(base);`);
-      expect(validateDocumentEnv(html)).toHaveLength(0);
-      expect(validateDocumentEnv(page(`  document.head.prepend(Object.assign(document.createElement('BASE'), { href: "/" + lang + "/" }));`))).toHaveLength(0);
-    });
-
-    it('document.write / writeln / insertAdjacentHTML に <base を渡すなら警告しない', () => {
-      for (const script of [
-        `  document.write("<base href='/" + lang + "/'>");`,
-        `  document.writeln(\`<base href="/\${lang}/">\`);`,
-        `  document.head.insertAdjacentHTML("afterbegin", '<base href="/' + lang + '/">');`,
-      ]) {
-        expect(validateDocumentEnv(page(script)), script).toHaveLength(0);
-      }
-    });
-
-    it('リポジトリの examples/router-i18n の head スクリプトの形は警告しない', () => {
-      const html = readFileSync(resolve(__dirname, '../../../examples/router-i18n/index.html'), 'utf8');
-      expect(validateDocumentEnv(html).filter(d => d.code === WcsDiagnosticCode.BaseHrefMissing)).toHaveLength(0);
-    });
-
-    it('<base> を作らないスクリプト・コメントの中の言及・module script・src 付き・<body> の中のスクリプトは数えない', () => {
-      for (const html of [
-        page(`  document.documentElement.lang = lang;`),
-        page(`  // document.createElement("base") would hand the router its basename
-  document.write("<p>hello</p>"); /* "<base href>" */`),
-        page(`  var base = document.createElement("base"); document.head.appendChild(base);`, ' type="module"'),
-        page(`  var base = document.createElement("base"); document.head.appendChild(base);`, ' type="application/json"'),
-        `<head>${router}</head><body><wcs-router></wcs-router><script>document.head.appendChild(document.createElement("base"));</script></body>`,
-        `<head><script src="./locale.js"></script>${router}</head><body><wcs-router></wcs-router></body>`,
-      ]) {
-        expect(validateDocumentEnv(html).map(d => d.code), html).toEqual([WcsDiagnosticCode.BaseHrefMissing]);
-      }
-    });
-
-    it('警告の文面が head スクリプトの形も挙げる', () => {
-      const [d] = validateDocumentEnv(`<head>${router}</head>`, 'en');
-      expect(d.message).toContain('or a synchronous <head> script that creates one');
-    });
-  });
-
-  it('版を付けた URL・jsDelivr の dist の直接の路でも警告する（本番の書き方で黙っていた）', () => {
+// 5.0's router derives no basename (router's components/Router.ts): a page served from the root needs no <base href>, and one
+// served from a folder without it gets an error that says so. What 4.x warned of here is not a mistake any more
+describe('validateDocumentEnv: <base href> の無い router のページ（5.0 は basename を導かないので言わない）', () => {
+  it('router/auto・版を付けた URL・jsDelivr の dist の直接の路を読むページは、<base href> が無くても何も言わない', () => {
     for (const src of [
+      'https://esm.run/@wcstack/router/auto',
       'https://esm.run/@wcstack/router@4/auto',
       'https://cdn.jsdelivr.net/npm/@wcstack/router@4.0.2/dist/auto.min.js',
-      'https://cdn.jsdelivr.net/npm/@wcstack/router/dist/auto.min.js',
+      'https://esm.run/wcstack@4/auto',
     ]) {
-      const diags = validateDocumentEnv(`<head><script type="module" src="${src}"></script></head>`);
-      expect(diags.map(d => d.code), src).toEqual([WcsDiagnosticCode.BaseHrefMissing]);
-    }
-  });
-
-  it('一括バンドル wcstack/auto は <wcs-router> を使うページでだけ警告する', () => {
-    for (const src of ['https://esm.run/wcstack@4/auto', 'https://cdn.jsdelivr.net/npm/wcstack@4.0.2/dist/auto.min.js']) {
-      const head = `<head><script type="module" src="${src}" integrity="sha384-x"></script></head>`;
-      expect(validateDocumentEnv(`${head}<body><wcs-router><template></template></wcs-router></body>`).map(d => d.code), src)
-        .toEqual([WcsDiagnosticCode.BaseHrefMissing]);
-      expect(validateDocumentEnv(`${head}<body><wcs-state></wcs-state></body>`), src).toHaveLength(0);
-    }
-  });
-
-  it('import map で解決するインラインの import "@wcstack/router/auto" も数える（signals のページの書き方、docs/seam-apps.md）', () => {
-    const map = `<script type="importmap">{ "imports": { "@wcstack/router/auto": "https://esm.run/@wcstack/router/auto" } }</script>`;
-    const body = `<body><wcs-router><template></template></wcs-router><wcs-outlet></wcs-outlet>
-<script type="module">
-  // import "@wcstack/state/auto";
-  import "@wcstack/router/auto";
-  import { h } from "@wcstack/signals/dom";
-</script></body>`;
-    const diags = validateDocumentEnv(`<head>${map}</head>${body}`);
-    expect(diags.map(d => d.code)).toEqual([WcsDiagnosticCode.BaseHrefMissing]);
-    // 指定子の位置を指す
-    expect(`<head>${map}</head>${body}`.slice(diags[0].start, diags[0].end)).toBe('@wcstack/router/auto');
-    expect(validateDocumentEnv(`<head><base href="/">${map}</head>${body}`)).toHaveLength(0);
-  });
-
-  it('インラインの import は <wcs-router> の無いページでは数えない（型だけの import がありうる）。import map のキーだけでも数えない', () => {
-    const map = `<script type="importmap">{ "imports": { "@wcstack/router": "https://esm.run/@wcstack/router" } }</script>`;
-    expect(validateDocumentEnv(`<head>${map}</head><body><script type="module">import { Router } from "@wcstack/router";</script></body>`)).toHaveLength(0);
-    expect(validateDocumentEnv(`<head>${map}</head><body><wcs-router></wcs-router></body>`)).toHaveLength(0);
-  });
-
-  it('@wcstack/ のパッケージ名や wcstack.github.io は一括バンドルと取り違えない', () => {
-    for (const src of ['https://esm.run/@wcstack/state@4/auto', 'https://wcstack.github.io/tutorial/shop.js']) {
-      const html = `<head><script type="module" src="${src}"></script></head><body><wcs-router></wcs-router></body>`;
+      const html = `<head><script type="module" src="${src}"></script></head>
+<body><wcs-router><template></template></wcs-router><wcs-outlet></wcs-outlet></body>`;
       expect(validateDocumentEnv(html), src).toHaveLength(0);
     }
+  });
+
+  it('インラインの import で router を読むページ（signals のページの書き方）も、何も言わない', () => {
+    const map = `<script type="importmap">{ "imports": { "@wcstack/router/auto": "https://esm.run/@wcstack/router/auto" } }</script>`;
+    expect(validateDocumentEnv(`<head>${map}</head><body><wcs-router><template></template></wcs-router><wcs-outlet></wcs-outlet>
+<script type="module">import "@wcstack/router/auto";</script></body>`)).toHaveLength(0);
+  });
+
+  it('リポジトリの examples/router-i18n（<head> の同期スクリプトが <base> を作る形）も、何も言わない', () => {
+    const html = readFileSync(resolve(__dirname, '../../../examples/router-i18n/index.html'), 'utf8');
+    expect(validateDocumentEnv(html)).toHaveLength(0);
   });
 });
 
@@ -165,6 +69,13 @@ describe('validateDocumentEnv: 版を付けた URL の script-order', () => {
 <script type="module" src="https://esm.run/@wcstack/devtools@4/auto"></script>`;
       expect(validateDocumentEnv(html).map(d => d.code), first).toEqual([WcsDiagnosticCode.ScriptOrder]);
     }
+  });
+
+  it('wcstack.github.io は一括バンドルと取り違えない', () => {
+    const html = `
+<script type="module" src="https://wcstack.github.io/tutorial/shop.js"></script>
+<script type="module" src="https://esm.run/@wcstack/devtools@4/auto"></script>`;
+    expect(validateDocumentEnv(html)).toHaveLength(0);
   });
 });
 

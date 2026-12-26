@@ -196,8 +196,9 @@ export default {
 `);
 // 4.0 のスコープと添字: ボリュームが拒む $watch（接ぎ木ごと拒まれる）・for の中の $129（添字は $1〜$128）・
 // 同じ root の 2 つ目の <wcs-state>（state の木は root ごとに 1 つ）。
-// 4.0 は click などを root へ委譲するので、ハンドラが読む event.currentTarget は要素ではなく root になる。
-// warning（wcs/delegated-current-target）— 既定では exit 0、--strict で exit 1。#direct なら黙る。
+// 5.0 は `#delegate` を書いた click などを root へ委譲するので、そのハンドラが読む event.currentTarget は要素ではなく
+// root になる。warning（wcs/delegated-current-target）— 既定では exit 0、--strict で exit 1。`#delegate` の無い on*: は
+// 要素で聞くので黙る（4.x はこれも委譲した）。
 writeFileSync(currentTargetHtml, `<!doctype html>
 <wcs-state><script type="module">
 export default {
@@ -205,8 +206,8 @@ export default {
   pick(e) { this.picked = e.currentTarget.dataset.id; },
 };
 </script></wcs-state>
-<button data-id="a" data-wcs="onclick: pick"></button>
-<button data-id="b" data-wcs="onclick#direct: pick"></button>
+<button data-id="a" data-wcs="onclick#delegate: pick"></button>
+<button data-id="b" data-wcs="onclick: pick"></button>
 `);
 // A live region inserted with its text by an if: branch (its text is what the condition reads) is never announced:
 // warning (wcs/live-region-inserted, since 4.10) — exit 0 by default. The region kept in the page says nothing.
@@ -336,7 +337,8 @@ export default function () { return session !== null; }
 // (`team: init.team`) is unknown, not missing: one info at the key, and --strict passes (up to 4.22 each path under it
 // was a false wcs/binding-path-missing). `attr.aria-invalid:` takes "true" / "false" as written and is not reported.
 // A data-entry form's three silent mistakes are warnings: every row's radios sharing a literal name, a string
-// written into a number, an output filter on a field the user types in — --strict fails, --errors-only prints none.
+// written into a number (by a text field: since 5.0 a number input writes a number), an output filter on a field the
+// user types in — --strict fails, --errors-only prints none.
 const memberSeedHtml = join(workDir, "member-seed.html");
 writeFileSync(memberSeedHtml, `<!doctype html>
 <wcs-state><script type="module">
@@ -351,7 +353,7 @@ writeFileSync(formInputHtml, `<!doctype html>
 <wcs-state><script type="module">
 export default { count: 0, code: "", rows: [{ id: 1, sex: "m" }] };
 </script></wcs-state>
-<input type="number" data-wcs="value: count">
+<input inputmode="numeric" data-wcs="value: count">
 <input data-wcs="value: code|upper">
 <template data-wcs="for: rows">
   <input type="radio" name="sex" value="m" data-wcs="radio: .sex">
@@ -361,7 +363,8 @@ export default { count: 0, code: "", rows: [{ id: 1, sex: "m" }] };
 // From the town-archive seam app (since 4.24). Bindings written where they never take effect are errors, so
 // --errors-only shows them: data-wcs on <body> (the state binds what is inside it) and an on*: handler on a <wcs-link>
 // (its host is display: none). A root-margin without px or % (the browser refuses it) and a getter reading the window
-// (innerWidth) are warnings; so is event.currentTarget read in a function nested in the handler. A row typed with the
+// (innerWidth) are warnings; so is event.currentTarget read in a function nested in a `#delegate` handler (the row's
+// `<img>` asks for delegation, as a long list does on 5.0). A row typed with the
 // second @typedef of one JSDoc block is clean (up to 4.23 its fields were false wcs/binding-path-missing).
 const longListHtml = join(workDir, "long-list.html");
 writeFileSync(longListHtml, `<!doctype html>
@@ -381,7 +384,7 @@ export default {
 </script></wcs-state>
 <template data-wcs="for: areas"><p data-wcs="textContent: .name"></p></template>
 <template data-wcs="for: photos">
-  <wcs-link data-wcs="attr.to: .href; onclick: open"><img data-wcs="onclick: open"></wcs-link>
+  <wcs-link data-wcs="attr.to: .href; onclick: open"><img data-wcs="onclick#delegate: open"></wcs-link>
 </template>
 <wcs-intersect root-margin="0 0 900 0"></wcs-intersect>
 </body>
@@ -565,9 +568,9 @@ check("4.0 scopes and loop indexes → errors wcs/volume-declaration, wcs/index-
   stdout: [/error wcs\/volume-declaration .*mount="cart"/, /error wcs\/index-param-range .*\$129/, /error wcs\/second-root /, "3 error(s), 0 warning(s)"],
 });
 
-check("delegated event handler reading event.currentTarget → warning wcs/delegated-current-target (not on #direct), exit 0", ["--lang=en", currentTargetHtml], {
+check("a #delegate handler reading event.currentTarget → warning wcs/delegated-current-target (not without #delegate), exit 0", ["--lang=en", currentTargetHtml], {
   exit: 0,
-  stdout: [/warning wcs\/delegated-current-target .*"onclick#direct:"/, "0 error(s), 1 warning(s)"],
+  stdout: [/warning wcs\/delegated-current-target A "click" binding with #delegate .*Take #delegate out — write "onclick:"/, "0 error(s), 1 warning(s)"],
 });
 
 check("a live region inserted with its text by an if: branch → warning wcs/live-region-inserted (not the one kept in the page), exit 0", ["--lang=en", liveRegionHtml], {
@@ -649,7 +652,7 @@ check("a key seeded with a member of an unread value (team: init.team) → no wc
 check("a data-entry form → warnings wcs/number-written-as-string, wcs/two-way-output-filter and wcs/radio-name-shared (once), exit 0", ["--lang=en", formInputHtml], {
   exit: 0,
   stdout: [
-    /:5:39 warning wcs\/number-written-as-string "count" is a number in the state, but value: writes back what the element holds, a string/,
+    /:5:45 warning wcs\/number-written-as-string "count" is a number in the state, but value: writes back what the element holds, a string/,
     /:6:30 warning wcs\/two-way-output-filter value: is two-way and writes back on every keystroke, and the output filter "\|upper"/,
     /:8:23 warning wcs\/radio-name-shared Every row's radios get name="sex"/,
     "0 error(s), 3 warning(s), 0 info",
@@ -667,7 +670,7 @@ check("a long list's page → errors wcs/body-binding and wcs/link-handler, warn
     /:2:7 error wcs\/body-binding data-wcs on <body> is never bound/,
     /:11:23 warning wcs\/getter-untracked-read This getter reads innerWidth, which is not state/,
     /:18:39 error wcs\/link-handler "onclick:" on <wcs-link> never runs "open"/,
-    /:18:69 warning wcs\/delegated-current-target "click" bindings are delegated to the root, so event\.currentTarget in "open" is the root/,
+    /:18:69 warning wcs\/delegated-current-target A "click" binding with #delegate is run by the root's listener, so event\.currentTarget in "open" is the root/,
     /:20:29 warning wcs\/root-margin-unit The browser refuses root-margin="0 0 900 0" .*Write root-margin="0px 0px 900px 0px"/,
     "2 error(s), 3 warning(s), 0 info",
   ],

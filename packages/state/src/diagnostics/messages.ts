@@ -30,6 +30,11 @@ export const codeOf = (id: M): string => {
 
 /** The options 4.0 moved from `bootstrapState` to the state's `$behavior`. */
 const MOVED = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+/** The `$behavior` options 5.0 removed, and what is always on instead. */
+const REMOVED_BEHAVIOR: Record<string, string> = {
+  sameValueGuard: "the same-value guard is always on",
+  enableDirectionalInitialSync: "direction-aware initial sync is always on (#init= always works)",
+};
 
 /** `<tag a="v" …>` from the tag and its attributes' names and values. */
 /** What a value given to a filter (or a `for:`) was (`a string ("2026-10-13T…")`), for the type messages. */
@@ -100,17 +105,18 @@ export const SENTENCES: Record<M, Sentence> = {
   [M.FilterCurrencyInvalid]: (v) => `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "${v}"`,
   [M.FilterTimeZoneInvalid]: (fn, v) => `filter ${fn} takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "${v}"`,
   [M.FilterValueNotArray]: (fn) => `filter ${fn} requires an array value`,
-  [M.DirectionalSyncDisabled]: () => "init=/sync= modifiers require enableDirectionalInitialSync.",
-  [M.ModifierUnknown]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".`,
+  // (`#sync=call` / `#sync=connect`, 5.0: the element is connected when its bindings are made, so there is no moment to choose)
+  [M.ModifierUnknown]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".${key === "sync" ? " 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out." : ""}`,
   [M.ModifierTwice]: (key) => `Binding modifier "${key}" may only be specified once.`,
   [M.ModifierValue]: (key, value) => `Invalid ${key} modifier value "${value}".`,
   [M.EventInitNone]: () => "Event bindings only allow init=none.",
   [M.InitUnsupported]: (type, init) => `Binding type "${type}" does not support init=${init}.`,
   // (no code of its own hundred: the code lint reports for the same binding is written here; the core passes the tag)
   [M.MemberUndeclared]: (name, tag) => `[wcs/tag-member-unknown] "${name}" is not a wcBindable member of <${tag}>.`,
+  [M.HandleBound]: (name, tag) => `[wcs/handle-bound-as-value] "${name}" of <${tag}> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).`,
+  [M.StateNotObject]: (value) => `the state must be an object, got ${Array.isArray(value) ? "an array" : value === null ? "null" : typeof value}: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]}).`,
   [M.InitIncompatible]: (init, name) => `init=${init} is incompatible with wcBindable member "${name}".`,
-  [M.SyncConnectNeedsOutput]: (name) => `sync=connect requires observable property "${name}".`,
-  [M.OptionInvalid]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}`,
+  [M.OptionInvalid]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}${Object.hasOwn(REMOVED_BEHAVIOR, key) ? ` 5.0 removed it: ${REMOVED_BEHAVIOR[key]}. Take it out.` : ""}`,
   [M.BehaviorChanged]: () => "a re-set state may not change $behavior: create the element again.",
   [M.SecondRoot]: () => "a second <wcs-state> on the same root: there is one state tree per root — graft a subtree with <wcs-state mount=\"path\"> (v1's name=\"…\" is gone: read the mounted state by its path).",
   [M.LocaleInvalid]: (l) => `the locale "${l}" (<html lang> or bootstrapState's locale) is not a language tag Intl takes (en-US, not en_US): the locale filters use "en".`,

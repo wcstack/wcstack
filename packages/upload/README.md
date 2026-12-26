@@ -212,7 +212,7 @@ In this setup, upload becomes a bindable async node:
 | `errorInfo` | `WcsIoErrorInfo \| null` | `null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`). Additive — `error` is unchanged; `code` is `capability-missing`, `invalid-argument`, `network`, or `http-error`. An `abort()` is not a failure (no `errorInfo`) |
 | `promise` | `Promise<any>` | resolved `null` | Current upload promise |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `fieldName`, `multiple`, `maxSize`, `accept`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) `files` takes both as "no files" (`null`, its initial value; `wcs-upload:files-changed` carries `null`); `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `fieldName`, `multiple`, `maxSize`, `accept`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0 (not released yet), as React 19 does when a prop that had a value is removed; a direct assignment can too.) `files` takes both as "no files" (`null`, its initial value; `wcs-upload:files-changed` carries `null`); `trigger` ignores both.
 
 ### Methods
 
@@ -229,6 +229,8 @@ The promise **resolves** in every terminal case and never rejects:
 - HTTP error (status >= 400) → resolves to `null` (the error object is exposed on `error` / `wcs-upload:error`)
 - network error → resolves to `null` (the error is exposed on `error` / `wcs-upload:error`)
 - abort → resolves to `null`
+
+Since 5.0 (not released yet) the declaration says what `upload()` requires: `requires: ["url", "files"]` (`UploadCore.upload(url, files)` takes them as arguments and requires nothing) — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and an upload without them is refused as before (`[wcs/command-not-ready]`).
 
 Because `null` is also a valid resolved value, do not use the resolved value to detect failure — observe `error` / `status` (or the `wcs-upload:error` / `wcs-upload:response` events) instead. This mirrors `@wcstack/fetch`, where errors flow through state rather than promise rejection.
 

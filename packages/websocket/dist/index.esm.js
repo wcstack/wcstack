@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/websocket","version":"4.37.1"};
+var pkg = {"name":"@wcstack/websocket","version":"5.0.0-rc.5"};
 
 /**
  * websocketCapabilities.ts
@@ -149,9 +149,12 @@ class WebSocketCore extends EventTarget {
             { name: "errorInfo", event: "wcs-ws:error-info-changed", semantics: "state" },
             { name: "readyState", event: "wcs-ws:readystate-changed", semantics: "state" },
         ],
+        // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): the members whose value must be truthy for the command
+        // to be carried out. `send` while not connected is refused (`[wcs/command-not-ready]`: the message is lost). A binder
+        // makes the call whatever it names (@wcstack/state does); the hint is for tooling and diagnostics.
         commands: [
             { name: "connect" },
-            { name: "send" },
+            { name: "send", requires: ["connected"] },
             { name: "close" },
         ],
     };
@@ -166,6 +169,7 @@ class WebSocketCore extends EventTarget {
     // 自動再接続
     _autoReconnect = false;
     _reconnectInterval = 3000;
+    _reconnectJitter = 0.5;
     _maxReconnects = Infinity;
     _reconnectCount = 0;
     _reconnectTimer = null;
@@ -372,6 +376,8 @@ class WebSocketCore extends EventTarget {
         this._protocols = options.protocols;
         this._autoReconnect = options.autoReconnect ?? false;
         this._reconnectInterval = options.reconnectInterval ?? 3000;
+        const jitter = options.reconnectJitter;
+        this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
         this._maxReconnects = options.maxReconnects ?? Infinity;
         this._binaryType = options.binaryType ?? "blob";
         this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
@@ -387,6 +393,7 @@ class WebSocketCore extends EventTarget {
             this._warnNotReady();
             return;
         }
+        // The DOM lib of TypeScript 6 and later refuses a view over a SharedArrayBuffer here; the browser decides, as before.
         this._ws.send(data);
     }
     _warnNotReady() {
@@ -553,7 +560,7 @@ class WebSocketCore extends EventTarget {
                 return;
             this._reconnectCount++;
             this._doConnect((this._attempt = {}));
-        }, this._reconnectInterval);
+        }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
     }
     // stale-after の見張り。開いている間、最後の open / メッセージから staleAfter ms 何も届かなければ、
     // 接続は失われたとみなす（docs/seam-apps.md、shift-desk: 閉じられずに死んだ接続 — スリープ・NAT・
@@ -805,16 +812,20 @@ class WcsWebSocket extends HTMLElement {
             { name: "protocols", attribute: "protocols" },
             { name: "autoReconnect", attribute: "auto-reconnect" },
             { name: "reconnectInterval", attribute: "reconnect-interval" },
+            { name: "reconnectJitter", attribute: "reconnect-jitter" },
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "binaryType", attribute: "binary-type" },
             { name: "staleAfter", attribute: "stale-after" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
             { name: "send" },
         ],
         commands: [
             { name: "connect" },
-            { name: "sendMessage" },
+            // the Core's `send`, which requires `connected` (see WebSocketCore)
+            { name: "sendMessage", requires: ["connected"] },
             { name: "close" },
         ],
     };
@@ -900,8 +911,8 @@ class WcsWebSocket extends HTMLElement {
     // "undefined" url would reconnect to "undefined"): `null` removes the
     // attribute (the documented default; an empty url does not connect),
     // `undefined` restores the attribute the element started with (wc-bindable
-    // producer guidance P1; React 19 and a direct assignment deliver it,
-    // @wcstack/state does not).
+    // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+    // deliver it).
     get url() {
         return this.getAttribute("url") || "";
     }
@@ -927,6 +938,15 @@ class WcsWebSocket extends HTMLElement {
     }
     set reconnectInterval(value) {
         reflectAttribute(this, "reconnect-interval", value);
+    }
+    // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+    get reconnectJitter() {
+        const attr = this.getAttribute("reconnect-jitter");
+        const parsed = attr ? Number(attr) : 0.5;
+        return Number.isNaN(parsed) ? 0.5 : parsed;
+    }
+    set reconnectJitter(value) {
+        reflectAttribute(this, "reconnect-jitter", value);
     }
     get maxReconnects() {
         const attr = this.getAttribute("max-reconnects");
@@ -1022,6 +1042,7 @@ class WcsWebSocket extends HTMLElement {
             protocols: protocols && protocols.length === 1 ? protocols[0] : protocols,
             autoReconnect: this.autoReconnect,
             reconnectInterval: this.reconnectInterval,
+            reconnectJitter: this.reconnectJitter,
             maxReconnects: this.maxReconnects,
             binaryType: this.binaryType,
             staleAfter: this.staleAfter,

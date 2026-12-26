@@ -389,8 +389,8 @@ export default {
     rt.reqOffset = r.offset;
     this.reqOffset = r.offset;
     this.reqLimit = r.limit;
-    // The command carries this page's url: a command runs before the bindings of its update, so the url the
-    // element holds is still the page before (4.24: <wcs-fetch>'s fetch(url)).
+    // The command carries this page's url: up to @wcstack/state 4.x a command ran before the bindings of its update,
+    // so the url the element held was still the page before (4.24: <wcs-fetch>'s fetch(url); 5.0 applies it first).
     this.$command.loadPage.emit(this.pageUrl);
   },
   retryPage() {

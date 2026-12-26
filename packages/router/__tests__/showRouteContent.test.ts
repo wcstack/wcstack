@@ -58,6 +58,27 @@ describe('showRouteContent', () => {
     expect(typeof showRouteContent).toBe('function');
   });
 
+  it('ガードが例外を投げたら、報告して guard のパスへ移り、前のルートを触らないこと', async () => {
+    const router = document.createElement('wcs-router') as Router;
+    document.body.appendChild(router);
+    const redirect = vi.spyOn(router, 'guardRedirect').mockResolvedValue(undefined as any);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const thrown = new TypeError('x');
+    const last = createMockRoute();
+    const refusing = createMockRoute({ guardCheck: vi.fn().mockRejectedValue(new GuardCancel('failed', '/recipes', { error: thrown })) });
+
+    expect(await showRouteContent(router, createMatchResult([refusing], {}, '/recipes/1'), [last])).toBe(false);
+    await router.connectedCallbackPromise.catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(redirect).toHaveBeenCalledWith('/recipes');
+    expect(last.clearParams).not.toHaveBeenCalled();
+    const told = error.mock.calls.filter(([m]) => String(m).includes('[wcs/guard-failed]'));
+    expect(told).toHaveLength(1);
+    expect(told[0][0]).toContain('"/recipes/1"');
+    expect(told[0][1]).toBe(thrown);
+    vi.restoreAllMocks();
+  });
+
   it('前のルートを非表示にすること', async () => {
     const router = document.createElement('wcs-router') as Router;
     document.body.appendChild(router);

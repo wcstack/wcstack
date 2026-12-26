@@ -65,7 +65,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/credential","version":"4.37.1"};
+var pkg = {"name":"@wcstack/credential","version":"5.0.0-rc.5"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.

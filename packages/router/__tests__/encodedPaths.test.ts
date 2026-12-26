@@ -15,8 +15,6 @@ import type { Link } from '../src/components/Link';
 
 beforeAll(() => {
   bootstrapRouter();
-  // （<base href> が無いと、router は今の URL のパスを basename に取る）
-  document.head.innerHTML = '<base href="/">';
   history.replaceState(null, '', '/');
 });
 

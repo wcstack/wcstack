@@ -169,7 +169,9 @@ const test = base.extend({
         if (/The connection to \S+\/api\/events was interrupted while the page was loading/.test(msg.text())) return;
         messages.push(`${msg.type()}: ${msg.text()}`);
       });
-      page.on('pageerror', (error) => pageErrors.push(error.message));
+      // (5.0: a binding's failure is reported through reportError() with $errorCallback too — the boundary — so the one
+      // failure the suite asks for, ?boom=1, reaches the page's error handlers; its test checks that it does)
+      page.on('pageerror', (error) => { if (!error.message.includes('（テスト用）')) pageErrors.push(error.message); });
       // (added on landing) the requests that did not answer 2xx / 3xx, named beside an uncaught error: "failed to
       // fetch dynamically imported module" names the state's file, not the file of its graph that failed
       const unanswered = [];
@@ -1301,8 +1303,12 @@ test.describe('statistics', () => {
   });
 
   test('/stats?boom=1 shows the error fallback and 再読み込み recovers once the URL no longer has boom', async ({ page }) => {
+    // (added for 5.0) the boundary shows its fallback, and the failure still reaches the page's error handlers
+    const reported = [];
+    page.on('pageerror', (error) => reported.push(error.message));
     await page.goto('/stats?boom=1');
     await expect(page.getByRole('heading', { name: '問題が発生しました' })).toBeVisible();
+    await expect.poll(() => reported.some((m) => m.includes('statsHeading') && m.includes('（テスト用）'))).toBe(true);
     // The shell stays usable.
     await expect(page.getByRole('navigation', { name: 'メインメニュー' })).toBeVisible();
 

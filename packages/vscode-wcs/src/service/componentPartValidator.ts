@@ -18,6 +18,12 @@
  * schema): rows of a list that starts empty say nothing. Deeper than the first key nothing is said: the part may
  * answer the path itself.
  *
+ * **A template it did not read.** The template is read when it is one string literal of the part's module. One built
+ * with `${…}` (`\`<style>${STYLE}</style><wcs-state bind-component="state">…\``), or one of several strings there that
+ * hold a `<wcs-state bind-component>`, is not: its paths go unchecked. Up to 5.0.0-rc.2 that was silent — a typo in such
+ * a template passed, while the same typo in a literal one was reported (the org-planner seam app). It is said once per
+ * part, as `wcs/tag-definition-unread` (info): a limit of the lint, like a definition it has not read.
+ *
  * A finding is in the part's file (`origin`): the CLI reports it there, once however many pages mount the part, and
  * the IDE shows it where the page names the part — the import map's entry for the tag or the tag's first element
  * (the methods), the element that mounts it (the template).
@@ -155,6 +161,21 @@ export function validateClassPartTemplates(
   walkMountSites(text, bindAttribute, parts, ({ site, inside, at, top }) => {
     const part = site.part;
     const template = part.template;
+    const unread = part.templateUnread;
+    if (unread !== null && !said.has(`${part.path}\u0000${unread.start}\u0000${part.tag}`)) {
+      said.add(`${part.path}\u0000${unread.start}\u0000${part.tag}`);
+      let position = positions.get(part);
+      if (position === undefined) positions.set(part, (position = createPositionMapper(part.text)));
+      out.push({
+        code: WcsDiagnosticCode.TagDefinitionUnread,
+        start: top.valueStart,
+        end: top.valueEnd,
+        message: msgs.partTemplateUnread(part.tag, unread.reason),
+        severity: 'info',
+        tag: part.tag,
+        origin: { path: part.path, start: unread.start, end: unread.end, startPosition: position(unread.start), endPosition: position(unread.end) },
+      });
+    }
     if (template === null) return;
     // the object the part is mounted on is not on the page's tree: the page's own binding says so, once
     if (at !== null && !known(at)) return;

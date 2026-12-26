@@ -19,9 +19,17 @@ import type { Router } from "./Router";
 // その時の値はコピーされる。README の明記された制限）。
 const MIRRORED_ATTRIBUTES: readonly string[] = ['title', 'rel', 'target', 'download', 'hreflang', 'lang', 'dir'];
 
+/** `href` を渡されたリンクの警告を出したか（1 ページに 1 回 — `for:` の行が同じことを言い続けない） */
+let hrefWarned = false;
+
+/** テスト用: 「1 ページ 1 回」を跨いで検証するためのリセット */
+export function _resetHrefWarning(): void {
+  hrefWarned = false;
+}
+
 export class Link extends HTMLElement implements ILink {
   static get observedAttributes(): string[] {
-    return ['to', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
+    return ['to', 'href', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
   }
 
   private _childNodeArray: Node[] = [];
@@ -31,6 +39,7 @@ export class Link extends HTMLElement implements ILink {
   private _anchorElement: HTMLAnchorElement | null = null;
   private _initialized: boolean = false;
   private _onClick?: (e: MouseEvent) => void;
+  private _href: unknown = undefined;
 
   constructor() {
     super();
@@ -54,6 +63,34 @@ export class Link extends HTMLElement implements ILink {
     reflectAttribute(this, "to", value);
   }
   
+  /**
+   * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+   * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+   * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+   */
+  get href(): unknown {
+    return this._href;
+  }
+
+  set href(value: unknown) {
+    this._href = value;
+    this._checkHref();
+  }
+
+  /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+  private _checkHref(): void {
+    if (hrefWarned || this.hasAttribute('to') || inSsr()) return;
+    setTimeout(() => {
+      if (hrefWarned || !this.isConnected || this.hasAttribute('to')) return;
+      hrefWarned = true;
+      console.warn(
+        `[@wcstack/router] [wcs/link-href] A <${config.tagNames.link}> was given "href" and has no "to": its destination is ` +
+        `"to", so its <a> has no href and a click does nothing. Write to="/path", or bind data-wcs="to: …".`,
+        this,
+      );
+    });
+  }
+
   /**
    * 最寄りの Router を返す。
    *
@@ -176,7 +213,7 @@ export class Link extends HTMLElement implements ILink {
   }
 
   /**
-   * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+   * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
    * hides the accessor: take it in through the setter
    */
   private _adoptOwnTo(): void {
@@ -184,6 +221,12 @@ export class Link extends HTMLElement implements ILink {
       const value = (this as { to: string | null | undefined }).to;
       delete (this as { to?: unknown }).to;
       this.to = value;
+    }
+    // (an `href` written then is one too; the accessor says so — its own reader finds it as it was)
+    if (Object.prototype.hasOwnProperty.call(this, "href")) {
+      const value = (this as { href: unknown }).href;
+      delete (this as { href?: unknown }).href;
+      this.href = value;
     }
   }
 
@@ -307,6 +350,10 @@ export class Link extends HTMLElement implements ILink {
       if (this._anchorElement) {
         this._updateActiveState();
       }
+      return;
+    }
+    if (name === 'href') {
+      if (newValue !== null) this._checkHref();
       return;
     }
     if (name === 'to' && oldValue !== newValue) {

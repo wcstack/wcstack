@@ -109,8 +109,8 @@ export class WcsWorker extends HTMLElement {
   // "undefined" src would spawn a Worker from "undefined"): `null` removes the
   // attribute (the documented default; an empty src does not spawn),
   // `undefined` restores the attribute the element started with (wc-bindable
-  // producer guidance P1; React 19 and a direct assignment deliver it,
-  // @wcstack/state does not).
+  // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+  // deliver it).
 
   get src(): string {
     return this.getAttribute("src") || "";

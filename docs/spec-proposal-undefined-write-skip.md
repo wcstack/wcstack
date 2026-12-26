@@ -123,4 +123,6 @@ wc-bindable-protocol v0.10.0 は、入力と command を生きた要素に適用
 
 **wcstack の扱い（2026-10-10）**: @wcstack/state 4.0.0 は「常にスキップ」（4.0 の B8、`src/dom/wc.ts` / `src/dom/view.ts`）を変えず、applier プロファイルを宣言しない（A1 は満たす）。A2 に合わせると、3.x からの挙動が変わり（値 → `undefined` で要素の値が初期状態に戻る。`examples/router-spa` の詳細 url はこれに依存している）、その前に I/O ノードが P1 を満たしている必要があるため。差は §4 の注の場合だけ: 値から `undefined` に変わったパスについて、state は最後の値を要素に残し、A2 は要素を初期状態に戻す。クリアしたいときは今までどおり `null` を書く。A2 に合わせるかは 4.0.0 の後に改めて判断する。
 
+**wcstack の扱い（2026-12-03、5.0 — 未リリース）**: @wcstack/state 5.0 は A2 に合わせた（[v5-direction-2026-11.md](./v5-direction-2026-11.md) §8 の 7、2026-11-28 の著者の決定）。前回の評価が別の値なら `undefined` をそのまま書き、無いか `undefined` なら書かない。値を作って代わりに書くことはしない。前回の評価は、書いたかどうかを問わない（要素がすでに持っていた値、`#init=element` の種、要素が書き戻した値を含む）。「生きた要素からバインディングを外すのは `undefined` の評価として扱う」（SHOULD）は入れていない: state の束縛は、行・枝・解放した内容と、要素ごと無くなる。例外は `<wcs-state>` を取り替えたページで、要素は前の state の値を持ったまま新しい state に束ねられる。`examples/router-spa` は、最後に開いた商品を state が持つ形に書き換えた。プロファイルを名乗るのは、A3（コマンドの完了を呼び手に返す）に合わせた後。
+
 I/O ノードは、state の方針とは別に P1 に合わせる。React 19（値のあった prop を外すと `undefined` を代入する）、@wcstack/signals の `bindInput`、直接の代入は `undefined` を届けるので、「準拠 binder は `undefined` を届けない」を前提にした防御は成り立たない。

@@ -21,8 +21,8 @@ import { validateAriaAttributes } from "../service/ariaValidator.js";
 import { validateLiveRegions } from "../service/liveRegionValidator.js";
 import { validateFormInputs } from "../service/formInputValidator.js";
 import { validateBindingHosts } from "../service/bindingHostValidator.js";
+import { validateForeignContent } from "../service/foreignContentValidator.js";
 import { validateIoAttributes } from "../service/ioAttributeValidator.js";
-import { validateCommandArguments } from "../service/commandArgumentValidator.js";
 import { validateOutputPathWrites } from "../service/outputPathValidator.js";
 import { validateDocumentEnv } from "../service/documentEnvValidator.js";
 import { validatePackageLoads } from "../service/packageLoadValidator.js";
@@ -31,7 +31,7 @@ import { validateScanDeclarations } from "../service/scanDeclarationValidator.js
 import { validateRecursion } from "../service/recursionValidator.js";
 import { validateConfigDeclarations } from "../service/configDeclarationValidator.js";
 import { validateNamedState } from "../service/namedStateValidator.js";
-import { validateMountAttributes } from "../service/mountAttrValidator.js";
+import { validateMountAttributes, validateMountPathTaken } from "../service/mountAttrValidator.js";
 import { validateScopeDeclarations } from "../service/scopeDeclarationValidator.js";
 import { validateSemantics } from "../service/semanticValidator.js";
 import { validateScriptStateUses } from "../service/scriptStateUseValidator.js";
@@ -44,10 +44,11 @@ import {
 import { validateCollectionMutations } from "../service/collectionMutationValidator.js";
 import { validateStreamDeclarations } from "../service/streamDeclarationValidator.js";
 import { validateHtmlSinkInputs } from "../service/htmlSinkInputValidator.js";
-import { validateV5Migration } from "../service/v5MigrationValidator.js";
+import { validateStorageKeys } from "../service/storageKeyValidator.js";
+import { validateCommandRequires } from "../service/commandRequiresValidator.js";
 import { validateEventsBeforeBinding } from "../service/eventBeforeBindingValidator.js";
 import { validateModuleTopReads } from "../service/moduleTopReadValidator.js";
-import { validateStateAbsent, validateStateSchemaDrift, validateStateSources } from "../service/stateSourceValidator.js";
+import { validateStateAbsent, validateStateObjects, validateStateSchemaDrift, validateStateSources } from "../service/stateSourceValidator.js";
 import { isMustacheDisabled } from "../service/stateBehavior.js";
 import { findAllMustacheSyntax } from "../service/templateSyntax.js";
 import type { FileReader } from "../service/statePathResolver.js";
@@ -146,6 +147,9 @@ function validateScope(text: string, options: ValidateDocumentOptions, env: stri
   const found = [
     ...validateText(text, options, applicationSchema, env),
     ...validateStateSources(text, stateTagName, options.locale, fileReader),
+    // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
+    // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
+    ...validateStateObjects(text, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
     ...validateStateSchemaDrift(text, stateTagName, options.locale, fileReader, applicationSchema),
@@ -233,11 +237,13 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   // bindings on an element where they never take effect: on <body> / <html> (the state binds what is inside <body>),
   // an event handler on a <wcs-link> (its host is display: none)
   out.push(...validateBindingHosts(text, bindAttribute, stateTagName, locale));
+  // an HTML element in <svg> / <math> content that the browser's parser puts outside it (and outside a template there)
+  out.push(...validateForeignContent(text, locale));
   // a literal attribute of a built-in tag that does not mean what was written: a root-margin without px or %, a
   // sensor's frequency that is not a positive number, a target that names an id as a tag
   out.push(...validateIoAttributes(text, bindAttribute, locale));
-  // `on*: $command.x` wired straight to a command that takes data: the event lands in the data's place
-  out.push(...validateCommandArguments(text, bindAttribute, locale));
+  // (`wcs/command-event-argument` — `on*: $command.x` wired straight to a command that takes data — was retired in 5.0:
+  // the direct form emits with no arguments)
   // what the user types, bound to an HTML sink (`html: question` with `value: question` on a <textarea>)
   out.push(...validateHtmlSinkInputs(text, bindAttribute, locale));
   // `eventToken.message:` on a <wcs-sse url="…"> that connects before the state binds it: its first events are lost
@@ -278,8 +284,11 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   out.push(...validateWatchDeclarations(text, stateTagName, locale, fileReader, bindAttribute, applicationSchema));
   // `$stream` entries the runtime refuses when it takes the state in (no `source`, a `fold` without `initial`)
   out.push(...validateStreamDeclarations(text, stateTagName, locale));
-  // what 5.0 changes, as far as the markup and the scripts show it (docs/migration-v5.md): info
-  out.push(...validateV5Migration(text, bindAttribute, stateTagName, locale, fileReader));
+  // the key of a <wcs-storage> given as `key`, which 5.0 does not read
+  out.push(...validateStorageKeys(text, bindAttribute, stateTagName, locale, fileReader));
+  // a command whose `requires` (wc-bindable 0.11) the page does not look at, or emits without checking: the element
+  // refuses it until then (the runtime's [wcs/command-not-ready])
+  out.push(...validateCommandRequires(text, bindAttribute, stateTagName, locale, fileReader));
   // `$scan` 宣言（runtime の scan/processScanDeclaration.ts と同じ診断 code。3 コード持ち）
   out.push(...validateScanDeclarations(text, stateTagName, locale));
   // `$recursion` 宣言と `**` の使い方（runtime の recursion/ と同じ診断 code）。
@@ -290,6 +299,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   out.push(...validateNamedState(text, bindAttribute, stateTagName, locale));
   // mount= の値検証（runtime の validateVolumeMountPath と同条件・同文言 — name= の鏡映と対称）
   out.push(...validateMountAttributes(text, stateTagName, locale));
+  // mount= のパスにルートの state が値を持っている（runtime はボリュームを拒む）
+  out.push(...validateMountPathTaken(text, stateTagName, locale, fileReader));
   // ボリュームが受け付けない宣言・bind-component と併記した読み込み（4.0 の scopes/volume.ts・component.ts と同条件）
   out.push(...validateScopeDeclarations(text, stateTagName, locale));
   // 単一カテゴリの validator は集約時に code を付与する。

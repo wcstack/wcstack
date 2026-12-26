@@ -246,10 +246,27 @@ structured clone 境界での失敗は never-throw で `error` に落とし、ra
 ### 残る作業
 
 1. ~~`@wcstack/state` の同値ガードを `semantics: "event"` で迂回する~~ → 実施済み（§6.2）。
-2. `state` を含む全 231 property の明示注釈（DevTools / remote / SSR 向け。互換性への影響は無い）。
+2. ~~`state` を含む全 231 property の明示注釈（DevTools / remote / SSR 向け。互換性への影響は無い）。~~ → 実施済み: 公開中の 4.34.0 で、51 の要素の宣言は 272 の property すべてに `semantics` を持つ（`state` 241、`event` 30、`handle` 1）。`wcs-router` と `RenderCore` も同じ。DCC が生成する宣言には付かない（未指定）。
 3. React adapter の現行 local-state 転写を characterization test で固定する（上流リポジトリ）。
-4. event / handle の追加 surface を設計し、既存 `[ref, values]` API を壊さず試す（上流リポジトリ）。
+4. event / handle の追加 surface を設計し、既存 `[ref, values]` API を壊さず試す（上流リポジトリ）。 → adapter の `onUpdate`（更新のたびに呼ばれる）。`@wc-bindable` 0.11 から（[wc-bindable-protocol#42](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/42)）。
 5. managed URL の lifetime は adapter 変更と分離して node ごとに決める。
+
+> **追記（2026-12-06、フィールドを上流に提案した）**: `semantics` は wcstack の宣言のフィールドで、wc-bindable の仕様の
+> フィールドではない。仕様は 0.13 から、こうしたキーの置き場所を定めている（SPEC.md § Schema「Keys of a producer's
+> own」: `:` を含むキーの下に置く。`:` の無いキーは、後の改訂が意味を与えうる）。だからこのフィールドは、仕様のものに
+> なるか、移すかのどちらかになる。著者は、キーをそのまま使って提案すると決めた:
+> [wc-bindable-protocol#118](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/118) —— `async` や
+> `requires` と同じ、宣言だけの印。無い場合は未指定、consumer の知らない値は無いものとして読み、発見は値を検証しない
+> （後から 4 つ目の種類を足せるように）。adapter がこの印をどう使うか、Extension 2（再同期は出来事をもう一度知らせる。
+> handle は `JsonValue` でない）と Extension 4 は、提案に入れていない。
+>
+> **追記（2026-12-06、回答）**: 上流は提案どおり採用した（wc-bindable-protocol#118 の決定、2026-12-05）。キーは仕様の
+> ものになるので、wcstack の宣言は今の場所のまま使う。1.0 には入らない: リリース候補は修正だけを受け付け、1.0.0-rc.3 は
+> このフィールドを「後から追加的に答えられる未決の問い」に挙げた。1.0.0 の後の最初の改訂で `initial` と一緒に入り、
+> その改訂は version `2` になる: フィールドを使う宣言は、そのとき `version: 2` を名乗るのが望ましく（SHOULD）、
+> `version: 1` のまま持つ宣言も有効なまま。その改訂に残された問い: ラッパー（`RemoteCoreProxy`、合成した shell）が
+> フィールドを運ぶか —— 今はどちらも記述子を作り直すので、落ちる。wcstack の側は、改訂が出たら 51 の要素の宣言を
+> `version: 2` にする。
 
 ## 6.2 最初の consumer は `@wcstack/state` 自身
 

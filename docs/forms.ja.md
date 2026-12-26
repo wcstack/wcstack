@@ -11,13 +11,13 @@
 | IME で変換中の欄に state が書く（正規化する setter、別のタブの下書き） | 4.22 までは、書き込みが変換を切り、文字がもう一度打たれた（`やまだ` → `ヤヤマヤマダヤマダ`）。4.23 から、書き込みは変換の終わりを待つ（`forms` add-on）。 | 何もしない。正規化は setter で。キャレットは[打った文字を変える欄](#打った文字を変える欄)。 |
 | Enter で変換を確定する | `keydown` は、ほかの Enter と同じにページのハンドラに届く: 単語の途中でフォームが送られ、ウィザードが進む。 | 変換中のキーは無視する: [変換中の Enter](#変換中の-enter)。 |
 | 双方向の欄に出力フィルタ（`value: code\|upper`） | 1 打鍵ごとに欄が書き直される: キャレットが末尾に飛び、state は整形済みの文字を受け取る。 | 書かない。setter で整形するか、整形した文字は別の要素に出す。4.23 から lint が知らせる（`wcs/two-way-output-filter`）。 |
-| 数を打つ（`value: count`） | 要素が書くのは文字列: `count + 1` は `"51"`。 | `valueAsNumber: count`、または入力フィルタ `value\|number: count`。4.23 から lint が知らせる（`wcs/number-written-as-string`）。 |
+| 数を打つ（`value: count`） | 5.0から、`<input type="number">` は数値を書く（数値を持たない間は `null`）。ほかの欄が書くのは文字列: `count + 1` は `"51"` —— 4.x までの数値の入力も同じ。 | 数値の入力では何もしない。ほかの欄では `valueAsNumber: count`、または入力フィルタ `value\|number: count`。4.23 から lint が知らせる（`wcs/number-written-as-string`）。 |
 | ブラウザやパスワード管理が欄を埋める | `input` と `change` が出れば、打ったのと同じ。`change` だけ、またはイベントなしだと、4.22 までは state に届かなかった。4.23 から、`change` のときと、`submit` のハンドラが走る前に届く。 | 何もしない。イベントなしの値も読まれるよう、`<form>` の `submit` のハンドラから送る。 |
 | `<button type="reset">`、`form.reset()` | 4.22 までは、欄が空になり、state は全部持ったままだった。4.23 から、state が reset 後の値になる。 | 何もしない。既定値がマークアップのものでないなら、メソッドで state を戻す。 |
 | ルートの state（`src=`、インラインのモジュール）を読み込んでいる間に、router がフォームを見せる | 4.26 までは、送信がブラウザの GET になってパスワードが URL に載り、打った値は state がフォームを束ねたときに消えた。4.27 から、ブラウザは送らず、打った値は戻り、送信はフォームを束ねた後にやり直す（`forms` 後付け）。 | 送信を `#prevent` で束ねる（`onsubmit#prevent: send`）。 |
 | 入力の行が動く（並べ替え、↑ / ↓） | 同じ行のオブジェクトを動かせば、行の要素が持つものは行に付いていく。値を書き移すと、位置に残る。 | オブジェクトを並べ替える。[入力の行](#入力の行)。 |
 | 行の radio が同じ `name` | ブラウザは全部の行を 1 つのグループにする: ページ全体で 1 つしか選ばれない。 | 行ごとの name。4.23 から lint が知らせる（`wcs/radio-name-shared`）。 |
-| 行の radio が、`radio:` の後ろに書いた束縛から値をもらう | 束縛は書いた順に当たる: `radio: x; attr.value: .value` はブラウザの既定の `"on"` と比べ、最初の描画ではどの radio も選ばれない。何も知らせず、後から state に書くと正しいものが選ばれる。`checkbox:` も同じ。 | 値を先に: `attr.value: .value; radio: x`。4.29 から lint が知らせる（`wcs/radio-before-value`）。 |
+| 行の radio が、`radio:` の後ろに書いた束縛から値をもらう | 5.0から、要素の `radio:` / `checkbox:` はほかの束縛の後に当たる: どちらの順でも行の値と比べる。4.x までは書いた順に当たり、`radio: x; attr.value: .value` はブラウザの既定の `"on"` と比べ、最初の描画ではどの radio も選ばれず、何も知らせなかった。`checkbox:` も同じ。 | 5.0 では何もしない。4.x では値を先に: `attr.value: .value; radio: x`（lint が知らせた。4.29〜4.34: `wcs/radio-before-value`）。 |
 | 自作のフォーム部品 | 片方向に宣言するか、宣言が無いと、何も知らせずにデータを失う。 | `value` を `properties` と `inputs` の両方に: [自作のフォーム部品](#自作のフォーム部品)。 |
 
 ## IME で変換する文字
@@ -114,15 +114,18 @@ export default {
 
 ## 数
 
-要素の `value` は文字列です。数に束ねると、最初の編集で数が文字列になり、`+` は連結になります。
+5.0から、`<input type="number">` の双方向の `value:` は数値を書き、欄が数値を持たない間 —— 空欄、まだ数でない文字（`-`・`1e`）—— は `null` を書きます。「未入力」はゼロと区別され、打っている途中の `1.0` が `1` に書き直されることもありません。
+
+ほかの欄の `value` は文字列です —— 文字の入力・range・`<select>`・`<textarea>`、そして 4.x までの数値の入力。数に束ねると、最初の編集で数が文字列になり、`+` は連結になります。
 
 ```html
-<input type="number" data-wcs="valueAsNumber: count">   <!-- number・range・日付と時刻の type -->
+<input type="number" data-wcs="value: count">          <!-- 5.0: 数値か null -->
+<input type="range" data-wcs="valueAsNumber: level">   <!-- number・range・日付と時刻の type -->
 <input data-wcs="value|number: count">                  <!-- どの欄でも: 入力フィルタ -->
 <select data-wcs="value|int: size">…</select>
 ```
 
-空にした欄: `valueAsNumber:` は `NaN` になります（state はその `NaN` を書き戻し、ブラウザは解釈できない値だと報告します）。`value|number:` は `0` になります。「未入力」をゼロと区別したいなら、文字のまま持ち（`value: countText`）、getter で変換します。
+空にした欄: `valueAsNumber:` は `NaN` になります（state はその `NaN` を書き戻し、ブラウザは解釈できない値だと報告します）。`value|number:` は `0` になります。4.x で「未入力」をゼロと区別したいなら、文字のまま持ち（`value: countText`）、getter で変換します。
 
 ## 利用者が打たなかった値
 
@@ -198,5 +201,5 @@ send(e) {
 }
 ```
 
-- **`body` が先、`trigger` が後** — `data-wcs` でも、メソッドでも。コマンド（`command.fetch: $command.post`）はその場で走り、同じ更新の束縛が当たるより前です: それが始める要求は、要素が前から持っていた本文を運びます。
+- **`body` が先、`trigger` が後** — `data-wcs` でも、メソッドでも（5.0 は、どちらの順でも要素の入力を `trigger` より先に当てます）。コマンド（`command.fetch: $command.post`）はその場で走ります: 5.0からは、メソッドが emit の前に書いた `body` を持って。4.x までは同じ更新の束縛が当たるより前で、要求は要素が前から持っていた本文を運びました。
 - **`<wcs-fetch>` は `body` を 1 回だけ使います**: 要求の後には持っていません。同じ文字列をもう一度書いても、state にとっては変更でないので書かれず、再送は本文なしで出ます。新しいオブジェクトを書きます（上のとおり）— それは必ず変更です。4.23 から `<wcs-fetch>` が、本文のあった要求の後で `POST`・`PUT`・`PATCH` が本文なしで出るときに警告します（`[wcs/fetch-body-gone]`）。

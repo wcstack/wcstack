@@ -31,6 +31,8 @@ app.unmount();
 npm install -D @wcstack/testing @wcstack/state @wcstack/server vitest happy-dom
 ```
 
+5.0（未リリース）から、パッケージは Node 22 以降を宣言します（`engines`）。
+
 `@wcstack/state` と `@wcstack/server` は peer です: `mount()` は state で要素を登録し、server の `waitForReady` で待ちます — `renderToString` がシリアライズ前に使う安定化ループそのものなので、`<wcs-router>` の初回ルート、要素を追加する `$connectedCallback`、`<wcs-state>` のバインディング構築が 1 呼び出しで揃います。vitest なら `environment: 'happy-dom'` を設定するだけ。素の Node では `installDom()` を使います。
 
 ## API

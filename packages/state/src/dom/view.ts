@@ -8,43 +8,25 @@ import { raise, M } from "../messages";
 import { hooks } from "../hooks";
 
 /**
- * `on*:` bindings of bubbling events are delegated: one listener per event type on the root
- * (so `event.currentTarget` is the root — decided 2026-09-25), which runs the handlers of the
- * elements the event passed, innermost first. Inside a block the handler is not attached to the
- * element at all: the block's top node carries the block, which finds its handlers from its plan
- * when an event passes (Block.dispatch). Outside any block (a root-level element), where a
- * block's content can shift before the element (see compilePlan), and on a custom element, the
- * handler is stored on the element. A custom element may dispatch such an event without bubbling
- * (the root never hears it): that one is heard on the element. A non-bubbling event type gets a
- * listener on the element itself.
+ * 5.0: an `on*:` handler listens on its element (`event.currentTarget` is the element; `#stop` stops the page's own
+ * listeners on its ancestors; an ancestor's `stopPropagation()` keeps it from running only if it comes first, as the
+ * DOM orders them; an element moved under another root still runs it). `on*#direct:` says the same and is still
+ * accepted. Up to 4.x a bubbling event was delegated by default — 5.0 delegates only `on*#delegate:`, through the
+ * delegation add-on (one listener per type on the root, `currentTarget` the root).
  *
- * `on*#direct:` is not delegated: a listener on the element itself, as 3.x (`currentTarget` is the
- * element) — `#stop` stops the page's own listeners on its ancestors, an ancestor's
- * `stopPropagation()` does not keep it from running, and an element moved under another root still
- * runs it. In a block (a row, a branch) it is attached with the block and removed when the block
- * goes. It runs where the DOM puts it: an outer `#direct` runs before the delegated handlers inside
- * it (they run at the root), so an inner `#stop` stops it only if the inner one is `#direct` too.
+ * The handler runs while its element is the page's: a row's or a branch's while its block is alive, a root-level
+ * element's while it is connected. So the elements a page threw away — a removed row an outer handler would still
+ * see in the same event, the old content of a rebuilt scope (#417 / #419) — run nothing, as a delegated handler never
+ * heard them. The check replaces a cleanup per handler and row (no closure is made as a row is built).
  */
 export function attachEvent(engine: Engine, node: Node, s: Spec, row: StateRow | null, block: Block | null): void {
   const fn = s.listener!;
-  const h = (e: Event): void => fn(e, row);
-  if (s.delegated) {
-    const key = engine.delegate(s.name);
-    const prev = (node as any)[key];
-    // two of one type on one element (`onclick: a; onclick: b`): both run
-    (node as any)[key] = prev === undefined ? h : (e: Event): void => {
-      prev(e);
-      h(e);
-    };
-    if (s.custom) node.addEventListener(s.name, (e) => e.bubbles || h(e));
-  } else {
-    node.addEventListener(s.name, h);
-    if (s.direct && block !== null) (block.cleanups ??= []).push(() => node.removeEventListener(s.name, h));
-  }
+  const h = (e: Event): void => {
+    if (block ? block.alive : node.isConnected) fn(e, row);
+  };
+  if (s.delegated) hooks.delegateTo!(engine, node, s, h);
+  else node.addEventListener(s.name, h);
 }
-
-/** Events that bubble: the only ones a delegated listener can see. */
-export const BUBBLING = new Set(["click", "dblclick", "input", "change", "submit", "keydown", "keyup", "mousedown", "mouseup", "pointerdown", "pointerup"]);
 
 import { attachCommand, attachEventToken, attachProperty, attachSpread, whenDefined, type Bindable } from "./wc";
 
@@ -87,10 +69,8 @@ export interface Spec {
   initial: unknown;
   /** Event handler, run for the row of the block the element is in (null outside rows). */
   listener: ((e: Event, row: StateRow | null) => void) | null;
-  /** An event binding whose type bubbles: dispatched from the root listener. */
+  /** `on*#delegate:` of a type that bubbles: run by the root's listener (the delegation add-on — see attachEvent). */
   delegated: boolean;
-  /** `on*#direct:`: a listener on the element itself (see attachEvent). */
-  direct: boolean;
   /** The row plan of a nested `for`. */
   plan: RowPlan | null;
   /** The branches of an `if` / `elseif` / `else` chain. */
@@ -101,9 +81,8 @@ export interface Spec {
   twoWay: string | null;
   /** On a custom element: the binding is resolved when the element's class is defined. */
   custom: boolean;
-  /** `#init=` / `#sync=` (binding authority on wc-bindable members). */
+  /** `#init=` (binding authority on wc-bindable members; 5.0 removed `#sync=`). */
   init: string | null;
-  sync: string | null;
   /** `#ro`: the element never writes back. */
   ro: boolean;
   prevent: boolean;
@@ -128,11 +107,9 @@ export interface RowPlan {
   scratch: Node[];
   /** The child-index path of every bound node (from the fragment). */
   nodePaths: number[][];
-  /** The node paths a block resolves when it is built (the others serve only delegated events). */
+  /** The node paths a block resolves when it is built. */
   build: number[];
-  /** The delegated event specs found through the block (by their node paths) when an event passes. */
-  events: Spec[];
-  /** The specs bound as a block is built (all but `events`). */
+  /** The specs bound as a block is built. */
   specs: Spec[];
   /** The block renders exactly one top-level node. */
   single: boolean;
@@ -205,7 +182,7 @@ export class Binding {
   }
 
   apply(): void {
-    if (this.chain !== null) {
+    if (this.chain) {
       this.chain.update();
       return;
     }
@@ -214,22 +191,19 @@ export class Binding {
     // again — but an element input keeps the object it already has, and an HTML sink the markup it
     // parsed (a TrustedHTML does not change: parsing it again would rebuild the nodes). A radio is
     // set again: checking another one of its group unchecked it.
-    if (v === this.value && this.kind !== K_RADIO && (typeof v !== "object" || v === null || this.kind === K_CUSTOM || this.kind === K_HTML || isHtmlSink(this.name))) return;
+    if (v === this.value && this.kind !== K_RADIO && (typeof v !== "object" || !v || this.kind === K_CUSTOM || this.kind === K_HTML || isHtmlSink(this.name))) return;
     if (this.value === HOLD) {
       this.value = v;
       return;
     }
     const n = this.node as any;
     if (this.kind === K_CUSTOM) {
-      if (v === undefined) {
-        // an element input keeps its own value when state has no opinion (B8)
-        this.value = v;
-        return;
-      }
+      // (5.0: undefined after a value is written as it is, and the element restores what it started with — the wc-bindable
+      // applier profile's A2. With no value before it the two are equal, and nothing is written: "no opinion")
       this.value = v;
       this.applying = true;
       try {
-        if (n[this.name] !== v) n[this.name] = v;
+        if (v === undefined || n[this.name] !== v) n[this.name] = v;
       } finally {
         this.applying = false;
       }
@@ -263,7 +237,7 @@ export class Binding {
       if (n.checked ? has : !has) return;
       v = has ? arr.filter((x) => x !== e) : [...arr, e];
     } else {
-      v = pipe(this.inFilters, n[this.name]);
+      v = pipe(this.inFilters, this.name === "value" ? fieldValue(n) : n[this.name]);
       // the element shows its own value now, not the last applied one: the next apply runs (NaN
       // equals nothing) — a write in the same drain may put that value back (a reset, a validation)
       this.value = NaN;
@@ -274,6 +248,23 @@ export class Binding {
 
 /** A property that is the element's content (its children are a value). */
 export const isContent = (name: string): boolean => name === "textContent" || name === "innerText" || name === "innerHTML";
+
+/**
+ * 5.0: a binding applied after the others — of its element as it is bound (dom/plan.ts elementSpecs), and of its
+ * update's pass (the drain): `radio:` / `checkbox:` compare the element's value, and a `trigger` starts what the
+ * element's inputs configure. Up to 4.x the order written (and, in an update, the order the state was written) ran
+ * `trigger: go; url: listUrl` before the url was there, and `radio: theme; attr.value: .value` before the value.
+ */
+export function isLast(b: { kind: number; name: string }): boolean {
+  return b.kind === K_RADIO || b.kind === K_CHECKBOX || b.name === "trigger";
+}
+
+/**
+ * A control's `value` as state gets it. 5.0: a number input's is a number, and null while it holds none — empty, or
+ * text that is not a number yet (`-`, `1e`: a browser gives "" for both; a DOM that does not sanitize, as happy-dom,
+ * gives the text).
+ */
+const fieldValue = (n: any, v = n.value): unknown => (n.type !== "number" ? v : v && !isNaN(v) ? +v : null);
 
 /**
  * Writes `v` to the element: the kinds that need nothing but the node and the name (the
@@ -297,8 +288,9 @@ export function applyTo(kind: number, n: any, name: string, v: unknown): void {
         else if (v !== undefined) n[name] = trustHtml(v);
       } else if (v !== undefined) {
         // undefined: an element input keeps its own value when state has no opinion (B8);
-        // never re-write what the element already shows (keeps the caret while typing)
-        if (n[name] !== v && !(name === "value" && n.value === String(v))) n[name] = v;
+        // never re-write what the element already shows (keeps the caret while typing; a number input's
+        // `1.0` or `-` being typed shows the 1 or the null it wrote)
+        if (n[name] !== v && !(name === "value" && (n.value === String(v) || fieldValue(n) === v))) n[name] = v;
         // a select's value may name an option not rendered yet: kept for reselect
         if ((name === "value" || name === "selectedIndex") && n.localName === "select") n[SELECTED] = [name, v];
       }
@@ -368,36 +360,8 @@ export class Block {
     this.plan = plan;
   }
 
-  /**
-   * An event of `type` reached this block's top node: runs the handlers of the block's
-   * elements it passed, innermost first. Returns true when one of them stopped it.
-   */
-  dispatch(type: string, e: Event): boolean {
-    const target = e.target as Node;
-    const plan = this.plan;
-    // the specs are in document order (an element's own together): the elements the event passed
-    // are met outermost first, so each one's handlers go in front — innermost first
-    const hits: Spec[][] = [];
-    let last: Node | null = null;
-    for (const s of plan.events) {
-      if (s.name !== type) continue;
-      const path = plan.nodePaths[s.node];
-      const n = nodeAt(this.nodes === null ? this.first : this.nodes[path[0]], path, 1);
-      if (!n.contains(target)) continue;
-      if (n !== last) hits.unshift([]);
-      hits[0].push(s);
-      last = n;
-    }
-    // stopPropagation stops the elements further out, not the rest of the same element's (as the DOM)
-    for (const own of hits) {
-      for (const s of own) s.listener!(e, this.row);
-      if (e.cancelBubble) return true;
-    }
-    return false;
-  }
-
   get last(): ChildNode {
-    return this.nodes === null ? this.first : this.nodes[this.nodes.length - 1];
+    return this.nodes ? this.nodes[this.nodes.length - 1] : this.first;
   }
 
   /**
@@ -407,7 +371,7 @@ export class Block {
    */
   head(): ChildNode {
     const v = this.lead;
-    return (v === null ? null : v.headAt(this.first)) ?? this.first;
+    return (v ? v.headAt(this.first) : null) ?? this.first;
   }
 
   /**
@@ -427,17 +391,17 @@ export class Block {
   }
 
   removeNodes(): void {
-    if (this.nodes === null) this.first.remove();
+    if (!this.nodes) this.first.remove();
     else removeContiguous(this.head(), this.last);
   }
 
   /** Stops the block: runs its cleanups, unregisters its bindings, disposes the views nested in it. */
   dispose(engine: Engine): void {
     this.alive = false;
-    if (this.cleanups !== null) for (const c of this.cleanups) c();
+    if (this.cleanups) for (const c of this.cleanups) c();
     const bs = this.bindings;
-    if (bs !== null) for (let i = 0; i < bs.length; i++) engine.unregister(bs[i]);
-    if (this.children !== null) for (const c of this.children) c.dispose();
+    if (bs) for (let i = 0; i < bs.length; i++) engine.unregister(bs[i]);
+    if (this.children) for (const c of this.children) c.dispose();
   }
 }
 
@@ -496,7 +460,7 @@ export function listFor(engine: Engine, p: Pattern, row: StateRow | null, anchor
     return engine.childList(parent, p);
   } catch (error) {
     engine.failAt(error, p.path, anchor, "for");
-    return parent === null ? engine.rootLists.get(p)! : parent.children!.get(p)!;
+    return parent ? parent.children!.get(p)! : engine.rootLists.get(p)!;
   }
 }
 
@@ -507,7 +471,7 @@ export function listFor(engine: Engine, p: Pattern, row: StateRow | null, anchor
 export function adopt(engine: Engine, b: Binding, register: boolean): void {
   if (register) engine.register(b);
   const owner = b.owner;
-  if (owner !== null) (owner.bindings ??= []).push(b);
+  if (owner) (owner.bindings ??= []).push(b);
 }
 
 /** The block built by the last buildBlock call (taken right after it; saves an allocation per row). */
@@ -536,7 +500,7 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
   let all: ChildNode[] | null = null;
   // SSR hydration: the server's nodes, where they are (the add-on put the plan's nodes in them in
   // `nodes`); the view then inserts an empty fragment
-  const adopted = hooks.adopt?.(plan, fv === null ? at! : fv.anchor, fv !== null);
+  const adopted = hooks.adopt?.(plan, fv ? fv.anchor : at!, fv !== null);
   const single = !adopted && plan.single;
   // a single plan clones the block's element itself; paths start at the fragment, so skip their first step
   const top = adopted ? document.createDocumentFragment() : (single ? plan.root! : plan.fragment).cloneNode(true);
@@ -552,27 +516,21 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
   }
   let block: Block;
   let rv: RowView | null = null;
-  if (fv !== null) {
+  if (fv) {
     block = rv = new RowView(row!, first, all, plan);
-    if (fv.map === null) row!.view = rv;
+    if (!fv.map) row!.view = rv;
     else fv.map.set(row!, rv);
   } else {
     block = new Block(row, first, all, plan);
   }
-  if (naming >= 0) nameBlock(first, all, fv !== null ? "row" : "branch", naming);
-  if (plan.events.length > 0) {
-    // delegated events find the block through its top node(s)
-    const key = engine.blockKey;
-    if (all === null) (first as any)[key] = block;
-    else for (const n of all) if (n.nodeType === 1) (n as any)[key] = block;
-  }
+  if (naming >= 0) nameBlock(first, all, fv ? "row" : "branch", naming);
   const specs = plan.specs;
   const rendered = engine.rendered;
   // the scratch array is ours until a nested view builds a block of another plan: take
   // every node we need before that can happen
   const own = plan.nested ? nodes.slice(0, paths.length) : nodes;
-  const slots = rv === null ? null : rv.slots;
-  if (slots !== null) {
+  const slots = rv ? rv.slots : null;
+  if (slots) {
     // every slot has its node before anything runs: an element bound earlier in the row can
     // write state (wc-bindable seeding) and so reach a slot further on
     const lazy = plan.lazy;
@@ -585,10 +543,10 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
     const s = specs[i];
     const node = own[s.node];
     const k = s.slot;
-    if (k >= 0 && slots !== null) {
+    if (k >= 0 && slots) {
       // a slot: the node and the value are all the row keeps
       const b = rv!.bound?.[k];
-      if (b !== undefined) {
+      if (b) {
         // already reached by a change during this build: it is a Binding now, applied here (and
         // so no longer queued: the drain skips it)
         b.queued = false;
@@ -601,7 +559,7 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
           applyTo(s.kind, node, s.name, v);
           slots[2 * k + 1] = v;
         }
-        if (rendered !== null) engine.noteRendered(s.pattern!, row);
+        if (rendered) engine.noteRendered(s.pattern!, row);
       } catch (error) {
         engine.fail(error, rv!.slotBinding(engine, k));
       }
@@ -622,7 +580,6 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
         break;
       }
       default:
-        // (the delegated events found through the block are not among the specs: nothing per row)
         // A binding refused as it is attached (an undeclared token or member, a failing `#init=auto`
         // read) fails alone: the row is still built whole, so its view's records stay right
         try {
@@ -636,10 +593,7 @@ export function buildBlock(engine: Engine, plan: RowPlan, row: StateRow | null, 
   return top;
 }
 
-/**
- * Binds a spec that builds no view to `node`, in `block` (null: a root-level element). A
- * delegated event that reaches here is stored on the element (attachEvent).
- */
+/** Binds a spec that builds no view to `node`, in `block` (null: a root-level element). */
 export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | null, block: Block | null): void {
   const el = node as Element;
   switch (s.kind) {
@@ -655,12 +609,16 @@ export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | 
   }
   const p = s.pattern!;
   const brow = rowAt(row, p.depth);
-  if (s.kind === K_SPREAD) {
-    whenDefined(engine, s, el, block, (bd) => attachSpread(engine, s, el, brow, block, bd));
-    return;
-  }
-  if (s.custom && s.kind === K_PROP) {
-    whenDefined(engine, s, el, block, (bd) => attachCustomOrPlain(engine, s, el, brow, block, bd));
+  if (s.kind === K_SPREAD || s.custom && s.kind === K_PROP) {
+    const go = (): void => whenDefined(engine, s, el, block, (bd) => (s.kind === K_SPREAD ? attachSpread : attachCustomOrPlain)(engine, s, el, brow, block, bd));
+    // 5.0: a custom element's inputs in a row or a branch wait for the block to be in the page (Engine.connect), so the
+    // element connects first, as one of the page does. Up to 4.x they were applied off the document, and an element that
+    // renders from its defaults in connectedCallback lost them (the catalogue's element-input-before-connected). A binding
+    // the element's class refuses then fails alone (whenDefined)
+    if (block && s.custom) engine.later.push(() => {
+      if (block!.alive) go();
+    });
+    else go();
     return;
   }
   const b = new Binding(engine, s.kind, node, s.name, p, brow, block, s.filters, initialOf(engine, s, brow));
@@ -672,11 +630,12 @@ export function attachSpec(engine: Engine, s: Spec, node: Node, row: StateRow | 
 
 /** A property binding on a custom element: wc-bindable members get direction and authority, others are plain. */
 export function attachCustomOrPlain(engine: Engine, s: Spec, el: Element, row: StateRow | null, owner: Block | null, bd: Bindable | null): void {
-  if (bd !== null) {
+  if (bd) {
     attachProperty(engine, s, el, s.name, s.pattern!, row, owner, bd);
     return;
   }
-  const b = new Binding(engine, K_PROP, el, s.name, s.pattern!, row, owner, s.filters, initialOf(engine, s, row));
+  // (no declaration: `text:` is `textContent:`, as on a native element — dom/plan.ts specFor)
+  const b = new Binding(engine, K_PROP, el, s.name === "text" ? "textContent" : s.name, s.pattern!, row, owner, s.filters, initialOf(engine, s, row));
   b.inFilters = s.inFilters;
   if (hooks.hostBinding?.(b, s.ro)) return;
   adopt(engine, b, true);
@@ -698,11 +657,11 @@ export function attachChain(engine: Engine, branches: Branch[], row: StateRow | 
   const iv = new IfView(engine, branches, row);
   let first: Binding | null = null;
   for (const br of branches) {
-    if (br.pattern === null) continue;
+    if (!br.pattern) continue;
     const p = br.pattern;
     const b = new Binding(engine, K_IF, br.anchor, "if", p, rowAt(row, p.depth), owner, null, undefined, iv);
     adopt(engine, b, true);
-    if (owner === null) iv.rootBindings.push(b);
+    if (!owner) iv.rootBindings.push(b);
     first ??= b;
   }
   // the first branch is the `if:`: it always has a condition
@@ -728,7 +687,7 @@ export class IfView {
 
   /** The first node this chain renders before anchor `n` (the shown branch's, if `n` is its anchor). */
   headAt(n: Node): ChildNode | null {
-    return this.current !== null && this.branches[this.index].anchor === n ? this.current.head() : null;
+    return this.current && this.branches[this.index].anchor === n ? this.current.head() : null;
   }
 
   /** Renders the first branch whose condition holds (JavaScript truthiness), or nothing. */
@@ -738,14 +697,14 @@ export class IfView {
     for (let i = 0; i < this.branches.length; i++) {
       const br = this.branches[i];
       // `else:` (no condition) always holds
-      if (br.pattern === null || pipe(br.filters, engine.read(br.pattern, rowAt(this.row, br.pattern.depth)))) {
+      if (!br.pattern || pipe(br.filters, engine.read(br.pattern, rowAt(this.row, br.pattern.depth)))) {
         index = i;
         break;
       }
     }
     if (index === this.index) return;
     naming = autoNaming();
-    if (this.current !== null) {
+    if (this.current) {
       this.current.removeNodes();
       this.current.dispose(engine);
       this.current = null;
@@ -764,7 +723,7 @@ export class IfView {
   dispose(): void {
     this.alive = false;
     for (const b of this.rootBindings) this.engine.unregister(b);
-    if (this.current !== null) this.current.dispose(this.engine);
+    if (this.current) this.current.dispose(this.engine);
   }
 }
 
@@ -786,7 +745,7 @@ export class ForView {
     this.plan = plan;
     this.list = list;
     this.anchor = anchor;
-    if (list.view === null) {
+    if (!list.view) {
       list.view = this;
       this.map = null;
     } else {
@@ -802,12 +761,12 @@ export class ForView {
 
   /** This view's rendering of `row`, or null. */
   viewOf(row: StateRow): RowView | null {
-    return this.map === null ? row.view : this.map.get(row) ?? null;
+    return this.map ? this.map.get(row) ?? null : row.view;
   }
 
   private drop(rv: RowView): void {
     const map = this.map;
-    if (map !== null && map.get(rv.row!) === rv) map.delete(rv.row!);
+    if (map && map.get(rv.row!) === rv) map.delete(rv.row!);
     rv.dispose(this.engine);
   }
 
@@ -831,7 +790,7 @@ export class ForView {
         // by node is 5 % slower than one) and linear in happy-dom. An element beside them would be put back
         // too (a custom element reconnected, an iframe reloaded): then node by node
         let keep: Node[] | null = [];
-        for (let x = parent.firstChild; x !== null; x = x === first ? last.nextSibling : x.nextSibling) {
+        for (let x = parent.firstChild; x; x = x === first ? last.nextSibling : x.nextSibling) {
           if (x === first) continue;
           if (x !== anchor && x.nodeType !== 3) {
             keep = null;
@@ -839,7 +798,7 @@ export class ForView {
           }
           keep.push(x);
         }
-        if (keep !== null) parent.replaceChildren(...keep);
+        if (keep) parent.replaceChildren(...keep);
         else removeContiguous(first, last);
         for (let i = 0; i < o; i++) this.drop(old[i]);
       }
@@ -894,7 +853,7 @@ export class ForView {
       // no rows before: none kept (the first render builds every row)
       if (o > 0) for (let i = 0; i < m; i++) {
         const rv = this.viewOf(rows[s + i]);
-        if (rv !== null && rv.alive) {
+        if (rv && rv.alive) {
           src[i] = rv.pos;
           anyKept = true;
         } else {
@@ -915,7 +874,7 @@ export class ForView {
         for (let i = m - 1; i >= 0; i--) {
           const row = rows[s + i];
           let rv = this.viewOf(row);
-          if (rv === null || !rv.alive) {
+          if (!rv || !rv.alive) {
             parent.insertBefore(buildBlock(engine, this.plan, row, this), next);
             rv = takeBlock() as RowView;
           } else if (keep[i] === 0) {
@@ -935,7 +894,7 @@ export class ForView {
     const list = this.list;
     if (list.view === this) {
       list.view = null;
-    } else if (list.extra !== null) {
+    } else if (list.extra) {
       const i = list.extra.indexOf(this);
       if (i >= 0) list.extra.splice(i, 1);
       if (list.extra.length === 0) list.extra = null;

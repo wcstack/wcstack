@@ -29,6 +29,8 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 npm install @wcstack/server
 ```
 
+Since 5.0 (not released yet) the package declares Node 22 or later (`engines`).
+
 ## Quick Start
 
 ### `renderToString()` — One-shot rendering
@@ -106,7 +108,7 @@ Renders an HTML string containing `@wcstack/state` templates. Returns fully-rend
 > - Importing a package by its name (`import x from "pkg"`, `"#name"`) makes Node 22 print an `ExperimentalWarning` once per process (`vm.USE_MAIN_CONTEXT_DEFAULT_LOADER`); a relative path, a URL and `node:` do not.
 > - A module the server cannot compile so is imported as in 4.34, and stays: a file other than `.js` / `.mjs`, one without a default export, one that uses `import.meta` beyond `url`, `filename` and `dirname`; and any in Cloudflare Workers, which refuses `eval`. Of these, what a render assigns to the state's own keys (`this.user = …`) goes with the render; what it writes into an object the module itself made (`this["form.name"] = …`) stays.
 >
-> This needs `@wcstack/state` 4.35 (the version the server depends on). With an older one in your `bootstraps`, the state imports its module itself, as before.
+> This needs `@wcstack/state` 4.35 or later (the server depends on the state of its own version). With an older one in your `bootstraps`, the state imports its module itself, as before.
 
 > The last cleanup step asks the state provider to drop what it kept for that render (`reset()` on the ssr-snapshot builder). `@wcstack/state` 4.0 restarts its template ids there, so each render numbers its templates from `wcs-t0` again instead of counting up across renders. It runs after the window is closed, and it is optional: a provider without it is simply not asked. A snapshot is always scoped to its own document either way.
 
@@ -357,7 +359,7 @@ createServer(async (req, res) => {
 
 - Automatically awaits all custom elements with `static hasConnectedCallbackPromise = true`
 - Uses a stabilization loop: after awaiting, re-scans the DOM for newly added custom elements (up to 10 iterations), ensuring elements dynamically inserted during `$connectedCallback` are also awaited
-- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36, a `<wcs-layout src>` the loading of its file; since 4.38 (not released yet), a volume, `<wcs-state mount="…">`, its `$connectedCallback`, whose data was missing from the HTML before). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
+- Then waits for the work an element started after it connected, since 4.3: an element whose class has `static hasPendingPromise = true` reports it as its `pendingPromise` (`null` when there is none; `<wcs-fetch>` reports its request, settled whether it succeeds or fails; since 4.36, a `<wcs-layout src>` the loading of its file; since 5.0 (not released yet), a volume, `<wcs-state mount="…">`, its `$connectedCallback`, whose data was missing from the HTML before). This is waited for within what is left of `timeoutMs`, and what it rendered is waited for in turn. When the limit runs out, the page is rendered without it, with a warning. `waitForReady()` (and `@wcstack/testing`'s `mount()`) does not take this step
 
 ### Router SSR
 

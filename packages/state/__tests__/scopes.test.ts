@@ -78,7 +78,7 @@ describe("volume <wcs-state mount>", () => {
     [{ $watch: {} }, "$watch is not run in a volume"],
     [{ $renderedCallback() {} }, "$renderedCallback is not run in a volume"],
     [{ $stream: {} }, "$stream is not run in a volume"],
-    [{ $behavior: { sameValueGuard: false } }, "$behavior is not run in a volume"],
+    [{ $behavior: { enableMustache: false } }, "$behavior is not run in a volume"],
     [{ $features: ["temporal"] }, "$features is not run in a volume"],
   ])("volume で動かない宣言は、接ぎ木せずに報告し、connectedCallbackPromise は解決する（%#）", async (state, message) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -148,6 +148,20 @@ describe("volume <wcs-state mount>", () => {
     await second.connectedCallbackPromise;
     expect(read("v.a")).toBe(1);
     expect(error).toHaveBeenCalledWith('[@wcstack/state] <wcs-state mount="v"> will not graft: another volume already holds "v".');
+    error.mockRestore();
+  });
+
+  it("道を持つ volume がページから去っていれば、断る文面がそう言い、ルートの道に書くよう案内する（ページの一部の入れ替え、#870）", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { root, read } = await host(`<wcs-state></wcs-state><wcs-state mount="v" json='{"a":1}'></wcs-state>`, [{}]);
+    root.querySelector('wcs-state[mount="v"]')!.remove();
+    const second = document.createElement("wcs-state") as any;
+    second.setAttribute("mount", "v");
+    second.setAttribute("json", '{"a":2}');
+    root.appendChild(second);
+    await second.connectedCallbackPromise;
+    expect(read("v.a")).toBe(1);
+    expect(error).toHaveBeenCalledWith('[@wcstack/state] <wcs-state mount="v"> will not graft: another volume already holds "v" (it left the page, but a grafted volume keeps its path): write the new data to "v" on the root instead.');
     error.mockRestore();
   });
 
