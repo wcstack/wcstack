@@ -63,7 +63,7 @@ setFilter(event) {
 
 - **行の高さが、文書なしで分かること**: 固定（表: 32 px）か、データから計算できる（カード: 文字の部分＋その列の幅での写真の形）。
 - **一覧は、切り出す getter**: `for: shown` の下の `get shown() { return this.items.slice(this.first, this.end); }` を、一覧全体の高さを持つ箱の中に置き、窓の始まる位置へ動かす。
-- **スクロール位置は要素ではない。** wcstack にそれを報告する要素は無い。`$connectedCallback` で passive な `scroll` リスナーを 1 つ足し、1 フレームに 1 回読んで state に書く。`first` と `end` はその上の getter。
+- **スクロール位置は要素**（5.1（未リリース）から）: `<wcs-scroll target="page" data-wcs="top: top">` か、スクロールする入れ物を包む形。位置は 1 フレームに 1 回届き、`first` と `end` はその上の getter（[scroll の README](../packages/scroll/README.ja.md#画面の近くの行だけを描く)）。5.0 までは、`$connectedCallback` で passive な `scroll` リスナーを 1 つ足し、位置を state に書く。
 - **入れ物の大きさは要素**: `<wcs-resize target="self" round data-wcs="width: gridWidth">`。隠れた入れ物は `0` を報告する: 無視する（setter が最後の本当の幅を保つアクセサの組）。そうしないと、一覧が隠れている間に列が潰れる。4.24 から、その幅の上の getter の `$watch` は最初の幅でも発火する。それまでは Chromium と Firefox で発火しなかった。
 - **スクロールの錨を誰が持つか決める。** 継ぎ目アプリの窓だけ描く一覧は、`overflow-anchor: none` を付け（Chromium では `html` と `body`、Firefox ではすべての要素）、上に行が届いたときの位置を自分で置くまで、下に張り付いたままページを次々に読み込んだ。すべての行を文書に置く一覧には要らない。
 - **`@wcstack/signals` では**: `key` 付きの `For`、変わるものは `current()` で読む、今の行は `selector()`、表を作る前に `delegateEvents()`、イベントの連発は 1 フレームに 1 回の更新へ畳む。
@@ -79,4 +79,4 @@ setFilter(event) {
 
 ## 6. wcstack に無いもの
 
-設計の問いとして記録した（予定は無い）: スクロール位置を報告する要素、`$eq` の集合の形（「この行のキーはこの集合にあるか」）、端末のピクセル比の要素（今は `<wcs-media-query>` の `resolution` のしきい値で書く）。
+設計の問いとして記録した（予定は無い）: `$eq` の集合の形（「この行のキーはこの集合にあるか」）、端末のピクセル比の要素（今は `<wcs-media-query>` の `resolution` のしきい値で書く）。

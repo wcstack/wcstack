@@ -1105,6 +1105,41 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "exitPictureInPicture": 0
     }
   },
+  "wcs-pointer-drag": {
+    "package": "pointer-drag",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target",
+      "handle",
+      "drop",
+      "threshold"
+    ],
+    "inputs": {
+      "target": "target",
+      "handle": "handle",
+      "drop": "drop",
+      "threshold": "threshold"
+    },
+    "properties": [
+      "dragging",
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commands": [
+      "cancel"
+    ],
+    "events": [
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commandArity": {
+      "cancel": 0
+    }
+  },
   "wcs-pointer-lock": {
     "package": "pointer-lock",
     "hasWcBindable": true,
@@ -1220,6 +1255,30 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "commandArity": {
       "lock": 1,
       "unlock": 0
+    }
+  },
+  "wcs-scroll": {
+    "package": "scroll",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target"
+    ],
+    "inputs": {
+      "target": "target"
+    },
+    "properties": [
+      "left",
+      "top"
+    ],
+    "commands": [
+      "moveTo",
+      "moveBy",
+      "observe"
+    ],
+    "commandArity": {
+      "moveTo": 2,
+      "moveBy": 2,
+      "observe": 0
     }
   },
   "wcs-share": {

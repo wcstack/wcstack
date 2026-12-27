@@ -734,7 +734,7 @@ const ja: WcsMessageCatalog = {
       case 'online':
         return `${head}（オフラインになっても、戻っても再評価されません）。<wcs-network> の offline を束ねてください`;
       case 'scroll':
-        return `${head}（スクロールしても再評価されません）。スクロール位置を出す wcstack の要素は無いので、値を state に置き、イベントハンドラ（scroll のリスナー）から書いてください`;
+        return `${head}（スクロールしても再評価されません）。位置を state に置いてください — <wcs-scroll target="page"> が書く top / left を束ねる`;
       default:
         return `${head}（ページが隠れても、表示されても再評価されません）。ページの可視性を出す wcstack の要素は無いので、値を state に置き、イベントハンドラ（visibilitychange のリスナー）から書いてください`;
     }
@@ -1259,7 +1259,7 @@ const en: WcsMessageCatalog = {
       case 'online':
         return `${head} (going offline or coming back does not re-evaluate it). Bind <wcs-network>'s offline instead`;
       case 'scroll':
-        return `${head} (scrolling does not re-evaluate it). No wcstack element gives the scroll position: keep the value in state and write it from an event handler (a scroll listener)`;
+        return `${head} (scrolling does not re-evaluate it). Keep the position in state — bind the top / left <wcs-scroll target="page"> writes`;
       default:
         return `${head} (the page being hidden or shown does not re-evaluate it). No wcstack element gives the page's visibility: keep the value in state and write it from an event handler (a visibilitychange listener)`;
     }

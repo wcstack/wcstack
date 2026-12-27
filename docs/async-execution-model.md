@@ -290,7 +290,7 @@ This table **ratifies**; it is not normative. It describes the existing implemen
 | intersection | monitor | 1 (bumped on observe/reobserve/dispose) | latest (the observer is rebuilt) | dispose(), generation | — | — |
 | media-query | monitor | 1 (bumped per subscription and on dispose) | latest (a new query subscribes again) | dispose(), generation | — | — |
 | accelerometer / gyroscope / tilt | monitor / stream + one-shot(requestPermission) | **none (exempt**, §4.1: only the answer is written after the wait) | requestPermission=overlap | stop() | — | — |
-| magnetometer / ambient-light-sensor / network / resize / cookie | monitor / stream | **none (exempt**, §4.1: every path is synchronous) | — | stop() / dispose() | — | — |
+| magnetometer / ambient-light-sensor / network / resize / cookie / scroll / pointer-drag | monitor / stream | **none (exempt**, §4.1: every path is synchronous) | — | stop() / dispose() | — | — |
 
 **Recorded deviations and notes**:
 

@@ -68,7 +68,7 @@ Claude Code は [CLAUDE.md](./CLAUDE.md)（より詳細なツール別ガイド�
 
 ## パッケージ
 
-49個の独立したランタイムパッケージ + 1つのツール拡張パッケージ。ランタイム依存ゼロ（SSR用のhappy-domとacornを除く）。ビルド不要。
+51個の独立したランタイムパッケージ + 1つのツール拡張パッケージ。ランタイム依存ゼロ（SSR用のhappy-domとacornを除く）。ビルド不要。
 
 ### もしHTMLにリアクティブなデータバインディングがあったら？
 
@@ -293,6 +293,8 @@ const html = await renderToString(`
 - [`@wcstack/intersection`](packages/intersection/) — `<wcs-intersect>` で遅延読み込み・無限スクロール・スクロールスパイを、可視状態をバインド可能な IntersectionObserver として。
 - [`@wcstack/wakelock`](packages/wakelock/) — `<wcs-wakelock>` で Screen Wake Lock を宣言的に。バインドした boolean が true の間スクリーンを起こしたままにし、visibility 変化をまたいで再取得する。
 - [`@wcstack/resize`](packages/resize/) — `<wcs-resize>` で要素サイズ・コンテナ幅の測定・サイズ依存ロジックを、バインド可能な状態として ResizeObserver で。
+- [`@wcstack/scroll`](packages/scroll/) — `<wcs-scroll>` で要素やページのスクロール位置を state に渡し、コマンドで動かす。5.1（未リリース）から。
+- [`@wcstack/pointer-drag`](packages/pointer-drag/) — `<wcs-pointer-drag>` で、マウス・指・ペンが何をどれだけドラッグしたかをイベントで受け取る。ページの中のものを動かす、伸ばす、つなぐ操作に。5.1（未リリース）から。
 - [`@wcstack/speech`](packages/speech/) — `<wcs-speak>`（text-to-speech を command-token として）と `<wcs-listen>`（認識結果を event-token 状態として）で音声を宣言的に。
 - [`@wcstack/permission`](packages/permission/) — `<wcs-permission>` で Permissions API を監視し、ライブな `granted`/`denied`/`prompt` 状態を公開。読み取り専用ウォッチャー（コマンドなし）で、`<wcs-geo>` などの機能ノードと組み合わせる。
 - [`@wcstack/network`](packages/network/) — `<wcs-network>` で Network Information を監視し、アダプティブ読み込み向けにライブな `effectiveType`/`downlink`/`rtt`/`saveData` 状態を公開。読み取り専用ウォッチャー（コマンド・属性なし）で、非対応（Firefox/Safari）がエッジケースではなく常態。
@@ -439,6 +441,8 @@ wcstack/
 │   ├── intersection/  # @wcstack/intersection
 │   ├── wakelock/      # @wcstack/wakelock
 │   ├── resize/        # @wcstack/resize
+│   ├── scroll/        # @wcstack/scroll
+│   ├── pointer-drag/  # @wcstack/pointer-drag
 │   ├── speech/        # @wcstack/speech
 │   ├── permission/    # @wcstack/permission
 │   ├── network/       # @wcstack/network

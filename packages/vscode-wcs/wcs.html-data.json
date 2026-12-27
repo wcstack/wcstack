@@ -1506,6 +1506,49 @@
       ]
     },
     {
+      "name": "wcs-pointer-drag",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/pointer-drag` custom element (wc-bindable).\n\n**Bindable properties**: `dragging`, `start`, `move`, `end`, `cancelled`\n\n**Inputs**: `target`, `handle`, `drop`, `threshold`\n\n**Commands**: `command.cancel`"
+      },
+      "attributes": [
+        {
+          "name": "drop",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `drop` input."
+          }
+        },
+        {
+          "name": "handle",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `handle` input."
+          }
+        },
+        {
+          "name": "target",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `target` input."
+          }
+        },
+        {
+          "name": "threshold",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `threshold` input."
+          }
+        }
+      ],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/pointer-drag#readme"
+        }
+      ]
+    },
+    {
       "name": "wcs-pointer-lock",
       "description": {
         "kind": "markdown",
@@ -1674,6 +1717,28 @@
         {
           "name": "Package README",
           "url": "https://github.com/wcstack/wcstack/tree/main/packages/screen-orientation#readme"
+        }
+      ]
+    },
+    {
+      "name": "wcs-scroll",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/scroll` custom element (wc-bindable).\n\n**Bindable properties**: `left`, `top`\n\n**Inputs**: `target`\n\n**Commands**: `command.moveTo`, `command.moveBy`, `command.observe`"
+      },
+      "attributes": [
+        {
+          "name": "target",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `target` input."
+          }
+        }
+      ],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/scroll#readme"
         }
       ]
     },
