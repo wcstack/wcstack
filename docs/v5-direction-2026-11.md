@@ -434,6 +434,7 @@ core の余地を作った（2026-12-03。著者の選択、比べた案: コマ
   - `semantics`（wc-bindable-protocol#118）: **提案どおり採用。** キーは仕様のものになるので、wcstack の宣言はそのまま使う。3 つの値、無ければ未指定、知らない値は無いもの、宣言だけ。改訂に残された問いは、ラッパー（`RemoteCoreProxy`・合成した shell）がフィールドを運ぶか。
   - `initial`（wc-bindable-protocol#67）: **方向として採用、文面は変える。** 変わる点は 4 つ（飛ばした評価は「前の評価」で要素の値ではない、要素の値をソースへ書くことは規範にしない、束縛が張られる時点を言う、発見は値を検証しない）。wcstack の実装と突き合わせて、食い違いは無かった（[提案の文書](./spec-proposal-initial-authority-and-command-conditions.md)の「回答」と「突き合わせ」）。state は双方向のメンバーでだけヒントを読む。入力だけのメンバーをどうするかは、改訂の文面が決まってから決める。
   - wcstack の側で残ること: 改訂が出たら、印を使う宣言を `version: 2` にする（要素の宣言 51）。1.0.0 が出たら、例の `@wc-bindable/*` を `^1.0.0` にする。上流の未決の問いには「applier が、`requires` の名指すメンバーが真になるまで呼び出しを待たせてよいか」もある（§8 の 14 の「待たせる形」）。
+- **1.0.0-rc.5 の試用を始める（2026-12-28、著者の決定）。** 上流が 1.0.0 を出す条件（[wc-bindable-protocol#62](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/62)）は、実際の下流のプロジェクトが候補を 4 週間ほど使い、壊す修正が要らないこと。例 5 つ（fetch の pagination の React・Vue、websocket-chat の React・Vue、fw-inventory）の `@wc-bindable/*` を `^1.0.0-rc.5` に、e2e の `@wc-bindable/core` を `1.0.0-rc.5` にした。公開するパッケージは `@wc-bindable/*` に依存しないので変わらない。0.14.0 から rc.5 まで、規範の文書の要求は変わっていない。wcstack が試すのは core・React・Vue で、`remote` と `composite` は使っていない。`^1.0.0-rc.5` は 1.0.0 も受けるので、1.0.0 が出たら範囲とロックファイルと e2e の固定を上げる。
 
 ### 4.5 TypeScript 7 の content mapper
 
