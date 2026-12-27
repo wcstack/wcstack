@@ -1,12 +1,12 @@
-# tilt + accelerometer + raf + wakelock + defined demo (ball maze)
+# tilt + accelerometer + raf + wakelock + pointer-drag + defined demo (ball maze)
 
 The classic wooden labyrinth toy, as a wcstack composite: tilt your phone to
-roll a ball past four holes to the flag. Six packages, and each one has a
+roll a ball past four holes to the flag. Seven packages, and each one has a
 real job — **including the game loop and the load gate, which are both
 declarative tags**.
 
 > The same game also exists with `@wcstack/signals` as the reactive core —
-> same maze, same four unmodified sensor I/O nodes: see
+> same maze, same unmodified I/O nodes: see
 > [`examples/signals-tilt-maze`](../signals-tilt-maze/) for the side-by-side
 > comparison of what a core swap changes.
 
@@ -16,6 +16,7 @@ declarative tags**.
 | `@wcstack/raf` | `<wcs-raf>` drives one physics step per frame, shipping a first-class `dt` |
 | `@wcstack/accelerometer` | shake detection (\|accel\| far from 9.8 m/s²) → restart |
 | `@wcstack/wakelock` | screen stays awake *while* `phase === "playing"` |
+| `@wcstack/pointer-drag` | without a sensor, dragging on the board tilts it |
 | `@wcstack/defined` | holds Start until the sensor tags register — with a timeout, so a failed import degrades instead of hanging |
 | `@wcstack/state` | physics, collision, phases, and every pixel of rendering |
 
@@ -39,7 +40,7 @@ npx serve examples/state-tilt-maze
 
 ```
 <wcs-tilt> ──beta/gamma──▶ state.tiltBeta/tiltGamma ─┐
-pointer drag ──▶ state.simBeta/simGamma ─────────────┤ get effBeta/effGamma
+<wcs-pointer-drag> ──move──▶ state.simBeta/simGamma ─┤ get effBeta/effGamma
                                                      ▼
 <wcs-raf> ──eventToken.tick (detail.dt)──▶ $on.frameTick ─▶ step(dt)
                                                      │  integrate velocity,
@@ -101,16 +102,14 @@ state.isPlaying ──active──▶ <wcs-wakelock> ──held──▶ HUD chi
 - **Physics is tunneling-proof by construction.** `V_MAX` (260 px/s) times
   the clamped frame delta (40 ms) stays under the 12 px wall thickness, so
   the axis-separated collision test can never step through a wall.
-- **Pointer-capture gotcha.** `dragStart` captures the pointer, and pointer
-  capture retargets the derived `click` — so a capture started on the Start
-  overlay would eat its button's click. Dragging is therefore gated on
-  `phase === "playing"`, the only phase with no overlay covering the board.
-- **The drag listeners are `#direct`.** `dragStart` and `dragMove` read
-  `e.currentTarget` (to capture the pointer and to measure the board), so
-  they are bound as `onpointerdown#direct:` / `onpointermove#direct:`.
-  `@wcstack/state` 3.x attaches every `on*:` to its element anyway; 4.0
-  delegates `on*:` to the root, where `currentTarget` would be the root,
-  unless `#direct` keeps the listener on the element.
+- **The drag is a tag too.** `<wcs-pointer-drag target=".board">` captures the
+  pointer, follows it outside the board, and tells where it is as plain
+  numbers: `inset`, the distance to each edge of the board. State turns that
+  into a tilt and never sees an element or a pointer event.
+- **No drag from under an overlay.** A drag swallows the click of its release,
+  so a shaky click on the Start button must not be one. The `handle` says it
+  in CSS: `.board:not(:has(.overlay))` is the board only while no overlay
+  covers it.
 
 ## Verified
 

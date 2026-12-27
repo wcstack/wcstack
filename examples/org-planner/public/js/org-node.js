@@ -7,7 +7,8 @@
 // The template is ONE string literal with no ${…}: the lint reads a component template only in that form (F15).
 const TEMPLATE = `
   <style>
-    :host { display: block; outline: none; }
+    /* touch-action: a finger scrolls the tree (<wcs-pointer-drag> would take it for a drag) */
+    :host { display: block; outline: none; touch-action: pan-x pan-y pinch-zoom; }
     .row {
       display: flex; align-items: center; gap: .45rem; min-height: 1.9rem; padding: .1rem .5rem .1rem 0;
       border-radius: 6px; cursor: default; user-select: none; border: 1px solid transparent;

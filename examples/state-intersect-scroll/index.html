@@ -36,14 +36,15 @@
     wcs-intersect { display: block; height: 1px; }
   </style>
 
-  <!-- The intersection element must be defined before state binds to it. -->
+  <!-- The I/O elements must be defined before state binds to them. -->
   <script type="module" src="https://esm.run/@wcstack/intersection/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/scroll/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
 </head>
 <body>
 
 <h1>wcstack: infinite scroll <small>— &lt;wcs-intersect&gt;</small></h1>
-<p class="lead">state + intersection + <code>$stream</code> + <code>$watch</code> — a <code>&lt;wcs-intersect&gt;</code> sentinel selects the next page, a dependency-driven stream fetches it with switchMap-style cancellation and bounded retry, and a <code>$watch</code> folds the landed pages into a feed that outlives every page run.</p>
+<p class="lead">state + intersection + scroll + <code>$stream</code> + <code>$watch</code> — a <code>&lt;wcs-intersect&gt;</code> sentinel selects the next page, a dependency-driven stream fetches it with switchMap-style cancellation and bounded retry, and a <code>$watch</code> folds the landed pages into a feed that outlives every page run.</p>
 
 <!-- ============================================================
      App State
@@ -136,8 +137,10 @@
       // satisfies neither, so it cannot become a retry scheduler.
       scrollRetryArmed: false,
       errorScrollY: 0,
+      // The page's scroll position, written by <wcs-scroll target="page">.
+      scrollY: 0,
 
-      $commandTokens: ["rearm"],
+      $commandTokens: ["rearm", "readScroll"],
       $eventTokens: ["sentinelChanged"],
 
       $stream: {
@@ -193,7 +196,7 @@
             if (!isIntersecting) {
               // Merely inserting the error UI can move the sentinel. Arm only when
               // the user has also moved the viewport since this error settled.
-              if (window.scrollY !== state.errorScrollY) {
+              if (state.scrollY !== state.errorScrollY) {
                 state.scrollRetryArmed = true;
               }
               return;
@@ -206,7 +209,7 @@
             // The arm is still needed for the converse case: a return that
             // lands back on errorScrollY exactly (e.g. a fling clamped to the
             // bottom), where only the earlier leave carried the evidence.
-            if (state.scrollRetryArmed || window.scrollY !== state.errorScrollY) {
+            if (state.scrollRetryArmed || state.scrollY !== state.errorScrollY) {
               state.scrollRetryArmed = false;
               state.retryNonce = state.retryNonce + 1;
             }
@@ -242,12 +245,14 @@
           };
         },
         // Record when an error settles: the scroll-retry qualification compares the
-        // viewport against this moment. A point-in-time read of an out-of-band value
-        // is a side effect, so it stays in a watch.
+        // viewport against this moment. The error UI is on the page by now, and may have
+        // moved it before the browser tells a scroll: readScroll has <wcs-scroll> read the
+        // position now, so that move is not taken for the user's.
         streamStatus(status) {
           if (status !== "error") return;
           this.scrollRetryArmed = false;
-          this.errorScrollY = window.scrollY;
+          this.$command.readScroll.emit();
+          this.errorScrollY = this.scrollY;
         },
         // Re-arm the sentinel after a full page lands. The feed write above goes out in
         // its own update batch and this watch fires at the end of it, after the new rows
@@ -310,6 +315,9 @@
      that budget is spent, a sentinel edge at a moved scrollY may restart the same page. -->
 <wcs-intersect id="sentinel" target="self" root-margin="240px 0px"
   data-wcs="eventToken.intersecting: sentinelChanged; command.reobserve: $command.rearm"></wcs-intersect>
+
+<!-- Where the page is scrolled to: the evidence that the user moved between two sentinel edges. -->
+<wcs-scroll target="page" data-wcs="top: scrollY; command.observe: $command.readScroll"></wcs-scroll>
 
 </body>
 </html>

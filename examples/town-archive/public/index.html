@@ -10,6 +10,7 @@
   <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/intersection/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/resize/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/scroll/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/storage/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/debounce/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/media-query/auto"></script>
@@ -42,6 +43,10 @@
 <wcs-media-query query="(min-resolution: 1.51dppx)" data-wcs="matched: over15"></wcs-media-query>
 <wcs-media-query query="(min-resolution: 2.01dppx)" data-wcs="matched: over2"></wcs-media-query>
 <wcs-media-query query="(min-resolution: 3.01dppx)" data-wcs="matched: over3"></wcs-media-query>
+
+<!-- where the page is scrolled to, and the page's own moves of it -->
+<wcs-scroll target="page"
+  data-wcs="top: pageTop; command.moveTo: $command.scrollPageTo; command.moveBy: $command.scrollPageBy"></wcs-scroll>
 
 <!-- ============================ header ============================ -->
 <header class="site-header">
@@ -114,7 +119,7 @@
         <wcs-resize class="grid-probe" target="self" round data-wcs="width: gridWidthRaw"></wcs-resize>
         <!-- Windowed: .grid-viewport is as tall as every loaded row; .grid holds only the rows near
              the screen, placed at their computed top. -->
-        <div class="grid-viewport" data-wcs="style.height: gridHeightCss; onviewport: onViewport">
+        <div class="grid-viewport" data-wcs="style.height: gridHeightCss">
           <div class="grid" data-wcs="style.gridTemplateColumns: gridTemplate; style.top: shownTopCss">
             <div class="lead-spacer" aria-hidden="true" data-wcs="style.gridColumn: leadSpanCss; hidden: noLeadSpan"></div>
             <template data-wcs="for: shownPhotos">

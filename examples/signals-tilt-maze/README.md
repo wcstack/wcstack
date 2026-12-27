@@ -1,8 +1,8 @@
 # signals tilt ball maze
 
 The same labyrinth game as [`examples/state-tilt-maze`](../state-tilt-maze/) —
-same maze, same physics, same four unmodified I/O nodes (`<wcs-tilt>`,
-`<wcs-accelerometer>`, `<wcs-raf>`, `<wcs-wakelock>`) — with one thing
+same maze, same physics, same five unmodified I/O nodes (`<wcs-tilt>`,
+`<wcs-accelerometer>`, `<wcs-raf>`, `<wcs-wakelock>`, `<wcs-pointer-drag>`) — with one thing
 swapped: the reactive core is **`@wcstack/signals`** instead of
 `@wcstack/state`.
 
@@ -43,7 +43,7 @@ Three disciplines worth copying:
   phase, pos) with `peek()`, so the driving effect depends on exactly one
   signal — the timer tick. Tilt events firing at sensor rate never re-run the
   step out of cadence.
-- **Signals only for what the DOM shows.** Velocities, drag state and
+- **Signals only for what the DOM shows.** Velocities, the simulated tilt and
   timestamps are plain `let`s. The reactive graph sees three values, and the
   frame cost is one targeted `style` write — no diffing, no proxy traps in the
   hot path. This is the "real-time rendering leans signals" trade made
@@ -52,7 +52,7 @@ Three disciplines worth copying:
   `<wcs-raf>` is a side-effect import, so it is defined before the module body
   binds it. A static import is an all-or-nothing edge — the module never
   evaluates if the fetch fails — which is the right trade for the game loop and
-  the wrong one for anything else, so tilt, accelerometer and the wake lock use
+  the wrong one for anything else, so tilt, accelerometer, the wake lock and the drag use
   `import()` instead. Its *rejection* is what each fallback hangs off, and it
   costs exactly its own feature: no sensors means drag-only play, no wake lock
   means the screen dims. `customElements.whenDefined()` never rejects, so

@@ -55,16 +55,16 @@ See [`state-tilt-maze/`](state-tilt-maze/).
 | [`state-custom-states/`](state-custom-states/) | fetch + websocket + state (`:state()` showcase) | `node examples/state-custom-states/server.js` (needs the [websocket-chat shared install](websocket-chat/README.md#setup)) | :3303 |
 | [`state-devtools-playground/`](state-devtools-playground/) | devtools + state + timer (overlay inspector demo) | any static server | — |
 | [`state-intersect-fetch/`](state-intersect-fetch/) | intersection + fetch + state (two I/O nodes wired through state: event token in, command token out) | `node examples/state-intersect-fetch/server.js` | :3000 |
-| [`state-intersect-scroll/`](state-intersect-scroll/) | intersection + state (`$stream` switchMap restart + bounded retry, `$watch` feed accumulation) | `node examples/state-intersect-scroll/server.js` | :3000 |
+| [`state-intersect-scroll/`](state-intersect-scroll/) | intersection + scroll + state (`$stream` switchMap restart + bounded retry, `$watch` feed accumulation) | `node examples/state-intersect-scroll/server.js` | :3000 |
 | [`state-notification-chat/`](state-notification-chat/) | notification + permission + state | any static server | — |
 | [`state-permission-banner/`](state-permission-banner/) | geolocation + permission + state | any static server | — |
 | [`state-pomodoro/`](state-pomodoro/) | timer + wakelock + notification + state | any static server (secure context) | — |
 | [`state-search/`](state-search/) | fetch + debounce + state | `node examples/state-search/server.js` | :3000 |
 | [`state-sse-dashboard/`](state-sse-dashboard/) | sse + state (`$stream`) + network — one feed, two idioms | `node examples/state-sse-dashboard/server.js` | :3000 |
 | [`state-testing-todo/`](state-testing-todo/) | testing + state (a todo page and its headless vitest suite) | `cd examples/state-testing-todo && npm install && npm test` | — |
-| [`state-tilt-maze/`](state-tilt-maze/) | tilt + accelerometer + raf + wakelock + defined + state (sensor game) | any static server (secure context) | — |
+| [`state-tilt-maze/`](state-tilt-maze/) | tilt + accelerometer + raf + wakelock + pointer-drag + defined + state (sensor game) | any static server (secure context) | — |
 | [`signals-live-search/`](signals-live-search/) | signals + fetch | `node examples/signals-live-search/server.js` | :3000 |
-| [`signals-tilt-maze/`](signals-tilt-maze/) | signals × the same 4 sensor nodes as `state-tilt-maze` (core swap comparison) | any static server (secure context) | — |
+| [`signals-tilt-maze/`](signals-tilt-maze/) | signals × the same 5 I/O nodes as `state-tilt-maze` (core swap comparison) | any static server (secure context) | — |
 | [`ssr/`](ssr/) | @wcstack/server (SSR + hydration) | `cd examples/ssr && npm install && node server.js` | :3001 |
 | [`synth-playground/`](synth-playground/) | 🎹 audio + midi + state (a modular synth written as markup) | any static server | — |
 

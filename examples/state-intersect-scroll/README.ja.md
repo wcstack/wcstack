@@ -125,13 +125,14 @@ feed の $watch（次の更新バッチ。新しい行を描いた後）
   ありません。そのため attempt loop と abort 対応 delay は producer が所有します。
 - `retryNonce` は「同じ page をもう一度」を occurrence から変化する依存値へ変換します。これは意図的ですが、
   value ベースの restart API が必要とする符号化であることに変わりはありません。
-- scroll retry の資格判定は `window.scrollY` を読みます。これは state モジュールが他では一切触らない帯域外の
-  viewport source であり、document 自体が scroll container であることも仮定しています。本来の要件は
-  「2つの交差 edge の間にユーザーが scroll したか」で、それを判定できるのは scroll を観測する driver だけです。
+- scroll retry の資格判定は、2つの scroll 位置を比べます。位置は `<wcs-scroll target="page">` が state の
+  `scrollY` に入れるので、モジュールは `window` を読みません。error が確定したときは先に `readScroll` を emit し、
+  error UI 自体が動かした分をユーザーの scroll と取り違えないようにします。本来の要件は
+  「2つの交差 edge の間にユーザーが scroll したか」です。
   `<wcs-intersect>` には資格付き再進入 event が無いため、state 側が edge 時点の scroll 位置から近似しています。
   また trigger は edge だけです。観測 band を跨がない往復は event を一切生まないため、edge を鍵にする
   資格判定はどれも観測できません（前回の位置を越えて scroll すれば復帰します）。資格判定済みの
-  `retryRequested` event token を発する I/O ノードがあれば、2つのフィールドと `window` 参照は
+  `retryRequested` event token を発する I/O ノードがあれば、これらのフィールドと比較は
   `$on` の1行に畳めます。
 
 宣言的なのは依存と cancel の edge です。累積・retry policy・再武装の command・retry の資格判定は命令的に残ります。

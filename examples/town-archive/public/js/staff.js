@@ -3,6 +3,7 @@
 import "@wcstack/fetch/auto";
 import "@wcstack/sse/auto";
 import "@wcstack/resize/auto";
+import "@wcstack/scroll/auto";
 import {
   signal, computed, effect, createRoot, mountNode, bindNode, h, render, For, selector, delegateEvents,
 } from "@wcstack/signals/dom";
@@ -55,7 +56,7 @@ const editorFocus = { want: false }; // the editor had the focus (give it back w
 const notice = signal(""); // the result of a bulk change, or why it failed
 const remoteNote = signal(""); // another staff member changed the record being edited
 
-const scrollTop = signal(0);
+const scrollTop = signal(0); // the position the rows are drawn for
 const viewportH = signal(480);
 const win = computed(
   () => visibleWindow(scrollTop.get(), viewportH.get(), listed.get().length),
@@ -65,7 +66,16 @@ const rows = computed(() => listed.get().slice(win.get().start, win.get().end));
 const header = computed(() => headerState(listedIds.get(), selected.get()));
 
 let body = null; // the scrolling element
+let scroller = null; // <wcs-scroll> around it, bound: where it is, and moving it
 let scrollQueued = false;
+/** Where the table is scrolled to now. */
+const scrolledTo = () => scroller?.signals.top.peek() ?? 0;
+/** Scroll the table, and draw the rows that are there now. */
+function scrollRowsTo(top) {
+  if (!scroller) return;
+  scroller.command("moveTo", null, top);
+  scrollTop.set(scrolledTo());
+}
 
 // ------------------------------------------------------------------ applying data
 effect(() => {
@@ -107,7 +117,7 @@ function applyChanges(records) {
 /** The first row on the screen that is not among `changed`, and how far into it the view is. */
 function topAnchor(changed) {
   const list = listed.peek();
-  const st = body ? body.scrollTop : scrollTop.peek();
+  const st = scrolledTo();
   let i = Math.floor(st / ROW_PX);
   while (i < list.length && changed.has(list[i].id)) i++;
   if (i >= list.length) return null;
@@ -115,14 +125,11 @@ function topAnchor(changed) {
 }
 /** After the order changed: scroll so that the anchor row is where it was (nothing jumps). */
 function keepAnchor(anchor) {
-  if (!anchor || !body) return;
+  if (!anchor) return;
   const i = listedIds.peek().indexOf(anchor.id);
   if (i < 0) return;
   const want = i * ROW_PX + anchor.offset;
-  if (Math.abs(body.scrollTop - want) >= 1) {
-    body.scrollTop = want;
-    scrollTop.set(body.scrollTop);
-  }
+  if (Math.abs(scrolledTo() - want) >= 1) scrollRowsTo(want);
 }
 
 // Other staff's changes: each message is folded as it comes (on() sees every emit, even an equal
@@ -181,11 +188,11 @@ function toggleAll() {
 }
 function setCurrent(id, keepInView = true) {
   currentId.set(id);
-  if (!keepInView || !body || id === null) return;
+  if (!keepInView || id === null) return;
   const i = listedIds.peek().indexOf(id);
   if (i < 0) return;
-  const st = scrollToKeep(i, body.scrollTop, body.clientHeight);
-  if (st !== body.scrollTop) { body.scrollTop = st; scrollTop.set(body.scrollTop); }
+  const st = scrollToKeep(i, scrolledTo(), viewportH.peek());
+  if (st !== scrolledTo()) scrollRowsTo(st);
 }
 
 // ------------------------------------------------------------------ editing a title
@@ -282,7 +289,7 @@ function onTableKey(e) {
   const ids = listedIds.peek();
   const cur = currentId.peek();
   const index = cur === null ? -1 : ids.indexOf(cur);
-  const pageRows = Math.max(1, Math.floor((body?.clientHeight ?? viewportH.peek()) / ROW_PX) - 1);
+  const pageRows = Math.max(1, Math.floor(viewportH.peek() / ROW_PX) - 1);
   const to = moveIndex(e.key, index, ids.length, pageRows);
   if (to !== null) { e.preventDefault(); setCurrent(ids[to]); return; }
   if (e.key === " " && cur !== null) { e.preventDefault(); toggleOne(cur, e.shiftKey); return; }
@@ -345,19 +352,22 @@ createRoot(() => {
   body = h("div", {
     class: "t-body", role: "rowgroup", tabindex: "0", "aria-label": "レコード（↑↓で移動、Space で選択、Enter で題名を編集）",
     "aria-activedescendant": () => (currentId.get() !== null ? `row-${currentId.get()}` : null),
-    // Read in the next animation frame (still before that frame is drawn): moving the rows from inside
-    // the scroll event makes Firefox warn about a "scroll-linked positioning effect".
-    onScroll: () => {
-      if (scrollQueued) return;
-      scrollQueued = true;
-      requestAnimationFrame(() => { scrollQueued = false; scrollTop.set(body.scrollTop); });
-    },
     onKeydown: onTableKey,
   },
     h("div", { class: "t-spacer", style: () => ({ height: `${listed.get().length * ROW_PX}px` }) },
       h("div", { class: "t-rows", style: () => ({ transform: `translateY(${win.get().start * ROW_PX}px)` }) },
         For(rows, row, { key: (r) => r.id }))),
   );
+  const scrollBox = h("wcs-scroll", null, body);
+  scroller = bindNode(scrollBox);
+  // Drawn in the next animation frame (still before that frame is drawn): moving the rows from inside
+  // the scroll event makes Firefox warn about a "scroll-linked positioning effect".
+  effect(() => {
+    scroller.signals.top.get();
+    if (scrollQueued) return;
+    scrollQueued = true;
+    requestAnimationFrame(() => { scrollQueued = false; scrollTop.set(scrolledTo()); });
+  });
 
   // Whether the editor has the focus, to give it back when its row is rendered again: a row that
   // leaves the window takes the focused input with it (focus falls to <body>, no focusin), while a
@@ -395,7 +405,7 @@ createRoot(() => {
         }, h("button", { type: "button", class: "sort", onClick: () => sortBy(key) }, label,
           h("span", { class: "sort-mark", "aria-hidden": "true" }, () => (sortKey.get() === key ? (sortDir.get() > 0 ? " ▲" : " ▼") : ""))))),
       ),
-      h("div", { class: "t-body-wrap" }, probe, body),
+      h("div", { class: "t-body-wrap" }, probe, scrollBox),
     ),
   );
   const app = document.getElementById("app");
@@ -411,7 +421,7 @@ function applyFilter(text, area) {
   filterArea.set(area);
   // filtering keeps selected only what is still listed
   setSelected(keepListed(selected.peek(), listedIds.peek()));
-  if (body) { body.scrollTop = 0; scrollTop.set(0); }
+  scrollRowsTo(0);
 }
 
 // For the tests and the console: a small read-only view of the table's state.

@@ -116,16 +116,19 @@ test.describe("examples/signals-tilt-maze", () => {
     await openMaze(page);
     await startGame(page);
 
-    // ドラッグ: 右端寄りを押すとボードがポインタを捕まえ、右へ転がる。
+    // ドラッグ: 右端寄りまで引くとボードがポインタを捕まえ、右へ転がる。
     const board = (await page.locator(".board").boundingBox())!;
-    await page.mouse.move(board.x + board.width * 0.9, board.y + board.height * 0.5);
+    await page.mouse.move(board.x + board.width * 0.8, board.y + board.height * 0.5);
     await page.mouse.down();
+    await page.mouse.move(board.x + board.width * 0.9, board.y + board.height * 0.5);
     expect(await page.locator(".board").evaluate((el) => el.hasPointerCapture(1))).toBe(true);
     await page.clock.runFor(800);
     let p = await ballPos(page);
     expect(p.x).toBeGreaterThan(45);
     expect(p.y).toBe(30);
     await page.mouse.up();
+    // <wcs-pointer-drag> はドラッグの直後の click を setTimeout(0) まで捨てる。時計は止めてあるので、進める。
+    await page.clock.runFor(16);
 
     // キー: Reset で戻し、ボードにフォーカスして ← で左へ、↓ で下へ。
     await page.locator(".hud button").click();

@@ -18,15 +18,15 @@ import {
 const HISTORY_LIMIT = 200;
 const DRAFT_KEY_VERSION = 1;
 
-// ---- per-page plumbing that is not state: pointer bookkeeping between frames, type-ahead buffer ----
+// ---- per-page plumbing that is not state: the drag between frames, type-ahead buffer ----
 // (methods only; no getter reads these)
-let pending = null;      // the last pointer position not yet applied: { x, y }
-let gesture = null;      // { mode: "pan"|"drag"|"maybe-drag", source, id, startX, startY, viewX, viewY, pointerId }
+let pending = null;      // the last `detail` of <wcs-pointer-drag> not yet applied
+let gesture = null;      // { mode: "pan", viewX, viewY } | { mode: "drag", source, id }
 let typeahead = { text: "", at: 0 };
-let suppressClick = false;
 
 function deepTreeHit(x, y) {
-  // The tree is nested shadow roots (one <org-node> per node): walk down while the hit is another <org-node>.
+  // By hand: <wcs-pointer-drag>'s `over` does not look into shadow trees, and the tree is nested shadow roots
+  // (one <org-node> per node): walk down while the hit is another <org-node>.
   let el = document.elementFromPoint(x, y);
   let host = el?.closest?.("org-node") ?? null;
   while (host && host.shadowRoot) {
@@ -36,13 +36,6 @@ function deepTreeHit(x, y) {
     host = next;
   }
   return host?.getAttribute("data-id") ?? null;
-}
-
-function chartHit(x, y) {
-  const el = document.elementFromPoint(x, y);
-  const g = el?.closest?.("g.box");
-  if (!g || g.classList.contains("staff")) return null;
-  return g.getAttribute("data-id");
 }
 
 /** Find the <org-node> element of a node in one tree container, through the shadow roots of its ancestors. */
@@ -98,7 +91,6 @@ export default {
   drag: { active: false, id: null, label: "", x: 0, y: 0, targetId: null, valid: false, reason: "", source: "" },
   showStaff: false,
   view: { x: 20, y: 20, k: 0.5 },
-  panning: false,
   /** the drawn window of the chart, in chart units, snapped: "x0,y0,x1,y1" ("" = draw everything) */
   chartWin: "",
   renameText: "",
@@ -119,8 +111,9 @@ export default {
   orgUrl: null,
   plansFetch: { value: null, loading: false, error: null, status: 0 },
   saveFetch: { loading: false, error: null, status: 0 },
-  $commandTokens: ["loadPlans", "loadPlan", "createPlan", "putPlan", "deletePlan", "frameStart", "frameStop"],
-  $eventTokens: ["orgArrived", "planArrived", "planCreated", "planPut", "planDeleted", "plansArrived", "frame"],
+  $commandTokens: ["loadPlans", "loadPlan", "createPlan", "putPlan", "deletePlan", "frameStart", "frameStop", "dragCancel"],
+  $eventTokens: ["orgArrived", "planArrived", "planCreated", "planPut", "planDeleted", "plansArrived", "frame",
+    "dragStart", "dragMove", "dragEnd", "dragCancelled"],
 
   // ================================================================ recursive getters: one definition, every depth
   get "tree.**.isStaff"() { return this["tree.**.kind"] === "staff"; },
@@ -507,7 +500,11 @@ export default {
   get dragTransform() { return `translate(${this["drag.x"] + 14}px, ${this["drag.y"] + 10}px)`; },
   get dragHidden() { return !this["drag.active"]; },
   get dragText() { return this["drag.reason"] ? `${this["drag.label"]} — ${this["drag.reason"]}` : this["drag.label"]; },
-  get chartCursor() { return this.panning ? "grabbing" : "grab"; },
+  /** What <wcs-pointer-drag> can grab in the view shown (the innermost match is taken). 現行 is read-only: no moves. */
+  get dragHandle() {
+    if (this.viewName === "chart") return "g.fold, g.box, #chart-svg"; // (a fold mark is only clicked: see dragStart)
+    return this.viewName === "tree" && this.isPlan ? "org-node" : ":not(*)";
+  },
 
   // ================================================================ lifecycle
   async $connectedCallback() {
@@ -533,7 +530,7 @@ export default {
     },
     routeName(name) {
       if (String(name).startsWith("chart")) requestAnimationFrame(() => this.updateChartWindow());
-      if (this["drag.active"] || gesture) this.cancelGesture();
+      this.$command.dragCancel.emit();
     },
     viewTransform() { this.updateChartWindow(); },
     focusId(id) {
@@ -604,6 +601,34 @@ export default {
       state.$command.loadPlans.emit();
     },
     frame(state) { state.applyFrame(); },
+
+    // ---- pan and drag: <wcs-pointer-drag> tells, applyFrame() applies once a frame
+    dragStart(state, { detail }) {
+      const { id, grip } = detail.data; // the data-* attributes of what was grabbed
+      if (grip === "pan") {
+        gesture = { mode: "pan", viewX: state["view.x"], viewY: state["view.y"] };
+      } else {
+        const e = state.isPlan ? state.planIndex.get(id) : null;
+        if (!e || (e.kind !== "unit" && e.kind !== "staff")) return;
+        gesture = { mode: "drag", source: state.viewName, id };
+        state.drag = { active: true, id, label: `${KIND_LABEL[e.kind]} ${e.name}`, x: detail.inset.left, y: detail.inset.top, targetId: null, valid: false, reason: "", source: gesture.source };
+      }
+      state.$command.frameStart.emit();
+    },
+    dragMove(state, { detail }) { if (gesture) pending = detail; },
+    dragEnd(state, { detail }) {
+      if (!gesture) return;
+      const g = gesture;
+      pending = detail;
+      state.applyFrame();
+      const target = state["drag.targetId"];
+      const valid = state["drag.valid"];
+      state.endGesture();
+      if (g.mode !== "drag" || !target) return;
+      if (valid) state.moveNode(g.id, target);
+      else state.errorText = `移動できません: ${checkMove(state.tree[0], g.id, target)}`;
+    },
+    dragCancelled(state) { state.endGesture(); },
   },
 
   saveConflictVersion() {
@@ -747,7 +772,6 @@ export default {
 
   // ---------------------------------------------------------------- tree events: one listener on the tree container
   treeClick(event) {
-    if (suppressClick) { suppressClick = false; return; }
     const hit = pathHit(event);
     if (!hit) return;
     if (hit.twisty) { this.toggle(hit.id); this.focusId = hit.id; return; }
@@ -1057,58 +1081,21 @@ export default {
   },
   pasteToSelected() { this.focusId = this.selectedId; this.paste(); },
 
-  // ================================================================ pointer: pan, zoom, drag — applied once a frame
-  treePointerDown(event) {
-    if (event.button !== 0) return;
-    const hit = pathHit(event);
-    if (!hit || hit.twisty) return;
-    this.beginGesture(event, "tree", hit.id);
-  },
-  chartPointerDown(event) {
-    if (event.button !== 0) return;
-    const g = event.target.closest?.("g.box");
-    if (g && g.closest(".fold")) return;
-    if (event.target.closest?.(".fold")) return;
-    const id = g?.getAttribute("data-id") ?? null;
-    if (id) this.beginGesture(event, "chart", id);
-    else {
-      gesture = { mode: "pan", source: "chart", id: null, startX: event.clientX, startY: event.clientY, viewX: this["view.x"], viewY: this["view.y"], pointerId: event.pointerId };
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-      this.panning = true;
-      this.$command.frameStart.emit();
-    }
-  },
-  beginGesture(event, source, id) {
-    const e = this.planIndex.get(id);
-    const draggable = this.isPlan && e && (e.kind === "unit" || e.kind === "staff");
-    gesture = { mode: draggable ? "maybe-drag" : "click", source, id, startX: event.clientX, startY: event.clientY, pointerId: event.pointerId };
-    if (draggable) event.currentTarget.setPointerCapture?.(event.pointerId);
-  },
-  pointerMove(event) {
-    if (!gesture || event.pointerId !== gesture.pointerId) return;
-    pending = { x: event.clientX, y: event.clientY };
-    if (gesture.mode === "maybe-drag") {
-      if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 5) return;
-      gesture.mode = "drag";
-      const e = this.planIndex.get(gesture.id);
-      this.drag = { active: true, id: gesture.id, label: `${KIND_LABEL[e.kind]} ${e.name}`, x: event.clientX, y: event.clientY, targetId: null, valid: false, reason: "", source: gesture.source };
-      this.$command.frameStart.emit();
-    }
-  },
+  // ================================================================ pan, zoom, drag — applied once a frame
   applyFrame() {
     if (!gesture) { this.$command.frameStop.emit(); return; }
     const p = pending;
     if (!p) return;
     pending = null;
     if (gesture.mode === "pan") {
-      this["view.x"] = gesture.viewX + (p.x - gesture.startX);
-      this["view.y"] = gesture.viewY + (p.y - gesture.startY);
+      this["view.x"] = gesture.viewX + p.dx;
+      this["view.y"] = gesture.viewY + p.dy;
       return;
     }
-    if (gesture.mode !== "drag") return;
-    this["drag.x"] = p.x;
-    this["drag.y"] = p.y;
-    const target = gesture.source === "tree" ? deepTreeHit(p.x, p.y) : chartHit(p.x, p.y);
+    const { left, top } = p.inset;
+    this["drag.x"] = left;
+    this["drag.y"] = top;
+    const target = gesture.source === "tree" ? deepTreeHit(left, top) : (p.over?.id ?? null);
     if (target !== this["drag.targetId"]) {
       const reason = target ? checkMove(this.tree[0], gesture.id, target) : null;
       this["drag.valid"] = !!target && !reason;
@@ -1116,39 +1103,9 @@ export default {
       this["drag.targetId"] = target;
     }
   },
-  pointerUp(event) {
-    if (!gesture || event.pointerId !== gesture.pointerId) return;
-    const g = gesture;
-    if (g.mode === "drag") {
-      pending = { x: event.clientX, y: event.clientY };
-      this.applyFrame();
-      const target = this["drag.targetId"];
-      const valid = this["drag.valid"];
-      this.endGesture();
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 0);
-      if (target && valid) this.moveNode(g.id, target);
-      else if (target) this.errorText = `移動できません: ${checkMove(this.tree[0], g.id, target)}`;
-      return;
-    }
-    if (g.mode === "pan") {
-      const moved = Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 3;
-      if (moved) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 0); }
-    }
-    this.endGesture();
-    if (g.mode === "maybe-drag") {
-      // A press that never became a drag is a click. With the pointer captured for a possible drag, the browser sends
-      // the click to the capturing container, not to the node — so choose the node here and drop that click.
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 0);
-      this.select(g.id);
-    }
-  },
-  cancelGesture() { this.endGesture(); },
   endGesture() {
     gesture = null;
     pending = null;
-    this.panning = false;
     if (this["drag.active"]) this.drag = { active: false, id: null, label: "", x: 0, y: 0, targetId: null, valid: false, reason: "", source: "" };
     this.$command.frameStop.emit();
   },
@@ -1195,7 +1152,6 @@ export default {
     this.chartWin = `${Math.round(x0)},${Math.round(y0)},${Math.round(x1)},${Math.round(y1)}`;
   },
   chartBoxClick(event, i) {
-    if (suppressClick) return;
     const id = this.chartShown[i]?.id;
     if (id) this.select(id);
   },
@@ -1282,7 +1238,6 @@ export default {
     const t = event.target;
     const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
     const ctrl = event.ctrlKey || event.metaKey;
-    if (event.key === "Escape" && (gesture || this["drag.active"])) { this.cancelGesture(); return; }
     if (!ctrl || typing) return;
     const k = event.key.toLowerCase();
     if (k === "z" && !event.shiftKey) { event.preventDefault(); this.undo(); }

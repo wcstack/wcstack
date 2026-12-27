@@ -1,9 +1,9 @@
 /**
  * Demo server for town-archive — みどり市 まちの記憶アーカイブ: a city's archive of 12,000 photographs, in Japanese.
  * Two pages over one set of records, each a long list:
- *   /        the public site (state + router + fetch + intersection + resize + storage + debounce + media-query):
+ *   /        the public site (state + router + fetch + intersection + resize + scroll + storage + debounce + media-query):
  *            a list loaded 60 at a time as the user scrolls, filters in the URL, a photo page, favourites
- *   /staff   the cataloguers' table (signals + fetch + sse + resize): all 12,000 records in memory
+ *   /staff   the cataloguers' table (signals + fetch + sse + resize + scroll): all 12,000 records in memory
  *
  *   node examples/town-archive/server.js                http://localhost:3000/ (PORT=… to change)
  *   WCS_LOCAL=1 node examples/town-archive/server.js    the repository's packages/*\/dist instead of esm.run

@@ -800,9 +800,9 @@ test.describe("場所（spot.spec.js）", () => {
     const strip = page.locator("#viewer-strip");
     const box = await strip.boundingBox();
     // a touch-like drag (pointer events, not a mouse click that would capture the cursor)
-    await strip.dispatchEvent("pointerdown", { pointerId: 5, pointerType: "touch", clientX: box.x + 300, clientY: box.y + 50, button: 0 });
-    await strip.dispatchEvent("pointermove", { pointerId: 5, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
-    await strip.dispatchEvent("pointerup", { pointerId: 5, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
+    await strip.dispatchEvent("pointerdown", { pointerId: 5, isPrimary: true, buttons: 1, pointerType: "touch", clientX: box.x + 300, clientY: box.y + 50, button: 0 });
+    await strip.dispatchEvent("pointermove", { pointerId: 5, isPrimary: true, buttons: 1, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
+    await strip.dispatchEvent("pointerup", { pointerId: 5, isPrimary: true, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
     const angle = Number(await strip.getAttribute("data-angle"));
     expect(angle).toBeGreaterThan(10);
     await page.locator("button.viewer-fs").click();
