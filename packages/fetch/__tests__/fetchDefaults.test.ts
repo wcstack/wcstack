@@ -48,6 +48,12 @@ describe("<wcs-fetch-defaults>", () => {
     expect(await sent(host.shadowRoot!.querySelector("wcs-fetch"))).toEqual({ Accept: "application/json" });
   });
 
+  it("ヘッダーの要素でない子は飛ばす", async () => {
+    const el = page(`<wcs-fetch-defaults><p>note</p>${header("Accept", "application/json")}</wcs-fetch-defaults><wcs-fetch manual url="/api"></wcs-fetch>`);
+    expect(await sent(el)).toEqual({ Accept: "application/json" });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("別のオリジンへの要求には足さない: ホスト・ポート・スキームのどれかが違うもの、// で始まるもの", async () => {
     const el = page(`<wcs-fetch-defaults>${header("X-CSRF-Token", "t")}</wcs-fetch-defaults><wcs-fetch manual>${header("X-Own", "1")}</wcs-fetch>`);
     for (const url of ["https://api.example/x", "https://app.example:8443/x", "http://app.example/x", "//api.example/x", "https://app.example@evil.example/", "https://[bad"]) {

@@ -283,6 +283,7 @@ const html = await renderToString(`
 - [`@wcstack/websocket`](packages/websocket/) — Declarative real-time communication with `<wcs-ws>` and bindable connection/message state.
 - [`@wcstack/upload`](packages/upload/) — Declarative file upload flows with progress, status, and framework-agnostic bindings.
 - [`@wcstack/storage`](packages/storage/) — Declarative persistence with `<wcs-storage>` for localStorage / sessionStorage state sync.
+- [`@wcstack/cookie`](packages/cookie/) — One cookie's value as state with `<wcs-cookie>`, followed as the server or another tab replaces it — a CSRF token in a request header. Since 5.1 (not released yet).
 - [`@wcstack/timer`](packages/timer/) — Declarative timers with `<wcs-timer>` for ticking, elapsed time, and state-driven polling.
 - [`@wcstack/raf`](packages/raf/) — Declarative requestAnimationFrame with `<wcs-raf>`: frame ticks, first-class `dt`, and a `suspended` output for hidden tabs.
 - [`@wcstack/geolocation`](packages/geolocation/) — Declarative geolocation with `<wcs-geo>` for one-shot/continuous position, accuracy, and live permission state.
@@ -426,6 +427,7 @@ wcstack/
 │   ├── autoloader/    # @wcstack/autoloader
 │   ├── server/        # @wcstack/server
 │   ├── storage/       # @wcstack/storage
+│   ├── cookie/        # @wcstack/cookie
 │   ├── timer/         # @wcstack/timer
 │   ├── raf/           # @wcstack/raf
 │   ├── geolocation/   # @wcstack/geolocation
