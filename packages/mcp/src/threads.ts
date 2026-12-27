@@ -24,7 +24,7 @@ import type { Contents, DialogAnswer } from "./window.js";
 export interface OpenInit {
   /** See `Visited.url`. */
   readonly url?: Visited["url"];
-  /** Empties `localStorage`, `sessionStorage` and the cookies first; else they keep what the pages before left, as on a reload. */
+  /** Empties `localStorage`, `sessionStorage` and the cookies first, and sets the clock to the real time; else they keep what the pages before left, as on a reload. */
   readonly fresh?: boolean;
   /**
    * What `localStorage` holds as the page opens, by key, beside what is there: the session of a member
@@ -258,6 +258,8 @@ export function createPages(options: PagesOptions = {}): Pages {
   /** What the site has stored, as far as the reports said: where the next page starts when the last one cannot be asked. */
   let stored: Contents = EMPTY;
   let lastRequest = 0;
+  /** How far the pages' clock is ahead of the real one: it does not go back when another page is opened. */
+  let ahead = 0;
   /** What the next report of the open page starts with. */
   let left: Report = NOTHING;
   /** What the server itself has to say, whichever page is open. */
@@ -292,6 +294,7 @@ export function createPages(options: PagesOptions = {}): Pages {
       stored = { ...stored, [area]: text === null ? others : { ...others, [key]: text } };
     }
     if (report.cookies !== undefined) stored = { ...stored, cookies: report.cookies };
+    if (report.ahead !== undefined) ({ ahead } = report);
     return report;
   };
   /** The report to give now: what was kept for it, and what there is. */
@@ -362,13 +365,13 @@ export function createPages(options: PagesOptions = {}): Pages {
         // what it did since its last answer is not told: in the answer about this page it would be this page's
         left = NOTHING;
         lost = null;
-        if (init.fresh === true) stored = EMPTY;
+        if (init.fresh === true) [stored, ahead] = [EMPTY, 0];
         stored = { ...stored, local: { ...stored.local, ...Object.fromEntries(given) } };
 
         // (one that ended while it waited — its files were being rewritten — is no use)
         const thread = spare === null || spare.isGone ? start() : spare;
         spare = null;
-        const visited: Visited = { url: init.url, stored, lastRequest };
+        const visited: Visited = { url: init.url, stored, lastRequest, ahead };
         const reply = await thread.ask({ call: "open", args: [file, visited] }, timeout + GRACE_MS);
         if (reply.kind === "answer" && reply.error === undefined) {
           open = { page, thread };

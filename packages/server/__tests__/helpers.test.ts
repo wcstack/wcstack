@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { Window } from 'happy-dom';
+import { Window } from '@wcstack/happy-dom';
 import { installGlobals, GLOBALS_KEYS } from '../src/render';
 
 describe('GLOBALS_KEYS', () => {

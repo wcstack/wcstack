@@ -68,9 +68,9 @@ describe("サーバーの自己紹介", () => {
     expect(client.getInstructions()).toContain("Start with page_open");
   });
 
-  it("9 つのツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
+  it("ツールを決まった順で並べ、読むだけのものに印を付ける", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["page_open", "page_go", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond", "network_send"]);
+    expect(tools.map((t) => t.name)).toEqual(["page_open", "page_go", "page_wait", "state_describe", "state_read", "state_write", "state_call", "dom_snapshot", "dom_fire", "network_respond", "network_send"]);
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
     expect(readOnly).toEqual(["state_describe", "state_read", "dom_snapshot"]);
     const write = tools.find((t) => t.name === "state_write")!;
@@ -460,6 +460,55 @@ describe("network_send と received", () => {
     expect(payload.error).toMatch(/^No connection \d+ is open\. Open: .*EventSource/);
     expect((await call("network_send", { id: id["/events"], close: true })).payload).toEqual({ ended: id["/events"] });
     expect((await call("network_send", { id: id["ws://localhost/chat"], fail: true })).payload).toMatchObject({ ended: id["ws://localhost/chat"] });
+  });
+});
+
+describe("page_wait", () => {
+  const write = (name: string, code: string): void => {
+    writeFileSync(join(site.root, name), `<!DOCTYPE html><html><body><wcs-state><script type="module">export default { ${code} };</script></wcs-state></body></html>`);
+  };
+
+  it("時間を進め、リクエストで止まって残りを伝える。確認のダイアログには dialog で答える", async () => {
+    write("waits.html", `ticks: 0, left: null, $connectedCallback() {
+      setInterval(() => { this.ticks = this.ticks + 1; }, 1000);
+      setTimeout(() => { this.left = confirm("Still there?"); }, 5500);
+      setTimeout(() => { fetch("/api/late"); }, 8500);
+    }`);
+    await call("page_open", { file: "waits.html", fresh: true });
+    const first = await call("page_wait", { ms: 6000, dialog: "dismiss" });
+    expect(first.payload).toMatchObject({ now: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    expect(first.payload.passed).toBeGreaterThanOrEqual(6000);
+    expect(first.payload).not.toHaveProperty("stopped");
+    expect(first.changed.written).toEqual({ ticks: expect.any(Number), left: false });
+    expect(first.printed).toEqual([{ level: "info", text: 'confirm("Still there?") → Cancel' }]);
+
+    const second = await call("page_wait", { ms: 60_000 });
+    expect(second.payload).toMatchObject({ stopped: "request" });
+    expect(second.payload.passed + second.payload.left).toBe(60_000);
+    expect(second.requests.map(({ url }) => url)).toEqual(["/api/late"]);
+    // 伝えたリクエストでは止まらない
+    expect((await call("page_wait", { ms: second.payload.left })).payload).not.toHaveProperty("stopped");
+    expect((await call("state_read", { path: "ticks" })).payload.value).toBeGreaterThanOrEqual(65);
+  });
+
+  it("次に開いたページは同じ時刻から続き、fresh なら実時間に戻る", async () => {
+    write("now.html", `at: Date.now()`);
+    await call("page_open", { file: "now.html", fresh: true });
+    await call("page_wait", { ms: 3_600_000 });
+    const real = Date.now();
+    const again = await call("page_open", { file: "now.html" });
+    expect(new Date(again.payload.now as string).getTime() - real).toBeGreaterThan(3_500_000);
+    expect((await call("state_read", { path: "at" })).payload.value - real).toBeGreaterThan(3_500_000);
+    const anew = await call("page_open", { file: "now.html", fresh: true });
+    expect(anew.payload).not.toHaveProperty("now");
+    expect((await call("state_read", { path: "at" })).payload.value - real).toBeLessThan(60_000);
+  });
+
+  it("ms が無ければ、または 1 より小さければ断る", async () => {
+    for (const args of [{}, { ms: 0 }, { ms: 1.5 }]) {
+      const result = await client.callTool({ name: "page_wait", arguments: args });
+      expect(result.isError).toBe(true);
+    }
   });
 });
 

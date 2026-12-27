@@ -1,8 +1,7 @@
 /** What a page's thread runs: one page host, behind the port to the server's thread (src/threads.ts). */
-import { inspect } from "node:util";
 import { parentPort, workerData, type MessagePort } from "node:worker_threads";
 import type { PageHostOptions } from "./host.js";
-import { textOf } from "./json.js";
+import { thrownText } from "./json.js";
 import { servePage, type Told } from "./pagePort.js";
 
 const port = parentPort as MessagePort;
@@ -37,18 +36,11 @@ process.stderr.write = write;
 // page: in a browser it does not, and the agent reads of it with the next answer.
 let report = (text: string): void => { print(text); };
 let isTaken = (_reason: unknown, _promise: unknown): boolean => false;
-const shown = (thrown: unknown): string => {
-  try {
-    return thrown instanceof Error ? String(thrown.stack ?? thrown.message) : inspect(thrown);
-  } catch {
-    return textOf(thrown);
-  }
-};
 process.on("unhandledRejection", (reason, promise) => {
   // (a page may hear of it, and see to it)
-  if (!isTaken(reason, promise)) report(`Unhandled rejection in the page: ${shown(reason)}`);
+  if (!isTaken(reason, promise)) report(`Unhandled rejection in the page: ${thrownText(reason)}`);
 });
-process.on("uncaughtException", (thrown) => report(`Uncaught exception in the page: ${shown(thrown)}`));
+process.on("uncaughtException", (thrown) => report(`Uncaught exception in the page: ${thrownText(thrown)}`));
 
 // What Node says of itself (a feature is experimental, …) is for who runs the server, not the page's.
 process.removeAllListeners("warning");
@@ -59,5 +51,5 @@ try {
   report = (text) => host.report("error", text);
   isTaken = (reason, promise) => host.rejected(reason, promise);
 } catch (error) {
-  tell({ kind: "failed", why: shown(error) });
+  tell({ kind: "failed", why: thrownText(error) });
 }

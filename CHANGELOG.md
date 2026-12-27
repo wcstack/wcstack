@@ -8,8 +8,14 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Upgrading
+
+- `@wcstack/server`: **`happy-dom` is no longer installed with it.** A project that imports `happy-dom` without listing it — `new Window()` for `installGlobals()`, vitest's `environment: "happy-dom"` — found it only because the server depended on it: add it with `npm install -D happy-dom`. The server's helpers and `@wcstack/testing` work on its window as before.
+
 ### Added
 
+- `@wcstack/state`: **a page's state runs without a page** — the entry `@wcstack/state/headless` ([README](./packages/state/README.md#computing-without-a-page-wcstackstateheadless), [design](./docs/headless-state-design.md), #1024). `createHeadlessState(definition)` makes a state from a copy of the object a `<wcs-state>` loads, and `.read(fn)` / `.write(fn)` compute with it on a server, in a worker or in an MCP server, with no DOM and no change to the file. `$watch`, `$stream` and the lifecycle callbacks do not run. Found by offering a tax draft app as an MCP server: its `state.js` computed on Cloudflare Workers as it was, but only with the engine bundled from `src`.
+  - A file of its own, `dist/headless.js` (21,851 B gzip). No other entry's code changes.
 - `@wcstack/sse`: **a stream that has an end is closed there** (#833): `end-data="</stream>"` (`endData`) names the `data` a server sends last — Laravel's `response()->eventStream()`, the `[DONE]` of many LLM APIs. The element closes as `close()` does and does not deliver the marker as `message`. Without it the browser connects again to a server that has sent everything, and gets the same events from the start.
 - `@wcstack/websocket`: **why a connection closed is an output** (#855): `closeInfo`, `{ code, reason, wasClean }` of the last close, told before `connected` turns `false` and kept while the next connection opens. A connection the element closed itself is told as `1000` (or the code `close()` was given), one `stale-after` let go as `4000` `"stale"`. What `auto-reconnect` acts on does not change.
 - `@wcstack/upload`: **`body="raw"` sends the file itself** (#857), which is what a presigned URL takes (S3's PutObject, Active Storage's direct upload), with `progress` and `abort()` as before. `Content-Type` is the `<wcs-upload-header>`'s, the file's `type`, or `application/octet-stream`; more than one file is refused and goes to `error`. The default stays `multipart/form-data`.
@@ -28,6 +34,12 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/state`: a list in an element kept across a page change is no longer called a cached copy (`[wcs/rendered-copy]`), whose advice did not apply (#894). A few diagnostics texts are shorter.
 - `@wcstack/fetch`: a header given twice in different case (`Accept` in a `<wcs-fetch-header>`, `accept` in `init.headers`) is replaced, as one in the same case is; both were sent, joined by a comma.
+- `@wcstack/server`: **renders on [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom), a fork of happy-dom 21.0.4 with fixes for rendering.** On the same server, a list of 1 000 rows renders 1.8 times as fast as on happy-dom, a list of 10 000 rows 9 times, `examples/ssr` with 1 000 users 1.8 times and a minimal page 1.3 times (Linux, CI), with the same HTML byte for byte on the 23 pages compared.
+  - A `<select>` has the option selected that browsers select, which changes what a component reads from it during a render. A `<template>` in a table is read as in browsers where `setInnerHTML()` does not reach: without its end tag, or in the HTML an `innerHTML:` binding sets.
+  - The dependency is an exact version (`21.0.4-wcs.4`), as `@wcstack/state`'s is: a new version of happy-dom comes with a release of the server.
+  - A process that already has a happy-dom window — vitest's `environment: "happy-dom"`, `installGlobals()` — renders on that window's library, so a test that has called `bootstrapState()` renders as before: the element classes extend the window's `HTMLElement`, which another library cannot construct (`TypeError: Illegal constructor`). The first render decides; a test that renders first and then sets up a window of its own has to do it the other way round.
+  - The first render loads it, not the import of `@wcstack/server`: a test that uses only the server's helpers on its own `happy-dom`, as `@wcstack/testing` does, does not load a second DOM (330 to 570 ms for each test file, measured on Windows).
+  - `installGlobals()` takes the window of any version of happy-dom, in its types too (`GlobalsWindow`).
 
 ## [5.0.0] — 2026-12-27
 

@@ -261,6 +261,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: once, when what this update wrote is on the page — [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page). Since 5.1 (not released yet) |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
+| `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 (not released yet) |
 
 A declaration whose add-on is missing does not fail quietly: it throws
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` when the state
@@ -3837,7 +3838,7 @@ To drive the page the way a user does, keep the state inline (methods included) 
 
 ### 2. Bare Node (no vitest)
 
-`@wcstack/server` already exports the globals swap it uses for SSR; reuse it. **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
+`@wcstack/server` already exports the globals swap it uses for SSR; reuse it, with `happy-dom` in your own `devDependencies` (since 5.1 (not released yet) the server no longer brings it). **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
 
 ```js
 import { Window } from "happy-dom";
@@ -3873,6 +3874,53 @@ it("matches the rendered snapshot", async () => {
   expect(html).toMatchSnapshot();
 });
 ```
+
+## Computing without a page (`@wcstack/state/headless`)
+
+Since 5.1 (not released yet). The state file a page loads also computes where there is no DOM — an API route, a
+worker, an MCP server, a command-line tool — with no `<wcs-state>`, no happy-dom and no change to the file:
+
+```js
+import { createHeadlessState } from '@wcstack/state/headless';
+import definition from './state.js';               // the file the page uses
+
+export function calculate(input) {
+  const state = createHeadlessState(definition);   // one per request
+  state.write((s) => { s.price = input.price; });
+  return state.read((s) => ({ total: s.total }));
+}
+```
+
+| API | Description |
+|---|---|
+| `createHeadlessState(definition)` | Makes a state from a copy of the definition |
+| `.read(fn)` | Calls `fn(s)` read-only and returns its result; a write in it throws |
+| `.write(fn)` | Calls `fn(s)` writable and returns its result |
+
+`s` is what `this` is in the state's methods: paths, getters, methods, `$getAll`, `$resolve`. A getter read
+after a write has the new value, inside the same `fn` too. `fn` is synchronous: the write in a method's
+`await` continuation works, but wait for the method before you read (`await state.write((s) => s.load())`).
+
+What needs a page does not run:
+
+| Declaration | Without a page |
+|---|---|
+| Data, getters, setters, methods, `$getAll`, `$setAll`, `$resolve`, `$update`, `$eq`, `$listKeys`, `$recursion` | Work |
+| `$watch`, `$stream` | Accepted, never started; a stream's value stays its `initial` |
+| `$connectedCallback` and the other lifecycle callbacks | Not called |
+| `this.$afterRender(fn)` | Accepted, never called: nothing is drawn |
+| `$command.<name>.emit()` | Returns `[]`: nothing subscribes |
+| `$stateElement` | `null` |
+| `mount=` volumes, `bind-component`, DCC | Not available |
+
+**A value that `$watch` keeps up to date stays as it was.** Write what can be derived as a getter.
+
+**The definition is copied, but not everything in it.** Every request of a server shares the module, so plain
+objects and arrays are copied at every depth and one request does not see what another wrote. A class's
+instance, a `Date`, a `Map` and a function are shared by reference: replace such a value, do not change it in
+place. A variable of the module outside the object is shared too.
+
+The entry is one self-contained file, about 22 KB gzip, with the error sentences. It installs no other add-on.
 
 ## TypeScript Support
 
@@ -3934,7 +3982,7 @@ Installs every add-on (from `@wcstack/state`; the `/core` entry's `bootstrapStat
 | `builtinFilterAliases` | Kept for the tools that read it; empty (4.0 has no filter aliases) |
 | `analyzeContract()` | Dev-time contract analyzer; a no-op unless `enableContractAnalyzer` is on |
 
-`@wcstack/state/core` exports `bootstrapState`, `installFeatures`, `getBindingsReady`, `buildBindings`, `getConfig`, the Trusted Types functions, `defineState` and `VERSION`; each `@wcstack/state/features/<name>` exports its add-on as the default export. Subpath entries for tooling: `@wcstack/state/parser` (the `data-wcs` parser as a DOM-free pure function), `@wcstack/state/manifest`, and `@wcstack/state/wcs-manifest.json` (the manifest as a prebuilt JSON file). The type `IStateElement` is exported too.
+`@wcstack/state/core` exports `bootstrapState`, `installFeatures`, `getBindingsReady`, `buildBindings`, `getConfig`, the Trusted Types functions, `defineState` and `VERSION`; each `@wcstack/state/features/<name>` exports its add-on as the default export. `@wcstack/state/headless` exports `createHeadlessState` and the type `HeadlessState`, since 5.1 (not released yet). Subpath entries for tooling: `@wcstack/state/parser` (the `data-wcs` parser as a DOM-free pure function), `@wcstack/state/manifest`, and `@wcstack/state/wcs-manifest.json` (the manifest as a prebuilt JSON file). The type `IStateElement` is exported too.
 
 ### `<wcs-state>` Element
 

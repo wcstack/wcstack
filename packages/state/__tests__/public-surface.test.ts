@@ -74,12 +74,21 @@ describe("入口ごとの export が 3.3 と同じ", () => {
     expect([...v4.keys()].sort()).toEqual(["default", "nativeCommands"]);
   }, TS_TIMEOUT);
 
+  it("5.1 は入口 headless を足す（DOM なしで state を動かす）", () => {
+    const v4 = exportsOf(join(ROOT, "src/headless.ts"));
+    expect([...v4].sort()).toEqual([["HeadlessState", "type"], ["createHeadlessState", "value"]]);
+  }, TS_TIMEOUT);
+
   it("package.json の exports の入口と、指す先のファイルの配置が 3.3 と同じ", () => {
     const v3 = JSON.parse(readFileSync(join(V3, "package.exports.json"), "utf8"));
     const v4 = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     // 4.6: `./auto` has a type (`export {};`), so `import("@wcstack/state/auto")` type-checks
     // (docs/seam-apps.md, fw-inventory); the file it points to is the same
-    expect(v4.exports).toEqual({ ...v3.exports, "./auto": { types: "./dist/auto.d.ts", import: v3.exports["./auto"] } });
+    // 5.1: `./headless` is added (docs/headless-state-design.md)
+    expect(v4.exports).toEqual({
+      ...v3.exports, "./auto": { types: "./dist/auto.d.ts", import: v3.exports["./auto"] },
+      "./headless": { types: "./dist/headless.d.ts", import: "./dist/headless.js" },
+    });
     expect({ main: v4.main, module: v4.module, types: v4.types }).toEqual({ main: v3.main, module: v3.module, types: v3.types });
   });
 });
