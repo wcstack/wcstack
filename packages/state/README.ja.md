@@ -254,6 +254,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
 | `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0 から |
 | `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0 から |
+| `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: この更新で書いたものが画面に出た後に 1 回 —— [`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)。5.1（未リリース）から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
@@ -296,7 +297,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`delegation` と `script-guard`（どちらも 5.0 から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`after-render`（5.1（未リリース）から）・`delegation` と `script-guard`（どちらも 5.0 から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
@@ -908,6 +909,7 @@ export default {
 - **`<body>` と `<html>` そのものはバインドされません。** 文書では、走査は `<body>` の子から始まります。`<body>` に書いた `data-wcs`（`class.dark: dark`・`onkeydown: onKey`）も、`<html>` に書いたもの（`attr.lang: lang`）も何もしません。バインディングは `<body>` の中の要素（ラッパーや `<main>`）に置くか、値を `$connectedCallback` や `$watch` から書いてください（`document.documentElement.lang = this.lang`）。4.24 から、`diagnostics` アドオンが文書につき 1 回知らせます（`[wcs/body-binding]`。lint の同じ code はエラーです）。4.23 までは何も知らせませんでした。
 - **バインディングに書けるのはパスとフィルタで、式ではありません。** `!loading`・`count + 1`・`status === 'new'`・三項演算子・引数つきの呼び出し（`format(date)`）・テンプレート文字列は、どれもパスの名前として読まれ、そんなパスはありません。フィルタ（`loading|not`・`count|gt(0)`・`status|eq(new)`）か getter を書きます。4.30 から、メッセージがそう言います —— `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.`（これまでは近い名前を勧めていました: `Did you mean "loading"?`）。`@wcstack/lint` は `wcs/binding-expression` として報告します。
 - **`{{ }}` はテキストの中だけで読まれます。** 属性値の中（`href="/reports/{{ id }}"`・`class="row {{ kind }}"`・`alt="{{ title }}"`）では、書いたまま残ります。属性を束ねてください（文字列を組み立てる getter に `data-wcs="attr.href: href"`、クラスは `class.NAME:`）。4.30 から、diagnostics の後付けが、ページの準備ができて数秒後に、タグと属性ごとに 1 回知らせます（`[wcs/attribute-mustache]`）。lint も報告します（`wcs/attribute-mustache`）。4.29 までは、どちらも何も言いませんでした。
+- **プロパティ名は DOM の綴りで書きます**: `textContent`・`readOnly`・`tabIndex`。ネイティブ要素で綴りを間違えると（`textcontent:`・`disabeld:`・`vlaue:`）、その名前の新しいプロパティが要素にできるだけで、画面は変わりません。5.1（未リリース）から、要素に近い名前があるとき、diagnostics の後付けがタグと名前ごとに 1 回知らせます（`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`）。`@wcstack/lint` も同じです。近い名前が無いものには何も言いません。行のデータなど、自分で置いた値かもしれないからです（行の `record: .`）。
 - **`if:` / `for:` は `<template>` の上でだけ働きます。** ほかの要素（`<p data-wcs="if: open">`・`<li data-wcs="for: items">`）に書くと、`if` / `for` という名前のプロパティを設定するだけです: 要素は常に表示され、行は 1 つです。要素を `<template data-wcs="if: open">` の中に入れてください。4.30 から: diagnostics の後付けの `[wcs/structural-element]`（ページ自身の要素。行の中は lint が見ます）と、lint の `wcs/structural-element`。
 - **`style:` に渡すのは CSS の文字列で、オブジェクトではありません。** `{ width: "40%" }` を `style: bar` に渡すと、要素は style を持ちません。プロパティごとに束ねるか（`style.width: width`。値は単位つきの文字列 —— `pct|unit(%)`）、文字列を束ねます（`attr.style: css`）。4.30 から、diagnostics の後付けが束縛ごとに 1 回知らせます（`[wcs/style-object]`）。
 - **`data-wcs-ignore` の付いた要素はまったく走査しません。** その要素自身の `data-wcs` も中身も — そこにある `{{ }}`・`data-wcs`・コメントバインディングは、ページレベルでも、テンプレートの中でも、router が渡す中身でも読みません。ページが書いていないマークアップのための印です（[セキュリティ](#セキュリティ)）。属性名はバインド属性の名前に `-ignore` を付けたものなので、`bindAttributeName` に従います。4.3 から。
@@ -1570,6 +1572,7 @@ export default {
 | `this.$setAll(path, indexes, value, options?)` | ワイルドカードパスにマッチする全アドレスへ一括書き込み |
 | `this.$update(path, indexes, fn)` | 4.16 から: 1 つのアドレスを今の値から書き換える。`fn` はその行の文脈で走る（[`$update`](#update--1-つのアドレスを書き換える) 参照） |
 | `this.$resolve(path, indexes, value?)` | ワイルドカードパスを特定のインデックスで解決 |
+| `this.$afterRender(fn)` | 5.1（未リリース）から: この更新で書いたものが画面に出た後に `fn` を 1 回だけ呼ぶ（[`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)） |
 | `this.$postUpdate(path)` | 指定パスの更新通知を手動で発行。5.0 から、中の `*` はすべての行、添字はその行: `$postUpdate("rows.*.label")` はすべての行のラベルを、`$postUpdate("rows.3.cells.*.text")` は 3 番の行のすべてのセルを、どこから呼んでも通知する。行からの相対パス（`.label`・`.cells.*.text`）は、自分の段では呼んだ行。1 行だけなら添字を書く（`` this.$postUpdate(`rows.${r}.label`) ``）。4.x までは `*` は getter と同じく今の行の添字で、行の外では何も通知しなかった |
 | `this.$dependOn(path)` | キャッシュ無効化のための依存関係を手動で登録 |
 | `this.$untracked(fn)` | fn 実行中の依存追跡を抑止して値を読む |
@@ -2567,7 +2570,7 @@ export default {
 - **引数。** ネイティブのメソッドは `emit` の引数を受け取ります。ただし第 1 引数が `Event` なら引数なしで呼びます。`on…: $command.x` のバインディングは 5.0 から引数なしで emit します。4.x までは `(event, ...listIndexes)` を emit し、これを受け取るネイティブメソッドはありませんでした —— `close(event)` は dialog の `returnValue` を `"[object PointerEvent]"` にし、`requestSubmit(event)` は throw します —— ので、第 1 引数が `Event` ならメソッドを引数なしで呼びます。state からの `emit("saved")`・`emit({ preventScroll: true })`・`emit({ block: "center" })` はそのまま渡ります。カスタム要素のメソッドは従来どおりすべてを受け取ります。
 - **決めるのは表で、ブラウザではありません。** 表にあるメソッドはどのブラウザでも（サーバーでも）束縛できます。そのメソッドを持たないブラウザ（古いブラウザの `requestClose` など）では、token が emit されたときに呼び出しが失敗し、throw した購読者と同じく報告されます。
 - **戻り値と例外**はカスタム要素と同じです: `emit` は `checkValidity()` の真偽値や `play()` の `Promise` を返します。throw したメソッド（非モーダルで開いている dialog への `showModal()`、`popover` の無い要素への `showPopover()`）は `console.error` で報告され、その位置には reject した `Promise` が入り（5.0 から）、ほかの購読者には届きます。reject した `Promise` は捕捉しません: 自動再生の拒否を扱うには、state から `await Promise.all(this.$command.play.emit())` してください。
-- **描画は後から走ります。** 書き込みはマイクロタスクで描画されます。5.0 から、emit は、その要素とそれを囲むものについて更新が書いたものを先に当てるので、`this.editing = true; this.$command.focusTitle.emit();` は、包む要素の `hidden: editing|not` が外れた入力欄にフォーカスします。4.x までは、入力欄はまだ隠れていました。同じ更新で開く `if:` の中の入力欄は、まだ作られていません: 描かれてから `$renderedCallback` で emit してください：
+- **描画は後から走ります。** 書き込みはマイクロタスクで描画されます。5.0 から、emit は、その要素とそれを囲むものについて更新が書いたものを先に当てるので、`this.editing = true; this.$command.focusTitle.emit();` は、包む要素の `hidden: editing|not` が外れた入力欄にフォーカスします。4.x までは、入力欄はまだ隠れていました。同じ更新で開く `if:` の中の入力欄は、まだ作られていません: 描かれてから、5.1（未リリース）からは [`this.$afterRender(() => this.$command.focusTitle.emit())`](#afterrender--この更新が画面に出た後に-1-回) で、または `$renderedCallback` で emit してください：
 
   ```html
   <template data-wcs="if: editing">
@@ -3218,21 +3221,7 @@ export default {
 - `$disconnectedCallback` は同期的に呼び出されます。タイマーのクリア、イベントリスナーの削除、リソースの解放といったクリーンアップ処理に使用してください。
 - `$renderedCallback(paths, indexesListByPath)` は、その drain で live binding が適用された path の一覧を受け取ります。binding のない state 書き込みでは呼ばれず、`paths` にも現れません。ワイルドカードをもつパスが更新された場合は、`indexesListByPath` から対象のインデックス情報も取得可能です。マウントされたコンポーネントのバインディングは、したがってその私有キーも、ホストの `paths` には決して現れません。`async` を使用できますが、戻り値は await されません。throw または reject した場合は `console.error` で報告されます。
 
-  束縛が 1 つも適用されない更新では呼ばれず、パスが今持っているプリミティブと同じ値の書き込みは、何も適用しません（同値ガードが落とす）。「次の描画の後に」と取っておいた処理はそのまま残り、後の関係のない更新で走ります。値が変わるときだけ取っておいてください:
-
-  ```js
-  let after = null;
-  export default {
-    zoom: "week",
-    changeZoom(event) {
-      const zoom = event.target.dataset.zoom;
-      if (zoom === this.zoom) return;      // 何も描かれないので、後に走らせるものも無い
-      this.zoom = zoom;
-      after = () => { /* スクロール位置を戻す */ };
-    },
-    $renderedCallback() { const run = after; after = null; run?.(); },
-  };
-  ```
+  束縛が 1 つも適用されない更新では呼ばれず、パスが今持っているプリミティブと同じ値の書き込みは、何も適用しません（同値ガードが落とす）。「次の描画の後に」と取っておいた処理はそのまま残り、後の関係のない更新で走ってしまいます。代わりに [`$afterRender`](#afterrender--この更新が画面に出た後に-1-回) で登録してください（5.0 までは、値が変わるときだけ取っておく）。
 
 - `$errorCallback(error, info)` はバインディングの**ページ内エラー境界**です。バインディングの適用が throw したとき（パス getter やフィルタが throw した、構造ディレクティブが失敗した）、その失敗は隔離され（同じバッチの残りは適用され、値も DOM も巻き戻されません）、報告されます（[本番でのエラーの報告](#本番でのエラーの報告)）。フックを宣言すると、失敗はそこにも届きます —— 4.x までは報告の代わりに: `error` は throw された値、`info` はバインディングを識別する `{ path, bindingType, node }`（`path` は `data-wcs` に書いた形のまま。ワイルドカードもそのまま。`for:` で描画していないリスト —— `$getAll` か `$watch` だけが保持しているリスト —— では `node` は `null`）。`for:` / `if:` の行の中で取り付け時に拒否されたバインディング（未宣言の token、要素が宣言していないメンバ）も、そのバインディングの失敗としてここに報告され、行はそのまま構築されます。`this` は書き込み可能な state proxy なので、メッセージを state に書いて普通に描画するのが基本形です:
 
@@ -3247,6 +3236,29 @@ export default {
   ```
 
   フックはバッチの後（`$renderedCallback` の後）に走り、await されず、フック内で throw しても console に報告されるだけで drain は壊れません。DevTools にはフックの有無に関わらず全失敗が `state:binding-apply-error` として届きます。ボリューム（`<wcs-state mount>`）は実行しません（`console.warn`）。マウントされたコンポーネントのフックは、そのコンポーネント自身のバインディングの失敗を受け取ります。`$watch` ハンドラの失敗（別途隔離・報告）、throw した `$renderedCallback`（`console.error` で報告）、失敗した `$connectedCallback`（[初期化の失敗](#初期化の失敗)）は対象外です。
+
+### `$afterRender` — この更新が画面に出た後に 1 回
+
+5.1（未リリース）から。`this.$afterRender(fn)` は、この更新で書いたものが画面に出た後に `fn` を 1 回だけ呼びます。拡大の後にスクロール位置を戻す、`if:` で開いた入力欄にフォーカスする、描いたものを測る、といった用途です。
+
+```js
+export default {
+  editing: false, title: "",
+  $commandTokens: ["focusTitle"],
+  edit() {
+    this.editing = true;                                    // 入力欄は <template data-wcs="if: editing"> の中
+    this.$afterRender(() => this.$command.focusTitle.emit());
+  },
+};
+```
+
+- 登録した更新の終わりに、その更新で何かが変わったかどうかに関わらず走ります。パスが今持っている値と同じ値を書いても、後の更新まで残りません。
+- `$renderedCallback`・`$watch`・`$stream` の後に走ります。それらが書いたときは、それも画面に出るまで待ちます。`<wcs-view-transition>` があるときは、変更が適用されるまで待ちます（アニメーションの終わりは待ちません）。
+- 複数あれば登録した順に走ります。throw したもの、promise が reject したものは `console.error` で報告し、残りは走ります。await はしません。
+- `this` は呼び出し元のものなので、アロー関数で書いてください。`for:` の行のハンドラで登録すると、その行のパスと `$1` を読みます。そのときまでに行が消えていれば `undefined` です。
+- `fn` が書いたものは、次の更新で描かれます。書いて自分を登録し直し続けるものはループなので、ほかのループと同じく連続 100 回の更新で打ち切り、待っているものは捨てます。
+- state がページから外れると、待っているものは捨てます。サーバーでの描画では走りません。
+- ボリュームのメソッドからも、マウントした部品のメソッドからも使えます。`/core` のページは `@wcstack/state/features/after-render` を入れてください。全部入りの入口には入っています。
 
   4.7 から、エンジンが報告するエラーは `reportError()` を通ってページのエラーハンドラ（`window.onerror`、`error` リスナー）に届き（[本番でのエラーの報告](#本番でのエラーの報告)）、5.0 からは `$errorCallback` を宣言した state のバインディングの失敗も届きます: フックとページのエラーハンドラの両方が聞きます。4.x まではフックにだけ届き、エラーの報告係にバインディングの失敗も見せたいページは、フックから渡していました —— `$errorCallback(error, { path }) { this.loadError = …; reportError(error); }`。5.0 ではその `reportError` を外してください。外さないと失敗ごとに 2 回報告されます。（4.2 向けに書かれ、上の例のようにバインディングの失敗を描いていた state は、アップグレードの後、ページが頼っていたエラーの報告係から、その失敗をすべて遠ざけていました —— 継ぎ目アプリ `homeroom`。）
 - Web Component を使用している場合は、コンポーネント側に `async $stateReadyCallback(stateProp)` を定義おくことで、`bind-component` でバインドした状態が利用可能になった瞬間にフックとして呼び出されます。
@@ -3300,7 +3312,7 @@ li {
 | 2 | `path-readonly`（4.17 から） | `"<path>" is a getter without a setter` |
 | 3 | | `no row for "<path>"` |
 | 4 | | `cannot write "<path>": its parent is <value>` |
-| 5 | | `"<name>" is not a method` |
+| 5 | `handler-not-method`（5.1（未リリース）から） | `"<name>" is not a method` |
 | 6 | | `$getAll("<path>"): no loop level in common with the context` |
 | 7 | | `$eqIndex("<path>") needs a list row scope.` |
 | 8 | getter の評価中は `getter-write`（4.17 から） | `"<path>" is written while the getter "<getter>" is evaluated: a getter only reads. …`。readonly のコールバックでは `cannot write "<path>": this state is readonly.`（4.16 までは `This state is readonly.`） |
@@ -3878,6 +3890,7 @@ export function calculate(input) {
 | データ・getter・setter・メソッド・`$getAll`・`$setAll`・`$resolve`・`$update`・`$eq`・`$listKeys`・`$recursion` | 動く |
 | `$watch`・`$stream` | 宣言は受けるが始まらない。ストリームの値は `initial` のまま |
 | `$connectedCallback` などのライフサイクル | 呼ばれない |
+| `this.$afterRender(fn)` | 受けるが呼ばない。描画がないため |
 | `$command.<name>.emit()` | 受け手がいないので `[]` を返す |
 | `$stateElement` | `null` |
 | `mount=` のボリューム・`bind-component`・DCC | 使えない |
@@ -4003,7 +4016,7 @@ bootstrapState(config?, registry?)
 1. state proxy を通した書き込み（`this["user.name"] = …`）が、パスをパターンと行に解決し、データを書き込みます。
 2. 依存の走査が、それを読む getter の出現を dirty にし、そのパスとその下のバインディングをキューに入れます。
 3. microtask で drain がリストを同期し直し、行を描画し、キューに入ったバインディングを適用します —— ページに view-transition の arbiter があれば、それを通して。
-4. drain の後: `$renderedCallback`、バインディングの失敗、それからアドオン（`$watch` のハンドラ、`$stream` の restart）。
+4. drain の後: `$renderedCallback`、バインディングの失敗、それからアドオン（`$watch` のハンドラ、`$stream` の restart、`$afterRender` のコールバック）。
 
 ### 状態アドレスシステム
 

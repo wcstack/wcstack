@@ -643,7 +643,7 @@ promise が接続時の仕事を表していたところ（`<wcs-permission>` �
 | defined | 見張り（`tags`・`mode`・`timeout`）。その後の変化の後も |
 
 ### 23.6 そのままにしたもの
-直る前に何も観測できないノード: `<wcs-fullscreen>`・`<wcs-pip>`・`<wcs-pointer-lock>` は `target` の変化で解決し直し、`<wcs-media-query>` は新しいクエリを評価し（古いものは同値ガードに隠れる）、`<wcs-audio>` は 20 ms ほどで新しい値へゲインを寄せる。`<wcs-fetch>` は以前からマイクロタスクで決めていた。センサー（`<wcs-accelerometer>` ほか）はコマンドでだけ始まり、切断で止まり（§22）、入れ直しでは始め直さない — [seam-apps.ja.md](./seam-apps.ja.md) に記録した。
+直る前に何も観測できないノード: `<wcs-fullscreen>`・`<wcs-pip>`・`<wcs-pointer-drag>`・`<wcs-pointer-lock>` は `target` の変化で解決し直し、`<wcs-media-query>` は新しいクエリを評価し（古いものは同値ガードに隠れる）、`<wcs-audio>` は 20 ms ほどで新しい値へゲインを寄せる。`<wcs-fetch>` は以前からマイクロタスクで決めていた。センサー（`<wcs-accelerometer>` ほか）はコマンドでだけ始まり、切断で止まり（§22）、入れ直しでは始め直さない — [seam-apps.ja.md](./seam-apps.ja.md) に記録した。
 
 ### 23.7 テスト
 各ノードに次のテストがある: 先に積まれたマイクロタスクが入力を変える入れ直し（仕事は新しい入力だけを使う）、マイクロタスクより前に外した要素（仕事をしない）、付けたのと同じタスクで書いた門、同じタスクの停止の側のコマンド。
@@ -691,7 +691,7 @@ promise が接続時の仕事を表していたところ（`<wcs-permission>` �
 - どの行が動くかの約束ではない: `@wcstack/state` は動かす行をできるだけ少なくし、どれを動かすかは自分で選ぶ。
 
 ### 25.3 ノード
-コールバックを持つもの: `<wcs-accelerometer>`・`<wcs-ambient-light-sensor>`・`<wcs-broadcast>`・`<wcs-camera>`・`<wcs-recorder>`・`<wcs-clipboard>`・`<wcs-contacts>`・`<wcs-credential>`・`<wcs-debounce>` / `<wcs-throttle>`・`<wcs-defined>`・`<wcs-eyedropper>`・`<wcs-fetch>`・`<wcs-geo>`・`<wcs-gyroscope>`・`<wcs-idle>`・`<wcs-magnetometer>`・`<wcs-media-query>`・`<wcs-midi>`・`<wcs-network>`・`<wcs-notify>`・`<wcs-permission>`・`<wcs-raf>`・`<wcs-screen-orientation>`・`<wcs-share>`・`<wcs-listen>`・`<wcs-speak>`・`<wcs-sse>`・`<wcs-storage>`・`<wcs-tilt>`・`<wcs-timer>`・`<wcs-upload>`・`<wcs-wakelock>`・`<wcs-ws>`・`<wcs-worker>`。
+コールバックを持つもの: `<wcs-accelerometer>`・`<wcs-ambient-light-sensor>`・`<wcs-broadcast>`・`<wcs-camera>`・`<wcs-recorder>`・`<wcs-clipboard>`・`<wcs-contacts>`・`<wcs-cookie>`・`<wcs-credential>`・`<wcs-debounce>` / `<wcs-throttle>`・`<wcs-defined>`・`<wcs-eyedropper>`・`<wcs-fetch>`・`<wcs-geo>`・`<wcs-gyroscope>`・`<wcs-idle>`・`<wcs-magnetometer>`・`<wcs-media-query>`・`<wcs-midi>`・`<wcs-network>`・`<wcs-notify>`・`<wcs-permission>`・`<wcs-raf>`・`<wcs-screen-orientation>`・`<wcs-scroll>`・`<wcs-share>`・`<wcs-listen>`・`<wcs-speak>`・`<wcs-sse>`・`<wcs-storage>`・`<wcs-tilt>`・`<wcs-timer>`・`<wcs-upload>`・`<wcs-wakelock>`・`<wcs-ws>`・`<wcs-worker>`。
 
 持たないもの — することが置かれた場所によるので、移動は切断と接続のまま: `<wcs-intersect>`・`<wcs-resize>`・`<wcs-infinite-scroll>`（観測する対象とルートを、自分の居る場所から探す）、`<wcs-fullscreen>`・`<wcs-pip>`・`<wcs-pointer-lock>`（対象が同じく場所による）、`<wcs-audio>` とそのノードのタグ（入れ子が信号の流れ）。`@wcstack/router` の要素・`<wcs-autoloader>`・`<wcs-view-transition>` は I/O ノードではなく、変わらない。
 

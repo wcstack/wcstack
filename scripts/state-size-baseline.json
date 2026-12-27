@@ -20,6 +20,11 @@
     "bytes": 58501,
     "gzip": 24826
   },
+  "split/features/after-render.js (beyond the core)": {
+    "files": 1,
+    "bytes": 1120,
+    "gzip": 651
+  },
   "split/features/delegation.js (beyond the core)": {
     "files": 1,
     "bytes": 757,

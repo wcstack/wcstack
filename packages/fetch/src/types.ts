@@ -4,6 +4,7 @@ export interface ITagNames {
   readonly fetch: string;
   readonly fetchHeader: string;
   readonly fetchBody: string;
+  readonly fetchDefaults: string;
   readonly infiniteScroll: string;
 }
 
@@ -11,6 +12,7 @@ export interface IWritableTagNames {
   fetch?: string;
   fetchHeader?: string;
   fetchBody?: string;
+  fetchDefaults?: string;
   infiniteScroll?: string;
 }
 

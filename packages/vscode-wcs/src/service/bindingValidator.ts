@@ -13,6 +13,7 @@ import { createTemplateTester, extractAttribute, findStartTagRegions, type WcsSt
 import { indexOfOutsideQuotes, splitOutsideQuotes } from '../core/parser/quoteAware.js';
 import { BUILTIN_FILTERS, type FilterInfo } from './completionData.js';
 import { nativeCommandsOf, STRUCTURAL_BINDING_TYPE_SET } from './wcsManifest.js';
+import { misspeltProperty, nativePropertiesOf, notCallable, wrongForBoolean, wrongForNumber } from './nativeProperties.js';
 import { pathSuggestion, suggestion } from './suggestion.js';
 import { analyzeCallableBodies, mergeSchemaCandidates, type PathCandidate } from './stateAnalyzer.js';
 import { getStatePathIndex, isUnresolvedPath, readStateScript, type FileReader } from './statePathResolver.js';
@@ -841,6 +842,8 @@ export function validateBindings(
         }
       }
 
+      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, scopedPathSet, msgs));
+
       pos += binding.length + 1; // +1 for ';'
     }
   }
@@ -1412,6 +1415,79 @@ function getExpectedType(property: string): TypeRequirement | null {
     return { label: prop, expected: 'string', severity: 'warning' };
   }
   return null;
+}
+
+/** The filters whose text reads as the number they were given (`price|toFixed(2)` → `"12.50"`). */
+const NUMERIC_TEXT_FILTERS: ReadonlySet<string> = new Set(['toFixed', 'string']);
+
+/**
+ * A binding of an event or of a native element's property (issue #954): a handler that is a value and no method
+ * (`wcs/handler-not-method`, on the right side), a property name the element lacks and has a near one of
+ * (`wcs/property-unknown`, on the left side), and text or a list given to a boolean or number property
+ * (`wcs/binding-type-expectation`, on the right side — the type after the filters). An unknown type is not judged.
+ */
+function validateNativeProperty(
+  html: string,
+  attr: BindAttrLocation,
+  attrName: string,
+  parsed: ParsedBinding,
+  binding: string,
+  bindingStart: number,
+  statePaths: PathCandidate[],
+  statePathSet: ReadonlySet<string>,
+  msgs: WcsMessageCatalog,
+): BindingDiagnostic[] {
+  const written = parsed.property.replace(/#.*$/, '').trim();
+  const path = parsed.path?.trim() ?? '';
+  const typed = path.startsWith('.') ? expandRowPath(path, html, attr.valueStart, attrName) : path;
+  const key = typed === '' || isLiteral(typed) ? null : candidateKeyOf(typed, (c) => statePathSet.has(c));
+  const candidates = key === null ? [] : statePaths.filter((p) => p.path === key);
+  const at = (code: BindingDiagnostic['code'], message: string, severity: 'error' | 'warning'): BindingDiagnostic => {
+    const start = bindingStart + binding.indexOf(parsed.path!, indexOfOutsideQuotes(binding, ':') + 1);
+    return { code, start, end: start + path.length, message, severity };
+  };
+
+  if (written.startsWith('on')) {
+    // (a getter's hint is its result's, but it may return a function the hint does not tell: only plain data is judged)
+    const value = candidates.length > 0 && candidates.every((c) => (c.kind === 'data' || c.kind === 'list') && c.typeHint !== undefined
+      && notCallable(c.typeHint, c.fromSchema === true || c.rawInitial?.startsWith('{') === true))
+      ? candidates[0]
+      : null;
+    return value === null
+      ? []
+      : [at(WcsDiagnosticCode.HandlerNotMethod, msgs.handlerNotMethod(written, path, value.typeHint!), 'error')];
+  }
+
+  const name = written.startsWith('.') ? written.slice(1) : written;
+  const properties = (STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(name) ? null : nativePropertiesOf(attr.tagName);
+  if (properties === null) return [];
+  const near = misspeltProperty(name, properties);
+  if (near !== null) {
+    const start = bindingStart + binding.indexOf(name);
+    return [{
+      code: WcsDiagnosticCode.PropertyUnknown,
+      start,
+      end: start + name.length,
+      message: msgs.propertyUnknown(attr.tagName!, name, near),
+      severity: 'warning',
+    }];
+  }
+  const boolean = properties.booleans.has(name);
+  if (candidates.length === 0 || (!boolean && !properties.numbers.has(name))) return [];
+  const type = resolveResultType(candidates[0].path, parsed.filters, statePaths);
+  if (type === null) return [];
+  if (boolean) {
+    if (!wrongForBoolean(type)) return [];
+    const rhs = binding.slice(indexOfOutsideQuotes(binding, ':') + 1).trim();
+    return [at(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsBoolean(name, type, rhs), 'warning')];
+  }
+  if (!wrongForNumber(type)) return [];
+  // text that reads as a number is taken as that number: a numeric seed (`max: "100"`), a number a filter wrote out
+  const seed = candidates[0].rawInitial;
+  const numeric = parsed.filters.length === 0
+    ? seed !== undefined && readsAsNumber(seed)
+    : candidates[0].typeHint === 'number' && parsed.filters.every((f) => NUMERIC_TEXT_FILTERS.has(f.name) || filterMap.get(f.name)?.resultType === 'number');
+  return numeric ? [] : [at(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsNumber(name, type), 'warning')];
 }
 
 /** A type hint that is a boolean, alone or with null (`boolean|null` — a JSDoc union): what `attr.*` writes as "true" / "false". */

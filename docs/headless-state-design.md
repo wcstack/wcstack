@@ -37,6 +37,7 @@ export function calculate(input) {
 | `$listKeys`, `$recursion` | Runs (the add-ons are bundled), without the three checks of a `$recursion` declaration that `diagnostics` makes |
 | `$watch`, `$stream` | Accepted, never started. A `$stream`'s value stays `initial`. The same as a render by `@wcstack/server` |
 | `$connectedCallback`, `$disconnectedCallback` | Not called: no page starts |
+| `this.$afterRender(fn)` | Accepted, never called: nothing is drawn |
 | `$command.x.emit()` | Returns `[]`: nothing receives it |
 | `$stateElement` | `null` |
 | Volumes, DCC, `bind-component` (`scopes`) | Not available. `$features: ["scopes"]` throws |

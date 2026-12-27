@@ -290,14 +290,14 @@ guidelines §3.6 のとおり。公開メソッドは例外を投げず、Promis
 | intersection | monitor | 1（observe/reobserve/dispose で bump） | latest（観察者を作り直す） | dispose()・世代 | — | — |
 | media-query | monitor | 1（購読ごとと dispose で bump） | latest（条件を変えると購読し直す） | dispose()・世代 | — | — |
 | accelerometer / gyroscope / tilt | monitor / stream＋one-shot(requestPermission) | **なし（免除**、§4.1。待った後に書くのは答えだけ） | requestPermission=overlap | stop() | — | — |
-| magnetometer / ambient-light-sensor / network / resize | monitor / stream | **なし（免除**、§4.1。全パス同期） | — | stop() / dispose() | — | — |
+| magnetometer / ambient-light-sensor / network / resize / cookie / scroll / pointer-drag | monitor / stream | **なし（免除**、§4.1。全パス同期） | — | stop() / dispose() | — | — |
 
 **逸脱・特記の記録**:
 
 - listen は操作世代でなく `_active` 意図フラグ＋restart budget で制御する。stream セッションの「意図」管理として追認（世代が必要な非同期継続は permission レーン側にのみ存在する）
 - fetch / upload の HTTP エラー envelope `{ status, statusText, body }` は §9.2 の方言として追認
 - websocket / share / fullscreen が生 Error / Event を error に流すのは §9.2 の追認対象（新規ノードは envelope へ正規化）
-- 繰り返す再試行を持つ4ノードのうち、websocket / sse / worker は固定間隔、listen はセッションの `end` の直後に再開する。指数バックオフの採用例はまだ無い（§8 の `interval` 規範どおり、導入する場合は opt-in）
+- 繰り返す再試行を持つ4ノードのうち、websocket / sse / worker は固定間隔、listen はセッションの `end` の直後に再開する。websocket と sse は、5.1 から opt-in で指数バックオフを持つ（`reconnect-backoff`、`io-core/reconnect-wait.ts`）
 - timer / raf / permission / network / resize / media-query / intersection / debounce は error 面自体を持たない（永続失敗モードが無い）。§9 は「error 面を持つノード」にのみ適用される
 
 ---

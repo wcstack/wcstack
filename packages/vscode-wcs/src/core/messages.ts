@@ -224,6 +224,14 @@ export interface WcsMessageCatalog {
   accessorListPath(path: string, list: string, other: string, relative: string): string;
   handlerFilterNotAllowed(property: string): string;
   typeExpectation(label: string, expected: ExpectedTypeKind, resultType: string): string;
+  /** A name `<tag>` has no property of, near one it has. */
+  propertyUnknown(tag: string, name: string, near: string): string;
+  /** A boolean property of a native element given a string or a list. `rhs` is the binding's right side as written. */
+  propertyNeedsBoolean(name: string, resultType: string, rhs: string): string;
+  /** A number property of a native element given text. */
+  propertyNeedsNumber(name: string, resultType: string): string;
+  /** `on*:` whose right side is a value that is no function. */
+  handlerNotMethod(property: string, path: string, type: string): string;
   /**
    * `attr.<a boolean HTML attribute>:` given a boolean (`attr.disabled: flag`): it is written "true" / "false", and the
    * attribute is on whenever it is present. `property` is the element's property that takes the boolean, `rhs` the
@@ -271,6 +279,8 @@ export interface WcsMessageCatalog {
   storageKeyBinding(): string;
   /** `attr.key:` bound on a `<wcs-storage>`: the attribute is not read since 5.0. */
   storageKeyAttrBinding(): string;
+  /** `validate:` written after `value:` on a `<wcs-storage>`: no effect on the first load. */
+  storageValidateAfterValue(): string;
   /** A spread on a `<wcs-storage>` whose state has `<path>.key` and no `<path>.storageKey`. */
   storageKeySpread(path: string): string;
   /**
@@ -724,7 +734,7 @@ const ja: WcsMessageCatalog = {
       case 'online':
         return `${head}（オフラインになっても、戻っても再評価されません）。<wcs-network> の offline を束ねてください`;
       case 'scroll':
-        return `${head}（スクロールしても再評価されません）。スクロール位置を出す wcstack の要素は無いので、値を state に置き、イベントハンドラ（scroll のリスナー）から書いてください`;
+        return `${head}（スクロールしても再評価されません）。位置を state に置いてください — <wcs-scroll target="page"> が書く top / left を束ねる`;
       default:
         return `${head}（ページが隠れても、表示されても再評価されません）。ページの可視性を出す wcstack の要素は無いので、値を state に置き、イベントハンドラ（visibilitychange のリスナー）から書いてください`;
     }
@@ -822,6 +832,14 @@ const ja: WcsMessageCatalog = {
   handlerFilterNotAllowed: (prop) => `イベントハンドラ "${prop}" にフィルタは使用できません`,
   typeExpectation: (label, expected, resultType) =>
     `"${label}" には${JA_EXPECTED_LABEL[expected]}が必要です（現在の型: ${resultType}）`,
+  propertyUnknown: (tag, name, near) =>
+    `<${tag}> に "${name}" というプロパティはありません。値は要素に新しくできる "${name}" に入り、表示も動きも変わりません。もしかして: "${near}"`,
+  propertyNeedsBoolean: (name, type, rhs) =>
+    `"${name}" は真偽値のプロパティです（現在の型: ${type}）。${type.includes('array') ? '配列は空でも true として扱われます' : '文字列は空でなければ true として扱われ、"false" でも有効になります'}。真偽値を渡してください（比較なら |eq(…)、空かどうかなら ${rhs}|truthy）`,
+  propertyNeedsNumber: (name, type) =>
+    `"${name}" は数値のプロパティです（現在の型: ${type}）。数値として読めない値は NaN か 0 になります。数値を渡してください`,
+  handlerNotMethod: (property, path, type) =>
+    `"${property}" にはメソッドが必要ですが、"${path}" は値です（型: ${type}）。イベントのたびに "${path}" is not a method と記録され、何も実行されません。state のメソッドの名前を書いてください`,
   attrBooleanPresence: (a, p, rhs) =>
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、false のとき ${a}="false" になります。論理属性は値に関係なく、在るだけで効きます: ${a}="false" でも ${a} のままです（属性を外すのは null / undefined だけ）。プロパティを束ねてください: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
@@ -854,6 +872,8 @@ const ja: WcsMessageCatalog = {
     `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。その束縛が失敗して報告されます）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeyAttrBinding: () =>
     `<wcs-storage> の attr.key: — 5.0 から、属性 key は読まれず、この束縛では要素にキーが入りません（何も読み込まず、何も保存しません）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageValidateAfterValue: () =>
+    `<wcs-storage> の validate: が value: の後にあります。束縛は書いた順に当たるので、最初に読み込んだ値は、確かめる前に state に入ります（要素が拒んでも、state には残ります）。validate: を value: の前に書いてください`,
   storageKeySpread: (path) =>
     `"...: ${path}" は、4.x までは "${path}.key" を <wcs-storage> のキーとして渡していました。5.0 から、要素のキーは storageKey だけなので、この要素にはキーが無く、何も読み込まず、何も保存しません。スロットの名前を "${path}.storageKey" にしてください（docs/migration-v5.ja.md#storage-key）`,
   htmlSinkInput: (binding, control, path) =>
@@ -1239,7 +1259,7 @@ const en: WcsMessageCatalog = {
       case 'online':
         return `${head} (going offline or coming back does not re-evaluate it). Bind <wcs-network>'s offline instead`;
       case 'scroll':
-        return `${head} (scrolling does not re-evaluate it). No wcstack element gives the scroll position: keep the value in state and write it from an event handler (a scroll listener)`;
+        return `${head} (scrolling does not re-evaluate it). Keep the position in state — bind the top / left <wcs-scroll target="page"> writes`;
       default:
         return `${head} (the page being hidden or shown does not re-evaluate it). No wcstack element gives the page's visibility: keep the value in state and write it from an event handler (a visibilitychange listener)`;
     }
@@ -1337,6 +1357,14 @@ const en: WcsMessageCatalog = {
   handlerFilterNotAllowed: (prop) => `Filters cannot be applied to event handler "${prop}"`,
   typeExpectation: (label, expected, resultType) =>
     `"${label}" requires ${EN_EXPECTED_LABEL[expected]} (current type: ${resultType})`,
+  propertyUnknown: (tag, name, near) =>
+    `<${tag}> has no property "${name}": the value goes to a new property of that name on the element, and nothing on the page changes. Did you mean "${near}"?`,
+  propertyNeedsBoolean: (name, type, rhs) =>
+    `"${name}" is a boolean property (current type: ${type}). ${type.includes('array') ? 'A list is true, even an empty one' : 'A string is true unless it is empty: "false" turns it on too'}. Give it a boolean (|eq(…) to compare, ${rhs}|truthy for "is not empty")`,
+  propertyNeedsNumber: (name, type) =>
+    `"${name}" is a number property (current type: ${type}). A value that does not read as a number becomes NaN or 0. Give it a number`,
+  handlerNotMethod: (property, path, type) =>
+    `"${property}" needs a method, and "${path}" is a value (type: ${type}): each event reports "${path}" is not a method, and nothing runs. Name a method of the state`,
   attrBooleanPresence: (a, p, rhs) =>
     `"attr.${a}" is given a boolean. attr.* writes String(value), so false is written as ${a}="false" — and a boolean attribute is on whenever it is present, whatever its value: ${a}="false" still means ${a} (only null / undefined remove an attribute). Bind the property instead: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
@@ -1369,6 +1397,8 @@ const en: WcsMessageCatalog = {
     `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeyAttrBinding: () =>
     `attr.key: on a <wcs-storage> — since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageValidateAfterValue: () =>
+    `validate: is written after value: on this <wcs-storage>. Bindings are applied in the order written, so the value of the first load reaches the state before it is checked, and stays there when the element refuses it. Write validate: before value:`,
   storageKeySpread: (path) =>
     `"...: ${path}" gave <wcs-storage> its key from "${path}.key" up to 4.x. Since 5.0 the element's key is storageKey, so this element has none: it loads nothing and saves nothing. Name the slot "${path}.storageKey" (docs/migration-v5.md#storage-key)`,
   htmlSinkInput: (binding, control, path) =>

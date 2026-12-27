@@ -37,6 +37,7 @@ export function calculate(input) {
 | `$listKeys`、`$recursion` | 動く（アドオンを束ねる）。`$recursion` の宣言の検査のうち `diagnostics` が行う 3 つは無い |
 | `$watch`、`$stream` | 宣言は受けるが動かない。`$stream` の値は `initial` のまま。`@wcstack/server` の描画と同じ |
 | `$connectedCallback`、`$disconnectedCallback` | 呼ばない。ページの始まりが無い |
+| `this.$afterRender(fn)` | 受けるが呼ばない。描画が無い |
 | `$command.x.emit()` | 受け手がいないので `[]` を返す |
 | `$stateElement` | `null` |
 | ボリューム、DCC、`bind-component`（`scopes`） | 使えない。`$features: ["scopes"]` は throw |

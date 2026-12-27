@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import { IWcBindable } from "../types.js";
+import { IWcBindable, WcsWsCloseInfo } from "../types.js";
 import { WebSocketCore } from "../core/WebSocketCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
@@ -24,6 +24,9 @@ export class WcsWebSocket extends HTMLElement {
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
       { name: "reconnectJitter", attribute: "reconnect-jitter" },
+      { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+      { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
+      { name: "reconnectOn", attribute: "reconnect-on" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "binaryType", attribute: "binary-type" },
       { name: "staleAfter", attribute: "stale-after" },
@@ -167,6 +170,36 @@ export class WcsWebSocket extends HTMLElement {
     reflectAttribute(this, "reconnect-jitter", value);
   }
 
+  // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+  // max-reconnect-interval ms (default: none)
+  get reconnectBackoff(): number {
+    const parsed = Number(this.getAttribute("reconnect-backoff"));
+    return parsed >= 1 ? parsed : 1;
+  }
+
+  set reconnectBackoff(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-backoff", value);
+  }
+
+  get maxReconnectInterval(): number {
+    const parsed = Number(this.getAttribute("max-reconnect-interval"));
+    return parsed > 0 ? parsed : Infinity;
+  }
+
+  set maxReconnectInterval(value: number | null | undefined) {
+    reflectAttribute(this, "max-reconnect-interval", value);
+  }
+
+  // reconnect-on: the close codes that reconnect (`1006, 1012, 4000-4099`; default: every code but 1000)
+  get reconnectOn(): string {
+    return this.getAttribute("reconnect-on") || "";
+  }
+
+  // (an array of codes is written as "1006,1012")
+  set reconnectOn(value: string | readonly number[] | null | undefined) {
+    reflectAttribute(this, "reconnect-on", value);
+  }
+
   get maxReconnects(): number {
     const attr = this.getAttribute("max-reconnects");
     const parsed = attr ? parseInt(attr, 10) : Infinity;
@@ -232,6 +265,10 @@ export class WcsWebSocket extends HTMLElement {
     return this._core.readyState;
   }
 
+  get closeInfo(): WcsWsCloseInfo | null {
+    return this._core.closeInfo;
+  }
+
   // --- Command properties ---
 
   get trigger(): boolean {
@@ -283,6 +320,9 @@ export class WcsWebSocket extends HTMLElement {
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
       reconnectJitter: this.reconnectJitter,
+      reconnectBackoff: this.reconnectBackoff,
+      maxReconnectInterval: this.maxReconnectInterval,
+      reconnectOn: this.reconnectOn,
       maxReconnects: this.maxReconnects,
       binaryType: this.binaryType,
       staleAfter: this.staleAfter,

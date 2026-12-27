@@ -16,5 +16,6 @@ import { release } from "./release";
 import { forms } from "./forms";
 import { delegation } from "./delegation";
 import { scriptGuard } from "./script-guard";
+import { afterRender } from "./after-render";
 
-export const ALL_FEATURES: readonly Feature[] = [formats, diagnostics, temporal, listKeys, scopes, recursion, ssr, devtools, nativeCommands, release, forms, delegation, scriptGuard];
+export const ALL_FEATURES: readonly Feature[] = [formats, diagnostics, temporal, listKeys, scopes, recursion, ssr, devtools, nativeCommands, release, forms, delegation, scriptGuard, afterRender];

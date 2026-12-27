@@ -39,10 +39,11 @@ const canonicalDefineElementRegistrationTestPath = join(repoRoot, "protocol", "d
 
 // Packages that declare the strict wc-bindable manifest contract and must stay in sync.
 const TARGET_PACKAGES = [
-  // 34 async-IO node packages
-  "audio", "broadcast", "camera", "clipboard", "debounce", "defined", "fetch",
-  "geolocation", "intersection", "media-query", "midi", "network", "notification", "permission", "resize",
-  "speech", "sse", "storage", "timer", "upload", "wakelock", "websocket", "worker",
+  // 37 async-IO node packages
+  "audio", "broadcast", "camera", "clipboard", "cookie", "debounce", "defined", "fetch",
+  "geolocation", "intersection", "media-query", "midi", "network", "notification", "permission",
+  "pointer-drag", "resize",
+  "scroll", "speech", "sse", "storage", "timer", "upload", "wakelock", "websocket", "worker",
   // batch 1 (target-resolution) / batch 4 (minimal monitor)
   "screen-orientation", "fullscreen", "picture-in-picture", "pointer-lock",
   // batch 3 (thin one-shot command)

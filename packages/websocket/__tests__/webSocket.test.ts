@@ -84,11 +84,11 @@ describe("WcsWebSocket コンポーネント", () => {
 
   it("wcBindableが正しく定義されている", () => {
     expect(WcsWebSocket.wcBindable.protocol).toBe("wc-bindable");
-    expect(WcsWebSocket.wcBindable.properties).toHaveLength(8);
+    expect(WcsWebSocket.wcBindable.properties).toHaveLength(9);
     const names = WcsWebSocket.wcBindable.properties.map(p => p.name);
-    expect(names).toEqual(["message", "connected", "loading", "error", "errorInfo", "readyState", "trigger", "send"]);
+    expect(names).toEqual(["message", "connected", "loading", "error", "errorInfo", "readyState", "closeInfo", "trigger", "send"]);
     expect(WcsWebSocket.wcBindable.inputs?.map(input => input.name)).toEqual([
-      "url", "protocols", "autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects", "binaryType", "staleAfter", "manual", "trigger", "send"
+      "url", "protocols", "autoReconnect", "reconnectInterval", "reconnectJitter", "reconnectBackoff", "maxReconnectInterval", "reconnectOn", "maxReconnects", "binaryType", "staleAfter", "manual", "trigger", "send"
     ]);
     expect(WcsWebSocket.wcBindable.commands?.map(command => command.name)).toEqual(["connect", "sendMessage", "close"]);
   });
@@ -542,6 +542,17 @@ describe("WcsWebSocket コンポーネント", () => {
       expect(MockWebSocket.instances.map((ws) => ws.url)).toEqual(["ws://localhost:7070"]);
       el.remove();
     });
+  });
+
+  it("closeInfo は Core の値を返し、bfcache に入るときの close も 1000 で知らせる（#855）", async () => {
+    const el = createElement({ url: "ws://localhost:8080" });
+    document.body.appendChild(el);
+    await Promise.resolve();
+    expect(el.closeInfo).toBeNull();
+    MockWebSocket.instances.at(-1)!.simulateOpen();
+    window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    expect(el.closeInfo).toEqual({ code: 1000, reason: "", wasClean: true });
+    el.remove();
   });
 
   describe("stale-after", () => {
@@ -1174,6 +1185,50 @@ describe("WcsWebSocket コンポーネント", () => {
       expect(MockWebSocket.instances).toHaveLength(2);
       el.remove();
       vi.useRealTimers();
+    });
+
+    it("reconnect-backoff / max-reconnect-interval 属性: 既定は 1 と上限なし、不正な値は既定、プロパティは属性に映り、接続に渡る（5.1 — #856）", async () => {
+      expect([createElement().reconnectBackoff, createElement().maxReconnectInterval]).toEqual([1, Infinity]);
+      expect(WcsWebSocket.wcBindable.inputs!.filter(({ name }) => /Backoff|maxReconnectI|reconnectOn/.test(name)).map(({ attribute }) => attribute))
+        .toEqual(["reconnect-backoff", "max-reconnect-interval", "reconnect-on"]);
+      const wrong = createElement({ "reconnect-backoff": "abc", "max-reconnect-interval": "-1" });
+      expect([wrong.reconnectBackoff, wrong.maxReconnectInterval]).toEqual([1, Infinity]);
+      const prop = createElement();
+      prop.reconnectBackoff = 1.5;
+      prop.maxReconnectInterval = 30000;
+      expect([prop.getAttribute("reconnect-backoff"), prop.getAttribute("max-reconnect-interval")]).toEqual(["1.5", "30000"]);
+      prop.reconnectBackoff = prop.maxReconnectInterval = null;
+      expect([prop.reconnectBackoff, prop.maxReconnectInterval]).toEqual([1, Infinity]);
+      vi.useFakeTimers();
+      const el = createElement({
+        url: "ws://localhost:8080", "auto-reconnect": "", "reconnect-interval": "100", "reconnect-jitter": "0",
+        "reconnect-backoff": "10", "max-reconnect-interval": "300", "reconnect-on": "1006",
+      });
+      document.body.appendChild(el);
+      await flush();
+      MockWebSocket.instances[0].simulateClose(1006);
+      vi.advanceTimersByTime(100);
+      MockWebSocket.instances[1].simulateClose(1006);
+      vi.advanceTimersByTime(299);
+      expect(MockWebSocket.instances).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(MockWebSocket.instances).toHaveLength(3);
+      MockWebSocket.instances[2].simulateClose(1001); // reconnect-on に無い
+      vi.advanceTimersByTime(1000);
+      expect(MockWebSocket.instances).toHaveLength(3);
+      el.remove();
+      vi.useRealTimers();
+    });
+
+    it("reconnect-on: 文字列でも、コードの配列でも渡せる", () => {
+      const el = createElement();
+      expect(el.reconnectOn).toBe("");
+      el.reconnectOn = [1006, 1012];
+      expect(el.getAttribute("reconnect-on")).toBe("1006,1012");
+      el.reconnectOn = "4000-4099";
+      expect(el.reconnectOn).toBe("4000-4099");
+      el.reconnectOn = null;
+      expect(el.hasAttribute("reconnect-on")).toBe(false);
     });
   });
 

@@ -933,7 +933,7 @@
       "id": "command-emit-before-render",
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Emits a command token right after the write that renders its receiver — an input in an `if:` branch (`this.editing = key; this.$command.focusEditor.emit()`).", "ja": "受け手を描く書き込みの直後にコマンドのトークンを emit する — `if:` の枝の中の入力欄（`this.editing = key; this.$command.focusEditor.emit()`）。" },
-      "effect": { "en": "The branch is rendered later, in the update: the emit reaches no subscriber and is lost (tokens are neither kept nor replayed); the diagnostics add-on warns `[wcs/command-token-unbound]` once per token. Emit it from `$renderedCallback`.", "ja": "枝はあとの更新で描かれるので、emit はどの購読者にも届かずに消える（トークンは保持も再送もされない）。diagnostics の後付けがトークンごとに 1 回 `[wcs/command-token-unbound]` を警告する。`$renderedCallback` から emit する。" },
+      "effect": { "en": "The branch is rendered later, in the update: the emit reaches no subscriber and is lost (tokens are neither kept nor replayed); the diagnostics add-on warns `[wcs/command-token-unbound]` once per token. Emit it with `this.$afterRender(() => …)` (since 5.1), or from `$renderedCallback`.", "ja": "枝はあとの更新で描かれるので、emit はどの購読者にも届かずに消える（トークンは保持も再送もされない）。diagnostics の後付けがトークンごとに 1 回 `[wcs/command-token-unbound]` を警告する。`this.$afterRender(() => …)`（5.1 から）か `$renderedCallback` から emit する。" },
       "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/command-token-unbound]" }],
       "note": { "en": "Found by a 7GUIs evaluation (Cells). The time-shifted form of `command-token-unbound` (and of `io-auto-after-state`, an element defined late): a binding exists, but not yet. Keeping the emit to replay it was not chosen: a late command can be the wrong one (docs/v4-direction-2026-10.md §5.1 #6, §5.2).", "ja": "7GUIs の評価（Cells）で見つかった。`command-token-unbound`（と、要素の定義が遅れる `io-auto-after-state`）の時間差版: 束縛はあるが、まだ無い。emit を取っておいて後で送ることはしない: 遅れて届くコマンドは間違いになりうる（docs/v4-direction-2026-10.md §5.1 の 6、§5.2）。" }
     },
@@ -1060,6 +1060,14 @@
       "effect": { "en": "Since 5.0 the element's key is `storage-key` (the property `storageKey`) only: the element has no key, loads nothing and saves nothing, and what the page kept is out of its reach. An element given the attribute or the property says so once when it connects or is assigned (`[wcs/storage-key-removed]`); a `key:` binding is refused (`#38`, `[wcs/tag-member-unknown]`). A spread with the slot `key` is told by the lint only, until the element is asked to save (`[wcs/command-not-ready]`).", "ja": "5.0 から、要素のキーは `storage-key`（プロパティは `storageKey`）だけ: 要素にはキーが無く、何も読み込まず、何も保存せず、ページが残したものに届かない。属性かプロパティを渡された要素は、つながったときか代入されたときに 1 回そう言う（`[wcs/storage-key-removed]`）。`key:` の束縛は拒まれる（`#38`、`[wcs/tag-member-unknown]`）。スプレッドの下の `key` は、保存を求められるまで（`[wcs/command-not-ready]`）lint だけが言う。" },
       "evidence": [{ "file": "packages/storage/src/components/Storage.ts", "text": "[wcs/storage-key-removed]" }],
       "note": { "en": "5.0 removed `key` (docs/v5-direction-2026-11.md §3.1.8, decided 2026-11-28); 4.34 announced it (`[wcs/v5-migration]`). The lint is silent on a page that pins `@wcstack/storage` to 4.x, where `key` works.", "ja": "5.0 が `key` を外した（docs/v5-direction-2026-11.md §3.1 の 8、2026-11-28 の決定）。4.34 が予告した（`[wcs/v5-migration]`）。`@wcstack/storage` を 4.x に固定したページでは `key` が効くので、lint は黙る。" }
+    },
+    {
+      "id": "storage-validate-after-value",
+      "lint": [{ "code": "wcs/storage-validate-after-value", "severity": "warning" }],
+      "runtime": "silent", "harm": "data-loss", "disposition": "static-only",
+      "mistake": { "en": "Writes `validate:` after `value:` on a `<wcs-storage>`.", "ja": "`<wcs-storage>` の `validate:` を `value:` の後に書く。" },
+      "effect": { "en": "Bindings are applied in the order written: the value of the first load is in the state before it is checked, and stays there when the element refuses it.", "ja": "束縛は書いた順に当たる: 最初に読み込んだ値は、確かめる前に state に入り、要素が拒んでも残る。" },
+      "evidence": [{ "file": "packages/storage/__tests__/rejected.test.ts", "text": "validate: を value: の後に書くと、最初の読み込みには効かない" }]
     },
     {
       "id": "storage-key-in-framework",
@@ -2179,6 +2187,33 @@
       "effect": { "en": "`{{ }}` is read in text only: the attribute keeps the braces as written (a link to `/reports/{{ id }}`), and up to 4.29 nothing said so. Since 4.30 the diagnostics add-on says it once per tag and attribute, a few seconds after the page is ready (`[wcs/attribute-mustache]`). A server-side template that fills it before the page is served is fine — which is why the lint warns, and only in a file with a `<wcs-state>` whose state does not declare `enableMustache: false`.", "ja": "`{{ }}` はテキストの中でしか読まれない: 属性には波括弧が書いたまま残り（`/reports/{{ id }}` へのリンク）、何も言わない。ページを返す前にサーバーのテンプレートが埋めるのなら正しい — だから lint は警告で、`<wcs-state>` のあるファイルで、その state が `enableMustache: false` を宣言していないときだけ言う。" },
       "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/attribute-mustache" }],
       "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise. The fix is a binding: `attr.href: <path>` with a getter that builds the string. The runtime's diagnostics add-on reports `[wcs/attribute-mustache]` from 4.30 (a separate change).", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。 直し方は束縛: 文字列を組み立てる getter を書いて `attr.href: <パス>`。ランタイムの diagnostics の後付けは 4.30 から `[wcs/attribute-mustache]` を報告する（別の変更）。" }
+    },
+    {
+      "id": "native-property-misspelt",
+      "lint": [{ "code": "wcs/property-unknown", "severity": "warning" }],
+      "runtime": "same", "harm": "broken",
+      "mistake": { "en": "Misspells a property of a native element: `textcontent: name`, `disabeld: busy`, `vlaue: name`.", "ja": "ネイティブ要素のプロパティ名を書き間違える: `textcontent: name`・`disabeld: busy`・`vlaue: name`。" },
+      "effect": { "en": "The value goes to a new property of that name on the element, and nothing on the page changes. Up to 5.0 nothing said so; since 5.1 the diagnostics add-on says it once per tag and name, in rows and branches too, when the element has a near name. A name near none is not told: it may be the page's own data (`record: .` on a row).", "ja": "値は要素に新しくできるその名前のプロパティに入り、画面は変わらない。5.0 までは何も言わなかった。5.1 から、要素に近い名前があるとき、diagnostics の後付けがタグと名前ごとに 1 回、行や枝の中でも言う。近い名前が無いものは言わない: ページが自分で置いたデータかもしれない（行の `record: .`）。" },
+      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/property-unknown" }],
+      "note": { "en": "Issues #954 (lint) and #957 (run time). The lint's table is made from TypeScript's `lib.dom.d.ts`; the add-on asks the element itself.", "ja": "Issue #954（lint）と #957（実行時）。lint の表は TypeScript の `lib.dom.d.ts` から作り、後付けは要素そのものに聞く。" }
+    },
+    {
+      "id": "handler-is-a-value",
+      "lint": [{ "code": "wcs/handler-not-method", "severity": "error" }],
+      "runtime": "same", "harm": "broken",
+      "mistake": { "en": "Binds an event to a value and not to a method: `onclick: title` with `title: \"abc\"`.", "ja": "イベントをメソッドでなく値に束ねる: `title: \"abc\"` のときの `onclick: title`。" },
+      "effect": { "en": "Nothing runs, and each event reports `\"title\" is not a method` (#5) — so only once somebody presses the button. The lint says it before, where the value is known to be no function.", "ja": "何も動かず、イベントのたびに `\"title\" is not a method`（#5）と記録される — 誰かがボタンを押して初めて分かる。lint は、関数でないと分かっている値なら、その前に言う。" },
+      "evidence": [{ "file": "packages/state/src/diagnostics/messages.ts", "text": "wcs/handler-not-method" }],
+      "note": { "en": "Issue #954.", "ja": "Issue #954。" }
+    },
+    {
+      "id": "native-property-type",
+      "lint": [{ "code": "wcs/binding-type-expectation", "severity": "warning" }],
+      "runtime": "silent", "harm": "broken",
+      "mistake": { "en": "Gives text or a list to a boolean property of a native element, or text to a number one: `disabled: title`, `valueAsNumber: title`.", "ja": "ネイティブ要素の真偽値のプロパティに文字列や配列を、数値のプロパティに文字列を渡す: `disabled: title`・`valueAsNumber: title`。" },
+      "effect": { "en": "The browser converts it: any text but the empty one is true, `\"false\"` too, as is an empty list, and text that is no number is `NaN` or 0. A button stays disabled, or a field empty.", "ja": "ブラウザが変換する: 空でない文字列は `\"false\"` も true、空の配列も true、数値でない文字列は `NaN` か 0。ボタンは無効のまま、入力欄は空のまま。" },
+      "disposition": "static-only",
+      "note": { "en": "Issue #954. The conversion is the DOM's own, and a page may count on it (`hidden: message|truthy` says so), so the runtime stays silent.", "ja": "Issue #954。変換は DOM のもので、それを当てにするページもある（`hidden: message|truthy` と書けば意図が分かる）ので、実行時は黙る。" }
     },
     {
       "id": "structural-element",

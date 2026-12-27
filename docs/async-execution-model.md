@@ -290,14 +290,14 @@ This table **ratifies**; it is not normative. It describes the existing implemen
 | intersection | monitor | 1 (bumped on observe/reobserve/dispose) | latest (the observer is rebuilt) | dispose(), generation | — | — |
 | media-query | monitor | 1 (bumped per subscription and on dispose) | latest (a new query subscribes again) | dispose(), generation | — | — |
 | accelerometer / gyroscope / tilt | monitor / stream + one-shot(requestPermission) | **none (exempt**, §4.1: only the answer is written after the wait) | requestPermission=overlap | stop() | — | — |
-| magnetometer / ambient-light-sensor / network / resize | monitor / stream | **none (exempt**, §4.1: every path is synchronous) | — | stop() / dispose() | — | — |
+| magnetometer / ambient-light-sensor / network / resize / cookie / scroll / pointer-drag | monitor / stream | **none (exempt**, §4.1: every path is synchronous) | — | stop() / dispose() | — | — |
 
 **Recorded deviations and notes**:
 
 - listen is controlled by an `_active` intent flag plus a restart budget rather than an operation generation. Ratified as intent management for a stream session (the async continuations that need a generation exist only on the permission lane)
 - fetch's and upload's HTTP error envelope `{ status, statusText, body }` is ratified as the dialect of §9.2
 - websocket / share / fullscreen putting a raw Error / Event into `error` is ratified under §9.2 (new nodes normalize into the envelope)
-- Of the four nodes that retry repeatedly, websocket / sse / worker use a fixed interval and listen restarts right after the session's `end`; there is still no adopter of exponential backoff (per §8's `interval` norm, introducing it would be opt-in)
+- Of the four nodes that retry repeatedly, websocket / sse / worker use a fixed interval and listen restarts right after the session's `end`. websocket and sse take an exponential backoff as an opt-in since 5.1 (`reconnect-backoff`, `io-core/reconnect-wait.ts`)
 - timer / raf / permission / network / resize / media-query / intersection / debounce have no error surface at all (they have no persistent failure mode). §9 applies only to nodes that do
 
 ---

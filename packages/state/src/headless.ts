@@ -15,7 +15,7 @@
 import type { WcsThis } from "./public/defineState";
 import { Engine } from "./engine";
 import { DirtyStrategy } from "./strategy/dirty";
-import { hooks, installFeatures } from "./hooks";
+import { first, hooks, installFeatures, known, type Hooks } from "./hooks";
 import { raiseError } from "./parser/raiseError";
 import { temporal } from "./features/temporal";
 import { listKeys } from "./features/list-keys";
@@ -58,6 +58,10 @@ function copy(value: unknown, seen: Map<object, object>): unknown {
   return out;
 }
 
+/** `this.$afterRender(fn)` in a method: taken and never run, as in a server render — nothing is drawn. */
+const afterRender: NonNullable<Hooks["dollar"]> = (_engine, key) => (key === "$afterRender" ? () => {} : undefined);
+let installed = false;
+
 /**
  * Makes a state from a copy of `definition` — the object a `<wcs-state>` would load. The engine writes
  * into its state object, and a server's requests share the module it comes from: without the copy, what
@@ -67,8 +71,12 @@ export function createHeadlessState<T extends Record<string, any>>(definition: T
   if (definition === null || typeof definition !== "object" || Array.isArray(definition)) {
     raiseError("createHeadlessState: the definition must be an object, the one a <wcs-state> would load.");
   }
-  // (here, not when the module is evaluated; an add-on is installed once)
-  installFeatures([temporal, listKeys, recursion]);
+  // (here, not when the module is evaluated)
+  if (!installed) {
+    installed = true;
+    installFeatures([temporal, listKeys, recursion]);
+    hooks.dollar = first(known, hooks.dollar, afterRender);
+  }
   hooks.explain = explain;
   hooks.render = render;
   const own = fill(Object.create(Object.getPrototypeOf(definition)) as Record<string, any>, definition, new Map());

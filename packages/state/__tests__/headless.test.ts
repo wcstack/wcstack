@@ -142,6 +142,14 @@ describe.each(sources)("createHeadlessState（%s）", (_name, load) => {
     expect(s.read((x) => (x as any).$stateElement)).toBe(null);
   });
 
+  it("$afterRender は受けるだけで呼ばない（描画がない）", async () => {
+    const ran = vi.fn();
+    const s = create({ n: 1, inc() { (this as any).n++; (this as any).$afterRender(ran); return (this as any).n; } } as Record<string, any>);
+    expect(s.write((x) => x.inc())).toBe(2);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(ran).not.toHaveBeenCalled();
+  });
+
   it("$listKeys と $recursion が使える", () => {
     const s = create({
       $listKeys: { rows: "id" }, $recursion: { "tree.*": "children.*" },

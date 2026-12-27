@@ -103,6 +103,7 @@ export const WCS_PREAMBLE = `// @ts-check
   $setAll<V = any>(path: string, indexes: number[], values: readonly V[], options: { spread: true }): number;
   $update<V = any>(path: string, indexes: number[], fn: V | ((current: V, ...indexes: number[]) => V | undefined)): void;
   $postUpdate(path: string): void;
+  $afterRender(fn: () => unknown): void;
   $resolve(path: string, indexes: number[], value?: any): any;
   $dependOn(path: string): void;
   $untracked<T>(fn: () => T): T;

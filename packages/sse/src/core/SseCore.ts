@@ -1,5 +1,6 @@
 import { IWcBindable, SseConnectOptions, WcsSseMessage } from "../types.js";
 import { WcsIoErrorInfo } from "./platformCapability.js";
+import { ReconnectWait } from "./reconnectWait.js";
 import { deriveSseErrorInfo, WcsSseErrorKind } from "./sseCapabilities.js";
 
 // EventSource readyState values. Hardcoded rather than read from the global
@@ -44,6 +45,8 @@ export class SseCore extends EventTarget {
   private _withCredentials: boolean = false;
   private _events: string[] = [];
   private _raw: boolean = false;
+  // end-data ("" = off): the raw `data` that ends the stream
+  private _endData: string = "";
   // stale-after (ms, 0 = off): the time of the last open / event, and the watchdog's timer
   private _staleAfter: number = 0;
   private _lastActivity: number = 0;
@@ -53,11 +56,8 @@ export class SseCore extends EventTarget {
   // readyState CLOSED）だけを reconnectInterval ms 後に開き直す。ブラウザが自分で再接続する
   // 一過性の切断（CONNECTING）には手を出さない。回数は開き直しの試行ごとに数え、open で 0 に戻る。
   private _autoReconnect: boolean = false;
-  private _reconnectInterval: number = 3000;
-  private _reconnectJitter: number = 0.5;
   private _maxReconnects: number = Infinity;
   private _reconnectCount: number = 0;
-  private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   // 開き直しの url を試行のときに返す（null: connect() に渡された url）。Shell はそのときの url を渡す。
   private _reconnectUrl: (() => string) | null = null;
 
@@ -265,11 +265,10 @@ export class SseCore extends EventTarget {
     this._withCredentials = options.withCredentials ?? false;
     this._events = options.events ?? [];
     this._raw = options.raw ?? false;
+    this._endData = options.endData ?? "";
     this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
     this._autoReconnect = options.autoReconnect ?? false;
-    this._reconnectInterval = options.reconnectInterval ?? 3000;
-    const jitter = options.reconnectJitter;
-    this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+    this._reconnectWait.configure(options);
     this._maxReconnects = options.maxReconnects ?? Infinity;
     this._reconnectUrl = options.reconnectUrl ?? null;
     this._reconnectCount = 0;
@@ -288,7 +287,7 @@ export class SseCore extends EventTarget {
    * document stays or comes back (<wcs-ws>'s core has the same method).
    */
   suspend(): boolean {
-    const live = this._es !== null || this._reconnectTimer !== null;
+    const live = this._es !== null || this._reconnectWait.pending;
     this._closeInternal();
     return live;
   }
@@ -347,6 +346,7 @@ export class SseCore extends EventTarget {
     if (this._connGen !== this._gen) return;
     // 開いた: auto-reconnect の回数は数え直す（<wcs-ws> と同じ）
     this._reconnectCount = 0;
+    this._reconnectWait.opened();
     this._lastActivity = Date.now();
     this._armStale();
     // 知らせを受けた側が閉じた・つなぎ直したら、残りはもうこの接続のことではない（続けると、
@@ -368,6 +368,12 @@ export class SseCore extends EventTarget {
   private _onMessage = (event: MessageEvent): void => {
     // §3.4: dispose() 後に届いた stale メッセージは破棄する。
     if (this._connGen !== this._gen) return;
+    // 終端（end-data）: close() と同じに閉じ、message には流さない。閉じないと、送り終えて切れた接続を
+    // ブラウザがつなぎ直し、サーバーは同じものを最初から送る（#833）
+    if (this._endData !== "" && event.data === this._endData) {
+      this._closeInternal();
+      return;
+    }
     this._lastActivity = Date.now();
     let data: any = event.data;
     // JSONの自動パース（raw 指定時はテキストのまま）
@@ -438,35 +444,21 @@ export class SseCore extends EventTarget {
       // ブラウザが諦めたストリーム: auto-reconnect なら開き直しを予約する。回数が尽きたら
       // 予約せず、最後の error が残る（<wcs-ws> と同じ）。
       if (this._autoReconnect && this._reconnectCount < this._maxReconnects) {
-        this._scheduleReconnect();
+        this._reconnectWait.start();
       }
     }
   };
 
-  // 開き直しは reconnectInterval ms 後に 1 本だけ。試行のときの url で開く（Shell はそのときの
-  // 要素の url を渡す — state の getter が url を作るなら、更新したトークンはもう入っている）。
-  // url が空の試行は何もしない（数えず、次も予約しない）。connect()/close()/dispose() が
-  // _closeInternal でタイマーを外す。世代の確認はその裏打ち。
-  private _scheduleReconnect(): void {
-    const gen = this._gen;
-    this._clearReconnectTimer();
-    this._reconnectTimer = setTimeout(() => {
-      this._reconnectTimer = null;
-      if (gen !== this._gen) return;
-      const url = this._reconnectUrl !== null ? this._reconnectUrl() : this._url;
-      if (!url) return;
-      this._reconnectCount++;
-      this._url = url;
-      this._doConnect();
-    }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
-  }
-
-  private _clearReconnectTimer(): void {
-    if (this._reconnectTimer !== null) {
-      clearTimeout(this._reconnectTimer);
-      this._reconnectTimer = null;
-    }
-  }
+  // 開き直しは 1 本だけ、試行のときの url で（Shell はそのときの要素の url を渡す — state の getter が url を
+  // 作るなら、更新したトークンはもう入っている）。url が空の試行は何もしない（数えず、次も予約しない）。
+  // 世代を進めるもの（connect / close / dispose）は _closeInternal で待ちを外す。
+  private _reconnectWait = new ReconnectWait(() => {
+    const url = this._reconnectUrl !== null ? this._reconnectUrl() : this._url;
+    if (!url) return;
+    this._reconnectCount++;
+    this._url = url;
+    this._doConnect();
+  });
 
   // this._events は、次の connect() が今の接続を片付けた後にだけ差し替わるので、いつも es の登録時のもの。
   private _removeListeners(es: EventSource): void {
@@ -518,7 +510,7 @@ export class SseCore extends EventTarget {
   private _closeInternal(): boolean {
     const gen = ++this._gen;
     this._clearStaleTimer();
-    this._clearReconnectTimer();
+    this._reconnectWait.clear();
     if (this._es) {
       this._removeListeners(this._es);
       this._es.close();

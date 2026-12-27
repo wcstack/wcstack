@@ -2,6 +2,7 @@ import { config } from "../config.js";
 import { IWcBindable, WcsFetchCommandInit } from "../types.js";
 import { FetchCore, FetchResponseType } from "../core/FetchCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
+import { defaultHeaders, setHeader } from "./FetchDefaults.js";
 import { FetchHeader } from "./FetchHeader.js";
 import { FetchBody } from "./FetchBody.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
@@ -248,18 +249,26 @@ export class Fetch extends HTMLElement {
     }
   }
 
-  private _collectHeaders(): Record<string, string> {
-    const headers: Record<string, string> = {};
+  // The document's <wcs-fetch-defaults> (a request to the page's own origin), then this element's, then the command's:
+  // the later one replaces the same name.
+  private _collectHeaders(url: string, extra: unknown): Record<string, string> {
+    const undefinedHeader = (): void => this._warnUndefinedHelper(config.tagNames.fetchHeader, "header");
+    const headers = defaultHeaders(url, this.ownerDocument, undefinedHeader);
+    const defaults = this.ownerDocument.querySelector(config.tagNames.fetchDefaults);
+    if (defaults !== null && !("addTo" in defaults)) this._warnUndefinedHelper(config.tagNames.fetchDefaults, "headers", "in this page");
     const headerElements = this.querySelectorAll<FetchHeader>(config.tagNames.fetchHeader);
     for (const el of headerElements) {
       if (typeof el.hasHeader !== "boolean") {
-        this._warnUndefinedHelper(config.tagNames.fetchHeader, "header");
+        undefinedHeader();
         continue;
       }
       // a header without a value attribute is not sent (FetchHeader)
       if (el.hasHeader) {
-        headers[el.headerName] = el.headerValue;
+        setHeader(headers, el.headerName, el.headerValue);
       }
+    }
+    if (typeof extra === "object" && extra !== null) {
+      for (const [name, value] of Object.entries(extra)) setHeader(headers, name, value);
     }
     return headers;
   }
@@ -398,13 +407,13 @@ export class Fetch extends HTMLElement {
    * autoloader's wrapper module, a scoped registry) defined `<wcs-fetch>` only (docs/seam-apps.md,
    * fw-inventory). Said once per element.
    */
-  private _warnUndefinedHelper(tag: string, what: string): void {
+  private _warnUndefinedHelper(tag: string, what: string, where = `inside this <${config.tagNames.fetch}>`): void {
     if (this._toldUndefinedHelper) return;
     this._toldUndefinedHelper = true;
     console.warn(
-      `[@wcstack/fetch] [wcs/fetch-helper-undefined] <${tag}> inside this <${config.tagNames.fetch}> is not ` +
-        `defined, so its ${what} is not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader and WcsFetchBody ` +
-        "with WcsFetch when the page defines the tags itself. (Said once per element.)",
+      `[@wcstack/fetch] [wcs/fetch-helper-undefined] <${tag}> ${where} is not defined, so its ` +
+        `${what} ${what === "headers" ? "are" : "is"} not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader, ` +
+        "WcsFetchBody and WcsFetchDefaults with WcsFetch when the page defines the tags itself. (Said once per element.)",
       this,
     );
   }
@@ -494,7 +503,7 @@ export class Fetch extends HTMLElement {
     this._lastFetchedUrl = requestUrl;
     // ready again (a request starts): a trigger refused in the next outage is said again
     if (requestUrl) this._toldTriggerWithoutUrl = false;
-    const headers = { ...this._collectHeaders(), ...(typeof options.headers === "object" ? options.headers : null) };
+    const headers = this._collectHeaders(requestUrl, options.headers);
 
     // Snapshot and reset `body` synchronously, before any await. The body is a
     // one-shot input; resetting it after the await (when another caller may have

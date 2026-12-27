@@ -28,6 +28,8 @@ export class Storage extends HTMLElement {
     inputs: [
       { name: "storageKey" },
       { name: "type" },
+      { name: "json" },
+      { name: "validate" },
       { name: "value", initial: "target" },
       { name: "manual" },
       { name: "trigger", initial: "target" },
@@ -39,7 +41,7 @@ export class Storage extends HTMLElement {
       { name: "remove", requires: ["storageKey"] },
     ],
   };
-  static get observedAttributes(): string[] { return ["storage-key", "type"]; }
+  static get observedAttributes(): string[] { return ["storage-key", "type", "json"]; }
 
   private _core: StorageCore;
   private _trigger: boolean = false;
@@ -117,6 +119,7 @@ export class Storage extends HTMLElement {
   private _syncCore(): void {
     this._core.key = this.storageKey;
     this._core.type = this.type;
+    this._core.json = this.json;
   }
 
   // Input setters never let setAttribute stringify null / undefined (a "null" /
@@ -192,6 +195,32 @@ export class Storage extends HTMLElement {
       `[@wcstack/storage] [wcs/storage-type-invalid] <${config.tagNames.storage} type="${type}"> is neither ` +
       `"local" nor "session": it uses localStorage, so the data is kept after the session ends.`,
     );
+  }
+
+  /** Whether what is stored has to be JSON (attribute `json`): a text that is not JSON is refused. Since 5.1 (#945). */
+  get json(): boolean {
+    return this.hasAttribute("json");
+  }
+
+  set json(value: boolean | null | undefined) {
+    reflectBooleanAttribute(this, "json", value);
+  }
+
+  /**
+   * `(value) => boolean`: what is stored becomes `value` only where it answers true. Since 5.1 (#945). Bind it before
+   * `value:` — the element has loaded by then, and judges what it holds again, before `value:` hands it over.
+   */
+  get validate(): ((value: any) => unknown) | null {
+    return this._core.validate;
+  }
+
+  set validate(fn: ((value: any) => unknown) | null | undefined) {
+    this._core.validate = fn;
+  }
+
+  /** The stored text that was refused, until a load reads one it takes. Since 5.1 (#945). */
+  get rejected(): string | null {
+    return this._core.rejected;
   }
 
   get value(): any {
@@ -313,6 +342,7 @@ export class Storage extends HTMLElement {
       this._checkType();
       this._syncCore();
     }
+    if (name === "json") this._syncCore();
   }
 
   connectedCallback(): void {

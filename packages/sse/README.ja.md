@@ -9,7 +9,7 @@ SSE ストリームとリアクティブな状態をつなぐ **単方向 I/O �
 
 `@wcstack/state` と組み合わせると、`<wcs-sse>` はパス契約を通じて直接バインドできます:
 
-- **入力 / コマンドサーフェス**: `url`, `trigger`（加えて接続オプション `withCredentials`, `events`, `raw`, `manual`）
+- **入力 / コマンドサーフェス**: `url`, `trigger`（加えて接続オプション `withCredentials`, `events`, `raw`, `endData`, `manual`）
 - **出力ステートサーフェス**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`
 
 つまり、サーバーからのストリーミングプッシュを HTML 内で宣言的に表現できます。UI レイヤーに `new EventSource()`、`onmessage`、接続管理のグルーコードを書く必要はありません。
@@ -204,6 +204,7 @@ data: {"side":"buy","qty":10}
 
 - `reconnect-interval` ms（既定 `3000`）待ってから、要素の `url` をその時点のもので開きます — getter が作る `url` は、その間にページが書いたもの（更新したトークンも）を運びます。`url` が無い試行は何もしません。新しい `EventSource` は `Last-Event-ID` を送らないので、サーバーは `url` の位置（上）— ページが最後に書いたもの — から始めます。当て済みのイベントがまた来ることがあるので、id で飛ばしてください。
 - 待ちは `reconnect-jitter` で無作為に揺れます: 5.0 から既定で ±50% で、再起動で同時に閉じたストリームが同じ瞬間に開き直しません。`reconnect-jitter="0"` は 4.x と同じくちょうど待ちます。
+- 5.1（未リリース）から、`reconnect-backoff="2"` は、試すたびに待ちを 2 倍にします。上限は `max-reconnect-interval` ミリ秒（揺らぎを掛ける前）。書かなければ固定の間隔です。間隔を延ばしている間は、ネットワークが戻ったとき（`online`）とタブがまた表示されたときに、待たずにすぐ試し、次の待ちは `reconnect-interval` から始めます。[`<wcs-ws>`](../websocket/README.ja.md) と同じです。
 - 続けて最大 `max-reconnects` 回（既定 `Infinity`）試します。回数はストリームが開いたとき、`connect()` / `trigger` で数え直します。尽きたら、最後の error が残ります。
 - 開き直すのは、ブラウザが諦めたストリームだけです。ブラウザが自分で再接続する切断（`CONNECTING`）はブラウザに任せ、`stale-after` が黙ったストリームを開き直すのは別のもの（下）— その場で、数えない — です。その新しいストリームが諦めたら、`auto-reconnect` が引き取ります。
 - 待つ間の状態は諦めたときのものです: `connected` と `loading` は `false`、`readyState` は `CLOSED (2)`、`error` / `errorInfo` はその失敗（`recoverable: false` はブラウザがしたことを言う。`auto-reconnect` はそれを変えない）。試行は `connect()` と同じく `loading` を立て、`error` を消します。
@@ -211,6 +212,18 @@ data: {"side":"buy","qty":10}
 - 何も更新しません: `url` の期限切れのトークンは、ページが新しいものを入れるまで（か `max-reconnects` が止めるまで）試行のたびにまた失敗します。
 
 **自分の方針で。** ページが先に何かするとき — トークンを更新してから開き直す — は、`auto-reconnect` を付けずに、`close()` と `trigger` で、いた位置から自分で開き直します。見分けるのは `errorInfo` の `recoverable: false` で、`readyState` だけではありません: 要素が一度も接続していない間も `readyState` は `CLOSED (2)` で、`$watch` は要素の最初の値で 1 回発火するので、`readyState === 2` を見る watch は読み込みのたびに走ります。`EventSource` はページに HTTP の状態を見せないので、401 と 502 は同じに見えます。URL のトークン（`EventSource` はヘッダを送れない）はストリームを開いたときのもので、ネイティブの再接続は期限切れの後もそれを使います: 開き直す前に更新するか、ストリームを cookie で認証してください（`with-credentials`）。
+
+**終わりのあるストリーム。** 送り終えたサーバーは接続を閉じ、`EventSource` は閉じた接続につなぎ直します: サーバーは同じイベントを最初から送り直し、データは正しいままなので、何も気づかせません。そのため多くのサーバーは、最後に終わりの印を送ります — Laravel の `response()->eventStream()` は `</stream>`、LLM の API の多くは `[DONE]`。5.1（未リリース）から、`end-data` にその印を書くと、要素がそこで閉じます:
+
+```html
+<wcs-sse url="/events" events="update" end-data="</stream>"
+  data-wcs="message: lastEvent; connected: isConnected"></wcs-sse>
+```
+
+- 比べるのは、届いたままの `data` の文字列です（JSON として読む前、空白も含めて同じ）。名前なしのイベントと、`events` に書いた名前のイベントを見ます — 上の Laravel の印は `event: update` で届くので、`events="update"` が要ります。
+- 印そのものは `message` に流しません。
+- `close()` と同じに閉じます: `connected` は `false`、`readyState` は `CLOSED (2)`、`error` は `null` のままで（諦めたストリームは `error` を持つ）、`auto-reconnect` も `stale-after` も開き直しません。また開くのは、`connect()` / `trigger`、`url` の変化、要素の入れ直しです。
+- 印を送らずに接続を閉じるだけのサーバーには効きません: ブラウザには、切れた接続と見分けがつきません。
 
 **閉じられずに死んだ接続** — ノートパソコンのスリープ、接続を落とした NAT や proxy — にブラウザは気づきません: ストリームは `OPEN` のまま、`connected` は `true` のままで、何も届きません。4.8 から、`stale-after="60000"` は、その時間（ms）イベントが 1 つも届かない開いたストリームを失われたとみなします: `connected` が `false` になり、`error` が理由を言い（`errorInfo.recoverable` は `true`）、要素は同じ `url` を開き直します。新しい `EventSource` は `Last-Event-ID` を送らないので、位置は URL が運びます（上）。サーバーは、要素が聞くイベント — 名前なし、または `events` の名前 — をそれより短い間隔で送る必要があります。SSE のコメント行（`:`）はイベントではありません。何時間も開いたままのページがほかに通るもの: [開いたままのページ](../../docs/long-lived-pages.ja.md)。
 
@@ -245,14 +258,18 @@ data: {"side":"buy","qty":10}
 | `withCredentials` | `boolean` | リクエストに資格情報を送信 |
 | `events` | `string` | サブスクライブする名前付きイベント（カンマ区切り） |
 | `raw` | `boolean` | JSON 自動パースを無効化 |
+| `endData` | `string` | ストリームを終わらせる `data`。来たら閉じて、つなぎ直さない。接続するときに読む。5.1（未リリース）から |
 | `autoReconnect` | `boolean` | ブラウザが諦めたストリーム（HTTP のエラー）を開き直す。接続するときに読む。4.9 から |
 | `reconnectInterval` | `number` | 開き直しの前に待つ時間（ms、既定 `3000`）。4.9 から |
+| `reconnectJitter` | `number` | 待ちを無作為に揺らす割合（既定 `0.5`）。5.0 から |
+| `reconnectBackoff` | `number` | 次の待ちに掛けていく倍率（既定 `1`: 固定の間隔）。5.1（未リリース）から |
+| `maxReconnectInterval` | `number` | 待ちの上限（ms、揺らぎを掛ける前。既定は無し）。5.1（未リリース）から |
 | `maxReconnects` | `number` | 続けて開き直す最大回数（既定 `Infinity`）。ストリームが開くと数え直す。4.9 から |
 | `staleAfter` | `number` | イベントが届かない時間（ms）がこれを超えた開いたストリームを、失われたとみなして開き直す（`0`: しない）。接続するときに読む。4.8 から |
 | `trigger` | `boolean` | 単方向の接続トリガー |
 | `manual` | `boolean` | DOM 接続時の自動接続を無効化 |
 
-**`null` と `undefined`。** 属性に対応する入力（`url`・`withCredentials`・`events`・`raw`・`autoReconnect`・`reconnectInterval`・`maxReconnects`・`staleAfter`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、`/null` や `/undefined` へ接続することもありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。4.26 から、クリアした `url` —— `null`、`""`、属性の除去 —— はストリームを閉じます: `connected`・`loading`・`readyState` がそのイベントとともに閉じた値になり、待っている `auto-reconnect` も外します。サインアウトで `null` を返す getter は、前の利用者のストリームを閉じます。4.25 までは開いたまま届き続け、`close()` を呼ぶ必要がありました。`manual` の要素のストリームも閉じます（閉じることは接続ではありません）。判断はマイクロタスクで行うので（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）、同じタスクでクリアして書き戻した `url` は、閉じも開き直しもしません。`undefined` はマークアップの `url` に戻します: 今と違えばその `url` へ張り直し、無ければ閉じます。`trigger` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`url`・`withCredentials`・`events`・`raw`・`endData`・`autoReconnect`・`reconnectInterval`・`reconnectJitter`・`reconnectBackoff`・`maxReconnectInterval`・`maxReconnects`・`staleAfter`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、`/null` や `/undefined` へ接続することもありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。4.26 から、クリアした `url` —— `null`、`""`、属性の除去 —— はストリームを閉じます: `connected`・`loading`・`readyState` がそのイベントとともに閉じた値になり、待っている `auto-reconnect` も外します。サインアウトで `null` を返す getter は、前の利用者のストリームを閉じます。4.25 までは開いたまま届き続け、`close()` を呼ぶ必要がありました。`manual` の要素のストリームも閉じます（閉じることは接続ではありません）。判断はマイクロタスクで行うので（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）、同じタスクでクリアして書き戻した `url` は、閉じも開き直しもしません。`undefined` はマークアップの `url` に戻します: 今と違えばその `url` へ張り直し、無ければ閉じます。`trigger` はどちらも無視します。
 
 ## `:state()` による CSS スタイリング
 
@@ -391,9 +408,12 @@ sseEl.close();
 | `with-credentials` | `boolean` | `false` | クロスオリジンで資格情報を送信 |
 | `events` | `string` | — | サブスクライブする名前付きイベント（カンマ区切り） |
 | `raw` | `boolean` | `false` | JSON 自動パースを無効化 |
+| `end-data` | `string` | — | この文字列を `data` に持つイベントで、ストリームを閉じる（`message` には流さない）。5.1（未リリース）から |
 | `auto-reconnect` | `boolean` | `false` | ブラウザが諦めたストリーム（HTTP のエラー、`readyState` が `CLOSED`）を開き直す。4.9 から |
 | `reconnect-interval` | `number` | `3000` | 開き直しの前に待つ時間（ms）。4.9 から |
 | `reconnect-jitter` | `number` | `0.5` | 待ちを無作為に揺らす割合。`0`（ちょうど）から `1`。`<wcs-ws>` と同じ。5.0 から。4.x はちょうど待った |
+| `reconnect-backoff` | `number` | `1` | ストリームが閉じている間、次の待ちに掛けていく倍率。`1` 以上（`1` は固定の間隔）。`<wcs-ws>` と同じ。5.1（未リリース）から |
+| `max-reconnect-interval` | `number` | — | 待ちの上限（ミリ秒）。揺らぎを掛ける前の値。5.1（未リリース）から |
 | `max-reconnects` | `number` | `Infinity` | 続けて開き直す最大回数。ストリームが開くと数え直す。4.9 から |
 | `stale-after` | `number` | `0` | この時間（ms）イベントが届かない開いたストリームを開き直す（`0`: しない）。4.8 から |
 | `manual` | `boolean` | `false` | 自動接続を無効化 |
@@ -454,9 +474,12 @@ static wcBindable = {
     { name: "withCredentials", attribute: "with-credentials" },
     { name: "events", attribute: "events" },
     { name: "raw", attribute: "raw" },
+    { name: "endData", attribute: "end-data" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
     { name: "reconnectJitter", attribute: "reconnect-jitter" },
+    { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+    { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "staleAfter", attribute: "stale-after" },
     { name: "manual", attribute: "manual" },
@@ -508,8 +531,12 @@ interface WcsSseInputs {
   withCredentials: boolean;
   events: string;
   raw: boolean;
+  endData: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
   maxReconnects: number;
   staleAfter: number;
   manual: boolean;
@@ -521,9 +548,13 @@ interface WcsSseCoreCommands {
     withCredentials?: boolean;
     events?: string[];
     raw?: boolean;
+    endData?: string;
     staleAfter?: number;
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
     maxReconnects?: number;
     // 開き直しが開く url。試行のたびに読む（既定: `url`）。
     // "" なら試行は何もしない。<wcs-sse> はそのときの `url` を渡す。
@@ -557,7 +588,7 @@ bootstrapSse({
 - **4.8 から、接続時の判断はマイクロタスクを 1 つ待つ。** 接続するか、どの `url` へかは、`connectedCallback`（と `url` の変化）の 1 マイクロタスク後に、そのときの入力で決める（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）。`@wcstack/router` はパラメータだけの遷移でルートの要素を入れ直し、`@wcstack/state` が次のルートの入力を書くのはその後。`connect()` / `trigger` はその場で接続し、同じタスクの `close()` は待っている接続を取り消す。4.26 から、同じ判断は、そのときの `url` が空ならストリームを閉じる。
 - **4.26 から、ページが離れることを要素が扱う** —— `beforeunload` で閉じ、文書が残るか back/forward cache から戻れば、また開く（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §30、上の[再接続](#再接続)）。
 - `message`、`connected`、`loading`、`error`、`readyState` は **出力ステート**
-- `url`、`trigger` は **入力 / コマンドサーフェス**。`withCredentials`、`events`、`raw`、`autoReconnect`、`reconnectInterval`、`maxReconnects`、`staleAfter` は接続オプションで、接続するときに読む
+- `url`、`trigger` は **入力 / コマンドサーフェス**。`withCredentials`、`events`、`raw`、`endData`、`autoReconnect`、`reconnectInterval`、`reconnectJitter`、`reconnectBackoff`、`maxReconnectInterval`、`maxReconnects`、`staleAfter` は接続オプションで、接続するときに読む
 - `message` は `{ event, data, lastEventId }` を運ぶため、名前付きイベントが1つのバインド可能プロパティを共有する — state 側で `event` により分岐する
 - `trigger` は意図的に単方向: `true` を書き込むと接続、リセットで完了を通知
 - JSON ペイロードは受信時に自動パース。リテラルなテキストストリームには `raw` を使う

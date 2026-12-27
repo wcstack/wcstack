@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describeReconnectWait } from "../../../test-support/io-patterns/reconnect-wait";
 import { WebSocketCore } from "../src/core/WebSocketCore";
 
 // WebSocketモック
@@ -75,13 +76,14 @@ describe("WebSocketCore", () => {
   it("wcBindableプロパティが正しく定義されている", () => {
     expect(WebSocketCore.wcBindable.protocol).toBe("wc-bindable");
     expect(WebSocketCore.wcBindable.version).toBe(1);
-    expect(WebSocketCore.wcBindable.properties).toHaveLength(6);
+    expect(WebSocketCore.wcBindable.properties).toHaveLength(7);
     expect(WebSocketCore.wcBindable.properties[0].name).toBe("message");
     expect(WebSocketCore.wcBindable.properties[1].name).toBe("connected");
     expect(WebSocketCore.wcBindable.properties[2].name).toBe("loading");
     expect(WebSocketCore.wcBindable.properties[3].name).toBe("error");
     expect(WebSocketCore.wcBindable.properties[4].name).toBe("errorInfo");
     expect(WebSocketCore.wcBindable.properties[5].name).toBe("readyState");
+    expect(WebSocketCore.wcBindable.properties[6].name).toBe("closeInfo");
     expect(WebSocketCore.wcBindable.inputs).toBeUndefined();
     expect(WebSocketCore.wcBindable.commands?.map(command => command.name)).toEqual(["connect", "send", "close"]);
   });
@@ -420,6 +422,63 @@ describe("WebSocketCore", () => {
       MockWebSocket.instances[0].simulateMessage("hello");
 
       expect(messages).toEqual(["hello"]);
+    });
+  });
+
+  describeReconnectWait((options) => {
+    const core = new WebSocketCore();
+    MockWebSocket.resetInstances();
+    core.connect("ws://localhost:8080", { autoReconnect: true, ...options });
+    return {
+      attempts: () => MockWebSocket.instances.length,
+      open: () => MockWebSocket.instances.at(-1)!.simulateOpen(),
+      lose: () => MockWebSocket.instances.at(-1)!.simulateClose(1006),
+      close: () => core.close(),
+    };
+  });
+
+  describe("再接続する close code（reconnectOn、5.1 — #856）", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const reconnects = (code: number, reconnectOn?: string): boolean => {
+      MockWebSocket.resetInstances();
+      const core = new WebSocketCore();
+      core.connect("ws://localhost:8080", { autoReconnect: true, reconnectInterval: 10, reconnectJitter: 0, reconnectOn });
+      MockWebSocket.instances[0].simulateOpen();
+      MockWebSocket.instances[0].simulateClose(code);
+      vi.advanceTimersByTime(10);
+      const again = MockWebSocket.instances.length === 2;
+      core.close();
+      return again;
+    };
+
+    it("既定は 1000 以外のすべて", () => {
+      expect([1000, 1001, 1006, 4401].map((code) => reconnects(code))).toEqual([false, true, true, true]);
+    });
+
+    it("書いたコードと範囲だけでつなぎ直す。1000 も書ける。区切りはカンマでも空白でも", () => {
+      for (const list of ["1006, 1012,4000-4099", "1006 1012 4000-4099"]) {
+        expect([1000, 1001, 1006, 1012, 3999, 4000, 4099, 4100].map((code) => reconnects(code, list)))
+          .toEqual([false, false, true, true, false, true, true, false]);
+      }
+      expect(reconnects(1000, "1000")).toBe(true);
+    });
+
+    it("コードが 1 つも読めなければ既定と同じ", () => {
+      for (const list of ["", "abnormal", "10060", "1006-"]) {
+        expect([1000, 1001].map((code) => reconnects(code, list))).toEqual([false, true]);
+      }
+    });
+
+    it("stale-after で手放した接続（4000）は、書いてなくてもつなぎ直す: 終わらせたのは要素", () => {
+      MockWebSocket.resetInstances();
+      const core = new WebSocketCore();
+      core.connect("ws://localhost:8080", { autoReconnect: true, reconnectInterval: 10, reconnectJitter: 0, reconnectOn: "1006", staleAfter: 1000 });
+      MockWebSocket.instances[0].simulateOpen();
+      vi.advanceTimersByTime(1010);
+      expect(MockWebSocket.instances).toHaveLength(2);
+      core.dispose();
     });
   });
 
@@ -809,23 +868,17 @@ describe("WebSocketCore", () => {
       vi.useRealTimers();
     });
 
-    it("世代が古くなった再接続タイマーは発火しても再接続しない", () => {
+    it("つなぎ直し・close()・dispose() は、待っている再接続を外す（世代を進めるものは、待ちを残さない）", () => {
       vi.useFakeTimers();
-      const core = new WebSocketCore();
-      core.connect("ws://localhost:8080", {
-        autoReconnect: true,
-        reconnectInterval: 1000,
-      });
-      MockWebSocket.instances[0].simulateOpen();
-      MockWebSocket.instances[0].simulateClose(1006);
-
-      // タイマー本体（gen ガード分岐）を踏むため、タイマーをクリアせずに
-      // gen だけを進める（dispose/connect はタイマーをクリアしてしまうため直接操作）
-      (core as any)._gen++;
-
-      vi.advanceTimersByTime(1000);
-      // 捕捉した gen が stale になり、タイマーコールバックは再接続せず return する
-      expect(MockWebSocket.instances).toHaveLength(1);
+      for (const end of ["connect", "close", "dispose", "suspend"] as const) {
+        const core = new WebSocketCore();
+        core.connect("ws://localhost:8080", { autoReconnect: true, reconnectBackoff: 2 });
+        MockWebSocket.instances.at(-1)!.simulateClose(1006);
+        expect(vi.getTimerCount()).toBe(1);
+        if (end === "connect") core.connect("ws://localhost:8081");
+        else core[end]();
+        expect(vi.getTimerCount()).toBe(0);
+      }
       vi.useRealTimers();
     });
   });
@@ -940,6 +993,146 @@ describe("WebSocketCore", () => {
   });
 
   // 閉じられずに死んだ接続に WebSocket は気づかない（docs/seam-apps.md、shift-desk）
+  describe("closeInfo: 最後の接続がどう終わったか（#855）", () => {
+    /** closeInfo と connected の知らせを、届いた順に。 */
+    const watch = (core: WebSocketCore): unknown[] => {
+      const told: unknown[] = [];
+      core.addEventListener("wcs-ws:close-info-changed", (e) => told.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-ws:connected-changed", (e) => told.push((e as CustomEvent).detail));
+      return told;
+    };
+    const opened = (options = {}): { core: WebSocketCore; ws: MockWebSocket; told: unknown[] } => {
+      const core = new WebSocketCore();
+      core.connect("ws://example/chat", options);
+      const ws = MockWebSocket.instances.at(-1)!;
+      ws.simulateOpen();
+      return { core, ws, told: watch(core) };
+    };
+
+    it("サーバーの close code と reason を、connected が false になる前に知らせ、次の接続が開いても保つ", () => {
+      const { core, ws, told } = opened();
+      expect(core.closeInfo).toBeNull();
+      ws.simulateClose(4401, "session expired");
+      const info = { code: 4401, reason: "session expired", wasClean: false };
+      expect(told).toEqual([info, false]);
+      core.connect("ws://example/chat");
+      MockWebSocket.instances.at(-1)!.simulateOpen();
+      expect(core.closeInfo).toEqual(info);
+      expect(told).toEqual([info, false, true]);
+    });
+
+    it("close() は 1000: コードを渡さなかったときのブラウザの 1005 は出さない", () => {
+      const { core, ws } = opened();
+      core.close();
+      expect(core.closeInfo).toBeNull(); // 終わりは close イベントが知らせる
+      ws.dispatchEvent(new CloseEvent("close", { code: 1005, wasClean: true }));
+      expect(core.closeInfo).toEqual({ code: 1000, reason: "", wasClean: true });
+    });
+
+    it("close(code, reason) は、close イベントが運ぶコードと理由のまま。閉じる途中で切れたら 1006", () => {
+      for (const [code, reason] of [[4001, "bye"], [1006, ""]] as const) {
+        const { core, ws } = opened();
+        core.close(4001, "bye");
+        ws.simulateClose(code, reason);
+        expect(core.closeInfo).toEqual({ code, reason, wasClean: false });
+      }
+    });
+
+    it("宣言した名前のイベントで届く", () => {
+      const declared = WebSocketCore.wcBindable.properties.find((p) => p.name === "closeInfo");
+      expect(declared).toEqual({ name: "closeInfo", event: "wcs-ws:close-info-changed", semantics: "state" });
+    });
+
+    it("サーバーがコード無しで閉じたときは、1005 のまま知らせる", () => {
+      const { core, ws } = opened();
+      ws.simulateClose(1005);
+      expect(core.closeInfo?.code).toBe(1005);
+    });
+
+    it("つながる前の close() は、手放したソケットの終わりをその場で知らせる（渡したコードと理由で）", () => {
+      const core = new WebSocketCore();
+      core.connect("ws://example/chat");
+      core.close(4001, "bye");
+      expect(core.closeInfo).toEqual({ code: 4001, reason: "bye", wasClean: true });
+    });
+
+    it("dispose と suspend は 1000 を 1 回だけ知らせる（後から届く close も、2 回目の dispose も知らせない）", () => {
+      for (const end of ["dispose", "suspend"] as const) {
+        const { core, ws, told } = opened();
+        core[end]();
+        core.dispose();
+        ws.simulateClose(1006);
+        expect(told.filter((each) => typeof each === "object")).toEqual([{ code: 1000, reason: "", wasClean: true }]);
+      }
+    });
+
+    it("つなぎ直しは前の接続の終わりを知らせる。close(code) の返事を待つ間なら、そのコードで", () => {
+      const { core } = opened();
+      core.connect("ws://example/other");
+      expect(core.closeInfo).toEqual({ code: 1000, reason: "", wasClean: true });
+      MockWebSocket.instances.at(-1)!.simulateOpen();
+      core.close(4001, "signed out");
+      core.close();
+      core.connect("ws://example/chat");
+      expect(core.closeInfo).toEqual({ code: 4001, reason: "signed out", wasClean: true });
+    });
+
+    it("閉じるものが無いとき（接続していない・再接続を待つ間・ソケットの前）は、何も知らせない", () => {
+      const idle = new WebSocketCore();
+      const told = watch(idle);
+      idle.close();
+      idle.dispose();
+      expect(told.filter((each) => typeof each === "object")).toEqual([]);
+
+      const { core, ws } = opened({ autoReconnect: true });
+      ws.simulateClose(1006);
+      core.close();
+      expect(core.closeInfo?.code).toBe(1006);
+
+      const starting = new WebSocketCore();
+      starting.addEventListener("wcs-ws:loading-changed", () => starting.close(), { once: true });
+      starting.connect("ws://example/chat");
+      expect(starting.closeInfo).toBeNull();
+    });
+
+    it("stale-after が手放したときは 4000 と \"stale\"", () => {
+      vi.useFakeTimers();
+      try {
+        const { core } = opened({ staleAfter: 1000 });
+        vi.advanceTimersByTime(1000);
+        expect(core.closeInfo).toEqual({ code: 4000, reason: "stale", wasClean: false });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("知らせの中でつなぎ直したら、古い接続の残りは知らせない", () => {
+      const { core, ws } = opened({ autoReconnect: true });
+      core.addEventListener("wcs-ws:close-info-changed", () => core.connect("ws://example/again"), { once: true });
+      ws.simulateClose(1006);
+      expect(core.loading).toBe(true);
+      expect(core.readyState).toBe(0);
+      expect(MockWebSocket.instances).toHaveLength(2);
+    });
+
+    it("知らせの中でつなぎ直したら、connected・loading・readyState の古い終わりは 1 つも知らせない", () => {
+      // サーバーが閉じたときと、connect() が前の接続を閉じたとき
+      for (const end of [(_: WebSocketCore, ws: MockWebSocket) => ws.simulateClose(1006), (core: WebSocketCore) => core.connect("ws://example/other")]) {
+        const { core, ws } = opened();
+        const later: unknown[] = [];
+        core.addEventListener("wcs-ws:close-info-changed", () => {
+          core.connect("ws://example/again");
+          for (const name of ["connected-changed", "loading-changed", "readystate-changed"]) {
+            core.addEventListener(`wcs-ws:${name}`, (e) => later.push([name, (e as CustomEvent).detail]));
+          }
+        }, { once: true });
+        end(core, ws);
+        expect(later).toEqual([]);
+        expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://example/again");
+      }
+    });
+  });
+
   describe("staleAfter: 何も届かない開いた接続を失われたとみなす", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });

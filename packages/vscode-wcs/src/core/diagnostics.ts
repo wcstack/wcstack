@@ -94,6 +94,13 @@ export const WcsDiagnosticCode = {
   FilterArgEnum: "wcs/filter-arg-enum",
   BindingPathMissing: "wcs/binding-path-missing",
   BindingTypeExpectation: "wcs/binding-type-expectation",
+  // ネイティブ要素に無いプロパティ名で、近い名前（打ち間違い）がある（`<input data-wcs="valeu: name">`、`textcontent:`、
+  // `disabeld:`）。値は要素に新しくできた同名のプロパティに入り、画面は変わらない。近い名前が無いときは黙る（行のデータを
+  // 要素に置く書き方がある）。カスタム要素は見ない。warning。ランタイムの diagnostics も同じ code（5.1、#954・#957）。
+  PropertyUnknown: "wcs/property-unknown",
+  // `on*:` の右辺が、関数でないと分かっている値（`onclick: title` と `title: "abc"`）。ランタイムはイベントのたびに
+  // `"title" is not a method`（#5）を記録し、何も動かない。型が分からないとき・値の無い null のときは黙る。error（5.1、#954）。
+  HandlerNotMethod: "wcs/handler-not-method",
   TokenUndeclared: "wcs/token-undeclared",
   TokenMisconfigured: "wcs/token-misconfigured",
   // 宣言したコマンドトークンを emit する（スクリプトの `.emit()`・マークアップの `on*: $command.x`）のに、どの
@@ -522,6 +529,9 @@ export const WcsDiagnosticCode = {
   // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
   // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
   StorageKeyRemoved: "wcs/storage-key-removed",
+  // `<wcs-storage>` の `validate:` を `value:` の後に書いた: 束縛は書いた順に当たるので、最初の読み込みの値は確かめる前に
+  // state に入る（service/storageValidateValidator.ts、#945）。warning。
+  StorageValidateAfterValue: "wcs/storage-validate-after-value",
   // (`wcs/v5-migration`, the info 4.34 announced 5.0 with, was retired in 5.0: what it said is the behavior now, or an error
   // of its own code — wcs/template-syntax for `attr.on*:`, wcs/behavior-invalid for `$behavior`'s two, wcs/storage-key-removed)
 } as const;

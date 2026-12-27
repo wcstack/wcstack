@@ -258,6 +258,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/forms` | What a form does outside the `input` event: a field being composed (an IME) is not written, a value that arrives with no `input` event reaches state, a reset leaves the form and state in agreement — [Forms](#forms-what-happens-outside-the-input-event). Since 4.23 |
 | `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 |
 | `@wcstack/state/features/script-guard` | Refuses what a binding would have the browser run as script: `attr.on*:`, and a `javascript:` URL in `href` / `src` — [Security](#security). Since 5.0 |
+| `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: once, when what this update wrote is on the page — [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page). Since 5.1 (not released yet) |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 | `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 (not released yet) |
@@ -300,7 +301,7 @@ The add-ons are named in two places, for two different reasons:
 | Who reads it | Only the split auto entry | Every entry: the split auto entry loads the missing add-ons; the other entries check that they are installed and fail the state with `[wcs/feature-not-installed]` otherwise |
 
 The names are `formats`, `diagnostics`, `temporal`, `list-keys`, `scopes`, `recursion`, `ssr`,
-`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `delegation` and `script-guard` (both since 5.0). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
+`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `delegation` and `script-guard` (both since 5.0), `after-render` (since 5.1 (not released yet)). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
 before it defines `<wcs-state>`; in `$features` it fails that state (`[wcs/feature-unknown]` on the
 split auto entry, `[wcs/feature-not-installed]` elsewhere). A `$features` that is not an array throws
 `#46`, and a volume may not declare one. `v5-migration`, the add-on with which 4.34 told a page what 5.0
@@ -917,6 +918,7 @@ When a `<wcs-state>` binds its root (the document, a shadow root, or a Light DOM
 - **`<body>` and `<html>` themselves are not bound.** In a document the walk starts at the children of `<body>`: `data-wcs` on `<body>` (`class.dark: dark`, `onkeydown: onKey`) or on `<html>` (`attr.lang: lang`) does nothing. Put the binding on an element inside `<body>` — a wrapper, `<main>` — or write the value from `$connectedCallback` or a `$watch` (`document.documentElement.lang = this.lang`). Since 4.24, the `diagnostics` add-on says so, once per document (`[wcs/body-binding]`, the lint's code, where it is an error); up to 4.23 nothing did.
 - **A binding takes a path and filters, not an expression.** `!loading`, `count + 1`, `status === 'new'`, a ternary, a call with an argument (`format(date)`) and a template string are each read as the name of a path, and no such path exists. Write a filter (`loading|not`, `count|gt(0)`, `status|eq(new)`) or a getter. Since 4.30 the message says so — `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.` — where it used to offer a near name (`Did you mean "loading"?`), and `@wcstack/lint` reports it as `wcs/binding-expression`.
 - **`{{ }}` is read in text only.** In an attribute value (`href="/reports/{{ id }}"`, `class="row {{ kind }}"`, `alt="{{ title }}"`) it stays as written: bind the attribute (`data-wcs="attr.href: href"` with a getter that builds the string, `class.NAME:` for a class). Since 4.30 the diagnostics add-on says so once per tag and attribute, a few seconds after the page is ready (`[wcs/attribute-mustache]`), and the lint reports it (`wcs/attribute-mustache`). Up to 4.29 nothing did.
+- **A property name is written as the DOM spells it**: `textContent`, `readOnly`, `tabIndex`. On a native element a misspelt one (`textcontent:`, `disabeld:`, `vlaue:`) makes a new property of that name on the element, and nothing on the page changes. Since 5.1 (not released yet) the diagnostics add-on says so once per tag and name when the element has a near one (`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`), and so does `@wcstack/lint`. A name near none is left alone: it may be data of your own (`record: .` on a row).
 - **`if:` / `for:` work on a `<template>` only.** On another element (`<p data-wcs="if: open">`, `<li data-wcs="for: items">`) the binding sets a property named `if` / `for` and nothing else: the element is always shown, the row is one. Put the element inside `<template data-wcs="if: open">`. Since 4.30: `[wcs/structural-element]` from the diagnostics add-on (the page's own elements; a row's are the lint's to see) and `wcs/structural-element` from the lint.
 - **`style:` takes a CSS string, not an object.** `style: bar` with `{ width: "40%" }` leaves the element without a style. Bind each property (`style.width: width`, the value a string with its unit — `pct|unit(%)`) or a string (`attr.style: css`). Since 4.30 the diagnostics add-on says so once per binding (`[wcs/style-object]`).
 - **An element marked `data-wcs-ignore` is not walked at all**, neither its own `data-wcs` nor anything in it: no `{{ }}`, `data-wcs` or comment binding there is read, at page level, inside templates, or in content the router hands over. It is the mark for markup the page did not write ([Security](#security)). The attribute is the bind attribute's name plus `-ignore`, so it follows `bindAttributeName`. Since 4.3.
@@ -1579,6 +1581,7 @@ Inside state objects (getters / methods), the following APIs are available via `
 | `this.$setAll(path, indexes, value, options?)` | Write to every address matching a wildcard path |
 | `this.$update(path, indexes, fn)` | Since 4.16: change one address from its current value — `fn` runs at that row (see [`$update`](#update--change-one-address)) |
 | `this.$resolve(path, indexes, value?)` | Resolve a wildcard path with specific indexes |
+| `this.$afterRender(fn)` | Since 5.1 (not released yet): call `fn` once, when what this update writes is on the page ([`$afterRender`](#afterrender--once-when-this-update-is-on-the-page)) |
 | `this.$postUpdate(path)` | Manually trigger update notification for a path. Since 5.0 a `*` in it is every row and an index that row: `$postUpdate("rows.*.label")` announces every row's label, `$postUpdate("rows.3.cells.*.text")` every cell of row 3, from anywhere. A path relative to the row (`.label`, `.cells.*.text`) is the caller's row on its own levels. One row: write its index (`` this.$postUpdate(`rows.${r}.label`) ``). Up to 4.x a `*` was the current row's index, as in a getter, and outside a row it announced nothing |
 | `this.$dependOn(path)` | Manually register a dependency for cache invalidation |
 | `this.$untracked(fn)` | Read values inside fn without registering dependencies |
@@ -2580,7 +2583,7 @@ Left out on purpose: the methods that write HTML, an attribute or the tree (`ins
 - **Arguments.** A native method receives the `emit` arguments unless the first one is an `Event`. An `on…: $command.x` binding emits no arguments since 5.0. Up to 4.x it emitted `(event, ...listIndexes)`, which no native method takes — `close(event)` would set the dialog's `returnValue` to `"[object PointerEvent]"`, `requestSubmit(event)` would throw — so a method is called with none when the first argument is an `Event`. From the state, `emit("saved")`, `emit({ preventScroll: true })` or `emit({ block: "center" })` pass through. A custom element's method still receives everything.
 - **The table decides, not the browser.** A method in the table binds in every browser (and on the server). Where a browser lacks it (`requestClose` in an older one), the call fails when the token is emitted and is reported like any subscriber that throws.
 - **Return values and errors** follow the custom elements': `emit` returns `checkValidity()`'s boolean or `play()`'s `Promise`. A method that throws (`showModal()` on a dialog already open non-modally, `showPopover()` on an element without `popover`) is reported with `console.error`, its place holds a rejected `Promise` (since 5.0), and the other subscribers still run. A rejected `Promise` is not caught: `await Promise.all(this.$command.play.emit())` from the state to handle an autoplay refusal.
-- **Rendering comes later.** Writes render in a microtask. Since 5.0 an emit applies first what the update wrote for the element and for what it is in, so `this.editing = true; this.$command.focusTitle.emit();` focuses an input whose wrapper's `hidden: editing|not` is off by then; up to 4.x the input was still hidden. An input inside an `if:` the same update opens is not built yet: emit once it is drawn, from `$renderedCallback`:
+- **Rendering comes later.** Writes render in a microtask. Since 5.0 an emit applies first what the update wrote for the element and for what it is in, so `this.editing = true; this.$command.focusTitle.emit();` focuses an input whose wrapper's `hidden: editing|not` is off by then; up to 4.x the input was still hidden. An input inside an `if:` the same update opens is not built yet: emit once it is drawn, with [`this.$afterRender(() => this.$command.focusTitle.emit())`](#afterrender--once-when-this-update-is-on-the-page) since 5.1 (not released yet), or from `$renderedCallback`:
 
   ```html
   <template data-wcs="if: editing">
@@ -3231,21 +3234,7 @@ All hooks except `$disconnectedCallback` support `async` — you can use `async/
 - `$disconnectedCallback` is called synchronously — use it for cleanup such as clearing timers, removing event listeners, or releasing resources
 - `$renderedCallback(paths, indexesListByPath)` receives the paths whose live bindings were applied in that drain. Unbound state writes do not invoke it or appear in `paths`. For wildcard updates, `indexesListByPath` contains the updated index sets. A mounted component's bindings, and so its private keys, never appear in the host's `paths`. Can be `async`, but the return value is not awaited; one that throws or rejects is reported with `console.error`
 
-  An update that applies no binding does not call it, and writing the primitive a path already holds applies none (the same-value guard drops it). An action kept for "the next render" is then left behind, and runs at a later, unrelated update. Keep it only when the value changes:
-
-  ```js
-  let after = null;
-  export default {
-    zoom: "week",
-    changeZoom(event) {
-      const zoom = event.target.dataset.zoom;
-      if (zoom === this.zoom) return;      // nothing will be drawn, so nothing to run after it
-      this.zoom = zoom;
-      after = () => { /* put the scroll position back */ };
-    },
-    $renderedCallback() { const run = after; after = null; run?.(); },
-  };
-  ```
+  An update that applies no binding does not call it, and writing the primitive a path already holds applies none (the same-value guard drops it). An action kept for "the next render" would be left behind and run at a later, unrelated update: register it with [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page) instead (up to 5.0, keep it only when the value changes).
 
 - `$errorCallback(error, info)` is the in-page **error boundary** for bindings. When applying a binding throws — a path getter or filter threw, a structural directive failed — the failure is isolated (the rest of the batch still applies, and neither the value nor the DOM is rolled back) and reported ([Reporting errors in production](#reporting-errors-in-production)). Declare the hook and the failure comes to you as well — up to 4.x instead of the report: `error` is what was thrown, `info` is `{ path, bindingType, node }` identifying the binding (`path` as written in `data-wcs`, wildcards intact; `node` is `null` for a list that no `for:` renders — one only `$getAll` or `$watch` keeps). A binding refused as it is attached inside a `for:` / `if:` row (an undeclared token, a member the element does not declare) is reported here too, as that binding's failure, and the row is still built. `this` is the writable state proxy, so the usual shape is to write the message into state and render it like anything else:
 
@@ -3260,6 +3249,29 @@ All hooks except `$disconnectedCallback` support `async` — you can use `async/
   ```
 
   The hook runs after the batch (after `$renderedCallback`), is not awaited, and an exception thrown inside it is reported to the console without breaking the drain. DevTools still receives every failure as `state:binding-apply-error` whether or not the hook exists. A volume (`<wcs-state mount>`) does not run it (`console.warn`); a mounted component's receives the failures of the component's own bindings. It does not cover `$watch` handlers (isolated and reported separately), a `$renderedCallback` that throws (reported with `console.error`), or a `$connectedCallback` that fails ([Initialization failures](#initialization-failures)).
+
+### `$afterRender` — once, when this update is on the page
+
+Since 5.1 (not released yet). `this.$afterRender(fn)` calls `fn` once, when what this update writes is on the page: put a scroll position back after a zoom, focus the field an `if:` just opened, measure what was drawn.
+
+```js
+export default {
+  editing: false, title: "",
+  $commandTokens: ["focusTitle"],
+  edit() {
+    this.editing = true;                                    // <template data-wcs="if: editing"> holds the input
+    this.$afterRender(() => this.$command.focusTitle.emit());
+  },
+};
+```
+
+- It runs at the end of the update it was registered in, whether or not that update changed anything: writing the value a path already holds does not leave it waiting for a later one.
+- It runs after `$renderedCallback`, `$watch` and `$stream`. When one of them writes, it waits until that is on the page too, and with a `<wcs-view-transition>` until the change was applied (not until the animation ends).
+- Several run in the order they were registered. One that throws, or whose promise rejects, is reported with `console.error`, and the others still run. It is not awaited.
+- `this` is the caller's: use an arrow function. Registered in a `for:` row's handler, it reads that row's paths and `$1`; if the row is gone by then, they are `undefined`.
+- What it writes is drawn by a further update. One that keeps writing and registering itself is a loop, cut as any other after 100 updates in a row; what still waits then is dropped.
+- A state that leaves the page drops what waits. A server render never runs it.
+- It works from a volume's methods and from a mounted component's. A `/core` page installs `@wcstack/state/features/after-render`; the full entries include it.
 
   Since 4.7 the errors the engine reports reach the page's error handlers (`window.onerror`, an `error` listener) through `reportError()` ([Reporting errors in production](#reporting-errors-in-production)), and since 5.0 so does a binding failure of a state that declares `$errorCallback`: the hook and the page's error handlers both hear it. Up to 4.x it went to the hook only, and a page whose error reporter had to see binding failures handed them on from the hook — `$errorCallback(error, { path }) { this.loadError = …; reportError(error); }`; take that `reportError` out on 5.0, or each failure is reported twice. (A state written for 4.2 that rendered its binding failures this way, as above, kept every one of them from the error reporter its page relied on after the upgrade — the `homeroom` seam app.)
 - In Web Components, define `async $stateReadyCallback(stateProp)` to receive a hook when the bound state becomes available via `bind-component`
@@ -3313,7 +3325,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 2 | `path-readonly` (4.17) | `"<path>" is a getter without a setter` |
 | 3 | | `no row for "<path>"` |
 | 4 | | `cannot write "<path>": its parent is <value>` |
-| 5 | | `"<name>" is not a method` |
+| 5 | `handler-not-method` (since 5.1 (not released yet)) | `"<name>" is not a method` |
 | 6 | | `$getAll("<path>"): no loop level in common with the context` |
 | 7 | | `$eqIndex("<path>") needs a list row scope.` |
 | 8 | `getter-write` while a getter is evaluated (4.17) | `"<path>" is written while the getter "<getter>" is evaluated: a getter only reads. …`; in a readonly callback `cannot write "<path>": this state is readonly.` (up to 4.16: `This state is readonly.`) |
@@ -3895,6 +3907,7 @@ What needs a page does not run:
 | Data, getters, setters, methods, `$getAll`, `$setAll`, `$resolve`, `$update`, `$eq`, `$listKeys`, `$recursion` | Work |
 | `$watch`, `$stream` | Accepted, never started; a stream's value stays its `initial` |
 | `$connectedCallback` and the other lifecycle callbacks | Not called |
+| `this.$afterRender(fn)` | Accepted, never called: nothing is drawn |
 | `$command.<name>.emit()` | Returns `[]`: nothing subscribes |
 | `$stateElement` | `null` |
 | `mount=` volumes, `bind-component`, DCC | Not available |
@@ -4021,7 +4034,7 @@ bootstrapState(config?, registry?)
 1. A write through the state proxy (`this["user.name"] = …`) resolves the path to a pattern and a row, and writes the data.
 2. The dependency walk dirties the getter occurrences that read it, and queues the bindings on that path and under it.
 3. On a microtask the drain re-syncs the lists, renders their rows, and applies the queued bindings — through the view-transition arbiter, when the page has one.
-4. After the drain: `$renderedCallback`, the binding failures, then the add-ons (`$watch` handlers, `$stream` restarts).
+4. After the drain: `$renderedCallback`, the binding failures, then the add-ons (`$watch` handlers, `$stream` restarts, `$afterRender` callbacks).
 
 ### State Address System
 

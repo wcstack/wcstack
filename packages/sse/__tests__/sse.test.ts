@@ -260,20 +260,23 @@ describe("WcsSse", () => {
       expect(names).toContain("trigger");
     });
 
-    it("inputs に url/withCredentials/events/raw/autoReconnect/reconnectInterval/reconnectJitter/maxReconnects/staleAfter/manual/trigger を持つ", () => {
+    it("inputs に url/withCredentials/events/raw/endData/autoReconnect/reconnectInterval/reconnectJitter/reconnectBackoff/maxReconnectInterval/maxReconnects/staleAfter/manual/trigger を持つ", () => {
       const names = WcsSse.wcBindable.inputs?.map(i => i.name);
       expect(names).toEqual([
-        "url", "withCredentials", "events", "raw",
-        "autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects", "staleAfter", "manual", "trigger",
+        "url", "withCredentials", "events", "raw", "endData",
+        "autoReconnect", "reconnectInterval", "reconnectJitter", "reconnectBackoff", "maxReconnectInterval", "maxReconnects", "staleAfter", "manual", "trigger",
       ]);
     });
 
     it("auto-reconnect 系の入力は <wcs-ws> と同じ名前・同じ属性を宣言する", () => {
       const inputs = WcsSse.wcBindable.inputs ?? [];
-      expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects"].includes(i.name))).toEqual([
+      expect(inputs).toContainEqual({ name: "endData", attribute: "end-data" });
+      expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "reconnectJitter", "reconnectBackoff", "maxReconnectInterval", "maxReconnects"].includes(i.name))).toEqual([
         { name: "autoReconnect", attribute: "auto-reconnect" },
         { name: "reconnectInterval", attribute: "reconnect-interval" },
         { name: "reconnectJitter", attribute: "reconnect-jitter" },
+        { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+        { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
         { name: "maxReconnects", attribute: "max-reconnects" },
       ]);
     });
@@ -282,6 +285,25 @@ describe("WcsSse", () => {
       expect(WcsSse.wcBindable.commands).toBe(SseCore.wcBindable.commands);
       expect(WcsSse.wcBindable.commands?.map(c => c.name)).toEqual(["connect", "close"]);
     });
+  });
+
+  it("end-data 属性（endData）を接続のオプションとして渡し、終端で閉じたストリームは url が変わるまで開かない（#833）", async () => {
+    const el = createEl({ url: "/feed", events: "update", "end-data": "</stream>", "auto-reconnect": "" });
+    document.body.appendChild(el);
+    await Promise.resolve();
+    expect(el.endData).toBe("</stream>");
+    MockEventSource.last.simulateOpen();
+    MockEventSource.last.simulateNamedEvent("update", "</stream>");
+    expect([el.message, el.connected, el.readyState, el.error]).toEqual([null, false, 2, null]);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(MockEventSource.instances).toHaveLength(1);
+    el.url = "/feed?n=2";
+    await Promise.resolve();
+    expect(MockEventSource.instances).toHaveLength(2);
+    el.endData = null;
+    expect(el.hasAttribute("end-data")).toBe(false);
+    expect(el.endData).toBe("");
+    el.remove();
   });
 
   describe("ライフサイクル", () => {
@@ -608,6 +630,33 @@ describe("WcsSse", () => {
       expect(MockEventSource.instances).toHaveLength(1);
       vi.advanceTimersByTime(1);
       expect(MockEventSource.instances).toHaveLength(2);
+      el.remove();
+    });
+
+    it("reconnect-backoff / max-reconnect-interval 属性: 既定は 1 と上限なし、不正な値は既定、プロパティは属性に映り、接続に渡る（5.1 — #856）", async () => {
+      expect([createEl().reconnectBackoff, createEl().maxReconnectInterval]).toEqual([1, Infinity]);
+      const wrong = createEl({ "reconnect-backoff": "abc", "max-reconnect-interval": "-1" });
+      expect([wrong.reconnectBackoff, wrong.maxReconnectInterval]).toEqual([1, Infinity]);
+      const prop = createEl();
+      prop.reconnectBackoff = 1.5;
+      prop.maxReconnectInterval = 30000;
+      expect([prop.getAttribute("reconnect-backoff"), prop.getAttribute("max-reconnect-interval")]).toEqual(["1.5", "30000"]);
+      prop.reconnectBackoff = prop.maxReconnectInterval = null;
+      expect([prop.reconnectBackoff, prop.maxReconnectInterval]).toEqual([1, Infinity]);
+      const el = createEl({
+        url: "/feed", "auto-reconnect": "", "reconnect-interval": "100", "reconnect-jitter": "0",
+        "reconnect-backoff": "10", "max-reconnect-interval": "300",
+      });
+      document.body.appendChild(el);
+      await flush();
+      for (const ms of [100, 300]) {
+        const before = MockEventSource.instances.length;
+        MockEventSource.last.simulateError(MockEventSource.CLOSED);
+        vi.advanceTimersByTime(ms - 1);
+        expect(MockEventSource.instances).toHaveLength(before);
+        vi.advanceTimersByTime(1);
+        expect(MockEventSource.instances).toHaveLength(before + 1);
+      }
       el.remove();
     });
 

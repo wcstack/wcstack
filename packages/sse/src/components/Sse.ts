@@ -47,9 +47,12 @@ export class WcsSse extends HTMLElement {
       { name: "withCredentials", attribute: "with-credentials" },
       { name: "events", attribute: "events" },
       { name: "raw", attribute: "raw" },
+      { name: "endData", attribute: "end-data" },
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
       { name: "reconnectJitter", attribute: "reconnect-jitter" },
+      { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+      { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
@@ -61,7 +64,7 @@ export class WcsSse extends HTMLElement {
     // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
     commands: SseCore.wcBindable.commands,
   };
-  // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/manual と
+  // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/end-data/manual と
   // auto-reconnect/reconnect-interval/max-reconnects/stale-after は
   // 「初回接続時に評価される接続オプション」であり、observedAttributes に含めない＝
   // 後から属性を変えても既存接続には反映されない（再接続したい場合は close()→connect()）。
@@ -182,6 +185,16 @@ export class WcsSse extends HTMLElement {
     reflectBooleanAttribute(this, "raw", value);
   }
 
+  // この文字列を data に持つイベントが来たら、ストリームは終わり: close() と同じに閉じる（空・未指定は見ない）。
+  // JSON として読む前の、届いたままの文字列と比べる。接続オプションの 1 つで、接続するときに読む。
+  get endData(): string {
+    return this.getAttribute("end-data") || "";
+  }
+
+  set endData(value: string | null | undefined) {
+    reflectAttribute(this, "end-data", value);
+  }
+
   // auto-reconnect / reconnect-interval / max-reconnects は <wcs-ws> と同じ名前・同じ解釈
   // （既定 false / 3000 / Infinity、数でない値は既定）。接続オプションで、接続するときに読む。
   // 開き直すのはブラウザが諦めたストリーム（恒久エラー）だけ。
@@ -212,6 +225,26 @@ export class WcsSse extends HTMLElement {
 
   set reconnectJitter(value: number | null | undefined) {
     reflectAttribute(this, "reconnect-jitter", value);
+  }
+
+  // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+  // max-reconnect-interval ms (default: none)
+  get reconnectBackoff(): number {
+    const parsed = Number(this.getAttribute("reconnect-backoff"));
+    return parsed >= 1 ? parsed : 1;
+  }
+
+  set reconnectBackoff(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-backoff", value);
+  }
+
+  get maxReconnectInterval(): number {
+    const parsed = Number(this.getAttribute("max-reconnect-interval"));
+    return parsed > 0 ? parsed : Infinity;
+  }
+
+  set maxReconnectInterval(value: number | null | undefined) {
+    reflectAttribute(this, "max-reconnect-interval", value);
   }
 
   get maxReconnects(): number {
@@ -316,10 +349,13 @@ export class WcsSse extends HTMLElement {
       withCredentials: this.withCredentials,
       events,
       raw: this.raw,
+      endData: this.endData,
       staleAfter: this.staleAfter,
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
       reconnectJitter: this.reconnectJitter,
+      reconnectBackoff: this.reconnectBackoff,
+      maxReconnectInterval: this.maxReconnectInterval,
       maxReconnects: this.maxReconnects,
       // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
       // 空なら何もしない。

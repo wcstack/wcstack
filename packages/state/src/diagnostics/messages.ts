@@ -57,7 +57,7 @@ export const SENTENCES: Record<M, Sentence> = {
   [M.GetterWithoutSetter]: (p) => `[wcs/path-readonly] "${p}" is a getter without a setter`,
   [M.NoRow]: (p) => `no row for "${p}"`,
   [M.ParentNotObject]: (p, parent) => `cannot write "${p}": its parent is ${parent}`,
-  [M.NotAMethod]: (name) => `"${name}" is not a method`,
+  [M.NotAMethod]: (name) => `[wcs/handler-not-method] "${name}" is not a method`,
   [M.GetAllNoCommonLevel]: (p) => `$getAll("${p}"): no loop level in common with the context`,
   [M.EqIndexNoRow]: (p) => `$eqIndex("${p}") needs a list row scope.`,
   // a write while a getter is evaluated names the getter (the core passes it, docs/script-write-checks.md); in a readonly callback, the path
