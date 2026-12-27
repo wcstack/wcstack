@@ -26,7 +26,7 @@ const RENDERED: [M, unknown[], string][] = [
   [M.GetterWithoutSetter, ["total"], '[wcs/path-readonly] "total" is a getter without a setter'],
   [M.NoRow, ["items.*.name"], 'no row for "items.*.name"'],
   [M.ParentNotObject, ["user.name", null], 'cannot write "user.name": its parent is null'],
-  [M.NotAMethod, ["save"], '"save" is not a method'],
+  [M.NotAMethod, ["save"], '[wcs/handler-not-method] "save" is not a method'],
   [M.GetAllNoCommonLevel, ["a.*.b"], '$getAll("a.*.b"): no loop level in common with the context'],
   [M.EqIndexNoRow, ["items"], '$eqIndex("items") needs a list row scope.'],
   [M.Readonly, [], "This state is readonly."],

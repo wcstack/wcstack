@@ -1278,19 +1278,70 @@ function drained(engine: Engine): void {
 
 // ---------------------------------------------------------------- a style given an object
 
+/** The names looked at on a native element that has no such property: once per tag and name. */
+const lookedProps = new Set<string>();
+
+/**
+ * A property binding of a native element whose name the element lacks, before anything is written to it, and has a near
+ * one of (`textcontent:`, `disabeld:`, `vlaue:` — issue #957): the value goes to a new property of that name, and
+ * nothing on the page changes. With no near name nothing is said: a page may keep data of its own on an element
+ * (`record: .` on a row). A name of four letters or fewer has to be one edit away, as in the lint (nativeProperties.ts).
+ * Not on a server render, whose DOM lacks properties a browser has, on a customized built-in (`is=`), nor for `if:` / `for:`
+ * on an element that is no template (`habits`).
+ */
+function nearProperty(el: Element, name: string, path: string): void {
+  const key = `${el.localName} ${name}`;
+  if (name in el || el.localName.includes("-") || /^(?:for|(?:else)?if|else)$/.test(name) || lookedProps.has(key) || el.hasAttribute("is") || document.documentElement.hasAttribute("data-wcs-server")) return;
+  lookedProps.add(key);
+  const names: string[] = [];
+  // (not `for … in`: happy-dom's accessors are not enumerable)
+  for (let o: object | null = el; o !== null; o = Object.getPrototypeOf(o)) names.push(...Object.getOwnPropertyNames(o));
+  const near = didYouMean(name, names, name.length > 4 ? 2 : 1);
+  if (near) console.warn(`[@wcstack/state] [wcs/property-unknown] <${el.localName}> has no property "${name}" ("${name}: ${path}"): the element shows nothing of it.${near}${LINT_HINT}`);
+}
+
+/** The plans looked at (`planProperties`). */
+const lookedPlans = new WeakSet<RowPlan>();
+
+/** The property bindings of a row or branch plan, and of the plans it holds: a row's own have no Binding object until they change. */
+function planProperties(plan: RowPlan): void {
+  if (lookedPlans.has(plan)) return;
+  lookedPlans.add(plan);
+  for (const s of plan.specs) {
+    if (s.plan !== null) planProperties(s.plan);
+    for (const br of s.branches ?? []) planProperties(br.plan);
+    if (s.kind === K_PROP) {
+      let n: Node = plan.fragment;
+      for (const i of plan.nodePaths[s.node]) n = n.childNodes[i];
+      nearProperty(n as Element, s.name, s.pattern!.path);
+    }
+  }
+}
+
+/**
+ * A list was reconciled: its rows' plans are looked at. In a microtask: a list is reconciled first as it is made, before
+ * its view is. A list in a row is in the plan of the list around it.
+ */
+function rowProperties(_engine: Engine, l: StateList): void {
+  if (l.parentRow === null) queueMicrotask(() => [l.view, ...(l.extra ?? [])].forEach((v) => v && planProperties(v.plan)));
+}
+
 /** The bindings already told about (once per binding). */
 const toldStyles = new WeakSet<Binding>();
 
 /**
  * `style:` given an object (JSX's `style={{ width }}`): the element keeps no style, without a word (docs/seam-apps.md,
- * street-reports). Said once per binding. Seen where the value is — the binding's apply, wrapped here (0 B in the core).
+ * street-reports). Said once per binding. Seen where the value is — the binding's apply, wrapped here (0 B in the core), as
+ * are the names of the page's own property bindings and of an `if:` chain's (`nearProperty`).
  * (Up to 4.x this also told a custom element's input that went from a value to undefined, `[wcs/input-undefined]`: the state
  * did not write it, and the element kept the value. Since 5.0 it is written, and the element restores what it started with.)
  */
-function watchStyles(): void {
+function watchApply(): void {
   const proto = Binding.prototype;
   const apply = proto.apply;
   proto.apply = function (this: Binding): void {
+    if (this.kind === K_PROP) nearProperty(this.node as Element, this.name, this.pattern.path);
+    for (const br of this.chain?.branches ?? []) planProperties(br.plan);
     apply.call(this);
     if (this.name === "style" && this.value !== null && typeof this.value === "object" && !toldStyles.has(this)) {
       toldStyles.add(this);
@@ -1564,9 +1615,9 @@ export const diagnostics: Feature = {
     hooks.written = chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeSetter);
-    hooks.listSynced = chain(chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows), duplicateIds);
+    hooks.listSynced = chain(chain(chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows), duplicateIds), rowProperties);
     hooks.dollar = first(known, hooks.dollar, (_engine, key) => (Object.hasOwn(REMOVED_APIS, key) ? raise(M.ApiRemoved, [key, REMOVED_APIS[key]]) : undefined));
-    watchStyles();
+    watchApply();
     // (a page restored from the back/forward cache is not leaving any more; a server render has no window to hear)
     globalThis.addEventListener?.("pagehide", () => void (leaving = true));
     globalThis.addEventListener?.("pageshow", () => void (leaving = false));

@@ -271,6 +271,16 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 新しい error は `--errors-only` で出て、新しい warning は `--strict` で落ちます。
 
+## ネイティブ要素の束縛に言うこと
+
+5.1（未リリース）から。ネイティブ要素は、タグ名に `-` の無い要素です。プロパティは、TypeScript の `lib.dom.d.ts` から作った表で調べます。カスタム要素には、この表を使いません。
+
+- **`wcs/property-unknown`**（warning） — 要素に無く、近い名前のあるプロパティ: `<input>` の `valeu:`、`textcontent:`、`disabeld:`。値はその名前の新しいプロパティに入り、画面は変わりません。名前の上で、近い名前を添えて報告します。近い名前の無いものは報告しません（`record: .` は行のデータを要素に置く書き方です）。4 文字以下の名前は、1 文字違いのときだけ報告します。ランタイムの diagnostics の後付けも、同じ code で知らせます。
+- **`wcs/handler-not-method`**（error） — 右辺が値の `on*:`: `title: "abc"` のときの `onclick: title`。イベントのたびに `"title" is not a method` と記録され、何も動きません。関数でないと分かっている値だけを報告します。getter、`null`、lint の読めない値は判定しません。
+- **`wcs/binding-type-expectation`**（warning）は、真偽値のプロパティに渡した文字列と配列（`disabled: title` — `"false"` でも無効になり、空の配列も true）と、数値のプロパティに渡した文字列（`valueAsNumber: title`）も報告します。型はフィルタを通した後のものです: `disabled: title|truthy` は正しい書き方です。数値として読める文字列は報告しません（`limit: "100"` の `max: limit`、`<progress>` の `value: rate|toFixed(1)`）。
+
+新しい error は `--errors-only` でも出ます。新しい warning は `--strict` で失敗になります。
+
 ## 生成 → 検証 → 修正ループでの利用
 
 安定した diagnostic code・`source:line:col` range・exit code 契約により、CI のゲートにも AI コード生成フローにもそのまま組み込めます: HTML を生成 → `npx @wcstack/lint --errors-only` → 診断を読んで修正 → exit code `0` になるまで再実行。このゲートが覆うのは `data-wcs` のページです: 出力が `not read:` や `nothing to check:` で終わるときは、そのファイルは検査されていません。
