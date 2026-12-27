@@ -10,7 +10,7 @@ It is a hidden **upload I/O node** that turns file upload into bindable state.
 With `@wcstack/state`, `<wcs-upload>` exposes a small async state surface:
 
 - input / command surface: `files`, `trigger`
-- configuration surface: `url`, `method`, `field-name`, `accept`, `max-size`, `manual`, `multiple`
+- configuration surface: `url`, `method`, `field-name`, `body`, `accept`, `max-size`, `manual`, `multiple`
 - request headers: `<wcs-upload-header>` children (since 4.9; see [`<wcs-upload-header>`](#wcs-upload-header))
 - output state surface: `value`, `loading`, `progress`, `error`, `status`
 
@@ -187,6 +187,22 @@ In this setup, upload becomes a bindable async node:
 - async state flows back as `value`, `loading`, `progress`, `error`, `status`
 - the UI binds to those paths declaratively
 
+### 5. The file itself, to a presigned URL
+
+A presigned URL (S3 and the storages compatible with it, Rails Active Storage's direct upload) takes the content of the file as the body, and refuses a `multipart/form-data` one, or stores its wrapping too. Since 5.1 (not released yet), `body="raw"` sends the file itself; `progress`, `error` and `abort()` are the same:
+
+```html
+<wcs-upload method="PUT" body="raw"
+  data-wcs="url: uploadUrl; files: picked; progress: progress; error: uploadError">
+  <wcs-upload-header name="Content-Type" data-wcs="value: contentType"></wcs-upload-header>
+</wcs-upload>
+```
+
+- `Content-Type` is the `<wcs-upload-header>`'s, or the file's `type`, or `application/octet-stream` when that is empty. When the URL's signature covers `Content-Type`, the same value has to be sent.
+- It sends one file. With more, nothing is sent and `error` says so: a presigned URL is for one file.
+- `field-name` is not used.
+- Leave out the headers your own API wants (`Authorization`, a CSRF token): the URL belongs to another origin, and its signature is the authorization.
+
 **In a list row that moves.** A disconnect aborts the upload. Since 4.23 a move the browser makes with `moveBefore()` — a row `@wcstack/state` reorders, in Chromium 133+ and Firefox 144+ — is not a disconnect: the upload goes on. Up to 4.22 a reorder aborted it without a word (`loading` false, `status` 0, no `error`), and where the row is taken out and put back (Safari) it still does: there, do not reorder while a row uploads, or keep the `<wcs-upload>` elements in a list that does not move ([docs/timing-and-firing-contract.md §25](../../docs/timing-and-firing-contract.md), [docs/forms.md](../../docs/forms.md)).
 
 ## Public API
@@ -198,6 +214,7 @@ In this setup, upload becomes a bindable async node:
 | `url` | `string` | `""` | Upload endpoint |
 | `method` | `string` | `"POST"` | HTTP method |
 | `field-name` | `string` | `"file"` | FormData field name |
+| `body` | `"multipart" \| "raw"` | `"multipart"` | `raw` sends the content of one file as the body itself ([presigned URLs](#5-the-file-itself-to-a-presigned-url)). Any other value is `multipart`. Since 5.1 (not released yet) |
 | `multiple` | `boolean` | `false` | Declarative marker only — it advertises multi-file intent but does not enforce file count (any number of files in `files` is sent regardless) |
 | `max-size` | `number` | `Infinity` | Maximum allowed file size in bytes |
 | `accept` | `string` | `""` | Accepted MIME types or file extensions |
@@ -212,7 +229,7 @@ In this setup, upload becomes a bindable async node:
 | `errorInfo` | `WcsIoErrorInfo \| null` | `null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`). Additive — `error` is unchanged; `code` is `capability-missing`, `invalid-argument`, `network`, or `http-error`. An `abort()` is not a failure (no `errorInfo`) |
 | `promise` | `Promise<any>` | resolved `null` | Current upload promise |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `fieldName`, `multiple`, `maxSize`, `accept`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) `files` takes both as "no files" (`null`, its initial value; `wcs-upload:files-changed` carries `null`); `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `fieldName`, `body`, `multiple`, `maxSize`, `accept`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) `files` takes both as "no files" (`null`, its initial value; `wcs-upload:files-changed` carries `null`); `trigger` ignores both.
 
 ### Methods
 
@@ -260,7 +277,7 @@ Since 4.9, a request header of the upload: place it as a child of `<wcs-upload>`
 
 While `authHeader` is `null` an upload goes out with no `Authorization` header at all. The headers are read when the upload starts — a `files` assignment in automatic mode, `trigger`, `upload()` — not when the element connects, so a token that arrives later goes out with the next upload.
 
-Do not add a `Content-Type` header: an upload is sent as `multipart/form-data`, and a manual `Content-Type` drops the boundary the browser adds, so the server cannot read the parts. `<wcs-upload>` sends it as written and warns.
+Do not add a `Content-Type` header unless `body="raw"`: an upload is sent as `multipart/form-data`, and a manual `Content-Type` drops the boundary the browser adds, so the server cannot read the parts. `<wcs-upload>` sends it as written and warns.
 
 `<wcs-upload-header>` declares no `wcBindable`: it is part of `<wcs-upload>`'s markup, not an I/O node of its own (a `value:` binding writes its property).
 
@@ -386,6 +403,7 @@ static wcBindable = {
     { name: "url" },
     { name: "method" },
     { name: "fieldName" },
+    { name: "body" },
   ],
   commands: [
     { name: "upload", async: true },
@@ -412,6 +430,7 @@ static wcBindable = {
     { name: "url" },
     { name: "method" },
     { name: "fieldName" },
+    { name: "body" },
     { name: "multiple" },
     { name: "maxSize" },
     { name: "accept" },
@@ -422,7 +441,7 @@ static wcBindable = {
 };
 ```
 
-The Shell's inputs intentionally carry no `attribute` hint: each attribute-backed setter (`url`, `method`, `fieldName`, `multiple`, `maxSize`, `accept`, `manual`) already reflects to its attribute, so a binding system that mirrors `inputs[].attribute` would set the attribute twice.
+The Shell's inputs intentionally carry no `attribute` hint: each attribute-backed setter (`url`, `method`, `fieldName`, `body`, `multiple`, `maxSize`, `accept`, `manual`) already reflects to its attribute, so a binding system that mirrors `inputs[].attribute` would set the attribute twice.
 
 This makes the element consumable from any wc-bindable-aware system, including `@wcstack/state`.
 

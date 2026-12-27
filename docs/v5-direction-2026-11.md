@@ -530,14 +530,14 @@ content mapper（§4.5）の対象を、`<wcs-state>` のスクリプトから�
 
 - **#831 `<wcs-cookie>`**: Cookie Store API の I/O ノード。cookie の値を state に流す（CSRF のトークンを、要求を出すたびに読まなくて済む形）。
 - **#832 fetch の既定**: ページ全体に効く既定のヘッダー（`Accept`、CSRF）と、ステータスに応じた 1 回の再試行（401 / 419 でトークンを取り直す）を書く場所。同一オリジンに限るか、要求の追い越しとどう数えるか、`<wcs-upload>` も同じ口を使うかが論点。
-- **#833 sse の終端**: 終端のデータ（Laravel の `</stream>` など）を受けたら閉じる属性（`end-data`）。
+- **#833 sse の終端**: 終端のデータ（Laravel の `</stream>` など）を受けたら閉じる属性（`end-data`）。**→ 5.1 に入れた**（§10 の 2026-12-27）。
 - **#834 の 2: 出力専用のメンバーにしか束ねられていないパスへの書き込み**を、diagnostics の後付けが 1 回警告する。書いた値は要素に届かず、今は何も言わない（`trigger` を `properties` にしか宣言していない要素で、`send()` が呼ばれない）。lint の `wcs/output-path-written` が見るのは、宣言を読める要素に束ねたパスへの、リテラルの `true` の代入だけ。
 
 2026-12-19 の仕分け（§8 の 25）で足したもの。形は決めてある:
 
-- **#855 close の理由**: 最後の close を出力 `closeInfo: { code, reason, wasClean }` に（`errorInfo` と同じ形。1 つのイベントでそろって変わる）。要素が自分で閉じたときも出す（`close()` は 1000、`stale-after` は 4000 と `"stale"`）。
+- **#855 close の理由**: 最後の close を出力 `closeInfo: { code, reason, wasClean }` に（`errorInfo` と同じ形。1 つのイベントでそろって変わる）。要素が自分で閉じたときも出す（`close()` は 1000、`stale-after` は 4000 と `"stale"`）。**→ 5.1 に入れた**（§10 の 2026-12-27）。
 - **#856 の残り**: `reconnect-backoff`（倍率）・`max-reconnect-interval`（上限）と、`online` / `visibilitychange` で待ち直す入口。backoff を既定にするなら入口とセットで（入口が無いと戻りが最大 20 秒遅れた）。再接続する close code を選ぶ `reconnect-on` もここで決める。揺らぎ（`reconnect-jitter`）は 5.0 に入れた（#913）。
-- **#857 upload の raw**: `body="raw"`（既定 `multipart`）でファイル 1 つをそのまま送る。2 つ以上なら送らずに `error`。Content-Type は `<wcs-upload-header>`、無ければ `file.type`、それも空なら `application/octet-stream`。今の「Content-Type を付けると警告する」は multipart のときだけ。ヘッダーの組を渡す入力と、応答のヘッダーの出力は外す。
+- **#857 upload の raw**: `body="raw"`（既定 `multipart`）でファイル 1 つをそのまま送る。2 つ以上なら送らずに `error`。Content-Type は `<wcs-upload-header>`、無ければ `file.type`、それも空なら `application/octet-stream`。今の「Content-Type を付けると警告する」は multipart のときだけ。ヘッダーの組を渡す入力と、応答のヘッダーの出力は外す。**→ 5.1 に入れた**（§10 の 2026-12-27）。
 - **#870 の案 3**: データだけの volume は、持ち主がページを去っていれば引き継げるようにする（「unmount は無い」を変える）。部分の入れ替えで seed を使うページが多いと分かってから。それまでは文書の書き方（ルートの道に書く）と、断るときの文言（#915）。
 - **#894 の知らせ**: 新しいルートの中に前のルートが歩いた要素があれば名指す（`[wcs/rendered-copy]` の、キャッシュを切っていても出る誤った案内もこれで直す）。歩いた要素の集合で見分ける案は試していない。Light DOM の部品の中身や SSR の印の付いた要素が当たりうるので、試作して誤報を測ってから。
 - **空のクリップを知らせる**（2026-12-19、e2e の調べから — docs/verification-practices-study.ja.md §4.4）: ハードウェアの映像の符号化器のある機械では、約 2 秒より短い録画がヘッダーだけの WebM（Cluster が無い、110 B）になり、`<wcs-recorder>` はそれを普通のクリップとして渡す。`recorded` の前に先頭を読み、映像が無ければ知らせる（`error` か警告）。入れ物ごとの見分けが要る（Safari は mp4）。Chromium に報告した（2026-12-21、[issue 599028673](https://issues.chromium.org/issues/599028673)）。
@@ -958,3 +958,9 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - 検証（22:08Z）: npm 49/49・`latest` 49/49・来歴証明 49/49・tarball の整合性 49/49。`next` は 49 パッケージとも 5.0.0-rc.5 のまま。`sri.json` のダイジェスト 44/44 は、npm の tarball の中のファイルと合う。README の未リリースの印は 0。CDN の固定 URL は、この環境から届かないので確かめていない。
   - レシピ帳アプリを npm の 5.0.0 の dist で Chromium 161 と Firefox 162 で動かし、rc.5 と同じに動くことを見た。
   - サイズの基準値を 5.0.0 の dist で取り直した（slack は無い）: `core.min.js` 20,477 B（上限まで 3 B）、分割の core 24,826 B、`index.esm.js` 66,247 B、`auto.min.js` 62,846 B、diagnostics 17,544 B、ssr 6,079 B、scopes 9,662 B。結合の基準値は変わらない。
+- 2026-12-27: **5.1 に向けて、形の決まっていた I/O の 3 件を入れた**（#833・#855・#857。§6.5）。どれも足すだけで、属性を書かないページは変わらない。決めていなかった細部は次のとおりにした。
+  - `<wcs-sse end-data>`（#833）: 比べるのは JSON として読む前の `data`。イベント名は条件にしない（`events` に書いた名前と名前なしのどれでも見る）。終わったことの出力（`ended`）は足さない: `readyState` が `CLOSED` で `error` が `null` なら、諦めたストリームとは見分けられる。要るページが出てから足せる。
+  - `<wcs-ws>` の `closeInfo`（#855）: `connected` より先に知らせる。コードを渡さない `close()` に、ブラウザの `close` イベントは 1005 と言うが、決定のとおり 1000 と知らせる。要素が close イベントを待たずに手放した接続（取り外し・つなぎ直し・bfcache）も 1000 で、`wasClean` は `true`。
+  - `<wcs-upload body="raw">`（#857）: Issue は「応答の本文が空なら `value` は `null`」と書いていたが、今の multipart は空文字列で、`raw` も同じにした（変えると今のページが変わる）。
+  - 確かめたこと: 3 つの単体の試験と全数検査（`closeInfo` の法則と、終端のイベントを足した）、作った dist の上の Chromium 1 種（サーバーが 4401 で閉じる・切れる・自分で閉じる・コード付き・取り外し、終端の後に要求が 1 回のまま、PUT の本文と Content-Type）。Firefox と WebKit では見ていない。
+  - 5.0 で済んでいた #867 と #893 を閉じた。

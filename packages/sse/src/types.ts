@@ -33,6 +33,13 @@ export interface SseConnectOptions {
   /** When true, skip JSON auto-parsing and keep `data` as the raw string. */
   raw?: boolean;
   /**
+   * The `data` that ends the stream, compared with an event's text before it is parsed (default: none). A server
+   * that has sent everything closes the connection, and an EventSource answers a close by connecting again: a server
+   * that marks its end instead — Laravel's `</stream>`, `[DONE]` — is closed here for good, as `close()` does
+   * (no `autoReconnect`, no `staleAfter`). The marker itself is not delivered as `message` (#833).
+   */
+  endData?: string;
+  /**
    * Milliseconds without an event after which an open stream is treated as lost and reopened
    * (0 or absent: never). An EventSource does not notice a connection that died without being
    * closed — a laptop's sleep, a NAT that forgot it, a proxy — and stays OPEN; the server must send
@@ -110,6 +117,7 @@ export interface WcsSseInputs {
   withCredentials: boolean;
   events: string;
   raw: boolean;
+  endData: string;
   autoReconnect: boolean;
   reconnectInterval: number;
   maxReconnects: number;

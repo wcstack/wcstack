@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import { IWcBindable } from "../types.js";
+import { IWcBindable, WcsWsCloseInfo } from "../types.js";
 import { WebSocketCore } from "../core/WebSocketCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
@@ -230,6 +230,10 @@ export class WcsWebSocket extends HTMLElement {
 
   get readyState(): number {
     return this._core.readyState;
+  }
+
+  get closeInfo(): WcsWsCloseInfo | null {
+    return this._core.closeInfo;
   }
 
   // --- Command properties ---

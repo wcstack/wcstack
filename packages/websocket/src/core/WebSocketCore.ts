@@ -1,4 +1,4 @@
-import { IWcBindable } from "../types.js";
+import { IWcBindable, WcsWsCloseInfo } from "../types.js";
 import { WcsIoErrorInfo } from "./platformCapability.js";
 import { deriveWebSocketErrorInfo, WCS_WEBSOCKET_ERROR_CODE } from "./websocketCapabilities.js";
 
@@ -9,6 +9,9 @@ import { deriveWebSocketErrorInfo, WCS_WEBSOCKET_ERROR_CODE } from "./websocketC
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 const WS_CLOSED = 3;
+
+// A connection the element closed itself, as `closeInfo` tells it: 1000 unless close() was given a code.
+const ownClose = (code: number = 1000, reason: string = ""): WcsWsCloseInfo => ({ code, reason, wasClean: true });
 
 export interface WebSocketConnectOptions {
   protocols?: string | string[];
@@ -46,6 +49,9 @@ export class WebSocketCore extends EventTarget {
       // node, not a competing operation.
       { name: "errorInfo", event: "wcs-ws:error-info-changed", semantics: "state" },
       { name: "readyState", event: "wcs-ws:readystate-changed", semantics: "state" },
+      // How the last connection ended ({ code, reason, wasClean }), or null before one has (#855). Told before
+      // `connected` turns false, and kept while the next connection opens.
+      { name: "closeInfo", event: "wcs-ws:close-info-changed", semantics: "state" },
     ],
     // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): the members whose value must be truthy for the command
     // to be carried out. `send` while not connected is refused (`[wcs/command-not-ready]`: the message is lost). A binder
@@ -65,6 +71,9 @@ export class WebSocketCore extends EventTarget {
   private _error: any = null;
   private _errorInfo: WcsIoErrorInfo | null = null;
   private _readyState: number = WS_CLOSED;
+  private _closeInfo: WcsWsCloseInfo | null = null;
+  // What close() asked of the socket at hand, whose close event is still to come
+  private _asked: WcsWsCloseInfo | null = null;
 
   // 自動再接続
   private _autoReconnect: boolean = false;
@@ -146,6 +155,7 @@ export class WebSocketCore extends EventTarget {
   }
 
   private _end(abortConnecting: boolean): void {
+    const closed = this._untold();
     this._gen++;
     this._stop(undefined, undefined, abortConnecting);
     // The socket's close event is dropped as stale (the generation moved) or, for a socket
@@ -153,13 +163,21 @@ export class WebSocketCore extends EventTarget {
     // connection's end is published here (timing-and-firing-contract §22): a route the
     // element leaves keeps its nodes — bindings included — for the next entry, and
     // state would keep showing a connection that is gone.
-    this._publishClosed();
+    this._publishClosed(closed);
+  }
+
+  // The end of the socket at hand, when the element ends it without waiting for its close event: null when there is
+  // none, or when it was told already (a disposed socket stays here until its event comes).
+  private _untold(): WcsWsCloseInfo | null {
+    return this._ws !== null && this._socketGen === this._gen ? this._asked ?? ownClose() : null;
   }
 
   // Stops when a listener of one of the events connects again: the rest would write the old
   // connection's end over the new one's state (#952). Returns whether it told all of them.
-  private _publishClosed(): boolean {
+  private _publishClosed(closed: WcsWsCloseInfo | null): boolean {
     const gen = this._gen;
+    if (closed !== null) this._setCloseInfo(closed);
+    if (gen !== this._gen) return false;
     this._setConnected(false);
     if (gen !== this._gen) return false;
     this._setLoading(false);
@@ -196,6 +214,16 @@ export class WebSocketCore extends EventTarget {
 
   get readyState(): number {
     return this._readyState;
+  }
+
+  /**
+   * How the last connection ended (`{ code, reason, wasClean }`), or null before one has. `code` is the close event's:
+   * 1006 for a connection that was lost or never opened, the server's own (4000 – 4999) where it says why. A
+   * connection the element closed itself is told too: `close()` as 1000 or the code it was given, `staleAfter` as 4000
+   * `"stale"`. Kept while the next connection opens.
+   */
+  get closeInfo(): WcsWsCloseInfo | null {
+    return this._closeInfo;
   }
 
   // --- State setters with event dispatch ---
@@ -273,6 +301,15 @@ export class WebSocketCore extends EventTarget {
     }));
   }
 
+  // Not same-value guarded: each close is an occurrence of its own, with an object of its own.
+  private _setCloseInfo(info: WcsWsCloseInfo): void {
+    this._closeInfo = info;
+    this._target.dispatchEvent(new CustomEvent("wcs-ws:close-info-changed", {
+      detail: info,
+      bubbles: true,
+    }));
+  }
+
   // --- Public API ---
 
   connect(url: string, options: WebSocketConnectOptions = {}): void {
@@ -285,12 +322,13 @@ export class WebSocketCore extends EventTarget {
     }
 
     // 新しい接続を開始するため世代を更新し、進行中のソケット/再接続を無効化する。
+    const closed = this._untold();
     this._gen++;
     const attempt = (this._attempt = {});
 
     // 既存の接続をクローズ
     this._intentionalClose = true;
-    this._closeInternal();
+    this._closeInternal(closed);
     // 旧接続の終わりを受けた側が、次の connect() か close() を先に呼んだ
     if (this._attempt !== attempt) return;
 
@@ -332,10 +370,11 @@ export class WebSocketCore extends EventTarget {
   }
 
   close(code?: number, reason?: string): void {
+    const live = this._ws !== null;
     if (this._stop(code, reason, false)) {
       // The socket was still connecting and is let go: its close event will not reach the core,
       // so the end is published now (timing-and-firing-contract §22).
-      this._publishClosed();
+      this._publishClosed(live ? ownClose(code, reason) : null);
     }
   }
 
@@ -357,6 +396,7 @@ export class WebSocketCore extends EventTarget {
     if (ws === null) return starting;
     if (abortConnecting || ws.readyState !== WS_CONNECTING) {
       ws.close(code, reason);
+      this._asked ??= ownClose(code, reason);
       return false;
     }
     this._removeListeners();
@@ -404,6 +444,7 @@ export class WebSocketCore extends EventTarget {
     // _socketGen と this._gen を突き合わせて判定する）。
     const gen = this._gen;
     this._socketGen = gen;
+    this._asked = null;
 
     try {
       this._ws = this._protocols
@@ -470,8 +511,11 @@ export class WebSocketCore extends EventTarget {
     this._removeListeners();
     this._ws = null;
     if (this._socketGen !== this._gen) return;
+    // close() にコードを渡さなければ、ブラウザは 1005（コード無し）と言う: 要素が自分で閉じたことは 1000 と知らせる
+    const { code, reason, wasClean } = event;
+    const closed = { code: this._intentionalClose && code === 1005 ? 1000 : code, reason, wasClean };
     // 受けた側がつなぎ直したら、残りの知らせと再接続の予約は新しい接続のものに触れない
-    if (!this._publishClosed()) return;
+    if (!this._publishClosed(closed)) return;
 
     // 異常クローズ時の自動再接続（正常終了 1000 は除外）
     if (!this._intentionalClose && this._autoReconnect && event.code !== 1000 && this._reconnectCount < this._maxReconnects) {
@@ -520,7 +564,7 @@ export class WebSocketCore extends EventTarget {
       // a socket that cannot be closed any more is gone anyway
     }
     const gen = this._gen;
-    if (!this._publishClosed()) return;
+    if (!this._publishClosed({ code: 4000, reason: "stale", wasClean: false })) return;
     this._setError({ message: `No message for ${this._staleAfter} ms: the connection is treated as lost.` }, WCS_WEBSOCKET_ERROR_CODE.ConnectionError);
     if (gen === this._gen && !this._intentionalClose && this._autoReconnect && this._reconnectCount < this._maxReconnects) {
       this._scheduleReconnect();
@@ -552,7 +596,7 @@ export class WebSocketCore extends EventTarget {
     this._ws.removeEventListener("close", this._onClose);
   }
 
-  private _closeInternal(): void {
+  private _closeInternal(closed: WcsWsCloseInfo | null): void {
     this._clearReconnectTimer();
     this._clearStaleTimer();
     const ws = this._ws;
@@ -569,7 +613,8 @@ export class WebSocketCore extends EventTarget {
     }
     // 旧接続の状態をリセット（コンストラクタ例外時に stale 状態が残るのを防止）
     const gen = this._gen;
-    if (this._connected) {
+    if (closed !== null) this._setCloseInfo(closed);
+    if (gen === this._gen && this._connected) {
       this._setConnected(false);
     }
     if (gen === this._gen && this._readyState !== WS_CLOSED) {

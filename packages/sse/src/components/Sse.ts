@@ -47,6 +47,7 @@ export class WcsSse extends HTMLElement {
       { name: "withCredentials", attribute: "with-credentials" },
       { name: "events", attribute: "events" },
       { name: "raw", attribute: "raw" },
+      { name: "endData", attribute: "end-data" },
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
       { name: "reconnectJitter", attribute: "reconnect-jitter" },
@@ -61,7 +62,7 @@ export class WcsSse extends HTMLElement {
     // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
     commands: SseCore.wcBindable.commands,
   };
-  // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/manual と
+  // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/end-data/manual と
   // auto-reconnect/reconnect-interval/max-reconnects/stale-after は
   // 「初回接続時に評価される接続オプション」であり、observedAttributes に含めない＝
   // 後から属性を変えても既存接続には反映されない（再接続したい場合は close()→connect()）。
@@ -180,6 +181,16 @@ export class WcsSse extends HTMLElement {
 
   set raw(value: boolean | null | undefined) {
     reflectBooleanAttribute(this, "raw", value);
+  }
+
+  // この文字列を data に持つイベントが来たら、ストリームは終わり: close() と同じに閉じる（空・未指定は見ない）。
+  // JSON として読む前の、届いたままの文字列と比べる。接続オプションの 1 つで、接続するときに読む。
+  get endData(): string {
+    return this.getAttribute("end-data") || "";
+  }
+
+  set endData(value: string | null | undefined) {
+    reflectAttribute(this, "end-data", value);
   }
 
   // auto-reconnect / reconnect-interval / max-reconnects は <wcs-ws> と同じ名前・同じ解釈
@@ -316,6 +327,7 @@ export class WcsSse extends HTMLElement {
       withCredentials: this.withCredentials,
       events,
       raw: this.raw,
+      endData: this.endData,
       staleAfter: this.staleAfter,
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
