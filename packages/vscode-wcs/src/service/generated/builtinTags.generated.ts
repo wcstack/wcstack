@@ -1105,6 +1105,41 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "exitPictureInPicture": 0
     }
   },
+  "wcs-pointer-drag": {
+    "package": "pointer-drag",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target",
+      "handle",
+      "drop",
+      "threshold"
+    ],
+    "inputs": {
+      "target": "target",
+      "handle": "handle",
+      "drop": "drop",
+      "threshold": "threshold"
+    },
+    "properties": [
+      "dragging",
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commands": [
+      "cancel"
+    ],
+    "events": [
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commandArity": {
+      "cancel": 0
+    }
+  },
   "wcs-pointer-lock": {
     "package": "pointer-lock",
     "hasWcBindable": true,

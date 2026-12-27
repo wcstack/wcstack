@@ -124,6 +124,10 @@ zoomIn() {
 
 `<wcs-scroll>` finds its target when it is connected. A target that an `if:` renders later, or renders again, is found by the next `moveTo` / `moveBy`; until then its scrolling is not followed. Put `<wcs-scroll>` in the same `if:` as its target, or issue `observe()` when the target is there.
 
+### Scroll at the edge while something is dragged
+
+With `<wcs-pointer-drag>`: [its README](../pointer-drag/README.md#scroll-at-the-edge).
+
 ## Notes
 
 - **To move an element with the scroll**, use `position: sticky` or a CSS scroll-driven animation. The position reaches the state after the browser has scrolled, so an element placed from it lags by a frame.

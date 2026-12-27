@@ -290,7 +290,7 @@ guidelines §3.6 のとおり。公開メソッドは例外を投げず、Promis
 | intersection | monitor | 1（observe/reobserve/dispose で bump） | latest（観察者を作り直す） | dispose()・世代 | — | — |
 | media-query | monitor | 1（購読ごとと dispose で bump） | latest（条件を変えると購読し直す） | dispose()・世代 | — | — |
 | accelerometer / gyroscope / tilt | monitor / stream＋one-shot(requestPermission) | **なし（免除**、§4.1。待った後に書くのは答えだけ） | requestPermission=overlap | stop() | — | — |
-| magnetometer / ambient-light-sensor / network / resize / cookie / scroll | monitor / stream | **なし（免除**、§4.1。全パス同期） | — | stop() / dispose() | — | — |
+| magnetometer / ambient-light-sensor / network / resize / cookie / scroll / pointer-drag | monitor / stream | **なし（免除**、§4.1。全パス同期） | — | stop() / dispose() | — | — |
 
 **逸脱・特記の記録**:
 

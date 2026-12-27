@@ -296,6 +296,7 @@ const html = await renderToString(`
 - [`@wcstack/wakelock`](packages/wakelock/) — Declarative Screen Wake Lock with `<wcs-wakelock>` that keeps the screen awake while a bound boolean is true, re-acquiring across visibility changes.
 - [`@wcstack/resize`](packages/resize/) — Declarative ResizeObserver with `<wcs-resize>` for element size, container-width probing, and size-dependent logic as bindable state.
 - [`@wcstack/scroll`](packages/scroll/) — The scroll position of an element or the page as state with `<wcs-scroll>`, and commands that move it. Since 5.1 (not released yet).
+- [`@wcstack/pointer-drag`](packages/pointer-drag/) — What a mouse, finger or pen drags, and how far, as events with `<wcs-pointer-drag>`: moving, stretching and connecting things on a page. Since 5.1 (not released yet).
 - [`@wcstack/speech`](packages/speech/) — Declarative speech with `<wcs-speak>` (text-to-speech as a command-token) and `<wcs-listen>` (recognition results as event-token state).
 - [`@wcstack/permission`](packages/permission/) — Declarative Permissions API monitor with `<wcs-permission>` exposing live `granted`/`denied`/`prompt` state. Read-only watcher (no commands); pairs with feature nodes like `<wcs-geo>`.
 - [`@wcstack/network`](packages/network/) — Declarative Network Information monitor with `<wcs-network>` exposing live `effectiveType`/`downlink`/`rtt`/`saveData` state for adaptive loading. Read-only watcher (no commands, no attributes); unsupported (Firefox/Safari) is the common case, not an edge case.
@@ -443,6 +444,7 @@ wcstack/
 │   ├── wakelock/      # @wcstack/wakelock
 │   ├── resize/        # @wcstack/resize
 │   ├── scroll/        # @wcstack/scroll
+│   ├── pointer-drag/  # @wcstack/pointer-drag
 │   ├── speech/        # @wcstack/speech
 │   ├── permission/    # @wcstack/permission
 │   ├── network/       # @wcstack/network

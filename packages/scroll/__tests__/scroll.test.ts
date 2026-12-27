@@ -140,6 +140,16 @@ describe("<wcs-scroll>", () => {
     expect(el.top).toBe(5);
   });
 
+  it("相手が見つからない target に変えたら、前の相手はもう追わない", async () => {
+    const el = await page(`<div id="a"></div><wcs-scroll target="#a"></wcs-scroll>`);
+    const a = scroller($("#a"));
+    el.target = "#none";
+    await tick();
+    a.user(0, 5);
+    a.frame();
+    expect(el.top).toBe(0);
+  });
+
   it("接続してすぐ外した要素は、何も追わない", async () => {
     const el = document.createElement("wcs-scroll") as WcsScroll;
     el.target = "#a";

@@ -654,7 +654,7 @@ Where the promise stood for the connect-time work (`<wcs-permission>`'s query, `
 | defined | the watch (`tags`, `mode`, `timeout`), also after a later change |
 
 ### 23.6 What is left as it was
-Nodes whose connect-time work nothing can observe before it is corrected: `<wcs-fullscreen>`, `<wcs-pip>` and `<wcs-pointer-lock>` resolve their `target` again on its change, `<wcs-media-query>` evaluates the new query (its same-value guard hides the old one), and `<wcs-audio>` ramps its gains to the new values in about 20 ms. `<wcs-fetch>` already decided in a microtask. The sensors (`<wcs-accelerometer>` and the others) start only by command; their disconnect stops them (§22) and a reconnect does not start them again — recorded in [seam-apps.md](./seam-apps.md).
+Nodes whose connect-time work nothing can observe before it is corrected: `<wcs-fullscreen>`, `<wcs-pip>` and `<wcs-pointer-drag>`, `<wcs-pointer-lock>` resolve their `target` again on its change, `<wcs-media-query>` evaluates the new query (its same-value guard hides the old one), and `<wcs-audio>` ramps its gains to the new values in about 20 ms. `<wcs-fetch>` already decided in a microtask. The sensors (`<wcs-accelerometer>` and the others) start only by command; their disconnect stops them (§22) and a reconnect does not start them again — recorded in [seam-apps.md](./seam-apps.md).
 
 ### 23.7 Testing
 Each node has tests for: a re-insertion during which an earlier-queued microtask changes an input (the work uses only the new input), an element removed before the microtask (no work), a gate written in the same task as the append, and a stop-type command in the same task.
