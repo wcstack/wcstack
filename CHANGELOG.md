@@ -11,6 +11,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Changed
 
 - `@wcstack/testing`: **your tests can run on the server's DOM.** The peer range of `happy-dom` takes [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) (from `21.0.4-wcs.5`) installed under that name: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.5`. npm refused it (`ERESOLVE`), as `>=20` takes no prerelease. npm's `happy-dom` works as before.
+- `@wcstack/server`: renders on `@wcstack/happy-dom` `21.0.4-wcs.5`. It repairs `GlobalWindow`, and so `GlobalRegistrator`, which `21.0.4-wcs.4` broke (`this[PropertySymbol.ensureVMContext] is not a function`). A render is not affected: it uses a `Window`.
 
 ## [5.1.0] — 2026-12-28
 
