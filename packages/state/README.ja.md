@@ -907,6 +907,7 @@ export default {
 - **`<body>` と `<html>` そのものはバインドされません。** 文書では、走査は `<body>` の子から始まります。`<body>` に書いた `data-wcs`（`class.dark: dark`・`onkeydown: onKey`）も、`<html>` に書いたもの（`attr.lang: lang`）も何もしません。バインディングは `<body>` の中の要素（ラッパーや `<main>`）に置くか、値を `$connectedCallback` や `$watch` から書いてください（`document.documentElement.lang = this.lang`）。4.24 から、`diagnostics` アドオンが文書につき 1 回知らせます（`[wcs/body-binding]`。lint の同じ code はエラーです）。4.23 までは何も知らせませんでした。
 - **バインディングに書けるのはパスとフィルタで、式ではありません。** `!loading`・`count + 1`・`status === 'new'`・三項演算子・引数つきの呼び出し（`format(date)`）・テンプレート文字列は、どれもパスの名前として読まれ、そんなパスはありません。フィルタ（`loading|not`・`count|gt(0)`・`status|eq(new)`）か getter を書きます。4.30 から、メッセージがそう言います —— `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.`（これまでは近い名前を勧めていました: `Did you mean "loading"?`）。`@wcstack/lint` は `wcs/binding-expression` として報告します。
 - **`{{ }}` はテキストの中だけで読まれます。** 属性値の中（`href="/reports/{{ id }}"`・`class="row {{ kind }}"`・`alt="{{ title }}"`）では、書いたまま残ります。属性を束ねてください（文字列を組み立てる getter に `data-wcs="attr.href: href"`、クラスは `class.NAME:`）。4.30 から、diagnostics の後付けが、ページの準備ができて数秒後に、タグと属性ごとに 1 回知らせます（`[wcs/attribute-mustache]`）。lint も報告します（`wcs/attribute-mustache`）。4.29 までは、どちらも何も言いませんでした。
+- **プロパティ名は DOM の綴りで書きます**: `textContent`・`readOnly`・`tabIndex`。ネイティブ要素で綴りを間違えると（`textcontent:`・`disabeld:`・`vlaue:`）、その名前の新しいプロパティが要素にできるだけで、画面は変わりません。5.1（未リリース）から、要素に近い名前があるとき、diagnostics の後付けがタグと名前ごとに 1 回知らせます（`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`）。`@wcstack/lint` も同じです。近い名前が無いものには何も言いません。行のデータなど、自分で置いた値かもしれないからです（行の `record: .`）。
 - **`if:` / `for:` は `<template>` の上でだけ働きます。** ほかの要素（`<p data-wcs="if: open">`・`<li data-wcs="for: items">`）に書くと、`if` / `for` という名前のプロパティを設定するだけです: 要素は常に表示され、行は 1 つです。要素を `<template data-wcs="if: open">` の中に入れてください。4.30 から: diagnostics の後付けの `[wcs/structural-element]`（ページ自身の要素。行の中は lint が見ます）と、lint の `wcs/structural-element`。
 - **`style:` に渡すのは CSS の文字列で、オブジェクトではありません。** `{ width: "40%" }` を `style: bar` に渡すと、要素は style を持ちません。プロパティごとに束ねるか（`style.width: width`。値は単位つきの文字列 —— `pct|unit(%)`）、文字列を束ねます（`attr.style: css`）。4.30 から、diagnostics の後付けが束縛ごとに 1 回知らせます（`[wcs/style-object]`）。
 - **`data-wcs-ignore` の付いた要素はまったく走査しません。** その要素自身の `data-wcs` も中身も — そこにある `{{ }}`・`data-wcs`・コメントバインディングは、ページレベルでも、テンプレートの中でも、router が渡す中身でも読みません。ページが書いていないマークアップのための印です（[セキュリティ](#セキュリティ)）。属性名はバインド属性の名前に `-ignore` を付けたものなので、`bindAttributeName` に従います。4.3 から。
@@ -3299,7 +3300,7 @@ li {
 | 2 | `path-readonly`（4.17 から） | `"<path>" is a getter without a setter` |
 | 3 | | `no row for "<path>"` |
 | 4 | | `cannot write "<path>": its parent is <value>` |
-| 5 | | `"<name>" is not a method` |
+| 5 | `handler-not-method`（5.1（未リリース）から） | `"<name>" is not a method` |
 | 6 | | `$getAll("<path>"): no loop level in common with the context` |
 | 7 | | `$eqIndex("<path>") needs a list row scope.` |
 | 8 | getter の評価中は `getter-write`（4.17 から） | `"<path>" is written while the getter "<getter>" is evaluated: a getter only reads. …`。readonly のコールバックでは `cannot write "<path>": this state is readonly.`（4.16 までは `This state is readonly.`） |

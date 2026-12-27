@@ -224,6 +224,14 @@ export interface WcsMessageCatalog {
   accessorListPath(path: string, list: string, other: string, relative: string): string;
   handlerFilterNotAllowed(property: string): string;
   typeExpectation(label: string, expected: ExpectedTypeKind, resultType: string): string;
+  /** A name `<tag>` has no property of, near one it has. */
+  propertyUnknown(tag: string, name: string, near: string): string;
+  /** A boolean property of a native element given a string or a list. `rhs` is the binding's right side as written. */
+  propertyNeedsBoolean(name: string, resultType: string, rhs: string): string;
+  /** A number property of a native element given text. */
+  propertyNeedsNumber(name: string, resultType: string): string;
+  /** `on*:` whose right side is a value that is no function. */
+  handlerNotMethod(property: string, path: string, type: string): string;
   /**
    * `attr.<a boolean HTML attribute>:` given a boolean (`attr.disabled: flag`): it is written "true" / "false", and the
    * attribute is on whenever it is present. `property` is the element's property that takes the boolean, `rhs` the
@@ -822,6 +830,14 @@ const ja: WcsMessageCatalog = {
   handlerFilterNotAllowed: (prop) => `イベントハンドラ "${prop}" にフィルタは使用できません`,
   typeExpectation: (label, expected, resultType) =>
     `"${label}" には${JA_EXPECTED_LABEL[expected]}が必要です（現在の型: ${resultType}）`,
+  propertyUnknown: (tag, name, near) =>
+    `<${tag}> に "${name}" というプロパティはありません。値は要素に新しくできる "${name}" に入り、表示も動きも変わりません。もしかして: "${near}"`,
+  propertyNeedsBoolean: (name, type, rhs) =>
+    `"${name}" は真偽値のプロパティです（現在の型: ${type}）。${type.includes('array') ? '配列は空でも true として扱われます' : '文字列は空でなければ true として扱われ、"false" でも有効になります'}。真偽値を渡してください（比較なら |eq(…)、空かどうかなら ${rhs}|truthy）`,
+  propertyNeedsNumber: (name, type) =>
+    `"${name}" は数値のプロパティです（現在の型: ${type}）。数値として読めない値は NaN か 0 になります。数値を渡してください`,
+  handlerNotMethod: (property, path, type) =>
+    `"${property}" にはメソッドが必要ですが、"${path}" は値です（型: ${type}）。イベントのたびに "${path}" is not a method と記録され、何も実行されません。state のメソッドの名前を書いてください`,
   attrBooleanPresence: (a, p, rhs) =>
     `"attr.${a}" に boolean を束ねています。attr.* は String(value) を書くので、false のとき ${a}="false" になります。論理属性は値に関係なく、在るだけで効きます: ${a}="false" でも ${a} のままです（属性を外すのは null / undefined だけ）。プロパティを束ねてください: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>
@@ -1337,6 +1353,14 @@ const en: WcsMessageCatalog = {
   handlerFilterNotAllowed: (prop) => `Filters cannot be applied to event handler "${prop}"`,
   typeExpectation: (label, expected, resultType) =>
     `"${label}" requires ${EN_EXPECTED_LABEL[expected]} (current type: ${resultType})`,
+  propertyUnknown: (tag, name, near) =>
+    `<${tag}> has no property "${name}": the value goes to a new property of that name on the element, and nothing on the page changes. Did you mean "${near}"?`,
+  propertyNeedsBoolean: (name, type, rhs) =>
+    `"${name}" is a boolean property (current type: ${type}). ${type.includes('array') ? 'A list is true, even an empty one' : 'A string is true unless it is empty: "false" turns it on too'}. Give it a boolean (|eq(…) to compare, ${rhs}|truthy for "is not empty")`,
+  propertyNeedsNumber: (name, type) =>
+    `"${name}" is a number property (current type: ${type}). A value that does not read as a number becomes NaN or 0. Give it a number`,
+  handlerNotMethod: (property, path, type) =>
+    `"${property}" needs a method, and "${path}" is a value (type: ${type}): each event reports "${path}" is not a method, and nothing runs. Name a method of the state`,
   attrBooleanPresence: (a, p, rhs) =>
     `"attr.${a}" is given a boolean. attr.* writes String(value), so false is written as ${a}="false" — and a boolean attribute is on whenever it is present, whatever its value: ${a}="false" still means ${a} (only null / undefined remove an attribute). Bind the property instead: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) =>

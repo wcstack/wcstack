@@ -60,13 +60,19 @@ export function pathSuggestion(path: string, candidates: readonly PathCandidate[
 
 /** 編集距離 2 以内の最近傍メンバーを「もしかして」として提示する。 */
 export function suggestion(input: string, candidates: readonly string[], msgs: WcsMessageCatalog): string {
+  const best = nearest(input, candidates, 2);
+  return best !== null ? msgs.didYouMean(best) : '';
+}
+
+/** 編集距離 `max` 以内（大文字小文字は区別しない）の最近傍。同じ距離なら先のもの。無ければ null。 */
+export function nearest(input: string, candidates: readonly string[], max: number): string | null {
   let best: string | null = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const c of candidates) {
     const d = editDistance(input.toLowerCase(), c.toLowerCase(), bestDistance);
     if (d < bestDistance) { best = c; bestDistance = d; }
   }
-  return best !== null ? msgs.didYouMean(best) : '';
+  return best;
 }
 
 /** バウンド付き Levenshtein（bound 以上は bound を返す）。 */

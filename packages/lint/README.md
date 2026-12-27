@@ -271,6 +271,16 @@ Since 5.0, from the recipe app a person wrote by hand on 5.0.0-rc.4:
 
 The new errors are printed with `--errors-only`; the new warning fails `--strict`.
 
+## What a binding of a native element is told
+
+Since 5.1 (not released yet). A native element is one with no `-` in its tag; its properties are read from a table made from TypeScript's `lib.dom.d.ts`. A custom element is never checked with it.
+
+- **`wcs/property-unknown`** (warning) — a property the element does not have, near one it has: `valeu:` on an `<input>`, `textcontent:`, `disabeld:`. The value goes to a new property of that name, and nothing on the page changes. Reported on the name, with the near one. A name near none is not reported (`record: .` keeps a row's data on its element); one of four letters or fewer has to be one edit away. The runtime's diagnostics add-on says it with the same code.
+- **`wcs/handler-not-method`** (error) — an `on*:` whose right side is a value: `onclick: title` with `title: "abc"`. Each event reports `"title" is not a method`, and nothing runs. Only where the value is known to be no function: a getter, `null` and a value the lint cannot read are not judged.
+- **`wcs/binding-type-expectation`** (warning) also reports a string or a list given to a boolean property (`disabled: title` — `"false"` disables too, and an empty list is true), and text given to a number property (`valueAsNumber: title`). The type is the one after the filters: `disabled: title|truthy` is right. Text that reads as a number is not reported (`max: limit` with `limit: "100"`, `value: rate|toFixed(1)` on a `<progress>`).
+
+The new error is printed with `--errors-only`; the new warnings fail `--strict`.
+
 ## Use in generate–validate–fix loops
 
 Stable diagnostic codes, `source:line:col` ranges, and the exit-code contract make this CLI a drop-in gate for CI and for AI code-generation flows: generate HTML → `npx @wcstack/lint --errors-only` → read the diagnostics, fix, and re-run until exit code `0`. The gate covers `data-wcs` pages: when the output ends with `not read:` or `nothing to check:`, those files were not checked.
