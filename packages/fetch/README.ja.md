@@ -689,7 +689,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 
 ### `<wcs-fetch-defaults>`
 
-5.1（未リリース）から。ページのすべての `<wcs-fetch>` の、同じオリジンへの要求に足すヘッダーです。サーバーが応答を選ぶ `Accept` や、CSRF のトークンに使います。`<wcs-fetch-header>` を直下に入れて、`<body>` の始めの方に置きます:
+5.1 から。ページのすべての `<wcs-fetch>` の、同じオリジンへの要求に足すヘッダーです。サーバーが応答を選ぶ `Accept` や、CSRF のトークンに使います。`<wcs-fetch-header>` を直下に入れて、`<body>` の始めの方に置きます:
 
 ```html
 <wcs-fetch-defaults>
@@ -728,7 +728,7 @@ Laravel は、`Accept` が JSON を求めていないと、検証の失敗に 42
 </wcs-fetch>
 ```
 
-**タグを自分で定義するとき。** `@wcstack/fetch/auto` はパッケージのタグをすべて定義します。タグを自分で定義するページ — autoloader の包みのモジュールや、スコープ付きのレジストリ — は、補助のタグも定義する必要があります。4.6 から、パッケージはそのクラス `WcsFetchHeader` と `WcsFetchBody`（5.1（未リリース）からは `WcsFetchDefaults` も）を、`WcsFetch` と `WcsInfiniteScroll` と並べて出します。定義されていない `<wcs-fetch-header>` や `<wcs-fetch-body>` は素の要素で、そのヘッダーや本文は送られません。そのとき `<wcs-fetch>` が 1 回警告します（`[wcs/fetch-helper-undefined]`）。autoloader では、`/auto` を読み込む包みがタグをまとめて定義します（[autoloader の README](../autoloader/README.ja.md#wcstack-自身のタグを読み込む)）。
+**タグを自分で定義するとき。** `@wcstack/fetch/auto` はパッケージのタグをすべて定義します。タグを自分で定義するページ — autoloader の包みのモジュールや、スコープ付きのレジストリ — は、補助のタグも定義する必要があります。4.6 から、パッケージはそのクラス `WcsFetchHeader` と `WcsFetchBody`（5.1 からは `WcsFetchDefaults` も）を、`WcsFetch` と `WcsInfiniteScroll` と並べて出します。定義されていない `<wcs-fetch-header>` や `<wcs-fetch-body>` は素の要素で、そのヘッダーや本文は送られません。そのとき `<wcs-fetch>` が 1 回警告します（`[wcs/fetch-helper-undefined]`）。autoloader では、`/auto` を読み込む包みがタグをまとめて定義します（[autoloader の README](../autoloader/README.ja.md#wcstack-自身のタグを読み込む)）。
 
 ## wc-bindable-protocol
 

@@ -23,7 +23,7 @@ function editDistance(a, b, max) {
   }
   return prev[b.length];
 }
-function didYouMean(input, candidates) {
+function didYouMean(input, candidates, max = 2) {
   if (input.length === 0) {
     return "";
   }
@@ -32,7 +32,7 @@ function didYouMean(input, candidates) {
   }
   const folded = input.toLowerCase();
   let best = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const candidate of candidates) {
     const distance = editDistance(folded, candidate.toLowerCase(), 2);
     if (distance < bestDistance) {
@@ -343,7 +343,7 @@ var SENTENCES = {
   [2 /* GetterWithoutSetter */]: (p) => `[wcs/path-readonly] "${p}" is a getter without a setter`,
   [3 /* NoRow */]: (p) => `no row for "${p}"`,
   [4 /* ParentNotObject */]: (p, parent) => `cannot write "${p}": its parent is ${parent}`,
-  [5 /* NotAMethod */]: (name) => `"${name}" is not a method`,
+  [5 /* NotAMethod */]: (name) => `[wcs/handler-not-method] "${name}" is not a method`,
   [6 /* GetAllNoCommonLevel */]: (p) => `$getAll("${p}"): no loop level in common with the context`,
   [7 /* EqIndexNoRow */]: (p) => `$eqIndex("${p}") needs a list row scope.`,
   // a write while a getter is evaluated names the getter (the core passes it, docs/script-write-checks.md); in a readonly callback, the path

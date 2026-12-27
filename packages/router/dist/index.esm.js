@@ -78,7 +78,7 @@ function setConfig(partialConfig) {
 }
 
 var name = "@wcstack/router";
-var version = "5.0.0";
+var version = "5.1.0";
 var pkg = {
 	name: name,
 	version: version};

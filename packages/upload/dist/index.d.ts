@@ -172,6 +172,13 @@ interface UploadRequestOptions {
     method?: string;
     headers?: Record<string, string>;
     fieldName?: string;
+    /**
+     * What is sent: `"multipart"` (default), a `multipart/form-data` form with every file; `"raw"`, the one file itself
+     * as the body, which is what a presigned URL takes (S3's PutObject, Active Storage's direct upload — #857). `raw`
+     * sends the file's `type` as `Content-Type` (`application/octet-stream` when it has none) unless `headers` has one,
+     * and refuses more than one file.
+     */
+    body?: "multipart" | "raw";
 }
 declare class UploadCore extends EventTarget {
     static wcBindable: IWcBindable;
@@ -252,6 +259,8 @@ declare class WcsUpload extends HTMLElement {
     set method(value: string | null | undefined);
     get fieldName(): string;
     set fieldName(value: string | null | undefined);
+    get body(): "multipart" | "raw";
+    set body(value: string | null | undefined);
     get multiple(): boolean;
     set multiple(value: boolean | null | undefined);
     get maxSize(): number;

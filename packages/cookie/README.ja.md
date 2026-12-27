@@ -4,7 +4,7 @@
 
 `@wcstack/cookie` は、cookie 1 つの値を state に渡し、その変化を追います。`<wcs-cookie>` は何も表示しません。
 
-5.1（未リリース）から。
+5.1 から。
 
 サーバーが cookie に置いた値を、ページが要求に載せて返す仕組みがあります。Laravel（`XSRF-TOKEN`）や Django（`csrftoken`）の CSRF トークンがそうです。値はログインやログアウトで入れ替わるので、読み込みのときに控えた値は古くなります。`<wcs-cookie>` は、state の値を cookie の今の値に保ちます。
 

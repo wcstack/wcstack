@@ -71,7 +71,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/upload","version":"5.0.0"};
+var pkg = {"name":"@wcstack/upload","version":"5.1.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -442,6 +442,8 @@ const UPLOAD_CAPABILITIES = new Map([
     ["web.xhr", { probe: () => typeof globalThis.XMLHttpRequest === "function", compatKey: "api.XMLHttpRequest" }],
 ]);
 
+/** The refusal of `raw` with several files: one URL, one body. */
+const RAW_TAKES_ONE_FILE = "A raw upload sends one file: its content is the body.";
 class UploadCore extends EventTarget {
     static wcBindable = {
         protocol: "wc-bindable",
@@ -463,6 +465,7 @@ class UploadCore extends EventTarget {
             { name: "url" },
             { name: "method" },
             { name: "fieldName" },
+            { name: "body" },
         ],
         commands: [
             { name: "upload", async: true },
@@ -673,6 +676,10 @@ class UploadCore extends EventTarget {
             this._fail({ message: "files are required." }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "files are required.");
             return null;
         }
+        if (options.body === "raw" && files.length > 1) {
+            this._fail({ message: RAW_TAKES_ONE_FILE }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, RAW_TAKES_ONE_FILE);
+            return null;
+        }
         const p = this._doUpload(url, files, options);
         this._promise = p;
         return p;
@@ -707,9 +714,13 @@ class UploadCore extends EventTarget {
         }
         this._starting = null;
         const { method = "POST", headers = {}, fieldName = "file", } = options;
-        const formData = new FormData();
-        for (let i = 0; i < files.length; i++) {
-            formData.append(fieldName, files[i]);
+        const raw = options.body === "raw";
+        let body = files[0];
+        if (!raw) {
+            body = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                body.append(fieldName, files[i]);
+            }
         }
         return new Promise((resolve) => {
             const xhr = new XMLHttpRequest();
@@ -794,7 +805,10 @@ class UploadCore extends EventTarget {
                 for (const [name, value] of Object.entries(headers)) {
                     xhr.setRequestHeader(name, value);
                 }
-                xhr.send(formData);
+                if (raw && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+                    xhr.setRequestHeader("Content-Type", files[0].type || "application/octet-stream");
+                }
+                xhr.send(body);
             }
             catch (e) {
                 this._xhr = null;
@@ -970,8 +984,8 @@ class WcsUpload extends HTMLElement {
             { name: "files", event: "wcs-upload:files-changed", semantics: "state" },
         ],
         // Shell-level input surface. The Core declares only the portable `url` / `method` /
-        // `fieldName`; the Shell adds the DOM-driven settable surface. No `attribute` hints
-        // are given: the `url` / `method` / `fieldName` / `multiple` / `maxSize` / `accept` /
+        // `fieldName` / `body`; the Shell adds the DOM-driven settable surface. No `attribute` hints
+        // are given: the `url` / `method` / `fieldName` / `body` / `multiple` / `maxSize` / `accept` /
         // `manual` setters reflect to their attributes themselves, and a binding system that
         // mirrored inputs[].attribute (@wcstack/state 3.x) would set the attribute twice
         // (`files` / `trigger` are not attribute-backed). `commands` are the Core's upload / abort (below).
@@ -979,6 +993,7 @@ class WcsUpload extends HTMLElement {
             { name: "url" },
             { name: "method" },
             { name: "fieldName" },
+            { name: "body" },
             { name: "multiple" },
             { name: "maxSize" },
             { name: "accept" },
@@ -1098,6 +1113,13 @@ class WcsUpload extends HTMLElement {
     set fieldName(value) {
         reflectAttribute(this, "field-name", value);
     }
+    // "raw" は 1 つのファイルの中身をそのまま本文にする（署名付き URL への PUT）。ほかの値は既定の "multipart"
+    get body() {
+        return this.getAttribute("body")?.trim().toLowerCase() === "raw" ? "raw" : "multipart";
+    }
+    set body(value) {
+        reflectAttribute(this, "body", value);
+    }
     get multiple() {
         return this.hasAttribute("multiple");
     }
@@ -1192,6 +1214,8 @@ class WcsUpload extends HTMLElement {
     }
     // --- Validation ---
     _validate(files) {
+        if (this.body === "raw" && files.length > 1)
+            return { message: RAW_TAKES_ONE_FILE };
         const maxSize = this.maxSize;
         if (maxSize !== Infinity) {
             for (let i = 0; i < files.length; i++) {
@@ -1257,9 +1281,11 @@ class WcsUpload extends HTMLElement {
         // the <wcs-upload-header> elements inside, read now: a header bound from state goes out with
         // the value it has when the upload starts, not the one it had when the element connected
         const headers = this._collectHeaders();
-        // An upload is always multipart/form-data: a manual Content-Type drops the boundary the
-        // browser adds, and the server cannot read the parts. Sent as written (as fetch does), but said.
-        if (Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+        // A manual Content-Type on multipart/form-data drops the boundary the browser adds, and the server
+        // cannot read the parts. Sent as written (as fetch does), but said. A raw body's Content-Type is the page's to
+        // choose: a presigned URL may have it signed.
+        const body = this.body;
+        if (body !== "raw" && Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
             console.warn("[@wcstack/upload] A Content-Type header was set on an upload. An upload is sent as " +
                 "multipart/form-data, and a manual Content-Type drops the boundary the browser adds; " +
                 `remove the Content-Type <${config.tagNames.uploadHeader}>.`, this);
@@ -1267,6 +1293,7 @@ class WcsUpload extends HTMLElement {
         const result = await this._core.upload(this.url, files, {
             method: this.method,
             fieldName: this.fieldName,
+            body,
             headers,
         });
         // 自分が開始したアップロードのファイルだけをリセット

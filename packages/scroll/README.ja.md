@@ -4,7 +4,7 @@
 
 `@wcstack/scroll` は、要素やページのスクロール位置を state に渡し、動かします。`<wcs-scroll>` 自身は何も表示しません。
 
-5.1（未リリース）から。
+5.1 から。
 
 ```html
 <script type="module" src="https://esm.run/@wcstack/scroll/auto"></script>

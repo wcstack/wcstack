@@ -94,6 +94,15 @@ interface WcsWsError {
     message?: string;
 }
 /**
+ * How the last connection ended: a `CloseEvent`'s three members as a plain object. A connection the element closed
+ * itself is told too — `close()` as 1000 (or the code it was given), `stale-after` as 4000 `"stale"`.
+ */
+interface WcsWsCloseInfo {
+    code: number;
+    reason: string;
+    wasClean: boolean;
+}
+/**
  * Value types for WebSocketCore (headless) — the async state properties.
  */
 interface WcsWsCoreValues<T = unknown> {
@@ -103,6 +112,8 @@ interface WcsWsCoreValues<T = unknown> {
     error: WcsWsError | Event | null;
     /** Additive failure taxonomy derived from `error` (stable code / phase / recoverable). */
     errorInfo: WcsIoErrorInfo | null;
+    /** How the last connection ended, or null before one has. Kept while the next one opens. */
+    closeInfo: WcsWsCloseInfo | null;
     readyState: number;
 }
 /**
@@ -117,6 +128,10 @@ interface WcsWsInputs {
     protocols: string;
     autoReconnect: boolean;
     reconnectInterval: number;
+    reconnectJitter: number;
+    reconnectBackoff: number;
+    maxReconnectInterval: number;
+    reconnectOn: string;
     maxReconnects: number;
     binaryType: BinaryType;
     manual: boolean;
@@ -128,6 +143,10 @@ interface WcsWsCoreCommands {
         protocols?: string | string[];
         autoReconnect?: boolean;
         reconnectInterval?: number;
+        reconnectJitter?: number;
+        reconnectBackoff?: number;
+        maxReconnectInterval?: number;
+        reconnectOn?: string;
         maxReconnects?: number;
         binaryType?: BinaryType;
         staleAfter?: number;
@@ -150,6 +169,9 @@ interface WebSocketConnectOptions {
     autoReconnect?: boolean;
     reconnectInterval?: number;
     reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
+    reconnectOn?: string;
     maxReconnects?: number;
     binaryType?: BinaryType;
     staleAfter?: number;
@@ -164,12 +186,13 @@ declare class WebSocketCore extends EventTarget {
     private _error;
     private _errorInfo;
     private _readyState;
+    private _closeInfo;
+    private _asked;
     private _autoReconnect;
-    private _reconnectInterval;
-    private _reconnectJitter;
+    private _reconnectOn;
     private _maxReconnects;
     private _reconnectCount;
-    private _reconnectTimer;
+    private _reconnectWait;
     private _url;
     private _protocols;
     private _binaryType;
@@ -200,6 +223,7 @@ declare class WebSocketCore extends EventTarget {
      */
     suspend(): boolean;
     private _end;
+    private _untold;
     private _publishClosed;
     get message(): any;
     get connected(): boolean;
@@ -213,12 +237,20 @@ declare class WebSocketCore extends EventTarget {
      */
     get errorInfo(): WcsIoErrorInfo | null;
     get readyState(): number;
+    /**
+     * How the last connection ended (`{ code, reason, wasClean }`), or null before one has. `code` is the close event's:
+     * 1006 for a connection that was lost or never opened, the server's own (4000 – 4999) where it says why. A
+     * connection the element closed itself is told too: `close()` as 1000 or the code it was given, `staleAfter` as 4000
+     * `"stale"`. Kept while the next connection opens.
+     */
+    get closeInfo(): WcsWsCloseInfo | null;
     private _setMessage;
     private _setConnected;
     private _setLoading;
     private _setError;
     private _commitErrorInfo;
     private _setReadyState;
+    private _setCloseInfo;
     connect(url: string, options?: WebSocketConnectOptions): void;
     send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void;
     private _warnNotReady;
@@ -242,11 +274,10 @@ declare class WebSocketCore extends EventTarget {
     private _onMessage;
     private _onError;
     private _onClose;
-    private _scheduleReconnect;
+    private _reconnect;
     private _armStale;
     private _checkStale;
     private _clearStaleTimer;
-    private _clearReconnectTimer;
     private _removeListeners;
     private _closeInternal;
 }
@@ -277,6 +308,12 @@ declare class WcsWebSocket extends HTMLElement {
     set reconnectInterval(value: number | null | undefined);
     get reconnectJitter(): number;
     set reconnectJitter(value: number | null | undefined);
+    get reconnectBackoff(): number;
+    set reconnectBackoff(value: number | null | undefined);
+    get maxReconnectInterval(): number;
+    set maxReconnectInterval(value: number | null | undefined);
+    get reconnectOn(): string;
+    set reconnectOn(value: string | readonly number[] | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get binaryType(): BinaryType;
@@ -291,6 +328,7 @@ declare class WcsWebSocket extends HTMLElement {
     get error(): any;
     get errorInfo(): WcsIoErrorInfo | null;
     get readyState(): number;
+    get closeInfo(): WcsWsCloseInfo | null;
     get trigger(): boolean;
     set trigger(value: boolean);
     get send(): any;
@@ -348,4 +386,4 @@ declare global {
 }
 
 export { WCS_WEBSOCKET_ERROR_CODE, WcsWebSocket, WebSocketCore, bootstrapWebSocket, getConfig };
-export type { IWritableConfig, IWritableTagNames, WcsIoErrorInfo, WcsIoErrorPhase, WcsWsCommands, WcsWsCoreCommands, WcsWsCoreValues, WcsWsError, WcsWsInputs, WcsWsValues, WebSocketConnectOptions };
+export type { IWritableConfig, IWritableTagNames, WcsIoErrorInfo, WcsIoErrorPhase, WcsWsCloseInfo, WcsWsCommands, WcsWsCoreCommands, WcsWsCoreValues, WcsWsError, WcsWsInputs, WcsWsValues, WebSocketConnectOptions };

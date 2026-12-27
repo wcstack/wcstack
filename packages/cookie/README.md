@@ -4,7 +4,7 @@
 
 `@wcstack/cookie` gives the value of one cookie to your state, and follows it. `<wcs-cookie>` renders nothing.
 
-Since 5.1 (not released yet).
+Since 5.1.
 
 A server that puts a value in a cookie for the page to send back — the CSRF token of Laravel (`XSRF-TOKEN`) or Django (`csrftoken`) — replaces it at a login and a logout. A copy taken when the page loaded is then the old one. `<wcs-cookie>` keeps the state's value the cookie's:
 

@@ -734,6 +734,14 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "properties": [],
     "commands": []
   },
+  "wcs-fetch-defaults": {
+    "package": "fetch",
+    "hasWcBindable": false,
+    "observedAttributes": [],
+    "inputs": {},
+    "properties": [],
+    "commands": []
+  },
   "wcs-infinite-scroll": {
     "package": "fetch",
     "hasWcBindable": false,
@@ -1390,9 +1398,12 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "withCredentials": "with-credentials",
       "events": "events",
       "raw": "raw",
+      "endData": "end-data",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
       "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
       "maxReconnects": "max-reconnects",
       "staleAfter": "stale-after",
       "manual": "manual",
@@ -1424,11 +1435,14 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "hasWcBindable": true,
     "observedAttributes": [
       "storage-key",
-      "type"
+      "type",
+      "json"
     ],
     "inputs": {
       "storageKey": null,
       "type": null,
+      "json": null,
+      "validate": null,
       "value": null,
       "manual": null,
       "trigger": null
@@ -1438,6 +1452,7 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "loading",
       "error",
       "errorInfo",
+      "rejected",
       "trigger"
     ],
     "commands": [
@@ -1534,6 +1549,7 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "url": null,
       "method": null,
       "fieldName": null,
+      "body": null,
       "multiple": null,
       "maxSize": null,
       "accept": null,
@@ -1644,6 +1660,9 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
       "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
+      "reconnectOn": "reconnect-on",
       "maxReconnects": "max-reconnects",
       "binaryType": "binary-type",
       "staleAfter": "stale-after",
@@ -1658,6 +1677,7 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "error",
       "errorInfo",
       "readyState",
+      "closeInfo",
       "trigger",
       "send"
     ],

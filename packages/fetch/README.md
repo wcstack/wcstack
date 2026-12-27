@@ -699,7 +699,7 @@ While `authHeader` is `null` the request goes out with no `Authorization` header
 
 ### `<wcs-fetch-defaults>`
 
-Since 5.1 (not released yet). Headers for every `<wcs-fetch>` request of the page to its own origin: an `Accept` the server decides its answer by, a CSRF token. Put the `<wcs-fetch-header>`s directly in it, near the start of `<body>`:
+Since 5.1. Headers for every `<wcs-fetch>` request of the page to its own origin: an `Accept` the server decides its answer by, a CSRF token. Put the `<wcs-fetch-header>`s directly in it, near the start of `<body>`:
 
 ```html
 <wcs-fetch-defaults>
@@ -738,7 +738,7 @@ Example:
 </wcs-fetch>
 ```
 
-**Defining the tags yourself.** `@wcstack/fetch/auto` defines all its tags. A page that defines them itself — an autoloader's wrapper module, a scoped registry — has to define the helper tags too: since 4.6 the package exports their classes, `WcsFetchHeader` and `WcsFetchBody` (and `WcsFetchDefaults` since 5.1 (not released yet)), beside `WcsFetch` and `WcsInfiniteScroll`. An undefined `<wcs-fetch-header>` or `<wcs-fetch-body>` is a plain element, and its header or body is not sent; `<wcs-fetch>` then warns once (`[wcs/fetch-helper-undefined]`). For the autoloader, a wrapper that imports `/auto` defines every tag at once ([autoloader README](../autoloader/README.md#loading-wcstacks-own-tags)).
+**Defining the tags yourself.** `@wcstack/fetch/auto` defines all its tags. A page that defines them itself — an autoloader's wrapper module, a scoped registry — has to define the helper tags too: since 4.6 the package exports their classes, `WcsFetchHeader` and `WcsFetchBody` (and `WcsFetchDefaults` since 5.1), beside `WcsFetch` and `WcsInfiniteScroll`. An undefined `<wcs-fetch-header>` or `<wcs-fetch-body>` is a plain element, and its header or body is not sent; `<wcs-fetch>` then warns once (`[wcs/fetch-helper-undefined]`). For the autoloader, a wrapper that imports `/auto` defines every tag at once ([autoloader README](../autoloader/README.md#loading-wcstacks-own-tags)).
 
 ## wc-bindable-protocol
 

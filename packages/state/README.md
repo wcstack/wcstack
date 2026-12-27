@@ -258,10 +258,10 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/forms` | What a form does outside the `input` event: a field being composed (an IME) is not written, a value that arrives with no `input` event reaches state, a reset leaves the form and state in agreement — [Forms](#forms-what-happens-outside-the-input-event). Since 4.23 |
 | `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 |
 | `@wcstack/state/features/script-guard` | Refuses what a binding would have the browser run as script: `attr.on*:`, and a `javascript:` URL in `href` / `src` — [Security](#security). Since 5.0 |
-| `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: once, when what this update wrote is on the page — [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page). Since 5.1 (not released yet) |
+| `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: once, when what this update wrote is on the page — [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page). Since 5.1 |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
-| `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 (not released yet) |
+| `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 |
 
 A declaration whose add-on is missing does not fail quietly: it throws
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` when the state
@@ -301,7 +301,7 @@ The add-ons are named in two places, for two different reasons:
 | Who reads it | Only the split auto entry | Every entry: the split auto entry loads the missing add-ons; the other entries check that they are installed and fail the state with `[wcs/feature-not-installed]` otherwise |
 
 The names are `formats`, `diagnostics`, `temporal`, `list-keys`, `scopes`, `recursion`, `ssr`,
-`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `delegation` and `script-guard` (both since 5.0), `after-render` (since 5.1 (not released yet)). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
+`devtools`, `native-commands`, `release` (since 4.20), `forms` (since 4.23), `delegation` and `script-guard` (both since 5.0), `after-render` (since 5.1). Any other name in `features=` makes the split auto entry fail with `[wcs/feature-unknown]`
 before it defines `<wcs-state>`; in `$features` it fails that state (`[wcs/feature-unknown]` on the
 split auto entry, `[wcs/feature-not-installed]` elsewhere). A `$features` that is not an array throws
 `#46`, and a volume may not declare one. `v5-migration`, the add-on with which 4.34 told a page what 5.0
@@ -918,7 +918,7 @@ When a `<wcs-state>` binds its root (the document, a shadow root, or a Light DOM
 - **`<body>` and `<html>` themselves are not bound.** In a document the walk starts at the children of `<body>`: `data-wcs` on `<body>` (`class.dark: dark`, `onkeydown: onKey`) or on `<html>` (`attr.lang: lang`) does nothing. Put the binding on an element inside `<body>` — a wrapper, `<main>` — or write the value from `$connectedCallback` or a `$watch` (`document.documentElement.lang = this.lang`). Since 4.24, the `diagnostics` add-on says so, once per document (`[wcs/body-binding]`, the lint's code, where it is an error); up to 4.23 nothing did.
 - **A binding takes a path and filters, not an expression.** `!loading`, `count + 1`, `status === 'new'`, a ternary, a call with an argument (`format(date)`) and a template string are each read as the name of a path, and no such path exists. Write a filter (`loading|not`, `count|gt(0)`, `status|eq(new)`) or a getter. Since 4.30 the message says so — `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.` — where it used to offer a near name (`Did you mean "loading"?`), and `@wcstack/lint` reports it as `wcs/binding-expression`.
 - **`{{ }}` is read in text only.** In an attribute value (`href="/reports/{{ id }}"`, `class="row {{ kind }}"`, `alt="{{ title }}"`) it stays as written: bind the attribute (`data-wcs="attr.href: href"` with a getter that builds the string, `class.NAME:` for a class). Since 4.30 the diagnostics add-on says so once per tag and attribute, a few seconds after the page is ready (`[wcs/attribute-mustache]`), and the lint reports it (`wcs/attribute-mustache`). Up to 4.29 nothing did.
-- **A property name is written as the DOM spells it**: `textContent`, `readOnly`, `tabIndex`. On a native element a misspelt one (`textcontent:`, `disabeld:`, `vlaue:`) makes a new property of that name on the element, and nothing on the page changes. Since 5.1 (not released yet) the diagnostics add-on says so once per tag and name when the element has a near one (`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`), and so does `@wcstack/lint`. A name near none is left alone: it may be data of your own (`record: .` on a row).
+- **A property name is written as the DOM spells it**: `textContent`, `readOnly`, `tabIndex`. On a native element a misspelt one (`textcontent:`, `disabeld:`, `vlaue:`) makes a new property of that name on the element, and nothing on the page changes. Since 5.1 the diagnostics add-on says so once per tag and name when the element has a near one (`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`), and so does `@wcstack/lint`. A name near none is left alone: it may be data of your own (`record: .` on a row).
 - **`if:` / `for:` work on a `<template>` only.** On another element (`<p data-wcs="if: open">`, `<li data-wcs="for: items">`) the binding sets a property named `if` / `for` and nothing else: the element is always shown, the row is one. Put the element inside `<template data-wcs="if: open">`. Since 4.30: `[wcs/structural-element]` from the diagnostics add-on (the page's own elements; a row's are the lint's to see) and `wcs/structural-element` from the lint.
 - **`style:` takes a CSS string, not an object.** `style: bar` with `{ width: "40%" }` leaves the element without a style. Bind each property (`style.width: width`, the value a string with its unit — `pct|unit(%)`) or a string (`attr.style: css`). Since 4.30 the diagnostics add-on says so once per binding (`[wcs/style-object]`).
 - **An element marked `data-wcs-ignore` is not walked at all**, neither its own `data-wcs` nor anything in it: no `{{ }}`, `data-wcs` or comment binding there is read, at page level, inside templates, or in content the router hands over. It is the mark for markup the page did not write ([Security](#security)). The attribute is the bind attribute's name plus `-ignore`, so it follows `bindAttributeName`. Since 4.3.
@@ -1096,7 +1096,7 @@ document.addEventListener("htmx:beforeCleanupElement", (e) => {
 - **The binder is there once `@wcstack/state` has loaded** (`/auto`, or `bootstrapState()`); before that the slot is `undefined`. What is inserted before then, and still in the page, is bound by the first walk.
 - **Let go of what you throw away for good.** The bindings of a handed-over subtree live as long as the root's state: a page that replaces its search results for an hour kept every set it ever showed, and each change wrote into all of them. Since 4.20, `release(subtree)` (binder protocol version 2; the `release` add-on, in `@wcstack/state` and `/auto` — a `/core` page installs `@wcstack/state/features/release`) unregisters them and disposes the subtree's `for:` / `if:` views. Call it before or after the subtree leaves the page, and for what the page walk bound in a region as well (the server's first content there) — release takes whatever is bound under the node, handed over or not. Released nodes are not bound again: hand over new markup. Do not release what you put back later (a panel you hide and show again) — only the inserter knows that content is gone for good, which is why `@wcstack/router` never calls it.
 - **A copy of a bound page is not markup.** A history cache that restores a page as it was drawn — htmx's history (`hx-history`), Turbo's snapshot cache — brings back the rows and texts state rendered, with no `<template>` left to render from and no comment binding left to update: the page looks right and never changes. Turn that cache off for those pages (`hx-history="false"` on `<body>`; `<meta name="turbo-cache-control" content="no-cache">`), so that Back loads the page from the server. Since 4.20 the `diagnostics` add-on warns when a root binds such a copy (`[wcs/rendered-copy]`).
-- **A part kept across a page change stays with the state that bound it.** An element Turbo (`data-turbo-permanent`) or htmx (`hx-preserve`) keeps is not bound again by the new page's `<wcs-state>`: what it shows and what is typed there belong to the page before. Since 5.1 (not released yet) the `diagnostics` add-on warns (`[wcs/kept-binding]`). Give what outlives the page a state of its own ([islands](https://github.com/wcstack/wcstack/blob/main/docs/islands.md)).
+- **A part kept across a page change stays with the state that bound it.** An element Turbo (`data-turbo-permanent`) or htmx (`hx-preserve`) keeps is not bound again by the new page's `<wcs-state>`: what it shows and what is typed there belong to the page before. Since 5.1 the `diagnostics` add-on warns (`[wcs/kept-binding]`). Give what outlives the page a state of its own ([islands](https://github.com/wcstack/wcstack/blob/main/docs/islands.md)).
 - **Another library's attributes inside a `for:` / `if:` template** are cloned with its rows, after that library processed the page: htmx does not see an `hx-get` in a row unless `htmx.process()` is called on it.
 
 The whole picture — a server-rendered site with htmx or Turbo, islands on it, and a widget on another site's page — is in [docs/islands.md](../../docs/islands.md).
@@ -1582,7 +1582,7 @@ Inside state objects (getters / methods), the following APIs are available via `
 | `this.$setAll(path, indexes, value, options?)` | Write to every address matching a wildcard path |
 | `this.$update(path, indexes, fn)` | Since 4.16: change one address from its current value — `fn` runs at that row (see [`$update`](#update--change-one-address)) |
 | `this.$resolve(path, indexes, value?)` | Resolve a wildcard path with specific indexes |
-| `this.$afterRender(fn)` | Since 5.1 (not released yet): call `fn` once, when what this update writes is on the page ([`$afterRender`](#afterrender--once-when-this-update-is-on-the-page)) |
+| `this.$afterRender(fn)` | Since 5.1: call `fn` once, when what this update writes is on the page ([`$afterRender`](#afterrender--once-when-this-update-is-on-the-page)) |
 | `this.$postUpdate(path)` | Manually trigger update notification for a path. Since 5.0 a `*` in it is every row and an index that row: `$postUpdate("rows.*.label")` announces every row's label, `$postUpdate("rows.3.cells.*.text")` every cell of row 3, from anywhere. A path relative to the row (`.label`, `.cells.*.text`) is the caller's row on its own levels. One row: write its index (`` this.$postUpdate(`rows.${r}.label`) ``). Up to 4.x a `*` was the current row's index, as in a getter, and outside a row it announced nothing |
 | `this.$dependOn(path)` | Manually register a dependency for cache invalidation |
 | `this.$untracked(fn)` | Read values inside fn without registering dependencies |
@@ -2584,7 +2584,7 @@ Left out on purpose: the methods that write HTML, an attribute or the tree (`ins
 - **Arguments.** A native method receives the `emit` arguments unless the first one is an `Event`. An `on…: $command.x` binding emits no arguments since 5.0. Up to 4.x it emitted `(event, ...listIndexes)`, which no native method takes — `close(event)` would set the dialog's `returnValue` to `"[object PointerEvent]"`, `requestSubmit(event)` would throw — so a method is called with none when the first argument is an `Event`. From the state, `emit("saved")`, `emit({ preventScroll: true })` or `emit({ block: "center" })` pass through. A custom element's method still receives everything.
 - **The table decides, not the browser.** A method in the table binds in every browser (and on the server). Where a browser lacks it (`requestClose` in an older one), the call fails when the token is emitted and is reported like any subscriber that throws.
 - **Return values and errors** follow the custom elements': `emit` returns `checkValidity()`'s boolean or `play()`'s `Promise`. A method that throws (`showModal()` on a dialog already open non-modally, `showPopover()` on an element without `popover`) is reported with `console.error`, its place holds a rejected `Promise` (since 5.0), and the other subscribers still run. A rejected `Promise` is not caught: `await Promise.all(this.$command.play.emit())` from the state to handle an autoplay refusal.
-- **Rendering comes later.** Writes render in a microtask. Since 5.0 an emit applies first what the update wrote for the element and for what it is in, so `this.editing = true; this.$command.focusTitle.emit();` focuses an input whose wrapper's `hidden: editing|not` is off by then; up to 4.x the input was still hidden. An input inside an `if:` the same update opens is not built yet: emit once it is drawn, with [`this.$afterRender(() => this.$command.focusTitle.emit())`](#afterrender--once-when-this-update-is-on-the-page) since 5.1 (not released yet), or from `$renderedCallback`:
+- **Rendering comes later.** Writes render in a microtask. Since 5.0 an emit applies first what the update wrote for the element and for what it is in, so `this.editing = true; this.$command.focusTitle.emit();` focuses an input whose wrapper's `hidden: editing|not` is off by then; up to 4.x the input was still hidden. An input inside an `if:` the same update opens is not built yet: emit once it is drawn, with [`this.$afterRender(() => this.$command.focusTitle.emit())`](#afterrender--once-when-this-update-is-on-the-page) since 5.1, or from `$renderedCallback`:
 
   ```html
   <template data-wcs="if: editing">
@@ -3253,7 +3253,7 @@ All hooks except `$disconnectedCallback` support `async` — you can use `async/
 
 ### `$afterRender` — once, when this update is on the page
 
-Since 5.1 (not released yet). `this.$afterRender(fn)` calls `fn` once, when what this update writes is on the page: put a scroll position back after a zoom, focus the field an `if:` just opened, measure what was drawn.
+Since 5.1. `this.$afterRender(fn)` calls `fn` once, when what this update writes is on the page: put a scroll position back after a zoom, focus the field an `if:` just opened, measure what was drawn.
 
 ```js
 export default {
@@ -3326,7 +3326,7 @@ The first line is what `@wcstack/state` and `/auto` print, the second what `/cor
 | 2 | `path-readonly` (4.17) | `"<path>" is a getter without a setter` |
 | 3 | | `no row for "<path>"` |
 | 4 | | `cannot write "<path>": its parent is <value>` |
-| 5 | `handler-not-method` (since 5.1 (not released yet)) | `"<name>" is not a method` |
+| 5 | `handler-not-method` (since 5.1) | `"<name>" is not a method` |
 | 6 | | `$getAll("<path>"): no loop level in common with the context` |
 | 7 | | `$eqIndex("<path>") needs a list row scope.` |
 | 8 | `getter-write` while a getter is evaluated (4.17) | `"<path>" is written while the getter "<getter>" is evaluated: a getter only reads. …`; in a readonly callback `cannot write "<path>": this state is readonly.` (up to 4.16: `This state is readonly.`) |
@@ -3838,7 +3838,7 @@ To drive the page the way a user does, keep the state inline (methods included) 
 
 ### 2. Bare Node (no vitest)
 
-`@wcstack/server` already exports the globals swap it uses for SSR; reuse it, with `happy-dom` in your own `devDependencies` (since 5.1 (not released yet) the server no longer brings it). **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
+`@wcstack/server` already exports the globals swap it uses for SSR; reuse it, with `happy-dom` in your own `devDependencies` (since 5.1 the server no longer brings it). **Import `@wcstack/state` dynamically after `installGlobals`** — the element classes pick their base class when the module is evaluated, so a static import at the top of the file registers elements that happy-dom cannot construct:
 
 ```js
 import { Window } from "happy-dom";
@@ -3877,7 +3877,7 @@ it("matches the rendered snapshot", async () => {
 
 ## Computing without a page (`@wcstack/state/headless`)
 
-Since 5.1 (not released yet). The state file a page loads also computes where there is no DOM — an API route, a
+Since 5.1. The state file a page loads also computes where there is no DOM — an API route, a
 worker, an MCP server, a command-line tool — with no `<wcs-state>`, no happy-dom and no change to the file:
 
 ```js
@@ -3926,7 +3926,7 @@ The entry is one self-contained file, about 22 KB gzip, with the error sentences
 
 ### In React and Vue
 
-Since 5.1 (not released yet). A component library's page can compute with the same state file: `subscribe` tells
+Since 5.1. A component library's page can compute with the same state file: `subscribe` tells
 it when to read again. The state calls `fn` once before a `write` that changed something returns, and once per
 microtask for what a method writes after an `await`.
 
@@ -4032,7 +4032,7 @@ Installs every add-on (from `@wcstack/state`; the `/core` entry's `bootstrapStat
 | `builtinFilterAliases` | Kept for the tools that read it; empty (4.0 has no filter aliases) |
 | `analyzeContract()` | Dev-time contract analyzer; a no-op unless `enableContractAnalyzer` is on |
 
-`@wcstack/state/core` exports `bootstrapState`, `installFeatures`, `getBindingsReady`, `buildBindings`, `getConfig`, the Trusted Types functions, `defineState` and `VERSION`; each `@wcstack/state/features/<name>` exports its add-on as the default export. `@wcstack/state/headless` exports `createHeadlessState` and the type `HeadlessState`, since 5.1 (not released yet). Subpath entries for tooling: `@wcstack/state/parser` (the `data-wcs` parser as a DOM-free pure function), `@wcstack/state/manifest`, and `@wcstack/state/wcs-manifest.json` (the manifest as a prebuilt JSON file). The type `IStateElement` is exported too.
+`@wcstack/state/core` exports `bootstrapState`, `installFeatures`, `getBindingsReady`, `buildBindings`, `getConfig`, the Trusted Types functions, `defineState` and `VERSION`; each `@wcstack/state/features/<name>` exports its add-on as the default export. `@wcstack/state/headless` exports `createHeadlessState` and the type `HeadlessState`, since 5.1. Subpath entries for tooling: `@wcstack/state/parser` (the `data-wcs` parser as a DOM-free pure function), `@wcstack/state/manifest`, and `@wcstack/state/wcs-manifest.json` (the manifest as a prebuilt JSON file). The type `IStateElement` is exported too.
 
 ### `<wcs-state>` Element
 

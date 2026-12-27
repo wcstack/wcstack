@@ -5,6 +5,7 @@ const _config = {
         fetch: "wcs-fetch",
         fetchHeader: "wcs-fetch-header",
         fetchBody: "wcs-fetch-body",
+        fetchDefaults: "wcs-fetch-defaults",
         infiniteScroll: "wcs-infinite-scroll",
     },
 };
@@ -68,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/fetch","version":"5.0.0"};
+var pkg = {"name":"@wcstack/fetch","version":"5.1.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -868,6 +869,73 @@ class FetchCore extends EventTarget {
     }
 }
 
+// The elements in a document, in the order they were connected.
+const connected = new Set();
+/** The same origin as the page's. An opaque origin ("null": a sandboxed frame, a data: page) equals none. */
+function isSameOrigin(url, doc) {
+    const own = doc.defaultView?.location.origin;
+    if (own === undefined || own === "null")
+        return false;
+    try {
+        return new URL(url, doc.baseURI).origin === own;
+    }
+    catch {
+        return false; // the request itself says what is wrong with the url
+    }
+}
+/** Sets `name`, in place of the same name in any case. */
+function setHeader(headers, name, value) {
+    const lower = name.toLowerCase();
+    for (const key of Object.keys(headers))
+        if (key.toLowerCase() === lower)
+            delete headers[key];
+    headers[name] = value;
+}
+/** What the document's `<wcs-fetch-defaults>` add to a request to `url`: nothing where it goes to another origin. */
+function defaultHeaders(url, doc, onUndefined) {
+    const headers = {};
+    if (connected.size === 0 || !isSameOrigin(url, doc))
+        return headers;
+    for (const el of connected)
+        if (el.ownerDocument === doc)
+            el.addTo(headers, onUndefined);
+    return headers;
+}
+/**
+ * `<wcs-fetch-defaults>`: the `<wcs-fetch-header>`s directly in it go with every `<wcs-fetch>` request of the document to
+ * the page's own origin (issue #832) — an `Accept` a server decides its answer by, a CSRF token. Read when a request
+ * starts, so a bound `value:` is the one of that moment. A `<wcs-fetch>`'s own header, and a command's `init.headers`,
+ * replace one of the same name.
+ *
+ * Another origin gets none: a CSRF token or a session's header must not reach a third party because a url changed. Give
+ * such a request its headers in its own `<wcs-fetch>`.
+ *
+ * It declares no `wcBindable`, as `<wcs-fetch-header>` does not.
+ */
+class FetchDefaults extends HTMLElement {
+    connectedCallback() {
+        this.style.display = "none";
+        connected.add(this);
+    }
+    // (moved by moveBefore(): still in the document, and nothing starts again — docs/timing-and-firing-contract.md §25)
+    connectedMoveCallback() { }
+    disconnectedCallback() {
+        connected.delete(this);
+    }
+    addTo(headers, onUndefined) {
+        // children only: the headers of a <wcs-fetch> someone put in here are that element's
+        for (const el of this.children) {
+            if (el.localName !== config.tagNames.fetchHeader)
+                continue;
+            const header = el;
+            if (typeof header.hasHeader !== "boolean")
+                onUndefined();
+            else if (header.hasHeader)
+                setHeader(headers, header.headerName, header.headerValue);
+        }
+    }
+}
+
 let registered = false;
 function handleClick(event) {
     const target = event.target;
@@ -1356,18 +1424,28 @@ class Fetch extends HTMLElement {
             });
         }
     }
-    _collectHeaders() {
-        const headers = {};
+    // The document's <wcs-fetch-defaults> (a request to the page's own origin), then this element's, then the command's:
+    // the later one replaces the same name.
+    _collectHeaders(url, extra) {
+        const undefinedHeader = () => this._warnUndefinedHelper(config.tagNames.fetchHeader, "header");
+        const headers = defaultHeaders(url, this.ownerDocument, undefinedHeader);
+        const defaults = this.ownerDocument.querySelector(config.tagNames.fetchDefaults);
+        if (defaults !== null && !("addTo" in defaults))
+            this._warnUndefinedHelper(config.tagNames.fetchDefaults, "headers", "in this page");
         const headerElements = this.querySelectorAll(config.tagNames.fetchHeader);
         for (const el of headerElements) {
             if (typeof el.hasHeader !== "boolean") {
-                this._warnUndefinedHelper(config.tagNames.fetchHeader, "header");
+                undefinedHeader();
                 continue;
             }
             // a header without a value attribute is not sent (FetchHeader)
             if (el.hasHeader) {
-                headers[el.headerName] = el.headerValue;
+                setHeader(headers, el.headerName, el.headerValue);
             }
+        }
+        if (typeof extra === "object" && extra !== null) {
+            for (const [name, value] of Object.entries(extra))
+                setHeader(headers, name, value);
         }
         return headers;
     }
@@ -1499,13 +1577,13 @@ class Fetch extends HTMLElement {
      * autoloader's wrapper module, a scoped registry) defined `<wcs-fetch>` only (docs/seam-apps.md,
      * fw-inventory). Said once per element.
      */
-    _warnUndefinedHelper(tag, what) {
+    _warnUndefinedHelper(tag, what, where = `inside this <${config.tagNames.fetch}>`) {
         if (this._toldUndefinedHelper)
             return;
         this._toldUndefinedHelper = true;
-        console.warn(`[@wcstack/fetch] [wcs/fetch-helper-undefined] <${tag}> inside this <${config.tagNames.fetch}> is not ` +
-            `defined, so its ${what} is not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader and WcsFetchBody ` +
-            "with WcsFetch when the page defines the tags itself. (Said once per element.)", this);
+        console.warn(`[@wcstack/fetch] [wcs/fetch-helper-undefined] <${tag}> ${where} is not defined, so its ` +
+            `${what} ${what === "headers" ? "are" : "is"} not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader, ` +
+            "WcsFetchBody and WcsFetchDefaults with WcsFetch when the page defines the tags itself. (Said once per element.)", this);
     }
     _warnUnsafeAutoFetch() {
         const method = this.method;
@@ -1592,7 +1670,7 @@ class Fetch extends HTMLElement {
         // ready again (a request starts): a trigger refused in the next outage is said again
         if (requestUrl)
             this._toldTriggerWithoutUrl = false;
-        const headers = { ...this._collectHeaders(), ...(typeof options.headers === "object" ? options.headers : null) };
+        const headers = this._collectHeaders(requestUrl, options.headers);
         // Snapshot and reset `body` synchronously, before any await. The body is a
         // one-shot input; resetting it after the await (when another caller may have
         // already set a new body for the next request) would silently drop that value.
@@ -2169,6 +2247,7 @@ function registerComponents(registry = customElements) {
         [config.tagNames.fetch, Fetch],
         [config.tagNames.fetchHeader, FetchHeader],
         [config.tagNames.fetchBody, FetchBody],
+        [config.tagNames.fetchDefaults, FetchDefaults],
         [config.tagNames.infiniteScroll, InfiniteScroll],
     ]);
 }
@@ -2180,5 +2259,5 @@ function bootstrapFetch(userConfig, registry) {
     registerComponents(registry);
 }
 
-export { FetchCore, TRUSTED_TYPES_POLICY_SLOT, WCS_FETCH_ERROR_CODE, Fetch as WcsFetch, FetchBody as WcsFetchBody, FetchHeader as WcsFetchHeader, InfiniteScroll as WcsInfiniteScroll, bootstrapFetch, getConfig, getTrustedTypesPolicy, setTrustedTypesPolicy };
+export { FetchCore, TRUSTED_TYPES_POLICY_SLOT, WCS_FETCH_ERROR_CODE, Fetch as WcsFetch, FetchBody as WcsFetchBody, FetchDefaults as WcsFetchDefaults, FetchHeader as WcsFetchHeader, InfiniteScroll as WcsInfiniteScroll, bootstrapFetch, getConfig, getTrustedTypesPolicy, setTrustedTypesPolicy };
 //# sourceMappingURL=index.esm.js.map

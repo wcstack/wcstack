@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/tilt","version":"5.0.0"};
+var pkg = {"name":"@wcstack/tilt","version":"5.1.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.

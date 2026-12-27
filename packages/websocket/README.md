@@ -177,11 +177,11 @@ auto-reset:      true  → false  Dispatches wcs-ws:trigger-changed
 When the connection drops unexpectedly (a close code other than `1000`, or the ones `reconnect-on` names), `<wcs-ws>` automatically reconnects:
 
 - waits `reconnect-interval` ms (default: 3000), varied at random by `reconnect-jitter`: since 5.0, ±50% by default, so connections a deploy or a proxy switching over dropped together do not all come back in the same instant. `reconnect-jitter="0"` waits exactly, as up to 4.x
-- since 5.1 (not released yet), `reconnect-backoff="2"` waits twice as long before each further attempt (`3000`, `6000`, `12000`, …), up to `max-reconnect-interval` ms; without it the interval is fixed. See below
+- since 5.1, `reconnect-backoff="2"` waits twice as long before each further attempt (`3000`, `6000`, `12000`, …), up to `max-reconnect-interval` ms; without it the interval is fixed. See below
 - retries up to `max-reconnects` times (default: Infinity)
 - resets the retry count on successful reconnection
 
-**An outage that lasts minutes.** With a fixed interval every open tab keeps knocking at the same pace until the server is back. Back off instead (since 5.1 (not released yet)):
+**An outage that lasts minutes.** With a fixed interval every open tab keeps knocking at the same pace until the server is back. Back off instead (since 5.1):
 
 ```html
 <wcs-ws auto-reconnect reconnect-interval="1000" reconnect-backoff="2" max-reconnect-interval="30000"
@@ -193,9 +193,9 @@ When the connection drops unexpectedly (a close code other than `1000`, or the o
 - `max-reconnects` counts every attempt. When the connection opens, both the count and the wait start again.
 - It is not the default: a page used by one person comes back sooner with a fixed interval.
 
-**Which closes reconnect.** `reconnect-on="1006, 1012, 1013"` (since 5.1 (not released yet)) reconnects on the listed codes and no others — a server that closes with `4401` when the session expired is left closed, and `closeInfo` says so. `1000` can be listed. A connection `stale-after` gave up on reconnects whatever the list says.
+**Which closes reconnect.** `reconnect-on="1006, 1012, 1013"` (since 5.1) reconnects on the listed codes and no others — a server that closes with `4401` when the session expired is left closed, and `closeInfo` says so. `1000` can be listed. A connection `stale-after` gave up on reconnects whatever the list says.
 
-**Why it closed.** Since 5.1 (not released yet), `closeInfo` holds how the last connection ended, as `{ code, reason, wasClean }`. A server that says why with a code — `4000`–`4999`, which an application defines, or `1008` for a policy — can be read by the page:
+**Why it closed.** Since 5.1, `closeInfo` holds how the last connection ended, as `{ code, reason, wasClean }`. A server that says why with a code — `4000`–`4999`, which an application defines, or `1008` for a policy — can be read by the page:
 
 ```html
 <wcs-ws auto-reconnect data-wcs="url: socketUrl; connected: isConnected; closeInfo: lastClose"></wcs-ws>
@@ -229,7 +229,7 @@ These properties represent the current connection state and are the main observa
 | `error` | `WcsWsError \| Event \| null` | Connection or close error |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`), derived from `error`. Additive — the `error` shape is unchanged. |
 | `readyState` | `number` | WebSocket readyState constant |
-| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 (not released yet) |
+| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 |
 
 ### Input / command surface
 
@@ -423,9 +423,9 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `auto-reconnect` | `boolean` | `false` | Enable automatic reconnection |
 | `reconnect-interval` | `number` | `3000` | Reconnection delay in ms |
 | `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the delay varies by at random, from `0` (exact) to `1`. Since 5.0; 4.x waited exactly |
-| `reconnect-backoff` | `number` | `1` | What each further delay is multiplied by while the connection stays lost, `1` or more (`1`: a fixed interval). Since 5.1 (not released yet) |
-| `max-reconnect-interval` | `number` | — | The longest delay in ms, before the jitter. Since 5.1 (not released yet) |
-| `reconnect-on` | `string` | — | The close codes that reconnect: codes and ranges, e.g. `1006, 1012, 4000-4099`. Default: every code but `1000`. Since 5.1 (not released yet) |
+| `reconnect-backoff` | `number` | `1` | What each further delay is multiplied by while the connection stays lost, `1` or more (`1`: a fixed interval). Since 5.1 |
+| `max-reconnect-interval` | `number` | — | The longest delay in ms, before the jitter. Since 5.1 |
+| `reconnect-on` | `string` | — | The close codes that reconnect: codes and ranges, e.g. `1006, 1012, 4000-4099`. Default: every code but `1000`. Since 5.1 |
 | `max-reconnects` | `number` | `Infinity` | Maximum reconnection attempts |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | How incoming binary frames are surfaced on `message`. Any value other than `arraybuffer` normalizes to `blob` |
 | `stale-after` | `number` | `0` | Treat an open connection that received no message for this many milliseconds as lost (`0`: never). Read when connecting. Since 4.8 |
@@ -438,7 +438,7 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `error` | `WcsWsError \| Event \| null` | Error info |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Failure taxonomy (`code` / `phase` / `recoverable`), derived from `error` |
 | `readyState` | `number` | WebSocket readyState constant |
-| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 (not released yet) |
+| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 |
 | `binaryType` | `"blob" \| "arraybuffer"` | Binary frame representation (backs the `binary-type` attribute; default `blob`) |
 | `staleAfter` | `number` | Milliseconds without a message after which an open connection is treated as lost (backs the `stale-after` attribute; `0`: never). Since 4.8 |
 | `trigger` | `boolean` | Set to `true` to open connection |

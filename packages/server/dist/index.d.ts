@@ -1,7 +1,15 @@
-import { Window } from 'happy-dom';
-
 declare const GLOBALS_KEYS: string[];
-declare function installGlobals(window: Window): () => void;
+/**
+ * `installGlobals` に渡せる window。happy-dom のもの（どの版でも）でも `@wcstack/happy-dom` のものでもよい —
+ * 読むのは {@link GLOBALS_KEYS} の値だけ。Window のクラスで書くと、非公開のメンバーがあるので、描画に使う
+ * 版のものしか受け付けない型になる。
+ */
+interface GlobalsWindow {
+    readonly window: unknown;
+    readonly document: unknown;
+    readonly customElements: unknown;
+}
+declare function installGlobals(window: GlobalsWindow): () => void;
 /**
  * `"/"` で始まる URL を `baseUrl` で解決させる。`URL` のコンストラクタ（`new URL("/x")`）と `fetch("/x")` の
  * 両方 — `URL` を差し替えるだけでは、それを内部で使う Node の fetch（undici）にしか効かず、Bun と Deno の
@@ -338,4 +346,4 @@ declare class RenderCore extends EventTarget {
 }
 
 export { GLOBALS_KEYS, RenderCore, VERSION, installBaseUrl, installGlobals, renderToString, setInnerHTML, waitForReady };
-export type { BootstrapFunction, IWcBindable, IWcBindableProperty, RenderOptions, WaitForReadyOptions, WcsRenderValues };
+export type { BootstrapFunction, GlobalsWindow, IWcBindable, IWcBindableProperty, RenderOptions, WaitForReadyOptions, WcsRenderValues };

@@ -93,6 +93,13 @@ interface SseConnectOptions {
     /** When true, skip JSON auto-parsing and keep `data` as the raw string. */
     raw?: boolean;
     /**
+     * The `data` that ends the stream, compared with an event's text before it is parsed (default: none). A server
+     * that has sent everything closes the connection, and an EventSource answers a close by connecting again: a server
+     * that marks its end instead — Laravel's `</stream>`, `[DONE]` — is closed here for good, as `close()` does
+     * (no `autoReconnect`, no `staleAfter`). The marker itself is not delivered as `message` (#833).
+     */
+    endData?: string;
+    /**
      * Milliseconds without an event after which an open stream is treated as lost and reopened
      * (0 or absent: never). An EventSource does not notice a connection that died without being
      * closed — a laptop's sleep, a NAT that forgot it, a proxy — and stays OPEN; the server must send
@@ -113,6 +120,13 @@ interface SseConnectOptions {
      * instant (#856). 0 waits exactly `reconnectInterval`, as up to 4.x. The same as `<wcs-ws>`.
      */
     reconnectJitter?: number;
+    /**
+     * What each further wait is multiplied by while the stream stays closed, 1 or more (default 1: a fixed interval).
+     * While it backs off, the network coming back and the tab being shown again end the wait at once. Since 5.1 (#856).
+     */
+    reconnectBackoff?: number;
+    /** The longest wait in ms, before the jitter (default: none). Since 5.1 (#856). */
+    maxReconnectInterval?: number;
     /** Most reopens in a row (default Infinity); the count starts again when the stream opens. */
     maxReconnects?: number;
     /**
@@ -166,8 +180,12 @@ interface WcsSseInputs {
     withCredentials: boolean;
     events: string;
     raw: boolean;
+    endData: string;
     autoReconnect: boolean;
     reconnectInterval: number;
+    reconnectJitter: number;
+    reconnectBackoff: number;
+    maxReconnectInterval: number;
     maxReconnects: number;
     staleAfter: number;
     manual: boolean;
@@ -200,15 +218,13 @@ declare class SseCore extends EventTarget {
     private _withCredentials;
     private _events;
     private _raw;
+    private _endData;
     private _staleAfter;
     private _lastActivity;
     private _staleTimer;
     private _autoReconnect;
-    private _reconnectInterval;
-    private _reconnectJitter;
     private _maxReconnects;
     private _reconnectCount;
-    private _reconnectTimer;
     private _reconnectUrl;
     private _gen;
     private _connGen;
@@ -263,8 +279,7 @@ declare class SseCore extends EventTarget {
     private _onOpen;
     private _onMessage;
     private _onError;
-    private _scheduleReconnect;
-    private _clearReconnectTimer;
+    private _reconnectWait;
     private _removeListeners;
     private _armStale;
     private _checkStale;
@@ -299,12 +314,18 @@ declare class WcsSse extends HTMLElement {
     set events(value: string | null | undefined);
     get raw(): boolean;
     set raw(value: boolean | null | undefined);
+    get endData(): string;
+    set endData(value: string | null | undefined);
     get autoReconnect(): boolean;
     set autoReconnect(value: boolean | null | undefined);
     get reconnectInterval(): number;
     set reconnectInterval(value: number | null | undefined);
     get reconnectJitter(): number;
     set reconnectJitter(value: number | null | undefined);
+    get reconnectBackoff(): number;
+    set reconnectBackoff(value: number | null | undefined);
+    get maxReconnectInterval(): number;
+    set maxReconnectInterval(value: number | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get manual(): boolean;

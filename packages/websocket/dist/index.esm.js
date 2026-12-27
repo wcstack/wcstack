@@ -65,7 +65,77 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/websocket","version":"5.0.0"};
+var pkg = {"name":"@wcstack/websocket","version":"5.1.0"};
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /io-core/reconnect-wait.ts by scripts/sync-io-core.mjs.
+// Run `node scripts/sync-io-core.mjs` after editing the source.
+// ===========================================================================
+class ReconnectWait {
+    _interval = 3000;
+    _jitter = 0.5;
+    _backoff = 1;
+    _max = Infinity;
+    // how many waits there were since the connection last opened (or the page was woken): the power of `backoff`
+    _waits = 0;
+    _timer = null;
+    _run;
+    constructor(run) {
+        this._run = run;
+    }
+    get pending() {
+        return this._timer !== null;
+    }
+    configure(options) {
+        const { reconnectInterval, reconnectJitter: jitter, reconnectBackoff: backoff, maxReconnectInterval: max } = options;
+        this._interval = reconnectInterval ?? 3000;
+        // (a value out of range, NaN included, is the default)
+        this._jitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+        this._backoff = backoff !== undefined && backoff >= 1 ? backoff : 1;
+        this._max = max !== undefined && max > 0 ? max : Infinity;
+        this._waits = 0;
+    }
+    /** The connection opened: the next outage starts from `reconnectInterval` again. */
+    opened() {
+        this._waits = 0;
+    }
+    start() {
+        this.clear();
+        const wait = Math.min(this._interval * this._backoff ** this._waits++, this._max);
+        this._timer = setTimeout(this._end, wait * (1 + this._jitter * (2 * Math.random() - 1)));
+        if (this._backoff > 1)
+            this._listen("addEventListener");
+    }
+    clear() {
+        if (this._timer === null)
+            return;
+        clearTimeout(this._timer);
+        this._timer = null;
+        if (this._backoff > 1)
+            this._listen("removeEventListener");
+    }
+    _end = () => {
+        this.clear();
+        this._run();
+    };
+    _wake = () => {
+        // (`online` in a tab in the background too: what it shows should be current when the person returns)
+        if (navigator.onLine === false)
+            return;
+        this._waits = 0;
+        this._end();
+    };
+    _shown = () => {
+        if (document.visibilityState === "visible")
+            this._wake();
+    };
+    // (a Core can run where there is no window or no document)
+    _listen(method) {
+        globalThis[method]?.("online", this._wake);
+        globalThis.document?.[method]("visibilitychange", this._shown);
+    }
+}
 
 /**
  * websocketCapabilities.ts
@@ -132,6 +202,13 @@ function deriveWebSocketErrorInfo(error, code) {
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 const WS_CLOSED$1 = 3;
+// A connection the element closed itself, as `closeInfo` tells it: 1000 unless close() was given a code.
+const ownClose = (code = 1000, reason = "") => ({ code, reason, wasClean: true });
+// `reconnectOn` as [from, to] ranges; null (every code but 1000) when it names none.
+const closeCodes = (list = "") => {
+    const ranges = [...list.matchAll(/(?<![^\s,])(\d{4})(?:-(\d{4}))?(?![^\s,])/g)].map(([, from, to]) => [Number(from), Number(to ?? from)]);
+    return ranges.length > 0 ? ranges : null;
+};
 class WebSocketCore extends EventTarget {
     static wcBindable = {
         protocol: "wc-bindable",
@@ -148,6 +225,9 @@ class WebSocketCore extends EventTarget {
             // node, not a competing operation.
             { name: "errorInfo", event: "wcs-ws:error-info-changed", semantics: "state" },
             { name: "readyState", event: "wcs-ws:readystate-changed", semantics: "state" },
+            // How the last connection ended ({ code, reason, wasClean }), or null before one has (#855). Told before
+            // `connected` turns false, and kept while the next connection opens.
+            { name: "closeInfo", event: "wcs-ws:close-info-changed", semantics: "state" },
         ],
         // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): the members whose value must be truthy for the command
         // to be carried out. `send` while not connected is refused (`[wcs/command-not-ready]`: the message is lost). A binder
@@ -166,13 +246,19 @@ class WebSocketCore extends EventTarget {
     _error = null;
     _errorInfo = null;
     _readyState = WS_CLOSED$1;
+    _closeInfo = null;
+    // What close() asked of the socket at hand, whose close event is still to come
+    _asked = null;
     // 自動再接続
     _autoReconnect = false;
-    _reconnectInterval = 3000;
-    _reconnectJitter = 0.5;
+    _reconnectOn = null;
     _maxReconnects = Infinity;
     _reconnectCount = 0;
-    _reconnectTimer = null;
+    // start() はいつも今の世代の接続から呼ばれ、世代を進めるもの（connect・close・dispose）は待ちを外す
+    _reconnectWait = new ReconnectWait(() => {
+        this._reconnectCount++;
+        this._doConnect((this._attempt = {}));
+    });
     _url = "";
     _protocols = undefined;
     _binaryType = "blob";
@@ -230,7 +316,7 @@ class WebSocketCore extends EventTarget {
      * the back/forward cache, and reconnects on the way back.
      */
     suspend() {
-        const live = this._ws !== null || this._reconnectTimer !== null;
+        const live = this._ws !== null || this._reconnectWait.pending;
         // A socket still connecting is closed at once here, not when it opens (see _stop): a page
         // with a WebSocket in use is not put in the back/forward cache, and a page about to be
         // frozen runs no listener that would close it later. Chromium's warning is the price.
@@ -238,6 +324,7 @@ class WebSocketCore extends EventTarget {
         return live;
     }
     _end(abortConnecting) {
+        const closed = this._untold();
         this._gen++;
         this._stop(undefined, undefined, abortConnecting);
         // The socket's close event is dropped as stale (the generation moved) or, for a socket
@@ -245,12 +332,21 @@ class WebSocketCore extends EventTarget {
         // connection's end is published here (timing-and-firing-contract §22): a route the
         // element leaves keeps its nodes — bindings included — for the next entry, and
         // state would keep showing a connection that is gone.
-        this._publishClosed();
+        this._publishClosed(closed);
+    }
+    // The end of the socket at hand, when the element ends it without waiting for its close event: null when there is
+    // none, or when it was told already (a disposed socket stays here until its event comes).
+    _untold() {
+        return this._ws !== null && this._socketGen === this._gen ? this._asked ?? ownClose() : null;
     }
     // Stops when a listener of one of the events connects again: the rest would write the old
     // connection's end over the new one's state (#952). Returns whether it told all of them.
-    _publishClosed() {
+    _publishClosed(closed) {
         const gen = this._gen;
+        if (closed !== null)
+            this._setCloseInfo(closed);
+        if (gen !== this._gen)
+            return false;
         this._setConnected(false);
         if (gen !== this._gen)
             return false;
@@ -283,6 +379,15 @@ class WebSocketCore extends EventTarget {
     }
     get readyState() {
         return this._readyState;
+    }
+    /**
+     * How the last connection ended (`{ code, reason, wasClean }`), or null before one has. `code` is the close event's:
+     * 1006 for a connection that was lost or never opened, the server's own (4000 – 4999) where it says why. A
+     * connection the element closed itself is told too: `close()` as 1000 or the code it was given, `staleAfter` as 4000
+     * `"stale"`. Kept while the next connection opens.
+     */
+    get closeInfo() {
+        return this._closeInfo;
     }
     // --- State setters with event dispatch ---
     _setMessage(message) {
@@ -354,6 +459,14 @@ class WebSocketCore extends EventTarget {
             bubbles: true,
         }));
     }
+    // Not same-value guarded: each close is an occurrence of its own, with an object of its own.
+    _setCloseInfo(info) {
+        this._closeInfo = info;
+        this._target.dispatchEvent(new CustomEvent("wcs-ws:close-info-changed", {
+            detail: info,
+            bubbles: true,
+        }));
+    }
     // --- Public API ---
     connect(url, options = {}) {
         // never-throw (§3.6): 引数バリデーション失敗は例外ではなく error プロパティに
@@ -364,20 +477,20 @@ class WebSocketCore extends EventTarget {
             return;
         }
         // 新しい接続を開始するため世代を更新し、進行中のソケット/再接続を無効化する。
+        const closed = this._untold();
         this._gen++;
         const attempt = (this._attempt = {});
         // 既存の接続をクローズ
         this._intentionalClose = true;
-        this._closeInternal();
+        this._closeInternal(closed);
         // 旧接続の終わりを受けた側が、次の connect() か close() を先に呼んだ
         if (this._attempt !== attempt)
             return;
         this._url = url;
         this._protocols = options.protocols;
         this._autoReconnect = options.autoReconnect ?? false;
-        this._reconnectInterval = options.reconnectInterval ?? 3000;
-        const jitter = options.reconnectJitter;
-        this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+        this._reconnectWait.configure(options);
+        this._reconnectOn = closeCodes(options.reconnectOn);
         this._maxReconnects = options.maxReconnects ?? Infinity;
         this._binaryType = options.binaryType ?? "blob";
         this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
@@ -404,10 +517,11 @@ class WebSocketCore extends EventTarget {
             "It goes to `error` too. Send once `connected` is true. (Said once until the WebSocket connects again.)", this._target);
     }
     close(code, reason) {
+        const live = this._ws !== null;
         if (this._stop(code, reason, false)) {
             // The socket was still connecting and is let go: its close event will not reach the core,
             // so the end is published now (timing-and-firing-contract §22).
-            this._publishClosed();
+            this._publishClosed(live ? ownClose(code, reason) : null);
         }
     }
     /**
@@ -420,7 +534,7 @@ class WebSocketCore extends EventTarget {
      */
     _stop(code, reason, abortConnecting) {
         this._intentionalClose = true;
-        this._clearReconnectTimer();
+        this._reconnectWait.clear();
         this._clearStaleTimer();
         const starting = this._attempt !== null;
         this._attempt = null;
@@ -429,6 +543,7 @@ class WebSocketCore extends EventTarget {
             return starting;
         if (abortConnecting || ws.readyState !== WS_CONNECTING) {
             ws.close(code, reason);
+            this._asked ??= ownClose(code, reason);
             return false;
         }
         this._removeListeners();
@@ -475,6 +590,7 @@ class WebSocketCore extends EventTarget {
         // _socketGen と this._gen を突き合わせて判定する）。
         const gen = this._gen;
         this._socketGen = gen;
+        this._asked = null;
         try {
             this._ws = this._protocols
                 ? new WebSocket(this._url, this._protocols)
@@ -500,6 +616,7 @@ class WebSocketCore extends EventTarget {
         if (this._socketGen !== this._gen)
             return;
         this._reconnectCount = 0;
+        this._reconnectWait.opened();
         // ready again: a send refused in the next outage is said again
         this._toldNotReady = false;
         this._lastActivity = Date.now();
@@ -542,25 +659,20 @@ class WebSocketCore extends EventTarget {
         this._ws = null;
         if (this._socketGen !== this._gen)
             return;
+        // close() にコードを渡さなければ、ブラウザは 1005（コード無し）と言う: 要素が自分で閉じたことは 1000 と知らせる
+        const { code, reason, wasClean } = event;
+        const closed = { code: this._intentionalClose && code === 1005 ? 1000 : code, reason, wasClean };
         // 受けた側がつなぎ直したら、残りの知らせと再接続の予約は新しい接続のものに触れない
-        if (!this._publishClosed())
+        if (!this._publishClosed(closed))
             return;
-        // 異常クローズ時の自動再接続（正常終了 1000 は除外）
-        if (!this._intentionalClose && this._autoReconnect && event.code !== 1000 && this._reconnectCount < this._maxReconnects) {
-            this._scheduleReconnect();
-        }
+        // 自動再接続。reconnectOn が無ければ異常クローズ（正常終了 1000 以外）のすべて
+        const lost = this._reconnectOn?.some(([from, to]) => from <= code && code <= to) ?? code !== 1000;
+        if (lost)
+            this._reconnect();
     };
-    _scheduleReconnect() {
-        const gen = this._gen;
-        this._clearReconnectTimer();
-        this._reconnectTimer = setTimeout(() => {
-            this._reconnectTimer = null;
-            // dispose()/再 connect() でこの再接続が無効化されていたら何もしない。
-            if (gen !== this._gen)
-                return;
-            this._reconnectCount++;
-            this._doConnect((this._attempt = {}));
-        }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
+    _reconnect() {
+        if (!this._intentionalClose && this._autoReconnect && this._reconnectCount < this._maxReconnects)
+            this._reconnectWait.start();
     }
     // stale-after の見張り。開いている間、最後の open / メッセージから staleAfter ms 何も届かなければ、
     // 接続は失われたとみなす（docs/seam-apps.md、shift-desk: 閉じられずに死んだ接続 — スリープ・NAT・
@@ -593,23 +705,16 @@ class WebSocketCore extends EventTarget {
             // a socket that cannot be closed any more is gone anyway
         }
         const gen = this._gen;
-        if (!this._publishClosed())
+        if (!this._publishClosed({ code: 4000, reason: "stale", wasClean: false }))
             return;
         this._setError({ message: `No message for ${this._staleAfter} ms: the connection is treated as lost.` }, WCS_WEBSOCKET_ERROR_CODE.ConnectionError);
-        if (gen === this._gen && !this._intentionalClose && this._autoReconnect && this._reconnectCount < this._maxReconnects) {
-            this._scheduleReconnect();
-        }
+        if (gen === this._gen)
+            this._reconnect();
     };
     _clearStaleTimer() {
         if (this._staleTimer !== null) {
             clearTimeout(this._staleTimer);
             this._staleTimer = null;
-        }
-    }
-    _clearReconnectTimer() {
-        if (this._reconnectTimer !== null) {
-            clearTimeout(this._reconnectTimer);
-            this._reconnectTimer = null;
         }
     }
     _removeListeners() {
@@ -621,8 +726,8 @@ class WebSocketCore extends EventTarget {
         this._ws.removeEventListener("error", this._onError);
         this._ws.removeEventListener("close", this._onClose);
     }
-    _closeInternal() {
-        this._clearReconnectTimer();
+    _closeInternal(closed) {
+        this._reconnectWait.clear();
         this._clearStaleTimer();
         const ws = this._ws;
         if (ws) {
@@ -639,7 +744,9 @@ class WebSocketCore extends EventTarget {
         }
         // 旧接続の状態をリセット（コンストラクタ例外時に stale 状態が残るのを防止）
         const gen = this._gen;
-        if (this._connected) {
+        if (closed !== null)
+            this._setCloseInfo(closed);
+        if (gen === this._gen && this._connected) {
             this._setConnected(false);
         }
         if (gen === this._gen && this._readyState !== WS_CLOSED$1) {
@@ -813,6 +920,9 @@ class WcsWebSocket extends HTMLElement {
             { name: "autoReconnect", attribute: "auto-reconnect" },
             { name: "reconnectInterval", attribute: "reconnect-interval" },
             { name: "reconnectJitter", attribute: "reconnect-jitter" },
+            { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+            { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
+            { name: "reconnectOn", attribute: "reconnect-on" },
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "binaryType", attribute: "binary-type" },
             { name: "staleAfter", attribute: "stale-after" },
@@ -948,6 +1058,30 @@ class WcsWebSocket extends HTMLElement {
     set reconnectJitter(value) {
         reflectAttribute(this, "reconnect-jitter", value);
     }
+    // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+    // max-reconnect-interval ms (default: none)
+    get reconnectBackoff() {
+        const parsed = Number(this.getAttribute("reconnect-backoff"));
+        return parsed >= 1 ? parsed : 1;
+    }
+    set reconnectBackoff(value) {
+        reflectAttribute(this, "reconnect-backoff", value);
+    }
+    get maxReconnectInterval() {
+        const parsed = Number(this.getAttribute("max-reconnect-interval"));
+        return parsed > 0 ? parsed : Infinity;
+    }
+    set maxReconnectInterval(value) {
+        reflectAttribute(this, "max-reconnect-interval", value);
+    }
+    // reconnect-on: the close codes that reconnect (`1006, 1012, 4000-4099`; default: every code but 1000)
+    get reconnectOn() {
+        return this.getAttribute("reconnect-on") || "";
+    }
+    // (an array of codes is written as "1006,1012")
+    set reconnectOn(value) {
+        reflectAttribute(this, "reconnect-on", value);
+    }
     get maxReconnects() {
         const attr = this.getAttribute("max-reconnects");
         const parsed = attr ? parseInt(attr, 10) : Infinity;
@@ -998,6 +1132,9 @@ class WcsWebSocket extends HTMLElement {
     get readyState() {
         return this._core.readyState;
     }
+    get closeInfo() {
+        return this._core.closeInfo;
+    }
     // --- Command properties ---
     get trigger() {
         return this._trigger;
@@ -1043,6 +1180,9 @@ class WcsWebSocket extends HTMLElement {
             autoReconnect: this.autoReconnect,
             reconnectInterval: this.reconnectInterval,
             reconnectJitter: this.reconnectJitter,
+            reconnectBackoff: this.reconnectBackoff,
+            maxReconnectInterval: this.maxReconnectInterval,
+            reconnectOn: this.reconnectOn,
             maxReconnects: this.maxReconnects,
             binaryType: this.binaryType,
             staleAfter: this.staleAfter,

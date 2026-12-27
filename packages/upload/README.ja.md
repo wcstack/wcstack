@@ -189,7 +189,7 @@ npm install @wcstack/upload
 
 ### 5. 署名付き URL へ、ファイルをそのまま送る
 
-署名付きの URL（S3 とその互換のストレージの presigned URL、Rails の Active Storage の direct upload）は、ファイルの中身をそのまま本文に受け取り、`multipart/form-data` を拒むか、包みごと保存します。5.1（未リリース）から、`body="raw"` がファイルの中身を本文にします。`progress`・`error`・`abort()` は同じです:
+署名付きの URL（S3 とその互換のストレージの presigned URL、Rails の Active Storage の direct upload）は、ファイルの中身をそのまま本文に受け取り、`multipart/form-data` を拒むか、包みごと保存します。5.1 から、`body="raw"` がファイルの中身を本文にします。`progress`・`error`・`abort()` は同じです:
 
 ```html
 <wcs-upload method="PUT" body="raw"
@@ -214,7 +214,7 @@ npm install @wcstack/upload
 | `url` | `string` | `""` | アップロード先エンドポイント |
 | `method` | `string` | `"POST"` | HTTP メソッド |
 | `field-name` | `string` | `"file"` | FormData のフィールド名 |
-| `body` | `"multipart" \| "raw"` | `"multipart"` | `raw` は、1 つのファイルの中身をそのまま本文にして送る（[署名付き URL](#5-署名付き-url-へファイルをそのまま送る)）。ほかの値は `multipart`。5.1（未リリース）から |
+| `body` | `"multipart" \| "raw"` | `"multipart"` | `raw` は、1 つのファイルの中身をそのまま本文にして送る（[署名付き URL](#5-署名付き-url-へファイルをそのまま送る)）。ほかの値は `multipart`。5.1 から |
 | `multiple` | `boolean` | `false` | 複数ファイル対応を表す宣言用フラグのみ。ファイル数を強制しない（`multiple` の有無に関わらず `files` のファイルはすべて送信される） |
 | `max-size` | `number` | `Infinity` | 許容最大ファイルサイズ（byte） |
 | `accept` | `string` | `""` | 許可する MIME type または拡張子 |

@@ -36,7 +36,7 @@ var import_node_path = require("node:path");
 function createFileReader(htmlPath, read = (p) => (0, import_node_fs.readFileSync)(p, "utf8"), root) {
   const base = (0, import_node_path.dirname)(htmlPath);
   const rootDir = root === void 0 ? void 0 : (0, import_node_path.resolve)(root);
-  const cache2 = /* @__PURE__ */ new Map();
+  const cache3 = /* @__PURE__ */ new Map();
   return (relativePath) => {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(relativePath) || relativePath.startsWith("//")) {
       return void 0;
@@ -50,8 +50,8 @@ function createFileReader(htmlPath, read = (p) => (0, import_node_fs.readFileSyn
     } else {
       target = (0, import_node_path.resolve)(base, relativePath);
     }
-    if (cache2.has(relativePath)) {
-      return cache2.get(relativePath);
+    if (cache3.has(relativePath)) {
+      return cache3.get(relativePath);
     }
     let content;
     try {
@@ -62,7 +62,7 @@ function createFileReader(htmlPath, read = (p) => (0, import_node_fs.readFileSyn
     } catch {
       content = void 0;
     }
-    cache2.set(relativePath, content);
+    cache3.set(relativePath, content);
     return content;
   };
 }
@@ -245,6 +245,13 @@ var WcsDiagnosticCode = {
   FilterArgEnum: "wcs/filter-arg-enum",
   BindingPathMissing: "wcs/binding-path-missing",
   BindingTypeExpectation: "wcs/binding-type-expectation",
+  // ネイティブ要素に無いプロパティ名で、近い名前（打ち間違い）がある（`<input data-wcs="valeu: name">`、`textcontent:`、
+  // `disabeld:`）。値は要素に新しくできた同名のプロパティに入り、画面は変わらない。近い名前が無いときは黙る（行のデータを
+  // 要素に置く書き方がある）。カスタム要素は見ない。warning。ランタイムの diagnostics も同じ code（5.1、#954・#957）。
+  PropertyUnknown: "wcs/property-unknown",
+  // `on*:` の右辺が、関数でないと分かっている値（`onclick: title` と `title: "abc"`）。ランタイムはイベントのたびに
+  // `"title" is not a method`（#5）を記録し、何も動かない。型が分からないとき・値の無い null のときは黙る。error（5.1、#954）。
+  HandlerNotMethod: "wcs/handler-not-method",
   TokenUndeclared: "wcs/token-undeclared",
   TokenMisconfigured: "wcs/token-misconfigured",
   // 宣言したコマンドトークンを emit する（スクリプトの `.emit()`・マークアップの `on*: $command.x`）のに、どの
@@ -672,7 +679,10 @@ var WcsDiagnosticCode = {
   // `<wcs-storage key="…">`（と `attr.key:`、`<パス>.key` を渡すスプレッド）。5.0 は `key` を読まず、要素にはキーが無いので、
   // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
   // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
-  StorageKeyRemoved: "wcs/storage-key-removed"
+  StorageKeyRemoved: "wcs/storage-key-removed",
+  // `<wcs-storage>` の `validate:` を `value:` の後に書いた: 束縛は書いた順に当たるので、最初の読み込みの値は確かめる前に
+  // state に入る（service/storageValidateValidator.ts、#945）。warning。
+  StorageValidateAfterValue: "wcs/storage-validate-after-value"
   // (`wcs/v5-migration`, the info 4.34 announced 5.0 with, was retired in 5.0: what it said is the behavior now, or an error
   // of its own code — wcs/template-syntax for `attr.on*:`, wcs/behavior-invalid for `$behavior`'s two, wcs/storage-key-removed)
 };
@@ -729,7 +739,7 @@ function editDistance(a, b, max) {
   }
   return prev[b.length];
 }
-function didYouMean(input, candidates) {
+function didYouMean(input, candidates, max = 2) {
   if (input.length === 0) {
     return "";
   }
@@ -738,7 +748,7 @@ function didYouMean(input, candidates) {
   }
   const folded = input.toLowerCase();
   let best = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const candidate of candidates) {
     const distance = editDistance(folded, candidate.toLowerCase(), 2);
     if (distance < bestDistance) {
@@ -943,14 +953,14 @@ function parseFilters(filterTextList, filterIOType, sourceText) {
     return { filterName, ...parseFilterArgsWithLiterals(argsText) };
   });
 }
-function splitFilters(part, filterIOType, cache2) {
+function splitFilters(part, filterIOType, cache22) {
   const pos = indexOfOutsideQuotes(part, FILTER_SEPARATOR);
   if (pos === -1) return [part.trim(), []];
   const filtersText = part.slice(pos + 1).trim();
-  let filters = cache2.get(filtersText);
+  let filters = cache22.get(filtersText);
   if (filters === void 0) {
     filters = parseFilters(splitOutsideQuotes(filtersText, FILTER_SEPARATOR).map(trimFn), filterIOType, part);
-    cache2.set(filtersText, filters);
+    cache22.set(filtersText, filters);
   }
   return [part.slice(0, pos).trim(), filters];
 }
@@ -1042,7 +1052,7 @@ var SENTENCES = {
   [
     5
     /* NotAMethod */
-  ]: (name) => `"${name}" is not a method`,
+  ]: (name) => `[wcs/handler-not-method] "${name}" is not a method`,
   [
     6
     /* GetAllNoCommonLevel */
@@ -1940,10 +1950,10 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
   return elements;
 }
 function createTemplateTester(html) {
-  const tags = collectTemplateTags(html);
+  const tags2 = collectTemplateTags(html);
   return (offset2) => {
     let depth = 0;
-    for (const tag of tags) {
+    for (const tag of tags2) {
       if (tag.at >= offset2) break;
       depth = tag.close ? Math.max(0, depth - 1) : depth + 1;
     }
@@ -1951,10 +1961,10 @@ function createTemplateTester(html) {
   };
 }
 function createTemplateChain(html) {
-  const tags = collectTemplateTags(html);
+  const tags2 = collectTemplateTags(html);
   return (offset2) => {
     const open = [];
-    for (const tag of tags) {
+    for (const tag of tags2) {
       if (tag.at >= offset2) break;
       if (!tag.close) open.push(tag.at);
       else if (open.length > 0) open.pop();
@@ -1964,7 +1974,7 @@ function createTemplateChain(html) {
 }
 function collectTemplateTags(html) {
   const lower2 = asciiLowerCase(html);
-  const tags = [];
+  const tags2 = [];
   let pos = 0;
   while (pos < html.length) {
     const lt2 = html.indexOf("<", pos);
@@ -1981,10 +1991,10 @@ function collectTemplateTags(html) {
       continue;
     }
     const tag = /^<(\/?)template(?=[\s/>])/i.exec(html.slice(lt2, lt2 + 11));
-    if (tag !== null) tags.push({ at: lt2, close: tag[1] === "/" });
+    if (tag !== null) tags2.push({ at: lt2, close: tag[1] === "/" });
     pos = lt2 + 1;
   }
-  return tags;
+  return tags2;
 }
 function findScriptJsonById(html, id) {
   return findScriptJsonBlock(html, id)?.content ?? null;
@@ -2210,7 +2220,7 @@ var config = {
   locale: typeof document !== "undefined" ? document.documentElement?.lang || "en" : "en",
   enableContractAnalyzer: false
 };
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard", "after-render"];
 var NATIVE_COMMANDS = {
   "*": ["focus", "blur", "click", "scrollIntoView", "showPopover", "hidePopover", "togglePopover"],
   "dialog": ["show", "showModal", "close", "requestClose"],
@@ -2777,7 +2787,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.0.0";
+var version = "5.1.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -2801,6 +2811,407 @@ var STRUCTURAL_DIRECTIVES = [...STRUCTURAL_BINDING_TYPE_SET2].map((name) => ({
   name,
   ...STRUCTURAL_DIRECTIVE_INFO[name]
 }));
+
+// src/service/generated/domProperties.generated.ts
+var DOM_INTERFACES = {
+  ARIAMixin: ["", "", "", "ariaActiveDescendantElement ariaAtomic ariaAutoComplete ariaBrailleLabel ariaBrailleRoleDescription ariaBusy ariaChecked ariaColCount ariaColIndex ariaColIndexText ariaColSpan ariaControlsElements ariaCurrent ariaDescribedByElements ariaDescription ariaDetailsElements ariaDisabled ariaErrorMessageElements ariaExpanded ariaFlowToElements ariaHasPopup ariaHidden ariaInvalid ariaKeyShortcuts ariaLabel ariaLabelledByElements ariaLevel ariaLive ariaModal ariaMultiLine ariaMultiSelectable ariaOrientation ariaOwnsElements ariaPlaceholder ariaPosInSet ariaPressed ariaReadOnly ariaRelevant ariaRequired ariaRoleDescription ariaRowCount ariaRowIndex ariaRowIndexText ariaRowSpan ariaSelected ariaSetSize ariaSort ariaValueMax ariaValueMin ariaValueNow ariaValueText role"],
+  Animatable: ["", "", "", "animate getAnimations"],
+  ChildNode: ["Node", "", "", "after before remove replaceWith"],
+  Element: ["Node ARIAMixin Animatable ChildNode NonDocumentTypeChildNode ParentNode Slottable", "", "scrollLeft scrollTop", "addEventListener attachShadow attributes checkVisibility classList className clientHeight clientLeft clientTop clientWidth closest computedStyleMap currentCSSZoom getAttribute getAttributeNS getAttributeNames getAttributeNode getAttributeNodeNS getBoundingClientRect getClientRects getElementsByClassName getElementsByTagName getElementsByTagNameNS getHTML hasAttribute hasAttributeNS hasAttributes hasPointerCapture id innerHTML insertAdjacentElement insertAdjacentHTML insertAdjacentText localName matches namespaceURI onfullscreenchange onfullscreenerror outerHTML ownerDocument part prefix releasePointerCapture removeAttribute removeAttributeNS removeAttributeNode removeEventListener requestFullscreen requestPointerLock scroll scrollBy scrollHeight scrollIntoView scrollTo scrollWidth setAttribute setAttributeNS setAttributeNode setAttributeNodeNS setHTMLUnsafe setPointerCapture shadowRoot slot tagName textContent toggleAttribute webkitMatchesSelector"],
+  ElementCSSInlineStyle: ["", "", "", "attributeStyleMap style"],
+  ElementContentEditable: ["", "", "", "contentEditable enterKeyHint inputMode isContentEditable"],
+  EventTarget: ["", "", "", "addEventListener dispatchEvent removeEventListener"],
+  GlobalEventHandlers: ["", "", "", "addEventListener onabort onanimationcancel onanimationend onanimationiteration onanimationstart onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata ongotpointercapture oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onlostpointercapture onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onpointercancel onpointerdown onpointerenter onpointerleave onpointermove onpointerout onpointerover onpointerrawupdate onpointerup onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onselectionchange onselectstart onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle ontouchcancel ontouchend ontouchmove ontouchstart ontransitioncancel ontransitionend ontransitionrun ontransitionstart onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel removeEventListener"],
+  HTMLAnchorElement: ["HTMLElement HTMLHyperlinkElementUtils", "", "", "addEventListener charset coords download hreflang name ping referrerPolicy rel relList removeEventListener rev shape target text type"],
+  HTMLAreaElement: ["HTMLElement HTMLHyperlinkElementUtils", "noHref", "", "addEventListener alt coords download ping referrerPolicy rel relList removeEventListener shape target"],
+  HTMLAudioElement: ["HTMLMediaElement", "", "", "addEventListener removeEventListener"],
+  HTMLBRElement: ["HTMLElement", "", "", "addEventListener clear removeEventListener"],
+  HTMLBaseElement: ["HTMLElement", "", "", "addEventListener href removeEventListener target"],
+  HTMLBodyElement: ["HTMLElement WindowEventHandlers", "", "", "aLink addEventListener background bgColor link removeEventListener text vLink"],
+  HTMLButtonElement: ["HTMLElement PopoverInvokerElement", "disabled formNoValidate", "", "addEventListener checkValidity form formAction formEnctype formMethod formTarget labels name removeEventListener reportValidity setCustomValidity type validationMessage validity value willValidate"],
+  HTMLCanvasElement: ["HTMLElement", "", "height width", "addEventListener captureStream getContext removeEventListener toBlob toDataURL transferControlToOffscreen"],
+  HTMLDListElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener"],
+  HTMLDataElement: ["HTMLElement", "", "", "addEventListener removeEventListener value"],
+  HTMLDataListElement: ["HTMLElement", "", "", "addEventListener options removeEventListener"],
+  HTMLDetailsElement: ["HTMLElement", "open", "", "addEventListener name removeEventListener"],
+  HTMLDialogElement: ["HTMLElement", "open", "", "addEventListener close removeEventListener requestClose returnValue show showModal"],
+  HTMLDirectoryElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener"],
+  HTMLDivElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLElement: ["Element ElementCSSInlineStyle ElementContentEditable GlobalEventHandlers HTMLOrSVGElement", "autocorrect draggable hidden inert spellcheck translate", "", "accessKey accessKeyLabel addEventListener attachInternals autocapitalize click dir hidePopover innerText lang offsetHeight offsetLeft offsetParent offsetTop offsetWidth outerText popover removeEventListener showPopover title togglePopover writingSuggestions"],
+  HTMLEmbedElement: ["HTMLElement", "", "", "addEventListener align getSVGDocument height name removeEventListener src type width"],
+  HTMLFieldSetElement: ["HTMLElement", "disabled", "", "addEventListener checkValidity elements form name removeEventListener reportValidity setCustomValidity type validationMessage validity willValidate"],
+  HTMLFontElement: ["HTMLElement", "", "", "addEventListener color face removeEventListener size"],
+  HTMLFormElement: ["HTMLElement", "noValidate", "", "acceptCharset action addEventListener autocomplete checkValidity elements encoding enctype length method name rel relList removeEventListener reportValidity requestSubmit reset submit target"],
+  HTMLFrameElement: ["HTMLElement", "noResize", "", "addEventListener contentDocument contentWindow frameBorder longDesc marginHeight marginWidth name removeEventListener scrolling src"],
+  HTMLFrameSetElement: ["HTMLElement WindowEventHandlers", "", "", "addEventListener cols removeEventListener rows"],
+  HTMLHRElement: ["HTMLElement", "noShade", "", "addEventListener align color removeEventListener size width"],
+  HTMLHeadElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLHeadingElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLHtmlElement: ["HTMLElement", "", "", "addEventListener removeEventListener version"],
+  HTMLHyperlinkElementUtils: ["", "", "", "hash host hostname href origin password pathname port protocol search toString username"],
+  HTMLIFrameElement: ["HTMLElement", "allowFullscreen", "", "addEventListener align allow contentDocument contentWindow frameBorder getSVGDocument height loading longDesc marginHeight marginWidth name referrerPolicy removeEventListener sandbox scrolling src srcdoc width"],
+  HTMLImageElement: ["HTMLElement", "isMap", "height hspace vspace width", "addEventListener align alt border complete crossOrigin currentSrc decode decoding fetchPriority loading longDesc lowsrc name naturalHeight naturalWidth referrerPolicy removeEventListener sizes src srcset useMap x y"],
+  HTMLInputElement: ["HTMLElement PopoverInvokerElement", "checked defaultChecked disabled formNoValidate indeterminate multiple readOnly required webkitdirectory", "height maxLength minLength size valueAsNumber width", "accept addEventListener align alt autocomplete capture checkValidity defaultValue dirName files form formAction formEnctype formMethod formTarget labels list max min name pattern placeholder removeEventListener reportValidity select selectionDirection selectionEnd selectionStart setCustomValidity setRangeText setSelectionRange showPicker src step stepDown stepUp type useMap validationMessage validity value valueAsDate webkitEntries willValidate"],
+  HTMLLIElement: ["HTMLElement", "", "value", "addEventListener removeEventListener type"],
+  HTMLLabelElement: ["HTMLElement", "", "", "addEventListener control form htmlFor removeEventListener"],
+  HTMLLegendElement: ["HTMLElement", "", "", "addEventListener align form removeEventListener"],
+  HTMLLinkElement: ["HTMLElement LinkStyle", "disabled", "", "addEventListener as blocking charset crossOrigin fetchPriority href hreflang imageSizes imageSrcset integrity media referrerPolicy rel relList removeEventListener rev sizes target type"],
+  HTMLMapElement: ["HTMLElement", "", "", "addEventListener areas name removeEventListener"],
+  HTMLMarqueeElement: ["HTMLElement", "trueSpeed", "hspace loop scrollAmount scrollDelay vspace", "addEventListener behavior bgColor direction height removeEventListener start stop width"],
+  HTMLMediaElement: ["HTMLElement", "autoplay controls defaultMuted disableRemotePlayback loop muted preservesPitch", "currentTime defaultPlaybackRate playbackRate volume", "HAVE_CURRENT_DATA HAVE_ENOUGH_DATA HAVE_FUTURE_DATA HAVE_METADATA HAVE_NOTHING NETWORK_EMPTY NETWORK_IDLE NETWORK_LOADING NETWORK_NO_SOURCE addEventListener addTextTrack buffered canPlayType crossOrigin currentSrc duration ended error fastSeek load mediaKeys networkState onencrypted onwaitingforkey pause paused play played preload readyState remote removeEventListener seekable seeking setMediaKeys setSinkId sinkId src srcObject textTracks"],
+  HTMLMenuElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener"],
+  HTMLMetaElement: ["HTMLElement", "", "", "addEventListener content httpEquiv media name removeEventListener scheme"],
+  HTMLMeterElement: ["HTMLElement", "", "high low max min optimum value", "addEventListener labels removeEventListener"],
+  HTMLModElement: ["HTMLElement", "", "", "addEventListener cite dateTime removeEventListener"],
+  HTMLOListElement: ["HTMLElement", "compact reversed", "start", "addEventListener removeEventListener type"],
+  HTMLObjectElement: ["HTMLElement", "declare", "hspace vspace", "addEventListener align archive border checkValidity code codeBase codeType contentDocument contentWindow data form getSVGDocument height name removeEventListener reportValidity setCustomValidity standby type useMap validationMessage validity width willValidate"],
+  HTMLOptGroupElement: ["HTMLElement", "disabled", "", "addEventListener label removeEventListener"],
+  HTMLOptionElement: ["HTMLElement", "defaultSelected disabled selected", "", "addEventListener form index label removeEventListener text value"],
+  HTMLOrSVGElement: ["", "autofocus", "tabIndex", "blur dataset focus nonce"],
+  HTMLOutputElement: ["HTMLElement", "", "", "addEventListener checkValidity defaultValue form htmlFor labels name removeEventListener reportValidity setCustomValidity type validationMessage validity value willValidate"],
+  HTMLParagraphElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLParamElement: ["HTMLElement", "", "", "addEventListener name removeEventListener type value valueType"],
+  HTMLPictureElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLPreElement: ["HTMLElement", "", "width", "addEventListener removeEventListener"],
+  HTMLProgressElement: ["HTMLElement", "", "max value", "addEventListener labels position removeEventListener"],
+  HTMLQuoteElement: ["HTMLElement", "", "", "addEventListener cite removeEventListener"],
+  HTMLScriptElement: ["HTMLElement", "async defer noModule", "", "addEventListener blocking charset crossOrigin event fetchPriority htmlFor integrity referrerPolicy removeEventListener src text type"],
+  HTMLSelectElement: ["HTMLElement", "disabled multiple required", "length selectedIndex size", "add addEventListener autocomplete checkValidity form item labels name namedItem options remove removeEventListener reportValidity selectedOptions setCustomValidity showPicker type validationMessage validity value willValidate"],
+  HTMLSlotElement: ["HTMLElement", "", "", "addEventListener assign assignedElements assignedNodes name removeEventListener"],
+  HTMLSourceElement: ["HTMLElement", "", "height width", "addEventListener media removeEventListener sizes src srcset type"],
+  HTMLSpanElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLStyleElement: ["HTMLElement LinkStyle", "disabled", "", "addEventListener blocking media removeEventListener type"],
+  HTMLTableCaptionElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLTableCellElement: ["HTMLElement", "noWrap", "colSpan rowSpan", "abbr addEventListener align axis bgColor cellIndex ch chOff headers height removeEventListener scope vAlign width"],
+  HTMLTableColElement: ["HTMLElement", "", "span", "addEventListener align ch chOff removeEventListener vAlign width"],
+  HTMLTableElement: ["HTMLElement", "", "", "addEventListener align bgColor border caption cellPadding cellSpacing createCaption createTBody createTFoot createTHead deleteCaption deleteRow deleteTFoot deleteTHead frame insertRow removeEventListener rows rules summary tBodies tFoot tHead width"],
+  HTMLTableRowElement: ["HTMLElement", "", "", "addEventListener align bgColor cells ch chOff deleteCell insertCell removeEventListener rowIndex sectionRowIndex vAlign"],
+  HTMLTableSectionElement: ["HTMLElement", "", "", "addEventListener align ch chOff deleteRow insertRow removeEventListener rows vAlign"],
+  HTMLTemplateElement: ["HTMLElement", "shadowRootClonable shadowRootDelegatesFocus shadowRootSerializable", "", "addEventListener content removeEventListener shadowRootMode"],
+  HTMLTextAreaElement: ["HTMLElement", "disabled readOnly required", "cols maxLength minLength rows selectionEnd selectionStart", "addEventListener autocomplete checkValidity defaultValue dirName form labels name placeholder removeEventListener reportValidity select selectionDirection setCustomValidity setRangeText setSelectionRange textLength type validationMessage validity value willValidate wrap"],
+  HTMLTimeElement: ["HTMLElement", "", "", "addEventListener dateTime removeEventListener"],
+  HTMLTitleElement: ["HTMLElement", "", "", "addEventListener removeEventListener text"],
+  HTMLTrackElement: ["HTMLElement", "default", "", "ERROR LOADED LOADING NONE addEventListener kind label readyState removeEventListener src srclang track"],
+  HTMLUListElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener type"],
+  HTMLUnknownElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLVideoElement: ["HTMLMediaElement", "disablePictureInPicture playsInline", "height width", "addEventListener cancelVideoFrameCallback getVideoPlaybackQuality onenterpictureinpicture onleavepictureinpicture poster removeEventListener requestPictureInPicture requestVideoFrameCallback videoHeight videoWidth"],
+  LinkStyle: ["", "", "", "sheet"],
+  MathMLElement: ["Element ElementCSSInlineStyle GlobalEventHandlers HTMLOrSVGElement", "", "", "addEventListener removeEventListener"],
+  Node: ["EventTarget", "", "", "ATTRIBUTE_NODE CDATA_SECTION_NODE COMMENT_NODE DOCUMENT_FRAGMENT_NODE DOCUMENT_NODE DOCUMENT_POSITION_CONTAINED_BY DOCUMENT_POSITION_CONTAINS DOCUMENT_POSITION_DISCONNECTED DOCUMENT_POSITION_FOLLOWING DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC DOCUMENT_POSITION_PRECEDING DOCUMENT_TYPE_NODE ELEMENT_NODE ENTITY_NODE ENTITY_REFERENCE_NODE NOTATION_NODE PROCESSING_INSTRUCTION_NODE TEXT_NODE appendChild baseURI childNodes cloneNode compareDocumentPosition contains firstChild getRootNode hasChildNodes insertBefore isConnected isDefaultNamespace isEqualNode isSameNode lastChild lookupNamespaceURI lookupPrefix nextSibling nodeName nodeType nodeValue normalize ownerDocument parentElement parentNode previousSibling removeChild replaceChild textContent"],
+  NonDocumentTypeChildNode: ["", "", "", "nextElementSibling previousElementSibling"],
+  ParentNode: ["Node", "", "", "append childElementCount children firstElementChild lastElementChild prepend querySelector querySelectorAll replaceChildren"],
+  PopoverInvokerElement: ["", "", "", "popoverTargetAction popoverTargetElement"],
+  SVGAElement: ["SVGGraphicsElement SVGURIReference", "", "", "addEventListener rel relList removeEventListener target"],
+  SVGAnimateElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGAnimateMotionElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGAnimateTransformElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGAnimatedPoints: ["", "", "", "animatedPoints points"],
+  SVGAnimationElement: ["SVGElement SVGTests", "", "", "addEventListener beginElement beginElementAt endElement endElementAt getCurrentTime getSimpleDuration getStartTime removeEventListener targetElement"],
+  SVGCircleElement: ["SVGGeometryElement", "", "", "addEventListener cx cy r removeEventListener"],
+  SVGClipPathElement: ["SVGElement", "", "", "addEventListener clipPathUnits removeEventListener transform"],
+  SVGComponentTransferFunctionElement: ["SVGElement", "", "", "SVG_FECOMPONENTTRANSFER_TYPE_DISCRETE SVG_FECOMPONENTTRANSFER_TYPE_GAMMA SVG_FECOMPONENTTRANSFER_TYPE_IDENTITY SVG_FECOMPONENTTRANSFER_TYPE_LINEAR SVG_FECOMPONENTTRANSFER_TYPE_TABLE SVG_FECOMPONENTTRANSFER_TYPE_UNKNOWN addEventListener amplitude exponent intercept offset removeEventListener slope tableValues type"],
+  SVGDefsElement: ["SVGGraphicsElement", "", "", "addEventListener removeEventListener"],
+  SVGDescElement: ["SVGElement", "", "", "addEventListener removeEventListener"],
+  SVGElement: ["Element ElementCSSInlineStyle GlobalEventHandlers HTMLOrSVGElement", "", "", "addEventListener className ownerSVGElement removeEventListener viewportElement"],
+  SVGEllipseElement: ["SVGGeometryElement", "", "", "addEventListener cx cy removeEventListener rx ry"],
+  SVGFEBlendElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_FEBLEND_MODE_COLOR SVG_FEBLEND_MODE_COLOR_BURN SVG_FEBLEND_MODE_COLOR_DODGE SVG_FEBLEND_MODE_DARKEN SVG_FEBLEND_MODE_DIFFERENCE SVG_FEBLEND_MODE_EXCLUSION SVG_FEBLEND_MODE_HARD_LIGHT SVG_FEBLEND_MODE_HUE SVG_FEBLEND_MODE_LIGHTEN SVG_FEBLEND_MODE_LUMINOSITY SVG_FEBLEND_MODE_MULTIPLY SVG_FEBLEND_MODE_NORMAL SVG_FEBLEND_MODE_OVERLAY SVG_FEBLEND_MODE_SATURATION SVG_FEBLEND_MODE_SCREEN SVG_FEBLEND_MODE_SOFT_LIGHT SVG_FEBLEND_MODE_UNKNOWN addEventListener in1 in2 mode removeEventListener"],
+  SVGFEColorMatrixElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_FECOLORMATRIX_TYPE_HUEROTATE SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA SVG_FECOLORMATRIX_TYPE_MATRIX SVG_FECOLORMATRIX_TYPE_SATURATE SVG_FECOLORMATRIX_TYPE_UNKNOWN addEventListener in1 removeEventListener type values"],
+  SVGFEComponentTransferElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 removeEventListener"],
+  SVGFECompositeElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_FECOMPOSITE_OPERATOR_ARITHMETIC SVG_FECOMPOSITE_OPERATOR_ATOP SVG_FECOMPOSITE_OPERATOR_IN SVG_FECOMPOSITE_OPERATOR_OUT SVG_FECOMPOSITE_OPERATOR_OVER SVG_FECOMPOSITE_OPERATOR_UNKNOWN SVG_FECOMPOSITE_OPERATOR_XOR addEventListener in1 in2 k1 k2 k3 k4 operator removeEventListener"],
+  SVGFEConvolveMatrixElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_EDGEMODE_DUPLICATE SVG_EDGEMODE_NONE SVG_EDGEMODE_UNKNOWN SVG_EDGEMODE_WRAP addEventListener bias divisor edgeMode in1 kernelMatrix kernelUnitLengthX kernelUnitLengthY orderX orderY preserveAlpha removeEventListener targetX targetY"],
+  SVGFEDiffuseLightingElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener diffuseConstant in1 kernelUnitLengthX kernelUnitLengthY removeEventListener surfaceScale"],
+  SVGFEDisplacementMapElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_CHANNEL_A SVG_CHANNEL_B SVG_CHANNEL_G SVG_CHANNEL_R SVG_CHANNEL_UNKNOWN addEventListener in1 in2 removeEventListener scale xChannelSelector yChannelSelector"],
+  SVGFEDistantLightElement: ["SVGElement", "", "", "addEventListener azimuth elevation removeEventListener"],
+  SVGFEDropShadowElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener dx dy in1 removeEventListener setStdDeviation stdDeviationX stdDeviationY"],
+  SVGFEFloodElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncAElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncBElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncGElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncRElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEGaussianBlurElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 removeEventListener setStdDeviation stdDeviationX stdDeviationY"],
+  SVGFEImageElement: ["SVGElement SVGFilterPrimitiveStandardAttributes SVGURIReference", "", "", "addEventListener preserveAspectRatio removeEventListener"],
+  SVGFEMergeElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener removeEventListener"],
+  SVGFEMergeNodeElement: ["SVGElement", "", "", "addEventListener in1 removeEventListener"],
+  SVGFEMorphologyElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_MORPHOLOGY_OPERATOR_DILATE SVG_MORPHOLOGY_OPERATOR_ERODE SVG_MORPHOLOGY_OPERATOR_UNKNOWN addEventListener in1 operator radiusX radiusY removeEventListener"],
+  SVGFEOffsetElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener dx dy in1 removeEventListener"],
+  SVGFEPointLightElement: ["SVGElement", "", "", "addEventListener removeEventListener x y z"],
+  SVGFESpecularLightingElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 kernelUnitLengthX kernelUnitLengthY removeEventListener specularConstant specularExponent surfaceScale"],
+  SVGFESpotLightElement: ["SVGElement", "", "", "addEventListener limitingConeAngle pointsAtX pointsAtY pointsAtZ removeEventListener specularExponent x y z"],
+  SVGFETileElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 removeEventListener"],
+  SVGFETurbulenceElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_STITCHTYPE_NOSTITCH SVG_STITCHTYPE_STITCH SVG_STITCHTYPE_UNKNOWN SVG_TURBULENCE_TYPE_FRACTALNOISE SVG_TURBULENCE_TYPE_TURBULENCE SVG_TURBULENCE_TYPE_UNKNOWN addEventListener baseFrequencyX baseFrequencyY numOctaves removeEventListener seed stitchTiles type"],
+  SVGFilterElement: ["SVGElement SVGURIReference", "", "", "addEventListener filterUnits height primitiveUnits removeEventListener width x y"],
+  SVGFilterPrimitiveStandardAttributes: ["", "", "", "height result width x y"],
+  SVGFitToViewBox: ["", "", "", "preserveAspectRatio viewBox"],
+  SVGForeignObjectElement: ["SVGGraphicsElement", "", "", "addEventListener height removeEventListener width x y"],
+  SVGGElement: ["SVGGraphicsElement", "", "", "addEventListener removeEventListener"],
+  SVGGeometryElement: ["SVGGraphicsElement", "", "", "addEventListener getPointAtLength getTotalLength isPointInFill isPointInStroke pathLength removeEventListener"],
+  SVGGradientElement: ["SVGElement SVGURIReference", "", "", "SVG_SPREADMETHOD_PAD SVG_SPREADMETHOD_REFLECT SVG_SPREADMETHOD_REPEAT SVG_SPREADMETHOD_UNKNOWN addEventListener gradientTransform gradientUnits removeEventListener spreadMethod"],
+  SVGGraphicsElement: ["SVGElement SVGTests", "", "", "addEventListener getBBox getCTM getScreenCTM removeEventListener transform"],
+  SVGImageElement: ["SVGGraphicsElement SVGURIReference", "", "", "addEventListener crossOrigin height preserveAspectRatio removeEventListener width x y"],
+  SVGLineElement: ["SVGGeometryElement", "", "", "addEventListener removeEventListener x1 x2 y1 y2"],
+  SVGLinearGradientElement: ["SVGGradientElement", "", "", "addEventListener removeEventListener x1 x2 y1 y2"],
+  SVGMPathElement: ["SVGElement SVGURIReference", "", "", "addEventListener removeEventListener"],
+  SVGMarkerElement: ["SVGElement SVGFitToViewBox", "", "", "SVG_MARKERUNITS_STROKEWIDTH SVG_MARKERUNITS_UNKNOWN SVG_MARKERUNITS_USERSPACEONUSE SVG_MARKER_ORIENT_ANGLE SVG_MARKER_ORIENT_AUTO SVG_MARKER_ORIENT_UNKNOWN addEventListener markerHeight markerUnits markerWidth orientAngle orientType refX refY removeEventListener setOrientToAngle setOrientToAuto"],
+  SVGMaskElement: ["SVGElement", "", "", "addEventListener height maskContentUnits maskUnits removeEventListener width x y"],
+  SVGMetadataElement: ["SVGElement", "", "", "addEventListener removeEventListener"],
+  SVGPathElement: ["SVGGeometryElement", "", "", "addEventListener getPointAtLength getTotalLength pathLength removeEventListener"],
+  SVGPatternElement: ["SVGElement SVGFitToViewBox SVGURIReference", "", "", "addEventListener height patternContentUnits patternTransform patternUnits removeEventListener width x y"],
+  SVGPolygonElement: ["SVGGeometryElement SVGAnimatedPoints", "", "", "addEventListener removeEventListener"],
+  SVGPolylineElement: ["SVGGeometryElement SVGAnimatedPoints", "", "", "addEventListener removeEventListener"],
+  SVGRadialGradientElement: ["SVGGradientElement", "", "", "addEventListener cx cy fr fx fy r removeEventListener"],
+  SVGRectElement: ["SVGGeometryElement", "", "", "addEventListener height removeEventListener rx ry width x y"],
+  SVGSVGElement: ["SVGGraphicsElement SVGFitToViewBox WindowEventHandlers", "", "currentScale", "addEventListener animationsPaused checkEnclosure checkIntersection createSVGAngle createSVGLength createSVGMatrix createSVGNumber createSVGPoint createSVGRect createSVGTransform createSVGTransformFromMatrix currentTranslate deselectAll forceRedraw getCurrentTime getElementById getEnclosureList getIntersectionList height pauseAnimations removeEventListener setCurrentTime suspendRedraw unpauseAnimations unsuspendRedraw unsuspendRedrawAll width x y"],
+  SVGScriptElement: ["SVGElement SVGURIReference", "", "", "addEventListener removeEventListener type"],
+  SVGSetElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGStopElement: ["SVGElement", "", "", "addEventListener offset removeEventListener"],
+  SVGStyleElement: ["SVGElement LinkStyle", "disabled", "", "addEventListener media removeEventListener title type"],
+  SVGSwitchElement: ["SVGGraphicsElement", "", "", "addEventListener removeEventListener"],
+  SVGSymbolElement: ["SVGElement SVGFitToViewBox", "", "", "addEventListener removeEventListener"],
+  SVGTSpanElement: ["SVGTextPositioningElement", "", "", "addEventListener removeEventListener"],
+  SVGTests: ["", "", "", "requiredExtensions systemLanguage"],
+  SVGTextContentElement: ["SVGGraphicsElement", "", "", "LENGTHADJUST_SPACING LENGTHADJUST_SPACINGANDGLYPHS LENGTHADJUST_UNKNOWN addEventListener getCharNumAtPosition getComputedTextLength getEndPositionOfChar getExtentOfChar getNumberOfChars getRotationOfChar getStartPositionOfChar getSubStringLength lengthAdjust removeEventListener selectSubString textLength"],
+  SVGTextElement: ["SVGTextPositioningElement", "", "", "addEventListener removeEventListener"],
+  SVGTextPathElement: ["SVGTextContentElement SVGURIReference", "", "", "TEXTPATH_METHODTYPE_ALIGN TEXTPATH_METHODTYPE_STRETCH TEXTPATH_METHODTYPE_UNKNOWN TEXTPATH_SPACINGTYPE_AUTO TEXTPATH_SPACINGTYPE_EXACT TEXTPATH_SPACINGTYPE_UNKNOWN addEventListener method removeEventListener spacing startOffset"],
+  SVGTextPositioningElement: ["SVGTextContentElement", "", "", "addEventListener dx dy removeEventListener rotate x y"],
+  SVGTitleElement: ["SVGElement", "", "", "addEventListener removeEventListener"],
+  SVGURIReference: ["", "", "", "href"],
+  SVGUseElement: ["SVGGraphicsElement SVGURIReference", "", "", "addEventListener height removeEventListener width x y"],
+  SVGViewElement: ["SVGElement SVGFitToViewBox", "", "", "addEventListener removeEventListener"],
+  Slottable: ["", "", "", "assignedSlot"],
+  WindowEventHandlers: ["", "", "", "addEventListener onafterprint onbeforeprint onbeforeunload ongamepadconnected ongamepaddisconnected onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage onunhandledrejection onunload removeEventListener"]
+};
+var DOM_TAGS = {
+  "a": "HTMLAnchorElement SVGAElement",
+  "abbr": "HTMLElement",
+  "acronym": "HTMLElement",
+  "address": "HTMLElement",
+  "animate": "SVGAnimateElement",
+  "animateMotion": "SVGAnimateMotionElement",
+  "animateTransform": "SVGAnimateTransformElement",
+  "annotation": "MathMLElement",
+  "annotation-xml": "MathMLElement",
+  "applet": "HTMLUnknownElement",
+  "area": "HTMLAreaElement",
+  "article": "HTMLElement",
+  "aside": "HTMLElement",
+  "audio": "HTMLAudioElement",
+  "b": "HTMLElement",
+  "base": "HTMLBaseElement",
+  "basefont": "HTMLElement",
+  "bdi": "HTMLElement",
+  "bdo": "HTMLElement",
+  "bgsound": "HTMLUnknownElement",
+  "big": "HTMLElement",
+  "blink": "HTMLUnknownElement",
+  "blockquote": "HTMLQuoteElement",
+  "body": "HTMLBodyElement",
+  "br": "HTMLBRElement",
+  "button": "HTMLButtonElement",
+  "canvas": "HTMLCanvasElement",
+  "caption": "HTMLTableCaptionElement",
+  "center": "HTMLElement",
+  "circle": "SVGCircleElement",
+  "cite": "HTMLElement",
+  "clipPath": "SVGClipPathElement",
+  "code": "HTMLElement",
+  "col": "HTMLTableColElement",
+  "colgroup": "HTMLTableColElement",
+  "data": "HTMLDataElement",
+  "datalist": "HTMLDataListElement",
+  "dd": "HTMLElement",
+  "defs": "SVGDefsElement",
+  "del": "HTMLModElement",
+  "desc": "SVGDescElement",
+  "details": "HTMLDetailsElement",
+  "dfn": "HTMLElement",
+  "dialog": "HTMLDialogElement",
+  "dir": "HTMLDirectoryElement",
+  "div": "HTMLDivElement",
+  "dl": "HTMLDListElement",
+  "dt": "HTMLElement",
+  "ellipse": "SVGEllipseElement",
+  "em": "HTMLElement",
+  "embed": "HTMLEmbedElement",
+  "feBlend": "SVGFEBlendElement",
+  "feColorMatrix": "SVGFEColorMatrixElement",
+  "feComponentTransfer": "SVGFEComponentTransferElement",
+  "feComposite": "SVGFECompositeElement",
+  "feConvolveMatrix": "SVGFEConvolveMatrixElement",
+  "feDiffuseLighting": "SVGFEDiffuseLightingElement",
+  "feDisplacementMap": "SVGFEDisplacementMapElement",
+  "feDistantLight": "SVGFEDistantLightElement",
+  "feDropShadow": "SVGFEDropShadowElement",
+  "feFlood": "SVGFEFloodElement",
+  "feFuncA": "SVGFEFuncAElement",
+  "feFuncB": "SVGFEFuncBElement",
+  "feFuncG": "SVGFEFuncGElement",
+  "feFuncR": "SVGFEFuncRElement",
+  "feGaussianBlur": "SVGFEGaussianBlurElement",
+  "feImage": "SVGFEImageElement",
+  "feMerge": "SVGFEMergeElement",
+  "feMergeNode": "SVGFEMergeNodeElement",
+  "feMorphology": "SVGFEMorphologyElement",
+  "feOffset": "SVGFEOffsetElement",
+  "fePointLight": "SVGFEPointLightElement",
+  "feSpecularLighting": "SVGFESpecularLightingElement",
+  "feSpotLight": "SVGFESpotLightElement",
+  "feTile": "SVGFETileElement",
+  "feTurbulence": "SVGFETurbulenceElement",
+  "fieldset": "HTMLFieldSetElement",
+  "figcaption": "HTMLElement",
+  "figure": "HTMLElement",
+  "filter": "SVGFilterElement",
+  "font": "HTMLFontElement",
+  "footer": "HTMLElement",
+  "foreignObject": "SVGForeignObjectElement",
+  "form": "HTMLFormElement",
+  "frame": "HTMLFrameElement",
+  "frameset": "HTMLFrameSetElement",
+  "g": "SVGGElement",
+  "h1": "HTMLHeadingElement",
+  "h2": "HTMLHeadingElement",
+  "h3": "HTMLHeadingElement",
+  "h4": "HTMLHeadingElement",
+  "h5": "HTMLHeadingElement",
+  "h6": "HTMLHeadingElement",
+  "head": "HTMLHeadElement",
+  "header": "HTMLElement",
+  "hgroup": "HTMLElement",
+  "hr": "HTMLHRElement",
+  "html": "HTMLHtmlElement",
+  "i": "HTMLElement",
+  "iframe": "HTMLIFrameElement",
+  "image": "SVGImageElement",
+  "img": "HTMLImageElement",
+  "input": "HTMLInputElement",
+  "ins": "HTMLModElement",
+  "isindex": "HTMLUnknownElement",
+  "kbd": "HTMLElement",
+  "keygen": "HTMLUnknownElement",
+  "label": "HTMLLabelElement",
+  "legend": "HTMLLegendElement",
+  "li": "HTMLLIElement",
+  "line": "SVGLineElement",
+  "linearGradient": "SVGLinearGradientElement",
+  "link": "HTMLLinkElement",
+  "listing": "HTMLPreElement",
+  "maction": "MathMLElement",
+  "main": "HTMLElement",
+  "map": "HTMLMapElement",
+  "mark": "HTMLElement",
+  "marker": "SVGMarkerElement",
+  "marquee": "HTMLMarqueeElement",
+  "mask": "SVGMaskElement",
+  "math": "MathMLElement",
+  "menu": "HTMLMenuElement",
+  "menuitem": "HTMLElement",
+  "merror": "MathMLElement",
+  "meta": "HTMLMetaElement",
+  "metadata": "SVGMetadataElement",
+  "meter": "HTMLMeterElement",
+  "mfrac": "MathMLElement",
+  "mi": "MathMLElement",
+  "mmultiscripts": "MathMLElement",
+  "mn": "MathMLElement",
+  "mo": "MathMLElement",
+  "mover": "MathMLElement",
+  "mpadded": "MathMLElement",
+  "mpath": "SVGMPathElement",
+  "mphantom": "MathMLElement",
+  "mprescripts": "MathMLElement",
+  "mroot": "MathMLElement",
+  "mrow": "MathMLElement",
+  "ms": "MathMLElement",
+  "mspace": "MathMLElement",
+  "msqrt": "MathMLElement",
+  "mstyle": "MathMLElement",
+  "msub": "MathMLElement",
+  "msubsup": "MathMLElement",
+  "msup": "MathMLElement",
+  "mtable": "MathMLElement",
+  "mtd": "MathMLElement",
+  "mtext": "MathMLElement",
+  "mtr": "MathMLElement",
+  "multicol": "HTMLUnknownElement",
+  "munder": "MathMLElement",
+  "munderover": "MathMLElement",
+  "nav": "HTMLElement",
+  "nextid": "HTMLUnknownElement",
+  "nobr": "HTMLElement",
+  "noembed": "HTMLElement",
+  "noframes": "HTMLElement",
+  "noscript": "HTMLElement",
+  "object": "HTMLObjectElement",
+  "ol": "HTMLOListElement",
+  "optgroup": "HTMLOptGroupElement",
+  "option": "HTMLOptionElement",
+  "output": "HTMLOutputElement",
+  "p": "HTMLParagraphElement",
+  "param": "HTMLParamElement",
+  "path": "SVGPathElement",
+  "pattern": "SVGPatternElement",
+  "picture": "HTMLPictureElement",
+  "plaintext": "HTMLElement",
+  "polygon": "SVGPolygonElement",
+  "polyline": "SVGPolylineElement",
+  "pre": "HTMLPreElement",
+  "progress": "HTMLProgressElement",
+  "q": "HTMLQuoteElement",
+  "radialGradient": "SVGRadialGradientElement",
+  "rb": "HTMLElement",
+  "rect": "SVGRectElement",
+  "rp": "HTMLElement",
+  "rt": "HTMLElement",
+  "rtc": "HTMLElement",
+  "ruby": "HTMLElement",
+  "s": "HTMLElement",
+  "samp": "HTMLElement",
+  "script": "HTMLScriptElement SVGScriptElement",
+  "search": "HTMLElement",
+  "section": "HTMLElement",
+  "select": "HTMLSelectElement",
+  "semantics": "MathMLElement",
+  "set": "SVGSetElement",
+  "slot": "HTMLSlotElement",
+  "small": "HTMLElement",
+  "source": "HTMLSourceElement",
+  "spacer": "HTMLUnknownElement",
+  "span": "HTMLSpanElement",
+  "stop": "SVGStopElement",
+  "strike": "HTMLElement",
+  "strong": "HTMLElement",
+  "style": "HTMLStyleElement SVGStyleElement",
+  "sub": "HTMLElement",
+  "summary": "HTMLElement",
+  "sup": "HTMLElement",
+  "svg": "SVGSVGElement",
+  "switch": "SVGSwitchElement",
+  "symbol": "SVGSymbolElement",
+  "table": "HTMLTableElement",
+  "tbody": "HTMLTableSectionElement",
+  "td": "HTMLTableCellElement",
+  "template": "HTMLTemplateElement",
+  "text": "SVGTextElement",
+  "textPath": "SVGTextPathElement",
+  "textarea": "HTMLTextAreaElement",
+  "tfoot": "HTMLTableSectionElement",
+  "th": "HTMLTableCellElement",
+  "thead": "HTMLTableSectionElement",
+  "time": "HTMLTimeElement",
+  "title": "HTMLTitleElement SVGTitleElement",
+  "tr": "HTMLTableRowElement",
+  "track": "HTMLTrackElement",
+  "tspan": "SVGTSpanElement",
+  "tt": "HTMLElement",
+  "u": "HTMLElement",
+  "ul": "HTMLUListElement",
+  "use": "SVGUseElement",
+  "var": "HTMLElement",
+  "video": "HTMLVideoElement",
+  "view": "SVGViewElement",
+  "wbr": "HTMLElement",
+  "xmp": "HTMLPreElement"
+};
 
 // src/service/indexPath.ts
 var INDEX_SEGMENT = /^\d/;
@@ -2869,8 +3280,12 @@ function pathSuggestion(path, candidates, msgs) {
   return suggestion(missing.segment, missing.names, msgs);
 }
 function suggestion(input, candidates, msgs) {
+  const best = nearest(input, candidates, 2);
+  return best !== null ? msgs.didYouMean(best) : "";
+}
+function nearest(input, candidates, max) {
   let best = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const c of candidates) {
     const d = editDistance2(input.toLowerCase(), c.toLowerCase(), bestDistance);
     if (d < bestDistance) {
@@ -2878,7 +3293,7 @@ function suggestion(input, candidates, msgs) {
       bestDistance = d;
     }
   }
-  return best !== null ? msgs.didYouMean(best) : "";
+  return best;
 }
 function editDistance2(a, b, bound) {
   if (Math.abs(a.length - b.length) >= bound) return bound;
@@ -2900,6 +3315,58 @@ function editDistance2(a, b, bound) {
     for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
   }
   return Math.min(prev[b.length], bound);
+}
+
+// src/service/nativeProperties.ts
+var BINDING_NAMES = /* @__PURE__ */ new Set(["text", "html", "radio", "checkbox", "class", "style", "attr"]);
+var tags = new Map(
+  Object.entries(DOM_TAGS).map(([tag, interfaces]) => [tag.toLowerCase(), interfaces])
+);
+var cache2 = /* @__PURE__ */ new Map();
+function nativePropertiesOf(tag) {
+  if (tag === void 0) return null;
+  const key = tag.toLowerCase();
+  const own4 = tags.get(key);
+  if (own4 === void 0) return null;
+  const known = cache2.get(key);
+  if (known !== void 0) return known;
+  const names2 = /* @__PURE__ */ new Set();
+  const booleans = /* @__PURE__ */ new Set();
+  const numbers = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
+  const add = (list, ...to) => {
+    for (const name of list.split(" ")) if (name !== "") for (const set of to) set.add(name);
+  };
+  const visit2 = (name) => {
+    if (name === "" || seen2.has(name)) return;
+    seen2.add(name);
+    const [bases, b, n, rest] = DOM_INTERFACES[name];
+    add(b, names2, booleans);
+    add(n, names2, numbers);
+    add(rest, names2);
+    bases.split(" ").forEach(visit2);
+  };
+  own4.split(" ").forEach(visit2);
+  const result = { names: names2, booleans, numbers };
+  cache2.set(key, result);
+  return result;
+}
+function misspeltProperty(name, properties) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name) || properties.names.has(name) || BINDING_NAMES.has(name)) return null;
+  return nearest(name, [...properties.names], name.length <= 4 ? 1 : 2);
+}
+function valueTypes(type) {
+  return type.split("|").filter((part) => part !== "null" && part !== "undefined");
+}
+function wrongForBoolean(type) {
+  const types2 = valueTypes(type);
+  return types2.length > 0 && types2.every((part) => part === "string" || part === "array");
+}
+var wrongForNumber = wrongForBoolean;
+var DATA_TYPES = /* @__PURE__ */ new Set(["string", "number", "boolean", "array"]);
+function notCallable(type, literal2) {
+  const types2 = valueTypes(type);
+  return types2.length > 0 && types2.every((part) => DATA_TYPES.has(part) || part === "object" && literal2);
 }
 
 // node_modules/acorn/dist/acorn.mjs
@@ -8985,10 +9452,10 @@ function jsDocCommentBefore(content, propIndex) {
 function collectJsDocTypedefs(script, scan) {
   const typedefs = /* @__PURE__ */ new Map();
   for (const { text: comment } of findJsDocComments(script, scan)) {
-    const tags = [...comment.matchAll(/@typedef\b/g)].map((m) => m.index);
-    for (let i = 0; i < tags.length; i++) {
-      const segmentEnd = i + 1 < tags.length ? tags[i + 1] : comment.length;
-      let after = tags[i] + "@typedef".length;
+    const tags2 = [...comment.matchAll(/@typedef\b/g)].map((m) => m.index);
+    for (let i = 0; i < tags2.length; i++) {
+      const segmentEnd = i + 1 < tags2.length ? tags2[i + 1] : comment.length;
+      let after = tags2[i] + "@typedef".length;
       let type;
       if (/^\s*\{/.test(comment.slice(after, segmentEnd))) {
         const braced = readBracesAt(comment, comment.indexOf("{", after));
@@ -12634,6 +13101,30 @@ var BUILTIN_TAGS = {
       "select": 2
     }
   },
+  "wcs-cookie": {
+    "package": "cookie",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "name",
+      "decode"
+    ],
+    "inputs": {
+      "name": "name",
+      "decode": "decode"
+    },
+    "properties": [
+      "value",
+      "supported",
+      "error",
+      "errorInfo"
+    ],
+    "commands": [
+      "read"
+    ],
+    "commandArity": {
+      "read": 0
+    }
+  },
   "wcs-credential": {
     "package": "credential",
     "hasWcBindable": true,
@@ -12805,6 +13296,14 @@ var BUILTIN_TAGS = {
     "commands": []
   },
   "wcs-fetch-body": {
+    "package": "fetch",
+    "hasWcBindable": false,
+    "observedAttributes": [],
+    "inputs": {},
+    "properties": [],
+    "commands": []
+  },
+  "wcs-fetch-defaults": {
     "package": "fetch",
     "hasWcBindable": false,
     "observedAttributes": [],
@@ -13183,6 +13682,41 @@ var BUILTIN_TAGS = {
       "exitPictureInPicture": 0
     }
   },
+  "wcs-pointer-drag": {
+    "package": "pointer-drag",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target",
+      "handle",
+      "drop",
+      "threshold"
+    ],
+    "inputs": {
+      "target": "target",
+      "handle": "handle",
+      "drop": "drop",
+      "threshold": "threshold"
+    },
+    "properties": [
+      "dragging",
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commands": [
+      "cancel"
+    ],
+    "events": [
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commandArity": {
+      "cancel": 0
+    }
+  },
   "wcs-pointer-lock": {
     "package": "pointer-lock",
     "hasWcBindable": true,
@@ -13300,6 +13834,30 @@ var BUILTIN_TAGS = {
       "unlock": 0
     }
   },
+  "wcs-scroll": {
+    "package": "scroll",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target"
+    ],
+    "inputs": {
+      "target": "target"
+    },
+    "properties": [
+      "left",
+      "top"
+    ],
+    "commands": [
+      "moveTo",
+      "moveBy",
+      "observe"
+    ],
+    "commandArity": {
+      "moveTo": 2,
+      "moveBy": 2,
+      "observe": 0
+    }
+  },
   "wcs-share": {
     "package": "share",
     "hasWcBindable": true,
@@ -13409,9 +13967,12 @@ var BUILTIN_TAGS = {
       "withCredentials": "with-credentials",
       "events": "events",
       "raw": "raw",
+      "endData": "end-data",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
       "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
       "maxReconnects": "max-reconnects",
       "staleAfter": "stale-after",
       "manual": "manual",
@@ -13443,11 +14004,14 @@ var BUILTIN_TAGS = {
     "hasWcBindable": true,
     "observedAttributes": [
       "storage-key",
-      "type"
+      "type",
+      "json"
     ],
     "inputs": {
       "storageKey": null,
       "type": null,
+      "json": null,
+      "validate": null,
       "value": null,
       "manual": null,
       "trigger": null
@@ -13457,6 +14021,7 @@ var BUILTIN_TAGS = {
       "loading",
       "error",
       "errorInfo",
+      "rejected",
       "trigger"
     ],
     "commands": [
@@ -13553,6 +14118,7 @@ var BUILTIN_TAGS = {
       "url": null,
       "method": null,
       "fieldName": null,
+      "body": null,
       "multiple": null,
       "maxSize": null,
       "accept": null,
@@ -13663,6 +14229,9 @@ var BUILTIN_TAGS = {
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
       "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
+      "reconnectOn": "reconnect-on",
       "maxReconnects": "max-reconnects",
       "binaryType": "binary-type",
       "staleAfter": "stale-after",
@@ -13677,6 +14246,7 @@ var BUILTIN_TAGS = {
       "error",
       "errorInfo",
       "readyState",
+      "closeInfo",
       "trigger",
       "send"
     ],
@@ -13840,7 +14410,7 @@ var ja = {
       case "online":
         return `${head}\uFF08\u30AA\u30D5\u30E9\u30A4\u30F3\u306B\u306A\u3063\u3066\u3082\u3001\u623B\u3063\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002<wcs-network> \u306E offline \u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044`;
       case "scroll":
-        return `${head}\uFF08\u30B9\u30AF\u30ED\u30FC\u30EB\u3057\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002\u30B9\u30AF\u30ED\u30FC\u30EB\u4F4D\u7F6E\u3092\u51FA\u3059 wcstack \u306E\u8981\u7D20\u306F\u7121\u3044\u306E\u3067\u3001\u5024\u3092 state \u306B\u7F6E\u304D\u3001\u30A4\u30D9\u30F3\u30C8\u30CF\u30F3\u30C9\u30E9\uFF08scroll \u306E\u30EA\u30B9\u30CA\u30FC\uFF09\u304B\u3089\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`;
+        return `${head}\uFF08\u30B9\u30AF\u30ED\u30FC\u30EB\u3057\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002\u4F4D\u7F6E\u3092 state \u306B\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044 \u2014 <wcs-scroll target="page"> \u304C\u66F8\u304F top / left \u3092\u675F\u306D\u308B`;
       default:
         return `${head}\uFF08\u30DA\u30FC\u30B8\u304C\u96A0\u308C\u3066\u3082\u3001\u8868\u793A\u3055\u308C\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002\u30DA\u30FC\u30B8\u306E\u53EF\u8996\u6027\u3092\u51FA\u3059 wcstack \u306E\u8981\u7D20\u306F\u7121\u3044\u306E\u3067\u3001\u5024\u3092 state \u306B\u7F6E\u304D\u3001\u30A4\u30D9\u30F3\u30C8\u30CF\u30F3\u30C9\u30E9\uFF08visibilitychange \u306E\u30EA\u30B9\u30CA\u30FC\uFF09\u304B\u3089\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`;
     }
@@ -13895,6 +14465,10 @@ var ja = {
   getterRowFieldRead: (list, fieldPath, written, binding, tag) => `\u3053\u306E getter \u306F\u4E00\u89A7 "${list}" \u3092\u8AAD\u307F\u3001\u884C\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u304B\u3089\u9805\u76EE\u3092\u8AAD\u3093\u3067\u3044\u307E\u3059\u3002\u8FFD\u8DE1\u3055\u308C\u308B\u306E\u306F "${list}" \u3060\u3051\u3067\u3001${binding !== null ? `<${tag}> \u306E\u675F\u7E1B "${binding}" \u306F` : "\u30DA\u30FC\u30B8\u306F"} "${written}" \u3092\u30D1\u30B9\u3067\u66F8\u304D\u307E\u3059\u3002\u305D\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3053\u306E getter \u306B\u5C4A\u304B\u305A\u3001\u884C\u306E\u8FFD\u52A0\u3068\u524A\u9664\u3067\u306F\u6B63\u3057\u304F\u898B\u3048\u3066\u3082\u3001\u884C\u306E\u5024\u3092\u5909\u3048\u308B\u3068\u524D\u306B\u8A08\u7B97\u3057\u305F\u5024\u306E\u307E\u307E\u3067\u3059\u3002\u884C\u306E\u9805\u76EE\u306F\u30D1\u30B9\u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044: this.$getAll("${fieldPath}", [])`,
   handlerFilterNotAllowed: (prop) => `\u30A4\u30D9\u30F3\u30C8\u30CF\u30F3\u30C9\u30E9 "${prop}" \u306B\u30D5\u30A3\u30EB\u30BF\u306F\u4F7F\u7528\u3067\u304D\u307E\u305B\u3093`,
   typeExpectation: (label, expected, resultType) => `"${label}" \u306B\u306F${JA_EXPECTED_LABEL[expected]}\u304C\u5FC5\u8981\u3067\u3059\uFF08\u73FE\u5728\u306E\u578B: ${resultType}\uFF09`,
+  propertyUnknown: (tag, name, near) => `<${tag}> \u306B "${name}" \u3068\u3044\u3046\u30D7\u30ED\u30D1\u30C6\u30A3\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5024\u306F\u8981\u7D20\u306B\u65B0\u3057\u304F\u3067\u304D\u308B "${name}" \u306B\u5165\u308A\u3001\u8868\u793A\u3082\u52D5\u304D\u3082\u5909\u308F\u308A\u307E\u305B\u3093\u3002\u3082\u3057\u304B\u3057\u3066: "${near}"`,
+  propertyNeedsBoolean: (name, type, rhs) => `"${name}" \u306F\u771F\u507D\u5024\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3067\u3059\uFF08\u73FE\u5728\u306E\u578B: ${type}\uFF09\u3002${type.includes("array") ? "\u914D\u5217\u306F\u7A7A\u3067\u3082 true \u3068\u3057\u3066\u6271\u308F\u308C\u307E\u3059" : '\u6587\u5B57\u5217\u306F\u7A7A\u3067\u306A\u3051\u308C\u3070 true \u3068\u3057\u3066\u6271\u308F\u308C\u3001"false" \u3067\u3082\u6709\u52B9\u306B\u306A\u308A\u307E\u3059'}\u3002\u771F\u507D\u5024\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u6BD4\u8F03\u306A\u3089 |eq(\u2026)\u3001\u7A7A\u304B\u3069\u3046\u304B\u306A\u3089 ${rhs}|truthy\uFF09`,
+  propertyNeedsNumber: (name, type) => `"${name}" \u306F\u6570\u5024\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3067\u3059\uFF08\u73FE\u5728\u306E\u578B: ${type}\uFF09\u3002\u6570\u5024\u3068\u3057\u3066\u8AAD\u3081\u306A\u3044\u5024\u306F NaN \u304B 0 \u306B\u306A\u308A\u307E\u3059\u3002\u6570\u5024\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`,
+  handlerNotMethod: (property, path, type) => `"${property}" \u306B\u306F\u30E1\u30BD\u30C3\u30C9\u304C\u5FC5\u8981\u3067\u3059\u304C\u3001"${path}" \u306F\u5024\u3067\u3059\uFF08\u578B: ${type}\uFF09\u3002\u30A4\u30D9\u30F3\u30C8\u306E\u305F\u3073\u306B "${path}" is not a method \u3068\u8A18\u9332\u3055\u308C\u3001\u4F55\u3082\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\u3002state \u306E\u30E1\u30BD\u30C3\u30C9\u306E\u540D\u524D\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   attrBooleanPresence: (a, p, rhs) => `"attr.${a}" \u306B boolean \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u3002attr.* \u306F String(value) \u3092\u66F8\u304F\u306E\u3067\u3001false \u306E\u3068\u304D ${a}="false" \u306B\u306A\u308A\u307E\u3059\u3002\u8AD6\u7406\u5C5E\u6027\u306F\u5024\u306B\u95A2\u4FC2\u306A\u304F\u3001\u5728\u308B\u3060\u3051\u3067\u52B9\u304D\u307E\u3059: ${a}="false" \u3067\u3082 ${a} \u306E\u307E\u307E\u3067\u3059\uFF08\u5C5E\u6027\u3092\u5916\u3059\u306E\u306F null / undefined \u3060\u3051\uFF09\u3002\u30D7\u30ED\u30D1\u30C6\u30A3\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) => `"attr.${a}" \u306B boolean \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u3002attr.* \u306F String(value) \u3092\u66F8\u304F\u306E\u3067\u3001\u5C5E\u6027\u306F "true" \u304B "false" \u306B\u306A\u308A\u3001\u5916\u308C\u308B\u3053\u3068\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u5916\u3059\u306E\u306F null / undefined \u3060\u3051\uFF09\u3002\u5C5E\u6027\u306E\u6709\u7121\u3092\u898B\u308B\u5074\uFF08CSS \u306E [${a}]\u30FBhasAttribute()\uFF09\u306B\u306F\u3001\u3069\u3061\u3089\u3067\u3082\u5728\u308A\u307E\u3059\u3002false \u306E\u9593\u306F\u5916\u3059\u306A\u3089 attr.${a}: ${rhs}|defaults(null)\u3001\u6587\u5B57\u306E "true" / "false" \u304C\u610F\u56F3\u306A\u3089 attr.${a}: ${rhs}|string \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   bindingExpression: (expression, fix) => `\u675F\u7E1B\u306E\u53F3\u8FBA\u306F\u30D1\u30B9\u3068\u30D5\u30A3\u30EB\u30BF\u3067\u3001\u5F0F\u3067\u306F\u3042\u308A\u307E\u305B\u3093: "${expression}" \u306F\u8A55\u4FA1\u3055\u308C\u305A\u3001\u305D\u306E\u540D\u524D\u306E\u30D1\u30B9\u3068\u3057\u3066\u5F15\u304B\u308C\u307E\u3059\u3002${fix !== null ? `${fix} \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044` : "\u305D\u306E\u5024\u3092\u8A08\u7B97\u3059\u308B getter \u3092 state \u306B\u66F8\u304D\u3001getter \u306E\u540D\u524D\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044"}`,
@@ -13911,6 +14485,7 @@ var ja = {
   storageKeyRemoved: (value, kept) => `<wcs-storage key="${value}">: 5.0 \u304B\u3089\u3001\u30AD\u30FC\u306F storage-key \u3060\u3051\u3067\u3001key \u306F\u8AAD\u307E\u308C\u307E\u305B\u3093 \u2014 ${kept === null || kept === "" ? "\u3053\u306E\u8981\u7D20\u306B\u306F\u30AD\u30FC\u304C\u7121\u304F\u3001\u4F55\u3082\u8AAD\u307F\u8FBC\u307E\u305A\u3001\u4F55\u3082\u4FDD\u5B58\u3057\u307E\u305B\u3093" : `\u3053\u306E\u8981\u7D20\u306F "${kept}" \u306B\u5024\u3092\u7F6E\u304D\u307E\u3059\uFF084.x \u306F key \u3092\u4F7F\u3044\u307E\u3057\u305F\uFF09`}\u3002storage-key="${value}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
   storageKeyBinding: () => `<wcs-storage> \u306E key: \u2014 5.0 \u304B\u3089\u3001"key" \u306F <wcs-storage> \u306E\u30E1\u30F3\u30D0\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08#38\u3002\u305D\u306E\u675F\u7E1B\u304C\u5931\u6557\u3057\u3066\u5831\u544A\u3055\u308C\u307E\u3059\uFF09\u3002\u540C\u3058\u30D1\u30B9\u3067 storageKey: \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
   storageKeyAttrBinding: () => `<wcs-storage> \u306E attr.key: \u2014 5.0 \u304B\u3089\u3001\u5C5E\u6027 key \u306F\u8AAD\u307E\u308C\u305A\u3001\u3053\u306E\u675F\u7E1B\u3067\u306F\u8981\u7D20\u306B\u30AD\u30FC\u304C\u5165\u308A\u307E\u305B\u3093\uFF08\u4F55\u3082\u8AAD\u307F\u8FBC\u307E\u305A\u3001\u4F55\u3082\u4FDD\u5B58\u3057\u307E\u305B\u3093\uFF09\u3002\u540C\u3058\u30D1\u30B9\u3067 storageKey: \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
+  storageValidateAfterValue: () => `<wcs-storage> \u306E validate: \u304C value: \u306E\u5F8C\u306B\u3042\u308A\u307E\u3059\u3002\u675F\u7E1B\u306F\u66F8\u3044\u305F\u9806\u306B\u5F53\u305F\u308B\u306E\u3067\u3001\u6700\u521D\u306B\u8AAD\u307F\u8FBC\u3093\u3060\u5024\u306F\u3001\u78BA\u304B\u3081\u308B\u524D\u306B state \u306B\u5165\u308A\u307E\u3059\uFF08\u8981\u7D20\u304C\u62D2\u3093\u3067\u3082\u3001state \u306B\u306F\u6B8B\u308A\u307E\u3059\uFF09\u3002validate: \u3092 value: \u306E\u524D\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   storageKeySpread: (path) => `"...: ${path}" \u306F\u30014.x \u307E\u3067\u306F "${path}.key" \u3092 <wcs-storage> \u306E\u30AD\u30FC\u3068\u3057\u3066\u6E21\u3057\u3066\u3044\u307E\u3057\u305F\u30025.0 \u304B\u3089\u3001\u8981\u7D20\u306E\u30AD\u30FC\u306F storageKey \u3060\u3051\u306A\u306E\u3067\u3001\u3053\u306E\u8981\u7D20\u306B\u306F\u30AD\u30FC\u304C\u7121\u304F\u3001\u4F55\u3082\u8AAD\u307F\u8FBC\u307E\u305A\u3001\u4F55\u3082\u4FDD\u5B58\u3057\u307E\u305B\u3093\u3002\u30B9\u30ED\u30C3\u30C8\u306E\u540D\u524D\u3092 "${path}.storageKey" \u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
   htmlSinkInput: (binding, control, path) => `"${binding}" \u306F\u3001\u5229\u7528\u8005\u304C <${control}> \u306B\u6253\u3063\u305F\u6587\u5B57\uFF08\u305D\u306E value: \u304C\u540C\u3058\u30D1\u30B9\u306B\u66F8\u304D\u623B\u3057\u307E\u3059\uFF09\u3092\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u3068\u3057\u3066\u30DA\u30FC\u30B8\u306B\u5165\u308C\u307E\u3059: <b> \u306F\u592A\u5B57\u306B\u306A\u308A\u3001<img src=x onerror=\u2026> \u306F\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8D70\u3089\u305B\u3001\u6253\u3063\u305F\u3082\u306E\u3068\u306F\u9055\u3046\u3082\u306E\u304C\u8868\u793A\u3055\u308C\u307E\u3059 \u2014 \u30D5\u30A3\u30EB\u30BF\u304C\u6D88\u6BD2\u3059\u308B\u306E\u3067\u306A\u3051\u308C\u3070\u3002\u30C6\u30AD\u30B9\u30C8\u3068\u3057\u3066\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08textContent: ${path}\uFF09`,
   eventBeforeBinding: (tag, output, attribute) => `<${tag}> \u306F ${attribute}="\u2026" \u5C5E\u6027\u304B\u3089\u81EA\u5206\u3067\u59CB\u307E\u308B\u306E\u3067\u3001state \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u8AAD\u307F\u8FBC\u307E\u308C\u3066 "eventToken.${output}:" \u3092\u675F\u306D\u308B\u3088\u308A\u524D\u306B\u63A5\u7D9A\u3057\u307E\u3059: \u6700\u521D\u306E ${output}${tag === "wcs-sse" ? "\uFF08\u30B9\u30C8\u30EA\u30FC\u30E0\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306A\u3069\uFF09" : " "}\u306F\u30C8\u30FC\u30AF\u30F3\u304C\u4ED8\u304F\u524D\u306B\u9001\u3089\u308C\u3066\u5931\u308F\u308C\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002${attribute} \u3092 state \u304B\u3089\u4E0E\u3048\u3066\u304F\u3060\u3055\u3044\uFF08${attribute}: <\u30D1\u30B9> \u2014 \u30DA\u30FC\u30B8\u3092\u675F\u306D\u3066\u304B\u3089\u59CB\u307E\u308A\u307E\u3059\uFF09\u3002\u307E\u305F\u306F\u51FA\u529B\u3092\u30D7\u30ED\u30D1\u30C6\u30A3\u3068\u3057\u3066\u3082\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08${output}: <\u30D1\u30B9> \u306F\u8981\u7D20\u306E\u5024\u3092 state \u306B\u5165\u308C\u307E\u3059\uFF09`,
@@ -14007,7 +14582,7 @@ var ja = {
   linkQueryKeyIgnored: (toKeys, named) => `\u3053\u306E <wcs-link> \u306E to \u304C\u4ED8\u3051\u308B\u30AD\u30FC\uFF08${toKeys}\uFF09\u306F\u3001\u3069\u308C\u3082 query-keys\uFF08${named}\uFF09\u306B\u3042\u308A\u307E\u305B\u3093\u3002query-keys \u306E\u3042\u308B\u30EA\u30F3\u30AF\u306F\u540D\u6307\u3057\u305F\u30AD\u30FC\u3060\u3051\u3092\u6BD4\u3079\u308B\u306E\u3067\u3001\u30EA\u30F3\u30AF\u81EA\u8EAB\u306E\u30AF\u30A8\u30EA\u306F\u5224\u5B9A\u306B\u52B9\u304B\u305A\u3001${named} \u304C\u5408\u3048\u3070 ${toKeys} \u304C\u4F55\u3067\u3082\u73FE\u5728\u306E\u30EA\u30F3\u30AF\u306B\u306A\u308A\u307E\u3059 \u2014 \u3053\u3046\u66F8\u3044\u305F\u30BF\u30D6\u306F\u540C\u6642\u306B\u3059\u3079\u3066\u73FE\u5728\u306B\u306A\u308A\u307E\u3059\u3002\u30EA\u30F3\u30AF\u304C\u8868\u3059\u30AD\u30FC\u3092\u540D\u6307\u3057\u3066\u304F\u3060\u3055\u3044\uFF08query-keys="${toKeys}"\uFF09`,
   signalsDualEntry: (later, earlier, versions) => versions !== null ? `"${later}" \u3068 "${earlier}" \u306F @wcstack/signals \u306E 2 \u3064\u306E\u7248\uFF08${versions[0]} \u3068 ${versions[1]}\uFF09\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u305D\u308C\u305E\u308C\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u306A\u30B3\u30A2\u3092\u6301\u3061\u307E\u3059\u3002\u7247\u65B9\u306E signal \u3092\u3082\u3046\u7247\u65B9\u306E effect \u306F\u8FFD\u308F\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u9593\u3067\u753B\u9762\u304C\u66F4\u65B0\u3055\u308C\u306A\u304F\u306A\u308A\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u30021 \u3064\u306E\u7248\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u3059\u3079\u3066\u306E\u540D\u524D\u3092 1 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 @wcstack/signals/dom \u304C\u3059\u3079\u3066\u3092\u6301\u3061\u307E\u3059` : `"${later}" \u3068 "${earlier}" \u306F @wcstack/signals \u306E 2 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u3067\u3001\u3053\u3053\u3067\u306F\u305D\u308C\u305E\u308C\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u306A\u30B3\u30A2\u3092\u6301\u3061\u307E\u3059\uFF08\u30A8\u30F3\u30C8\u30EA\u3054\u3068\u306B\u675F\u306D\u308B CDN \u2014 esm.run\u30FBjsDelivr \u306E +esm\u30FBesm.sh \u2014 \u304B\u3001\u30D3\u30EB\u30C9\u306E\u9055\u3046\u30D5\u30A1\u30A4\u30EB\uFF09\u3002\u7247\u65B9\u306E signal \u3092\u3082\u3046\u7247\u65B9\u306E effect \u306F\u8FFD\u308F\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u9593\u3067\u753B\u9762\u304C\u66F4\u65B0\u3055\u308C\u306A\u304F\u306A\u308A\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002\u3059\u3079\u3066\u306E\u540D\u524D\u3092 1 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 @wcstack/signals/dom \u304C\u3059\u3079\u3066\u3092\u6301\u3061\u307E\u3059`,
   signalsImportMapBoth: () => `\u3053\u306E import map \u306F @wcstack/signals \u3068 @wcstack/signals/dom \u306E\u4E21\u65B9\u3092\u5272\u308A\u5F53\u3066\u3066\u3044\u307E\u3059\u3002CDN \u3067\u306F\u5404\u30A8\u30F3\u30C8\u30EA\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u30B3\u30A2\u3092\u6301\u3064\u306E\u3067\u3001@wcstack/signals \u3092 import \u3059\u308B\u30E2\u30B8\u30E5\u30FC\u30EB\uFF08\u3053\u306E\u30DA\u30FC\u30B8\u306E\u3082\u306E\u3067\u3082\u3001\u8AAD\u307F\u8FBC\u3080 .js \u3067\u3082\uFF09\u304C 2 \u3064\u76EE\u306E\u30B3\u30A2\u3092\u6301\u3061\u3001\u5883\u754C\u3067\u53CD\u5FDC\u304C\u58CA\u308C\u307E\u3059\u3002@wcstack/signals/dom \u3060\u3051\u3092\u5272\u308A\u5F53\u3066\u3066\u304F\u3060\u3055\u3044\uFF08\u30B3\u30A2\u306E\u5168\u90E8\u3092 export \u3057\u307E\u3059\uFF09`,
-  tagPackageMissing: (tags, pkg, url) => `${tags.map((t) => `<${t}>`).join("\u30FB")} \u306F ${pkg} \u306E\u30BF\u30B0\u3067\u3059\u304C\u3001\u3053\u306E\u30DA\u30FC\u30B8\u306F ${pkg} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u8981\u7D20\u306F\u5B9A\u7FA9\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u306F\u5F85\u3061\u7D9A\u3051\u3066\u4F55\u3082\u8D77\u304D\u305A\u3001\u30B3\u30F3\u30BD\u30FC\u30EB\u306B\u3082\u4F55\u3082\u51FA\u307E\u305B\u3093 \u2014 <script type="module" src="${url}"></script> \u3067\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044`,
+  tagPackageMissing: (tags2, pkg, url) => `${tags2.map((t) => `<${t}>`).join("\u30FB")} \u306F ${pkg} \u306E\u30BF\u30B0\u3067\u3059\u304C\u3001\u3053\u306E\u30DA\u30FC\u30B8\u306F ${pkg} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u8981\u7D20\u306F\u5B9A\u7FA9\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u306F\u5F85\u3061\u7D9A\u3051\u3066\u4F55\u3082\u8D77\u304D\u305A\u3001\u30B3\u30F3\u30BD\u30FC\u30EB\u306B\u3082\u4F55\u3082\u51FA\u307E\u305B\u3093 \u2014 <script type="module" src="${url}"></script> \u3067\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044`,
   linkRouterMissing: (to, n) => `\u3053\u306E\u30DA\u30FC\u30B8\u306B\u306F <wcs-router> \u304C\u7121\u3044\u306E\u3067\u3001\u3053\u306E <wcs-link to="${to}">${n > 1 ? `\uFF08\u3068\u30DA\u30FC\u30B8\u306E\u307B\u304B\u306E ${n - 1} \u500B\uFF09` : ""}\u306F\u63A5\u7D9A\u3057\u305F\u6642\u70B9\u3067 "[@wcstack/router] wcs-link is not connected to a router." \u3092\u6295\u3052\u3001\u30EA\u30F3\u30AF\u306F\u96A0\u308C\u307E\u3059\uFF08display: none\uFF09\u3002router \u306E\u7121\u3044\u30DA\u30FC\u30B8\u3067\u306F <a href="${to}"> \u3068\u66F8\u304F\u304B\u3001<wcs-router> \u3092\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044`,
   lintVersionBehind: (spec, version3, minor, lint) => `\u3053\u306E\u30DA\u30FC\u30B8\u306F ${spec} \u3092\u56FA\u5B9A\u3057\u3066\u3044\u307E\u3059\u304C\u3001\u3053\u306E lint \u306E\u898F\u5247\uFF08@wcstack ${lint}\uFF09\u3088\u308A\u65B0\u3057\u3044 minor \u3067\u3059\u3002${minor} \u3067\u52A0\u308F\u3063\u305F\u898F\u5247\u306F\u691C\u67FB\u3055\u308C\u305A\u3001${minor} \u306E\u6B63\u3057\u3044\u66F8\u304D\u65B9\u304C error \u306B\u306A\u308B\u3053\u3068\u3082\u3042\u308A\u307E\u3059 \u2014 @wcstack/lint \u3092 ${version3} \u306B\u4E0A\u3052\u3066\u304F\u3060\u3055\u3044\uFF08npm i -D @wcstack/lint@${version3}\u3002VS Code \u306E\u62E1\u5F35\u306F ${minor} \u306B\u5BFE\u5FDC\u3059\u308B\u7248\u3078\uFF09`,
   routeBareMustache: (inLayout) => inLayout ? `\u30EC\u30A4\u30A2\u30A6\u30C8\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u76F4\u4E0B\u306E\u30C6\u30AD\u30B9\u30C8\u306E {{ }} \u306F\u3001\u9077\u79FB\u3067\u306F\u675F\u306D\u3089\u308C\u307E\u305B\u3093 \u2014 \u8981\u7D20\u3067\u5305\u3093\u3067\u304F\u3060\u3055\u3044\uFF08<span>{{ \u2026 }}</span>\uFF09` : `<wcs-route> \u306E\u76F4\u4E0B\u306E\u30C6\u30AD\u30B9\u30C8\u306E {{ }} \u306F\u3001\u6700\u521D\u306B\u7740\u3044\u305F\u30EB\u30FC\u30C8\u3067\u3057\u304B\u675F\u306D\u3089\u308C\u307E\u305B\u3093\u3002\u9077\u79FB\u3067\u5165\u3063\u305F\u30EB\u30FC\u30C8\u3067\u306F\u66F8\u3044\u305F\u307E\u307E\u306E\u6587\u5B57\u304C\u51FA\u307E\u3059 \u2014 \u8981\u7D20\u3067\u5305\u3093\u3067\u304F\u3060\u3055\u3044\uFF08<h1>{{ \u2026 }}</h1>\uFF09`,
@@ -14175,7 +14750,7 @@ var en = {
       case "online":
         return `${head} (going offline or coming back does not re-evaluate it). Bind <wcs-network>'s offline instead`;
       case "scroll":
-        return `${head} (scrolling does not re-evaluate it). No wcstack element gives the scroll position: keep the value in state and write it from an event handler (a scroll listener)`;
+        return `${head} (scrolling does not re-evaluate it). Keep the position in state \u2014 bind the top / left <wcs-scroll target="page"> writes`;
       default:
         return `${head} (the page being hidden or shown does not re-evaluate it). No wcstack element gives the page's visibility: keep the value in state and write it from an event handler (a visibilitychange listener)`;
     }
@@ -14230,6 +14805,10 @@ var en = {
   getterRowFieldRead: (list, fieldPath, written, binding, tag) => `This getter reads the list "${list}" and a field from its row objects. Only "${list}" is tracked, and ${binding !== null ? `the binding "${binding}" on <${tag}>` : "the page"} writes "${written}" by path: that write never reaches this getter, which looks right when rows are added or removed and keeps its last value when a row's value changes. Read the rows' fields by path: this.$getAll("${fieldPath}", [])`,
   handlerFilterNotAllowed: (prop) => `Filters cannot be applied to event handler "${prop}"`,
   typeExpectation: (label, expected, resultType) => `"${label}" requires ${EN_EXPECTED_LABEL[expected]} (current type: ${resultType})`,
+  propertyUnknown: (tag, name, near) => `<${tag}> has no property "${name}": the value goes to a new property of that name on the element, and nothing on the page changes. Did you mean "${near}"?`,
+  propertyNeedsBoolean: (name, type, rhs) => `"${name}" is a boolean property (current type: ${type}). ${type.includes("array") ? "A list is true, even an empty one" : 'A string is true unless it is empty: "false" turns it on too'}. Give it a boolean (|eq(\u2026) to compare, ${rhs}|truthy for "is not empty")`,
+  propertyNeedsNumber: (name, type) => `"${name}" is a number property (current type: ${type}). A value that does not read as a number becomes NaN or 0. Give it a number`,
+  handlerNotMethod: (property, path, type) => `"${property}" needs a method, and "${path}" is a value (type: ${type}): each event reports "${path}" is not a method, and nothing runs. Name a method of the state`,
   attrBooleanPresence: (a, p, rhs) => `"attr.${a}" is given a boolean. attr.* writes String(value), so false is written as ${a}="false" \u2014 and a boolean attribute is on whenever it is present, whatever its value: ${a}="false" still means ${a} (only null / undefined remove an attribute). Bind the property instead: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) => `"attr.${a}" is given a boolean. attr.* writes String(value), so the attribute is "true" or "false" and is never removed (only null / undefined remove it): whatever tests its presence \u2014 [${a}] in CSS, hasAttribute() \u2014 finds it either way. To remove it while false, write attr.${a}: ${rhs}|defaults(null); if the text "true" / "false" is what is meant, say so: attr.${a}: ${rhs}|string`,
   bindingExpression: (expression, fix) => `A binding takes a path and filters, not an expression: "${expression}" is not evaluated, it is looked up as a path of that name. ${fix !== null ? `Write ${fix}` : "Write a getter in the state that computes the value, and bind the getter's name"}`,
@@ -14246,6 +14825,7 @@ var en = {
   storageKeyRemoved: (value, kept) => `<wcs-storage key="${value}">: since 5.0 the key is storage-key only, and key is not read \u2014 ${kept === null || kept === "" ? "this element has no key: it loads nothing and saves nothing" : `this element keeps its value under "${kept}" (4.x took the key)`}. Write storage-key="${value}" (docs/migration-v5.md#storage-key)`,
   storageKeyBinding: () => `key: on a <wcs-storage> \u2014 since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeyAttrBinding: () => `attr.key: on a <wcs-storage> \u2014 since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageValidateAfterValue: () => `validate: is written after value: on this <wcs-storage>. Bindings are applied in the order written, so the value of the first load reaches the state before it is checked, and stays there when the element refuses it. Write validate: before value:`,
   storageKeySpread: (path) => `"...: ${path}" gave <wcs-storage> its key from "${path}.key" up to 4.x. Since 5.0 the element's key is storageKey, so this element has none: it loads nothing and saves nothing. Name the slot "${path}.storageKey" (docs/migration-v5.md#storage-key)`,
   htmlSinkInput: (binding, control, path) => `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=\u2026> runs script, and what is shown is not what was typed \u2014 unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) => `<${tag}> starts on its own from its ${attribute}="\u2026" attribute, before the state's file has loaded and bound "eventToken.${output}:": the first ${output} events${tag === "wcs-sse" ? " (the stream's snapshot)" : ""} are dispatched before the token is attached and are lost, without a word. Give it the ${attribute} from the state (${attribute}: <path>) so it starts once the page is bound, or bind the output as a property too (${output}: <path> seeds the state from the element)`,
@@ -14342,7 +14922,7 @@ var en = {
   linkQueryKeyIgnored: (toKeys, named) => `None of the keys this <wcs-link>'s to sets (${toKeys}) is named in query-keys (${named}). A link with query-keys compares only the keys it names, so its own query plays no part: it is current wherever ${named} match, whatever ${toKeys} is \u2014 tabs written this way are all current at once. Name the keys the link is for (query-keys="${toKeys}")`,
   signalsDualEntry: (later, earlier, versions) => versions !== null ? `"${later}" and "${earlier}" load two versions of @wcstack/signals (${versions[0]} and ${versions[1]}), and each has its own reactive core: a signal of one is not seen by an effect of the other, so the page stops updating across them, without a word. Load one version, and import every name from one entry \u2014 @wcstack/signals/dom has all of them` : `"${later}" and "${earlier}" are two entries of @wcstack/signals that each carry their own reactive core here (a CDN that bundles each entry on its own \u2014 esm.run, jsDelivr's +esm, esm.sh \u2014 or files of two builds): a signal of one is not seen by an effect of the other, so the page stops updating across them, without a word. Import every name from one entry \u2014 @wcstack/signals/dom has all of them`,
   signalsImportMapBoth: () => `This import map maps both @wcstack/signals and @wcstack/signals/dom. On a CDN each entry carries its own reactive core, so a module that imports @wcstack/signals \u2014 this page's, or a .js file it loads \u2014 gets a second core and reactivity breaks at the seam. Map only @wcstack/signals/dom (it exports the whole core)`,
-  tagPackageMissing: (tags, pkg, url) => `${tags.map((t) => `<${t}>`).join(", ")} ${tags.length === 1 ? "is a tag" : "are tags"} of ${pkg}, and this page loads no script of ${pkg}: the element is never defined, so its bindings wait and nothing happens, without a word in the console. Load it with <script type="module" src="${url}"></script>`,
+  tagPackageMissing: (tags2, pkg, url) => `${tags2.map((t) => `<${t}>`).join(", ")} ${tags2.length === 1 ? "is a tag" : "are tags"} of ${pkg}, and this page loads no script of ${pkg}: the element is never defined, so its bindings wait and nothing happens, without a word in the console. Load it with <script type="module" src="${url}"></script>`,
   linkRouterMissing: (to, n) => `This page has no <wcs-router>, so this <wcs-link to="${to}">${n > 1 ? ` (and the ${n - 1} other${n > 2 ? "s" : ""} on the page)` : ""} throws "[@wcstack/router] wcs-link is not connected to a router." when it connects, and the link is hidden (display: none). On a page without the router write <a href="${to}">, or add the <wcs-router>`,
   lintVersionBehind: (spec, version3, minor, lint) => `This page pins ${spec}, a newer minor than the rules of this lint (@wcstack ${lint}): what ${minor} added is not checked, and correct ${minor} syntax can be reported as an error. Upgrade @wcstack/lint to ${version3} (npm i -D @wcstack/lint@${version3}; the VS Code extension to its release for ${minor})`,
   routeBareMustache: (inLayout) => inLayout ? `{{ }} in text directly under a layout template is not bound on a navigation. Wrap it in an element (<span>{{ \u2026 }}</span>)` : `{{ }} in text directly under <wcs-route> is bound only on the landing route: a route entered by navigation shows it as written. Wrap it in an element (<h1>{{ \u2026 }}</h1>)`,
@@ -14940,9 +15520,9 @@ function collectDccContracts(html, fileReader, stateTagName = "wcs-state") {
   if (fileReader !== void 0 && imports.size > 0) {
     const entries = dccEntries(imports);
     if (entries.length > 0) {
-      const tags = /* @__PURE__ */ new Set();
-      for (const region of findStartTagRegions(source)) if (region.tagName.includes("-")) tags.add(region.tagName);
-      for (const tag of tags) {
+      const tags2 = /* @__PURE__ */ new Set();
+      for (const region of findStartTagRegions(source)) if (region.tagName.includes("-")) tags2.add(region.tagName);
+      for (const tag of tags2) {
         if (out.has(tag) || tag.startsWith("wcs-")) continue;
         const entry = entries.find((e) => e.namespace ? tag.startsWith(e.tag) && tag.length > e.tag.length : e.tag === tag);
         if (entry === void 0) continue;
@@ -15370,10 +15950,10 @@ function documentHeadTester(html) {
   const end = ends.length === 0 ? html.length : Math.min(...ends);
   return (offset2) => offset2 > head.end && offset2 < end;
 }
-function rangeTester(html, tags) {
+function rangeTester(html, tags2) {
   const ranges = [];
   const lower2 = asciiLowerCase(html);
-  const open = new RegExp(`<(${tags.join("|")})(?=[\\s/>])[^>]*>`, "gi");
+  const open = new RegExp(`<(${tags2.join("|")})(?=[\\s/>])[^>]*>`, "gi");
   let match;
   while ((match = open.exec(html)) !== null) {
     const start = match.index + match[0].length;
@@ -15391,14 +15971,14 @@ function rangeTester(html, tags) {
 }
 function templateTester(html) {
   const tagRegex = /<(\/?)template[\s>]/gi;
-  const tags = [];
+  const tags2 = [];
   let match;
-  while ((match = tagRegex.exec(html)) !== null) tags.push({ at: match.index, close: match[1] !== "" });
+  while ((match = tagRegex.exec(html)) !== null) tags2.push({ at: match.index, close: match[1] !== "" });
   let i = 0;
   let depth = 0;
   return (offset2) => {
-    while (i < tags.length && tags[i].at <= offset2) {
-      depth = tags[i].close ? Math.max(0, depth - 1) : depth + 1;
+    while (i < tags2.length && tags2[i].at <= offset2) {
+      depth = tags2[i].close ? Math.max(0, depth - 1) : depth + 1;
       i++;
     }
     return depth > 0;
@@ -15407,12 +15987,12 @@ function templateTester(html) {
 
 // src/service/componentParts.ts
 var MAX_FILES2 = 48;
-function readModule(path, fileReader, cache2) {
-  if (cache2.has(path)) return cache2.get(path);
+function readModule(path, fileReader, cache3) {
+  if (cache3.has(path)) return cache3.get(path);
   const text3 = fileReader(path);
   const program = text3 === void 0 ? null : parseScript(text3);
   const module2 = text3 === void 0 || program === null ? null : { path, text: text3, program };
-  cache2.set(path, module2);
+  cache3.set(path, module2);
   return module2;
 }
 function classNamed(program, name) {
@@ -15422,21 +16002,21 @@ function classNamed(program, name) {
   }
   return null;
 }
-function importedModule(module2, spec, fileReader, cache2) {
+function importedModule(module2, spec, fileReader, cache3) {
   const joined = spec.startsWith("/") ? spec : joinRelative(module2.path, spec);
   if (joined === null || !/\.m?[jt]s$/.test(joined)) return null;
-  return readModule(joined, fileReader, cache2) ?? (/\.m?js$/.test(joined) ? readModule(joined.replace(/js$/, "ts"), fileReader, cache2) : null);
+  return readModule(joined, fileReader, cache3) ?? (/\.m?js$/.test(joined) ? readModule(joined.replace(/js$/, "ts"), fileReader, cache3) : null);
 }
-function defaultClass(module2, fileReader, cache2, depth) {
+function defaultClass(module2, fileReader, cache3, depth) {
   for (const n of nodes(module2.program)) {
     if (n.type !== "ExportDefaultDeclaration") continue;
     const d = n.declaration;
     if (d.type === "ClassDeclaration" || d.type === "ClassExpression") return { module: module2, cls: d };
-    if (d.type === "Identifier") return classOfName(module2, d.name, fileReader, cache2, depth);
+    if (d.type === "Identifier") return classOfName(module2, d.name, fileReader, cache3, depth);
   }
   return null;
 }
-function classOfName(module2, name, fileReader, cache2, depth) {
+function classOfName(module2, name, fileReader, cache3, depth) {
   const local = classNamed(module2.program, name);
   if (local !== null) return { module: module2, cls: local };
   if (depth > 4) return null;
@@ -15444,27 +16024,27 @@ function classOfName(module2, name, fileReader, cache2, depth) {
     if (n.type !== "ImportDeclaration" || n.source.type !== "Literal" || typeof n.source.value !== "string") continue;
     for (const specifier of n.specifiers) {
       if (specifier.local.name !== name) continue;
-      const from = importedModule(module2, n.source.value, fileReader, cache2);
+      const from = importedModule(module2, n.source.value, fileReader, cache3);
       if (from === null) return null;
-      if (specifier.type === "ImportDefaultSpecifier") return defaultClass(from, fileReader, cache2, depth + 1);
+      if (specifier.type === "ImportDefaultSpecifier") return defaultClass(from, fileReader, cache3, depth + 1);
       if (specifier.type === "ImportSpecifier") {
         const imported = specifier.imported.type === "Identifier" ? specifier.imported.name : String(specifier.imported.value);
-        return imported === "default" ? defaultClass(from, fileReader, cache2, depth + 1) : classOfName(from, imported, fileReader, cache2, depth + 1);
+        return imported === "default" ? defaultClass(from, fileReader, cache3, depth + 1) : classOfName(from, imported, fileReader, cache3, depth + 1);
       }
       return null;
     }
   }
   return null;
 }
-function classFor(module2, tag, defaultExport, fileReader, cache2) {
+function classFor(module2, tag, defaultExport, fileReader, cache3) {
   for (const n of nodes(module2.program)) {
     if (n.type !== "CallExpression" || !isDefine(n.callee) || n.arguments.length < 2) continue;
     const [name, cls] = n.arguments;
     if (name.type !== "Literal" || typeof name.value !== "string" || name.value.toLowerCase() !== tag) continue;
     if (cls.type === "ClassExpression") return { module: module2, cls };
-    if (cls.type === "Identifier") return classOfName(module2, cls.name, fileReader, cache2, 0);
+    if (cls.type === "Identifier") return classOfName(module2, cls.name, fileReader, cache3, 0);
   }
-  return defaultExport ? defaultClass(module2, fileReader, cache2, 0) : null;
+  return defaultExport ? defaultClass(module2, fileReader, cache3, 0) : null;
 }
 function templatesOf(module2) {
   const read = [];
@@ -15548,7 +16128,7 @@ function collectClassParts(html, fileReader) {
   lastRead4 = { html, fileReader, parts };
   if (fileReader === void 0 || !mayMountParts(html)) return parts;
   const source = scopeSource(html);
-  const cache2 = /* @__PURE__ */ new Map();
+  const cache3 = /* @__PURE__ */ new Map();
   const defined = [];
   const queue = pageScripts(source).srcs.map((spec) => ({ from: "", spec: spec.startsWith(".") || spec.startsWith("/") ? spec : `./${spec}` }));
   const seen2 = /* @__PURE__ */ new Set();
@@ -15558,7 +16138,7 @@ function collectClassParts(html, fileReader) {
     const joined = spec.startsWith("/") ? spec : joinRelative(from, spec);
     if (joined === null || !/\.m?[jt]s$/.test(joined) || seen2.has(joined)) continue;
     seen2.add(joined);
-    const module2 = readModule(joined, fileReader, cache2);
+    const module2 = readModule(joined, fileReader, cache3);
     if (module2 === null) continue;
     defined.push(module2);
     for (const n of nodes(module2.program)) {
@@ -15582,14 +16162,14 @@ function collectClassParts(html, fileReader) {
   }
   const find = (tag) => {
     for (const module3 of defined) {
-      const found2 = classFor(module3, tag, false, fileReader, cache2);
+      const found2 = classFor(module3, tag, false, fileReader, cache3);
       if (found2 !== null) return partOf(tag, found2.module, found2.cls);
     }
     const namespace = namespaces.find((n) => tag.startsWith(n.prefix) && tag.length > n.prefix.length);
     const file = eager.get(tag) ?? (namespace === void 0 ? void 0 : `${namespace.path}${tag.slice(namespace.prefix.length)}.js`);
     if (file === void 0) return null;
-    const module2 = readModule(pagePath(file), fileReader, cache2);
-    const found = module2 === null ? null : classFor(module2, tag, true, fileReader, cache2);
+    const module2 = readModule(pagePath(file), fileReader, cache3);
+    const found = module2 === null ? null : classFor(module2, tag, true, fileReader, cache3);
     return found === null ? null : partOf(tag, found.module, found.cls);
   };
   const pending = customTags(source);
@@ -17834,6 +18414,7 @@ function validateBindings(html, attrName, stateTagName = "wcs-state", locale2, f
           }
         }
       }
+      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, scopedPathSet, msgs));
       pos += binding.length + 1;
     }
   }
@@ -18110,6 +18691,49 @@ function getExpectedType(property) {
     return { label: prop, expected: "string", severity: "warning" };
   }
   return null;
+}
+var NUMERIC_TEXT_FILTERS = /* @__PURE__ */ new Set(["toFixed", "string"]);
+function validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, statePaths, statePathSet, msgs) {
+  const written = parsed.property.replace(/#.*$/, "").trim();
+  const path = parsed.path?.trim() ?? "";
+  const typed = path.startsWith(".") ? expandRowPath(path, html, attr.valueStart, attrName) : path;
+  const key = typed === "" || isLiteral(typed) ? null : candidateKeyOf(typed, (c) => statePathSet.has(c));
+  const candidates = key === null ? [] : statePaths.filter((p) => p.path === key);
+  const at2 = (code, message, severity) => {
+    const start = bindingStart + binding.indexOf(parsed.path, indexOfOutsideQuotes2(binding, ":") + 1);
+    return { code, start, end: start + path.length, message, severity };
+  };
+  if (written.startsWith("on")) {
+    const value = candidates.length > 0 && candidates.every((c) => (c.kind === "data" || c.kind === "list") && c.typeHint !== void 0 && notCallable(c.typeHint, c.fromSchema === true || c.rawInitial?.startsWith("{") === true)) ? candidates[0] : null;
+    return value === null ? [] : [at2(WcsDiagnosticCode.HandlerNotMethod, msgs.handlerNotMethod(written, path, value.typeHint), "error")];
+  }
+  const name = written.startsWith(".") ? written.slice(1) : written;
+  const properties = STRUCTURAL_BINDING_TYPE_SET2.has(name) ? null : nativePropertiesOf(attr.tagName);
+  if (properties === null) return [];
+  const near = misspeltProperty(name, properties);
+  if (near !== null) {
+    const start = bindingStart + binding.indexOf(name);
+    return [{
+      code: WcsDiagnosticCode.PropertyUnknown,
+      start,
+      end: start + name.length,
+      message: msgs.propertyUnknown(attr.tagName, name, near),
+      severity: "warning"
+    }];
+  }
+  const boolean3 = properties.booleans.has(name);
+  if (candidates.length === 0 || !boolean3 && !properties.numbers.has(name)) return [];
+  const type = resolveResultType(candidates[0].path, parsed.filters, statePaths);
+  if (type === null) return [];
+  if (boolean3) {
+    if (!wrongForBoolean(type)) return [];
+    const rhs = binding.slice(indexOfOutsideQuotes2(binding, ":") + 1).trim();
+    return [at2(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsBoolean(name, type, rhs), "warning")];
+  }
+  if (!wrongForNumber(type)) return [];
+  const seed = candidates[0].rawInitial;
+  const numeric2 = parsed.filters.length === 0 ? seed !== void 0 && readsAsNumber(seed) : candidates[0].typeHint === "number" && parsed.filters.every((f) => NUMERIC_TEXT_FILTERS.has(f.name) || filterMap.get(f.name)?.resultType === "number");
+  return numeric2 ? [] : [at2(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsNumber(name, type), "warning")];
 }
 function isBooleanType(type) {
   const parts = type.split("|");
@@ -20054,15 +20678,15 @@ function bindsInput(bindings, input) {
 }
 function documentNames(html, regions) {
   const ids2 = /* @__PURE__ */ new Set();
-  const tags = /* @__PURE__ */ new Set();
+  const tags2 = /* @__PURE__ */ new Set();
   for (const region of regions) {
-    tags.add(region.tagName);
+    tags2.add(region.tagName);
     const content = html.slice(region.start, region.end);
     if (!/\sid\s*=/i.test(content)) continue;
     const id = extractAttribute(content, "id");
     if (id !== null) ids2.add(id);
   }
-  return { ids: ids2, tags };
+  return { ids: ids2, tags: tags2 };
 }
 
 // src/core/index/referenceIndex.ts
@@ -20566,11 +21190,11 @@ var NESTED_WRITE_INPUTS = {
 };
 var MANUAL_ATTRIBUTE = /(?:^|\s)manual(?:\s|=|$)/i;
 function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWriteRoots, locale2) {
-  const tags = findBuiltinTagOccurrences(html).filter((occ) => {
+  const tags2 = findBuiltinTagOccurrences(html).filter((occ) => {
     const target = NESTED_WRITE_INPUTS[occ.tagName];
     return target !== void 0 && !(target.exemptWhenManual && MANUAL_ATTRIBUTE.test(occ.attrsText));
   }).map((occ) => ({ tagName: occ.tagName, start: occ.tagStart, end: occ.attrsStart + occ.attrsText.length }));
-  if (tags.length === 0) return [];
+  if (tags2.length === 0) return [];
   const msgs = getMessages(locale2);
   const out = [];
   const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
@@ -20578,7 +21202,7 @@ function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWrite
     if (occ.kind !== "path" || occ.source !== "attribute" || occ.bindingType !== "prop" || occ.propName === null) continue;
     if (occ.path.startsWith(".")) continue;
     const at2 = occ.exprRange.start;
-    const tag = tags.find((t) => t.start <= at2 && at2 <= t.end);
+    const tag = tags2.find((t) => t.start <= at2 && at2 <= t.end);
     if (tag === void 0) continue;
     const input = occ.propName.startsWith(".") ? occ.propName.slice(1) : occ.propName;
     if (!NESTED_WRITE_INPUTS[tag.tagName].inputs.includes(input)) continue;
@@ -20622,7 +21246,7 @@ function collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, writt
       if (!roots.has(prefix)) roots.set(prefix, example);
     }
   };
-  const tags = findBuiltinTagOccurrences(html).map((occ) => ({
+  const tags2 = findBuiltinTagOccurrences(html).map((occ) => ({
     contract: BUILTIN_TAGS[occ.tagName],
     start: occ.tagStart,
     end: occ.attrsStart + occ.attrsText.length
@@ -20650,7 +21274,7 @@ function collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, writt
       continue;
     }
     const at2 = occ.exprRange.start;
-    const tag = tags.find((t) => t.start <= at2 && at2 <= t.end);
+    const tag = tags2.find((t) => t.start <= at2 && at2 <= t.end);
     if (tag?.contract?.hasWcBindable && tag.contract.properties.includes(occ.propName)) addPrefixes(path, false);
   }
   script = true;
@@ -21298,10 +21922,10 @@ function findWcsTags(scan) {
 }
 function autoloaderModules(scan, imports) {
   const markup = markupOf(scan);
-  const tags = /* @__PURE__ */ new Set();
-  for (const m of markup.matchAll(/<([a-z][a-z0-9]*-[a-z0-9-]*)(?=[\s/>])/gi)) tags.add(m[1].toLowerCase());
-  for (const m of markup.matchAll(/\sis\s*=\s*["']([a-z][a-z0-9]*-[a-z0-9-]*)["']/gi)) tags.add(m[1].toLowerCase());
-  for (const tag of tags) if (tag.startsWith("wcs-")) tags.delete(tag);
+  const tags2 = /* @__PURE__ */ new Set();
+  for (const m of markup.matchAll(/<([a-z][a-z0-9]*-[a-z0-9-]*)(?=[\s/>])/gi)) tags2.add(m[1].toLowerCase());
+  for (const m of markup.matchAll(/\sis\s*=\s*["']([a-z][a-z0-9]*-[a-z0-9-]*)["']/gi)) tags2.add(m[1].toLowerCase());
+  for (const tag of tags2) if (tag.startsWith("wcs-")) tags2.delete(tag);
   const out = [];
   for (const [key, value] of imports) {
     if (!key.startsWith("@components/") || isUrl(value)) continue;
@@ -21313,7 +21937,7 @@ function autoloaderModules(scan, imports) {
       continue;
     }
     const prefix = body.slice(0, -1).replace(/\|[^/]*$/, "").replace(/\//g, "-");
-    for (const tag of tags) {
+    for (const tag of tags2) {
       if (prefix !== "" && tag.startsWith(`${prefix}-`)) out.push({ path: pagePath2(`${value}${tag.slice(prefix.length + 1)}.js`), ...anchor });
     }
   }
@@ -23350,6 +23974,40 @@ function validateStorageKeys(html, bindAttribute = "data-wcs", stateTagName = "w
   return out;
 }
 
+// src/service/storageValidateValidator.ts
+var STORAGE_TAG2 = "wcs-storage";
+function validateStorageValidate(html, bindAttribute = "data-wcs", locale2) {
+  if (!html.includes(STORAGE_TAG2)) return [];
+  const out = [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  for (const attr of findAllBindAttributes(html, bindAttribute)) {
+    if (attr.tagName !== STORAGE_TAG2) continue;
+    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
+    if (/\smanual(?=[\s=]|$)/i.test(` ${html.slice(attr.attrsStart, attr.attrsEnd).replace(/"[^"]*"|'[^']*'/g, '""')}`)) continue;
+    let pos = 0;
+    let valueSeen = false;
+    for (const binding of splitBindingExpressions(attr.value)) {
+      const start = attr.valueStart + pos + (binding.length - binding.trimStart().length);
+      pos += binding.length + 1;
+      const { property } = parseBindingExpression(binding);
+      const name = propertyName(property);
+      if (name === "value") valueSeen = true;
+      else if (name === "validate" && valueSeen) {
+        out.push({
+          code: WcsDiagnosticCode.StorageValidateAfterValue,
+          start,
+          end: start + property.length,
+          severity: "warning",
+          tag: STORAGE_TAG2,
+          member: "validate",
+          message: getMessages(locale2).storageValidateAfterValue()
+        });
+      }
+    }
+  }
+  return out;
+}
+
 // src/service/commandRequiresValidator.ts
 var COMMAND = "$command.";
 var COMMAND_USE2 = /\.\s*\$command\s*\.\s*([A-Za-z_$][\w$]*)/dg;
@@ -24794,6 +25452,7 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateWatchDeclarations(text3, stateTagName, locale2, fileReader, bindAttribute, applicationSchema));
   out.push(...validateStreamDeclarations(text3, stateTagName, locale2));
   out.push(...validateStorageKeys(text3, bindAttribute, stateTagName, locale2, fileReader));
+  out.push(...validateStorageValidate(text3, bindAttribute, locale2));
   out.push(...validateCommandRequires(text3, bindAttribute, stateTagName, locale2, fileReader));
   out.push(...validateScanDeclarations(text3, stateTagName, locale2));
   out.push(...validateRecursion(text3, stateTagName, locale2));

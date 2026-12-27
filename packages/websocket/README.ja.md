@@ -177,11 +177,11 @@ npm install @wcstack/websocket
 接続が異常切断された場合（クローズコードが `1000` 以外、または `reconnect-on` に書いたもの）、`<wcs-ws>` は自動的に再接続します:
 
 - `reconnect-interval` ミリ秒待機（デフォルト: 3000）。待ちは `reconnect-jitter` で無作為に揺れる: 5.0 から既定で ±50% —— デプロイや proxy の切り替えで同時に切れた接続が、同じ瞬間につなぎ直さない。`reconnect-jitter="0"` は 4.x と同じくちょうど待つ
-- 5.1（未リリース）から、`reconnect-backoff="2"` は、試すたびに待ちを 2 倍にする（`3000`、`6000`、`12000`…）。上限は `max-reconnect-interval` ミリ秒。書かなければ固定の間隔（下を参照）
+- 5.1 から、`reconnect-backoff="2"` は、試すたびに待ちを 2 倍にする（`3000`、`6000`、`12000`…）。上限は `max-reconnect-interval` ミリ秒。書かなければ固定の間隔（下を参照）
 - 最大 `max-reconnects` 回リトライ（デフォルト: Infinity）
 - 再接続成功時にリトライカウントをリセット
 
-**分の単位で続く停止。** 固定の間隔では、サーバーが戻るまで、開いているすべてのタブが同じ調子で試し続けます。間隔を延ばしていくには（5.1（未リリース）から）:
+**分の単位で続く停止。** 固定の間隔では、サーバーが戻るまで、開いているすべてのタブが同じ調子で試し続けます。間隔を延ばしていくには（5.1 から）:
 
 ```html
 <wcs-ws auto-reconnect reconnect-interval="1000" reconnect-backoff="2" max-reconnect-interval="30000"
@@ -193,9 +193,9 @@ npm install @wcstack/websocket
 - `max-reconnects` はすべての試行を数えます。接続が開くと、回数も待ちも始めに戻ります。
 - 既定ではありません: 1 人が使うページは、固定の間隔のほうが早く戻ります。
 
-**どの切断でつなぎ直すか。** `reconnect-on="1006, 1012, 1013"`（5.1（未リリース）から）は、書いたコードで閉じたときだけつなぎ直します。セッションの期限切れを `4401` で閉じるサーバーなら、閉じたままになり、`closeInfo` がそのコードを持ちます。`1000` も書けます。`stale-after` が見切った接続は、書いてなくてもつなぎ直します。
+**どの切断でつなぎ直すか。** `reconnect-on="1006, 1012, 1013"`（5.1 から）は、書いたコードで閉じたときだけつなぎ直します。セッションの期限切れを `4401` で閉じるサーバーなら、閉じたままになり、`closeInfo` がそのコードを持ちます。`1000` も書けます。`stale-after` が見切った接続は、書いてなくてもつなぎ直します。
 
-**なぜ閉じたか。** 5.1（未リリース）から、`closeInfo` は最後の接続がどう終わったかを `{ code, reason, wasClean }` で持ちます。閉じる理由をコードで伝えるサーバー —— アプリが決める `4000`〜`4999`、ポリシー違反の `1008` —— の理由を、ページが読めます:
+**なぜ閉じたか。** 5.1 から、`closeInfo` は最後の接続がどう終わったかを `{ code, reason, wasClean }` で持ちます。閉じる理由をコードで伝えるサーバー —— アプリが決める `4000`〜`4999`、ポリシー違反の `1008` —— の理由を、ページが読めます:
 
 ```html
 <wcs-ws auto-reconnect data-wcs="url: socketUrl; connected: isConnected; closeInfo: lastClose"></wcs-ws>
@@ -229,7 +229,7 @@ npm install @wcstack/websocket
 | `error` | `WcsWsError \| Event \| null` | 接続またはクローズエラー |
 | `errorInfo` | `WcsIoErrorInfo \| null` | シリアライズ可能な失敗タクソノミ（安定した `code` / `phase` / `recoverable`）。`error` から導出される。追加的で、`error` の形状は不変。 |
 | `readyState` | `number` | WebSocket readyState 定数 |
-| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1（未リリース）から |
+| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1 から |
 
 ### 入力 / コマンドサーフェス
 
@@ -420,9 +420,9 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `auto-reconnect` | `boolean` | `false` | 自動再接続を有効化 |
 | `reconnect-interval` | `number` | `3000` | 再接続間隔（ミリ秒） |
 | `reconnect-jitter` | `number` | `0.5` | 再接続間隔を無作為に揺らす割合。`0`（ちょうど）から `1`。5.0 から。4.x はちょうど待った |
-| `reconnect-backoff` | `number` | `1` | 接続が失われている間、次の待ちに掛けていく倍率。`1` 以上（`1` は固定の間隔）。5.1（未リリース）から |
-| `max-reconnect-interval` | `number` | — | 待ちの上限（ミリ秒）。揺らぎを掛ける前の値。5.1（未リリース）から |
-| `reconnect-on` | `string` | — | 再接続する close code: コードと範囲（例 `1006, 1012, 4000-4099`）。既定は `1000` 以外のすべて。5.1（未リリース）から |
+| `reconnect-backoff` | `number` | `1` | 接続が失われている間、次の待ちに掛けていく倍率。`1` 以上（`1` は固定の間隔）。5.1 から |
+| `max-reconnect-interval` | `number` | — | 待ちの上限（ミリ秒）。揺らぎを掛ける前の値。5.1 から |
+| `reconnect-on` | `string` | — | 再接続する close code: コードと範囲（例 `1006, 1012, 4000-4099`）。既定は `1000` 以外のすべて。5.1 から |
 | `max-reconnects` | `number` | `Infinity` | 最大再接続回数 |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | 受信バイナリフレームを `message` でどう表現するか。`arraybuffer` 以外の値は `blob` に正規化される |
 | `stale-after` | `number` | `0` | この時間（ms）メッセージが届かない開いた接続を失われたとみなす（`0`: しない）。接続するときに読む。4.8 から |
@@ -435,7 +435,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `error` | `WcsWsError \| Event \| null` | エラー情報 |
 | `errorInfo` | `WcsIoErrorInfo \| null` | 失敗タクソノミ（`code` / `phase` / `recoverable`）。`error` から導出される |
 | `readyState` | `number` | WebSocket readyState 定数 |
-| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1（未リリース）から |
+| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1 から |
 | `binaryType` | `"blob" \| "arraybuffer"` | バイナリフレーム表現（`binary-type` 属性を背後に持つ。既定 `blob`） |
 | `staleAfter` | `number` | 何も届かない時間（ms）がこれを超えた開いた接続を失われたとみなす（`stale-after` 属性を背後に持つ。`0`: しない）。4.8 から |
 | `trigger` | `boolean` | `true` を設定すると接続を開始 |

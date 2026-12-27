@@ -189,7 +189,7 @@ In this setup, upload becomes a bindable async node:
 
 ### 5. The file itself, to a presigned URL
 
-A presigned URL (S3 and the storages compatible with it, Rails Active Storage's direct upload) takes the content of the file as the body, and refuses a `multipart/form-data` one, or stores its wrapping too. Since 5.1 (not released yet), `body="raw"` sends the file itself; `progress`, `error` and `abort()` are the same:
+A presigned URL (S3 and the storages compatible with it, Rails Active Storage's direct upload) takes the content of the file as the body, and refuses a `multipart/form-data` one, or stores its wrapping too. Since 5.1, `body="raw"` sends the file itself; `progress`, `error` and `abort()` are the same:
 
 ```html
 <wcs-upload method="PUT" body="raw"
@@ -214,7 +214,7 @@ A presigned URL (S3 and the storages compatible with it, Rails Active Storage's 
 | `url` | `string` | `""` | Upload endpoint |
 | `method` | `string` | `"POST"` | HTTP method |
 | `field-name` | `string` | `"file"` | FormData field name |
-| `body` | `"multipart" \| "raw"` | `"multipart"` | `raw` sends the content of one file as the body itself ([presigned URLs](#5-the-file-itself-to-a-presigned-url)). Any other value is `multipart`. Since 5.1 (not released yet) |
+| `body` | `"multipart" \| "raw"` | `"multipart"` | `raw` sends the content of one file as the body itself ([presigned URLs](#5-the-file-itself-to-a-presigned-url)). Any other value is `multipart`. Since 5.1 |
 | `multiple` | `boolean` | `false` | Declarative marker only — it advertises multi-file intent but does not enforce file count (any number of files in `files` is sent regardless) |
 | `max-size` | `number` | `Infinity` | Maximum allowed file size in bytes |
 | `accept` | `string` | `""` | Accepted MIME types or file extensions |

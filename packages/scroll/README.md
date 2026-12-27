@@ -4,7 +4,7 @@
 
 `@wcstack/scroll` gives the scroll position of an element, or of the page, to your state, and moves it. `<wcs-scroll>` renders nothing of its own.
 
-Since 5.1 (not released yet).
+Since 5.1.
 
 ```html
 <script type="module" src="https://esm.run/@wcstack/scroll/auto"></script>

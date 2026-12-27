@@ -61,7 +61,77 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/sse","version":"5.0.0"};
+var pkg = {"name":"@wcstack/sse","version":"5.1.0"};
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /io-core/reconnect-wait.ts by scripts/sync-io-core.mjs.
+// Run `node scripts/sync-io-core.mjs` after editing the source.
+// ===========================================================================
+class ReconnectWait {
+    _interval = 3000;
+    _jitter = 0.5;
+    _backoff = 1;
+    _max = Infinity;
+    // how many waits there were since the connection last opened (or the page was woken): the power of `backoff`
+    _waits = 0;
+    _timer = null;
+    _run;
+    constructor(run) {
+        this._run = run;
+    }
+    get pending() {
+        return this._timer !== null;
+    }
+    configure(options) {
+        const { reconnectInterval, reconnectJitter: jitter, reconnectBackoff: backoff, maxReconnectInterval: max } = options;
+        this._interval = reconnectInterval ?? 3000;
+        // (a value out of range, NaN included, is the default)
+        this._jitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+        this._backoff = backoff !== undefined && backoff >= 1 ? backoff : 1;
+        this._max = max !== undefined && max > 0 ? max : Infinity;
+        this._waits = 0;
+    }
+    /** The connection opened: the next outage starts from `reconnectInterval` again. */
+    opened() {
+        this._waits = 0;
+    }
+    start() {
+        this.clear();
+        const wait = Math.min(this._interval * this._backoff ** this._waits++, this._max);
+        this._timer = setTimeout(this._end, wait * (1 + this._jitter * (2 * Math.random() - 1)));
+        if (this._backoff > 1)
+            this._listen("addEventListener");
+    }
+    clear() {
+        if (this._timer === null)
+            return;
+        clearTimeout(this._timer);
+        this._timer = null;
+        if (this._backoff > 1)
+            this._listen("removeEventListener");
+    }
+    _end = () => {
+        this.clear();
+        this._run();
+    };
+    _wake = () => {
+        // (`online` in a tab in the background too: what it shows should be current when the person returns)
+        if (navigator.onLine === false)
+            return;
+        this._waits = 0;
+        this._end();
+    };
+    _shown = () => {
+        if (document.visibilityState === "visible")
+            this._wake();
+    };
+    // (a Core can run where there is no window or no document)
+    _listen(method) {
+        globalThis[method]?.("online", this._wake);
+        globalThis.document?.[method]("visibilitychange", this._shown);
+    }
+}
 
 /**
  * sseCapabilities.ts
@@ -163,6 +233,8 @@ class SseCore extends EventTarget {
     _withCredentials = false;
     _events = [];
     _raw = false;
+    // end-data ("" = off): the raw `data` that ends the stream
+    _endData = "";
     // stale-after (ms, 0 = off): the time of the last open / event, and the watchdog's timer
     _staleAfter = 0;
     _lastActivity = 0;
@@ -171,11 +243,8 @@ class SseCore extends EventTarget {
     // readyState CLOSED）だけを reconnectInterval ms 後に開き直す。ブラウザが自分で再接続する
     // 一過性の切断（CONNECTING）には手を出さない。回数は開き直しの試行ごとに数え、open で 0 に戻る。
     _autoReconnect = false;
-    _reconnectInterval = 3000;
-    _reconnectJitter = 0.5;
     _maxReconnects = Infinity;
     _reconnectCount = 0;
-    _reconnectTimer = null;
     // 開き直しの url を試行のときに返す（null: connect() に渡された url）。Shell はそのときの url を渡す。
     _reconnectUrl = null;
     // Generation guard (§3.4): bumped by whatever ends the stream at hand — connect(), close(),
@@ -365,11 +434,10 @@ class SseCore extends EventTarget {
         this._withCredentials = options.withCredentials ?? false;
         this._events = options.events ?? [];
         this._raw = options.raw ?? false;
+        this._endData = options.endData ?? "";
         this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
         this._autoReconnect = options.autoReconnect ?? false;
-        this._reconnectInterval = options.reconnectInterval ?? 3000;
-        const jitter = options.reconnectJitter;
-        this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+        this._reconnectWait.configure(options);
         this._maxReconnects = options.maxReconnects ?? Infinity;
         this._reconnectUrl = options.reconnectUrl ?? null;
         this._reconnectCount = 0;
@@ -385,7 +453,7 @@ class SseCore extends EventTarget {
      * document stays or comes back (<wcs-ws>'s core has the same method).
      */
     suspend() {
-        const live = this._es !== null || this._reconnectTimer !== null;
+        const live = this._es !== null || this._reconnectWait.pending;
         this._closeInternal();
         return live;
     }
@@ -442,6 +510,7 @@ class SseCore extends EventTarget {
             return;
         // 開いた: auto-reconnect の回数は数え直す（<wcs-ws> と同じ）
         this._reconnectCount = 0;
+        this._reconnectWait.opened();
         this._lastActivity = Date.now();
         this._armStale();
         // 知らせを受けた側が閉じた・つなぎ直したら、残りはもうこの接続のことではない（続けると、
@@ -466,6 +535,12 @@ class SseCore extends EventTarget {
         // §3.4: dispose() 後に届いた stale メッセージは破棄する。
         if (this._connGen !== this._gen)
             return;
+        // 終端（end-data）: close() と同じに閉じ、message には流さない。閉じないと、送り終えて切れた接続を
+        // ブラウザがつなぎ直し、サーバーは同じものを最初から送る（#833）
+        if (this._endData !== "" && event.data === this._endData) {
+            this._closeInternal();
+            return;
+        }
         this._lastActivity = Date.now();
         let data = event.data;
         // JSONの自動パース（raw 指定時はテキストのまま）
@@ -537,35 +612,21 @@ class SseCore extends EventTarget {
             // ブラウザが諦めたストリーム: auto-reconnect なら開き直しを予約する。回数が尽きたら
             // 予約せず、最後の error が残る（<wcs-ws> と同じ）。
             if (this._autoReconnect && this._reconnectCount < this._maxReconnects) {
-                this._scheduleReconnect();
+                this._reconnectWait.start();
             }
         }
     };
-    // 開き直しは reconnectInterval ms 後に 1 本だけ。試行のときの url で開く（Shell はそのときの
-    // 要素の url を渡す — state の getter が url を作るなら、更新したトークンはもう入っている）。
-    // url が空の試行は何もしない（数えず、次も予約しない）。connect()/close()/dispose() が
-    // _closeInternal でタイマーを外す。世代の確認はその裏打ち。
-    _scheduleReconnect() {
-        const gen = this._gen;
-        this._clearReconnectTimer();
-        this._reconnectTimer = setTimeout(() => {
-            this._reconnectTimer = null;
-            if (gen !== this._gen)
-                return;
-            const url = this._reconnectUrl !== null ? this._reconnectUrl() : this._url;
-            if (!url)
-                return;
-            this._reconnectCount++;
-            this._url = url;
-            this._doConnect();
-        }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
-    }
-    _clearReconnectTimer() {
-        if (this._reconnectTimer !== null) {
-            clearTimeout(this._reconnectTimer);
-            this._reconnectTimer = null;
-        }
-    }
+    // 開き直しは 1 本だけ、試行のときの url で（Shell はそのときの要素の url を渡す — state の getter が url を
+    // 作るなら、更新したトークンはもう入っている）。url が空の試行は何もしない（数えず、次も予約しない）。
+    // 世代を進めるもの（connect / close / dispose）は _closeInternal で待ちを外す。
+    _reconnectWait = new ReconnectWait(() => {
+        const url = this._reconnectUrl !== null ? this._reconnectUrl() : this._url;
+        if (!url)
+            return;
+        this._reconnectCount++;
+        this._url = url;
+        this._doConnect();
+    });
     // this._events は、次の connect() が今の接続を片付けた後にだけ差し替わるので、いつも es の登録時のもの。
     _removeListeners(es) {
         es.removeEventListener("open", this._onOpen);
@@ -616,7 +677,7 @@ class SseCore extends EventTarget {
     _closeInternal() {
         const gen = ++this._gen;
         this._clearStaleTimer();
-        this._clearReconnectTimer();
+        this._reconnectWait.clear();
         if (this._es) {
             this._removeListeners(this._es);
             this._es.close();
@@ -791,9 +852,12 @@ class WcsSse extends HTMLElement {
             { name: "withCredentials", attribute: "with-credentials" },
             { name: "events", attribute: "events" },
             { name: "raw", attribute: "raw" },
+            { name: "endData", attribute: "end-data" },
             { name: "autoReconnect", attribute: "auto-reconnect" },
             { name: "reconnectInterval", attribute: "reconnect-interval" },
             { name: "reconnectJitter", attribute: "reconnect-jitter" },
+            { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+            { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "staleAfter", attribute: "stale-after" },
             { name: "manual", attribute: "manual" },
@@ -805,7 +869,7 @@ class WcsSse extends HTMLElement {
         // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
         commands: SseCore.wcBindable.commands,
     };
-    // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/manual と
+    // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/end-data/manual と
     // auto-reconnect/reconnect-interval/max-reconnects/stale-after は
     // 「初回接続時に評価される接続オプション」であり、observedAttributes に含めない＝
     // 後から属性を変えても既存接続には反映されない（再接続したい場合は close()→connect()）。
@@ -920,6 +984,14 @@ class WcsSse extends HTMLElement {
     set raw(value) {
         reflectBooleanAttribute(this, "raw", value);
     }
+    // この文字列を data に持つイベントが来たら、ストリームは終わり: close() と同じに閉じる（空・未指定は見ない）。
+    // JSON として読む前の、届いたままの文字列と比べる。接続オプションの 1 つで、接続するときに読む。
+    get endData() {
+        return this.getAttribute("end-data") || "";
+    }
+    set endData(value) {
+        reflectAttribute(this, "end-data", value);
+    }
     // auto-reconnect / reconnect-interval / max-reconnects は <wcs-ws> と同じ名前・同じ解釈
     // （既定 false / 3000 / Infinity、数でない値は既定）。接続オプションで、接続するときに読む。
     // 開き直すのはブラウザが諦めたストリーム（恒久エラー）だけ。
@@ -945,6 +1017,22 @@ class WcsSse extends HTMLElement {
     }
     set reconnectJitter(value) {
         reflectAttribute(this, "reconnect-jitter", value);
+    }
+    // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+    // max-reconnect-interval ms (default: none)
+    get reconnectBackoff() {
+        const parsed = Number(this.getAttribute("reconnect-backoff"));
+        return parsed >= 1 ? parsed : 1;
+    }
+    set reconnectBackoff(value) {
+        reflectAttribute(this, "reconnect-backoff", value);
+    }
+    get maxReconnectInterval() {
+        const parsed = Number(this.getAttribute("max-reconnect-interval"));
+        return parsed > 0 ? parsed : Infinity;
+    }
+    set maxReconnectInterval(value) {
+        reflectAttribute(this, "max-reconnect-interval", value);
     }
     get maxReconnects() {
         const attr = this.getAttribute("max-reconnects");
@@ -1030,10 +1118,13 @@ class WcsSse extends HTMLElement {
             withCredentials: this.withCredentials,
             events,
             raw: this.raw,
+            endData: this.endData,
             staleAfter: this.staleAfter,
             autoReconnect: this.autoReconnect,
             reconnectInterval: this.reconnectInterval,
             reconnectJitter: this.reconnectJitter,
+            reconnectBackoff: this.reconnectBackoff,
+            maxReconnectInterval: this.maxReconnectInterval,
             maxReconnects: this.maxReconnects,
             // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
             // 空なら何もしない。

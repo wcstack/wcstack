@@ -709,7 +709,8 @@
     "release",
     "forms",
     "delegation",
-    "script-guard"
+    "script-guard",
+    "after-render"
   ],
   "nativeCommands": {
     "*": [

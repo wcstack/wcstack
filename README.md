@@ -283,7 +283,7 @@ const html = await renderToString(`
 - [`@wcstack/websocket`](packages/websocket/) — Declarative real-time communication with `<wcs-ws>` and bindable connection/message state.
 - [`@wcstack/upload`](packages/upload/) — Declarative file upload flows with progress, status, and framework-agnostic bindings.
 - [`@wcstack/storage`](packages/storage/) — Declarative persistence with `<wcs-storage>` for localStorage / sessionStorage state sync.
-- [`@wcstack/cookie`](packages/cookie/) — One cookie's value as state with `<wcs-cookie>`, followed as the server or another tab replaces it — a CSRF token in a request header. Since 5.1 (not released yet).
+- [`@wcstack/cookie`](packages/cookie/) — One cookie's value as state with `<wcs-cookie>`, followed as the server or another tab replaces it — a CSRF token in a request header. Since 5.1.
 - [`@wcstack/timer`](packages/timer/) — Declarative timers with `<wcs-timer>` for ticking, elapsed time, and state-driven polling.
 - [`@wcstack/raf`](packages/raf/) — Declarative requestAnimationFrame with `<wcs-raf>`: frame ticks, first-class `dt`, and a `suspended` output for hidden tabs.
 - [`@wcstack/geolocation`](packages/geolocation/) — Declarative geolocation with `<wcs-geo>` for one-shot/continuous position, accuracy, and live permission state.
@@ -295,8 +295,8 @@ const html = await renderToString(`
 - [`@wcstack/intersection`](packages/intersection/) — Declarative IntersectionObserver with `<wcs-intersect>` for lazy-loading, infinite scroll, and scrollspy as bindable visibility state.
 - [`@wcstack/wakelock`](packages/wakelock/) — Declarative Screen Wake Lock with `<wcs-wakelock>` that keeps the screen awake while a bound boolean is true, re-acquiring across visibility changes.
 - [`@wcstack/resize`](packages/resize/) — Declarative ResizeObserver with `<wcs-resize>` for element size, container-width probing, and size-dependent logic as bindable state.
-- [`@wcstack/scroll`](packages/scroll/) — The scroll position of an element or the page as state with `<wcs-scroll>`, and commands that move it. Since 5.1 (not released yet).
-- [`@wcstack/pointer-drag`](packages/pointer-drag/) — What a mouse, finger or pen drags, and how far, as events with `<wcs-pointer-drag>`: moving, stretching and connecting things on a page. Since 5.1 (not released yet).
+- [`@wcstack/scroll`](packages/scroll/) — The scroll position of an element or the page as state with `<wcs-scroll>`, and commands that move it. Since 5.1.
+- [`@wcstack/pointer-drag`](packages/pointer-drag/) — What a mouse, finger or pen drags, and how far, as events with `<wcs-pointer-drag>`: moving, stretching and connecting things on a page. Since 5.1.
 - [`@wcstack/speech`](packages/speech/) — Declarative speech with `<wcs-speak>` (text-to-speech as a command-token) and `<wcs-listen>` (recognition results as event-token state).
 - [`@wcstack/permission`](packages/permission/) — Declarative Permissions API monitor with `<wcs-permission>` exposing live `granted`/`denied`/`prompt` state. Read-only watcher (no commands); pairs with feature nodes like `<wcs-geo>`.
 - [`@wcstack/network`](packages/network/) — Declarative Network Information monitor with `<wcs-network>` exposing live `effectiveType`/`downlink`/`rtt`/`saveData` state for adaptive loading. Read-only watcher (no commands, no attributes); unsupported (Firefox/Safari) is the common case, not an edge case.

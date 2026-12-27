@@ -254,11 +254,11 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/release` | binder の `release(subtree)`: 渡してから捨てたマークアップの束縛を手放す — [マークアップを自分で差し込む](#マークアップを自分で差し込む)。4.20 から |
 | `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0 から |
 | `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0 から |
-| `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: この更新で書いたものが画面に出た後に 1 回 —— [`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)。5.1（未リリース）から |
+| `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: この更新で書いたものが画面に出た後に 1 回 —— [`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)。5.1 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
-| `@wcstack/state/headless` | 分割ビルドの一部ではなく、DOM のない所でページの state を動かす独立したファイル —— [ページなしで計算する](#ページなしで計算するwcstackstateheadless)。5.1（未リリース）から |
+| `@wcstack/state/headless` | 分割ビルドの一部ではなく、DOM のない所でページの state を動かす独立したファイル —— [ページなしで計算する](#ページなしで計算するwcstackstateheadless)。5.1 から |
 
 アドオンが入っていない宣言は黙って無視されません。state の読み込み時に
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` を throw し
@@ -297,7 +297,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | 何のためか | どの `<wcs-state>` が動き出すよりも前に揃っているべきもの — `mount=` / `bind-component` / DCC の要素が何であるかを決める `scopes` — と、ページの開発補助（`diagnostics`・`devtools`） | その state が必要とするアドオン（`$watch` のための `temporal`、フィルタのための `formats`） |
 | 誰が読むか | 分割版の auto エントリだけ | すべてのエントリ: 分割版の auto エントリは足りないアドオンを読み込み、それ以外のエントリは入っているかを確かめ、入っていなければその state を `[wcs/feature-not-installed]` で失敗させる |
 
-名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`after-render`（5.1（未リリース）から）・`delegation` と `script-guard`（どちらも 5.0 から）です。
+名前は `formats`・`diagnostics`・`temporal`・`list-keys`・`scopes`・`recursion`・`ssr`・`devtools`・`native-commands`・`release`（4.20 から）・`forms`（4.23 から）・`after-render`（5.1 から）・`delegation` と `script-guard`（どちらも 5.0 から）です。
 `features=` にそれ以外の名前があると、分割版の auto エントリは `<wcs-state>` を定義する前に
 `[wcs/feature-unknown]` で失敗します。`$features` にあれば、その state が失敗します（分割版の auto
 エントリでは `[wcs/feature-unknown]`、それ以外では `[wcs/feature-not-installed]`）。配列でない
@@ -909,7 +909,7 @@ export default {
 - **`<body>` と `<html>` そのものはバインドされません。** 文書では、走査は `<body>` の子から始まります。`<body>` に書いた `data-wcs`（`class.dark: dark`・`onkeydown: onKey`）も、`<html>` に書いたもの（`attr.lang: lang`）も何もしません。バインディングは `<body>` の中の要素（ラッパーや `<main>`）に置くか、値を `$connectedCallback` や `$watch` から書いてください（`document.documentElement.lang = this.lang`）。4.24 から、`diagnostics` アドオンが文書につき 1 回知らせます（`[wcs/body-binding]`。lint の同じ code はエラーです）。4.23 までは何も知らせませんでした。
 - **バインディングに書けるのはパスとフィルタで、式ではありません。** `!loading`・`count + 1`・`status === 'new'`・三項演算子・引数つきの呼び出し（`format(date)`）・テンプレート文字列は、どれもパスの名前として読まれ、そんなパスはありません。フィルタ（`loading|not`・`count|gt(0)`・`status|eq(new)`）か getter を書きます。4.30 から、メッセージがそう言います —— `Path "!loading" does not exist on the state tree. An expression is not a path: use a filter (|not, |eq(x), |gt(n)) or a getter.`（これまでは近い名前を勧めていました: `Did you mean "loading"?`）。`@wcstack/lint` は `wcs/binding-expression` として報告します。
 - **`{{ }}` はテキストの中だけで読まれます。** 属性値の中（`href="/reports/{{ id }}"`・`class="row {{ kind }}"`・`alt="{{ title }}"`）では、書いたまま残ります。属性を束ねてください（文字列を組み立てる getter に `data-wcs="attr.href: href"`、クラスは `class.NAME:`）。4.30 から、diagnostics の後付けが、ページの準備ができて数秒後に、タグと属性ごとに 1 回知らせます（`[wcs/attribute-mustache]`）。lint も報告します（`wcs/attribute-mustache`）。4.29 までは、どちらも何も言いませんでした。
-- **プロパティ名は DOM の綴りで書きます**: `textContent`・`readOnly`・`tabIndex`。ネイティブ要素で綴りを間違えると（`textcontent:`・`disabeld:`・`vlaue:`）、その名前の新しいプロパティが要素にできるだけで、画面は変わりません。5.1（未リリース）から、要素に近い名前があるとき、diagnostics の後付けがタグと名前ごとに 1 回知らせます（`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`）。`@wcstack/lint` も同じです。近い名前が無いものには何も言いません。行のデータなど、自分で置いた値かもしれないからです（行の `record: .`）。
+- **プロパティ名は DOM の綴りで書きます**: `textContent`・`readOnly`・`tabIndex`。ネイティブ要素で綴りを間違えると（`textcontent:`・`disabeld:`・`vlaue:`）、その名前の新しいプロパティが要素にできるだけで、画面は変わりません。5.1 から、要素に近い名前があるとき、diagnostics の後付けがタグと名前ごとに 1 回知らせます（`[wcs/property-unknown] <input> has no property "vlaue" … Did you mean "value"?`）。`@wcstack/lint` も同じです。近い名前が無いものには何も言いません。行のデータなど、自分で置いた値かもしれないからです（行の `record: .`）。
 - **`if:` / `for:` は `<template>` の上でだけ働きます。** ほかの要素（`<p data-wcs="if: open">`・`<li data-wcs="for: items">`）に書くと、`if` / `for` という名前のプロパティを設定するだけです: 要素は常に表示され、行は 1 つです。要素を `<template data-wcs="if: open">` の中に入れてください。4.30 から: diagnostics の後付けの `[wcs/structural-element]`（ページ自身の要素。行の中は lint が見ます）と、lint の `wcs/structural-element`。
 - **`style:` に渡すのは CSS の文字列で、オブジェクトではありません。** `{ width: "40%" }` を `style: bar` に渡すと、要素は style を持ちません。プロパティごとに束ねるか（`style.width: width`。値は単位つきの文字列 —— `pct|unit(%)`）、文字列を束ねます（`attr.style: css`）。4.30 から、diagnostics の後付けが束縛ごとに 1 回知らせます（`[wcs/style-object]`）。
 - **`data-wcs-ignore` の付いた要素はまったく走査しません。** その要素自身の `data-wcs` も中身も — そこにある `{{ }}`・`data-wcs`・コメントバインディングは、ページレベルでも、テンプレートの中でも、router が渡す中身でも読みません。ページが書いていないマークアップのための印です（[セキュリティ](#セキュリティ)）。属性名はバインド属性の名前に `-ignore` を付けたものなので、`bindAttributeName` に従います。4.3 から。
@@ -1087,7 +1087,7 @@ document.addEventListener("htmx:beforeCleanupElement", (e) => {
 - **binder は `@wcstack/state` を読み込んだ時点で現れます**（`/auto`、または `bootstrapState()`）。それまでスロットは `undefined` です。それより前に入り、そのときもページにあるものは、最初の走査が束縛します。
 - **捨てるものは手放します。** 渡した部分木の束縛は、ルートの状態が続く限り残ります: 検索結果を 1 時間入れ替え続けたページは、それまでに出したすべての結果を持ち続け、変更のたびにそのすべてへ書き込んでいました。4.20 から、`release(subtree)`（binder プロトコルの版 2。`release` add-on —— `@wcstack/state` と `/auto` に入っています。`/core` のページは `@wcstack/state/features/release` を入れます）が、それらの登録を外し、部分木の `for:` / `if:` の view を片付けます。部分木がページを出る前でも後でも呼べ、領域の中でページの走査が束縛したもの（サーバーが最初に描いた中身）にも使えます — release はノードの下に束縛されているものを、渡したかどうかに関係なく手放します。手放したノードは束縛し直されません: 新しいマークアップを渡してください。あとで戻すもの（隠してまた見せるパネル）は手放さないでください —— 中身がもう戻らないと知っているのは入れた側だけで、`@wcstack/router` が決して呼ばないのはそのためです。
 - **束縛済みのページの写しはマークアップではありません。** 描いたままのページを戻す履歴のキャッシュ —— htmx の履歴（`hx-history`）、Turbo のスナップショットのキャッシュ —— は、状態が描いた行と文字を戻しますが、描き直す元の `<template>` も、更新するコメントの束縛も残っていません: 見た目は正しく、二度と変わりません。そのページではキャッシュを切り（`<body>` に `hx-history="false"`、`<meta name="turbo-cache-control" content="no-cache">`）、戻るでサーバーからページを読み込ませてください。4.20 から、`diagnostics` add-on は、ルートがそのような写しを束縛するときに警告します（`[wcs/rendered-copy]`）。
-- **ページをまたいで残した部分は、束縛した状態のものです。** Turbo（`data-turbo-permanent`）や htmx（`hx-preserve`）が残した要素を、新しいページの `<wcs-state>` は束縛し直しません: 見えている値も、そこに打った値も、前のページのものです。5.1（未リリース）から、`diagnostics` add-on が警告します（`[wcs/kept-binding]`）。ページをまたいで残すものには、自分の状態を持たせてください（[アイランド](https://github.com/wcstack/wcstack/blob/main/docs/islands.ja.md)）。
+- **ページをまたいで残した部分は、束縛した状態のものです。** Turbo（`data-turbo-permanent`）や htmx（`hx-preserve`）が残した要素を、新しいページの `<wcs-state>` は束縛し直しません: 見えている値も、そこに打った値も、前のページのものです。5.1 から、`diagnostics` add-on が警告します（`[wcs/kept-binding]`）。ページをまたいで残すものには、自分の状態を持たせてください（[アイランド](https://github.com/wcstack/wcstack/blob/main/docs/islands.ja.md)）。
 - **`for:` / `if:` のテンプレートの中の、別のライブラリの属性**は、そのライブラリがページを処理した後で行と一緒に複製されます: 行の中の `hx-get` は、その行に `htmx.process()` を呼ばない限り htmx に見えません。
 
 全体像 —— htmx や Turbo のサーバー描画のサイト、その上のアイランド、別のサイトのページに置くウィジェット —— は [docs/islands.md](../../docs/islands.md) にあります。
@@ -1573,7 +1573,7 @@ export default {
 | `this.$setAll(path, indexes, value, options?)` | ワイルドカードパスにマッチする全アドレスへ一括書き込み |
 | `this.$update(path, indexes, fn)` | 4.16 から: 1 つのアドレスを今の値から書き換える。`fn` はその行の文脈で走る（[`$update`](#update--1-つのアドレスを書き換える) 参照） |
 | `this.$resolve(path, indexes, value?)` | ワイルドカードパスを特定のインデックスで解決 |
-| `this.$afterRender(fn)` | 5.1（未リリース）から: この更新で書いたものが画面に出た後に `fn` を 1 回だけ呼ぶ（[`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)） |
+| `this.$afterRender(fn)` | 5.1 から: この更新で書いたものが画面に出た後に `fn` を 1 回だけ呼ぶ（[`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)） |
 | `this.$postUpdate(path)` | 指定パスの更新通知を手動で発行。5.0 から、中の `*` はすべての行、添字はその行: `$postUpdate("rows.*.label")` はすべての行のラベルを、`$postUpdate("rows.3.cells.*.text")` は 3 番の行のすべてのセルを、どこから呼んでも通知する。行からの相対パス（`.label`・`.cells.*.text`）は、自分の段では呼んだ行。1 行だけなら添字を書く（`` this.$postUpdate(`rows.${r}.label`) ``）。4.x までは `*` は getter と同じく今の行の添字で、行の外では何も通知しなかった |
 | `this.$dependOn(path)` | キャッシュ無効化のための依存関係を手動で登録 |
 | `this.$untracked(fn)` | fn 実行中の依存追跡を抑止して値を読む |
@@ -2571,7 +2571,7 @@ export default {
 - **引数。** ネイティブのメソッドは `emit` の引数を受け取ります。ただし第 1 引数が `Event` なら引数なしで呼びます。`on…: $command.x` のバインディングは 5.0 から引数なしで emit します。4.x までは `(event, ...listIndexes)` を emit し、これを受け取るネイティブメソッドはありませんでした —— `close(event)` は dialog の `returnValue` を `"[object PointerEvent]"` にし、`requestSubmit(event)` は throw します —— ので、第 1 引数が `Event` ならメソッドを引数なしで呼びます。state からの `emit("saved")`・`emit({ preventScroll: true })`・`emit({ block: "center" })` はそのまま渡ります。カスタム要素のメソッドは従来どおりすべてを受け取ります。
 - **決めるのは表で、ブラウザではありません。** 表にあるメソッドはどのブラウザでも（サーバーでも）束縛できます。そのメソッドを持たないブラウザ（古いブラウザの `requestClose` など）では、token が emit されたときに呼び出しが失敗し、throw した購読者と同じく報告されます。
 - **戻り値と例外**はカスタム要素と同じです: `emit` は `checkValidity()` の真偽値や `play()` の `Promise` を返します。throw したメソッド（非モーダルで開いている dialog への `showModal()`、`popover` の無い要素への `showPopover()`）は `console.error` で報告され、その位置には reject した `Promise` が入り（5.0 から）、ほかの購読者には届きます。reject した `Promise` は捕捉しません: 自動再生の拒否を扱うには、state から `await Promise.all(this.$command.play.emit())` してください。
-- **描画は後から走ります。** 書き込みはマイクロタスクで描画されます。5.0 から、emit は、その要素とそれを囲むものについて更新が書いたものを先に当てるので、`this.editing = true; this.$command.focusTitle.emit();` は、包む要素の `hidden: editing|not` が外れた入力欄にフォーカスします。4.x までは、入力欄はまだ隠れていました。同じ更新で開く `if:` の中の入力欄は、まだ作られていません: 描かれてから、5.1（未リリース）からは [`this.$afterRender(() => this.$command.focusTitle.emit())`](#afterrender--この更新が画面に出た後に-1-回) で、または `$renderedCallback` で emit してください：
+- **描画は後から走ります。** 書き込みはマイクロタスクで描画されます。5.0 から、emit は、その要素とそれを囲むものについて更新が書いたものを先に当てるので、`this.editing = true; this.$command.focusTitle.emit();` は、包む要素の `hidden: editing|not` が外れた入力欄にフォーカスします。4.x までは、入力欄はまだ隠れていました。同じ更新で開く `if:` の中の入力欄は、まだ作られていません: 描かれてから、5.1 からは [`this.$afterRender(() => this.$command.focusTitle.emit())`](#afterrender--この更新が画面に出た後に-1-回) で、または `$renderedCallback` で emit してください：
 
   ```html
   <template data-wcs="if: editing">
@@ -3240,7 +3240,7 @@ export default {
 
 ### `$afterRender` — この更新が画面に出た後に 1 回
 
-5.1（未リリース）から。`this.$afterRender(fn)` は、この更新で書いたものが画面に出た後に `fn` を 1 回だけ呼びます。拡大の後にスクロール位置を戻す、`if:` で開いた入力欄にフォーカスする、描いたものを測る、といった用途です。
+5.1 から。`this.$afterRender(fn)` は、この更新で書いたものが画面に出た後に `fn` を 1 回だけ呼びます。拡大の後にスクロール位置を戻す、`if:` で開いた入力欄にフォーカスする、描いたものを測る、といった用途です。
 
 ```js
 export default {
@@ -3313,7 +3313,7 @@ li {
 | 2 | `path-readonly`（4.17 から） | `"<path>" is a getter without a setter` |
 | 3 | | `no row for "<path>"` |
 | 4 | | `cannot write "<path>": its parent is <value>` |
-| 5 | `handler-not-method`（5.1（未リリース）から） | `"<name>" is not a method` |
+| 5 | `handler-not-method`（5.1 から） | `"<name>" is not a method` |
 | 6 | | `$getAll("<path>"): no loop level in common with the context` |
 | 7 | | `$eqIndex("<path>") needs a list row scope.` |
 | 8 | getter の評価中は `getter-write`（4.17 から） | `"<path>" is written while the getter "<getter>" is evaluated: a getter only reads. …`。readonly のコールバックでは `cannot write "<path>": this state is readonly.`（4.16 までは `This state is readonly.`） |
@@ -3821,7 +3821,7 @@ it("描画・再描画・ハンドラ実行", async () => {
 
 ### 2. 素の Node（vitest なし）
 
-`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（5.1（未リリース）から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
+`@wcstack/server` が SSR に使っているグローバル差し替えをそのまま export しているので再利用します。`happy-dom` は自分の `devDependencies` に書きます（5.1 から、サーバーと一緒には入りません）。**`@wcstack/state` は `installGlobals` の後に動的 import** してください — 要素クラスはモジュール評価時に基底クラスを決めるので、ファイル先頭で静的 import すると happy-dom が構築できない要素が登録されます:
 
 ```js
 import { Window } from "happy-dom";
@@ -3860,7 +3860,7 @@ it("描画結果がスナップショットと一致する", async () => {
 
 ## ページなしで計算する（`@wcstack/state/headless`）
 
-5.1（未リリース）から。ページが読み込む state のファイルは、DOM のない所 —— API のルート・ワーカー・MCP サーバー・
+5.1 から。ページが読み込む state のファイルは、DOM のない所 —— API のルート・ワーカー・MCP サーバー・
 コマンドラインのツール —— でもそのまま計算に使えます。`<wcs-state>` も happy-dom も、ファイルの変更も要りません:
 
 ```js
@@ -3908,7 +3908,7 @@ export function calculate(input) {
 
 ### React と Vue で使う
 
-5.1（未リリース）から。コンポーネントのライブラリで書いた画面も、同じ state のファイルで計算できます。読み直す時機は
+5.1 から。コンポーネントのライブラリで書いた画面も、同じ state のファイルで計算できます。読み直す時機は
 `subscribe` が知らせます。何かが変わった `write` が返る前に 1 回、メソッドが `await` の後に書いた分はマイクロタスクごとに
 1 回、`fn` を呼びます。
 
@@ -4013,7 +4013,7 @@ bootstrapState(config?, registry?);
 | `builtinFilterAliases` | それを読むツールのために残してある。中身は空（4.0 にフィルタの別名はない） |
 | `analyzeContract()` | 開発時の contract analyzer。`enableContractAnalyzer` が off なら no-op |
 
-`@wcstack/state/core` は `bootstrapState`・`installFeatures`・`getBindingsReady`・`buildBindings`・`getConfig`・Trusted Types の関数・`defineState`・`VERSION` を export し、各 `@wcstack/state/features/<name>` は自分のアドオンを default export します。`@wcstack/state/headless` は `createHeadlessState` と型 `HeadlessState` を export します（5.1（未リリース）から）。ツール向けのサブパスエントリ: `@wcstack/state/parser`（`data-wcs` パーサを DOM 非依存の純関数として公開）、`@wcstack/state/manifest`、`@wcstack/state/wcs-manifest.json`（manifest をビルド済み JSON として公開）。型 `IStateElement` も export されます。
+`@wcstack/state/core` は `bootstrapState`・`installFeatures`・`getBindingsReady`・`buildBindings`・`getConfig`・Trusted Types の関数・`defineState`・`VERSION` を export し、各 `@wcstack/state/features/<name>` は自分のアドオンを default export します。`@wcstack/state/headless` は `createHeadlessState` と型 `HeadlessState` を export します（5.1 から）。ツール向けのサブパスエントリ: `@wcstack/state/parser`（`data-wcs` パーサを DOM 非依存の純関数として公開）、`@wcstack/state/manifest`、`@wcstack/state/wcs-manifest.json`（manifest をビルド済み JSON として公開）。型 `IStateElement` も export されます。
 
 ### `<wcs-state>` 要素
 

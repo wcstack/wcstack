@@ -203,7 +203,7 @@ To stop reconnection, call `close()`, clear `url` (since 4.26), or remove the el
 ```
 
 - It waits `reconnect-interval` ms (default `3000`), varied at random by `reconnect-jitter` — since 5.0 ±50% by default, so streams a restart closed together do not all reopen in the same instant; `reconnect-jitter="0"` waits exactly, as up to 4.x — then opens the element's `url` as it is at that moment — a `url` built by a getter carries what the page wrote into it since, a refreshed token included. An attempt that finds no `url` does nothing. The new `EventSource` sends no `Last-Event-ID`: the server starts from the position in the `url` (above), the one the page last wrote, so events the page already applied may come again — skip them by their id.
-- Since 5.1 (not released yet), `reconnect-backoff="2"` waits twice as long before each further attempt, up to `max-reconnect-interval` ms (before the jitter); without it the interval is fixed. While it backs off, the network coming back (`online`) and the tab being shown again end the wait at once, and the next one starts from `reconnect-interval` — as on [`<wcs-ws>`](../websocket/README.md#4-auto-reconnect).
+- Since 5.1, `reconnect-backoff="2"` waits twice as long before each further attempt, up to `max-reconnect-interval` ms (before the jitter); without it the interval is fixed. While it backs off, the network coming back (`online`) and the tab being shown again end the wait at once, and the next one starts from `reconnect-interval` — as on [`<wcs-ws>`](../websocket/README.md#4-auto-reconnect).
 - It tries up to `max-reconnects` times in a row (default `Infinity`). The count starts again when the stream opens, and on `connect()` / `trigger`. When it is used up, the last error stays.
 - Only a stream the browser gave up on is reopened. A drop the browser reconnects itself (`CONNECTING`) is left to the browser, and `stale-after`'s reopen of a silent stream (below) is its own — at once, not counted; if that new stream then gives up, `auto-reconnect` takes it.
 - While it waits, the state is the give-up's: `connected` and `loading` are `false`, `readyState` is `CLOSED (2)`, and `error` / `errorInfo` hold the failure (`recoverable: false` says what the browser did; `auto-reconnect` does not change it). The attempt sets `loading` and clears `error`, as `connect()` does.
@@ -212,7 +212,7 @@ To stop reconnection, call `close()`, clear `url` (since 4.26), or remove the el
 
 **Your own policy.** When the page must act first — refresh the token, then reopen — leave `auto-reconnect` off and reopen the stream yourself with `close()` and `trigger`, from where you were. Tell it from `errorInfo` — `recoverable: false` — not from `readyState` alone: `readyState` is `CLOSED (2)` before the element ever connected too, and a `$watch` fires once for an element's starting value, so a watch on `readyState === 2` runs on every page load. If the wait between your attempts grows, start it again when `connected` turns `true`, not when `errorInfo` turns `null`: every attempt clears it (above), so the wait would never grow (docs/seam-apps.md, shift-desk: one attempt a second for as long as the server was down). An `EventSource` does not tell the page the HTTP status, so a 401 and a 502 look the same. A token in the URL (an `EventSource` cannot send headers) is the one the stream opened with, and a native reconnect reuses it after it expired: refresh it before you reopen, or authenticate the stream with a cookie (`with-credentials`).
 
-**A stream that has an end.** A server that has sent everything closes the connection, and an `EventSource` answers a close by connecting again: the server sends the same events from the start, and nothing tells you, because the data stays right. So many servers send a marker last — Laravel's `response()->eventStream()` sends `</stream>`, many LLM APIs `[DONE]`. Since 5.1 (not released yet), name it in `end-data` and the element closes there:
+**A stream that has an end.** A server that has sent everything closes the connection, and an `EventSource` answers a close by connecting again: the server sends the same events from the start, and nothing tells you, because the data stays right. So many servers send a marker last — Laravel's `response()->eventStream()` sends `</stream>`, many LLM APIs `[DONE]`. Since 5.1, name it in `end-data` and the element closes there:
 
 ```html
 <wcs-sse url="/events" events="update" end-data="</stream>"
@@ -257,12 +257,12 @@ Up to 4.25 the element did nothing here, and its README told you to close the st
 | `withCredentials` | `boolean` | Send credentials with the request |
 | `events` | `string` | Comma-separated named events to subscribe to |
 | `raw` | `boolean` | Disable JSON auto-parsing |
-| `endData` | `string` | The `data` that ends the stream: it is closed there and not reconnected. Read when connecting. Since 5.1 (not released yet) |
+| `endData` | `string` | The `data` that ends the stream: it is closed there and not reconnected. Read when connecting. Since 5.1 |
 | `autoReconnect` | `boolean` | Reopen a stream the browser gave up on (an HTTP error). Read when connecting. Since 4.9 |
 | `reconnectInterval` | `number` | Milliseconds to wait before each reopen (default `3000`). Since 4.9 |
 | `reconnectJitter` | `number` | The share of the wait it varies by at random (default `0.5`). Since 5.0 |
-| `reconnectBackoff` | `number` | What each further wait is multiplied by (default `1`: a fixed interval). Since 5.1 (not released yet) |
-| `maxReconnectInterval` | `number` | The longest wait in ms, before the jitter (default: none). Since 5.1 (not released yet) |
+| `reconnectBackoff` | `number` | What each further wait is multiplied by (default `1`: a fixed interval). Since 5.1 |
+| `maxReconnectInterval` | `number` | The longest wait in ms, before the jitter (default: none). Since 5.1 |
 | `maxReconnects` | `number` | Most reopens in a row (default `Infinity`); the count starts again when the stream opens. Since 4.9 |
 | `staleAfter` | `number` | Milliseconds without an event after which an open stream is treated as lost and reopened (`0`: never). Read when connecting. Since 4.8 |
 | `trigger` | `boolean` | One-way connection trigger |
@@ -410,12 +410,12 @@ sseEl.close();
 | `with-credentials` | `boolean` | `false` | Send credentials cross-origin |
 | `events` | `string` | — | Comma-separated named events to subscribe to |
 | `raw` | `boolean` | `false` | Disable JSON auto-parsing |
-| `end-data` | `string` | — | Close the stream at the event whose `data` is this text (it is not delivered as `message`). Since 5.1 (not released yet) |
+| `end-data` | `string` | — | Close the stream at the event whose `data` is this text (it is not delivered as `message`). Since 5.1 |
 | `auto-reconnect` | `boolean` | `false` | Reopen a stream the browser gave up on (an HTTP error, `readyState` `CLOSED`). Since 4.9 |
 | `reconnect-interval` | `number` | `3000` | Milliseconds to wait before each reopen. Since 4.9 |
 | `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the wait varies by at random, from `0` (exact) to `1` — the same as `<wcs-ws>`. Since 5.0; 4.x waited exactly |
-| `reconnect-backoff` | `number` | `1` | What each further wait is multiplied by while the stream stays closed, `1` or more (`1`: a fixed interval) — the same as `<wcs-ws>`. Since 5.1 (not released yet) |
-| `max-reconnect-interval` | `number` | — | The longest wait in ms, before the jitter. Since 5.1 (not released yet) |
+| `reconnect-backoff` | `number` | `1` | What each further wait is multiplied by while the stream stays closed, `1` or more (`1`: a fixed interval) — the same as `<wcs-ws>`. Since 5.1 |
+| `max-reconnect-interval` | `number` | — | The longest wait in ms, before the jitter. Since 5.1 |
 | `max-reconnects` | `number` | `Infinity` | Most reopens in a row; the count starts again when the stream opens. Since 4.9 |
 | `stale-after` | `number` | `0` | Reopen an open stream that received no event for this many milliseconds (`0`: never). Since 4.8 |
 | `manual` | `boolean` | `false` | Disable auto-connect |

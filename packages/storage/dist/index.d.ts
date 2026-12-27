@@ -105,6 +105,8 @@ interface WcsStorageCoreValues<T = unknown> {
     error: WcsStorageError | Error | null;
     /** Additive failure taxonomy derived from `error` (stable code / phase / recoverable). */
     errorInfo: WcsIoErrorInfo | null;
+    /** The stored text that `json` or `validate` refused, until a load reads one it takes. */
+    rejected: string | null;
 }
 /**
  * Value types for the Shell (`<wcs-storage>`) — extends Core with `trigger`.
@@ -139,6 +141,11 @@ declare class StorageCore extends EventTarget {
     private _answers;
     /** This key's exchange did not end: its answers are no longer saved. */
     private _endless;
+    private _json;
+    private _validate;
+    /** The text `_value` was read from (or that was refused), to judge again; null once the page saved or staged another. */
+    private _raw;
+    private _rejected;
     private _storageListener;
     private _gen;
     private _op;
@@ -162,17 +169,28 @@ declare class StorageCore extends EventTarget {
     set key(value: string);
     get type(): StorageType;
     set type(value: StorageType);
+    /** Whether what is stored has to be JSON: a text that is not is refused, and a string is saved as JSON too. */
+    get json(): boolean;
+    set json(value: boolean);
+    /** `(value) => boolean`, at once: what is stored becomes `value` only where it answers true. */
+    get validate(): ((value: any) => unknown) | null;
+    set validate(fn: ((value: any) => unknown) | null | undefined);
+    get rejected(): string | null;
+    private _judgeAgain;
     private _getStorage;
     private _setLoading;
     private _setError;
     private _commitErrorInfo;
     private _toStorageError;
     private _errName;
+    private _setRejected;
+    private _tellRejected;
     private _setValue;
     private _tellValue;
     private _tell;
     load(): any;
-    private _parse;
+    private _tellRead;
+    private _read;
     save(value: any): void;
     private _isEndless;
     private _warnEndless;
@@ -212,6 +230,17 @@ declare class Storage extends HTMLElement {
     set type(value: StorageType | null | undefined);
     private _warnedType;
     private _checkType;
+    /** Whether what is stored has to be JSON (attribute `json`): a text that is not JSON is refused. Since 5.1 (#945). */
+    get json(): boolean;
+    set json(value: boolean | null | undefined);
+    /**
+     * `(value) => boolean`: what is stored becomes `value` only where it answers true. Since 5.1 (#945). Bind it before
+     * `value:` — the element has loaded by then, and judges what it holds again, before `value:` hands it over.
+     */
+    get validate(): ((value: any) => unknown) | null;
+    set validate(fn: ((value: any) => unknown) | null | undefined);
+    /** The stored text that was refused, until a load reads one it takes. Since 5.1 (#945). */
+    get rejected(): string | null;
     get value(): any;
     set value(v: any);
     get loading(): boolean;
@@ -251,6 +280,8 @@ declare const WCS_STORAGE_ERROR_CODE: {
     readonly NotAllowed: "not-allowed";
     /** 他のタブと互いの保存を上書きし合って止まらないため、応えの保存をやめた(#963)。retry では回復しない。 */
     readonly SaveLoop: "save-loop";
+    /** 保存されていた文字列を受け取らなかった(`json` で JSON でない / `validate` が拒んだ。#945)。retry では回復しない。 */
+    readonly InvalidData: "invalid-data";
     /** その他の caught 例外。 */
     readonly StorageError: "storage-error";
 };

@@ -120,7 +120,7 @@ npm install @wcstack/storage
 - 保存した値は配備を越えて残ります。キーには前の版のアプリが保存したものが入っていて、前の版を開いたままのタブは新しい版の保存を受け取ります（`storage` イベント）。逆も同じで、形が変わっていても何も言いません。**形を変えるときはキーも変えてください。** 古いキーは、state を組み立てる所で 1 回だけ読んで、新しいキーの種にします。キーを変えずに setter で移してはいけません: 別のタブが保存したものは setter を通り、続けて getter のオブジェクトが保存されます。それが届いた文字列と違えば、相手のタブがそれを受け取って自分の形で保存します。形の違う 2 つのタブが開いていると、毎秒数千回の保存で互いに応え続け、利用者の入力も上書きされます。同じ版の 2 つのタブでも、getter の文字列が毎回新しければ同じです（乱数の id、時刻）。
 
   4.36 から、要素がこの応え合いを終わらせます。それまでは、タブを閉じるまで続きました。別のタブへの応えの保存が 100 回続いたら、要素は応えを保存しなくなります。保存しなかった応えは `error` に入り（`errorInfo.code` は `save-loop`）、コンソールに 1 回だけ出ます（`[wcs/storage-save-loop]`）。ページ自身が変えたものは、これまでどおり保存されます。それでも、変更のたびに 1 回は、別のタブの応えが利用者の入力を置き換えることがあります。キーは変えてください。
-- 頼まなければ、保存されていた値は誰も検査しません: JSON として読めない文字列は文字列のまま、形の違うオブジェクトはそのまま届き、`error` は `null` のままです。`json` と `validate` を付けてください（[下](#保存されていたものを確かめる)、5.1（未リリース）から）。setter で拒むこともできますが、その直後に getter のオブジェクト（種のままのフォーム）が上書き保存され、元の文字列は消えます。
+- 頼まなければ、保存されていた値は誰も検査しません: JSON として読めない文字列は文字列のまま、形の違うオブジェクトはそのまま届き、`error` は `null` のままです。`json` と `validate` を付けてください（[下](#保存されていたものを確かめる)、5.1 から）。setter で拒むこともできますが、その直後に getter のオブジェクト（種のままのフォーム）が上書き保存され、元の文字列は消えます。
 
 - 空キーでは、初回ロードで seed オブジェクトが 1 回保存されます。4.x では `null` が setter を通り、アクセサペアへの書き込みが常に getter を再評価するから。5.0 からはキーが `undefined` を読み、代わりに束縛が getter のオブジェクトを要素に当てるからです。どちらでも、永続化済みデータが上書きされることはありません —— 保存済みオブジェクトは復元され、同じ内容で再保存されます
 
@@ -176,7 +176,7 @@ npm install @wcstack/storage
 
 #### 保存されていたものを確かめる
 
-5.1（未リリース）から。キーに入っているものは、ページが期待する形とは限りません: 別の版のアプリが保存した、書き込みが途中で切れた、誰かが編集した、など。`json` と `validate` は、state に入る前にそれを拒み、`rejected` に元の文字列を残します:
+5.1 から。キーに入っているものは、ページが期待する形とは限りません: 別の版のアプリが保存した、書き込みが途中で切れた、誰かが編集した、など。`json` と `validate` は、state に入る前にそれを拒み、`rejected` に元の文字列を残します:
 
 ```html
 <wcs-storage storage-key="tasks" json
@@ -288,7 +288,7 @@ localStorage の変更は、別のタブからの更新も自動的に検知さ�
 | `value` | `any` | ストレージに保存された値 |
 | `loading` | `boolean` | 読み書き中は `true` |
 | `error` | `WcsStorageError \| Error \| null` | ストレージ操作のエラー |
-| `rejected` | `string \| null` | `json` / `validate` が拒んだ、保存されていた文字列。受け取れる値を次に読み込むまで残る（[保存されていたものを確かめる](#保存されていたものを確かめる)）。5.1（未リリース）から |
+| `rejected` | `string \| null` | `json` / `validate` が拒んだ、保存されていた文字列。受け取れる値を次に読み込むまで残る（[保存されていたものを確かめる](#保存されていたものを確かめる)）。5.1 から |
 
 ### 入力 / コマンドサーフェス
 
@@ -298,8 +298,8 @@ HTML、JS、または `@wcstack/state` バインディングからストレー�
 |------------|------|------|
 | `storageKey` | `string` | ストレージキー（属性は `storage-key`。4.6 から）。5.0 から、名前はこれだけです: [`key` は外れました](#key-は外れました50) |
 | `type` | `"local" \| "session"` | ストレージタイプ |
-| `json` | `boolean` | 保存されていたものを JSON に限る。5.1（未リリース）から |
-| `validate` | `((value) => boolean) \| null` | これが真と答えたものだけを受け取る。`value:` より前に束ねる。5.1（未リリース）から |
+| `json` | `boolean` | 保存されていたものを JSON に限る。5.1 から |
+| `validate` | `((value) => boolean) \| null` | これが真と答えたものだけを受け取る。`value:` より前に束ねる。5.1 から |
 | `value` | `any` | 設定すると自動保存（`manual` でない場合） |
 | `trigger` | `boolean` | 単方向の保存トリガー |
 | `manual` | `boolean` | 自動読み込み・自動保存を無効化 |
@@ -433,7 +433,7 @@ Core の構造サーフェスは wcstack I/O ノード横断の規範です([asy
 |------|------|------------|------|
 | `storage-key` | `string` | — | ストレージキー（4.6 から） |
 | `type` | `"local" \| "session"` | `local` | ストレージタイプ |
-| `json` | `boolean` | `false` | 保存されていたものを JSON に限る: ほかの文字列は拒み、文字列も JSON で保存する。5.1（未リリース）から |
+| `json` | `boolean` | `false` | 保存されていたものを JSON に限る: ほかの文字列は拒み、文字列も JSON で保存する。5.1 から |
 | `manual` | `boolean` | `false` | 自動読み込み・自動保存を無効化 |
 
 | プロパティ | 型 | 説明 |
@@ -760,7 +760,7 @@ bootstrapStorage({
 - **不正な `type`**: `"session"` 以外の `type` 属性はすべて `"local"` として扱う。不正値（例: `type="sesion"`）は例外を投げずに `local` へフォールバックし、要素は値ごとに 1 回 `[wcs/storage-type-invalid]` で警告する（データはセッションが終わってもディスクに残る）。
 - **実行時の `type` 変更**: 接続後に `type` 属性を変更すると以降の操作で使うストレージ領域は切り替わるが、新しい領域から**自動で再ロードはしない**（非 manual で自動再ロードするのは `storage-key` の変更時のみ）。新領域の値が必要なら明示的に `load()` を呼ぶこと。
 - **`error` の形状**: ストレージ失敗時、`error` には失敗した呼び出し（`load` / `save` / `remove`、あるいはヘッドレスで不正な `type` を代入した場合の `type`）を示す `WcsStorageError`（`{ operation, message }`）が設定される。操作は **never-throw**: key 未設定での操作呼び出しは throw せず `error` に `{ operation, message: "key is required." }` として流れ（`wcs-storage:error` も発火）、要素が `[wcs/command-not-ready]` で警告する。警告は key がまた来るまで 1 回（4.8 から。それまでは要素ごとに 1 回）。したがって実際には `error` は常に `WcsStorageError` か `null` のいずれかになる。より広い `WcsStorageError | Error | null` 型は前方互換性と兄弟パッケージとの一貫性のために維持している。
-- **`errorInfo` の分類**: 同じ失敗を、シリアライズ可能な `WcsIoErrorInfo`（安定した `code` / `phase` / `recoverable`）に分類する**追加の**バインド可能な出力（`wcs-storage:error-info-changed`）です。`error` の形は変えません。入力の不備（不正な `type`、`key` なし）は `invalid-argument`（phase `start`、回復不可）。ストレージの例外は phase `execute` で、`Error.name` で分けます: `QuotaExceededError` → `quota-exceeded`（空きができれば成功するので回復可）、`SecurityError` → `not-allowed`（ストレージへのアクセスを拒まれた。回復不可）、それ以外 → `storage-error`。要素が保存しなくなった、別のタブへの応えは `save-loop`（phase `execute`、回復不可。[§2](#2-フォームを-1-つのオブジェクトとして永続化する)）。`json` や `validate` が拒んだ保存値は `invalid-data`（phase `execute`、回復不可。5.1（未リリース）から）。`errorInfo` は `error` と同時に変わり、操作が成功すると `null` に戻ります。型 `WcsIoErrorInfo` と定数 `WCS_STORAGE_ERROR_CODE` は export しています。
+- **`errorInfo` の分類**: 同じ失敗を、シリアライズ可能な `WcsIoErrorInfo`（安定した `code` / `phase` / `recoverable`）に分類する**追加の**バインド可能な出力（`wcs-storage:error-info-changed`）です。`error` の形は変えません。入力の不備（不正な `type`、`key` なし）は `invalid-argument`（phase `start`、回復不可）。ストレージの例外は phase `execute` で、`Error.name` で分けます: `QuotaExceededError` → `quota-exceeded`（空きができれば成功するので回復可）、`SecurityError` → `not-allowed`（ストレージへのアクセスを拒まれた。回復不可）、それ以外 → `storage-error`。要素が保存しなくなった、別のタブへの応えは `save-loop`（phase `execute`、回復不可。[§2](#2-フォームを-1-つのオブジェクトとして永続化する)）。`json` や `validate` が拒んだ保存値は `invalid-data`（phase `execute`、回復不可。5.1 から）。`errorInfo` は `error` と同時に変わり、操作が成功すると `null` に戻ります。型 `WcsIoErrorInfo` と定数 `WCS_STORAGE_ERROR_CODE` は export しています。
 - JSON 自動シリアライズにより、オブジェクト / 配列 / プリミティブを透過的に扱える
 - `null` の保存はストレージからのキー削除として扱われる（Core の `save(undefined)` も同じ）。要素の `value` への `undefined` の代入は何もせず、保存済みのエントリを残す。5.0 からは、何も持たないキーは `undefined` を読み —— 読み込み、`remove()`、ほかのタブでの削除 —— 書いた `null` は次の読み込みまで `null` のまま。4.x まではどれも `null` を読んだ
 - `storage` イベントによるクロスタブ同期は localStorage でのみ動作。Shell は接続時（および再 attach 時）に監視を現在の `storage-key` / `type` へ結びつけるため、自動ロードが走らない `manual` モードでもクロスタブ同期が機能する。接続後に `storage-key` 属性を変更した場合も常に Core の key を再同期するため、`manual` モードや key を空にした場合でもクロスタブ同期は新しい key を追従する。クロスタブ更新が成功すると残存していた `error` もクリアされる（`load()` / `save()` / `remove()` が成功時に冒頭で error を null にするのと同様）。これにより、過去の失敗で残った error と新鮮な value が共存しない。

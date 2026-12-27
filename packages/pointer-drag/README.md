@@ -6,7 +6,7 @@
 
 It is for moving, stretching and connecting things on a page. It is not the browser's Drag and Drop API (`draggable`, `dragstart`), which carries data between pages and files into one.
 
-Since 5.1 (not released yet).
+Since 5.1.
 
 ```html
 <script type="module" src="https://esm.run/@wcstack/pointer-drag/auto"></script>

@@ -6,7 +6,7 @@
 
 ページの中のものを動かす、伸ばす、つなぐ操作のための要素です。ブラウザの Drag and Drop API（`draggable`、`dragstart`）とは別のものです。あちらは、ページの間でデータを運んだり、ファイルを受け取ったりします。
 
-5.1（未リリース）から。
+5.1 から。
 
 ```html
 <script type="module" src="https://esm.run/@wcstack/pointer-drag/auto"></script>

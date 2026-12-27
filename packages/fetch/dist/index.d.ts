@@ -114,12 +114,14 @@ interface ITagNames {
     readonly fetch: string;
     readonly fetchHeader: string;
     readonly fetchBody: string;
+    readonly fetchDefaults: string;
     readonly infiniteScroll: string;
 }
 interface IWritableTagNames {
     fetch?: string;
     fetchHeader?: string;
     fetchBody?: string;
+    fetchDefaults?: string;
     infiniteScroll?: string;
 }
 interface IConfig {
@@ -560,6 +562,24 @@ declare class FetchBody extends HTMLElement {
 }
 
 /**
+ * `<wcs-fetch-defaults>`: the `<wcs-fetch-header>`s directly in it go with every `<wcs-fetch>` request of the document to
+ * the page's own origin (issue #832) — an `Accept` a server decides its answer by, a CSRF token. Read when a request
+ * starts, so a bound `value:` is the one of that moment. A `<wcs-fetch>`'s own header, and a command's `init.headers`,
+ * replace one of the same name.
+ *
+ * Another origin gets none: a CSRF token or a session's header must not reach a third party because a url changed. Give
+ * such a request its headers in its own `<wcs-fetch>`.
+ *
+ * It declares no `wcBindable`, as `<wcs-fetch-header>` does not.
+ */
+declare class FetchDefaults extends HTMLElement {
+    connectedCallback(): void;
+    connectedMoveCallback(): void;
+    disconnectedCallback(): void;
+    addTo(headers: Record<string, string>, onUndefined: () => void): void;
+}
+
+/**
  * fetchCapabilities.ts
  *
  * fetch node 固有の capability registry と error code。汎用の assess 機構・型は
@@ -582,9 +602,10 @@ declare global {
         "wcs-fetch": Fetch;
         "wcs-fetch-header": FetchHeader;
         "wcs-fetch-body": FetchBody;
+        "wcs-fetch-defaults": FetchDefaults;
         "wcs-infinite-scroll": InfiniteScroll;
     }
 }
 
-export { FetchCore, TRUSTED_TYPES_POLICY_SLOT, WCS_FETCH_ERROR_CODE, Fetch as WcsFetch, FetchBody as WcsFetchBody, FetchHeader as WcsFetchHeader, InfiniteScroll as WcsInfiniteScroll, bootstrapFetch, getConfig, getTrustedTypesPolicy, setTrustedTypesPolicy };
+export { FetchCore, TRUSTED_TYPES_POLICY_SLOT, WCS_FETCH_ERROR_CODE, Fetch as WcsFetch, FetchBody as WcsFetchBody, FetchDefaults as WcsFetchDefaults, FetchHeader as WcsFetchHeader, InfiniteScroll as WcsInfiniteScroll, bootstrapFetch, getConfig, getTrustedTypesPolicy, setTrustedTypesPolicy };
 export type { FetchRequestOptions, IWcsTrustedTypesPolicy, IWritableConfig, IWritableTagNames, WcsFetchCommandInit, WcsFetchCoreValues, WcsFetchHttpError, WcsFetchValues, WcsIoErrorInfo, WcsIoErrorPhase };

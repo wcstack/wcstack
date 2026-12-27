@@ -5,7 +5,6 @@ import { rmSync, copyFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Window, PropertySymbol } from 'happy-dom';
 import * as vm from 'node:vm';
 import { parse } from 'acorn';
 
@@ -828,9 +827,9 @@ const GLOBALS_KEYS = [
     'Event', 'CustomEvent',
 ];
 /**
- * happy-dom の Window が、作るたびに VM の文脈（`node:vm`）で window に写す名前（happy-dom 21.0.4 の
- * `lib/window/VMGlobalPropertyScript.js` の `this.X = globalThis.X;`）。__tests__ が、入っている happy-dom の
- * スクリプトと突き合わせる。
+ * happy-dom の Window が、VM の文脈（`node:vm`）で window に写す名前（`@wcstack/happy-dom` の
+ * `lib/window/VMGlobalPropertyScript.js` の `this.X = globalThis.X;`。happy-dom 21.0.4 と同じ）。__tests__ が、
+ * 入っているもののスクリプトと突き合わせる。
  */
 const WINDOW_INTRINSICS = [
     'ArrayBuffer', 'Boolean', 'DataView', 'Date', 'Error', 'EvalError', 'Float32Array', 'Float64Array',
@@ -842,7 +841,13 @@ const WINDOW_INTRINSICS = [
     'AbortController', 'AbortSignal', 'Array', 'Object', 'Function',
 ];
 /**
- * 描画の window。`node:vm` がコードを実行できるランタイム（Node・Bun・Deno）では happy-dom の Window そのもの。
+ * 描画の window のクラス。描画に使う DOM（`@wcstack/happy-dom` — happy-dom の、描画のために速くした fork）は、
+ * このモジュールの import ではなく、最初の描画がここで読む: 読むのに数百 ms かかり、`@wcstack/testing` の
+ * `mount()` のように `waitForReady` / `setInnerHTML` / `installGlobals` だけを使う側は、自分の happy-dom の
+ * ほかに 2 つめを、テストファイルごとに読むことになるので。どの描画も始める前に読み終わるのを待つので、描画が
+ * グローバルを差し替えている間に読むことは無い。
+ *
+ * `node:vm` がコードを実行できるランタイム（Node・Bun・Deno）では happy-dom の Window そのもの。
  * できないランタイム（Cloudflare Workers の workerd — `node:vm` がスタブで、`Script.runInContext` が必ず投げる）
  * では、happy-dom が VM の文脈で window に写す組み込みの値を、この realm から直接写す（happy-dom 自身の
  * GlobalWindow と同じ形）。以前は workerd では `new Window()` が投げ、どの描画も失敗した（#852）。VM の文脈は
@@ -850,23 +855,62 @@ const WINDOW_INTRINSICS = [
  * 既定の false）ので。写すのは関数とオブジェクトで、この realm の global（Node の `global`）は写さない: VM の
  * 文脈を通した window でも、`global` / `GLOBAL` / `root` と `Infinity` / `NaN` / `undefined` は undefined のまま。
  */
-class RenderWindow extends Window {
-    [PropertySymbol.setupVMContext]() {
-        if (vmRunsCode()) {
-            super[PropertySymbol.setupVMContext]();
-            return;
-        }
-        const window = this;
-        const realm = globalThis;
-        for (const name of WINDOW_INTRINSICS) {
-            const value = realm[name];
-            if ((typeof value === 'function' || (typeof value === 'object' && value !== null)) && value !== globalThis) {
-                window[name] = value;
+async function defineRenderWindow() {
+    const { PropertySymbol, Window } = await import('@wcstack/happy-dom');
+    return class RenderWindow extends Window {
+        [PropertySymbol.setupVMContext]() {
+            if (vmRunsCode()) {
+                super[PropertySymbol.setupVMContext]();
+                return;
+            }
+            const window = this;
+            const realm = globalThis;
+            for (const name of WINDOW_INTRINSICS) {
+                const value = realm[name];
+                if ((typeof value === 'function' || (typeof value === 'object' && value !== null)) && value !== globalThis) {
+                    window[name] = value;
+                }
             }
         }
+    };
+}
+let renderWindow;
+/** `installGlobals` に最後に渡された happy-dom の window のクラス */
+let installedWindowClass;
+/** happy-dom の window なら、そのクラス */
+function happyDomWindowClass(window) {
+    return window && 'happyDOM' in window ? window.constructor : undefined;
+}
+/**
+ * グローバルに置かれた happy-dom の文書の window。`document.defaultView` は使えない: vitest の環境は、globalThis を
+ * 返すように書き換える。happy-dom は、文書のクラスの prototype に、内部のシンボル（`Symbol('window')`）で持つ
+ */
+function globalHappyDomWindow() {
+    const document = globalThis.document;
+    for (let holder = document ?? null; holder; holder = Object.getPrototypeOf(holder)) {
+        const key = Object.getOwnPropertySymbols(holder).find((symbol) => symbol.description === 'window');
+        if (key)
+            return document[key];
     }
+    return undefined;
+}
+/**
+ * 描画の window のクラス（プロセスで 1 つ。最初の描画が決める）。
+ *
+ * プロセスがすでに happy-dom の window を使っていれば — vitest の `environment: 'happy-dom'`、`installGlobals()` —
+ * そのライブラリで描く。要素のクラス（`WcsState extends HTMLElement`）は、パッケージが評価されたときの
+ * `HTMLElement` を継ぎ、あるライブラリのものを別のライブラリの文書は作れない（`TypeError: Illegal constructor`）。
+ * 利用者のテストが bootstrapState() を済ませてから renderToString() を呼ぶと、そうなる。
+ */
+function loadRenderWindow() {
+    if (!renderWindow) {
+        const inUse = happyDomWindowClass(globalHappyDomWindow()) ?? installedWindowClass;
+        renderWindow = inUse ? Promise.resolve(inUse) : defineRenderWindow();
+    }
+    return renderWindow;
 }
 function installGlobals(window) {
+    installedWindowClass = happyDomWindowClass(window) ?? installedWindowClass;
     return installRenderGlobals(window, false);
 }
 /**
@@ -1216,10 +1260,12 @@ async function settlePendingWork(root, maxIterations = 10) {
  */
 async function renderToString(html, options) {
     const timeoutMs = normalizeRenderTimeout(options?.timeoutMs);
+    // 最初の描画だけが読むのを待つ。描画の時間切れには数えず、描画のスコープ（AsyncLocalStorage）の外で読む
+    const RenderWindow = await loadRenderWindow();
     if (options?.concurrent) {
         if (!switching)
             await installSwitchingBetweenRenders();
-        return renderScope.run({}, () => renderInWindow(html, options, timeoutMs));
+        return renderScope.run({}, () => renderInWindow(RenderWindow, html, options, timeoutMs));
     }
     // globalThis を差し替えるため、同時に1つしか実行できない（同時に進む描画が一度でもあった後は、アクセサを通る）
     const releaseMutex = await renderMutex.acquire();
@@ -1231,8 +1277,8 @@ async function renderToString(html, options) {
     // 番人は __tests__/render.test.ts の「mutex を try の外で漏らさない」。
     try {
         return await (switching
-            ? renderScope.run({}, () => renderInWindow(html, options, timeoutMs))
-            : renderInWindow(html, options, timeoutMs));
+            ? renderScope.run({}, () => renderInWindow(RenderWindow, html, options, timeoutMs))
+            : renderInWindow(RenderWindow, html, options, timeoutMs));
     }
     finally {
         releaseMutex();
@@ -1242,7 +1288,7 @@ async function renderToString(html, options) {
  * 1 回分のレンダリング（window の生成・globals の差し替え・後始末）。mutex の外側から
  * 呼ばれ、**この関数から抜けた時点でグローバルは必ず元に戻っている**。
  */
-async function renderInWindow(html, options, timeoutMs) {
+async function renderInWindow(RenderWindow, html, options, timeoutMs) {
     // ready 待ちと後始末は同じ予算を共有する（JSDoc 参照）。起点は window を作る前に取る
     const startedAt = Date.now();
     let window = null;
@@ -1584,7 +1630,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "5.0.0";
+var version = "5.1.0";
 var pkg = {
 	version: version};
 
