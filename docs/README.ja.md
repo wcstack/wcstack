@@ -50,6 +50,7 @@
 | [router-outlet-placement.md](./router-outlet-placement.md) | [router-outlet-placement.ja.md](./router-outlet-placement.ja.md) |
 | [seam-apps.md](./seam-apps.md) | [seam-apps.ja.md](./seam-apps.ja.md) |
 | [long-lived-pages.md](./long-lived-pages.md) | [long-lived-pages.ja.md](./long-lived-pages.ja.md) |
+| [server-frameworks.md](./server-frameworks.md) | [server-frameworks.ja.md](./server-frameworks.ja.md) |
 | [islands.md](./islands.md) | [islands.ja.md](./islands.ja.md) |
 | [forms.md](./forms.md) | [forms.ja.md](./forms.ja.md) |
 | [long-lists.md](./long-lists.md) | [long-lists.ja.md](./long-lists.ja.md) |

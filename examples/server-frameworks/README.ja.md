@@ -1,0 +1,41 @@
+# 同じアプリを Hono・Django・Rails・Laravel で
+
+**English**: [README.md](./README.md)
+
+コーヒー豆を注文する小さなアプリを、サーバーごとに 1 つずつ書いたものです。ガイド「[Hono・Django・Rails・Laravel で wcstack を使う](../../docs/server-frameworks.ja.md)」の使用例です。`order.js`・`orders.js`・`style.css` は 4 つとも同じファイルで、違うのはテンプレートとサーバーのコードだけです。
+
+| 画面 | サーバーがすること | wcstack が足すこと |
+|---|---|---|
+| `/` — 注文フォーム | 商品とフォームを描き、検証し、価格を計算する | 小計、合計、数量を選ぶまで押せないボタン。JavaScript が無くてもフォームは使える |
+| `/orders` — 注文の一覧 | 注文を JSON で書き、`PATCH /orders/:id` に答える | 一覧を描き、`<wcs-fetch>` とサーバーの CSRF トークンで注文を変える |
+
+利用者ごとに直近の 10 件をセッションに持つので、データベースの用意は要りません。wcstack は jsDelivr から読み込むため、ページにはネットワークが要ります。
+
+## 動かす
+
+| サーバー | 必要なもの | それぞれのディレクトリで実行するコマンド | URL |
+|---|---|---|---|
+| [`hono/`](hono/) | Node 22 | `npm install && npm start` | :3000 |
+| [`django/`](django/) | Python 3.12 | `pip install -r requirements.txt && python manage.py runserver` | :8000 |
+| [`rails/`](rails/) | Ruby 3.2 | `bundle install && bin/rails server` | :3000 |
+| [`laravel/`](laravel/) | PHP 8.3、Composer | `composer setup && php artisan serve` | :8000 |
+
+## 見る場所
+
+| | Hono | Django | Rails | Laravel |
+|---|---|---|---|---|
+| レイアウト（wcstack を読み込む） | `views.js` | `shop/templates/shop/base.html` | `app/views/layouts/application.html.erb` | `resources/views/components/layout.blade.php` |
+| フォーム | `views.js` | `shop/templates/shop/order.html` | `app/views/orders/new.html.erb` | `resources/views/orders/create.blade.php` |
+| 一覧 | `views.js` | `shop/templates/shop/orders.html` | `app/views/orders/index.html.erb` | `resources/views/orders/index.blade.php` |
+| 検証 | `server.js` | `shop/forms.py` | `app/models/order.rb` | `app/Http/Controllers/OrderController.php` |
+| 状態のファイル | `public/` | `shop/static/shop/` | `app/javascript/` | `public/` |
+
+どれも開発用の設定です。公開する前に、秘密鍵を自分のものにし、デバッグを切ってください。
+
+## テスト
+
+[e2e/tests/server-frameworks.spec.ts](../../e2e/tests/server-frameworks.spec.ts) は、`SERVER_FRAMEWORKS` に名前のあるサーバーごとに同じテストを通します。CDN の代わりに、このリポジトリの `packages/wcstack/dist` を使います。
+
+```bash
+cd e2e && SERVER_FRAMEWORKS=hono,django npm test -- server-frameworks
+```
