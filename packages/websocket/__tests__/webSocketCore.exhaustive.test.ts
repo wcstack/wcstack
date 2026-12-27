@@ -23,11 +23,17 @@ const STALE = 1000;
 class Socket extends EventTarget {
   readyState = 0;
   constructor() { super(); env.sockets.push(this); }
-  close(): void { if (this.readyState < 2) this.readyState = 2; }
+  private code = 0;
+  close(code = 1005): void { if (this.readyState < 2) { this.readyState = 2; this.code = code; } }
   send(): void {}
   /** 握手の途中・切断の途中・使っている途中のソケットに起きること。 */
   opens(): void { this.readyState = 1; this.dispatchEvent(new Event("open")); }
-  ends(code: number): void { this.readyState = 3; this.dispatchEvent(Object.assign(new Event("close"), { code })); }
+  ends(code: number): void {
+    // 要素が閉じたソケットの close は、渡されたコード（無ければ 1005）で届く
+    const own = this.readyState === 2;
+    this.readyState = 3;
+    this.dispatchEvent(Object.assign(new Event("close"), { code: own ? this.code : code, reason: "", wasClean: code === 1000 }));
+  }
   fails(): void { this.dispatchEvent(new Event("error")); this.ends(1006); }
 }
 interface Env {
@@ -42,7 +48,7 @@ interface Env {
 }
 let env: Env;
 const COMMANDS = ["connect", "close", "dispose", "send"];
-const EVENTS = ["loading-changed", "connected-changed", "readystate-changed", "error-info-changed", "error"];
+const EVENTS = ["loading-changed", "connected-changed", "readystate-changed", "close-info-changed", "error-info-changed", "error"];
 const live = (e: Env, state: number): Socket[] => e.sockets.filter((s) => s.readyState === state);
 const rest = (e: Env): Socket[] => e.sockets.filter((s) => s.readyState !== 3);
 
@@ -82,6 +88,7 @@ const harness = (Core: typeof WebSocketCore, reentrant: boolean): Harness<Env> =
       "loading-changed": [["loading", (d) => d]],
       "connected-changed": [["connected", (d) => d]],
       "readystate-changed": [["readyState", (d) => d]],
+      "close-info-changed": [["closeInfo", (d) => d]],
       "error-info-changed": [["errorInfo", (d) => d]],
       "error": [["error", (d) => d]],
     }) };
@@ -114,7 +121,7 @@ const harness = (Core: typeof WebSocketCore, reentrant: boolean): Harness<Env> =
   },
   key: (e) => {
     const c = e.core as any;
-    return JSON.stringify([c._connected, c._loading, c._readyState, c._error === null, c._intentionalClose, c._reconnectCount, c._attempt !== null,
+    return JSON.stringify([c._connected, c._loading, c._readyState, c._error === null, c._intentionalClose, c._reconnectCount, c._attempt !== null, c._closeInfo?.code,
       c._gen === c._socketGen, rest(e).map((s) => [s.readyState, own(e, s)]), e.timers.map(({ ms }) => ms), e.last]);
   },
   async broken(e) {
@@ -136,6 +143,10 @@ const harness = (Core: typeof WebSocketCore, reentrant: boolean): Harness<Env> =
     see("OneConnection", open <= 1);
     see("QuietAgrees", e.core.connected === (open === 1) && e.core.readyState === (open === 1 ? 1 : 3) && !e.core.loading);
     if (e.last === "stop") see("StopStays", open === 0 && e.timers.length === 0);
+    // 閉じた理由は、いつも伝わる: 失ったものは 1006 か stale の 4000、自分で閉じたものは 1000（1005 は出さない）
+    const { closeInfo } = e.core;
+    see("CloseIsTold", e.last !== "lost" || closeInfo?.code === 1006 || closeInfo?.code === 4000);
+    see("OwnCloseIs1000", closeInfo === null || [1000, 1006, 4000].includes(closeInfo.code));
     if (e.last === "connect") see("LastConnectOpens", open === 1);
     see("BindingsAgree", e.told().length === 0);
     return [...new Set(laws)];

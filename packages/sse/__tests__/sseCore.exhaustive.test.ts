@@ -36,7 +36,7 @@ let world: World;
 const live = (w: World): Source[] => w.sources.filter((each) => each.readyState !== 2);
 const connect = (url: "a" | "b" | "bad") => (w: World): void => {
   w.last = url;
-  w.core.connect(url, { autoReconnect: true, ...STEADY, maxReconnects: 1, staleAfter: STALE });
+  w.core.connect(url, { autoReconnect: true, ...STEADY, maxReconnects: 1, staleAfter: STALE, endData: "end" });
 };
 const fire = (w: World, ms: number): void => {
   const timer = w.timers.find((each) => each.ms === ms)!;
@@ -66,6 +66,7 @@ const config = (Core: typeof SseCore): OneResource<World> => ({
     return {
       ...(source && {
         ...(source.readyState === 0 && { open: () => source.becomes(1) }),
+        ...(source.readyState === 1 && { end: () => { w.last = "stop"; source.dispatchEvent(new MessageEvent("message", { data: "end" })); } }),
         drop: () => source.becomes(0),
         die: () => { w.last = "lost"; source.becomes(2); },
       }),

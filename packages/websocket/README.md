@@ -10,7 +10,7 @@ It is an **I/O node** that connects WebSocket communication to reactive state.
 With `@wcstack/state`, `<wcs-ws>` can be bound directly through path contracts:
 
 - **input / command surface**: `url`, `trigger`, `send`
-- **output state surface**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`
+- **output state surface**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `closeInfo`
 
 This means real-time communication can be expressed declaratively in HTML, without writing `new WebSocket()`, `onmessage`, or connection glue code in your UI layer.
 
@@ -180,6 +180,20 @@ When the connection drops unexpectedly (close code other than 1000), `<wcs-ws>` 
 - retries up to `max-reconnects` times (default: Infinity)
 - resets the retry count on successful reconnection
 
+**Why it closed.** Since 5.1 (not released yet), `closeInfo` holds how the last connection ended, as `{ code, reason, wasClean }`. A server that says why with a code — `4000`–`4999`, which an application defines, or `1008` for a policy — can be read by the page:
+
+```html
+<wcs-ws auto-reconnect data-wcs="url: socketUrl; connected: isConnected; closeInfo: lastClose"></wcs-ws>
+<p data-wcs="hidden: sessionExpired|not">Your session has expired. Sign in again.</p>
+<!-- get sessionExpired() { return this.lastClose?.code === 4401; } -->
+<!-- get socketUrl() { return this.sessionExpired ? null : "wss://example.com/ws"; }  (stops auto-reconnect; after a sign-in, this.lastClose = null connects again) -->
+```
+
+- It is told before `connected` turns `false`, so a `$watch` on `connected` already reads the new `closeInfo`. The last value is kept when the next connection opens.
+- The code is the `close` event's: `1006` for a connection that was lost or never opened, `1005` when the server closed without a code.
+- A connection the element closed itself is told too: `close()`, a cleared `url`, a reconnect, removing the element and the back/forward cache as `1000` (`close(code, reason)` as what it was given), `stale-after` as `4000` and `"stale"`.
+- What `auto-reconnect` acts on does not change: a connection closed with anything but `1000`.
+
 **A connection that died without being closed** — a laptop's sleep, a NAT or a proxy that dropped it — is not noticed by the browser: the socket stays `OPEN`, `connected` stays `true`, and nothing arrives (`auto-reconnect` acts only on a close). Since 4.8, `stale-after="45000"` treats an open connection that received no message for that many milliseconds as lost, as if it had closed abnormally: the socket is let go, `connected` goes `false`, `error` says why (`errorInfo.recoverable` is `true`), and `auto-reconnect` reconnects. The server must send a message more often than that — a WebSocket ping frame is not seen by the page, so send an application-level ping. What else a page left open for hours goes through: [Pages that stay open](../../docs/long-lived-pages.md).
 
 **The back/forward cache.** An open WebSocket keeps the page out of the browser's back/forward cache (Chromium: not restored, reason `websocket`). Since 4.8, `<wcs-ws>` closes its connection when the page may enter the cache (`pagehide` with `persisted`), publishing `connected: false` at once, and reconnects when the page comes back from it (`pageshow` with `persisted`) if it was connected — so the page is restored instead of reloaded. What arrived meanwhile is not replayed: resync from your own position on `connected`.
@@ -200,6 +214,7 @@ These properties represent the current connection state and are the main observa
 | `error` | `WcsWsError \| Event \| null` | Connection or close error |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`), derived from `error`. Additive — the `error` shape is unchanged. |
 | `readyState` | `number` | WebSocket readyState constant |
+| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 (not released yet) |
 
 ### Input / command surface
 
@@ -405,6 +420,7 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `error` | `WcsWsError \| Event \| null` | Error info |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Failure taxonomy (`code` / `phase` / `recoverable`), derived from `error` |
 | `readyState` | `number` | WebSocket readyState constant |
+| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 (not released yet) |
 | `binaryType` | `"blob" \| "arraybuffer"` | Binary frame representation (backs the `binary-type` attribute; default `blob`) |
 | `staleAfter` | `number` | Milliseconds without a message after which an open connection is treated as lost (backs the `stale-after` attribute; `0`: never). Since 4.8 |
 | `trigger` | `boolean` | Set to `true` to open connection |
@@ -443,6 +459,7 @@ static wcBindable = {
     { name: "error",      event: "wcs-ws:error" },
     { name: "errorInfo",  event: "wcs-ws:error-info-changed" },
     { name: "readyState", event: "wcs-ws:readystate-changed" },
+    { name: "closeInfo",  event: "wcs-ws:close-info-changed" },
   ],
   commands: [
     { name: "connect" },
@@ -490,7 +507,7 @@ static wcBindable = {
 
 ```typescript
 import type {
-  WcsWsError, WcsWsCoreValues, WcsWsValues,
+  WcsWsError, WcsWsCloseInfo, WcsWsCoreValues, WcsWsValues,
   WcsWsInputs, WcsWsCoreCommands, WcsWsCommands
 } from "@wcstack/websocket";
 ```
@@ -503,6 +520,13 @@ interface WcsWsError {
   message?: string;
 }
 
+// How the last connection ended
+interface WcsWsCloseInfo {
+  code: number;
+  reason: string;
+  wasClean: boolean;
+}
+
 // Core (headless) — 5 async state properties
 // T defaults to unknown; pass a type argument for typed `message`
 interface WcsWsCoreValues<T = unknown> {
@@ -511,6 +535,7 @@ interface WcsWsCoreValues<T = unknown> {
   loading: boolean;
   error: WcsWsError | Event | null;
   readyState: number;
+  closeInfo: WcsWsCloseInfo | null;
 }
 
 // Shell (<wcs-ws>) — extends Core with trigger and send

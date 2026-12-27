@@ -254,6 +254,50 @@ describe("SseCore", () => {
       expect(core.message?.lastEventId).toBe("42");
     });
 
+    describe("endData: 終端の data で閉じる（#833）", () => {
+      it("終端のイベントで close() と同じに閉じ、message には流さず、auto-reconnect と stale-after も開き直さない", () => {
+        vi.useFakeTimers();
+        try {
+          const core = new SseCore();
+          const messages: unknown[] = [];
+          core.addEventListener("wcs-sse:message", (e) => messages.push((e as CustomEvent).detail.data));
+          core.connect("/feed", { events: ["update"], endData: "</stream>", autoReconnect: true, staleAfter: 1000 });
+          const es = MockEventSource.last;
+          es.simulateOpen();
+          es.simulateNamedEvent("update", '{"n":1}');
+          es.simulateNamedEvent("update", "</stream>");
+          expect(messages).toEqual([{ n: 1 }]);
+          expect(es.close).toHaveBeenCalledTimes(1);
+          expect([core.connected, core.loading, core.readyState, core.error]).toEqual([false, false, 2, null]);
+          vi.advanceTimersByTime(60_000);
+          expect(MockEventSource.instances).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("比べるのは JSON として読む前の文字列で、名前なしのイベントも見る", () => {
+        const core = new SseCore();
+        core.connect("/feed", { endData: '{"done":true}' });
+        MockEventSource.last.simulateOpen();
+        MockEventSource.last.simulateMessage('{ "done": true }');
+        expect(core.connected).toBe(true);
+        MockEventSource.last.simulateMessage('{"done":true}');
+        expect(core.connected).toBe(false);
+      });
+
+      it("指定が無ければ（空も）、空の data もそのまま流す", () => {
+        for (const endData of [undefined, ""]) {
+          const core = new SseCore();
+          core.connect("/feed", { endData });
+          MockEventSource.last.simulateOpen();
+          MockEventSource.last.simulateMessage("");
+          expect(core.message?.data).toBe("");
+          expect(core.connected).toBe(true);
+        }
+      });
+    });
+
     it("raw 指定時は JSON パースしない", () => {
       const core = new SseCore();
       core.connect("/feed", { raw: true });

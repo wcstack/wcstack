@@ -9,7 +9,7 @@ It is a **one-way I/O node** that connects an SSE stream to reactive state.
 
 With `@wcstack/state`, `<wcs-sse>` can be bound directly through path contracts:
 
-- **input / command surface**: `url`, `trigger` (plus the connection options `withCredentials`, `events`, `raw`, `manual`)
+- **input / command surface**: `url`, `trigger` (plus the connection options `withCredentials`, `events`, `raw`, `endData`, `manual`)
 - **output state surface**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`
 
 This means server-pushed streaming can be expressed declaratively in HTML, without writing `new EventSource()`, `onmessage`, or connection glue code in your UI layer.
@@ -211,6 +211,18 @@ To stop reconnection, call `close()`, clear `url` (since 4.26), or remove the el
 
 **Your own policy.** When the page must act first — refresh the token, then reopen — leave `auto-reconnect` off and reopen the stream yourself with `close()` and `trigger`, from where you were. Tell it from `errorInfo` — `recoverable: false` — not from `readyState` alone: `readyState` is `CLOSED (2)` before the element ever connected too, and a `$watch` fires once for an element's starting value, so a watch on `readyState === 2` runs on every page load. An `EventSource` does not tell the page the HTTP status, so a 401 and a 502 look the same. A token in the URL (an `EventSource` cannot send headers) is the one the stream opened with, and a native reconnect reuses it after it expired: refresh it before you reopen, or authenticate the stream with a cookie (`with-credentials`).
 
+**A stream that has an end.** A server that has sent everything closes the connection, and an `EventSource` answers a close by connecting again: the server sends the same events from the start, and nothing tells you, because the data stays right. So many servers send a marker last — Laravel's `response()->eventStream()` sends `</stream>`, many LLM APIs `[DONE]`. Since 5.1 (not released yet), name it in `end-data` and the element closes there:
+
+```html
+<wcs-sse url="/events" events="update" end-data="</stream>"
+  data-wcs="message: lastEvent; connected: isConnected"></wcs-sse>
+```
+
+- It is compared with an event's `data` as it arrived (before JSON parsing, whitespace included). Unnamed events and the names in `events` are looked at — Laravel's marker above comes as `event: update`, so `events="update"` is needed.
+- The marker itself is not delivered as `message`.
+- The stream is closed as `close()` does: `connected` is `false`, `readyState` is `CLOSED (2)`, `error` stays `null` (a stream that gave up has one), and neither `auto-reconnect` nor `stale-after` reopens it. `connect()` / `trigger`, a change of `url` and inserting the element again open it.
+- A server that only closes the connection, with no marker, is not helped: to the browser it looks the same as a drop.
+
 **A connection that died without being closed** — a laptop's sleep, a NAT or a proxy that dropped it — is not noticed by the browser: the stream stays `OPEN`, `connected` stays `true`, and nothing arrives. Since 4.8, `stale-after="60000"` treats an open stream that received no event for that many milliseconds as lost: `connected` goes `false`, `error` says why (`errorInfo.recoverable` is `true`), and the element opens the same `url` again. A new `EventSource` sends no `Last-Event-ID`, so the URL carries the position (above). The server must send an event the element listens to — unnamed, or a name in `events` — more often than that; an SSE comment line (`:`) is not an event. What else a page left open for hours goes through: [Pages that stay open](../../docs/long-lived-pages.md).
 
 **When the page leaves.** Since 4.26, `<wcs-sse>` closes its stream when the page is about to unload (`beforeunload`), and opens it again if the document stays. Firefox logs `The connection to <url> was interrupted while the page was loading.` for a stream still open when a full navigation starts — a plain `EventSource` does the same — and only a close in `beforeunload` comes early enough (`pagehide` is too late). But `beforeunload` does not always mean the page goes: WebKit fires it on same-document navigations too — every `@wcstack/router` navigation through the Navigation API (a `<wcs-link>`, a guard's redirect, a `navigateUrl` write; not Back) — and a leave-page prompt answered with "Stay", or a link that turns out to be a download, leaves the page where it was. So:
@@ -244,6 +256,7 @@ Up to 4.25 the element did nothing here, and its README told you to close the st
 | `withCredentials` | `boolean` | Send credentials with the request |
 | `events` | `string` | Comma-separated named events to subscribe to |
 | `raw` | `boolean` | Disable JSON auto-parsing |
+| `endData` | `string` | The `data` that ends the stream: it is closed there and not reconnected. Read when connecting. Since 5.1 (not released yet) |
 | `autoReconnect` | `boolean` | Reopen a stream the browser gave up on (an HTTP error). Read when connecting. Since 4.9 |
 | `reconnectInterval` | `number` | Milliseconds to wait before each reopen (default `3000`). Since 4.9 |
 | `maxReconnects` | `number` | Most reopens in a row (default `Infinity`); the count starts again when the stream opens. Since 4.9 |
@@ -251,7 +264,7 @@ Up to 4.25 the element did nothing here, and its README told you to close the st
 | `trigger` | `boolean` | One-way connection trigger |
 | `manual` | `boolean` | Disables auto-connect on DOM attach |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `withCredentials`, `events`, `raw`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `staleAfter`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`, so the element never connects to `/null` or `/undefined`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) Since 4.26, a cleared `url` — `null`, `""`, the attribute removed — closes the stream: `connected`, `loading` and `readyState` go to their closed values with their events, and a pending `auto-reconnect` is dropped. A getter that returns `null` when the user signs out closes the previous user's stream; up to 4.25 it stayed open and kept delivering, and you had to call `close()`. It closes a `manual` element's stream too (closing is not connecting). The decision is taken in the microtask ([timing contract](../../docs/timing-and-firing-contract.md) §23), so a `url` cleared and written back in the same task neither closes nor reopens. `undefined` restores the markup `url`: one that differs reconnects to it, and none closes. `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `withCredentials`, `events`, `raw`, `endData`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `staleAfter`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`, so the element never connects to `/null` or `/undefined`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) Since 4.26, a cleared `url` — `null`, `""`, the attribute removed — closes the stream: `connected`, `loading` and `readyState` go to their closed values with their events, and a pending `auto-reconnect` is dropped. A getter that returns `null` when the user signs out closes the previous user's stream; up to 4.25 it stayed open and kept delivering, and you had to call `close()`. It closes a `manual` element's stream too (closing is not connecting). The decision is taken in the microtask ([timing contract](../../docs/timing-and-firing-contract.md) §23), so a `url` cleared and written back in the same task neither closes nor reopens. `undefined` restores the markup `url`: one that differs reconnects to it, and none closes. `trigger` ignores both.
 
 ## CSS styling with `:state()`
 
@@ -393,6 +406,7 @@ sseEl.close();
 | `with-credentials` | `boolean` | `false` | Send credentials cross-origin |
 | `events` | `string` | — | Comma-separated named events to subscribe to |
 | `raw` | `boolean` | `false` | Disable JSON auto-parsing |
+| `end-data` | `string` | — | Close the stream at the event whose `data` is this text (it is not delivered as `message`). Since 5.1 (not released yet) |
 | `auto-reconnect` | `boolean` | `false` | Reopen a stream the browser gave up on (an HTTP error, `readyState` `CLOSED`). Since 4.9 |
 | `reconnect-interval` | `number` | `3000` | Milliseconds to wait before each reopen. Since 4.9 |
 | `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the wait varies by at random, from `0` (exact) to `1` — the same as `<wcs-ws>`. Since 5.0; 4.x waited exactly |
@@ -456,6 +470,7 @@ static wcBindable = {
     { name: "withCredentials", attribute: "with-credentials" },
     { name: "events", attribute: "events" },
     { name: "raw", attribute: "raw" },
+    { name: "endData", attribute: "end-data" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
     { name: "reconnectJitter", attribute: "reconnect-jitter" },
@@ -510,6 +525,7 @@ interface WcsSseInputs {
   withCredentials: boolean;
   events: string;
   raw: boolean;
+  endData: string;
   autoReconnect: boolean;
   reconnectInterval: number;
   maxReconnects: number;
@@ -523,6 +539,7 @@ interface WcsSseCoreCommands {
     withCredentials?: boolean;
     events?: string[];
     raw?: boolean;
+    endData?: string;
     staleAfter?: number;
     autoReconnect?: boolean;
     reconnectInterval?: number;
@@ -559,7 +576,7 @@ bootstrapSse({
 - **Since 4.8, the connect-time decision waits one microtask.** Whether to connect, and to which `url`, is decided one microtask after `connectedCallback` (and after a `url` change), with the inputs as they are then ([timing contract](../../docs/timing-and-firing-contract.md) §23). `@wcstack/router` puts a route's elements back on a parameter-only navigation before `@wcstack/state` writes the next route's inputs. `connect()` / `trigger` connect at once; `close()` in the same task cancels the pending connect. Since 4.26, the same decision closes the stream when the `url` it finds is empty.
 - **Since 4.26, the element handles the page leaving** — closed on `beforeunload`, opened again when the document stays or comes back from the back/forward cache ([timing contract](../../docs/timing-and-firing-contract.md) §30, and [Reconnection](#reconnection) above).
 - `message`, `connected`, `loading`, `error`, and `readyState` are **output state**
-- `url`, `trigger` are **input / command surface**; `withCredentials`, `events`, `raw`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `staleAfter` are connection options, read when connecting
+- `url`, `trigger` are **input / command surface**; `withCredentials`, `events`, `raw`, `endData`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `staleAfter` are connection options, read when connecting
 - `message` carries `{ event, data, lastEventId }` so named events share one bindable property — branch on `event` in state
 - `trigger` is intentionally one-way: writing `true` connects, reset emits completion
 - JSON payloads are auto-parsed on receive; use `raw` for literal text streams

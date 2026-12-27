@@ -8,6 +8,12 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/sse`: **a stream that has an end is closed there** (#833): `end-data="</stream>"` (`endData`) names the `data` a server sends last — Laravel's `response()->eventStream()`, the `[DONE]` of many LLM APIs. The element closes as `close()` does and does not deliver the marker as `message`. Without it the browser connects again to a server that has sent everything, and gets the same events from the start.
+- `@wcstack/websocket`: **why a connection closed is an output** (#855): `closeInfo`, `{ code, reason, wasClean }` of the last close, told before `connected` turns `false` and kept while the next connection opens. A connection the element closed itself is told as `1000` (or the code `close()` was given), one `stale-after` let go as `4000` `"stale"`. What `auto-reconnect` acts on does not change.
+- `@wcstack/upload`: **`body="raw"` sends the file itself** (#857), which is what a presigned URL takes (S3's PutObject, Active Storage's direct upload), with `progress` and `abort()` as before. `Content-Type` is the `<wcs-upload-header>`'s, the file's `type`, or `application/octet-stream`; more than one file is refused and goes to `error`. The default stays `multipart/form-data`.
+
 ## [5.0.0] — 2026-12-27
 
 **5.0 changes the defaults the [mistake catalogue](./docs/mistake-catalogue.md) shows authors fall into, and does not rewrite the engine.** What a 4.x page writes to do the same on 5.0 is in the [migration guide](./docs/migration-v5.md); run the page on 4.37 first, whose console names what 5.0 changes. The decisions and what each measured are in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). Release candidates: rc.1 (2026-12-06) to rc.5 (2026-12-27).

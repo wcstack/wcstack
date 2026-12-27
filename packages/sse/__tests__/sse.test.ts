@@ -260,10 +260,10 @@ describe("WcsSse", () => {
       expect(names).toContain("trigger");
     });
 
-    it("inputs に url/withCredentials/events/raw/autoReconnect/reconnectInterval/reconnectJitter/maxReconnects/staleAfter/manual/trigger を持つ", () => {
+    it("inputs に url/withCredentials/events/raw/endData/autoReconnect/reconnectInterval/reconnectJitter/maxReconnects/staleAfter/manual/trigger を持つ", () => {
       const names = WcsSse.wcBindable.inputs?.map(i => i.name);
       expect(names).toEqual([
-        "url", "withCredentials", "events", "raw",
+        "url", "withCredentials", "events", "raw", "endData",
         "autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects", "staleAfter", "manual", "trigger",
       ]);
     });
@@ -282,6 +282,25 @@ describe("WcsSse", () => {
       expect(WcsSse.wcBindable.commands).toBe(SseCore.wcBindable.commands);
       expect(WcsSse.wcBindable.commands?.map(c => c.name)).toEqual(["connect", "close"]);
     });
+  });
+
+  it("end-data 属性（endData）を接続のオプションとして渡し、終端で閉じたストリームは url が変わるまで開かない（#833）", async () => {
+    const el = createEl({ url: "/feed", events: "update", "end-data": "</stream>", "auto-reconnect": "" });
+    document.body.appendChild(el);
+    await Promise.resolve();
+    expect(el.endData).toBe("</stream>");
+    MockEventSource.last.simulateOpen();
+    MockEventSource.last.simulateNamedEvent("update", "</stream>");
+    expect([el.message, el.connected, el.readyState, el.error]).toEqual([null, false, 2, null]);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(MockEventSource.instances).toHaveLength(1);
+    el.url = "/feed?n=2";
+    await Promise.resolve();
+    expect(MockEventSource.instances).toHaveLength(2);
+    el.endData = null;
+    expect(el.hasAttribute("end-data")).toBe(false);
+    expect(el.endData).toBe("");
+    el.remove();
   });
 
   describe("ライフサイクル", () => {

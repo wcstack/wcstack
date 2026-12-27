@@ -44,6 +44,8 @@ export class SseCore extends EventTarget {
   private _withCredentials: boolean = false;
   private _events: string[] = [];
   private _raw: boolean = false;
+  // end-data ("" = off): the raw `data` that ends the stream
+  private _endData: string = "";
   // stale-after (ms, 0 = off): the time of the last open / event, and the watchdog's timer
   private _staleAfter: number = 0;
   private _lastActivity: number = 0;
@@ -265,6 +267,7 @@ export class SseCore extends EventTarget {
     this._withCredentials = options.withCredentials ?? false;
     this._events = options.events ?? [];
     this._raw = options.raw ?? false;
+    this._endData = options.endData ?? "";
     this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
     this._autoReconnect = options.autoReconnect ?? false;
     this._reconnectInterval = options.reconnectInterval ?? 3000;
@@ -368,6 +371,12 @@ export class SseCore extends EventTarget {
   private _onMessage = (event: MessageEvent): void => {
     // §3.4: dispose() 後に届いた stale メッセージは破棄する。
     if (this._connGen !== this._gen) return;
+    // 終端（end-data）: close() と同じに閉じ、message には流さない。閉じないと、送り終えて切れた接続を
+    // ブラウザがつなぎ直し、サーバーは同じものを最初から送る（#833）
+    if (this._endData !== "" && event.data === this._endData) {
+      this._closeInternal();
+      return;
+    }
     this._lastActivity = Date.now();
     let data: any = event.data;
     // JSONの自動パース（raw 指定時はテキストのまま）

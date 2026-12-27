@@ -10,7 +10,7 @@ WebSocket 通信とリアクティブな状態をつなぐ **I/O ノード** で
 `@wcstack/state` と組み合わせると、`<wcs-ws>` はパス契約を通じて直接バインドできます:
 
 - **入力 / コマンドサーフェス**: `url`, `trigger`, `send`
-- **出力ステートサーフェス**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`
+- **出力ステートサーフェス**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `closeInfo`
 
 つまり、リアルタイム通信を HTML 内で宣言的に表現できます。UI レイヤーに `new WebSocket()`、`onmessage`、接続管理のグルーコードを書く必要はありません。
 
@@ -180,6 +180,20 @@ npm install @wcstack/websocket
 - 最大 `max-reconnects` 回リトライ（デフォルト: Infinity）
 - 再接続成功時にリトライカウントをリセット
 
+**なぜ閉じたか。** 5.1（未リリース）から、`closeInfo` は最後の接続がどう終わったかを `{ code, reason, wasClean }` で持ちます。閉じる理由をコードで伝えるサーバー —— アプリが決める `4000`〜`4999`、ポリシー違反の `1008` —— の理由を、ページが読めます:
+
+```html
+<wcs-ws auto-reconnect data-wcs="url: socketUrl; connected: isConnected; closeInfo: lastClose"></wcs-ws>
+<p data-wcs="hidden: sessionExpired|not">セッションが切れました。サインインし直してください。</p>
+<!-- get sessionExpired() { return this.lastClose?.code === 4401; } -->
+<!-- get socketUrl() { return this.sessionExpired ? null : "wss://example.com/ws"; }  （auto-reconnect を止める。サインインの後に this.lastClose = null で、またつなぐ） -->
+```
+
+- `connected` が `false` になる前に知らせるので、`connected` を見る `$watch` は、もう新しい `closeInfo` を読めます。次の接続が開いても、最後の値を保ちます。
+- コードは `close` イベントのものです。切れた接続と、つながらなかった接続は `1006`、サーバーがコード無しで閉じれば `1005`。
+- 要素が自分で閉じたときも知らせます: `close()`・空にした `url`・つなぎ直し・要素の取り外し・back/forward cache は `1000`（`close(code, reason)` はそのコードと理由）、`stale-after` は `4000` と `"stale"`。
+- `auto-reconnect` の対象は変わりません: `1000` 以外で閉じた接続をつなぎ直します。
+
 **閉じられずに死んだ接続** — ノートパソコンのスリープ、接続を落とした NAT や proxy — にブラウザは気づきません: ソケットは `OPEN` のまま、`connected` は `true` のままで、何も届きません（`auto-reconnect` はクローズにしか反応しない）。4.8 から、`stale-after="45000"` は、その時間（ms）メッセージが 1 つも届かない開いた接続を失われたとみなし、異常なクローズと同じに扱います: ソケットを手放し、`connected` が `false` になり、`error` が理由を言い（`errorInfo.recoverable` は `true`）、`auto-reconnect` がつなぎ直します。サーバーはそれより短い間隔でメッセージを送る必要があります — WebSocket の ping フレームはページに見えないので、アプリケーションの層の ping を送ってください。何時間も開いたままのページがほかに通るもの: [開いたままのページ](../../docs/long-lived-pages.ja.md)。
 
 **back/forward cache。** 開いた WebSocket は、ページをブラウザの back/forward cache から外します（Chromium: 復元しない、理由 `websocket`）。4.8 から、`<wcs-ws>` はページが cache に入りうるとき（`persisted` の `pagehide`）接続を閉じて `connected: false` をその場で知らせ、cache から戻ったとき（`persisted` の `pageshow`）、接続していたならつなぎ直します — ページは読み直されずに復元されます。その間に届いたものは再送されません: `connected` で、自分の位置から取り直してください。
@@ -200,6 +214,7 @@ npm install @wcstack/websocket
 | `error` | `WcsWsError \| Event \| null` | 接続またはクローズエラー |
 | `errorInfo` | `WcsIoErrorInfo \| null` | シリアライズ可能な失敗タクソノミ（安定した `code` / `phase` / `recoverable`）。`error` から導出される。追加的で、`error` の形状は不変。 |
 | `readyState` | `number` | WebSocket readyState 定数 |
+| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1（未リリース）から |
 
 ### 入力 / コマンドサーフェス
 
@@ -402,6 +417,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `error` | `WcsWsError \| Event \| null` | エラー情報 |
 | `errorInfo` | `WcsIoErrorInfo \| null` | 失敗タクソノミ（`code` / `phase` / `recoverable`）。`error` から導出される |
 | `readyState` | `number` | WebSocket readyState 定数 |
+| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1（未リリース）から |
 | `binaryType` | `"blob" \| "arraybuffer"` | バイナリフレーム表現（`binary-type` 属性を背後に持つ。既定 `blob`） |
 | `staleAfter` | `number` | 何も届かない時間（ms）がこれを超えた開いた接続を失われたとみなす（`stale-after` 属性を背後に持つ。`0`: しない）。4.8 から |
 | `trigger` | `boolean` | `true` を設定すると接続を開始 |
@@ -440,6 +456,7 @@ static wcBindable = {
     { name: "error",      event: "wcs-ws:error" },
     { name: "errorInfo",  event: "wcs-ws:error-info-changed" },
     { name: "readyState", event: "wcs-ws:readystate-changed" },
+    { name: "closeInfo",  event: "wcs-ws:close-info-changed" },
   ],
   commands: [
     { name: "connect" },
@@ -487,7 +504,7 @@ static wcBindable = {
 
 ```typescript
 import type {
-  WcsWsError, WcsWsCoreValues, WcsWsValues,
+  WcsWsError, WcsWsCloseInfo, WcsWsCoreValues, WcsWsValues,
   WcsWsInputs, WcsWsCoreCommands, WcsWsCommands
 } from "@wcstack/websocket";
 ```
@@ -500,6 +517,13 @@ interface WcsWsError {
   message?: string;
 }
 
+// 最後の接続がどう終わったか
+interface WcsWsCloseInfo {
+  code: number;
+  reason: string;
+  wasClean: boolean;
+}
+
 // Core（ヘッドレス）— 5 つの非同期状態プロパティ
 // T のデフォルトは unknown。型引数を渡すと message が型付けされる
 interface WcsWsCoreValues<T = unknown> {
@@ -508,6 +532,7 @@ interface WcsWsCoreValues<T = unknown> {
   loading: boolean;
   error: WcsWsError | Event | null;
   readyState: number;
+  closeInfo: WcsWsCloseInfo | null;
 }
 
 // Shell（<wcs-ws>）— Core を拡張し trigger と send を追加

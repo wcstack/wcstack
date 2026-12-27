@@ -84,9 +84,9 @@ describe("WcsWebSocket コンポーネント", () => {
 
   it("wcBindableが正しく定義されている", () => {
     expect(WcsWebSocket.wcBindable.protocol).toBe("wc-bindable");
-    expect(WcsWebSocket.wcBindable.properties).toHaveLength(8);
+    expect(WcsWebSocket.wcBindable.properties).toHaveLength(9);
     const names = WcsWebSocket.wcBindable.properties.map(p => p.name);
-    expect(names).toEqual(["message", "connected", "loading", "error", "errorInfo", "readyState", "trigger", "send"]);
+    expect(names).toEqual(["message", "connected", "loading", "error", "errorInfo", "readyState", "closeInfo", "trigger", "send"]);
     expect(WcsWebSocket.wcBindable.inputs?.map(input => input.name)).toEqual([
       "url", "protocols", "autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects", "binaryType", "staleAfter", "manual", "trigger", "send"
     ]);
@@ -542,6 +542,17 @@ describe("WcsWebSocket コンポーネント", () => {
       expect(MockWebSocket.instances.map((ws) => ws.url)).toEqual(["ws://localhost:7070"]);
       el.remove();
     });
+  });
+
+  it("closeInfo は Core の値を返し、bfcache に入るときの close も 1000 で知らせる（#855）", async () => {
+    const el = createElement({ url: "ws://localhost:8080" });
+    document.body.appendChild(el);
+    await Promise.resolve();
+    expect(el.closeInfo).toBeNull();
+    MockWebSocket.instances.at(-1)!.simulateOpen();
+    window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    expect(el.closeInfo).toEqual({ code: 1000, reason: "", wasClean: true });
+    el.remove();
   });
 
   describe("stale-after", () => {

@@ -13,7 +13,17 @@ export interface UploadRequestOptions {
   method?: string;
   headers?: Record<string, string>;
   fieldName?: string;
+  /**
+   * What is sent: `"multipart"` (default), a `multipart/form-data` form with every file; `"raw"`, the one file itself
+   * as the body, which is what a presigned URL takes (S3's PutObject, Active Storage's direct upload — #857). `raw`
+   * sends the file's `type` as `Content-Type` (`application/octet-stream` when it has none) unless `headers` has one,
+   * and refuses more than one file.
+   */
+  body?: "multipart" | "raw";
 }
+
+/** The refusal of `raw` with several files: one URL, one body. */
+export const RAW_TAKES_ONE_FILE = "A raw upload sends one file: its content is the body.";
 
 export class UploadCore extends EventTarget {
   static wcBindable: IWcBindable = {
@@ -36,6 +46,7 @@ export class UploadCore extends EventTarget {
       { name: "url" },
       { name: "method" },
       { name: "fieldName" },
+      { name: "body" },
     ],
     commands: [
       { name: "upload", async: true },
@@ -272,6 +283,11 @@ export class UploadCore extends EventTarget {
       return null;
     }
 
+    if (options.body === "raw" && files.length > 1) {
+      this._fail({ message: RAW_TAKES_ONE_FILE }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, RAW_TAKES_ONE_FILE);
+      return null;
+    }
+
     const p = this._doUpload(url, files, options);
     this._promise = p;
     return p;
@@ -315,9 +331,13 @@ export class UploadCore extends EventTarget {
       fieldName = "file",
     } = options;
 
-    const formData = new FormData();
-    for (let i = 0; i < files.length; i++) {
-      formData.append(fieldName, files[i]);
+    const raw = options.body === "raw";
+    let body: File | FormData = files[0];
+    if (!raw) {
+      body = new FormData();
+      for (let i = 0; i < files.length; i++) {
+        body.append(fieldName, files[i]);
+      }
     }
 
     return new Promise<any>((resolve) => {
@@ -392,8 +412,11 @@ export class UploadCore extends EventTarget {
         for (const [name, value] of Object.entries(headers)) {
           xhr.setRequestHeader(name, value);
         }
+        if (raw && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+          xhr.setRequestHeader("Content-Type", files[0].type || "application/octet-stream");
+        }
 
-        xhr.send(formData);
+        xhr.send(body);
       } catch (e: any) {
         this._xhr = null;
         this._lane.claimTerminal(ticket, "error");
