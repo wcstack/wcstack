@@ -142,14 +142,14 @@ describe('L3 wcs/getter-untracked-read — getter の中のウィンドウと文
     expect(media).toContain('reads matchMedia(…)');
     expect(media).toContain('Bind <wcs-media-query>\'s matched instead');
     expect(online).toContain('Bind <wcs-network>\'s offline instead');
-    expect(scroll).toContain('No wcstack element gives the scroll position: keep the value in state and write it from an event handler');
+    expect(scroll).toContain('bind the top / left <wcs-scroll target="page"> writes');
     expect(visible).toContain('No wcstack element gives the page\'s visibility: keep the value in state and write it from an event handler');
     const ja = untracked(html, 'ja').map((d) => d.message);
     expect(ja[0]).toContain('この getter は innerWidth を読んでいますが、state ではないので依存として登録されず');
     expect(ja[0]).toContain('<wcs-resize> が書く width / height を束ねる');
     expect(ja[2]).toContain('<wcs-media-query> の matched を束ねてください');
     expect(ja[3]).toContain('<wcs-network> の offline を束ねてください');
-    expect(ja[4]).toContain('スクロール位置を出す wcstack の要素は無いので、値を state に置き、イベントハンドラ');
+    expect(ja[4]).toContain('<wcs-scroll target="page"> が書く top / left を束ねる');
     expect(ja[5]).toContain('ページの可視性を出す wcstack の要素は無いので');
   });
 

@@ -31,7 +31,7 @@ const IO_NODES = [
   "contacts", "cookie", "credential", "debounce", "defined", "eyedropper", "fetch",
   "fullscreen", "geolocation", "gyroscope", "idle", "intersection", "magnetometer",
   "media-query", "midi", "network", "notification", "permission", "picture-in-picture", "pointer-lock",
-  "raf", "resize", "screen-orientation", "share", "speech", "sse", "storage", "tilt",
+  "raf", "resize", "screen-orientation", "scroll", "share", "speech", "sse", "storage", "tilt",
   "timer", "upload", "wakelock", "websocket", "worker",
 ];
 

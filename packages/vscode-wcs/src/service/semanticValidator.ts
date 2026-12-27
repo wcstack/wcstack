@@ -677,8 +677,8 @@ function validateGetterClockReads(script: string, scriptStart: number, locale?: 
  * `scrollY`・`matchMedia(…)`・`navigator.onLine`・`document.documentElement.clientWidth`・`document.hidden` など
  * （一覧は scriptAst.ts の findAmbientRead）。どれも state ではないので依存として登録されず、getter はキャッシュした
  * 最初の値を返し続ける — 幅から列数を決める getter は、リサイズしても変わらない（継ぎ目アプリ town-archive）。
- * 文面は、束ねる要素（`<wcs-resize>` / `<wcs-media-query>` / `<wcs-network>`）か、要素の無い値（スクロール位置・
- * 可視性）は state に置いてイベントハンドラから書く形を言う。getter ごとに最初の 1 か所。
+ * 文面は、束ねる要素（`<wcs-resize>` / `<wcs-media-query>` / `<wcs-network>` / `<wcs-scroll>`）か、要素の無い値（可視性）は
+ * state に置いてイベントハンドラから書く形を言う。getter ごとに最初の 1 か所。
  */
 function validateGetterAmbientReads(script: string, scriptStart: number, locale?: string): WcsDiagnostic[] {
   if (!AMBIENT_READ_SPELLING.test(script)) return [];
