@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
+import { realNow, type PageClock } from "./clock.js";
 import { isFile } from "./site.js";
 import { streamClasses, type ServerMessage, type Stream, type StreamKind } from "./streams.js";
 
@@ -64,6 +65,8 @@ export interface Network {
   send(id: number, message: ServerMessage): void;
   /** What the page sent over its connections, and which it closed, since the last call. */
   received(): Received[];
+  /** Whether the page made a request since the last `take()`: one that nobody has heard of. */
+  isAsking(): boolean;
   /** Counts on from the requests of the pages before: an id an agent has from one of them names no request of this one. */
   countFrom(id: number): void;
   /**
@@ -134,12 +137,13 @@ export interface NetworkOptions {
   readonly origin: string;
   /** The path under the host's root that a URL of the page's origin names, whether or not a file is there. */
   readonly fileOf: (url: URL) => string | null;
+  readonly clock: PageClock;
   /** Hears of what a listener of a connection threw. */
   readonly onThrown: (error: unknown) => void;
 }
 
 /** Holds what the page asks `fetch()` for, the window's and the global one. One at a time in a thread. */
-export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Network {
+export function holdRequests({ origin, fileOf, clock, onThrown }: NetworkOptions): Network {
   const NativeRequest = globalThis.Request;
   const held = new Map<number, Held>();
   /** The connections that wait for an answer, with what is told of each, and those that are open. */
@@ -148,6 +152,8 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
   let received: Received[] = [];
   let givenUp: PageRequest[] = [];
   let lastId = 0;
+  /** The last of those that `take()` gave. */
+  let lastTaken = 0;
   let lastAt = 0;
   let released = false;
 
@@ -181,7 +187,7 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
     };
     return new Promise<Response>((resolve, reject) => {
       held.set(id, { shown, resolve, reject });
-      lastAt = Date.now();
+      lastAt = realNow();
       signal?.addEventListener("abort", () => {
         // (answered before: nothing to say)
         if (held.delete(id)) givenUp.push({ ...shown, aborted: true });
@@ -194,6 +200,7 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
   const originals = [globalThis.fetch, inWindow.fetch] as const;
   const { WebSocket } = inWindow;
   Object.assign(inWindow, streamClasses({
+    clock,
     ask(stream, headers) {
       const id = ++lastId;
       const shown: PageRequest = { id, method: "GET", url: cut(stream.kind === "EventSource" && new URL(stream.url).origin === origin ? stream.url.slice(origin.length) : stream.url), opens: stream.kind, ...(Object.keys(headers).length === 0 ? {} : { headers }) };
@@ -225,8 +232,11 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
     take() {
       const out = [...[...held.values(), ...asked.values()].map(({ shown }) => shown).sort((a, b) => a.id - b.id), ...givenUp];
       givenUp = [];
+      lastTaken = lastId;
       return out;
     },
+
+    isAsking: () => lastId > lastTaken,
 
     respond(id, { status = 200, body, headers = {}, fail = false }) {
       const connection = asked.get(id);
@@ -301,15 +311,16 @@ export function holdRequests({ origin, fileOf, onThrown }: NetworkOptions): Netw
 
     countFrom(id) {
       lastId = id;
+      lastTaken = id;
     },
 
     wait<T>(work: () => Promise<T>, { limit, ready = () => true }: { limit: number; ready?: () => boolean }) {
       const since = lastId;
-      const start = Date.now();
+      const start = realNow();
       return new Promise<{ readonly value: T } | "held" | "late">((done, fail) => {
         // Node's own timer, not the window's: `mount()` would wait for that one
         const look = setInterval(() => {
-          const now = Date.now();
+          const now = realNow();
           const asked = [...held.keys()].some((id) => id > since) && ready();
           const waits = held.size > 0 && (now - Math.max(lastAt, start) >= (asked ? QUIET_MS : LONG_QUIET_MS) || (asked && now - start >= LONG_QUIET_MS));
           if (!waits && !released && now - start < limit) return;

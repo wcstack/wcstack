@@ -10,7 +10,7 @@
  * 2. 初期ルートの内容・バインディング適用・ハイドレーションマーカーを検証
  */
 import { describe, it, expect } from 'vitest';
-import { Window } from 'happy-dom';
+import { Window } from '@wcstack/happy-dom';
 import { renderToString } from '../src/render';
 
 import { bootstrapState } from '../../state/src/exports';

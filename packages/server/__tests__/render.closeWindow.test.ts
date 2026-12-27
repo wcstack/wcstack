@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import type { Window } from 'happy-dom';
+import type { Window } from '@wcstack/happy-dom';
 import { renderToString } from '../src/render';
 
 /**

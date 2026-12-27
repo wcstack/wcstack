@@ -45,15 +45,16 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@wcstack/happy-dom": "21.0.4-wcs.4",
     "@wcstack/state": "5.0.0",
-    "acorn": "^8.18.0",
-    "happy-dom": "^21.0.4"
+    "acorn": "^8.18.0"
   },
   "devDependencies": {
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-terser": "^0.4.4",
     "@rollup/plugin-typescript": "^11.1.6",
     "@vitest/coverage-v8": "^4.0.15",
+    "happy-dom": "^21.0.4",
     "oxlint": "^1.99.0",
     "rimraf": "^6.0.1",
     "rollup": "^4.22.4",
