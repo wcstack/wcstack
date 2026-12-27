@@ -977,6 +977,20 @@ describe("WebSocketCore", () => {
       expect(core.closeInfo).toEqual({ code: 1000, reason: "", wasClean: true });
     });
 
+    it("close(code, reason) は、close イベントが運ぶコードと理由のまま。閉じる途中で切れたら 1006", () => {
+      for (const [code, reason] of [[4001, "bye"], [1006, ""]] as const) {
+        const { core, ws } = opened();
+        core.close(4001, "bye");
+        ws.simulateClose(code, reason);
+        expect(core.closeInfo).toEqual({ code, reason, wasClean: false });
+      }
+    });
+
+    it("宣言した名前のイベントで届く", () => {
+      const declared = WebSocketCore.wcBindable.properties.find((p) => p.name === "closeInfo");
+      expect(declared).toEqual({ name: "closeInfo", event: "wcs-ws:close-info-changed", semantics: "state" });
+    });
+
     it("サーバーがコード無しで閉じたときは、1005 のまま知らせる", () => {
       const { core, ws } = opened();
       ws.simulateClose(1005);
@@ -1047,6 +1061,23 @@ describe("WebSocketCore", () => {
       expect(core.loading).toBe(true);
       expect(core.readyState).toBe(0);
       expect(MockWebSocket.instances).toHaveLength(2);
+    });
+
+    it("知らせの中でつなぎ直したら、connected・loading・readyState の古い終わりは 1 つも知らせない", () => {
+      // サーバーが閉じたときと、connect() が前の接続を閉じたとき
+      for (const end of [(_: WebSocketCore, ws: MockWebSocket) => ws.simulateClose(1006), (core: WebSocketCore) => core.connect("ws://example/other")]) {
+        const { core, ws } = opened();
+        const later: unknown[] = [];
+        core.addEventListener("wcs-ws:close-info-changed", () => {
+          core.connect("ws://example/again");
+          for (const name of ["connected-changed", "loading-changed", "readystate-changed"]) {
+            core.addEventListener(`wcs-ws:${name}`, (e) => later.push([name, (e as CustomEvent).detail]));
+          }
+        }, { once: true });
+        end(core, ws);
+        expect(later).toEqual([]);
+        expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://example/again");
+      }
     });
   });
 

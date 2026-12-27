@@ -270,6 +270,7 @@ describe("WcsSse", () => {
 
     it("auto-reconnect 系の入力は <wcs-ws> と同じ名前・同じ属性を宣言する", () => {
       const inputs = WcsSse.wcBindable.inputs ?? [];
+      expect(inputs).toContainEqual({ name: "endData", attribute: "end-data" });
       expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "reconnectJitter", "maxReconnects"].includes(i.name))).toEqual([
         { name: "autoReconnect", attribute: "auto-reconnect" },
         { name: "reconnectInterval", attribute: "reconnect-interval" },

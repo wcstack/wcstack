@@ -666,6 +666,11 @@ describe("WcsUpload コンポーネント", () => {
       expect(MockXMLHttpRequest.instances).toHaveLength(0);
       expect(el.error.message).toContain("one file");
       expect(el.files).toBe(files);
+
+      // 既定の multipart なら、同じ 2 つを送る
+      el.body = null;
+      void el.upload();
+      expect(MockXMLHttpRequest.instances).toHaveLength(1);
       el.remove();
     });
   });
