@@ -2,7 +2,9 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
-## Unreleased
+## 3.1.0 — 2026-12-28
+
+`@wcstack/state` 5.1.0 と一緒に出す。規則は 5.0 のものに、次を足した。5.0 のページにもそのまま使える。
 
 - `wcs/property-unknown`（新規、warning）: ネイティブ要素に無く、近い名前のあるプロパティ（`<input>` の `valeu:`、`textcontent:`、`disabeld:`）。値はその名前の新しいプロパティに入り、画面は変わらない。近い名前の無いもの（行のデータを置く `record: .`）とカスタム要素は言わない。表は TypeScript の `lib.dom.d.ts` から作る（`scripts/emit-dom-properties.mjs`）。5.1 の state の diagnostics も同じ code で知らせる（#954・#957）。
 - `wcs/handler-not-method`（新規、error）: 右辺が関数でないと分かっている値の `on*:`（`title: "abc"` のときの `onclick: title`）。getter・`null`・読めない値は判定しない（#954）。

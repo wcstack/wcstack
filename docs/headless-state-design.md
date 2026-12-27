@@ -2,7 +2,7 @@
 
 [日本語](./headless-state-design.ja.md)
 
-- **Status**: implemented for 5.1 (not released yet). Proposed on 2026-12-27; the author took every recommendation of §6 the same day.
+- **Status**: in 5.1. Proposed on 2026-12-27; the author took every recommendation of §6 the same day.
 - **In one line**: a page's `state.js` computes on a server as it is, with no `<wcs-state>` and no happy-dom.
 - **Why**: the study of offering a wcstack app as an MCP server. A tax draft app's `state.js` ran unchanged on Cloudflare Workers, and Muse called it and got the right result (2026-12-27). There was no public entry for it then, so the engine was bundled from `src`.
 
@@ -100,7 +100,7 @@ On plain Node 22, with A:
 - How an app declares its MCP tools: decided after a second app has tried it.
 - Resolving `<wcs-state src>`, and elements such as `<wcs-fetch>`: running a whole page is the job of `@wcstack/testing` and `@wcstack/mcp`.
 
-## 9. Hearing of a change: `subscribe` and `version` (5.1, not released yet)
+## 9. Hearing of a change: `subscribe` and `version` (5.1)
 
 For a page written in React or Vue that computes with the same state file. Decided on 2026-12-27.
 

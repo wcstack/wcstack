@@ -6,10 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
-## [Unreleased]
+## [5.1.0] — 2026-12-28
+
+**5.1 fills in what the I/O elements left to the page, and lets a page's state run without the page.** Three packages are new (`@wcstack/cookie`, `@wcstack/scroll`, `@wcstack/pointer-drag`), nothing that 5.0 documents is removed, and `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.1.0 carries the lint rules below.
 
 ### Upgrading
 
+- `@wcstack/lint` (and the VS Code extension 3.1.0): **a page that passed on 5.0 may get new findings** — `wcs/handler-not-method` (error), and `wcs/property-unknown`, `wcs/binding-type-expectation` on native elements and `wcs/storage-validate-after-value` (warnings, which fail a run with `--strict`). What they name does not do what it says on 5.0 either: 5.0 was silent. The console has new warnings of the same kind.
+- `@wcstack/server`: a render selects the `<option>` a browser selects, and reads a `<template>` in a table as a browser does (see Changed).
 - `@wcstack/server`: **`happy-dom` is no longer installed with it.** A project that imports `happy-dom` without listing it — `new Window()` for `installGlobals()`, vitest's `environment: "happy-dom"` — found it only because the server depended on it: add it with `npm install -D happy-dom`. The server's helpers and `@wcstack/testing` work on its window as before.
 
 ### Added
