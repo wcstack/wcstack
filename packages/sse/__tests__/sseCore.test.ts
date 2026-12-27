@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
+import { describeReconnectWait } from "../../../test-support/io-patterns/reconnect-wait";
 import { SseCore } from "../src/core/SseCore";
 
 // EventSource モック（happy-dom には EventSource が無い）
@@ -685,6 +686,18 @@ describe("SseCore", () => {
   // ブラウザが諦めたストリーム（HTTP のエラー: 再起動中の 502、期限切れのトークンの 401）を
   // EventSource は再試行しない。継ぎ目アプリ 3 本が同じタイマーを手で書いた（state-collab-board・
   // shift-desk・family-ledger）。<wcs-ws> と同じ名前・同じ意味の opt-in。
+  describeReconnectWait((options) => {
+    const core = new SseCore();
+    MockEventSource.resetInstances();
+    core.connect("/feed", { autoReconnect: true, ...options });
+    return {
+      attempts: () => MockEventSource.instances.length,
+      open: () => MockEventSource.last.simulateOpen(),
+      lose: () => MockEventSource.last.simulateError(MockEventSource.CLOSED),
+      close: () => core.close(),
+    };
+  });
+
   describe("開き直しの待ちの揺らぎ（reconnectJitter、5.0 — #856。<wcs-ws> と同じ）", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
@@ -910,14 +923,16 @@ describe("SseCore", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("世代が進んだ後に発火したタイマーは何もしない（_gen ガード）", () => {
-      const core = new SseCore();
-      core.connect("/feed", { autoReconnect: true, reconnectInterval: 100 });
-      MockEventSource.last.simulateError(MockEventSource.CLOSED);
-      // dispose / connect は _closeInternal でタイマーを外す。外し損ねた場合の裏打ちを直接確かめる
-      (core as any)._gen++;
-      vi.advanceTimersByTime(100);
-      expect(MockEventSource.instances).toHaveLength(1);
+    it("つなぎ直し・close()・dispose() は、待っている開き直しを外す（世代を進めるものは、待ちを残さない）", () => {
+      for (const end of ["connect", "close", "dispose", "suspend"] as const) {
+        const core = new SseCore();
+        core.connect("/feed", { autoReconnect: true, reconnectBackoff: 2 });
+        MockEventSource.last.simulateError(MockEventSource.CLOSED);
+        expect(vi.getTimerCount()).toBe(1);
+        if (end === "connect") core.connect("/other");
+        else core[end]();
+        expect(vi.getTimerCount()).toBe(0);
+      }
     });
 
     it("恒久エラーの通知の中で close() されたら、開き直しを予約しない（再入）", () => {

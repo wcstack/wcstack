@@ -10,5 +10,6 @@ export const STORAGE_EVENTS = {
   loadingChanged: "wcs-storage:loading-changed",
   error: "wcs-storage:error",
   errorInfoChanged: "wcs-storage:error-info-changed",
+  rejectedChanged: "wcs-storage:rejected-changed",
   triggerChanged: "wcs-storage:trigger-changed",
 } as const;

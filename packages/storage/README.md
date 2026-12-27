@@ -119,19 +119,7 @@ Five details that are easy to get wrong:
 - A stored value outlives a deploy. The key holds what the previous version of the app saved, and a tab still open on the previous version receives what the new one saves (the `storage` event), and the reverse — without a word when the shape changed. **Change the key with the shape**, and read the old key once where the state is built, to seed the new one. Do not keep the key and migrate in the setter: what another tab saved goes through the setter, the getter's object is saved in turn, and when that is not the text that arrived, the other tab takes it in and saves its own. Two tabs with two shapes answer each other thousands of times a second, and what the user types is overwritten. So do two tabs of one version when the getter's text is new each time: a random id, a time stamp.
 
   Since 4.36 the element ends such an exchange; before, it went on until a tab was closed. After 100 saves in a row in answer to another tab, it saves no more of its answers: each goes to `error` (`errorInfo.code` is `save-loop`), and the console says it once (`[wcs/storage-save-loop]`). What the page itself changes is saved as before. The other tab's answer can still replace what the user typed, once per change, so change the key all the same.
-- Nothing checks the stored value. A text that is not JSON arrives as that string, an object of another shape arrives as it is, and `error` stays `null`. A setter can refuse it, but the getter's object — the form as it was seeded — is saved over it right after. If the stored text is worth keeping, keep it under another key first:
-
-  ```javascript
-  set formSnapshot(v) {
-    if (v == null) return;   // nothing is stored
-    if (typeof v.name !== "string" || typeof v.email !== "string") {
-      // Damaged. This form is saved over it next: keep the stored text.
-      localStorage.setItem("signup-form.refused", localStorage.getItem("signup-form"));
-      return;
-    }
-    this.form = { ...this.form, ...v };
-  },
-  ```
+- Nothing checks the stored value unless you ask: a text that is not JSON arrives as that string, an object of another shape arrives as it is, and `error` stays `null`. Give the element `json` and `validate` ([below](#checking-what-is-stored), since 5.1 (not released yet)). A setter can refuse a value too, but the getter's object — the form as it was seeded — is saved over it right after, and the stored text is gone.
 
 - With an empty key the first load saves the seed object once. On 4.x `null` goes through the setter, and a write to an accessor pair always re-evaluates the getter; since 5.0 the key reads `undefined`, and the binding applies the getter's object to the element instead. Either way nothing persisted is ever overwritten — a stored object is restored, then re-saved unchanged.
 
@@ -185,6 +173,30 @@ To save at a moment of your choosing — a Save button — instead of on every c
 
 Since 4.25 this section shows this form. The one it showed up to 4.24 — `manual` with `trigger:` bound to a getter that returns `true` — did not work as written: the element writes `trigger` back when it has saved, a getter cannot take the write, so every change logged `[wcs/path-readonly]`; and `manual` loads nothing, so the saved settings never came back after a reload. `wcs-validate` reports that binding (`wcs/path-readonly`). `manual` and `trigger` are for a page that drives the element itself — it calls `load` and `save` when it chooses, and nothing is loaded for it at start ([Element Reference](#element-reference)).
 
+#### Checking what is stored
+
+Since 5.1 (not released yet). What a key holds can be of another shape than the page expects: another version of the app saved it, a write was cut short, somebody edited it. `json` and `validate` refuse it before it reaches the state, and `rejected` keeps the text:
+
+```html
+<wcs-storage storage-key="tasks" json
+  data-wcs="validate: isTasks; value: tasks; rejected: damaged"></wcs-storage>
+<p data-wcs="hidden: damaged|not">The saved tasks could not be read, and are not used.</p>
+```
+
+```javascript
+export default {
+  tasks: [{ name: "First task" }],
+  damaged: null,
+  isTasks(value) { return Array.isArray(value) && value.every((t) => typeof t?.name === "string"); },
+};
+```
+
+- `json` (attribute) refuses a text that is not JSON. Strings are saved as JSON too then (`"hello"` with its quotes), so the element reads back what it saved; a string an earlier version saved without `json` is refused.
+- `validate` (property) is a function of the parsed value that answers at once. Anything it does not answer truthily, or an exception, refuses the value. A key that is not stored is not checked.
+- **Write `validate:` before `value:`.** Bindings are applied in the order written: after `value:`, the first load's value is in the state before it is checked. `wcs-validate` reports it (`wcs/storage-validate-after-value`).
+- A refused value counts as nothing stored: `value` is `undefined`, so the state keeps its initial value — which is then saved over the key. `rejected` still holds the stored text: show it, keep it under another key, offer it as a file. It goes back to `null` when a load reads a value that is taken.
+- `error` / `errorInfo` say why (`code` `invalid-data`, phase `execute`, not recoverable), but the save that follows clears them: use `rejected` in the page.
+- When another tab saves something that is refused, this tab keeps the value it has, and `rejected` and `error` tell what came.
 
 ### 3. Using sessionStorage
 
@@ -276,6 +288,7 @@ Represents the current storage value and is the CSBC main surface:
 | `loading` | `boolean` | `true` during read/write |
 | `error` | `WcsStorageError \| Error \| null` | Storage operation error |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`), derived from `error`. Additive — the `error` shape is unchanged. |
+| `rejected` | `string \| null` | The stored text `json` / `validate` refused, until a load reads a value that is taken ([Checking what is stored](#checking-what-is-stored)). Since 5.1 (not released yet) |
 
 ### Input / Command Surface
 
@@ -285,6 +298,8 @@ Controls storage operations from HTML, JS, or `@wcstack/state` bindings:
 |----------|------|-------------|
 | `storageKey` | `string` | Storage key (the attribute `storage-key`; since 4.6). Its one name since 5.0: [`key` is gone](#key-is-gone-50) |
 | `type` | `"local" \| "session"` | Storage type |
+| `json` | `boolean` | What is stored has to be JSON. Since 5.1 (not released yet) |
+| `validate` | `((value) => boolean) \| null` | What is stored is used only where this answers true; bind it before `value:`. Since 5.1 (not released yet) |
 | `value` | `any` | Setting this auto-saves (when not `manual`) |
 | `trigger` | `boolean` | One-way save trigger |
 | `manual` | `boolean` | Disables auto-load and auto-save |
@@ -418,6 +433,7 @@ The structural Core surface is normative across wcstack IO nodes ([async-io-node
 |-----------|------|---------|-------------|
 | `storage-key` | `string` | — | Storage key (since 4.6) |
 | `type` | `"local" \| "session"` | `local` | Storage type |
+| `json` | `boolean` | `false` | What is stored has to be JSON: another text is refused, and strings are saved as JSON. Since 5.1 (not released yet) |
 | `manual` | `boolean` | `false` | Disables auto-load and auto-save |
 
 | Property | Type | Description |
@@ -469,10 +485,13 @@ static wcBindable = {
     { name: "loading", event: "wcs-storage:loading-changed" },
     { name: "error",   event: "wcs-storage:error" },
     { name: "errorInfo", event: "wcs-storage:error-info-changed" },
+    { name: "rejected", event: "wcs-storage:rejected-changed" },
   ],
   inputs: [
     { name: "key" },
     { name: "type" },
+    { name: "json" },
+    { name: "validate" },
   ],
   commands: [
     { name: "load" },
@@ -498,6 +517,8 @@ static wcBindable = {
   inputs: [
     { name: "storageKey" },
     { name: "type" },
+    { name: "json" },
+    { name: "validate" },
     { name: "value" },
     { name: "manual" },
     { name: "trigger" },
@@ -741,7 +762,7 @@ bootstrapStorage({
 - **Invalid `type`**: any `type` attribute other than `"session"` is treated as `"local"`. An invalid value (e.g. `type="sesion"`) falls back to `local` rather than throwing, and the element warns `[wcs/storage-type-invalid]` once per value: the data is kept on disk after the session ends.
 - **Runtime `type` change**: changing the `type` attribute after connection updates the Core's storage area for subsequent operations but does **not** re-load from the new area (only `storage-key` changes auto-reload in non-manual mode). Re-load explicitly with `load()` if you need the value from the newly selected area.
 - **`error` shape**: on a storage failure, `error` is set to a `WcsStorageError` (`{ operation, message }`) identifying which call failed (`load` / `save` / `remove`, or `type` for an invalid headless `type` assignment). Operations are **never-throw**: calling one with no key does **not** throw — it is surfaced on `error` as `{ operation, message: "key is required." }` (and dispatched as `wcs-storage:error`), and the element warns `[wcs/command-not-ready]`, once until it has a key again (since 4.8; before, once per element). In practice `error` is therefore always either a `WcsStorageError` or `null`; the wider `WcsStorageError | Error | null` type is kept for forward compatibility and consistency with sibling packages.
-- **`errorInfo` taxonomy**: an **additive** bindable output (`wcs-storage:error-info-changed`) that classifies the same failure into a serializable `WcsIoErrorInfo` with a stable `code` / `phase` / `recoverable`, without changing the `error` shape. Validation failures (invalid `type` / missing `key`) are `invalid-argument` (phase `start`, not recoverable). A caught storage exception is phase `execute` and classified by its `Error.name`: `QuotaExceededError` → `quota-exceeded` (recoverable — succeeds once space is freed), `SecurityError` → `not-allowed` (storage access denied, not recoverable), anything else → `storage-error`. An answer to another tab that the element no longer saves is `save-loop` (phase `execute`, not recoverable; [§2](#2-persisting-a-form-as-one-object)). `errorInfo` transitions exactly when `error` does (cleared to `null` on any successful operation); the shared `WcsIoErrorInfo` type and the `WCS_STORAGE_ERROR_CODE` constants are exported.
+- **`errorInfo` taxonomy**: an **additive** bindable output (`wcs-storage:error-info-changed`) that classifies the same failure into a serializable `WcsIoErrorInfo` with a stable `code` / `phase` / `recoverable`, without changing the `error` shape. Validation failures (invalid `type` / missing `key`) are `invalid-argument` (phase `start`, not recoverable). A caught storage exception is phase `execute` and classified by its `Error.name`: `QuotaExceededError` → `quota-exceeded` (recoverable — succeeds once space is freed), `SecurityError` → `not-allowed` (storage access denied, not recoverable), anything else → `storage-error`. An answer to another tab that the element no longer saves is `save-loop` (phase `execute`, not recoverable; [§2](#2-persisting-a-form-as-one-object)). A stored value that `json` or `validate` refuses is `invalid-data` (phase `execute`, not recoverable; since 5.1 (not released yet)). `errorInfo` transitions exactly when `error` does (cleared to `null` on any successful operation); the shared `WcsIoErrorInfo` type and the `WCS_STORAGE_ERROR_CODE` constants are exported.
 - JSON auto-serialization handles objects, arrays, and primitives transparently
 - Saving `null` removes the key from storage (so does the Core's `save(undefined)`); assigning `undefined` to the element's `value` is a no-op that keeps the stored entry. Since 5.0 a key that holds nothing reads `undefined` — a load, `remove()`, a removal in another tab — and a `null` written stays `null` until the next load; up to 4.x all of them read `null`
 - Cross-tab sync via `storage` event works only with localStorage. The Shell binds the watcher to its current `storage-key` / `type` on connect (and re-binds on re-attach), so cross-tab sync works even in `manual` mode where no auto-load runs. Changing the `storage-key` attribute after connection always re-syncs the Core key, so cross-tab sync follows the new key even in `manual` mode or when the key is cleared. A successful cross-tab update also clears any stale `error` (just like `load()` / `save()` / `remove()` do at the start of a successful operation), so a fresh value never coexists with a leftover error from an earlier failure.

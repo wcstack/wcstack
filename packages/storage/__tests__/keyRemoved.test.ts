@@ -27,7 +27,7 @@ describe("<wcs-storage> の key は 5.0 で外れた", () => {
 
   it("key は宣言にも監視する属性にも無く、読むと undefined", () => {
     expect(Storage.wcBindable.inputs!.map((i) => i.name)).not.toContain("key");
-    expect(Storage.observedAttributes).toEqual(["storage-key", "type"]);
+    expect(Storage.observedAttributes).toEqual(["storage-key", "type", "json"]);
     const el = document.createElement("wcs-storage") as Storage;
     el.setAttribute("key", "cart");
     expect(el.key).toBeUndefined();

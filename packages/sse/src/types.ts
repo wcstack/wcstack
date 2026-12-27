@@ -60,6 +60,13 @@ export interface SseConnectOptions {
    * instant (#856). 0 waits exactly `reconnectInterval`, as up to 4.x. The same as `<wcs-ws>`.
    */
   reconnectJitter?: number;
+  /**
+   * What each further wait is multiplied by while the stream stays closed, 1 or more (default 1: a fixed interval).
+   * While it backs off, the network coming back and the tab being shown again end the wait at once. Since 5.1 (#856).
+   */
+  reconnectBackoff?: number;
+  /** The longest wait in ms, before the jitter (default: none). Since 5.1 (#856). */
+  maxReconnectInterval?: number;
   /** Most reopens in a row (default Infinity); the count starts again when the stream opens. */
   maxReconnects?: number;
   /**
@@ -120,6 +127,9 @@ export interface WcsSseInputs {
   endData: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
   maxReconnects: number;
   staleAfter: number;
   manual: boolean;

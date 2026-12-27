@@ -22,7 +22,7 @@ This file states the current state and the invariants. What each release changed
 
 - `packages/` — one directory per package (see Monorepo Structure).
 - `protocol/` — canonical sources of the cross-package protocols (`wc-bindable`, `wc-bindable-reader`, `upgrade-properties` + its test, `transition-runner`, `binder`, `ssr-snapshot`, and `define-element` + its two tests — the tag registration every package that defines tags goes through, which warns once when another copy of the package defined them first). `scripts/sync-protocol-types.mjs` copies them into `packages/<pkg>/src/protocol/` (the tests into `__tests__/`).
-- `io-core/` — canonical IO-core helpers (`operation-lane`, `platform-capability`). `scripts/sync-io-core.mjs` copies them into `packages/<pkg>/src/core/`.
+- `io-core/` — canonical IO-core helpers (`operation-lane`, `platform-capability`, `reconnect-wait`). `scripts/sync-io-core.mjs` copies them into `packages/<pkg>/src/core/`.
 - `test-support/` — test code several packages import straight from their `__tests__` (`io-patterns/`: the explorer of the Cores' exhaustive suites). It is not copied and never imported by `src/`; a change there selects every package that imports it (`scripts/verify.mjs`).
 - `config-templates/` — canonical `rollup.config.js`. `scripts/sync-package-configs.mjs` writes the `@wcstack/*` copies; packages in its `DEVIATIONS` keep a hand-written file (or none, like `lint`), and `packages/wcstack` (a hand-kept copy) and `packages/vscode-wcs` are outside the sync.
 - `scripts/` — the sync scripts, `sync-readme-agents-banner.mjs` (the AI-agents line under each package README's H1), the `@wcstack/state` size / coupling gates (`check-state-*.mjs`), `gate-changes.mjs` (what a change does to the gates' inputs), `verify.mjs` (CI's package selection, and a local run of its checks), `conformance-*.mjs`, `generate-sri.mjs`, and `audit-state-*` measurement tooling.
@@ -46,7 +46,7 @@ Each package lives under `packages/` and is built and tested on its own. There i
 - **`@wcstack/view-transition`** (`<wcs-view-transition>`) — View Transition arbiter. A policy tag (renders nothing, binds no data) that makes `router` route swaps and `state` list/branch updates animate; it owns exclusion (`latest` / `queue` / `exhaust`) and the `view-transition-name` policy. `state`/`router` never import it — they find it through the transition-runner protocol on a global symbol. See [docs/view-transition-design.md](docs/view-transition-design.md).
 
 **I/O node components** — declarative wrappers over a Web platform API, exposed via the `wc-bindable-protocol` so they interoperate with `state`/`signals`:
-- **`@wcstack/fetch`** (`<wcs-fetch>`, `<wcs-fetch-header>`, `<wcs-fetch-body>`, `<wcs-infinite-scroll>`) — Async data fetching
+- **`@wcstack/fetch`** (`<wcs-fetch>`, `<wcs-fetch-header>`, `<wcs-fetch-body>`, `<wcs-fetch-defaults>`, `<wcs-infinite-scroll>`) — Async data fetching
 - **`@wcstack/storage`** (`<wcs-storage>`) — localStorage / sessionStorage binding
 - **`@wcstack/upload`** (`<wcs-upload>`) — File upload with progress
 - **`@wcstack/websocket`** (`<wcs-ws>`) — Real-time WebSocket comms

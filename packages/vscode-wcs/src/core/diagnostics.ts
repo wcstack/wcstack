@@ -529,6 +529,9 @@ export const WcsDiagnosticCode = {
   // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
   // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
   StorageKeyRemoved: "wcs/storage-key-removed",
+  // `<wcs-storage>` の `validate:` を `value:` の後に書いた: 束縛は書いた順に当たるので、最初の読み込みの値は確かめる前に
+  // state に入る（service/storageValidateValidator.ts、#945）。warning。
+  StorageValidateAfterValue: "wcs/storage-validate-after-value",
   // (`wcs/v5-migration`, the info 4.34 announced 5.0 with, was retired in 5.0: what it said is the behavior now, or an error
   // of its own code — wcs/template-syntax for `attr.on*:`, wcs/behavior-invalid for `$behavior`'s two, wcs/storage-key-removed)
 } as const;

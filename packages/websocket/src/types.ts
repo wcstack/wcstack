@@ -72,6 +72,10 @@ export interface WcsWsInputs {
   protocols: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
+  reconnectOn: string;
   maxReconnects: number;
   binaryType: BinaryType;
   manual: boolean;
@@ -84,6 +88,10 @@ export interface WcsWsCoreCommands {
     protocols?: string | string[];
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
+    reconnectOn?: string;
     maxReconnects?: number;
     binaryType?: BinaryType;
     staleAfter?: number;

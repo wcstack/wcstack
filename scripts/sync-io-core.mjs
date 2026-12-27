@@ -3,6 +3,7 @@
 // consuming packages as generated, do-not-edit copies:
 //   packages/<pkg>/src/core/operationLane.ts       (from io-core/operation-lane.ts)
 //   packages/<pkg>/src/core/platformCapability.ts  (from io-core/platform-capability.ts)
+//   packages/<pkg>/src/core/reconnectWait.ts       (from io-core/reconnect-wait.ts)
 //
 // These are framework-agnostic primitives (the request lane + the platform
 // capability / error-taxonomy layer). Each consuming package bundles its own copy,
@@ -29,6 +30,7 @@ const repoRoot = resolve(__dirname, "..");
 const DEST_NAME = {
   "operation-lane.ts": "operationLane.ts",
   "platform-capability.ts": "platformCapability.ts",
+  "reconnect-wait.ts": "reconnectWait.ts",
 };
 
 // Per-package file selection.
@@ -41,6 +43,8 @@ const DEST_NAME = {
 // from coverage — they are byte-identical to fetch's, which tests them fully.
 const LANE_AND_CAPABILITY = ["operation-lane.ts", "platform-capability.ts"];
 const CAPABILITY_ONLY = ["platform-capability.ts"];
+// The two nodes that reconnect. Both test the wait through their Core, and neither excludes it from coverage.
+const RECONNECTING = ["platform-capability.ts", "reconnect-wait.ts"];
 
 const PACKAGE_FILES = {
   fetch: LANE_AND_CAPABILITY,
@@ -65,8 +69,8 @@ const PACKAGE_FILES = {
   worker: CAPABILITY_ONLY,
   broadcast: CAPABILITY_ONLY,
   idle: CAPABILITY_ONLY,
-  websocket: CAPABILITY_ONLY,
-  sse: CAPABILITY_ONLY,
+  websocket: RECONNECTING,
+  sse: RECONNECTING,
   camera: CAPABILITY_ONLY,
   speech: CAPABILITY_ONLY,
   fullscreen: CAPABILITY_ONLY,

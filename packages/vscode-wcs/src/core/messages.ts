@@ -279,6 +279,8 @@ export interface WcsMessageCatalog {
   storageKeyBinding(): string;
   /** `attr.key:` bound on a `<wcs-storage>`: the attribute is not read since 5.0. */
   storageKeyAttrBinding(): string;
+  /** `validate:` written after `value:` on a `<wcs-storage>`: no effect on the first load. */
+  storageValidateAfterValue(): string;
   /** A spread on a `<wcs-storage>` whose state has `<path>.key` and no `<path>.storageKey`. */
   storageKeySpread(path: string): string;
   /**
@@ -870,6 +872,8 @@ const ja: WcsMessageCatalog = {
     `<wcs-storage> の key: — 5.0 から、"key" は <wcs-storage> のメンバーではありません（#38。その束縛が失敗して報告されます）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
   storageKeyAttrBinding: () =>
     `<wcs-storage> の attr.key: — 5.0 から、属性 key は読まれず、この束縛では要素にキーが入りません（何も読み込まず、何も保存しません）。同じパスで storageKey: と書いてください（docs/migration-v5.ja.md#storage-key）`,
+  storageValidateAfterValue: () =>
+    `<wcs-storage> の validate: が value: の後にあります。束縛は書いた順に当たるので、最初に読み込んだ値は、確かめる前に state に入ります（要素が拒んでも、state には残ります）。validate: を value: の前に書いてください`,
   storageKeySpread: (path) =>
     `"...: ${path}" は、4.x までは "${path}.key" を <wcs-storage> のキーとして渡していました。5.0 から、要素のキーは storageKey だけなので、この要素にはキーが無く、何も読み込まず、何も保存しません。スロットの名前を "${path}.storageKey" にしてください（docs/migration-v5.ja.md#storage-key）`,
   htmlSinkInput: (binding, control, path) =>
@@ -1393,6 +1397,8 @@ const en: WcsMessageCatalog = {
     `key: on a <wcs-storage> — since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
   storageKeyAttrBinding: () =>
     `attr.key: on a <wcs-storage> — since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageValidateAfterValue: () =>
+    `validate: is written after value: on this <wcs-storage>. Bindings are applied in the order written, so the value of the first load reaches the state before it is checked, and stays there when the element refuses it. Write validate: before value:`,
   storageKeySpread: (path) =>
     `"...: ${path}" gave <wcs-storage> its key from "${path}.key" up to 4.x. Since 5.0 the element's key is storageKey, so this element has none: it loads nothing and saves nothing. Name the slot "${path}.storageKey" (docs/migration-v5.md#storage-key)`,
   htmlSinkInput: (binding, control, path) =>

@@ -20,3 +20,4 @@ export { release } from "./features/release";
 export { forms } from "./features/forms";
 export { delegation } from "./features/delegation";
 export { scriptGuard } from "./features/script-guard";
+export { afterRender } from "./features/after-render";
