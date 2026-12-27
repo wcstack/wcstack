@@ -3895,6 +3895,8 @@ export function calculate(input) {
 | `createHeadlessState(definition)` | Makes a state from a copy of the definition |
 | `.read(fn)` | Calls `fn(s)` read-only and returns its result; a write in it throws |
 | `.write(fn)` | Calls `fn(s)` writable and returns its result |
+| `.subscribe(fn)` | Calls `fn()` after a change; returns the function that stops it — [In React and Vue](#in-react-and-vue) |
+| `.version` | Another value after each change, to compare with `===` only |
 
 `s` is what `this` is in the state's methods: paths, getters, methods, `$getAll`, `$resolve`. A getter read
 after a write has the new value, inside the same `fn` too. `fn` is synchronous: the write in a method's
@@ -3920,6 +3922,54 @@ instance, a `Date`, a `Map` and a function are shared by reference: replace such
 place. A variable of the module outside the object is shared too.
 
 The entry is one self-contained file, about 22 KB gzip, with the error sentences. It installs no other add-on.
+
+### In React and Vue
+
+Since 5.1 (not released yet). A component library's page can compute with the same state file: `subscribe` tells
+it when to read again. The state calls `fn` once before a `write` that changed something returns, and once per
+microtask for what a method writes after an `await`.
+
+A React hook:
+
+```js
+import { useSyncExternalStore } from 'react';
+
+const isObject = (v) => v !== null && typeof v === 'object';
+
+export function useWcs(state, select) {
+  const snapshot = () => {
+    const v = state.read(select);
+    return isObject(v) ? state.version : v;   // an object is changed in place: its reference does not tell
+  };
+  useSyncExternalStore(state.subscribe, snapshot, snapshot);
+  return state.read(select);
+}
+
+// const total = useWcs(state, (s) => s.total);
+```
+
+A Vue composable:
+
+```js
+import { onScopeDispose, shallowRef, triggerRef } from 'vue';
+
+export function useWcs(state, select) {
+  const value = shallowRef();
+  const update = () => {
+    value.value = state.read(select);
+    triggerRef(value);
+  };
+  update();
+  onScopeDispose(state.subscribe(update));
+  return value;
+}
+```
+
+A component that reads a number or a string renders again when that value changes; one that reads an array or an
+object, after every change. Pass a memoized row its index, not the row's object, and read
+`` s[`items.${i}.qty`] `` in it: the object is the same one after a change. A write that goes past the paths
+(`s.user.name = 'B'`) tells no one, as in a page. `$watch` and `$stream` do not run here either: fetch in the
+component library.
 
 ## TypeScript Support
 

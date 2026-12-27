@@ -161,4 +161,117 @@ describe.each(sources)("createHeadlessState（%s）", (_name, load) => {
     s.write((x) => { x.rows = [{ id: 2, v: 5 }, { id: 1, v: 1 }]; });
     expect(s.read((x) => [x["rows.0.twice"], x["rows.1.twice"], x["tree.0.sum"]])).toEqual([10, 2, 3]);
   });
+
+  describe("subscribe と version", () => {
+    const make = () => {
+      const s = create({
+        a: 1, b: 1, o: { x: 1 }, items: [{ q: 1 }, { q: 2 }],
+        get sum() { return this.a + this.b; },
+        async slow() { this.a = 2; await 0; this.a = 3; this.b = 3; await 0; this.b = 4; },
+        bad() { this.a = 99; throw new Error("mine"); },
+      } as Record<string, any>);
+      const seen: number[] = [];
+      const off = s.subscribe(() => seen.push(s.read((x) => x.sum)));
+      return { s, seen, off };
+    };
+    const settle = async () => { for (let i = 0; i < 5; i++) await 0; };
+
+    it("write が返る前に 1 回だけ呼び、そのとき getter は新しい値になっている", async () => {
+      const { s, seen } = make();
+      const before = s.version;
+      s.write((x) => { x.a = 5; x.b = 6; });
+      expect(seen).toEqual([11]);
+      expect(s.version).not.toBe(before);
+      await settle();
+      expect(seen).toEqual([11]);
+      s.write((x) => { s.write((y) => { y.a = 1; }); x.b = 1; });
+      expect(seen).toEqual([11, 2]);
+    });
+
+    it("入れ子のパス・一覧の差し替え・$update も知らせる", () => {
+      const { s, seen } = make();
+      s.write((x) => { x["o.x"] = 2; });
+      s.write((x) => { x["items.1.q"] = 5; });
+      s.write((x) => { x.items = x.items.concat({ q: 3 }); });
+      s.write((x) => x.$update("items.*.q", [0], (q: number) => q + 1));
+      expect(seen.length).toBe(4);
+    });
+
+    it("変わらない write と、read では呼ばず、version も同じ", async () => {
+      const { s, seen } = make();
+      const before = s.version;
+      s.write((x) => { x.a = 1; });
+      s.write((x) => x.sum);
+      s.read((x) => x.sum);
+      await settle();
+      expect(seen).toEqual([]);
+      expect(s.version).toBe(before);
+    });
+
+    it("await の後の書き込みは、マイクロタスクごとに 1 回知らせる", async () => {
+      const { s, seen } = make();
+      const done = s.write((x) => x.slow());
+      expect(seen).toEqual([3]);
+      await done;
+      await settle();
+      expect(seen).toEqual([3, 6, 7]);
+    });
+
+    it("途中で throw した write も、書けた分を知らせ、例外を渡す", () => {
+      const { s, seen } = make();
+      expect(() => s.write((x) => x.bad())).toThrow("mine");
+      expect(seen).toEqual([100]);
+    });
+
+    it("購読の中の write は次のマイクロタスクで知らせる（再帰しない）", async () => {
+      const { s, seen } = make();
+      let depth = 0;
+      let deepest = 0;
+      s.subscribe(() => {
+        deepest = Math.max(deepest, ++depth);
+        if (s.read((x) => x.a) < 3) s.write((x) => { x.a++; });
+        depth--;
+      });
+      s.write((x) => { x.b = 0; });
+      expect(seen).toEqual([1]);
+      await settle();
+      expect(seen).toEqual([1, 2, 3]);
+      expect(deepest).toBe(1);
+    });
+
+    it("解除すると呼ばない。同じ関数の 2 回の登録は別々で、知らせの途中の解除も効く", () => {
+      const { s, seen, off } = make();
+      off();
+      const fn = vi.fn();
+      const one = s.subscribe(fn);
+      let two = () => {};
+      s.subscribe(() => two());
+      two = s.subscribe(fn);
+      s.write((x) => { x.a = 2; });
+      expect(fn).toHaveBeenCalledTimes(1);
+      one();
+      one();
+      s.write((x) => { x.a = 3; });
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([]);
+    });
+
+    it("購読が throw しても残りを呼び、誤りを報告する。別の state の購読は呼ばない", () => {
+      const { s, seen } = make();
+      const other = make();
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        s.subscribe(() => { throw new Error("listener"); });
+        const last = vi.fn();
+        s.subscribe(last);
+        s.write((x) => { x.a = 2; });
+        expect(last).toHaveBeenCalledTimes(1);
+        expect((error.mock.calls[0][0] as Error).message).toBe("listener");
+      } finally {
+        error.mockRestore();
+      }
+      expect(seen).toEqual([3]);
+      expect(other.seen).toEqual([]);
+    });
+  });
 });
