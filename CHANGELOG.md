@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Wha
 
 Each GitHub Release also carries the Subresource Integrity digest of every package's `dist/auto.min.js` (and `sri.json`); see [docs/sri.md](./docs/sri.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `@wcstack/state`: a hydrated page is no longer told `[wcs/kept-binding]` about rows the server drew. It was said of rows whose elements still have `data-wcs`, as a server other than `@wcstack/server` may write them ([docs/rails-integration-study.md](./docs/rails-integration-study.md)); `@wcstack/server` removes the attribute. In the `ssr` and `diagnostics` add-ons.
+- `@wcstack/server`: `renderToString({ baseUrl, resolveModule })` without `url` reads a `<wcs-state src>`, as the README says. The URL was resolved against `about:blank`, and the render failed with `Invalid URL`.
+
 ## [5.1.0] — 2026-12-28
 
 **5.1 fills in what the I/O elements left to the page, and lets a page's state run without the page.** Three packages are new (`@wcstack/cookie`, `@wcstack/scroll`, `@wcstack/pointer-drag`), nothing that 5.0 documents is removed, and `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.1.0 carries the lint rules below.

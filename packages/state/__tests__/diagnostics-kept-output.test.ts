@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from "vitest";
-import { bootstrapState, getBindingsReady, installFeatures, diagnostics, scopes } from "../src/index";
+import { bootstrapState, getBindingsReady, installFeatures, diagnostics, scopes, ssr } from "../src/index";
 
 // 出力にしか束ねられていないパスへの true（wcs/output-path-written、#834）と、前のページから残った要素の束縛
 // （wcs/kept-binding、#894）。どちらも、画面には何も出ない。
@@ -36,7 +36,7 @@ async function page(html: string, state: Record<string, any>): Promise<{ root: S
 const write = (el: any, path: string, value: unknown): void => el.createState("writable", (s: any) => { s[path] = value; });
 
 beforeAll(() => {
-  installFeatures([scopes, diagnostics]);
+  installFeatures([scopes, diagnostics, ssr]);
   bootstrapState();
 });
 beforeEach(() => { warn = vi.spyOn(console, "warn").mockImplementation(() => {}); });
@@ -123,6 +123,24 @@ describe("前のページから残った要素（wcs/kept-binding）", () => {
     const { root } = await page(`<ul id="keep"><template data-wcs="for: items"><li data-wcs="textContent: .v"></li></template></ul>`, { items: [{ v: 1 }] });
     await visit(root, "", { items: [] });
     expect(said("rendered-copy")).toEqual([]);
+    expect(said("kept-binding")).toEqual([expect.stringContaining(`<ul id="keep"> was kept`)]);
+  });
+
+  it("サーバーが描いた行に data-wcs が残っていても、残った要素とは言わない。次のページに残れば言う", async () => {
+    const root = document.body.appendChild(document.createElement(`ko-page-${seq++}`)).attachShadow({ mode: "open" });
+    const row = (v: string) => `<li data-wcs="textContent: .v">${v}</li>`;
+    root.innerHTML = `<wcs-ssr><script type="application/json">{"items":[{"v":"a"},{"v":"b"}]}</script><template id="wcs-t0" data-wcs="for: items">${row("")}</template></wcs-ssr>`
+      + `<wcs-state enable-ssr></wcs-state><ul id="keep"><!--wcs-p:wcs-t0--><!--wcs-[--><!--wcs-|-->${row("a")}<!--wcs-|-->${row("b")}<!--wcs-]--></ul>`;
+    const first = root.querySelector("li");
+    const el = root.querySelector("wcs-state") as any;
+    el.setInitialState({ items: [] });
+    await el.connectedCallbackPromise;
+    await getBindingsReady(root);
+    expect(root.querySelector("li")).toBe(first);
+    write(el, "items.0.v", "c");
+    await vi.waitFor(() => expect(first!.textContent).toBe("c"));
+    expect(said("kept-binding")).toEqual([]);
+    await visit(root, "", { items: [] });
     expect(said("kept-binding")).toEqual([expect.stringContaining(`<ul id="keep"> was kept`)]);
   });
 

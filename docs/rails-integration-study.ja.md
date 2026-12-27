@@ -10,10 +10,10 @@
 
 | 順 | 研究課題 | 今わかっていること | 最初の成果物 |
 | --- | --- | --- | --- |
-| 1 | ERB が描いた一覧の引き継ぎ | ERB に印を手書きすると引き継げた。ただし印の形式は公開の約束ではない | 他言語のサーバー向けの最小形式の設計メモ |
-| 2 | Turbo との橋渡し（戻る・Stream・morph） | 小さな試作で 3 つとも動いた。morph は何もしないと黙って食い違う | morph の警告と、橋渡しの置き場所の判断 |
-| 3 | seed の型を lint に伝える | ERB のままでは `cart` の下の綴り間違いが素通りする | Rails のテストから lint を回す手順 |
-| 4 | Stimulus との比較と、初見の作者による Rails アプリ | 「宣言的で短い」はまだ測っていない | 同じ画面の 2 実装と、間違いの記録 |
+| 1 | ERB が描いた一覧の引き継ぎ（[#1038](https://github.com/wcstack/wcstack/issues/1038)） | ERB に印を手書きすると引き継げた。ただし印の形式は公開の約束ではない | 他言語のサーバー向けの最小形式の設計メモ |
+| 2 | Turbo との橋渡し（戻る・Stream・morph、[#1040](https://github.com/wcstack/wcstack/issues/1040)）。morph の警告は [#1039](https://github.com/wcstack/wcstack/issues/1039) | 小さな試作で 3 つとも動いた。morph は何もしないと黙って食い違う | morph の警告と、橋渡しの置き場所の判断 |
+| 3 | seed の型を lint に伝える（[#1041](https://github.com/wcstack/wcstack/issues/1041)） | ERB のままでは `cart` の下の綴り間違いが素通りする | Rails のテストから lint を回す手順 |
+| 4 | Stimulus との比較と、初見の作者による Rails アプリ（[#1042](https://github.com/wcstack/wcstack/issues/1042)） | 「宣言的で短い」はまだ測っていない | 同じ画面の 2 実装と、間違いの記録 |
 | 5 | Laravel・Django への展開 | 1 の形式が決まれば、ヘルパーの移植で済む見込み | 1 が決まってから判断 |
 
 ## 1. ERB が描いた一覧の引き継ぎ
@@ -87,10 +87,12 @@ Frame の手順は islands.ja.md にある。同じ seed を 2 度読む問題�
 
 「Stimulus より宣言的」は、普及の主張の中心になる。同じ注文画面を Stimulus でも作り、行数、変更時に触る箇所、初見の作者の間違いを比べる。題材は、明細行の追加と削除があり、他の人の更新が届く画面が向いている。1 と 2 の弱点が両方出るからである。
 
-## 調査中に見つけた不具合の候補
+## 調査中に見つけた不具合
 
-- **誤った警告**: 引き継いだ行に `data-wcs` が残っていると、`[wcs/kept-binding]`（Turbo などが残した要素）と警告する。`@wcstack/server` の出力は `data-wcs` を消すので出ない。
-- **文書と動作の違い**: `renderToString` の `resolveModule` は `baseUrl` でも URL を解決すると README にあるが、`baseUrl` だけを渡すと `<wcs-state src="/order.js">` が `Invalid URL` で失敗した。`url` を渡すと動く。
+2 件とも、この記録と同じ変更で直した。
+
+- **誤った警告**: 引き継いだ行に `data-wcs` が残っていると、`[wcs/kept-binding]`（Turbo などが残した要素）と警告していた。`@wcstack/server` の出力は `data-wcs` を消すので出なかった。
+- **文書と動作の違い**: `renderToString` の `resolveModule` は `baseUrl` でも URL を解決すると README にあるが、`baseUrl` だけを渡すと `<wcs-state src="/order.js">` が `Invalid URL` で失敗していた。`url` を渡せば動いた。
 
 ## 確かめた条件
 

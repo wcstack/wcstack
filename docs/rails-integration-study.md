@@ -10,10 +10,10 @@
 
 | Order | Topic | What is known | First deliverable |
 | --- | --- | --- | --- |
-| 1 | Taking over a list ERB rendered | Marks written by hand in ERB were taken over, but their format is not a public promise | A design note on the smallest format for servers in other languages |
-| 2 | A bridge to Turbo (Back, Streams, morph) | A small prototype handled all three. With nothing done, morph leaves a silent mismatch | A warning for morph, and a decision on where the bridge lives |
-| 3 | Telling the lint the seed's type | In the ERB itself, a misspelling under `cart` passes | A way to run the lint from the Rails tests |
-| 4 | A comparison with Stimulus, and a Rails app by a first-time author | "Declarative and shorter" has not been measured | The same screen written twice, and a record of the mistakes |
+| 1 | Taking over a list ERB rendered ([#1038](https://github.com/wcstack/wcstack/issues/1038)) | Marks written by hand in ERB were taken over, but their format is not a public promise | A design note on the smallest format for servers in other languages |
+| 2 | A bridge to Turbo (Back, Streams, morph; [#1040](https://github.com/wcstack/wcstack/issues/1040)); the warning for morph is [#1039](https://github.com/wcstack/wcstack/issues/1039) | A small prototype handled all three. With nothing done, morph leaves a silent mismatch | A warning for morph, and a decision on where the bridge lives |
+| 3 | Telling the lint the seed's type ([#1041](https://github.com/wcstack/wcstack/issues/1041)) | In the ERB itself, a misspelling under `cart` passes | A way to run the lint from the Rails tests |
+| 4 | A comparison with Stimulus, and a Rails app by a first-time author ([#1042](https://github.com/wcstack/wcstack/issues/1042)) | "Declarative and shorter" has not been measured | The same screen written twice, and a record of the mistakes |
 | 5 | Laravel and Django | Once the format of 1 is settled, porting a helper should be enough | Decide after 1 |
 
 ## 1. Taking over a list ERB rendered
@@ -87,10 +87,12 @@ With `count` misspelt as `cuont`, the lint found it in the ERB itself. With `.no
 
 "More declarative than Stimulus" would be central to presenting wcstack to Rails users. Build the same order page in Stimulus, and compare the lines, the places a change touches and a first-time author's mistakes. A screen where line items are added and removed and other people's updates arrive suits this best, because it meets the weak points of both 1 and 2.
 
-## Possible defects found on the way
+## Defects found on the way
 
-- **A wrong warning**: rows taken over with their `data-wcs` still on them are reported as `[wcs/kept-binding]` (an element Turbo or the like kept). `@wcstack/server` removes `data-wcs` from its rows, so its output is not reported.
-- **The document and the behaviour differ**: the README says `renderToString`'s `resolveModule` gets a URL resolved against `baseUrl` too, but with `baseUrl` alone `<wcs-state src="/order.js">` failed with `Invalid URL`. With `url` it works.
+Both are fixed in the change that adds this record.
+
+- **A wrong warning**: rows taken over with their `data-wcs` still on them were reported as `[wcs/kept-binding]` (an element Turbo or the like kept). `@wcstack/server` removes `data-wcs` from its rows, so its output was not.
+- **The document and the behaviour differ**: the README says `renderToString`'s `resolveModule` gets a URL resolved against `baseUrl` too, but with `baseUrl` alone `<wcs-state src="/order.js">` failed with `Invalid URL`. With `url` it worked.
 
 ## What this was checked on
 
