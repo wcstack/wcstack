@@ -10,6 +10,12 @@
     "public/parser.ts -> diagnostics/explain.ts"
   ],
   "featureToCore": {
+    "after-render": [
+      "engine.ts",
+      "hooks.ts",
+      "parser/raiseError.ts",
+      "strategy/dirty.ts"
+    ],
     "delegation": [
       "hooks.ts",
       "parser/raiseError.ts"

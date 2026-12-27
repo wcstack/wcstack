@@ -47,6 +47,8 @@ export interface WcsStorageCoreValues<T = unknown> {
   error: WcsStorageError | Error | null;
   /** Additive failure taxonomy derived from `error` (stable code / phase / recoverable). */
   errorInfo: WcsIoErrorInfo | null;
+  /** The stored text that `json` or `validate` refused, until a load reads one it takes. */
+  rejected: string | null;
 }
 
 /**

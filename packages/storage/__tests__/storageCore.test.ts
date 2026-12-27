@@ -20,16 +20,17 @@ describe("StorageCore", () => {
   it("wcBindableプロパティが正しく定義されている", () => {
     expect(StorageCore.wcBindable.protocol).toBe("wc-bindable");
     expect(StorageCore.wcBindable.version).toBe(1);
-    expect(StorageCore.wcBindable.properties).toHaveLength(4);
+    expect(StorageCore.wcBindable.properties).toHaveLength(5);
     expect(StorageCore.wcBindable.properties[0].name).toBe("value");
     expect(StorageCore.wcBindable.properties[1].name).toBe("loading");
     expect(StorageCore.wcBindable.properties[2].name).toBe("error");
     expect(StorageCore.wcBindable.properties[3].name).toBe("errorInfo");
+    expect(StorageCore.wcBindable.properties[4].name).toBe("rejected");
   });
 
-  it("wcBindable inputsがkey/typeを宣言している", () => {
+  it("wcBindable inputsがkey/type/json/validateを宣言している", () => {
     const inputs = StorageCore.wcBindable.inputs!;
-    expect(inputs.map((i) => i.name)).toEqual(["key", "type"]);
+    expect(inputs.map((i) => i.name)).toEqual(["key", "type", "json", "validate"]);
     // Core は headless なので attribute ヒントは持たない
     expect(inputs.every((i) => i.attribute === undefined)).toBe(true);
   });

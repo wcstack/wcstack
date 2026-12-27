@@ -45,6 +45,7 @@ import { validateCollectionMutations } from "../service/collectionMutationValida
 import { validateStreamDeclarations } from "../service/streamDeclarationValidator.js";
 import { validateHtmlSinkInputs } from "../service/htmlSinkInputValidator.js";
 import { validateStorageKeys } from "../service/storageKeyValidator.js";
+import { validateStorageValidate } from "../service/storageValidateValidator.js";
 import { validateCommandRequires } from "../service/commandRequiresValidator.js";
 import { validateEventsBeforeBinding } from "../service/eventBeforeBindingValidator.js";
 import { validateModuleTopReads } from "../service/moduleTopReadValidator.js";
@@ -286,6 +287,8 @@ function validateText(text: string, options: ValidateDocumentOptions, applicatio
   out.push(...validateStreamDeclarations(text, stateTagName, locale));
   // the key of a <wcs-storage> given as `key`, which 5.0 does not read
   out.push(...validateStorageKeys(text, bindAttribute, stateTagName, locale, fileReader));
+  // `validate:` after `value:` on one: the value of the first load is in the state before it is checked
+  out.push(...validateStorageValidate(text, bindAttribute, locale));
   // a command whose `requires` (wc-bindable 0.11) the page does not look at, or emits without checking: the element
   // refuses it until then (the runtime's [wcs/command-not-ready])
   out.push(...validateCommandRequires(text, bindAttribute, stateTagName, locale, fileReader));

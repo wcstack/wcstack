@@ -1,5 +1,6 @@
 import { IWcBindable, WcsWsCloseInfo } from "../types.js";
 import { WcsIoErrorInfo } from "./platformCapability.js";
+import { ReconnectWait } from "./reconnectWait.js";
 import { deriveWebSocketErrorInfo, WCS_WEBSOCKET_ERROR_CODE } from "./websocketCapabilities.js";
 
 // WebSocket readyState values. Hardcoded rather than read from the global
@@ -21,6 +22,14 @@ export interface WebSocketConnectOptions {
   // (default 0.5, since 5.0): connections that dropped together — a deploy, a proxy switching over — do not all
   // come back in the same instant (#856). 0 waits exactly reconnectInterval, as up to 4.x.
   reconnectJitter?: number;
+  // What each further wait is multiplied by while the connection stays lost, 1 or more (default 1: a fixed interval),
+  // and the longest wait in ms, before the jitter (default: none). Since 5.1 (#856). While it backs off, the network
+  // coming back and the tab being shown again end the wait at once.
+  reconnectBackoff?: number;
+  maxReconnectInterval?: number;
+  // The close codes that reconnect: codes and ranges, `"1006, 1012, 4000-4099"`. Default: every code but 1000. Since
+  // 5.1 (#856). `staleAfter` reconnects whatever it says: it is the element that ended that connection.
+  reconnectOn?: string;
   maxReconnects?: number;
   // How incoming binary frames are surfaced on `message`. "blob" (the platform
   // default) or "arraybuffer" for direct byte processing. Applied to every
@@ -32,6 +41,12 @@ export interface WebSocketConnectOptions {
   // more often than this (a protocol-level ping frame is not seen by the page).
   staleAfter?: number;
 }
+
+// `reconnectOn` as [from, to] ranges; null (every code but 1000) when it names none.
+const closeCodes = (list: string = ""): [number, number][] | null => {
+  const ranges = [...list.matchAll(/(?<![^\s,])(\d{4})(?:-(\d{4}))?(?![^\s,])/g)].map(([, from, to]): [number, number] => [Number(from), Number(to ?? from)]);
+  return ranges.length > 0 ? ranges : null;
+};
 
 export class WebSocketCore extends EventTarget {
   static wcBindable: IWcBindable = {
@@ -77,11 +92,14 @@ export class WebSocketCore extends EventTarget {
 
   // 自動再接続
   private _autoReconnect: boolean = false;
-  private _reconnectInterval: number = 3000;
-  private _reconnectJitter: number = 0.5;
+  private _reconnectOn: [number, number][] | null = null;
   private _maxReconnects: number = Infinity;
   private _reconnectCount: number = 0;
-  private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  // start() はいつも今の世代の接続から呼ばれ、世代を進めるもの（connect・close・dispose）は待ちを外す
+  private _reconnectWait = new ReconnectWait(() => {
+    this._reconnectCount++;
+    this._doConnect((this._attempt = {}));
+  });
   private _url: string = "";
   private _protocols: string | string[] | undefined = undefined;
   private _binaryType: BinaryType = "blob";
@@ -146,7 +164,7 @@ export class WebSocketCore extends EventTarget {
    * the back/forward cache, and reconnects on the way back.
    */
   suspend(): boolean {
-    const live = this._ws !== null || this._reconnectTimer !== null;
+    const live = this._ws !== null || this._reconnectWait.pending;
     // A socket still connecting is closed at once here, not when it opens (see _stop): a page
     // with a WebSocket in use is not put in the back/forward cache, and a page about to be
     // frozen runs no listener that would close it later. Chromium's warning is the price.
@@ -335,9 +353,8 @@ export class WebSocketCore extends EventTarget {
     this._url = url;
     this._protocols = options.protocols;
     this._autoReconnect = options.autoReconnect ?? false;
-    this._reconnectInterval = options.reconnectInterval ?? 3000;
-    const jitter = options.reconnectJitter;
-    this._reconnectJitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+    this._reconnectWait.configure(options);
+    this._reconnectOn = closeCodes(options.reconnectOn);
     this._maxReconnects = options.maxReconnects ?? Infinity;
     this._binaryType = options.binaryType ?? "blob";
     this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
@@ -388,7 +405,7 @@ export class WebSocketCore extends EventTarget {
    */
   private _stop(code: number | undefined, reason: string | undefined, abortConnecting: boolean): boolean {
     this._intentionalClose = true;
-    this._clearReconnectTimer();
+    this._reconnectWait.clear();
     this._clearStaleTimer();
     const starting = this._attempt !== null;
     this._attempt = null;
@@ -472,6 +489,7 @@ export class WebSocketCore extends EventTarget {
   private _onOpen = (): void => {
     if (this._socketGen !== this._gen) return;
     this._reconnectCount = 0;
+    this._reconnectWait.opened();
     // ready again: a send refused in the next outage is said again
     this._toldNotReady = false;
     this._lastActivity = Date.now();
@@ -517,22 +535,13 @@ export class WebSocketCore extends EventTarget {
     // 受けた側がつなぎ直したら、残りの知らせと再接続の予約は新しい接続のものに触れない
     if (!this._publishClosed(closed)) return;
 
-    // 異常クローズ時の自動再接続（正常終了 1000 は除外）
-    if (!this._intentionalClose && this._autoReconnect && event.code !== 1000 && this._reconnectCount < this._maxReconnects) {
-      this._scheduleReconnect();
-    }
+    // 自動再接続。reconnectOn が無ければ異常クローズ（正常終了 1000 以外）のすべて
+    const lost = this._reconnectOn?.some(([from, to]) => from <= code && code <= to) ?? code !== 1000;
+    if (lost) this._reconnect();
   };
 
-  private _scheduleReconnect(): void {
-    const gen = this._gen;
-    this._clearReconnectTimer();
-    this._reconnectTimer = setTimeout(() => {
-      this._reconnectTimer = null;
-      // dispose()/再 connect() でこの再接続が無効化されていたら何もしない。
-      if (gen !== this._gen) return;
-      this._reconnectCount++;
-      this._doConnect((this._attempt = {}));
-    }, this._reconnectInterval * (1 + this._reconnectJitter * (2 * Math.random() - 1)));
+  private _reconnect(): void {
+    if (!this._intentionalClose && this._autoReconnect && this._reconnectCount < this._maxReconnects) this._reconnectWait.start();
   }
 
   // stale-after の見張り。開いている間、最後の open / メッセージから staleAfter ms 何も届かなければ、
@@ -566,22 +575,13 @@ export class WebSocketCore extends EventTarget {
     const gen = this._gen;
     if (!this._publishClosed({ code: 4000, reason: "stale", wasClean: false })) return;
     this._setError({ message: `No message for ${this._staleAfter} ms: the connection is treated as lost.` }, WCS_WEBSOCKET_ERROR_CODE.ConnectionError);
-    if (gen === this._gen && !this._intentionalClose && this._autoReconnect && this._reconnectCount < this._maxReconnects) {
-      this._scheduleReconnect();
-    }
+    if (gen === this._gen) this._reconnect();
   };
 
   private _clearStaleTimer(): void {
     if (this._staleTimer !== null) {
       clearTimeout(this._staleTimer);
       this._staleTimer = null;
-    }
-  }
-
-  private _clearReconnectTimer(): void {
-    if (this._reconnectTimer !== null) {
-      clearTimeout(this._reconnectTimer);
-      this._reconnectTimer = null;
     }
   }
 
@@ -597,7 +597,7 @@ export class WebSocketCore extends EventTarget {
   }
 
   private _closeInternal(closed: WcsWsCloseInfo | null): void {
-    this._clearReconnectTimer();
+    this._reconnectWait.clear();
     this._clearStaleTimer();
     const ws = this._ws;
     if (ws) {

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describeReconnectWait } from "../../../test-support/io-patterns/reconnect-wait";
 import { WebSocketCore } from "../src/core/WebSocketCore";
 
 // WebSocketモック
@@ -424,6 +425,63 @@ describe("WebSocketCore", () => {
     });
   });
 
+  describeReconnectWait((options) => {
+    const core = new WebSocketCore();
+    MockWebSocket.resetInstances();
+    core.connect("ws://localhost:8080", { autoReconnect: true, ...options });
+    return {
+      attempts: () => MockWebSocket.instances.length,
+      open: () => MockWebSocket.instances.at(-1)!.simulateOpen(),
+      lose: () => MockWebSocket.instances.at(-1)!.simulateClose(1006),
+      close: () => core.close(),
+    };
+  });
+
+  describe("再接続する close code（reconnectOn、5.1 — #856）", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const reconnects = (code: number, reconnectOn?: string): boolean => {
+      MockWebSocket.resetInstances();
+      const core = new WebSocketCore();
+      core.connect("ws://localhost:8080", { autoReconnect: true, reconnectInterval: 10, reconnectJitter: 0, reconnectOn });
+      MockWebSocket.instances[0].simulateOpen();
+      MockWebSocket.instances[0].simulateClose(code);
+      vi.advanceTimersByTime(10);
+      const again = MockWebSocket.instances.length === 2;
+      core.close();
+      return again;
+    };
+
+    it("既定は 1000 以外のすべて", () => {
+      expect([1000, 1001, 1006, 4401].map((code) => reconnects(code))).toEqual([false, true, true, true]);
+    });
+
+    it("書いたコードと範囲だけでつなぎ直す。1000 も書ける。区切りはカンマでも空白でも", () => {
+      for (const list of ["1006, 1012,4000-4099", "1006 1012 4000-4099"]) {
+        expect([1000, 1001, 1006, 1012, 3999, 4000, 4099, 4100].map((code) => reconnects(code, list)))
+          .toEqual([false, false, true, true, false, true, true, false]);
+      }
+      expect(reconnects(1000, "1000")).toBe(true);
+    });
+
+    it("コードが 1 つも読めなければ既定と同じ", () => {
+      for (const list of ["", "abnormal", "10060", "1006-"]) {
+        expect([1000, 1001].map((code) => reconnects(code, list))).toEqual([false, true]);
+      }
+    });
+
+    it("stale-after で手放した接続（4000）は、書いてなくてもつなぎ直す: 終わらせたのは要素", () => {
+      MockWebSocket.resetInstances();
+      const core = new WebSocketCore();
+      core.connect("ws://localhost:8080", { autoReconnect: true, reconnectInterval: 10, reconnectJitter: 0, reconnectOn: "1006", staleAfter: 1000 });
+      MockWebSocket.instances[0].simulateOpen();
+      vi.advanceTimersByTime(1010);
+      expect(MockWebSocket.instances).toHaveLength(2);
+      core.dispose();
+    });
+  });
+
   describe("再接続の待ちの揺らぎ（reconnectJitter、5.0 — #856）", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
@@ -810,23 +868,17 @@ describe("WebSocketCore", () => {
       vi.useRealTimers();
     });
 
-    it("世代が古くなった再接続タイマーは発火しても再接続しない", () => {
+    it("つなぎ直し・close()・dispose() は、待っている再接続を外す（世代を進めるものは、待ちを残さない）", () => {
       vi.useFakeTimers();
-      const core = new WebSocketCore();
-      core.connect("ws://localhost:8080", {
-        autoReconnect: true,
-        reconnectInterval: 1000,
-      });
-      MockWebSocket.instances[0].simulateOpen();
-      MockWebSocket.instances[0].simulateClose(1006);
-
-      // タイマー本体（gen ガード分岐）を踏むため、タイマーをクリアせずに
-      // gen だけを進める（dispose/connect はタイマーをクリアしてしまうため直接操作）
-      (core as any)._gen++;
-
-      vi.advanceTimersByTime(1000);
-      // 捕捉した gen が stale になり、タイマーコールバックは再接続せず return する
-      expect(MockWebSocket.instances).toHaveLength(1);
+      for (const end of ["connect", "close", "dispose", "suspend"] as const) {
+        const core = new WebSocketCore();
+        core.connect("ws://localhost:8080", { autoReconnect: true, reconnectBackoff: 2 });
+        MockWebSocket.instances.at(-1)!.simulateClose(1006);
+        expect(vi.getTimerCount()).toBe(1);
+        if (end === "connect") core.connect("ws://localhost:8081");
+        else core[end]();
+        expect(vi.getTimerCount()).toBe(0);
+      }
       vi.useRealTimers();
     });
   });

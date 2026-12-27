@@ -1,6 +1,7 @@
 import pkg from "../package.json" with { type: "json" };
 import { Fetch } from "./components/Fetch.js";
 import { FetchHeader } from "./components/FetchHeader.js";
+import { FetchDefaults } from "./components/FetchDefaults.js";
 import { FetchBody } from "./components/FetchBody.js";
 import { InfiniteScroll } from "./components/InfiniteScroll.js";
 import { config } from "./config.js";
@@ -16,6 +17,7 @@ export function registerComponents(registry: CustomElementRegistry = customEleme
     [config.tagNames.fetch, Fetch],
     [config.tagNames.fetchHeader, FetchHeader],
     [config.tagNames.fetchBody, FetchBody],
+    [config.tagNames.fetchDefaults, FetchDefaults],
     [config.tagNames.infiniteScroll, InfiniteScroll],
   ]);
 }

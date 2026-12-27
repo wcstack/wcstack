@@ -6,6 +6,8 @@
 
 - `wcs/property-unknown`（新規、warning）: ネイティブ要素に無く、近い名前のあるプロパティ（`<input>` の `valeu:`、`textcontent:`、`disabeld:`）。値はその名前の新しいプロパティに入り、画面は変わらない。近い名前の無いもの（行のデータを置く `record: .`）とカスタム要素は言わない。表は TypeScript の `lib.dom.d.ts` から作る（`scripts/emit-dom-properties.mjs`）。5.1 の state の diagnostics も同じ code で知らせる（#954・#957）。
 - `wcs/handler-not-method`（新規、error）: 右辺が関数でないと分かっている値の `on*:`（`title: "abc"` のときの `onclick: title`）。getter・`null`・読めない値は判定しない（#954）。
+- `wcs/storage-validate-after-value`（新規、warning）: `<wcs-storage>` の `validate:` を `value:` の後に書いた。束縛は書いた順に当たるので、最初に読み込んだ値は確かめる前に state に入る（#945）。
+- `<wcs-state>` のスクリプトの型に `this.$afterRender(fn)` を足した（#944）。
 - `wcs/binding-type-expectation`: 真偽値のプロパティに渡した文字列と配列（`disabled: title`）、数値のプロパティに渡した文字列（`valueAsNumber: title`）も warning で言う。型はフィルタの後のもの。数値として読める初期値と `|toFixed` の結果は言わない（#954）。リポジトリの 244 ページで、3 つとも 0 件。
 
 ## 3.0.0 — 2026-12-27

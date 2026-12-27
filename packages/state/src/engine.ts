@@ -198,7 +198,7 @@ export class Engine implements ReconcileHooks {
   private dirtyLists: StateList[] = [];
   /** Lists over a changed getter, re-synced at the start of the next drain pass. */
   private staleLists: StateList[] = [];
-  private scheduled = false;
+  scheduled = false;
   private draining = false;
   /** The lists over each array (only while more than one list has it do writes mirror). */
   private readonly listsByArray = new WeakMap<unknown[], StateList[]>();
@@ -222,7 +222,7 @@ export class Engine implements ReconcileHooks {
   /** This chain was reported as not settling within a drain (#11): reported once a chain. */
   private unsettled = false;
   /** Since the last drain started: a write rendering fed back / a write from code (which ends a chain). */
-  private fedBack = false;
+  fedBack = false;
   private codeWrote = false;
   /**
    * 5.0: the patterns code has written since the state was loaded — not its seed any more. A two-way member the element holds

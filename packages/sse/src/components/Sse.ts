@@ -51,6 +51,8 @@ export class WcsSse extends HTMLElement {
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
       { name: "reconnectJitter", attribute: "reconnect-jitter" },
+      { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+      { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
@@ -225,6 +227,26 @@ export class WcsSse extends HTMLElement {
     reflectAttribute(this, "reconnect-jitter", value);
   }
 
+  // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+  // max-reconnect-interval ms (default: none)
+  get reconnectBackoff(): number {
+    const parsed = Number(this.getAttribute("reconnect-backoff"));
+    return parsed >= 1 ? parsed : 1;
+  }
+
+  set reconnectBackoff(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-backoff", value);
+  }
+
+  get maxReconnectInterval(): number {
+    const parsed = Number(this.getAttribute("max-reconnect-interval"));
+    return parsed > 0 ? parsed : Infinity;
+  }
+
+  set maxReconnectInterval(value: number | null | undefined) {
+    reflectAttribute(this, "max-reconnect-interval", value);
+  }
+
   get maxReconnects(): number {
     const attr = this.getAttribute("max-reconnects");
     const parsed = attr ? parseInt(attr, 10) : Infinity;
@@ -332,6 +354,8 @@ export class WcsSse extends HTMLElement {
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
       reconnectJitter: this.reconnectJitter,
+      reconnectBackoff: this.reconnectBackoff,
+      maxReconnectInterval: this.maxReconnectInterval,
       maxReconnects: this.maxReconnects,
       // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
       // 空なら何もしない。

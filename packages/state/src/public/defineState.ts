@@ -262,6 +262,21 @@ interface WcsStateApiMembers<N extends string, SN extends string> {
   $postUpdate(path: string): void;
 
   /**
+   * この更新で書いたものが画面に出た後に、`fn` を 1 回だけ呼ぶ（5.1、after-render の後付け）。同じ値を書いて画面が
+   * 変わらない更新でも呼ぶ。`$renderedCallback`・`$watch` の後で、それらが書いたものも画面に出てから走る。
+   * 要素が外れるか、更新のループが打ち切られると、待っている `fn` は捨てる。サーバーでの描画では呼ばない。
+   *
+   * @example
+   * ```ts
+   * edit() {
+   *   this.editing = true;                      // <template data-wcs="if: editing"> の中に入力欄がある
+   *   this.$afterRender(() => this.$command.focusTitle.emit());
+   * }
+   * ```
+   */
+  $afterRender(fn: () => unknown): void;
+
+  /**
    * パスとインデックス配列を指定して、ワイルドカードを解決した値を取得・設定する。
    *
    * @param path - ワイルドカードを含むパス

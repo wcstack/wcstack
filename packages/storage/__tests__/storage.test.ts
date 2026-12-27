@@ -175,18 +175,19 @@ describe("Storage", () => {
   it("wcBindableプロパティが正しく定義されている", () => {
     expect(Storage.wcBindable.protocol).toBe("wc-bindable");
     expect(Storage.wcBindable.version).toBe(1);
-    expect(Storage.wcBindable.properties).toHaveLength(5);
+    expect(Storage.wcBindable.properties).toHaveLength(6);
     expect(Storage.wcBindable.properties[0].name).toBe("value");
     expect(Storage.wcBindable.properties[1].name).toBe("loading");
     expect(Storage.wcBindable.properties[2].name).toBe("error");
     expect(Storage.wcBindable.properties[3].name).toBe("errorInfo");
-    expect(Storage.wcBindable.properties[4].name).toBe("trigger");
-    expect(Storage.wcBindable.properties[4].event).toBe("wcs-storage:trigger-changed");
+    expect(Storage.wcBindable.properties[4].name).toBe("rejected");
+    expect(Storage.wcBindable.properties[5].name).toBe("trigger");
+    expect(Storage.wcBindable.properties[5].event).toBe("wcs-storage:trigger-changed");
   });
 
   it("wcBindable inputsがShellの設定可能サーフェスを宣言している", () => {
     const inputs = Storage.wcBindable.inputs!;
-    expect(inputs.map((i) => i.name)).toEqual(["storageKey", "type", "value", "manual", "trigger"]);
+    expect(inputs.map((i) => i.name)).toEqual(["storageKey", "type", "json", "validate", "value", "manual", "trigger"]);
   });
 
   it("wcBindable inputsはattributeヒントを持たない（setterが自己反映するため二重設定を避ける）", () => {

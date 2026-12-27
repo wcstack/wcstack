@@ -41,10 +41,15 @@ export class StorageCore extends EventTarget {
       // / not-allowed / storage-error); the existing `error` property/event are unchanged.
       // Fires wcs-storage:error-info-changed. No lane — load/save/remove don't compete.
       { name: "errorInfo", event: STORAGE_EVENTS.errorInfoChanged, semantics: "state" },
+      // The stored text `json` / `validate` refused, or null (#945). Kept until a load or another tab brings a text that
+      // is taken: `error` does not last — a binder's first sync saves its seed right after, and a save clears it.
+      { name: "rejected", event: STORAGE_EVENTS.rejectedChanged, semantics: "state" },
     ],
     inputs: [
       { name: "key" },
       { name: "type" },
+      { name: "json" },
+      { name: "validate" },
     ],
     // load / save / remove are synchronous, so none carry the `async` hint. Each requires a `key` (`requires`,
     // wc-bindable 0.11 — a declaration, stable in 1.0): without one it is refused (`[wcs/command-not-ready]`). A binder
@@ -78,6 +83,11 @@ export class StorageCore extends EventTarget {
   private _answers = 0;
   /** This key's exchange did not end: its answers are no longer saved. */
   private _endless = false;
+  private _json = false;
+  private _validate: ((value: any) => unknown) | null = null;
+  /** The text `_value` was read from (or that was refused), to judge again; null once the page saved or staged another. */
+  private _raw: string | null = null;
+  private _rejected: string | null = null;
   private _storageListener: ((e: StorageEvent) => void) | null = null;
   // Generation guard: bumped on dispose(). The cross-tab `storage` listener
   // captures the generation active when startSync() ran; a callback that fires
@@ -130,6 +140,7 @@ export class StorageCore extends EventTarget {
   // value-changed → state binding → value setter → value-changed → …
   set value(v: any) {
     if (Object.is(v, this._value)) return;
+    this._raw = null;
     this._setValue(v);
   }
 
@@ -165,6 +176,7 @@ export class StorageCore extends EventTarget {
       this._received = null;
       this._answers = 0;
       this._endless = false;
+      this._raw = null;
     }
     this._key = key;
     // ready again: an operation refused in the next outage is said again
@@ -183,7 +195,42 @@ export class StorageCore extends EventTarget {
       this._setError({ operation: "type", message: `Invalid storage type: "${value}". Must be "local" or "session".` });
       return;
     }
+    if (value !== this._type) this._raw = null;
     this._type = value;
+  }
+
+  /** Whether what is stored has to be JSON: a text that is not is refused, and a string is saved as JSON too. */
+  get json(): boolean {
+    return this._json;
+  }
+
+  set json(value: boolean) {
+    if (!!value === this._json) return;
+    this._json = !!value;
+    this._judgeAgain();
+  }
+
+  /** `(value) => boolean`, at once: what is stored becomes `value` only where it answers true. */
+  get validate(): ((value: any) => unknown) | null {
+    return this._validate;
+  }
+
+  set validate(fn: ((value: any) => unknown) | null | undefined) {
+    this._validate = typeof fn === "function" ? fn : null;
+    this._judgeAgain();
+  }
+
+  get rejected(): string | null {
+    return this._rejected;
+  }
+
+  // The element's first connect loads before a binding hands the function over: what it holds is judged by the new rule.
+  // A value taken before and after stays as it is, untold.
+  private _judgeAgain(): void {
+    const raw = this._raw;
+    if (raw === null) return;
+    const [value, failure] = this._read(raw);
+    if ((failure !== null) !== (this._rejected === raw)) this._tellRead(raw, value, failure);
   }
 
   private _getStorage(): globalThis.Storage {
@@ -252,6 +299,19 @@ export class StorageCore extends EventTarget {
     return e instanceof Error ? e.name : "";
   }
 
+  private _setRejected(text: string | null): void {
+    if (this._rejected === text) return;
+    this._rejected = text;
+    this._tellRejected();
+  }
+
+  private _tellRejected(): void {
+    this._target.dispatchEvent(new CustomEvent(STORAGE_EVENTS.rejectedChanged, {
+      detail: this._rejected,
+      bubbles: true,
+    }));
+  }
+
   private _setValue(value: any): void {
     this._value = value;
     this._tellValue();
@@ -269,16 +329,20 @@ export class StorageCore extends EventTarget {
   // tells its own outcome, or write `error` (a refused call) or `value`: whatever came
   // later stays, and here only what is still the element's is told
   // (async-io-node-guidelines.md §3.3).
-  private _tell(value: any, failure: WcsStorageError | null = null, name?: string): void {
+  // `rejected` is given by a reading: null, or the text it refused, with no value (`undefined`) and the `failure`.
+  private _tell(value: any, failure: WcsStorageError | null = null, name?: string, rejected?: string | null): void {
     const op = ++this._op;
     const before = this._error;
-    if (failure === null) this._value = value;
+    const known = failure === null || typeof rejected === "string";
+    if (known) this._value = value;
+    const refusal = rejected !== undefined && rejected !== this._rejected;
+    if (refusal) this._rejected = rejected;
     this._setLoading(true);
+    if (refusal && this._rejected === rejected) this._tellRejected();
     if (op === this._op && this._error === before) this._setError(null);
-    if (failure === null) {
-      // told even after a later operation: one that failed has told no value
-      if (Object.is(this._value, value)) this._tellValue();
-    } else if (op === this._op && this._error === null) {
+    // told even after a later operation: one that failed has told no value
+    if (known && Object.is(this._value, value)) this._tellValue();
+    if (failure !== null && op === this._op && this._error === null) {
       this._setError(failure, name);
     }
     if (op === this._op) this._setLoading(false);
@@ -293,26 +357,41 @@ export class StorageCore extends EventTarget {
       return null;
     }
 
-    let value: any;
+    let text: string | null;
     try {
-      value = this._parse(this._getStorage().getItem(this._key));
+      text = this._getStorage().getItem(this._key);
     } catch (e: any) {
       this._tell(null, this._toStorageError("load", e), this._errName(e));
       return null;
     }
-    this._tell(value);
+    const [value, failure] = this._read(text);
+    this._raw = text;
+    this._tellRead(text, value, failure);
     return value;
+  }
+
+  private _tellRead(text: string | null, value: any, failure: string | null): void {
+    if (failure === null) this._tell(value, null, undefined, null);
+    else this._tell(value, { operation: "load", message: failure }, WCS_STORAGE_ERROR_CODE.InvalidData, text);
   }
 
   // The value of a stored text: JSON, or the text itself where it is none. A key that is not stored has no value
   // (5.0; up to 4.x null, which a binder's first sync wrote over its seed).
-  private _parse(text: string | null): any {
-    if (text === null) return undefined;
+  // With it, why the text is refused (#945), or null. A refused text has no value.
+  private _read(text: string | null): [value: any, failure: string | null] {
+    if (text === null) return [undefined, null];
+    let value: any = text;
     try {
-      return JSON.parse(text);
+      value = JSON.parse(text);
     } catch {
-      return text;
+      if (this._json) return [undefined, `The text stored under "${this._key}" is not JSON.`];
     }
+    try {
+      if (this._validate === null || this._validate(value)) return [value, null];
+    } catch (e) {
+      return [undefined, `\`validate\` threw on what is stored under "${this._key}": ${e instanceof Error ? e.message : String(e)}`];
+    }
+    return [undefined, `\`validate\` refused what is stored under "${this._key}".`];
   }
 
   save(value: any): void {
@@ -333,7 +412,7 @@ export class StorageCore extends EventTarget {
         // The key holds nothing now. Saving `null` (clearing) keeps `null` as the value, as written; saving
         // `undefined` leaves no value, as a load of the key would (5.0 — up to 4.x both read back null).
         text = null;
-      } else if (typeof value === "string") {
+      } else if (typeof value === "string" && !this._json) {
         text = value;
       } else {
         text = JSON.stringify(value, (key, v) => {
@@ -356,6 +435,7 @@ export class StorageCore extends EventTarget {
       }
       if (text === null) storage.removeItem(this._key);
       else storage.setItem(this._key, text);
+      this._raw = null;
       if (lost !== null) this._warnUnkept(lost);
     } catch (e: any) {
       this._tell(null, this._toStorageError("save", e), this._errName(e));
@@ -444,6 +524,7 @@ export class StorageCore extends EventTarget {
 
     try {
       this._getStorage().removeItem(this._key);
+      this._raw = null;
     } catch (e: any) {
       this._tell(null, this._toStorageError("remove", e), this._errName(e));
       return;
@@ -469,7 +550,17 @@ export class StorageCore extends EventTarget {
 
       const received: Received = { text: e.newValue, at: performance.now(), now: true, answered: false };
       this._received = received;
-      const value = this._value = this._parse(e.newValue);
+      const [value, failure] = this._read(e.newValue);
+      this._raw = e.newValue;
+      if (failure !== null) {
+        // Refused: the value here stays (the page works with it), and what came is told.
+        const op = this._op;
+        this._setRejected(e.newValue);
+        if (op === this._op) this._setError({ operation: "load", message: failure }, WCS_STORAGE_ERROR_CODE.InvalidData);
+        return;
+      }
+      this._value = value;
+      this._setRejected(null);
       // A fresh value arriving from another tab supersedes any stale error from
       // a prior failed load/save/remove. Clearing it here keeps the sync path
       // consistent with load()/save()/remove(), which all reset error to null at

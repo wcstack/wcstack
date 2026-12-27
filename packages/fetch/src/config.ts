@@ -7,6 +7,7 @@ interface IInternalConfig extends IConfig {
     fetch: string;
     fetchHeader: string;
     fetchBody: string;
+    fetchDefaults: string;
     infiniteScroll: string;
   };
 }
@@ -18,6 +19,7 @@ const _config: IInternalConfig = {
     fetch: "wcs-fetch",
     fetchHeader: "wcs-fetch-header",
     fetchBody: "wcs-fetch-body",
+    fetchDefaults: "wcs-fetch-defaults",
     infiniteScroll: "wcs-infinite-scroll",
   },
 };
