@@ -99,3 +99,29 @@ On plain Node 22, with A:
 
 - How an app declares its MCP tools: decided after a second app has tried it.
 - Resolving `<wcs-state src>`, and elements such as `<wcs-fetch>`: running a whole page is the job of `@wcstack/testing` and `@wcstack/mcp`.
+
+## 9. Hearing of a change: `subscribe` and `version` (5.1, not released yet)
+
+For a page written in React or Vue that computes with the same state file. Decided on 2026-12-27.
+
+| API | What it does |
+|---|---|
+| `.subscribe(fn)` | Calls `fn()` after a change; returns the function that stops it |
+| `.version` | Another value after each change, to compare with `===` only |
+
+| The write | The call |
+|---|---|
+| In `write(fn)` | Once, before `write` returns, however many writes, nested `write`s included |
+| After an `await` in a method | Once per microtask |
+| Of the same value, or none | None; `version` stays |
+| In a `write` that throws | Once if something was written; the error goes to the caller |
+| In a listener | Once, in the next microtask: listeners do not call each other |
+| Past the paths (`s.o.x = 1`) | None, as in a page |
+
+**The call comes before `write` returns.** React puts a controlled input's old value back as soon as the event handler has returned. With the call one microtask later, the new value came after that and the caret moved to the end: "XYZ" typed after the second letter of `hello` gave `heXlloYZ`, not `heXYZllo`. `e2e/tests/headless-frameworks.spec.ts` holds it in a real browser.
+
+**`version` is an object, not a counter.** The engine changes arrays and objects in place, so React cannot compare their references; the hook compares `version` for them and the value for a number or a string. A counter could equal the number read next, and that change would be missed.
+
+A listener that throws is reported, and the others are called. There is no subscription to one path: following a getter's dependencies takes what `$watch` runs on. The hooks for React and Vue are examples in the README, not packages.
+
+It is built on the end of the engine's drain (`hooks.drained`), which `write` runs at once when something is queued. The cost is 132 B gzip in `dist/headless.js` and about 0.3 µs per write and read in the prototype, listeners or not. No other entry's behaviour changes.

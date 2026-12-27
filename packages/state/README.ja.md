@@ -3878,6 +3878,8 @@ export function calculate(input) {
 | `createHeadlessState(definition)` | 定義の写しから state を 1 つ作る |
 | `.read(fn)` | 読み取り専用で `fn(s)` を呼び、結果を返す。中で書くと throw する |
 | `.write(fn)` | 書ける形で `fn(s)` を呼び、結果を返す |
+| `.subscribe(fn)` | 変更の後に `fn()` を呼ぶ。やめる関数を返す — [React と Vue で使う](#react-と-vue-で使う) |
+| `.version` | 変更のたびに別の値になる。`===` で比べるためだけのもの |
 
 `s` は state のメソッドの `this` と同じものです: パス・getter・メソッド・`$getAll`・`$resolve`。書いた後に読む getter は、
 同じ `fn` の中でも新しい値です。`fn` は同期です。メソッドの `await` の後の書き込みも効きますが、読む前にそのメソッドを
@@ -3902,6 +3904,53 @@ export function calculate(input) {
 共有します。中を書き換えず、値ごと置き換えてください。オブジェクトの外にあるモジュールの変数も共有されます。
 
 このエントリは独立した 1 ファイルで、エラーの文を含めて gzip で約 22 KB です。ほかのアドオンは足せません。
+
+### React と Vue で使う
+
+5.1（未リリース）から。コンポーネントのライブラリで書いた画面も、同じ state のファイルで計算できます。読み直す時機は
+`subscribe` が知らせます。何かが変わった `write` が返る前に 1 回、メソッドが `await` の後に書いた分はマイクロタスクごとに
+1 回、`fn` を呼びます。
+
+React のフック:
+
+```js
+import { useSyncExternalStore } from 'react';
+
+const isObject = (v) => v !== null && typeof v === 'object';
+
+export function useWcs(state, select) {
+  const snapshot = () => {
+    const v = state.read(select);
+    return isObject(v) ? state.version : v;   // オブジェクトは中が書き換わるので、参照ではわからない
+  };
+  useSyncExternalStore(state.subscribe, snapshot, snapshot);
+  return state.read(select);
+}
+
+// const total = useWcs(state, (s) => s.total);
+```
+
+Vue のコンポーザブル:
+
+```js
+import { onScopeDispose, shallowRef, triggerRef } from 'vue';
+
+export function useWcs(state, select) {
+  const value = shallowRef();
+  const update = () => {
+    value.value = state.read(select);
+    triggerRef(value);
+  };
+  update();
+  onScopeDispose(state.subscribe(update));
+  return value;
+}
+```
+
+数値や文字列を読む部品は、その値が変わったときに描き直されます。配列やオブジェクトを読む部品は、変更のたびに描き直されます。
+メモ化した行の部品には、行のオブジェクトではなく番号を渡し、中で `` s[`items.${i}.qty`] `` を読んでください。変更の後も
+同じオブジェクトだからです。パスを通らない書き込み（`s.user.name = 'B'`）は、ページと同じく知らされません。`$watch` と
+`$stream` はここでも動かないので、通信はライブラリの側で行ってください。
 
 ## TypeScript サポート
 
