@@ -56,6 +56,7 @@ const PACKAGE_FILES = {
   clipboard: CAPABILITY_ONLY,
   geolocation: CAPABILITY_ONLY,
   storage: CAPABILITY_ONLY,
+  cookie: CAPABILITY_ONLY,
   accelerometer: CAPABILITY_ONLY,
   gyroscope: CAPABILITY_ONLY,
   magnetometer: CAPABILITY_ONLY,

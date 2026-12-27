@@ -28,7 +28,7 @@ const PKGDIR = join(ROOT, "packages");
 
 const IO_NODES = [
   "accelerometer", "ambient-light-sensor", "audio", "broadcast", "camera", "clipboard",
-  "contacts", "credential", "debounce", "defined", "eyedropper", "fetch",
+  "contacts", "cookie", "credential", "debounce", "defined", "eyedropper", "fetch",
   "fullscreen", "geolocation", "gyroscope", "idle", "intersection", "magnetometer",
   "media-query", "midi", "network", "notification", "permission", "picture-in-picture", "pointer-lock",
   "raf", "resize", "screen-orientation", "share", "speech", "sse", "storage", "tilt",

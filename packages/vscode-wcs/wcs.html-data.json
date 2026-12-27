@@ -358,6 +358,35 @@
       ]
     },
     {
+      "name": "wcs-cookie",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/cookie` custom element (wc-bindable).\n\n**Bindable properties**: `value`, `supported`, `error`, `errorInfo`\n\n**Inputs**: `name`, `decode`\n\n**Commands**: `command.read`"
+      },
+      "attributes": [
+        {
+          "name": "decode",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `decode` input."
+          }
+        },
+        {
+          "name": "name",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `name` input."
+          }
+        }
+      ],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/cookie#readme"
+        }
+      ]
+    },
+    {
       "name": "wcs-credential",
       "description": {
         "kind": "markdown",

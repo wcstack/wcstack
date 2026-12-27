@@ -1189,6 +1189,8 @@ describe("WcsWebSocket コンポーネント", () => {
 
     it("reconnect-backoff / max-reconnect-interval 属性: 既定は 1 と上限なし、不正な値は既定、プロパティは属性に映り、接続に渡る（5.1 — #856）", async () => {
       expect([createElement().reconnectBackoff, createElement().maxReconnectInterval]).toEqual([1, Infinity]);
+      expect(WcsWebSocket.wcBindable.inputs!.filter(({ name }) => /Backoff|maxReconnectI|reconnectOn/.test(name)).map(({ attribute }) => attribute))
+        .toEqual(["reconnect-backoff", "max-reconnect-interval", "reconnect-on"]);
       const wrong = createElement({ "reconnect-backoff": "abc", "max-reconnect-interval": "-1" });
       expect([wrong.reconnectBackoff, wrong.maxReconnectInterval]).toEqual([1, Infinity]);
       const prop = createElement();
