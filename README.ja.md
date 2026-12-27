@@ -359,7 +359,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.0.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.1.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -369,7 +369,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.0.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.1.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 

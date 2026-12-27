@@ -41,7 +41,7 @@ The same message reads differently depending on whether the diagnostics feature 
 | 2 | — | `GetterWithoutSetter` | `"<path>" is a getter without a setter` | `<path>` |
 | 3 | — | `NoRow` | `no row for "<path>"` | `<path>` |
 | 4 | — | `ParentNotObject` | `cannot write "<path>": its parent is <type>` | `<path>` `<type>` |
-| 5 | `handler-not-method` (since 5.1 (not released yet)) | `NotAMethod` | `"<name>" is not a method` | `<name>` |
+| 5 | `handler-not-method` (since 5.1) | `NotAMethod` | `"<name>" is not a method` | `<name>` |
 | 6 | — | `GetAllNoCommonLevel` | `$getAll("<path>"): no loop level in common with the context` | `<path>` |
 | 7 | — | `EqIndexNoRow` | `$eqIndex("<path>") needs a list row scope.` | `<path>` |
 | 8 | — | `Readonly` | `This state is readonly.` | — |

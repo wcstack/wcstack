@@ -1471,7 +1471,7 @@
       "lint": [],
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Puts the page's bindings in a part the navigator keeps: Turbo's `data-turbo-permanent`, htmx's `hx-preserve`.", "ja": "ページの束縛を、ナビゲーションが残す部分（Turbo の `data-turbo-permanent`、htmx の `hx-preserve`）の中に書く。" },
-      "effect": { "en": "The part stays bound to the page before: it shows that page's values, and what is typed there never reaches the new page's state. Since 5.1 (not released yet) the diagnostics add-on warns when the new root binds (`[wcs/kept-binding]`).", "ja": "残った部分は前のページに束縛されたままで、前のページの値を見せ、そこに打った値は新しいページの状態に届かない。5.1（未リリース）から diagnostics の後付けが、新しいルートが束縛するときに警告する（`[wcs/kept-binding]`）。" },
+      "effect": { "en": "The part stays bound to the page before: it shows that page's values, and what is typed there never reaches the new page's state. Since 5.1 the diagnostics add-on warns when the new root binds (`[wcs/kept-binding]`).", "ja": "残った部分は前のページに束縛されたままで、前のページの値を見せ、そこに打った値は新しいページの状態に届かない。5.1 から diagnostics の後付けが、新しいルートが束縛するときに警告する（`[wcs/kept-binding]`）。" },
       "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/kept-binding]" }],
       "note": { "en": "#894. Give the kept part its own root `<wcs-state>` in its shadow root — docs/islands.md.", "ja": "#894。残す部分には、その shadow root に自分のルートの `<wcs-state>` を持たせる — docs/islands.ja.md。" }
     },
@@ -1825,7 +1825,7 @@
       "lint": [{ "code": "wcs/output-path-written", "severity": "warning" }],
       "runtime": "same", "harm": "stale",
       "mistake": { "en": "Assigns `true` to the path an element's output is bound to, expecting the element to act (`this.isFullscreen = true` with `active: isFullscreen` on `<wcs-fullscreen>`).", "ja": "要素の出力に束ねたパスへ `true` を代入し、要素が動くことを期待する（`<wcs-fullscreen>` の `active: isFullscreen` に対して `this.isFullscreen = true`）。" },
-      "effect": { "en": "An output is what the element reports: a write from a script does not reach it. Nothing fills the screen, and everything that reads the flag now says it did — the button says 閉じる, the orientation lock is asked for. Since 5.1 (not released yet) the diagnostics add-on says so once per path, for an element from anywhere: the lint knows only the declarations it can read.", "ja": "出力は要素が報告するもので、スクリプトからの書き込みは要素に届かない。画面は全画面にならず、そのフラグを読むものはすべて「なった」と言う — ボタンは「閉じる」になり、向きの固定が頼まれる。5.1（未リリース）から diagnostics の後付けが、パスごとに 1 回言う。lint が見るのは宣言を読める要素だけだが、こちらはどこから来た要素でもよい。" },
+      "effect": { "en": "An output is what the element reports: a write from a script does not reach it. Nothing fills the screen, and everything that reads the flag now says it did — the button says 閉じる, the orientation lock is asked for. Since 5.1 the diagnostics add-on says so once per path, for an element from anywhere: the lint knows only the declarations it can read.", "ja": "出力は要素が報告するもので、スクリプトからの書き込みは要素に届かない。画面は全画面にならず、そのフラグを読むものはすべて「なった」と言う — ボタンは「閉じる」になり、向きの固定が頼まれる。5.1 から diagnostics の後付けが、パスごとに 1 回言う。lint が見るのは宣言を読める要素だけだが、こちらはどこから来た要素でもよい。" },
       "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/output-path-written]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Ask the element with its command (`command.requestFullscreen: $command.x`, `this.$command.x.emit()`), and let it write the path.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 要素にはコマンドで頼み（`command.requestFullscreen: $command.x`、`this.$command.x.emit()`）、パスは要素に書かせる。" }
     },
