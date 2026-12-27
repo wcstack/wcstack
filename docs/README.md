@@ -77,6 +77,7 @@ Four rules go with it:
 | [signals-performance-study.md](./signals-performance-study.md) | [signals-performance-study.ja.md](./signals-performance-study.ja.md) |
 | [verification-practices-study.md](./verification-practices-study.md) | [verification-practices-study.ja.md](./verification-practices-study.ja.md) |
 | [es20xx-adoption-study.md](./es20xx-adoption-study.md) | [es20xx-adoption-study.ja.md](./es20xx-adoption-study.ja.md) |
+| [rails-integration-study.md](./rails-integration-study.md) | [rails-integration-study.ja.md](./rails-integration-study.ja.md) |
 
 That is the whole priority set — every document code, an example, or a README points at. What remains untranslated is the internal design notes and implementation plans (`*-tag-design.md`, `*-impl-plan.md`, `state-*.md`, `io-node-*.md`, `architecture-hardening/01`-`08`, `11`), translated on demand as they are touched.
 
