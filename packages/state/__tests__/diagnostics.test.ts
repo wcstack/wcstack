@@ -606,7 +606,7 @@ describe("束ねた要素が定義されないまま（wcs/element-undefined —
     expect(said()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(said()).toEqual([
-      "[@wcstack/state] [wcs/element-undefined] <hr-cat-badge> is not defined 5 s after the page was ready; its bindings wait for it (property bindings, textContent: included, spreads, commands, event tokens — attr.*, class.*, style.* and on*: apply at once). Load the script that defines it.",
+      "[@wcstack/state] [wcs/element-undefined] <hr-cat-badge> is not defined 5 s after the page was ready; its bindings wait for it, all but attr.*, class.*, style.* and on*:. Load the script that defines it.",
     ]);
     // 別のルートの同じタグは言い直さない
     await bound(`<hr-cat-badge data-wcs="title: label"></hr-cat-badge>`, { label: "x" });
@@ -739,7 +739,7 @@ describe("value を片方向にしか宣言しないフォーム部品（wcs/for
     const guide = "See https://github.com/wcstack/wcstack/blob/main/docs/forms.md";
     const event = `{ name: "value", event: "<the event it dispatches when its value changes>" }`;
     expect(said()).toEqual([
-      `[@wcstack/state] [wcs/form-control-one-way] <fc-none> is a form control (static formAssociated) with no wc-bindable declaration: "value:" writes it and never hears it, so what the user enters does not reach state. Declare both directions: static wcBindable = { protocol: "wc-bindable", version: 1, properties: [${event}], inputs: [{ name: "value" }] }. ${guide}`,
+      `[@wcstack/state] [wcs/form-control-one-way] <fc-none> is a form control (static formAssociated) with no wc-bindable declaration: "value:" writes it and never hears it, so what the user enters does not reach state. Declare both directions in a static wcBindable: ${event} among its properties, { name: "value" } among its inputs. ${guide}`,
       `[@wcstack/state] [wcs/form-control-one-way] <fc-input> is a form control (static formAssociated) that declares "value" as an input only (wcBindable.inputs): "value:" writes it and never hears it, so what the user enters does not reach state. Add ${event} to wcBindable.properties. ${guide}`,
       `[@wcstack/state] [wcs/form-control-one-way] <fc-output> is a form control (static formAssociated) that declares "value" as an output only (wcBindable.properties): state never writes it, and the value it has when it is bound replaces the one state had — a saved draft is lost as the page loads. Add { name: "value" } to wcBindable.inputs. ${guide}`,
     ]);
@@ -942,7 +942,7 @@ describe("後から入って束縛されない要素（wcs/inserted-unbound）�
     expect(copy).toContain("<!--wcs-for-->");
     const second = await bound(copy, { items: [{ v: "x" }], on: false });
     expect(said("rendered-copy")).toEqual([
-      `[@wcstack/state] [wcs/rendered-copy] <wcs-state> binds a copy of a page it had drawn (a <!--wcs-for--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and its lists, branches and texts never change. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${GUIDE}`,
+      `[@wcstack/state] [wcs/rendered-copy] <wcs-state> binds a copy of a page it had drawn (a <!--wcs-for--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and it never changes. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${GUIDE}`,
     ]);
     // 写しの行は描かれたまま（状態の 1 行にならない）
     expect(second.root.querySelectorAll("li")).toHaveLength(2);
@@ -1051,7 +1051,7 @@ describe("<body> / <html> の data-wcs（wcs/body-binding — docs/seam-apps.md�
         expect(document.body.classList.contains("dark")).toBe(false);
         expect(document.documentElement.getAttribute("lang")).not.toBe("ja");
       }));
-      const tail = "is not bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves, so its bindings do nothing. Put them on an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch (document.documentElement.lang = this.lang). Validate statically: npx @wcstack/lint <file>.";
+      const tail = "is not bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves. Put them on an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch (document.documentElement.lang = this.lang). Validate statically: npx @wcstack/lint <file>.";
       expect(got).toEqual([
         `[@wcstack/state] [wcs/body-binding] <html data-wcs="attr.lang: lang"> ${tail}`,
         `[@wcstack/state] [wcs/body-binding] <body data-wcs="class.dark: dark; onkeydown: onKey; attr.data-a: dark; at..."> ${tail}`,

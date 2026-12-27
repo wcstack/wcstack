@@ -25,6 +25,30 @@ import type { Token } from "../token";
 
 // ---------------------------------------------------------------- paths that do not resolve
 
+const warn = (text: string): void => console.warn(`[@wcstack/state] ${text}`);
+/** An element's class, from the registry that defines it: a scoped one of its shadow root, or the global one (dom/wc.ts registryOf). */
+const classOf = (el: Element): any => (((el as any).customElementRegistry ?? customElements) as CustomElementRegistry).get(el.localName);
+/** An element's bindings (`text`, its `data-wcs`), read with the page walk's parser. Null when they do not parse: the walk failed there. */
+function textsOf(text: string | null): ReturnType<typeof parseBindTextsForElement> | null {
+  try {
+    return text === null ? [] : parseBindTextsForElement(text);
+  } catch {
+    return null;
+  }
+}
+/** Runs `fn` `ms` after the page's `load`, or after now when it is over. */
+function afterLoad(fn: () => void, ms?: number): void {
+  const wait = (): void => void setTimeout(fn, ms);
+  if (document.readyState === "complete") wait();
+  else document.defaultView?.addEventListener("load", wait, { once: true });
+}
+/** What of a root is bound: a document's `<body>` (null while it has none), a shadow root itself. */
+const containerOf = (root: Node): Element | null => (root.nodeType === 9 ? (root as Document).body : root) as Element | null;
+/** The elements under `root` that carry bindings. */
+const boundIn = (root: ParentNode): NodeListOf<Element> => root.querySelectorAll(`[${config.bindAttributeName}]`);
+/** The member `name` of a declaration's list, which may be anything. */
+const memberOf = (list: unknown, name: string): any => (Array.isArray(list) ? list.find((m) => m?.name === name) : undefined);
+
 /** What named a path: a binding, a `$watch` key, a `$postUpdate` call, a getter's read. */
 const BINDING = 0;
 const WATCH = 1;
@@ -163,13 +187,8 @@ function under(engine: Engine, chain: Pattern[], k: number, v: any, named: (q: P
 }
 
 /** `text` binds a property to a path `path` is under: a part wired there may export it. */
-function wires(text: string, path: string): boolean {
-  try {
-    return parseBindTextsForElement(text).some((b) => b.bindingType === "prop" && path.startsWith(`${b.statePathName}.`));
-  } catch {
-    return false;
-  }
-}
+const wires = (text: string, path: string): boolean =>
+  textsOf(text)?.some((b) => b.bindingType === "prop" && path.startsWith(`${b.statePathName}.`)) === true;
 
 function check(engine: Engine): void {
   due.delete(engine);
@@ -277,7 +296,7 @@ function check(engine: Engine): void {
     hooks.noticed?.(engine, { "type": "state:path-unresolved", "source": source, "path": p.path, "missingSegment": m.seg });
     // (a part's path: named as the part wrote it, with the host's path it reads; the lint does not read a class's template)
     const what = part ? `"${part[1]}" in <${part[0]}> — its host's "${p.path}" —` : `"${p.path}"${kind === READ ? ` read by the getter "${readers.get(p)!.path}"` : ""}`;
-    console.warn(`[@wcstack/state] [wcs/${code}] ${subject} ${what} does not resolve on the state tree: "${m.seg}" is not declared.${near}${outside}${rowGetter} ${kind === POST ? "The call updates nothing." : kind === READ ? "The getter reads undefined." : "Updates to this path will be silently dropped."}${part ? "" : LINT_HINT}`);
+    warn(`[wcs/${code}] ${subject} ${what} does not resolve on the state tree: "${m.seg}" is not declared.${near}${outside}${rowGetter} ${kind === POST ? "The call updates nothing." : kind === READ ? "The getter reads undefined." : "Updates to this path will be silently dropped."}${part ? "" : LINT_HINT}`);
   }
 }
 
@@ -373,7 +392,7 @@ function written(engine: Engine, p: Pattern): void {
   // One that loaded before its root grafts while the engine is made, before it holds its root: the element's)
   if (near !== "" && ![...(((engine.root ?? (engine.element as Node | undefined)?.getRootNode()) as ParentNode | undefined)?.querySelectorAll(`${config.tagNames.state}[mount]`) ?? [])]
     .some((e) => `${e.getAttribute("mount")}.`.startsWith(`${key}.`))) {
-    console.warn(`[@wcstack/state] [wcs/write-path-missing] "${key}" is not declared: writing it creates a new key.${near}${LINT_HINT}`);
+    warn(`[wcs/write-path-missing] "${key}" is not declared: writing it creates a new key.${near}${LINT_HINT}`);
   }
 }
 
@@ -450,7 +469,7 @@ function setterWrote(engine: Engine, p: Pattern, _row: unknown, _old: unknown, _
           if (!said.has(g.path)) {
             said.add(g.path);
             const wrote = [...new Set(call.writes.map((q) => `"${q.path}"`))].join(", ");
-            console.warn(`[@wcstack/state] [wcs/setter-unobserved] the setter of "${g.path}" wrote ${wrote}, which its getter does not read: "${g.path}" keeps its value, and a two-way input goes back to it. Write what the getter reads.${LINT_HINT}`);
+            warn(`[wcs/setter-unobserved] the setter of "${g.path}" wrote ${wrote}, which its getter does not read: "${g.path}" keeps its value, and a two-way input goes back to it. Write what the getter reads.${LINT_HINT}`);
           }
         }
       }
@@ -528,7 +547,7 @@ function loud(t: Token): void {
   (t as any).emit = (...args: unknown[]): unknown[] => {
     if (t.size === 0 && !said) {
       said = true;
-      console.warn(`[@wcstack/state] [wcs/command-token-unbound] "$command.${t.name}" was emitted with no subscriber and is lost: its element is not defined or rendered yet (emit from $renderedCallback), or no command. binding takes it.${LINT_HINT}`);
+      warn(`[wcs/command-token-unbound] "$command.${t.name}" was emitted with no subscriber and is lost: its element is not defined or rendered yet (emit from $renderedCallback), or no command. binding takes it.${LINT_HINT}`);
     }
     return emit.apply(t, args);
   };
@@ -551,7 +570,7 @@ function handlerThrew(engine: Engine, path: string, type: string): void {
   if (said === undefined) explained.set(engine, (said = new Set()));
   if (said.has(path)) return;
   said.add(path);
-  console.warn(`[@wcstack/state] [wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for on${type}#delegate:. Take #delegate out — the handler then listens on its element — or use event.target.closest(…).${LINT_HINT}`);
+  warn(`[wcs/delegated-current-target] "${path}" reads event.currentTarget, the root for on${type}#delegate:. Take #delegate out — the handler then listens on its element — or use event.target.closest(…).${LINT_HINT}`);
 }
 
 // ---------------------------------------------------------------- $on handlers that use this
@@ -574,7 +593,7 @@ function onHandlersThis(target: Record<string, any>): void {
     const fn = on[name];
     if (typeof fn !== "function" || toldThis.has(fn) || !USES_THIS.test(String(fn))) continue;
     toldThis.add(fn);
-    console.warn(`[@wcstack/state] [wcs/on-handler-this] The $on handler "${name}" uses this. A $on handler is called as ${name}(state, event): this is undefined there, so it throws when the event arrives — write ${name}(state, event) { state.x = … }.${LINT_HINT}`);
+    warn(`[wcs/on-handler-this] The $on handler "${name}" uses this. A $on handler is called as ${name}(state, event): this is undefined there, so it throws when the event arrives — write ${name}(state, event) { state.x = … }.${LINT_HINT}`);
   }
 }
 
@@ -594,15 +613,12 @@ const describeState = (e: Element): string => {
  * comes first in the document, which is then refused (#47) and the page binds against the wrong state
  * (docs/seam-apps.md, family-ledger). Said once per root, naming both.
  */
-function secondRoot(engine: Engine, phase: string): void {
-  const el = engine.element as Element | null;
-  if (phase !== "mounting" || !el) return;
-  const root = el.getRootNode() as Node & ParentNode;
+function secondRoot(el: Element, root: Node & ParentNode): void {
   if (toldRoots.has(root)) return;
   const others = [...root.querySelectorAll(config.tagNames.state)].filter((e) => e !== el && !e.hasAttribute("mount") && !e.hasAttribute("bind-component"));
   if (others.length === 0) return;
   toldRoots.add(root);
-  console.warn(`[@wcstack/state] [wcs/second-root] ${others.length + 1} root <wcs-state> elements share one root, and there is one state tree per root: ${describeState(el)} takes it — its state was ready first, whatever the order in the document — and ${others.map(describeState).join(", ")} is refused (#47). Keep one, and graft the others with <wcs-state mount="path">.${LINT_HINT}`);
+  warn(`[wcs/second-root] ${others.length + 1} root <wcs-state> elements share one root, and there is one state tree per root: ${describeState(el)} takes it — its state was ready first, whatever the order in the document — and ${others.map(describeState).join(", ")} is refused (#47). Keep one, and graft the others with <wcs-state mount="path">.${LINT_HINT}`);
 }
 
 const toldBodies = new WeakSet<Node>();
@@ -613,17 +629,12 @@ const toldBodies = new WeakSet<Node>();
  * `attr.lang:` on `<html>` did nothing, with no word (docs/seam-apps.md, town-archive). Said once per document,
  * naming the element and what it carries. (Binding `<body>` itself does not fit the core's size limit.)
  */
-function bodyBinding(engine: Engine, phase: string): void {
-  const el = engine.element as Element | null;
-  if (phase !== "mounting" || !el) return;
-  const root = el.getRootNode() as Document;
+function bodyBinding(root: Document): void {
   if (root.nodeType !== 9 || toldBodies.has(root)) return;
-  const attr = config.bindAttributeName;
   for (const x of [root.documentElement, root.body]) {
-    const text = x?.getAttribute(attr);
-    if (text == null) continue;
+    if (!x?.hasAttribute(config.bindAttributeName)) continue;
     toldBodies.add(root);
-    console.warn(`[@wcstack/state] [wcs/body-binding] <${x.localName} ${attr}="${text.length > 60 ? `${text.slice(0, 57)}...` : text}"> is not bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves, so its bindings do nothing. Put them on an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch (document.documentElement.lang = this.lang).${LINT_HINT}`);
+    warn(`[wcs/body-binding] ${tagOf(x)} is not bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves. Put them on an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch (document.documentElement.lang = this.lang).${LINT_HINT}`);
   }
 }
 
@@ -649,34 +660,32 @@ const lookedAt = new WeakSet<Engine>();
  */
 const AT_ONCE = /^(?:(?:attr|class|style)\.|(?:html|innerHTML|outerHTML|srcdoc)$)/;
 
-/**
- * A page element's `data-wcs` (the page walk leaves the attribute on it) has a binding that waits, read with the
- * page walk's parser. One that fails to parse failed the walk already: nothing of it was bound.
- */
-function waits(text: string | null): boolean {
-  try {
-    return text !== null && parseBindTextsForElement(text).some((b) => b.bindingType === "spread" || b.propSegments[0] === "eventToken"
-      || (b.bindingType === "prop" && !AT_ONCE.test(b.propName)));
-  } catch {
-    return false;
-  }
-}
+/** A page element's `data-wcs` (the page walk leaves the attribute on it) has a binding that waits. */
+const waits = (text: string | null): boolean => textsOf(text)?.some((b) => b.bindingType === "spread" || b.propSegments[0] === "eventToken"
+  || (b.bindingType === "prop" && !AT_ONCE.test(b.propName))) === true;
 
 /**
- * The tags of the elements a row or branch plan binds in a way that waits for a definition (a spec of a custom
- * element but an event's — kind 5, dom/view.ts K_EVENT), in it and in the plans it holds. A row's elements lose
- * their `data-wcs` (the plan holds the bindings): the plans are how they are found.
+ * The tags of the custom elements a row or branch plan has a spec on that `binds` picks, in it and in the plans it
+ * holds. A row's elements lose their `data-wcs` (the plan holds the bindings): the plans are how they are found.
  */
-function planTags(plan: RowPlan, out: Set<string>): void {
+function planTags(plan: RowPlan, out: Set<string>, binds: (s: Spec) => boolean): void {
   for (const s of plan.specs) {
-    if (s.plan !== null) planTags(s.plan, out);
-    for (const br of s.branches ?? []) planTags(br.plan, out);
-    if (s.custom && s.kind !== 5) {
+    if (s.plan !== null) planTags(s.plan, out, binds);
+    for (const br of s.branches ?? []) planTags(br.plan, out, binds);
+    if (s.custom && binds(s)) {
       let n: Node = plan.fragment;
       for (const i of plan.nodePaths[s.node]) n = n.childNodes[i];
       out.add((n as Element).localName);
     }
   }
+}
+
+/** planTags over the plans of the lists and branches `engine` has rendered. */
+function drawnTags(engine: Engine, binds: (s: Spec) => boolean): Set<string> {
+  const tags = new Set<string>();
+  for (const l of engine.rootLists.values()) for (const v of [l.view, ...(l.extra ?? [])]) if (v !== null) planTags(v.plan, tags, binds);
+  for (const bs of engine.rootBindings.values()) for (const b of bs) for (const br of b.chain?.branches ?? []) planTags(br.plan, tags, binds);
+  return tags;
 }
 
 /**
@@ -689,20 +698,18 @@ function planTags(plan: RowPlan, out: Set<string>): void {
  * engine renders in its rows. Said once per tag.
  */
 function undefinedElements(engine: Engine): void {
-  const tags = new Set<string>();
-  for (const l of engine.rootLists.values()) for (const v of [l.view, ...(l.extra ?? [])]) if (v !== null) planTags(v.plan, tags);
-  for (const bs of engine.rootBindings.values()) for (const b of bs) for (const br of b.chain?.branches ?? []) planTags(br.plan, tags);
+  // (what waits for a definition: every spec but an event's — kind 5, dom/view.ts K_EVENT)
+  const tags = drawnTags(engine, (s) => s.kind !== 5);
   const attr = config.bindAttributeName;
   // (the node it mounted on, set before "connected")
   for (const el of (engine.root as ParentNode).querySelectorAll("*")) {
     const tag = el.localName;
-    // (the registry that defines it: a scoped one of its shadow root, or the global one — dom/wc.ts registryOf)
-    if (!tag.includes("-") || toldTags.has(tag) || (((el as any).customElementRegistry ?? customElements) as CustomElementRegistry).get(tag) !== undefined) continue;
+    if (!tag.includes("-") || toldTags.has(tag) || classOf(el) !== undefined) continue;
     // (`data-wcs-ignore`: nothing in it is bound)
     if (!(tags.has(tag) || waits(el.getAttribute(attr))) || el.closest(`[${attr}-ignore]`) !== null) continue;
     toldTags.add(tag);
     // (which wcstack package defines a `wcs-*` tag is the lint's to say: `wcs-<name>` is not always `@wcstack/<name>`)
-    console.warn(`[@wcstack/state] [wcs/element-undefined] <${tag}> is not defined 5 s after the page was ready; its bindings wait for it (property bindings, textContent: included, spreads, commands, event tokens — attr.*, class.*, style.* and on*: apply at once). Load the ${tag.startsWith("wcs-") ? "wcstack package that defines it (its /auto)" : "script that defines it"}.`);
+    warn(`[wcs/element-undefined] <${tag}> is not defined 5 s after the page was ready; its bindings wait for it, all but attr.*, class.*, style.* and on*:. Load the ${tag.startsWith("wcs-") ? "wcstack package that defines it (its /auto)" : "script that defines it"}.`);
   }
 }
 
@@ -746,26 +753,8 @@ const FORMS_GUIDE = "See https://github.com/wcstack/wcstack/blob/main/docs/forms
 const toldControls = new Set<string>();
 
 /** A `value:` binding whose direction its author did not choose (`#ro`, `#init=`), among an element's `data-wcs`. */
-function bindsValue(text: string | null): boolean {
-  try {
-    return text !== null && parseBindTextsForElement(text).some((b) => b.bindingType === "prop" && b.propName === "value" && b.propModifiers.length === 0);
-  } catch {
-    return false;
-  }
-}
-
-/** The tags of the custom elements a row or branch plan binds `value:` on so, in it and in the plans it holds. */
-function planValueTags(plan: RowPlan, out: Set<string>): void {
-  for (const s of plan.specs) {
-    if (s.plan !== null) planValueTags(s.plan, out);
-    for (const br of s.branches ?? []) planValueTags(br.plan, out);
-    if (s.custom && s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null) {
-      let n: Node = plan.fragment;
-      for (const i of plan.nodePaths[s.node]) n = n.childNodes[i];
-      out.add((n as Element).localName);
-    }
-  }
-}
+const bindsValue = (text: string | null): boolean =>
+  textsOf(text)?.some((b) => b.bindingType === "prop" && b.propName === "value" && b.propModifiers.length === 0) === true;
 
 /**
  * A form control of the page's own — a custom element with `static formAssociated = true` — whose `value` state
@@ -777,27 +766,24 @@ function planValueTags(plan: RowPlan, out: Set<string>): void {
  * said once per tag. Not told: a binding whose author chose its direction (`#ro`, `#init=`).
  */
 function formControls(engine: Engine): void {
-  const tags = new Set<string>();
-  for (const l of engine.rootLists.values()) for (const v of [l.view, ...(l.extra ?? [])]) if (v !== null) planValueTags(v.plan, tags);
-  for (const bs of engine.rootBindings.values()) for (const b of bs) for (const br of b.chain?.branches ?? []) planValueTags(br.plan, tags);
+  const tags = drawnTags(engine, (s) => s.name === "value" && s.kind === K_PROP && !s.ro && s.init === null);
   const attr = config.bindAttributeName;
   for (const el of (engine.root as ParentNode).querySelectorAll("*")) {
     const tag = el.localName;
     if (!tag.includes("-") || toldControls.has(tag)) continue;
-    const cls = (((el as any).customElementRegistry ?? customElements) as CustomElementRegistry).get(tag) as any;
+    const cls = classOf(el);
     if (!cls?.formAssociated || !(tags.has(tag) || bindsValue(el.getAttribute(attr))) || el.closest(`[${attr}-ignore]`) !== null) continue;
-    const named = (list: unknown): boolean => Array.isArray(list) && list.some((m) => m?.name === "value");
     const decl = cls.wcBindable;
-    const out = named(decl?.properties);
-    const input = named(decl?.inputs);
+    const out = memberOf(decl?.properties, "value");
+    const input = memberOf(decl?.inputs, "value");
     if (out && input) continue;
     toldControls.add(tag);
     const event = `{ name: "value", event: "<the event it dispatches when its value changes>" }`;
-    console.warn(`[@wcstack/state] [wcs/form-control-one-way] <${tag}> is a form control (static formAssociated) ${out
+    warn(`[wcs/form-control-one-way] <${tag}> is a form control (static formAssociated) ${out
       ? `that declares "value" as an output only (wcBindable.properties): state never writes it, and the value it has when it is bound replaces the one state had — a saved draft is lost as the page loads. Add { name: "value" } to wcBindable.inputs.`
       : `${input ? `that declares "value" as an input only (wcBindable.inputs)` : "with no wc-bindable declaration"}: "value:" writes it and never hears it, so what the user enters does not reach state. ${input
         ? `Add ${event} to wcBindable.properties.`
-        : `Declare both directions: static wcBindable = { protocol: "wc-bindable", version: 1, properties: [${event}], inputs: [{ name: "value" }] }.`}`} ${FORMS_GUIDE}`);
+        : `Declare both directions in a static wcBindable: ${event} among its properties, { name: "value" } among its inputs.`}`} ${FORMS_GUIDE}`);
   }
 }
 
@@ -811,7 +797,7 @@ function lookLater(engine: Engine, phase: string): void {
   lookedAt.add(engine);
   // (held weakly: a state taken out of the page meanwhile is not kept alive for the look — nor looked at)
   const ref = new WeakRef(engine);
-  const look = (): void => void setTimeout(() => {
+  afterLoad(() => {
     const e = ref.deref();
     if ((e?.element as Element | undefined)?.isConnected) {
       undefinedElements(e!);
@@ -820,8 +806,6 @@ function lookLater(engine: Engine, phase: string): void {
       habits(e!);
     }
   }, UNDEFINED_AFTER);
-  if (document.readyState === "complete") look();
-  else document.defaultView?.addEventListener("load", look, { once: true });
 }
 
 // ---------------------------------------------------------------- a failure nothing reads
@@ -836,14 +820,8 @@ const READS_FAILURE = /^(error|errorInfo|status|connected|readyState)$/;
 let leaving = false;
 
 /** A `data-wcs` that reads its element's failures: one of those outputs, an event token (its handler sees the event), a spread. */
-function readsFailure(text: string): boolean {
-  try {
-    return parseBindTextsForElement(text).some((b) => b.bindingType === "spread" || b.propSegments[0] === "eventToken"
-      || (b.bindingType === "prop" && READS_FAILURE.test(b.propName)));
-  } catch {
-    return true;
-  }
-}
+const readsFailure = (text: string | null): boolean => textsOf(text)?.some((b) => b.bindingType === "spread" || b.propSegments[0] === "eventToken"
+  || (b.bindingType === "prop" && READS_FAILURE.test(b.propName))) !== false;
 
 /**
  * An element that state binds, that declares where its failures go (`errorInfo` or `error` among its
@@ -859,17 +837,16 @@ function readsFailure(text: string): boolean {
  */
 function ioErrors(engine: Engine): void {
   const attr = config.bindAttributeName;
-  for (const el of (engine.root as ParentNode).querySelectorAll(`[${attr}]`)) {
+  for (const el of boundIn(engine.root as ParentNode)) {
     const tag = el.localName;
     if (!tag.includes("-") || errorSeen.has(el)) continue;
-    const cls = (((el as any).customElementRegistry ?? customElements) as CustomElementRegistry).get(tag) as any;
+    const cls = classOf(el);
     // (not defined yet: looked at again later)
     if (cls === undefined) continue;
     errorSeen.add(el);
     const outputs: unknown = cls.wcBindable?.properties;
-    const named = (name: string): any => (Array.isArray(outputs) ? outputs.find((p) => p?.name === name) : undefined);
-    const out = named("errorInfo") ?? named("error");
-    if (out === undefined || readsFailure(el.getAttribute(attr)!) || el.closest(`[${attr}-ignore]`) !== null) continue;
+    const out = memberOf(outputs, "errorInfo") ?? memberOf(outputs, "error");
+    if (out === undefined || readsFailure(el.getAttribute(attr)) || el.closest(`[${attr}-ignore]`) !== null) continue;
     const tell = (): void => {
       const info = (el as any).errorInfo;
       const error = (el as any).error;
@@ -877,7 +854,7 @@ function ioErrors(engine: Engine): void {
       const key = `${tag} ${info?.code}`;
       if (toldErrors.has(key)) return;
       toldErrors.add(key);
-      console.warn(`[@wcstack/state] [wcs/io-error-unobserved] <${tag}> reported a failure${info?.code ? ` (${info.code})` : ""}: "${info?.message ?? error?.message ?? error?.error?.message ?? error?.error ?? error ?? ""}" — and nothing reads it: its ${attr} binds none of error, errorInfo, status and connected, and no event token. Bind errorInfo (errorInfo: path) and show it.`);
+      warn(`[wcs/io-error-unobserved] <${tag}> reported a failure${info?.code ? ` (${info.code})` : ""}: "${info?.message ?? error?.message ?? error?.error?.message ?? error?.error ?? error ?? ""}" — and nothing reads it: its ${attr} binds none of error, errorInfo, status and connected, and no event token. Bind errorInfo (errorInfo: path) and show it.`);
     };
     // (a microtask later: an element may dispatch errorInfo's event before it has set error, or the other way round)
     el.addEventListener(out.event, () => void Promise.resolve().then(tell));
@@ -921,27 +898,17 @@ function alike(a: unknown, b: unknown): boolean {
  * output would have taken it (an output seeds state from the element). "Holds" is a value other than a new
  * element's of the class (`<wcs-debounce>`'s `fired` starts as an empty list). Once per tag and output.
  */
-function eventBeforeBinding(engine: Engine, phase: string): void {
-  const el = engine.element as Element | null;
-  if (phase !== "mounting" || !el) return;
-  const attr = config.bindAttributeName;
-  for (const x of (el.getRootNode() as ParentNode).querySelectorAll(`[${attr}*="eventToken."]`)) {
-    const cls = (((x as any).customElementRegistry ?? customElements) as CustomElementRegistry).get(x.localName) as any;
+function eventBeforeBinding(root: ParentNode): void {
+  for (const x of boundIn(root)) {
+    const cls = classOf(x);
     const outputs: unknown = cls?.wcBindable?.properties;
-    if (!Array.isArray(outputs)) continue;
-    let texts;
-    try {
-      texts = parseBindTextsForElement(x.getAttribute(attr)!);
-    } catch {
-      continue;
-    }
-    for (const b of texts) {
+    for (const b of (outputs ? textsOf(x.getAttribute(config.bindAttributeName)) : null) ?? []) {
       const name = b.propSegments[1];
       const key = `${x.localName} ${name}`;
-      if (b.propSegments[0] !== "eventToken" || outputs.find((p) => p?.name === name)?.semantics !== "event"
+      if (b.propSegments[0] !== "eventToken" || memberOf(outputs, name)?.semantics !== "event"
         || (x as any)[name] == null || alike((x as any)[name], startValue(cls, name)) || toldEvents.has(key)) continue;
       toldEvents.add(key);
-      console.warn(`[@wcstack/state] [wcs/event-before-binding] <${x.localName}> dispatched ${name} before @wcstack/state bound the page, and eventToken.${name} never sees that event (the element holds it). Let the state start the element — give it what starts it from the state (url: path), so it starts once the page is bound — or bind the output too (${name}: path takes what the element holds). See docs/timing-and-firing-contract.md §31.`);
+      warn(`[wcs/event-before-binding] <${x.localName}> dispatched ${name} before @wcstack/state bound the page, and eventToken.${name} never sees that event (the element holds it). Let the state start the element, once the page is bound (url: path), or bind the output too (${name}: path takes what the element holds). See docs/timing-and-firing-contract.md §31.`);
     }
   }
 }
@@ -958,7 +925,7 @@ function tellStream(kind: number, name: string, text: string): void {
   const key = `${kind} ${name}`;
   if (toldStreams.has(key)) return;
   toldStreams.add(key);
-  console.warn(`[@wcstack/state] ${text}`);
+  warn(`${text}`);
 }
 
 /** A binding or a getter reads the stream's failure: `$streamError.<name>` or `$streamStatus.<name>`. */
@@ -1013,7 +980,13 @@ function streamed(engine: Engine, name: string, kind: number, value?: unknown): 
 /** The guide to a page wcstack does not own (htmx, Turbo, a widget on another site). */
 const ISLANDS_GUIDE = "See https://github.com/wcstack/wcstack/blob/main/docs/islands.md";
 
-/** The roots already told about a copy of drawn markup. */
+/** An element as its tag is written, its bindings cut at 60 characters. */
+function tagOf(x: Element): string {
+  const text = x.getAttribute(config.bindAttributeName)!;
+  return `<${x.localName} ${config.bindAttributeName}="${text.length > 60 ? `${text.slice(0, 57)}...` : text}">`;
+}
+
+/** The roots already told about a copy of drawn markup, or about an element kept from an earlier page. */
 const toldCopies = new WeakSet<Node>();
 
 /**
@@ -1022,21 +995,32 @@ const toldCopies = new WeakSet<Node>();
  * of a bound page — a history cache that restores the page as it was drawn: htmx's, Turbo's — has no template
  * left to render from and no comment binding left to update: it looks right and never changes
  * (docs/seam-apps.md, community-hall). A server's output marks its rows otherwise (`@@wcs-for…`). Once per root.
+ *
+ * And an element an earlier root bound, kept across the page change (Turbo's `data-turbo-permanent`): walked once, it is
+ * left alone, so it stays bound to the state of the page before — what is typed there never reaches this one (#894). It
+ * is the element itself, so `walked` has it, and a copy is not in it: a mark in what is walked is not a copy's. Named by
+ * the outermost element kept. One with `{{ }}` alone is not seen.
+ * (A Light DOM component's content is walked after the page that wires it, so it is not taken for one.)
  */
-function renderedCopy(engine: Engine, phase: string): void {
-  const el = engine.element as Element | null;
-  if (phase !== "mounting" || !el) return;
-  const root = el.getRootNode();
-  const container = root.nodeType === 9 ? (root as Document).body : root;
+function renderedCopy(el: Element, root: Node, container: Element | null): void {
   if (!container || toldCopies.has(root)) return;
   const marks = [config.commentForPrefix, config.commentIfPrefix, config.commentElseIfPrefix, config.commentElsePrefix];
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_COMMENT);
+  let kept: Element | null | undefined = [...boundIn(container)].find((x) => walked.has(x));
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
     if (!marks.includes((n as Comment).data)) continue;
+    if (walked.has(n.parentNode!)) {
+      kept ??= n.parentElement;
+      continue;
+    }
     toldCopies.add(root);
-    console.warn(`[@wcstack/state] [wcs/rendered-copy] ${describeState(el)} binds a copy of a page it had drawn (a <!--${(n as Comment).data}--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and its lists, branches and texts never change. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${ISLANDS_GUIDE}`);
+    warn(`[wcs/rendered-copy] ${describeState(el)} binds a copy of a page it had drawn (a <!--${(n as Comment).data}--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and it never changes. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${ISLANDS_GUIDE}`);
     return;
   }
+  if (!kept) return;
+  toldCopies.add(root);
+  while (walked.has(kept.parentNode!)) kept = kept.parentElement!;
+  warn(`[wcs/kept-binding] <${kept.localName} id="${kept.id}"> was kept as the page changed (data-turbo-permanent, hx-preserve): its bindings stay with the earlier <wcs-state>, not this one. ${ISLANDS_GUIDE}`);
 }
 
 /** The bindings of the templates already told about: a component drawn again builds the same template again. */
@@ -1055,11 +1039,10 @@ function templateChildren(_engine: Engine, _anchor: Node, source: Element | stri
   const t = source as HTMLTemplateElement;
   // (a mustache's expression, an element's specs and an SVG <template> have no `content`)
   if (t.content?.childNodes.length !== 0 || ![...t.childNodes].some((n) => n.nodeType === 1 || (n.nodeType === 3 && (n as Text).data.trim() !== ""))) return;
-  const attr = config.bindAttributeName;
-  const text = t.getAttribute(attr)!;
+  const text = t.getAttribute(config.bindAttributeName)!;
   if (toldTemplates.has(text)) return;
   toldTemplates.add(text);
-  console.warn(`[@wcstack/state] [wcs/template-children] <template ${attr}="${text.length > 60 ? `${text.slice(0, 57)}...` : text}"> draws nothing: its markup is on the element itself, not in its .content. createElement and appendChild put it there, which is how React's JSX and Vue's templates build a <template>; the HTML parser and innerHTML fill .content. Write this markup as an HTML string, set it with innerHTML, and hand the new nodes over. ${ISLANDS_GUIDE}`);
+  warn(`[wcs/template-children] ${tagOf(t)} draws nothing: its markup is on the element itself, not in its .content. createElement and appendChild put it there (React's JSX, Vue's templates); the HTML parser and innerHTML fill .content. Write this markup as an HTML string, set it with innerHTML, and hand the new nodes over. ${ISLANDS_GUIDE}`);
 }
 
 /**
@@ -1095,14 +1078,14 @@ function watchUnbound(engine: Engine, phase: string): void {
   if (phase !== "connected" || !el || watchedRoots.has(engine) || document.documentElement.hasAttribute("data-wcs-server")) return;
   watchedRoots.add(engine);
   const root = el.getRootNode();
-  const container = (root.nodeType === 9 ? (root as Document).body : root) as (Node & ParentNode) | null;
+  const container = containerOf(root);
   if (!container) return;
   // the engine, the root and its container held weakly — a look still pending when the page is taken out keeps
   // nothing of it alive (e2e/tests/state-address-gc.spec.ts) — and what was there when the root was bound
   const e = new WeakRef(engine);
   const r = new WeakRef(root);
   const c = new WeakRef(container);
-  const present = new WeakSet(container.querySelectorAll(`[${config.bindAttributeName}]`));
+  const present = new WeakSet(boundIn(container));
   // the elements a look found unbound: said when the next look finds them unbound still
   const seen = new WeakSet<Element>();
   let due = false;
@@ -1141,9 +1124,14 @@ function lookUnbound(e: WeakRef<Engine>, r: WeakRef<Node>, c: WeakRef<Node & Par
   if (x === undefined) return fresh;
   toldUnbound.add(root);
   observer.disconnect();
-  const attr = config.bindAttributeName;
-  const text = x.getAttribute(attr)!;
-  console.warn(`[@wcstack/state] [wcs/inserted-unbound] <${x.localName} ${attr}="${text.length > 60 ? `${text.slice(0, 57)}...` : text}"> entered the page after it was bound, and nothing bound it: its bindings do nothing. The page is walked once; after that only markup handed over is bound: whoever inserts it (htmx, a Turbo frame, an innerHTML) calls globalThis[Symbol.for("wcstack.binder")].bind(node) for each new node — not for a container the page already had.${STRUCTURAL.test(x.localName === "template" ? text : "") ? " A for: / if: template at the top of what is handed over needs { range: true } (#204): put it inside an element." : ""} ${ISLANDS_GUIDE}`);
+  const text = x.getAttribute(config.bindAttributeName)!;
+  warn(`[wcs/inserted-unbound] ${tagOf(x)} entered the page after it was bound, and nothing bound it: its bindings do nothing. The page is walked once; after that only markup handed over is bound: whoever inserts it (htmx, a Turbo frame, an innerHTML) calls globalThis[Symbol.for("wcstack.binder")].bind(node) for each new node — not for a container the page already had.${STRUCTURAL.test(x.localName === "template" ? text : "") ? " A for: / if: template at the top of what is handed over needs { range: true } (#204): put it inside an element." : ""} ${ISLANDS_GUIDE}`);
+  return false;
+}
+
+/** An element around `x` is a Light DOM component (its own engine binds what is in it), or one `or` picks. */
+function inComponent(x: Element, or?: (p: Element) => boolean): boolean {
+  for (let p = x.parentElement; p !== null; p = p.parentElement) if (hooks.componentScope?.(p) || or?.(p)) return true;
   return false;
 }
 
@@ -1151,12 +1139,9 @@ function lookUnbound(e: WeakRef<Engine>, r: WeakRef<Node>, c: WeakRef<Node & Par
 function unboundIn(container: ParentNode, present: WeakSet<Element>): Element[] {
   const attr = config.bindAttributeName;
   const out: Element[] = [];
-  next: for (const x of container.querySelectorAll(`[${attr}]`)) {
+  for (const x of boundIn(container)) {
     if (walked.has(x) || present.has(x) || x.closest(`[${attr}-ignore]`) !== null) continue;
-    for (let p = x.parentElement; p !== null; p = p.parentElement) {
-      if (hooks.componentScope?.(p) || CONTENT.test(p.getAttribute(attr) ?? "")) continue next;
-    }
-    out.push(x);
+    if (!inComponent(x, (p) => CONTENT.test(p.getAttribute(attr) ?? ""))) out.push(x);
   }
   return out;
 }
@@ -1189,7 +1174,7 @@ function listValue(engine: Engine, l: StateList): void {
   queueMicrotask(() => {
     if (l.view === null || toldLists.has(p)) return;
     toldLists.add(p);
-    console.warn(`[@wcstack/state] [wcs/binding-type-expectation] "for: ${p.path}" needs an array, not ${was(v)}: it renders no rows (null and undefined render none on purpose).${LINT_HINT}`);
+    warn(`[wcs/binding-type-expectation] "for: ${p.path}" needs an array, not ${was(v)}: it renders no rows (null and undefined render none on purpose).${LINT_HINT}`);
   });
 }
 
@@ -1232,7 +1217,7 @@ function duplicateIds(_engine: Engine, l: StateList): void {
     if (id == null) return;
     if (seen.has(id)) {
       toldLists.add(p);
-      console.warn(`[@wcstack/state] [wcs/duplicate-row-id] "${p.path}" has two rows with the id ${JSON.stringify(id)}: they are matched by reference, not by id — a list fetched again draws them all again.`);
+      warn(`[wcs/duplicate-row-id] "${p.path}" has two rows with the id ${JSON.stringify(id)}: they are matched by reference, not by id — a list fetched again draws them all again.`);
       return;
     }
     seen.add(id);
@@ -1262,7 +1247,41 @@ function sharedWrite(engine: Engine, p: Pattern, row: StateRow | null, _old: unk
   if (told.has(key)) return;
   toldShared.set(engine, told.add(key));
   const list = at(other.list.pattern, engine.indexesOf(other.list.parentRow));
-  console.warn(`[@wcstack/state] [wcs/shared-object-two-arrays] "${at(p, engine.indexesOf(row))}" was written in an object that is also "${list}.${other.index}", in another array: the write does not reach it there — its bindings, its row getters and a $getAll over those getters keep the old value (#401). Put a copy in each array, or call $postUpdate("${list}") after the write.`);
+  warn(`[wcs/shared-object-two-arrays] "${at(p, engine.indexesOf(row))}" was written in an object that is also "${list}.${other.index}", in another array: the write does not reach it there — its bindings, its row getters and a $getAll over those getters keep the old value (#401). Put a copy in each array, or call $postUpdate("${list}") after the write.`);
+}
+
+/** The paths a write of `true` was looked at for: once per path. */
+const setTrue = new WeakSet<Pattern>();
+
+/**
+ * Code writes `true` to a path only an element's output is bound to: the element tells the state there and is never
+ * told, so nothing starts (#834: a third party's `trigger`, declared as a property and not as an input). The rule is the
+ * lint's (outputPathValidator.ts), which reads only the declarations it can find: `true` alone — putting an output back
+ * is a way to clear it — and no word when something takes the path as its own: an input, a native two-way binding, an
+ * element with no declaration (yet). A path that is shown elsewhere too is told: the page then says what the element
+ * did not do. Looked for in the page's markup, where a row's and a branch's elements have no `data-wcs`: not seen.
+ */
+function outputWritten(engine: Engine, p: Pattern, _row: unknown, _old: unknown, value: unknown, direct: boolean, element?: boolean): void {
+  if (value !== true || !direct || element || p.depth > 0 || !engine.root || setTrue.has(p)) return;
+  setTrue.add(p);
+  const attr = config.bindAttributeName;
+  let bound = "";
+  for (const x of boundIn(engine.root as ParentNode)) {
+    if (x.closest(`[${attr}-ignore]`) !== null) continue;
+    for (const b of textsOf(x.getAttribute(attr)) ?? []) {
+      const spread = b.bindingType === "spread";
+      const name = spread ? p.last : b.propSegments[0];
+      if (p.path !== (spread ? `${b.statePathName}.${name}` : b.statePathName) || b.propSegments.length > 1) continue;
+      if (!x.localName.includes("-")) {
+        if (/^(?:value|checked|radio$)/.test(name)) return;
+        continue;
+      }
+      const decl = classOf(x)?.wcBindable;
+      if (!decl || memberOf(decl.inputs, name)) return;
+      if (memberOf(decl.properties, name)) bound ||= `<${x.localName}>'s output "${name}"`;
+    }
+  }
+  if (bound) warn(`[wcs/output-path-written] "${p.path}" was set to true, but it is bound to ${bound}: the element is not told. Use its command, or have its author declare an input.`);
 }
 
 /**
@@ -1297,7 +1316,7 @@ function nearProperty(el: Element, name: string, path: string): void {
   // (not `for … in`: happy-dom's accessors are not enumerable)
   for (let o: object | null = el; o !== null; o = Object.getPrototypeOf(o)) names.push(...Object.getOwnPropertyNames(o));
   const near = didYouMean(name, names, name.length > 4 ? 2 : 1);
-  if (near) console.warn(`[@wcstack/state] [wcs/property-unknown] <${el.localName}> has no property "${name}" ("${name}: ${path}"): the element shows nothing of it.${near}${LINT_HINT}`);
+  if (near) warn(`[wcs/property-unknown] <${el.localName}> has no property "${name}" ("${name}: ${path}"): the element shows nothing of it.${near}${LINT_HINT}`);
 }
 
 /** The plans looked at (`planProperties`). */
@@ -1345,7 +1364,7 @@ function watchApply(): void {
     apply.call(this);
     if (this.name === "style" && this.value !== null && typeof this.value === "object" && !toldStyles.has(this)) {
       toldStyles.add(this);
-      console.warn(`[@wcstack/state] [wcs/style-object] "style: ${this.pattern.path}" on <${(this.node as Element).localName}> is given an object: the element keeps no style. Bind each property (style.width: <path>, a string with its unit) or a CSS string (attr.style: <path>).`);
+      warn(`[wcs/style-object] "style: ${this.pattern.path}" on <${(this.node as Element).localName}> is given an object: the element keeps no style. Bind each property (style.width: <path>, a string with its unit) or a CSS string (attr.style: <path>).`);
     }
   };
 }
@@ -1433,7 +1452,7 @@ function accessorListPaths(key: string, paths: string[], d: PropertyDescriptor):
     const found = row === "" || other === undefined ? null : new RegExp(`\\[\\s*["'\`](${esc(row)}\\.[^"'\`]*)["'\`]`).exec(source);
     if (found === null) continue;
     toldAccessorLists.add(fn);
-    console.warn(`[@wcstack/state] [wcs/accessor-list-path] The accessor "${key}" names "${found[1]}" by its full path, and it is also declared for "${other}": at its rows that path has no row, so a read gives undefined and a write throws. Write it relative to the row: this["${found[1].slice(row.length)}"].${LINT_HINT}`);
+    warn(`[wcs/accessor-list-path] The accessor "${key}" names "${found[1]}" by its full path, and it is also declared for "${other}": at its rows that path has no row, so a read gives undefined and a write throws. Write it relative to the row: this["${found[1].slice(row.length)}"].${LINT_HINT}`);
     return;
   }
 }
@@ -1524,14 +1543,12 @@ const volumeRoots = new WeakSet<Node>();
 function volumeClaimed(el: Element, root: Node): void {
   if (volumeRoots.has(root)) return;
   volumeRoots.add(root);
-  const look = (): void => void setTimeout(() => {
+  afterLoad(() => {
     const r = root as ParentNode;
     if (!r.querySelector(`${config.tagNames.state}:not([mount]):not([bind-component])`) && r.querySelector(`[${config.bindAttributeName}]`)) {
-      console.warn(`[@wcstack/state] [wcs/volume-without-root] <wcs-state mount="${el.getAttribute("mount")}"> has no root <wcs-state> to graft onto: nothing is drawn until one is added.`);
+      warn(`[wcs/volume-without-root] <wcs-state mount="${el.getAttribute("mount")}"> has no root <wcs-state> to graft onto: nothing is drawn until one is added.`);
     }
   });
-  if (document.readyState === "complete") look();
-  else document.defaultView?.addEventListener("load", look, { once: true });
 }
 
 // ---------------------------------------------------------------- where the state comes from
@@ -1569,13 +1586,22 @@ function sources(element: HTMLElement): void {
     return;
   }
   if (src !== null) return;
-  const look = (): void => void setTimeout(() => {
+  afterLoad(() => {
     if (!el.isConnected || !el.receiveInitial) return;
     if (!el.querySelector('script[type="application/json"]') && !/^\s*(\{|export\s+default\b)/.test(el.textContent!)) return;
-    console.warn(`[@wcstack/state] [wcs/state-content-ignored] The state written inside <${el.localName}${el.hasAttribute("mount") ? ` mount="${el.getAttribute("mount")}"` : ""}> is not read: it waits for setInitialState(), and nothing is drawn. Put the JSON script outside it and name its id (state="data"), or use json=, src="./data.json" or ${MODULE}.`);
+    warn(`[wcs/state-content-ignored] The state written inside <${el.localName}${el.hasAttribute("mount") ? ` mount="${el.getAttribute("mount")}"` : ""}> is not read: it waits for setInitialState(), and nothing is drawn. Put the JSON script outside it and name its id (state="data"), or use json=, src="./data.json" or ${MODULE}.`);
   });
-  if (document.readyState === "complete") look();
-  else document.defaultView?.addEventListener("load", look, { once: true });
+}
+
+/** A root is about to be bound: what its page holds that will not work, told in this order. */
+function mounting(engine: Engine, phase: string): void {
+  const el = engine.element as Element | null;
+  if (phase !== "mounting" || !el) return;
+  const root = el.getRootNode() as Document;
+  secondRoot(el, root);
+  bodyBinding(root);
+  renderedCopy(el, root, containerOf(root));
+  eventBeforeBinding(root);
 }
 
 export const diagnostics: Feature = {
@@ -1609,10 +1635,10 @@ export const diagnostics: Feature = {
       if (el.hasAttribute("mount")) volumeClaimed(el, root);
       return claim ? claim(el, root) : null;
     };
-    hooks.element = chain(chain(chain(chain(chain(chain(hooks.element, secondRoot), bodyBinding), renderedCopy), eventBeforeBinding), lookLater), watchUnbound);
+    hooks.element = chain(chain(chain(hooks.element, mounting), lookLater), watchUnbound);
     hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
-    hooks.written = chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite);
+    hooks.written = chain(chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite), outputWritten);
     hooks.drained = chain(chain(hooks.drained, drained), setterDrained);
     hooks.beforeWrite = first(handled, hooks.beforeWrite, beforeSetter);
     hooks.listSynced = chain(chain(chain(chain(chain(hooks.listSynced, listValue), rowsArrived), fileRows), duplicateIds), rowProperties);

@@ -235,7 +235,7 @@ describe("束縛より先に出たイベント（wcs/event-before-binding）", (
       }
     });
     expect(got).toEqual([
-      `[@wcstack/state] [wcs/event-before-binding] <evt-src> dispatched message before @wcstack/state bound the page, and eventToken.message never sees that event (the element holds it). Let the state start the element — give it what starts it from the state (url: path), so it starts once the page is bound — or bind the output too (message: path takes what the element holds). See docs/timing-and-firing-contract.md §31.`,
+      `[@wcstack/state] [wcs/event-before-binding] <evt-src> dispatched message before @wcstack/state bound the page, and eventToken.message never sees that event (the element holds it). Let the state start the element, once the page is bound (url: path), or bind the output too (message: path takes what the element holds). See docs/timing-and-firing-contract.md §31.`,
     ]);
   });
 

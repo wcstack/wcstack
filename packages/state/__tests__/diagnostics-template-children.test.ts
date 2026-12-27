@@ -52,7 +52,7 @@ describe("中身が要素の直下にあるテンプレート（wcs/template-chi
   beforeEach(() => { warn = vi.spyOn(console, "warn").mockImplementation(() => {}); });
   afterEach(() => { warn.mockRestore(); });
 
-  const tail = "draws nothing: its markup is on the element itself, not in its .content. createElement and appendChild put it there, which is how React's JSX and Vue's templates build a <template>; the HTML parser and innerHTML fill .content. Write this markup as an HTML string, set it with innerHTML, and hand the new nodes over. See https://github.com/wcstack/wcstack/blob/main/docs/islands.md";
+  const tail = "draws nothing: its markup is on the element itself, not in its .content. createElement and appendChild put it there (React's JSX, Vue's templates); the HTML parser and innerHTML fill .content. Write this markup as an HTML string, set it with innerHTML, and hand the new nodes over. See https://github.com/wcstack/wcstack/blob/main/docs/islands.md";
 
   it("最初の走査が歩いた for: のテンプレートを、何も描かないことと直し方を添えて知らせる", async () => {
     const { main } = await page({ first: ["a", "b"] }, built("for: first", element("textContent: .")));
