@@ -26,7 +26,10 @@ afterEach(() => {
 
 describe("<wcs-pointer-drag>", () => {
   it("wcBindable: Core の出力とコマンドに、属性のある入力を足す", () => {
-    expect(WcsPointerDrag.wcBindable.properties).toBe(PointerDragCore.wcBindable.properties);
+    expect(WcsPointerDrag.wcBindable.properties).toEqual([
+      { name: "dragging", event: "wcs-pointer-drag:dragging-changed", semantics: "state" },
+      ...["start", "move", "end", "cancelled"].map((name) => ({ name, event: `wcs-pointer-drag:${name}`, semantics: "event" })),
+    ]);
     expect(WcsPointerDrag.wcBindable.inputs).toEqual(["target", "handle", "drop", "threshold"].map((name) => ({ name, attribute: name })));
     expect(WcsPointerDrag.wcBindable.commands).toEqual([{ name: "cancel" }]);
     expect(WcsPointerDrag.hasConnectedCallbackPromise).toBe(true);
