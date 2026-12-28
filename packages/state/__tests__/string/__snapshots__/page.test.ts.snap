@@ -12,7 +12,7 @@ exports[`ページの出力 > 'class.' 1`] = `"<wcs-ssr version="V"><script type
 
 exports[`ページの出力 > 'for の行の直下に for と if' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"r":[{"c":[1],"k":1},{"c":[2,3],"k":0}]}</script><template id="wcs-t0" data-wcs="for: r"><template data-wcs="for: .c"><i>{{ . }}</i></template><template data-wcs="if: .k"><b></b>t</template></template></wcs-ssr><wcs-state enable-ssr="" json="{&quot;r&quot;:[{&quot;c&quot;:[1],&quot;k&quot;:1},{&quot;c&quot;:[2,3],&quot;k&quot;:0}]}"></wcs-state><!--wcs-p:wcs-t0--><!--wcs-[--><!--wcs-|--><!--wcs-for--><!--wcs-[--><!--wcs-|--><i>1</i><!--wcs-]--><!--wcs-if--><!--wcs-[:0--><b></b>t<!--wcs-]--><!--wcs-|--><!--wcs-for--><!--wcs-[--><!--wcs-|--><i>2</i><!--wcs-|--><i>3</i><!--wcs-]--><!--wcs-if--><!--wcs-]-->"`;
 
-exports[`ページの出力 > 'foreignObject の中の HTML 要素のプロパティ（happy…' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"a":"x"}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;a&quot;:&quot;x&quot;}"></wcs-state><svg><foreignObject><p data-wcs="title: a" title="x"></p></foreignObject></svg>"`;
+exports[`ページの出力 > 'foreignObject の中の HTML 要素のプロパティ' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"a":"x"}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;a&quot;:&quot;x&quot;}"></wcs-state><svg><foreignObject><p data-wcs="title: a" title="x"></p></foreignObject></svg>"`;
 
 exports[`ページの出力 > 'html の中のフォームと表' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"h":"\\u003ctable\\u003e\\u003ctr\\u003e\\u003ctd\\u003e1\\u003c/table\\u003e\\u003cinput value=\\"a\\" checked\\u003e\\u003cselect\\u003e\\u003coption selected\\u003ea\\u003coption selected\\u003eb\\u003c/select\\u003e"}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;h&quot;:&quot;<table><tr><td>1</table><input value=\\&quot;a\\&quot; checked><select><option selected>a<option selected>b</select>&quot;}"></wcs-state><div data-wcs="html: h"><table><tbody><tr><td>1</td></tr></tbody></table><input value="a" checked=""><select><option>a</option><option selected="">b</option></select></div>"`;
 
@@ -45,9 +45,9 @@ exports[`ページの出力 > 'select の value' 1`] = `
  </option></select><select data-wcs="value: v"><option>a</option><option selected="">b</option></select><select data-wcs="value: v"><option>b</option><option>a</option></select><select data-wcs="value: z"><option>b</option></select>"
 `;
 
-exports[`ページの出力 > 'select の、同じ値の option（happy-dom は最後のもの…' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"v":"b"}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;v&quot;:&quot;b&quot;}"></wcs-state><select data-wcs="value: v"><option>a</option><option selected="">b</option><option>b</option></select>"`;
+exports[`ページの出力 > 'select の、同じ値の option' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"v":"b"}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;v&quot;:&quot;b&quot;}"></wcs-state><select data-wcs="value: v"><option>a</option><option selected="">b</option><option>b</option></select>"`;
 
-exports[`ページの出力 > 'select の数の value（happy-dom は文字列にせずに比べ…' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"n":1}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;n&quot;:1}"></wcs-state><select data-wcs="value: n"><option>0</option><option selected="">1</option></select>"`;
+exports[`ページの出力 > 'select の数の value' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"n":1}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;n&quot;:1}"></wcs-state><select data-wcs="value: n"><option>0</option><option selected="">1</option></select>"`;
 
 exports[`ページの出力 > 'srcdoc' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"h":"\\u003cp\\u003e\\"1\\"\\u003c/p\\u003e","z":null}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;h&quot;:&quot;<p>\\&quot;1\\&quot;</p>&quot;,&quot;z&quot;:null}"></wcs-state><iframe data-wcs="srcdoc: h" srcdoc="<p>&quot;1&quot;</p>"></iframe><iframe data-wcs="srcdoc: z"></iframe><iframe data-wcs="attr.srcdoc: h" srcdoc="<p>&quot;1&quot;</p>"></iframe>"`;
 
@@ -65,7 +65,7 @@ exports[`ページの出力 > 'textContent / innerText / html' 1`] = `
 
 exports[`ページの出力 > 'textarea と title の {{ }}' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"a":"\\u003cx\\u003e"}</script><template id="wcs-t0" data-wcs="if: a"><textarea>1{{ a }}</textarea></template></wcs-ssr><wcs-state enable-ssr="" json="{&quot;a&quot;:&quot;<x>&quot;}"></wcs-state><textarea data-wcs-raw="1{{ a }}2{{ a|upper }}">1&lt;x&gt;2&lt;X&gt;</textarea><title data-wcs-raw="t{{ a }}">t&lt;x&gt;</title><!--wcs-p:wcs-t0--><!--wcs-[:0--><textarea>1&lt;x&gt;</textarea><!--wcs-]-->"`;
 
-exports[`ページの出力 > 'textarea の null（happy-dom は書いてあった値に戻す）' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"z":null}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;z&quot;:null}"></wcs-state><textarea data-wcs="value: z"></textarea>"`;
+exports[`ページの出力 > 'textarea の null' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"z":null}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;z&quot;:null}"></wcs-state><textarea data-wcs="value: z"></textarea>"`;
 
 exports[`ページの出力 > 'textarea の value' 1`] = `"<wcs-ssr version="V"><script type="application/json">{"a":"\\u003cx\\u003e","e":"","m":"a{{b","z":null}</script></wcs-ssr><wcs-state enable-ssr="" json="{&quot;a&quot;:&quot;<x>&quot;,&quot;e&quot;:&quot;&quot;,&quot;m&quot;:&quot;a{{b&quot;,&quot;z&quot;:null}"></wcs-state><textarea data-wcs="value: a">&lt;x&gt;</textarea><textarea data-wcs="value: e"></textarea><textarea data-wcs="value: m">old</textarea><textarea data-wcs="textContent: a">&lt;x&gt;</textarea>"`;
 
