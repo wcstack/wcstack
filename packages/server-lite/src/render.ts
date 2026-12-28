@@ -21,21 +21,54 @@ export interface PageCheck {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** `ms` を過ぎたら、`message` で失敗する */
-async function within<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  if (!(ms > 0 && ms <= MAX_TIMEOUT_MS)) return promise;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(message)), ms);
-        timer.unref?.();
+/** 描画の時間の上限 */
+class Budget {
+  private readonly ends: number;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly ms: number) {
+    this.ends = ms > 0 && ms <= MAX_TIMEOUT_MS ? Date.now() + ms : Infinity;
+  }
+
+  /** `promise` が時間の内に終わらなければ失敗する。{@link wait} が呼ばれた後は、止めない */
+  async within<T>(promise: Promise<T>): Promise<T> {
+    if (this.ends === Infinity) return promise;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          this.timer = setTimeout(() => reject(new Error(
+            `[@wcstack/server-lite] renderToString timed out after ${this.ms} ms: the state did not load, or its $connectedCallback did not end. ` +
+            'Raise or disable the limit with the "timeoutMs" option.',
+          )), this.ms);
+          this.timer.unref?.();
+        }),
+      ]);
+    } finally {
+      clearTimeout(this.timer);
+    }
+  }
+
+  /** 要素が始めた仕事を、残りの時間だけ待つ。使い切ったら、それ抜きで描く（`@wcstack/server` と同じ） */
+  readonly wait = async (work: Promise<unknown>): Promise<boolean> => {
+    clearTimeout(this.timer);
+    if (this.ends === Infinity) return work.then(() => true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = await Promise.race([
+      work.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.max(1, this.ends - Date.now()));
       }),
     ]);
-  } finally {
     clearTimeout(timer);
-  }
+    if (!done) {
+      console.warn(
+        `[@wcstack/server-lite] [wcs/ssr-pending-timeout] Work an element started during the render (the request of a <wcs-fetch>) did not finish within ${this.ms} ms: ` +
+        'the page is rendered without its result, which loads on the client. Raise or disable the limit with the "timeoutMs" option.',
+      );
+    }
+    return done;
+  };
 }
 
 /**
@@ -46,20 +79,19 @@ async function within<T>(promise: Promise<T>, ms: number, message: string): Prom
  */
 export async function renderToString(html: string, options: RenderOptions = {}): Promise<string> {
   if ('bootstraps' in options && options.bootstraps !== undefined) {
-    throw new TypeError('[@wcstack/server-lite] "bootstraps" define elements in a DOM, and there is none here: use @wcstack/server for a page whose elements run on the server.');
+    throw new TypeError('[@wcstack/server-lite] "bootstraps" define elements in a DOM, and there is none here: pass "elements" (fetchElements of @wcstack/fetch/server-lite, routerElements of @wcstack/router/server-lite), or use @wcstack/server.');
   }
-  const { url, baseUrl, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+  const { url, baseUrl, baseHref, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   const origin = baseUrl ?? (url === undefined ? undefined : new URL(url).origin);
+  const budget = new Budget(timeoutMs);
   const draw = async (): Promise<string> => {
     const prepared = await prepare(html, options);
     if (prepared.reasons.length > 0) throw new UnsupportedPageError(prepared.reasons);
-    return drawPage(prepared.page, await loadState(prepared));
+    return drawPage(prepared.page, await loadState(prepared), {
+      url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, wait: budget.wait,
+    });
   };
-  return within(
-    withRequestFetch(origin, draw), timeoutMs,
-    `[@wcstack/server-lite] renderToString timed out after ${timeoutMs} ms: the state did not load, or its $connectedCallback did not end. ` +
-    'Raise or disable the limit with the "timeoutMs" option.',
-  );
+  return budget.within(withRequestFetch(origin, draw));
 }
 
 /** ページを描けるかを、ページのコードを動かさずに調べる。理由は見つけた分をすべて返す（CI でページごとに呼ぶためのもの） */

@@ -276,7 +276,7 @@ const html = await renderToString(`
 
 [Full documentation &rarr;](packages/server/README.md)
 
-[`@wcstack/server-lite`](packages/server-lite/) gives the same HTML without a DOM: faster and smaller, for pages with `<wcs-state>` alone — a page it cannot draw is an error that says why. Since 5.2 (not released yet).
+[`@wcstack/server-lite`](packages/server-lite/) gives the same HTML without a DOM: faster and smaller, for pages with `<wcs-state>`, `<wcs-fetch>` and `<wcs-router>` — a page it cannot draw is an error that says why. Since 5.2 (not released yet).
 
 ---
 

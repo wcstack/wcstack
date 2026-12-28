@@ -1,8 +1,4 @@
-// ===========================================================================
-// AUTO-GENERATED FILE - DO NOT EDIT.
-// Generated from /config-templates/rollup.config.js by scripts/sync-package-configs.mjs.
-// Run `node scripts/sync-package-configs.mjs` after editing the template.
-// ===========================================================================
+// config-templates/rollup.config.js with one more entry, src/server-lite.ts (scripts/sync-package-configs.mjs DEVIATIONS).
 
 import typescript from "@rollup/plugin-typescript";
 import terser from "@rollup/plugin-terser";
@@ -87,7 +83,25 @@ export default [
       autoDeclaration(),
     ],
   },
+  // The elements for @wcstack/server-lite: a Node module, which no page loads.
+  {
+    input: "src/server-lite.ts",
+    output: {
+      file: "dist/server-lite.js",
+      format: "esm",
+      sourcemap: true,
+    },
+    plugins: [json(), typescriptPlugin],
+  },
   // Type declarations
+  {
+    input: "src/server-lite.ts",
+    output: {
+      file: "dist/server-lite.d.ts",
+      format: "esm",
+    },
+    plugins: [dts()],
+  },
   {
     input: "src/exports.ts",
     output: {

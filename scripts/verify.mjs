@@ -15,6 +15,7 @@
 //     - `devtools`, `router`, `server` and `server-lite` when packages/state/ changed (their suites run
 //       packages/state/src: devtools' protocol drift test, router's routeRange.state test, server's comparison
 //       of the string renderer with its DOM, all of server-lite's);
+//     - `server` when packages/fetch/ or packages/router/ changed (the same comparison runs their src);
 //     - `state` when only its gates or their baselines in scripts/ changed;
 //     - every package whose __tests__ import test-support/ when a file there changed.
 //
@@ -65,6 +66,7 @@ export function select(changed, root = ROOT) {
   const members = Object.values(deps).filter((v) => v.startsWith('file:../')).map((v) => v.slice(8));
   if (!touches('wcstack') && members.some(touches)) selected.push('wcstack');
   if (touches('state')) for (const pkg of ['devtools', 'router', 'server', 'server-lite']) if (!selected.includes(pkg)) selected.push(pkg);
+  if ((touches('fetch') || touches('router')) && !selected.includes('server')) selected.push('server');
   if (changed.some((f) => /^scripts\/(check-state-[a-z]+\.mjs|state-[a-z]+-baseline\.json)$/.test(f)) && !selected.includes('state')) selected.push('state');
   if (changed.some((f) => f.startsWith('test-support/'))) for (const pkg of all) if (!selected.includes(pkg) && usesTestSupport(pkg, root)) selected.push(pkg);
   return selected;
@@ -208,15 +210,17 @@ function main() {
   const heavy = has('--heavy');
   console.log(`[verify] ${heavy ? 'heavy' : 'quick'} tier for: ${selected.join(', ')}`);
   const results = [];
-  const before = heavy ? dirtyDists() : null;
+  const before = dirtyDists();
   for (const pkg of selected) {
     run(pkg, 'lint', results);
+    // server renders with state's dist, and server-lite is typed by it: the committed one is the last release's (ci.yml
+    // builds state for both too)
+    if (pkg === 'server' || (heavy && pkg === 'server-lite')) run('state', 'build', results);
     if (!heavy) {
       run(pkg, 'test', results);
+      putBackDists(before);
       continue;
     }
-    // its types are in state's dist, which has no ./string until the release that brings it (ci.yml builds state too)
-    if (pkg === 'server-lite') run('state', 'build', results);
     if (run(pkg, 'build', results) && pkg === 'state') {
       run(pkg, '', results, ['node', '../../scripts/check-state-size.mjs', '--check']);
       run(pkg, '', results, ['node', '../../scripts/check-state-coupling.mjs', '--check']);

@@ -179,6 +179,11 @@ describe("the packages a change selects", () => {
     for (const file of ["tsconfig.json", ".oxlintrc.json"]) assert.deepEqual(select([file]), allPackages(), file);
   });
 
+  it("a change in fetch or router selects server, whose tests draw their elements without a DOM", () => {
+    for (const pkg of ["fetch", "router"]) assert.ok(select([`packages/${pkg}/src/server-lite.ts`]).includes("server"), pkg);
+    assert.ok(!select(["packages/share/src/exports.ts"]).includes("server"));
+  });
+
   it("a file of test-support/ selects the packages whose tests import it", () => {
     const users = select(["test-support/io-patterns/explore.ts"]);
     for (const pkg of ["fetch", "share", "upload", "wakelock"]) assert.ok(users.includes(pkg), pkg);

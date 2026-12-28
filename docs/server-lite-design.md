@@ -178,3 +178,14 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 - **`stateModule.ts` is a copy for now.** `server` drops its own in step 3, when it starts to use this package.
 - **The browser's files**: `index.esm.js`, `auto.min.js`, `headless.js` and `core.min.js` are byte for byte those of a build without this change. The split files differ in the names of their chunks, which follow `package.json`, and in the short identifiers that follow those: the sizes are the same. `string.js` is about 35 KB gzipped.
 - **The repository's examples**: of 78 pages with a `<wcs-state>`, 40 are drawn, but 4 of those fail on both renderers because the page's own state cannot start there. The other 36 are the same HTML, one of them but for values the page makes at random.
+
+## 11. What step 2 settled
+
+- **Elements are drawn in three ways.** `<wcs-fetch>` is its real Shell class, on a base that has no DOM (`StringElement`). `<wcs-router>` is a small class with only what bindings see, and the route is chosen by `RouteCore` and `matchRoutes`. `<wcs-link>` does not run: its `<a>` is written from its bound attributes.
+- **Whoever changes the HTML the router, a layout or a link writes in SSR changes `packages/router/src/server-lite.ts` too.** Fetch needs nothing: the same class runs. The comparison in `packages/server`'s tests finds what was forgotten.
+- **The route is known from `url` alone, before the page's code runs**, and so is a URL that no route matches: it is one of the reasons. What was built for a page is kept per HTML and route.
+- **Only elements that are in the page once run.** A `<wcs-fetch>` in a `for:` / `if:` is refused: it would mean making and running an element per row, which is another way of drawing.
+- **What shows only while it runs** is an ordinary error, not an `UnsupportedPageError`: a value for `target`, a navigation during the render, an element to draw in the value of `html:`. Requests have gone out by then, so `server`'s `"auto"` will not draw the page again either.
+- **`attr.aria-*` of a `<wcs-link>` in a row**: in the DOM the first value written may stay. Here the last one is written.
+- **The repository's examples**: with `enable-ssr` added to the 78 pages with a `<wcs-state>`, 40 are accepted with `elements` (41 without). The 5 kinds of page of `examples/ssr-news` are the same HTML. Drawing them went from 7.6–16.3 ms to 2.8–4.4 ms (medians on one machine, the wait for the API included).
+- **Size**: `string.js` is about 38 KB gzipped. The browser's files do not change.

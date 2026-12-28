@@ -274,7 +274,7 @@ const html = await renderToString(`
 
 [詳細ドキュメント &rarr;](packages/server/README.ja.md)
 
-[`@wcstack/server-lite`](packages/server-lite/) は、同じ HTML を DOM なしで描きます。速くて小さく、`<wcs-state>` だけのページに向きます。描けないページは、理由を言うエラーになります。5.2（未リリース）から。
+[`@wcstack/server-lite`](packages/server-lite/) は、同じ HTML を DOM なしで描きます。速くて小さく、`<wcs-state>`、`<wcs-fetch>`、`<wcs-router>` のページに向きます。描けないページは、理由を言うエラーになります。5.2（未リリース）から。
 
 ---
 

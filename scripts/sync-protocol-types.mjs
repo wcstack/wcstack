@@ -6,6 +6,7 @@
 //   packages/<pkg>/src/protocol/transitionRunner.ts
 //   packages/<pkg>/src/protocol/binder.ts, ssrSnapshot.ts, upgradeProperties.ts, inputAttribute.ts
 //   packages/<pkg>/src/protocol/defineElement.ts
+//   packages/<pkg>/src/protocol/stringElements.ts
 //
 // Each package's own types file re-exports from that copy, so the package stays
 // independently buildable/publishable with zero runtime dependency (the types erase
@@ -33,6 +34,8 @@ const canonicalInputAttributeTestPath = join(repoRoot, "protocol", "input-attrib
 const canonicalTransitionRunnerPath = join(repoRoot, "protocol", "transition-runner.ts");
 const canonicalBinderPath = join(repoRoot, "protocol", "binder.ts");
 const canonicalSsrSnapshotPath = join(repoRoot, "protocol", "ssr-snapshot.ts");
+const canonicalStringElementsPath = join(repoRoot, "protocol", "string-elements.ts");
+const canonicalStringElementsTestPath = join(repoRoot, "protocol", "string-elements.test.ts");
 const canonicalDefineElementPath = join(repoRoot, "protocol", "define-element.ts");
 const canonicalDefineElementTestPath = join(repoRoot, "protocol", "define-element.test.ts");
 const canonicalDefineElementRegistrationTestPath = join(repoRoot, "protocol", "define-element.registration.test.ts");
@@ -79,6 +82,10 @@ const BINDER_TARGET_PACKAGES = ["router", "state", "turbo"];
 // engine's ssr add-on, src/ssr/ssr.ts) declares the key itself, without a copy.
 const SSR_SNAPSHOT_TARGET_PACKAGES = ["server"];
 
+// string-elements protocol (docs/server-lite-design.md §5): the packages whose elements are drawn without a DOM, and the
+// renderer that calls them (@wcstack/server-lite takes the types from it).
+const STRING_ELEMENTS_TARGET_PACKAGES = ["fetch", "router", "state"];
+
 // custom element の Shell を持つパッケージ（= connectedCallback で property upgrade が要る）。
 // state / server は Shell が wcBindable.inputs を宣言しないため対象外。
 const UPGRADE_TARGET_PACKAGES = TARGET_PACKAGES.filter((pkg) => pkg !== "state" && pkg !== "server");
@@ -121,6 +128,8 @@ const CANONICAL_SOURCES = new Set([
   "transition-runner.ts",
   "binder.ts",
   "ssr-snapshot.ts",
+  "string-elements.ts",
+  "string-elements.test.ts",
   "define-element.ts",
   "define-element.test.ts",
   "define-element.registration.test.ts",
@@ -207,6 +216,9 @@ function main() {
   const transitionRunnerContent = expectedContent(canonicalTransitionRunnerPath, "transition-runner.ts");
   const binderContent = expectedContent(canonicalBinderPath, "binder.ts");
   const ssrSnapshotContent = expectedContent(canonicalSsrSnapshotPath, "ssr-snapshot.ts");
+  const stringElementsContent = expectedContent(canonicalStringElementsPath, "string-elements.ts");
+  const stringElementsTestContent = expectedContent(canonicalStringElementsTestPath, "string-elements.test.ts")
+    .replace('from "./string-elements.js"', 'from "../src/protocol/stringElements.js"');
   const defineElementContent = expectedContent(canonicalDefineElementPath, "define-element.ts");
   const defineElementTestContent = expectedContent(canonicalDefineElementTestPath, "define-element.test.ts")
     .replace('from "./define-element.js"', 'from "../src/protocol/defineElement.js"');
@@ -246,6 +258,17 @@ function main() {
       pkg,
       fileName: "ssrSnapshot.ts",
       content: ssrSnapshotContent,
+    })),
+    ...STRING_ELEMENTS_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "stringElements.ts",
+      content: stringElementsContent,
+    })),
+    ...STRING_ELEMENTS_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "protocol.stringElements.test.ts",
+      content: stringElementsTestContent,
+      dir: ["__tests__"],
     })),
     ...DEFINE_ELEMENT_TARGET_PACKAGES.map((pkg) => ({
       pkg,
