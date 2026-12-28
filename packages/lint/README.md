@@ -284,7 +284,7 @@ The new error is printed with `--errors-only`; the new warnings fail `--strict`.
 
 ## What a server's template is told
 
-Since 5.2 (not released yet). A page whose server writes the state's data has a hole where the JSON goes: `<script type="application/json" id="seed"><%= raw @cart.to_json %></script>`, `@json($cart)`, `{{ cart|json_script:"seed" }}`.
+Since 5.2. A page whose server writes the state's data has a hole where the JSON goes: `<script type="application/json" id="seed"><%= raw @cart.to_json %></script>`, `@json($cart)`, `{{ cart|json_script:"seed" }}`.
 
 - **`wcs/path-dynamic-unknown`** (info) at the `<wcs-state>` that reads such a script, or none in this file: the paths bound under it (`cart.notez`) are not checked. Up to 5.1 nothing said so, and the template looked checked. `--strict` does not fail on it.
 - To have them checked, run the lint on the HTML the server sends, from the server's own tests ([Rails](../../docs/server-frameworks/rails.md#check-the-pages), [Django](../../docs/server-frameworks/django.md#check-the-pages), [Laravel](../../docs/server-frameworks/laravel.md#check-the-pages)), or put a `wcstack.manifest.json` with a [`stateSchema`](#declaring-a-state-contract-stateschema) beside the template: `cart.notez` is then an error in the template itself, and the info is gone.

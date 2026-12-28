@@ -648,7 +648,7 @@ The router runs its guards first and hands only the hide/show pair to the transi
 - `<wcs-link>` renders its anchor on the server (with `active` / `aria-current`) and adopts it on the client — in a `for:` row or an `if:` branch too.
 - `<wcs-head>` keeps its children on the server (the output is the body only, so the server's `<head>` is not in it): the client applies them to `document.head` when it adopts the route. Write the `<title>` and description a crawler should see in the HTML you wrap the output in.
 
-Since 5.2 (not released yet), [`@wcstack/server-lite`](https://github.com/wcstack/wcstack/tree/main/packages/server-lite) draws the same without a DOM, with `routerElements` from `@wcstack/router/server-lite`. It refuses `<wcs-layout src>`, a layout in a shadow root, and a second router.
+Since 5.2, [`@wcstack/server-lite`](https://github.com/wcstack/wcstack/tree/main/packages/server-lite) draws the same without a DOM, with `routerElements` from `@wcstack/router/server-lite`. It refuses `<wcs-layout src>`, a layout in a shadow root, and a second router.
 
 See the `@wcstack/server` README for the server-side setup and [docs/ssr-router-design.md](https://github.com/wcstack/wcstack/blob/main/docs/ssr-router-design.md) (ja) for the design.
 

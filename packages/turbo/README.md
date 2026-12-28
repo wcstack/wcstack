@@ -4,7 +4,7 @@
 
 `@wcstack/turbo` lets a page with `<wcs-state>` live with [Turbo](https://turbo.hotwired.dev/), the navigation library of Rails applications. It is one script: no tag, no option, nothing to write in your state.
 
-Since 5.2 (not released yet).
+Since 5.2.
 
 ```html
 <script type="module" src="https://esm.run/@wcstack/turbo/auto"></script>

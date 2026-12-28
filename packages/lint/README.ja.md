@@ -284,7 +284,7 @@ nothing to check: index.html — no data-wcs binding, <wcs-*> tag or wcstack scr
 
 ## サーバーのテンプレートに言うこと
 
-5.2（未リリース）から。状態のデータをサーバーが書くページでは、JSON の入る所が空いています: `<script type="application/json" id="seed"><%= raw @cart.to_json %></script>`、`@json($cart)`、`{{ cart|json_script:"seed" }}`。
+5.2 から。状態のデータをサーバーが書くページでは、JSON の入る所が空いています: `<script type="application/json" id="seed"><%= raw @cart.to_json %></script>`、`@json($cart)`、`{{ cart|json_script:"seed" }}`。
 
 - **`wcs/path-dynamic-unknown`**（info） — そのような script を読む `<wcs-state>` と、指す script がこのファイルに無い `<wcs-state>` の上で、その下に束ねたパス（`cart.notez`）は検査していないと言います。5.1 までは何も言わず、検査したように見えました。`--strict` でも失敗にはなりません。
 - 検査するには、サーバーが送った HTML をサーバーのテストから lint に渡すか（[Rails](../../docs/server-frameworks/rails.ja.md#ページを検査する)、[Django](../../docs/server-frameworks/django.ja.md#ページを検査する)、[Laravel](../../docs/server-frameworks/laravel.ja.md#ページを検査する)）、[`stateSchema`](#state-の契約を宣言するstateschema) を持つ `wcstack.manifest.json` をテンプレートの隣に置きます。schema があれば、テンプレートのままで `cart.notez` が error になり、この info は出ません。

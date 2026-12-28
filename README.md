@@ -276,7 +276,7 @@ const html = await renderToString(`
 
 [Full documentation &rarr;](packages/server/README.md)
 
-[`@wcstack/server-lite`](packages/server-lite/) gives the same HTML without a DOM: faster and smaller, for pages with `<wcs-state>`, `<wcs-fetch>` and `<wcs-router>` — a page it cannot draw is an error that says why. Since 5.2 (not released yet).
+[`@wcstack/server-lite`](packages/server-lite/) gives the same HTML without a DOM: faster and smaller, for pages with `<wcs-state>`, `<wcs-fetch>` and `<wcs-router>` — a page it cannot draw is an error that says why. Since 5.2.
 
 ---
 
@@ -320,7 +320,7 @@ const html = await renderToString(`
 - [`@wcstack/audio`](packages/audio/) — Web Audio graphs written as markup with `<wcs-audio>` and ten node tags: nesting is the signal chain, `out=`/`param=` route by id, and `<wcs-voice poly="N">` gives polyphony. The patch that crosses the protocol boundary is a plain descriptor — live `AudioNode` handles never leave the Core.
 - [`@wcstack/midi`](packages/midi/) — Declarative Web MIDI with `<wcs-midi>`: one tag for both directions, messages decoded into `type`/`note`/`velocity`/`channel` (a velocity-0 note-on is normalized to `noteoff`), and live port state. Omit `input` and every input port is subscribed.
 - [`@wcstack/view-transition`](packages/view-transition/) — Declarative View Transition arbiter with `<wcs-view-transition>`: one policy tag that makes router route swaps and state list/branch updates animate. It coalesces every change requested in the same microtask into a single transition and arbitrates collisions (`latest`/`queue`/`exhaust`); a DOM change is applied exactly once whatever happens to its animation. Leave and move — the two things CSS alone cannot do for DOM a framework removes. Without the tag, nothing about the framework's timing changes.
-- [`@wcstack/turbo`](packages/turbo/) — One script that lets a page with `<wcs-state>` live with Turbo (Rails): Back keeps what was entered, Streams and Frames are bound, and a morph leaves the screen and the state the same. Since 5.2 (not released yet).
+- [`@wcstack/turbo`](packages/turbo/) — One script that lets a page with `<wcs-state>` live with Turbo (Rails): Back keeps what was entered, Streams and Frames are bound, and a morph leaves the screen and the state the same. Since 5.2.
 - [`@wcstack/signals`](packages/signals/) — A signals-based, fine-grained reactive **core** (the JS-first counterpart to `@wcstack/state`): `signal`/`computed`/`effect`, async `resource`/`streamResource`, keyed `For`/`Index`, and a `bindNode` adapter that drives the same wc-bindable IO nodes through signals. TC39-Signals-shaped, zero-dependency.
 - [`@wcstack/devtools`](packages/devtools/) — In-page DevTools overlay with `<wcs-devtools>`: inspect state trees (with inline editing through the normal reactive pipeline), see which DOM nodes each path is wired to, and watch a live timeline of writes, update batches, and command/event-token emissions — including zero-subscriber "empty emits". One script tag, connects via the DevTools Hook Protocol, zero-dependency.
 - [`@wcstack/lint`](packages/lint/) — Static-contract validator CLI (`npx @wcstack/lint`, command name `wcs-validate`): checks HTML `data-wcs` bindings and `wcstack.manifest.json` sidecars headlessly with the same validator core as the VS Code extension — identical diagnostic codes and ranges in IDE and CI, stable exit-code contract for generate–validate–fix loops. Zero-dependency.
@@ -364,7 +364,7 @@ For production, pin the version and add an `integrity` attribute. `dist/auto.min
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -374,7 +374,7 @@ Using several packages? The **`wcstack` entry bundle** packs the SPA core — st
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.2.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.2.1/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 

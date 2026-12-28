@@ -140,7 +140,7 @@ export default defineConfig({
 
 DOM 環境の無いランナー向け: happy-dom の `Window`（`options.url`・既定 `http://localhost/`）を作るか `options.window` を受け取り、server の `installGlobals` でグローバルを差し替えます。返る関数がグローバルを戻して window を close します。`@wcstack/state`（他の wcstack パッケージも）はこれを呼んだ**後に** import してください — 要素クラスはモジュール評価時に基底クラスを決めます。`happy-dom` は optional peer で、ここでだけ必要です。
 
-**サーバーと同じ DOM でテストする。** 5.2（未リリース）から、`happy-dom` は、`@wcstack/server` が描画に使う fork の [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) でも構いません。その名前で入れます: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.6`。vitest の `environment: 'happy-dom'` も `installDom()` もその上で動き、`<select>` と表の中の `<template>` が、テストでも描画と同じに読まれます（[DOM のライブラリ](../server/README.ja.md#dom-のライブラリ)）。5.1 までは npm が断ります（`ERESOLVE`）: peer の範囲がプレリリース版を受け付けませんでした。npm の `happy-dom` は、これまでどおり使えます。
+**サーバーと同じ DOM でテストする。** 5.2 から、`happy-dom` は、`@wcstack/server` が描画に使う fork の [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) でも構いません。その名前で入れます: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.6`。vitest の `environment: 'happy-dom'` も `installDom()` もその上で動き、`<select>` と表の中の `<template>` が、テストでも描画と同じに読まれます（[DOM のライブラリ](../server/README.ja.md#dom-のライブラリ)）。5.1 までは npm が断ります（`ERESOLVE`）: peer の範囲がプレリリース版を受け付けませんでした。npm の `happy-dom` は、これまでどおり使えます。
 
 ```js
 import { installDom, mount, settle } from "@wcstack/testing";
