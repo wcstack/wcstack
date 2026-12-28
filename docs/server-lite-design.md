@@ -2,7 +2,7 @@
 
 [日本語](./server-lite-design.ja.md)
 
-- **Status**: being built, on the author's go-ahead (2026-12-28), by the recommendations of §9. The four steps of §8 are done: §10 to §13 have what they settled. The first npm publish of `@wcstack/server-lite` is left.
+- **Status**: being built, on the author's go-ahead (2026-12-28), by the recommendations of §9. The four steps of §8 are done: §10 to §13 have what they settled. `@wcstack/server-lite` goes to npm with the 5.2.0 release: on 5.1.0 it cannot run, as `@wcstack/state` 5.1.0 has no `./string`.
 - **In one line**: it writes the HTML `@wcstack/server` writes, as a string, with no happy-dom. A page it cannot draw is an error that says why, never different HTML in silence.
 - **Based on**: a prototype of 2026-12-28. Every number here was measured on it, not on product code.
 

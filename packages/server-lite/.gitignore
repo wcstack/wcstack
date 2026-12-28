@@ -1,3 +1,0 @@
-# Not published yet (private): its dist is built where it is run, not committed — the same
-# arrangement as packages/mcp. Remove this line when the package is released.
-dist/
