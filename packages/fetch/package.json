@@ -14,6 +14,10 @@
     "./auto": {
       "types": "./dist/auto.d.ts",
       "import": "./dist/auto.min.js"
+    },
+    "./server-lite": {
+      "types": "./dist/server-lite.d.ts",
+      "import": "./dist/server-lite.js"
     }
   },
   "files": [

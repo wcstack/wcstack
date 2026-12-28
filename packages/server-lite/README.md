@@ -9,7 +9,7 @@ Since 5.2 (not released yet).
 | | `@wcstack/server` | `@wcstack/server-lite` |
 |---|---|---|
 | Draws | every page | the pages it knows how to draw; the others are an error that says why |
-| Custom elements on the server | yes (`bootstraps`) | no: they are written as they are, and the client runs them |
+| Custom elements on the server | any (`bootstraps`) | `<wcs-fetch>` and `<wcs-router>` with theirs (`elements`); the others are written as they are, and the client runs them |
 | Runs on | happy-dom (about 20 MB installed) | `parse5` and `acorn` |
 | A list of 1,000 rows (Node 22, one machine) | about 68 ms | about 1.2 ms |
 
@@ -60,7 +60,25 @@ const { ok, reasons } = await checkPage(html, { url, resolveModule });
 
 A package the state imports is not read: if it uses the DOM, the render fails with Node's `document is not defined`.
 
-Elements such as `<wcs-fetch>` and `<wcs-router>` do not run here yet: they start in the browser. For their content in the HTML, use `@wcstack/server`.
+## `<wcs-fetch>` and `<wcs-router>`
+
+Pass the packages whose elements the server draws. The tags of a package you do not pass stay as written, and start in the browser.
+
+```js
+import { renderToString } from "@wcstack/server-lite";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const body = await renderToString(html, { url: request.url, elements: [fetchElements, routerElements] });
+```
+
+- `<wcs-fetch>` sends its request on the server, and the page is written with what came back — also a request whose `url` comes from the answer of another. When `timeoutMs` is used up, the page is written without it, with a warning (`[wcs/ssr-pending-timeout]`), and the client loads it.
+- `<wcs-router enable-ssr>` draws the route of `url`, with nested routes, params, layouts, the fallback and `<wcs-link>`. A route with a guard is left to the client.
+- **Refused**: `<wcs-fetch>` in a `for:` / `if:`, or with `target=`; a layout from a file (`<wcs-layout src>`) or in a shadow root; a second router; a URL no route matches, without a fallback.
+- What shows only while the page runs fails the render: a bound `target`, or a page that navigates (`navigateUrl`, `navigate()`). Redirect on the server instead.
+- All three packages must be of the same version (major.minor), or the render says so. What `elements` takes is not a public API yet: elements of your own cannot be drawn here.
+
+For any other element that must run on the server, use `@wcstack/server`.
 
 ## Options
 
@@ -69,10 +87,11 @@ Elements such as `<wcs-fetch>` and `<wcs-router>` do not run here yet: they star
 | `url` | The request's URL. A `fetch("/…")` of the state goes to its origin, and a relative `src=` is resolved from `/` |
 | `baseUrl` | Another origin for `fetch("/…")`; without `url`, for `src=` too |
 | `baseHref` | The page's `<base href>`, for a relative `src=` (`/` by default) |
+| `elements` | The packages whose elements are drawn: `fetchElements`, `routerElements` |
 | `resolveModule` | `(url) => path`: the local file of a `<wcs-state src>` |
 | `timeoutMs` | How long a render may take: 30,000 by default, `0` for no limit |
 
-- There are no `bootstraps` (a `TypeError`): they define elements in a DOM. There is no `concurrent` either: renders always run side by side, because nothing of the page is put on `globalThis`.
+- There are no `bootstraps` (a `TypeError`): they define elements in a DOM; see `elements`. There is no `concurrent` either: renders always run side by side, because nothing of the page is put on `globalThis`.
 - The state's module is evaluated anew for each render, so requests share no data. A `.js` / `.mjs` file is read again when it changes.
 - `renderToString` puts an accessor on `globalThis.fetch` at the first render with `url` or `baseUrl`. Code outside a render sees the original.
 - Node 22 or later. Cloudflare Workers is not tested.

@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compilePage, type CompiledPage, type ParsedNode, type Reason } from '@wcstack/state/string';
+import { compilePage, type CompiledPage, type PageElements, type ParsedNode, type Reason, type StringElements } from '@wcstack/state/string';
 import { parseFragment } from 'parse5';
 import { recent } from './recent';
+import { VERSION } from './version';
 import { readStateModule, type ModuleReading, type ReadModule } from './stateModule';
 
 /** `renderToString` と `checkPage` が共に読むもの */
@@ -18,11 +19,17 @@ export interface PageOptions {
    * ファイルのパスか `file:` URL を返す（例: `(url) => join(publicDir, url.pathname)`）。
    */
   resolveModule?: (url: URL) => string | URL | null | undefined;
+  /**
+   * サーバーで描く要素のパッケージ（`@wcstack/fetch/server-lite` の `fetchElements`、`@wcstack/router/server-lite` の
+   * `routerElements`）。渡さないパッケージのタグは、書いてあるまま出す（クライアントで動く）
+   */
+  elements?: readonly StringElements[];
 }
 
 const parse = (html: string): ParsedNode => parseFragment(html, { sourceCodeLocationInfo: true }) as unknown as ParsedNode;
 const parseContent = (context: ParsedNode, html: string): ParsedNode => parseFragment(context as never, html, {}) as unknown as ParsedNode;
-const compiled = recent<CompiledPage>();
+/** 読んだページと、その描き方。描き方は、同じ HTML でも、出すルートごとに違う */
+const pages = recent<{ root: ParsedNode; compiled: ReturnType<typeof recent<CompiledPage>> }>();
 
 /** 状態のモジュール: 本文から分かることと、読んだ所 */
 export interface StateCode extends ReadModule {
@@ -32,6 +39,8 @@ export interface StateCode extends ReadModule {
 
 export interface Prepared {
   page: CompiledPage;
+  /** 各パッケージの `prepare` が、このリクエストについて読んだもの */
+  requests: unknown[];
   /** 描けない理由。空なら描ける */
   reasons: Reason[];
   /** `src` の絶対 URL（あれば） */
@@ -54,10 +63,9 @@ const isScript = (url: URL): boolean => /\.m?js$/i.test(url.pathname);
 
 /** ページと状態のコードを、どちらも動かさずに読む */
 export async function prepare(html: string, options: PageOptions): Promise<Prepared> {
-  const page = compiled(html, () => compilePage(parse(html), parseContent));
-  const reasons = [...page.reasons];
+  const { page, requests, reasons } = compile(html, options);
   const { src, inline, at } = page.source;
-  const out: Prepared = { page, reasons, src: null, code: null, file: null };
+  const out: Prepared = { page, requests, reasons, src: null, code: null, file: null };
   if (src !== null) {
     out.src = resolveSrc(src, options);
     if (!isJson(out.src) && out.src.protocol !== 'data:') {
@@ -74,6 +82,39 @@ export async function prepare(html: string, options: PageOptions): Promise<Prepa
   }
   if (out.file !== null && out.code !== null) await follow(out.code.reading, out.file, reasons, new Set([out.file.href]));
   return out;
+}
+
+function compile(html: string, { elements = [], url, baseHref }: PageOptions): Pick<Prepared, 'page' | 'requests' | 'reasons'> {
+  const { root, compiled } = pages(html, () => ({ root: parse(html), compiled: recent() }));
+  const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
+  const unread: Reason[] = [];
+  const prepared = elements.map((given) => {
+    accept(given);
+    try {
+      return given.prepare?.(root, request) ?? NOTHING;
+    } catch (error) {
+      unread.push({ message: (error as Error).message, line: null, column: null });
+      return null;
+    }
+  });
+  // 読めなかったパッケージの要素は、ここでは描かない（理由が 1 つはあるので、このページは出ない）
+  const read = elements.flatMap((given, i): PageElements[] => (prepared[i] === null ? [] : [{ elements: given, reading: prepared[i].reading }]));
+  const key = JSON.stringify(elements.map((given, i) => [given.package, prepared[i]?.key ?? null]));
+  const page = compiled(key, () => compilePage(root, parseContent, read));
+  return { page, requests: prepared.map((p) => p?.request), reasons: [...unread, ...page.reasons] };
+}
+
+const NOTHING = { key: '', reading: undefined, request: undefined };
+const line = (version: string): string => version.split('.', 2).join('.');
+
+/** 要素の約束は公開の API ではなく、版とともに変わる。同じ版（major.minor）のものだけを受け取る */
+function accept(given: StringElements): void {
+  if (given?.protocol !== 'wcstack-string-elements') {
+    throw new TypeError('[@wcstack/server-lite] "elements" takes what @wcstack/fetch/server-lite and @wcstack/router/server-lite export (fetchElements, routerElements).');
+  }
+  if (line(given.release) !== line(VERSION)) {
+    throw new Error(`[@wcstack/server-lite] ${given.package} is ${given.release} and @wcstack/server-lite is ${VERSION}: install the same version of both.`);
+  }
 }
 
 export const isJson = (url: URL): boolean => /\.json(?:[?#]|$)/.test(url.href);

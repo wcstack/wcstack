@@ -18,11 +18,12 @@ import { hooks } from "../hooks";
 import { buildFilters, pipe, type FilterFn } from "../dom/filters";
 import { bindAttr, boundPattern, chainAnchorText, COMMENT_BINDING, directive, elementSpecs, isOuter, MUSTACHE, NO_TEXT, notAfterIf, setsContent, textSpec, type ChainPart } from "../dom/plan";
 import {
-  isContent, K_ATTR, K_CHECKBOX, K_CLASS, K_COMMAND, K_EVENT, K_EVTTOKEN, K_HTML, K_PROP, K_RADIO, K_SPREAD, K_STYLE, TYPE_NAMES, type Spec,
+  attachSpec, failSpec, isContent, K_ATTR, K_CHECKBOX, K_CLASS, K_COMMAND, K_EVENT, K_EVTTOKEN, K_HTML, K_PROP, K_RADIO, K_SPREAD, K_STYLE, TYPE_NAMES, type Spec,
 } from "../dom/view";
 import { raise, M } from "../messages";
 import type { ParsedBinding } from "../parser/index";
 import { data, json } from "../ssr/data";
+import type { StringDrawing, StringElement, StringElementMaker, StringElements, StringRender } from "../protocol/stringElements";
 import { trustHtml } from "../trustedTypes";
 import { VERSION } from "../version";
 import {
@@ -70,6 +71,26 @@ export interface CompiledPage {
   /** For `drawPage` only. */
   ops: Op[];
   templates: string;
+  lives: Live[];
+}
+
+/** A package's elements, and what it read of this page (its `prepare`). */
+export interface PageElements {
+  elements: StringElements;
+  reading: unknown;
+}
+
+/** An element of the page that runs while it is drawn. */
+interface Live {
+  n: ParsedNode;
+  /** Its bindings, as they are written. */
+  text: string | null;
+  make: StringElementMaker;
+  /** The package it is of, by its place. */
+  from: number;
+  /** The element it is in, by its place (-1: none), and what it holds. */
+  within: number;
+  holds: (string | number)[];
 }
 
 /** One drawing of a page. */
@@ -81,6 +102,9 @@ interface Context {
   patterns: Pattern[];
   /** The options drawn so far of the `<select>` being drawn. */
   options: Option[];
+  /** The page's elements that run, and each package's view of this render. */
+  running: StringElement[];
+  renders: StringRender[];
 }
 type Op = string | ((c: Context, row: StateRow | null, out: string[]) => void);
 
@@ -110,6 +134,9 @@ const refuse = (what: string): never => {
   throw new Refused(what);
 };
 
+/** The page needs a DOM, which only a value told: the render fails. */
+class NeedsDom extends Error {}
+
 /** What dom/plan.ts asks of an element. */
 const asElement = (n: ParsedNode): Element => ({
   localName: n.tagName!,
@@ -124,6 +151,8 @@ const NO_BINDING = new Set(["script", "style"]);
 /** Elements whose content is text, a comment and a mark included (ssr/ssr.ts RAW). */
 const TEXT_ONLY = new Set(["textarea", "title"]);
 const RAW_ATTR = "data-wcs-raw";
+/** What a row's custom element has bound, as its `data-wcs` is not in the HTML (scopes/component.ts). */
+const WIRED = "data-wcs-wired";
 const ATTR_NAME = /^[^\s"'<>/=\p{Cc}]+$/u;
 
 /** Where an element is. */
@@ -135,17 +164,34 @@ interface At {
   select: boolean;
   /** In a view's rows, in that select. */
   view: boolean;
+  /** In an element of a package. */
+  inside?: boolean;
+  /** In an element that runs: which, and the elements it may hold. */
+  live?: { at: number; parts: Record<string, StringElementMaker> };
+}
+
+interface Mine {
+  from: number;
+  elements: StringElements;
+  reading: unknown;
 }
 
 class Compiler {
   readonly reasons: Reason[] = [];
   readonly templates: string[] = [];
+  readonly lives: Live[] = [];
+  /** The packages' elements, by tag. */
+  private readonly mine = new Map<string, Mine>();
   readonly source: StateSource = { json: null, src: null, inline: null, at: null };
   private readonly engine = new Engine({}, new DirtyStrategy());
   private states = 0;
   private places = 0;
 
-  constructor(readonly root: ParsedNode, readonly parse: ParseContent) {}
+  constructor(readonly root: ParsedNode, readonly parse: ParseContent, given: readonly PageElements[]) {
+    given.forEach(({ elements, reading }, from) => {
+      for (const tag of elements.tagNames) this.mine.set(tag, { from, elements, reading });
+    });
+  }
 
   /** Runs `fn`; what it throws is a reason, at `n`, and the page goes on. */
   private guard(n: ParsedNode, fn: () => void): void {
@@ -337,6 +383,7 @@ class Compiler {
     if (hasAttr(n, "shadowrootmode")) refuse("a shadow root in the markup (shadowrootmode)");
     if (tag === config.tagNames.ssr) refuse(`a <${tag}> in the page: it was rendered already`);
     if (tag !== config.tagNames.state) return;
+    if (at.inside) refuse(`a <${tag}> in an element that is drawn here (a route)`);
     if (hasAttr(n, "mount") || hasAttr(n, "bind-component")) refuse(`a <${tag}> with mount= or bind-component= (a volume, a component's state)`);
     if (!at.page) refuse(`a <${tag}> in a for: / if: template`);
     if (this.states++ > 0) refuse(`a second <${tag}>`);
@@ -369,7 +416,7 @@ class Compiler {
     const checked = (x: ParsedNode): void => {
       if (x.attrs) {
         this.guard(x, () => {
-          if (x.tagName === config.tagNames.state) refuse(`a <${x.tagName}> where no binding is read`);
+          if (x.tagName === config.tagNames.state || this.mine.has(x.tagName!)) refuse(`a <${x.tagName}> where no binding is read`);
           this.check(x, at);
         });
       }
@@ -383,7 +430,9 @@ class Compiler {
     const tag = n.tagName!;
     const attr = bindAttr();
     this.check(n, at);
+    const mine = this.mine.get(tag);
     if (hasAttr(n, `${attr}-ignore`)) {
+      if (mine) refuse(`a <${tag}> where no binding is read`);
       ops.push(`<${tag}${writeAttrs(attrsOf(n))}>`);
       if (isVoid(n)) return;
       this.inert(n, ops, at);
@@ -404,8 +453,14 @@ class Compiler {
       specs = specs.filter((s) => !isOuter(s));
     }
     if (state) ops.push(SNAPSHOT);
+    if (mine) {
+      if (content) refuse(`a binding of the content of a <${tag}>`);
+      this.drawn(n, mine, text, specs, ops, at);
+      return;
+    }
+    if (at.live) refuse(`a <${tag}> in a <${this.lives[at.live.at].n.tagName}>`);
 
-    const own: ParsedNode = at.page ? n : { ...n, attrs: n.attrs!.filter((a) => a.name !== attr) };
+    let own: ParsedNode = at.page ? n : { ...n, attrs: n.attrs!.filter((a) => a.name !== attr) };
     const select = tag === "select" && isHtml(n) ? this.select(n, own, specs, at) : null;
     if (select) {
       ops.push(select);
@@ -423,7 +478,7 @@ class Compiler {
       } else this.children(n, kids, { ...at, select: at.select && tag === "optgroup", view: at.view }, !at.page && NO_TEXT.has(tag));
       // a page's {{ }} in an element of text alone: the client puts the template back (ssr/ssr.ts)
       if (at.page && TEXT_ONLY.has(tag) && !content && textOf(n).search(MUSTACHE) >= 0) {
-        own.attrs = [...n.attrs!, { name: RAW_ATTR, value: textOf(n).replace(MUSTACHE, (_m, e: string) => `{{ ${e.trim()} }}`) }];
+        own = { ...n, attrs: [...n.attrs!, { name: RAW_ATTR, value: textOf(n).replace(MUSTACHE, (_m, e: string) => `{{ ${e.trim()} }}`) }] };
       }
     }
     const option = at.select && tag === "option";
@@ -458,12 +513,94 @@ class Compiler {
     });
   }
 
+  /** An element of a package: the package draws it (protocol/string-elements.ts). */
+  private drawn(n: ParsedNode, { from, elements, reading }: Mine, text: string | null, specs: Spec[], ops: Op[], at: At): void {
+    const tag = n.tagName!;
+    if (at.live) {
+      const make = at.live.parts[tag] ?? refuse(`a <${tag}> in a <${this.lives[at.live.at].n.tagName}>`);
+      this.live(n, make, from, text, specs, ops, at);
+      return;
+    }
+    const inside: At = { ...at, select: false, view: false, inside: true };
+    let bound = specs.length === 0;
+    const drawing: StringDrawing = {
+      page: this.root,
+      inPage: at.page,
+      refuse,
+      html: (html) => {
+        ops.push(typeof html === "string" ? html : (c, _row, out) => void out.push(html(c.renders[from])));
+      },
+      contents: (parent) => this.children(parent, ops, inside),
+      live: (x, make, { parts = {}, content } = {}) => {
+        bound = true;
+        this.live(x, make, from, text, specs, ops, inside, parts, content);
+      },
+      host: (x, { inputs, attributes, after }) => {
+        bound = true;
+        const writes = specs.flatMap((s) => {
+          if (s.kind === K_PROP && Object.hasOwn(inputs, s.name)) {
+            // (as the element's setter: null takes the attribute away; undefined, which is not written, leaves the page's)
+            return this.bound(s, (el, v) => el.set(inputs[s.name], v === null ? null : String(v)));
+          }
+          if (![K_EVENT, K_ATTR, K_CLASS, K_STYLE].includes(s.kind)) refuse(`"${s.name}" of a <${tag}>`);
+          if (s.kind === K_ATTR && at.page && !attributes.includes(s.name)) refuse(`a bound attribute "${s.name}" of a <${tag}>`);
+          return this.bind(x, s, specs) ?? [];
+        });
+        const own: ParsedNode = at.page ? x : { ...x, attrs: x.attrs!.filter((a) => a.name !== bindAttr()) };
+        const wired = at.page ? [] : specs.filter((s) => s.kind === K_PROP).map((s) => s.name);
+        if (wired.length > 0) own.attrs!.push({ name: WIRED, value: wired.join(" ") });
+        const kids: Op[] = [];
+        this.children(x, kids, inside);
+        ops.push((c, row, out) => {
+          const el = new Drawn(own);
+          this.apply(c, row, el, writes);
+          const inner = (): string => {
+            const html: string[] = [];
+            run(kids, c, row, html);
+            return html.join("");
+          };
+          const next = after({ get: (name) => el.get(name), attributes: el.attrs }, inner, c.renders[from]);
+          out.push(`<${tag}${writeAttrs(el.attrs)}>`, next === null ? inner() : "", `</${tag}>`, next ?? "");
+        });
+      },
+    };
+    elements.draw(n, drawing, reading);
+    if (!bound) refuse(`a binding on a <${tag}>`);
+  }
+
+  /** An element that runs: it is written once everything has settled. */
+  private live(
+    n: ParsedNode, make: StringElementMaker, from: number, text: string | null, specs: Spec[], ops: Op[], at: At,
+    parts: Record<string, StringElementMaker> = {}, content?: () => void,
+  ): void {
+    const tag = n.tagName!;
+    if (!at.page) refuse(`a <${tag}> in a for: / if: template`);
+    for (const s of specs) {
+      if (s.kind === K_ATTR || s.kind === K_CLASS) this.bind(n, s, specs);
+      else if (![K_EVENT, K_COMMAND, K_EVTTOKEN, K_PROP, K_SPREAD].includes(s.kind)) refuse(`"${s.name}" of a <${tag}>`);
+    }
+    const within = at.live?.at ?? -1;
+    const holds: (string | number)[] = [];
+    const k = this.lives.push({ n, text, make, from, within, holds }) - 1;
+    if (within >= 0) this.lives[within].holds.push(k);
+    ops.push((c, _row, out) => {
+      out.push(`<${tag}${writeAttrs(c.running[k].attributes.map(({ name, value }) => [name, value]))}>`);
+    });
+    if (content) content();
+    else {
+      for (const x of n.childNodes!) if (x.nodeName === "#text") holds.push(x.value!);
+      this.children(n, ops, { ...at, live: { at: k, parts } });
+    }
+    ops.push(`</${tag}>`);
+  }
+
   private apply(c: Context, row: StateRow | null, el: Drawn, writes: Bound[]): void {
     for (const w of writes) {
       try {
         const v = w.read(c, row);
         if (v !== w.initial || w.always) w.write(el, v);
       } catch (error) {
+        if (error instanceof NeedsDom) throw error;
         c.engine.failAt(error, w.path, null, w.type);
       }
     }
@@ -533,14 +670,16 @@ class Compiler {
     };
   }
 
+  private bound(s: Spec, write: Write, always = false): Bound {
+    if (s.init !== null && s.init !== "state") refuse(`#init=${s.init}`);
+    return { read: this.reader(s.pattern!, s.filters), write, initial: s.initial, always, path: s.pattern!.path, type: TYPE_NAMES[s.kind], held: false };
+  }
+
   /** How one binding writes to its element; null: it shows nothing in the HTML. */
   private bind(n: ParsedNode, s: Spec, specs: Spec[]): Bound | null {
     const tag = n.tagName!;
     const typed = tag === "input" && specs.some((x) => (x.kind === K_PROP || x.kind === K_ATTR) && x.name.toLowerCase() === "type");
-    const bound = (write: Write, always = false): Bound => {
-      if (s.init !== null && s.init !== "state") refuse(`#init=${s.init}`);
-      return { read: this.reader(s.pattern!, s.filters), write, initial: s.initial, always, path: s.pattern!.path, type: TYPE_NAMES[s.kind], held: false };
-    };
+    const bound = (write: Write, always = false): Bound => this.bound(s, write, always);
     switch (s.kind) {
       case K_EVENT:
       case K_COMMAND:
@@ -607,7 +746,15 @@ class Compiler {
     return (el, v) => {
       const html = String(trustHtml(v));
       // (text alone is parsed to itself, but where the parser takes text out)
-      el.content = /[<&\0\r]/.test(html) || NO_TEXT.has(n.tagName!) ? writeChildren(this.parse(n, html)) : escapeText(html);
+      if (!/[<&\0\r]/.test(html) && !NO_TEXT.has(n.tagName!)) {
+        el.content = escapeText(html);
+        return;
+      }
+      const parsed = this.parse(n, html);
+      // (the page's element would run there, once its HTML is in)
+      const ran = this.mine.size > 0 && find(parsed, (x) => this.mine.has(x.tagName!));
+      if (ran) throw new NeedsDom(`The page cannot be drawn without a DOM: the HTML a binding gives a <${n.tagName}> has a <${ran.tagName}>`);
+      el.content = writeChildren(parsed);
     };
   }
 
@@ -660,10 +807,10 @@ const SNAPSHOT: Op = (c, _row, out) => {
 };
 
 /** Reads the page (`root`: parse5's fragment, with its locations). */
-export function compilePage(root: ParsedNode, parse: ParseContent): CompiledPage {
-  const compiler = new Compiler(root, parse);
+export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[] = []): CompiledPage {
+  const compiler = new Compiler(root, parse, elements);
   const ops = compiler.page();
-  return { reasons: compiler.reasons, source: compiler.source, ops: join(ops), templates: compiler.templates.join("") };
+  return { reasons: compiler.reasons, source: compiler.source, ops: join(ops), templates: compiler.templates.join(""), lives: compiler.lives };
 }
 
 /** Neighbouring strings as one. */
@@ -680,12 +827,29 @@ function join(ops: Op[]): Op[] {
 /** Declarations a page may not have here: they change how the page is read or drawn, or run on what was drawn. */
 const REFUSED = ["$behavior", "$features", "$renderedCallback"];
 
+/** What the elements of a page are told of the request. */
+export interface DrawOptions {
+  /** The request's URL; without it, `base` is what a relative URL is read with. */
+  url?: URL | null;
+  base?: string | null;
+  baseHref?: string | null;
+  /** What each package's `prepare` gave for this request, in the order of `compilePage`'s elements. */
+  requests?: readonly unknown[];
+  /** Waits for what the elements started; false: it is late, and the page is drawn without it. */
+  wait?: (work: Promise<unknown>) => Promise<boolean>;
+}
+
+/** Rounds of work the elements start one after another (a request whose response gives the next its url): as the server's. */
+const ROUNDS = 10;
+
+const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
+
 /**
  * Draws the page from `state`, the object its `<wcs-state>` would load. As a page does on a server: `$connectedCallback`
- * runs and is waited for, `$watch` and `$stream` do not start, and a binding that fails is reported and leaves what
- * the page wrote.
+ * runs and is waited for, and what the page's elements started then; `$watch` and `$stream` do not start, and a binding
+ * that fails is reported and leaves what the page wrote.
  */
-export async function drawPage(page: CompiledPage, state: Record<string, any>): Promise<string> {
+export async function drawPage(page: CompiledPage, state: Record<string, any>, options: DrawOptions = {}): Promise<string> {
   if (page.reasons.length > 0) throw new UnsupportedPageError(page.reasons);
   if (state === null || typeof state !== "object" || Array.isArray(state)) raise(M.StateNotObject, [state]);
   const refused = REFUSED.filter((key) => state[key] !== undefined);
@@ -694,28 +858,79 @@ export async function drawPage(page: CompiledPage, state: Record<string, any>): 
   }
   const engine = new Engine(state, new DirtyStrategy());
   hooks.element?.(engine, "mounting");
-  if (typeof engine.target.$connectedCallback === "function") {
-    await engine.callHook("$connectedCallback");
-    // (what it left to run right after: a DOM's render ends later than this too)
-    await new Promise((resolve) => setTimeout(resolve));
-  }
+  const failures: Error[] = [];
+  const { url = null, baseHref = null, requests = [], wait = (work) => work.then(() => true) } = options;
+  const renders = requests.map((request): StringRender => ({ url, baseHref, request, refuse: (error) => void failures.push(error) }));
+  const running: StringElement[] = [];
   const settle = (): void => {
     // (each pass may write again: a list that fails, `$errorCallback`)
     for (let i = 0; i < 10 && engine.scheduled; i++) engine.drain();
+    if (failures.length > 0) throw failures[0];
   };
   const draw = (): string => {
     const out: string[] = [];
-    run(page.ops, { engine, templates: page.templates, patterns: [], options: [] }, null, out);
+    run(page.ops, { engine, templates: page.templates, patterns: [], options: [], running, renders }, null, out);
     return out.join("");
   };
-  settle();
-  const html = draw();
-  if (engine.errors.length === 0) return html;
-  engine.report();
-  if (!engine.scheduled) return html;
-  // `$errorCallback` wrote: the page shows it. What fails again was told
-  settle();
-  const again = draw();
-  engine.errors.length = 0;
-  return again;
+  try {
+    if (page.lives.length > 0) {
+      place(page.lives, running, renders, options);
+      for (const el of running) el.$connect();
+      // (the state's bindings are made once it has loaded, later than its page is there)
+      await null;
+      page.lives.forEach(({ n, text }, k) => {
+        if (text === null) return;
+        for (const s of elementSpecs(engine, text, null, asElement(n), 0)) {
+          try {
+            attachSpec(engine, s, running[k] as unknown as Element, null, null);
+          } catch (error) {
+            failSpec(engine, error, s, running[k] as unknown as Element);
+          }
+        }
+      });
+      engine.report();
+    }
+    if (typeof engine.target.$connectedCallback === "function") {
+      await engine.callHook("$connectedCallback");
+      // (what it left to run right after: a DOM's render ends later than this too)
+      await turn();
+    }
+    settle();
+    for (let i = 0; i < ROUNDS; i++) {
+      const work = running.map((el) => (el as { pendingPromise?: Promise<unknown> | null }).pendingPromise).filter((p) => p != null);
+      if (work.length === 0 || !(await wait(Promise.allSettled(work)))) break;
+      await turn();
+      settle();
+    }
+    settle();
+    const html = draw();
+    if (engine.errors.length === 0) return html;
+    engine.report();
+    if (!engine.scheduled) return html;
+    // `$errorCallback` wrote: the page shows it. What fails again was told
+    settle();
+    const again = draw();
+    engine.errors.length = 0;
+    return again;
+  } finally {
+    for (const el of running) el.$disconnect();
+  }
+}
+
+/** Makes the page's elements that run, each where it is in the page. */
+function place(lives: Live[], running: StringElement[], renders: StringRender[], { url, base, baseHref }: DrawOptions): void {
+  const location = url ?? (base ? new URL(base) : null);
+  const document = {
+    baseURI: location === null ? "about:blank" : new URL(baseHref ?? "", location).href,
+    defaultView: location && { location },
+    querySelector: (tag: string) => running.find((el) => el.localName === tag) ?? null,
+  };
+  for (const { n, make, from, within } of lives) {
+    const el = make(renders[from]);
+    el.$place(n.tagName!, attrsOf(n), within < 0 ? null : running[within], document);
+    running.push(el);
+  }
+  lives.forEach(({ holds }, k) => {
+    running[k].childNodes = holds.map((x) => (typeof x === "string" ? x : running[x]));
+  });
 }

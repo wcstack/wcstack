@@ -82,7 +82,8 @@ describe("入口ごとの export が 3.3 と同じ", () => {
   it("5.2 は入口 string を足す（DOM なしでページの HTML を書く。@wcstack/server-lite のもの）", () => {
     const v4 = exportsOf(join(ROOT, "src/string.ts"));
     expect([...v4].sort()).toEqual([
-      ["CompiledPage", "type"], ["ParseContent", "type"], ["ParsedNode", "type"], ["Reason", "type"], ["StateSource", "type"],
+      ["CompiledPage", "type"], ["DrawOptions", "type"], ["PageElements", "type"], ["ParseContent", "type"], ["ParsedNode", "type"],
+      ["Reason", "type"], ["StateSource", "type"], ["StringElements", "type"],
       ["UnsupportedPageError", "value"], ["compilePage", "value"], ["drawPage", "value"],
     ]);
   }, TS_TIMEOUT);

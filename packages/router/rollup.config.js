@@ -56,7 +56,25 @@ export default [
       autoDeclaration(),
     ],
   },
+  // The elements for @wcstack/server-lite: a Node module, which no page loads.
+  {
+    input: 'src/server-lite.ts',
+    output: {
+      file: 'dist/server-lite.js',
+      format: 'esm',
+      sourcemap: true,
+    },
+    plugins: [json(), typescriptPlugin],
+  },
   // Type declarations
+  {
+    input: 'src/server-lite.ts',
+    output: {
+      file: 'dist/server-lite.d.ts',
+      format: 'esm',
+    },
+    plugins: [dts()],
+  },
   {
     input: 'src/exports.ts',
     output: {

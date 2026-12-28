@@ -30,8 +30,6 @@ const control = (p: string): fc.Arbitrary<string> =>
     `<progress max="9" data-wcs="value: ${p}n"></progress>`, `<button data-wcs="disabled: ${p}b">x</button>`, `<div data-wcs="html: ${p}s">old {{ no }}</div>`, `<b data-wcs="textContent: ${p}z">old</b>`,
   );
 
-/** (an empty block fails in the server's DOM until #1054 is in: then this can go — the two draw it the same) */
-const some = (html: string): string => (html.trim() === "" ? "x" : html);
 
 const nodes = (p: string, depth: number, loops: number): fc.Arbitrary<string> => {
   if (depth === 0) return texts(p);
@@ -40,10 +38,10 @@ const nodes = (p: string, depth: number, loops: number): fc.Arbitrary<string> =>
   const condition = fc.constantFrom(`${p}b`, `${p}n|gt(2)`, `${p}b|not`, `${p}z`);
   const element = fc.tuple(fc.constantFrom("div", "span", "x-a", "section"), bindings(p), own, inner).map(([tag, b, o, i]) => `<${tag}${o}${b}>${i}</${tag}>`);
   const branch = fc.tuple(condition, inner, gap, fc.option(fc.tuple(condition, texts(p))), fc.option(inner)).map(([c, i, g, more, last]) =>
-    `<template data-wcs="if: ${c}">${some(i)}</template>${g}` + (more ? `<template data-wcs="elseif: ${more[0]}">${some(more[1])}</template>` : "") + (last === null ? "" : `<template data-wcs="else:">${some(last)}</template>`));
+    `<template data-wcs="if: ${c}">${i}</template>${g}` + (more ? `<template data-wcs="elseif: ${more[0]}">${more[1]}</template>` : "") + (last === null ? "" : `<template data-wcs="else:">${last}</template>`));
   const all = [texts(p), element, element, control(p), branch];
   if (loops > 0) {
-    all.push(nodes(".", depth - 1, loops - 1).map((i) => `<template data-wcs="for: ${p}kids">${some(i)}</template>`));
+    all.push(nodes(".", depth - 1, loops - 1).map((i) => `<template data-wcs="for: ${p}kids">${i}</template>`));
     all.push(nodes(".", depth - 1, loops - 1).map((i) => `<table><tbody>\n<template data-wcs="for: ${p}kids">\n<tr class="r"> <td>${i}</td> </tr></template></tbody></table>`));
   }
   return fc.array(fc.tuple(gap, fc.oneof(...all)).map(([g, n]) => g + n), { minLength: 1, maxLength: 3 }).map((l) => l.join(""));

@@ -9,7 +9,7 @@
 | | `@wcstack/server` | `@wcstack/server-lite` |
 |---|---|---|
 | 描くもの | どのページも | 描き方を知っているページ。ほかは、理由を言うエラー |
-| サーバーで動くカスタム要素 | ある（`bootstraps`） | 無い。書いたまま出力し、クライアントが動かす |
+| サーバーで動くカスタム要素 | どれでも（`bootstraps`） | `<wcs-fetch>` と `<wcs-router>` のパッケージのもの（`elements`）。ほかは書いたまま出力し、クライアントが動かす |
 | 使うもの | happy-dom（インストールすると約 20 MB） | `parse5` と `acorn` |
 | 1,000 行の一覧（Node 22、1 台で測った値） | 約 68 ms | 約 1.2 ms |
 
@@ -60,7 +60,25 @@ const { ok, reasons } = await checkPage(html, { url, resolveModule });
 
 状態が import するパッケージの中は見ません。そこで DOM を使っていれば、Node の `document is not defined` で描画が失敗します。
 
-`<wcs-fetch>` や `<wcs-router>` などの要素は、まだここでは動かず、ブラウザで動き始めます。その中身も HTML に入れたいときは、`@wcstack/server` を使ってください。
+## `<wcs-fetch>` と `<wcs-router>`
+
+サーバーで描く要素のパッケージを渡します。渡さないパッケージのタグは書いたまま出力し、ブラウザで動き始めます。
+
+```js
+import { renderToString } from "@wcstack/server-lite";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const body = await renderToString(html, { url: request.url, elements: [fetchElements, routerElements] });
+```
+
+- `<wcs-fetch>` はサーバーで要求を出し、返ってきた値でページを書きます。ある応答から次の `url` が決まる要求も同じです。`timeoutMs` を使い切ったときは、警告（`[wcs/ssr-pending-timeout]`）を出してそれ抜きで書き、クライアントが読み込みます。
+- `<wcs-router enable-ssr>` は `url` のルートを描きます。入れ子のルート、パラメータ、レイアウト、fallback、`<wcs-link>` も描きます。guard のあるルートはクライアントに任せます。
+- **断るもの**: `for:` / `if:` の中の `<wcs-fetch>` と、`target=` のあるもの。ファイルから読むレイアウト（`<wcs-layout src>`）と shadow root のレイアウト。2 つ目の router。fallback が無く、どのルートにも当たらない URL
+- 動かして初めて分かるものは、描画が失敗します。束縛した `target` や、描く間に移動するページ（`navigateUrl`、`navigate()`）です。移動はサーバーのリダイレクトにしてください。
+- 3 つのパッケージは同じ版（major.minor）にしてください。違えば、描画がそう言います。`elements` が受け取るものは、まだ公開の API ではありません。自作の要素はここでは描けません。
+
+ほかの要素をサーバーで動かしたいときは、`@wcstack/server` を使ってください。
 
 ## オプション
 
@@ -69,10 +87,11 @@ const { ok, reasons } = await checkPage(html, { url, resolveModule });
 | `url` | リクエストの URL。状態の `fetch("/…")` はその origin へ行き、相対の `src=` は `/` から解決する |
 | `baseUrl` | `fetch("/…")` を別の origin へ向ける。`url` が無ければ `src=` にも使う |
 | `baseHref` | ページの `<base href>`。相対の `src=` に使う（既定は `/`） |
+| `elements` | サーバーで描く要素のパッケージ: `fetchElements`、`routerElements` |
 | `resolveModule` | `(url) => path`: `<wcs-state src>` のローカルのファイル |
 | `timeoutMs` | 1 回の描画の上限。既定は 30,000、`0` で無制限 |
 
-- `bootstraps` はありません（渡すと `TypeError`）。DOM に要素を定義するものだからです。`concurrent` もありません。ページのものを `globalThis` に置かないので、いつも同時に描けます。
+- `bootstraps` はありません（渡すと `TypeError`）。DOM に要素を定義するものだからです（`elements` を使います）。`concurrent` もありません。ページのものを `globalThis` に置かないので、いつも同時に描けます。
 - 状態のモジュールは描画ごとに評価し直すので、リクエストの間でデータは共有されません。`.js` / `.mjs` のファイルは、変われば次の描画で読み直します。
 - `url` か `baseUrl` を渡した最初の描画で、`globalThis.fetch` にアクセサを置きます。描画の外のコードには、元の `fetch` が見えます。
 - Node 22 以降。Cloudflare Workers では確かめていません。
