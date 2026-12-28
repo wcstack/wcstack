@@ -140,6 +140,7 @@ end
 - **Hand over only what is inside `<body>`.** `renderToString()` returns a fragment: `<!doctype>` and `<html>` do not survive it.
 - **Take `enable-ssr` off when it fails.** With it, the browser skips `$connectedCallback`, as if the server had run it.
 - **`@wcstack/server` and the browser's `@wcstack/state` are of the same major.minor.**
+- **`renderer: "auto"`**, since 5.2 (not released yet), draws a page without a DOM where it can, which is faster. A page whose data comes through `mount=`, as the `seed` above, is drawn as before. [Which pages](../packages/server/README.md#rendering-without-a-dom).
 - **Keep it out of reach.** The process runs the state code of the HTML it is given. The example listens on `127.0.0.1` only.
 - **`$connectedCallback` runs in Node.** An API it calls does not get the user's cookies. It is simpler to put the values in the HTML, as the `seed` above.
 

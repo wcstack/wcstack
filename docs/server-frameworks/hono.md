@@ -153,10 +153,46 @@ app.patch("/orders/:id", async (c) => {
 });
 ```
 
+## 6. Draw the list on the server too (optional)
+
+The list of step 5 is empty until wcstack has loaded. Hono runs JavaScript, so on Node it can draw the rows from the same template, with [`@wcstack/server`](../../packages/server/README.md). The page gets `enable-ssr`, and its body goes through `renderToString()`:
+
+```js
+// views.js — npm install @wcstack/server
+import { join } from "node:path";
+import { raw } from "hono/html";
+import { renderToString } from "@wcstack/server";
+
+export const drawLists = async (url, body) => raw(await renderToString(body.toString(), {
+  url,
+  // <wcs-state src="/orders.js"> is read from the disk
+  resolveModule: ({ pathname }) => join("public", pathname),
+}));
+
+export async function ordersPage(url, orders) {
+  return layout("Your orders", await drawLists(url, html`
+    ${seed({ orders })}
+    <wcs-state enable-ssr src="/orders.js"></wcs-state>
+    …the same markup as in step 5`));
+}
+
+// server.js
+app.get("/orders", async (c) => c.html(await ordersPage(c.req.url, await readOrders(c))));
+```
+
+The rows are in the first HTML, and wcstack takes over those elements: it does not draw them again.
+
+- **Give it the body, not the whole page.** `renderToString()` returns a fragment: `<!doctype>` and `<html>` do not survive it.
+- **The browser's wcstack must be of the same major.minor as `@wcstack/server`.** Name the version in the `<script>` of step 1 in place of `@5`.
+- **`$connectedCallback` runs on the server, and the browser skips it.** The orders page has none. The form of step 3 reads `document` there: leave that page as it is; its HTML is complete already.
+- **Without a DOM**, since 5.2 (not released yet): `renderer: "auto"` draws a page as text where it can, in a fraction of the time, and the others as before. This page is one of the others, because of the `mount=` of step 2. [Which pages](../../packages/server/README.md#rendering-without-a-dom), and a site drawn that way: [examples/ssr-news](../../examples/ssr-news/README.md).
+- Up to 5.1, the console says `[wcs/rendered-copy]` on this page. It is a false warning, and the page works.
+
+This was tried in the example, with Chromium; the example in the repository does not have it.
+
 ## Notes for Hono
 
 - The example runs on Node with `@hono/node-server`, and `serveStatic` serves the state files from `public/`. It was not run on Workers or Bun.
-- Hono runs JavaScript, so on Node it can also draw the rows of a `for:` on the server, with `@wcstack/server`. The list is then in the first HTML. [examples/ssr](../../examples/ssr/README.md) shows it on a plain Node server; it was not tried with Hono.
 
 ## Check the pages
 

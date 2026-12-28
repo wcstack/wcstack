@@ -140,6 +140,7 @@ end
 - **渡すのは `<body>` の中身だけです。** `renderToString()` が返すのは断片で、`<!doctype>` や `<html>` は残りません。
 - **失敗したときは `enable-ssr` を外します。** 付いたままだと、ブラウザーは `$connectedCallback` をサーバーで済んだものとして飛ばします。
 - **`@wcstack/server` とブラウザーの `@wcstack/state` は、同じ major.minor にします。**
+- **`renderer: "auto"`**（5.2（未リリース）から）は、描けるページを DOM を使わずに速く描きます。上の `seed` のようにデータを `mount=` で受け取るページは、今までどおりに描きます。[どのページが描けるか](../packages/server/README.ja.md#dom-を使わない描画)。
 - **外から届かない所で動かします。** このプロセスは、渡された HTML の状態のコードを実行します。上の例は `127.0.0.1` だけで待ち受けます。
 - **`$connectedCallback` は Node の側で動きます。** そこから API を呼ぶときは、利用者の Cookie が付かないことに気をつけてください。値は、上の `seed` のように HTML に入れて渡すのが簡単です。
 
