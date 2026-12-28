@@ -49,7 +49,7 @@ import { validateStorageValidate } from "../service/storageValidateValidator.js"
 import { validateCommandRequires } from "../service/commandRequiresValidator.js";
 import { validateEventsBeforeBinding } from "../service/eventBeforeBindingValidator.js";
 import { validateModuleTopReads } from "../service/moduleTopReadValidator.js";
-import { validateStateAbsent, validateStateObjects, validateStateSchemaDrift, validateStateSources } from "../service/stateSourceValidator.js";
+import { validateServerSeeds, validateStateAbsent, validateStateObjects, validateStateSchemaDrift, validateStateSources } from "../service/stateSourceValidator.js";
 import { isMustacheDisabled } from "../service/stateBehavior.js";
 import { findAllMustacheSyntax } from "../service/templateSyntax.js";
 import type { FileReader } from "../service/statePathResolver.js";
@@ -152,6 +152,8 @@ function validateScope(text: string, options: ValidateDocumentOptions, env: stri
     // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
+    // a state whose JSON the server's template writes: the paths under it are not checked — said once per element (#1041)
+    ...validateServerSeeds(text, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
     ...validateStateSchemaDrift(text, stateTagName, options.locale, fileReader, applicationSchema),
   ];

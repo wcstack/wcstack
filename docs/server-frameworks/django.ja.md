@@ -177,3 +177,31 @@ npx @wcstack/lint --strict --root=site site/order.html
 - 状態のファイルを、ページが指すとおりの場所に置きます。ここでは `site/static/shop/order.js` です。
 - 一覧に行があるページを使います。空の一覧には形が無いので、その下のパスがすべて指摘されます。
 - コンソールを開いてページを見ます。wcstack の開発時の警告はそこに出ます。
+
+**テストから確かめる。** 同じ検査をテストにすると、パスの綴り間違いで CI が落ちます。CI に Node が要ります。
+
+```python
+# shop/tests.py
+import re
+import subprocess
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.staticfiles import finders
+from django.test import SimpleTestCase
+from django.urls import reverse
+
+
+class LintTest(SimpleTestCase):
+    def test_the_lint_passes_on_the_order_page(self):
+        site = Path(settings.BASE_DIR, "lint-site")
+        html = self.client.get(reverse("new_order")).content
+        self.save(site / "order.html", html)
+        src = re.search(rb'<wcs-state src="/([^"]+)"', html)[1].decode()
+        self.save(site / src, Path(finders.find(src.removeprefix("static/"))).read_bytes())
+        subprocess.run(["npx", "@wcstack/lint", "--strict", f"--root={site}", site / "order.html"], check=True)
+
+    def save(self, file, content):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
+```

@@ -85,6 +85,8 @@ The options are a recipe in the documents, a small package such as `@wcstack/tur
 
 With `count` misspelt as `cuont`, the lint found it in the ERB itself. With `.notes` misspelt as `.notez`, it reported nothing on the ERB and found it in the HTML Rails rendered. Passing the HTML of the Rails integration tests to the lint is the cheapest fix. Deriving a `stateSchema` from the server's definition of the seed is the next option to compare.
 
+**Settled (2026-12-28, [#1041](https://github.com/wcstack/wcstack/issues/1041)).** The three guides show the check as a test of the server's, each run on the example app with a misspelt path. A hand-written `stateSchema` beside the ERB finds `cart.notez` in the template itself. Where there is none, the lint says it did not check the paths under the seed.
+
 ## 4. A comparison with Stimulus, and a Rails app
 
 "More declarative than Stimulus" would be central to presenting wcstack to Rails users. Build the same order page in Stimulus, and compare the lines, the places a change touches and a first-time author's mistakes. A screen where line items are added and removed and other people's updates arrive suits this best, because it meets the weak points of both 1 and 2.

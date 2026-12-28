@@ -45,6 +45,12 @@
  * - StateContentIgnored (`wcs/state-content-ignored`, warning; since 5.0): a `<wcs-state>` with no `state=` / `src=` /
  *   `json=` and no module script that holds a JSON script, or JSON / `export default` as text. The runtime reads none
  *   of it and waits for `setInitialState()` without a word (#1005).
+ *
+ * - PathDynamicUnknown (`wcs/path-dynamic-unknown`, info; since 5.2) at a state whose JSON a server's template writes
+ *   (`<%= raw @cart.to_json %>`, `@json($cart)`, `{{ cart|json_script:"seed" }}` — no such script in the file): nothing
+ *   bound under it is checked, and `cart.notez` passed as if it were (#1041). Said once per element, where the page
+ *   binds under it. Not with a `stateSchema` (the paths are checked against it), and `--strict` does not fail on it: a
+ *   template is not wrong for being one.
  */
 
 import { createTemplateTester, findIgnoredRanges, findScriptJsonBlock, parseWcsStateElements } from '../language/htmlParse.js';
@@ -52,7 +58,7 @@ import { getMessages } from '../core/messages.js';
 import { WcsDiagnosticCode, type WcsDiagnostic } from '../core/diagnostics.js';
 import type { JsonSchemaNode } from '../core/sidecar/types.js';
 import { readStateScriptFile, type FileReader } from './statePathResolver.js';
-import { findJsonProblem, type JsonProblem } from './jsonSyntax.js';
+import { findJsonProblem, isTemplatedJson, type JsonProblem } from './jsonSyntax.js';
 import { analyzeTopLevelStateKeys } from './stateAnalyzer.js';
 import { findAllBindAttributes } from './bindingValidator.js';
 import { findAllCommentBindings } from './templateSyntax.js';
@@ -157,6 +163,42 @@ export function validateStateObjects(
     }
   }
   return out;
+}
+
+export function validateServerSeeds(
+  html: string,
+  bindAttribute: string = 'data-wcs',
+  stateTagName: string = 'wcs-state',
+  locale?: string,
+  applicationSchema?: JsonSchemaNode,
+): WcsDiagnostic[] {
+  if (applicationSchema !== undefined) return [];
+  const unread = parseWcsStateElements(html, stateTagName).filter((element) => {
+    if (element.bindComponent) return false;
+    if (element.stateAttr === undefined) return element.srcAttr === undefined && element.jsonAttr !== undefined && isTemplatedJson(element.jsonAttr);
+    const block = findScriptJsonBlock(html, element.stateAttr);
+    return block === null || isTemplatedJson(block.content);
+  });
+  if (unread.length === 0) return [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  const texts = [
+    ...findAllBindAttributes(html, bindAttribute).map((attr) => ({ start: attr.valueStart, text: attr.value })),
+    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, text: `: ${html.slice(m.exprStart, m.exprEnd)}` })),
+  ].filter(({ start }) => !ignored.some(([from, to]) => start >= from && start < to)).map(({ text }) => text);
+  return unread
+    .filter(({ mountPath }) => texts.some((text) => (mountPath ? text.split(';').some((part) => bindsUnder(part, mountPath)) : text.trim() !== '')))
+    .map((element) => ({
+      code: WcsDiagnosticCode.PathDynamicUnknown,
+      start: element.tagStart,
+      end: element.tagEnd,
+      message: getMessages(locale).pathDynamicUnknownSeed(element.mountPath || undefined, element.stateAttr, element.stateAttr !== undefined && findScriptJsonBlock(html, element.stateAttr) === null),
+      severity: 'info' as const,
+    }));
+}
+
+/** One binding (`for: cart.items`, `value: cart.memo|trim`) names a path under `mount`. */
+function bindsUnder(part: string, mount: string): boolean {
+  return part.slice(part.indexOf(':') + 1).trim().startsWith(`${mount}.`);
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { quot: '"', apos: "'", '#39': "'", '#34': '"', lt: '<', gt: '>', amp: '&' };

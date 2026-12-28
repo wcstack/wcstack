@@ -171,3 +171,29 @@ npx @wcstack/lint --strict --root=site site/order.html
 - Put the state file where the page names it: here, `site/assets/order-<digest>.js`.
 - Use a page whose lists have a row. An empty list has no shape, and every path under it is reported.
 - Open the page with the console in view. wcstack's development warnings are printed there.
+
+**In your tests.** The same check, so that a misspelt path fails the build. CI needs Node.
+
+```ruby
+# test/integration/lint_test.rb
+require "test_helper"
+
+class LintTest < ActionDispatch::IntegrationTest
+  test "the lint passes on the order page" do
+    site = Rails.root.join("tmp/lint")
+    get root_path
+    save site, "order.html"
+    get css_select("wcs-state[src]").first["src"]
+    save site, path.delete_prefix("/")
+    assert system("npx", "@wcstack/lint", "--strict", "--root=#{site}", site.join("order.html").to_s)
+  end
+
+  private
+
+  def save(site, name)
+    file = site.join(name)
+    file.dirname.mkpath
+    file.binwrite(response.body)
+  end
+end
+```

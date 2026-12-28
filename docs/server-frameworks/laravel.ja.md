@@ -192,3 +192,25 @@ npx @wcstack/lint --strict --root=site site/order.html
 - 一覧に行があるページを使います。空の一覧には形が無いので、その下のパスがすべて指摘されます。
 - `asset()` は完全な URL を書きますが、lint はそれを読みません。先にオリジンを取り除きます: `curl -s localhost:8000/ | sed 's#http://localhost:8000##g' > site/order.html`。
 - コンソールを開いてページを見ます。wcstack の開発時の警告はそこに出ます。
+
+**テストから確かめる。** 同じ検査をテストにすると、パスの綴り間違いで CI が落ちます。CI に Node が要ります。
+
+```php
+// tests/Feature/LintTest.php
+namespace Tests\Feature;
+
+use Illuminate\Support\Facades\Process;
+use Tests\TestCase;
+
+class LintTest extends TestCase
+{
+    public function test_the_lint_passes_on_the_order_page(): void
+    {
+        $page = storage_path('app/order.html');
+        // asset() writes the full URL, which the lint does not read
+        file_put_contents($page, str_replace(url('/').'/', '/', $this->get('/')->getContent()));
+        $lint = Process::run(['npx', '@wcstack/lint', '--strict', '--root='.public_path(), $page]);
+        $this->assertTrue($lint->successful(), $lint->output());
+    }
+}
+```

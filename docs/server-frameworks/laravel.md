@@ -192,3 +192,25 @@ npx @wcstack/lint --strict --root=site site/order.html
 - Use a page whose lists have a row. An empty list has no shape, and every path under it is reported.
 - `asset()` writes the full URL, which the lint does not read. Take the origin out first: `curl -s localhost:8000/ | sed 's#http://localhost:8000##g' > site/order.html`.
 - Open the page with the console in view. wcstack's development warnings are printed there.
+
+**In your tests.** The same check, so that a misspelt path fails the build. CI needs Node.
+
+```php
+// tests/Feature/LintTest.php
+namespace Tests\Feature;
+
+use Illuminate\Support\Facades\Process;
+use Tests\TestCase;
+
+class LintTest extends TestCase
+{
+    public function test_the_lint_passes_on_the_order_page(): void
+    {
+        $page = storage_path('app/order.html');
+        // asset() writes the full URL, which the lint does not read
+        file_put_contents($page, str_replace(url('/').'/', '/', $this->get('/')->getContent()));
+        $lint = Process::run(['npx', '@wcstack/lint', '--strict', '--root='.public_path(), $page]);
+        $this->assertTrue($lint->successful(), $lint->output());
+    }
+}
+```

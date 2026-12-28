@@ -282,6 +282,13 @@ Since 5.1. A native element is one with no `-` in its tag; its properties are re
 
 The new error is printed with `--errors-only`; the new warnings fail `--strict`.
 
+## What a server's template is told
+
+Since 5.2 (not released yet). A page whose server writes the state's data has a hole where the JSON goes: `<script type="application/json" id="seed"><%= raw @cart.to_json %></script>`, `@json($cart)`, `{{ cart|json_script:"seed" }}`.
+
+- **`wcs/path-dynamic-unknown`** (info) at the `<wcs-state>` that reads such a script, or none in this file: the paths bound under it (`cart.notez`) are not checked. Up to 5.1 nothing said so, and the template looked checked. `--strict` does not fail on it.
+- To have them checked, run the lint on the HTML the server sends, from the server's own tests ([Rails](../../docs/server-frameworks/rails.md#check-the-pages), [Django](../../docs/server-frameworks/django.md#check-the-pages), [Laravel](../../docs/server-frameworks/laravel.md#check-the-pages)), or put a `wcstack.manifest.json` with a [`stateSchema`](#declaring-a-state-contract-stateschema) beside the template: `cart.notez` is then an error in the template itself, and the info is gone.
+
 ## Use in generate–validate–fix loops
 
 Stable diagnostic codes, `source:line:col` ranges, and the exit-code contract make this CLI a drop-in gate for CI and for AI code-generation flows: generate HTML → `npx @wcstack/lint --errors-only` → read the diagnostics, fix, and re-run until exit code `0`. The gate covers `data-wcs` pages: when the output ends with `not read:` or `nothing to check:`, those files were not checked.

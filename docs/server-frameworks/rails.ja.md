@@ -171,3 +171,29 @@ npx @wcstack/lint --strict --root=site site/order.html
 - 状態のファイルを、ページが指すとおりの場所に置きます。ここでは `site/assets/order-<digest>.js` です。
 - 一覧に行があるページを使います。空の一覧には形が無いので、その下のパスがすべて指摘されます。
 - コンソールを開いてページを見ます。wcstack の開発時の警告はそこに出ます。
+
+**テストから確かめる。** 同じ検査をテストにすると、パスの綴り間違いで CI が落ちます。CI に Node が要ります。
+
+```ruby
+# test/integration/lint_test.rb
+require "test_helper"
+
+class LintTest < ActionDispatch::IntegrationTest
+  test "the lint passes on the order page" do
+    site = Rails.root.join("tmp/lint")
+    get root_path
+    save site, "order.html"
+    get css_select("wcs-state[src]").first["src"]
+    save site, path.delete_prefix("/")
+    assert system("npx", "@wcstack/lint", "--strict", "--root=#{site}", site.join("order.html").to_s)
+  end
+
+  private
+
+  def save(site, name)
+    file = site.join(name)
+    file.dirname.mkpath
+    file.binwrite(response.body)
+  end
+end
+```
