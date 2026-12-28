@@ -1,4 +1,5 @@
 # 設計メモ: state に「stream 型」を追加する案（`$streams` adapter）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 論点整理フェーズ完了（2026-07-11）。§4 の未決論点はすべて決定済み — 決定レコードと実装設計は [state-streams-design.md](./state-streams-design.md) を参照（A-1=args 分離 / A-2=updater drain フック / A-3=eager / B=State 単位 abort / C=`$streamStatus` 名前空間）。本文書は背景・論点の出自・境界規約（§7）・signals PoC 契約（§8）の記録として維持する。
 - **対象**: `@wcstack/state` の core（reactive proxy / computed / 更新サイクル）への拡張。周辺パッケージのタグと違い、**proxy core に触れる core 拡張**である点に注意。

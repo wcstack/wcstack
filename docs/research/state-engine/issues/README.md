@@ -1,4 +1,5 @@
 # 現行の未解決 Issue を Chromium で確かめる
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 計測 2026-09-26。対象は #2 を除く未解決 Issue（#258、#319〜#323）と、この調査で起票した #324。記録は [addons-plan.ja.md](../../../state-engine-rewrite/addons-plan.ja.md) の「現行の未解決 Issue の影響」。
 

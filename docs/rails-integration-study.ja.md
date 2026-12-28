@@ -1,4 +1,5 @@
 # 研究: Rails との連携
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 [English](./rails-integration-study.md)
 

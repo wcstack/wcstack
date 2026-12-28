@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/tilt`（`<wcs-tilt>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`packages/tilt`、`@wcstack/tilt`）。本文書は実装前の論点整理と決定事項のスナップショットとして書かれたが、実装後もおおむね本書の決定通り。逸脱事項: (1) §3 の擬似コードにあった `_setError` は初版実装から欠落していたが、品質レビューで是正し `error`/`wcs-tilt:error` を公開状態に追加した（§2/§9 反映済み）。(2) §10.4 の「水準器 UI」example は未作成（スコープ外、README の Quick Start が最小例を兼ねる）。
 - **対象 WebAPI**: Device Orientation API（`window` への `'deviceorientation'` イベント、`event.alpha`/`.beta`/`.gamma`/`.absolute`）。iOS 13+ Safari では加えて静的 `DeviceOrientationEvent.requestPermission()`（Promise、要 user gesture）。Device Motion（`'devicemotion'`）は同型の gesture-gate 問題を共有するが、本書は Orientation を主眼に記述する（Motion は別タグ `<wcs-motion>` として同一パターンで後続実装する想定、[io-node-candidate-implementation-notes.md](./io-node-candidate-implementation-notes.md) #6 参照）。

@@ -1,4 +1,5 @@
 # wcstack がページを持たないとき
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [islands.md](./islands.md)
 

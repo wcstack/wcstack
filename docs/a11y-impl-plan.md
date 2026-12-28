@@ -1,4 +1,5 @@
 # 実装計画: アクセシビリティ
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **2026-08-28 全 Phase 実施完了**（Phase 0=PR #195 / 1=#196 / 2=#197 / 3=#198 / 4=#199 / 5=#200 / 6=#201 / 7=#202・docs=#194。すべて main へマージ済み）。同日アーキテクチャレビュー反映（T0-4 fallback 強制 e2e の追加・後半節番号の振り直し）。設計の正本は [a11y-design.md](./a11y-design.md)（以下「設計書」）。本書はその §11 を着手可能なタスク粒度・検証項目・DoD に展開した手順書。D1 / D2 / D6 は 2026-08-28 に推奨案どおり裁定済み。残タスクは「リリース時の作業」（ユーザー操作）のみ。
 - **実施時に判明した実態差 2 件**: (a) websocket-chat react/vue の dist は**未追跡（完全 gitignore）** — リスク 7 の「追跡済み配信実体」前提は現状と不一致で、再ビルドしてもコミット対象なし（ソース修正のみコミット）。(b) state-notification-chat に「メッセージリスト」は実在しない — `role="log"` は唯一のページ内活動フィードである status 行に付けた（設計意図＝通知非依存のページ内告知はこれで満たされる）。

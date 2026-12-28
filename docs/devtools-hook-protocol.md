@@ -1,6 +1,7 @@
 # DevTools hook protocol design (devtools-hook-protocol)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
-- Status: **v1 implemented (2026-07-14, unreleased)** — the UI side is [devtools-tag-design.md](devtools-tag-design.md) (ja).
+- Status: **v1 implemented (2026-07-14)** — the UI side is [devtools-tag-design.md](devtools-tag-design.md) (ja).
   Implementation: runtime side = packages/state/src/devtools/ (the bridge plus five instrumentation points),
   consumer side = packages/devtools/src/protocol/. Every acceptance gate in §7 passed
   (state 1747 tests / jsfb-verify identical before and after instrumentation / a zero-residue test after detach).

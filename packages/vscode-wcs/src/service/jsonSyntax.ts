@@ -61,6 +61,7 @@ export function findJsonProblem(text: string): JsonProblem | null {
     return text.startsWith('//', i) || text.startsWith('/*', i) ? stop('comment', 2) : true;
   };
   const string = (): boolean => {
+    // oxlint-disable-next-line no-control-regex -- JSON forbids raw control characters in a string
     const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/.exec(text.slice(i));
     if (m === null) return stop('other');
     i += m[0].length;

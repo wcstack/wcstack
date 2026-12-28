@@ -1,4 +1,5 @@
 # 実装計画: 名前付き State の廃止とマウントによるツリー拡張
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-09-01 起草。設計の正本は [state-mount-design.md](./state-mount-design.md)（以下「設計書」）。本書はその §3〜§9 を着手可能なタスク粒度・受け入れ条件・完了条件に展開した手順書。設計書の要確認 6 件のうち **D4（R1）/ D8（絶対参照なし）/ D11（ルート必須）/ 属性名 `mount` は 2026-09-01 に著者が決定**。**同日のアーキテクチャレビューで D19〜D22 が追加され、Phase 1 は R1 込み（D19）に改稿**。残る D12 は Phase 2 で確認する。**Phase 0 は完了**（§1-2）。**Phase 1 着手（2026-09-01）**。
 - **届ける相手**: v2.0.0 の全利用者。Phase 1 だけは **v1.x の minor で先行出荷**する（非破壊・追加のみ）。

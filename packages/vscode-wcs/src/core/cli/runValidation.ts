@@ -8,7 +8,7 @@
  * pure(DOM / vscode / node fs 非依存 → テスト可能)。
  */
 
-import { WcsDiagnostic, WcsDiagnosticCode, WcsSeverity, sortDiagnostics } from "../diagnostics.js";
+import { WcsDiagnostic, WcsSeverity, sortDiagnostics } from "../diagnostics.js";
 import { createPositionMapper } from "../offsetToPosition.js";
 import { validateDocument, ValidateDocumentOptions } from "../validateDocument.js";
 import { validateManifestArtifact, validateManifestSet } from "../sidecar/validate.js";

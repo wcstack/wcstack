@@ -1,4 +1,5 @@
 # The wc-bindable observable inventory
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Written**: 2026-08-01
 - **Status**: Phase 0 complete (the classification snapshot); the declaration additions of Phase 2 are done too (§6.1). Runtime behavior is unchanged

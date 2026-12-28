@@ -30,7 +30,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createFileReader } from "./fileReader.js";
 import { expandGlob, hasGlobMagic, type GlobFs } from "./core/cli/glob.js";
 import { inputKindOf, runValidation, type CliFileInput, type RunValidationOptions } from "./core/cli/runValidation.js";
-import type { FileReader } from "./service/statePathResolver.js";
 
 // 外部 state reader は node shell 層の単一正本（IDE の Language Server も同じものを使う）。
 // 既存の import 経路（テスト・将来の呼び出し）を壊さないよう再エクスポートする。

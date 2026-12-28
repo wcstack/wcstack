@@ -1,4 +1,5 @@
 # Design: an entry that runs a state without a DOM (`@wcstack/state/headless`)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [日本語](./headless-state-design.ja.md)
 

@@ -1,4 +1,5 @@
 # 設計: i18n / l10n — 多言語対応
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-08-27。**Phase 0 完了**（参照実装 `examples/router-i18n/` が browser で 20/20 green）。同日のレビューで **D1（ライブ切替）を降ろして再構成**し、Phase 0 の実測で **D9 を basename へ反転**した。§0 の決定レコードが正本。手順は [i18n-impl-plan.md](./i18n-impl-plan.md)。
 - **対象**: `@wcstack/state`（規範と既存フィルタの修理）、`@wcstack/router` / `@wcstack/server`（連携）。**新規パッケージは作らない**（D7 決定・§8-2）。

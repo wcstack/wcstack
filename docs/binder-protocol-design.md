@@ -1,4 +1,5 @@
 # 設計: binder プロトコル — 後から DOM に入ったノードをバインドする
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **実装済み・main 着地（2026-08-27）**。§0 の決定レコードが正本。実装で判明した差分は §9。版 2 の `release`（D7 の改め、2026-11-08）は §10。着手前に潰すとした論点（`<wcs-head>` は移動で済むか）は実測で決着（§8）。
 - **対象**: `@wcstack/state`（binder の提供側）、`@wcstack/router`（最初の利用側）。正本の型は `/protocol/` に置き、`scripts/sync-protocol-types.mjs` でパッケージへミラーする。

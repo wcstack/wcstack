@@ -1,4 +1,5 @@
 # Recent ES20xx features — an adoption study
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study, 2026-12-01. Surveys ECMAScript 2024, 2025, and 2026 (plus Stage 4 proposals targeting ES2027 and ECMA-402 additions) against the repository, measures their runtime and bundle-size constraints, and sets a phased adoption plan. What v5 takes was decided on 2026-12-01 (§6).
 - **Related**: [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja), [script-write-checks.md](./script-write-checks.md), [mistake-catalogue.md](./mistake-catalogue.md), [state-bundle-size-analysis.md](./state-bundle-size-analysis.md)

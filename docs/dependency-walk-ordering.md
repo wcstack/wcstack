@@ -1,4 +1,5 @@
 # 依存ウォークの訪問順序契約
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Status: **実装済み** — `src/dependency/topologicalRank.ts` / `src/dependency/walkDependency.ts`
 Date: 2026-08-03

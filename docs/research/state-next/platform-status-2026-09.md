@@ -1,4 +1,5 @@
 # Web platform feature status — 2026-09-20
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Research record for the next-major survey ([state-next-major-tech-survey.md](../../state-next-major-tech-survey.md)). Compat cells were checked against `web-features` 3.39.0 (`https://unpkg.com/web-features/data.json`) and `@mdn/browser-compat-data` 8.1.2 (`https://unpkg.com/@mdn/browser-compat-data/data.json`), both fetched on 2026-09-20; row-specific sources are in the last column. "—" = not shipped. Version numbers are the first stable release with support; Edge = Chrome unless noted. This table records status only; what wcstack does with it is decided in the survey document.
 

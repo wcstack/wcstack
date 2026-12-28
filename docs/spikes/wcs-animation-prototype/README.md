@@ -1,4 +1,5 @@
 # `<wcs-animation>` の試作（2026-12-06）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Web Animations の `Animation` を 1 つ持つ要素 `<wcs-animation>` を試作し、`@wcstack/state`（このリポジトリの `packages/state/dist`。試作のときは 4.34.0）と配線して、[設計メモ](../../animation-tag-design.md)（見送り、2026-11-21）が残した論点を実ブラウザで確かめた。パッケージではない。ビルドも型もカバレッジも無い。
 

@@ -1,4 +1,5 @@
 # Pages that stay open
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [long-lived-pages.ja.md](./long-lived-pages.ja.md)
 

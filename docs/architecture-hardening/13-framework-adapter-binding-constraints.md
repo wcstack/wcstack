@@ -1,4 +1,5 @@
 # Framework adapter binding constraints
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Written**: 2026-08-01
 - **Status**: a design decision record. **Phases A1-A4 are done** (A1 = implementing property upgrade in the Shell;

@@ -1,4 +1,5 @@
 # wc-bindable observable 棚卸し
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-08-01
 - **状態**: Phase 0 完了（分類スナップショット）／ Phase 2 の宣言追加まで実施済み（§6.1）。runtime behavior は未変更

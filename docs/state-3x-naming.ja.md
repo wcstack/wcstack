@@ -1,4 +1,5 @@
 # State 3.x 名前の提案表（B12）
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 起草日: 2026-09-22。[state-3x-plan.ja.md](./state-3x-plan.ja.md) の D37 に基づく名前ごとの提案。出す版は 3.2 の予定。
 

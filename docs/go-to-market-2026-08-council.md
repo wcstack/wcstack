@@ -1,4 +1,5 @@
 # GTM 2026-08 評議会 一次成果物（10 エージェント・2026-08-01）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 > [go-to-market-2026-08.md](./go-to-market-2026-08.md) の改訂根拠となった 10 エージェント評議会の生の分析結果。
 > 構成: レッドチーム 3（配線層・jsfb・買い手）→ 実調査 2（OSS 突破事例・日本チャネル）→ 具体化 4（コピー・楔デモ・AI 配布・ファネル）→ 最終監査 1。

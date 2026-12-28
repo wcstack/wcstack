@@ -1,4 +1,5 @@
 # 接続直後の初期状態配送
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 設計提案（未採択・未実装）
 - **対象**: producer から consumer への初期同期と、state から要素への初回 apply

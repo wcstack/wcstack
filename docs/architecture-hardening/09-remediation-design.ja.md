@@ -1,4 +1,5 @@
 # 8 論点を横断する修正設計
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-07-14
 - **状態**: 統合設計提案（未採択・未実装）

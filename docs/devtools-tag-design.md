@@ -1,4 +1,5 @@
 # wcs-devtools（ページ内オーバーレイ DevTools）設計 (DevTools Tag Design Notes)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - Status: **Phase 1 実装完了（2026-07-14・未リリース）** — ランタイム接点の規範は
   [devtools-hook-protocol.ja.md](devtools-hook-protocol.ja.md)（以下「protocol」）。

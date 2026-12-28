@@ -1,4 +1,5 @@
 # 実装計画: アドレス型の統合（@wcstack/state）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **完了（案 A は閉じた — 2026-09-20・著者決定・設計書 §12）**。Phase 0・Phase 1 は main 着地（PR #291・#292）。Spike S（§5-3）と追試 E1（§5-4）はどちらも規則で不成立。**Phase 2・Phase 3 は実施しない**。残作業は `TreePath` の引き方の最適化（main-tp）を統合と切り離して単独で着地させること（設計書 §12-2）。
 - **ブランチ**: Phase ごとに 1 本（§1 の表）。

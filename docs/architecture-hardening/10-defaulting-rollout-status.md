@@ -1,4 +1,5 @@
 # 10. Defaulting and roll-out status, and what remains
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Last updated: 2026-07-16
 

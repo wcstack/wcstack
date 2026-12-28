@@ -1,4 +1,5 @@
 # サーバーが描いた一覧を wcstack が引き継ぐ
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [server-markup-format.md](./server-markup-format.md)
 

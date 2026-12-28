@@ -1,4 +1,5 @@
 # framework adapter のバインド成立制約
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-08-01
 - **状態**: 設計判断記録。**Phase A1-A4 まで実施済み**（A1 = Shell の property upgrade 実装、

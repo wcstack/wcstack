@@ -1,4 +1,5 @@
 # wcstack on Django
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [django.ja.md](./django.ja.md) · Other servers: [server-frameworks.md](../server-frameworks.md)
 

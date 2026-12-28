@@ -12,7 +12,6 @@
 import type {
   LanguagePlugin,
   VirtualCode,
-  IScriptSnapshot,
   CodeMapping,
   CodeInformation,
 } from '@volar/language-core';

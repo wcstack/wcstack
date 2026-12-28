@@ -1,4 +1,5 @@
 # wcstack タイミングと発火の契約 (Timing & Firing Contract)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: `@wcstack/state` の binder / `$stream` と、wc-bindable 準拠の非同期プリミティブタグ群（`@wcstack/fetch` / `@wcstack/intersection` ほか）を組み合わせて使うアプリ・example 作者
 - **状態**: 参照ドキュメント（リファレンス）。各項目は現行の参照実装の挙動を記述する。挙動を変える場合はこの文書も更新すること

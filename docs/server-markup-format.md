@@ -1,4 +1,5 @@
 # wcstack takes over a list the server drew
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [server-markup-format.ja.md](./server-markup-format.ja.md)
 

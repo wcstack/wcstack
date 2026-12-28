@@ -1,6 +1,7 @@
 # DevTools Hook Protocol 設計 (devtools-hook-protocol)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
-- Status: **v1 実装完了（2026-07-14・未リリース）** — UI 側は [devtools-tag-design.md](devtools-tag-design.md)。
+- Status: **v1 実装完了（2026-07-14）** — UI 側は [devtools-tag-design.md](devtools-tag-design.md)。
   実装: ランタイム側 = packages/state/src/devtools/（bridge + 計装 5 点）、
   消費者側 = packages/devtools/src/protocol/。受け入れゲート §7 は全て通過
   （state 1747 tests / jsfb-verify 計装前後一致 / detach 残留ゼロテスト）。

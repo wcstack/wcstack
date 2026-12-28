@@ -1,4 +1,5 @@
 # 誤りの目録
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [mistake-catalogue.md](./mistake-catalogue.md)
 

@@ -1,4 +1,5 @@
 # state のスクリプトが書くもの — 本体ごとの書き込み集合から作る検査
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 調査と実装、2026-11-07。著者が推奨の範囲・core の変更・この文書を同日に採った（§5）。作業は 4.17 の minor に入る（§6）。
 - **English**: [script-write-checks.md](./script-write-checks.md)

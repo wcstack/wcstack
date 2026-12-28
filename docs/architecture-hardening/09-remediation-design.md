@@ -1,4 +1,5 @@
 # The remediation design across the eight topics
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Written**: 2026-07-14
 - **Status**: an integrated design proposal (not adopted, not implemented)

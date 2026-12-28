@@ -1,4 +1,5 @@
 # State 次期メジャー 配線分離の設計案（草案）
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **English**: [state-next-major-wiring-design.md](./state-next-major-wiring-design.md)
 

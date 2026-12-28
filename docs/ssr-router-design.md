@@ -1,4 +1,5 @@
 # router SSR 設計 — サーバーでの初期ルート描画とクライアント採用
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Status: 全フェーズ（1〜4）実装済み
 Scope: `@wcstack/server`（レンダリング基盤）、`@wcstack/router`（SSR モード対応）、`@wcstack/state`（Phase 3 のみ・スナップショット順序）

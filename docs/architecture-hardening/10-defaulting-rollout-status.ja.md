@@ -1,4 +1,5 @@
 # 10 既定化・横展開ステータスと残作業
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 最終更新: 2026-07-16
 

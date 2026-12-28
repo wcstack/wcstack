@@ -1,7 +1,8 @@
 # Reflecting output state into CSS — the design for adopting CustomStateSet (`:state()`) across the board
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Date**: 2026-07-09 (revised the same day: the additional debug-observability spec of §3.8 was decided and folded in)
-- **Status**: design settled (the decision gates are passed; implementation not started), with a change plan
+- **Status**: design settled (the decision gates are passed) and implemented in every I/O node
 - **How it came about**: an investigation into why the CSS selector `wcs-fetch[loading]` never matches (though it is syntactically valid) grew into a cross-cutting design for "making output state selectable from CSS". Seven questions were put, and the decisions below were obtained.
 - **See also**: [async-io-node-guidelines.md](async-io-node-guidelines.md) (§0 invariants, §4.2 derived getters), [timing-and-firing-contract.md](timing-and-firing-contract.md)
 - **日本語版**: [custom-state-reflection-design.ja.md](custom-state-reflection-design.ja.md)

@@ -1,4 +1,5 @@
 # I/O ノードのパターンテスト導入計画
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 **状態**: 実装提案（2026-09-15）。この文書の追加時点では、新しいテスト・runner・CI ジョブは未実装。
 

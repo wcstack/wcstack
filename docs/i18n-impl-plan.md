@@ -1,4 +1,5 @@
 # 実装計画: i18n / l10n
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-08-27。**Phase 0〜4 完了・main 着地済み**（PR#186〜#192）。残るのは**リリースのみ**（末尾の「リリース時の作業」・ユーザー操作）。設計の正本は [i18n-design.md](./i18n-design.md)（以下「設計書」）。本書はその §13 を着手可能なタスク粒度・受け入れ条件・完了条件に展開した手順書。**注記（2026-09-06）**: Phase 4 の「完了」は再スコープ後の姿に対してであり、原受け入れ条件 P14 / S8 は満たしていない（§5 の各行と §9 に記録）。
 - **初稿計画（クロス state 読み取り前提）は破棄した。** D1（ライブ切替）を降ろしたことで、**`@wcstack/state` の core には一切触らない**計画になった。[state-cross-state-read-design.md](./state-cross-state-read-design.md) への依存は無い。

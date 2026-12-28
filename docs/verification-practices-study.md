@@ -1,4 +1,5 @@
 # Verification practices from the Claude Code team — a study
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study, 2026-11-21. The author took the recommended order the same day (§3). §4 records the work as it lands.
 - **Source**: Addy Osmani, [How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/) (2026-11-16), called *the article* below.

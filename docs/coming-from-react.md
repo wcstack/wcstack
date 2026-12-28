@@ -1,4 +1,5 @@
 # Coming from React
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 For someone who knows React and is about to write — or move — an app with wcstack. It comes from the
 `street-reports` seam app ([seam-apps.md](./seam-apps.md)): a working React 19 app (react-router, effects with

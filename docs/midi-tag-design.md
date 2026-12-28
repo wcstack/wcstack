@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/midi`（`<wcs-midi>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: ✅ 設計確定（2026-08-02）。**[handle graph wiring ADR](./architecture-hardening/14-handle-graph-wiring.ja.md) に依存しない**（ハンドルもグラフも持たない）。実装計画は [audio-impl-plan.ja.md](./audio-impl-plan.ja.md) Phase A。
 - **対象 WebAPI**: Web MIDI API（`navigator.requestMIDIAccess({sysex})`、`MIDIAccess`、`MIDIInput` / `MIDIOutput`、`midimessage` イベント、`statechange` イベント、`MIDIOutput.send()`）。

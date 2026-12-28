@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/defined`（`<wcs-defined>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`packages/defined`）。本文書は実装時の論点整理と決定事項の記録。
 - **対象 WebAPI**: Custom Elements Registry（`customElements.whenDefined(tag)` ＋ `customElements.get(tag)`）

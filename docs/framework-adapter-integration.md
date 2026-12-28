@@ -1,4 +1,5 @@
 # Embedding wcstack elements in a framework app
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Written**: 2026-08-01
 - **Updated**: 2026-10-20 — §2, §3, §4, §5 and §6–§10 from the fw-inventory seam app (React 19 and Vue 3

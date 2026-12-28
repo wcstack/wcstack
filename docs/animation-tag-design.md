@@ -1,4 +1,5 @@
 # 設計メモ: `<wcs-animation>`（Web Animations API）— 見送り
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 - **状態**: 見送り（2026-11-21、著者）。実装しない。見直すときの出発点として、提案・調査・実験の結果を残す。2026-12-06 に試作で §4 の論点を確かめ、作るときの形を決めた（§8、§9）。見送りの判断は変えていない（§7）。
 - **対象 WebAPI**: Web Animations（`Animation` と `KeyframeEffect`。`new Animation(new KeyframeEffect(target, keyframes, timing))`）

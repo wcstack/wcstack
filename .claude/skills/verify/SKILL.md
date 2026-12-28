@@ -7,6 +7,19 @@ description: Run what CI would check for the change in this wcstack checkout —
 
 CI selects the packages a change affects and runs each one's checks. `scripts/verify.mjs` holds that selection — ci.yml's `detect-changes` calls it — so running it here checks what CI would.
 
+## Before the tests: take away
+
+Do this once the change works and before writing its tests. The coverage thresholds are close to 100 %, so a needless branch soon gets a test of its own, and both then look needed.
+
+Give the diff to a fresh context (a subagent, or a new session) that did not write it, and ask only for what can go. It adds nothing, renames nothing and fixes nothing:
+
+- a guard against a value no caller passes, a `?.` or `??` on something never absent, a `try` around what does not throw;
+- a helper, option, parameter or export with no user in `src`, or with one caller and no name worth having;
+- a copy of code another package has: use `protocol/` or `io-core/`, or say why not;
+- a comment that repeats the code, tells the change's history, or explains why unused code stays.
+
+For each one, name the callers you checked. Keep what guards a trust boundary (docs/SECURITY.md), a browser that lacks an API, or the never-throw rule of docs/async-io-node-guidelines.md. Later, a surviving `?.` mutant of the mutation job points at the same thing: a guard no test needs. Delete the guard if no caller needs it; otherwise test it.
+
 ## Steps
 
 1. **Quick tier, before each commit** (seconds to a few minutes):

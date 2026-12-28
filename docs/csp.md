@@ -1,4 +1,5 @@
 # wcstack and Content-Security-Policy (CSP compatibility guide)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: anyone running wcstack on a page that enforces a CSP, and implementers making changes that touch CSP
 - **Status**: normative. The directive requirements in the tables below are statements of fact about the implementation; a change to one MUST update the other

@@ -1,4 +1,5 @@
 # Migrating to 5.0 (from 4.x)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Status**: for 5.0.0, on npm `latest` since 2026-12-27. The defaults 5.0 changes, how a page learns that it is affected — 4.34 – 4.37 announce them — and what to write so that the page does the same before and after. The decisions are in [v5-direction-2026-11.md](./v5-direction-2026-11.md) (ja) §8.
 - **日本語**: [migration-v5.ja.md](./migration-v5.ja.md)

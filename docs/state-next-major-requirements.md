@@ -1,4 +1,5 @@
 # State next-major requirements
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **日本語**: [state-next-major-requirements.ja.md](./state-next-major-requirements.ja.md)
 

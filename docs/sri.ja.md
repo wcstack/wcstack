@@ -1,4 +1,5 @@
 # wcstack と Subresource Integrity (SRI 運用ガイド)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: CDN から wcstack を読み込むページで、配信経路の改竄を検出したい利用者。および配布物のレイアウトを変える実装者
 - **状態**: 規範ドキュメント（normative）。`dist/auto.min.js` が静的 import を持たないことは SRI 成立の前提条件であり、これを壊す変更をしてはならない（MUST NOT）

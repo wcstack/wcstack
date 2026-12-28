@@ -1,4 +1,5 @@
 # wcstack と TypeScript
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **状態**: wcstack で*アプリを作る*ときの TypeScript に関する唯一の入口（パッケージ自体の開発向けではない）。2026-08-30 に [app-testing-and-typescript-impl-plan.md](./app-testing-and-typescript-impl-plan.md) と並行して起草。*予定* と付いた節は同計画の Phase で実装される。
 - **対象**: wcstack パッケージを `npm install` して `tsc` を回すプロジェクト。CDN だけのページ（Import Map・`https://esm.run/...`）にも §2 は届く — 検証器の仕事は HTML と manifest だけで成立する — が、§3 と §4 はパッケージの型が TypeScript プログラムに載っている必要がある。

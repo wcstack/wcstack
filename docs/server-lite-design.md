@@ -1,4 +1,5 @@
 # Design: server rendering without a DOM (`@wcstack/server-lite`)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [日本語](./server-lite-design.ja.md)
 

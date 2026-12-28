@@ -1,4 +1,5 @@
 # Study: working with Rails
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 [日本語](./rails-integration-study.ja.md)
 

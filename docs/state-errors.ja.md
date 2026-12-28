@@ -1,4 +1,5 @@
 # @wcstack/state 4.0 のメッセージ番号
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: 番号（`#501`）の付いた `[@wcstack/state]` のメッセージを読む人。とくに、診断の後付けを入れずに分割の `/core` を読み込むページ
 - **状態**: リファレンス。`@wcstack/state` 4.0 の `src/messages.ts`（番号）と `src/diagnostics/messages.ts`（コードと文面）から生成した。番号は足すだけで、一度付いた番号の意味は版をまたいで変わらない。表に無い番号（118）は割り当てていない

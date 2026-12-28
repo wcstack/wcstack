@@ -1,4 +1,5 @@
 # wcstack と Content-Security-Policy (CSP 互換性ガイド)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: CSP を敷いたページで wcstack を使う利用者、および CSP に触れる変更を入れる実装者
 - **状態**: 規範ドキュメント（normative）。表に載っているディレクティブ要求は実装の事実であり、変更する場合は本書も同時に更新すること（MUST）

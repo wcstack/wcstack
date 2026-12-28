@@ -1,4 +1,5 @@
 # I/O node pattern testing implementation plan
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 **Status**: Implementation proposal (2026-09-15). The new tests, runner, and CI jobs described here have not been implemented with this document.
 

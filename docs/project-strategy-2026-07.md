@@ -1,4 +1,5 @@
 # wcstack プロジェクト戦略（2026-07）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **日付**: 2026-07-08
 - **ステータス**: 提言（採択待ち。§3 の目的関数ゲートのみ要決定）

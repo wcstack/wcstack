@@ -1,4 +1,5 @@
 # 規模の検証の結果
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - happy-dom: 2026-10-06T16:02:03.813Z
 - Chromium: 2026-10-06T16:02:22.416Z（index.esm.js（packages/state の src から build。4.0.0-rc.5 + 規模の修正））

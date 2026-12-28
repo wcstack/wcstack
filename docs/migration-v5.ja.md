@@ -1,4 +1,5 @@
 # 5.0 への移行（4.x から）
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **状態**: 5.0.0 の手引き（2026-12-27 から npm の `latest`）。5.0 が変える既定、ページがそれに当たると分かる方法（4.34〜4.37 が予告する）、変わる前と後で同じに動く書き方をまとめる。決定は [v5-direction-2026-11.md](./v5-direction-2026-11.md) の §8。
 - **English**: [migration-v5.md](./migration-v5.md)

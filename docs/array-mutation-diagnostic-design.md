@@ -1,4 +1,5 @@
 # wcs/array-mutation 診断 — 設計＆実装計画
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 `<wcs-state>` インラインスクリプト内の「配列への破壊的操作」を静的検出する新診断の設計文書。
 バリデータコア（`packages/vscode-wcs`）に実装し、VS Code 拡張と `@wcstack/lint` CLI（`wcs-validate`）の

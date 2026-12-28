@@ -1,4 +1,5 @@
 # wc-bindable-protocol 改訂提案: `bind()` に「まだ定義されていない」を扱わせる
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: `@wc-bindable/core` の `bind()` / `isWcBindable()` と、SPEC.md の Discovery API contract・
   Initial sync・Teardown Contract の各節。あわせて各 framework adapter の推奨実装。

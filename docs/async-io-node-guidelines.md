@@ -1,4 +1,5 @@
 # wcstack async I/O node authoring guidelines
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: implementers adding a new async I/O node package to `@wcstack` — a Web API turned into a declarative tag (`@wcstack/fetch` / `geolocation` / `clipboard` / `sse` / `broadcast` / `worker` / `wakelock` / `intersection` / `resize` / `speech` / `permission` / `notification`, and the rest)
 - **Status**: normative. "MUST / SHOULD / MAY" carry their RFC 2119 meaning. A new node MUST NOT be implemented against what is written here. Where a deviation is unavoidable, record the reason in the package's design document (`docs/<name>-tag-design.md`)

@@ -1,4 +1,5 @@
 # 画面とセンサーの API
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [device-apis.md](./device-apis.md)
 

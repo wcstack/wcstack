@@ -1,4 +1,5 @@
 # State バンドルサイズ解析
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 **English**: [state-bundle-size-analysis.md](./state-bundle-size-analysis.md)
 

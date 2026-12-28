@@ -1,4 +1,5 @@
 # wc-bindable SPEC 改訂提案: undefined 書き込みの扱いを規範化する
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: wc-bindable-protocol リポジトリ（SPEC.md, protocol = `"wc-bindable"`, version 1）
 - **提案元の文脈**: wcstack（@wcstack/state の binder ＋ @wcstack/fetch ほか wc-bindable 準拠タグ群）

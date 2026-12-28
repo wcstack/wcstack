@@ -1,4 +1,5 @@
 # 直近の ES20xx 採用機能の活用検討
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 検討（2026-12-01）。ECMAScript 2024・2025・2026（および Stage 4 到達済みの ES2027 予定機能・ECMA-402 追加機能）をリポジトリ全体と突き合わせ、実行環境・バンドルサイズの実測結果と段階的な導入方針を記録する。v5 への取り込みは 2026-12-01 に決まった（§6）。
 - **関連**: [v5-direction-2026-11.md](./v5-direction-2026-11.md)、[script-write-checks.ja.md](./script-write-checks.ja.md)、[mistake-catalogue.ja.md](./mistake-catalogue.ja.md)、[state-bundle-size-analysis.ja.md](./state-bundle-size-analysis.ja.md)

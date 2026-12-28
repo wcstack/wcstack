@@ -1,4 +1,5 @@
 # Investigation record: two races in state binding initialization (load-before-bind clobber / a silently dropped initial apply to an undefined element)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: **resolved** (2026-07-12; investigated and fixed the same day).
   - **Bug 2 = option A implemented**: added `packages/state/src/apply/scheduleDeferredApply.ts`, which schedules a whenDefined re-application from `applyChange`'s skip branch (made symmetric with two-way attach and deferred spread). Unit test = `packages/state/__tests__/integration.applyDeferred.test.ts` (happy-dom replaces nodes, so it covers only the no-op / error / duplicate-registration guard); the real-browser regression for the happy path = `e2e/tests/state-deferred-apply.spec.ts` plus `e2e/fixtures/deferred-apply.html`. All state tests, the coverage thresholds (100/97/100/100), lint, and build are green.

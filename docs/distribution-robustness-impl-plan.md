@@ -1,4 +1,5 @@
 # 実装計画: 配布・CI 構造強化 — 合成バンドル / 同期完全性ガード / 鮮度ゲート
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 起草(2026-08-29)→ 同日、3 視点アドバーサリアルレビュー反映 → 全決定確定(D2 = 案 A、4-12(e) = Rules 表据え置き+本番節で回収)→ **全 4 Phase 実装完了**。Phase 1 = PR#209、Phase 2 = PR#210、Phase 3 = PR#211、Phase 4 = 本計画最終 PR。実バンドル = 219,440 B min / 60,858 B gzip(.NET GZipStream Optimal 計測。gzip 実装・レベルで ±0.5% 変動)。ベースライン一巡(2-0)はドリフトなし green。**未リリース** — リリース時の追随は §6。
 - **経緯**: 外部レビューの指摘 3 点(①合成バンドル不在 ②copy-distribution の登録漏れ漂流 ③vscode-wcs / lint が変更検知マトリクス外)への対処。①はレベル 2(単一リクエスト化の実体まで)、②③は全部実施、が採択済みの方針。

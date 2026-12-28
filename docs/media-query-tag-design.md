@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/media-query`（`<wcs-media-query>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み。本文書は実装時の論点整理と決定事項のスナップショットであり、設計意図の参照用に保持している。
 - **対象 WebAPI**: CSSOM View `window.matchMedia()`（`MediaQueryList` の `matches` / `media` と `change` イベント）

@@ -42,6 +42,8 @@ jobs:
               ':(exclude)packages/*/src/protocol/*' \
               ':(exclude)packages/*/src/core/operationLane.ts' \
               ':(exclude)packages/*/src/core/platformCapability.ts' \
+              ':(exclude)packages/*/src/core/reconnectWait.ts' \
+              ':(exclude)packages/*/src/core/sensorLifecycle.ts' \
               ':(exclude)packages/mcp/*' ':(exclude)packages/testing/*' \
               ':(exclude)packages/vscode-wcs/*' ':(exclude)packages/wcstack/*' \
             | cut -d/ -f2 | sort -u | jq -Rnc '[inputs]')
@@ -119,6 +121,8 @@ jobs:
             --exclude 'src/protocol/**' \
             --exclude 'src/core/operationLane.ts' \
             --exclude 'src/core/platformCapability.ts' \
+            --exclude 'src/core/reconnectWait.ts' \
+            --exclude 'src/core/sensorLifecycle.ts' \
             | sed -uE "s#^(::[a-z]+ file=)#\1packages/$PACKAGE/#" \
             | tee "$RUNNER_TEMP/mutation.txt"
       - name: Job summary

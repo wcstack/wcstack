@@ -1,4 +1,5 @@
 # wcstack docs
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 Design documents, implementation plans, and spec proposals. Per-package `README.md` remains the normative reference for that package's public surface; the documents here cover cross-package contracts and the reasoning behind them.
 
@@ -17,6 +18,19 @@ Four rules go with it:
 2. **While the migration is unfinished, a link from an English document to a not-yet-translated file is marked `(ja)`** on first mention — repeating it on every inline line-link to the same document would be noise. That is honest about where the reader lands. Drop the marker when the target is translated.
 3. **Rename only when the English version is ready.** Moving a Japanese file to `.ja.md` before its `.md` exists breaks every existing reference to `docs/<name>.md` from code, examples, and READMEs.
 4. **A reference to a file that no longer exists is a commit permalink.** A relative link 404s and the line numbers cited alongside it stop meaning anything, so point at the last commit that still had the file — `https://github.com/wcstack/wcstack/blob/<full-sha>/<path>#L<n>` — and name the deleting commit on first mention. This is the one place absolute URLs are correct; everything that still exists stays relative. The synth-playground prototype `wcs-synth.js` (deleted in `cbd5598e`, cited at `1e26a2a9`) is the case this rule was written for.
+
+## Document status
+
+The second line of every document says what it is, as an HTML comment. A page on GitHub does not show it; whoever reads the file, an AI above all, does.
+
+| `doc-status` | What it says |
+|---|---|
+| `current` | Describes today's behavior. A change to the behavior changes the document too |
+| `record` | What was decided or measured at its date. Not a statement about today |
+| `proposal` | Not built, or not decided |
+| `superseded` | Replaced or rejected; kept for the reasons |
+
+Documents do not move to an archive: sources, tests and READMEs name them by path in more than 2,000 places. When one is overtaken, change its status. `node scripts/doc-status.mjs` checks the lines, and that what a `current` document names still exists; `--index` lists the documents by status.
 
 ## Migration status
 

@@ -1,4 +1,5 @@
 # 類似IOノード バッチ実装計画
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 - **対象**: [io-node-candidate-screening.md](./io-node-candidate-screening.md) / [io-node-candidate-implementation-notes.md](./io-node-candidate-implementation-notes.md) で洗い出した候補のうち、**実装パターンが共通するものをバッチにまとめ**、共有アーキタイプの実装仕様を先に確定する
 - **状態**: 計画ドキュメント（非規範）。ここでの仕様確定は「バッチ内で使い回す設計の答え合わせ」であり、個別ノードの実装着手時は依然として `docs/<name>-tag-design.md` の起草が必要（[async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) §1 MUST）。本書はその起草を高速化するための下敷き

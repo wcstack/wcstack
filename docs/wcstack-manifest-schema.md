@@ -1,4 +1,5 @@
 # `wcstack.manifest.json` — sidecar schema and resolution rules
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Status**: Normative for the Phase 5a static-contract subsystem (`docs/architecture-hardening/09-remediation-design.ja.md` §7 / §7.1 / §11 decision gate "sidecar の探索・merge 規則", 決定時点 = *phase 5a 着手前*).
 - **Scope**: fixes the envelope, the artifact separation (package vs application), the JSON-Schema subset, and — as the decision gate requires — **discovery order, package resolution, same-name tag/filter collision, and override forbid/allow**, so there is **no implicit last-file-wins merge**.

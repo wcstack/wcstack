@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/speech`（`<wcs-speak>` / `<wcs-listen>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`packages/speech`）。本文書は実装時の論点整理と決定事項の記録。
 - **対象 WebAPI**: SpeechSynthesis（TTS / 発話）＋ SpeechRecognition（STT / 認識）
