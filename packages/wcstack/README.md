@@ -405,6 +405,7 @@ export default {
 - **Bind user text with `textContent:`, `{{ }}` or a comment binding.** A value a binding writes is never read as a binding: `{{ }}` or `data-wcs` inside a value stays literal.
 - **`innerHTML:` / `html:` only with HTML you sanitized** — install a sanitizing Trusted Types policy (`docs/csp.md` §7).
 - **`href:` / `src:` do not write a `javascript:` URL, and `attr.on*:` is refused** — since 5.0, in this bundle and the full entries (the `script-guard` add-on): the URL is not written and is reported (`[wcs/javascript-url]`), and an `attr.on*:` binding fails the page's initialization. Bind the event instead (`onclick:` with a method of the state). Up to 4.x both were written as they were. Other URLs are not checked: validate the value, and use a CSP whose `script-src` has no `'unsafe-inline'`.
+- **Never put a secret in the state or the page** — every visitor can read it. Keep it on the server: [Publishing](#publishing).
 - **Never put user content into the page's markup** — a server template that is not wcstack SSR, or HTML your code inserts. The page walk reads every `{{ … }}`, `data-wcs` attribute and comment binding (`<!--@@: x-->`) in the markup as a binding (client-side template injection), and `$behavior.enableMustache: false` does not stop comment bindings. Since 4.3, an element marked `data-wcs-ignore` is not walked, with everything in it — mark the element a server template fills with user content. Better still, deliver such content as state data — a `<script type="application/json">` read with `state="id"`, a `src=` module, `fetch` — and bind it with `textContent:`.
 
 ---
@@ -435,6 +436,52 @@ An old filter name or `substr` fails initialization with `[wcs/filter-unknown]` 
 - **One object in two arrays no getter relates** (`backup = items; items = items.filter(…)`, both rendered): a write below one row does not reach the other row's bindings and row getters. (At two positions of *one* list it does, since 4.3.) Do not write below such a row; replace the object in the top-level list instead, as the app above does (`toggle()` reassigns `todos` with a new object for the changed item, and the checkbox is `checked#ro:`). Arrays a getter relates are fine: with `get shown()` returning a filtered copy of `todos`, a write below a row of either list reaches the other's row, `todos.*` readers and the filter.
 
 Details: the migration guide, [§5](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md#5-known-limitations).
+
+---
+
+## Publishing
+
+There is no build output: what you publish is the files you wrote. Pin the version in every CDN URL first (`https://cdn.jsdelivr.net/npm/wcstack@5.1.0/dist/auto.min.js`), so a later release does not change a live page.
+
+| The app | Publish it on |
+|---|---|
+| calls no API, or only APIs the browser may call without a secret | any static host, the files as they are |
+| needs an API key or another secret, a database, or HTML rendered on the server ([`@wcstack/server`](https://cdn.jsdelivr.net/npm/@wcstack/server/README.md)) | a host that runs a server |
+
+**Never put a secret in the page.** An API key in the state, in a `<wcs-fetch-header>`, in a `url` or in any file the browser loads can be read by every visitor, and `enable-ssr` writes the state's data into the HTML. Keep it in an environment variable of the server, let the server call the API, and have the page call the server:
+
+```js
+// server.js — Node 18+, no dependencies
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+
+createServer(async (req, res) => {
+  try {
+    if (req.url === "/api/quote") {
+      const upstream = await fetch("https://api.example.com/quote", {
+        headers: { Authorization: `Bearer ${process.env.API_KEY}` },
+      });
+      res.writeHead(upstream.status, { "Content-Type": "application/json" });
+      return res.end(await upstream.text());
+    }
+    const html = await readFile(new URL("./index.html", import.meta.url));
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(html);
+  } catch {
+    if (!res.headersSent) res.writeHead(502);
+    res.end();
+  }
+}).listen(process.env.PORT || 3000);
+```
+
+```html
+<wcs-fetch url="/api/quote" data-wcs="value: quote; error: quoteError"></wcs-fetch>
+```
+
+- This server answers every other path with `index.html`. An app with more files serves them too, from a folder that holds nothing else — never the folder with the server's code or its `.env`.
+- Anyone who can open the page can call `/api/quote`, and spends your key. Check who is asking on the server, or limit the rate; a route guard runs in the browser and protects nothing there.
+- Listen on the port the host gives (`process.env.PORT`), on all interfaces — not on `127.0.0.1`. Many hosts lose the server's memory and local files when it restarts: keep data in a database.
+- With `<wcs-router>`, `/products/3` must answer with `index.html` when it is opened directly (the "SPA fallback" setting of a static host). Under a subfolder, such as a GitHub Pages project site, write `<base href="/repository/">`.
 
 ---
 

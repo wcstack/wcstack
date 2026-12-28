@@ -41,7 +41,7 @@ These are decisions, not vulnerabilities. A report or a review finding that come
 | wcstack does not | So the page |
 |---|---|
 | Sanitize HTML. With no policy installed, the HTML sinks write what they are given | binds user content as text, or installs a sanitizing policy |
-| Check values. A `javascript:` URL in `href:` and a handler string in `attr.onclick:` are written as they are | validates URLs, and runs under a CSP without `unsafe-inline` |
+| Check every value. Since 5.0 the `script-guard` add-on, which the full entries and `wcstack/auto` install, does not write a `javascript:` URL to `href` / `src` and refuses `attr.on*:`. Without it (`/core`, or a split auto page that does not name it) both are written as they are, and other URLs (`action`, `formaction`, other schemes, …) are never checked ([state README, Security](../packages/state/README.md#security)) | validates URLs, installs `script-guard` on a `/core` or split page, and runs under a CSP without `unsafe-inline` |
 | Tell its author's markup from a user's. User content written into the markup is bound (client-side template injection) | keeps user content in the state, or marks its element `data-wcs-ignore` |
 | Authorize. A route guard runs in the browser and decides what is shown | checks every request on the server |
 | Hide the state. The page's scripts can read it, devtools shows it, and `enable-ssr` writes its data into the HTML | keeps secrets on the server |
