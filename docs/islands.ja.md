@@ -91,6 +91,8 @@ export default {
 
 ## 差し込んだマークアップを渡す
 
+**Turbo では、スクリプト 1 つがこれを引き受けます。** 「戻る」と morph も含みます: [`@wcstack/turbo`](../packages/turbo/README.ja.md)（5.2（未リリース）から）。以下は、htmx やほかの入れ方と、それより前の版のためのものです。
+
 ```js
 const binder = () => globalThis[Symbol.for("wcstack.binder")];
 const REGIONS = "#results, #booking";   // ページの htmx が入れ替える領域

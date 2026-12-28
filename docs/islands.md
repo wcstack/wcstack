@@ -91,6 +91,8 @@ The page is bound with the declared values, and the server's are written after t
 
 ## Handing over inserted markup
 
+**With Turbo, one script does this**, and Back and morphing too: [`@wcstack/turbo`](../packages/turbo/README.md), since 5.2 (not released yet). What follows is for htmx, for other inserters, and for earlier versions.
+
 ```js
 const binder = () => globalThis[Symbol.for("wcstack.binder")];
 const REGIONS = "#results, #booking";   // the regions the page's htmx swaps into
