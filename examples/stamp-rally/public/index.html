@@ -22,6 +22,7 @@
   <script type="module" src="https://esm.run/@wcstack/screen-orientation/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/picture-in-picture/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/pointer-lock/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/pointer-drag/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/share/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/contacts/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/eyedropper/auto"></script>
@@ -108,6 +109,8 @@
   command.requestFullscreen: $command.certFsRequest; command.exitFullscreen: $command.certFsExit"></wcs-fullscreen>
 <wcs-pointer-lock target="#viewer-strip" data-wcs="supported: pointerLockSupported; active: pointerLocked; errorInfo: pointerLockErrorInfo;
   command.requestPointerLock: $command.pointerLockRequest; command.exitPointerLock: $command.pointerLockExit"></wcs-pointer-lock>
+<wcs-pointer-drag target="#viewer-strip" data-wcs="eventToken.start: viewerDragStart; eventToken.move: viewerDragged;
+  command.cancel: $command.viewerDragCancel"></wcs-pointer-drag>
 <wcs-pip target="#guide-video" data-wcs="supported: pipSupported; active: pipActive; errorInfo: pipErrorInfo;
   command.requestPictureInPicture: $command.pipRequest; command.exitPictureInPicture: $command.pipExit"></wcs-pip>
 <wcs-share data-wcs="supported: shareSupported; loading: shareLoading; cancelled: shareCancelled; error: shareError; eventToken.value: shared; command.share: $command.share"></wcs-share>
@@ -371,8 +374,7 @@
     <div id="viewer" class="viewer" data-wcs="class.fullscreen: viewerFs">
       <div id="viewer-strip" class="strip" tabindex="0" role="img" aria-label="むかしの風景（左右に動かして見回せます）"
         data-wcs="style.backgroundImage: panoUrl; style.backgroundPositionX: stripPosition; attr.data-angle: viewAngleRounded;
-          onpointerdown#direct: viewerPointerDown; onpointermove#direct: viewerPointerMove; onpointerup#direct: viewerPointerUp;
-          onpointercancel#direct: viewerPointerUp; onmousemove#direct: viewerMouseMove; onkeydown: viewerKey"></div>
+          onpointerdown: viewerPointerDown; onmousemove#direct: viewerMouseMove; onkeydown: viewerKey"></div>
       <p class="viewer-hint" data-wcs="textContent: mouseLookHint"></p>
       <button type="button" class="viewer-fs" data-wcs="hidden: canFullscreen|not; onclick: toggleViewerFs; textContent: viewerButtonLabel"></button>
     </div>

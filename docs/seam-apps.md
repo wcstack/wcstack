@@ -711,7 +711,7 @@ After 4.24.0 the app moved into `examples/town-archive/` (its server on `example
 - the raw copies of the list kept beside the state — a loop over the list through the state was never slow (the claim that did not reproduce, above).
 
 What stays, and is the page's own:
-- The public list renders only the rows near the screen, from one passive `scroll` listener: no wcstack element reports the scroll position (the design question, recorded).
+- The public list renders only the rows near the screen, from one passive `scroll` listener: no wcstack element reports the scroll position (the design question, recorded). Since 5.1 `<wcs-scroll>` does, and the example uses it.
 - The page places itself after a navigation: the row to come back to may not be in the document, so it cannot navigate to the row's fragment as a list that keeps its rows does.
 - The sentinels are `<wcs-intersect>`, one at each end: the list grows at both ends after a jump to a decade.
 - The cards are plain `<a>` with a delegated handler that notes which card was opened, and the ★ is a button beside the link.

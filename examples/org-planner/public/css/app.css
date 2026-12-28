@@ -52,7 +52,7 @@ nav.views a.active { background: #fff; border-color: #e5e7eb; color: #111; font-
 .hint { color: #6b7280; }
 /* chart */
 .chart-view { padding-bottom: 0; }
-.chart { flex: 1; width: 100%; min-height: 0; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; touch-action: none; user-select: none; }
+.chart { flex: 1; width: 100%; min-height: 0; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; touch-action: none; user-select: none; cursor: grab; }
 .chart .lines path { fill: none; stroke: #9aa4b2; stroke-width: 1.2; }
 .chart g.box rect { fill: #fff; stroke: #94a3b8; stroke-width: 1.2; }
 .chart g.box.dept rect { fill: #eff6ff; stroke: #2563eb; }
@@ -88,6 +88,7 @@ table.diff tr.selected { background: #dbe7ff; }
 .compare .col { overflow: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: .3rem; }
 .compare h2 { font-size: .95rem; margin: .2rem .3rem; }
 /* drag & dialog */
+html:has(wcs-pointer-drag:state(dragging)) { cursor: grabbing; } /* (the page has the pointer during a drag) */
 .drag-ghost { position: fixed; left: 0; top: 0; pointer-events: none; background: #fde2e2; border: 1px solid #d33; padding: .2rem .5rem; border-radius: 6px; font-size: .85rem; z-index: 50; box-shadow: 0 2px 8px rgba(0,0,0,.2); white-space: nowrap; }
 .drag-ghost.valid { background: #d8f5df; border-color: #2f9e57; }
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.35); display: grid; place-items: center; z-index: 60; }

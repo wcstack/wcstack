@@ -52,15 +52,15 @@ await するのは避けてください — あの Promise は「永久に regis
 | [`state-custom-states/`](state-custom-states/) | fetch + websocket + state（`:state()` ショーケース） | `node examples/state-custom-states/server.js`（[websocket-chat の shared インストール](websocket-chat/README.ja.md#セットアップ)が必要） | :3303 |
 | [`state-devtools-playground/`](state-devtools-playground/) | devtools + state + timer（オーバーレイインスペクタのデモ） | 任意の静的サーバー | — |
 | [`state-intersect-fetch/`](state-intersect-fetch/) | intersection + fetch + state（2 つの I/O ノードを state でつなぐ: event token で受け、command token で動かす） | `node examples/state-intersect-fetch/server.js` | :3000 |
-| [`state-intersect-scroll/`](state-intersect-scroll/) | intersection + state（`$stream` の switchMap restart + 有界リトライ、`$watch` での feed の累積） | `node examples/state-intersect-scroll/server.js` | :3000 |
+| [`state-intersect-scroll/`](state-intersect-scroll/) | intersection + scroll + state（`$stream` の switchMap restart + 有界リトライ、`$watch` での feed の累積） | `node examples/state-intersect-scroll/server.js` | :3000 |
 | [`state-notification-chat/`](state-notification-chat/) | notification + permission + state | 任意の静的サーバー | — |
 | [`state-permission-banner/`](state-permission-banner/) | geolocation + permission + state | 任意の静的サーバー | — |
 | [`state-pomodoro/`](state-pomodoro/) | timer + wakelock + notification + state | 任意の静的サーバー（secure context 必須） | — |
 | [`state-search/`](state-search/) | fetch + debounce + state | `node examples/state-search/server.js` | :3000 |
 | [`state-sse-dashboard/`](state-sse-dashboard/) | sse + state（`$stream`）+ network — 1 フィード・2 流儀 | `node examples/state-sse-dashboard/server.js` | :3000 |
-| [`state-tilt-maze/`](state-tilt-maze/) | tilt + accelerometer + raf + wakelock + defined + state（センサーゲーム） | 任意の静的サーバー（secure context 必須） | — |
+| [`state-tilt-maze/`](state-tilt-maze/) | tilt + accelerometer + raf + wakelock + pointer-drag + defined + state（センサーゲーム） | 任意の静的サーバー（secure context 必須） | — |
 | [`signals-live-search/`](signals-live-search/) | signals + fetch | `node examples/signals-live-search/server.js` | :3000 |
-| [`signals-tilt-maze/`](signals-tilt-maze/) | signals × `state-tilt-maze` と同じ 4 センサーノード（コア差し替え比較） | 任意の静的サーバー（secure context 必須） | — |
+| [`signals-tilt-maze/`](signals-tilt-maze/) | signals × `state-tilt-maze` と同じ 5 つの I/O ノード（コア差し替え比較） | 任意の静的サーバー（secure context 必須） | — |
 | [`ssr/`](ssr/) | @wcstack/server（SSR + ハイドレーション） | `cd examples/ssr && npm install && node server.js` | :3001 |
 | [`synth-playground/`](synth-playground/) | 🎹 audio + midi + state（マークアップで書くモジュラーシンセ） | 任意の静的サーバー | — |
 

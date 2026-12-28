@@ -362,6 +362,38 @@ test("refused drops: a 係 onto a 係, onto a 職員 — nothing moves", async (
   expect(errors).toEqual([]);
 });
 
+// (added with <wcs-pointer-drag>) what is around a drag: Escape gives it up, a press that does not move is a click, and
+// the chart's background pans.
+test("Escape gives a drag up, a press without a move selects, and the chart's background pans @browsers", async ({ page }) => {
+  const errors = await openApp(page);
+  await newPlan(page);
+  await openTo(page, ["d001", "s0001"]);
+  const drop = await dragTo(page, treeRow(page, "u0001"), treeRow(page, "s0002"));
+  await expect(page.locator(".drag-ghost")).toHaveClass(/valid/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drag-ghost")).toBeHidden();
+  await expect(treeRow(page, "s0002")).not.toHaveClass(/target/);
+  await drop();
+  await expect(treeRow(page, "s0002")).toContainText("現員 44");
+  await expect(page).not.toHaveURL(/\/node\//); // the release is not a click on what is under it
+  await treeRow(page, "u0001").click();
+  await expect(page).toHaveURL(/\/node\/u0001$/);
+
+  await page.getByRole("link", { name: "組織図" }).click();
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  const svg = await page.locator("#chart-svg").boundingBox();
+  const before = await chartRect(page, "o1").boundingBox();
+  await page.mouse.move(svg.x + 30, svg.y + svg.height - 90); // no box there
+  await page.mouse.down();
+  await page.mouse.move(svg.x + 130, svg.y + svg.height - 30, { steps: 5 });
+  await expect.poll(async () => Math.round((await chartRect(page, "o1").boundingBox()).x - before.x)).toBe(100);
+  expect(Math.round((await chartRect(page, "o1").boundingBox()).y - before.y)).toBe(60);
+  await page.mouse.up();
+  await chartRect(page, "o1").click();
+  await expect(page).toHaveURL(/\/chart\/node\/o1$/);
+  expect(errors).toEqual([]);
+});
+
 test("drag in the chart moves a node too @browsers", async ({ page }) => {
   const errors = await openApp(page);
   await newPlan(page);
