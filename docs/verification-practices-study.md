@@ -232,10 +232,14 @@ The coverage thresholds are close to 100 %, but coverage only says that a test r
 - **Observe mode.** What it finds never fails the pull request: some of the changes alter no behaviour. Whether to keep it is decided after about ten pull requests.
 - **The changed lines only.** `state` alone has 16,742 mutants, and running them all would take about a day.
 - **Not on pull requests to `release/**`.** One that merges main would go over the lines main's own pull requests already did.
-- **Left out:** the generated copies (`src/protocol/`, `operationLane.ts`, `platformCapability.ts`), `mcp` (its tests fail under mutator) and `testing` (it fails on Vitest 5).
+- **Left out:** the generated copies (`src/protocol/`, `operationLane.ts`, `platformCapability.ts`), and `mcp` (its baseline alone takes over a minute, and none of its mutants has been tried yet).
 - **At most ten warnings a step.** That is GitHub's limit; the job summary has them all.
 
-This job alone uses Node 24 and Vitest 5. Moving the whole repository to Vitest 5 would make the replacement unnecessary; that is decided separately.
+This job alone uses Node 24. It installs mutator and Vitest 4.1 without saving them: three lockfiles have a Vitest older than 4.1, which cannot run single tests by id.
+
+**Updated 2026-12-29: mutator 0.5.15 on Vitest 4.1, four sessions.** mutator 0.5.10 needed Vitest 5, and on it the tests of `state` (46 failures, since `string/page.test.ts` came with its snapshots) and `server` (2) failed before any mutant ran: from #1053 on, a change to `state` got no result, only a warning that mutator did not finish. mutator now also supports Vitest 4, so the job runs the tests as CI does, and `testing` is no longer left out.
+
+The update alone does not make a run faster: over #1047's change to `state`, 192 mutants (0.5.10) and 194 (0.5.15) were done in the same 300 s. The sessions do. On the four CPUs of this measurement the first 191 of the 219 mutants took 3 min 9 s with four sessions against 4 min 42 s with two, both with the dry run (about 80 s); of the 28 slow ones left, 280 s did 11 against 7; `router` over #1065 took 141 s against 161 s. The verdicts were the same.
 
 ### 4.8 The e2e browsers, and a weekly run on the latest ones (decided 2026-12-25)
 
