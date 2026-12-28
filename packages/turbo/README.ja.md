@@ -4,7 +4,7 @@
 
 `@wcstack/turbo` は、`<wcs-state>` のあるページを [Turbo](https://turbo.hotwired.dev/)（Rails のアプリが使うナビゲーションのライブラリ）と一緒に使えるようにします。スクリプト 1 つだけで、タグもオプションも、状態に書き足すものもありません。
 
-5.2（未リリース）から。
+5.2 から。
 
 ```html
 <script type="module" src="https://esm.run/@wcstack/turbo/auto"></script>

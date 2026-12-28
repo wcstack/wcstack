@@ -194,9 +194,9 @@ leaves features out, it can compose them instead:
 <script type="importmap">
 {
   "imports": {
-    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.0/dist/split/core.js",
-    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.0/dist/split/features/temporal.js",
-    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.0/dist/split/features/scopes.js"
+    "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/split/core.js",
+    "@wcstack/state/features/temporal": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/split/features/temporal.js",
+    "@wcstack/state/features/scopes": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/split/features/scopes.js"
   }
 }
 </script>
@@ -262,7 +262,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 | `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 |
-| `@wcstack/state/string` | Not for pages: the renderer of [`@wcstack/server-lite`](../server-lite/README.md), which draws a page as text. Not a public API. Since 5.2 (not released yet) |
+| `@wcstack/state/string` | Not for pages: the renderer of [`@wcstack/server-lite`](../server-lite/README.md), which draws a page as text. Not a public API. Since 5.2 |
 
 A declaration whose add-on is missing does not fail quietly: it throws
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` when the state
@@ -279,7 +279,7 @@ receptacle the owning add-on fills on install).
 core, and the add-ons the page names from the same build.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.0/dist/split/auto.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/split/auto.js"></script>
 <wcs-state features="scopes diagnostics">
   <script type="module">
     export default {
@@ -4044,7 +4044,7 @@ Installs every add-on (from `@wcstack/state`; the `/core` entry's `bootstrapStat
 | `src` | URL to `.json` or `.js` file |
 | `json` | Inline JSON string |
 | `bind-component` | Property name for web component binding |
-| `enable-ssr` | Opt into SSR: the server emits `<wcs-ssr>` hydration data for this state and the client hydrates from it instead of re-rendering. Since 5.2 (not released yet), `enable-ssr="markup-1"` takes over the rows another server drew — see [Server-Side Rendering](#server-side-rendering) |
+| `enable-ssr` | Opt into SSR: the server emits `<wcs-ssr>` hydration data for this state and the client hydrates from it instead of re-rendering. Since 5.2, `enable-ssr="markup-1"` takes over the rows another server drew — see [Server-Side Rendering](#server-side-rendering) |
 | `features` | On the document's root `<wcs-state>`, read only by the split auto entry: the add-ons to load before `<wcs-state>` is defined — see [The split auto entry](#the-split-auto-entry) |
 
 ### IStateElement
@@ -4168,7 +4168,7 @@ Rules:
 - **Deploy `@wcstack/server` and the client together**, of the same major.minor. A 4.0 client renders the output of a 3.x server again on the client (`<wcs-ssr version="3.5.0"> does not match 4.0.0: its snapshot is discarded, and the page renders on the client from its own state.`) — the page works, but what the server did is done again, and data that `$connectedCallback` fetches is fetched again. In the output of a 3.x server up to 3.5.2, a text binding outside the templates (`{{ }}` or `<!--@@: -->` at page level or in a Light DOM component's content) keeps only its path, so it loses its filters, and the warning says so; from 3.5.3 the markers keep the whole expression, except one an HTML comment cannot hold (with `--` in it, such as `|defaults('--')`), which keeps only its path. Purge HTML cached from a 3.x server when you switch. A 4.0 server with a 3.x client is not supported. The details are in the [migration guide §3.6](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.md).
 - **The snapshot is JSON.** `Date`, `Set`, `Map` and class instances do not survive it: they arrive as strings or plain objects and replace the client's values. Keep JSON values in SSR state and derive the rest in getters (`get created() { return new Date(this.createdIso); }`).
 - **Keep the comments in the output** — removing them breaks hydration ([Security](#security)). Do not post-process the output based on its markers either: their format is not an API.
-- **Another server's rows.** Since 5.2 (not released yet), `enable-ssr="markup-1"` takes over lists and branches that Rails, Django, Laravel or any other server drew with its own templates, between marks that are a promise: [server-markup-format.md](https://github.com/wcstack/wcstack/blob/main/docs/server-markup-format.md). The same page shows how to run `@wcstack/server` beside such a server.
+- **Another server's rows.** Since 5.2, `enable-ssr="markup-1"` takes over lists and branches that Rails, Django, Laravel or any other server drew with its own templates, between marks that are a promise: [server-markup-format.md](https://github.com/wcstack/wcstack/blob/main/docs/server-markup-format.md). The same page shows how to run `@wcstack/server` beside such a server.
 - `outerHTML:` / `outerText:` are applied on the client, not on the server: the server output contains the element as written, so the value is not in the HTML that search engines or no-JS views see.
 - Children that a Light DOM custom element bound at page level renders from a value are not in the server output; the client renders them. Children you wrote stay in it.
 

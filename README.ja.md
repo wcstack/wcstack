@@ -274,7 +274,7 @@ const html = await renderToString(`
 
 [詳細ドキュメント &rarr;](packages/server/README.ja.md)
 
-[`@wcstack/server-lite`](packages/server-lite/) は、同じ HTML を DOM なしで描きます。速くて小さく、`<wcs-state>`、`<wcs-fetch>`、`<wcs-router>` のページに向きます。描けないページは、理由を言うエラーになります。5.2（未リリース）から。
+[`@wcstack/server-lite`](packages/server-lite/) は、同じ HTML を DOM なしで描きます。速くて小さく、`<wcs-state>`、`<wcs-fetch>`、`<wcs-router>` のページに向きます。描けないページは、理由を言うエラーになります。5.2 から。
 
 ---
 
@@ -318,7 +318,7 @@ const html = await renderToString(`
 - [`@wcstack/audio`](packages/audio/) — `<wcs-audio>` と 10 個のノードタグで、Web Audio のグラフをマークアップとして書く。入れ子が信号チェーン、`out=`/`param=` の id 参照がそれ以外の結線、`<wcs-voice poly="N">` でポリフォニー。プロトコル境界を越えるのは素の descriptor であり、ライブな `AudioNode` ハンドルは Core の外に出ない。
 - [`@wcstack/midi`](packages/midi/) — `<wcs-midi>` で Web MIDI を宣言的に。入力と出力を 1 つのタグで扱い、メッセージは `type`/`note`/`velocity`/`channel` にデコード（velocity 0 の note-on は `noteoff` に正規化）、ポートの状態もライブに公開。`input` を省略すると全入力ポートを購読する。
 - [`@wcstack/view-transition`](packages/view-transition/) — `<wcs-view-transition>` で View Transition を宣言的に調停する。ルータのルート差し替えと state のリスト／分岐更新をアニメーションさせ、同一 microtask の変更を 1 つの遷移へ合流させ、衝突を `latest`/`queue`/`exhaust` で裁く。DOM 変更はアニメーションの成否に関わらずちょうど 1 回適用される。担当は退場と移動 — フレームワークが消した DOM に CSS だけでは届かない 2 つ。タグが無いページのタイミングは一切変わらない。
-- [`@wcstack/turbo`](packages/turbo/) — `<wcs-state>` のあるページを Turbo（Rails）と一緒に使うためのスクリプト 1 つ。「戻る」で入力が残り、Stream と Frame の中身が束縛され、morph の後も画面と状態が揃う。5.2（未リリース）から。
+- [`@wcstack/turbo`](packages/turbo/) — `<wcs-state>` のあるページを Turbo（Rails）と一緒に使うためのスクリプト 1 つ。「戻る」で入力が残り、Stream と Frame の中身が束縛され、morph の後も画面と状態が揃う。5.2 から。
 - [`@wcstack/signals`](packages/signals/) — シグナルベースのきめ細かいリアクティブ**コア**（`@wcstack/state` の JS ファースト版）。`signal`/`computed`/`effect`、非同期の `resource`/`streamResource`、keyed な `For`/`Index`、同じ wc-bindable IO ノードをシグナル経由で駆動する `bindNode` アダプタ。TC39-Signals 準拠、依存ゼロ。
 - [`@wcstack/devtools`](packages/devtools/) — `<wcs-devtools>` によるページ内 DevTools オーバーレイ。state ツリーの検査（通常のリアクティブパイプラインを通るインライン編集付き）、各パスがどの DOM ノードに配線されているかの表示、write / 更新バッチ / command・event トークン発火のライブタイムライン — 購読者ゼロの「空撃ち」警告付き。`<script>` 一行、DevTools Hook Protocol で接続、依存ゼロ。
 - [`@wcstack/lint`](packages/lint/) — 静的契約検査 CLI（`npx @wcstack/lint`・コマンド名 `wcs-validate`）。HTML の `data-wcs` バインディングと `wcstack.manifest.json` sidecar を、VS Code 拡張と同一の validator core でヘッドレスに検査 — IDE と CI で diagnostic code / range が完全一致し、安定した exit code 契約で生成→検証→修正ループに組み込める。依存ゼロ。
@@ -362,7 +362,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -372,7 +372,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.2.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.2.1/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 

@@ -648,7 +648,7 @@ bootstrapRouter({
 - `<wcs-link>` の anchor はサーバーで描画され（`active` / `aria-current` 付き）、クライアントが採用する — `for:` の行や `if:` の枝の中でも。
 - `<wcs-head>` はサーバーでは子を持ったままにする（出力は body だけで、サーバーの `<head>` は載らない）: クライアントがルートを採用するときに `document.head` へ反映する。クローラに見せる `<title>` と説明は、出力を包む HTML に書く。
 
-5.2（未リリース）から、[`@wcstack/server-lite`](https://github.com/wcstack/wcstack/tree/main/packages/server-lite) が、`@wcstack/router/server-lite` の `routerElements` を使って、同じものを DOM なしで描く。`<wcs-layout src>`、shadow root のレイアウト、2 つ目の router は断る。
+5.2 から、[`@wcstack/server-lite`](https://github.com/wcstack/wcstack/tree/main/packages/server-lite) が、`@wcstack/router/server-lite` の `routerElements` を使って、同じものを DOM なしで描く。`<wcs-layout src>`、shadow root のレイアウト、2 つ目の router は断る。
 
 サーバー側の設定は `@wcstack/server` の README、設計は [docs/ssr-router-design.md](https://github.com/wcstack/wcstack/blob/main/docs/ssr-router-design.md) を参照。
 

@@ -4,7 +4,7 @@
 
 Draws a page with `<wcs-state>` on the server **without a DOM**: the same HTML as [`@wcstack/server`](https://github.com/wcstack/wcstack/tree/main/packages/server), written as text. The client takes it over in the same way.
 
-Since 5.2 (not released yet).
+Since 5.2.
 
 | | `@wcstack/server` | `@wcstack/server-lite` |
 |---|---|---|

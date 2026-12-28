@@ -564,7 +564,7 @@ URL 変更時にリクエストが進行中の場合、前のリクエストは�
 > 同期的に読むと、自動 fetch ではなく初期の解決済み Promise を掴みます。明示的な
 > トリガ（`fetch()`、`trigger`、`fetch` コマンド）は影響を受けず、即時実行のままです。
 
-要素が後から始めた要求 — 接続の後に束縛が書いた `url` — を待つには `pendingPromise` を読みます: 実行中（または始める直前）の要求で、成功でも失敗でも決着します。無ければ `null` です。4.3 から、[`@wcstack/server`](../server/README.ja.md#カスタム要素の待機) はページを直列化する前にこれを待ちます（クラスが `static hasPendingPromise = true` を宣言します）。 5.2（未リリース）から、[`@wcstack/server-lite`](../server-lite/README.ja.md#wcs-fetch-と-wcs-router) が、`@wcstack/fetch/server-lite` の `fetchElements` を使って、同じことを DOM なしで行います。
+要素が後から始めた要求 — 接続の後に束縛が書いた `url` — を待つには `pendingPromise` を読みます: 実行中（または始める直前）の要求で、成功でも失敗でも決着します。無ければ `null` です。4.3 から、[`@wcstack/server`](../server/README.ja.md#カスタム要素の待機) はページを直列化する前にこれを待ちます（クラスが `static hasPendingPromise = true` を宣言します）。 5.2 から、[`@wcstack/server-lite`](../server-lite/README.ja.md#wcs-fetch-と-wcs-router) が、`@wcstack/fetch/server-lite` の `fetchElements` を使って、同じことを DOM なしで行います。
 
 ## プログラムからの利用
 

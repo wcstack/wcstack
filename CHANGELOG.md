@@ -8,9 +8,11 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
-## [5.2.0] — 2026-12-29
+## [5.2.1] — 2026-12-29
 
 **5.2 is about the server: pages drawn without a DOM, lists that Rails, Django or Laravel drew, and a page that lives with Turbo.** Two packages are new (`@wcstack/turbo`, `@wcstack/server-lite`), nothing that 5.0 and 5.1 document is removed, and no default changes. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.2.0 carries the lint changes below.
+
+5.2.0 reached npm for 37 of the 54 packages only: the release run stopped at `@wcstack/server-lite`, whose publisher npm did not accept, before it tagged or pushed anything. 5.2.0 is skipped — 5.2.1 is that release, for every package (the 5.2.0 packages on npm have the same code).
 
 ### Upgrading
 
@@ -2427,8 +2429,8 @@ Repairs from the pre-release quality loop, all with tests: `setInitialState` on 
 
 1.29.0 and earlier predate this file. Their contents are in the merged pull requests (`gh pr list --state merged`) and the git history; each GitHub Release page carries the SRI digests for that version.
 
-[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.2.0...HEAD
-[5.2.0]: https://github.com/wcstack/wcstack/compare/v5.1.0...v5.2.0
+[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.2.1...HEAD
+[5.2.1]: https://github.com/wcstack/wcstack/compare/v5.1.0...v5.2.1
 [5.1.0]: https://github.com/wcstack/wcstack/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/wcstack/wcstack/compare/v4.37.1...v5.0.0
 [4.0.3]: https://github.com/wcstack/wcstack/compare/v4.0.2...v4.0.3

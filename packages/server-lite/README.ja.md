@@ -4,7 +4,7 @@
 
 `<wcs-state>` のあるページを、サーバーで **DOM を作らずに** 描きます。HTML は [`@wcstack/server`](https://github.com/wcstack/wcstack/tree/main/packages/server) と同じもので、クライアントも同じように引き取ります。
 
-5.2（未リリース）から。
+5.2 から。
 
 | | `@wcstack/server` | `@wcstack/server-lite` |
 |---|---|---|

@@ -4,7 +4,7 @@
 
 ## 3.2.0 — 2026-12-29
 
-`@wcstack/state` 5.2.0 と一緒に出す。新しい error と warning は無い。5.0・5.1 のページにもそのまま使える。
+`@wcstack/state` 5.2.1 と一緒に出す（5.2.0 は欠番）。新しい error と warning は無い。5.0・5.1 のページにもそのまま使える。
 
 - `wcs/path-dynamic-unknown`（info）: サーバーのテンプレートが JSON を書く state（`<%= … %>`・`@json(…)`・指す script がこのファイルに無い `state=`）の下のパスは検査していないと、その `<wcs-state>` の上で言う。`stateSchema` があれば言わず、パスを照合する（#1041）。
 - `enable-ssr="markup-1"` の印の間にサーバーが描いた行と枝を、その前のテンプレートの中として読む。行の `.name` や `$1` を「`for:` の外」（`wcs/wildcard-rank`）と言っていた。行の誤字は、テンプレートの行と同じに見つける（#1042）。
