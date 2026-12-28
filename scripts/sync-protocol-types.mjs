@@ -39,6 +39,8 @@ const canonicalStringElementsTestPath = join(repoRoot, "protocol", "string-eleme
 const canonicalDefineElementPath = join(repoRoot, "protocol", "define-element.ts");
 const canonicalDefineElementTestPath = join(repoRoot, "protocol", "define-element.test.ts");
 const canonicalDefineElementRegistrationTestPath = join(repoRoot, "protocol", "define-element.registration.test.ts");
+const canonicalCssStatesPath = join(repoRoot, "protocol", "css-states.ts");
+const canonicalCssStatesTestPath = join(repoRoot, "protocol", "css-states.test.ts");
 
 // Packages that declare the strict wc-bindable manifest contract and must stay in sync.
 const TARGET_PACKAGES = [
@@ -108,6 +110,9 @@ const DEFINE_ELEMENT_TARGET_PACKAGES = [...UPGRADE_TARGET_PACKAGES, "autoloader"
 // define() を src/twice.ts で包むので、自分のテスト（__tests__/twice.test.ts）で確かめる。
 const DEFINE_ELEMENT_REGISTRATION_TARGET_PACKAGES = DEFINE_ELEMENT_TARGET_PACKAGES.filter((pkg) => pkg !== "state");
 
+// CSS CustomStateSet (`:state()`) reflection helpers shared by I/O node Shells (excludes router and scroll).
+const CSS_STATES_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES.filter((pkg) => pkg !== "router" && pkg !== "scroll");
+
 // --- Completeness guards ---------------------------------------------------
 // Two failure modes the stale-compare below cannot see:
 //   (1) a new canonical file lands in /protocol/ without being registered here
@@ -133,6 +138,8 @@ const CANONICAL_SOURCES = new Set([
   "define-element.ts",
   "define-element.test.ts",
   "define-element.registration.test.ts",
+  "css-states.ts",
+  "css-states.test.ts",
 ]);
 
 function assertCanonicalDirComplete() {
@@ -227,6 +234,9 @@ function main() {
     canonicalDefineElementRegistrationTestPath,
     "define-element.registration.test.ts",
   );
+  const cssStatesContent = expectedContent(canonicalCssStatesPath, "css-states.ts");
+  const cssStatesTestContent = expectedContent(canonicalCssStatesTestPath, "css-states.test.ts")
+    .replace('from "./css-states.js"', 'from "../src/protocol/cssStates.js"');
   const targets = [
     ...TARGET_PACKAGES.map((pkg) => ({ pkg, fileName: "wcBindable.ts", content: typeContent })),
     ...READER_TARGET_PACKAGES.map((pkg) => ({ pkg, fileName: "wcBindableReader.ts", content: readerContent })),
@@ -285,6 +295,17 @@ function main() {
       pkg,
       fileName: "protocol.defineElement.registration.test.ts",
       content: defineElementRegistrationTestContent,
+      dir: ["__tests__"],
+    })),
+    ...CSS_STATES_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "cssStates.ts",
+      content: cssStatesContent,
+    })),
+    ...CSS_STATES_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "protocol.cssStates.test.ts",
+      content: cssStatesTestContent,
       dir: ["__tests__"],
     })),
   ];
