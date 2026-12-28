@@ -83,7 +83,8 @@ function usesTestSupport(pkg, root) {
  * bundles (@wcstack/state's build.mjs, mangle.mjs, minify.mjs), or the root tsconfig.json moved after its dist
  * was last committed. A diff against the PR base got this wrong once src changes piled up between releases:
  * a PR touching only tests left a stale dist and the suite ran the last release's bundles (PR #136). A
- * package that never committed a dist is stale too, so no page loads a missing bundle.
+ * package that never committed a dist is stale too, so no page loads a missing bundle. They come in the order
+ * to build them: `state` first, as in release.yml — @wcstack/server-lite is typed by state's dist.
  */
 export function staleDists(ref = 'HEAD', root = ROOT) {
   const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
@@ -96,7 +97,8 @@ export function staleDists(ref = 'HEAD', root = ROOT) {
       const inputs = ['src', 'build.mjs', 'mangle.mjs', 'minify.mjs'].map((f) => dir + f);
       if (!g('log', '--oneline', `${distSha}..${ref}`, '--', ...inputs) && !g('log', '--oneline', `${distSha}..${ref}`, '--', 'tsconfig.json')) continue;
     }
-    out.push(pkg);
+    if (pkg === 'state') out.unshift(pkg);
+    else out.push(pkg);
   }
   return out;
 }
