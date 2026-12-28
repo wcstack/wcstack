@@ -141,7 +141,11 @@ inSsr() かつ enable-ssr あり → SSR 初期化（下記）→ resolve して
    バインド」の両側を吸収する（`packages/state/src/bindings/binder.ts:100-106` /
    `stateElementByName.ts:110-115`）ので、**どちらの順序でもレンダリング済み
    HTML は正しくなる**。`bindRouteContent` は使わない（binder 不在の警告は SSR
-   では誤誘導になるため、warn 無しで直接差し出す）。
+   では誤誘導になるため、warn 無しで直接差し出す）。要素に包まれていない
+   テキストの `{{ }}`（と束縛のコメント）も、渡す間だけ要素で包んで差し出す
+   （`routeRange.ts` の `offerNode`）。binder が受け取るのは要素だけなので、
+   以前は波括弧のまま出力され、クライアントが読み込んだ後で値になった。
+   レイアウトの outlet が置いた内容も同じ。
 6. **ハイドレーションマーカー**（Phase 2 の入力）:
    - outlet に `data-wcs-ssr` 属性を付ける。
    - 表示した各ルートの内容を `<!--@@wcs-route-start:<absolutePath>-->` と
