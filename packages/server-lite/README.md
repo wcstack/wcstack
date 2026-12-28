@@ -98,6 +98,6 @@ For any other element that must run on the server, use `@wcstack/server`.
 
 ## What may differ from `@wcstack/server`
 
-The order of attributes, an empty `class`, the form of a style's value (`url(a.png)` is not rewritten with quotes) and the ids of the kept templates. None of them matters to the client. In a few places where `@wcstack/server`'s DOM differs from a browser, as a `<select>` bound to a number, the browser's result is drawn.
+The order of attributes, an empty `class`, the form of a style's value (`url(a.png)` is not rewritten with quotes) and the ids of the kept templates. None of them matters to the client.
 
 The design is in [docs/server-lite-design.md](https://github.com/wcstack/wcstack/blob/main/docs/server-lite-design.md).

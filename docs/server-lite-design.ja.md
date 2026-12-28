@@ -173,7 +173,7 @@ await renderToString(html, { url, renderer: "auto", elements });
 
 ## 10. 1 本目で決まったこと
 
-- **happy-dom とブラウザが違うところでは、ブラウザを正とする。** 見つかったのは 4 つ: 数を束縛した `<select>`、同じ値の `<option>`、`<textarea>` への `null`、`<foreignObject>` の中の HTML 要素。どれもブラウザと同じに描き、同じでなければならないページとは分けてテストに置いた（`DOM_DIFFERS`）。fork の側で直す。
+- **happy-dom とブラウザが違うところでは、ブラウザを正とする。** 見つかったのは 4 つ: 数を束縛した `<select>`、同じ値の `<option>`、`<textarea>` への `null`、`<foreignObject>` の中の HTML 要素。どれもブラウザと同じに描き、同じでなければならないページとは分けてテストに置いた（`DOM_DIFFERS`）。fork の側で直す（21.0.4-wcs.6 で直り、いまは 0 件）。
 - **違いに数えないものを 1 つ足した**: スタイルの値の書き方。DOM は `url(a.png)` に引用符を付けるが、ここでは状態の値のまま書く。
 - **`stateModule.ts` は、いまは写し。** `server` がこのパッケージを使い始める 3 で、`server` の側を消す。
 - **ブラウザ用のファイル**: `index.esm.js`・`auto.min.js`・`headless.js`・`core.min.js` は、この変更の無いビルドとバイト単位で同じ。分割ビルドのファイルは、`package.json` から決まるチャンクの名前と、それに続く短い識別子だけが変わり、大きさは同じ。`string.js` は gzip で約 35 KB。

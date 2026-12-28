@@ -98,6 +98,6 @@ const body = await renderToString(html, { url: request.url, elements: [fetchElem
 
 ## `@wcstack/server` と違ってよいところ
 
-属性の順、空の `class`、スタイルの値の書き方（`url(a.png)` に引用符を付けない）、残したテンプレートの id です。どれもクライアントには影響しません。`@wcstack/server` の DOM がブラウザと違う数か所（数を束縛した `<select>` など）では、ブラウザの結果を描きます。
+属性の順、空の `class`、スタイルの値の書き方（`url(a.png)` に引用符を付けない）、残したテンプレートの id です。どれもクライアントには影響しません。
 
 設計は [docs/server-lite-design.ja.md](https://github.com/wcstack/wcstack/blob/main/docs/server-lite-design.ja.md) にあります。

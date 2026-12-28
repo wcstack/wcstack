@@ -72,16 +72,14 @@ export const PAGES: Page[] = [
   p("数でない添字の経路とフィルター", { l: [3, 1, 2], d: 1234.5 }, `<p data-wcs="textContent: l.1|add(2)"></p>{{ l.length }}{{ d|locale }}{{ l|join('-') }}`),
   p("空の for", { l: [], n: null }, `<ul><template data-wcs="for: l"><li></li></template></ul><ul> <template data-wcs="for: n"><li></li></template> </ul>`),
   p("構造のテンプレートの入れ子は wcs-ssr に書いたまま残る", { l: [1] }, `<template class="k" data-wcs="for: l"> <p data-wcs="textContent: ."> {{ . }}</p> <template data-wcs="if: .">&lt; &amp;</template></template>`),
+  p("select の数の value", { n: 1 }, `<select data-wcs="value: n"><option>0</option><option>1</option></select>`),
+  p("select の、同じ値の option", { v: "b" }, `<select data-wcs="value: v"><option>a<option>b<option>b</select>`),
+  p("textarea の null", { z: null }, `<textarea data-wcs="value: z">old</textarea>`),
+  p("foreignObject の中の HTML 要素のプロパティ", { a: "x" }, `<svg><foreignObject><p data-wcs="title: a"></p></foreignObject></svg>`),
 ];
 
 /**
- * Pages the server's DOM (@wcstack/happy-dom 21.0.4-wcs.5) draws otherwise than a browser's would: these are drawn as the
- * browser's, and not compared with the server's. The fork is fixed after that version (wcstack/happy-dom#4): when
- * packages/server depends on it, they belong in PAGES.
+ * Pages the server's DOM (@wcstack/happy-dom) draws otherwise than a browser's would: these are drawn as the browser's,
+ * and not compared with the server's, until the fork is fixed and packages/server depends on that version. None now.
  */
-export const DOM_DIFFERS: Page[] = [
-  p("select の数の value（happy-dom は文字列にせずに比べる）", { n: 1 }, `<select data-wcs="value: n"><option>0</option><option>1</option></select>`),
-  p("select の、同じ値の option（happy-dom は最後のものを選ぶ）", { v: "b" }, `<select data-wcs="value: v"><option>a<option>b<option>b</select>`),
-  p("textarea の null（happy-dom は書いてあった値に戻す）", { z: null }, `<textarea data-wcs="value: z">old</textarea>`),
-  p("foreignObject の中の HTML 要素のプロパティ（happy-dom は SVG の要素にする）", { a: "x" }, `<svg><foreignObject><p data-wcs="title: a"></p></foreignObject></svg>`),
-];
+export const DOM_DIFFERS: Page[] = [];

@@ -18,8 +18,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Changed
 
-- `@wcstack/testing`: **your tests can run on the server's DOM.** The peer range of `happy-dom` takes [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) (from `21.0.4-wcs.5`) installed under that name: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.5`. npm refused it (`ERESOLVE`), as `>=20` takes no prerelease. npm's `happy-dom` works as before.
-- `@wcstack/server`: renders on `@wcstack/happy-dom` `21.0.4-wcs.5`. It repairs `GlobalWindow`, and so `GlobalRegistrator`, which `21.0.4-wcs.4` broke (`this[PropertySymbol.ensureVMContext] is not a function`). A render is not affected: it uses a `Window`.
+- `@wcstack/testing`: **your tests can run on the server's DOM.** The peer range of `happy-dom` takes [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) (from `21.0.4-wcs.5`) installed under that name: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.6`. npm refused it (`ERESOLVE`), as `>=20` takes no prerelease. npm's `happy-dom` works as before.
+- `@wcstack/server`: renders on `@wcstack/happy-dom` `21.0.4-wcs.6`. Four things come out as in a browser: a `<select>` bound to a number selects its `<option>`, of options with one value the first is selected, `null` in a `<textarea>` empties it, and an HTML element in a `<foreignObject>` is one, so its bound properties are in the page. It also repairs `GlobalWindow`, and so `GlobalRegistrator`, which `21.0.4-wcs.4` broke (`this[PropertySymbol.ensureVMContext] is not a function`). A render is not affected: it uses a `Window`.
 
 ### Fixed
 

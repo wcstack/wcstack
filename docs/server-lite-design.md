@@ -173,7 +173,7 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 
 ## 10. What step 1 settled
 
-- **The browser is right where happy-dom differs from it.** Four places were found: a `<select>` bound to a number, options of the same value, `null` in a `<textarea>`, and HTML elements in a `<foreignObject>`. Both are drawn as the browser does, and the tests hold them apart from the pages that must be equal (`DOM_DIFFERS`). They are to be fixed in the fork.
+- **The browser is right where happy-dom differs from it.** Four places were found: a `<select>` bound to a number, options of the same value, `null` in a `<textarea>`, and HTML elements in a `<foreignObject>`. Both are drawn as the browser does, and the tests hold them apart from the pages that must be equal (`DOM_DIFFERS`). They are fixed in the fork (21.0.4-wcs.6), and the list is empty now.
 - **Also not counted as a difference**: the form of a style's value. A DOM rewrites `url(a.png)` with quotes; here it stays as the state gives it.
 - **`stateModule.ts` is a copy for now.** `server` drops its own in step 3, when it starts to use this package.
 - **The browser's files**: `index.esm.js`, `auto.min.js`, `headless.js` and `core.min.js` are byte for byte those of a build without this change. The split files differ in the names of their chunks, which follow `package.json`, and in the short identifiers that follow those: the sizes are the same. `string.js` is about 35 KB gzipped.
