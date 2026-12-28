@@ -41,17 +41,18 @@ describe('4.0 で外れた旧名の表が @wcstack/state 4.0 の正本と矛盾�
     expect(filters.has('slice')).toBe(true);
   });
 
-  it('宣言キーの旧名がランタイムの REMOVED_DECLARATIONS（診断の後付け features/diagnostics.ts）と一致する', () => {
-    const diagnostics = readFileSync(join(STATE_SRC, 'features', 'diagnostics.ts'), 'utf8');
-    const body = /const REMOVED_DECLARATIONS[^=]*=\s*\[([\s\S]*?)\];/.exec(diagnostics);
+  it('宣言キーの旧名がランタイムの REMOVED_DECLARATIONS（診断の後付け diagnostics/wiring.ts）と一致する', () => {
+    const wiring = readFileSync(join(STATE_SRC, 'diagnostics', 'wiring.ts'), 'utf8');
+    const body = /const REMOVED_DECLARATIONS[^=]*=\s*\[([\s\S]*?)\];/.exec(wiring);
     expect(body, '正本の宣言が見つからない（形が変わった？）').not.toBeNull();
     const pairs = Object.fromEntries([...body![1].matchAll(/\["(\$\w+)",\s*"(\$\w+)"\]/g)].map((m) => [m[1], m[2]]));
     expect(pairs).toEqual(REMOVED_DECLARATION_KEYS);
   });
 
   it('API の旧名がランタイムの [wcs/name-alias]（#1701）で拒む名前（診断の後付けの REMOVED_APIS）と一致する', () => {
+    const wiring = readFileSync(join(STATE_SRC, 'diagnostics', 'wiring.ts'), 'utf8');
     const diagnostics = readFileSync(join(STATE_SRC, 'features', 'diagnostics.ts'), 'utf8');
-    const body = /const REMOVED_APIS[^=]*=\s*\{([\s\S]*?)\};/.exec(diagnostics);
+    const body = /const REMOVED_APIS[^=]*=\s*\{([\s\S]*?)\};/.exec(wiring);
     expect(body, '正本の宣言が見つからない（形が変わった？）').not.toBeNull();
     const pairs = Object.fromEntries([...body![1].matchAll(/"(\$\w+)":\s*"(\$\w+)"/g)].map((m) => [m[1], m[2]]));
     expect(pairs).toEqual(REMOVED_API_NAMES);
