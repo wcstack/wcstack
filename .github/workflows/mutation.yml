@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0
       # Only the packages whose own src changed. scripts/verify.mjs also selects the packages that depend on
       # them, which have no changed line to mutate. The generated copies (protocol/, io-core/) are left out,
-      # and so are mcp (its tests fail under mutator only) and testing (helpers.test.ts fails on Vitest 5).
+      # and so is mcp (its baseline alone takes over a minute, and none of its mutants has been tried yet).
       # With none selected and this workflow changed: a trial run, over one small file of debounce.
       - id: detect
         run: |
@@ -44,7 +44,7 @@ jobs:
               ':(exclude)packages/*/src/core/platformCapability.ts' \
               ':(exclude)packages/*/src/core/reconnectWait.ts' \
               ':(exclude)packages/*/src/core/sensorLifecycle.ts' \
-              ':(exclude)packages/mcp/*' ':(exclude)packages/testing/*' \
+              ':(exclude)packages/mcp/*' \
               ':(exclude)packages/vscode-wcs/*' ':(exclude)packages/wcstack/*' \
             | cut -d/ -f2 | sort -u | jq -Rnc '[inputs]')
           trial=false
@@ -82,12 +82,14 @@ jobs:
           cache: npm
           cache-dependency-path: packages/${{ matrix.package }}/package-lock.json
       - run: npm ci
-      # For this job only (--no-save): mutator supports Vitest 5, and the lockfiles are on 4.x (4.0.x fails).
-      # --force: @vitest/coverage-v8 and @vitest/ui stay on 4.x; mutator uses neither.
+      # For this job only (--no-save): mutator is in no lockfile, and three lockfiles have a Vitest older than 4.1,
+      # which cannot run single tests by id. Not Vitest 5: it writes snapshots differently, and state's and
+      # server's tests fail on it before any mutant runs.
+      # --force: @vitest/coverage-v8 and @vitest/ui stay at the lockfile's version; mutator uses neither.
       # Installed in the package, not run with npx: from npx's cache Vite does not load mutator's setup file.
       # Before the link step below, which an npm install would undo.
-      - name: Install mutator and Vitest 5 (not saved)
-        run: npm install --no-save --force --no-fund @mizchi/mutator@0.5.10 vitest@5.1.2
+      - name: Install mutator and Vitest 4.1 (not saved)
+        run: npm install --no-save --force --no-fund @mizchi/mutator@0.5.15 vitest@4.1.11
       # The same two steps as ci.yml's `ci` job: server's tests need the state of this tree.
       - name: Build @wcstack/state from source
         if: ${{ matrix.package == 'server' || matrix.package == 'server-lite' }}
@@ -108,6 +110,7 @@ jobs:
           path: packages/${{ matrix.package }}/.mutator
           key: mutator-${{ matrix.package }}-${{ github.event.pull_request.number }}-${{ github.sha }}
           restore-keys: mutator-${{ matrix.package }}-${{ github.event.pull_request.number }}-
+      # --concurrency 4: one session per CPU of the runner. The default is half of them.
       # mutator writes an annotation for each mutant no test detects, with the path from the package's root;
       # sed makes it the path from the repository's, so that it shows on the pull request's diff.
       # GitHub keeps the first ten warnings of a step: the job summary has them all.
@@ -117,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$TRIAL" = true ]; then target=(--include src/autoTrigger.ts); else target=(--since "$BASE_SHA"); fi
-          node_modules/.bin/mutator "${target[@]}" --time-budget 600 \
+          node_modules/.bin/mutator "${target[@]}" --concurrency 4 --time-budget 600 \
             --exclude 'src/protocol/**' \
             --exclude 'src/core/operationLane.ts' \
             --exclude 'src/core/platformCapability.ts' \
