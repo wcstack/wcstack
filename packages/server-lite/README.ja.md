@@ -78,7 +78,7 @@ const body = await renderToString(html, { url: request.url, elements: [fetchElem
 - 動かして初めて分かるものは、描画が失敗します。束縛した `target` や、描く間に移動するページ（`navigateUrl`、`navigate()`）です。移動はサーバーのリダイレクトにしてください。
 - 3 つのパッケージは同じ版（major.minor）にしてください。違えば、描画がそう言います。`elements` が受け取るものは、まだ公開の API ではありません。自作の要素はここでは描けません。
 
-ほかの要素をサーバーで動かしたいときは、`@wcstack/server` を使ってください。
+ほかの要素をサーバーで動かしたいときは、`@wcstack/server` を使ってください。`renderer: "auto"` にすると、同じ `elements` を受け取り、上のページはこの描き方で、[ほかのページは DOM で](https://github.com/wcstack/wcstack/blob/main/packages/server/README.ja.md#dom-を使わない描画)描きます。
 
 ## オプション
 

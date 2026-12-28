@@ -181,6 +181,7 @@ describe("the packages a change selects", () => {
 
   it("a change in fetch or router selects server, whose tests draw their elements without a DOM", () => {
     for (const pkg of ["fetch", "router"]) assert.ok(select([`packages/${pkg}/src/server-lite.ts`]).includes("server"), pkg);
+    assert.deepEqual(select(["packages/server-lite/src/page.ts"]), ["server-lite", "server"]);
     assert.ok(!select(["packages/share/src/exports.ts"]).includes("server"));
   });
 

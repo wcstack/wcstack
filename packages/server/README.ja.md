@@ -15,7 +15,7 @@
 - **ハイドレーションデータの自動生成**: 状態のデータとページ直下のテンプレートを含む `<wcs-ssr>` 要素を生成し、行・枝・テキストバインディングをコメントで印付けして、クライアント側でシームレスにハイドレーション
 - **非同期データ取得**: `$connectedCallback` 内の `fetch()` に対応 — サーバーは `$connectedCallback` と準備完了を知らせる要素、そして — 4.3 から — 束縛が始めた要求を待ってから直列化する（[wcs-fetch を使ったサーバー通信](#wcs-fetch-を使ったサーバー通信) を参照）
 - **RenderCore**: `wc-bindable` プロトコルに準拠したヘッドレスのイベント駆動レンダリングクラス。`html` / `loading` / `error` の状態を監視可能
-- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は DOM — happy-dom、5.1 からはそれを速くした fork（[DOM のライブラリ](#dom-のライブラリ)）— と、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
+- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は DOM — happy-dom、5.1 からはそれを速くした fork（[DOM のライブラリ](#dom-のライブラリ)）— 、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）、[`renderer: "auto"`](#dom-を使わない描画) だけが読み込む parse5。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
 
 ### ユニークな機能
 - **ドロップイン SSR**: クライアント側テンプレートの変更不要。`<wcs-state>` に `enable-ssr` を追加して `renderToString()` で呼び出すだけ
@@ -94,6 +94,9 @@ console.log(renderer.html);
 | `timeoutMs` | ページが ready になるのを待つ上限（ミリ秒）。既定は `DEFAULT_RENDER_TIMEOUT_MS`（**30,000**）。超えると原因を名指しして reject する。**上限を外すときは `0`。** 上限として機能しえない値も「無制限」に倒す: `NaN`・`0` 以下・`MAX_RENDER_TIMEOUT_MS`（2,147,483,647）より大きい値（**`Infinity` を含む**）。Node の `setTimeout` は 2³¹−1 を超える delay を 1 ms に丸めるため、そうしないと「上限を上げたつもり」が即時タイムアウトに反転する。 |
 | `resolveModule` | 4.3 から。`(url: URL) => string \| URL \| null` — サーバーで `<wcs-state src>` のモジュールを読むローカルのファイル。ページが名指す URL（`baseUrl` / `url` で解決したもの）を受け取り、パスか `file:` URL を返す（例: `(url) => join(publicDir, url.pathname)`）。Node のモジュールローダは `file:` と `data:` の URL しか読まない。これが無いか何も返さないと、状態の初期化はそう言って失敗する。モジュールは inline の状態と同じく描画ごとに評価し直すので、状態のオブジェクトも、モジュールのトップレベルの変数も、リクエストの間で共有されない。4.35 から、`.js` / `.mjs` のファイルは import せずに評価し、プロセスに何も残さない（下の**長時間動くプロセスについて**）。ほかのファイル（`.ts` など）は描画ごとに import する。4.35 から Bun でも共有されない。Bun は問い合わせに関わらずモジュールをファイルごとに 1 つ持つので、その import のたびにファイルの隣へ写し（`.wcs-render-…`）を書いてそれを読ませ（相対の import は同じに解決する）、描画の後で消す — フォルダに書けなければ、状態の初期化はそう言って失敗する。`.json` の `src` は従来どおり fetch で読む。 |
 | `concurrent` | 4.36 から。`true` で、mutex を待たず、ほかのレンダリングと同時に進めます。API を待つページを返すサーバーでは、待つ間にほかのページを描けます。レンダリングが置くもの — `GLOBALS_KEYS` のグローバル、`baseUrl` で解決する `URL` と `fetch`、inline の状態をランタイムに読ませる `Blob` と `URL.createObjectURL`、`@wcstack/state` が状態のモジュールを読む 2 つの口 — は、`globalThis` のアクセサになり、それぞれのレンダリングに自分の値を返します（`AsyncLocalStorage`。レンダリングが始めた Promise やタイマーの続きにも、そのレンダリングの値が見えます）。レンダリングの外のコードには、プロセスのもとの値が見えます。アクセサを置くのは最初の `concurrent` のレンダリングで、そのとき一度だけ、進んでいる `concurrent` の無いレンダリングが終わるのを待ちます。以後そのプロセスのレンダリングはすべてこのアクセサを通り、`concurrent` の無いレンダリングは、`concurrent` の無いほかのレンダリングとの間で順番を待ちます。`@wcstack/state` の設定はレンダリングごとに持つので、`bootstrapState()` にはページごとに違うオプション（`locale` など）を渡せます。これは `ssr` アドオンの働きです。`/core` を使い、このアドオンを入れないときは、設定はプロセスに 1 つなので、同時に描くページは同じ設定を渡してください。ほかのパッケージのオプション（`bootstrapRouter()`、`bootstrapFetch()` など）もプロセスに 1 つなので、どのページにも同じものを渡してください。`@wcstack/state` のアドオンは、同時に描き始める前に入れてください（完全版の `bootstrapState()` は最初の呼び出しで入れます）。アドオンはプロセスに入るので、後から入れると、進んでいるレンダリングにも途中から効きます。Node のタイマーと `crypto` は、今までどおり、どのレンダリングにも同じものが見えます。 |
+| `renderer` | 5.2（未リリース）から。`"dom"`（既定）は happy-dom で描きます。`"auto"` は、DOM が要らないページを文字列として何倍も速く描き、ほかを happy-dom で描きます: [DOM を使わない描画](#dom-を使わない描画)。 |
+| `elements` | 5.2（未リリース）から。サーバーで動かす要素のパッケージ: `@wcstack/fetch/server-lite` の `fetchElements`、`@wcstack/router/server-lite` の `routerElements`。どちらの描き方でも使え、そのパッケージの `bootstraps` の代わりになります。happy-dom では、`bootstraps` の後にそれぞれが自分の要素を定義します。 |
+| `onDecision` | 5.2（未リリース）から。`({ renderer, reasons }) => void`。`"auto"` で描くページごとに 1 回呼ばれます。`renderer` は `"string"` か `"dom"`、`reasons` は happy-dom にした理由（`message` と、HTML の中の `line` / `column`）。 |
 
 > **なぜ上限があるか。** `renderToString` は `globalThis` を差し替えるので、レンダリングは 1 本の mutex で直列化され、解放は `finally` にあります。上限が無かった頃は、ready にならないページがその `finally` に到達せず、**1 ページの不具合で以後そのプロセスの全レンダリングが永久に返らなく**なっていました。上限は mutex が必ず戻ることを保証します。
 >
@@ -119,6 +122,33 @@ console.log(renderer.html);
 4. `buildBindings` の完了を待機
 5. `@wcstack/state` のスナップショットビルダーを呼び出す — フォームの値をマークアップに書き込み、`enable-ssr` を持つ状態に `<wcs-ssr>` 要素を生成
 6. グローバルを復元し、レンダリング済み HTML を返却
+
+### DOM を使わない描画
+
+5.2（未リリース）から。
+
+```javascript
+import { renderToString } from "@wcstack/server";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const body = await renderToString(html, {
+  url: request.url,
+  renderer: "auto",
+  elements: [fetchElements, routerElements],
+  onDecision: ({ renderer, reasons }) => { if (renderer === "dom") console.log(request.url, reasons); },
+});
+```
+
+`renderer: "auto"` は、すべての描き方が分かるページの HTML を、[`@wcstack/server-lite`](../server-lite/README.ja.md) と同じように文字列として書きます。HTML は同じで、DOM にかかる時間がありません。`examples/ssr-news` の 5 種類のページは、8.3〜21.3 ms が 2.8〜5.1 ms になりました（1 台で測った中央値。API を待つ時間を含む）。描き方が分からないページは happy-dom で描き、happy-dom は必要になった最初のページで読み込みます。[どのページが描けるか](../server-lite/README.ja.md#自分のページは描けるか)はそちらの README に、あなたのページの理由は `onDecision` にあります。
+
+- **2 度動くことはありません。** 描き方は、ページと状態のコードを読んで、どちらも動かす前に決めます。それでもコードが DOM の名前（`document`、`window` など）を読んだとき — import したパッケージの中など — は:
+  - 状態のモジュールを評価する間なら、happy-dom で描きます。モジュールはもう一度評価されます。
+  - `$connectedCallback` や要素の要求が始まった後なら、描画は失敗し、エラーがそのページに `renderer: "dom"` を渡すよう言います。`typeof document` も数えます。その先の描画が変わりうるためです。
+- **DOM の無い所では import できないパッケージ**（一番上に `class X extends HTMLElement` がある）は、最初の描画から `renderer: "dom"` にしてください。Node は import が失敗したことを覚えていて、DOM があっても同じ失敗を返します。
+- **`bootstraps` を渡したページは、いつも happy-dom で描きます。** 代わりに `elements` を渡してください。自作の要素をサーバーで動かすには happy-dom が要ります。
+- これらの描画は、`concurrent` が無くても同時に進み、happy-dom で描いている途中の描画を待ちません。
+- `@wcstack/fetch`・`@wcstack/router` とこのパッケージは、同じ版（major.minor）にしてください。
 
 ### `RenderCore`
 

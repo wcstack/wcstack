@@ -2,7 +2,7 @@
 
 [日本語](./server-lite-design.ja.md)
 
-- **Status**: being built, on the author's go-ahead (2026-12-28), by the recommendations of §9. Step 1 of §8 is done: §10 has what it settled.
+- **Status**: being built, on the author's go-ahead (2026-12-28), by the recommendations of §9. Steps 1 to 3 of §8 are done: §10, §11 and §12 have what they settled.
 - **In one line**: it writes the HTML `@wcstack/server` writes, as a string, with no happy-dom. A page it cannot draw is an error that says why, never different HTML in silence.
 - **Based on**: a prototype of 2026-12-28. Every number here was measured on it, not on product code.
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | Promise | Draws every page (as today) | Draws the pages it can. Any other is an error |
 | happy-dom | Used (about 20 MB) | Not a dependency |
-| Dependencies | `server-lite`, `@wcstack/state`, `@wcstack/happy-dom` | `@wcstack/state`, `parse5`, `acorn` |
+| Dependencies | `@wcstack/state`, `@wcstack/happy-dom`, `parse5`, `acorn` (§12) | `@wcstack/state`, `parse5`, `acorn` |
 | For | Pages with elements of your own, or when anything must be drawn | Pages written with state, router and fetch, drawn fast and light |
 
 With an option, `server` uses `server-lite` inside and hands only the pages it cannot draw to happy-dom (§6). The string renderer exists once.
@@ -112,7 +112,7 @@ The prototype also refuses a second `<wcs-state>`, `#init=`, a spread, and a lay
 - It is a bundle of its own, like `dist/headless.js`: as an entry of the split build it would make the browser's core larger ([headless-state-design](./headless-state-design.md) §4). It is about 32 KB gzipped in the prototype, and never reaches a browser.
 - **The browser's files do not change by one byte.** The size gate checks it.
 - parse5 does not go into state. `server-lite` hands over the parsed tree.
-- `stateModule.ts`, which evaluates the state's code, moves from `server` to `server-lite`. `server` uses it from there and no longer depends on `acorn` directly.
+- `stateModule.ts`, which evaluates the state's code, moves from `server` to `server-lite`. `server` uses it from there (as a generated copy: §12).
 - The contract of `elements` is wcstack's own at first, and the README says it is not a public API. It is published for elements of your own once its shape has settled.
 
 All packages share one version, but an app can mix them. `elements` carry theirs, and when its major.minor differs from `server-lite`'s, an error names both before anything is drawn.
@@ -175,7 +175,7 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 
 - **The browser is right where happy-dom differs from it.** Four places were found: a `<select>` bound to a number, options of the same value, `null` in a `<textarea>`, and HTML elements in a `<foreignObject>`. Both are drawn as the browser does, and the tests hold them apart from the pages that must be equal (`DOM_DIFFERS`). They are fixed in the fork (21.0.4-wcs.6), and the list is empty now.
 - **Also not counted as a difference**: the form of a style's value. A DOM rewrites `url(a.png)` with quotes; here it stays as the state gives it.
-- **`stateModule.ts` is a copy for now.** `server` drops its own in step 3, when it starts to use this package.
+- **`stateModule.ts` is a copy for now.** Step 3 replaced the copy kept by hand with a generated one (§12).
 - **The browser's files**: `index.esm.js`, `auto.min.js`, `headless.js` and `core.min.js` are byte for byte those of a build without this change. The split files differ in the names of their chunks, which follow `package.json`, and in the short identifiers that follow those: the sizes are the same. `string.js` is about 35 KB gzipped.
 - **The repository's examples**: of 78 pages with a `<wcs-state>`, 40 are drawn, but 4 of those fail on both renderers because the page's own state cannot start there. The other 36 are the same HTML, one of them but for values the page makes at random.
 
@@ -189,3 +189,13 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 - **`attr.aria-*` of a `<wcs-link>` in a row**: in the DOM the first value written may stay. Here the last one is written.
 - **The repository's examples**: with `enable-ssr` added to the 78 pages with a `<wcs-state>`, 40 are accepted with `elements` (41 without). The 5 kinds of page of `examples/ssr-news` are the same HTML. Drawing them went from 7.6–16.3 ms to 2.8–4.4 ms (medians on one machine, the wait for the API included).
 - **Size**: `string.js` is about 38 KB gzipped. The browser's files do not change.
+
+## 12. What step 3 settled
+
+- **`server` carries a copy of `server-lite`'s code, and does not depend on the package** (this differs from §1 and §5 as first written). `scripts/sync-server-lite.mjs` writes `packages/server/src/lite/` from `packages/server-lite/src/`, as the other shared sources are copied, and a test in `packages/server` compares them. A dependency would tie every release of `server` to the first npm publish of `server-lite`, and the build, the tests and the e2e of `server` to a second package's build. For a user nothing changes: the packages installed are the same (`parse5`, `acorn`, state). It can become a dependency later without a change to the API.
+- **`dist/text.js` is a file of its own**, which the first `"auto"` render loads: a process that never uses it reads neither `parse5` nor `string.js`. The first render of a process took about 22 ms, and about 180 with happy-dom.
+- **`bootstrap` of `elements` loads the package's own `dist/index.esm.js`.** The classes in `dist/server-lite.js` extend no `HTMLElement`, so they are not the ones a DOM needs.
+- **How a DOM name is noticed**: `concurrent`'s accessors on `globalThis` give `undefined` for it in a render without a DOM, and write it down. So `typeof document`, a read inside `try` and one inside a package are all seen.
+- **It also draws again when nothing had started**: a name read by a getter, on a page with no `$connectedCallback` and no element that runs.
+- **A package whose import fails without a DOM fails in the happy-dom render after it too**, as Node keeps the failed module. The error is the import's own; the README says to pass `renderer: "dom"`.
+- **The repository's examples** are compared in a test: of the 78 pages, those `"auto"` draws as text are the same HTML.

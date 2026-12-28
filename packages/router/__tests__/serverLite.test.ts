@@ -244,4 +244,13 @@ describe("レイアウトと head", () => {
   it("<wcs-head> は、書いてあるまま残す", () => {
     expect(html(page(node("wcs-head", { "data-a": "1" }, node("title"))))).toBe('<wcs-head data-a="1"><title></title></wcs-head>');
   });
+
+  it("bootstrap() は、パッケージ本体の bootstrap を呼ぶ（DOM で描くとき）", async () => {
+    vi.resetModules();
+    const bootstrapRouter = vi.fn();
+    vi.doMock("../src/exports", () => ({ bootstrapRouter }));
+    await routerElements.bootstrap();
+    expect(bootstrapRouter).toHaveBeenCalledExactlyOnceWith();
+    vi.doUnmock("../src/exports");
+  });
 });

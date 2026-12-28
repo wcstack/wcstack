@@ -181,7 +181,7 @@ class LiteRouter extends StringElement {
 
   private needsDom(what: string): void {
     this.render.refuse(new Error(
-      `[@wcstack/router] ${what} during the render, and the page was drawn for the route of its url: render it with @wcstack/server, or go there in the browser (redirect on the server).`,
+      `[@wcstack/router] ${what} during the render, and the page was drawn for the route of its url: render it with @wcstack/server and renderer: "dom", or go there in the browser (redirect on the server).`,
     ));
   }
 
@@ -360,7 +360,7 @@ function drawLink(n: StringNode, drawing: StringDrawing, reading: Reading | null
   });
 }
 
-/** The elements of @wcstack/router, for `renderToString({ url, elements })` of @wcstack/server-lite. */
+/** The elements of @wcstack/router, for `renderToString({ url, elements })` of @wcstack/server-lite and @wcstack/server. */
 export const routerElements: StringElements = {
   protocol: "wcstack-string-elements",
   package: "@wcstack/router",
@@ -389,6 +389,10 @@ export const routerElements: StringElements = {
         drawing.contents(n);
         drawing.html(`</${n.tagName}>`);
     }
+  },
+  // (dist/index.esm.js, evaluated where the page's HTMLElement is)
+  async bootstrap() {
+    (await import("./exports.js")).bootstrapRouter();
   },
 };
 

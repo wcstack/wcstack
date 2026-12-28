@@ -15,7 +15,7 @@ That's what `@wcstack/server` explores. It runs your existing `@wcstack/state` t
 - **Automatic Hydration Data**: Generates `<wcs-ssr>` elements containing the state's data and the page-level templates, and marks rows, branches and text bindings with comments, for seamless client-side hydration.
 - **Async Data Fetching**: Supports `$connectedCallback` with `fetch()` — the server waits for `$connectedCallback` and the elements that report readiness before it serializes, and — since 4.3 — for a request a binding started (see [Server Communication with wcs-fetch](#server-communication-with-wcs-fetch)).
 - **RenderCore**: A headless, event-driven rendering class that follows the `wc-bindable` protocol for observable `html` / `loading` / `error` state.
-- **Zero Browser Dependencies**: Runs in Node.js. Its runtime dependencies are a DOM — happy-dom, and since 5.1 a faster fork of it: [The DOM Library](#the-dom-library) — and, since 4.35, acorn (it reads a state's module: [Long-lived processes](#rendertostringhtml-string-options-renderoptions-promisestring)). Since 4.35, in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850). Since 4.35, in Cloudflare Workers too — see [Cloudflare Workers](#cloudflare-workers).
+- **Zero Browser Dependencies**: Runs in Node.js. Its runtime dependencies are a DOM — happy-dom, and since 5.1 a faster fork of it: [The DOM Library](#the-dom-library) — since 4.35, acorn (it reads a state's module: [Long-lived processes](#rendertostringhtml-string-options-renderoptions-promisestring)), and parse5, which only [`renderer: "auto"`](#rendering-without-a-dom) loads. Since 4.35, in Bun and Deno as well — up to 4.34 a `<wcs-state src>` shared one state object across every render on Bun, a relative `fetch()` during a render failed on Bun and Deno, and most inline states failed to initialize on Bun (#850). Since 4.35, in Cloudflare Workers too — see [Cloudflare Workers](#cloudflare-workers).
 
 ### Unique Features
 - **Drop-in SSR**: No changes to your client-side templates. Add `enable-ssr` to `<wcs-state>` and render with `renderToString()`.
@@ -94,6 +94,9 @@ Renders an HTML string containing `@wcstack/state` templates. Returns fully-rend
 | `timeoutMs` | How long to wait for the page to become ready, in milliseconds. Default `DEFAULT_RENDER_TIMEOUT_MS` (**30 000**). Exceeding it rejects with a message naming the cause. **Pass `0` to disable the limit.** Values that cannot work as a limit are treated as "no limit" too: `NaN`, anything `≤ 0`, and anything above `MAX_RENDER_TIMEOUT_MS` (2 147 483 647) **including `Infinity`** — Node's `setTimeout` rounds a delay past 2³¹−1 down to 1 ms, so "raising" the limit that way would otherwise invert into an immediate timeout. |
 | `resolveModule` | Since 4.3. `(url: URL) => string \| URL \| null` — the local file a `<wcs-state src>` module is read from on the server: it gets the URL the page names (resolved against `baseUrl` / `url`) and returns a path or a `file:` URL, e.g. `(url) => join(publicDir, url.pathname)`. Node's module loader reads `file:` and `data:` URLs only. Without it, or when it returns nothing, the state fails to initialize with a message saying so. The module is evaluated anew for each render, as an inline state is, so no state object, and no top-level variable of the module, is shared between requests. Since 4.35 a `.js` / `.mjs` file is evaluated without being imported, and nothing of it stays in the process (see **Long-lived processes** below); another file (a `.ts` one) is imported, once per render. Since 4.35 this holds on Bun too, which loads a module once per file whatever its query: there such an import reads a copy written next to the file (`.wcs-render-…`, so its relative imports resolve the same), removed after the render — the folder has to be writable, or the state fails to initialize saying so. A `.json` `src` is fetched, as before. |
 | `concurrent` | Since 4.36. `true` renders without waiting for the mutex, alongside other renders — for a server whose pages wait for an API, which can render other pages meanwhile. What a render installs — the globals in `GLOBALS_KEYS`, the `URL` and `fetch` that resolve against `baseUrl`, the `Blob` and `URL.createObjectURL` that hand an inline state to the runtime, and the two keys `@wcstack/state` reads a state's module through — becomes accessors on `globalThis` that give each render its own values (`AsyncLocalStorage`, so a promise or timer a render started sees that render's values); code outside a render sees the process's own. The first `concurrent` render puts the accessors in place, once, after any render without `concurrent` in progress has ended. From then on every render goes through them, and a render without `concurrent` still waits for the others without it. Each render has its own `@wcstack/state` configuration, so pages may pass `bootstrapState()` different options (`locale`, say). The `ssr` add-on does that: with `/core` and without it, the configuration is the process's, and pages rendered at the same time must give the same one. So are the options of the other packages (`bootstrapRouter()`, `bootstrapFetch()`, …): give every page the same ones. `@wcstack/state`'s add-ons must be installed before renders run at the same time (the full entry's `bootstrapState()` installs them on its first call): an add-on is installed in the process, so one installed later takes effect partway through the renders in progress too. Node's timers and `crypto` are shared by every render, as before. |
+| `renderer` | Since 5.2 (not released yet). `"dom"` (the default) renders with happy-dom. `"auto"` draws a page that needs no DOM as text, many times faster, and the others with happy-dom: [Rendering Without a DOM](#rendering-without-a-dom). |
+| `elements` | Since 5.2 (not released yet). The packages whose elements run on the server: `fetchElements` of `@wcstack/fetch/server-lite`, `routerElements` of `@wcstack/router/server-lite`. They work with both renderers, and take the place of `bootstraps` for those packages; with happy-dom, each defines its elements after the `bootstraps`. |
+| `onDecision` | Since 5.2 (not released yet). `({ renderer, reasons }) => void`, called once for each page `"auto"` renders: `renderer` is `"string"` or `"dom"`, `reasons` why it took happy-dom (`message`, and `line` / `column` in the HTML). |
 
 > **Why there is a limit at all.** `renderToString` swaps `globalThis`, so renders are serialised through one mutex, released in a `finally`. Before the limit, a page that never became ready never reached that `finally` — one bad page left **every later render on the process hanging forever**. The limit guarantees the mutex comes back.
 >
@@ -119,6 +122,33 @@ Renders an HTML string containing `@wcstack/state` templates. Returns fully-rend
 4. Waits for `buildBindings` to complete
 5. Calls the snapshot builder of `@wcstack/state`, which writes form values into the markup and generates `<wcs-ssr>` elements for states with `enable-ssr`
 6. Restores globals and returns the rendered HTML
+
+### Rendering Without a DOM
+
+Since 5.2 (not released yet).
+
+```javascript
+import { renderToString } from "@wcstack/server";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const body = await renderToString(html, {
+  url: request.url,
+  renderer: "auto",
+  elements: [fetchElements, routerElements],
+  onDecision: ({ renderer, reasons }) => { if (renderer === "dom") console.log(request.url, reasons); },
+});
+```
+
+`renderer: "auto"` writes the page's HTML as text, as [`@wcstack/server-lite`](../server-lite/README.md) does, when it knows how to draw all of it: the same HTML, without the time a DOM takes. The five kinds of page of `examples/ssr-news` took 2.8–5.1 ms in place of 8.3–21.3 (medians on one machine, the wait for the API included). A page it does not know how to draw is rendered with happy-dom, which is loaded by the first page that needs it. [Which pages](../server-lite/README.md#is-my-page-one-of-them) is in that README; `onDecision` tells the reasons for yours.
+
+- **Nothing runs twice.** The choice is made from the page and its state's code, before either runs. When the code still reads a name of the DOM (`document`, `window`, …) — in a package it imports, say:
+  - while the state's module is evaluated: happy-dom renders the page, and the module is evaluated again;
+  - once `$connectedCallback` or the request of an element has started: the render fails, and the error says to pass `renderer: "dom"` for that page. A `typeof document` counts, as what follows from it may be drawn differently.
+- **A package that cannot be imported without a DOM** (`class X extends HTMLElement` at its top) needs `renderer: "dom"` from the first render on: Node remembers that its import failed, and fails it again with a DOM.
+- **A page given `bootstraps` is always rendered with happy-dom**: pass `elements` in their place. Elements of your own on the server need happy-dom.
+- These renders run side by side, with `concurrent` or not, and do not wait for one that happy-dom is rendering.
+- `@wcstack/fetch`, `@wcstack/router` and this package must be of the same version (major.minor).
 
 ### `RenderCore`
 

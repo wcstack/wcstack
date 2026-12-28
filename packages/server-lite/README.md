@@ -78,7 +78,7 @@ const body = await renderToString(html, { url: request.url, elements: [fetchElem
 - What shows only while the page runs fails the render: a bound `target`, or a page that navigates (`navigateUrl`, `navigate()`). Redirect on the server instead.
 - All three packages must be of the same version (major.minor), or the render says so. What `elements` takes is not a public API yet: elements of your own cannot be drawn here.
 
-For any other element that must run on the server, use `@wcstack/server`.
+For any other element that must run on the server, use `@wcstack/server`: with `renderer: "auto"` it takes the same `elements`, draws the pages above in this way, and [the others with a DOM](https://github.com/wcstack/wcstack/tree/main/packages/server#rendering-without-a-dom).
 
 ## Options
 

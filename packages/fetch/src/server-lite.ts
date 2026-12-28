@@ -21,7 +21,7 @@ import type { StringElementMaker, StringElements, StringNode, StringRender } fro
 // (a click on the page starts nothing here; this module's config is its own)
 setConfig({ autoTrigger: false });
 
-const NEEDS_DOM = `<${config.tagNames.fetch} target> writes into an element of the page, which needs a DOM: render the page with @wcstack/server`;
+const NEEDS_DOM = `<${config.tagNames.fetch} target> writes into an element of the page, which needs a DOM: render the page with @wcstack/server and renderer: "dom"`;
 
 class LiteFetch extends Fetch {
   constructor(private readonly render: StringRender) {
@@ -56,7 +56,7 @@ const PARTS: Record<string, Record<string, StringElementMaker>> = {
 
 const hasBinding = (n: StringNode): boolean => n.childNodes!.some((c) => (c.value ?? c.data ?? "").includes("{{") || (c.data ?? "").includes("@@"));
 
-/** The elements of @wcstack/fetch, for `renderToString({ elements })` of @wcstack/server-lite. */
+/** The elements of @wcstack/fetch, for `renderToString({ elements })` of @wcstack/server-lite and @wcstack/server. */
 export const fetchElements: StringElements = {
   protocol: "wcstack-string-elements",
   package: "@wcstack/fetch",
@@ -71,6 +71,10 @@ export const fetchElements: StringElements = {
       }
     }
     drawing.live(n, MAKERS[tag], tag === config.tagNames.infiniteScroll ? { content: () => drawing.contents(n) } : { parts: PARTS[tag] });
+  },
+  // (dist/index.esm.js, whose classes extend the page's HTMLElement: not the ones above, which are bundled here)
+  async bootstrap() {
+    (await import("./exports.js")).bootstrapFetch();
   },
 };
 
