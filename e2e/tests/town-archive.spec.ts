@@ -385,6 +385,10 @@ test.describe("写真のページと、一覧へ戻る", () => {
     await expect(target.locator(".card-link")).toBeFocused();
     const reqs = listRequests(await getLog(request)).filter((x) => x.limit === 60);
     expect(reqs[0].offset).toBe(480); // the page that holds the 499th photo, not the top
+    // the page before it is merged above the photo: the card keeps its element, and so the focus
+    await expect.poll(() => heldCount(page), { timeout: 15000 }).toBeGreaterThan(60);
+    await expect(target.locator(".card-link")).toBeFocused();
+    await expect(target).toBeInViewport();
     expect(problems(consoleLog)).toEqual([]);
   });
 

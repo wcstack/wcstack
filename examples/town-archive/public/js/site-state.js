@@ -35,7 +35,7 @@ function makeRuntime() {
     idIndex: new Map(), // id → index in `photos`
     favIds: new Set(), // ids in the favourites, as last applied to the rows
     gen: 0, // bumped by every reset of the list; a page asked for another generation is dropped
-    upAnchor: null, // { id, rowTop } of a card on the screen, taken before an earlier page is merged
+    upShift: 0, // px the rows moved down when an earlier page was merged: the page scrolls by it once they are rendered
     pendingFocus: null, // a card to focus once it is rendered
     rawById: new Map(), // id → the photo object in `photos` (for rows that are not rendered)
     onHide: null,
@@ -336,7 +336,7 @@ export default {
     rt.visibleIds.clear();
     rt.cardEls.clear();
     rt.rawById.clear();
-    rt.upAnchor = null;
+    rt.upShift = 0;
     rt.pendingFocus = null;
     this.feedQ = this.filterQ;
     this.feedArea = this.filterArea;
@@ -730,12 +730,13 @@ export default {
       if (v.offset !== rt.reqOffset) return; // not the page asked for
       for (const p of v.items) p.fav = rt.favIds.has(p.id); // plain objects not yet in the state
       const before = state.feedSnapshot();
+      let anchor = null; // { id, rowTop }: a card on the screen, before an earlier page is merged
       if (v.offset < before.start && before.items.length) {
         // keep what the user looks at in place: remember where a card on the screen is in the
-        // layout; after the merge the window scrolls by how far that row moved down
+        // layout; after the merge the page scrolls by how far that row moved down
         const m = state.measureTopCard();
         const k = m ? rt.idIndex.get(m.id) : undefined;
-        if (k !== undefined) rt.upAnchor = { id: m.id, rowTop: state.layout.rowTop[rowOf(state.layout, k)] };
+        if (k !== undefined) anchor = { id: m.id, rowTop: state.layout.rowTop[rowOf(state.layout, k)] };
       }
       const next = mergePage(before, v, state.feedKey);
       state.reqPending = false;
@@ -754,6 +755,13 @@ export default {
       state.feedTotal = next.total;
       state.feedPages = next.pages;
       state.photos = next.items;
+      if (anchor) {
+        // The window over the grid moves in the same update as the rows. Moved later (in the photos watch), the
+        // rows would be rendered once at the old place: the cards on the screen would leave the document, and the
+        // focus with them.
+        rt.upShift = state.layout.rowTop[rowOf(state.layout, rt.idIndex.get(anchor.id))] - anchor.rowTop;
+        state.viewTop = Math.round((state.viewTop + rt.upShift) / 160) * 160;
+      }
     },
     endSentinel: (state, event) => {
       state.nearEnd = event.detail?.isIntersecting === true;
@@ -915,18 +923,9 @@ export default {
     photos(cur, prev) {
       // after the rows are rendered: keep what the user looks at in place, then re-arm the
       // sentinels so a page that left the end on the screen asks for the next one.
-      if (rt.upAnchor) {
-        const a = rt.upAnchor;
-        rt.upAnchor = null;
-        const k = rt.idIndex.get(a.id);
-        if (k !== undefined) {
-          const delta = this.layout.rowTop[rowOf(this.layout, k)] - a.rowTop;
-          if (delta) {
-            this.$command.scrollPageBy.emit(0, delta);
-            this.viewTop = Math.round((this.viewTop + delta) / 160) * 160; // render the rows now there
-          }
-        }
-      }
+      const shift = rt.upShift;
+      rt.upShift = 0;
+      if (shift) this.$command.scrollPageBy.emit(0, shift);
       const ps = this.pendingScroll;
       if (ps && this.listShown) {
         if (ps.first && this.photos.length) {
