@@ -2,7 +2,7 @@
 
 [English](./server-lite-design.md)
 
-- **状態**: 実装中（2026-12-28、著者の「すすめて」により、§9 は勧めのとおり）。§8 の 1 は済んだ。そこで決まったことは §10。
+- **状態**: 実装中（2026-12-28、著者の「すすめて」により、§9 は勧めのとおり）。§8 の 1〜3 は済んだ。そこで決まったことは §10、§11、§12。
 - **一言で**: happy-dom を使わずに、`@wcstack/server` と同じ HTML を文字列で組み立てる。描けないページは、黙って違う HTML を出さず、理由を言うエラーにする。
 - **根拠**: 2026-12-28 の試作。数字はすべてその実測で、製品のコードの数字ではない。
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | 約束 | どのページも描く（今と同じ） | 描けるページだけを描く。ほかはエラー |
 | happy-dom | 使う（約 20 MB） | 依存に無い |
-| 依存 | `server-lite`、`@wcstack/state`、`@wcstack/happy-dom` | `@wcstack/state`、`parse5`、`acorn` |
+| 依存 | `@wcstack/state`、`@wcstack/happy-dom`、`parse5`、`acorn`（§12） | `@wcstack/state`、`parse5`、`acorn` |
 | 向き | 自作の要素を使うページ、何でも描きたいとき | state・router・fetch で書いたページを速く軽く描きたいとき |
 
 `server` は、オプションを付けると中で `server-lite` を使い、描けないページだけを happy-dom に回す（§6）。文字列で描く実装は 1 つだけになる。
@@ -112,7 +112,7 @@ const { ok, reasons } = await checkPage(html, { url, elements, resolveModule });
 - `dist/headless.js` と同じく、単独で束ねたファイルにする。分割ビルドの入口にすると、ブラウザのコアの大きさが増えるため（[headless-state-design](./headless-state-design.ja.md) §4）。大きさは試作で gzip 約 32 KB。ブラウザには届かない。
 - **ブラウザ用のファイルは 1 バイトも変えない。** 大きさのゲートで確かめる。
 - parse5 は state に入れない。解析した木は `server-lite` が渡す。
-- 状態のコードを評価する `stateModule.ts` は、`server` から `server-lite` へ移す。`server` はそれを使い、`acorn` への直接の依存が無くなる。
+- 状態のコードを評価する `stateModule.ts` は、`server` から `server-lite` へ移す。`server` はそれを（生成した写しとして）使う（§12）。
 - `elements` の契約は、最初は wcstack の中だけのものとし、README に「公開の API ではない」と書く。自作の要素のために公開するのは、形が落ち着いてから。
 
 版は全パッケージで揃っているが、利用者が別の版を混ぜることはある。`elements` は自分の版を持ち、`server-lite` と major.minor が違えば、描く前に両方の版を言うエラーにする。
@@ -175,7 +175,7 @@ await renderToString(html, { url, renderer: "auto", elements });
 
 - **happy-dom とブラウザが違うところでは、ブラウザを正とする。** 見つかったのは 4 つ: 数を束縛した `<select>`、同じ値の `<option>`、`<textarea>` への `null`、`<foreignObject>` の中の HTML 要素。どれもブラウザと同じに描き、同じでなければならないページとは分けてテストに置いた（`DOM_DIFFERS`）。fork の側で直す（21.0.4-wcs.6 で直り、いまは 0 件）。
 - **違いに数えないものを 1 つ足した**: スタイルの値の書き方。DOM は `url(a.png)` に引用符を付けるが、ここでは状態の値のまま書く。
-- **`stateModule.ts` は、いまは写し。** `server` がこのパッケージを使い始める 3 で、`server` の側を消す。
+- **`stateModule.ts` は、いまは写し。** 3 で、手で持つ写しをやめ、生成した写しにした（§12）。
 - **ブラウザ用のファイル**: `index.esm.js`・`auto.min.js`・`headless.js`・`core.min.js` は、この変更の無いビルドとバイト単位で同じ。分割ビルドのファイルは、`package.json` から決まるチャンクの名前と、それに続く短い識別子だけが変わり、大きさは同じ。`string.js` は gzip で約 35 KB。
 - **リポジトリの例**: `<wcs-state>` のある 78 ページのうち、40 ページを受け付ける。そのうち 4 ページは、ページの状態がサーバーで始められず、どちらの描き方でも失敗する。残りの 36 ページは同じ HTML（1 ページは、ページが乱数で決める値を除く）。
 
@@ -189,3 +189,13 @@ await renderToString(html, { url, renderer: "auto", elements });
 - **行の中の `<wcs-link>` の `attr.aria-*`** は、DOM では最初に書いた値が残ることがある。ここでは最後の値を書く。
 - **リポジトリの例**: `<wcs-state>` のある 78 ページに `enable-ssr` を付けて調べると、`elements` ありで 40 ページを受け付ける（無しでは 41）。`examples/ssr-news` の 5 種類のページは、どれも同じ HTML になる。描画の時間は 7.6〜16.3 ms から 2.8〜4.4 ms になった（1 台で測った中央値。API の応答を待つ時間を含む）。
 - **大きさ**: `string.js` は gzip で約 38 KB。ブラウザ用のファイルは変わらない。
+
+## 12. 3 本目で決まったこと
+
+- **`server` は `server-lite` のコードの写しを持ち、パッケージには依存しない**（§1 と §5 の最初の案と違う）。`scripts/sync-server-lite.mjs` が、ほかの共有の元と同じように `packages/server-lite/src/` から `packages/server/src/lite/` を書き、`packages/server` のテストが突き合わせる。依存にすると、`server` のどのリリースも `server-lite` の最初の npm 公開を待つことになり、`server` のビルド・テスト・e2e にもう 1 つのパッケージのビルドが要る。利用者から見た違いは無い: 入るパッケージは同じ（`parse5`、`acorn`、state）。API を変えずに、後から依存へ変えられる。
+- **`dist/text.js` は別のファイル**で、最初の `"auto"` の描画が読み込む。使わないプロセスは `parse5` も `string.js` も読まない。プロセスの最初の描画は約 22 ms で、happy-dom では約 180 ms だった。
+- **`elements` の `bootstrap` は、パッケージ自身の `dist/index.esm.js` を読み込む。** `dist/server-lite.js` の class は `HTMLElement` を継がないので、DOM で使うものとは別になる。
+- **DOM の名前が読まれたことの知り方**: `globalThis` に置く `concurrent` のアクセサが、DOM の無い描画では `undefined` を返し、名前を控える。`typeof document` も、`try` の中も、パッケージの中も分かる。
+- **何も始まっていなければ、描き直す。** `$connectedCallback` も動く要素も無いページで、getter が読んだとき。
+- **DOM の無い所で import に失敗したパッケージは、続く happy-dom の描画でも失敗する。** Node が失敗したモジュールを持ち続けるため。エラーは import のもので、README が `renderer: "dom"` を渡すよう書いている。
+- **リポジトリの例**は、テストで比べる。78 ページのうち、`"auto"` が文字列で描くページは同じ HTML になる。

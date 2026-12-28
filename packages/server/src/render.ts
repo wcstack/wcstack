@@ -6,10 +6,12 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Window } from '@wcstack/happy-dom';
+import type { Reason, StringElements } from '@wcstack/state/string';
+import { readStateModule } from './lite/stateModule';
 import { getSsrSnapshotBuilder, SSR_MODULE_RESOLVER_KEY, SSR_ORCHESTRATED_VALUE, SSR_STATE_LOADER_KEY, type SsrStateLoader } from './protocol/ssrSnapshot';
 import { importsDataUrls, vmRunsCode } from './runtimeSupport';
 import { setInnerHTML } from './setInnerHTML';
-import { compileStateModule } from './stateModule';
+import type { TextRender } from './text';
 
 /**
  * globalThis を差し替える renderToString の並列実行を防止する Mutex。
@@ -40,6 +42,8 @@ const renderMutex = new Mutex();
  */
 interface RenderScope {
   window?: Window;
+  /** DOM の無い描画（`renderer: "auto"`）: 読まれた DOM の名前。DOM の名前は、ここでは undefined */
+  reads?: string[];
   URL?: typeof URL;
   Blob?: typeof Blob;
   fetch?: typeof fetch;
@@ -81,7 +85,15 @@ function installSwitching(): void {
     });
   };
   for (const key of GLOBALS_KEYS) {
-    switchName(key, (scope) => (scope.window ? (scope.window as unknown as Record<string, unknown>)[key] : UNSET));
+    // Node が自分で持つものは、DOM の無い描画にも見せる
+    const own = key === 'Event' || key === 'CustomEvent';
+    switchName(key, (scope) => {
+      if (scope.reads !== undefined && !own) {
+        scope.reads.push(key);
+        return undefined;
+      }
+      return scope.window ? (scope.window as unknown as Record<string, unknown>)[key] : UNSET;
+    });
   }
   switchName('URL', (scope) => scope.URL ?? UNSET);
   switchName('Blob', (scope) => scope.Blob ?? UNSET);
@@ -134,6 +146,28 @@ function scopedURL(inline: InlineModuleUrls, base: string | undefined): typeof U
   Scoped.createObjectURL = inline.createObjectURL;
   Scoped.revokeObjectURL = inline.revokeObjectURL;
   return Scoped;
+}
+
+/**
+ * DOM を作らずに描く（`renderer: "auto"`）。描けなければ理由を返す。`concurrent` の描画と同じアクセサを通し、隣で進む
+ * happy-dom の描画の `document` や `fetch` を見ない。グローバルに触れないので、mutex は待たない。
+ */
+async function renderWithoutDom(html: string, options: RenderOptions): Promise<TextRender> {
+  if (!vmRunsCode()) return { reasons: [{ message: 'this runtime cannot evaluate the state (node:vm runs no code)', line: null, column: null }] };
+  const { renderText } = await import('./text.js');
+  if (!switching) await installSwitchingBetweenRenders();
+  const reads: string[] = [];
+  const scope: RenderScope = { reads };
+  const base = options.baseUrl ?? (options.url === undefined ? undefined : new URL(options.url).origin);
+  if (base) {
+    scope.URL = urlAgainst(outside.URL as typeof URL, base);
+    if (typeof outside.fetch === 'function') scope.fetch = fetchAgainst(outside.fetch as typeof fetch, outside.URL as typeof URL, base);
+  }
+  try {
+    return await renderScope.run(scope, () => renderText(html, options, reads));
+  } finally {
+    scope.reads = scope.URL = scope.fetch = undefined;
+  }
 }
 
 /** 同時に進む描画の installBaseUrl */
@@ -419,6 +453,14 @@ function fetchAgainst(origFetch: typeof fetch, OrigURL: typeof URL, base: string
  */
 export type BootstrapFunction = () => void | Promise<void>;
 
+/** `renderer: "auto"` が、ページをどちらで描いたか */
+export interface RenderDecision {
+  /** `"string"`: DOM を作らずに描いた。`"dom"`: happy-dom で描く */
+  renderer: 'string' | 'dom';
+  /** happy-dom で描く理由（`"string"` なら空）。`line` / `column` は渡した HTML の中の位置（HTML の外のことなら null） */
+  reasons: Reason[];
+}
+
 export interface RenderOptions {
   /** 相対 URL を解決するベース URL (例: "http://localhost:3001")。省略時は `url` の origin */
   baseUrl?: string;
@@ -466,7 +508,7 @@ export interface RenderOptions {
    * docs/v4-direction-2026-10.md §5.1）。`null` / `undefined` を返した URL と、この選択肢の無い描画は、
    * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに評価し直す（inline の状態と同じく、状態の
    * オブジェクトをリクエストの間で共有しない）。`.js` / `.mjs` は import せずに評価するので、描画の後に残らない
-   * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
+   * （lite/stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
    */
   resolveModule?: (url: URL) => string | URL | null | undefined;
   /**
@@ -485,6 +527,24 @@ export interface RenderOptions {
    * - Node のもの（タイマー、`crypto` など）は、今と同じく、どの描画にも同じものが見える。
    */
   concurrent?: boolean;
+  /**
+   * - `"dom"`（既定）: happy-dom で描く。
+   * - `"auto"`: DOM が要らないページは、DOM を作らずに描く（`@wcstack/server-lite` と同じ描き方で、同じ HTML）。ほかは
+   *   happy-dom で描き、その理由を {@link RenderOptions.onDecision} に渡す。`bootstraps` を渡したページは、いつも happy-dom。
+   *
+   * 描き方は、ページのコードが動き出す前に決まる。状態のモジュールを評価する間に DOM の名前（`document` など）が
+   * 読まれたら、happy-dom で描き直す（モジュールは 2 度評価される）。`$connectedCallback` や要素の仕事が始まった後に
+   * 読まれたら、その仕事を 2 度しないよう、`renderer: "dom"` を案内するエラーになる。
+   */
+  renderer?: 'dom' | 'auto';
+  /**
+   * サーバーで動かす要素のパッケージ: `@wcstack/fetch/server-lite` の `fetchElements`、`@wcstack/router/server-lite` の
+   * `routerElements`。どちらの描き方でも使う — happy-dom では、`bootstraps`（省略時は @wcstack/state）の後に、
+   * それぞれのパッケージの bootstrap を呼ぶ。
+   */
+  elements?: readonly StringElements[];
+  /** `renderer: "auto"` のとき、描き方が決まるたびに 1 回呼ばれる（どのページが、なぜ happy-dom で描かれるかを記録するため） */
+  onDecision?: (decision: RenderDecision) => void;
 }
 
 /** 既定のレンダリング上限（ms）。`RenderOptions.timeoutMs` で変えられる。 */
@@ -721,6 +781,25 @@ async function settlePendingWork(root: ParentNode & Node, maxIterations = 10): P
  * `<head>` や `<script>` タグは外側のテンプレートで囲む。
  */
 export async function renderToString(html: string, options?: RenderOptions): Promise<string> {
+  const renderer = options?.renderer ?? 'dom';
+  if (renderer !== 'dom' && renderer !== 'auto') {
+    throw new TypeError(`[@wcstack/server] renderer is "dom" or "auto", not ${JSON.stringify(renderer)}.`);
+  }
+  if (options && renderer === 'auto') {
+    const text: TextRender = options.bootstraps
+      ? { reasons: [{ message: '"bootstraps" was given, whose elements need a DOM: pass "elements" in its place', line: null, column: null }] }
+      : await renderWithoutDom(html, options);
+    if ('html' in text) {
+      options.onDecision?.({ renderer: 'string', reasons: [] });
+      return text.html;
+    }
+    options.onDecision?.({ renderer: 'dom', reasons: text.reasons });
+  }
+  return renderWithDom(html, options);
+}
+
+/** happy-dom で描く */
+async function renderWithDom(html: string, options: RenderOptions | undefined): Promise<string> {
   const timeoutMs = normalizeRenderTimeout(options?.timeoutMs);
   // 最初の描画だけが読むのを待つ。描画の時間切れには数えず、描画のスコープ（AsyncLocalStorage）の外で読む
   const RenderWindow = await loadRenderWindow();
@@ -801,6 +880,9 @@ async function renderInWindow(
 
     for (const bootstrap of bootstraps) {
       await bootstrap();
+    }
+    for (const element of options?.elements ?? []) {
+      await element.bootstrap();
     }
     // ここでジョブを終える（Node のマクロタスクを 1 つ譲る）。V8 は `WeakRef` の deref() が返した値を、そのジョブが
     // 終わるまで回収しない。以前の `@wcstack/state` の define()（bootstrapState）は、自分を定義したすべての
@@ -1039,7 +1121,7 @@ function moduleLoaders(resolve: RenderOptions['resolveModule']): {
     if (vmRunsCode() && /\.m?js$/i.test(file.pathname)) {
       // 読めなければ、import に言わせる（無いファイルの名前と、それを import したもの）
       const source = await readFile(fileURLToPath(file), 'utf8').catch(() => null);
-      const module = source === null ? null : compileStateModule(source, file);
+      const module = source === null ? null : readStateModule(source, file).module;
       if (module !== null) return module.evaluate();
     }
     const url = ownUrl(file);
@@ -1054,7 +1136,7 @@ function moduleLoaders(resolve: RenderOptions['resolveModule']): {
   };
   const loadState: SsrStateLoader = (url, text) => {
     if (text !== undefined) {
-      const module = vmRunsCode() ? compileStateModule(text, null) : null;
+      const module = vmRunsCode() ? readStateModule(text, null).module : null;
       return module && module.evaluate().catch((error) => {
         throw new Error(
           `[@wcstack/server] Failed to evaluate the inline <script type="module"> of <wcs-state>: ${error instanceof Error ? error.message : String(error)}`,

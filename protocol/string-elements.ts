@@ -1,6 +1,6 @@
 // How a package draws its elements in a page rendered without a DOM (docs/server-lite-design.md §5).
 //
-// `@wcstack/server-lite` takes `elements: [fetchElements, routerElements]`, and `@wcstack/state/string` — which reads the
+// `@wcstack/server-lite` (and `@wcstack/server`) takes `elements: [fetchElements, routerElements]`, and `@wcstack/state/string` — which reads the
 // page's HTML and its bindings — calls each one for its own tags. A package either runs its element's class, made on
 // StringElement in place of HTMLElement (`live`), or writes the HTML its element would leave (`host`, `html`).
 //
@@ -103,6 +103,8 @@ export interface StringElements {
   /** Reads the page for this request. What it throws is why the page cannot be drawn. */
   prepare?(page: StringNode, request: StringPage): StringPrepared;
   draw(n: StringNode, drawing: StringDrawing, reading: unknown): void;
+  /** Defines the package's elements in the page's DOM instead: for a page @wcstack/server draws with happy-dom. */
+  bootstrap(): void | Promise<void>;
 }
 
 /** The document of a StringElement: what the elements that run here read of one. */

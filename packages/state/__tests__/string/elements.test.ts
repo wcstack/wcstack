@@ -60,6 +60,7 @@ let made: StringElement[] = [];
 const pack: StringElements = {
   protocol: "wcstack-string-elements", package: "x", release: "0.0.0",
   tagNames: ["x-load", "x-part", "x-link", "x-box", "x-none", "x-frame"],
+  bootstrap() {},
   draw(n, d, reading) {
     switch (n.tagName) {
       case "x-load":

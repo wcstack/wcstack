@@ -38,6 +38,13 @@ const autoDeclaration = () => ({
   },
 });
 
+// `bootstrap()` of src/server-lite.ts loads the package itself, the built file beside dist/server-lite.js: only a page
+// drawn with a DOM needs it, and its classes must be evaluated there.
+const besideIndex = () => ({
+  name: "wcstack-beside-index",
+  resolveId: (id) => (id === "./exports.js" ? { id: "./index.esm.js", external: true } : null),
+});
+
 export default [
   // ESM build
   {
@@ -91,7 +98,7 @@ export default [
       format: "esm",
       sourcemap: true,
     },
-    plugins: [json(), typescriptPlugin],
+    plugins: [besideIndex(), json(), typescriptPlugin],
   },
   // Type declarations
   {

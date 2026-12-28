@@ -84,4 +84,13 @@ describe("@wcstack/fetch/server-lite", () => {
     expect(got.contents).toEqual([n]);
     for (const tag of fetchElements.tagNames) expect(draw(node(tag)).make({})).toBeInstanceOf(StringElement);
   });
+
+  it("bootstrap() は、パッケージ本体の bootstrap を呼ぶ（DOM で描くとき）", async () => {
+    vi.resetModules();
+    const bootstrapFetch = vi.fn();
+    vi.doMock("../src/exports", () => ({ bootstrapFetch }));
+    await fetchElements.bootstrap();
+    expect(bootstrapFetch).toHaveBeenCalledExactlyOnceWith();
+    vi.doUnmock("../src/exports");
+  });
 });

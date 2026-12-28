@@ -1,8 +1,15 @@
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /packages/server-lite/src/stateModule.ts by scripts/sync-server-lite.mjs.
+// Run `node scripts/sync-server-lite.mjs` after editing the source.
+// ===========================================================================
+
 import { Buffer } from 'node:buffer';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as vm from 'node:vm';
 import { parse, type Node } from 'acorn';
+import { recent } from './recent';
 
 /**
  * 状態のモジュールを、import せずに評価する（#876）。
@@ -30,6 +37,19 @@ type Import = (specifier: unknown, options?: ImportCallOptions) => Promise<Names
 /** 構文木のノード。種類ごとの子は名前で読む */
 type Any = Node & Record<string, any>;
 
+/** モジュールの本文が使う名前。`start` は本文の中の位置 */
+export interface Used { name: string; start: number }
+/** 動かす前に、本文から分かること */
+export interface ModuleReading {
+  /** モジュールの外の名前（宣言も import もされていないもの）と、`globalThis.` のメンバー、`this.$…` などのメンバー名・キー */
+  globals: Used[];
+  members: Used[];
+  /** import するもの（文字列で書いた `import()` も） */
+  specifiers: string[];
+  /** 構文の誤り */
+  error: SyntaxError | null;
+}
+
 /** モジュールが静的に import するもの。`names` は、無ければリンクに失敗する名前 */
 interface Requested { specifier: string; options: ImportCallOptions | undefined; names: string[] }
 /** import した名前が指すもの: `requested` の番号と、輸出の名前（null は名前空間そのもの） */
@@ -55,7 +75,8 @@ function declareLexical(statements: Any[], into: Set<string>): void {
     if (s.type === 'VariableDeclaration') {
       if (s.kind !== 'var') for (const d of s.declarations) declare(d.id, into);
     } else if (s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') {
-      into.add(s.id.name);
+      // （`export default function () {}` に名前は無い）
+      if (s.id) into.add(s.id.name);
     }
   }
 }
@@ -86,13 +107,18 @@ function declareVars(node: Any, into: Set<string>): void {
  * - `export` は外す。`export default` は受け皿への代入に。
  * - `import()` と `import.meta` は、このモジュールのファイルのものに。
  */
-function rewrite(source: string): Rewritten | null {
+function rewrite(source: string, reading: ModuleReading): Rewritten | null {
   let program: Any;
   try {
     program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }) as Any;
-  } catch {
+  } catch (error) {
+    reading.error = error as SyntaxError;
     return null;
   }
+  // モジュールの一番上で宣言した名前
+  const own = new Set<string>();
+  declareLexical((program.body as Any[]).map((node) => node.declaration ?? node), own);
+  declareVars(program, own);
   // 本文のどこにも無い名前を 1 つだけ足す
   let scope = '$wcs';
   while (source.includes(scope)) scope += '$';
@@ -110,6 +136,7 @@ function rewrite(source: string): Rewritten | null {
   const request = (node: Any, names: string[]): number => {
     const attributes: Any[] = node.attributes ?? [];
     const options = attributes.length === 0 ? undefined : { with: Object.fromEntries(attributes.map((a) => [nameOf(a.key), a.value.value])) };
+    reading.specifiers.push(node.source.value);
     return requested.push({ specifier: node.source.value, options, names }) - 1;
   };
   const read = ({ from, name }: Imported): string => `${scope}.modules[${from}]${name === null ? '' : `[${JSON.stringify(name)}]`}`;
@@ -126,7 +153,18 @@ function rewrite(source: string): Rewritten | null {
     node.specifiers.forEach((s: Any, i: number) => imported.set(s.local.name, { from, name: names[i] }));
   }
 
-  const refer = (node: Any, shadowed: ReadonlySet<string>): Imported | undefined => shadowed.has(node.name) ? undefined : imported.get(node.name);
+  const refer = (node: Any, shadowed: ReadonlySet<string>): Imported | undefined => {
+    if (shadowed.has(node.name)) return undefined;
+    const ref = imported.get(node.name);
+    if (ref === undefined && !own.has(node.name)) reading.globals.push({ name: node.name, start: node.start });
+    return ref;
+  };
+  /** メンバーとキーの名前。`globalThis.document` は `document` と同じもの */
+  const name = (key: Any, computed: boolean, object?: Any): void => {
+    const text: unknown = key.type === 'Literal' ? key.value : computed ? undefined : key.name;
+    if (typeof text !== 'string') return;
+    (object?.type === 'Identifier' && object.name === 'globalThis' ? reading.globals : reading.members).push({ name: text, start: key.start });
+  };
   const widen = (shadowed: ReadonlySet<string>, add: (into: Set<string>) => void): ReadonlySet<string> => {
     const names = new Set<string>();
     add(names);
@@ -168,9 +206,11 @@ function rewrite(source: string): Rewritten | null {
       }
       case 'MemberExpression':
         walk(node.object, shadowed);
+        name(node.property, node.computed, node.object);
         if (node.computed) walk(node.property, shadowed);
         return;
       case 'Property': {
+        name(node.key, node.computed);
         if (node.computed) walk(node.key, shadowed);
         if (node.shorthand) {
           // `{ a }` は `{ a: … }` に
@@ -216,6 +256,7 @@ function rewrite(source: string): Rewritten | null {
       case 'ContinueStatement':
         return;
       case 'ImportExpression':
+        if (typeof (node.source as Any).value === 'string') reading.specifiers.push((node.source as Any).value);
         replace(node.start, node.start + 'import'.length, `${scope}.import`);
         return walkAll(children(node), shadowed);
       case 'MetaProperty':
@@ -330,9 +371,7 @@ const importFromData: Import = async (specifier, options) => {
 
 const dataUrl = (source: string): string => 'data:text/javascript;base64,' + Buffer.from(source, 'utf8').toString('base64');
 
-function compile(source: string, file: URL | null): StateModule | null {
-  const rewritten = rewrite(source);
-  if (rewritten === null) return null;
+function compile(source: string, file: URL | null, rewritten: Rewritten): StateModule | null {
   const { code, requested, scope } = rewritten;
   let run: (scope: object) => Promise<void>;
   const body = `"use strict"; return (async () => { ${code}\n})();`;
@@ -386,18 +425,19 @@ function compile(source: string, file: URL | null): StateModule | null {
   };
 }
 
-/** コンパイルしたものの数の上限。inline の本文は、リクエストごとに違うことがある（テンプレートが値を埋める） */
-const KEPT = 200;
-/** 使われた順。書き換えられなかったもの（null）も覚える */
-const compiled = new Map<string, StateModule | null>();
+/** 状態のモジュールの本文から分かることと、評価の仕方（書き換えられないものは null: 呼び出し側が import する） */
+export interface ReadModule {
+  reading: ModuleReading;
+  module: StateModule | null;
+}
+
+const kept = recent<ReadModule>();
 
 /** `file` は読んだファイル。null は inline の本文 */
-export function compileStateModule(source: string, file: URL | null): StateModule | null {
-  const key = `${file?.href ?? ''}\n${source}`;
-  let module = compiled.get(key);
-  if (module === undefined) module = compile(source, file);
-  else compiled.delete(key);
-  compiled.set(key, module);
-  if (compiled.size > KEPT) compiled.delete(compiled.keys().next().value!);
-  return module;
+export function readStateModule(source: string, file: URL | null): ReadModule {
+  return kept(`${file?.href ?? ''}\n${source}`, () => {
+    const reading: ModuleReading = { globals: [], members: [], specifiers: [], error: null };
+    const rewritten = rewrite(source, reading);
+    return { reading, module: rewritten && compile(source, file, rewritten) };
+  });
 }

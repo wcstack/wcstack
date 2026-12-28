@@ -3,11 +3,14 @@ import { vi } from 'vitest';
 import { renderToString } from '../src/render';
 import { compilePage, drawPage } from '../../state/src/string';
 import { parse, parseContent } from '../../state/__tests__/string/pages';
+import type { StringElements } from '../../state/src/string';
 import { normalize } from './stringPages';
 
-export const elements = [
-  (await import('../../fetch/src/server-lite')).fetchElements,
-  (await import('../../router/src/server-lite')).routerElements,
+// (their own `bootstrap` imports the module that is evaluated here already, without a DOM; in the built packages it is
+// another file. Here it is the one evaluated in the page's DOM)
+export const elements: StringElements[] = [
+  { ...(await import('../../fetch/src/server-lite')).fetchElements, bootstrap: async () => (await import('../../fetch/src/exports')).bootstrapFetch() },
+  { ...(await import('../../router/src/server-lite')).routerElements, bootstrap: async () => (await import('../../router/src/exports')).bootstrapRouter() },
 ];
 // (the DOM's elements are classes of their own: these extend no HTMLElement)
 vi.resetModules();
@@ -40,7 +43,7 @@ export async function api(input: unknown, init: RequestInit = {}): Promise<Respo
   return new Response(JSON.stringify(body), { status: pathname.startsWith('/api/bad') ? 500 : 200, headers: { 'content-type': 'application/json' } });
 }
 
-const markup = ({ state, html }: ElementsPage): string => `<wcs-state enable-ssr><script type="module">export default ${state}</script></wcs-state>${html}`;
+export const markup = ({ state, html }: ElementsPage): string => `<wcs-state enable-ssr><script type="module">export default ${state}</script></wcs-state>${html}`;
 
 export async function drawText(page: ElementsPage, baseHref?: string): Promise<string> {
   const url = new URL(page.at, 'http://localhost');

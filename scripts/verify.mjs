@@ -15,7 +15,8 @@
 //     - `devtools`, `router`, `server` and `server-lite` when packages/state/ changed (their suites run
 //       packages/state/src: devtools' protocol drift test, router's routeRange.state test, server's comparison
 //       of the string renderer with its DOM, all of server-lite's);
-//     - `server` when packages/fetch/ or packages/router/ changed (the same comparison runs their src);
+//     - `server` when packages/fetch/ or packages/router/ changed (the same comparison runs their src), or
+//       packages/server-lite/ (server carries copies of its files, compared by a test);
 //     - `state` when only its gates or their baselines in scripts/ changed;
 //     - every package whose __tests__ import test-support/ when a file there changed.
 //
@@ -66,7 +67,7 @@ export function select(changed, root = ROOT) {
   const members = Object.values(deps).filter((v) => v.startsWith('file:../')).map((v) => v.slice(8));
   if (!touches('wcstack') && members.some(touches)) selected.push('wcstack');
   if (touches('state')) for (const pkg of ['devtools', 'router', 'server', 'server-lite']) if (!selected.includes(pkg)) selected.push(pkg);
-  if ((touches('fetch') || touches('router')) && !selected.includes('server')) selected.push('server');
+  if (['fetch', 'router', 'server-lite'].some(touches) && !selected.includes('server')) selected.push('server');
   if (changed.some((f) => /^scripts\/(check-state-[a-z]+\.mjs|state-[a-z]+-baseline\.json)$/.test(f)) && !selected.includes('state')) selected.push('state');
   if (changed.some((f) => f.startsWith('test-support/'))) for (const pkg of all) if (!selected.includes(pkg) && usesTestSupport(pkg, root)) selected.push(pkg);
   return selected;
