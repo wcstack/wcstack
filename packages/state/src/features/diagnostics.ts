@@ -1000,13 +1000,14 @@ const toldCopies = new WeakSet<Node>();
  * left alone, so it stays bound to the state of the page before — what is typed there never reaches this one (#894). It
  * is the element itself, so `walked` has it, and a copy is not in it: a mark in what is walked is not a copy's. Named by
  * the outermost element kept. One with `{{ }}` alone is not seen.
+ * (A server's rows, which hydration has marked walked by now, are not kept ones: `served`, ssr/ssr.ts.)
  * (A Light DOM component's content is walked after the page that wires it, so it is not taken for one.)
  */
-function renderedCopy(el: Element, root: Node, container: Element | null): void {
+function renderedCopy(el: Element, root: Node, container: Element | null, served?: WeakSet<Node>): void {
   if (!container || toldCopies.has(root)) return;
   const marks = [config.commentForPrefix, config.commentIfPrefix, config.commentElseIfPrefix, config.commentElsePrefix];
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_COMMENT);
-  let kept: Element | null | undefined = [...boundIn(container)].find((x) => walked.has(x));
+  let kept: Element | null | undefined = [...boundIn(container)].find((x) => walked.has(x) && !served?.has(x));
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
     if (!marks.includes((n as Comment).data)) continue;
     if (walked.has(n.parentNode!)) {
@@ -1600,7 +1601,7 @@ function mounting(engine: Engine, phase: string): void {
   const root = el.getRootNode() as Document;
   secondRoot(el, root);
   bodyBinding(root);
-  renderedCopy(el, root, containerOf(root));
+  renderedCopy(el, root, containerOf(root), (engine as any).served);
   eventBeforeBinding(root);
 }
 
