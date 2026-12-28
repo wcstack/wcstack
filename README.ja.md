@@ -510,7 +510,7 @@ npm run lint             # ESLint
 
 **deprecation の運用**: 可能な限り、削除の前に最低 1 つの minor リリースで予告します（移行先を指す lint ルールおよび/または実行時の告知）— v1.x は `wcs/named-state-deprecated` で名前付き State を予告し、v2.0 が `name=` / `@name` を削除しました。
 
-Hono・Django・Rails・Laravel で使うなら [docs/server-frameworks.ja.md](./docs/server-frameworks.ja.md)。サーバーが描くページに wcstack を足す手順で、同じアプリの例が 4 つともあります。
+Hono・Django・Rails・Laravel で使うなら [docs/server-frameworks.ja.md](./docs/server-frameworks.ja.md)。サーバーが描くページに wcstack を足す手順を、サーバーごとに動く例つきで説明しています。
 
 React から来た人へ: [docs/coming-from-react.ja.md](./docs/coming-from-react.ja.md) —— どの構文がどこへ行くか、どの習慣が噛みつくか。
 

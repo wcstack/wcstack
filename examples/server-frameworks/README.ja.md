@@ -2,7 +2,7 @@
 
 **English**: [README.md](./README.md)
 
-コーヒー豆を注文する小さなアプリを、サーバーごとに 1 つずつ書いたものです。ガイド「[Hono・Django・Rails・Laravel で wcstack を使う](../../docs/server-frameworks.ja.md)」の使用例です。`order.js`・`orders.js`・`style.css` は 4 つとも同じファイルで、違うのはテンプレートとサーバーのコードだけです。
+コーヒー豆を注文する小さなアプリを、サーバーごとに 1 つずつ書いたものです。ガイドはサーバーごとにあります（[Hono](../../docs/server-frameworks/hono.ja.md) · [Django](../../docs/server-frameworks/django.ja.md) · [Rails](../../docs/server-frameworks/rails.ja.md) · [Laravel](../../docs/server-frameworks/laravel.ja.md)）。`order.js`・`orders.js`・`style.css` は 4 つとも同じファイルで、違うのはテンプレートとサーバーのコードだけです。
 
 | 画面 | サーバーがすること | wcstack が足すこと |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 **日本語版**: [islands.ja.md](./islands.ja.md)
 
-Starting on Hono, Django, Rails or Laravel? Read [server-frameworks.md](./server-frameworks.md) first: it adds wcstack to a server's pages step by step. This guide is what comes after it.
+Starting on Hono, Django, Rails or Laravel? Read [server-frameworks.md](./server-frameworks.md) first: it has a step-by-step guide for each. This guide is what comes after it.
 
 Most wcstack documents assume the page is wcstack's: one HTML file, the state binds it once, `@wcstack/router` inserts what it shows. Three common pages break that assumption. A **server-rendered site** builds its pages from its own templates and swaps them with htmx or Turbo, and wcstack adds a few interactive pieces — islands — to it. A **widget** is pasted into other sites' pages, some of which run wcstack themselves, at another version. A **page React or Vue draws** — an Inertia app — leaves wcstack a part of a component. This guide says what changes on such pages, what wcstack does, and what the page has to do. It comes from the `community-hall` seam app: a community hall's CMS site with htmx 2 and five wcstack islands, and a booking widget on a partner inn's Turbo site that runs wcstack 4.17 for its own contact form ([seam-apps.md](./seam-apps.md)). What it says of Blade, Livewire, React and Vue was measured on Laravel pages, with wcstack 4.34 and 5.0.0-rc.1, Livewire 4.4, Inertia 3.11, React 19 and Vue 3.5.
 

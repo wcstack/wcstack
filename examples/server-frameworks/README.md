@@ -2,7 +2,7 @@
 
 **日本語版**: [README.ja.md](./README.ja.md)
 
-A small coffee order app, written once per server, for the guide [wcstack on Hono, Django, Rails and Laravel](../../docs/server-frameworks.md). `order.js`, `orders.js` and `style.css` are the same files in all four: only the templates and the server code differ.
+A small coffee order app, written once per server, for the guides: [Hono](../../docs/server-frameworks/hono.md) · [Django](../../docs/server-frameworks/django.md) · [Rails](../../docs/server-frameworks/rails.md) · [Laravel](../../docs/server-frameworks/laravel.md). `order.js`, `orders.js` and `style.css` are the same files in all four: only the templates and the server code differ.
 
 | Page | What the server does | What wcstack adds |
 |---|---|---|
