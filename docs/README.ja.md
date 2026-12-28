@@ -50,6 +50,11 @@
 | [router-outlet-placement.md](./router-outlet-placement.md) | [router-outlet-placement.ja.md](./router-outlet-placement.ja.md) |
 | [seam-apps.md](./seam-apps.md) | [seam-apps.ja.md](./seam-apps.ja.md) |
 | [long-lived-pages.md](./long-lived-pages.md) | [long-lived-pages.ja.md](./long-lived-pages.ja.md) |
+| [server-frameworks.md](./server-frameworks.md) | [server-frameworks.ja.md](./server-frameworks.ja.md) |
+| [server-frameworks/hono.md](./server-frameworks/hono.md) | [hono.ja.md](./server-frameworks/hono.ja.md) |
+| [server-frameworks/django.md](./server-frameworks/django.md) | [django.ja.md](./server-frameworks/django.ja.md) |
+| [server-frameworks/rails.md](./server-frameworks/rails.md) | [rails.ja.md](./server-frameworks/rails.ja.md) |
+| [server-frameworks/laravel.md](./server-frameworks/laravel.md) | [laravel.ja.md](./server-frameworks/laravel.ja.md) |
 | [islands.md](./islands.md) | [islands.ja.md](./islands.ja.md) |
 | [forms.md](./forms.md) | [forms.ja.md](./forms.ja.md) |
 | [long-lists.md](./long-lists.md) | [long-lists.ja.md](./long-lists.ja.md) |

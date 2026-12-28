@@ -1,0 +1,31 @@
+<% content_for :title, "Order coffee beans" %>
+<%# `subtotal` is a getter of order.js. %>
+<script type="application/json" id="seed"><%= raw json_escape({ items: @order.items.map { _1.slice(:id, :price, :quantity) } }.to_json) %></script>
+<wcs-state mount="page" state="seed"></wcs-state>
+<wcs-state src="<%= asset_path "order.js" %>"></wcs-state>
+
+<% if @order.errors.any? %>
+  <ul class="error" role="alert">
+    <% @order.errors.each do |error| %><li><%= error.message %></li><% end %>
+  </ul>
+<% end %>
+
+<%= form_with url: orders_path do |form| %>
+  <label>Name <%= form.text_field :name, value: @order.name, maxlength: 50, autocomplete: "name", required: true %></label>
+  <table>
+    <thead><tr><th>Beans (100 g)</th><th class="number">Price</th><th>Bags</th><th class="number">Subtotal</th></tr></thead>
+    <tbody>
+      <% @order.items.each_with_index do |item, i| %>
+        <tr>
+          <td><label for="<%= item[:id] %>"><%= item[:name] %></label></td>
+          <td class="number">¥<%= number_with_delimiter item[:price] %></td>
+          <td><%= number_field_tag "quantities[#{item[:id]}]", item[:quantity], id: item[:id], min: 0, max: item[:stock],
+                    data: { wcs: "value#init=none: page.items.#{i}.quantity" } %></td>
+          <td class="number">¥<span data-wcs="textContent: page.items.<%= i %>.subtotal|locale(en-US)"><%= number_with_delimiter item[:subtotal] %></span></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+  <p>Total <strong>¥<output data-wcs="textContent: total|locale(en-US)"><%= number_with_delimiter @order.total %></output></strong></p>
+  <button data-wcs="disabled: isEmpty">Place the order</button>
+<% end %>

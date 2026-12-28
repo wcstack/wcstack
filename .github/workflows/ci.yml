@@ -254,8 +254,11 @@ jobs:
           # hand in the extension. referenceIndex.test.ts's corpus walk skips it
           # for the same reason; this scan has to agree, or a deliberately bad
           # page fails the build the moment a new diagnostic starts catching it.
+          # server-frameworks/django holds Django templates: the lint reads a loop's
+          # {{ forloop.counter0 }} in a path as an expression. The pages Django sends are
+          # linted with --strict by e2e/tests/server-frameworks.spec.ts instead.
           find examples packages \
-            -type d \( -name node_modules -o -name dist -o -name coverage -o -name .tsc-out -o -name test-fixture \) -prune \
+            -type d \( -name node_modules -o -name dist -o -name coverage -o -name .tsc-out -o -name test-fixture -o -path examples/server-frameworks/django \) -prune \
             -o -type f \( -name '*.html' -o -name '*.manifest.json' \) -print0 \
             | xargs -0 -r -n 100 node packages/vscode-wcs/dist/cli.cjs --errors-only
 

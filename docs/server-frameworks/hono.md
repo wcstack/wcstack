@@ -1,0 +1,173 @@
+# wcstack on Hono
+
+**日本語版**: [hono.ja.md](./hono.ja.md) · Other servers: [server-frameworks.md](../server-frameworks.md)
+
+Hono keeps the routes, the sessions, the validation and the HTML. wcstack adds what changes while the user looks at the page, from `data-wcs` attributes in the templates. There is one `<script>` tag to add and nothing to build.
+
+The code here is from a working app, [examples/server-frameworks/hono](../../examples/server-frameworks/hono/), shortened. To run it, see its [README](../../examples/server-frameworks/README.md).
+
+It has two pages, and they are the two ways to use wcstack on a server's page:
+
+- **A form the server rendered** (steps 3 and 4). The HTML is complete, and the form works without JavaScript. wcstack adds the subtotals and the total.
+- **A list wcstack draws** (step 5). The server sends JSON. The rows appear once wcstack has loaded, and change in place.
+
+## 1. Load wcstack
+
+In the layout, `views.js`:
+
+```js
+const layout = (title, body) => html`<!doctype html>
+<html lang="en">
+  <head>
+    <title>${title}</title>
+    <script type="module" src="https://cdn.jsdelivr.net/npm/wcstack@5/dist/auto.min.js"></script>
+  </head>
+  <body>${body}</body>
+</html>`;
+```
+
+In production, name the full version and add its `integrity` ([sri.md](../sri.md)), or serve the file yourself. With a Content-Security-Policy, see [csp.md](../csp.md).
+
+## 2. Hand over the page's data
+
+The page's behaviour is a static file, `order.js`. Its values come from the server as JSON, in this order: the JSON, the `<wcs-state>` that mounts it under `page`, and the page's own state.
+
+```js
+// views.js
+const seed = (data) => html`
+  <script type="application/json" id="seed">${raw(JSON.stringify(data).replace(/</g, "\\u003c"))}</script>
+  <wcs-state mount="page" state="seed"></wcs-state>`;
+
+// in the page
+html`
+  ${seed({ items: items.map(({ id, price, quantity }) => ({ id, price, quantity })) })}
+  <wcs-state src="/order.js"></wcs-state>`
+```
+
+The page can now read `page.items.0.price`. `html` escapes what you interpolate, but inside a `<script>` the JSON has to stay JSON: `raw` writes it as it is, and the `replace` writes `<` as `\u003c`. Without it, a value holding `</script>` ends the block.
+
+## 3. Add to the form
+
+The loop writes each row with its index in the path:
+
+```js
+${items.map((item, i) => html`
+<tr>
+  <td><label for="${item.id}">${item.name}</label></td>
+  <td><input type="number" id="${item.id}" name="quantity_${item.id}" value="${item.quantity}" min="0" max="${item.stock}"
+             data-wcs="value#init=none: page.items.${i}.quantity"></td>
+  <td>¥<span data-wcs="textContent: page.items.${i}.subtotal|locale(en-US)">${yen(subtotal(item))}</span></td>
+</tr>`)}
+```
+
+`order.js` computes the subtotals and the total. `<output data-wcs="textContent: total|locale(en-US)">` shows the total anywhere on the page.
+
+```js
+export default {
+  // The form works before wcstack arrives: take what its fields hold by then
+  $connectedCallback() {
+    this["page.items"].forEach((item, row) => {
+      this[`page.items.${row}.quantity`] = Number(document.getElementById(item.id).value);
+    });
+  },
+  get "page.items.*.subtotal"() {
+    return this["page.items.*.price"] * (this["page.items.*.quantity"] ?? 0);
+  },
+  get total() {
+    return this.$getAll("page.items.*.subtotal", []).reduce((total, n) => total + n, 0);
+  },
+};
+```
+
+- **What was typed before wcstack arrived is kept.** By default the state would write its own value over it. `#init=none` leaves the field alone, and `$connectedCallback` takes its value. A value the browser restores on Back is covered too.
+- **The submit is the browser's.** With no `onsubmit:`, the server's redirect and error page work as they always did.
+- **The total is for the reader.** The server computes the price again from its own data.
+
+## 4. When validation fails
+
+The server draws the form again with what was entered, and wcstack starts from those fields. The page has no error handling of its own.
+
+```js
+app.post("/orders", async (c) => {
+  // … read the form, collect errors
+  if (errors.length) return c.html(orderPage({ name, quantities, errors }), 422);
+  // … save
+  return c.redirect("/orders", 303);
+});
+```
+
+The same function renders the first page and the page with errors.
+
+## 5. Draw a list and write back
+
+The orders are handed over as in step 2, each with the `url` that changes it, and the page's state is `orders.js`.
+
+```html
+<wcs-fetch manual data-wcs="command.fetch: $command.save; eventToken.value: saved; loading: saving; error: error"></wcs-fetch>
+
+<template data-wcs="for: page.orders">
+  <tr>
+    <td data-wcs="textContent: .name"></td>
+    <td><button type="button" data-wcs="textContent: .action; onclick: toggle; disabled: saving"></button></td>
+  </tr>
+</template>
+```
+
+`app.use(csrf())` from `hono/csrf` refuses a form sent from another site by looking at where the request came from, so there is no token to print or send. It checks form content types only: a JSON request from another site is stopped by the browser unless you allow that site with CORS headers.
+
+```js
+export default {
+  $commandTokens: ["save"],
+  $eventTokens: ["saved"],
+  saving: false,
+  error: null,
+
+  get "page.orders.*.action"() {
+    return this["page.orders.*.collected"] ? "Mark as waiting" : "Mark as collected";
+  },
+  toggle() {
+    this.$command.save.emit(this["page.orders.*.url"], {
+      method: "PATCH",
+      body: { collected: !this["page.orders.*.collected"] },
+    });
+  },
+  $on: {
+    saved(state, event) {
+      const { status, value } = event.detail;
+      if (status !== 200) return; // the failure is in `error`
+      const row = state["page.orders"].findIndex((order) => order.id === value.id);
+      if (row >= 0) state[`page.orders.${row}.collected`] = value.collected;
+    },
+  },
+};
+```
+
+The server answers with the changed values:
+
+```js
+app.patch("/orders/:id", async (c) => {
+  // … find the order
+  const { collected } = await c.req.json();
+  // … check it, save it
+  return c.json({ id: order.id, collected });
+});
+```
+
+## Notes for Hono
+
+- The example runs on Node with `@hono/node-server`, and `serveStatic` serves the state files from `public/`. It was not run on Workers or Bun.
+- Hono runs JavaScript, so on Node it can also draw the rows of a `for:` on the server, with `@wcstack/server`. The list is then in the first HTML. [examples/ssr](../../examples/ssr/README.md) shows it on a plain Node server; it was not tried with Hono.
+
+## Check the pages
+
+Give the lint the HTML the server sends, not the templates: it cannot follow a template's loop.
+
+```bash
+mkdir -p site
+curl -s localhost:3000/ > site/order.html
+npx @wcstack/lint --strict --root=site site/order.html
+```
+
+- Put the state file where the page names it: here, `site/order.js`.
+- Use a page whose lists have a row. An empty list has no shape, and every path under it is reported.
+- Open the page with the console in view. wcstack's development warnings are printed there.

@@ -1,0 +1,36 @@
+{% extends "shop/base.html" %}
+{% load static %}
+{% block title %}Order coffee beans{% endblock %}
+{% block content %}
+    {{ seed|json_script:"seed" }}
+    <wcs-state mount="page" state="seed"></wcs-state>
+    <wcs-state src="{% static 'shop/order.js' %}"></wcs-state>
+
+    <h1>Order coffee beans</h1>
+    {% if form.errors %}
+    <ul class="error" role="alert">
+      {% for errors in form.errors.values %}{% for error in errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}
+    </ul>
+    {% endif %}
+
+    <form method="post" action="{% url 'orders' %}">
+      {% csrf_token %}
+      <label>Name <input name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="50" autocomplete="name" required></label>
+      <table>
+        <thead><tr><th>Beans (100 g)</th><th class="number">Price</th><th>Bags</th><th class="number">Subtotal</th></tr></thead>
+        <tbody>
+          {% for item in items %}
+          <tr>
+            <td><label for="{{ item.id }}">{{ item.name }}</label></td>
+            <td class="number">¥{{ item.price }}</td>
+            <td><input type="number" id="{{ item.id }}" name="quantity_{{ item.id }}" value="{{ item.quantity }}" min="0" max="{{ item.stock }}"
+                       data-wcs="value#init=none: page.items.{{ forloop.counter0 }}.quantity"></td>
+            <td class="number">¥<span data-wcs="textContent: page.items.{{ forloop.counter0 }}.subtotal|locale(en-US)">{{ item.subtotal }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p>Total <strong>¥<output data-wcs="textContent: total|locale(en-US)">{{ total }}</output></strong></p>
+      <button data-wcs="disabled: isEmpty">Place the order</button>
+    </form>
+{% endblock %}

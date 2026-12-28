@@ -66,6 +66,7 @@ See [`state-tilt-maze/`](state-tilt-maze/).
 | [`signals-live-search/`](signals-live-search/) | signals + fetch | `node examples/signals-live-search/server.js` | :3000 |
 | [`signals-tilt-maze/`](signals-tilt-maze/) | signals × the same 5 I/O nodes as `state-tilt-maze` (core swap comparison) | any static server (secure context) | — |
 | [`ssr/`](ssr/) | @wcstack/server (SSR + hydration) | `cd examples/ssr && npm install && node server.js` | :3001 |
+| [`server-frameworks/`](server-frameworks/) | wcstack/auto (state + fetch) on server-rendered pages: the same app on Hono, Django, Rails and Laravel | see its [README](server-frameworks/README.md) | :3000 / :8000 |
 | [`synth-playground/`](synth-playground/) | 🎹 audio + midi + state (a modular synth written as markup) | any static server | — |
 
 Demos marked "any static server" have no backend at all — any way of serving

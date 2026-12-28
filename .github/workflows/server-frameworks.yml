@@ -1,0 +1,68 @@
+# examples/server-frameworks: the same app on Hono, Django, Rails and Laravel, with e2e/tests/server-frameworks.spec.ts
+# run over each. Apart from e2e.yml, whose machines would otherwise install three more languages for one spec.
+# The pages run the committed packages/wcstack/dist — the last release, as a reader of the guide gets it.
+name: Server frameworks
+
+on:
+  pull_request:
+    branches: [main, "release/**"]
+    paths:
+      - "examples/server-frameworks/**"
+      - "e2e/tests/server-frameworks.spec.ts"
+      - "packages/wcstack/dist/**"
+      - ".github/workflows/server-frameworks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NPM_CONFIG_AUDIT: "false"
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [hono, django, rails, laravel]
+    defaults:
+      run:
+        working-directory: examples/server-frameworks/${{ matrix.server }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - if: matrix.server == 'hono'
+        run: npm ci
+      - if: matrix.server == 'django'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: matrix.server == 'django'
+        run: pip install -r requirements.txt
+      - if: matrix.server == 'rails'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          working-directory: examples/server-frameworks/rails
+          bundler-cache: true
+      # PHP 8.3 and Composer are on the runner's image
+      - if: matrix.server == 'laravel'
+        run: composer setup --no-interaction
+      - working-directory: e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - working-directory: e2e
+        run: npm test -- server-frameworks --project=chromium
+        env:
+          SERVER_FRAMEWORKS: ${{ matrix.server }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-${{ matrix.server }}
+          path: e2e/test-results/
+          retention-days: 14

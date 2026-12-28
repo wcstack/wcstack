@@ -2,6 +2,8 @@
 
 **English**: [islands.md](./islands.md)
 
+Hono・Django・Rails・Laravel で始めるなら、先に [server-frameworks.ja.md](./server-frameworks.ja.md) を読んでください。サーバーごとに、wcstack を足す手順を説明しています。このガイドはその次に読むものです。
+
 wcstack の文書のほとんどは、ページが wcstack のものだと仮定しています: HTML のファイルが 1 つで、状態がそれを一度束縛し、表示するものは `@wcstack/router` が入れる。よくある 3 つのページは、この仮定に合いません。**サーバーが描くサイト**は、自分のテンプレートからページを作って htmx や Turbo で入れ替え、wcstack はそこにいくつかの対話的な部品 —— アイランド —— を足します。**ウィジェット**は別のサイトのページに貼られ、その中には別の版の wcstack を自分で動かしているページもあります。**React や Vue が描くページ** —— Inertia のアプリ —— では、wcstack が受け持つのはコンポーネントの一部です。この案内は、そうしたページで何が変わり、wcstack が何をし、ページが何をするかを述べます。継ぎ目アプリ `community-hall` から来ています: htmx 2 で動く市民会館の CMS のサイトに wcstack のアイランドを 5 つ足し、提携先の旅館の Turbo のサイト（自分の問い合わせフォームに wcstack 4.17 を使う）に予約のウィジェットを置いたものです（[seam-apps.md](./seam-apps.md)）。Blade・Livewire・React・Vue について述べることは、Laravel のページで、wcstack 4.34 と 5.0.0-rc.1・Livewire 4.4・Inertia 3.11・React 19・Vue 3.5 を使って測りました。
 
 ## 何が変わるか
