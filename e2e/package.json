@@ -9,6 +9,6 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "@wc-bindable/core": "0.14.0"
+    "@wc-bindable/core": "1.0.0-rc.5"
   }
 }

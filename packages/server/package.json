@@ -45,7 +45,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@wcstack/happy-dom": "21.0.4-wcs.4",
+    "@wcstack/happy-dom": "21.0.4-wcs.5",
     "@wcstack/state": "5.1.0",
     "acorn": "^8.18.0"
   },
