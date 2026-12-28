@@ -23,7 +23,7 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { waitForReady } from "@wcstack/server";
-import { fire as dispatch, installDom, mount, type StateHandle } from "@wcstack/testing";
+import { fire as dispatch, installDom, type StateHandle } from "@wcstack/testing";
 import { giveObjectUrls } from "./blobs.js";
 import { installClock, type PageClock } from "./clock.js";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
@@ -37,6 +37,38 @@ import { runScripts, type PageScripts } from "./scripts.js";
 import { ORIGIN, siteIn, type Served } from "./site.js";
 import type { ServerMessage } from "./streams.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
+
+const TEXT_SETTER_PATCHED = Symbol.for("wcstack.testing.textSetterPatched");
+
+/**
+ * Match browsers' DOM stringification for happy-dom's `textContent` / `innerText`
+ * setters (`0` must render `"0"`, not empty string). Replaces the former side-effect
+ * `await mount("", { bootstrap: [] })` call without clobbering `URL.createObjectURL`.
+ */
+function patchTextSetters(): void {
+  const targets: Array<[unknown, string]> = [
+    [globalThis.Node, "textContent"],
+    [globalThis.Element, "textContent"],
+    [globalThis.HTMLElement, "textContent"],
+    [globalThis.HTMLElement, "innerText"],
+  ];
+  for (const [ctor, property] of targets) {
+    const proto = (ctor as { prototype?: object } | undefined)?.prototype as (Record<string, unknown> & object) | undefined;
+    if (proto === undefined) continue;
+    const marker = `${String(TEXT_SETTER_PATCHED)}:${property}`;
+    if (Object.prototype.hasOwnProperty.call(proto, marker)) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, property);
+    if (descriptor?.set === undefined) continue;
+    const originalSet = descriptor.set;
+    Object.defineProperty(proto, property, {
+      ...descriptor,
+      set(this: unknown, value: unknown) {
+        originalSet.call(this, value === null ? "" : String(value));
+      },
+    });
+    Object.defineProperty(proto, marker, { value: true });
+  }
+}
 
 /** What a top-level key of the state is. */
 export type StateKeyKind = "data" | "list" | "getter" | "method";
@@ -925,8 +957,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     }
     const { bootstrapState } = await import("@wcstack/state");
     bootstraps.set(STATE, () => { bootstrapState(); });
-    // (what it makes of happy-dom for the elements' sake: how a text is set, how an inline module is loaded)
-    await mount("", { bootstrap: [] });
+    patchTextSetters();
     takeObjectUrls = giveObjectUrls(window as unknown as Parameters<typeof giveObjectUrls>[0]);
     // (the window's own `load`, of the empty page it started with, is not the page's)
     for (let i = 0; i < 100 && document.readyState !== "complete"; i++) await settle();

@@ -49,6 +49,7 @@
  */
 
 import type { AnyNode, MemberExpression, ObjectPattern, Pattern, Expression } from 'acorn';
+import { forEachAstChild as forEachChild } from './astWalk.js';
 import { parseErasingTypes } from './typeErasure.js';
 import type { AmbientReadKind } from '../core/messages.js';
 
@@ -206,22 +207,6 @@ function unwrapWrapper(program: AnyNode): (AnyNode & { type: 'FunctionExpression
   const expression = statement.expression;
   if (expression.type !== 'FunctionExpression') return null;
   return expression;
-}
-
-function isNode(value: unknown): value is AnyNode {
-  return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
-}
-
-function forEachChild(node: AnyNode, fn: (child: AnyNode) => void): void {
-  for (const key of Object.keys(node)) {
-    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    if (Array.isArray(value)) {
-      for (const item of value) if (isNode(item)) fn(item);
-    } else if (isNode(value)) {
-      fn(value);
-    }
-  }
 }
 
 function isFunctionNode(node: AnyNode): node is FunctionNode {

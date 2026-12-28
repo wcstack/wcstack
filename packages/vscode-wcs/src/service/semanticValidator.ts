@@ -36,7 +36,7 @@ import { AMBIENT_READ_SPELLING, collectGetterReads, collectThisMemberRefs, colle
 import type { WatchHandlerSource } from './stateAnalyzer.js';
 import { isOutOfRangeIndexRead, MAX_INDEX_PARAM } from './indexPath.js';
 import { countWildcardSegments, getResolvedForListPath, getRowShorthandForPath } from './forContext.js';
-import { buildReferenceIndex } from '../core/index/referenceIndex.js';
+import { buildReferenceIndex, type IReferenceIndex } from '../core/index/referenceIndex.js';
 import { findBuiltinTagOccurrences } from './ioNodeValidator.js';
 import { BUILTIN_TAGS } from './generated/builtinTags.generated.js';
 import { ASSIGN_TAIL, PRE_INCDEC, ROOT_BRACKET } from './scriptPatterns.js';
@@ -795,6 +795,7 @@ function validateInputNestedWrites(
   bindAttrName: string,
   nestedWriteRoots: () => ReadonlyMap<string, string>,
   locale?: string,
+  getRefIndex?: () => IReferenceIndex,
 ): WcsDiagnostic[] {
   const tags = findBuiltinTagOccurrences(html)
     .filter((occ) => {
@@ -805,7 +806,7 @@ function validateInputNestedWrites(
   if (tags.length === 0) return [];
   const msgs = getMessages(locale);
   const out: WcsDiagnostic[] = [];
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   for (const occ of index.occurrences) {
     if (occ.kind !== 'path' || occ.source !== 'attribute' || occ.bindingType !== 'prop' || occ.propName === null) continue;
     if (occ.path.startsWith('.')) continue;
@@ -880,6 +881,7 @@ function collectNestedWriteRoots(
   blocks: readonly { content: string; mountPath: string | null }[],
   /** The written paths themselves, each once (`inclusive`: and everything under it). */
   written: { path: string; inclusive: boolean; script: boolean }[] = [],
+  getRefIndex?: () => IReferenceIndex,
 ): Map<string, string> {
   const roots = new Map<string, string>();
   // (the written paths say where they were found: the row-field rule takes only the script's — its bindings come from
@@ -902,7 +904,7 @@ function collectNestedWriteRoots(
     start: occ.tagStart,
     end: occ.attrsStart + occ.attrsText.length,
   }));
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   for (const occ of index.occurrences) {
     if (occ.kind !== 'path' || occ.source !== 'attribute') continue;
     // 行の中の相対パスは、囲む `for:` のリストの行へ展開する（`.quantity` → `cart.*.quantity`）。
@@ -1092,6 +1094,7 @@ function validateUpdatedCallbackDemand(
   stateTagName: string,
   bindAttrName: string,
   locale?: string,
+  getRefIndex?: () => IReferenceIndex,
 ): WcsDiagnostic[] {
   // bind-component の中のスクリプトはランタイムが読まない（wcs/bind-component-source）
   const blocks = parseLoadedScriptBlocks(html, stateTagName);
@@ -1100,7 +1103,7 @@ function validateUpdatedCallbackDemand(
   if (!hasCallback) return [];
 
   const msgs = getMessages(locale);
-  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName);
+  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName, getRefIndex);
   const out: WcsDiagnostic[] = [];
 
   for (const block of blocks) {
@@ -1161,9 +1164,10 @@ function collectBoundPaths(
   html: string,
   stateTagName: string,
   bindAttrName: string,
+  getRefIndex?: () => IReferenceIndex,
 ): Set<string> {
   const bound = new Set<string>();
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   for (const occurrence of index.occurrences) {
     bound.add(occurrence.path);
     if (!occurrence.path.startsWith('.')) continue;
@@ -1233,9 +1237,6 @@ function hasOutOfRangeIndexName(script: string): boolean {
 }
 
 /**
- * HTML 内の `<wcs-state>` スクリプトから意味論的な取り違えを検出する。
- */
-/**
  * `wcs/on-handler-this`（error）: `$on` のハンドラの中の `this.…`。ランタイムは `$on` のハンドラを
  * `handler(state, event, …)` と呼ぶ（engine.ts の deliver）ので `this` は undefined — `$watch` や
  * メソッドの書き方で書くと、呼ばれたときに例外になる。router-auth と state-collab-board の初めての作者が
@@ -1262,6 +1263,9 @@ function validateOnHandlerThis(script: string, scriptStart: number, locale?: str
   return out;
 }
 
+/**
+ * HTML 内の `<wcs-state>` スクリプトから意味論的な取り違えを検出する。
+ */
 export function validateSemantics(
   html: string,
   stateTagName: string = 'wcs-state',
@@ -1270,12 +1274,14 @@ export function validateSemantics(
 ): WcsDiagnostic[] {
   const out: WcsDiagnostic[] = [];
   const blocks = parseLoadedScriptBlocks(html, stateTagName);
-  // 入れ子書き込みの証拠はドキュメント単位で 1 回だけ集める（必要になるまで作らない）
+  // 参照インデックスと入れ子書き込みの証拠はドキュメント単位で 1 回だけ構築する（遅延）
+  let refIndex: IReferenceIndex | null = null;
+  const getRefIndex = (): IReferenceIndex => (refIndex ??= buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName }));
   let nestedWrites: { roots: Map<string, string>; paths: { path: string; inclusive: boolean; script: boolean }[] } | null = null;
   const getNestedWrites = (): NonNullable<typeof nestedWrites> => {
     if (nestedWrites === null) {
       const paths: { path: string; inclusive: boolean; script: boolean }[] = [];
-      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths), paths };
+      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths, getRefIndex), paths };
     }
     return nestedWrites;
   };
@@ -1299,7 +1305,7 @@ export function validateSemantics(
     out.push(...validateOnHandlerThis(block.content, block.contentStart, locale));
     out.push(...validateInPlaceChanges(block.content, block.contentStart, locale));
   }
-  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale));
-  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale));
+  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale, getRefIndex));
+  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale, getRefIndex));
   return out;
 }

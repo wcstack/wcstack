@@ -10,7 +10,7 @@
 
 import { splitBindTexts } from '@wcstack/state/parser';
 import { createTemplateTester, extractAttribute, findStartTagRegions, type WcsStateInfo } from '../language/htmlParse.js';
-import { indexOfOutsideQuotes, splitOutsideQuotes } from '../core/parser/quoteAware.js';
+import { indexOfOutsideQuotes, lastIndexOfOutsideQuotes, splitOutsideQuotes } from '../core/parser/quoteAware.js';
 import { BUILTIN_FILTERS, type FilterInfo } from './completionData.js';
 import { nativeCommandsOf, STRUCTURAL_BINDING_TYPE_SET } from './wcsManifest.js';
 import { misspeltProperty, nativePropertiesOf, notCallable, wrongForBoolean, wrongForNumber } from './nativeProperties.js';
@@ -241,6 +241,12 @@ export function validateBindings(
   // the members of the document's custom elements (the built-in tags' catalog, the page's own declarations)
   const contractOf = createContractLookup(html, fileReader);
 
+  // パス検証用 Set 群（v2: 1 root 1 ツリー — ループ不変なので外で 1 回だけ構築）
+  const scopedPaths = statePaths;
+  const scopedPathSet = new Set(scopedPaths.map(p => p.path));
+  const eventTokenNames = new Set(scopedPaths.filter(p => p.kind === 'eventToken').map(p => p.path));
+  const commandNames = new Set(scopedPaths.filter(p => p.kind === 'command').map(p => p.path));
+
   for (const attr of attrs) {
     const bindings = splitBindingExpressions(attr.value);
 
@@ -276,10 +282,6 @@ export function validateBindings(
 
       // パスとフィルタを抽出
       const parsed = parseBindingExpression(binding);
-
-      // パス検証（v2: 1 root 1 ツリー — スコープは無い）
-      const scopedPaths = statePaths;
-      const scopedPathSet = new Set(scopedPaths.map(p => p.path));
       const propNoMod = parsed.property.replace(/#.*$/, '').trim();
 
       // A `for:` the canonical parser refuses with `[wcs/binding-syntax]` (`for: items|take(2)` — #121) is reported by
@@ -414,11 +416,8 @@ export function validateBindings(
       // event-token バインディング `eventToken.<prop>: <tokenName>` — 右辺は state パスではなく
       // $eventTokens 宣言名（eventTokenHandler.ts）。トークン名の検証のみ行い、以降はスキップ。
       if (propNoMod.startsWith('eventToken.')) {
-        const tokenNames = new Set(
-          scopedPaths.filter(p => p.kind === 'eventToken').map(p => p.path),
-        );
         const tokenName = parsed.path?.trim() ?? '';
-        if (tokenName && tokenNames.size > 0 && !tokenNames.has(tokenName)) {
+        if (tokenName && eventTokenNames.size > 0 && !eventTokenNames.has(tokenName)) {
           const pathOffset = binding.indexOf(parsed.path!);
           const pathStart = bindingStart + pathOffset;
           diagnostics.push({
@@ -428,7 +427,7 @@ export function validateBindings(
             message: msgs.eventTokenUndeclared(tokenName),
             severity: 'warning',
           });
-        } else if (tokenName && tokenNames.size === 0 && declaresNoTokens('$eventTokens')) {
+        } else if (tokenName && eventTokenNames.size === 0 && declaresNoTokens('$eventTokens')) {
           // no `$eventTokens` at all: the runtime has no such token either, and logs #1301 each time the event fires
           const pathStart = bindingStart + binding.indexOf(parsed.path!);
           absentTokenCandidates.push({
@@ -445,9 +444,6 @@ export function validateBindings(
 
       // command-token バインディング `command.<method>: $command.<name>`（dom/wc.ts の attachCommand）。
       // 右辺と、ネイティブ要素のメソッドを検証し、以降はスキップ。
-      const commandNames = new Set(
-        scopedPaths.filter(p => p.kind === 'command').map(p => p.path),
-      );
       if (propNoMod.startsWith('command.')) {
         // ネイティブ要素（名前にハイフンが無い）が呼べるのは native-commands 後付けの表（manifest の
         // nativeCommands）のメソッドだけ — 表に無ければランタイムは #1205 で初期化に失敗する。
@@ -535,19 +531,9 @@ export function validateBindings(
         if (pathTrimmed && !isLiteral(pathTrimmed)) {
           // 省略パスの場合は展開してから検証
           // (not under a for the parser refuses — getRowShorthandForPath: those rows never exist)
-          let checkPath = pathTrimmed;
-          if (pathTrimmed.startsWith('.')) {
-            const forPath = getRowShorthandForPath(html, attr.valueStart, attrName);
-            if (forPath && !forPath.startsWith('.')) {
-              // 単独の `.` は行そのもの＝`<forPath>.*`（末尾に区切りは付かない）。
-              // ランタイム: state/src/structural/expandShorthandPaths.ts
-              checkPath = pathTrimmed === '.'
-                ? `${forPath}.*`
-                : `${forPath}.*.${pathTrimmed.slice(1)}`;
-            } else {
-              checkPath = ''; // 展開できない場合はスキップ
-            }
-          }
+          const checkPath = pathTrimmed.startsWith('.')
+            ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName)
+            : pathTrimmed;
           // 正本パーサが #120 で拒むパス（`a.__proto__.x`）は bindingSyntaxValidator が `wcs/binding-syntax` で
           // 報告する — 存在の検査を重ねない。パスを指さない右辺（`$command.<名前>`・単独のメソッド名）は対象外
           const refusedByParser = hasUnsafeSegment(pathTrimmed)
@@ -1081,7 +1067,7 @@ export function parseBindingExpression(expr: string): ParsedBinding {
 
   const afterColon = expr.slice(colonIndex + 1);
 
-  // フィルタを分離（括弧内の `|` はスキップ）
+  // フィルタを分離（引用符の外の `|` で分割）
   const segments = splitByPipe(afterColon);
   const pathSegment = segments[0] || '';
   const filterSegments = segments.slice(1);
@@ -1110,11 +1096,10 @@ function parseFilterSegments(expr: string, segments: string[], searchStart: numb
 
   for (const seg of segments) {
     const trimmed = seg.trim();
-    // 名前と引数の切り出しはランタイム（bindTextParser/parseFilters.ts）と同じ:
-    // 最初の `(` と**最後の** `)` の間が引数テキスト。`[^)]*` で読むと
-    // `join('a)b')` の引用符の中の `)` で引数が切れる。
-    const open = trimmed.indexOf('(');
-    const close = trimmed.lastIndexOf(')');
+    // 名前と引数の切り出しはランタイム（@wcstack/state/parser）と同じ:
+    // 引用符の外の最初の `(` と最後の `)` の間が引数テキスト。
+    const open = indexOfOutsideQuotes(trimmed, '(');
+    const close = lastIndexOfOutsideQuotes(trimmed, ')');
     const namePart = open === -1 ? trimmed : trimmed.slice(0, open);
     const nameMatch = /^\w+/.exec(namePart.trim());
     if (nameMatch !== null) {
