@@ -601,18 +601,14 @@ describe('lazyLoad', () => {
   });
 
   it('既に監視済みのshadow rootを再監視しないこと', async () => {
-    const mockConstructor = class extends HTMLElement {
-      constructor() {
-        super();
-        this.attachShadow({ mode: 'open' });
-      }
-    };
+    const mockConstructor = class extends HTMLElement {};
     customElements.define('ui-shadow', mockConstructor);
 
     const config = { loaders: {}, observable: false };
     const prefixMap = { 'ui': { key: '@components/ui/', prefix: 'ui', loaderKey: null, isNameSpaced: true } };
 
     const el = document.createElement('ui-shadow');
+    el.attachShadow({ mode: 'open' });
     document.body.appendChild(el);
 
     const walkerSpy = vi.spyOn(document, 'createTreeWalker');
@@ -620,6 +616,7 @@ describe('lazyLoad', () => {
     // First call scans document + el.shadowRoot (2 calls)
     await handlerForLazyLoad(document, config, prefixMap);
     expect(walkerSpy).toHaveBeenCalledTimes(2);
+    expect(walkerSpy).toHaveBeenCalledWith(el.shadowRoot, NodeFilter.SHOW_ELEMENT, expect.any(Function));
 
     // Second call scans document only; already-observed shadowRoot is skipped (1 call)
     await handlerForLazyLoad(document, config, prefixMap);
