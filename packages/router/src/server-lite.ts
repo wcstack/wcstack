@@ -21,7 +21,7 @@ import {
 import { DEFAULT_LEAVE_CONFIRM, routerBindable } from "./routerBindable.js";
 import { parseSearchParams, queryEquals, queryIncludes, queryKeysEqual } from "./searchParams.js";
 import { effectiveSearch, splitUrlTarget } from "./splitUrlTarget.js";
-import { ROUTE_END_PREFIX, ROUTE_PH_PREFIX, ROUTE_START_PREFIX, SSR_LINK_ATTR, SSR_OUTLET_ATTR } from "./ssrMarkers.js";
+import { ROUTE_END_PREFIX, ROUTE_PH_PREFIX, ROUTE_START_PREFIX, SSR_LINK_ATTR, SSR_OUTLET_ATTR, routeKey } from "./ssrMarkers.js";
 import { VERSION } from "./version.js";
 
 const TAGS = config.tagNames;
@@ -46,6 +46,7 @@ function all(n: StringNode, tag: string, found: StringNode[] = []): StringNode[]
 interface Route {
   core: RouteCore;
   routes: Route[];
+  routeParentNode: Route | null;
   routeChildNodes: Route[];
   childIndex: number;
   absolutePath: string;
@@ -99,7 +100,7 @@ function routesOf(template: StringNode): Routes {
       core.parsePath(path ?? "", { isIndex, isFallback, hasGuard: has(c, "guard"), guardFallback: attr(c, "guard"), name: attr(c, "name") ?? "" });
       const siblings = parent?.routeChildNodes ?? top;
       const route = {
-        core, routes: [] as Route[], routeChildNodes: [], childIndex: siblings.length,
+        core, routes: [] as Route[], routeParentNode: parent, routeChildNodes: [], childIndex: siblings.length,
         absolutePath: core.absolutePath, absoluteSegmentInfos: core.absoluteSegmentInfos,
         absoluteSegmentCount: core.absoluteSegmentCount, absoluteWeight: core.absoluteWeight,
       };
@@ -258,11 +259,11 @@ function drawRoute(n: StringNode, drawing: StringDrawing, reading: Reading | nul
     drawing.html(() => `<!--@@route:${getUUID()}-->`);
     return;
   }
-  drawing.html(`<!--${ROUTE_PH_PREFIX}${route.absolutePath}-->`);
+  drawing.html(`<!--${ROUTE_PH_PREFIX}${routeKey(route)}-->`);
   if (!reading!.shown.has(route)) return;
-  drawing.html(`<!--${ROUTE_START_PREFIX}${route.absolutePath}-->`);
+  drawing.html(`<!--${ROUTE_START_PREFIX}${routeKey(route)}-->`);
   drawing.contents(n);
-  drawing.html(`<!--${ROUTE_END_PREFIX}${route.absolutePath}-->`);
+  drawing.html(`<!--${ROUTE_END_PREFIX}${routeKey(route)}-->`);
 }
 
 /** A copy of a layout's template, with what the slots take in their places. */

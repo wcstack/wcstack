@@ -29,6 +29,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 - `@wcstack/state`: **a `for:` / `if:` template that holds nothing (or only whitespace) works.** `<template data-wcs="if: ready"></template><template data-wcs="else:">Loading…</template>` never showed its `else:` once `ready` changed (`Cannot read properties of undefined (reading 'remove')`), and `@wcstack/server` failed to render such a page (`reading 'before'`). It renders an empty text now.
 - `@wcstack/server`: `renderToString({ baseUrl, resolveModule })` without `url` reads a `<wcs-state src>`, as the README says. The URL was resolved against `about:blank`, and the render failed with `Invalid URL`.
 - `@wcstack/router`: **text directly under `<wcs-route>` is rendered on the server.** A `{{ }}` (or a `<!--@@: path-->`) in no element of the route's body, or of a layout's template, was left in the HTML as its braces until the page's scripts ran. On the client nothing changes: such text is still not bound when the route is entered by navigation.
+- `@wcstack/router`: **a page whose `/` route has an index route is taken over as the server drew it.** The two have one path, and the client could not tell their marks apart: it threw the server's HTML away and rendered the route again, with what the reader had typed into it. Their marks differ now. Server and client need the same version for it; with an older one on either side the page is rendered again, as before.
 
 ## [5.1.0] — 2026-12-28
 

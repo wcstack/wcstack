@@ -152,7 +152,8 @@ inSsr() かつ enable-ssr あり → SSR 初期化（下記）→ resolve して
      `<!--@@wcs-route-end:<absolutePath>-->` で挟む。キーに placeholder の UUID を
      使わないのは、UUID がパースごとに再生成されクライアントと一致しないため。
      `absolutePath` はサーバーとクライアントが同一 template から決定的に導ける
-     唯一の識別子である。ネストしたルートはマーカーも自然に入れ子になる。
+     唯一の識別子である。`/` の下の index のルートは親と同じパスになるので、親のキーに
+     `/` を足す（`/` と `//`。`ssrMarkers.ts` の `routeKey`）。ネストしたルートはマーカーも自然に入れ子になる。
 
 **`_notifyLocationChange` / スクロール**: SSR 初期化では発火・実行しない
 （`wcs:navigate` は Link の active 更新用で、サーバーの Link は自身の
