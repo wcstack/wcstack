@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/screen-orientation","version":"5.1.0"};
+var pkg = {"name":"@wcstack/screen-orientation","version":"5.2.1"};
 
 /**
  * screenOrientationCapabilities.ts

@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/pointer-lock","version":"5.1.0"};
+var pkg = {"name":"@wcstack/pointer-lock","version":"5.2.1"};
 
 /**
  * pointerLockCapabilities.ts

@@ -10,6 +10,447 @@ import { parse } from 'acorn';
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /packages/server-lite/src/recent.ts by scripts/sync-server-lite.mjs.
+// Run `node scripts/sync-server-lite.mjs` after editing the source.
+// ===========================================================================
+/** 覚えるものの数の上限。HTML も inline の本文も、リクエストごとに違うことがある（テンプレートが値を埋める） */
+const KEPT = 200;
+/** 作ったものを、使われた順に {@link KEPT} 個まで覚える */
+function recent() {
+    const kept = new Map();
+    return (key, make) => {
+        let value = kept.get(key);
+        if (value === undefined)
+            value = make();
+        else
+            kept.delete(key);
+        kept.set(key, value);
+        if (kept.size > KEPT)
+            kept.delete(kept.keys().next().value);
+        return value;
+    };
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /packages/server-lite/src/stateModule.ts by scripts/sync-server-lite.mjs.
+// Run `node scripts/sync-server-lite.mjs` after editing the source.
+// ===========================================================================
+const META = new Set(['url', 'filename', 'dirname']);
+/** パターンが宣言する名前 */
+function declare(pattern, into) {
+    switch (pattern?.type) {
+        case 'Identifier':
+            into.add(pattern.name);
+            break;
+        case 'ObjectPattern':
+            for (const p of pattern.properties)
+                declare(p.type === 'RestElement' ? p.argument : p.value, into);
+            break;
+        case 'ArrayPattern':
+            for (const e of pattern.elements)
+                declare(e, into);
+            break;
+        case 'AssignmentPattern':
+            declare(pattern.left, into);
+            break;
+        case 'RestElement':
+            declare(pattern.argument, into);
+            break;
+    }
+}
+/** 文の並びが、そのブロックに宣言する名前（`var` は関数のもの: {@link declareVars}） */
+function declareLexical(statements, into) {
+    for (const s of statements) {
+        if (s.type === 'VariableDeclaration') {
+            if (s.kind !== 'var')
+                for (const d of s.declarations)
+                    declare(d.id, into);
+        }
+        else if (s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') {
+            // （`export default function () {}` に名前は無い）
+            if (s.id)
+                into.add(s.id.name);
+        }
+    }
+}
+function children(node) {
+    const out = [];
+    for (const key of Object.keys(node)) {
+        const value = node[key];
+        if (Array.isArray(value))
+            out.push(...value.filter((v) => typeof v?.type === 'string'));
+        else if (typeof value?.type === 'string')
+            out.push(value);
+    }
+    return out;
+}
+const isFunction = (node) => /Function/.test(node.type);
+/** `var` の名前。内側の関数とクラスの static ブロックへは入らない */
+function declareVars(node, into) {
+    if (node.type === 'VariableDeclaration' && node.kind === 'var')
+        for (const d of node.declarations)
+            declare(d.id, into);
+    for (const child of children(node))
+        if (!isFunction(child) && child.type !== 'StaticBlock')
+            declareVars(child, into);
+}
+/**
+ * モジュールの本文を、関数の本文に書き換える。行の番号は変えない。書き換えられなければ null。
+ *
+ * - `import` は消し、名前の参照を名前空間の読み取りにする。値を写さないのは、import した名前が輸出側の今の値を
+ *   読む（live binding）から。隠している宣言（引数・内側の `const`）のある所では書き換えない。
+ * - `export` は外す。`export default` は受け皿への代入に。
+ * - `import()` と `import.meta` は、このモジュールのファイルのものに。
+ */
+function rewrite(source, reading) {
+    let program;
+    try {
+        program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+    }
+    catch (error) {
+        reading.error = error;
+        return null;
+    }
+    // モジュールの一番上で宣言した名前
+    const own = new Set();
+    declareLexical(program.body.map((node) => node.declaration ?? node), own);
+    declareVars(program, own);
+    // 本文のどこにも無い名前を 1 つだけ足す
+    let scope = '$wcs';
+    while (source.includes(scope))
+        scope += '$';
+    const edits = [];
+    const replace = (start, end, text) => { edits.push({ start, end, text }); };
+    /** 消した所の改行は残す（エラーの行の番号） */
+    const lines = (start, end) => source.slice(start, end).replace(/[^\r\n\u2028\u2029]+/g, '');
+    /** 文を消す。前後の文は `;` が無くても文が区切っていたので、`;` を残す */
+    const remove = (node) => replace(node.start, node.end, `;${lines(node.start, node.end)}`);
+    const requested = [];
+    const imported = new Map();
+    const nameOf = (n) => n.type === 'Literal' ? n.value : n.name;
+    const request = (node, names) => {
+        const attributes = node.attributes ?? [];
+        const options = attributes.length === 0 ? undefined : { with: Object.fromEntries(attributes.map((a) => [nameOf(a.key), a.value.value])) };
+        reading.specifiers.push(node.source.value);
+        return requested.push({ specifier: node.source.value, options, names }) - 1;
+    };
+    const read = ({ from, name }) => `${scope}.modules[${from}]${name === null ? '' : `[${JSON.stringify(name)}]`}`;
+    let supported = true;
+    /** `export default` の値: 本文の最後に読むもの（`export { x as default }` など） */
+    let exported = null;
+    let hasDefault = false;
+    for (const node of program.body) {
+        if (node.type !== 'ImportDeclaration')
+            continue;
+        const names = node.specifiers.map((s) => s.type === 'ImportDefaultSpecifier' ? 'default' : s.type === 'ImportSpecifier' ? nameOf(s.imported) : null);
+        const from = request(node, names.filter((n) => n !== null));
+        node.specifiers.forEach((s, i) => imported.set(s.local.name, { from, name: names[i] }));
+    }
+    const refer = (node, shadowed) => {
+        if (shadowed.has(node.name))
+            return undefined;
+        const ref = imported.get(node.name);
+        if (ref === undefined && !own.has(node.name))
+            reading.globals.push({ name: node.name, start: node.start });
+        return ref;
+    };
+    /** メンバーとキーの名前。`globalThis.document` は `document` と同じもの */
+    const name = (key, computed, object) => {
+        const text = key.type === 'Literal' ? key.value : computed ? undefined : key.name;
+        if (typeof text !== 'string')
+            return;
+        (object?.type === 'Identifier' && object.name === 'globalThis' ? reading.globals : reading.members).push({ name: text, start: key.start });
+    };
+    const widen = (shadowed, add) => {
+        const names = new Set();
+        add(names);
+        return names.size === 0 ? shadowed : new Set([...shadowed, ...names]);
+    };
+    function walkFunction(node, shadowed) {
+        const inner = widen(shadowed, (names) => {
+            if (node.type === 'FunctionExpression' && node.id)
+                names.add(node.id.name);
+            for (const p of node.params)
+                declare(p, names);
+        });
+        for (const p of node.params)
+            walk(p, inner);
+        if (node.body.type !== 'BlockStatement')
+            walk(node.body, inner);
+        else
+            walkAll(node.body.body, widen(inner, (names) => { declareVars(node.body, names); declareLexical(node.body.body, names); }));
+    }
+    function walkAll(nodes, shadowed) {
+        for (const node of nodes)
+            if (node)
+                walk(node, shadowed);
+    }
+    function walk(node, shadowed) {
+        if (isFunction(node))
+            return walkFunction(node, shadowed);
+        switch (node.type) {
+            case 'Identifier': {
+                const ref = refer(node, shadowed);
+                if (ref)
+                    replace(node.start, node.end, read(ref));
+                return;
+            }
+            case 'CallExpression':
+            case 'TaggedTemplateExpression': {
+                const callee = node.callee ?? node.tag;
+                const ref = callee.type === 'Identifier' ? refer(callee, shadowed) : undefined;
+                // 名前空間のメンバーとして呼ぶと `this` が名前空間になる。`(0, f)()` にしないのは、`;` の無い前の行と
+                // つながって、その呼び出しになるから
+                if (ref)
+                    replace(callee.start, callee.end, `${scope}.get(${ref.from}, ${JSON.stringify(ref.name)})`);
+                else
+                    walk(callee, shadowed);
+                walkAll(node.arguments ?? [node.quasi], shadowed);
+                return;
+            }
+            case 'MemberExpression':
+                walk(node.object, shadowed);
+                name(node.property, node.computed, node.object);
+                if (node.computed)
+                    walk(node.property, shadowed);
+                return;
+            case 'Property': {
+                name(node.key, node.computed);
+                if (node.computed)
+                    walk(node.key, shadowed);
+                if (node.shorthand) {
+                    // `{ a }` は `{ a: … }` に
+                    const id = node.value.type === 'AssignmentPattern' ? node.value.left : node.value;
+                    const ref = refer(id, shadowed);
+                    if (ref)
+                        replace(id.start, id.end, `${id.name}: ${read(ref)}`);
+                    if (id !== node.value)
+                        walk(node.value.right, shadowed);
+                    return;
+                }
+                walk(node.value, shadowed);
+                return;
+            }
+            case 'MethodDefinition':
+            case 'PropertyDefinition':
+                if (node.computed)
+                    walk(node.key, shadowed);
+                if (node.value)
+                    walk(node.value, shadowed);
+                return;
+            case 'ClassDeclaration':
+            case 'ClassExpression': {
+                const inner = widen(shadowed, (names) => { if (node.id)
+                    names.add(node.id.name); });
+                if (node.superClass)
+                    walk(node.superClass, inner);
+                walk(node.body, inner);
+                return;
+            }
+            case 'BlockStatement':
+                return walkAll(node.body, widen(shadowed, (names) => declareLexical(node.body, names)));
+            case 'StaticBlock':
+                return walkAll(node.body, widen(shadowed, (names) => { for (const s of node.body)
+                    declareVars(s, names); declareLexical(node.body, names); }));
+            case 'SwitchStatement':
+                walk(node.discriminant, shadowed);
+                return walkAll(node.cases, widen(shadowed, (names) => { for (const c of node.cases)
+                    declareLexical(c.consequent, names); }));
+            case 'ForStatement':
+            case 'ForInStatement':
+            case 'ForOfStatement':
+                return walkAll(children(node), widen(shadowed, (names) => { const head = node.init ?? node.left; if (head)
+                    declareLexical([head], names); }));
+            case 'CatchClause': {
+                const inner = widen(shadowed, (names) => declare(node.param, names));
+                return walkAll(children(node), inner);
+            }
+            case 'LabeledStatement':
+                return walk(node.body, shadowed);
+            case 'BreakStatement':
+            case 'ContinueStatement':
+                return;
+            case 'ImportExpression':
+                if (typeof node.source.value === 'string')
+                    reading.specifiers.push(node.source.value);
+                replace(node.start, node.start + 'import'.length, `${scope}.import`);
+                return walkAll(children(node), shadowed);
+            case 'MetaProperty':
+                // new.target はそのまま。import.meta は、上の MemberExpression から来たものだけ（下で見る）
+                if (node.meta.name === 'import')
+                    replace(node.start, node.end, `${scope}.meta`);
+                return;
+            default:
+                return walkAll(children(node), shadowed);
+        }
+    }
+    const none = new Set();
+    for (const node of program.body) {
+        switch (node.type) {
+            case 'ImportDeclaration':
+                remove(node);
+                break;
+            case 'ExportAllDeclaration':
+                request(node, []);
+                remove(node);
+                break;
+            case 'ExportNamedDeclaration':
+                if (node.declaration) {
+                    replace(node.start, node.declaration.start, lines(node.start, node.declaration.start));
+                    walk(node.declaration, none);
+                    break;
+                }
+                {
+                    const from = node.source ? request(node, node.specifiers.map((s) => nameOf(s.local))) : null;
+                    for (const s of node.specifiers) {
+                        if (nameOf(s.exported) !== 'default')
+                            continue;
+                        hasDefault = true;
+                        const ref = from === null ? imported.get(s.local.name) : { from, name: nameOf(s.local) };
+                        exported = ref ? read(ref) : s.local.name;
+                    }
+                }
+                remove(node);
+                break;
+            case 'ExportDefaultDeclaration': {
+                hasDefault = true;
+                const value = node.declaration;
+                if (/Declaration$/.test(value.type) && value.id) {
+                    replace(node.start, value.start, lines(node.start, value.start));
+                    exported = value.id.name;
+                }
+                else {
+                    // 前の文に `;` が無くても、つながらないように
+                    replace(node.start, value.start, `;${scope}.default = ${lines(node.start, value.start)}`);
+                    if (/Declaration$/.test(value.type))
+                        replace(value.end, value.end, ';');
+                }
+                walk(value, none);
+                break;
+            }
+            default:
+                walk(node, none);
+        }
+    }
+    // import.meta の、ランタイムごとに違うもの（resolve・main・env・dir など）は作らない
+    (function checkMeta(node) {
+        for (const child of children(node)) {
+            if (child.type === 'MetaProperty' && child.meta.name === 'import' && !(node.type === 'MemberExpression' && !node.computed && META.has(node.property.name)))
+                supported = false;
+            checkMeta(child);
+        }
+    })(program);
+    if (!supported || !hasDefault)
+        return null;
+    // 同じ所から始まる編集は、挿し込みが先
+    edits.sort((a, b) => a.start - b.start || a.end - b.end);
+    let code = '';
+    let at = 0;
+    for (const { start, end, text } of edits) {
+        code += source.slice(at, start) + text;
+        at = end;
+    }
+    code += source.slice(at);
+    // 最後の行が `//` の注釈でも、続きは次の行から
+    if (exported !== null)
+        code += `\n;${scope}.default = ${exported};`;
+    return { code, requested, scope };
+}
+/** 相対か、絶対パスか、URL（`node:`・`npm:` も）の指定 */
+const LOCATED = /^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/i;
+const load = (specifier, options) => options === undefined ? import(/* @vite-ignore */ specifier) : import(/* @vite-ignore */ specifier, options);
+/**
+ * `file` のモジュールの `import()`。パッケージの名前と `#…` は、そのファイルから探さないと別のものになるので、
+ * ファイル名を付けてコンパイルした `import()` に任せる。ほかは自分で解決する — Node（22 で確かめた）は、その形の
+ * `import()` を最初に使ったとき ExperimentalWarning を 1 回出すので。
+ */
+function importFrom(file) {
+    let native;
+    return async (specifier, options) => {
+        const name = String(specifier);
+        if (LOCATED.test(name))
+            return load(new URL(name, file).href, options);
+        native ??= vm.compileFunction('return import(specifier, options)', ['specifier', 'options'], {
+            filename: fileURLToPath(file),
+            importModuleDynamically: vm.constants?.USE_MAIN_CONTEXT_DEFAULT_LOADER,
+        });
+        return native(name, options);
+    };
+}
+let dataImport;
+/** inline のモジュールの `import()`: これまでと同じく、data: URL のモジュールから import する */
+const importFromData = async (specifier, options) => {
+    dataImport ??= load(dataUrl('export default (specifier, options) => import(specifier, options);')).then((m) => m.default);
+    return (await dataImport)(String(specifier), options);
+};
+const dataUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source, 'utf8').toString('base64');
+function compile(source, file, rewritten) {
+    const { code, requested, scope } = rewritten;
+    let run;
+    const body = `"use strict"; return (async () => { ${code}\n})();`;
+    try {
+        // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
+        // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
+        // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
+        // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
+        run = (file ? vm.compileFunction(body, [scope], { filename: fileURLToPath(file) }) : (0, eval)(`(function (${scope}) { ${body} })`));
+    }
+    catch {
+        return null;
+    }
+    const importModule = file ? importFrom(file) : importFromData;
+    async function link() {
+        const modules = [];
+        // 1 つずつ: 評価の順は、書かれた順
+        for (const { specifier, options, names } of requested) {
+            const module = await importModule(specifier, options);
+            for (const name of names) {
+                if (!(name in module))
+                    throw new SyntaxError(`The requested module '${specifier}' does not provide an export named '${name}'`);
+            }
+            modules.push(module);
+        }
+        return modules;
+    }
+    let linked;
+    return {
+        async evaluate() {
+            linked ??= link();
+            let modules;
+            try {
+                modules = await linked;
+            }
+            catch (error) {
+                // 次の描画は、もう一度試す
+                linked = undefined;
+                throw error;
+            }
+            const held = {};
+            await run(Object.assign(held, {
+                modules,
+                get: (from, name) => name === null ? modules[from] : modules[from][name],
+                import: importModule,
+                meta: file
+                    ? { url: file.href, filename: fileURLToPath(file), dirname: dirname(fileURLToPath(file)) }
+                    : { get url() { return dataUrl(source); } },
+            }));
+            return held.default ?? {};
+        },
+    };
+}
+const kept = recent();
+/** `file` は読んだファイル。null は inline の本文 */
+function readStateModule(source, file) {
+    return kept(`${file?.href ?? ''}\n${source}`, () => {
+        const reading = { globals: [], members: [], specifiers: [], error: null };
+        const rewritten = rewrite(source, reading);
+        return { reading, module: rewritten && compile(source, file, rewritten) };
+    });
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/ssr-snapshot.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -306,404 +747,6 @@ function setInnerHTML(target, html) {
     }
 }
 
-const META = new Set(['url', 'filename', 'dirname']);
-/** パターンが宣言する名前 */
-function declare(pattern, into) {
-    switch (pattern?.type) {
-        case 'Identifier':
-            into.add(pattern.name);
-            break;
-        case 'ObjectPattern':
-            for (const p of pattern.properties)
-                declare(p.type === 'RestElement' ? p.argument : p.value, into);
-            break;
-        case 'ArrayPattern':
-            for (const e of pattern.elements)
-                declare(e, into);
-            break;
-        case 'AssignmentPattern':
-            declare(pattern.left, into);
-            break;
-        case 'RestElement':
-            declare(pattern.argument, into);
-            break;
-    }
-}
-/** 文の並びが、そのブロックに宣言する名前（`var` は関数のもの: {@link declareVars}） */
-function declareLexical(statements, into) {
-    for (const s of statements) {
-        if (s.type === 'VariableDeclaration') {
-            if (s.kind !== 'var')
-                for (const d of s.declarations)
-                    declare(d.id, into);
-        }
-        else if (s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') {
-            into.add(s.id.name);
-        }
-    }
-}
-function children(node) {
-    const out = [];
-    for (const key of Object.keys(node)) {
-        const value = node[key];
-        if (Array.isArray(value))
-            out.push(...value.filter((v) => typeof v?.type === 'string'));
-        else if (typeof value?.type === 'string')
-            out.push(value);
-    }
-    return out;
-}
-const isFunction = (node) => /Function/.test(node.type);
-/** `var` の名前。内側の関数とクラスの static ブロックへは入らない */
-function declareVars(node, into) {
-    if (node.type === 'VariableDeclaration' && node.kind === 'var')
-        for (const d of node.declarations)
-            declare(d.id, into);
-    for (const child of children(node))
-        if (!isFunction(child) && child.type !== 'StaticBlock')
-            declareVars(child, into);
-}
-/**
- * モジュールの本文を、関数の本文に書き換える。行の番号は変えない。書き換えられなければ null。
- *
- * - `import` は消し、名前の参照を名前空間の読み取りにする。値を写さないのは、import した名前が輸出側の今の値を
- *   読む（live binding）から。隠している宣言（引数・内側の `const`）のある所では書き換えない。
- * - `export` は外す。`export default` は受け皿への代入に。
- * - `import()` と `import.meta` は、このモジュールのファイルのものに。
- */
-function rewrite(source) {
-    let program;
-    try {
-        program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
-    }
-    catch {
-        return null;
-    }
-    // 本文のどこにも無い名前を 1 つだけ足す
-    let scope = '$wcs';
-    while (source.includes(scope))
-        scope += '$';
-    const edits = [];
-    const replace = (start, end, text) => { edits.push({ start, end, text }); };
-    /** 消した所の改行は残す（エラーの行の番号） */
-    const lines = (start, end) => source.slice(start, end).replace(/[^\r\n\u2028\u2029]+/g, '');
-    /** 文を消す。前後の文は `;` が無くても文が区切っていたので、`;` を残す */
-    const remove = (node) => replace(node.start, node.end, `;${lines(node.start, node.end)}`);
-    const requested = [];
-    const imported = new Map();
-    const nameOf = (n) => n.type === 'Literal' ? n.value : n.name;
-    const request = (node, names) => {
-        const attributes = node.attributes ?? [];
-        const options = attributes.length === 0 ? undefined : { with: Object.fromEntries(attributes.map((a) => [nameOf(a.key), a.value.value])) };
-        return requested.push({ specifier: node.source.value, options, names }) - 1;
-    };
-    const read = ({ from, name }) => `${scope}.modules[${from}]${name === null ? '' : `[${JSON.stringify(name)}]`}`;
-    let supported = true;
-    /** `export default` の値: 本文の最後に読むもの（`export { x as default }` など） */
-    let exported = null;
-    let hasDefault = false;
-    for (const node of program.body) {
-        if (node.type !== 'ImportDeclaration')
-            continue;
-        const names = node.specifiers.map((s) => s.type === 'ImportDefaultSpecifier' ? 'default' : s.type === 'ImportSpecifier' ? nameOf(s.imported) : null);
-        const from = request(node, names.filter((n) => n !== null));
-        node.specifiers.forEach((s, i) => imported.set(s.local.name, { from, name: names[i] }));
-    }
-    const refer = (node, shadowed) => shadowed.has(node.name) ? undefined : imported.get(node.name);
-    const widen = (shadowed, add) => {
-        const names = new Set();
-        add(names);
-        return names.size === 0 ? shadowed : new Set([...shadowed, ...names]);
-    };
-    function walkFunction(node, shadowed) {
-        const inner = widen(shadowed, (names) => {
-            if (node.type === 'FunctionExpression' && node.id)
-                names.add(node.id.name);
-            for (const p of node.params)
-                declare(p, names);
-        });
-        for (const p of node.params)
-            walk(p, inner);
-        if (node.body.type !== 'BlockStatement')
-            walk(node.body, inner);
-        else
-            walkAll(node.body.body, widen(inner, (names) => { declareVars(node.body, names); declareLexical(node.body.body, names); }));
-    }
-    function walkAll(nodes, shadowed) {
-        for (const node of nodes)
-            if (node)
-                walk(node, shadowed);
-    }
-    function walk(node, shadowed) {
-        if (isFunction(node))
-            return walkFunction(node, shadowed);
-        switch (node.type) {
-            case 'Identifier': {
-                const ref = refer(node, shadowed);
-                if (ref)
-                    replace(node.start, node.end, read(ref));
-                return;
-            }
-            case 'CallExpression':
-            case 'TaggedTemplateExpression': {
-                const callee = node.callee ?? node.tag;
-                const ref = callee.type === 'Identifier' ? refer(callee, shadowed) : undefined;
-                // 名前空間のメンバーとして呼ぶと `this` が名前空間になる。`(0, f)()` にしないのは、`;` の無い前の行と
-                // つながって、その呼び出しになるから
-                if (ref)
-                    replace(callee.start, callee.end, `${scope}.get(${ref.from}, ${JSON.stringify(ref.name)})`);
-                else
-                    walk(callee, shadowed);
-                walkAll(node.arguments ?? [node.quasi], shadowed);
-                return;
-            }
-            case 'MemberExpression':
-                walk(node.object, shadowed);
-                if (node.computed)
-                    walk(node.property, shadowed);
-                return;
-            case 'Property': {
-                if (node.computed)
-                    walk(node.key, shadowed);
-                if (node.shorthand) {
-                    // `{ a }` は `{ a: … }` に
-                    const id = node.value.type === 'AssignmentPattern' ? node.value.left : node.value;
-                    const ref = refer(id, shadowed);
-                    if (ref)
-                        replace(id.start, id.end, `${id.name}: ${read(ref)}`);
-                    if (id !== node.value)
-                        walk(node.value.right, shadowed);
-                    return;
-                }
-                walk(node.value, shadowed);
-                return;
-            }
-            case 'MethodDefinition':
-            case 'PropertyDefinition':
-                if (node.computed)
-                    walk(node.key, shadowed);
-                if (node.value)
-                    walk(node.value, shadowed);
-                return;
-            case 'ClassDeclaration':
-            case 'ClassExpression': {
-                const inner = widen(shadowed, (names) => { if (node.id)
-                    names.add(node.id.name); });
-                if (node.superClass)
-                    walk(node.superClass, inner);
-                walk(node.body, inner);
-                return;
-            }
-            case 'BlockStatement':
-                return walkAll(node.body, widen(shadowed, (names) => declareLexical(node.body, names)));
-            case 'StaticBlock':
-                return walkAll(node.body, widen(shadowed, (names) => { for (const s of node.body)
-                    declareVars(s, names); declareLexical(node.body, names); }));
-            case 'SwitchStatement':
-                walk(node.discriminant, shadowed);
-                return walkAll(node.cases, widen(shadowed, (names) => { for (const c of node.cases)
-                    declareLexical(c.consequent, names); }));
-            case 'ForStatement':
-            case 'ForInStatement':
-            case 'ForOfStatement':
-                return walkAll(children(node), widen(shadowed, (names) => { const head = node.init ?? node.left; if (head)
-                    declareLexical([head], names); }));
-            case 'CatchClause': {
-                const inner = widen(shadowed, (names) => declare(node.param, names));
-                return walkAll(children(node), inner);
-            }
-            case 'LabeledStatement':
-                return walk(node.body, shadowed);
-            case 'BreakStatement':
-            case 'ContinueStatement':
-                return;
-            case 'ImportExpression':
-                replace(node.start, node.start + 'import'.length, `${scope}.import`);
-                return walkAll(children(node), shadowed);
-            case 'MetaProperty':
-                // new.target はそのまま。import.meta は、上の MemberExpression から来たものだけ（下で見る）
-                if (node.meta.name === 'import')
-                    replace(node.start, node.end, `${scope}.meta`);
-                return;
-            default:
-                return walkAll(children(node), shadowed);
-        }
-    }
-    const none = new Set();
-    for (const node of program.body) {
-        switch (node.type) {
-            case 'ImportDeclaration':
-                remove(node);
-                break;
-            case 'ExportAllDeclaration':
-                request(node, []);
-                remove(node);
-                break;
-            case 'ExportNamedDeclaration':
-                if (node.declaration) {
-                    replace(node.start, node.declaration.start, lines(node.start, node.declaration.start));
-                    walk(node.declaration, none);
-                    break;
-                }
-                {
-                    const from = node.source ? request(node, node.specifiers.map((s) => nameOf(s.local))) : null;
-                    for (const s of node.specifiers) {
-                        if (nameOf(s.exported) !== 'default')
-                            continue;
-                        hasDefault = true;
-                        const ref = from === null ? imported.get(s.local.name) : { from, name: nameOf(s.local) };
-                        exported = ref ? read(ref) : s.local.name;
-                    }
-                }
-                remove(node);
-                break;
-            case 'ExportDefaultDeclaration': {
-                hasDefault = true;
-                const value = node.declaration;
-                if (/Declaration$/.test(value.type) && value.id) {
-                    replace(node.start, value.start, lines(node.start, value.start));
-                    exported = value.id.name;
-                }
-                else {
-                    // 前の文に `;` が無くても、つながらないように
-                    replace(node.start, value.start, `;${scope}.default = ${lines(node.start, value.start)}`);
-                    if (/Declaration$/.test(value.type))
-                        replace(value.end, value.end, ';');
-                }
-                walk(value, none);
-                break;
-            }
-            default:
-                walk(node, none);
-        }
-    }
-    // import.meta の、ランタイムごとに違うもの（resolve・main・env・dir など）は作らない
-    (function checkMeta(node) {
-        for (const child of children(node)) {
-            if (child.type === 'MetaProperty' && child.meta.name === 'import' && !(node.type === 'MemberExpression' && !node.computed && META.has(node.property.name)))
-                supported = false;
-            checkMeta(child);
-        }
-    })(program);
-    if (!supported || !hasDefault)
-        return null;
-    // 同じ所から始まる編集は、挿し込みが先
-    edits.sort((a, b) => a.start - b.start || a.end - b.end);
-    let code = '';
-    let at = 0;
-    for (const { start, end, text } of edits) {
-        code += source.slice(at, start) + text;
-        at = end;
-    }
-    code += source.slice(at);
-    // 最後の行が `//` の注釈でも、続きは次の行から
-    if (exported !== null)
-        code += `\n;${scope}.default = ${exported};`;
-    return { code, requested, scope };
-}
-/** 相対か、絶対パスか、URL（`node:`・`npm:` も）の指定 */
-const LOCATED = /^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/i;
-const load = (specifier, options) => options === undefined ? import(/* @vite-ignore */ specifier) : import(/* @vite-ignore */ specifier, options);
-/**
- * `file` のモジュールの `import()`。パッケージの名前と `#…` は、そのファイルから探さないと別のものになるので、
- * ファイル名を付けてコンパイルした `import()` に任せる。ほかは自分で解決する — Node（22 で確かめた）は、その形の
- * `import()` を最初に使ったとき ExperimentalWarning を 1 回出すので。
- */
-function importFrom(file) {
-    let native;
-    return async (specifier, options) => {
-        const name = String(specifier);
-        if (LOCATED.test(name))
-            return load(new URL(name, file).href, options);
-        native ??= vm.compileFunction('return import(specifier, options)', ['specifier', 'options'], {
-            filename: fileURLToPath(file),
-            importModuleDynamically: vm.constants?.USE_MAIN_CONTEXT_DEFAULT_LOADER,
-        });
-        return native(name, options);
-    };
-}
-let dataImport;
-/** inline のモジュールの `import()`: これまでと同じく、data: URL のモジュールから import する */
-const importFromData = async (specifier, options) => {
-    dataImport ??= load(dataUrl('export default (specifier, options) => import(specifier, options);')).then((m) => m.default);
-    return (await dataImport)(String(specifier), options);
-};
-const dataUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source, 'utf8').toString('base64');
-function compile(source, file) {
-    const rewritten = rewrite(source);
-    if (rewritten === null)
-        return null;
-    const { code, requested, scope } = rewritten;
-    let run;
-    const body = `"use strict"; return (async () => { ${code}\n})();`;
-    try {
-        // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
-        // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
-        // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
-        // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
-        run = (file ? vm.compileFunction(body, [scope], { filename: fileURLToPath(file) }) : (0, eval)(`(function (${scope}) { ${body} })`));
-    }
-    catch {
-        return null;
-    }
-    const importModule = file ? importFrom(file) : importFromData;
-    async function link() {
-        const modules = [];
-        // 1 つずつ: 評価の順は、書かれた順
-        for (const { specifier, options, names } of requested) {
-            const module = await importModule(specifier, options);
-            for (const name of names) {
-                if (!(name in module))
-                    throw new SyntaxError(`The requested module '${specifier}' does not provide an export named '${name}'`);
-            }
-            modules.push(module);
-        }
-        return modules;
-    }
-    let linked;
-    return {
-        async evaluate() {
-            linked ??= link();
-            let modules;
-            try {
-                modules = await linked;
-            }
-            catch (error) {
-                // 次の描画は、もう一度試す
-                linked = undefined;
-                throw error;
-            }
-            const held = {};
-            await run(Object.assign(held, {
-                modules,
-                get: (from, name) => name === null ? modules[from] : modules[from][name],
-                import: importModule,
-                meta: file
-                    ? { url: file.href, filename: fileURLToPath(file), dirname: dirname(fileURLToPath(file)) }
-                    : { get url() { return dataUrl(source); } },
-            }));
-            return held.default ?? {};
-        },
-    };
-}
-/** コンパイルしたものの数の上限。inline の本文は、リクエストごとに違うことがある（テンプレートが値を埋める） */
-const KEPT = 200;
-/** 使われた順。書き換えられなかったもの（null）も覚える */
-const compiled = new Map();
-/** `file` は読んだファイル。null は inline の本文 */
-function compileStateModule(source, file) {
-    const key = `${file?.href ?? ''}\n${source}`;
-    let module = compiled.get(key);
-    if (module === undefined)
-        module = compile(source, file);
-    else
-        compiled.delete(key);
-    compiled.set(key, module);
-    if (compiled.size > KEPT)
-        compiled.delete(compiled.keys().next().value);
-    return module;
-}
-
 /**
  * globalThis を差し替える renderToString の並列実行を防止する Mutex。
  * 同一 Node プロセス内で複数リクエストが同時に renderToString を呼んでも
@@ -758,7 +801,15 @@ function installSwitching() {
         });
     };
     for (const key of GLOBALS_KEYS) {
-        switchName(key, (scope) => (scope.window ? scope.window[key] : UNSET));
+        // Node が自分で持つものは、DOM の無い描画にも見せる
+        const own = key === 'Event' || key === 'CustomEvent';
+        switchName(key, (scope) => {
+            if (scope.reads !== undefined && !own) {
+                scope.reads.push(key);
+                return undefined;
+            }
+            return scope.window ? scope.window[key] : UNSET;
+        });
     }
     switchName('URL', (scope) => scope.URL ?? UNSET);
     switchName('Blob', (scope) => scope.Blob ?? UNSET);
@@ -804,6 +855,31 @@ function scopedURL(inline, base) {
     Scoped.createObjectURL = inline.createObjectURL;
     Scoped.revokeObjectURL = inline.revokeObjectURL;
     return Scoped;
+}
+/**
+ * DOM を作らずに描く（`renderer: "auto"`）。描けなければ理由を返す。`concurrent` の描画と同じアクセサを通し、隣で進む
+ * happy-dom の描画の `document` や `fetch` を見ない。グローバルに触れないので、mutex は待たない。
+ */
+async function renderWithoutDom(html, options) {
+    if (!vmRunsCode())
+        return { reasons: [{ message: 'this runtime cannot evaluate the state (node:vm runs no code)', line: null, column: null }] };
+    const { renderText } = await import('./text.js');
+    if (!switching)
+        await installSwitchingBetweenRenders();
+    const reads = [];
+    const scope = { reads };
+    const base = options.baseUrl ?? (options.url === undefined ? undefined : new URL(options.url).origin);
+    if (base) {
+        scope.URL = urlAgainst(outside.URL, base);
+        if (typeof outside.fetch === 'function')
+            scope.fetch = fetchAgainst(outside.fetch, outside.URL, base);
+    }
+    try {
+        return await renderScope.run(scope, () => renderText(html, options, reads));
+    }
+    finally {
+        scope.reads = scope.URL = scope.fetch = undefined;
+    }
 }
 /** 同時に進む描画の installBaseUrl */
 function scopeBaseUrl(scope, base) {
@@ -1022,11 +1098,15 @@ function installBaseUrl(baseUrl) {
         globalThis.fetch = origFetch;
     };
 }
-/** `"/"` で始まる文字列を `base` で解決する `URL`（`base` が無ければ `OrigURL` と同じに解決する） */
+/**
+ * `"/"` で始まる文字列を `base` で解決する `URL`（`base` が無ければ `OrigURL` と同じに解決する）。
+ * 基底に `about:blank` を渡されたときも `base` で解決する: `url` の無い描画では `document.baseURI` が
+ * それで、`<wcs-state src>` の相対の URL は `baseUrl` を渡しても `Invalid URL` で失敗していた。
+ */
 function urlAgainst(OrigURL, base) {
     return class extends OrigURL {
         constructor(input, inputBase) {
-            if (base !== undefined && typeof input === 'string' && input.startsWith('/') && inputBase === undefined) {
+            if (base !== undefined && (inputBase === undefined ? typeof input === 'string' && input.startsWith('/') : String(inputBase) === 'about:blank')) {
                 super(input, base);
             }
             else {
@@ -1259,6 +1339,24 @@ async function settlePendingWork(root, maxIterations = 10) {
  * `<head>` や `<script>` タグは外側のテンプレートで囲む。
  */
 async function renderToString(html, options) {
+    const renderer = options?.renderer ?? 'dom';
+    if (renderer !== 'dom' && renderer !== 'auto') {
+        throw new TypeError(`[@wcstack/server] renderer is "dom" or "auto", not ${JSON.stringify(renderer)}.`);
+    }
+    if (options && renderer === 'auto') {
+        const text = options.bootstraps
+            ? { reasons: [{ message: '"bootstraps" was given, whose elements need a DOM: pass "elements" in its place', line: null, column: null }] }
+            : await renderWithoutDom(html, options);
+        if ('html' in text) {
+            options.onDecision?.({ renderer: 'string', reasons: [] });
+            return text.html;
+        }
+        options.onDecision?.({ renderer: 'dom', reasons: text.reasons });
+    }
+    return renderWithDom(html, options);
+}
+/** happy-dom で描く */
+async function renderWithDom(html, options) {
     const timeoutMs = normalizeRenderTimeout(options?.timeoutMs);
     // 最初の描画だけが読むのを待つ。描画の時間切れには数えず、描画のスコープ（AsyncLocalStorage）の外で読む
     const RenderWindow = await loadRenderWindow();
@@ -1336,6 +1434,9 @@ async function renderInWindow(RenderWindow, html, options, timeoutMs) {
         const bootstraps = options?.bootstraps ?? await loadDefaultBootstraps();
         for (const bootstrap of bootstraps) {
             await bootstrap();
+        }
+        for (const element of options?.elements ?? []) {
+            await element.bootstrap();
         }
         // ここでジョブを終える（Node のマクロタスクを 1 つ譲る）。V8 は `WeakRef` の deref() が返した値を、そのジョブが
         // 終わるまで回収しない。以前の `@wcstack/state` の define()（bootstrapState）は、自分を定義したすべての
@@ -1543,7 +1644,7 @@ function moduleLoaders(resolve) {
         if (vmRunsCode() && /\.m?js$/i.test(file.pathname)) {
             // 読めなければ、import に言わせる（無いファイルの名前と、それを import したもの）
             const source = await readFile(fileURLToPath(file), 'utf8').catch(() => null);
-            const module = source === null ? null : compileStateModule(source, file);
+            const module = source === null ? null : readStateModule(source, file).module;
             if (module !== null)
                 return module.evaluate();
         }
@@ -1559,7 +1660,7 @@ function moduleLoaders(resolve) {
     };
     const loadState = (url, text) => {
         if (text !== undefined) {
-            const module = vmRunsCode() ? compileStateModule(text, null) : null;
+            const module = vmRunsCode() ? readStateModule(text, null).module : null;
             return module && module.evaluate().catch((error) => {
                 throw new Error(`[@wcstack/server] Failed to evaluate the inline <script type="module"> of <wcs-state>: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
             });
@@ -1630,7 +1731,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "5.1.0";
+var version = "5.2.1";
 var pkg = {
 	version: version};
 

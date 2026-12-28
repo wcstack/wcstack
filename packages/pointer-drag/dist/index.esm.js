@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/pointer-drag","version":"5.1.0"};
+var pkg = {"name":"@wcstack/pointer-drag","version":"5.2.1"};
 
 /** How far a pointer moves before it drags, in px: a click whose hand shook stays a click. */
 const DEFAULT_THRESHOLD = 4;

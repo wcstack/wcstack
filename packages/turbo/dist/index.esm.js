@@ -293,14 +293,16 @@ function takeSeeds(fragment) {
 /** The elements a morph has just made, empty: everything they get is new. */
 const made = new WeakSet();
 /** Attributes a property is shown by under another name. */
-const ATTRIBUTES = { classname: "class", htmlfor: "for" };
+const ATTRIBUTES = {
+    classname: "class", htmlfor: "for", checkbox: "checked", radio: "checked", valueasnumber: "value", valueasdate: "value",
+};
 /** The attributes the bindings of `text` write; `all` where that cannot be told (a spread). */
 function written$1(text) {
     const names = new Set();
     let all = false;
     let content = false;
     for (const part of text.split(";")) {
-        const name = part.slice(0, part.indexOf(":")).split("#")[0].trim();
+        const name = part.slice(0, part.indexOf(":")).split(/[#|]/)[0].trim();
         if (/^(textContent|innerHTML|innerText|html)$/.test(name))
             content = true;
         if (name.startsWith("..."))

@@ -78,7 +78,7 @@ function setConfig(partialConfig) {
 }
 
 var name = "@wcstack/router";
-var version = "5.1.0";
+var version = "5.2.1";
 var pkg = {
 	name: name,
 	version: version};
@@ -789,18 +789,26 @@ class RouteCore extends EventTarget {
  * サーバー（_renderForSsr）が書き、クライアント（_hydrateFromSsr / Link の採用）が
  * 読む。キーは route の absolutePath — placeholder の UUID はパースごとに再生成され
  * サーバーとクライアントで一致しないため、同一 template から決定的に導ける
- * absolutePath だけが突合キーになれる。
+ * absolutePath だけが突合キーになれる（親と同じになるときの区別は routeKey）。
  */
 /** サーバー描画済み outlet の目印（要素属性） */
 const SSR_OUTLET_ATTR = 'data-wcs-ssr';
 /** Link がサーバーで生成した anchor の目印（要素属性）。クライアントが採用して外す */
 const SSR_LINK_ATTR = 'data-wcs-ssr-link';
-/** route placeholder コメントの安定キー形式（`@@wcs-route-ph:<absolutePath>`） */
+/** route placeholder コメントの安定キー形式（`@@wcs-route-ph:<key>`） */
 const ROUTE_PH_PREFIX = '@@wcs-route-ph:';
-/** 表示中ルート内容の開始マーカー（`@@wcs-route-start:<absolutePath>`） */
+/** 表示中ルート内容の開始マーカー（`@@wcs-route-start:<key>`） */
 const ROUTE_START_PREFIX = '@@wcs-route-start:';
-/** 表示中ルート内容の終了マーカー（`@@wcs-route-end:<absolutePath>`） */
+/** 表示中ルート内容の終了マーカー（`@@wcs-route-end:<key>`） */
 const ROUTE_END_PREFIX = '@@wcs-route-end:';
+/**
+ * マーカーに書く、ルートのキー: absolutePath。`/` の下の index ルートだけは親と同じパスになるので、
+ * 親のキーに `/` を足して分ける（`/` と `//`。パスには現れない形）。
+ */
+function routeKey(route) {
+    const parent = route.routeParentNode;
+    return parent !== null && parent.absolutePath === route.absolutePath ? `${routeKey(parent)}/` : route.absolutePath;
+}
 
 // NOTE: `static wcBindable` は宣言しない — RouteCore.ts 冒頭の NOTE を参照
 // （docs/router-state-contract-design.md §5.1 / D2）。
@@ -844,7 +852,7 @@ class Route extends HTMLElement {
     /** ルートの内容の終わり（IRoute.endMarker。文面は SSR の終了マーカーと同じ） */
     get endMarker() {
         if (typeof this._endMarker === 'undefined') {
-            this._endMarker = document.createComment(`${ROUTE_END_PREFIX}${this.absolutePath}`);
+            this._endMarker = document.createComment(`${ROUTE_END_PREFIX}${routeKey(this)}`);
         }
         return this._endMarker;
     }
@@ -1494,22 +1502,68 @@ function wasBoundBy(subtree) {
 }
 
 /**
+ * SSR モード判定。@wcstack/server の renderToString がレンダリング中の document
+ * 要素へ `data-wcs-server` 属性を設定する。state 側（packages/state/src/config.ts の
+ * inSsr）と同じ規約 — パッケージ間 import はせず、属性規約で合意する
+ * （docs/ssr-router-design.md §3.2）。
+ *
+ * キャッシュしない: SSR モードはプロセスの属性ではなく「現在の document」の属性。
+ * サーバーレンダリングの後、同一プロセスでクライアント側の起動（SSR→hydrate の
+ * e2e）が走り得るため、呼び出しごとに現在の document を見る。
+ */
+function inSsr() {
+    const html = document.documentElement;
+    return html ? html.hasAttribute('data-wcs-server') : false;
+}
+
+/**
  * binder への宣言: router はルートの範囲（placeholder 〜 終了マーカー）を持ち運ぶ
  * （hideRoute / showRoute）。範囲の中に描かれたもの（直下の構造テンプレートの行・枝）も
  * 一緒に出入りするので、binder はそうしたテンプレートを描いてよい（docs/binder-protocol-design.md §2）。
  */
 const ROUTE_RANGE = { range: true };
+/** state が束縛に置き換えるコメント（`<!--@@: path-->` / `<!--@@wcs-text: path-->`）。router の印（`@@route:`）は当たらない */
+const COMMENT_BINDING = /^\s*@@\s*(?:wcs-text)?\s*:/;
+/** 要素に包まれていない、束縛を書いたノード（`{{ }}` のあるテキスト、束縛のコメント）か */
+function isBareBinding(node) {
+    return node.nodeType === 3 ? node.data.includes("{{")
+        : node.nodeType === 8 && COMMENT_BINDING.test(node.data);
+}
 /**
- * 文書に置いたノードの要素を、範囲を持ち運ぶ宣言付きで binder へ渡す（挿入の後に渡す — D5）。
+ * 文書に置いた 1 ノードを、範囲を持ち運ぶ宣言付きで binder へ渡す（文書に居なければ渡さない）。
+ *
+ * サーバーでは、要素に包まれていないテキストの `{{ }}` も渡す。クライアントの着地のルートでは state の最初の
+ * 走査が束ねるが、サーバーではその走査が router の挿入より先に終わり、波括弧のまま出力された。binder が
+ * 受け取るのは要素だけなので、渡す間だけ要素で包む。クライアントでは渡さない（ナビゲーションでは
+ * 束ねられない — README「Where route content lives」）。
+ *
+ * 二度は束ねない: state は束ねたノードを新しいノードで置き換えるので、元のノードは文書に居ない（値に
+ * `{{` があっても、マークアップとして読まれない）。state がまだマウントしていなければ、包みは外れた後で
+ * 捨てられ、テキストは最初の走査が拾う。
+ */
+function offerNode(node) {
+    if (!node.isConnected)
+        return;
+    if (node.nodeType === 1) {
+        bindSubtree(node, ROUTE_RANGE);
+    }
+    else if (inSsr() && isBareBinding(node) && getBinder() !== null) {
+        const wrapper = document.createElement("span");
+        node.parentNode.replaceChild(wrapper, node);
+        wrapper.appendChild(node);
+        bindSubtree(wrapper);
+        wrapper.replaceWith(...Array.from(wrapper.childNodes));
+    }
+}
+/**
+ * 文書に置いたノードを binder へ渡す（挿入の後に渡す — D5）。
  * binder が居なければ渡さない: 保留キューに溜めず、後から来る state の最初の走査が拾う。
  */
 function offerToBinder(nodes) {
     if (getBinder() === null)
         return;
     for (const node of nodes) {
-        if (node.nodeType === 1) {
-            bindSubtree(node, ROUTE_RANGE);
-        }
+        offerNode(node);
     }
 }
 /** The placeholders and end marks of a route's descendants */
@@ -2062,6 +2116,55 @@ async function parse(routerNode) {
     const fr = await _parseNode(routerNode, routerNode.template.content, null, routesByPath);
     return fr;
 }
+
+/** What `<wcs-router>` declares: its class takes it, and so does the element drawn without a DOM (server-lite.ts). */
+const routerBindable = {
+    protocol: "wc-bindable",
+    version: 1,
+    properties: [
+        { name: "navigateUrl", event: "wcs-router:navigate-url-changed", semantics: "state" },
+        { name: "replaceUrl", event: "wcs-router:replace-url-changed", semantics: "state" },
+        { name: "path", event: "wcs-router:path-changed", semantics: "state" },
+        // 観測面（docs/router-state-contract-design.md §3.1）— output-only
+        // （properties のみ・inputs に無い）。state 側の既存規範により authority は
+        // element（attach 時に要素の現在値を読む）となり、state→element 書き込みは
+        // 恒久ブロックされる。params-changed の detail は { params, typedParams }
+        // なので、両プロパティとも getter で分派する。
+        { name: "params", event: "wcs-router:params-changed", semantics: "state",
+            getter: (e) => e.detail.params },
+        { name: "typedParams", event: "wcs-router:params-changed", semantics: "state",
+            getter: (e) => e.detail.typedParams },
+        { name: "searchParams", event: "wcs-router:search-changed", semantics: "state" },
+        { name: "routeName", event: "wcs-router:route-name-changed", semantics: "state" },
+        // guard 関数がオブジェクトを返したナビゲーションのロード済みデータ（loader）。
+        // output-only。データ無しのナビゲーションでは null に戻る
+        { name: "data", event: "wcs-router:data-changed", semantics: "state" },
+        // leaveHold が止めているナビゲーションの行き先（navigate() が受ける形 — basename の下のパスとクエリと
+        // フラグメント）。止めていなければ null。output-only。ページはこれで自分のダイアログを出す（§5.28）
+        { name: "leaving", event: "wcs-router:leaving-changed", semantics: "state" },
+    ],
+    // `navigateUrl` は observable output であると同時に settable な書き込み面でもある
+    // （setter が navigate() を起動し、完了後に自分で null へ戻す）。properties にだけ
+    // 宣言すると binding core は output-only とみなし、state → element の書き込みを
+    // 抑止するため、state 経由のプログラム遷移が成立しなくなる。`path` は setter が
+    // navigate せず内部値の反映だけなので、意図的に output のままにしている。
+    inputs: [
+        { name: "basename", attribute: "basename" },
+        { name: "navigateUrl" },
+        { name: "replaceUrl" },
+        { name: "leaveConfirm", attribute: "leave-confirm" },
+        { name: "leaveHold", attribute: "leave-hold" },
+    ],
+    commands: [
+        { name: "navigate", async: true },
+        { name: "replace", async: true },
+        // leaving への答え: 止めたナビゲーションをそのまま行う / 捨てる
+        { name: "proceed", async: true },
+        { name: "stay" },
+    ],
+};
+/** `leaveConfirm = true` で聞く文言（ページの言語で聞くなら文字列を束ねる） */
+const DEFAULT_LEAVE_CONFIRM = "Leave this page? Changes you made may not be saved.";
 
 /**
  * route commit 後のオプトイン a11y ポリシー適用（docs/a11y-design.md §3-4 / D1〜D3）。
@@ -2969,21 +3072,6 @@ function reflectBooleanAttribute(el, name, value) {
 }
 
 /**
- * SSR モード判定。@wcstack/server の renderToString がレンダリング中の document
- * 要素へ `data-wcs-server` 属性を設定する。state 側（packages/state/src/config.ts の
- * inSsr）と同じ規約 — パッケージ間 import はせず、属性規約で合意する
- * （docs/ssr-router-design.md §3.2）。
- *
- * キャッシュしない: SSR モードはプロセスの属性ではなく「現在の document」の属性。
- * サーバーレンダリングの後、同一プロセスでクライアント側の起動（SSR→hydrate の
- * e2e）が走り得るため、呼び出しごとに現在の document を見る。
- */
-function inSsr() {
-    const html = document.documentElement;
-    return html ? html.hasAttribute('data-wcs-server') : false;
-}
-
-/**
  * 素のフラグメントへのリンク（`<a href="#main">` — スキップリンク）は、ページの中の移動
  * （docs/seam-apps.md、city-library）。
  *
@@ -3079,8 +3167,6 @@ function navigateToFragment(href) {
 }
 
 const EMPTY_RECORD = Object.freeze({});
-/** `leaveConfirm = true` で聞く文言（ページの言語で聞くなら文字列を束ねる） */
-const DEFAULT_LEAVE_CONFIRM = "Leave this page? Changes you made may not be saved.";
 /**
  * AppRoutes - Root component for @wcstack/router
  *
@@ -3093,51 +3179,7 @@ class Router extends HTMLElement {
      * からシリアライズする — 初期ルート適用の完了がサーバー出力に反映される。
      */
     static hasConnectedCallbackPromise = true;
-    static wcBindable = {
-        protocol: "wc-bindable",
-        version: 1,
-        properties: [
-            { name: "navigateUrl", event: "wcs-router:navigate-url-changed", semantics: "state" },
-            { name: "replaceUrl", event: "wcs-router:replace-url-changed", semantics: "state" },
-            { name: "path", event: "wcs-router:path-changed", semantics: "state" },
-            // 観測面（docs/router-state-contract-design.md §3.1）— output-only
-            // （properties のみ・inputs に無い）。state 側の既存規範により authority は
-            // element（attach 時に要素の現在値を読む）となり、state→element 書き込みは
-            // 恒久ブロックされる。params-changed の detail は { params, typedParams }
-            // なので、両プロパティとも getter で分派する。
-            { name: "params", event: "wcs-router:params-changed", semantics: "state",
-                getter: (e) => e.detail.params },
-            { name: "typedParams", event: "wcs-router:params-changed", semantics: "state",
-                getter: (e) => e.detail.typedParams },
-            { name: "searchParams", event: "wcs-router:search-changed", semantics: "state" },
-            { name: "routeName", event: "wcs-router:route-name-changed", semantics: "state" },
-            // guard 関数がオブジェクトを返したナビゲーションのロード済みデータ（loader）。
-            // output-only。データ無しのナビゲーションでは null に戻る
-            { name: "data", event: "wcs-router:data-changed", semantics: "state" },
-            // leaveHold が止めているナビゲーションの行き先（navigate() が受ける形 — basename の下のパスとクエリと
-            // フラグメント）。止めていなければ null。output-only。ページはこれで自分のダイアログを出す（§5.28）
-            { name: "leaving", event: "wcs-router:leaving-changed", semantics: "state" },
-        ],
-        // `navigateUrl` は observable output であると同時に settable な書き込み面でもある
-        // （setter が navigate() を起動し、完了後に自分で null へ戻す）。properties にだけ
-        // 宣言すると binding core は output-only とみなし、state → element の書き込みを
-        // 抑止するため、state 経由のプログラム遷移が成立しなくなる。`path` は setter が
-        // navigate せず内部値の反映だけなので、意図的に output のままにしている。
-        inputs: [
-            { name: "basename", attribute: "basename" },
-            { name: "navigateUrl" },
-            { name: "replaceUrl" },
-            { name: "leaveConfirm", attribute: "leave-confirm" },
-            { name: "leaveHold", attribute: "leave-hold" },
-        ],
-        commands: [
-            { name: "navigate", async: true },
-            { name: "replace", async: true },
-            // leaving への答え: 止めたナビゲーションをそのまま行う / 捨てる
-            { name: "proceed", async: true },
-            { name: "stay" },
-        ],
-    };
+    static wcBindable = routerBindable;
     _outlet = null;
     _template = null;
     _routeChildNodes = [];
@@ -4020,7 +4062,7 @@ class Router extends HTMLElement {
     /**
      * サーバー描画済み outlet の採用（docs/ssr-router-design.md §4）。
      *
-     * 検証（一意な absolutePath・マーカーの整合・現在 URL のマッチとの一致）を
+     * 検証（一意なキー・マーカーの整合・現在 URL のマッチとの一致）を
      * **すべて DOM 変更の前に**行い、途中で断念しても半採用状態を残さない。
      * 成立すれば DOM 変更ゼロで「すでにナビゲート済み」の状態を確立する —
      * state がハイドレートしたバインディングは採用ノード上で生きたままになる。
@@ -4031,16 +4073,16 @@ class Router extends HTMLElement {
     async _hydrateFromSsr(fullPath) {
         const outletRoot = this.outlet.rootNode;
         // --- 検証相 ---
-        // absolutePath → route の一意対応。重複定義（parse が警告するケース）は
+        // キー（routeKey）→ route の一意対応。重複定義（parse が警告するケース）は
         // マーカーの突合キーが曖昧になるため採用不能
         const routesByPath = new Map();
         let duplicated = false;
         this._forEachRoute((route) => {
-            if (routesByPath.has(route.absolutePath)) {
+            if (routesByPath.has(routeKey(route))) {
                 duplicated = true;
                 return;
             }
-            routesByPath.set(route.absolutePath, route);
+            routesByPath.set(routeKey(route), route);
         });
         if (duplicated)
             return false;
@@ -4118,7 +4160,7 @@ class Router extends HTMLElement {
         if (matchResult.routes.length !== startByPath.size)
             return false;
         for (const route of matchResult.routes) {
-            if (!startByPath.has(route.absolutePath))
+            if (!startByPath.has(routeKey(route)))
                 return false;
         }
         // placeholder の集合はサーバー出力の形と**完全一致**でなければならない。
@@ -4128,11 +4170,11 @@ class Router extends HTMLElement {
         // placeholder を fresh クローンの内容から奪い、当該ルートを到達不能にする
         const requiredPh = new Set();
         for (const route of this.routeChildNodes) {
-            requiredPh.add(route.absolutePath);
+            requiredPh.add(routeKey(route));
         }
         for (const matched of matchResult.routes) {
             for (const child of matched.routeChildNodes) {
-                requiredPh.add(child.absolutePath);
+                requiredPh.add(routeKey(child));
             }
         }
         if (phByPath.size !== requiredPh.size)
@@ -4156,8 +4198,8 @@ class Router extends HTMLElement {
         //   生成する Link の所有物で、childNodeArray には決して入らない。入れると
         //   hide → show の往復で Link 自身の anchor 管理と二重になり anchor が重複する
         for (const route of matchResult.routes) {
-            const start = startByPath.get(route.absolutePath).comment;
-            const end = endByPath.get(route.absolutePath).comment;
+            const start = startByPath.get(routeKey(route)).comment;
+            const end = endByPath.get(routeKey(route)).comment;
             const nodes = [];
             const linkOwnedAnchors = new Set();
             let node = start.nextSibling;
@@ -4254,17 +4296,17 @@ class Router extends HTMLElement {
         // 警告はサーバーでは誤誘導になるため、warn 無しで直接差し出す。
         this._offerInitialContentToBinder();
         // ハイドレーションマーカー（Phase 2 の入力、§3.3）。キーは placeholder の
-        // UUID ではなく absolutePath — UUID はパースごとに再生成されクライアントと
+        // UUID ではなく routeKey（absolutePath から決まる）— UUID はパースごとに再生成されクライアントと
         // 一致しない。absolutePath は同一 template から決定的に導ける。
         // placeholder コメントも同じ理由で安定キーへ書き換える — クライアントの採用は
         // これを自分の placeholder（クライアント側インスタンス）と差し替える。
         this._forEachRoute((route) => {
-            route.placeHolder.data = `${ROUTE_PH_PREFIX}${route.absolutePath}`;
+            route.placeHolder.data = `${ROUTE_PH_PREFIX}${routeKey(route)}`;
         });
         this.outlet.setAttribute(SSR_OUTLET_ATTR, '');
         for (const route of this.outlet.lastRoutes) {
             // 終了マーカーは showRoute が置いた route.endMarker をそのまま使う
-            route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${route.absolutePath}`));
+            route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${routeKey(route)}`));
         }
     }
     /**
@@ -4277,9 +4319,7 @@ class Router extends HTMLElement {
             for (const node of route.childNodeArray) {
                 // A node not in the document (a route inside a <wcs-layout> whose template is still
                 // loading) is handed over by the layout outlet once placed, or found by state's first scan
-                if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) {
-                    bindSubtree(node, ROUTE_RANGE);
-                }
+                offerNode(node);
             }
         }
     }

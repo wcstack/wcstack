@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/cookie","version":"5.1.0"};
+var pkg = {"name":"@wcstack/cookie","version":"5.2.1"};
 
 /** Stable error codes of `errorInfo` (public keys: they do not change). */
 const WCS_COOKIE_ERROR_CODE = {

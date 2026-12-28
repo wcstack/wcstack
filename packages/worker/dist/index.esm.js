@@ -69,7 +69,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/worker","version":"5.1.0"};
+var pkg = {"name":"@wcstack/worker","version":"5.2.1"};
 
 /**
  * workerCapabilities.ts

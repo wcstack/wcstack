@@ -3119,7 +3119,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.1.0";
+var version = "5.2.1";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -12602,6 +12602,7 @@ function isInsideForTemplate(html, offset2, bindAttrName = "data-wcs") {
     opens.push(match.index);
   }
   if (opens.length === 0) return false;
+  if (drawnFrom(html, offset2).some((at2) => opens.includes(at2))) return true;
   for (const openPos of opens) {
     const depth = getForTemplateDepthAt(html, openPos, offset2, bindAttrName);
     if (depth > 0) return true;
@@ -12611,10 +12612,11 @@ function isInsideForTemplate(html, offset2, bindAttrName = "data-wcs") {
 function isInsideConditionalTemplate(html, offset2, bindAttrName = "data-wcs") {
   const escaped = bindAttrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const openRegex = new RegExp(`<template[^>]*${escaped}\\s*=\\s*["']\\s*(?:if|elseif|else)\\s*:`, "gi");
+  const drawn = drawnFrom(html, offset2);
   let match;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset2) break;
-    if (getForTemplateDepthAt(html, match.index, offset2, bindAttrName) > 0) return true;
+    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset2, bindAttrName) > 0) return true;
   }
   return false;
 }
@@ -12642,13 +12644,14 @@ function getEnclosingFors(html, offset2, bindAttrName = "data-wcs") {
     "gi"
   );
   const enclosing = [];
+  const drawn = drawnFrom(html, offset2);
   let match;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset2) break;
     const tagEnd = html.indexOf(">", match.index);
     if (tagEnd === -1 || tagEnd >= offset2) continue;
     const depth = getForTemplateDepthAt(html, match.index, offset2, bindAttrName);
-    if (depth > 0) {
+    if (depth > 0 || drawn.includes(match.index)) {
       enclosing.push({ path: firstExpressionOf(match[1]), anchor: match.index });
     }
   }
@@ -12657,6 +12660,41 @@ function getEnclosingFors(html, offset2, bindAttrName = "data-wcs") {
 function firstExpressionOf(raw) {
   const semicolon = indexOfOutsideQuotes2(raw, ";");
   return (semicolon === -1 ? raw : raw.slice(0, semicolon)).trim();
+}
+var drawnOf = "";
+var drawnRanges = [];
+function drawnFrom(html, offset2) {
+  if (html !== drawnOf) {
+    drawnRanges = findDrawnRanges(html);
+    drawnOf = html;
+  }
+  return drawnRanges.filter((r) => r.start < offset2 && offset2 < r.end).map((r) => r.template);
+}
+function findDrawnRanges(html) {
+  if (!/<!--wcs-(?:rows|branch:)/.test(html)) return [];
+  const out = [];
+  const templates = [];
+  const open = [];
+  let closed = null;
+  for (const m of html.matchAll(/<template(?=[\s>])|<\/template\s*>|<!--wcs-(?:rows|branch:\d+|end)-->/gi)) {
+    const token = m[0].toLowerCase();
+    const end = m.index + token.length;
+    if (token === "<template") {
+      templates.push(m.index);
+    } else if (token.startsWith("</")) {
+      const start = templates.pop();
+      closed = start === void 0 ? null : { start, end };
+    } else if (token === "<!--wcs-end-->") {
+      const mark = open.pop();
+      if (mark !== void 0 && mark.template !== null) out.push({ start: mark.start, end: m.index, template: mark.template });
+      closed = null;
+    } else {
+      const template = closed !== null && html.slice(closed.end, m.index).trim() === "" ? closed.start : null;
+      open.push({ start: m.index, template });
+      closed = null;
+    }
+  }
+  return out;
 }
 function countWildcardSegments(path) {
   let count = 0;
@@ -14762,6 +14800,7 @@ var ja = {
   accessorListPath: (p, list, other, rel) => `"${p}" \u306F "${list}" \u306E\u884C\u306E\u30D1\u30B9\u3067\u3059\u304C\u3001\u3053\u306E\u30A2\u30AF\u30BB\u30B5\u306F "${other}" \u306B\u3082\u5BA3\u8A00\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u305D\u3061\u3089\u306E\u884C\u3067\u306F\u3053\u306E\u30D1\u30B9\u306B\u884C\u304C\u7121\u304F\u3001\u8AAD\u307F\u306F undefined\u3001\u66F8\u304D\u306F\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\u3002\u884C\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: this["${rel}"]`,
   nestedWritePathMissing: (p) => `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u307F\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u65B0\u3057\u3044\u30AD\u30FC\u3092\u4F5C\u308B\u3060\u3051\u3067\u3001\u5BA3\u8A00\u3057\u305F\u30D1\u30B9\u306E\u675F\u7E1B\u306B\u306F\u5C4A\u304D\u307E\u305B\u3093`,
   readPathMissing: (p, top) => top ? `"${p}" \u306F state \u304C\u5BA3\u8A00\u3057\u3066\u3044\u306A\u3044\u30AD\u30FC\u3067\u3059\u3002\u8AAD\u3093\u3060\u6642\u70B9\u3067\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\uFF08#301\uFF09` : `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u8AAD\u307F\u306F undefined \u306B\u306A\u308A\u3001\u305D\u3053\u304B\u3089\u8A08\u7B97\u3057\u305F\u5024\u306F\u9ED9\u3063\u3066\u9055\u3044\u307E\u3059`,
+  pathDynamicUnknownSeed: (mount, id, absent) => `${absent ? `<script id="${id}"> \u304C\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u7121\u3044\u306E\u3067\uFF08\u30B5\u30FC\u30D0\u30FC\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u66F8\u304F\u306A\u3089\u3001\u3053\u3053\u306B\u306F\u51FA\u307E\u305B\u3093\uFF09` : `${id === void 0 ? "json=" : `<script id="${id}">`} \u306E JSON \u306F\u30B5\u30FC\u30D0\u30FC\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u66F8\u304F\u306E\u3067`}\u3001\u5F62\u304C\u5206\u304B\u3089\u305A\u3001${mount === void 0 ? "\u3053\u306E state \u306E\u30D1\u30B9" : `"${mount}" \u306E\u4E0B\u306E\u30D1\u30B9`}\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30B5\u30FC\u30D0\u30FC\u304C\u9001\u3063\u305F HTML \u3092 wcs-validate \u306B\u6E21\u3059\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5F62\u3092\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   stateSrcUnread: (src) => `"${src}" \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u3053\u306E state \u306E\u30D1\u30B9\u3082\u30B9\u30AF\u30EA\u30D7\u30C8\u306E\u898F\u5247\u3082\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002src \u306F\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u8AAD\u307F\u307E\u3059\uFF08URL \u306F\u8AAD\u307E\u305A\u3001/ \u304B\u3089\u59CB\u307E\u308B\u30D1\u30B9\u306F wcs-validate --root=<\u30B5\u30A4\u30C8\u306E\u30EB\u30FC\u30C8> \u306E\u3068\u304D\u3060\u3051\u305D\u306E\u4E0B\u3067\u8AAD\u307F\u307E\u3059\uFF09\u3002\u30B5\u30FC\u30D0\u30FC\u3068\u540C\u3058\u4E26\u3073\u306B\u7F6E\u3044\u305F\u30D5\u30A1\u30A4\u30EB\u3092\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u6307\u3059\u304B\u3001--root \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`,
   stateJsonInvalid: (where, kind, token, line) => {
     const what = {
@@ -15102,6 +15141,7 @@ var en = {
   accessorListPath: (p, list, other, rel) => `"${p}" is a path of the rows of "${list}", and this accessor is also declared for "${other}": at its rows that path has no row, so a read gives undefined and a write throws. Write it relative to the row: this["${rel}"]`,
   nestedWritePathMissing: (p) => `Path "${p}" does not exist in the state definition. The write creates a new key in the object and reaches no binding of a declared path`,
   readPathMissing: (p, top) => top ? `"${p}" is not a key the state declares. Reading it throws (#301)` : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
+  pathDynamicUnknownSeed: (mount, id, absent) => `${absent ? `<script id="${id}"> is not in this file (a server's template may write it)` : `The server's template writes the JSON of ${id === void 0 ? "json=" : `<script id="${id}">`}`}, so its shape is not known here and ${mount === void 0 ? "this state's paths" : `the paths under "${mount}"`} are not checked. Run wcs-validate on the HTML the server sends, or declare the shape in the stateSchema of a wcstack.manifest.json`,
   stateSrcUnread: (src) => `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
   stateJsonInvalid: (where, kind, token, line) => {
     const what = {
@@ -18783,7 +18823,10 @@ function pathExistsInCandidates(checkPath, scopedPaths, scopedPathSet) {
   if (scopedPathSet.has(checkPath) || matchesRecursionCandidates(scopedPaths, checkPath, scopedPathSet)) return true;
   if (!hasIndexSegment(checkPath)) return false;
   const wildcard = toWildcardForm(checkPath);
-  return scopedPathSet.has(wildcard) || matchesRecursionCandidates(scopedPaths, wildcard, scopedPathSet);
+  if (scopedPathSet.has(wildcard) || matchesRecursionCandidates(scopedPaths, wildcard, scopedPathSet)) return true;
+  const dot = checkPath.lastIndexOf(".");
+  const map = checkPath.slice(0, dot);
+  return isIndexSegment(checkPath.slice(dot + 1)) && scopedPaths.some((p) => p.path === map && p.typeHint === "object") && !scopedPaths.some((p) => p.path.startsWith(`${map}.`));
 }
 function resolveIndexedSchemaPath(schema, path) {
   const defs = schema.$defs ?? {};
@@ -23100,6 +23143,7 @@ function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bind
   if (blocks.length === 0) return [];
   const msgs = getMessages(locale2);
   const out = [];
+  const mounted = parseWcsStateElements(html, stateTagName).map((element2) => element2.mountPath?.split(".")[0]);
   let hidden = null;
   let receivers = null;
   let markupEmits = null;
@@ -23194,7 +23238,7 @@ function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bind
       let match;
       while ((match = pattern.exec(masked)) !== null) {
         const key = match[1];
-        if (keys.includes(key) || reported.has(key)) continue;
+        if (keys.includes(key) || reported.has(key) || block.mountPath === null && mounted.includes(key)) continue;
         const near = suggestion(key, keys, msgs);
         if (near === "") continue;
         reported.add(key);
@@ -24469,6 +24513,15 @@ function children(node) {
 }
 
 // src/service/jsonSyntax.ts
+function isTemplatedJson(text3) {
+  if (!TEMPLATED.test(text3)) return false;
+  try {
+    JSON.parse(text3);
+    return false;
+  } catch {
+    return true;
+  }
+}
 var TEMPLATED = /\{\{|\{%|<%|<\?|\$\{|\[\[/;
 function findJsonProblem(text3) {
   if (text3.trim() === "") return null;
@@ -24636,6 +24689,31 @@ function validateStateObjects(html, stateTagName = "wcs-state", locale2, fileRea
     }
   }
   return out;
+}
+function validateServerSeeds(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, applicationSchema) {
+  if (applicationSchema !== void 0) return [];
+  const unread = parseWcsStateElements(html, stateTagName).filter((element2) => {
+    if (element2.bindComponent) return false;
+    if (element2.stateAttr === void 0) return element2.srcAttr === void 0 && element2.jsonAttr !== void 0 && isTemplatedJson(element2.jsonAttr);
+    const block = findScriptJsonBlock(html, element2.stateAttr);
+    return block === null || isTemplatedJson(block.content);
+  });
+  if (unread.length === 0) return [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  const texts = [
+    ...findAllBindAttributes(html, bindAttribute).map((attr) => ({ start: attr.valueStart, text: attr.value })),
+    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, text: `: ${html.slice(m.exprStart, m.exprEnd)}` }))
+  ].filter(({ start }) => !ignored.some(([from, to]) => start >= from && start < to)).map(({ text: text3 }) => text3);
+  return unread.filter(({ mountPath }) => texts.some((text3) => mountPath ? text3.split(";").some((part) => bindsUnder(part, mountPath)) : text3.trim() !== "")).map((element2) => ({
+    code: WcsDiagnosticCode.PathDynamicUnknown,
+    start: element2.tagStart,
+    end: element2.tagEnd,
+    message: getMessages(locale2).pathDynamicUnknownSeed(element2.mountPath || void 0, element2.stateAttr, element2.stateAttr !== void 0 && findScriptJsonBlock(html, element2.stateAttr) === null),
+    severity: "info"
+  }));
+}
+function bindsUnder(part, mount) {
+  return part.slice(part.indexOf(":") + 1).trim().startsWith(`${mount}.`);
 }
 var ENTITIES = { quot: '"', apos: "'", "#39": "'", "#34": '"', lt: "<", gt: ">", amp: "&" };
 function decodeEntities(value) {
@@ -25125,6 +25203,8 @@ function validateScope(text3, options, env, inDefinition) {
     // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text3, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text3, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
+    // a state whose JSON the server's template writes: the paths under it are not checked — said once per element (#1041)
+    ...validateServerSeeds(text3, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
     ...validateStateSchemaDrift(text3, stateTagName, options.locale, fileReader, applicationSchema)
   ];

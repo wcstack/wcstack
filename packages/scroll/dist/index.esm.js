@@ -58,7 +58,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/scroll","version":"5.1.0"};
+var pkg = {"name":"@wcstack/scroll","version":"5.2.1"};
 
 /** What the sum of fractions may lack of a whole pixel (0.1 ten times is 0.9999999999999999). */
 const ROUNDING = 1e-6;

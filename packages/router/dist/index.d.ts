@@ -559,7 +559,7 @@ declare class Router extends HTMLElement implements IRouter {
     /**
      * サーバー描画済み outlet の採用（docs/ssr-router-design.md §4）。
      *
-     * 検証（一意な absolutePath・マーカーの整合・現在 URL のマッチとの一致）を
+     * 検証（一意なキー・マーカーの整合・現在 URL のマッチとの一致）を
      * **すべて DOM 変更の前に**行い、途中で断念しても半採用状態を残さない。
      * 成立すれば DOM 変更ゼロで「すでにナビゲート済み」の状態を確立する —
      * state がハイドレートしたバインディングは採用ノード上で生きたままになる。

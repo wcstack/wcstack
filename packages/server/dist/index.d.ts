@@ -1,3 +1,6 @@
+import { Reason, StringElements } from '@wcstack/state/string';
+export { Reason, StringElements } from '@wcstack/state/string';
+
 declare const GLOBALS_KEYS: string[];
 /**
  * `installGlobals` に渡せる window。happy-dom のもの（どの版でも）でも `@wcstack/happy-dom` のものでもよい —
@@ -26,6 +29,13 @@ declare function installBaseUrl(baseUrl: string): () => void;
  * 評価時にはグローバルが揃っている（docs/ssr-router-design.md §3.1）。
  */
 type BootstrapFunction = () => void | Promise<void>;
+/** `renderer: "auto"` が、ページをどちらで描いたか */
+interface RenderDecision {
+    /** `"string"`: DOM を作らずに描いた。`"dom"`: happy-dom で描く */
+    renderer: 'string' | 'dom';
+    /** happy-dom で描く理由（`"string"` なら空）。`line` / `column` は渡した HTML の中の位置（HTML の外のことなら null） */
+    reasons: Reason[];
+}
 interface RenderOptions {
     /** 相対 URL を解決するベース URL (例: "http://localhost:3001")。省略時は `url` の origin */
     baseUrl?: string;
@@ -73,7 +83,7 @@ interface RenderOptions {
      * docs/v4-direction-2026-10.md §5.1）。`null` / `undefined` を返した URL と、この選択肢の無い描画は、
      * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに評価し直す（inline の状態と同じく、状態の
      * オブジェクトをリクエストの間で共有しない）。`.js` / `.mjs` は import せずに評価するので、描画の後に残らない
-     * （stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
+     * （lite/stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
      */
     resolveModule?: (url: URL) => string | URL | null | undefined;
     /**
@@ -92,6 +102,24 @@ interface RenderOptions {
      * - Node のもの（タイマー、`crypto` など）は、今と同じく、どの描画にも同じものが見える。
      */
     concurrent?: boolean;
+    /**
+     * - `"dom"`（既定）: happy-dom で描く。
+     * - `"auto"`: DOM が要らないページは、DOM を作らずに描く（`@wcstack/server-lite` と同じ描き方で、同じ HTML）。ほかは
+     *   happy-dom で描き、その理由を {@link RenderOptions.onDecision} に渡す。`bootstraps` を渡したページは、いつも happy-dom。
+     *
+     * 描き方は、ページのコードが動き出す前に決まる。状態のモジュールを評価する間に DOM の名前（`document` など）が
+     * 読まれたら、happy-dom で描き直す（モジュールは 2 度評価される）。`$connectedCallback` や要素の仕事が始まった後に
+     * 読まれたら、その仕事を 2 度しないよう、`renderer: "dom"` を案内するエラーになる。
+     */
+    renderer?: 'dom' | 'auto';
+    /**
+     * サーバーで動かす要素のパッケージ: `@wcstack/fetch/server-lite` の `fetchElements`、`@wcstack/router/server-lite` の
+     * `routerElements`。どちらの描き方でも使う — happy-dom では、`bootstraps`（省略時は @wcstack/state）の後に、
+     * それぞれのパッケージの bootstrap を呼ぶ。
+     */
+    elements?: readonly StringElements[];
+    /** `renderer: "auto"` のとき、描き方が決まるたびに 1 回呼ばれる（どのページが、なぜ happy-dom で描かれるかを記録するため） */
+    onDecision?: (decision: RenderDecision) => void;
 }
 interface WaitForReadyOptions {
     /**
@@ -346,4 +374,4 @@ declare class RenderCore extends EventTarget {
 }
 
 export { GLOBALS_KEYS, RenderCore, VERSION, installBaseUrl, installGlobals, renderToString, setInnerHTML, waitForReady };
-export type { BootstrapFunction, GlobalsWindow, IWcBindable, IWcBindableProperty, RenderOptions, WaitForReadyOptions, WcsRenderValues };
+export type { BootstrapFunction, GlobalsWindow, IWcBindable, IWcBindableProperty, RenderDecision, RenderOptions, WaitForReadyOptions, WcsRenderValues };
