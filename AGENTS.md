@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents working in this repository. (Claude Code users: [CLAUDE.md](./CLAUDE.md) is the more detailed, tool-specific guide; this file is the vendor-neutral summary.)
 
-**wcstack** (Web Components Stack) is a monorepo of focused TypeScript packages for building Web Components-based SPAs — standards-first (Custom Elements, Shadow DOM, ES Modules, Import Maps), zero-config, buildless, with zero runtime dependencies (except `@wcstack/server`, which depends on `@wcstack/state`, `@wcstack/happy-dom` and `acorn`). Project site: **https://wcstack.github.io**
+**wcstack** (Web Components Stack) is a monorepo of focused TypeScript packages for building Web Components-based SPAs — standards-first (Custom Elements, Shadow DOM, ES Modules, Import Maps), zero-config, buildless, with zero runtime dependencies (except `@wcstack/server`, which depends on `@wcstack/state`, `@wcstack/happy-dom` and `acorn`, and `@wcstack/server-lite`, on `@wcstack/state`, `parse5` and `acorn`). Project site: **https://wcstack.github.io**
 
 ## Building an app WITH wcstack?
 
@@ -33,7 +33,7 @@ If your task is to generate an application that *uses* wcstack (rather than modi
   npm run lint           # oxlint on src/ (rules: the root .oxlintrc.json)
   npx vitest run __tests__/someFile.test.ts   # single test file
   ```
-- Exceptions: `packages/lint` has no source (its build copies the vscode-wcs CLI bundle, `test` is a smoke test); `packages/vscode-wcs` builds with esbuild and has no `lint`; `typescript` and `testing` add steps to the build (CLAUDE.md → Build Pipeline); `packages/state` builds with `build.mjs` and type-checks with `npm run typecheck` (tsrs; it never emits). Tests run under happy-dom, except `server`, `typescript` and `vscode-wcs` (Node).
+- Exceptions: `packages/lint` has no source (its build copies the vscode-wcs CLI bundle, `test` is a smoke test); `packages/vscode-wcs` builds with esbuild and has no `lint`; `typescript` and `testing` add steps to the build (CLAUDE.md → Build Pipeline); `packages/state` builds with `build.mjs` and type-checks with `npm run typecheck` (tsrs; it never emits). Tests run under happy-dom, except `server`, `server-lite`, `typescript` and `vscode-wcs` (Node).
 - Coverage thresholds are set per package in `vitest.config.ts` (statements / branches / functions / lines): 100/100/100/100 or 100/97/100/100 for most, `state` 99.5/98.5/100/99.5, `testing` / `typescript` 95/90/95/95, none in `server` / `vscode-wcs`.
 - All packages are ESM only (`"type": "module"`). Published packages share one version, bumped in lockstep by the release workflow; `vscode-wcs` is versioned separately.
 - Tests live in `__tests__/` per package; test descriptions are written in Japanese. Code and commit messages are in English; source comments are mixed English / Japanese — follow the surrounding file. User-facing docs come in `README.md` / `README.ja.md` pairs — update both (the unscoped `wcstack` package has an English README only).

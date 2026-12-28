@@ -1,0 +1,84 @@
+# @wcstack/server-lite
+
+> 🤖 **AI coding agents**: This README is a package-level reference, not the primary entry point for building a wcstack application. If you have not already done so, first read the repository [README](https://github.com/wcstack/wcstack#readme) and [AGENTS.md](https://github.com/wcstack/wcstack/blob/main/AGENTS.md), then use the [wcstack-app skill](https://github.com/wcstack/wcstack-skill).
+
+`<wcs-state>` のあるページを、サーバーで **DOM を作らずに** 描きます。HTML は [`@wcstack/server`](https://github.com/wcstack/wcstack/tree/main/packages/server) と同じもので、クライアントも同じように引き取ります。
+
+5.2（未リリース）から。
+
+| | `@wcstack/server` | `@wcstack/server-lite` |
+|---|---|---|
+| 描くもの | どのページも | 描き方を知っているページ。ほかは、理由を言うエラー |
+| サーバーで動くカスタム要素 | ある（`bootstraps`） | 無い。書いたまま出力し、クライアントが動かす |
+| 使うもの | happy-dom（インストールすると約 20 MB） | `parse5` と `acorn` |
+| 1,000 行の一覧（Node 22、1 台で測った値） | 約 68 ms | 約 1.2 ms |
+
+```bash
+npm install @wcstack/server-lite
+```
+
+```js
+import { renderToString } from "@wcstack/server-lite";
+
+const body = await renderToString(`
+  <wcs-state enable-ssr>
+    <script type="module">
+      export default {
+        items: [],
+        async $connectedCallback() { this.items = await (await fetch("/api/items")).json(); },
+      };
+    </script>
+  </wcs-state>
+  <ul><template data-wcs="for: items"><li>{{ .name }}</li></template></ul>
+`, { url: request.url });
+```
+
+渡すのは `<body>` の中身です。結果は、クライアントのスクリプトを読み込むページの中に置いてください（`@wcstack/server` と同じです）。
+
+## 自分のページは描けるか
+
+**利用者より先に、テストで聞いてください。** `checkPage()` は、ページのコードを何も動かさずに答え、理由をすべて場所付きで返します。
+
+```js
+import { checkPage } from "@wcstack/server-lite";
+
+const { ok, reasons } = await checkPage(html, { url, resolveModule });
+// { ok: false, reasons: [{ message: 'the property "volume" of <audio>', line: 12, column: 5 }] }
+```
+
+`renderToString()` も、ページのコードを動かす前に同じ判定をし、描けなければ `UnsupportedPageError`（`code: "wcs/ssr-unsupported"`、`reasons`）で失敗します。黙って違う HTML を出すことはありません。
+
+**描けるもの**: `{{ }}` とコメントの束縛、`for:`、`if:` / `elseif:` / `else:`、`class.` / `attr.` / `style.`、`html:` / `textContent:`、フォームの部品、HTML の要素のよく使うプロパティ、フィルター、getter、`$listKeys`、`$recursion`、`$connectedCallback`、`$errorCallback`。
+
+**断るもの**:
+
+- `document`・`window`・`location` など、DOM の名前を使う状態のコード。状態のモジュールと、そこから相対パスで import するファイルを見ます。イベントからだけ呼ばれるメソッドの中でも断ります。クライアントだけのスクリプトか要素へ移してください
+- コンポーネントの定義、マークアップの中の shadow root、2 つ目の `<wcs-state>`、volume（`mount=`）、`bind-component`
+- `state` 以外の `#init=`、ネイティブの要素のスプレッド（`...:`）、`$behavior`、`$features`、`$renderedCallback`、`this.$stateElement`
+- 知らないプロパティ（`attr.` で同じことが書ける場合が多い）と、DOM でないと分からないもの（`<select multiple>` に束縛した値など）
+- ページの書き間違い。クライアントと同じ言葉で言います
+
+状態が import するパッケージの中は見ません。そこで DOM を使っていれば、Node の `document is not defined` で描画が失敗します。
+
+`<wcs-fetch>` や `<wcs-router>` などの要素は、まだここでは動かず、ブラウザで動き始めます。その中身も HTML に入れたいときは、`@wcstack/server` を使ってください。
+
+## オプション
+
+| オプション | |
+|---|---|
+| `url` | リクエストの URL。状態の `fetch("/…")` はその origin へ行き、相対の `src=` は `/` から解決する |
+| `baseUrl` | `fetch("/…")` を別の origin へ向ける。`url` が無ければ `src=` にも使う |
+| `baseHref` | ページの `<base href>`。相対の `src=` に使う（既定は `/`） |
+| `resolveModule` | `(url) => path`: `<wcs-state src>` のローカルのファイル |
+| `timeoutMs` | 1 回の描画の上限。既定は 30,000、`0` で無制限 |
+
+- `bootstraps` はありません（渡すと `TypeError`）。DOM に要素を定義するものだからです。`concurrent` もありません。ページのものを `globalThis` に置かないので、いつも同時に描けます。
+- 状態のモジュールは描画ごとに評価し直すので、リクエストの間でデータは共有されません。`.js` / `.mjs` のファイルは、変われば次の描画で読み直します。
+- `url` か `baseUrl` を渡した最初の描画で、`globalThis.fetch` にアクセサを置きます。描画の外のコードには、元の `fetch` が見えます。
+- Node 22 以降。Cloudflare Workers では確かめていません。
+
+## `@wcstack/server` と違ってよいところ
+
+属性の順、空の `class`、スタイルの値の書き方（`url(a.png)` に引用符を付けない）、残したテンプレートの id です。どれもクライアントには影響しません。`@wcstack/server` の DOM がブラウザと違う数か所（数を束縛した `<select>` など）では、ブラウザの結果を描きます。
+
+設計は [docs/server-lite-design.ja.md](https://github.com/wcstack/wcstack/blob/main/docs/server-lite-design.ja.md) にあります。

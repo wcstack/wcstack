@@ -259,6 +259,7 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
 | `@wcstack/state/headless` | 分割ビルドの一部ではなく、DOM のない所でページの state を動かす独立したファイル —— [ページなしで計算する](#ページなしで計算するwcstackstateheadless)。5.1 から |
+| `@wcstack/state/string` | ページ用ではない。ページを文字列で描く [`@wcstack/server-lite`](../server-lite/README.ja.md) の描き手。公開の API ではない。5.2（未リリース）から |
 
 アドオンが入っていない宣言は黙って無視されません。state の読み込み時に
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` を throw し

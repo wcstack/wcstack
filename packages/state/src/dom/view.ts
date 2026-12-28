@@ -124,7 +124,7 @@ export interface RowPlan {
  * `$errorCallback`'s info, the console and DevTools): `class.` / `attr.` / `style.` / `command.`
  * and HTML are properties, `eventToken.` is an event.
  */
-const TYPE_NAMES = ["text", "prop", "prop", "prop", "prop", "event", "for", "if", "prop", "radio", "checkbox", "prop", "prop", "event", "spread"];
+export const TYPE_NAMES = ["text", "prop", "prop", "prop", "prop", "event", "for", "if", "prop", "radio", "checkbox", "prop", "prop", "event", "spread"];
 
 /** A binding refused as it is attached fails alone (reported as its own failure). */
 export const failSpec = (engine: Engine, error: unknown, s: Spec, node: Node): void =>
@@ -264,7 +264,7 @@ export function isLast(b: { kind: number; name: string }): boolean {
  * text that is not a number yet (`-`, `1e`: a browser gives "" for both; a DOM that does not sanitize, as happy-dom,
  * gives the text).
  */
-const fieldValue = (n: any, v = n.value): unknown => (n.type !== "number" ? v : v && !isNaN(v) ? +v : null);
+export const fieldValue = (n: any, v = n.value): unknown => (n.type !== "number" ? v : v && !isNaN(v) ? +v : null);
 
 /**
  * Writes `v` to the element: the kinds that need nothing but the node and the name (the

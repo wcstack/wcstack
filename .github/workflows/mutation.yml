@@ -88,13 +88,13 @@ jobs:
         run: npm install --no-save --force --no-fund @mizchi/mutator@0.5.10 vitest@5.1.2
       # The same two steps as ci.yml's `ci` job: server's tests need the state of this tree.
       - name: Build @wcstack/state from source
-        if: ${{ matrix.package == 'server' }}
+        if: ${{ matrix.package == 'server' || matrix.package == 'server-lite' }}
         working-directory: packages/state
         run: |
           npm ci
           npm run build
-      - name: Link the freshly built state into server's node_modules
-        if: ${{ matrix.package == 'server' }}
+      - name: Link the freshly built state into the package's node_modules
+        if: ${{ matrix.package == 'server' || matrix.package == 'server-lite' }}
         run: |
           rm -rf node_modules/@wcstack/state
           mkdir -p node_modules/@wcstack

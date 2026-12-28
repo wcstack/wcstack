@@ -11,7 +11,14 @@
     "public/contract.ts -> devtools/devtools.ts",
     "public/manifest.ts -> filters/formats.ts",
     "public/manifest.ts -> native/commands.ts",
-    "public/parser.ts -> diagnostics/explain.ts"
+    "public/parser.ts -> diagnostics/explain.ts",
+    "string.ts -> diagnostics/explain.ts",
+    "string.ts -> features/formats.ts",
+    "string.ts -> features/list-keys.ts",
+    "string.ts -> features/recursion.ts",
+    "string.ts -> features/script-guard.ts",
+    "string.ts -> features/temporal.ts",
+    "string/page.ts -> ssr/data.ts"
   ],
   "featureToCore": {
     "after-render": [

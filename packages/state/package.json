@@ -27,6 +27,10 @@
       "types": "./dist/headless.d.ts",
       "import": "./dist/headless.js"
     },
+    "./string": {
+      "types": "./dist/string.d.ts",
+      "import": "./dist/string.js"
+    },
     "./define": {
       "types": "./dist/define.d.ts",
       "import": "./dist/define.js"
@@ -88,6 +92,7 @@
     "fast-check": "^4.10.3",
     "happy-dom": "^20.0.11",
     "oxlint": "^1.99.0",
+    "parse5": "^8.1.1",
     "rollup": "^4.63.5",
     "rollup-plugin-dts": "^6.5.1",
     "terser": "^5.51.2",

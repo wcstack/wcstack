@@ -262,6 +262,7 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 | `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 |
+| `@wcstack/state/string` | Not for pages: the renderer of [`@wcstack/server-lite`](../server-lite/README.md), which draws a page as text. Not a public API. Since 5.2 (not released yet) |
 
 A declaration whose add-on is missing does not fail quietly: it throws
 `[wcs/feature-not-installed] $watch needs the add-on @wcstack/state/features/temporal` when the state

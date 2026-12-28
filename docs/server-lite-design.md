@@ -2,7 +2,7 @@
 
 [日本語](./server-lite-design.ja.md)
 
-- **Status**: proposed (2026-12-28). The author decided on a separate package and its name the same day; the rest waits for the answers to §9.
+- **Status**: being built, on the author's go-ahead (2026-12-28), by the recommendations of §9. Step 1 of §8 is done: §10 has what it settled.
 - **In one line**: it writes the HTML `@wcstack/server` writes, as a string, with no happy-dom. A page it cannot draw is an error that says why, never different HTML in silence.
 - **Based on**: a prototype of 2026-12-28. Every number here was measured on it, not on product code.
 
@@ -170,3 +170,11 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 | 1 | When `"auto"` becomes `server`'s default | `"dom"` in the first version. Decide after it has been used for at least one minor release |
 | 2 | Which release it goes into | Do not hold 5.2 for it: 5.3 if it is not ready |
 | 3 | Whether the state's code sees a read-only `location` made from `url` | Not in the first version. Add it if many pages are refused for it |
+
+## 10. What step 1 settled
+
+- **The browser is right where happy-dom differs from it.** Four places were found: a `<select>` bound to a number, options of the same value, `null` in a `<textarea>`, and HTML elements in a `<foreignObject>`. Both are drawn as the browser does, and the tests hold them apart from the pages that must be equal (`DOM_DIFFERS`). They are to be fixed in the fork.
+- **Also not counted as a difference**: the form of a style's value. A DOM rewrites `url(a.png)` with quotes; here it stays as the state gives it.
+- **`stateModule.ts` is a copy for now.** `server` drops its own in step 3, when it starts to use this package.
+- **The browser's files**: `index.esm.js`, `auto.min.js`, `headless.js` and `core.min.js` are byte for byte those of a build without this change. The split files differ in the names of their chunks, which follow `package.json`, and in the short identifiers that follow those: the sizes are the same. `string.js` is about 35 KB gzipped.
+- **The repository's examples**: of 78 pages with a `<wcs-state>`, 40 are drawn, but 4 of those fail on both renderers because the page's own state cannot start there. The other 36 are the same HTML, one of them but for values the page makes at random.
