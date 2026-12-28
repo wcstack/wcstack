@@ -1,4 +1,5 @@
 # 実装から仕様を吸い出し、反例を探す — 検討
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 検討（2026-11-03）。著者は同日、推奨どおりに決定した（§6）。決定が求める作業の計画は §7
 - **出典**: mizchi「[実装コードから仕様を吸い出して Z3 / TLA+ でバグを払い出す — 実践プレイブック](https://gist.github.com/mizchi/db7817e6fc077d567c41cd9d41bb1c53)」。以下「プレイブック」

@@ -1,4 +1,5 @@
 # 長い一覧
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [long-lists.md](./long-lists.md)
 

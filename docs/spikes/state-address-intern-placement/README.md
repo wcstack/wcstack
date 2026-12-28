@@ -1,4 +1,5 @@
 # Spike S — アドレス intern の置き場所の実測（2026-09-19）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 [state-address-unification-impl-plan.md](../../state-address-unification-impl-plan.md) §5 の Spike S の記録。設計書 [state-address-unification-design.md](../../state-address-unification-design.md) §5-5 の (a2) / (b) を、素のパスの読み（R1）で実測して G6 を決めるためのもの。**結論は「規則 5 — 着手を止めて設計へ戻す」**（計画書 §5-2 の確定版を機械的に適用。独立した審査 3 名が一致）。 続く**追試 E1**（後半）も不成立。数値の読み方と設計への含意は設計書 §5-5 の実測の項に書いた。ここには**再現に要るものだけ**を置く。
 

@@ -1,4 +1,5 @@
 # wcstack 非同期実行モデルの契約 (Async Execution Model Contract)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: `@wcstack` 非同期 I/O ノードの実装者とレビュアー。新規ノードの設計時、および既存ノードの非同期挙動（排他・キャンセル・再試行・タイムアウト）に触れる変更のレビュー時
 - **状態**: 規範ドキュメント（normative）。「MUST / SHOULD / MAY」は RFC 2119 の意味で使う。ただし §12 の実態インベントリは記述的（informative）であり、規範は §2〜§11 と §13

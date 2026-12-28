@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/credential`（`<wcs-credential>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 > **⚠ 更新（architecture-hardening 昇格）**: 本書が記述する `get()`/`store()` 共有の単一
 > `_gen` と `_api()` ヘルパーは、共有 io-core（`OperationLane` + `platformCapability`）

@@ -1,4 +1,5 @@
 # state エンジン再設計 — 後付け機能の計画（第 3 段階）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 作成 2026-09-25。前提:
 - コアの範囲はすべて実装済み（[core-build-plan.ja.md](./core-build-plan.ja.md) 段 0〜7、`packages/state-next`）。core 19.5KB gzip、上限 20KB まで約 0.5KB。

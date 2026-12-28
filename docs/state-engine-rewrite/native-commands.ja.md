@@ -1,4 +1,5 @@
 # ネイティブ要素のコマンド（`features/native-commands`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 作成 2026-10-06（branch `research/primitive-dom-commands`、`research/state-engine` から分岐）。
 

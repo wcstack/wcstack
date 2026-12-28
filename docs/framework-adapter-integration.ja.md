@@ -1,4 +1,5 @@
 # framework アプリへの wcstack 要素の組み込み手順
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **作成日**: 2026-08-01
 - **更新**: 2026-10-20 — §2・§3・§4・§5 と §6〜§10 を継ぎ目アプリ fw-inventory（React 19 と Vue 3 から

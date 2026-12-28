@@ -1,4 +1,5 @@
 # wcs-raf（フレームソースノード）設計論点 (rAF Tag Design Notes)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - Status: **実装完了（2026-07-10・受け入れ検証済み・未リリース）** — 計画と実施記録は [raf-impl-plan.md](raf-impl-plan.md)、実測タイミング契約は timing-and-firing-contract.ja.md §18
 - 起点: examples/state-tilt-maze / signals-tilt-maze で `<wcs-timer interval="16">` を

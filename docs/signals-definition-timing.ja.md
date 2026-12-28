@@ -1,4 +1,5 @@
 # signals とカスタム要素の定義タイミング — 制約・イディオム・`mountNode` (Definition Timing & Node Mounting)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: `@wcstack/signals` でヘッドレス I/O ノードを束縛するアプリの作者、および signals のアダプタ層（`bindNode` / `mountNode`）に触れる実装者・レビュアー
 - **状態**: 記述的（informative）＋ `mountNode` の実装記録（§5 は as-built）。プロトコル（wc-bindable / command-token / event-token）には一切手を入れない

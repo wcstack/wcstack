@@ -1,4 +1,5 @@
 # Hono で wcstack を使う
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [hono.md](./hono.md) · ほかのサーバー: [server-frameworks.ja.md](../server-frameworks.ja.md)
 

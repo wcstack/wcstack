@@ -1,4 +1,5 @@
 # Extracting the specification from the code and refuting it — a study
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study, 2026-11-03. The author took the recommended decisions the same day (§6); the work they call for is planned in §7.
 - **Source**: mizchi, [実装コードから仕様を吸い出して Z3 / TLA+ でバグを払い出す — 実践プレイブック](https://gist.github.com/mizchi/db7817e6fc077d567c41cd9d41bb1c53) (Japanese), called *the playbook* below.

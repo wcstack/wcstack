@@ -1,4 +1,5 @@
 # @wcstack/raf 実装計画 (rAF Implementation Plan)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - Status: **実装完了（2026-07-10）** — Phase 1〜6 完了（テスト 105 本 100/100/100/100、
   迷路デモ 2 版の移行 + 実ブラウザ 24/24 合格、契約 §18 追補済み）。残りは Phase 7

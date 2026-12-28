@@ -1,4 +1,5 @@
 # 開いたままのページ
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [long-lived-pages.md](./long-lived-pages.md)
 

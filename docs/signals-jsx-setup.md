@@ -1,4 +1,5 @@
 # @wcstack/signals で JSX を導入する手順書
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 `@wcstack/signals` の DOM レイヤ(`@wcstack/signals/dom`)が公開する `h` / `Fragment` は、古典的(classic)な JSX ファクトリの形をしています。そのため **JSX を「乗せられる」が、パッケージとしては「乗せない」**(`.tsx` も `jsx-runtime` 型も同梱しない)という設計です。背景は [`signals-state-design.ja.md` §4-1](./signals-state-design.ja.md) を参照してください。
 

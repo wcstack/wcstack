@@ -1,4 +1,5 @@
 # 実装設計: `$streams` — state への stream 供給源の追加
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 設計確定（実装前）。親文書 [state-stream-type-design.md](./state-stream-type-design.md) の未決論点をすべて決定し、実装可能な粒度に落としたもの。
 - **対象**: `@wcstack/state` の core 拡張。外部の連続フロー（async iterable / ReadableStream / async generator）を fold して単一の reactive プロパティに適合させる。

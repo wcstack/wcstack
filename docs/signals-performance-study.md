@@ -1,4 +1,5 @@
 # Why `@wcstack/signals` stayed slow — a study, and what 4.18 changes
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study and implementation, 2026-11-07. The author took the recommendations the same day (§5); the work is in the 4.18 minor (§6).
 - **日本語版**: [signals-performance-study.ja.md](./signals-performance-study.ja.md)

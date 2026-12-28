@@ -1,4 +1,5 @@
 # Screen and sensor APIs
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [device-apis.ja.md](./device-apis.ja.md)
 

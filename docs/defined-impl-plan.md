@@ -1,4 +1,5 @@
 # 実装計画: `@wcstack/defined`（`<wcs-defined>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: ✅ 実装完了（2026-06-16・未リリース v1.13.0）。テスト 49 本 100/100/100/100、build 成功。設計は [defined-tag-design.md](./defined-tag-design.md) を正とする。
 - **実装メモ**: invalid name は設計 §5 決定2 が想定した「同期 throw」ではなく現行仕様/happy-dom では **rejected promise** だったため reject ハンドラで処理。さらにレビュー指摘を受け、旧仕様/ポリフィルの **同期 throw も try/catch で吸収**し never-throw を環境非依存化（reject と sync-throw が共通 `_markInvalid` に合流）。timeout の世代ガードは dispose の `clearTimeout` で stale 発火が起きず**到達不能**と判明し削除（resolve/reject 側は promise がキャンセル不可なので世代ガード必須・維持）。same-value ガードは snapshot の JSON 比較に簡約。dispose は pending 中でも `_ready` を resolve（hang 防止）。

@@ -1,4 +1,5 @@
 # 設計: DOM を使わないサーバー描画（`@wcstack/server-lite`）
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [English](./server-lite-design.md)
 

@@ -1,4 +1,5 @@
 # 4.x の中での更新
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [upgrading-4x.md](./upgrading-4x.md)
 

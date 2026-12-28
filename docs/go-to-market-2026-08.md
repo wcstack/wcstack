@@ -1,4 +1,5 @@
 # wcstack 売り込み戦略（2026-08 改訂版 R3）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **日付**: 2026-08-02（R2 = 2026-08-01 の翌日改訂）
 - **ステータス**: 提言（§8 の決裁 10 点を要決裁。R3 は決裁事項を増減しない）

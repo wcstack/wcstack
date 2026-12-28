@@ -1,4 +1,5 @@
 # Claude Code チームの検証の手法 — 検討
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 検討（2026-11-21）。著者は同日、推奨した順序を採った（§3）。作業は終わるごとに §4 に記録する
 - **出典**: Addy Osmani「[How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/)」（2026-11-16）。以下「記事」

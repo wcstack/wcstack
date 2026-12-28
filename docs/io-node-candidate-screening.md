@@ -1,4 +1,5 @@
 # 非同期IOノード候補スクリーニング
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 > **注記（現況・2026-07）**: 本書は候補選定時点のスナップショットである。ここで「候補/未着手/将来」として扱う IO ノードの多くは既に `packages/` 配下に実装済み（accelerometer / ambient-light-sensor / broadcast / camera / clipboard / contacts / credential / debounce / defined / eyedropper / fetch / fullscreen / geolocation / gyroscope / idle / intersection / magnetometer / network / notification / permission / picture-in-picture / pointer-lock / resize / screen-orientation / share(web-share) / speech / sse / storage / tilt / timer / upload / wakelock / websocket / worker 等）。個別の「実装優先度」「未着手」の記述は当時の計画であり現況とは異なる。
 

@@ -1,4 +1,5 @@
 # wc-bindable SPEC 改訂提案: 入力の最初の同期の勝者と、コマンドの条件
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: wc-bindable-protocol リポジトリ（SPEC-extensions.md「Extension 1 — Input/Command Invocation」。protocol = `"wc-bindable"`, version 1、提案 B は v0.10.0、提案 A は v0.11.0 の文面に対して書いた）
 - **提案元の文脈**: wcstack 5.0 の議題（[v5-direction-2026-11.md](./v5-direction-2026-11.md) §3.1 の 2、§8 の 7 と 14）。根拠は誤りの目録（[mistake-catalogue.ja.md](./mistake-catalogue.ja.md)）と継ぎ目アプリ（[seam-apps.ja.md](./seam-apps.ja.md)）

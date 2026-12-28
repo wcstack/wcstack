@@ -1,4 +1,5 @@
 # Rails で wcstack を使う
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [rails.md](./rails.md) · ほかのサーバー: [server-frameworks.ja.md](../server-frameworks.ja.md)
 

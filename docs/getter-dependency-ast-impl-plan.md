@@ -1,4 +1,5 @@
 # 実装計画: getter 本体の依存読み取りを AST で解析する（vscode-wcs / lint）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-09-08 起草・同日 Phase 0〜2 実装（branch `feat/lint-getter-dependency-ast`）。Phase 3 の出荷（Marketplace publish・skill 追随）は未。
 - **届ける相手**: `wcstack-intellisense`（VS Code 拡張）と `wcs-validate`（`@wcstack/lint`）の利用者。ランタイム（`@wcstack/state`）は**一切変更しない**。

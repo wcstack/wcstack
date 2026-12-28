@@ -1,7 +1,8 @@
 # 出力状態の CSS 反映 — CustomStateSet (`:state()`) 横断導入 設計
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **日付**: 2026-07-09（同日改訂: デバッグ観測性の追加仕様 §3.8 を決定・反映）
-- **ステータス**: 設計確定（決定ゲート通過済み・実装未着手）・変更計画付き
+- **ステータス**: 設計確定（決定ゲート通過済み）・全 I/O ノードに実装済み
 - **経緯**: `wcs-fetch[loading]` という CSS セレクタが（構文上有効だが）決してマッチしない問題の調査から、「出力状態を CSS から選択可能にする」横断設計に発展。7論点を提示し、以下の決定を得た。
 - **関連**: [async-io-node-guidelines.ja.md](async-io-node-guidelines.ja.md)（§0 不変条件・§4.2 派生 getter）、[timing-and-firing-contract.ja.md](timing-and-firing-contract.ja.md)
 - **English**: [custom-state-reflection-design.md](custom-state-reflection-design.md)

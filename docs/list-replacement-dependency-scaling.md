@@ -1,4 +1,5 @@
 # リスト置換時の依存展開スケーリング問題と diff-filter 展開の設計検討
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Status: **実装済み（静的分岐のみ・保守的版）** — §7 実装記録を参照
 Date: 2026-07-12

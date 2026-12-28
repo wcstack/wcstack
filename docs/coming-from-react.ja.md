@@ -1,4 +1,5 @@
 # React から来た人へ
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 React を知っていて、これから wcstack でアプリを書く —— あるいは移す —— 人のためのページです。継ぎ目アプリ
 `street-reports`（[seam-apps.ja.md](./seam-apps.ja.md)）から生まれました: 動いている React 19 のアプリ（react-router、

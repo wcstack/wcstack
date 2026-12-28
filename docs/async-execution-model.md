@@ -1,4 +1,5 @@
 # The wcstack async execution model contract
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: implementers and reviewers of `@wcstack` async I/O nodes — when designing a new node, and when reviewing a change that touches an existing node's async behavior (exclusivity, cancellation, retry, timeout)
 - **Status**: normative. "MUST / SHOULD / MAY" carry their RFC 2119 meaning. The inventory in §12 is descriptive (informative); the normative parts are §2–§11 and §13

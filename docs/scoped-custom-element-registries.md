@@ -1,4 +1,5 @@
 # Scoped custom element registries in wcstack
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Written**: 2026-08-23
 - **Status**: phases 0 and 1 are implemented. Phases 2 and 3 are designed here and **not started**. Phase 2 waited

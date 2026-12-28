@@ -1,4 +1,5 @@
 # 非表示を跨いだ `for` 行のバインディングが復活しない
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 / 対象: `@wcstack/state` / 状態: **修正済み**（2026-08-06）/ 起票: 2026-08-06
 

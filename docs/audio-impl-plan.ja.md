@@ -1,4 +1,5 @@
 # 実装計画: `@wcstack/midi` → `@wcstack/audio`
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: ✅ 完了（2026-08-03）。Phase A〜E すべて着地。
   - **Phase A** `@wcstack/midi`: 127 tests / カバレッジ 100-100-100-100 / conformance 逸脱なし

@@ -1,4 +1,5 @@
 # wcstack on a server's pages
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [server-frameworks.ja.md](./server-frameworks.ja.md)
 

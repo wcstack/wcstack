@@ -1,4 +1,5 @@
 # What a state's script writes — checks from one write set per body
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study and implementation, 2026-11-07. The author took the recommended scope, the core change and this document the same day (§5); the work is in the 4.17 minor (§6).
 - **日本語版**: [script-write-checks.ja.md](./script-write-checks.ja.md)

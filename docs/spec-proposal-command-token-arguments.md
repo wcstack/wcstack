@@ -1,4 +1,5 @@
 # command-token-protocol 改訂提案: command 起動の「引数転送」を規範化する
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: command-token-protocol の仕様（`command.<methodName>: $command.<tokenName>` バインディングと `$command.<name>.emit()` の規範を定める層）。あわせて wc-bindable-protocol の `commands` 宣言（SPEC.md / SPEC-extensions.md）との接点を整理する。
 - **提案元の文脈**: wcstack（@wcstack/state の command-token 実装＋ @wcstack/broadcast / websocket / clipboard / fetch ほか wc-bindable 準拠タグ群）。

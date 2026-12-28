@@ -1,4 +1,5 @@
 # 5.x の指針: 罠を既定で消す（2026-11）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **日付**: 2026-11-28（4.31.0 の公開の翌日）
 - **ステータス**: 採択（2026-11-28、著者。§8 の 15 点）。著者の提案（2026-11-26。4.28.0 までを読んで書かれたもの。リポジトリの外）を、4.31.0 のリポジトリと突き合わせて直し、§8 の問いに著者が答えた。提案から変えた点は §10。上流の wc-bindable に出した 2 件のうち、コマンドの `requires`（[#43](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/43)）は v0.11.0 で採用され、入力の `initial`（[#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）は答えを待っている。後で決めるものは F26 の閉じ方（§5。4 巡目の 4 本目の後）。行・枝の中のカスタム要素（§3.4 の E）は、core のバイトを数えて 2026-12-05 に決めた（§8 の 21）

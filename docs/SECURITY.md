@@ -1,4 +1,5 @@
 # Security policy and threat model
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: anyone reporting a vulnerability, reviewing a change, or deciding whether wcstack fits a page's security requirements
 - **Status**: a summary. The normative text is in the documents each row links to; when one of them changes, change this too

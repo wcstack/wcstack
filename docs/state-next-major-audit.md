@@ -1,4 +1,5 @@
 # State next-major audit
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **日本語**: [state-next-major-audit.ja.md](./state-next-major-audit.ja.md)
 

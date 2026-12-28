@@ -1,4 +1,5 @@
 # A page wcstack does not own
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [islands.ja.md](./islands.ja.md)
 

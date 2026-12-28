@@ -1,4 +1,5 @@
 # TypeScript with wcstack
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Status**: the single entry point for everything TypeScript-related when *building an app with* wcstack (not for working on the packages themselves). Written 2026-08-30 alongside [app-testing-and-typescript-impl-plan.md](./app-testing-and-typescript-impl-plan.md); sections marked *planned* land with the phases of that plan.
 - **Audience**: projects that `npm install` wcstack packages and run `tsc`. A CDN-only page (Import Map, `https://esm.run/...`) gets §2 — everything the validator does works from HTML and a manifest — but §3 and §4 need the package types in a TypeScript program.

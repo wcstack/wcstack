@@ -1,4 +1,5 @@
 # 調査記録: state バインド初期化のレース 2 件（load-before-bind clobber / 未 define 要素への初期 apply 黙殺）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **対応済み**（2026-07-12・同日中に調査→修正）。
   - **バグ 2 = 案 A 実装済み**: `packages/state/src/apply/scheduleDeferredApply.ts` を新設し、`applyChange` の skip 分岐から whenDefined 再適用をスケジュール（two-way attach / deferred spread と対称化）。unit テスト = `packages/state/__tests__/integration.applyDeferred.test.ts`（happy-dom はノード差し替えのため no-op / エラー / 多重登録ガードのみ）、happy path の実ブラウザ回帰 = `e2e/tests/state-deferred-apply.spec.ts` + `e2e/fixtures/deferred-apply.html`。state 全テスト・カバレッジ閾値（100/97/100/100）・lint・build green。

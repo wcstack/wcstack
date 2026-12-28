@@ -1,4 +1,5 @@
 # TypeScript 7 の下の `<wcs-state>`: content mapper
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [typescript-content-mapper.md](./typescript-content-mapper.md)
 

@@ -1,4 +1,5 @@
 # 継ぎ目アプリ: テストが見逃すものを見つけるアプリの作り方
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [seam-apps.md](./seam-apps.md)
 

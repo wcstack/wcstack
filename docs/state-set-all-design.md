@@ -1,4 +1,5 @@
 # 設計: `$setAll` — ワイルドカードパスへの一括書き込み
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 論点整理完了・決定済み（2026-08-24）。§0 の決定レコードが正本。
 - **対象**: `@wcstack/state` の core 拡張（proxy API 1 個）。updater / 依存グラフの機構自体には触らない。

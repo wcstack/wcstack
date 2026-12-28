@@ -1,4 +1,5 @@
 # 実装計画: `$watch`（@wcstack/state）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **Phase A–D 完了 ＋ レビュー指摘の反映済み**（2026-08-19）。state は 243 files green・lint 0・`src/watch` は 100/100/100/100、vscode-wcs は 412 tests green。残るのはリリース（minor bump）。設計の正本は [state-watch-hook-design.md](./state-watch-hook-design.md)（以下「設計書」）。本書はその §2〜§11 を着手可能なタスク粒度・テスト対応・完了条件に展開した手順書。
 - **レビューで潰した 3 件**（いずれも Phase A–D 着地後に実測で発見。設計書の該当節を更新済み）:

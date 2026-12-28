@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/fullscreen`（`<wcs-fullscreen target="...">`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`@wcstack/fullscreen` として公開済み）。本文書は設計時の論点整理と決定事項の記録であり、コード例・決定事項は実装に追従して更新している（実装の一次情報は `packages/fullscreen/src/`）。
 - **対象 WebAPI**: Fullscreen API（`Element.requestFullscreen()` / `document.exitFullscreen()` / `document.fullscreenElement` / `document` への `fullscreenchange` イベント）

@@ -1,4 +1,5 @@
 # @wcstack/state 3.x → 4.0 migration guide
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [migration-v4.ja.md](./migration-v4.ja.md)
 

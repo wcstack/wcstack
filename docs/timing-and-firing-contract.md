@@ -1,4 +1,5 @@
 # The wcstack timing and firing contract
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: authors of apps and examples that combine the `@wcstack/state` binder / `$stream` with the wc-bindable async primitive tags (`@wcstack/fetch`, `@wcstack/intersection`, and the rest)
 - **Status**: reference. Each entry describes the behavior of the current reference implementation. A change in behavior means a change to this document

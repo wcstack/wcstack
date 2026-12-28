@@ -1,4 +1,5 @@
 # wcstack I/O ノードのトレース意味論と適合契約 (I/O Node Trace Semantics and Conformance Contract)
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 - **対象**: `@wcstack` I/O ノードの実装者・レビュアー、共通 contract test の実装者、第三者 I/O ノード作者
 - **状態**: 規範候補 `wcstack-io/0.1-draft`。「MUST / SHOULD / MAY」は採択後の契約強度を RFC 2119 の意味で示す。採択までは本書だけを理由に既存・新規ノードを不適合としてはならず、現行の正本は下記3文書とする。§6、§8、§12 の要求も採択後にのみ発効する。§9（導入段階）と §10（理論上の位置づけ）は採択後も informative

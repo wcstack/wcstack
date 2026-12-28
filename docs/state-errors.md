@@ -1,4 +1,5 @@
 # @wcstack/state 4.0 message numbers
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: anyone reading a `[@wcstack/state]` message that carries a number (`#501`), above all on a page that loads the split `/core` without the diagnostics feature
 - **Status**: reference, generated from `src/messages.ts` (the numbers) and `src/diagnostics/messages.ts` (the codes and the sentences) of `@wcstack/state` 4.0. Numbers are only ever added: a number keeps its meaning across versions. A number missing from the table (118) is not assigned

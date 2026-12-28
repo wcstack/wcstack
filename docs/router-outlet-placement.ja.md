@@ -1,4 +1,5 @@
 # `<wcs-outlet>` を置く場所
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [router-outlet-placement.md](./router-outlet-placement.md)
 

@@ -1,4 +1,5 @@
 # 設計検討: 再帰のパス表現
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **Phase A（成立条件の実測）完了**（2026-09-09）。ゲートは全て推奨で採択済み。実装は [state-recursive-path-impl-plan.md](./state-recursive-path-impl-plan.md) が進行の正本で、本書は設計判断と実測の記録。
 - **Phase A で本書に入った訂正**: §7-2 の cold start（`$setAll` は throw しない）／描画なしでの台帳世代分裂（読みは成立・**書きは成立しない**）／共有配列の別名化（D12 新設）／停止の実効上限は 128（§6-3）。

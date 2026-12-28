@@ -1,4 +1,5 @@
 # 設計メモ: Generic Sensor族（`@wcstack/accelerometer` / `gyroscope` / `magnetometer` / `ambient-light-sensor`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`packages/accelerometer` / `gyroscope` / `magnetometer` / `ambient-light-sensor`）。本文書は実装時の論点整理と決定事項の記録。
 - **対象 WebAPI**: Generic Sensor API のうち `Accelerometer` / `Gyroscope` / `Magnetometer` / `AmbientLightSensor`（[io-node-batch-implementation-plan.md](./io-node-batch-implementation-plan.md) バッチ5）

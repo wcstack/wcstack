@@ -1,4 +1,5 @@
 # Migrating from wcstack 1.x to 2.x
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [migration-v2.ja.md](./migration-v2.ja.md)
 

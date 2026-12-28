@@ -1,4 +1,5 @@
 # Transition animation design — `<wcs-view-transition>` and the transition-runner protocol
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [view-transition-design.ja.md](./view-transition-design.ja.md)
 

@@ -1,4 +1,5 @@
 # wcstack における Scoped Custom Element Registry
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **作成**: 2026-08-23
 - **状態**: Phase 0 と Phase 1 は実装済み。Phase 2 と Phase 3 はこの文書で設計し **未着手**。Phase 2 が待っていた

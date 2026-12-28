@@ -1,4 +1,5 @@
 # wcs-validate CLI の npm 公開提案: 薄いラッパーパッケージで `npx` 一行化する
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **決裁済み・実装済み**（2026-07-24 起票、同日決裁・実装。npm 公開は次リリースで自動）。決定 = パッケージ名 **`@wcstack/lint`**・バージョンは**公開 npm 群と同一**（bin 名は `wcs-validate` 維持）。実装は `packages/lint/`（§7 実装記録）
 - **提案の対象**: `packages/vscode-wcs` に同梱されている `wcs-validate` CLI の**配布経路**のみ。validator core・診断仕様・CLI インターフェースは一切変更しない。

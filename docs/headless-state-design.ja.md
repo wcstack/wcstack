@@ -1,4 +1,5 @@
 # 設計: state を DOM なしで動かす入口（`@wcstack/state/headless`）
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [English](./headless-state-design.md)
 

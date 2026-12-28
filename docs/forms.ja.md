@@ -1,4 +1,5 @@
 # フォーム
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [forms.md](./forms.md)
 

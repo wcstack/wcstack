@@ -1,4 +1,5 @@
 # @wcstack/state 3.x → 4.0 移行ガイド
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [migration-v4.md](./migration-v4.md)
 

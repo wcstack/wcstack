@@ -1,4 +1,5 @@
 # 実装計画: 再帰パス（@wcstack/state）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **全 Phase 完了**（2026-09-10）・**main マージ済み**（PR#259 / #260・2026-09-11）・**未リリース**。A → A' → B → C → D → E をこの順で実施し、着地後は品質改善のレビューサイクルを重ねている（§7-3 以降）。ゲートは全て推奨で採択済み。残るのは §8 の受け入れ条件の最終確認とリリース判断。
 - **ブランチ**: `feat/state-recursive-path`（main へマージ済み）。品質改善は `improve/recursive-path-quality` で §7-7 〜 §7-10 を実施

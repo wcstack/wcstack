@@ -1,4 +1,5 @@
 # a11y 機能のスクリーンリーダー手動検証手順
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 スクリーンリーダーの挙動は意図的に**自動化しない**（a11y-design D11）。e2e は
 Playwright が Chromium で assert できる範囲（`activeElement` の同一性・

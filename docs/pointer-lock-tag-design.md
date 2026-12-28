@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/pointer-lock`（`<wcs-pointer-lock target="...">`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`@wcstack/pointer-lock` として公開済み）。本文書は設計時の論点整理と決定事項の記録であり、コード例・決定事項は実装に追従して更新している（実装の一次情報は `packages/pointer-lock/src/`）。
 - **対象 WebAPI**: Pointer Lock API（`Element.requestPointerLock()` / `document.exitPointerLock()` / `document.pointerLockElement` / `document` への `pointerlockchange` イベント）

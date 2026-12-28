@@ -1,4 +1,5 @@
 # 調査: 再帰パス `**` の第一級化
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - 調査日: 2026-09-23
 - 対象: `wcstack-next-major` の現在の作業ツリー。v2.x で導入した機構の現存実装を調査した。v2 のリリースタグとの差分比較ではない。

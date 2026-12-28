@@ -1,4 +1,5 @@
 # セキュリティポリシーと脅威モデル
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象読者**: 脆弱性を報告する人、変更をレビューする人、ページのセキュリティ要件に wcstack が合うかを判断する人
 - **位置づけ**: まとめ。規範となる文は各行のリンク先にある。リンク先を変えたら、ここも変える

@@ -127,6 +127,19 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/leftovers.mjs --base "${BASE_SHA:?not a pull_request event}"
 
+  doc-status:
+    # Each document in docs/ says whether it speaks of today, and what a current one names still
+    # exists (scripts/doc-status.mjs, docs/README.md). Observe mode: a finding never fails; the
+    # script's own test does.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/doc-status.test.mjs
+      - run: node scripts/doc-status.mjs
+
   release-plan:
     # The release planning release.yml runs before it publishes (version bump,
     # npm dist-tag, the branch / engine guards, internal range alignment):
