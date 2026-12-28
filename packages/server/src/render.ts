@@ -386,12 +386,16 @@ export function installBaseUrl(baseUrl: string): () => void {
   };
 }
 
-/** `"/"` で始まる文字列を `base` で解決する `URL`（`base` が無ければ `OrigURL` と同じに解決する） */
+/**
+ * `"/"` で始まる文字列を `base` で解決する `URL`（`base` が無ければ `OrigURL` と同じに解決する）。
+ * 基底に `about:blank` を渡されたときも `base` で解決する: `url` の無い描画では `document.baseURI` が
+ * それで、`<wcs-state src>` の相対の URL は `baseUrl` を渡しても `Invalid URL` で失敗していた。
+ */
 function urlAgainst(OrigURL: typeof URL, base: string | undefined): typeof URL {
   return class extends OrigURL {
     constructor(input: string | URL, inputBase?: string | URL) {
-      if (base !== undefined && typeof input === 'string' && input.startsWith('/') && inputBase === undefined) {
-        super(input, base);
+      if (base !== undefined && (inputBase === undefined ? typeof input === 'string' && input.startsWith('/') : String(inputBase) === 'about:blank')) {
+        super(input as string, base);
       } else {
         super(input as string, inputBase);
       }

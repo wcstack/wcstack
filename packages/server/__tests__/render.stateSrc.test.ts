@@ -48,6 +48,17 @@ describe('renderToString — <wcs-state src>', () => {
     expect(html).toContain('src="/js/state.js"');
   });
 
+  it.each(['/js/state.js', './js/state.js', 'js/state.js'])('url が無くても、baseUrl で src="%s" を解決する', async (src) => {
+    const seen: string[] = [];
+    const html = await renderToString(page.replace('/js/state.js', src), {
+      baseUrl: 'http://localhost:3000',
+      bootstraps: bootstraps(),
+      resolveModule: (url) => { seen.push(url.href); return join(dir, url.pathname); },
+    });
+    expect(html).toContain('>FROM A FILE</h1>');
+    expect(seen).toEqual(['http://localhost:3000/js/state.js']);
+  });
+
   it('描画ごとに読み直すので、状態のオブジェクトはリクエストの間で共有されない', async () => {
     const options = () => ({ url: 'http://localhost:3000/', bootstraps: bootstraps(), resolveModule: (url: URL) => join(dir, url.pathname) });
     const first = await renderToString(page, options());

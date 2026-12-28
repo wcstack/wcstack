@@ -13,6 +13,11 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 - `@wcstack/testing`: **your tests can run on the server's DOM.** The peer range of `happy-dom` takes [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) (from `21.0.4-wcs.5`) installed under that name: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.5`. npm refused it (`ERESOLVE`), as `>=20` takes no prerelease. npm's `happy-dom` works as before.
 - `@wcstack/server`: renders on `@wcstack/happy-dom` `21.0.4-wcs.5`. It repairs `GlobalWindow`, and so `GlobalRegistrator`, which `21.0.4-wcs.4` broke (`this[PropertySymbol.ensureVMContext] is not a function`). A render is not affected: it uses a `Window`.
 
+### Fixed
+
+- `@wcstack/state`: a hydrated page is no longer told `[wcs/kept-binding]` about rows the server drew. It was said of rows whose elements still have `data-wcs`, as a server other than `@wcstack/server` may write them ([docs/rails-integration-study.md](./docs/rails-integration-study.md)); `@wcstack/server` removes the attribute. In the `ssr` and `diagnostics` add-ons.
+- `@wcstack/server`: `renderToString({ baseUrl, resolveModule })` without `url` reads a `<wcs-state src>`, as the README says. The URL was resolved against `about:blank`, and the render failed with `Invalid URL`.
+
 ## [5.1.0] — 2026-12-28
 
 **5.1 fills in what the I/O elements left to the page, and lets a page's state run without the page.** Three packages are new (`@wcstack/cookie`, `@wcstack/scroll`, `@wcstack/pointer-drag`), nothing that 5.0 documents is removed, and `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.1.0 carries the lint rules below.

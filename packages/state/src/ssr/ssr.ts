@@ -341,6 +341,13 @@ interface Region {
   tail: ChildNode | null;
 }
 
+/**
+ * The nodes of the regions the page being hydrated holds: `walked` has them too, and the diagnostics
+ * add-on would take them for an element kept from an earlier page (`[wcs/kept-binding]`) where they
+ * have the bind attribute — rows a server other than @wcstack/server wrote. New for each page.
+ */
+let served = new WeakSet<Node>();
+
 /** Regions waiting for their view, by the node right before them (a view's anchor). */
 const held = new Map<Node, Region>();
 
@@ -401,7 +408,10 @@ function read(start: Comment, keep: boolean, row?: Node[]): Node | null {
   // (not spread: a region may have more nodes than a call takes arguments)
   for (const x of nodes) {
     row?.push(x);
-    if (keep) walked.add(x);
+    if (keep) {
+      walked.add(x);
+      served.add(x);
+    }
   }
   if (keep && key !== null) {
     held.set(key, r);
@@ -759,6 +769,7 @@ export function hydrate(engine: Engine): void {
   // back to the page as written (see prepare, legacy)
   const undo = (c: Node): void => (old ? legacy(c, ssr!, fresh) : prepare(c, ssr!, same));
   if (!same) plan(engine, root, container, undo);
+  (engine as any).served = served = new WeakSet();
   // (taken before the page is bound, which writes the state's values; given back right after)
   queueMicrotask(typed(container));
   undo(container);
