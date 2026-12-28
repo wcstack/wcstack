@@ -470,6 +470,8 @@ export function compilePlan(engine: Engine, template: HTMLTemplateElement, list:
   // elements whose content model has no text (table parts, select). Bound text nodes start
   // empty: keep them.
   stripInsignificantWhitespace(frag, new Set(targets), true);
+  // a template that holds nothing renders an empty text: a block has a node, by which it is moved and removed
+  if (!frag.firstChild) frag.append("");
 
   const nodePaths = targets.map((t) => pathOf(frag, t));
   // one node cloned alone — not a structural anchor, whose view inserts before it (it needs a parent)
@@ -523,10 +525,6 @@ export function stripInsignificantWhitespace(parent: Node, keep: Set<Node>, stri
 
 function pathOf(root: Node, node: Node): number[] {
   const path: number[] = [];
-  for (let n: Node = node; n !== root; n = n.parentNode!) {
-    let i = 0;
-    for (let s = n.previousSibling; s; s = s.previousSibling) i++;
-    path.unshift(i);
-  }
+  for (let n: Node = node; n !== root; n = n.parentNode!) path.unshift(([...n.parentNode!.childNodes] as Node[]).indexOf(n));
   return path;
 }
