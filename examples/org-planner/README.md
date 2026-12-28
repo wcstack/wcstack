@@ -48,7 +48,7 @@ list, to tell the cost of a component per node from the cost of the rows (below)
 server.js                 the API (the author's: 現行, plans with versions, 409 / 400, test hooks) and the pages
 server/data.js            the deterministic organization (normal and large) and the server's check of a tree
 public/index.html         the page: the I/O nodes, the four views, the side panel, the conflict dialog, the router
-public/js/state.js        the state (<wcs-state src>): recursive getters, edits as ops, undo, pointer handling, plans
+public/js/state.js        the state (<wcs-state src>): recursive getters, edits as ops, undo, drags, plans
 public/js/org-node.js     <org-node>: one node of the plan, drawing an <org-node> for each child while it is open
 public/js/base-node.js    <base-node>: one node of 現行 in 比較
 public/js/lib/org.js      pure helpers (move rules, 差分, index paths), tested without wcstack
@@ -107,10 +107,12 @@ Every edit is an **op**, plain data with ids only (`{ type: "move", id, toParent
 again (200 at most). Moves are refused, with the reason in the drag ghost and the message line, when a 係 would go
 anywhere but under a 課, anything onto a 職員, a node onto itself, below itself, or onto its own parent.
 
-Dragging (tree and chart) is pointer events: pointerdown remembers the node, the first 5 px of movement start the drag,
-each pointer move only remembers the position, and `<wcs-raf>` (started on drag, stopped on drop) applies it once a
-frame — the ghost, the drop target under the pointer (through the nested shadow roots in the tree), the valid / refused
-highlight. Escape, `pointercancel` or a route change cancel the drag.
+Dragging (tree and chart) and the chart's pan are one `<wcs-pointer-drag target="page">`. What it can grab is a getter
+(`dragHandle`): the nodes of the tree while a plan is open, the boxes and the background in the chart, nothing elsewhere.
+Its `start` says which node by the `data-id`; each `move` is only remembered, and `<wcs-raf>` (started on drag, stopped
+on drop) applies it once a frame — the ghost, the drop target, the valid / refused highlight. The chart's drop target is
+the element's `over`. Escape, a pointer the browser takes away (the element's own) or a route change (`dragCancel`)
+cancel the drag. A finger scrolls the tree and does not drag in it (`touch-action` on `<org-node>`).
 
 ## What each view remembers
 
@@ -137,9 +139,10 @@ The unit tests are the author's: the pure helpers (the data, the move rules, 差
 and redone, 差分, the chart layout), and the state's own costs on both data sets, printed. They do not touch what #936
 and #937 fixed, and run on `@wcstack/*` 5.0.0-rc.2 from npm.
 
-The e2e spec is [`e2e/tests/org-planner.spec.ts`](../../e2e/tests/org-planner.spec.ts): the author's 14 browser tests,
-started against this server with `WCS_LOCAL=1` on ports 9300 + 10 × the worker index — all in Chromium, six in Firefox
-(`@browsers`: the drags in the tree and in the chart, the keyboard move, search, a deep link, a save conflict). Every
+The e2e spec is [`e2e/tests/org-planner.spec.ts`](../../e2e/tests/org-planner.spec.ts): the author's 14 browser tests
+and one on what is around a drag (Escape, a click, the pan),
+started against this server with `WCS_LOCAL=1` on ports 9300 + 10 × the worker index — all in Chromium, seven in Firefox
+(`@browsers`: the drags in the tree and in the chart, what is around them, the keyboard move, search, a deep link, a save conflict). Every
 test fails on a console error.
 
 ## What changed on the way in
@@ -169,6 +172,9 @@ and what the repository runs differently:
   mistake copies, the reference copy of the documents and the skill, and the author's README, friction log, list of
   mistakes and life events (their findings are in [docs/seam-apps.md](../../docs/seam-apps.md)).
 
+- **The pointer handling is `<wcs-pointer-drag>`'s** (5.1): the author's `pointerdown` / `pointermove` / `pointerup`
+  handlers, the capture, the 5 px, the click swallowed after a drag and Escape are gone from the state.
+
 ## What stays the app's own
 
 The author marked three of these `workaround:` in the code; they stay, with the reason.
@@ -190,8 +196,8 @@ The author marked three of these `workaround:` in the code; they stay, with the 
 - **One listener on the tree container**, with `composedPath()` to find the node: each `<org-node>` is a scope of its
   own, so `on…#delegate:` in its template would still be one listener per node. The chart (one scope, flat rows) uses
   `onclick#delegate:`.
-- **A press that never became a drag selects in `pointerUp()` and swallows the next click**: with the pointer captured
-  for a possible drag, the browser sends the click to the capturing element, not to the node.
+- **The tree's drop target is found by hand** (`deepTreeHit()`): `<wcs-pointer-drag>`'s `over` does not look into shadow
+  trees, and each `<org-node>` is in its parent's. The element tells where the pointer is; the page walks down from there.
 - **Parent links, index paths and the visible order are rebuilt by hand** — a `childIds` getter zipped with the union of
   ids, `statePath([0, 3, 1])` for every structural write, `visibleNodes()` for the keyboard: a union has no parent or
   depth, and there is no "write the node with this id".

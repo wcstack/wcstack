@@ -442,8 +442,6 @@ export default {
   /** @type {any} */ lockErrorInfo: null,
   pointerLocked: false,
   /** @type {any} */ pointerLockErrorInfo: null,
-  dragging: false,
-  dragStartX: 0,
   dragStartAngle: 0,
   get panoUrl() { return this.spot ? `url("${this.spot.panorama}")` : "none"; },
   get viewAngleRounded() { return Math.round(this.viewAngle); },
@@ -461,20 +459,10 @@ export default {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "mouse" && this.pointerLockUsable && !this.pointerLocked) {
       // in the click: the browser captures the cursor. Until it does — or if it refuses (no focus, a frame that
-      // forbids it) — the press drags, so the click never does nothing.
+      // forbids it) — the press drags (<wcs-pointer-drag>), so the click never does nothing.
       this.$command.pointerLockRequest.emit();
     }
-    this.dragging = true;
-    this.dragStartX = e.clientX;
-    this.dragStartAngle = this.viewAngle;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
   },
-  viewerPointerMove(e) {
-    if (!this.dragging || this.pointerLocked) return;
-    const h = e.currentTarget.clientHeight || 300;
-    this.viewAngle = dragAngle(this.dragStartAngle, e.clientX - this.dragStartX, h);
-  },
-  viewerPointerUp() { this.dragging = false; },
   // workaround: <wcs-pointer-lock> does not expose movementX/movementY (its README: read them yourself)
   viewerMouseMove(e) {
     if (!this.pointerLocked || !e.movementX) return;
@@ -603,15 +591,21 @@ export default {
     "tiltAsk", "motionAsk", "tiltStart", "tiltStop", "accelStart", "accelStop",
     "gyroStart", "gyroStop", "magStart", "magStop", "lightStart", "lightStop",
     "geoStart", "geoStop", "probeStart", "probeReset", "credStore", "credSignOut", "viewerFsRequest", "viewerFsExit",
-    "certFsRequest", "certFsExit", "orientLock", "orientUnlock", "pointerLockRequest", "pointerLockExit",
+    "certFsRequest", "certFsExit", "orientLock", "orientUnlock", "pointerLockRequest", "pointerLockExit", "viewerDragCancel",
     "pipRequest", "pipExit", "share", "copy", "contactsSelect", "colorPick",
   ],
   $eventTokens: [
     "loginResponded", "meResponded", "teamResponded", "stampResponded", "spotsResponded", "probeTimeUp",
     "tiltReading", "headingReading", "accelReading", "gyroReading", "magReading", "lightReading",
-    "contactsPicked", "colorPicked", "shared", "credSilent",
+    "contactsPicked", "colorPicked", "shared", "credSilent", "viewerDragStart", "viewerDragged",
   ],
   $on: {
+    viewerDragStart(state) { state.dragStartAngle = state.viewAngle; },
+    viewerDragged(state, { detail }) {
+      if (state.pointerLocked) return;
+      const { top, bottom } = detail.inset; // to the strip's edges: together its height
+      state.viewAngle = dragAngle(state.dragStartAngle, detail.dx, top + bottom);
+    },
     loginResponded(state, event) {
       const { status, value } = event.detail ?? {};
       if (status !== 200 || !value?.token) return;
@@ -835,7 +829,7 @@ export default {
         // The viewer stays in the page (it lives outside the route); leaving the place lets go of the screen.
         if (this.viewerFs) this.$command.viewerFsExit.emit();
         if (this.pointerLocked) this.$command.pointerLockExit.emit();
-        this.dragging = false;
+        this.$command.viewerDragCancel.emit();
       }
       if (cur === "spot") { yaw.tilt = null; yaw.gyroT = null; }
       if (cur === "home" && !this.probing) this.startProbe();

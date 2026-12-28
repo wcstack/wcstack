@@ -12,6 +12,7 @@
   <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/storage/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/raf/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/pointer-drag/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/debounce/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/network/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/router/auto"></script>
@@ -34,6 +35,11 @@
 <wcs-storage storage-key="midori-org-planner.draft" data-wcs="value: draftSaved"></wcs-storage>
 <wcs-storage storage-key="midori-org-planner.lastPlan" data-wcs="value: lastPlan"></wcs-storage>
 <wcs-raf manual data-wcs="command.start: $command.frameStart; command.stop: $command.frameStop; eventToken.tick: frame"></wcs-raf>
+<!-- drags in the tree and in the chart, and the chart's pan. What can be grabbed is the state's (dragHandle). In the
+     page, `inset` is the pointer's place in the window: what the ghost and the tree's hit test need. -->
+<wcs-pointer-drag target="page" threshold="5" drop="g.box:not(.staff)"
+  data-wcs="handle: dragHandle; command.cancel: $command.dragCancel;
+            eventToken.start: dragStart; eventToken.move: dragMove; eventToken.end: dragEnd; eventToken.cancelled: dragCancelled"></wcs-pointer-drag>
 <wcs-debounce wait="250" data-wcs="source: queryInput; value: query"></wcs-debounce>
 <wcs-network data-wcs="offline: offline"></wcs-network>
 
@@ -99,7 +105,7 @@
         </div>
         <div class="tree-scroll">
           <div id="tree" role="tree" aria-label="組織" class="tree"
-               data-wcs="onclick: treeClick; onkeydown: treeKey; onpointerdown: treePointerDown; onpointermove: pointerMove; onpointerup: pointerUp; onpointercancel: cancelGesture">
+               data-wcs="onclick: treeClick; onkeydown: treeKey">
             <template data-wcs="for: tree">
               <org-node role="treeitem" data-wcs="state: .; attr.data-id: .id; attr.aria-expanded: .ariaExpanded; attr.aria-selected: .ariaSelected; attr.tabindex: .tabIndex; attr.aria-label: .ariaLabel"></org-node>
             </template>
@@ -131,8 +137,8 @@
           <button type="button" data-wcs="onclick: chartCollapseAll">部だけ</button>
           <span class="count">箱 <!--@@: chartCount--> 個（描画 <!--@@: shownCount--> 個）</span>
         </div>
-        <svg id="chart-svg" class="chart" role="img" aria-label="組織図"
-             data-wcs="onpointerdown: chartPointerDown; onpointermove: pointerMove; onpointerup: pointerUp; onpointercancel: cancelGesture; onwheel#prevent: chartWheel; style.cursor: chartCursor; class.far: chartFar; class.near: chartNear">
+        <svg id="chart-svg" class="chart" role="img" aria-label="組織図" data-grip="pan"
+             data-wcs="onwheel#prevent: chartWheel; class.far: chartFar; class.near: chartNear">
           <g class="viewport" data-wcs="attr.transform: viewTransform">
             <g class="lines">
               <template data-wcs="for: chartLinesShown">

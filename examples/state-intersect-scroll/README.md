@@ -130,14 +130,14 @@ imperative parts are real API boundaries:
   producer therefore owns the attempt loop and abort-aware delay.
 - `retryNonce` converts “run the same page again” from an occurrence into a changing dependency value.
   This is intentional, but it is still an encoding necessitated by the value-based restart API.
-- The scroll-retry qualification reads `window.scrollY` — an out-of-band viewport source the state
-  module otherwise never touches, and one that assumes the document itself is the scroll container.
-  The real requirement is "did the user scroll between these two intersection edges", which only a
-  driver observing scroll could decide; `<wcs-intersect>` has no qualified re-entry event, so the
-  state module approximates it from edge-time scroll positions. Edges are also the only trigger: a
+- The scroll-retry qualification compares two scroll positions. `<wcs-scroll target="page">` keeps the
+  position in state (`scrollY`), so the module reads no `window`; when an error settles it emits
+  `readScroll` first, so that a move the error UI itself caused is not taken for the user's.
+  The real requirement is "did the user scroll between these two intersection edges";
+  `<wcs-intersect>` has no qualified re-entry event, so the state module approximates it from edge-time scroll positions. Edges are also the only trigger: a
   round trip that never crosses the observer band produces no event at all, so no edge-keyed
   qualification can see it — scrolling on past the previous spot recovers. An I/O node emitting a
-  qualified `retryRequested` event token would collapse both fields and the `window` read into one
+  qualified `retryRequested` event token would collapse the fields and the comparison into one
   `$on` line.
 
 The graph is declarative at the dependency and cancellation edges; the accumulation, retry policy, the

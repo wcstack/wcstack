@@ -1,8 +1,8 @@
 # signals ボール迷路
 
 [`examples/state-tilt-maze`](../state-tilt-maze/) と**同じゲーム**です — 同じ迷路、
-同じ物理、同じ 4 つの無改変 I/O ノード（`<wcs-tilt>` / `<wcs-accelerometer>` /
-`<wcs-raf>` / `<wcs-wakelock>`）。入れ替わったのはただひとつ、リアクティブ
+同じ物理、同じ 5 つの無改変 I/O ノード（`<wcs-tilt>` / `<wcs-accelerometer>` /
+`<wcs-raf>` / `<wcs-wakelock>` / `<wcs-pointer-drag>`）。入れ替わったのはただひとつ、リアクティブ
 コアが `@wcstack/state` ではなく **`@wcstack/signals`** である点だけです。
 
 それがこのデモの主題です。I/O 層は wc-bindable を話すだけで、背後でどの
@@ -41,7 +41,7 @@ npx serve examples/signals-tilt-maze
 - **step 内は `peek()`。** 物理はすべての signal（tilt・accel・phase・pos）を
   `peek()` で読むため、駆動 effect の依存はタイマー tick ただ 1 つ。センサー
   レートで飛んでくる tilt イベントが step を余分に走らせることはありません。
-- **DOM に見えるものだけを signal に。** 速度・ドラッグ状態・タイムスタンプは
+- **DOM に見えるものだけを signal に。** 速度・ドラッグで作る傾き・タイムスタンプは
   素の `let`。リアクティブグラフが見るのは 3 値だけで、フレームあたりの
   コストは的を絞った `style` 書き込み 1 回 — diff なし、ホットパスに proxy
   トラップなし。「リアルタイム描画は signals 向き」というトレードを具体化
@@ -50,7 +50,7 @@ npx serve examples/signals-tilt-maze
   `<wcs-raf>` だけで、モジュール本体が bind する時点で定義済みです。static import は
   all-or-nothing の辺（fetch が失敗するとモジュール自体が評価されない）であり、これは
   ゲームループには正しく、それ以外には誤った取引です。そのため tilt・accelerometer・
-  wakelock は `import()` で読み、その **reject** が各縮退の分岐点になります。失うのは
+  wakelock・pointer-drag は `import()` で読み、その **reject** が各縮退の分岐点になります。失うのは
   その機能だけで、センサーが無ければドラッグ操作のみ、wakelock が無ければ画面が暗くなる、
   という粒度です。`customElements.whenDefined()` は reject しないため、await すると
   来ないパッケージにページ全体が張り付きます。詳細は

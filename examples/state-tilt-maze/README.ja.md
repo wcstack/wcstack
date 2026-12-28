@@ -1,10 +1,10 @@
-# tilt + accelerometer + raf + wakelock + defined デモ（ボール迷路）
+# tilt + accelerometer + raf + wakelock + pointer-drag + defined デモ（ボール迷路）
 
 木製の迷路おもちゃ、あれの wcstack 版です。スマホを傾けてボールを転がし、
-4 つの穴を避けて旗までたどり着く。6 パッケージすべてに本物の役割があり、
+4 つの穴を避けて旗までたどり着く。7 パッケージすべてに本物の役割があり、
 **ゲームループもロードゲートも宣言的なタグ**です。
 
-> 同じゲームの `@wcstack/signals` コア版もあります — 迷路も 4 つのセンサー
+> 同じゲームの `@wcstack/signals` コア版もあります — 迷路も
 > I/O ノード（無改変）も同一: コア差し替えで何が変わるかの比較は
 > [`examples/signals-tilt-maze`](../signals-tilt-maze/) を参照。
 
@@ -14,6 +14,7 @@
 | `@wcstack/raf` | `<wcs-raf>` が 1 フレーム = 1 物理ステップを駆動（一級の `dt` 付き） |
 | `@wcstack/accelerometer` | シェイク検出（\|accel\| が 9.8 m/s² から大きく乖離）→ リスタート |
 | `@wcstack/wakelock` | `phase === "playing"` の**あいだだけ**画面を消灯させない |
+| `@wcstack/pointer-drag` | センサーが無くても、ボードをドラッグすると傾く |
 | `@wcstack/defined` | センサータグが register するまで Start を抑制。timeout 付きなので、import 失敗時はハングせず縮退する |
 | `@wcstack/state` | 物理・衝突・フェーズ管理・描画のすべて |
 
@@ -37,7 +38,7 @@ npx serve examples/state-tilt-maze
 
 ```
 <wcs-tilt> ──beta/gamma──▶ state.tiltBeta/tiltGamma ─┐
-ポインタドラッグ ──▶ state.simBeta/simGamma ─────────┤ get effBeta/effGamma
+<wcs-pointer-drag> ──move──▶ state.simBeta/simGamma ─┤ get effBeta/effGamma
                                                      ▼
 <wcs-raf> ──eventToken.tick (detail.dt)──▶ $on.frameTick ─▶ step(dt)
                                                      │  速度積分・衝突判定・
@@ -98,17 +99,14 @@ state.isPlaying ──active──▶ <wcs-wakelock> ──held──▶ HUD チ
 - **物理はトンネリング不能な設計。** `V_MAX`（260 px/s）×クランプ済み
   フレーム時間（40 ms）が壁の厚み 12 px を下回るため、軸分離の衝突判定が
   壁をすり抜けることは構造的にありません。
-- **ポインタキャプチャの罠。** `dragStart` はポインタをキャプチャしますが、
-  キャプチャは派生 `click` の宛先も変えてしまうため、Start オーバーレイ上で
-  キャプチャするとボタンの click が奪われます。そこでドラッグ開始を
-  `phase === "playing"`（ボードにオーバーレイが無い唯一のフェーズ）に
-  ゲートしています。
-- **ドラッグのリスナーは `#direct`。** `dragStart` と `dragMove` は
-  `e.currentTarget` を読む（ポインタのキャプチャとボードの大きさの計測）ので、
-  `onpointerdown#direct:` / `onpointermove#direct:` で束縛しています。
-  `@wcstack/state` 3.x はどの `on*:` も要素に付けますが、4.0 は `on*:` を
-  ルートへ委譲し、そこでは `currentTarget` がルートになります。`#direct` を
-  付けるとリスナーは要素に残ります。
+- **ドラッグもタグ。** `<wcs-pointer-drag target=".board">` がポインタを捕まえ、
+  ボードの外へ出ても追い、位置をただの数値で伝えます。`inset` はポインタから
+  ボードの各辺までの距離です。state はそれを傾きに変えるだけで、要素も
+  ポインタのイベントも見ません。
+- **オーバーレイの下からはドラッグしない。** ドラッグは離したときの click を
+  捨てるので、Start ボタンの上で少し動いたクリックをドラッグにしては
+  いけません。それを `handle` の CSS で書いています:
+  `.board:not(:has(.overlay))` は、オーバーレイが無い間だけボードに一致します。
 
 ## 検証済み
 
