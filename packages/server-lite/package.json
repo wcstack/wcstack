@@ -1,7 +1,6 @@
 {
   "name": "@wcstack/server-lite",
   "version": "5.1.0",
-  "private": true,
   "description": "Server-side rendering for wcstack pages without a DOM: the same HTML as @wcstack/server, written as text.",
   "type": "module",
   "main": "./dist/index.esm.js",
