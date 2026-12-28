@@ -141,3 +141,30 @@ test.describe("ssr-router — 行のリンク・ルートの head・レイアウ
     expect(errors).toEqual([]);
   });
 });
+
+test.describe("ssr-router-index — / のルートの中の index のルート", () => {
+  for (const [path, view] of [["", "home"], ["users", "users"]]) {
+    test(`サーバーの DOM をそのまま引き取る: /${path}`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await page.goto(`/ssr-router-index/${path}`);
+      await expect(page.locator("#section")).toHaveText(view);
+      await expect(page.locator("wcs-outlet[data-wcs-ssr]")).toHaveCount(0);
+      const kept = await page.evaluate(() => {
+        const before = (window as any).__ssrNodes as Element[];
+        const now = Array.from(document.querySelectorAll(".kept"));
+        return { count: before.length, same: before.length === now.length && before.every((n, i) => n === now[i]) };
+      });
+      expect(kept).toEqual({ count: 2, same: true });
+      // 外側のルートは行き来しても残り、中の内容だけが替わる
+      await page.locator("#search").fill("typed");
+      const other = view === "home" ? "users" : "home";
+      await page.getByRole("link", { name: other }).click();
+      await expect(page.locator("#view")).toHaveText(other);
+      await page.getByRole("link", { name: view }).click();
+      await expect(page.locator("#view")).toHaveText(view);
+      await expect(page.locator("#search")).toHaveValue("typed");
+      await expect(page.locator("li")).toHaveCount(view === "home" ? 2 : 0);
+      expect(errors).toEqual([]);
+    });
+  }
+});

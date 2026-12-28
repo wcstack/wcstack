@@ -33,6 +33,7 @@ import {
   ROUTE_PH_PREFIX,
   ROUTE_START_PREFIX,
   SSR_OUTLET_ATTR,
+  routeKey,
 } from "../ssrMarkers.js";
 
 interface NavigateEventLike {
@@ -1009,7 +1010,7 @@ export class Router extends HTMLElement implements IRouter {
   /**
    * サーバー描画済み outlet の採用（docs/ssr-router-design.md §4）。
    *
-   * 検証（一意な absolutePath・マーカーの整合・現在 URL のマッチとの一致）を
+   * 検証（一意なキー・マーカーの整合・現在 URL のマッチとの一致）を
    * **すべて DOM 変更の前に**行い、途中で断念しても半採用状態を残さない。
    * 成立すれば DOM 変更ゼロで「すでにナビゲート済み」の状態を確立する —
    * state がハイドレートしたバインディングは採用ノード上で生きたままになる。
@@ -1022,16 +1023,16 @@ export class Router extends HTMLElement implements IRouter {
 
     // --- 検証相 ---
 
-    // absolutePath → route の一意対応。重複定義（parse が警告するケース）は
+    // キー（routeKey）→ route の一意対応。重複定義（parse が警告するケース）は
     // マーカーの突合キーが曖昧になるため採用不能
     const routesByPath = new Map<string, IRoute>();
     let duplicated = false;
     this._forEachRoute((route) => {
-      if (routesByPath.has(route.absolutePath)) {
+      if (routesByPath.has(routeKey(route))) {
         duplicated = true;
         return;
       }
-      routesByPath.set(route.absolutePath, route);
+      routesByPath.set(routeKey(route), route);
     });
     if (duplicated) return false;
 
@@ -1099,7 +1100,7 @@ export class Router extends HTMLElement implements IRouter {
     matchResult.lastPath = this._path;
     if (matchResult.routes.length !== startByPath.size) return false;
     for (const route of matchResult.routes) {
-      if (!startByPath.has(route.absolutePath)) return false;
+      if (!startByPath.has(routeKey(route))) return false;
     }
 
     // placeholder の集合はサーバー出力の形と**完全一致**でなければならない。
@@ -1109,11 +1110,11 @@ export class Router extends HTMLElement implements IRouter {
     // placeholder を fresh クローンの内容から奪い、当該ルートを到達不能にする
     const requiredPh = new Set<string>();
     for (const route of this.routeChildNodes) {
-      requiredPh.add(route.absolutePath);
+      requiredPh.add(routeKey(route));
     }
     for (const matched of matchResult.routes) {
       for (const child of matched.routeChildNodes) {
-        requiredPh.add(child.absolutePath);
+        requiredPh.add(routeKey(child));
       }
     }
     if (phByPath.size !== requiredPh.size) return false;
@@ -1138,8 +1139,8 @@ export class Router extends HTMLElement implements IRouter {
     //   生成する Link の所有物で、childNodeArray には決して入らない。入れると
     //   hide → show の往復で Link 自身の anchor 管理と二重になり anchor が重複する
     for (const route of matchResult.routes) {
-      const start = startByPath.get(route.absolutePath)!.comment;
-      const end = endByPath.get(route.absolutePath)!.comment;
+      const start = startByPath.get(routeKey(route))!.comment;
+      const end = endByPath.get(routeKey(route))!.comment;
       const nodes: Node[] = [];
       const linkOwnedAnchors = new Set<Node>();
       let node: Node | null = start.nextSibling;
@@ -1240,17 +1241,17 @@ export class Router extends HTMLElement implements IRouter {
     // 警告はサーバーでは誤誘導になるため、warn 無しで直接差し出す。
     this._offerInitialContentToBinder();
     // ハイドレーションマーカー（Phase 2 の入力、§3.3）。キーは placeholder の
-    // UUID ではなく absolutePath — UUID はパースごとに再生成されクライアントと
+    // UUID ではなく routeKey（absolutePath から決まる）— UUID はパースごとに再生成されクライアントと
     // 一致しない。absolutePath は同一 template から決定的に導ける。
     // placeholder コメントも同じ理由で安定キーへ書き換える — クライアントの採用は
     // これを自分の placeholder（クライアント側インスタンス）と差し替える。
     this._forEachRoute((route) => {
-      route.placeHolder.data = `${ROUTE_PH_PREFIX}${route.absolutePath}`;
+      route.placeHolder.data = `${ROUTE_PH_PREFIX}${routeKey(route)}`;
     });
     (this.outlet as unknown as Element).setAttribute(SSR_OUTLET_ATTR, '');
     for (const route of this.outlet.lastRoutes) {
       // 終了マーカーは showRoute が置いた route.endMarker をそのまま使う
-      route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${route.absolutePath}`));
+      route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${routeKey(route)}`));
     }
   }
 

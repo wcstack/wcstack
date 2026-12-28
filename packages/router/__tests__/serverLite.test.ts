@@ -123,8 +123,8 @@ describe("ルート", () => {
 
   it("親と index の子は同じパスでも、別のルート", () => {
     const admin = (): Any => page(router({}, route({ path: "/" }, "A", route({ index: "" }, "home"), route({ path: "x" }, "X"))));
-    expect(outlet(html(admin()))).toContain("<!--@@wcs-route-start:/-->A<!--@@wcs-route-ph:/--><!--@@wcs-route-start:/-->home<!--@@wcs-route-end:/-->");
-    expect(outlet(html(admin(), "http://h/x"))).toContain("A<!--@@wcs-route-ph:/--><!--@@wcs-route-ph:/x--><!--@@wcs-route-start:/x-->X");
+    expect(outlet(html(admin()))).toContain("<!--@@wcs-route-start:/-->A<!--@@wcs-route-ph://--><!--@@wcs-route-start://-->home<!--@@wcs-route-end://-->");
+    expect(outlet(html(admin(), "http://h/x"))).toContain("A<!--@@wcs-route-ph://--><!--@@wcs-route-ph:/x--><!--@@wcs-route-start:/x-->X");
   });
 
   it.each([

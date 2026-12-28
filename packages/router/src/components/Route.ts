@@ -3,7 +3,7 @@ import { config } from "../config.js";
 import { raiseError } from "../raiseError.js";
 import { IRouteMatchResult, IRoute, IRouter, GuardHandler, GuardData, ISegmentInfo } from "./types.js";
 import { RouteCore } from "../core/RouteCore.js";
-import { ROUTE_END_PREFIX } from "../ssrMarkers.js";
+import { ROUTE_END_PREFIX, routeKey } from "../ssrMarkers.js";
 
 // NOTE: `static wcBindable` は宣言しない — RouteCore.ts 冒頭の NOTE を参照
 // （docs/router-state-contract-design.md §5.1 / D2）。
@@ -55,7 +55,7 @@ export class Route extends HTMLElement implements IRoute {
   /** ルートの内容の終わり（IRoute.endMarker。文面は SSR の終了マーカーと同じ） */
   get endMarker(): Comment {
     if (typeof this._endMarker === 'undefined') {
-      this._endMarker = document.createComment(`${ROUTE_END_PREFIX}${this.absolutePath}`);
+      this._endMarker = document.createComment(`${ROUTE_END_PREFIX}${routeKey(this)}`);
     }
     return this._endMarker;
   }
