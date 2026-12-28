@@ -2385,4 +2385,35 @@ describe("wcs-fetch:response はエラー時にも発火する（例の成功ガ
     expect(responses[0].value).toBeNull();
     expect(responses[0].status).toBe(0);
   });
+
+  it("disconnectedCallback が Core.dispose() を呼び出して objectURL を解放する", async () => {
+    const blob = new Blob(["hello"], { type: "text/plain" });
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/octet-stream" }),
+      blob: () => Promise.resolve(blob),
+    } as unknown as Response);
+
+    const createSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:wcs-disconnect-test");
+    const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    try {
+      const el = document.createElement("wcs-fetch") as Fetch;
+      el.setAttribute("url", "/api/file");
+      el.setAttribute("manual", "");
+      el.setAttribute("response-type", "blob");
+      document.body.appendChild(el);
+
+      await el.fetch();
+      expect(el.objectURL).toBe("blob:wcs-disconnect-test");
+
+      el.remove();
+      expect(revokeSpy).toHaveBeenCalledWith("blob:wcs-disconnect-test");
+      expect(el.objectURL).toBeNull();
+    } finally {
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+    }
+  });
 });

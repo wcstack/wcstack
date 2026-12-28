@@ -76,4 +76,22 @@ describe('scanDeclaredBindings', () => {
       document.body.innerHTML = '';
     }
   });
+
+  it('引用符内の区切り文字（; : |）やエスケープを誤分割しないこと', () => {
+    const root = build(
+      `<span data-wcs="textContent|defaults('a\\':b'): items|join(';')|defaults(':')|join('|'); title: name|defaults(&quot;a\\'b&quot;)"></span>`,
+    );
+    const result = scanDeclaredBindings(root);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({
+      propName: "textContent|defaults('a\\':b')",
+      path: 'items',
+      filters: ["join(';')", "defaults(':')", "join('|')"],
+    });
+    expect(result[1]).toMatchObject({
+      propName: 'title',
+      path: 'name',
+      filters: [`defaults("a\\'b")`],
+    });
+  });
 });

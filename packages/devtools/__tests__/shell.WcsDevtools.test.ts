@@ -1346,8 +1346,19 @@ describe('WcsDevtools shell', () => {
 
         rows[0].click();
         expect(shadowOf(devtools).querySelectorAll('.hl-box')).toHaveLength(1);
-        vi.advanceTimersByTime(2000);
+        // 1500ms 後に再クリックするとタイマーが延長され、さらに 500ms 後も残ること
+        vi.advanceTimersByTime(1500);
+        rows[0].click();
+        vi.advanceTimersByTime(500);
+        expect(shadowOf(devtools).querySelectorAll('.hl-box')).toHaveLength(1);
+        vi.advanceTimersByTime(1500);
         expect(shadowOf(devtools).querySelectorAll('.hl-box')).toHaveLength(0);
+
+        // ハイライト表示中に disconnect すると待機中タイマーが解除されること
+        rows[0].click();
+        expect(shadowOf(devtools).querySelectorAll('.hl-box')).toHaveLength(1);
+        devtools.remove();
+        expect(vi.getTimerCount()).toBe(0);
       } finally {
         vi.useRealTimers();
       }

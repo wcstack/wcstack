@@ -224,16 +224,11 @@ export class Fetch extends HTMLElement {
   set trigger(value: boolean) {
     const v = !!value;
     if (v) {
-      // Skip when url is empty. fetch() is fire-and-forget here (its returned
-      // promise is intentionally only chained with .finally() to reset the flag,
-      // never .catch()'d), and FetchCore.fetch() rejects on an empty url. Without
-      // this guard that rejection — re-thrown by .finally() — surfaces as an
-      // unhandled promise rejection. Mirrors the url-less guard in autoTrigger.
-      //
-      // Leave `_trigger` false (do not set it) and emit no event: nothing ran, so
-      // surfacing a `wcs-fetch:trigger-changed` "completion" would lie to observers.
-      // Keeping the flag false also avoids stalling — once url is provided, writing
-      // `true` again is a real false→true transition that triggers the fetch.
+      // Skip when url is empty: FetchCore.fetch() surfaces an error and resolves
+      // to null without issuing a request, and we must not flip `_trigger` or emit
+      // `wcs-fetch:trigger-changed` when nothing ran. Mirrors the url-less guard in
+      // autoTrigger; keeping the flag false also avoids stalling — once url is
+      // provided, writing `true` again is a real false→true transition.
       if (!this.url) {
         this._warnTriggerWithoutUrl();
         return;
@@ -366,8 +361,7 @@ export class Fetch extends HTMLElement {
         // (not the request the element starts as it connects with a url: a POST that is meant)
         if (resolveConnect === null) this._warnUnsafeAutoFetch();
         this._auto = true;
-        // fetch() cannot reject here: FetchCore swallows network/HTTP errors and
-        // only rejects on an empty url, which the `url` guard above rules out.
+        // FetchCore.fetch() is never-throw and always resolves.
         this.fetch().finally(() => resolveConnect?.());
       } else {
         resolveConnect?.();
@@ -375,13 +369,6 @@ export class Fetch extends HTMLElement {
     });
   }
 
-  /**
-   * The url changed and the request it starts is a change (POST, PUT, …) with no
-   * body: the method stays, and the body was sent once with the previous request.
-   * One element that both loads (by url) and posts (by method + body + trigger)
-   * sent an empty POST on every navigation after the first post, without a word
-   * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
-   */
   /**
    * A `trigger` written while `url` is empty does nothing (timing-and-firing-contract §1.5),
    * and said nothing: a `trigger` before `url` in one `data-wcs` (bindings apply in the
@@ -418,6 +405,13 @@ export class Fetch extends HTMLElement {
     );
   }
 
+  /**
+   * The url changed and the request it starts is a change (POST, PUT, …) with no
+   * body: the method stays, and the body was sent once with the previous request.
+   * One element that both loads (by url) and posts (by method + body + trigger)
+   * sent an empty POST on every navigation after the first post, without a word
+   * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
+   */
   private _warnUnsafeAutoFetch(): void {
     const method = this.method;
     if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
@@ -606,7 +600,7 @@ export class Fetch extends HTMLElement {
   connectedMoveCallback(): void {}
 
   disconnectedCallback(): void {
-    this.abort();
+    this._core.dispose();
     // Reset the same-value guard so a remount (reconnect with the same url)
     // refetches rather than being skipped as a duplicate.
     this._lastFetchedUrl = null;

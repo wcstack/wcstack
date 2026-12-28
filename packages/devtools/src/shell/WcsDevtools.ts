@@ -229,6 +229,7 @@ export class WcsDevtools extends HTMLElement {
   private _failuresButton: HTMLButtonElement | null = null;
   private _timelineHeading: HTMLElement | null = null;
   private _highlightLayer: HTMLElement | null = null;
+  private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private _dirtyPanes: Set<PaneName> = new Set();
   private _renderScheduled: boolean = false;
   private _selectedRosterKey: string | null = null;
@@ -290,6 +291,10 @@ export class WcsDevtools extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    if (this._highlightTimer !== null) {
+      clearTimeout(this._highlightTimer);
+      this._highlightTimer = null;
+    }
     this._removeCoreListener?.();
     this._removeCoreListener = null;
     this._core?.disconnect();
@@ -1317,6 +1322,10 @@ export class WcsDevtools extends HTMLElement {
   private _highlightNodes(nodes: readonly Node[]): void {
     // shadowRoot 構築後にしか呼ばれない（各リスナーは _buildShadow 内で配線される）
     const layer = this._highlightLayer!;
+    if (this._highlightTimer !== null) {
+      clearTimeout(this._highlightTimer);
+      this._highlightTimer = null;
+    }
     layer.replaceChildren();
     const seen = new Set<Element>();
     for (const node of nodes) {
@@ -1335,7 +1344,8 @@ export class WcsDevtools extends HTMLElement {
       layer.append(box);
     }
     // 2 秒後に自動で消す（追従はしない — クリック時スナップショット表示）
-    setTimeout(() => {
+    this._highlightTimer = setTimeout(() => {
+      this._highlightTimer = null;
       layer.replaceChildren();
     }, 2000);
   }

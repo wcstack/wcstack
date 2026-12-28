@@ -1030,7 +1030,9 @@ let stateImports = 0;
  * あるから（`const rows = []; export default { rows, … }`）— 描画がその中へ書いた値は残る。
  */
 function ownState(state: Record<string, any>): Record<string, any> {
-  return typeof state === 'object' ? Object.create(Object.getPrototypeOf(state), Object.getOwnPropertyDescriptors(state)) : state;
+  return typeof state !== 'object' || state === null || Array.isArray(state)
+    ? state
+    : Object.create(Object.getPrototypeOf(state), Object.getOwnPropertyDescriptors(state));
 }
 
 /**
