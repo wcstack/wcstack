@@ -1,0 +1,172 @@
+# 設計: DOM を使わないサーバー描画（`@wcstack/server-lite`）
+
+[English](./server-lite-design.md)
+
+- **状態**: 提案（2026-12-28）。パッケージを分けることと名前は著者が決めた（同日）。ほかは §9 の判断を待つ。
+- **一言で**: happy-dom を使わずに、`@wcstack/server` と同じ HTML を文字列で組み立てる。描けないページは、黙って違う HTML を出さず、理由を言うエラーにする。
+- **根拠**: 2026-12-28 の試作。数字はすべてその実測で、製品のコードの数字ではない。
+
+---
+
+## 1. 2 つのパッケージの役割
+
+| | `@wcstack/server` | `@wcstack/server-lite` |
+|---|---|---|
+| 約束 | どのページも描く（今と同じ） | 描けるページだけを描く。ほかはエラー |
+| happy-dom | 使う（約 20 MB） | 依存に無い |
+| 依存 | `server-lite`、`@wcstack/state`、`@wcstack/happy-dom` | `@wcstack/state`、`parse5`、`acorn` |
+| 向き | 自作の要素を使うページ、何でも描きたいとき | state・router・fetch で書いたページを速く軽く描きたいとき |
+
+`server` は、オプションを付けると中で `server-lite` を使い、描けないページだけを happy-dom に回す（§6）。文字列で描く実装は 1 つだけになる。
+
+試作で測ったこと:
+
+| 測ったもの | happy-dom | 文字列 |
+|---|---|---|
+| 1,000 行の一覧（state だけ） | 約 55 ms | 約 1 ms |
+| `examples/ssr-news` の 5 ページ（API の待ちを含む） | 8〜18 ms | 1.4〜3.2 ms |
+| state だけの無作為の 2,000 ページ | — | HTML はバイト単位で同じ |
+
+## 2. 使い方
+
+```js
+import { renderToString, checkPage } from "@wcstack/server-lite";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const elements = [fetchElements, routerElements];
+const body = await renderToString(html, { url: request.url, elements, resolveModule });
+```
+
+| オプション | 意味 |
+|---|---|
+| `url` / `baseUrl` / `baseHref` / `resolveModule` / `timeoutMs` | `@wcstack/server` と同じ |
+| `elements` | サーバーで動かすタグ。渡さないパッケージのタグは書いたまま出力し、クライアントが動かす（`server` で bootstrap しないのと同じ） |
+
+- `bootstraps` は受け取らない。中身の見えない関数で、DOM のクラスを定義するものだから。渡すと `TypeError`。
+- `concurrent` は無い。グローバルの `document` を差し替えないので、いつも同時に描ける。
+- HTML ごとの準備（解析と、束縛の組み立て）は覚えておき、2 回目からは値を入れるだけにする。覚える数には上限を置く。
+
+### 描けないページ
+
+```js
+try { await renderToString(html, options); }
+catch (e) { if (e.code === "wcs/ssr-unsupported") console.error(e.reasons); }
+// [{ message: 'the property "volume" of <audio>', line: 12, column: 5 }]
+```
+
+**本番の最初のリクエストで知るのでは遅い**ので、ページのコードを動かさずに同じ判定をする関数を付ける。
+
+```js
+const { ok, reasons } = await checkPage(html, { url, elements, resolveModule });
+```
+
+`checkPage` は、最初の 1 つで止まらず、見つけた理由をすべて行番号付きで返す。README では、CI でページごとに呼ぶテストを勧める。
+
+## 3. 判定
+
+描けるかどうかは、**ページのコードを動かす前に**決める。後から分かると、`$connectedCallback` の API 呼び出しが 2 回になり得るため。
+
+1. **テンプレート**: 解析して束縛を組み立てる。描き方を知らないものがあれば、そこで断る。
+2. **状態のコード**: `acorn` で読み、`document`・`window`・`location` など DOM の名前を変数として使っていれば断る。相対パスで import したファイルも読む。
+3. **動かしてから**: 上の 2 つで見えないのは、import したパッケージの中で DOM の名前を読むコードだけ。`server-lite` では Node の普通の `ReferenceError` になる。`server` の中で使うときの扱いは §6。
+
+**知らないものは断る**、が原則である。たとえばプロパティを属性に写す表に無いプロパティは、無視せず断る。
+
+## 4. 何が描けるか
+
+試作で描けるもの:
+
+- state: `{{ }}`、`for:`、`if:`（`elseif:` / `else:`）、`class.` / `attr.` / `style.`、`html:` / `textContent:`、フォームの主な部品、フィルター、getter、`$connectedCallback`、`$listKeys`、`$recursion`
+- router: 入れ子のルート、パラメータ、fallback、レイアウト（ページの中の `<template>`）、`<wcs-link>`、クライアントが引き取るための目印
+- fetch: `<wcs-fetch>` とヘッダー、本文、結果の束縛
+
+リポジトリの例のうち、`server` が描けた 64 ページで、文字列で描けたのは 30 ページだった。残り 34 ページの理由:
+
+| 理由 | ページ数 | 方針 |
+|---|---|---|
+| コンポーネントの定義や shadow root がある | 9 | 断る |
+| 状態のコードが `document` / `location` / `customElements` を使う | 10 | 断る。`location` は §9 の 3 |
+| `<wcs-router>` の `leaveConfirm` の束縛 | 5 | **最初の版で描く**（サーバーでは何もしない） |
+| `<progress>` / `<meter>` の `value`、`valueAsNumber` | 3 | **最初の版で描く** |
+| `for:` や `<optgroup>` で作る `<select>` の束縛 | 2 | **最初の版で描く** |
+| volume、コンポーネントの状態 | 2 | 後で検討 |
+| 束縛のコメント、`<wcs-infinite-scroll>` | 2 | **最初の版で描く** |
+| 状態の `$behavior` | 1 | 後で検討 |
+
+「最初の版で描く」の 12 ページは、書いた理由の次に別の理由が見つかることもある（試作は最初の 1 つで止まる）。描けるページは最大で 42 になる。
+
+このほか、2 つ目の `<wcs-state>`、`#init=`、スプレッド、ファイルから読むレイアウトも試作では断っている。最初の版の後、使われ方を見て足す。
+
+## 5. コードの置き場所
+
+| 置き場所 | 中身 |
+|---|---|
+| `@wcstack/state/string`（新しい入口） | テンプレートから束縛を組み立て、エンジンの値で文字列にする |
+| `@wcstack/fetch/server-lite`、`@wcstack/router/server-lite`（新しい入口） | それぞれのタグの描き方。`FetchCore`、`RouteCore`、`matchRoutes` をそのまま使う |
+| `protocol/string-elements.ts` | `elements` に渡すものの型。同期スクリプトで各パッケージに写す |
+| `@wcstack/server-lite` | HTML の解析（parse5）、状態のコードの読み込みと判定（acorn）、時間の上限、`checkPage` |
+
+**state の描画を state に置く理由**: エンジンの行や経路の読み方は公開していない内部で、`server-lite` に置くと内部を公開するか写しを持つことになる。state に置けば、エンジンを変えた PR のテストで一緒に確かめられる。
+
+- `dist/headless.js` と同じく、単独で束ねたファイルにする。分割ビルドの入口にすると、ブラウザのコアの大きさが増えるため（[headless-state-design](./headless-state-design.ja.md) §4）。大きさは試作で gzip 約 32 KB。ブラウザには届かない。
+- **ブラウザ用のファイルは 1 バイトも変えない。** 大きさのゲートで確かめる。
+- parse5 は state に入れない。解析した木は `server-lite` が渡す。
+- 状態のコードを評価する `stateModule.ts` は、`server` から `server-lite` へ移す。`server` はそれを使い、`acorn` への直接の依存が無くなる。
+- `elements` の契約は、最初は wcstack の中だけのものとし、README に「公開の API ではない」と書く。自作の要素のために公開するのは、形が落ち着いてから。
+
+版は全パッケージで揃っているが、利用者が別の版を混ぜることはある。`elements` は自分の版を持ち、`server-lite` と major.minor が違えば、描く前に両方の版を言うエラーにする。
+
+## 6. `@wcstack/server` への組み込み
+
+```js
+await renderToString(html, { url, renderer: "auto", elements });
+```
+
+| `renderer` | 動き |
+|---|---|
+| `"dom"`（最初の版の既定） | 今と同じ |
+| `"auto"` | 文字列で描けるページは文字列で、ほかは happy-dom で描く |
+
+- `elements` は、文字列での描き方に加えて `bootstrap` を持つ。happy-dom で描くときはそれで要素を定義するので、同じ `elements` で両方が動く。
+- `bootstraps` が渡されたページは、いつも happy-dom で描く。
+- `onDecision` で、どちらで描いたかと理由を受け取れる。
+- happy-dom は、必要になった最初のページで読み込む。
+- **切り替えは、ページのコードが何かを始める前だけ。** 状態の評価の間に DOM の名前が読まれたら、happy-dom で描き直す。`$connectedCallback` や要素の仕事が始まった後なら、二重に実行しないようエラーにし、`renderer: "dom"` を案内する。
+- `"auto"` の描画は、`concurrent` と同じアクセサを通す。隣で happy-dom の描画が進んでいても、その `document` や `fetch` が見えないようにするため。
+
+## 7. 正しさの確かめ方
+
+**基準は `@wcstack/server` の出力である。** 次の違いだけを同じとみなす: 属性の順、空の `class`、テンプレートの番号。
+
+1. 個別の場合の比較（試作の `pages-el.mjs` の 27 件から始める）
+2. 無作為に作ったページの比較（fast-check。失敗した最小のページを出す）
+3. リポジトリの例のページの比較
+4. 実ブラウザで、`examples/ssr-news` を両方の描画で開き、引き取りと画面遷移の結果を比べる（e2e）
+
+1〜3 は `packages/server` のテストに置く。`server` は両方を持っているので、`server-lite` に happy-dom を入れずに済む。比較はコミット済みの dist ではなく、兄弟パッケージの `src` を使う。
+
+**state の束縛を 1 つ足したら、文字列の側にも足すか、断るかを決める必要がある。** 忘れると黙って違う HTML になるので、束縛の種類の一覧と突き合わせるテストを置き、足りなければ落とす。
+
+試作では、無作為のページのうち文字列で描いた 536 ページ中 535 ページが同じだった。違った 1 ページは happy-dom 側のもの（束縛したヘッダーが要求に入らない）で、実装のときに別の不具合として扱う。
+
+## 8. 進め方
+
+1 つずつ PR にする。
+
+1. `@wcstack/state/string` と、state だけのページを描く `@wcstack/server-lite`
+2. `@wcstack/fetch/server-lite` と `@wcstack/router/server-lite`
+3. `@wcstack/server` の `renderer: "auto"` と、比較のテスト
+4. 案内（README、`docs/server-frameworks/hono`）と、`examples/ssr-news` での使用
+
+公開の準備: 新しいパッケージの最初の npm 公開と Trusted Publishing の登録は、`@wcstack/turbo` と同じく著者が手で行う。`release.yml` では、state・fetch・router の後、server の前にビルドする。
+
+**この設計に入れないもの**: Node 以外（Cloudflare Workers など）での動作。今の状態の読み込みは `node:vm` を使っており、Workers で動くかは確かめていない。少しずつ送り出す描画（ストリーミング）も扱わない。
+
+## 9. 決めてほしいこと
+
+| | 問い | 勧め |
+|---|---|---|
+| 1 | `server` の既定をいつ `"auto"` にするか | 最初の版は `"dom"`。1 つ以上のマイナー版で使われた後に決める |
+| 2 | どの版に入れるか | 5.2 を待たせず、間に合わなければ 5.3 |
+| 3 | 状態のコードに、`url` から作った読み取り専用の `location` を見せるか | 最初の版では見せない。断る理由の中に数が多ければ足す |

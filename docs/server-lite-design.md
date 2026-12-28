@@ -1,0 +1,172 @@
+# Design: server rendering without a DOM (`@wcstack/server-lite`)
+
+[日本語](./server-lite-design.ja.md)
+
+- **Status**: proposed (2026-12-28). The author decided on a separate package and its name the same day; the rest waits for the answers to §9.
+- **In one line**: it writes the HTML `@wcstack/server` writes, as a string, with no happy-dom. A page it cannot draw is an error that says why, never different HTML in silence.
+- **Based on**: a prototype of 2026-12-28. Every number here was measured on it, not on product code.
+
+---
+
+## 1. What each package is for
+
+| | `@wcstack/server` | `@wcstack/server-lite` |
+|---|---|---|
+| Promise | Draws every page (as today) | Draws the pages it can. Any other is an error |
+| happy-dom | Used (about 20 MB) | Not a dependency |
+| Dependencies | `server-lite`, `@wcstack/state`, `@wcstack/happy-dom` | `@wcstack/state`, `parse5`, `acorn` |
+| For | Pages with elements of your own, or when anything must be drawn | Pages written with state, router and fetch, drawn fast and light |
+
+With an option, `server` uses `server-lite` inside and hands only the pages it cannot draw to happy-dom (§6). The string renderer exists once.
+
+Measured on the prototype:
+
+| What | happy-dom | String |
+|---|---|---|
+| A list of 1,000 rows (state only) | about 55 ms | about 1 ms |
+| The 5 pages of `examples/ssr-news` (with the wait for the API) | 8–18 ms | 1.4–3.2 ms |
+| 2,000 random pages, state only | — | The HTML is the same, byte for byte |
+
+## 2. Usage
+
+```js
+import { renderToString, checkPage } from "@wcstack/server-lite";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const elements = [fetchElements, routerElements];
+const body = await renderToString(html, { url: request.url, elements, resolveModule });
+```
+
+| Option | Meaning |
+|---|---|
+| `url` / `baseUrl` / `baseHref` / `resolveModule` / `timeoutMs` | As in `@wcstack/server` |
+| `elements` | The tags that run on the server. Those of a package not given are written as they are, and the client runs them (as `server` does without their bootstrap) |
+
+- `bootstraps` is not taken: it is an opaque function that defines DOM classes. Passing it is a `TypeError`.
+- There is no `concurrent`. No global `document` is replaced, so renders always run side by side.
+- The preparation of each HTML text (parsing it and building its bindings) is kept, so later renders only fill in values. How many are kept is limited.
+
+### A page it cannot draw
+
+```js
+try { await renderToString(html, options); }
+catch (e) { if (e.code === "wcs/ssr-unsupported") console.error(e.reasons); }
+// [{ message: 'the property "volume" of <audio>', line: 12, column: 5 }]
+```
+
+**The first request in production is too late to learn this**, so a function makes the same decision without running the page's code.
+
+```js
+const { ok, reasons } = await checkPage(html, { url, elements, resolveModule });
+```
+
+`checkPage` does not stop at the first reason: it returns every one it finds, with its line. The README will recommend a CI test that calls it for each page.
+
+## 3. The decision
+
+Whether a page can be drawn is decided **before any of its code runs**. Learned later, it could mean calling `$connectedCallback`'s API twice.
+
+1. **The template**: it is parsed and its bindings are built. Anything the renderer does not know how to draw is refused there.
+2. **The state's code**: it is read with `acorn`, and refused if it uses a DOM name (`document`, `window`, `location`, …) as a variable. Files it imports by a relative path are read too.
+3. **Once it runs**: the only thing the first two do not see is code inside an imported package that reads a DOM name. In `server-lite` that is Node's ordinary `ReferenceError`. §6 says what `server` does.
+
+The principle is to **refuse what is not known**. A property missing from the table that maps properties to attributes is refused, not ignored.
+
+## 4. What can be drawn
+
+The prototype draws:
+
+- state: `{{ }}`, `for:`, `if:` (`elseif:` / `else:`), `class.` / `attr.` / `style.`, `html:` / `textContent:`, the main form controls, filters, getters, `$connectedCallback`, `$listKeys`, `$recursion`
+- router: nested routes, params, the fallback, layouts (a `<template>` in the page), `<wcs-link>`, and the marks the client adopts
+- fetch: `<wcs-fetch>` with its headers and body, and bindings to its result
+
+Of the repository's example pages, `server` drew 64, and 30 of those were drawn as strings. Why the other 34 were not:
+
+| Reason | Pages | Plan |
+|---|---|---|
+| A component's definition or a shadow root | 9 | Refuse |
+| The state's code uses `document` / `location` / `customElements` | 10 | Refuse. For `location` see §9, 3 |
+| A binding to `<wcs-router>`'s `leaveConfirm` | 5 | **Draw in the first version** (it does nothing on a server) |
+| `value` of `<progress>` / `<meter>`, `valueAsNumber` | 3 | **Draw in the first version** |
+| A bound `<select>` built with `for:` or `<optgroup>` | 2 | **Draw in the first version** |
+| A volume, or a component's state | 2 | Consider later |
+| A comment binding, `<wcs-infinite-scroll>` | 2 | **Draw in the first version** |
+| The state's `$behavior` | 1 | Consider later |
+
+The 12 pages marked for the first version may have another reason behind the one listed (the prototype stops at the first). At most 42 pages will be drawn.
+
+The prototype also refuses a second `<wcs-state>`, `#init=`, a spread, and a layout read from a file. They can be added after the first version, by how the package is used.
+
+## 5. Where the code goes
+
+| Place | What it holds |
+|---|---|
+| `@wcstack/state/string` (a new entry) | Builds the bindings from a template, and writes the engine's values as a string |
+| `@wcstack/fetch/server-lite`, `@wcstack/router/server-lite` (new entries) | How each one's tags are drawn, with `FetchCore`, `RouteCore` and `matchRoutes` as they are |
+| `protocol/string-elements.ts` | The type of what `elements` takes, copied into each package by the sync script |
+| `@wcstack/server-lite` | Parsing the HTML (parse5), loading and checking the state's code (acorn), the time limit, `checkPage` |
+
+**Why state's drawing is in state**: how the engine reads rows and paths is internal. In `server-lite` it would need those internals published, or a copy of them. In state, the tests of a PR that changes the engine check it too.
+
+- It is a bundle of its own, like `dist/headless.js`: as an entry of the split build it would make the browser's core larger ([headless-state-design](./headless-state-design.md) §4). It is about 32 KB gzipped in the prototype, and never reaches a browser.
+- **The browser's files do not change by one byte.** The size gate checks it.
+- parse5 does not go into state. `server-lite` hands over the parsed tree.
+- `stateModule.ts`, which evaluates the state's code, moves from `server` to `server-lite`. `server` uses it from there and no longer depends on `acorn` directly.
+- The contract of `elements` is wcstack's own at first, and the README says it is not a public API. It is published for elements of your own once its shape has settled.
+
+All packages share one version, but an app can mix them. `elements` carry theirs, and when its major.minor differs from `server-lite`'s, an error names both before anything is drawn.
+
+## 6. In `@wcstack/server`
+
+```js
+await renderToString(html, { url, renderer: "auto", elements });
+```
+
+| `renderer` | What it does |
+|---|---|
+| `"dom"` (the default in the first version) | As today |
+| `"auto"` | Draws as a string where it can, and with happy-dom elsewhere |
+
+- `elements` carry a `bootstrap` besides their string drawing. A happy-dom render defines the elements with it, so the same `elements` serve both.
+- A page given `bootstraps` is always drawn with happy-dom.
+- `onDecision` receives which one drew the page, and why.
+- happy-dom is loaded by the first page that needs it.
+- **It switches only before the page's code has started anything.** If a DOM name is read while the state is evaluated, happy-dom draws the page again. Once `$connectedCallback` or an element's work has started, it is an error that points to `renderer: "dom"`, so that nothing runs twice.
+- An `"auto"` render goes through the same accessors as `concurrent`, so that it does not see the `document` or `fetch` of a happy-dom render running beside it.
+
+## 7. How it is checked
+
+**The reference is `@wcstack/server`'s output.** Only these differences count as the same: the order of attributes, an empty `class`, and the numbers of the templates.
+
+1. Individual cases (starting from the 27 of the prototype's `pages-el.mjs`)
+2. Random pages (fast-check, reporting the smallest page that fails)
+3. The repository's example pages
+4. In a real browser, `examples/ssr-news` drawn both ways, comparing the takeover and the navigation (e2e)
+
+1–3 go in `packages/server`'s tests: `server` has both renderers, so `server-lite` needs no happy-dom. They read the sibling packages' `src`, not the committed dist.
+
+**Whoever adds a binding to state has to add it to the string side too, or have it refused.** Forgetting would write different HTML in silence, so a test compares the string side with the list of binding kinds and fails when one is missing.
+
+In the prototype, 535 of the 536 random pages drawn as strings were the same. The one that differed is on happy-dom's side (a bound header missing from the request), and will be handled as a separate defect during the implementation.
+
+## 8. Steps
+
+One PR each.
+
+1. `@wcstack/state/string`, and an `@wcstack/server-lite` that draws pages with state only
+2. `@wcstack/fetch/server-lite` and `@wcstack/router/server-lite`
+3. `renderer: "auto"` in `@wcstack/server`, with the comparison tests
+4. Guides (the READMEs, `docs/server-frameworks/hono`), and its use in `examples/ssr-news`
+
+For publishing: the new package's first npm publish and its Trusted Publishing registration are done by the author by hand, as for `@wcstack/turbo`. `release.yml` builds it after state, fetch and router, and before server.
+
+**Not in this design**: running outside Node (Cloudflare Workers and the like). Loading the state uses `node:vm` today, and whether it runs on Workers has not been checked. Streaming is not covered either.
+
+## 9. To decide
+
+| | Question | Recommendation |
+|---|---|---|
+| 1 | When `"auto"` becomes `server`'s default | `"dom"` in the first version. Decide after it has been used for at least one minor release |
+| 2 | Which release it goes into | Do not hold 5.2 for it: 5.3 if it is not ready |
+| 3 | Whether the state's code sees a read-only `location` made from `url` | Not in the first version. Add it if many pages are refused for it |
