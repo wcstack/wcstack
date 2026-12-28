@@ -153,10 +153,46 @@ app.patch("/orders/:id", async (c) => {
 });
 ```
 
+## 6. 一覧をサーバーでも描く（任意）
+
+手順 5 の一覧は、wcstack が読み込まれるまで空です。Hono は JavaScript で動くので、Node の上なら、同じテンプレートから [`@wcstack/server`](../../packages/server/README.ja.md) で行を描けます。ページに `enable-ssr` を付け、本文を `renderToString()` に通します。
+
+```js
+// views.js — npm install @wcstack/server
+import { join } from "node:path";
+import { raw } from "hono/html";
+import { renderToString } from "@wcstack/server";
+
+export const drawLists = async (url, body) => raw(await renderToString(body.toString(), {
+  url,
+  // <wcs-state src="/orders.js"> is read from the disk
+  resolveModule: ({ pathname }) => join("public", pathname),
+}));
+
+export async function ordersPage(url, orders) {
+  return layout("Your orders", await drawLists(url, html`
+    ${seed({ orders })}
+    <wcs-state enable-ssr src="/orders.js"></wcs-state>
+    …手順 5 と同じマークアップ`));
+}
+
+// server.js
+app.get("/orders", async (c) => c.html(await ordersPage(c.req.url, await readOrders(c))));
+```
+
+行は最初の HTML に入り、wcstack はその要素をそのまま引き取ります。描き直しません。
+
+- **渡すのは本文だけで、ページ全体ではありません。** `renderToString()` が返すのは断片で、`<!doctype>` と `<html>` は残りません。
+- **ブラウザーの wcstack は、`@wcstack/server` と同じ major.minor にします。** 手順 1 の `<script>` には、`@5` の代わりにその版を書きます。
+- **`$connectedCallback` はサーバーで動き、ブラウザーでは動きません。** 注文一覧のページにはありません。手順 3 のフォームはそこで `document` を読むので、今のままにします。HTML はもともと揃っています。
+- **DOM を使わない描画**は 5.2（未リリース）から。`renderer: "auto"` は、描けるページを文字列で短い時間で描き、ほかは今までどおり描きます。このページは手順 2 の `mount=` があるので、後者です。[どのページが描けるか](../../packages/server/README.ja.md#dom-を使わない描画)。その描き方のサイトの例は [examples/ssr-news](../../examples/ssr-news/README.md) です。
+- 5.1 までは、このページでコンソールに `[wcs/rendered-copy]` が出ます。誤った警告で、ページは動きます。
+
+使用例に組み込み、Chromium で確かめました。リポジトリの使用例には入れていません。
+
 ## Hono での注意
 
 - 使用例は `@hono/node-server` を使って Node で動かし、状態のファイルは `serveStatic` が `public/` から配ります。Workers と Bun では動かしていません。
-- Hono は JavaScript で動くので、Node の上なら `@wcstack/server` を使って `for:` の行もサーバーで描けます。一覧が最初の HTML に入ります。素の Node サーバーでの例が [examples/ssr](../../examples/ssr/README.ja.md) にあります。Hono との組み合わせは試していません。
 
 ## ページを検査する
 

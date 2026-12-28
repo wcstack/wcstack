@@ -388,7 +388,7 @@ function read(start: Comment, keep: boolean, row?: Node[]): Node | null {
       if (startsMark(n, "wcs-[")) next = read(n as Comment, keep, own);
       else {
         own.push(n);
-        if (enters(n)) strip(n, keep);
+        if (enters(n)) strip(n, keep, true);
       }
     }
     n = next;
@@ -413,13 +413,17 @@ function read(start: Comment, keep: boolean, row?: Node[]): Node | null {
   return n;
 }
 
-/** Reads every region under `parent` (see read). */
-function strip(parent: Node, keep: boolean): void {
+/**
+ * Reads every region under `parent` (see read). In a region (`inner`), a mark in an element — where a `for:` /
+ * `if:` of the row or branch stands — is the server's too, not one of a copy of a drawn page (`[wcs/rendered-copy]`).
+ */
+function strip(parent: Node, keep: boolean, inner = false): void {
   for (let n: Node | null = parent.firstChild; n !== null; ) {
     if (startsMark(n, "wcs-[")) {
       n = read(n as Comment, keep);
     } else {
-      if (enters(n)) strip(n, keep);
+      if (inner && n.nodeType === 8) served.add(n);
+      if (enters(n)) strip(n, keep, inner);
       n = n.nextSibling;
     }
   }

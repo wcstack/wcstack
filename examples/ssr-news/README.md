@@ -11,6 +11,8 @@ node server.js --prod                  # pinned jsDelivr files with integrity=, 
 WCS_LOCAL=1 node examples/ssr-news/server.js   # from the repo root: render with and serve packages/*/dist (no install)
 ```
 
+`RENDERER=auto` draws the pages as text, without a DOM; `RENDERER=dom` with happy-dom. The HTML is the same. `auto` needs `@wcstack/server`, `router` and `fetch` 5.2 or later (not released yet), so it is the default with `WCS_LOCAL=1` only. The answer's `X-Renderer` header says which one drew the page (`string` or `dom`).
+
 `DELAY=<ms>` (or `?delay=<ms>` on an API URL) slows the API; `CACHE_TTL=<ms>` sets the rendered-HTML cache (default 5000, `0` off); `CLIENT=<version>` loads another client version than the one the page was rendered with. Articles and comments live in the server's memory.
 
 | URL | |
@@ -33,6 +35,7 @@ WCS_LOCAL=1 node examples/ssr-news/server.js   # from the repo root: render with
 
 - **State** is a file, `state.js` (`<wcs-state enable-ssr src="./state.js">`): the server imports it through `renderToString({ resolveModule })` (Node's loader reads no `http:` URL), the browser from `/state.js`. No inline script, so the CSP needs no nonce for it.
 - **The list** is loaded in `$connectedCallback` (on the server; the client skips it when it hydrates). **The article and its comments** are `<wcs-fetch>` elements whose `url` comes from the router's params through state; the server waits for those requests, so the page goes out with them. Their url getters return `null` once the route's data is loaded (`articleFor` / `commentsFor` in the snapshot), so hydration fetches nothing. A failed request keeps its url and offers Retry through `trigger:`.
+- **How the pages are drawn**: with `renderer: "auto"` and `elements: [fetchElements, routerElements]`, all five kinds of page are written as text, in 3–4 ms in place of 8–17 (medians on one machine, the API included). `onDecision` tells which renderer took a page, and logs why when it was happy-dom. With `RENDERER=dom` the packages are handed over as `bootstraps`.
 - **Links** are `<wcs-link>`, in rows and branches too: the server renders their `<a>`, the client adopts the server's rows.
 - **The head**: each route's `<wcs-head>` sets the title on the client; the server writes the `<title>` and description a crawler gets into the page it wraps around the output (it duplicates the state's `pageTitle`).
 - **HTTP status**: the not-found content carries `data-http-status="404"`, which the server looks for inside the rendered `<wcs-outlet>` only (the router's own `<template>` holds that markup too).
@@ -55,4 +58,4 @@ A first-time author built it from the public documents and the published 4.2.0; 
 
 ## Tests
 
-`e2e/tests/ssr-news.spec.ts` (Playwright, `WCS_LOCAL=1`, one server per worker on port 5000 + the worker index) checks what the server's HTML holds, that the client adopts the server's rows and requests nothing, the title per route, typing before hydration, posting (success, 422, 500, a double click, a reload), user content staying text, Back / Forward, preferences across a reload, a failed request and Retry, a missing article, and the site without JavaScript.
+`e2e/tests/ssr-news.spec.ts` (Playwright, `WCS_LOCAL=1`, one server per worker on port 5000 + the worker index) checks what the server's HTML holds, that the client adopts the server's rows and requests nothing, the title per route, typing before hydration, posting (success, 422, 500, a double click, a reload), user content staying text, Back / Forward, preferences across a reload, a failed request and Retry, a missing article, and the site without JavaScript. It runs with both renderers, and compares the HTML of the two.
