@@ -207,6 +207,41 @@ describe("SSR", () => {
     expect(Array.from(second.root.querySelectorAll("li")).map((li) => li.textContent)).toEqual(["a", "b", "c", "d"]);
   });
 
+  describe("何も入っていないテンプレート（空白だけも同じ）", () => {
+    const markup = (e: string): string => `<wcs-state enable-ssr></wcs-state>` +
+      `<div><template data-wcs="if: on">${e}</template><template data-wcs="else:"><b>off</b></template></div>` +
+      `<ul><template data-wcs="for: rows">${e}</template></ul>` +
+      `<ol><template data-wcs="for: rows"><li>{{ .n }}<template data-wcs="if: .on">${e}</template><template data-wcs="for: .in">${e}</template></li></template></ol>` +
+      `<p><template data-wcs="for: rows"><template data-wcs="if: .on">${e}</template></template></p>`;
+    const make = () => ({ on: true, rows: [{ n: 1, on: true, in: [1, 2] }, { n: 2, on: false, in: [] }] });
+
+    it.each([["空", ""], ["空白", " \n "]])("%s: サーバーは描き、空のテキストの印を残す", async (_name, e) => {
+      const html = await serverRender(markup(e), make());
+      expect(html).toMatch(/<!--wcs-p:[^>]+--><!--wcs-p:[^>]+--><!--wcs-\[:0--><!--wcs-e--><!--wcs-\]--><\/div>/);
+      expect(html).toMatch(/<ul><!--wcs-p:[^>]+--><!--wcs-\[-->(?:<!--wcs-\|--><!--wcs-e-->){2}<!--wcs-\]--><\/ul>/);
+      expect(html).toMatch(/<li>1<!--wcs-if--><!--wcs-\[:0--><!--wcs-e--><!--wcs-\]--><!--wcs-for--><!--wcs-\[-->(?:<!--wcs-\|--><!--wcs-e-->){2}<!--wcs-\]--><\/li>/);
+    });
+
+    it("クライアントは引き取り、その後の変更も描く", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { root, write } = await clientLoad(await serverRender(markup(" "), make()), make(), (r) => {
+        first = r.querySelector("li")!;
+      });
+      const li = () => Array.from(root.querySelectorAll("li")).map((x) => x.textContent);
+      expect(root.querySelector("li")).toBe(first);
+      expect([root.querySelector("b"), li()]).toEqual([null, ["1", "2"]]);
+      await write((s) => { s.on = false; s.rows = s.rows.concat({ n: 3, on: true, in: [1] }); });
+      expect([root.querySelector("b")!.textContent, li()]).toEqual(["off", ["1", "2", "3"]]);
+      await write((s) => { s.on = true; s["rows.1.on"] = true; s.rows = s.rows.toReversed(); });
+      expect([root.querySelector("b"), li()]).toEqual([null, ["3", "2", "1"]]);
+      await write((s) => { s.rows = []; });
+      expect(li()).toEqual([]);
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+    let first: Element;
+  });
+
   it("サーバでは $stream を始めず（initial のまま）、クライアントで始める", async () => {
     const { temporal } = await import("../src/index");
     installFeatures([temporal]);
