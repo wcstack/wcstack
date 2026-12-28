@@ -30,6 +30,7 @@ const NOT_SPOKEN_BY_STATE: Readonly<Record<string, string>> = {
     "the reader's own result types; state reads declarations itself (src/dom/wc.ts), with the keys of wc-bindable.ts",
   "upgrade-properties.ts": "a helper for the I/O node shells; it declares no shape",
   "css-states.ts": "a helper for the I/O node shells; it declares no shape",
+  "config-store.ts": "a helper for package configuration stores; it declares no shape",
 };
 
 /** The member names of every interface in a canonical source, by interface. */

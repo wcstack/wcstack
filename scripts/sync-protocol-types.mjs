@@ -41,6 +41,8 @@ const canonicalDefineElementTestPath = join(repoRoot, "protocol", "define-elemen
 const canonicalDefineElementRegistrationTestPath = join(repoRoot, "protocol", "define-element.registration.test.ts");
 const canonicalCssStatesPath = join(repoRoot, "protocol", "css-states.ts");
 const canonicalCssStatesTestPath = join(repoRoot, "protocol", "css-states.test.ts");
+const canonicalConfigStorePath = join(repoRoot, "protocol", "config-store.ts");
+const canonicalConfigStoreTestPath = join(repoRoot, "protocol", "config-store.test.ts");
 
 // Packages that declare the strict wc-bindable manifest contract and must stay in sync.
 const TARGET_PACKAGES = [
@@ -113,6 +115,9 @@ const DEFINE_ELEMENT_REGISTRATION_TARGET_PACKAGES = DEFINE_ELEMENT_TARGET_PACKAG
 // CSS CustomStateSet (`:state()`) reflection helpers shared by I/O node Shells (excludes router and scroll).
 const CSS_STATES_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES.filter((pkg) => pkg !== "router" && pkg !== "scroll");
 
+// Shared config store helpers (`deepFreeze`, `deepClone`, `createConfigStore`) for packages with standard config.ts.
+const CONFIG_STORE_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES;
+
 // --- Completeness guards ---------------------------------------------------
 // Two failure modes the stale-compare below cannot see:
 //   (1) a new canonical file lands in /protocol/ without being registered here
@@ -140,6 +145,8 @@ const CANONICAL_SOURCES = new Set([
   "define-element.registration.test.ts",
   "css-states.ts",
   "css-states.test.ts",
+  "config-store.ts",
+  "config-store.test.ts",
 ]);
 
 function assertCanonicalDirComplete() {
@@ -237,6 +244,9 @@ function main() {
   const cssStatesContent = expectedContent(canonicalCssStatesPath, "css-states.ts");
   const cssStatesTestContent = expectedContent(canonicalCssStatesTestPath, "css-states.test.ts")
     .replace('from "./css-states.js"', 'from "../src/protocol/cssStates.js"');
+  const configStoreContent = expectedContent(canonicalConfigStorePath, "config-store.ts");
+  const configStoreTestContent = expectedContent(canonicalConfigStoreTestPath, "config-store.test.ts")
+    .replace('from "./config-store.js"', 'from "../src/protocol/configStore.js"');
   const targets = [
     ...TARGET_PACKAGES.map((pkg) => ({ pkg, fileName: "wcBindable.ts", content: typeContent })),
     ...READER_TARGET_PACKAGES.map((pkg) => ({ pkg, fileName: "wcBindableReader.ts", content: readerContent })),
@@ -306,6 +316,17 @@ function main() {
       pkg,
       fileName: "protocol.cssStates.test.ts",
       content: cssStatesTestContent,
+      dir: ["__tests__"],
+    })),
+    ...CONFIG_STORE_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "configStore.ts",
+      content: configStoreContent,
+    })),
+    ...CONFIG_STORE_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "protocol.configStore.test.ts",
+      content: configStoreTestContent,
       dir: ["__tests__"],
     })),
   ];
