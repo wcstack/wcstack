@@ -40,6 +40,7 @@ import { hooks } from "../hooks";
 import { VERSION } from "../version";
 import { isOuter, setsContent, templateContent, textSpec, walkBindings, walked } from "../dom/plan";
 import { majorMinor } from "./element";
+import { convertMarkup, names } from "./markup";
 import { forgetRegistries } from "../element";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 /** The snapshot element's tag (`config.tagNames.ssr`, `wcs-ssr` by default). */
@@ -350,6 +351,12 @@ let served = new WeakSet<Node>();
 
 /** Regions waiting for their view, by the node right before them (a view's anchor). */
 const held = new Map<Node, Region>();
+
+/** The views of another server's rows (markup.ts) that did not take them as they were; null: not such a page. */
+let drift: Set<string> | null = null;
+/** The lists that took every row of their region: a row after it is one the server did not draw. */
+let spent = new WeakSet<Node>();
+const drifted = (anchor: Node): void => void drift?.add(names.get(anchor)!);
 
 /**
  * The Light DOM components of a page being hydrated, by host: their content is bound by their own
@@ -728,6 +735,22 @@ export function hydrate(engine: Engine): void {
   const found = ssr?.localName === tag();
   const version = found ? ssr!.getAttribute("version") : null;
   const same = version === null || majorMinor(version) === majorMinor(VERSION);
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const container = root.nodeType === 9 ? (root as Document).body : root;
+  const format = found ? "" : el.getAttribute("enable-ssr")!;
+  if (format.startsWith("markup-")) {
+    // the rows of a server that does not run wcstack (see markup.ts): the state is the page's own, and its
+    // $connectedCallback has not run anywhere
+    const inner = convertMarkup(container, format, (e) => scoped(e) || e.hasAttribute(config.bindAttributeName + "-ignore"));
+    drift = new Set();
+    spent = new WeakSet();
+    adoptPage(engine, container, () => {
+      for (const anchor of inner) served.add(anchor);
+      mend(container);
+      strip(container, true);
+    });
+    return;
+  }
   if (same) {
     // the server ran $connectedCallback; the client does not
     const e = engine as any;
@@ -758,28 +781,40 @@ export function hydrate(engine: Engine): void {
     // the snapshot holds the server's volume data too: a volume adopts it (scopes/volume.ts)
     (engine as any).hydrated = true;
   }
-  const root = el.getRootNode() as Document | ShadowRoot;
   for (const r of Array.from(root.querySelectorAll(`[${RAW_ATTR}]`))) {
     r.textContent = r.getAttribute(RAW_ATTR);
     r.removeAttribute(RAW_ATTR);
   }
-  const container = root.nodeType === 9 ? (root as Document).body : root;
   // (its templates are not the page's markup: out before the page is walked)
   ssr!.remove();
   // back to the page as written (see prepare, legacy)
   const undo = (c: Node): void => (old ? legacy(c, ssr!, fresh) : prepare(c, ssr!, same));
   if (!same) plan(engine, root, container, undo);
+  adoptPage(engine, container, () => undo(container), same);
+}
+
+/** Reads the server's regions (`read`), and has the page's walk, which runs now, adopt them. */
+function adoptPage(engine: Engine, container: Node, read: () => void, adopts = true): void {
   (engine as any).served = served = new WeakSet();
   // (taken before the page is bound, which writes the state's values; given back right after)
   queueMicrotask(typed(container));
-  undo(container);
-  if (same) {
+  read();
+  if (adopts) {
     // only while the page is adopted — its walk, which runs now: every other block is built with one
     // null check. What no view took then goes before anything else runs
     hooks.adopt = adopt;
     queueMicrotask(() => {
-      release();
+      // (a list around another is after it: what goes with it is not told about)
+      for (const [key, r] of [...held].reverse()) {
+        if (r.rows.length > 0 && key.isConnected) drifted(key);
+        drop(r);
+      }
+      held.clear();
       hooks.adopt = null;
+      if (drift?.size) {
+        console.warn(`[@wcstack/state] [wcs/server-markup] ${[...drift].join(", ")}: what the server drew is not what the state and the template draw, and was drawn again. The server's rows and the page's data must be the same list, and each row the same elements as the template (render both from one partial).`);
+      }
+      drift = null;
     });
   }
 }
@@ -830,6 +865,7 @@ export function ssrMark(engine: Engine, node: Node, source: Element | string | S
     if (r !== undefined) {
       held.delete(source as Element);
       held.set(node, r);
+      names.set(node, names.get(source as Element)!);
     }
   }
 }
@@ -874,6 +910,7 @@ function fits(plan: RowPlan, own: Node[]): boolean {
  * nodes, left where they are (the view inserts nothing, and no custom element in them is disconnected).
  */
 export function adopt(plan: RowPlan, anchor: Node, isFor: boolean): ChildNode[] | null {
+  if (spent.has(anchor)) drifted(anchor);
   if (held.size === 0) return null;
   let key = anchor;
   let branch = 0;
@@ -899,15 +936,22 @@ export function adopt(plan: RowPlan, anchor: Node, isFor: boolean): ChildNode[] 
     // the server rendered another branch: it goes, this one is built
     held.delete(key);
     drop(r);
+    drifted(key);
     return null;
   }
   const nodes = r.rows.shift();
-  if (r.rows.length === 0) held.delete(key);
+  if (r.rows.length === 0) {
+    held.delete(key);
+    if (isFor) spent.add(anchor);
+  }
   // a view renders before its anchor (a branch before its own: the chain's anchors from it on), and
   // the server put its rows after: the anchors go where the rows end
   r.tail?.replaceWith(...range(anchor, key));
   r.tail = null;
-  if (nodes === undefined) return null;
+  if (nodes === undefined) {
+    drifted(key);
+    return null;
+  }
   // the row's own top-level nodes (a region in it is a nested view's, a link's anchor the link's)
   let own: Node[] = [];
   for (let i = 0; i < nodes.length; i++) {
@@ -918,6 +962,7 @@ export function adopt(plan: RowPlan, anchor: Node, isFor: boolean): ChildNode[] 
     else if (beside(nodes[i]) === nodes[i + 1]) i++;
   }
   if (!fits(plan, own)) {
+    drifted(key);
     // rendered anew, in its place (the rows around it stay; an empty one's place is before the next
     // row, or the anchor): its nodes found before it is in the page (a custom element in it may add
     // children as it connects)

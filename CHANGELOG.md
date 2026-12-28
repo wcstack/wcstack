@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/state`: **`for:` and `if:` take over what another server drew** (#1038). With `enable-ssr="markup-1"` on the root, Rails, Django, Laravel or any other server writes the rows with its own templates, between marks that are a promise with a version of its own, and wcstack binds the same elements: the list is on the first screen, readable without JavaScript, and nothing shifts. Rows that do not match the data or the template are drawn again, and `[wcs/server-markup]` says so once. [docs/server-markup-format.md](./docs/server-markup-format.md) has the format, and how to run `@wcstack/server` beside such a server instead. In the `ssr` add-on (about 1 KB gzip more); `core.min.js` does not change.
+
 ### Changed
 
 - `@wcstack/testing`: **your tests can run on the server's DOM.** The peer range of `happy-dom` takes [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) (from `21.0.4-wcs.5`) installed under that name: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.5`. npm refused it (`ERESOLVE`), as `>=20` takes no prerelease. npm's `happy-dom` works as before.

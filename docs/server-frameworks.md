@@ -23,4 +23,6 @@ Follow the guide of the server nearest to yours. Three things differ from server
 
 ## Next
 
+[server-markup-format.md](./server-markup-format.md) is for lists the server draws and wcstack takes over, so that they are there before the script.
+
 [islands.md](./islands.md) covers pages whose parts are replaced after they load (htmx, Turbo Frames, Livewire), and islands inside React or Vue components.

@@ -82,6 +82,7 @@
 | [verification-practices-study.md](./verification-practices-study.md) | [verification-practices-study.ja.md](./verification-practices-study.ja.md) |
 | [es20xx-adoption-study.md](./es20xx-adoption-study.md) | [es20xx-adoption-study.ja.md](./es20xx-adoption-study.ja.md) |
 | [rails-integration-study.md](./rails-integration-study.md) | [rails-integration-study.ja.md](./rails-integration-study.ja.md) |
+| [server-markup-format.md](./server-markup-format.md) | [server-markup-format.ja.md](./server-markup-format.ja.md) |
 
 ここまでで優先分（コード・examples・README が参照している文書）は全て完了。残る未翻訳は内部の設計メモと実装計画（`*-tag-design.md` / `*-impl-plan.md` / `state-*.md` / `io-node-*.md` / `architecture-hardening/01`〜`08`・`11`）で、触るときに合わせて翻訳する。
 

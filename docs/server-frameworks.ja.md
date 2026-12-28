@@ -23,4 +23,6 @@
 
 ## この先
 
+一覧をサーバーが描き、wcstack が引き継ぐ方法（スクリプトの前から一覧が見えます）は、[server-markup-format.ja.md](./server-markup-format.ja.md) にあります。
+
 読み込んだ後に一部が入れ替わるページ（htmx、Turbo の Frame、Livewire）と、React や Vue のコンポーネントの中のアイランドは、[islands.ja.md](./islands.ja.md) で扱っています。
