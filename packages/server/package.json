@@ -54,6 +54,7 @@
     "@rollup/plugin-terser": "^0.4.4",
     "@rollup/plugin-typescript": "^11.1.6",
     "@vitest/coverage-v8": "^4.0.15",
+    "fast-check": "^4.10.3",
     "happy-dom": "^21.0.4",
     "oxlint": "^1.99.0",
     "parse5": "^8.1.1",
