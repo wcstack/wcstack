@@ -26,6 +26,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 - `@wcstack/state`: `[wcs/binding-path-missing]` is no longer said of an id under an empty object, where it asked `Did you mean "14"?` about `"14"`. In the `diagnostics` add-on.
 - `@wcstack/state`: a hydrated page is no longer told `[wcs/kept-binding]` about rows the server drew. It was said of rows whose elements still have `data-wcs`, as a server other than `@wcstack/server` may write them ([docs/rails-integration-study.md](./docs/rails-integration-study.md)); `@wcstack/server` removes the attribute. In the `ssr` and `diagnostics` add-ons.
 - `@wcstack/server`: `renderToString({ baseUrl, resolveModule })` without `url` reads a `<wcs-state src>`, as the README says. The URL was resolved against `about:blank`, and the render failed with `Invalid URL`.
+- `@wcstack/router`: **text directly under `<wcs-route>` is rendered on the server.** A `{{ }}` (or a `<!--@@: path-->`) in no element of the route's body, or of a layout's template, was left in the HTML as its braces until the page's scripts ran. On the client nothing changes: such text is still not bound when the route is entered by navigation.
 
 ## [5.1.0] — 2026-12-28
 

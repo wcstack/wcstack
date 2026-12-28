@@ -173,6 +173,33 @@ describe('SSR モード', () => {
     expect((router as any)._initialized).toBe(true);
   });
 
+  it('要素に包まれていない {{ }} と束縛のコメントは、渡す間だけ要素で包んで binder へ差し出すこと', async () => {
+    const BINDER_KEY = Symbol.for('wcstack.binder');
+    const globals = globalThis as Record<symbol, unknown>;
+    const offered: string[] = [];
+    globals[BINDER_KEY] = {
+      protocol: 'wcs-binder', version: 1,
+      bind: (node: Element) => { offered.push(node.outerHTML); },
+    };
+    try {
+      const body = 'a={{ a }}<!--note--><p>{{ b }}</p>plain<!--@@: c-->';
+      addBase();
+      await mountRouter(`<template><wcs-route path="/">${body}</wcs-route></template>`, { 'enable-ssr': '' });
+      // 要素は描いたときにも渡している（bind() は冪等）。包むのは、最後の 1 回だけ
+      expect(offered).toEqual(['<p>{{ b }}</p>', '<span>a={{ a }}</span>', '<p>{{ b }}</p>', '<span><!--@@: c--></span>']);
+      expect(document.querySelector('wcs-outlet')!.innerHTML).toContain(`-->${body}<!--`);
+    } finally {
+      delete globals[BINDER_KEY];
+    }
+  });
+
+  it('binder が居なければ、要素に包まれていない {{ }} は書いたまま残ること', async () => {
+    addBase();
+    await mountRouter('<template><wcs-route path="/">a={{ a }}</wcs-route></template>', { 'enable-ssr': '' });
+    expect(document.querySelector('wcs-outlet')!.innerHTML).toContain('-->a={{ a }}<!--');
+    expect(pendingQueue()).toHaveLength(0);
+  });
+
   it('ルート内容が binder プロトコルへ差し出されること', async () => {
     // binder 不在なので保留キューに載る（state が居れば構築末尾で引き取られる）
     await mountRouter(`

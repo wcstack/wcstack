@@ -14,7 +14,7 @@ import { splitUrlTarget, effectiveSearch } from "../splitUrlTarget.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 import { isAbortError } from "../isAbortError.js";
-import { bindSubtree, getBinder } from "../protocol/binder.js";
+import { getBinder } from "../protocol/binder.js";
 import { inSsr } from "../inSsr.js";
 import { runGuardPhase } from "../showRouteContent.js";
 import {
@@ -25,7 +25,7 @@ import {
   navigateToFragment,
   opensInThisWindow,
 } from "../fragmentLink.js";
-import { ROUTE_RANGE } from "../routeRange.js";
+import { offerNode } from "../routeRange.js";
 import { assignRouteParams } from "../showRoute.js";
 import {
   ROUTE_END_PREFIX,
@@ -1310,9 +1310,7 @@ export class Router extends HTMLElement implements IRouter {
       for (const node of route.childNodeArray) {
         // A node not in the document (a route inside a <wcs-layout> whose template is still
         // loading) is handed over by the layout outlet once placed, or found by state's first scan
-        if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) {
-          bindSubtree(node, ROUTE_RANGE);
-        }
+        offerNode(node);
       }
     }
   }
