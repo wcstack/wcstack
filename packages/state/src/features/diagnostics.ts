@@ -1009,7 +1009,7 @@ function renderedCopy(el: Element, root: Node, container: Element | null, served
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_COMMENT);
   let kept: Element | null | undefined = [...boundIn(container)].find((x) => walked.has(x) && !served?.has(x));
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
-    if (!marks.includes((n as Comment).data)) continue;
+    if (!marks.includes((n as Comment).data) || served?.has(n)) continue;
     if (walked.has(n.parentNode!)) {
       kept ??= n.parentElement;
       continue;

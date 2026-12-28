@@ -507,9 +507,9 @@ function isSlotKind(s: Spec): boolean {
 }
 
 /** Elements whose children never render as text: whitespace between their children is noise. */
-const NO_TEXT = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "datalist"]);
+export const NO_TEXT = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "datalist"]);
 
-function stripInsignificantWhitespace(parent: Node, keep: Set<Node>, strip: boolean): void {
+export function stripInsignificantWhitespace(parent: Node, keep: Set<Node>, strip: boolean): void {
   for (let n = parent.firstChild; n;) {
     const next = n.nextSibling;
     if (n.nodeType === 3) {

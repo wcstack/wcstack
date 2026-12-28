@@ -171,7 +171,7 @@ public function update(Request $request, int $id): JsonResponse
 }
 ```
 
-The list is empty until wcstack has loaded. A way for the server to draw its rows is being decided in [#1038](https://github.com/wcstack/wcstack/issues/1038).
+The list is empty until wcstack has loaded. The server can draw its rows too: [with `@wcstack/server` beside the app](../server-markup-format.md#b-wcstackserver-beside-the-app), or, since 5.2 (not released yet), [with your own templates](../server-markup-format.md#a-your-own-templates).
 
 ## Notes for Laravel
 

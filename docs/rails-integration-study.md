@@ -48,7 +48,7 @@ Questions to answer:
 - **Whether calculations have to be written twice.** The line amounts, the total, the disabled buttons and the digit grouping were written in both ERB and JS. The choice is to accept that for the first values, or to render with Node.
 - **What rendering with Node costs.** `@wcstack/server` took about 9 ms a render on average for this page, and about 200 ms for the first. The duplicate calculations go, but Node has to run beside Rails.
 
-The core has 3 B left, so an implementation would go in the SSR add-on.
+**Settled (2026-12-28).** The author chose a small format with a version of its own, read by the `ssr` add-on, and asked that rendering with Node be shown too. Both are in [server-markup-format.md](./server-markup-format.md). Drift in the shape or the number of rows is now reported; the marks written by hand above were `@wcstack/server`'s and are not to be used.
 
 ## 2. A bridge to Turbo
 

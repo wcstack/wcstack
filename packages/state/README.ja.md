@@ -4024,7 +4024,7 @@ bootstrapState(config?, registry?);
 | `src` | `.json` または `.js` ファイルの URL |
 | `json` | インライン JSON 文字列 |
 | `bind-component` | Web Component バインディングのプロパティ名 |
-| `enable-ssr` | SSR を有効化: サーバーはこの state の `<wcs-ssr>` ハイドレーションデータを出力し、クライアントは再描画せずそこから復元する — [サーバーサイドレンダリング](#サーバーサイドレンダリング) 参照 |
+| `enable-ssr` | SSR を有効化: サーバーはこの state の `<wcs-ssr>` ハイドレーションデータを出力し、クライアントは再描画せずそこから復元する。5.2（未リリース）から、`enable-ssr="markup-1"` はほかのサーバーが描いた行を引き継ぐ — [サーバーサイドレンダリング](#サーバーサイドレンダリング) 参照 |
 | `features` | 文書のルートの `<wcs-state>` に書き、分割版の auto エントリだけが読む: `<wcs-state>` を定義する前に読み込むアドオン — [分割版の auto エントリ](#分割版の-auto-エントリ) 参照 |
 
 ### IStateElement
@@ -4148,6 +4148,7 @@ const html = await renderToString(template, {
 - **`@wcstack/server` とクライアントは一緒に、同じ major.minor でデプロイしてください。** 4.0 のクライアントは 3.x のサーバーの出力をクライアントで描画し直します（`<wcs-ssr version="3.5.0"> does not match 4.0.0: its snapshot is discarded, and the page renders on the client from its own state.`）—— ページは動きますが、サーバーがしたことはもう一度行われ、`$connectedCallback` が取得するデータももう一度取得されます。3.5.2 までの 3.x サーバーの出力では、テンプレートの外のテキストバインディング（ページレベルや Light DOM コンポーネントの中身の `{{ }}` や `<!--@@: -->`）はパスだけを保つのでフィルタを失い、警告がそう伝えます。3.5.3 からはマーカーが式全体を保ちますが、HTML のコメントに入れられない式（`|defaults('--')` のように `--` を含むもの）はパスだけを保ちます。切り替えるときは、3.x のサーバーからキャッシュした HTML を破棄してください。4.0 のサーバーと 3.x のクライアントの組み合わせは非対応です。詳細は [移行ガイド §3.6](https://github.com/wcstack/wcstack/blob/main/docs/migration-v4.ja.md) にあります。
 - **スナップショットは JSON です。** `Date`・`Set`・`Map`・クラスのインスタンスはそこを通り抜けられません: 文字列や素のオブジェクトとして届き、クライアントの値を置き換えます。SSR の state には JSON の値を持たせ、残りは getter で導出してください（`get created() { return new Date(this.createdIso); }`）。
 - **出力のコメントは残してください** —— 取り除くとハイドレーションが壊れます（[セキュリティ](#セキュリティ)）。マーカーに基づいて出力を後処理するのもやめてください: その形式は API ではありません。
+- **ほかのサーバーが描いた行。** 5.2（未リリース）から、`enable-ssr="markup-1"` は、Rails・Django・Laravel などのサーバーが自分のテンプレートで描いた一覧と枝を引き継ぎます。この印は公開の約束です: [server-markup-format.ja.md](https://github.com/wcstack/wcstack/blob/main/docs/server-markup-format.ja.md)。同じページに、そうしたサーバーの横で `@wcstack/server` を動かす方法もあります。
 - `outerHTML:` / `outerText:` はサーバーではなくクライアントで適用されます: サーバーの出力には書いたとおりの要素が入るので、その値は、検索エンジンや JavaScript なしの表示が見る HTML にはありません。
 - ページレベルでバインドされた Light DOM のカスタム要素が値から描画する子は、サーバーの出力に含まれず、クライアントが描画します。自分で書いた子は出力に残ります。
 

@@ -171,7 +171,7 @@ public function update(Request $request, int $id): JsonResponse
 }
 ```
 
-wcstack が読み込まれるまで一覧は空です。サーバーが行も描けるようにする方法は [#1038](https://github.com/wcstack/wcstack/issues/1038) で検討しています。
+wcstack が読み込まれるまで一覧は空です。サーバーに行も描かせるには、[`@wcstack/server` を横で動かす](../server-markup-format.ja.md#b-wcstackserver-を横で動かす)か、5.2（未リリース）からは[自分のテンプレートで描きます](../server-markup-format.ja.md#a-自分のテンプレートで描く)。
 
 ## Laravel での注意
 

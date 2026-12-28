@@ -83,7 +83,8 @@
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
     "bytes": 15567,
-    "gzip": 6081
+    "gzip": 6081,
+    "slack": 1200
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
