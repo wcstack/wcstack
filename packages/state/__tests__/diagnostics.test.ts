@@ -558,6 +558,10 @@ describe("要素が書いたオブジェクトの下のパス（docs/seam-apps.m
 });
 
 describe("空のオブジェクトの種（docs/seam-apps.md、family-ledger の取り込み）", () => {
+  it("空のオブジェクトの下の、数字のキーにも言わない（id をキーにする `seen.12`）", async () => {
+    expect(await warnings(() => page(`<input type="checkbox" data-wcs="checked: local.seen.12"><p>{{ seen.12 }}</p>`, { seen: {}, local: { seen: {} } }))).toEqual([]);
+  });
+
   it("{} を種にしたキーの下の束縛は警告しない — 後で代入する種で、null の種と同じ（4.9 の lint は代入を読む）", async () => {
     const got = await warnings(() => page(`<p>{{ fieldErrors.date }}</p><i>{{ form.errors.amount }}</i>`, {
       fieldErrors: {},

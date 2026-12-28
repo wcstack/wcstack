@@ -177,3 +177,31 @@ npx @wcstack/lint --strict --root=site site/order.html
 - Put the state file where the page names it: here, `site/static/shop/order.js`.
 - Use a page whose lists have a row. An empty list has no shape, and every path under it is reported.
 - Open the page with the console in view. wcstack's development warnings are printed there.
+
+**In your tests.** The same check, so that a misspelt path fails the build. CI needs Node.
+
+```python
+# shop/tests.py
+import re
+import subprocess
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.staticfiles import finders
+from django.test import SimpleTestCase
+from django.urls import reverse
+
+
+class LintTest(SimpleTestCase):
+    def test_the_lint_passes_on_the_order_page(self):
+        site = Path(settings.BASE_DIR, "lint-site")
+        html = self.client.get(reverse("new_order")).content
+        self.save(site / "order.html", html)
+        src = re.search(rb'<wcs-state src="/([^"]+)"', html)[1].decode()
+        self.save(site / src, Path(finders.find(src.removeprefix("static/"))).read_bytes())
+        subprocess.run(["npx", "@wcstack/lint", "--strict", f"--root={site}", site / "order.html"], check=True)
+
+    def save(self, file, content):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
+```

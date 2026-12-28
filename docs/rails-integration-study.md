@@ -13,7 +13,7 @@
 | 1 | Taking over a list ERB rendered ([#1038](https://github.com/wcstack/wcstack/issues/1038)) | Marks written by hand in ERB were taken over, but their format is not a public promise | A design note on the smallest format for servers in other languages |
 | 2 | A bridge to Turbo (Back, Streams, morph; [#1040](https://github.com/wcstack/wcstack/issues/1040)); the warning for morph is [#1039](https://github.com/wcstack/wcstack/issues/1039) | A small prototype handled all three. With nothing done, morph leaves a silent mismatch | A warning for morph, and a decision on where the bridge lives |
 | 3 | Telling the lint the seed's type ([#1041](https://github.com/wcstack/wcstack/issues/1041)) | In the ERB itself, a misspelling under `cart` passes | A way to run the lint from the Rails tests |
-| 4 | A comparison with Stimulus, and a Rails app by a first-time author ([#1042](https://github.com/wcstack/wcstack/issues/1042)) | "Declarative and shorter" has not been measured | The same screen written twice, and a record of the mistakes |
+| 4 | A comparison with Stimulus, and a Rails app by a first-time author ([#1042](https://github.com/wcstack/wcstack/issues/1042)) | Measured: about the same number of lines ([4](#4-a-comparison-with-stimulus-and-a-rails-app)) | The same screen written twice, and a record of the mistakes |
 | 5 | Laravel and Django | Once the format of 1 is settled, porting a helper should be enough | Decide after 1 |
 
 ## 1. Taking over a list ERB rendered
@@ -85,9 +85,61 @@ The options are a recipe in the documents, a small package such as `@wcstack/tur
 
 With `count` misspelt as `cuont`, the lint found it in the ERB itself. With `.notes` misspelt as `.notez`, it reported nothing on the ERB and found it in the HTML Rails rendered. Passing the HTML of the Rails integration tests to the lint is the cheapest fix. Deriving a `stateSchema` from the server's definition of the seed is the next option to compare.
 
+**Settled (2026-12-28, [#1041](https://github.com/wcstack/wcstack/issues/1041)).** The three guides show the check as a test of the server's, each run on the example app with a misspelt path. A hand-written `stateSchema` beside the ERB finds `cart.notez` in the template itself. Where there is none, the lint says it did not check the paths under the seed.
+
 ## 4. A comparison with Stimulus, and a Rails app
 
-"More declarative than Stimulus" would be central to presenting wcstack to Rails users. Build the same order page in Stimulus, and compare the lines, the places a change touches and a first-time author's mistakes. A screen where line items are added and removed and other people's updates arrive suits this best, because it meets the weak points of both 1 and 2.
+Can wcstack be called more declarative and shorter than Stimulus? The same screen was built in both, and measured (2026-12-28, [#1042](https://github.com/wcstack/wcstack/issues/1042)).
+
+**The answer: not shorter.** The line counts are about the same, and the Stimulus version was built faster and with fewer mistakes. wcstack was better in two things: it names the mistake when one is made, and it has rules for input that meets the server's updates. Present it to Rails users with those two, not with line counts.
+
+### How
+
+- The screen is a quote: line items added and removed, amounts, discount and tax, validation errors per row, other people's saves and comments arriving, and unsaved input that survives Back. Eight requirements.
+- Two authors built it from the same Rails 8.1 base, one with wcstack and one with Stimulus. Both were the same AI model, given the requirements and the public documents only.
+- Both passed the same 13 tests, written by us, before they were compared.
+
+### Results
+
+| | wcstack | Stimulus |
+|---|---|---|
+| Lines of code, without blank lines and comments | 265 (JS 187, templates and helper 78) | 252 (JS 182, templates 70) |
+| The author's time and tool calls | 13.6 min, 26 | 7.0 min, 20 |
+| Mistakes the author fixed | 10 | 2 |
+| Add a computed value, lines added (how much more for free shipping) | 2 places, 4 lines | 3 places, 5 lines |
+| Add an input and use it in a total (cost and margin), lines added | 9 places, 17 lines | 10 places, 12 lines |
+
+Seven mistakes were then made on purpose, to see what speaks up.
+
+| Mistake | wcstack | Stimulus |
+|---|---|---|
+| A name in a display, a row's display, a field, a computation (four) | All four told on load, with the near name. The lint finds them too | All four fail on load. The row's display says only `Cannot set properties of null`, without the name |
+| A handler's name | Told on the click. The lint finds it before | Told on the click |
+| The file's (controller's) name | Told on load | **Nothing** |
+| Wiring left out (the row mark / the recomputing `data-action`) | Told on load | **Nothing** |
+
+### What it says
+
+- **wcstack's version is long because of input that meets updates.** With `@wcstack/turbo` the server wins a field both changed. This screen wanted the user's unsaved input to win, so the author kept the edits in a volume of their own, laid over the server's values. That is also why one more input touches so many places.
+- **A change that is mostly computation is a little smaller in wcstack.** One place fewer is nothing to advertise.
+- **Of the author's 10 mistakes, the console or the lint told 3.** Five were found by the author's own tests. They gather where Turbo and wcstack meet.
+
+The comparison is biased. The model knows Stimulus well and wcstack hardly at all, and there was one author each and one screen. No human author was measured.
+
+### What it found
+
+Every report was reproduced before it was sorted.
+
+| Kind | Finding | Outcome |
+|---|---|---|
+| Defect (`@wcstack/turbo`, not released) | **A morph took the choice of a `checkbox:` or `radio:`, and what a field with an input filter (`value\|trim:`) shows, off the screen.** The state kept it | Fixed |
+| Lint error (a format not released) | `.name` in a `markup-1` row was called outside a `for:`, so a page written as documented always failed `--strict` | Fixed |
+| Lint error | An assignment to a volume's path was called a typo; an id under an empty object, a missing path | Fixed |
+| False runtime warning | `"14" is not declared. Did you mean "14"?` | Fixed |
+| Gaps in the documents | Back does not have the changes made in the meantime; the server wins the same field; a `$watch` on a parent path does not run; a volume that arrives later does not run a getter that read its parent | Written in [turbo's README](../packages/turbo/README.md) and [islands.md](./islands.md) |
+| Design questions | The state cannot tell how many elements a Stream added (the author wrote a `MutationObserver`). There is no setting to let the user's input win the same field | Open |
+
+The app is not in this repository. Each fix has its test.
 
 ## Defects found on the way
 

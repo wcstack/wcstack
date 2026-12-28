@@ -19,6 +19,17 @@ export interface JsonProblem {
   readonly token: string;
 }
 
+/** Whether a server's template fills `text` in, so that what is written is not JSON: its shape is not known here. */
+export function isTemplatedJson(text: string): boolean {
+  if (!TEMPLATED.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** A server's template (`{{ data | tojson }}`, `<%= json %>`, `${…}`) fills the text in: what is written is not what is parsed. */
 const TEMPLATED = /\{\{|\{%|<%|<\?|\$\{|\[\[/;
 

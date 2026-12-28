@@ -1293,7 +1293,13 @@ export function pathExistsInCandidates(
   if (scopedPathSet.has(checkPath) || matchesRecursionCandidates(scopedPaths, checkPath, scopedPathSet)) return true;
   if (!hasIndexSegment(checkPath)) return false;
   const wildcard = toWildcardForm(checkPath);
-  return scopedPathSet.has(wildcard) || matchesRecursionCandidates(scopedPaths, wildcard, scopedPathSet);
+  if (scopedPathSet.has(wildcard) || matchesRecursionCandidates(scopedPaths, wildcard, scopedPathSet)) return true;
+  // an id under an object that starts empty (`seen: {}`, `checked: seen.12` in a row the server drew): the page fills it
+  // by id, and a number is not a misspelt key. The runtime says nothing there either (features/diagnostics.ts, `under`)
+  const dot = checkPath.lastIndexOf('.');
+  const map = checkPath.slice(0, dot);
+  return isIndexSegment(checkPath.slice(dot + 1)) && scopedPaths.some((p) => p.path === map && p.typeHint === 'object')
+    && !scopedPaths.some((p) => p.path.startsWith(`${map}.`));
 }
 
 /**

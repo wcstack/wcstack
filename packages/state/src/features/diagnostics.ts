@@ -13,7 +13,7 @@ import { raiseError } from "../parser/raiseError";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 import { config } from "../config";
 import type { WcsState } from "../element";
-import { Binding, K_PROP, type RowPlan, type Spec } from "../dom/view";
+import { Binding, K_ATTR, K_CHECKBOX, K_CLASS, K_CUSTOM, K_HTML, K_PROP, K_RADIO, K_STYLE, K_TEXT, type RowPlan, type Spec } from "../dom/view";
 import { walked } from "../dom/plan";
 import type { StateList, StateRow } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
@@ -173,7 +173,7 @@ function under(engine: Engine, chain: Pattern[], k: number, v: any, named: (q: P
       const names = keysOf(v);
       // getters declared one level under the same parent (`items.*.subtotal`)
       const parent = named(q.parent);
-      for (const g of engine.patterns.all()) if (g.parent === parent && g.getter !== null) names.push(g.last);
+      for (const g of engine.patterns.all()) if (g.parent === parent && g.getter !== null && !g.markup) names.push(g.last);
       // an empty object under a key is a seed the page fills later (`fieldErrors: {}`, then
       // `this.fieldErrors = { date: "…" }`), as a `null` one is: nothing in it to be wrong about, and
       // the lint reads the assignments since 4.9 (docs/seam-apps.md, family-ledger)
@@ -1147,6 +1147,74 @@ function unboundIn(container: ParentNode, present: WeakSet<Element>): Element[] 
   return out;
 }
 
+// ---------------------------------------------------------------- a morph over what the bindings wrote
+
+/** The state of a document: its root `<wcs-state>`'s engine, held weakly (a Turbo visit replaces it, the document stays). */
+const pages = new WeakMap<Document, WeakRef<Engine>>();
+/** A binding of an element a morph is at: what the element showed before it, and the value the binding had applied. */
+type Shown = [b: Binding, shown: unknown, value: unknown];
+
+/** What the node shows for a binding; an object (which a getter may make anew) and what nothing is shown by: undefined. */
+function shownBy({ kind, node, name }: Binding): unknown {
+  const n = node as any;
+  const v = kind === K_TEXT ? n.isConnected && n.data
+    : kind === K_CLASS ? n.classList.contains(name)
+    : kind === K_ATTR ? n.getAttribute(name)
+    : kind === K_STYLE ? n.style.getPropertyValue(name) || n.style[name]
+    : kind === K_RADIO || kind === K_CHECKBOX ? n.checked
+    : kind === K_HTML ? n.innerHTML
+    : kind === K_PROP || kind === K_CUSTOM ? n[name] : undefined;
+  return typeof v === "object" ? undefined : v;
+}
+
+/**
+ * Turbo's morph makes an element like the one the server sent, and the state hears nothing of it: the screen shows the
+ * server's value, the state keeps its own, and what is computed from it goes on from there — without a word (#1039).
+ * What an element's bindings show is read before Turbo morphs it (`turbo:before-morph-element`, for a page, a frame and
+ * a Stream alike) and again once the morph is over: said once per root when it changed and the binding's value did
+ * not. So nothing is said where the morph was kept off (@wcstack/turbo, `data-turbo-permanent`, a prevented event), where
+ * the server sent what was shown, or where the page wrote the state itself. Rows and branches are not looked at: the
+ * morph takes them out and puts their template back, which `[wcs/inserted-unbound]` tells.
+ */
+function watchMorph(engine: Engine, phase: string): void {
+  const el = engine.element as Element | null;
+  const root = el?.getRootNode() as Document;
+  if (phase !== "connected" || root?.nodeType !== 9 || el!.hasAttribute("bind-component")) return;
+  const heard = pages.has(root);
+  pages.set(root, new WeakRef(engine));
+  if (heard) return;
+  const told = new WeakSet<Engine>();
+  // the bindings by the element that shows them, read once per morph; what they showed before it
+  let nodes: Map<Node | null, Binding[]> | null = null;
+  let before: Shown[] = [];
+  root.addEventListener("turbo:before-morph-element", (event) => {
+    const now = pages.get(root)!.deref();
+    // (no `newElement`: the element is taken out)
+    if (now === undefined || told.has(now) || !(event as CustomEvent).detail?.newElement) return;
+    if (nodes === null) {
+      nodes = new Map();
+      for (const bs of now.rootBindings.values()) {
+        for (const b of bs) {
+          const at = b.kind === K_TEXT ? b.node.parentNode : b.node;
+          const list = nodes.get(at);
+          if (list) list.push(b);
+          else nodes.set(at, [b]);
+        }
+      }
+      setTimeout(() => {
+        const x = before.find(([b, shown, value]) => b.value === value && (b.node.isConnected || b.kind === K_TEXT) && shownBy(b) !== shown);
+        nodes = null;
+        before = [];
+        if (x === undefined) return;
+        told.add(now);
+        const { node, pattern } = x[0];
+        warn(`[wcs/morphed-binding] A morph overwrote what "${pattern.path}" shows${node.nodeType === 1 ? ` on ${tagOf(node as Element)}` : ""}: the page has the server's value, the state its own. Load @wcstack/turbo, which hands the data to the state, or keep it (data-turbo-permanent). ${ISLANDS_GUIDE}`);
+      }, 0);
+    }
+    for (const b of nodes.get(event.target as Node) ?? []) before.push([b, shownBy(b), b.value]);
+  });
+}
+
 // ---------------------------------------------------------------- for: over a value that is not an array
 
 /** The lists already told about, by pattern. */
@@ -1636,7 +1704,7 @@ export const diagnostics: Feature = {
       if (el.hasAttribute("mount")) volumeClaimed(el, root);
       return claim ? claim(el, root) : null;
     };
-    hooks.element = chain(chain(chain(hooks.element, mounting), lookLater), watchUnbound);
+    hooks.element = chain(chain(chain(chain(hooks.element, mounting), lookLater), watchUnbound), watchMorph);
     hooks.ssrMark = chain(hooks.ssrMark, templateChildren);
     hooks.streamed = streamed;
     hooks.written = chain(chain(chain(chain(chain(hooks.written, written), elementWrote), setterWrote), sharedWrite), outputWritten);

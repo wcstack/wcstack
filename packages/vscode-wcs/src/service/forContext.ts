@@ -1,7 +1,8 @@
 /**
  * forContext.ts
  *
- * HTML 内の指定位置が <template data-wcs="for:"> の内側にあるかを判定する。
+ * HTML 内の指定位置が <template data-wcs="for:"> の内側にあるかを判定する。サーバーが描いた行と枝
+ * （`enable-ssr="markup-1"` の印の間。docs/server-markup-format.md）は、その印の前のテンプレートの内側として扱う。
  */
 
 import { parseBindTextsForElement, splitBindTexts } from '@wcstack/state/parser';
@@ -36,6 +37,7 @@ export function isInsideForTemplate(html: string, offset: number, bindAttrName: 
   }
 
   if (opens.length === 0) return false;
+  if (drawnFrom(html, offset).some((at) => opens.includes(at))) return true;
 
   // 各 for テンプレート開始に対して、対応する </template> を探す
   // スタックベースでネスト対応
@@ -54,10 +56,11 @@ export function isInsideForTemplate(html: string, offset: number, bindAttrName: 
 export function isInsideConditionalTemplate(html: string, offset: number, bindAttrName: string = 'data-wcs'): boolean {
   const escaped = bindAttrName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const openRegex = new RegExp(`<template[^>]*${escaped}\\s*=\\s*["']\\s*(?:if|elseif|else)\\s*:`, 'gi');
+  const drawn = drawnFrom(html, offset);
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset) break;
-    if (getForTemplateDepthAt(html, match.index, offset, bindAttrName) > 0) return true;
+    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset, bindAttrName) > 0) return true;
   }
   return false;
 }
@@ -148,6 +151,7 @@ export function getEnclosingFors(html: string, offset: number, bindAttrName: str
 
   // 開始位置の昇順で走査するので、囲んでいるものはそのまま外側 → 内側の順に並ぶ
   const enclosing: IEnclosingFor[] = [];
+  const drawn = drawnFrom(html, offset);
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset) break;
@@ -157,7 +161,7 @@ export function getEnclosingFors(html: string, offset: number, bindAttrName: str
     if (tagEnd === -1 || tagEnd >= offset) continue;
 
     const depth = getForTemplateDepthAt(html, match.index, offset, bindAttrName);
-    if (depth > 0) {
+    if (depth > 0 || drawn.includes(match.index)) {
       enclosing.push({ path: firstExpressionOf(match[1]), anchor: match.index });
     }
   }
@@ -175,6 +179,50 @@ export function getEnclosingFors(html: string, offset: number, bindAttrName: str
 function firstExpressionOf(raw: string): string {
   const semicolon = indexOfOutsideQuotes(raw, ';');
   return (semicolon === -1 ? raw : raw.slice(0, semicolon)).trim();
+}
+
+/** サーバーが描いた行と枝の範囲。`template` はその印の前のテンプレートの開始位置。 */
+interface IDrawnRange { readonly start: number; readonly end: number; readonly template: number }
+/** 最後に調べた文書の範囲（束縛ごとに同じ文書で呼ばれる）。 */
+let drawnOf = '';
+let drawnRanges: IDrawnRange[] = [];
+
+/** offset を囲む、サーバーが描いた行と枝の元になったテンプレートの開始位置。 */
+function drawnFrom(html: string, offset: number): number[] {
+  if (html !== drawnOf) {
+    drawnRanges = findDrawnRanges(html);
+    drawnOf = html;
+  }
+  return drawnRanges.filter((r) => r.start < offset && offset < r.end).map((r) => r.template);
+}
+
+/** `<!--wcs-rows-->` / `<!--wcs-branch:N-->` から対になる `<!--wcs-end-->` まで。対にならない印は数えない。 */
+function findDrawnRanges(html: string): IDrawnRange[] {
+  if (!/<!--wcs-(?:rows|branch:)/.test(html)) return [];
+  const out: IDrawnRange[] = [];
+  const templates: number[] = [];
+  const open: { start: number; template: number | null }[] = [];
+  let closed: { start: number; end: number } | null = null;
+  for (const m of html.matchAll(/<template(?=[\s>])|<\/template\s*>|<!--wcs-(?:rows|branch:\d+|end)-->/gi)) {
+    const token = m[0].toLowerCase();
+    const end = m.index + token.length;
+    if (token === '<template') {
+      templates.push(m.index);
+    } else if (token.startsWith('</')) {
+      const start = templates.pop();
+      closed = start === undefined ? null : { start, end };
+    } else if (token === '<!--wcs-end-->') {
+      const mark = open.pop();
+      if (mark !== undefined && mark.template !== null) out.push({ start: mark.start, end: m.index, template: mark.template });
+      closed = null;
+    } else {
+      // 印は、テンプレートのすぐ後（間は空白だけ）にある
+      const template: number | null = closed !== null && html.slice(closed.end, m.index).trim() === '' ? closed.start : null;
+      open.push({ start: m.index, template });
+      closed = null;
+    }
+  }
+  return out;
 }
 
 /** パスに含まれるワイルドカードセグメント（`*`）の本数。 */

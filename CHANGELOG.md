@@ -12,6 +12,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - **`@wcstack/turbo`** ([README](./packages/turbo/README.md), #1040), a new package: one script, before `@wcstack/state`'s, that lets a page live with Turbo. Back binds the page again with its data and fields as they were left, without a request; what Streams and Frames bring is bound; and a morph leaves alone what the bindings draw, with the server's changes merged into the state. The page cache no longer has to be off.
 - `@wcstack/state`: **`for:` and `if:` take over what another server drew** (#1038). With `enable-ssr="markup-1"` on the root, Rails, Django, Laravel or any other server writes the rows with its own templates, between marks that are a promise with a version of its own, and wcstack binds the same elements: the list is on the first screen, readable without JavaScript, and nothing shifts. Rows that do not match the data or the template are drawn again, and `[wcs/server-markup]` says so once. [docs/server-markup-format.md](./docs/server-markup-format.md) has the format, and how to run `@wcstack/server` beside such a server instead. In the `ssr` add-on (about 1 KB gzip more); `core.min.js` does not change.
+- `@wcstack/state`: **a Turbo morph that leaves the screen and the state different says so** (#1039). A page refresh, a frame or a Stream that morphs an element with bindings shows the server's value while the state keeps its own, and what is computed from it goes on from there. The `diagnostics` add-on warns once per page (`[wcs/morphed-binding]`) and names the path. Not said with `@wcstack/turbo`, for a part kept with `data-turbo-permanent`, where the server sent what was shown, or where the page wrote the state itself.
+- `@wcstack/lint`: **a state whose JSON a server's template writes is no longer passed over in silence** (#1041). `<%= … %>`, `@json(…)` or no such script in the file: an info (`wcs/path-dynamic-unknown`) says that the paths under it are not checked. The guides for [Rails](./docs/server-frameworks/rails.md#check-the-pages), [Django](./docs/server-frameworks/django.md#check-the-pages) and [Laravel](./docs/server-frameworks/laravel.md#check-the-pages) show how to lint the page the server sends from its tests.
 
 ### Changed
 
@@ -20,6 +22,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Fixed
 
+- `@wcstack/lint`: **a page whose rows another server drew (`markup-1`) passes with `--strict`.** `.name` and `$1` in those rows were called outside a `for:`. Two more false warnings are gone: an assignment to a volume's path (`this.saved = reply`), and an id under an object that starts empty (`checked: seen.12`). [#1042](./docs/rails-integration-study.md#4-a-comparison-with-stimulus-and-a-rails-app).
+- `@wcstack/state`: `[wcs/binding-path-missing]` is no longer said of an id under an empty object, where it asked `Did you mean "14"?` about `"14"`. In the `diagnostics` add-on.
 - `@wcstack/state`: a hydrated page is no longer told `[wcs/kept-binding]` about rows the server drew. It was said of rows whose elements still have `data-wcs`, as a server other than `@wcstack/server` may write them ([docs/rails-integration-study.md](./docs/rails-integration-study.md)); `@wcstack/server` removes the attribute. In the `ssr` and `diagnostics` add-ons.
 - `@wcstack/server`: `renderToString({ baseUrl, resolveModule })` without `url` reads a `<wcs-state src>`, as the README says. The URL was resolved against `about:blank`, and the render failed with `Invalid URL`.
 

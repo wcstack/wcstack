@@ -178,6 +178,8 @@ export interface WcsMessageCatalog {
    * specifier its name is imported from.
    */
   pathDynamicUnknownObjectSpread(path: string, count: number, spread: string, from?: string): string;
+  /** サーバーのテンプレートが書く JSON の状態（`mount` の下、無ければルート）。`id` は state= の指す script。 */
+  pathDynamicUnknownSeed(mount: string | undefined, id: string | undefined, absent: boolean): string;
   /** 読めない `<wcs-state src>`: その state のパスもスクリプトの規則も検査しない。 */
   stateSrcUnread(src: string): string;
   /** JSON で渡す状態が JSON として読めない。`where` は json= / state= の script / src、`line` は `.json` のファイルの中の行と桁。 */
@@ -769,6 +771,8 @@ const ja: WcsMessageCatalog = {
   readPathMissing: (p, top) => top
     ? `"${p}" は state が宣言していないキーです。読んだ時点で例外になります（#301）`
     : `パス "${p}" は状態定義に存在しません。読みは undefined になり、そこから計算した値は黙って違います`,
+  pathDynamicUnknownSeed: (mount, id, absent) =>
+    `${absent ? `<script id="${id}"> がこのファイルに無いので（サーバーのテンプレートが書くなら、ここには出ません）` : `${id === undefined ? 'json=' : `<script id="${id}">`} の JSON はサーバーのテンプレートが書くので`}、形が分からず、${mount === undefined ? 'この state のパス' : `"${mount}" の下のパス`}は検査していません。サーバーが送った HTML を wcs-validate に渡すか、wcstack.manifest.json の stateSchema に形を宣言すると検査されます`,
   stateSrcUnread: (src) =>
     `"${src}" を読めないので、この state のパスもスクリプトの規則も検査していません。src はこのファイルからの相対パスで読みます（URL は読まず、/ から始まるパスは wcs-validate --root=<サイトのルート> のときだけその下で読みます）。サーバーと同じ並びに置いたファイルを、このファイルからの相対パスで指すか、--root を渡してください`,
   stateJsonInvalid: (where, kind, token, line) => {
@@ -1294,6 +1298,8 @@ const en: WcsMessageCatalog = {
   readPathMissing: (p, top) => top
     ? `"${p}" is not a key the state declares. Reading it throws (#301)`
     : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
+  pathDynamicUnknownSeed: (mount, id, absent) =>
+    `${absent ? `<script id="${id}"> is not in this file (a server's template may write it)` : `The server's template writes the JSON of ${id === undefined ? 'json=' : `<script id="${id}">`}`}, so its shape is not known here and ${mount === undefined ? "this state's paths" : `the paths under "${mount}"`} are not checked. Run wcs-validate on the HTML the server sends, or declare the shape in the stateSchema of a wcstack.manifest.json`,
   stateSrcUnread: (src) =>
     `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
   stateJsonInvalid: (where, kind, token, line) => {
