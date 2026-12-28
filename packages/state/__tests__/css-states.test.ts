@@ -6,7 +6,7 @@ const states = new WeakMap<Element, Set<string>>();
 const of = (el: Element): string[] => [...(states.get(el) ?? [])];
 const proto = HTMLElement.prototype as any;
 const before = proto.attachInternals;
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 function add(attrs: Record<string, string>, parent: Node = document.body): any {
   const el = document.createElement("wcs-state") as any;

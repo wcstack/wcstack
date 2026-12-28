@@ -1767,7 +1767,7 @@ describe('行き先がまだ無いリンク（to が空）', () => {
 
 describe('to でなく href を渡されたリンク（#1006）', () => {
   const told = (warn: any) => warn.mock.calls.filter(([m]: [unknown]) => String(m).includes('[wcs/link-href]'));
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   let warn: any;
 
   beforeEach(() => {

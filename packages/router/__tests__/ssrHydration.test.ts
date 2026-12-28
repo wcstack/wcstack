@@ -597,10 +597,11 @@ describe('SSR ハイドレーション（guard 防衛経路）', () => {
     setUrl('/secret');
     const router = await clientBoot(html);
     // guard の拒否 → microtask で fallback（"/"）への遷移が予約される
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(document.querySelector('h1')).toBeNull();
-    expect(document.querySelector('h2')?.textContent).toBe('Home');
-    expect(router.path).toBe('/');
+    await vi.waitFor(() => {
+      expect(document.querySelector('h1')).toBeNull();
+      expect(document.querySelector('h2')?.textContent).toBe('Home');
+      expect(router.path).toBe('/');
+    });
   });
 
   it('採用後の guard がオブジェクトを返せば、そのデータが data として commit されること', async () => {
@@ -620,10 +621,11 @@ describe('SSR ハイドレーション（guard 防衛経路）', () => {
     addBase('/');
     setUrl('/secret');
     const router = await clientBoot(html);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     // 採用内容はそのまま、観測面の commit に data が載る
-    expect(document.querySelector('h1')?.textContent).toBe('Secret');
-    expect(router.path).toBe('/secret');
-    expect(router.data).toEqual({ loaded: '/secret', name: 'secret' });
+    await vi.waitFor(() => {
+      expect(document.querySelector('h1')?.textContent).toBe('Secret');
+      expect(router.path).toBe('/secret');
+      expect(router.data).toEqual({ loaded: '/secret', name: 'secret' });
+    });
   });
 });

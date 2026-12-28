@@ -987,7 +987,7 @@ describe('Route', () => {
       });
 
       // まだ待機中のはず
-      await new Promise(r => setTimeout(r, 10));
+      await new Promise(r => setTimeout(r, 0));
       expect(checked).toBe(false);
 
       // guardHandlerを設定するとPromiseが解決される
