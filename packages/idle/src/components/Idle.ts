@@ -2,6 +2,7 @@ import { IdleScreenState, IdleUserState, IWcBindable } from "../types.js";
 import { IdleCore } from "../core/IdleCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute } from "../protocol/inputAttribute.js";
 
 /**
@@ -35,8 +36,8 @@ export class WcsIdle extends HTMLElement {
   constructor() {
     super();
     this._core = new IdleCore(this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-idle:change": (d) => ({ active: d.userState === "active" }),
       "wcs-idle:error":  (d) => ({ error: d != null }),
     });
@@ -47,40 +48,7 @@ export class WcsIdle extends HTMLElement {
   // MUST NOT return the live CustomStateSet (that would let callers write
   // states from outside, defeating the point of :state() being read-only).
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (docs/custom-state-reflection-design.md §3.1/§3.4): attachInternals
-    // is absent in happy-dom / older environments, and pre-125 Chromium rejects
-    // non-dashed state names from states.add() (probed and discarded here).
-    // Either case silently disables reflection — the component still works,
-    // it just doesn't expose :state() selectors.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   // --- Attribute accessors ---
@@ -158,7 +126,7 @@ export class WcsIdle extends HTMLElement {
   // --- Lifecycle ---
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this.style.display = "none";
     // No auto-start (§6) — observe() is a synchronous no-op, kept only for

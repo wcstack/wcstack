@@ -167,10 +167,6 @@ export interface IDevtoolsCoreOptions {
  *  `エスケープ列` リテラルを生バイトへ壊す事故が実際に起きたため。 */
 const NUL = String.fromCharCode(0);
 
-function pathKeyOf(path: string): string {
-  return path;
-}
-
 function tokenKeyOf(kind: string, name: string): string {
   return kind + NUL + name;
 }
@@ -416,7 +412,7 @@ export class DevtoolsCore {
    * protocol §4.3.2）、ここに無いことは配線が正しいことを意味しない。
    */
   getUnresolvedReport(entry: IWiringEntry): IUnresolvedPath | null {
-    const records = this._unresolved.get(pathKeyOf(entry.path));
+    const records = this._unresolved.get(entry.path);
     if (records === undefined) {
       return null;
     }
@@ -440,7 +436,7 @@ export class DevtoolsCore {
    * 旧 payload 由来の entry は絞り込みでも残す（欠測を欠落にしない）。
    */
   getWiringForPath(path: string, stateElement?: unknown): IWiringEntry[] {
-    const set = this._wiringByPathKey.get(pathKeyOf(path));
+    const set = this._wiringByPathKey.get(path);
     if (set === undefined) {
       return [];
     }
@@ -540,7 +536,7 @@ export class DevtoolsCore {
       // --- watch: 宣言（watchPaths）× 実測（watch-fired 台帳・自ツリー + 旧 payload 合算） ---
       for (const path of summary.watchPaths ?? []) {
         const count =
-          this._measuredFor(this._watchFiredStats, pathKeyOf(path), summary.element)?.count ?? 0;
+          this._measuredFor(this._watchFiredStats, path, summary.element)?.count ?? 0;
         if (count > 0) {
           out.push({ kind: "watch", name: path, status: "fired", count, note: null });
           continue;
@@ -803,7 +799,7 @@ export class DevtoolsCore {
     sourceId: string,
     event: Extract<DevtoolsEventLike, { type: "state:path-unresolved" }>,
   ): void {
-    const key = pathKeyOf(event.path);
+    const key = event.path;
     // GC 済みツリーの報告はここで落とす（部品を作っては捨てるページで同じパスの報告が溜まらない）
     const records = (this._unresolved.get(key) ?? []).filter((record) =>
       record.stateElementRef === null || record.stateElementRef.deref() !== undefined);
@@ -896,7 +892,7 @@ export class DevtoolsCore {
       }
       case "state:binding-added": {
         const path = event.absoluteAddress.absolutePathInfo.pathInfo.path;
-        const key = pathKeyOf(path);
+        const key = path;
         let set = this._wiringByPathKey.get(key);
         if (set === undefined) {
           set = new Set();
@@ -927,7 +923,7 @@ export class DevtoolsCore {
           return;
         }
         this._wiringEntryByBinding.delete(event.binding);
-        const key = pathKeyOf(entry.path);
+        const key = entry.path;
         const set = this._wiringByPathKey.get(key);
         if (set !== undefined) {
           set.delete(entry);
@@ -940,7 +936,7 @@ export class DevtoolsCore {
       }
       case "state:binding-cleared": {
         const path = event.absoluteAddress.absolutePathInfo.pathInfo.path;
-        const key = pathKeyOf(path);
+        const key = path;
         if (this._wiringByPathKey.delete(key)) {
           this._notify("wiring");
         }
@@ -969,7 +965,7 @@ export class DevtoolsCore {
       case "state:watch-fired": {
         // timeline 行にはしない（発火は高頻度になりうる活動でありカバレッジが受け皿）。
         // 発火元ツリー（payload の stateElement — protocol v2 追補）別に数える。
-        this._statFor(this._watchFiredStats, pathKeyOf(event.path), event.stateElement).count += 1;
+        this._statFor(this._watchFiredStats, event.path, event.stateElement).count += 1;
         this._notify("coverage");
         return;
       }

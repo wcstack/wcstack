@@ -69,7 +69,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Uses `this` in a `$on` handler.", "ja": "`$on` のハンドラで `this` を使う。" },
       "effect": { "en": "`this` is `undefined` there; the TypeError is logged as `#17` (a subscriber of the token threw), which does not say why; an async handler gives an unhandled rejection. Since 4.9 the diagnostics add-on says it once per handler when the state is declared, before any event.", "ja": "そこでの `this` は `undefined`。TypeError は `#17`（トークンの購読者が throw した）として記録されるが、理由は言わない。async のハンドラは未処理の reject になる。4.9 から、diagnostics の後付けが state の宣言のときにハンドラごとに 1 回、イベントより前にそう言う。" },
-      "evidence": [{ "file": "packages/state/src/token.ts", "text": "M.TokenSubscriberThrew" }, { "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/on-handler-this]" }],
+      "evidence": [{ "file": "packages/state/src/token.ts", "text": "M.TokenSubscriberThrew" }, { "file": "packages/state/src/diagnostics/commands.ts", "text": "[wcs/on-handler-this]" }],
       "note": { "en": "A classic script handed in through `setInitialState` gets `window` as `this`: silent, and outside the lint.", "ja": "`setInitialState` で渡したクラシックのスクリプトでは `this` が `window` になり、無言（lint の外）。" }
     },
     {
@@ -95,7 +95,7 @@
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "A `$watch` key names a path the state does not declare.", "ja": "`$watch` のキーが、state の宣言に無いパスを名指す。" },
       "effect": { "en": "The diagnostics add-on warns `[wcs/watch-path-missing]` after load (silent on `/core`, and under a getter or a list that is still empty).", "ja": "diagnostics の後付けが読み込みの後に `[wcs/watch-path-missing]` で警告する（`/core`、getter の下、まだ空の一覧の下では無言）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "\"watch-path-missing\"" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/paths.ts", "text": "\"watch-path-missing\"" }]
     },
     {
       "id": "scan-declared",
@@ -103,7 +103,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Declares `$scan` (removed in 4.0).", "ja": "`$scan` を宣言する（4.0 で外れた）。" },
       "effect": { "en": "The diagnostics add-on throws `#1` at load (`$scan was removed`); on `/core` without it the key is ignored.", "ja": "diagnostics の後付けが読み込みで `#1`（`$scan was removed`）を throw する。それの無い `/core` ではキーは無視される。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "raise(M.ScanRemoved)" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "raise(M.ScanRemoved)" }]
     },
     {
       "id": "recursion-getall-form",
@@ -176,7 +176,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes a JSON source of a state as a JavaScript object — keys without quotes, single quotes, a comment, a trailing comma, `export default` — in the script `state=` names, `json=` or a `.json` `src`.", "ja": "JSON で渡す状態（`state=` が指す script・`json=`・`.json` の `src`）を JavaScript のオブジェクトのように書く: 引用符の無いキー、単一引用符、コメント、末尾のカンマ、`export default`。" },
       "effect": { "en": "The element fails to initialize with the `SyntaxError` of `JSON.parse`, and nothing is drawn. Since 5.0 the diagnostics add-on adds that the source is read as JSON and where a JavaScript object goes; up to 4.x the message was the browser's alone.", "ja": "要素は `JSON.parse` の `SyntaxError` で初期化に失敗し、何も描かれない。5.0 から diagnostics の後付けが、JSON として読むことと、JavaScript のオブジェクトの置き場所を添える。4.x まではブラウザの文面だけだった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "the state is read as JSON, not as a JavaScript object" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "the state is read as JSON, not as a JavaScript object" }],
       "note": { "en": "Found by the recipe app a person wrote by hand on 5.0.0-rc.4 (#1011): the first thing its author ran into.", "ja": "人が 5.0.0-rc.4 で手で書いたレシピ帳アプリで見つかった（#1011）。作者が最初につまずいた所。" }
     },
     {
@@ -185,7 +185,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes JSON inside a `<wcs-state>` — a `<script type=\"application/json\">` or bare text — with no `state=`, `src=` or `json=`.", "ja": "`state=`・`src=`・`json=` の無い `<wcs-state>` の中に JSON を書く —— `<script type=\"application/json\">` か、文字のまま。" },
       "effect": { "en": "Only a `<script type=\"module\">` in it is read: the element waits for `setInitialState()` and nothing is drawn. Since 5.0 the diagnostics add-on warns once after the page's `load`; up to 4.x nothing said so.", "ja": "中で読まれるのは `<script type=\"module\">` だけで、要素は `setInitialState()` を待ち続け、何も描かれない。5.0 から diagnostics の後付けがページの `load` の後に 1 回警告する。4.x までは何も言わなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/state-content-ignored]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "[wcs/state-content-ignored]" }],
       "note": { "en": "Found while the recipe app's notes were reproduced (#1005).", "ja": "レシピ帳アプリのメモを再現する中で見つけた（#1005）。" }
     },
     {
@@ -228,7 +228,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Puts a second root `<wcs-state>` in the document.", "ja": "文書に 2 つ目の root の `<wcs-state>` を置く。" },
       "effect": { "en": "The one that finishes loading second fails with `#47`; the first keeps the page — whatever the order in the document, so a `json=` state after the page's `src=` or inline one takes the root and the page binds against it. Since 4.9 the diagnostics add-on names both.", "ja": "後から読み込み終えた方が `#47` で失敗し、先の方がページを持つ — 文書の順に関わらないので、ページの `src=` やインラインの state の後に置いた `json=` の state がルートを取り、ページはそれでバインドされる。4.9 から、diagnostics の後付けが両方を名指しする。" },
-      "evidence": [{ "file": "packages/state/src/element.ts", "text": "raise(M.SecondRoot)" }, { "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/second-root]" }]
+      "evidence": [{ "file": "packages/state/src/element.ts", "text": "raise(M.SecondRoot)" }, { "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/second-root]" }]
     },
     {
       "id": "mount-path-invalid",
@@ -269,14 +269,14 @@
       "runtime": "loud", "harm": "wrong-place",
       "mistake": { "en": "Puts `for:` on a value that is not an array.", "ja": "配列でない値に `for:` を付ける。" },
       "effect": { "en": "Anything but an array renders as an empty list. Since 4.11 the diagnostics add-on warns once per list path (`null` and `undefined` render none on purpose): the first value, and later ones but for a list inside a row that goes from `null` to a non-array, which no hook sees (one hook call in the core would). The homeroom seam app wrote a number through `createStateAsync`, where the lint does not look.", "ja": "配列以外は空の一覧として描かれる。4.11 から diagnostics の後付けが一覧のパスごとに 1 回警告する（`null` と `undefined` は意図して何も描かない）: 最初の値と後の値 — ただし行の中の一覧が `null` から配列でない値に変わるものは、どのフックも見ない（core にフックの呼び出しが 1 つあれば見える）。継ぎ目アプリ homeroom は lint の見ない `createStateAsync` から数を書いた。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "needs an array, not" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/lists.ts", "text": "needs an array, not" }]
     },
     {
       "id": "element-never-defined",
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Binds a custom element whose definition never comes: its script is not loaded, or fails (a component file that 404s).", "ja": "定義の来ないカスタム要素に束縛を付ける: スクリプトを読み込んでいない、または読み込みに失敗する（404 の部品のファイル）。" },
       "effect": { "en": "Every binding but `attr.*`, `class.*`, `style.*` and `on*:` waits for the definition — `textContent:` and `title:` too — so the text stays empty and nothing happens. Since 4.11 the diagnostics add-on warns once per tag 5 s after the page is ready (`[wcs/element-undefined]`), for the page's elements and the rows and branches drawn then. The homeroom seam app's badges were blank until their component arrived; a `<wcs-upload>` whose package was not loaded hung on Save.", "ja": "`attr.*`・`class.*`・`style.*`・`on*:` 以外の束縛は定義を待つ — `textContent:` と `title:` も — ので、文は空のまま何も起きない。4.11 から diagnostics の後付けが、ページの準備ができてから 5 秒後にタグごとに 1 回警告する（`[wcs/element-undefined]`）。対象はページの要素と、そのとき描かれている行と枝。継ぎ目アプリ homeroom のバッジは部品が届くまで空で、パッケージを読み込まなかった `<wcs-upload>` は保存で止まった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/element-undefined]" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/element-undefined]" }]
     },
     {
       "id": "class-not-boolean",
@@ -535,7 +535,7 @@
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Writes a setter's own path in the setter (`set count(v) { this.count = v }`), or writes two setters that write each other.", "ja": "setter の中でその setter 自身のパスに書く（`set count(v) { this.count = v }`）、または互いに書き合う 2 つの setter を書く。" },
       "effect": { "en": "The setter's path is the accessor itself, so the write calls the setter again until the stack overflows: up to 4.16 a `RangeError` that named nothing. Since 4.17 the diagnostics add-on throws `[wcs/setter-cycle]` with the cycle at 64 setter calls deep.", "ja": "setter のパスはアクセサそのものなので、書けば setter がまた呼ばれ、スタックが溢れるまで続く: 4.16 までは何も名指さない `RangeError`。4.17 から diagnostics の後付けが、setter の呼び出しが 64 段に達したところで循環を添えて `[wcs/setter-cycle]` を投げる。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/setter-cycle]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/setters.ts", "text": "[wcs/setter-cycle]" }],
       "note": { "en": "The lint: an error for a setter that writes its own path, a warning on each setter of a longer cycle (a condition may stop it). Store the value under a data path the getter reads (`_count`).", "ja": "lint は自分のパスに書く setter を error、2 つ以上の循環を各 setter に warning（条件で止まりうる）で報告する。値は getter が読むデータのパス（`_count`）に置く。" }
     },
     {
@@ -544,7 +544,7 @@
       "runtime": "same", "harm": "stale",
       "mistake": { "en": "Writes, in an accessor pair's setter, something its getter does not read: `set celsius(v) { this.c = v }` beside `get celsius() { return (this.f - 32) * 5 / 9 }`.", "ja": "アクセサペアの setter で、その getter が読まないものを書く: `get celsius() { return (this.f - 32) * 5 / 9 }` の横の `set celsius(v) { this.c = v }`。" },
       "effect": { "en": "After the write the getter returns its old value, and a two-way input bound to it goes back to it on the next render, without a word. Since 4.17 the diagnostics add-on warns `[wcs/setter-unobserved]` once per setter that wrote something its getter, which has read something, does not read.", "ja": "書いた後も getter は元の値を返し、束ねた双方向の入力は次の描画でそこへ戻る — 何も知らせない。4.17 から diagnostics の後付けが、何かを書いたのに、何かを読んだ getter がそのどれも読まない setter ごとに 1 回 `[wcs/setter-unobserved]` を警告する。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/setter-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/setters.ts", "text": "[wcs/setter-unobserved]" }],
       "note": { "en": "Both sides stay silent on a setter that writes nothing (one that ignores `null`); the lint also where either side reads or writes what it cannot follow (`this[key]`, `fn(this)`).", "ja": "どちらも、何も書かない setter（`null` を捨てるもの）には黙る。lint は、どちらかが追えないもの（`this[key]`・`fn(this)`）を読み書きするときも黙る。" }
     },
     {
@@ -553,7 +553,7 @@
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Puts a space or an empty entry in a key that declares one accessor for several paths: `get \"users.*.fullname, employees.*.fullname\"()`.", "ja": "1 つのアクセサを複数のパスに宣言するキーに、空白や空の項目を書く: `get \"users.*.fullname, employees.*.fullname\"()`。" },
       "effect": { "en": "The core takes what is between the commas as it is, so the path with the space is one nothing reads and the second list's rows have no such accessor. Since 4.22 the diagnostics add-on refuses the state with `[wcs/accessor-list-syntax]`; a `/core` page without it declares the unread path without a word.", "ja": "core はカンマの間をそのままパスにするので、空白入りのパスは誰も読まないパスになり、2 つ目のリストの行にはそのアクセサが無い。4.22 から diagnostics の後付けが `[wcs/accessor-list-syntax]` で state を拒む。後付けの無い `/core` のページは、誰も読まないパスを黙って宣言する。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/accessor-list-syntax]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "[wcs/accessor-list-syntax]" }],
       "note": { "en": "The lint also reports a recursive path (`**`) in such a key, which the recursion add-on refuses with `[wcs/recursion-anchor]`.", "ja": "lint は、そのキーの中の再帰のパス（`**`）も報告する。実行時は recursion の後付けが `[wcs/recursion-anchor]` で拒む。" }
     },
     {
@@ -562,7 +562,7 @@
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Names one list's rows by a full path in an accessor declared for several lists: `this[\"users.*.first\"]` in `get \"users.*.full,employees.*.full\"()`.", "ja": "複数のリストに宣言したアクセサの本体で、そのうち 1 つのリストの行を絶対パスで書く: `get \"users.*.full,employees.*.full\"()` の中の `this[\"users.*.first\"]`。" },
       "effect": { "en": "At the rows of the other lists that path has no row: a read gives undefined and a write throws, and only those lists show it. Since 4.22 the diagnostics add-on warns `[wcs/accessor-list-path]` once per accessor when the state is declared, naming the relative path to write (`this[\".first\"]`).", "ja": "ほかのリストの行ではそのパスに行が無く、読みは undefined、書きは例外になる — そのリストにだけ現れる。4.22 から diagnostics の後付けが、state の宣言時にアクセサごとに 1 回 `[wcs/accessor-list-path]` を警告し、書くべき相対パス（`this[\".first\"]`）を言う。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/accessor-list-path]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "[wcs/accessor-list-path]" }],
       "note": { "en": "Both read `this[...]` with a literal path only: `$getAll(\"users.*.first\", [])` names its rows itself, and a path built at run time is not followed.", "ja": "どちらも、リテラルのパスの `this[...]` だけを読む。`$getAll(\"users.*.first\", [])` は行を自分で指し、実行時に組み立てたパスは追わない。" }
     },
     {
@@ -857,7 +857,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Loads an I/O node's `/auto` after `@wcstack/state/auto`.", "ja": "I/O ノードの `/auto` を `@wcstack/state/auto` の後に読み込む。" },
       "effect": { "en": "Command bindings wait for the tag's definition, so a `$command` emit in that window reaches no one and is dropped; the diagnostics add-on warns `[wcs/command-token-unbound]` once per token.", "ja": "コマンドの束縛はタグの定義を待つので、その間の `$command` の emit は誰にも届かず落ちる。diagnostics の後付けがトークンごとに 1 回 `[wcs/command-token-unbound]` を警告する。" },
-      "evidence": [{ "file": "packages/state/src/dom/wc.ts", "text": "pending(r.whenDefined(tag), owner" }, { "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/command-token-unbound]" }],
+      "evidence": [{ "file": "packages/state/src/dom/wc.ts", "text": "pending(r.whenDefined(tag), owner" }, { "file": "packages/state/src/diagnostics/commands.ts", "text": "[wcs/command-token-unbound]" }],
       "note": { "en": "A late definition does it too (an autoloader, a slow CDN — a 7GUIs evaluation's Timer). `wcs/script-order` checks DevTools only; extending it to the I/O `/auto` entries is small.", "ja": "定義が遅れても起きる（autoloader、遅い CDN — 7GUIs の評価の Timer）。`wcs/script-order` は DevTools しか見ていない。I/O の `/auto` へ広げるのは小さい。" }
     },
     {
@@ -866,7 +866,7 @@
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Emits a command token that no `command.` binding wires, or expects a spread to wire commands and events.", "ja": "どの `command.` の束縛も結ばないコマンドのトークンを emit する、または spread がコマンドとイベントを結ぶと思う。" },
       "effect": { "en": "The emit reaches no subscriber and returns nothing; `$on` never fires. The diagnostics add-on warns once per token.", "ja": "emit はどの購読者にも届かず、何も返さない。`$on` は発火しない。diagnostics の後付けがトークンごとに 1 回警告する。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/command-token-unbound]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/commands.ts", "text": "[wcs/command-token-unbound]" }],
       "note": { "en": "The lint reports a token emitted (in the script or by `on*:`) that no `command.` binding in the document receives; the runtime warns on any emit that reaches no subscriber, once per token — a token emitted to a hidden branch on purpose too (the author's decision, docs/v4-direction-2026-10.md §5.2).", "ja": "lint は、（スクリプトか `on*:` で）emit するのに、ドキュメントのどの `command.` 束縛も受けないトークンを報告する。実行時は、購読者に届かないすべての emit にトークンごとに 1 回警告する — 隠れた枝へわざと emit するトークンにも（著者の決定、docs/v4-direction-2026-10.md §5.2）。" }
     },
     {
@@ -901,7 +901,7 @@
       "runtime": "same", "harm": "stale",
       "mistake": { "en": "Writes a top-level key the state does not declare — a typo (`this.coutn = 1`).", "ja": "state が宣言しないトップレベルのキーに書く — 打ち間違い（`this.coutn = 1`）。" },
       "effect": { "en": "4.0 creates the key; nothing bound to `count` changes. The diagnostics add-on warns once per key, beside a near declared one.", "ja": "4.0 はキーを作る。`count` に束ねたものは何も変わらない。diagnostics の後付けが、近い宣言済みのキーがあるとき、キーごとに 1 回警告する。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/write-path-missing]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/paths.ts", "text": "[wcs/write-path-missing]" }],
       "note": { "en": "Both report a write of an undeclared key beside a near declared one only (`this.selectedID` and `selectedId` — a 7GUIs evaluation): a new key with no near one is not reported, as a state may add keys on purpose. A volume's mount path is the page's.", "ja": "どちらも、近い宣言済みのキーがある未宣言のキーへの書き込みだけを報告する（`this.selectedID` と `selectedId` — 7GUIs の評価）。近いキーの無い新しいキーは、state がわざと足すことがあるので報告しない。ボリュームのマウントのパスはページのもの。" }
     },
     {
@@ -910,7 +910,7 @@
       "runtime": "same", "harm": "stale",
       "mistake": { "en": "Misspells a path a getter reads: `this[\"items.*.pirce\"]`, `this.$getAll(\"items.*.pirce\", [])`.", "ja": "getter が読むパスを打ち間違える: `this[\"items.*.pirce\"]`、`this.$getAll(\"items.*.pirce\", [])`。" },
       "effect": { "en": "The read gives `undefined`, and what the getter computes from it is wrong. The diagnostics add-on warns once per path, naming the getter, beside a near name, once a getter has read it (a top-level key throws on read, #301).", "ja": "読みは `undefined` になり、getter がそこから計算する値は違う。diagnostics の後付けが、getter がそのパスを読んだあと、近い名前があるとき、読んだ getter の名前を添えてパスごとに 1 回警告する（トップレベルのキーは読んだ時点で throw する、#301）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "read-path-missing" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/paths.ts", "text": "read-path-missing" }],
       "note": { "en": "Found by an outside evaluation (a tax return draft: 96 getters, the sums of money computed from the paths they read). Both report only beside a near name: `this[\"opts.flag\"] ?? false` reads an optional key on purpose. The lint checks getters, setters and methods without running them, a literal path only (not `this[key]`); it is an error where a `stateSchema` says the path is not there.", "ja": "外部の評価で見つかった（確定申告の下書き: getter 96 本が、読んだパスから金額を計算する）。どちらも近い名前があるときだけ報告する: `this[\"opts.flag\"] ?? false` は任意のキーをわざと読む。lint は getter・setter・メソッドを実行せずに検査し、リテラルのパスだけを見る（`this[key]` は見ない）。`stateSchema` が「無い」と言うときは error。" }
     },
     {
@@ -918,7 +918,7 @@
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Calls `$postUpdate` with a path that does not resolve: a typo (`rows.${r}.cell.${c}.text` for `cells`).", "ja": "解決しないパスで `$postUpdate` を呼ぶ: 打ち間違い（`cells` に対する `rows.${r}.cell.${c}.text`）。" },
       "effect": { "en": "The call updates nothing; the diagnostics add-on warns `[wcs/post-update-path-missing]` once per path, with a near name.", "ja": "その呼び出しは何も更新しない。diagnostics の後付けが、パスごとに 1 回、近い名前付きで `[wcs/post-update-path-missing]` を警告する。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "post-update-path-missing" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/paths.ts", "text": "post-update-path-missing" }],
       "note": { "en": "Found by a 7GUIs evaluation (Cells). No lint rule: the paths are usually built at run time.", "ja": "7GUIs の評価（Cells）で見つかった。lint の規則は無い: パスはふつう実行時に組み立てる。" }
     },
     {
@@ -934,7 +934,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Emits a command token right after the write that renders its receiver — an input in an `if:` branch (`this.editing = key; this.$command.focusEditor.emit()`).", "ja": "受け手を描く書き込みの直後にコマンドのトークンを emit する — `if:` の枝の中の入力欄（`this.editing = key; this.$command.focusEditor.emit()`）。" },
       "effect": { "en": "The branch is rendered later, in the update: the emit reaches no subscriber and is lost (tokens are neither kept nor replayed); the diagnostics add-on warns `[wcs/command-token-unbound]` once per token. Emit it with `this.$afterRender(() => …)` (since 5.1), or from `$renderedCallback`.", "ja": "枝はあとの更新で描かれるので、emit はどの購読者にも届かずに消える（トークンは保持も再送もされない）。diagnostics の後付けがトークンごとに 1 回 `[wcs/command-token-unbound]` を警告する。`this.$afterRender(() => …)`（5.1 から）か `$renderedCallback` から emit する。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/command-token-unbound]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/commands.ts", "text": "[wcs/command-token-unbound]" }],
       "note": { "en": "Found by a 7GUIs evaluation (Cells). The time-shifted form of `command-token-unbound` (and of `io-auto-after-state`, an element defined late): a binding exists, but not yet. Keeping the emit to replay it was not chosen: a late command can be the wrong one (docs/v4-direction-2026-10.md §5.1 #6, §5.2).", "ja": "7GUIs の評価（Cells）で見つかった。`command-token-unbound`（と、要素の定義が遅れる `io-auto-after-state`）の時間差版: 束縛はあるが、まだ無い。emit を取っておいて後で送ることはしない: 遅れて届くコマンドは間違いになりうる（docs/v4-direction-2026-10.md §5.1 の 6、§5.2）。" }
     },
     {
@@ -970,7 +970,7 @@
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Puts one object in two arrays no getter connects (`backup = items`, both rendered) and writes below a row of one.", "ja": "1 つのオブジェクトを、getter が結ばない 2 つの配列に置き（`backup = items` で両方を描く）、片方の行の下へ書く。" },
       "effect": { "en": "The write does not reach the other array's rows, their row getters or `$getAll` aggregates over those getters (a read of its keys, a `$getAll` over them included, sees the new value). Since 5.0 the diagnostics add-on says so at the first such write, once per pair of lists, naming the row it does not reach and the list to call `$postUpdate` on (`[wcs/shared-object-two-arrays]`); up to 4.x nothing was said.", "ja": "書き込みは、もう片方の配列の行・その行 getter・その getter への `$getAll` の集計に届かない（そのキーの読み取りは、`$getAll` も含めて新しい値を見る）。5.0 から、diagnostics の後付けが、そうした最初の書き込みで、2 つの一覧の組ごとに 1 回、届かない行と `$postUpdate` を呼ぶ一覧を言う（`[wcs/shared-object-two-arrays]`）。4.x までは何も言わなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/shared-object-two-arrays]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/lists.ts", "text": "[wcs/shared-object-two-arrays]" }],
       "note": { "en": "Left as the known limitation of 4.x (#401, decided 2026-10-17): reaching it needs an index from objects to the rows of every list, which costs core bytes and work on every row. `$postUpdate` on the other list is the way around it. Told at run time first (v5-direction §8, 3); whether to close it or refuse the shape is decided later.", "ja": "4.x の既知の制限として残す（#401、2026-10-17 決定）。届けるにはオブジェクトからすべての一覧の行を引く索引が要り、core のバイトと行ごとの手間がかかる。回避はもう片方の一覧の `$postUpdate`。まず実行時に知らせる（v5-direction §8 の 3）。閉じるか、その形を拒むかは後で決める。" }
     },
     {
@@ -978,7 +978,7 @@
       "runtime": "loud", "harm": "degraded",
       "mistake": { "en": "Gives two items of a list the same `id` (a copied row, a test fixture).", "ja": "一覧の 2 つの項目に同じ `id` を付ける（写した行、試験のデータ）。" },
       "effect": { "en": "Since 5.0 rows are matched by `id`, but only while no two items share one: such a list is matched by reference, and a list fetched again draws every row again — what the page put in a row (a field being typed, an open details) is lost. The diagnostics add-on says so once per list path (`[wcs/duplicate-row-id]`), with the id; up to rc.2 nothing was said.", "ja": "5.0 から行は `id` で合わせるが、それは 2 つの項目が同じ id を持たないときだけで、そうした一覧は参照で合わせ、取り直した一覧はすべての行を描き直す —— 行にページが入れたもの（入力中の欄、開いた details）は失われる。diagnostics の後付けが、一覧のパスごとに 1 回、その id と一緒に言う（`[wcs/duplicate-row-id]`）。rc.2 までは何も言わなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/duplicate-row-id]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/lists.ts", "text": "[wcs/duplicate-row-id]" }],
       "note": { "en": "Found by the org-planner seam app (mistake 12: the wrong person moved, and the plan could no longer be saved).", "ja": "継ぎ目アプリ org-planner で見つかった（間違い 12: 別の人が動き、案を保存できなくなった）。" }
     },
     {
@@ -1348,7 +1348,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes a `wcs-*` tag of a package the page never loads (`<wcs-upload>` without `@wcstack/upload/auto`).", "ja": "ページが読み込まないパッケージの `wcs-*` のタグを書く（`@wcstack/upload/auto` なしの `<wcs-upload>`）。" },
       "effect": { "en": "The element is never defined: its bindings wait and nothing happens, with nothing in the console. The homeroom seam app's Save hung at \"送信中 0%\". Since 4.11 the lint names the package to load (on a page that loads wcstack itself) — an error since 4.21, which `--errors-only` no longer hides (the ledger-repair seam app) — and the diagnostics add-on warns 5 s after the page is ready (`[wcs/element-undefined]`).", "ja": "要素は定義されない: 束縛は待ち続けて何も起きず、コンソールにも何も出ない。継ぎ目アプリ homeroom の保存は「送信中 0%」で止まった。4.11 から lint が読み込むパッケージを名指し（wcstack を自分で読み込むページで — 4.21 から error で、`--errors-only` に隠れない: 継ぎ目アプリ ledger-repair）、diagnostics の後付けがページの準備ができてから 5 秒後に警告する（`[wcs/element-undefined]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/element-undefined]" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/element-undefined]" }]
     },
     {
       "id": "package-twice",
@@ -1445,7 +1445,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Inserts `data-wcs` markup with another library after the page was bound — htmx's swaps, a Turbo frame, an `innerHTML` — and hands nothing to the binder, or hands over a container the page already had.", "ja": "ページを束縛した後に、別のライブラリで `data-wcs` のマークアップを入れ（htmx の入れ替え、Turbo のフレーム、`innerHTML`）、binder に何も渡さない。またはページが持っていた入れ物を渡す。" },
       "effect": { "en": "The page is walked once: the inserted markup keeps its `data-wcs` and does nothing — a star button that does not toggle, a booking section that shows only its heading. A container the walk visited is left alone, with everything inserted into it since. Since 4.20 the diagnostics add-on warns once per root, a second after its content changed (`[wcs/inserted-unbound]`; since 4.33, when a second look a second later finds the element unbound still).", "ja": "ページは一度だけ歩かれるので、入れたマークアップは `data-wcs` を持ったまま何もしない（押しても切り替わらない星のボタン、見出しだけの予約の節）。走査が歩いた入れ物は、後から入ったものごとそのまま。4.20 から diagnostics の後付けが、ルートの中身が変わってから 1 秒後に、ルートごとに 1 回警告する（`[wcs/inserted-unbound]`。4.33から、その 1 秒後のもう一度の見回りでもまだ束縛されていないとき）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/inserted-unbound]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/inserted-unbound]" }],
       "note": { "en": "Found by the community-hall seam app (docs/seam-apps.md). Hand each inserted element over: `globalThis[Symbol.for(\"wcstack.binder\")].bind(node)` (with htmx, on `htmx:load`) — docs/islands.md.", "ja": "継ぎ目アプリ community-hall が見つけた（docs/seam-apps.ja.md）。 入れた要素を 1 つずつ渡す: `globalThis[Symbol.for(\"wcstack.binder\")].bind(node)`（htmx なら `htmx:load` で）— docs/islands.ja.md。" }
     },
     {
@@ -1454,7 +1454,7 @@
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Lets Turbo morph a part of the page that has bindings (`turbo-refresh-method` `morph`, a frame's `refresh=\"morph\"`, a Stream's `method=\"morph\"`), without `@wcstack/turbo`.", "ja": "束縛のある部分を Turbo に morph させる（`turbo-refresh-method` の `morph`、フレームの `refresh=\"morph\"`、Stream の `method=\"morph\"`）。`@wcstack/turbo` は入れていない。" },
       "effect": { "en": "The morph puts the server's values on the screen and the state keeps its own: a quantity shows 0 while the total counts 1. Since 5.2 the diagnostics add-on says so once per page (`[wcs/morphed-binding]`), after a morph that changed what a binding shows; up to 5.1 nothing did.", "ja": "morph は画面をサーバーの値にし、state は自分の値を持ち続ける: 数量は 0 と出ているのに、合計は 1 袋分を数えている。5.2 から、束縛が見せていた値を morph が変えると、diagnostics の後付けがページごとに 1 回言う（`[wcs/morphed-binding]`）。5.1 までは何も言わなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/morphed-binding]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/morphed-binding]" }],
       "note": { "en": "Found by the Rails study (docs/rails-integration-study.md, #1039). Load `@wcstack/turbo`, or keep the part with `data-turbo-permanent`. Morphs of other libraries are not seen.", "ja": "Rails 連携の研究（docs/rails-integration-study.ja.md、#1039）が見つけた。`@wcstack/turbo` を読み込むか、`data-turbo-permanent` でその部分を残す。ほかのライブラリの morph は見ない。" }
     },
     {
@@ -1463,7 +1463,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes a `for:` / `if:` template in a React or Vue component (`<template data-wcs=\"for: items\"><li …/></template>` in JSX), or builds one with `createElement(\"template\")` and `appendChild()`.", "ja": "`for:` / `if:` のテンプレートを React や Vue のコンポーネントに書く（JSX の `<template data-wcs=\"for: items\"><li …/></template>`）。または `createElement(\"template\")` と `appendChild()` で作る。" },
       "effect": { "en": "The children are on the element itself, not in its `.content`, which only the HTML parser and `innerHTML` fill: the template is empty to the engine, and it draws rows and branches of nothing. Since 4.35 the diagnostics add-on warns once per binding (`[wcs/template-children]`); up to 4.34 nothing said so. happy-dom puts them in `.content`, so a unit test draws the rows.", "ja": "子は `.content` ではなく要素そのものに付く（`.content` に入れるのは HTML のパーサと `innerHTML` だけ）。エンジンには空のテンプレートなので、行も枝も中身なしで描かれる。4.35 から、diagnostics の後付けが束縛ごとに 1 回警告する（`[wcs/template-children]`）。4.34 までは何も知らせなかった。happy-dom は `.content` に入れるので、単体テストでは行が描かれる。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/template-children]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/template-children]" }],
       "note": { "en": "Found by measuring islands inside Inertia pages (#878, #879). Write the markup as an HTML string and build the island from it — docs/islands.md, \"An island in a React or Vue component\".", "ja": "Inertia のページの中のアイランドを測って見つけた（#878、#879）。 マークアップを HTML の文字列で書き、そこからアイランドを作る — docs/islands.ja.md「React や Vue のコンポーネントの中のアイランド」。" }
     },
     {
@@ -1472,7 +1472,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Lets a history cache bring back a page wcstack drew: htmx's history snapshot (`hx-history`), Turbo's snapshot cache.", "ja": "wcstack が描いたページを履歴のキャッシュに戻させる: htmx の履歴のスナップショット（`hx-history`）、Turbo のスナップショットのキャッシュ。" },
       "effect": { "en": "The copy is the page as drawn: no `<template>` left to render from, comment bindings turned to text. It looks right and never updates. Since 4.20 the diagnostics add-on warns when a root binds such a copy (`[wcs/rendered-copy]`).", "ja": "写しは描いたままのページで、描き直す元の `<template>` は残らず、コメントの束縛は文字になっている。見た目は正しく、二度と更新されない。4.20 から diagnostics の後付けが、ルートがそのような写しを束縛するときに警告する（`[wcs/rendered-copy]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/rendered-copy]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/rendered-copy]" }],
       "note": { "en": "Found by the community-hall seam app (docs/seam-apps.md). Turn the cache off for the page: `hx-history=\"false\"` on `<body>`, `<meta name=\"turbo-cache-control\" content=\"no-cache\">`.", "ja": "継ぎ目アプリ community-hall が見つけた（docs/seam-apps.ja.md）。 そのページではキャッシュを切る: `<body>` に `hx-history=\"false\"`、`<meta name=\"turbo-cache-control\" content=\"no-cache\">`。" }
     },
     {
@@ -1481,7 +1481,7 @@
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Puts the page's bindings in a part the navigator keeps: Turbo's `data-turbo-permanent`, htmx's `hx-preserve`.", "ja": "ページの束縛を、ナビゲーションが残す部分（Turbo の `data-turbo-permanent`、htmx の `hx-preserve`）の中に書く。" },
       "effect": { "en": "The part stays bound to the page before: it shows that page's values, and what is typed there never reaches the new page's state. Since 5.1 the diagnostics add-on warns when the new root binds (`[wcs/kept-binding]`).", "ja": "残った部分は前のページに束縛されたままで、前のページの値を見せ、そこに打った値は新しいページの状態に届かない。5.1 から diagnostics の後付けが、新しいルートが束縛するときに警告する（`[wcs/kept-binding]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/kept-binding]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/kept-binding]" }],
       "note": { "en": "#894. Give the kept part its own root `<wcs-state>` in its shadow root — docs/islands.md.", "ja": "#894。残す部分には、その shadow root に自分のルートの `<wcs-state>` を持たせる — docs/islands.ja.md。" }
     },
     {
@@ -1575,7 +1575,7 @@
       "runtime": "loud", "harm": "data-loss",
       "mistake": { "en": "Binds `value:` on a form control of the page's own (`static formAssociated = true`) that declares `value` in `wcBindable.properties` only, in `inputs` only, or has no `wcBindable`.", "ja": "ページの自作のフォーム部品（`static formAssociated = true`）に `value:` を束ね、その部品は `value` を `wcBindable.properties` にだけ、または `inputs` にだけ宣言するか、`wcBindable` を持たない。" },
       "effect": { "en": "Output only: state never writes the control, and the control's first value replaces the one state had — a saved draft's date was erased as the page loaded. Input only, or no declaration: what the user enters never reaches state. Since 4.23 the diagnostics add-on warns once per tag, 5 s after the page was ready (`[wcs/form-control-one-way]`).", "ja": "出力だけ: state は部品に書かず、部品の最初の値が state の値を置き換える — 保存した下書きの日付が、ページを読み込んだときに消えた。入力だけ・宣言なし: 利用者の入力が state に届かない。4.23 から diagnostics の後付けが、ページの準備ができた 5 秒後に、タグごとに 1 回警告する（`[wcs/form-control-one-way]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/form-control-one-way]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/form-control-one-way]" }],
       "note": { "en": "Found by the ekiden-entry seam app (docs/seam-apps.md). Declare `value` in both `properties` (with its event) and `inputs`. A binding whose direction is written (`#ro`, `#init=`) is not told about. The lint does not read a `static wcBindable` in another file.", "ja": "継ぎ目アプリ ekiden-entry が見つけた（docs/seam-apps.ja.md）。 `value` を `properties`（イベントと一緒に）と `inputs` の両方に宣言する。向きを書いた束縛（`#ro`・`#init=`）は知らせない。lint は別のファイルの `static wcBindable` を読まない。" }
     },
     {
@@ -1655,7 +1655,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes `data-wcs` on `<body>` or `<html>` (`<body data-wcs=\"onkeydown: onKey; class.dark: dark\">`, `<html data-wcs=\"attr.lang: lang\">`).", "ja": "`<body>` や `<html>` に `data-wcs` を書く（`<body data-wcs=\"onkeydown: onKey; class.dark: dark\">`、`<html data-wcs=\"attr.lang: lang\">`）。" },
       "effect": { "en": "Nothing on it is bound: a `<wcs-state>` binds what is inside `<body>`, not the two elements themselves. The handler never runs, the class and the attribute never change. Since 4.24 the diagnostics add-on warns once per document (`[wcs/body-binding]`) and the lint reports an error; up to 4.23 nothing said so.", "ja": "そこに書いたものは何も束ねられない: `<wcs-state>` が束ねるのは `<body>` の中で、この 2 つの要素そのものではない。ハンドラは走らず、クラスも属性も変わらない。4.24 から diagnostics の後付けが文書につき 1 回警告し（`[wcs/body-binding]`）、lint はエラーとして報告する。4.23 までは何も知らせなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/body-binding]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/body-binding]" }],
       "note": { "en": "Found by the town-archive seam app (docs/seam-apps.md). Put the binding on an element inside `<body>`, or write the value from `$connectedCallback` or a `$watch`. Binding `<body>` itself was measured at 12 B in the core, over its limit.", "ja": "継ぎ目アプリ town-archive が見つけた（docs/seam-apps.ja.md）。 束縛は `<body>` の中の要素に置くか、値を `$connectedCallback` や `$watch` から書く。`<body>` 自体を束ねる案は core で 12 B と測り、上限を超える。" }
     },
     {
@@ -1792,7 +1792,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Binds an I/O node's commands and outputs, and none of its failure outputs (`<wcs-fullscreen data-wcs=\"active: fs; command.requestFullscreen: $command.go\">`, no `error:` / `errorInfo:`).", "ja": "I/O ノードのコマンドと出力を束ね、失敗の出力はどれも束ねない（`<wcs-fullscreen data-wcs=\"active: fs; command.requestFullscreen: $command.go\">`、`error:` も `errorInfo:` も無い）。" },
       "effect": { "en": "The elements never throw: a command that fails ends in `error` / `errorInfo`, and the page stays as it was — the button did nothing. Since 4.25 the diagnostics add-on names the element once per tag and code when its `data-wcs` reads none of `error`, `errorInfo`, `status`, `connected`, `readyState` and has no event token (`[wcs/io-error-unobserved]`); up to 4.24 nothing said so.", "ja": "要素は投げない: 失敗したコマンドは `error` / `errorInfo` に入って終わり、ページは元のまま — ボタンは何もしなかった。4.25 から、その `data-wcs` が `error`・`errorInfo`・`status`・`connected`・`readyState` のどれも読まず、イベントトークンも無いとき、diagnostics の後付けがその要素をタグと code ごとに 1 回挙げる（`[wcs/io-error-unobserved]`）。4.24 までは何も知らせなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/io-error-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/io-error-unobserved]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). 17 of 20 mistakes made on purpose got no word from the runtime. Bind `errorInfo` and show it. Not seen: an element in a `for:` row or an `if:` branch, and a page that reads the failure by a listener of its own.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 わざとした間違い 20 個のうち 17 個に、実行時は何も言わなかった。`errorInfo` を束ねて見せる。見ないもの: `for:` の行や `if:` の枝の中の要素と、自前のリスナーで失敗を読むページ。" }
     },
     {
@@ -1801,7 +1801,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Emits a command that needs a user gesture from a place that is not one: when the page opens, from a `$watch`, when a response arrives, or after an `await` in the tap's handler (`const file = await this.makePicture(); this.$command.share.emit({ files: [file] })`).", "ja": "ユーザーの操作が要るコマンドを、操作でない所から出す: ページを開いたとき、`$watch` から、応答が届いたとき、タップのハンドラーの `await` の後（`const file = await this.makePicture(); this.$command.share.emit({ files: [file] })`）。" },
       "effect": { "en": "The browser refuses: `errorInfo.code` is `not-allowed`. In Chromium a tap's activation lasts about five seconds, so it works on a fast network and fails on a slow one. The failure is in `errorInfo`; a page that reads none of it is named by the diagnostics add-on (`[wcs/io-error-unobserved]`, 4.25).", "ja": "ブラウザが断る: `errorInfo.code` は `not-allowed`。Chromium ではタップの効力が約 5 秒続くので、速い回線では動き、遅い回線で失敗する。失敗は `errorInfo` に入る。それをどれも読まないページは、diagnostics の後付けが挙げる（`[wcs/io-error-unobserved]`、4.25）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/io-error-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/io-error-unobserved]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Emit in the tap's handler before anything is awaited, and prepare what the command needs beforehand (docs/device-apis.md).", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 タップのハンドラーの中で、何かを待つ前に出す。コマンドに要るものは先に用意しておく（docs/device-apis.ja.md）。" }
     },
     {
@@ -1835,7 +1835,7 @@
       "runtime": "same", "harm": "stale",
       "mistake": { "en": "Assigns `true` to the path an element's output is bound to, expecting the element to act (`this.isFullscreen = true` with `active: isFullscreen` on `<wcs-fullscreen>`).", "ja": "要素の出力に束ねたパスへ `true` を代入し、要素が動くことを期待する（`<wcs-fullscreen>` の `active: isFullscreen` に対して `this.isFullscreen = true`）。" },
       "effect": { "en": "An output is what the element reports: a write from a script does not reach it. Nothing fills the screen, and everything that reads the flag now says it did — the button says 閉じる, the orientation lock is asked for. Since 5.1 the diagnostics add-on says so once per path, for an element from anywhere: the lint knows only the declarations it can read.", "ja": "出力は要素が報告するもので、スクリプトからの書き込みは要素に届かない。画面は全画面にならず、そのフラグを読むものはすべて「なった」と言う — ボタンは「閉じる」になり、向きの固定が頼まれる。5.1 から diagnostics の後付けが、パスごとに 1 回言う。lint が見るのは宣言を読める要素だけだが、こちらはどこから来た要素でもよい。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/output-path-written]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/lists.ts", "text": "[wcs/output-path-written]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Ask the element with its command (`command.requestFullscreen: $command.x`, `this.$command.x.emit()`), and let it write the path.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 要素にはコマンドで頼み（`command.requestFullscreen: $command.x`、`this.$command.x.emit()`）、パスは要素に書かせる。" }
     },
     {
@@ -1844,7 +1844,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes an id's name where a selector is wanted (`<wcs-fullscreen target=\"viewer\">` for `<div id=\"viewer\">`), on `<wcs-fullscreen>`, `<wcs-pip>`, `<wcs-pointer-lock>`, `<wcs-intersect>`, `<wcs-resize>`.", "ja": "セレクタを書く所に id の名前を書く（`<div id=\"viewer\">` に対して `<wcs-fullscreen target=\"viewer\">`）。`<wcs-fullscreen>`・`<wcs-pip>`・`<wcs-pointer-lock>`・`<wcs-intersect>`・`<wcs-resize>`。" },
       "effect": { "en": "`target=\"viewer\"` selects `<viewer>` elements, of which there are none: the button does nothing, and `error` says `Fullscreen target could not be resolved.` Since 4.25 the lint reports it, and a page that reads no failure output is named by the diagnostics add-on (`[wcs/io-error-unobserved]`).", "ja": "`target=\"viewer\"` は `<viewer>` 要素を選ぶが、そういう要素は無い: ボタンは何もせず、`error` が `Fullscreen target could not be resolved.` と言う。4.25 から lint が報告し、失敗の出力を読まないページは diagnostics の後付けが挙げる（`[wcs/io-error-unobserved]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/io-error-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/io-error-unobserved]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Write `target=\"#viewer\"`.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 `target=\"#viewer\"` と書く。" }
     },
     {
@@ -1904,7 +1904,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Offers a button for fullscreen, Picture-in-Picture, the share sheet, the eye dropper, the contact picker or saved passwords without asking whether the page can use it.", "ja": "全画面・Picture-in-Picture・共有シート・スポイト・連絡先ピッカー・保存したパスワードのボタンを、ページがそれを使えるかを尋ねずに出す。" },
       "effect": { "en": "An iPhone has no element fullscreen, Firefox no Picture-in-Picture, most desktops no share sheet: the tap ends as `capability-missing` and the button does nothing. Since 4.25 each element has `supported`, and a page that reads no failure output is named by the diagnostics add-on (`[wcs/io-error-unobserved]`).", "ja": "iPhone には要素の全画面が無く、Firefox には Picture-in-Picture が無く、多くのデスクトップには共有シートが無い: タップは `capability-missing` で終わり、ボタンは何もしない。4.25 から、各要素が `supported` を持ち、失敗の出力を読まないページは diagnostics の後付けが挙げる（`[wcs/io-error-unobserved]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/io-error-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/io-error-unobserved]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). `hidden: fsSupported|not` on the button, and a fallback where there is one.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 ボタンに `hidden: fsSupported|not`。代わりの手段があれば出す。" }
     },
     {
@@ -1922,7 +1922,7 @@
       "runtime": "loud", "harm": "degraded",
       "mistake": { "en": "Locks the screen orientation before the page is fullscreen, or asks for both in the same handler.", "ja": "ページが全画面になる前に画面の向きを固定する。または、同じハンドラーで両方を頼む。" },
       "effect": { "en": "A lock holds only while the document is fullscreen: asked earlier it is refused (`not-allowed`) and the viewer stays upright. The refusal is in `<wcs-screen-orientation>`'s `errorInfo`; a page that reads none of it is named by the diagnostics add-on (`[wcs/io-error-unobserved]`, 4.25). A headless desktop Chromium grants the lock anywhere, so a test there does not show it.", "ja": "固定が効くのは、文書が全画面の間だけ: それより前に頼むと断られ（`not-allowed`）、ビューアは縦のまま。断りは `<wcs-screen-orientation>` の `errorInfo` に入る。それを読まないページは、diagnostics の後付けが挙げる（`[wcs/io-error-unobserved]`、4.25）。headless のデスクトップの Chromium はどこでも固定を認めるので、そこでのテストでは見えない。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/io-error-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/io-error-unobserved]" }],
       "note": { "en": "Found by the stamp-rally seam app (docs/seam-apps.md). Lock from a `$watch` on the path bound to `<wcs-fullscreen>`'s `active`, and unlock when it goes back.", "ja": "継ぎ目アプリ stamp-rally が見つけた（docs/seam-apps.ja.md）。 `<wcs-fullscreen>` の `active` に束ねたパスの `$watch` から固定し、戻ったら解く。" }
     },
     {
@@ -2081,7 +2081,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Hands a part its data under one name and reads it under another — `state.veiw: view` on the page, `veiw.x` in the part, `nmae` in the part's template or a getter — or reads a path of the page inside a mounted part (`pageTitle`; a `<wcs-storage>` in the part bound to `settings.theme`).", "ja": "部品にデータを渡す名前と、部品が読む名前が食い違う — ページの `state.veiw: view`、部品の `veiw.x`、部品のテンプレートや getter の `nmae` — または、マウントした部品の中でページのパスを読む（`pageTitle`、部品の中で `settings.theme` に束ねた `<wcs-storage>`）。" },
       "effect": { "en": "Inside a mounted part a read falls through to its host and fails nothing: the field is empty, the tile disabled, nothing stored. Up to 4.27 nothing was said — the lint does not read a class's template. Since 4.28 the diagnostics add-on checks a part's path on its host when its first key is what is missing, and warns once per key (`[wcs/binding-path-missing]`, `[wcs/read-path-missing]`) with the names the part has and those it was handed; in a row it needs a near name or a path of the host. Deeper than the first key it stays silent: the part may answer the path itself.", "ja": "マウントした部品の中の読みは、ホストへ落ちて何も失敗しない: フィールドは空、タイルは無効、何も保存されない。4.27 までは何も言わなかった — lint はクラスのテンプレートを読まない。4.28 から、診断の後付けが、部品のパスを先頭のキーが無いときにホストで調べ、キーごとに 1 度警告する（`[wcs/binding-path-missing]`・`[wcs/read-path-missing]`）。部品が持つ名前と渡された名前を挙げる。行の中では、近い名前かホストのパスが要る。先頭のキーより深い所は言わない: 部品が自分で答えることがある。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "its host's" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/paths.ts", "text": "its host's" }],
       "note": { "en": "Found by the garden-plots seam app (docs/seam-apps.md): five of its fifteen silent mistakes were this one.", "ja": "継ぎ目アプリ garden-plots が見つけた（docs/seam-apps.ja.md）: 何も言わなかった 15 件のうち 5 件がこれだった。" }
     },
     {
@@ -2117,7 +2117,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Brings a DCC's definition into a page with `innerHTML`, a cloned `<template>` or `DOMParser`, to share one file between pages.", "ja": "1 つのファイルを複数のページで使おうとして、DCC の定義を `innerHTML`・`<template>` の複製・`DOMParser` でページに入れる。" },
       "effect": { "en": "Only a page's own parser, `setHTMLUnsafe()` and `parseHTMLUnsafe()` turn `<template shadowrootmode>` into a shadow root: the definition has none and its tag is never defined (Chromium alone says so, for `innerHTML`). The diagnostics add-on reports a tag the page binds 5 s after the page was ready (`[wcs/element-undefined]`); an instance the page does not bind stays an unknown element without a word. Since 4.28 the autoloader's `dcc` loader reads a definition from a file of its own.", "ja": "`<template shadowrootmode>` を shadow root にするのは、ページ自身のパーサと `setHTMLUnsafe()`・`parseHTMLUnsafe()` だけ。定義は shadow root を持たず、タグは定義されない（そう言うのは Chromium だけで、`innerHTML` のときだけ）。診断の後付けは、ページが束ねているタグを、ページの準備ができて 5 秒後に報告する（`[wcs/element-undefined]`）。ページが束ねていないインスタンスは、何も言わずに未知の要素のまま。4.28 から、autoloader の `dcc` ローダーが定義を別のファイルから読む。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/element-undefined" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "wcs/element-undefined" }],
       "note": { "en": "Found by the garden-plots seam app (docs/seam-apps.md), whose author wrote the loader by hand.", "ja": "継ぎ目アプリ garden-plots が見つけた（docs/seam-apps.ja.md）。 作者は loader を手で書いた。" }
     },
     {
@@ -2133,7 +2133,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes a volume and no root `<wcs-state>`: the data half of an island (`<wcs-state mount=\"user\" state=\"init\">`) without the behaviour half.", "ja": "ボリュームを書き、ルートの `<wcs-state>` を書かない: アイランドのデータの側（`<wcs-state mount=\"user\" state=\"init\">`）だけで、振る舞いの側が無い。" },
       "effect": { "en": "The volume waits for a root and nothing is drawn. Since 5.0 the diagnostics add-on says it once after the page's `load` when the page has bindings (`[wcs/volume-without-root]`); up to 4.x nothing was said (3.5.4 reported it, #893).", "ja": "ボリュームはルートを待ち、何も描かれない。5.0 から、ページに束縛があれば、diagnostics の後付けがページの `load` の後に 1 回言う（`[wcs/volume-without-root]`）。4.x までは何も言わなかった（3.5.4 は言っていた、#893）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/volume-without-root]" }]
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "[wcs/volume-without-root]" }]
     },
     {
       "id": "volume-reads-root",
@@ -2203,7 +2203,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes `{{ }}` in an attribute: `href=\"/reports/{{ id }}\"`, `class=\"row {{ kind }}\"`, `<wcs-link to=\"/reports/{{ .id }}\">`.", "ja": "属性に `{{ }}` を書く: `href=\"/reports/{{ id }}\"`・`class=\"row {{ kind }}\"`・`<wcs-link to=\"/reports/{{ .id }}\">`。" },
       "effect": { "en": "`{{ }}` is read in text only: the attribute keeps the braces as written (a link to `/reports/{{ id }}`), and up to 4.29 nothing said so. Since 4.30 the diagnostics add-on says it once per tag and attribute, a few seconds after the page is ready (`[wcs/attribute-mustache]`). A server-side template that fills it before the page is served is fine — which is why the lint warns, and only in a file with a `<wcs-state>` whose state does not declare `enableMustache: false`.", "ja": "`{{ }}` はテキストの中でしか読まれない: 属性には波括弧が書いたまま残り（`/reports/{{ id }}` へのリンク）、何も言わない。ページを返す前にサーバーのテンプレートが埋めるのなら正しい — だから lint は警告で、`<wcs-state>` のあるファイルで、その state が `enableMustache: false` を宣言していないときだけ言う。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/attribute-mustache" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "wcs/attribute-mustache" }],
       "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise. The fix is a binding: `attr.href: <path>` with a getter that builds the string. The runtime's diagnostics add-on reports `[wcs/attribute-mustache]` from 4.30 (a separate change).", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。 直し方は束縛: 文字列を組み立てる getter を書いて `attr.href: <パス>`。ランタイムの diagnostics の後付けは 4.30 から `[wcs/attribute-mustache]` を報告する（別の変更）。" }
     },
     {
@@ -2212,7 +2212,7 @@
       "runtime": "same", "harm": "broken",
       "mistake": { "en": "Misspells a property of a native element: `textcontent: name`, `disabeld: busy`, `vlaue: name`.", "ja": "ネイティブ要素のプロパティ名を書き間違える: `textcontent: name`・`disabeld: busy`・`vlaue: name`。" },
       "effect": { "en": "The value goes to a new property of that name on the element, and nothing on the page changes. Up to 5.0 nothing said so; since 5.1 the diagnostics add-on says it once per tag and name, in rows and branches too, when the element has a near name. A name near none is not told: it may be the page's own data (`record: .` on a row).", "ja": "値は要素に新しくできるその名前のプロパティに入り、画面は変わらない。5.0 までは何も言わなかった。5.1 から、要素に近い名前があるとき、diagnostics の後付けがタグと名前ごとに 1 回、行や枝の中でも言う。近い名前が無いものは言わない: ページが自分で置いたデータかもしれない（行の `record: .`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/property-unknown" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "wcs/property-unknown" }],
       "note": { "en": "Issues #954 (lint) and #957 (run time). The lint's table is made from TypeScript's `lib.dom.d.ts`; the add-on asks the element itself.", "ja": "Issue #954（lint）と #957（実行時）。lint の表は TypeScript の `lib.dom.d.ts` から作り、後付けは要素そのものに聞く。" }
     },
     {
@@ -2239,7 +2239,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Writes `if:` / `elseif:` / `else:` / `for:` on an element that is not a `<template>`: `<p data-wcs=\"if: open\">`, `<li data-wcs=\"for: items\">`.", "ja": "`<template>` でない要素に `if:` / `elseif:` / `else:` / `for:` を書く: `<p data-wcs=\"if: open\">`・`<li data-wcs=\"for: items\">`。" },
       "effect": { "en": "The runtime sets a property of that name and does nothing else: the element is always shown, and the list is one element, not one per row. Up to 4.29 nothing said so; since 4.30 the diagnostics add-on says it once per tag and directive for the page's own elements (`[wcs/structural-element]` — a row's elements are the lint's to see). Beside another binding the lint and the runtime already refuse it (`wcs/template-syntax`).", "ja": "ランタイムはその名前のプロパティを書くだけで、ほかに何もしない: 要素は常に表示され、一覧は行ごとではなく 1 つ — 何も言わない。ほかの束縛と並べたときは、lint もランタイムも既に拒む（`wcs/template-syntax`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/structural-element" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "wcs/structural-element" }],
       "note": { "en": "Found by the street-reports seam app (a React app ported by a first-time author, docs/seam-apps.md). The author decided on 2026-11-25 to give the lint a rule for each such habit: an error where the runtime refuses or drops it, a warning otherwise. The fix: put the element inside `<template data-wcs=\"if: …\">`. The runtime's diagnostics add-on reports `[wcs/structural-element]` for the page's own elements from 4.30 (a separate change).", "ja": "継ぎ目アプリ street-reports（初めての作者が React のアプリを移した — docs/seam-apps.ja.md）が見つけた。2026-11-25 に著者が、こうした癖ごとに lint の規則を置くと決めた: ランタイムが拒むか落とすものは error、ほかは warning。 直し方: 要素を `<template data-wcs=\"if: …\">` の中に入れる。ランタイムの diagnostics の後付けは 4.30 から、ページ自身の要素について `[wcs/structural-element]` を報告する（別の変更）。" }
     },
     {
@@ -2248,7 +2248,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Gives `style:` an object, as JSX's `style={{ width }}`: `style: bar` with `{ width: \"40%\" }`.", "ja": "JSX の `style={{ width }}` のように、`style:` にオブジェクトを渡す: `{ width: \"40%\" }` を `style: bar` に。" },
       "effect": { "en": "The element keeps no style (a bar without a width). Since 4.30 the diagnostics add-on says so once per binding (`[wcs/style-object]`): bind each property (`style.width:`, a string with its unit) or a CSS string (`attr.style:`). Up to 4.29 nothing was said. The lint cannot tell what a getter returns.", "ja": "要素は style を持たない（幅の無いバー）。4.30 から、diagnostics の後付けが束縛ごとに 1 度言う（`[wcs/style-object]`）: プロパティごとに束ねるか（`style.width:`、単位つきの文字列）、CSS の文字列を束ねる（`attr.style:`）。4.29 までは何も言わなかった。getter が何を返すかは、lint には分からない。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "wcs/style-object" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/wiring.ts", "text": "wcs/style-object" }],
       "note": { "en": "Found by the street-reports seam app (docs/seam-apps.md): the statistics page's bars were empty, and every check passed.", "ja": "継ぎ目アプリ street-reports（docs/seam-apps.ja.md）: 統計のページのバーが空で、すべての検査が通った。" }
     },
     {
@@ -2320,7 +2320,7 @@
       "runtime": "same", "harm": "stale",
       "mistake": { "en": "Gives an I/O node that starts on its own its starting input as a literal attribute and listens with `eventToken.`: `<wcs-sse url=\"/api/queue/stream\" data-wcs=\"eventToken.message: queueEvent\">` (also `<wcs-ws url>`, `<wcs-broadcast name>`).", "ja": "自分で始まる I/O ノードに、始める入力をリテラルの属性で与え、`eventToken.` で聞く: `<wcs-sse url=\"/api/queue/stream\" data-wcs=\"eventToken.message: queueEvent\">`（`<wcs-ws url>`・`<wcs-broadcast name>` も）。" },
       "effect": { "en": "The element connects as soon as its package defines it, before the state's file has loaded and bound the token: its first events — an SSE stream's snapshot — are dispatched to nobody. A call display showed 0 waiting with 8 waiting (Chromium, Firefox), and nothing said so. Give the input from the state (`url: streamUrl`), or bind the output as a property too (`message: lastEvent`).", "ja": "要素はパッケージが定義した時点で接続し、state のファイルが読み込まれてトークンを束ねるより前: 最初のイベント — SSE のスナップショット — は誰にも届かない。呼び出し表示は 8 人待ちで 0 人と出た（Chromium・Firefox）。何も言わない。入力を state から与える（`url: streamUrl`）か、出力をプロパティとしても束ねる（`message: lastEvent`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/event-before-binding]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/event-before-binding]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md); the author decided on 2026-11-28 on a runtime warning (the diagnostics add-on: an event an element dispatched before its `eventToken.` binding was attached) and its static twin under the same code (docs/v4-direction-2026-10.md §5.29). Since 4.33 both say so: the diagnostics add-on once per tag and output when the element holds an occurrence (a value other than a new element's) as its root is about to be bound.", "ja": "継ぎ目アプリ counter-assist（docs/seam-apps.ja.md）が見つけた。2026-11-28 に著者が、ランタイムの警告（diagnostics の後付け: 要素が `eventToken.` の束縛が付く前に送ったイベント）と、同じ code の静的な対を決めた（docs/v4-direction-2026-10.md §5.29）。4.33 から両方が言う: diagnostics の後付けは、ルートを束ねる直前に要素が出来事（新しい要素の値と違う値）を持っていれば、タグと出力ごとに 1 回。" }
     },
     {
@@ -2329,7 +2329,7 @@
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Declares a `$stream` and binds its value only — nothing reads `$streamError.<name>` or `$streamStatus.<name>`.", "ja": "`$stream` を宣言してその値だけを束ね、`$streamError.<名前>` も `$streamStatus.<名前>` も何も読まない。" },
       "effect": { "en": "A failure — the source threw at the 25th token, the network cut — ends in `$streamError` only: the page goes on showing what was folded as if the answer were complete. Since 4.33 the diagnostics add-on says so once per stream when no binding or getter reads either companion (`[wcs/stream-error-unobserved]`), not while the page is going away; up to 4.32 nothing did.", "ja": "失敗 —— 25 トークン目で source が投げた、通信が切れた —— は `$streamError` に入るだけ: ページは畳み込んだ分を、答えが終わったかのように出し続ける。4.33 から、どちらの付属のパスも束縛と getter が読まないとき、diagnostics の後付けが流れごとに 1 回言う（`[wcs/stream-error-unobserved]`。ページを離れる間は言わない）。4.32 までは何も言わなかった。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/stream-error-unobserved]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/stream-error-unobserved]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Bind `$streamError.<name>` and show it, or read it in a getter.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 `$streamError.<名前>` を束ねて見せるか、getter で読む。" }
     },
     {
@@ -2338,7 +2338,7 @@
       "runtime": "loud", "harm": "broken",
       "mistake": { "en": "Returns from a `$stream` source something that is not a stream: the `Response` instead of its `body`, or nothing (a missing `return`).", "ja": "`$stream` の source から流れでないものを返す: `body` ではなく `Response`、または何も返さない（`return` 忘れ）。" },
       "effect": { "en": "Every run fails at once with a TypeError that reaches `$streamError` only. Since 4.33 the diagnostics add-on names what the source returned and the fix, once per stream, even when the page reads the failure (`[wcs/stream-source-shape]`).", "ja": "毎回の実行がすぐ TypeError で失敗し、それは `$streamError` にしか届かない。4.33 から diagnostics の後付けが、source が返したものと直し方を流れごとに 1 回言う。ページが失敗を読んでいても言う（`[wcs/stream-source-shape]`）。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/stream-source-shape]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/stream-source-shape]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Return `response.body`, an async generator, or a ReadableStream.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 `response.body`・async generator・ReadableStream を返す。" }
     },
     {
@@ -2347,7 +2347,7 @@
       "runtime": "loud", "harm": "stale",
       "mistake": { "en": "Writes a `$stream` fold that changes its accumulator and returns it (`acc.push(c); return acc`, `Object.assign(acc, …)`).", "ja": "受け取った値を変えて返す `$stream` の fold を書く（`acc.push(c); return acc`、`Object.assign(acc, …)`）。" },
       "effect": { "en": "The value is the same object before and after: a list bound to it diffs it against itself, and a `$watch`'s `prev` is the new value. Since 4.33 the diagnostics add-on says so once per stream when the accumulator came back changed — an array's length, a Map's or Set's size, an object's entries — over the first 50 chunks (`[wcs/stream-fold-in-place]`); one returned unchanged, for a chunk the fold skips, is not told.", "ja": "値は前も後も同じオブジェクト: それを束ねた一覧は自分と比べ、`$watch` の `prev` は新しい値になる。4.33 から、受け取った値が変わって返ってきたとき —— 配列の長さ、Map / Set の大きさ、オブジェクトの中身 —— diagnostics の後付けが最初の 50 塊について流れごとに 1 回言う（`[wcs/stream-fold-in-place]`）。塊を飛ばして変えずに返すのは言わない。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/stream-fold-in-place]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/stream-fold-in-place]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Return a new value: `[...acc, chunk]`, `{ ...acc, key: chunk }`.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 新しい値を返す: `[...acc, chunk]`・`{ ...acc, key: chunk }`。" }
     },
     {
@@ -2356,7 +2356,7 @@
       "runtime": "loud", "harm": "degraded",
       "mistake": { "en": "Stops a `$stream` by writing its value (`this.answer = EMPTY`) while it runs.", "ja": "流れている `$stream` を、その値を書いて止めようとする（`this.answer = EMPTY`）。" },
       "effect": { "en": "The stream goes on — the server keeps generating for nobody — and its next chunk folds on top of what was written. Since 4.33 the diagnostics add-on says so once per stream (`[wcs/stream-value-written]`), and `args` returning `null` stops a stream and keeps what it folded.", "ja": "流れは続き —— サーバーは誰も読まない生成を続け —— 次の塊は書いた値の上に畳み込まれる。4.33 から diagnostics の後付けが流れごとに 1 回言い（`[wcs/stream-value-written]`）、`args` が `null` を返せば流れを止めて畳み込んだ分を残せる。" },
-      "evidence": [{ "file": "packages/state/src/features/diagnostics.ts", "text": "[wcs/stream-value-written]" }],
+      "evidence": [{ "file": "packages/state/src/diagnostics/domChecks.ts", "text": "[wcs/stream-value-written]" }],
       "note": { "en": "Found by the counter-assist seam app (docs/seam-apps.md; v4-direction §5.29). Make `args` return `null` to stop it.", "ja": "継ぎ目アプリ counter-assist が見つけた（docs/seam-apps.ja.md、v4-direction §5.29）。 止めるなら `args` が `null` を返すようにする。" }
     },
     {

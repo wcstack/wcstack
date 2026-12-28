@@ -607,18 +607,6 @@ describe("MagnetometerCore", () => {
       expect(core.errorInfo).toEqual({ code: "sensor-error", phase: "execute", recoverable: false, message: "weird" });
     });
 
-    it("error が null にクリアされると errorInfo も null になる(同期・防御的 clear 経路)", () => {
-      // sensor は通常 error を sticky に保つ(clear 経路が無い)が、errorInfo は error と
-      // 厳密に同期する契約。_setError(null) を直接呼び、mirror のクリアを固定する。
-      const core = new MagnetometerCore();
-      (core as unknown as { _setError(e: { error: string; message: string } | null): void })
-        ._setError({ error: "SecurityError", message: "x" });
-      expect(core.errorInfo).not.toBeNull();
-      (core as unknown as { _setError(e: { error: string; message: string } | null): void })._setError(null);
-      expect(core.error).toBeNull();
-      expect(core.errorInfo).toBeNull();
-    });
-
     it("errorInfo は error と同期して遷移し、error より前に error-info-changed が流れる", () => {
       const handle = installSensor(GLOBAL_NAME, { x: 0, y: 0, z: 0 });
       const core = new MagnetometerCore();

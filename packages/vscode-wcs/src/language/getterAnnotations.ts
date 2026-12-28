@@ -21,6 +21,7 @@
  */
 
 import { parse, type AnyNode, type Comment } from 'acorn';
+import { astChildren } from '../service/astWalk.js';
 
 /**
  * getter の直前に足す、戻り値の型の JSDoc。先頭の改行が要る: TypeScript は前のトークン（`{` や `,`）と同じ行に
@@ -97,17 +98,8 @@ function readsThis(node: AnyNode): boolean {
     || node.type === 'ClassExpression' || node.type === 'ClassDeclaration') {
     return false;
   }
-  for (const key of Object.keys(node)) {
-    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    const children = Array.isArray(value) ? value : [value];
-    for (const child of children) {
-      if (isNode(child) && readsThis(child)) return true;
-    }
+  for (const child of astChildren(node)) {
+    if (readsThis(child)) return true;
   }
   return false;
-}
-
-function isNode(value: unknown): value is AnyNode {
-  return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 }

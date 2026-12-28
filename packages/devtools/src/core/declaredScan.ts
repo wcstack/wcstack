@@ -27,6 +27,48 @@ export interface IDeclaredBinding {
 const DEFAULT_BIND_ATTRIBUTE = "data-wcs";
 const COMMENT_PREFIXES = ["wcs-text", "wcs-for", "wcs-if", "wcs-elseif", "wcs-else"];
 
+function indexOfOutsideQuotes(text: string, target: string): number {
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote !== null) {
+      if (ch === "\\") {
+        i++;
+      } else if (ch === quote) {
+        quote = null;
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === target) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function splitOutsideQuotes(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let quote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote !== null) {
+      if (ch === "\\") {
+        i++;
+      } else if (ch === quote) {
+        quote = null;
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === sep) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
 function parseEntry(
   element: Element,
   raw: string,
@@ -36,7 +78,7 @@ function parseEntry(
   if (trimmed.length === 0) {
     return null;
   }
-  const colon = trimmed.indexOf(":");
+  const colon = indexOfOutsideQuotes(trimmed, ":");
   if (colon < 0) {
     return null;
   }
@@ -45,7 +87,7 @@ function parseEntry(
   if (propName.length === 0 || rhs.length === 0) {
     return null;
   }
-  const [pathPart, ...filterParts] = rhs.split("|").map((part) => part.trim());
+  const [pathPart, ...filterParts] = splitOutsideQuotes(rhs, "|").map((part) => part.trim());
   // v2: `@name` セレクタは撤去済み（ランタイムは parse error にする）。
   // 簡易パーサはパスをそのまま流す — 壊れた宣言の可視化はランタイム側の役目。
   const path = pathPart;
@@ -74,7 +116,7 @@ export function scanDeclaredBindings(
   for (const element of root.querySelectorAll(`[${bindAttributeName}]`)) {
     // querySelectorAll の一致条件上、属性は必ず存在する
     const raw = element.getAttribute(bindAttributeName)!;
-    for (const part of raw.split(";")) {
+    for (const part of splitOutsideQuotes(raw, ";")) {
       const entry = parseEntry(element, part, "attribute");
       if (entry !== null) {
         result.push(entry);

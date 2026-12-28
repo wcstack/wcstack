@@ -2,7 +2,7 @@ import { config } from "../config";
 import { getUUID } from "../getUUID";
 import { raiseError } from "../raiseError";
 import { getNavigation } from "../Navigation";
-import { normalizeBasename, normalizePathname } from "../normalizePathname";
+import { joinInternalPath, normalizePathname } from "../normalizePathname";
 import { splitUrlTarget, effectiveSearch } from "../splitUrlTarget";
 import { queryEquals, queryIncludes, queryKeysEqual } from "../searchParams";
 import { inSsr } from "../inSsr";
@@ -125,24 +125,6 @@ export class Link extends HTMLElement implements ILink {
   }
 
   /**
-   * URL pathname を正規化する。Router と共通実装を使うことで
-   * basenameFileExtensions の取り扱いを揃え、active 判定の取りこぼしを防ぐ。
-   */
-  private _normalizePathname(path: string): string {
-    return normalizePathname(path);
-  }
-
-  private _joinInternalPath(basename: string, to: string): string {
-    // Router._joinInternalPath と挙動を揃える
-    const base = normalizeBasename(basename);
-    const internal = to.startsWith("/") ? to : "/" + to;
-    const path = this._normalizePathname(internal);
-    if (!base) return path;
-    if (path === "/") return base + "/";
-    return base + path;
-  }
-
-  /**
    * router が扱う内部ターゲットか。`/` 始まりに加え、`?` 始まり（クエリのみ遷移 —
    * docs/router-state-contract-design.md §4.1）も内部ターゲットとして受理する。
    */
@@ -164,7 +146,7 @@ export class Link extends HTMLElement implements ILink {
       const { pathname, search, hash } = splitUrlTarget(path);
       const joined = pathname === ""
         ? window.location.pathname
-        : this._joinInternalPath(this.router.basename, pathname);
+        : joinInternalPath(this.router.basename, pathname);
       const href = joined + effectiveSearch(search) + hash;
       // 書くのは変わったときだけ: _updateActiveState がロケーションの変化のたびに引き直す
       if (anchor.getAttribute('href') !== href) anchor.href = href;
@@ -396,17 +378,17 @@ export class Link extends HTMLElement implements ILink {
     // クエリにある一覧では、`to="/notices?"` の「すべて」のタブは 1 ページ目でしか現在にならず、`match="prefix"` なら
     // どの区分でも現在だった — `query-keys="cat"` ならどのページでも「すべて」だけ（docs/seam-apps.md、homeroom の取り込み）
     const current = new URL(window.location.href);
-    const currentPath = this._normalizePathname(current.pathname);
+    const currentPath = normalizePathname(current.pathname);
     const { pathname, search } = splitUrlTarget(this._path);
     const wanted = effectiveSearch(search);
     const keys = (this.getAttribute('query-keys') ?? '').split(/[\s,]+/).filter((key) => key !== '');
     const queryIncluded = queryIncludes(current.search, wanted);
     const queryEqual = (search === '' && keys.length === 0) || queryEquals(current.search, wanted);
-    const linkPath = this._normalizePathname(
+    const linkPath = normalizePathname(
       this._isInternalTarget(this._path)
         ? (pathname === ""
             ? window.location.pathname
-            : this._joinInternalPath(this.router.basename, pathname))
+            : joinInternalPath(this.router.basename, pathname))
         : pathname
     );
 

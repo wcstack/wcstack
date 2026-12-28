@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Router } from '../src/components/Router';
 import { createOutlet } from '../src/components/Outlet';
 import { config, setConfig } from '../src/config';
+import { joinInternalPath, normalizeBasename, normalizePathname } from '../src/normalizePathname';
 import * as applyRouteModule from '../src/applyRoute';
 import * as parseModule from '../src/parse';
 import { upgradeProperties } from '../src/protocol/upgradeProperties';
@@ -63,22 +64,14 @@ describe('Router', () => {
   });
 
   describe('private helpers', () => {
-    it('_normalizePathnameがパスを正規化すること', () => {
-      const router = document.createElement('wcs-router') as Router;
+    it('normalizePathnameがパスを正規化すること', () => {
       // 先頭スラッシュ付与、連続スラッシュ削除、末尾スラッシュ削除
-      const normalized = (router as any)._normalizePathname('foo/bar');
-      expect(normalized).toBe('/foo/bar');
-
-      const normalizedWithSlashes = (router as any)._normalizePathname('//foo//bar');
-      expect(normalizedWithSlashes).toBe('/foo/bar');
-
+      expect(normalizePathname('foo/bar')).toBe('/foo/bar');
+      expect(normalizePathname('//foo//bar')).toBe('/foo/bar');
       // ルートパスは "/" のまま
-      const rootPath = (router as any)._normalizePathname('/');
-      expect(rootPath).toBe('/');
-
+      expect(normalizePathname('/')).toBe('/');
       // 末尾の .html は削除
-      const htmlPath = (router as any)._normalizePathname('/app/index.html');
-      expect(htmlPath).toBe('/app');
+      expect(normalizePathname('/app/index.html')).toBe('/app');
     });
 
     it('_getBasenameがbaseタグのパスを返すこと', () => {
@@ -87,7 +80,7 @@ describe('Router', () => {
       base.setAttribute('href', 'http://localhost/app/');
       document.head.appendChild(base);
 
-      // _normalizeBasenameにより末尾スラッシュは削除される
+      // normalizeBasenameにより末尾スラッシュは削除される
       const basename = (router as any)._getBasename();
       expect(basename).toBe('/app');
     });
@@ -117,72 +110,59 @@ describe('Router', () => {
       (globalThis as any).URL = originalURL;
     });
 
-    it('_normalizePathnameが空文字列やhtmlを正規化すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizePathname.bind(router);
-
-      expect(normalize('')).toBe('/');
-      expect(normalize('foo/bar')).toBe('/foo/bar');
-      expect(normalize('/index.html')).toBe('/');
-      expect(normalize('/app/index.html')).toBe('/app');
-      expect(normalize('/foo/')).toBe('/foo');
+    it('normalizePathnameが空文字列やhtmlを正規化すること', () => {
+      expect(normalizePathname('')).toBe('/');
+      expect(normalizePathname('foo/bar')).toBe('/foo/bar');
+      expect(normalizePathname('/index.html')).toBe('/');
+      expect(normalizePathname('/app/index.html')).toBe('/app');
+      expect(normalizePathname('/foo/')).toBe('/foo');
     });
 
-    it('_normalizePathnameがconfig.basenameFileExtensionsに従うこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizePathname.bind(router);
+    it('normalizePathnameがconfig.basenameFileExtensionsに従うこと', () => {
       const originalExts = [...config.basenameFileExtensions];
 
       // .php を追加
       setConfig({ basenameFileExtensions: ['.html', '.php'] });
-      expect(normalize('/app/index.php')).toBe('/app');
-      expect(normalize('/app/page.PHP')).toBe('/app'); // 大文字小文字を区別しない
+      expect(normalizePathname('/app/index.php')).toBe('/app');
+      expect(normalizePathname('/app/page.PHP')).toBe('/app'); // 大文字小文字を区別しない
 
       // .html のみ
       setConfig({ basenameFileExtensions: ['.html'] });
-      expect(normalize('/app/index.php')).toBe('/app/index.php'); // .php は削除されない
+      expect(normalizePathname('/app/index.php')).toBe('/app/index.php'); // .php は削除されない
 
       // 空配列の場合、何も削除しない
       setConfig({ basenameFileExtensions: [] });
-      expect(normalize('/app/index.html')).toBe('/app/index.html');
+      expect(normalizePathname('/app/index.html')).toBe('/app/index.html');
 
       setConfig({ basenameFileExtensions: originalExts });
     });
 
-    it('_normalizeBasenameがconfig.basenameFileExtensionsに従うこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizeBasename.bind(router);
+    it('normalizeBasenameがconfig.basenameFileExtensionsに従うこと', () => {
       const originalExts = [...config.basenameFileExtensions];
 
       // .php を追加
       setConfig({ basenameFileExtensions: ['.html', '.php'] });
-      expect(normalize('/app/index.php')).toBe('/app');
+      expect(normalizeBasename('/app/index.php')).toBe('/app');
 
       // 空配列の場合、何も削除しない
       setConfig({ basenameFileExtensions: [] });
-      expect(normalize('/app/index.html')).toBe('/app/index.html');
+      expect(normalizeBasename('/app/index.html')).toBe('/app/index.html');
 
       setConfig({ basenameFileExtensions: originalExts });
     });
 
-    it('_normalizeBasenameが正規化されること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizeBasename.bind(router);
-
-      expect(normalize('')).toBe('');
-      expect(normalize('/')).toBe('');
-      expect(normalize('app')).toBe('/app');
-      expect(normalize('/app/')).toBe('/app');
-      expect(normalize('/app/index.html')).toBe('/app');
+    it('normalizeBasenameが正規化されること', () => {
+      expect(normalizeBasename('')).toBe('');
+      expect(normalizeBasename('/')).toBe('');
+      expect(normalizeBasename('app')).toBe('/app');
+      expect(normalizeBasename('/app/')).toBe('/app');
+      expect(normalizeBasename('/app/index.html')).toBe('/app');
     });
 
-    it('_joinInternalPathがベースとパスを結合すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const join = (router as any)._joinInternalPath.bind(router);
-
-      expect(join('', '/about')).toBe('/about');
-      expect(join('/app', '/')).toBe('/app/');
-      expect(join('/app', 'about')).toBe('/app/about');
+    it('joinInternalPathがベースとパスを結合すること', () => {
+      expect(joinInternalPath('', '/about')).toBe('/about');
+      expect(joinInternalPath('/app', '/')).toBe('/app/');
+      expect(joinInternalPath('/app', 'about')).toBe('/app/about');
     });
 
     it('_getOutletが隣接する既存のOutletを返すこと', () => {

@@ -1268,8 +1268,7 @@ export function mountNode<S extends NodeShape = DefaultNodeShape>(
   // createElement ASCII-lowercases — normalize once so mountNode(el.tagName)
   // (uppercase in HTML documents) hits the same definition the element would.
   const tag = tagName.toLowerCase();
-  // Fail loud with the actual cause. Without this, bindNode's generic "no
-  // wc-bindable descriptor" error hides that the tag simply isn't defined yet.
+  // Fail before creating or inserting the element, with mountNode-specific guidance.
   if (!descriptor && !customElements.get(tag)) {
     throw new Error(
       `mountNode: "<${tag}>" is not defined. Import its defining module first (e.g. a side-effect ` +

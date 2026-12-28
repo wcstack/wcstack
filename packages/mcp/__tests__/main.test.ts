@@ -113,8 +113,9 @@ describe("サーバーとして動く", () => {
     const subscription = await c.listen({ resourceSubscriptions: [STATE_URI] });
     expect(subscription.honoredFilter).toEqual({ resourceSubscriptions: [STATE_URI] });
     expect(await text(c, "state_write", { path: "count", value: 9 })).toMatchObject({ value: 9, changed: { written: { count: 9 }, unwritten: { label: "9 clicks" } }, console: [] });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(updated).toContain(STATE_URI);
+    await vi.waitFor(() => {
+      expect(updated).toContain(STATE_URI);
+    });
     await subscription.close();
   });
 

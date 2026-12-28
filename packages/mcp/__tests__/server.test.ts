@@ -352,8 +352,9 @@ describe("リソース", () => {
     await call("page_open", { file: "cart/index.html" });
     updated.length = 0;
     await call("state_write", { path: "count", value: 42 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(updated.length).toBeGreaterThan(0);
+    await vi.waitFor(() => {
+      expect(updated.length).toBeGreaterThan(0);
+    });
     expect(new Set(updated)).toEqual(new Set([STATE_URI]));
   });
 });

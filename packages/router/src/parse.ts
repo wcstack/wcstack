@@ -56,7 +56,7 @@ async function _parseNode(
       const tagName = element.tagName.toLowerCase();
       if (tagName === config.tagNames.route) {
         const childFragment = document.createDocumentFragment();
-        // Move child nodes to fragment to avoid duplication of
+        // Move child nodes to a fragment before cloning to avoid duplicating children
         for(const childNode of Array.from(element.childNodes)) {
           childFragment.appendChild(childNode);
         }
@@ -100,7 +100,7 @@ async function _parseNode(
         continue;
       } else if (tagName === "template") {
         // 不透明な葉として扱う。<template> の子は childNodes ではなく .content に
-        // 居るため、汎用の再構築（_parseNode → innerHTML = "" → appendChild）に
+        // 居るため、汎用の再構築（_parseNode → replaceChildren → appendChild）に
         // 通すと content が空になり、ルート内容に書かれた state の構造テンプレート
         // （for / if）を黙って破壊する。route 定義は template の中には置けない
         // （inert）ので、中を辿る理由も無い。
@@ -108,12 +108,12 @@ async function _parseNode(
         continue;
       } else if (tagName === config.tagNames.layout) {
         // <wcs-layout> は他の case と異なり element と appendNode が別物になる。
-        // - element: cloneElement (Layout 本体)。後続の `element.innerHTML = ""; element.appendChild(children)`
+        // - element: cloneElement (Layout 本体)。後続の `element.replaceChildren(); element.appendChild(children)`
         //   で再帰結果が Layout 内に流し込まれる。Layout はそれを slot 投影に使う。
         // - appendNode: layoutOutlet。最終的に fragment へ挿入されるのは layoutOutlet で、
         //   layoutOutlet が element (Layout) を参照して投影を行う。
         const childFragment = document.createDocumentFragment();
-        // Move child nodes to fragment to avoid duplication of
+        // Move child nodes to a fragment before cloning to avoid duplicating children
         for(const childNode of Array.from(element.childNodes)) {
           childFragment.appendChild(childNode);
         }

@@ -216,30 +216,44 @@ describe('eagerLoad', () => {
     await expect(eagerLoad(loadMap, loaders)).rejects.toThrow(/Loader redirection is not supported/);
   });
 
-  it('トップレベルのwindowチェックが実行されること', async () => {
-    vi.resetModules();
-    await import('../src/eagerload.js');
+  it('存在しないloaderキーの場合、Loader not foundエラーをそのままthrowすること', async () => {
+    const loaders = {
+      [DEFAULT_KEY]: { postfix: '.js', loader: async () => null },
+    };
+    const loadMap = {
+      'my-element': {
+        key: '@components/my-element',
+        tagName: 'my-element',
+        loaderKey: 'missing',
+        extends: null,
+        isNameSpaced: false
+      }
+    };
+
+    await expect(eagerLoad(loadMap, loaders)).rejects.toThrow('Loader not found: missing');
   });
 
-  it('windowがundefinedの場合も処理できること', async () => {
+  it('windowがundefinedの場合でもモジュール読み込みが失敗せずdefineできること', async () => {
     vi.resetModules();
     const originalWindow = global.window;
     vi.stubGlobal('window', undefined);
-    
+
     try {
-      await import('../src/eagerload.js');
+      const mod = await import('../src/eagerload.js');
+      expect(typeof mod.eagerLoad).toBe('function');
     } finally {
       vi.stubGlobal('window', originalWindow);
     }
   });
 
-  it('HTMLクラスがundefinedの場合も処理できること', async () => {
+  it('HTMLクラスがundefinedでもモジュール読み込みが失敗しないこと', async () => {
     vi.resetModules();
     const originalButton = global.HTMLButtonElement;
     vi.stubGlobal('HTMLButtonElement', undefined);
-    
+
     try {
-      await import('../src/eagerload.js');
+      const mod = await import('../src/eagerload.js');
+      expect(typeof mod.eagerLoad).toBe('function');
     } finally {
       vi.stubGlobal('HTMLButtonElement', originalButton);
     }

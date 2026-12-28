@@ -26,6 +26,7 @@
  */
 
 import type { AnyNode } from 'acorn';
+import { astChildren as children } from './astWalk.js';
 import { parseErasingTypes } from './typeErasure.js';
 import { parseLoadedScriptBlocks, parseWcsScriptBlocks, type WcsScriptBlock } from '../language/htmlParse.js';
 import { getMessages } from '../core/messages.js';
@@ -138,16 +139,4 @@ function isGlobal(node: AnyNode, names: ReadonlySet<string>): boolean {
 function propertyName(node: AnyNode & { type: 'MemberExpression' }): string | null {
   if (!node.computed) return node.property.type === 'Identifier' ? node.property.name : null;
   return node.property.type === 'Literal' && typeof node.property.value === 'string' ? node.property.value : null;
-}
-
-function children(node: AnyNode): AnyNode[] {
-  const out: AnyNode[] = [];
-  for (const value of Object.values(node as unknown as Record<string, unknown>)) {
-    if (Array.isArray(value)) {
-      for (const v of value) if (v !== null && typeof v === 'object' && typeof (v as AnyNode).type === 'string') out.push(v as AnyNode);
-    } else if (value !== null && typeof value === 'object' && typeof (value as AnyNode).type === 'string') {
-      out.push(value as AnyNode);
-    }
-  }
-  return out;
 }

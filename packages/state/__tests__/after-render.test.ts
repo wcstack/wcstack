@@ -21,7 +21,7 @@ async function bound(html: string, state: Record<string, any>) {
   const text = (sel = "b") => root.querySelector(sel)?.textContent;
   return { h, root, el, act, text };
 }
-const settle = () => new Promise((r) => setTimeout(r, 5));
+const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("$afterRender", () => {
   let error: MockInstance<typeof console.error>;

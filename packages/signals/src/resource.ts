@@ -5,10 +5,10 @@
 // `args` (a reactive getter) change, the in-flight request is aborted and a fresh
 // one starts: dependency-driven cancel/restart, i.e. RxJS switchMap.
 //
-// This is the signals-side counterpart of the state-side `$streams` adapter
-// (docs/state-stream-type-design.md §4-1). The hard part — making sure a stale
-// response from a superseded request never lands on the new state — is handled
-// here by checking `signal.aborted` before committing any result.
+// This is the signals-side counterpart of the state-side `$stream` concept.
+// The hard part — making sure a stale response from a superseded request never
+// lands on the new state — is handled here by checking `signal.aborted` before
+// committing any result.
 
 import { signal, innerEffect as effect, onCleanup, withoutObserver, ReadSignal } from "./reactive.js";
 
@@ -17,9 +17,8 @@ export interface ResourceState<T> {
   // Progress is a BOOLEAN here, intentionally different from streamResource's
   // `status` enum. A resource is single-shot (one request → resolve/reject), so
   // its progress is binary: in-flight or not. A stream is continuous (idle →
-  // active → done/error), so it needs the enum. The "shared contract" with the
-  // state-side `$streams` adapter covers the cancel/restart SEMANTICS, not this
-  // progress representation. (docs §8 (a)).
+  // active → done/error), so it needs the enum. The cancel/restart semantics
+  // are shared with `streamResource`, not this progress representation.
   loading: ReadSignal<boolean>;
   /** Last error, or `null` when there is none. Initial value is `null`; a (re)start resets it to `null`. */
   error: ReadSignal<unknown>;

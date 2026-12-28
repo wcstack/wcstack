@@ -1,10 +1,9 @@
 import { IWcBindable, WcsAmbientLightSensorReading, WcsAmbientLightSensorErrorDetail } from "../types.js";
 import { WcsIoErrorInfo, featureUnavailable } from "./platformCapability.js";
 import { deriveAmbientLightSensorErrorInfo } from "./ambientLightSensorCapabilities.js";
+import { SensorController } from "./sensorLifecycle.js";
 
 const NULL_READING: WcsAmbientLightSensorReading = Object.freeze({ illuminance: null });
-
-type SensorLike = EventTarget & { start(): void; stop(): void };
 
 /**
  * Headless AmbientLightSensor primitive. A thin, framework-agnostic wrapper around
@@ -67,15 +66,19 @@ export class AmbientLightSensorCore extends EventTarget {
   // The value the last wcs-ambient-light-sensor:supported-changed carried (none yet: false).
   private _supportedPublished = false;
 
-  // The live sensor instance while started (null otherwise), kept so stop()
-  // can remove its listeners precisely and so start() can detect "already
-  // started" without a separate boolean (docs/async-io-node-guidelines.md §3.5
-  // idempotency).
-  private _sensor: SensorLike | null = null;
+  private _controller: SensorController;
 
   constructor(target?: EventTarget) {
     super();
     this._target = target ?? this;
+    this._controller = new SensorController({
+      globalName: "AmbientLightSensor",
+      onReading: (sensorTarget) => {
+        const sensor = sensorTarget as unknown as { illuminance: number | null };
+        this._setReading({ illuminance: sensor.illuminance });
+      },
+      onError: (detail) => this._setError(detail),
+    });
   }
 
   get illuminance(): number | null {
@@ -126,18 +129,17 @@ export class AmbientLightSensorCore extends EventTarget {
     }));
   }
 
-  private _setError(error: WcsAmbientLightSensorErrorDetail | null): void {
+  private _setError(error: WcsAmbientLightSensorErrorDetail): void {
     // Same-value guard (by error name + message): error is state-like, unlike
     // reading — a repeated identical error (same name and message) must not
-    // redispatch. Note `error` is also STICKY: nothing calls _setError(null),
+    // redispatch. Note `error` is also STICKY: nothing clears it to null,
     // so a successful (re)start does not clear a prior failure — the monitoring
     // sensor family deliberately keeps the last observed error (docs/sensor-tag-design.md §1.5).
-    if (this._error?.error === error?.error && this._error?.message === error?.message) return;
+    if (this._error?.error === error.error && this._error?.message === error.message) return;
     this._error = error;
-    // Keep the additive `errorInfo` taxonomy in sync with `error`: derive from the
-    // error name (or null on clear). Fires before the `error` event so an observer
-    // binding both sees the classification first, mirroring the io-node family.
-    this._commitErrorInfo(error === null ? null : deriveAmbientLightSensorErrorInfo(error.error, error.message));
+    // Keep the additive `errorInfo` taxonomy in sync with `error`. Fires before
+    // the `error` event so an observer binding both sees the classification first.
+    this._commitErrorInfo(deriveAmbientLightSensorErrorInfo(error.error, error.message));
     // A listener of that event may have issued the next command: `error` is told only
     // while it is still the element's (async-io-node-guidelines.md §3.3).
     if (this._error !== error) return;
@@ -188,35 +190,13 @@ export class AmbientLightSensorCore extends EventTarget {
    * block) are converted to the `error` property instead of propagating.
    */
   start(frequency?: number): void {
-    if (this._sensor) return;
-    const sensor = this._createSensor(frequency);
-    if (!sensor) return;
-    sensor.addEventListener("reading", this._onReading as EventListener);
-    sensor.addEventListener("error", this._onError as EventListener);
-    this._sensor = sensor;
-    try {
-      sensor.start();
-    } catch (e: any) {
-      // Defensive: the platform contract says start()/stop() do not throw
-      // (failures surface via the 'error' event), but never-throw is a hard
-      // requirement here, so guard against a non-conformant implementation
-      // too.
-      this._teardownSensor(sensor);
-      this._setError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
-    }
+    if (this._controller.active) return;
+    this._controller.start(frequency);
   }
 
   /** Stop the sensor and detach its listeners. Safe to call when not started. */
   stop(): void {
-    if (!this._sensor) return;
-    const sensor = this._sensor;
-    try {
-      sensor.stop();
-    } catch {
-      // Never-throw defensive guard, symmetric with start(). Teardown below
-      // still runs so listeners are detached regardless.
-    }
-    this._teardownSensor(sensor);
+    this._controller.stop();
   }
 
   /** Lifecycle alias for start(), so the Shell's connectedCallback can drive
@@ -231,63 +211,4 @@ export class AmbientLightSensorCore extends EventTarget {
   dispose(): void {
     this.stop();
   }
-
-  // --- Internal ---
-
-  // Detach a sensor that is finished: stopped, failed in start(), or reported
-  // an `error` event. A sensor whose `error` event arrives while its start()
-  // is still running, and whose start() then throws, is torn down twice: the
-  // second time its listeners are already off, which removeEventListener
-  // takes — and a start() from an `error` listener may have put a newer
-  // sensor in its place by then, which stays.
-  private _teardownSensor(sensor: SensorLike | null): void {
-    sensor?.removeEventListener("reading", this._onReading as EventListener);
-    sensor?.removeEventListener("error", this._onError as EventListener);
-    if (this._sensor === sensor) this._sensor = null;
-  }
-
-  /**
-   * Construct the platform `AmbientLightSensor`, guarding both non-support and a
-   * synchronous constructor exception. Never calls the raw `new AmbientLightSensor(...)`
-   * anywhere else in this class — see docs/sensor-tag-design.md §1.5.
-   *
-   * API resolution is call-time (docs/async-io-node-guidelines.md §3.7):
-   * re-checked on every start(), never cached, so tests can install/remove the
-   * global freely and an unsupported environment is always reported correctly.
-   */
-  private _createSensor(frequency?: number): SensorLike | null {
-    const Ctor = (globalThis as any).AmbientLightSensor;
-    if (typeof Ctor !== "function") {
-      this._setError({ error: "unsupported", message: "AmbientLightSensor is not supported" });
-      return null;
-    }
-    try {
-      return new Ctor(frequency !== undefined ? { frequency } : undefined);
-    } catch (e: any) {
-      // SecurityError (permission denial, feature-policy block) or any other
-      // synchronous construction failure. Mirrors the FetchCore._doFetch
-      // try/catch structure (packages/fetch/src/core/FetchCore.ts) — a
-      // synchronous constructor call here instead of an awaited fetch().
-      this._setError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
-      return null;
-    }
-  }
-
-  private _onReading = (event: Event): void => {
-    const sensor = event.target as unknown as { illuminance: number | null };
-    this._setReading({ illuminance: sensor.illuminance });
-  };
-
-  private _onError = (event: Event): void => {
-    const err = (event as any).error as { name?: string; message?: string } | undefined;
-    // The sensor that reported the error is finished (the platform deactivates
-    // it): detach it before publishing, so the next start() builds a fresh one
-    // instead of taking this one for "already started". It is `_sensor`: this
-    // listener is on a sensor only while that sensor is the current one.
-    this._teardownSensor(this._sensor);
-    // Fallback is a meaningful constant, NOT String(err): a SensorErrorEvent
-    // without an `error` field would otherwise stringify `undefined` into the
-    // literal message "undefined" (aligned across the sensor family).
-    this._setError({ error: err?.name ?? "error", message: err?.message ?? "Sensor error" });
-  };
 }

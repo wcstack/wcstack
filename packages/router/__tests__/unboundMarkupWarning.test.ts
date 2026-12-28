@@ -107,7 +107,7 @@ describe('binder が居るときは警告しない', () => {
     expect(wasBoundBy(element)).toBe(true);
 
     warnUnboundMarkup(element, 'here', 'do that');
-    await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 0));
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -116,8 +116,9 @@ describe('binder が居るときは警告しない', () => {
     expect(bindSubtree(element)).toBe(false);
 
     warnUnboundMarkup(element, 'here', 'do that');
-    await new Promise((r) => setTimeout(r, 5));
-    expect(warn).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

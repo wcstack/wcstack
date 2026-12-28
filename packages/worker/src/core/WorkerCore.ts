@@ -297,14 +297,10 @@ export class WorkerCore extends EventTarget {
   }
 
   /**
-   * Tear the Core down for a disconnected Shell: terminate the worker and reset
-   * the error shadow (both `error` and its derived `errorInfo`). Only that
-   * error/errorInfo clear is silent — it mutates the shadows without dispatching.
-   * Terminating a *running* worker still dispatches
-   * `wcs-worker:running-changed` (true→false) via `_terminateWorker`, so a
-   * dispose on a worker that was live does emit one event on the (now
-   * disconnected) element; only a no-op dispose (no worker running) is fully
-   * silent.
+   * Tear the Core down for a disconnected Shell: terminate the worker and clear
+   * `error` / `errorInfo` (dispatching their change events when an error was
+   * set, per timing-and-firing-contract §22). Terminating a running worker also
+   * dispatches `wcs-worker:running-changed` (true→false) via `_terminateWorker`.
    *
    * Asymmetry by design: `_message` is deliberately NOT reset. `error` is
    * transient state — a stale error from a previous worker would mislead after a

@@ -10,7 +10,7 @@
 
 import { splitBindTexts } from '@wcstack/state/parser';
 import { createTemplateTester, extractAttribute, findStartTagRegions, type WcsStateInfo } from '../language/htmlParse.js';
-import { indexOfOutsideQuotes, splitOutsideQuotes } from '../core/parser/quoteAware.js';
+import { indexOfOutsideQuotes, lastIndexOfOutsideQuotes, splitOutsideQuotes } from '../core/parser/quoteAware.js';
 import { BUILTIN_FILTERS, type FilterInfo } from './completionData.js';
 import { nativeCommandsOf, STRUCTURAL_BINDING_TYPE_SET } from './wcsManifest.js';
 import { misspeltProperty, nativePropertiesOf, notCallable, wrongForBoolean, wrongForNumber } from './nativeProperties.js';
@@ -194,6 +194,32 @@ export interface BindingDiagnostic {
   severity: 'error' | 'warning' | 'info';
 }
 
+interface AbsentTokenCandidate {
+  readonly offset: number;
+  readonly start: number;
+  readonly end: number;
+  readonly message: string;
+  readonly severity: 'error' | 'warning';
+}
+
+interface BindingValidationContext {
+  readonly html: string;
+  readonly attrName: string;
+  readonly msgs: WcsMessageCatalog;
+  readonly pathIndex: ReturnType<typeof getStatePathIndex>;
+  readonly scopedPaths: PathCandidate[];
+  readonly scopedPathSet: Set<string>;
+  readonly eventTokenNames: Set<string>;
+  readonly commandNames: Set<string>;
+  readonly applicationSchema: JsonSchemaNode | undefined;
+  readonly contractOf: ReturnType<typeof createContractLookup>;
+  readonly outerCandidates: ElementSiteCandidate[];
+  readonly currentTargetCandidates: (ElementSiteCandidate & { eventName: string; handler: string })[];
+  readonly absentTokenCandidates: AbsentTokenCandidate[];
+  readonly getCurrentTargetHandlers: () => ReadonlySet<string>;
+  readonly declaresNoTokens: (key: TokenKey) => boolean;
+}
+
 /**
  * HTML 内の全バインド属性を検証して診断情報を返す。
  *
@@ -214,681 +240,636 @@ export function validateBindings(
   const diagnostics: BindingDiagnostic[] = [];
   const msgs = getMessages(locale);
 
-  // 状態パスを収集（state 名ごとに分類）。schema 由来の候補は補完・型期待用に合流させる
-  // （同一パスは schema 優先）。存在判定は候補集合ではなく resolveSchemaPath で行う（下記）。
-  // The parts in a state the validator could not read (an unreadable volume's subtree, …) — see the verdict below
   const pathIndex = getStatePathIndex(html, stateTagName, fileReader, attrName);
-  const statePaths = mergeSchemaCandidates(pathIndex.paths, applicationSchema);
-
-  // バインド属性を全て検出
+  const scopedPaths = mergeSchemaCandidates(pathIndex.paths, applicationSchema);
   const attrs = findAllBindAttributes(html, attrName);
 
-  // 要素の置かれた文脈（行・枝の中か・自前の state を持つ template の中か）で決まる検査は、候補を集めてから
-  // ループの後で 1 回の走査（analyzeElementContexts）にまとめて判定する — 束縛ごとに文書を数え直さない
-  const outerCandidates: ElementSiteCandidate[] = [];
-  const currentTargetCandidates: (ElementSiteCandidate & { eventName: string; handler: string })[] = [];
-  // 委譲されるイベントのハンドラのうち、イベント引数の `currentTarget` を読むメソッド（遅延収集）
   let currentTargetHandlers: ReadonlySet<string> | null = null;
-  const getCurrentTargetHandlers = (): ReadonlySet<string> => {
-    currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader);
-    return currentTargetHandlers;
-  };
-  // A token named in a binding while no state of the document declares any (no `$commandTokens` / `$eventTokens` key,
-  // in states read in full — tokenDeclarations.ts): whether the binding is one a state binds is judged after the loop
-  const absentTokenCandidates: { offset: number; start: number; end: number; message: string; severity: 'error' | 'warning' }[] = [];
   const noTokens: Partial<Record<TokenKey, boolean>> = {};
-  const declaresNoTokens = (key: TokenKey): boolean => (noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key));
-  // the members of the document's custom elements (the built-in tags' catalog, the page's own declarations)
-  const contractOf = createContractLookup(html, fileReader);
+  const ctx: BindingValidationContext = {
+    html,
+    attrName,
+    msgs,
+    pathIndex,
+    scopedPaths,
+    scopedPathSet: new Set(scopedPaths.map(p => p.path)),
+    eventTokenNames: new Set(scopedPaths.filter(p => p.kind === 'eventToken').map(p => p.path)),
+    commandNames: new Set(scopedPaths.filter(p => p.kind === 'command').map(p => p.path)),
+    applicationSchema,
+    contractOf: createContractLookup(html, fileReader),
+    outerCandidates: [],
+    currentTargetCandidates: [],
+    absentTokenCandidates: [],
+    getCurrentTargetHandlers: () => (currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader)),
+    declaresNoTokens: (key) => (noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key)),
+  };
 
   for (const attr of attrs) {
     const bindings = splitBindingExpressions(attr.value);
-
-    // 構造ディレクティブ（for/if/elseif/else）の単独バインディング検査。ランタイム
-    // （parseBindTextsForElement.ts）は違反を raiseError で落とす ＝ ページ初期化ごと
-    // 止まるため error。判定はランタイムと同値に保つ: 空要素の数え方（trim 後に
-    // 非空のみ）に加え、構造判定は **修飾子分離より前の完全一致**（`for#x` は
-    // ランタイムでは構造でなく通常 prop になるため、`#` を剥がしてはならない）。
-    const nonEmptyCount = bindings.filter(b => b.trim().length > 0).length;
-    if (nonEmptyCount > 1) {
-      let scanPos = 0;
-      for (const b of bindings) {
-        const colon = indexOfOutsideQuotes(b, ':');
-        const prop = (colon === -1 ? b : b.slice(0, colon)).trim();
-        if ((STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(prop)) {
-          const leading = b.length - b.trimStart().length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: attr.valueStart + scanPos + leading,
-            end: attr.valueStart + scanPos + b.trimEnd().length,
-            message: msgs.structuralMustBeSingle(prop),
-            severity: 'error',
-          });
-        }
-        scanPos += b.length + 1;
-      }
-    }
+    validateStructuralSingle(attr, bindings, msgs, diagnostics);
 
     let pos = 0;
-
     for (const [bindingIndex, binding] of bindings.entries()) {
       const bindingStart = attr.valueStart + pos;
-
-      // パスとフィルタを抽出
       const parsed = parseBindingExpression(binding);
-
-      // パス検証（v2: 1 root 1 ツリー — スコープは無い）
-      const scopedPaths = statePaths;
-      const scopedPathSet = new Set(scopedPaths.map(p => p.path));
       const propNoMod = parsed.property.replace(/#.*$/, '').trim();
 
-      // A `for:` the canonical parser refuses with `[wcs/binding-syntax]` (`for: items|take(2)` — #121) is reported by
-      // bindingSyntaxValidator alone: it is refused as a whole, so no path, filter or type check is stacked on it
-      // (as on a path refused with #120). `if:` / `elseif:` keep their checks
       if (propNoMod === 'for' && isForBindingRefused(binding)) {
         pos += binding.length + 1;
         continue;
       }
 
-      // `#direct`（4.0）と `#delegate`（5.0）はイベント束縛（`on*:`）だけが読む。それ以外（プロパティ・
-      // `eventToken.*`・明示のプロパティ形 `.onclick:`）ではランタイムが黙って無視する。
-      if (!propNoMod.startsWith('on')) {
-        for (const name of EVENT_ONLY_MODIFIERS) {
-          const at = modifierOffset(parsed.property, name);
-          if (at === -1) continue;
-          const leading = binding.length - binding.trimStart().length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + leading + at,
-            end: bindingStart + leading + at + name.length,
-            message: msgs.eventModifierNotEvent(name, propNoMod),
-            severity: 'warning',
-          });
-        }
-      }
+      validateModifiersAndSyntax(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
 
-      const leadingSpace = binding.length - binding.trimStart().length;
-
-      // `#sync=call` / `#sync=connect` は 5.0 で外れた: 要素は、行や枝の中でも、束ねる時には接続済みで、値はその時に
-      // 読まれる。5.0 の state は知らない修飾子（#33）として束縛を計画するときに拒み、ページの初期化が失敗する。修飾子を
-      // 取らない左辺（構造の for / if / elseif / else と spread）は正本パーサが拒む（bindingSyntaxValidator）ので、重ねない
-      if (!(STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(propNoMod) && propNoMod !== '...') {
-        const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
-        if (sync !== null) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + leadingSpace + sync.at,
-            end: bindingStart + leadingSpace + sync.at + sync.text.length,
-            message: msgs.syncModifierRemoved(sync.text),
-            severity: 'error',
-          });
-        }
-      }
-
-      // `attr.on*:` はハンドラを文字列で書き、ブラウザがそれをコードとして実行する。5.0 の state は束縛を計画するときに
-      // 拒む（script-guard の後付け。全部入りの入口に入る — `[wcs/template-syntax]` でページの初期化が失敗する）。
-      // 判定はランタイムと同じ（`attr.` の後が `on` と文字だけ）。4.34 は wcs/v5-migration（info）で予告した
-      if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
-        diagnostics.push({
-          code: WcsDiagnosticCode.TemplateSyntax,
-          start: bindingStart + leadingSpace,
-          end: bindingStart + leadingSpace + propNoMod.length,
-          message: msgs.attrHandler(propNoMod.slice('attr.'.length)),
-          severity: 'error',
-        });
-      }
-
-      // 要素そのものを置き換える束縛（`outerHTML:` / `outerText:`）は、for / if テンプレートの中に
-      // 置けない — 行や枝はノードを位置で持つ（4.0 は初期化で `[wcs/template-syntax]` #203 を投げる）。
-      // 明示のプロパティ形（`.outerHTML:`）も同じ（ランタイムはドットを外した名前で判定する）。行や枝の中に
-      // あるかは、ループの後でまとめて判定する（`class.outerHTML:` は対象外）
-      {
-        const outerName = propNoMod.startsWith('.') ? propNoMod.slice(1) : propNoMod;
-        if (outerName === 'outerHTML' || outerName === 'outerText') {
-          outerCandidates.push({
-            offset: attr.valueStart,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            property: outerName,
-          });
-        }
-      }
-
-      // root へ委譲するイベントの束縛（5.0 の `onclick#delegate: select`）で、ハンドラのメソッドが
-      // イベント引数の `currentTarget` を読む（要素ではなく root になる）。カスタム要素の `input` / `change` /
-      // `submit` は対象外 — コンポーネントが自分で bubbles しない dispatch をすると、委譲の後付けはそれを要素で聞くので、
-      // どちらになるかが静的に決まらない（ネイティブの bubbling は root で聞く）。自前の state を持つ template の中かは後で判定する。
-      // `#delegate` の無い `on*:` は 5.0 では要素で聞くので、`currentTarget` は要素（4.x はこの型を既定で委譲した）。
-      // The handler is a method name: the root's (`pick`) or a volume's (`cart.pick`); `$command.<name>` is not a method
-      if (propNoMod.startsWith('on') && parsed.path !== null) {
-        const eventName = propNoMod.slice(2);
-        const handler = parsed.path.trim();
-        const modifiers = modifiersOf(parsed.property);
-        // (`<form data-wcs="onsubmit: login">` without `#prevent` was wcs/submit-without-prevent, an error, up to 4.x:
-        // the browser sent the form too. 5.0's `onsubmit:` keeps it from sending a form that names neither where nor
-        // how — state's dom/plan.ts `sends` — and one that names either is meant to be sent, so the rule is gone)
-        // (not on a `<wcs-link>`: its handler never runs — `wcs/link-handler` says so, and taking `#delegate` off would not help)
-        if (DELEGATED_EVENTS.has(eventName)
-          && modifiers.includes(DELEGATE_MODIFIER)
-          && attr.tagName !== undefined
-          && attr.tagName !== LINK_TAG
-          && !(attr.tagName.includes('-') && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName))
-          && /^[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*$/.test(handler)
-          && getCurrentTargetHandlers().has(handler)) {
-          currentTargetCandidates.push({
-            offset: attr.valueStart,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            // 書き換え先の左辺: 書かれた修飾子から `delegate` を外す（`onclick#prevent,delegate` → `onclick#prevent`、
-            // `onclick#delegate` → `onclick`）
-            property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
-            eventName,
-            handler,
-          });
-        }
-      }
-
-      // スプレッド `...: target` — フィルタ禁止・ターゲット必須（parseBindTextsForElement.ts と対応）。
-      // ターゲット自体は通常の state パスなので、存在検証は共通ロジックに流す。
-      if (propNoMod === '...') {
-        for (const filter of parsed.filters) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + filter.offset,
-            end: bindingStart + filter.offset + filter.name.length,
-            message: msgs.spreadFilterNotAllowed(),
-            severity: 'error',
-          });
-        }
-        if (!parsed.path || parsed.path.trim() === '') {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart,
-            end: bindingStart + binding.length,
-            message: msgs.spreadTargetRequired(),
-            severity: 'error',
-          });
-        }
-      }
-
-      // event-token バインディング `eventToken.<prop>: <tokenName>` — 右辺は state パスではなく
-      // $eventTokens 宣言名（eventTokenHandler.ts）。トークン名の検証のみ行い、以降はスキップ。
       if (propNoMod.startsWith('eventToken.')) {
-        const tokenNames = new Set(
-          scopedPaths.filter(p => p.kind === 'eventToken').map(p => p.path),
-        );
-        const tokenName = parsed.path?.trim() ?? '';
-        if (tokenName && tokenNames.size > 0 && !tokenNames.has(tokenName)) {
-          const pathOffset = binding.indexOf(parsed.path!);
-          const pathStart = bindingStart + pathOffset;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TokenUndeclared,
-            start: pathStart,
-            end: pathStart + tokenName.length,
-            message: msgs.eventTokenUndeclared(tokenName),
-            severity: 'warning',
-          });
-        } else if (tokenName && tokenNames.size === 0 && declaresNoTokens('$eventTokens')) {
-          // no `$eventTokens` at all: the runtime has no such token either, and logs #1301 each time the event fires
-          const pathStart = bindingStart + binding.indexOf(parsed.path!);
-          absentTokenCandidates.push({
-            offset: attr.valueStart,
-            start: pathStart,
-            end: pathStart + tokenName.length,
-            message: msgs.eventTokensAbsent(tokenName),
-            severity: 'warning',
-          });
-        }
+        validateEventTokenBinding(attr, binding, parsed, bindingStart, ctx, diagnostics);
         pos += binding.length + 1;
         continue;
       }
 
-      // command-token バインディング `command.<method>: $command.<name>`（dom/wc.ts の attachCommand）。
-      // 右辺と、ネイティブ要素のメソッドを検証し、以降はスキップ。
-      const commandNames = new Set(
-        scopedPaths.filter(p => p.kind === 'command').map(p => p.path),
-      );
       if (propNoMod.startsWith('command.')) {
-        // ネイティブ要素（名前にハイフンが無い）が呼べるのは native-commands 後付けの表（manifest の
-        // nativeCommands）のメソッドだけ — 表に無ければランタイムは #1205 で初期化に失敗する。
-        // カスタム要素は自分の wcBindable で宣言する（組み込みの wcs-* は ioNodeValidator が見る）
-        const allowed = attr.tagName !== undefined && !attr.tagName.includes('-') ? nativeCommandsOf(attr.tagName) : null;
-        const method = propNoMod.slice('command.'.length);
-        if (allowed !== null && !allowed.includes(method)) {
-          const methodStart = bindingStart + binding.indexOf('command.') + 'command.'.length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TokenMisconfigured,
-            start: methodStart,
-            end: methodStart + method.length,
-            message: msgs.nativeCommandUnknown(method, attr.tagName!, allowed.join(', ')) + suggestion(method, allowed, msgs),
-            severity: 'error',
-          });
-        }
-        const tokenPath = parsed.path?.trim() ?? '';
-        if (tokenPath) {
-          const pathOffset = binding.indexOf(parsed.path!);
-          const pathStart = bindingStart + pathOffset;
-          if (!tokenPath.startsWith('$command.')) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenMisconfigured,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandRhsFormat(),
-              // ランタイムは束縛の計画で #1201 として throw し、root では初期化が失敗する
-              severity: 'error',
-            });
-          } else if (commandNames.size > 0 && !commandNames.has(tokenPath)) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenUndeclared,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokenUndeclared(tokenPath),
-              // ランタイムは取り付けで #1302 として throw し、root では初期化が失敗する
-              // （eventToken. と `on*: $command.x` はイベントのたびに #1301 / #1302 を記録するだけなので warning のまま）
-              severity: 'error',
-            });
-          } else if (commandNames.size === 0 && declaresNoTokens('$commandTokens')) {
-            // no `$commandTokens` at all: #1302 all the same — the contacts README's Quick Start as it was (stamp-rally)
-            absentTokenCandidates.push({
-              offset: attr.valueStart,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice('$command.'.length)),
-              severity: 'error',
-            });
-          }
-        }
+        validateCommandBinding(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
         pos += binding.length + 1;
         continue;
       }
 
-      // `on*: $command.<name>` emits the token when the event fires. An undeclared name is not a missing path: the
-      // runtime reports `[wcs/token-undeclared]` (#1302) each time the event fires, and the page still initializes —
-      // so the runtime's code, and a warning (it was `wcs/binding-path-missing` with this text)
-      const emitsCommand = propNoMod.startsWith('on') && (parsed.path?.trim().startsWith('$command.') ?? false);
-      if (emitsCommand) {
-        const tokenPath = parsed.path!.trim();
-        const pathStart = bindingStart + binding.indexOf(parsed.path!);
-        if (commandNames.size > 0) {
-          if (!commandNames.has(tokenPath) && !isUnresolvedPath(tokenPath, pathIndex.scopes)) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenUndeclared,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokenUndeclared(tokenPath),
-              severity: 'warning',
-            });
-          }
-        } else if (declaresNoTokens('$commandTokens')) {
-          absentTokenCandidates.push({
-            offset: attr.valueStart,
-            start: pathStart,
-            end: pathStart + tokenPath.length,
-            message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice('$command.'.length)),
-            severity: 'warning',
-          });
-        }
-      }
-
-      if (parsed.path && scopedPaths.length > 0) {
-        const pathTrimmed = parsed.path.trim();
-        if (pathTrimmed && !isLiteral(pathTrimmed)) {
-          // 省略パスの場合は展開してから検証
-          // (not under a for the parser refuses — getRowShorthandForPath: those rows never exist)
-          let checkPath = pathTrimmed;
-          if (pathTrimmed.startsWith('.')) {
-            const forPath = getRowShorthandForPath(html, attr.valueStart, attrName);
-            if (forPath && !forPath.startsWith('.')) {
-              // 単独の `.` は行そのもの＝`<forPath>.*`（末尾に区切りは付かない）。
-              // ランタイム: state/src/structural/expandShorthandPaths.ts
-              checkPath = pathTrimmed === '.'
-                ? `${forPath}.*`
-                : `${forPath}.*.${pathTrimmed.slice(1)}`;
-            } else {
-              checkPath = ''; // 展開できない場合はスキップ
-            }
-          }
-          // 正本パーサが #120 で拒むパス（`a.__proto__.x`）は bindingSyntaxValidator が `wcs/binding-syntax` で
-          // 報告する — 存在の検査を重ねない。パスを指さない右辺（`$command.<名前>`・単独のメソッド名）は対象外
-          const refusedByParser = hasUnsafeSegment(pathTrimmed)
-            && !pathTrimmed.startsWith('$command.')
-            && !(propNoMod.startsWith('on') && !pathTrimmed.includes('.'));
-          if (checkPath && !refusedByParser && !emitsCommand) {
-            const schema = applicationSchema;
-            // `**` はオーサリング層だけの記号（$recursion 宣言・再帰 getter のキー・
-            // $getAll / $setAll のパス引数）。data-wcs に書くとランタイムは PathInfo の
-            // 不変条件として throw する（`**` を持つ再帰 getter のキーは候補集合に
-            // 載っているので、存在検査の**前**に弾かないと素通りしてしまう）。
-            // In a state the validator could not read (isUnresolvedPath) nothing is said about a path without a
-            // stateSchema. With one, the schema is the contract of the whole tree (volumes' subtrees too) and decides —
-            // except for an event handler: the schema carries data only, so it cannot speak to a method there
-            const unresolved = isUnresolvedPath(checkPath, pathIndex.scopes);
-            const verdict = hasRecursionWildcard(checkPath)
-              ? {
-                code: WcsDiagnosticCode.RecursionUnsupported,
-                message: msgs.recursionUnsupported(checkPath, 'binding'),
-                severity: 'error' as const,
-              }
-              : schema !== undefined && !(unresolved && propNoMod.startsWith('on'))
-              ? validateSchemaPathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, schema, msgs, unresolved)
-              : unresolved
-              ? null
-              : toMissingVerdict(validatePathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, msgs));
-            if (verdict) {
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              // a name near the missing one beside it (a top-level key, a member, a row field): name it, as the runtime does
-              const near = verdict.code === WcsDiagnosticCode.BindingPathMissing || verdict.code === WcsDiagnosticCode.PathNonexistent
-                ? pathSuggestion(checkPath, scopedPaths, msgs)
-                : '';
-              diagnostics.push({
-                code: verdict.code,
-                start: pathStart,
-                end: pathStart + pathTrimmed.length,
-                message: `${verdict.message}${pathTrimmed.startsWith('.') ? msgs.expansionSuffix(checkPath) : ''}${near}`,
-                severity: verdict.severity,
-              });
-            } else if (writesBack(attr, propNoMod, parsed.property)) {
-              // a getter without a setter, written back on every edit: the runtime throws each time
-              const target = scopedPaths.find((p) => p.path === checkPath);
-              if (target !== undefined && target.kind === 'computed' && target.settable !== true) {
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.PathReadonly,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.pathReadonlyTwoWay(checkPath, propNoMod),
-                  severity: 'error',
-                });
-              }
-            } else {
-              // an output of a custom element on a getter without a setter: the element's write is refused — when it
-              // is bound (the state fails to initialize) or each time it reports a value (dom/wc.ts attachProperty)
-              const contract = contractOf(attr.tagName);
-              for (const write of contract === null ? [] : outputWrites(contract, propNoMod, parsed.property, bindings.slice(bindingIndex + 1))) {
-                const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
-                const target = scopedPaths.find((p) => p.path === written);
-                if (target === undefined || target.kind !== 'computed' || target.settable === true) continue;
-                const atInit = write.seeds;
-                if (!atInit && !write.listens) continue;
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.PathReadonly,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.pathReadonlyOutput(
-                    written, attr.tagName!, write.name, atInit, write.twoWay,
-                    write.member === null ? undefined : `...: ${pathTrimmed}`,
-                  ),
-                  severity: 'error',
-                });
-              }
-            }
-          }
-        }
-      }
-
-      // UI パス制約チェック
-      if (parsed.path) {
-        const pathTrimmed = parsed.path.trim();
-        const prop = parsed.property.replace(/#.*$/, '');
-        const insideFor = isInsideForTemplate(html, attr.valueStart, attrName);
-
-        // `**` は既に `wcs/recursion-unsupported`（error）で報告済み。`*` を含むので
-        // 下のパターンパス検査・階数検査に二重で掛かるが、直す場所は 1 つなので重ねない。
-        if (pathTrimmed && !prop.startsWith('on') && !hasRecursionWildcard(pathTrimmed)) {
-          // for の外のパターンパス（* を含む）・省略パス・ループの添字は、ランタイムと同じ `wcs/wildcard-rank`
-          // （4.0 は初期化で #1401 / #1402 を投げる）。重大度は段数の検査と同じく warning（README の例外 —
-          // for のスコープはマークアップから組み立て直すので、どの形でも厳密とは限らない）
-          // for 外でパターンパス（* を含む）を使用
-          if (!insideFor && pathTrimmed.includes('*')) {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.patternPathOutsideFor(pathTrimmed),
-              severity: 'warning',
-            });
-          }
-
-          // for 外で省略パス（. から始まる）を使用
-          if (!insideFor && pathTrimmed.startsWith('.')) {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.omittedPathOutsideFor(pathTrimmed),
-              severity: 'warning',
-            });
-          }
-
-          // `$` ＋数字だけのパス: `$1`〜`$128` はループの添字、`$129`〜`$999` は添字の形だが範囲の外、
-          // `$0` / `$01` / `$1000` は添字でもパスでもない（indexPath.ts の classifyIndexParam）
-          const indexParam = classifyIndexParam(pathTrimmed);
-          if (indexParam !== null && indexParam.kind === 'notIndex') {
-            // ランタイムはこのバインディングを `[wcs/binding-path-missing]` で失敗させる（for の中でも外でも）。
-            // `$` の名前空間に状態のパスは無いので候補集合によらず断定できる ＝ error
-            const pathStart = bindingStart + binding.indexOf(parsed.path);
-            diagnostics.push({
-              code: WcsDiagnosticCode.BindingPathMissing,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.indexParamNotPath(pathTrimmed, MAX_INDEX_PARAM),
-              severity: 'error',
-            });
-          }
-
-          // for 外でループインデックス（$1〜）を使用（`$129` も — ランタイムは範囲より先に「for の外」で投げる、#1401）
-          if (!insideFor && indexParam !== null && indexParam.kind !== 'notIndex') {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.loopIndexOutsideFor(pathTrimmed),
-              severity: 'warning',
-            });
-          }
-
-          // for の**段数**を超える階数を使用（`matrix.*.*` を 1 段の for で読む、
-          // `$2` を 1 段のループで読む）。上の 3 つは「for の外か否か」の二値しか
-          // 見ておらず、深さ方向は誰も検査していなかった。available === 0 は上の
-          // patternPathOutsideFor / loopIndexOutsideFor が担うので、ここは
-          // 「for の中に居るが段数が足りない」だけを見る（二重報告を避ける）。
-          // `@state` セレクタは v2 で撤去（runtime では parse error）— namedStateValidator が
-          // error を出すので、その式には段数検査を重ねない（binding 生テキストで見る
-          // ── parsed.path は `@state` を落としたあとの値なので、そこでは判別できない）
-          if (insideFor && indexParam !== null && indexParam.kind === 'range' && !binding.includes('@')) {
-            // for の中の `$129`: ランタイムはバインディングを `[wcs/index-param-range]` で失敗させる（段数の検査は重ねない）
-            const pathStart = bindingStart + binding.indexOf(parsed.path);
-            diagnostics.push({
-              code: WcsDiagnosticCode.IndexParamRange,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.indexParamRange(pathTrimmed, MAX_INDEX_PARAM),
-              severity: 'error',
-            });
-          } else if (insideFor && !pathTrimmed.startsWith('.') && !binding.includes('@')) {
-            const indexMatch = indexParam !== null && indexParam.kind === 'index' ? indexParam : null;
-            const needed = indexMatch !== null
-              ? indexMatch.n
-              : (indexParam === null && pathTrimmed.includes('*') ? countWildcardSegments(pathTrimmed) : 0);
-            if (needed > 0) {
-              const resolvedList = getResolvedForListPath(html, attr.valueStart, attrName);
-              const available = resolvedList === null ? 0 : rankOfForList(resolvedList);
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              if (available > 0 && needed > available) {
-                diagnostics.push({
-                  code: WcsDiagnosticCode.WildcardRank,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.wildcardRank(`"${pathTrimmed}"`, needed, available),
-                  severity: 'warning',
-                });
-              } else if (indexMatch === null && resolvedList !== null) {
-                // 段数が足りていても、各段の `*` は**その段で囲む for のリスト**の行でなければならない
-                // （4.0 の F32 — `for: a` の行の中の `b.*.y` は #1403 で投げる）。囲む for の一覧と段ごとに比べる
-                const other = findOtherListWildcard(pathTrimmed, resolvedList);
-                if (other !== null) {
-                  diagnostics.push({
-                    code: WcsDiagnosticCode.WildcardRank,
-                    start: pathStart,
-                    end: pathStart + pathTrimmed.length,
-                    message: msgs.wildcardOtherList(pathTrimmed, other.over, other.loop),
-                    severity: 'warning',
-                  });
-                }
-              }
-            }
-          }
-          // 数値の添字のパス（`items.0.name`・`groups.0.items.1.v`・`groups.*.sel.0.id`）は警告しない。
-          // 4.0 は添字の数によらず、いまその位置にある行を読んで書き込みに追従する（F17・#355・#383）。
-        }
-      }
-
-      // フィルタ検証
-      if (propNoMod === '...') {
-        // スプレッドのフィルタ違反は上で error として報告済み
-      } else if (parsed.property.startsWith('on') && parsed.filters.length > 0) {
-        // イベントハンドラにフィルタは使用不可
-        for (const filter of parsed.filters) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + filter.offset,
-            end: bindingStart + filter.offset + filter.name.length,
-            message: msgs.handlerFilterNotAllowed(parsed.property),
-            severity: 'warning',
-          });
-        }
-      } else {
-        for (const filter of parsed.filters) {
-          diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
-        }
-
-        // フィルタ間の入力型チェック
-        if (parsed.path && statePaths.length > 0) {
-          const pathTrimmed = parsed.path.trim();
-          // a row's path (`.label` under `for: rows`) is typed as the row field it expands to (`rows.*.label`) — a
-          // literal row's, a JSDoc type's, a stateSchema's; up to 4.25 only a path written in full was typed
-          const typed = pathTrimmed.startsWith('.') ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName) : pathTrimmed;
-          if (typed && !isLiteral(typed)) {
-            // 型は候補で引く形から取る（数値の添字のパス `items.0.name` は `items.*.name` の型 — #355）
-            const key = candidateKeyOf(typed, (c) => scopedPathSet.has(c));
-            diagnostics.push(...validateFilterChainTypes(key, parsed.filters, scopedPaths, bindingStart, msgs));
-            // `status|eq('aproved')` where the value takes only `pending` / `approved` / `denied`
-            diagnostics.push(...validateFilterArgEnum(key, parsed.filters, scopedPaths, binding, bindingStart, msgs));
-          }
-        }
-      }
-
-      // prop 側 input フィルタの検証（two-way の書き戻し方向。
-      // ランタイムの input / output フィルタ集合は同一 — filters/builtinFilters.ts）
-      for (const filter of parsed.inputFilters) {
-        diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
-      }
-
-      // プロパティに応じた型チェック
-      if (parsed.path && scopedPaths.length > 0) {
-        const pathTrimmed = parsed.path.trim();
-        if (pathTrimmed && !pathTrimmed.startsWith('.') && !isLiteral(pathTrimmed)) {
-          // 型は候補で引く形から取る（`class.on: items.0.done` は `items.*.done` の型 — #355）
-          const typePath = candidateKeyOf(pathTrimmed, (c) => scopedPathSet.has(c));
-          const resultType = resolveResultType(typePath, parsed.filters, scopedPaths);
-          if (resultType !== null) {
-            const typeReq = getExpectedType(parsed.property);
-            // a boolean given to `attr.<name>:` is written as "true" / "false": right for an attribute whose values
-            // those are (`attr.aria-invalid:` — nothing is said), still on for a boolean attribute, the text elsewhere
-            const attrBoolean = typeReq !== null && propNoMod.startsWith('attr.') && isBooleanType(resultType)
-              ? booleanAttrMessage(propNoMod.slice('attr.'.length), attr.tagName, binding, parsed, msgs)
-              : undefined;
-            if (attrBoolean !== undefined) {
-              if (attrBoolean !== null) {
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.BindingTypeExpectation,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: attrBoolean,
-                  severity: 'warning',
-                });
-              }
-            } else if (typeReq && resultType !== typeReq.expected) {
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              // `for:` に対して stateSchema が非配列と**確定**している（schema 由来の候補・
-              // フィルタ無し）場合だけ、規範 §6「definite type mismatch → error」の code で
-              // 報告する。schema 無し / フィルタ経由の型は従来の期待違反のまま。
-              const schemaDefinite = typeReq.expected === 'array'
-                && parsed.filters.length === 0
-                && applicationSchema !== undefined
-                && scopedPaths.some(p => p.path === typePath && p.fromSchema === true);
-              diagnostics.push({
-                code: schemaDefinite ? WcsDiagnosticCode.PathTypeMismatch : WcsDiagnosticCode.BindingTypeExpectation,
-                start: pathStart,
-                end: pathStart + pathTrimmed.length,
-                message: schemaDefinite
-                  ? msgs.pathTypeMismatch(pathTrimmed, typeReq.label, typeReq.expected, resultType)
-                  : msgs.typeExpectation(typeReq.label, typeReq.expected, resultType),
-                severity: schemaDefinite ? 'error' : typeReq.severity,
-              });
-            }
-          }
-        }
-      }
-
-      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, scopedPathSet, msgs));
+      const emitsCommand = validateEmittedCommand(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
+      validatePathAndReadonly(attr, binding, bindings, bindingIndex, parsed, propNoMod, bindingStart, emitsCommand, ctx, diagnostics);
+      validateForScopeAndWildcards(attr, binding, parsed, bindingStart, ctx, diagnostics);
+      validateFiltersAndExpectedTypes(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
+      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, ctx.scopedPathSet, msgs));
 
       pos += binding.length + 1; // +1 for ';'
     }
   }
 
-  if (outerCandidates.length > 0 || currentTargetCandidates.length > 0 || absentTokenCandidates.length > 0) {
-    const contexts = analyzeElementContexts(
-      html,
-      [...outerCandidates, ...currentTargetCandidates, ...absentTokenCandidates].map((c) => c.offset),
-      attrName,
-      stateTagName,
-    );
-    // a token no state of the document declares, in a binding a state binds (the content of a `<template>` that only
-    // app code clones may be given a state the lint does not see)
-    for (const c of absentTokenCandidates) {
-      if (contexts.get(c.offset)?.bound !== true) continue;
-      diagnostics.push({ code: WcsDiagnosticCode.TokenUndeclared, start: c.start, end: c.end, message: c.message, severity: c.severity });
-    }
-    // for / if テンプレートの行や枝が持つノードを、要素ごと置き換える束縛（#203）
-    for (const c of outerCandidates) {
-      if (contexts.get(c.offset)?.rowOrBranch !== true) continue;
+  validateElementSiteCandidates(html, attrName, stateTagName, msgs, ctx, diagnostics);
+  return diagnostics;
+}
+
+/** 構造ディレクティブ（for/if/elseif/else）の単独バインディング検査。 */
+function validateStructuralSingle(
+  attr: BindAttrLocation,
+  bindings: readonly string[],
+  msgs: WcsMessageCatalog,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const nonEmptyCount = bindings.filter(b => b.trim().length > 0).length;
+  if (nonEmptyCount <= 1) return;
+  let scanPos = 0;
+  for (const b of bindings) {
+    const colon = indexOfOutsideQuotes(b, ':');
+    const prop = (colon === -1 ? b : b.slice(0, colon)).trim();
+    if ((STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(prop)) {
+      const leading = b.length - b.trimStart().length;
       diagnostics.push({
         code: WcsDiagnosticCode.TemplateSyntax,
-        start: c.start,
-        end: c.end,
-        message: msgs.outerInTemplate(c.property),
+        start: attr.valueStart + scanPos + leading,
+        end: attr.valueStart + scanPos + b.trimEnd().length,
+        message: msgs.structuralMustBeSingle(prop),
         severity: 'error',
       });
     }
-    // 自前の `<wcs-state>` を持つ template（宣言的 shadow root・DCC・コンポーネントの雛形）の中の束縛は、
-    // 文書の root の state ではなくその template の state のメソッドを呼ぶので黙る。router の route の
-    // `<template>` は自前の state を持たないので、文書の root の state の束縛として扱う
-    for (const c of currentTargetCandidates) {
-      const context = contexts.get(c.offset);
-      if (context === undefined || !context.bound || context.ownStateTemplate) continue;
+    scanPos += b.length + 1;
+  }
+}
+
+/** 修飾子（#direct / #delegate / #sync=）・attr.on*:・outerHTML/outerText・委譲 currentTarget・spread 構文を検査する。 */
+function validateModifiersAndSyntax(
+  attr: BindAttrLocation,
+  binding: string,
+  parsed: ParsedBinding,
+  propNoMod: string,
+  bindingStart: number,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const { msgs } = ctx;
+  const leadingSpace = binding.length - binding.trimStart().length;
+
+  if (!propNoMod.startsWith('on')) {
+    for (const name of EVENT_ONLY_MODIFIERS) {
+      const at = modifierOffset(parsed.property, name);
+      if (at === -1) continue;
       diagnostics.push({
-        code: WcsDiagnosticCode.DelegatedCurrentTarget,
-        start: c.start,
-        end: c.end,
-        message: msgs.delegatedCurrentTarget(c.property, c.eventName, c.handler),
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + leadingSpace + at,
+        end: bindingStart + leadingSpace + at + name.length,
+        message: msgs.eventModifierNotEvent(name, propNoMod),
         severity: 'warning',
       });
     }
   }
 
-  return diagnostics;
+  if (!(STRUCTURAL_BINDING_TYPE_SET as ReadonlySet<string>).has(propNoMod) && propNoMod !== '...') {
+    const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
+    if (sync !== null) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + leadingSpace + sync.at,
+        end: bindingStart + leadingSpace + sync.at + sync.text.length,
+        message: msgs.syncModifierRemoved(sync.text),
+        severity: 'error',
+      });
+    }
+  }
+
+  if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TemplateSyntax,
+      start: bindingStart + leadingSpace,
+      end: bindingStart + leadingSpace + propNoMod.length,
+      message: msgs.attrHandler(propNoMod.slice('attr.'.length)),
+      severity: 'error',
+    });
+  }
+
+  const outerName = propNoMod.startsWith('.') ? propNoMod.slice(1) : propNoMod;
+  if (outerName === 'outerHTML' || outerName === 'outerText') {
+    ctx.outerCandidates.push({
+      offset: attr.valueStart,
+      start: bindingStart + leadingSpace,
+      end: bindingStart + leadingSpace + propNoMod.length,
+      property: outerName,
+    });
+  }
+
+  if (propNoMod.startsWith('on') && parsed.path !== null) {
+    const eventName = propNoMod.slice(2);
+    const handler = parsed.path.trim();
+    const modifiers = modifiersOf(parsed.property);
+    if (DELEGATED_EVENTS.has(eventName)
+      && modifiers.includes(DELEGATE_MODIFIER)
+      && attr.tagName !== undefined
+      && attr.tagName !== LINK_TAG
+      && !(attr.tagName.includes('-') && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName))
+      && /^[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*$/.test(handler)
+      && ctx.getCurrentTargetHandlers().has(handler)) {
+      ctx.currentTargetCandidates.push({
+        offset: attr.valueStart,
+        start: bindingStart + leadingSpace,
+        end: bindingStart + leadingSpace + propNoMod.length,
+        property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
+        eventName,
+        handler,
+      });
+    }
+  }
+
+  if (propNoMod === '...') {
+    for (const filter of parsed.filters) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + filter.offset,
+        end: bindingStart + filter.offset + filter.name.length,
+        message: msgs.spreadFilterNotAllowed(),
+        severity: 'error',
+      });
+    }
+    if (!parsed.path || parsed.path.trim() === '') {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart,
+        end: bindingStart + binding.length,
+        message: msgs.spreadTargetRequired(),
+        severity: 'error',
+      });
+    }
+  }
+}
+
+/** event-token バインディング `eventToken.<prop>: <tokenName>` の検証。 */
+function validateEventTokenBinding(
+  attr: BindAttrLocation,
+  binding: string,
+  parsed: ParsedBinding,
+  bindingStart: number,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const tokenName = parsed.path?.trim() ?? '';
+  if (!tokenName) return;
+  const pathStart = bindingStart + binding.indexOf(parsed.path!);
+  if (ctx.eventTokenNames.size > 0 && !ctx.eventTokenNames.has(tokenName)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenUndeclared,
+      start: pathStart,
+      end: pathStart + tokenName.length,
+      message: ctx.msgs.eventTokenUndeclared(tokenName),
+      severity: 'warning',
+    });
+  } else if (ctx.eventTokenNames.size === 0 && ctx.declaresNoTokens('$eventTokens')) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenName.length,
+      message: ctx.msgs.eventTokensAbsent(tokenName),
+      severity: 'warning',
+    });
+  }
+}
+
+/** command-token バインディング `command.<method>: $command.<name>` の検証。 */
+function validateCommandBinding(
+  attr: BindAttrLocation,
+  binding: string,
+  parsed: ParsedBinding,
+  propNoMod: string,
+  bindingStart: number,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const { msgs } = ctx;
+  const allowed = attr.tagName !== undefined && !attr.tagName.includes('-') ? nativeCommandsOf(attr.tagName) : null;
+  const method = propNoMod.slice('command.'.length);
+  if (allowed !== null && !allowed.includes(method)) {
+    const methodStart = bindingStart + binding.indexOf('command.') + 'command.'.length;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenMisconfigured,
+      start: methodStart,
+      end: methodStart + method.length,
+      message: msgs.nativeCommandUnknown(method, attr.tagName!, allowed.join(', ')) + suggestion(method, allowed, msgs),
+      severity: 'error',
+    });
+  }
+  const tokenPath = parsed.path?.trim() ?? '';
+  if (!tokenPath) return;
+  const pathStart = bindingStart + binding.indexOf(parsed.path!);
+  if (!tokenPath.startsWith('$command.')) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenMisconfigured,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandRhsFormat(),
+      severity: 'error',
+    });
+  } else if (ctx.commandNames.size > 0 && !ctx.commandNames.has(tokenPath)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenUndeclared,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandTokenUndeclared(tokenPath),
+      severity: 'error',
+    });
+  } else if (ctx.commandNames.size === 0 && ctx.declaresNoTokens('$commandTokens')) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice('$command.'.length)),
+      severity: 'error',
+    });
+  }
+}
+
+/** `on*: $command.<name>` のトークン宣言検証。emitsCommand フラグを返す。 */
+function validateEmittedCommand(
+  attr: BindAttrLocation,
+  binding: string,
+  parsed: ParsedBinding,
+  propNoMod: string,
+  bindingStart: number,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): boolean {
+  const emitsCommand = propNoMod.startsWith('on') && (parsed.path?.trim().startsWith('$command.') ?? false);
+  if (!emitsCommand) return false;
+  const tokenPath = parsed.path!.trim();
+  const pathStart = bindingStart + binding.indexOf(parsed.path!);
+  if (ctx.commandNames.size > 0) {
+    if (!ctx.commandNames.has(tokenPath) && !isUnresolvedPath(tokenPath, ctx.pathIndex.scopes)) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TokenUndeclared,
+        start: pathStart,
+        end: pathStart + tokenPath.length,
+        message: ctx.msgs.commandTokenUndeclared(tokenPath),
+        severity: 'warning',
+      });
+    }
+  } else if (ctx.declaresNoTokens('$commandTokens')) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: ctx.msgs.commandTokensAbsent(tokenPath, tokenPath.slice('$command.'.length)),
+      severity: 'warning',
+    });
+  }
+  return true;
+}
+
+/** パスの存在・`**` 禁止・setter なし getter への書き戻し（two-way / カスタム要素出力）を検証する。 */
+function validatePathAndReadonly(
+  attr: BindAttrLocation,
+  binding: string,
+  bindings: readonly string[],
+  bindingIndex: number,
+  parsed: ParsedBinding,
+  propNoMod: string,
+  bindingStart: number,
+  emitsCommand: boolean,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const { html, attrName, msgs, pathIndex, scopedPaths, scopedPathSet, commandNames, applicationSchema } = ctx;
+  if (!parsed.path || scopedPaths.length === 0) return;
+  const pathTrimmed = parsed.path.trim();
+  if (!pathTrimmed || isLiteral(pathTrimmed)) return;
+
+  const checkPath = pathTrimmed.startsWith('.')
+    ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName)
+    : pathTrimmed;
+  const refusedByParser = hasUnsafeSegment(pathTrimmed)
+    && !pathTrimmed.startsWith('$command.')
+    && !(propNoMod.startsWith('on') && !pathTrimmed.includes('.'));
+  if (!checkPath || refusedByParser || emitsCommand) return;
+
+  const unresolved = isUnresolvedPath(checkPath, pathIndex.scopes);
+  const verdict = hasRecursionWildcard(checkPath)
+    ? {
+      code: WcsDiagnosticCode.RecursionUnsupported,
+      message: msgs.recursionUnsupported(checkPath, 'binding'),
+      severity: 'error' as const,
+    }
+    : applicationSchema !== undefined && !(unresolved && propNoMod.startsWith('on'))
+    ? validateSchemaPathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, applicationSchema, msgs, unresolved)
+    : unresolved
+    ? null
+    : toMissingVerdict(validatePathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, msgs));
+
+  if (verdict) {
+    const pathStart = bindingStart + binding.indexOf(parsed.path);
+    const near = verdict.code === WcsDiagnosticCode.BindingPathMissing || verdict.code === WcsDiagnosticCode.PathNonexistent
+      ? pathSuggestion(checkPath, scopedPaths, msgs)
+      : '';
+    diagnostics.push({
+      code: verdict.code,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: `${verdict.message}${pathTrimmed.startsWith('.') ? msgs.expansionSuffix(checkPath) : ''}${near}`,
+      severity: verdict.severity,
+    });
+  } else if (writesBack(attr, propNoMod, parsed.property)) {
+    const target = scopedPaths.find((p) => p.path === checkPath);
+    if (target !== undefined && target.kind === 'computed' && target.settable !== true) {
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.PathReadonly,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: msgs.pathReadonlyTwoWay(checkPath, propNoMod),
+        severity: 'error',
+      });
+    }
+  } else {
+    const contract = ctx.contractOf(attr.tagName);
+    for (const write of contract === null ? [] : outputWrites(contract, propNoMod, parsed.property, bindings.slice(bindingIndex + 1))) {
+      const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
+      const target = scopedPaths.find((p) => p.path === written);
+      if (target === undefined || target.kind !== 'computed' || target.settable === true) continue;
+      const atInit = write.seeds;
+      if (!atInit && !write.listens) continue;
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.PathReadonly,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: msgs.pathReadonlyOutput(
+          written, attr.tagName!, write.name, atInit, write.twoWay,
+          write.member === null ? undefined : `...: ${pathTrimmed}`,
+        ),
+        severity: 'error',
+      });
+    }
+  }
+}
+
+/** UI パス制約（for スコープ外のパターン・省略パス・`$1`・添字範囲・段数・別リストの `*`）を検証する。 */
+function validateForScopeAndWildcards(
+  attr: BindAttrLocation,
+  binding: string,
+  parsed: ParsedBinding,
+  bindingStart: number,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  if (!parsed.path) return;
+  const { html, attrName, msgs } = ctx;
+  const pathTrimmed = parsed.path.trim();
+  const prop = parsed.property.replace(/#.*$/, '');
+  if (!pathTrimmed || prop.startsWith('on') || hasRecursionWildcard(pathTrimmed)) return;
+
+  const insideFor = isInsideForTemplate(html, attr.valueStart, attrName);
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+
+  if (!insideFor && pathTrimmed.includes('*')) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.patternPathOutsideFor(pathTrimmed),
+      severity: 'warning',
+    });
+  }
+
+  if (!insideFor && pathTrimmed.startsWith('.')) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.omittedPathOutsideFor(pathTrimmed),
+      severity: 'warning',
+    });
+  }
+
+  const indexParam = classifyIndexParam(pathTrimmed);
+  if (indexParam !== null && indexParam.kind === 'notIndex') {
+    diagnostics.push({
+      code: WcsDiagnosticCode.BindingPathMissing,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.indexParamNotPath(pathTrimmed, MAX_INDEX_PARAM),
+      severity: 'error',
+    });
+  }
+
+  if (!insideFor && indexParam !== null && indexParam.kind !== 'notIndex') {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.loopIndexOutsideFor(pathTrimmed),
+      severity: 'warning',
+    });
+  }
+
+  if (insideFor && indexParam !== null && indexParam.kind === 'range' && !binding.includes('@')) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.IndexParamRange,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.indexParamRange(pathTrimmed, MAX_INDEX_PARAM),
+      severity: 'error',
+    });
+  } else if (insideFor && !pathTrimmed.startsWith('.') && !binding.includes('@')) {
+    const indexMatch = indexParam !== null && indexParam.kind === 'index' ? indexParam : null;
+    const needed = indexMatch !== null
+      ? indexMatch.n
+      : (indexParam === null && pathTrimmed.includes('*') ? countWildcardSegments(pathTrimmed) : 0);
+    if (needed > 0) {
+      const resolvedList = getResolvedForListPath(html, attr.valueStart, attrName);
+      const available = resolvedList === null ? 0 : rankOfForList(resolvedList);
+      if (available > 0 && needed > available) {
+        diagnostics.push({
+          code: WcsDiagnosticCode.WildcardRank,
+          start: pathStart,
+          end: pathStart + pathTrimmed.length,
+          message: msgs.wildcardRank(`"${pathTrimmed}"`, needed, available),
+          severity: 'warning',
+        });
+      } else if (indexMatch === null && resolvedList !== null) {
+        const other = findOtherListWildcard(pathTrimmed, resolvedList);
+        if (other !== null) {
+          diagnostics.push({
+            code: WcsDiagnosticCode.WildcardRank,
+            start: pathStart,
+            end: pathStart + pathTrimmed.length,
+            message: msgs.wildcardOtherList(pathTrimmed, other.over, other.loop),
+            severity: 'warning',
+          });
+        }
+      }
+    }
+  }
+}
+
+/** 出力・入力フィルタおよびプロパティの型期待を検証する。 */
+function validateFiltersAndExpectedTypes(
+  attr: BindAttrLocation,
+  binding: string,
+  parsed: ParsedBinding,
+  propNoMod: string,
+  bindingStart: number,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const { html, attrName, msgs, scopedPaths, scopedPathSet, applicationSchema } = ctx;
+
+  if (propNoMod === '...') {
+    // スプレッドのフィルタ違反は validateModifiersAndSyntax で報告済み
+  } else if (parsed.property.startsWith('on') && parsed.filters.length > 0) {
+    for (const filter of parsed.filters) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + filter.offset,
+        end: bindingStart + filter.offset + filter.name.length,
+        message: msgs.handlerFilterNotAllowed(parsed.property),
+        severity: 'warning',
+      });
+    }
+  } else {
+    for (const filter of parsed.filters) {
+      diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
+    }
+    if (parsed.path && scopedPaths.length > 0) {
+      const pathTrimmed = parsed.path.trim();
+      const typed = pathTrimmed.startsWith('.') ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName) : pathTrimmed;
+      if (typed && !isLiteral(typed)) {
+        const key = candidateKeyOf(typed, (c) => scopedPathSet.has(c));
+        diagnostics.push(...validateFilterChainTypes(key, parsed.filters, scopedPaths, bindingStart, msgs));
+        diagnostics.push(...validateFilterArgEnum(key, parsed.filters, scopedPaths, binding, bindingStart, msgs));
+      }
+    }
+  }
+
+  for (const filter of parsed.inputFilters) {
+    diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
+  }
+
+  if (!parsed.path || scopedPaths.length === 0) return;
+  const pathTrimmed = parsed.path.trim();
+  if (!pathTrimmed || pathTrimmed.startsWith('.') || isLiteral(pathTrimmed)) return;
+
+  const typePath = candidateKeyOf(pathTrimmed, (c) => scopedPathSet.has(c));
+  const resultType = resolveResultType(typePath, parsed.filters, scopedPaths);
+  if (resultType === null) return;
+
+  const typeReq = getExpectedType(parsed.property);
+  const attrBoolean = typeReq !== null && propNoMod.startsWith('attr.') && isBooleanType(resultType)
+    ? booleanAttrMessage(propNoMod.slice('attr.'.length), attr.tagName, binding, parsed, msgs)
+    : undefined;
+  if (attrBoolean !== undefined) {
+    if (attrBoolean !== null) {
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.BindingTypeExpectation,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: attrBoolean,
+        severity: 'warning',
+      });
+    }
+  } else if (typeReq && resultType !== typeReq.expected) {
+    const pathStart = bindingStart + binding.indexOf(parsed.path);
+    const schemaDefinite = typeReq.expected === 'array'
+      && parsed.filters.length === 0
+      && applicationSchema !== undefined
+      && scopedPaths.some(p => p.path === typePath && p.fromSchema === true);
+    diagnostics.push({
+      code: schemaDefinite ? WcsDiagnosticCode.PathTypeMismatch : WcsDiagnosticCode.BindingTypeExpectation,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: schemaDefinite
+        ? msgs.pathTypeMismatch(pathTrimmed, typeReq.label, typeReq.expected, resultType)
+        : msgs.typeExpectation(typeReq.label, typeReq.expected, resultType),
+      severity: schemaDefinite ? 'error' : typeReq.severity,
+    });
+  }
+}
+
+/** 要素の文脈（行・枝の中 / 自前 state テンプレート / バインド対象）で決まる候補を 1 回の走査でまとめて判定する。 */
+function validateElementSiteCandidates(
+  html: string,
+  attrName: string,
+  stateTagName: string,
+  msgs: WcsMessageCatalog,
+  ctx: BindingValidationContext,
+  diagnostics: BindingDiagnostic[],
+): void {
+  const { outerCandidates, currentTargetCandidates, absentTokenCandidates } = ctx;
+  if (outerCandidates.length === 0 && currentTargetCandidates.length === 0 && absentTokenCandidates.length === 0) return;
+
+  const contexts = analyzeElementContexts(
+    html,
+    [...outerCandidates, ...currentTargetCandidates, ...absentTokenCandidates].map((c) => c.offset),
+    attrName,
+    stateTagName,
+  );
+  for (const c of absentTokenCandidates) {
+    if (contexts.get(c.offset)?.bound !== true) continue;
+    diagnostics.push({ code: WcsDiagnosticCode.TokenUndeclared, start: c.start, end: c.end, message: c.message, severity: c.severity });
+  }
+  for (const c of outerCandidates) {
+    if (contexts.get(c.offset)?.rowOrBranch !== true) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TemplateSyntax,
+      start: c.start,
+      end: c.end,
+      message: msgs.outerInTemplate(c.property),
+      severity: 'error',
+    });
+  }
+  for (const c of currentTargetCandidates) {
+    const context = contexts.get(c.offset);
+    if (context === undefined || !context.bound || context.ownStateTemplate) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.DelegatedCurrentTarget,
+      start: c.start,
+      end: c.end,
+      message: msgs.delegatedCurrentTarget(c.property, c.eventName, c.handler),
+      severity: 'warning',
+    });
+  }
 }
 
 // ============================================================
@@ -1081,7 +1062,7 @@ export function parseBindingExpression(expr: string): ParsedBinding {
 
   const afterColon = expr.slice(colonIndex + 1);
 
-  // フィルタを分離（括弧内の `|` はスキップ）
+  // フィルタを分離（引用符の外の `|` で分割）
   const segments = splitByPipe(afterColon);
   const pathSegment = segments[0] || '';
   const filterSegments = segments.slice(1);
@@ -1110,11 +1091,10 @@ function parseFilterSegments(expr: string, segments: string[], searchStart: numb
 
   for (const seg of segments) {
     const trimmed = seg.trim();
-    // 名前と引数の切り出しはランタイム（bindTextParser/parseFilters.ts）と同じ:
-    // 最初の `(` と**最後の** `)` の間が引数テキスト。`[^)]*` で読むと
-    // `join('a)b')` の引用符の中の `)` で引数が切れる。
-    const open = trimmed.indexOf('(');
-    const close = trimmed.lastIndexOf(')');
+    // 名前と引数の切り出しはランタイム（@wcstack/state/parser）と同じ:
+    // 引用符の外の最初の `(` と最後の `)` の間が引数テキスト。
+    const open = indexOfOutsideQuotes(trimmed, '(');
+    const close = lastIndexOfOutsideQuotes(trimmed, ')');
     const namePart = open === -1 ? trimmed : trimmed.slice(0, open);
     const nameMatch = /^\w+/.exec(namePart.trim());
     if (nameMatch !== null) {

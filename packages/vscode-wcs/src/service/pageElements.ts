@@ -23,6 +23,7 @@
  */
 
 import type { AnyNode } from 'acorn';
+import { walkAstNodes } from './astWalk.js';
 import { parseErasingTypes } from './typeErasure.js';
 import { extractAttribute } from '../language/htmlParse.js';
 import type { FileReader } from './statePathResolver.js';
@@ -97,16 +98,7 @@ export function parseScript(source: string): AnyNode | null {
 }
 
 /** Every node under `node`, depth first. */
-export function* nodes(node: AnyNode): Generator<AnyNode> {
-  yield node;
-  for (const value of Object.values(node as unknown as Record<string, unknown>)) {
-    if (Array.isArray(value)) {
-      for (const v of value) if (v !== null && typeof v === 'object' && typeof (v as AnyNode).type === 'string') yield* nodes(v as AnyNode);
-    } else if (value !== null && typeof value === 'object' && typeof (value as AnyNode).type === 'string') {
-      yield* nodes(value as AnyNode);
-    }
-  }
-}
+export const nodes = walkAstNodes;
 
 export const keyName = (key: AnyNode, computed: boolean): string | null =>
   computed ? null : key.type === 'Identifier' ? key.name : key.type === 'Literal' && typeof key.value === 'string' ? key.value : null;

@@ -268,9 +268,10 @@ export class BroadcastCore extends EventTarget {
   }
 
   /**
-   * Tear the Core down for a disconnected Shell: close the channel and reset the
-   * error shadow silently (no dispatch on a torn-down element). A later
-   * reconnect re-opens via the Shell's connectedCallback.
+   * Tear the Core down for a disconnected Shell: close the channel and clear
+   * `error` / `errorInfo` (dispatching their change events when an error was
+   * set, per timing-and-firing-contract §22). A later reconnect re-opens via
+   * the Shell's connectedCallback.
    *
    * Asymmetry by design: `_message` is deliberately NOT reset. `error` is
    * transient connection state — a stale error from a previous channel would be

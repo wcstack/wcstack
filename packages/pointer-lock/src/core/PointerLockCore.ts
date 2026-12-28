@@ -339,23 +339,10 @@ export class PointerLockCore extends EventTarget {
     return d.pointerLockElement ?? d.webkitPointerLockElement ?? null;
   }
 
-  // NOTE (test-environment caveat, not a production concern): happy-dom
-  // always implements `document.onpointerlockchange` (as `null`) regardless
-  // of which fake API surface a test installs, so `"onpointerlockchange" in
-  // document` can never observably be `false` under this test runner and the
-  // `webkitpointerlockchange` branch below cannot be driven through
-  // `observe()` in a unit test. The branch is still correct and required for
-  // real legacy WebKit builds that lack `onpointerlockchange` entirely — kept
-  // as documented, deliberate, untestable-in-this-harness code per
-  // docs/pointer-lock-tag-design.md.
-  /* v8 ignore next 3 */
   private _pointerLockChangeEventName(): string {
     return "onpointerlockchange" in document ? "pointerlockchange" : "webkitpointerlockchange";
   }
 
-  // Picked the same way as the change event's name above. Unlike that one, this
-  // branch is driven in the tests (mocks.ts removes `onpointerlockerror` from
-  // the prototype that owns it).
   private _pointerLockErrorEventName(): string {
     return "onpointerlockerror" in document ? "pointerlockerror" : "webkitpointerlockerror";
   }

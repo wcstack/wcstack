@@ -241,11 +241,11 @@ function isLibrarySymbol(symbol: ts.Symbol, ctx: Context): boolean {
 
 function literalValue(type: ts.Type, ctx: Context): unknown {
   if (type.flags & ts.TypeFlags.BooleanLiteral) return ctx.checker.typeToString(type) === "true";
-  /* v8 ignore next 4 -- callers only pass literal types; the tail is the type-level fallback */
   if (type.isLiteral()) {
     const value = type.value;
     return typeof value === "object" ? Number(`${value.negative ? "-" : ""}${value.base10Value}`) : value;
   }
+  /* v8 ignore next -- callers only pass literal types; unreachable fallback for type narrowing */
   return undefined;
 }
 

@@ -48,7 +48,7 @@ export class WcsVoice extends HTMLElement {
   }
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this._connectedOnce = true;
     findAudioRoot(this)?.requestRebuild({ element: this });

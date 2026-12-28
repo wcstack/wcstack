@@ -23,7 +23,6 @@ export type DevWarningCode =
   | "UNOWNED_EFFECT"
   | "UNOWNED_INSERT"
   | "ORPHAN_CLEANUP"
-  | "REACTIVE_CYCLE"
   | "UNTRACKED_COMPUTED"
   | "UNTRACKED_EFFECT";
 
