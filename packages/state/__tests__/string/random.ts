@@ -30,7 +30,7 @@ const control = (p: string): fc.Arbitrary<string> =>
     `<progress max="9" data-wcs="value: ${p}n"></progress>`, `<button data-wcs="disabled: ${p}b">x</button>`, `<div data-wcs="html: ${p}s">old {{ no }}</div>`, `<b data-wcs="textContent: ${p}z">old</b>`,
   );
 
-/** (an empty block fails in the server's DOM: a branch or a row with no node — a page says nothing with one) */
+/** (an empty block fails in the server's DOM until #1054 is in: then this can go — the two draw it the same) */
 const some = (html: string): string => (html.trim() === "" ? "x" : html);
 
 const nodes = (p: string, depth: number, loops: number): fc.Arbitrary<string> => {

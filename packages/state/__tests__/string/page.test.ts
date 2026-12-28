@@ -31,6 +31,12 @@ const body = (html: string): string => html.slice(html.indexOf("</wcs-ssr>") + "
 const drawBody = async (state: Record<string, any>, html: string): Promise<string> => body(await drawPage(compile(S + html), state));
 
 describe("ページの出力", () => {
+  it.each([["空", ""], ["空白", " \n "]])("中身が%sのテンプレートは、空のテキストの印を書く", async (_name, empty) => {
+    const html = await draw({ state: { on: true, rows: [1, 2] }, html: `<template data-wcs="if: on">${empty}</template><ul><template data-wcs="for: rows">${empty}</template></ul>` });
+    expect(html).toContain("<!--wcs-[:0--><!--wcs-e--><!--wcs-]--><ul>");
+    expect(html).toContain("<!--wcs-[--><!--wcs-|--><!--wcs-e--><!--wcs-|--><!--wcs-e--><!--wcs-]--></ul>");
+  });
+
   it.each([...PAGES, ...DOM_DIFFERS])("$name", async (page) => {
     expect((await draw(page)).replace(/(<wcs-ssr version=")[^"]+/, "$1V")).toMatchSnapshot();
   });

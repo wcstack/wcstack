@@ -74,7 +74,11 @@ export const PAGES: Page[] = [
   p("構造のテンプレートの入れ子は wcs-ssr に書いたまま残る", { l: [1] }, `<template class="k" data-wcs="for: l"> <p data-wcs="textContent: ."> {{ . }}</p> <template data-wcs="if: .">&lt; &amp;</template></template>`),
 ];
 
-/** Pages the server's DOM (happy-dom) draws otherwise than a browser's would: these are drawn as the browser's. */
+/**
+ * Pages the server's DOM (@wcstack/happy-dom 21.0.4-wcs.5) draws otherwise than a browser's would: these are drawn as the
+ * browser's, and not compared with the server's. The fork is fixed after that version (wcstack/happy-dom#4): when
+ * packages/server depends on it, they belong in PAGES.
+ */
 export const DOM_DIFFERS: Page[] = [
   p("select の数の value（happy-dom は文字列にせずに比べる）", { n: 1 }, `<select data-wcs="value: n"><option>0</option><option>1</option></select>`),
   p("select の、同じ値の option（happy-dom は最後のものを選ぶ）", { v: "b" }, `<select data-wcs="value: v"><option>a<option>b<option>b</select>`),

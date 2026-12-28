@@ -269,6 +269,8 @@ class Compiler {
   private body(t: ParsedNode, at: At, list: Pattern | null): Op[] {
     const ops: Op[] = [];
     this.children(t, ops, { ...at, list, page: false, view: true }, true);
+    // (a template that holds nothing renders an empty text — dom/plan.ts compilePlan)
+    if (ops.length === 0) ops.push("<!--wcs-e-->");
     return ops;
   }
 
