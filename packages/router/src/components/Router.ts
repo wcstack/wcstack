@@ -1253,7 +1253,7 @@ export class Router extends HTMLElement implements IRouter {
   }
 
   async connectedCallback() {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）。
+    // Re-apply input properties assigned before custom element upgrade.
     // await より前に同期で行い、初期化が古い値を読まないようにする。
     upgradeProperties(this);
     // マークアップに書いた leave-confirm も beforeunload で守る（初期化の成否によらず）

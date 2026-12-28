@@ -4,6 +4,7 @@ import {
 } from "../types.js";
 import { MidiCore } from "../core/MidiCore.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 
 /**
@@ -46,8 +47,8 @@ export class WcsMidi extends HTMLElement {
   constructor() {
     super();
     this._core = new MidiCore(null, this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-midi:permission": (d) => ({
         granted: d === "granted",
         denied: d === "denied",
@@ -61,38 +62,7 @@ export class WcsMidi extends HTMLElement {
   // CSS state reflection (:state()) — debug-only snapshot getter. NOT part of
   // wc-bindable (not a bind target); see README "CSS styling with :state()".
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects non-dashed
-    // state names. Either case silently disables reflection.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   // --- Attribute accessors ---
@@ -212,7 +182,7 @@ export class WcsMidi extends HTMLElement {
   }
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this.style.display = "none";
     // connectedCallbackPromise は接続時の判断（auto なら要求の結果）が済むまでを表す。

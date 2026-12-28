@@ -1,5 +1,6 @@
 import { ViewTransitionCore } from "../core/ViewTransitionCore.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 import { TransitionNaming } from "../protocol/transitionRunner.js";
 import { IWcBindable, ReducedMotionPolicy, TransitionMode } from "../types.js";
@@ -58,8 +59,8 @@ export class WcsViewTransition extends HTMLElement {
   constructor() {
     super();
     this._core = new ViewTransitionCore(this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-view-transition:active-changed": (d) => ({ active: d === true }),
       "wcs-view-transition:error": (d) => ({ error: d != null }),
     });
@@ -73,37 +74,7 @@ export class WcsViewTransition extends HTMLElement {
   // CSS state reflection (:state()) — debug-only snapshot getter. NOT part of
   // wc-bindable. MUST NOT return the live CustomStateSet.
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw: attachInternals is absent in happy-dom / older environments,
-    // and pre-125 Chromium rejects non-dashed state names (probed and discarded).
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   // --- inputs ---

@@ -7,6 +7,7 @@ import { getConfig } from "../config.js";
 import { compilePatch } from "../patch/compilePatch.js";
 import { applyNodeStyles } from "../patch/nodeStyles.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute } from "../protocol/inputAttribute.js";
 import type { RebuildCause } from "./AudioNodeShell.js";
 
@@ -101,8 +102,8 @@ export class WcsAudio extends HTMLElement {
     // so a setConfig() after construction still takes effect.
     const createContext = (): BaseAudioContext | null => getConfig().createContext();
     this._core = new AudioGraphCore({ createContext }, this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-audio:statechange": (d) => ({
         running: d === "running",
         suspended: d === "suspended",
@@ -115,38 +116,7 @@ export class WcsAudio extends HTMLElement {
   // --- CSS state reflection ---
 
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects non-dashed
-    // state names. Either case silently disables reflection.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   // --- Attributes ---
@@ -236,7 +206,7 @@ export class WcsAudio extends HTMLElement {
   // --- Lifecycle ---
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     applyNodeStyles(this.getRootNode());
     this._core.setVolume(this.volume);
