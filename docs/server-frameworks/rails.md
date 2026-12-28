@@ -150,13 +150,13 @@ def update
 end
 ```
 
-The list is empty until wcstack has loaded. The server can draw its rows too: [with `@wcstack/server` beside the app](../server-markup-format.md#b-wcstackserver-beside-the-app), or, since 5.2 (not released yet), [with your own templates](../server-markup-format.md#a-your-own-templates).
+The list is empty until wcstack has loaded. The server can draw its rows too: [with `@wcstack/server` beside the app](../server-markup-format.md#b-wcstackserver-beside-the-app), or, since 5.2, [with your own templates](../server-markup-format.md#a-your-own-templates).
 
 ## Notes for Rails
 
 - `asset_path` puts a digest in the file name, and `<wcs-state src>` takes it. An `import` from one state file to another is not rewritten: keep each state in one file, or pin what it imports.
 - Do not put `<wcs-state>` in a `data-turbo-permanent` part. The old page's state would stay, and the new page would not be bound.
-- Turbo Frames, Streams and morphing replace part of a page, and need more: [islands.md](../islands.md). Since 5.2 (not released yet), [`@wcstack/turbo`](../../packages/turbo/README.md) does it with one script, and the `turbo-cache-control` line above is not needed with it.
+- Turbo Frames, Streams and morphing replace part of a page, and need more: [islands.md](../islands.md). Since 5.2, [`@wcstack/turbo`](../../packages/turbo/README.md) does it with one script, and the `turbo-cache-control` line above is not needed with it.
 
 ## Check the pages
 
