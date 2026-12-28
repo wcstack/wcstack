@@ -156,7 +156,7 @@ wcstack が読み込まれるまで一覧は空です。サーバーに行も描
 
 - `asset_path` はファイル名にダイジェストを付けますが、`<wcs-state src>` はそのまま読めます。状態のファイルどうしの `import` は書き換わりません。1 つのファイルにまとめるか、読み込むものを pin します。
 - `<wcs-state>` を `data-turbo-permanent` の中に置かないでください。前のページの状態が残り、新しいページは束縛されません。
-- Turbo の Frame・Stream・morph はページの一部を入れ替えるので、さらに手当てが要ります: [islands.ja.md](../islands.ja.md)。まとめて使える橋渡しは [#1040](https://github.com/wcstack/wcstack/issues/1040) で検討しています。
+- Turbo の Frame・Stream・morph はページの一部を入れ替えるので、さらに手当てが要ります: [islands.ja.md](../islands.ja.md)。5.2（未リリース）からは [`@wcstack/turbo`](../../packages/turbo/README.ja.md) がスクリプト 1 つでこれを行い、上の `turbo-cache-control` の行も要らなくなります。
 
 ## ページを検査する
 

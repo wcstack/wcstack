@@ -10,6 +10,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Added
 
+- **`@wcstack/turbo`** ([README](./packages/turbo/README.md), #1040), a new package: one script, before `@wcstack/state`'s, that lets a page live with Turbo. Back binds the page again with its data and fields as they were left, without a request; what Streams and Frames bring is bound; and a morph leaves alone what the bindings draw, with the server's changes merged into the state. The page cache no longer has to be off.
 - `@wcstack/state`: **`for:` and `if:` take over what another server drew** (#1038). With `enable-ssr="markup-1"` on the root, Rails, Django, Laravel or any other server writes the rows with its own templates, between marks that are a promise with a version of its own, and wcstack binds the same elements: the list is on the first screen, readable without JavaScript, and nothing shifts. Rows that do not match the data or the template are drawn again, and `[wcs/server-markup]` says so once. [docs/server-markup-format.md](./docs/server-markup-format.md) has the format, and how to run `@wcstack/server` beside such a server instead. In the `ssr` add-on (about 1 KB gzip more); `core.min.js` does not change.
 
 ### Changed

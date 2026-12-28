@@ -156,7 +156,7 @@ The list is empty until wcstack has loaded. The server can draw its rows too: [w
 
 - `asset_path` puts a digest in the file name, and `<wcs-state src>` takes it. An `import` from one state file to another is not rewritten: keep each state in one file, or pin what it imports.
 - Do not put `<wcs-state>` in a `data-turbo-permanent` part. The old page's state would stay, and the new page would not be bound.
-- Turbo Frames, Streams and morphing replace part of a page, and need more: [islands.md](../islands.md). A ready-made bridge is being decided in [#1040](https://github.com/wcstack/wcstack/issues/1040).
+- Turbo Frames, Streams and morphing replace part of a page, and need more: [islands.md](../islands.md). Since 5.2 (not released yet), [`@wcstack/turbo`](../../packages/turbo/README.md) does it with one script, and the `turbo-cache-control` line above is not needed with it.
 
 ## Check the pages
 

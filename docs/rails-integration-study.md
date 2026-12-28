@@ -52,6 +52,8 @@ Questions to answer:
 
 ## 2. A bridge to Turbo
 
+**Settled (2026-12-28).** The author chose a small package: [`@wcstack/turbo`](../packages/turbo/README.md). It carries the seed volumes' data and the page's fields on Back, starts the rest again, and merges on a morph: what the server changed since it last sent the data wins, the rest stays the user's.
+
 The prototype is [bridge.js](./research/rails-integration/bridge.js).
 
 ### Back loses what was entered

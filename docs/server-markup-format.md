@@ -83,7 +83,7 @@ The marks in `@wcstack/server`'s output are others, and are not a promise. Do no
 
 ### With Turbo
 
-This format changes nothing about morphing and the page cache. Do not morph where there are bindings, and turn the cache off ([islands.md](./islands.md#handing-over-inserted-markup)).
+Load [`@wcstack/turbo`](../packages/turbo/README.md) too, since 5.2 (not released yet): Back and morphing work with this format. Without it, turn the page cache off and do not morph where there are bindings ([islands.md](./islands.md#handing-over-inserted-markup)).
 
 ## B. `@wcstack/server` beside the app
 

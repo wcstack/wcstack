@@ -52,6 +52,8 @@
 
 ## 2. Turbo との橋渡し
 
+**決定（2026-12-28）。** 作者は小さなパッケージを選んだ: [`@wcstack/turbo`](../packages/turbo/README.ja.md)。「戻る」では seed の volume のデータと欄を運び、ほかは最初から始める。morph では混ぜる: 前に送ったときからサーバーが変えた値はサーバーのもの、ほかは利用者のもの。
+
 試作は [bridge.js](./research/rails-integration/bridge.js)。
 
 ### 戻る操作で入力が消える

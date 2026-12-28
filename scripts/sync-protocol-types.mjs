@@ -72,7 +72,7 @@ const TRANSITION_RUNNER_TARGET_PACKAGES = ["router", "state", "view-transition"]
 
 // binder protocol (docs/binder-protocol-design.md): the package that inserts DOM on
 // the page's behalf, plus the one that owns bindings and installs itself.
-const BINDER_TARGET_PACKAGES = ["router", "state"];
+const BINDER_TARGET_PACKAGES = ["router", "state", "turbo"];
 
 // ssr-snapshot protocol (docs/ssr-router-design.md §5): the SSR renderer that
 // orchestrates the final snapshot pass. The state owner that provides it (the 4.0

@@ -83,7 +83,7 @@ wcstack は行の要素をそのまま使い、束縛だけを付けます。Rai
 
 ### Turbo を使うとき
 
-morph とページのキャッシュは、この書式でも変わりません。morph は束縛のある所では使わず、キャッシュは切ってください（[islands.ja.md](./islands.ja.md#差し込んだマークアップを渡す)）。
+5.2（未リリース）からの [`@wcstack/turbo`](../packages/turbo/README.ja.md) も読み込むと、「戻る」と morph がこの書式でも働きます。使わないときは、ページのキャッシュを切り、束縛のある所で morph を使わないでください（[islands.ja.md](./islands.ja.md#差し込んだマークアップを渡す)）。
 
 ## B. `@wcstack/server` を横で動かす
 

@@ -51,9 +51,9 @@ globalThis.CSSStyleSheet = class { replaceSync() {} };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packagesRoot = path.resolve(here, "../..");
-// I/O ノードでないパッケージ（state / router / signals はタグ契約の対象外）。
+// I/O ノードでないパッケージ（state / router / signals はタグ契約の対象外。turbo はタグを持たない）。
 const SKIP = new Set([
-  "state", "router", "signals", "autoloader", "devtools", "server",
+  "state", "router", "signals", "autoloader", "devtools", "server", "turbo",
   "poc-visual-editor", "vscode-wcs",
   // 4.0 エンジンの開発中の名前。R1 の差し替えで packages/state に移り、リポジトリには無い。
   // ただ dist はコミットしていなかった（packages/state-next/.gitignore）ので、差し替えより前に
