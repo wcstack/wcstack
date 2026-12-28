@@ -288,14 +288,14 @@ jobs:
       # #183-shaped gap wcs-validate closes for vscode-wcs/lint; local checkouts
       # don't see it because node_modules/@wcstack/state is typically a symlink
       # to the sibling package. Build the sibling from source and link it in.
-      - name: Build @wcstack/state from source (server consumes its dist; the registry install lags src)
-        if: ${{ matrix.package == 'server' }}
+      - name: Build @wcstack/state from source (server and server-lite consume its dist; the registry install lags src)
+        if: ${{ matrix.package == 'server' || matrix.package == 'server-lite' }}
         working-directory: packages/state
         run: |
           npm ci
           npm run build
-      - name: Link the freshly built state into server's node_modules
-        if: ${{ matrix.package == 'server' }}
+      - name: Link the freshly built state into the package's node_modules
+        if: ${{ matrix.package == 'server' || matrix.package == 'server-lite' }}
         run: |
           rm -rf node_modules/@wcstack/state
           mkdir -p node_modules/@wcstack

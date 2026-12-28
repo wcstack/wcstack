@@ -181,7 +181,7 @@ export class Engine implements ReconcileHooks {
   /** The event tokens declared in `$eventTokens`, with the `$on` handlers subscribed. */
   events!: Map<string, Token>;
   /** Binding failures of the current drain, reported after it (`$errorCallback` or console). */
-  private errors: [unknown, Binding][] = [];
+  errors: [unknown, Binding][] = [];
   /** Paths applied in the current drain, for `$renderedCallback` (collected only when declared). */
   rendered: Map<string, number[][]> | null = null;
   private frames: Frame[] = [];

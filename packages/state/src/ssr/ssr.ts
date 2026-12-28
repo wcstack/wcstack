@@ -41,6 +41,7 @@ import { VERSION } from "../version";
 import { isOuter, setsContent, templateContent, textSpec, walkBindings, walked } from "../dom/plan";
 import { majorMinor } from "./element";
 import { convertMarkup, names } from "./markup";
+import { data, json } from "./data";
 import { forgetRegistries } from "../element";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 /** The snapshot element's tag (`config.tagNames.ssr`, `wcs-ssr` by default). */
@@ -153,22 +154,6 @@ function protectTexts(parent: Node): void {
       protectTexts(n);
     }
   }
-}
-
-function json(value: unknown): string {
-  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-}
-
-/** The state's own data (no `$` keys, no accessors, no functions). */
-function data(target: Record<string, any>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(target)) {
-    if (key[0] === "$") continue;
-    const d = Object.getOwnPropertyDescriptor(target, key)!;
-    if (d.get !== undefined || d.set !== undefined || typeof d.value === "function") continue;
-    out[key] = d.value;
-  }
-  return out;
 }
 
 let ids = 0;

@@ -237,7 +237,7 @@ export function elementSpecs(engine: Engine, text: string, list: Pattern | null,
   return specs.sort((a, b) => +isLast(a) - +isLast(b));
 }
 
-const MUSTACHE = /\{\{([\s\S]+?)\}\}/g;
+export const MUSTACHE = /\{\{([\s\S]+?)\}\}/g;
 
 /** Replaces a text node holding `{{ … }}` with static text nodes and empty bound ones. */
 export function splitMustache(t: Text): { node: Text; expr: string }[] {
@@ -415,7 +415,7 @@ export function walkBindings(engine: Engine, children: ChildNode[], list: Patter
  * 3.x's SSR marks). `expr` is a `{{ }}` expression (across lines, as a mustache's: SSR restores both
  * as this).
  */
-const COMMENT_BINDING = /^\s*@@\s*(?:wcs-text)?\s*:\s*([\s\S]+?)\s*$/;
+export const COMMENT_BINDING = /^\s*@@\s*(?:wcs-text)?\s*:\s*([\s\S]+?)\s*$/;
 
 /**
  * A template's content. A `<template>` inside `<svg>` is an SVG element (the HTML parser makes it

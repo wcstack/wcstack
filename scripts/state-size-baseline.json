@@ -15,6 +15,11 @@
     "bytes": 58951,
     "gzip": 22016
   },
+  "string.js": {
+    "files": 1,
+    "bytes": 93202,
+    "gzip": 34894
+  },
   "split/core.js (with its chunks)": {
     "files": 13,
     "bytes": 58726,
