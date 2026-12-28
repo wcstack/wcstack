@@ -13,7 +13,7 @@ On a Node server, B needs no second process: [`@wcstack/server`](../packages/ser
 
 ## A. Your own templates
 
-Since 5.2 (not released yet). Put `enable-ssr="markup-1"` on the root, and the rows you drew right after the `for:` template, between marks. In Rails:
+Since 5.2. Put `enable-ssr="markup-1"` on the root, and the rows you drew right after the `for:` template, between marks. In Rails:
 
 ```erb
 <script type="application/json" id="seed"><%= raw json_escape({ items: @items }.to_json) %></script>
@@ -83,7 +83,7 @@ The marks in `@wcstack/server`'s output are others, and are not a promise. Do no
 
 ### With Turbo
 
-Load [`@wcstack/turbo`](../packages/turbo/README.md) too, since 5.2 (not released yet): Back and morphing work with this format. Without it, turn the page cache off and do not morph where there are bindings ([islands.md](./islands.md#handing-over-inserted-markup)).
+Load [`@wcstack/turbo`](../packages/turbo/README.md) too, since 5.2: Back and morphing work with this format. Without it, turn the page cache off and do not morph where there are bindings ([islands.md](./islands.md#handing-over-inserted-markup)).
 
 ## B. `@wcstack/server` beside the app
 
@@ -140,7 +140,7 @@ end
 - **Hand over only what is inside `<body>`.** `renderToString()` returns a fragment: `<!doctype>` and `<html>` do not survive it.
 - **Take `enable-ssr` off when it fails.** With it, the browser skips `$connectedCallback`, as if the server had run it.
 - **`@wcstack/server` and the browser's `@wcstack/state` are of the same major.minor.**
-- **`renderer: "auto"`**, since 5.2 (not released yet), draws a page without a DOM where it can, which is faster. A page whose data comes through `mount=`, as the `seed` above, is drawn as before. [Which pages](../packages/server/README.md#rendering-without-a-dom).
+- **`renderer: "auto"`**, since 5.2, draws a page without a DOM where it can, which is faster. A page whose data comes through `mount=`, as the `seed` above, is drawn as before. [Which pages](../packages/server/README.md#rendering-without-a-dom).
 - **Keep it out of reach.** The process runs the state code of the HTML it is given. The example listens on `127.0.0.1` only.
 - **`$connectedCallback` runs in Node.** An API it calls does not get the user's cookies. It is simpler to put the values in the HTML, as the `seed` above.
 

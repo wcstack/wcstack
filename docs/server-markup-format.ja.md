@@ -13,7 +13,7 @@ Node のサーバーなら B をそのまま使えます（[`@wcstack/server`](.
 
 ## A. 自分のテンプレートで描く
 
-5.2（未リリース）から。ルートに `enable-ssr="markup-1"` を付け、`for:` のテンプレートのすぐ後ろに、描いた行を印で挟んで並べます。Rails では次のように書きます。
+5.2 から。ルートに `enable-ssr="markup-1"` を付け、`for:` のテンプレートのすぐ後ろに、描いた行を印で挟んで並べます。Rails では次のように書きます。
 
 ```erb
 <script type="application/json" id="seed"><%= raw json_escape({ items: @items }.to_json) %></script>
@@ -83,7 +83,7 @@ wcstack は行の要素をそのまま使い、束縛だけを付けます。Rai
 
 ### Turbo を使うとき
 
-5.2（未リリース）からの [`@wcstack/turbo`](../packages/turbo/README.ja.md) も読み込むと、「戻る」と morph がこの書式でも働きます。使わないときは、ページのキャッシュを切り、束縛のある所で morph を使わないでください（[islands.ja.md](./islands.ja.md#差し込んだマークアップを渡す)）。
+5.2 からの [`@wcstack/turbo`](../packages/turbo/README.ja.md) も読み込むと、「戻る」と morph がこの書式でも働きます。使わないときは、ページのキャッシュを切り、束縛のある所で morph を使わないでください（[islands.ja.md](./islands.ja.md#差し込んだマークアップを渡す)）。
 
 ## B. `@wcstack/server` を横で動かす
 
@@ -140,7 +140,7 @@ end
 - **渡すのは `<body>` の中身だけです。** `renderToString()` が返すのは断片で、`<!doctype>` や `<html>` は残りません。
 - **失敗したときは `enable-ssr` を外します。** 付いたままだと、ブラウザーは `$connectedCallback` をサーバーで済んだものとして飛ばします。
 - **`@wcstack/server` とブラウザーの `@wcstack/state` は、同じ major.minor にします。**
-- **`renderer: "auto"`**（5.2（未リリース）から）は、描けるページを DOM を使わずに速く描きます。上の `seed` のようにデータを `mount=` で受け取るページは、今までどおりに描きます。[どのページが描けるか](../packages/server/README.ja.md#dom-を使わない描画)。
+- **`renderer: "auto"`**（5.2 から）は、描けるページを DOM を使わずに速く描きます。上の `seed` のようにデータを `mount=` で受け取るページは、今までどおりに描きます。[どのページが描けるか](../packages/server/README.ja.md#dom-を使わない描画)。
 - **外から届かない所で動かします。** このプロセスは、渡された HTML の状態のコードを実行します。上の例は `127.0.0.1` だけで待ち受けます。
 - **`$connectedCallback` は Node の側で動きます。** そこから API を呼ぶときは、利用者の Cookie が付かないことに気をつけてください。値は、上の `seed` のように HTML に入れて渡すのが簡単です。
 
