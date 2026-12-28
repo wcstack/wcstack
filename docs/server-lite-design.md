@@ -202,7 +202,7 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 
 ## 13. What step 4 settled
 
-- **`examples/ssr-news` draws with `renderer: "auto"` when it runs on the repository's builds** (`WCS_LOCAL=1`), and with happy-dom on the npm install, which may be older than 5.2. `RENDERER` chooses. After the 5.2 release, raise the versions in its `package.json` and make `auto` the default everywhere.
+- **`examples/ssr-news` draws with `renderer: "auto"`**, on the repository's builds (`WCS_LOCAL=1`) and on the npm install (5.2.1 or later) alike. `RENDERER=dom` draws with happy-dom.
 - **Its whole e2e spec runs with both renderers** (13 tests each), and one more compares the HTML of the five kinds of page. The one difference is an empty `class=""`, which happy-dom leaves on a link whose class was taken off.
 - **A page with `mount=` is not drawn as text.** The guides for other servers hand over their data that way (`seed`), so `"auto"` gives those pages to happy-dom. Volumes are the first thing to add if the text renderer is to serve them.
 - **Found on the way**: a hydrated `for:` / `if:` inside an element of a branch or a row was called a cached copy (`[wcs/rendered-copy]`), whichever renderer drew it. Fixed in the `ssr` add-on.

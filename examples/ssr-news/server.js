@@ -9,8 +9,7 @@
 //   WCS_LOCAL=1    render with the repository's builds (packages/*/dist) and serve them to the client,
 //                  instead of the npm install and the CDN — what the e2e spec runs
 //   RENDERER=auto|dom   how the server draws: "auto" writes the HTML as text where it can (renderer: "auto",
-//                  @wcstack/server 5.2 or later), "dom" with happy-dom. Default: auto with WCS_LOCAL=1, dom
-//                  with the npm install, which may be older
+//                  @wcstack/server 5.2 or later), "dom" with happy-dom. Default: auto
 //   DELAY=<ms>     delay every API answer (also ?delay=<ms> per request)
 //   CACHE_TTL=<ms> cache the rendered HTML per URL (default 5000; 0 = off)
 //   CLIENT=<ver>   load this @wcstack/* version on the client instead of the one the page was rendered with
@@ -25,7 +24,7 @@ const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
 const LOCAL = process.env.WCS_LOCAL === "1";
 if (process.argv.includes("--prod")) { process.env.SRI ??= "1"; process.env.CSP ??= "1"; }
-const RENDERER = process.env.RENDERER ?? (LOCAL ? "auto" : "dom");
+const RENDERER = process.env.RENDERER ?? "auto";
 const PORT = Number(process.env.PORT || 3000);
 const ORIGIN = `http://localhost:${PORT}`;
 const ENV_DELAY = Number(process.env.DELAY || 0);
