@@ -13,7 +13,7 @@ import { raiseError } from "../parser/raiseError";
 import { parseBindTextsForElement } from "../parser/parseBindTextsForElement";
 import { config } from "../config";
 import type { WcsState } from "../element";
-import { Binding, K_ATTR, K_CHECKBOX, K_CLASS, K_CUSTOM, K_HTML, K_PROP, K_RADIO, K_STYLE, K_TEXT, type RowPlan, type Spec } from "../dom/view";
+import { Binding, K_ATTR, K_CHECKBOX, K_CLASS, K_CUSTOM, K_EVENT, K_HTML, K_PROP, K_RADIO, K_STYLE, K_TEXT, type RowPlan, type Spec } from "../dom/view";
 import { walked } from "../dom/plan";
 import type { StateList, StateRow } from "../list";
 import { getTrustedTypesPolicy, isHtmlSink } from "../trustedTypes";
@@ -486,14 +486,6 @@ function setterDrained(): void {
 // ---------------------------------------------------------------- commands that reach nothing
 
 /**
- * A command token emitted while nothing subscribes to it: the call is lost, and tokens keep nothing to replay.
- * Its `command.` binding may not be attached yet — the element is defined later (an autoloader, a slow CDN),
- * or it is in an `if:` branch the same update renders (emit from `$renderedCallback`) — or there is none.
- * Warned once per token (the author's decision, docs/v4-direction-2026-10.md §5.2 — a 7GUIs evaluation's Timer
- * and Cells). The engine's `commands` is watched from its first declaration on, so the tokens of a re-set
- * are wrapped too.
- */
-/**
  * `this.$command.<name>` of a name `$commandTokens` does not declare: the core hands the script the plain namespace,
  * so the read is `undefined` and the next `.emit()` a TypeError that names nothing (`Cannot read properties of
  * undefined (reading 'emit')` — docs/seam-apps.md, lending-desk). The script's `$command` (the core reads `api` before
@@ -698,8 +690,8 @@ function drawnTags(engine: Engine, binds: (s: Spec) => boolean): Set<string> {
  * engine renders in its rows. Said once per tag.
  */
 function undefinedElements(engine: Engine): void {
-  // (what waits for a definition: every spec but an event's — kind 5, dom/view.ts K_EVENT)
-  const tags = drawnTags(engine, (s) => s.kind !== 5);
+  // (what waits for a definition: every spec except an event listener)
+  const tags = drawnTags(engine, (s) => s.kind !== K_EVENT);
   const attr = config.bindAttributeName;
   // (the node it mounted on, set before "connected")
   for (const el of (engine.root as ParentNode).querySelectorAll("*")) {
@@ -739,9 +731,9 @@ function habits(engine: Engine): void {
       const key = `${el.localName} ${d ?? name}`;
       if ((d === undefined && (name === attr || !value.includes("{{"))) || toldHabits.has(key)) continue;
       toldHabits.add(key);
-      console.warn(d === undefined
-        ? `[@wcstack/state] [wcs/attribute-mustache] <${el.localName} ${name}="${value}">: {{ }} is read in text only; here it stays as written. Bind it: ${attr}="attr.${name}: <path>".`
-        : `[@wcstack/state] [wcs/structural-element] <${el.localName} ${attr}="${value}">: "${d}:" works on a <template> only; here it does nothing. Wrap the element in <template ${attr}="${d}: …">.`);
+      warn(d === undefined
+        ? `[wcs/attribute-mustache] <${el.localName} ${name}="${value}">: {{ }} is read in text only; here it stays as written. Bind it: ${attr}="attr.${name}: <path>".`
+        : `[wcs/structural-element] <${el.localName} ${attr}="${value}">: "${d}:" works on a <template> only; here it does nothing. Wrap the element in <template ${attr}="${d}: …">.`);
     }
   }
 }
@@ -1271,7 +1263,6 @@ function fileRows(engine: Engine, l: StateList): void {
   }
 }
 
-/** A concrete path: `pattern`'s wildcards filled with `idx`. */
 /**
  * A list synced whose items all carry an id: since 5.0 its rows are matched by it (list.ts byIds), but only while no
  * two items share one — then it is matched by reference, as up to 4.x, and a list fetched again draws every row
@@ -1293,6 +1284,7 @@ function duplicateIds(_engine: Engine, l: StateList): void {
   }
 }
 
+/** A concrete path: `pattern`'s wildcards filled with `idx`. */
 const at = (pattern: Pattern, idx: number[]): string => {
   let i = 0;
   return pattern.path.replace(/\*/g, () => `${idx[i++]}`);
@@ -1574,8 +1566,8 @@ function detail(el: Element, name: string, v: unknown): void {
   if (said === undefined) warnedDetail.set(el, (said = new Set()));
   if (said.has(name)) return;
   said.add(name);
-  console.warn(
-    `[@wcstack/state] [wcs/default-getter-mismatch] <${el.localName}> "${name}": ${reason}. `
+  warn(
+    `[wcs/default-getter-mismatch] <${el.localName}> "${name}": ${reason}. `
     + "With no getter, state receives e.detail as-is. Dispatch the value itself as detail, or declare "
     + `getter (e.g. (e) => e.detail.${name}, or (e) => e.target.${name}) on that wcBindable property.`,
   );

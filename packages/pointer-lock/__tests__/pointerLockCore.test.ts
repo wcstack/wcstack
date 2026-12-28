@@ -238,13 +238,6 @@ describe("PointerLockCore", () => {
     });
   });
 
-  // Note: `_pointerLockChangeEventName()` picks the legacy `webkitpointerlockchange`
-  // name only when `"onpointerlockchange" in document` is false. happy-dom's
-  // `Document` always exposes an `onpointerlockchange` handler property (like
-  // `onclick` et al.) regardless of installed stubs, so that branch cannot be
-  // exercised under this test environment — this mirrors the same limitation
-  // documented for FullscreenCore's `_fullscreenChangeEventName()`.
-
   describe("_gen 世代ガード", () => {
     it("dispose 後に requestPointerLock() の Promise が resolve しても状態を書き換えない", async () => {
       let resolveFn!: () => void;
@@ -716,8 +709,9 @@ describe("PointerLockCore", () => {
       expect(core.error).toBeNull();
     });
 
-    it("標準の onpointerlockerror が無ければ webkitpointerlockerror を購読する", async () => {
+    it("標準の onpointerlockchange / onpointerlockerror が無ければ webkit 接頭辞イベントを購読する", async () => {
       await withoutDocumentHandlers(["onpointerlockchange", "onpointerlockerror"], async () => {
+        expect("onpointerlockchange" in document).toBe(false);
         expect("onpointerlockerror" in document).toBe(false);
 
         const doc = installPointerLockDoc({ standard: false, legacy: true }, silentRequest);
@@ -727,6 +721,7 @@ describe("PointerLockCore", () => {
         const core = new PointerLockCore();
 
         core.observe(el);
+        expect(addSpy).toHaveBeenCalledWith("webkitpointerlockchange", expect.any(Function));
         expect(addSpy).toHaveBeenCalledWith("webkitpointerlockerror", expect.any(Function));
 
         await core.requestPointerLock(el);
@@ -736,8 +731,10 @@ describe("PointerLockCore", () => {
         expect(core.error.name).toBe("NotAllowedError");
 
         core.dispose();
+        expect(removeSpy).toHaveBeenCalledWith("webkitpointerlockchange", expect.any(Function));
         expect(removeSpy).toHaveBeenCalledWith("webkitpointerlockerror", expect.any(Function));
       });
+      expect("onpointerlockchange" in document).toBe(true);
       expect("onpointerlockerror" in document).toBe(true);
     });
   });

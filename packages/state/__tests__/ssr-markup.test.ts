@@ -45,14 +45,23 @@ const items = (...names: string[]) => names.map((name) => ({ name }));
 
 describe("ほかのサーバーが描いた行の引き継ぎ（markup-1）", () => {
   it("行の要素をそのまま使い、以後の変更が効き、警告しない", async () => {
-    const p = await load(list, { items: items("a", "b") });
-    expect(Array.from(p.root.querySelectorAll("li"))).toEqual(p.served);
-    expect(p.root.innerHTML).not.toContain("wcs-row");
-    await p.write((s) => { s["items.1.name"] = "B"; s.items = s.items.concat(items("c")); });
-    expect(p.texts("li")).toEqual(["a", "B", "c"]);
-    expect(p.root.querySelectorAll("li")[0]).toBe(p.served[0]);
-    await new Promise((r) => setTimeout(r, 1300));
-    expect(p.warn).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      const loadP = load(list, { items: items("a", "b") });
+      await vi.advanceTimersByTimeAsync(0);
+      const p = await loadP;
+      expect(Array.from(p.root.querySelectorAll("li"))).toEqual(p.served);
+      expect(p.root.innerHTML).not.toContain("wcs-row");
+      const writeP = p.write((s) => { s["items.1.name"] = "B"; s.items = s.items.concat(items("c")); });
+      await vi.advanceTimersByTimeAsync(0);
+      await writeP;
+      expect(p.texts("li")).toEqual(["a", "B", "c"]);
+      expect(p.root.querySelectorAll("li")[0]).toBe(p.served[0]);
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(p.warn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("$connectedCallback が動く（サーバーでは動いていない）", async () => {

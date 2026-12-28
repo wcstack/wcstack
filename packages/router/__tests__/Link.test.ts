@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, _resetHrefWarning } from '../src/components/Link';
 import { Router } from '../src/components/Router';
+import { joinInternalPath, normalizePathname } from '../src/normalizePathname';
 import './setup';
 
 describe('Link', () => {
@@ -701,33 +702,19 @@ describe('Link', () => {
     });
   });
 
-  describe('private helpers', () => {
-    it('_normalizePathnameが先頭スラッシュと末尾スラッシュを正規化すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      document.body.appendChild(link);
-
-      expect((link as any)._normalizePathname('foo/bar')).toBe('/foo/bar');
-      expect((link as any)._normalizePathname('')).toBe('/');
-      expect((link as any)._normalizePathname(undefined)).toBe('/');
-      expect((link as any)._normalizePathname('/foo/')).toBe('/foo');
-      expect((link as any)._normalizePathname('//foo//bar')).toBe('/foo/bar');
+  describe('path helpers', () => {
+    it('normalizePathnameが先頭スラッシュと末尾スラッシュを正規化すること', () => {
+      expect(normalizePathname('foo/bar')).toBe('/foo/bar');
+      expect(normalizePathname('')).toBe('/');
+      expect(normalizePathname(undefined as any)).toBe('/');
+      expect(normalizePathname('/foo/')).toBe('/foo');
+      expect(normalizePathname('//foo//bar')).toBe('/foo/bar');
     });
 
-    it('_joinInternalPathがベースとルートを正しく結合すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/');
-      document.body.appendChild(link);
-
-      expect((link as any)._joinInternalPath('/app/', '/')).toBe('/app/');
-      expect((link as any)._joinInternalPath('/app', 'about')).toBe('/app/about');
-      expect((link as any)._joinInternalPath('', '/about')).toBe('/about');
+    it('joinInternalPathがベースとルートを正しく結合すること', () => {
+      expect(joinInternalPath('/app/', '/')).toBe('/app/');
+      expect(joinInternalPath('/app', 'about')).toBe('/app/about');
+      expect(joinInternalPath('', '/about')).toBe('/about');
     });
   });
 

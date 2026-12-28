@@ -120,3 +120,15 @@ export function normalizeBasename(path: string): string {
   if (p === "/") return "";
   return p;
 }
+
+/**
+ * basename と内部ターゲットパスを結合して正規化済みフルパスを返す。
+ * Router と Link で共通使用する。
+ */
+export function joinInternalPath(basename: string, to: string): string {
+  const base = normalizeBasename(basename);
+  const path = normalizePathname(to.startsWith("/") ? to : "/" + to);
+  if (!base) return path;
+  if (path === "/") return base + "/";
+  return base + path;
+}

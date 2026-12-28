@@ -133,7 +133,7 @@ export class WcsAmbientLightSensor extends HTMLElement {
     return this._core.errorInfo;
   }
 
-  // Computed at call time: a binding reads it when it binds, with no event.
+  // Computed at call time; connectedCallback() also publishes the initial supported-changed event.
   get supported(): boolean {
     return this._core.supported;
   }

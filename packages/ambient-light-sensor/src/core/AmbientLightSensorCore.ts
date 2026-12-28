@@ -126,18 +126,17 @@ export class AmbientLightSensorCore extends EventTarget {
     }));
   }
 
-  private _setError(error: WcsAmbientLightSensorErrorDetail | null): void {
+  private _setError(error: WcsAmbientLightSensorErrorDetail): void {
     // Same-value guard (by error name + message): error is state-like, unlike
     // reading — a repeated identical error (same name and message) must not
-    // redispatch. Note `error` is also STICKY: nothing calls _setError(null),
+    // redispatch. Note `error` is also STICKY: nothing clears it to null,
     // so a successful (re)start does not clear a prior failure — the monitoring
     // sensor family deliberately keeps the last observed error (docs/sensor-tag-design.md §1.5).
-    if (this._error?.error === error?.error && this._error?.message === error?.message) return;
+    if (this._error?.error === error.error && this._error?.message === error.message) return;
     this._error = error;
-    // Keep the additive `errorInfo` taxonomy in sync with `error`: derive from the
-    // error name (or null on clear). Fires before the `error` event so an observer
-    // binding both sees the classification first, mirroring the io-node family.
-    this._commitErrorInfo(error === null ? null : deriveAmbientLightSensorErrorInfo(error.error, error.message));
+    // Keep the additive `errorInfo` taxonomy in sync with `error`. Fires before
+    // the `error` event so an observer binding both sees the classification first.
+    this._commitErrorInfo(deriveAmbientLightSensorErrorInfo(error.error, error.message));
     // A listener of that event may have issued the next command: `error` is told only
     // while it is still the element's (async-io-node-guidelines.md §3.3).
     if (this._error !== error) return;

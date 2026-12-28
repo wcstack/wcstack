@@ -210,8 +210,4 @@ export interface ILink {
   readonly anchorElement: HTMLAnchorElement | null;
 }
 
-export interface IHead {
-  readonly childElementArray: Element[];
-}
-
 export type BindType = "props" | "states" | "attr" | "";

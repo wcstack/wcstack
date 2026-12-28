@@ -261,19 +261,7 @@ export class DefinedCore extends EventTarget {
             } else {
               // The timeout already moved this tag to `missing`; a late registration
               // promotes it back into the defined count (decision: missing→count).
-              // Reaching this branch guarantees the tag is in `missing` today (the
-              // timeout is the ONLY path that removes a tag from `pending` without
-              // counting it, and it puts the tag in `missing` — mirror of
-              // _markInvalid's "always in pending" invariant), so indexOf never
-              // returns -1. The `mi !== -1` guard is defensive: a future `tags`
-              // mutation that drains `pending` by another route would otherwise make
-              // splice(-1, 1) silently delete the LAST element of `missing`. The
-              // `mi === -1` (false) branch is unreachable today, hence c8-ignored.
-              const mi = this._missing.indexOf(tag);
-              /* c8 ignore next */
-              if (mi !== -1) {
-                this._missing.splice(mi, 1);
-              }
+              this._missing = this._missing.filter((t) => t !== tag);
             }
             this._count++;
             this._recompute();
@@ -330,18 +318,8 @@ export class DefinedCore extends EventTarget {
 
   // Record `tag` as undefinable: drop it from `pending` and add it to `missing`
   // with a reason. Shared by the async reject path and the sync-throw fallback.
-  // The tag is guaranteed to be in `pending` when this runs — the reject fires
-  // before any timeout, and the sync path runs in the same iteration that pushed
-  // it — so indexOf never returns -1. The `pi !== -1` guard is defensive against a
-  // future code path that could drain `pending` first: splice(-1, 1) would
-  // otherwise delete the wrong (last) element rather than no-op. The `pi === -1`
-  // (false) branch is unreachable today, hence c8-ignored.
   private _markInvalid(tag: string): void {
-    const pi = this._pending.indexOf(tag);
-    /* c8 ignore next */
-    if (pi !== -1) {
-      this._pending.splice(pi, 1);
-    }
+    this._pending = this._pending.filter((t) => t !== tag);
     this._missing.push(tag);
     this._appendError(`invalid custom element name: ${tag}`);
   }

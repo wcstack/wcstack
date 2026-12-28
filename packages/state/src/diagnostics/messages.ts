@@ -36,7 +36,6 @@ const REMOVED_BEHAVIOR: Record<string, string> = {
   enableDirectionalInitialSync: "direction-aware initial sync is always on (#init= always works)",
 };
 
-/** `<tag a="v" …>` from the tag and its attributes' names and values. */
 /** What a value given to a filter (or a `for:`) was (`a string ("2026-10-13T…")`), for the type messages. */
 export const was = (v: unknown): string =>
   v == null ? String(v)
@@ -47,6 +46,7 @@ export const was = (v: unknown): string =>
 /** The namespace a binding of kind 2–4 (dom/view.ts: K_CLASS, K_ATTR, K_STYLE) names its member under. */
 const NAMESPACES = ["", "", "class.", "attr.", "style."];
 
+/** `<tag a="v" …>` from the tag and its attributes' names and values. */
 const element = (tag: string, at: string[]): string => `<${tag}${at.map((a, i) => (i % 2 ? `="${a}"` : ` ${a}`)).join("")}>`;
 
 const CSP_GUIDE = "https://github.com/wcstack/wcstack/blob/main/docs/csp.md";

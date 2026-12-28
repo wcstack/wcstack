@@ -549,10 +549,7 @@ export function computed<T>(fn: () => T, equals: Equals<T> = Object.is): ReadSig
   return new ComputedNode(fn, equals);
 }
 
-export function effect(fn: () => Cleanup | void): EffectHandle {
-  // (an effect built by dom.ts or an adapter for the author's value — innerEffect — is not checked for tracking)
-  const checkTracked = !innerNext;
-  innerNext = false;
+function createEffect(fn: () => Cleanup | void, checkTracked: boolean): EffectHandle {
   if (isDev() && currentOwner === null) {
     // No enclosing owner: nothing will ever dispose this effect, so it (and the
     // subscriptions it builds) leak. Legitimate top-level effects should be mounted
@@ -566,6 +563,10 @@ export function effect(fn: () => Cleanup | void): EffectHandle {
     );
   }
   return new EffectNode(fn, checkTracked);
+}
+
+export function effect(fn: () => Cleanup | void): EffectHandle {
+  return createEffect(fn, true);
 }
 
 /**
@@ -622,17 +623,13 @@ function sameKey(a: unknown, b: unknown): boolean {
   return a === b || (a !== a && b !== b);
 }
 
-/** The next effect() is one the package builds for an author's value (not checked for tracking). */
-let innerNext = false;
-
 /**
  * Internal (dom.ts, bindNode, the resource adapters): an effect the package builds around an
  * author's value — a function child or prop, a bound node, a fetcher. Behaves as effect(); only
  * the dev-mode UNTRACKED_EFFECT check, which is about effects the author wrote, is skipped.
  */
 export function innerEffect(fn: () => Cleanup | void): EffectHandle {
-  innerNext = true;
-  return effect(fn);
+  return createEffect(fn, false);
 }
 
 /**

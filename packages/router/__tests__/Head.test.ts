@@ -624,8 +624,7 @@ describe('Head', () => {
 
     it('未接続のHeadを切断してもエラーにならないこと', () => {
       const head = document.createElement('wcs-head') as Head;
-      head.disconnectedCallback();
-      expect(true).toBe(true);
+      expect(() => head.disconnectedCallback()).not.toThrow();
     });
 
     it('内部ヘルパーの分岐が通ること', () => {
@@ -661,7 +660,7 @@ describe('Head', () => {
       head.disconnectedCallback();
     });
 
-    it('同一キーで先頭のHeadが優先される経路が通ること', () => {
+    it('同一キーで後発のHeadが優先される経路が通ること', () => {
       const head1 = document.createElement('wcs-head') as Head;
       head1.innerHTML = '<title>First</title>';
       head1.connectedCallback();
@@ -747,7 +746,7 @@ describe('Head', () => {
       headWithMeta.disconnectedCallback();
     });
 
-    it('初期Headに重複キーがある場合、重複チェックの分岐が通ること', () => {
+    it('初期Headに重複キーがある場合、後勝ちで元の要素が復元されること', () => {
       const meta1 = document.createElement('meta');
       meta1.setAttribute('name', 'dup-test');
       meta1.setAttribute('content', '1');
@@ -759,9 +758,12 @@ describe('Head', () => {
       document.head.appendChild(meta2);
 
       const head = document.createElement('wcs-head') as Head;
+      head.innerHTML = '<meta name="dup-test" content="override">';
       head.connectedCallback();
+      expect(document.head.querySelector('meta[name="dup-test"]')?.getAttribute('content')).toBe('override');
       head.disconnectedCallback();
-      
+      expect(document.head.querySelector('meta[name="dup-test"]')?.getAttribute('content')).toBe('1');
+
       meta1.remove();
       meta2.remove();
     });
