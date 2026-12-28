@@ -19,6 +19,7 @@ What a review of a change in this repository looks for. CLAUDE.md has the rules 
 - A test skipped, given a sleep, or retried until green.
 - A gate loosened — a baseline, a limit, a threshold, a coverage exclusion, the e2e policy, a workflow — with no decision named in the pull request.
 - A generated copy edited by hand, or a `dist` committed outside a release.
+- Code nothing in `src` uses, or a branch no caller can reach — also when a comment says it is kept on purpose, for consistency or for later.
 - Bytes added to the `@wcstack/state` core without the author's decision.
 
 ## Nit — five at most, then only their count
@@ -31,7 +32,7 @@ A defect the change neither introduced nor made worse. Report it apart; it does 
 
 ## Skip
 
-- `packages/*/dist/`, lockfiles, `packages/*/src/protocol/`, `src/core/operationLane.ts` and `platformCapability.ts` (review `protocol/` and `io-core/` instead), `packages/vscode-wcs/src/service/generated/`
+- `packages/*/dist/`, lockfiles, `packages/*/src/protocol/`, `io-core/`'s copies in `src/core/` (`operationLane.ts`, `platformCapability.ts`, `reconnectWait.ts`, `sensorLifecycle.ts`) (review `protocol/` and `io-core/` instead), `packages/vscode-wcs/src/service/generated/`
 - `packages/state/__tests__/golden/` and `__tests__/fixtures/state-3.5.4/`: frozen
 - Dated decision records in `docs/`: history, not claims about today
 

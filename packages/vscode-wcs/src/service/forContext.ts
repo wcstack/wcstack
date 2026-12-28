@@ -26,7 +26,6 @@ export function isInsideForTemplate(html: string, offset: number, bindAttrName: 
     `<template[^>]*${escaped}\\s*=\\s*["']\\s*for\\s*:`,
     'gi',
   );
-  const closeRegex = /<\/template\s*>/gi;
 
   // 全ての for テンプレート開始位置を収集
   const opens: number[] = [];
@@ -42,7 +41,7 @@ export function isInsideForTemplate(html: string, offset: number, bindAttrName: 
   // 各 for テンプレート開始に対して、対応する </template> を探す
   // スタックベースでネスト対応
   for (const openPos of opens) {
-    const depth = getForTemplateDepthAt(html, openPos, offset, bindAttrName);
+    const depth = getForTemplateDepthAt(html, openPos, offset);
     if (depth > 0) return true;
   }
 
@@ -60,7 +59,7 @@ export function isInsideConditionalTemplate(html: string, offset: number, bindAt
   let match: RegExpExecArray | null;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset) break;
-    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset, bindAttrName) > 0) return true;
+    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset) > 0) return true;
   }
   return false;
 }
@@ -160,7 +159,7 @@ export function getEnclosingFors(html: string, offset: number, bindAttrName: str
     const tagEnd = html.indexOf('>', match.index);
     if (tagEnd === -1 || tagEnd >= offset) continue;
 
-    const depth = getForTemplateDepthAt(html, match.index, offset, bindAttrName);
+    const depth = getForTemplateDepthAt(html, match.index, offset);
     if (depth > 0 || drawn.includes(match.index)) {
       enclosing.push({ path: firstExpressionOf(match[1]), anchor: match.index });
     }
@@ -639,7 +638,6 @@ function getForTemplateDepthAt(
   html: string,
   openPos: number,
   offset: number,
-  bindAttrName: string,
 ): number {
   // openPos の <template> タグの終了位置 ('>') を探す
   const tagEnd = html.indexOf('>', openPos);

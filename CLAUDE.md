@@ -115,7 +115,7 @@ npm run lint             # oxlint on src/
 
 Exceptions:
 - `packages/lint`: `test` / `test:coverage` run `scripts/smoke-test.mjs`, `lint` is `node --check` on its two scripts, no `test:watch`.
-- `packages/vscode-wcs`: no `clean` or `lint`; `build` is `node esbuild.config.js`.
+- `packages/vscode-wcs`: no `clean`; `build` is `node esbuild.config.js`.
 - `packages/server` adds `test:e2e` (`vitest.e2e.config.ts`).
 - `packages/state`: see [The 4.0 engine](#the-40-engine-packagesstate) (adds `typecheck` and `golden`).
 
@@ -147,7 +147,7 @@ Two gates guard `@wcstack/state`; CI's `state` job runs both after the build, an
 
 Re-record both baselines with `--update` as part of each release. The size gate refuses to record past an absolute limit; the coupling gate refuses while a rule without a baseline fails. Between releases, treat a failure as a real signal rather than a stale baseline.
 
-A change can edit the gates that judge it, so such an edit is made visible, not forbidden (docs/verification-practices-study.md §2.1). `.claude/settings.json` asks before an agent edits a gate input — the two baselines and scripts, the `vitest.config.ts` thresholds, `e2e/playwright.config.ts`, the workflows, the settings file itself — or runs a gate with `--update`. CI's `gate-changes` job (`scripts/gate-changes.mjs`, also `--worktree` before a commit) lists them, and the coverage exclusions a PR adds. The `state` job also judges the build by the base's size gate. Both are observe mode: they never fail. Name the decision behind such a change in the PR.
+A change can edit the gates that judge it, so such an edit is made visible, not forbidden (docs/verification-practices-study.md §2.1). `.claude/settings.json` asks before an agent edits a gate input — the two baselines and scripts, the `vitest.config.ts` thresholds, `e2e/playwright.config.ts`, the workflows, the settings file itself — or runs a gate with `--update`. CI's `gate-changes` job (`scripts/gate-changes.mjs`, also `--worktree` before a commit) lists them, and the coverage exclusions, the `any`s and `as unknown as` casts, and the lint / type-check suppressions a PR adds to `src`. The `state` job also judges the build by the base's size gate. Both are observe mode: they never fail. Name the decision behind such a change in the PR.
 
 Every published package's `dist` is committed (`packages/vscode-wcs`'s is not), but only rebuilt at release, so between releases it lags `src`. `packages/vscode-wcs` reads `@wcstack/state` through a `file:../state` symlink, i.e. the *committed* `packages/state/dist` (the 4.0 engine since the R1 swap; see [vscode-wcs and the tooling](#vscode-wcs-and-the-tooling-read-the-40-engine)). A parser or manifest change does not reach the extension, the `wcs-validate` CLI, `@wcstack/typescript`'s `schema-core.cjs` / `tsc-core.cjs`, or the vsix until `npm run build` is run in `packages/state` — meanwhile the extension runs the parser of the last engine build (missing `wcs/binding-syntax` diagnostics; `wiringLens` hover / definition / references / inlay hints and `bindingSyntaxValidator` silent on the affected forms). **Build the engine package before packaging the extension (`npm run package`), and re-run the vscode-wcs tests afterwards**, since newly-appearing diagnostics can change existing expectations. CI's `wcs-validate` job builds the engine from source first.
 
@@ -191,6 +191,7 @@ Two more traps around committed dists: `npm run build` in `packages/testing` reb
 - **Setup file:** `__tests__/setup.ts` per package, except `mcp`, `server`, `server-lite`, `state`, `testing`, `typescript`, `vscode-wcs`
 - **Coverage thresholds** (statements / branches / functions / lines, in each package's `vitest.config.ts`): 100/100/100/100 in 24 packages, 100/97/100/100 in 25, `state` 99.5/98.5/100/99.5, `mcp`, `testing` and `typescript` 95/90/95/95, none in `server` and `vscode-wcs`. Treat 100/97/100/100 as the baseline for a new package
 - Test descriptions are written in Japanese
+- Before writing a change's tests, take away what it does not need, in a context that did not write it (the `verify` skill): coverage near 100 % gives a needless branch a test, and then it stays
 - Real-browser coverage lives in `e2e/` (Playwright, over the local `packages/*/dist`). A run starts its own static server (port 4173) and never uses one that is already listening — it could be another working tree's, serving that tree's files: with the port taken it stops before any test, so give a second run its own port, 4174–4197 (`PORT=4180 node scripts/verify.mjs --e2e`; from 4199 up are the ports of the specs' own servers), and leave `reuseExistingServer` off. CI retries a failed test twice for diagnosis only: a test that passes on a retry fails the run (`failOnFlakyTests`), and the job summary names it with its first failure — find its cause and fix it, or delete the test and write down why
 - Bounded exhaustive suites replay the real code over every sequence of operations up to a depth and check named laws after each step, with the shortest counterexample per law ([docs/formal-methods-study.md](docs/formal-methods-study.md)): `packages/fetch/__tests__/operationLane.exhaustive.test.ts` (`LANE_DEPTH`, 5 in CI), `packages/router/__tests__/navigation.exhaustive.test.ts` (`NAV_DEPTH`, 4 in CI; 6 locally takes about 6 minutes), and the `*Core.exhaustive.test.ts` of `fetch`, `websocket`, `wakelock`, `upload`, `credential`, `contacts`, `share`, `eyedropper`, `worker`, `sse`, `camera`, `speech`, `fullscreen`, `pointer-lock`, `picture-in-picture`, `screen-orientation`, `geolocation`, `clipboard`, `notification`, `midi`, `idle`, `permission`, `timer`, `debounce`, `raf`, `defined`, `audio`, `storage`, `cookie`, `scroll`, `pointer-drag`, `broadcast`, `intersection`, `media-query`, `accelerometer`, `gyroscope`, `tilt`, `magnetometer` and `ambient-light-sensor` (`CORE_CALLS`; explorer in `test-support/io-patterns/`), which run until no new state is left and call a command inside every event (an event is synchronous: its listener may issue the next command there). A broken variant goes on the test side, never as a switch in `src/`. `e2e/tests/arrival-order.spec.ts` does the same across packages, in real browsers: it holds what a small page asks for (the packages' scripts, the state's file, a volume, a part's definition, the first response) and delivers it in every order the page allows, under every order of the script tags — 12 pages, 126 orders. The counterexamples of its trap pages are pinned (`KNOWN`); `ARRIVAL_PACKAGES=<dir>` runs it over another build's dists
 - `.github/workflows/e2e.yml` also runs once a week on main with the latest Playwright, whose browsers are ahead of the pinned ones; a failure opens an issue (docs/verification-practices-study.md §4.8)
@@ -200,9 +201,9 @@ Two more traps around committed dists: `npm run build` in `packages/testing` reb
 
 ## Linting
 
-oxlint, with one configuration for every package: `.oxlintrc.json` at the root (oxlint finds it from the package directory). A change to it selects every package in CI. Notable rules:
+oxlint, with one configuration for every package: `.oxlintrc.json` at the root (oxlint finds it from the package directory; `lint` in CI covers `packages/vscode-wcs` too, in the `wcs-validate` job). A change to it selects every package in CI. Notable rules:
 - `no-explicit-any` and `no-this-alias` are off
-- Unused vars prefixed with `_` are allowed
+- Unused vars are errors, except those prefixed with `_`
 - Test files have relaxed rules
 
 ## TypeScript Configuration

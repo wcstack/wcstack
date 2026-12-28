@@ -47,16 +47,38 @@ for (const file of git('diff', '--name-only', ...range).split('\n').filter(Boole
   if (gate) touched.push({ file, what: gate[1] });
 }
 
-// coverage exclusions added to the packages' sources (a removed one makes the gate stricter: not listed)
+// what is added to the packages' sources: coverage exclusions (a removed one makes the gate stricter: not
+// listed), and the ways past the type checker and the linter. `any` is allowed (.oxlintrc.json; src had 613
+// when this was added), so what is worth seeing is a new one. A line removed elsewhere in the change was
+// moved, not added. The generated copies are left out: their canonical source is outside packages/.
+const COPY = /\/src\/(protocol|lite)\/|\/src\/core\/(operationLane|platformCapability|reconnectWait|sensorLifecycle)\.ts$/;
+const COMMENT = /^(\/\/|\/?\*)/;
+const SUPPRESSION = /\b(ox|es)lint-disable|@ts-(ignore|expect-error|nocheck)\b/;
+const LOOSE = /\bas unknown as\b|\bas any\b|[:<,|&=(]\s*any\b(?=\s*([[\]>,;)=|&{]|$))/;
 const exclusions = [];
+const loose = [];
+const removed = new Map();
 let file = null;
 for (const line of git('diff', '-U0', ...range, '--', 'packages/*/src/*').split('\n')) {
+  const text = line.slice(1).trim();
   if (line.startsWith('+++ ')) file = line.startsWith('+++ b/') ? line.slice(6) : null;
-  else if (file && line.startsWith('+') && /\b(v8|istanbul|c8)\s+ignore\b/.test(line)) exclusions.push({ file, text: line.slice(1).trim() });
+  else if (line.startsWith('-') && !line.startsWith('--- ')) removed.set(text, (removed.get(text) ?? 0) + 1);
+  else if (file && line.startsWith('+')) {
+    if (/\b(v8|istanbul|c8)\s+ignore\b/.test(line)) exclusions.push({ file, text });
+    if (!COPY.test(file) && (SUPPRESSION.test(text) || (!COMMENT.test(text) && LOOSE.test(text)))) loose.push({ file, text });
+  }
 }
+const escapes = loose.filter(({ text }) => {
+  const n = removed.get(text) ?? 0;
+  if (n > 0) removed.set(text, n - 1);
+  return n === 0;
+});
 
 const baselines = touched.filter((t) => t.what.startsWith('a baseline')).map((t) => t.file);
 const out = [];
+if (escapes.length > 0) {
+  out.push(`### Past the type checker or the linter: ${escapes.length} added (observe mode)`, '', 'A narrower type is better where there is one; say why where there is none.', '', ...escapes.map((e) => `- \`${e.file}\`: \`${e.text}\``), '');
+}
 if (touched.length === 0 && exclusions.length === 0) {
   out.push('### Gate inputs: none touched', '');
 } else {
@@ -78,4 +100,5 @@ if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMM
 if (process.env.GITHUB_ACTIONS) {
   for (const t of touched) console.log(`::notice file=${t.file}::gate input changed: ${t.what}`);
   for (const e of exclusions) console.log(`::notice file=${e.file}::coverage exclusion added: ${e.text}`);
+  for (const e of escapes) console.log(`::notice file=${e.file}::past the type checker or the linter: ${e.text}`);
 }

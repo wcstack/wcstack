@@ -19,6 +19,7 @@
 - 緑にするために、飛ばす・sleep を足す・再試行するテスト。
 - PR に決定が書かれないまま緩められたゲート — 基準値、上限、閾値、カバレッジの除外、e2e の方針、ワークフロー。
 - 手で編集された生成物。リリース以外でコミットされた `dist`。
+- `src` のどこからも使われないコード、どの呼び出し元からも届かない分岐。「一貫性のため」「将来のため」にわざと残すとコメントにあっても同じ。
 - 作者の決定なしに `@wcstack/state` のコアへ足されたバイト。
 
 ## Nit — 5 件まで。残りは件数だけ
@@ -31,7 +32,7 @@
 
 ## 見なくてよいもの
 
-- `packages/*/dist/`、ロックファイル、`packages/*/src/protocol/`、`src/core/operationLane.ts` と `platformCapability.ts`（代わりに `protocol/` と `io-core/` を見る）、`packages/vscode-wcs/src/service/generated/`
+- `packages/*/dist/`、ロックファイル、`packages/*/src/protocol/`、`io-core/` の写しである `src/core/` の `operationLane.ts`・`platformCapability.ts`・`reconnectWait.ts`・`sensorLifecycle.ts`（代わりに `protocol/` と `io-core/` を見る）、`packages/vscode-wcs/src/service/generated/`
 - `packages/state/__tests__/golden/` と `__tests__/fixtures/state-3.5.4/`: 凍結している
 - `docs/` の日付のある決定の記録: 履歴であって、今日についての主張ではない
 

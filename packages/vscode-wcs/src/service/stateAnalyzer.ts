@@ -2671,11 +2671,6 @@ function listedPaths(key: string, keyStart: number): { name: string; start: numb
   return out;
 }
 
-interface SimpleProperty {
-  name: string;
-  typeHint?: string;
-}
-
 /**
  * `export default { ... }` のオブジェクトリテラルを、中身と **script 内での開始
  * オフセット**の両方で返す。オフセットが要るのは診断のレンジ計算のため

@@ -187,6 +187,8 @@ jobs:
         working-directory: packages/state
       - run: npm ci
         working-directory: packages/vscode-wcs
+      - run: npm run lint
+        working-directory: packages/vscode-wcs
       - run: npm run build
         working-directory: packages/vscode-wcs
       # vscode-wcs は detect-changes matrix 対象外のため、ユニットテスト
