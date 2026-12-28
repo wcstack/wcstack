@@ -425,7 +425,11 @@ test("the conversation keeps the last 10 questions", async ({ page, request }) =
 
 // ---------------------------------------------------------------- 作者の import.spec.js
 test.describe("import", () => {
-test.beforeEach(async ({ request }) => {
+// (added after landing) The generated files are of 2026-11-28 (make-csv.js's --today), and a reservation before the
+// page's today is an error: with the real date every row became one from 2026-12-28 on. The page's date stays at the
+// files'; its timers run.
+test.beforeEach(async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 28, 9));
   await reset(request);
 });
 
