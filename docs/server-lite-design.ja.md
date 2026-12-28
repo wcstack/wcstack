@@ -202,7 +202,7 @@ await renderToString(html, { url, renderer: "auto", elements });
 
 ## 13. 4 本目で決まったこと
 
-- **`examples/ssr-news` は、リポジトリのビルドで動かすとき（`WCS_LOCAL=1`）に `renderer: "auto"` で描く。** npm から入れたときは、5.2 より古いかもしれないので happy-dom で描く。`RENDERER` で選べる。5.2 のリリースの後、`package.json` の版を上げ、どちらも `auto` を既定にする。
+- **`examples/ssr-news` は `renderer: "auto"` で描く。** リポジトリのビルドでも（`WCS_LOCAL=1`）、npm から入れたとき（5.2.1 以降）でも同じ。`RENDERER=dom` なら happy-dom で描く。
 - **その e2e は全部、両方の描き方で通す**（13 件ずつ）。もう 1 件が、5 種類のページの HTML を比べる。違いは、クラスを外したリンクに happy-dom が残す空の `class=""` だけ。
 - **`mount=` のあるページは、文字列では描かない。** ほかのサーバーの案内は、データをこの形（`seed`）で渡すので、`"auto"` はそのページを happy-dom に回す。文字列の描画をそこへ広げるなら、最初に足すのはボリューム。
 - **途中で見つけたもの**: 引き取ったページで、枝や行の中の要素にある `for:` / `if:` が、キャッシュの写しと言われていた（`[wcs/rendered-copy]`）。どちらの描き方でも出る。`ssr` add-on で直した。

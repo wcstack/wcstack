@@ -11,7 +11,7 @@ node server.js --prod                  # pinned jsDelivr files with integrity=, 
 WCS_LOCAL=1 node examples/ssr-news/server.js   # from the repo root: render with and serve packages/*/dist (no install)
 ```
 
-`RENDERER=auto` draws the pages as text, without a DOM; `RENDERER=dom` with happy-dom. The HTML is the same. `auto` needs `@wcstack/server`, `router` and `fetch` 5.2 or later (not released yet), so it is the default with `WCS_LOCAL=1` only. The answer's `X-Renderer` header says which one drew the page (`string` or `dom`).
+`RENDERER=auto` (the default) draws the pages as text, without a DOM; `RENDERER=dom` with happy-dom. The HTML is the same. `auto` needs `@wcstack/server`, `router` and `fetch` 5.2 or later. The answer's `X-Renderer` header says which one drew the page (`string` or `dom`).
 
 `DELAY=<ms>` (or `?delay=<ms>` on an API URL) slows the API; `CACHE_TTL=<ms>` sets the rendered-HTML cache (default 5000, `0` off); `CLIENT=<version>` loads another client version than the one the page was rendered with. Articles and comments live in the server's memory.
 
