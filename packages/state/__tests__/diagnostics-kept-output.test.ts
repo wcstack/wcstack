@@ -165,3 +165,46 @@ describe("前のページから残った要素（wcs/kept-binding）", () => {
     expect(said("kept-binding")).toEqual([expect.stringContaining(`<${tag} id="keep"> was kept`)]);
   });
 });
+
+describe("サーバーの出力を引き取るページ（wcs/rendered-copy）", () => {
+  /** サーバーとして描いた HTML */
+  async function serverRender(html: string, state: Record<string, any>): Promise<string> {
+    document.documentElement.setAttribute("data-wcs-server", "orchestrated");
+    try {
+      const host = document.createElement(`ko-server-${seq++}`);
+      const root = host.attachShadow({ mode: "open" });
+      root.innerHTML = html;
+      const el = root.querySelector("wcs-state") as any;
+      el.setInitialState(state);
+      document.body.append(host);
+      await el.connectedCallbackPromise;
+      await getBindingsReady(root);
+      (globalThis as any)[Symbol.for("wcstack.ssr.snapshotBuilder")].build(root);
+      host.remove();
+      return root.innerHTML;
+    } finally {
+      document.documentElement.removeAttribute("data-wcs-server");
+    }
+  }
+
+  it.each([
+    ["条件の中の要素にある一覧と、描かれていない条件", `<template data-wcs="if: shown"><ul><template data-wcs="for: items"><li><i data-wcs="textContent: .v"></i></li></template></ul><div><template data-wcs="if: error"><p>e</p></template></div></template>`],
+    ["行の中の要素にある条件と一覧", `<ul><template data-wcs="for: items"><li><b><template data-wcs="if: .v"><i data-wcs="textContent: .v"></i></template></b><div><template data-wcs="for: .none"><u></u></template></div></li></template></ul>`],
+  ])("%s を、キャッシュの写しとは言わず、ノードも引き取る", async (_, body) => {
+    const state = () => ({ shown: true, error: null, items: [{ v: 1, none: [] }, { v: 2, none: [] }] });
+    const html = await serverRender(`<wcs-state enable-ssr></wcs-state>${body}`, state());
+    const root = document.body.appendChild(document.createElement(`ko-client-${seq++}`)).attachShadow({ mode: "open" });
+    root.innerHTML = html;
+    const cells = [...root.querySelectorAll("i")];
+    expect(cells.map((x) => x.textContent)).toEqual(["1", "2"]);
+    const el = root.querySelector("wcs-state") as any;
+    el.setInitialState(state());
+    root.host.remove();
+    document.body.append(root.host);
+    await el.connectedCallbackPromise;
+    await getBindingsReady(root);
+    write(el, "items.0.v", 5);
+    await vi.waitFor(() => expect(cells.map((x) => x.isConnected && x.textContent)).toEqual(["5", "2"]));
+    expect(said("[wcs/")).toEqual([]);
+  });
+});
