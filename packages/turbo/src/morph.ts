@@ -8,7 +8,9 @@ import { current, parse, seedsOf, withState } from "./state.js";
 const made = new WeakSet<Element>();
 
 /** Attributes a property is shown by under another name. */
-const ATTRIBUTES: Record<string, string> = { classname: "class", htmlfor: "for" };
+const ATTRIBUTES: Record<string, string> = {
+  classname: "class", htmlfor: "for", checkbox: "checked", radio: "checked", valueasnumber: "value", valueasdate: "value",
+};
 
 /** The attributes the bindings of `text` write; `all` where that cannot be told (a spread). */
 function written(text: string): { all: boolean; content: boolean; names: Set<string> } {
@@ -16,7 +18,7 @@ function written(text: string): { all: boolean; content: boolean; names: Set<str
   let all = false;
   let content = false;
   for (const part of text.split(";")) {
-    const name = part.slice(0, part.indexOf(":")).split("#")[0].trim();
+    const name = part.slice(0, part.indexOf(":")).split(/[#|]/)[0].trim();
     if (/^(textContent|innerHTML|innerText|html)$/.test(name)) content = true;
     if (name.startsWith("...")) all = true;
     const [first, second] = name.split(".");

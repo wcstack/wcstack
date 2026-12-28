@@ -182,7 +182,7 @@ test("morph の更新: 画面と状態が揃い、サーバーが変えた値だ
 });
 
 // @wcstack/turbo を入れていないページでは、morph の後に画面と状態が食い違う。それを state の diagnostics が言う（#1039）。
-const MORPHED = /\[wcs\/morphed-binding\] A Turbo morph overwrote what "total" shows on <output/;
+const MORPHED = /\[wcs\/morphed-binding\] A morph overwrote what "total" shows on <output/;
 const COUNT = (n: number, attrs = "") => `<div id="box"${attrs}><output data-wcs="textContent: total">${n}</output> <button data-wcs="onclick: more">+</button></div>`;
 const COUNTER = `<wcs-state><script type="module">export default { total: 1, more() { this.total += 1; } }</script></wcs-state>`;
 
@@ -211,6 +211,29 @@ for (const [name, body, run] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("morph の更新: 選択と、入力フィルタのある欄の束縛も、画面に残る", async ({ page: p }) => {
+  const errors = collectErrors(p);
+  const warned = warnings(p);
+  const fields = `<input type="checkbox" id="c" value="2" data-wcs="checkbox|int: cart.seen"><input type="radio" name="r" id="r1" value="x" checked data-wcs="radio: cart.size"><input type="radio" name="r" id="r2" value="y" data-wcs="radio: cart.size">
+<input id="t" data-wcs="value|trim: cart.note"><input type="number" id="n" value="1" data-wcs="valueAsNumber: cart.n">`;
+  const html = (price: number) => page(`<script type="application/json" id="seed">${JSON.stringify({ seen: [], size: "x", note: "", n: 1, price, items: [] })}</script><wcs-state mount="cart" state="seed"></wcs-state><wcs-state src="/shop/order.js"></wcs-state>${fields}<b data-wcs="textContent: cart.price"></b>`, { morph: true });
+  await serve(p, { order: (n) => html(n) });
+  await p.goto("/shop/order");
+  await expect(p.locator("b")).toHaveText("1");
+  await p.check("#c");
+  await p.check("#r2");
+  await p.fill("#t", "急ぎ");
+  await p.fill("#n", "7");
+  await p.evaluate(() => (window as any).Turbo.session.refresh(location.href));
+  await expect(p.locator("b")).toHaveText("2");
+  await expect(p.locator("#c")).toBeChecked();
+  await expect(p.locator("#r2")).toBeChecked();
+  await expect(p.locator("#t")).toHaveValue("急ぎ");
+  await expect(p.locator("#n")).toHaveValue("7");
+  expect(warned).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
 test("橋渡しの無い morph でも、残した要素（data-turbo-permanent）と、画面と同じ値には何も言わない", async ({ page: p }) => {
   const errors = collectErrors(p);

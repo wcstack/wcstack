@@ -32,6 +32,17 @@
 - seed の volume のデータと、ページの欄は、離れたときのままです。欄は `id` か、1 つの欄だけが持つ `name` で見分けます。パスワード、ファイル、隠し欄は運びません。
 - 状態のほかの部分は、最初から始まります。ルート自身の値は初期値に戻り、`$connectedCallback` も動きます。戻ってきてほしいものは seed の volume に置いてください。
 - Stream と Frame がページに加えた変更は戻りません。出るのはサーバーが最初に送ったページで、`<turbo-frame src>` はもう一度読み込みます。
+- **離れている間に届くはずだった変更は、入りません。** 更新を知らせる Stream を聞くページでは、戻った後に 1 度読み直してください。入力中の値は、下の morph の規則で残ります。
+
+  ```js
+  let wentBack = false;
+  document.addEventListener("turbo:visit", (event) => { wentBack = event.detail.action === "restore"; });
+  document.addEventListener("turbo:load", () => {
+    if (wentBack && document.querySelector("turbo-cable-stream-source")) Turbo.visit(location.href, { action: "replace" });
+  });
+  ```
+
+- 次のページが描かれる前に「戻る」を押すと、Turbo はまだ写しを取っていません。サーバーのページから始まり、入力は残りません。
 - GET 以外でフォームを送った後は、Turbo が写しを捨てるので、「戻る」はサーバーに頼みます。
 
 ## Stream と Frame
@@ -47,6 +58,10 @@ morph は、ページの要素をサーバーの要素に合わせて書き換�
 1. **状態が中身を描く要素は、書き換えません。** `for:` / `if:` のテンプレートや `{{ }}` を直接囲む要素と、`textContent:` や `innerHTML:` の要素です。その中のほかのものも書き換わらないので、一覧には専用の要素を与えてください。
 2. **束縛が書く属性は、書き換えません。** その要素のほかの属性と中身は書き換わります。
 3. **サーバーのデータは、seed の volume に混ぜます。** 前に送ったときからサーバーが変えた値は、サーバーのものになります。変えていない値は、利用者が変えたまま残ります。行は `id` で同じ行と見なし、`id` が無ければ、行の数が同じ間だけ位置で合わせます。
+
+同じ欄を利用者とほかの人の両方が変えたら、サーバーの値になります。保存するまで利用者の入力を残したい画面では、編集を別の volume に置き、サーバーの値に重ねて見せてください（`return this["local.edits"].price ?? this["saved.price"]`）。
+
+書き込むのは、サーバーが変えた値だけです。seed の親のパス（`saved`、`saved.items`）の `$watch` は、更新では走りません。値のパス（`"saved.items.*.price"`）を見てください。
 
 ですから、ほかの行についての更新が届いても入力中の数量は残り、サーバーが変えた価格は届きます。
 

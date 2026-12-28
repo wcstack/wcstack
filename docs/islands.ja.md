@@ -73,6 +73,7 @@ wcstack の文書のほとんどは、ページが wcstack のものだと仮定
   ```
 
   新しい volume で古いものを置き換えるのは、「unmount は無い」を崩します: volume の getter とメソッドはルートにあり、利用者が変えた値も消えます。
+- **後から届いた volume は、その上のオブジェクトを読む getter を動かしません。** ページに `comments.c1` があるとき、断片が `<wcs-state mount="comments.c2">` を持ってきても、`Object.keys(this.comments).length` は 1 のままです。パスへの書き込みは、そのパスかその下を読むものに知らせ、親を読んだものには知らせません。増えていく一覧は、一覧全体を持つ 1 つの volume にして、新しい一覧をそのパスに書いてください。
 - **テンプレートが書く seed は lint から見えません。** JSON がファイルにそのまま書かれていれば、lint は `user.*` の下のパスを検査します。そこが `{{ seed|tojson }}` や `@json($user)`、`<%= … %>` なら、マウントの下のパスは検査しません —— 綴りを誤った `user.nmae` が通ります。5.2（未リリース）からは、検査していないことを info で知らせます（`wcs/path-dynamic-unknown`）。ルートのパスはこれまでどおり検査します。検査する方法は 2 つあります。1 つは、サーバーが送った HTML をサーバーのテストから lint に渡すこと（[Rails](./server-frameworks/rails.ja.md#ページを検査する)、[Django](./server-frameworks/django.ja.md#ページを検査する)、[Laravel](./server-frameworks/laravel.ja.md#ページを検査する)）。もう 1 つは、テンプレートの隣の `wcstack.manifest.json` の [`stateSchema`](../packages/lint/README.ja.md#state-の契約を宣言するstateschema) に形を宣言することで、エディタの中でも効きます。schema は状態の木全体のものなので、マウントの下だけでなくルートのキーも書きます。
 
 形をルートが持つべきとき —— 既定値のため、または lint のため —— は、キーをルートに宣言して、seed を `$connectedCallback` で読みます:

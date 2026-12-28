@@ -21,7 +21,8 @@
  *   file (`<wcs-layout src>`) or has a script, besides the states' modules, that writes `eventToken.` bindings.
  * - `wcs/write-path-missing` (warning): `this.<key> = …` where the state declares no `<key>` but a near one
  *   (`this.selectedID` beside `selectedId`). The write creates a new key, and the declared key's bindings stay as
- *   they were. Only with a near name: a key the state adds on purpose is not a mistake. A nested path a script writes
+ *   they were. Only with a near name: a key the state adds on purpose is not a mistake, nor is a volume's path on the
+ *   page (`this.saved = reply` beside `<wcs-state mount="saved">`). A nested path a script writes
  *   (`this["items.*.nmae"] = …`, `$setAll` / `$update`) is scriptReadValidator's, which looks paths up as bindings do.
  *
  * Each needs the state to be readable (an `export default { … }` literal); the command checks need its
@@ -30,7 +31,7 @@
  * token checks read the page's root states only.
  */
 
-import { parseLoadedScriptBlocks } from '../language/htmlParse.js';
+import { parseLoadedScriptBlocks, parseWcsStateElements } from '../language/htmlParse.js';
 import { getMessages } from '../core/messages.js';
 import { WcsDiagnosticCode, type WcsDiagnostic } from '../core/diagnostics.js';
 import { buildReferenceIndex } from '../core/index/referenceIndex.js';
@@ -60,6 +61,8 @@ export function validateScriptStateUses(
   if (blocks.length === 0) return [];
   const msgs = getMessages(locale);
   const out: WcsDiagnostic[] = [];
+  // the first keys of the volumes' paths: on the page's tree, though no state script declares them
+  const mounted = parseWcsStateElements(html, stateTagName).map((element) => element.mountPath?.split('.')[0]);
   // the page may emit event tokens from markup the lint does not see (read once, when a token is unbound)
   let hidden: boolean | null = null;
 
@@ -171,7 +174,7 @@ export function validateScriptStateUses(
       let match: RegExpExecArray | null;
       while ((match = pattern.exec(masked)) !== null) {
         const key = match[1];
-        if (keys.includes(key) || reported.has(key)) continue;
+        if (keys.includes(key) || reported.has(key) || (block.mountPath === null && mounted.includes(key))) continue;
         const near = suggestion(key, keys, msgs);
         if (near === '') continue;
         reported.add(key);

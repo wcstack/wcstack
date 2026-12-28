@@ -173,7 +173,7 @@ function under(engine: Engine, chain: Pattern[], k: number, v: any, named: (q: P
       const names = keysOf(v);
       // getters declared one level under the same parent (`items.*.subtotal`)
       const parent = named(q.parent);
-      for (const g of engine.patterns.all()) if (g.parent === parent && g.getter !== null) names.push(g.last);
+      for (const g of engine.patterns.all()) if (g.parent === parent && g.getter !== null && !g.markup) names.push(g.last);
       // an empty object under a key is a seed the page fills later (`fieldErrors: {}`, then
       // `this.fieldErrors = { date: "…" }`), as a `null` one is: nothing in it to be wrong about, and
       // the lint reads the assignments since 4.9 (docs/seam-apps.md, family-ledger)
@@ -1208,7 +1208,7 @@ function watchMorph(engine: Engine, phase: string): void {
         if (x === undefined) return;
         told.add(now);
         const { node, pattern } = x[0];
-        warn(`[wcs/morphed-binding] A Turbo morph overwrote what "${pattern.path}" shows${node.nodeType === 1 ? ` on ${tagOf(node as Element)}` : ""}: the page has the server's value, the state its own. Load @wcstack/turbo, which hands the server's data to the state, or keep the element (data-turbo-permanent). ${ISLANDS_GUIDE}`);
+        warn(`[wcs/morphed-binding] A morph overwrote what "${pattern.path}" shows${node.nodeType === 1 ? ` on ${tagOf(node as Element)}` : ""}: the page has the server's value, the state its own. Load @wcstack/turbo, which hands the data to the state, or keep it (data-turbo-permanent). ${ISLANDS_GUIDE}`);
       }, 0);
     }
     for (const b of nodes.get(event.target as Node) ?? []) before.push([b, shownBy(b), b.value]);

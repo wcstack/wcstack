@@ -22,6 +22,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ### Fixed
 
+- `@wcstack/lint`: **a page whose rows another server drew (`markup-1`) passes with `--strict`.** `.name` and `$1` in those rows were called outside a `for:`. Two more false warnings are gone: an assignment to a volume's path (`this.saved = reply`), and an id under an object that starts empty (`checked: seen.12`). [#1042](./docs/rails-integration-study.md#4-a-comparison-with-stimulus-and-a-rails-app).
+- `@wcstack/state`: `[wcs/binding-path-missing]` is no longer said of an id under an empty object, where it asked `Did you mean "14"?` about `"14"`. In the `diagnostics` add-on.
 - `@wcstack/state`: a hydrated page is no longer told `[wcs/kept-binding]` about rows the server drew. It was said of rows whose elements still have `data-wcs`, as a server other than `@wcstack/server` may write them ([docs/rails-integration-study.md](./docs/rails-integration-study.md)); `@wcstack/server` removes the attribute. In the `ssr` and `diagnostics` add-ons.
 - `@wcstack/server`: `renderToString({ baseUrl, resolveModule })` without `url` reads a `<wcs-state src>`, as the README says. The URL was resolved against `about:blank`, and the render failed with `Invalid URL`.
 

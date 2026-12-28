@@ -42,7 +42,7 @@ describe("morph が束縛の値を上書きした（wcs/morphed-binding）", () 
     await page(`<output data-wcs="textContent: total"></output>`, { total: 3 });
     await morph($("output"), () => { $("output").textContent = "2"; });
     expect(said()).toEqual([
-      `[@wcstack/state] [wcs/morphed-binding] A Turbo morph overwrote what "total" shows on <output data-wcs="textContent: total">: the page has the server's value, the state its own. Load @wcstack/turbo, which hands the server's data to the state, or keep the element (data-turbo-permanent). See https://github.com/wcstack/wcstack/blob/main/docs/islands.md`,
+      `[@wcstack/state] [wcs/morphed-binding] A morph overwrote what "total" shows on <output data-wcs="textContent: total">: the page has the server's value, the state its own. Load @wcstack/turbo, which hands the data to the state, or keep it (data-turbo-permanent). See https://github.com/wcstack/wcstack/blob/main/docs/islands.md`,
     ]);
     await morph($("output"), () => { $("output").textContent = "1"; });
     expect(said()).toHaveLength(1);

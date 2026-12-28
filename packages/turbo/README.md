@@ -32,6 +32,17 @@ It works on the data a page carries in **seed volumes**, `<wcs-state mount="cart
 - The data of the seed volumes, and the fields of the page, are as they were left. Fields are found by `id`, or by a `name` only one field has. Passwords, files and hidden fields are not carried.
 - The rest of the state starts again: the root's own values, and `$connectedCallback` runs. Keep in a seed volume what should come back.
 - What Streams and Frames changed in the page does not come back. The page is the one the server sent first, and a `<turbo-frame src>` loads again.
+- **Changes that would have arrived in the meantime are not in it.** On a page that listens to a Stream of updates, load it once more after going back. What was typed stays, by the rules for morphing below.
+
+  ```js
+  let wentBack = false;
+  document.addEventListener("turbo:visit", (event) => { wentBack = event.detail.action === "restore"; });
+  document.addEventListener("turbo:load", () => {
+    if (wentBack && document.querySelector("turbo-cable-stream-source")) Turbo.visit(location.href, { action: "replace" });
+  });
+  ```
+
+- When Back is pressed before the next page is drawn, Turbo has no copy yet: the page starts as the server sends it, and what was typed is gone.
 - After a form was submitted with anything but GET, Turbo throws its copies away, and Back asks the server.
 
 ## Streams and Frames
@@ -47,6 +58,10 @@ A morph makes the page's elements like the server's. Three rules keep that and t
 1. **An element the state draws in is not morphed.** That is an element directly around a `for:` / `if:` template or a `{{ }}`, and one with `textContent:` or `innerHTML:`. Everything directly in it is left alone too, so give a list an element of its own.
 2. **An attribute a binding writes is not morphed.** The element's other attributes, and what is in it, are.
 3. **The server's data is merged into the seed volumes.** What the server changed since it last sent the data wins. What it did not change stays as the user left it. Rows are the same row by their `id`; without an `id`, by position while the number of rows is the same.
+
+Where the user and someone else changed the same field, the server's value wins. On a page that must keep what the user typed until it is saved, put the edits in a volume of their own and show them over the server's values (`return this["local.edits"].price ?? this["saved.price"]`).
+
+Only the values the server changed are written. A `$watch` on a path above them (`saved`, `saved.items`) does not run on a refresh: watch the value's path (`"saved.items.*.price"`).
 
 So a quantity someone is changing survives a refresh that was about another row, and a price the server changed arrives.
 
