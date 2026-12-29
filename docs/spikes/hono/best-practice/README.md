@@ -34,19 +34,19 @@ RUNTIME=bun node bench/memory.mjs        # 描画をくり返したときのメ�
 | 20 行、Hono の html だけ | 12,146 | 13,635 | 3,222 | 1,067 |
 | 20 行、seed だけ（ブラウザーが描く） | 21,261 | 29,517 | 26,840 | 1,096 |
 | 20 行、server-lite | 1,268 | 1,687 | 1,249 | 594 |
-| 20 行、server の dom | 152 | 164 | 137 | 121 |
+| 20 行、server の dom | 158 | 207 | 161 | 141 |
 | 1,000 行、server-lite | 102 | 131 | 50 | 127 |
-| 1,000 行、server の dom | 7 | 10 | 7 | 10 |
+| 1,000 行、server の dom | 7 | 9 | 7 | 10 |
 
 データに 50 ms かかる 20 行のページ（Node、32 接続）:
 
 | 描き方 | ハンドラーで取る | 描画の中で取る |
 |---|---|---|
-| server-lite | 451 | 397 |
-| server の dom | 114 | 17 |
-| server の dom、`concurrent: true` | 145（別の回） | 113 |
+| server-lite | 369 | 395 |
+| server の dom | 136 | 17 |
+| server の dom、`concurrent: true` | 133 | 128 |
 
-**server-lite の行は測り直した。** 最初はどの要求にも同じデータを返していて、ページを HTML 全体（seed を含む）で覚える server-lite だけが、読む手間を省けていた。今のベンチは要求ごとにデータを変え（`SAME=1` で前の形）、測る前に 2.5 秒動かす。データに 50 ms かかる表は前の測り方のまま。
+**server-lite と dom の行は測り直した。** 最初はどの要求にも同じデータを返していて、ページを HTML 全体（seed を含む）で覚える server-lite だけが、読む手間を省けていた。今のベンチは要求ごとにデータを変え（`SAME=1` で前の形）、測る前に 2.5 秒動かす。「html だけ」と「seed だけ」の行は前の測り方のまま。
 
 React（19.3.1、`renderToString`、`NODE_ENV=production`）と Hono の JSX。同じ行、同じ JSON 入り。データは毎回違う:
 
