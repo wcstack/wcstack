@@ -18,7 +18,7 @@
  */
 
 import type { FileReader } from "../../service/statePathResolver.js";
-import { createTemplateTester, parseWcsStateElements } from "../../language/htmlParse.js";
+import { createTemplateTester, parseWcsStateElements, type WcsStateInfo } from "../../language/htmlParse.js";
 import { LoadedManifest, loadManifest } from "./loader.js";
 import { sameStateFile, segmentsOf } from "./statePaths.js";
 import type { JsonSchemaNode } from "./types.js";
@@ -118,6 +118,10 @@ export function stateSourceFromPage(pageSource: string, manifestSource: string, 
  * page, beside the app's manifest). A `src` from `/` is read relative to the page's directory (a Vite page's root); two
  * paths that do not compare equal are still one file when the reader gives the same text for both (a page in a directory
  * below the manifest's, a `src` from `/` under `--root`). A URL never matches.
+ *
+ * A `src` a server's template writes (`{{ asset('orders.js') }}`, `<%= asset_path "orders.js" %>`) is where the file is
+ * served, not where it lies: it is this file when a name written in it is the end of the file's path
+ * (`shop/orders.js` for `static/shop/orders.js`).
  */
 export function schemaAppliesToPage(
   html: string,
@@ -132,6 +136,11 @@ export function schemaAppliesToPage(
   const target = segmentsOf(stateSource).segments.join("/");
   for (const root of roots) {
     if (insideTemplate(root.tagStart)) continue;
+    const templated = templatedSrcNames(html, root);
+    if (templated !== null) {
+      if (templated.some((name) => endsWithPath(target, name))) return true;
+      continue;
+    }
     const src = (root.srcAttr as string).trim().replace(/[?#].*$/, "");
     if (src === "" || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
     if (sameStateFile(segmentsOf(src).segments.join("/"), target)) return true;
@@ -140,6 +149,31 @@ export function schemaAppliesToPage(
     if (fileReader !== undefined && sameContent(src, stateSource, fileReader)) return true;
   }
   return false;
+}
+
+/** A server template's expression: Blade / Jinja / Twig / Go `{{ }}`, `{!! !!}`, `{% %}`, ERB `<% %>`, PHP `<? ?>`. */
+const TEMPLATE_EXPRESSION = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}|\{%[\s\S]*?%\}|<%[\s\S]*?%>|<\?[\s\S]*?\?>/;
+const TEMPLATED_VALUE = new RegExp(`(?:${TEMPLATE_EXPRESSION.source}|[^"'<>\\s])*`, "y");
+
+/**
+ * The names written in a `src` that a server's template fills in — the strings in its expressions, and what stands
+ * outside them (`{{ base }}/orders.js`); null for a `src` without an expression. Read from the page's text: the
+ * attribute's value ends at the first quote, which can be the expression's own (`src="<%= asset_path "orders.js" %>"`).
+ */
+export function templatedSrcNames(html: string, element: WcsStateInfo): readonly string[] | null {
+  if (element.srcSpan === undefined) return null;
+  TEMPLATED_VALUE.lastIndex = element.srcSpan.valueStart;
+  const value = (TEMPLATED_VALUE.exec(html) as RegExpExecArray)[0]; // (matches an empty text too)
+  if (!TEMPLATE_EXPRESSION.test(value)) return null;
+  const strings = [...value.matchAll(new RegExp(TEMPLATE_EXPRESSION, "g"))]
+    .flatMap(([expression]) => [...expression.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]));
+  return [...strings, ...value.split(TEMPLATE_EXPRESSION)];
+}
+
+/** Whether `path` is `name` or ends with `/name` (`.ts` as `.js`). */
+function endsWithPath(path: string, name: string): boolean {
+  const tail = segmentsOf(name.trim().replace(/[?#].*$/, "")).segments;
+  return tail.length > 0 && sameStateFile(path.split("/").slice(-tail.length).join("/"), tail.join("/"));
 }
 
 /** Whether the reader gives the same text for `a` and `b` (each also as its `.ts` / `.js` twin). */

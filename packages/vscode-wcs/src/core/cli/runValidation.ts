@@ -12,7 +12,8 @@ import { WcsDiagnostic, WcsSeverity, sortDiagnostics } from "../diagnostics.js";
 import { createPositionMapper } from "../offsetToPosition.js";
 import { validateDocument, ValidateDocumentOptions } from "../validateDocument.js";
 import { validateManifestArtifact, validateManifestSet } from "../sidecar/validate.js";
-import { discoverApplicationManifest, joinRelativeSource, schemaAppliesToPage, stateSourceFromPage } from "../sidecar/discover.js";
+import { discoverApplicationManifest, joinRelativeSource, schemaAppliesToPage, stateSourceFromPage, templatedSrcNames } from "../sidecar/discover.js";
+import { parseWcsStateElements } from "../../language/htmlParse.js";
 import type { ApplicationSchemaEntry } from "../sidecar/loader.js";
 import { JsonSchemaNode, LiveBindableDeclaration } from "../sidecar/types.js";
 import type { FileReader } from "../../service/statePathResolver.js";
@@ -114,7 +115,8 @@ const severityLabel: Record<WcsSeverity, string> = { error: "error", warning: "w
  * The explicit manifests' stateSchema for one page, with its state file relative to the page. One schema: that one
  * (validateDocument scopes it when it names its state file). Several — each naming a different state file
  * (loader.ts): the one whose file the page's root state loads, or none; two apps with a generated schema, checked in
- * one run (v4-direction §5.28).
+ * one run (v4-direction §5.28). A `src` a server's template writes can end the paths of two (`a/orders.js`,
+ * `b/orders.js`): which one is meant cannot be told, and none is applied.
  */
 function explicitSchemaFor(
   input: CliFileInput,
@@ -128,14 +130,15 @@ function explicitSchemaFor(
       stateSource: only.stateSource === undefined ? undefined : stateSourceFromPage(input.source, only.source, only.stateSource),
     };
   }
+  const found: { readonly schema: JsonSchemaNode; readonly stateSource: string }[] = [];
   for (const entry of schemas) {
     // (several are kept only when each names its state file)
     const stateSource = stateSourceFromPage(input.source, entry.source, entry.stateSource as string);
     if (stateSource !== undefined && schemaAppliesToPage(input.text, stateTagName, stateSource, input.fileReader)) {
-      return { schema: entry.schema, stateSource };
+      found.push({ schema: entry.schema, stateSource });
     }
   }
-  return undefined;
+  return found.length > 1 && parseWcsStateElements(input.text, stateTagName).some((e) => templatedSrcNames(input.text, e) !== null) ? undefined : found[0];
 }
 
 

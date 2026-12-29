@@ -10,7 +10,7 @@
 | **A. 自分のテンプレートで描く**（このページの書式） | ERB、Django のテンプレート、Blade など | 行が単純で、Node を動かしたくない |
 | **B. `@wcstack/server` に描かせる**（[下](#b-wcstackserver-を横で動かす)） | アプリの横で動かす Node のプロセス | 行に getter、条件、フィルタが多く、同じ計算を 2 つの言語で書きたくない |
 
-Node のサーバーなら B をそのまま使えます（[`@wcstack/server`](../packages/server/README.ja.md)）。
+Node のサーバーなら B をそのまま使えます（[`@wcstack/server`](../packages/server/README.ja.md)）。5.4（未リリース）からは、Node を動かさずに、アプリの中の JavaScript エンジンでも描けます（[`embedded.js`](../packages/server-lite/README.ja.md#node-を使わずに描く)）。
 
 ## A. 自分のテンプレートで描く
 
@@ -141,12 +141,14 @@ end
 - **渡すのは `<body>` の中身だけです。** `renderToString()` が返すのは断片で、`<!doctype>` や `<html>` は残りません。
 - **失敗したときは `enable-ssr` を外します。** 付いたままだと、ブラウザーは `$connectedCallback` をサーバーで済んだものとして飛ばします。
 - **`@wcstack/server` とブラウザーの `@wcstack/state` は、同じ major.minor にします。**
-- **`renderer: "auto"`**（5.2 から）は、描けるページを DOM を使わずに速く描きます。上の `seed` のようにデータを `mount=` で受け取るページは、今までどおりに描きます。[どのページが描けるか](../packages/server/README.ja.md#dom-を使わない描画)。
+- **`renderer: "auto"`**（5.2 から）を渡すと、描けるページを DOM を使わずに速く描きます。5.3 からは、上の `seed` のようにデータを `mount=` で受け取るページも含みます。[どのページが描けるか](../packages/server/README.ja.md#dom-を使わない描画)。
 - **外から届かない所で動かします。** このプロセスは、渡された HTML の状態のコードを実行します。上の例は `127.0.0.1` だけで待ち受けます。
-- **`$connectedCallback` は Node の側で動きます。** そこから API を呼ぶときは、利用者の Cookie が付かないことに気をつけてください。値は、上の `seed` のように HTML に入れて渡すのが簡単です。
+- **`$connectedCallback` は Node の側で動きます。** そこから API を呼ぶときは、利用者の Cookie が付かないことに気をつけてください。値は、上の `seed` のように HTML に入れて渡すのが簡単です。`document` に触る処理もここには書けないので、ページのスクリプトへ移します。
+- **開発中の Rails には、`public/assets` にファイルがありません。** `resolveModule` で `/assets/cart-1a2b3c4d.js` から印を外し、`app/javascript/cart.js` を返してください。
+- **[`@wcstack/turbo`](../packages/turbo/README.ja.md) と一緒に使うときは、5.3.0 より後の版にします。** 5.3.0 までは、morph の後に、同じ一覧がページの終わりにもう 1 つ現れます。
 
-小さな Rails のアプリ（一覧 3 行、Rails 8.1、`@wcstack/server` 5.1.0、1 台の開発機）では、1 ページあたり約 15 ミリ秒増えました。
+小さな Rails のアプリ（一覧 3 行、Rails 8.1、`@wcstack/server` 5.1.0、1 台の開発機）では、1 ページあたり約 15 ミリ秒増えました。DOM を使わない描画では約 3 ミリ秒です（別のアプリ、`@wcstack/server-lite` 5.3.0）。1,000 行では、行を ERB で描く A より速くなりました（[測定](./rails-integration-study.ja.md#6-行を二度書かずに一覧をサーバーで描く)）。
 
 ## 確かめたこと
 
-A と B のどちらも、上の Rails のアプリと Chromium で、スクリプトの前に一覧が見えること、レイアウトのずれが 0 になること（一覧をブラウザーが描くと 0.106）、同じ要素のまま動き出すことを確かめました。A は表の行を含めて [ブラウザーテスト](../e2e/tests/server-markup.spec.ts) にあり、Chromium と Firefox で動きます。Safari と、長い一覧での速さは確かめていません。
+A と B のどちらも、上の Rails のアプリと Chromium で、スクリプトの前に一覧が見えること、レイアウトのずれが 0 になること（一覧をブラウザーが描くと 0.106）、同じ要素のまま動き出すことを確かめました。A は表の行を含めて [ブラウザーテスト](../e2e/tests/server-markup.spec.ts) にあり、Chromium と Firefox で動きます。Safari は確かめていません。

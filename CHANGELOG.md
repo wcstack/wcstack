@@ -12,6 +12,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 - `@wcstack/server-lite`: **`compile(html, { states, elements })` reads a page and its state once, at start, and `page.render(data, { url })` draws it with a request's data** ([README](./packages/server-lite/README.md#read-the-page-once-compile)). The state is given as an object, by an ordinary `import`, so no file is read and nothing is evaluated while drawing. A page that cannot be drawn is refused at start. The HTML is the one `renderToString()` gives. An imported module is shared between requests: each render copies the state's plain objects and arrays, and the README says what the copy does not reach.
 - `@wcstack/server-lite/compiled`, a new entry: **`revive(saved, { states, elements })` draws a page that `compile()` read at build time** and `JSON.stringify(page)` saved ([README](./packages/server-lite/README.md#save-the-page-for-workers)). It loads neither parse5 nor acorn (about 45 KB gzip with the renderer, where the package takes about 129) and evaluates no code, so it runs on Cloudflare Workers. A page with an `html:` binding is refused, and so is a file another major.minor saved.
+- `@wcstack/server-lite`: **`dist/embedded.js`, the renderer as one script for a server that is not Node** — `mini_racer` in Ruby, QuickJS, goja. `WcsServerLite.start(page, options)` draws a page from its text, the state's files and the values that differ between requests; what cannot be drawn comes back as a page the browser draws ([README](packages/server-lite/README.md#without-node)).
 
 ### Changed
 
@@ -20,6 +21,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Fixed
 
 - `@wcstack/server` (with `concurrent: true`) and `@wcstack/server-lite` (with `url` or `baseUrl`): **on Cloudflare Workers, `fetch` stays after a render.** workerd keeps `fetch`, `Event`, `CustomEvent` and `Blob` on the prototype of `globalThis`; the first such render took them for absent, and from then on they were `undefined` for the whole Worker — the app's own requests included. With `concurrent: true` the render itself failed too.
+- `@wcstack/turbo`: **a page `@wcstack/server` drew no longer shows its lists twice after a morph.** A page refresh put the server's `<wcs-ssr>` in the page, and the templates in it were bound: a second copy of every list appeared at the end of the page.
+- `@wcstack/turbo`: such a page with an `if:` in a row is no longer taken for one that was bound already. It was told to move its script, Back asked the server for the page again, and the first refresh took away what the user had changed.
+- `@wcstack/lint`, the VS Code extension: **a server's template is checked against the schema of its state file.** A manifest with `stateSource`, which `wcs-schema emit` writes, never applied to a Blade, ERB, Django or PHP template whose root state is `src="{{ asset('orders.js') }}"`: its misspelt paths passed, with only an info (`wcs/state-src-unread`). The name written in the template is now compared with the end of the file's path. A template that passed can get `wcs/path-nonexistent` errors.
+- `@wcstack/typescript`: **`wcs-schema` warns about an import that gives no type** — a generated type file that is not there, a type renamed in it. What it types became `{}` in the schema, under which every path passes, without a word.
 
 ## [5.3.0] — 2026-12-29
 

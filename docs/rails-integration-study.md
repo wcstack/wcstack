@@ -16,6 +16,7 @@
 | 3 | Telling the lint the seed's type ([#1041](https://github.com/wcstack/wcstack/issues/1041)) | In the ERB itself, a misspelling under `cart` passes | A way to run the lint from the Rails tests |
 | 4 | A comparison with Stimulus, and a Rails app by a first-time author ([#1042](https://github.com/wcstack/wcstack/issues/1042)) | Measured: about the same number of lines ([4](#4-a-comparison-with-stimulus-and-a-rails-app)) | The same screen written twice, and a record of the mistakes |
 | 5 | Laravel and Django | Once the format of 1 is settled, porting a helper should be enough | Decide after 1 |
+| 6 | Drawing the list on the server without writing the rows twice | Drawn by Node beside the app, and inside Ruby ([6](#6-drawing-the-list-on-the-server-without-writing-the-rows-twice)) | Added as `embedded.js` |
 
 ## 1. Taking over a list ERB rendered
 
@@ -141,6 +142,59 @@ Every report was reproduced before it was sorted.
 | Design questions | The state cannot tell how many elements a Stream added (the author wrote a `MutationObserver`). There is no setting to let the user's input win the same field | Open |
 
 The app is not in this repository. Each fix has its test.
+
+## 6. Drawing the list on the server without writing the rows twice
+
+With `markup-1` (1), a row's values are written in ERB too: `<%= item.price %>` and `value: .price`, `number_with_delimiter` and `|locale`, and the totals in both Ruby and JavaScript. In 5.2 and 5.3, drawing without a DOM ([`@wcstack/server-lite`](../packages/server-lite/README.md)) came to take pages with `mount=`, so we measured whether that can go (2026-12-29, 5.3.0).
+
+**The answer: it can, and without Node.** The lists were drawn inside the Rails process, from ERB that has only the template.
+
+The quote app of 4 ran in three forms. All three pass the same 15 tests, Turbo's Back, morphs and Streams included.
+
+| | `markup-1` (today) | Node beside the app | Inside Ruby |
+|---|---|---|---|
+| Where a row is written | the template and ERB | the template only | the template only |
+| Values in the page's ERB (`<%= %>`) | 24 | 7 | 7 |
+| What else it needs | nothing | a Node process | the gem `mini_racer`, and one file of 500 KB |
+| A page of 3 rows | 5.2 ms | 8.3 ms | 7.8 ms |
+| 100 rows | 12.7 ms | 12.3 ms | 13.4 ms |
+| 1,000 rows | 75 ms | 54 ms | 60 ms |
+| When it cannot be drawn | — | the page goes out as it was, and the browser draws | the same |
+
+The times are medians for the whole page, with production settings on one development machine (4 cores). The ERB of `markup-1` renders its partial row by row.
+
+### Inside Ruby
+
+From this result, `@wcstack/server-lite` got [`dist/embedded.js`](../packages/server-lite/README.md#without-node) (the maintainer's decision, 2026-12-29, over a gem for Rails only and over documentation only). [An example that calls it from `mini_racer`](./research/rails-integration/in-process/wcs_page.rb). The HTML of the quote page is the same as Node's, byte for byte.
+
+The table above was measured with a prototype that took the data inside the HTML. `embedded.js` takes it apart from the page (`slots`). The drawing alone:
+
+| | Prototype | `embedded.js` |
+|---|---|---|
+| 1,000 rows | about 28 to 38 ms | 27 ms |
+| Memory, drawing 1,000 rows again and again | past 450 MB | about 310 MB |
+
+3 rows took 1.4 ms and 100 rows 4 ms. Setting up the engine and the first draw took about 90 ms together.
+
+Known limits:
+
+- There is no network and no timer. ERB hands over the data.
+- A state file cannot import another.
+- Draws in one engine wait for each other. Five clients asking the prototype for 100 rows got 89 pages a second (Node beside the app 114, `markup-1` 79).
+
+### What the app had to change
+
+The app's state could not be drawn as it was. `checkPage()` named both places, with their lines.
+
+- The `MutationObserver` in `$connectedCallback` moved to a script of the page.
+- `document.querySelector` in the function that saves (the CSRF token) now starts from the event's element.
+
+### Defects found on the way
+
+Both were in `@wcstack/turbo` 5.3.0, and are fixed in the change that adds this record. No test had run a page drawn by `@wcstack/server` together with Turbo.
+
+- **After a morph, a second copy of the list appeared at the end of the page.** The server's `<wcs-ssr>` went into the page, and the templates in it were bound.
+- **With an `if:` in a row, it warned wrongly that it was loaded after the page was bound.** Back asked the server, and the first refresh took away what the user had typed.
 
 ## Defects found on the way
 

@@ -287,6 +287,36 @@ export default {
   });
 });
 
+describe("解決できない import（生成した型のファイルが無い・型の名前が変わった）", () => {
+  const PAGE = `/** @typedef {import("./gen/app").Page} Page */
+export default { page: /** @type {Page} */ (/** @type {any} */ (undefined)) };`;
+
+  it("型のファイルが無ければ、場所と理由を警告すること（page は開いた {} になる）", () => {
+    const file = tmp.write("unresolved/state.js", PAGE);
+    const { schema, warnings } = generateStateSchema(file);
+    expect(schema.properties!.page).toEqual({});
+    expect(warnings).toEqual([expect.stringMatching(/unresolved\/state\.js:1 Cannot find module '\.\/gen\/app'.* open \(\{\}\)/)]);
+  });
+
+  it("ファイルに無い型の名前と、生成した .d.ts の中の解決できない import も警告すること", () => {
+    const file = tmp.write("renamed/state.js", PAGE);
+    tmp.write("renamed/gen/app.d.ts", "export interface OrdersPage { total: number }");
+    expect(generateStateSchema(file).warnings).toEqual([expect.stringMatching(/renamed\/state\.js:1 .* has no exported member 'Page'/)]);
+    tmp.write("renamed/gen/app.d.ts", 'import type { Row } from "./row";\nexport interface Page { rows: Row[] }');
+    expect(generateStateSchema(file).warnings[0]).toMatch(/gen\/app\.d\.ts:1 Cannot find module '\.\/row'/);
+  });
+
+  it("解決できれば黙り、URL と @wcstack/state の import、ほかの型の誤りには言わないこと", () => {
+    const file = tmp.write("resolved/state.js", `import { defineState } from "https://cdn.jsdelivr.net/npm/@wcstack/state/dist/define.js";
+import { defineState as again } from "@wcstack/state/define";
+${PAGE.replace("export default", "/** @type {number} */\nexport const wrong = 'x';\nexport default defineState(").replace(/;$/, ");")}`);
+    tmp.write("resolved/gen/app.d.ts", "export interface Page { total: number }");
+    const { schema, warnings } = generateStateSchema(file);
+    expect(warnings).toEqual([]);
+    expect(schema.properties!.page.properties!.total).toEqual({ type: "number" });
+  });
+});
+
 describe("loadStateFile — 入力の失敗モード", () => {
   it("存在しないファイル", () => {
     expect(() => loadStateFile(`${tmp.dir}/nope/state.ts`)).toThrow(/cannot read/);

@@ -158,6 +158,42 @@ const page = revive(saved, { states }); // page.render(…) as above
 - `renderToString` puts an accessor on `globalThis.fetch` at the first render with `url` or `baseUrl`. Code outside a render sees the original.
 - Node 22 or later. On Cloudflare Workers, use [a saved page](#save-the-page-for-workers).
 
+## Without Node
+
+Since 5.4 (not released yet), `dist/embedded.js` is the same renderer as one script, for a JavaScript engine inside a server written in another language: V8 in Ruby (`mini_racer`), QuickJS in Rust or PHP, goja in Go. It needs no Node, no files and no network. The tests run it in a V8 without Node and in QuickJS.
+
+Evaluate the file once. It defines `WcsServerLite`:
+
+```js
+WcsServerLite.start(page, optionsAsJson);
+// run the engine's pending jobs (V8 and goja do it when the call returns), then read:
+WcsServerLite.done      // false: the state waits for what never comes
+WcsServerLite.html      // the page
+WcsServerLite.error     // "" or why it was not drawn
+WcsServerLite.warnings  // the bindings that failed, one per line
+```
+
+| Option | |
+|---|---|
+| `url` | The request's full URL. Required |
+| `files` | The `.js` and `.json` files of `<wcs-state src>`: `{ "/assets/cart.js": "export default { … }" }` |
+| `slots` | What fills `%%name%%` in the page: `{ "seed": { "items": [] }, "token": "…" }` |
+
+```html
+<script type="application/json" id="seed">%%seed%%</script>
+<wcs-state mount="page" state="seed"></wcs-state>
+<wcs-state enable-ssr src="/assets/cart.js"></wcs-state>
+<input type="hidden" name="token" value="%%token%%">
+```
+
+- **Put what differs between requests in `slots`.** A page is read once as long as its text is the same, and reading it is most of the work. Alone in a `<script>`, a value is written as JSON; anywhere else, as escaped text. A `%%name%%` inside the data stays as it is.
+- **After an `error`, `html` can still be sent.** It is your page with the slots filled and `enable-ssr` taken off, and the browser draws it.
+- **One render at a time in an engine.** For more at once, make more engines.
+- **A state file cannot import another**: bundle them. `fetch` and `setTimeout` with a delay are errors: pass the data. `<wcs-fetch>` and `<wcs-router>` are written as they are.
+- **Without `Intl`** (QuickJS, goja), only plain numbers in English, Japanese, Chinese and Korean are formatted. Another locale, a currency or a date is an `error`, and the browser draws the page.
+
+An example for Rails is in [docs/research/rails-integration/in-process](https://github.com/wcstack/wcstack/tree/main/docs/research/rails-integration/in-process).
+
 ## What may differ from `@wcstack/server`
 
 The order of attributes, an empty `class`, the form of a style's value (`url(a.png)` is not rewritten with quotes) and the ids of the kept templates. None of them matters to the client.

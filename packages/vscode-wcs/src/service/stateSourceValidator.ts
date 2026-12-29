@@ -9,7 +9,8 @@
  *   `wcs/path-dynamic-unknown` says it at a spread.
  *
  *   Left out: a `bind-component` element (its sources are refused — `wcs/bind-component-source`), one with `state=`
- *   (the runtime reads that one instead), and a page validated without a file reader (nothing can be read there).
+ *   (the runtime reads that one instead), a root `src` a server's template writes when a `stateSchema` applies (its paths
+ *   are checked against that), and a page validated without a file reader (nothing can be read there).
  *   A file is readable when the reader returns it: `.json` as is, `.js` / `.ts` as `readStateScriptFile` reads them.
  *
  * - StateAbsent (`wcs/state-absent`, info): a file with bindings — a `data-wcs` attribute or a comment binding — and no
@@ -57,6 +58,7 @@ import { createTemplateTester, findIgnoredRanges, findScriptJsonBlock, parseWcsS
 import { getMessages } from '../core/messages.js';
 import { WcsDiagnosticCode, type WcsDiagnostic } from '../core/diagnostics.js';
 import type { JsonSchemaNode } from '../core/sidecar/types.js';
+import { templatedSrcNames } from '../core/sidecar/discover.js';
 import { readStateScriptFile, type FileReader } from './statePathResolver.js';
 import { findJsonProblem, isTemplatedJson, type JsonProblem } from './jsonSyntax.js';
 import { analyzeTopLevelStateKeys } from './stateAnalyzer.js';
@@ -68,6 +70,7 @@ export function validateStateSources(
   stateTagName: string = 'wcs-state',
   locale?: string,
   fileReader?: FileReader,
+  applicationSchema?: JsonSchemaNode,
 ): WcsDiagnostic[] {
   if (fileReader === undefined) return [];
   const out: WcsDiagnostic[] = [];
@@ -77,6 +80,7 @@ export function validateStateSources(
     if (src === undefined || span === undefined || element.stateAttr !== undefined || element.bindComponent) continue;
     const readable = src.endsWith('.json') ? Boolean(fileReader(src)) : readStateScriptFile(src, fileReader) !== undefined;
     if (readable) continue;
+    if (applicationSchema !== undefined && element.mountPath === null && templatedSrcNames(html, element) !== null) continue;
     out.push({
       code: WcsDiagnosticCode.StateSrcUnread,
       start: span.start,
