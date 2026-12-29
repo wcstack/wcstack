@@ -280,6 +280,14 @@ describe("morph", () => {
     expect(data.cart).toEqual({ a: 5, b: 2 });
   });
 
+  it("ページの更新: @wcstack/server の写しは入れない（中のテンプレートが、もう 1 つの一覧を描く）", () => {
+    visit(`${seed({ a: 1 })}${ROOT}`);
+    fakeState({ cart: { a: 1 } });
+    const next = body(`${seed({ a: 2 })}<wcs-ssr><template data-wcs="for: cart.a"></template></wcs-ssr>${ROOT}`);
+    fire("turbo:before-render", { newBody: next, renderMethod: "morph" });
+    expect(next.querySelector("wcs-ssr")).toBeNull();
+  });
+
   it("前のページが分からなければ、サーバーの値にする", () => {
     visit("<p></p>");
     document.body.innerHTML = ROOT;

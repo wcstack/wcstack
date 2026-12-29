@@ -30,6 +30,8 @@ function beforeRender(event: Event): void {
   const before = pageWritten();
   setWritten(newBody);
   mergeSeeds(before, newBody);
+  // what @wcstack/server wrote for the first drawing: nothing reads it in a page that is bound
+  newBody.querySelector("wcs-ssr")?.remove();
   markNew(newBody);
 }
 
@@ -64,6 +66,8 @@ function beforeStreamRender(event: Event): void {
 
 /** Whether the page is bound already: a comment stands where a `for:` / `if:` template was. */
 function drawn(): boolean {
+  // (@wcstack/server writes such comments too; its `<wcs-ssr>` is in the page until the page is bound)
+  if (document.querySelector("wcs-ssr")) return false;
   const comments = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
   while (comments.nextNode()) if (/^wcs-(for|if)$/.test((comments.currentNode as Comment).data)) return true;
   return false;

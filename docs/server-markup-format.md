@@ -141,12 +141,14 @@ end
 - **Hand over only what is inside `<body>`.** `renderToString()` returns a fragment: `<!doctype>` and `<html>` do not survive it.
 - **Take `enable-ssr` off when it fails.** With it, the browser skips `$connectedCallback`, as if the server had run it.
 - **`@wcstack/server` and the browser's `@wcstack/state` are of the same major.minor.**
-- **`renderer: "auto"`**, since 5.2, draws a page without a DOM where it can, which is faster. A page whose data comes through `mount=`, as the `seed` above, is drawn as before. [Which pages](../packages/server/README.md#rendering-without-a-dom).
+- **`renderer: "auto"`**, since 5.2, draws a page without a DOM where it can, which is faster. Since 5.3 that includes a page whose data comes through `mount=`, as the `seed` above. [Which pages](../packages/server/README.md#rendering-without-a-dom).
 - **Keep it out of reach.** The process runs the state code of the HTML it is given. The example listens on `127.0.0.1` only.
-- **`$connectedCallback` runs in Node.** An API it calls does not get the user's cookies. It is simpler to put the values in the HTML, as the `seed` above.
+- **`$connectedCallback` runs in Node.** An API it calls does not get the user's cookies. It is simpler to put the values in the HTML, as the `seed` above. Code that touches `document` cannot be there either: move it to a script of the page.
+- **In development, Rails has no files in `public/assets`.** Have `resolveModule` take the digest off `/assets/cart-1a2b3c4d.js` and return `app/javascript/cart.js`.
+- **With [`@wcstack/turbo`](../packages/turbo/README.md), use a version after 5.3.0.** Up to 5.3.0, a second copy of the list appears at the end of the page after a morph.
 
-In a small Rails app (a list of 3 rows, Rails 8.1, `@wcstack/server` 5.1.0, one development machine) it added about 15 ms a page.
+In a small Rails app (a list of 3 rows, Rails 8.1, `@wcstack/server` 5.1.0, one development machine) it added about 15 ms a page. Drawing without a DOM adds about 3 ms (another app, `@wcstack/server-lite` 5.3.0), and with 1,000 rows it was faster than A, where ERB draws the rows ([measurements](./rails-integration-study.md#6-drawing-the-list-on-the-server-without-writing-the-rows-twice)).
 
 ## What was checked
 
-Both ways were tried in that Rails app with Chromium: the list is there before the script, the layout shift is 0 (0.106 when the browser draws the list), and the same elements come alive. A, with table rows, is in a [browser test](../e2e/tests/server-markup.spec.ts) and works in Chromium and Firefox. Safari, and the speed with long lists, were not checked.
+Both ways were tried in that Rails app with Chromium: the list is there before the script, the layout shift is 0 (0.106 when the browser draws the list), and the same elements come alive. A, with table rows, is in a [browser test](../e2e/tests/server-markup.spec.ts) and works in Chromium and Firefox. Safari was not checked.
