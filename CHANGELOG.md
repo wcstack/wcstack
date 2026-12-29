@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Fixed
+
+- `@wcstack/server` (with `concurrent: true`) and `@wcstack/server-lite` (with `url` or `baseUrl`): **on Cloudflare Workers, `fetch` stays after a render.** workerd keeps `fetch`, `Event`, `CustomEvent` and `Blob` on the prototype of `globalThis`; the first such render took them for absent, and from then on they were `undefined` for the whole Worker — the app's own requests included. With `concurrent: true` the render itself failed too.
+
 ## [5.3.0] — 2026-12-29
 
 **5.3 draws more pages without a DOM: those with volumes, and those whose state reads `location`.** The page the guides for other servers build is one of them. Nothing that 5.0 – 5.2 document is removed, no default changes, and no package is new. `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension stays at 3.2.0.

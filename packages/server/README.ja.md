@@ -87,7 +87,7 @@ console.log(renderer.html);
 
 | オプション | 説明 |
 |--------|-------------|
-| `url` | このリクエストの完全 URL（例 `"http://localhost:3000/products/1"`）。`window.location` / `document.baseURI` に反映される。URL でルーティングするコンポーネントのサーバーレンダリングに必要。 |
+| `url` | このリクエストの完全 URL（例 `"http://localhost:3000/products/1"`）。`window.location` / `document.baseURI` に反映される。URL でルーティングするコンポーネントのサーバーレンダリングに必要。origin は設定から取ってください。`request.url` のホスト名は `Host` ヘッダーで、送る側が決められるので、`fetch("/…")` がよそへ行きます。 |
 | `baseHref` | `<head>` へ注入する `<base href>` の値。`url` 指定時の既定は `"/"`。サブパス配備では明示する。 |
 | `baseUrl` | 相対 fetch URL の解決に使うベース URL。既定は `url` の origin。 |
 | `bootstraps` | bootstrap 関数の配列（既定は `bootstrapState`）。非同期ローダーも渡せる — モジュールスコープで `HTMLElement` を継承するクラスを持つパッケージは純 Node でトップレベル import できないため、`async () => (await import('@wcstack/fetch')).bootstrapFetch()` のように渡す（ローダーは DOM グローバル設置後に実行される）。 |
@@ -132,8 +132,9 @@ import { renderToString } from "@wcstack/server";
 import { fetchElements } from "@wcstack/fetch/server-lite";
 import { routerElements } from "@wcstack/router/server-lite";
 
+const { pathname, search } = new URL(request.url);
 const body = await renderToString(html, {
-  url: request.url,
+  url: ORIGIN + pathname + search, // ORIGIN は設定から
   renderer: "auto",
   elements: [fetchElements, routerElements],
   onDecision: ({ renderer, reasons }) => { if (renderer === "dom") console.log(request.url, reasons); },

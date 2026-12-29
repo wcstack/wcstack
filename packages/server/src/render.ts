@@ -70,7 +70,8 @@ function installSwitching(): void {
   const g = globalThis as Record<string | symbol, unknown>;
   const switchName = (key: string | symbol, inside: (scope: RenderScope) => unknown): void => {
     const original = Object.getOwnPropertyDescriptor(g, key);
-    outside[key] = original ? ('value' in original ? original.value : original.get?.call(g)) : undefined;
+    // workerd は `fetch` や `CustomEvent` を globalThis のプロトタイプに持つ: 自分のものでなくても、いま読める値を覚える
+    outside[key] = original && 'value' in original ? original.value : g[key];
     Object.defineProperty(g, key, {
       configurable: true,
       enumerable: original?.enumerable ?? true,

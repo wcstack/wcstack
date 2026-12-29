@@ -87,7 +87,7 @@ Renders an HTML string containing `@wcstack/state` templates. Returns fully-rend
 
 | Option | Description |
 |--------|-------------|
-| `url` | Full URL of the request (e.g. `"http://localhost:3000/products/1"`). Reflected in `window.location` / `document.baseURI`. Required for server-rendering components that route on the URL. |
+| `url` | Full URL of the request (e.g. `"http://localhost:3000/products/1"`). Reflected in `window.location` / `document.baseURI`. Required for server-rendering components that route on the URL. Take the origin from your configuration: the host of `request.url` is the `Host` header, which the sender chooses, and a `fetch("/…")` would go there. |
 | `baseHref` | Value for the `<base href>` injected into `<head>`. Defaults to `"/"` when `url` is given. Set it explicitly for sub-path deployments. |
 | `baseUrl` | Base URL for resolving relative fetch URLs. Defaults to the origin of `url`. |
 | `bootstraps` | Array of bootstrap functions (defaults to `bootstrapState`). Async loaders are allowed — packages whose classes extend `HTMLElement` at module scope cannot be imported top-level in plain Node, so pass e.g. `async () => (await import('@wcstack/fetch')).bootstrapFetch()`; the loader runs after DOM globals are installed. |
@@ -132,8 +132,9 @@ import { renderToString } from "@wcstack/server";
 import { fetchElements } from "@wcstack/fetch/server-lite";
 import { routerElements } from "@wcstack/router/server-lite";
 
+const { pathname, search } = new URL(request.url);
 const body = await renderToString(html, {
-  url: request.url,
+  url: ORIGIN + pathname + search, // ORIGIN is from your configuration
   renderer: "auto",
   elements: [fetchElements, routerElements],
   onDecision: ({ renderer, reasons }) => { if (renderer === "dom") console.log(request.url, reasons); },
