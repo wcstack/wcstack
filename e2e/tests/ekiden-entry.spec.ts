@@ -129,9 +129,21 @@ async function fillRunner(page: Page, i: number, { name, kana, best }: { name?: 
   await row.locator(".runner-shirt").selectOption("M");
 }
 
+/**
+ * 走者を 1 人足し、アプリがその氏名へフォーカスを移す（setTimeout(0)）まで待つ。待たないと、次の fill() が欄を選んでから
+ * 文字を入れるまでの間にフォーカスが移り、文字が足した行に入ることがある（CI で 1 度。手元では 178 回中 22 回）
+ */
+async function addRunner(page: Page): Promise<void> {
+  const rows = page.locator("li.runner");
+  const count = await rows.count();
+  await page.click("#add-runner");
+  await expect(rows).toHaveCount(count + 1);
+  await expect(rows.nth(count).locator(".runner-name")).toBeFocused();
+}
+
 async function fillRunners(page: Page, n = 5): Promise<void> {
   await expect(page.locator("li.runner").first()).toBeVisible();
-  while ((await page.locator("li.runner").count()) < n) await page.click("#add-runner");
+  while ((await page.locator("li.runner").count()) < n) await addRunner(page);
   for (let i = 0; i < n; i++) await fillRunner(page, i);
 }
 
@@ -343,8 +355,9 @@ test("走者 7 人。3 人目を外し、5 人目を氏名にフォーカスを�
   await ready(page);
   await fillTeam(page);
   await next(page, "/entry/runners");
-  await page.click("#add-runner");
-  await page.click("#add-runner");
+  await expect(page.locator("li.runner").first()).toBeVisible();
+  await addRunner(page);
+  await addRunner(page);
   await expect(page.locator("li.runner")).toHaveCount(7);
   await expect(page.locator("#add-runner")).toBeDisabled();
   const names = ["一区　一郎", "二区　二郎", "三区　三郎", "四区　四郎", "五区　五郎", "補欠　六郎", "補欠　七郎"];
