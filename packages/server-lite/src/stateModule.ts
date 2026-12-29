@@ -38,6 +38,8 @@ export interface ModuleReading {
   /** モジュールの外の名前（宣言も import もされていないもの）と、`globalThis.` のメンバー、`this.$…` などのメンバー名・キー */
   globals: Used[];
   members: Used[];
+  /** `$behavior` が `{ enableMustache: true | false }` と書いてあれば、その値。ほかの書き方は `members` に入る */
+  mustache: boolean | null;
   /** import するもの（文字列で書いた `import()` も） */
   specifiers: string[];
   /** 構文の誤り */
@@ -91,6 +93,15 @@ const isFunction = (node: Any): boolean => /Function/.test(node.type);
 function declareVars(node: Any, into: Set<string>): void {
   if (node.type === 'VariableDeclaration' && node.kind === 'var') for (const d of node.declarations) declare(d.id, into);
   for (const child of children(node)) if (!isFunction(child) && child.type !== 'StaticBlock') declareVars(child, into);
+}
+
+/** `$behavior: { enableMustache: false }` の値。値がそこに書いていないもの（変数など）は null */
+function mustacheOf({ key, value, computed }: Any): boolean | null {
+  if (computed || (key.name ?? key.value) !== '$behavior' || value.type !== 'ObjectExpression') return null;
+  const [option, ...rest]: Any[] = value.properties;
+  if (option === undefined) return true;
+  const known = rest.length === 0 && option.type === 'Property' && !option.computed && (option.key.name ?? option.key.value) === 'enableMustache';
+  return known && typeof option.value.value === 'boolean' ? option.value.value : null;
 }
 
 /**
@@ -204,6 +215,11 @@ function rewrite(source: string, reading: ModuleReading): Rewritten | null {
         if (node.computed) walk(node.property, shadowed);
         return;
       case 'Property': {
+        const mustache = reading.mustache === null ? mustacheOf(node) : null;
+        if (mustache !== null) {
+          reading.mustache = mustache;
+          return;
+        }
         name(node.key, node.computed);
         if (node.computed) walk(node.key, shadowed);
         if (node.shorthand) {
@@ -430,7 +446,7 @@ const kept = recent<ReadModule>();
 /** `file` は読んだファイル。null は inline の本文 */
 export function readStateModule(source: string, file: URL | null): ReadModule {
   return kept(`${file?.href ?? ''}\n${source}`, () => {
-    const reading: ModuleReading = { globals: [], members: [], specifiers: [], error: null };
+    const reading: ModuleReading = { globals: [], members: [], mustache: null, specifiers: [], error: null };
     const rewritten = rewrite(source, reading);
     return { reading, module: rewritten && compile(source, file, rewritten) };
   });

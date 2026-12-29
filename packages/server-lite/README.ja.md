@@ -48,13 +48,13 @@ const { ok, reasons } = await checkPage(html, { url, resolveModule });
 
 `renderToString()` も、ページのコードを動かす前に同じ判定をし、描けなければ `UnsupportedPageError`（`code: "wcs/ssr-unsupported"`、`reasons`）で失敗します。黙って違う HTML を出すことはありません。
 
-**描けるもの**: `{{ }}` とコメントの束縛、`for:`、`if:` / `elseif:` / `else:`、`class.` / `attr.` / `style.`、`html:` / `textContent:`、フォームの部品、HTML の要素のよく使うプロパティ、フィルター、getter、`$listKeys`、`$recursion`、`$connectedCallback`、`$errorCallback`。
+**描けるもの**: `{{ }}` とコメントの束縛、`for:`、`if:` / `elseif:` / `else:`、`class.` / `attr.` / `style.`、`html:` / `textContent:`、フォームの部品、HTML の要素のよく使うプロパティ、フィルター、getter、`$listKeys`、`$recursion`、`$connectedCallback`、`$errorCallback`。5.3（未リリース）から、volume（`<wcs-state mount="p">`）と状態の `$behavior` も描きます。サーバーがデータを JSON で書くページ（[docs/server-frameworks](https://github.com/wcstack/wcstack/blob/main/docs/server-frameworks.ja.md)）も描けます。`$behavior` は、コードに値で書いてください: `{ enableMustache: false }`。
 
 **断るもの**:
 
 - `document`・`window`・`location` など、DOM の名前を使う状態のコード。状態のモジュールと、そこから相対パスで import するファイルを見ます。イベントからだけ呼ばれるメソッドの中でも断ります。クライアントだけのスクリプトか要素へ移してください
-- コンポーネントの定義、マークアップの中の shadow root、2 つ目の `<wcs-state>`、volume（`mount=`）、`bind-component`
-- `state` 以外の `#init=`、ネイティブの要素のスプレッド（`...:`）、`$behavior`、`$features`、`$renderedCallback`、`this.$stateElement`
+- コンポーネントの定義、マークアップの中の shadow root、`mount=` の無い 2 つ目の `<wcs-state>`、`bind-component`（5.2 までは volume も）
+- `state` 以外の `#init=`、ネイティブの要素のスプレッド（`...:`）、コードが計算する `$behavior`（5.2 まではどれも）、`$features`、`$renderedCallback`、`this.$stateElement`
 - 知らないプロパティ（`attr.` で同じことが書ける場合が多い）と、DOM でないと分からないもの（`<select multiple>` に束縛した値など）
 - ページの書き間違い。クライアントと同じ言葉で言います
 

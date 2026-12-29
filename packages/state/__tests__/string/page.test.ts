@@ -78,8 +78,10 @@ describe("描けないページは、理由と場所を言う", () => {
     [`<wcs-state enable-ssr></wcs-state>`, "a <wcs-state> with no state= / src= / json= and no inline module"],
     [`<wcs-state enable-ssr state="x"></wcs-state>`, `state="x" names no <script type="application/json"> of the page`],
     [S + S, "a second <wcs-state>"],
-    [`${S}<wcs-state mount="a" json="{}"></wcs-state>`, "a <wcs-state> with mount= or bind-component= (a volume, a component's state)"],
-    [`${S}<wcs-state bind-component="a"></wcs-state>`, "a <wcs-state> with mount= or bind-component= (a volume, a component's state)"],
+    [`<wcs-state mount="a" json="{}"></wcs-state>`, "no <wcs-state> in the page"],
+    [`${S}<wcs-state mount="a" state="x"></wcs-state>`, `state="x" names no <script type="application/json"> of the page`],
+    [`${S}<template data-wcs="if: a"><wcs-state mount="a" json="{}"></wcs-state></template>`, "a <wcs-state> in a for: / if: template"],
+    [`${S}<wcs-state bind-component="a" mount="b"></wcs-state>`, "a <wcs-state> with bind-component= (a component's state)"],
     [`${S}<template data-wcs="if: a"><wcs-state enable-ssr json="{}"></wcs-state></template>`, "a <wcs-state> in a for: / if: template"],
     [`${S}<noscript></noscript><div data-wcs-ignore><wcs-state></wcs-state></div>`, "a <wcs-state> where no binding is read"],
     // what needs a DOM
@@ -151,10 +153,16 @@ describe("描けないページは、理由と場所を言う", () => {
   });
 
   it("状態の宣言のうち、描き方を変えるもの・描いた後に動くものを断る", async () => {
-    const failed = await drawPage(compile(S), { $behavior: {}, $renderedCallback() {} }).catch((e) => e);
+    const failed = await drawPage(compile(S), { $behavior: { enableMustache: false }, $renderedCallback() {} }).catch((e) => e);
     expect(failed.reasons).toEqual([{ message: "the state's $behavior", line: null, column: null }, { message: "the state's $renderedCallback", line: null, column: null }]);
     expect(failed.message).toContain("the state's $behavior; the state's $renderedCallback");
     await expect(drawPage(compile(S), { $features: [] })).rejects.toThrow("$features");
+  });
+
+  it("$behavior: ページの読み方と同じ値なら描く", async () => {
+    expect(body(await drawPage(compile(`${S}{{ a }}`, false), { $behavior: { enableMustache: false }, a: 1 }))).toBe("{{ a }}");
+    await expect(drawPage(compile(S, false), {})).rejects.toThrow("the state's $behavior");
+    await expect(drawPage(compile(S), { $behavior: { x: true } })).rejects.toThrow("x");
   });
 
   it("状態がオブジェクトでなければ、エンジンの例外", async () => {
@@ -237,6 +245,35 @@ describe("状態の動き", () => {
   it("状態の JSON は、script を閉じない", async () => {
     const html = await drawPage(compile(S), { a: "</script>" });
     expect(html).toContain("\\u003c/script\\u003e");
+  });
+});
+
+describe("volume", () => {
+  const V = `<wcs-state mount="v" json="{}"></wcs-state>`;
+  it("getter・メソッド・$connectedCallback の this は、mount のパスから", async () => {
+    const page = compile(`${S}${V}{{ v.total }}{{ sum }}<template data-wcs="for: v.items"><i>{{ .up }}</i></template>`);
+    const v = {
+      items: [] as string[],
+      get total() { return this.items.length; },
+      get "items.*.up"() { return String((this as any)["items.*"]).toUpperCase(); },
+      load(l: string[]) { this.items = l; },
+      async $connectedCallback() { await new Promise((r) => setTimeout(r, 5)); this.load(["a", "b"]); },
+    };
+    const html = body(await drawPage(page, { get sum(): number { return (this as any)["v.items"].length + 1; } }, { volumes: [{ state: v }] }));
+    expect(html).toContain("-->2<!--wcs-/t-->");
+    expect(html).toContain("-->3<!--wcs-/t-->");
+    expect(html.replace(/<!--.*?-->/gs, "")).toContain("<i>A</i><i>B</i>");
+    expect(error).not.toHaveBeenCalled();
+  });
+  it("読めなかったものは、どれかを言って、それ抜きで描く", async () => {
+    const html = body(await drawPage(compile(`${S}<wcs-state mount="v" src="/v.js"></wcs-state>{{ a }}`), { a: 1 }, { volumes: [{ error: new Error("gone") }] }));
+    expect(html).toContain("-->1<!--");
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toContain("mount");
+    expect(String(error.mock.calls[0][1])).toContain("gone");
+  });
+  it("volume を置いた値を上書きするルートの書き込みは、エラー（クライアントと同じ）", async () => {
+    await expect(drawPage(compile(`${S}<wcs-state mount="a.b" json="{}"></wcs-state>`), { $connectedCallback() { (this as any).a = {}; } }, { volumes: [{ state: {} }] })).rejects.toThrow(`would replace the volume grafted at "a.b"`);
   });
 });
 

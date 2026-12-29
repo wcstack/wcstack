@@ -1,7 +1,7 @@
 import { drawPage, UnsupportedPageError, type Reason } from '@wcstack/state/string';
 import { Budget, DEFAULT_TIMEOUT_MS } from './lite/budget';
-import { loadState } from './lite/loadState';
-import { isJson, prepare, type PageOptions, type Prepared } from './lite/page';
+import { loadStates } from './lite/loadState';
+import { isJson, prepare, type PageOptions, type Source } from './lite/page';
 
 /**
  * `renderer: "auto"` の、DOM を作らない描画（docs/server-lite-design.md §6）。`@wcstack/server-lite` と同じコードで読み
@@ -21,7 +21,7 @@ export interface TextOptions extends PageOptions {
 const because = (message: string): Reason => ({ message, line: null, column: null });
 
 /** Bun は、import するファイルをパスごとに 1 度しか読まない。happy-dom の描画は、写しを作って読む（moduleLoaders） */
-const needsCopy = ({ file, src, code }: Prepared): boolean => 'Bun' in globalThis && file !== null && !isJson(src!) && !code?.module;
+const needsCopy = ({ file, src, code }: Source): boolean => 'Bun' in globalThis && file !== null && !isJson(src!) && !code?.module;
 
 /**
  * `reads`: この描画の中でコードが読んだ DOM の名前。呼び出し側が、読まれるたびに足す（`typeof document` も、
@@ -33,30 +33,32 @@ export async function renderText(html: string, options: TextOptions, reads: stri
   const draw = async (): Promise<TextRender> => {
     const prepared = await prepare(html, options);
     if (prepared.reasons.length > 0) return { reasons: prepared.reasons };
-    if (needsCopy(prepared)) return { reasons: [because("the state's file has to be imported, which Bun does once per process")] };
+    if ([prepared.root, ...prepared.volumes].some(needsCopy)) return { reasons: [because("the state's file has to be imported, which Bun does once per process")] };
 
     // ここまでに読んだのは、ページのコードではない（resolveModule など）
     reads.length = 0;
-    let state: Record<string, any> | undefined;
+    let loaded: Awaited<ReturnType<typeof loadStates>> | undefined;
     let failure: { error: unknown } | null = null;
     try {
-      state = await loadState(prepared);
+      loaded = await loadStates(prepared);
     } catch (error) {
       failure = { error };
     }
     if (reads.length > 0) return { reasons: [because(`the state's code read "${reads[0]}" as it was evaluated`)] };
     if (failure !== null) throw failure.error;
 
+    const { state, volumes } = loaded!;
     // 描く間に動くものが無ければ（getter とフィルタだけ）、描き直しても、2 度行われることは無い
-    const starts = prepared.page.lives.length > 0 || typeof state?.$connectedCallback === 'function';
+    const starts = prepared.page.lives.length > 0 || [state, ...volumes.map((v) => ('state' in v ? v.state : null))].some((s) => typeof s?.$connectedCallback === 'function');
     let drawn: TextRender | undefined;
     try {
       drawn = {
-        html: await drawPage(prepared.page, state!, {
+        html: await drawPage(prepared.page, state, {
           url: url === undefined ? null : new URL(url),
           base: baseUrl ?? (url === undefined ? undefined : new URL(url).origin),
           baseHref,
           requests: prepared.requests,
+          volumes,
           wait: budget.wait,
         }),
       };
