@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGES, withState } from '../../state/__tests__/string/pages';
 import { renderToString, type RenderDecision, type RenderOptions } from '../src/exports';
@@ -58,7 +59,7 @@ describe('renderer: "auto" — 描き方を選ぶ', () => {
   });
 
   it('描けないページは happy-dom で描き、理由と、HTML の中の場所を知らせる', async () => {
-    const { out, decisions } = await auto(state('export default { out: "x" }', '\n<p data-wcs="textContent: out"></p>\n<template shadowrootmode="open"></template><wcs-state mount="v" enable-ssr json="{}"></wcs-state>'));
+    const { out, decisions } = await auto(state('export default { out: "x" }', '\n<p data-wcs="textContent: out"></p>\n<template shadowrootmode="open"></template>'));
     expect(decisions).toEqual([{ renderer: 'dom', reasons: expect.arrayContaining([expect.objectContaining({ line: 3 })]) }]);
     expect(out).toContain('>x</p>');
   });
@@ -84,6 +85,46 @@ describe('renderer: "auto" — 描き方を選ぶ', () => {
 
   it('時間の上限', async () => {
     await expect(auto(state('export default { $connectedCallback() { return new Promise(() => {}) } }'), { timeoutMs: 20 })).rejects.toThrow(/timed out after 20 ms/);
+  });
+});
+
+describe('renderer: "auto" — volume と $behavior', () => {
+  const PUBLIC = fileURLToPath(new URL('../../../examples/server-frameworks/hono/public', import.meta.url));
+  const volume = (path: string, code: string): string => `<wcs-state mount="${path}"><script type="module">${code}</script></wcs-state>`;
+  /** 両方の描き方の HTML が同じで、文字列で描いたこと */
+  async function same(html: string, options: RenderOptions = {}): Promise<string> {
+    const { out, decisions } = await auto(html, options);
+    expect(decisions).toEqual(STRING);
+    expect(normalize(out)).toBe(normalize(await renderToString(html, options)));
+    return out;
+  }
+
+  it.each([0, 3])('サーバーの案内（docs/server-frameworks）の注文の一覧: %i 件', async (count) => {
+    const orders = Array.from({ length: count }, (_, i) => ({ id: i, name: `<${i}>`, summary: 's', total: 1000 * i, collected: i === 1, url: `/orders/${i}` }));
+    const out = await same(`<script type="application/json" id="seed">${JSON.stringify({ orders }).replace(/</g, '\\u003c')}</script>
+      <wcs-state mount="page" state="seed"></wcs-state><wcs-state enable-ssr src="/orders.js"></wcs-state>
+      <wcs-fetch manual data-wcs="command.fetch: $command.save; eventToken.value: saved; loading: saving; error: error"></wcs-fetch>
+      <template data-wcs="if: isEmpty"><p>No orders yet. {{ kept }}</p></template>
+      <template data-wcs="if: isEmpty|not"><p><span data-wcs="textContent: waiting"></span></p><table><tbody><template data-wcs="for: page.orders">
+        <tr data-wcs="class.collected: .collected"><td data-wcs="textContent: .name"></td><td data-wcs="textContent: .total|locale(en-US)"></td>
+        <td><button type="button" data-wcs="textContent: .action; onclick: toggle; disabled: saving"></button></td></tr></template></tbody></table></template>`,
+    { url: 'http://localhost/orders', elements, resolveModule: (url) => join(PUBLIC, url.pathname) });
+    expect(out).toContain(count === 0 ? 'No orders yet. {{ kept }}' : '>Mark as waiting</button>');
+  });
+
+  it('volume のモジュール: getter、行の getter、メソッド、$connectedCallback', async () => {
+    const cart = 'export default { items: [], get count() { return this.items.length; }, get "items.*.up"() { return this["items.*.name"].toUpperCase(); }, set(l) { this.items = l; }, async $connectedCallback() { await new Promise((r) => setTimeout(r, 5)); this.set([{ name: "tea" }, { name: "cup" }]); } }';
+    const out = await same(`${volume('shop.cart', cart)}${state('export default { get twice() { return (this["shop.cart.count"] ?? 0) * 2; } }', '<b data-wcs="textContent: twice"></b><ul><template data-wcs="for: shop.cart.items"><li>{{ .up }}</li></template></ul>')}`);
+    expect(out).toContain('>4</b>');
+    expect(out).toContain('CUP');
+  });
+
+  it('失敗する volume と、volume では動かない宣言', async () => {
+    await same(`${volume('a', 'throw new Error("mine")')}${volume('b', 'export default { v: 1, $watch: {} }')}${volume('c', 'export default { v: 2, $on: {}, $connectedCallback() { throw new Error("mine"); } }')}${state('export default { out: "x" }')}<i>{{ c.v }}</i>`);
+  });
+
+  it('volume の $connectedCallback が始まった後に DOM の名前を読めば、描き直さずに失敗する', async () => {
+    await expect(auto(`${volume('v', `export default { a: "", $connectedCallback() { this.a = typeof ${HIDDEN}; } }`)}${state('export default { out: "x" }')}`)).rejects.toThrow(/renderer: "dom"/);
   });
 });
 
@@ -151,7 +192,7 @@ describe('renderer: "auto" — 動かして分かる DOM の名前', () => {
   });
 
   it('状態の値を見て初めて分かる宣言も、動く前なので happy-dom で描く', async () => {
-    const { decisions } = await auto(state('const k = "$beh" + "avior"; export default { out: 1, [k]: {} }'));
+    const { decisions } = await auto(state('const k = "$beh" + "avior"; export default { out: 1, [k]: { enableMustache: false } }'));
     expect(decisions).toEqual(reason(/\$behavior/));
   });
 

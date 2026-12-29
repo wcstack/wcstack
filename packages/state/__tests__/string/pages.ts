@@ -13,7 +13,7 @@ export interface Page {
 
 export const parse = (html: string): ParsedNode => parseFragment(html, { sourceCodeLocationInfo: true }) as unknown as ParsedNode;
 export const parseContent = (context: ParsedNode, html: string): ParsedNode => parseFragment(context as never, html, {}) as unknown as ParsedNode;
-export const compile = (html: string): CompiledPage => compilePage(parse(html), parseContent);
+export const compile = (html: string, mustache?: boolean): CompiledPage => compilePage(parse(html), parseContent, [], mustache);
 /** What a build of the entry gives (a bundle of it is compared with the source). */
 export type Renderer = Pick<typeof import("../../src/string"), "compilePage" | "drawPage" | "UnsupportedPageError">;
 
@@ -23,8 +23,8 @@ export const withState = ({ state, html }: Pick<Page, "state" | "html">): string
   `<wcs-state enable-ssr json="${attribute(JSON.stringify(state))}"></wcs-state>${html}`;
 
 export const draw = async (page: Pick<Page, "state" | "html">, r: Renderer = { compilePage, drawPage, UnsupportedPageError }): Promise<string> => {
-  const compiled = r.compilePage(parse(withState(page)), parseContent);
-  return r.drawPage(compiled, JSON.parse(compiled.source.json ?? "{}"));
+  const compiled = r.compilePage(parse(withState(page)), parseContent, [], page.state.$behavior?.enableMustache);
+  return r.drawPage(compiled, JSON.parse(compiled.source.json ?? "{}"), { volumes: compiled.volumes.map((v) => ({ state: JSON.parse(v.json!) })) });
 };
 
 const p = (name: string, state: Record<string, any>, html: string): Page => ({ name, state, html });
@@ -75,6 +75,11 @@ export const PAGES: Page[] = [
   p("select の数の value", { n: 1 }, `<select data-wcs="value: n"><option>0</option><option>1</option></select>`),
   p("select の、同じ値の option", { v: "b" }, `<select data-wcs="value: v"><option>a<option>b<option>b</select>`),
   p("textarea の null", { z: null }, `<textarea data-wcs="value: z">old</textarea>`),
+  p("volume: サーバーが JSON で渡したデータ", { k: 1 }, `<script type="application/json" id="seed">{"items":[{"n":"<a>"},{"n":"b"}],"on":true}</script><wcs-state mount="page" state="seed"></wcs-state><ul><template data-wcs="for: page.items"><li data-wcs="class.on: page.on">{{ .n }}</li></template></ul>{{ page.items.length }}{{ k }}`),
+  p("volume: 深い mount と、ルートの前後", { a: undefined, k: 1 }, `<wcs-state mount="a.b" json='{"v":1}'></wcs-state><div><wcs-state enable-ssr mount="a.c" json='{"v":[1,2]}'></wcs-state></div>{{ a.b.v }}<template data-wcs="for: a.c.v">{{ . }}</template>`),
+  p("volume: 接ぎ木できないものは、それ抜きで描く", { a: { v: 5 } }, `<wcs-state mount="a" json='{"v":1}'></wcs-state><wcs-state mount="b" json='{"v":2}'></wcs-state><wcs-state mount="b" json='{"v":3}'></wcs-state><wcs-state mount="c.*" json='{"v":4}'></wcs-state><wcs-state mount="d" json='[1]'></wcs-state><wcs-state mount="e" data-wcs="state.k: a" json='{}'></wcs-state><wcs-state mount="f" json='{"$behavior":{}}'></wcs-state>{{ a.v }}{{ b.v }}`),
+  p("$behavior: {{ }} を読まない", { $behavior: { enableMustache: false }, a: "x", l: [1], h: "{{ a }}<i>1</i>" }, `<p title="{{ a }}">{{ a }}<!--@@: a--></p><title>{{ a }}</title><textarea>{{ a }}</textarea><textarea data-wcs="value: a">{{ a }}</textarea><template data-wcs="for: l"><b>{{ a }}</b> {{ . }}<style>{{ a }}</style></template><div data-wcs="html: h"></div><select data-wcs="value: a"><option>{{ a }}<option>x</select>`),
+  p("$behavior: 既定と同じ値", { $behavior: { enableMustache: true }, a: "x" }, `{{ a }}`),
   p("foreignObject の中の HTML 要素のプロパティ", { a: "x" }, `<svg><foreignObject><p data-wcs="title: a"></p></foreignObject></svg>`),
 ];
 

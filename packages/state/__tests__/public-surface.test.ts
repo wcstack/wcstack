@@ -84,7 +84,7 @@ describe("入口ごとの export が 3.3 と同じ", () => {
     expect([...v4].sort()).toEqual([
       ["CompiledPage", "type"], ["DrawOptions", "type"], ["PageElements", "type"], ["ParseContent", "type"], ["ParsedNode", "type"],
       ["Reason", "type"], ["StateSource", "type"], ["StringElements", "type"],
-      ["UnsupportedPageError", "value"], ["compilePage", "value"], ["drawPage", "value"],
+      ["UnsupportedPageError", "value"], ["VolumeState", "type"], ["compilePage", "value"], ["drawPage", "value"],
     ]);
   }, TS_TIMEOUT);
 

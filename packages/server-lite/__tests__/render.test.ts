@@ -136,6 +136,45 @@ describe('renderToString: 描画', () => {
   it('VERSION', () => expect(VERSION).toBe(pkg.version));
 });
 
+describe('volume と $behavior', () => {
+  const volume = (attrs: string, code = ''): string => `<wcs-state mount="v" ${attrs}>${code && `<script type="module">${code}</script>`}</wcs-state>`;
+  it('volume の状態も、json・script・src・inline から読む', async () => {
+    file('volume.js', `import { t } from "./t.js"; export default { a: t }`);
+    file('t.js', `export const t = "file";`);
+    const page = (v: string): string => `<script type="application/json" id="s">{"a":"script"}</script>${v}${inline('export default { b: 1 }', '{{ v.a }}{{ b }}')}`;
+    const each = [volume(`json='{"a":"json"}'`), volume('state="s"'), volume('src="/volume.js"'), volume('src="/a.json"'), volume('', 'export default { a: "inline" }')];
+    const out: string[] = [];
+    for (const v of each) out.push(values(await renderToString(page(v), { url, resolveModule })));
+    expect(out).toEqual(['json,1', 'script,1', 'file,1', 'fetched,1', 'inline,1']);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+  it('volume が読めなくても、それ抜きで描く', async () => {
+    expect(values(await renderToString(volume('', 'throw new Error("mine"); export default {}') + inline('export default { b: 1 }', '{{ b }}')))).toBe('1');
+    expect(String(vi.mocked(console.error).mock.calls[0])).toContain('mine');
+  });
+  it('volume のコードも調べ、場所を言う', async () => {
+    const { reasons } = await checkPage(`${inline('export default {}')}\n${volume('', 'export default { a: document, b() { return this.$stateElement; }, $behavior: 1 }')}`);
+    expect(reasons).toEqual([
+      { message: `the state's code uses "document"`, line: 2, column: 65 },
+      { message: `the state's code uses "$stateElement"`, line: 2, column: 93 },
+    ]);
+  });
+  it('enableMustache: false のページは、{{ }} をそのまま出す（同じ HTML でも、状態のファイルの今の値に従う）', async () => {
+    const draw = (): Promise<string> => renderToString(src('/b.js', '<p>{{ a }}</p>'), { url, resolveModule });
+    file('b.js', `export default { $behavior: { enableMustache: false }, a: 1 }`);
+    expect(await draw()).toContain('<p>{{ a }}</p>');
+    file('b.js', `export default { a: 1 }`);
+    expect(values(await draw())).toBe('1');
+    expect(await renderToString(`<wcs-state enable-ssr json='{"$behavior":{"enableMustache":false}}'></wcs-state>{{ a }}`)).toContain('>{{ a }}');
+    await expect(renderToString(`<wcs-state enable-ssr json='{'></wcs-state>`)).rejects.toThrow('JSON');
+  });
+  it('コードから読み取れない $behavior は、描く前に断る', async () => {
+    const code = 'const b = { ["$beh" + "avior"]: { enableMustache: false } }; export default { ...b, $connectedCallback() { globalThis.ran = true; } }';
+    expect((await failure(renderToString(inline(code)))).reasons).toEqual([{ message: "the state's $behavior", line: null, column: null }]);
+    expect((globalThis as any).ran).toBeUndefined();
+  });
+});
+
 describe('描けないページ', () => {
   it('ページのコードを動かす前に、理由と場所を付けて断る', async () => {
     const page = `<h1></h1>\n<wcs-state enable-ssr><script type="module">\nglobalThis.ran = true;\nexport default { a: document.title };</script></wcs-state>\n<p data-wcs="accessKey: a"></p>`;
@@ -157,7 +196,16 @@ describe('描けないページ', () => {
     ['() => { const { x } = document; document.y; return customElements; }', ['document', 'customElements']],
     ['{ document }', ['document']],
     ['window()', ['window']],
-    ['{ $behavior: {}, f() { return this.$stateElement; } }', ['$behavior', '$stateElement']],
+    ['{ $behavior: {}, f() { return this.$stateElement; } }', ['$stateElement']],
+    ['{ "$behavior": { "enableMustache": false } }', []],
+    ['{ $behavior: { enableMustache: !1 } }', ['$behavior']],
+    ['{ $behavior: { enableMustache: "x" } }', ['$behavior']],
+    ['{ $behavior: { other: true } }', ['$behavior']],
+    ['{ $behavior: { ["enableMustache"]: true } }', ['$behavior']],
+    ['{ $behavior: { ...{} } }', ['$behavior']],
+    ['{ $behavior: { enableMustache: true, enableMustache: false } }', ['$behavior']],
+    ['{ $behavior: {}, a: { $behavior: {} } }', ['$behavior']],
+    ['{ $behavior: b }; const b = {}', ['$behavior']],
     ['{ "$renderedCallback"() {} }', ['$renderedCallback']],
     // the module's own names, a member's, a string's
     ['{ location: 1, f: (document) => document.x, g(o) { return o.document; } }', []],

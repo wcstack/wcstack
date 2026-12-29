@@ -48,13 +48,13 @@ const { ok, reasons } = await checkPage(html, { url, resolveModule });
 
 `renderToString()` decides the same way before the page's code runs, and rejects with `UnsupportedPageError` (`code: "wcs/ssr-unsupported"`, `reasons`). It never draws a page differently without a word.
 
-**Drawn**: `{{ }}` and comment bindings, `for:`, `if:` / `elseif:` / `else:`, `class.` / `attr.` / `style.`, `html:` / `textContent:`, form controls, the common properties of HTML elements, filters, getters, `$listKeys`, `$recursion`, `$connectedCallback` and `$errorCallback`.
+**Drawn**: `{{ }}` and comment bindings, `for:`, `if:` / `elseif:` / `else:`, `class.` / `attr.` / `style.`, `html:` / `textContent:`, form controls, the common properties of HTML elements, filters, getters, `$listKeys`, `$recursion`, `$connectedCallback` and `$errorCallback`. Since 5.3 (not released yet), volumes (`<wcs-state mount="p">`) and the state's `$behavior` too, so also a page whose data another part of the server writes as JSON ([docs/server-frameworks](https://github.com/wcstack/wcstack/blob/main/docs/server-frameworks.md)). `$behavior` has to be written in the code as a value: `{ enableMustache: false }`.
 
 **Refused**:
 
 - code of the state that names `document`, `window`, `location` or another name of the DOM — in the state's module or in a file it imports by a relative path, even in a method only an event calls. Move such code to a client-only script or an element
-- a component's definition, a shadow root in the markup, a second `<wcs-state>`, a volume (`mount=`), `bind-component`
-- `#init=` other than `state`, a spread (`...:`) on a native element, `$behavior`, `$features`, `$renderedCallback`, `this.$stateElement`
+- a component's definition, a shadow root in the markup, a second `<wcs-state>` without `mount=`, `bind-component` (up to 5.2, a volume too)
+- `#init=` other than `state`, a spread (`...:`) on a native element, a `$behavior` whose value the code computes (up to 5.2, any), `$features`, `$renderedCallback`, `this.$stateElement`
 - a property it does not know (`attr.` often does the same), and what only a DOM can tell, as the bound value of a `<select multiple>`
 - mistakes in the page, which the message names as the client does
 

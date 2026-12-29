@@ -1,6 +1,6 @@
 import { drawPage, UnsupportedPageError, type Reason } from '@wcstack/state/string';
 import { Budget, DEFAULT_TIMEOUT_MS } from './budget';
-import { loadState } from './loadState';
+import { loadStates } from './loadState';
 import { prepare, type PageOptions } from './page';
 import { withRequestFetch } from './requestFetch';
 
@@ -35,8 +35,9 @@ export async function renderToString(html: string, options: RenderOptions = {}):
   const draw = async (): Promise<string> => {
     const prepared = await prepare(html, options);
     if (prepared.reasons.length > 0) throw new UnsupportedPageError(prepared.reasons);
-    return drawPage(prepared.page, await loadState(prepared), {
-      url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, wait: budget.wait,
+    const { state, volumes } = await loadStates(prepared);
+    return drawPage(prepared.page, state, {
+      url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, volumes, wait: budget.wait,
     });
   };
   return budget.within(withRequestFetch(origin, draw));

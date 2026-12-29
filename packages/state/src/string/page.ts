@@ -20,8 +20,10 @@ import { bindAttr, boundPattern, chainAnchorText, COMMENT_BINDING, directive, el
 import {
   attachSpec, failSpec, isContent, K_ATTR, K_CHECKBOX, K_CLASS, K_COMMAND, K_EVENT, K_EVTTOKEN, K_HTML, K_PROP, K_RADIO, K_SPREAD, K_STYLE, TYPE_NAMES, type Spec,
 } from "../dom/view";
-import { raise, M } from "../messages";
+import { raise, text as message, M } from "../messages";
 import type { ParsedBinding } from "../parser/index";
+import { report } from "../parser/raiseError";
+import { claimVolume, rootEngineCreated } from "../scopes/volume";
 import { data, json } from "../ssr/data";
 import type { StringDrawing, StringElement, StringElementMaker, StringElements, StringRender } from "../protocol/stringElements";
 import { trustHtml } from "../trustedTypes";
@@ -68,11 +70,18 @@ export interface CompiledPage {
   /** Empty when the page can be drawn. */
   reasons: Reason[];
   source: StateSource;
+  /** Where each volume (`<wcs-state mount="p">`) takes its state from, in the page's order. */
+  volumes: StateSource[];
   /** For `drawPage` only. */
+  mounts: ParsedNode[];
+  mustache: boolean;
   ops: Op[];
   templates: string;
   lives: Live[];
 }
+
+/** A volume's state, or why it did not load. */
+export type VolumeState = { state: Record<string, any> } | { error: unknown };
 
 /** A package's elements, and what it read of this page (its `prepare`). */
 export interface PageElements {
@@ -182,12 +191,14 @@ class Compiler {
   readonly lives: Live[] = [];
   /** The packages' elements, by tag. */
   private readonly mine = new Map<string, Mine>();
-  readonly source: StateSource = { json: null, src: null, inline: null, at: null };
+  source: StateSource = { json: null, src: null, inline: null, at: null };
+  readonly volumes: StateSource[] = [];
+  readonly mounts: ParsedNode[] = [];
   private readonly engine = new Engine({}, new DirtyStrategy());
   private states = 0;
   private places = 0;
 
-  constructor(readonly root: ParsedNode, readonly parse: ParseContent, given: readonly PageElements[]) {
+  constructor(readonly root: ParsedNode, readonly parse: ParseContent, given: readonly PageElements[], readonly mustache: boolean) {
     given.forEach(({ elements, reading }, from) => {
       for (const tag of elements.tagNames) this.mine.set(tag, { from, elements, reading });
     });
@@ -245,12 +256,12 @@ class Compiler {
       }
       if (n.nodeName === "#text") {
         if (isPlain(parent)) {
-          if (!at.page && n.value!.includes("{{")) this.guard(n, () => refuse(`{{ }} in a <${parent.tagName}>`));
+          if (!at.page && this.mustache && n.value!.includes("{{")) this.guard(n, () => refuse(`{{ }} in a <${parent.tagName}>`));
           ops.push(n.value!);
           continue;
         }
         this.guard(n, () => {
-          n.value!.split(MUSTACHE).forEach((s, i) => {
+          (this.mustache ? n.value!.split(MUSTACHE) : [n.value!]).forEach((s, i) => {
             if (i % 2 === 0) {
               // (whitespace that never renders is no part of a block)
               if (s !== "" && !(strip && s.trim() === "")) text(escapeText(s));
@@ -384,31 +395,38 @@ class Compiler {
     if (tag === config.tagNames.ssr) refuse(`a <${tag}> in the page: it was rendered already`);
     if (tag !== config.tagNames.state) return;
     if (at.inside) refuse(`a <${tag}> in an element that is drawn here (a route)`);
-    if (hasAttr(n, "mount") || hasAttr(n, "bind-component")) refuse(`a <${tag}> with mount= or bind-component= (a volume, a component's state)`);
+    if (hasAttr(n, "bind-component")) refuse(`a <${tag}> with bind-component= (a component's state)`);
     if (!at.page) refuse(`a <${tag}> in a for: / if: template`);
+    if (hasAttr(n, "mount")) {
+      this.volumes.push(this.readSource(n));
+      this.mounts.push(n);
+      return;
+    }
     if (this.states++ > 0) refuse(`a second <${tag}>`);
     if (attrOf(n, "enable-ssr") !== "") refuse(`a <${tag}> without enable-ssr (an empty one)`);
-    this.readSource(n);
+    this.source = this.readSource(n);
   }
 
   /** The state's source, in the element's own order (element.ts loadState). */
-  private readSource(n: ParsedNode): void {
+  private readSource(n: ParsedNode): StateSource {
+    const source: StateSource = { json: null, src: null, inline: null, at: null };
     const script = attrOf(n, "state");
     if (script !== null) {
       const found = find(this.root, (x) => x.nodeName === "script" && attrOf(x, "type") === "application/json" && attrOf(x, "id") === script);
       if (!found) refuse(`state="${script}" names no <script type="application/json"> of the page`);
-      this.source.json = textOf(found!) || "{}";
-      return;
+      source.json = textOf(found!) || "{}";
+      return source;
     }
-    this.source.src = attrOf(n, "src");
-    if (this.source.src !== null) return;
-    this.source.json = attrOf(n, "json");
-    if (this.source.json !== null) return;
+    source.src = attrOf(n, "src");
+    if (source.src !== null) return source;
+    source.json = attrOf(n, "json");
+    if (source.json !== null) return source;
     const inline = find(n, (x) => x.nodeName === "script" && attrOf(x, "type") === "module");
     if (!inline) refuse(`a <${n.tagName}> with no state= / src= / json= and no inline module`);
-    this.source.inline = textOf(inline!);
+    source.inline = textOf(inline!);
     const from = inline!.childNodes![0]?.sourceCodeLocation;
-    if (from) this.source.at = { line: from.startLine, column: from.startCol };
+    if (from) source.at = { line: from.startLine, column: from.startCol };
+    return source;
   }
 
   /** An element, and what it holds, whose bindings are not read. */
@@ -452,7 +470,7 @@ class Compiler {
       // (the client replaces the element: ssr/ssr.ts ssrMark)
       specs = specs.filter((s) => !isOuter(s));
     }
-    if (state) ops.push(SNAPSHOT);
+    if (state && !hasAttr(n, "mount")) ops.push(SNAPSHOT);
     if (mine) {
       if (content) refuse(`a binding of the content of a <${tag}>`);
       this.drawn(n, mine, text, specs, ops, at);
@@ -473,11 +491,11 @@ class Compiler {
         if (tag === "template" || passed) kids.push(writeChildren(n, at.page ? null : NO_TEXT));
         else this.inert(n, kids, at);
       } else if (writes.some((w) => w.held)) {
-        if (/\{\{/.test(textOf(n))) refuse("a <textarea> with a bound value and a {{ }} in it");
+        if (this.mustache && /\{\{/.test(textOf(n))) refuse("a <textarea> with a bound value and a {{ }} in it");
         kids.push(writeChildren(n));
       } else this.children(n, kids, { ...at, select: at.select && tag === "optgroup", view: at.view }, !at.page && NO_TEXT.has(tag));
       // a page's {{ }} in an element of text alone: the client puts the template back (ssr/ssr.ts)
-      if (at.page && TEXT_ONLY.has(tag) && !content && textOf(n).search(MUSTACHE) >= 0) {
+      if (at.page && this.mustache && TEXT_ONLY.has(tag) && !content && textOf(n).search(MUSTACHE) >= 0) {
         own = { ...n, attrs: [...n.attrs!, { name: RAW_ATTR, value: textOf(n).replace(MUSTACHE, (_m, e: string) => `{{ ${e.trim()} }}`) }] };
       }
     }
@@ -807,10 +825,11 @@ const SNAPSHOT: Op = (c, _row, out) => {
 };
 
 /** Reads the page (`root`: parse5's fragment, with its locations). */
-export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[] = []): CompiledPage {
-  const compiler = new Compiler(root, parse, elements);
+export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[], mustache: boolean): CompiledPage {
+  const compiler = new Compiler(root, parse, elements, mustache);
   const ops = compiler.page();
-  return { reasons: compiler.reasons, source: compiler.source, ops: join(ops), templates: compiler.templates.join(""), lives: compiler.lives };
+  const { reasons, source, volumes, mounts, templates, lives } = compiler;
+  return { reasons, source, volumes, mounts, mustache, ops: join(ops), templates: templates.join(""), lives };
 }
 
 /** Neighbouring strings as one. */
@@ -825,7 +844,7 @@ function join(ops: Op[]): Op[] {
 }
 
 /** Declarations a page may not have here: they change how the page is read or drawn, or run on what was drawn. */
-const REFUSED = ["$behavior", "$features", "$renderedCallback"];
+const REFUSED = ["$features", "$renderedCallback"];
 
 /** What the elements of a page are told of the request. */
 export interface DrawOptions {
@@ -835,6 +854,8 @@ export interface DrawOptions {
   baseHref?: string | null;
   /** What each package's `prepare` gave for this request, in the order of `compilePage`'s elements. */
   requests?: readonly unknown[];
+  /** What each of `CompiledPage.volumes` loaded. */
+  volumes?: readonly VolumeState[];
   /** Waits for what the elements started; false: it is late, and the page is drawn without it. */
   wait?: (work: Promise<unknown>) => Promise<boolean>;
 }
@@ -851,17 +872,20 @@ const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
  */
 export async function drawPage(page: CompiledPage, state: Record<string, any>, options: DrawOptions = {}): Promise<string> {
   if (page.reasons.length > 0) throw new UnsupportedPageError(page.reasons);
-  if (state === null || typeof state !== "object" || Array.isArray(state)) raise(M.StateNotObject, [state]);
+  checkObject(state);
   const refused = REFUSED.filter((key) => state[key] !== undefined);
+  // (one the caller did not find in the code: the page was read by the other)
+  if ((state.$behavior?.enableMustache ?? true) !== page.mustache) refused.unshift("$behavior");
   if (refused.length > 0) {
     throw new UnsupportedPageError(refused.map((key) => ({ message: `the state's ${key}`, line: null, column: null })));
   }
   const engine = new Engine(state, new DirtyStrategy());
   hooks.element?.(engine, "mounting");
   const failures: Error[] = [];
-  const { url = null, baseHref = null, requests = [], wait = (work) => work.then(() => true) } = options;
+  const { url = null, baseHref = null, requests = [], volumes = [], wait = (work) => work.then(() => true) } = options;
   const renders = requests.map((request): StringRender => ({ url, baseHref, request, refuse: (error) => void failures.push(error) }));
   const running: StringElement[] = [];
+  const mounted = graft(engine, page.mounts, volumes);
   const settle = (): void => {
     // (each pass may write again: a list that fails, `$errorCallback`)
     for (let i = 0; i < 10 && engine.scheduled; i++) engine.drain();
@@ -897,7 +921,7 @@ export async function drawPage(page: CompiledPage, state: Record<string, any>, o
     }
     settle();
     for (let i = 0; i < ROUNDS; i++) {
-      const work = running.map((el) => (el as { pendingPromise?: Promise<unknown> | null }).pendingPromise).filter((p) => p != null);
+      const work = [...running, ...mounted].map((el) => (el as { pendingPromise?: Promise<unknown> | null }).pendingPromise).filter((p) => p != null);
       if (work.length === 0 || !(await wait(Promise.allSettled(work)))) break;
       await turn();
       settle();
@@ -915,6 +939,47 @@ export async function drawPage(page: CompiledPage, state: Record<string, any>, o
   } finally {
     for (const el of running) el.$disconnect();
   }
+}
+
+const checkObject = (state: unknown): void => {
+  if (state === null || typeof state !== "object" || Array.isArray(state)) raise(M.StateNotObject, [state]);
+};
+
+/** A volume's element, as scopes/volume.ts sees it. */
+class VolumeElement {
+  readonly isConnected = true;
+  pendingPromise: Promise<void> | null = null;
+  constructor(private readonly n: ParsedNode) {}
+  getAttribute(name: string): string | null {
+    return attrOf(this.n, name);
+  }
+  hasAttribute(name: string): boolean {
+    return hasAttr(this.n, name);
+  }
+  /** (`:state(error)`: not in the HTML) */
+  phase(): void {}
+}
+
+/** Grafts the page's volumes, in its order. As in a page, one that fails is reported, and the page is drawn without it. */
+function graft(engine: Engine, mounts: ParsedNode[], states: readonly VolumeState[]): VolumeElement[] {
+  // (what stands for the document: volumes find each other and their root by it)
+  const root = {} as Node;
+  const elements = mounts.map((n, i) => {
+    const el = new VolumeElement(n);
+    const claim = claimVolume(el as unknown as HTMLElement, root)!;
+    const given = states[i];
+    try {
+      if ("error" in given) throw given.error;
+      checkObject(given.state);
+      void claim.start(given.state, el.phase);
+    } catch (error) {
+      const at = ["mount", "state", "src"].flatMap((name) => (hasAttr(n, name) ? [name, attrOf(n, name)] : []));
+      report(error, `[@wcstack/state] ${message(M.InitFailed, [n.tagName, ...at])}`);
+    }
+    return el;
+  });
+  rootEngineCreated(engine, root);
+  return elements;
 }
 
 /** Makes the page's elements that run, each where it is in the page. */

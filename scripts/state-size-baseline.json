@@ -18,7 +18,8 @@
   "string.js": {
     "files": 1,
     "bytes": 102356,
-    "gzip": 38300
+    "gzip": 38300,
+    "slack": 900
   },
   "split/core.js (with its chunks)": {
     "files": 13,

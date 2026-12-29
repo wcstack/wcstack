@@ -205,5 +205,14 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 
 - **`examples/ssr-news` draws with `renderer: "auto"`**, on the repository's builds (`WCS_LOCAL=1`) and on the npm install (5.2.1 or later) alike. `RENDERER=dom` draws with happy-dom.
 - **Its whole e2e spec runs with both renderers** (13 tests each), and one more compares the HTML of the five kinds of page. The one difference is an empty `class=""`, which happy-dom leaves on a link whose class was taken off.
-- **A page with `mount=` is not drawn as text.** The guides for other servers hand over their data that way (`seed`), so `"auto"` gives those pages to happy-dom. Volumes are the first thing to add if the text renderer is to serve them.
+- **A page with `mount=` is not drawn as text.** The guides for other servers hand over their data that way (`seed`), so `"auto"` gives those pages to happy-dom. They were added in 5.3 (§14).
 - **Found on the way**: a hydrated `for:` / `if:` inside an element of a branch or a row was called a cached copy (`[wcs/rendered-copy]`), whichever renderer drew it. Fixed in the `ssr` add-on.
+
+## 14. Volumes and `$behavior` (5.3)
+
+- **They came together.** The examples for other servers use both: the data under `mount="page"`, and `$behavior: { enableMustache: false }` because `{{ }}` is the server's.
+- **The code that grafts is the browser's** (`scopes/volume.ts`): each volume is handed to `claimVolume` with a small stand-in for its element. What it refuses in a volume, and its words, are the same.
+- **`{{ }}` or not is known before the page is read.** `$behavior` is read from the state's code (or its JSON) where it is written as a value. If the state turns out to say otherwise once it is evaluated, nothing has started, and the page is refused then.
+- **A volume that does not load is no failure of the page**: it is reported, and the page is drawn without it. A name of the DOM in its code is a reason, as in the root's.
+- **One order**: every volume is grafted before the root's `$connectedCallback` runs. In a page it depends on which file arrives first.
+- **Size**: `string.js` grows by about 1.9 KB gzipped. The browser's files do not change in what they do.
