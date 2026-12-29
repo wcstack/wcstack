@@ -129,12 +129,71 @@ describe("StorageCore の json / validate / rejected", () => {
 
   it("rejected を受けた側が次の操作をしたら、拒んだ読み込みの残りは知らせない", () => {
     const { core: c } = core("{", { json: true });
+    const values: unknown[] = [];
+    c.addEventListener("wcs-storage:value-changed", (e) => values.push((e as CustomEvent).detail));
     c.addEventListener("wcs-storage:rejected-changed", () => c.save(["kept"]), { once: true });
     c.load();
+    expect(values).toEqual([["kept"]]);
     expect(c.value).toEqual(["kept"]);
     expect(c.error).toBeNull();
     expect(c.loading).toBe(false);
   });
+
+  it("まだ値が無いときに別タブの値を拒んでも、value の変更は知らせない", () => {
+    const { core: c } = core(null, { json: true });
+    const changed = vi.fn();
+    c.addEventListener("wcs-storage:value-changed", changed);
+    c.startSync();
+    try {
+      window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: "{" }));
+      expect(c.rejected).toBe("{");
+      expect(c.value).toBeUndefined();
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("別タブから正常値が届き、rejected が消えた通知の中で保存に失敗したら、その失敗を残す", () => {
+    const { core: c } = core("{", { json: true });
+    c.load();
+    expect(c.rejected).toBe("{");
+    c.startSync();
+    try {
+      vi.stubGlobal("localStorage", {
+        setItem() { throw new DOMException("full", "QuotaExceededError"); },
+      });
+      const errors: unknown[] = [];
+      c.addEventListener("wcs-storage:error", (e) => errors.push((e as CustomEvent).detail?.operation ?? null));
+      c.addEventListener("wcs-storage:rejected-changed", () => c.save(["changed"]), { once: true });
+      window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: "[1]" }));
+      expect(c.rejected).toBeNull();
+      expect(c.value).toEqual([1]);
+      expect(c.error?.operation).toBe("save");
+      expect(c.errorInfo?.code).toBe("quota-exceeded");
+      expect(errors).toEqual([null, "save"]);
+    } finally {
+      vi.unstubAllGlobals();
+      c.dispose();
+    }
+  });
+
+  it.each([["拒否", "[1]", "{"], ["復旧", "{", "[1]"]])(
+    "別タブの値の%sを知らせる間に type が断られたら、そのエラーを残す",
+    (_phase, stored, next) => {
+      const { core: c } = core(stored, { json: true });
+      c.load();
+      c.startSync();
+      try {
+        c.addEventListener("wcs-storage:rejected-changed", () => { c.type = "none" as "local"; }, { once: true });
+        window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: next }));
+        expect(c.error?.operation).toBe("type");
+        expect(c.errorInfo?.code).toBe("invalid-argument");
+      } finally {
+        c.dispose();
+      }
+    },
+  );
 
   it("別のタブから壊れた値が届いたら、今の値を保ち、rejected と error で知らせる。次に正しい値が届けば戻る", () => {
     const { core: c } = core('[{"name":"a"}]', { json: true, validate: isTasks });
@@ -144,6 +203,7 @@ describe("StorageCore の json / validate / rejected", () => {
     arrive('{"version":2}');
     expect(c.value).toEqual([{ name: "a" }]);
     expect(c.rejected).toBe('{"version":2}');
+    expect(c.error).toMatchObject({ operation: "load", message: expect.any(String) });
     expect(c.errorInfo?.code).toBe("invalid-data");
     arrive('[{"name":"b"}]');
     expect(c.value).toEqual([{ name: "b" }]);

@@ -552,21 +552,18 @@ export class StorageCore extends EventTarget {
       this._received = received;
       const [value, failure] = this._read(e.newValue);
       this._raw = e.newValue;
-      if (failure !== null) {
-        // Refused: the value here stays (the page works with it), and what came is told.
-        const op = this._op;
-        this._setRejected(e.newValue);
-        if (op === this._op) this._setError({ operation: "load", message: failure }, WCS_STORAGE_ERROR_CODE.InvalidData);
-        return;
+      // A rejected-changed listener can run a command or receive a new error
+      // without starting a command (e.g. an invalid type). Keep that newer result.
+      const op = this._op;
+      const before = this._error;
+      // A refused text leaves the value here unchanged.
+      if (failure === null) this._value = value;
+      this._setRejected(failure === null ? null : e.newValue);
+      if (op === this._op && this._error === before) {
+        if (failure === null) this._setError(null);
+        else this._setError({ operation: "load", message: failure }, WCS_STORAGE_ERROR_CODE.InvalidData);
       }
-      this._value = value;
-      this._setRejected(null);
-      // A fresh value arriving from another tab supersedes any stale error from
-      // a prior failed load/save/remove. Clearing it here keeps the sync path
-      // consistent with load()/save()/remove(), which all reset error to null at
-      // the start of a successful operation — otherwise an "error present + fresh
-      // value" inconsistency could persist after a cross-tab update.
-      this._setError(null);
+      if (failure !== null) return;
       // A listener of that event may have replaced the value already.
       if (Object.is(this._value, value)) this._tellValue();
       // The end of this task and its microtasks. (Not a timer: a hidden page's run once a second. Posted after the
