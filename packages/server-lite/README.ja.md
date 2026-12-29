@@ -50,9 +50,11 @@ const { ok, reasons } = await checkPage(html, { url, resolveModule });
 
 **描けるもの**: `{{ }}` とコメントの束縛、`for:`、`if:` / `elseif:` / `else:`、`class.` / `attr.` / `style.`、`html:` / `textContent:`、フォームの部品、HTML の要素のよく使うプロパティ、フィルター、getter、`$listKeys`、`$recursion`、`$connectedCallback`、`$errorCallback`。5.3（未リリース）から、volume（`<wcs-state mount="p">`）と状態の `$behavior` も描きます。サーバーがデータを JSON で書くページ（[docs/server-frameworks](https://github.com/wcstack/wcstack/blob/main/docs/server-frameworks.ja.md)）も描けます。`$behavior` は、コードに値で書いてください: `{ enableMustache: false }`。
 
+**`location`**: 5.3（未リリース）から、`url` を渡せば、状態のコード自身が読めます。その `url` だけから、描画ごとに作ります。渡すのは、ブラウザーに見えている URL にしてください。プロキシの後ろでは `request.url` が内側のホスト名や `http:` になっていることが多く、`location.origin` を使うとそれがページに書かれます。`#…` はブラウザーが送らないので、サーバーの `location.hash` は空です。`url` が無いとき、状態が import するファイルの中、`globalThis.location` / `window.location` の形は、5.2 までと同じく断ります。
+
 **断るもの**:
 
-- `document`・`window`・`location` など、DOM の名前を使う状態のコード。状態のモジュールと、そこから相対パスで import するファイルを見ます。イベントからだけ呼ばれるメソッドの中でも断ります。クライアントだけのスクリプトか要素へ移してください
+- `document`・`window`・`history` など、DOM の名前を使う状態のコード。状態のモジュールと、そこから相対パスで import するファイルを見ます。イベントからだけ呼ばれるメソッドの中でも断ります。クライアントだけのスクリプトか要素へ移してください
 - コンポーネントの定義、マークアップの中の shadow root、`mount=` の無い 2 つ目の `<wcs-state>`、`bind-component`（5.2 までは volume も）
 - `state` 以外の `#init=`、ネイティブの要素のスプレッド（`...:`）、コードが計算する `$behavior`（5.2 まではどれも）、`$features`、`$renderedCallback`、`this.$stateElement`
 - 知らないプロパティ（`attr.` で同じことが書ける場合が多い）と、DOM でないと分からないもの（`<select multiple>` に束縛した値など）

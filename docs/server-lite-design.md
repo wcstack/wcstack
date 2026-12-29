@@ -69,7 +69,7 @@ const { ok, reasons } = await checkPage(html, { url, elements, resolveModule });
 Whether a page can be drawn is decided **before any of its code runs**. Learned later, it could mean calling `$connectedCallback`'s API twice.
 
 1. **The template**: it is parsed and its bindings are built. Anything the renderer does not know how to draw is refused there.
-2. **The state's code**: it is read with `acorn`, and refused if it uses a DOM name (`document`, `window`, `location`, …) as a variable. Files it imports by a relative path are read too.
+2. **The state's code**: it is read with `acorn`, and refused if it uses a DOM name (`document`, `window`, …) as a variable; `location` is given to it where that can be done (§15). Files it imports by a relative path are read too.
 3. **Once it runs**: the only thing the first two do not see is code inside an imported package that reads a DOM name. In `server-lite` that is Node's ordinary `ReferenceError`. §6 says what `server` does.
 
 The principle is to **refuse what is not known**. A property missing from the table that maps properties to attributes is refused, not ignored.
@@ -87,7 +87,7 @@ Of the repository's example pages, `server` drew 64, and 30 of those were drawn 
 | Reason | Pages | Plan |
 |---|---|---|
 | A component's definition or a shadow root | 9 | Refuse |
-| The state's code uses `document` / `location` / `customElements` | 10 | Refuse. For `location` see §9, 3 |
+| The state's code uses `document` / `location` / `customElements` | 10 | Refuse. Since 5.3 `location` is drawn (§15) |
 | A binding to `<wcs-router>`'s `leaveConfirm` | 5 | **Draw in the first version** (it does nothing on a server) |
 | `value` of `<progress>` / `<meter>`, `valueAsNumber` | 3 | **Draw in the first version** |
 | A bound `<select>` built with `for:` or `<optgroup>` | 2 | **Draw in the first version** |
@@ -170,7 +170,7 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 |---|---|---|
 | 1 | When `"auto"` becomes `server`'s default | `"dom"` in the first version. Decide after it has been used for at least one minor release |
 | 2 | Which release it goes into | Do not hold 5.2 for it: 5.3 if it is not ready |
-| 3 | Whether the state's code sees a read-only `location` made from `url` | Not in the first version. Add it if many pages are refused for it |
+| 3 | Whether the state's code sees a read-only `location` made from `url` | Not in the first version. Added in 5.3 (§15) |
 
 ## 10. What step 1 settled
 
@@ -216,3 +216,11 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 - **A volume that does not load is no failure of the page**: it is reported, and the page is drawn without it. A name of the DOM in its code is a reason, as in the root's.
 - **One order**: every volume is grafted before the root's `$connectedCallback` runs. In a page it depends on which file arrives first.
 - **Size**: `string.js` grows by about 1.9 KB gzipped. The browser's files do not change in what they do.
+
+## 15. `location` (5.3)
+
+- **A variable of the module, not a global.** The state's module is already rewritten into a function; `location` is one more parameter of it. Renders at the same time do not meet, and `renderer: "auto"` still sees every read of the real global.
+- **Only where it can be given**: with a `url`, in the state's own module (the root's or a volume's). A file the state imports is evaluated once per process, so no request's URL can be its `location`; it is refused there, and so is a module that has to be imported because it cannot be rewritten.
+- **Written to, it changes for this render alone**, as with happy-dom, instead of being read-only as §9 first put it: a page that assigns `location.href` in `$connectedCallback` is then drawn the same by both.
+- **`globalThis.location` stays refused**: a page that guards with `globalThis.location?.…` expects to find none on a server.
+- **Pages**: five more of the examples are drawn without a DOM.

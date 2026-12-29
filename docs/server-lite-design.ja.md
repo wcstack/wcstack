@@ -69,7 +69,7 @@ const { ok, reasons } = await checkPage(html, { url, elements, resolveModule });
 描けるかどうかは、**ページのコードを動かす前に**決める。後から分かると、`$connectedCallback` の API 呼び出しが 2 回になり得るため。
 
 1. **テンプレート**: 解析して束縛を組み立てる。描き方を知らないものがあれば、そこで断る。
-2. **状態のコード**: `acorn` で読み、`document`・`window`・`location` など DOM の名前を変数として使っていれば断る。相対パスで import したファイルも読む。
+2. **状態のコード**: `acorn` で読み、`document`・`window` など DOM の名前を変数として使っていれば断る。`location` は、渡せる所には渡す（§15）。相対パスで import したファイルも読む。
 3. **動かしてから**: 上の 2 つで見えないのは、import したパッケージの中で DOM の名前を読むコードだけ。`server-lite` では Node の普通の `ReferenceError` になる。`server` の中で使うときの扱いは §6。
 
 **知らないものは断る**、が原則である。たとえばプロパティを属性に写す表に無いプロパティは、無視せず断る。
@@ -87,7 +87,7 @@ const { ok, reasons } = await checkPage(html, { url, elements, resolveModule });
 | 理由 | ページ数 | 方針 |
 |---|---|---|
 | コンポーネントの定義や shadow root がある | 9 | 断る |
-| 状態のコードが `document` / `location` / `customElements` を使う | 10 | 断る。`location` は §9 の 3 |
+| 状態のコードが `document` / `location` / `customElements` を使う | 10 | 断る。`location` は 5.3 から描く（§15） |
 | `<wcs-router>` の `leaveConfirm` の束縛 | 5 | **最初の版で描く**（サーバーでは何もしない） |
 | `<progress>` / `<meter>` の `value`、`valueAsNumber` | 3 | **最初の版で描く** |
 | `for:` や `<optgroup>` で作る `<select>` の束縛 | 2 | **最初の版で描く** |
@@ -170,7 +170,7 @@ await renderToString(html, { url, renderer: "auto", elements });
 |---|---|---|
 | 1 | `server` の既定をいつ `"auto"` にするか | 最初の版は `"dom"`。1 つ以上のマイナー版で使われた後に決める |
 | 2 | どの版に入れるか | 5.2 を待たせず、間に合わなければ 5.3 |
-| 3 | 状態のコードに、`url` から作った読み取り専用の `location` を見せるか | 最初の版では見せない。断る理由の中に数が多ければ足す |
+| 3 | 状態のコードに、`url` から作った読み取り専用の `location` を見せるか | 最初の版では見せない。5.3 で足した（§15） |
 
 ## 10. 1 本目で決まったこと
 
@@ -216,3 +216,11 @@ await renderToString(html, { url, renderer: "auto", elements });
 - **volume が読めなくても、ページの失敗にはしない。** 知らせて、それ抜きで描く。volume のコードにある DOM の名前は、ルートと同じく断る理由になる。
 - **順は 1 つ**: どの volume も、ルートの `$connectedCallback` より前に接ぎ木する。ページでは、どのファイルが先に届くかで変わる。
 - **大きさ**: `string.js` は gzip で約 1.9 KB 増える。ブラウザーのファイルの動きは変わらない。
+
+## 15. `location`（5.3）
+
+- **グローバルではなく、モジュールの変数。** 状態のモジュールは、もともと 1 つの関数に書き換えている。`location` は、その引数を 1 つ増やしたもの。同時に描くページと混ざらず、`renderer: "auto"` は本物のグローバルが読まれたことを、これまでどおり知る。
+- **渡せる所だけ**: `url` があり、状態のモジュール自身（ルートか volume）のとき。状態が import するファイルは、プロセスで 1 度だけ評価されるので、どのリクエストの URL も渡せない。そこでは断る。書き換えられず import するしかないモジュールでも断る。
+- **書くと、この描画の URL だけが変わる。** happy-dom と同じ。§9 では読み取り専用としていたが、`$connectedCallback` で `location.href` に代入するページも、両方で同じに描けるようにした。
+- **`globalThis.location` は断ったまま**: `globalThis.location?.…` と書いて守っているページは、サーバーには無いものと思っている。
+- **ページ**: 例のうち、DOM なしで描けるものが 5 つ増えた。

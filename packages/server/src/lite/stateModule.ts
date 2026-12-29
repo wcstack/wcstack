@@ -28,8 +28,8 @@ import { recent } from './recent';
  * null を返し、呼び出し側が import する。黙って違う意味で動かすより、残るほうを選ぶ。
  */
 export interface StateModule {
-  /** モジュールを評価し、`export default` の値（無ければ `{}`）を返す */
-  evaluate(): Promise<Record<string, any>>;
+  /** モジュールを評価し、`export default` の値（無ければ `{}`）を返す。`location` は、本文がその名前で読むもの（無ければグローバル） */
+  evaluate(location?: object): Promise<Record<string, any>>;
 }
 
 type Namespace = Record<string, unknown>;
@@ -38,7 +38,12 @@ type Import = (specifier: unknown, options?: ImportCallOptions) => Promise<Names
 type Any = Node & Record<string, any>;
 
 /** モジュールの本文が使う名前。`start` は本文の中の位置 */
-export interface Used { name: string; start: number }
+export interface Used {
+  name: string;
+  start: number;
+  /** 変数として読む（`globalThis.` のメンバーではない） */
+  variable?: true;
+}
 /** 動かす前に、本文から分かること */
 export interface ModuleReading {
   /** モジュールの外の名前（宣言も import もされていないもの）と、`globalThis.` のメンバー、`this.$…` などのメンバー名・キー */
@@ -167,7 +172,7 @@ function rewrite(source: string, reading: ModuleReading): Rewritten | null {
   const refer = (node: Any, shadowed: ReadonlySet<string>): Imported | undefined => {
     if (shadowed.has(node.name)) return undefined;
     const ref = imported.get(node.name);
-    if (ref === undefined && !own.has(node.name)) reading.globals.push({ name: node.name, start: node.start });
+    if (ref === undefined && !own.has(node.name)) reading.globals.push({ name: node.name, start: node.start, variable: true });
     return ref;
   };
   /** メンバーとキーの名前。`globalThis.document` は `document` と同じもの */
@@ -389,17 +394,22 @@ const dataUrl = (source: string): string => 'data:text/javascript;base64,' + Buf
 
 function compile(source: string, file: URL | null, rewritten: Rewritten): StateModule | null {
   const { code, requested, scope } = rewritten;
-  let run: (scope: object) => Promise<void>;
+  type Run = (scope: object, location?: object) => Promise<void>;
   const body = `"use strict"; return (async () => { ${code}\n})();`;
+  // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
+  // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
+  // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
+  // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
+  const build = (...names: string[]): Run =>
+    (file ? vm.compileFunction(body, names, { filename: fileURLToPath(file) }) : (0, eval)(`(function (${names}) { ${body} })`)) as Run;
+  let run: Run;
   try {
-    // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
-    // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
-    // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
-    // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
-    run = (file ? vm.compileFunction(body, [scope], { filename: fileURLToPath(file) }) : (0, eval)(`(function (${scope}) { ${body} })`)) as typeof run;
+    run = build(scope);
   } catch {
     return null;
   }
+  /** `location` を渡すときのもの。渡さないとき（happy-dom で描くとき）は、引数がグローバルを隠さないように分ける */
+  let located: Run | undefined;
   const importModule = file ? importFrom(file) : importFromData;
 
   async function link(): Promise<Namespace[]> {
@@ -417,7 +427,7 @@ function compile(source: string, file: URL | null, rewritten: Rewritten): StateM
 
   let linked: Promise<Namespace[]> | undefined;
   return {
-    async evaluate() {
+    async evaluate(location) {
       linked ??= link();
       let modules: Namespace[];
       try {
@@ -428,14 +438,14 @@ function compile(source: string, file: URL | null, rewritten: Rewritten): StateM
         throw error;
       }
       const held: { default?: Record<string, any> } = {};
-      await run(Object.assign(held, {
+      await (location === undefined ? run : located ??= build(scope, 'location'))(Object.assign(held, {
         modules,
         get: (from: number, name: string | null) => name === null ? modules[from] : modules[from][name],
         import: importModule,
         meta: file
           ? { url: file.href, filename: fileURLToPath(file), dirname: dirname(fileURLToPath(file)) }
           : { get url() { return dataUrl(source); } },
-      }));
+      }), location);
       return held.default ?? {};
     },
   };

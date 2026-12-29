@@ -35,7 +35,7 @@ export async function renderToString(html: string, options: RenderOptions = {}):
   const draw = async (): Promise<string> => {
     const prepared = await prepare(html, options);
     if (prepared.reasons.length > 0) throw new UnsupportedPageError(prepared.reasons);
-    const { state, volumes } = await loadStates(prepared);
+    const { state, volumes } = await loadStates(prepared, url);
     return drawPage(prepared.page, state, {
       url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, volumes, wait: budget.wait,
     });

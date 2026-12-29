@@ -104,6 +104,8 @@ function mustacheOf({ from, code }: Source): boolean {
 async function readSource(from: StateSource, options: PageOptions, members: ReadonlySet<string>, reasons: Reason[]): Promise<Source> {
   const { src, inline, at } = from;
   const out: Source = { from, src: null, code: null, file: null };
+  // `url` があれば、評価するときに `location` を渡せる（import するものには渡せない）
+  const given = (code: StateCode): boolean => options.url !== undefined && code.module !== null;
   if (src !== null) {
     out.src = resolveSrc(src, options);
     if (!isJson(out.src) && out.src.protocol !== 'data:') {
@@ -111,12 +113,12 @@ async function readSource(from: StateSource, options: PageOptions, members: Read
       const source = isScript(out.file) ? await read(out.file) : null;
       if (source !== null) {
         out.code = { ...readStateModule(source, out.file), file: out.file };
-        check(out.code.reading, source, null, out.file, members, reasons);
+        check(out.code.reading, source, null, out.file, members, given(out.code), reasons);
       }
     }
   } else if (inline !== null) {
     out.code = { ...readStateModule(inline, null), file: null };
-    check(out.code.reading, inline, at, null, members, reasons);
+    check(out.code.reading, inline, at, null, members, given(out.code), reasons);
   }
   if (out.file !== null && out.code !== null) await follow(out.code.reading, out.file, reasons, new Set([out.file.href]));
   return out;
@@ -186,9 +188,9 @@ function locate(url: URL, resolve: PageOptions['resolveModule']): URL {
 /** 読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
 const read = (file: URL): Promise<string | null> => readFile(fileURLToPath(file), 'utf8').catch(() => null);
 
-/** 本文が使う名前から、描けない理由を足す。`members` は、断るメンバーの名前（状態そのもののファイルだけ） */
+/** 本文が使う名前から、描けない理由を足す。`members` は、断るメンバーの名前（状態そのもののファイルだけ）。`location` は、その変数を渡せるか */
 function check(
-  reading: ModuleReading, source: string, at: { line: number; column: number } | null, file: URL | null, members: ReadonlySet<string>, reasons: Reason[],
+  reading: ModuleReading, source: string, at: { line: number; column: number } | null, file: URL | null, members: ReadonlySet<string>, location: boolean, reasons: Reason[],
 ): void {
   const told = new Set<string>();
   const add = (what: string, start: number): void => {
@@ -204,7 +206,7 @@ function check(
     return;
   }
   const uses = [
-    ...reading.globals.filter(({ name }) => DOM_NAMES.has(name)),
+    ...reading.globals.filter(({ name, variable }) => DOM_NAMES.has(name) && !(location && variable && name === 'location')),
     ...reading.members.filter(({ name }) => members.has(name)),
   ];
   for (const { name, start } of uses.sort((a, b) => a.start - b.start)) {
@@ -234,7 +236,7 @@ async function follow(reading: ModuleReading, file: URL, reasons: Reason[], seen
       imports.delete(url.href);
       continue;
     }
-    check(found.reading, found.source, null, url, new Set(), reasons);
+    check(found.reading, found.source, null, url, new Set(), false, reasons);
     await follow(found.reading, url, reasons, seen);
   }
 }

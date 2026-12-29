@@ -40,6 +40,22 @@ describe('renderer: "auto" — 描き方を選ぶ', () => {
     }
   });
 
+  it('location を使うページは url から描き、happy-dom と同じ HTML になる', async () => {
+    const url = 'http://localhost:3000/a/b?q=1';
+    for (const code of [
+      '[location.href, location.origin, location.protocol, location.host, location.hostname, location.port, location.pathname, location.search, location.hash, String(location)].join(" ")',
+      '(location.assign("/x"), location.href)', '(location.replace("c?d"), location.href)', '(location.reload(), location.href)',
+      '(location.href = "/x", location.href)', '(location.pathname = "/x", location.href)', '(location.hash = "z", location.href)',
+    ]) {
+      const page = state(`export default { out: "", $connectedCallback() { this.out = ${code}; } }`);
+      const { out, decisions } = await auto(page, { url });
+      expect([code, decisions]).toEqual([code, STRING]);
+      expect(normalize(out)).toBe(normalize(await renderToString(page, { url })));
+    }
+    // url が無ければ、渡すものが無い
+    expect((await auto(state('export default { out: typeof location }'))).decisions).toEqual(reason(/uses "location"/));
+  });
+
   it('同じ elements で、どちらの描き方でも要素が動く', async () => {
     vi.stubGlobal('fetch', api);
     const page = (extra = ''): string => markup({
