@@ -155,6 +155,9 @@ jobs:
       # through ${{ }} interpolation: a git ref may contain $( ) and backticks.
       - name: Plan the release
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           node --test --test-reporter=dot scripts/compute-next-version.test.mjs
@@ -176,6 +179,22 @@ jobs:
           if [ "$remote" != "$GITHUB_SHA" ]; then
             echo "::error::$GITHUB_REF_NAME moved after this run was dispatched ($GITHUB_SHA → ${remote:-<gone>}). The branch is frozen while a release runs; dispatch again once it is quiet."
             exit 1
+          fi
+
+          # A branch with a merge queue: a pull request in the queue would move it during the run (one that comes
+          # later waits for this run: ci-gate in ci.yml), and only the release key may push to it.
+          queued=$(git ls-remote origin "refs/heads/gh-readonly-queue/$GITHUB_REF_NAME/*")
+          if [ -n "$queued" ]; then
+            echo "::error::The merge queue of $GITHUB_REF_NAME is not empty. Let it finish, then dispatch again."
+            exit 1
+          fi
+          queue=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$GITHUB_REF_NAME" --jq 'any(.[]; .type == "merge_queue")')
+          if [ "$queue" = true ]; then
+            if [ -z "$RELEASE_DEPLOY_KEY" ]; then
+              echo "::error::$GITHUB_REF_NAME takes changes from its merge queue only, and the secret RELEASE_DEPLOY_KEY is not set: the push after the publish would be refused."
+              exit 1
+            fi
+            bash scripts/git-with-release-key.sh ls-remote --exit-code release-remote "refs/heads/$GITHUB_REF_NAME" > /dev/null
           fi
 
           published=""
@@ -490,11 +509,22 @@ jobs:
       # moved" saw the branch at the dispatched commit just before the publish;
       # a push to it during the publish still fails this push (the branch is
       # frozen while a release runs).
+      #
+      # A branch with a merge queue refuses this push from the workflow's own token. The deploy key
+      # RELEASE_DEPLOY_KEY is on the rule's bypass list; it is given to this step and the plan only, never to a
+      # step that runs a package's scripts. Without the secret, the token pushes as before.
       - name: Tag and push release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           git tag "v${{ steps.bump.outputs.version }}"
-          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          if [ -n "$RELEASE_DEPLOY_KEY" ]; then
+            bash scripts/git-with-release-key.sh push release-remote "HEAD:refs/heads/$GITHUB_REF_NAME"
+          else
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          fi
           git push origin "v${{ steps.bump.outputs.version }}"
 
       # Create GitHub Release.

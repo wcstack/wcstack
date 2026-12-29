@@ -3,19 +3,9 @@ name: E2E
 on:
   pull_request:
     branches: [main, "release/**"]
-    paths:
-      - "examples/**"
-      - "packages/**/dist/**"
-      - "packages/**/src/**"
-      # @wcstack/state's esbuild pipeline: its bundles change with these too
-      - "packages/state/build.mjs"
-      - "packages/state/mangle.mjs"
-      - "packages/state/minify.mjs"
-      - "e2e/**"
-      # It decides which dists are rebuilt before the suite.
-      - "scripts/verify.mjs"
-      # A change to this workflow must run it, or the change lands untested.
-      - ".github/workflows/e2e.yml"
+  # main's merge queue (ci.yml says why)
+  merge_group:
+    branches: [main]
   # Once a week on main with the latest Playwright, not the lockfile's: its Chromium is ahead of Chrome's stable
   # channel, so a browser's change shows before most readers have it. A pull request keeps the pinned browsers
   # (docs/verification-practices-study.md §4.8). A failure opens an issue.
@@ -34,7 +24,38 @@ env:
   NPM_CONFIG_AUDIT: "false"
 
 jobs:
+  detect:
+    # Whether the change can alter what the suite sees. Not a `paths` filter on the events: e2e-gate is a required
+    # check, and one of a workflow that never started keeps the pull request waiting for ever.
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.detect.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # packages/state/*.mjs: @wcstack/state's esbuild pipeline, its bundles change with these too.
+      # scripts/verify.mjs decides which dists are rebuilt before the suite.
+      # A change to this workflow must run it, or the change lands untested.
+      - id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          run=true # the weekly run, or one started by hand
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            changed=$(git diff --name-only "${BASE_SHA:?no base}" HEAD -- \
+              examples e2e ':(glob)packages/**/dist/**' ':(glob)packages/**/src/**' \
+              packages/state/build.mjs packages/state/mangle.mjs packages/state/minify.mjs \
+              scripts/verify.mjs .github/workflows/e2e.yml)
+            if [ -z "$changed" ]; then run=false; fi
+          fi
+          echo "run the suite: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   e2e:
+    needs: detect
+    if: ${{ needs.detect.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # The suite in three parts, each on a machine of its own: in one job the tests took about 9 of its 12 minutes
     # (2026-12). More workers in one job would have been the other way, but the specs' timing depends on the load
@@ -190,3 +211,18 @@ jobs:
           else
             gh issue create --title "$TITLE" --body "$body"
           fi
+
+  e2e-gate:
+    # The one check of this workflow that main's rule requires (as ci-gate in ci.yml): the shards may be skipped,
+    # by detect's word only.
+    if: ${{ always() }}
+    needs: [detect, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          DETECT: ${{ needs.detect.result }}
+          RUN: ${{ needs.detect.outputs.run }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "detect: $DETECT (run: $RUN), e2e: $E2E"
+          [ "$DETECT" = success ] && { [ "$E2E" = success ] || { [ "$RUN" = false ] && [ "$E2E" = skipped ]; }; }

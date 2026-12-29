@@ -5,6 +5,10 @@ on:
     # release/**: the next major is built there for months, and a release from it publishes to npm `next`
     # (docs/verification-practices-study.md §4.6)
     branches: [main, "release/**"]
+  # main's merge queue: the same checks over main + the pull requests ahead in the queue + this one.
+  # A pull request's own run cannot see what was merged after it started.
+  merge_group:
+    branches: [main]
 
 # npm ci's audit took about 45 of the 50 s an install takes without a cache (measured 2026-12-25: 46–53 s with it,
 # 4 s without), and no job reads its result.
@@ -33,10 +37,10 @@ jobs:
       # the new tip with clipped parents and merge-base exited 1 without output (PR #77's run).
       - id: detect
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
-          packages=$(node scripts/verify.mjs --base "${BASE_SHA:?not a pull_request event}" --head HEAD --list --json)
+          packages=$(node scripts/verify.mjs --base "${BASE_SHA:?neither a pull_request nor a merge_group event}" --head HEAD --list --json)
           echo "selected: $packages"
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
 
@@ -48,7 +52,8 @@ jobs:
     # needs a baseline entry — but it is the author's decision, and it must be seen: this job lists
     # what the pull request touches in them, in the job summary and as notices on the files.
     # Observe mode: it never fails. The state job below also runs the base's size gate over the
-    # pull request's build.
+    # pull request's build. Its notices are for the pull request's page: not run in the merge queue.
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,8 +63,8 @@ jobs:
         with:
           node-version: 22
       - env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/gate-changes.mjs --base "${BASE_SHA:?not a pull_request event}"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: node scripts/gate-changes.mjs --base "${BASE_SHA:?neither a pull_request nor a merge_group event}"
 
   protocol-types-sync:
     # Content mirrored from a single canonical source into many files — copies of
@@ -98,6 +103,8 @@ jobs:
     # came from (scripts/diff-checklist.json; docs/verification-practices-study.md §2.6). This lists the
     # items a pull request triggers — usually a few — in the job summary and as notices, and checks
     # itself that a document with a .ja.md twin did not change alone. Observe mode: it never fails.
+    # For the pull request's page, as gate-changes: not run in the merge queue.
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,8 +114,8 @@ jobs:
         with:
           node-version: 22
       - env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/diff-checklist.mjs --base "${BASE_SHA:?not a pull_request event}"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: node scripts/diff-checklist.mjs --base "${BASE_SHA:?neither a pull_request nor a merge_group event}"
 
   leftovers:
     # Source files nothing uses, and copies of code already in the repository that the pull request
@@ -124,8 +131,8 @@ jobs:
           node-version: 22
       - run: node --test scripts/leftovers.test.mjs scripts/mutation-report.test.mjs
       - env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/leftovers.mjs --base "${BASE_SHA:?not a pull_request event}"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: node scripts/leftovers.mjs --base "${BASE_SHA:?neither a pull_request nor a merge_group event}"
 
   doc-status:
     # Each document in docs/ says whether it speaks of today, and what a current one names still
@@ -369,7 +376,7 @@ jobs:
       - name: Judge the build by the base's size gate too (observe)
         if: ${{ matrix.package == 'state' && github.event_name == 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           # observe: never fails. (GitHub runs this with `bash -e`, which ended the step at the failing
           # command substitution below before anything was said — the first PR with a slack, #786)
@@ -403,3 +410,40 @@ jobs:
       - run: npm run typecheck --if-present
       - run: npm run size --if-present
       - run: npm run test:coverage
+
+  ci-gate:
+    # The one check of this workflow that main's rule requires: the `ci` jobs' names change with the packages a
+    # change selects, so they cannot be named in a rule. always(): a job skipped because one it needs failed
+    # counts as passed for the rule. Only `ci` may be skipped (no package selected). gate-changes and checklist
+    # are left out: they only advise.
+    if: ${{ always() }}
+    needs: [detect-changes, protocol-types-sync, leftovers, doc-status, release-plan, verify-script, bindable-conformance, wcs-validate, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJson(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'to_entries | all(.value.result == "success" or (.key == "ci" and .value.result == "skipped"))' <<< "$NEEDS" > /dev/null
+      # The branch is frozen while a release runs (release.yml), and the queue would merge into it. A release that
+      # starts later than this look refuses, because this pull request is still in the queue (release.yml's plan).
+      - name: Wait for a running release of this branch
+        if: ${{ github.event_name == 'merge_group' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: |
+          set -euo pipefail
+          branch="${BASE_REF#refs/heads/}"
+          while :; do
+            running=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs" -f branch="$branch" -F per_page=20 \
+              --jq '[.workflow_runs[] | select(.status != "completed") | .html_url] | join(" ")')
+            [ -n "$running" ] || break
+            echo "a release is running: $running"
+            sleep 30
+          done
