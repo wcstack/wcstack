@@ -5,7 +5,7 @@
 
 - **状態**: 2026-12-29 の調査と試作の記録。5.3.0 で確かめた。描くためのファイルを配ることは決まり、ほかは決めていない。
 - **対象**: PHP の Laravel と、Laravel が 2026 年 12 月に公開した公式の [Laravel Go と Laravel Rust](https://laravel.com/docs)（どちらもベータ、0.7.0）。
-- **一言で**: 3 つとも、今の wcstack のままで組み合わせられる。一覧の行を 2 度書かずに最初の画面から出すことも、Node なしでできた。
+- **一言で**: 3 つとも、今の wcstack のままで組み合わせられる。一覧の行を 2 度書かずに最初の画面から出すことも、Node なしでできた。サーバーの型を画面の検査に使うこともできる。
 - **関連**: Laravel の基本は[ガイド](./server-frameworks/laravel.ja.md)、Rails での同じ問いは[Rails の研究](./rails-integration-study.ja.md)。
 
 ## 1. 確かめたこと
@@ -108,7 +108,72 @@ php-fpm では、プロセスごとに最初の 1 回だけ 51〜70 ms、その�
 2. **`Intl` が無いことを前提にする。** QuickJS にも goja にも無い。何もしないと、`locale` の桁区切りは QuickJS で付かず、goja では空になった。試作は、3 桁区切りの英語・日本語などの数値だけを自分で書き、ほかの言語と日付は失敗にする。
 3. **束縛の失敗を呼び出し側へ返す。** 今は、フィルターが失敗すると `console.error` に出し、そこを空にして HTML を返す。サーバーのログを見なければ気づけない。試作はこれを失敗として返し、アプリは元のページを出してブラウザーに描かせる。
 
-## 4. 次に決めること
+## 4. 型情報を共有する
+
+**サーバーの型を 1 か所に書き、画面の束縛と状態のコードの間違いを、実行する前に見つけられる。** wcstack に足すものは無く、今の `@wcstack/typescript` と `@wcstack/lint` でできる。注文の一覧で試した。
+
+```text
+サーバーの型 → TypeScript の型 → 状態のファイルの JSDoc → wcstack.manifest.json → HTML の検査
+             生成の道具                                 wcs-schema          wcs-validate
+```
+
+### サーバーの型を書き出す
+
+Laravel Go と Laravel Rust の 0.7.0 の文書には、TypeScript の型を書き出す機能が無い。その言語の道具を使う。試したのは次の 3 つ。
+
+| | 試した道具 | 型の元 | 注意 |
+|---|---|---|---|
+| PHP | `spatie/laravel-typescript-transformer` 3.4.0 | `#[TypeScript]` を付けたクラス | 画面へもそのクラスを渡す。配列を渡すと、型と中身が離れても気づけない |
+| Go | `tygo` 0.2.21 | 構造体と `json` タグ | 埋め込んだ構造体は、JSON と違って入れ子の型になる。`omitempty` は `?` になる |
+| Rust | `ts-rs` 12 | `#[derive(TS)]` を付けた構造体 | `u64` は `bigint` になり、検査から外れる。`#[ts(type = "number")]` を付ける |
+
+ほかに、Laravel 公式の Wayfinder（PHP）がモデルや検証の規則の型も出す版をベータで公開している。Laravel Rust には `laravel-rust-typegen`、Laravel Go には `laravel-go-typescript-transformer` という、個人が作った道具がある。この 3 つは動かしていない。
+
+### 状態のファイルに付ける
+
+ビルドは要らない。型は JSDoc に書き、実行時には何も読み込まない。
+
+```js
+const defineState = /** @type {typeof import("@wcstack/state/define").defineState} */ ((state) => state);
+
+export default defineState({
+  /** サーバーが `page` に入れるもの。 @type {import("../gen/app").OrdersPage} */
+  page: /** @type {any} */ (undefined),
+
+  /** @returns {string} */
+  get "page.orders.*.action"() {
+    return this["page.orders.*.collected"] ? "Mark as waiting" : "Mark as collected";
+  },
+});
+```
+
+`page` の値は `<wcs-state mount="page">` が入れるので、`undefined` のままでよい。
+
+### 検査する
+
+```bash
+npx tsc --noEmit                                    # 状態のコード
+npx wcs-schema check public/orders.js               # サーバーの型が変わったのに、manifest が古い
+npx wcs-validate --strict --root=site site/*.html   # 画面の束縛（サーバーが返した HTML）
+```
+
+| 間違い | 見つけたもの |
+|---|---|
+| 束縛の打ち間違い（`.sumary`） | `wcs-validate` の error。一覧が空のページでも見つかる |
+| サーバーで `summary` の名前を変えた | `wcs-schema check` が終了コード 1。manifest を作り直すと、束縛が error |
+| 状態のコードの打ち間違い（`this["page.orders.*.colected"]`） | `tsc` のエラー |
+
+manifest が無いと、空の一覧では正しい束縛にも警告が出て、打ち間違いと区別できない。型を付けた `orders.js` は、3 つの Laravel × 3 つの描き方で e2e 81 件に通った。
+
+### 気をつけること
+
+- **`tsc` を先に動かす。** 型のファイルが見つからないと、`wcs-schema` は警告を出さずに `page` を「何でもよい」にする。検査は通ってしまう。
+- **Blade などのテンプレートを直接検査するときは、manifest の `stateSource` を消す。** `src="{{ asset('orders.js') }}"` は読めないので、`stateSource` があるとその manifest が当たらない。error は出ず、検査していないという info だけが出る。行の番号などをテンプレートで作るパスは error になるので、確かなのはサーバーが返した HTML の検査。
+- **`this` を読む getter には `@returns` を書く。** 書かないと型が `any` になり、中の打ち間違いが見つからない。
+- **組み立てたパスは型が付かない。** `` state[`page.orders.${row}.collected`] `` は `strict` でエラーになる。`state.$resolve("page.orders.*.collected", [row], value)` と書く。
+- `$getAll` に渡すパスと、`<wcs-fetch>` の応答（`event.detail`）は検査されない。
+
+## 5. 次に決めること
 
 勧める順に並べる。
 
@@ -116,7 +181,7 @@ php-fpm では、プロセスごとに最初の 1 回だけ 51〜70 ms、その�
 2. **Laravel Go と Laravel Rust のガイドを足すか。** アプリはできていて、テストも通る。どちらもベータで、正式版までに変わりうる。Go のコメントの件は、`markup-1` の文書にも要る。
 3. **PHP の Laravel 用のパッケージ。** FFI を使えない環境があるので急がない。今は `markup-1` か、隣に置いた Node を勧める。
 
-## 5. 確かめていないこと
+## 6. 確かめていないこと
 
 - Firefox と Safari、Turbo や Livewire との組み合わせ
 - Inertia のページの中で wcstack を使う形、データベースを使うアプリ、`laravel new` の対話（ひな形は配布物から使った）

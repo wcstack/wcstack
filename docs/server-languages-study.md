@@ -5,7 +5,7 @@
 
 - **Status**: a record of what was tried on 2026-12-29, on 5.3.0. It is decided that a file for the drawing will be shipped; the rest is open.
 - **What it covers**: Laravel for PHP, and the official [Laravel Go and Laravel Rust](https://laravel.com/docs) that Laravel released in December 2026 (both in beta, 0.7.0).
-- **In one line**: all three work with wcstack as it is. They can also put a list on the first screen without writing its rows twice, and without Node.
+- **In one line**: all three work with wcstack as it is. They can also put a list on the first screen without writing its rows twice, and without Node. The server's types can be used to check the pages.
 - **Related**: the basics for Laravel are in [its guide](./server-frameworks/laravel.md); the same question for Rails is in [the Rails study](./rails-integration-study.md).
 
 ## 1. What was tried
@@ -108,7 +108,72 @@ A file made for this has to meet these.
 2. **Do not expect `Intl`.** Neither QuickJS nor goja has it. Left alone, `locale` writes no separators in QuickJS and nothing at all in goja. The prototype writes numbers itself for English, Japanese and the others that group by three with a comma, and fails for other languages and for dates.
 3. **Return a binding's failure to the caller.** Today, when a filter fails, the renderer prints it with `console.error`, leaves the place empty and returns the HTML. Only the server's log tells. The prototype returns it as a failure, and the app sends the original page for the browser to draw.
 
-## 4. What to decide next
+## 4. Sharing types
+
+**The server's types can be written once, and mistakes in the bindings and in the state's code found before anything runs.** wcstack needs nothing new: today's `@wcstack/typescript` and `@wcstack/lint` do it. This was tried on the order list.
+
+```text
+server types → TypeScript types → JSDoc in the state file → wcstack.manifest.json → the HTML is checked
+              a generator                                  wcs-schema              wcs-validate
+```
+
+### Writing out the server's types
+
+The documentation of Laravel Go and Laravel Rust 0.7.0 has no way to write TypeScript types. Use a tool of the language. These three were tried:
+
+| | Tool tried | Where the types come from | Watch for |
+|---|---|---|---|
+| PHP | `spatie/laravel-typescript-transformer` 3.4.0 | Classes with `#[TypeScript]` | Give the page an object of that class. If it gets an array, nothing notices when the two differ |
+| Go | `tygo` 0.2.21 | Structs and their `json` tags | An embedded struct becomes a nested type, unlike its JSON. `omitempty` becomes `?` |
+| Rust | `ts-rs` 12 | Structs with `#[derive(TS)]` | `u64` becomes `bigint` and is left out of the check. Add `#[ts(type = "number")]` |
+
+There is also Laravel's own Wayfinder for PHP, whose beta writes types for models and validation rules too, and two made by individuals: `laravel-rust-typegen` for Laravel Rust and `laravel-go-typescript-transformer` for Laravel Go. These three were not run.
+
+### Putting them on the state file
+
+No build is needed. The types are in JSDoc, and nothing is loaded at run time.
+
+```js
+const defineState = /** @type {typeof import("@wcstack/state/define").defineState} */ ((state) => state);
+
+export default defineState({
+  /** What the server puts under `page`. @type {import("../gen/app").OrdersPage} */
+  page: /** @type {any} */ (undefined),
+
+  /** @returns {string} */
+  get "page.orders.*.action"() {
+    return this["page.orders.*.collected"] ? "Mark as waiting" : "Mark as collected";
+  },
+});
+```
+
+`page` stays `undefined` here: `<wcs-state mount="page">` fills it.
+
+### Checking
+
+```bash
+npx tsc --noEmit                                    # the state's code
+npx wcs-schema check public/orders.js               # the server's types changed and the manifest is old
+npx wcs-validate --strict --root=site site/*.html   # the bindings (the HTML the server returned)
+```
+
+| Mistake | What found it |
+|---|---|
+| A misspelled binding (`.sumary`) | An error of `wcs-validate`, on a page with an empty list too |
+| `summary` renamed on the server | `wcs-schema check` exits with 1. Once the manifest is written again, the binding is an error |
+| A misspelled path in the state's code (`this["page.orders.*.colected"]`) | An error of `tsc` |
+
+Without a manifest, a page with an empty list gets a warning on the correct bindings too, and a misspelled one looks the same. The typed `orders.js` passed the 81 e2e tests of the 3 Laravels × 3 ways of drawing.
+
+### What to watch for
+
+- **Run `tsc` first.** When the file of the types is not found, `wcs-schema` makes `page` accept anything, without a warning, and the check passes.
+- **To check a template itself, such as a Blade file, remove `stateSource` from the manifest.** `src="{{ asset('orders.js') }}"` cannot be read, so with `stateSource` the manifest does not apply. No error says so, only an info that the page was not checked. A path the template builds, with a row number for example, is an error, so checking the HTML the server returned is the reliable way.
+- **Write `@returns` on a getter that reads `this`.** Without it the type is `any`, and a misspelling inside is not found.
+- **A path put together at run time has no type.** `` state[`page.orders.${row}.collected`] `` is an error under `strict`. Write `state.$resolve("page.orders.*.collected", [row], value)`.
+- Paths given to `$getAll`, and what `<wcs-fetch>` answers (`event.detail`), are not checked.
+
+## 5. What to decide next
 
 In the order recommended.
 
@@ -116,7 +181,7 @@ In the order recommended.
 2. **Whether to add guides for Laravel Go and Laravel Rust.** The apps exist and pass the tests. Both are in beta and may change before their stable release. What 2 says about comments in Go belongs in the `markup-1` document too.
 3. **A package for Laravel on PHP.** Not urgent, as FFI is not available everywhere. For now, use `markup-1` or Node beside the app.
 
-## 5. Not checked
+## 6. Not checked
 
 - Firefox and Safari, and use with Turbo or Livewire
 - wcstack inside an Inertia page, an app with a database, and the dialog of `laravel new` (the starter came from the published modules)
