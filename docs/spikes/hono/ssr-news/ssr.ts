@@ -3,11 +3,26 @@
 // gets, and which kept pages a comment makes stale.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { wcstackSsr } from "../hono-wcstack/index.ts";
-import { APP_DIR, CACHE_TTL, LOOPBACK, ORIGIN, load, log } from "./config.ts";
+import { wcstackSsr, type WcstackSsrOptions } from "../hono-wcstack/index.ts";
+import { APP_DIR, CACHE_TTL, DRAWN_BY, LOOPBACK, ORIGIN, RENDERER, load, log } from "./config.ts";
 import { articles, onCommentAdded } from "./data.ts";
 
-const { renderToString } = await load("server");
+const { renderToString } = await load(RENDERER === "lite" ? "server-lite" : "server");
+
+// What runs on the server beside the state: the router, and the article's and the comments' requests (their url comes
+// from state) — the server waits for them, so the page goes out with the article in it.
+const drawing: Pick<WcstackSsrOptions, "renderer" | "elements" | "bootstraps"> = RENDERER !== "dom"
+  ? {
+      renderer: RENDERER === "auto" ? "auto" : undefined,
+      elements: [(await load("fetch/server-lite")).fetchElements, (await load("router/server-lite")).routerElements],
+    }
+  : {
+      bootstraps: () => [
+        async () => (await load("state")).bootstrapState(),
+        async () => (await load("router")).bootstrapRouter(),
+        async () => (await load("fetch")).bootstrapFetch(),
+      ],
+    };
 
 export type Head = { title: string; description: string };
 
@@ -23,19 +38,16 @@ export function createSsr(inProcess: (request: Request) => Response | Promise<Re
     renderToString,
     origin: ORIGIN,
     template: () => readFile(join(APP_DIR, "template.html"), "utf8"),
-    bootstraps: () => [
-      async () => (await load("state")).bootstrapState(),
-      async () => (await load("router")).bootstrapRouter(),
-      // the article's and the comments' requests (their url comes from state): the server waits for them, so the
-      // page goes out with the article in it
-      async () => (await load("fetch")).bootstrapFetch(),
-    ],
+    ...drawing,
     // <wcs-state src="./state.js">: Node's loader reads no http: URL — the file next to the template
     resolveModule: (u) => (u.origin === ORIGIN && u.pathname === "/state.js" ? join(APP_DIR, "state.js") : null),
     timeoutMs: 10000,
     inProcess: LOOPBACK ? undefined : inProcess,
     cacheTtl: CACHE_TTL,
-    onRender: ({ url, ms, bytes }) => log(`render ${url.pathname}${url.search} ${ms}ms ${bytes}B`),
+    onRender: ({ url, ms, bytes, renderer, reasons }) => {
+      log(`render ${url.pathname}${url.search} (${renderer ?? DRAWN_BY}) ${ms}ms ${bytes}B`);
+      if (RENDERER === "auto" && renderer === "dom") log(`${url.pathname} needs a DOM:`, reasons.map((r) => r.message).join("; "));
+    },
   });
   // A kept page carries the old comments in its snapshot, and the client trusts a snapshot (it does not fetch
   // again): drop that article's kept pages.

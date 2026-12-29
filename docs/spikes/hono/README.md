@@ -6,6 +6,49 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 - **位置づけ**: 研究の記録。パッケージではなく、npm にも出していない。`docs/` の下なので CI は走らない（`ci.yml` も `e2e.yml` もここを選ばない）— 確かめるには下の「動かす」を手元で走らせる。main に入れるかどうかは決めていない（2026-12-12、`research/hono` ブランチ）。
 - **状態**（2026-12-17。main の `a2b080078` まで取り込んだ）: 3 つとも動く。落ちる e2e は、Bun の family-ledger の 1 件と、shift-desk の本体 spec の 1 件（4.34.0 の state の不具合を見る。4.35 で通る）だけ（下の表の注）。途中で見つけた不具合は、wcstack と Hono と happy-dom に報告した（「外に出したもの」）。
 
+## 5.3.0 での続き（2026-12-29）
+
+main（5.3.0）を取り込み、待っていた回避策を外して、全部を走らせ直した。**下の「結果」から後は 2026-12-17 までの記録**で、版も件数もその時のもの。
+
+- **外したもの**: Bun での state の写し（`copyStateModulesOnBun`）、相対 URL の解決、`vm` の alias と `workerd-vm.js`、`wrangler.pr852.jsonc`、`wrangler.pr.jsonc`。family-ledger の読み捨て（`DRAIN`）は残した: `@hono/node-server` 2.2.0 に node-server#436 は入っていない（配布物で確かめた）。
+- **足したもの**: 本体の ssr-news と同じ `RENDERER=auto|dom` と `X-Renderer`。`RENDERER=lite` は `@wcstack/server-lite` だけで描く（[e2e/lite.spec.ts](ssr-news/e2e/lite.spec.ts)）。[hono-wcstack](hono-wcstack/README.md) は `renderer`・`elements` を渡せて、`renderToString` に server-lite のものも受け取る。
+- **版**: wcstack 5.3.0、Hono 5.0.6、`@hono/node-server` 2.2.0、`@hono/bun` 1.0.3、`@hono/deno` 1.0.6、Bun 1.4.5、Deno 2.9.10、wrangler 4.177.0、Playwright 1.63.0 の Chromium。**Linux**、Node 22.24（前は Windows 11）。
+
+| | Node | Bun | Deno | workerd |
+|---|---|---|---|---|
+| ssr-news（既定・`LOOPBACK=1`） | 32 | 32 | 32 | 31、1 件が落ちる ① |
+| ssr-news（`CSP=1`） | 31、1 件が落ちる ② | 31、同じ ② | 31、同じ ② | 31、1 件が落ちる ①② |
+| ssr-news の `lite.spec.ts` | 1 | 1 | 1 | 1 |
+| shift-desk | 27 | 27 | 27 | — |
+| family-ledger | 24、2 件が落ちる ③ | 22、2 件が落ちる ④ | 23、1 件が落ちる ④ | — |
+
+ssr-news の表の件数は、`lite.spec.ts` を足す前のもの。
+
+- ① 本体 spec の「"auto" はどのページも DOM を作らずに描く」。`@wcstack/server` の `"auto"` は、`node:vm` がコードを実行できないランタイムでは、すべてのページを happy-dom で描く。HTML は正しい。
+- ② 同じ 1 件が、2 つの応答の HTML をそのまま比べるので、応答ごとに違う nonce で落ちる。描画の違いではない。
+- ③ `@hono/node-server` の動きの記録 2 件は、Windows での値を留めている。Linux の Chromium では、早い答えが読めて POST も 1 回だけ。記録した版（2.1.11）に戻しても、Linux では同じく落ちる。
+- ④ 12 MB を超える本体への 413 の後、Linux では接続が使い回されない（Bun で古い版に戻しても同じ）。Bun のもう 1 件は、前からの `ERR_CONNECTION_RESET`。Bun では並列の実行で「静かなイベントストリーム」が 1 回だけ落ち（`ECONNRESET`）、単独の 2 回では通った。原因は調べていない。
+- `prod.spec.ts` は、この環境から jsDelivr に届かないので、応答を npm の 5.3.0 の同じファイルに差し替えて走らせた。`integrity` は、GitHub Release の `sri.json` の値で検査されて通っている。
+
+### 分かったこと
+
+- **server-lite は workerd でも描く。** `<wcs-state src>` のファイルを Worker の別モジュールにすれば、ssr-news の 5 種類のページと `/seed-check` が happy-dom と同じ HTML になり、ブラウザがその要素を引き取る。`/articles/1` は、API の要求を含めて中央値 約 22 ms が 約 13 ms（手元の `wrangler dev`、60 回 × 2）。それだけを描く最小の Worker は、gzip 668 KiB が 254 KiB（最小化なし）。
+- **5.3.0 には、workerd で `fetch` が消える不具合がある**（server-lite に `url` を渡したとき、server の `concurrent: true`）。[wcstack/wcstack#1074](https://github.com/wcstack/wcstack/pull/1074)。このアプリで当たらないのは、`inProcess` が `globalThis.fetch` を先に自分のものにするから。
+- **`"auto"` を workerd で文字列に描かせる道はある。** #1074 と同じ直しをし、`vmRunsCode()` の判定を外したビルドで、`.generated`・`errors`・`seed` の 31 件が全部通った（① も通る）。inline の state は happy-dom に回す判定が要る。
+- **描画ごとにモジュールが 1 つ isolate に残るのは、lite でも同じ**（workerd は要求の中での `eval` を拒む）。ただし**起動の間は許す**（`allow_eval_during_startup`、互換日付 2025-06-01 から既定）。state のファイルを Text で読み込み、Worker の起動時に 1 度だけコンパイルする形を試すと、Node と同じ HTML になり、残らない。今の server-lite には、コンパイルしたものを渡す口が無い。state が何かを import するときは、ビルドで関数に書き換える形なら動いた。
+- **Hono の JSX では `enable-ssr=""` と書く。** `<wcs-state enable-ssr>` は `enable-ssr="true"` になり、server は描くが、server-lite は「enable-ssr が無い」と断る。
+- **body は `String(await (await body).toString())` で文字列にする。** 非同期の部品が入ると、案内（docs/server-frameworks/hono）の `body.toString()` は `[object Promise]` になる。
+- **`<Suspense>` の後から届く分は、描画した断片を文字列にすると失われ、fallback のまま残る。** Hono はそれを文字列の `callbacks` に持つ。`raw(html, callbacks)` で引き継ぐと、一番上に置いた形では届き、ほかの JSX の中に入れた形では届かなかった。その先は調べていない。
+
+### 次の候補
+
+1. #1074 を次の版に入れる。
+2. `"auto"` を workerd でも文字列に描かせる。
+3. server-lite に、コンパイル済みの state を渡す口を足す（Workers でモジュールを残さない。公開のオプションが増える）。
+4. server-lite が `enable-ssr="true"` を受け取り、案内に JSX と非同期の body の書き方を足す。
+5. 一覧のデータが 2 回入るのを減らす。1,000 行のページで、seed と `<wcs-ssr>` に同じ JSON が 114 KB ずつ入る。1 つにすると gzip 23.1 KB が 14.9 KB。
+6. 少しずつ送る描画（`<Suspense>`）と、本物の Cloudflare への配置。
+
 ## 結果
 
 通った e2e の件数（本体 spec + このフォルダの独自 spec）。Hono 5.0.1、`@hono/node-server` 2.1.11、`@hono/bun` 1.0.1、`@hono/deno` 1.0.3、wcstack 4.34.0。Windows 11、Node 22.19、Bun 1.4.5、Deno 2.9.6、wrangler 4.172.0、Playwright 1.61.1 の Chromium。
@@ -61,6 +104,8 @@ wcstack の継ぎ目アプリ 3 つ — [`examples/ssr-news`](../../../examples/
 | [capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657) | workerd で `new Window()` が失敗する | open | [upstream/happy-dom-workerd](upstream/happy-dom-workerd/README.md) |
 
 ## 修正が出たら外すもの
+
+2026-12-29 に、node-server#436 の行のほかは外した（上の「5.3.0 での続き」）。下は、待っていた間の記録。
 
 回避策は、直る版が npm に出るまで残してある。出たら外して、下の「動かす」で確かめる。
 

@@ -1,5 +1,4 @@
 // Bun: Bun.serve() with @hono/bun (Hono v5 moved the Bun adapter out of hono/bun into this package).
-// Each render's own copy of state.js, which Bun needs, is ../hono-wcstack's (copyStateModulesOnBun).
 import { serveStatic } from "@hono/bun";
 import type { Runtime } from "./runtime.ts";
 

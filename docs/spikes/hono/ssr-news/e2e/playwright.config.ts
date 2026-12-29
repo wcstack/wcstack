@@ -5,7 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
 // 5100…, 5200… and 5300…): no webServer here.
 export default defineConfig({
   testDir: ".",
-  testMatch: ["prod.spec.ts", "errors.spec.ts", "seed.spec.ts", ".generated/*.spec.ts"],
+  testMatch: ["prod.spec.ts", "errors.spec.ts", "seed.spec.ts", "lite.spec.ts", ".generated/*.spec.ts"],
   outputDir: "./test-results",
   fullyParallel: true,
   reporter: "list",

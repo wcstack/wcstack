@@ -10,12 +10,12 @@ import type { Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import type { SecureHeadersVariables } from "hono/secure-headers";
 import { wcstackSsr } from "../hono-wcstack/index.ts";
-import { APP_DIR, CACHE_TTL, ORIGIN, load, log } from "./config.ts";
+import { APP_DIR, CACHE_TTL, DRAWN_BY, ORIGIN, RENDERER, load, log } from "./config.ts";
 import { page } from "./page.ts";
 import type { Runtime } from "./runtime.ts";
 import type { RenderBindings } from "./ssr.ts";
 
-const { renderToString } = await load("server");
+const { renderToString } = await load(RENDERER === "lite" ? "server-lite" : "server");
 
 type Env = { Bindings: RenderBindings; Variables: SecureHeadersVariables };
 
@@ -26,20 +26,21 @@ export function addSeedCheck(app: Hono<Env>, runtime: Runtime): void {
     renderToString,
     origin: ORIGIN,
     template: () => readFile(join(APP_DIR, "seed-check.html"), "utf8"),
-    bootstraps: () => [async () => (await load("state")).bootstrapState()],
+    renderer: RENDERER === "auto" ? "auto" : undefined,
     resolveModule: (u) => (u.origin === ORIGIN && u.pathname === "/seed-check.js" ? join(APP_DIR, "seed-check.js") : null),
     timeoutMs: 10000,
     cacheTtl: CACHE_TTL,
-    onRender: ({ url, ms, bytes }) => log(`render ${url.pathname}${url.search} ${ms}ms ${bytes}B`),
+    onRender: ({ url, ms, bytes, renderer }) => log(`render ${url.pathname}${url.search} (${renderer ?? DRAWN_BY}) ${ms}ms ${bytes}B`),
   });
 
   // <wcs-state src="./seed-check.js"> in the browser (resolved against <base href="/">)
   app.get("/seed-check.js", runtime.serveStatic({ root: APP_DIR, path: "seed-check.js" }));
 
   app.get("/seed-check", ssr.handler(
-    (c: Context<Env>, { body, cached }) => {
+    (c: Context<Env>, { body, renderer, cached }) => {
       c.header("Cache-Control", "no-store");
       c.header("X-Render-Cache", cached ? "hit" : "miss");
+      c.header("X-Renderer", renderer ?? DRAWN_BY); // only "auto" says which
       return c.html(page(body, HEAD, c.get("secureHeadersNonce")));
     },
     (c) => ({ user: { name: c.req.query("name") ?? getCookie(c, "name") ?? "Alice", roles: ["admin", "editor"] } }),

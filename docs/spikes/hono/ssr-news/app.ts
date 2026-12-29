@@ -15,7 +15,7 @@ import { HTTPException } from "hono/http-exception";
 import { NONCE, secureHeaders } from "hono/secure-headers";
 import type { SecureHeadersVariables } from "hono/secure-headers";
 import { api } from "./api.ts";
-import { APP_DIR, CSP, LOCAL, LOOPBACK, ORIGIN, PORT, SRI, WCSTACK_ROOT, log } from "./config.ts";
+import { APP_DIR, CSP, DRAWN_BY, LOCAL, LOOPBACK, ORIGIN, PORT, SRI, WCSTACK_ROOT, log } from "./config.ts";
 import { addComment, commentsOf } from "./data.ts";
 import { page } from "./page.ts";
 import type { Runtime } from "./runtime.ts";
@@ -80,9 +80,10 @@ export function createApp(runtime: Runtime): Hono<{ Bindings: RenderBindings; Va
   // Every other path is the app's: the router in the template decides what it shows, the not-found page included.
   // A render's own requests (the page's fetch("/api/…")) are answered by this app, in process.
   const ssr = createSsr((request) => app.fetch(request, { render: true }));
-  app.get("*", ssr.handler(async (c: Context<{ Bindings: RenderBindings; Variables: SecureHeadersVariables }>, { body, status, cached }) => {
+  app.get("*", ssr.handler(async (c: Context<{ Bindings: RenderBindings; Variables: SecureHeadersVariables }>, { body, status, renderer, cached }) => {
     c.header("Cache-Control", "no-store");
     c.header("X-Render-Cache", cached ? "hit" : "miss");
+    c.header("X-Renderer", renderer ?? DRAWN_BY); // only "auto" says which
     return c.html(page(body, headFor(new URL(c.req.url)), c.get("secureHeadersNonce")), status === 404 ? 404 : 200);
   }));
 

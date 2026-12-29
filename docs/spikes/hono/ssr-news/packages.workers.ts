@@ -6,7 +6,10 @@ import { usePackageLoaders } from "./config.ts";
 
 usePackageLoaders({
   server: () => import("@wcstack/server"),
+  "server-lite": () => import("@wcstack/server-lite"),
   state: () => import("@wcstack/state"),
   router: () => import("@wcstack/router"),
   fetch: () => import("@wcstack/fetch"),
+  "router/server-lite": () => import("@wcstack/router/server-lite"),
+  "fetch/server-lite": () => import("@wcstack/fetch/server-lite"),
 });

@@ -58,12 +58,12 @@ if (LOCAL) {
 }
 
 // ---- wrangler dev
-const SWITCHES = ["WCS_LOCAL", "DELAY", "CACHE_TTL", "CLIENT", "SRI", "CSP", "LOOPBACK", "PORT", "QUIET"];
+const SWITCHES = ["WCS_LOCAL", "RENDERER", "DELAY", "CACHE_TTL", "CLIENT", "SRI", "CSP", "LOOPBACK", "PORT", "QUIET"];
 const vars = SWITCHES.filter((name) => env[name]).flatMap((name) => ["--var", `${name}:${env[name]}`]);
 const args = [
   "--no-warnings", wranglerCli(), "dev",
   "--config", env.WRANGLER_CONFIG || (LOCAL ? "wrangler.local.jsonc" : "wrangler.jsonc"),
-  "--ip", "127.0.0.1", "--port", String(PORT),
+  "--ip", "127.0.0.1", "--port", String(PORT), "--inspector-port", "0",
   // a local store of its own (SQLite underneath): wranglers started together in one folder (the e2e workers) took the
   // shared .wrangler/state in turn, and one now and then stopped with "database is locked: SQLITE_BUSY"
   "--persist-to", join(APP_DIR, ".wrangler", `state-${PORT}`),

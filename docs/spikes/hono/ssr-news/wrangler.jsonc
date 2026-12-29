@@ -17,9 +17,5 @@
     { "type": "ESModule", "globs": ["state.js", "seed-check.js"] },
     { "type": "Text", "globs": ["template.html", "seed-check.html"] }
   ],
-  // happy-dom's Window needs a node:vm that runs code, which workerd does not have
-  "alias": {
-    "vm": "../hono-wcstack/workerd-vm.js"
-  },
   "assets": { "directory": ".workers/assets", "binding": "ASSETS", "run_worker_first": true }
 }

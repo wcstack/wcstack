@@ -16,11 +16,13 @@
     { "type": "ESModule", "globs": ["state.js", "seed-check.js"] },
     { "type": "Text", "globs": ["template.html", "seed-check.html"] }
   ],
-  // happy-dom's Window needs a node:vm that runs code, which workerd does not have
   "alias": {
-    "vm": "../hono-wcstack/workerd-vm.js",
     "@wcstack/server": "../../../../packages/server/dist/index.esm.js",
+    "@wcstack/server-lite": "../../../../packages/server-lite/dist/index.esm.js",
+    "@wcstack/state/string": "../../../../packages/state/dist/string.js",
     "@wcstack/state": "../../../../packages/state/dist/index.esm.js",
+    "@wcstack/router/server-lite": "../../../../packages/router/dist/server-lite.js",
+    "@wcstack/fetch/server-lite": "../../../../packages/fetch/dist/server-lite.js",
     "@wcstack/router": "../../../../packages/router/dist/index.esm.js",
     "@wcstack/fetch": "../../../../packages/fetch/dist/index.esm.js"
   },

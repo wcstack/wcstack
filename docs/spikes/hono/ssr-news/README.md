@@ -4,7 +4,7 @@ wcstack の継ぎ目アプリ [`examples/ssr-news`](../../../../examples/ssr-new
 
 原本に無いページを 1 つだけ足した: [../hono-wcstack](../hono-wcstack/README.md) の seed（サーバーの値を JSON のデータブロックと volume で渡す形）を確かめる `/seed-check`（下の「seed の確かめ用ページ」）。原本のページとは、ファイルもルートも分けてある。
 
-対象の版: Hono 5.0.1、`@hono/node-server` 2.1.11、wcstack 4.34.0。（5.0.0-rc.1 で書き、2026-12-11 に 5.0.1 へ上げた — 下の「5.0.0-rc.1 から 5.0.1 へ」）
+対象の版: Hono 5.0.6、`@hono/node-server` 2.2.0、wcstack 5.3.0（2026-12-29）。**Bun・Deno・workerd の節の回避策は 4.34.0 のときの記録で、もう外してある**（[../README.md](../README.md) の「5.3.0 での続き」）。描き方は `RENDERER=auto|dom|lite` で選ぶ。
 
 ## 動かす
 

@@ -21,7 +21,7 @@ node repro.mjs
 
 ## workerd（Cloudflare Workers）では — [workerd/](workerd/)
 
-`renderToString()` が workerd（`wrangler dev`）で止まる 2 か所の再現。ssr-news を workerd に移していて見つけた。wcstack 本体に報告済み: [wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852)（2026-12-09）。本文は [workerd/issue-body.md](workerd/issue-body.md)。修正の PR: [wcstack/wcstack#853](https://github.com/wcstack/wcstack/pull/853)（#851 の上に積んだ。本文は [workerd/pr-body.md](workerd/pr-body.md)）— `node:vm` がコードを実行できないところでは window の組み込みの値を server が自分で写し、data: URL を読めないところではインラインの state を理由を言って失敗させる。そのビルドでは 1 が直り、2 は新しいメッセージになる（`CONFIGS=wrangler.pr.jsonc node run.mjs`。[workerd/wrangler.pr.jsonc](workerd/wrangler.pr.jsonc) は vm の alias なし）。1 の根の happy-dom には [capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657) で提案した（[../happy-dom-workerd](../happy-dom-workerd/README.md)）。そのことは #853 にもコメントした（[workerd/comment-pr853.md](workerd/comment-pr853.md)）。
+`renderToString()` が workerd（`wrangler dev`）で止まる 2 か所の再現。ssr-news を workerd に移していて見つけた。wcstack 本体に報告済み: [wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852)（2026-12-09）。本文は [workerd/issue-body.md](workerd/issue-body.md)。修正の PR: [wcstack/wcstack#853](https://github.com/wcstack/wcstack/pull/853)（#851 の上に積んだ。本文は [workerd/pr-body.md](workerd/pr-body.md)）— `node:vm` がコードを実行できないところでは window の組み込みの値を server が自分で写し、data: URL を読めないところではインラインの state を理由を言って失敗させる。そのビルドでは 1 が直り、2 は新しいメッセージになる（4.35 で出た。確かめに使った wrangler の設定は 2026-12-29 に消した）。1 の根の happy-dom には [capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657) で提案した（[../happy-dom-workerd](../happy-dom-workerd/README.md)）。そのことは #853 にもコメントした（[workerd/comment-pr853.md](workerd/comment-pr853.md)）。
 
 | | 4.34.0 | #851 のビルド |
 |---|---|---|

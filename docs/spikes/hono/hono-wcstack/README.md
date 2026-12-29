@@ -5,8 +5,7 @@
 - **描画**: URL ごとに `renderToString()` を呼び、ページの状態（`<wcs-outlet>` の中の `data-http-status="404"`）から HTTP の状態を決める。
 - **サーバーの値を seed で渡す**: リクエストごとの値を、JSON のデータブロックと、それを繋ぐ volume（`<wcs-state mount>`）にしてテンプレートの前に書き、その値で描く。Hono に無い、JSON のデータブロックを安全に書く関数もここにある（下の「サーバーの値を渡す（seed）」）。
 - **キャッシュ**: 描いたページを URL（パスと問い合わせ）と seed の組ごとに一定時間持ち、アプリの合図で捨てる。
-- **描画中の要求をアプリ自身が答える**: ページが描画中に `fetch("/api/…")` すると、その要求をソケットを通さずアプリの `app.fetch()` に回す（`AsyncLocalStorage` で描画中だと見分ける）。回さない形では、相対 URL を描画のオリジンで解決してから送る。
-- **Bun で state のモジュールを描画ごとに分ける**: Bun はモジュールをファイルのパスごとに 1 つしか持たないので、`<wcs-state src>` のファイルを描画ごとに隣へ写して読ませる。
+- **描画中の要求をアプリ自身が答える**: ページが描画中に `fetch("/api/…")` すると、その要求をソケットを通さずアプリの `app.fetch()` に回す（`AsyncLocalStorage` で描画中だと見分ける）。回さない形では、`@wcstack/server` が描画のオリジンで解決して送る。
 
 `node:` の組み込みと、このフォルダの中のファイルのほかは何も import しない。`renderToString` はアプリから受け取り、Hono も型の形で合わせるだけなので、どこのアプリからでも相対パスで読める（`import { wcstackSsr } from "../hono-wcstack/index.ts"`）。
 
@@ -79,7 +78,7 @@ app.get("/profile", ssr.handler(
 
 ## workerd（Cloudflare Workers）で使う
 
-[ssr.ts](ssr.ts) はそのまま動くが、`@wcstack/server` の happy-dom が動くように、バンドラーの `alias` で `vm` を [workerd-vm.js](workerd-vm.js) に向ける（wrangler の設定に `"alias": { "vm": "../hono-wcstack/workerd-vm.js" }`）。happy-dom の `Window` は作るたびに `node:vm` の `Script.runInContext` で組み込みの値を写すが、workerd の `node:vm` はスタブで、それが必ず投げる。`workerd-vm.js` は同じ写しを直接する（happy-dom 自身の `GlobalWindow` と同じ）。
+[ssr.ts](ssr.ts) はそのまま動く。`@wcstack/server` は 4.35 から workerd で描くので、`vm` の alias は要らない（2026-12-29 に外した）。
 
 ほかに、workerd では次のとおり（[../runtimes/workers-probe](../runtimes/workers-probe/README.md) で確かめた）。
 
@@ -87,7 +86,8 @@ app.get("/profile", ssr.handler(
 - インラインの `<script type="module">` の state は動かない（workerd は `data:` URL を `import()` しない）。
 - `AsyncLocalStorage` はタイマーをまたいで残り、`inProcess` はそのまま動く。
 - アプリの例は [ssr-news の「Cloudflare Workers（workerd）」](../ssr-news/README.md)。
-- vm とインラインの state は wcstack 本体に報告した（[wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852)）。修正の PR [#853](https://github.com/wcstack/wcstack/pull/853) では `@wcstack/server` が自分で vm を避けるので、その版（4.35）からは alias も `workerd-vm.js` も要らない。根の happy-dom にも、vm が動かないときの代わりの道を提案した（[capricorn86/happy-dom#2657](https://github.com/capricorn86/happy-dom/issues/2657)、再現は [../upstream/happy-dom-workerd](../upstream/happy-dom-workerd/README.md)）。
+- vm とインラインの state は wcstack 本体に報告し（[wcstack/wcstack#852](https://github.com/wcstack/wcstack/issues/852)）、4.35 で直った（インラインの state は、理由を言って失敗する）。
+- `@wcstack/server-lite` でも描ける。5.3.0 には、`url` を渡した描画の後で `fetch` が消える不具合がある（[wcstack/wcstack#1074](https://github.com/wcstack/wcstack/pull/1074)）。`inProcess` を渡していれば当たらない。
 
 ## 選択肢
 
@@ -102,19 +102,20 @@ app.get("/profile", ssr.handler(
 | `inProcess` | 描画中の、`origin` への要求を答える関数（`(request) => app.fetch(request, { render: true })`）。無ければネットワークへ送る |
 | `cacheTtl` | 描いたページを URL と seed の組ごとに持つ時間（ms）。既定 0（持たない） |
 | `statusOf` | 描いた body から HTTP の状態を決める関数。既定は上の 404 の判定 |
-| `copyStateModulesOnBun` | Bun で `<wcs-state src>` を描画ごとに写すか（既定 true） |
-| `onRender` | 描画のたびに `{ url, ms, bytes }` を受け取る |
+| `renderer` | `"auto"` なら、DOM の要らないページを文字列で描く（`@wcstack/server` 5.2 から）。`bootstraps` を渡したページは、いつも happy-dom |
+| `elements` | サーバーで動かす要素のパッケージ（`fetchElements`、`routerElements`）。`bootstraps` の代わり |
+| `onRender` | 描画のたびに `{ url, ms, bytes, renderer, reasons }` を受け取る。`renderer` は `"auto"` のときだけ入る |
 
-返すもの: `render(url, seeds?)`（`{ body, status, cached }`）、`invalidate(match)`、`handler(page, seeds?)`（GET のハンドラー。`seeds` はリクエストから seed を返す関数）。
+返すもの: `render(url, seeds?)`（`{ body, status, renderer, cached }`）、`invalidate(match)`、`handler(page, seeds?)`（GET のハンドラー。`seeds` はリクエストから seed を返す関数）。
 
 ## なぜこうなっているか
 
 - **`app.fetch()` に回す**: Hono のアプリは `Request` を受けて `Response` を返す関数なので、描画中の API 要求をソケット無しで答えられる。ssr-news の移植では、HTTP で自分自身へ送る形より描画が速かった（中央値 19 ms と 26 ms。ただしばらつきも同じくらい）。要求がネットワークから来たのか描画から来たのかを `c.env.render` で見分けられる。ネットワークからの要求には付けられない値なので、ログの区別などに使える。
-- **相対 URL を解決する**: `@wcstack/server` 4.34 までは、描画中の相対 URL の解決を `globalThis.URL` の差し替えに頼っていて、それを使うのは Node の `fetch` だけだった。Bun と Deno では、`inProcess` を使わない形で要求が失敗した（[wcstack/wcstack#850](https://github.com/wcstack/wcstack/issues/850)）。
-- **Bun で写す**: `@wcstack/server` は `?wcs-render=<n>` を付けて描画ごとに別のモジュールにするが、Bun は問い合わせ文字列を見ずにパスごとに 1 つしか持たない。写さないと全部の描画が 1 つの状態を共有し、前のリクエストのデータで描く（#850）。写しは元のファイルの隣に置くので、state の相対 import はそのまま解決される。名前にはプロセスをまたいで一意な UUID を入れる。
-- 後の 2 つは [wcstack/wcstack#851](https://github.com/wcstack/wcstack/pull/851) で `@wcstack/server` 自身が引き受ける。その版では、ここでの写しに害は無いが、[#898](https://github.com/wcstack/wcstack/pull/898) も入る 4.35 では無駄になる: server は `.js` の state を import せずに評価し、コンパイルしたものをファイルごとに取っておく。写しは描画のたびに別のファイルなので、毎回コンパイルし直す。4.35 に上げたら `copyStateModulesOnBun: false` にする。
+- 4.34 までのための 2 つ（相対 URL の解決と、Bun での state の写し）は、2026-12-29 に外した。4.35 からは `@wcstack/server` が自分で引き受ける（[#851](https://github.com/wcstack/wcstack/pull/851)、[#898](https://github.com/wcstack/wcstack/pull/898)）。
 
 ## 確かめたこと（2026-12-11、Hono 5.0.1）
+
+5.3.0 と Hono 5.0.6 での結果は [../README.md](../README.md) の「5.3.0 での続き」。
 
 ssr-news をこのモジュールで書き直し、wcstack 本体の spec（13 件）と ssr-news 独自の 2 件（prod.spec、errors.spec）を走らせた。2026-12-09 までは Hono 5.0.0-rc.1 で、errors.spec の無い 14 件。5.0.1 に上げるのに、このモジュールは変えていない。
 

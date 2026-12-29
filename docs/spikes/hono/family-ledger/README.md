@@ -4,6 +4,8 @@ wcstack の継ぎ目アプリ [`examples/family-ledger`](../../../../examples/fa
 
 見るところは二つ: `<wcs-upload>` と Hono の `parseBody()`・`bodyLimit()`、`<wcs-sse auto-reconnect>` と `streamSSE()`。
 
+2026-12-29 に Hono 5.0.6・wcstack 5.3.0 で走らせ直した（[../README.md](../README.md) の「5.3.0 での続き」）。以下はそれまでの記録。
+
 対象の版: Hono 5.0.1、`@hono/node-server` 2.1.11、wcstack 4.34.0。（5.0.0-rc.1 で書いた。5.0.1 へは、コードを変えずに上がった — 2026-12-11）
 
 ## 動かす
