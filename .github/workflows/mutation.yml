@@ -3,7 +3,8 @@ name: Mutation (observe)
 # Mutation testing on the lines a pull request changes: each is broken a little, and a change no test notices is said on
 # the diff and in the job summary (docs/verification-practices-study.md §4.7). Coverage says a test ran the line, not
 # that a test checked what it did. Observe mode: a finding never fails the pull request. Many findings are gaps in the
-# tests; some change nothing a test could see.
+# tests; some change nothing a test could see. Which is which is judged once a week, over the merged pull requests: the
+# `mutation-report` skill reads these jobs' logs.
 on:
   pull_request:
     branches: [main]
@@ -128,6 +129,8 @@ jobs:
             --exclude 'src/core/sensorLifecycle.ts' \
             | sed -uE "s#^(::[a-z]+ file=)#\1packages/$PACKAGE/#" \
             | tee "$RUNNER_TEMP/mutation.txt"
+      # The list in mutator's text stops at 20 a group. The `gap` lines have every one, with its key and its place, in
+      # the summary and in the log, where scripts/mutation-report.mjs reads them.
       - name: Job summary
         if: ${{ !cancelled() }}
         env:
@@ -139,7 +142,8 @@ jobs:
             echo
             echo '```'
             sed -n '/^mutants:/,$p' "$RUNNER_TEMP/mutation.txt" | grep -v '^::' || echo 'no result (see the log)'
+            sed -nE 's/^::[a-z]+ file=([^,]+),line=([0-9]+),col=([0-9]+),.*,title=([^:]+)::(.*) \((.*; )?if equivalent: mutator accept ([^ ]+) --reason.*/gap \7 \1:\2:\3 [\4] \5/p' "$RUNNER_TEMP/mutation.txt"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           # said, because the step above cannot fail the job
           if [ "$OUTCOME" != success ]; then echo "::warning title=Mutation ($PACKAGE)::mutator did not finish ($OUTCOME): see its log"; fi

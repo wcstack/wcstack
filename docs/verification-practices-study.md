@@ -233,13 +233,21 @@ The coverage thresholds are close to 100 %, but coverage only says that a test r
 - **The changed lines only.** `state` alone has 16,742 mutants, and running them all would take about a day.
 - **Not on pull requests to `release/**`.** One that merges main would go over the lines main's own pull requests already did.
 - **Left out:** the generated copies (`src/protocol/`, `operationLane.ts`, `platformCapability.ts`), and `mcp` (its baseline alone takes over a minute, and none of its mutants has been tried yet).
-- **At most ten warnings a step.** That is GitHub's limit; the job summary has them all.
+- **At most ten warnings a step.** That is GitHub's limit; the job summary has them all (since the `gap` lines below: mutator's own list stops at 20 a group).
 
 This job alone uses Node 24. It installs mutator and Vitest 4.1 without saving them: three lockfiles have a Vitest older than 4.1, which cannot run single tests by id.
 
 **Updated 2026-12-29: mutator 0.5.15 on Vitest 4.1, four sessions.** mutator 0.5.10 needed Vitest 5, and on it the tests of `state` (46 failures, since `string/page.test.ts` came with its snapshots) and `server` (2) failed before any mutant ran: from #1053 on, a change to `state` got no result, only a warning that mutator did not finish. mutator now also supports Vitest 4, so the job runs the tests as CI does, and `testing` is no longer left out.
 
 The update alone does not make a run faster: over #1047's change to `state`, 192 mutants (0.5.10) and 194 (0.5.15) were done in the same 300 s. The sessions do. On the four CPUs of this measurement the first 191 of the 219 mutants took 3 min 9 s with four sessions against 4 min 42 s with two, both with the dry run (about 80 s); of the 28 slow ones left, 280 s did 11 against 7; `router` over #1065 took 141 s against 161 s. The verdicts were the same.
+
+**The results are analysed and reported (the author, 2026-12-29).** The author analysed the results of the first 29 pull requests with a job (126 jobs, 830 survivors, 9 jobs that had stopped before any mutant) and found, beside one survivor in `storage`, a defect: an error lost when a save fails inside a notification. The list alone did not say it, and nobody was reading the list. So the author made the analysis a step of its own. Its form was chosen by Claude, for the author to change:
+
+- **When: once a week, over the pull requests merged since the last report.** Not on each pull request: the job is in observe mode and holds nothing back, and a gap is judged better with the ones around it.
+- **Who: Claude, with the `mutation-report` skill** (`.claude/skills/mutation-report/`). CI cannot do it: telling a defect from a gap in the tests, or from a change nothing can see, means running the code.
+- **Where: one issue per report**, with the order of fixes, the evidence for each, and what was not measured. The fixes are pull requests of their own.
+- **From what: `scripts/mutation-report.mjs`**, which reads the jobs' logs. It counts the jobs that tried nothing apart from those that found nothing. The job now writes a `gap` line for each undetected mutant, with its key and its place. Over the author's period it gives the author's numbers.
+- **What is judged once stays judged:** a mutant the author agrees is equivalent goes in the package's `mutator.accepted.json`, with the reason.
 
 ### 4.8 The e2e browsers, and a weekly run on the latest ones (decided 2026-12-25)
 
