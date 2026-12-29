@@ -178,7 +178,7 @@ Without a manifest, a page with an empty list gets a warning on the correct bind
 In the order recommended.
 
 1. **Add a file to `server-lite` that runs outside Node.** The author chose this on 2026-12-29, answering the same question of the Rails study. It should meet the conditions in 3.
-2. **Whether to add guides for Laravel Go and Laravel Rust.** The apps exist and pass the tests. Both are in beta and may change before their stable release. What 2 says about comments in Go belongs in the `markup-1` document too.
+2. **Guides for Laravel Go and Laravel Rust.** The author chose them on 2026-12-29, and they are there ([Go](./server-frameworks/laravel-go.md), [Rust](./server-frameworks/laravel-rust.md)). Both are in beta: look at the guides again when the stable releases are out.
 3. **A package for Laravel on PHP.** Not urgent, as FFI is not available everywhere. For now, use `markup-1` or Node beside the app.
 
 ## 6. Not checked

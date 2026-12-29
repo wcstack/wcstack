@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { attachFailedRequests } from "./helpers";
 
-// examples/server-frameworks — 同じ注文アプリを Hono・Django・Rails・Laravel で書いたもの（docs/server-frameworks.md）。
+// examples/server-frameworks — 同じ注文アプリを Hono・Django・Rails・Laravel（PHP・Go・Rust）で書いたもの（docs/server-frameworks.md）。
 // どのサーバーにも同じテストを通す。サーバーが描いた HTML に wcstack が足すこと（JS なしでも注文できる、検証はサーバー）と、
 // 一覧を JSON から描いてサーバーへ書き戻すこと（CSRF のトークン付き）を確かめる。
 //
-// Python・Ruby・PHP とそれぞれの依存が要るので、SERVER_FRAMEWORKS に名前を並べたものだけを動かす
-// （.github/workflows/server-frameworks.yml が 4 つとも入れて動かす）。CDN の wcstack は packages/wcstack/dist で答える。
+// Python・Ruby・PHP・Go・Rust とそれぞれの依存が要るので、SERVER_FRAMEWORKS に名前を並べたものだけを動かす
+// （.github/workflows/server-frameworks.yml がどれも入れて動かす）。CDN の wcstack は packages/wcstack/dist で答える。
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
 const EXAMPLES = resolve(ROOT, "examples/server-frameworks");
 const PORT = 8310 + 10 * Number(process.env.TEST_PARALLEL_INDEX ?? 0);
@@ -23,6 +23,9 @@ const SERVERS: Record<string, { port: number; command: (port: number) => [string
   rails: { port: PORT + 2, command: (port) => ["bundle", ["exec", "puma", "-b", `tcp://127.0.0.1:${port}`]] },
   // what `php artisan serve` starts, without the process between
   laravel: { port: PORT + 3, cwd: "public", command: (port) => ["php", ["-S", `127.0.0.1:${port}`, `../${LARAVEL_ROUTER}`]] },
+  // built beforehand (go build -o app . / cargo build); both read SERVER_PORT
+  "laravel-go": { port: PORT + 4, command: () => ["./app", []] },
+  "laravel-rust": { port: PORT + 5, command: () => ["target/debug/shop", []] },
 };
 const wanted = (process.env.SERVER_FRAMEWORKS ?? "").split(",").filter(Boolean);
 const FRONT = ["order.js", "orders.js", "style.css"];
@@ -31,9 +34,11 @@ const FRONT_DIRS: Record<string, (file: string) => string> = {
   django: (file) => `shop/static/shop/${file}`,
   rails: (file) => (file.endsWith(".css") ? `app/assets/stylesheets/${file}` : `app/javascript/${file}`),
   laravel: (file) => `public/${file}`,
+  "laravel-go": (file) => `public/${file}`,
+  "laravel-rust": (file) => `public/${file}`,
 };
 
-test("4つのサーバーの JS と CSS は同じ", () => {
+test("どのサーバーの JS と CSS も同じ", () => {
   for (const file of FRONT) {
     const [first, ...rest] = Object.entries(FRONT_DIRS).map(([name, at]) => readFileSync(resolve(EXAMPLES, name, at(file)), "utf8"));
     for (const other of rest) expect(other).toBe(first);
@@ -51,7 +56,7 @@ for (const [name, { port, command, cwd }] of Object.entries(SERVERS)) {
 
     test.beforeAll(async () => {
       const [file, args] = command(port);
-      server = spawn(file, args, { cwd: resolve(EXAMPLES, name, cwd ?? "."), env: { ...process.env, PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+      server = spawn(file, args, { cwd: resolve(EXAMPLES, name, cwd ?? "."), env: { ...process.env, PORT: String(port), SERVER_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
       for (const stream of [server.stdout, server.stderr]) stream?.on("data", (chunk: Buffer) => { output = (output + chunk).slice(-4000); });
       await expect(async () => {
         if (server.exitCode !== null) throw new Error(`${name} exited with ${server.exitCode}: ${output}`);

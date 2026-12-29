@@ -69,6 +69,8 @@ Documents do not move to an archive: sources, tests and READMEs name them by pat
 | [server-frameworks/django.md](./server-frameworks/django.md) | [django.ja.md](./server-frameworks/django.ja.md) |
 | [server-frameworks/rails.md](./server-frameworks/rails.md) | [rails.ja.md](./server-frameworks/rails.ja.md) |
 | [server-frameworks/laravel.md](./server-frameworks/laravel.md) | [laravel.ja.md](./server-frameworks/laravel.ja.md) |
+| [server-frameworks/laravel-go.md](./server-frameworks/laravel-go.md) | [laravel-go.ja.md](./server-frameworks/laravel-go.ja.md) |
+| [server-frameworks/laravel-rust.md](./server-frameworks/laravel-rust.md) | [laravel-rust.ja.md](./server-frameworks/laravel-rust.ja.md) |
 | [islands.md](./islands.md) | [islands.ja.md](./islands.ja.md) |
 | [forms.md](./forms.md) | [forms.ja.md](./forms.ja.md) |
 | [long-lists.md](./long-lists.md) | [long-lists.ja.md](./long-lists.ja.md) |

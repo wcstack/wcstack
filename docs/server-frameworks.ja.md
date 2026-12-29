@@ -11,8 +11,10 @@
 | Django | [server-frameworks/django.ja.md](./server-frameworks/django.ja.md) | [django/](../examples/server-frameworks/django/) |
 | Rails | [server-frameworks/rails.ja.md](./server-frameworks/rails.ja.md) | [rails/](../examples/server-frameworks/rails/) |
 | Laravel | [server-frameworks/laravel.ja.md](./server-frameworks/laravel.ja.md) | [laravel/](../examples/server-frameworks/laravel/) |
+| Laravel Go | [server-frameworks/laravel-go.ja.md](./server-frameworks/laravel-go.ja.md) | [laravel-go/](../examples/server-frameworks/laravel-go/) |
+| Laravel Rust | [server-frameworks/laravel-rust.ja.md](./server-frameworks/laravel-rust.ja.md) | [laravel-rust/](../examples/server-frameworks/laravel-rust/) |
 
-4 つの使用例は同じ小さなアプリ（コーヒー豆の注文）で、同じブラウザーテストを通っています（[README](../examples/server-frameworks/README.ja.md)）。
+使用例はどれも同じ小さなアプリ（コーヒー豆の注文）で、同じブラウザーテストを通っています（[README](../examples/server-frameworks/README.ja.md)）。
 
 ## ほかのサーバー
 

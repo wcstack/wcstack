@@ -70,7 +70,7 @@ Spaces and line breaks between the marks and the template, and around a row, do 
 - **Marks that do not pair stop the initialization.** The server's HTML stays as it was, and the error names the mark.
 - **What was typed before the script arrived stays**, and goes to the state.
 - **`$connectedCallback` runs.** With `@wcstack/server`'s output it does not, because the server ran it.
-- **Do not minify comments away.** The marks are comments.
+- **Do not minify comments away.** The marks are comments. Go's `html/template` drops the ones in a template: write them as values there ([how](./server-frameworks/laravel-go.md#notes-for-laravel-go)).
 - **Not inside a Light DOM component.**
 - A `/core` page installs the `ssr` add-on (`@wcstack/state/features/ssr`). `/auto` has it.
 
