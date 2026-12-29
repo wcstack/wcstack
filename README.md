@@ -364,7 +364,7 @@ For production, pin the version and add an `integrity` attribute. `dist/auto.min
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.2.1/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.3.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -374,7 +374,7 @@ Using several packages? The **`wcstack` entry bundle** packs the SPA core — st
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.2.1/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.3.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 

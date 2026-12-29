@@ -2416,4 +2416,29 @@ describe("wcs-fetch:response はエラー時にも発火する（例の成功ガ
       revokeSpy.mockRestore();
     }
   });
+
+  it("取得の途中で外すと loading を false に戻して知らせ、つなぎ直した後の取得はまた true から始まる", async () => {
+    fetchSpy.mockImplementation((_url: any, init: any) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const el = document.createElement("wcs-fetch") as Fetch;
+    el.setAttribute("url", "/api/slow");
+    el.setAttribute("manual", "");
+    const told: boolean[] = [];
+    el.addEventListener("wcs-fetch:loading-changed", (e) => told.push((e as CustomEvent).detail));
+    document.body.appendChild(el);
+
+    const first = el.fetch();
+    el.remove();
+    expect(told).toEqual([true, false]);
+    expect(el.loading).toBe(false);
+    await first;
+    expect(told).toEqual([true, false]);
+
+    document.body.appendChild(el);
+    void el.fetch();
+    expect(told).toEqual([true, false, true]);
+    el.remove();
+    expect(told).toEqual([true, false, true, false]);
+  });
 });

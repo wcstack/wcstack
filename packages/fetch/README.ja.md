@@ -362,7 +362,7 @@ get fieldErrors() {
 | `loading` | `boolean` | リクエスト実行中は `true` |
 | `error` | `WcsFetchHttpError \| Error \| null` | HTTP またはネットワークエラー |
 | `status` | `number` | HTTP ステータスコード |
-| `objectURL` | `string \| null` | `response-type="blob"` のレスポンスに対する管理された object URL。それ以外は `null`。Core が新しいレスポンスごとと dispose 時に前の URL を revoke するため、ライフサイクル管理なしで `<img src>` に直接バインドできる |
+| `objectURL` | `string \| null` | `response-type="blob"` のレスポンスに対する管理された object URL。それ以外は `null`。新しいレスポンスごとに、5.3（未リリース）からは要素が文書から外れたときにも revoke するため（5.2 までは次のレスポンスまで残った）、ライフサイクル管理なしで `<img src>` に直接バインドできる。要素のある所で表示する |
 | `errorInfo` | `WcsIoErrorInfo \| null` | 直近の失敗の serializable な taxonomy（安定 `code` / `phase` / `recoverable`）、または `null`。追加的で `error` の shape は不変。`wcs-fetch:error-info-changed` を発火 |
 
 > **注意:** HTTP エラー時は `value` が `null` にリセットされ、`status` にエラーコードが
