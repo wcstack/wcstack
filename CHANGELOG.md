@@ -8,6 +8,16 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+## [5.3.0] — 2026-12-29
+
+**5.3 draws more pages without a DOM: those with volumes, and those whose state reads `location`.** The page the guides for other servers build is one of them. Nothing that 5.0 – 5.2 document is removed, no default changes, and no package is new. `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension stays at 3.2.0.
+
+### Upgrading
+
+- Deploy `@wcstack/server` and the client together, as with every minor: a 5.3 client discards the snapshot of a 5.2 server and draws the page again.
+- `@wcstack/server` with `renderer: "auto"`: more pages take the text renderer (`onDecision` tells which). The HTML is the same.
+- `@wcstack/fetch`: an `objectURL` no longer works once its `<wcs-fetch>` has left the page (see Fixed). Show the image where the element is.
+
 ### Added
 
 - `@wcstack/server-lite`, and `renderer: "auto"` of `@wcstack/server`: **pages with volumes are drawn without a DOM** (`<wcs-state mount="p">`), and so are those whose state says `$behavior: { enableMustache: false }`. The page the guides for other servers build — its data as JSON under `mount="page"` — is one: a list of 1,000 orders takes about 11 ms, where happy-dom takes about 217. A volume that fails to load or to graft is reported, and the page is drawn without it, as in a browser. A `$behavior` the code computes is still refused.
@@ -16,6 +26,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Fixed
 
 - `@wcstack/storage`: **an error raised while another tab's value is being told stays.** A save that failed inside the `rejected` change (`wcs-storage:rejected-changed`) of a value from another tab — a full quota, a value JSON cannot write — had its `error` and `errorInfo` cleared right after, so it looked saved; an invalid `type` given there was lost in the same way.
+- `@wcstack/fetch`: **the `objectURL` of a `response-type="blob"` is released when the element leaves the page**, as the README said. It was kept until the next response, and so was the blob, for as long as the page was open.
+- `@wcstack/fetch`: `loading` turns `false` at once when the element leaves the page during a request, not a moment later.
+- `@wcstack/autoloader`: a loader that the import map names and the page does not have is reported as such (`Loader not found: …`). The message was about redirection.
+- `@wcstack/devtools`: a `;`, `:` or `|` inside a quoted filter argument no longer cuts the binding in two in the list of declared bindings.
 
 ## [5.2.1] — 2026-12-29
 
@@ -2438,7 +2452,8 @@ Repairs from the pre-release quality loop, all with tests: `setInitialState` on 
 
 1.29.0 and earlier predate this file. Their contents are in the merged pull requests (`gh pr list --state merged`) and the git history; each GitHub Release page carries the SRI digests for that version.
 
-[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.2.1...HEAD
+[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.3.0...HEAD
+[5.3.0]: https://github.com/wcstack/wcstack/compare/v5.2.1...v5.3.0
 [5.2.1]: https://github.com/wcstack/wcstack/compare/v5.1.0...v5.2.1
 [5.1.0]: https://github.com/wcstack/wcstack/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/wcstack/wcstack/compare/v4.37.1...v5.0.0

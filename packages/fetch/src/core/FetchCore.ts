@@ -118,6 +118,9 @@ export class FetchCore extends EventTarget {
       this._revokeObjectURL(this._objectURL);
       this._objectURL = null;
     }
+    // The aborted request can no longer claim its end (the owner generation moved), so it
+    // is published here (timing-and-firing-contract §22.2): state would keep `loading`.
+    if (this._loading) this._setLoading(false);
   }
 
   get value(): any {

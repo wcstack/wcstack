@@ -53,8 +53,10 @@ function command(e: Env, name: string): boolean {
       if (latest && latest.outcome === null && e.disposed === null) latest.outcome = "abort";
       e.core.abort();
     } else {
+      const sent = e.requests.length;
       e.core.dispose();
-      e.disposed = values(e);
+      // dispose が知らせる loading のリスナーが次の要求を出したら、それは生きた要求
+      if (e.requests.length === sent) e.disposed = values(e);
     }
   } catch (error) {
     e.threw = `${name}: ${String(error)}`;
