@@ -19,7 +19,11 @@ export type Loaders = { full: () => Promise<{ renderToString: typeof Full }>; li
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const orders = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `Name ${i}`, summary: "2 × Ethiopia", total: 2760, collected: i % 2 === 0 }));
-const load = async (n: number, wait: number) => { if (wait) await sleep(wait); return { orders: orders(n) }; };
+// `v`: no two requests have the same data. server-lite keeps what it read of a page by the page's whole HTML, the seed
+// included, so a bench whose data stays the same measures only the pages it has kept. SAME=1 does that
+let requests = 0;
+const SAME = typeof process !== "undefined" && process.env.SAME === "1";
+const load = async (n: number, wait: number) => { if (wait) await sleep(wait); return { v: SAME ? 0 : ++requests, orders: orders(n) }; };
 const seed = (data: unknown) => `<script type="application/json" id="seed">${JSON.stringify(data).replace(/</g, "\\u003c")}</script><wcs-state mount="page" state="seed"></wcs-state>`;
 const list = (src: string) => `<wcs-state enable-ssr src="${src}"></wcs-state><p><b data-wcs="textContent: waiting"></b> waiting</p>
 <table><tbody><template data-wcs="for: page.orders"><tr data-wcs="class.collected: .collected"><td data-wcs="textContent: .id"></td><td data-wcs="textContent: .name"></td><td data-wcs="textContent: .summary"></td><td data-wcs="textContent: .total|locale(en-US)"></td><td><button type="button" data-wcs="textContent: .action; onclick: toggle"></button></td></tr></template></tbody></table>`;
@@ -28,7 +32,10 @@ const layout = (body: unknown) => html`<!doctype html><html lang="en"><head><tit
 const jsxList = components(jsx as never, "class"), reactList = components(createElement as never, "className");
 const json = (data: unknown) => `<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
-export function benchApp(loaders: Loaders) {
+export function benchApp({ file, ...given }: Loaders) {
+  // once: an import() for each request is not free, even of a module that is loaded
+  const kept: Partial<{ full: ReturnType<Loaders["full"]>; lite: ReturnType<Loaders["lite"]> }> = {};
+  const loaders = { file, full: () => (kept.full ??= given.full()), lite: () => (kept.lite ??= given.lite()) };
   const app = new Hono();
   app.onError((e, c) => c.text(`ERR ${e.stack}`, 500));
   app.get("/api/orders", async (c) => c.json(await load(Number(c.req.query("n")), Number(c.req.query("wait") ?? 0))));

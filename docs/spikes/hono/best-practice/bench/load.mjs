@@ -28,7 +28,7 @@ const cases = (process.env.CASES ?? "20:0,1000:0,20:50").split(",").map((c) => c
 for (const [n, wait] of cases) for (const way of ways) {
   const path = `/${way}?n=${n}&wait=${wait}`;
   try {
-    await run(path, 4, MS / 3); // warm up
+    await run(path, 32, Number(process.env.WARM ?? 3000)); // the JIT needs thousands of small pages: with less, all of them look slow
     const one = await run(path, 1, MS), many = await run(path, Number(process.env.CONC ?? 32), MS);
     console.log([RUNTIME, `n=${n}`, `wait=${wait}`, way.padEnd(8), `1 conn p50 ${one.p50} ms`, `32 conn ${many.rps} req/s p50 ${many.p50} p95 ${many.p95} ms`, `${one.bytes} B`].join(" | "));
   } catch (e) { console.log(RUNTIME, path, "FAILED", e.message.slice(0, 300)); }
