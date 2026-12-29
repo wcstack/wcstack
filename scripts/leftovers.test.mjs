@@ -26,3 +26,8 @@ test('src のどこからも使われないファイルだけを挙げる（テ�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('mq trial: A is not here', async () => {
+  const { existsSync } = await import('node:fs');
+  if (existsSync(new URL('./mq-trial-a.txt', import.meta.url))) throw new Error('A is here');
+});
