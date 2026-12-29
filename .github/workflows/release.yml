@@ -207,14 +207,28 @@ jobs:
           fi
 
       # The credential of the last push, tried while nothing is published: a deleted key or an app that is no longer
-      # installed stops the run here. The token itself is not used.
+      # installed stops the run here, and so does a rule of the branch that has lost the app from its bypass list.
       - name: Check the release app
+        id: app_check
         if: ${{ vars.RELEASE_APP_ID != '' }}
         uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
+      - name: Check that the release app may push to the branch
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app_check.outputs.token }}
+        run: |
+          set -euo pipefail
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$GITHUB_REF_NAME" --jq '[.[].ruleset_id] | unique | .[]'); do
+            bypass=$(gh api "repos/$GITHUB_REPOSITORY/rulesets/$id" --jq .current_user_can_bypass)
+            if [ "$bypass" != always ]; then
+              echo "::error::The release app is not on the bypass list of ruleset $id ($bypass): the push after the publish would be refused. Nothing was published."
+              exit 1
+            fi
+          done
 
       - name: Install dependencies
         run: |
