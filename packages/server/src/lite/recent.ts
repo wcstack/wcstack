@@ -7,8 +7,10 @@
 /** 覚えるものの数の上限。HTML も inline の本文も、リクエストごとに違うことがある（テンプレートが値を埋める） */
 const KEPT = 200;
 
+export type Recent<T> = (key: string, make: () => T) => T;
+
 /** 作ったものを、使われた順に {@link KEPT} 個まで覚える */
-export function recent<T>(): (key: string, make: () => T) => T {
+export function recent<T>(): Recent<T> {
   const kept = new Map<string, T>();
   return (key, make) => {
     let value = kept.get(key);

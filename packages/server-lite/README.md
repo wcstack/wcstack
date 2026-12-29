@@ -85,6 +85,40 @@ const body = await renderToString(html, { url: ORIGIN + pathname + search, eleme
 
 For any other element that must run on the server, use `@wcstack/server`: with `renderer: "auto"` it takes the same `elements`, draws the pages above in this way, and [the others with a DOM](https://github.com/wcstack/wcstack/tree/main/packages/server#rendering-without-a-dom).
 
+## Read the page once: `compile()`
+
+Since 5.4 (not released yet). A page whose HTML is the same for every request, but for its data, can be read at start. Each request then gives only the data:
+
+```js
+import { compile } from "@wcstack/server-lite";
+import orders from "./public/state/orders.js"; // the file the browser reads
+
+const page = compile(`
+  <script type="application/json" id="seed"></script>
+  <wcs-state mount="page" state="seed"></wcs-state>
+  <wcs-state enable-ssr src="/state/orders.js"></wcs-state>
+  <ul><template data-wcs="for: page.orders"><li>{{ .name }}</li></template></ul>
+`, { states: { "/state/orders.js": orders } });
+
+// for each request
+const body = await page.render({ seed: { orders: await readOrders() } });
+```
+
+**An imported state is evaluated once, at start, and its module is shared between requests.** Every render works on a copy of the object, with its plain objects and arrays at every depth. What the copy does not reach is shared by every user, so keep nothing of a request there:
+
+- a variable at the top of the file, written by a method: `let user;`
+- a `Map`, a `Set`, a `Date` or an instance of a class held in the state. Make it in `$connectedCallback`, or give plain data
+- the object by its own name: in `const state = { … }; export default state;`, a method that says `state.count` reads the original, not the copy. Say `this.count`
+
+`renderToString()` evaluates the module for each render and shares none of these.
+
+- The HTML is the one `renderToString()` gives for the page with the data written in it, and the browser does the same with it.
+- `data` has a value for each empty `<script type="application/json" id="…">`, by its id. It is written as JSON, with its `<` escaped. A block without data, or data whose block the page lacks, is a `TypeError`. Put the blocks outside `<template>`, `<svg>` and elements with a binding.
+- A key of `states` is the text of `src=` as written, and its value what the file exports as default. No file is read, so there is no `resolveModule`. An inline `<script type="module">` is refused: write the state in a file.
+- `compile()` throws the `UnsupportedPageError` of a page it cannot draw, so a mistake shows at start. Two things show at `render()`: what depends on the route of a `<wcs-router>`, and the `{{ }}` of a page whose root state is a data block.
+- The code of the state is not read. `location` and the names of the DOM do not exist there: `document.title` fails the render, while `typeof document` and `this.$stateElement` are `undefined`. To be told first, give the page and the file to `checkPage()` in a test.
+- `render(data, options)` takes `url`, `baseUrl`, `baseHref` and `timeoutMs`; `compile(html, options)` takes `states` and `elements`.
+
 ## Options
 
 | Option | |

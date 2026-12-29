@@ -85,6 +85,40 @@ const body = await renderToString(html, { url: ORIGIN + pathname + search, eleme
 
 ほかの要素をサーバーで動かしたいときは、`@wcstack/server` を使ってください。`renderer: "auto"` にすると、同じ `elements` を受け取り、上のページはこの描き方で、[ほかのページは DOM で](https://github.com/wcstack/wcstack/blob/main/packages/server/README.ja.md#dom-を使わない描画)描きます。
 
+## ページを 1 度だけ読む: `compile()`
+
+5.4（未リリース）から。データのほかはどのリクエストでも同じページは、起動時に読んでおけます。リクエストごとに渡すのはデータだけです。
+
+```js
+import { compile } from "@wcstack/server-lite";
+import orders from "./public/state/orders.js"; // ブラウザーが読むのと同じファイル
+
+const page = compile(`
+  <script type="application/json" id="seed"></script>
+  <wcs-state mount="page" state="seed"></wcs-state>
+  <wcs-state enable-ssr src="/state/orders.js"></wcs-state>
+  <ul><template data-wcs="for: page.orders"><li>{{ .name }}</li></template></ul>
+`, { states: { "/state/orders.js": orders } });
+
+// リクエストごとに
+const body = await page.render({ seed: { orders: await readOrders() } });
+```
+
+**import した状態は起動時に 1 度だけ評価され、そのモジュールはリクエストの間で共有されます。** 描画は、状態のオブジェクトの写し（ただのオブジェクトと配列は中まで）を使います。写しの届かない次の所は、すべての利用者で共有になります。リクエストのものを置かないでください。
+
+- ファイルの一番上の変数に、メソッドが書くもの: `let user;`
+- 状態が持つ `Map`・`Set`・`Date`・クラスのインスタンス。`$connectedCallback` で作るか、ただのデータにします
+- 自分の名前で指したオブジェクト。`const state = { … }; export default state;` のメソッドで `state.count` と書くと、写しではなく元のオブジェクトを読みます。`this.count` と書きます
+
+`renderToString()` はモジュールを描画ごとに評価するので、どれも共有しません。
+
+- HTML は、同じデータを書いたページを `renderToString()` に渡したときと同じで、ブラウザーの動きも同じです。
+- `data` は、空の `<script type="application/json" id="…">` の id ごとの値です。`<` をエスケープした JSON で書きます。データの無いブロックも、ページにブロックの無いデータも `TypeError` です。ブロックは、`<template>`・`<svg>`・束縛のある要素の外に置きます。
+- `states` のキーは `src=` に書いた文字列そのもの、値はそのファイルが `export default` するものです。ファイルは読まないので、`resolveModule` はありません。inline の `<script type="module">` は断ります。状態はファイルに書いてください。
+- 描けないページは、`compile()` が `UnsupportedPageError` を投げるので、起動時に分かります。`render()` で分かるのは 2 つだけです。`<wcs-router>` のルートで変わる所と、ルートの状態がデータブロックのページの `{{ }}` です。
+- 状態のコードは読みません。そこには `location` も DOM の名前もありません。`document.title` は描画が失敗し、`typeof document` と `this.$stateElement` は `undefined` です。先に知りたいときは、テストでページとファイルを `checkPage()` に渡します。
+- `render(data, options)` は `url`・`baseUrl`・`baseHref`・`timeoutMs` を、`compile(html, options)` は `states` と `elements` を受け取ります。
+
 ## オプション
 
 | オプション | |

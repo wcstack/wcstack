@@ -1,16 +1,9 @@
-import { drawPage, UnsupportedPageError, type Reason } from '@wcstack/state/string';
-import { Budget, DEFAULT_TIMEOUT_MS } from './budget';
+import { UnsupportedPageError, type Reason } from '@wcstack/state/string';
+import { draw, type RequestOptions } from './draw';
 import { loadStates } from './loadState';
 import { prepare, type PageOptions } from './page';
-import { withRequestFetch } from './requestFetch';
 
-export interface RenderOptions extends PageOptions {
-  /**
-   * 描き終わるのを待つ上限（ミリ秒・既定 30,000）。`0` 以下・`NaN`・2^31−1 より大きい値は無制限（`setTimeout` は
-   * それより大きい値を 1 ms に丸める）。
-   */
-  timeoutMs?: number;
-}
+export interface RenderOptions extends PageOptions, Pick<RequestOptions, 'timeoutMs'> {}
 
 export interface PageCheck {
   /** `renderToString` がこのページを描けるか */
@@ -29,18 +22,11 @@ export async function renderToString(html: string, options: RenderOptions = {}):
   if ('bootstraps' in options && options.bootstraps !== undefined) {
     throw new TypeError('[@wcstack/server-lite] "bootstraps" define elements in a DOM, and there is none here: pass "elements" (fetchElements of @wcstack/fetch/server-lite, routerElements of @wcstack/router/server-lite), or use @wcstack/server.');
   }
-  const { url, baseUrl, baseHref, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
-  const origin = baseUrl ?? (url === undefined ? undefined : new URL(url).origin);
-  const budget = new Budget(timeoutMs);
-  const draw = async (): Promise<string> => {
-    const prepared = await prepare(html, options);
-    if (prepared.reasons.length > 0) throw new UnsupportedPageError(prepared.reasons);
-    const { state, volumes } = await loadStates(prepared, url);
-    return drawPage(prepared.page, state, {
-      url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, volumes, wait: budget.wait,
-    });
-  };
-  return budget.within(withRequestFetch(origin, draw));
+  return draw(options, async () => {
+    const { page, requests, reasons, ...sources } = await prepare(html, options);
+    if (reasons.length > 0) throw new UnsupportedPageError(reasons);
+    return { page, requests, ...(await loadStates(sources, options.url)) };
+  });
 }
 
 /** ページを描けるかを、ページのコードを動かさずに調べる。理由は見つけた分をすべて返す（CI でページごとに呼ぶためのもの） */

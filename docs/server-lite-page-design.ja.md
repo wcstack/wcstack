@@ -3,7 +3,7 @@
 
 [English](./server-lite-page-design.md)
 
-- **状態**: 提案（2026-12-29）。まだ作っていない。§8 に、著者に決めてほしいことがある。
+- **状態**: §8 は、2026-12-29 に勧めのとおり決まった。`compile` と `page.render` は作った（5.4、未リリース。使い方は [README](../packages/server-lite/README.ja.md#ページを-1-度だけ読む-compile)）。`revive`（§4）はまだ。
 - **一言で**: ページの HTML と状態を起動時に 1 度だけ読み、リクエストごとにはデータだけを渡して描く。読んだ結果はファイルに保存でき、保存したものからは HTML の解析器もコードの解析器も使わずに描ける。
 - **根拠**: 2026-12-29 の試作。数字はその実測（Node 22）で、製品のコードの数字ではない。
 
@@ -42,9 +42,9 @@ const page = compile(`
 app.get("/orders", async (c) => c.html(layout(await page.render({ seed: { orders: await db.orders() } }))));
 ```
 
-- `compile(html, { states, elements })` は同期で、描けないページなら、`renderToString` と同じ `UnsupportedPageError`（理由と場所つき）を投げる。起動時に分かる。
+- `compile(html, { states, elements })` は同期で、描けないページなら、`renderToString` と同じ `UnsupportedPageError`（理由と場所つき）を投げる。起動時に分かる。`render` まで分からないのは 2 つ: URL から準備するパッケージ（router）のあるページは、描き方がルートで変わる。ルートの状態がデータブロックのページの `{{ }}` は、読むかどうかをデータの `$behavior` が決める。
 - `states` のキーは、`<wcs-state src>` に書いた文字列そのもの。URL の解決もファイルの読み込みもしないので、`baseUrl`・`baseHref`・`resolveModule` は要らない。`states` に無い `src` は、描けない理由になる。
-- `page.render(data, { url, baseUrl, timeoutMs })` の `data` は、`<script type="application/json" id="…">` の id ごとの値。HTML には空で書いておく。JSON への変換と `<` のエスケープは `render` がするので、書き忘れが無い。
+- `page.render(data, { url, baseUrl, timeoutMs })` の `data` は、`<script type="application/json" id="…">` の id ごとの値。HTML には空で書いておく。JSON への変換と `<` のエスケープは `render` がするので、書き忘れが無い。`<template>`・`<svg>`・束縛のある要素の中のブロックは断る。そこでは、中身がそのまま書かれない。
 - 空のブロックに `data` が無い、`data` の id がページに無い、は、どちらもエラー。片方だけ直した間違いが、空のページにならない。
 - HTML のほかの所は、描くたびに変えられない。変わる値は状態から束縛する。ページの外側（`<head>` や共通の枠）は、これまでどおり呼び出し側が書く。
 
@@ -55,7 +55,7 @@ app.get("/orders", async (c) => c.html(layout(await page.render({ seed: { orders
 状態のオブジェクトは起動時に 1 度だけ評価され、すべてのリクエストが同じものを指す。エンジンは状態へ書くので、そのまま使うと、前の利用者のデータが次のページに出る。描画ごとに写しを作る。
 
 - 写し方は `createHeadlessState` と同じ（[headless-state-design.ja.md](./headless-state-design.ja.md)）: getter はそのまま、オブジェクトと配列は中まで写し、クラスのインスタンス・`Date`・関数は共有する。同じ関数を使い、もう 1 つは書かない。
-- `data` の値も写す。呼び出し側がキャッシュしたものを渡しても、描画が書き換えない。
+- `data` は写さない。状態は、ページに書く JSON を読み直して作る。呼び出し側がキャッシュしたものを渡しても描画は書き換えず、`Date` や `undefined` も、ブラウザーが読むものとサーバーで同じになる。
 
 `renderToString` は、モジュールを描画ごとに評価し直す。そこが違うので、次のものは、この使い方に向かない。
 
@@ -63,10 +63,13 @@ app.get("/orders", async (c) => c.html(layout(await page.render({ seed: { orders
 |---|---|---|
 | 一番上の変数（`let n = 0`）に書く | 描画ごとに新しい | **リクエストの間で共有される** |
 | 評価のときに `crypto.randomUUID()` や時刻を読む | 描画ごと | 起動時の 1 つ |
+| `Map`・`Set`・`Date`・クラスのインスタンスを持ち、それを変える | 描画ごとに新しい | **リクエストの間で共有される** |
+| 自分のオブジェクトを名前で指す（`const s = { … }` の `s.a`） | 描いているもの | 元のもの。描いている写しではない |
 | `location` を読む | `url` から作ったもの | 渡せない。`ReferenceError` |
-| `document` などの DOM の名前を読む | 描く前に断る | 描いている途中の `ReferenceError` |
+| `document` などの DOM の名前を読む | 描く前に断る | 描いている途中の `ReferenceError`（`typeof document` は `undefined`） |
+| `this.$stateElement` を読む | 描く前に断る | `undefined` |
 
-1 行目は、利用者のデータが混ざる原因になる。import したオブジェクトからは見つけられないので、文書の、使い方のすぐ下に書く。下の 2 行を先に見つけたいときは、テストで `checkPage()` に同じページとファイルを渡す。`checkPage()` はこれまでどおりコードを読む。
+太字の行は、利用者のデータが混ざる原因になる。1 つ目は import したオブジェクトからは見つけられないので、どちらも、文書の、使い方のすぐ下に書く。下の 3 行を先に見つけたいときは、テストで `checkPage()` に同じページとファイルを渡す。`checkPage()` はこれまでどおりコードを読む。
 
 ## 4. 保存したページ
 
@@ -102,7 +105,7 @@ const page = revive(saved, { states: { "/state/orders.js": orders } });
 
 それぞれ 1 本の PR。新しい入口が増えるので、minor（5.4）に入れる。
 
-## 8. 決めてほしいこと
+## 8. 決まったこと（2026-12-29、勧めのとおり）
 
 | | 勧め | 別の案 |
 |---|---|---|

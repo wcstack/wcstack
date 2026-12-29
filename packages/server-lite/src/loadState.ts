@@ -41,7 +41,7 @@ async function loadState({ from, src, code, file }: Source, url: string | undefi
 }
 
 /** ルートと volume の状態。volume の失敗はページを止めない: 描く所が知らせ、それ抜きで描く（ブラウザーと同じ） */
-export async function loadStates({ root, volumes }: Prepared, url: string | undefined): Promise<{ state: Record<string, any>; volumes: VolumeState[] }> {
+export async function loadStates({ root, volumes }: Pick<Prepared, 'root' | 'volumes'>, url: string | undefined): Promise<{ state: Record<string, any>; volumes: VolumeState[] }> {
   const [state, ...loaded] = await Promise.all([
     loadState(root, url),
     ...volumes.map((v): Promise<VolumeState> => loadState(v, url).then((state) => ({ state }), (error: unknown) => ({ error }))),
