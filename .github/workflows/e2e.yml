@@ -2,10 +2,10 @@ name: E2E
 
 on:
   pull_request:
-    branches: [main, "release/**"]
+    branches: [main, "release/**", mq-trial]
   # main's merge queue (ci.yml says why)
   merge_group:
-    branches: [main]
+    branches: [main, mq-trial]
   # Once a week on main with the latest Playwright, not the lockfile's: its Chromium is ahead of Chrome's stable
   # channel, so a browser's change shows before most readers have it. A pull request keeps the pinned browsers
   # (docs/verification-practices-study.md §4.8). A failure opens an issue.

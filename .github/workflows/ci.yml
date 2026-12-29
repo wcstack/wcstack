@@ -4,11 +4,11 @@ on:
   pull_request:
     # release/**: the next major is built there for months, and a release from it publishes to npm `next`
     # (docs/verification-practices-study.md §4.6)
-    branches: [main, "release/**"]
+    branches: [main, "release/**", mq-trial]
   # main's merge queue: the same checks over main + the pull requests ahead in the queue + this one.
   # A pull request's own run cannot see what was merged after it started.
   merge_group:
-    branches: [main]
+    branches: [main, mq-trial]
 
 # npm ci's audit took about 45 of the 50 s an install takes without a cache (measured 2026-12-25: 46–53 s with it,
 # 4 s without), and no job reads its result.
