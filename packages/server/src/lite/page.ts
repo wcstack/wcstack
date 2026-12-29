@@ -4,10 +4,12 @@
 // Run `node scripts/sync-server-lite.mjs` after editing the source.
 // ===========================================================================
 
+import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compilePage, type CompiledPage, type PageElements, type ParsedNode, type Reason, type StateSource, type StringElements } from '@wcstack/state/string';
 import { parseFragment } from 'parse5';
+import { countBlocks, putBack, takeApart } from './dataBlocks';
 import { recent } from './recent';
 import { VERSION } from '../version';
 import { readStateModule, type ModuleReading, type ReadModule } from './stateModule';
@@ -35,7 +37,7 @@ export interface PageOptions {
 const parse = (html: string): ParsedNode => parseFragment(html, { sourceCodeLocationInfo: true }) as unknown as ParsedNode;
 const parseContent = (context: ParsedNode, html: string): ParsedNode => parseFragment(context as never, html, {}) as unknown as ParsedNode;
 /** 読んだページと、その描き方。描き方は、同じ HTML でも、出すルートごとに違う */
-const pages = recent<{ root: ParsedNode; compiled: ReturnType<typeof recent<CompiledPage>> }>();
+const pages = recent<{ root: ParsedNode; blocks: number; compiled: ReturnType<typeof recent<CompiledPage>> }>();
 
 /** 状態のモジュール: 本文から分かることと、読んだ所 */
 export interface StateCode extends ReadModule {
@@ -79,14 +81,33 @@ const isScript = (url: URL): boolean => /\.m?js$/i.test(url.pathname);
 
 /** ページと状態のコードを、どちらも動かさずに読む */
 export async function prepare(html: string, options: PageOptions): Promise<Prepared> {
-  const { requests, unread, compile } = readPage(html, options);
+  const apart = takeApart(html);
+  if (apart !== null) {
+    const prepared = await read(apart.markup, apart.data, options);
+    // （理由の場所は、渡した HTML の中の位置で言う）
+    if (prepared !== null && prepared.reasons.length === 0) return prepared;
+  }
+  return (await read(html, null, options))!;
+}
+
+/** `data` は、`html` から外したデータブロック（null は、外していない）。戻せない所にあれば null を返す */
+async function read(html: string, data: readonly string[] | null, options: PageOptions): Promise<Prepared | null> {
+  const { requests, unread, blocks, compile } = readPage(html, options);
+  if (data !== null && blocks !== data.length) return null;
+  const whole = (from: StateSource): StateSource => (data === null || from.json === null ? from : { ...from, json: putBack(from.json, data) });
   const found: Reason[] = [];
   // 状態のありかは、`{{ }}` を読むかどうかでは変わらない
   const { source, volumes } = compile(true);
-  const root = await readSource(source, options, MEMBERS, found);
+  const root = await readSource(whole(source), options, MEMBERS, found);
   const mounted: Source[] = [];
-  for (const from of volumes) mounted.push(await readSource(from, options, VOLUME_MEMBERS, found));
-  const page = compile(mustacheOf(root));
+  for (const from of volumes) mounted.push(await readSource(whole(from), options, VOLUME_MEMBERS, found));
+  let page = compile(mustacheOf(root));
+  if (data !== null) {
+    let filled = 0;
+    page = { ...page, ops: page.ops.map((op) => (typeof op === 'string' ? putBack(op, data, () => filled++) : op)) };
+    // （束縛のある要素の中のものは、`ops` の関数の中にある）
+    if (filled !== data.length) return null;
+  }
   return { page, requests, reasons: [...unread, ...page.reasons, ...found], root, volumes: mounted };
 }
 
@@ -110,7 +131,7 @@ async function readSource(from: StateSource, options: PageOptions, members: Read
     out.src = resolveSrc(src, options);
     if (!isJson(out.src) && out.src.protocol !== 'data:') {
       out.file = locate(out.src, options.resolveModule);
-      const source = isScript(out.file) ? await read(out.file) : null;
+      const source = isScript(out.file) ? await readText(out.file) : null;
       if (source !== null) {
         out.code = { ...readStateModule(source, out.file), file: out.file };
         check(out.code.reading, source, null, out.file, members, given(out.code), reasons);
@@ -124,8 +145,11 @@ async function readSource(from: StateSource, options: PageOptions, members: Read
   return out;
 }
 
-function readPage(html: string, { elements = [], url, baseHref }: PageOptions): { requests: unknown[]; unread: Reason[]; compile(mustache: boolean): CompiledPage } {
-  const { root, compiled } = pages(html, () => ({ root: parse(html), compiled: recent() }));
+function readPage(html: string, { elements = [], url, baseHref }: PageOptions): { requests: unknown[]; unread: Reason[]; blocks: number; compile(mustache: boolean): CompiledPage } {
+  const { root, blocks, compiled } = pages(html, () => {
+    const root = parse(html);
+    return { root, blocks: countBlocks(root), compiled: recent() };
+  });
   const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
   const unread: Reason[] = [];
   const prepared = elements.map((given) => {
@@ -143,6 +167,7 @@ function readPage(html: string, { elements = [], url, baseHref }: PageOptions): 
   return {
     requests: prepared.map((p) => p?.request),
     unread,
+    blocks,
     compile: (mustache) => compiled(JSON.stringify([mustache, key]), () => compilePage(root, parseContent, read, mustache)),
   };
 }
@@ -185,8 +210,24 @@ function locate(url: URL, resolve: PageOptions['resolveModule']): URL {
   return local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
 }
 
-/** 読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
-const read = (file: URL): Promise<string | null> => readFile(fileURLToPath(file), 'utf8').catch(() => null);
+/** 読んだファイルの本文と、読んだときのファイルの印 */
+const texts = recent<{ stamp: string; text: string }>();
+
+/** ファイルの本文。前に読んだものは、ファイルが変わるまで使う。読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
+async function readText(file: URL): Promise<string | null> {
+  const path = fileURLToPath(file);
+  try {
+    const { mtimeNs, ctimeNs, size } = statSync(path, { bigint: true });
+    const stamp = `${mtimeNs} ${ctimeNs} ${size}`;
+    const known = texts(path, () => ({ stamp: '', text: '' }));
+    if (known.stamp === stamp) return known.text;
+    const text = await readFile(path, 'utf8');
+    Object.assign(known, { stamp, text });
+    return text;
+  } catch {
+    return null;
+  }
+}
 
 /** 本文が使う名前から、描けない理由を足す。`members` は、断るメンバーの名前（状態そのもののファイルだけ）。`location` は、その変数を渡せるか */
 function check(
@@ -228,7 +269,7 @@ async function follow(reading: ModuleReading, file: URL, reasons: Reason[], seen
     if (seen.has(url.href) || !isScript(url)) continue;
     seen.add(url.href);
     if (!imports.has(url.href)) {
-      imports.set(url.href, read(url).then((source) => (source === null ? null : { source, reading: readStateModule(source, url).reading })));
+      imports.set(url.href, readText(url).then((source) => (source === null ? null : { source, reading: readStateModule(source, url).reading })));
     }
     const found = await imports.get(url.href)!;
     // 無いファイルは覚えない（後で置かれるかもしれない）。import が、無いと言う
