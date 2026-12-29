@@ -3,7 +3,7 @@
 
 [日本語](./server-languages-study.ja.md)
 
-- **Status**: a record of what was tried on 2026-12-29, on 5.3.0. How any of it would be shipped is not decided.
+- **Status**: a record of what was tried on 2026-12-29, on 5.3.0. It is decided that a file for the drawing will be shipped; the rest is open.
 - **In one line**: all three work with wcstack as it is. They can also put a list on the first screen without writing its rows twice, and without Node.
 - **Related**: the basics for Laravel are in [its guide](./server-frameworks/laravel.md); the same question for Rails is in [the Rails study](./rails-integration-study.md).
 
@@ -96,7 +96,7 @@ A file made for this has to meet these.
 
 In the order recommended.
 
-1. **Whether `server-lite` gets a file that runs outside Node.** The Rails study asks the same. If so, it should meet the conditions in 3.
+1. **Add a file to `server-lite` that runs outside Node.** The author chose this on 2026-12-29, answering the same question of the Rails study. It should meet the conditions in 3.
 2. **Whether to add guides for Go and Rust.** The apps exist and pass the tests. What 2 says, Go's comments above all, belongs in the `markup-1` document too.
 3. **A package for Laravel.** Not urgent, as FFI is not available everywhere. For now, use `markup-1` or Node beside the app.
 
