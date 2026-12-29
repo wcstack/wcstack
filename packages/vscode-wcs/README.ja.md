@@ -303,7 +303,7 @@ drift。診断には安定コード（例 `manifest-schema-version` / `manifest-
 相対 — `wcs-schema emit` が書く）、schema はそのファイルを root の `<wcs-state src>` で読むページにだけ当てます（同じパスの
 `.js` と `.ts`、`.mjs` と `.mts` は同じファイル）。インラインの state や別のファイルのページは manifest が無いものとして検査します
 （4.25 までは、隣のページ — 自前のインラインの state を持つ受付画面 — の正しいパスが `wcs/path-nonexistent` の error になっていた）。
-`stateSource` の無い manifest（手書き・それより前に作ったもの）は、これまでどおりすべてのページに当てます。5.4（未リリース）から、サーバーが `src` を書くテンプレートをそのまま検査するとき（`{{ asset('orders.js') }}`・`<%= asset_path "orders.js" %>`・`{% static 'shop/orders.js' %}`）にも当たります: 中に書かれた名前が、そのファイルのパスの終わりと同じなら、そのファイルとみなします。変数が作る名前は比べられないので、manifest が無いものとして検査します。コマンドラインに
+`stateSource` の無い manifest（手書き・それより前に作ったもの）は、これまでどおりすべてのページに当てます。5.4 から、サーバーが `src` を書くテンプレートをそのまま検査するとき（`{{ asset('orders.js') }}`・`<%= asset_path "orders.js" %>`・`{% static 'shop/orders.js' %}`）にも当たります: 中に書かれた名前が、そのファイルのパスの終わりと同じなら、そのファイルとみなします。変数が作る名前は比べられないので、manifest が無いものとして検査します。コマンドラインに
 渡した manifest は発見を置き換え、そのうち 2 つが両方 `stateSchema` を宣言すると `wcs/manifest-state-collision`（error）です
 —— ただし 2.25.0 から、それぞれが違う state のファイルを名指すなら衝突せず、各ページには root の state が読む
 ファイルの schema を当てます。同梱の **`wcs-validate`** CLI は同じ検査を—— `wcstack.manifest.json`

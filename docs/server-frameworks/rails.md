@@ -247,5 +247,5 @@ npx @wcstack/lint app/views/quotes/show.html.erb
 - `saved.titel` in the ERB, and `.prise` in a row, are errors, for an empty list too.
 - **In CI, run `wcs-schema check app/javascript/quote.js --manifest=app/views/wcstack.manifest.json`.** It fails when a column was renamed in Rails and the manifest was not made again.
 - **Write out the other volumes too**: in the state file, as `saved`, or with `wcs-schema emit <file> --mount=<name> --merge`. Without that, right paths under them are errors.
-- Up to 5.3, take the `stateSource` line out of the manifest. With it, the manifest does not apply to a page whose `src` is written with `asset_path`. Since 5.4 (not released yet) it can stay.
+- Up to 5.3, take the `stateSource` line out of the manifest. With it, the manifest does not apply to a page whose `src` is written with `asset_path`. Since 5.4 it can stay.
 - To find misspelt paths in the state's code as well, put the manifest in the `site` of the test above too.

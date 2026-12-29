@@ -10,7 +10,7 @@ A `for:` list is empty until the script arrives. If the server draws the rows to
 | **A. Your own templates** (the format on this page) | ERB, Django templates, Blade, … | The rows are simple, and you do not want to run Node |
 | **B. `@wcstack/server` draws them** ([below](#b-wcstackserver-beside-the-app)) | A Node process beside the app | The rows have many getters, conditions and filters, and you do not want to write the same computation in two languages |
 
-On a Node server, B needs no second process: [`@wcstack/server`](../packages/server/README.md). Since 5.4 (not released yet) a JavaScript engine inside the app can draw too, without Node ([`embedded.js`](../packages/server-lite/README.md#without-node)).
+On a Node server, B needs no second process: [`@wcstack/server`](../packages/server/README.md). Since 5.4 a JavaScript engine inside the app can draw too, without Node ([`embedded.js`](../packages/server-lite/README.md#without-node)).
 
 ## A. Your own templates
 

@@ -3,7 +3,7 @@
 
 [日本語](./server-lite-page-design.ja.md)
 
-- **Status**: §8 was decided on 2026-12-29, as recommended. All of it is built (5.4, not released yet; the [README](../packages/server-lite/README.md#read-the-page-once-compile) says how to use it).
+- **Status**: §8 was decided on 2026-12-29, as recommended. All of it is built (5.4; the [README](../packages/server-lite/README.md#read-the-page-once-compile) says how to use it).
 - **In one line**: read the page's HTML and its state once, at start, and give each request only its data. What was read can be saved to a file, and a saved page is drawn with neither the HTML parser nor the code parser.
 - **Based on**: a prototype of 2026-12-29. The numbers were measured on it (Node 22), not on product code.
 

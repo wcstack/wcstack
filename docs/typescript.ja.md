@@ -60,7 +60,7 @@ npx wcs-validate --strict index.html    # HTML と同じ / 上のディレクト
 
 VS Code 拡張も同じファイルを発見するので、IDE と CI は一致する。
 
-**複数のページに 1 つの manifest。** 4.26から、`wcs-schema emit` は state のファイルを `stateSource`（manifest からの相対）として書き、検証器はその schema を、ルートの `<wcs-state src>` がそのファイルであるページにだけ当てる（その `.js` も同じファイルと数える）。`wcstack.manifest.json` をプロジェクトのルートに 1 つ置けば、`wcs-validate` と拡張がそれを見つける: 自分のインライン state を持つページは、この schema ではなく自分のスクリプトで検査される。別のファイルを名指す manifest は、`wcs-schema check` が乖離として報告する。4.25 以前が書いた manifest には `stateSource` が無く、作り直すまではその下のすべてのページに当たる。ページがビルドの出力を別のパスから読む（`tsc --outDir`）ときは、`--state-source=<その .js>` を付けて emit する。5.4（未リリース）から、サーバーが `src` を書くテンプレート（`{{ asset('orders.js') }}`、`<%= asset_path "orders.js" %>`）をそのまま検査するときも、中に書かれた名前がそのファイルのパスの終わりと同じなら当たる。
+**複数のページに 1 つの manifest。** 4.26から、`wcs-schema emit` は state のファイルを `stateSource`（manifest からの相対）として書き、検証器はその schema を、ルートの `<wcs-state src>` がそのファイルであるページにだけ当てる（その `.js` も同じファイルと数える）。`wcstack.manifest.json` をプロジェクトのルートに 1 つ置けば、`wcs-validate` と拡張がそれを見つける: 自分のインライン state を持つページは、この schema ではなく自分のスクリプトで検査される。別のファイルを名指す manifest は、`wcs-schema check` が乖離として報告する。4.25 以前が書いた manifest には `stateSource` が無く、作り直すまではその下のすべてのページに当たる。ページがビルドの出力を別のパスから読む（`tsc --outDir`）ときは、`--state-source=<その .js>` を付けて emit する。5.4 から、サーバーが `src` を書くテンプレート（`{{ asset('orders.js') }}`、`<%= asset_path "orders.js" %>`）をそのまま検査するときも、中に書かれた名前がそのファイルのパスの終わりと同じなら当たる。
 
 **state が `.ts` のページをビルドする。** エンジンは `<wcs-state src>` を実行時に import するので、そのファイルは JavaScript として配られる必要がある。4.26から、Vite では `@wcstack/typescript` のプラグインを足す:
 
