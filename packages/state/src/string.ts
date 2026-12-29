@@ -9,18 +9,19 @@
  * the engine's internals. The caller parses, with parse5, so that this package depends on no parser. A bundle of its
  * own (dist/string.js), as dist/headless.js: in the split build it would cut the core's chunks differently.
  */
-import { first, hooks, installFeatures, known, type Feature, type Hooks } from "./hooks";
+import { first, handled, hooks, installFeatures, known, type Feature, type Hooks } from "./hooks";
 import { explain, render } from "./diagnostics/explain";
 import { formats } from "./features/formats";
 import { listKeys } from "./features/list-keys";
 import { recursion } from "./features/recursion";
 import { scriptGuard } from "./features/script-guard";
 import { temporal } from "./features/temporal";
+import { guardAncestorWrite } from "./scopes/volume";
 import { compilePage as compile, type CompiledPage, type PageElements, type ParseContent } from "./string/page";
 import type { ParsedNode } from "./string/markup";
 
 export { drawPage, UnsupportedPageError } from "./string/page";
-export type { CompiledPage, DrawOptions, PageElements, ParseContent, Reason, StateSource } from "./string/page";
+export type { CompiledPage, DrawOptions, PageElements, ParseContent, Reason, StateSource, VolumeState } from "./string/page";
 export type { ParsedNode } from "./string/markup";
 export type { StringElements } from "./protocol/stringElements";
 
@@ -36,15 +37,19 @@ const delegation: Feature = {
 const afterRender: NonNullable<Hooks["dollar"]> = (_engine, key) => (key === "$afterRender" ? () => {} : undefined);
 let installed = false;
 
-/** Reads a parsed page once: what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. */
-export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[] = []): CompiledPage {
+/** Reads a parsed page once: what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. `mustache`: the state's `$behavior.enableMustache`. */
+export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[] = [], mustache = true): CompiledPage {
   // (here, not when the module is evaluated)
   if (!installed) {
     installed = true;
     installFeatures([temporal, listKeys, recursion, formats, scriptGuard, delegation]);
     hooks.dollar = first(known, hooks.dollar, afterRender);
+    hooks.beforeWrite = first(handled, hooks.beforeWrite, (engine, p) => {
+      guardAncestorWrite(engine, p);
+      return false;
+    });
     hooks.explain = explain;
     hooks.render = render;
   }
-  return compile(root, parse, elements);
+  return compile(root, parse, elements, mustache);
 }

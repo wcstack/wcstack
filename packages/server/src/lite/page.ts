@@ -6,7 +6,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compilePage, type CompiledPage, type PageElements, type ParsedNode, type Reason, type StringElements } from '@wcstack/state/string';
+import { compilePage, type CompiledPage, type PageElements, type ParsedNode, type Reason, type StateSource, type StringElements } from '@wcstack/state/string';
 import { parseFragment } from 'parse5';
 import { recent } from './recent';
 import { VERSION } from '../version';
@@ -43,18 +43,26 @@ export interface StateCode extends ReadModule {
   file: URL | null;
 }
 
-export interface Prepared {
-  page: CompiledPage;
-  /** 各パッケージの `prepare` が、このリクエストについて読んだもの */
-  requests: unknown[];
-  /** 描けない理由。空なら描ける */
-  reasons: Reason[];
+/** `<wcs-state>` が読むもの: ルートか、volume */
+export interface Source {
+  from: StateSource;
   /** `src` の絶対 URL（あれば） */
   src: URL | null;
   /** 状態がモジュールで、本文を読めたとき */
   code: StateCode | null;
   /** `src` のモジュールのファイル（読めなくても） */
   file: URL | null;
+}
+
+export interface Prepared {
+  page: CompiledPage;
+  /** 各パッケージの `prepare` が、このリクエストについて読んだもの */
+  requests: unknown[];
+  /** 描けない理由。空なら描ける */
+  reasons: Reason[];
+  root: Source;
+  /** ページの順（`page.volumes` と同じ） */
+  volumes: Source[];
 }
 
 /** DOM の名前: `@wcstack/server` が描画の間だけグローバルに置くもの。Node が自分で持つ `Event` と `CustomEvent` は除く */
@@ -64,14 +72,38 @@ const DOM_NAMES = new Set([
 ]);
 /** `this.$stateElement` は `<wcs-state>` の要素。ほかは、描き方を変えるか、描いた後に動く宣言（drawPage も断る） */
 const MEMBERS = new Set(['$stateElement', '$behavior', '$features', '$renderedCallback']);
+/** volume の宣言は、接ぎ木する所（scopes/volume.ts）が、ブラウザーと同じ言葉で断る */
+const VOLUME_MEMBERS = new Set(['$stateElement']);
 
 const isScript = (url: URL): boolean => /\.m?js$/i.test(url.pathname);
 
 /** ページと状態のコードを、どちらも動かさずに読む */
 export async function prepare(html: string, options: PageOptions): Promise<Prepared> {
-  const { page, requests, reasons } = compile(html, options);
-  const { src, inline, at } = page.source;
-  const out: Prepared = { page, requests, reasons, src: null, code: null, file: null };
+  const { requests, unread, compile } = readPage(html, options);
+  const found: Reason[] = [];
+  // 状態のありかは、`{{ }}` を読むかどうかでは変わらない
+  const { source, volumes } = compile(true);
+  const root = await readSource(source, options, MEMBERS, found);
+  const mounted: Source[] = [];
+  for (const from of volumes) mounted.push(await readSource(from, options, VOLUME_MEMBERS, found));
+  const page = compile(mustacheOf(root));
+  return { page, requests, reasons: [...unread, ...page.reasons, ...found], root, volumes: mounted };
+}
+
+/** 状態の `$behavior.enableMustache`。読み取れなければ既定の値で読み、違えば drawPage が断る */
+function mustacheOf({ from, code }: Source): boolean {
+  if (from.json === null) return code?.reading.mustache ?? true;
+  try {
+    return JSON.parse(from.json).$behavior?.enableMustache !== false;
+  } catch {
+    // 描くときに、読めない JSON だと言う
+    return true;
+  }
+}
+
+async function readSource(from: StateSource, options: PageOptions, members: ReadonlySet<string>, reasons: Reason[]): Promise<Source> {
+  const { src, inline, at } = from;
+  const out: Source = { from, src: null, code: null, file: null };
   if (src !== null) {
     out.src = resolveSrc(src, options);
     if (!isJson(out.src) && out.src.protocol !== 'data:') {
@@ -79,18 +111,18 @@ export async function prepare(html: string, options: PageOptions): Promise<Prepa
       const source = isScript(out.file) ? await read(out.file) : null;
       if (source !== null) {
         out.code = { ...readStateModule(source, out.file), file: out.file };
-        check(out.code.reading, source, null, out.file, true, reasons);
+        check(out.code.reading, source, null, out.file, members, reasons);
       }
     }
   } else if (inline !== null) {
     out.code = { ...readStateModule(inline, null), file: null };
-    check(out.code.reading, inline, at, null, true, reasons);
+    check(out.code.reading, inline, at, null, members, reasons);
   }
   if (out.file !== null && out.code !== null) await follow(out.code.reading, out.file, reasons, new Set([out.file.href]));
   return out;
 }
 
-function compile(html: string, { elements = [], url, baseHref }: PageOptions): Pick<Prepared, 'page' | 'requests' | 'reasons'> {
+function readPage(html: string, { elements = [], url, baseHref }: PageOptions): { requests: unknown[]; unread: Reason[]; compile(mustache: boolean): CompiledPage } {
   const { root, compiled } = pages(html, () => ({ root: parse(html), compiled: recent() }));
   const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
   const unread: Reason[] = [];
@@ -105,9 +137,12 @@ function compile(html: string, { elements = [], url, baseHref }: PageOptions): P
   });
   // 読めなかったパッケージの要素は、ここでは描かない（理由が 1 つはあるので、このページは出ない）
   const read = elements.flatMap((given, i): PageElements[] => (prepared[i] === null ? [] : [{ elements: given, reading: prepared[i].reading }]));
-  const key = JSON.stringify(elements.map((given, i) => [given.package, prepared[i]?.key ?? null]));
-  const page = compiled(key, () => compilePage(root, parseContent, read));
-  return { page, requests: prepared.map((p) => p?.request), reasons: [...unread, ...page.reasons] };
+  const key = elements.map((given, i) => [given.package, prepared[i]?.key ?? null]);
+  return {
+    requests: prepared.map((p) => p?.request),
+    unread,
+    compile: (mustache) => compiled(JSON.stringify([mustache, key]), () => compilePage(root, parseContent, read, mustache)),
+  };
 }
 
 const NOTHING = { key: '', reading: undefined, request: undefined };
@@ -151,9 +186,9 @@ function locate(url: URL, resolve: PageOptions['resolveModule']): URL {
 /** 読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
 const read = (file: URL): Promise<string | null> => readFile(fileURLToPath(file), 'utf8').catch(() => null);
 
-/** 本文が使う名前から、描けない理由を足す。`state` は状態そのもののファイルか */
+/** 本文が使う名前から、描けない理由を足す。`members` は、断るメンバーの名前（状態そのもののファイルだけ） */
 function check(
-  reading: ModuleReading, source: string, at: { line: number; column: number } | null, file: URL | null, state: boolean, reasons: Reason[],
+  reading: ModuleReading, source: string, at: { line: number; column: number } | null, file: URL | null, members: ReadonlySet<string>, reasons: Reason[],
 ): void {
   const told = new Set<string>();
   const add = (what: string, start: number): void => {
@@ -170,7 +205,7 @@ function check(
   }
   const uses = [
     ...reading.globals.filter(({ name }) => DOM_NAMES.has(name)),
-    ...(state ? reading.members.filter(({ name }) => MEMBERS.has(name)) : []),
+    ...reading.members.filter(({ name }) => members.has(name)),
   ];
   for (const { name, start } of uses.sort((a, b) => a.start - b.start)) {
     // 同じ名前は 1 度だけ
@@ -199,7 +234,7 @@ async function follow(reading: ModuleReading, file: URL, reasons: Reason[], seen
       imports.delete(url.href);
       continue;
     }
-    check(found.reading, found.source, null, url, false, reasons);
+    check(found.reading, found.source, null, url, new Set(), reasons);
     await follow(found.reading, url, reasons, seen);
   }
 }

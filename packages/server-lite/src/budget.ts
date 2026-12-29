@@ -43,7 +43,7 @@ export class Budget {
     clearTimeout(timer);
     if (!done) {
       console.warn(
-        `[@wcstack/server-lite] [wcs/ssr-pending-timeout] Work an element started during the render (the request of a <wcs-fetch>) did not finish within ${this.ms} ms: ` +
+        `[@wcstack/server-lite] [wcs/ssr-pending-timeout] Work an element started during the render (the request of a <wcs-fetch>, a volume's $connectedCallback) did not finish within ${this.ms} ms: ` +
         'the page is rendered without its result, which loads on the client. Raise or disable the limit with the "timeoutMs" option.',
       );
     }

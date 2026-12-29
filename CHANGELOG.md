@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/server-lite`, and `renderer: "auto"` of `@wcstack/server`: **pages with volumes are drawn without a DOM** (`<wcs-state mount="p">`), and so are those whose state says `$behavior: { enableMustache: false }`. The page the guides for other servers build — its data as JSON under `mount="page"` — is one: a list of 1,000 orders takes about 11 ms, where happy-dom takes about 217. A volume that fails to load or to graft is reported, and the page is drawn without it, as in a browser. A `$behavior` the code computes is still refused.
+
 ### Fixed
 
 - `@wcstack/storage`: **an error raised while another tab's value is being told stays.** A save that failed inside the `rejected` change (`wcs-storage:rejected-changed`) of a value from another tab — a full quota, a value JSON cannot write — had its `error` and `errorInfo` cleared right after, so it looked saved; an invalid `type` given there was lost in the same way.

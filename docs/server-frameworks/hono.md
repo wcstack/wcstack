@@ -186,7 +186,7 @@ The rows are in the first HTML, and wcstack takes over those elements: it does n
 - **Give it the body, not the whole page.** `renderToString()` returns a fragment: `<!doctype>` and `<html>` do not survive it.
 - **The browser's wcstack must be of the same major.minor as `@wcstack/server`.** Name the version in the `<script>` of step 1 in place of `@5`.
 - **`$connectedCallback` runs on the server, and the browser skips it.** The orders page has none. The form of step 3 reads `document` there: leave that page as it is; its HTML is complete already.
-- **Without a DOM**, since 5.2: `renderer: "auto"` draws a page as text where it can, in a fraction of the time, and the others as before. This page is one of the others, because of the `mount=` of step 2. [Which pages](../../packages/server/README.md#rendering-without-a-dom), and a site drawn that way: [examples/ssr-news](../../examples/ssr-news/README.md).
+- **Without a DOM**, since 5.2: `renderer: "auto"` draws a page as text where it can, in a fraction of the time, and the others as before. This page is one of the others up to 5.2, because of the `mount=` of step 2; since 5.3 (not released yet) it is drawn as text. [Which pages](../../packages/server/README.md#rendering-without-a-dom), and a site drawn that way: [examples/ssr-news](../../examples/ssr-news/README.md).
 - Up to 5.1, the console says `[wcs/rendered-copy]` on this page. It is a false warning, and the page works.
 
 This was tried in the example, with Chromium; the example in the repository does not have it.
