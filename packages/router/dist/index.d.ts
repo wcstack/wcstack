@@ -96,7 +96,7 @@ type BuiltinParamTypes = "int" | "float" | "bool" | "uuid" | "slug" | "isoDate" 
  */
 declare function bootstrapRouter(config?: Partial<IWritableConfig>, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Trusted Types (`require-trusted-types-for 'script'`) 対応。正本は docs/csp.md §7。
@@ -324,7 +324,7 @@ interface ILink {
 }
 
 /**
- * AppRoutes - Root component for @wcstack/router
+ * Router - Root component for @wcstack/router
  *
  * Container element that manages route definitions and navigation.
  */
@@ -400,17 +400,6 @@ declare class Router extends HTMLElement implements IRouter {
      * - display:none は live region を殺すため、sr-only クリップで隠す。
      */
     private _ensureA11yRegion;
-    /**
-     * Normalize a URL pathname to a route path.
-     * 共通実装は normalizePathname.ts を参照（Link との挙動整合のため）。
-     */
-    private _normalizePathname;
-    /**
-     * Normalize basename.
-     * 共通実装は normalizePathname.ts を参照。
-     */
-    private _normalizeBasename;
-    private _joinInternalPath;
     private _notifyLocationChange;
     private _getBasename;
     get basename(): string;
@@ -506,6 +495,7 @@ declare class Router extends HTMLElement implements IRouter {
      * Routeのfallback属性がある場合にそのルートを設定します。
      */
     set fallbackRoute(value: IRoute | null);
+    private _triggerTransientNavigation;
     get navigateUrl(): string | null;
     set navigateUrl(value: string | null);
     get replaceUrl(): string | null;
@@ -811,8 +801,6 @@ declare class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
     private _pending;
     private _layout;
     private _initialized;
-    private _initializing;
-    private _disconnectedDuringInit;
     private _layoutChildNodes;
     constructor();
     get layout(): ILayout;
@@ -822,7 +810,6 @@ declare class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
     get pendingPromise(): Promise<void> | null;
     private _initialize;
     connectedCallback(): Promise<void>;
-    disconnectedCallback(): void;
     assignParams(params: Record<string, any>): void;
 }
 
@@ -865,12 +852,6 @@ declare class Link extends HTMLElement implements ILink {
     get router(): Router;
     private _findRouter;
     private _initialize;
-    /**
-     * URL pathname を正規化する。Router と共通実装を使うことで
-     * basenameFileExtensions の取り扱いを揃え、active 判定の取りこぼしを防ぐ。
-     */
-    private _normalizePathname;
-    private _joinInternalPath;
     /**
      * router が扱う内部ターゲットか。`/` 始まりに加え、`?` 始まり（クエリのみ遷移 —
      * docs/router-state-contract-design.md §4.1）も内部ターゲットとして受理する。

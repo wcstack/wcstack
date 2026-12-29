@@ -105,7 +105,7 @@ type WcsIdleValues = WcsIdleCoreValues;
 
 declare function bootstrapIdle(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Idle Detection primitive. A thin, framework-agnostic wrapper around
@@ -204,8 +204,6 @@ declare class WcsIdle extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     /**
      * Minimum idle time (ms) before `userState` becomes `"idle"`. This value is
      * read only at `start()` time — there is no `attributeChangedCallback`
@@ -230,36 +228,10 @@ declare class WcsIdle extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * idleCapabilities.ts
- *
- * Idle Detection node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。idle は requestPermission()/start()/stop() の単一コマンド経路で、競合する
- * operation を持たない(2 回目の start() は前を stop() してから開始する supersede)ため
- * lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * この node の `_setError` は 2 形態の入力を受ける:
- *   1. synthetic な非対応マーカー(`{ message: "IdleDetector is not supported…" }`、
- *      `.name` 無し)— `globalThis.IdleDetector` 不在。
- *   2. caught された rejection を包んだ `{ error: e }`(`e.name` が実 Error.name)。
- * 両者を message coupling 無しに弁別するため、呼び出し側が明示的な `name` ヒントを渡す
- * (storage の `deriveStorageErrorInfo(error, name)` / screen-orientation と同じ
- * discriminator 技法)。非対応経路は `"unsupported"` を、caught 経路は wrap した
- * `e?.name` を渡す。
- *
- * requestPermission()/start() の実 rejection 名は spec のとおり gesture 文脈外 /
- * 権限未許可で `NotAllowedError`。それ以外(生の Error / TypeError(threshold 不正)/
- * `.name` 欠如の nullish reject 等)は一括して `idle-error`。
- */
-
-/** 安定した idle error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-idle>`. */
 declare const WCS_IDLE_ERROR_CODE: {
-    /** Idle Detection API 非対応(`globalThis.IdleDetector` 不在)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** `NotAllowedError` — 権限拒否 / user-gesture 文脈外。retry では回復しない。 */
     readonly NotAllowed: "not-allowed";
-    /** その他の requestPermission()/start() 失敗(生 throw / TypeError / nullish reject 等)。 */
     readonly IdleError: "idle-error";
 };
 

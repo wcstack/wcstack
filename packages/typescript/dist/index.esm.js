@@ -407,11 +407,11 @@ function isLibrarySymbol(symbol, ctx) {
 function literalValue(type, ctx) {
     if (type.flags & ts.TypeFlags.BooleanLiteral)
         return ctx.checker.typeToString(type) === "true";
-    /* v8 ignore next 4 -- callers only pass literal types; the tail is the type-level fallback */
     if (type.isLiteral()) {
         const value = type.value;
         return typeof value === "object" ? Number(`${value.negative ? "-" : ""}${value.base10Value}`) : value;
     }
+    /* v8 ignore next -- callers only pass literal types; unreachable fallback for type narrowing */
     return undefined;
 }
 /** Literal values in a fixed order: by kind (boolean, number, string), then by value. */
@@ -806,7 +806,7 @@ function loadSchemaCore() {
     return cached;
 }
 
-var version = "5.2.1";
+var version = "5.3.0";
 var pkg = {
 	version: version};
 

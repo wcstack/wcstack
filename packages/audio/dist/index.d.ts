@@ -187,7 +187,7 @@ interface WcsAudioInputs {
 
 declare function bootstrapAudio(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Web Audio graph primitive.
@@ -447,42 +447,13 @@ declare function defaultCreateContext(): BaseAudioContext | null;
 /** Drop the shared context (tests, and pages that tear everything down). */
 declare function releaseSharedContext(): void;
 
-/**
- * audioCapabilities.ts
- *
- * Web Audio 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)
- * から import する。
- *
- * この node の失敗経路は 2 つだけ:
- *   1. `AudioContext` コンストラクタ自体が不在(synthetic "unsupported")。
- *   2. `resume()` / `suspend()` の rejection — ほぼ常にユーザージェスチャ不足。
- *
- * グラフ配線の不整合(解決できない `out="..."` 等)は error ではなく **warning** に
- * 出す。1 本の配線ミスでパッチ全体を失敗扱いにすると、鳴らせるはずの残り全部まで
- * 落ちるため(never-throw の精神)。
- */
-
-/** 安定した audio error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-audio>`. */
 declare const WCS_AUDIO_ERROR_CODE: {
-    /** `AudioContext` / `webkitAudioContext` が不在(synthetic "unsupported")。 */
     readonly CapabilityMissing: "capability-missing";
-    /**
-     * `NotAllowedError` — ユーザージェスチャ前の `resume()`。ジェスチャ後の再試行で
-     * 回復する。
-     */
     readonly NotAllowed: "not-allowed";
-    /** その他の context 操作失敗。 */
     readonly ContextError: "context-error";
 };
-/**
- * Web Audio の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:
- * - `"unsupported"` — API 不在 → phase="probe" / capability-missing。
- * - `NotAllowedError` — ジェスチャ不足 → phase="start" / not-allowed。recoverable。
- * - それ以外 → phase="execute" / context-error。
- */
+/** Map an AudioContext error discriminator (`"unsupported"` or `Error.name`) to `WcsIoErrorInfo`. */
 declare function deriveAudioErrorInfo(name: string | undefined, message: string): WcsIoErrorInfo;
 
 /**
@@ -627,8 +598,6 @@ declare class WcsAudio extends HTMLElement {
     private _cutWarned;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     /**
      * The master level, in [0, 1] (4.17): a value outside reads — and sounds — as
      * the nearer end; the attribute keeps what was written, as `<input type=range>`

@@ -134,7 +134,7 @@ interface WcsTimerCommands {
 
 declare function bootstrapTimer(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 interface TimerStartOptions {
     interval?: number;
@@ -206,8 +206,6 @@ declare class Timer extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get interval(): number;
     set interval(value: number | null | undefined);

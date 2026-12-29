@@ -115,7 +115,7 @@ type WcsPipValues = WcsPipCoreValues;
 
 declare function bootstrapPip(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Picture-in-Picture primitive. A thin, framework-agnostic wrapper
@@ -244,8 +244,6 @@ declare class WcsPip extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get target(): string;
     set target(value: string | null | undefined);

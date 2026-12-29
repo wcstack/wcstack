@@ -147,7 +147,7 @@ interface WcsWakeLockCommands {
 
 declare function bootstrapWakeLock(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless screen-wake-lock primitive — a thin, framework-agnostic wrapper around
@@ -300,8 +300,6 @@ declare class WcsWakeLock extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get active(): boolean;
     set active(value: boolean | null | undefined);
     get type(): WakeLockKind;
@@ -322,29 +320,9 @@ declare class WcsWakeLock extends HTMLElement {
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
 }
 
-/**
- * wakelockCapabilities.ts
- *
- * Wake Lock node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。wake lock は request / release の pure sink で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * error 面は sensor family(`{ error: <name>, message }`)とは異なり、`WakeLockCore._setError`
- * は生の `Error`(または clear の null)を受け取る。分類は `Error.name` で行う。
- *
- * NOTE(未対応環境について): Screen Wake Lock API は "unsupported" を error として通知しない。
- * `navigator.wakeLock` 不在時、Core の `_acquire()` は silent no-op(`held` は false のまま・
- * error 未設定)で戻る。よって sensor family のような `capability-missing` / phase="probe" の
- * 分岐は wake lock には存在しない(到達不能なので実装しない)。error が出るのは
- * `navigator.wakeLock.request()` の reject を `_normalizeError` で正規化した場合のみ。
- */
-
-/** 安定した wake lock error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-wakelock>`. */
 declare const WCS_WAKELOCK_ERROR_CODE: {
-    /** `NotAllowedError` — ページ非可視/非アクティブ、または permission / feature-policy による拒否。 */
     readonly NotAllowed: "not-allowed";
-    /** その他の `request()` 失敗(非 Error reject の正規化など)。 */
     readonly WakeLockError: "wakelock-error";
 };
 

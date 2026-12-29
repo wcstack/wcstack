@@ -133,7 +133,7 @@ interface WcsDefinedInputs {
 
 declare function bootstrapDefined(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 interface ICustomElementRegistryAdapter {
     get(name: string): CustomElementConstructor | undefined;
@@ -240,8 +240,6 @@ declare class WcsDefined extends HTMLElement {
     static get observedAttributes(): string[];
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get tags(): string;
     set tags(value: string | null | undefined);
     get mode(): DefinedMode;

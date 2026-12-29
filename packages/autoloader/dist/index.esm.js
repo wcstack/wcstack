@@ -155,7 +155,7 @@ function setConfig(partialConfig) {
     frozenConfig = null;
 }
 
-var pkg = {"name":"@wcstack/autoloader","version":"5.2.1"};
+var pkg = {"name":"@wcstack/autoloader","version":"5.3.0"};
 
 const COMPONENT_KEYWORD = "@components/";
 function loadImportmap() {
@@ -354,7 +354,6 @@ if (typeof window !== "undefined") {
         [HTMLPictureElement, "picture"],
     ];
     map.forEach(([cls, tag]) => {
-        /* istanbul ignore next */
         if (typeof cls !== "undefined") {
             EXTENDS_MAP.set(cls, tag);
         }
@@ -410,8 +409,11 @@ async function eagerLoad(loadMap, loaders) {
             // mapped to a file that is not a module failed to import (docs/seam-apps.md, garden-plots)
             loader = resolveLoader(info.path ?? info.key, info.loaderKey, loaders);
         }
-        catch (_e) {
-            throw new Error("Loader redirection is not supported for eager loaded components: " + tagName);
+        catch (e) {
+            if (e instanceof Error && e.message === "Loader redirection is not supported here") {
+                throw new Error("Loader redirection is not supported for eager loaded components: " + tagName);
+            }
+            throw e;
         }
         promises.push(eagerLoadItem(info, tagName, loader));
     }
@@ -527,8 +529,11 @@ async function performTagLoad(tagInfo, config, info, registry) {
         try {
             loader = resolveLoader("", info.loaderKey, config.loaders);
         }
-        catch (_e) {
-            throw new Error("Loader redirection is not supported for lazy loaded components: " + tagInfo.name);
+        catch (e) {
+            if (e instanceof Error && e.message === "Loader redirection is not supported here") {
+                throw new Error("Loader redirection is not supported for lazy loaded components: " + tagInfo.name);
+            }
+            throw e;
         }
         const file = tagInfo.name.slice(info.prefix.length + 1);
         if (file === "") {
@@ -564,7 +569,7 @@ async function performTagLoad(tagInfo, config, info, registry) {
 //
 async function lazyLoad(root, config, prefixMap, registry) {
     const elements = [];
-    // Create TreeWalker (target element and comment nodes)
+    // Create TreeWalker for element nodes
     const walker = (root.ownerDocument ?? root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT, (node) => {
         return isCustomElement(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     });

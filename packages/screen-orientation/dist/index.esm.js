@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        screenOrientation: "wcs-screen-orientation",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,103 +19,82 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapScreenOrientation` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/screen-orientation] bootstrapScreenOrientation: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/screen-orientation","version":"5.2.1"};
+const store = createConfigStore({
+    tagNames: {
+        screenOrientation: "wcs-screen-orientation",
+    },
+}, "[@wcstack/screen-orientation] bootstrapScreenOrientation");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
 
-/**
- * screenOrientationCapabilities.ts
- *
- * Screen Orientation node 固有の error code(taxonomy)と derivation。汎用の error info
- * 型は `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。screen.orientation の監視(change 購読)は同期で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * この node は bidirectional で、失敗は `lock()`/`unlock()` から来る。`_setError` は
- * 2 形態の入力を受ける:
- *   1. synthetic な `UNSUPPORTED_ERROR`(`{ message: "unsupported" }`、`.name` 無し)
- *      — API / メソッド自体が不在。
- *   2. caught された生の rejection / 例外(`.name` を持つ)。
- * 両者を message coupling 無しに弁別するため、呼び出し側が明示的な `name` ヒントを渡す
- * (storage の `deriveStorageErrorInfo(error, name)` と同じ discriminator 技法)。
- * unsupported 経路は `"unsupported"` を、caught 経路は `Error.name` を渡す。
- *
- * lock() の実 rejection 名は README.md §"lock() needs a fullscreen…" と Core JSDoc §5 の
- * とおり `NotAllowedError` / `NotSupportedError` / `SecurityError`(いずれも plain-tab で
- * lock が効かない同一の実務的結末=「name で分岐するな」)+ spec の `AbortError`(新しい
- * lock() に取って代わられた)。前者 3 名は同一 `not-allowed` に畳む(README のモデルに一致)。
- */
-/** 安定した screen-orientation error code(taxonomy)。値は公開キーとして固定。 */
+var pkg = {"name":"@wcstack/screen-orientation","version":"5.3.0"};
+
+/** Stable error codes for `<wcs-screen-orientation>`. */
 const WCS_SCREEN_ORIENTATION_ERROR_CODE = {
-    /** `screen.orientation` / `lock()`・`unlock()` 自体が不在(synthetic "unsupported")。 */
     CapabilityMissing: "capability-missing",
-    /**
-     * `NotAllowedError` / `NotSupportedError` / `SecurityError` — 非 fullscreen /
-     * plain-tab / feature-policy / sandbox で lock が効かない。README のモデルどおり
-     * 三者は同一の実務的結末なので 1 code に畳む。retry では回復しない。
-     */
     NotAllowed: "not-allowed",
-    /** `AbortError` — より新しい `lock()` に取って代わられた。fresh lock は成功しうる。 */
     Aborted: "aborted",
-    /** その他の `lock()`/`unlock()` 失敗。 */
     OrientationError: "orientation-error",
 };
-/**
- * screen-orientation の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:synthetic unsupported なら `"unsupported"`、
- * caught 例外なら `Error.name`(生の非 Error throw では `undefined`)。`message` は
- * 公開 `error` と同じ文言(unsupported なら "unsupported")。
- *
- * - `"unsupported"` は利用直前の能力欠如 → phase="probe" / capability-missing。
- * - `NotAllowedError` / `NotSupportedError` / `SecurityError` は lock() 実行時に
- *   context が満たされず lock が効かない → phase="execute" / not-allowed / recoverable=false。
- * - `AbortError` は新しい lock() による supersede → phase="execute" / aborted /
- *   recoverable=true(fresh な lock() は成功しうる)。
- * - それ以外(spec の `InvalidStateError`、生の throw、`.name` 欠如等)は
- *   phase="execute" / orientation-error。
- */
+/** Map a screen-orientation error discriminator (`"unsupported"` or `Error.name`) to `WcsIoErrorInfo`. */
 function deriveScreenOrientationErrorInfo(name, message) {
     if (name === "unsupported") {
         return { code: WCS_SCREEN_ORIENTATION_ERROR_CODE.CapabilityMissing, phase: "probe", recoverable: false, message };
@@ -517,6 +500,73 @@ function upgradeProperties(element) {
     }
 }
 
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
 /**
  * `<wcs-screen-orientation>` — declarative Screen Orientation API monitor +
  * command node.
@@ -544,8 +594,8 @@ class WcsScreenOrientation extends HTMLElement {
     constructor() {
         super();
         this._core = new ScreenOrientationCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-orientation:change": (d) => ({
                 portrait: d.type?.startsWith("portrait") ?? false,
                 landscape: d.type?.startsWith("landscape") ?? false,
@@ -558,48 +608,7 @@ class WcsScreenOrientation extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Core delegated getters ---
     get type() {
@@ -637,7 +646,7 @@ class WcsScreenOrientation extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // observe() publishes `supported` (wcs-orientation:supported-changed) when it

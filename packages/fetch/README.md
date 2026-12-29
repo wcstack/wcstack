@@ -364,7 +364,7 @@ These properties represent the result of the current request and are the main ob
 | `loading` | `boolean` | `true` while a request is in flight |
 | `error` | `WcsFetchHttpError \| Error \| null` | HTTP or network error |
 | `status` | `number` | HTTP status code |
-| `objectURL` | `string \| null` | Managed object URL for a `response-type="blob"` response; `null` otherwise. The previous URL is revoked on each new response and, since 5.3 (not released yet), when the element leaves the document (up to 5.2 it lived on until the next response), so it can be bound straight into `<img src>`. Show it where the element is |
+| `objectURL` | `string \| null` | Managed object URL for a `response-type="blob"` response; `null` otherwise. The previous URL is revoked on each new response and, since 5.3, when the element leaves the document (up to 5.2 it lived on until the next response), so it can be bound straight into `<img src>`. Show it where the element is |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`), or `null`. Additive — the `error` shape is unchanged; fires `wcs-fetch:error-info-changed` |
 
 > **Note:** On an HTTP error, `value` is reset to `null` and `status` carries the

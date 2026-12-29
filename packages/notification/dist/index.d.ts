@@ -197,7 +197,7 @@ interface WcsNotifyInputs {
 
 declare function bootstrapNotification(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless desktop-notification primitive. A thin, framework-agnostic wrapper
@@ -354,8 +354,6 @@ declare class WcsNotify extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get mode(): NotifyBackend;
     set mode(value: NotifyBackend | null | undefined);
     get body(): string;
@@ -401,35 +399,13 @@ declare class WcsNotify extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * notificationCapabilities.ts
- *
- * Notification node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。notification は監視(permission)と操作(notify/close)を 1 タグに併せ持つが、
- * 競合する非同期 operation の lane は持たない(show は最新値で上書きされる momentary な
- * 送出)ため、lane は採用せず error taxonomy(errorInfo)のみを追加する。
- *
- * sensor family と異なり、NotificationCore の error detail の `.error` は既に安定コード
- * (`this._err(code, message)` が産出する `"unsupported"` / `"not-granted"` /
- * `"invalid-title"` / `"show-failed"` / `"no-service-worker"`)であり、Error.name ではない。
- * したがって derivation は `.error` コードを taxonomy に写すだけの純粋な map である。
- * 想定外のコードは防御的に `notify-error` へ畳む。
- */
-
-/** 安定した notification error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-notify>`. */
 declare const WCS_NOTIFY_ERROR_CODE: {
-    /** Notifications API 非対応(`globalThis.Notification` 不在)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** 権限が granted でない状態での notify()。 */
     readonly NotAllowed: "not-allowed";
-    /** notify() に非文字列 title が渡された。 */
     readonly InvalidArgument: "invalid-argument";
-    /** notification の生成 / 表示に失敗した(constructor 例外 / onerror / SW show reject)。 */
     readonly ShowFailed: "show-failed";
-    /** SW backend が必要だが `navigator.serviceWorker` が不在。 */
     readonly NoServiceWorker: "no-service-worker";
-    /** その他 / 想定外の error code に対する防御的 fallback。 */
     readonly NotifyError: "notify-error";
 };
 

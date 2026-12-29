@@ -118,7 +118,7 @@ interface WcsStorageValues<T = unknown> extends WcsStorageCoreValues<T> {
 
 declare function bootstrapStorage(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 declare class StorageCore extends EventTarget {
     static wcBindable: IWcBindable;
@@ -214,8 +214,6 @@ declare class Storage extends HTMLElement {
     private _toldKey;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     private _syncCore;
     get storageKey(): string;
     set storageKey(value: string | null | undefined);

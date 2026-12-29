@@ -195,7 +195,7 @@ interface WcsFetchCommandInit {
 
 declare function bootstrapFetch(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Trusted Types (`require-trusted-types-for 'script'`) 対応。正本は docs/csp.md §7。
@@ -317,8 +317,6 @@ declare class Fetch extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get url(): string;
     set url(value: string | null | undefined);
     get method(): string;
@@ -373,13 +371,6 @@ declare class Fetch extends HTMLElement {
      */
     private _scheduleAutoFetch;
     /**
-     * The url changed and the request it starts is a change (POST, PUT, …) with no
-     * body: the method stays, and the body was sent once with the previous request.
-     * One element that both loads (by url) and posts (by method + body + trigger)
-     * sent an empty POST on every navigation after the first post, without a word
-     * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
-     */
-    /**
      * A `trigger` written while `url` is empty does nothing (timing-and-firing-contract §1.5),
      * and said nothing: a `trigger` before `url` in one `data-wcs` (bindings apply in the
      * order written), a url that state has not computed yet. Said once per outage
@@ -395,6 +386,13 @@ declare class Fetch extends HTMLElement {
      * fw-inventory). Said once per element.
      */
     private _warnUndefinedHelper;
+    /**
+     * The url changed and the request it starts is a change (POST, PUT, …) with no
+     * body: the method stays, and the body was sent once with the previous request.
+     * One element that both loads (by url) and posts (by method + body + trigger)
+     * sent an empty POST on every navigation after the first post, without a word
+     * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
+     */
     private _warnUnsafeAutoFetch;
     /**
      * `body` is a one-shot input: sent with one request, then gone. A request that changes data (POST, PUT,

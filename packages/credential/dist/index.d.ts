@@ -175,7 +175,7 @@ type WcsCredentialValues = WcsCredentialCoreValues;
 
 declare function bootstrapCredential(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Credential Management primitive. A thin, framework-agnostic wrapper
@@ -322,8 +322,6 @@ declare class WcsCredential extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get value(): Credential | null;
     get loading(): boolean;
     get error(): any;

@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-wstarget",
-    tagNames: {
-        ws: "wcs-ws",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,55 +19,75 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapWebSocket` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/websocket] bootstrapWebSocket: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/websocket","version":"5.2.1"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-wstarget",
+    tagNames: {
+        ws: "wcs-ws",
+    },
+}, "[@wcstack/websocket] bootstrapWebSocket");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/websocket","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -137,52 +159,14 @@ class ReconnectWait {
     }
 }
 
-/**
- * websocketCapabilities.ts
- *
- * WebSocket node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。WebSocket は持続的な session / monitor node(1 本の接続を張り続ける)で、
- * 競合する operation を持たないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * この node の `_setError` は 4 形態の非 null 入力を受ける(いずれも公開 `error` shape は不変):
- *   1. synthetic な `{ message: "url is required." }`(`.name` 無し)— connect() の引数不備。
- *   2. synthetic な `{ message: "WebSocket is not connected." }`(`.name` 無し)— open 前の send()。
- *   3. caught された生の構築例外 `e`(`new WebSocket()` の同期 throw)。
- *   4. platform の WebSocket `error` Event(`Event`。`.name`/`.message` を持たない)。
- *
- * これらは shape がバラバラで、message からの分類は脆い。そこで呼び出し側が明示的な
- * taxonomy code を discriminator として渡す(storage の `deriveStorageErrorInfo(error, name)`
- * と同じ技法)。derive 側は synthetic / Event / Error を reverse-engineer せず、渡された
- * code で phase / recoverable を決め、message だけを防御的に抽出する。
- */
-/** 安定した websocket error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-ws>`. */
 const WCS_WEBSOCKET_ERROR_CODE = {
-    /** connect() の `url` 未指定 — 開始前の入力不備。retry では回復しない。 */
     InvalidArgument: "invalid-argument",
-    /** open 前の send() — 接続が OPEN でない状態での送信。retry では回復しない(先に connect が要る)。 */
     InvalidState: "invalid-state",
-    /**
-     * 接続の確立 / 維持に失敗(`new WebSocket()` の同期例外、または platform の error Event)。
-     * WebSocket のエラーは通常一過性で、再接続で回復しうる(recoverable=true)。
-     */
     ConnectionError: "connection-error",
 };
-/**
- * websocket の失敗を serializable な error taxonomy に写す。`code` は呼び出し側が渡す
- * discriminator(公開 `error` shape からは復元しない)。`message` は入力から防御的に抽出し、
- * message を持たない error Event 等では安定した fallback を使う。
- *
- * - `invalid-argument`(url 未指定)は開始前の入力不備 → phase="start" / recoverable=false。
- * - `invalid-state`(open 前 send)は接続状態が満たされない実行時失敗 → phase="execute" /
- *   recoverable=false(先に connect() が必要)。
- * - `connection-error`(構築例外 / error Event)は接続の確立 / 維持失敗 → phase="execute" /
- *   recoverable=true(再接続で回復しうる)。
- */
+/** Map a WebSocket error and caller-supplied code discriminator to `WcsIoErrorInfo`. */
 function deriveWebSocketErrorInfo(error, code) {
-    // error は非 null(_setError は error===null を derive 前に分岐する)だが、synthetic /
-    // Event / caught 例外 / 生 throw と shape がバラバラなので message は防御的に抽出する。
-    // error Event は message を持たないため安定した fallback に落とす。
     const raw = error.message;
     const message = typeof raw === "string" ? raw : "WebSocket connection error";
     if (code === WCS_WEBSOCKET_ERROR_CODE.InvalidArgument) {
@@ -191,7 +175,6 @@ function deriveWebSocketErrorInfo(error, code) {
     if (code === WCS_WEBSOCKET_ERROR_CODE.InvalidState) {
         return { code: WCS_WEBSOCKET_ERROR_CODE.InvalidState, phase: "execute", recoverable: false, message };
     }
-    // connection-error(構築例外 / error Event): 接続の確立/維持失敗、再接続で回復しうる。
     return { code: WCS_WEBSOCKET_ERROR_CODE.ConnectionError, phase: "execute", recoverable: true, message };
 }
 
@@ -850,6 +833,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -957,8 +1007,8 @@ class WcsWebSocket extends HTMLElement {
     constructor() {
         super();
         this._core = new WebSocketCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-ws:connected-changed": (d) => ({ connected: d === true }),
             "wcs-ws:loading-changed": (d) => ({ loading: d === true }),
             "wcs-ws:error": (d) => ({ error: d != null }),
@@ -972,48 +1022,7 @@ class WcsWebSocket extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     //
@@ -1237,7 +1246,7 @@ class WcsWebSocket extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）。
+        // Re-apply input properties assigned before custom element upgrade.
         // ここで url の setter が走っても _attached はまだ false なので接続しない —
         // 接続は下で、取り込み後の url / manual を見て 1 回だけ行う。
         upgradeProperties(this);

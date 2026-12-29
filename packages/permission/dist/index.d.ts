@@ -144,7 +144,7 @@ interface WcsPermissionInputs {
 
 declare function bootstrapPermission(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless permission-state primitive. A thin, framework-agnostic wrapper around
@@ -233,8 +233,6 @@ declare class WcsPermission extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get name(): string;
     set name(value: string | null | undefined);
     get userVisibleOnly(): boolean;

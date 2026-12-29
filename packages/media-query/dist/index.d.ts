@@ -128,7 +128,7 @@ type WcsMediaQueryValues = WcsMediaQueryCoreValues & {
 
 declare function bootstrapMediaQuery(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless media-query primitive. A thin, framework-agnostic wrapper around
@@ -188,8 +188,6 @@ declare class WcsMediaQuery extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get query(): string;
     set query(value: string | null | undefined);
     get matched(): boolean;

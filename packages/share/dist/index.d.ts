@@ -182,7 +182,7 @@ type WcsShareValues = WcsShareCoreValues;
 
 declare function bootstrapShare(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Web Share primitive. A thin, framework-agnostic wrapper around
@@ -268,8 +268,6 @@ declare class WcsShare extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get value(): WcsShareData | null;
     get loading(): boolean;
     get error(): any;

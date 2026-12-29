@@ -134,7 +134,7 @@ type WcsDebounceCommands = WcsDebounceCoreCommands;
 
 declare function bootstrapDebounce(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless debounce/throttle primitive. A framework-agnostic port of lodash's
@@ -256,8 +256,6 @@ declare class Debounce extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get wait(): number;
     set wait(value: number | null | undefined);

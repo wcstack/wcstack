@@ -116,7 +116,7 @@ type WcsFullscreenValues = WcsFullscreenCoreValues;
 
 declare function bootstrapFullscreen(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Fullscreen API primitive. Unlike most wcstack IO nodes, this Core
@@ -244,8 +244,6 @@ declare class WcsFullscreen extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get target(): string;
     set target(value: string | null | undefined);

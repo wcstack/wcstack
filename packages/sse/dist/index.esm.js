@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        sse: "wcs-sse",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,53 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// `config` は内部可変オブジェクト `_config` のエイリアス（IConfig は readonly 型だが
-// 実体は setConfig で書き換わる可変ミラー）。これはモジュール内部での参照用であり、
-// 外部に公開する不変ビューは getConfig() が返す凍結コピーのみ。直接 mutate しないこと。
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapSse` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/sse] bootstrapSse: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/sse","version":"5.2.1"};
+const store = createConfigStore({
+    tagNames: {
+        sse: "wcs-sse",
+    },
+}, "[@wcstack/sse] bootstrapSse");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/sse","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -133,53 +157,12 @@ class ReconnectWait {
     }
 }
 
-/**
- * sseCapabilities.ts
- *
- * SSE node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。SSE は session/streaming の監視系(持続接続、競合する operation を持たない)
- * なので lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * `SseCore._setError(error, kind?)` は 3 形態の入力を受ける:
- *   1. synthetic な validation `Error`(`new Error("url is required.")`) — 入力不備。
- *   2. caught された EventSource 構築失敗(`new EventSource()` の throw、Error/DOMException)。
- *   3. EventSource が切断/再接続時に発火する生の `error` **Event**(message を持たない)。
- * 生の Event と Error を message coupling 無しに弁別し、さらに EventSource の
- * `error` Event が「恒久エラー(readyState CLOSED)」か「トランジェント再接続中
- * (readyState CONNECTING、ブラウザが自動再接続)」かは *raw な値では判別できない* ため、
- * 呼び出し側が明示的な `kind` discriminator を渡す(storage の
- * `deriveStorageErrorInfo(error, name)` / screen-orientation の
- * `deriveScreenOrientationErrorInfo(name, message)` と同じ discriminator 技法)。
- * derive 側は mixed shape を reverse-engineer しない。
- */
-/** 安定した SSE error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-sse>`. */
 const WCS_SSE_ERROR_CODE = {
-    /** `url` 未指定などの入力不備。retry では回復しない。 */
     InvalidArgument: "invalid-argument",
-    /**
-     * EventSource の生成失敗、または稼働中ストリームの切断。EventSource は
-     * CloseEvent を持たず error が切断も兼ねるため、生成失敗・恒久切断・トランジェント
-     * 再接続を 1 つの code に畳み、`phase` / `recoverable` で区別する。
-     */
     ConnectionError: "connection-error",
 };
-/**
- * SSE の失敗を serializable な error taxonomy に写す。`kind` は呼び出し側が渡す
- * discriminator、`message` は公開 `error` に対応する文言(Event は message を持たない
- * ため "SSE connection error" 等の安定 fallback)。
- *
- * - `"invalid-argument"` は connect() 開始前の入力不備 → phase="start" /
- *   invalid-argument / recoverable=false。
- * - `"connection-start"` は EventSource 構築失敗で stream を確立できなかった失敗
- *   → phase="start" / connection-error / recoverable=false(生成された EventSource が
- *   無いためブラウザの自動再接続は起きない)。
- * - `"connection-transient"` は readyState=CONNECTING の切断でブラウザが自動再接続中
- *   → phase="execute" / connection-error / recoverable=true(呼び出し側の介入なしに
- *   回復しうる。SSE で recoverable=true になる唯一の経路)。
- * - `"connection-fatal"` は readyState=CLOSED の恒久切断 → phase="execute" /
- *   connection-error / recoverable=false(ネイティブ再接続は行われない)。
- */
+/** Map an SSE failure discriminator to `WcsIoErrorInfo` (`connection-transient` is recoverable). */
 function deriveSseErrorInfo(kind, message) {
     if (kind === "invalid-argument") {
         return { code: WCS_SSE_ERROR_CODE.InvalidArgument, phase: "start", recoverable: false, message };
@@ -190,7 +173,6 @@ function deriveSseErrorInfo(kind, message) {
     if (kind === "connection-transient") {
         return { code: WCS_SSE_ERROR_CODE.ConnectionError, phase: "execute", recoverable: true, message };
     }
-    // "connection-fatal": readyState=CLOSED の恒久切断。
     return { code: WCS_SSE_ERROR_CODE.ConnectionError, phase: "execute", recoverable: false, message };
 }
 
@@ -760,6 +742,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -892,8 +941,8 @@ class WcsSse extends HTMLElement {
     constructor() {
         super();
         this._core = new SseCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-sse:connected-changed": (d) => ({ connected: d === true }),
             "wcs-sse:loading-changed": (d) => ({ loading: d === true }),
             "wcs-sse:error": (d) => ({ error: d != null }),
@@ -906,48 +955,7 @@ class WcsSse extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -1296,7 +1304,7 @@ class WcsSse extends HTMLElement {
         navigation?.[method]("navigate", this._onNavigate);
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // §4.4: observe() の戻り（即解決の ready）を connectedCallbackPromise として保持。

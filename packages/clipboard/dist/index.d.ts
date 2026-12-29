@@ -177,7 +177,7 @@ type WcsClipboardCommands = WcsClipboardCoreCommands;
 
 declare function bootstrapClipboard(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless clipboard primitive. A thin, framework-agnostic wrapper around the
@@ -334,8 +334,6 @@ declare class WcsClipboard extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get monitor(): boolean;
     /**
      * Reflects the `monitor` boolean attribute only — it does NOT start or stop

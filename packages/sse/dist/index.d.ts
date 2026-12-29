@@ -202,7 +202,7 @@ interface WcsSseCommands {
 
 declare function bootstrapSse(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 declare class SseCore extends EventTarget {
     static wcBindable: IWcBindable;
@@ -303,8 +303,6 @@ declare class WcsSse extends HTMLElement {
     private _unloadListening;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get url(): string;
     set url(value: string | null | undefined);
@@ -362,36 +360,9 @@ declare class WcsSse extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * sseCapabilities.ts
- *
- * SSE node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。SSE は session/streaming の監視系(持続接続、競合する operation を持たない)
- * なので lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * `SseCore._setError(error, kind?)` は 3 形態の入力を受ける:
- *   1. synthetic な validation `Error`(`new Error("url is required.")`) — 入力不備。
- *   2. caught された EventSource 構築失敗(`new EventSource()` の throw、Error/DOMException)。
- *   3. EventSource が切断/再接続時に発火する生の `error` **Event**(message を持たない)。
- * 生の Event と Error を message coupling 無しに弁別し、さらに EventSource の
- * `error` Event が「恒久エラー(readyState CLOSED)」か「トランジェント再接続中
- * (readyState CONNECTING、ブラウザが自動再接続)」かは *raw な値では判別できない* ため、
- * 呼び出し側が明示的な `kind` discriminator を渡す(storage の
- * `deriveStorageErrorInfo(error, name)` / screen-orientation の
- * `deriveScreenOrientationErrorInfo(name, message)` と同じ discriminator 技法)。
- * derive 側は mixed shape を reverse-engineer しない。
- */
-
-/** 安定した SSE error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-sse>`. */
 declare const WCS_SSE_ERROR_CODE: {
-    /** `url` 未指定などの入力不備。retry では回復しない。 */
     readonly InvalidArgument: "invalid-argument";
-    /**
-     * EventSource の生成失敗、または稼働中ストリームの切断。EventSource は
-     * CloseEvent を持たず error が切断も兼ねるため、生成失敗・恒久切断・トランジェント
-     * 再接続を 1 つの code に畳み、`phase` / `recoverable` で区別する。
-     */
     readonly ConnectionError: "connection-error";
 };
 

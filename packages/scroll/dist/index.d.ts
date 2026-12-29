@@ -84,7 +84,7 @@ type WcsScrollValues = WcsScrollCoreValues & {
 
 declare function bootstrapScroll(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless primitive that reads and moves the scroll position of one element, through the wc-bindable protocol.

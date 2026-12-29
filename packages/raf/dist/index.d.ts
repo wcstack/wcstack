@@ -134,7 +134,7 @@ interface WcsRafCommands {
 
 declare function bootstrapRaf(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 interface RafStartOptions {
     repeat?: number;
@@ -280,8 +280,6 @@ declare class Raf extends HTMLElement {
     private _startPending;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get once(): boolean;
     set once(value: boolean | null | undefined);

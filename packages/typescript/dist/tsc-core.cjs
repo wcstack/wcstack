@@ -5725,6 +5725,29 @@ function parse3(input, options) {
   return Parser.parse(input, options);
 }
 
+// src/service/astWalk.ts
+function isAstNode(value) {
+  return typeof value === "object" && value !== null && typeof value.type === "string";
+}
+function forEachAstChild(node, fn) {
+  for (const key of Object.keys(node)) {
+    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const item of value) if (isAstNode(item)) fn(item);
+    } else if (isAstNode(value)) {
+      fn(value);
+    }
+  }
+}
+function astChildren(node) {
+  const out = [];
+  forEachAstChild(node, (child) => {
+    out.push(child);
+  });
+  return out;
+}
+
 // src/language/getterAnnotations.ts
 var GETTER_RETURN_ANNOTATION = "\n/** @returns {any} */ ";
 var RETURN_TYPE_TAG = /@(?:returns?|type)\b/;
@@ -5777,18 +5800,10 @@ function readsThis(node) {
   if (node.type === "FunctionExpression" || node.type === "FunctionDeclaration" || node.type === "ClassExpression" || node.type === "ClassDeclaration") {
     return false;
   }
-  for (const key of Object.keys(node)) {
-    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
-    const value = node[key];
-    const children = Array.isArray(value) ? value : [value];
-    for (const child of children) {
-      if (isNode(child) && readsThis(child)) return true;
-    }
+  for (const child of astChildren(node)) {
+    if (readsThis(child)) return true;
   }
   return false;
-}
-function isNode(value) {
-  return typeof value === "object" && value !== null && typeof value.type === "string";
 }
 
 // src/language/htmlParse.ts

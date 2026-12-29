@@ -115,7 +115,7 @@ type WcsPointerDragValues = WcsPointerDragCoreValues & {
 
 declare function bootstrapPointerDrag(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless primitive that follows the drags of one pointer in one element, through the wc-bindable protocol.
@@ -191,8 +191,6 @@ declare class WcsPointerDrag extends HTMLElement {
     private _root;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get target(): string;
     set target(value: string | null | undefined);
     get handle(): string;

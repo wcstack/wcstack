@@ -158,7 +158,7 @@ type WcsEyedropperValues = WcsEyedropperCoreValues;
 
 declare function bootstrapEyedropper(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless EyeDropper primitive. A thin, framework-agnostic wrapper around
@@ -252,8 +252,6 @@ declare class WcsEyedropper extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get value(): WcsEyedropperData | null;
     get loading(): boolean;
     get error(): any;

@@ -198,7 +198,7 @@ interface WcsResizeCommands {
 
 declare function bootstrapResize(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless element-size primitive. A thin, framework-agnostic wrapper around the
@@ -332,8 +332,6 @@ declare class WcsResize extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get target(): string;
     set target(value: string | null | undefined);
     get box(): string;

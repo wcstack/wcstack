@@ -136,7 +136,7 @@ type WcsGyroscopeValues = WcsGyroscopeCoreValues;
 
 declare function bootstrapGyroscope(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Gyroscope primitive. A thin, framework-agnostic wrapper around
@@ -189,7 +189,7 @@ declare class GyroscopeCore extends EventTarget {
     private _error;
     private _errorInfo;
     private _supportedPublished;
-    private _sensor;
+    private _controller;
     private _motion;
     private _motionGap;
     private _motionLast;
@@ -273,21 +273,7 @@ declare class GyroscopeCore extends EventTarget {
     /** Lifecycle alias for stop(), invoked from the Shell's disconnectedCallback. */
     dispose(): void;
     private _api;
-    private _teardownSensor;
-    /**
-     * Construct the platform `Gyroscope`, guarding both non-support and a
-     * synchronous constructor exception. Never calls the raw `new Gyroscope(...)`
-     * anywhere else in this class — see docs/sensor-tag-design.md §1.5.
-     *
-     * API resolution is call-time (docs/async-io-node-guidelines.md §3.7):
-     * re-checked on every start(), never cached, so tests can install/remove
-     * the global freely and an unsupported environment is always reported
-     * correctly.
-     */
-    private _createSensor;
-    private _onReading;
     private _onMotion;
-    private _onError;
 }
 
 /**
@@ -324,8 +310,6 @@ declare class WcsGyroscope extends HTMLElement {
     private _frequencyWarned;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     /**
      * Sampling frequency in Hz. Reads back `null` when unset, blank, or when the
      * attribute does not parse to a positive finite number (NaN, `"0"`, negative)
@@ -364,28 +348,11 @@ declare class WcsGyroscope extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * gyroscopeCapabilities.ts
- *
- * Gyroscope node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。sensor は監視系(継続 subscribe/unsubscribe)で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * sensor family(accelerometer / gyroscope / magnetometer / ambient-light-sensor)は
- * error 面が構造同一(`{ error: <name>, message }`、`.error` が Error.name / "unsupported"
- * / "error" fallback)なので、taxonomy も 4 兄弟で一致させる。
- */
-
-/** 安定した gyroscope error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-gyroscope>`. */
 declare const WCS_GYROSCOPE_ERROR_CODE: {
-    /** Sensor API 非対応(`globalThis.Gyroscope` も `DeviceMotionEvent` も不在)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** `SecurityError` / `NotAllowedError` — 権限拒否・feature-policy ブロック、または質問を出せなかった `requestPermission()`。 */
     readonly NotAllowed: "not-allowed";
-    /** `NotReadableError` — センサーハードウェアを読めない。 */
     readonly NotReadable: "not-readable";
-    /** その他の SensorErrorEvent / 想定外の失敗。 */
     readonly SensorError: "sensor-error";
 };
 

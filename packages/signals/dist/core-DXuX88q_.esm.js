@@ -508,10 +508,7 @@ function signal(initial, equals = Object.is) {
 function computed(fn, equals = Object.is) {
     return new ComputedNode(fn, equals);
 }
-function effect(fn) {
-    // (an effect built by dom.ts or an adapter for the author's value — innerEffect — is not checked for tracking)
-    const checkTracked = !innerNext;
-    innerNext = false;
+function createEffect(fn, checkTracked) {
     if (isDev() && currentOwner === null) {
         // No enclosing owner: nothing will ever dispose this effect, so it (and the
         // subscriptions it builds) leak. Legitimate top-level effects should be mounted
@@ -521,6 +518,9 @@ function effect(fn) {
             "dispose on teardown.");
     }
     return new EffectNode(fn, checkTracked);
+}
+function effect(fn) {
+    return createEffect(fn, true);
 }
 /**
  * One boolean per key over one source: `isSelected(key)` is true while the source equals `key`.
@@ -574,16 +574,13 @@ function selector(source) {
 function sameKey(a, b) {
     return a === b || (a !== a && b !== b);
 }
-/** The next effect() is one the package builds for an author's value (not checked for tracking). */
-let innerNext = false;
 /**
  * Internal (dom.ts, bindNode, the resource adapters): an effect the package builds around an
  * author's value — a function child or prop, a bound node, a fetcher. Behaves as effect(); only
  * the dev-mode UNTRACKED_EFFECT check, which is about effects the author wrote, is skipped.
  */
 function innerEffect(fn) {
-    innerNext = true;
-    return effect(fn);
+    return createEffect(fn, false);
 }
 /**
  * Run `fn` inside a fresh ownership scope and return its result. Every effect (or
@@ -946,10 +943,10 @@ function nodeSource(bound, run, options = {}) {
 // `args` (a reactive getter) change, the in-flight request is aborted and a fresh
 // one starts: dependency-driven cancel/restart, i.e. RxJS switchMap.
 //
-// This is the signals-side counterpart of the state-side `$streams` adapter
-// (docs/state-stream-type-design.md §4-1). The hard part — making sure a stale
-// response from a superseded request never lands on the new state — is handled
-// here by checking `signal.aborted` before committing any result.
+// This is the signals-side counterpart of the state-side `$stream` concept.
+// The hard part — making sure a stale response from a superseded request never
+// lands on the new state — is handled here by checking `signal.aborted` before
+// committing any result.
 function resource(source, options = {}) {
     const value = signal(options.initial);
     const loading = signal(false);
@@ -1021,11 +1018,9 @@ function resource(source, options = {}) {
     return { value, loading, error, dispose };
 }
 
-// Stream resource (docs §8 (a)). The signals-side counterpart of the state-side
-// `$streams` adapter (docs/state-stream-type-design.md).
-//
-// Adapts a continuous async flow (async iterable / ReadableStream / async
-// generator) into a single reactive value by FOLDING each chunk:
+// Stream resource: adapts a continuous async flow (async iterable /
+// ReadableStream / async generator) into a single reactive value by FOLDING
+// each chunk:
 //   - latest (default): replace — value becomes the last chunk.
 //   - reduce: accumulate — value = fold(acc, chunk), needs `initial`.
 // When the resource's `args` change, the in-flight stream is aborted and a fresh
@@ -1034,10 +1029,8 @@ function resource(source, options = {}) {
 // Deliberate non-goal: backpressure. The fold result IS the buffer; demand does
 // not flow back to the producer. Unbounded accumulation of an infinite stream is
 // a footgun — bound the fold (latest / count / last-N / window) for live streams.
-// This mirrors the state `$streams` norm and is what lets the impedance mismatch
-// be resolved honestly (state-stream §0, §4-3).
 //
-// Shared contract with state `$streams` (settled in v1):
+// Contract:
 //   - source(args, signal) receives an AbortSignal; honoring it drives restart.
 //   - restart RESETS value to `initial`; error KEEPS the last value.
 //   - status companion: "idle" | "active" | "done" | "error".
@@ -1109,7 +1102,7 @@ value, status, error) {
     // rescued via `reader.cancel()` (see `readableToAsyncIterable`).
     let iterator = null;
     // Guard against returning the SAME iterator twice. `onAbort` is reachable two ways:
-    // the abort listener, and the explicit call on line ~163 when abort raced the
+    // the abort listener, and the explicit call below when abort raced the
     // `await source(...)`. The guard keys on the iterator instance (not a plain "ran"
     // flag): the listener firing with iterator still null must NOT consume the single
     // real cleanup that the explicit call performs once the iterator exists. So we only
@@ -1215,4 +1208,4 @@ async function* readableToAsyncIterable(stream, signal) {
 }
 
 export { DisposedError as D, createRoot as a, bindNode as b, computed as c, signal as d, effect as e, flushSync as f, streamResource as g, innerEffect as h, isDisposedError as i, reportError as j, isDev as k, hasOwner as l, nodeSource as n, onCleanup as o, resource as r, selector as s, warnDev as w };
-//# sourceMappingURL=core-BFzEqzXL.esm.js.map
+//# sourceMappingURL=core-DXuX88q_.esm.js.map

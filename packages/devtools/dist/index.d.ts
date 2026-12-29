@@ -558,6 +558,7 @@ declare class WcsDevtools extends HTMLElement {
     private _failuresButton;
     private _timelineHeading;
     private _highlightLayer;
+    private _highlightTimer;
     private _dirtyPanes;
     private _renderScheduled;
     private _selectedRosterKey;
@@ -603,29 +604,8 @@ declare class WcsDevtools extends HTMLElement {
     private _selectedRoster;
     private _renderStatePane;
     private _renderStateBody;
-    /**
-     * 選択ツリーの鍵付き購読セクション（keyedSubscriptions — protocol v2 追補・要件 D17）。
-     * `$eq` / `$eqPath` / `$eqIndex` の購読は依存グラフの動的な変化で、上の状態ツリーにも
-     * Wiring の台帳にも現れない。path ごとに購読の数と最後の値を出し、getter 由来の path で
-     * 追跡付きの読みに落ちたもの（変わるたびに読む getter が全部再評価される）を warn で目立たせる。
-     * 未提供の旧ランタイム（null）と `$eq` 系が一度も評価されていないツリー（空配列）では出さない。
-     * pull の時機は Overlays と同じく State ペインの再描画に乗る。
-     */
     private _renderKeyedSection;
-    /** 鍵付き購読 1 path の描画（path・購読の数・最後の値、または追跡付きへの落ち）。 */
-    private _keyedRow;
-    /**
-     * 選択ツリーのマウント記録セクション（overlays — protocol v2・D20 の可視化）。
-     * マウントの私有キー・getter はオーバーレイ専用アドレス空間（マーカー `#m<id>`）に
-     * 住み、上の状態ツリー（keys/read）には現れないため、ここが唯一の可視面。
-     * overlays 未提供の旧ランタイム（null）ではセクションごと出さない（後方互換）。
-     * マウント無し（空配列）も見出しだけ残さない。pull は State ペインの再描画
-     * （roster / sources 変更・ツリー切替）にそのまま乗る — 専用 polling は足さない
-     * （観測者効果の排除、devtools-tag-design.md の rAF 合流と同じ姿勢）。
-     */
     private _renderOverlaysSection;
-    /** マウント記録 1 件の描画（マーカー・コンポーネント・マウント表・私有面）。 */
-    private _overlayRow;
     private _renderTreeNode;
     private _beginEdit;
     private _renderWiringPane;
@@ -635,19 +615,13 @@ declare class WcsDevtools extends HTMLElement {
      * （protocol §6 — 台帳の過去は再構成できない）。
      */
     private _renderCoverageView;
-    /** canonical declared（正本パーサ由来・宣言集合）の 1 行。 */
-    private _canonicalDeclaredRow;
     private _scanRootOf;
-    private _wiringRow;
-    private _declaredRow;
     /**
      * 失敗の数をバッジとヘッダーに描く（ledger-repair: 72 行の timeline に埋もれた 2 行の失敗が
      * 「失敗は出ない」と読まれた）。数が 0 ならバッジは従来どおりの見た目のまま。
      */
     private _renderFailureCount;
     private _renderTimelinePane;
-    private _timelineRow;
-    private _emptyRow;
     private _highlightPath;
     private _highlightNodes;
 }

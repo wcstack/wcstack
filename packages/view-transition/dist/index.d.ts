@@ -177,7 +177,7 @@ type WcsViewTransitionCommands = WcsViewTransitionCoreCommands;
 
 declare function bootstrapViewTransition(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless view-transition arbiter — the single place on a page that decides
@@ -303,8 +303,6 @@ declare class WcsViewTransition extends HTMLElement {
     /** The headless arbiter, for direct (non-DOM) use. */
     get core(): ViewTransitionCore;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get disabled(): boolean;
     set disabled(value: boolean | null | undefined);
     get mode(): TransitionMode;

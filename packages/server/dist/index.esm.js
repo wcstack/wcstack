@@ -95,6 +95,16 @@ function declareVars(node, into) {
         if (!isFunction(child) && child.type !== 'StaticBlock')
             declareVars(child, into);
 }
+/** `$behavior: { enableMustache: false }` の値。値がそこに書いていないもの（変数など）は null */
+function mustacheOf({ key, value, computed }) {
+    if (computed || (key.name ?? key.value) !== '$behavior' || value.type !== 'ObjectExpression')
+        return null;
+    const [option, ...rest] = value.properties;
+    if (option === undefined)
+        return true;
+    const known = rest.length === 0 && option.type === 'Property' && !option.computed && (option.key.name ?? option.key.value) === 'enableMustache';
+    return known && typeof option.value.value === 'boolean' ? option.value.value : null;
+}
 /**
  * モジュールの本文を、関数の本文に書き換える。行の番号は変えない。書き換えられなければ null。
  *
@@ -152,7 +162,7 @@ function rewrite(source, reading) {
             return undefined;
         const ref = imported.get(node.name);
         if (ref === undefined && !own.has(node.name))
-            reading.globals.push({ name: node.name, start: node.start });
+            reading.globals.push({ name: node.name, start: node.start, variable: true });
         return ref;
     };
     /** メンバーとキーの名前。`globalThis.document` は `document` と同じもの */
@@ -216,6 +226,11 @@ function rewrite(source, reading) {
                     walk(node.property, shadowed);
                 return;
             case 'Property': {
+                const mustache = reading.mustache === null ? mustacheOf(node) : null;
+                if (mustache !== null) {
+                    reading.mustache = mustache;
+                    return;
+                }
                 name(node.key, node.computed);
                 if (node.computed)
                     walk(node.key, shadowed);
@@ -387,18 +402,21 @@ const importFromData = async (specifier, options) => {
 const dataUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source, 'utf8').toString('base64');
 function compile(source, file, rewritten) {
     const { code, requested, scope } = rewritten;
-    let run;
     const body = `"use strict"; return (async () => { ${code}\n})();`;
+    // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
+    // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
+    // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
+    // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
+    const build = (...names) => (file ? vm.compileFunction(body, names, { filename: fileURLToPath(file) }) : (0, eval)(`(function (${names}) { ${body} })`));
+    let run;
     try {
-        // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
-        // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
-        // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
-        // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
-        run = (file ? vm.compileFunction(body, [scope], { filename: fileURLToPath(file) }) : (0, eval)(`(function (${scope}) { ${body} })`));
+        run = build(scope);
     }
     catch {
         return null;
     }
+    /** `location` を渡すときのもの。渡さないとき（happy-dom で描くとき）は、引数がグローバルを隠さないように分ける */
+    let located;
     const importModule = file ? importFrom(file) : importFromData;
     async function link() {
         const modules = [];
@@ -415,7 +433,7 @@ function compile(source, file, rewritten) {
     }
     let linked;
     return {
-        async evaluate() {
+        async evaluate(location) {
             linked ??= link();
             let modules;
             try {
@@ -427,14 +445,14 @@ function compile(source, file, rewritten) {
                 throw error;
             }
             const held = {};
-            await run(Object.assign(held, {
+            await (location === undefined ? run : located ??= build(scope, 'location'))(Object.assign(held, {
                 modules,
                 get: (from, name) => name === null ? modules[from] : modules[from][name],
                 import: importModule,
                 meta: file
                     ? { url: file.href, filename: fileURLToPath(file), dirname: dirname(fileURLToPath(file)) }
                     : { get url() { return dataUrl(source); } },
-            }));
+            }), location);
             return held.default ?? {};
         },
     };
@@ -443,7 +461,7 @@ const kept = recent();
 /** `file` は読んだファイル。null は inline の本文 */
 function readStateModule(source, file) {
     return kept(`${file?.href ?? ''}\n${source}`, () => {
-        const reading = { globals: [], members: [], specifiers: [], error: null };
+        const reading = { globals: [], members: [], mustache: null, specifiers: [], error: null };
         const rewritten = rewrite(source, reading);
         return { reading, module: rewritten && compile(source, file, rewritten) };
     });
@@ -1564,7 +1582,9 @@ let stateImports = 0;
  * あるから（`const rows = []; export default { rows, … }`）— 描画がその中へ書いた値は残る。
  */
 function ownState(state) {
-    return typeof state === 'object' ? Object.create(Object.getPrototypeOf(state), Object.getOwnPropertyDescriptors(state)) : state;
+    return typeof state !== 'object' || state === null || Array.isArray(state)
+        ? state
+        : Object.create(Object.getPrototypeOf(state), Object.getOwnPropertyDescriptors(state));
 }
 /**
  * 状態のモジュールを読む 2 つの口（ssr-snapshot プロトコル）を、この描画の間だけ置く。
@@ -1731,7 +1751,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "5.2.1";
+var version = "5.3.0";
 var pkg = {
 	version: version};
 

@@ -199,7 +199,7 @@ interface WcsGeoCommands {
 
 declare function bootstrapGeolocation(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless geolocation primitive. A thin, framework-agnostic wrapper around the
@@ -337,8 +337,6 @@ declare class WcsGeolocation extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get highAccuracy(): boolean;
     set highAccuracy(value: boolean | null | undefined);
     get timeout(): number;

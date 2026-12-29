@@ -183,7 +183,7 @@ interface WcsIntersectCommands {
 
 declare function bootstrapIntersection(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless visibility primitive. A thin, framework-agnostic wrapper around the
@@ -315,8 +315,6 @@ declare class WcsIntersect extends HTMLElement {
     private _warnedMargin;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get target(): string;
     set target(value: string | null | undefined);

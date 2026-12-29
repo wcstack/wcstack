@@ -232,7 +232,7 @@ interface WcsRecorderCommands {
 
 declare function bootstrapCamera(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless camera-capture primitive. Wraps getUserMedia + the Permissions API and
@@ -375,8 +375,6 @@ declare class WcsCamera extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get audio(): boolean;
     set audio(value: boolean | null | undefined);
     get facingMode(): FacingMode;
@@ -564,8 +562,6 @@ declare class WcsRecorder extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get mimeType(): string;
     set mimeType(value: string | null | undefined);

@@ -276,7 +276,7 @@ interface WcsListenCommands {
 
 declare function bootstrapSpeech(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless text-to-speech primitive. A thin, framework-agnostic wrapper around
@@ -416,8 +416,6 @@ declare class WcsSpeak extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get rate(): number;
     set rate(value: number | null | undefined);
     get pitch(): number;
@@ -584,8 +582,6 @@ declare class WcsListen extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get lang(): string;
     set lang(value: string | null | undefined);
     get continuous(): boolean;

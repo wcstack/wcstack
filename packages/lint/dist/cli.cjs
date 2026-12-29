@@ -2166,8 +2166,9 @@ function findIgnoredRanges(html, bindAttribute) {
 
 // src/core/parser/quoteAware.ts
 var isQuote = (c) => c === "'" || c === '"';
-function indexOfOutsideQuotes2(text3, char) {
+function lastIndexOfOutsideQuotes2(text3, char) {
   let quote = null;
+  let found = -1;
   for (let i = 0; i < text3.length; i++) {
     const c = text3[i];
     if (quote !== null) {
@@ -2175,28 +2176,10 @@ function indexOfOutsideQuotes2(text3, char) {
     } else if (isQuote(c)) {
       quote = c;
     } else if (c === char) {
-      return i;
+      found = i;
     }
   }
-  return -1;
-}
-function splitOutsideQuotes2(text3, separator) {
-  const parts = [];
-  let quote = null;
-  let start = 0;
-  for (let i = 0; i < text3.length; i++) {
-    const c = text3[i];
-    if (quote !== null) {
-      if (c === quote) quote = null;
-    } else if (isQuote(c)) {
-      quote = c;
-    } else if (c === separator) {
-      parts.push(text3.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text3.slice(start));
-  return parts;
+  return found;
 }
 
 // ../state/dist/manifest.esm.js
@@ -2787,7 +2770,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.2.1";
+var version = "5.3.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -10163,6 +10146,193 @@ function withImportedTypes(typedefs, script, location) {
   return new Map([...typedefs, ...imported]);
 }
 
+// src/service/jsonPathAnalyzer.ts
+var MAX_OBJECT_NEST_DEPTH = 5;
+function analyzeJsonPaths(jsonString) {
+  let data2;
+  try {
+    data2 = JSON.parse(jsonString);
+  } catch {
+    return [];
+  }
+  if (typeof data2 !== "object" || data2 === null || Array.isArray(data2)) return [];
+  const paths = [];
+  collectJsonPaths(data2, "", paths, 0);
+  return paths;
+}
+function collectJsonPaths(obj, prefix, paths, depth) {
+  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+  for (const [key, value] of Object.entries(obj)) {
+    if (prefix === "" && key.startsWith("$")) continue;
+    const path = prefix ? `${prefix}.${key}` : key;
+    pushJsonValuePaths(path, value, paths, depth);
+  }
+}
+function pushJsonValuePaths(path, value, paths, depth) {
+  paths.push({ path, kind: "data", typeHint: inferJsonTypeHint(value) });
+  if (Array.isArray(value)) {
+    paths.push({ path: `${path}.*`, kind: "list" });
+    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
+    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+    if (value.length > 0 && typeof value[0] === "object" && value[0] !== null && !Array.isArray(value[0])) {
+      const firstElement = value[0];
+      for (const [childKey, childValue] of Object.entries(firstElement)) {
+        pushJsonValuePaths(`${path}.*.${childKey}`, childValue, paths, depth + 1);
+      }
+    }
+  } else if (typeof value === "object" && value !== null) {
+    collectJsonPaths(value, path, paths, depth + 1);
+  }
+}
+function inferJsonTypeHint(value) {
+  if (value === null) return "null";
+  if (typeof value === "string") return "string";
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "object") return "object";
+  return void 0;
+}
+
+// src/service/schemaPathAnalyzer.ts
+var MAX_SCHEMA_NEST_DEPTH = 5;
+function inferJsonTypeHint2(value) {
+  if (value === null) return "null";
+  if (typeof value === "string") return "string";
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "object") return "object";
+  return void 0;
+}
+function analyzeSchemaPaths(schema) {
+  const paths = [];
+  const defs = schema.$defs ?? {};
+  collectSchemaObjectPaths(schema, "", paths, defs, 0);
+  return paths;
+}
+function mergeSchemaCandidates(candidates, applicationSchema) {
+  if (applicationSchema === void 0) return candidates;
+  const schemaCandidates = [];
+  const schemaKeys = /* @__PURE__ */ new Set();
+  for (const p of analyzeSchemaPaths(applicationSchema)) {
+    schemaCandidates.push(p);
+    schemaKeys.add(p.path);
+  }
+  const kept = candidates.filter((p) => !schemaKeys.has(p.path));
+  return [...kept, ...schemaCandidates];
+}
+function derefSchemaNodes(node, defs) {
+  const out = [];
+  const stack = [{ node, chain: /* @__PURE__ */ new Set() }];
+  while (stack.length > 0) {
+    const { node: n, chain } = stack.pop();
+    if (n === null || typeof n !== "object") continue;
+    if (typeof n.$ref === "string") {
+      const match = /^#\/\$defs\/(.+)$/.exec(n.$ref);
+      if (match === null || chain.has(n.$ref)) continue;
+      const target = defs[match[1].replace(/~1/g, "/").replace(/~0/g, "~")];
+      if (target === void 0) continue;
+      stack.push({ node: target, chain: /* @__PURE__ */ new Set([...chain, n.$ref]) });
+      continue;
+    }
+    if (Array.isArray(n.anyOf)) {
+      for (let i = n.anyOf.length - 1; i >= 0; i--) stack.push({ node: n.anyOf[i], chain });
+      continue;
+    }
+    out.push(n);
+  }
+  return out;
+}
+function schemaTypeHint(nodes2) {
+  const hints = /* @__PURE__ */ new Set();
+  for (const n of nodes2) {
+    const types2 = typeof n.type === "string" ? [n.type] : Array.isArray(n.type) ? n.type : [];
+    if (types2.length > 0) {
+      for (const t of types2) {
+        if (t === "null") continue;
+        hints.add(t === "integer" ? "number" : t);
+      }
+      continue;
+    }
+    if (Array.isArray(n.enum)) {
+      for (const v of n.enum) {
+        const h = inferJsonTypeHint2(v);
+        if (h !== void 0 && h !== "null") hints.add(h);
+      }
+    } else if (n.const !== void 0) {
+      const h = inferJsonTypeHint2(n.const);
+      if (h !== void 0 && h !== "null") hints.add(h);
+    } else if (n.properties !== void 0) {
+      hints.add("object");
+    } else if (n.items !== void 0) {
+      hints.add("array");
+    }
+  }
+  return hints.size === 0 ? void 0 : [...hints].join("|");
+}
+function schemaLiteralValues(nodes2) {
+  if (nodes2.length === 0) return null;
+  const values = [];
+  const scalar = (v) => v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+  for (const n of nodes2) {
+    if (Array.isArray(n.enum)) {
+      if (!n.enum.every(scalar)) return null;
+      values.push(...n.enum);
+    } else if (n.const !== void 0) {
+      if (!scalar(n.const)) return null;
+      values.push(n.const);
+    } else if (n.type === "null") {
+      values.push(null);
+    } else {
+      return null;
+    }
+  }
+  return values.some((v) => v !== null) ? [...new Set(values)] : null;
+}
+function collectSchemaObjectPaths(node, prefix, paths, defs, depth) {
+  if (depth >= MAX_SCHEMA_NEST_DEPTH) return;
+  const seen2 = /* @__PURE__ */ new Set();
+  for (const n of derefSchemaNodes(node, defs)) {
+    for (const [key, child] of Object.entries(n.properties ?? {})) {
+      if (prefix === "" && key.startsWith("$")) continue;
+      if (seen2.has(key)) continue;
+      seen2.add(key);
+      const path = prefix ? `${prefix}.${key}` : key;
+      pushSchemaValuePaths(path, child, paths, defs, depth);
+    }
+  }
+}
+function pushSchemaValuePaths(path, node, paths, defs, depth) {
+  const nodes2 = derefSchemaNodes(node, defs);
+  const typeHint = schemaTypeHint(nodes2);
+  const literals = schemaLiteralValues(nodes2);
+  paths.push(withHint({ path, kind: "data", fromSchema: true, ...literals !== null ? { literals } : {} }, typeHint));
+  const items = nodes2.map((n) => n.items).find((i) => i !== void 0 && i !== null && typeof i === "object");
+  const isArray2 = items !== void 0 || (typeHint?.split("|").includes("array") ?? false);
+  if (isArray2) {
+    const itemNodes = items !== void 0 ? derefSchemaNodes(items, defs) : [];
+    paths.push(withHint({ path: `${path}.*`, kind: "list", fromSchema: true }, schemaTypeHint(itemNodes)));
+    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number", fromSchema: true });
+    if (depth >= MAX_SCHEMA_NEST_DEPTH) return;
+    const seen2 = /* @__PURE__ */ new Set();
+    for (const n of itemNodes) {
+      for (const [childKey, childNode] of Object.entries(n.properties ?? {})) {
+        if (seen2.has(childKey)) continue;
+        seen2.add(childKey);
+        pushSchemaValuePaths(`${path}.*.${childKey}`, childNode, paths, defs, depth + 1);
+      }
+    }
+    return;
+  }
+  if (nodes2.some((n) => n.properties !== void 0)) {
+    collectSchemaObjectPaths(node, path, paths, defs, depth + 1);
+  }
+}
+function withHint(candidate, typeHint) {
+  return typeHint === void 0 ? candidate : { ...candidate, typeHint };
+}
+
 // src/service/stateAnalyzer.ts
 var RESERVED_STREAMS_KEYS = /* @__PURE__ */ new Set(["$stream", "$streams"]);
 var RESERVED_STREAM_KEY = "$stream";
@@ -10750,14 +10920,14 @@ function pushRowFieldPaths(path, prop, paths, depth) {
     if (!hasPath(paths, `${path}.length`)) {
       paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
     }
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return;
     for (const child of extractArrayElementDataProperties(prop.value)) {
       pushRowFieldPaths(`${path}.*.${child.name}`, child, paths, depth + 1);
     }
     return;
   }
   if (isObjectLiteral(prop.value)) {
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return;
     for (const child of parseTopLevelProperties(extractObjectContent(prop.value))) {
       if (child.kind !== "data") continue;
       pushRowFieldPaths(`${path}.${child.name}`, child, paths, depth + 1);
@@ -11300,7 +11470,7 @@ function extractStringArrayItems(value) {
   }
   return items;
 }
-var MAX_OBJECT_NEST_DEPTH = 5;
+var MAX_OBJECT_NEST_DEPTH2 = 5;
 function effectiveTopLevelDescriptors(props) {
   const effective = /* @__PURE__ */ new Map();
   for (const prop of props) {
@@ -11572,9 +11742,9 @@ function pushDeclaredShapePaths(path, type, paths, depth, typedefs) {
     if (!hasPath(paths, `${path}.*`)) paths.push({ path: `${path}.*`, kind: "list" });
     if (!hasPath(paths, `${path}.length`)) paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
     markTyped(paths, `${path}.*`);
-    if (depth < MAX_OBJECT_NEST_DEPTH) pushDeclaredShapePaths(`${path}.*`, shape.element, paths, depth + 1, typedefs);
+    if (depth < MAX_OBJECT_NEST_DEPTH2) pushDeclaredShapePaths(`${path}.*`, shape.element, paths, depth + 1, typedefs);
   }
-  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+  if (depth >= MAX_OBJECT_NEST_DEPTH2) return;
   for (const field of shape.fields) {
     const fieldPath = `${path}.${field.name}`;
     if (!hasPath(paths, fieldPath)) {
@@ -11604,7 +11774,7 @@ function pushLiteralStructurePaths(path, prop, paths, depth, typedefs, scope) {
     const row = { path: `${path}.*`, kind: "list" };
     paths.push(row);
     paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return null;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return null;
     const first = firstRowObjectContent(prop.value);
     if (first === null) {
       const element2 = prop.declaredType === void 0 ? firstArrayElement(prop.value) : null;
@@ -11621,7 +11791,7 @@ function pushLiteralStructurePaths(path, prop, paths, depth, typedefs, scope) {
     return null;
   }
   if (prop.value && isObjectLiteral(prop.value)) {
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return null;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return null;
     const { keys, unread } = objectLiteralKeys(extractObjectContent(prop.value), scope, true);
     for (const key of keys) {
       pushDataPropertyPathsAt(`${path}.${key.prop.name}`, key.prop, paths, depth + 1, typedefs, key.scope);
@@ -11629,51 +11799,6 @@ function pushLiteralStructurePaths(path, prop, paths, depth, typedefs, scope) {
     return unread;
   }
   return null;
-}
-function analyzeJsonPaths(jsonString) {
-  let data2;
-  try {
-    data2 = JSON.parse(jsonString);
-  } catch {
-    return [];
-  }
-  if (typeof data2 !== "object" || data2 === null || Array.isArray(data2)) return [];
-  const paths = [];
-  collectJsonPaths(data2, "", paths, 0);
-  return paths;
-}
-function collectJsonPaths(obj, prefix, paths, depth) {
-  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-  for (const [key, value] of Object.entries(obj)) {
-    if (prefix === "" && key.startsWith("$")) continue;
-    const path = prefix ? `${prefix}.${key}` : key;
-    pushJsonValuePaths(path, value, paths, depth);
-  }
-}
-function pushJsonValuePaths(path, value, paths, depth) {
-  paths.push({ path, kind: "data", typeHint: inferJsonTypeHint(value) });
-  if (Array.isArray(value)) {
-    paths.push({ path: `${path}.*`, kind: "list" });
-    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-    if (value.length > 0 && typeof value[0] === "object" && value[0] !== null && !Array.isArray(value[0])) {
-      const firstElement = value[0];
-      for (const [childKey, childValue] of Object.entries(firstElement)) {
-        pushJsonValuePaths(`${path}.*.${childKey}`, childValue, paths, depth + 1);
-      }
-    }
-  } else if (typeof value === "object" && value !== null) {
-    collectJsonPaths(value, path, paths, depth + 1);
-  }
-}
-function inferJsonTypeHint(value) {
-  if (value === null) return "null";
-  if (typeof value === "string") return "string";
-  if (typeof value === "number") return "number";
-  if (typeof value === "boolean") return "boolean";
-  if (Array.isArray(value)) return "array";
-  if (typeof value === "object") return "object";
-  return void 0;
 }
 function listedPaths(key, keyStart) {
   const out = [];
@@ -11936,19 +12061,9 @@ function extractFullValue(content, scan, startIndex) {
   let depth = 0;
   let i = startIndex;
   const len = scan.length;
-  let inString = null;
   while (i < len) {
     const ch = scan[i];
-    if (inString) {
-      if (ch === inString && !isEscaped(scan, i)) {
-        inString = null;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      inString = ch;
-    } else if (ch === "{" || ch === "[" || ch === "(") {
+    if (ch === "{" || ch === "[" || ch === "(") {
       depth++;
     } else if (ch === "}" || ch === "]" || ch === ")") {
       if (depth === 0) break;
@@ -11965,18 +12080,9 @@ function extractBracedContent(text3, scan, openBraceIndex) {
 }
 function extractDelimitedContent(text3, scan, openIndex, open, close) {
   let depth = 0;
-  let inString = null;
   for (let i = openIndex; i < scan.length; i++) {
     const ch = scan[i];
-    if (inString) {
-      if (ch === inString && !isEscaped(scan, i)) {
-        inString = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      inString = ch;
-    } else if (ch === open) {
+    if (ch === open) {
       depth++;
     } else if (ch === close) {
       depth--;
@@ -12030,15 +12136,6 @@ function normalizeJsDocType(typeExpr) {
   const unique = [...new Set(normalized)].sort();
   return unique.join("|");
 }
-function isEscaped(text3, i) {
-  let backslashCount = 0;
-  let j = i - 1;
-  while (j >= 0 && text3[j] === "\\") {
-    backslashCount++;
-    j--;
-  }
-  return backslashCount % 2 === 1;
-}
 function inferTypeHint(valueStart) {
   const v = valueStart.trim().replace(/,\s*$/, "");
   if (/^-?\d+\.\d/.test(v)) return "number";
@@ -12049,133 +12146,6 @@ function inferTypeHint(valueStart) {
   if (v.startsWith("[")) return "array";
   if (v.startsWith("{")) return "object";
   return void 0;
-}
-function analyzeSchemaPaths(schema) {
-  const paths = [];
-  const defs = schema.$defs ?? {};
-  collectSchemaObjectPaths(schema, "", paths, defs, 0);
-  return paths;
-}
-function mergeSchemaCandidates(candidates, applicationSchema) {
-  if (applicationSchema === void 0) return candidates;
-  const schemaCandidates = [];
-  const schemaKeys = /* @__PURE__ */ new Set();
-  for (const p of analyzeSchemaPaths(applicationSchema)) {
-    schemaCandidates.push(p);
-    schemaKeys.add(p.path);
-  }
-  const kept = candidates.filter((p) => !schemaKeys.has(p.path));
-  return [...kept, ...schemaCandidates];
-}
-function derefSchemaNodes(node, defs) {
-  const out = [];
-  const stack = [{ node, chain: /* @__PURE__ */ new Set() }];
-  while (stack.length > 0) {
-    const { node: n, chain } = stack.pop();
-    if (n === null || typeof n !== "object") continue;
-    if (typeof n.$ref === "string") {
-      const match = /^#\/\$defs\/(.+)$/.exec(n.$ref);
-      if (match === null || chain.has(n.$ref)) continue;
-      const target = defs[match[1].replace(/~1/g, "/").replace(/~0/g, "~")];
-      if (target === void 0) continue;
-      stack.push({ node: target, chain: /* @__PURE__ */ new Set([...chain, n.$ref]) });
-      continue;
-    }
-    if (Array.isArray(n.anyOf)) {
-      for (let i = n.anyOf.length - 1; i >= 0; i--) stack.push({ node: n.anyOf[i], chain });
-      continue;
-    }
-    out.push(n);
-  }
-  return out;
-}
-function schemaTypeHint(nodes2) {
-  const hints = /* @__PURE__ */ new Set();
-  for (const n of nodes2) {
-    const types2 = typeof n.type === "string" ? [n.type] : Array.isArray(n.type) ? n.type : [];
-    if (types2.length > 0) {
-      for (const t of types2) {
-        if (t === "null") continue;
-        hints.add(t === "integer" ? "number" : t);
-      }
-      continue;
-    }
-    if (Array.isArray(n.enum)) {
-      for (const v of n.enum) {
-        const h = inferJsonTypeHint(v);
-        if (h !== void 0 && h !== "null") hints.add(h);
-      }
-    } else if (n.const !== void 0) {
-      const h = inferJsonTypeHint(n.const);
-      if (h !== void 0 && h !== "null") hints.add(h);
-    } else if (n.properties !== void 0) {
-      hints.add("object");
-    } else if (n.items !== void 0) {
-      hints.add("array");
-    }
-  }
-  return hints.size === 0 ? void 0 : [...hints].join("|");
-}
-function schemaLiteralValues(nodes2) {
-  if (nodes2.length === 0) return null;
-  const values = [];
-  const scalar = (v) => v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
-  for (const n of nodes2) {
-    if (Array.isArray(n.enum)) {
-      if (!n.enum.every(scalar)) return null;
-      values.push(...n.enum);
-    } else if (n.const !== void 0) {
-      if (!scalar(n.const)) return null;
-      values.push(n.const);
-    } else if (n.type === "null") {
-      values.push(null);
-    } else {
-      return null;
-    }
-  }
-  return values.some((v) => v !== null) ? [...new Set(values)] : null;
-}
-function collectSchemaObjectPaths(node, prefix, paths, defs, depth) {
-  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-  const seen2 = /* @__PURE__ */ new Set();
-  for (const n of derefSchemaNodes(node, defs)) {
-    for (const [key, child] of Object.entries(n.properties ?? {})) {
-      if (prefix === "" && key.startsWith("$")) continue;
-      if (seen2.has(key)) continue;
-      seen2.add(key);
-      const path = prefix ? `${prefix}.${key}` : key;
-      pushSchemaValuePaths(path, child, paths, defs, depth);
-    }
-  }
-}
-function pushSchemaValuePaths(path, node, paths, defs, depth) {
-  const nodes2 = derefSchemaNodes(node, defs);
-  const typeHint = schemaTypeHint(nodes2);
-  const literals = schemaLiteralValues(nodes2);
-  paths.push(withHint({ path, kind: "data", fromSchema: true, ...literals !== null ? { literals } : {} }, typeHint));
-  const items = nodes2.map((n) => n.items).find((i) => i !== void 0 && i !== null && typeof i === "object");
-  const isArray2 = items !== void 0 || (typeHint?.split("|").includes("array") ?? false);
-  if (isArray2) {
-    const itemNodes = items !== void 0 ? derefSchemaNodes(items, defs) : [];
-    paths.push(withHint({ path: `${path}.*`, kind: "list", fromSchema: true }, schemaTypeHint(itemNodes)));
-    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number", fromSchema: true });
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-    const seen2 = /* @__PURE__ */ new Set();
-    for (const n of itemNodes) {
-      for (const [childKey, childNode] of Object.entries(n.properties ?? {})) {
-        if (seen2.has(childKey)) continue;
-        seen2.add(childKey);
-        pushSchemaValuePaths(`${path}.*.${childKey}`, childNode, paths, defs, depth + 1);
-      }
-    }
-    return;
-  }
-  if (nodes2.some((n) => n.properties !== void 0)) {
-    collectSchemaObjectPaths(node, path, paths, defs, depth + 1);
-  }
-}
-function withHint(candidate, typeHint) {
-  return typeHint === void 0 ? candidate : { ...candidate, typeHint };
 }
 
 // src/core/parser/positionalParser.ts
@@ -12198,7 +12168,7 @@ function parseEmbeddedTextWithPositions(expression) {
   if (parsed === null) {
     return { exprRange, exprText: expression, parsed, error, propRange: null, pathRange: null };
   }
-  const firstPipe = indexOfOutsideQuotes2(expression, delimiters.filter);
+  const firstPipe = indexOfOutsideQuotes(expression, delimiters.filter);
   const pathScopeEnd = firstPipe === -1 ? expression.length : firstPipe;
   const pathLocal = locate(expression, parsed.statePathName, 0, pathScopeEnd);
   return {
@@ -12232,13 +12202,13 @@ function parseBindTextWithPositions(bindText) {
       results.push({ exprRange, exprText: expr, parsed, error, propRange: null, pathRange: null });
       continue;
     }
-    const colon = indexOfOutsideQuotes2(expr, delimiters.propValue);
+    const colon = indexOfOutsideQuotes(expr, delimiters.propValue);
     const propEndLimit = colon === -1 ? expr.length : colon;
     const propLocal = locate(expr, parsed.propName, 0, propEndLimit);
     let pathLocal = null;
     if (colon !== -1) {
       const stateBase = colon + 1;
-      const rhsPipe = indexOfOutsideQuotes2(expr.slice(stateBase), delimiters.filter);
+      const rhsPipe = indexOfOutsideQuotes(expr.slice(stateBase), delimiters.filter);
       const pathScopeEnd = rhsPipe === -1 ? expr.length : stateBase + rhsPipe;
       pathLocal = locate(expr, parsed.statePathName, stateBase, pathScopeEnd);
     }
@@ -12262,7 +12232,6 @@ function isInsideForTemplate(html, offset2, bindAttrName = "data-wcs") {
     `<template[^>]*${escaped}\\s*=\\s*["']\\s*for\\s*:`,
     "gi"
   );
-  const closeRegex = /<\/template\s*>/gi;
   const opens = [];
   let match;
   while ((match = openRegex.exec(html)) !== null) {
@@ -12272,7 +12241,7 @@ function isInsideForTemplate(html, offset2, bindAttrName = "data-wcs") {
   if (opens.length === 0) return false;
   if (drawnFrom(html, offset2).some((at2) => opens.includes(at2))) return true;
   for (const openPos of opens) {
-    const depth = getForTemplateDepthAt(html, openPos, offset2, bindAttrName);
+    const depth = getForTemplateDepthAt(html, openPos, offset2);
     if (depth > 0) return true;
   }
   return false;
@@ -12284,7 +12253,7 @@ function isInsideConditionalTemplate(html, offset2, bindAttrName = "data-wcs") {
   let match;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset2) break;
-    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset2, bindAttrName) > 0) return true;
+    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset2) > 0) return true;
   }
   return false;
 }
@@ -12318,7 +12287,7 @@ function getEnclosingFors(html, offset2, bindAttrName = "data-wcs") {
     if (match.index >= offset2) break;
     const tagEnd = html.indexOf(">", match.index);
     if (tagEnd === -1 || tagEnd >= offset2) continue;
-    const depth = getForTemplateDepthAt(html, match.index, offset2, bindAttrName);
+    const depth = getForTemplateDepthAt(html, match.index, offset2);
     if (depth > 0 || drawn.includes(match.index)) {
       enclosing.push({ path: firstExpressionOf(match[1]), anchor: match.index });
     }
@@ -12326,7 +12295,7 @@ function getEnclosingFors(html, offset2, bindAttrName = "data-wcs") {
   return enclosing;
 }
 function firstExpressionOf(raw) {
-  const semicolon = indexOfOutsideQuotes2(raw, ";");
+  const semicolon = indexOfOutsideQuotes(raw, ";");
   return (semicolon === -1 ? raw : raw.slice(0, semicolon)).trim();
 }
 var drawnOf = "";
@@ -12373,7 +12342,7 @@ function countWildcardSegments(path) {
 }
 function forPathOf(raw) {
   let path = raw.trim();
-  const pipe = indexOfOutsideQuotes2(path, "|");
+  const pipe = indexOfOutsideQuotes(path, "|");
   if (pipe !== -1) path = path.slice(0, pipe).trim();
   const at2 = path.indexOf("@");
   if (at2 !== -1) path = path.slice(0, at2).trim();
@@ -12485,7 +12454,7 @@ var IMPLIED_CLOSE = {
 };
 function propertyNamesOf(value) {
   return splitBindTexts(value).filter((expr) => expr.trim().length > 0).map((expr) => {
-    const colon = indexOfOutsideQuotes2(expr, ":");
+    const colon = indexOfOutsideQuotes(expr, ":");
     const left = (colon === -1 ? expr : expr.slice(0, colon)).trim();
     const name = left.split(/[|#]/)[0].trim();
     return name.startsWith(".") ? name.slice(1) : name;
@@ -12498,7 +12467,7 @@ function stateBindsTemplate(scope, layoutIds) {
   return scope.underRouter || scope.id !== null && layoutIds.has(scope.id);
 }
 function directivePathOf(value) {
-  const colon = indexOfOutsideQuotes2(value, ":");
+  const colon = indexOfOutsideQuotes(value, ":");
   if (colon === -1) return null;
   const path = value.slice(colon + 1).split("|")[0].trim();
   return path === "" ? null : path;
@@ -12588,7 +12557,7 @@ function analyzeElementContexts(html, offsets, bindAttrName = "data-wcs", stateT
     const match3 = bindAttr.exec(attrs);
     const value = match3 === null ? null : match3[1] ?? match3[2] ?? match3[3];
     const names2 = value === null ? [] : propertyNamesOf(value);
-    const structural = name === "template" && names2.length === 1 && STRUCTURAL_DIRECTIVES2.has(names2[0]) && !value.slice(0, Math.max(0, indexOfOutsideQuotes2(value, ":"))).includes("#");
+    const structural = name === "template" && names2.length === 1 && STRUCTURAL_DIRECTIVES2.has(names2[0]) && !value.slice(0, Math.max(0, indexOfOutsideQuotes(value, ":"))).includes("#");
     const plainTemplate = name === "template" && !structural;
     const blocks = plainTemplate && stack.some((e) => e.name === "template") || name !== "template" && names2.some((n) => CONTENT_PROPERTIES.has(n));
     const scope = plainTemplate ? { hasOwnState: false, id: extractAttribute(attrs, "id"), underRouter: stack.some((e) => e.name === ROUTER_TAG) } : null;
@@ -12616,7 +12585,7 @@ function analyzeElementContexts(html, offsets, bindAttrName = "data-wcs", stateT
   }
   return out;
 }
-function getForTemplateDepthAt(html, openPos, offset2, bindAttrName) {
+function getForTemplateDepthAt(html, openPos, offset2) {
   const tagEnd = html.indexOf(">", openPos);
   if (tagEnd === -1 || tagEnd >= offset2) return 0;
   let depth = 1;
@@ -14350,6 +14319,35 @@ var BUILTIN_TAGS = {
   }
 };
 
+// src/service/astWalk.ts
+function isAstNode(value) {
+  return typeof value === "object" && value !== null && typeof value.type === "string";
+}
+function forEachAstChild(node, fn) {
+  for (const key of Object.keys(node)) {
+    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const item of value) if (isAstNode(item)) fn(item);
+    } else if (isAstNode(value)) {
+      fn(value);
+    }
+  }
+}
+function astChildren(node) {
+  const out = [];
+  forEachAstChild(node, (child) => {
+    out.push(child);
+  });
+  return out;
+}
+function* walkAstNodes(node) {
+  yield node;
+  for (const child of astChildren(node)) {
+    yield* walkAstNodes(child);
+  }
+}
+
 // src/core/messages.ts
 function resolveLocale(locale2) {
   if (locale2 === void 0 || locale2 === "" || /^ja\b|^ja[-_]/i.test(locale2) || locale2.toLowerCase() === "ja") return "ja";
@@ -15619,16 +15617,7 @@ function parseScript(source) {
   }
   return null;
 }
-function* nodes(node) {
-  yield node;
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) {
-      for (const v of value) if (v !== null && typeof v === "object" && typeof v.type === "string") yield* nodes(v);
-    } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-      yield* nodes(value);
-    }
-  }
-}
+var nodes = walkAstNodes;
 var keyName = (key, computed) => computed ? null : key.type === "Identifier" ? key.name : key.type === "Literal" && typeof key.value === "string" ? key.value : null;
 function names(obj, key) {
   const prop = obj.properties.find((p) => p.type === "Property" && keyName(p.key, p.computed) === key);
@@ -16572,20 +16561,6 @@ function unwrapWrapper(program) {
   if (expression.type !== "FunctionExpression") return null;
   return expression;
 }
-function isNode(value) {
-  return typeof value === "object" && value !== null && typeof value.type === "string";
-}
-function forEachChild(node, fn) {
-  for (const key of Object.keys(node)) {
-    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (const item of value) if (isNode(item)) fn(item);
-    } else if (isNode(value)) {
-      fn(value);
-    }
-  }
-}
 function isFunctionNode(node) {
   return node.type === "FunctionExpression" || node.type === "FunctionDeclaration" || node.type === "ArrowFunctionExpression";
 }
@@ -16638,7 +16613,7 @@ function enterFunction(fn, outer, thisIsState, nested) {
     } else if (node.type === "CatchClause" && node.param !== null && node.param !== void 0) {
       bindingNames(node.param, shadowed);
     }
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   const isStateRootCandidate = (node) => node.type === "ThisExpression" || node.type === "Identifier";
   scan(fn.body);
@@ -16766,7 +16741,7 @@ function visit(node, scope, out) {
   }
   if (isClassNode(node)) {
     const inner = { thisIsState: false, aliases: scope.aliases, nested: true };
-    forEachChild(node, (child) => visit(child, inner, out));
+    forEachAstChild(node, (child) => visit(child, inner, out));
     return;
   }
   switch (node.type) {
@@ -16795,7 +16770,7 @@ function visit(node, scope, out) {
       visitDeclarator(node, scope, out);
       return;
     default:
-      forEachChild(node, (child) => visit(child, scope, out));
+      forEachAstChild(node, (child) => visit(child, scope, out));
   }
 }
 function visitMember(node, scope, out, options) {
@@ -16955,7 +16930,7 @@ function walkThisMembers(root, names2, offsetShift) {
     if (isClassNode(node)) return;
     if (isFunctionNode(node)) {
       const inner = node.type === "ArrowFunctionExpression" ? thisIsState : false;
-      forEachChild(node, (child) => walk2(child, inner));
+      forEachAstChild(node, (child) => walk2(child, inner));
       return;
     }
     if (thisIsState && node.type === "MemberExpression" && node.object.type === "ThisExpression") {
@@ -16964,7 +16939,7 @@ function walkThisMembers(root, names2, offsetShift) {
         out.push({ name: hit.name, start: hit.start - offsetShift, end: hit.end - offsetShift });
       }
     }
-    forEachChild(node, (child) => walk2(child, thisIsState));
+    forEachAstChild(node, (child) => walk2(child, thisIsState));
   };
   walk2(root, true);
   return out;
@@ -17005,7 +16980,7 @@ ${body}
     else if (node.type === "CatchClause" && node.param !== null && node.param !== void 0) bindingNames(node.param, rebound);
     else if (node.type === "AssignmentExpression" && node.left.type === "Identifier") rebound.add(node.left.name);
     else if (node.type === "ClassDeclaration" && node.id !== null) rebound.add(node.id.name);
-    forEachChild(node, scanBindings);
+    forEachAstChild(node, scanBindings);
   };
   scanBindings(fn.body);
   if (rebound.has(eventName)) return false;
@@ -17014,7 +16989,7 @@ ${body}
     if (found || isClassNode(node) || node.start >= suspendAt) return;
     if (isFunctionNode(node)) {
       const limit = Math.min(suspendAt, firstSuspend(node.body));
-      forEachChild(node, (child) => visitReads(child, limit));
+      forEachAstChild(node, (child) => visitReads(child, limit));
       return;
     }
     if (node.type === "CallExpression" && isDeferredCall(node)) {
@@ -17034,7 +17009,7 @@ ${body}
       found = true;
       return;
     }
-    forEachChild(node, (child) => visitReads(child, suspendAt));
+    forEachAstChild(node, (child) => visitReads(child, suspendAt));
   };
   visitReads(fn.body, firstSuspend(fn.body));
   return found;
@@ -17061,7 +17036,7 @@ function firstSuspend(body) {
     if (isFunctionNode(node) || isClassNode(node)) return;
     if (node.type === "AwaitExpression") at2 = Math.min(at2, node.argument.end);
     else if (node.type === "ForOfStatement" && node.await) at2 = Math.min(at2, node.right.end);
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   scan(body);
   return at2;
@@ -17100,9 +17075,9 @@ function findOwnThis(text3, kind) {
       found = { start: node.start - prefix.length, end: node.end - prefix.length };
       return;
     }
-    forEachChild(node, walk2);
+    forEachAstChild(node, walk2);
   };
-  forEachChild(root, walk2);
+  forEachAstChild(root, walk2);
   return found;
 }
 var DESTRUCTIVE_ARRAY_METHODS = /* @__PURE__ */ new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"]);
@@ -17193,7 +17168,7 @@ function findInPlaceChanges(text3, kind, root) {
     } else if (node.type === "AssignmentExpression" && node.left.type === "Identifier") {
       bind(node.left.name);
     }
-    forEachChild(node, collect2);
+    forEachAstChild(node, collect2);
   };
   collect2(body);
   const alias = (name) => bound.get(name) === 1 ? aliases.get(name) : void 0;
@@ -17233,7 +17208,7 @@ function findInPlaceChanges(text3, kind, root) {
         }
       }
     }
-    forEachChild(node, visitChanges);
+    forEachAstChild(node, visitChanges);
   };
   visitChanges(body);
   return out;
@@ -17253,7 +17228,7 @@ function findLocationRead(body) {
   const scan = (node) => {
     if (isFunctionNode(node)) for (const param of node.params) bindingNames(param, names2);
     if (node.type === "VariableDeclarator") bindingNames(node.id, names2);
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   scan(wrapper.body);
   if (names2.has("location")) return null;
@@ -17287,7 +17262,7 @@ function findLocationRead(body) {
       walk2(node.value);
       return;
     }
-    forEachChild(node, walk2);
+    forEachAstChild(node, walk2);
   };
   walk2(wrapper.body);
   return found;
@@ -17371,7 +17346,7 @@ function findRowFieldReads(body) {
           return;
         }
       }
-      forEachChild(n, walk3);
+      forEachAstChild(n, walk3);
     };
     walk3(node);
   };
@@ -17391,7 +17366,7 @@ function findRowFieldReads(body) {
   };
   const walk2 = (node, thisIsState) => {
     if (isFunctionNode(node) && node.type !== "ArrowFunctionExpression") {
-      forEachChild(node, (child) => walk2(child, false));
+      forEachAstChild(node, (child) => walk2(child, false));
       return;
     }
     if (isClassNode(node)) return;
@@ -17417,7 +17392,7 @@ function findRowFieldReads(body) {
       const param = left.type === "VariableDeclaration" ? left.declarations[0]?.id : left;
       if (list !== null) rowParam(list, param, node.body);
     }
-    forEachChild(node, (child) => walk2(child, thisIsState));
+    forEachAstChild(node, (child) => walk2(child, thisIsState));
   };
   walk2(wrapper.body, true);
   return out;
@@ -17467,7 +17442,7 @@ function findAmbientRead(body, outer = /* @__PURE__ */ new Set()) {
     } else if (node.type === "VariableDeclarator") bindingNames(node.id, bound);
     else if (node.type === "CatchClause" && node.param !== null && node.param !== void 0) bindingNames(node.param, bound);
     else if (node.type === "ClassDeclaration" && node.id !== null) bound.add(node.id.name);
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   scan(wrapper.body);
   const globalChain = (node) => {
@@ -17537,7 +17512,7 @@ function findAmbientRead(body, outer = /* @__PURE__ */ new Set()) {
       return;
     }
     if (node.type === "BreakStatement" || node.type === "ContinueStatement") return;
-    forEachChild(node, walk2);
+    forEachAstChild(node, walk2);
   };
   walk2(wrapper.body);
   return found;
@@ -17997,501 +17972,493 @@ function validateBindings(html, attrName, stateTagName = "wcs-state", locale2, f
   const diagnostics = [];
   const msgs = getMessages(locale2);
   const pathIndex = getStatePathIndex(html, stateTagName, fileReader, attrName);
-  const statePaths = mergeSchemaCandidates(pathIndex.paths, applicationSchema);
+  const scopedPaths = mergeSchemaCandidates(pathIndex.paths, applicationSchema);
   const attrs = findAllBindAttributes(html, attrName);
-  const outerCandidates = [];
-  const currentTargetCandidates = [];
   let currentTargetHandlers = null;
-  const getCurrentTargetHandlers = () => {
-    currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader);
-    return currentTargetHandlers;
-  };
-  const absentTokenCandidates = [];
   const noTokens = {};
-  const declaresNoTokens = (key) => noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key);
-  const contractOf2 = createContractLookup(html, fileReader);
+  const ctx = {
+    html,
+    attrName,
+    msgs,
+    pathIndex,
+    scopedPaths,
+    scopedPathSet: new Set(scopedPaths.map((p) => p.path)),
+    eventTokenNames: new Set(scopedPaths.filter((p) => p.kind === "eventToken").map((p) => p.path)),
+    commandNames: new Set(scopedPaths.filter((p) => p.kind === "command").map((p) => p.path)),
+    applicationSchema,
+    contractOf: createContractLookup(html, fileReader),
+    outerCandidates: [],
+    currentTargetCandidates: [],
+    absentTokenCandidates: [],
+    getCurrentTargetHandlers: () => currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader),
+    declaresNoTokens: (key) => noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key)
+  };
   for (const attr of attrs) {
     const bindings = splitBindingExpressions(attr.value);
-    const nonEmptyCount = bindings.filter((b) => b.trim().length > 0).length;
-    if (nonEmptyCount > 1) {
-      let scanPos = 0;
-      for (const b of bindings) {
-        const colon = indexOfOutsideQuotes2(b, ":");
-        const prop = (colon === -1 ? b : b.slice(0, colon)).trim();
-        if (STRUCTURAL_BINDING_TYPE_SET2.has(prop)) {
-          const leading = b.length - b.trimStart().length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: attr.valueStart + scanPos + leading,
-            end: attr.valueStart + scanPos + b.trimEnd().length,
-            message: msgs.structuralMustBeSingle(prop),
-            severity: "error"
-          });
-        }
-        scanPos += b.length + 1;
-      }
-    }
+    validateStructuralSingle(attr, bindings, msgs, diagnostics);
     let pos = 0;
     for (const [bindingIndex, binding] of bindings.entries()) {
       const bindingStart = attr.valueStart + pos;
       const parsed = parseBindingExpression(binding);
-      const scopedPaths = statePaths;
-      const scopedPathSet = new Set(scopedPaths.map((p) => p.path));
       const propNoMod = parsed.property.replace(/#.*$/, "").trim();
       if (propNoMod === "for" && isForBindingRefused(binding)) {
         pos += binding.length + 1;
         continue;
       }
-      if (!propNoMod.startsWith("on")) {
-        for (const name of EVENT_ONLY_MODIFIERS) {
-          const at2 = modifierOffset(parsed.property, name);
-          if (at2 === -1) continue;
-          const leading = binding.length - binding.trimStart().length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + leading + at2,
-            end: bindingStart + leading + at2 + name.length,
-            message: msgs.eventModifierNotEvent(name, propNoMod),
-            severity: "warning"
-          });
-        }
-      }
-      const leadingSpace = binding.length - binding.trimStart().length;
-      if (!STRUCTURAL_BINDING_TYPE_SET2.has(propNoMod) && propNoMod !== "...") {
-        const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
-        if (sync !== null) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + leadingSpace + sync.at,
-            end: bindingStart + leadingSpace + sync.at + sync.text.length,
-            message: msgs.syncModifierRemoved(sync.text),
-            severity: "error"
-          });
-        }
-      }
-      if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
-        diagnostics.push({
-          code: WcsDiagnosticCode.TemplateSyntax,
-          start: bindingStart + leadingSpace,
-          end: bindingStart + leadingSpace + propNoMod.length,
-          message: msgs.attrHandler(propNoMod.slice("attr.".length)),
-          severity: "error"
-        });
-      }
-      {
-        const outerName = propNoMod.startsWith(".") ? propNoMod.slice(1) : propNoMod;
-        if (outerName === "outerHTML" || outerName === "outerText") {
-          outerCandidates.push({
-            offset: attr.valueStart,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            property: outerName
-          });
-        }
-      }
-      if (propNoMod.startsWith("on") && parsed.path !== null) {
-        const eventName = propNoMod.slice(2);
-        const handler = parsed.path.trim();
-        const modifiers = modifiersOf(parsed.property);
-        if (DELEGATED_EVENTS.has(eventName) && modifiers.includes(DELEGATE_MODIFIER) && attr.tagName !== void 0 && attr.tagName !== LINK_TAG && !(attr.tagName.includes("-") && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName)) && /^[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*$/.test(handler) && getCurrentTargetHandlers().has(handler)) {
-          currentTargetCandidates.push({
-            offset: attr.valueStart,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            // 書き換え先の左辺: 書かれた修飾子から `delegate` を外す（`onclick#prevent,delegate` → `onclick#prevent`、
-            // `onclick#delegate` → `onclick`）
-            property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
-            eventName,
-            handler
-          });
-        }
-      }
-      if (propNoMod === "...") {
-        for (const filter of parsed.filters) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + filter.offset,
-            end: bindingStart + filter.offset + filter.name.length,
-            message: msgs.spreadFilterNotAllowed(),
-            severity: "error"
-          });
-        }
-        if (!parsed.path || parsed.path.trim() === "") {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart,
-            end: bindingStart + binding.length,
-            message: msgs.spreadTargetRequired(),
-            severity: "error"
-          });
-        }
-      }
+      validateModifiersAndSyntax(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
       if (propNoMod.startsWith("eventToken.")) {
-        const tokenNames = new Set(
-          scopedPaths.filter((p) => p.kind === "eventToken").map((p) => p.path)
-        );
-        const tokenName = parsed.path?.trim() ?? "";
-        if (tokenName && tokenNames.size > 0 && !tokenNames.has(tokenName)) {
-          const pathOffset = binding.indexOf(parsed.path);
-          const pathStart = bindingStart + pathOffset;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TokenUndeclared,
-            start: pathStart,
-            end: pathStart + tokenName.length,
-            message: msgs.eventTokenUndeclared(tokenName),
-            severity: "warning"
-          });
-        } else if (tokenName && tokenNames.size === 0 && declaresNoTokens("$eventTokens")) {
-          const pathStart = bindingStart + binding.indexOf(parsed.path);
-          absentTokenCandidates.push({
-            offset: attr.valueStart,
-            start: pathStart,
-            end: pathStart + tokenName.length,
-            message: msgs.eventTokensAbsent(tokenName),
-            severity: "warning"
-          });
-        }
+        validateEventTokenBinding(attr, binding, parsed, bindingStart, ctx, diagnostics);
         pos += binding.length + 1;
         continue;
       }
-      const commandNames = new Set(
-        scopedPaths.filter((p) => p.kind === "command").map((p) => p.path)
-      );
       if (propNoMod.startsWith("command.")) {
-        const allowed = attr.tagName !== void 0 && !attr.tagName.includes("-") ? nativeCommandsOf(attr.tagName) : null;
-        const method = propNoMod.slice("command.".length);
-        if (allowed !== null && !allowed.includes(method)) {
-          const methodStart = bindingStart + binding.indexOf("command.") + "command.".length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TokenMisconfigured,
-            start: methodStart,
-            end: methodStart + method.length,
-            message: msgs.nativeCommandUnknown(method, attr.tagName, allowed.join(", ")) + suggestion(method, allowed, msgs),
-            severity: "error"
-          });
-        }
-        const tokenPath = parsed.path?.trim() ?? "";
-        if (tokenPath) {
-          const pathOffset = binding.indexOf(parsed.path);
-          const pathStart = bindingStart + pathOffset;
-          if (!tokenPath.startsWith("$command.")) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenMisconfigured,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandRhsFormat(),
-              // ランタイムは束縛の計画で #1201 として throw し、root では初期化が失敗する
-              severity: "error"
-            });
-          } else if (commandNames.size > 0 && !commandNames.has(tokenPath)) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenUndeclared,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokenUndeclared(tokenPath),
-              // ランタイムは取り付けで #1302 として throw し、root では初期化が失敗する
-              // （eventToken. と `on*: $command.x` はイベントのたびに #1301 / #1302 を記録するだけなので warning のまま）
-              severity: "error"
-            });
-          } else if (commandNames.size === 0 && declaresNoTokens("$commandTokens")) {
-            absentTokenCandidates.push({
-              offset: attr.valueStart,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
-              severity: "error"
-            });
-          }
-        }
+        validateCommandBinding(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
         pos += binding.length + 1;
         continue;
       }
-      const emitsCommand = propNoMod.startsWith("on") && (parsed.path?.trim().startsWith("$command.") ?? false);
-      if (emitsCommand) {
-        const tokenPath = parsed.path.trim();
-        const pathStart = bindingStart + binding.indexOf(parsed.path);
-        if (commandNames.size > 0) {
-          if (!commandNames.has(tokenPath) && !isUnresolvedPath(tokenPath, pathIndex.scopes)) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenUndeclared,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokenUndeclared(tokenPath),
-              severity: "warning"
-            });
-          }
-        } else if (declaresNoTokens("$commandTokens")) {
-          absentTokenCandidates.push({
-            offset: attr.valueStart,
-            start: pathStart,
-            end: pathStart + tokenPath.length,
-            message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
-            severity: "warning"
-          });
-        }
-      }
-      if (parsed.path && scopedPaths.length > 0) {
-        const pathTrimmed = parsed.path.trim();
-        if (pathTrimmed && !isLiteral(pathTrimmed)) {
-          let checkPath = pathTrimmed;
-          if (pathTrimmed.startsWith(".")) {
-            const forPath = getRowShorthandForPath(html, attr.valueStart, attrName);
-            if (forPath && !forPath.startsWith(".")) {
-              checkPath = pathTrimmed === "." ? `${forPath}.*` : `${forPath}.*.${pathTrimmed.slice(1)}`;
-            } else {
-              checkPath = "";
-            }
-          }
-          const refusedByParser = hasUnsafeSegment(pathTrimmed) && !pathTrimmed.startsWith("$command.") && !(propNoMod.startsWith("on") && !pathTrimmed.includes("."));
-          if (checkPath && !refusedByParser && !emitsCommand) {
-            const schema = applicationSchema;
-            const unresolved = isUnresolvedPath(checkPath, pathIndex.scopes);
-            const verdict = hasRecursionWildcard(checkPath) ? {
-              code: WcsDiagnosticCode.RecursionUnsupported,
-              message: msgs.recursionUnsupported(checkPath, "binding"),
-              severity: "error"
-            } : schema !== void 0 && !(unresolved && propNoMod.startsWith("on")) ? validateSchemaPathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, schema, msgs, unresolved) : unresolved ? null : toMissingVerdict(validatePathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, msgs));
-            if (verdict) {
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              const near = verdict.code === WcsDiagnosticCode.BindingPathMissing || verdict.code === WcsDiagnosticCode.PathNonexistent ? pathSuggestion(checkPath, scopedPaths, msgs) : "";
-              diagnostics.push({
-                code: verdict.code,
-                start: pathStart,
-                end: pathStart + pathTrimmed.length,
-                message: `${verdict.message}${pathTrimmed.startsWith(".") ? msgs.expansionSuffix(checkPath) : ""}${near}`,
-                severity: verdict.severity
-              });
-            } else if (writesBack(attr, propNoMod, parsed.property)) {
-              const target = scopedPaths.find((p) => p.path === checkPath);
-              if (target !== void 0 && target.kind === "computed" && target.settable !== true) {
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.PathReadonly,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.pathReadonlyTwoWay(checkPath, propNoMod),
-                  severity: "error"
-                });
-              }
-            } else {
-              const contract = contractOf2(attr.tagName);
-              for (const write of contract === null ? [] : outputWrites(contract, propNoMod, parsed.property, bindings.slice(bindingIndex + 1))) {
-                const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
-                const target = scopedPaths.find((p) => p.path === written);
-                if (target === void 0 || target.kind !== "computed" || target.settable === true) continue;
-                const atInit = write.seeds;
-                if (!atInit && !write.listens) continue;
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.PathReadonly,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.pathReadonlyOutput(
-                    written,
-                    attr.tagName,
-                    write.name,
-                    atInit,
-                    write.twoWay,
-                    write.member === null ? void 0 : `...: ${pathTrimmed}`
-                  ),
-                  severity: "error"
-                });
-              }
-            }
-          }
-        }
-      }
-      if (parsed.path) {
-        const pathTrimmed = parsed.path.trim();
-        const prop = parsed.property.replace(/#.*$/, "");
-        const insideFor = isInsideForTemplate(html, attr.valueStart, attrName);
-        if (pathTrimmed && !prop.startsWith("on") && !hasRecursionWildcard(pathTrimmed)) {
-          if (!insideFor && pathTrimmed.includes("*")) {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.patternPathOutsideFor(pathTrimmed),
-              severity: "warning"
-            });
-          }
-          if (!insideFor && pathTrimmed.startsWith(".")) {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.omittedPathOutsideFor(pathTrimmed),
-              severity: "warning"
-            });
-          }
-          const indexParam = classifyIndexParam(pathTrimmed);
-          if (indexParam !== null && indexParam.kind === "notIndex") {
-            const pathStart = bindingStart + binding.indexOf(parsed.path);
-            diagnostics.push({
-              code: WcsDiagnosticCode.BindingPathMissing,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.indexParamNotPath(pathTrimmed, MAX_INDEX_PARAM3),
-              severity: "error"
-            });
-          }
-          if (!insideFor && indexParam !== null && indexParam.kind !== "notIndex") {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.loopIndexOutsideFor(pathTrimmed),
-              severity: "warning"
-            });
-          }
-          if (insideFor && indexParam !== null && indexParam.kind === "range" && !binding.includes("@")) {
-            const pathStart = bindingStart + binding.indexOf(parsed.path);
-            diagnostics.push({
-              code: WcsDiagnosticCode.IndexParamRange,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.indexParamRange(pathTrimmed, MAX_INDEX_PARAM3),
-              severity: "error"
-            });
-          } else if (insideFor && !pathTrimmed.startsWith(".") && !binding.includes("@")) {
-            const indexMatch = indexParam !== null && indexParam.kind === "index" ? indexParam : null;
-            const needed = indexMatch !== null ? indexMatch.n : indexParam === null && pathTrimmed.includes("*") ? countWildcardSegments(pathTrimmed) : 0;
-            if (needed > 0) {
-              const resolvedList = getResolvedForListPath(html, attr.valueStart, attrName);
-              const available = resolvedList === null ? 0 : rankOfForList(resolvedList);
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              if (available > 0 && needed > available) {
-                diagnostics.push({
-                  code: WcsDiagnosticCode.WildcardRank,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.wildcardRank(`"${pathTrimmed}"`, needed, available),
-                  severity: "warning"
-                });
-              } else if (indexMatch === null && resolvedList !== null) {
-                const other = findOtherListWildcard(pathTrimmed, resolvedList);
-                if (other !== null) {
-                  diagnostics.push({
-                    code: WcsDiagnosticCode.WildcardRank,
-                    start: pathStart,
-                    end: pathStart + pathTrimmed.length,
-                    message: msgs.wildcardOtherList(pathTrimmed, other.over, other.loop),
-                    severity: "warning"
-                  });
-                }
-              }
-            }
-          }
-        }
-      }
-      if (propNoMod === "...") {
-      } else if (parsed.property.startsWith("on") && parsed.filters.length > 0) {
-        for (const filter of parsed.filters) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + filter.offset,
-            end: bindingStart + filter.offset + filter.name.length,
-            message: msgs.handlerFilterNotAllowed(parsed.property),
-            severity: "warning"
-          });
-        }
-      } else {
-        for (const filter of parsed.filters) {
-          diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
-        }
-        if (parsed.path && statePaths.length > 0) {
-          const pathTrimmed = parsed.path.trim();
-          const typed = pathTrimmed.startsWith(".") ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName) : pathTrimmed;
-          if (typed && !isLiteral(typed)) {
-            const key = candidateKeyOf(typed, (c) => scopedPathSet.has(c));
-            diagnostics.push(...validateFilterChainTypes(key, parsed.filters, scopedPaths, bindingStart, msgs));
-            diagnostics.push(...validateFilterArgEnum(key, parsed.filters, scopedPaths, binding, bindingStart, msgs));
-          }
-        }
-      }
-      for (const filter of parsed.inputFilters) {
-        diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
-      }
-      if (parsed.path && scopedPaths.length > 0) {
-        const pathTrimmed = parsed.path.trim();
-        if (pathTrimmed && !pathTrimmed.startsWith(".") && !isLiteral(pathTrimmed)) {
-          const typePath = candidateKeyOf(pathTrimmed, (c) => scopedPathSet.has(c));
-          const resultType = resolveResultType(typePath, parsed.filters, scopedPaths);
-          if (resultType !== null) {
-            const typeReq = getExpectedType(parsed.property);
-            const attrBoolean = typeReq !== null && propNoMod.startsWith("attr.") && isBooleanType(resultType) ? booleanAttrMessage(propNoMod.slice("attr.".length), attr.tagName, binding, parsed, msgs) : void 0;
-            if (attrBoolean !== void 0) {
-              if (attrBoolean !== null) {
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.BindingTypeExpectation,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: attrBoolean,
-                  severity: "warning"
-                });
-              }
-            } else if (typeReq && resultType !== typeReq.expected) {
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              const schemaDefinite = typeReq.expected === "array" && parsed.filters.length === 0 && applicationSchema !== void 0 && scopedPaths.some((p) => p.path === typePath && p.fromSchema === true);
-              diagnostics.push({
-                code: schemaDefinite ? WcsDiagnosticCode.PathTypeMismatch : WcsDiagnosticCode.BindingTypeExpectation,
-                start: pathStart,
-                end: pathStart + pathTrimmed.length,
-                message: schemaDefinite ? msgs.pathTypeMismatch(pathTrimmed, typeReq.label, typeReq.expected, resultType) : msgs.typeExpectation(typeReq.label, typeReq.expected, resultType),
-                severity: schemaDefinite ? "error" : typeReq.severity
-              });
-            }
-          }
-        }
-      }
-      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, scopedPathSet, msgs));
+      const emitsCommand = validateEmittedCommand(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
+      validatePathAndReadonly(attr, binding, bindings, bindingIndex, parsed, propNoMod, bindingStart, emitsCommand, ctx, diagnostics);
+      validateForScopeAndWildcards(attr, binding, parsed, bindingStart, ctx, diagnostics);
+      validateFiltersAndExpectedTypes(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
+      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, ctx.scopedPathSet, msgs));
       pos += binding.length + 1;
     }
   }
-  if (outerCandidates.length > 0 || currentTargetCandidates.length > 0 || absentTokenCandidates.length > 0) {
-    const contexts = analyzeElementContexts(
-      html,
-      [...outerCandidates, ...currentTargetCandidates, ...absentTokenCandidates].map((c) => c.offset),
-      attrName,
-      stateTagName
-    );
-    for (const c of absentTokenCandidates) {
-      if (contexts.get(c.offset)?.bound !== true) continue;
-      diagnostics.push({ code: WcsDiagnosticCode.TokenUndeclared, start: c.start, end: c.end, message: c.message, severity: c.severity });
-    }
-    for (const c of outerCandidates) {
-      if (contexts.get(c.offset)?.rowOrBranch !== true) continue;
+  validateElementSiteCandidates(html, attrName, stateTagName, msgs, ctx, diagnostics);
+  return diagnostics;
+}
+function validateStructuralSingle(attr, bindings, msgs, diagnostics) {
+  const nonEmptyCount = bindings.filter((b) => b.trim().length > 0).length;
+  if (nonEmptyCount <= 1) return;
+  let scanPos = 0;
+  for (const b of bindings) {
+    const colon = indexOfOutsideQuotes(b, ":");
+    const prop = (colon === -1 ? b : b.slice(0, colon)).trim();
+    if (STRUCTURAL_BINDING_TYPE_SET2.has(prop)) {
+      const leading = b.length - b.trimStart().length;
       diagnostics.push({
         code: WcsDiagnosticCode.TemplateSyntax,
-        start: c.start,
-        end: c.end,
-        message: msgs.outerInTemplate(c.property),
+        start: attr.valueStart + scanPos + leading,
+        end: attr.valueStart + scanPos + b.trimEnd().length,
+        message: msgs.structuralMustBeSingle(prop),
         severity: "error"
       });
     }
-    for (const c of currentTargetCandidates) {
-      const context = contexts.get(c.offset);
-      if (context === void 0 || !context.bound || context.ownStateTemplate) continue;
+    scanPos += b.length + 1;
+  }
+}
+function validateModifiersAndSyntax(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const { msgs } = ctx;
+  const leadingSpace = binding.length - binding.trimStart().length;
+  if (!propNoMod.startsWith("on")) {
+    for (const name of EVENT_ONLY_MODIFIERS) {
+      const at2 = modifierOffset(parsed.property, name);
+      if (at2 === -1) continue;
       diagnostics.push({
-        code: WcsDiagnosticCode.DelegatedCurrentTarget,
-        start: c.start,
-        end: c.end,
-        message: msgs.delegatedCurrentTarget(c.property, c.eventName, c.handler),
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + leadingSpace + at2,
+        end: bindingStart + leadingSpace + at2 + name.length,
+        message: msgs.eventModifierNotEvent(name, propNoMod),
         severity: "warning"
       });
     }
   }
-  return diagnostics;
+  if (!STRUCTURAL_BINDING_TYPE_SET2.has(propNoMod) && propNoMod !== "...") {
+    const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
+    if (sync !== null) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + leadingSpace + sync.at,
+        end: bindingStart + leadingSpace + sync.at + sync.text.length,
+        message: msgs.syncModifierRemoved(sync.text),
+        severity: "error"
+      });
+    }
+  }
+  if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TemplateSyntax,
+      start: bindingStart + leadingSpace,
+      end: bindingStart + leadingSpace + propNoMod.length,
+      message: msgs.attrHandler(propNoMod.slice("attr.".length)),
+      severity: "error"
+    });
+  }
+  const outerName = propNoMod.startsWith(".") ? propNoMod.slice(1) : propNoMod;
+  if (outerName === "outerHTML" || outerName === "outerText") {
+    ctx.outerCandidates.push({
+      offset: attr.valueStart,
+      start: bindingStart + leadingSpace,
+      end: bindingStart + leadingSpace + propNoMod.length,
+      property: outerName
+    });
+  }
+  if (propNoMod.startsWith("on") && parsed.path !== null) {
+    const eventName = propNoMod.slice(2);
+    const handler = parsed.path.trim();
+    const modifiers = modifiersOf(parsed.property);
+    if (DELEGATED_EVENTS.has(eventName) && modifiers.includes(DELEGATE_MODIFIER) && attr.tagName !== void 0 && attr.tagName !== LINK_TAG && !(attr.tagName.includes("-") && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName)) && /^[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*$/.test(handler) && ctx.getCurrentTargetHandlers().has(handler)) {
+      ctx.currentTargetCandidates.push({
+        offset: attr.valueStart,
+        start: bindingStart + leadingSpace,
+        end: bindingStart + leadingSpace + propNoMod.length,
+        property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
+        eventName,
+        handler
+      });
+    }
+  }
+  if (propNoMod === "...") {
+    for (const filter of parsed.filters) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + filter.offset,
+        end: bindingStart + filter.offset + filter.name.length,
+        message: msgs.spreadFilterNotAllowed(),
+        severity: "error"
+      });
+    }
+    if (!parsed.path || parsed.path.trim() === "") {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart,
+        end: bindingStart + binding.length,
+        message: msgs.spreadTargetRequired(),
+        severity: "error"
+      });
+    }
+  }
+}
+function validateEventTokenBinding(attr, binding, parsed, bindingStart, ctx, diagnostics) {
+  const tokenName = parsed.path?.trim() ?? "";
+  if (!tokenName) return;
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (ctx.eventTokenNames.size > 0 && !ctx.eventTokenNames.has(tokenName)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenUndeclared,
+      start: pathStart,
+      end: pathStart + tokenName.length,
+      message: ctx.msgs.eventTokenUndeclared(tokenName),
+      severity: "warning"
+    });
+  } else if (ctx.eventTokenNames.size === 0 && ctx.declaresNoTokens("$eventTokens")) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenName.length,
+      message: ctx.msgs.eventTokensAbsent(tokenName),
+      severity: "warning"
+    });
+  }
+}
+function validateCommandBinding(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const { msgs } = ctx;
+  const allowed = attr.tagName !== void 0 && !attr.tagName.includes("-") ? nativeCommandsOf(attr.tagName) : null;
+  const method = propNoMod.slice("command.".length);
+  if (allowed !== null && !allowed.includes(method)) {
+    const methodStart = bindingStart + binding.indexOf("command.") + "command.".length;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenMisconfigured,
+      start: methodStart,
+      end: methodStart + method.length,
+      message: msgs.nativeCommandUnknown(method, attr.tagName, allowed.join(", ")) + suggestion(method, allowed, msgs),
+      severity: "error"
+    });
+  }
+  const tokenPath = parsed.path?.trim() ?? "";
+  if (!tokenPath) return;
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (!tokenPath.startsWith("$command.")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenMisconfigured,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandRhsFormat(),
+      severity: "error"
+    });
+  } else if (ctx.commandNames.size > 0 && !ctx.commandNames.has(tokenPath)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenUndeclared,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandTokenUndeclared(tokenPath),
+      severity: "error"
+    });
+  } else if (ctx.commandNames.size === 0 && ctx.declaresNoTokens("$commandTokens")) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
+      severity: "error"
+    });
+  }
+}
+function validateEmittedCommand(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const emitsCommand = propNoMod.startsWith("on") && (parsed.path?.trim().startsWith("$command.") ?? false);
+  if (!emitsCommand) return false;
+  const tokenPath = parsed.path.trim();
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (ctx.commandNames.size > 0) {
+    if (!ctx.commandNames.has(tokenPath) && !isUnresolvedPath(tokenPath, ctx.pathIndex.scopes)) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TokenUndeclared,
+        start: pathStart,
+        end: pathStart + tokenPath.length,
+        message: ctx.msgs.commandTokenUndeclared(tokenPath),
+        severity: "warning"
+      });
+    }
+  } else if (ctx.declaresNoTokens("$commandTokens")) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: ctx.msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
+      severity: "warning"
+    });
+  }
+  return true;
+}
+function validatePathAndReadonly(attr, binding, bindings, bindingIndex, parsed, propNoMod, bindingStart, emitsCommand, ctx, diagnostics) {
+  const { html, attrName, msgs, pathIndex, scopedPaths, scopedPathSet, commandNames, applicationSchema } = ctx;
+  if (!parsed.path || scopedPaths.length === 0) return;
+  const pathTrimmed = parsed.path.trim();
+  if (!pathTrimmed || isLiteral(pathTrimmed)) return;
+  const checkPath = pathTrimmed.startsWith(".") ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName) : pathTrimmed;
+  const refusedByParser = hasUnsafeSegment(pathTrimmed) && !pathTrimmed.startsWith("$command.") && !(propNoMod.startsWith("on") && !pathTrimmed.includes("."));
+  if (!checkPath || refusedByParser || emitsCommand) return;
+  const unresolved = isUnresolvedPath(checkPath, pathIndex.scopes);
+  const verdict = hasRecursionWildcard(checkPath) ? {
+    code: WcsDiagnosticCode.RecursionUnsupported,
+    message: msgs.recursionUnsupported(checkPath, "binding"),
+    severity: "error"
+  } : applicationSchema !== void 0 && !(unresolved && propNoMod.startsWith("on")) ? validateSchemaPathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, applicationSchema, msgs, unresolved) : unresolved ? null : toMissingVerdict(validatePathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, msgs));
+  if (verdict) {
+    const pathStart = bindingStart + binding.indexOf(parsed.path);
+    const near = verdict.code === WcsDiagnosticCode.BindingPathMissing || verdict.code === WcsDiagnosticCode.PathNonexistent ? pathSuggestion(checkPath, scopedPaths, msgs) : "";
+    diagnostics.push({
+      code: verdict.code,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: `${verdict.message}${pathTrimmed.startsWith(".") ? msgs.expansionSuffix(checkPath) : ""}${near}`,
+      severity: verdict.severity
+    });
+  } else if (writesBack(attr, propNoMod, parsed.property)) {
+    const target = scopedPaths.find((p) => p.path === checkPath);
+    if (target !== void 0 && target.kind === "computed" && target.settable !== true) {
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.PathReadonly,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: msgs.pathReadonlyTwoWay(checkPath, propNoMod),
+        severity: "error"
+      });
+    }
+  } else {
+    const contract = ctx.contractOf(attr.tagName);
+    for (const write of contract === null ? [] : outputWrites(contract, propNoMod, parsed.property, bindings.slice(bindingIndex + 1))) {
+      const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
+      const target = scopedPaths.find((p) => p.path === written);
+      if (target === void 0 || target.kind !== "computed" || target.settable === true) continue;
+      const atInit = write.seeds;
+      if (!atInit && !write.listens) continue;
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.PathReadonly,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: msgs.pathReadonlyOutput(
+          written,
+          attr.tagName,
+          write.name,
+          atInit,
+          write.twoWay,
+          write.member === null ? void 0 : `...: ${pathTrimmed}`
+        ),
+        severity: "error"
+      });
+    }
+  }
+}
+function validateForScopeAndWildcards(attr, binding, parsed, bindingStart, ctx, diagnostics) {
+  if (!parsed.path) return;
+  const { html, attrName, msgs } = ctx;
+  const pathTrimmed = parsed.path.trim();
+  const prop = parsed.property.replace(/#.*$/, "");
+  if (!pathTrimmed || prop.startsWith("on") || hasRecursionWildcard(pathTrimmed)) return;
+  const insideFor = isInsideForTemplate(html, attr.valueStart, attrName);
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (!insideFor && pathTrimmed.includes("*")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.patternPathOutsideFor(pathTrimmed),
+      severity: "warning"
+    });
+  }
+  if (!insideFor && pathTrimmed.startsWith(".")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.omittedPathOutsideFor(pathTrimmed),
+      severity: "warning"
+    });
+  }
+  const indexParam = classifyIndexParam(pathTrimmed);
+  if (indexParam !== null && indexParam.kind === "notIndex") {
+    diagnostics.push({
+      code: WcsDiagnosticCode.BindingPathMissing,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.indexParamNotPath(pathTrimmed, MAX_INDEX_PARAM3),
+      severity: "error"
+    });
+  }
+  if (!insideFor && indexParam !== null && indexParam.kind !== "notIndex") {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.loopIndexOutsideFor(pathTrimmed),
+      severity: "warning"
+    });
+  }
+  if (insideFor && indexParam !== null && indexParam.kind === "range" && !binding.includes("@")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.IndexParamRange,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.indexParamRange(pathTrimmed, MAX_INDEX_PARAM3),
+      severity: "error"
+    });
+  } else if (insideFor && !pathTrimmed.startsWith(".") && !binding.includes("@")) {
+    const indexMatch = indexParam !== null && indexParam.kind === "index" ? indexParam : null;
+    const needed = indexMatch !== null ? indexMatch.n : indexParam === null && pathTrimmed.includes("*") ? countWildcardSegments(pathTrimmed) : 0;
+    if (needed > 0) {
+      const resolvedList = getResolvedForListPath(html, attr.valueStart, attrName);
+      const available = resolvedList === null ? 0 : rankOfForList(resolvedList);
+      if (available > 0 && needed > available) {
+        diagnostics.push({
+          code: WcsDiagnosticCode.WildcardRank,
+          start: pathStart,
+          end: pathStart + pathTrimmed.length,
+          message: msgs.wildcardRank(`"${pathTrimmed}"`, needed, available),
+          severity: "warning"
+        });
+      } else if (indexMatch === null && resolvedList !== null) {
+        const other = findOtherListWildcard(pathTrimmed, resolvedList);
+        if (other !== null) {
+          diagnostics.push({
+            code: WcsDiagnosticCode.WildcardRank,
+            start: pathStart,
+            end: pathStart + pathTrimmed.length,
+            message: msgs.wildcardOtherList(pathTrimmed, other.over, other.loop),
+            severity: "warning"
+          });
+        }
+      }
+    }
+  }
+}
+function validateFiltersAndExpectedTypes(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const { html, attrName, msgs, scopedPaths, scopedPathSet, applicationSchema } = ctx;
+  if (propNoMod === "...") {
+  } else if (parsed.property.startsWith("on") && parsed.filters.length > 0) {
+    for (const filter of parsed.filters) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + filter.offset,
+        end: bindingStart + filter.offset + filter.name.length,
+        message: msgs.handlerFilterNotAllowed(parsed.property),
+        severity: "warning"
+      });
+    }
+  } else {
+    for (const filter of parsed.filters) {
+      diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
+    }
+    if (parsed.path && scopedPaths.length > 0) {
+      const pathTrimmed2 = parsed.path.trim();
+      const typed = pathTrimmed2.startsWith(".") ? expandRowPath(pathTrimmed2, html, attr.valueStart, attrName) : pathTrimmed2;
+      if (typed && !isLiteral(typed)) {
+        const key = candidateKeyOf(typed, (c) => scopedPathSet.has(c));
+        diagnostics.push(...validateFilterChainTypes(key, parsed.filters, scopedPaths, bindingStart, msgs));
+        diagnostics.push(...validateFilterArgEnum(key, parsed.filters, scopedPaths, binding, bindingStart, msgs));
+      }
+    }
+  }
+  for (const filter of parsed.inputFilters) {
+    diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
+  }
+  if (!parsed.path || scopedPaths.length === 0) return;
+  const pathTrimmed = parsed.path.trim();
+  if (!pathTrimmed || pathTrimmed.startsWith(".") || isLiteral(pathTrimmed)) return;
+  const typePath = candidateKeyOf(pathTrimmed, (c) => scopedPathSet.has(c));
+  const resultType = resolveResultType(typePath, parsed.filters, scopedPaths);
+  if (resultType === null) return;
+  const typeReq = getExpectedType(parsed.property);
+  const attrBoolean = typeReq !== null && propNoMod.startsWith("attr.") && isBooleanType(resultType) ? booleanAttrMessage(propNoMod.slice("attr.".length), attr.tagName, binding, parsed, msgs) : void 0;
+  if (attrBoolean !== void 0) {
+    if (attrBoolean !== null) {
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.BindingTypeExpectation,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: attrBoolean,
+        severity: "warning"
+      });
+    }
+  } else if (typeReq && resultType !== typeReq.expected) {
+    const pathStart = bindingStart + binding.indexOf(parsed.path);
+    const schemaDefinite = typeReq.expected === "array" && parsed.filters.length === 0 && applicationSchema !== void 0 && scopedPaths.some((p) => p.path === typePath && p.fromSchema === true);
+    diagnostics.push({
+      code: schemaDefinite ? WcsDiagnosticCode.PathTypeMismatch : WcsDiagnosticCode.BindingTypeExpectation,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: schemaDefinite ? msgs.pathTypeMismatch(pathTrimmed, typeReq.label, typeReq.expected, resultType) : msgs.typeExpectation(typeReq.label, typeReq.expected, resultType),
+      severity: schemaDefinite ? "error" : typeReq.severity
+    });
+  }
+}
+function validateElementSiteCandidates(html, attrName, stateTagName, msgs, ctx, diagnostics) {
+  const { outerCandidates, currentTargetCandidates, absentTokenCandidates } = ctx;
+  if (outerCandidates.length === 0 && currentTargetCandidates.length === 0 && absentTokenCandidates.length === 0) return;
+  const contexts = analyzeElementContexts(
+    html,
+    [...outerCandidates, ...currentTargetCandidates, ...absentTokenCandidates].map((c) => c.offset),
+    attrName,
+    stateTagName
+  );
+  for (const c of absentTokenCandidates) {
+    if (contexts.get(c.offset)?.bound !== true) continue;
+    diagnostics.push({ code: WcsDiagnosticCode.TokenUndeclared, start: c.start, end: c.end, message: c.message, severity: c.severity });
+  }
+  for (const c of outerCandidates) {
+    if (contexts.get(c.offset)?.rowOrBranch !== true) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TemplateSyntax,
+      start: c.start,
+      end: c.end,
+      message: msgs.outerInTemplate(c.property),
+      severity: "error"
+    });
+  }
+  for (const c of currentTargetCandidates) {
+    const context = contexts.get(c.offset);
+    if (context === void 0 || !context.bound || context.ownStateTemplate) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.DelegatedCurrentTarget,
+      start: c.start,
+      end: c.end,
+      message: msgs.delegatedCurrentTarget(c.property, c.eventName, c.handler),
+      severity: "warning"
+    });
+  }
 }
 function outputWrites(contract, property, written, later) {
   if (property === "...") {
@@ -18558,7 +18525,7 @@ function splitBindingExpressions(value) {
   return splitBindTexts(value);
 }
 function parseBindingExpression(expr) {
-  const colonIndex = indexOfOutsideQuotes2(expr, ":");
+  const colonIndex = indexOfOutsideQuotes(expr, ":");
   if (colonIndex === -1) {
     return { property: expr.trim(), path: null, filters: [], inputFilters: [] };
   }
@@ -18580,8 +18547,8 @@ function parseFilterSegments(expr, segments, searchStart) {
   let filterSearchStart = searchStart;
   for (const seg of segments) {
     const trimmed = seg.trim();
-    const open = trimmed.indexOf("(");
-    const close = trimmed.lastIndexOf(")");
+    const open = indexOfOutsideQuotes(trimmed, "(");
+    const close = lastIndexOfOutsideQuotes2(trimmed, ")");
     const namePart = open === -1 ? trimmed : trimmed.slice(0, open);
     const nameMatch = /^\w+/.exec(namePart.trim());
     if (nameMatch !== null) {
@@ -18600,7 +18567,7 @@ function parseFilterSegments(expr, segments, searchStart) {
   return filters;
 }
 function parseFilterArgsText(argsText) {
-  const args = splitOutsideQuotes2(argsText, ",").map((a) => a.trim());
+  const args = splitOutsideQuotes(argsText, ",").map((a) => a.trim());
   if (args[args.length - 1] === "") args.pop();
   return args;
 }
@@ -18656,7 +18623,7 @@ function validateFilterUsage(filter, bindingStart, msgs) {
   return diagnostics;
 }
 function splitByPipe(value) {
-  return splitOutsideQuotes2(value, "|");
+  return splitOutsideQuotes(value, "|");
 }
 function validatePathExistence(checkPath, displayPath, scopedPaths, scopedPathSet, commandNames, msgs) {
   if (/^\$\d+$/.test(checkPath)) return null;
@@ -18743,7 +18710,7 @@ function validateNativeProperty(html, attr, attrName, parsed, binding, bindingSt
   const key = typed === "" || isLiteral(typed) ? null : candidateKeyOf(typed, (c) => statePathSet.has(c));
   const candidates = key === null ? [] : statePaths.filter((p) => p.path === key);
   const at2 = (code, message, severity) => {
-    const start = bindingStart + binding.indexOf(parsed.path, indexOfOutsideQuotes2(binding, ":") + 1);
+    const start = bindingStart + binding.indexOf(parsed.path, indexOfOutsideQuotes(binding, ":") + 1);
     return { code, start, end: start + path.length, message, severity };
   };
   if (written.startsWith("on")) {
@@ -18770,7 +18737,7 @@ function validateNativeProperty(html, attr, attrName, parsed, binding, bindingSt
   if (type === null) return [];
   if (boolean3) {
     if (!wrongForBoolean(type)) return [];
-    const rhs = binding.slice(indexOfOutsideQuotes2(binding, ":") + 1).trim();
+    const rhs = binding.slice(indexOfOutsideQuotes(binding, ":") + 1).trim();
     return [at2(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsBoolean(name, type, rhs), "warning")];
   }
   if (!wrongForNumber(type)) return [];
@@ -18787,7 +18754,7 @@ function booleanAttrMessage(name, tag, binding, parsed, msgs) {
   if (last !== void 0 && last.name === "defaults" && last.args.length === 1 && last.args[0] === "null") return null;
   const written = booleanAttributeText(name, tag);
   if (written.kind === "value") return null;
-  const rhs = binding.slice(indexOfOutsideQuotes2(binding, ":") + 1).trim();
+  const rhs = binding.slice(indexOfOutsideQuotes(binding, ":") + 1).trim();
   return written.kind === "presence" ? msgs.attrBooleanPresence(name, written.property, rhs) : msgs.attrBooleanText(name, rhs);
 }
 function validateFilterChainTypes(path, filters, statePaths, bindingStart, msgs) {
@@ -19015,7 +18982,7 @@ function chainToDotted(chain) {
   return out;
 }
 function hasDotSegment(chain) {
-  return /[.]/.test(chain.replace(/\s*(?:\?\.)?\s*\[[^\[\]]+\]/g, ""));
+  return /[.]/.test(chain.replace(/\s*(?:\?\.)?\s*\[[^[\]]+\]/g, ""));
 }
 function isApiRoot(root) {
   return root.startsWith("$");
@@ -19208,7 +19175,7 @@ function validateTemplateSyntax(html, stateTagName, bindAttrName = "data-wcs", l
       });
     }
     if (!item.expression) continue;
-    const parts = splitOutsideQuotes2(item.expression, "|");
+    const parts = splitOutsideQuotes(item.expression, "|");
     const pathPart = (parts[0] || "").trim();
     if (pathPart.includes("@")) continue;
     const insideFor = item.insideTemplate && isInsideForTemplate(html, item.matchStart, bindAttrName);
@@ -19339,7 +19306,7 @@ function filterArgsOf(segment) {
   const open = text3.indexOf("(");
   const close = text3.lastIndexOf(")");
   if (open === -1 || close <= open) return [];
-  const args = splitOutsideQuotes2(text3.slice(open + 1, close), ",").map((a) => a.trim());
+  const args = splitOutsideQuotes(text3.slice(open + 1, close), ",").map((a) => a.trim());
   if (args[args.length - 1] === "") args.pop();
   return args;
 }
@@ -20251,7 +20218,7 @@ function validateFormInputs(html, bindAttribute = "data-wcs", stateTagName = "wc
       if (name !== "value" && name !== "valueAsNumber") continue;
       if (!writesBack(attr, name, p.property)) continue;
       const path = p.path.trim();
-      const colon = indexOfOutsideQuotes2(binding, ":");
+      const colon = indexOfOutsideQuotes(binding, ":");
       const left = binding.slice(0, colon).trim();
       const rhs = binding.slice(colon + 1).trim();
       const harmful = p.filters.find((filter) => !givesBackWhatWasWritten(filter, p));
@@ -20838,8 +20805,289 @@ function buildReferenceIndex(html, options = {}) {
   };
 }
 
-// src/service/semanticValidator.ts
+// src/service/writeEvidence.ts
+var TWO_WAY_PROPS = /* @__PURE__ */ new Set(["value", "checked"]);
+var API_CALL = /\.\s*\$(getAll|setAll|resolve|update)\s*\(/g;
+var TEMPLATE_KEY_PATH = /^[A-Za-z_][\w]*(?:\.(?:\*|[\w]+))*$/;
+function onHandlerStateParam(script, handler) {
+  if (handler.kind === "body") {
+    if (handler.params !== void 0) return /^\s*([A-Za-z_$][\w$]*)/.exec(handler.params)?.[1] ?? null;
+    const head = script.slice(Math.max(0, handler.start - 400), handler.start);
+    return /\(\s*([A-Za-z_$][\w$]*)[^()]*\)\s*\{\s*$/.exec(head)?.[1] ?? null;
+  }
+  return /^\s*(?:async\s+)?(?:function\b[^(]*\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*=>)/.exec(handler.text)?.slice(1).find((name) => name !== void 0) ?? null;
+}
+function writtenUnderRows(segments, tracked, written) {
+  return written.find(({ path, inclusive, script }) => {
+    if (!script || inclusive) return false;
+    const w = path.split(".").map((s) => /^\d+$/.test(s) ? "*" : s);
+    if (w.length <= tracked) return false;
+    const common = Math.min(w.length, segments.length);
+    for (let i = 0; i < common; i++) if (w[i] !== segments[i]) return false;
+    return true;
+  })?.path;
+}
+function boundWriteOf(segments, tracked, writes) {
+  return writes.find((write) => {
+    const written = write.path.split(".");
+    if (written.length <= tracked || written.length > segments.length) return false;
+    return written.every((s, i) => s === segments[i] || s === "*" && /^\d+$/.test(segments[i]));
+  });
+}
+function collectBindingWrites(html, bindAttrName) {
+  const out = [];
+  const ignored = findIgnoredRanges(html, bindAttrName);
+  for (const attr of findAllBindAttributes(html, bindAttrName)) {
+    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
+    const tag = attr.tagName ?? "";
+    const contract = BUILTIN_TAGS[tag];
+    const outputs = contract?.hasWcBindable === true ? contract.properties : null;
+    const bindings = parseBindTextWithPositions(attr.value);
+    bindings.forEach((binding, index) => {
+      const parsed = binding.parsed;
+      if (parsed === null || binding.pathRange === null) return;
+      let path = parsed.statePathName;
+      if (path.startsWith(".")) {
+        const at2 = attr.valueStart + binding.pathRange.start;
+        const list = getRowShorthandForPath(html, at2, bindAttrName) === null ? null : getResolvedForListPath(html, at2, bindAttrName);
+        if (list === null) return;
+        path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
+      }
+      const write = (written, certain = true) => {
+        out.push({ path: written, binding: binding.exprText, tag, certain });
+      };
+      if (parsed.bindingType === "spread") {
+        if (outputs === null) return;
+        const later = new Set(bindings.slice(index + 1).flatMap((b) => b.parsed?.bindingType === "prop" ? [b.parsed.propName] : []));
+        for (const output of outputs) if (!later.has(output)) write(`${path}.${output}`);
+        return;
+      }
+      if (parsed.propModifiers.includes("ro")) return;
+      if (parsed.bindingType === "radio" || parsed.bindingType === "checkbox") {
+        write(path);
+      } else if (parsed.bindingType === "prop" && (writesBack(attr, parsed.propName, parsed.propName) || outputs?.includes(parsed.propName) === true)) {
+        write(path);
+      } else if (parsed.bindingType === "prop" && contract === void 0 && tag.includes("-") && TWO_WAY_PROPS.has(parsed.propName)) {
+        write(path, false);
+      }
+    });
+  }
+  return out;
+}
+function templateKeyPath(raw) {
+  if (raw.includes("`")) return null;
+  const path = raw.replace(/\$\{[^{}]*\}/g, "*");
+  return TEMPLATE_KEY_PATH.test(path) ? path : null;
+}
+function collectBracketWrites(content, scanPart, baseOffset, rootName, onPath) {
+  const escaped = rootName.replace(/\$/g, "\\$");
+  const bracket = `\\b${escaped}\\s*(?:\\?\\.)?\\s*\\[\\s*["']([^"']+)["']\\s*\\]`;
+  const template = `\\b${escaped}\\s*(?:\\?\\.)?\\s*\\[\\s*\`([^\`]*)\`` + String.raw`\s*\]`;
+  for (const [pattern, quote, isTemplate] of [[bracket, /["']/, false], [template, /`/, true]]) {
+    for (const regex of [new RegExp(`${pattern}${ASSIGN_TAIL}`, "g"), new RegExp(`${PRE_INCDEC}${pattern}`, "g")]) {
+      let match;
+      while ((match = regex.exec(scanPart)) !== null) {
+        const keyStart = baseOffset + match.index + match[0].search(quote) + 1;
+        const raw = content.slice(keyStart, keyStart + match[1].length);
+        const path = isTemplate ? templateKeyPath(raw) : raw;
+        if (path !== null) onPath(path);
+      }
+    }
+  }
+}
+function collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, written = [], getRefIndex) {
+  const roots = /* @__PURE__ */ new Map();
+  let script = false;
+  const addPrefixes = (path, inclusive) => {
+    written.push({ path, inclusive, script });
+    const segments = path.split(".");
+    const last = inclusive ? segments.length : segments.length - 1;
+    const example = inclusive ? `${path}.*` : path;
+    for (let i = 1; i <= last; i++) {
+      const prefix = segments.slice(0, i).join(".");
+      if (!roots.has(prefix)) roots.set(prefix, example);
+    }
+  };
+  const tags2 = findBuiltinTagOccurrences(html).map((occ) => ({
+    contract: BUILTIN_TAGS[occ.tagName],
+    start: occ.tagStart,
+    end: occ.attrsStart + occ.attrsText.length
+  }));
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  for (const occ of index.occurrences) {
+    if (occ.kind !== "path" || occ.source !== "attribute") continue;
+    let path = occ.path;
+    if (path.startsWith(".")) {
+      const list = getRowShorthandForPath(html, occ.pathRange.start, bindAttrName) === null ? null : getResolvedForListPath(html, occ.pathRange.start, bindAttrName);
+      if (list === null) continue;
+      path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
+    }
+    if (occ.bindingType === "spread") {
+      addPrefixes(path, true);
+      continue;
+    }
+    if (occ.bindingType === "radio" || occ.bindingType === "checkbox") {
+      addPrefixes(path, false);
+      continue;
+    }
+    if (occ.bindingType !== "prop" || occ.propName === null) continue;
+    if (TWO_WAY_PROPS.has(occ.propName)) {
+      addPrefixes(path, false);
+      continue;
+    }
+    const at2 = occ.exprRange.start;
+    const tag = tags2.find((t) => t.start <= at2 && at2 <= t.end);
+    if (tag?.contract?.hasWcBindable && tag.contract.properties.includes(occ.propName)) addPrefixes(path, false);
+  }
+  script = true;
+  for (const block of blocks) {
+    if (block.mountPath !== null) addPrefixes(block.mountPath, true);
+    const scan = maskCommentsAndStrings(block.content);
+    collectBracketWrites(block.content, scan, 0, "this", (path) => addPrefixes(path, false));
+    for (const handler of analyzeOnHandlerSources(block.content)) {
+      const param = onHandlerStateParam(block.content, handler);
+      if (param === null) continue;
+      const part = scan.slice(handler.start, handler.start + handler.text.length);
+      collectBracketWrites(block.content, part, handler.start, param, (path) => addPrefixes(path, false));
+    }
+    API_CALL.lastIndex = 0;
+    let call;
+    while ((call = API_CALL.exec(scan)) !== null) {
+      const api = call[1];
+      if (api === "getAll") continue;
+      const parsed = splitCallArgs(block.content, call.index + call[0].length);
+      if (parsed === null) continue;
+      API_CALL.lastIndex = parsed.end;
+      const path = parsed.args.length > 0 ? literalString(parsed.args[0]) : null;
+      if (path === null) continue;
+      if (api === "setAll" || api === "update" || parsed.args.length >= 3) addPrefixes(path, false);
+    }
+  }
+  return roots;
+}
+
+// src/service/updatedCallbackValidator.ts
 var STATE_UPDATED_CALLBACKS = /* @__PURE__ */ new Set(["$renderedCallback"]);
+var STRING = String.raw`(["'])((?:\\.|(?!\1)[^\\\n])*)\1`;
+var NAME = String.raw`[$A-Za-z_][$\w]*`;
+function findPathTests(body, param) {
+  const esc = (name) => name.replace(/\$/g, "\\$");
+  const holders = /* @__PURE__ */ new Set([param]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    const alt = [...holders].map(esc).join("|");
+    const alias = new RegExp(String.raw`\b(?:const|let|var)\s+(${NAME})\s*=\s*(?:new\s+Set\s*\(\s*(?:${alt})\s*\)|\[\s*\.\.\.\s*(?:${alt})\s*\]|Array\.from\s*\(\s*(?:${alt})\s*\)|(?:${alt}))\s*(?:[;\n]|$)`, "g");
+    for (const m of body.matchAll(alias)) {
+      if (!holders.has(m[1])) {
+        holders.add(m[1]);
+        grew = true;
+      }
+    }
+  }
+  const held = [...holders].map(esc).join("|");
+  const out = [];
+  const push3 = (m, prefix, base = 0) => {
+    const [whole, quote, literal2] = m;
+    const at2 = base + m.index + whole.lastIndexOf(quote + literal2) + 1;
+    out.push({ path: prefix ? literal2.replace(/\.$/, "") : literal2, prefix, at: at2 });
+  };
+  for (const m of body.matchAll(new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:includes|indexOf|lastIndexOf|has)\s*\(\s*${STRING}`, "g"))) {
+    push3(m, false);
+  }
+  const elements = /* @__PURE__ */ new Set();
+  const callback = new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:some|every|find|findIndex|findLast|findLastIndex|filter|forEach|map|flatMap)\s*\(\s*(?:async\s+)?(?:function\b\s*(?:${NAME})?\s*)?\(?\s*(${NAME})`, "g");
+  for (const m of body.matchAll(callback)) elements.add(m[1]);
+  for (const m of body.matchAll(new RegExp(String.raw`\bfor\s*\(\s*(?:const|let|var)\s+(${NAME})\s+of\s+(?:${held})\s*\)`, "g"))) elements.add(m[1]);
+  if (elements.size > 0) {
+    const el = [...elements].map(esc).join("|");
+    const compares = [
+      new RegExp(String.raw`(?<![\w$.])(?:${el})\s*[!=]==?\s*${STRING}`, "g"),
+      new RegExp(String.raw`${STRING}\s*[!=]==?\s*(?:${el})(?![\w$])`, "g")
+    ];
+    for (const regex of compares) {
+      for (const m of body.matchAll(regex)) push3(m, false);
+    }
+    for (const m of body.matchAll(new RegExp(String.raw`(?<![\w$.])(?:${el})\s*(?:\?\.|\.)\s*startsWith\s*\(\s*${STRING}`, "g"))) push3(m, true);
+    for (const m of body.matchAll(new RegExp(String.raw`\bswitch\s*\(\s*(?:${el})\s*\)\s*\{`, "g"))) {
+      const open = m.index + m[0].length - 1;
+      const block = body.slice(open, matchingBrace2(body, open));
+      for (const c of block.matchAll(new RegExp(String.raw`\bcase\s+${STRING}\s*:`, "g"))) push3(c, false, open);
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+function matchingBrace2(text3, open) {
+  let depth = 0;
+  for (let i = open; i < text3.length; i++) {
+    const ch = text3[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      for (i++; i < text3.length && text3[i] !== ch; i++) if (text3[i] === "\\") i++;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}" && --depth === 0) {
+      return i;
+    }
+  }
+  return text3.length;
+}
+function collectBoundPaths(html, stateTagName, bindAttrName, getRefIndex) {
+  const bound = /* @__PURE__ */ new Set();
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  for (const occurrence of index.occurrences) {
+    bound.add(occurrence.path);
+    if (!occurrence.path.startsWith(".")) continue;
+    const forPath = getResolvedForListPath(html, occurrence.pathRange.start, bindAttrName);
+    if (forPath === null) continue;
+    bound.add(
+      occurrence.path === "." ? `${forPath}.*` : `${forPath}.*.${occurrence.path.slice(1)}`
+    );
+  }
+  return bound;
+}
+function validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2, getRefIndex) {
+  const blocks = parseLoadedScriptBlocks(html, stateTagName);
+  if (blocks.length === 0) return [];
+  const hasCallback = blocks.some((block) => [...STATE_UPDATED_CALLBACKS].some((name) => block.content.includes(name)));
+  if (!hasCallback) return [];
+  const msgs = getMessages(locale2);
+  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName, getRefIndex);
+  const out = [];
+  for (const block of blocks) {
+    const callback = analyzeCallableBodies(block.content).find((entry) => STATE_UPDATED_CALLBACKS.has(entry.name) && entry.kind === "method");
+    if (callback === void 0) continue;
+    if (block.mountPath !== null) continue;
+    const param = new RegExp(String.raw`^\s*\(\s*(${NAME})\s*[,)=]`).exec(block.content.slice(callback.end, callback.bodyStart))?.[1];
+    if (param === void 0) continue;
+    const declared = new Set(analyzeStatePaths(block.content).map((p) => p.path));
+    const body = blankComments2(callback.body);
+    const reported = /* @__PURE__ */ new Set();
+    for (const test of findPathTests(body, param)) {
+      const path = test.path;
+      if (path.length === 0 || reported.has(path)) continue;
+      const under = (p) => p === path || p.startsWith(`${path}.`);
+      if (test.prefix ? [...boundPaths].some(under) : boundPaths.has(path)) continue;
+      let message;
+      if (test.prefix ? [...declared].some(under) : declared.has(path)) {
+        message = msgs.updatedCallbackUnbound(path);
+      } else {
+        const near = suggestion(path, [...declared, ...boundPaths], msgs);
+        if (near === "") continue;
+        message = msgs.updatedCallbackUnknownPath(path) + near;
+      }
+      reported.add(path);
+      out.push({
+        code: WcsDiagnosticCode.UpdatedCallbackUnbound,
+        start: block.contentStart + callback.bodyStart + test.at,
+        end: block.contentStart + callback.bodyStart + test.at + path.length,
+        message,
+        severity: "warning"
+      });
+    }
+  }
+  return out;
+}
+
+// src/service/semanticValidator.ts
 var OLD_API_CALL = /\.\s*(\$trackDependency|\$untrackDependency)\b/g;
 var OLD_DECLARATION_MEMBER = /\.\s*(\$streams|\$updatedCallback)\b/g;
 var OLD_DECLARATION_MEMBER_NAMES = new Set(Object.keys(REMOVED_DECLARATION_KEYS));
@@ -20929,18 +21177,18 @@ function validateNameAliases(script, scriptStart, locale2, mountPath = null) {
   for (const span of spans) pushDeclaration(span.name, span.start, span.end, "error");
   return out;
 }
-var API_CALL = /\.\s*\$(getAll|setAll|resolve|update)\s*\(/g;
+var API_CALL2 = /\.\s*\$(getAll|setAll|resolve|update)\s*\(/g;
 function validateIndexArity(script, scriptStart, locale2) {
   const msgs = getMessages(locale2);
   const out = [];
   const scan = maskCommentsAndStrings(script);
-  API_CALL.lastIndex = 0;
+  API_CALL2.lastIndex = 0;
   let match;
-  while ((match = API_CALL.exec(scan)) !== null) {
+  while ((match = API_CALL2.exec(scan)) !== null) {
     const api = `$${match[1]}`;
     const parsed = splitCallArgs(script, match.index + match[0].length);
     if (parsed === null) continue;
-    API_CALL.lastIndex = parsed.end;
+    API_CALL2.lastIndex = parsed.end;
     if (parsed.args.length < 2) continue;
     const path = literalString(parsed.args[0]);
     if (path === null) continue;
@@ -21082,63 +21330,6 @@ function validateGetterRowFieldReads(script, scriptStart, mountPath, writtenPath
   }
   return out;
 }
-function writtenUnderRows(segments, tracked, written) {
-  return written.find(({ path, inclusive, script }) => {
-    if (!script || inclusive) return false;
-    const w = path.split(".").map((s) => /^\d+$/.test(s) ? "*" : s);
-    if (w.length <= tracked) return false;
-    const common = Math.min(w.length, segments.length);
-    for (let i = 0; i < common; i++) if (w[i] !== segments[i]) return false;
-    return true;
-  })?.path;
-}
-function boundWriteOf(segments, tracked, writes) {
-  return writes.find((write) => {
-    const written = write.path.split(".");
-    if (written.length <= tracked || written.length > segments.length) return false;
-    return written.every((s, i) => s === segments[i] || s === "*" && /^\d+$/.test(segments[i]));
-  });
-}
-function collectBindingWrites(html, bindAttrName) {
-  const out = [];
-  const ignored = findIgnoredRanges(html, bindAttrName);
-  for (const attr of findAllBindAttributes(html, bindAttrName)) {
-    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
-    const tag = attr.tagName ?? "";
-    const contract = BUILTIN_TAGS[tag];
-    const outputs = contract?.hasWcBindable === true ? contract.properties : null;
-    const bindings = parseBindTextWithPositions(attr.value);
-    bindings.forEach((binding, index) => {
-      const parsed = binding.parsed;
-      if (parsed === null || binding.pathRange === null) return;
-      let path = parsed.statePathName;
-      if (path.startsWith(".")) {
-        const at2 = attr.valueStart + binding.pathRange.start;
-        const list = getRowShorthandForPath(html, at2, bindAttrName) === null ? null : getResolvedForListPath(html, at2, bindAttrName);
-        if (list === null) return;
-        path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
-      }
-      const write = (written, certain = true) => {
-        out.push({ path: written, binding: binding.exprText, tag, certain });
-      };
-      if (parsed.bindingType === "spread") {
-        if (outputs === null) return;
-        const later = new Set(bindings.slice(index + 1).flatMap((b) => b.parsed?.bindingType === "prop" ? [b.parsed.propName] : []));
-        for (const output of outputs) if (!later.has(output)) write(`${path}.${output}`);
-        return;
-      }
-      if (parsed.propModifiers.includes("ro")) return;
-      if (parsed.bindingType === "radio" || parsed.bindingType === "checkbox") {
-        write(path);
-      } else if (parsed.bindingType === "prop" && (writesBack(attr, parsed.propName, parsed.propName) || outputs?.includes(parsed.propName) === true)) {
-        write(path);
-      } else if (parsed.bindingType === "prop" && contract === void 0 && tag.includes("-") && TWO_WAY_PROPS.has(parsed.propName)) {
-        write(path, false);
-      }
-    });
-  }
-  return out;
-}
 function validateGetterLocationReads(script, scriptStart, locale2) {
   if (!script.includes("location")) return [];
   const msgs = getMessages(locale2);
@@ -21196,14 +21387,6 @@ function validateGetterAmbientReads(script, scriptStart, locale2) {
   }
   return out;
 }
-function onHandlerStateParam(script, handler) {
-  if (handler.kind === "body") {
-    if (handler.params !== void 0) return /^\s*([A-Za-z_$][\w$]*)/.exec(handler.params)?.[1] ?? null;
-    const head = script.slice(Math.max(0, handler.start - 400), handler.start);
-    return /\(\s*([A-Za-z_$][\w$]*)[^()]*\)\s*\{\s*$/.exec(head)?.[1] ?? null;
-  }
-  return /^\s*(?:async\s+)?(?:function\b[^(]*\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*=>)/.exec(handler.text)?.slice(1).find((name) => name !== void 0) ?? null;
-}
 function validateInPlaceChanges(script, scriptStart, locale2) {
   const msgs = getMessages(locale2);
   const out = [];
@@ -21232,7 +21415,7 @@ var NESTED_WRITE_INPUTS = {
   "wcs-fetch": { inputs: ["body"], exemptWhenManual: false, oneShot: true }
 };
 var MANUAL_ATTRIBUTE = /(?:^|\s)manual(?:\s|=|$)/i;
-function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWriteRoots, locale2) {
+function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWriteRoots, locale2, getRefIndex) {
   const tags2 = findBuiltinTagOccurrences(html).filter((occ) => {
     const target = NESTED_WRITE_INPUTS[occ.tagName];
     return target !== void 0 && !(target.exemptWhenManual && MANUAL_ATTRIBUTE.test(occ.attrsText));
@@ -21240,7 +21423,7 @@ function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWrite
   if (tags2.length === 0) return [];
   const msgs = getMessages(locale2);
   const out = [];
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   for (const occ of index.occurrences) {
     if (occ.kind !== "path" || occ.source !== "attribute" || occ.bindingType !== "prop" || occ.propName === null) continue;
     if (occ.path.startsWith(".")) continue;
@@ -21263,237 +21446,6 @@ function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWrite
     });
   }
   return out;
-}
-var TWO_WAY_PROPS = /* @__PURE__ */ new Set(["value", "checked"]);
-var BRACKET_WRITE = new RegExp(`${ROOT_BRACKET}${ASSIGN_TAIL}`, "g");
-var PRE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
-var TEMPLATE_BRACKET = String.raw`\bthis\s*(?:\?\.)?\s*\[\s*` + "`([^`]*)`" + String.raw`\s*\]`;
-var TEMPLATE_BRACKET_WRITE = new RegExp(`${TEMPLATE_BRACKET}${ASSIGN_TAIL}`, "g");
-var PRE_TEMPLATE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${TEMPLATE_BRACKET}`, "g");
-var TEMPLATE_KEY_PATH = /^[A-Za-z_][\w]*(?:\.(?:\*|[\w]+))*$/;
-function templateKeyPath(raw) {
-  if (raw.includes("`")) return null;
-  const path = raw.replace(/\$\{[^{}]*\}/g, "*");
-  return TEMPLATE_KEY_PATH.test(path) ? path : null;
-}
-function collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, written = []) {
-  const roots = /* @__PURE__ */ new Map();
-  let script = false;
-  const addPrefixes = (path, inclusive) => {
-    written.push({ path, inclusive, script });
-    const segments = path.split(".");
-    const last = inclusive ? segments.length : segments.length - 1;
-    const example = inclusive ? `${path}.*` : path;
-    for (let i = 1; i <= last; i++) {
-      const prefix = segments.slice(0, i).join(".");
-      if (!roots.has(prefix)) roots.set(prefix, example);
-    }
-  };
-  const tags2 = findBuiltinTagOccurrences(html).map((occ) => ({
-    contract: BUILTIN_TAGS[occ.tagName],
-    start: occ.tagStart,
-    end: occ.attrsStart + occ.attrsText.length
-  }));
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
-  for (const occ of index.occurrences) {
-    if (occ.kind !== "path" || occ.source !== "attribute") continue;
-    let path = occ.path;
-    if (path.startsWith(".")) {
-      const list = getRowShorthandForPath(html, occ.pathRange.start, bindAttrName) === null ? null : getResolvedForListPath(html, occ.pathRange.start, bindAttrName);
-      if (list === null) continue;
-      path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
-    }
-    if (occ.bindingType === "spread") {
-      addPrefixes(path, true);
-      continue;
-    }
-    if (occ.bindingType === "radio" || occ.bindingType === "checkbox") {
-      addPrefixes(path, false);
-      continue;
-    }
-    if (occ.bindingType !== "prop" || occ.propName === null) continue;
-    if (TWO_WAY_PROPS.has(occ.propName)) {
-      addPrefixes(path, false);
-      continue;
-    }
-    const at2 = occ.exprRange.start;
-    const tag = tags2.find((t) => t.start <= at2 && at2 <= t.end);
-    if (tag?.contract?.hasWcBindable && tag.contract.properties.includes(occ.propName)) addPrefixes(path, false);
-  }
-  script = true;
-  for (const block of blocks) {
-    if (block.mountPath !== null) addPrefixes(block.mountPath, true);
-    const scan = maskCommentsAndStrings(block.content);
-    for (const regex of [BRACKET_WRITE, PRE_BRACKET_INCDEC]) {
-      regex.lastIndex = 0;
-      let match;
-      while ((match = regex.exec(scan)) !== null) {
-        const keyStart = match.index + match[0].search(/["']/) + 1;
-        addPrefixes(block.content.slice(keyStart, keyStart + match[1].length), false);
-      }
-    }
-    for (const regex of [TEMPLATE_BRACKET_WRITE, PRE_TEMPLATE_BRACKET_INCDEC]) {
-      regex.lastIndex = 0;
-      let match;
-      while ((match = regex.exec(scan)) !== null) {
-        const keyStart = match.index + match[0].indexOf("`") + 1;
-        const path = templateKeyPath(block.content.slice(keyStart, keyStart + match[1].length));
-        if (path !== null) addPrefixes(path, false);
-      }
-    }
-    for (const handler of analyzeOnHandlerSources(block.content)) {
-      const param = onHandlerStateParam(block.content, handler);
-      if (param === null) continue;
-      const name = param.replace(/\$/g, "\\$");
-      const region = { start: handler.start, end: handler.start + handler.text.length };
-      const bracket = `\\b${name}\\s*(?:\\?\\.)?\\s*\\[\\s*["']([^"']+)["']\\s*\\]`;
-      const template = `\\b${name}\\s*(?:\\?\\.)?\\s*\\[\\s*\`([^\`]*)\`` + String.raw`\s*\]`;
-      for (const [pattern, quote] of [[bracket, /["']/], [template, /`/]]) {
-        for (const regex of [new RegExp(`${pattern}${ASSIGN_TAIL}`, "g"), new RegExp(`${PRE_INCDEC}${pattern}`, "g")]) {
-          let match;
-          const part = scan.slice(region.start, region.end);
-          while ((match = regex.exec(part)) !== null) {
-            const keyStart = region.start + match.index + match[0].search(quote) + 1;
-            const raw = block.content.slice(keyStart, keyStart + match[1].length);
-            const path = quote.source === "`" ? templateKeyPath(raw) : raw;
-            if (path !== null) addPrefixes(path, false);
-          }
-        }
-      }
-    }
-    API_CALL.lastIndex = 0;
-    let call;
-    while ((call = API_CALL.exec(scan)) !== null) {
-      const api = call[1];
-      if (api === "getAll") continue;
-      const parsed = splitCallArgs(block.content, call.index + call[0].length);
-      if (parsed === null) continue;
-      API_CALL.lastIndex = parsed.end;
-      const path = parsed.args.length > 0 ? literalString(parsed.args[0]) : null;
-      if (path === null) continue;
-      if (api === "setAll" || api === "update" || parsed.args.length >= 3) addPrefixes(path, false);
-    }
-  }
-  return roots;
-}
-var STRING = String.raw`(["'])((?:\\.|(?!\1)[^\\\n])*)\1`;
-var NAME = String.raw`[$A-Za-z_][$\w]*`;
-function findPathTests(body, param) {
-  const esc = (name) => name.replace(/\$/g, "\\$");
-  const holders = /* @__PURE__ */ new Set([param]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    const alt = [...holders].map(esc).join("|");
-    const alias = new RegExp(String.raw`\b(?:const|let|var)\s+(${NAME})\s*=\s*(?:new\s+Set\s*\(\s*(?:${alt})\s*\)|\[\s*\.\.\.\s*(?:${alt})\s*\]|Array\.from\s*\(\s*(?:${alt})\s*\)|(?:${alt}))\s*(?:[;\n]|$)`, "g");
-    for (const m of body.matchAll(alias)) {
-      if (!holders.has(m[1])) {
-        holders.add(m[1]);
-        grew = true;
-      }
-    }
-  }
-  const held = [...holders].map(esc).join("|");
-  const out = [];
-  const push3 = (m, prefix, base = 0) => {
-    const [whole, quote, literal2] = m;
-    const at2 = base + m.index + whole.lastIndexOf(quote + literal2) + 1;
-    out.push({ path: prefix ? literal2.replace(/\.$/, "") : literal2, prefix, at: at2 });
-  };
-  for (const m of body.matchAll(new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:includes|indexOf|lastIndexOf|has)\s*\(\s*${STRING}`, "g"))) {
-    push3(m, false);
-  }
-  const elements = /* @__PURE__ */ new Set();
-  const callback = new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:some|every|find|findIndex|findLast|findLastIndex|filter|forEach|map|flatMap)\s*\(\s*(?:async\s+)?(?:function\b\s*(?:${NAME})?\s*)?\(?\s*(${NAME})`, "g");
-  for (const m of body.matchAll(callback)) elements.add(m[1]);
-  for (const m of body.matchAll(new RegExp(String.raw`\bfor\s*\(\s*(?:const|let|var)\s+(${NAME})\s+of\s+(?:${held})\s*\)`, "g"))) elements.add(m[1]);
-  if (elements.size > 0) {
-    const el = [...elements].map(esc).join("|");
-    const compares = [
-      new RegExp(String.raw`(?<![\w$.])(?:${el})\s*[!=]==?\s*${STRING}`, "g"),
-      new RegExp(String.raw`${STRING}\s*[!=]==?\s*(?:${el})(?![\w$])`, "g")
-    ];
-    for (const regex of compares) {
-      for (const m of body.matchAll(regex)) push3(m, false);
-    }
-    for (const m of body.matchAll(new RegExp(String.raw`(?<![\w$.])(?:${el})\s*(?:\?\.|\.)\s*startsWith\s*\(\s*${STRING}`, "g"))) push3(m, true);
-    for (const m of body.matchAll(new RegExp(String.raw`\bswitch\s*\(\s*(?:${el})\s*\)\s*\{`, "g"))) {
-      const open = m.index + m[0].length - 1;
-      const block = body.slice(open, matchingBrace2(body, open));
-      for (const c of block.matchAll(new RegExp(String.raw`\bcase\s+${STRING}\s*:`, "g"))) push3(c, false, open);
-    }
-  }
-  return out.sort((a, b) => a.at - b.at);
-}
-function matchingBrace2(text3, open) {
-  let depth = 0;
-  for (let i = open; i < text3.length; i++) {
-    const ch = text3[i];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      for (i++; i < text3.length && text3[i] !== ch; i++) if (text3[i] === "\\") i++;
-    } else if (ch === "{") {
-      depth++;
-    } else if (ch === "}" && --depth === 0) {
-      return i;
-    }
-  }
-  return text3.length;
-}
-function validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2) {
-  const blocks = parseLoadedScriptBlocks(html, stateTagName);
-  if (blocks.length === 0) return [];
-  const hasCallback = blocks.some((block) => [...STATE_UPDATED_CALLBACKS].some((name) => block.content.includes(name)));
-  if (!hasCallback) return [];
-  const msgs = getMessages(locale2);
-  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName);
-  const out = [];
-  for (const block of blocks) {
-    const callback = analyzeCallableBodies(block.content).find((entry) => STATE_UPDATED_CALLBACKS.has(entry.name) && entry.kind === "method");
-    if (callback === void 0) continue;
-    if (block.mountPath !== null) continue;
-    const param = new RegExp(String.raw`^\s*\(\s*(${NAME})\s*[,)=]`).exec(block.content.slice(callback.end, callback.bodyStart))?.[1];
-    if (param === void 0) continue;
-    const declared = new Set(analyzeStatePaths(block.content).map((p) => p.path));
-    const bound = boundPaths;
-    const body = blankComments2(callback.body);
-    const reported = /* @__PURE__ */ new Set();
-    for (const test of findPathTests(body, param)) {
-      const path = test.path;
-      if (path.length === 0 || reported.has(path)) continue;
-      const under = (p) => p === path || p.startsWith(`${path}.`);
-      if (test.prefix ? [...bound].some(under) : bound.has(path)) continue;
-      let message;
-      if (test.prefix ? [...declared].some(under) : declared.has(path)) {
-        message = msgs.updatedCallbackUnbound(path);
-      } else {
-        const near = suggestion(path, [...declared, ...bound], msgs);
-        if (near === "") continue;
-        message = msgs.updatedCallbackUnknownPath(path) + near;
-      }
-      reported.add(path);
-      out.push({
-        code: WcsDiagnosticCode.UpdatedCallbackUnbound,
-        start: block.contentStart + callback.bodyStart + test.at,
-        end: block.contentStart + callback.bodyStart + test.at + path.length,
-        message,
-        severity: "warning"
-      });
-    }
-  }
-  return out;
-}
-function collectBoundPaths(html, stateTagName, bindAttrName) {
-  const bound = /* @__PURE__ */ new Set();
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
-  for (const occurrence of index.occurrences) {
-    bound.add(occurrence.path);
-    if (!occurrence.path.startsWith(".")) continue;
-    const forPath = getResolvedForListPath(html, occurrence.pathRange.start, bindAttrName);
-    if (forPath === null) continue;
-    bound.add(
-      occurrence.path === "." ? `${forPath}.*` : `${forPath}.*.${occurrence.path.slice(1)}`
-    );
-  }
-  return bound;
 }
 var DOLLAR_DIGIT_NAME = /\$\d[\w$]*/g;
 var THIS_DOLLAR_DIGIT = /\bthis\s*\.\s*(\$\d[\w$]*)/g;
@@ -21552,11 +21504,13 @@ function validateOnHandlerThis(script, scriptStart, locale2) {
 function validateSemantics(html, stateTagName = "wcs-state", locale2, bindAttrName = "data-wcs") {
   const out = [];
   const blocks = parseLoadedScriptBlocks(html, stateTagName);
+  let refIndex = null;
+  const getRefIndex = () => refIndex ??= buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   let nestedWrites = null;
   const getNestedWrites = () => {
     if (nestedWrites === null) {
       const paths = [];
-      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths), paths };
+      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths, getRefIndex), paths };
     }
     return nestedWrites;
   };
@@ -21590,8 +21544,8 @@ function validateSemantics(html, stateTagName = "wcs-state", locale2, bindAttrNa
     out.push(...validateOnHandlerThis(block.content, block.contentStart, locale2));
     out.push(...validateInPlaceChanges(block.content, block.contentStart, locale2));
   }
-  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale2));
-  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2));
+  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale2, getRefIndex));
+  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2, getRefIndex));
   return out;
 }
 
@@ -22307,7 +22261,7 @@ var UNSUPPORTED_API_SITE = {
   $eqIndex: "eqIndex"
 };
 var BRACKET_ASSIGNMENT = new RegExp(`${ROOT_BRACKET}${ASSIGN_TAIL}`, "g");
-var PRE_BRACKET_INCDEC2 = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
+var PRE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
 function validateRecursion(html, stateTagName = "wcs-state", locale2) {
   const msgs = getMessages(locale2);
   const out = [];
@@ -22664,7 +22618,7 @@ function validateSetAllForm(path, suffix, args, spec, getterSuffixes, start, end
 function validateAssignments(script, offset2, spec, getterSuffixes, msgs, out) {
   const masked = maskCommentsAndStrings(script);
   const found = [];
-  for (const source of [BRACKET_ASSIGNMENT, PRE_BRACKET_INCDEC2]) {
+  for (const source of [BRACKET_ASSIGNMENT, PRE_BRACKET_INCDEC]) {
     const regex = new RegExp(source.source, "g");
     let match;
     while ((match = regex.exec(masked)) !== null) {
@@ -22709,9 +22663,9 @@ function isFunctionLiteral(arg) {
 
 // src/service/namedStateValidator.ts
 function findStateSelector(expr, embedded = false) {
-  const colon = embedded ? -1 : indexOfOutsideQuotes2(expr, ":");
+  const colon = embedded ? -1 : indexOfOutsideQuotes(expr, ":");
   const from = colon + 1;
-  const pipe = indexOfOutsideQuotes2(expr.slice(from), "|");
+  const pipe = indexOfOutsideQuotes(expr.slice(from), "|");
   const end = pipe === -1 ? expr.length : from + pipe;
   const at2 = expr.indexOf("@", from);
   if (at2 === -1 || at2 >= end) return null;
@@ -23617,7 +23571,7 @@ function calledMethod(expression) {
   return call === null ? null : call[1];
 }
 function propertyOf(left) {
-  return (splitOutsideQuotes2(left, "|")[0] ?? "").replace(/#.*$/, "").trim();
+  return (splitOutsideQuotes(left, "|")[0] ?? "").replace(/#.*$/, "").trim();
 }
 function validateBindingExpressions(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2) {
   const msgs = getMessages(locale2);
@@ -23628,7 +23582,7 @@ function validateBindingExpressions(html, bindAttribute = "data-wcs", stateTagNa
       for (const binding of splitBindingExpressions(attr.value)) {
         const bindingStart = attr.valueStart + pos;
         pos += binding.length + 1;
-        const colon = indexOfOutsideQuotes2(binding, ":");
+        const colon = indexOfOutsideQuotes(binding, ":");
         if (colon === -1) continue;
         const property = propertyOf(binding.slice(0, colon));
         if (property === "else") continue;
@@ -23663,7 +23617,7 @@ function validateBindingExpressions(html, bindAttribute = "data-wcs", stateTagNa
 }
 function expressionIn(text3, from) {
   const rhs = text3.slice(from);
-  const segments = splitOutsideQuotes2(rhs, "|");
+  const segments = splitOutsideQuotes(rhs, "|");
   if (segments.slice(1).some((s) => s.trim() === "")) return null;
   const raw = segments[0] ?? "";
   const path = raw.trim();
@@ -23728,7 +23682,7 @@ function validateMarkupHabits(html, bindAttribute = "data-wcs", locale2) {
         const bindingStart = attr.valueStart + pos;
         pos += binding.length + 1;
         if (binding.trim() === "") continue;
-        const colon = indexOfOutsideQuotes2(binding, ":");
+        const colon = indexOfOutsideQuotes(binding, ":");
         const rawLeft = colon === -1 ? binding : binding.slice(0, colon);
         const exact = rawLeft.trim();
         const leftStart = bindingStart + (rawLeft.length - rawLeft.trimStart().length);
@@ -23944,7 +23898,7 @@ function validateHtmlSinkInputs(html, bindAttribute = "data-wcs", locale2) {
       const statePath = expandRowPath2(path, html, attr.valueStart, bindAttribute);
       const control = statePath === null ? void 0 : written.get(statePath);
       if (control === void 0) continue;
-      const colon = indexOfOutsideQuotes2(binding, ":");
+      const colon = indexOfOutsideQuotes(binding, ":");
       const pathStart = bindingStart + binding.indexOf(path, colon + 1);
       out.push({
         code: WcsDiagnosticCode.HtmlSinkInput,
@@ -24312,7 +24266,7 @@ function findTopLevelReads(source) {
       default:
         break;
     }
-    for (const child of children(node)) visit2(child, false);
+    for (const child of astChildren(node)) visit2(child, false);
   };
   visit2(program, false);
   return out;
@@ -24338,17 +24292,6 @@ function isGlobal(node, names2) {
 function propertyName2(node) {
   if (!node.computed) return node.property.type === "Identifier" ? node.property.name : null;
   return node.property.type === "Literal" && typeof node.property.value === "string" ? node.property.value : null;
-}
-function children(node) {
-  const out = [];
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) {
-      for (const v of value) if (v !== null && typeof v === "object" && typeof v.type === "string") out.push(v);
-    } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-      out.push(value);
-    }
-  }
-  return out;
 }
 
 // src/service/jsonSyntax.ts

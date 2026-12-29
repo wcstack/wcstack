@@ -924,11 +924,21 @@ interface CompiledPage {
     /** Empty when the page can be drawn. */
     reasons: Reason[];
     source: StateSource;
+    /** Where each volume (`<wcs-state mount="p">`) takes its state from, in the page's order. */
+    volumes: StateSource[];
     /** For `drawPage` only. */
+    mounts: ParsedNode[];
+    mustache: boolean;
     ops: Op[];
     templates: string;
     lives: Live[];
 }
+/** A volume's state, or why it did not load. */
+type VolumeState = {
+    state: Record<string, any>;
+} | {
+    error: unknown;
+};
 /** A package's elements, and what it read of this page (its `prepare`). */
 interface PageElements {
     elements: StringElements;
@@ -980,6 +990,8 @@ interface DrawOptions {
     baseHref?: string | null;
     /** What each package's `prepare` gave for this request, in the order of `compilePage`'s elements. */
     requests?: readonly unknown[];
+    /** What each of `CompiledPage.volumes` loaded. */
+    volumes?: readonly VolumeState[];
     /** Waits for what the elements started; false: it is late, and the page is drawn without it. */
     wait?: (work: Promise<unknown>) => Promise<boolean>;
 }
@@ -990,8 +1002,8 @@ interface DrawOptions {
  */
 declare function drawPage(page: CompiledPage, state: Record<string, any>, options?: DrawOptions): Promise<string>;
 
-/** Reads a parsed page once: what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. */
-declare function compilePage(root: ParsedNode, parse: ParseContent, elements?: readonly PageElements[]): CompiledPage;
+/** Reads a parsed page once: what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. `mustache`: the state's `$behavior.enableMustache`. */
+declare function compilePage(root: ParsedNode, parse: ParseContent, elements?: readonly PageElements[], mustache?: boolean): CompiledPage;
 
 export { UnsupportedPageError, compilePage, drawPage };
-export type { CompiledPage, DrawOptions, PageElements, ParseContent, ParsedNode, Reason, StateSource, StringElements };
+export type { CompiledPage, DrawOptions, PageElements, ParseContent, ParsedNode, Reason, StateSource, StringElements, VolumeState };

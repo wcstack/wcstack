@@ -115,7 +115,7 @@ type WcsPointerLockValues = WcsPointerLockCoreValues;
 
 declare function bootstrapPointerLock(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Pointer Lock primitive. A thin, framework-agnostic wrapper around
@@ -261,8 +261,6 @@ declare class WcsPointerLock extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get target(): string;
     set target(value: string | null | undefined);
     get active(): boolean;

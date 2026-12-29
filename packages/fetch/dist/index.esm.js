@@ -1,14 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-fetchtarget",
-    tagNames: {
-        fetch: "wcs-fetch",
-        fetchHeader: "wcs-fetch-header",
-        fetchBody: "wcs-fetch-body",
-        fetchDefaults: "wcs-fetch-defaults",
-        infiniteScroll: "wcs-infinite-scroll",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -21,55 +19,79 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapFetch` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/fetch] bootstrapFetch: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/fetch","version":"5.2.1"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-fetchtarget",
+    tagNames: {
+        fetch: "wcs-fetch",
+        fetchHeader: "wcs-fetch-header",
+        fetchBody: "wcs-fetch-body",
+        fetchDefaults: "wcs-fetch-defaults",
+        infiniteScroll: "wcs-infinite-scroll",
+    },
+}, "[@wcstack/fetch] bootstrapFetch");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/fetch","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -522,6 +544,10 @@ class FetchCore extends EventTarget {
             this._revokeObjectURL(this._objectURL);
             this._objectURL = null;
         }
+        // The aborted request can no longer claim its end (the owner generation moved), so it
+        // is published here (timing-and-firing-contract §22.2): state would keep `loading`.
+        if (this._loading)
+            this._setLoading(false);
     }
     get value() {
         return this._value;
@@ -1042,6 +1068,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -1256,8 +1349,8 @@ class Fetch extends HTMLElement {
         // (e.g. speech's unsupported-changed) would otherwise fire before the
         // listeners exist. FetchCore doesn't do that, so this is equivalent here,
         // but every Shell keeps the same order.
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-fetch:loading-changed": (d) => ({ loading: d === true }),
             "wcs-fetch:error": (d) => ({ error: d != null }),
         });
@@ -1268,48 +1361,7 @@ class Fetch extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // Input setters never let setAttribute stringify null / undefined ("undefined"
     // url would auto-fetch /undefined, "undefined" method is an invalid HTTP
@@ -1400,16 +1452,11 @@ class Fetch extends HTMLElement {
     set trigger(value) {
         const v = !!value;
         if (v) {
-            // Skip when url is empty. fetch() is fire-and-forget here (its returned
-            // promise is intentionally only chained with .finally() to reset the flag,
-            // never .catch()'d), and FetchCore.fetch() rejects on an empty url. Without
-            // this guard that rejection — re-thrown by .finally() — surfaces as an
-            // unhandled promise rejection. Mirrors the url-less guard in autoTrigger.
-            //
-            // Leave `_trigger` false (do not set it) and emit no event: nothing ran, so
-            // surfacing a `wcs-fetch:trigger-changed` "completion" would lie to observers.
-            // Keeping the flag false also avoids stalling — once url is provided, writing
-            // `true` again is a real false→true transition that triggers the fetch.
+            // Skip when url is empty: FetchCore.fetch() surfaces an error and resolves
+            // to null without issuing a request, and we must not flip `_trigger` or emit
+            // `wcs-fetch:trigger-changed` when nothing ran. Mirrors the url-less guard in
+            // autoTrigger; keeping the flag false also avoids stalling — once url is
+            // provided, writing `true` again is a real false→true transition.
             if (!this.url) {
                 this._warnTriggerWithoutUrl();
                 return;
@@ -1539,8 +1586,7 @@ class Fetch extends HTMLElement {
                 if (resolveConnect === null)
                     this._warnUnsafeAutoFetch();
                 this._auto = true;
-                // fetch() cannot reject here: FetchCore swallows network/HTTP errors and
-                // only rejects on an empty url, which the `url` guard above rules out.
+                // FetchCore.fetch() is never-throw and always resolves.
                 this.fetch().finally(() => resolveConnect?.());
             }
             else {
@@ -1548,13 +1594,6 @@ class Fetch extends HTMLElement {
             }
         });
     }
-    /**
-     * The url changed and the request it starts is a change (POST, PUT, …) with no
-     * body: the method stays, and the body was sent once with the previous request.
-     * One element that both loads (by url) and posts (by method + body + trigger)
-     * sent an empty POST on every navigation after the first post, without a word
-     * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
-     */
     /**
      * A `trigger` written while `url` is empty does nothing (timing-and-firing-contract §1.5),
      * and said nothing: a `trigger` before `url` in one `data-wcs` (bindings apply in the
@@ -1585,6 +1624,13 @@ class Fetch extends HTMLElement {
             `${what} ${what === "headers" ? "are" : "is"} not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader, ` +
             "WcsFetchBody and WcsFetchDefaults with WcsFetch when the page defines the tags itself. (Said once per element.)", this);
     }
+    /**
+     * The url changed and the request it starts is a change (POST, PUT, …) with no
+     * body: the method stays, and the body was sent once with the previous request.
+     * One element that both loads (by url) and posts (by method + body + trigger)
+     * sent an empty POST on every navigation after the first post, without a word
+     * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
+     */
     _warnUnsafeAutoFetch() {
         const method = this.method;
         if (method === "GET" || method === "HEAD" || method === "OPTIONS")
@@ -1740,7 +1786,7 @@ class Fetch extends HTMLElement {
         }
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {
@@ -1763,7 +1809,7 @@ class Fetch extends HTMLElement {
     // disconnectedCallback と connectedCallback を呼ぶ（docs/timing-and-firing-contract.md §25）
     connectedMoveCallback() { }
     disconnectedCallback() {
-        this.abort();
+        this._core.dispose();
         // Reset the same-value guard so a remount (reconnect with the same url)
         // refetches rather than being skipped as a duplicate.
         this._lastFetchedUrl = null;

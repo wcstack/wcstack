@@ -112,7 +112,7 @@ type WcsNetworkValues = WcsNetworkCoreValues;
 
 declare function bootstrapNetwork(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Network Information primitive. A thin, framework-agnostic wrapper
@@ -168,8 +168,6 @@ declare class WcsNetwork extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get effectiveType(): string | null;
     get downlink(): number | null;
     get rtt(): number | null;

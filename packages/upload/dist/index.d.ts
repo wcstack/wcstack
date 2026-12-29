@@ -166,7 +166,7 @@ interface WcsUploadValues<T = unknown> extends WcsUploadCoreValues<T> {
 
 declare function bootstrapUpload(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 interface UploadRequestOptions {
     method?: string;
@@ -250,8 +250,6 @@ declare class WcsUpload extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get url(): string;
     set url(value: string | null | undefined);

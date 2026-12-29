@@ -108,7 +108,7 @@ type WcsCookieValues = WcsCookieCoreValues & {
 
 declare function bootstrapCookie(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless primitive that follows one cookie, through the wc-bindable protocol.
@@ -159,8 +159,6 @@ declare class WcsCookie extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get name(): string;
     set name(value: string | null | undefined);
     get decode(): boolean;

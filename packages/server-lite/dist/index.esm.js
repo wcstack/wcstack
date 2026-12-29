@@ -52,7 +52,7 @@ class Budget {
         ]);
         clearTimeout(timer);
         if (!done) {
-            console.warn(`[@wcstack/server-lite] [wcs/ssr-pending-timeout] Work an element started during the render (the request of a <wcs-fetch>) did not finish within ${this.ms} ms: ` +
+            console.warn(`[@wcstack/server-lite] [wcs/ssr-pending-timeout] Work an element started during the render (the request of a <wcs-fetch>, a volume's $connectedCallback) did not finish within ${this.ms} ms: ` +
                 'the page is rendered without its result, which loads on the client. Raise or disable the limit with the "timeoutMs" option.');
         }
         return done;
@@ -77,7 +77,7 @@ function recent() {
     };
 }
 
-var version = "5.2.1";
+var version = "5.3.0";
 var pkg = {
 	version: version};
 
@@ -142,6 +142,16 @@ function declareVars(node, into) {
         if (!isFunction(child) && child.type !== 'StaticBlock')
             declareVars(child, into);
 }
+/** `$behavior: { enableMustache: false }` の値。値がそこに書いていないもの（変数など）は null */
+function mustacheOf$1({ key, value, computed }) {
+    if (computed || (key.name ?? key.value) !== '$behavior' || value.type !== 'ObjectExpression')
+        return null;
+    const [option, ...rest] = value.properties;
+    if (option === undefined)
+        return true;
+    const known = rest.length === 0 && option.type === 'Property' && !option.computed && (option.key.name ?? option.key.value) === 'enableMustache';
+    return known && typeof option.value.value === 'boolean' ? option.value.value : null;
+}
 /**
  * モジュールの本文を、関数の本文に書き換える。行の番号は変えない。書き換えられなければ null。
  *
@@ -199,7 +209,7 @@ function rewrite(source, reading) {
             return undefined;
         const ref = imported.get(node.name);
         if (ref === undefined && !own.has(node.name))
-            reading.globals.push({ name: node.name, start: node.start });
+            reading.globals.push({ name: node.name, start: node.start, variable: true });
         return ref;
     };
     /** メンバーとキーの名前。`globalThis.document` は `document` と同じもの */
@@ -263,6 +273,11 @@ function rewrite(source, reading) {
                     walk(node.property, shadowed);
                 return;
             case 'Property': {
+                const mustache = reading.mustache === null ? mustacheOf$1(node) : null;
+                if (mustache !== null) {
+                    reading.mustache = mustache;
+                    return;
+                }
                 name(node.key, node.computed);
                 if (node.computed)
                     walk(node.key, shadowed);
@@ -432,20 +447,23 @@ const importFromData = async (specifier, options) => {
     return (await dataImport)(String(specifier), options);
 };
 const dataUrl$1 = (source) => 'data:text/javascript;base64,' + Buffer$1.from(source, 'utf8').toString('base64');
-function compile$1(source, file, rewritten) {
+function compile(source, file, rewritten) {
     const { code, requested, scope } = rewritten;
-    let run;
     const body = `"use strict"; return (async () => { ${code}\n})();`;
+    // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
+    // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
+    // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
+    // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
+    const build = (...names) => (file ? vm.compileFunction(body, names, { filename: fileURLToPath(file) }) : (0, eval)(`(function (${names}) { ${body} })`));
+    let run;
     try {
-        // inline の本文は間接の eval で。vm.compileFunction がコンパイルしたものは、関数が要らなくなっても V8 が本文の約 3 倍を
-        // 持ち続け（ヒープの上限が近づくまで）、inline の本文はリクエストごとに違うことがある（テンプレートが値を埋める）— #901。
-        // Function も持ち続けないが、本文の前に 2 行を足すので、スタックの行がずれる。eval は書いた行のまま。
-        // ファイルは、スタックがファイルの名前を言うように vm.compileFunction で（本文はファイルが変わるまで同じ）
-        run = (file ? vm.compileFunction(body, [scope], { filename: fileURLToPath(file) }) : (0, eval)(`(function (${scope}) { ${body} })`));
+        run = build(scope);
     }
     catch {
         return null;
     }
+    /** `location` を渡すときのもの。渡さないとき（happy-dom で描くとき）は、引数がグローバルを隠さないように分ける */
+    let located;
     const importModule = file ? importFrom(file) : importFromData;
     async function link() {
         const modules = [];
@@ -462,7 +480,7 @@ function compile$1(source, file, rewritten) {
     }
     let linked;
     return {
-        async evaluate() {
+        async evaluate(location) {
             linked ??= link();
             let modules;
             try {
@@ -474,14 +492,14 @@ function compile$1(source, file, rewritten) {
                 throw error;
             }
             const held = {};
-            await run(Object.assign(held, {
+            await (location === undefined ? run : located ??= build(scope, 'location'))(Object.assign(held, {
                 modules,
                 get: (from, name) => name === null ? modules[from] : modules[from][name],
                 import: importModule,
                 meta: file
                     ? { url: file.href, filename: fileURLToPath(file), dirname: dirname(fileURLToPath(file)) }
                     : { get url() { return dataUrl$1(source); } },
-            }));
+            }), location);
             return held.default ?? {};
         },
     };
@@ -490,9 +508,9 @@ const kept = recent();
 /** `file` は読んだファイル。null は inline の本文 */
 function readStateModule(source, file) {
     return kept(`${file?.href ?? ''}\n${source}`, () => {
-        const reading = { globals: [], members: [], specifiers: [], error: null };
+        const reading = { globals: [], members: [], mustache: null, specifiers: [], error: null };
         const rewritten = rewrite(source, reading);
-        return { reading, module: rewritten && compile$1(source, file, rewritten) };
+        return { reading, module: rewritten && compile(source, file, rewritten) };
     });
 }
 
@@ -507,12 +525,39 @@ const DOM_NAMES = new Set([
 ]);
 /** `this.$stateElement` は `<wcs-state>` の要素。ほかは、描き方を変えるか、描いた後に動く宣言（drawPage も断る） */
 const MEMBERS = new Set(['$stateElement', '$behavior', '$features', '$renderedCallback']);
+/** volume の宣言は、接ぎ木する所（scopes/volume.ts）が、ブラウザーと同じ言葉で断る */
+const VOLUME_MEMBERS = new Set(['$stateElement']);
 const isScript = (url) => /\.m?js$/i.test(url.pathname);
 /** ページと状態のコードを、どちらも動かさずに読む */
 async function prepare(html, options) {
-    const { page, requests, reasons } = compile(html, options);
-    const { src, inline, at } = page.source;
-    const out = { page, requests, reasons, src: null, code: null, file: null };
+    const { requests, unread, compile } = readPage(html, options);
+    const found = [];
+    // 状態のありかは、`{{ }}` を読むかどうかでは変わらない
+    const { source, volumes } = compile(true);
+    const root = await readSource(source, options, MEMBERS, found);
+    const mounted = [];
+    for (const from of volumes)
+        mounted.push(await readSource(from, options, VOLUME_MEMBERS, found));
+    const page = compile(mustacheOf(root));
+    return { page, requests, reasons: [...unread, ...page.reasons, ...found], root, volumes: mounted };
+}
+/** 状態の `$behavior.enableMustache`。読み取れなければ既定の値で読み、違えば drawPage が断る */
+function mustacheOf({ from, code }) {
+    if (from.json === null)
+        return code?.reading.mustache ?? true;
+    try {
+        return JSON.parse(from.json).$behavior?.enableMustache !== false;
+    }
+    catch {
+        // 描くときに、読めない JSON だと言う
+        return true;
+    }
+}
+async function readSource(from, options, members, reasons) {
+    const { src, inline, at } = from;
+    const out = { from, src: null, code: null, file: null };
+    // `url` があれば、評価するときに `location` を渡せる（import するものには渡せない）
+    const given = (code) => options.url !== undefined && code.module !== null;
     if (src !== null) {
         out.src = resolveSrc(src, options);
         if (!isJson(out.src) && out.src.protocol !== 'data:') {
@@ -520,19 +565,19 @@ async function prepare(html, options) {
             const source = isScript(out.file) ? await read(out.file) : null;
             if (source !== null) {
                 out.code = { ...readStateModule(source, out.file), file: out.file };
-                check(out.code.reading, source, null, out.file, true, reasons);
+                check(out.code.reading, source, null, out.file, members, given(out.code), reasons);
             }
         }
     }
     else if (inline !== null) {
         out.code = { ...readStateModule(inline, null), file: null };
-        check(out.code.reading, inline, at, null, true, reasons);
+        check(out.code.reading, inline, at, null, members, given(out.code), reasons);
     }
     if (out.file !== null && out.code !== null)
         await follow(out.code.reading, out.file, reasons, new Set([out.file.href]));
     return out;
 }
-function compile(html, { elements = [], url, baseHref }) {
+function readPage(html, { elements = [], url, baseHref }) {
     const { root, compiled } = pages(html, () => ({ root: parse(html), compiled: recent() }));
     const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
     const unread = [];
@@ -548,9 +593,12 @@ function compile(html, { elements = [], url, baseHref }) {
     });
     // 読めなかったパッケージの要素は、ここでは描かない（理由が 1 つはあるので、このページは出ない）
     const read = elements.flatMap((given, i) => (prepared[i] === null ? [] : [{ elements: given, reading: prepared[i].reading }]));
-    const key = JSON.stringify(elements.map((given, i) => [given.package, prepared[i]?.key ?? null]));
-    const page = compiled(key, () => compilePage(root, parseContent, read));
-    return { page, requests: prepared.map((p) => p?.request), reasons: [...unread, ...page.reasons] };
+    const key = elements.map((given, i) => [given.package, prepared[i]?.key ?? null]);
+    return {
+        requests: prepared.map((p) => p?.request),
+        unread,
+        compile: (mustache) => compiled(JSON.stringify([mustache, key]), () => compilePage(root, parseContent, read, mustache)),
+    };
 }
 const NOTHING = { key: '', reading: undefined, request: undefined };
 const line = (version) => version.split('.', 2).join('.');
@@ -586,8 +634,8 @@ function locate(url, resolve) {
 }
 /** 読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
 const read = (file) => readFile(fileURLToPath(file), 'utf8').catch(() => null);
-/** 本文が使う名前から、描けない理由を足す。`state` は状態そのもののファイルか */
-function check(reading, source, at, file, state, reasons) {
+/** 本文が使う名前から、描けない理由を足す。`members` は、断るメンバーの名前（状態そのもののファイルだけ）。`location` は、その変数を渡せるか */
+function check(reading, source, at, file, members, location, reasons) {
     const told = new Set();
     const add = (what, start) => {
         const before = source.slice(0, start).split(/\r\n|[\r\n\u2028\u2029]/);
@@ -604,8 +652,8 @@ function check(reading, source, at, file, state, reasons) {
         return;
     }
     const uses = [
-        ...reading.globals.filter(({ name }) => DOM_NAMES.has(name)),
-        ...(state ? reading.members.filter(({ name }) => MEMBERS.has(name)) : []),
+        ...reading.globals.filter(({ name, variable }) => DOM_NAMES.has(name) && !(location && variable && name === 'location')),
+        ...reading.members.filter(({ name }) => members.has(name)),
     ];
     for (const { name, start } of uses.sort((a, b) => a.start - b.start)) {
         // 同じ名前は 1 度だけ
@@ -635,9 +683,30 @@ async function follow(reading, file, reasons, seen) {
             imports.delete(url.href);
             continue;
         }
-        check(found.reading, found.source, null, url, false, reasons);
+        check(found.reading, found.source, null, url, new Set(), false, reasons);
         await follow(found.reading, url, reasons, seen);
     }
+}
+
+/** `location` のうち、URL から作れるもの */
+const FIELDS = ['href', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'];
+/**
+ * 状態のモジュールに渡す `location`: `url` から作る。グローバルには置かないので、同時に描くページと混ざらない。
+ *
+ * 書くと（`location.href = …`・`assign`・`replace`）、`@wcstack/server` と同じく、この描画の URL だけが変わる。
+ */
+function locationOf(url) {
+    const at = new URL(url);
+    const move = (to) => { at.href = new URL(String(to), at).href; };
+    const location = { assign: move, replace: move, reload() { }, toString: () => at.href, get origin() { return at.origin; } };
+    for (const field of FIELDS) {
+        Object.defineProperty(location, field, {
+            enumerable: true,
+            get: () => at[field],
+            set: field === 'href' ? move : (value) => { at[field] = String(value); },
+        });
+    }
+    return location;
 }
 
 /** 描画ごとに違う URL にする番号 */
@@ -647,37 +716,46 @@ const messageOf = (error) => (error instanceof Error ? error.message : String(er
  * 状態を読む（@wcstack/state の element.ts loadState と、@wcstack/server の moduleLoaders）。返すのは、この描画だけのもの:
  * モジュールは描画ごとに評価し直し、評価できないもの（`.ts`、書き換えられないもの）は、描画ごとに違う URL で import する。
  */
-async function loadState({ page, src, code, file }) {
-    if (page.source.json !== null)
-        return JSON.parse(page.source.json);
+async function loadState({ from, src, code, file }, url) {
+    if (from.json !== null)
+        return JSON.parse(from.json);
     if (src !== null && isJson(src)) {
         const response = await fetch(src.href);
         if (!response.ok)
-            throw new Error(`[@wcstack/server-lite] <wcs-state src="${page.source.src}"> failed to load: HTTP ${response.status}.`);
+            throw new Error(`[@wcstack/server-lite] <wcs-state src="${from.src}"> failed to load: HTTP ${response.status}.`);
         return await response.json();
     }
     if (code?.module) {
+        const location = url === undefined ? undefined : locationOf(url);
         if (code.file !== null)
-            return code.module.evaluate();
+            return code.module.evaluate(location);
         try {
-            return await code.module.evaluate();
+            return await code.module.evaluate(location);
         }
         catch (error) {
             throw new Error(`[@wcstack/server-lite] Failed to evaluate the inline <script type="module"> of <wcs-state>: ${messageOf(error)}`, { cause: error });
         }
     }
-    const url = new URL(file?.href ?? src?.href ?? dataUrl(page.source.inline));
-    if (url.protocol === 'file:') {
+    const module = new URL(file?.href ?? src?.href ?? dataUrl(from.inline));
+    if (module.protocol === 'file:') {
         // Bun はファイルのパスごとに 1 度しか読まないので、状態がリクエストの間で共有されてしまう
         if ('Bun' in globalThis) {
-            throw new Error(`[@wcstack/server-lite] ${url.pathname} cannot be evaluated for each render, and Bun imports a file once per process: write the state as a .js file with an \`export default\`.`);
+            throw new Error(`[@wcstack/server-lite] ${module.pathname} cannot be evaluated for each render, and Bun imports a file once per process: write the state as a .js file with an \`export default\`.`);
         }
-        url.searchParams.set('wcs-render', String(++loads));
+        module.searchParams.set('wcs-render', String(++loads));
     }
     else
-        url.hash = String(++loads);
-    const { default: state } = await import(/* @vite-ignore */ url.href);
+        module.hash = String(++loads);
+    const { default: state } = await import(/* @vite-ignore */ module.href);
     return own(state ?? {});
+}
+/** ルートと volume の状態。volume の失敗はページを止めない: 描く所が知らせ、それ抜きで描く（ブラウザーと同じ） */
+async function loadStates({ root, volumes }, url) {
+    const [state, ...loaded] = await Promise.all([
+        loadState(root, url),
+        ...volumes.map((v) => loadState(v, url).then((state) => ({ state }), (error) => ({ error }))),
+    ]);
+    return { state, volumes: loaded };
 }
 /** 状態の写し。import したモジュールはプロセスの終わりまで残るので、描画が書いた値はそこへ残さない */
 const own = (state) => 
@@ -744,8 +822,9 @@ async function renderToString(html, options = {}) {
         const prepared = await prepare(html, options);
         if (prepared.reasons.length > 0)
             throw new UnsupportedPageError(prepared.reasons);
-        return drawPage(prepared.page, await loadState(prepared), {
-            url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, wait: budget.wait,
+        const { state, volumes } = await loadStates(prepared, url);
+        return drawPage(prepared.page, state, {
+            url: url === undefined ? null : new URL(url), base: origin, baseHref, requests: prepared.requests, volumes, wait: budget.wait,
         });
     };
     return budget.within(withRequestFetch(origin, draw));
