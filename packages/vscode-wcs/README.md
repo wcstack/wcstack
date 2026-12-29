@@ -336,7 +336,7 @@ page whose root `<wcs-state src>` loads that file (`.js` and `.ts`, `.mjs` and `
 path being one file); a page whose state is inline or another file is checked as if no
 manifest were there — up to 4.25 the app's schema made the correct paths of a page beside it
 (a counter screen with its own inline state) `wcs/path-nonexistent` errors. A manifest without
-`stateSource` (hand-written, or generated before) applies to every page as before. Manifests passed
+`stateSource` (hand-written, or generated before) applies to every page as before. Since 5.4 (not released yet), this holds for a template checked as it is, whose `src` the server writes (`{{ asset('orders.js') }}`, `<%= asset_path "orders.js" %>`, `{% static 'shop/orders.js' %}`): it is that file when a name written there is the end of its path. A name made by a variable cannot be compared, and the page is checked as if there were no manifest. Manifests passed
 on the command line replace the discovery; two that both declare a `stateSchema` are a
 `wcs/manifest-state-collision` error — unless each names a different state file (since 2.25.0): then each page gets the schema of the file its root state loads. For a declared
 state, a missing path is reported as `wcs/path-nonexistent` (error) instead of
