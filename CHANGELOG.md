@@ -11,6 +11,7 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Added
 
 - `@wcstack/server-lite`, and `renderer: "auto"` of `@wcstack/server`: **pages with volumes are drawn without a DOM** (`<wcs-state mount="p">`), and so are those whose state says `$behavior: { enableMustache: false }`. The page the guides for other servers build — its data as JSON under `mount="page"` — is one: a list of 1,000 orders takes about 11 ms, where happy-dom takes about 217. A volume that fails to load or to graft is reported, and the page is drawn without it, as in a browser. A `$behavior` the code computes is still refused.
+- `@wcstack/server-lite`, and `renderer: "auto"` of `@wcstack/server`: **the state's code may read `location`** when `url` is passed. It is made from that `url` for this render alone, so pass the URL the browser shows. A file the state imports is still refused for it, and so is `globalThis.location`.
 
 ## [5.2.1] — 2026-12-29
 

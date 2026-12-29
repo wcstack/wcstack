@@ -36,7 +36,8 @@ const drawn: string[] = [];
 
 it.each(pages)('%s', async (file) => {
   const text = readFileSync(join(ROOT, file), 'utf8');
-  const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(text)?.[1] ?? text;
+  // （`<body>` は、head の CSS の注釈にも出てくる）
+  const body = /<\/head>\s*<body[^>]*>([\s\S]*)<\/body>/i.exec(text)?.[1] ?? text;
   const html = body.replace(/<wcs-(state|router)(?![\w-])(?![^>]*enable-ssr)/g, '<wcs-$1 enable-ssr');
   const decisions: RenderDecision[] = [];
   const draw = (renderer: 'auto' | 'dom') => renderToString(html, {
@@ -55,5 +56,5 @@ it.each(pages)('%s', async (file) => {
 
 it('その多くを、DOM を作らずに描いた', () => {
   // （例を足して減ることは無い。描けなくなった例があれば、減る）
-  expect(drawn.length).toBeGreaterThanOrEqual(30);
+  expect(drawn.length).toBeGreaterThanOrEqual(38);
 });

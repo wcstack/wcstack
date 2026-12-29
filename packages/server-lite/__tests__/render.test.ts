@@ -175,6 +175,46 @@ describe('volume と $behavior', () => {
   });
 });
 
+describe('location', () => {
+  const read = (code: string, options: object = { url }): Promise<string> => renderToString(inline(`export default { a: ${code} }`), options).then(values);
+
+  it('url から作ったものを、状態のモジュールが読む', async () => {
+    const at = 'https://shop.test:8443/deep/page?q=1#top';
+    expect(await read('[location.href, location.origin, location.protocol, location.host, location.hostname, location.port, location.pathname, location.search, location.hash].join(" ")', { url: at }))
+      .toBe('https://shop.test:8443/deep/page?q=1#top https://shop.test:8443 https: shop.test:8443 shop.test 8443 /deep/page ?q=1 #top');
+    expect(await read('`${location}` + Object.keys(location).includes("pathname") + typeof location.searchParams')).toBe(`${url}trueundefined`);
+    // グローバルには置かない
+    expect('location' in globalThis).toBe(false);
+  });
+  it('ファイルの状態と volume も。同時に描くページと混ざらない', async () => {
+    file('place.js', `export default { a: "", async $connectedCallback() { await new Promise((r) => setTimeout(r, 5)); this.a = location.pathname; } };`);
+    file('part.js', `export default { b: location.search };`);
+    const page = `<wcs-state enable-ssr src="/place.js"></wcs-state><wcs-state mount="part" src="/part.js"></wcs-state>{{ a }}{{ part.b }}`;
+    const draw = (at: string): Promise<string> => renderToString(page, { url: `http://localhost${at}`, resolveModule }).then(values);
+    expect(await Promise.all([draw('/one?x'), draw('/two?y')])).toEqual(['/one,?x', '/two,?y']);
+  });
+  it('書いても、この描画の URL が変わるだけ', async () => {
+    expect(await read('(location.assign("/x?y"), location.href)')).toBe('http://localhost:3000/x?y');
+    expect(await read('(location.replace("z"), location.reload(), location.href)')).toBe('http://localhost:3000/deep/z');
+    expect(await read('(location.href = "/w", location.search = "r", location.href)')).toBe('http://localhost:3000/w?r');
+    expect(await read('location.pathname')).toBe('/deep/page');
+  });
+  it('自分で宣言した location は、そのまま', async () => {
+    expect(values(await renderToString(inline('const location = { pathname: "own" }; export default { a: location.pathname }'), { url }))).toBe('own');
+  });
+  it('渡せないときは断る: url が無い、globalThis のもの、import したファイル、import するしかない状態', async () => {
+    const names = async (html: string, options: object): Promise<string[]> =>
+      (await checkPage(html, options)).reasons.map((r) => /"(.+)"/.exec(r.message)![1]);
+    expect(await names(inline('export default { a: location.href }'), { baseUrl: 'http://localhost' })).toEqual(['location']);
+    expect(await names(inline('export default { a: location.href, b: globalThis.location.href }'), { url })).toEqual(['location']);
+    file('uses.js', 'export const here = () => location.href;');
+    file('importer.js', 'import { here } from "./uses.js"; export default { a: here() };');
+    expect(await names(src('/importer.js'), { url, resolveModule })).toEqual(['location']);
+    file('imported.js', 'export default { a: location.href, b: import.meta.resolve };');
+    expect(await names(src('/imported.js'), { url, resolveModule })).toEqual(['location']);
+  });
+});
+
 describe('描けないページ', () => {
   it('ページのコードを動かす前に、理由と場所を付けて断る', async () => {
     const page = `<h1></h1>\n<wcs-state enable-ssr><script type="module">\nglobalThis.ran = true;\nexport default { a: document.title };</script></wcs-state>\n<p data-wcs="accessKey: a"></p>`;

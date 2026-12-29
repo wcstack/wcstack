@@ -40,7 +40,7 @@ export async function renderText(html: string, options: TextOptions, reads: stri
     let loaded: Awaited<ReturnType<typeof loadStates>> | undefined;
     let failure: { error: unknown } | null = null;
     try {
-      loaded = await loadStates(prepared);
+      loaded = await loadStates(prepared, url);
     } catch (error) {
       failure = { error };
     }
