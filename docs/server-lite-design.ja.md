@@ -46,7 +46,7 @@ const body = await renderToString(html, { url: request.url, elements, resolveMod
 
 - `bootstraps` は受け取らない。中身の見えない関数で、DOM のクラスを定義するものだから。渡すと `TypeError`。
 - `concurrent` は無い。グローバルの `document` を差し替えないので、いつも同時に描ける。
-- HTML ごとの準備（解析と、束縛の組み立て）は覚えておき、2 回目からは値を入れるだけにする。覚える数には上限を置く。
+- HTML ごとの準備（解析と、束縛の組み立て）は覚えておき、2 回目からは値を入れるだけにする。覚える数には上限を置く。`<script type="application/json">` の中身は、解析の前に外し、出力に戻す。だから、データがリクエストごとに違うページも、準備は 1 度で済む（`dataBlocks.ts`）。それができない所（コメントや、束縛のある要素の中）にあるページは、そのまま読む。
 
 ### 描けないページ
 

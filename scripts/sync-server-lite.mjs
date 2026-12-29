@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "..");
 const FROM = join(ROOT, "packages/server-lite/src");
 const TO = join(ROOT, "packages/server/src/lite");
-const FILES = ["budget.ts", "loadState.ts", "location.ts", "page.ts", "recent.ts", "stateModule.ts"];
+const FILES = ["budget.ts", "dataBlocks.ts", "loadState.ts", "location.ts", "page.ts", "plan.ts", "recent.ts", "stateModule.ts"];
 
 const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const copyOf = (file) =>

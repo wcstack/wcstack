@@ -20,6 +20,7 @@ import { guardAncestorWrite } from "./scopes/volume";
 import { compilePage as compile, type CompiledPage, type PageElements, type ParseContent } from "./string/page";
 import type { ParsedNode } from "./string/markup";
 
+export { copyState } from "./copy";
 export { drawPage, UnsupportedPageError } from "./string/page";
 export type { CompiledPage, DrawOptions, PageElements, ParseContent, Reason, StateSource, VolumeState } from "./string/page";
 export type { ParsedNode } from "./string/markup";

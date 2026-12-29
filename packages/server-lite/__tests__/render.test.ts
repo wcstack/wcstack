@@ -100,6 +100,21 @@ describe('renderToString: 描画', () => {
     await fetch('/outside');
     expect(fetched.at(-1)).toBe('/outside');
   });
+  it('fetch が globalThis のプロトタイプにある所（workerd）でも、描画の中で使え、描画の後に残る', async () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'fetch')!;
+    const proto = Object.getPrototypeOf(globalThis);
+    delete (globalThis as any).fetch;
+    Object.defineProperty(proto, 'fetch', own);
+    try {
+      const page = inline(`export default { a: "", async $connectedCallback() { this.a = (await (await fetch("/api")).json()).a; } }`);
+      expect(values(await renderToString(page, { url }))).toBe('fetched');
+      await fetch('/outside');
+      expect(fetched).toEqual(['http://localhost:3000/api', '/outside']);
+    } finally {
+      delete proto.fetch;
+      Object.defineProperty(globalThis, 'fetch', own);
+    }
+  });
   it('描画の後で fetch を置き直しても効く', async () => {
     const page = inline(`export default { a: "", async $connectedCallback() { this.a = await fetch("/api"); } }`);
     await renderToString(page, { url });
