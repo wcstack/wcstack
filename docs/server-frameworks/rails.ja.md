@@ -198,3 +198,54 @@ class LintTest < ActionDispatch::IntegrationTest
   end
 end
 ```
+
+## Rails の型を画面の検査に使う
+
+画面に渡す JSON をシリアライザーで書けば、その型で ERB の綴り間違いを見つけられます。[Typelizer](https://github.com/skryukov/typelizer) が、DB の列から TypeScript の型を作ります。ビルドは要りません。例は、見積書を `<wcs-state mount="saved">` に渡すページです。
+
+```ruby
+# Gemfile: gem "alba", gem "typelizer"
+class QuoteResource
+  include Alba::Resource
+  helper Typelizer::DSL
+  typelize_from Quote
+  attributes :title, :discount
+  many :items, resource: ItemResource
+end
+```
+
+状態のファイルに、その型を付けます。値は `mount=` が入れるので、`undefined` のままにします。
+
+```js
+export default {
+  /** @type {import("./types/serializers").Quote} */ saved: undefined,
+  // …
+};
+```
+
+型が読めるように、`tsconfig.json` を置きます。
+
+```json
+{
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true,
+    "target": "esnext", "module": "esnext", "moduleResolution": "bundler",
+    "paths": { "@/types": ["./app/javascript/types/serializers"] }
+  },
+  "include": ["app/javascript/quote.js"]
+}
+```
+
+型を書き出し、検査用の `wcstack.manifest.json` を作って、ERB を検査します。
+
+```bash
+bin/rails typelizer:generate
+npx -p @wcstack/typescript -p typescript wcs-schema emit app/javascript/quote.js --out=app/views/wcstack.manifest.json
+npx @wcstack/lint app/views/quotes/show.html.erb
+```
+
+- ERB の `saved.titel` と、行の `.prise` が error になります。空の一覧でも見つかります。
+- **CI では `wcs-schema check app/javascript/quote.js --manifest=app/views/wcstack.manifest.json` を動かします。** Rails で列の名前を変えて manifest を作り直していないと、失敗します。
+- **ほかの volume も書き出します。** `saved` のように状態のファイルに書くか、`wcs-schema emit <ファイル> --mount=<名前> --merge` で足します。無いと、その下の正しいパスが error になります。
+- 5.3 までは、manifest の `stateSource` の行を消してください。残すと、`src` を `asset_path` で書いたページに当たりません。5.4（未リリース）からは消さなくて済みます。
+- 状態のコードの綴り間違いも見つけるには、上のテストの `site` にも manifest を置きます。

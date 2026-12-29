@@ -198,3 +198,54 @@ class LintTest < ActionDispatch::IntegrationTest
   end
 end
 ```
+
+## Use Rails' types to check the pages
+
+If a serializer writes the JSON of the page, its type can find misspelt paths in the ERB. [Typelizer](https://github.com/skryukov/typelizer) makes TypeScript types from the database's columns. There is no build step. The example is a page that gives a quote to `<wcs-state mount="saved">`.
+
+```ruby
+# Gemfile: gem "alba", gem "typelizer"
+class QuoteResource
+  include Alba::Resource
+  helper Typelizer::DSL
+  typelize_from Quote
+  attributes :title, :discount
+  many :items, resource: ItemResource
+end
+```
+
+Give the type to the state file. `mount=` puts the value there, so it stays `undefined`.
+
+```js
+export default {
+  /** @type {import("./types/serializers").Quote} */ saved: undefined,
+  // …
+};
+```
+
+A `tsconfig.json` lets the types be read.
+
+```json
+{
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true,
+    "target": "esnext", "module": "esnext", "moduleResolution": "bundler",
+    "paths": { "@/types": ["./app/javascript/types/serializers"] }
+  },
+  "include": ["app/javascript/quote.js"]
+}
+```
+
+Write the types, make the `wcstack.manifest.json` the lint reads, and check the ERB.
+
+```bash
+bin/rails typelizer:generate
+npx -p @wcstack/typescript -p typescript wcs-schema emit app/javascript/quote.js --out=app/views/wcstack.manifest.json
+npx @wcstack/lint app/views/quotes/show.html.erb
+```
+
+- `saved.titel` in the ERB, and `.prise` in a row, are errors, for an empty list too.
+- **In CI, run `wcs-schema check app/javascript/quote.js --manifest=app/views/wcstack.manifest.json`.** It fails when a column was renamed in Rails and the manifest was not made again.
+- **Write out the other volumes too**: in the state file, as `saved`, or with `wcs-schema emit <file> --mount=<name> --merge`. Without that, right paths under them are errors.
+- Up to 5.3, take the `stateSource` line out of the manifest. With it, the manifest does not apply to a page whose `src` is written with `asset_path`. Since 5.4 (not released yet) it can stay.
+- To find misspelt paths in the state's code as well, put the manifest in the `site` of the test above too.

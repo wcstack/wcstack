@@ -102,7 +102,7 @@ Under php-fpm, the first page of each process took 51 to 70 ms and the later one
 
 ### Three conditions
 
-A file made for this has to meet these.
+A file made for this has to meet these. Since 5.4 (not released yet), `@wcstack/server-lite` has one that does ([how to use it](../packages/server-lite/README.md#without-node)).
 
 1. **Take the template and the data apart.** Today `renderToString()` takes one HTML text with the data in it. Other data is another text, so nothing read from it can be reused. With the two apart, QuickJS went from 243 ms to 73 ms for 1,000 rows, and from 8.6 ms to 0.9 ms for 3. In Node, server-lite takes 6.4 ms for 1,000 rows when the HTML is the same, and 12.1 ms when the data differs. Memory stays flat too: 10 MB after 3,000 renders.
 2. **Do not expect `Intl`.** Neither QuickJS nor goja has it. Left alone, `locale` writes no separators in QuickJS and nothing at all in goja. The prototype writes numbers itself for English, Japanese and the others that group by three with a comma, and fails for other languages and for dates.
