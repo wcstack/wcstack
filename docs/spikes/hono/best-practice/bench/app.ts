@@ -2,11 +2,16 @@
 //   /<way>?n=<rows>&wait=<ms>
 //   html    Hono's html helper writes the rows; no <wcs-state>. The floor
 //   client  the seed only: the browser draws the rows
+//   jsx     Hono's JSX; react: react-dom/server's renderToString (both with the data as JSON beside the HTML)
 //   lite    seed, @wcstack/server-lite            auto / dom / domc   seed, @wcstack/server ("auto", "dom", "dom" + concurrent)
 //   lite-api / dom-api / domc-api                 no seed: the state asks /api/orders while it is rendered
 // `wait` is how long the data takes (a database, an API). `bodies()` says every way writes the same rows.
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
+import { jsx } from "hono/jsx";
+import { createElement } from "react";
+import { renderToString as reactToString } from "react-dom/server";
+import { components } from "./jsx.ts";
 import type { renderToString as Full } from "@wcstack/server";
 import type { renderToString as Lite } from "@wcstack/server-lite";
 
@@ -20,6 +25,9 @@ const list = (src: string) => `<wcs-state enable-ssr src="${src}"></wcs-state><p
 <table><tbody><template data-wcs="for: page.orders"><tr data-wcs="class.collected: .collected"><td data-wcs="textContent: .id"></td><td data-wcs="textContent: .name"></td><td data-wcs="textContent: .summary"></td><td data-wcs="textContent: .total|locale(en-US)"></td><td><button type="button" data-wcs="textContent: .action; onclick: toggle"></button></td></tr></template></tbody></table>`;
 const layout = (body: unknown) => html`<!doctype html><html lang="en"><head><title>Bench</title></head><body>${body}</body></html>`;
 
+const jsxList = components(jsx as never, "class"), reactList = components(createElement as never, "className");
+const json = (data: unknown) => `<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+
 export function benchApp(loaders: Loaders) {
   const app = new Hono();
   app.onError((e, c) => c.text(`ERR ${e.stack}`, 500));
@@ -30,6 +38,10 @@ export function benchApp(loaders: Loaders) {
     if (way === "html") {
       const data = await load(n, wait);
       return c.html(layout(html`<p><b>${data.orders.filter((o) => !o.collected).length}</b> waiting</p><table><tbody>${data.orders.map((o) => html`<tr class="${o.collected ? "collected" : ""}"><td>${o.id}</td><td>${o.name}</td><td>${o.summary}</td><td>${o.total.toLocaleString("en-US")}</td><td><button type="button">${o.collected ? "Mark as waiting" : "Mark as collected"}</button></td></tr>`)}</tbody></table>`));
+    }
+    if (way === "jsx" || way === "react") {
+      const data = await load(n, wait);
+      return c.html(layout(raw(json(data) + (way === "jsx" ? String(jsxList(data.orders)) : reactToString(reactList(data.orders))))));
     }
     const [kind, api] = way.split("-");
     const markup = api ? list("/bench-fetch.js") : seed(await load(n, wait)) + list("/bench.js");

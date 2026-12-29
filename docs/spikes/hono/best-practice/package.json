@@ -2,7 +2,9 @@
   "name": "wcstack-hono-best-practice",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "postinstall": "node vendor.mjs",
     "start": "node server.node.ts",
@@ -22,6 +24,10 @@
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2"
   }
 }

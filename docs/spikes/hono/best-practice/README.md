@@ -46,6 +46,17 @@ RUNTIME=bun node bench/memory.mjs        # 描画をくり返したときのメ�
 | server の dom | 114 | 17 |
 | server の dom、`concurrent: true` | 145（別の回） | 113 |
 
+React（19.3.1、`renderToString`、`NODE_ENV=production`）と Hono の JSX。同じ行、同じ JSON 入り。順番を変えた 2 回の平均:
+
+| ページ | Node | Bun | Deno | workerd |
+|---|---|---|---|---|
+| 20 行、React | 6,132 | 8,461 | 2,679 | 1,052 |
+| 20 行、Hono の JSX | 5,612 | 7,315 | 2,549 | 1,002 |
+| 20 行、server-lite | 1,866 | 4,478 | 1,874 | 795 |
+| 1,000 行、React | 210 | 233 | 64 | 221 |
+| 1,000 行、Hono の JSX | 161 | 157 | 54 | 176 |
+| 1,000 行、server-lite | 150 | 209 | 57 | 199 |
+
 gzip の大きさ（html / seed だけ / server-lite）: 20 行 331 / 538 / 800 B、1,000 行 6.0 / 6.0 / 18.0 KB。
 
 server-lite で 20 行を 3,000 回ずつ 6 回描いた後の RSS: Node 143→171 MiB、Bun 72→75、Deno 163→166 で止まる。workerd は `wrangler dev` では描かないページでも 421→709 と動き、描画の分を見分けられなかった。

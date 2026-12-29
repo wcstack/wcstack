@@ -4,7 +4,7 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { RUNTIME, binary, wranglerCli } from "../../runtimes/command.mjs";
 const dir = fileURLToPath(new URL(".", import.meta.url)), port = Number(process.env.PORT ?? 5400);
-const env = { ...process.env, PORT: String(port), WRANGLER_SEND_METRICS: "false", NODE_NO_WARNINGS: "1" };
+const env = { ...process.env, PORT: String(port), WRANGLER_SEND_METRICS: "false", NODE_NO_WARNINGS: "1", NODE_ENV: "production" };
 const [cmd, args] = {
   node: [process.execPath, ["--expose-gc", dir + "server.ts"]],
   bun: [binary("bun"), ["run", dir + "server.ts"]],
@@ -23,7 +23,7 @@ const run = async (path, conc, ms) => {
   return { rps: Math.round(t.length / total * 1000), p50: +t[t.length >> 1].toFixed(1), p95: +t[Math.floor(t.length * 0.95)].toFixed(1), bytes };
 };
 const MS = Number(process.env.MS ?? 1000);
-const ways = (process.env.WAYS ?? "html,client,lite,auto,dom,domc,lite-api,dom-api,domc-api").split(",");
+const ways = (process.env.WAYS ?? "html,jsx,react,client,lite,auto,dom,domc,lite-api,dom-api,domc-api").split(",");
 const cases = (process.env.CASES ?? "20:0,1000:0,20:50").split(",").map((c) => c.split(":").map(Number));
 for (const [n, wait] of cases) for (const way of ways) {
   const path = `/${way}?n=${n}&wait=${wait}`;
