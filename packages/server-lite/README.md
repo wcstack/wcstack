@@ -20,6 +20,9 @@ npm install @wcstack/server-lite
 ```js
 import { renderToString } from "@wcstack/server-lite";
 
+const ORIGIN = "https://shop.example"; // from your configuration, never from the request
+const { pathname, search } = new URL(request.url);
+
 const body = await renderToString(`
   <wcs-state enable-ssr>
     <script type="module">
@@ -30,7 +33,7 @@ const body = await renderToString(`
     </script>
   </wcs-state>
   <ul><template data-wcs="for: items"><li>{{ .name }}</li></template></ul>
-`, { url: request.url });
+`, { url: ORIGIN + pathname + search });
 ```
 
 Pass what goes in `<body>`, and put the result in a page that loads the client's scripts, as with `@wcstack/server`.
@@ -71,7 +74,7 @@ import { renderToString } from "@wcstack/server-lite";
 import { fetchElements } from "@wcstack/fetch/server-lite";
 import { routerElements } from "@wcstack/router/server-lite";
 
-const body = await renderToString(html, { url: request.url, elements: [fetchElements, routerElements] });
+const body = await renderToString(html, { url: ORIGIN + pathname + search, elements: [fetchElements, routerElements] });
 ```
 
 - `<wcs-fetch>` sends its request on the server, and the page is written with what came back — also a request whose `url` comes from the answer of another. When `timeoutMs` is used up, the page is written without it, with a warning (`[wcs/ssr-pending-timeout]`), and the client loads it.
@@ -86,7 +89,7 @@ For any other element that must run on the server, use `@wcstack/server`: with `
 
 | Option | |
 |---|---|
-| `url` | The request's URL. A `fetch("/…")` of the state goes to its origin, and a relative `src=` is resolved from `/` |
+| `url` | The request's URL. A `fetch("/…")` of the state goes to its origin, and a relative `src=` is resolved from `/`. Take the origin from your configuration: the host of `request.url` is the `Host` header, which the sender chooses, and a `fetch("/…")` would go there |
 | `baseUrl` | Another origin for `fetch("/…")`; without `url`, for `src=` too |
 | `baseHref` | The page's `<base href>`, for a relative `src=` (`/` by default) |
 | `elements` | The packages whose elements are drawn: `fetchElements`, `routerElements` |

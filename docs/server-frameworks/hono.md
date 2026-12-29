@@ -164,26 +164,30 @@ import { join } from "node:path";
 import { raw } from "hono/html";
 import { renderToString } from "@wcstack/server";
 
-export const drawLists = async (url, body) => raw(await renderToString(body.toString(), {
-  url,
+// where the app is reached: from its configuration, never from the request
+const ORIGIN = process.env.ORIGIN ?? "http://localhost:3000";
+
+export const drawLists = async (path, body) => raw(await renderToString(String(await (await body).toString()), {
+  url: ORIGIN + path,
   // <wcs-state src="/orders.js"> is read from the disk
   resolveModule: ({ pathname }) => join("public", pathname),
 }));
 
-export async function ordersPage(url, orders) {
-  return layout("Your orders", await drawLists(url, html`
+export async function ordersPage(path, orders) {
+  return layout("Your orders", await drawLists(path, html`
     ${seed({ orders })}
     <wcs-state enable-ssr src="/orders.js"></wcs-state>
     …the same markup as in step 5`));
 }
 
 // server.js
-app.get("/orders", async (c) => c.html(await ordersPage(c.req.url, await readOrders(c))));
+app.get("/orders", async (c) => c.html(await ordersPage(c.req.path, await readOrders(c))));
 ```
 
 The rows are in the first HTML, and wcstack takes over those elements: it does not draw them again.
 
 - **Give it the body, not the whole page.** `renderToString()` returns a fragment: `<!doctype>` and `<html>` do not survive it.
+- **Do not pass `c.req.url` as the `url`.** Its host is the request's `Host` header, which the sender chooses. A `fetch("/…")` during the render goes to the origin of `url`: the server would send its request elsewhere and write the answer into the page.
 - **The browser's wcstack must be of the same major.minor as `@wcstack/server`.** Name the version in the `<script>` of step 1 in place of `@5`.
 - **`$connectedCallback` runs on the server, and the browser skips it.** The orders page has none. The form of step 3 reads `document` there: leave that page as it is; its HTML is complete already.
 - **Without a DOM**, since 5.2: `renderer: "auto"` draws a page as text where it can, in a fraction of the time, and the others as before. This page is one of the others up to 5.2, because of the `mount=` of step 2; since 5.3 it is drawn as text. [Which pages](../../packages/server/README.md#rendering-without-a-dom), and a site drawn that way: [examples/ssr-news](../../examples/ssr-news/README.md).

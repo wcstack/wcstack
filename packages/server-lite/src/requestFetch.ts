@@ -13,7 +13,8 @@ function install(): void {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
   // （後から誰かが置き直していたら、その上に置く）
   if (installed !== null && before?.get === installed) return;
-  let value: unknown = before?.value;
+  // （workerd は `fetch` を globalThis のプロトタイプに持つ）
+  let value: unknown = before ? before.value : globalThis.fetch;
   const outside = (): unknown => (before?.get ? before.get.call(globalThis) : value);
   installed = () => {
     const origin = base.getStore();
