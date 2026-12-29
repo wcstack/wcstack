@@ -12,18 +12,18 @@
   },
   "headless.js": {
     "files": 1,
-    "bytes": 58951,
-    "gzip": 22016
+    "bytes": 58954,
+    "gzip": 21984
   },
   "string.js": {
     "files": 1,
-    "bytes": 107818,
-    "gzip": 40221
+    "bytes": 108725,
+    "gzip": 40524
   },
   "split/core.js (with its chunks)": {
     "files": 13,
     "bytes": 58807,
-    "gzip": 25526
+    "gzip": 25525
   },
   "split/features/after-render.js (beyond the core)": {
     "files": 1,
@@ -38,7 +38,7 @@
   "split/features/devtools.js (beyond the core)": {
     "files": 1,
     "bytes": 5689,
-    "gzip": 2521
+    "gzip": 2522
   },
   "split/features/diagnostics.js (beyond the core)": {
     "files": 1,
@@ -88,7 +88,7 @@
   "split/features/ssr.js (beyond the core)": {
     "files": 1,
     "bytes": 18470,
-    "gzip": 7144
+    "gzip": 7143
   },
   "split/features/temporal.js (beyond the core)": {
     "files": 1,
