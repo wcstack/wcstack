@@ -20,6 +20,9 @@ npm install @wcstack/server-lite
 ```js
 import { renderToString } from "@wcstack/server-lite";
 
+const ORIGIN = "https://shop.example"; // 設定から。リクエストからは取らない
+const { pathname, search } = new URL(request.url);
+
 const body = await renderToString(`
   <wcs-state enable-ssr>
     <script type="module">
@@ -30,7 +33,7 @@ const body = await renderToString(`
     </script>
   </wcs-state>
   <ul><template data-wcs="for: items"><li>{{ .name }}</li></template></ul>
-`, { url: request.url });
+`, { url: ORIGIN + pathname + search });
 ```
 
 渡すのは `<body>` の中身です。結果は、クライアントのスクリプトを読み込むページの中に置いてください（`@wcstack/server` と同じです）。
@@ -71,7 +74,7 @@ import { renderToString } from "@wcstack/server-lite";
 import { fetchElements } from "@wcstack/fetch/server-lite";
 import { routerElements } from "@wcstack/router/server-lite";
 
-const body = await renderToString(html, { url: request.url, elements: [fetchElements, routerElements] });
+const body = await renderToString(html, { url: ORIGIN + pathname + search, elements: [fetchElements, routerElements] });
 ```
 
 - `<wcs-fetch>` はサーバーで要求を出し、返ってきた値でページを書きます。ある応答から次の `url` が決まる要求も同じです。`timeoutMs` を使い切ったときは、警告（`[wcs/ssr-pending-timeout]`）を出してそれ抜きで書き、クライアントが読み込みます。
@@ -86,7 +89,7 @@ const body = await renderToString(html, { url: request.url, elements: [fetchElem
 
 | オプション | |
 |---|---|
-| `url` | リクエストの URL。状態の `fetch("/…")` はその origin へ行き、相対の `src=` は `/` から解決する |
+| `url` | リクエストの URL。状態の `fetch("/…")` はその origin へ行き、相対の `src=` は `/` から解決する。origin は設定から取ってください。`request.url` のホスト名は `Host` ヘッダーで、送る側が決められるので、`fetch("/…")` がよそへ行きます |
 | `baseUrl` | `fetch("/…")` を別の origin へ向ける。`url` が無ければ `src=` にも使う |
 | `baseHref` | ページの `<base href>`。相対の `src=` に使う（既定は `/`） |
 | `elements` | サーバーで描く要素のパッケージ: `fetchElements`、`routerElements` |
