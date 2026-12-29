@@ -122,7 +122,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/leftovers.test.mjs
+      - run: node --test scripts/leftovers.test.mjs scripts/mutation-report.test.mjs
       - env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/leftovers.mjs --base "${BASE_SHA:?not a pull_request event}"
