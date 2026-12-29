@@ -119,6 +119,29 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 - 状態のコードは読みません。そこには `location` も DOM の名前もありません。`document.title` は描画が失敗し、`typeof document` と `this.$stateElement` は `undefined` です。先に知りたいときは、テストでページとファイルを `checkPage()` に渡します。
 - `render(data, options)` は `url`・`baseUrl`・`baseHref`・`timeoutMs` を、`compile(html, options)` は `states` と `elements` を受け取ります。
 
+### ページを保存する（Workers 向け）
+
+5.4（未リリース）から。Cloudflare Workers のように何度も起動する所では、ビルドのときにページを読んで保存しておけます。
+
+```js
+// build.js
+import { writeFile } from "node:fs/promises";
+import { compile } from "@wcstack/server-lite";
+await writeFile("orders.page.json", JSON.stringify(compile(html, { states })));
+
+// server.js
+import { revive } from "@wcstack/server-lite/compiled";
+import saved from "./orders.page.json" with { type: "json" };
+const page = revive(saved, { states }); // page.render(…) は上と同じ
+```
+
+`@wcstack/server-lite/compiled` は、HTML の解析器もコードの解析器も読み込みません。`@wcstack/state/string` と合わせて、最小化と gzip の後で約 45 KB です（パッケージ全体では約 129 KB）。HTML は同じです。
+
+- `html:` か `innerHTML:` の束縛があるページは断ります。値を描画のたびに HTML として解析するからです。そのページには `compile()` を使ってください。
+- ファイルを読めるのは、保存したのと同じ版（major.minor）だけです。更新したら保存し直してください。
+- `states` と `elements` は両方に渡します。ファイルに入るのはページだけで、そこから読んだものは入りません。
+- Workers では、互換フラグの `nodejs_als` か `nodejs_compat` を付けてください。workerd・Bun・Deno で動かしました。
+
 ## オプション
 
 | オプション | |
@@ -133,7 +156,7 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 - `bootstraps` はありません（渡すと `TypeError`）。DOM に要素を定義するものだからです（`elements` を使います）。`concurrent` もありません。ページのものを `globalThis` に置かないので、いつも同時に描けます。
 - 状態のモジュールは描画ごとに評価し直すので、リクエストの間でデータは共有されません。`.js` / `.mjs` のファイルは、変われば次の描画で読み直します。
 - `url` か `baseUrl` を渡した最初の描画で、`globalThis.fetch` にアクセサを置きます。描画の外のコードには、元の `fetch` が見えます。
-- Node 22 以降。Cloudflare Workers では確かめていません。
+- Node 22 以降。Cloudflare Workers では、[保存したページ](#ページを保存するworkers-向け)を使ってください。
 
 ## Node を使わずに描く
 

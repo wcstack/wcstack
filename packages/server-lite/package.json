@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.esm.js"
     },
+    "./compiled": {
+      "types": "./dist/compiled.d.ts",
+      "import": "./dist/compiled.esm.js"
+    },
     "./embedded.js": "./dist/embedded.js"
   },
   "files": [

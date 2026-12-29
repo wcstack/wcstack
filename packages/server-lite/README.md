@@ -119,6 +119,29 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 - The code of the state is not read. `location` and the names of the DOM do not exist there: `document.title` fails the render, while `typeof document` and `this.$stateElement` are `undefined`. To be told first, give the page and the file to `checkPage()` in a test.
 - `render(data, options)` takes `url`, `baseUrl`, `baseHref` and `timeoutMs`; `compile(html, options)` takes `states` and `elements`.
 
+### Save the page, for Workers
+
+Since 5.4 (not released yet). Where a server starts often, as on Cloudflare Workers, read the page while you build and save it:
+
+```js
+// build.js
+import { writeFile } from "node:fs/promises";
+import { compile } from "@wcstack/server-lite";
+await writeFile("orders.page.json", JSON.stringify(compile(html, { states })));
+
+// server.js
+import { revive } from "@wcstack/server-lite/compiled";
+import saved from "./orders.page.json" with { type: "json" };
+const page = revive(saved, { states }); // page.render(…) as above
+```
+
+`@wcstack/server-lite/compiled` loads neither the HTML parser nor the code parser: with `@wcstack/state/string` it is about 45 KB minified and gzipped, where the whole package is about 129. The HTML is the same.
+
+- A page with an `html:` or `innerHTML:` binding is refused: its value is parsed as HTML on every render. Use `compile()` for it.
+- The file is read only by the version (major.minor) that saved it: save it again when you update.
+- Give `states` and `elements` to both. The file holds the page alone, not what it read from them.
+- On Workers, set the compatibility flag `nodejs_als` or `nodejs_compat`. It was run on workerd, Bun and Deno.
+
 ## Options
 
 | Option | |
@@ -133,7 +156,7 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 - There are no `bootstraps` (a `TypeError`): they define elements in a DOM; see `elements`. There is no `concurrent` either: renders always run side by side, because nothing of the page is put on `globalThis`.
 - The state's module is evaluated anew for each render, so requests share no data. A `.js` / `.mjs` file is read again when it changes.
 - `renderToString` puts an accessor on `globalThis.fetch` at the first render with `url` or `baseUrl`. Code outside a render sees the original.
-- Node 22 or later. Cloudflare Workers is not tested.
+- Node 22 or later. On Cloudflare Workers, use [a saved page](#save-the-page-for-workers).
 
 ## Without Node
 

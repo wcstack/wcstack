@@ -1,7 +1,7 @@
 export { renderToString, checkPage } from "./render.js";
 export type { RenderOptions, PageCheck } from "./render.js";
 export { compile } from "./compile.js";
-export type { CompileOptions, Page } from "./compile.js";
+export type { CompileOptions, Page, SavedPage } from "./compiledPage.js";
 export type { RequestOptions } from "./draw.js";
 export type { PageOptions } from "./page.js";
 export { UnsupportedPageError } from "@wcstack/state/string";

@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { revive } from '../src/compiled';
 import { compile, renderToString, UnsupportedPageError, VERSION, type CompileOptions } from '../src/exports';
 import { PAGES } from '../../state/__tests__/string/pages';
 import { fc, pages } from '../../state/__tests__/string/random';
@@ -17,6 +18,14 @@ const page = (seed = ''): string => `${block(seed)}<wcs-state mount="page" state
 const list = { get count(): number { return (this as any)['page.items'].length; } };
 const states = { '/list.js': list };
 const items = (...names: string[]) => ({ items: names.map((name) => ({ name })) });
+/** 保存して、読み直したもの */
+const saved = (html: string, options?: CompileOptions): any => JSON.parse(JSON.stringify(compile(html, options)));
+/** 保存しても同じ HTML か。`html:` は描くときに HTML を解析するので、断る */
+async function sameSaved(html: string, s: unknown, expected: string): Promise<void> {
+  const draw = async (): Promise<string> => revive(saved(html)).render({ s });
+  if (/data-wcs="[^"]*(?:html|innerHTML)\b/.test(html)) await expect(draw()).rejects.toThrow('needs an HTML parser');
+  else expect(await draw()).toBe(expected);
+}
 const thrown = (html: string, options?: CompileOptions): any => {
   try { compile(html, options); } catch (e) { return e; }
   throw new Error('失敗しなかった');
@@ -44,14 +53,18 @@ describe('renderToString と同じ HTML', () => {
     const at = (text = ''): string => `${block(text, 's')}<wcs-state enable-ssr state="s"></wcs-state>${html}`;
     const from = '<wcs-state enable-ssr src="/s.js"></wcs-state>' + html;
     writeFileSync(join(dir, 's.js'), `export default ${JSON.stringify(state)};`);
-    expect(await compile(at()).render({ s: state })).toBe(await renderToString(at(json(state))));
+    const expected = await renderToString(at(json(state)));
+    expect(await compile(at()).render({ s: state })).toBe(expected);
+    await sameSaved(at(), state, expected);
     expect(await compile(from, { states: { '/s.js': state } }).render()).toBe(await renderToString(from, { url: 'http://x/', resolveModule }));
   });
 
   it('無作為に作ったページ', async () => {
     await fc.assert(fc.asyncProperty(pages, async ({ state, html }) => {
       const at = (text = ''): string => `${block(text, 's')}<wcs-state enable-ssr state="s"></wcs-state>${html}`;
-      expect(await compile(at()).render({ s: state })).toBe(await renderToString(at(json(state))));
+      const expected = await renderToString(at(json(state)));
+      expect(await compile(at()).render({ s: state })).toBe(expected);
+      await sameSaved(at(), state, expected);
     }), { numRuns: 200 });
   }, 60_000);
 
@@ -156,6 +169,12 @@ describe('間違いは、早く言う', () => {
     expect(thrown(`${block()}\uE000wcs0\uE001<wcs-state enable-ssr state="seed"></wcs-state>`).reasons).toHaveLength(1);
   });
 
+  it('データブロックは、id のある空の JSON の script だけ', async () => {
+    const at = (text: string): string => `<p id="a"></p><script id="b"></script><script type="application/json"></script>${block(text)}<wcs-state enable-ssr state="seed"></wcs-state>{{ a }}`;
+    expect(await compile(at('\n ')).render({ seed: { a: 1 } })).toBe(await renderToString(at('{"a":1}')));
+    await expect(compile(`${block('', 'toString')}<wcs-state enable-ssr json="{}"></wcs-state>`).render()).rejects.toThrow(/needs the data of .*id="toString"/);
+  });
+
   it('volume の状態が読めなくても、それ抜きで描く', async () => {
     const html = `<wcs-state mount="v" json="{oops"></wcs-state><wcs-state enable-ssr json='{"a":1}'></wcs-state>{{ a }}`;
     expect(await compile(html).render()).toContain('-->1<!--');
@@ -179,5 +198,46 @@ describe('elements', () => {
     expect(await drawn.render({}, { url: 'http://h/a?1' })).toContain('<x-path>/a?1</x-path>');
     expect(await drawn.render({}, { url: 'http://h/b?2' })).toContain('<x-path>/b?2</x-path>');
     await expect(drawn.render()).rejects.toMatchObject({ reasons: [{ message: 'no url' }] });
+  });
+});
+
+describe('保存したページ', () => {
+  it('同じ HTML を描き、渡したものを変えない', async () => {
+    const it = saved(page(), { states });
+    const text = JSON.stringify(it);
+    const [one, two] = [revive(it, { states }), revive(it, { states })];
+    expect(await one.render({ seed: items('A') })).toBe(await compile(page(), { states }).render({ seed: items('A') }));
+    expect(await two.render({ seed: items() })).not.toContain('<li>A');
+    expect(JSON.stringify(it)).toBe(text);
+    // もう 1 度保存しても同じ
+    expect(JSON.stringify(one)).toBe(text);
+    expect(text).not.toMatch(/parentNode|sourceCodeLocation|1999/);
+  });
+
+  it('入口 compiled は、解析器を読み込まない', () => {
+    const outside = new Set<string>();
+    const seen = new Set<string>();
+    (function follow(file: URL): void {
+      if (seen.has(file.href)) return;
+      seen.add(file.href);
+      for (const [, type, from] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)( type)? [^;]*?from '([^']+)'/gm)) {
+        if (type) continue;
+        if (from.startsWith('.')) follow(new URL(`${from}.ts`, file));
+        else outside.add(from);
+      }
+    })(new URL('../src/compiled.ts', import.meta.url));
+    expect([...outside].sort()).toEqual(['@wcstack/state/string', 'node:async_hooks']);
+  });
+
+  it('html: のあるページと、状態の無いページは断る', () => {
+    const html = '<wcs-state enable-ssr json="{}"></wcs-state><p data-wcs="html: a"></p>';
+    expect(() => revive(saved(html))).toThrow('needs an HTML parser');
+    expect(() => revive(saved(page(), { states }))).toThrow('states["/list.js"]');
+  });
+
+  it('ほかの版のものと、保存したページでないもの', () => {
+    const it = saved(page(), { states });
+    expect(() => revive({ ...it, release: '1.2.3' })).toThrow(/saved by 1\.2\.3/);
+    for (const other of [null, {}, { release: VERSION }, { release: VERSION, root: {} }, JSON.stringify(it)]) expect(() => revive(other as never)).toThrow(/JSON\.parse/);
   });
 });

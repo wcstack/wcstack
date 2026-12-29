@@ -38,8 +38,8 @@ const delegation: Feature = {
 const afterRender: NonNullable<Hooks["dollar"]> = (_engine, key) => (key === "$afterRender" ? () => {} : undefined);
 let installed = false;
 
-/** Reads a parsed page once: what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. `mustache`: the state's `$behavior.enableMustache`. */
-export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[] = [], mustache = true): CompiledPage {
+/** Reads a parsed page once (`parse` null: there is no parser, and an `html:` binding is refused): what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. `mustache`: the state's `$behavior.enableMustache`. */
+export function compilePage(root: ParsedNode, parse: ParseContent | null, elements: readonly PageElements[] = [], mustache = true): CompiledPage {
   // (here, not when the module is evaluated)
   if (!installed) {
     installed = true;

@@ -1,9 +1,9 @@
 # 設計: 先に読んでおくページ（`@wcstack/server-lite` の `compile`）
-<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [English](./server-lite-page-design.md)
 
-- **状態**: §8 は、2026-12-29 に勧めのとおり決まった。`compile` と `page.render` は作った（5.4、未リリース。使い方は [README](../packages/server-lite/README.ja.md#ページを-1-度だけ読む-compile)）。`revive`（§4）はまだ。
+- **状態**: §8 は、2026-12-29 に勧めのとおり決まった。すべて作った（5.4、未リリース。使い方は [README](../packages/server-lite/README.ja.md#ページを-1-度だけ読む-compile)）。
 - **一言で**: ページの HTML と状態を起動時に 1 度だけ読み、リクエストごとにはデータだけを渡して描く。読んだ結果はファイルに保存でき、保存したものからは HTML の解析器もコードの解析器も使わずに描ける。
 - **根拠**: 2026-12-29 の試作。数字はその実測（Node 22）で、製品のコードの数字ではない。
 
@@ -22,7 +22,8 @@
 
 - 起動と大きさは、Workers のように、短い寿命で何度も起動する所で効く。右の列の 2 つは、保存したページ（§4）を使ったときの値。
 - 長く動く Node のサーバーでは、`renderToString` のままでよい。
-- Workers の行は仕組みからの見込みで、まだ動かして確かめていない。
+- 上の表は試作の数字。作ったものでは（2026-12-29、別の小さなページ）、起動から最初の描画までが 29 ms（`renderToString` は 36 ms）、コードが 45 KB（同 129 KB）、1 回の描画が 0.09 / 2.7 ms。
+- workerd では、20 行のページを 15,000 回描いても、メモリは約 290 MB で止まった（起動時は 155 MB）。`./compiled` と `@wcstack/state/string` のコードに `import()` は無い。
 
 `<wcs-state>` の要素（Shell）を外して中のエンジン（Core）だけで描くことは、`server-lite` がすでにしている。この設計で変わるのは、その手前だけ。
 
@@ -84,12 +85,12 @@ const page = revive(saved, { states: { "/state/orders.js": orders } });
 - 保存するのは、読んだ HTML の木（`toJSON()`）と版だけ。描き方は関数なので保存できず、`revive` が木から組み立て直す。
 - 版（major.minor）が違えば `revive` はエラー。木の形は公開の約束にしない。
 - `html:` の束縛は、値を描くたびに HTML として解析する。解析器の無い `revive` では描けないので、その束縛があるページは、`revive` が理由つきで断る。`compile` では描ける。
-- `elements`（`fetchElements`・`routerElements`）は、`compile` と `revive` の両方で受け取る。要素の準備は木とリクエストの URL だけを見るので、変えなくてよい見込み。作るときに確かめる。
+- `elements`（`fetchElements`・`routerElements`）は、`compile` と `revive` の両方で受け取る。要素の準備は木とリクエストの URL だけを見るので、変えずに済んだ。
 
 ## 5. コードの置き場所
 
-- `packages/server-lite/src/compile.ts` に `compile` とページ、`src/compiled.ts` に `revive`（新しい入口 `./compiled`）。`./compiled` が parse5 と acorn を含まないことを、ビルドしたものを調べるテストで守る。
-- 描く所（`@wcstack/state/string` の `compilePage` と `drawPage`）は、そのまま使う。`packages/state` に足すのは、写しを作る関数を `./string` からも使えるようにすることだけ。ブラウザーが読むファイルは変わらない。
+- `packages/server-lite/src/compile.ts` に `compile`、`src/compiled.ts` に `revive`（新しい入口 `./compiled`）、共通のページは `src/compiledPage.ts`。`./compiled` が parse5 と acorn を読み込まないことを、`src` の import をたどるテストで守る。
+- 描く所（`@wcstack/state/string` の `compilePage` と `drawPage`）は、そのまま使う。`packages/state` に足すのは 2 つだけ: 写しを作る関数を `./string` からも使えるようにし、`compilePage` が、解析器が無ければ `html:` の束縛を断るようにする。ブラウザーが読むファイルは変わらない。
 - `@wcstack/server` の `renderer: "auto"` には入れない。あちらはどのページも描く約束で、断るページを happy-dom に回すには、HTML 全体が要る。
 
 ## 6. 正しさの確かめ方

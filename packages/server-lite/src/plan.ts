@@ -13,7 +13,7 @@ export interface Plan {
 
 /** 解析したページ（`root`）を、このリクエストで描く要素とともに読む。作った描き方は `compiled` が覚える */
 export function planPage(
-  root: ParsedNode, parseContent: ParseContent, compiled: Recent<CompiledPage>, { elements = [], url, baseHref }: { elements?: readonly StringElements[]; url?: string; baseHref?: string },
+  root: ParsedNode, parseContent: ParseContent | null, compiled: Recent<CompiledPage>, { elements = [], url, baseHref }: { elements?: readonly StringElements[]; url?: string; baseHref?: string },
 ): Plan {
   const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
   const unread: Reason[] = [];
@@ -37,7 +37,8 @@ export function planPage(
 }
 
 const NOTHING = { key: '', reading: undefined, request: undefined };
-const line = (version: string): string => version.split('.', 2).join('.');
+/** 版の major.minor */
+export const line = (version: string): string => version.split('.', 2).join('.');
 
 /** 要素の約束は公開の API ではなく、版とともに変わる。同じ版（major.minor）のものだけを受け取る */
 function accept(given: StringElements): void {
