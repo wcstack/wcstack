@@ -1,0 +1,11 @@
+{
+  "name": "wcstack-hono-best-practice",
+  "main": "server.workers.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "ORIGIN": "http://localhost:3000" },
+  "assets": { "directory": "public" },
+  "find_additional_modules": true,
+  "base_dir": ".",
+  "rules": [{ "type": "ESModule", "globs": ["public/state/*.js"] }]
+}

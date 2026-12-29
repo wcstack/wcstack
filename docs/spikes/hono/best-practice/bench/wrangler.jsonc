@@ -1,0 +1,5 @@
+{
+  "name": "bench", "main": "worker.ts", "compatibility_date": "2026-12-01", "compatibility_flags": ["nodejs_compat"],
+  "find_additional_modules": true, "base_dir": ".",
+  "rules": [{ "type": "ESModule", "globs": ["bench.js", "bench-fetch.js"] }]
+}
