@@ -155,6 +155,9 @@ jobs:
       # through ${{ }} interpolation: a git ref may contain $( ) and backticks.
       - name: Plan the release
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APP: ${{ vars.RELEASE_APP_ID }}
         run: |
           set -euo pipefail
           node --test --test-reporter=dot scripts/compute-next-version.test.mjs
@@ -178,6 +181,19 @@ jobs:
             exit 1
           fi
 
+          # A branch with a merge queue: a pull request in the queue would move it during the run (one that comes
+          # later waits for this run: ci-gate in ci.yml), and only the release's GitHub App may push to it.
+          queued=$(git ls-remote origin "refs/heads/gh-readonly-queue/$GITHUB_REF_NAME/*")
+          if [ -n "$queued" ]; then
+            echo "::error::The merge queue of $GITHUB_REF_NAME is not empty. Let it finish, then dispatch again."
+            exit 1
+          fi
+          queue=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$GITHUB_REF_NAME" --jq 'any(.[]; .type == "merge_queue")')
+          if [ "$queue" = true ] && [ -z "$RELEASE_APP" ]; then
+            echo "::error::$GITHUB_REF_NAME takes changes from its merge queue only, and the variable RELEASE_APP_ID is not set: the push after the publish would be refused."
+            exit 1
+          fi
+
           published=""
           for pkg in ${{ steps.discover.outputs.publish_list }}; do
             name=$(node -p "require('./packages/$pkg/package.json').name")
@@ -189,6 +205,30 @@ jobs:
             echo "::error::$target is already on npm for:$published — but v$target is not tagged. A previous run published and stopped before it pushed (a partial release); this run will not publish the rest. Recovering needs a human (the bump commit existed only on the runner)."
             exit 1
           fi
+
+      # The credential of the last push, tried while nothing is published: a deleted key or an app that is no longer
+      # installed stops the run here, and so does a rule of the branch that has lost the app from its bypass list.
+      - name: Check the release app
+        id: app_check
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Check that the release app may push to the branch
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app_check.outputs.token }}
+        run: |
+          set -euo pipefail
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$GITHUB_REF_NAME" --jq '[.[].ruleset_id] | unique | .[]'); do
+            bypass=$(gh api "repos/$GITHUB_REPOSITORY/rulesets/$id" --jq .current_user_can_bypass)
+            if [ "$bypass" != always ]; then
+              echo "::error::The release app is not on the bypass list of ruleset $id ($bypass): the push after the publish would be refused. Nothing was published."
+              exit 1
+            fi
+          done
 
       - name: Install dependencies
         run: |
@@ -490,11 +530,29 @@ jobs:
       # moved" saw the branch at the dispatched commit just before the publish;
       # a push to it during the publish still fails this push (the branch is
       # frozen while a release runs).
+      #
+      # A branch with a merge queue refuses this push from the workflow's own token, which no bypass list can hold.
+      # The release's GitHub App is on the list: its token (an hour, this repository, contents only) is made here,
+      # after every step that runs a package's scripts. Without the app, the workflow's token pushes as before.
+      - name: A token of the release app
+        id: app
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
       - name: Tag and push release
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           git tag "v${{ steps.bump.outputs.version }}"
-          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          if [ -n "$APP_TOKEN" ]; then
+            bash scripts/git-as-release-app.sh push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          else
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          fi
           git push origin "v${{ steps.bump.outputs.version }}"
 
       # Create GitHub Release.
