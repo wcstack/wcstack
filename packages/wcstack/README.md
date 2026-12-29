@@ -43,7 +43,7 @@ For an app that uses the SPA core anyway, **this package ships the bundle**: `wc
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@5.3.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.4.0/dist/auto.min.js"
         integrity="sha384-…"></script>
 ```
 
@@ -441,7 +441,7 @@ Details: the migration guide, [§5](https://github.com/wcstack/wcstack/blob/main
 
 ## Publishing
 
-There is no build output: what you publish is the files you wrote. Pin the version in every CDN URL first (`https://cdn.jsdelivr.net/npm/wcstack@5.3.0/dist/auto.min.js`), so a later release does not change a live page.
+There is no build output: what you publish is the files you wrote. Pin the version in every CDN URL first (`https://cdn.jsdelivr.net/npm/wcstack@5.4.0/dist/auto.min.js`), so a later release does not change a live page.
 
 | The app | Publish it on |
 |---|---|

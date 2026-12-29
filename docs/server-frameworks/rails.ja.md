@@ -247,5 +247,5 @@ npx @wcstack/lint app/views/quotes/show.html.erb
 - ERB の `saved.titel` と、行の `.prise` が error になります。空の一覧でも見つかります。
 - **CI では `wcs-schema check app/javascript/quote.js --manifest=app/views/wcstack.manifest.json` を動かします。** Rails で列の名前を変えて manifest を作り直していないと、失敗します。
 - **ほかの volume も書き出します。** `saved` のように状態のファイルに書くか、`wcs-schema emit <ファイル> --mount=<名前> --merge` で足します。無いと、その下の正しいパスが error になります。
-- 5.3 までは、manifest の `stateSource` の行を消してください。残すと、`src` を `asset_path` で書いたページに当たりません。5.4（未リリース）からは消さなくて済みます。
+- 5.3 までは、manifest の `stateSource` の行を消してください。残すと、`src` を `asset_path` で書いたページに当たりません。5.4 からは消さなくて済みます。
 - 状態のコードの綴り間違いも見つけるには、上のテストの `site` にも manifest を置きます。

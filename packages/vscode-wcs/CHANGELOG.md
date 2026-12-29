@@ -2,7 +2,9 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
-## 未公開
+## 3.3.0 — 2026-12-30
+
+`@wcstack/state` 5.4.0 と一緒に出す。新しい code は無い。次の変更で、今まで通っていたサーバーのテンプレートに `wcs/path-nonexistent`（error）が出ることがある。
 
 - サーバーのテンプレートが root の `src` を書くページ（`{{ asset('orders.js') }}`・`<%= asset_path "orders.js" %>`）にも、`stateSource` のある manifest の schema を当てる。中に書かれた名前が、そのファイルのパスの終わりと同じときに当て、`wcs/state-src-unread` は言わない。今までは当たらず、パスの打ち間違いを見つけなかった。
 

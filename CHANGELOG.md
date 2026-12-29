@@ -8,11 +8,22 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+## [5.4.0] — 2026-12-30
+
+**5.4 draws a page in less time, and in more places.** `@wcstack/server-lite` reads a page once and draws it for each request, on Cloudflare Workers without a parser, and inside a server that is not Node (`mini_racer` in Ruby, QuickJS, goja). A server's own template is checked against the types of its state. Nothing that 5.0 – 5.3 document is removed, no default changes, and no package is new. `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.3.0 carries the lint change below.
+
+### Upgrading
+
+- Deploy `@wcstack/server` and the client together, as with every minor: a 5.4 client discards the snapshot of a 5.3 server and draws the page again.
+- `@wcstack/lint`: a Blade, ERB, Django or PHP template that passed can fail in CI, when a manifest with `stateSource` lies beside it: its misspelt paths are errors now (see Fixed).
+- `@wcstack/typescript`: `wcs-schema` may warn on stderr about an import it could not read. The exit code is the same.
+
 ### Added
 
 - `@wcstack/server-lite`: **`compile(html, { states, elements })` reads a page and its state once, at start, and `page.render(data, { url })` draws it with a request's data** ([README](./packages/server-lite/README.md#read-the-page-once-compile)). The state is given as an object, by an ordinary `import`, so no file is read and nothing is evaluated while drawing. A page that cannot be drawn is refused at start. The HTML is the one `renderToString()` gives. An imported module is shared between requests: each render copies the state's plain objects and arrays, and the README says what the copy does not reach.
 - `@wcstack/server-lite/compiled`, a new entry: **`revive(saved, { states, elements })` draws a page that `compile()` read at build time** and `JSON.stringify(page)` saved ([README](./packages/server-lite/README.md#save-the-page-for-workers)). It loads neither parse5 nor acorn (about 45 KB gzip with the renderer, where the package takes about 129) and evaluates no code, so it runs on Cloudflare Workers. A page with an `html:` binding is refused, and so is a file another major.minor saved.
 - `@wcstack/server-lite`: **`dist/embedded.js`, the renderer as one script for a server that is not Node** — `mini_racer` in Ruby, QuickJS, goja. `WcsServerLite.start(page, options)` draws a page from its text, the state's files and the values that differ between requests; what cannot be drawn comes back as a page the browser draws ([README](packages/server-lite/README.md#without-node)).
+- Guides and examples for the official Laravel Go and Laravel Rust, both in beta ([docs/server-frameworks.md](docs/server-frameworks.md)).
 
 ### Changed
 
@@ -2470,7 +2481,8 @@ Repairs from the pre-release quality loop, all with tests: `setInitialState` on 
 
 1.29.0 and earlier predate this file. Their contents are in the merged pull requests (`gh pr list --state merged`) and the git history; each GitHub Release page carries the SRI digests for that version.
 
-[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.3.0...HEAD
+[Unreleased]: https://github.com/wcstack/wcstack/compare/v5.4.0...HEAD
+[5.4.0]: https://github.com/wcstack/wcstack/compare/v5.3.0...v5.4.0
 [5.3.0]: https://github.com/wcstack/wcstack/compare/v5.2.1...v5.3.0
 [5.2.1]: https://github.com/wcstack/wcstack/compare/v5.1.0...v5.2.1
 [5.1.0]: https://github.com/wcstack/wcstack/compare/v5.0.0...v5.1.0

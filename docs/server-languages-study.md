@@ -102,7 +102,7 @@ Under php-fpm, the first page of each process took 51 to 70 ms and the later one
 
 ### Three conditions
 
-A file made for this has to meet these. Since 5.4 (not released yet), `@wcstack/server-lite` has one that does ([how to use it](../packages/server-lite/README.md#without-node)).
+A file made for this has to meet these. Since 5.4, `@wcstack/server-lite` has one that does ([how to use it](../packages/server-lite/README.md#without-node)).
 
 1. **Take the template and the data apart.** Today `renderToString()` takes one HTML text with the data in it. Other data is another text, so nothing read from it can be reused. With the two apart, QuickJS went from 243 ms to 73 ms for 1,000 rows, and from 8.6 ms to 0.9 ms for 3. In Node, server-lite takes 6.4 ms for 1,000 rows when the HTML is the same, and 12.1 ms when the data differs. Memory stays flat too: 10 MB after 3,000 renders.
 2. **Do not expect `Intl`.** Neither QuickJS nor goja has it. Left alone, `locale` writes no separators in QuickJS and nothing at all in goja. The prototype writes numbers itself for English, Japanese and the others that group by three with a comma, and fails for other languages and for dates.
@@ -167,8 +167,8 @@ Without a manifest, a page with an empty list gets a warning on the correct bind
 
 ### What to watch for
 
-- **Run `tsc` first, and read the warnings of `wcs-schema`.** When the file of the types is not found, `page` accepts anything and the check passes. Up to 5.3 `wcs-schema` did not say so; since 5.4 (not released yet) it warns.
-- **Up to 5.3, remove `stateSource` from the manifest to check a template itself, such as a Blade file.** `src="{{ asset('orders.js') }}"` could not be compared with it, so the manifest did not apply, and only an info said that the page was not checked. Since 5.4 (not released yet) the name written there is compared, and `stateSource` can stay. A path the template builds, with a row number for example, is an error, so checking the HTML the server returned is the reliable way.
+- **Run `tsc` first, and read the warnings of `wcs-schema`.** When the file of the types is not found, `page` accepts anything and the check passes. Up to 5.3 `wcs-schema` did not say so; since 5.4 it warns.
+- **Up to 5.3, remove `stateSource` from the manifest to check a template itself, such as a Blade file.** `src="{{ asset('orders.js') }}"` could not be compared with it, so the manifest did not apply, and only an info said that the page was not checked. Since 5.4 the name written there is compared, and `stateSource` can stay. A path the template builds, with a row number for example, is an error, so checking the HTML the server returned is the reliable way.
 - **Write `@returns` on a getter that reads `this`.** Without it the type is `any`, and a misspelling inside is not found.
 - **A path put together at run time has no type.** `` state[`page.orders.${row}.collected`] `` is an error under `strict`. Write `state.$resolve("page.orders.*.collected", [row], value)`.
 - Paths given to `$getAll`, and what `<wcs-fetch>` answers (`event.detail`), are not checked.
