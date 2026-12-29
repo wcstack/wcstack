@@ -1,9 +1,9 @@
 # Design: a page read once (`compile` of `@wcstack/server-lite`)
-<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 [日本語](./server-lite-page-design.ja.md)
 
-- **Status**: §8 was decided on 2026-12-29, as recommended. `compile` and `page.render` are built (5.4, not released yet; the [README](../packages/server-lite/README.md#read-the-page-once-compile) says how to use them). `revive` (§4) is not.
+- **Status**: §8 was decided on 2026-12-29, as recommended. All of it is built (5.4, not released yet; the [README](../packages/server-lite/README.md#read-the-page-once-compile) says how to use it).
 - **In one line**: read the page's HTML and its state once, at start, and give each request only its data. What was read can be saved to a file, and a saved page is drawn with neither the HTML parser nor the code parser.
 - **Based on**: a prototype of 2026-12-29. The numbers were measured on it (Node 22), not on product code.
 
@@ -22,7 +22,8 @@
 
 - The start and the size matter where a server starts often and lives briefly, as on Workers. Those two numbers are for a saved page (§4).
 - A Node server that runs for long can stay with `renderToString`.
-- The Workers row is what the design leads us to expect; it has not been run there.
+- The table has the prototype's numbers. As built (2026-12-29, another, smaller page): 29 ms from start to first render (`renderToString`: 36), 45 KB of code (129), and 0.09 / 2.7 ms a render.
+- On workerd, memory stopped at about 290 MB over 15,000 renders of a page with 20 rows (155 MB at start). Neither `./compiled` nor `@wcstack/state/string` has an `import()`.
 
 `server-lite` already draws with the engine alone (the core), without the `<wcs-state>` element (the shell). This design changes only what comes before that.
 
@@ -84,12 +85,12 @@ const page = revive(saved, { states: { "/state/orders.js": orders } });
 - Only the tree of the HTML (`toJSON()`) and the version are saved. How to draw it is made of functions, which cannot be saved, so `revive` builds that from the tree again.
 - `revive` throws when the version (major.minor) differs. The tree's shape is not a public promise.
 - An `html:` binding parses its value as HTML on every render. `revive` has no parser, so it refuses a page with one, with the reason. `compile` draws it.
-- `elements` (`fetchElements`, `routerElements`) are given to both `compile` and `revive`. They prepare from the tree and the request's URL alone, so they should need no change; building it will tell.
+- `elements` (`fetchElements`, `routerElements`) are given to both `compile` and `revive`. They prepare from the tree and the request's URL alone, so they needed no change.
 
 ## 5. Where the code goes
 
-- `compile` and the page go in `packages/server-lite/src/compile.ts`, `revive` in `src/compiled.ts` (a new entry, `./compiled`). A test on the built file keeps parse5 and acorn out of `./compiled`.
-- Drawing (`compilePage` and `drawPage` of `@wcstack/state/string`) is used as it is. `packages/state` only has to offer its copying function through `./string` too. No file a browser loads changes.
+- `compile` goes in `packages/server-lite/src/compile.ts`, `revive` in `src/compiled.ts` (a new entry, `./compiled`), and the page both make in `src/compiledPage.ts`. A test that follows the imports of `src` keeps parse5 and acorn out of `./compiled`.
+- Drawing (`compilePage` and `drawPage` of `@wcstack/state/string`) is used as it is. `packages/state` gets two things only: its copying function is offered through `./string` too, and `compilePage` refuses an `html:` binding when it is given no parser. No file a browser loads changes.
 - It does not go into `renderer: "auto"` of `@wcstack/server`: that one promises to draw every page, and handing a refused page to happy-dom takes the whole HTML.
 
 ## 6. How it is checked

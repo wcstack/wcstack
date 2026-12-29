@@ -198,7 +198,7 @@ class Compiler {
   private states = 0;
   private places = 0;
 
-  constructor(readonly root: ParsedNode, readonly parse: ParseContent, given: readonly PageElements[], readonly mustache: boolean) {
+  constructor(readonly root: ParsedNode, readonly parse: ParseContent | null, given: readonly PageElements[], readonly mustache: boolean) {
     given.forEach(({ elements, reading }, from) => {
       for (const tag of elements.tagNames) this.mine.set(tag, { from, elements, reading });
     });
@@ -769,6 +769,9 @@ class Compiler {
   }
 
   private html(n: ParsedNode): Write {
+    // (its value is parsed on every render)
+    const parse = this.parse;
+    if (parse === null) return refuse("html: in a page read without an HTML parser");
     if (isPlain(n) || TEXT_ONLY.has(n.tagName!)) refuse(`the HTML of a <${n.tagName}>`);
     return (el, v) => {
       const html = String(trustHtml(v));
@@ -777,7 +780,7 @@ class Compiler {
         el.content = escapeText(html);
         return;
       }
-      const parsed = this.parse(n, html);
+      const parsed = parse(n, html);
       // (the page's element would run there, once its HTML is in)
       const ran = this.mine.size > 0 && find(parsed, (x) => this.mine.has(x.tagName!));
       if (ran) throw new NeedsDom(`The page cannot be drawn without a DOM: the HTML a binding gives a <${n.tagName}> has a <${ran.tagName}>`);
@@ -834,7 +837,7 @@ const SNAPSHOT: Op = (c, _row, out) => {
 };
 
 /** Reads the page (`root`: parse5's fragment, with its locations). */
-export function compilePage(root: ParsedNode, parse: ParseContent, elements: readonly PageElements[], mustache: boolean): CompiledPage {
+export function compilePage(root: ParsedNode, parse: ParseContent | null, elements: readonly PageElements[], mustache: boolean): CompiledPage {
   const compiler = new Compiler(root, parse, elements, mustache);
   const ops = compiler.page();
   const { reasons, source, volumes, mounts, templates, lives } = compiler;
