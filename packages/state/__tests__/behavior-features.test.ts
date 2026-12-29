@@ -35,47 +35,50 @@ function mountPage(html: string, state: Record<string, any>, attrs = "") {
 }
 
 describe("$behavior", () => {
-  it("書かなければ 3 つとも true、書いたものだけが変わる", () => {
-    const d = make({});
-    expect([d.mustache, d.guard, d.directional]).toEqual([true, true, true]);
-    const e = make({ $behavior: { enableMustache: false, enableDirectionalInitialSync: false } });
-    expect([e.mustache, e.guard, e.directional]).toEqual([false, true, false]);
+  it("選べるのは enableMustache だけ。書かなければ true", () => {
+    expect(make({}).mustache).toBe(true);
+    expect(make({ $behavior: { enableMustache: false } }).mustache).toBe(false);
   });
 
   it("知らないキー・boolean でない値・オブジェクトでない $behavior（null・配列も）は投げる", () => {
     expect(() => make({ $behavior: { debug: true } })).toThrow(core(M.OptionInvalid));
     expect(() => make({ $behavior: { debug: true } })).toThrow('"$behavior" "debug"');
-    expect(() => make({ $behavior: { sameValueGuard: "no" } })).toThrow('"$behavior" "sameValueGuard"');
+    expect(() => make({ $behavior: { enableMustache: "no" } })).toThrow('"$behavior" "enableMustache"');
     expect(() => make({ $behavior: 5 })).toThrow('"state" "$behavior"');
     expect(() => make({ $behavior: null })).toThrow('"state" "$behavior"');
     expect(() => make({ $behavior: [] })).toThrow('"state" "$behavior"');
     // undefined is no declaration
-    expect(make({ $behavior: undefined }).guard).toBe(true);
+    expect(make({ $behavior: undefined }).mustache).toBe(true);
+  });
+
+  // 5.0 で外した 2 つ（同じ値のガードと、向きを見る最初の同期は常に有効）は、知らないキーと同じに拒む
+  it.each(["sameValueGuard", "enableDirectionalInitialSync"])("5.0 で外した %s は、true と書いても投げる", (key) => {
+    expect(() => make({ $behavior: { [key]: true } })).toThrow(core(M.OptionInvalid));
+    expect(() => make({ $behavior: { [key]: false } })).toThrow(`"$behavior" "${key}"`);
   });
 
   it("再セットは同じ $behavior なら通り、変わる（省いて既定に戻るのも）と投げる", () => {
-    const e = make({ n: 1, $behavior: { sameValueGuard: false } });
-    e.reset({ n: 2, $behavior: { sameValueGuard: false } });
+    const e = make({ n: 1, $behavior: { enableMustache: false } });
+    e.reset({ n: 2, $behavior: { enableMustache: false } });
     expect(e.proxy.n).toBe(2);
     expect(() => e.reset({ n: 3 })).toThrow(core(M.BehaviorChanged));
-    expect(() => e.reset({ n: 3, $behavior: { sameValueGuard: true } })).toThrow(core(M.BehaviorChanged));
+    expect(() => e.reset({ n: 3, $behavior: { enableMustache: true } })).toThrow(core(M.BehaviorChanged));
     const d = make({ n: 1 });
     d.reset({ n: 2, $behavior: { enableMustache: true } });
     expect(d.proxy.n).toBe(2);
   });
 
-  it("sameValueGuard: false の木は同じ値の書き込みも通す（木ごとに違ってよい）", () => {
-    const on = make({ n: 1 });
-    const off = make({ n: 1, $behavior: { sameValueGuard: false } });
-    const landed: Engine[] = [];
-    hooks.written = (engine) => { landed.push(engine); };
+  it("同じ値（プリミティブ）の書き込みは何も起こさない。どの木でも外せない", () => {
+    const e = make({ n: 1 });
+    const landed: unknown[] = [];
+    hooks.written = (_engine, _p, _row, _old, value) => { landed.push(value); };
     try {
-      on.proxy.n = 1;
-      off.proxy.n = 1;
+      e.proxy.n = 1;
+      e.proxy.n = 2;
     } finally {
       hooks.written = null;
     }
-    expect(landed).toEqual([off]);
+    expect(landed).toEqual([2]);
   });
 });
 
@@ -117,6 +120,33 @@ describe("bootstrapState の設定", () => {
       expect(() => setConfig({ [key]: true } as any)).toThrow(core(M.OptionInvalid));
     },
   );
+});
+
+describe("on*#delegate: は delegation の後付けが要る（5.0。core だけのページ）", () => {
+  it("後付けが無ければ、入れる入口を案内して初期化に失敗する。#delegate の無い on*: は要素で聞く", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { el } = mountPage(`<button data-wcs="onclick#delegate: go">x</button>`, { go() {} });
+    await expect(el.connectedCallbackPromise).rejects.toThrow("[wcs/feature-not-installed] #delegate needs the add-on @wcstack/state/features/delegation");
+    error.mockRestore();
+    const seen: unknown[] = [];
+    const { root, el: ok } = mountPage(`<button data-wcs="onclick: go">x</button>`, { go(e: Event) { seen.push(e.currentTarget); } });
+    await ok.connectedCallbackPromise;
+    const button = root.querySelector("button") as HTMLElement;
+    button.click();
+    expect(seen).toEqual([button]);
+  });
+});
+
+describe("script-guard の後付けが無い core だけのページ（5.0）", () => {
+  it("attr.on*: と href の javascript: の URL を、4.x のとおり書く（全部入りの入口は拒む — script-guard.test.ts）", async () => {
+    const { root, el } = mountPage(`<a data-wcs="href: link; attr.onclick: code">x</a>`, { link: "javascript:void(0)", code: "go()" });
+    await el.connectedCallbackPromise;
+    await getBindingsReady(root);
+    const a = root.querySelector("a")!;
+    expect(a.getAttribute("href")).toBe("javascript:void(0)");
+    expect(a.getAttribute("onclick")).toBe("go()");
+    expect(hooks.planned).toBeUndefined();
+  });
 });
 
 describe("$features（読み込む口が無い: 全部入り・バンドラは検査だけ）", () => {

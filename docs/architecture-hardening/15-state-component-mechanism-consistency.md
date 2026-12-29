@@ -1,4 +1,5 @@
 # A consistency audit of state's three component mechanisms
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Written**: 2026-08-05
 - **Status**: an audit record plus **the fixes completed** (2026-08-05 to 06, and §1.7 / §1.8 / §1.9 on 2026-08-10).

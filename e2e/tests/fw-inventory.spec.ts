@@ -31,7 +31,7 @@ test.beforeAll(async () => {
   }
   server = spawn(process.execPath, ["examples/fw-inventory/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, PORT: String(PORT), TICK: "0" },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", PORT: String(PORT), TICK: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)

@@ -29,7 +29,7 @@ let server: ChildProcess;
 test.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/router-admin/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT), DELAY_MS: "0" },
+    env: { ...process.env, WCS_HOST: "127.0.0.1", WCS_LOCAL: "1", PORT: String(PORT), DELAY_MS: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
@@ -461,6 +461,15 @@ test.describe("examples/router-admin", () => {
     await expect(page.locator(".lang-switch")).toHaveAttribute("href", "/ja/products/2/edit");
     await expect(page.locator(".lang-switch")).toHaveAttribute("hreflang", "ja");
 
+    // a number field changed and changed back is no change: since 5.0 it writes a number, which the page compares
+    // with the text it loaded as text
+    const price = page.locator("#edit-price");
+    const loaded = await price.inputValue();
+    await price.fill(String(Number(loaded) + 1));
+    await expect(page.locator("wcs-router")).toHaveAttribute("leave-confirm", "Discard your changes?");
+    await price.fill(loaded);
+    await expect(page.locator("wcs-router")).not.toHaveAttribute("leave-confirm");
+
     await page.locator("#edit-name").fill("Changed");
     await expect(page.locator("wcs-router")).toHaveAttribute("leave-confirm", "Discard your changes?");
     dialogs.answer(false);
@@ -508,6 +517,8 @@ test.describe("examples/router-admin", () => {
 
     // 再読み込みした新規フォームからも保存できる
     await page.goto(`${BASE}/en/products/new`);
+    // 結び付いた見出しを待つ: フォームは状態より先に描かれ、そこで入れた値と押した保存はどこにも届かない
+    await expect(main(page).locator("h1")).toHaveText("New product");
     await page.locator("#new-sku").fill("SKU-500");
     await page.locator("#new-name").fill("Reloaded");
     await page.locator("#new-price").fill("100");

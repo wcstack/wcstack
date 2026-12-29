@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Router } from '../src/components/Router';
 import { createOutlet } from '../src/components/Outlet';
 import { config, setConfig } from '../src/config';
+import { joinInternalPath, normalizeBasename, normalizePathname } from '../src/normalizePathname';
 import * as applyRouteModule from '../src/applyRoute';
 import * as parseModule from '../src/parse';
 import { upgradeProperties } from '../src/protocol/upgradeProperties';
@@ -63,22 +64,14 @@ describe('Router', () => {
   });
 
   describe('private helpers', () => {
-    it('_normalizePathnameがパスを正規化すること', () => {
-      const router = document.createElement('wcs-router') as Router;
+    it('normalizePathnameがパスを正規化すること', () => {
       // 先頭スラッシュ付与、連続スラッシュ削除、末尾スラッシュ削除
-      const normalized = (router as any)._normalizePathname('foo/bar');
-      expect(normalized).toBe('/foo/bar');
-
-      const normalizedWithSlashes = (router as any)._normalizePathname('//foo//bar');
-      expect(normalizedWithSlashes).toBe('/foo/bar');
-
+      expect(normalizePathname('foo/bar')).toBe('/foo/bar');
+      expect(normalizePathname('//foo//bar')).toBe('/foo/bar');
       // ルートパスは "/" のまま
-      const rootPath = (router as any)._normalizePathname('/');
-      expect(rootPath).toBe('/');
-
+      expect(normalizePathname('/')).toBe('/');
       // 末尾の .html は削除
-      const htmlPath = (router as any)._normalizePathname('/app/index.html');
-      expect(htmlPath).toBe('/app');
+      expect(normalizePathname('/app/index.html')).toBe('/app');
     });
 
     it('_getBasenameがbaseタグのパスを返すこと', () => {
@@ -87,7 +80,7 @@ describe('Router', () => {
       base.setAttribute('href', 'http://localhost/app/');
       document.head.appendChild(base);
 
-      // _normalizeBasenameにより末尾スラッシュは削除される
+      // normalizeBasenameにより末尾スラッシュは削除される
       const basename = (router as any)._getBasename();
       expect(basename).toBe('/app');
     });
@@ -117,72 +110,59 @@ describe('Router', () => {
       (globalThis as any).URL = originalURL;
     });
 
-    it('_normalizePathnameが空文字列やhtmlを正規化すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizePathname.bind(router);
-
-      expect(normalize('')).toBe('/');
-      expect(normalize('foo/bar')).toBe('/foo/bar');
-      expect(normalize('/index.html')).toBe('/');
-      expect(normalize('/app/index.html')).toBe('/app');
-      expect(normalize('/foo/')).toBe('/foo');
+    it('normalizePathnameが空文字列やhtmlを正規化すること', () => {
+      expect(normalizePathname('')).toBe('/');
+      expect(normalizePathname('foo/bar')).toBe('/foo/bar');
+      expect(normalizePathname('/index.html')).toBe('/');
+      expect(normalizePathname('/app/index.html')).toBe('/app');
+      expect(normalizePathname('/foo/')).toBe('/foo');
     });
 
-    it('_normalizePathnameがconfig.basenameFileExtensionsに従うこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizePathname.bind(router);
+    it('normalizePathnameがconfig.basenameFileExtensionsに従うこと', () => {
       const originalExts = [...config.basenameFileExtensions];
 
       // .php を追加
       setConfig({ basenameFileExtensions: ['.html', '.php'] });
-      expect(normalize('/app/index.php')).toBe('/app');
-      expect(normalize('/app/page.PHP')).toBe('/app'); // 大文字小文字を区別しない
+      expect(normalizePathname('/app/index.php')).toBe('/app');
+      expect(normalizePathname('/app/page.PHP')).toBe('/app'); // 大文字小文字を区別しない
 
       // .html のみ
       setConfig({ basenameFileExtensions: ['.html'] });
-      expect(normalize('/app/index.php')).toBe('/app/index.php'); // .php は削除されない
+      expect(normalizePathname('/app/index.php')).toBe('/app/index.php'); // .php は削除されない
 
       // 空配列の場合、何も削除しない
       setConfig({ basenameFileExtensions: [] });
-      expect(normalize('/app/index.html')).toBe('/app/index.html');
+      expect(normalizePathname('/app/index.html')).toBe('/app/index.html');
 
       setConfig({ basenameFileExtensions: originalExts });
     });
 
-    it('_normalizeBasenameがconfig.basenameFileExtensionsに従うこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizeBasename.bind(router);
+    it('normalizeBasenameがconfig.basenameFileExtensionsに従うこと', () => {
       const originalExts = [...config.basenameFileExtensions];
 
       // .php を追加
       setConfig({ basenameFileExtensions: ['.html', '.php'] });
-      expect(normalize('/app/index.php')).toBe('/app');
+      expect(normalizeBasename('/app/index.php')).toBe('/app');
 
       // 空配列の場合、何も削除しない
       setConfig({ basenameFileExtensions: [] });
-      expect(normalize('/app/index.html')).toBe('/app/index.html');
+      expect(normalizeBasename('/app/index.html')).toBe('/app/index.html');
 
       setConfig({ basenameFileExtensions: originalExts });
     });
 
-    it('_normalizeBasenameが正規化されること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const normalize = (router as any)._normalizeBasename.bind(router);
-
-      expect(normalize('')).toBe('');
-      expect(normalize('/')).toBe('');
-      expect(normalize('app')).toBe('/app');
-      expect(normalize('/app/')).toBe('/app');
-      expect(normalize('/app/index.html')).toBe('/app');
+    it('normalizeBasenameが正規化されること', () => {
+      expect(normalizeBasename('')).toBe('');
+      expect(normalizeBasename('/')).toBe('');
+      expect(normalizeBasename('app')).toBe('/app');
+      expect(normalizeBasename('/app/')).toBe('/app');
+      expect(normalizeBasename('/app/index.html')).toBe('/app');
     });
 
-    it('_joinInternalPathがベースとパスを結合すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const join = (router as any)._joinInternalPath.bind(router);
-
-      expect(join('', '/about')).toBe('/about');
-      expect(join('/app', '/')).toBe('/app/');
-      expect(join('/app', 'about')).toBe('/app/about');
+    it('joinInternalPathがベースとパスを結合すること', () => {
+      expect(joinInternalPath('', '/about')).toBe('/about');
+      expect(joinInternalPath('/app', '/')).toBe('/app/');
+      expect(joinInternalPath('/app', 'about')).toBe('/app/about');
     });
 
     it('_getOutletが隣接する既存のOutletを返すこと', () => {
@@ -1246,29 +1226,28 @@ describe('Router', () => {
   });
 
   describe('_initialize', () => {
-    it('basenameが空でbaseタグがなくパスが"/"以外の場合、エラーになること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      router.setAttribute('basename', '');
-
-      (router as any)._getBasename = vi.fn(() => '');
-
-      const originalURL = (globalThis as any).URL;
-      class MockURL {
-        pathname = '/other';
-        constructor(_: string) {}
-      }
-      (globalThis as any).URL = MockURL as any;
-
-      let errorThrown = false;
+    // 5.0: with neither the attribute nor a <base href> the basename is empty, whatever the page's URL — the error 4.x threw
+    // there, and the derivation from the URL, are gone (the next describe)
+    it('basenameが空でbaseタグがなくパスが"/"以外でも、初期化でき、ルートを根から当てること', async () => {
+      history.replaceState(null, '', '/other/page');
       try {
+        const router = document.createElement('wcs-router') as Router;
+        const template = document.createElement('template');
+        template.innerHTML = '<div>content</div>';
+        router.appendChild(template);
+        vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
+          (r as any).routeChildNodes.push({ path: '/' });
+          return document.createDocumentFragment();
+        });
+        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
         await (router as any)._initialize();
-      } catch (error) {
-        errorThrown = true;
-        expect((error as Error).message).toBe('[@wcstack/router] wcs-router basename is empty, but current path is not "/".');
+        expect(router.basename).toBe('');
+        expect(applySpy.mock.calls[0][2]).toBe('/other/page');
+        // the hint appended to the error of a first URL that no route matches
+        expect(applySpy.mock.calls[0][5]).toContain('5.0 derives none (docs/migration-v5.md#base-href)');
+      } finally {
+        history.replaceState(null, '', '/');
       }
-      expect(errorThrown).toBe(true);
-
-      (globalThis as any).URL = originalURL;
     });
 
     it('templateとoutletを設定し初期化できること', async () => {
@@ -1316,8 +1295,8 @@ describe('Router', () => {
       expect(router.basename).toBe('/app');
     });
 
-    describe('[wcs/base-href-missing] — URL から導いた basename', () => {
-      async function initAt(path: string, setup: (router: Router) => void = () => {}): Promise<{ router: Router; warned: boolean }> {
+    describe('basename は URL から導かない（5.0）', () => {
+      async function initAt(path: string, setup: (router: Router) => void = () => {}): Promise<{ router: Router; warned: boolean; hint: string | undefined }> {
         history.replaceState(null, '', path);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const router = document.createElement('wcs-router') as Router;
@@ -1329,37 +1308,45 @@ describe('Router', () => {
           (r as any).routeChildNodes.push({ path: '/' });
           return document.createDocumentFragment();
         });
-        vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
+        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
         try {
           await (router as any)._initialize();
-          return { router, warned: warn.mock.calls.some((c) => String(c[0]).includes('[wcs/base-href-missing]')) };
+          return { router, warned: warn.mock.calls.length > 0, hint: applySpy.mock.calls[0][5] as string | undefined };
         } finally {
           warn.mockRestore();
           history.replaceState(null, '', '/');
         }
       }
 
-      it('basename の属性も <base href> も無いディープリンクでは、導いた basename を警告すること', async () => {
-        const { router, warned } = await initAt('/products/3');
-        expect(router.basename).toBe('/products/3');
-        expect(warned).toBe(true);
-      });
-
-      it('basename の属性があれば警告しないこと', async () => {
-        const { warned } = await initAt('/app/products/3', (router) => router.setAttribute('basename', '/app'));
+      it('basename の属性も <base href> も無いディープリンクでは、basename は空で、何も警告しないこと（4.x は URL から導いた）', async () => {
+        const { router, warned, hint } = await initAt('/products/3');
+        expect(router.basename).toBe('');
         expect(warned).toBe(false);
+        expect(hint).toContain('an app served from a folder names it');
       });
 
-      it('<base href> があれば警告しないこと', async () => {
+      it('basename の属性があればそれを使い、ヒントは出ないこと', async () => {
+        const { router, hint } = await initAt('/app/products/3', (router) => router.setAttribute('basename', '/app'));
+        expect(router.basename).toBe('/app');
+        expect(hint).toBe('');
+      });
+
+      it('<base href> があればそれから導き、ヒントは出ないこと（"/" なら空）', async () => {
         const base = document.createElement('base');
-        base.setAttribute('href', '/');
+        base.setAttribute('href', '/app/');
         document.head.appendChild(base);
         try {
-          const { warned } = await initAt('/products/3');
-          expect(warned).toBe(false);
+          const { router, hint } = await initAt('/app/products/3');
+          expect(router.basename).toBe('/app');
+          expect(hint).toBe('');
         } finally {
           base.remove();
         }
+      });
+
+      it('根で開いたときはヒントを出さないこと', async () => {
+        const { hint } = await initAt('/');
+        expect(hint).toBe('');
       });
     });
 

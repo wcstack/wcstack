@@ -4,6 +4,7 @@
  */
 import { chain, hooks, type Feature } from "../hooks";
 import { adoptScope, hydrate, installBuilder, ssrMark } from "../ssr/ssr";
+import { configPerDocument } from "../ssr/config";
 import { defineSsr } from "../ssr/element";
 import { installStateLoader } from "../ssr/load";
 import { registries } from "../element";
@@ -23,6 +24,7 @@ export const ssr: Feature = {
     };
     installBuilder();
     installStateLoader();
+    configPerDocument();
     // `<wcs-ssr>` in every registry `<wcs-state>` is defined in, now and later
     hooks.tags = chain(hooks.tags, defineSsr);
     for (const r of registries()) defineSsr(r);

@@ -1,4 +1,5 @@
 # 実装計画: アプリ作者向けテスト支援と TypeScript の出口
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-08-30 起草、同日アーキテクチャレビュー反映（D8〜D12 追加・実測 12〜14 追加・Phase 2a/4 の前提修正）。**同日 Phase 0〜5 実装完了（ローカルブランチ・未 push・PR 未作成）**: `docs/app-testing-l0` → `feature/lint-strict` → `feature/state-schema-validation` → `feature/wcs-schema` → `feature/tag-name-map` → `feature/testing-package` → `feature/wcs-tsc`（P2a 以降は積み上げ。P0 は P4 に cherry-pick 済み）。各 Phase の実装時発見は各節末尾に記録。指摘「型安全とテスト支援がアプリ作者に届いていない」（①`@wcstack/testing` 相当が無い／②型は VSCode 拡張の診断のみ・CI では `@wcstack/lint` が唯一の網）への対処を、実測で補正した上で 6 案（L0 / T2 / T1 / T3 / L1 / T4）に分解し、着手可能なタスク粒度・受け入れ条件・完了条件に展開した手順書。
 - **届ける相手（2 種類・区別して扱う）**: **(A) CDN のみ**（Import Map / `https://esm.run/...`、tsc を回さない・wcstack の主利用者）と **(B) npm + tsc**（`@wcstack/*` を install し `tsconfig.json` を持つ）。Phase 0 / 1 / 2 は A・B 双方に届く（HTML と manifest だけで成立）。**Phase 3 / 5 は B にしか届かない**（Phase 3 の augmentation はパッケージの `.d.ts` がプログラムに載って初めて効き、URL import では tsc に到達しない。Phase 5 は `tsconfig.json` の `include` を要求する）。各 Phase の見出しに対象を付す。

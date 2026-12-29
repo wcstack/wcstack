@@ -32,9 +32,9 @@ function editDistance(a: string, b: string, max: number): number {
 
 /**
  * The nearest candidate within edit distance 2 as ` Did you mean "<best>"?`, or `""` when there is
- * none. An empty input (a trailing `a|` pipe) gets no suggestion.
+ * none (`max`: a shorter distance). An empty input (a trailing `a|` pipe) gets no suggestion.
  */
-export function didYouMean(input: string, candidates: Iterable<string>): string {
+export function didYouMean(input: string, candidates: Iterable<string>, max = 2): string {
   if (input.length === 0) {
     return "";
   }
@@ -45,7 +45,7 @@ export function didYouMean(input: string, candidates: Iterable<string>): string 
   }
   const folded = input.toLowerCase();
   let best: string | null = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const candidate of candidates) {
     const distance = editDistance(folded, candidate.toLowerCase(), 2);
     if (distance < bestDistance) {

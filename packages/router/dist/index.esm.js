@@ -1,17 +1,12 @@
-const _config = {
-    tagNames: {
-        route: "wcs-route",
-        router: "wcs-router",
-        outlet: "wcs-outlet",
-        layout: "wcs-layout",
-        layoutOutlet: "wcs-layout-outlet",
-        link: "wcs-link",
-        head: "wcs-head",
-        guardHandler: "wcs-guard-handler"
-    },
-    enableShadowRoot: false,
-    basenameFileExtensions: [".html"]
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -24,8 +19,6 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
-    // basenameFileExtensions is an array: clone it as one, or getConfig() would hand out
-    // { "0": ".html" }, which for…of cannot iterate. deepFreeze freezes it like any object.
     if (Array.isArray(obj))
         return obj.map((item) => deepClone(item));
     const clone = {};
@@ -34,51 +27,75 @@ function deepClone(obj) {
     }
     return clone;
 }
-let frozenConfig = null;
-// 後方互換のため config もエクスポート（読み取り専用として使用）
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapRouter` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/router] bootstrapRouter: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
+const store = createConfigStore({
+    tagNames: {
+        route: "wcs-route",
+        router: "wcs-router",
+        outlet: "wcs-outlet",
+        layout: "wcs-layout",
+        layoutOutlet: "wcs-layout-outlet",
+        link: "wcs-link",
+        head: "wcs-head",
+        guardHandler: "wcs-guard-handler"
+    },
+    enableShadowRoot: false,
+    basenameFileExtensions: [".html"]
+}, "[@wcstack/router] bootstrapRouter");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
 var name = "@wcstack/router";
-var version = "4.34.0";
+var version = "5.3.0";
 var pkg = {
 	name: name,
 	version: version};
@@ -103,9 +120,13 @@ function raiseError(message, options) {
 
 class GuardCancel extends Error {
     fallbackPath;
-    constructor(message, fallbackPath) {
+    /** guard 関数が投げた（または reject した）ときの、その中身。runGuardPhase が報告する */
+    failure;
+    constructor(message, fallbackPath, failure) {
         super(message);
         this.fallbackPath = fallbackPath;
+        if (failure !== undefined)
+            this.failure = failure;
     }
 }
 
@@ -404,6 +425,19 @@ function normalizeBasename(path) {
     if (p === "/")
         return "";
     return p;
+}
+/**
+ * basename と内部ターゲットパスを結合して正規化済みフルパスを返す。
+ * Router と Link で共通使用する。
+ */
+function joinInternalPath(basename, to) {
+    const base = normalizeBasename(basename);
+    const path = normalizePathname(to.startsWith("/") ? to : "/" + to);
+    if (!base)
+        return path;
+    if (path === "/")
+        return base + "/";
+    return base + path;
 }
 
 const weights = {
@@ -746,6 +780,8 @@ class RouteCore extends EventTarget {
      * - falsy（false / undefined / null / ""）→ `guard` 属性のパスへ
      * - オブジェクト → 許可し、ロード済みデータとして返す（runGuardPhase が集約）
      * - true → 許可（データ無し = null）
+     * - 例外・reject → falsy と同じく `guard` 属性のパスへ（5.0 から。読み込めなかったガードと同じく閉じる側に倒す。
+     *   それまでは遷移ごと失敗し、URL だけ変わって前の画面が残った — #1010）。報告は runGuardPhase
      */
     async guardCheck(matchResult) {
         if (this._hasGuard && this._waitForSetGuardHandler) {
@@ -754,7 +790,13 @@ class RouteCore extends EventTarget {
         if (this._guardHandler) {
             const toPath = matchResult.path;
             const fromPath = matchResult.lastPath;
-            const result = await this._guardHandler(toPath, fromPath, createGuardContext(matchResult));
+            let result;
+            try {
+                result = await this._guardHandler(toPath, fromPath, createGuardContext(matchResult));
+            }
+            catch (error) {
+                throw new GuardCancel('Navigation cancelled: the guard failed.', this._guardFallbackPath, { error });
+            }
             if (typeof result === 'string' && result !== '') {
                 throw new GuardCancel('Navigation cancelled by guard.', result);
             }
@@ -777,18 +819,26 @@ class RouteCore extends EventTarget {
  * サーバー（_renderForSsr）が書き、クライアント（_hydrateFromSsr / Link の採用）が
  * 読む。キーは route の absolutePath — placeholder の UUID はパースごとに再生成され
  * サーバーとクライアントで一致しないため、同一 template から決定的に導ける
- * absolutePath だけが突合キーになれる。
+ * absolutePath だけが突合キーになれる（親と同じになるときの区別は routeKey）。
  */
 /** サーバー描画済み outlet の目印（要素属性） */
 const SSR_OUTLET_ATTR = 'data-wcs-ssr';
 /** Link がサーバーで生成した anchor の目印（要素属性）。クライアントが採用して外す */
 const SSR_LINK_ATTR = 'data-wcs-ssr-link';
-/** route placeholder コメントの安定キー形式（`@@wcs-route-ph:<absolutePath>`） */
+/** route placeholder コメントの安定キー形式（`@@wcs-route-ph:<key>`） */
 const ROUTE_PH_PREFIX = '@@wcs-route-ph:';
-/** 表示中ルート内容の開始マーカー（`@@wcs-route-start:<absolutePath>`） */
+/** 表示中ルート内容の開始マーカー（`@@wcs-route-start:<key>`） */
 const ROUTE_START_PREFIX = '@@wcs-route-start:';
-/** 表示中ルート内容の終了マーカー（`@@wcs-route-end:<absolutePath>`） */
+/** 表示中ルート内容の終了マーカー（`@@wcs-route-end:<key>`） */
 const ROUTE_END_PREFIX = '@@wcs-route-end:';
+/**
+ * マーカーに書く、ルートのキー: absolutePath。`/` の下の index ルートだけは親と同じパスになるので、
+ * 親のキーに `/` を足して分ける（`/` と `//`。パスには現れない形）。
+ */
+function routeKey(route) {
+    const parent = route.routeParentNode;
+    return parent !== null && parent.absolutePath === route.absolutePath ? `${routeKey(parent)}/` : route.absolutePath;
+}
 
 // NOTE: `static wcBindable` は宣言しない — RouteCore.ts 冒頭の NOTE を参照
 // （docs/router-state-contract-design.md §5.1 / D2）。
@@ -832,7 +882,7 @@ class Route extends HTMLElement {
     /** ルートの内容の終わり（IRoute.endMarker。文面は SSR の終了マーカーと同じ） */
     get endMarker() {
         if (typeof this._endMarker === 'undefined') {
-            this._endMarker = document.createComment(`${ROUTE_END_PREFIX}${this.absolutePath}`);
+            this._endMarker = document.createComment(`${ROUTE_END_PREFIX}${routeKey(this)}`);
         }
         return this._endMarker;
     }
@@ -1120,13 +1170,26 @@ function trustAuthoredHTML(html) {
     return html;
 }
 
-const cache = new Map();
+/**
+ * 読み込んだレイアウトのファイル（`src` → 中身）。文書ごとに持つ: サーバーは描画ごとに文書を作り、同じ `src` が
+ * 指すファイルは、ページの URL（ホスト）やリクエストの時刻で変わる。プロセスに 1 つだったときは、後のページが
+ * 最初に描いたページのレイアウトになった。
+ */
+const caches = new WeakMap();
+function layoutCache() {
+    let cache = caches.get(document);
+    if (cache === undefined) {
+        cache = new Map();
+        caches.set(document, cache);
+    }
+    return cache;
+}
 class Layout extends HTMLElement {
     _uuid = getUUID();
     constructor() {
         super();
     }
-    async _loadTemplateFromSource(source) {
+    async _loadTemplateFromSource(source, cache) {
         try {
             const response = await fetch(source);
             if (!response.ok) {
@@ -1161,12 +1224,13 @@ class Layout extends HTMLElement {
         // 共有 identity policy で署名してよい層（docs/csp.md §7）。利用側が独自 policy を
         // 注入していればそちらが優先される。
         if (source) {
+            const cache = layoutCache();
             if (cache.has(source)) {
                 template.innerHTML = trustAuthoredHTML(cache.get(source) || '');
             }
             else {
                 // _loadTemplateFromSource は内部で cache.set を実行する
-                template.innerHTML = trustAuthoredHTML(await this._loadTemplateFromSource(source) || '');
+                template.innerHTML = trustAuthoredHTML(await this._loadTemplateFromSource(source, cache) || '');
             }
         }
         else if (layoutId) {
@@ -1468,22 +1532,68 @@ function wasBoundBy(subtree) {
 }
 
 /**
+ * SSR モード判定。@wcstack/server の renderToString がレンダリング中の document
+ * 要素へ `data-wcs-server` 属性を設定する。state 側（packages/state/src/config.ts の
+ * inSsr）と同じ規約 — パッケージ間 import はせず、属性規約で合意する
+ * （docs/ssr-router-design.md §3.2）。
+ *
+ * キャッシュしない: SSR モードはプロセスの属性ではなく「現在の document」の属性。
+ * サーバーレンダリングの後、同一プロセスでクライアント側の起動（SSR→hydrate の
+ * e2e）が走り得るため、呼び出しごとに現在の document を見る。
+ */
+function inSsr() {
+    const html = document.documentElement;
+    return html ? html.hasAttribute('data-wcs-server') : false;
+}
+
+/**
  * binder への宣言: router はルートの範囲（placeholder 〜 終了マーカー）を持ち運ぶ
  * （hideRoute / showRoute）。範囲の中に描かれたもの（直下の構造テンプレートの行・枝）も
  * 一緒に出入りするので、binder はそうしたテンプレートを描いてよい（docs/binder-protocol-design.md §2）。
  */
 const ROUTE_RANGE = { range: true };
+/** state が束縛に置き換えるコメント（`<!--@@: path-->` / `<!--@@wcs-text: path-->`）。router の印（`@@route:`）は当たらない */
+const COMMENT_BINDING = /^\s*@@\s*(?:wcs-text)?\s*:/;
+/** 要素に包まれていない、束縛を書いたノード（`{{ }}` のあるテキスト、束縛のコメント）か */
+function isBareBinding(node) {
+    return node.nodeType === 3 ? node.data.includes("{{")
+        : node.nodeType === 8 && COMMENT_BINDING.test(node.data);
+}
 /**
- * 文書に置いたノードの要素を、範囲を持ち運ぶ宣言付きで binder へ渡す（挿入の後に渡す — D5）。
+ * 文書に置いた 1 ノードを、範囲を持ち運ぶ宣言付きで binder へ渡す（文書に居なければ渡さない）。
+ *
+ * サーバーでは、要素に包まれていないテキストの `{{ }}` も渡す。クライアントの着地のルートでは state の最初の
+ * 走査が束ねるが、サーバーではその走査が router の挿入より先に終わり、波括弧のまま出力された。binder が
+ * 受け取るのは要素だけなので、渡す間だけ要素で包む。クライアントでは渡さない（ナビゲーションでは
+ * 束ねられない — README「Where route content lives」）。
+ *
+ * 二度は束ねない: state は束ねたノードを新しいノードで置き換えるので、元のノードは文書に居ない（値に
+ * `{{` があっても、マークアップとして読まれない）。state がまだマウントしていなければ、包みは外れた後で
+ * 捨てられ、テキストは最初の走査が拾う。
+ */
+function offerNode(node) {
+    if (!node.isConnected)
+        return;
+    if (node.nodeType === 1) {
+        bindSubtree(node, ROUTE_RANGE);
+    }
+    else if (inSsr() && isBareBinding(node) && getBinder() !== null) {
+        const wrapper = document.createElement("span");
+        node.parentNode.replaceChild(wrapper, node);
+        wrapper.appendChild(node);
+        bindSubtree(wrapper);
+        wrapper.replaceWith(...Array.from(wrapper.childNodes));
+    }
+}
+/**
+ * 文書に置いたノードを binder へ渡す（挿入の後に渡す — D5）。
  * binder が居なければ渡さない: 保留キューに溜めず、後から来る state の最初の走査が拾う。
  */
 function offerToBinder(nodes) {
     if (getBinder() === null)
         return;
     for (const node of nodes) {
-        if (node.nodeType === 1) {
-            bindSubtree(node, ROUTE_RANGE);
-        }
+        offerNode(node);
     }
 }
 /** The placeholders and end marks of a route's descendants */
@@ -1603,10 +1713,15 @@ function warnNoDefaultSlot(outlet) {
         `Put a <slot></slot> where the page goes.`, outlet);
 }
 class LayoutOutlet extends HTMLElement {
+    /**
+     * readiness プロトコルの「接続の後に始めた仕事」: `src` のレイアウトの読み込み。サーバーはこれを待ってから
+     * 直列化する（@wcstack/server の README「Custom Element Waiting」）。以前は待たず、outlet は空のまま出力された。
+     * 読み込みの失敗は待ち終わりで、outlet は空のまま。
+     */
+    static hasPendingPromise = true;
+    _pending = null;
     _layout = null;
     _initialized = false;
-    _initializing = false;
-    _disconnectedDuringInit = false;
     _layoutChildNodes = [];
     constructor() {
         super();
@@ -1624,88 +1739,86 @@ class LayoutOutlet extends HTMLElement {
     get name() {
         return this.layout.name;
     }
+    /** 実行中のレイアウトの読み込みと配置。無ければ null */
+    get pendingPromise() {
+        return this._pending;
+    }
     async _initialize() {
-        this._initializing = true;
-        try {
-            this._initialized = true;
-            // attachShadow は冪等にする: 一度 await loadTemplate() 中に切断されると
-            // _initialized = false で戻され、再 connect 時に _initialize() が再度走るが、
-            // その時点で shadowRoot は既に存在しているため、再度 attachShadow すると
-            // InvalidStateError になる。
-            if (this.layout.enableShadowRoot && !this.shadowRoot) {
-                this.attachShadow({ mode: 'open' });
+        this._initialized = true;
+        // attachShadow は冪等にする: 一度 await loadTemplate() 中に切断されると
+        // _initialized = false で戻され、再 connect 時に _initialize() が再度走るが、
+        // その時点で shadowRoot は既に存在しているため、再度 attachShadow すると
+        // InvalidStateError になる。
+        if (this.layout.enableShadowRoot && !this.shadowRoot) {
+            this.attachShadow({ mode: 'open' });
+        }
+        const template = await this.layout.loadTemplate();
+        // await 中に切断された場合は DOM 副作用を残さず、次回再接続時に再初期化させる
+        if (!this.isConnected) {
+            this._initialized = false;
+            return;
+        }
+        if (this.shadowRoot) {
+            this.shadowRoot.appendChild(template.content.cloneNode(true));
+            const unslotted = [];
+            for (const childNode of Array.from(this.layout.childNodes)) {
+                this._layoutChildNodes.push(childNode);
+                if (!(childNode instanceof Element) || !childNode.getAttribute('slot'))
+                    unslotted.push(childNode);
+                this.appendChild(childNode);
             }
-            const template = await this.layout.loadTemplate();
-            // await 中に切断された場合は DOM 副作用を残さず、次回再接続時に再初期化させる
-            if (!this.isConnected) {
-                this._initialized = false;
-                return;
-            }
-            if (this.shadowRoot) {
-                this.shadowRoot.appendChild(template.content.cloneNode(true));
-                const unslotted = [];
-                for (const childNode of Array.from(this.layout.childNodes)) {
-                    this._layoutChildNodes.push(childNode);
-                    if (!(childNode instanceof Element) || !childNode.getAttribute('slot'))
-                        unslotted.push(childNode);
-                    this.appendChild(childNode);
+            if (!this.shadowRoot.querySelector('slot:not([name]), slot[name=""]') && hasContent(unslotted))
+                warnNoDefaultSlot(this);
+            warnStrayOutlets(this.shadowRoot);
+        }
+        else {
+            const fragmentForTemplate = template.content.cloneNode(true);
+            const slotElementBySlotName = new Map();
+            fragmentForTemplate.querySelectorAll('slot').forEach((slotElement) => {
+                const slotName = slotElement.getAttribute('name') || '';
+                if (!slotElementBySlotName.has(slotName)) {
+                    slotElementBySlotName.set(slotName, slotElement);
                 }
-                if (!this.shadowRoot.querySelector('slot:not([name]), slot[name=""]') && hasContent(unslotted))
-                    warnNoDefaultSlot(this);
-                warnStrayOutlets(this.shadowRoot);
-            }
-            else {
-                const fragmentForTemplate = template.content.cloneNode(true);
-                const slotElementBySlotName = new Map();
-                fragmentForTemplate.querySelectorAll('slot').forEach((slotElement) => {
-                    const slotName = slotElement.getAttribute('name') || '';
-                    if (!slotElementBySlotName.has(slotName)) {
-                        slotElementBySlotName.set(slotName, slotElement);
-                    }
-                    else {
-                        console.warn(`${config.tagNames.layoutOutlet} duplicate slot name "${slotName}" in layout template.`);
-                    }
-                });
-                const fragmentBySlotName = new Map();
-                const fragmentForChildNodes = document.createDocumentFragment();
-                for (const childNode of Array.from(this.layout.childNodes)) {
-                    this._layoutChildNodes.push(childNode);
-                    if (childNode instanceof Element) {
-                        const slotName = childNode.getAttribute('slot') || '';
-                        if (slotName.length > 0 && slotElementBySlotName.has(slotName)) {
-                            if (!fragmentBySlotName.has(slotName)) {
-                                fragmentBySlotName.set(slotName, document.createDocumentFragment());
-                            }
-                            fragmentBySlotName.get(slotName)?.appendChild(childNode);
-                            continue;
+                else {
+                    console.warn(`${config.tagNames.layoutOutlet} duplicate slot name "${slotName}" in layout template.`);
+                }
+            });
+            const fragmentBySlotName = new Map();
+            const fragmentForChildNodes = document.createDocumentFragment();
+            for (const childNode of Array.from(this.layout.childNodes)) {
+                this._layoutChildNodes.push(childNode);
+                if (childNode instanceof Element) {
+                    const slotName = childNode.getAttribute('slot') || '';
+                    if (slotName.length > 0 && slotElementBySlotName.has(slotName)) {
+                        if (!fragmentBySlotName.has(slotName)) {
+                            fragmentBySlotName.set(slotName, document.createDocumentFragment());
                         }
-                    }
-                    fragmentForChildNodes.appendChild(childNode);
-                }
-                for (const [slotName, slotElement] of slotElementBySlotName) {
-                    const fragment = fragmentBySlotName.get(slotName);
-                    if (fragment) {
-                        slotElement.replaceWith(fragment);
+                        fragmentBySlotName.get(slotName)?.appendChild(childNode);
+                        continue;
                     }
                 }
-                const defaultSlot = slotElementBySlotName.get('');
-                if (defaultSlot) {
-                    defaultSlot.replaceWith(fragmentForChildNodes);
-                }
-                else if (hasContent(fragmentForChildNodes.childNodes)) {
-                    warnNoDefaultSlot(this);
-                }
-                this.appendChild(fragmentForTemplate);
-                warnStrayOutlets(this);
+                fragmentForChildNodes.appendChild(childNode);
             }
-            // 置いた後で binder へ渡す（D5）。遷移で入ったルートの内容は router が渡す時点では文書の外で、
-            // レイアウトのテンプレート自身の束縛もここでしか渡せない（shadow root の中は対象外）。light DOM は
-            // 初期化の前は空なので、子が置いたもの。写して回す（渡した直下の for: が行を足すと番号がずれる）
-            offerToBinder(Array.from(this.childNodes));
+            for (const [slotName, slotElement] of slotElementBySlotName) {
+                const fragment = fragmentBySlotName.get(slotName);
+                if (fragment) {
+                    slotElement.replaceWith(fragment);
+                }
+            }
+            const defaultSlot = slotElementBySlotName.get('');
+            if (defaultSlot) {
+                defaultSlot.replaceWith(fragmentForChildNodes);
+            }
+            else if (hasContent(fragmentForChildNodes.childNodes)) {
+                warnNoDefaultSlot(this);
+            }
+            this.appendChild(fragmentForTemplate);
+            warnStrayOutlets(this);
         }
-        finally {
-            this._initializing = false;
-        }
+        // 置いた後で binder へ渡す（D5）。遷移で入ったルートの内容は router が渡す時点では文書の外で、
+        // レイアウトのテンプレート自身の束縛もここでしか渡せない（shadow root の中は対象外）。light DOM は
+        // 初期化の前は空なので、子が置いたもの。写して回す（渡した直下の for: が行を足すと番号がずれる）
+        offerToBinder(Array.from(this.childNodes));
     }
     async connectedCallback() {
         // レイアウトの無い outlet: サーバーが描いた <wcs-layout-outlet> がクライアントで upgrade された（router は
@@ -1715,18 +1828,13 @@ class LayoutOutlet extends HTMLElement {
         if (this._layout === null)
             return;
         if (!this._initialized) {
-            this._disconnectedDuringInit = false;
-            await this._initialize();
-            // 初期化中（await 中）に切断された場合は副作用を残さない
-            if (this._disconnectedDuringInit || !this.isConnected) {
-                return;
+            this._pending = this._initialize();
+            try {
+                await this._pending;
             }
-        }
-    }
-    disconnectedCallback() {
-        // _initialize 中（await 中）に呼ばれた場合はフラグを立てて再 connect 時に init を許可する
-        if (this._initializing) {
-            this._disconnectedDuringInit = true;
+            finally {
+                this._pending = null;
+            }
         }
     }
     assignParams(params) {
@@ -1758,15 +1866,15 @@ const CSP_GUIDE = "https://github.com/wcstack/wcstack/blob/main/docs/csp.md";
  * 元のエラーを主にして CSP は参照先を添えるに留める。
  *
  * blob: の import は、router を読み込んだ `<script>` の nonce を引き継ぐので、そこに nonce を
- * 付ければ通る（docs/csp.md §5）。ガードは state と違ってインライン専用（`<wcs-route>` 直下の
- * `<script>`）なので、`src=` に逃がすという回避策が無い。nonce を付けられない構成で CSP を敷くなら、
- * blob: の許可が必須になる。
+ * 付ければ通る（docs/csp.md §5）。nonce を付けられない構成なら、`src=` で外部ファイルに出せば
+ * blob: を経由しない（5.0、#1003）。
  */
 function describeImportFailure(error, firstError, cspBlocked) {
     if (cspBlocked) {
         return `The guard <script> was blocked by Content-Security-Policy. ` +
-            `Guard scripts are inline-only and are evaluated through a blob: URL: ` +
-            `give the page's nonce to the <script> that loads @wcstack/router, or allow blob: in script-src. See ${CSP_GUIDE}`;
+            `An inline guard script is evaluated through a blob: URL: move it to a file ` +
+            `(<${config.tagNames.guardHandler} src="./guard.js">), give the page's nonce to the <script> that loads @wcstack/router, ` +
+            `or allow blob: in script-src. See ${CSP_GUIDE}`;
     }
     const detail = `loadGuardHandler: failed to import guard script. ` +
         `data: URL error: ${error?.message ?? String(error)}` +
@@ -1778,9 +1886,26 @@ function describeImportFailure(error, firstError, cspBlocked) {
         return `${detail}. A guard <script> is evaluated from a blob: URL, against which a relative or ` +
             `root-relative import ("./x.js", "/js/x.js") does not resolve: import a full URL inside the guard function — ` +
             `await import(new URL("/js/x.js", location.href).href) — or a name the page's import map gives ` +
-            `({ "imports": { "@app/": "/js/" } }).`;
+            `({ "imports": { "@app/": "/js/" } }) — or move the guard to a file (<${config.tagNames.guardHandler} src="./guard.js">), ` +
+            `whose imports resolve against it.`;
     }
     return `${detail}. If this page sets a Content-Security-Policy, see ${CSP_GUIDE}`;
+}
+/**
+ * `src=` のガード: `<wcs-state src>` と同じく、文書の基準 URL で解決して import する。サーバーでは、
+ * レンダラーがその URL に当てるローカルのモジュールを読む（Node のローダーは http: を読めない）。
+ */
+async function importFile(src) {
+    const url = new URL(src, document.baseURI).href;
+    const target = globalThis[Symbol.for("wcstack.ssr.resolveModule")]?.(url) ?? url;
+    let mod;
+    try {
+        mod = await import(/* @vite-ignore */ target);
+    }
+    catch (e) {
+        raiseError(`loadGuardHandler: failed to import "${src}" (${url}): ${e?.message ?? String(e)}`, { cause: e });
+    }
+    return typeof mod.default === "function" ? mod.default : null;
 }
 async function importModule(script, route) {
     let scriptModule = null;
@@ -1817,8 +1942,14 @@ async function importModule(script, route) {
             }
         }
         if (!scriptModule) {
-            // Fallback: Base64 data: URL (for test environments)
-            const b64 = btoa(String.fromCodePoint(...new TextEncoder().encode(scriptText)));
+            // Fallback: Base64 data: URL (for test environments). The bytes go into the binary string in chunks: spread
+            // into one call (String.fromCodePoint(...bytes)), every byte was an argument, and a script past some tens of
+            // kilobytes went over the engine's limit — a RangeError, and the guard never loaded (5.0)
+            const bytes = new TextEncoder().encode(scriptText);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000)
+                binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            const b64 = btoa(binary);
             try {
                 scriptModule = await import(`data:application/javascript;base64,${b64}`);
             }
@@ -1840,14 +1971,14 @@ async function importModule(script, route) {
     }
     return null;
 }
-function loadGuardHandler(script, route) {
-    importModule(script, route).then(handler => {
+function loadGuardHandler(source, route) {
+    (typeof source === "string" ? importFile(source) : importModule(source, route)).then(handler => {
         if (handler) {
             route.guardHandler = handler;
         }
         else {
             // default export が関数でない: 黙ってリダイレクトに倒すと理由が分からないので知らせる
-            console.error(`${config.tagNames.guardHandler}: the <script type="module"> has no default-exported function, so the route's guard redirects every navigation.`);
+            console.error(`${config.tagNames.guardHandler}: ${typeof source === "string" ? `"${source}"` : `the <script type="module">`} has no default-exported function, so the route's guard redirects every navigation.`);
             // ハンドラが取得できなかった場合は guardCheck の待ちを解除する
             route.notifyGuardHandlerLoadFailed();
         }
@@ -1902,7 +2033,7 @@ async function _parseNode(routerNode, node, routeParentNode, routesByPath) {
             const tagName = element.tagName.toLowerCase();
             if (tagName === config.tagNames.route) {
                 const childFragment = document.createDocumentFragment();
-                // Move child nodes to fragment to avoid duplication of
+                // Move child nodes to a fragment before cloning to avoid duplicating children
                 for (const childNode of Array.from(element.childNodes)) {
                     childFragment.appendChild(childNode);
                 }
@@ -1923,17 +2054,18 @@ async function _parseNode(routerNode, node, routeParentNode, routesByPath) {
                 // （README は外に置けば無視されると書いていた）。どちらでもない形と、守れない形は黙らない — その
                 // ルートは守られず、保護したページが見えるので console.error（docs/mistake-catalogue.md）
                 const route = routeParentNode ?? previousRoute;
-                const script = element.querySelector('script[type="module"]');
+                // `src` が先、無ければ中のスクリプト（`<wcs-state>` と同じ順）。空の `src` は無いのと同じ
+                const source = element.getAttribute("src") || element.querySelector('script[type="module"]');
                 if (route === null) {
                     console.error(`[@wcstack/router] [wcs/guard-handler-ignored] A <${config.tagNames.guardHandler}> outside a <${config.tagNames.route}> guards nothing: put it inside the route it guards.`);
                 }
-                else if (!script) {
+                else if (!source) {
                     // スクリプトの無いハンドラは、読み込めなかったハンドラと同じく閉じる側に倒す: 守るはずのページを開けない。
                     // バンドラが HTML のインラインスクリプトを取り去ると、この形になる。以前は「守られない」と知らせて開け、
                     // `guard` 属性があれば知らせとは逆に、来ないハンドラを待って描かなかった（docs/seam-apps.md、prod-booking）
                     route.enableGuard();
                     route.notifyGuardHandlerLoadFailed();
-                    console.error(`[@wcstack/router] [wcs/guard-handler-ignored] The <${config.tagNames.guardHandler}> of route "${route.absolutePath}" has no <script type="module">, so its guard cannot run: every navigation into the route is redirected to "${route.getAttribute("guard") || "/"}".`);
+                    console.error(`[@wcstack/router] [wcs/guard-handler-ignored] The <${config.tagNames.guardHandler}> of route "${route.absolutePath}" has no src and no <script type="module">, so its guard cannot run: every navigation into the route is redirected to "${route.getAttribute("guard") || "/"}".`);
                 }
                 else {
                     if (routeParentNode === null) {
@@ -1943,13 +2075,13 @@ async function _parseNode(routerNode, node, routeParentNode, routesByPath) {
                     // 最初のナビゲーションの guard 相がハンドラを待てるように。属性が無いと待たずに通し、
                     // 最初の表示だけ守られなかった（docs/seam-apps.md、router-auth）
                     route.enableGuard();
-                    loadGuardHandler(script, route);
+                    loadGuardHandler(source, route);
                 }
                 continue;
             }
             else if (tagName === "template") {
                 // 不透明な葉として扱う。<template> の子は childNodes ではなく .content に
-                // 居るため、汎用の再構築（_parseNode → innerHTML = "" → appendChild）に
+                // 居るため、汎用の再構築（_parseNode → replaceChildren → appendChild）に
                 // 通すと content が空になり、ルート内容に書かれた state の構造テンプレート
                 // （for / if）を黙って破壊する。route 定義は template の中には置けない
                 // （inert）ので、中を辿る理由も無い。
@@ -1958,12 +2090,12 @@ async function _parseNode(routerNode, node, routeParentNode, routesByPath) {
             }
             else if (tagName === config.tagNames.layout) {
                 // <wcs-layout> は他の case と異なり element と appendNode が別物になる。
-                // - element: cloneElement (Layout 本体)。後続の `element.innerHTML = ""; element.appendChild(children)`
+                // - element: cloneElement (Layout 本体)。後続の `element.replaceChildren(); element.appendChild(children)`
                 //   で再帰結果が Layout 内に流し込まれる。Layout はそれを slot 投影に使う。
                 // - appendNode: layoutOutlet。最終的に fragment へ挿入されるのは layoutOutlet で、
                 //   layoutOutlet が element (Layout) を参照して投影を行う。
                 const childFragment = document.createDocumentFragment();
-                // Move child nodes to fragment to avoid duplication of
+                // Move child nodes to a fragment before cloning to avoid duplicating children
                 for (const childNode of Array.from(element.childNodes)) {
                     childFragment.appendChild(childNode);
                 }
@@ -1995,6 +2127,55 @@ async function parse(routerNode) {
     const fr = await _parseNode(routerNode, routerNode.template.content, null, routesByPath);
     return fr;
 }
+
+/** What `<wcs-router>` declares: its class takes it, and so does the element drawn without a DOM (server-lite.ts). */
+const routerBindable = {
+    protocol: "wc-bindable",
+    version: 1,
+    properties: [
+        { name: "navigateUrl", event: "wcs-router:navigate-url-changed", semantics: "state" },
+        { name: "replaceUrl", event: "wcs-router:replace-url-changed", semantics: "state" },
+        { name: "path", event: "wcs-router:path-changed", semantics: "state" },
+        // 観測面（docs/router-state-contract-design.md §3.1）— output-only
+        // （properties のみ・inputs に無い）。state 側の既存規範により authority は
+        // element（attach 時に要素の現在値を読む）となり、state→element 書き込みは
+        // 恒久ブロックされる。params-changed の detail は { params, typedParams }
+        // なので、両プロパティとも getter で分派する。
+        { name: "params", event: "wcs-router:params-changed", semantics: "state",
+            getter: (e) => e.detail.params },
+        { name: "typedParams", event: "wcs-router:params-changed", semantics: "state",
+            getter: (e) => e.detail.typedParams },
+        { name: "searchParams", event: "wcs-router:search-changed", semantics: "state" },
+        { name: "routeName", event: "wcs-router:route-name-changed", semantics: "state" },
+        // guard 関数がオブジェクトを返したナビゲーションのロード済みデータ（loader）。
+        // output-only。データ無しのナビゲーションでは null に戻る
+        { name: "data", event: "wcs-router:data-changed", semantics: "state" },
+        // leaveHold が止めているナビゲーションの行き先（navigate() が受ける形 — basename の下のパスとクエリと
+        // フラグメント）。止めていなければ null。output-only。ページはこれで自分のダイアログを出す（§5.28）
+        { name: "leaving", event: "wcs-router:leaving-changed", semantics: "state" },
+    ],
+    // `navigateUrl` は observable output であると同時に settable な書き込み面でもある
+    // （setter が navigate() を起動し、完了後に自分で null へ戻す）。properties にだけ
+    // 宣言すると binding core は output-only とみなし、state → element の書き込みを
+    // 抑止するため、state 経由のプログラム遷移が成立しなくなる。`path` は setter が
+    // navigate せず内部値の反映だけなので、意図的に output のままにしている。
+    inputs: [
+        { name: "basename", attribute: "basename" },
+        { name: "navigateUrl" },
+        { name: "replaceUrl" },
+        { name: "leaveConfirm", attribute: "leave-confirm" },
+        { name: "leaveHold", attribute: "leave-hold" },
+    ],
+    commands: [
+        { name: "navigate", async: true },
+        { name: "replace", async: true },
+        // leaving への答え: 止めたナビゲーションをそのまま行う / 捨てる
+        { name: "proceed", async: true },
+        { name: "stay" },
+    ],
+};
+/** `leaveConfirm = true` で聞く文言（ページの言語で聞くなら文字列を束ねる） */
+const DEFAULT_LEAVE_CONFIRM = "Leave this page? Changes you made may not be saved.";
 
 /**
  * route commit 後のオプトイン a11y ポリシー適用（docs/a11y-design.md §3-4 / D1〜D3）。
@@ -2490,7 +2671,7 @@ function bindRouteContent(route) {
  * ガード相の単独実装。何も触らずに全ルートの guardCheck を待ち、GuardCancel なら
  * フォールバックへの再ナビゲートを予約して false を返す。
  *
- * リダイレクトは設計どおりの使い方なので、コンソールには何も出さない。履歴は**置き換える** —
+ * リダイレクトは設計どおりの使い方なので、コンソールには何も出さない（ガードが例外を投げたときだけ、それを報告する）。履歴は**置き換える** —
  * 守られた URL は表示されていないので「戻る」の行き先にしない（push だと、戻るたびに同じ
  * リダイレクトへ戻される）。初期化（connectedCallbackPromise）の後で行う — 初期化中の遷移は
  * navigate リスナに捕まらず、文書ごと読み直される。guard 同士が送り合うループは
@@ -2524,6 +2705,10 @@ async function runGuardPhase(routerNode, matchResult, superseded = () => false) 
         if (e instanceof GuardCancel) {
             if (superseded())
                 return false;
+            if (e.failure !== undefined) {
+                console.error(`[@wcstack/router] [wcs/guard-failed] A guard failed on the way to "${matchResult.path}": the route is not entered, ` +
+                    `and the navigation redirects to "${e.fallbackPath}", as when a guard returns false.`, e.failure.error);
+            }
             const count = (redirectCounts.get(routerNode) ?? 0) + 1;
             if (count > MAX_GUARD_REDIRECTS) {
                 redirectCounts.delete(routerNode);
@@ -2664,7 +2849,9 @@ const latestNavigation = new WeakMap();
  * 読みにせず呼び出し元が明示供給する（docs/router-state-contract-design.md §3.6 —
  * テスト容易性と権威の明示のため）。
  */
-async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "") {
+async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "", 
+/** appended to the "No route matched" error (the router's first navigation: a missing basename) */
+hint = "") {
     const path = sliceBasename(fullPath, routerNode.basename);
     // このナビゲーションの番号。ガードを待つ間に次のナビゲーションが始まったら（読み込み中に別のリンク）、
     // ガード相の後で何もせずに降りる — 当てると、URL は後のナビゲーションのまま前のルートが画面に出た
@@ -2703,7 +2890,7 @@ async function applyRoute(routerNode, outlet, fullPath, lastPath, search = "") {
             };
         }
         else {
-            raiseError(`${config.tagNames.router} No route matched for path: ${path}`);
+            raiseError(`${config.tagNames.router} No route matched for path: ${path}${hint}`);
         }
     }
     matchResult.lastPath = lastPath;
@@ -2896,21 +3083,6 @@ function reflectBooleanAttribute(el, name, value) {
 }
 
 /**
- * SSR モード判定。@wcstack/server の renderToString がレンダリング中の document
- * 要素へ `data-wcs-server` 属性を設定する。state 側（packages/state/src/config.ts の
- * inSsr）と同じ規約 — パッケージ間 import はせず、属性規約で合意する
- * （docs/ssr-router-design.md §3.2）。
- *
- * キャッシュしない: SSR モードはプロセスの属性ではなく「現在の document」の属性。
- * サーバーレンダリングの後、同一プロセスでクライアント側の起動（SSR→hydrate の
- * e2e）が走り得るため、呼び出しごとに現在の document を見る。
- */
-function inSsr() {
-    const html = document.documentElement;
-    return html ? html.hasAttribute('data-wcs-server') : false;
-}
-
-/**
  * 素のフラグメントへのリンク（`<a href="#main">` — スキップリンク）は、ページの中の移動
  * （docs/seam-apps.md、city-library）。
  *
@@ -3006,10 +3178,8 @@ function navigateToFragment(href) {
 }
 
 const EMPTY_RECORD = Object.freeze({});
-/** `leaveConfirm = true` で聞く文言（ページの言語で聞くなら文字列を束ねる） */
-const DEFAULT_LEAVE_CONFIRM = "Leave this page? Changes you made may not be saved.";
 /**
- * AppRoutes - Root component for @wcstack/router
+ * Router - Root component for @wcstack/router
  *
  * Container element that manages route definitions and navigation.
  */
@@ -3020,51 +3190,7 @@ class Router extends HTMLElement {
      * からシリアライズする — 初期ルート適用の完了がサーバー出力に反映される。
      */
     static hasConnectedCallbackPromise = true;
-    static wcBindable = {
-        protocol: "wc-bindable",
-        version: 1,
-        properties: [
-            { name: "navigateUrl", event: "wcs-router:navigate-url-changed", semantics: "state" },
-            { name: "replaceUrl", event: "wcs-router:replace-url-changed", semantics: "state" },
-            { name: "path", event: "wcs-router:path-changed", semantics: "state" },
-            // 観測面（docs/router-state-contract-design.md §3.1）— output-only
-            // （properties のみ・inputs に無い）。state 側の既存規範により authority は
-            // element（attach 時に要素の現在値を読む）となり、state→element 書き込みは
-            // 恒久ブロックされる。params-changed の detail は { params, typedParams }
-            // なので、両プロパティとも getter で分派する。
-            { name: "params", event: "wcs-router:params-changed", semantics: "state",
-                getter: (e) => e.detail.params },
-            { name: "typedParams", event: "wcs-router:params-changed", semantics: "state",
-                getter: (e) => e.detail.typedParams },
-            { name: "searchParams", event: "wcs-router:search-changed", semantics: "state" },
-            { name: "routeName", event: "wcs-router:route-name-changed", semantics: "state" },
-            // guard 関数がオブジェクトを返したナビゲーションのロード済みデータ（loader）。
-            // output-only。データ無しのナビゲーションでは null に戻る
-            { name: "data", event: "wcs-router:data-changed", semantics: "state" },
-            // leaveHold が止めているナビゲーションの行き先（navigate() が受ける形 — basename の下のパスとクエリと
-            // フラグメント）。止めていなければ null。output-only。ページはこれで自分のダイアログを出す（§5.28）
-            { name: "leaving", event: "wcs-router:leaving-changed", semantics: "state" },
-        ],
-        // `navigateUrl` は observable output であると同時に settable な書き込み面でもある
-        // （setter が navigate() を起動し、完了後に自分で null へ戻す）。properties にだけ
-        // 宣言すると binding core は output-only とみなし、state → element の書き込みを
-        // 抑止するため、state 経由のプログラム遷移が成立しなくなる。`path` は setter が
-        // navigate せず内部値の反映だけなので、意図的に output のままにしている。
-        inputs: [
-            { name: "basename", attribute: "basename" },
-            { name: "navigateUrl" },
-            { name: "replaceUrl" },
-            { name: "leaveConfirm", attribute: "leave-confirm" },
-            { name: "leaveHold", attribute: "leave-hold" },
-        ],
-        commands: [
-            { name: "navigate", async: true },
-            { name: "replace", async: true },
-            // leaving への答え: 止めたナビゲーションをそのまま行う / 捨てる
-            { name: "proceed", async: true },
-            { name: "stay" },
-        ],
-    };
+    static wcBindable = routerBindable;
     _outlet = null;
     _template = null;
     _routeChildNodes = [];
@@ -3168,32 +3294,6 @@ class Router extends HTMLElement {
         this.appendChild(region);
         this._a11yRegion = region;
     }
-    /**
-     * Normalize a URL pathname to a route path.
-     * 共通実装は normalizePathname.ts を参照（Link との挙動整合のため）。
-     */
-    _normalizePathname(_path) {
-        return normalizePathname(_path);
-    }
-    /**
-     * Normalize basename.
-     * 共通実装は normalizePathname.ts を参照。
-     */
-    _normalizeBasename(_path) {
-        return normalizeBasename(_path);
-    }
-    _joinInternalPath(basename, to) {
-        const base = this._normalizeBasename(basename);
-        // accept "about" as "/about"
-        let path = to.startsWith("/") ? to : "/" + to;
-        path = this._normalizePathname(path);
-        if (!base)
-            return path;
-        // keep "/app/" for root
-        if (path === "/")
-            return base + "/";
-        return base + path;
-    }
     _notifyLocationChange() {
         // For environments without Navigation API (and for Link active-state updates)
         window.dispatchEvent(new CustomEvent("wcs:navigate"));
@@ -3204,7 +3304,7 @@ class Router extends HTMLElement {
         if (path === "/") {
             return "";
         }
-        return this._normalizeBasename(path);
+        return normalizeBasename(path);
     }
     // 使われている basename（初期化で確定。初期化前は ""）。
     get basename() {
@@ -3262,14 +3362,14 @@ class Router extends HTMLElement {
      * もの（全数テストの [link(/g), hold, query]）。
      */
     _shouldHold(fullPath) {
-        const normalized = this._normalizePathname(fullPath);
+        const normalized = normalizePathname(fullPath);
         return this.leaveHold && this._hasCommitted && !this._proceeding &&
-            normalized !== this._normalizePathname(window.location.pathname) &&
+            normalized !== normalizePathname(window.location.pathname) &&
             !this.isSameMatch(sliceBasename(normalized, this._basename));
     }
     /** leaving に出す形: basename の下のパス + クエリ + フラグメント（navigate() にそのまま渡せる） */
     _leavingPath(fullPath, search, hash) {
-        return sliceBasename(this._normalizePathname(fullPath), this._basename) + search + hash;
+        return sliceBasename(normalizePathname(fullPath), this._basename) + search + hash;
     }
     /**
      * 止めたナビゲーションを行う（leaving への「行く」）。同じ種類で: リンク・navigate() は push、replace() /
@@ -3315,7 +3415,7 @@ class Router extends HTMLElement {
     _confirmLeave(fullPath) {
         const message = this.leaveConfirm;
         if (message === null || !this._hasCommitted || this._leaveConfirmed ||
-            this.isSameMatch(sliceBasename(this._normalizePathname(fullPath), this._basename))) {
+            this.isSameMatch(sliceBasename(normalizePathname(fullPath), this._basename))) {
             return true;
         }
         return (this._leaveConfirmed = window.confirm(message));
@@ -3534,26 +3634,31 @@ class Router extends HTMLElement {
     set fallbackRoute(value) {
         this._fallbackRoute = value;
     }
-    get navigateUrl() {
-        return this._navigateUrl;
-    }
-    set navigateUrl(value) {
+    _triggerTransientNavigation(value, field, replace) {
         if (value === null || value === undefined || value === "")
             return;
-        // 既に同一 URL の navigate 中なら再起動しない
-        if (this._navigateUrl === value)
+        if (this[field] === value)
             return;
-        this._navigateUrl = value;
-        this.navigate(value).catch((err) => {
+        this[field] = value;
+        const action = replace ? this.replace(value) : this.navigate(value);
+        const label = replace ? "replace" : "navigate";
+        const eventName = replace ? "wcs-router:replace-url-changed" : "wcs-router:navigate-url-changed";
+        action.catch((err) => {
             if (!isAbortError(err))
-                console.error(`${config.tagNames.router} navigate failed:`, err);
+                console.error(`${config.tagNames.router} ${label} failed:`, err);
         }).finally(() => {
-            this._navigateUrl = null;
-            this.dispatchEvent(new CustomEvent("wcs-router:navigate-url-changed", {
+            this[field] = null;
+            this.dispatchEvent(new CustomEvent(eventName, {
                 detail: null,
                 bubbles: true,
             }));
         });
+    }
+    get navigateUrl() {
+        return this._navigateUrl;
+    }
+    set navigateUrl(value) {
+        this._triggerTransientNavigation(value, "_navigateUrl", false);
     }
     get replaceUrl() {
         return this._replaceUrl;
@@ -3564,22 +3669,7 @@ class Router extends HTMLElement {
      * `wcs-router:replace-url-changed`（detail: null）を発火する。
      */
     set replaceUrl(value) {
-        if (value === null || value === undefined || value === "")
-            return;
-        // 既に同一 URL の replace 中なら再起動しない
-        if (this._replaceUrl === value)
-            return;
-        this._replaceUrl = value;
-        this.replace(value).catch((err) => {
-            if (!isAbortError(err))
-                console.error(`${config.tagNames.router} replace failed:`, err);
-        }).finally(() => {
-            this._replaceUrl = null;
-            this.dispatchEvent(new CustomEvent("wcs-router:replace-url-changed", {
-                detail: null,
-                bubbles: true,
-            }));
-        });
+        this._triggerTransientNavigation(value, "_replaceUrl", true);
     }
     async navigate(path) {
         await this._performNavigation(path, false);
@@ -3616,7 +3706,7 @@ class Router extends HTMLElement {
         const target = splitUrlTarget(path);
         const fullPath = target.pathname === "" && (target.search !== "" || target.hash !== "")
             ? window.location.pathname
-            : this._joinInternalPath(this._basename, target.pathname);
+            : joinInternalPath(this._basename, target.pathname);
         const url = fullPath + effectiveSearch(target.search) + target.hash;
         if (this.leaveConfirm !== null || this.leaveHold) {
             // 1 マイクロタスク待ってから確かめる: 保存のハンドラが leaveConfirm / leaveHold を外すバインディングと
@@ -3658,7 +3748,7 @@ class Router extends HTMLElement {
             }
             // セグメントマッチにはクエリ・ハッシュを渡さない（渡すと 404 に落ちる —
             // §1.1 欠陥 6 の修理）。search は明示引数で供給する（§3.6）。
-            const normalizedFullPath = this._normalizePathname(fullPath);
+            const normalizedFullPath = normalizePathname(fullPath);
             const sameMatch = this.isSameMatch(sliceBasename(normalizedFullPath, this._basename));
             const committed = await applyRoute(this, this.outlet, normalizedFullPath, this._path, effectiveSearch(target.search));
             // 修理・既定オン（docs/a11y-design.md §3-2）: Navigation API 経路の仕様既定
@@ -3684,7 +3774,7 @@ class Router extends HTMLElement {
     }
     /** 今のページ（URL）がこの router の basename の下か — ページの中の移動を受け持つのはこの router */
     _ownsCurrentPage() {
-        return this._isOwnPath(this._normalizePathname(window.location.pathname));
+        return this._isOwnPath(normalizePathname(window.location.pathname));
     }
     /**
      * 素のフラグメントへのリンク（`href="#main"`）の navigate イベント: ページの中の移動であり、どの router の
@@ -3716,6 +3806,14 @@ class Router extends HTMLElement {
             navEvent.navigationType === "reload") {
             return;
         }
+        // POST のフォーム送信はサーバーへ送る — basename の内側への送信も、ページを離れるナビゲーション。受ける
+        // （intercept() する）と同じ文書の遷移になり、要求は送られず、項目は捨てられた: URL だけが action に変わって
+        // そのパスのルート（無ければ fallback）が描かれ、Navigation API の無いブラウザではサーバーへ届いた（#829）。
+        // leaveConfirm の文言で聞く。GET のフォームは formData が null で、今までどおり SPA の遷移
+        if (navEvent.formData != null) {
+            this._confirmUnload(navEvent);
+            return;
+        }
         // 書いたままの href がフラグメントだけのリンク（スキップリンク）。sourceElement はこの文書のリンクだけ見る
         const source = navEvent.sourceElement;
         const fragment = source?.ownerDocument === document ? fragmentHref(source) : null;
@@ -3729,7 +3827,7 @@ class Router extends HTMLElement {
             return;
         }
         const url = new URL(navEvent.destination.url);
-        const fullPath = this._normalizePathname(url.pathname);
+        const fullPath = normalizePathname(url.pathname);
         // basename 配下でない URL は受けない（マルチ Router 対応）。どの router も受けないもの（別の
         // オリジン、basename の外 — 言語を basename に持つページの言語の切り替え）はページを離れる:
         // leaveConfirm の文言で聞く（docs/seam-apps.md、router-admin）
@@ -3817,7 +3915,7 @@ class Router extends HTMLElement {
     _onNavigate = this._onNavigateFunc.bind(this);
     _onPopState = async () => {
         // back/forward for environments without Navigation API
-        const fullPath = this._normalizePathname(window.location.pathname);
+        const fullPath = normalizePathname(window.location.pathname);
         // basename 配下でない URL は無視（マルチ Router 対応）
         if (!this._isOwnPath(fullPath))
             return;
@@ -3847,22 +3945,10 @@ class Router extends HTMLElement {
         this._initializing = true;
         try {
             const ssr = inSsr();
-            this._basename = this._normalizeBasename(this.getAttribute("basename") || this._getBasename() || "");
-            const hasBaseTag = document.querySelector('base[href]') !== null;
-            const url = new URL(window.location.href);
-            if (this._basename === "" && !hasBaseTag && url.pathname !== "/") {
-                raiseError(`${config.tagNames.router} basename is empty, but current path is not "/".`);
-            }
-            // basename の属性も <base href> も無いと、basename は今のページの URL から導かれる — アプリの根でない
-            // URL（ディープリンク・再読み込み）では、そのページのパスが basename になり、根のルートが表示され、
-            // リンクもその下で解決される。lint と同じ code で知らせる（docs/mistake-catalogue.md）
-            if (!ssr && this._basename !== "" && !hasBaseTag && !this.getAttribute("basename")) {
-                console.warn(`[@wcstack/router] [wcs/base-href-missing] The basename "${this._basename}" was taken from this page's URL: ` +
-                    `the page has no <base href> and <${config.tagNames.router}> no basename, so routes and links resolve under it, ` +
-                    `and a deep link or a reload away from the app's root shows the wrong route. ` +
-                    `Add <base href="/"> (or the app's folder) to <head>. ` +
-                    `5.0 derives no basename: without either, it is empty (docs/migration-v5.md#base-href).`);
-            }
+            // 5.0: with neither the attribute nor a <base href>, the basename is empty (the app's root). Up to 4.x it was taken
+            // from the page's URL: a deep link or a reload made the page's own path the basename, and routes and links resolved
+            // under it (docs/migration-v5.md#base-href)
+            this._basename = normalizeBasename(this.getAttribute("basename") || (document.querySelector('base[href]') !== null ? this._getBasename() : ""));
             this._outlet = this._getOutlet();
             this._outlet.routesNode = this;
             this._template = this._getTemplate();
@@ -3899,7 +3985,7 @@ class Router extends HTMLElement {
                 // 作るとクライアントの初期化が二重生成する（docs/ssr-router-design.md §3.2）。
                 this._ensureA11yRegion();
             }
-            const fullPath = this._normalizePathname(window.location.pathname);
+            const fullPath = normalizePathname(window.location.pathname);
             if (ssr) {
                 await this._renderForSsr(fullPath);
                 this._initialized = true;
@@ -3922,7 +4008,12 @@ class Router extends HTMLElement {
                 }
                 rootNode.appendChild(fragment);
             }
-            await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "");
+            // 5.0 derives no basename: an app served from a folder, with no <base href>, has no route for its first URL
+            const hint = this._basename === "" && fullPath !== "/" && document.querySelector("base[href]") === null
+                ? ` — the basename is empty, as this page has no <base href> and <${config.tagNames.router}> no basename: an app served ` +
+                    `from a folder names it (<base href="/folder/">, or basename="/folder"). 5.0 derives none (docs/migration-v5.md#base-href)`
+                : "";
+            await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "", hint);
             if (adoptable || getBinder() !== null) {
                 // 初期描画の内容を binder へ差し出す。
                 // - adoptable（描き直し）: state がサーバー DOM を既にハイドレート済み（初期走査
@@ -3946,7 +4037,7 @@ class Router extends HTMLElement {
     /**
      * サーバー描画済み outlet の採用（docs/ssr-router-design.md §4）。
      *
-     * 検証（一意な absolutePath・マーカーの整合・現在 URL のマッチとの一致）を
+     * 検証（一意なキー・マーカーの整合・現在 URL のマッチとの一致）を
      * **すべて DOM 変更の前に**行い、途中で断念しても半採用状態を残さない。
      * 成立すれば DOM 変更ゼロで「すでにナビゲート済み」の状態を確立する —
      * state がハイドレートしたバインディングは採用ノード上で生きたままになる。
@@ -3957,16 +4048,16 @@ class Router extends HTMLElement {
     async _hydrateFromSsr(fullPath) {
         const outletRoot = this.outlet.rootNode;
         // --- 検証相 ---
-        // absolutePath → route の一意対応。重複定義（parse が警告するケース）は
+        // キー（routeKey）→ route の一意対応。重複定義（parse が警告するケース）は
         // マーカーの突合キーが曖昧になるため採用不能
         const routesByPath = new Map();
         let duplicated = false;
         this._forEachRoute((route) => {
-            if (routesByPath.has(route.absolutePath)) {
+            if (routesByPath.has(routeKey(route))) {
                 duplicated = true;
                 return;
             }
-            routesByPath.set(route.absolutePath, route);
+            routesByPath.set(routeKey(route), route);
         });
         if (duplicated)
             return false;
@@ -4044,7 +4135,7 @@ class Router extends HTMLElement {
         if (matchResult.routes.length !== startByPath.size)
             return false;
         for (const route of matchResult.routes) {
-            if (!startByPath.has(route.absolutePath))
+            if (!startByPath.has(routeKey(route)))
                 return false;
         }
         // placeholder の集合はサーバー出力の形と**完全一致**でなければならない。
@@ -4054,11 +4145,11 @@ class Router extends HTMLElement {
         // placeholder を fresh クローンの内容から奪い、当該ルートを到達不能にする
         const requiredPh = new Set();
         for (const route of this.routeChildNodes) {
-            requiredPh.add(route.absolutePath);
+            requiredPh.add(routeKey(route));
         }
         for (const matched of matchResult.routes) {
             for (const child of matched.routeChildNodes) {
-                requiredPh.add(child.absolutePath);
+                requiredPh.add(routeKey(child));
             }
         }
         if (phByPath.size !== requiredPh.size)
@@ -4082,8 +4173,8 @@ class Router extends HTMLElement {
         //   生成する Link の所有物で、childNodeArray には決して入らない。入れると
         //   hide → show の往復で Link 自身の anchor 管理と二重になり anchor が重複する
         for (const route of matchResult.routes) {
-            const start = startByPath.get(route.absolutePath).comment;
-            const end = endByPath.get(route.absolutePath).comment;
+            const start = startByPath.get(routeKey(route)).comment;
+            const end = endByPath.get(routeKey(route)).comment;
             const nodes = [];
             const linkOwnedAnchors = new Set();
             let node = start.nextSibling;
@@ -4179,18 +4270,18 @@ class Router extends HTMLElement {
         // 吸収する。bindRouteContent（showRouteContent 側）は使わない — binder 不在の
         // 警告はサーバーでは誤誘導になるため、warn 無しで直接差し出す。
         this._offerInitialContentToBinder();
-        // ハイドレーションマーカー（Phase 2 の入力、§3.3）。キーは placeholder の
-        // UUID ではなく absolutePath — UUID はパースごとに再生成されクライアントと
+        // SSR ハイドレーション用マーカー（docs/ssr-router-design.md §3.3）。キーは placeholder の
+        // UUID ではなく routeKey（absolutePath から決まる）— UUID はパースごとに再生成されクライアントと
         // 一致しない。absolutePath は同一 template から決定的に導ける。
         // placeholder コメントも同じ理由で安定キーへ書き換える — クライアントの採用は
         // これを自分の placeholder（クライアント側インスタンス）と差し替える。
         this._forEachRoute((route) => {
-            route.placeHolder.data = `${ROUTE_PH_PREFIX}${route.absolutePath}`;
+            route.placeHolder.data = `${ROUTE_PH_PREFIX}${routeKey(route)}`;
         });
         this.outlet.setAttribute(SSR_OUTLET_ATTR, '');
         for (const route of this.outlet.lastRoutes) {
             // 終了マーカーは showRoute が置いた route.endMarker をそのまま使う
-            route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${route.absolutePath}`));
+            route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${routeKey(route)}`));
         }
     }
     /**
@@ -4203,9 +4294,7 @@ class Router extends HTMLElement {
             for (const node of route.childNodeArray) {
                 // A node not in the document (a route inside a <wcs-layout> whose template is still
                 // loading) is handed over by the layout outlet once placed, or found by state's first scan
-                if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) {
-                    bindSubtree(node, ROUTE_RANGE);
-                }
+                offerNode(node);
             }
         }
     }
@@ -4217,7 +4306,7 @@ class Router extends HTMLElement {
         }
     }
     async connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）。
+        // Re-apply input properties assigned before custom element upgrade.
         // await より前に同期で行い、初期化が古い値を読まないようにする。
         upgradeProperties(this);
         // マークアップに書いた leave-confirm も beforeunload で守る（初期化の成否によらず）
@@ -4328,9 +4417,11 @@ class Router extends HTMLElement {
 // 含む — には追従しない。`for:` の行・`if:` の枝の中のリンクは接続前に束ねられるので、
 // その時の値はコピーされる。README の明記された制限）。
 const MIRRORED_ATTRIBUTES = ['title', 'rel', 'target', 'download', 'hreflang', 'lang', 'dir'];
+/** `href` を渡されたリンクの警告を出したか（1 ページに 1 回 — `for:` の行が同じことを言い続けない） */
+let hrefWarned = false;
 class Link extends HTMLElement {
     static get observedAttributes() {
-        return ['to', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
+        return ['to', 'href', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
     }
     _childNodeArray = [];
     _uuid = getUUID();
@@ -4339,6 +4430,7 @@ class Link extends HTMLElement {
     _anchorElement = null;
     _initialized = false;
     _onClick;
+    _href = undefined;
     constructor() {
         super();
     }
@@ -4356,6 +4448,30 @@ class Link extends HTMLElement {
     }
     set to(value) {
         reflectAttribute(this, "to", value);
+    }
+    /**
+     * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+     * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+     * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+     */
+    get href() {
+        return this._href;
+    }
+    set href(value) {
+        this._href = value;
+        this._checkHref();
+    }
+    /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+    _checkHref() {
+        if (hrefWarned || this.hasAttribute('to') || inSsr())
+            return;
+        setTimeout(() => {
+            if (hrefWarned || !this.isConnected || this.hasAttribute('to'))
+                return;
+            hrefWarned = true;
+            console.warn(`[@wcstack/router] [wcs/link-href] A <${config.tagNames.link}> was given "href" and has no "to": its destination is ` +
+                `"to", so its <a> has no href and a click does nothing. Write to="/path", or bind data-wcs="to: …".`, this);
+        });
     }
     /**
      * 最寄りの Router を返す。
@@ -4389,24 +4505,6 @@ class Link extends HTMLElement {
         this._initialized = true;
     }
     /**
-     * URL pathname を正規化する。Router と共通実装を使うことで
-     * basenameFileExtensions の取り扱いを揃え、active 判定の取りこぼしを防ぐ。
-     */
-    _normalizePathname(path) {
-        return normalizePathname(path);
-    }
-    _joinInternalPath(basename, to) {
-        // Router._joinInternalPath と挙動を揃える
-        const base = normalizeBasename(basename);
-        const internal = to.startsWith("/") ? to : "/" + to;
-        const path = this._normalizePathname(internal);
-        if (!base)
-            return path;
-        if (path === "/")
-            return base + "/";
-        return base + path;
-    }
-    /**
      * router が扱う内部ターゲットか。`/` 始まりに加え、`?` 始まり（クエリのみ遷移 —
      * docs/router-state-contract-design.md §4.1）も内部ターゲットとして受理する。
      */
@@ -4427,7 +4525,7 @@ class Link extends HTMLElement {
             const { pathname, search, hash } = splitUrlTarget(path);
             const joined = pathname === ""
                 ? window.location.pathname
-                : this._joinInternalPath(this.router.basename, pathname);
+                : joinInternalPath(this.router.basename, pathname);
             const href = joined + effectiveSearch(search) + hash;
             // 書くのは変わったときだけ: _updateActiveState がロケーションの変化のたびに引き直す
             if (anchor.getAttribute('href') !== href)
@@ -4479,7 +4577,7 @@ class Link extends HTMLElement {
         this._connect();
     }
     /**
-     * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+     * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
      * hides the accessor: take it in through the setter
      */
     _adoptOwnTo() {
@@ -4487,6 +4585,12 @@ class Link extends HTMLElement {
             const value = this.to;
             delete this.to;
             this.to = value;
+        }
+        // (an `href` written then is one too; the accessor says so — its own reader finds it as it was)
+        if (Object.prototype.hasOwnProperty.call(this, "href")) {
+            const value = this.href;
+            delete this.href;
+            this.href = value;
         }
     }
     /**
@@ -4612,6 +4716,11 @@ class Link extends HTMLElement {
             }
             return;
         }
+        if (name === 'href') {
+            if (newValue !== null)
+                this._checkHref();
+            return;
+        }
         if (name === 'to' && oldValue !== newValue) {
             this._path = newValue || '';
             if (this._anchorElement) {
@@ -4653,16 +4762,16 @@ class Link extends HTMLElement {
         // クエリにある一覧では、`to="/notices?"` の「すべて」のタブは 1 ページ目でしか現在にならず、`match="prefix"` なら
         // どの区分でも現在だった — `query-keys="cat"` ならどのページでも「すべて」だけ（docs/seam-apps.md、homeroom の取り込み）
         const current = new URL(window.location.href);
-        const currentPath = this._normalizePathname(current.pathname);
+        const currentPath = normalizePathname(current.pathname);
         const { pathname, search } = splitUrlTarget(this._path);
         const wanted = effectiveSearch(search);
         const keys = (this.getAttribute('query-keys') ?? '').split(/[\s,]+/).filter((key) => key !== '');
         const queryIncluded = queryIncludes(current.search, wanted);
         const queryEqual = (search === '' && keys.length === 0) || queryEquals(current.search, wanted);
-        const linkPath = this._normalizePathname(this._isInternalTarget(this._path)
+        const linkPath = normalizePathname(this._isInternalTarget(this._path)
             ? (pathname === ""
                 ? window.location.pathname
-                : this._joinInternalPath(this.router.basename, pathname))
+                : joinInternalPath(this.router.basename, pathname))
             : pathname);
         // match="prefix": 下のパスでも、`to` のクエリを含む余分なパラメータ付きのクエリでも active（サイドナビの
         // 「商品」が /products/3 でも印を付ける — docs/seam-apps.md、router-admin）。そのページそのものではないので
@@ -4697,20 +4806,18 @@ class Link extends HTMLElement {
 }
 
 /**
- * グローバルHeadスタック
- * 最後に接続されたHeadが優先される
+ * 文書ごとに持つ。サーバーは描画ごとに文書を作るので、プロセスに 1 つだと、後のページの `<base>` が最初に
+ * 描いたページのものに置き換わり、同時に描くページの `<title>` や `<meta>` が互いの `<head>` に入った。
  */
-const headStack = [];
-/**
- * 初期の<head>内容を記憶（最初のHead接続時に保存）
- *
- * 設計仕様: `initialHeadCaptured` は最初の Head 接続時に一度だけ true になる。
- * SPA ライフタイム中の初期 head 状態は、最初の Head が接続された瞬間がベースラインで、
- * それ以降に追加された <head> 要素は「初期値」ではなく「現在の値」として扱う。
- * テストや SPA リセットで初期値を再キャプチャしたい場合は `_resetHeadStack()` を呼ぶ。
- */
-const initialHeadValues = new Map();
-let initialHeadCaptured = false;
+const headStates = new WeakMap();
+function headState() {
+    let state = headStates.get(document);
+    if (state === undefined) {
+        state = { stack: [], initial: new Map(), captured: false };
+        headStates.set(document, state);
+    }
+    return state;
+}
 /**
  * 要素ごとの `_getKey` 結果のキャッシュ。
  * 初期化時/キャプチャ時に算出し、以降の `_reapplyHead` ループで再計算しないようにする。
@@ -4752,20 +4859,22 @@ class Head extends HTMLElement {
     connectedCallback() {
         this._initialize();
         // 初回のみ初期状態を保存
-        if (!initialHeadCaptured) {
+        const state = headState();
+        if (!state.captured) {
             this._captureInitialHead();
-            initialHeadCaptured = true;
+            state.captured = true;
         }
         // スタックに追加
-        headStack.push(this);
+        state.stack.push(this);
         // headを再適用
         this._reapplyHead();
     }
     disconnectedCallback() {
         // スタックから削除
-        const index = headStack.indexOf(this);
+        const { stack } = headState();
+        const index = stack.indexOf(this);
         if (index !== -1) {
-            headStack.splice(index, 1);
+            stack.splice(index, 1);
         }
         // headを再適用（スタックが空なら初期状態に戻す）
         this._reapplyHead();
@@ -4860,7 +4969,7 @@ class Head extends HTMLElement {
      *
      * 設計仕様: 同一 key の要素が複数 `document.head` 内に存在する場合は **first-wins**
      * （DOM 順で最初の要素のみ採用）。これは `_captureInitialHead` および
-     * `initialHeadValues` の挙動とも整合する。
+     * `HeadState.initial` の挙動とも整合する。
      * 重複は基本的にユーザーの記述ミスだが、_getKey の粒度（href/name 等の主要属性のみ）に
      * よる「論理的重複」もあり得るため、サイレントに first-wins とする。
      * 厳密な重複検出が必要な場合は呼び出し側で行う。
@@ -4880,11 +4989,11 @@ class Head extends HTMLElement {
      * document.head内の全ての要素をスキャンして保存する
      */
     _captureInitialHead() {
-        const head = document.head;
-        for (const child of Array.from(head.children)) {
+        const { initial } = headState();
+        for (const child of Array.from(document.head.children)) {
             const key = this._getKey(child);
-            if (!initialHeadValues.has(key)) {
-                initialHeadValues.set(key, child.cloneNode(true));
+            if (!initial.has(key)) {
+                initial.set(key, child.cloneNode(true));
             }
         }
     }
@@ -4893,15 +5002,16 @@ class Head extends HTMLElement {
      * 後のHeadが優先される（上書き）
      */
     _reapplyHead() {
+        const { stack, initial } = headState();
         // 全スタックのHeadが扱うキーを収集
         const allKeys = new Set();
-        for (const head of headStack) {
+        for (const head of stack) {
             for (const child of head._childElementArray) {
                 allKeys.add(this._getKey(child));
             }
         }
         // 初期値にあるキーも追加
-        for (const key of initialHeadValues.keys()) {
+        for (const key of initial.keys()) {
             allKeys.add(key);
         }
         // 現在のheadにある要素のキーも追加（管理下から外れたものを削除するため）
@@ -4914,8 +5024,8 @@ class Head extends HTMLElement {
         for (const key of allKeys) {
             // スタックを逆順に見て、最初に見つかった値を使用
             let targetElement = null;
-            for (let i = headStack.length - 1; i >= 0; i--) {
-                const head = headStack[i];
+            for (let i = stack.length - 1; i >= 0; i--) {
+                const head = stack[i];
                 for (const child of head._childElementArray) {
                     if (this._getKey(child) === key) {
                         targetElement = this._cloneOf(child);
@@ -4926,10 +5036,8 @@ class Head extends HTMLElement {
                     break;
             }
             // スタックに該当がなければ初期値を使用
-            if (!targetElement && initialHeadValues.has(key)) {
-                const initial = initialHeadValues.get(key);
-                // initialHeadValuesにはnullを保存しないため、has(key)がtrueならinitialは必ず存在しElementである
-                targetElement = initial.cloneNode(true);
+            if (!targetElement) {
+                targetElement = initial.get(key)?.cloneNode(true) ?? null;
             }
             // headを更新
             const current = headElementMap.get(key) ?? null;

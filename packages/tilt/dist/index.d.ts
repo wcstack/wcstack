@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -103,7 +114,7 @@ type WcsTiltValues = WcsTiltCoreValues;
 
 declare function bootstrapTilt(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Device Orientation primitive. A thin, framework-agnostic wrapper
@@ -235,8 +246,6 @@ declare class WcsTilt extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get alpha(): number | null;
     get beta(): number | null;
     get gamma(): number | null;
@@ -255,40 +264,10 @@ declare class WcsTilt extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * tiltCapabilities.ts
- *
- * Tilt(Device Orientation)node 固有の error code(taxonomy)と derivation。汎用の
- * error info 型は `./platformCapability.js`(/io-core/ から copy-distribution される
- * 生成ファイル)から import する。tilt は監視系(deviceorientation の subscribe/
- * unsubscribe)で競合する operation を持たないため lane は持たず、error taxonomy
- * (errorInfo)のみを採用する。
- *
- * sensor 4 兄弟(accelerometer / gyroscope / magnetometer / ambient-light-sensor)と
- * 違い、tilt の error 面は **異なる shape** を持つ:
- * - sensor 族の error detail は `{ error: <Error.name>, message }`(name/message は文字列)。
- * - tilt の error detail は `{ error: <生の rejection reason> }`(TiltCore._setError が
- *   `requestPermission()` の catch で `{ error: e }` を渡す。`e` は生の Error/reason)。
- *
- * したがって derive は「wrap された生の値」から name/message を取り出す。error として
- * _setError に届くのは 2 種類:
- * - iOS の `requestPermission()` の reject。タップ(user gesture)の外から呼ぶと iOS は
- *   質問を出さずに `NotAllowedError` で reject する。利用者の拒否ではない(利用者が
- *   拒否したときは reject ではなく `"denied"` で resolve する)。
- * - `DeviceOrientationEvent` そのものが無い環境(一部のデスクトップ、Windows 上の
- *   Playwright の WebKit)。`requestPermission()` / `start()` が `{ error: { name:
- *   "unsupported", message } }` を渡す → capability-missing。`DeviceOrientationEvent` は
- *   あるが `requestPermission` が無い環境(Android・デスクトップ)は error にせず
- *   `"granted"` に倒す(docs/device-orientation-tag-design.md §3)。
- */
-
-/** 安定した tilt error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-tilt>`. */
 declare const WCS_TILT_ERROR_CODE: {
-    /** `DeviceOrientationEvent` がこのブラウザに無い。 */
     readonly CapabilityMissing: "capability-missing";
-    /** `NotAllowedError` — iOS が質問を出さなかった(タップの外からの `requestPermission()`)。 */
     readonly NotAllowed: "not-allowed";
-    /** その他の `requestPermission()` reject(想定外の失敗)。 */
     readonly TiltError: "tilt-error";
 };
 

@@ -32,6 +32,11 @@ export interface BuiltinTagContract {
    * command のあるタグにだけある。
    */
   readonly commandArity?: Readonly<Record<string, number>>;
+  /**
+   * command 名 → その `requires`（wc-bindable 0.11 — 実行するのに値が真でなければならない、宣言したメンバー）。
+   * `requires` を宣言した command のあるタグにだけある。
+   */
+  readonly commandRequires?: Readonly<Record<string, readonly string[]>>;
 }
 
 export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
@@ -368,6 +373,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "open": 0,
       "post": 1,
       "close": 0
+    },
+    "commandRequires": {
+      "post": [
+        "name"
+      ]
     }
   },
   "wcs-camera": {
@@ -520,6 +530,30 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     ],
     "commandArity": {
       "select": 2
+    }
+  },
+  "wcs-cookie": {
+    "package": "cookie",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "name",
+      "decode"
+    ],
+    "inputs": {
+      "name": "name",
+      "decode": "decode"
+    },
+    "properties": [
+      "value",
+      "supported",
+      "error",
+      "errorInfo"
+    ],
+    "commands": [
+      "read"
+    ],
+    "commandArity": {
+      "read": 0
     }
   },
   "wcs-credential": {
@@ -693,6 +727,14 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "commands": []
   },
   "wcs-fetch-body": {
+    "package": "fetch",
+    "hasWcBindable": false,
+    "observedAttributes": [],
+    "inputs": {},
+    "properties": [],
+    "commands": []
+  },
+  "wcs-fetch-defaults": {
     "package": "fetch",
     "hasWcBindable": false,
     "observedAttributes": [],
@@ -1021,6 +1063,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "notify": 2,
       "close": 1,
       "closeAll": 0
+    },
+    "commandRequires": {
+      "notify": [
+        "granted"
+      ]
     }
   },
   "wcs-permission": {
@@ -1064,6 +1111,41 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "commandArity": {
       "requestPictureInPicture": 0,
       "exitPictureInPicture": 0
+    }
+  },
+  "wcs-pointer-drag": {
+    "package": "pointer-drag",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target",
+      "handle",
+      "drop",
+      "threshold"
+    ],
+    "inputs": {
+      "target": "target",
+      "handle": "handle",
+      "drop": "drop",
+      "threshold": "threshold"
+    },
+    "properties": [
+      "dragging",
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commands": [
+      "cancel"
+    ],
+    "events": [
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commandArity": {
+      "cancel": 0
     }
   },
   "wcs-pointer-lock": {
@@ -1183,6 +1265,30 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "unlock": 0
     }
   },
+  "wcs-scroll": {
+    "package": "scroll",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target"
+    ],
+    "inputs": {
+      "target": "target"
+    },
+    "properties": [
+      "left",
+      "top"
+    ],
+    "commands": [
+      "moveTo",
+      "moveBy",
+      "observe"
+    ],
+    "commandArity": {
+      "moveTo": 2,
+      "moveBy": 2,
+      "observe": 0
+    }
+  },
   "wcs-share": {
     "package": "share",
     "hasWcBindable": true,
@@ -1292,8 +1398,12 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "withCredentials": "with-credentials",
       "events": "events",
       "raw": "raw",
+      "endData": "end-data",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
+      "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
       "maxReconnects": "max-reconnects",
       "staleAfter": "stale-after",
       "manual": "manual",
@@ -1324,14 +1434,15 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "package": "storage",
     "hasWcBindable": true,
     "observedAttributes": [
-      "key",
       "storage-key",
-      "type"
+      "type",
+      "json"
     ],
     "inputs": {
-      "key": null,
       "storageKey": null,
       "type": null,
+      "json": null,
+      "validate": null,
       "value": null,
       "manual": null,
       "trigger": null
@@ -1341,6 +1452,7 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "loading",
       "error",
       "errorInfo",
+      "rejected",
       "trigger"
     ],
     "commands": [
@@ -1352,6 +1464,17 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "load": 0,
       "save": 0,
       "remove": 0
+    },
+    "commandRequires": {
+      "load": [
+        "storageKey"
+      ],
+      "save": [
+        "storageKey"
+      ],
+      "remove": [
+        "storageKey"
+      ]
     }
   },
   "wcs-tilt": {
@@ -1426,6 +1549,7 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "url": null,
       "method": null,
       "fieldName": null,
+      "body": null,
       "multiple": null,
       "maxSize": null,
       "accept": null,
@@ -1450,6 +1574,12 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
     "commandArity": {
       "upload": 0,
       "abort": 0
+    },
+    "commandRequires": {
+      "upload": [
+        "url",
+        "files"
+      ]
     }
   },
   "wcs-upload-header": {
@@ -1529,6 +1659,10 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "protocols": "protocols",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
+      "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
+      "reconnectOn": "reconnect-on",
       "maxReconnects": "max-reconnects",
       "binaryType": "binary-type",
       "staleAfter": "stale-after",
@@ -1543,6 +1677,7 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "error",
       "errorInfo",
       "readyState",
+      "closeInfo",
       "trigger",
       "send"
     ],
@@ -1558,6 +1693,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "connect": 0,
       "sendMessage": 1,
       "close": 2
+    },
+    "commandRequires": {
+      "sendMessage": [
+        "connected"
+      ]
     }
   },
   "wcs-worker": {
@@ -1594,6 +1734,11 @@ export const BUILTIN_TAGS: Readonly<Record<string, BuiltinTagContract>> = {
       "start": 0,
       "post": 2,
       "terminate": 0
+    },
+    "commandRequires": {
+      "post": [
+        "running"
+      ]
     }
   }
 } as const;

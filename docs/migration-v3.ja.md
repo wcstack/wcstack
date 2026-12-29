@@ -1,4 +1,5 @@
 # wcstack 2.x → 3.x 移行ガイド
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [migration-v3.md](./migration-v3.md)
 

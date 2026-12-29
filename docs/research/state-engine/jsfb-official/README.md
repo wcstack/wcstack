@@ -1,4 +1,5 @@
 # js-framework-benchmark（公式ハーネス）: state-next と signals
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 計測 2026-09-26。公式リポジトリ krausest/js-framework-benchmark（`f2df01a`、2026-09-20）の `webdriver-ts` を、手元の機械でそのまま使った。
 

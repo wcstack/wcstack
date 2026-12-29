@@ -1,11 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-debouncetarget",
-    tagNames: {
-        debounce: "wcs-debounce",
-        throttle: "wcs-throttle",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -18,55 +19,76 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapDebounce` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/debounce] bootstrapDebounce: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/debounce","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-debouncetarget",
+    tagNames: {
+        debounce: "wcs-debounce",
+        throttle: "wcs-throttle",
+    },
+}, "[@wcstack/debounce] bootstrapDebounce");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/debounce","version":"5.3.0"};
 
 /**
  * Build the wc-bindable `properties` list for a debounce/throttle element, with
@@ -148,6 +170,8 @@ class DebounceCore extends EventTarget {
     // Generation stamped onto the live timer at arm time, compared in
     // `_timerExpired` against `_gen` to drop callbacks that outlived a dispose().
     _timerGen = 0;
+    // Bumped by every schedule: one that sees another number after its event was replaced.
+    _calls = 0;
     // Last-wins pending payload. `_pendingKind === null` doubles as the "consumed /
     // empty" sentinel (lodash clears `lastArgs` in invokeFunc): a trailing edge with
     // no fresh call since the last fire sees `null` and does not re-fire, which is
@@ -247,9 +271,7 @@ class DebounceCore extends EventTarget {
         this._clearTimer();
         this._lastInvokeTime = 0;
         this._lastCallTime = undefined;
-        this._pendingKind = null;
-        this._pendingValue = undefined;
-        this._pendingArgs = undefined;
+        this._dropPayload();
         this._setPending(false);
     }
     /**
@@ -265,10 +287,7 @@ class DebounceCore extends EventTarget {
         if (this._pendingKind !== null) {
             this._invoke(now);
         }
-        this._pendingKind = null;
-        this._pendingValue = undefined;
-        this._pendingArgs = undefined;
-        this._setPending(false);
+        this._closeWindow();
     }
     // --- Engine (lodash port) ---
     _schedule(kind, value, args) {
@@ -282,7 +301,12 @@ class DebounceCore extends EventTarget {
             this._pendingArgs = args;
         }
         this._lastCallTime = now;
+        const call = ++this._calls;
         this._setPending(true);
+        // A listener of that event scheduled a later payload, which replaced this one and
+        // has its own timer, or it published (flush) or dropped (cancel) this one.
+        if (call !== this._calls || this._pendingKind === null)
+            return;
         if (isInvoking) {
             if (this._timerId === null) {
                 this._leadingEdge(now);
@@ -351,24 +375,35 @@ class DebounceCore extends EventTarget {
         if (this._trailing && this._pendingKind !== null) {
             this._invoke(now);
         }
+        this._closeWindow();
+    }
+    // The window is over: drop what it did not publish. A listener of the event it did
+    // publish may have scheduled the next one, whose window is open (its timer runs).
+    _closeWindow() {
+        if (this._timerId !== null)
+            return;
+        this._dropPayload();
+        this._setPending(false);
+    }
+    _dropPayload() {
         this._pendingKind = null;
         this._pendingValue = undefined;
         this._pendingArgs = undefined;
-        this._setPending(false);
     }
     _invoke(now) {
         this._lastInvokeTime = now;
-        const kind = this._pendingKind;
+        const kind = this._pendingKind, value = this._pendingValue, args = this._pendingArgs;
+        // Mark consumed (mirrors lodash clearing `lastArgs`), before the event: what a
+        // listener schedules there is the next payload.
+        this._dropPayload();
         if (kind === "value") {
-            this._value = this._pendingValue;
-            this._dispatch(`${this._prefix}:settled`, { value: this._value });
+            this._value = value;
+            this._dispatch(`${this._prefix}:settled`, { value });
         }
         else if (kind === "signal") {
-            this._lastArgs = this._pendingArgs ?? [];
+            this._lastArgs = args ?? [];
             this._dispatch(`${this._prefix}:fired`, { args: this._lastArgs });
         }
-        // Mark consumed (mirrors lodash clearing `lastArgs`).
-        this._pendingKind = null;
     }
     _setPending(pending) {
         if (this._pending === pending)
@@ -492,6 +527,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -592,61 +694,20 @@ class Debounce extends HTMLElement {
     constructor() {
         super();
         this._core = new DebounceCore(this.constructor.eventPrefix, this);
-        this._internals = this._initInternals();
+        this._internals = attachCssStates(this);
         // `<wcs-throttle>` extends this class without overriding the constructor, so
         // `this.constructor` resolves to the actual subclass here too — the map key
         // tracks whichever `eventPrefix` the instance dispatches under
         // (docs/custom-state-reflection-design.md §3.4).
         const prefix = this.constructor.eventPrefix;
-        this._wireStates({ [`${prefix}:pending-changed`]: (d) => ({ pending: d === true }) });
+        wireCssStates(this, this._internals, { [`${prefix}:pending-changed`]: (d) => ({ pending: d === true }) });
     }
     // CSS state reflection (:state()) — debug-only snapshot getter. NOT part of
     // wc-bindable (not a bind target); see README "CSS styling with :state()".
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -656,8 +717,8 @@ class Debounce extends HTMLElement {
     // The setters never let setAttribute stringify null / undefined: `null`
     // removes the attribute (the default — for `trailing`, which `no-trailing`
     // carries inverted, that means on), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     get wait() {
         const attr = this.getAttribute("wait");
         if (attr === null || attr.trim() === "")
@@ -751,7 +812,7 @@ class Debounce extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

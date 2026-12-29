@@ -76,6 +76,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -147,7 +158,7 @@ type WcsEyedropperValues = WcsEyedropperCoreValues;
 
 declare function bootstrapEyedropper(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless EyeDropper primitive. A thin, framework-agnostic wrapper around
@@ -213,7 +224,7 @@ declare class EyedropperCore extends EventTarget {
     private _setValue;
     private _setError;
     private _setCancelled;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     /**
      * Cancels an in-flight `open()` call, if any (a no-op otherwise). Aborts the
@@ -241,8 +252,6 @@ declare class WcsEyedropper extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get value(): WcsEyedropperData | null;
     get loading(): boolean;
     get error(): any;

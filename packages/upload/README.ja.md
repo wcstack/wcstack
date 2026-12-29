@@ -10,7 +10,7 @@
 `@wcstack/state` と組み合わせると、`<wcs-upload>` は次のような小さな非同期ステートサーフェスを公開します。
 
 - 入力 / コマンドサーフェス: `files`, `trigger`
-- 設定サーフェス: `url`, `method`, `field-name`, `accept`, `max-size`, `manual`, `multiple`
+- 設定サーフェス: `url`, `method`, `field-name`, `body`, `accept`, `max-size`, `manual`, `multiple`
 - リクエストヘッダ: 子要素の `<wcs-upload-header>`（4.9 から。[`<wcs-upload-header>`](#wcs-upload-header) を参照）
 - 出力ステートサーフェス: `value`, `loading`, `progress`, `error`, `status`
 
@@ -187,6 +187,22 @@ npm install @wcstack/upload
 - 非同期状態が `value`, `loading`, `progress`, `error`, `status` として返る
 - UI はそれらのパスへ宣言的にバインド
 
+### 5. 署名付き URL へ、ファイルをそのまま送る
+
+署名付きの URL（S3 とその互換のストレージの presigned URL、Rails の Active Storage の direct upload）は、ファイルの中身をそのまま本文に受け取り、`multipart/form-data` を拒むか、包みごと保存します。5.1 から、`body="raw"` がファイルの中身を本文にします。`progress`・`error`・`abort()` は同じです:
+
+```html
+<wcs-upload method="PUT" body="raw"
+  data-wcs="url: uploadUrl; files: picked; progress: progress; error: uploadError">
+  <wcs-upload-header name="Content-Type" data-wcs="value: contentType"></wcs-upload-header>
+</wcs-upload>
+```
+
+- `Content-Type` は `<wcs-upload-header>` のもの、無ければファイルの `type`、それも空なら `application/octet-stream` です。URL の署名に `Content-Type` が入っていれば、同じ値を送る必要があります。
+- 送るのは 1 つのファイルです。2 つ以上なら何も送らず、`error` に出します: 署名付きの URL はファイルごとに違います。
+- `field-name` は使いません。
+- アプリの API のためのヘッダ（`Authorization`、CSRF のトークン）は付けないでください: URL は別の origin のもので、署名が認証を兼ねます。
+
 **動くリストの行の中で。** 切断はアップロードを中断します。4.23 から、ブラウザが `moveBefore()` で行う移動 — `@wcstack/state` が並べ替える行、Chromium 133 以降と Firefox 144 以降 — は切断ではありません: アップロードは続きます。4.22 までは、並べ替えが何も知らせずに中断していました（`loading` は false、`status` は 0、`error` なし）。行を取り出して入れ直すところ（Safari）では、今も中断します: そこでは、行がアップロードしている間は並べ替えないか、`<wcs-upload>` を動かないリストに置いてください（[docs/timing-and-firing-contract.ja.md §25](../../docs/timing-and-firing-contract.ja.md)、[docs/forms.ja.md](../../docs/forms.ja.md)）。
 
 ## 公開 API
@@ -198,6 +214,7 @@ npm install @wcstack/upload
 | `url` | `string` | `""` | アップロード先エンドポイント |
 | `method` | `string` | `"POST"` | HTTP メソッド |
 | `field-name` | `string` | `"file"` | FormData のフィールド名 |
+| `body` | `"multipart" \| "raw"` | `"multipart"` | `raw` は、1 つのファイルの中身をそのまま本文にして送る（[署名付き URL](#5-署名付き-url-へファイルをそのまま送る)）。ほかの値は `multipart`。5.1 から |
 | `multiple` | `boolean` | `false` | 複数ファイル対応を表す宣言用フラグのみ。ファイル数を強制しない（`multiple` の有無に関わらず `files` のファイルはすべて送信される） |
 | `max-size` | `number` | `Infinity` | 許容最大ファイルサイズ（byte） |
 | `accept` | `string` | `""` | 許可する MIME type または拡張子 |
@@ -212,7 +229,7 @@ npm install @wcstack/upload
 | `errorInfo` | `WcsIoErrorInfo \| null` | `null` | serializable な失敗 taxonomy（安定 `code` / `phase` / `recoverable`）。追加的で `error` は不変。`code` は `capability-missing` / `invalid-argument` / `network` / `http-error`。`abort()` は失敗ではない（`errorInfo` を立てない） |
 | `promise` | `Promise<any>` | resolved `null` | 現在のアップロード Promise |
 
-**`null` と `undefined`。** 属性に対応する入力（`url`・`method`・`fieldName`・`multiple`・`maxSize`・`accept`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`files` はどちらも「ファイルなし」（初期値の `null`。`wcs-upload:files-changed` も `null` を載せます）、`trigger` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`url`・`method`・`fieldName`・`body`・`multiple`・`maxSize`・`accept`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`files` はどちらも「ファイルなし」（初期値の `null`。`wcs-upload:files-changed` も `null` を載せます）、`trigger` はどちらも無視します。
 
 ### メソッド
 
@@ -225,9 +242,12 @@ npm install @wcstack/upload
 - 成功 → パース済みレスポンスボディ（`value`）で resolve
 - ファイル未指定 / `url` 未指定 → `null` で resolve（no-op。リクエストは開始されずエラーも発火しない）
 - バリデーション失敗 → `null` で resolve（`wcs-upload:error` を発火）
+- ブラウザが断る `method`・`url`・ヘッダー → `null` で resolve（`error` と、コードが `invalid-argument` の `errorInfo`）。4.36 から。それまでは呼び出しが reject し、`loading` が `true` のまま残った
 - HTTP エラー（status >= 400）→ `null` で resolve（エラー内容は `error` / `wcs-upload:error` で取得）
 - ネットワークエラー → `null` で resolve（エラー内容は `error` / `wcs-upload:error` で取得）
 - 中断（abort）→ `null` で resolve
+
+5.0 から、宣言は `upload()` が要るものを言います: `requires: ["url", "files"]`（`UploadCore.upload(url, files)` は引数で受けるので何も要らない）。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、それが無いときのアップロードは今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 `null` は正常な resolve 値でもあるため、失敗判定に resolve 値を使わないでください。代わりに `error` / `status`（または `wcs-upload:error` / `wcs-upload:response` イベント）を観測します。これは `@wcstack/fetch` と同じ設計で、エラーは promise の reject ではなく状態として流れます。
 
@@ -257,7 +277,7 @@ npm install @wcstack/upload
 
 `authHeader` が `null` の間、アップロードは `Authorization` ヘッダ無しで出ます。ヘッダは要素の接続時ではなく、アップロードを始めるとき — 自動送信での `files` の代入、`trigger`、`upload()` — に読むので、後から届いたトークンも次のアップロードで送られます。
 
-`Content-Type` のヘッダは付けないでください。アップロードは `multipart/form-data` で送り、手で付けた `Content-Type` はブラウザが付ける境界（boundary）を落とすので、サーバーは各パートを読めません。`<wcs-upload>` は書かれたとおりに送り、警告します。
+`body="raw"` でない限り、`Content-Type` のヘッダは付けないでください。アップロードは `multipart/form-data` で送り、手で付けた `Content-Type` はブラウザが付ける境界（boundary）を落とすので、サーバーは各パートを読めません。`<wcs-upload>` は書かれたとおりに送り、警告します。
 
 `<wcs-upload-header>` は `wcBindable` を宣言しません。`<wcs-upload>` のマークアップの一部で、それ自体は I/O ノードではありません（`value:` の束縛はそのプロパティを書きます）。
 
@@ -381,6 +401,7 @@ static wcBindable = {
     { name: "url" },
     { name: "method" },
     { name: "fieldName" },
+    { name: "body" },
   ],
   commands: [
     { name: "upload", async: true },
@@ -407,6 +428,7 @@ static wcBindable = {
     { name: "url" },
     { name: "method" },
     { name: "fieldName" },
+    { name: "body" },
     { name: "multiple" },
     { name: "maxSize" },
     { name: "accept" },
@@ -417,7 +439,7 @@ static wcBindable = {
 };
 ```
 
-Shell の inputs は意図的に `attribute` ヒントを持ちません。属性に紐づく各 setter（`url`, `method`, `fieldName`, `multiple`, `maxSize`, `accept`, `manual`）はすでに自身で属性へ反映するため、`inputs[].attribute` をミラーするバインディングシステムが属性を二重に設定してしまうのを避けるためです。
+Shell の inputs は意図的に `attribute` ヒントを持ちません。属性に紐づく各 setter（`url`, `method`, `fieldName`, `body`, `multiple`, `maxSize`, `accept`, `manual`）はすでに自身で属性へ反映するため、`inputs[].attribute` をミラーするバインディングシステムが属性を二重に設定してしまうのを避けるためです。
 
 これにより、`@wcstack/state` を含むあらゆる wc-bindable 対応システムから利用できます。
 

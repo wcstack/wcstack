@@ -7,29 +7,37 @@
 </head>
 <body>
   <div id="host"></div>
+  <x-both id="outside"></x-both>
   <script type="module">
     // #357: a shadow root with its own CustomElementRegistry. <x-greet> is defined there only (the
-    // global registry never knows it); <x-late> is defined there after the page has rendered.
+    // global registry never knows it); <x-late> is defined there after the page has rendered; <x-both> is
+    // another class in the global registry (#956: a row's clone made there kept that class).
     await customElements.whenDefined("wcs-state");
     const reg = new CustomElementRegistry();
     const State = customElements.get("wcs-state");
     reg.define("wcs-state", class extends State {});
-    const greet = (tag) => class extends HTMLElement {
+    const greet = (tag, word = "hello") => class extends HTMLElement {
       static wcBindable = {
         protocol: "wc-bindable", version: 1,
         properties: [{ name: "greeting", event: `${tag}:greeting` }], inputs: [{ name: "name" }],
       };
-      set name(v) { this._n = v; this.textContent = `hello ${v}`; }
+      set name(v) { this._n = v; this.textContent = `${word} ${v}`; }
       get name() { return this._n; }
-      get greeting() { return `hello ${this._n}`; }
+      get greeting() { return `${word} ${this._n}`; }
     };
     reg.define("x-greet", greet("x-greet"));
+    reg.define("x-both", greet("x-both"));
+    customElements.define("x-both", greet("x-both", "global"));
     const root = document.getElementById("host").attachShadow({ mode: "open", customElementRegistry: reg });
     root.innerHTML = `
       <wcs-state json='{"people":[{"name":"a"},{"name":"b"}],"one":{"name":"z"}}'></wcs-state>
       <ul class="prop"><template data-wcs="for: people"><li><x-greet data-wcs="name: .name"></x-greet></li></template></ul>
       <ul class="spread"><template data-wcs="for: people"><li><x-greet data-wcs="...: ."></x-greet></li></template></ul>
       <p class="root"><x-greet data-wcs="name: one.name"></x-greet></p>
+      <ul class="nested"><template data-wcs="for: people"><li>
+        <x-both data-wcs="name: .name"></x-both><template data-wcs="if: .name"><x-both data-wcs="name: .name"></x-both></template>
+      </li></template></ul>
+      <div class="branch"><template data-wcs="if: one.name"><x-both data-wcs="name: one.name"></x-both></template></div>
       <ul class="late"><template data-wcs="for: people"><li><x-late data-wcs="name: .name"></x-late></li></template></ul>`;
     window.__defineLate = () => reg.define("x-late", greet("x-late"));
     window.__write = (fn) => root.querySelector("wcs-state").createState("writable", fn);

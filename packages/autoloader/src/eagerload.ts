@@ -64,7 +64,6 @@ if (typeof window !== "undefined") {
   ] as const;
 
   map.forEach(([cls, tag]) => {
-    /* istanbul ignore next */
     if (typeof cls !== "undefined") {
       EXTENDS_MAP.set(cls, tag);
     }
@@ -125,8 +124,11 @@ export async function eagerLoad(
       // against the key, which has no extension: every such entry went to the default loader, and one
       // mapped to a file that is not a module failed to import (docs/seam-apps.md, garden-plots)
       loader = resolveLoader(info.path ?? info.key, info.loaderKey, loaders);
-    } catch (_e) {
-      throw new Error("Loader redirection is not supported for eager loaded components: " + tagName);
+    } catch (e) {
+      if (e instanceof Error && e.message === "Loader redirection is not supported here") {
+        throw new Error("Loader redirection is not supported for eager loaded components: " + tagName);
+      }
+      throw e;
     }
     promises.push(eagerLoadItem(info, tagName, loader));
   }

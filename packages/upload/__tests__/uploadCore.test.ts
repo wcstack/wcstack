@@ -35,9 +35,9 @@ describe("UploadCore", () => {
     expect(UploadCore.wcBindable.properties[5].getter).toBeUndefined();
   });
 
-  it("wcBindable inputsがurl/method/fieldNameを宣言している", () => {
+  it("wcBindable inputsがurl/method/fieldName/bodyを宣言している", () => {
     const inputs = UploadCore.wcBindable.inputs!;
-    expect(inputs.map((i) => i.name)).toEqual(["url", "method", "fieldName"]);
+    expect(inputs.map((i) => i.name)).toEqual(["url", "method", "fieldName", "body"]);
     // setterが自己反映するため attribute ヒントは持たない（二重設定回避）
     expect(inputs.every((i) => i.attribute === undefined)).toBe(true);
   });
@@ -47,6 +47,8 @@ describe("UploadCore", () => {
     expect(commands.map((c) => c.name)).toEqual(["upload", "abort"]);
     expect(commands.find((c) => c.name === "upload")!.async).toBe(true);
     expect(commands.find((c) => c.name === "abort")!.async).toBeUndefined();
+    // upload(url, files) takes what it needs as arguments: the Core's commands require nothing (the element's do)
+    expect(commands.every((c) => c.requires === undefined)).toBe(true);
   });
 
   it("wcBindable inputs/commandsのnameがそれぞれ一意である", () => {
@@ -205,6 +207,39 @@ describe("UploadCore", () => {
       const xhr = MockXMLHttpRequest.instances[0];
       const sentData = xhr.send.mock.calls[0][0] as FormData;
       expect(sentData.getAll("attachment")).toHaveLength(1);
+    });
+
+    describe('body: "raw" は 1 つのファイルの中身をそのまま送る（#857）', () => {
+      const sent = (): { body: unknown; headers: [string, string][] } => {
+        const xhr = MockXMLHttpRequest.instances.at(-1)!;
+        return { body: xhr.send.mock.calls[0][0], headers: xhr.setRequestHeader.mock.calls as [string, string][] };
+      };
+
+      it("ファイルを本文にし、Content-Type はファイルの種類、無ければ application/octet-stream", () => {
+        const core = new UploadCore();
+        const png = createMockFile("a.png", 10, "image/png");
+        core.upload("/put", [png], { method: "PUT", body: "raw" });
+        expect(sent()).toEqual({ body: png, headers: [["Content-Type", "image/png"]] });
+        const unknown = createMockFile("a.bin", 10, "");
+        core.upload("/put", [unknown], { method: "PUT", body: "raw", headers: { "X-Id": "1" } });
+        expect(sent()).toEqual({ body: unknown, headers: [["X-Id", "1"], ["Content-Type", "application/octet-stream"]] });
+      });
+
+      it("headers の Content-Type が勝つ（名前の大文字小文字によらず、1 回だけ付ける）", () => {
+        const core = new UploadCore();
+        core.upload("/put", [createMockFile("a.png", 10, "image/png")], { body: "raw", headers: { "content-type": "image/x-signed" } });
+        expect(sent().headers).toEqual([["content-type", "image/x-signed"]]);
+      });
+
+      it("2 つ以上なら送らず、error と errorInfo（invalid-argument）に出す", async () => {
+        const core = new UploadCore();
+        const files = [createMockFile("a.png", 1, "image/png"), createMockFile("b.png", 1, "image/png")];
+        await expect(core.upload("/put", files, { body: "raw" })).resolves.toBeNull();
+        expect(MockXMLHttpRequest.instances).toHaveLength(0);
+        expect(core.error.message).toContain("one file");
+        expect(core.errorInfo).toMatchObject({ code: "invalid-argument", phase: "start", recoverable: false });
+        expect(core.loading).toBe(false);
+      });
     });
 
     it("複数ファイルをFormDataに追加する", () => {
@@ -670,5 +705,84 @@ describe("UploadCore", () => {
       expect(core.error).toBeNull();  // stale なので error は書かれない
       expect(errors).toEqual([]);
     });
+  });
+
+  describe("イベントの中で呼ばれたコマンド（#953）", () => {
+    // happy-dom は { once: true } を、呼んだ後に外す（ブラウザは前）: 中で同じイベントが起きると、また呼ばれる
+    const onFirst = (core: EventTarget, event: string, run: () => void): void => {
+      let called = false;
+      core.addEventListener(event, () => { if (!called) { called = true; run(); } });
+    };
+
+    const files = [createMockFile("a.txt", 1, "text/plain")];
+    const sent = (): number => MockXMLHttpRequest.instances.filter((xhr) => xhr.send.mock.calls.length > 0).length;
+
+    it("始まりのイベントの中で次の upload() が始まったら、前のファイルは送らない", async () => {
+      const core = new UploadCore();
+      let next: Promise<unknown> | null = null;
+      onFirst(core, "wcs-upload:loading-changed", () => { next = core.upload("/2", files); });
+      await expect(core.upload("/1", files)).resolves.toBeNull();
+      expect(sent()).toBe(1);
+      expect(MockXMLHttpRequest.instances[0].open).toHaveBeenCalledWith("POST", "/2");
+      MockXMLHttpRequest.instances[0].simulateLoad(200, "ok");
+      await expect(next).resolves.toBe("ok");
+      expect(core.loading).toBe(false);
+    });
+
+    it("始まりのイベントの中の abort() と dispose() は、送る前に止める", async () => {
+      for (const stop of ["abort", "dispose"] as const) {
+        const core = new UploadCore();
+        onFirst(core, "wcs-upload:loading-changed", () => core[stop]());
+        await expect(core.upload("/1", files)).resolves.toBeNull();
+        expect(core.loading).toBe(false);
+        expect(core.error).toBeNull();
+      }
+      expect(sent()).toBe(0);
+    });
+
+    it("取り消しのイベントの中で始めた upload() も、次の abort() で止まる", async () => {
+      const core = new UploadCore();
+      void core.upload("/1", files);
+      const [first] = MockXMLHttpRequest.instances;
+      first.abort.mockImplementation(() => first.simulateAbort()); // ブラウザと同じく、その場で知らせる
+      onFirst(core, "wcs-upload:loading-changed", () => void core.upload("/2", files));
+      core.abort();
+      core.abort();
+      expect(MockXMLHttpRequest.instances[1].abort).toHaveBeenCalledTimes(1);
+    });
+
+    it("errorInfo のイベントの中でやり直すと、前の失敗は error に残らない", async () => {
+      const core = new UploadCore();
+      let again: Promise<unknown> | null = null;
+      core.addEventListener("wcs-upload:error-info-changed", (e) => {
+        if ((e as CustomEvent).detail) again ??= core.upload("/2", files);
+      });
+      const first = core.upload("/1", files);
+      MockXMLHttpRequest.instances[0].simulateLoad(503, "busy");
+      await first;
+      MockXMLHttpRequest.instances[1].simulateLoad(200, "ok");
+      await again;
+      expect(core.value).toBe("ok");
+      expect(core.error).toBeNull();
+      expect(core.errorInfo).toBeNull();
+    });
+  });
+
+  it("ブラウザが受け付けない method・ヘッダーは、投げずに error になる", async () => {
+    const open = vi.fn(() => { throw new DOMException("'BAD METHOD' is not a valid HTTP method.", "SyntaxError"); });
+    vi.stubGlobal("XMLHttpRequest", class extends MockXMLHttpRequest { open = open; });
+    const core = new UploadCore();
+    const file = [createMockFile("a.txt", 1, "text/plain")];
+    await expect(core.upload("/1", file, { method: "BAD METHOD" })).resolves.toBeNull();
+    expect(core.loading).toBe(false);
+    expect(core.error).toEqual({ message: "'BAD METHOD' is not a valid HTTP method." });
+    expect(core.errorInfo).toMatchObject({ code: "invalid-argument", phase: "start", recoverable: false });
+    // Error でないものが投げられても、文面にする
+    open.mockImplementation(() => { throw "no"; });
+    await core.upload("/1", file);
+    expect(core.error).toEqual({ message: "no" });
+    core.abort(); // 送られなかった XHR は残っていない
+    expect(MockXMLHttpRequest.instances.at(-1)!.abort).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

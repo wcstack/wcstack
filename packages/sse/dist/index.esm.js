@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        sse: "wcs-sse",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,101 +19,150 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// `config` は内部可変オブジェクト `_config` のエイリアス（IConfig は readonly 型だが
-// 実体は setConfig で書き換わる可変ミラー）。これはモジュール内部での参照用であり、
-// 外部に公開する不変ビューは getConfig() が返す凍結コピーのみ。直接 mutate しないこと。
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapSse` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/sse] bootstrapSse: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/sse","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        sse: "wcs-sse",
+    },
+}, "[@wcstack/sse] bootstrapSse");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
 
-/**
- * sseCapabilities.ts
- *
- * SSE node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。SSE は session/streaming の監視系(持続接続、競合する operation を持たない)
- * なので lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * `SseCore._setError(error, kind?)` は 3 形態の入力を受ける:
- *   1. synthetic な validation `Error`(`new Error("url is required.")`) — 入力不備。
- *   2. caught された EventSource 構築失敗(`new EventSource()` の throw、Error/DOMException)。
- *   3. EventSource が切断/再接続時に発火する生の `error` **Event**(message を持たない)。
- * 生の Event と Error を message coupling 無しに弁別し、さらに EventSource の
- * `error` Event が「恒久エラー(readyState CLOSED)」か「トランジェント再接続中
- * (readyState CONNECTING、ブラウザが自動再接続)」かは *raw な値では判別できない* ため、
- * 呼び出し側が明示的な `kind` discriminator を渡す(storage の
- * `deriveStorageErrorInfo(error, name)` / screen-orientation の
- * `deriveScreenOrientationErrorInfo(name, message)` と同じ discriminator 技法)。
- * derive 側は mixed shape を reverse-engineer しない。
- */
-/** 安定した SSE error code(taxonomy)。値は公開キーとして固定。 */
+var pkg = {"name":"@wcstack/sse","version":"5.3.0"};
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /io-core/reconnect-wait.ts by scripts/sync-io-core.mjs.
+// Run `node scripts/sync-io-core.mjs` after editing the source.
+// ===========================================================================
+class ReconnectWait {
+    _interval = 3000;
+    _jitter = 0.5;
+    _backoff = 1;
+    _max = Infinity;
+    // how many waits there were since the connection last opened (or the page was woken): the power of `backoff`
+    _waits = 0;
+    _timer = null;
+    _run;
+    constructor(run) {
+        this._run = run;
+    }
+    get pending() {
+        return this._timer !== null;
+    }
+    configure(options) {
+        const { reconnectInterval, reconnectJitter: jitter, reconnectBackoff: backoff, maxReconnectInterval: max } = options;
+        this._interval = reconnectInterval ?? 3000;
+        // (a value out of range, NaN included, is the default)
+        this._jitter = jitter !== undefined && jitter >= 0 ? Math.min(jitter, 1) : 0.5;
+        this._backoff = backoff !== undefined && backoff >= 1 ? backoff : 1;
+        this._max = max !== undefined && max > 0 ? max : Infinity;
+        this._waits = 0;
+    }
+    /** The connection opened: the next outage starts from `reconnectInterval` again. */
+    opened() {
+        this._waits = 0;
+    }
+    start() {
+        this.clear();
+        const wait = Math.min(this._interval * this._backoff ** this._waits++, this._max);
+        this._timer = setTimeout(this._end, wait * (1 + this._jitter * (2 * Math.random() - 1)));
+        if (this._backoff > 1)
+            this._listen("addEventListener");
+    }
+    clear() {
+        if (this._timer === null)
+            return;
+        clearTimeout(this._timer);
+        this._timer = null;
+        if (this._backoff > 1)
+            this._listen("removeEventListener");
+    }
+    _end = () => {
+        this.clear();
+        this._run();
+    };
+    _wake = () => {
+        // (`online` in a tab in the background too: what it shows should be current when the person returns)
+        if (navigator.onLine === false)
+            return;
+        this._waits = 0;
+        this._end();
+    };
+    _shown = () => {
+        if (document.visibilityState === "visible")
+            this._wake();
+    };
+    // (a Core can run where there is no window or no document)
+    _listen(method) {
+        globalThis[method]?.("online", this._wake);
+        globalThis.document?.[method]("visibilitychange", this._shown);
+    }
+}
+
+/** Stable error codes for `<wcs-sse>`. */
 const WCS_SSE_ERROR_CODE = {
-    /** `url` 未指定などの入力不備。retry では回復しない。 */
     InvalidArgument: "invalid-argument",
-    /**
-     * EventSource の生成失敗、または稼働中ストリームの切断。EventSource は
-     * CloseEvent を持たず error が切断も兼ねるため、生成失敗・恒久切断・トランジェント
-     * 再接続を 1 つの code に畳み、`phase` / `recoverable` で区別する。
-     */
     ConnectionError: "connection-error",
 };
-/**
- * SSE の失敗を serializable な error taxonomy に写す。`kind` は呼び出し側が渡す
- * discriminator、`message` は公開 `error` に対応する文言(Event は message を持たない
- * ため "SSE connection error" 等の安定 fallback)。
- *
- * - `"invalid-argument"` は connect() 開始前の入力不備 → phase="start" /
- *   invalid-argument / recoverable=false。
- * - `"connection-start"` は EventSource 構築失敗で stream を確立できなかった失敗
- *   → phase="start" / connection-error / recoverable=false(生成された EventSource が
- *   無いためブラウザの自動再接続は起きない)。
- * - `"connection-transient"` は readyState=CONNECTING の切断でブラウザが自動再接続中
- *   → phase="execute" / connection-error / recoverable=true(呼び出し側の介入なしに
- *   回復しうる。SSE で recoverable=true になる唯一の経路)。
- * - `"connection-fatal"` は readyState=CLOSED の恒久切断 → phase="execute" /
- *   connection-error / recoverable=false(ネイティブ再接続は行われない)。
- */
+/** Map an SSE failure discriminator to `WcsIoErrorInfo` (`connection-transient` is recoverable). */
 function deriveSseErrorInfo(kind, message) {
     if (kind === "invalid-argument") {
         return { code: WCS_SSE_ERROR_CODE.InvalidArgument, phase: "start", recoverable: false, message };
@@ -120,7 +173,6 @@ function deriveSseErrorInfo(kind, message) {
     if (kind === "connection-transient") {
         return { code: WCS_SSE_ERROR_CODE.ConnectionError, phase: "execute", recoverable: true, message };
     }
-    // "connection-fatal": readyState=CLOSED の恒久切断。
     return { code: WCS_SSE_ERROR_CODE.ConnectionError, phase: "execute", recoverable: false, message };
 }
 
@@ -163,6 +215,8 @@ class SseCore extends EventTarget {
     _withCredentials = false;
     _events = [];
     _raw = false;
+    // end-data ("" = off): the raw `data` that ends the stream
+    _endData = "";
     // stale-after (ms, 0 = off): the time of the last open / event, and the watchdog's timer
     _staleAfter = 0;
     _lastActivity = 0;
@@ -171,14 +225,15 @@ class SseCore extends EventTarget {
     // readyState CLOSED）だけを reconnectInterval ms 後に開き直す。ブラウザが自分で再接続する
     // 一過性の切断（CONNECTING）には手を出さない。回数は開き直しの試行ごとに数え、open で 0 に戻る。
     _autoReconnect = false;
-    _reconnectInterval = 3000;
     _maxReconnects = Infinity;
     _reconnectCount = 0;
-    _reconnectTimer = null;
     // 開き直しの url を試行のときに返す（null: connect() に渡された url）。Shell はそのときの url を渡す。
     _reconnectUrl = null;
-    // Generation guard (§3.4): bumped on every _doConnect (new live stream) and on
-    // dispose(). The shared arrow-function listeners (_onOpen/_onMessage/_onError)
+    // Generation guard (§3.4): bumped by whatever ends the stream at hand — connect(), close(),
+    // suspend(), dispose(), a stale stream reopened (all through _closeInternal). It tells a
+    // step whether it is still the current one after each event it dispatches: a listener may
+    // issue the next command there (async-io-node-guidelines.md §3.3, #953).
+    // The shared arrow-function listeners (_onOpen/_onMessage/_onError)
     // capture the generation of the connection they belong to in _connGen; once
     // dispose() (or a superseding connect()) advances _gen, a still-attached
     // listener from a torn-down stream sees a stale _connGen and writes nothing.
@@ -206,7 +261,6 @@ class SseCore extends EventTarget {
         return this._ready;
     }
     dispose() {
-        this._gen++;
         this._closeInternal();
     }
     get message() {
@@ -283,6 +337,11 @@ class SseCore extends EventTarget {
         // family. Non-null errors always carry a kind (kind! is a type assertion, not
         // a runtime branch).
         this._commitErrorInfo(error === null ? null : deriveSseErrorInfo(kind, this._errorMessage(error)));
+        // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+        // is still the element's, so a binding never keeps a failure the element no longer has
+        // (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-sse:error", {
             detail: error,
             bubbles: true,
@@ -345,18 +404,22 @@ class SseCore extends EventTarget {
         // する。CLOSED（恒久エラー後）は guard を外れて再接続できる。
         // ※ events/raw/withCredentials は observedAttributes 外で宣言的には変更できないため
         //   url 一致のみで判定する（broadcast の open() が name 一致で冪等化するのと同型）。
-        if (this._es && this._url === url && this._readyState !== SSE_CLOSED$1) {
+        // ※ 見るのは EventSource 自身の readyState: ブラウザが諦めた知らせ（error）の中では、この要素の
+        //   readyState はまだ前の値で、そこからの再試行が no-op になっていた（#953）。
+        if (this._es && this._url === url && this._es.readyState !== SSE_CLOSED$1) {
             return;
         }
-        // 既存の接続をクローズ
-        this._closeInternal();
+        // 既存の接続をクローズ。その知らせを受けた側が次の connect() か close() を呼んだら、ここで終わる
+        if (!this._closeInternal())
+            return;
         this._url = url;
         this._withCredentials = options.withCredentials ?? false;
         this._events = options.events ?? [];
         this._raw = options.raw ?? false;
+        this._endData = options.endData ?? "";
         this._staleAfter = options.staleAfter !== undefined && options.staleAfter > 0 ? options.staleAfter : 0;
         this._autoReconnect = options.autoReconnect ?? false;
-        this._reconnectInterval = options.reconnectInterval ?? 3000;
+        this._reconnectWait.configure(options);
         this._maxReconnects = options.maxReconnects ?? Infinity;
         this._reconnectUrl = options.reconnectUrl ?? null;
         this._reconnectCount = 0;
@@ -372,18 +435,18 @@ class SseCore extends EventTarget {
      * document stays or comes back (<wcs-ws>'s core has the same method).
      */
     suspend() {
-        const live = this._es !== null || this._reconnectTimer !== null;
+        const live = this._es !== null || this._reconnectWait.pending;
         this._closeInternal();
         return live;
     }
     // --- Internal ---
     _doConnect() {
         // 状態通知（_setLoading/_setError）は同期 dispatch するため、リスナが再入的に
-        // connect(別url)/close() を呼ぶと this._es を差し替え得る。_onError と同じ所有権
-        // ガードを敷くため、(1) EventSource 生成・リスナ登録を *先に* 済ませて this._es を
-        // 確定させ、(2) 確定後に状態通知を出す、という順序にする。通知 dispatch で再入が
-        // 起きても、その時点で外側は自分の es を確定済みなので「dispatch 後に this._es を
-        // 上書きする」逸脱が起きない。
+        // connect(別url)/close() を呼ぶと this._es を差し替え得る。(1) EventSource 生成・リスナ登録を
+        // *先に* 済ませて this._es を確定させ、(2) 確定後に状態通知を出す、という順序にする。通知の中で
+        // 再入が起きても、その時点で外側は自分の es を確定済みなので、再入側の _closeInternal がそれを
+        // 閉じ、外側は世代が進んだのを見て残りの通知を放棄する。
+        const gen = this._gen;
         let es;
         try {
             es = this._withCredentials
@@ -391,20 +454,17 @@ class SseCore extends EventTarget {
                 : new EventSource(this._url);
         }
         catch (e) {
-            // 生成失敗：dispatch はまだしていないので this._es 上書き競合は無い。
-            this._es = null;
-            this._setLoading(false);
+            // 生成失敗：dispatch はまだしていないので this._es 上書き競合は無い。前の接続は片付け済みで、
+            // connected / loading / readyState はもう閉じた値になっている。
             // stream 未確立の構築失敗 → connection-error / start / recoverable=false
             // (EventSource が無いためブラウザの自動再接続は起きない)。
             this._setError(e, "connection-start");
             return;
         }
         this._es = es;
-        // この接続の世代を確定（§3.4）。以降この es のリスナはこの世代に属する。dispose()
-        // で _gen が進むとこの es のリスナは stale 判定になり状態を書かなくなる。
-        this._connGen = ++this._gen;
-        // この時点の events を捕捉（再入で this._events が差し替わってもこの es の解除に使う）。
-        const events = this._events;
+        // この接続の世代を確定（§3.4）。以降この es のリスナはこの世代に属する。close()/dispose()
+        // などで _gen が進むと、この es のリスナは stale 判定になり状態を書かなくなる。
+        this._connGen = gen;
         es.addEventListener("open", this._onOpen);
         es.addEventListener("message", this._onMessage);
         es.addEventListener("error", this._onError);
@@ -412,24 +472,17 @@ class SseCore extends EventTarget {
         // SSE 仕様上、名前付きイベントも message と同じく MessageEvent として配送される
         // （data/lastEventId を持つ）ため _onMessage(event: MessageEvent) で受けて問題ない。
         // addEventListener のシグネチャ上 EventListener へのキャストが要るだけで実害はない。
-        for (const name of events) {
+        for (const name of this._events) {
             es.addEventListener(name, this._onMessage);
         }
-        // ここから状態通知。各 dispatch のリスナが再入して this._es を差し替えたら、以降の
-        // 通知を放棄し、自分が生成した es をリスナごと破棄する（リーク防止＋再入側の状態を
-        // 上書きしない。_onError の `if (this._es !== es) return;` と同型の所有権ガード）。
+        // ここから状態通知。各 dispatch のリスナが次の connect()/close() を呼んだら、以降の通知を
+        // 放棄する（この es は、再入側の _closeInternal がリスナごと片付けている）。
         this._setLoading(true);
-        if (this._es !== es) {
-            this._removeListeners(es, events);
-            es.close();
+        if (gen !== this._gen)
             return;
-        }
         this._setError(null);
-        if (this._es !== es) {
-            this._removeListeners(es, events);
-            es.close();
+        if (gen !== this._gen)
             return;
-        }
         this._setReadyState(es.readyState);
     }
     _onOpen = () => {
@@ -439,11 +492,21 @@ class SseCore extends EventTarget {
             return;
         // 開いた: auto-reconnect の回数は数え直す（<wcs-ws> と同じ）
         this._reconnectCount = 0;
+        this._reconnectWait.opened();
         this._lastActivity = Date.now();
         this._armStale();
+        // 知らせを受けた側が閉じた・つなぎ直したら、残りはもうこの接続のことではない（続けると、
+        // 閉じた後に connected=true を書いてしまう）。
+        const gen = this._gen;
         this._setLoading(false);
+        if (gen !== this._gen)
+            return;
         this._setConnected(true);
+        if (gen !== this._gen)
+            return;
         this._setReadyState(SSE_OPEN);
+        if (gen !== this._gen)
+            return;
         // 接続確立時に error をクリアする。ネイティブ再接続（トランジェントエラー後）は
         // _doConnect を経由せず open が直接発火するため、ここでクリアしないと
         // connected=true のまま古い error Event が残り state に不整合が露出する。
@@ -454,6 +517,12 @@ class SseCore extends EventTarget {
         // §3.4: dispose() 後に届いた stale メッセージは破棄する。
         if (this._connGen !== this._gen)
             return;
+        // 終端（end-data）: close() と同じに閉じ、message には流さない。閉じないと、送り終えて切れた接続を
+        // ブラウザがつなぎ直し、サーバーは同じものを最初から送る（#833）
+        if (this._endData !== "" && event.data === this._endData) {
+            this._closeInternal();
+            return;
+        }
         this._lastActivity = Date.now();
         let data = event.data;
         // JSONの自動パース（raw 指定時はテキストのまま）
@@ -518,51 +587,34 @@ class SseCore extends EventTarget {
         // 揃え済みなので _closeInternal は使わず（再 dispatch 不要）、参照だけ解放する。
         if (state === SSE_CLOSED$1) {
             // ここでは所有権ガードを通過済みのため this._es === es。
-            this._removeListeners(es, this._events);
+            this._removeListeners(es);
             this._es = null;
             // 見張るものは次の open まで無い
             this._clearStaleTimer();
             // ブラウザが諦めたストリーム: auto-reconnect なら開き直しを予約する。回数が尽きたら
             // 予約せず、最後の error が残る（<wcs-ws> と同じ）。
             if (this._autoReconnect && this._reconnectCount < this._maxReconnects) {
-                this._scheduleReconnect();
+                this._reconnectWait.start();
             }
         }
     };
-    // 開き直しは reconnectInterval ms 後に 1 本だけ。試行のときの url で開く（Shell はそのときの
-    // 要素の url を渡す — state の getter が url を作るなら、更新したトークンはもう入っている）。
-    // url が空の試行は何もしない（数えず、次も予約しない）。connect()/close()/dispose() が
-    // _closeInternal でタイマーを外す。世代の確認はその裏打ち。
-    _scheduleReconnect() {
-        const gen = this._gen;
-        this._clearReconnectTimer();
-        this._reconnectTimer = setTimeout(() => {
-            this._reconnectTimer = null;
-            if (gen !== this._gen)
-                return;
-            const url = this._reconnectUrl !== null ? this._reconnectUrl() : this._url;
-            if (!url)
-                return;
-            this._reconnectCount++;
-            this._url = url;
-            this._doConnect();
-        }, this._reconnectInterval);
-    }
-    _clearReconnectTimer() {
-        if (this._reconnectTimer !== null) {
-            clearTimeout(this._reconnectTimer);
-            this._reconnectTimer = null;
-        }
-    }
-    // 特定の EventSource とその登録時の events からリスナを解除する。再入で this._es や
-    // this._events が差し替わった後でも、捕捉済みの es/events を渡せば正しく解除できる。
-    // 呼び出し側が常に非 null の es を渡す（_closeInternal は `if (this._es)` 内、
-    // _doConnect は生成直後の es を渡す）ため null ガードは置かない。
-    _removeListeners(es, events) {
+    // 開き直しは 1 本だけ、試行のときの url で（Shell はそのときの要素の url を渡す — state の getter が url を
+    // 作るなら、更新したトークンはもう入っている）。url が空の試行は何もしない（数えず、次も予約しない）。
+    // 世代を進めるもの（connect / close / dispose）は _closeInternal で待ちを外す。
+    _reconnectWait = new ReconnectWait(() => {
+        const url = this._reconnectUrl !== null ? this._reconnectUrl() : this._url;
+        if (!url)
+            return;
+        this._reconnectCount++;
+        this._url = url;
+        this._doConnect();
+    });
+    // this._events は、次の connect() が今の接続を片付けた後にだけ差し替わるので、いつも es の登録時のもの。
+    _removeListeners(es) {
         es.removeEventListener("open", this._onOpen);
         es.removeEventListener("message", this._onMessage);
         es.removeEventListener("error", this._onError);
-        for (const name of events) {
+        for (const name of this._events) {
             es.removeEventListener(name, this._onMessage);
         }
     }
@@ -589,9 +641,11 @@ class SseCore extends EventTarget {
         // error に残す（回復できるもの。次の open が消す）。位置は url（`since=`）か、サーバーが最初に
         // 送る `id:` で伝える — 新しい EventSource は Last-Event-ID を送らない。
         const lost = new Error(`No event for ${this._staleAfter} ms: the stream is treated as lost and reopened.`);
-        this._closeInternal();
+        if (!this._closeInternal())
+            return;
+        const gen = this._gen;
         this._doConnect();
-        if (this._es !== null)
+        if (gen === this._gen && this._es !== null)
             this._setError(lost, "connection-transient");
     };
     _clearStaleTimer() {
@@ -600,19 +654,27 @@ class SseCore extends EventTarget {
             this._staleTimer = null;
         }
     }
+    // Ends the stream at hand and publishes the end. Returns false when a listener of one of the
+    // events issued the next command: that one has published the rest, and the caller stops.
     _closeInternal() {
+        const gen = ++this._gen;
         this._clearStaleTimer();
-        this._clearReconnectTimer();
+        this._reconnectWait.clear();
         if (this._es) {
-            this._removeListeners(this._es, this._events);
+            this._removeListeners(this._es);
             this._es.close();
             this._es = null;
         }
         // EventSource.close() はイベントを発火しないため状態を手動でリセット。
         // 各 setter が same-value ガードを持つので、冗長な dispatch は起きない。
         this._setConnected(false);
+        if (gen !== this._gen)
+            return false;
         this._setLoading(false);
+        if (gen !== this._gen)
+            return false;
         this._setReadyState(SSE_CLOSED$1);
+        return gen === this._gen;
     }
 }
 
@@ -676,6 +738,73 @@ function upgradeProperties(element) {
         delete record[name];
         record[name] = value;
     }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
 }
 
 // ===========================================================================
@@ -750,6 +879,10 @@ const pageOrder = () => {
         pageOrders.set(n, o = { early: false, before: -Infinity, navigate: -Infinity });
     return o;
 };
+// WebKit（Safari、iOS のブラウザ）か。beforeunload が navigate より先に来るのは WebKit だけで、それは最初の
+// beforeunload の時点では観察できない（navigate がまだ来ていない）ので、ここだけは名前で見分ける。待つのは WebKit
+// だけでよい: Firefox は待つと、まれにメッセージを出す（_onBeforeUnload）
+const isWebKit = () => /^Apple/.test(navigator.vendor);
 // EventSource.CLOSED（Core と同じく、モジュールの読み込み時に EventSource を要らない）
 const SSE_CLOSED = 2;
 class WcsSse extends HTMLElement {
@@ -768,18 +901,24 @@ class WcsSse extends HTMLElement {
             { name: "withCredentials", attribute: "with-credentials" },
             { name: "events", attribute: "events" },
             { name: "raw", attribute: "raw" },
+            { name: "endData", attribute: "end-data" },
             { name: "autoReconnect", attribute: "auto-reconnect" },
             { name: "reconnectInterval", attribute: "reconnect-interval" },
+            { name: "reconnectJitter", attribute: "reconnect-jitter" },
+            { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+            { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
             { name: "maxReconnects", attribute: "max-reconnects" },
             { name: "staleAfter", attribute: "stale-after" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // Core の commands をそのまま継承（単一情報源）。<wcs-broadcast>/<wcs-worker> と
         // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
         commands: SseCore.wcBindable.commands,
     };
-    // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/manual と
+    // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/end-data/manual と
     // auto-reconnect/reconnect-interval/max-reconnects/stale-after は
     // 「初回接続時に評価される接続オプション」であり、observedAttributes に含めない＝
     // 後から属性を変えても既存接続には反映されない（再接続したい場合は close()→connect()）。
@@ -802,8 +941,8 @@ class WcsSse extends HTMLElement {
     constructor() {
         super();
         this._core = new SseCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-sse:connected-changed": (d) => ({ connected: d === true }),
             "wcs-sse:loading-changed": (d) => ({ loading: d === true }),
             "wcs-sse:error": (d) => ({ error: d != null }),
@@ -816,48 +955,7 @@ class WcsSse extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -867,7 +965,7 @@ class WcsSse extends HTMLElement {
     // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url は
     // attributeChangedCallback が EventSource を /undefined へ張ってしまう）。`null` は属性を
     // 外して既定値へ、`undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer
-    // guidance P1。React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+    // guidance P1。@wcstack/state、React 19、直接の代入は undefined を書く）。
     get url() {
         return this.getAttribute("url") || "";
     }
@@ -894,6 +992,14 @@ class WcsSse extends HTMLElement {
     set raw(value) {
         reflectBooleanAttribute(this, "raw", value);
     }
+    // この文字列を data に持つイベントが来たら、ストリームは終わり: close() と同じに閉じる（空・未指定は見ない）。
+    // JSON として読む前の、届いたままの文字列と比べる。接続オプションの 1 つで、接続するときに読む。
+    get endData() {
+        return this.getAttribute("end-data") || "";
+    }
+    set endData(value) {
+        reflectAttribute(this, "end-data", value);
+    }
     // auto-reconnect / reconnect-interval / max-reconnects は <wcs-ws> と同じ名前・同じ解釈
     // （既定 false / 3000 / Infinity、数でない値は既定）。接続オプションで、接続するときに読む。
     // 開き直すのはブラウザが諦めたストリーム（恒久エラー）だけ。
@@ -910,6 +1016,31 @@ class WcsSse extends HTMLElement {
     }
     set reconnectInterval(value) {
         reflectAttribute(this, "reconnect-interval", value);
+    }
+    // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+    get reconnectJitter() {
+        const attr = this.getAttribute("reconnect-jitter");
+        const parsed = attr ? Number(attr) : 0.5;
+        return Number.isNaN(parsed) ? 0.5 : parsed;
+    }
+    set reconnectJitter(value) {
+        reflectAttribute(this, "reconnect-jitter", value);
+    }
+    // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+    // max-reconnect-interval ms (default: none)
+    get reconnectBackoff() {
+        const parsed = Number(this.getAttribute("reconnect-backoff"));
+        return parsed >= 1 ? parsed : 1;
+    }
+    set reconnectBackoff(value) {
+        reflectAttribute(this, "reconnect-backoff", value);
+    }
+    get maxReconnectInterval() {
+        const parsed = Number(this.getAttribute("max-reconnect-interval"));
+        return parsed > 0 ? parsed : Infinity;
+    }
+    set maxReconnectInterval(value) {
+        reflectAttribute(this, "max-reconnect-interval", value);
     }
     get maxReconnects() {
         const attr = this.getAttribute("max-reconnects");
@@ -995,9 +1126,13 @@ class WcsSse extends HTMLElement {
             withCredentials: this.withCredentials,
             events,
             raw: this.raw,
+            endData: this.endData,
             staleAfter: this.staleAfter,
             autoReconnect: this.autoReconnect,
             reconnectInterval: this.reconnectInterval,
+            reconnectJitter: this.reconnectJitter,
+            reconnectBackoff: this.reconnectBackoff,
+            maxReconnectInterval: this.maxReconnectInterval,
             maxReconnects: this.maxReconnects,
             // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
             // 空なら何もしない。
@@ -1066,17 +1201,20 @@ class WcsSse extends HTMLElement {
     // 4.32 から: 順がまだ分からない文書で、直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ。
     // WebKit の navigate は同じタスクの中で続くので、最初のリンクでも閉じない（4.31 までは閉じて開き直し、その
     // 間にサーバが送ったものを落としていた — v4-direction §5.28）。直前に navigate があれば規格の順（ページが
-    // 離れる）なのですぐ閉じる。次のタスクは pagehide より先に来るので、Firefox のメッセージは出ない（Chromium・
-    // Firefox・WebKit で測った）。
+    // 離れる）なのですぐ閉じる。
+    //
+    // 5.0 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
+    // タブを閉じる）ページが離れる知らせなので、すぐ閉じる。次のタスクまで待つと、Firefox が先に接続を中断して
+    // メッセージを出すことがまれにあった（CI の lending-desk、2026-12-24）。
     _onBeforeUnload = () => {
         // (a document where beforeunload comes before navigate: it does not mean the page goes — pagehide closes)
         const order = pageOrder();
-        if (order !== undefined) {
+        if (order !== undefined && isWebKit()) {
             if (order.early)
                 return;
             const now = performance.now();
             if (now - order.navigate >= EARLY_UNLOAD_WINDOW) {
-                // (no navigate just before: the order is not known yet. WebKit sends its navigate in this same task, and
+                // (no navigate just before: the order is not known yet. The browser sends its navigate in this same task, and
                 // then the document may stay — so the close waits for the next task, and does not happen if it came)
                 order.before = now;
                 if (this._closeTimer === null)
@@ -1166,7 +1304,7 @@ class WcsSse extends HTMLElement {
         navigation?.[method]("navigate", this._onNavigate);
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // §4.4: observe() の戻り（即解決の ready）を connectedCallbackPromise として保持。

@@ -74,12 +74,32 @@ describe("入口ごとの export が 3.3 と同じ", () => {
     expect([...v4.keys()].sort()).toEqual(["default", "nativeCommands"]);
   }, TS_TIMEOUT);
 
+  it("5.1 は入口 headless を足す（DOM なしで state を動かす）", () => {
+    const v4 = exportsOf(join(ROOT, "src/headless.ts"));
+    expect([...v4].sort()).toEqual([["HeadlessState", "type"], ["createHeadlessState", "value"]]);
+  }, TS_TIMEOUT);
+
+  it("5.2 は入口 string を足す（DOM なしでページの HTML を書く。@wcstack/server-lite のもの）", () => {
+    const v4 = exportsOf(join(ROOT, "src/string.ts"));
+    expect([...v4].sort()).toEqual([
+      ["CompiledPage", "type"], ["DrawOptions", "type"], ["PageElements", "type"], ["ParseContent", "type"], ["ParsedNode", "type"],
+      ["Reason", "type"], ["StateSource", "type"], ["StringElements", "type"],
+      ["UnsupportedPageError", "value"], ["VolumeState", "type"], ["compilePage", "value"], ["drawPage", "value"],
+    ]);
+  }, TS_TIMEOUT);
+
   it("package.json の exports の入口と、指す先のファイルの配置が 3.3 と同じ", () => {
     const v3 = JSON.parse(readFileSync(join(V3, "package.exports.json"), "utf8"));
     const v4 = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     // 4.6: `./auto` has a type (`export {};`), so `import("@wcstack/state/auto")` type-checks
     // (docs/seam-apps.md, fw-inventory); the file it points to is the same
-    expect(v4.exports).toEqual({ ...v3.exports, "./auto": { types: "./dist/auto.d.ts", import: v3.exports["./auto"] } });
+    // 5.1: `./headless` is added (docs/headless-state-design.md)
+    // 5.2: `./string` is added (docs/server-lite-design.md)
+    expect(v4.exports).toEqual({
+      ...v3.exports, "./auto": { types: "./dist/auto.d.ts", import: v3.exports["./auto"] },
+      "./headless": { types: "./dist/headless.d.ts", import: "./dist/headless.js" },
+      "./string": { types: "./dist/string.d.ts", import: "./dist/string.js" },
+    });
     expect({ main: v4.main, module: v4.module, types: v4.types }).toEqual({ main: v3.main, module: v3.module, types: v3.types });
   });
 });
@@ -90,8 +110,14 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     const { getWcsManifest } = await import("../src/public/manifest");
     const v4 = JSON.parse(JSON.stringify(getWcsManifest()));
     expect(v4.version).toBe(v3.version);
-    // 4.0: `#direct` is added (an `on*:` listener on the element itself, not delegated)
-    expect(v4.syntax).toEqual({ ...v3.syntax, modifiers: { ...v3.syntax.modifiers, flags: [...v3.syntax.modifiers.flags, "direct"] } });
+    // 4.0: `#direct` is added (an `on*:` listener on the element itself, not delegated); 5.0: `#delegate` (the
+    // delegation add-on — every other handler listens on its element), and `#sync=` is removed (an element is
+    // connected when its bindings are made)
+    expect(v4.syntax).toEqual({ ...v3.syntax, modifiers: {
+      ...v3.syntax.modifiers, flags: [...v3.syntax.modifiers.flags, "direct", "delegate"],
+      keyValue: v3.syntax.modifiers.keyValue.filter((k: string) => k !== "sync"),
+    } });
+    expect(v4.syntax.modifiers.keyValue).toEqual(["init"]);
     // 4.0: substr is folded into slice (slice(start, start + length)). 4.2: currency is added, and the
     // date filters take a style second (docs/seam-apps.md, router-admin — decision 2026-10-14). 4.10: and a time
     // zone third (city-library — decision 2026-10-29)
@@ -138,7 +164,8 @@ describe("manifest が 3.3 と同じ（4.0 の意図した差を除く）", () =
     const m = getWcsManifest();
     // every option a boolean, true when left out (engine.ts loadTarget)
     expect(m.behaviorOptions).toEqual(Object.fromEntries(BEHAVIOR_KEYS.map((k) => [k, { type: "boolean", default: true }])));
-    expect(Object.keys(m.behaviorOptions)).toEqual(["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"]);
+    // (5.0 removed sameValueGuard and enableDirectionalInitialSync: always on)
+    expect(Object.keys(m.behaviorOptions)).toEqual(["enableMustache"]);
     // the split loader's allow-list, the add-ons the full build installs, and the split build's entries agree
     expect(m.features).toEqual([...FEATURE_NAMES]);
     expect(m.features).toEqual(ALL_FEATURES.map((f) => f.name));

@@ -1,4 +1,5 @@
 # State 次期メジャー 要素技術調査
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **English**: [state-next-major-tech-survey.md](./state-next-major-tech-survey.md)
 

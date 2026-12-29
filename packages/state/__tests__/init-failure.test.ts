@@ -288,3 +288,35 @@ describe("束ねた後の $connectedCallback は初期化の失敗ではない�
     expect(root.querySelector("p")!.textContent).toBe("again");
   });
 });
+
+describe("状態はオブジェクトでなければならない（#867、5.0）", () => {
+  const notObject = (kind: string) => expect.objectContaining({ message: expect.stringContaining(`the state must be an object, got ${kind}:`) });
+  const cases: [string, string][] = [["null", "null"], ["3", "number"], ['"x"', "string"], ['[{"name":"a"}]', "an array"]];
+
+  it.each(cases)("根の json=%s: 何がオブジェクトでないかを言って失敗する（null は TypeError、配列は黙って載っていた）", async (json, kind) => {
+    spy();
+    const { el } = page(`<wcs-state json='${json}'></wcs-state><p>{{ name }}</p>`);
+    const reason = await rejection(el.connectedCallbackPromise);
+    expect(reason).toEqual(notObject(kind));
+    // （json= は中身そのものなので、見出しは要素だけ）
+    expect(error).toHaveBeenCalledExactlyOnceWith("[@wcstack/state] <wcs-state> failed to initialize.", reason);
+  });
+
+  it.each(cases)("ボリュームの json=%s: 同じ文面で報告して resolve し、根は描く（数値・文字列・配列は黙って載っていた）", async (json, kind) => {
+    spy();
+    const { root, el } = page(`<wcs-state></wcs-state><wcs-state mount="user" json='${json}'></wcs-state><p>{{ a }}</p>`, { a: "root" });
+    await el.connectedCallbackPromise;
+    await expect((root.querySelectorAll("wcs-state")[1] as any).connectedCallbackPromise).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledExactlyOnceWith('[@wcstack/state] <wcs-state mount="user"> failed to initialize.', notObject(kind));
+    await flush();
+    expect(root.querySelector("p")!.textContent).toBe("root");
+  });
+
+  it("サーバーがログインしていない利用者を null で出したボリューム（state= の JSON の script）: $stream の TypeError ではなく、null だと言う", async () => {
+    spy();
+    const { root, el } = page(`<wcs-state></wcs-state><script type="application/json" id="init-fail-user">null</script><wcs-state mount="user" state="init-fail-user"></wcs-state>`, {});
+    await (root.querySelectorAll("wcs-state")[1] as any).connectedCallbackPromise;
+    await expect(el.connectedCallbackPromise).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledExactlyOnceWith('[@wcstack/state] <wcs-state mount="user" state="init-fail-user"> failed to initialize.', notObject("null"));
+  });
+});

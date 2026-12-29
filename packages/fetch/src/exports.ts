@@ -10,6 +10,7 @@ export { InfiniteScroll as WcsInfiniteScroll } from "./components/InfiniteScroll
 // went out without its headers or body, and nothing said so (docs/seam-apps.md, fw-inventory).
 export { FetchHeader as WcsFetchHeader } from "./components/FetchHeader.js";
 export { FetchBody as WcsFetchBody } from "./components/FetchBody.js";
+export { FetchDefaults as WcsFetchDefaults } from "./components/FetchDefaults.js";
 
 export type {
   IWritableConfig, IWritableTagNames, WcsFetchHttpError, WcsFetchCoreValues, WcsFetchValues, WcsFetchCommandInit
@@ -33,12 +34,14 @@ export { WCS_FETCH_ERROR_CODE } from "./core/fetchCapabilities.js";
 import type { Fetch } from "./components/Fetch.js";
 import type { FetchHeader } from "./components/FetchHeader.js";
 import type { FetchBody } from "./components/FetchBody.js";
+import type { FetchDefaults } from "./components/FetchDefaults.js";
 import type { InfiniteScroll } from "./components/InfiniteScroll.js";
 declare global {
   interface HTMLElementTagNameMap {
     "wcs-fetch": Fetch;
     "wcs-fetch-header": FetchHeader;
     "wcs-fetch-body": FetchBody;
+    "wcs-fetch-defaults": FetchDefaults;
     "wcs-infinite-scroll": InfiniteScroll;
   }
 }

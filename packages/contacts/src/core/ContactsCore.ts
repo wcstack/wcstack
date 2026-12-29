@@ -1,5 +1,5 @@
 import { ContactInfo, ContactProperty, ContactsSelectOptions, IWcBindable } from "../types.js";
-import { OperationLane } from "./operationLane.js";
+import { OperationLane, OperationTicket } from "./operationLane.js";
 import {
   PlatformAssessment,
   WcsIoErrorInfo,
@@ -185,6 +185,25 @@ export class ContactsCore extends EventTarget {
     }));
   }
 
+  // CommitGuard (§5.1): a setter runs only while the ticket is still this element's
+  // operation. An event is synchronous, so a listener of the one before may have
+  // disposed of the element (async-io-node-guidelines.md §3.3).
+  private _commitStep(ticket: OperationTicket, step: () => void): void {
+    if (this._lane.canCommit(ticket)) {
+      step();
+    }
+  }
+
+  // The lane is released before the event that says so: a listener of `loading-changed`
+  // (false) that calls select() starts it, as it would right after. Released later, the
+  // call was refused by an operation the element had just said was over.
+  private _end(ticket: OperationTicket): void {
+    this._commitStep(ticket, () => {
+      this._lane.finalize(ticket);
+      this._setLoading(false);
+    });
+  }
+
   private _setLoading(loading: boolean): void {
     if (this._loading === loading) return;
     this._loading = loading;
@@ -203,9 +222,15 @@ export class ContactsCore extends EventTarget {
     }));
   }
 
-  private _setError(error: any): void {
-    if (this._error === error) return;
+  // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+  // first, and `error` only while it is still the element's: a listener of the first
+  // event may have started the next operation, which cleared both by then
+  // (async-io-node-guidelines.md §3.3).
+  private _setError(error: any, info: WcsIoErrorInfo | null): void {
+    const changed = this._error !== error;
     this._error = error;
+    this._commitErrorInfo(info);
+    if (!changed || this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-contacts:error", {
       detail: error,
       bubbles: true,
@@ -221,14 +246,14 @@ export class ContactsCore extends EventTarget {
     }));
   }
 
-  // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-  // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-  // sync with `error`. Each failure builds a fresh object (reference guard passes);
-  // the clear path passes null (suppresses a redundant null→null per select start).
-  private _setErrorInfo(code: string, phase: WcsIoErrorPhase, recoverable: boolean, message: string, capabilityId?: string): void {
-    this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+  // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+  private _fail(error: any, code: string, phase: WcsIoErrorPhase, recoverable: boolean, message: string, capabilityId?: string): void {
+    this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
   }
 
+  // Called only from `_setError`, which writes the two together. Each failure builds a
+  // fresh object (the reference guard passes); the clear path passes null (suppresses a
+  // redundant null→null at every start).
   private _commitErrorInfo(info: WcsIoErrorInfo | null): void {
     if (this._errorInfo === info) return;
     this._errorInfo = info;
@@ -247,8 +272,7 @@ export class ContactsCore extends EventTarget {
     if (!requiredCapabilitiesAvailable(assessment, ContactsCore.REQUIRED_CAPABILITIES)) {
       const missing = ContactsCore.REQUIRED_CAPABILITIES.find((id) => assessment.availability.get(id) !== "available");
       const message = "Contact Picker API is not supported in this browser.";
-      this._setErrorInfo(WCS_CONTACTS_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
-      this._setError({ message });
+      this._fail({ message }, WCS_CONTACTS_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
       return null;
     }
 
@@ -266,17 +290,13 @@ export class ContactsCore extends EventTarget {
     const nav = (globalThis as { navigator?: { contacts?: { select?: (properties: ContactProperty[], options?: ContactsSelectOptions) => Promise<ContactInfo[]> } } }).navigator!;
     const selectFn = nav.contacts!.select!.bind(nav.contacts);
 
-    // Start phase runs synchronously on a fresh ticket (no dispose can interleave
-    // before the first await), so these setters are unconditional. Post-await
-    // setters are gated by the lane's terminal CAS (claimTerminal), which fails on
-    // a stale/disposed ticket — contacts (exhaust, no supersede/timeout) needs no
-    // per-setter commit guard (unlike FetchCore's `latest` lane).
-    this._setLoading(true);
-    // Reset the previous outcome before starting a new select so a stale
-    // cancelled/error/errorInfo does not linger into this call's result.
-    this._commitErrorInfo(null);
-    this._setError(null);
-    this._setCancelled(false);
+    // The previous outcome is reset before starting, so a stale cancelled/error/errorInfo
+    // does not linger into this call's result (§3).
+    this._commitStep(ticket, () => this._setLoading(true));
+    this._commitStep(ticket, () => this._setError(null, null));
+    this._commitStep(ticket, () => this._setCancelled(false));
+    // A listener of those events disposed of the element: open no picker for it.
+    if (!this._lane.canCommit(ticket)) return null;
 
     try {
       const contacts = await selectFn(properties, options);
@@ -292,15 +312,13 @@ export class ContactsCore extends EventTarget {
         // A routine cancellation, not a result: `value` keeps what the last pick
         // gave it and no wcs-contacts:complete fires, as on the AbortError path.
         this._setCancelled(true);
-        this._setLoading(false);
-        this._lane.finalize(ticket);
+        this._end(ticket);
         return null;
       }
       // `multiple` does not change the result shape — even a single selection
       // resolves to a one-element array (docs/contact-picker-tag-design.md §3).
       this._setValue(contacts);
-      this._setLoading(false);
-      this._lane.finalize(ticket);
+      this._end(ticket);
       return contacts;
     } catch (e: any) {
       const cancelled = e?.name === "AbortError";
@@ -315,11 +333,9 @@ export class ContactsCore extends EventTarget {
         this._setCancelled(true);
       } else {
         const message = String(e?.message ?? "Contact selection failed.");
-        this._setErrorInfo(WCS_CONTACTS_ERROR_CODE.SelectFailed, "execute", true, message);
-        this._setError(e ?? { message });
+        this._fail(e ?? { message }, WCS_CONTACTS_ERROR_CODE.SelectFailed, "execute", true, message);
       }
-      this._setLoading(false);
-      this._lane.finalize(ticket);
+      this._end(ticket);
       return null;
     }
   }

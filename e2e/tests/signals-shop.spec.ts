@@ -39,7 +39,7 @@ const money = (n: number) => "$" + n.toFixed(2);
 function startServer(port: number, env: Record<string, string> = {}): Promise<ChildProcess> {
   const child = spawn(process.execPath, ["examples/signals-shop/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(port), FAIL_CATALOG: "", ...env },
+    env: { ...process.env, WCS_HOST: "127.0.0.1", WCS_LOCAL: "1", PORT: String(port), FAIL_CATALOG: "", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）

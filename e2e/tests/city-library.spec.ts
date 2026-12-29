@@ -2,6 +2,7 @@ import { test, expect, type Browser, type Locator, type Page } from "@playwright
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/city-library — 東京の市立図書館の利用者向けサイト（日本語・英語・アラビア語、継ぎ目アプリ、docs/seam-apps.md の
 // city-library）。キーボードとスクリーンリーダーの利用者のために、公開文書だけから初めての作者が書き、4.10.0 で要らなく
@@ -32,7 +33,7 @@ let server: ChildProcess;
 test.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/city-library/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
@@ -92,6 +93,7 @@ function watchConsole(page: Page): ConsoleLog {
     if (/^Failed to load resource: /.test(m.text())) log.resources.push(m.text());
     else log.problems.push(`${m.type()}: ${m.text()}`);
   });
+  attachFailedRequests(page);
   page.on("pageerror", (e) => log.problems.push(`pageerror: ${e.message}`));
   return log;
 }
@@ -497,7 +499,8 @@ test("予約の準備完了の知らせは、サイトのどこにいてもペ�
 
 for (const zone of [
   { id: "America/Los_Angeles", reader: "Wed, 5:00 PM PDT – Thu, 4:00 AM PDT" },
-  { id: "Europe/London", reader: "Thu, 12:00 AM GMT – Thu, 11:00 AM GMT" },
+  // Intl's short name of the zone is "GMT" or "GMT+0", by the browser's version (Chromium 158 and 159 differ)
+  { id: "Europe/London", reader: /^Thu, 12:00 AM GMT(\+0)? – Thu, 11:00 AM GMT(\+0)?$/ },
 ]) {
   test(`@browsers ${zone.id} から見ても開館時間は東京の時刻で、読み手の時刻は別の列に出る`, async ({ browser }) => {
     const context = await browser.newContext({ timezoneId: zone.id, locale: "en-US" });

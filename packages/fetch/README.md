@@ -364,7 +364,7 @@ These properties represent the result of the current request and are the main ob
 | `loading` | `boolean` | `true` while a request is in flight |
 | `error` | `WcsFetchHttpError \| Error \| null` | HTTP or network error |
 | `status` | `number` | HTTP status code |
-| `objectURL` | `string \| null` | Managed object URL for a `response-type="blob"` response; `null` otherwise. The Core revokes the previous URL on each new response and on dispose, so it can be bound straight into `<img src>` |
+| `objectURL` | `string \| null` | Managed object URL for a `response-type="blob"` response; `null` otherwise. The previous URL is revoked on each new response and, since 5.3, when the element leaves the document (up to 5.2 it lived on until the next response), so it can be bound straight into `<img src>`. Show it where the element is |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`), or `null`. Additive — the `error` shape is unchanged; fires `wcs-fetch:error-info-changed` |
 
 > **Note:** On an HTTP error, `value` is reset to `null` and `status` carries the
@@ -385,7 +385,7 @@ These properties control request execution from HTML, JS, or `@wcstack/state` bi
 | `trigger` | `boolean` | One-way execution trigger |
 | `manual` | `boolean` | Disables auto-fetch on connect / URL change |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `target`, `manual`, `responseType`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) `body` takes both as "no JS body"; `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `method`, `target`, `manual`, `responseType`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) `body` takes both as "no JS body"; `trigger` ignores both.
 
 ### A url with the command
 
@@ -406,7 +406,7 @@ save() {
 
 - `url` is this request's: a string, or (since 4.26) a `URL`. With none — or with something else in its place — the element's own `url` is fetched (with none, nothing), and `init` is ignored. The event an `onclick: $command.x` binding emits first, and an empty string, are ignored silently. Since 4.26, any other value — a number, an object: the id of a row emitted where the url goes — warns `[wcs/fetch-url-argument]`, once per element for each kind of value, saying what was given; up to 4.25 nothing was said, and with no `url` on the element nothing happened.
 - `init.method` replaces the element's `method`; `init.headers` are added to the `<wcs-fetch-header>` ones (a same name replaces it); `init.body` is sent in place of the element's `body`, which is then kept for the next request.
-- **Why it exists.** A command runs before the bindings of its update. With `url: pageUrl; command.fetch: $command.load`, a handler that changes what `pageUrl` reads and emits `load` in the same breath fetches the url **before** the change — the list is one page behind, and nothing says so. Give the url to the command, or write `url` first and run the request with `trigger` (bindings apply in the order written). Up to 4.23 `fetch()` ignored its arguments.
+- **Why it exists.** Up to `@wcstack/state` 4.x a command ran before the bindings of its update. With `url: pageUrl; command.fetch: $command.load`, a handler that changed what `pageUrl` reads and emitted `load` in the same breath fetched the url **before** the change — the list was one page behind, and nothing said so. Since 5.0 the state applies the element's inputs written before the emit first, so that form fetches the new url too; giving the url to the command works on every release. Up to 4.23 `fetch()` ignored its arguments.
 - A url given this way counts as the last one fetched: the binding that writes the same url to the element afterwards does not fetch it again.
 
 ## CSS styling with `:state()`
@@ -571,7 +571,7 @@ Set the `manual` attribute to disable auto-fetch and control execution explicitl
 > resolved promise, not the auto-fetch. Explicit triggers (`fetch()`, `trigger`,
 > the `fetch` command) are unaffected and still run immediately.
 
-To await a request the element started later — a `url` a binding wrote after it connected — read `pendingPromise`: the request in flight (or about to start), settled whether it succeeds or fails, or `null` when there is none. Since 4.3, [`@wcstack/server`](../server/README.md#custom-element-waiting) waits for it before it serializes a page (the class declares `static hasPendingPromise = true`).
+To await a request the element started later — a `url` a binding wrote after it connected — read `pendingPromise`: the request in flight (or about to start), settled whether it succeeds or fails, or `null` when there is none. Since 4.3, [`@wcstack/server`](../server/README.md#custom-element-waiting) waits for it before it serializes a page (the class declares `static hasPendingPromise = true`). Since 5.2, [`@wcstack/server-lite`](../server-lite/README.md#wcs-fetch-and-wcs-router) does the same without a DOM, with `fetchElements` from `@wcstack/fetch/server-lite`.
 
 ## Programmatic Usage
 
@@ -697,6 +697,25 @@ Defines a request header. Place it as a child of `<wcs-fetch>`. It is read when 
 
 While `authHeader` is `null` the request goes out with no `Authorization` header at all. **A request that needs state — a token, an id — should also get its `url` from state** (`data-wcs="url: meUrl"` with a getter that is `null` until the token is there): the I/O packages load before `@wcstack/state`, so a `<wcs-fetch>` with a literal `url` fetches on a page load before state has set the header — inside route content too.
 
+### `<wcs-fetch-defaults>`
+
+Since 5.1. Headers for every `<wcs-fetch>` request of the page to its own origin: an `Accept` the server decides its answer by, a CSRF token. Put the `<wcs-fetch-header>`s directly in it, near the start of `<body>`:
+
+```html
+<wcs-fetch-defaults>
+  <wcs-fetch-header name="Accept" value="application/json"></wcs-fetch-header>
+  <wcs-fetch-header name="X-CSRF-Token" data-wcs="value: csrfToken"></wcs-fetch-header>
+</wcs-fetch-defaults>
+```
+
+- **Same origin only.** A request to another scheme, host or port gets none of them, so a token does not reach a third party because a `url` changed. The URL is resolved as the browser resolves it (`<base href>` included). Give such a request its headers in its own `<wcs-fetch>`. A redirect is the browser's: it carries a request's headers on, to another origin too (except `Authorization`), as it does for any header.
+- It covers the whole document, elements inside a shadow root and `<wcs-infinite-scroll>`'s requests included. `<wcs-upload>` does not read it: use `<wcs-upload-header>`.
+- A `<wcs-fetch>`'s own `<wcs-fetch-header>` replaces the default of the same name, and a command's `init.headers` replaces both. Names are compared without case.
+- It is read when a request starts, so a bound value is the one of that moment, and a header without a `value` is not sent. With several `<wcs-fetch-defaults>`, the one connected last wins.
+- It does not retry: a 401 or a 419 comes back in `error` as before.
+
+Laravel answers a failed validation with a redirect, not a 422, when `Accept` does not ask for JSON; without the header above the page it leads to arrives as a success.
+
 ### `<wcs-fetch-body>`
 
 Defines the request body. Place it as a child of `<wcs-fetch>`.
@@ -719,7 +738,7 @@ Example:
 </wcs-fetch>
 ```
 
-**Defining the tags yourself.** `@wcstack/fetch/auto` defines all four tags. A page that defines them itself — an autoloader's wrapper module, a scoped registry — has to define the helper tags too: since 4.6 the package exports their classes, `WcsFetchHeader` and `WcsFetchBody`, beside `WcsFetch` and `WcsInfiniteScroll`. An undefined `<wcs-fetch-header>` or `<wcs-fetch-body>` is a plain element, and its header or body is not sent; `<wcs-fetch>` then warns once (`[wcs/fetch-helper-undefined]`). For the autoloader, a wrapper that imports `/auto` defines every tag at once ([autoloader README](../autoloader/README.md#loading-wcstacks-own-tags)).
+**Defining the tags yourself.** `@wcstack/fetch/auto` defines all its tags. A page that defines them itself — an autoloader's wrapper module, a scoped registry — has to define the helper tags too: since 4.6 the package exports their classes, `WcsFetchHeader` and `WcsFetchBody` (and `WcsFetchDefaults` since 5.1), beside `WcsFetch` and `WcsInfiniteScroll`. An undefined `<wcs-fetch-header>` or `<wcs-fetch-body>` is a plain element, and its header or body is not sent; `<wcs-fetch>` then warns once (`[wcs/fetch-helper-undefined]`). For the autoloader, a wrapper that imports `/auto` defines every tag at once ([autoloader README](../autoloader/README.md#loading-wcstacks-own-tags)).
 
 ## wc-bindable-protocol
 
@@ -974,6 +993,7 @@ bootstrapFetch({
     fetch: "wcs-fetch",
     fetchHeader: "wcs-fetch-header",
     fetchBody: "wcs-fetch-body",
+    fetchDefaults: "wcs-fetch-defaults",
   },
 });
 ```

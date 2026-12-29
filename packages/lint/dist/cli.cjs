@@ -36,7 +36,7 @@ var import_node_path = require("node:path");
 function createFileReader(htmlPath, read = (p) => (0, import_node_fs.readFileSync)(p, "utf8"), root) {
   const base = (0, import_node_path.dirname)(htmlPath);
   const rootDir = root === void 0 ? void 0 : (0, import_node_path.resolve)(root);
-  const cache2 = /* @__PURE__ */ new Map();
+  const cache3 = /* @__PURE__ */ new Map();
   return (relativePath) => {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(relativePath) || relativePath.startsWith("//")) {
       return void 0;
@@ -50,8 +50,8 @@ function createFileReader(htmlPath, read = (p) => (0, import_node_fs.readFileSyn
     } else {
       target = (0, import_node_path.resolve)(base, relativePath);
     }
-    if (cache2.has(relativePath)) {
-      return cache2.get(relativePath);
+    if (cache3.has(relativePath)) {
+      return cache3.get(relativePath);
     }
     let content;
     try {
@@ -62,7 +62,7 @@ function createFileReader(htmlPath, read = (p) => (0, import_node_fs.readFileSyn
     } catch {
       content = void 0;
     }
-    cache2.set(relativePath, content);
+    cache3.set(relativePath, content);
     return content;
   };
 }
@@ -223,6 +223,17 @@ var WcsDiagnosticCode = {
   // 検査していない — それをファイルに 1 回だけ、最初の束縛の上で言う。stateSchema があれば検査するので黙る。info
   // （継ぎ目アプリ community-hall — 何も出ず `nothing to check:` にも載らないので、検査済みに見えた）。
   StateAbsent: "wcs/state-absent",
+  // オブジェクトでない状態（`null`・配列・数値・文字列）を `json=`・`state=` の JSON の script・`.json` の `src` で渡す。
+  // 5.0 は要素の初期化を `#56` で失敗させる（4.x は `null` を `$stream` / `$features` の TypeError で落とし、配列は
+  // オブジェクトとして黙って載せた — #867）。error。
+  StateNotObject: "wcs/state-not-object",
+  // JSON で渡す状態（`state=` が指す `<script type="application/json">`・`json=`・`.json` の `src`）が JSON として読めない:
+  // JS のオブジェクトの書き方（引用符の無いキー・単一引用符・コメント・末尾のカンマ・`export default`）が混ざった形
+  // （人が書いたレシピ帳アプリ — #1011）。ランタイムは JSON.parse の SyntaxError で初期化に失敗し、画面には何も出ない。error。
+  StateJsonInvalid: "wcs/state-json-invalid",
+  // `state` / `src` / `json` の無い `<wcs-state>` の中に JSON の script（か JSON・`export default` の文字）を書いた形。
+  // 中で読まれるのは `<script type="module">` だけなので、`setInitialState()` を待ち続けて何も描かない（#1005）。warning。
+  StateContentIgnored: "wcs/state-content-ignored",
   // --- existing binding-expression validators (retrofitted) ---
   FilterUnknown: "wcs/filter-unknown",
   FilterArity: "wcs/filter-arity",
@@ -234,12 +245,26 @@ var WcsDiagnosticCode = {
   FilterArgEnum: "wcs/filter-arg-enum",
   BindingPathMissing: "wcs/binding-path-missing",
   BindingTypeExpectation: "wcs/binding-type-expectation",
+  // ネイティブ要素に無いプロパティ名で、近い名前（打ち間違い）がある（`<input data-wcs="valeu: name">`、`textcontent:`、
+  // `disabeld:`）。値は要素に新しくできた同名のプロパティに入り、画面は変わらない。近い名前が無いときは黙る（行のデータを
+  // 要素に置く書き方がある）。カスタム要素は見ない。warning。ランタイムの diagnostics も同じ code（5.1、#954・#957）。
+  PropertyUnknown: "wcs/property-unknown",
+  // `on*:` の右辺が、関数でないと分かっている値（`onclick: title` と `title: "abc"`）。ランタイムはイベントのたびに
+  // `"title" is not a method`（#5）を記録し、何も動かない。型が分からないとき・値の無い null のときは黙る。error（5.1、#954）。
+  HandlerNotMethod: "wcs/handler-not-method",
   TokenUndeclared: "wcs/token-undeclared",
   TokenMisconfigured: "wcs/token-misconfigured",
   // 宣言したコマンドトークンを emit する（スクリプトの `.emit()`・マークアップの `on*: $command.x`）のに、どの
   // `command.<method>:` 束縛にも結ばれていない。emit は誰にも届かず、ランタイムは何も言わない（7GUIs の評価）。warning
   // （ページの外 — 別ファイルのルートのテンプレート — で束ねる形は見えない）。
   CommandTokenUnbound: "wcs/command-token-unbound",
+  // 要素が準備の前に拒むコマンド（wc-bindable 0.11 の `requires` — 実行するのに値が真でなければならないメンバー）を、
+  // 条件を見ずに出す。実行時の `[wcs/command-not-ready]` と同じ code: 要素は呼び出しを拒み、運んでいたものは失われる。
+  // 2 つの形（5.0、著者の決定 2026-12-05 — docs/v5-direction-2026-11.md §4.4）: 要る入力を束ねもマークアップに書きも
+  // しない `command.<method>:` 束縛（info）と、要素が束ねた要る出力を見ずに出す emit（そのパスを読まない state のメソッド、
+  // 何も止めない `on*: $command.x`。warning）。追えないときは黙る。束ねていない出力は言わない（同じ信号を別のメンバーや
+  // 別の要素から見ていることがある — リポジトリの `<wcs-notify>` の 3 ページがそう）。
+  CommandNotReady: "wcs/command-not-ready",
   // `$eventTokens` に宣言したのに、ドキュメントのどの `eventToken.<member>: <name>` 束縛も出さないトークン（command-token-unbound
   // の逆）。どの要素も発火させないので `$on` のハンドラは走らず、ランタイムは何も言わない（継ぎ目アプリ ledger-repair — 束縛と
   // ハンドラを外して `deleteFetch.status` を見た）。warning。ファイルから読むレイアウト（`<wcs-layout src>`）や、state の
@@ -356,7 +381,8 @@ var WcsDiagnosticCode = {
   RecursionDeclarationInvalid: "wcs/recursion-declaration-invalid",
   TypeAnnotation: "wcs/type-annotation",
   // テンプレート・構造の書き方。ランタイムと同じ code: for / if テンプレートの中の `outerHTML:` /
-  // `outerText:`（4.0 の #203、初期化で throw）・構造ディレクティブの併記（#201）など。挿入された内容の
+  // `outerText:`（4.0 の #203、初期化で throw）・構造ディレクティブの併記（#201）・ハンドラを文字列で書く `attr.on*:`
+  // （5.0 の script-guard の後付けが、束縛を計画するときに throw）など。挿入された内容の
   // 先頭に置かれた構造テンプレート（#204）は実行時にしか分からないので静的には出さない。
   TemplateSyntax: "wcs/template-syntax",
   // ランタイムの正本パーサが [wcs/binding-syntax] で拒否する書き方(@wcstack/state 3.0 の文法の
@@ -372,29 +398,35 @@ var WcsDiagnosticCode = {
   // ドットアクセスを含むチェーン代入は NestedAssign の担当(相補・二重報告なし)。
   ArrayIndexAssign: "wcs/array-index-assign",
   // --- built-in wcs-* tag contract (generated/builtinTags.generated.ts が正本) ---
-  // 未知メンバーへのバインド(プロパティ / command. / eventToken. キー)。4.0 のランタイムは #38 / #1203 /
-  // #1204 で拒み、root では初期化が、行では束縛が失敗する（3.x の「黙って無視」ではない）。error。
+  // 未知メンバーへのバインド(プロパティ / command. / eventToken. キー)。ランタイムは #38 / #1203 / #1204 で拒み、
+  // その束縛が失敗して報告される（3.x の「黙って無視」ではない。4.x は、ページを束ねるより前に要素のクラスが
+  // 定義されていると root の初期化ごと失敗した — #834）。error。
   TagMemberUnknown: "wcs/tag-member-unknown",
+  // lint の限界の告知（作者の誤りではない）: 定義（クラスと、その static wcBindable）を lint が読めていないカスタム要素
+  // — CDN から読み込むパッケージの要素、--root 無しの実行で / から始まるパスに置かれた部品、宣言を spread で組み立てる
+  // 要素 — の束縛は、上の検査をしていない。それをタグごとに
+  // 1 回、最初の束縛の上で言う。info（#834: 宣言に無い `prompt` と、出力だけの `trigger` を束ねた <ai-agent> の
+  // ページが 0 errors で通り、動かなかった）。ページのクラスに static wcBindable が無いと確かなとき（HTMLElement まで
+  // 辿れる）は、照らす宣言が無いので言わない。
+  TagDefinitionUnread: "wcs/tag-definition-unread",
   // `semantics: "handle"` の出力（`<wcs-camera>` の `streamReady` = 生の MediaStream）を、値としてパスに
   // 束ねた。プロトコルは「値の置き場ではなく ref / callback で受ける」と定める（protocol/wc-bindable.ts）。
-  // ランタイムは書くので動くが、スナップショット・DevTools・SSR に載らないオブジェクトが state に入る
-  // （docs/seam-apps.md、state-field-report）。warning。5.0 でランタイムが拒むかは誤りの目録の議題。
+  // 5.0 のランタイムは拒む（#55。その束縛が失敗して報告される）。error。4.x は書いたので動き、スナップショット・
+  // DevTools・SSR に載らないオブジェクトが state に入った（warning だった。docs/seam-apps.md、state-field-report）。
   HandleBoundAsValue: "wcs/handle-bound-as-value",
   // タグのメンバー名が "on" で始まる（`once` 等）のに先頭ドット無しで束縛した: ランタイムはイベント束縛にして
   // "ce" イベントを待ち、値は届かない。明示のプロパティ形 `.once:` を提案する（@wcstack/state 3.1・要件 B5 / 3.x 計画 D36）
   OnPrefixedMember: "wcs/on-prefixed-member",
-  // 4.0 が root へ委譲するイベント（`dom/view.ts` の `BUBBLING`）の `on*:` で、ハンドラのメソッドがイベント引数の
-  // `currentTarget` を同期的に読む。委譲されたイベントの `currentTarget` は要素ではなく root なので、要素を
-  // 使う処理（`setPointerCapture`・`getBoundingClientRect`・`new FormData(e.currentTarget)`）が壊れる。
-  // ランタイムは何も報告しない（root は正しい値）ので lint の code。`#direct` か `event.target.closest(...)` を
-  // 案内する。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
+  // 5.0 の `on*#delegate:`（委譲の後付けが root へ委譲するイベント — `features/delegation.ts` の `BUBBLING`）で、
+  // ハンドラのメソッドがイベント引数の `currentTarget` を同期的に読む。委譲されたイベントの `currentTarget` は要素ではなく
+  // root なので、要素を使う処理（`setPointerCapture`・`getBoundingClientRect`・`new FormData(e.currentTarget)`）が壊れる。
+  // ランタイムは何も報告しない（root は正しい値）ので lint の code。`#delegate` を外すか `event.target.closest(...)` を
+  // 案内する（4.x はこの型の `on*:` を既定で委譲し、`#direct` を案内した）。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
   // （`this.items.find((x) => … event.currentTarget …)`）も拾う — 後で呼ばれる関数（`setTimeout` などに渡したもの）は除く。
   DelegatedCurrentTarget: "wcs/delegated-current-target",
-  // `<form data-wcs="onsubmit: login">` の `#prevent` 忘れ（ハンドラも preventDefault を呼ばない）。ブラウザが
-  // フォームも送る — ページが読み直されるか、router があれば GET が欄（パスワードも）を URL と履歴に載せる
-  // （docs/seam-apps.md、router-auth）。error（4.21 から — 4.20 までは warning で、`--errors-only` に隠れた: 継ぎ目アプリ
-  // ledger-repair）。action 付きのフォームと、読めないハンドラでは黙る。
-  SubmitWithoutPrevent: "wcs/submit-without-prevent",
+  // (`wcs/submit-without-prevent` — `onsubmit:` without `#prevent` on a form the browser then sent — was retired in 5.0:
+  // `onsubmit:` keeps the browser from sending a form whose HTML names neither where nor how, and a form that names
+  // either is meant to be sent)
   // `localStorage` / `sessionStorage` / `document.cookie` を、1 回しか評価されないモジュールのトップレベル（関数の外）で読む。
   // `<wcs-guard-handler>` のモジュールは 1 回だけ評価され、export した関数が遷移のたびに走る（router の README）ので、ガードは
   // 読み込みの時点のセッションで決め続ける — ログインしても守られたページはすべて /login へ戻され、何も言わない（継ぎ目アプリ
@@ -458,12 +490,8 @@ var WcsDiagnosticCode = {
   // ekiden-entry）。name を束ねてあるとき（`attr.name:`）・行のものでないパス（`radio: selectedId` — 行をまたぐ 1 つの
   // グループが意図）・行ごとに `<form>` があるときは黙る。warning。
   RadioNameShared: "wcs/radio-name-shared",
-  // `radio:` / `checkbox:` を、その要素に値を与える束縛（`attr.value:` / `value:`）より前に書いた
-  // （`<input type="radio" data-wcs="radio: theme; attr.value: .value">`）。束縛は書いた順に当たり、`radio:` は
-  // 当たるときに要素の `value` を比べるので、まだブラウザの既定の `"on"` と比べる: 最初の描画ではどれも選ばれない。
-  // ランタイムは何も言わず、後から state に書くと正しいものが選ばれる（継ぎ目アプリ garden-plots の取り込み — 保存した
-  // 設定がページを描く前に届くようになって見えた）。値の束縛が前にあるとき・リテラルの `value` だけのときは黙る。warning。
-  RadioBeforeValue: "wcs/radio-before-value",
+  // (`wcs/radio-before-value` — `radio:` / `checkbox:` written before the binding that gives the control its value —
+  // was retired in 5.0: the state applies an element's `radio:` / `checkbox:` / `trigger` after its other bindings)
   // --- another framework's habits (service/frameworkHabitsValidator.ts・collectionMutationValidator.ts — 継ぎ目アプリ
   // street-reports: React から移した作者。ランタイムが拒むか黙って落とすものは error、ほかは warning） ---
   // 束縛の右辺（最初の `|` より前）が式（`hidden: !loading`・`textContent: count + 1`・`{{ a ? b : c }}`・
@@ -486,6 +514,13 @@ var WcsDiagnosticCode = {
   InlineImport: "wcs/inline-import",
   // `key:`（React の key）。`key` という名前のプロパティを書くだけ。warning。
   KeyBinding: "wcs/key-binding",
+  // `<svg>` / `<math>` の中（その中の `<template>` も）に書いた HTML の要素のうち、HTML のパーサが外へ出すもの（`<div>`・
+  // `<p>`・`<span>`・`<table>` など — 仕様の "in foreign content" の一覧）。パーサはその前で SVG を閉じ、要素と、その後ろから
+  // `</svg>` までを外に置く。`<svg><template data-wcs="for: items"><g><div>{{ .name }}` の `{{ .name }}` はページの直下に
+  // 出て、state は別の話の文面（`[wcs/wildcard-rank]`）で初期化に失敗する（継ぎ目アプリ org-planner — lint は何も言わ
+  // なかった）。`<foreignObject>` などの中身は HTML なので対象外。`<svg>` ごとに最初の 1 つ。warning
+  // （service/foreignContentValidator.ts）。
+  HtmlInForeignContent: "wcs/html-in-foreign-content",
   // --- streams, user text and a stream's first event (継ぎ目アプリ counter-assist: LLM の回答のコンソール・CSV の
   // 取り込み・SSE の呼び出し表示。わざとした 25 の誤りに lint は何も言わなかった） ---
   // `$stream` のエントリ（オブジェクトリテラル）に `source` が無い、または `fold` があって `initial` が無い。ランタイムは
@@ -507,7 +542,8 @@ var WcsDiagnosticCode = {
   // 書き戻すときに変換しない双方向の `value:` が、state が数値で持つパス（種・JSDoc の `@type`・stateSchema）を指す。
   // 要素の `value` は文字列なので、5 と入力した後の state は `"5"` で、`count + 1` は `"51"` になる。ランタイムは何も
   // 言わない（ekiden-entry — 弁当 1 個と 2 個が 12 個になった）。数値にする入力フィルタ（`value|number:`）・
-  // `valueAsNumber:`・`#ro`・アクセサペア（setter が変換しうる）では黙る。warning。
+  // `valueAsNumber:`・`#ro`・アクセサペア（setter が変換しうる）では黙る。5.0 から `<input type="number">` は数値を
+  // 書くので言わない（文字の入力・range・`<select>`・`<textarea>` は今も文字列を書く）。warning。
   NumberWrittenAsString: "wcs/number-written-as-string",
   // 双方向の `value:` / `valueAsNumber:` に付けた出力フィルタ（`value: code|upper`・`value: price|locale`）。フィルタは
   // 要素が書き戻すたび（既定では 1 打鍵ごと）に state の値を整形して欄へ書き直す: キャレットは末尾へ飛び、IME の変換は
@@ -527,6 +563,9 @@ var WcsDiagnosticCode = {
   // `display: none` で、利用者がクリックするのはリンクが自分の隣に作る `<a>` なので、ハンドラは走らない。ハンドラは
   // リンクの中の要素（子は `<a>` へ移る）か囲む要素に書き、ハンドラから遷移するなら router の `navigateUrl` に書く。error。
   LinkHandler: "wcs/link-handler",
+  // `<wcs-link>` に `to` が無く、行き先を `href` で渡した形（`href="/x"`・`href: .url`・`attr.href: .url`）。リンクが読むのは
+  // `to` だけなので、生成される `<a>` に href が付かず、押しても何も起きない（人が書いたレシピ帳アプリ — #1006）。error。
+  LinkHref: "wcs/link-href",
   // `<wcs-intersect>` / `<wcs-infinite-scroll>` のリテラルの `root-margin` をブラウザが拒む（`root-margin="200"`・
   // `"0 0 900 0"`）: 値は 1〜4 個、それぞれ px か % の付いた数値で、0 にも単位が要る（Chromium・Firefox で確かめた —
   // `rootMargin must be specified in pixels or percent`）。`<wcs-intersect>` は何も監視せず `observing` が false のまま、
@@ -542,13 +581,8 @@ var WcsDiagnosticCode = {
   // `<viewer>` 要素を選ぶセレクタなので何も選ばず、要素は対象を持たない（`#viewer` のつもり — stamp-rally）。全画面などの
   // コマンドは `error` にだけ失敗を出し、監視の要素は何も監視しない。warning。
   TargetSelector: "wcs/target-selector",
-  // `on*: $command.x` をボタンに直結すると、トークンは `(event, ...添字)` で emit され、`command.<method>: $command.x` で
-  // 受ける要素のメソッドはイベントを第 1 引数として呼ばれる。データを取るコマンド（組み込みタグの、引数を宣言する
-  // メソッド）ではそれが原因から遠い所で失敗する — `<wcs-screen-orientation>` の `lock(event)` と `<wcs-share>` の
-  // `share(event)` はブラウザの TypeError が `error` に出るだけ、`<wcs-credential>` の `get(event)` は何も言わず null
-  // （stamp-rally）。`on*:` の束縛に出す。`<wcs-fetch>` の `fetch`（url の位置のイベントは無視する。4.26 から `URL` も受け、ほかの値は `[wcs/fetch-url-argument]`）と
-  // ネイティブ要素のコマンド（native-commands の後付けは第 1 引数がイベントなら引数なしで呼ぶ）は対象外。warning。
-  CommandEventArgument: "wcs/command-event-argument",
+  // (`wcs/command-event-argument` — `on*: $command.x` wired straight to a command that takes data, which got the event
+  // as its first argument — was retired in 5.0: the direct form emits with no arguments)
   // 既知のカスタム要素の出力だけのメンバー（`<wcs-fullscreen>` の `active: viewerFs`）に束ねたパスへ、スクリプトが
   // リテラルの `true` を代入する（`this.viewerFs = true`）。出力は要素が書くもので、その書き込みは要素に届かない —
   // 全画面にはならず、ページだけがそうなったことにする（stamp-rally）。わざと狭い: `true` の代入だけ（`false` / `null` /
@@ -561,8 +595,8 @@ var WcsDiagnosticCode = {
   // @wcstack/state/auto より後に @wcstack/devtools/auto が読まれている。info: 4.0 は後から付いた DevTools に
   // 既存の束縛を送り直すので、欠けるのは付く前のタイムラインだけ。
   ScriptOrder: "wcs/script-order",
-  // router/auto があるのに <base href> がない(SPA の basename 誤導出)。
-  BaseHrefMissing: "wcs/base-href-missing",
+  // (`wcs/base-href-missing` — a page with the router and no `<base href>` — was retired in 5.0: the router derives no
+  // basename, and a page served from the root needs none)
   // <wcs-router> の直後に無い <wcs-outlet>（どの router にも使われない）と、直後に outlet を持たない
   // router。router は自前の outlet を直後に作り、ページはそこに描かれ、置いた outlet は空のまま。
   // ランタイムも同じ code で警告する（docs/router-outlet-placement.md）。
@@ -639,14 +673,18 @@ var WcsDiagnosticCode = {
   // `<wcs-state mount="...">` の値が runtime の validateVolumeMountPath で raise する形
   // （空・空セグメント・ワイルドカード・予約文字 $ # @）。runtime と同条件・同文言（v2）。
   MountPathInvalid: "wcs/mount-path-invalid",
-  // --- 5.0 の予告（4.x の最後の minor。docs/v5-direction-2026-11.md §4.1、docs/migration-v5.md） ---
-  // 5.0 で既定が変わるものを、マークアップとスクリプトから読める範囲で知らせる（service/v5MigrationValidator.ts）:
-  // リテラルの `*` を含む `$postUpdate`（4.x は呼んだ側の行、5.0 はすべての行）、`<wcs-storage>` の `key`（5.0 は
-  // `storage-key` だけ）、`attr.on*:`（5.0 は拒む）、要素のほかの入力より前に書いた `trigger:`（5.0 は入力を先に当てる）、
-  // `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false`（5.0 で無くなる）。走らせないと
-  // 分からないもの（同じ id の取り直し、保存値の上書き、防がれなかった送信）は、@wcstack/state の v5-migration の後付けが
-  // 同じ code で実行時に言う。3.5 の lint が 4.0 を `wcs/v4-migration` で予告したのと同じ形。info。
-  V5Migration: "wcs/v5-migration"
+  // `mount="p"` と、ルートの state のキー `p`（値が undefined でない）の衝突: ランタイムは「will not graft: the root state
+  // already has …」でボリュームを拒み、その下は何も描かれない（人が書いたレシピ帳アプリの `recipes: []` — #1008）。error。
+  MountPathTaken: "wcs/mount-path-taken",
+  // `<wcs-storage key="…">`（と `attr.key:`、`<パス>.key` を渡すスプレッド）。5.0 は `key` を読まず、要素にはキーが無いので、
+  // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
+  // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
+  StorageKeyRemoved: "wcs/storage-key-removed",
+  // `<wcs-storage>` の `validate:` を `value:` の後に書いた: 束縛は書いた順に当たるので、最初の読み込みの値は確かめる前に
+  // state に入る（service/storageValidateValidator.ts、#945）。warning。
+  StorageValidateAfterValue: "wcs/storage-validate-after-value"
+  // (`wcs/v5-migration`, the info 4.34 announced 5.0 with, was retired in 5.0: what it said is the behavior now, or an error
+  // of its own code — wcs/template-syntax for `attr.on*:`, wcs/behavior-invalid for `$behavior`'s two, wcs/storage-key-removed)
 };
 function sortDiagnostics(diagnostics) {
   const severityRank = { error: 0, warning: 1, info: 2 };
@@ -701,7 +739,7 @@ function editDistance(a, b, max) {
   }
   return prev[b.length];
 }
-function didYouMean(input, candidates) {
+function didYouMean(input, candidates, max = 2) {
   if (input.length === 0) {
     return "";
   }
@@ -710,7 +748,7 @@ function didYouMean(input, candidates) {
   }
   const folded = input.toLowerCase();
   let best = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const candidate of candidates) {
     const distance = editDistance(folded, candidate.toLowerCase(), 2);
     if (distance < bestDistance) {
@@ -915,14 +953,14 @@ function parseFilters(filterTextList, filterIOType, sourceText) {
     return { filterName, ...parseFilterArgsWithLiterals(argsText) };
   });
 }
-function splitFilters(part, filterIOType, cache2) {
+function splitFilters(part, filterIOType, cache22) {
   const pos = indexOfOutsideQuotes(part, FILTER_SEPARATOR);
   if (pos === -1) return [part.trim(), []];
   const filtersText = part.slice(pos + 1).trim();
-  let filters = cache2.get(filtersText);
+  let filters = cache22.get(filtersText);
   if (filters === void 0) {
     filters = parseFilters(splitOutsideQuotes(filtersText, FILTER_SEPARATOR).map(trimFn), filterIOType, part);
-    cache2.set(filtersText, filters);
+    cache22.set(filtersText, filters);
   }
   return [part.slice(0, pos).trim(), filters];
 }
@@ -985,6 +1023,10 @@ var codeOf = (id) => {
   return c ? `[wcs/${c}] ` : "";
 };
 var MOVED = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+var REMOVED_BEHAVIOR = {
+  sameValueGuard: "the same-value guard is always on",
+  enableDirectionalInitialSync: "direction-aware initial sync is always on (#init= always works)"
+};
 var was = (v) => v == null ? String(v) : v instanceof Date ? "a Date" : Array.isArray(v) ? "an array" : typeof v === "string" ? `a string (${JSON.stringify(v.length > 32 ? v.slice(0, 32) + "\u2026" : v)})` : typeof v === "object" ? "an object" : `a ${typeof v} (${String(v)})`;
 var NAMESPACES = ["", "", "class.", "attr.", "style."];
 var element = (tag, at2) => `<${tag}${at2.map((a, i) => i % 2 ? `="${a}"` : ` ${a}`).join("")}>`;
@@ -1010,7 +1052,7 @@ var SENTENCES = {
   [
     5
     /* NotAMethod */
-  ]: (name) => `"${name}" is not a method`,
+  ]: (name) => `[wcs/handler-not-method] "${name}" is not a method`,
   [
     6
     /* GetAllNoCommonLevel */
@@ -1145,14 +1187,11 @@ var SENTENCES = {
     30
     /* FilterValueNotArray */
   ]: (fn) => `filter ${fn} requires an array value`,
-  [
-    31
-    /* DirectionalSyncDisabled */
-  ]: () => "init=/sync= modifiers require enableDirectionalInitialSync.",
+  // (`#sync=call` / `#sync=connect`, 5.0: the element is connected when its bindings are made, so there is no moment to choose)
   [
     33
     /* ModifierUnknown */
-  ]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".`,
+  ]: (key, modifier) => `Unknown binding modifier "${key}" in "${modifier}".${key === "sync" ? " 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out." : ""}`,
   [
     34
     /* ModifierTwice */
@@ -1175,17 +1214,21 @@ var SENTENCES = {
     /* MemberUndeclared */
   ]: (name, tag) => `[wcs/tag-member-unknown] "${name}" is not a wcBindable member of <${tag}>.`,
   [
+    55
+    /* HandleBound */
+  ]: (name, tag) => `[wcs/handle-bound-as-value] "${name}" of <${tag}> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).`,
+  [
+    56
+    /* StateNotObject */
+  ]: (value) => `the state must be an object, got ${Array.isArray(value) ? "an array" : value === null ? "null" : typeof value}: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": [\u2026]}).`,
+  [
     39
     /* InitIncompatible */
   ]: (init, name) => `init=${init} is incompatible with wcBindable member "${name}".`,
   [
-    40
-    /* SyncConnectNeedsOutput */
-  ]: (name) => `sync=connect requires observable property "${name}".`,
-  [
     44
     /* OptionInvalid */
-  ]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}`,
+  ]: (where, key) => `${where}: "${key}" is not one of its options, or not of the option's type.${where === "bootstrapState" && MOVED.includes(key) ? " 4.0 moved it to the state's $behavior." : ""}${Object.hasOwn(REMOVED_BEHAVIOR, key) ? ` 5.0 removed it: ${REMOVED_BEHAVIOR[key]}. Take it out.` : ""}`,
   [
     45
     /* BehaviorChanged */
@@ -1433,7 +1476,8 @@ var LINT_CODES = /* @__PURE__ */ new Set([
   "path-readonly",
   "getter-write",
   "setter-cycle",
-  "tag-member-unknown"
+  "tag-member-unknown",
+  "handle-bound-as-value"
 ]);
 var GUIDES = [
   [/no loop level in common with the context/, "; pass indexes ([] for all)."],
@@ -1445,7 +1489,11 @@ var GUIDES = [
   [/\[wcs\/binding-type-expectation\] class\.([^ ]+)/, ' Write "class.$1: path|truthy" to toggle on truthiness.'],
   [/path segments — the limit/, " Every prefix of a path is interned, so the cost grows with the square of the depth."],
   [/\[wcs\/path-readonly\] "([^"]+)"/, ' Add a setter (set "$1"(v) { \u2026 }) or write what the getter reads; bind a two-way binding one way with #ro.'],
-  [/\[wcs\/tag-member-unknown\] "([^"]+)"/, ' Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup ($1="\u2026") or bound as attr.$1:.'],
+  // (the last sentence is for an element someone else wrote: there the declaration is usually what is wrong, #834)
+  [/\[wcs\/tag-member-unknown\] "([^"]+)"/, ` Bind a property or an input its static wcBindable declares; an attribute of the tag is written in the markup ($1="\u2026") or bound as attr.$1:. If the element does take "$1", its declaration is what lacks it: the element's author adds { name: "$1" } to inputs.`],
+  // (`text:` is the short form of `textContent:` where the element has no declaration; with one it names a member: #843)
+  [/\[wcs\/tag-member-unknown\] "text"/, " text: is textContent: only on an element without a declaration."],
+  [/\[wcs\/handle-bound-as-value\] "([^"]+)"/, " Receive it with eventToken.$1: and hand it to the next element as a command argument."],
   [/\[wcs\/index-arity\] \$(?:resolve|update)/, ' $resolve and $update take one index per "*"; $getAll / $setAll take at most that many (fewer expands the rest).'],
   [/"([^"#]+)#[^"]*" is not a filter name: "#" cannot appear in one/, ' Modifiers belong on the left side of the binding, before the ":" \u2014 write "$1" here.']
 ];
@@ -1825,13 +1873,22 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
     const tagEnd = wcsMatch.end;
     pos = wcsMatch.end;
     const scriptBlocks = [];
+    let ignoredContent;
+    let textFrom = pos;
+    const readText = (end) => {
+      const m = /^\s*(?=(\{|export\s+default\b))/.exec(html.slice(textFrom, end));
+      if (m === null || ignoredContent !== void 0) return;
+      const start = textFrom + m[0].length;
+      ignoredContent = { kind: m[1] === "{" ? "json" : "script", start, end: start + html.slice(start, end).trimEnd().length };
+    };
     let wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
     let wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
     while (pos < wcsEnd) {
       if (html.startsWith("<!--", pos)) {
         const commentEnd = html.indexOf("-->", pos + 4);
         if (commentEnd === -1) break;
-        pos = commentEnd + 3;
+        readText(pos);
+        pos = textFrom = commentEnd + 3;
         continue;
       }
       const inner = matchRawTextElement(html, lower2, pos);
@@ -1839,6 +1896,7 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         pos++;
         continue;
       }
+      readText(pos);
       if (inner.tag === "script") {
         const typeAttr = extractAttribute(inner.open.tagContent, "type");
         if (typeAttr?.toLowerCase() === "module" && inner.closed) {
@@ -1852,6 +1910,12 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
             bindComponent,
             ...modulePath !== null ? { modulePath } : {}
           });
+        } else if (inner.closed && ignoredContent === void 0) {
+          const type = typeAttr?.toLowerCase().trim() ?? "";
+          const isModuleText = /^\s*export\s+default\b/.test(html.slice(inner.open.end, inner.contentEnd));
+          if (type === "application/json" || isModuleText && (type === "" || type === "text/javascript")) {
+            ignoredContent = { kind: isModuleText ? "script" : "json", start: pos, end: inner.open.end };
+          }
         }
       }
       if (!inner.closed) {
@@ -1860,13 +1924,15 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
         wcsEnd = len;
         break;
       }
-      pos = afterCloseTag(html, inner.contentEnd);
+      pos = textFrom = afterCloseTag(html, inner.contentEnd);
       if (pos > wcsEnd) {
         wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower2);
         wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
       }
     }
+    if (wcsCloseIdx !== -1) readText(wcsEnd);
     elements.push({
+      ...ignoredContent !== void 0 ? { ignoredContent } : {},
       mountPath,
       bindComponent,
       jsonAttr,
@@ -1884,10 +1950,10 @@ function parseWcsStateElements(html, stateTagName = "wcs-state") {
   return elements;
 }
 function createTemplateTester(html) {
-  const tags = collectTemplateTags(html);
+  const tags2 = collectTemplateTags(html);
   return (offset2) => {
     let depth = 0;
-    for (const tag of tags) {
+    for (const tag of tags2) {
       if (tag.at >= offset2) break;
       depth = tag.close ? Math.max(0, depth - 1) : depth + 1;
     }
@@ -1895,10 +1961,10 @@ function createTemplateTester(html) {
   };
 }
 function createTemplateChain(html) {
-  const tags = collectTemplateTags(html);
+  const tags2 = collectTemplateTags(html);
   return (offset2) => {
     const open = [];
-    for (const tag of tags) {
+    for (const tag of tags2) {
       if (tag.at >= offset2) break;
       if (!tag.close) open.push(tag.at);
       else if (open.length > 0) open.pop();
@@ -1908,7 +1974,7 @@ function createTemplateChain(html) {
 }
 function collectTemplateTags(html) {
   const lower2 = asciiLowerCase(html);
-  const tags = [];
+  const tags2 = [];
   let pos = 0;
   while (pos < html.length) {
     const lt2 = html.indexOf("<", pos);
@@ -1925,12 +1991,15 @@ function collectTemplateTags(html) {
       continue;
     }
     const tag = /^<(\/?)template(?=[\s/>])/i.exec(html.slice(lt2, lt2 + 11));
-    if (tag !== null) tags.push({ at: lt2, close: tag[1] === "/" });
+    if (tag !== null) tags2.push({ at: lt2, close: tag[1] === "/" });
     pos = lt2 + 1;
   }
-  return tags;
+  return tags2;
 }
 function findScriptJsonById(html, id) {
+  return findScriptJsonBlock(html, id)?.content ?? null;
+}
+function findScriptJsonBlock(html, id) {
   let pos = 0;
   const len = html.length;
   while (pos < len) {
@@ -1951,7 +2020,7 @@ function findScriptJsonById(html, id) {
       const contentStart = scriptMatch.end;
       const scriptCloseIdx = findCloseTag(html, contentStart, "script");
       if (scriptCloseIdx === -1) return null;
-      return html.slice(contentStart, scriptCloseIdx);
+      return { content: html.slice(contentStart, scriptCloseIdx), contentStart };
     }
     pos = scriptMatch.end;
   }
@@ -2097,8 +2166,9 @@ function findIgnoredRanges(html, bindAttribute) {
 
 // src/core/parser/quoteAware.ts
 var isQuote = (c) => c === "'" || c === '"';
-function indexOfOutsideQuotes2(text3, char) {
+function lastIndexOfOutsideQuotes2(text3, char) {
   let quote = null;
+  let found = -1;
   for (let i = 0; i < text3.length; i++) {
     const c = text3[i];
     if (quote !== null) {
@@ -2106,28 +2176,10 @@ function indexOfOutsideQuotes2(text3, char) {
     } else if (isQuote(c)) {
       quote = c;
     } else if (c === char) {
-      return i;
+      found = i;
     }
   }
-  return -1;
-}
-function splitOutsideQuotes2(text3, separator) {
-  const parts = [];
-  let quote = null;
-  let start = 0;
-  for (let i = 0; i < text3.length; i++) {
-    const c = text3[i];
-    if (quote !== null) {
-      if (c === quote) quote = null;
-    } else if (isQuote(c)) {
-      quote = c;
-    } else if (c === separator) {
-      parts.push(text3.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text3.slice(start));
-  return parts;
+  return found;
 }
 
 // ../state/dist/manifest.esm.js
@@ -2151,7 +2203,7 @@ var config = {
   locale: typeof document !== "undefined" ? document.documentElement?.lang || "en" : "en",
   enableContractAnalyzer: false
 };
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "v5-migration"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard", "after-render"];
 var NATIVE_COMMANDS = {
   "*": ["focus", "blur", "click", "scrollIntoView", "showPopover", "hidePopover", "togglePopover"],
   "dialog": ["show", "showModal", "close", "requestClose"],
@@ -2663,10 +2715,10 @@ var WCS_MANIFEST_VERSION = 2;
 var builtinFilterAliases = Object.freeze({});
 var DECLARATION_ALIASES = Object.freeze({});
 var STATE_API_ALIASES = Object.freeze({});
-var MODIFIER_FLAGS = Object.freeze(["prevent", "stop", "ro", "direct"]);
-var MODIFIER_KEYS = Object.freeze(["init", "sync"]);
+var MODIFIER_FLAGS = Object.freeze(["prevent", "stop", "ro", "direct", "delegate"]);
+var MODIFIER_KEYS = Object.freeze(["init"]);
 var INDEX_PARAM_PREFIX = "$";
-var BEHAVIOR_OPTION_KEYS = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+var BEHAVIOR_OPTION_KEYS = ["enableMustache"];
 function getWcsManifest() {
   return {
     version: WCS_MANIFEST_VERSION,
@@ -2718,7 +2770,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "4.34.0";
+var version = "5.3.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -2742,6 +2794,407 @@ var STRUCTURAL_DIRECTIVES = [...STRUCTURAL_BINDING_TYPE_SET2].map((name) => ({
   name,
   ...STRUCTURAL_DIRECTIVE_INFO[name]
 }));
+
+// src/service/generated/domProperties.generated.ts
+var DOM_INTERFACES = {
+  ARIAMixin: ["", "", "", "ariaActiveDescendantElement ariaAtomic ariaAutoComplete ariaBrailleLabel ariaBrailleRoleDescription ariaBusy ariaChecked ariaColCount ariaColIndex ariaColIndexText ariaColSpan ariaControlsElements ariaCurrent ariaDescribedByElements ariaDescription ariaDetailsElements ariaDisabled ariaErrorMessageElements ariaExpanded ariaFlowToElements ariaHasPopup ariaHidden ariaInvalid ariaKeyShortcuts ariaLabel ariaLabelledByElements ariaLevel ariaLive ariaModal ariaMultiLine ariaMultiSelectable ariaOrientation ariaOwnsElements ariaPlaceholder ariaPosInSet ariaPressed ariaReadOnly ariaRelevant ariaRequired ariaRoleDescription ariaRowCount ariaRowIndex ariaRowIndexText ariaRowSpan ariaSelected ariaSetSize ariaSort ariaValueMax ariaValueMin ariaValueNow ariaValueText role"],
+  Animatable: ["", "", "", "animate getAnimations"],
+  ChildNode: ["Node", "", "", "after before remove replaceWith"],
+  Element: ["Node ARIAMixin Animatable ChildNode NonDocumentTypeChildNode ParentNode Slottable", "", "scrollLeft scrollTop", "addEventListener attachShadow attributes checkVisibility classList className clientHeight clientLeft clientTop clientWidth closest computedStyleMap currentCSSZoom getAttribute getAttributeNS getAttributeNames getAttributeNode getAttributeNodeNS getBoundingClientRect getClientRects getElementsByClassName getElementsByTagName getElementsByTagNameNS getHTML hasAttribute hasAttributeNS hasAttributes hasPointerCapture id innerHTML insertAdjacentElement insertAdjacentHTML insertAdjacentText localName matches namespaceURI onfullscreenchange onfullscreenerror outerHTML ownerDocument part prefix releasePointerCapture removeAttribute removeAttributeNS removeAttributeNode removeEventListener requestFullscreen requestPointerLock scroll scrollBy scrollHeight scrollIntoView scrollTo scrollWidth setAttribute setAttributeNS setAttributeNode setAttributeNodeNS setHTMLUnsafe setPointerCapture shadowRoot slot tagName textContent toggleAttribute webkitMatchesSelector"],
+  ElementCSSInlineStyle: ["", "", "", "attributeStyleMap style"],
+  ElementContentEditable: ["", "", "", "contentEditable enterKeyHint inputMode isContentEditable"],
+  EventTarget: ["", "", "", "addEventListener dispatchEvent removeEventListener"],
+  GlobalEventHandlers: ["", "", "", "addEventListener onabort onanimationcancel onanimationend onanimationiteration onanimationstart onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata ongotpointercapture oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onlostpointercapture onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onpointercancel onpointerdown onpointerenter onpointerleave onpointermove onpointerout onpointerover onpointerrawupdate onpointerup onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onselectionchange onselectstart onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle ontouchcancel ontouchend ontouchmove ontouchstart ontransitioncancel ontransitionend ontransitionrun ontransitionstart onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel removeEventListener"],
+  HTMLAnchorElement: ["HTMLElement HTMLHyperlinkElementUtils", "", "", "addEventListener charset coords download hreflang name ping referrerPolicy rel relList removeEventListener rev shape target text type"],
+  HTMLAreaElement: ["HTMLElement HTMLHyperlinkElementUtils", "noHref", "", "addEventListener alt coords download ping referrerPolicy rel relList removeEventListener shape target"],
+  HTMLAudioElement: ["HTMLMediaElement", "", "", "addEventListener removeEventListener"],
+  HTMLBRElement: ["HTMLElement", "", "", "addEventListener clear removeEventListener"],
+  HTMLBaseElement: ["HTMLElement", "", "", "addEventListener href removeEventListener target"],
+  HTMLBodyElement: ["HTMLElement WindowEventHandlers", "", "", "aLink addEventListener background bgColor link removeEventListener text vLink"],
+  HTMLButtonElement: ["HTMLElement PopoverInvokerElement", "disabled formNoValidate", "", "addEventListener checkValidity form formAction formEnctype formMethod formTarget labels name removeEventListener reportValidity setCustomValidity type validationMessage validity value willValidate"],
+  HTMLCanvasElement: ["HTMLElement", "", "height width", "addEventListener captureStream getContext removeEventListener toBlob toDataURL transferControlToOffscreen"],
+  HTMLDListElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener"],
+  HTMLDataElement: ["HTMLElement", "", "", "addEventListener removeEventListener value"],
+  HTMLDataListElement: ["HTMLElement", "", "", "addEventListener options removeEventListener"],
+  HTMLDetailsElement: ["HTMLElement", "open", "", "addEventListener name removeEventListener"],
+  HTMLDialogElement: ["HTMLElement", "open", "", "addEventListener close removeEventListener requestClose returnValue show showModal"],
+  HTMLDirectoryElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener"],
+  HTMLDivElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLElement: ["Element ElementCSSInlineStyle ElementContentEditable GlobalEventHandlers HTMLOrSVGElement", "autocorrect draggable hidden inert spellcheck translate", "", "accessKey accessKeyLabel addEventListener attachInternals autocapitalize click dir hidePopover innerText lang offsetHeight offsetLeft offsetParent offsetTop offsetWidth outerText popover removeEventListener showPopover title togglePopover writingSuggestions"],
+  HTMLEmbedElement: ["HTMLElement", "", "", "addEventListener align getSVGDocument height name removeEventListener src type width"],
+  HTMLFieldSetElement: ["HTMLElement", "disabled", "", "addEventListener checkValidity elements form name removeEventListener reportValidity setCustomValidity type validationMessage validity willValidate"],
+  HTMLFontElement: ["HTMLElement", "", "", "addEventListener color face removeEventListener size"],
+  HTMLFormElement: ["HTMLElement", "noValidate", "", "acceptCharset action addEventListener autocomplete checkValidity elements encoding enctype length method name rel relList removeEventListener reportValidity requestSubmit reset submit target"],
+  HTMLFrameElement: ["HTMLElement", "noResize", "", "addEventListener contentDocument contentWindow frameBorder longDesc marginHeight marginWidth name removeEventListener scrolling src"],
+  HTMLFrameSetElement: ["HTMLElement WindowEventHandlers", "", "", "addEventListener cols removeEventListener rows"],
+  HTMLHRElement: ["HTMLElement", "noShade", "", "addEventListener align color removeEventListener size width"],
+  HTMLHeadElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLHeadingElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLHtmlElement: ["HTMLElement", "", "", "addEventListener removeEventListener version"],
+  HTMLHyperlinkElementUtils: ["", "", "", "hash host hostname href origin password pathname port protocol search toString username"],
+  HTMLIFrameElement: ["HTMLElement", "allowFullscreen", "", "addEventListener align allow contentDocument contentWindow frameBorder getSVGDocument height loading longDesc marginHeight marginWidth name referrerPolicy removeEventListener sandbox scrolling src srcdoc width"],
+  HTMLImageElement: ["HTMLElement", "isMap", "height hspace vspace width", "addEventListener align alt border complete crossOrigin currentSrc decode decoding fetchPriority loading longDesc lowsrc name naturalHeight naturalWidth referrerPolicy removeEventListener sizes src srcset useMap x y"],
+  HTMLInputElement: ["HTMLElement PopoverInvokerElement", "checked defaultChecked disabled formNoValidate indeterminate multiple readOnly required webkitdirectory", "height maxLength minLength size valueAsNumber width", "accept addEventListener align alt autocomplete capture checkValidity defaultValue dirName files form formAction formEnctype formMethod formTarget labels list max min name pattern placeholder removeEventListener reportValidity select selectionDirection selectionEnd selectionStart setCustomValidity setRangeText setSelectionRange showPicker src step stepDown stepUp type useMap validationMessage validity value valueAsDate webkitEntries willValidate"],
+  HTMLLIElement: ["HTMLElement", "", "value", "addEventListener removeEventListener type"],
+  HTMLLabelElement: ["HTMLElement", "", "", "addEventListener control form htmlFor removeEventListener"],
+  HTMLLegendElement: ["HTMLElement", "", "", "addEventListener align form removeEventListener"],
+  HTMLLinkElement: ["HTMLElement LinkStyle", "disabled", "", "addEventListener as blocking charset crossOrigin fetchPriority href hreflang imageSizes imageSrcset integrity media referrerPolicy rel relList removeEventListener rev sizes target type"],
+  HTMLMapElement: ["HTMLElement", "", "", "addEventListener areas name removeEventListener"],
+  HTMLMarqueeElement: ["HTMLElement", "trueSpeed", "hspace loop scrollAmount scrollDelay vspace", "addEventListener behavior bgColor direction height removeEventListener start stop width"],
+  HTMLMediaElement: ["HTMLElement", "autoplay controls defaultMuted disableRemotePlayback loop muted preservesPitch", "currentTime defaultPlaybackRate playbackRate volume", "HAVE_CURRENT_DATA HAVE_ENOUGH_DATA HAVE_FUTURE_DATA HAVE_METADATA HAVE_NOTHING NETWORK_EMPTY NETWORK_IDLE NETWORK_LOADING NETWORK_NO_SOURCE addEventListener addTextTrack buffered canPlayType crossOrigin currentSrc duration ended error fastSeek load mediaKeys networkState onencrypted onwaitingforkey pause paused play played preload readyState remote removeEventListener seekable seeking setMediaKeys setSinkId sinkId src srcObject textTracks"],
+  HTMLMenuElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener"],
+  HTMLMetaElement: ["HTMLElement", "", "", "addEventListener content httpEquiv media name removeEventListener scheme"],
+  HTMLMeterElement: ["HTMLElement", "", "high low max min optimum value", "addEventListener labels removeEventListener"],
+  HTMLModElement: ["HTMLElement", "", "", "addEventListener cite dateTime removeEventListener"],
+  HTMLOListElement: ["HTMLElement", "compact reversed", "start", "addEventListener removeEventListener type"],
+  HTMLObjectElement: ["HTMLElement", "declare", "hspace vspace", "addEventListener align archive border checkValidity code codeBase codeType contentDocument contentWindow data form getSVGDocument height name removeEventListener reportValidity setCustomValidity standby type useMap validationMessage validity width willValidate"],
+  HTMLOptGroupElement: ["HTMLElement", "disabled", "", "addEventListener label removeEventListener"],
+  HTMLOptionElement: ["HTMLElement", "defaultSelected disabled selected", "", "addEventListener form index label removeEventListener text value"],
+  HTMLOrSVGElement: ["", "autofocus", "tabIndex", "blur dataset focus nonce"],
+  HTMLOutputElement: ["HTMLElement", "", "", "addEventListener checkValidity defaultValue form htmlFor labels name removeEventListener reportValidity setCustomValidity type validationMessage validity value willValidate"],
+  HTMLParagraphElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLParamElement: ["HTMLElement", "", "", "addEventListener name removeEventListener type value valueType"],
+  HTMLPictureElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLPreElement: ["HTMLElement", "", "width", "addEventListener removeEventListener"],
+  HTMLProgressElement: ["HTMLElement", "", "max value", "addEventListener labels position removeEventListener"],
+  HTMLQuoteElement: ["HTMLElement", "", "", "addEventListener cite removeEventListener"],
+  HTMLScriptElement: ["HTMLElement", "async defer noModule", "", "addEventListener blocking charset crossOrigin event fetchPriority htmlFor integrity referrerPolicy removeEventListener src text type"],
+  HTMLSelectElement: ["HTMLElement", "disabled multiple required", "length selectedIndex size", "add addEventListener autocomplete checkValidity form item labels name namedItem options remove removeEventListener reportValidity selectedOptions setCustomValidity showPicker type validationMessage validity value willValidate"],
+  HTMLSlotElement: ["HTMLElement", "", "", "addEventListener assign assignedElements assignedNodes name removeEventListener"],
+  HTMLSourceElement: ["HTMLElement", "", "height width", "addEventListener media removeEventListener sizes src srcset type"],
+  HTMLSpanElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLStyleElement: ["HTMLElement LinkStyle", "disabled", "", "addEventListener blocking media removeEventListener type"],
+  HTMLTableCaptionElement: ["HTMLElement", "", "", "addEventListener align removeEventListener"],
+  HTMLTableCellElement: ["HTMLElement", "noWrap", "colSpan rowSpan", "abbr addEventListener align axis bgColor cellIndex ch chOff headers height removeEventListener scope vAlign width"],
+  HTMLTableColElement: ["HTMLElement", "", "span", "addEventListener align ch chOff removeEventListener vAlign width"],
+  HTMLTableElement: ["HTMLElement", "", "", "addEventListener align bgColor border caption cellPadding cellSpacing createCaption createTBody createTFoot createTHead deleteCaption deleteRow deleteTFoot deleteTHead frame insertRow removeEventListener rows rules summary tBodies tFoot tHead width"],
+  HTMLTableRowElement: ["HTMLElement", "", "", "addEventListener align bgColor cells ch chOff deleteCell insertCell removeEventListener rowIndex sectionRowIndex vAlign"],
+  HTMLTableSectionElement: ["HTMLElement", "", "", "addEventListener align ch chOff deleteRow insertRow removeEventListener rows vAlign"],
+  HTMLTemplateElement: ["HTMLElement", "shadowRootClonable shadowRootDelegatesFocus shadowRootSerializable", "", "addEventListener content removeEventListener shadowRootMode"],
+  HTMLTextAreaElement: ["HTMLElement", "disabled readOnly required", "cols maxLength minLength rows selectionEnd selectionStart", "addEventListener autocomplete checkValidity defaultValue dirName form labels name placeholder removeEventListener reportValidity select selectionDirection setCustomValidity setRangeText setSelectionRange textLength type validationMessage validity value willValidate wrap"],
+  HTMLTimeElement: ["HTMLElement", "", "", "addEventListener dateTime removeEventListener"],
+  HTMLTitleElement: ["HTMLElement", "", "", "addEventListener removeEventListener text"],
+  HTMLTrackElement: ["HTMLElement", "default", "", "ERROR LOADED LOADING NONE addEventListener kind label readyState removeEventListener src srclang track"],
+  HTMLUListElement: ["HTMLElement", "compact", "", "addEventListener removeEventListener type"],
+  HTMLUnknownElement: ["HTMLElement", "", "", "addEventListener removeEventListener"],
+  HTMLVideoElement: ["HTMLMediaElement", "disablePictureInPicture playsInline", "height width", "addEventListener cancelVideoFrameCallback getVideoPlaybackQuality onenterpictureinpicture onleavepictureinpicture poster removeEventListener requestPictureInPicture requestVideoFrameCallback videoHeight videoWidth"],
+  LinkStyle: ["", "", "", "sheet"],
+  MathMLElement: ["Element ElementCSSInlineStyle GlobalEventHandlers HTMLOrSVGElement", "", "", "addEventListener removeEventListener"],
+  Node: ["EventTarget", "", "", "ATTRIBUTE_NODE CDATA_SECTION_NODE COMMENT_NODE DOCUMENT_FRAGMENT_NODE DOCUMENT_NODE DOCUMENT_POSITION_CONTAINED_BY DOCUMENT_POSITION_CONTAINS DOCUMENT_POSITION_DISCONNECTED DOCUMENT_POSITION_FOLLOWING DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC DOCUMENT_POSITION_PRECEDING DOCUMENT_TYPE_NODE ELEMENT_NODE ENTITY_NODE ENTITY_REFERENCE_NODE NOTATION_NODE PROCESSING_INSTRUCTION_NODE TEXT_NODE appendChild baseURI childNodes cloneNode compareDocumentPosition contains firstChild getRootNode hasChildNodes insertBefore isConnected isDefaultNamespace isEqualNode isSameNode lastChild lookupNamespaceURI lookupPrefix nextSibling nodeName nodeType nodeValue normalize ownerDocument parentElement parentNode previousSibling removeChild replaceChild textContent"],
+  NonDocumentTypeChildNode: ["", "", "", "nextElementSibling previousElementSibling"],
+  ParentNode: ["Node", "", "", "append childElementCount children firstElementChild lastElementChild prepend querySelector querySelectorAll replaceChildren"],
+  PopoverInvokerElement: ["", "", "", "popoverTargetAction popoverTargetElement"],
+  SVGAElement: ["SVGGraphicsElement SVGURIReference", "", "", "addEventListener rel relList removeEventListener target"],
+  SVGAnimateElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGAnimateMotionElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGAnimateTransformElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGAnimatedPoints: ["", "", "", "animatedPoints points"],
+  SVGAnimationElement: ["SVGElement SVGTests", "", "", "addEventListener beginElement beginElementAt endElement endElementAt getCurrentTime getSimpleDuration getStartTime removeEventListener targetElement"],
+  SVGCircleElement: ["SVGGeometryElement", "", "", "addEventListener cx cy r removeEventListener"],
+  SVGClipPathElement: ["SVGElement", "", "", "addEventListener clipPathUnits removeEventListener transform"],
+  SVGComponentTransferFunctionElement: ["SVGElement", "", "", "SVG_FECOMPONENTTRANSFER_TYPE_DISCRETE SVG_FECOMPONENTTRANSFER_TYPE_GAMMA SVG_FECOMPONENTTRANSFER_TYPE_IDENTITY SVG_FECOMPONENTTRANSFER_TYPE_LINEAR SVG_FECOMPONENTTRANSFER_TYPE_TABLE SVG_FECOMPONENTTRANSFER_TYPE_UNKNOWN addEventListener amplitude exponent intercept offset removeEventListener slope tableValues type"],
+  SVGDefsElement: ["SVGGraphicsElement", "", "", "addEventListener removeEventListener"],
+  SVGDescElement: ["SVGElement", "", "", "addEventListener removeEventListener"],
+  SVGElement: ["Element ElementCSSInlineStyle GlobalEventHandlers HTMLOrSVGElement", "", "", "addEventListener className ownerSVGElement removeEventListener viewportElement"],
+  SVGEllipseElement: ["SVGGeometryElement", "", "", "addEventListener cx cy removeEventListener rx ry"],
+  SVGFEBlendElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_FEBLEND_MODE_COLOR SVG_FEBLEND_MODE_COLOR_BURN SVG_FEBLEND_MODE_COLOR_DODGE SVG_FEBLEND_MODE_DARKEN SVG_FEBLEND_MODE_DIFFERENCE SVG_FEBLEND_MODE_EXCLUSION SVG_FEBLEND_MODE_HARD_LIGHT SVG_FEBLEND_MODE_HUE SVG_FEBLEND_MODE_LIGHTEN SVG_FEBLEND_MODE_LUMINOSITY SVG_FEBLEND_MODE_MULTIPLY SVG_FEBLEND_MODE_NORMAL SVG_FEBLEND_MODE_OVERLAY SVG_FEBLEND_MODE_SATURATION SVG_FEBLEND_MODE_SCREEN SVG_FEBLEND_MODE_SOFT_LIGHT SVG_FEBLEND_MODE_UNKNOWN addEventListener in1 in2 mode removeEventListener"],
+  SVGFEColorMatrixElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_FECOLORMATRIX_TYPE_HUEROTATE SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA SVG_FECOLORMATRIX_TYPE_MATRIX SVG_FECOLORMATRIX_TYPE_SATURATE SVG_FECOLORMATRIX_TYPE_UNKNOWN addEventListener in1 removeEventListener type values"],
+  SVGFEComponentTransferElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 removeEventListener"],
+  SVGFECompositeElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_FECOMPOSITE_OPERATOR_ARITHMETIC SVG_FECOMPOSITE_OPERATOR_ATOP SVG_FECOMPOSITE_OPERATOR_IN SVG_FECOMPOSITE_OPERATOR_OUT SVG_FECOMPOSITE_OPERATOR_OVER SVG_FECOMPOSITE_OPERATOR_UNKNOWN SVG_FECOMPOSITE_OPERATOR_XOR addEventListener in1 in2 k1 k2 k3 k4 operator removeEventListener"],
+  SVGFEConvolveMatrixElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_EDGEMODE_DUPLICATE SVG_EDGEMODE_NONE SVG_EDGEMODE_UNKNOWN SVG_EDGEMODE_WRAP addEventListener bias divisor edgeMode in1 kernelMatrix kernelUnitLengthX kernelUnitLengthY orderX orderY preserveAlpha removeEventListener targetX targetY"],
+  SVGFEDiffuseLightingElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener diffuseConstant in1 kernelUnitLengthX kernelUnitLengthY removeEventListener surfaceScale"],
+  SVGFEDisplacementMapElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_CHANNEL_A SVG_CHANNEL_B SVG_CHANNEL_G SVG_CHANNEL_R SVG_CHANNEL_UNKNOWN addEventListener in1 in2 removeEventListener scale xChannelSelector yChannelSelector"],
+  SVGFEDistantLightElement: ["SVGElement", "", "", "addEventListener azimuth elevation removeEventListener"],
+  SVGFEDropShadowElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener dx dy in1 removeEventListener setStdDeviation stdDeviationX stdDeviationY"],
+  SVGFEFloodElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncAElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncBElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncGElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEFuncRElement: ["SVGComponentTransferFunctionElement", "", "", "addEventListener removeEventListener"],
+  SVGFEGaussianBlurElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 removeEventListener setStdDeviation stdDeviationX stdDeviationY"],
+  SVGFEImageElement: ["SVGElement SVGFilterPrimitiveStandardAttributes SVGURIReference", "", "", "addEventListener preserveAspectRatio removeEventListener"],
+  SVGFEMergeElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener removeEventListener"],
+  SVGFEMergeNodeElement: ["SVGElement", "", "", "addEventListener in1 removeEventListener"],
+  SVGFEMorphologyElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_MORPHOLOGY_OPERATOR_DILATE SVG_MORPHOLOGY_OPERATOR_ERODE SVG_MORPHOLOGY_OPERATOR_UNKNOWN addEventListener in1 operator radiusX radiusY removeEventListener"],
+  SVGFEOffsetElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener dx dy in1 removeEventListener"],
+  SVGFEPointLightElement: ["SVGElement", "", "", "addEventListener removeEventListener x y z"],
+  SVGFESpecularLightingElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 kernelUnitLengthX kernelUnitLengthY removeEventListener specularConstant specularExponent surfaceScale"],
+  SVGFESpotLightElement: ["SVGElement", "", "", "addEventListener limitingConeAngle pointsAtX pointsAtY pointsAtZ removeEventListener specularExponent x y z"],
+  SVGFETileElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "addEventListener in1 removeEventListener"],
+  SVGFETurbulenceElement: ["SVGElement SVGFilterPrimitiveStandardAttributes", "", "", "SVG_STITCHTYPE_NOSTITCH SVG_STITCHTYPE_STITCH SVG_STITCHTYPE_UNKNOWN SVG_TURBULENCE_TYPE_FRACTALNOISE SVG_TURBULENCE_TYPE_TURBULENCE SVG_TURBULENCE_TYPE_UNKNOWN addEventListener baseFrequencyX baseFrequencyY numOctaves removeEventListener seed stitchTiles type"],
+  SVGFilterElement: ["SVGElement SVGURIReference", "", "", "addEventListener filterUnits height primitiveUnits removeEventListener width x y"],
+  SVGFilterPrimitiveStandardAttributes: ["", "", "", "height result width x y"],
+  SVGFitToViewBox: ["", "", "", "preserveAspectRatio viewBox"],
+  SVGForeignObjectElement: ["SVGGraphicsElement", "", "", "addEventListener height removeEventListener width x y"],
+  SVGGElement: ["SVGGraphicsElement", "", "", "addEventListener removeEventListener"],
+  SVGGeometryElement: ["SVGGraphicsElement", "", "", "addEventListener getPointAtLength getTotalLength isPointInFill isPointInStroke pathLength removeEventListener"],
+  SVGGradientElement: ["SVGElement SVGURIReference", "", "", "SVG_SPREADMETHOD_PAD SVG_SPREADMETHOD_REFLECT SVG_SPREADMETHOD_REPEAT SVG_SPREADMETHOD_UNKNOWN addEventListener gradientTransform gradientUnits removeEventListener spreadMethod"],
+  SVGGraphicsElement: ["SVGElement SVGTests", "", "", "addEventListener getBBox getCTM getScreenCTM removeEventListener transform"],
+  SVGImageElement: ["SVGGraphicsElement SVGURIReference", "", "", "addEventListener crossOrigin height preserveAspectRatio removeEventListener width x y"],
+  SVGLineElement: ["SVGGeometryElement", "", "", "addEventListener removeEventListener x1 x2 y1 y2"],
+  SVGLinearGradientElement: ["SVGGradientElement", "", "", "addEventListener removeEventListener x1 x2 y1 y2"],
+  SVGMPathElement: ["SVGElement SVGURIReference", "", "", "addEventListener removeEventListener"],
+  SVGMarkerElement: ["SVGElement SVGFitToViewBox", "", "", "SVG_MARKERUNITS_STROKEWIDTH SVG_MARKERUNITS_UNKNOWN SVG_MARKERUNITS_USERSPACEONUSE SVG_MARKER_ORIENT_ANGLE SVG_MARKER_ORIENT_AUTO SVG_MARKER_ORIENT_UNKNOWN addEventListener markerHeight markerUnits markerWidth orientAngle orientType refX refY removeEventListener setOrientToAngle setOrientToAuto"],
+  SVGMaskElement: ["SVGElement", "", "", "addEventListener height maskContentUnits maskUnits removeEventListener width x y"],
+  SVGMetadataElement: ["SVGElement", "", "", "addEventListener removeEventListener"],
+  SVGPathElement: ["SVGGeometryElement", "", "", "addEventListener getPointAtLength getTotalLength pathLength removeEventListener"],
+  SVGPatternElement: ["SVGElement SVGFitToViewBox SVGURIReference", "", "", "addEventListener height patternContentUnits patternTransform patternUnits removeEventListener width x y"],
+  SVGPolygonElement: ["SVGGeometryElement SVGAnimatedPoints", "", "", "addEventListener removeEventListener"],
+  SVGPolylineElement: ["SVGGeometryElement SVGAnimatedPoints", "", "", "addEventListener removeEventListener"],
+  SVGRadialGradientElement: ["SVGGradientElement", "", "", "addEventListener cx cy fr fx fy r removeEventListener"],
+  SVGRectElement: ["SVGGeometryElement", "", "", "addEventListener height removeEventListener rx ry width x y"],
+  SVGSVGElement: ["SVGGraphicsElement SVGFitToViewBox WindowEventHandlers", "", "currentScale", "addEventListener animationsPaused checkEnclosure checkIntersection createSVGAngle createSVGLength createSVGMatrix createSVGNumber createSVGPoint createSVGRect createSVGTransform createSVGTransformFromMatrix currentTranslate deselectAll forceRedraw getCurrentTime getElementById getEnclosureList getIntersectionList height pauseAnimations removeEventListener setCurrentTime suspendRedraw unpauseAnimations unsuspendRedraw unsuspendRedrawAll width x y"],
+  SVGScriptElement: ["SVGElement SVGURIReference", "", "", "addEventListener removeEventListener type"],
+  SVGSetElement: ["SVGAnimationElement", "", "", "addEventListener removeEventListener"],
+  SVGStopElement: ["SVGElement", "", "", "addEventListener offset removeEventListener"],
+  SVGStyleElement: ["SVGElement LinkStyle", "disabled", "", "addEventListener media removeEventListener title type"],
+  SVGSwitchElement: ["SVGGraphicsElement", "", "", "addEventListener removeEventListener"],
+  SVGSymbolElement: ["SVGElement SVGFitToViewBox", "", "", "addEventListener removeEventListener"],
+  SVGTSpanElement: ["SVGTextPositioningElement", "", "", "addEventListener removeEventListener"],
+  SVGTests: ["", "", "", "requiredExtensions systemLanguage"],
+  SVGTextContentElement: ["SVGGraphicsElement", "", "", "LENGTHADJUST_SPACING LENGTHADJUST_SPACINGANDGLYPHS LENGTHADJUST_UNKNOWN addEventListener getCharNumAtPosition getComputedTextLength getEndPositionOfChar getExtentOfChar getNumberOfChars getRotationOfChar getStartPositionOfChar getSubStringLength lengthAdjust removeEventListener selectSubString textLength"],
+  SVGTextElement: ["SVGTextPositioningElement", "", "", "addEventListener removeEventListener"],
+  SVGTextPathElement: ["SVGTextContentElement SVGURIReference", "", "", "TEXTPATH_METHODTYPE_ALIGN TEXTPATH_METHODTYPE_STRETCH TEXTPATH_METHODTYPE_UNKNOWN TEXTPATH_SPACINGTYPE_AUTO TEXTPATH_SPACINGTYPE_EXACT TEXTPATH_SPACINGTYPE_UNKNOWN addEventListener method removeEventListener spacing startOffset"],
+  SVGTextPositioningElement: ["SVGTextContentElement", "", "", "addEventListener dx dy removeEventListener rotate x y"],
+  SVGTitleElement: ["SVGElement", "", "", "addEventListener removeEventListener"],
+  SVGURIReference: ["", "", "", "href"],
+  SVGUseElement: ["SVGGraphicsElement SVGURIReference", "", "", "addEventListener height removeEventListener width x y"],
+  SVGViewElement: ["SVGElement SVGFitToViewBox", "", "", "addEventListener removeEventListener"],
+  Slottable: ["", "", "", "assignedSlot"],
+  WindowEventHandlers: ["", "", "", "addEventListener onafterprint onbeforeprint onbeforeunload ongamepadconnected ongamepaddisconnected onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage onunhandledrejection onunload removeEventListener"]
+};
+var DOM_TAGS = {
+  "a": "HTMLAnchorElement SVGAElement",
+  "abbr": "HTMLElement",
+  "acronym": "HTMLElement",
+  "address": "HTMLElement",
+  "animate": "SVGAnimateElement",
+  "animateMotion": "SVGAnimateMotionElement",
+  "animateTransform": "SVGAnimateTransformElement",
+  "annotation": "MathMLElement",
+  "annotation-xml": "MathMLElement",
+  "applet": "HTMLUnknownElement",
+  "area": "HTMLAreaElement",
+  "article": "HTMLElement",
+  "aside": "HTMLElement",
+  "audio": "HTMLAudioElement",
+  "b": "HTMLElement",
+  "base": "HTMLBaseElement",
+  "basefont": "HTMLElement",
+  "bdi": "HTMLElement",
+  "bdo": "HTMLElement",
+  "bgsound": "HTMLUnknownElement",
+  "big": "HTMLElement",
+  "blink": "HTMLUnknownElement",
+  "blockquote": "HTMLQuoteElement",
+  "body": "HTMLBodyElement",
+  "br": "HTMLBRElement",
+  "button": "HTMLButtonElement",
+  "canvas": "HTMLCanvasElement",
+  "caption": "HTMLTableCaptionElement",
+  "center": "HTMLElement",
+  "circle": "SVGCircleElement",
+  "cite": "HTMLElement",
+  "clipPath": "SVGClipPathElement",
+  "code": "HTMLElement",
+  "col": "HTMLTableColElement",
+  "colgroup": "HTMLTableColElement",
+  "data": "HTMLDataElement",
+  "datalist": "HTMLDataListElement",
+  "dd": "HTMLElement",
+  "defs": "SVGDefsElement",
+  "del": "HTMLModElement",
+  "desc": "SVGDescElement",
+  "details": "HTMLDetailsElement",
+  "dfn": "HTMLElement",
+  "dialog": "HTMLDialogElement",
+  "dir": "HTMLDirectoryElement",
+  "div": "HTMLDivElement",
+  "dl": "HTMLDListElement",
+  "dt": "HTMLElement",
+  "ellipse": "SVGEllipseElement",
+  "em": "HTMLElement",
+  "embed": "HTMLEmbedElement",
+  "feBlend": "SVGFEBlendElement",
+  "feColorMatrix": "SVGFEColorMatrixElement",
+  "feComponentTransfer": "SVGFEComponentTransferElement",
+  "feComposite": "SVGFECompositeElement",
+  "feConvolveMatrix": "SVGFEConvolveMatrixElement",
+  "feDiffuseLighting": "SVGFEDiffuseLightingElement",
+  "feDisplacementMap": "SVGFEDisplacementMapElement",
+  "feDistantLight": "SVGFEDistantLightElement",
+  "feDropShadow": "SVGFEDropShadowElement",
+  "feFlood": "SVGFEFloodElement",
+  "feFuncA": "SVGFEFuncAElement",
+  "feFuncB": "SVGFEFuncBElement",
+  "feFuncG": "SVGFEFuncGElement",
+  "feFuncR": "SVGFEFuncRElement",
+  "feGaussianBlur": "SVGFEGaussianBlurElement",
+  "feImage": "SVGFEImageElement",
+  "feMerge": "SVGFEMergeElement",
+  "feMergeNode": "SVGFEMergeNodeElement",
+  "feMorphology": "SVGFEMorphologyElement",
+  "feOffset": "SVGFEOffsetElement",
+  "fePointLight": "SVGFEPointLightElement",
+  "feSpecularLighting": "SVGFESpecularLightingElement",
+  "feSpotLight": "SVGFESpotLightElement",
+  "feTile": "SVGFETileElement",
+  "feTurbulence": "SVGFETurbulenceElement",
+  "fieldset": "HTMLFieldSetElement",
+  "figcaption": "HTMLElement",
+  "figure": "HTMLElement",
+  "filter": "SVGFilterElement",
+  "font": "HTMLFontElement",
+  "footer": "HTMLElement",
+  "foreignObject": "SVGForeignObjectElement",
+  "form": "HTMLFormElement",
+  "frame": "HTMLFrameElement",
+  "frameset": "HTMLFrameSetElement",
+  "g": "SVGGElement",
+  "h1": "HTMLHeadingElement",
+  "h2": "HTMLHeadingElement",
+  "h3": "HTMLHeadingElement",
+  "h4": "HTMLHeadingElement",
+  "h5": "HTMLHeadingElement",
+  "h6": "HTMLHeadingElement",
+  "head": "HTMLHeadElement",
+  "header": "HTMLElement",
+  "hgroup": "HTMLElement",
+  "hr": "HTMLHRElement",
+  "html": "HTMLHtmlElement",
+  "i": "HTMLElement",
+  "iframe": "HTMLIFrameElement",
+  "image": "SVGImageElement",
+  "img": "HTMLImageElement",
+  "input": "HTMLInputElement",
+  "ins": "HTMLModElement",
+  "isindex": "HTMLUnknownElement",
+  "kbd": "HTMLElement",
+  "keygen": "HTMLUnknownElement",
+  "label": "HTMLLabelElement",
+  "legend": "HTMLLegendElement",
+  "li": "HTMLLIElement",
+  "line": "SVGLineElement",
+  "linearGradient": "SVGLinearGradientElement",
+  "link": "HTMLLinkElement",
+  "listing": "HTMLPreElement",
+  "maction": "MathMLElement",
+  "main": "HTMLElement",
+  "map": "HTMLMapElement",
+  "mark": "HTMLElement",
+  "marker": "SVGMarkerElement",
+  "marquee": "HTMLMarqueeElement",
+  "mask": "SVGMaskElement",
+  "math": "MathMLElement",
+  "menu": "HTMLMenuElement",
+  "menuitem": "HTMLElement",
+  "merror": "MathMLElement",
+  "meta": "HTMLMetaElement",
+  "metadata": "SVGMetadataElement",
+  "meter": "HTMLMeterElement",
+  "mfrac": "MathMLElement",
+  "mi": "MathMLElement",
+  "mmultiscripts": "MathMLElement",
+  "mn": "MathMLElement",
+  "mo": "MathMLElement",
+  "mover": "MathMLElement",
+  "mpadded": "MathMLElement",
+  "mpath": "SVGMPathElement",
+  "mphantom": "MathMLElement",
+  "mprescripts": "MathMLElement",
+  "mroot": "MathMLElement",
+  "mrow": "MathMLElement",
+  "ms": "MathMLElement",
+  "mspace": "MathMLElement",
+  "msqrt": "MathMLElement",
+  "mstyle": "MathMLElement",
+  "msub": "MathMLElement",
+  "msubsup": "MathMLElement",
+  "msup": "MathMLElement",
+  "mtable": "MathMLElement",
+  "mtd": "MathMLElement",
+  "mtext": "MathMLElement",
+  "mtr": "MathMLElement",
+  "multicol": "HTMLUnknownElement",
+  "munder": "MathMLElement",
+  "munderover": "MathMLElement",
+  "nav": "HTMLElement",
+  "nextid": "HTMLUnknownElement",
+  "nobr": "HTMLElement",
+  "noembed": "HTMLElement",
+  "noframes": "HTMLElement",
+  "noscript": "HTMLElement",
+  "object": "HTMLObjectElement",
+  "ol": "HTMLOListElement",
+  "optgroup": "HTMLOptGroupElement",
+  "option": "HTMLOptionElement",
+  "output": "HTMLOutputElement",
+  "p": "HTMLParagraphElement",
+  "param": "HTMLParamElement",
+  "path": "SVGPathElement",
+  "pattern": "SVGPatternElement",
+  "picture": "HTMLPictureElement",
+  "plaintext": "HTMLElement",
+  "polygon": "SVGPolygonElement",
+  "polyline": "SVGPolylineElement",
+  "pre": "HTMLPreElement",
+  "progress": "HTMLProgressElement",
+  "q": "HTMLQuoteElement",
+  "radialGradient": "SVGRadialGradientElement",
+  "rb": "HTMLElement",
+  "rect": "SVGRectElement",
+  "rp": "HTMLElement",
+  "rt": "HTMLElement",
+  "rtc": "HTMLElement",
+  "ruby": "HTMLElement",
+  "s": "HTMLElement",
+  "samp": "HTMLElement",
+  "script": "HTMLScriptElement SVGScriptElement",
+  "search": "HTMLElement",
+  "section": "HTMLElement",
+  "select": "HTMLSelectElement",
+  "semantics": "MathMLElement",
+  "set": "SVGSetElement",
+  "slot": "HTMLSlotElement",
+  "small": "HTMLElement",
+  "source": "HTMLSourceElement",
+  "spacer": "HTMLUnknownElement",
+  "span": "HTMLSpanElement",
+  "stop": "SVGStopElement",
+  "strike": "HTMLElement",
+  "strong": "HTMLElement",
+  "style": "HTMLStyleElement SVGStyleElement",
+  "sub": "HTMLElement",
+  "summary": "HTMLElement",
+  "sup": "HTMLElement",
+  "svg": "SVGSVGElement",
+  "switch": "SVGSwitchElement",
+  "symbol": "SVGSymbolElement",
+  "table": "HTMLTableElement",
+  "tbody": "HTMLTableSectionElement",
+  "td": "HTMLTableCellElement",
+  "template": "HTMLTemplateElement",
+  "text": "SVGTextElement",
+  "textPath": "SVGTextPathElement",
+  "textarea": "HTMLTextAreaElement",
+  "tfoot": "HTMLTableSectionElement",
+  "th": "HTMLTableCellElement",
+  "thead": "HTMLTableSectionElement",
+  "time": "HTMLTimeElement",
+  "title": "HTMLTitleElement SVGTitleElement",
+  "tr": "HTMLTableRowElement",
+  "track": "HTMLTrackElement",
+  "tspan": "SVGTSpanElement",
+  "tt": "HTMLElement",
+  "u": "HTMLElement",
+  "ul": "HTMLUListElement",
+  "use": "SVGUseElement",
+  "var": "HTMLElement",
+  "video": "HTMLVideoElement",
+  "view": "SVGViewElement",
+  "wbr": "HTMLElement",
+  "xmp": "HTMLPreElement"
+};
 
 // src/service/indexPath.ts
 var INDEX_SEGMENT = /^\d/;
@@ -2810,8 +3263,12 @@ function pathSuggestion(path, candidates, msgs) {
   return suggestion(missing.segment, missing.names, msgs);
 }
 function suggestion(input, candidates, msgs) {
+  const best = nearest(input, candidates, 2);
+  return best !== null ? msgs.didYouMean(best) : "";
+}
+function nearest(input, candidates, max) {
   let best = null;
-  let bestDistance = 3;
+  let bestDistance = max + 1;
   for (const c of candidates) {
     const d = editDistance2(input.toLowerCase(), c.toLowerCase(), bestDistance);
     if (d < bestDistance) {
@@ -2819,7 +3276,7 @@ function suggestion(input, candidates, msgs) {
       bestDistance = d;
     }
   }
-  return best !== null ? msgs.didYouMean(best) : "";
+  return best;
 }
 function editDistance2(a, b, bound) {
   if (Math.abs(a.length - b.length) >= bound) return bound;
@@ -2841,6 +3298,58 @@ function editDistance2(a, b, bound) {
     for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
   }
   return Math.min(prev[b.length], bound);
+}
+
+// src/service/nativeProperties.ts
+var BINDING_NAMES = /* @__PURE__ */ new Set(["text", "html", "radio", "checkbox", "class", "style", "attr"]);
+var tags = new Map(
+  Object.entries(DOM_TAGS).map(([tag, interfaces]) => [tag.toLowerCase(), interfaces])
+);
+var cache2 = /* @__PURE__ */ new Map();
+function nativePropertiesOf(tag) {
+  if (tag === void 0) return null;
+  const key = tag.toLowerCase();
+  const own4 = tags.get(key);
+  if (own4 === void 0) return null;
+  const known = cache2.get(key);
+  if (known !== void 0) return known;
+  const names2 = /* @__PURE__ */ new Set();
+  const booleans = /* @__PURE__ */ new Set();
+  const numbers = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
+  const add = (list, ...to) => {
+    for (const name of list.split(" ")) if (name !== "") for (const set of to) set.add(name);
+  };
+  const visit2 = (name) => {
+    if (name === "" || seen2.has(name)) return;
+    seen2.add(name);
+    const [bases, b, n, rest] = DOM_INTERFACES[name];
+    add(b, names2, booleans);
+    add(n, names2, numbers);
+    add(rest, names2);
+    bases.split(" ").forEach(visit2);
+  };
+  own4.split(" ").forEach(visit2);
+  const result = { names: names2, booleans, numbers };
+  cache2.set(key, result);
+  return result;
+}
+function misspeltProperty(name, properties) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name) || properties.names.has(name) || BINDING_NAMES.has(name)) return null;
+  return nearest(name, [...properties.names], name.length <= 4 ? 1 : 2);
+}
+function valueTypes(type) {
+  return type.split("|").filter((part) => part !== "null" && part !== "undefined");
+}
+function wrongForBoolean(type) {
+  const types2 = valueTypes(type);
+  return types2.length > 0 && types2.every((part) => part === "string" || part === "array");
+}
+var wrongForNumber = wrongForBoolean;
+var DATA_TYPES = /* @__PURE__ */ new Set(["string", "number", "boolean", "array"]);
+function notCallable(type, literal2) {
+  const types2 = valueTypes(type);
+  return types2.length > 0 && types2.every((part) => DATA_TYPES.has(part) || part === "object" && literal2);
 }
 
 // node_modules/acorn/dist/acorn.mjs
@@ -8889,7 +9398,9 @@ function readBracedType(comment, tag, from = 0) {
   tagRegex.lastIndex = from;
   const tagMatch = tagRegex.exec(comment);
   if (!tagMatch) return null;
-  const open = tagMatch.index + tagMatch[0].length - 1;
+  return readBracesAt(comment, tagMatch.index + tagMatch[0].length - 1);
+}
+function readBracesAt(comment, open) {
   let depth = 0;
   for (let i = open; i < comment.length; i++) {
     const ch = comment[i];
@@ -8924,17 +9435,84 @@ function jsDocCommentBefore(content, propIndex) {
 function collectJsDocTypedefs(script, scan) {
   const typedefs = /* @__PURE__ */ new Map();
   for (const { text: comment } of findJsDocComments(script, scan)) {
-    let from = 0;
-    for (; ; ) {
-      const braced = readBracedType(comment, "typedef", from);
-      if (braced === null) break;
-      from = braced.end;
-      const name = /^\s*([$A-Za-z_][$\w]*)/.exec(comment.slice(braced.end));
-      const type = parseJsDocType(braced.type);
-      if (name && type !== null) typedefs.set(name[1], type);
+    const tags2 = [...comment.matchAll(/@typedef\b/g)].map((m) => m.index);
+    for (let i = 0; i < tags2.length; i++) {
+      const segmentEnd = i + 1 < tags2.length ? tags2[i + 1] : comment.length;
+      let after = tags2[i] + "@typedef".length;
+      let type;
+      if (/^\s*\{/.test(comment.slice(after, segmentEnd))) {
+        const braced = readBracesAt(comment, comment.indexOf("{", after));
+        if (braced === null || braced.end > segmentEnd) continue;
+        const parsed = parseJsDocType(braced.type);
+        if (parsed === null) continue;
+        type = parsed;
+        after = braced.end;
+      }
+      const name = /^\s*([$A-Za-z_][$\w]*)/.exec(comment.slice(after, segmentEnd));
+      if (name === null) continue;
+      if (type !== void 0 && !isPlainObjectName(type)) {
+        typedefs.set(name[1], type);
+        continue;
+      }
+      const properties = readPropertyTags(comment.slice(after + name[0].length, segmentEnd));
+      if (properties === null) continue;
+      if (properties.length > 0) typedefs.set(name[1], { kind: "object", fields: fieldsOfProperties(properties) });
+      else if (type !== void 0) typedefs.set(name[1], type);
     }
   }
   return typedefs;
+}
+function isPlainObjectName(type) {
+  return type.kind === "name" && (type.name === "object" || type.name === "Object");
+}
+function readPropertyTags(text3) {
+  const out = [];
+  for (const tag of text3.matchAll(/@prop(?:erty)?(?=[\s{])/g)) {
+    let at2 = tag.index + tag[0].length;
+    let type = UNKNOWN;
+    const brace = /^\s*\{/.exec(text3.slice(at2));
+    if (brace !== null) {
+      const braced = readBracesAt(text3, at2 + brace[0].length - 1);
+      if (braced === null) return null;
+      const parsed = parseJsDocType(braced.type.trim().replace(/=$/, ""));
+      if (parsed === null) return null;
+      type = parsed;
+      at2 = braced.end;
+    }
+    const name = /^\s*\[?\s*([$A-Za-z_][$\w]*(?:\[\])?(?:\.[$A-Za-z_][$\w]*(?:\[\])?)*)/.exec(text3.slice(at2));
+    if (name === null) continue;
+    out.push({ segments: name[1].split("."), type });
+  }
+  return out;
+}
+function fieldsOfProperties(properties) {
+  const order = [];
+  const own4 = /* @__PURE__ */ new Map();
+  const below = /* @__PURE__ */ new Map();
+  for (const property of properties) {
+    const [head, ...rest] = property.segments;
+    const rows = head.endsWith("[]");
+    const name = rows ? head.slice(0, -2) : head;
+    if (!order.includes(name)) order.push(name);
+    if (rest.length === 0) {
+      own4.set(name, property.type);
+      continue;
+    }
+    const group = below.get(name) ?? { rows, properties: [] };
+    group.properties.push({ segments: rest, type: property.type });
+    below.set(name, group);
+  }
+  return order.map((name) => {
+    const base = own4.get(name);
+    const group = below.get(name);
+    if (group === void 0) return { name, type: base ?? UNKNOWN };
+    const inner = { kind: "object", fields: fieldsOfProperties(group.properties) };
+    if (group.rows) {
+      const listOfObjects = base === void 0 || base.kind === "array" && isPlainObjectName(base.element);
+      return { name, type: listOfObjects ? { kind: "array", element: inner } : base };
+    }
+    return { name, type: base === void 0 || isPlainObjectName(base) ? inner : base };
+  });
 }
 function flattenJsDocType(type, typedefs, depth = 0) {
   if (type.kind === "union") return type.members.flatMap((member) => flattenJsDocType(member, typedefs, depth));
@@ -9568,6 +10146,193 @@ function withImportedTypes(typedefs, script, location) {
   return new Map([...typedefs, ...imported]);
 }
 
+// src/service/jsonPathAnalyzer.ts
+var MAX_OBJECT_NEST_DEPTH = 5;
+function analyzeJsonPaths(jsonString) {
+  let data2;
+  try {
+    data2 = JSON.parse(jsonString);
+  } catch {
+    return [];
+  }
+  if (typeof data2 !== "object" || data2 === null || Array.isArray(data2)) return [];
+  const paths = [];
+  collectJsonPaths(data2, "", paths, 0);
+  return paths;
+}
+function collectJsonPaths(obj, prefix, paths, depth) {
+  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+  for (const [key, value] of Object.entries(obj)) {
+    if (prefix === "" && key.startsWith("$")) continue;
+    const path = prefix ? `${prefix}.${key}` : key;
+    pushJsonValuePaths(path, value, paths, depth);
+  }
+}
+function pushJsonValuePaths(path, value, paths, depth) {
+  paths.push({ path, kind: "data", typeHint: inferJsonTypeHint(value) });
+  if (Array.isArray(value)) {
+    paths.push({ path: `${path}.*`, kind: "list" });
+    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
+    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+    if (value.length > 0 && typeof value[0] === "object" && value[0] !== null && !Array.isArray(value[0])) {
+      const firstElement = value[0];
+      for (const [childKey, childValue] of Object.entries(firstElement)) {
+        pushJsonValuePaths(`${path}.*.${childKey}`, childValue, paths, depth + 1);
+      }
+    }
+  } else if (typeof value === "object" && value !== null) {
+    collectJsonPaths(value, path, paths, depth + 1);
+  }
+}
+function inferJsonTypeHint(value) {
+  if (value === null) return "null";
+  if (typeof value === "string") return "string";
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "object") return "object";
+  return void 0;
+}
+
+// src/service/schemaPathAnalyzer.ts
+var MAX_SCHEMA_NEST_DEPTH = 5;
+function inferJsonTypeHint2(value) {
+  if (value === null) return "null";
+  if (typeof value === "string") return "string";
+  if (typeof value === "number") return "number";
+  if (typeof value === "boolean") return "boolean";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "object") return "object";
+  return void 0;
+}
+function analyzeSchemaPaths(schema) {
+  const paths = [];
+  const defs = schema.$defs ?? {};
+  collectSchemaObjectPaths(schema, "", paths, defs, 0);
+  return paths;
+}
+function mergeSchemaCandidates(candidates, applicationSchema) {
+  if (applicationSchema === void 0) return candidates;
+  const schemaCandidates = [];
+  const schemaKeys = /* @__PURE__ */ new Set();
+  for (const p of analyzeSchemaPaths(applicationSchema)) {
+    schemaCandidates.push(p);
+    schemaKeys.add(p.path);
+  }
+  const kept = candidates.filter((p) => !schemaKeys.has(p.path));
+  return [...kept, ...schemaCandidates];
+}
+function derefSchemaNodes(node, defs) {
+  const out = [];
+  const stack = [{ node, chain: /* @__PURE__ */ new Set() }];
+  while (stack.length > 0) {
+    const { node: n, chain } = stack.pop();
+    if (n === null || typeof n !== "object") continue;
+    if (typeof n.$ref === "string") {
+      const match = /^#\/\$defs\/(.+)$/.exec(n.$ref);
+      if (match === null || chain.has(n.$ref)) continue;
+      const target = defs[match[1].replace(/~1/g, "/").replace(/~0/g, "~")];
+      if (target === void 0) continue;
+      stack.push({ node: target, chain: /* @__PURE__ */ new Set([...chain, n.$ref]) });
+      continue;
+    }
+    if (Array.isArray(n.anyOf)) {
+      for (let i = n.anyOf.length - 1; i >= 0; i--) stack.push({ node: n.anyOf[i], chain });
+      continue;
+    }
+    out.push(n);
+  }
+  return out;
+}
+function schemaTypeHint(nodes2) {
+  const hints = /* @__PURE__ */ new Set();
+  for (const n of nodes2) {
+    const types2 = typeof n.type === "string" ? [n.type] : Array.isArray(n.type) ? n.type : [];
+    if (types2.length > 0) {
+      for (const t of types2) {
+        if (t === "null") continue;
+        hints.add(t === "integer" ? "number" : t);
+      }
+      continue;
+    }
+    if (Array.isArray(n.enum)) {
+      for (const v of n.enum) {
+        const h = inferJsonTypeHint2(v);
+        if (h !== void 0 && h !== "null") hints.add(h);
+      }
+    } else if (n.const !== void 0) {
+      const h = inferJsonTypeHint2(n.const);
+      if (h !== void 0 && h !== "null") hints.add(h);
+    } else if (n.properties !== void 0) {
+      hints.add("object");
+    } else if (n.items !== void 0) {
+      hints.add("array");
+    }
+  }
+  return hints.size === 0 ? void 0 : [...hints].join("|");
+}
+function schemaLiteralValues(nodes2) {
+  if (nodes2.length === 0) return null;
+  const values = [];
+  const scalar = (v) => v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+  for (const n of nodes2) {
+    if (Array.isArray(n.enum)) {
+      if (!n.enum.every(scalar)) return null;
+      values.push(...n.enum);
+    } else if (n.const !== void 0) {
+      if (!scalar(n.const)) return null;
+      values.push(n.const);
+    } else if (n.type === "null") {
+      values.push(null);
+    } else {
+      return null;
+    }
+  }
+  return values.some((v) => v !== null) ? [...new Set(values)] : null;
+}
+function collectSchemaObjectPaths(node, prefix, paths, defs, depth) {
+  if (depth >= MAX_SCHEMA_NEST_DEPTH) return;
+  const seen2 = /* @__PURE__ */ new Set();
+  for (const n of derefSchemaNodes(node, defs)) {
+    for (const [key, child] of Object.entries(n.properties ?? {})) {
+      if (prefix === "" && key.startsWith("$")) continue;
+      if (seen2.has(key)) continue;
+      seen2.add(key);
+      const path = prefix ? `${prefix}.${key}` : key;
+      pushSchemaValuePaths(path, child, paths, defs, depth);
+    }
+  }
+}
+function pushSchemaValuePaths(path, node, paths, defs, depth) {
+  const nodes2 = derefSchemaNodes(node, defs);
+  const typeHint = schemaTypeHint(nodes2);
+  const literals = schemaLiteralValues(nodes2);
+  paths.push(withHint({ path, kind: "data", fromSchema: true, ...literals !== null ? { literals } : {} }, typeHint));
+  const items = nodes2.map((n) => n.items).find((i) => i !== void 0 && i !== null && typeof i === "object");
+  const isArray2 = items !== void 0 || (typeHint?.split("|").includes("array") ?? false);
+  if (isArray2) {
+    const itemNodes = items !== void 0 ? derefSchemaNodes(items, defs) : [];
+    paths.push(withHint({ path: `${path}.*`, kind: "list", fromSchema: true }, schemaTypeHint(itemNodes)));
+    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number", fromSchema: true });
+    if (depth >= MAX_SCHEMA_NEST_DEPTH) return;
+    const seen2 = /* @__PURE__ */ new Set();
+    for (const n of itemNodes) {
+      for (const [childKey, childNode] of Object.entries(n.properties ?? {})) {
+        if (seen2.has(childKey)) continue;
+        seen2.add(childKey);
+        pushSchemaValuePaths(`${path}.*.${childKey}`, childNode, paths, defs, depth + 1);
+      }
+    }
+    return;
+  }
+  if (nodes2.some((n) => n.properties !== void 0)) {
+    collectSchemaObjectPaths(node, path, paths, defs, depth + 1);
+  }
+}
+function withHint(candidate, typeHint) {
+  return typeHint === void 0 ? candidate : { ...candidate, typeHint };
+}
+
 // src/service/stateAnalyzer.ts
 var RESERVED_STREAMS_KEYS = /* @__PURE__ */ new Set(["$stream", "$streams"]);
 var RESERVED_STREAM_KEY = "$stream";
@@ -10155,14 +10920,14 @@ function pushRowFieldPaths(path, prop, paths, depth) {
     if (!hasPath(paths, `${path}.length`)) {
       paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
     }
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return;
     for (const child of extractArrayElementDataProperties(prop.value)) {
       pushRowFieldPaths(`${path}.*.${child.name}`, child, paths, depth + 1);
     }
     return;
   }
   if (isObjectLiteral(prop.value)) {
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return;
     for (const child of parseTopLevelProperties(extractObjectContent(prop.value))) {
       if (child.kind !== "data") continue;
       pushRowFieldPaths(`${path}.${child.name}`, child, paths, depth + 1);
@@ -10215,6 +10980,67 @@ function collectGetterResultShapes(script, rootStart, props, effective, paths) {
     }
     if (paths.length === before) break;
   }
+  markUnreadGetters(getters, paths);
+}
+function markUnreadGetters(getters, paths) {
+  const unread = /* @__PURE__ */ new Map();
+  for (const [name, prop] of getters) {
+    if (prop.declaredType !== void 0) continue;
+    const candidate = paths.find((p) => p.path === name && p.kind === "computed");
+    if (candidate === void 0 || candidate.typed === true || candidate.openKeys === true) continue;
+    if (paths.some((p) => p.path.startsWith(`${name}.`) && p.path !== `${name}.*` && p.path !== `${name}.length` && (p.kind === "data" || p.kind === "list"))) continue;
+    if (paths.some((p) => p.path === `${name}.*` && (p.opaque !== void 0 || p.openKeys === true || p.typed === true))) continue;
+    const text3 = unreadReturn(prop.value, paths);
+    if (text3 !== null) unread.set(name, text3);
+  }
+  for (const [name, text3] of unread) {
+    const flat = text3.replace(/\s+/g, " ");
+    paths.find((p) => p.path === name && p.kind === "computed").opaque = { name: flat.length <= MAX_UNREAD_TEXT ? flat : `${flat.slice(0, MAX_UNREAD_TEXT - 1)}\u2026` };
+  }
+}
+function unreadReturn(body, paths) {
+  const scan = maskCommentsAndStrings(body);
+  const aliases = collectAliases(body, paths);
+  const scalars = /* @__PURE__ */ new Set();
+  for (const m of scan.matchAll(/\b(?:const|let|var)\s+([$\w]+)\s*=(?![=>])/g)) {
+    const value = readExpression(body, scan, m.index + m[0].length);
+    if (!isFilledLater(scan, m[1]) && isScalarExpression(value, scalars, paths)) scalars.add(m[1]);
+  }
+  for (const start of ownReturnEnds(scan)) {
+    const text3 = readExpression(body, scan, start);
+    if (isScalarExpression(text3, scalars, paths)) continue;
+    const name = /^[$A-Za-z_][$\w]*$/.exec(text3)?.[0];
+    if (name !== void 0 && isFilledLater(scan, name)) return text3;
+    const shape = expressionShape(text3, paths, aliases);
+    if (shape === null) return text3;
+    if (shape.isList || shape.fields.length > 0) continue;
+    if (shape.mirrors.some(({ from }) => !hasPath(paths, from) || paths.some((p) => p.path === from && (p.opaque !== void 0 || p.openKeys === true)))) return text3;
+  }
+  return null;
+}
+function isFilledLater(scan, name) {
+  const id = name.replace(/\$/g, "\\$&");
+  return new RegExp(
+    String.raw`(?<![$\w.])${id}\s*(?:\??\.\s*(?:push|unshift|splice|fill)\s*\(|(?:\.\s*[$\w]+|\[[^\]]*\])+\s*(?:\?\?|\|\||&&)?=(?![=>]))` + String.raw`|(?<!(?:const|let|var)\s+|[$\w.])${id}\s*=(?![=>])|\bObject\s*\.\s*assign\s*\(\s*${id}\b`
+  ).test(scan);
+}
+var SCALAR_CALL = /(?:^(?:Number|String|Boolean|parseInt|parseFloat|JSON\s*\.\s*stringify|Math\s*\.\s*\w+)|\.\s*(?:join|toFixed|toString|toLocaleString|toLocaleDateString|toLocaleTimeString|toISOString|toUpperCase|toLowerCase|trim|padStart|padEnd|replace|replaceAll|includes|some|every|has|indexOf|findIndex|startsWith|endsWith|getTime|format))\s*\([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*\)$/;
+function isScalarExpression(text3, scalars, paths) {
+  const expr = stripWrappingParens(text3.trim());
+  if (expr === "") return true;
+  const scan = maskCommentsAndStrings(expr);
+  const ternary = splitTernary(scan);
+  if (ternary !== null) {
+    return [expr.slice(ternary[0] + 1, ternary[1]), expr.slice(ternary[1] + 1)].every((part) => isScalarExpression(part, scalars, paths));
+  }
+  const operands = splitTopLevel(scan, /\|\||\?\?|&&/g);
+  if (operands.length > 1) return operands.every(([s, e]) => isScalarExpression(expr.slice(s, e), scalars, paths));
+  if (/^(?:null|undefined|true|false|NaN|Infinity)$/.test(expr) || /^-?[\d.]/.test(expr) || /^(?:!|typeof\b|["'`][^"'`]*["'`]$)/.test(scan)) return true;
+  if (splitTopLevel(scan, /[=!]==?|[<>]=?|(?<!\+)\+(?!\+)|(?<!-)-(?!-)|\*|\/|%|\binstanceof\b|\bin\b/g).length > 1 && !/=>/.test(scan)) return true;
+  if (/\.\s*(?:length|size)$/.test(scan) || scalars.has(expr) || SCALAR_CALL.test(scan)) return true;
+  const path = /^this\s*(?:\.\s*([$\w]+)|\[\s*(["'])([^"']+)\2\s*\])$/.exec(expr);
+  const seed = path === null ? void 0 : paths.find((p) => p.path === (path[1] ?? path[3]));
+  return seed?.typeHint !== void 0 && /^(?:string|number|boolean)$/.test(seed.typeHint);
 }
 function getterResultShape(body, paths) {
   const scan = maskCommentsAndStrings(body);
@@ -10644,7 +11470,7 @@ function extractStringArrayItems(value) {
   }
   return items;
 }
-var MAX_OBJECT_NEST_DEPTH = 5;
+var MAX_OBJECT_NEST_DEPTH2 = 5;
 function effectiveTopLevelDescriptors(props) {
   const effective = /* @__PURE__ */ new Map();
   for (const prop of props) {
@@ -10916,9 +11742,9 @@ function pushDeclaredShapePaths(path, type, paths, depth, typedefs) {
     if (!hasPath(paths, `${path}.*`)) paths.push({ path: `${path}.*`, kind: "list" });
     if (!hasPath(paths, `${path}.length`)) paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
     markTyped(paths, `${path}.*`);
-    if (depth < MAX_OBJECT_NEST_DEPTH) pushDeclaredShapePaths(`${path}.*`, shape.element, paths, depth + 1, typedefs);
+    if (depth < MAX_OBJECT_NEST_DEPTH2) pushDeclaredShapePaths(`${path}.*`, shape.element, paths, depth + 1, typedefs);
   }
-  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
+  if (depth >= MAX_OBJECT_NEST_DEPTH2) return;
   for (const field of shape.fields) {
     const fieldPath = `${path}.${field.name}`;
     if (!hasPath(paths, fieldPath)) {
@@ -10948,7 +11774,7 @@ function pushLiteralStructurePaths(path, prop, paths, depth, typedefs, scope) {
     const row = { path: `${path}.*`, kind: "list" };
     paths.push(row);
     paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return null;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return null;
     const first = firstRowObjectContent(prop.value);
     if (first === null) {
       const element2 = prop.declaredType === void 0 ? firstArrayElement(prop.value) : null;
@@ -10965,7 +11791,7 @@ function pushLiteralStructurePaths(path, prop, paths, depth, typedefs, scope) {
     return null;
   }
   if (prop.value && isObjectLiteral(prop.value)) {
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return null;
+    if (depth >= MAX_OBJECT_NEST_DEPTH2) return null;
     const { keys, unread } = objectLiteralKeys(extractObjectContent(prop.value), scope, true);
     for (const key of keys) {
       pushDataPropertyPathsAt(`${path}.${key.prop.name}`, key.prop, paths, depth + 1, typedefs, key.scope);
@@ -10973,51 +11799,6 @@ function pushLiteralStructurePaths(path, prop, paths, depth, typedefs, scope) {
     return unread;
   }
   return null;
-}
-function analyzeJsonPaths(jsonString) {
-  let data2;
-  try {
-    data2 = JSON.parse(jsonString);
-  } catch {
-    return [];
-  }
-  if (typeof data2 !== "object" || data2 === null || Array.isArray(data2)) return [];
-  const paths = [];
-  collectJsonPaths(data2, "", paths, 0);
-  return paths;
-}
-function collectJsonPaths(obj, prefix, paths, depth) {
-  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-  for (const [key, value] of Object.entries(obj)) {
-    if (prefix === "" && key.startsWith("$")) continue;
-    const path = prefix ? `${prefix}.${key}` : key;
-    pushJsonValuePaths(path, value, paths, depth);
-  }
-}
-function pushJsonValuePaths(path, value, paths, depth) {
-  paths.push({ path, kind: "data", typeHint: inferJsonTypeHint(value) });
-  if (Array.isArray(value)) {
-    paths.push({ path: `${path}.*`, kind: "list" });
-    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number" });
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-    if (value.length > 0 && typeof value[0] === "object" && value[0] !== null && !Array.isArray(value[0])) {
-      const firstElement = value[0];
-      for (const [childKey, childValue] of Object.entries(firstElement)) {
-        pushJsonValuePaths(`${path}.*.${childKey}`, childValue, paths, depth + 1);
-      }
-    }
-  } else if (typeof value === "object" && value !== null) {
-    collectJsonPaths(value, path, paths, depth + 1);
-  }
-}
-function inferJsonTypeHint(value) {
-  if (value === null) return "null";
-  if (typeof value === "string") return "string";
-  if (typeof value === "number") return "number";
-  if (typeof value === "boolean") return "boolean";
-  if (Array.isArray(value)) return "array";
-  if (typeof value === "object") return "object";
-  return void 0;
 }
 function listedPaths(key, keyStart) {
   const out = [];
@@ -11280,19 +12061,9 @@ function extractFullValue(content, scan, startIndex) {
   let depth = 0;
   let i = startIndex;
   const len = scan.length;
-  let inString = null;
   while (i < len) {
     const ch = scan[i];
-    if (inString) {
-      if (ch === inString && !isEscaped(scan, i)) {
-        inString = null;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      inString = ch;
-    } else if (ch === "{" || ch === "[" || ch === "(") {
+    if (ch === "{" || ch === "[" || ch === "(") {
       depth++;
     } else if (ch === "}" || ch === "]" || ch === ")") {
       if (depth === 0) break;
@@ -11309,18 +12080,9 @@ function extractBracedContent(text3, scan, openBraceIndex) {
 }
 function extractDelimitedContent(text3, scan, openIndex, open, close) {
   let depth = 0;
-  let inString = null;
   for (let i = openIndex; i < scan.length; i++) {
     const ch = scan[i];
-    if (inString) {
-      if (ch === inString && !isEscaped(scan, i)) {
-        inString = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      inString = ch;
-    } else if (ch === open) {
+    if (ch === open) {
       depth++;
     } else if (ch === close) {
       depth--;
@@ -11374,15 +12136,6 @@ function normalizeJsDocType(typeExpr) {
   const unique = [...new Set(normalized)].sort();
   return unique.join("|");
 }
-function isEscaped(text3, i) {
-  let backslashCount = 0;
-  let j = i - 1;
-  while (j >= 0 && text3[j] === "\\") {
-    backslashCount++;
-    j--;
-  }
-  return backslashCount % 2 === 1;
-}
 function inferTypeHint(valueStart) {
   const v = valueStart.trim().replace(/,\s*$/, "");
   if (/^-?\d+\.\d/.test(v)) return "number";
@@ -11393,133 +12146,6 @@ function inferTypeHint(valueStart) {
   if (v.startsWith("[")) return "array";
   if (v.startsWith("{")) return "object";
   return void 0;
-}
-function analyzeSchemaPaths(schema) {
-  const paths = [];
-  const defs = schema.$defs ?? {};
-  collectSchemaObjectPaths(schema, "", paths, defs, 0);
-  return paths;
-}
-function mergeSchemaCandidates(candidates, applicationSchema) {
-  if (applicationSchema === void 0) return candidates;
-  const schemaCandidates = [];
-  const schemaKeys = /* @__PURE__ */ new Set();
-  for (const p of analyzeSchemaPaths(applicationSchema)) {
-    schemaCandidates.push(p);
-    schemaKeys.add(p.path);
-  }
-  const kept = candidates.filter((p) => !schemaKeys.has(p.path));
-  return [...kept, ...schemaCandidates];
-}
-function derefSchemaNodes(node, defs) {
-  const out = [];
-  const stack = [{ node, chain: /* @__PURE__ */ new Set() }];
-  while (stack.length > 0) {
-    const { node: n, chain } = stack.pop();
-    if (n === null || typeof n !== "object") continue;
-    if (typeof n.$ref === "string") {
-      const match = /^#\/\$defs\/(.+)$/.exec(n.$ref);
-      if (match === null || chain.has(n.$ref)) continue;
-      const target = defs[match[1].replace(/~1/g, "/").replace(/~0/g, "~")];
-      if (target === void 0) continue;
-      stack.push({ node: target, chain: /* @__PURE__ */ new Set([...chain, n.$ref]) });
-      continue;
-    }
-    if (Array.isArray(n.anyOf)) {
-      for (let i = n.anyOf.length - 1; i >= 0; i--) stack.push({ node: n.anyOf[i], chain });
-      continue;
-    }
-    out.push(n);
-  }
-  return out;
-}
-function schemaTypeHint(nodes2) {
-  const hints = /* @__PURE__ */ new Set();
-  for (const n of nodes2) {
-    const types2 = typeof n.type === "string" ? [n.type] : Array.isArray(n.type) ? n.type : [];
-    if (types2.length > 0) {
-      for (const t of types2) {
-        if (t === "null") continue;
-        hints.add(t === "integer" ? "number" : t);
-      }
-      continue;
-    }
-    if (Array.isArray(n.enum)) {
-      for (const v of n.enum) {
-        const h = inferJsonTypeHint(v);
-        if (h !== void 0 && h !== "null") hints.add(h);
-      }
-    } else if (n.const !== void 0) {
-      const h = inferJsonTypeHint(n.const);
-      if (h !== void 0 && h !== "null") hints.add(h);
-    } else if (n.properties !== void 0) {
-      hints.add("object");
-    } else if (n.items !== void 0) {
-      hints.add("array");
-    }
-  }
-  return hints.size === 0 ? void 0 : [...hints].join("|");
-}
-function schemaLiteralValues(nodes2) {
-  if (nodes2.length === 0) return null;
-  const values = [];
-  const scalar = (v) => v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
-  for (const n of nodes2) {
-    if (Array.isArray(n.enum)) {
-      if (!n.enum.every(scalar)) return null;
-      values.push(...n.enum);
-    } else if (n.const !== void 0) {
-      if (!scalar(n.const)) return null;
-      values.push(n.const);
-    } else if (n.type === "null") {
-      values.push(null);
-    } else {
-      return null;
-    }
-  }
-  return values.some((v) => v !== null) ? [...new Set(values)] : null;
-}
-function collectSchemaObjectPaths(node, prefix, paths, defs, depth) {
-  if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-  const seen2 = /* @__PURE__ */ new Set();
-  for (const n of derefSchemaNodes(node, defs)) {
-    for (const [key, child] of Object.entries(n.properties ?? {})) {
-      if (prefix === "" && key.startsWith("$")) continue;
-      if (seen2.has(key)) continue;
-      seen2.add(key);
-      const path = prefix ? `${prefix}.${key}` : key;
-      pushSchemaValuePaths(path, child, paths, defs, depth);
-    }
-  }
-}
-function pushSchemaValuePaths(path, node, paths, defs, depth) {
-  const nodes2 = derefSchemaNodes(node, defs);
-  const typeHint = schemaTypeHint(nodes2);
-  const literals = schemaLiteralValues(nodes2);
-  paths.push(withHint({ path, kind: "data", fromSchema: true, ...literals !== null ? { literals } : {} }, typeHint));
-  const items = nodes2.map((n) => n.items).find((i) => i !== void 0 && i !== null && typeof i === "object");
-  const isArray2 = items !== void 0 || (typeHint?.split("|").includes("array") ?? false);
-  if (isArray2) {
-    const itemNodes = items !== void 0 ? derefSchemaNodes(items, defs) : [];
-    paths.push(withHint({ path: `${path}.*`, kind: "list", fromSchema: true }, schemaTypeHint(itemNodes)));
-    paths.push({ path: `${path}.length`, kind: "data", typeHint: "number", fromSchema: true });
-    if (depth >= MAX_OBJECT_NEST_DEPTH) return;
-    const seen2 = /* @__PURE__ */ new Set();
-    for (const n of itemNodes) {
-      for (const [childKey, childNode] of Object.entries(n.properties ?? {})) {
-        if (seen2.has(childKey)) continue;
-        seen2.add(childKey);
-        pushSchemaValuePaths(`${path}.*.${childKey}`, childNode, paths, defs, depth + 1);
-      }
-    }
-    return;
-  }
-  if (nodes2.some((n) => n.properties !== void 0)) {
-    collectSchemaObjectPaths(node, path, paths, defs, depth + 1);
-  }
-}
-function withHint(candidate, typeHint) {
-  return typeHint === void 0 ? candidate : { ...candidate, typeHint };
 }
 
 // src/core/parser/positionalParser.ts
@@ -11542,7 +12168,7 @@ function parseEmbeddedTextWithPositions(expression) {
   if (parsed === null) {
     return { exprRange, exprText: expression, parsed, error, propRange: null, pathRange: null };
   }
-  const firstPipe = indexOfOutsideQuotes2(expression, delimiters.filter);
+  const firstPipe = indexOfOutsideQuotes(expression, delimiters.filter);
   const pathScopeEnd = firstPipe === -1 ? expression.length : firstPipe;
   const pathLocal = locate(expression, parsed.statePathName, 0, pathScopeEnd);
   return {
@@ -11576,13 +12202,13 @@ function parseBindTextWithPositions(bindText) {
       results.push({ exprRange, exprText: expr, parsed, error, propRange: null, pathRange: null });
       continue;
     }
-    const colon = indexOfOutsideQuotes2(expr, delimiters.propValue);
+    const colon = indexOfOutsideQuotes(expr, delimiters.propValue);
     const propEndLimit = colon === -1 ? expr.length : colon;
     const propLocal = locate(expr, parsed.propName, 0, propEndLimit);
     let pathLocal = null;
     if (colon !== -1) {
       const stateBase = colon + 1;
-      const rhsPipe = indexOfOutsideQuotes2(expr.slice(stateBase), delimiters.filter);
+      const rhsPipe = indexOfOutsideQuotes(expr.slice(stateBase), delimiters.filter);
       const pathScopeEnd = rhsPipe === -1 ? expr.length : stateBase + rhsPipe;
       pathLocal = locate(expr, parsed.statePathName, stateBase, pathScopeEnd);
     }
@@ -11606,7 +12232,6 @@ function isInsideForTemplate(html, offset2, bindAttrName = "data-wcs") {
     `<template[^>]*${escaped}\\s*=\\s*["']\\s*for\\s*:`,
     "gi"
   );
-  const closeRegex = /<\/template\s*>/gi;
   const opens = [];
   let match;
   while ((match = openRegex.exec(html)) !== null) {
@@ -11614,9 +12239,21 @@ function isInsideForTemplate(html, offset2, bindAttrName = "data-wcs") {
     opens.push(match.index);
   }
   if (opens.length === 0) return false;
+  if (drawnFrom(html, offset2).some((at2) => opens.includes(at2))) return true;
   for (const openPos of opens) {
-    const depth = getForTemplateDepthAt(html, openPos, offset2, bindAttrName);
+    const depth = getForTemplateDepthAt(html, openPos, offset2);
     if (depth > 0) return true;
+  }
+  return false;
+}
+function isInsideConditionalTemplate(html, offset2, bindAttrName = "data-wcs") {
+  const escaped = bindAttrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const openRegex = new RegExp(`<template[^>]*${escaped}\\s*=\\s*["']\\s*(?:if|elseif|else)\\s*:`, "gi");
+  const drawn = drawnFrom(html, offset2);
+  let match;
+  while ((match = openRegex.exec(html)) !== null) {
+    if (match.index >= offset2) break;
+    if (drawn.includes(match.index) || getForTemplateDepthAt(html, match.index, offset2) > 0) return true;
   }
   return false;
 }
@@ -11644,21 +12281,57 @@ function getEnclosingFors(html, offset2, bindAttrName = "data-wcs") {
     "gi"
   );
   const enclosing = [];
+  const drawn = drawnFrom(html, offset2);
   let match;
   while ((match = openRegex.exec(html)) !== null) {
     if (match.index >= offset2) break;
     const tagEnd = html.indexOf(">", match.index);
     if (tagEnd === -1 || tagEnd >= offset2) continue;
-    const depth = getForTemplateDepthAt(html, match.index, offset2, bindAttrName);
-    if (depth > 0) {
+    const depth = getForTemplateDepthAt(html, match.index, offset2);
+    if (depth > 0 || drawn.includes(match.index)) {
       enclosing.push({ path: firstExpressionOf(match[1]), anchor: match.index });
     }
   }
   return enclosing;
 }
 function firstExpressionOf(raw) {
-  const semicolon = indexOfOutsideQuotes2(raw, ";");
+  const semicolon = indexOfOutsideQuotes(raw, ";");
   return (semicolon === -1 ? raw : raw.slice(0, semicolon)).trim();
+}
+var drawnOf = "";
+var drawnRanges = [];
+function drawnFrom(html, offset2) {
+  if (html !== drawnOf) {
+    drawnRanges = findDrawnRanges(html);
+    drawnOf = html;
+  }
+  return drawnRanges.filter((r) => r.start < offset2 && offset2 < r.end).map((r) => r.template);
+}
+function findDrawnRanges(html) {
+  if (!/<!--wcs-(?:rows|branch:)/.test(html)) return [];
+  const out = [];
+  const templates = [];
+  const open = [];
+  let closed = null;
+  for (const m of html.matchAll(/<template(?=[\s>])|<\/template\s*>|<!--wcs-(?:rows|branch:\d+|end)-->/gi)) {
+    const token = m[0].toLowerCase();
+    const end = m.index + token.length;
+    if (token === "<template") {
+      templates.push(m.index);
+    } else if (token.startsWith("</")) {
+      const start = templates.pop();
+      closed = start === void 0 ? null : { start, end };
+    } else if (token === "<!--wcs-end-->") {
+      const mark = open.pop();
+      if (mark !== void 0 && mark.template !== null) out.push({ start: mark.start, end: m.index, template: mark.template });
+      closed = null;
+    } else {
+      const template = closed !== null && html.slice(closed.end, m.index).trim() === "" ? closed.start : null;
+      open.push({ start: m.index, template });
+      closed = null;
+    }
+  }
+  return out;
 }
 function countWildcardSegments(path) {
   let count = 0;
@@ -11669,7 +12342,7 @@ function countWildcardSegments(path) {
 }
 function forPathOf(raw) {
   let path = raw.trim();
-  const pipe = indexOfOutsideQuotes2(path, "|");
+  const pipe = indexOfOutsideQuotes(path, "|");
   if (pipe !== -1) path = path.slice(0, pipe).trim();
   const at2 = path.indexOf("@");
   if (at2 !== -1) path = path.slice(0, at2).trim();
@@ -11781,7 +12454,7 @@ var IMPLIED_CLOSE = {
 };
 function propertyNamesOf(value) {
   return splitBindTexts(value).filter((expr) => expr.trim().length > 0).map((expr) => {
-    const colon = indexOfOutsideQuotes2(expr, ":");
+    const colon = indexOfOutsideQuotes(expr, ":");
     const left = (colon === -1 ? expr : expr.slice(0, colon)).trim();
     const name = left.split(/[|#]/)[0].trim();
     return name.startsWith(".") ? name.slice(1) : name;
@@ -11794,7 +12467,7 @@ function stateBindsTemplate(scope, layoutIds) {
   return scope.underRouter || scope.id !== null && layoutIds.has(scope.id);
 }
 function directivePathOf(value) {
-  const colon = indexOfOutsideQuotes2(value, ":");
+  const colon = indexOfOutsideQuotes(value, ":");
   if (colon === -1) return null;
   const path = value.slice(colon + 1).split("|")[0].trim();
   return path === "" ? null : path;
@@ -11884,7 +12557,7 @@ function analyzeElementContexts(html, offsets, bindAttrName = "data-wcs", stateT
     const match3 = bindAttr.exec(attrs);
     const value = match3 === null ? null : match3[1] ?? match3[2] ?? match3[3];
     const names2 = value === null ? [] : propertyNamesOf(value);
-    const structural = name === "template" && names2.length === 1 && STRUCTURAL_DIRECTIVES2.has(names2[0]) && !value.slice(0, Math.max(0, indexOfOutsideQuotes2(value, ":"))).includes("#");
+    const structural = name === "template" && names2.length === 1 && STRUCTURAL_DIRECTIVES2.has(names2[0]) && !value.slice(0, Math.max(0, indexOfOutsideQuotes(value, ":"))).includes("#");
     const plainTemplate = name === "template" && !structural;
     const blocks = plainTemplate && stack.some((e) => e.name === "template") || name !== "template" && names2.some((n) => CONTENT_PROPERTIES.has(n));
     const scope = plainTemplate ? { hasOwnState: false, id: extractAttribute(attrs, "id"), underRouter: stack.some((e) => e.name === ROUTER_TAG) } : null;
@@ -11912,7 +12585,7 @@ function analyzeElementContexts(html, offsets, bindAttrName = "data-wcs", stateT
   }
   return out;
 }
-function getForTemplateDepthAt(html, openPos, offset2, bindAttrName) {
+function getForTemplateDepthAt(html, openPos, offset2) {
   const tagEnd = html.indexOf(">", openPos);
   if (tagEnd === -1 || tagEnd >= offset2) return 0;
   let depth = 1;
@@ -12276,6 +12949,11 @@ var BUILTIN_TAGS = {
       "open": 0,
       "post": 1,
       "close": 0
+    },
+    "commandRequires": {
+      "post": [
+        "name"
+      ]
     }
   },
   "wcs-camera": {
@@ -12428,6 +13106,30 @@ var BUILTIN_TAGS = {
     ],
     "commandArity": {
       "select": 2
+    }
+  },
+  "wcs-cookie": {
+    "package": "cookie",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "name",
+      "decode"
+    ],
+    "inputs": {
+      "name": "name",
+      "decode": "decode"
+    },
+    "properties": [
+      "value",
+      "supported",
+      "error",
+      "errorInfo"
+    ],
+    "commands": [
+      "read"
+    ],
+    "commandArity": {
+      "read": 0
     }
   },
   "wcs-credential": {
@@ -12601,6 +13303,14 @@ var BUILTIN_TAGS = {
     "commands": []
   },
   "wcs-fetch-body": {
+    "package": "fetch",
+    "hasWcBindable": false,
+    "observedAttributes": [],
+    "inputs": {},
+    "properties": [],
+    "commands": []
+  },
+  "wcs-fetch-defaults": {
     "package": "fetch",
     "hasWcBindable": false,
     "observedAttributes": [],
@@ -12929,6 +13639,11 @@ var BUILTIN_TAGS = {
       "notify": 2,
       "close": 1,
       "closeAll": 0
+    },
+    "commandRequires": {
+      "notify": [
+        "granted"
+      ]
     }
   },
   "wcs-permission": {
@@ -12972,6 +13687,41 @@ var BUILTIN_TAGS = {
     "commandArity": {
       "requestPictureInPicture": 0,
       "exitPictureInPicture": 0
+    }
+  },
+  "wcs-pointer-drag": {
+    "package": "pointer-drag",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target",
+      "handle",
+      "drop",
+      "threshold"
+    ],
+    "inputs": {
+      "target": "target",
+      "handle": "handle",
+      "drop": "drop",
+      "threshold": "threshold"
+    },
+    "properties": [
+      "dragging",
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commands": [
+      "cancel"
+    ],
+    "events": [
+      "start",
+      "move",
+      "end",
+      "cancelled"
+    ],
+    "commandArity": {
+      "cancel": 0
     }
   },
   "wcs-pointer-lock": {
@@ -13091,6 +13841,30 @@ var BUILTIN_TAGS = {
       "unlock": 0
     }
   },
+  "wcs-scroll": {
+    "package": "scroll",
+    "hasWcBindable": true,
+    "observedAttributes": [
+      "target"
+    ],
+    "inputs": {
+      "target": "target"
+    },
+    "properties": [
+      "left",
+      "top"
+    ],
+    "commands": [
+      "moveTo",
+      "moveBy",
+      "observe"
+    ],
+    "commandArity": {
+      "moveTo": 2,
+      "moveBy": 2,
+      "observe": 0
+    }
+  },
   "wcs-share": {
     "package": "share",
     "hasWcBindable": true,
@@ -13200,8 +13974,12 @@ var BUILTIN_TAGS = {
       "withCredentials": "with-credentials",
       "events": "events",
       "raw": "raw",
+      "endData": "end-data",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
+      "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
       "maxReconnects": "max-reconnects",
       "staleAfter": "stale-after",
       "manual": "manual",
@@ -13232,14 +14010,15 @@ var BUILTIN_TAGS = {
     "package": "storage",
     "hasWcBindable": true,
     "observedAttributes": [
-      "key",
       "storage-key",
-      "type"
+      "type",
+      "json"
     ],
     "inputs": {
-      "key": null,
       "storageKey": null,
       "type": null,
+      "json": null,
+      "validate": null,
       "value": null,
       "manual": null,
       "trigger": null
@@ -13249,6 +14028,7 @@ var BUILTIN_TAGS = {
       "loading",
       "error",
       "errorInfo",
+      "rejected",
       "trigger"
     ],
     "commands": [
@@ -13260,6 +14040,17 @@ var BUILTIN_TAGS = {
       "load": 0,
       "save": 0,
       "remove": 0
+    },
+    "commandRequires": {
+      "load": [
+        "storageKey"
+      ],
+      "save": [
+        "storageKey"
+      ],
+      "remove": [
+        "storageKey"
+      ]
     }
   },
   "wcs-tilt": {
@@ -13334,6 +14125,7 @@ var BUILTIN_TAGS = {
       "url": null,
       "method": null,
       "fieldName": null,
+      "body": null,
       "multiple": null,
       "maxSize": null,
       "accept": null,
@@ -13358,6 +14150,12 @@ var BUILTIN_TAGS = {
     "commandArity": {
       "upload": 0,
       "abort": 0
+    },
+    "commandRequires": {
+      "upload": [
+        "url",
+        "files"
+      ]
     }
   },
   "wcs-upload-header": {
@@ -13437,6 +14235,10 @@ var BUILTIN_TAGS = {
       "protocols": "protocols",
       "autoReconnect": "auto-reconnect",
       "reconnectInterval": "reconnect-interval",
+      "reconnectJitter": "reconnect-jitter",
+      "reconnectBackoff": "reconnect-backoff",
+      "maxReconnectInterval": "max-reconnect-interval",
+      "reconnectOn": "reconnect-on",
       "maxReconnects": "max-reconnects",
       "binaryType": "binary-type",
       "staleAfter": "stale-after",
@@ -13451,6 +14253,7 @@ var BUILTIN_TAGS = {
       "error",
       "errorInfo",
       "readyState",
+      "closeInfo",
       "trigger",
       "send"
     ],
@@ -13466,6 +14269,11 @@ var BUILTIN_TAGS = {
       "connect": 0,
       "sendMessage": 1,
       "close": 2
+    },
+    "commandRequires": {
+      "sendMessage": [
+        "connected"
+      ]
     }
   },
   "wcs-worker": {
@@ -13502,9 +14310,43 @@ var BUILTIN_TAGS = {
       "start": 0,
       "post": 2,
       "terminate": 0
+    },
+    "commandRequires": {
+      "post": [
+        "running"
+      ]
     }
   }
 };
+
+// src/service/astWalk.ts
+function isAstNode(value) {
+  return typeof value === "object" && value !== null && typeof value.type === "string";
+}
+function forEachAstChild(node, fn) {
+  for (const key of Object.keys(node)) {
+    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const item of value) if (isAstNode(item)) fn(item);
+    } else if (isAstNode(value)) {
+      fn(value);
+    }
+  }
+}
+function astChildren(node) {
+  const out = [];
+  forEachAstChild(node, (child) => {
+    out.push(child);
+  });
+  return out;
+}
+function* walkAstNodes(node) {
+  yield node;
+  for (const child of astChildren(node)) {
+    yield* walkAstNodes(child);
+  }
+}
 
 // src/core/messages.ts
 function resolveLocale(locale2) {
@@ -13539,6 +14381,16 @@ function collectionFix(key, method, kind) {
   if (kind === "Set") return method === "add" ? `${k} = new Set([...${k}, id])` : `${k} = new Set([...${k}].filter((x) => x !== id))`;
   return method === "set" ? `${k} = new Map([...${k}, [key, value]])` : `${k} = new Map([...${k}].filter(([k]) => k !== key))`;
 }
+function quoteJa(names2) {
+  return names2.map((n) => `"${n}"`).join("\u30FB");
+}
+function quoteEn(names2) {
+  const q = names2.map((n) => `"${n}"`);
+  return q.length <= 1 ? q.join("") : `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]}`;
+}
+function thisRead(path) {
+  return /^[A-Za-z_$][\w$]*$/.test(path) ? `this.${path}` : `this[${JSON.stringify(path)}]`;
+}
 function listKeys(keys) {
   return keys.length <= MAX_LISTED_KEYS ? keys.join(", ") : `${keys.slice(0, MAX_LISTED_KEYS).join(", ")} \u2026 (+${keys.length - MAX_LISTED_KEYS})`;
 }
@@ -13570,8 +14422,13 @@ var ja = {
   wildcardRank: (subject, needed, available) => `${subject} \u306F ${needed} \u6BB5\u306E\u30EB\u30FC\u30D7\u304C\u5FC5\u8981\u3067\u3059\u304C\u3001\u73FE\u5728\u306E\u30B9\u30B3\u30FC\u30D7\u306F ${available} \u6BB5\u3067\u3059`,
   wildcardOtherList: (p, over, loop) => `"${p}" \u306E "*" \u306F "${over}" \u306E\u884C\u3092\u6307\u3057\u307E\u3059\u304C\u3001\u305D\u306E\u6BB5\u3067\u56F2\u3080 for \u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u63CF\u304F\u306E\u306F "${loop}" \u3067\u3059\uFF084.0 \u306F\u30D0\u30A4\u30F3\u30C9\u78BA\u7ACB\u6642\u306B throw \u3057\u307E\u3059\uFF09\u3002\u675F\u7E1B\u306E "*" \u306F\u56F2\u3080\u30EB\u30FC\u30D7\u306E\u884C\u3067\u3059 \u2014 \u5225\u306E\u30EA\u30B9\u30C8\u306E\u884C\u306F getter \u306E\u4E2D\u3067 $resolve(path, indexes) \u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044`,
   outerInTemplate: (prop) => `"${prop}:" \u306F\u8981\u7D20\u305D\u306E\u3082\u306E\u3092\u7F6E\u304D\u63DB\u3048\u308B\u306E\u3067\u3001for / if \u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u4E2D\u3067\u306F\u4F7F\u3048\u307E\u305B\u3093\uFF08\u884C\u3084\u679D\u306F\u30CE\u30FC\u30C9\u3092\u4F4D\u7F6E\u3067\u6301\u3064\u305F\u3081\u30024.0 \u306F\u521D\u671F\u5316\u3067 throw \u3057\u307E\u3059\uFF09\u3002\u5305\u3080\u8981\u7D20\u306B innerHTML: \u3092\u675F\u7E1B\u3057\u3066\u304F\u3060\u3055\u3044`,
-  directNotEvent: (prop) => `\u4FEE\u98FE\u5B50 #direct \u306F\u30A4\u30D9\u30F3\u30C8\u675F\u7E1B\uFF08on*:\uFF09\u3060\u3051\u306B\u52B9\u304D\u307E\u3059\u3002"${prop}" \u3067\u306F\u7121\u8996\u3055\u308C\u307E\u3059`,
-  delegatedCurrentTarget: (suggested, eventName, handler) => `"${eventName}" \u30A4\u30D9\u30F3\u30C8\u306E\u675F\u7E1B\u306F root \u3078\u59D4\u8B72\u3055\u308C\u308B\u306E\u3067\u3001"${handler}" \u306E\u4E2D\u306E event.currentTarget \u306F\u3053\u306E\u8981\u7D20\u3067\u306F\u306A\u304F root \u306B\u306A\u308A\u307E\u3059\u3002\u8981\u7D20\u306B\u30EA\u30B9\u30CA\u30FC\u3092\u4ED8\u3051\u308B\u306B\u306F "${suggested}:" \u3068\u66F8\u304F\u304B\u3001event.target.closest(...) \u3067\u8981\u7D20\u3092\u63A2\u3057\u3066\u304F\u3060\u3055\u3044\u30025.0 \u306F\u65E2\u5B9A\u3067\u30EA\u30B9\u30CA\u30FC\u3092\u8981\u7D20\u306B\u4ED8\u3051\u307E\u3059\uFF08docs/migration-v5.ja.md#event-delegation\uFF09`,
+  eventModifierNotEvent: (modifier, prop) => `\u4FEE\u98FE\u5B50 #${modifier} \u306F\u30A4\u30D9\u30F3\u30C8\u675F\u7E1B\uFF08on*:\uFF09\u3060\u3051\u306B\u52B9\u304D\u307E\u3059\u3002"${prop}" \u3067\u306F\u7121\u8996\u3055\u308C\u307E\u3059`,
+  attrHandler: (name) => `attr.${name}: \u306F\u30CF\u30F3\u30C9\u30E9\u3092\u6587\u5B57\u5217\u3067\u66F8\u304D\u3001\u30D6\u30E9\u30A6\u30B6\u304C\u305D\u308C\u3092\u30B3\u30FC\u30C9\u3068\u3057\u3066\u5B9F\u884C\u3057\u307E\u3059\u3002@wcstack/state 5.0 \u306F\u3053\u306E\u675F\u7E1B\u3092\u62D2\u307F\u3001\u30DA\u30FC\u30B8\u306E\u521D\u671F\u5316\u304C\u5931\u6557\u3057\u307E\u3059\uFF08\u5168\u90E8\u5165\u308A\u306E\u5165\u53E3\u304C\u5165\u308C\u308B script-guard \u306E\u5F8C\u4ED8\u3051\uFF09\u3002\u30A4\u30D9\u30F3\u30C8\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: ${name.toLowerCase()}: \u306B state \u306E\u30E1\u30BD\u30C3\u30C9`,
+  commandRequiresUnset: (tag, method, token, inputs) => `<${tag}> \u306E "${method}" \u306F\u3001${quoteJa(inputs)} \u304C\u771F\u3067\u306A\u3044\u3068\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\uFF08wc-bindable \u306E requires\uFF09\u3002\u3053\u306E\u8981\u7D20\u306F\u305D\u308C\u3092\u675F\u306D\u3082\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u306B\u66F8\u304D\u3082\u3057\u3066\u3044\u306A\u3044\u306E\u3067\u3001\u30B9\u30AF\u30EA\u30D7\u30C8\u304C\u8A2D\u5B9A\u3057\u306A\u3044\u9650\u308A\u3001$command.${token} \u306F\u62D2\u307E\u308C\u307E\u3059\uFF08[wcs/command-not-ready]\uFF09\u3002${inputs[0]} \u3092\u675F\u306D\u308B\u304B\uFF08${inputs[0]}: <\u30D1\u30B9>\uFF09\u3001\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) => `"${emitter}" \u306F $command.${token} \u3092\u51FA\u3057\u307E\u3059\u304C\u3001${quoteJa(paths)} \u3092\u8AAD\u307F\u307E\u305B\u3093\u3002<${tag}> \u306E "${method}" \u306F ${quoteJa(members)}\uFF08${quoteJa(paths)} \u306B\u675F\u306D\u305F\u3082\u306E\uFF09\u304C\u771F\u3067\u306A\u3044\u3068\u5B9F\u884C\u3055\u308C\u305A\u3001\u305D\u308C\u307E\u3067\u306E\u547C\u3073\u51FA\u3057\u306F\u62D2\u307E\u308C\u3066\u3001\u904B\u3093\u3060\u3082\u306E\u306F\u5931\u308F\u308C\u307E\u3059\uFF08[wcs/command-not-ready]\uFF09\u3002\u5148\u306B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\uFF08if (!${thisRead(paths[0])}) return;\uFF09`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) => `on${event}: $command.${token} \u306F ${event} \u306E\u305F\u3073\u306B\u51FA\u3057\u307E\u3059\u304C\u3001<${tag}> \u306E "${method}" \u306F ${quoteJa(members)}\uFF08${quoteJa(paths)} \u306B\u675F\u306D\u305F\u3082\u306E\uFF09\u304C\u771F\u3067\u306A\u3044\u3068\u5B9F\u884C\u3055\u308C\u305A\u3001\u305D\u308C\u307E\u3067\u306E\u547C\u3073\u51FA\u3057\u306F\u62D2\u307E\u308C\u307E\u3059\uFF08[wcs/command-not-ready]\uFF09\u3002\u6E96\u5099\u304C\u3067\u304D\u308B\u307E\u3067\u8981\u7D20\u3092\u6B62\u3081\u308B\u304B\uFF08disabled: ${paths[0]}|not\uFF09\u3001\u305D\u308C\u3092\u78BA\u304B\u3081\u308B\u30E1\u30BD\u30C3\u30C9\u304B\u3089\u51FA\u3057\u3066\u304F\u3060\u3055\u3044`,
+  syncModifierRemoved: (modifier) => `\u4FEE\u98FE\u5B50 #${modifier} \u306F 5.0 \u3067\u5916\u308C\u307E\u3057\u305F\u3002\u8981\u7D20\u306F\u3001\u884C\u3084\u679D\u306E\u4E2D\u3067\u3082\u3001\u675F\u306D\u308B\u6642\u306B\u306F\u63A5\u7D9A\u6E08\u307F\u3067\u3001\u5024\u306F\u305D\u306E\u6642\u306B\u8AAD\u307E\u308C\u307E\u3059\u3002@wcstack/state 5.0 \u306F\u77E5\u3089\u306A\u3044\u4FEE\u98FE\u5B50\u3068\u3057\u3066\u3053\u306E\u675F\u7E1B\u3092\u62D2\u307F\u3001\u30DA\u30FC\u30B8\u306E\u521D\u671F\u5316\u304C\u5931\u6557\u3057\u307E\u3059\u3002\u5916\u3057\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#sync-removed\uFF09`,
+  delegatedCurrentTarget: (suggested, eventName, handler) => `#delegate \u306E "${eventName}" \u306F root \u306E\u805E\u304D\u624B\u304C\u8D70\u3089\u305B\u308B\u306E\u3067\u3001"${handler}" \u306E\u4E2D\u306E event.currentTarget \u306F\u3053\u306E\u8981\u7D20\u3067\u306F\u306A\u304F root \u306B\u306A\u308A\u307E\u3059\u3002\u8981\u7D20\u3067\u805E\u304F\u306B\u306F #delegate \u3092\u5916\u3057\u3066 "${suggested}:" \u3068\u66F8\u304F\u304B\u3001event.target.closest(...) \u3067\u8981\u7D20\u3092\u63A2\u3057\u3066\u304F\u3060\u3055\u3044`,
   getterCycle: (cycle) => `\u30D1\u30B9 getter \u304C\u5FAA\u74B0\u53C2\u7167\u3057\u3066\u3044\u307E\u3059: ${cycle}`,
   updatedCallbackUnbound: (p) => `$renderedCallback \u306F binding \u99C6\u52D5\u3067\u3059\u3002"${p}" \u306F\u3053\u306E\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u306E\u3069\u306E\u30D0\u30A4\u30F3\u30C7\u30A3\u30F3\u30B0\u306B\u3082\u73FE\u308C\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u5206\u5C90\u306F\u4E00\u5EA6\u3082\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\u3002\u63CF\u753B\u306B\u4F9D\u5B58\u305B\u305A\u53CD\u5FDC\u3059\u308B\u306A\u3089 $watch \u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044`,
   onHandlerThis: (name) => `$on \u306E\u30CF\u30F3\u30C9\u30E9 "${name}" \u304C this \u3092\u4F7F\u3063\u3066\u3044\u307E\u3059\u3002$on \u306E\u30CF\u30F3\u30C9\u30E9\u306F state \u3092\u7B2C 1 \u5F15\u6570\u3067\u53D7\u3051\u53D6\u308A\uFF08\`${name}(state, event) { state.x = \u2026 }\`\uFF09\u3001this \u306F undefined \u306A\u306E\u3067\u3001this.\u2026 \u306F\u547C\u3070\u308C\u305F\u3068\u304D\u306B\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\u3002$watch \u3084\u30E1\u30BD\u30C3\u30C9\u3068\u9055\u3046\u70B9\u306B\u6CE8\u610F`,
@@ -13589,7 +14446,7 @@ var ja = {
       case "online":
         return `${head}\uFF08\u30AA\u30D5\u30E9\u30A4\u30F3\u306B\u306A\u3063\u3066\u3082\u3001\u623B\u3063\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002<wcs-network> \u306E offline \u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044`;
       case "scroll":
-        return `${head}\uFF08\u30B9\u30AF\u30ED\u30FC\u30EB\u3057\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002\u30B9\u30AF\u30ED\u30FC\u30EB\u4F4D\u7F6E\u3092\u51FA\u3059 wcstack \u306E\u8981\u7D20\u306F\u7121\u3044\u306E\u3067\u3001\u5024\u3092 state \u306B\u7F6E\u304D\u3001\u30A4\u30D9\u30F3\u30C8\u30CF\u30F3\u30C9\u30E9\uFF08scroll \u306E\u30EA\u30B9\u30CA\u30FC\uFF09\u304B\u3089\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`;
+        return `${head}\uFF08\u30B9\u30AF\u30ED\u30FC\u30EB\u3057\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002\u4F4D\u7F6E\u3092 state \u306B\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044 \u2014 <wcs-scroll target="page"> \u304C\u66F8\u304F top / left \u3092\u675F\u306D\u308B`;
       default:
         return `${head}\uFF08\u30DA\u30FC\u30B8\u304C\u96A0\u308C\u3066\u3082\u3001\u8868\u793A\u3055\u308C\u3066\u3082\u518D\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\uFF09\u3002\u30DA\u30FC\u30B8\u306E\u53EF\u8996\u6027\u3092\u51FA\u3059 wcstack \u306E\u8981\u7D20\u306F\u7121\u3044\u306E\u3067\u3001\u5024\u3092 state \u306B\u7F6E\u304D\u3001\u30A4\u30D9\u30F3\u30C8\u30CF\u30F3\u30C9\u30E9\uFF08visibilitychange \u306E\u30EA\u30B9\u30CA\u30FC\uFF09\u304B\u3089\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`;
     }
@@ -13609,7 +14466,24 @@ var ja = {
   accessorListPath: (p, list, other, rel) => `"${p}" \u306F "${list}" \u306E\u884C\u306E\u30D1\u30B9\u3067\u3059\u304C\u3001\u3053\u306E\u30A2\u30AF\u30BB\u30B5\u306F "${other}" \u306B\u3082\u5BA3\u8A00\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u305D\u3061\u3089\u306E\u884C\u3067\u306F\u3053\u306E\u30D1\u30B9\u306B\u884C\u304C\u7121\u304F\u3001\u8AAD\u307F\u306F undefined\u3001\u66F8\u304D\u306F\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\u3002\u884C\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: this["${rel}"]`,
   nestedWritePathMissing: (p) => `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u66F8\u304D\u8FBC\u307F\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u65B0\u3057\u3044\u30AD\u30FC\u3092\u4F5C\u308B\u3060\u3051\u3067\u3001\u5BA3\u8A00\u3057\u305F\u30D1\u30B9\u306E\u675F\u7E1B\u306B\u306F\u5C4A\u304D\u307E\u305B\u3093`,
   readPathMissing: (p, top) => top ? `"${p}" \u306F state \u304C\u5BA3\u8A00\u3057\u3066\u3044\u306A\u3044\u30AD\u30FC\u3067\u3059\u3002\u8AAD\u3093\u3060\u6642\u70B9\u3067\u4F8B\u5916\u306B\u306A\u308A\u307E\u3059\uFF08#301\uFF09` : `\u30D1\u30B9 "${p}" \u306F\u72B6\u614B\u5B9A\u7FA9\u306B\u5B58\u5728\u3057\u307E\u305B\u3093\u3002\u8AAD\u307F\u306F undefined \u306B\u306A\u308A\u3001\u305D\u3053\u304B\u3089\u8A08\u7B97\u3057\u305F\u5024\u306F\u9ED9\u3063\u3066\u9055\u3044\u307E\u3059`,
+  pathDynamicUnknownSeed: (mount, id, absent) => `${absent ? `<script id="${id}"> \u304C\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u7121\u3044\u306E\u3067\uFF08\u30B5\u30FC\u30D0\u30FC\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u66F8\u304F\u306A\u3089\u3001\u3053\u3053\u306B\u306F\u51FA\u307E\u305B\u3093\uFF09` : `${id === void 0 ? "json=" : `<script id="${id}">`} \u306E JSON \u306F\u30B5\u30FC\u30D0\u30FC\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u66F8\u304F\u306E\u3067`}\u3001\u5F62\u304C\u5206\u304B\u3089\u305A\u3001${mount === void 0 ? "\u3053\u306E state \u306E\u30D1\u30B9" : `"${mount}" \u306E\u4E0B\u306E\u30D1\u30B9`}\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30B5\u30FC\u30D0\u30FC\u304C\u9001\u3063\u305F HTML \u3092 wcs-validate \u306B\u6E21\u3059\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5F62\u3092\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   stateSrcUnread: (src) => `"${src}" \u3092\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u3053\u306E state \u306E\u30D1\u30B9\u3082\u30B9\u30AF\u30EA\u30D7\u30C8\u306E\u898F\u5247\u3082\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002src \u306F\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u8AAD\u307F\u307E\u3059\uFF08URL \u306F\u8AAD\u307E\u305A\u3001/ \u304B\u3089\u59CB\u307E\u308B\u30D1\u30B9\u306F wcs-validate --root=<\u30B5\u30A4\u30C8\u306E\u30EB\u30FC\u30C8> \u306E\u3068\u304D\u3060\u3051\u305D\u306E\u4E0B\u3067\u8AAD\u307F\u307E\u3059\uFF09\u3002\u30B5\u30FC\u30D0\u30FC\u3068\u540C\u3058\u4E26\u3073\u306B\u7F6E\u3044\u305F\u30D5\u30A1\u30A4\u30EB\u3092\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u6307\u3059\u304B\u3001--root \u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" \u306F JavaScript \u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u66F8\u304D\u65B9\u3067\u3001JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093`,
+      comment: "JSON \u306B\u30B3\u30E1\u30F3\u30C8\u306F\u66F8\u3051\u307E\u305B\u3093",
+      unquotedKey: `\u30AD\u30FC ${token} \u304C\u4E8C\u91CD\u5F15\u7528\u7B26\u3067\u56F2\u307E\u308C\u3066\u3044\u307E\u305B\u3093 \u2014 "${token}" \u3068\u66F8\u304D\u307E\u3059`,
+      singleQuote: `${token} \u306E\u5F15\u7528\u7B26\u304C\u9055\u3044\u307E\u3059 \u2014 JSON \u306E\u6587\u5B57\u5217\u3068\u30AD\u30FC\u306F\u4E8C\u91CD\u5F15\u7528\u7B26\u3067\u56F2\u307F\u307E\u3059`,
+      trailingComma: "\u6700\u5F8C\u306E\u8981\u7D20\u306E\u5F8C\u306E\u30AB\u30F3\u30DE\u306F\u66F8\u3051\u307E\u305B\u3093",
+      jsValue: `${token} \u306F JSON \u306E\u5024\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u66F8\u3051\u308B\u306E\u306F\u6587\u5B57\u5217\u30FB\u6570\u5024\u30FBtrue\u30FBfalse\u30FBnull\u30FB\u914D\u5217\u30FB\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\uFF09`,
+      other: `${token} \u306E\u6240\u3067 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093`
+    }[kind];
+    return `${where} \u306F JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093${line === void 0 ? "" : `\uFF08${line}\uFF09`}: ${what}\u3002@wcstack/state \u306F\u3053\u306E <wcs-state> \u306E\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u3001\u753B\u9762\u306B\u306F\u4F55\u3082\u51FA\u307E\u305B\u3093\u3002JavaScript \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u66F8\u304F\u306A\u3089\u3001<wcs-state> \u306E\u4E2D\u306E <script type="module">export default { \u2026 }</script> \u304B src="./state.js" \u306B\u3057\u307E\u3059`;
+  },
+  stateContentIgnored: (tag, content) => `<${tag}> \u306E\u4E2D\u306E${content === "json" ? " JSON " : '\u3001type="module" \u306E\u7121\u3044 export default '}\u306F\u8AAD\u307E\u308C\u307E\u305B\u3093\u3002\u4E2D\u3067\u8AAD\u307E\u308C\u308B\u306E\u306F <script type="module"> \u3060\u3051\u306A\u306E\u3067\u3001\u3053\u306E <${tag}> \u306F setInitialState() \u3092\u5F85\u3061\u7D9A\u3051\u3001\u4F55\u3082\u63CF\u304D\u307E\u305B\u3093\u3002${content === "json" ? `JSON \u306E script \u3092 <${tag}> \u306E\u5916\u306B\u7F6E\u3044\u3066 id \u3067\u6307\u3059\uFF08<script type="application/json" id="data">{ \u2026 }</script> \u3068 <${tag} state="data">\uFF09\u304B\u3001json='{ \u2026 }'\u3001src="./data.json" \u306B\u3057\u3066\u304F\u3060\u3055\u3044` : '<script type="module">export default { \u2026 }</script> \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044'}`,
+  linkHref: (written, fix) => `<wcs-link> \u306F ${written} \u3092\u8AAD\u307F\u307E\u305B\u3093\u3002\u884C\u304D\u5148\u306F to \u3067\u6E21\u3057\u307E\u3059\uFF08${fix}\uFF09\u3002to \u304C\u7121\u3044\u3068\u3001\u751F\u6210\u3055\u308C\u308B <a> \u306B href \u304C\u4ED8\u304B\u305A\u3001\u62BC\u3057\u3066\u3082\u4F55\u3082\u8D77\u304D\u307E\u305B\u3093`,
+  mountPathTaken: (path, value) => `\u30EB\u30FC\u30C8\u306E state \u304C "${path}" \u3092\u6301\u3063\u3066\u3044\u308B${value === void 0 ? "" : `\uFF08${value}\uFF09`}\u306E\u3067\u3001mount="${path}" \u306E\u30DC\u30EA\u30E5\u30FC\u30E0\u306F\u63A5\u304E\u6728\u3055\u308C\u305A\u3001\u305D\u306E\u4E0B\u306F\u63CF\u304B\u308C\u307E\u305B\u3093\uFF08will not graft: the root state already has "${path}"\uFF09\u3002\u30EB\u30FC\u30C8\u306E state \u304B\u3089 "${path}" \u3092\u6D88\u3059\u304B\u3001undefined \u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u8AAD\u307F\u8FBC\u3080\u524D\u306E\u5024\u306F\u30DC\u30EA\u30E5\u30FC\u30E0\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304D\u307E\u3059`,
+  stateNotObject: (where, kind) => `${where} \u306E\u72B6\u614B\u306F\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3051\u308C\u3070\u306A\u308A\u307E\u305B\u3093\u304C\u3001${{ null: "null", "an array": "\u914D\u5217", "a number": "\u6570\u5024", "a string": "\u6587\u5B57\u5217", "a boolean": "\u771F\u507D\u5024" }[kind] ?? kind} \u3067\u3059\u3002@wcstack/state 5.0 \u306F\u3053\u306E <wcs-state> \u306E\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u307E\u3059\uFF08#56\uFF09\u3002\u5024\u304C\u7121\u3044\u3068\u304D\u3082\u9805\u76EE\u3092\u305D\u308D\u3048\uFF08null \u3067\u306F\u306A\u304F {"name": ""}\uFF09\u3001\u4E00\u89A7\u306F\u5305\u307F\u307E\u3059\uFF08{"items": [\u2026]}\uFF09`,
   stateAbsent: (tag) => `\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u306F\u675F\u7E1B\u304C\u3042\u308A\u307E\u3059\u304C <${tag}> \u304C\u7121\u3044\u306E\u3067\u3001\u675F\u7E1B\u306E\u30D1\u30B9\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u30DA\u30FC\u30B8\u304C\u53D6\u308A\u8FBC\u3080\u65AD\u7247\u3084\u3001state \u3092\u30B9\u30AF\u30EA\u30D7\u30C8\u3067\u4F5C\u308B\u30DA\u30FC\u30B8\uFF09\u3002state \u306E\u3042\u308B\u30DA\u30FC\u30B8\u3092\u691C\u67FB\u3059\u308B\u304B\u3001\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u96A3\uFF08\u304B\u4E0A\uFF09\u306E wcstack.manifest.json \u306E stateSchema \u306B\u30D1\u30B9\u3092\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   pathDynamicUnknownValue: (path, n, name, from) => `"${path}" \u306E\u5024${name === void 0 ? "" : from === void 0 ? `\uFF08${name}\uFF09` : `\uFF08${name}\u3002"${from}" \u304B\u3089 import\uFF09`}\u306F\u9759\u7684\u306B\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E0B\u306B\u675F\u306D\u305F\u30D1\u30B9\uFF08${n} \u4EF6\uFF09\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30AD\u30FC\u306B JSDoc \u306E @type \u2014 \u5F62\u304B\u3001\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u30EA\u30C6\u30E9\u30EB\u3092\u6307\u3059 typeof import("./file.js").name\uFF08\u8F9E\u66F8\u306A\u3089\u5168\u90E8\u306E\u30AD\u30FC\u3092\u6301\u3064\u65E2\u5B9A\u306E\u8A00\u8A9E\u306E\u30D5\u30A1\u30A4\u30EB\uFF09\u2014 \u3092\u4ED8\u3051\u308B\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   pathDynamicUnknownType: (path, n, type) => `"${path}" \u306E JSDoc \u306E\u578B ${type} \u306F\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E0B\u306B\u675F\u306D\u305F\u30D1\u30B9\uFF08${n} \u4EF6\uFF09\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u8AAD\u3080\u306E\u306F\u3001\u8AAD\u3081\u308B\u30D5\u30A1\u30A4\u30EB\u306E export interface / export type\u3001.js \u306E @typedef\uFF09\u3002\u5F62\u3092\u305D\u306E\u5834\u3067\u66F8\u304F\u304B\u3001\u540C\u3058\u30B9\u30AF\u30EA\u30D7\u30C8\u306E @typedef \u306B\u3059\u308B\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
@@ -13619,7 +14493,6 @@ var ja = {
   pathDynamicUnknownObjectSpread: (path, n, sp, from) => `${sp}${from === void 0 ? "" : `\uFF08"${from}" \u304B\u3089 import\uFF09`}\u304C "${path}" \u306B\u6301\u3061\u8FBC\u3080\u30AD\u30FC\u306F\u9759\u7684\u306B\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E0B\u306B\u675F\u306D\u305F\u30D1\u30B9\uFF08${n} \u4EF6\uFF09\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u30EA\u30C6\u30E9\u30EB\u3092\u675F\u7E1B\u3059\u308B\u30E2\u30B8\u30E5\u30FC\u30EB\u306E const \u3092 spread \u3059\u308B\u304B\u3001\u30AD\u30FC\u306B\u5F62\u3092\u8868\u3059 JSDoc \u306E @type \u3092\u4ED8\u3051\u308B\u304B\u3001wcstack.manifest.json \u306E stateSchema \u306B\u5BA3\u8A00\u3059\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059`,
   pathReadonlyTwoWay: (p, prop) => `"${p}" \u306F setter \u306E\u7121\u3044 getter \u3067\u3059\u304C\u3001${prop}: \u306F\u8AAD\u8005\u306E\u5165\u529B\u3092\u66F8\u304D\u623B\u3059\u306E\u3067\u3001\u5165\u529B\u306E\u305F\u3073\u306B\u66F8\u304D\u8FBC\u307F\u304C\u5931\u6557\u3057\u307E\u3059\uFF08"${p}" is a getter without a setter\uFF09\u3002setter \u3092\u8DB3\u3059\uFF08set "${p}"(v) { \u2026 }\uFF09\u304B\u3001#ro \u3067\u4E00\u65B9\u5411\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}#ro: ${p}\uFF09`,
   pathReadonlyOutput: (p, tag, member, atInit, twoWay, spread) => `"${p}" \u306F setter \u306E\u7121\u3044 getter \u3067\u3059\u304C\u3001${spread === void 0 ? "" : `"${spread}" \u304C\u675F\u306D\u308B `}"${member}" \u306F <${tag}> \u304C\u66F8\u304F\u30E1\u30F3\u30D0\u30FC\uFF08${twoWay ? "\u5165\u529B\u3067\u3082\u3042\u308B\u51FA\u529B" : "\u51FA\u529B"}\uFF09\u3067\u3059\u3002\u8981\u7D20\u306F\u305D\u306E\u5024\u3092 "${p}" \u306B\u66F8\u304F\u306E\u3067\u3001${atInit ? "\u675F\u306D\u305F\u6642\u70B9\u306E\u66F8\u304D\u8FBC\u307F\u304C\u5931\u6557\u3057\u3001state \u306E\u521D\u671F\u5316\u304C\u5931\u6557\u3057\u307E\u3059" : "\u8981\u7D20\u304C\u5024\u3092\u77E5\u3089\u305B\u308B\u305F\u3073\u306B\u66F8\u304D\u8FBC\u307F\u304C\u5931\u6557\u3057\u307E\u3059"}\uFF08"${p}" is a getter without a setter\uFF09\u3002${spread !== void 0 ? `setter \u3092\u8DB3\u3059\uFF08set "${p}"(v) { \u2026 }\uFF09\u304B\u3001spread \u306E\u5F8C\u308D\u3067 "${member}" \u3092\u30C7\u30FC\u30BF\u306E\u30D1\u30B9\u306B\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08${spread}; ${member}: <\u30C7\u30FC\u30BF\u306E\u30AD\u30FC>\uFF09` : !twoWay ? `\u30C7\u30FC\u30BF\u306E\u30D1\u30B9\u3092\u675F\u306D\u3066\u305D\u308C\u3092 getter \u304B\u3089\u8AAD\u3080\uFF08${member}: <\u30C7\u30FC\u30BF\u306E\u30AD\u30FC>\uFF09\u304B\u3001setter \u3092\u8DB3\u3057\u3066\u304F\u3060\u3055\u3044\uFF08set "${p}"(v) { \u2026 }\uFF09` : atInit ? `setter \u3092\u8DB3\u3059\uFF08set "${p}"(v) { \u2026 }\uFF09\u304B\u3001\u6700\u521D\u306E\u5024\u3092 state \u304B\u3089\u53D6\u3063\u3066\u304F\u3060\u3055\u3044\uFF08#init=element \u3092\u5916\u3059\uFF09` : `setter \u3092\u8DB3\u3059\uFF08set "${p}"(v) { \u2026 }\uFF09\u304B\u3001#ro \u3067\u4E00\u65B9\u5411\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${member}#ro: ${p} \u2014 state \u304B\u3089\u8981\u7D20\u3078\u306F\u4ECA\u307E\u3067\u3069\u304A\u308A\u66F8\u304B\u308C\u307E\u3059\uFF09`}`,
-  submitWithoutPrevent: (h) => `onsubmit \u306B #prevent \u304C\u7121\u304F\u3001"${h}" \u3082 preventDefault \u3092\u547C\u3073\u307E\u305B\u3093\u3002\u30D6\u30E9\u30A6\u30B6\u306F\u30D5\u30A9\u30FC\u30E0\u3082\u9001\u308B\u306E\u3067\u3001\u30DA\u30FC\u30B8\u304C\u8AAD\u307F\u76F4\u3055\u308C\u308B\u304B\u3001router \u304C\u3042\u308C\u3070 GET \u304C\u6B04\u306E\u5024\uFF08\u30D1\u30B9\u30EF\u30FC\u30C9\u3082\uFF09\u3092 URL \u3068\u5C65\u6B74\u306B\u8F09\u305B\u307E\u3059\u3002onsubmit#prevent: ${h} \u3068\u66F8\u304F\u304B\u3001\u30CF\u30F3\u30C9\u30E9\u3067 event.preventDefault() \u3092\u547C\u3093\u3067\u304F\u3060\u3055\u3044\u30025.0 \u306F\u3001action \u3082 method \u3082\u7121\u3044\u30D5\u30A9\u30FC\u30E0\u306E\u9001\u4FE1\u3092\u65E2\u5B9A\u3067\u6B62\u3081\u307E\u3059\uFF08docs/migration-v5.ja.md#submit-default\uFF09`,
   guardReadsAtModuleTop: (r) => `\u30AC\u30FC\u30C9\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u304C\u3001export \u3059\u308B\u95A2\u6570\u306E\u5916\uFF08\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\uFF09\u3067 ${r} \u3092\u8AAD\u3093\u3067\u3044\u307E\u3059\u3002\u30E2\u30B8\u30E5\u30FC\u30EB\u306F\u30DA\u30FC\u30B8\u306E\u8AAD\u307F\u8FBC\u307F\u3067 1 \u56DE\u3060\u3051\u8A55\u4FA1\u3055\u308C\u308B\u306E\u3067\u3001\u30AC\u30FC\u30C9\u306F\u305D\u306E\u3068\u304D\u8AAD\u3093\u3060\u5024\u3092\u6301\u3061\u7D9A\u3051\u3001\u9077\u79FB\u306E\u305F\u3073\u306B\u305D\u306E\u5024\u3067\u6C7A\u3081\u307E\u3059\uFF08\u30ED\u30B0\u30A4\u30F3\u3057\u305F\u5F8C\u3082\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u7121\u3044\u307E\u307E\uFF09\u3002\u9077\u79FB\u306E\u305F\u3073\u306B\u8D70\u308B\u3001export \u3057\u305F\u95A2\u6570\u306E\u4E2D\u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044`,
   stateReadsAtModuleTop: (r) => `state \u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u304C\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u3067 ${r} \u3092\u8AAD\u3093\u3067\u3044\u307E\u3059\u3002\u30E2\u30B8\u30E5\u30FC\u30EB\u306F <wcs-state> \u3054\u3068\u306B 1 \u56DE\u3060\u3051\u8A55\u4FA1\u3055\u308C\u308B\u306E\u3067\u3001state \u306F\u30DA\u30FC\u30B8\u306E\u8AAD\u307F\u8FBC\u307F\u306E\u6642\u70B9\u306E\u5024\u3092\u6301\u3061\u7D9A\u3051\u307E\u3059\uFF08\u5F8C\u3067\u5909\u308F\u308B\u30C8\u30FC\u30AF\u30F3\u3084\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u898B\u3048\u307E\u305B\u3093\uFF09\u3002\u5024\u3092 state \u306B\u7F6E\u304F\uFF08<wcs-storage> \u306B\u675F\u306D\u308B\uFF09\u304B\u3001\u4F7F\u3046\u30E1\u30BD\u30C3\u30C9\u306E\u4E2D\u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044`,
   eventTokenUnbound: (t, handler) => `\u30A4\u30D9\u30F3\u30C8\u30C8\u30FC\u30AF\u30F3 "${t}" \u3092 $eventTokens \u306B\u5BA3\u8A00\u3057\u3066\u3044\u307E\u3059\u304C\u3001\u3053\u306E\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u306B\u305D\u308C\u3092\u51FA\u3059 eventToken.<\u30E1\u30F3\u30D0\u30FC>: ${t} \u306E\u675F\u7E1B\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u3069\u306E\u8981\u7D20\u3082\u767A\u706B\u3055\u305B\u306A\u3044\u306E\u3067\u3001${handler ? "$on \u306E\u30CF\u30F3\u30C9\u30E9\u306F\u4E00\u5EA6\u3082\u8D70\u308A\u307E\u305B\u3093" : "\u3053\u306E\u30C8\u30FC\u30AF\u30F3\u306F\u4E00\u5EA6\u3082\u767A\u706B\u3057\u307E\u305B\u3093"}\u3002\u767A\u706B\u3055\u305B\u308B\u8981\u7D20\u306B\u675F\u306D\u308B\uFF08eventToken.<\u30E1\u30F3\u30D0\u30FC>: ${t} \u2014 <\u30E1\u30F3\u30D0\u30FC> \u306F\u305D\u306E\u8981\u7D20\u306E wcBindable \u306E\u30D7\u30ED\u30D1\u30C6\u30A3\uFF09\u304B\u3001$eventTokens \u304B\u3089\u5916\u3057\u3066\u304F\u3060\u3055\u3044`,
@@ -13629,9 +14502,12 @@ var ja = {
   getterRowFieldRead: (list, fieldPath, written, binding, tag) => `\u3053\u306E getter \u306F\u4E00\u89A7 "${list}" \u3092\u8AAD\u307F\u3001\u884C\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u304B\u3089\u9805\u76EE\u3092\u8AAD\u3093\u3067\u3044\u307E\u3059\u3002\u8FFD\u8DE1\u3055\u308C\u308B\u306E\u306F "${list}" \u3060\u3051\u3067\u3001${binding !== null ? `<${tag}> \u306E\u675F\u7E1B "${binding}" \u306F` : "\u30DA\u30FC\u30B8\u306F"} "${written}" \u3092\u30D1\u30B9\u3067\u66F8\u304D\u307E\u3059\u3002\u305D\u306E\u66F8\u304D\u8FBC\u307F\u306F\u3053\u306E getter \u306B\u5C4A\u304B\u305A\u3001\u884C\u306E\u8FFD\u52A0\u3068\u524A\u9664\u3067\u306F\u6B63\u3057\u304F\u898B\u3048\u3066\u3082\u3001\u884C\u306E\u5024\u3092\u5909\u3048\u308B\u3068\u524D\u306B\u8A08\u7B97\u3057\u305F\u5024\u306E\u307E\u307E\u3067\u3059\u3002\u884C\u306E\u9805\u76EE\u306F\u30D1\u30B9\u3067\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044: this.$getAll("${fieldPath}", [])`,
   handlerFilterNotAllowed: (prop) => `\u30A4\u30D9\u30F3\u30C8\u30CF\u30F3\u30C9\u30E9 "${prop}" \u306B\u30D5\u30A3\u30EB\u30BF\u306F\u4F7F\u7528\u3067\u304D\u307E\u305B\u3093`,
   typeExpectation: (label, expected, resultType) => `"${label}" \u306B\u306F${JA_EXPECTED_LABEL[expected]}\u304C\u5FC5\u8981\u3067\u3059\uFF08\u73FE\u5728\u306E\u578B: ${resultType}\uFF09`,
+  propertyUnknown: (tag, name, near) => `<${tag}> \u306B "${name}" \u3068\u3044\u3046\u30D7\u30ED\u30D1\u30C6\u30A3\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u5024\u306F\u8981\u7D20\u306B\u65B0\u3057\u304F\u3067\u304D\u308B "${name}" \u306B\u5165\u308A\u3001\u8868\u793A\u3082\u52D5\u304D\u3082\u5909\u308F\u308A\u307E\u305B\u3093\u3002\u3082\u3057\u304B\u3057\u3066: "${near}"`,
+  propertyNeedsBoolean: (name, type, rhs) => `"${name}" \u306F\u771F\u507D\u5024\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3067\u3059\uFF08\u73FE\u5728\u306E\u578B: ${type}\uFF09\u3002${type.includes("array") ? "\u914D\u5217\u306F\u7A7A\u3067\u3082 true \u3068\u3057\u3066\u6271\u308F\u308C\u307E\u3059" : '\u6587\u5B57\u5217\u306F\u7A7A\u3067\u306A\u3051\u308C\u3070 true \u3068\u3057\u3066\u6271\u308F\u308C\u3001"false" \u3067\u3082\u6709\u52B9\u306B\u306A\u308A\u307E\u3059'}\u3002\u771F\u507D\u5024\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u6BD4\u8F03\u306A\u3089 |eq(\u2026)\u3001\u7A7A\u304B\u3069\u3046\u304B\u306A\u3089 ${rhs}|truthy\uFF09`,
+  propertyNeedsNumber: (name, type) => `"${name}" \u306F\u6570\u5024\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3067\u3059\uFF08\u73FE\u5728\u306E\u578B: ${type}\uFF09\u3002\u6570\u5024\u3068\u3057\u3066\u8AAD\u3081\u306A\u3044\u5024\u306F NaN \u304B 0 \u306B\u306A\u308A\u307E\u3059\u3002\u6570\u5024\u3092\u6E21\u3057\u3066\u304F\u3060\u3055\u3044`,
+  handlerNotMethod: (property, path, type) => `"${property}" \u306B\u306F\u30E1\u30BD\u30C3\u30C9\u304C\u5FC5\u8981\u3067\u3059\u304C\u3001"${path}" \u306F\u5024\u3067\u3059\uFF08\u578B: ${type}\uFF09\u3002\u30A4\u30D9\u30F3\u30C8\u306E\u305F\u3073\u306B "${path}" is not a method \u3068\u8A18\u9332\u3055\u308C\u3001\u4F55\u3082\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\u3002state \u306E\u30E1\u30BD\u30C3\u30C9\u306E\u540D\u524D\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   attrBooleanPresence: (a, p, rhs) => `"attr.${a}" \u306B boolean \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u3002attr.* \u306F String(value) \u3092\u66F8\u304F\u306E\u3067\u3001false \u306E\u3068\u304D ${a}="false" \u306B\u306A\u308A\u307E\u3059\u3002\u8AD6\u7406\u5C5E\u6027\u306F\u5024\u306B\u95A2\u4FC2\u306A\u304F\u3001\u5728\u308B\u3060\u3051\u3067\u52B9\u304D\u307E\u3059: ${a}="false" \u3067\u3082 ${a} \u306E\u307E\u307E\u3067\u3059\uFF08\u5C5E\u6027\u3092\u5916\u3059\u306E\u306F null / undefined \u3060\u3051\uFF09\u3002\u30D7\u30ED\u30D1\u30C6\u30A3\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) => `"attr.${a}" \u306B boolean \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u3002attr.* \u306F String(value) \u3092\u66F8\u304F\u306E\u3067\u3001\u5C5E\u6027\u306F "true" \u304B "false" \u306B\u306A\u308A\u3001\u5916\u308C\u308B\u3053\u3068\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u5916\u3059\u306E\u306F null / undefined \u3060\u3051\uFF09\u3002\u5C5E\u6027\u306E\u6709\u7121\u3092\u898B\u308B\u5074\uFF08CSS \u306E [${a}]\u30FBhasAttribute()\uFF09\u306B\u306F\u3001\u3069\u3061\u3089\u3067\u3082\u5728\u308A\u307E\u3059\u3002false \u306E\u9593\u306F\u5916\u3059\u306A\u3089 attr.${a}: ${rhs}|defaults(null)\u3001\u6587\u5B57\u306E "true" / "false" \u304C\u610F\u56F3\u306A\u3089 attr.${a}: ${rhs}|string \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
-  radioBeforeValue: (binding, value, checkbox, fix) => `\u300C${binding}:\u300D\u304C\u3001\u3053\u306E${checkbox ? "\u30C1\u30A7\u30C3\u30AF\u30DC\u30C3\u30AF\u30B9" : "\u30E9\u30B8\u30AA"}\u306B\u5024\u3092\u4E0E\u3048\u308B\u300C${value}:\u300D\u3088\u308A\u524D\u306B\u66F8\u304B\u308C\u3066\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F\u66F8\u3044\u305F\u9806\u306B\u5F53\u305F\u308B\u306E\u3067\u3001\u5024\u304C\u307E\u3060\u30D6\u30E9\u30A6\u30B6\u306E\u65E2\u5B9A\u306E "on" \u306E\u3046\u3061\u306B\u6BD4\u3079\u3089\u308C\u3001\u6700\u521D\u306E\u63CF\u753B\u3067\u306F\u4F55\u3082\u30C1\u30A7\u30C3\u30AF\u3055\u308C\u307E\u305B\u3093\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002\u5F8C\u304B\u3089 state \u306B\u66F8\u304F\u3068\u6B63\u3057\u3044\u3082\u306E\u304C\u30C1\u30A7\u30C3\u30AF\u3055\u308C\u307E\u3059\uFF09\u3002\u5024\u3092\u5148\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: ${fix}\u30025.0 \u306F\u8981\u7D20\u306E\u5165\u529B\u3092 radio: / checkbox: \u3088\u308A\u5148\u306B\u5F53\u3066\u307E\u3059\uFF08docs/migration-v5.ja.md#inputs-before-commands\uFF09`,
   bindingExpression: (expression, fix) => `\u675F\u7E1B\u306E\u53F3\u8FBA\u306F\u30D1\u30B9\u3068\u30D5\u30A3\u30EB\u30BF\u3067\u3001\u5F0F\u3067\u306F\u3042\u308A\u307E\u305B\u3093: "${expression}" \u306F\u8A55\u4FA1\u3055\u308C\u305A\u3001\u305D\u306E\u540D\u524D\u306E\u30D1\u30B9\u3068\u3057\u3066\u5F15\u304B\u308C\u307E\u3059\u3002${fix !== null ? `${fix} \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044` : "\u305D\u306E\u5024\u3092\u8A08\u7B97\u3059\u308B getter \u3092 state \u306B\u66F8\u304D\u3001getter \u306E\u540D\u524D\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044"}`,
   handlerExpression: (property, expression, method) => `\u30A4\u30D9\u30F3\u30C8\u306E\u675F\u7E1B\u306E\u53F3\u8FBA\u306F\u30E1\u30BD\u30C3\u30C9\u306E\u540D\u524D\u3067\u3001\u547C\u3073\u51FA\u3057\u3084\u95A2\u6570\u3067\u306F\u3042\u308A\u307E\u305B\u3093: "${expression}" \u306F\u8A55\u4FA1\u3055\u308C\u307E\u305B\u3093\u3002${method !== null ? `"${property}: ${method}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044` : "\u30E1\u30BD\u30C3\u30C9\u306E\u540D\u524D\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044"}\u3002\u30CF\u30F3\u30C9\u30E9\u306F (event, ...\u30EB\u30FC\u30D7\u306E\u6DFB\u5B57) \u3067\u547C\u3070\u308C\u308B\u306E\u3067\u3001\u884C\u306E\u5024\u306F\u30E1\u30BD\u30C3\u30C9\u306E\u4E2D\u3067\u6DFB\u5B57\u304B\u3089\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044`,
   attributeMustache: (name) => `{{ }} \u306F\u30C6\u30AD\u30B9\u30C8\u306E\u4E2D\u3067\u3057\u304B\u8AAD\u307E\u308C\u307E\u305B\u3093\u3002\u5C5E\u6027 "${name}" \u306E\u4E2D\u3067\u306F\u66F8\u3044\u305F\u307E\u307E\u6B8B\u308A\u307E\u3059\u3002\u5C5E\u6027\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08attr.${name}: <\u30D1\u30B9>\u3002\u6587\u5B57\u5217\u3092\u7D44\u307F\u7ACB\u3066\u308B getter \u3092\u66F8\u3044\u3066\uFF09\u3002\u30DA\u30FC\u30B8\u3092\u8FD4\u3059\u524D\u306B\u30B5\u30FC\u30D0\u30FC\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u304C\u57CB\u3081\u308B\u306E\u306A\u3089\u3001\u3053\u306E\u307E\u307E\u3067\u6B63\u3057\u3044\u66F8\u304D\u65B9\u3067\u3059`,
@@ -13640,19 +14516,18 @@ var ja = {
   rowIdShared: (id) => `for: \u306E\u3059\u3079\u3066\u306E\u884C\u304C id="${id}" \u306B\u306A\u308A\u307E\u3059\u3002id \u306F 1 \u3064\u306E\u8981\u7D20\u306E\u3082\u306E\u3067\u3001\u305D\u308C\u3092\u540D\u6307\u3059 <label for> \u3084 aria-labelledby \u306F\u6700\u521D\u306E\u884C\u306B\u3057\u304B\u5C4A\u304D\u307E\u305B\u3093\u3002id \u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08attr.id: .domId \u2014 \u884C\u306E\u30AD\u30FC\u304B\u3089\u7D44\u307F\u7ACB\u3066\u308B\u884C\u306E getter \u3092\u66F8\u3044\u3066\uFF09`,
   eventNameCase: (property, lower2) => `"${property}:" \u306F "${property.slice(2)}" \u3068\u3044\u3046\u540D\u524D\u306E\u30A4\u30D9\u30F3\u30C8\u3092\u805E\u304D\u307E\u3059\u304C\u3001\u305D\u308C\u3092\u9001\u308B\u3082\u306E\u306F\u3042\u308A\u307E\u305B\u3093 \u2014 DOM \u306E\u30A4\u30D9\u30F3\u30C8\u540D\u306F\u5C0F\u6587\u5B57\u3067\u3059\u3002DOM \u306E\u30A4\u30D9\u30F3\u30C8\u306A\u3089 "${lower2}:" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u90E8\u54C1\u306E\u30B3\u30FC\u30EB\u30D0\u30C3\u30AF\uFF08"prop"\uFF09\u306F\u90E8\u54C1\u304C\u9001\u308B\u30A4\u30D9\u30F3\u30C8\u3067\u3001eventToken.<\u30E1\u30F3\u30D0\u30FC>: \u3067\u675F\u306D\u307E\u3059`,
   inlineImport: (specifier, guard) => `\u30A4\u30F3\u30E9\u30A4\u30F3\u306E ${guard ? "<wcs-guard-handler>" : "<wcs-state>"} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u306F blob: URL \u304B\u3089\u8A55\u4FA1\u3055\u308C\u308B\u306E\u3067\u3001"${specifier}" \u306F\u89E3\u6C7A\u3057\u307E\u305B\u3093\uFF08${guard ? "\u30AC\u30FC\u30C9\u306F" : "state \u306F"}\u8AAD\u307F\u8FBC\u307F\u306B\u5931\u6557\u3057\u307E\u3059\uFF09\u3002${guard ? "\u5B8C\u5168\u306A URL \u304B\u3001\u30DA\u30FC\u30B8\u306E import map \u304C\u4E0E\u3048\u308B\u540D\u524D\u3092 import \u3057\u3066\u304F\u3060\u3055\u3044" : '\u5B8C\u5168\u306A URL \u304B\u3001\u30DA\u30FC\u30B8\u306E import map \u304C\u4E0E\u3048\u308B\u540D\u524D\u3092 import \u3059\u308B\u304B\u3001state \u3092\u30D5\u30A1\u30A4\u30EB\u306B\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\uFF08src="./state.js"\uFF09'}`,
-  keyBinding: () => `"key:" \u306F "key" \u3068\u3044\u3046\u540D\u524D\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3092\u66F8\u304F\u3060\u3051\u3067\u3001\u307B\u304B\u306B\u4F55\u3082\u3057\u307E\u305B\u3093\u3002key \u306F\u8981\u308A\u307E\u305B\u3093 \u2014 \u884C\u306F\u884C\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u7A81\u304D\u5408\u308F\u3055\u308C\u3001\u53D6\u308A\u76F4\u3057\u305F\u30C7\u30FC\u30BF\u3067\u884C\u3092\u4FDD\u3064\u306E\u306F $listKeys \u3067\u3059`,
+  keyBinding: () => `"key:" \u306F "key" \u3068\u3044\u3046\u540D\u524D\u306E\u30D7\u30ED\u30D1\u30C6\u30A3\u3092\u66F8\u304F\u3060\u3051\u3067\u3001\u307B\u304B\u306B\u4F55\u3082\u3057\u307E\u305B\u3093\u3002key \u306F\u8981\u308A\u307E\u305B\u3093 \u2014 \u884C\u306F\u884C\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3001\u3069\u306E\u884C\u3082\u91CD\u306A\u3089\u306A\u3044 id \u3092\u6301\u3066\u3070\u305D\u306E id \u3067\u7A81\u304D\u5408\u308F\u3055\u308C\u307E\u3059\uFF085.0\uFF09\u3002\u5225\u306E\u30D5\u30A3\u30FC\u30EB\u30C9\u3067\u898B\u5206\u3051\u308B\u306A\u3089 $listKeys \u3067\u3059`,
   streamSourceMissing: (name) => `$stream \u306E\u30A8\u30F3\u30C8\u30EA "${name}" \u306B source\uFF08\u95A2\u6570\uFF09\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F state \u3092\u53D6\u308A\u8FBC\u3080\u3068\u304D\u306B\u62D2\u3080\uFF08$stream entry "${name}" needs a source function.\uFF09\u306E\u3067\u3001\u30DA\u30FC\u30B8\u306F\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u3001\u4F55\u3082\u675F\u306D\u3089\u308C\u307E\u305B\u3093\u3002source: (args, signal) => \u2026 \u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08async iterable \u304B ReadableStream \u3092\u8FD4\u3059\uFF09`,
   streamFoldWithoutInitial: (name) => `$stream \u306E\u30A8\u30F3\u30C8\u30EA "${name}" \u306F fold \u304C\u3042\u3063\u3066 initial \u304C\u3042\u308A\u307E\u305B\u3093\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F state \u3092\u53D6\u308A\u8FBC\u3080\u3068\u304D\u306B\u62D2\u3080\uFF08$stream entry "${name}": fold needs an initial value.\uFF09\u306E\u3067\u3001\u30DA\u30FC\u30B8\u306F\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u3001\u4F55\u3082\u675F\u306D\u3089\u308C\u307E\u305B\u3093\u3002\u6700\u521D\u306E\u30C1\u30E3\u30F3\u30AF\u3092\u7573\u307F\u8FBC\u3080\u5024\u3092 initial \u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08initial: "" / [] / {} / 0\uFF09`,
-  v5PostUpdateWildcard: (path, list) => `$postUpdate("${path}"): 4.x \u3067\u306F * \u306F\u547C\u3093\u3060\u5074\u306E\u3044\u308B\u884C\u3067\u3059\uFF08\u884C\u306E\u5916\u3067\u306F\u4F55\u3082\u66F4\u65B0\u3055\u308C\u307E\u305B\u3093\uFF09\u30025.0 \u3067\u306F\u3059\u3079\u3066\u306E\u884C\u306B\u306A\u308A\u307E\u3059\u3002\u3069\u3061\u3089\u3067\u3082 1 \u884C\u3060\u3051\u306B\u3059\u308B\u306B\u306F\u6DFB\u5B57\u3092\u66F8\u304D\uFF08$postUpdate(\`${list}.\${index}\u2026\`)\uFF09\u3001\u3069\u3061\u3089\u3067\u3082\u3059\u3079\u3066\u306E\u884C\u306B\u3059\u308B\u306B\u306F\u4E00\u89A7\u3092\u540D\u6307\u3057\u307E\u3059\uFF08$postUpdate("${list}")\uFF09\u3002\uFF08docs/migration-v5.ja.md#post-update-wildcard\uFF09`,
-  v5StorageKey: (value) => `<wcs-storage key="${value}">: 5.0 \u3067\u306F\u3001\u30AD\u30FC\u306F storage-key \u3060\u3051\u306B\u306A\u308A\u307E\u3059\uFF08React \u3068 Vue \u306F key \u3092\u81EA\u5206\u306E\u3082\u306E\u306B\u3057\u307E\u3059\uFF09\u3002storage-key="${value}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
-  v5StorageKeyBinding: () => `<wcs-storage> \u306E key: \u2014 5.0 \u3067\u306F\u3001\u30AD\u30FC\u306F storageKey \u3060\u3051\u306B\u306A\u308A\u307E\u3059\u3002\u540C\u3058\u30D1\u30B9\u3067 storageKey: \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
-  v5AttrOn: (name) => `attr.${name}: \u306F\u30CF\u30F3\u30C9\u30E9\u3092\u6587\u5B57\u5217\u3067\u66F8\u304D\u3001\u30D6\u30E9\u30A6\u30B6\u304C\u305D\u308C\u3092\u30B3\u30FC\u30C9\u3068\u3057\u3066\u5B9F\u884C\u3057\u307E\u3059\u30025.0 \u306F attr.on*: \u3092\u62D2\u307F\u307E\u3059\u3002\u30A4\u30D9\u30F3\u30C8\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: ${name}: \u306B state \u306E\u30E1\u30BD\u30C3\u30C9\u3002\uFF08docs/migration-v5.ja.md#attr-on\uFF09`,
-  v5TriggerBeforeInput: (input) => `trigger: \u304C ${input}: \u3088\u308A\u524D\u306B\u66F8\u304B\u308C\u3066\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F\u66F8\u3044\u305F\u9806\u306B\u5F53\u305F\u308B\u306E\u3067\u30014.x \u3067\u306F\u771F\u306E trigger \u304C ${input} \u306E\u5C4A\u304F\u524D\u306B\u767A\u706B\u3057\u307E\u3059\u30025.0 \u306F\u8981\u7D20\u306E\u5165\u529B\u3092\u5148\u306B\u5F53\u3066\u307E\u3059\u3002\u3069\u3061\u3089\u3067\u3082\u52D5\u304F\u3088\u3046\u306B\u3001trigger: \u3092\u6700\u5F8C\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\uFF08docs/migration-v5.ja.md#inputs-before-commands\uFF09`,
-  v5BehaviorRemoved: (name) => `$behavior \u306E ${name}: false \u2014 5.0 \u3067\u3053\u306E\u30AA\u30D7\u30B7\u30E7\u30F3\u306F\u7121\u304F\u306A\u308A\u307E\u3059\uFF08\u5E38\u306B\u6709\u52B9\u306B\u306A\u308A\u307E\u3059\uFF09\u3002\u5916\u3057\u3066\u3001\u30DA\u30FC\u30B8\u3092\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002\uFF08docs/migration-v5.ja.md#behavior-removed\uFF09`,
+  storageKeyRemoved: (value, kept) => `<wcs-storage key="${value}">: 5.0 \u304B\u3089\u3001\u30AD\u30FC\u306F storage-key \u3060\u3051\u3067\u3001key \u306F\u8AAD\u307E\u308C\u307E\u305B\u3093 \u2014 ${kept === null || kept === "" ? "\u3053\u306E\u8981\u7D20\u306B\u306F\u30AD\u30FC\u304C\u7121\u304F\u3001\u4F55\u3082\u8AAD\u307F\u8FBC\u307E\u305A\u3001\u4F55\u3082\u4FDD\u5B58\u3057\u307E\u305B\u3093" : `\u3053\u306E\u8981\u7D20\u306F "${kept}" \u306B\u5024\u3092\u7F6E\u304D\u307E\u3059\uFF084.x \u306F key \u3092\u4F7F\u3044\u307E\u3057\u305F\uFF09`}\u3002storage-key="${value}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
+  storageKeyBinding: () => `<wcs-storage> \u306E key: \u2014 5.0 \u304B\u3089\u3001"key" \u306F <wcs-storage> \u306E\u30E1\u30F3\u30D0\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08#38\u3002\u305D\u306E\u675F\u7E1B\u304C\u5931\u6557\u3057\u3066\u5831\u544A\u3055\u308C\u307E\u3059\uFF09\u3002\u540C\u3058\u30D1\u30B9\u3067 storageKey: \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
+  storageKeyAttrBinding: () => `<wcs-storage> \u306E attr.key: \u2014 5.0 \u304B\u3089\u3001\u5C5E\u6027 key \u306F\u8AAD\u307E\u308C\u305A\u3001\u3053\u306E\u675F\u7E1B\u3067\u306F\u8981\u7D20\u306B\u30AD\u30FC\u304C\u5165\u308A\u307E\u305B\u3093\uFF08\u4F55\u3082\u8AAD\u307F\u8FBC\u307E\u305A\u3001\u4F55\u3082\u4FDD\u5B58\u3057\u307E\u305B\u3093\uFF09\u3002\u540C\u3058\u30D1\u30B9\u3067 storageKey: \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
+  storageValidateAfterValue: () => `<wcs-storage> \u306E validate: \u304C value: \u306E\u5F8C\u306B\u3042\u308A\u307E\u3059\u3002\u675F\u7E1B\u306F\u66F8\u3044\u305F\u9806\u306B\u5F53\u305F\u308B\u306E\u3067\u3001\u6700\u521D\u306B\u8AAD\u307F\u8FBC\u3093\u3060\u5024\u306F\u3001\u78BA\u304B\u3081\u308B\u524D\u306B state \u306B\u5165\u308A\u307E\u3059\uFF08\u8981\u7D20\u304C\u62D2\u3093\u3067\u3082\u3001state \u306B\u306F\u6B8B\u308A\u307E\u3059\uFF09\u3002validate: \u3092 value: \u306E\u524D\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
+  storageKeySpread: (path) => `"...: ${path}" \u306F\u30014.x \u307E\u3067\u306F "${path}.key" \u3092 <wcs-storage> \u306E\u30AD\u30FC\u3068\u3057\u3066\u6E21\u3057\u3066\u3044\u307E\u3057\u305F\u30025.0 \u304B\u3089\u3001\u8981\u7D20\u306E\u30AD\u30FC\u306F storageKey \u3060\u3051\u306A\u306E\u3067\u3001\u3053\u306E\u8981\u7D20\u306B\u306F\u30AD\u30FC\u304C\u7121\u304F\u3001\u4F55\u3082\u8AAD\u307F\u8FBC\u307E\u305A\u3001\u4F55\u3082\u4FDD\u5B58\u3057\u307E\u305B\u3093\u3002\u30B9\u30ED\u30C3\u30C8\u306E\u540D\u524D\u3092 "${path}.storageKey" \u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#storage-key\uFF09`,
   htmlSinkInput: (binding, control, path) => `"${binding}" \u306F\u3001\u5229\u7528\u8005\u304C <${control}> \u306B\u6253\u3063\u305F\u6587\u5B57\uFF08\u305D\u306E value: \u304C\u540C\u3058\u30D1\u30B9\u306B\u66F8\u304D\u623B\u3057\u307E\u3059\uFF09\u3092\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u3068\u3057\u3066\u30DA\u30FC\u30B8\u306B\u5165\u308C\u307E\u3059: <b> \u306F\u592A\u5B57\u306B\u306A\u308A\u3001<img src=x onerror=\u2026> \u306F\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8D70\u3089\u305B\u3001\u6253\u3063\u305F\u3082\u306E\u3068\u306F\u9055\u3046\u3082\u306E\u304C\u8868\u793A\u3055\u308C\u307E\u3059 \u2014 \u30D5\u30A3\u30EB\u30BF\u304C\u6D88\u6BD2\u3059\u308B\u306E\u3067\u306A\u3051\u308C\u3070\u3002\u30C6\u30AD\u30B9\u30C8\u3068\u3057\u3066\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08textContent: ${path}\uFF09`,
   eventBeforeBinding: (tag, output, attribute) => `<${tag}> \u306F ${attribute}="\u2026" \u5C5E\u6027\u304B\u3089\u81EA\u5206\u3067\u59CB\u307E\u308B\u306E\u3067\u3001state \u306E\u30D5\u30A1\u30A4\u30EB\u304C\u8AAD\u307F\u8FBC\u307E\u308C\u3066 "eventToken.${output}:" \u3092\u675F\u306D\u308B\u3088\u308A\u524D\u306B\u63A5\u7D9A\u3057\u307E\u3059: \u6700\u521D\u306E ${output}${tag === "wcs-sse" ? "\uFF08\u30B9\u30C8\u30EA\u30FC\u30E0\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306A\u3069\uFF09" : " "}\u306F\u30C8\u30FC\u30AF\u30F3\u304C\u4ED8\u304F\u524D\u306B\u9001\u3089\u308C\u3066\u5931\u308F\u308C\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002${attribute} \u3092 state \u304B\u3089\u4E0E\u3048\u3066\u304F\u3060\u3055\u3044\uFF08${attribute}: <\u30D1\u30B9> \u2014 \u30DA\u30FC\u30B8\u3092\u675F\u306D\u3066\u304B\u3089\u59CB\u307E\u308A\u307E\u3059\uFF09\u3002\u307E\u305F\u306F\u51FA\u529B\u3092\u30D7\u30ED\u30D1\u30C6\u30A3\u3068\u3057\u3066\u3082\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08${output}: <\u30D1\u30B9> \u306F\u8981\u7D20\u306E\u5024\u3092 state \u306B\u5165\u308C\u307E\u3059\uFF09`,
   radioNameShared: (name, binding) => `\u884C\u3054\u3068\u306E\u30E9\u30B8\u30AA\u304C\u3059\u3079\u3066 name="${name}" \u306B\u306A\u308B\u306E\u3067\u3001\u30D6\u30E9\u30A6\u30B6\u306F\u5168\u90E8\u306E\u884C\u306E\u30E9\u30B8\u30AA\u3092 1 \u3064\u306E\u30B0\u30EB\u30FC\u30D7\u306B\u3057\u307E\u3059\u3002\u30DA\u30FC\u30B8\u5168\u4F53\u3067 1 \u3064\u3057\u304B\u9078\u3070\u308C\u305F\u72B6\u614B\u306B\u306A\u3089\u305A\u3001\u8868\u793A\u306F\u6700\u521D\u306E\u63CF\u753B\u304B\u3089\u884C\u3054\u3068\u306E\u5024\u3068\u98DF\u3044\u9055\u3044\u307E\u3059\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\uFF09\u3002${binding === "radio" ? "\u884C\u3054\u3068\u306B\u9055\u3046 name \u3092\u675F\u306D\u308B\uFF08attr.name: .<\u884C\u3054\u3068\u306B\u9055\u3046\u30D5\u30A3\u30FC\u30EB\u30C9>\uFF09\u304B\u3001name \u3092\u5916\u3057\u3066\u304F\u3060\u3055\u3044\uFF08radio: \u306F name \u304C\u7121\u304F\u3066\u3082\u3001\u540C\u3058\u30D1\u30B9\u306B\u675F\u306D\u305F\u30E9\u30B8\u30AA\u3092\u9078\u629E\u306B\u5408\u308F\u305B\u307E\u3059\uFF09" : "\u884C\u3054\u3068\u306B\u9055\u3046 name \u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044\uFF08attr.name: .<\u884C\u3054\u3068\u306B\u9055\u3046\u30D5\u30A3\u30FC\u30EB\u30C9>\uFF09\u3002\u884C\u3092\u307E\u305F\u3044\u3067 1 \u3064\u3092\u9078\u3070\u305B\u308B\u306A\u3089\u3001\u5168\u90E8\u3092 1 \u3064\u306E\u30D1\u30B9\u306B\u675F\u306D\u307E\u3059\uFF08value: .<\u884C\u306E id>; radio: <\u30D1\u30B9>\uFF09"}`,
-  numberWrittenAsString: (path, left, asNumber) => `"${path}" \u306F state \u3067\u306F\u6570\u5024\u3067\u3059\u304C\u3001value: \u304C\u66F8\u304D\u623B\u3059\u306E\u306F\u8981\u7D20\u306E\u6301\u3064\u6587\u5B57\u5217\u3067\u3059\u30025 \u3068\u5165\u529B\u3057\u305F\u5F8C\u306E state \u306F "5" \u3067\u3001"5" + 1 \u306F "51" \u306B\u306A\u308A\u307E\u3059\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\uFF09\u3002\u66F8\u304D\u623B\u3059\u3068\u304D\u306B\u6570\u5024\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${asNumber ? `valueAsNumber: ${path}\u3001\u307E\u305F\u306F` : ""}\u5DE6\u8FBA\u306E\u5165\u529B\u30D5\u30A3\u30EB\u30BF ${left}|number: ${path}\uFF08|int\u30FB|float \u3082\uFF09\u30025.0 \u306F\u3001\u6570\u5024\u306E\u5165\u529B\u306E\u53CC\u65B9\u5411\u306E value: \u306B\u6570\u5024\u3092\u66F8\u304B\u305B\u307E\u3059\uFF08docs/migration-v5.ja.md#number-input\uFF09`,
+  numberWrittenAsString: (path, left, asNumber) => `"${path}" \u306F state \u3067\u306F\u6570\u5024\u3067\u3059\u304C\u3001value: \u304C\u66F8\u304D\u623B\u3059\u306E\u306F\u8981\u7D20\u306E\u6301\u3064\u6587\u5B57\u5217\u3067\u3059\u30025 \u3068\u5165\u529B\u3057\u305F\u5F8C\u306E state \u306F "5" \u3067\u3001"5" + 1 \u306F "51" \u306B\u306A\u308A\u307E\u3059\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\uFF09\u3002\u66F8\u304D\u623B\u3059\u3068\u304D\u306B\u6570\u5024\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${asNumber ? `valueAsNumber: ${path}\u3001\u307E\u305F\u306F` : ""}\u5DE6\u8FBA\u306E\u5165\u529B\u30D5\u30A3\u30EB\u30BF ${left}|number: ${path}\uFF08|int\u30FB|float \u3082\uFF09\u30025.0 \u304B\u3089\u306F\u3001<input type="number"> \u306E value: \u306F\u305D\u308C\u3060\u3051\u3067\u6570\u5024\u3092\u66F8\u304D\u307E\u3059\uFF08docs/migration-v5.ja.md#number-input\uFF09`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke ? `${prop}: \u306F\u53CC\u65B9\u5411\u3067 1 \u6253\u9375\u3054\u3068\u306B\u66F8\u304D\u623B\u3057\u3001\u51FA\u529B\u30D5\u30A3\u30EB\u30BF "${filters}" \u306F\u305D\u306E\u305F\u3073\u306B state \u306E\u5024\u3092\u6574\u5F62\u3057\u3066\u6B04\u3078\u66F8\u304D\u76F4\u3057\u307E\u3059\u3002\u5165\u529B\u4E2D\u306E\u6B04\u304C\u66F8\u304D\u63DB\u308F\u308A\uFF08\u30AD\u30E3\u30EC\u30C3\u30C8\u306F\u672B\u5C3E\u3078\u98DB\u3073\u3001IME \u306E\u5909\u63DB\u306F\u9014\u5207\u308C\u307E\u3059\uFF09\u3001state \u304C\u53D7\u3051\u53D6\u308B\u306E\u3082\u6B04\u306E\u6574\u5F62\u6E08\u307F\u306E\u6587\u5B57\u3067\u3059\uFF08\u51FA\u529B\u30D5\u30A3\u30EB\u30BF\u306F\u66F8\u304D\u623B\u3057\u3067\u5143\u306B\u623B\u308A\u307E\u305B\u3093\uFF09\u3002\u6574\u5F62\u3057\u305F\u6587\u5B57\u306F\u5225\u306E\u8981\u7D20\u306B\u8868\u793A\u3059\u308B\u3001\u6B04\u306E\u78BA\u5B9A\u3067\u66F8\u304D\u623B\u3057\u3066 setter \u3067\u6574\u5F62\u3059\u308B\uFF08${prop}#onchange:\uFF09\u3001\u307E\u305F\u306F\u4E00\u65B9\u5411\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}#ro: ${rhs}\uFF09` : `${prop}: \u306F\u53CC\u65B9\u5411\u3067\u3059\u304C\u3001\u51FA\u529B\u30D5\u30A3\u30EB\u30BF "${filters}" \u306F\u66F8\u304D\u623B\u3057\u3067\u5143\u306B\u623B\u308A\u307E\u305B\u3093\u3002\u8981\u7D20\u304C\u66F8\u304D\u623B\u3059\u306E\u306F\u8868\u793A\u3057\u3066\u3044\u308B\u6574\u5F62\u6E08\u307F\u306E\u5024\u3067\u3001\u6B21\u306F\u305D\u306E\u5024\u306B\u30D5\u30A3\u30EB\u30BF\u304C\u639B\u304B\u308A\u307E\u3059\u3002\u5DE6\u8FBA\u306E\u5165\u529B\u30D5\u30A3\u30EB\u30BF\u3067\u5143\u306B\u623B\u3059\uFF08${left}|<\u30D5\u30A3\u30EB\u30BF>: \u2026\uFF09\u3001\u6574\u5F62\u3057\u305F\u5024\u306F\u5225\u306E\u8981\u7D20\u306B\u8868\u793A\u3059\u308B\u3001\u307E\u305F\u306F\u4E00\u65B9\u5411\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}#ro: ${rhs}\uFF09`,
   bodyBinding: (tag, attribute) => `<${tag}> \u306E ${attribute} \u306F\u675F\u7E1B\u3055\u308C\u307E\u305B\u3093\u3002<wcs-state> \u304C\u675F\u306D\u308B\u306E\u306F <body> \u306E\u4E2D\u3067\u3001<body> \u3068 <html> \u305D\u306E\u3082\u306E\u306F\u675F\u306D\u306A\u3044\u306E\u3067\u3001\u3053\u3053\u306B\u66F8\u3044\u305F\u675F\u7E1B\u306F\u4F55\u3082\u3057\u307E\u305B\u3093\uFF08\u30A4\u30D9\u30F3\u30C8\u306E\u30CF\u30F3\u30C9\u30E9\u306F\u8D70\u3089\u305A\u3001class. / attr. \u306A\u3069\u306F\u66F8\u304B\u308C\u307E\u305B\u3093\uFF09\u3002\u675F\u7E1B\u3092 <body> \u306E\u4E2D\u306E\u8981\u7D20\uFF08\u5305\u3080\u8981\u7D20\u30FB<main>\uFF09\u3078\u79FB\u3059\u304B\u3001\u5024\u3092 $connectedCallback \u3084 $watch \u306E\u30CF\u30F3\u30C9\u30E9\u304B\u3089\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\uFF08document.documentElement.lang = \u2026\uFF09`,
   linkHandler: (property, handler) => `<wcs-link> \u306E "${property}:" \u306F "${handler}" \u3092\u547C\u3073\u307E\u305B\u3093\u3002<wcs-link> \u81EA\u8EAB\u306F display: none \u3067\u3001\u5229\u7528\u8005\u304C\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u306E\u306F\u30EA\u30F3\u30AF\u304C\u81EA\u5206\u306E\u96A3\u306B\u4F5C\u308B <a> \u306A\u306E\u3067\u3001\u30A4\u30D9\u30F3\u30C8\u306F\u30DB\u30B9\u30C8\u306B\u5C4A\u304D\u307E\u305B\u3093\u3002\u30CF\u30F3\u30C9\u30E9\u306F\u3001\u30EA\u30F3\u30AF\u306E\u4E2D\u306E\u8981\u7D20\uFF08\u5B50\u306F <a> \u306E\u4E2D\u3078\u79FB\u308A\u307E\u3059\uFF09\u304B\u3001\u30EA\u30F3\u30AF\u3092\u56F2\u3080\u8981\u7D20\u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044\u3002\u30CF\u30F3\u30C9\u30E9\u304B\u3089\u9077\u79FB\u3059\u308B\u306A\u3089\u3001router \u306E navigateUrl \u306B\u66F8\u304D\u307E\u3059\uFF08<wcs-router> \u306E data-wcs="navigateUrl: \u2026"\uFF09`,
@@ -13663,7 +14538,6 @@ var ja = {
   },
   frequencyInvalid: (tag, value, suggested) => `frequency="${value}" \u306F\u6B63\u306E\u6570\u5024\u3067\u306F\u306A\u3044\u306E\u3067\u3001<${tag}> \u306F\u3053\u308C\u3092\u300C\u6307\u5B9A\u306A\u3057\u300D\u3068\u3057\u3066\u8AAD\u307F\u3001\u30BB\u30F3\u30B5\u30FC\u306F\u30D6\u30E9\u30A6\u30B6\u306E\u65E2\u5B9A\u306E\u983B\u5EA6\u3067\u52D5\u304D\u307E\u3059\uFF08\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\uFF09\u3002${suggested === null ? "\u6B63\u306E\u6570\u5024\uFF08Hz\uFF09\u3092\u66F8\u304F\u304B\u3001\u65E2\u5B9A\u306E\u983B\u5EA6\u3067\u3088\u3051\u308C\u3070\u5C5E\u6027\u3092\u5916\u3057\u3066\u304F\u3060\u3055\u3044" : `\u6570\u5024\u3060\u3051\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044: frequency="${suggested}"`}`,
   targetSelector: (tag, value) => `<${tag}> \u306E target \u306F CSS \u30BB\u30EC\u30AF\u30BF\u3067\u3059\u3002target="${value}" \u306F <${value}> \u8981\u7D20\u3092\u9078\u3073\u307E\u3059\u304C\u3001\u3053\u306E\u6587\u66F8\u306B\u305D\u306E\u8981\u7D20\u306F\u7121\u304F\u3001id="${value}" \u306E\u8981\u7D20\u304C\u3042\u308A\u307E\u3059\u3002\u5BFE\u8C61\u304C\u898B\u3064\u304B\u3089\u306A\u3044\u306E\u3067\u3001${TARGET_EFFECT_JA[tag] ?? "\u8981\u7D20\u306F\u4F55\u3082\u3057\u307E\u305B\u3093"}\u3002id \u3092\u6307\u3059\u306A\u3089 target="#${value}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
-  commandEventArgument: (property, token, tag, method, more) => `"${property}: ${token}" \u306F\u30C8\u30FC\u30AF\u30F3\u3092\u30A4\u30D9\u30F3\u30C8\u304B\u3089\u76F4\u63A5 emit \u3059\u308B\u306E\u3067\u3001\u53D7\u3051\u5074\u306E\u30B3\u30DE\u30F3\u30C9\u306F\u30A4\u30D9\u30F3\u30C8\u3092\u7B2C 1 \u5F15\u6570\u3068\u3057\u3066\u547C\u3070\u308C\u307E\u3059\u3002<${tag}> \u306E ${method}() \u306F\u5F15\u6570\u3092\u53D6\u308B\u30B3\u30DE\u30F3\u30C9\u3067\u3001${method}(event) \u306B\u306A\u308A\u307E\u3059${more > 0 ? `\uFF08\u307B\u304B\u306B ${more} \u4EF6\u306E\u53D7\u3051\u5074\u3082\u540C\u3058\u3067\u3059\uFF09` : ""}\u3002state \u306E\u30E1\u30BD\u30C3\u30C9\u304B\u3089 emit \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 ${property}: <\u30E1\u30BD\u30C3\u30C9> \u3068\u66F8\u304D\u3001<\u30E1\u30BD\u30C3\u30C9>() { this.${token}.emit(\u2026) } \u3067 ${method}() \u304C\u53D7\u3051\u53D6\u308B\u5024\u3092\u6E21\u3057\u307E\u3059\uFF08\u6E21\u3059\u5024\u304C\u7121\u3051\u308C\u3070\u5F15\u6570\u306A\u3057\u3067 emit \u3057\u307E\u3059\uFF09\u30025.0 \u306F\u3001\u3053\u306E\u76F4\u7D50\u306E\u5F62\u3092\u5F15\u6570\u306A\u3057\u3067 emit \u3057\u307E\u3059\uFF08docs/migration-v5.ja.md#command-event-argument\uFF09`,
   outputPathWritten: (path, tag, member, commands) => `"${path}" \u306F <${tag}> \u306E\u51FA\u529B "${member}" \u306B\u675F\u306D\u3066\u3042\u308A\u307E\u3059\u3002\u51FA\u529B\u306F\u8981\u7D20\u304C\u66F8\u304F\u3082\u306E\u3067\u3001\u30B9\u30AF\u30EA\u30D7\u30C8\u306E\u66F8\u304D\u8FBC\u307F\u306F\u8981\u7D20\u306B\u5C4A\u304D\u307E\u305B\u3093\u3002true \u3092\u4EE3\u5165\u3057\u3066\u3082\u8981\u7D20\u306F\u4F55\u3082\u305B\u305A\u3001\u30DA\u30FC\u30B8\u3060\u3051\u304C\u305D\u3046\u306A\u3063\u305F\u3053\u3068\u306B\u3057\u307E\u3059\u3002${commands.length === 0 ? `<${tag}> \u306B\u30B3\u30DE\u30F3\u30C9\u306F\u7121\u304F\u3001\u3053\u306E\u5024\u306F\u8981\u7D20\u304C\u77E5\u3089\u305B\u308B\u3082\u306E\u3067\u3059\u3002\u4EE3\u5165\u3092\u5916\u3057\u3066\u304F\u3060\u3055\u3044` : `\u8981\u7D20\u306B\u306F\u30B3\u30DE\u30F3\u30C9\u3067\u983C\u3093\u3067\u304F\u3060\u3055\u3044\uFF08${commands.join("\u30FB")} \u2014 command.<\u30E1\u30BD\u30C3\u30C9>: $command.<\u540D\u524D> \u3092\u675F\u306D\u3001\u3053\u3053\u3067 this.$command.<\u540D\u524D>.emit() \u3092\u547C\u3076\uFF09\u3002"${path}" \u306F\u8981\u7D20\u304C\u66F8\u304D\u307E\u3059`}`,
   filterUnknown: (n) => `\u30D5\u30A3\u30EB\u30BF "${n}" \u306F\u7D44\u307F\u8FBC\u307F\u30D5\u30A3\u30EB\u30BF\u306B\u5B58\u5728\u3057\u307E\u305B\u3093`,
   filterRemoved: (n, c) => `\u30D5\u30A3\u30EB\u30BF "${n}" \u306F 4.0 \u3067\u5916\u308C\u307E\u3057\u305F\uFF08"${c}" \u306E 3.x \u306E\u65E7\u540D\uFF09\u3002"${c}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
@@ -13689,21 +14563,26 @@ var ja = {
   arrayIndexAssign: (sp) => `\u914D\u5217\u30A4\u30F3\u30C7\u30C3\u30AF\u30B9\u3078\u306E\u76F4\u63A5\u4EE3\u5165\u306F\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u66F4\u65B0\u3092\u30C8\u30EA\u30AC\u30FC\u3057\u307E\u305B\u3093\u3002this["${sp}"] \u306E\u3088\u3046\u306A\u30C9\u30C3\u30C8\u30D1\u30B9\u4EE3\u5165\u3001\u307E\u305F\u306F with() \u3068\u518D\u4EE3\u5165\u3092\u4F7F\u7528\u3057\u3066\u304F\u3060\u3055\u3044\u3002`,
   inPlaceAlias: (a, src, t) => `"${a}" \u306F ${src}\uFF08state \u306E\u5024\u305D\u306E\u3082\u306E\uFF09\u3067\u3059\u3002\u305D\u308C\u3092\u901A\u3057\u305F\u5909\u66F4\u306F\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u66F4\u65B0\u3092\u30C8\u30EA\u30AC\u30FC\u305B\u305A\u3001\u540C\u3058\u5024\u3092\u66F8\u304D\u623B\u3057\u3066\u3082\u4E00\u89A7\u306E\u884C\u306F\u8FFD\u52A0\u30FB\u524A\u9664\u30FB\u7F6E\u304D\u63DB\u3048\u3055\u308C\u307E\u305B\u3093\u3002\u65B0\u3057\u3044\u5024\u3092\u4F5C\u3063\u3066 ${t} \u306B\u4EE3\u5165\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${a}.with(i, item) / [...${a}, item] / { ...${a}, key: value }\uFF09`,
   inPlaceChange: (src, t) => `${src} \u306F state \u306E\u5024\u3092\u305D\u306E\u5834\u3067\u5909\u3048\u308B\u306E\u3067\u3001\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u66F4\u65B0\u3092\u30C8\u30EA\u30AC\u30FC\u3057\u307E\u305B\u3093\u3002\u65B0\u3057\u3044\u5024\u3092\u4F5C\u3063\u3066 ${t} \u306B\u4EE3\u5165\u3057\u3066\u304F\u3060\u3055\u3044`,
-  tagMemberUnknown: (prop, tag) => `"${prop}" \u306F <${tag}> \u306E wcBindable \u30E1\u30F3\u30D0\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u5BA3\u8A00\u306B\u7121\u3044\u30E1\u30F3\u30D0\u30FC\u3078\u306E\u675F\u7E1B\u3092 #38 \u3067\u62D2\u307F\u3001root \u3067\u306F state \u304C\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u307E\u3059\uFF09`,
+  tagMemberUnknown: (prop, tag) => `"${prop}" \u306F <${tag}> \u306E wcBindable \u30E1\u30F3\u30D0\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u5BA3\u8A00\u306B\u7121\u3044\u30E1\u30F3\u30D0\u30FC\u3078\u306E\u675F\u7E1B\u3092 #38 \u3067\u62D2\u307F\u3001\u305D\u306E\u675F\u7E1B\u304C\u5931\u6557\u3057\u3066\u5831\u544A\u3055\u308C\u307E\u3059\uFF09`,
+  tagDefinitionUnread: (tag, bindings) => `<${tag}> \u306E\u5B9A\u7FA9\uFF08\u30AF\u30E9\u30B9\u3068\u3001\u305D\u306E static wcBindable\uFF09\u3092 lint \u306F\u8AAD\u3081\u3066\u3044\u306A\u3044\u306E\u3067\u3001\u3053\u306E\u8981\u7D20\u306E\u675F\u7E1B\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093: ${bindings.join("\u3001")}\u3002\u8981\u7D20\u304C\u5BA3\u8A00\u3057\u3066\u3044\u306A\u3044\u30E1\u30F3\u30D0\u30FC\u306E\u675F\u7E1B\u306F\u5B9F\u884C\u6642\u306B\u5931\u6557\u3057\uFF08#38\uFF09\u3001\u51FA\u529B\u3060\u3051\u306E\u30E1\u30F3\u30D0\u30FC\u306B\u675F\u306D\u305F\u30D1\u30B9\u3078\u66F8\u3044\u3066\u3082\u8981\u7D20\u306B\u306F\u5C4A\u304D\u307E\u305B\u3093\u3002lint \u304C\u8AAD\u3080\u306E\u306F\u3001\u30DA\u30FC\u30B8\u304C\u76F8\u5BFE\u30D1\u30B9\u3067\u8AAD\u307F\u8FBC\u3080\u30B9\u30AF\u30EA\u30D7\u30C8\u3084\u90E8\u54C1\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u4E2D\u306E\u5B9A\u7FA9\uFF08static wcBindable \u306F\u30EA\u30C6\u30E9\u30EB\u3067\u66F8\u304B\u308C\u305F\u3082\u306E\uFF09\u3067\u3001/ \u304B\u3089\u59CB\u307E\u308B\u30D1\u30B9\u306F wcs-validate --root=<\u30B5\u30A4\u30C8\u306E\u30EB\u30FC\u30C8> \u3092\u4ED8\u3051\u305F\u3068\u304D\u3060\u3051\u8AAD\u307F\u307E\u3059\u3002\u30D1\u30C3\u30B1\u30FC\u30B8\u3084 URL \u304B\u3089\u6765\u308B\u8981\u7D20\u306F\u3001\u5B9F\u884C\u6642\u306B\u3060\u3051\u691C\u67FB\u3055\u308C\u307E\u3059`,
   nameAlias: (written, canonical) => `"${written}" \u306F 4.0 \u3067\u5916\u308C\u307E\u3057\u305F\uFF08"${canonical}" \u306E 3.x \u306E\u65E7\u540D\u3067\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u3093\u3060\u6642\u70B9\u3067 throw \u3057\u307E\u3059\uFF09\u3002"${canonical}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   declarationAliasRead: (alias, canonical) => `"${alias}" \u306F 4.0 \u3067\u5916\u308C\u305F\u5BA3\u8A00\u30AD\u30FC\uFF08"${canonical}" \u306E 3.x \u306E\u65E7\u540D\uFF09\u306A\u306E\u3067\u3001this["${alias}"] \u306F undefined \u306B\u306A\u308A\u307E\u3059\u3002\u5BA3\u8A00\u306F this \u3092\u901A\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093 \u2014 "${canonical}" \u3092\u8AAD\u3093\u3067\u3082 undefined \u3067\u3059${canonical === "$stream" ? "\uFF08\u30B9\u30C8\u30EA\u30FC\u30E0\u306E\u72B6\u614B\u306F $streamStatus\u30FB$streamError \u3067\u8AAD\u307F\u307E\u3059\uFF09" : ""}`,
   declarationAlias: (alias, canonical) => `\u5BA3\u8A00\u30AD\u30FC "${alias}" \u306F 4.0 \u3067\u5916\u308C\u307E\u3057\u305F\uFF08"${canonical}" \u306E 3.x \u306E\u65E7\u540D\u3067\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B throw \u3057\u307E\u3059\uFF09\u3002"${canonical}" \u3068\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   declarationAliasInVolume: (alias, canonical, mountPath) => `\u5BA3\u8A00\u30AD\u30FC "${alias}" \u306F 4.0 \u3067\u5916\u308C\u307E\u3057\u305F\uFF08"${canonical}" \u306E 3.x \u306E\u65E7\u540D\uFF09\u3002\u30DC\u30EA\u30E5\u30FC\u30E0\uFF08mount="${mountPath}"\uFF09\u3067\u306F\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u63A5\u304E\u6728\u3092\u62D2\u3093\u3067 console.error \u3067\u5831\u544A\u3057\u307E\u3059\uFF08\u3053\u306E state \u306F\u6728\u306B\u8F09\u308A\u307E\u305B\u3093\uFF09\u3002"${canonical}" \u3082\u30DC\u30EA\u30E5\u30FC\u30E0\u3067\u306F\u5BA3\u8A00\u3067\u304D\u306A\u3044\u306E\u3067\u3001root \u306E state \u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044`,
   behaviorNotObject: (keys) => `$behavior \u306F { ${keys.map((k) => `${k}?`).join(", ")} } \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B throw \u3057\u307E\u3059\uFF09`,
   behaviorKeyUnknown: (key, keys, suggestion2) => `"${key}" \u306F $behavior \u306E\u30AD\u30FC\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08${keys.join("\u30FB")} \u306E ${keys.length} \u3064\u3060\u3051\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B throw \u3057\u307E\u3059\uFF09${suggestion2}`,
+  behaviorKeyRemoved: (key) => `"${key}" \u306F 5.0 \u3067\u5916\u308C\u305F $behavior \u306E\u30AD\u30FC\u3067\u3059\uFF08${key === "sameValueGuard" ? "\u540C\u5024\u30AC\u30FC\u30C9\u306F\u5E38\u306B\u6709\u52B9" : "\u65B9\u5411\u3092\u898B\u308B\u521D\u671F\u540C\u671F\u306F\u5E38\u306B\u6709\u52B9\u3067\u3001#init= \u306F\u3044\u3064\u3067\u3082\u66F8\u3051\u307E\u3059"}\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B throw \u3057\u307E\u3059\uFF09\u3002\u5916\u3057\u3066\u304F\u3060\u3055\u3044\u3002\uFF08docs/migration-v5.ja.md#behavior-removed\uFF09`,
   behaviorValueType: (key, type) => `$behavior \u306E "${key}" \u306F ${type === "boolean" ? "true \u304B false" : type} \u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B throw \u3057\u307E\u3059\uFF09`,
   configInVolume: (key, mountPath) => `${key} \u306F\u30DC\u30EA\u30E5\u30FC\u30E0\uFF08mount="${mountPath}"\uFF09\u3067\u306F\u5BA3\u8A00\u3067\u304D\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u63A5\u304E\u6728\u3092\u62D2\u307F\u3001console.error \u3067\u5831\u544A\u3057\u307E\u3059 \u2014 \u3053\u306E state \u306F\u6728\u306B\u8F09\u308A\u307E\u305B\u3093\uFF09\u3002root \u306E state \u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044 \u2014 \u30DC\u30EA\u30E5\u30FC\u30E0\u306F root \u306E\u30A8\u30F3\u30B8\u30F3\u306B\u63A5\u304E\u6728\u3055\u308C\u307E\u3059`,
   featuresNotArray: () => `$features \u306F\u5F8C\u4ED8\u3051\u306E\u540D\u524D\u306E\u914D\u5217\u3067\u3042\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\uFF08\u4F8B: ["temporal", "formats"]\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B throw \u3057\u307E\u3059\uFF09`,
   featureUnknown: (name, names2, suggestion2) => `"${name}" \u306F\u5F8C\u4ED8\u3051\u306E\u540D\u524D\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08${names2.join("\u30FB")}\uFF09${suggestion2}`,
+  featureRemoved: (name) => `"${name}" \u306F 5.0 \u3067\u5916\u308C\u305F\u5F8C\u4ED8\u3051\u3067\u3059\uFF084.34 \u304C 5.0 \u306E\u5909\u66F4\u3092\u77E5\u3089\u305B\u305F\u3082\u306E\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u5F8C\u4ED8\u3051\u3067\u306A\u3044\u540D\u524D\u3068\u540C\u3058\u306B\u5931\u6557\u3057\u307E\u3059\uFF09\u3002\u5916\u3057\u3066\u304F\u3060\u3055\u3044\u3002\uFF08docs/migration-v5.ja.md#v5-migration-removed\uFF09`,
   volumeDeclarationRejected: (key, mountPath) => `${key} \u306F\u30DC\u30EA\u30E5\u30FC\u30E0\uFF08mount="${mountPath}"\uFF09\u3067\u306F\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u63A5\u304E\u6728\u3092\u62D2\u3093\u3067 console.error \u3067\u5831\u544A\u3057\u307E\u3059\uFF08\u3053\u306E state \u306F\u6728\u306B\u8F09\u308A\u307E\u305B\u3093\uFF09\u3002root \u306E state \u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044`,
   volumeDeclarationNotRun: (key, mountPath) => `${key} \u306F\u30DC\u30EA\u30E5\u30FC\u30E0\uFF08mount="${mountPath}"\uFF09\u3067\u306F\u5B9F\u884C\u3055\u308C\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F console.warn \u3067\u77E5\u3089\u305B\u3001\u3053\u306E\u5BA3\u8A00\u3092\u7121\u8996\u3057\u307E\u3059 \u2014 root \u306E state \u306E\u3082\u306E\u3067\u3059\uFF09\u3002root \u306E state \u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044`,
   partPathMissing: (path, tag, key, prop, object) => `<${tag}> \u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u30D1\u30B9 "${path}" \u306F\u89E3\u6C7A\u3057\u307E\u305B\u3093: "${key}" \u306F\u90E8\u54C1\u306E state \u306E\u30AD\u30FC\u3067\u306F\u306A\u304F\u3001\u6E21\u3055\u308C\u3066\u3082\u304A\u3089\u305A\uFF08${prop}.${key}: \u2026\uFF09\u3001${object === null ? `\u90E8\u54C1\u306F\u3069\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3082\u30DE\u30A6\u30F3\u30C8\u3055\u308C\u3066\u3044\u307E\u305B\u3093\uFF08${prop}: \u2026\uFF09` : `\u30DE\u30A6\u30F3\u30C8\u5148\u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\uFF08"${object}"\uFF09\u306B\u3082\u3042\u308A\u307E\u305B\u3093`}\u3002\u90E8\u54C1\u306E\u4E2D\u306E\u8AAD\u307F\u306F\u30DE\u30A6\u30F3\u30C8\u5148\u3078\u843D\u3061\u3066\u4F55\u3082\u5931\u6557\u3057\u306A\u3044\u306E\u3067\u3001\u8868\u793A\u306F\u7A7A\u306B\u306A\u308A\u307E\u3059\uFF08\u5B9F\u884C\u6642\u3082 [wcs/binding-path-missing] \u3067\u77E5\u3089\u305B\u307E\u3059\uFF09`,
   partPathOfPage: (key, prop) => `\u3002"${key}" \u306F\u30DA\u30FC\u30B8\u306E state \u306E\u30D1\u30B9\u3067\u3059: \u90E8\u54C1\u304B\u3089\u306F\u8AAD\u3081\u306A\u3044\u306E\u3067\u3001\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\uFF08${prop}.${key}: ${key}\uFF09`,
+  partTemplateUnread: (tag, reason) => `<${tag}> \u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u3092 lint \u306F\u8AAD\u3081\u3066\u3044\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u4E2D\u306E\u30D1\u30B9\u306F\u691C\u67FB\u3057\u3066\u3044\u307E\u305B\u3093\uFF08\u7DB4\u308A\u3092\u8AA4\u3063\u305F\u30D1\u30B9\u306F\u3001\u90E8\u54C1\u306E\u4E2D\u3067\u306F\u7A7A\u306E\u6B04\u306B\u306A\u308B\u3060\u3051\u3067\u3001\u4F55\u3082\u8A00\u308F\u308C\u307E\u305B\u3093\uFF09\u3002lint \u304C\u8AAD\u3080\u306E\u306F\u3001\u90E8\u54C1\u306E\u30AF\u30E9\u30B9\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u4E2D\u306E 1 \u3064\u306E\u6587\u5B57\u5217\u30EA\u30C6\u30E9\u30EB\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u3067\u3001${reason === "expression" ? "\u3053\u308C\u306F ${\u2026} \u3067\u7D44\u307F\u7ACB\u3066\u3066\u3044\u307E\u3059\u3002\u30DE\u30FC\u30AF\u30A2\u30C3\u30D7\u3092 1 \u3064\u306E\u6587\u5B57\u5217\u3067\u66F8\u304F\u3068\u691C\u67FB\u3055\u308C\u307E\u3059\uFF08\u30B9\u30BF\u30A4\u30EB\u306A\u3069\u306F ${\u2026} \u3067\u5DEE\u3057\u8FBC\u307E\u305A\u3001adoptedStyleSheets \u3084\u5225\u306E\u8981\u7D20\u3067\u5165\u308C\u308B\uFF09" : "\u3053\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306B\u306F <wcs-state bind-component> \u3092\u6301\u3064\u6587\u5B57\u5217\u304C\u8907\u6570\u3042\u308A\u3001\u3069\u308C\u304C <" + tag + "> \u306E\u3082\u306E\u304B\u5206\u304B\u308A\u307E\u305B\u3093\u3002\u90E8\u54C1\u3054\u3068\u306B\u30D5\u30A1\u30A4\u30EB\u3092\u5206\u3051\u308B\u3068\u691C\u67FB\u3055\u308C\u307E\u3059"}`,
+  htmlInForeignContent: (element2, root, inTemplate) => `<${element2}> \u306F <${root}> \u306E\u4E2D\u306B\u6B8B\u308A\u307E\u305B\u3093: \u30D6\u30E9\u30A6\u30B6\u306E HTML \u30D1\u30FC\u30B5\u306F\u305D\u306E\u524D\u3067 <${root}> \u3092\u9589\u3058\u3001<${element2}> \u3068\u3001\u305D\u306E\u5F8C\u308D\u304B\u3089 </${root}> \u307E\u3067\u3092 ${root === "svg" ? "SVG" : "MathML"} \u306E\u5916\u306B\u7F6E\u304D\u307E\u3059${inTemplate ? '\u3002\u4E2D\u306E <template> \u306E\u5916\u306B\u3082\u51FA\u308B\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u3068 {{ }} \u306F\u51FA\u305F\u5148\u3067\u8AAD\u307E\u308C\u307E\u3059\uFF08\u884C\u306E ".name" \u306E\u3088\u3046\u306A\u30D1\u30B9\u306F\u305D\u3053\u3067 wcs/wildcard-rank \u306B\u306A\u308A\u3001state \u306E\u521D\u671F\u5316\u304C\u5931\u6557\u3057\u307E\u3059\uFF09' : ""}\u3002${root === "svg" ? "<svg> \u306E\u4E2D\u306B\u306F SVG \u306E\u8981\u7D20\uFF08<text>\u30FB<tspan>\u30FB<g>\uFF09\u3092\u66F8\u304F\u304B\u3001HTML \u306F <foreignObject> \u306E\u4E2D\u306B\u5165\u308C\u3066\u304F\u3060\u3055\u3044" : '<math> \u306E\u4E2D\u306B\u306F MathML \u306E\u8981\u7D20\u3092\u66F8\u304F\u304B\u3001HTML \u306F <mtext> \u304B <annotation-xml encoding="text/html"> \u306E\u4E2D\u306B\u5165\u308C\u3066\u304F\u3060\u3055\u3044'}`,
   dccBindComponent: (tag) => `<${tag} data-wc-definition> \u306E\u4E2D\u306E <wcs-state> \u306B bind-component \u304C\u3042\u308A\u307E\u3059\u3002DCC \u306E state \u306F\u5B9A\u7FA9\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u3082\u306E\u3067\u3001\u30A4\u30F3\u30B9\u30BF\u30F3\u30B9\u3054\u3068\u306B\u8AAD\u307F\u8FBC\u307E\u308C\u307E\u3059\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u3053\u306E\u5B9A\u7FA9\u3092\u62D2\u307F\uFF08a <wcs-state bind-component> cannot define a component\uFF09\u3001<${tag}> \u306F\u3069\u306E\u30DA\u30FC\u30B8\u3067\u3082\u5B9A\u7FA9\u3055\u308C\u307E\u305B\u3093\u3002bind-component \u3092\u5916\u3059\u304B\u3001\u30AF\u30E9\u30B9\u306E\u90E8\u54C1\u3068\u3057\u3066\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`,
   dccSecondState: (tag) => `<${tag} data-wc-definition> \u306B 2 \u3064\u76EE\u306E <wcs-state> \u304C\u3042\u308A\u307E\u3059\u3002\u5B9A\u7FA9\u306E state \u306F 1 \u3064\u3067\u3059: \u305D\u308C\u305E\u308C\u304C\u30BF\u30B0\u3092\u5B9A\u7FA9\u3057\u3088\u3046\u3068\u3057\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F 2 \u3064\u76EE\u3092\u62D2\u307F\u307E\u3059\uFF08<${tag}> is already defined\uFF09\u3002\u30A4\u30F3\u30B9\u30BF\u30F3\u30B9\u3067\u3082 2 \u3064\u76EE\u306E root \u3068\u3057\u3066\u62D2\u307E\u308C\u307E\u3059\u30021 \u3064\u306B\u307E\u3068\u3081\u3066\u304F\u3060\u3055\u3044`,
   dccListNotArray: (key) => `${key} \u306F state \u306E\u30E1\u30F3\u30D0\u30FC\u540D\u306E\u30EA\u30B9\u30C8\u3067\u3059\uFF08${key}: ["name", \u2026]\uFF09\u3002\u30EA\u30B9\u30C8\u3067\u306A\u3044\u3068\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u3053\u306E\u5B9A\u7FA9\u3092\u62D2\u307F\u3001\u30BF\u30B0\u306F\u3069\u306E\u30DA\u30FC\u30B8\u3067\u3082\u5B9A\u7FA9\u3055\u308C\u307E\u305B\u3093`,
@@ -13724,7 +14603,7 @@ var ja = {
   nativeCommandUnknown: (method, tag, allowed) => `"${method}" \u306F\u30CD\u30A4\u30C6\u30A3\u30D6\u306E <${tag}> \u306B command \u3067\u547C\u3079\u308B\u30E1\u30BD\u30C3\u30C9\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08\u547C\u3079\u308B\u306E\u306F ${allowed}\u3002\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u521D\u671F\u5316\u3067 wcs/token-misconfigured \u3092\u6295\u3052\u307E\u3059\uFF09`,
   spreadNoBindable: (tag) => `'...'\uFF08spread\uFF09\u306F <${tag}> \u306B\u6709\u52B9\u306A wcBindable \u5BA3\u8A00\u304C\u5FC5\u8981\u3067\u3059 \u2014 \u3053\u306E\u30BF\u30B0\u306F\u5BA3\u8A00\u3092\u6301\u305F\u306A\u3044\u305F\u3081\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u30A8\u30E9\u30FC\u3092\u9001\u51FA\u3057\u307E\u3059`,
   tagEventTokenKeyUnknown: (name, tag, declared) => `eventToken \u306E\u30AD\u30FC "${name}" \u306F <${tag}> \u306E wcBindable \u30D7\u30ED\u30D1\u30C6\u30A3\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u751F DOM \u30A4\u30D9\u30F3\u30C8\u540D\u306F\u767A\u706B\u3057\u307E\u305B\u3093 \u2014 \u30D7\u30ED\u30D1\u30C6\u30A3\u540D\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u5BA3\u8A00\u6E08\u307F: ${declared}\uFF09`,
-  handleBoundAsValue: (name, tag) => `<${tag}> \u306E "${name}" \u306F\u751F\u304D\u305F\u30EA\u30BD\u30FC\u30B9\uFF08\u30CF\u30F3\u30C9\u30EB\uFF09\u3067\u3001\u5024\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002state \u306E\u30D1\u30B9\u306B\u675F\u306D\u308B\u3068\u3001\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u3084 SSR \u306B\u8F09\u3089\u306A\u3044\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u304C state \u306B\u5165\u308A\u307E\u3059 \u2014 eventToken.${name}: \u3067\u53D7\u3051\u3001\u30B3\u30DE\u30F3\u30C9\u306E\u5F15\u6570\u3068\u3057\u3066\u6B21\u306E\u8981\u7D20\u3078\u76F4\u63A5\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\u30025.0 \u306F\u3001\u30D1\u30B9\u306B\u675F\u306D\u305F handle \u3092\u62D2\u307F\u307E\u3059\uFF08docs/migration-v5.ja.md#handle-as-value\uFF09`,
+  handleBoundAsValue: (name, tag) => `<${tag}> \u306E "${name}" \u306F\u751F\u304D\u305F\u30EA\u30BD\u30FC\u30B9\uFF08\u30CF\u30F3\u30C9\u30EB\uFF09\u3067\u3001\u5024\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002@wcstack/state 5.0 \u306F\u30D1\u30B9\u306B\u675F\u306D\u307E\u305B\u3093\uFF08#55\u3002\u305D\u306E\u675F\u7E1B\u304C\u5931\u6557\u3057\u3066\u5831\u544A\u3055\u308C\u307E\u3059\uFF09\u2014 eventToken.${name}: \u3067\u53D7\u3051\u3001\u30B3\u30DE\u30F3\u30C9\u306E\u5F15\u6570\u3068\u3057\u3066\u6B21\u306E\u8981\u7D20\u3078\u76F4\u63A5\u6E21\u3057\u3066\u304F\u3060\u3055\u3044\uFF08docs/migration-v5.ja.md#handle-as-value\uFF09`,
   ariaAttrUnknown: (name) => `"${name}" \u306F WAI-ARIA \u306E\u5C5E\u6027\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002setAttribute \u306F\u305D\u306E\u307E\u307E\u66F8\u304D\u8FBC\u307F\u307E\u3059\u304C\u3001\u652F\u63F4\u6280\u8853\u306B\u306F\u9ED9\u3063\u3066\u7121\u8996\u3055\u308C\u307E\u3059`,
   liveRegionInserted: (attribute, by, condition) => `\u3053\u306E\u30E9\u30A4\u30D6\u30EA\u30FC\u30B8\u30E7\u30F3\uFF08${attribute}\uFF09\u306F\u3001${by === "route" ? "<wcs-route> \u306B\u5165\u3063\u305F\u3068\u304D" : by === "for" ? "for: \u306E\u884C\u304C\u8DB3\u3055\u308C\u305F\u3068\u304D" : "\u679D\u304C\u73FE\u308C\u305F\u3068\u304D"}\u306B\u6587\u3054\u3068\u633F\u5165\u3055\u308C\u307E\u3059\uFF08${condition === null ? "\u6587\u3092\u66F8\u3044\u3066\u6301\u3063\u3066\u3044\u307E\u3059" : `\u6587\u306F\u6761\u4EF6 "${condition}" \u304C\u8AAD\u3080\u3082\u306E\u306B\u675F\u306D\u3066\u3042\u308A\u3001\u679D\u306F\u305D\u306E\u6587\u3068\u4E00\u7DD2\u306B\u73FE\u308C\u307E\u3059`}\uFF09\u3002\u30B9\u30AF\u30EA\u30FC\u30F3\u30EA\u30FC\u30C0\u30FC\u304C\u8AAD\u307F\u4E0A\u3052\u308B\u306E\u306F\u30DA\u30FC\u30B8\u306B\u3042\u308B\u30EA\u30FC\u30B8\u30E7\u30F3\u306E\u6587\u304C\u5909\u308F\u3063\u305F\u3068\u304D\u306A\u306E\u3067\u3001\u3053\u306E\u6587\u306F\u8AAD\u307F\u4E0A\u3052\u3089\u308C\u307E\u305B\u3093\uFF08\u633F\u5165\u3057\u305F\u3068\u304D\u306B\u8AAD\u307F\u4E0A\u3052\u3089\u308C\u308B\u306E\u306F role="alert" \u3060\u3051\u3067\u3059\uFF09\u2014 \u805E\u304B\u305B\u305F\u3044\u77E5\u3089\u305B\u306F\u3001\u5E38\u306B\u30DA\u30FC\u30B8\u306B\u3042\u308B\u30EA\u30FC\u30B8\u30E7\u30F3\u306B\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044: \u30EA\u30FC\u30B8\u30E7\u30F3\u306F${by === "route" ? "\u30EB\u30FC\u30C8" : " template "}\u306E\u5916\u306B\u7F6E\u304D\u3001textContent: \u3092\u77E5\u3089\u305B\u308B\u6587\u306B\u675F\u306D\u3001\u77E5\u3089\u305B\u308B\u3053\u3068\u304C\u7121\u3044\u3068\u304D\u306F\u7A7A\u306B\u3059\u308B`,
   didYouMean: (c) => `\u3002\u3082\u3057\u304B\u3057\u3066: "${c}"`,
@@ -13736,12 +14615,11 @@ var ja = {
   inputNestedWrite: (tag, input, path, example) => `<${tag}> \u306E\u5165\u529B "${input}" \u306B "${path}" \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u304C\u3001\u30DA\u30FC\u30B8\u306F\u305D\u306E\u4E0B\uFF08"${example}"\uFF09\u3078\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F "${path}" \u81EA\u8EAB\u3078\u306E\u4EE3\u5165\u3067\u3057\u304B\u5F53\u3066\u76F4\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u4E0B\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306F <${tag}> \u306B\u5C4A\u304D\u307E\u305B\u3093 \u2014 \u30D5\u30A3\u30FC\u30EB\u30C9\u3092\u30D1\u30B9\u3067\u8AAD\u3093\u3067\u65B0\u3057\u3044\u5024\u3092\u8FD4\u3059 getter\uFF08\`this["${example}"]\`\u30FB\`$getAll\`\uFF09\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044: \u8981\u7D20\u306E\u5024\u3082\u53D7\u3051\u53D6\u308B\u306A\u3089\u3001setter \u3092\u6DFB\u3048\u305F\u30A2\u30AF\u30BB\u30B5\u30DA\u30A2\u3092 ${input}#init=element: <getter> \u3067\u3002\u8981\u7D20\u306E\u5024\u3092\u53D7\u3051\u53D6\u3089\u306A\u3044\u306A\u3089\u3001\u4E00\u65B9\u5411\u306B ${input}#ro: <getter> \u3067\uFF08setter \u3082 #ro \u3082\u7121\u3044\u3068\u3001\u8981\u7D20\u304C\u77E5\u3089\u305B\u308B\u5024\u306E\u66F8\u304D\u623B\u3057\u304C getter \u306B\u62D2\u307E\u308C\u307E\u3059 \u2014 wcs/path-readonly\uFF09\u3002\u307E\u305F\u306F\u3001\u4E0B\u3078\u66F8\u304B\u305A\u306B "${path}" \u3092\u5DEE\u3057\u66FF\u3048\u308B\u304B\u3001<${tag}> \u306B\u306F\u5225\u306E\u30AD\u30FC\u3092\u675F\u306D\u3066\u3001\u6E21\u3057\u305F\u3044\u3068\u304D\u306B\u305D\u306E\u30AD\u30FC\u3078\u30B3\u30D4\u30FC\u3092\u4EE3\u5165\u3057\u3066\u304F\u3060\u3055\u3044\uFF08getter \u306F "${path}" \u306E\u4E0B\u3078\u306E\u66F8\u304D\u8FBC\u307F\u306E\u305F\u3073\u306B\u8AAD\u307F\u76F4\u3055\u308C\u308B\u306E\u3067\u3001<wcs-storage> \u306F\u305D\u306E\u305F\u3073\u306B\u4FDD\u5B58\u3057\u307E\u3059\uFF09`,
   inputNestedWriteOneShot: (tag, input, path, example) => `<${tag}> \u306E\u5165\u529B "${input}" \u306B "${path}" \u3092\u675F\u306D\u3066\u3044\u307E\u3059\u304C\u3001\u30DA\u30FC\u30B8\u306F\u305D\u306E\u4E0B\uFF08"${example}"\uFF09\u3078\u66F8\u304D\u8FBC\u3093\u3067\u3044\u307E\u3059\u3002\u675F\u7E1B\u306F "${path}" \u81EA\u8EAB\u3078\u306E\u4EE3\u5165\u3067\u3057\u304B\u5F53\u3066\u76F4\u3055\u308C\u305A\u3001<${tag}> \u306F\u8981\u6C42\u306E\u305F\u3073\u306B "${input}" \u3092 null \u306B\u623B\u3059\u306E\u3067\u3001\u6B21\u306E\u8981\u6C42\u306F "${input}" \u306A\u3057\u3067\u9001\u3089\u308C\u307E\u3059 \u2014 \u8981\u6C42\u3092\u59CB\u3081\u308B\u30CF\u30F3\u30C9\u30E9\u3067\u65B0\u3057\u3044\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3092\u4F5C\u3063\u3066\u4EE3\u5165\u3057\uFF08\`this.submitBody = { \u2026 }\`\uFF09\u3001\u305D\u308C\u3092\u675F\u306D\u3066\u304F\u3060\u3055\u3044`,
   devtoolsAfterState: () => `@wcstack/devtools/auto \u306F @wcstack/state/auto \u3088\u308A\u5148\u306B\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044\uFF08\u5F8C\u304B\u3089\u3060\u3068\u3001DevTools \u306E\u30BF\u30A4\u30E0\u30E9\u30A4\u30F3\u306F\u4ED8\u3044\u305F\u6642\u70B9\u304B\u3089\u59CB\u307E\u308A\u307E\u3059\u3002\u65E2\u306B\u3042\u308B\u914D\u7DDA\u306F 4.0 \u304C\u9001\u308A\u76F4\u3057\u307E\u3059\uFF09`,
-  baseHrefMissing: () => `@wcstack/router \u3092\u4F7F\u3046 SPA \u306B\u306F <head> \u5185\u306E <base href="/">\uFF08\u307E\u305F\u306F\u305D\u308C\u3092\u4F5C\u308B <head> \u306E\u540C\u671F\u30B9\u30AF\u30EA\u30D7\u30C8 \u2014 basename \u306B\u30ED\u30B1\u30FC\u30EB\u3092\u7F6E\u304F\u5F62\uFF09\u304C\u5FC5\u8981\u3067\u3059\uFF08\u7121\u3044\u3068\u30C7\u30A3\u30FC\u30D7\u30EA\u30F3\u30AF\u3067 basename \u304C\u8AA4\u5C0E\u51FA\u3055\u308C\u307E\u3059\uFF09\u30025.0 \u306F basename \u3092\u5C0E\u304D\u307E\u305B\u3093\uFF08docs/migration-v5.ja.md#base-href\uFF09`,
   routerOutletMisplaced: () => `\u3053\u306E <wcs-outlet> \u306F <wcs-router> \u306E\u76F4\u5F8C\u306B\u7121\u3044\u306E\u3067\u3001\u3069\u306E router \u3082\u4F7F\u3044\u307E\u305B\u3093\u3002router \u306F\u81EA\u5206\u306E\u76F4\u5F8C\u306E\u8981\u7D20\u3060\u3051\u3092 outlet \u3068\u3057\u3066\u4F7F\u3044\u3001\u305D\u3053\u306B <wcs-outlet> \u304C\u7121\u3051\u308C\u3070\u81EA\u524D\u306E outlet \u3092\u4F5C\u308A\u307E\u3059\u3002\u30EB\u30FC\u30C8\u306F router \u306E\u76F4\u5F8C\u306B\u63CF\u304B\u308C\u3001\u3053\u306E outlet \u306F\u7A7A\u306E\u307E\u307E\u3067\u3059 \u2014 <wcs-router> \u306E\u76F4\u5F8C\u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044`,
   linkQueryKeyIgnored: (toKeys, named) => `\u3053\u306E <wcs-link> \u306E to \u304C\u4ED8\u3051\u308B\u30AD\u30FC\uFF08${toKeys}\uFF09\u306F\u3001\u3069\u308C\u3082 query-keys\uFF08${named}\uFF09\u306B\u3042\u308A\u307E\u305B\u3093\u3002query-keys \u306E\u3042\u308B\u30EA\u30F3\u30AF\u306F\u540D\u6307\u3057\u305F\u30AD\u30FC\u3060\u3051\u3092\u6BD4\u3079\u308B\u306E\u3067\u3001\u30EA\u30F3\u30AF\u81EA\u8EAB\u306E\u30AF\u30A8\u30EA\u306F\u5224\u5B9A\u306B\u52B9\u304B\u305A\u3001${named} \u304C\u5408\u3048\u3070 ${toKeys} \u304C\u4F55\u3067\u3082\u73FE\u5728\u306E\u30EA\u30F3\u30AF\u306B\u306A\u308A\u307E\u3059 \u2014 \u3053\u3046\u66F8\u3044\u305F\u30BF\u30D6\u306F\u540C\u6642\u306B\u3059\u3079\u3066\u73FE\u5728\u306B\u306A\u308A\u307E\u3059\u3002\u30EA\u30F3\u30AF\u304C\u8868\u3059\u30AD\u30FC\u3092\u540D\u6307\u3057\u3066\u304F\u3060\u3055\u3044\uFF08query-keys="${toKeys}"\uFF09`,
   signalsDualEntry: (later, earlier, versions) => versions !== null ? `"${later}" \u3068 "${earlier}" \u306F @wcstack/signals \u306E 2 \u3064\u306E\u7248\uFF08${versions[0]} \u3068 ${versions[1]}\uFF09\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u305D\u308C\u305E\u308C\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u306A\u30B3\u30A2\u3092\u6301\u3061\u307E\u3059\u3002\u7247\u65B9\u306E signal \u3092\u3082\u3046\u7247\u65B9\u306E effect \u306F\u8FFD\u308F\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u9593\u3067\u753B\u9762\u304C\u66F4\u65B0\u3055\u308C\u306A\u304F\u306A\u308A\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u30021 \u3064\u306E\u7248\u3092\u8AAD\u307F\u8FBC\u307F\u3001\u3059\u3079\u3066\u306E\u540D\u524D\u3092 1 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 @wcstack/signals/dom \u304C\u3059\u3079\u3066\u3092\u6301\u3061\u307E\u3059` : `"${later}" \u3068 "${earlier}" \u306F @wcstack/signals \u306E 2 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u3067\u3001\u3053\u3053\u3067\u306F\u305D\u308C\u305E\u308C\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u306A\u30B3\u30A2\u3092\u6301\u3061\u307E\u3059\uFF08\u30A8\u30F3\u30C8\u30EA\u3054\u3068\u306B\u675F\u306D\u308B CDN \u2014 esm.run\u30FBjsDelivr \u306E +esm\u30FBesm.sh \u2014 \u304B\u3001\u30D3\u30EB\u30C9\u306E\u9055\u3046\u30D5\u30A1\u30A4\u30EB\uFF09\u3002\u7247\u65B9\u306E signal \u3092\u3082\u3046\u7247\u65B9\u306E effect \u306F\u8FFD\u308F\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u9593\u3067\u753B\u9762\u304C\u66F4\u65B0\u3055\u308C\u306A\u304F\u306A\u308A\u3001\u4F55\u3082\u77E5\u3089\u305B\u307E\u305B\u3093\u3002\u3059\u3079\u3066\u306E\u540D\u524D\u3092 1 \u3064\u306E\u30A8\u30F3\u30C8\u30EA\u304B\u3089 import \u3057\u3066\u304F\u3060\u3055\u3044 \u2014 @wcstack/signals/dom \u304C\u3059\u3079\u3066\u3092\u6301\u3061\u307E\u3059`,
   signalsImportMapBoth: () => `\u3053\u306E import map \u306F @wcstack/signals \u3068 @wcstack/signals/dom \u306E\u4E21\u65B9\u3092\u5272\u308A\u5F53\u3066\u3066\u3044\u307E\u3059\u3002CDN \u3067\u306F\u5404\u30A8\u30F3\u30C8\u30EA\u304C\u30EA\u30A2\u30AF\u30C6\u30A3\u30D6\u30B3\u30A2\u3092\u6301\u3064\u306E\u3067\u3001@wcstack/signals \u3092 import \u3059\u308B\u30E2\u30B8\u30E5\u30FC\u30EB\uFF08\u3053\u306E\u30DA\u30FC\u30B8\u306E\u3082\u306E\u3067\u3082\u3001\u8AAD\u307F\u8FBC\u3080 .js \u3067\u3082\uFF09\u304C 2 \u3064\u76EE\u306E\u30B3\u30A2\u3092\u6301\u3061\u3001\u5883\u754C\u3067\u53CD\u5FDC\u304C\u58CA\u308C\u307E\u3059\u3002@wcstack/signals/dom \u3060\u3051\u3092\u5272\u308A\u5F53\u3066\u3066\u304F\u3060\u3055\u3044\uFF08\u30B3\u30A2\u306E\u5168\u90E8\u3092 export \u3057\u307E\u3059\uFF09`,
-  tagPackageMissing: (tags, pkg, url) => `${tags.map((t) => `<${t}>`).join("\u30FB")} \u306F ${pkg} \u306E\u30BF\u30B0\u3067\u3059\u304C\u3001\u3053\u306E\u30DA\u30FC\u30B8\u306F ${pkg} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u8981\u7D20\u306F\u5B9A\u7FA9\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u306F\u5F85\u3061\u7D9A\u3051\u3066\u4F55\u3082\u8D77\u304D\u305A\u3001\u30B3\u30F3\u30BD\u30FC\u30EB\u306B\u3082\u4F55\u3082\u51FA\u307E\u305B\u3093 \u2014 <script type="module" src="${url}"></script> \u3067\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044`,
+  tagPackageMissing: (tags2, pkg, url) => `${tags2.map((t) => `<${t}>`).join("\u30FB")} \u306F ${pkg} \u306E\u30BF\u30B0\u3067\u3059\u304C\u3001\u3053\u306E\u30DA\u30FC\u30B8\u306F ${pkg} \u306E\u30B9\u30AF\u30EA\u30D7\u30C8\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u3002\u8981\u7D20\u306F\u5B9A\u7FA9\u3055\u308C\u306A\u3044\u306E\u3067\u3001\u305D\u306E\u675F\u7E1B\u306F\u5F85\u3061\u7D9A\u3051\u3066\u4F55\u3082\u8D77\u304D\u305A\u3001\u30B3\u30F3\u30BD\u30FC\u30EB\u306B\u3082\u4F55\u3082\u51FA\u307E\u305B\u3093 \u2014 <script type="module" src="${url}"></script> \u3067\u8AAD\u307F\u8FBC\u3093\u3067\u304F\u3060\u3055\u3044`,
   linkRouterMissing: (to, n) => `\u3053\u306E\u30DA\u30FC\u30B8\u306B\u306F <wcs-router> \u304C\u7121\u3044\u306E\u3067\u3001\u3053\u306E <wcs-link to="${to}">${n > 1 ? `\uFF08\u3068\u30DA\u30FC\u30B8\u306E\u307B\u304B\u306E ${n - 1} \u500B\uFF09` : ""}\u306F\u63A5\u7D9A\u3057\u305F\u6642\u70B9\u3067 "[@wcstack/router] wcs-link is not connected to a router." \u3092\u6295\u3052\u3001\u30EA\u30F3\u30AF\u306F\u96A0\u308C\u307E\u3059\uFF08display: none\uFF09\u3002router \u306E\u7121\u3044\u30DA\u30FC\u30B8\u3067\u306F <a href="${to}"> \u3068\u66F8\u304F\u304B\u3001<wcs-router> \u3092\u7F6E\u3044\u3066\u304F\u3060\u3055\u3044`,
   lintVersionBehind: (spec, version3, minor, lint) => `\u3053\u306E\u30DA\u30FC\u30B8\u306F ${spec} \u3092\u56FA\u5B9A\u3057\u3066\u3044\u307E\u3059\u304C\u3001\u3053\u306E lint \u306E\u898F\u5247\uFF08@wcstack ${lint}\uFF09\u3088\u308A\u65B0\u3057\u3044 minor \u3067\u3059\u3002${minor} \u3067\u52A0\u308F\u3063\u305F\u898F\u5247\u306F\u691C\u67FB\u3055\u308C\u305A\u3001${minor} \u306E\u6B63\u3057\u3044\u66F8\u304D\u65B9\u304C error \u306B\u306A\u308B\u3053\u3068\u3082\u3042\u308A\u307E\u3059 \u2014 @wcstack/lint \u3092 ${version3} \u306B\u4E0A\u3052\u3066\u304F\u3060\u3055\u3044\uFF08npm i -D @wcstack/lint@${version3}\u3002VS Code \u306E\u62E1\u5F35\u306F ${minor} \u306B\u5BFE\u5FDC\u3059\u308B\u7248\u3078\uFF09`,
   routeBareMustache: (inLayout) => inLayout ? `\u30EC\u30A4\u30A2\u30A6\u30C8\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8\u306E\u76F4\u4E0B\u306E\u30C6\u30AD\u30B9\u30C8\u306E {{ }} \u306F\u3001\u9077\u79FB\u3067\u306F\u675F\u306D\u3089\u308C\u307E\u305B\u3093 \u2014 \u8981\u7D20\u3067\u5305\u3093\u3067\u304F\u3060\u3055\u3044\uFF08<span>{{ \u2026 }}</span>\uFF09` : `<wcs-route> \u306E\u76F4\u4E0B\u306E\u30C6\u30AD\u30B9\u30C8\u306E {{ }} \u306F\u3001\u6700\u521D\u306B\u7740\u3044\u305F\u30EB\u30FC\u30C8\u3067\u3057\u304B\u675F\u306D\u3089\u308C\u307E\u305B\u3093\u3002\u9077\u79FB\u3067\u5165\u3063\u305F\u30EB\u30FC\u30C8\u3067\u306F\u66F8\u3044\u305F\u307E\u307E\u306E\u6587\u5B57\u304C\u51FA\u307E\u3059 \u2014 \u8981\u7D20\u3067\u5305\u3093\u3067\u304F\u3060\u3055\u3044\uFF08<h1>{{ \u2026 }}</h1>\uFF09`,
@@ -13782,6 +14660,10 @@ var ja = {
         return `$trackDependency("${p}") \u306B "**" \u306F\u6E21\u305B\u307E\u305B\u3093\u3002\u4F9D\u5B58\u306E\u767B\u9332\u306F\u5C55\u958B\u5F8C\u306E\u5177\u4F53\u30D1\u30B9\uFF08\u56FA\u5B9A\u672C\u6570\u306E "*"\uFF09\u306B\u5BFE\u3057\u3066\u306E\u307F\u6210\u7ACB\u3057\u307E\u3059`;
       case "listKeys":
         return `$listKeys \u306E\u30AD\u30FC "${p}" \u306B "**" \u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u30AD\u30FC\u4ED8\u304D\u30EA\u30B9\u30C8\u306F 1 \u672C\u306E\u5177\u4F53\u30EA\u30B9\u30C8\u30D1\u30B9\u3067\u3059 \u2014 \u6DF1\u3055\u3054\u3068\u306B\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u4F8B: "nodes.*.children"\uFF09`;
+      case "eqPath":
+        return `$eqPath(path, "${p}") \u306E\u9375\u306E\u30D1\u30B9\u306B "**" \u306F\u6E21\u305B\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u547C\u3076\u305F\u3073\u306B throw \u3057\u3001\u305D\u306E getter \u3092\u8AAD\u3080\u675F\u7E1B\u306F\u3069\u306E\u884C\u3067\u3082\u5931\u6557\u3057\u307E\u3059\uFF09\u3002\u518D\u5E30 getter \u306E\u4E2D\u3067\u306F\u9375\u3092\u8AAD\u3093\u3067\u304B\u3089\u6BD4\u3079\u3066\u304F\u3060\u3055\u3044: this.$eq(path, this["${p}"])`;
+      case "eqIndex":
+        return `$eqIndex("${p}") \u306B "**" \u306F\u6E21\u305B\u307E\u305B\u3093\uFF08\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u547C\u3076\u305F\u3073\u306B throw \u3057\u307E\u3059\uFF09\u3002$eqIndex \u306E\u30D1\u30B9\u306F\u5177\u4F53\u30D1\u30B9\uFF08\u56FA\u5B9A\u672C\u6570\u306E "*"\uFF09\u3067\u3059`;
       default:
         return `"${p}" \u306F "**" \u3092\u542B\u307F\u307E\u3059\u304C\u3001\u3053\u306E state \u306B\u306F $recursion \u5BA3\u8A00\u304C\u3042\u308A\u307E\u305B\u3093\u3002$recursion = { "<anchor>": "<repeat>" }\uFF08\u4F8B: { "nodes.*": "children.*" }\uFF09\u3092\u5BA3\u8A00\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u5BA3\u8A00\u304C\u7121\u3044\u3068\u3001\u30E9\u30F3\u30BF\u30A4\u30E0\u306F\u8AAD\u307F\u8FBC\u307F\u6642\u306B #1101 \u3067 throw \u3057\u3001state \u306F\u521D\u671F\u5316\u306B\u5931\u6557\u3057\u307E\u3059\uFF09`;
     }
@@ -13881,8 +14763,13 @@ var en = {
   wildcardRank: (subject, needed, available) => `${subject} needs ${needed} enclosing loop level(s) but the current scope provides ${available}`,
   wildcardOtherList: (p, over, loop) => `"${p}" ranges over the rows of "${over}", but the enclosing "for" template at that level renders "${loop}" (4.0 throws when the binding is established). A "*" in a binding is the row of the loop around it \u2014 read a row of another list in a getter, with $resolve(path, indexes)`,
   outerInTemplate: (prop) => `"${prop}:" replaces its element, so it cannot be used inside a "for" / "if" template (a row or branch keeps its nodes by position; 4.0 throws at init). Bind innerHTML: on a wrapper element instead`,
-  directNotEvent: (prop) => `The #direct modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
-  delegatedCurrentTarget: (suggested, eventName, handler) => `"${eventName}" bindings are delegated to the root, so event.currentTarget in "${handler}" is the root, not this element. Write "${suggested}:" to keep the listener on the element, or find the element with event.target.closest(...). 5.0 puts the listener on the element by default (docs/migration-v5.md#event-delegation)`,
+  eventModifierNotEvent: (modifier, prop) => `The #${modifier} modifier applies only to event bindings (on*:); it is ignored on "${prop}"`,
+  attrHandler: (name) => `attr.${name}: writes a handler as a string, which the browser runs as code. @wcstack/state 5.0 refuses the binding, and the page fails to initialize (the script-guard add-on, which the full entries install). Bind the event instead: ${name.toLowerCase()}: with a method of the state`,
+  commandRequiresUnset: (tag, method, token, inputs) => `"${method}" of <${tag}> is carried out only while ${quoteEn(inputs)} ${inputs.length === 1 ? "is" : "are"} truthy (wc-bindable's requires), and this element neither binds nor sets ${inputs.length === 1 ? "it" : "them"} in its markup: unless a script sets ${inputs.length === 1 ? "it" : "them"}, $command.${token} is refused ([wcs/command-not-ready]). Bind ${inputs[0]} (${inputs[0]}: <path>), or set it in the markup.`,
+  commandRequiresUnchecked: (emitter, token, tag, method, members, paths) => `"${emitter}" emits $command.${token} without reading ${quoteEn(paths)}. "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? "is" : "are"} truthy: a call before then is refused, and what it carries is lost ([wcs/command-not-ready]). Check it first (if (!${thisRead(paths[0])}) return;)`,
+  commandRequiresUnguarded: (event, token, tag, method, members, paths) => `on${event}: $command.${token} emits on every ${event}, while "${method}" of <${tag}> is carried out only while ${quoteEn(members)} (bound to ${quoteEn(paths)}) ${members.length === 1 ? "is" : "are"} truthy: a call before then is refused ([wcs/command-not-ready]). Disable the element until then (disabled: ${paths[0]}|not), or emit from a method that checks it`,
+  syncModifierRemoved: (modifier) => `The #${modifier} modifier was removed in 5.0: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. @wcstack/state 5.0 refuses the binding as an unknown modifier, and the page fails to initialize. Take it out (docs/migration-v5.md#sync-removed)`,
+  delegatedCurrentTarget: (suggested, eventName, handler) => `A "${eventName}" binding with #delegate is run by the root's listener, so event.currentTarget in "${handler}" is the root, not this element. Take #delegate out \u2014 write "${suggested}:" \u2014 to listen on the element, or find the element with event.target.closest(...)`,
   getterCycle: (cycle) => `Path getters form a dependency cycle: ${cycle}`,
   updatedCallbackUnbound: (p) => `$renderedCallback is binding-driven. "${p}" is not bound anywhere in this document, so this branch never runs. Use $watch to react without depending on what is rendered`,
   onHandlerThis: (name) => `The $on handler "${name}" uses this. A $on handler receives the state as its first argument (\`${name}(state, event) { state.x = \u2026 }\`) and this is undefined, so this.\u2026 throws when it is called \u2014 unlike $watch handlers and methods`,
@@ -13900,7 +14787,7 @@ var en = {
       case "online":
         return `${head} (going offline or coming back does not re-evaluate it). Bind <wcs-network>'s offline instead`;
       case "scroll":
-        return `${head} (scrolling does not re-evaluate it). No wcstack element gives the scroll position: keep the value in state and write it from an event handler (a scroll listener)`;
+        return `${head} (scrolling does not re-evaluate it). Keep the position in state \u2014 bind the top / left <wcs-scroll target="page"> writes`;
       default:
         return `${head} (the page being hidden or shown does not re-evaluate it). No wcstack element gives the page's visibility: keep the value in state and write it from an event handler (a visibilitychange listener)`;
     }
@@ -13920,7 +14807,24 @@ var en = {
   accessorListPath: (p, list, other, rel) => `"${p}" is a path of the rows of "${list}", and this accessor is also declared for "${other}": at its rows that path has no row, so a read gives undefined and a write throws. Write it relative to the row: this["${rel}"]`,
   nestedWritePathMissing: (p) => `Path "${p}" does not exist in the state definition. The write creates a new key in the object and reaches no binding of a declared path`,
   readPathMissing: (p, top) => top ? `"${p}" is not a key the state declares. Reading it throws (#301)` : `Path "${p}" does not exist in the state definition. The read gives undefined, and what is computed from it is wrong without a word`,
+  pathDynamicUnknownSeed: (mount, id, absent) => `${absent ? `<script id="${id}"> is not in this file (a server's template may write it)` : `The server's template writes the JSON of ${id === void 0 ? "json=" : `<script id="${id}">`}`}, so its shape is not known here and ${mount === void 0 ? "this state's paths" : `the paths under "${mount}"`} are not checked. Run wcs-validate on the HTML the server sends, or declare the shape in the stateSchema of a wcstack.manifest.json`,
   stateSrcUnread: (src) => `"${src}" cannot be read, so this state's paths and script rules are not checked. A src is read relative to this file (a URL is not read, and a path from / only under wcs-validate --root=<the site's root>): point it at the file laid out as on the server, relative to this file, or pass --root`,
+  stateJsonInvalid: (where, kind, token, line) => {
+    const what = {
+      module: `"${token}" is how a JavaScript module is written, not JSON`,
+      comment: "JSON has no comments",
+      unquotedKey: `the key ${token} is not in double quotes \u2014 write "${token}"`,
+      singleQuote: `${token} has the wrong quotes \u2014 JSON's strings and keys are in double quotes`,
+      trailingComma: "a comma after the last item is not allowed",
+      jsValue: `${token} is not a JSON value (a string, a number, true, false, null, an array or an object)`,
+      other: `it stops being JSON at ${token}`
+    }[kind];
+    return `${where} is not valid JSON${line === void 0 ? "" : ` (${line})`}: ${what}. @wcstack/state fails to initialize this <wcs-state>, and nothing is drawn. To write a JavaScript object, use <script type="module">export default { \u2026 }</script> inside <wcs-state>, or src="./state.js"`;
+  },
+  stateContentIgnored: (tag, content) => `The ${content === "json" ? "JSON" : 'export default without type="module"'} inside <${tag}> is not read: only a <script type="module"> in it is, so this <${tag}> waits for setInitialState() and draws nothing. ${content === "json" ? `Put the JSON script outside and name it (<script type="application/json" id="data">{ \u2026 }</script> and <${tag} state="data">), or use json='{ \u2026 }' or src="./data.json"` : 'Write <script type="module">export default { \u2026 }</script>'}`,
+  linkHref: (written, fix) => `<wcs-link> does not read ${written}: its destination is "to" (${fix}). Without it the <a> it generates has no href, and a click does nothing`,
+  mountPathTaken: (path, value) => `The root state has "${path}"${value === void 0 ? "" : ` (${value})`}, so the volume mount="${path}" is not grafted and nothing under it is drawn (will not graft: the root state already has "${path}"). Remove "${path}" from the root state, or set it to undefined; a value to show before anything else goes in the volume's own file`,
+  stateNotObject: (where, kind) => `The state ${where} gives must be an object, not ${kind}: @wcstack/state 5.0 fails to initialize this <wcs-state> (#56). Give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": [\u2026]})`,
   stateAbsent: (tag) => `This file has bindings but no <${tag}>, so the paths they bind are not checked (a fragment a page includes, or a page whose state is made by script). Check the page that holds the state, or declare the paths in the stateSchema of a wcstack.manifest.json next to (or above) this file to have them checked`,
   pathDynamicUnknownValue: (path, n, name, from) => `The value of "${path}"${name === void 0 ? "" : from === void 0 ? ` (${name})` : ` (${name}, imported from "${from}")`} cannot be read statically, so the ${n === 1 ? "path" : `${n} paths`} bound under it ${n === 1 ? "is" : "are"} not checked. Give the key a JSDoc @type \u2014 its shape, or typeof import("./file.js").name for a module's literal (for a dictionary, the default language's file, which has every key) \u2014 or declare it in the stateSchema of wcstack.manifest.json to have them checked`,
   pathDynamicUnknownType: (path, n, type) => `The JSDoc type ${type} of "${path}" cannot be read, so the ${n === 1 ? "path" : `${n} paths`} bound under it ${n === 1 ? "is" : "are"} not checked (read are an export interface / export type of a file it can read, and a @typedef in a .js). Write the shape in place, make it a @typedef in the same script, or declare it in the stateSchema of wcstack.manifest.json to have them checked`,
@@ -13930,7 +14834,6 @@ var en = {
   pathDynamicUnknownObjectSpread: (path, n, sp, from) => `The keys ${sp}${from === void 0 ? "" : ` (imported from "${from}")`} brings into "${path}" cannot be read statically, so the ${n === 1 ? "path" : `${n} paths`} bound under it ${n === 1 ? "is" : "are"} not checked. Spread a const of the module bound to an object literal, give the key a JSDoc @type with its shape, or declare it in the stateSchema of wcstack.manifest.json to have them checked`,
   pathReadonlyTwoWay: (p, prop) => `"${p}" is a getter without a setter, and ${prop}: writes back what the reader enters, so every edit fails ("${p}" is a getter without a setter). Add a setter (set "${p}"(v) { \u2026 }), or bind it one way with #ro (${prop}#ro: ${p})`,
   pathReadonlyOutput: (p, tag, member, atInit, twoWay, spread) => `"${p}" is a getter without a setter, but "${member}"${spread === void 0 ? "" : `, which "${spread}" binds,`} is ${twoWay ? "a member <" + tag + "> writes too (an output as well as an input)" : "an output of <" + tag + ">"}: the element writes its value to "${p}", and ${atInit ? "the write made when it is bound fails, so the state fails to initialize" : "that write fails each time the element reports a value"} ("${p}" is a getter without a setter). ${spread !== void 0 ? `Add a setter (set "${p}"(v) { \u2026 }), or bind "${member}" to a data path after the spread (${spread}; ${member}: <a data key>)` : !twoWay ? `Bind a data path and read it in the getter (${member}: <a data key>), or add a setter (set "${p}"(v) { \u2026 })` : atInit ? `Add a setter (set "${p}"(v) { \u2026 }), or take the first value from the state (remove #init=element)` : `Add a setter (set "${p}"(v) { \u2026 }), or bind it one way with #ro (${member}#ro: ${p} \u2014 the state still writes the element)`}`,
-  submitWithoutPrevent: (h) => `onsubmit has no #prevent and "${h}" does not call preventDefault, so the browser submits the form too: the page reloads, or with the router a GET puts the fields (a password too) in the URL and the history. Write onsubmit#prevent: ${h}, or call event.preventDefault() in the handler. 5.0 prevents the submission by default on a form with neither action nor method (docs/migration-v5.md#submit-default)`,
   guardReadsAtModuleTop: (r) => `The guard's module reads ${r} at its top level, outside the function it exports. The module is evaluated once, when the page loads, so the guard keeps the value it read then and decides every navigation with it (after a login, the session is still not there). Read it inside the exported function, which runs on every navigation`,
   stateReadsAtModuleTop: (r) => `The state's module reads ${r} at its top level. The module is evaluated once per <wcs-state>, so the state keeps the value it read when the page loaded (a token or a session that changes later is not seen). Keep the value in state (bind it with <wcs-storage>), or read it inside the method that uses it`,
   eventTokenUnbound: (t, handler) => `The event token "${t}" is declared in $eventTokens, but no eventToken.<member>: ${t} binding in this document emits it: no element fires it, so ${handler ? "its $on handler never runs" : "it never fires"}. Bind it on the element whose event should fire it (eventToken.<member>: ${t}, with <member> a wcBindable property of that element), or remove it from $eventTokens`,
@@ -13940,9 +14843,12 @@ var en = {
   getterRowFieldRead: (list, fieldPath, written, binding, tag) => `This getter reads the list "${list}" and a field from its row objects. Only "${list}" is tracked, and ${binding !== null ? `the binding "${binding}" on <${tag}>` : "the page"} writes "${written}" by path: that write never reaches this getter, which looks right when rows are added or removed and keeps its last value when a row's value changes. Read the rows' fields by path: this.$getAll("${fieldPath}", [])`,
   handlerFilterNotAllowed: (prop) => `Filters cannot be applied to event handler "${prop}"`,
   typeExpectation: (label, expected, resultType) => `"${label}" requires ${EN_EXPECTED_LABEL[expected]} (current type: ${resultType})`,
+  propertyUnknown: (tag, name, near) => `<${tag}> has no property "${name}": the value goes to a new property of that name on the element, and nothing on the page changes. Did you mean "${near}"?`,
+  propertyNeedsBoolean: (name, type, rhs) => `"${name}" is a boolean property (current type: ${type}). ${type.includes("array") ? "A list is true, even an empty one" : 'A string is true unless it is empty: "false" turns it on too'}. Give it a boolean (|eq(\u2026) to compare, ${rhs}|truthy for "is not empty")`,
+  propertyNeedsNumber: (name, type) => `"${name}" is a number property (current type: ${type}). A value that does not read as a number becomes NaN or 0. Give it a number`,
+  handlerNotMethod: (property, path, type) => `"${property}" needs a method, and "${path}" is a value (type: ${type}): each event reports "${path}" is not a method, and nothing runs. Name a method of the state`,
   attrBooleanPresence: (a, p, rhs) => `"attr.${a}" is given a boolean. attr.* writes String(value), so false is written as ${a}="false" \u2014 and a boolean attribute is on whenever it is present, whatever its value: ${a}="false" still means ${a} (only null / undefined remove an attribute). Bind the property instead: ${p}: ${rhs}`,
   attrBooleanText: (a, rhs) => `"attr.${a}" is given a boolean. attr.* writes String(value), so the attribute is "true" or "false" and is never removed (only null / undefined remove it): whatever tests its presence \u2014 [${a}] in CSS, hasAttribute() \u2014 finds it either way. To remove it while false, write attr.${a}: ${rhs}|defaults(null); if the text "true" / "false" is what is meant, say so: attr.${a}: ${rhs}|string`,
-  radioBeforeValue: (binding, value, checkbox, fix) => `"${binding}:" is written before "${value}:", which gives this ${checkbox ? "checkbox" : "radio"} its value. Bindings are applied in the order written, so it is compared while its value is still the browser's default "on": nothing is checked at the first render \u2014 nothing says so, and a later write of the state checks the right one. Write the value first: ${fix}. 5.0 applies an element's inputs before its radio: / checkbox: (docs/migration-v5.md#inputs-before-commands)`,
   bindingExpression: (expression, fix) => `A binding takes a path and filters, not an expression: "${expression}" is not evaluated, it is looked up as a path of that name. ${fix !== null ? `Write ${fix}` : "Write a getter in the state that computes the value, and bind the getter's name"}`,
   handlerExpression: (property, expression, method) => `An event binding names a method, not a call or a function: "${expression}" is not evaluated. ${method !== null ? `Write "${property}: ${method}"` : "Write the method's name"}; the handler is called with (event, ...loopIndexes), so read the row's values in the method through the loop index`,
   attributeMustache: (name) => `{{ }} is read in text only: in the attribute "${name}" it stays as written. Bind the attribute (attr.${name}: <path>, with a getter that builds the string) \u2014 a server-side template that fills it before the page is served is fine`,
@@ -13951,19 +14857,18 @@ var en = {
   rowIdShared: (id) => `Every row of the for: gets id="${id}": an id belongs to one element, so a <label for> or aria-labelledby that names it reaches the first row only. Bind it (attr.id: .domId, with a row getter that builds it from the row's key)`,
   eventNameCase: (property, lower2) => `"${property}:" listens for an event named "${property.slice(2)}", which nothing dispatches \u2014 DOM event names are lower case. Write "${lower2}:" for the DOM event; a callback "prop" of a part is an event the part dispatches, bound with eventToken.<member>:`,
   inlineImport: (specifier, guard) => `An inline ${guard ? "<wcs-guard-handler>" : "<wcs-state>"} script is evaluated from a blob: URL, against which "${specifier}" does not resolve: the ${guard ? "guard" : "state"} fails to load. Import a full URL or a name the page's import map gives${guard ? "" : ', or move the state into a file (src="./state.js")'}`,
-  keyBinding: () => `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and $listKeys keeps rows across refetched data`,
+  keyBinding: () => `"key:" sets a property named "key" and does nothing else. No key is needed: rows are matched by the row object, and by its id when every row has one no other has (5.0); $listKeys keys rows by another field`,
   streamSourceMissing: (name) => `$stream entry "${name}" has no source function: the runtime refuses the state when it takes it in ($stream entry "${name}" needs a source function.), so the page fails to initialize and nothing on it is bound. Write source: (args, signal) => \u2026, returning an async iterable or a ReadableStream`,
   streamFoldWithoutInitial: (name) => `$stream entry "${name}" has a fold and no initial: the runtime refuses the state when it takes it in ($stream entry "${name}": fold needs an initial value.), so the page fails to initialize and nothing on it is bound. Give the value the first chunk is folded onto: initial: "" (or [], {}, 0)`,
-  v5PostUpdateWildcard: (path, list) => `$postUpdate("${path}"): in 4.x the * is the caller's row (outside a row, nothing is updated); in 5.0 it is every row. For one row in both, write its index ($postUpdate(\`${list}.\${index}\u2026\`)); for every row in both, name the list ($postUpdate("${list}")). (docs/migration-v5.md#post-update-wildcard)`,
-  v5StorageKey: (value) => `<wcs-storage key="${value}">: 5.0 takes the key as storage-key only (React and Vue keep key for themselves). Write storage-key="${value}". (docs/migration-v5.md#storage-key)`,
-  v5StorageKeyBinding: () => `key: on a <wcs-storage> \u2014 5.0 takes the key as storageKey only. Write storageKey: with the same path. (docs/migration-v5.md#storage-key)`,
-  v5AttrOn: (name) => `attr.${name}: writes a handler as a string, which the browser runs as code. 5.0 refuses attr.on*:. Bind the event: ${name}: with a method of the state. (docs/migration-v5.md#attr-on)`,
-  v5TriggerBeforeInput: (input) => `trigger: is written before ${input}:. Bindings apply in the order written, so in 4.x a trigger that is true fires before ${input} is there; 5.0 applies an element's inputs first. For both, write trigger: last. (docs/migration-v5.md#inputs-before-commands)`,
-  v5BehaviorRemoved: (name) => `$behavior's ${name}: false \u2014 5.0 removes this option (it is always on). Take it out and check the page. (docs/migration-v5.md#behavior-removed)`,
+  storageKeyRemoved: (value, kept) => `<wcs-storage key="${value}">: since 5.0 the key is storage-key only, and key is not read \u2014 ${kept === null || kept === "" ? "this element has no key: it loads nothing and saves nothing" : `this element keeps its value under "${kept}" (4.x took the key)`}. Write storage-key="${value}" (docs/migration-v5.md#storage-key)`,
+  storageKeyBinding: () => `key: on a <wcs-storage> \u2014 since 5.0 "key" is not a member of <wcs-storage> (#38: the binding fails and is reported). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageKeyAttrBinding: () => `attr.key: on a <wcs-storage> \u2014 since 5.0 the attribute key is not read, so this binding gives the element no key (it loads nothing and saves nothing). Write storageKey: with the same path (docs/migration-v5.md#storage-key)`,
+  storageValidateAfterValue: () => `validate: is written after value: on this <wcs-storage>. Bindings are applied in the order written, so the value of the first load reaches the state before it is checked, and stays there when the element refuses it. Write validate: before value:`,
+  storageKeySpread: (path) => `"...: ${path}" gave <wcs-storage> its key from "${path}.key" up to 4.x. Since 5.0 the element's key is storageKey, so this element has none: it loads nothing and saves nothing. Name the slot "${path}.storageKey" (docs/migration-v5.md#storage-key)`,
   htmlSinkInput: (binding, control, path) => `"${binding}" puts what the user types into a <${control}> (its value: writes back to the same path) onto the page as markup: <b> turns bold, <img src=x onerror=\u2026> runs script, and what is shown is not what was typed \u2014 unless a filter sanitizes it. Bind it as text: textContent: ${path}`,
   eventBeforeBinding: (tag, output, attribute) => `<${tag}> starts on its own from its ${attribute}="\u2026" attribute, before the state's file has loaded and bound "eventToken.${output}:": the first ${output} events${tag === "wcs-sse" ? " (the stream's snapshot)" : ""} are dispatched before the token is attached and are lost, without a word. Give it the ${attribute} from the state (${attribute}: <path>) so it starts once the page is bound, or bind the output as a property too (${output}: <path> seeds the state from the element)`,
   radioNameShared: (name, binding) => `Every row's radios get name="${name}", so the browser makes one group of all the rows: only one radio on the whole page stays checked, and the page disagrees with the rows' values from the first render \u2014 nothing says so. ${binding === "radio" ? "Bind a name that differs per row (attr.name: .<a row field>), or drop the name: radio: keeps the radios bound to one path in step without it" : "Bind a name that differs per row (attr.name: .<a row field>) \u2014 or, for one choice over all the rows, bind them all to one path: value: .<the row's id>; radio: <path>"}`,
-  numberWrittenAsString: (path, left, asNumber) => `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" \u2014 nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ""}an input filter on the left side, ${left}|number: ${path} (also |int, |float). 5.0 writes a number from a two-way value: on a number input (docs/migration-v5.md#number-input)`,
+  numberWrittenAsString: (path, left, asNumber) => `"${path}" is a number in the state, but value: writes back what the element holds, a string: after the user enters 5 the state has "5", and "5" + 1 is "51" \u2014 nothing says so. Convert it on the way in: ${asNumber ? `valueAsNumber: ${path}, or ` : ""}an input filter on the left side, ${left}|number: ${path} (also |int, |float). Since 5.0 the value: of an <input type="number"> writes a number by itself (docs/migration-v5.md#number-input)`,
   twoWayOutputFilter: (prop, filters, left, rhs, keystroke) => keystroke ? `${prop}: is two-way and writes back on every keystroke, and the output filter "${filters}" formats what the state holds each time: the field is rewritten while the user types \u2014 the caret jumps to the end, an IME composition is cut \u2014 and what the state receives is the field's formatted text (an output filter is not undone on the way back). Show the formatted text in another element, write back when the field is committed and format in a setter (${prop}#onchange:), or make the binding one-way: ${prop}#ro: ${rhs}` : `${prop}: is two-way, and nothing undoes the output filter "${filters}" on the way back: the element writes back the formatted value it shows, and the filter is then applied to that. Undo it with an input filter on the left side (${left}|<filter>: \u2026), show the formatted value in another element, or make the binding one-way: ${prop}#ro: ${rhs}`,
   bodyBinding: (tag, attribute) => `${attribute} on <${tag}> is never bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves, so the bindings written here do nothing (an event handler never runs; class., attr. and the rest are never written). Move the binding to an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch handler (document.documentElement.lang = \u2026)`,
   linkHandler: (property, handler) => `"${property}:" on <wcs-link> never runs "${handler}": the <wcs-link> itself is display: none, and what the user clicks is the <a> it generates beside itself, so no event reaches the host. Put the handler on an element inside the link (its children move into the <a>) or on an element around it; to navigate from a handler, write the router's navigateUrl (data-wcs="navigateUrl: \u2026" on <wcs-router>)`,
@@ -13974,7 +14879,6 @@ var en = {
   },
   frequencyInvalid: (tag, value, suggested) => `frequency="${value}" is not a positive number, so <${tag}> reads it as "none" and the sensor runs at the browser's default rate, without a word. ${suggested === null ? "Write a positive number (Hz), or remove the attribute for the default rate" : `Write the number alone: frequency="${suggested}"`}`,
   targetSelector: (tag, value) => `The target of <${tag}> is a CSS selector: target="${value}" selects <${value}> elements, and this document has none \u2014 it has an element with id="${value}". No target is found, so ${TARGET_EFFECT_EN[tag] ?? "the element does nothing"}. To name the id, write target="#${value}"`,
-  commandEventArgument: (property, token, tag, method, more) => `"${property}: ${token}" emits the token straight from the event, so the commands that receive it are called with the event as their first argument. ${method}() of <${tag}> takes an argument there, and gets the event: ${method}(event)${more > 0 ? ` (and ${more} more such ${more === 1 ? "receiver" : "receivers"})` : ""}. Emit from a state method instead \u2014 write ${property}: <method>, with <method>() { this.${token}.emit(\u2026) } passing what ${method}() takes (emit with no argument when there is nothing to pass). 5.0 emits with no arguments from this form (docs/migration-v5.md#command-event-argument)`,
   outputPathWritten: (path, tag, member, commands) => `"${path}" is bound to "${member}" of <${tag}>, an output: the element writes it, and a write from a script does not reach the element. Assigning true makes the element do nothing \u2014 only the page now says so. ${commands.length === 0 ? `<${tag}> has no command: the value is the element's to report. Remove the assignment` : `Ask the element with a command (${commands.join(", ")} \u2014 bind command.<method>: $command.<name> and call this.$command.<name>.emit() here), and let the element write "${path}"`}`,
   filterUnknown: (n) => `Filter "${n}" is not a built-in filter`,
   filterRemoved: (n, c) => `Filter "${n}" was removed in 4.0 (it was the 3.x old name of "${c}") \u2014 write "${c}"`,
@@ -14000,21 +14904,26 @@ var en = {
   arrayIndexAssign: (sp) => `Assigning directly to an array index does not trigger a reactive update. Use a dot-path assignment like this["${sp}"], or with() plus reassignment.`,
   inPlaceAlias: (a, src, t) => `"${a}" is ${src} \u2014 the state's own value. A change through it does not trigger a reactive update, and writing the same value back does not add, remove or replace a list's rows. Build a new value and assign it to ${t} (${a}.with(i, item), [...${a}, item], { ...${a}, key: value })`,
   inPlaceChange: (src, t) => `${src} changes the state's value in place, which does not trigger a reactive update. Build a new value and assign it to ${t}`,
-  tagMemberUnknown: (prop, tag) => `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38; at the root the state fails to initialize)`,
+  tagMemberUnknown: (prop, tag) => `"${prop}" is not a wcBindable member of <${tag}> (the runtime refuses a binding to an undeclared member with #38: the binding fails and is reported)`,
+  tagDefinitionUnread: (tag, bindings) => `The lint has not read the definition of <${tag}> (its class, and the static wcBindable there), so this element's bindings are not checked: ${bindings.join(", ")}. A binding to a member the element does not declare fails at run time (#38), and a write to a path bound to an output-only member does not reach the element. The lint reads a definition in a script or a part's file the page loads by a relative path (a static wcBindable written as a literal), and a path from / only under wcs-validate --root=<the site's root>; an element from a package or a URL is checked only at run time`,
   nameAlias: (written, canonical) => `"${written}" was removed in 4.0 (the 3.x old name of "${canonical}"; the runtime throws when it is read) \u2014 write "${canonical}"`,
   declarationAliasRead: (alias, canonical) => `"${alias}" is a declaration key 4.0 removed (the 3.x old name of "${canonical}"), so this["${alias}"] is undefined. A declaration cannot be read through this \u2014 reading "${canonical}" is undefined too${canonical === "$stream" ? " (read a stream's state from $streamStatus / $streamError)" : ""}`,
   declarationAlias: (alias, canonical) => `The declaration key "${alias}" was removed in 4.0 (the 3.x old name of "${canonical}"; the runtime throws at load time) \u2014 write "${canonical}"`,
   declarationAliasInVolume: (alias, canonical, mountPath) => `The declaration key "${alias}" was removed in 4.0 (the 3.x old name of "${canonical}"). In a volume (mount="${mountPath}") the runtime refuses to graft it and reports that with console.error (this state is not on the tree). "${canonical}" cannot be declared in a volume either \u2014 declare it on the root state`,
   behaviorNotObject: (keys) => `$behavior must be an object { ${keys.map((k) => `${k}?`).join(", ")} } (the runtime throws at load time)`,
   behaviorKeyUnknown: (key, keys, suggestion2) => `"${key}" is not a $behavior key (only ${keys.join(", ")}; the runtime throws at load time)${suggestion2}`,
+  behaviorKeyRemoved: (key) => `"${key}" is a $behavior key 5.0 removed (${key === "sameValueGuard" ? "the same-value guard is always on" : "direction-aware initial sync is always on \u2014 #init= always works"}; the runtime throws at load time). Take it out. (docs/migration-v5.md#behavior-removed)`,
   behaviorValueType: (key, type) => `$behavior "${key}" must be ${type === "boolean" ? "true or false" : type} (the runtime throws at load time)`,
   configInVolume: (key, mountPath) => `${key} cannot be declared in a volume (mount="${mountPath}"): the runtime refuses to graft the volume and reports that with console.error (this state is not on the tree). Declare it on the root state \u2014 a volume is grafted onto the root's engine`,
   featuresNotArray: () => `$features must be an array of add-on names (for example ["temporal", "formats"]; the runtime throws at load time)`,
   featureUnknown: (name, names2, suggestion2) => `"${name}" is not an add-on (${names2.join(", ")})${suggestion2}`,
+  featureRemoved: (name) => `"${name}" is an add-on 5.0 removed (4.34's notices of what 5.0 changes; the runtime fails as for a name that is not an add-on). Take it out. (docs/migration-v5.md#v5-migration-removed)`,
   volumeDeclarationRejected: (key, mountPath) => `${key} is not run in a volume (mount="${mountPath}"): the runtime refuses to graft the volume and reports that with console.error (this state is not on the tree). Declare it on the root state`,
   volumeDeclarationNotRun: (key, mountPath) => `${key} is not run in a volume (mount="${mountPath}"): the runtime says so with console.warn and ignores this declaration \u2014 it belongs to the root state. Declare it there`,
   partPathMissing: (path, tag, key, prop, object) => `Path "${path}" in <${tag}>'s template does not resolve: "${key}" is not a key of the part's state, it is not handed to it (${prop}.${key}: \u2026), and ${object === null ? `the part is mounted on no object (${prop}: \u2026)` : `the object it is mounted on ("${object}") has no such key`}. Inside a part a read falls through to that object and fails nothing, so the field is empty (the runtime says so with [wcs/binding-path-missing])`,
   partPathOfPage: (key, prop) => `. "${key}" is a path of the page's state: a part does not read it there \u2014 hand it over (${prop}.${key}: ${key})`,
+  partTemplateUnread: (tag, reason) => `The lint has not read the template of <${tag}>, so the paths in it are not checked (a misspelled one only shows an empty field inside a part, and nothing says so). The lint reads a template written as one string literal of the module the part's class is in; ${reason === "expression" ? "this one is built with ${\u2026}. Write the markup as one string to have it checked (put a style in through adoptedStyleSheets or an element of its own, not ${\u2026})" : "this module has several strings with a <wcs-state bind-component>, and which is <" + tag + ">'s cannot be told. Give each part a file of its own to have it checked"}`,
+  htmlInForeignContent: (element2, root, inTemplate) => `<${element2}> does not stay in <${root}>: the browser's HTML parser closes the <${root}> before it, and puts the <${element2}> \u2014 with what follows it up to </${root}> \u2014 outside the ${root === "svg" ? "SVG" : "MathML"}${inTemplate ? `. It leaves the <template> in it too, so its bindings and {{ }} are read where it lands (a row's path like ".name" fails there with wcs/wildcard-rank, and the state does not initialize)` : ""}. ${root === "svg" ? "Write SVG elements in <svg> (<text>, <tspan>, <g>), or put the HTML in a <foreignObject>" : 'Write MathML elements in <math>, or put the HTML in an <mtext> or an <annotation-xml encoding="text/html">'}`,
   dccBindComponent: (tag) => `The <wcs-state> in <${tag} data-wc-definition> has bind-component. A DCC's state belongs to the definition's template and is loaded per instance: the runtime refuses this definition (a <wcs-state bind-component> cannot define a component), and <${tag}> is defined on no page. Drop bind-component, or write the part as a class`,
   dccSecondState: (tag) => `A second <wcs-state> in <${tag} data-wc-definition>. A definition has one state: each tries to define the tag, and the runtime refuses the second (<${tag}> is already defined) \u2014 and in an instance, as a second root. Put them in one`,
   dccListNotArray: (key) => `${key} is a list of the state's member names (${key}: ["name", \u2026]). The runtime refuses a definition where it is not a list, and the tag is defined on no page`,
@@ -14035,7 +14944,7 @@ var en = {
   nativeCommandUnknown: (method, tag, allowed) => `"${method}" is not a command of a native <${tag}> (its commands: ${allowed}; the runtime throws wcs/token-misconfigured at initialization)`,
   spreadNoBindable: (tag) => `'...' (spread) requires <${tag}> to expose a valid wcBindable declaration \u2014 this tag declares none, so the runtime raises an error`,
   tagEventTokenKeyUnknown: (name, tag, declared) => `eventToken key "${name}" is not a wcBindable property of <${tag}>. Raw DOM event names never fire \u2014 use the property name (declared: ${declared})`,
-  handleBoundAsValue: (name, tag) => `"${name}" of <${tag}> is a live resource (a handle), not a value. Bound to a state path, it puts an object no snapshot or SSR can carry into the state \u2014 receive it with eventToken.${name}: and hand it to the next element as a command argument. 5.0 refuses a handle bound to a path (docs/migration-v5.md#handle-as-value)`,
+  handleBoundAsValue: (name, tag) => `"${name}" of <${tag}> is a live resource (a handle), not a value: @wcstack/state 5.0 does not bind it to a path (#55 \u2014 the binding fails and is reported). Receive it with eventToken.${name}: and hand it to the next element as a command argument (docs/migration-v5.md#handle-as-value)`,
   ariaAttrUnknown: (name) => `"${name}" is not a WAI-ARIA attribute. setAttribute writes it anyway, and assistive technology silently ignores it`,
   liveRegionInserted: (attribute, by, condition) => `This live region (${attribute}) is inserted with its text when ${by === "route" ? "its <wcs-route> is entered" : by === "for" ? "its for: row is added" : "its branch appears"} (${condition === null ? "it holds text written in the markup" : `its text is bound to what the condition "${condition}" reads, so the branch appears with the text`}). A screen reader announces a region whose text changes while it is in the page, so this text is not announced (an inserted role="alert" is the one form announced on insertion) \u2014 a status message meant to be heard belongs in a region that is always in the page: keep the region outside the ${by === "route" ? "route" : "template"}, bind its textContent: to the message, and empty it when there is nothing to say`,
   didYouMean: (c) => `. Did you mean "${c}"?`,
@@ -14047,12 +14956,11 @@ var en = {
   inputNestedWrite: (tag, input, path, example) => `"${path}" is bound to the input "${input}" of <${tag}>, but the page writes below it ("${example}"). A binding is re-applied only when "${path}" itself is assigned, so those writes never reach <${tag}> \u2014 bind a getter that reads the fields by path (\`this["${example}"]\`, \`$getAll\`) and returns a new value: with a setter beside it to take the element's value in as well (the accessor pair, ${input}#init=element: <getter>), or one way when the element's value is not taken in (${input}#ro: <getter> \u2014 with neither a setter nor #ro, what the element reports is written back to the getter and refused: wcs/path-readonly). Or replace "${path}" instead of writing below it, or bind a separate key to <${tag}> and assign it a copy when the value should be passed on (a getter is re-read on every write below "${path}": <wcs-storage> would store each one)`,
   inputNestedWriteOneShot: (tag, input, path, example) => `"${path}" is bound to the input "${input}" of <${tag}>, but the page writes below it ("${example}"). A binding is re-applied only when "${path}" itself is assigned, and <${tag}> resets "${input}" to null after every request, so the next request goes without it \u2014 build a new object in the handler that starts the request (\`this.submitBody = { \u2026 }\`) and bind that`,
   devtoolsAfterState: () => `Load @wcstack/devtools/auto before @wcstack/state/auto (loaded later, the DevTools timeline starts when it attaches; 4.0 sends it the wiring that is there already)`,
-  baseHrefMissing: () => `An SPA using @wcstack/router needs <base href="/"> in <head>, or a synchronous <head> script that creates one \u2014 the form for a locale in the basename (without it, deep links misderive the basename). 5.0 derives no basename (docs/migration-v5.md#base-href)`,
   routerOutletMisplaced: () => `This <wcs-outlet> is not right after a <wcs-router>, so no router uses it: a router uses only the element right after it as its outlet, and makes an outlet of its own there when that is not a <wcs-outlet>. The routes render right after the router and this outlet stays empty \u2014 move it right after the <wcs-router>`,
   linkQueryKeyIgnored: (toKeys, named) => `None of the keys this <wcs-link>'s to sets (${toKeys}) is named in query-keys (${named}). A link with query-keys compares only the keys it names, so its own query plays no part: it is current wherever ${named} match, whatever ${toKeys} is \u2014 tabs written this way are all current at once. Name the keys the link is for (query-keys="${toKeys}")`,
   signalsDualEntry: (later, earlier, versions) => versions !== null ? `"${later}" and "${earlier}" load two versions of @wcstack/signals (${versions[0]} and ${versions[1]}), and each has its own reactive core: a signal of one is not seen by an effect of the other, so the page stops updating across them, without a word. Load one version, and import every name from one entry \u2014 @wcstack/signals/dom has all of them` : `"${later}" and "${earlier}" are two entries of @wcstack/signals that each carry their own reactive core here (a CDN that bundles each entry on its own \u2014 esm.run, jsDelivr's +esm, esm.sh \u2014 or files of two builds): a signal of one is not seen by an effect of the other, so the page stops updating across them, without a word. Import every name from one entry \u2014 @wcstack/signals/dom has all of them`,
   signalsImportMapBoth: () => `This import map maps both @wcstack/signals and @wcstack/signals/dom. On a CDN each entry carries its own reactive core, so a module that imports @wcstack/signals \u2014 this page's, or a .js file it loads \u2014 gets a second core and reactivity breaks at the seam. Map only @wcstack/signals/dom (it exports the whole core)`,
-  tagPackageMissing: (tags, pkg, url) => `${tags.map((t) => `<${t}>`).join(", ")} ${tags.length === 1 ? "is a tag" : "are tags"} of ${pkg}, and this page loads no script of ${pkg}: the element is never defined, so its bindings wait and nothing happens, without a word in the console. Load it with <script type="module" src="${url}"></script>`,
+  tagPackageMissing: (tags2, pkg, url) => `${tags2.map((t) => `<${t}>`).join(", ")} ${tags2.length === 1 ? "is a tag" : "are tags"} of ${pkg}, and this page loads no script of ${pkg}: the element is never defined, so its bindings wait and nothing happens, without a word in the console. Load it with <script type="module" src="${url}"></script>`,
   linkRouterMissing: (to, n) => `This page has no <wcs-router>, so this <wcs-link to="${to}">${n > 1 ? ` (and the ${n - 1} other${n > 2 ? "s" : ""} on the page)` : ""} throws "[@wcstack/router] wcs-link is not connected to a router." when it connects, and the link is hidden (display: none). On a page without the router write <a href="${to}">, or add the <wcs-router>`,
   lintVersionBehind: (spec, version3, minor, lint) => `This page pins ${spec}, a newer minor than the rules of this lint (@wcstack ${lint}): what ${minor} added is not checked, and correct ${minor} syntax can be reported as an error. Upgrade @wcstack/lint to ${version3} (npm i -D @wcstack/lint@${version3}; the VS Code extension to its release for ${minor})`,
   routeBareMustache: (inLayout) => inLayout ? `{{ }} in text directly under a layout template is not bound on a navigation. Wrap it in an element (<span>{{ \u2026 }}</span>)` : `{{ }} in text directly under <wcs-route> is bound only on the landing route: a route entered by navigation shows it as written. Wrap it in an element (<h1>{{ \u2026 }}</h1>)`,
@@ -14093,6 +15001,10 @@ var en = {
         return `$trackDependency("${p}") cannot take "**" \u2014 a dependency is registered against a concrete path (a fixed number of "*")`;
       case "listKeys":
         return `$listKeys key "${p}" cannot contain "**" \u2014 a keyed list is one concrete list path. Declare the key per depth instead (for example "nodes.*.children")`;
+      case "eqPath":
+        return `$eqPath(path, "${p}") cannot take "**" in its key path (the runtime throws on every call, and every binding that reads the getter fails, on every row). Inside a recursive getter, read the key and compare it: this.$eq(path, this["${p}"])`;
+      case "eqIndex":
+        return `$eqIndex("${p}") cannot take "**" (the runtime throws on every call) \u2014 its path is a concrete path (a fixed number of "*")`;
       default:
         return `"${p}" contains "**" but this state declares no $recursion anchor. Declare $recursion = { "<anchor>": "<repeat>" } (for example { "nodes.*": "children.*" }) \u2014 without it the runtime throws #1101 at load and the state fails to initialize`;
     }
@@ -14293,6 +15205,11 @@ var BEHAVIOR_KEYS = Object.freeze(Object.keys(BEHAVIOR_OPTIONS));
 var FEATURE_NAMES2 = Object.freeze([...manifest.features]);
 var BEHAVIOR_KEY = "$behavior";
 var FEATURES_KEY = "$features";
+var REMOVED_BEHAVIOR_KEYS = /* @__PURE__ */ new Set(["sameValueGuard", "enableDirectionalInitialSync"]);
+var REMOVED_FEATURES = /* @__PURE__ */ new Set(["v5-migration"]);
+function featureUnknown(name, msgs) {
+  return REMOVED_FEATURES.has(name) ? msgs.featureRemoved(name) : msgs.featureUnknown(name, FEATURE_NAMES2, suggestion(name, FEATURE_NAMES2, msgs));
+}
 function validateConfigDeclarations(html, stateTagName = "wcs-state", locale2) {
   const msgs = getMessages(locale2);
   const out = [];
@@ -14334,7 +15251,7 @@ function validateBehavior(block, msgs, out) {
         WcsDiagnosticCode.BehaviorInvalid,
         base + entry.start,
         base + entry.end,
-        msgs.behaviorKeyUnknown(entry.name, BEHAVIOR_KEYS, suggestion(entry.name, BEHAVIOR_KEYS, msgs))
+        REMOVED_BEHAVIOR_KEYS.has(entry.name) ? msgs.behaviorKeyRemoved(entry.name) : msgs.behaviorKeyUnknown(entry.name, BEHAVIOR_KEYS, suggestion(entry.name, BEHAVIOR_KEYS, msgs))
       );
       continue;
     }
@@ -14380,13 +15297,7 @@ function validateFeatures(block, msgs, out) {
     if (elementKind === "string") {
       const name = element2.text.slice(1, -1);
       if (!FEATURE_NAMES2.includes(name)) {
-        push(
-          out,
-          WcsDiagnosticCode.FeatureUnknown,
-          start + 1,
-          start + 1 + name.length,
-          msgs.featureUnknown(name, FEATURE_NAMES2, suggestion(name, FEATURE_NAMES2, msgs))
-        );
+        push(out, WcsDiagnosticCode.FeatureUnknown, start + 1, start + 1 + name.length, featureUnknown(name, msgs));
       }
     } else if (elementKind !== "unknown") {
       push(out, WcsDiagnosticCode.FeatureUnknown, start, start + element2.text.length, msgs.featureUnknown(element2.text, FEATURE_NAMES2, ""));
@@ -14424,13 +15335,7 @@ function validateFeaturesAttributes(html, stateTagName, msgs, out) {
     let t;
     while ((t = token.exec(value)) !== null) {
       if (FEATURE_NAMES2.includes(t[0])) continue;
-      push(
-        out,
-        WcsDiagnosticCode.FeatureUnknown,
-        valueStart + t.index,
-        valueStart + t.index + t[0].length,
-        msgs.featureUnknown(t[0], FEATURE_NAMES2, suggestion(t[0], FEATURE_NAMES2, msgs))
-      );
+      push(out, WcsDiagnosticCode.FeatureUnknown, valueStart + t.index, valueStart + t.index + t[0].length, featureUnknown(t[0], msgs));
     }
   }
 }
@@ -14653,9 +15558,9 @@ function collectDccContracts(html, fileReader, stateTagName = "wcs-state") {
   if (fileReader !== void 0 && imports.size > 0) {
     const entries = dccEntries(imports);
     if (entries.length > 0) {
-      const tags = /* @__PURE__ */ new Set();
-      for (const region of findStartTagRegions(source)) if (region.tagName.includes("-")) tags.add(region.tagName);
-      for (const tag of tags) {
+      const tags2 = /* @__PURE__ */ new Set();
+      for (const region of findStartTagRegions(source)) if (region.tagName.includes("-")) tags2.add(region.tagName);
+      for (const tag of tags2) {
         if (out.has(tag) || tag.startsWith("wcs-")) continue;
         const entry = entries.find((e) => e.namespace ? tag.startsWith(e.tag) && tag.length > e.tag.length : e.tag === tag);
         if (entry === void 0) continue;
@@ -14712,16 +15617,7 @@ function parseScript(source) {
   }
   return null;
 }
-function* nodes(node) {
-  yield node;
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) {
-      for (const v of value) if (v !== null && typeof v === "object" && typeof v.type === "string") yield* nodes(v);
-    } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-      yield* nodes(value);
-    }
-  }
-}
+var nodes = walkAstNodes;
 var keyName = (key, computed) => computed ? null : key.type === "Identifier" ? key.name : key.type === "Literal" && typeof key.value === "string" ? key.value : null;
 function names(obj, key) {
   const prop = obj.properties.find((p) => p.type === "Property" && keyName(p.key, p.computed) === key);
@@ -14736,16 +15632,45 @@ function names(obj, key) {
   }
   return out;
 }
+function handlesOf(obj) {
+  const list = obj.properties.find((p) => p.type === "Property" && keyName(p.key, p.computed) === "properties");
+  if (list === void 0 || list.type !== "Property" || list.value.type !== "ArrayExpression") return [];
+  const literal2 = (el, key) => {
+    const prop = el.properties.find((p) => p.type === "Property" && keyName(p.key, p.computed) === key);
+    return prop !== void 0 && prop.type === "Property" && prop.value.type === "Literal" ? prop.value.value : void 0;
+  };
+  return list.value.elements.flatMap((el) => el !== null && el.type === "ObjectExpression" && literal2(el, "semantics") === "handle" ? [String(literal2(el, "name"))] : []);
+}
+function requiresOf(obj) {
+  const list = obj.properties.find((p) => p.type === "Property" && keyName(p.key, p.computed) === "commands");
+  if (list === void 0 || list.type !== "Property" || list.value.type !== "ArrayExpression") return {};
+  const out = {};
+  for (const el of list.value.elements) {
+    if (el === null || el.type !== "ObjectExpression") continue;
+    const prop = (key) => el.properties.find((p) => p.type === "Property" && keyName(p.key, p.computed) === key);
+    const name = prop("name");
+    const requires = prop("requires");
+    if (name?.type !== "Property" || name.value.type !== "Literal" || typeof name.value.value !== "string") continue;
+    if (requires?.type !== "Property" || requires.value.type !== "ArrayExpression") continue;
+    const members = requires.value.elements.map((m) => m !== null && m.type === "Literal" && typeof m.value === "string" && m.value !== "" ? m.value : null);
+    if (members.length > 0 && members.every((m) => m !== null)) out[name.value.value] = members;
+  }
+  return out;
+}
 function contractOf(value) {
   if (value.type !== "ObjectExpression" || value.properties.some((p) => p.type !== "Property")) return "unknown";
   const properties = names(value, "properties");
   const inputs = names(value, "inputs");
   const commands = names(value, "commands");
   if (properties === null || inputs === null || commands === null) return "unknown";
+  const handles = handlesOf(value);
+  const commandRequires = requiresOf(value);
   return {
     properties: properties ?? [],
     inputs: Object.fromEntries((inputs ?? []).map((n) => [n, null])),
-    commands: commands ?? []
+    commands: commands ?? [],
+    ...handles.length > 0 ? { handles } : {},
+    ...Object.keys(commandRequires).length > 0 ? { commandRequires } : {}
   };
 }
 function declaredBy(cls) {
@@ -14771,13 +15696,19 @@ function isDefine(callee) {
 }
 var lastRead2 = null;
 function collectPageElementContracts(html, fileReader) {
-  if (lastRead2 !== null && lastRead2.fileReader === fileReader && lastRead2.html === html) return lastRead2.contracts;
-  const contracts = readPageElementContracts(scopeSource(html), fileReader);
+  return readPage(html, fileReader).contracts;
+}
+function collectUndeclaredPageElements(html, fileReader) {
+  return readPage(html, fileReader).undeclared;
+}
+function readPage(html, fileReader) {
+  if (lastRead2 !== null && lastRead2.fileReader === fileReader && lastRead2.html === html) return lastRead2;
+  const { contracts, undeclared } = readPageElementContracts(scopeSource(html), fileReader);
   if (mayUseDcc(html)) {
     for (const [tag, contract] of collectDccContracts(html, fileReader)) if (!contracts.has(tag)) contracts.set(tag, contract);
   }
-  lastRead2 = { html, fileReader, contracts };
-  return contracts;
+  lastRead2 = { html, fileReader, contracts, undeclared };
+  return lastRead2;
 }
 function readPageElementContracts(html, fileReader) {
   const { inline, srcs } = pageScripts(html);
@@ -14827,15 +15758,23 @@ function readPageElementContracts(html, fileReader) {
     const sup = info.superName === null ? void 0 : classes.get(info.superName);
     return sup === void 0 || depth > 16 ? null : resolve2(sup, depth + 1);
   };
+  const declaresNothing = (info, depth) => {
+    if (info.declared !== "none" || depth > 16) return false;
+    if (info.superName === "HTMLElement") return true;
+    const sup = info.superName === null ? void 0 : classes.get(info.superName);
+    return sup !== void 0 && declaresNothing(sup, depth + 1);
+  };
   const out = /* @__PURE__ */ new Map();
+  const undeclared = /* @__PURE__ */ new Set();
   for (const { tag, info } of defines) {
     const name = tag.toLowerCase();
-    if (name.startsWith("wcs-") || out.has(name)) continue;
+    if (name.startsWith("wcs-") || out.has(name) || undeclared.has(name)) continue;
     const cls = typeof info === "string" ? classes.get(info) : info;
     const contract = cls === void 0 ? null : resolve2(cls, 0);
     if (contract !== null) out.set(name, contract);
+    else if (cls !== void 0 && declaresNothing(cls, 0)) undeclared.add(name);
   }
-  return out;
+  return { contracts: out, undeclared };
 }
 function mayDefineElements(html) {
   return /customElements|<script\b[^>]*\bsrc\s*=/i.test(scopeSource(html)) || mayUseDcc(html);
@@ -14847,6 +15786,10 @@ function memberRole(contract, member) {
   const output = contract.properties.includes(member);
   const input = own(contract.inputs, member);
   return output ? input ? "two-way" : "output" : input ? "input" : null;
+}
+function boundMembers(contract) {
+  const outputs = contract.properties.filter((name) => !contract.handles?.includes(name));
+  return [.../* @__PURE__ */ new Set([...outputs, ...Object.keys(contract.inputs)])];
 }
 function createContractLookup(html, fileReader) {
   let page = null;
@@ -14895,7 +15838,7 @@ function collectMemberBindings(html, bindAttribute, lookup) {
       }
       if (parsed.bindingType === "spread") {
         const later = new Set(bindings.slice(index + 1).flatMap((b) => b.parsed?.bindingType === "prop" ? [b.parsed.propName] : []));
-        for (const member of /* @__PURE__ */ new Set([...contract.properties, ...Object.keys(contract.inputs)])) {
+        for (const member of boundMembers(contract)) {
           if (later.has(member)) continue;
           out.push({ tag, member, role: memberRole(contract, member), path: `${path}.${member}`, modifiers: [], spread: true, start, end });
         }
@@ -14903,7 +15846,7 @@ function collectMemberBindings(html, bindAttribute, lookup) {
       }
       if (parsed.bindingType !== "prop" || parsed.propSegments.length !== 1) return;
       const role = memberRole(contract, parsed.propName);
-      if (role === null) return;
+      if (role === null || !boundMembers(contract).includes(parsed.propName)) return;
       out.push({ tag, member: parsed.propName, role, path, modifiers: parsed.propModifiers, spread: false, start, end });
     });
   }
@@ -15036,10 +15979,10 @@ function documentHeadTester(html) {
   const end = ends.length === 0 ? html.length : Math.min(...ends);
   return (offset2) => offset2 > head.end && offset2 < end;
 }
-function rangeTester(html, tags) {
+function rangeTester(html, tags2) {
   const ranges = [];
   const lower2 = asciiLowerCase(html);
-  const open = new RegExp(`<(${tags.join("|")})(?=[\\s/>])[^>]*>`, "gi");
+  const open = new RegExp(`<(${tags2.join("|")})(?=[\\s/>])[^>]*>`, "gi");
   let match;
   while ((match = open.exec(html)) !== null) {
     const start = match.index + match[0].length;
@@ -15057,14 +16000,14 @@ function rangeTester(html, tags) {
 }
 function templateTester(html) {
   const tagRegex = /<(\/?)template[\s>]/gi;
-  const tags = [];
+  const tags2 = [];
   let match;
-  while ((match = tagRegex.exec(html)) !== null) tags.push({ at: match.index, close: match[1] !== "" });
+  while ((match = tagRegex.exec(html)) !== null) tags2.push({ at: match.index, close: match[1] !== "" });
   let i = 0;
   let depth = 0;
   return (offset2) => {
-    while (i < tags.length && tags[i].at <= offset2) {
-      depth = tags[i].close ? Math.max(0, depth - 1) : depth + 1;
+    while (i < tags2.length && tags2[i].at <= offset2) {
+      depth = tags2[i].close ? Math.max(0, depth - 1) : depth + 1;
       i++;
     }
     return depth > 0;
@@ -15073,12 +16016,12 @@ function templateTester(html) {
 
 // src/service/componentParts.ts
 var MAX_FILES2 = 48;
-function readModule(path, fileReader, cache2) {
-  if (cache2.has(path)) return cache2.get(path);
+function readModule(path, fileReader, cache3) {
+  if (cache3.has(path)) return cache3.get(path);
   const text3 = fileReader(path);
   const program = text3 === void 0 ? null : parseScript(text3);
   const module2 = text3 === void 0 || program === null ? null : { path, text: text3, program };
-  cache2.set(path, module2);
+  cache3.set(path, module2);
   return module2;
 }
 function classNamed(program, name) {
@@ -15088,21 +16031,21 @@ function classNamed(program, name) {
   }
   return null;
 }
-function importedModule(module2, spec, fileReader, cache2) {
+function importedModule(module2, spec, fileReader, cache3) {
   const joined = spec.startsWith("/") ? spec : joinRelative(module2.path, spec);
   if (joined === null || !/\.m?[jt]s$/.test(joined)) return null;
-  return readModule(joined, fileReader, cache2) ?? (/\.m?js$/.test(joined) ? readModule(joined.replace(/js$/, "ts"), fileReader, cache2) : null);
+  return readModule(joined, fileReader, cache3) ?? (/\.m?js$/.test(joined) ? readModule(joined.replace(/js$/, "ts"), fileReader, cache3) : null);
 }
-function defaultClass(module2, fileReader, cache2, depth) {
+function defaultClass(module2, fileReader, cache3, depth) {
   for (const n of nodes(module2.program)) {
     if (n.type !== "ExportDefaultDeclaration") continue;
     const d = n.declaration;
     if (d.type === "ClassDeclaration" || d.type === "ClassExpression") return { module: module2, cls: d };
-    if (d.type === "Identifier") return classOfName(module2, d.name, fileReader, cache2, depth);
+    if (d.type === "Identifier") return classOfName(module2, d.name, fileReader, cache3, depth);
   }
   return null;
 }
-function classOfName(module2, name, fileReader, cache2, depth) {
+function classOfName(module2, name, fileReader, cache3, depth) {
   const local = classNamed(module2.program, name);
   if (local !== null) return { module: module2, cls: local };
   if (depth > 4) return null;
@@ -15110,39 +16053,45 @@ function classOfName(module2, name, fileReader, cache2, depth) {
     if (n.type !== "ImportDeclaration" || n.source.type !== "Literal" || typeof n.source.value !== "string") continue;
     for (const specifier of n.specifiers) {
       if (specifier.local.name !== name) continue;
-      const from = importedModule(module2, n.source.value, fileReader, cache2);
+      const from = importedModule(module2, n.source.value, fileReader, cache3);
       if (from === null) return null;
-      if (specifier.type === "ImportDefaultSpecifier") return defaultClass(from, fileReader, cache2, depth + 1);
+      if (specifier.type === "ImportDefaultSpecifier") return defaultClass(from, fileReader, cache3, depth + 1);
       if (specifier.type === "ImportSpecifier") {
         const imported = specifier.imported.type === "Identifier" ? specifier.imported.name : String(specifier.imported.value);
-        return imported === "default" ? defaultClass(from, fileReader, cache2, depth + 1) : classOfName(from, imported, fileReader, cache2, depth + 1);
+        return imported === "default" ? defaultClass(from, fileReader, cache3, depth + 1) : classOfName(from, imported, fileReader, cache3, depth + 1);
       }
       return null;
     }
   }
   return null;
 }
-function classFor(module2, tag, defaultExport, fileReader, cache2) {
+function classFor(module2, tag, defaultExport, fileReader, cache3) {
   for (const n of nodes(module2.program)) {
     if (n.type !== "CallExpression" || !isDefine(n.callee) || n.arguments.length < 2) continue;
     const [name, cls] = n.arguments;
     if (name.type !== "Literal" || typeof name.value !== "string" || name.value.toLowerCase() !== tag) continue;
     if (cls.type === "ClassExpression") return { module: module2, cls };
-    if (cls.type === "Identifier") return classOfName(module2, cls.name, fileReader, cache2, 0);
+    if (cls.type === "Identifier") return classOfName(module2, cls.name, fileReader, cache3, 0);
   }
-  return defaultExport ? defaultClass(module2, fileReader, cache2, 0) : null;
+  return defaultExport ? defaultClass(module2, fileReader, cache3, 0) : null;
 }
 function templatesOf(module2) {
-  const out = [];
+  const read = [];
+  const built = [];
   for (const n of nodes(module2.program)) {
-    if (n.type === "TemplateLiteral" && n.expressions.length === 0 && n.quasis.length === 1) {
-      const html = n.quasis[0].value.raw;
-      if (html.includes("bind-component")) out.push({ html, start: n.quasis[0].start });
+    if (n.type === "TemplateLiteral") {
+      if (n.expressions.length === 0 && n.quasis.length === 1) {
+        const html = n.quasis[0].value.raw;
+        if (html.includes("bind-component")) read.push({ html, start: n.quasis[0].start, end: n.quasis[0].end });
+        continue;
+      }
+      const holder = n.quasis.find((q) => q.value.raw.includes("bind-component"));
+      if (holder !== void 0) built.push({ html: holder.value.raw, start: n.start, end: n.end });
     } else if (n.type === "Literal" && typeof n.value === "string" && n.value.includes("bind-component")) {
-      out.push({ html: module2.text.slice(n.start + 1, n.end - 1), start: n.start + 1 });
+      read.push({ html: module2.text.slice(n.start + 1, n.end - 1), start: n.start + 1, end: n.end - 1 });
     }
   }
-  return out;
+  return { read, built };
 }
 function stateNameOf(html) {
   const m = /<wcs-state\b[^>]*\bbind-component\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
@@ -15167,8 +16116,12 @@ function stateObjectOf(cls, name) {
 }
 function partOf(tag, module2, cls) {
   const templates = templatesOf(module2);
-  const template = templates.length === 1 ? templates[0] : null;
-  const stateName = template === null ? "state" : stateNameOf(template.html);
+  const found = templates.read.length === 1 ? templates.read[0] : null;
+  const template = found === null ? null : { html: found.html, start: found.start };
+  const built = template === null && templates.read.length === 0 && templates.built.length > 0 ? templates.built[0] : null;
+  const unread = template !== null ? null : templates.read.length > 1 ? { reason: "several", start: templates.read[0].start, end: templates.read[0].end } : built !== null ? { reason: "expression", start: built.start, end: built.end } : null;
+  const builtName = built === null ? null : stateNameOf(built.html);
+  const stateName = template !== null ? stateNameOf(template.html) : builtName !== null && /^[A-Za-z_$][\w$]*$/.test(builtName) ? builtName : "state";
   const object = stateObjectOf(cls, stateName);
   if (object === null) return null;
   const getters = [];
@@ -15180,7 +16133,18 @@ function partOf(tag, module2, cls) {
     if (!key.includes(".") && !keys.includes(key)) keys.push(key);
     if (property.kind === "get" && !key.includes(".") && !key.startsWith("$") && !getters.includes(key)) getters.push(key);
   }
-  return { tag, path: module2.path, text: module2.text, stateName, stateStart: object.start, stateEnd: object.end, getters, keys, template };
+  return {
+    tag,
+    path: module2.path,
+    text: module2.text,
+    stateName,
+    stateStart: object.start,
+    stateEnd: object.end,
+    getters,
+    keys,
+    template,
+    templateUnread: unread
+  };
 }
 var lastRead4 = null;
 function mayMountParts(html) {
@@ -15193,7 +16157,7 @@ function collectClassParts(html, fileReader) {
   lastRead4 = { html, fileReader, parts };
   if (fileReader === void 0 || !mayMountParts(html)) return parts;
   const source = scopeSource(html);
-  const cache2 = /* @__PURE__ */ new Map();
+  const cache3 = /* @__PURE__ */ new Map();
   const defined = [];
   const queue = pageScripts(source).srcs.map((spec) => ({ from: "", spec: spec.startsWith(".") || spec.startsWith("/") ? spec : `./${spec}` }));
   const seen2 = /* @__PURE__ */ new Set();
@@ -15203,7 +16167,7 @@ function collectClassParts(html, fileReader) {
     const joined = spec.startsWith("/") ? spec : joinRelative(from, spec);
     if (joined === null || !/\.m?[jt]s$/.test(joined) || seen2.has(joined)) continue;
     seen2.add(joined);
-    const module2 = readModule(joined, fileReader, cache2);
+    const module2 = readModule(joined, fileReader, cache3);
     if (module2 === null) continue;
     defined.push(module2);
     for (const n of nodes(module2.program)) {
@@ -15227,14 +16191,14 @@ function collectClassParts(html, fileReader) {
   }
   const find = (tag) => {
     for (const module3 of defined) {
-      const found2 = classFor(module3, tag, false, fileReader, cache2);
+      const found2 = classFor(module3, tag, false, fileReader, cache3);
       if (found2 !== null) return partOf(tag, found2.module, found2.cls);
     }
     const namespace = namespaces.find((n) => tag.startsWith(n.prefix) && tag.length > n.prefix.length);
     const file = eager.get(tag) ?? (namespace === void 0 ? void 0 : `${namespace.path}${tag.slice(namespace.prefix.length)}.js`);
     if (file === void 0) return null;
-    const module2 = readModule(pagePath(file), fileReader, cache2);
-    const found = module2 === null ? null : classFor(module2, tag, true, fileReader, cache2);
+    const module2 = readModule(pagePath(file), fileReader, cache3);
+    const found = module2 === null ? null : classFor(module2, tag, true, fileReader, cache3);
     return found === null ? null : partOf(tag, found.module, found.cls);
   };
   const pending = customTags(source);
@@ -15597,20 +16561,6 @@ function unwrapWrapper(program) {
   if (expression.type !== "FunctionExpression") return null;
   return expression;
 }
-function isNode(value) {
-  return typeof value === "object" && value !== null && typeof value.type === "string";
-}
-function forEachChild(node, fn) {
-  for (const key of Object.keys(node)) {
-    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range") continue;
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (const item of value) if (isNode(item)) fn(item);
-    } else if (isNode(value)) {
-      fn(value);
-    }
-  }
-}
 function isFunctionNode(node) {
   return node.type === "FunctionExpression" || node.type === "FunctionDeclaration" || node.type === "ArrowFunctionExpression";
 }
@@ -15663,7 +16613,7 @@ function enterFunction(fn, outer, thisIsState, nested) {
     } else if (node.type === "CatchClause" && node.param !== null && node.param !== void 0) {
       bindingNames(node.param, shadowed);
     }
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   const isStateRootCandidate = (node) => node.type === "ThisExpression" || node.type === "Identifier";
   scan(fn.body);
@@ -15791,7 +16741,7 @@ function visit(node, scope, out) {
   }
   if (isClassNode(node)) {
     const inner = { thisIsState: false, aliases: scope.aliases, nested: true };
-    forEachChild(node, (child) => visit(child, inner, out));
+    forEachAstChild(node, (child) => visit(child, inner, out));
     return;
   }
   switch (node.type) {
@@ -15820,7 +16770,7 @@ function visit(node, scope, out) {
       visitDeclarator(node, scope, out);
       return;
     default:
-      forEachChild(node, (child) => visit(child, scope, out));
+      forEachAstChild(node, (child) => visit(child, scope, out));
   }
 }
 function visitMember(node, scope, out, options) {
@@ -15980,7 +16930,7 @@ function walkThisMembers(root, names2, offsetShift) {
     if (isClassNode(node)) return;
     if (isFunctionNode(node)) {
       const inner = node.type === "ArrowFunctionExpression" ? thisIsState : false;
-      forEachChild(node, (child) => walk2(child, inner));
+      forEachAstChild(node, (child) => walk2(child, inner));
       return;
     }
     if (thisIsState && node.type === "MemberExpression" && node.object.type === "ThisExpression") {
@@ -15989,7 +16939,7 @@ function walkThisMembers(root, names2, offsetShift) {
         out.push({ name: hit.name, start: hit.start - offsetShift, end: hit.end - offsetShift });
       }
     }
-    forEachChild(node, (child) => walk2(child, thisIsState));
+    forEachAstChild(node, (child) => walk2(child, thisIsState));
   };
   walk2(root, true);
   return out;
@@ -16030,7 +16980,7 @@ ${body}
     else if (node.type === "CatchClause" && node.param !== null && node.param !== void 0) bindingNames(node.param, rebound);
     else if (node.type === "AssignmentExpression" && node.left.type === "Identifier") rebound.add(node.left.name);
     else if (node.type === "ClassDeclaration" && node.id !== null) rebound.add(node.id.name);
-    forEachChild(node, scanBindings);
+    forEachAstChild(node, scanBindings);
   };
   scanBindings(fn.body);
   if (rebound.has(eventName)) return false;
@@ -16039,7 +16989,7 @@ ${body}
     if (found || isClassNode(node) || node.start >= suspendAt) return;
     if (isFunctionNode(node)) {
       const limit = Math.min(suspendAt, firstSuspend(node.body));
-      forEachChild(node, (child) => visitReads(child, limit));
+      forEachAstChild(node, (child) => visitReads(child, limit));
       return;
     }
     if (node.type === "CallExpression" && isDeferredCall(node)) {
@@ -16059,7 +17009,7 @@ ${body}
       found = true;
       return;
     }
-    forEachChild(node, (child) => visitReads(child, suspendAt));
+    forEachAstChild(node, (child) => visitReads(child, suspendAt));
   };
   visitReads(fn.body, firstSuspend(fn.body));
   return found;
@@ -16086,7 +17036,7 @@ function firstSuspend(body) {
     if (isFunctionNode(node) || isClassNode(node)) return;
     if (node.type === "AwaitExpression") at2 = Math.min(at2, node.argument.end);
     else if (node.type === "ForOfStatement" && node.await) at2 = Math.min(at2, node.right.end);
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   scan(body);
   return at2;
@@ -16125,9 +17075,9 @@ function findOwnThis(text3, kind) {
       found = { start: node.start - prefix.length, end: node.end - prefix.length };
       return;
     }
-    forEachChild(node, walk2);
+    forEachAstChild(node, walk2);
   };
-  forEachChild(root, walk2);
+  forEachAstChild(root, walk2);
   return found;
 }
 var DESTRUCTIVE_ARRAY_METHODS = /* @__PURE__ */ new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"]);
@@ -16218,7 +17168,7 @@ function findInPlaceChanges(text3, kind, root) {
     } else if (node.type === "AssignmentExpression" && node.left.type === "Identifier") {
       bind(node.left.name);
     }
-    forEachChild(node, collect2);
+    forEachAstChild(node, collect2);
   };
   collect2(body);
   const alias = (name) => bound.get(name) === 1 ? aliases.get(name) : void 0;
@@ -16258,7 +17208,7 @@ function findInPlaceChanges(text3, kind, root) {
         }
       }
     }
-    forEachChild(node, visitChanges);
+    forEachAstChild(node, visitChanges);
   };
   visitChanges(body);
   return out;
@@ -16278,7 +17228,7 @@ function findLocationRead(body) {
   const scan = (node) => {
     if (isFunctionNode(node)) for (const param of node.params) bindingNames(param, names2);
     if (node.type === "VariableDeclarator") bindingNames(node.id, names2);
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   scan(wrapper.body);
   if (names2.has("location")) return null;
@@ -16312,7 +17262,7 @@ function findLocationRead(body) {
       walk2(node.value);
       return;
     }
-    forEachChild(node, walk2);
+    forEachAstChild(node, walk2);
   };
   walk2(wrapper.body);
   return found;
@@ -16333,7 +17283,13 @@ var ROW_CALLBACKS = /* @__PURE__ */ new Map([
   ["sort", [0, 1]],
   ["toSorted", [0, 1]]
 ]);
-var ROW_PRESERVING = /* @__PURE__ */ new Set(["filter", "slice", "sort", "toSorted", "reverse", "toReversed", "toSpliced", "concat"]);
+var ROW_PRESERVING = /* @__PURE__ */ new Set(["filter", "slice", "sort", "toSorted", "reverse", "toReversed", "toSpliced", "concat", "values", "take", "drop", "toArray"]);
+var ROW_FROM = /* @__PURE__ */ new Set(["Array", "Iterator"]);
+var ROW_STATIC_CALLBACKS = /* @__PURE__ */ new Map([["Object", "groupBy"], ["Map", "groupBy"], ["Array", "from"]]);
+function staticCallee(callee, name) {
+  const c = unwrapChain(callee);
+  return c.type === "MemberExpression" && !c.computed && c.object.type === "Identifier" && c.property.type === "Identifier" && c.property.name === name ? c.object.name : null;
+}
 function findRowFieldReads(body) {
   let program;
   try {
@@ -16352,6 +17308,8 @@ function findRowFieldReads(body) {
     }
     if (n.type === "CallExpression") {
       const callee = unwrapChain(n.callee);
+      const from = staticCallee(callee, "from");
+      if (from !== null && ROW_FROM.has(from)) return n.arguments.length === 1 ? listOf(n.arguments[0]) : null;
       if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier" && ROW_PRESERVING.has(callee.property.name)) return listOf(callee.object);
     }
     if (n.type === "ArrayExpression" && n.elements.length === 1 && n.elements[0]?.type === "SpreadElement") {
@@ -16388,7 +17346,7 @@ function findRowFieldReads(body) {
           return;
         }
       }
-      forEachChild(n, walk3);
+      forEachAstChild(n, walk3);
     };
     walk3(node);
   };
@@ -16408,7 +17366,7 @@ function findRowFieldReads(body) {
   };
   const walk2 = (node, thisIsState) => {
     if (isFunctionNode(node) && node.type !== "ArrowFunctionExpression") {
-      forEachChild(node, (child) => walk2(child, false));
+      forEachAstChild(node, (child) => walk2(child, false));
       return;
     }
     if (isClassNode(node)) return;
@@ -16421,6 +17379,12 @@ function findRowFieldReads(body) {
       if (list !== null && callback !== void 0 && isFunctionNode(callback)) {
         for (const index of rows) rowParam(list, callback.params[index], callback.body);
       }
+      for (const [object, name] of ROW_STATIC_CALLBACKS) {
+        if (staticCallee(callee, name) !== object) continue;
+        const rowsList = node.arguments[0] === void 0 ? null : listOf(node.arguments[0]);
+        const fn = node.arguments[1];
+        if (rowsList !== null && fn !== void 0 && isFunctionNode(fn)) rowParam(rowsList, fn.params[0], fn.body);
+      }
     }
     if (thisIsState && node.type === "ForOfStatement") {
       const list = listOf(node.right);
@@ -16428,7 +17392,7 @@ function findRowFieldReads(body) {
       const param = left.type === "VariableDeclaration" ? left.declarations[0]?.id : left;
       if (list !== null) rowParam(list, param, node.body);
     }
-    forEachChild(node, (child) => walk2(child, thisIsState));
+    forEachAstChild(node, (child) => walk2(child, thisIsState));
   };
   walk2(wrapper.body, true);
   return out;
@@ -16478,7 +17442,7 @@ function findAmbientRead(body, outer = /* @__PURE__ */ new Set()) {
     } else if (node.type === "VariableDeclarator") bindingNames(node.id, bound);
     else if (node.type === "CatchClause" && node.param !== null && node.param !== void 0) bindingNames(node.param, bound);
     else if (node.type === "ClassDeclaration" && node.id !== null) bound.add(node.id.name);
-    forEachChild(node, scan);
+    forEachAstChild(node, scan);
   };
   scan(wrapper.body);
   const globalChain = (node) => {
@@ -16548,7 +17512,7 @@ function findAmbientRead(body, outer = /* @__PURE__ */ new Set()) {
       return;
     }
     if (node.type === "BreakStatement" || node.type === "ContinueStatement") return;
-    forEachChild(node, walk2);
+    forEachAstChild(node, walk2);
   };
   walk2(wrapper.body);
   return found;
@@ -16871,59 +17835,6 @@ function booleanAttributeText(name, tag) {
   return { kind: "text" };
 }
 
-// src/service/stateBehavior.ts
-var BEHAVIOR_KEY2 = "$behavior";
-var MUSTACHE_KEY = "enableMustache";
-var DIRECTIONAL_KEY = "enableDirectionalInitialSync";
-function isMustacheDisabled(html, stateTagName = "wcs-state", fileReader) {
-  return isBehaviorDisabled(MUSTACHE_KEY, html, stateTagName, fileReader);
-}
-function isDirectionalSyncDisabled(html, stateTagName = "wcs-state", fileReader) {
-  return isBehaviorDisabled(DIRECTIONAL_KEY, html, stateTagName, fileReader);
-}
-function isBehaviorDisabled(key, html, stateTagName, fileReader) {
-  if (!html.includes(key) && (fileReader === void 0 || !html.includes("src"))) return false;
-  const elements = parseWcsStateElements(html, stateTagName);
-  if (elements.length === 0) return false;
-  const insideTemplate = createTemplateTester(html);
-  const root = elements.find((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
-  if (root === void 0) return false;
-  if (root.stateAttr !== void 0) {
-    const json = findScriptJsonById(html, root.stateAttr);
-    return json !== null && jsonDisables(json, key);
-  }
-  if (root.srcAttr !== void 0) {
-    if (fileReader === void 0) return false;
-    if (root.srcAttr.endsWith(".json")) {
-      const json = fileReader(root.srcAttr);
-      return json !== void 0 && jsonDisables(json, key);
-    }
-    const script = readStateScript(root.srcAttr, fileReader);
-    return script !== void 0 && scriptDisables(script, key);
-  }
-  if (root.jsonAttr !== void 0) return jsonDisables(root.jsonAttr, key);
-  const block = root.scriptBlocks[0];
-  return block !== void 0 && scriptDisables(block.content, key);
-}
-function jsonDisables(text3, key) {
-  try {
-    const data2 = JSON.parse(text3);
-    const behavior = data2?.[BEHAVIOR_KEY2];
-    return typeof behavior === "object" && behavior !== null && behavior[key] === false;
-  } catch {
-    return false;
-  }
-}
-function scriptDisables(script, key) {
-  if (!script.includes(key)) return false;
-  const decl = findTopLevelDeclaration(script, BEHAVIOR_KEY2);
-  if (decl === null || decl.kind !== "data") return false;
-  return analyzeDeclarationEntries(script, BEHAVIOR_KEY2).some((entry) => entry.name === key && entry.kind === "data" && entry.value !== void 0 && stripComments(entry.value) === "false");
-}
-function stripComments(value) {
-  return value.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim();
-}
-
 // src/service/tokenDeclarations.ts
 function scriptTokenNames(script, key) {
   if (!isReadableStateScript(script)) return null;
@@ -16978,20 +17889,41 @@ function documentDeclaresNoTokens(html, elements, key) {
 // src/service/bindingValidator.ts
 var filterMap = new Map(BUILTIN_FILTERS.map((f) => [f.name, f]));
 var DIRECT_MODIFIER = "direct";
-function directModifierOffset(property) {
+var DELEGATE_MODIFIER = "delegate";
+var EVENT_ONLY_MODIFIERS = [DIRECT_MODIFIER, DELEGATE_MODIFIER];
+function modifierOffset(property, name) {
   const hash = property.indexOf("#");
   if (hash === -1) return -1;
   let offset2 = hash + 1;
   for (const raw of property.slice(hash + 1).split(",")) {
-    if (raw.trim() === DIRECT_MODIFIER) return offset2 + raw.indexOf(DIRECT_MODIFIER);
+    if (raw.trim() === name) return offset2 + raw.indexOf(name);
     offset2 += raw.length + 1;
   }
   return -1;
+}
+var SYNC_MODIFIER_KEY = "sync";
+function keyValueModifier(property, key) {
+  const hash = property.indexOf("#");
+  if (hash === -1) return null;
+  let offset2 = hash + 1;
+  for (const raw of property.slice(hash + 1).split(",")) {
+    const eq3 = raw.indexOf("=");
+    if (eq3 !== -1 && raw.slice(0, eq3).trim() === key) {
+      const text3 = raw.trim();
+      return { text: text3, at: offset2 + raw.indexOf(text3) };
+    }
+    offset2 += raw.length + 1;
+  }
+  return null;
 }
 function modifiersOf(property) {
   const hash = property.indexOf("#");
   if (hash === -1) return [];
   return property.slice(hash + 1).split(",").map((m) => m.trim()).filter((m) => m.length > 0);
+}
+function withoutModifier(property, modifiers, name) {
+  const rest = modifiers.filter((m) => m !== name);
+  return rest.length === 0 ? property : `${property}#${rest.join(",")}`;
 }
 var DELEGATED_EVENTS = /* @__PURE__ */ new Set([
   "click",
@@ -17014,13 +17946,6 @@ function collectCurrentTargetHandlers(elements, html, fileReader) {
     if (readsEventCurrentTarget(params, body)) names2.add(name);
   });
   return names2;
-}
-function collectPreventDefaultHandlers(elements, html, fileReader) {
-  const handlers = /* @__PURE__ */ new Map();
-  forEachStateMethod(elements, html, fileReader, null, (name, _params, body) => {
-    handlers.set(name, /\bpreventDefault\b/.test(body));
-  });
-  return handlers;
 }
 function forEachStateMethod(elements, html, fileReader, spelling, fn) {
   let insideTemplate = null;
@@ -17047,498 +17972,498 @@ function validateBindings(html, attrName, stateTagName = "wcs-state", locale2, f
   const diagnostics = [];
   const msgs = getMessages(locale2);
   const pathIndex = getStatePathIndex(html, stateTagName, fileReader, attrName);
-  const statePaths = mergeSchemaCandidates(pathIndex.paths, applicationSchema);
+  const scopedPaths = mergeSchemaCandidates(pathIndex.paths, applicationSchema);
   const attrs = findAllBindAttributes(html, attrName);
-  const outerCandidates = [];
-  const currentTargetCandidates = [];
   let currentTargetHandlers = null;
-  const getCurrentTargetHandlers = () => {
-    currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader);
-    return currentTargetHandlers;
-  };
-  let preventDefaultHandlers = null;
-  const getPreventDefaultHandlers = () => {
-    preventDefaultHandlers ??= collectPreventDefaultHandlers(pathIndex.elements, html, fileReader);
-    return preventDefaultHandlers;
-  };
-  const absentTokenCandidates = [];
   const noTokens = {};
-  const declaresNoTokens = (key) => noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key);
-  const contractOf2 = createContractLookup(html, fileReader);
-  let directionalOff = null;
-  const seedsFromElement = () => !(directionalOff ??= isDirectionalSyncDisabled(html, stateTagName, fileReader));
+  const ctx = {
+    html,
+    attrName,
+    msgs,
+    pathIndex,
+    scopedPaths,
+    scopedPathSet: new Set(scopedPaths.map((p) => p.path)),
+    eventTokenNames: new Set(scopedPaths.filter((p) => p.kind === "eventToken").map((p) => p.path)),
+    commandNames: new Set(scopedPaths.filter((p) => p.kind === "command").map((p) => p.path)),
+    applicationSchema,
+    contractOf: createContractLookup(html, fileReader),
+    outerCandidates: [],
+    currentTargetCandidates: [],
+    absentTokenCandidates: [],
+    getCurrentTargetHandlers: () => currentTargetHandlers ??= collectCurrentTargetHandlers(pathIndex.elements, html, fileReader),
+    declaresNoTokens: (key) => noTokens[key] ??= documentDeclaresNoTokens(html, pathIndex.elements, key)
+  };
   for (const attr of attrs) {
     const bindings = splitBindingExpressions(attr.value);
-    const nonEmptyCount = bindings.filter((b) => b.trim().length > 0).length;
-    if (nonEmptyCount > 1) {
-      let scanPos = 0;
-      for (const b of bindings) {
-        const colon = indexOfOutsideQuotes2(b, ":");
-        const prop = (colon === -1 ? b : b.slice(0, colon)).trim();
-        if (STRUCTURAL_BINDING_TYPE_SET2.has(prop)) {
-          const leading = b.length - b.trimStart().length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: attr.valueStart + scanPos + leading,
-            end: attr.valueStart + scanPos + b.trimEnd().length,
-            message: msgs.structuralMustBeSingle(prop),
-            severity: "error"
-          });
-        }
-        scanPos += b.length + 1;
-      }
-    }
+    validateStructuralSingle(attr, bindings, msgs, diagnostics);
     let pos = 0;
     for (const [bindingIndex, binding] of bindings.entries()) {
       const bindingStart = attr.valueStart + pos;
       const parsed = parseBindingExpression(binding);
-      const scopedPaths = statePaths;
-      const scopedPathSet = new Set(scopedPaths.map((p) => p.path));
       const propNoMod = parsed.property.replace(/#.*$/, "").trim();
       if (propNoMod === "for" && isForBindingRefused(binding)) {
         pos += binding.length + 1;
         continue;
       }
-      if (!propNoMod.startsWith("on")) {
-        const at2 = directModifierOffset(parsed.property);
-        if (at2 !== -1) {
-          const leading = binding.length - binding.trimStart().length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + leading + at2,
-            end: bindingStart + leading + at2 + DIRECT_MODIFIER.length,
-            message: msgs.directNotEvent(propNoMod),
-            severity: "warning"
-          });
-        }
-      }
-      const leadingSpace = binding.length - binding.trimStart().length;
-      {
-        const outerName = propNoMod.startsWith(".") ? propNoMod.slice(1) : propNoMod;
-        if (outerName === "outerHTML" || outerName === "outerText") {
-          outerCandidates.push({
-            offset: attr.valueStart,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            property: outerName
-          });
-        }
-      }
-      if (propNoMod.startsWith("on") && parsed.path !== null) {
-        const eventName = propNoMod.slice(2);
-        const handler = parsed.path.trim();
-        const modifiers = modifiersOf(parsed.property);
-        if (eventName === "submit" && attr.tagName === "form" && !modifiers.includes("prevent") && getPreventDefaultHandlers().get(handler) === false && !/\saction\s*=/i.test(openTagBefore(html, attr.valueStart))) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.SubmitWithoutPrevent,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            message: msgs.submitWithoutPrevent(handler),
-            severity: "error"
-          });
-        }
-        if (DELEGATED_EVENTS.has(eventName) && !modifiers.includes(DIRECT_MODIFIER) && attr.tagName !== void 0 && attr.tagName !== LINK_TAG && !(attr.tagName.includes("-") && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName)) && /^[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*$/.test(handler) && getCurrentTargetHandlers().has(handler)) {
-          currentTargetCandidates.push({
-            offset: attr.valueStart,
-            start: bindingStart + leadingSpace,
-            end: bindingStart + leadingSpace + propNoMod.length,
-            // 書き換え先の左辺: 書かれた修飾子に `direct` を足す（`onclick#prevent` → `onclick#prevent,direct`）
-            property: `${propNoMod}#${[...modifiers, DIRECT_MODIFIER].join(",")}`,
-            eventName,
-            handler
-          });
-        }
-      }
-      if (propNoMod === "...") {
-        for (const filter of parsed.filters) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + filter.offset,
-            end: bindingStart + filter.offset + filter.name.length,
-            message: msgs.spreadFilterNotAllowed(),
-            severity: "error"
-          });
-        }
-        if (!parsed.path || parsed.path.trim() === "") {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart,
-            end: bindingStart + binding.length,
-            message: msgs.spreadTargetRequired(),
-            severity: "error"
-          });
-        }
-      }
+      validateModifiersAndSyntax(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
       if (propNoMod.startsWith("eventToken.")) {
-        const tokenNames = new Set(
-          scopedPaths.filter((p) => p.kind === "eventToken").map((p) => p.path)
-        );
-        const tokenName = parsed.path?.trim() ?? "";
-        if (tokenName && tokenNames.size > 0 && !tokenNames.has(tokenName)) {
-          const pathOffset = binding.indexOf(parsed.path);
-          const pathStart = bindingStart + pathOffset;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TokenUndeclared,
-            start: pathStart,
-            end: pathStart + tokenName.length,
-            message: msgs.eventTokenUndeclared(tokenName),
-            severity: "warning"
-          });
-        } else if (tokenName && tokenNames.size === 0 && declaresNoTokens("$eventTokens")) {
-          const pathStart = bindingStart + binding.indexOf(parsed.path);
-          absentTokenCandidates.push({
-            offset: attr.valueStart,
-            start: pathStart,
-            end: pathStart + tokenName.length,
-            message: msgs.eventTokensAbsent(tokenName),
-            severity: "warning"
-          });
-        }
+        validateEventTokenBinding(attr, binding, parsed, bindingStart, ctx, diagnostics);
         pos += binding.length + 1;
         continue;
       }
-      const commandNames = new Set(
-        scopedPaths.filter((p) => p.kind === "command").map((p) => p.path)
-      );
       if (propNoMod.startsWith("command.")) {
-        const allowed = attr.tagName !== void 0 && !attr.tagName.includes("-") ? nativeCommandsOf(attr.tagName) : null;
-        const method = propNoMod.slice("command.".length);
-        if (allowed !== null && !allowed.includes(method)) {
-          const methodStart = bindingStart + binding.indexOf("command.") + "command.".length;
-          diagnostics.push({
-            code: WcsDiagnosticCode.TokenMisconfigured,
-            start: methodStart,
-            end: methodStart + method.length,
-            message: msgs.nativeCommandUnknown(method, attr.tagName, allowed.join(", ")) + suggestion(method, allowed, msgs),
-            severity: "error"
-          });
-        }
-        const tokenPath = parsed.path?.trim() ?? "";
-        if (tokenPath) {
-          const pathOffset = binding.indexOf(parsed.path);
-          const pathStart = bindingStart + pathOffset;
-          if (!tokenPath.startsWith("$command.")) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenMisconfigured,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandRhsFormat(),
-              // ランタイムは束縛の計画で #1201 として throw し、root では初期化が失敗する
-              severity: "error"
-            });
-          } else if (commandNames.size > 0 && !commandNames.has(tokenPath)) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenUndeclared,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokenUndeclared(tokenPath),
-              // ランタイムは取り付けで #1302 として throw し、root では初期化が失敗する
-              // （eventToken. と `on*: $command.x` はイベントのたびに #1301 / #1302 を記録するだけなので warning のまま）
-              severity: "error"
-            });
-          } else if (commandNames.size === 0 && declaresNoTokens("$commandTokens")) {
-            absentTokenCandidates.push({
-              offset: attr.valueStart,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
-              severity: "error"
-            });
-          }
-        }
+        validateCommandBinding(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
         pos += binding.length + 1;
         continue;
       }
-      const emitsCommand = propNoMod.startsWith("on") && (parsed.path?.trim().startsWith("$command.") ?? false);
-      if (emitsCommand) {
-        const tokenPath = parsed.path.trim();
-        const pathStart = bindingStart + binding.indexOf(parsed.path);
-        if (commandNames.size > 0) {
-          if (!commandNames.has(tokenPath) && !isUnresolvedPath(tokenPath, pathIndex.scopes)) {
-            diagnostics.push({
-              code: WcsDiagnosticCode.TokenUndeclared,
-              start: pathStart,
-              end: pathStart + tokenPath.length,
-              message: msgs.commandTokenUndeclared(tokenPath),
-              severity: "warning"
-            });
-          }
-        } else if (declaresNoTokens("$commandTokens")) {
-          absentTokenCandidates.push({
-            offset: attr.valueStart,
-            start: pathStart,
-            end: pathStart + tokenPath.length,
-            message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
-            severity: "warning"
-          });
-        }
-      }
-      if (parsed.path && scopedPaths.length > 0) {
-        const pathTrimmed = parsed.path.trim();
-        if (pathTrimmed && !isLiteral(pathTrimmed)) {
-          let checkPath = pathTrimmed;
-          if (pathTrimmed.startsWith(".")) {
-            const forPath = getRowShorthandForPath(html, attr.valueStart, attrName);
-            if (forPath && !forPath.startsWith(".")) {
-              checkPath = pathTrimmed === "." ? `${forPath}.*` : `${forPath}.*.${pathTrimmed.slice(1)}`;
-            } else {
-              checkPath = "";
-            }
-          }
-          const refusedByParser = hasUnsafeSegment(pathTrimmed) && !pathTrimmed.startsWith("$command.") && !(propNoMod.startsWith("on") && !pathTrimmed.includes("."));
-          if (checkPath && !refusedByParser && !emitsCommand) {
-            const schema = applicationSchema;
-            const unresolved = isUnresolvedPath(checkPath, pathIndex.scopes);
-            const verdict = hasRecursionWildcard(checkPath) ? {
-              code: WcsDiagnosticCode.RecursionUnsupported,
-              message: msgs.recursionUnsupported(checkPath, "binding"),
-              severity: "error"
-            } : schema !== void 0 && !(unresolved && propNoMod.startsWith("on")) ? validateSchemaPathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, schema, msgs, unresolved) : unresolved ? null : toMissingVerdict(validatePathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, msgs));
-            if (verdict) {
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              const near = verdict.code === WcsDiagnosticCode.BindingPathMissing || verdict.code === WcsDiagnosticCode.PathNonexistent ? pathSuggestion(checkPath, scopedPaths, msgs) : "";
-              diagnostics.push({
-                code: verdict.code,
-                start: pathStart,
-                end: pathStart + pathTrimmed.length,
-                message: `${verdict.message}${pathTrimmed.startsWith(".") ? msgs.expansionSuffix(checkPath) : ""}${near}`,
-                severity: verdict.severity
-              });
-            } else if (writesBack(attr, propNoMod, parsed.property)) {
-              const target = scopedPaths.find((p) => p.path === checkPath);
-              if (target !== void 0 && target.kind === "computed" && target.settable !== true) {
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.PathReadonly,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.pathReadonlyTwoWay(checkPath, propNoMod),
-                  severity: "error"
-                });
-              }
-            } else {
-              const contract = contractOf2(attr.tagName);
-              for (const write of contract === null ? [] : outputWrites(contract, propNoMod, parsed.property, bindings.slice(bindingIndex + 1))) {
-                const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
-                const target = scopedPaths.find((p) => p.path === written);
-                if (target === void 0 || target.kind !== "computed" || target.settable === true) continue;
-                const atInit = write.seeds && seedsFromElement();
-                if (!atInit && !write.listens) continue;
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.PathReadonly,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.pathReadonlyOutput(
-                    written,
-                    attr.tagName,
-                    write.name,
-                    atInit,
-                    write.twoWay,
-                    write.member === null ? void 0 : `...: ${pathTrimmed}`
-                  ),
-                  severity: "error"
-                });
-              }
-            }
-          }
-        }
-      }
-      if (parsed.path) {
-        const pathTrimmed = parsed.path.trim();
-        const prop = parsed.property.replace(/#.*$/, "");
-        const insideFor = isInsideForTemplate(html, attr.valueStart, attrName);
-        if (pathTrimmed && !prop.startsWith("on") && !hasRecursionWildcard(pathTrimmed)) {
-          if (!insideFor && pathTrimmed.includes("*")) {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.patternPathOutsideFor(pathTrimmed),
-              severity: "warning"
-            });
-          }
-          if (!insideFor && pathTrimmed.startsWith(".")) {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.omittedPathOutsideFor(pathTrimmed),
-              severity: "warning"
-            });
-          }
-          const indexParam = classifyIndexParam(pathTrimmed);
-          if (indexParam !== null && indexParam.kind === "notIndex") {
-            const pathStart = bindingStart + binding.indexOf(parsed.path);
-            diagnostics.push({
-              code: WcsDiagnosticCode.BindingPathMissing,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.indexParamNotPath(pathTrimmed, MAX_INDEX_PARAM3),
-              severity: "error"
-            });
-          }
-          if (!insideFor && indexParam !== null && indexParam.kind !== "notIndex") {
-            const pathOffset = binding.indexOf(parsed.path);
-            const pathStart = bindingStart + pathOffset;
-            diagnostics.push({
-              code: WcsDiagnosticCode.WildcardRank,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.loopIndexOutsideFor(pathTrimmed),
-              severity: "warning"
-            });
-          }
-          if (insideFor && indexParam !== null && indexParam.kind === "range" && !binding.includes("@")) {
-            const pathStart = bindingStart + binding.indexOf(parsed.path);
-            diagnostics.push({
-              code: WcsDiagnosticCode.IndexParamRange,
-              start: pathStart,
-              end: pathStart + pathTrimmed.length,
-              message: msgs.indexParamRange(pathTrimmed, MAX_INDEX_PARAM3),
-              severity: "error"
-            });
-          } else if (insideFor && !pathTrimmed.startsWith(".") && !binding.includes("@")) {
-            const indexMatch = indexParam !== null && indexParam.kind === "index" ? indexParam : null;
-            const needed = indexMatch !== null ? indexMatch.n : indexParam === null && pathTrimmed.includes("*") ? countWildcardSegments(pathTrimmed) : 0;
-            if (needed > 0) {
-              const resolvedList = getResolvedForListPath(html, attr.valueStart, attrName);
-              const available = resolvedList === null ? 0 : rankOfForList(resolvedList);
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              if (available > 0 && needed > available) {
-                diagnostics.push({
-                  code: WcsDiagnosticCode.WildcardRank,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: msgs.wildcardRank(`"${pathTrimmed}"`, needed, available),
-                  severity: "warning"
-                });
-              } else if (indexMatch === null && resolvedList !== null) {
-                const other = findOtherListWildcard(pathTrimmed, resolvedList);
-                if (other !== null) {
-                  diagnostics.push({
-                    code: WcsDiagnosticCode.WildcardRank,
-                    start: pathStart,
-                    end: pathStart + pathTrimmed.length,
-                    message: msgs.wildcardOtherList(pathTrimmed, other.over, other.loop),
-                    severity: "warning"
-                  });
-                }
-              }
-            }
-          }
-        }
-      }
-      if (propNoMod === "...") {
-      } else if (parsed.property.startsWith("on") && parsed.filters.length > 0) {
-        for (const filter of parsed.filters) {
-          diagnostics.push({
-            code: WcsDiagnosticCode.TemplateSyntax,
-            start: bindingStart + filter.offset,
-            end: bindingStart + filter.offset + filter.name.length,
-            message: msgs.handlerFilterNotAllowed(parsed.property),
-            severity: "warning"
-          });
-        }
-      } else {
-        for (const filter of parsed.filters) {
-          diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
-        }
-        if (parsed.path && statePaths.length > 0) {
-          const pathTrimmed = parsed.path.trim();
-          const typed = pathTrimmed.startsWith(".") ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName) : pathTrimmed;
-          if (typed && !isLiteral(typed)) {
-            const key = candidateKeyOf(typed, (c) => scopedPathSet.has(c));
-            diagnostics.push(...validateFilterChainTypes(key, parsed.filters, scopedPaths, bindingStart, msgs));
-            diagnostics.push(...validateFilterArgEnum(key, parsed.filters, scopedPaths, binding, bindingStart, msgs));
-          }
-        }
-      }
-      for (const filter of parsed.inputFilters) {
-        diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
-      }
-      if (parsed.path && scopedPaths.length > 0) {
-        const pathTrimmed = parsed.path.trim();
-        if (pathTrimmed && !pathTrimmed.startsWith(".") && !isLiteral(pathTrimmed)) {
-          const typePath = candidateKeyOf(pathTrimmed, (c) => scopedPathSet.has(c));
-          const resultType = resolveResultType(typePath, parsed.filters, scopedPaths);
-          if (resultType !== null) {
-            const typeReq = getExpectedType(parsed.property);
-            const attrBoolean = typeReq !== null && propNoMod.startsWith("attr.") && isBooleanType(resultType) ? booleanAttrMessage(propNoMod.slice("attr.".length), attr.tagName, binding, parsed, msgs) : void 0;
-            if (attrBoolean !== void 0) {
-              if (attrBoolean !== null) {
-                const pathStart = bindingStart + binding.indexOf(parsed.path);
-                diagnostics.push({
-                  code: WcsDiagnosticCode.BindingTypeExpectation,
-                  start: pathStart,
-                  end: pathStart + pathTrimmed.length,
-                  message: attrBoolean,
-                  severity: "warning"
-                });
-              }
-            } else if (typeReq && resultType !== typeReq.expected) {
-              const pathOffset = binding.indexOf(parsed.path);
-              const pathStart = bindingStart + pathOffset;
-              const schemaDefinite = typeReq.expected === "array" && parsed.filters.length === 0 && applicationSchema !== void 0 && scopedPaths.some((p) => p.path === typePath && p.fromSchema === true);
-              diagnostics.push({
-                code: schemaDefinite ? WcsDiagnosticCode.PathTypeMismatch : WcsDiagnosticCode.BindingTypeExpectation,
-                start: pathStart,
-                end: pathStart + pathTrimmed.length,
-                message: schemaDefinite ? msgs.pathTypeMismatch(pathTrimmed, typeReq.label, typeReq.expected, resultType) : msgs.typeExpectation(typeReq.label, typeReq.expected, resultType),
-                severity: schemaDefinite ? "error" : typeReq.severity
-              });
-            }
-          }
-        }
-      }
+      const emitsCommand = validateEmittedCommand(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
+      validatePathAndReadonly(attr, binding, bindings, bindingIndex, parsed, propNoMod, bindingStart, emitsCommand, ctx, diagnostics);
+      validateForScopeAndWildcards(attr, binding, parsed, bindingStart, ctx, diagnostics);
+      validateFiltersAndExpectedTypes(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics);
+      diagnostics.push(...validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, scopedPaths, ctx.scopedPathSet, msgs));
       pos += binding.length + 1;
     }
   }
-  if (outerCandidates.length > 0 || currentTargetCandidates.length > 0 || absentTokenCandidates.length > 0) {
-    const contexts = analyzeElementContexts(
-      html,
-      [...outerCandidates, ...currentTargetCandidates, ...absentTokenCandidates].map((c) => c.offset),
-      attrName,
-      stateTagName
-    );
-    for (const c of absentTokenCandidates) {
-      if (contexts.get(c.offset)?.bound !== true) continue;
-      diagnostics.push({ code: WcsDiagnosticCode.TokenUndeclared, start: c.start, end: c.end, message: c.message, severity: c.severity });
-    }
-    for (const c of outerCandidates) {
-      if (contexts.get(c.offset)?.rowOrBranch !== true) continue;
+  validateElementSiteCandidates(html, attrName, stateTagName, msgs, ctx, diagnostics);
+  return diagnostics;
+}
+function validateStructuralSingle(attr, bindings, msgs, diagnostics) {
+  const nonEmptyCount = bindings.filter((b) => b.trim().length > 0).length;
+  if (nonEmptyCount <= 1) return;
+  let scanPos = 0;
+  for (const b of bindings) {
+    const colon = indexOfOutsideQuotes(b, ":");
+    const prop = (colon === -1 ? b : b.slice(0, colon)).trim();
+    if (STRUCTURAL_BINDING_TYPE_SET2.has(prop)) {
+      const leading = b.length - b.trimStart().length;
       diagnostics.push({
         code: WcsDiagnosticCode.TemplateSyntax,
-        start: c.start,
-        end: c.end,
-        message: msgs.outerInTemplate(c.property),
+        start: attr.valueStart + scanPos + leading,
+        end: attr.valueStart + scanPos + b.trimEnd().length,
+        message: msgs.structuralMustBeSingle(prop),
         severity: "error"
       });
     }
-    for (const c of currentTargetCandidates) {
-      const context = contexts.get(c.offset);
-      if (context === void 0 || !context.bound || context.ownStateTemplate) continue;
+    scanPos += b.length + 1;
+  }
+}
+function validateModifiersAndSyntax(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const { msgs } = ctx;
+  const leadingSpace = binding.length - binding.trimStart().length;
+  if (!propNoMod.startsWith("on")) {
+    for (const name of EVENT_ONLY_MODIFIERS) {
+      const at2 = modifierOffset(parsed.property, name);
+      if (at2 === -1) continue;
       diagnostics.push({
-        code: WcsDiagnosticCode.DelegatedCurrentTarget,
-        start: c.start,
-        end: c.end,
-        message: msgs.delegatedCurrentTarget(c.property, c.eventName, c.handler),
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + leadingSpace + at2,
+        end: bindingStart + leadingSpace + at2 + name.length,
+        message: msgs.eventModifierNotEvent(name, propNoMod),
         severity: "warning"
       });
     }
   }
-  return diagnostics;
+  if (!STRUCTURAL_BINDING_TYPE_SET2.has(propNoMod) && propNoMod !== "...") {
+    const sync = keyValueModifier(parsed.property, SYNC_MODIFIER_KEY);
+    if (sync !== null) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + leadingSpace + sync.at,
+        end: bindingStart + leadingSpace + sync.at + sync.text.length,
+        message: msgs.syncModifierRemoved(sync.text),
+        severity: "error"
+      });
+    }
+  }
+  if (/^attr\.on[a-z]+$/i.test(propNoMod)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TemplateSyntax,
+      start: bindingStart + leadingSpace,
+      end: bindingStart + leadingSpace + propNoMod.length,
+      message: msgs.attrHandler(propNoMod.slice("attr.".length)),
+      severity: "error"
+    });
+  }
+  const outerName = propNoMod.startsWith(".") ? propNoMod.slice(1) : propNoMod;
+  if (outerName === "outerHTML" || outerName === "outerText") {
+    ctx.outerCandidates.push({
+      offset: attr.valueStart,
+      start: bindingStart + leadingSpace,
+      end: bindingStart + leadingSpace + propNoMod.length,
+      property: outerName
+    });
+  }
+  if (propNoMod.startsWith("on") && parsed.path !== null) {
+    const eventName = propNoMod.slice(2);
+    const handler = parsed.path.trim();
+    const modifiers = modifiersOf(parsed.property);
+    if (DELEGATED_EVENTS.has(eventName) && modifiers.includes(DELEGATE_MODIFIER) && attr.tagName !== void 0 && attr.tagName !== LINK_TAG && !(attr.tagName.includes("-") && CUSTOM_ELEMENT_OWN_EVENTS.has(eventName)) && /^[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*$/.test(handler) && ctx.getCurrentTargetHandlers().has(handler)) {
+      ctx.currentTargetCandidates.push({
+        offset: attr.valueStart,
+        start: bindingStart + leadingSpace,
+        end: bindingStart + leadingSpace + propNoMod.length,
+        property: withoutModifier(propNoMod, modifiers, DELEGATE_MODIFIER),
+        eventName,
+        handler
+      });
+    }
+  }
+  if (propNoMod === "...") {
+    for (const filter of parsed.filters) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + filter.offset,
+        end: bindingStart + filter.offset + filter.name.length,
+        message: msgs.spreadFilterNotAllowed(),
+        severity: "error"
+      });
+    }
+    if (!parsed.path || parsed.path.trim() === "") {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart,
+        end: bindingStart + binding.length,
+        message: msgs.spreadTargetRequired(),
+        severity: "error"
+      });
+    }
+  }
+}
+function validateEventTokenBinding(attr, binding, parsed, bindingStart, ctx, diagnostics) {
+  const tokenName = parsed.path?.trim() ?? "";
+  if (!tokenName) return;
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (ctx.eventTokenNames.size > 0 && !ctx.eventTokenNames.has(tokenName)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenUndeclared,
+      start: pathStart,
+      end: pathStart + tokenName.length,
+      message: ctx.msgs.eventTokenUndeclared(tokenName),
+      severity: "warning"
+    });
+  } else if (ctx.eventTokenNames.size === 0 && ctx.declaresNoTokens("$eventTokens")) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenName.length,
+      message: ctx.msgs.eventTokensAbsent(tokenName),
+      severity: "warning"
+    });
+  }
+}
+function validateCommandBinding(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const { msgs } = ctx;
+  const allowed = attr.tagName !== void 0 && !attr.tagName.includes("-") ? nativeCommandsOf(attr.tagName) : null;
+  const method = propNoMod.slice("command.".length);
+  if (allowed !== null && !allowed.includes(method)) {
+    const methodStart = bindingStart + binding.indexOf("command.") + "command.".length;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenMisconfigured,
+      start: methodStart,
+      end: methodStart + method.length,
+      message: msgs.nativeCommandUnknown(method, attr.tagName, allowed.join(", ")) + suggestion(method, allowed, msgs),
+      severity: "error"
+    });
+  }
+  const tokenPath = parsed.path?.trim() ?? "";
+  if (!tokenPath) return;
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (!tokenPath.startsWith("$command.")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenMisconfigured,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandRhsFormat(),
+      severity: "error"
+    });
+  } else if (ctx.commandNames.size > 0 && !ctx.commandNames.has(tokenPath)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.TokenUndeclared,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandTokenUndeclared(tokenPath),
+      severity: "error"
+    });
+  } else if (ctx.commandNames.size === 0 && ctx.declaresNoTokens("$commandTokens")) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
+      severity: "error"
+    });
+  }
+}
+function validateEmittedCommand(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const emitsCommand = propNoMod.startsWith("on") && (parsed.path?.trim().startsWith("$command.") ?? false);
+  if (!emitsCommand) return false;
+  const tokenPath = parsed.path.trim();
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (ctx.commandNames.size > 0) {
+    if (!ctx.commandNames.has(tokenPath) && !isUnresolvedPath(tokenPath, ctx.pathIndex.scopes)) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TokenUndeclared,
+        start: pathStart,
+        end: pathStart + tokenPath.length,
+        message: ctx.msgs.commandTokenUndeclared(tokenPath),
+        severity: "warning"
+      });
+    }
+  } else if (ctx.declaresNoTokens("$commandTokens")) {
+    ctx.absentTokenCandidates.push({
+      offset: attr.valueStart,
+      start: pathStart,
+      end: pathStart + tokenPath.length,
+      message: ctx.msgs.commandTokensAbsent(tokenPath, tokenPath.slice("$command.".length)),
+      severity: "warning"
+    });
+  }
+  return true;
+}
+function validatePathAndReadonly(attr, binding, bindings, bindingIndex, parsed, propNoMod, bindingStart, emitsCommand, ctx, diagnostics) {
+  const { html, attrName, msgs, pathIndex, scopedPaths, scopedPathSet, commandNames, applicationSchema } = ctx;
+  if (!parsed.path || scopedPaths.length === 0) return;
+  const pathTrimmed = parsed.path.trim();
+  if (!pathTrimmed || isLiteral(pathTrimmed)) return;
+  const checkPath = pathTrimmed.startsWith(".") ? expandRowPath(pathTrimmed, html, attr.valueStart, attrName) : pathTrimmed;
+  const refusedByParser = hasUnsafeSegment(pathTrimmed) && !pathTrimmed.startsWith("$command.") && !(propNoMod.startsWith("on") && !pathTrimmed.includes("."));
+  if (!checkPath || refusedByParser || emitsCommand) return;
+  const unresolved = isUnresolvedPath(checkPath, pathIndex.scopes);
+  const verdict = hasRecursionWildcard(checkPath) ? {
+    code: WcsDiagnosticCode.RecursionUnsupported,
+    message: msgs.recursionUnsupported(checkPath, "binding"),
+    severity: "error"
+  } : applicationSchema !== void 0 && !(unresolved && propNoMod.startsWith("on")) ? validateSchemaPathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, applicationSchema, msgs, unresolved) : unresolved ? null : toMissingVerdict(validatePathExistence(checkPath, pathTrimmed, scopedPaths, scopedPathSet, commandNames, msgs));
+  if (verdict) {
+    const pathStart = bindingStart + binding.indexOf(parsed.path);
+    const near = verdict.code === WcsDiagnosticCode.BindingPathMissing || verdict.code === WcsDiagnosticCode.PathNonexistent ? pathSuggestion(checkPath, scopedPaths, msgs) : "";
+    diagnostics.push({
+      code: verdict.code,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: `${verdict.message}${pathTrimmed.startsWith(".") ? msgs.expansionSuffix(checkPath) : ""}${near}`,
+      severity: verdict.severity
+    });
+  } else if (writesBack(attr, propNoMod, parsed.property)) {
+    const target = scopedPaths.find((p) => p.path === checkPath);
+    if (target !== void 0 && target.kind === "computed" && target.settable !== true) {
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.PathReadonly,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: msgs.pathReadonlyTwoWay(checkPath, propNoMod),
+        severity: "error"
+      });
+    }
+  } else {
+    const contract = ctx.contractOf(attr.tagName);
+    for (const write of contract === null ? [] : outputWrites(contract, propNoMod, parsed.property, bindings.slice(bindingIndex + 1))) {
+      const written = write.member === null ? checkPath : `${checkPath}.${write.member}`;
+      const target = scopedPaths.find((p) => p.path === written);
+      if (target === void 0 || target.kind !== "computed" || target.settable === true) continue;
+      const atInit = write.seeds;
+      if (!atInit && !write.listens) continue;
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.PathReadonly,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: msgs.pathReadonlyOutput(
+          written,
+          attr.tagName,
+          write.name,
+          atInit,
+          write.twoWay,
+          write.member === null ? void 0 : `...: ${pathTrimmed}`
+        ),
+        severity: "error"
+      });
+    }
+  }
+}
+function validateForScopeAndWildcards(attr, binding, parsed, bindingStart, ctx, diagnostics) {
+  if (!parsed.path) return;
+  const { html, attrName, msgs } = ctx;
+  const pathTrimmed = parsed.path.trim();
+  const prop = parsed.property.replace(/#.*$/, "");
+  if (!pathTrimmed || prop.startsWith("on") || hasRecursionWildcard(pathTrimmed)) return;
+  const insideFor = isInsideForTemplate(html, attr.valueStart, attrName);
+  const pathStart = bindingStart + binding.indexOf(parsed.path);
+  if (!insideFor && pathTrimmed.includes("*")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.patternPathOutsideFor(pathTrimmed),
+      severity: "warning"
+    });
+  }
+  if (!insideFor && pathTrimmed.startsWith(".")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.omittedPathOutsideFor(pathTrimmed),
+      severity: "warning"
+    });
+  }
+  const indexParam = classifyIndexParam(pathTrimmed);
+  if (indexParam !== null && indexParam.kind === "notIndex") {
+    diagnostics.push({
+      code: WcsDiagnosticCode.BindingPathMissing,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.indexParamNotPath(pathTrimmed, MAX_INDEX_PARAM3),
+      severity: "error"
+    });
+  }
+  if (!insideFor && indexParam !== null && indexParam.kind !== "notIndex") {
+    diagnostics.push({
+      code: WcsDiagnosticCode.WildcardRank,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.loopIndexOutsideFor(pathTrimmed),
+      severity: "warning"
+    });
+  }
+  if (insideFor && indexParam !== null && indexParam.kind === "range" && !binding.includes("@")) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.IndexParamRange,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: msgs.indexParamRange(pathTrimmed, MAX_INDEX_PARAM3),
+      severity: "error"
+    });
+  } else if (insideFor && !pathTrimmed.startsWith(".") && !binding.includes("@")) {
+    const indexMatch = indexParam !== null && indexParam.kind === "index" ? indexParam : null;
+    const needed = indexMatch !== null ? indexMatch.n : indexParam === null && pathTrimmed.includes("*") ? countWildcardSegments(pathTrimmed) : 0;
+    if (needed > 0) {
+      const resolvedList = getResolvedForListPath(html, attr.valueStart, attrName);
+      const available = resolvedList === null ? 0 : rankOfForList(resolvedList);
+      if (available > 0 && needed > available) {
+        diagnostics.push({
+          code: WcsDiagnosticCode.WildcardRank,
+          start: pathStart,
+          end: pathStart + pathTrimmed.length,
+          message: msgs.wildcardRank(`"${pathTrimmed}"`, needed, available),
+          severity: "warning"
+        });
+      } else if (indexMatch === null && resolvedList !== null) {
+        const other = findOtherListWildcard(pathTrimmed, resolvedList);
+        if (other !== null) {
+          diagnostics.push({
+            code: WcsDiagnosticCode.WildcardRank,
+            start: pathStart,
+            end: pathStart + pathTrimmed.length,
+            message: msgs.wildcardOtherList(pathTrimmed, other.over, other.loop),
+            severity: "warning"
+          });
+        }
+      }
+    }
+  }
+}
+function validateFiltersAndExpectedTypes(attr, binding, parsed, propNoMod, bindingStart, ctx, diagnostics) {
+  const { html, attrName, msgs, scopedPaths, scopedPathSet, applicationSchema } = ctx;
+  if (propNoMod === "...") {
+  } else if (parsed.property.startsWith("on") && parsed.filters.length > 0) {
+    for (const filter of parsed.filters) {
+      diagnostics.push({
+        code: WcsDiagnosticCode.TemplateSyntax,
+        start: bindingStart + filter.offset,
+        end: bindingStart + filter.offset + filter.name.length,
+        message: msgs.handlerFilterNotAllowed(parsed.property),
+        severity: "warning"
+      });
+    }
+  } else {
+    for (const filter of parsed.filters) {
+      diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
+    }
+    if (parsed.path && scopedPaths.length > 0) {
+      const pathTrimmed2 = parsed.path.trim();
+      const typed = pathTrimmed2.startsWith(".") ? expandRowPath(pathTrimmed2, html, attr.valueStart, attrName) : pathTrimmed2;
+      if (typed && !isLiteral(typed)) {
+        const key = candidateKeyOf(typed, (c) => scopedPathSet.has(c));
+        diagnostics.push(...validateFilterChainTypes(key, parsed.filters, scopedPaths, bindingStart, msgs));
+        diagnostics.push(...validateFilterArgEnum(key, parsed.filters, scopedPaths, binding, bindingStart, msgs));
+      }
+    }
+  }
+  for (const filter of parsed.inputFilters) {
+    diagnostics.push(...validateFilterUsage(filter, bindingStart, msgs));
+  }
+  if (!parsed.path || scopedPaths.length === 0) return;
+  const pathTrimmed = parsed.path.trim();
+  if (!pathTrimmed || pathTrimmed.startsWith(".") || isLiteral(pathTrimmed)) return;
+  const typePath = candidateKeyOf(pathTrimmed, (c) => scopedPathSet.has(c));
+  const resultType = resolveResultType(typePath, parsed.filters, scopedPaths);
+  if (resultType === null) return;
+  const typeReq = getExpectedType(parsed.property);
+  const attrBoolean = typeReq !== null && propNoMod.startsWith("attr.") && isBooleanType(resultType) ? booleanAttrMessage(propNoMod.slice("attr.".length), attr.tagName, binding, parsed, msgs) : void 0;
+  if (attrBoolean !== void 0) {
+    if (attrBoolean !== null) {
+      const pathStart = bindingStart + binding.indexOf(parsed.path);
+      diagnostics.push({
+        code: WcsDiagnosticCode.BindingTypeExpectation,
+        start: pathStart,
+        end: pathStart + pathTrimmed.length,
+        message: attrBoolean,
+        severity: "warning"
+      });
+    }
+  } else if (typeReq && resultType !== typeReq.expected) {
+    const pathStart = bindingStart + binding.indexOf(parsed.path);
+    const schemaDefinite = typeReq.expected === "array" && parsed.filters.length === 0 && applicationSchema !== void 0 && scopedPaths.some((p) => p.path === typePath && p.fromSchema === true);
+    diagnostics.push({
+      code: schemaDefinite ? WcsDiagnosticCode.PathTypeMismatch : WcsDiagnosticCode.BindingTypeExpectation,
+      start: pathStart,
+      end: pathStart + pathTrimmed.length,
+      message: schemaDefinite ? msgs.pathTypeMismatch(pathTrimmed, typeReq.label, typeReq.expected, resultType) : msgs.typeExpectation(typeReq.label, typeReq.expected, resultType),
+      severity: schemaDefinite ? "error" : typeReq.severity
+    });
+  }
+}
+function validateElementSiteCandidates(html, attrName, stateTagName, msgs, ctx, diagnostics) {
+  const { outerCandidates, currentTargetCandidates, absentTokenCandidates } = ctx;
+  if (outerCandidates.length === 0 && currentTargetCandidates.length === 0 && absentTokenCandidates.length === 0) return;
+  const contexts = analyzeElementContexts(
+    html,
+    [...outerCandidates, ...currentTargetCandidates, ...absentTokenCandidates].map((c) => c.offset),
+    attrName,
+    stateTagName
+  );
+  for (const c of absentTokenCandidates) {
+    if (contexts.get(c.offset)?.bound !== true) continue;
+    diagnostics.push({ code: WcsDiagnosticCode.TokenUndeclared, start: c.start, end: c.end, message: c.message, severity: c.severity });
+  }
+  for (const c of outerCandidates) {
+    if (contexts.get(c.offset)?.rowOrBranch !== true) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TemplateSyntax,
+      start: c.start,
+      end: c.end,
+      message: msgs.outerInTemplate(c.property),
+      severity: "error"
+    });
+  }
+  for (const c of currentTargetCandidates) {
+    const context = contexts.get(c.offset);
+    if (context === void 0 || !context.bound || context.ownStateTemplate) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.DelegatedCurrentTarget,
+      start: c.start,
+      end: c.end,
+      message: msgs.delegatedCurrentTarget(c.property, c.eventName, c.handler),
+      severity: "warning"
+    });
+  }
 }
 function outputWrites(contract, property, written, later) {
   if (property === "...") {
     const explicit = new Set(later.map((b) => parseBindingExpression(b).property.replace(/#.*$/, "").trim().replace(/^\./, "")));
-    return contract.properties.filter((name2) => !explicit.has(name2)).map((name2) => {
+    return boundMembers(contract).filter((name2) => contract.properties.includes(name2) && !explicit.has(name2)).map((name2) => {
       const twoWay = memberRole(contract, name2) === "two-way";
       return { name: name2, member: name2, seeds: !twoWay, listens: true, twoWay };
     });
@@ -17547,17 +18472,13 @@ function outputWrites(contract, property, written, later) {
   const name = explicitForm ? property.slice(1) : property;
   if (name.includes(".") || !explicitForm && /^on\w/.test(name)) return [];
   const role = memberRole(contract, name);
-  if (role === null || role === "input") return [];
+  if (role === null || role === "input" || !boundMembers(contract).includes(name)) return [];
   const modifiers = modifiersOf(written);
   const init = initModifier(modifiers);
   if (role === "output" && (init === "state" || init === "auto")) return [];
   const seeds = role === "output" ? init === null || init === "element" : init === "element";
   const listens = !modifiers.includes("ro");
   return seeds || listens ? [{ name, member: null, seeds, listens, twoWay: role === "two-way" }] : [];
-}
-function openTagBefore(html, valueStart) {
-  const lt2 = html.lastIndexOf("<", valueStart);
-  return lt2 === -1 ? "" : html.slice(lt2, valueStart);
 }
 function writesBack(attr, prop, written) {
   const modifiers = written.split("#").slice(1).flatMap((part) => part.split(","));
@@ -17604,7 +18525,7 @@ function splitBindingExpressions(value) {
   return splitBindTexts(value);
 }
 function parseBindingExpression(expr) {
-  const colonIndex = indexOfOutsideQuotes2(expr, ":");
+  const colonIndex = indexOfOutsideQuotes(expr, ":");
   if (colonIndex === -1) {
     return { property: expr.trim(), path: null, filters: [], inputFilters: [] };
   }
@@ -17626,8 +18547,8 @@ function parseFilterSegments(expr, segments, searchStart) {
   let filterSearchStart = searchStart;
   for (const seg of segments) {
     const trimmed = seg.trim();
-    const open = trimmed.indexOf("(");
-    const close = trimmed.lastIndexOf(")");
+    const open = indexOfOutsideQuotes(trimmed, "(");
+    const close = lastIndexOfOutsideQuotes2(trimmed, ")");
     const namePart = open === -1 ? trimmed : trimmed.slice(0, open);
     const nameMatch = /^\w+/.exec(namePart.trim());
     if (nameMatch !== null) {
@@ -17646,7 +18567,7 @@ function parseFilterSegments(expr, segments, searchStart) {
   return filters;
 }
 function parseFilterArgsText(argsText) {
-  const args = splitOutsideQuotes2(argsText, ",").map((a) => a.trim());
+  const args = splitOutsideQuotes(argsText, ",").map((a) => a.trim());
   if (args[args.length - 1] === "") args.pop();
   return args;
 }
@@ -17702,7 +18623,7 @@ function validateFilterUsage(filter, bindingStart, msgs) {
   return diagnostics;
 }
 function splitByPipe(value) {
-  return splitOutsideQuotes2(value, "|");
+  return splitOutsideQuotes(value, "|");
 }
 function validatePathExistence(checkPath, displayPath, scopedPaths, scopedPathSet, commandNames, msgs) {
   if (/^\$\d+$/.test(checkPath)) return null;
@@ -17729,7 +18650,10 @@ function pathExistsInCandidates(checkPath, scopedPaths, scopedPathSet) {
   if (scopedPathSet.has(checkPath) || matchesRecursionCandidates(scopedPaths, checkPath, scopedPathSet)) return true;
   if (!hasIndexSegment(checkPath)) return false;
   const wildcard = toWildcardForm(checkPath);
-  return scopedPathSet.has(wildcard) || matchesRecursionCandidates(scopedPaths, wildcard, scopedPathSet);
+  if (scopedPathSet.has(wildcard) || matchesRecursionCandidates(scopedPaths, wildcard, scopedPathSet)) return true;
+  const dot = checkPath.lastIndexOf(".");
+  const map = checkPath.slice(0, dot);
+  return isIndexSegment(checkPath.slice(dot + 1)) && scopedPaths.some((p) => p.path === map && p.typeHint === "object") && !scopedPaths.some((p) => p.path.startsWith(`${map}.`));
 }
 function resolveIndexedSchemaPath(schema, path) {
   const defs = schema.$defs ?? {};
@@ -17778,6 +18702,49 @@ function getExpectedType(property) {
   }
   return null;
 }
+var NUMERIC_TEXT_FILTERS = /* @__PURE__ */ new Set(["toFixed", "string"]);
+function validateNativeProperty(html, attr, attrName, parsed, binding, bindingStart, statePaths, statePathSet, msgs) {
+  const written = parsed.property.replace(/#.*$/, "").trim();
+  const path = parsed.path?.trim() ?? "";
+  const typed = path.startsWith(".") ? expandRowPath(path, html, attr.valueStart, attrName) : path;
+  const key = typed === "" || isLiteral(typed) ? null : candidateKeyOf(typed, (c) => statePathSet.has(c));
+  const candidates = key === null ? [] : statePaths.filter((p) => p.path === key);
+  const at2 = (code, message, severity) => {
+    const start = bindingStart + binding.indexOf(parsed.path, indexOfOutsideQuotes(binding, ":") + 1);
+    return { code, start, end: start + path.length, message, severity };
+  };
+  if (written.startsWith("on")) {
+    const value = candidates.length > 0 && candidates.every((c) => (c.kind === "data" || c.kind === "list") && c.typeHint !== void 0 && notCallable(c.typeHint, c.fromSchema === true || c.rawInitial?.startsWith("{") === true)) ? candidates[0] : null;
+    return value === null ? [] : [at2(WcsDiagnosticCode.HandlerNotMethod, msgs.handlerNotMethod(written, path, value.typeHint), "error")];
+  }
+  const name = written.startsWith(".") ? written.slice(1) : written;
+  const properties = STRUCTURAL_BINDING_TYPE_SET2.has(name) ? null : nativePropertiesOf(attr.tagName);
+  if (properties === null) return [];
+  const near = misspeltProperty(name, properties);
+  if (near !== null) {
+    const start = bindingStart + binding.indexOf(name);
+    return [{
+      code: WcsDiagnosticCode.PropertyUnknown,
+      start,
+      end: start + name.length,
+      message: msgs.propertyUnknown(attr.tagName, name, near),
+      severity: "warning"
+    }];
+  }
+  const boolean3 = properties.booleans.has(name);
+  if (candidates.length === 0 || !boolean3 && !properties.numbers.has(name)) return [];
+  const type = resolveResultType(candidates[0].path, parsed.filters, statePaths);
+  if (type === null) return [];
+  if (boolean3) {
+    if (!wrongForBoolean(type)) return [];
+    const rhs = binding.slice(indexOfOutsideQuotes(binding, ":") + 1).trim();
+    return [at2(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsBoolean(name, type, rhs), "warning")];
+  }
+  if (!wrongForNumber(type)) return [];
+  const seed = candidates[0].rawInitial;
+  const numeric2 = parsed.filters.length === 0 ? seed !== void 0 && readsAsNumber(seed) : candidates[0].typeHint === "number" && parsed.filters.every((f) => NUMERIC_TEXT_FILTERS.has(f.name) || filterMap.get(f.name)?.resultType === "number");
+  return numeric2 ? [] : [at2(WcsDiagnosticCode.BindingTypeExpectation, msgs.propertyNeedsNumber(name, type), "warning")];
+}
 function isBooleanType(type) {
   const parts = type.split("|");
   return parts.includes("boolean") && parts.every((part) => part === "boolean" || part === "null");
@@ -17787,7 +18754,7 @@ function booleanAttrMessage(name, tag, binding, parsed, msgs) {
   if (last !== void 0 && last.name === "defaults" && last.args.length === 1 && last.args[0] === "null") return null;
   const written = booleanAttributeText(name, tag);
   if (written.kind === "value") return null;
-  const rhs = binding.slice(indexOfOutsideQuotes2(binding, ":") + 1).trim();
+  const rhs = binding.slice(indexOfOutsideQuotes(binding, ":") + 1).trim();
   return written.kind === "presence" ? msgs.attrBooleanPresence(name, written.property, rhs) : msgs.attrBooleanText(name, rhs);
 }
 function validateFilterChainTypes(path, filters, statePaths, bindingStart, msgs) {
@@ -18015,7 +18982,7 @@ function chainToDotted(chain) {
   return out;
 }
 function hasDotSegment(chain) {
-  return /[.]/.test(chain.replace(/\s*(?:\?\.)?\s*\[[^\[\]]+\]/g, ""));
+  return /[.]/.test(chain.replace(/\s*(?:\?\.)?\s*\[[^[\]]+\]/g, ""));
 }
 function isApiRoot(root) {
   return root.startsWith("$");
@@ -18208,7 +19175,7 @@ function validateTemplateSyntax(html, stateTagName, bindAttrName = "data-wcs", l
       });
     }
     if (!item.expression) continue;
-    const parts = splitOutsideQuotes2(item.expression, "|");
+    const parts = splitOutsideQuotes(item.expression, "|");
     const pathPart = (parts[0] || "").trim();
     if (pathPart.includes("@")) continue;
     const insideFor = item.insideTemplate && isInsideForTemplate(html, item.matchStart, bindAttrName);
@@ -18339,7 +19306,7 @@ function filterArgsOf(segment) {
   const open = text3.indexOf("(");
   const close = text3.lastIndexOf(")");
   if (open === -1 || close <= open) return [];
-  const args = splitOutsideQuotes2(text3.slice(open + 1, close), ",").map((a) => a.trim());
+  const args = splitOutsideQuotes(text3.slice(open + 1, close), ",").map((a) => a.trim());
   if (args[args.length - 1] === "") args.pop();
   return args;
 }
@@ -18394,6 +19361,238 @@ function validateBindingSyntax(html, bindAttrName = "data-wcs", locale2) {
   return diagnostics;
 }
 
+// src/service/documentEnvValidator.ts
+function validateDocumentEnv(html, locale2) {
+  const diagnostics = [];
+  const msgs = getMessages(locale2);
+  const scanText = blankHtmlComments(html);
+  const autos = findWcstackAutoScripts(scanText);
+  const stateIndex = autos.findIndex((a) => a.pkgs.includes("state"));
+  if (stateIndex !== -1) {
+    for (const later of autos.slice(stateIndex + 1)) {
+      if (!later.pkgs.includes("devtools")) continue;
+      diagnostics.push({
+        code: WcsDiagnosticCode.ScriptOrder,
+        start: later.start,
+        end: later.end,
+        severity: "info",
+        message: msgs.devtoolsAfterState()
+      });
+    }
+  }
+  for (const outlet of findMisplacedOutlets(scanText)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.RouterOutletMisplaced,
+      start: outlet.start,
+      end: outlet.end,
+      severity: "warning",
+      message: msgs.routerOutletMisplaced()
+    });
+  }
+  for (const link of findLinksIgnoringOwnQuery(scanText)) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.LinkQueryKeyIgnored,
+      start: link.start,
+      end: link.end,
+      severity: "warning",
+      message: msgs.linkQueryKeyIgnored(link.toKeys.join(" "), link.named.join(" "))
+    });
+  }
+  const structure = scanStructure(scanText);
+  for (const at2 of structure.bareMustaches) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.RouteBareMustache,
+      start: at2.start,
+      end: at2.end,
+      severity: "warning",
+      message: msgs.routeBareMustache(at2.inLayout)
+    });
+  }
+  for (const layout of structure.layoutsWithoutDefaultSlot) {
+    diagnostics.push({
+      code: WcsDiagnosticCode.LayoutSlotMissing,
+      start: layout.start,
+      end: layout.end,
+      severity: "warning",
+      message: msgs.layoutSlotMissing(layout.id)
+    });
+  }
+  return diagnostics;
+}
+var SCOPED_AUTO = /@wcstack\/([a-z0-9-]+)(?:@[^/"'\s]+)?\/(?:auto\b|dist\/(?:split\/)?auto(?:\.min)?\.js\b)/;
+var BUNDLE_AUTO = /(?:^|\/)wcstack(?:@[^/"'\s]+)?\/(?:auto\b|dist\/auto\.min\.js\b)/;
+var BUNDLE_PACKAGES = ["state", "router", "fetch", "storage", "autoloader"];
+function findWcstackAutoScripts(html) {
+  const out = [];
+  const scriptRegex = /<script\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
+  let match;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const src = extractSrc(match[0]);
+    if (!src) continue;
+    const pkgMatch = SCOPED_AUTO.exec(src.value);
+    const bundle = pkgMatch === null && BUNDLE_AUTO.test(src.value);
+    if (pkgMatch === null && !bundle) continue;
+    out.push({
+      pkgs: bundle ? BUNDLE_PACKAGES : [pkgMatch[1]],
+      start: match.index + src.offsetInTag,
+      end: match.index + src.offsetInTag + src.value.length
+    });
+  }
+  return out;
+}
+function extractSrc(openTag2) {
+  const srcMatch = /\bsrc\s*=\s*(["'])(.*?)\1/i.exec(openTag2);
+  if (!srcMatch) return null;
+  return {
+    value: srcMatch[2],
+    offsetInTag: srcMatch.index + srcMatch[0].indexOf(srcMatch[1]) + 1
+  };
+}
+function blankHtmlComments(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, (m) => " ".repeat(m.length));
+}
+function blankJsComments(code) {
+  return code.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length)).replace(/(^|[^:])\/\/[^\n]*/g, (m, pre) => pre + " ".repeat(m.length - pre.length));
+}
+var VOID_TAGS = /* @__PURE__ */ new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+var ROUTE_TAG2 = "wcs-route";
+var LAYOUT_TAG2 = "wcs-layout";
+function attrValue(attrs, name) {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(attrs);
+  return m === null ? null : m[1] ?? m[2] ?? m[3] ?? "";
+}
+function scanStructure(html) {
+  const scan = html.replace(
+    /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi,
+    (_m, open, _name, body, close) => open + " ".repeat(body.length) + close
+  );
+  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
+  const layoutIds = /* @__PURE__ */ new Set();
+  for (const m of scan.matchAll(/<wcs-layout\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+    const id = attrValue(m[1], "layout");
+    if (id !== null && id !== "") layoutIds.add(id);
+  }
+  const bareMustaches = [];
+  const layouts = [];
+  const templateHasDefaultSlot = /* @__PURE__ */ new Map();
+  const stack = [];
+  let last = 0;
+  let match;
+  const text3 = (from, to) => {
+    const top = stack[stack.length - 1];
+    if (top === void 0 || to <= from) return;
+    const chunk = scan.slice(from, to);
+    if (top.name === LAYOUT_TAG2 && chunk.trim() !== "") top.unslotted = true;
+    if (top.name !== ROUTE_TAG2 && !top.layoutTemplate) return;
+    for (const m of chunk.matchAll(/\{\{[\s\S]*?\}\}/g)) {
+      bareMustaches.push({ start: from + m.index, end: from + m.index + m[0].length, inLayout: top.layoutTemplate });
+    }
+  };
+  while ((match = tagRegex.exec(scan)) !== null) {
+    text3(last, match.index);
+    last = match.index + match[0].length;
+    const name = match[2].toLowerCase();
+    const nameStart = match.index + 1 + match[1].length;
+    if (match[1] === "/") {
+      const at2 = stack.map((e) => e.name).lastIndexOf(name);
+      if (at2 === -1) continue;
+      for (const closed of stack.splice(at2)) {
+        if (closed.name === LAYOUT_TAG2 && closed.unslotted && closed.layoutId !== void 0) {
+          layouts.push({ start: closed.nameStart, end: closed.nameEnd, id: closed.layoutId });
+        }
+      }
+      continue;
+    }
+    const attrs = match[3];
+    const parent = stack[stack.length - 1];
+    if (parent?.name === LAYOUT_TAG2 && !attrValue(attrs, "slot")) parent.unslotted = true;
+    for (const open of stack) {
+      if (open.layoutTemplate && name === "slot" && !attrValue(attrs, "name")) templateHasDefaultSlot.set(open.layoutId, true);
+    }
+    if (VOID_TAGS.has(name) || /\/\s*$/.test(attrs)) continue;
+    const id = name === "template" ? attrValue(attrs, "id") : null;
+    const element2 = {
+      name,
+      layoutTemplate: id !== null && layoutIds.has(id),
+      nameStart,
+      nameEnd: nameStart + match[2].length
+    };
+    if (element2.layoutTemplate) {
+      element2.layoutId = id;
+      if (!templateHasDefaultSlot.has(id)) templateHasDefaultSlot.set(id, false);
+    }
+    if (name === LAYOUT_TAG2 && attrValue(attrs, "src") === null) {
+      const layoutId = attrValue(attrs, "layout");
+      if (layoutId !== null && layoutId !== "") element2.layoutId = layoutId;
+    }
+    stack.push(element2);
+  }
+  text3(last, scan.length);
+  for (const closed of stack) {
+    if (closed.name === LAYOUT_TAG2 && closed.unslotted && closed.layoutId !== void 0) {
+      layouts.push({ start: closed.nameStart, end: closed.nameEnd, id: closed.layoutId });
+    }
+  }
+  const layoutsWithoutDefaultSlot = layouts.filter((l) => templateHasDefaultSlot.get(l.id) === false);
+  return { bareMustaches, layoutsWithoutDefaultSlot };
+}
+var ROUTER_TAG2 = "wcs-router";
+var OUTLET_TAG = "wcs-outlet";
+function findMisplacedOutlets(html) {
+  const scan = html.replace(
+    /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi,
+    (_m, open, _name, body, close) => open + " ".repeat(body.length) + close
+  );
+  const tokens = [];
+  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
+  let match;
+  while ((match = tagRegex.exec(scan)) !== null) {
+    const nameStart = match.index + 1 + match[1].length;
+    tokens.push({ name: match[2].toLowerCase(), close: match[1] === "/", start: nameStart, end: nameStart + match[2].length });
+  }
+  let routerWithoutOutlet = false;
+  const misplaced = [];
+  tokens.forEach((token, i) => {
+    if (token.name === ROUTER_TAG2 && token.close) {
+      const next = tokens[i + 1];
+      if (!next || next.close || next.name !== OUTLET_TAG) routerWithoutOutlet = true;
+    }
+    if (token.name === OUTLET_TAG && !token.close) {
+      const prev = tokens[i - 1];
+      if (!(prev && prev.close && prev.name === ROUTER_TAG2)) misplaced.push({ start: token.start, end: token.end });
+    }
+  });
+  return routerWithoutOutlet ? misplaced : [];
+}
+var LINK_TAG2 = "wcs-link";
+function findLinksIgnoringOwnQuery(html) {
+  const found = [];
+  for (const region of findStartTagRegions(html)) {
+    if (region.tagName !== LINK_TAG2) continue;
+    const content = html.slice(region.start, region.end);
+    const to = extractAttribute(content, "to");
+    const span = extractAttributeSpan(content, "query-keys", region.start);
+    if (to === null || span === null) continue;
+    const named = html.slice(span.valueStart, span.valueEnd).split(/[\s,]+/).filter((key) => key !== "");
+    const target = to.replace(/&amp;/gi, "&");
+    const hash = target.indexOf("#");
+    const beforeHash = hash === -1 ? target : target.slice(0, hash);
+    const question = beforeHash.indexOf("?");
+    if (question === -1 || named.length === 0) continue;
+    const toKeys = [...new Set(new URLSearchParams(beforeHash.slice(question + 1)).keys())];
+    if (toKeys.length === 0 || toKeys.some((key) => named.includes(key))) continue;
+    found.push({ start: span.start, end: span.end, toKeys, named });
+  }
+  return found;
+}
+
+// src/service/pinnedRelease.ts
+function pinsBelow5(html, packages) {
+  const names2 = packages.map((p) => `@wcstack\\/${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).join("|");
+  const pinned = new RegExp(`(?:${names2}|(?:^|[/"'\`\\s])wcstack)@(\\d+)`, "g");
+  return [...blankHtmlComments(html).matchAll(pinned)].some((match) => Number(match[1]) < 5);
+}
+
 // src/service/ioNodeValidator.ts
 var HTML_SINK_PROPERTIES = /* @__PURE__ */ new Set(["html", "innerHTML", "outerHTML", "srcdoc"]);
 var STRUCTURAL_DIRECTIVES3 = /* @__PURE__ */ new Set(["for", "if", "elseif", "else"]);
@@ -18410,6 +19609,12 @@ function validateIoNodes(html, bindAttribute = "data-wcs", stateTagName = "wcs-s
   const occurrences = findBuiltinTagOccurrences(html);
   let statePaths = null;
   const getPaths = () => statePaths ??= getStatePathsFromHtml(html, stateTagName, fileReader);
+  const pins = /* @__PURE__ */ new Map();
+  const runs4x = (pkg) => {
+    let older = pins.get(pkg);
+    if (older === void 0) pins.set(pkg, older = pinsBelow5(html, ["state", pkg]));
+    return older;
+  };
   for (const occ of occurrences) {
     const contract = BUILTIN_TAGS[occ.tagName];
     const bindAttr = extractAttributeValue(occ.attrsText, bindAttribute);
@@ -18435,22 +19640,76 @@ function validateIoNodes(html, bindAttribute = "data-wcs", stateTagName = "wcs-s
     }
     if (contract.properties.length === 0 && contract.commands.length === 0 && Object.keys(contract.inputs).length === 0) continue;
     const hasManual = hasBooleanAttribute(occ.attrsText, "manual");
-    checkBindings(occ.tagName, contract, bindAttr.value, valueStart, hasManual, getPaths, diagnostics, msgs);
+    checkBindings(occ.tagName, contract, bindAttr.value, valueStart, hasManual, getPaths, runs4x, diagnostics, msgs);
   }
-  if (mayDefineElements(html)) {
-    const own3 = findPageTagOccurrences(html, bindAttribute);
-    const contracts = own3.length > 0 ? collectPageElementContracts(html, fileReader) : null;
-    for (const occ of own3) {
-      const contract = contracts.get(occ.tagName);
-      if (contract === void 0) continue;
-      if (contract.properties.length === 0 && contract.commands.length === 0 && Object.keys(contract.inputs).length === 0) continue;
+  const own4 = findPageTagOccurrences(html, bindAttribute);
+  if (own4.length > 0) {
+    const defines = mayDefineElements(html);
+    const contracts = defines ? collectPageElementContracts(html, fileReader) : null;
+    const unread = /* @__PURE__ */ new Map();
+    for (const occ of own4) {
+      const contract = contracts?.get(occ.tagName);
       const bindAttr = extractAttributeValue(occ.attrsText, bindAttribute);
-      checkBindings(occ.tagName, contract, bindAttr.value, occ.attrsStart + bindAttr.valueOffsetInAttrs, false, getPaths, diagnostics, msgs);
+      const valueStart = occ.attrsStart + bindAttr.valueOffsetInAttrs;
+      if (contract === void 0) {
+        let found = unread.get(occ.tagName);
+        if (found === void 0) unread.set(occ.tagName, found = []);
+        collectDeclarationBindings(bindAttr.value, valueStart, found);
+        continue;
+      }
+      if (contract.properties.length === 0 && contract.commands.length === 0 && Object.keys(contract.inputs).length === 0) continue;
+      checkBindings(occ.tagName, contract, bindAttr.value, valueStart, false, getPaths, runs4x, diagnostics, msgs);
     }
+    reportUnread(unread, html, bindAttribute, defines, fileReader, diagnostics, msgs);
   }
   return diagnostics;
 }
-function checkBindings(tagName, contract, value, valueStart, hasManual, getPaths, diagnostics, msgs) {
+function collectDeclarationBindings(value, valueStart, into) {
+  let exprOffset = 0;
+  for (const expr of splitBindingExpressions(value)) {
+    const exprStart = valueStart + exprOffset;
+    exprOffset += expr.length + 1;
+    let property = parseBindingExpression(expr).property;
+    if (!property) continue;
+    const propIndex = expr.indexOf(property);
+    const start = propIndex === -1 ? exprStart : exprStart + propIndex;
+    const hashIndex = property.indexOf("#");
+    if (hashIndex !== -1) property = property.slice(0, hashIndex);
+    const end = start + property.length;
+    const explicit = property.startsWith(".") && property !== "...";
+    const name = explicit ? property.slice(1) : property;
+    if (name.length === 0) continue;
+    if (name !== "...") {
+      if (explicit && (name.startsWith(".") || EXPLICIT_PROPERTY_REJECTED_HEADS_RE.test(name))) continue;
+      if (STRUCTURAL_DIRECTIVES3.has(name) || HTML_SINK_PROPERTIES.has(name)) continue;
+      if (!explicit && /^on\w/.test(name)) continue;
+      if (name.includes(".") && !/^(?:command|eventToken)\.[^.]+$/.test(name)) continue;
+    }
+    into.push({ name, start, end });
+  }
+}
+function reportUnread(unread, html, bindAttribute, defines, fileReader, diagnostics, msgs) {
+  if (fileReader === void 0) return;
+  let undeclared = null;
+  let parts = null;
+  let ignored = null;
+  for (const [tag, found] of unread) {
+    if (found.length === 0) continue;
+    if (defines && (undeclared ??= collectUndeclaredPageElements(html, fileReader)).has(tag)) continue;
+    const stateName = (parts ??= collectClassParts(html, fileReader)).get(tag)?.stateName;
+    const bindings = found.filter((b) => b.name !== stateName && !(ignored ??= findIgnoredRanges(html, bindAttribute)).some(([start, end]) => b.start >= start && b.start < end));
+    if (bindings.length === 0) continue;
+    diagnostics.push({
+      code: WcsDiagnosticCode.TagDefinitionUnread,
+      start: bindings[0].start,
+      end: bindings[0].end,
+      severity: "info",
+      tag,
+      message: msgs.tagDefinitionUnread(tag, [...new Set(bindings.map((b) => b.name))])
+    });
+  }
+}
+function checkBindings(tagName, contract, value, valueStart, hasManual, getPaths, runs4x, diagnostics, msgs) {
   let exprOffset = 0;
   for (const expr of splitBindingExpressions(value)) {
     const exprStart = valueStart + exprOffset;
@@ -18461,10 +19720,10 @@ function checkBindings(tagName, contract, value, valueStart, hasManual, getPaths
     const propIndex = expr.indexOf(property);
     const start = propIndex === -1 ? exprStart : exprStart + propIndex;
     const end = propIndex === -1 ? exprStart + expr.length : start + property.length;
-    validateBindingAgainstContract(tagName, contract, parsed, property, start, end, hasManual, getPaths, diagnostics, msgs);
+    validateBindingAgainstContract(tagName, contract, parsed, property, start, end, hasManual, getPaths, runs4x, diagnostics, msgs);
   }
 }
-function validateBindingAgainstContract(tagName, contract, parsed, property, start, end, hasManual, getPaths, diagnostics, msgs) {
+function validateBindingAgainstContract(tagName, contract, parsed, property, start, end, hasManual, getPaths, runs4x, diagnostics, msgs) {
   const hashIndex = property.indexOf("#");
   const modifiers = hashIndex === -1 ? "" : property.slice(hashIndex + 1);
   property = hashIndex === -1 ? property : property.slice(0, hashIndex);
@@ -18475,6 +19734,7 @@ function validateBindingAgainstContract(tagName, contract, parsed, property, sta
     if (EXPLICIT_PROPERTY_REJECTED_HEADS_RE.test(property)) return;
   }
   if (property === "...") return;
+  if (tagName === "wcs-storage" && property === "key") return;
   if (STRUCTURAL_DIRECTIVES3.has(property)) return;
   if (/^(class|style|attr)\./.test(property)) return;
   if (!explicit && /^on\w/.test(property)) {
@@ -18536,19 +19796,19 @@ function validateBindingAgainstContract(tagName, contract, parsed, property, sta
     });
     return;
   }
-  if (contract.handles?.includes(property)) {
+  if (contract.handles?.includes(property) && !(property in contract.inputs)) {
     diagnostics.push({
       code: WcsDiagnosticCode.HandleBoundAsValue,
       start,
       end,
-      severity: "warning",
+      severity: "error",
       tag: tagName,
       member: property,
       message: msgs.handleBoundAsValue(property, tagName)
     });
     return;
   }
-  if (tagName.startsWith("wcs-") && property === "trigger" && "trigger" in contract.inputs && parsed.path) {
+  if (tagName.startsWith("wcs-") && property === "trigger" && "trigger" in contract.inputs && parsed.path && runs4x(contract.package ?? "")) {
     const cand = findDataSlot(getPaths(), parsed.path);
     if (cand?.rawInitial === "true") {
       diagnostics.push({
@@ -18562,7 +19822,7 @@ function validateBindingAgainstContract(tagName, contract, parsed, property, sta
       });
     }
   }
-  if (tagName === "wcs-storage" && property === "value" && !hasManual && parsed.path && !/(?:^|,)init=(?:element|auto)\b/.test(modifiers)) {
+  if (tagName === "wcs-storage" && property === "value" && !hasManual && parsed.path && !/(?:^|,)init=(?:element|auto)\b/.test(modifiers) && runs4x("storage")) {
     const paths = getPaths();
     const cand = findDataSlot(paths, parsed.path);
     if (cand?.rawInitial !== void 0 && (cand.rawInitial.trim() === "null" || isNonNullLiteralSeed(cand.rawInitial))) {
@@ -18587,7 +19847,7 @@ function validateBindingAgainstContract(tagName, contract, parsed, property, sta
       });
     }
   }
-  if (tagName === "wcs-storage" && property === "value" && parsed.path && /(?:^|,)init=element\b/.test(modifiers)) {
+  if (tagName === "wcs-storage" && property === "value" && parsed.path && /(?:^|,)init=element\b/.test(modifiers) && runs4x("storage")) {
     const cand = findDataSlot(getPaths(), parsed.path);
     if (cand?.rawInitial !== void 0 && isNonNullLiteralSeed(cand.rawInitial)) {
       diagnostics.push({
@@ -18874,8 +20134,8 @@ function findLiveRegions(html, bindAttribute) {
     const span = extractAttributeSpan(attrs, attribute, at2);
     if (span === null) continue;
     const contentStart = match.index + match[0].length;
-    const own3 = extractAttribute(attrs, bindAttribute);
-    const ownText = own3 === null ? [] : splitBindingExpressions(own3).map(parseBindingExpression).filter((p) => CONTENT_PROPERTIES2.has(p.property.split("#")[0]) && p.path !== null).map((p) => p.path.trim());
+    const own4 = extractAttribute(attrs, bindAttribute);
+    const ownText = own4 === null ? [] : splitBindingExpressions(own4).map(parseBindingExpression).filter((p) => CONTENT_PROPERTIES2.has(p.property.split("#")[0]) && p.path !== null).map((p) => p.path.trim());
     out.push({
       start: span.start,
       end: span.end,
@@ -18931,18 +20191,6 @@ function validateFormInputs(html, bindAttribute = "data-wcs", stateTagName = "wc
     const bindings = splitBindingExpressions(attr.value);
     const parsed = bindings.map(parseBindingExpression);
     const type = (attr.inputType ?? "text").toLowerCase();
-    if (attr.tagName === "input") {
-      const early = groupBindingBeforeValue(bindings, parsed);
-      if (early !== null) {
-        out.push({
-          code: WcsDiagnosticCode.RadioBeforeValue,
-          start: attr.valueStart + early.start,
-          end: attr.valueStart + early.end,
-          message: msgs.radioBeforeValue(early.binding, early.value, early.checkbox, early.fix),
-          severity: "warning"
-        });
-      }
-    }
     if (attr.tagName === "input" && type === "radio") {
       const shared = sharedRadioName(html, attr, parsed, bindAttribute);
       if (shared !== null && !saidRadio.has(shared.key)) {
@@ -18970,7 +20218,7 @@ function validateFormInputs(html, bindAttribute = "data-wcs", stateTagName = "wc
       if (name !== "value" && name !== "valueAsNumber") continue;
       if (!writesBack(attr, name, p.property)) continue;
       const path = p.path.trim();
-      const colon = indexOfOutsideQuotes2(binding, ":");
+      const colon = indexOfOutsideQuotes(binding, ":");
       const left = binding.slice(0, colon).trim();
       const rhs = binding.slice(colon + 1).trim();
       const harmful = p.filters.find((filter) => !givesBackWhatWasWritten(filter, p));
@@ -18986,7 +20234,7 @@ function validateFormInputs(html, bindAttribute = "data-wcs", stateTagName = "wc
         });
         continue;
       }
-      if (name !== "value" || inputGivesNumber(p) !== false) continue;
+      if (name !== "value" || inputGivesNumber(p) !== false || attr.tagName === "input" && type === "number") continue;
       const statePath = expandRowPath2(path, html, attr.valueStart, bindAttribute);
       if (statePath === null) continue;
       const t = getTypes();
@@ -19005,25 +20253,6 @@ function validateFormInputs(html, bindAttribute = "data-wcs", stateTagName = "wc
     }
   }
   return out;
-}
-function groupBindingBeforeValue(bindings, parsed) {
-  const names2 = parsed.map((p) => propertyName(p.property));
-  const at2 = names2.findIndex((name) => name === "radio" || name === "checkbox");
-  if (at2 === -1) return null;
-  const later = names2.findIndex((name, i) => i > at2 && (name === "attr.value" || name === "value"));
-  if (later === -1) return null;
-  let start = 0;
-  for (let i = 0; i < at2; i++) start += bindings[i].length + 1;
-  start += bindings[at2].length - bindings[at2].trimStart().length;
-  const left = parsed[at2].property.trim();
-  return {
-    start,
-    end: start + left.length,
-    binding: left,
-    value: parsed[later].property.trim(),
-    checkbox: names2[at2] === "checkbox",
-    fix: `${bindings[later].trim()}; ${bindings[at2].trim()}`
-  };
 }
 function propertyName(property) {
   const name = property.replace(/#.*$/, "").trim();
@@ -19116,12 +20345,12 @@ function sharedRadioName(html, attr, parsed, bindAttribute) {
 
 // src/service/bindingHostValidator.ts
 var UNBOUND_HOSTS = /* @__PURE__ */ new Set(["body", "html"]);
-var LINK_TAG2 = "wcs-link";
+var LINK_TAG3 = "wcs-link";
 function validateBindingHosts(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2) {
-  const attrs = findAllBindAttributes(html, bindAttribute).filter((attr) => attr.tagName !== void 0 && (UNBOUND_HOSTS.has(attr.tagName) || attr.tagName === LINK_TAG2));
-  if (attrs.length === 0) return [];
+  const out = linkHrefs(html, bindAttribute, stateTagName, locale2);
+  const attrs = findAllBindAttributes(html, bindAttribute).filter((attr) => attr.tagName !== void 0 && (UNBOUND_HOSTS.has(attr.tagName) || attr.tagName === LINK_TAG3));
+  if (attrs.length === 0) return out;
   const msgs = getMessages(locale2);
-  const out = [];
   const contexts = analyzeElementContexts(html, attrs.map((attr) => attr.valueStart), bindAttribute, stateTagName);
   const isBound = (attr) => contexts.get(attr.valueStart)?.bound === true;
   let insideTemplate = null;
@@ -19153,8 +20382,53 @@ function validateBindingHosts(html, bindAttribute = "data-wcs", stateTagName = "
         start,
         end: start + property.length,
         severity: "error",
-        tag: LINK_TAG2,
+        tag: LINK_TAG3,
         message: msgs.linkHandler(property, parsed.path.trim())
+      });
+    }
+  }
+  return out;
+}
+function linkHrefs(html, bindAttribute, stateTagName, locale2) {
+  const out = [];
+  const msgs = getMessages(locale2);
+  for (const tag of findStartTagRegions(html)) {
+    if (tag.tagName !== LINK_TAG3) continue;
+    const attributes = html.slice(tag.start, tag.end);
+    if (parseAttributeNames(attributes).has("to")) continue;
+    const bind = extractAttributeSpan(attributes, bindAttribute, tag.start);
+    const written = [];
+    let pos = bind?.valueStart ?? 0;
+    let given = false;
+    for (const binding of bind === null ? [] : splitBindingExpressions(html.slice(bind.valueStart, bind.valueEnd))) {
+      const start = pos + (binding.length - binding.trimStart().length);
+      pos += binding.length + 1;
+      const parsed = parseBindingExpression(binding);
+      const property = parsed.property.replace(/#.*$/, "").trim();
+      if (property === "..." || property === "to" || property === ".to" || property === "attr.to") given = true;
+      if (property === "href" || property === ".href" || property === "attr.href") written.push({ property, path: (parsed.path ?? "").trim(), start });
+    }
+    if (given) continue;
+    const bound = bind !== null && written.length > 0 && analyzeElementContexts(html, [bind.valueStart], bindAttribute, stateTagName).get(bind.valueStart)?.bound === true;
+    for (const { property, path, start } of bound ? written : []) {
+      out.push({
+        code: WcsDiagnosticCode.LinkHref,
+        start,
+        end: start + property.length,
+        severity: "error",
+        tag: LINK_TAG3,
+        message: msgs.linkHref(`"${property}:"`, `to: ${path}`)
+      });
+    }
+    const plain = extractAttributeSpan(attributes, "href", tag.start);
+    if (plain !== null) {
+      out.push({
+        code: WcsDiagnosticCode.LinkHref,
+        start: plain.start,
+        end: plain.end,
+        severity: "error",
+        tag: LINK_TAG3,
+        message: msgs.linkHref(html.slice(plain.start, plain.end), `to="${html.slice(plain.valueStart, plain.valueEnd)}"`)
       });
     }
   }
@@ -19166,6 +20440,146 @@ function attributeStart(html, attr, bindAttribute) {
   const escaped = bindAttribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const name = new RegExp(`${escaped}\\s*=\\s*["']$`, "i").exec(head);
   return name === null ? attr.valueStart : from + name.index;
+}
+
+// src/service/foreignContentValidator.ts
+var BREAKOUT_TAGS = /* @__PURE__ */ new Set([
+  "b",
+  "big",
+  "blockquote",
+  "body",
+  "br",
+  "center",
+  "code",
+  "dd",
+  "div",
+  "dl",
+  "dt",
+  "em",
+  "embed",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "head",
+  "hr",
+  "i",
+  "img",
+  "li",
+  "listing",
+  "menu",
+  "meta",
+  "nobr",
+  "ol",
+  "p",
+  "pre",
+  "ruby",
+  "s",
+  "small",
+  "span",
+  "strong",
+  "strike",
+  "sub",
+  "sup",
+  "table",
+  "tt",
+  "u",
+  "ul",
+  "var"
+]);
+var FONT_BREAKOUT_ATTRIBUTES = ["color", "face", "size"];
+var VOID_ELEMENTS3 = /* @__PURE__ */ new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr"
+]);
+var SVG_HTML_CONTENT = /* @__PURE__ */ new Set(["foreignobject", "desc", "title"]);
+var MATHML_HTML_CONTENT = /* @__PURE__ */ new Set(["mi", "mo", "mn", "ms", "mtext"]);
+function hasHtmlContent(name, foreign, attrs) {
+  if (foreign === "svg") return SVG_HTML_CONTENT.has(name);
+  if (MATHML_HTML_CONTENT.has(name)) return true;
+  return name === "annotation-xml" && /^(?:text\/html|application\/xhtml\+xml)$/i.test(extractAttribute(attrs, "encoding") ?? "");
+}
+function validateForeignContent(html, locale2) {
+  const lower2 = asciiLowerCase(html);
+  if (!lower2.includes("<svg") && !lower2.includes("<math")) return [];
+  const msgs = getMessages(locale2);
+  const out = [];
+  const stack = [];
+  const tag = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<(\/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const skipText = (name, match2) => {
+    const close = name === "plaintext" ? -1 : lower2.indexOf(`</${name}`, match2.index + match2[0].length);
+    if (close === -1) return false;
+    tag.lastIndex = close;
+    return true;
+  };
+  let match;
+  while ((match = tag.exec(html)) !== null) {
+    if (match[2] === void 0) continue;
+    const name = asciiLowerCase(match[2]);
+    if (match[1] === "/") {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].name !== name) continue;
+        stack.length = i;
+        break;
+      }
+      continue;
+    }
+    const attrs = match[3];
+    const top = stack[stack.length - 1];
+    if (top !== void 0 && top.foreign !== null && !top.htmlContent) {
+      const breaks = BREAKOUT_TAGS.has(name) || name === "font" && FONT_BREAKOUT_ATTRIBUTES.some((a) => parseAttributeNames(attrs).has(a));
+      if (!breaks) {
+        if ((name === "script" || name === "style") && !/\/\s*$/.test(attrs)) {
+          if (!skipText(name, match)) break;
+          continue;
+        }
+        if (!/\/\s*$/.test(attrs)) {
+          const foreign = name === "svg" && top.name === "annotation-xml" ? "svg" : top.foreign;
+          stack.push({ name, foreign, htmlContent: hasHtmlContent(name, foreign, attrs) });
+        }
+        continue;
+      }
+      let first = stack.length;
+      while (first > 0 && stack[first - 1].foreign !== null && !stack[first - 1].htmlContent) first--;
+      const closed = stack.slice(first);
+      const root = closed[0].foreign;
+      const inTemplate = closed.some((e) => e.name === "template");
+      const start = match.index + 1;
+      out.push({
+        code: WcsDiagnosticCode.HtmlInForeignContent,
+        start,
+        end: start + match[2].length,
+        message: msgs.htmlInForeignContent(name, root, inTemplate),
+        severity: "warning"
+      });
+      stack.length = first;
+    }
+    if (name === "svg" || name === "math") {
+      if (!/\/\s*$/.test(attrs)) stack.push({ name, foreign: name, htmlContent: false });
+      continue;
+    }
+    if (VOID_ELEMENTS3.has(name)) continue;
+    if (RAW_TEXT_ELEMENTS.has(name)) {
+      if (!skipText(name, match)) break;
+      continue;
+    }
+    stack.push({ name, foreign: null, htmlContent: true });
+  }
+  return out;
 }
 
 // src/service/ioAttributeValidator.ts
@@ -19274,81 +20688,15 @@ function bindsInput(bindings, input) {
 }
 function documentNames(html, regions) {
   const ids2 = /* @__PURE__ */ new Set();
-  const tags = /* @__PURE__ */ new Set();
+  const tags2 = /* @__PURE__ */ new Set();
   for (const region of regions) {
-    tags.add(region.tagName);
+    tags2.add(region.tagName);
     const content = html.slice(region.start, region.end);
     if (!/\sid\s*=/i.test(content)) continue;
     const id = extractAttribute(content, "id");
     if (id !== null) ids2.add(id);
   }
-  return { ids: ids2, tags };
-}
-
-// src/service/commandArgumentValidator.ts
-var COMMAND_PREFIX = "$command.";
-var EVENT_TOLERANT_COMMANDS = /* @__PURE__ */ new Map([
-  // fetch(url?, init?): a url that is not a string is ignored, and the element's own url is fetched (4.24 — the fetch
-  // README, "Commands")
-  ["wcs-fetch.fetch", "a url that is not a string is ignored"],
-  // close(code?, reason?): a code that is not a number is ignored (4.25 — up to 4.24 `WebSocket.close(event)` threw
-  // `InvalidAccessError`). A "Disconnect" button wired straight to the token is the natural form
-  ["wcs-ws.close", "a code that is not a number is ignored"],
-  // start(threshold?): a threshold that is not a number is ignored, and the element's `threshold` applies (4.25)
-  ["wcs-idle.start", "a threshold that is not a number is ignored"],
-  // close(tag?): a tag that is not a string closes nothing — as `close()` with no tag does
-  ["wcs-notify.close", "a tag that is not a string closes nothing"]
-]);
-function validateCommandArguments(html, bindAttribute = "data-wcs", locale2) {
-  if (!html.includes(COMMAND_PREFIX)) return [];
-  const receivers = /* @__PURE__ */ new Map();
-  const emitters = [];
-  const ignored = findIgnoredRanges(html, bindAttribute);
-  for (const attr of findAllBindAttributes(html, bindAttribute)) {
-    if (!attr.value.includes(COMMAND_PREFIX)) continue;
-    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
-    const tag = attr.tagName ?? "";
-    const arity = Object.prototype.hasOwnProperty.call(BUILTIN_TAGS, tag) ? BUILTIN_TAGS[tag].commandArity : void 0;
-    for (const binding of parseBindTextWithPositions(attr.value)) {
-      const parsed = binding.parsed;
-      if (parsed === null || !parsed.statePathName.startsWith(COMMAND_PREFIX)) continue;
-      const token = parsed.statePathName;
-      const segments = parsed.propSegments;
-      if (parsed.bindingType === "event") {
-        if (segments[0] === "eventToken" || binding.propRange === null) continue;
-        emitters.push({
-          token,
-          property: parsed.propName,
-          start: attr.valueStart + binding.propRange.start,
-          end: attr.valueStart + binding.propRange.end
-        });
-      } else if (segments[0] === "command" && segments.length === 2 && arity !== void 0) {
-        const method = segments[1];
-        if ((arity[method] ?? 0) === 0 || EVENT_TOLERANT_COMMANDS.has(`${tag}.${method}`)) continue;
-        const list = receivers.get(token);
-        if (list === void 0) receivers.set(token, [{ tag, method }]);
-        else if (!list.some((r) => r.tag === tag && r.method === method)) list.push({ tag, method });
-      }
-    }
-  }
-  if (emitters.length === 0 || receivers.size === 0) return [];
-  const msgs = getMessages(locale2);
-  const out = [];
-  for (const emitter of emitters) {
-    const list = receivers.get(emitter.token);
-    if (list === void 0) continue;
-    const first = list[0];
-    out.push({
-      code: WcsDiagnosticCode.CommandEventArgument,
-      start: emitter.start,
-      end: emitter.end,
-      severity: "warning",
-      tag: first.tag,
-      member: first.method,
-      message: msgs.commandEventArgument(emitter.property, emitter.token, first.tag, first.method, list.length - 1)
-    });
-  }
-  return out;
+  return { ids: ids2, tags: tags2 };
 }
 
 // src/core/index/referenceIndex.ts
@@ -19457,8 +20805,289 @@ function buildReferenceIndex(html, options = {}) {
   };
 }
 
-// src/service/semanticValidator.ts
+// src/service/writeEvidence.ts
+var TWO_WAY_PROPS = /* @__PURE__ */ new Set(["value", "checked"]);
+var API_CALL = /\.\s*\$(getAll|setAll|resolve|update)\s*\(/g;
+var TEMPLATE_KEY_PATH = /^[A-Za-z_][\w]*(?:\.(?:\*|[\w]+))*$/;
+function onHandlerStateParam(script, handler) {
+  if (handler.kind === "body") {
+    if (handler.params !== void 0) return /^\s*([A-Za-z_$][\w$]*)/.exec(handler.params)?.[1] ?? null;
+    const head = script.slice(Math.max(0, handler.start - 400), handler.start);
+    return /\(\s*([A-Za-z_$][\w$]*)[^()]*\)\s*\{\s*$/.exec(head)?.[1] ?? null;
+  }
+  return /^\s*(?:async\s+)?(?:function\b[^(]*\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*=>)/.exec(handler.text)?.slice(1).find((name) => name !== void 0) ?? null;
+}
+function writtenUnderRows(segments, tracked, written) {
+  return written.find(({ path, inclusive, script }) => {
+    if (!script || inclusive) return false;
+    const w = path.split(".").map((s) => /^\d+$/.test(s) ? "*" : s);
+    if (w.length <= tracked) return false;
+    const common = Math.min(w.length, segments.length);
+    for (let i = 0; i < common; i++) if (w[i] !== segments[i]) return false;
+    return true;
+  })?.path;
+}
+function boundWriteOf(segments, tracked, writes) {
+  return writes.find((write) => {
+    const written = write.path.split(".");
+    if (written.length <= tracked || written.length > segments.length) return false;
+    return written.every((s, i) => s === segments[i] || s === "*" && /^\d+$/.test(segments[i]));
+  });
+}
+function collectBindingWrites(html, bindAttrName) {
+  const out = [];
+  const ignored = findIgnoredRanges(html, bindAttrName);
+  for (const attr of findAllBindAttributes(html, bindAttrName)) {
+    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
+    const tag = attr.tagName ?? "";
+    const contract = BUILTIN_TAGS[tag];
+    const outputs = contract?.hasWcBindable === true ? contract.properties : null;
+    const bindings = parseBindTextWithPositions(attr.value);
+    bindings.forEach((binding, index) => {
+      const parsed = binding.parsed;
+      if (parsed === null || binding.pathRange === null) return;
+      let path = parsed.statePathName;
+      if (path.startsWith(".")) {
+        const at2 = attr.valueStart + binding.pathRange.start;
+        const list = getRowShorthandForPath(html, at2, bindAttrName) === null ? null : getResolvedForListPath(html, at2, bindAttrName);
+        if (list === null) return;
+        path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
+      }
+      const write = (written, certain = true) => {
+        out.push({ path: written, binding: binding.exprText, tag, certain });
+      };
+      if (parsed.bindingType === "spread") {
+        if (outputs === null) return;
+        const later = new Set(bindings.slice(index + 1).flatMap((b) => b.parsed?.bindingType === "prop" ? [b.parsed.propName] : []));
+        for (const output of outputs) if (!later.has(output)) write(`${path}.${output}`);
+        return;
+      }
+      if (parsed.propModifiers.includes("ro")) return;
+      if (parsed.bindingType === "radio" || parsed.bindingType === "checkbox") {
+        write(path);
+      } else if (parsed.bindingType === "prop" && (writesBack(attr, parsed.propName, parsed.propName) || outputs?.includes(parsed.propName) === true)) {
+        write(path);
+      } else if (parsed.bindingType === "prop" && contract === void 0 && tag.includes("-") && TWO_WAY_PROPS.has(parsed.propName)) {
+        write(path, false);
+      }
+    });
+  }
+  return out;
+}
+function templateKeyPath(raw) {
+  if (raw.includes("`")) return null;
+  const path = raw.replace(/\$\{[^{}]*\}/g, "*");
+  return TEMPLATE_KEY_PATH.test(path) ? path : null;
+}
+function collectBracketWrites(content, scanPart, baseOffset, rootName, onPath) {
+  const escaped = rootName.replace(/\$/g, "\\$");
+  const bracket = `\\b${escaped}\\s*(?:\\?\\.)?\\s*\\[\\s*["']([^"']+)["']\\s*\\]`;
+  const template = `\\b${escaped}\\s*(?:\\?\\.)?\\s*\\[\\s*\`([^\`]*)\`` + String.raw`\s*\]`;
+  for (const [pattern, quote, isTemplate] of [[bracket, /["']/, false], [template, /`/, true]]) {
+    for (const regex of [new RegExp(`${pattern}${ASSIGN_TAIL}`, "g"), new RegExp(`${PRE_INCDEC}${pattern}`, "g")]) {
+      let match;
+      while ((match = regex.exec(scanPart)) !== null) {
+        const keyStart = baseOffset + match.index + match[0].search(quote) + 1;
+        const raw = content.slice(keyStart, keyStart + match[1].length);
+        const path = isTemplate ? templateKeyPath(raw) : raw;
+        if (path !== null) onPath(path);
+      }
+    }
+  }
+}
+function collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, written = [], getRefIndex) {
+  const roots = /* @__PURE__ */ new Map();
+  let script = false;
+  const addPrefixes = (path, inclusive) => {
+    written.push({ path, inclusive, script });
+    const segments = path.split(".");
+    const last = inclusive ? segments.length : segments.length - 1;
+    const example = inclusive ? `${path}.*` : path;
+    for (let i = 1; i <= last; i++) {
+      const prefix = segments.slice(0, i).join(".");
+      if (!roots.has(prefix)) roots.set(prefix, example);
+    }
+  };
+  const tags2 = findBuiltinTagOccurrences(html).map((occ) => ({
+    contract: BUILTIN_TAGS[occ.tagName],
+    start: occ.tagStart,
+    end: occ.attrsStart + occ.attrsText.length
+  }));
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  for (const occ of index.occurrences) {
+    if (occ.kind !== "path" || occ.source !== "attribute") continue;
+    let path = occ.path;
+    if (path.startsWith(".")) {
+      const list = getRowShorthandForPath(html, occ.pathRange.start, bindAttrName) === null ? null : getResolvedForListPath(html, occ.pathRange.start, bindAttrName);
+      if (list === null) continue;
+      path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
+    }
+    if (occ.bindingType === "spread") {
+      addPrefixes(path, true);
+      continue;
+    }
+    if (occ.bindingType === "radio" || occ.bindingType === "checkbox") {
+      addPrefixes(path, false);
+      continue;
+    }
+    if (occ.bindingType !== "prop" || occ.propName === null) continue;
+    if (TWO_WAY_PROPS.has(occ.propName)) {
+      addPrefixes(path, false);
+      continue;
+    }
+    const at2 = occ.exprRange.start;
+    const tag = tags2.find((t) => t.start <= at2 && at2 <= t.end);
+    if (tag?.contract?.hasWcBindable && tag.contract.properties.includes(occ.propName)) addPrefixes(path, false);
+  }
+  script = true;
+  for (const block of blocks) {
+    if (block.mountPath !== null) addPrefixes(block.mountPath, true);
+    const scan = maskCommentsAndStrings(block.content);
+    collectBracketWrites(block.content, scan, 0, "this", (path) => addPrefixes(path, false));
+    for (const handler of analyzeOnHandlerSources(block.content)) {
+      const param = onHandlerStateParam(block.content, handler);
+      if (param === null) continue;
+      const part = scan.slice(handler.start, handler.start + handler.text.length);
+      collectBracketWrites(block.content, part, handler.start, param, (path) => addPrefixes(path, false));
+    }
+    API_CALL.lastIndex = 0;
+    let call;
+    while ((call = API_CALL.exec(scan)) !== null) {
+      const api = call[1];
+      if (api === "getAll") continue;
+      const parsed = splitCallArgs(block.content, call.index + call[0].length);
+      if (parsed === null) continue;
+      API_CALL.lastIndex = parsed.end;
+      const path = parsed.args.length > 0 ? literalString(parsed.args[0]) : null;
+      if (path === null) continue;
+      if (api === "setAll" || api === "update" || parsed.args.length >= 3) addPrefixes(path, false);
+    }
+  }
+  return roots;
+}
+
+// src/service/updatedCallbackValidator.ts
 var STATE_UPDATED_CALLBACKS = /* @__PURE__ */ new Set(["$renderedCallback"]);
+var STRING = String.raw`(["'])((?:\\.|(?!\1)[^\\\n])*)\1`;
+var NAME = String.raw`[$A-Za-z_][$\w]*`;
+function findPathTests(body, param) {
+  const esc = (name) => name.replace(/\$/g, "\\$");
+  const holders = /* @__PURE__ */ new Set([param]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    const alt = [...holders].map(esc).join("|");
+    const alias = new RegExp(String.raw`\b(?:const|let|var)\s+(${NAME})\s*=\s*(?:new\s+Set\s*\(\s*(?:${alt})\s*\)|\[\s*\.\.\.\s*(?:${alt})\s*\]|Array\.from\s*\(\s*(?:${alt})\s*\)|(?:${alt}))\s*(?:[;\n]|$)`, "g");
+    for (const m of body.matchAll(alias)) {
+      if (!holders.has(m[1])) {
+        holders.add(m[1]);
+        grew = true;
+      }
+    }
+  }
+  const held = [...holders].map(esc).join("|");
+  const out = [];
+  const push3 = (m, prefix, base = 0) => {
+    const [whole, quote, literal2] = m;
+    const at2 = base + m.index + whole.lastIndexOf(quote + literal2) + 1;
+    out.push({ path: prefix ? literal2.replace(/\.$/, "") : literal2, prefix, at: at2 });
+  };
+  for (const m of body.matchAll(new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:includes|indexOf|lastIndexOf|has)\s*\(\s*${STRING}`, "g"))) {
+    push3(m, false);
+  }
+  const elements = /* @__PURE__ */ new Set();
+  const callback = new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:some|every|find|findIndex|findLast|findLastIndex|filter|forEach|map|flatMap)\s*\(\s*(?:async\s+)?(?:function\b\s*(?:${NAME})?\s*)?\(?\s*(${NAME})`, "g");
+  for (const m of body.matchAll(callback)) elements.add(m[1]);
+  for (const m of body.matchAll(new RegExp(String.raw`\bfor\s*\(\s*(?:const|let|var)\s+(${NAME})\s+of\s+(?:${held})\s*\)`, "g"))) elements.add(m[1]);
+  if (elements.size > 0) {
+    const el = [...elements].map(esc).join("|");
+    const compares = [
+      new RegExp(String.raw`(?<![\w$.])(?:${el})\s*[!=]==?\s*${STRING}`, "g"),
+      new RegExp(String.raw`${STRING}\s*[!=]==?\s*(?:${el})(?![\w$])`, "g")
+    ];
+    for (const regex of compares) {
+      for (const m of body.matchAll(regex)) push3(m, false);
+    }
+    for (const m of body.matchAll(new RegExp(String.raw`(?<![\w$.])(?:${el})\s*(?:\?\.|\.)\s*startsWith\s*\(\s*${STRING}`, "g"))) push3(m, true);
+    for (const m of body.matchAll(new RegExp(String.raw`\bswitch\s*\(\s*(?:${el})\s*\)\s*\{`, "g"))) {
+      const open = m.index + m[0].length - 1;
+      const block = body.slice(open, matchingBrace2(body, open));
+      for (const c of block.matchAll(new RegExp(String.raw`\bcase\s+${STRING}\s*:`, "g"))) push3(c, false, open);
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+function matchingBrace2(text3, open) {
+  let depth = 0;
+  for (let i = open; i < text3.length; i++) {
+    const ch = text3[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      for (i++; i < text3.length && text3[i] !== ch; i++) if (text3[i] === "\\") i++;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}" && --depth === 0) {
+      return i;
+    }
+  }
+  return text3.length;
+}
+function collectBoundPaths(html, stateTagName, bindAttrName, getRefIndex) {
+  const bound = /* @__PURE__ */ new Set();
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  for (const occurrence of index.occurrences) {
+    bound.add(occurrence.path);
+    if (!occurrence.path.startsWith(".")) continue;
+    const forPath = getResolvedForListPath(html, occurrence.pathRange.start, bindAttrName);
+    if (forPath === null) continue;
+    bound.add(
+      occurrence.path === "." ? `${forPath}.*` : `${forPath}.*.${occurrence.path.slice(1)}`
+    );
+  }
+  return bound;
+}
+function validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2, getRefIndex) {
+  const blocks = parseLoadedScriptBlocks(html, stateTagName);
+  if (blocks.length === 0) return [];
+  const hasCallback = blocks.some((block) => [...STATE_UPDATED_CALLBACKS].some((name) => block.content.includes(name)));
+  if (!hasCallback) return [];
+  const msgs = getMessages(locale2);
+  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName, getRefIndex);
+  const out = [];
+  for (const block of blocks) {
+    const callback = analyzeCallableBodies(block.content).find((entry) => STATE_UPDATED_CALLBACKS.has(entry.name) && entry.kind === "method");
+    if (callback === void 0) continue;
+    if (block.mountPath !== null) continue;
+    const param = new RegExp(String.raw`^\s*\(\s*(${NAME})\s*[,)=]`).exec(block.content.slice(callback.end, callback.bodyStart))?.[1];
+    if (param === void 0) continue;
+    const declared = new Set(analyzeStatePaths(block.content).map((p) => p.path));
+    const body = blankComments2(callback.body);
+    const reported = /* @__PURE__ */ new Set();
+    for (const test of findPathTests(body, param)) {
+      const path = test.path;
+      if (path.length === 0 || reported.has(path)) continue;
+      const under = (p) => p === path || p.startsWith(`${path}.`);
+      if (test.prefix ? [...boundPaths].some(under) : boundPaths.has(path)) continue;
+      let message;
+      if (test.prefix ? [...declared].some(under) : declared.has(path)) {
+        message = msgs.updatedCallbackUnbound(path);
+      } else {
+        const near = suggestion(path, [...declared, ...boundPaths], msgs);
+        if (near === "") continue;
+        message = msgs.updatedCallbackUnknownPath(path) + near;
+      }
+      reported.add(path);
+      out.push({
+        code: WcsDiagnosticCode.UpdatedCallbackUnbound,
+        start: block.contentStart + callback.bodyStart + test.at,
+        end: block.contentStart + callback.bodyStart + test.at + path.length,
+        message,
+        severity: "warning"
+      });
+    }
+  }
+  return out;
+}
+
+// src/service/semanticValidator.ts
 var OLD_API_CALL = /\.\s*(\$trackDependency|\$untrackDependency)\b/g;
 var OLD_DECLARATION_MEMBER = /\.\s*(\$streams|\$updatedCallback)\b/g;
 var OLD_DECLARATION_MEMBER_NAMES = new Set(Object.keys(REMOVED_DECLARATION_KEYS));
@@ -19548,18 +21177,18 @@ function validateNameAliases(script, scriptStart, locale2, mountPath = null) {
   for (const span of spans) pushDeclaration(span.name, span.start, span.end, "error");
   return out;
 }
-var API_CALL = /\.\s*\$(getAll|setAll|resolve|update)\s*\(/g;
+var API_CALL2 = /\.\s*\$(getAll|setAll|resolve|update)\s*\(/g;
 function validateIndexArity(script, scriptStart, locale2) {
   const msgs = getMessages(locale2);
   const out = [];
   const scan = maskCommentsAndStrings(script);
-  API_CALL.lastIndex = 0;
+  API_CALL2.lastIndex = 0;
   let match;
-  while ((match = API_CALL.exec(scan)) !== null) {
+  while ((match = API_CALL2.exec(scan)) !== null) {
     const api = `$${match[1]}`;
     const parsed = splitCallArgs(script, match.index + match[0].length);
     if (parsed === null) continue;
-    API_CALL.lastIndex = parsed.end;
+    API_CALL2.lastIndex = parsed.end;
     if (parsed.args.length < 2) continue;
     const path = literalString(parsed.args[0]);
     if (path === null) continue;
@@ -19701,63 +21330,6 @@ function validateGetterRowFieldReads(script, scriptStart, mountPath, writtenPath
   }
   return out;
 }
-function writtenUnderRows(segments, tracked, written) {
-  return written.find(({ path, inclusive, script }) => {
-    if (!script || inclusive) return false;
-    const w = path.split(".").map((s) => /^\d+$/.test(s) ? "*" : s);
-    if (w.length <= tracked) return false;
-    const common = Math.min(w.length, segments.length);
-    for (let i = 0; i < common; i++) if (w[i] !== segments[i]) return false;
-    return true;
-  })?.path;
-}
-function boundWriteOf(segments, tracked, writes) {
-  return writes.find((write) => {
-    const written = write.path.split(".");
-    if (written.length <= tracked || written.length > segments.length) return false;
-    return written.every((s, i) => s === segments[i] || s === "*" && /^\d+$/.test(segments[i]));
-  });
-}
-function collectBindingWrites(html, bindAttrName) {
-  const out = [];
-  const ignored = findIgnoredRanges(html, bindAttrName);
-  for (const attr of findAllBindAttributes(html, bindAttrName)) {
-    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
-    const tag = attr.tagName ?? "";
-    const contract = BUILTIN_TAGS[tag];
-    const outputs = contract?.hasWcBindable === true ? contract.properties : null;
-    const bindings = parseBindTextWithPositions(attr.value);
-    bindings.forEach((binding, index) => {
-      const parsed = binding.parsed;
-      if (parsed === null || binding.pathRange === null) return;
-      let path = parsed.statePathName;
-      if (path.startsWith(".")) {
-        const at2 = attr.valueStart + binding.pathRange.start;
-        const list = getRowShorthandForPath(html, at2, bindAttrName) === null ? null : getResolvedForListPath(html, at2, bindAttrName);
-        if (list === null) return;
-        path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
-      }
-      const write = (written, certain = true) => {
-        out.push({ path: written, binding: binding.exprText, tag, certain });
-      };
-      if (parsed.bindingType === "spread") {
-        if (outputs === null) return;
-        const later = new Set(bindings.slice(index + 1).flatMap((b) => b.parsed?.bindingType === "prop" ? [b.parsed.propName] : []));
-        for (const output of outputs) if (!later.has(output)) write(`${path}.${output}`);
-        return;
-      }
-      if (parsed.propModifiers.includes("ro")) return;
-      if (parsed.bindingType === "radio" || parsed.bindingType === "checkbox") {
-        write(path);
-      } else if (parsed.bindingType === "prop" && (writesBack(attr, parsed.propName, parsed.propName) || outputs?.includes(parsed.propName) === true)) {
-        write(path);
-      } else if (parsed.bindingType === "prop" && contract === void 0 && tag.includes("-") && TWO_WAY_PROPS.has(parsed.propName)) {
-        write(path, false);
-      }
-    });
-  }
-  return out;
-}
 function validateGetterLocationReads(script, scriptStart, locale2) {
   if (!script.includes("location")) return [];
   const msgs = getMessages(locale2);
@@ -19815,14 +21387,6 @@ function validateGetterAmbientReads(script, scriptStart, locale2) {
   }
   return out;
 }
-function onHandlerStateParam(script, handler) {
-  if (handler.kind === "body") {
-    if (handler.params !== void 0) return /^\s*([A-Za-z_$][\w$]*)/.exec(handler.params)?.[1] ?? null;
-    const head = script.slice(Math.max(0, handler.start - 400), handler.start);
-    return /\(\s*([A-Za-z_$][\w$]*)[^()]*\)\s*\{\s*$/.exec(head)?.[1] ?? null;
-  }
-  return /^\s*(?:async\s+)?(?:function\b[^(]*\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*=>)/.exec(handler.text)?.slice(1).find((name) => name !== void 0) ?? null;
-}
 function validateInPlaceChanges(script, scriptStart, locale2) {
   const msgs = getMessages(locale2);
   const out = [];
@@ -19851,20 +21415,20 @@ var NESTED_WRITE_INPUTS = {
   "wcs-fetch": { inputs: ["body"], exemptWhenManual: false, oneShot: true }
 };
 var MANUAL_ATTRIBUTE = /(?:^|\s)manual(?:\s|=|$)/i;
-function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWriteRoots, locale2) {
-  const tags = findBuiltinTagOccurrences(html).filter((occ) => {
+function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWriteRoots, locale2, getRefIndex) {
+  const tags2 = findBuiltinTagOccurrences(html).filter((occ) => {
     const target = NESTED_WRITE_INPUTS[occ.tagName];
     return target !== void 0 && !(target.exemptWhenManual && MANUAL_ATTRIBUTE.test(occ.attrsText));
   }).map((occ) => ({ tagName: occ.tagName, start: occ.tagStart, end: occ.attrsStart + occ.attrsText.length }));
-  if (tags.length === 0) return [];
+  if (tags2.length === 0) return [];
   const msgs = getMessages(locale2);
   const out = [];
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   for (const occ of index.occurrences) {
     if (occ.kind !== "path" || occ.source !== "attribute" || occ.bindingType !== "prop" || occ.propName === null) continue;
     if (occ.path.startsWith(".")) continue;
     const at2 = occ.exprRange.start;
-    const tag = tags.find((t) => t.start <= at2 && at2 <= t.end);
+    const tag = tags2.find((t) => t.start <= at2 && at2 <= t.end);
     if (tag === void 0) continue;
     const input = occ.propName.startsWith(".") ? occ.propName.slice(1) : occ.propName;
     if (!NESTED_WRITE_INPUTS[tag.tagName].inputs.includes(input)) continue;
@@ -19882,237 +21446,6 @@ function validateInputNestedWrites(html, stateTagName, bindAttrName, nestedWrite
     });
   }
   return out;
-}
-var TWO_WAY_PROPS = /* @__PURE__ */ new Set(["value", "checked"]);
-var BRACKET_WRITE = new RegExp(`${ROOT_BRACKET}${ASSIGN_TAIL}`, "g");
-var PRE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
-var TEMPLATE_BRACKET = String.raw`\bthis\s*(?:\?\.)?\s*\[\s*` + "`([^`]*)`" + String.raw`\s*\]`;
-var TEMPLATE_BRACKET_WRITE = new RegExp(`${TEMPLATE_BRACKET}${ASSIGN_TAIL}`, "g");
-var PRE_TEMPLATE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${TEMPLATE_BRACKET}`, "g");
-var TEMPLATE_KEY_PATH = /^[A-Za-z_][\w]*(?:\.(?:\*|[\w]+))*$/;
-function templateKeyPath(raw) {
-  if (raw.includes("`")) return null;
-  const path = raw.replace(/\$\{[^{}]*\}/g, "*");
-  return TEMPLATE_KEY_PATH.test(path) ? path : null;
-}
-function collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, written = []) {
-  const roots = /* @__PURE__ */ new Map();
-  let script = false;
-  const addPrefixes = (path, inclusive) => {
-    written.push({ path, inclusive, script });
-    const segments = path.split(".");
-    const last = inclusive ? segments.length : segments.length - 1;
-    const example = inclusive ? `${path}.*` : path;
-    for (let i = 1; i <= last; i++) {
-      const prefix = segments.slice(0, i).join(".");
-      if (!roots.has(prefix)) roots.set(prefix, example);
-    }
-  };
-  const tags = findBuiltinTagOccurrences(html).map((occ) => ({
-    contract: BUILTIN_TAGS[occ.tagName],
-    start: occ.tagStart,
-    end: occ.attrsStart + occ.attrsText.length
-  }));
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
-  for (const occ of index.occurrences) {
-    if (occ.kind !== "path" || occ.source !== "attribute") continue;
-    let path = occ.path;
-    if (path.startsWith(".")) {
-      const list = getRowShorthandForPath(html, occ.pathRange.start, bindAttrName) === null ? null : getResolvedForListPath(html, occ.pathRange.start, bindAttrName);
-      if (list === null) continue;
-      path = path === "." ? `${list}.*` : `${list}.*.${path.slice(1)}`;
-    }
-    if (occ.bindingType === "spread") {
-      addPrefixes(path, true);
-      continue;
-    }
-    if (occ.bindingType === "radio" || occ.bindingType === "checkbox") {
-      addPrefixes(path, false);
-      continue;
-    }
-    if (occ.bindingType !== "prop" || occ.propName === null) continue;
-    if (TWO_WAY_PROPS.has(occ.propName)) {
-      addPrefixes(path, false);
-      continue;
-    }
-    const at2 = occ.exprRange.start;
-    const tag = tags.find((t) => t.start <= at2 && at2 <= t.end);
-    if (tag?.contract?.hasWcBindable && tag.contract.properties.includes(occ.propName)) addPrefixes(path, false);
-  }
-  script = true;
-  for (const block of blocks) {
-    if (block.mountPath !== null) addPrefixes(block.mountPath, true);
-    const scan = maskCommentsAndStrings(block.content);
-    for (const regex of [BRACKET_WRITE, PRE_BRACKET_INCDEC]) {
-      regex.lastIndex = 0;
-      let match;
-      while ((match = regex.exec(scan)) !== null) {
-        const keyStart = match.index + match[0].search(/["']/) + 1;
-        addPrefixes(block.content.slice(keyStart, keyStart + match[1].length), false);
-      }
-    }
-    for (const regex of [TEMPLATE_BRACKET_WRITE, PRE_TEMPLATE_BRACKET_INCDEC]) {
-      regex.lastIndex = 0;
-      let match;
-      while ((match = regex.exec(scan)) !== null) {
-        const keyStart = match.index + match[0].indexOf("`") + 1;
-        const path = templateKeyPath(block.content.slice(keyStart, keyStart + match[1].length));
-        if (path !== null) addPrefixes(path, false);
-      }
-    }
-    for (const handler of analyzeOnHandlerSources(block.content)) {
-      const param = onHandlerStateParam(block.content, handler);
-      if (param === null) continue;
-      const name = param.replace(/\$/g, "\\$");
-      const region = { start: handler.start, end: handler.start + handler.text.length };
-      const bracket = `\\b${name}\\s*(?:\\?\\.)?\\s*\\[\\s*["']([^"']+)["']\\s*\\]`;
-      const template = `\\b${name}\\s*(?:\\?\\.)?\\s*\\[\\s*\`([^\`]*)\`` + String.raw`\s*\]`;
-      for (const [pattern, quote] of [[bracket, /["']/], [template, /`/]]) {
-        for (const regex of [new RegExp(`${pattern}${ASSIGN_TAIL}`, "g"), new RegExp(`${PRE_INCDEC}${pattern}`, "g")]) {
-          let match;
-          const part = scan.slice(region.start, region.end);
-          while ((match = regex.exec(part)) !== null) {
-            const keyStart = region.start + match.index + match[0].search(quote) + 1;
-            const raw = block.content.slice(keyStart, keyStart + match[1].length);
-            const path = quote.source === "`" ? templateKeyPath(raw) : raw;
-            if (path !== null) addPrefixes(path, false);
-          }
-        }
-      }
-    }
-    API_CALL.lastIndex = 0;
-    let call;
-    while ((call = API_CALL.exec(scan)) !== null) {
-      const api = call[1];
-      if (api === "getAll") continue;
-      const parsed = splitCallArgs(block.content, call.index + call[0].length);
-      if (parsed === null) continue;
-      API_CALL.lastIndex = parsed.end;
-      const path = parsed.args.length > 0 ? literalString(parsed.args[0]) : null;
-      if (path === null) continue;
-      if (api === "setAll" || api === "update" || parsed.args.length >= 3) addPrefixes(path, false);
-    }
-  }
-  return roots;
-}
-var STRING = String.raw`(["'])((?:\\.|(?!\1)[^\\\n])*)\1`;
-var NAME = String.raw`[$A-Za-z_][$\w]*`;
-function findPathTests(body, param) {
-  const esc = (name) => name.replace(/\$/g, "\\$");
-  const holders = /* @__PURE__ */ new Set([param]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    const alt = [...holders].map(esc).join("|");
-    const alias = new RegExp(String.raw`\b(?:const|let|var)\s+(${NAME})\s*=\s*(?:new\s+Set\s*\(\s*(?:${alt})\s*\)|\[\s*\.\.\.\s*(?:${alt})\s*\]|Array\.from\s*\(\s*(?:${alt})\s*\)|(?:${alt}))\s*(?:[;\n]|$)`, "g");
-    for (const m of body.matchAll(alias)) {
-      if (!holders.has(m[1])) {
-        holders.add(m[1]);
-        grew = true;
-      }
-    }
-  }
-  const held = [...holders].map(esc).join("|");
-  const out = [];
-  const push3 = (m, prefix, base = 0) => {
-    const [whole, quote, literal2] = m;
-    const at2 = base + m.index + whole.lastIndexOf(quote + literal2) + 1;
-    out.push({ path: prefix ? literal2.replace(/\.$/, "") : literal2, prefix, at: at2 });
-  };
-  for (const m of body.matchAll(new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:includes|indexOf|lastIndexOf|has)\s*\(\s*${STRING}`, "g"))) {
-    push3(m, false);
-  }
-  const elements = /* @__PURE__ */ new Set();
-  const callback = new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:some|every|find|findIndex|findLast|findLastIndex|filter|forEach|map|flatMap)\s*\(\s*(?:async\s+)?(?:function\b\s*(?:${NAME})?\s*)?\(?\s*(${NAME})`, "g");
-  for (const m of body.matchAll(callback)) elements.add(m[1]);
-  for (const m of body.matchAll(new RegExp(String.raw`\bfor\s*\(\s*(?:const|let|var)\s+(${NAME})\s+of\s+(?:${held})\s*\)`, "g"))) elements.add(m[1]);
-  if (elements.size > 0) {
-    const el = [...elements].map(esc).join("|");
-    const compares = [
-      new RegExp(String.raw`(?<![\w$.])(?:${el})\s*[!=]==?\s*${STRING}`, "g"),
-      new RegExp(String.raw`${STRING}\s*[!=]==?\s*(?:${el})(?![\w$])`, "g")
-    ];
-    for (const regex of compares) {
-      for (const m of body.matchAll(regex)) push3(m, false);
-    }
-    for (const m of body.matchAll(new RegExp(String.raw`(?<![\w$.])(?:${el})\s*(?:\?\.|\.)\s*startsWith\s*\(\s*${STRING}`, "g"))) push3(m, true);
-    for (const m of body.matchAll(new RegExp(String.raw`\bswitch\s*\(\s*(?:${el})\s*\)\s*\{`, "g"))) {
-      const open = m.index + m[0].length - 1;
-      const block = body.slice(open, matchingBrace2(body, open));
-      for (const c of block.matchAll(new RegExp(String.raw`\bcase\s+${STRING}\s*:`, "g"))) push3(c, false, open);
-    }
-  }
-  return out.sort((a, b) => a.at - b.at);
-}
-function matchingBrace2(text3, open) {
-  let depth = 0;
-  for (let i = open; i < text3.length; i++) {
-    const ch = text3[i];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      for (i++; i < text3.length && text3[i] !== ch; i++) if (text3[i] === "\\") i++;
-    } else if (ch === "{") {
-      depth++;
-    } else if (ch === "}" && --depth === 0) {
-      return i;
-    }
-  }
-  return text3.length;
-}
-function validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2) {
-  const blocks = parseLoadedScriptBlocks(html, stateTagName);
-  if (blocks.length === 0) return [];
-  const hasCallback = blocks.some((block) => [...STATE_UPDATED_CALLBACKS].some((name) => block.content.includes(name)));
-  if (!hasCallback) return [];
-  const msgs = getMessages(locale2);
-  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName);
-  const out = [];
-  for (const block of blocks) {
-    const callback = analyzeCallableBodies(block.content).find((entry) => STATE_UPDATED_CALLBACKS.has(entry.name) && entry.kind === "method");
-    if (callback === void 0) continue;
-    if (block.mountPath !== null) continue;
-    const param = new RegExp(String.raw`^\s*\(\s*(${NAME})\s*[,)=]`).exec(block.content.slice(callback.end, callback.bodyStart))?.[1];
-    if (param === void 0) continue;
-    const declared = new Set(analyzeStatePaths(block.content).map((p) => p.path));
-    const bound = boundPaths;
-    const body = blankComments2(callback.body);
-    const reported = /* @__PURE__ */ new Set();
-    for (const test of findPathTests(body, param)) {
-      const path = test.path;
-      if (path.length === 0 || reported.has(path)) continue;
-      const under = (p) => p === path || p.startsWith(`${path}.`);
-      if (test.prefix ? [...bound].some(under) : bound.has(path)) continue;
-      let message;
-      if (test.prefix ? [...declared].some(under) : declared.has(path)) {
-        message = msgs.updatedCallbackUnbound(path);
-      } else {
-        const near = suggestion(path, [...declared, ...bound], msgs);
-        if (near === "") continue;
-        message = msgs.updatedCallbackUnknownPath(path) + near;
-      }
-      reported.add(path);
-      out.push({
-        code: WcsDiagnosticCode.UpdatedCallbackUnbound,
-        start: block.contentStart + callback.bodyStart + test.at,
-        end: block.contentStart + callback.bodyStart + test.at + path.length,
-        message,
-        severity: "warning"
-      });
-    }
-  }
-  return out;
-}
-function collectBoundPaths(html, stateTagName, bindAttrName) {
-  const bound = /* @__PURE__ */ new Set();
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
-  for (const occurrence of index.occurrences) {
-    bound.add(occurrence.path);
-    if (!occurrence.path.startsWith(".")) continue;
-    const forPath = getResolvedForListPath(html, occurrence.pathRange.start, bindAttrName);
-    if (forPath === null) continue;
-    bound.add(
-      occurrence.path === "." ? `${forPath}.*` : `${forPath}.*.${occurrence.path.slice(1)}`
-    );
-  }
-  return bound;
 }
 var DOLLAR_DIGIT_NAME = /\$\d[\w$]*/g;
 var THIS_DOLLAR_DIGIT = /\bthis\s*\.\s*(\$\d[\w$]*)/g;
@@ -20171,11 +21504,13 @@ function validateOnHandlerThis(script, scriptStart, locale2) {
 function validateSemantics(html, stateTagName = "wcs-state", locale2, bindAttrName = "data-wcs") {
   const out = [];
   const blocks = parseLoadedScriptBlocks(html, stateTagName);
+  let refIndex = null;
+  const getRefIndex = () => refIndex ??= buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   let nestedWrites = null;
   const getNestedWrites = () => {
     if (nestedWrites === null) {
       const paths = [];
-      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths), paths };
+      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths, getRefIndex), paths };
     }
     return nestedWrites;
   };
@@ -20209,8 +21544,8 @@ function validateSemantics(html, stateTagName = "wcs-state", locale2, bindAttrNa
     out.push(...validateOnHandlerThis(block.content, block.contentStart, locale2));
     out.push(...validateInPlaceChanges(block.content, block.contentStart, locale2));
   }
-  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale2));
-  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2));
+  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale2, getRefIndex));
+  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale2, getRefIndex));
   return out;
 }
 
@@ -20317,295 +21652,6 @@ function functionBody(handler, arrows) {
   if (head === null || scan[close] !== "}") return null;
   const open = head[0].length;
   return { text: handler.text.slice(open, close), start: handler.start + open, param: head[1] ?? head[2] ?? null };
-}
-
-// src/service/documentEnvValidator.ts
-function validateDocumentEnv(html, locale2) {
-  const diagnostics = [];
-  const msgs = getMessages(locale2);
-  const scanText = blankHtmlComments(html);
-  const autos = findWcstackAutoScripts(scanText);
-  const stateIndex = autos.findIndex((a) => a.pkgs.includes("state"));
-  if (stateIndex !== -1) {
-    for (const later of autos.slice(stateIndex + 1)) {
-      if (!later.pkgs.includes("devtools")) continue;
-      diagnostics.push({
-        code: WcsDiagnosticCode.ScriptOrder,
-        start: later.start,
-        end: later.end,
-        severity: "info",
-        message: msgs.devtoolsAfterState()
-      });
-    }
-  }
-  const hasRouterTag = /<wcs-router\b/i.test(scanText);
-  const router = autos.find((a) => a.pkgs.includes("router") && (!a.bundle || hasRouterTag)) ?? (hasRouterTag ? collectInlineImports(scanText).find((i) => /@wcstack\/router\b/.test(i.spec) || BUNDLE_AUTO.test(i.spec)) : void 0);
-  if (router && !/<base\b[^>]*\bhref\s*=/i.test(scanText) && !headScriptCreatesBase(scanText)) {
-    diagnostics.push({
-      code: WcsDiagnosticCode.BaseHrefMissing,
-      start: router.start,
-      end: router.end,
-      severity: "warning",
-      message: msgs.baseHrefMissing()
-    });
-  }
-  for (const outlet of findMisplacedOutlets(scanText)) {
-    diagnostics.push({
-      code: WcsDiagnosticCode.RouterOutletMisplaced,
-      start: outlet.start,
-      end: outlet.end,
-      severity: "warning",
-      message: msgs.routerOutletMisplaced()
-    });
-  }
-  for (const link of findLinksIgnoringOwnQuery(scanText)) {
-    diagnostics.push({
-      code: WcsDiagnosticCode.LinkQueryKeyIgnored,
-      start: link.start,
-      end: link.end,
-      severity: "warning",
-      message: msgs.linkQueryKeyIgnored(link.toKeys.join(" "), link.named.join(" "))
-    });
-  }
-  const structure = scanStructure(scanText);
-  for (const at2 of structure.bareMustaches) {
-    diagnostics.push({
-      code: WcsDiagnosticCode.RouteBareMustache,
-      start: at2.start,
-      end: at2.end,
-      severity: "warning",
-      message: msgs.routeBareMustache(at2.inLayout)
-    });
-  }
-  for (const layout of structure.layoutsWithoutDefaultSlot) {
-    diagnostics.push({
-      code: WcsDiagnosticCode.LayoutSlotMissing,
-      start: layout.start,
-      end: layout.end,
-      severity: "warning",
-      message: msgs.layoutSlotMissing(layout.id)
-    });
-  }
-  return diagnostics;
-}
-var SCOPED_AUTO = /@wcstack\/([a-z0-9-]+)(?:@[^/"'\s]+)?\/(?:auto\b|dist\/(?:split\/)?auto(?:\.min)?\.js\b)/;
-var BUNDLE_AUTO = /(?:^|\/)wcstack(?:@[^/"'\s]+)?\/(?:auto\b|dist\/auto\.min\.js\b)/;
-var BUNDLE_PACKAGES = ["state", "router", "fetch", "storage", "autoloader"];
-function findWcstackAutoScripts(html) {
-  const out = [];
-  const scriptRegex = /<script\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
-  let match;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    const src = extractSrc(match[0]);
-    if (!src) continue;
-    const pkgMatch = SCOPED_AUTO.exec(src.value);
-    const bundle = pkgMatch === null && BUNDLE_AUTO.test(src.value);
-    if (pkgMatch === null && !bundle) continue;
-    out.push({
-      pkgs: bundle ? BUNDLE_PACKAGES : [pkgMatch[1]],
-      bundle,
-      start: match.index + src.offsetInTag,
-      end: match.index + src.offsetInTag + src.value.length
-    });
-  }
-  return out;
-}
-function collectInlineImports(html) {
-  const out = [];
-  const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
-  let match;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    if (extractSrc(`<script${match[1]}>`) || !/\btype\s*=\s*(["'])module\1/i.test(match[1])) continue;
-    const bodyStart = match.index + match[0].indexOf(">") + 1;
-    const body = blankJsComments(match[2]);
-    const importRegex = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"']*)\1/g;
-    let im;
-    while ((im = importRegex.exec(body)) !== null) {
-      const start = bodyStart + im.index + im[0].indexOf(im[1]) + 1;
-      out.push({ spec: im[2], start, end: start + im[2].length });
-    }
-  }
-  return out;
-}
-function extractSrc(openTag2) {
-  const srcMatch = /\bsrc\s*=\s*(["'])(.*?)\1/i.exec(openTag2);
-  if (!srcMatch) return null;
-  return {
-    value: srcMatch[2],
-    offsetInTag: srcMatch.index + srcMatch[0].indexOf(srcMatch[1]) + 1
-  };
-}
-function headScriptCreatesBase(html) {
-  const lower2 = html.toLowerCase();
-  const ends = [lower2.indexOf("</head"), lower2.indexOf("<body")].filter((i) => i !== -1);
-  const headEnd = ends.length === 0 ? html.length : Math.min(...ends);
-  const scriptRegex = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi;
-  let match;
-  while ((match = scriptRegex.exec(html)) !== null && match.index < headEnd) {
-    if (extractSrc(`<script${match[1]}>`)) continue;
-    const type = attrValue(match[1], "type");
-    if (type !== null && !/^\s*(?:text|application)\/(?:x-)?(?:javascript|ecmascript)\s*$/i.test(type) && type.trim() !== "") continue;
-    const code = blankJsComments(match[2]);
-    if (/\bcreateElement\s*\(\s*(["'`])base\1\s*\)/i.test(code)) return true;
-    const writes = /\b(?:write|writeln|insertAdjacentHTML)\s*\(/g;
-    let call;
-    while ((call = writes.exec(code)) !== null) {
-      if (/<base\b/i.test(callArguments(code, call.index + call[0].length))) return true;
-    }
-  }
-  return false;
-}
-function callArguments(code, from) {
-  let depth = 0;
-  for (let i = from; i < code.length; i++) {
-    const ch = code[i];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      for (i++; i < code.length && code[i] !== ch; i++) if (code[i] === "\\") i++;
-    } else if (ch === "(") {
-      depth++;
-    } else if (ch === ")") {
-      if (depth === 0) return code.slice(from, i);
-      depth--;
-    }
-  }
-  return code.slice(from);
-}
-function blankHtmlComments(html) {
-  return html.replace(/<!--[\s\S]*?-->/g, (m) => " ".repeat(m.length));
-}
-function blankJsComments(code) {
-  return code.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length)).replace(/(^|[^:])\/\/[^\n]*/g, (m, pre) => pre + " ".repeat(m.length - pre.length));
-}
-var VOID_TAGS = /* @__PURE__ */ new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-var ROUTE_TAG2 = "wcs-route";
-var LAYOUT_TAG2 = "wcs-layout";
-function attrValue(attrs, name) {
-  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(attrs);
-  return m === null ? null : m[1] ?? m[2] ?? m[3] ?? "";
-}
-function scanStructure(html) {
-  const scan = html.replace(
-    /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi,
-    (_m, open, _name, body, close) => open + " ".repeat(body.length) + close
-  );
-  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
-  const layoutIds = /* @__PURE__ */ new Set();
-  for (const m of scan.matchAll(/<wcs-layout\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
-    const id = attrValue(m[1], "layout");
-    if (id !== null && id !== "") layoutIds.add(id);
-  }
-  const bareMustaches = [];
-  const layouts = [];
-  const templateHasDefaultSlot = /* @__PURE__ */ new Map();
-  const stack = [];
-  let last = 0;
-  let match;
-  const text3 = (from, to) => {
-    const top = stack[stack.length - 1];
-    if (top === void 0 || to <= from) return;
-    const chunk = scan.slice(from, to);
-    if (top.name === LAYOUT_TAG2 && chunk.trim() !== "") top.unslotted = true;
-    if (top.name !== ROUTE_TAG2 && !top.layoutTemplate) return;
-    for (const m of chunk.matchAll(/\{\{[\s\S]*?\}\}/g)) {
-      bareMustaches.push({ start: from + m.index, end: from + m.index + m[0].length, inLayout: top.layoutTemplate });
-    }
-  };
-  while ((match = tagRegex.exec(scan)) !== null) {
-    text3(last, match.index);
-    last = match.index + match[0].length;
-    const name = match[2].toLowerCase();
-    const nameStart = match.index + 1 + match[1].length;
-    if (match[1] === "/") {
-      const at2 = stack.map((e) => e.name).lastIndexOf(name);
-      if (at2 === -1) continue;
-      for (const closed of stack.splice(at2)) {
-        if (closed.name === LAYOUT_TAG2 && closed.unslotted && closed.layoutId !== void 0) {
-          layouts.push({ start: closed.nameStart, end: closed.nameEnd, id: closed.layoutId });
-        }
-      }
-      continue;
-    }
-    const attrs = match[3];
-    const parent = stack[stack.length - 1];
-    if (parent?.name === LAYOUT_TAG2 && !attrValue(attrs, "slot")) parent.unslotted = true;
-    for (const open of stack) {
-      if (open.layoutTemplate && name === "slot" && !attrValue(attrs, "name")) templateHasDefaultSlot.set(open.layoutId, true);
-    }
-    if (VOID_TAGS.has(name) || /\/\s*$/.test(attrs)) continue;
-    const id = name === "template" ? attrValue(attrs, "id") : null;
-    const element2 = {
-      name,
-      layoutTemplate: id !== null && layoutIds.has(id),
-      nameStart,
-      nameEnd: nameStart + match[2].length
-    };
-    if (element2.layoutTemplate) {
-      element2.layoutId = id;
-      if (!templateHasDefaultSlot.has(id)) templateHasDefaultSlot.set(id, false);
-    }
-    if (name === LAYOUT_TAG2 && attrValue(attrs, "src") === null) {
-      const layoutId = attrValue(attrs, "layout");
-      if (layoutId !== null && layoutId !== "") element2.layoutId = layoutId;
-    }
-    stack.push(element2);
-  }
-  text3(last, scan.length);
-  for (const closed of stack) {
-    if (closed.name === LAYOUT_TAG2 && closed.unslotted && closed.layoutId !== void 0) {
-      layouts.push({ start: closed.nameStart, end: closed.nameEnd, id: closed.layoutId });
-    }
-  }
-  const layoutsWithoutDefaultSlot = layouts.filter((l) => templateHasDefaultSlot.get(l.id) === false);
-  return { bareMustaches, layoutsWithoutDefaultSlot };
-}
-var ROUTER_TAG2 = "wcs-router";
-var OUTLET_TAG = "wcs-outlet";
-function findMisplacedOutlets(html) {
-  const scan = html.replace(
-    /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi,
-    (_m, open, _name, body, close) => open + " ".repeat(body.length) + close
-  );
-  const tokens = [];
-  const tagRegex = /<(\/?)([a-zA-Z][\w-]*)(?:"[^"]*"|'[^']*'|[^>"'])*>/g;
-  let match;
-  while ((match = tagRegex.exec(scan)) !== null) {
-    const nameStart = match.index + 1 + match[1].length;
-    tokens.push({ name: match[2].toLowerCase(), close: match[1] === "/", start: nameStart, end: nameStart + match[2].length });
-  }
-  let routerWithoutOutlet = false;
-  const misplaced = [];
-  tokens.forEach((token, i) => {
-    if (token.name === ROUTER_TAG2 && token.close) {
-      const next = tokens[i + 1];
-      if (!next || next.close || next.name !== OUTLET_TAG) routerWithoutOutlet = true;
-    }
-    if (token.name === OUTLET_TAG && !token.close) {
-      const prev = tokens[i - 1];
-      if (!(prev && prev.close && prev.name === ROUTER_TAG2)) misplaced.push({ start: token.start, end: token.end });
-    }
-  });
-  return routerWithoutOutlet ? misplaced : [];
-}
-var LINK_TAG3 = "wcs-link";
-function findLinksIgnoringOwnQuery(html) {
-  const found = [];
-  for (const region of findStartTagRegions(html)) {
-    if (region.tagName !== LINK_TAG3) continue;
-    const content = html.slice(region.start, region.end);
-    const to = extractAttribute(content, "to");
-    const span = extractAttributeSpan(content, "query-keys", region.start);
-    if (to === null || span === null) continue;
-    const named = html.slice(span.valueStart, span.valueEnd).split(/[\s,]+/).filter((key) => key !== "");
-    const target = to.replace(/&amp;/gi, "&");
-    const hash = target.indexOf("#");
-    const beforeHash = hash === -1 ? target : target.slice(0, hash);
-    const question = beforeHash.indexOf("?");
-    if (question === -1 || named.length === 0) continue;
-    const toKeys = [...new Set(new URLSearchParams(beforeHash.slice(question + 1)).keys())];
-    if (toKeys.length === 0 || toKeys.some((key) => named.includes(key))) continue;
-    found.push({ start: span.start, end: span.end, toKeys, named });
-  }
-  return found;
 }
 
 // src/service/packageLoadValidator.ts
@@ -20873,10 +21919,10 @@ function findWcsTags(scan) {
 }
 function autoloaderModules(scan, imports) {
   const markup = markupOf(scan);
-  const tags = /* @__PURE__ */ new Set();
-  for (const m of markup.matchAll(/<([a-z][a-z0-9]*-[a-z0-9-]*)(?=[\s/>])/gi)) tags.add(m[1].toLowerCase());
-  for (const m of markup.matchAll(/\sis\s*=\s*["']([a-z][a-z0-9]*-[a-z0-9-]*)["']/gi)) tags.add(m[1].toLowerCase());
-  for (const tag of tags) if (tag.startsWith("wcs-")) tags.delete(tag);
+  const tags2 = /* @__PURE__ */ new Set();
+  for (const m of markup.matchAll(/<([a-z][a-z0-9]*-[a-z0-9-]*)(?=[\s/>])/gi)) tags2.add(m[1].toLowerCase());
+  for (const m of markup.matchAll(/\sis\s*=\s*["']([a-z][a-z0-9]*-[a-z0-9-]*)["']/gi)) tags2.add(m[1].toLowerCase());
+  for (const tag of tags2) if (tag.startsWith("wcs-")) tags2.delete(tag);
   const out = [];
   for (const [key, value] of imports) {
     if (!key.startsWith("@components/") || isUrl(value)) continue;
@@ -20888,7 +21934,7 @@ function autoloaderModules(scan, imports) {
       continue;
     }
     const prefix = body.slice(0, -1).replace(/\|[^/]*$/, "").replace(/\//g, "-");
-    for (const tag of tags) {
+    for (const tag of tags2) {
       if (prefix !== "" && tag.startsWith(`${prefix}-`)) out.push({ path: pagePath2(`${value}${tag.slice(prefix.length + 1)}.js`), ...anchor });
     }
   }
@@ -20906,10 +21952,10 @@ function collectPageLoads(scan, fileReader) {
     references: [],
     imported: []
   };
-  const name = (text3, own3) => {
+  const name = (text3, own4) => {
     const pkgs = namedPackages(text3);
     for (const p of pkgs) loads.pkgs.add(p);
-    if (own3 && pkgs.length > 0) loads.own = true;
+    if (own4 && pkgs.length > 0) loads.own = true;
   };
   const locals = [];
   const written = [];
@@ -21063,7 +22109,7 @@ function validateWatchDeclarations(html, stateTagName = "wcs-state", locale2, fi
       }
       const entries = analyzeWatchEntries(block.content);
       if (entries.length === 0) continue;
-      const own3 = analyzeStatePaths(block.content, moduleLocationOf(fileReader, block.modulePath));
+      const own4 = analyzeStatePaths(block.content, moduleLocationOf(fileReader, block.modulePath));
       let volumes = null;
       if (hasVolumes) {
         assignment ??= assignVolumes(elements, html);
@@ -21074,13 +22120,13 @@ function validateWatchDeclarations(html, stateTagName = "wcs-state", locale2, fi
           resolvedVolumes.set(tree, volumes);
         }
       }
-      const paths = volumes !== null && volumes.volumePaths.length > 0 ? [...own3, ...volumes.volumePaths] : own3;
+      const paths = volumes !== null && volumes.volumePaths.length > 0 ? [...own4, ...volumes.volumePaths] : own4;
       const pathSet = new Set(paths.map((p) => p.path));
-      const opaque2 = [...opaquePathsOf(own3), ...volumes?.scopes.opaquePaths ?? []];
+      const opaque2 = [...opaquePathsOf(own4), ...volumes?.scopes.opaquePaths ?? []];
       const scopes = {
         mounts: volumes?.scopes.mounts ?? [],
         unresolvedMounts: volumes?.scopes.unresolvedMounts ?? NO_MOUNTS,
-        rootUnresolved: !scriptReadable(block.content, own3),
+        rootUnresolved: !scriptReadable(block.content, own4),
         // (with the bind attribute: a slot an element's output writes — a key under it names what the element gives)
         opaquePaths: bindAttribute === void 0 ? opaque2 : [...opaque2, ...openOutputSlots(html, bindAttribute, fileReader, paths, opaque2).map((slot) => slot.path)]
       };
@@ -21204,16 +22250,18 @@ function validateScanDeclarations(html, stateTagName = "wcs-state", locale2) {
 }
 
 // src/service/recursionValidator.ts
-var RECURSION_APIS = ["getAll", "setAll", "resolve", "update", "postUpdate", "dependOn", "trackDependency"];
+var RECURSION_APIS = ["getAll", "setAll", "resolve", "update", "postUpdate", "dependOn", "trackDependency", "eqPath", "eqIndex", "eq"];
+var EQ_READ_APIS = /* @__PURE__ */ new Set(["$eq", "$eqPath"]);
 var UNSUPPORTED_API_SITE = {
   $resolve: "resolve",
   $update: "update",
   $postUpdate: "postUpdate",
   $dependOn: "dependOn",
-  $trackDependency: "trackDependency"
+  $trackDependency: "trackDependency",
+  $eqIndex: "eqIndex"
 };
 var BRACKET_ASSIGNMENT = new RegExp(`${ROOT_BRACKET}${ASSIGN_TAIL}`, "g");
-var PRE_BRACKET_INCDEC2 = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
+var PRE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, "g");
 function validateRecursion(html, stateTagName = "wcs-state", locale2) {
   const msgs = getMessages(locale2);
   const out = [];
@@ -21450,6 +22498,21 @@ function validateApiCalls(script, offset2, spec, getterSuffixes, undeclared, msg
     if (parsed === null) continue;
     regex.lastIndex = parsed.end;
     if (parsed.args.length === 0) continue;
+    if (api === "$eqPath" && parsed.args.length > 1) {
+      const keyArg = parsed.args[1];
+      const keyPath = literalString(keyArg);
+      if (keyPath !== null && hasRecursionWildcard(keyPath)) {
+        const keyStart = offset2 + parsed.starts[1] + (keyArg.length - keyArg.trimStart().length);
+        push2(
+          out,
+          WcsDiagnosticCode.RecursionUnsupported,
+          keyStart,
+          offset2 + parsed.starts[1] + keyArg.trimEnd().length,
+          msgs.recursionUnsupported(keyPath, "eqPath")
+        );
+        continue;
+      }
+    }
     const pathArg = parsed.args[0];
     const path = literalString(pathArg);
     if (path === null) continue;
@@ -21493,6 +22556,7 @@ function validateApiCalls(script, offset2, spec, getterSuffixes, undeclared, msg
       push2(out, WcsDiagnosticCode.RecursionAnchor, start, end, msgs.recursionAnchorMismatch(path, spec.recursiveAnchor));
       continue;
     }
+    if (EQ_READ_APIS.has(api)) continue;
     if (api === "$getAll") {
       if (parsed.args.length > 1) {
         const indexesArg = parsed.args[1];
@@ -21554,7 +22618,7 @@ function validateSetAllForm(path, suffix, args, spec, getterSuffixes, start, end
 function validateAssignments(script, offset2, spec, getterSuffixes, msgs, out) {
   const masked = maskCommentsAndStrings(script);
   const found = [];
-  for (const source of [BRACKET_ASSIGNMENT, PRE_BRACKET_INCDEC2]) {
+  for (const source of [BRACKET_ASSIGNMENT, PRE_BRACKET_INCDEC]) {
     const regex = new RegExp(source.source, "g");
     let match;
     while ((match = regex.exec(masked)) !== null) {
@@ -21599,9 +22663,9 @@ function isFunctionLiteral(arg) {
 
 // src/service/namedStateValidator.ts
 function findStateSelector(expr, embedded = false) {
-  const colon = embedded ? -1 : indexOfOutsideQuotes2(expr, ":");
+  const colon = embedded ? -1 : indexOfOutsideQuotes(expr, ":");
   const from = colon + 1;
-  const pipe = indexOfOutsideQuotes2(expr.slice(from), "|");
+  const pipe = indexOfOutsideQuotes(expr.slice(from), "|");
   const end = pipe === -1 ? expr.length : from + pipe;
   const at2 = expr.indexOf("@", from);
   if (at2 === -1 || at2 >= end) return null;
@@ -21694,6 +22758,56 @@ function validateMountAttributes(html, stateTagName = "wcs-state", locale2) {
     });
   }
   return diagnostics;
+}
+function validateMountPathTaken(html, stateTagName = "wcs-state", locale2, fileReader) {
+  const elements = parseWcsStateElements(html, stateTagName);
+  const insideTemplate = createTemplateTester(html);
+  const volumes = elements.filter((e) => e.mountPath !== null && !insideTemplate(e.tagStart) && findMountPathProblem(e.mountPath) === null);
+  const roots = elements.filter((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
+  if (volumes.length === 0 || roots.length !== 1 || /<wcs-ssr[\s>]/i.test(html)) return [];
+  const valueAt = rootValues(html, roots[0], stateTagName, fileReader);
+  if (valueAt === null) return [];
+  const out = [];
+  for (const volume of volumes) {
+    const path = volume.mountPath;
+    const value = valueAt(path);
+    if (value === void 0) continue;
+    const flat = value.replace(/\s+/g, " ");
+    const attribute = /(?:^|\s)(mount\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))/i.exec(html.slice(volume.tagStart, volume.tagEnd));
+    const start = volume.tagStart + (attribute === null ? 0 : attribute.index + attribute[0].length - attribute[1].length);
+    out.push({
+      code: WcsDiagnosticCode.MountPathTaken,
+      start,
+      end: attribute === null ? volume.tagEnd : start + attribute[1].length,
+      message: getMessages(locale2).mountPathTaken(path, flat.length <= 30 ? flat : `${flat.slice(0, 29)}\u2026`),
+      severity: "error"
+    });
+  }
+  return out;
+}
+function rootValues(html, root, stateTagName, fileReader) {
+  const block = parseLoadedScriptBlocks(html, stateTagName).find((b) => b.contentStart >= root.tagEnd && root.scriptBlocks.some((own4) => own4.contentStart === b.contentStart));
+  if (block !== void 0) {
+    const paths = analyzeStatePaths(block.content);
+    return (path) => {
+      const found = paths.find((p) => p.path === path && p.kind === "data");
+      if (found?.rawInitial === void 0 || found.opaque !== void 0 && found.opaque.spread === void 0) return void 0;
+      return /^(?:undefined|void 0)$/.test(found.rawInitial) ? void 0 : found.rawInitial;
+    };
+  }
+  const text3 = root.stateAttr !== void 0 ? findScriptJsonById(html, root.stateAttr) : root.srcAttr !== void 0 ? root.srcAttr.endsWith(".json") ? fileReader?.(root.srcAttr) : void 0 : root.jsonAttr;
+  if (text3 === null || text3 === void 0) return null;
+  let state;
+  try {
+    state = JSON.parse(text3);
+  } catch {
+    return null;
+  }
+  return (path) => {
+    let at2 = state;
+    for (const segment of path.split(".")) at2 = at2 === null || typeof at2 !== "object" ? void 0 : at2[segment];
+    return at2 === void 0 ? void 0 : JSON.stringify(at2);
+  };
 }
 
 // src/service/scopeDeclarationValidator.ts
@@ -21822,6 +22936,7 @@ function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bind
   if (blocks.length === 0) return [];
   const msgs = getMessages(locale2);
   const out = [];
+  const mounted = parseWcsStateElements(html, stateTagName).map((element2) => element2.mountPath?.split(".")[0]);
   let hidden = null;
   let receivers = null;
   let markupEmits = null;
@@ -21916,7 +23031,7 @@ function validateScriptStateUses(html, stateTagName = "wcs-state", locale2, bind
       let match;
       while ((match = pattern.exec(masked)) !== null) {
         const key = match[1];
-        if (keys.includes(key) || reported.has(key)) continue;
+        if (keys.includes(key) || reported.has(key) || block.mountPath === null && mounted.includes(key)) continue;
         const near = suggestion(key, keys, msgs);
         if (near === "") continue;
         reported.add(key);
@@ -22010,7 +23125,7 @@ function validateScriptReads(html, stateTagName = "wcs-state", locale2, fileRead
       for (const candidate of opaque2) {
         const path = prefix + candidate.path;
         const count = boundPaths().filter((b) => b.startsWith(`${path}.`) && !pathExistsInCandidates(b, candidates, candidateSet)).length;
-        const span = spans.find((s) => candidate.path === s.name || candidate.path.startsWith(`${s.name}.`));
+        const span = spans.find((s) => candidate.path === s.name) ?? spans.find((s) => candidate.path.startsWith(`${s.name}.`));
         if (count === 0 || span === void 0) continue;
         out.push({
           code: WcsDiagnosticCode.PathDynamicUnknown,
@@ -22362,6 +23477,55 @@ function describe(callable) {
   return callable.listed?.key ?? callable.name;
 }
 
+// src/service/stateBehavior.ts
+var BEHAVIOR_KEY2 = "$behavior";
+var MUSTACHE_KEY = "enableMustache";
+function isMustacheDisabled(html, stateTagName = "wcs-state", fileReader) {
+  return isBehaviorDisabled(MUSTACHE_KEY, html, stateTagName, fileReader);
+}
+function isBehaviorDisabled(key, html, stateTagName, fileReader) {
+  if (!html.includes(key) && (fileReader === void 0 || !html.includes("src"))) return false;
+  const elements = parseWcsStateElements(html, stateTagName);
+  if (elements.length === 0) return false;
+  const insideTemplate = createTemplateTester(html);
+  const root = elements.find((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
+  if (root === void 0) return false;
+  if (root.stateAttr !== void 0) {
+    const json = findScriptJsonById(html, root.stateAttr);
+    return json !== null && jsonDisables(json, key);
+  }
+  if (root.srcAttr !== void 0) {
+    if (fileReader === void 0) return false;
+    if (root.srcAttr.endsWith(".json")) {
+      const json = fileReader(root.srcAttr);
+      return json !== void 0 && jsonDisables(json, key);
+    }
+    const script = readStateScript(root.srcAttr, fileReader);
+    return script !== void 0 && scriptDisables(script, key);
+  }
+  if (root.jsonAttr !== void 0) return jsonDisables(root.jsonAttr, key);
+  const block = root.scriptBlocks[0];
+  return block !== void 0 && scriptDisables(block.content, key);
+}
+function jsonDisables(text3, key) {
+  try {
+    const data2 = JSON.parse(text3);
+    const behavior = data2?.[BEHAVIOR_KEY2];
+    return typeof behavior === "object" && behavior !== null && behavior[key] === false;
+  } catch {
+    return false;
+  }
+}
+function scriptDisables(script, key) {
+  if (!script.includes(key)) return false;
+  const decl = findTopLevelDeclaration(script, BEHAVIOR_KEY2);
+  if (decl === null || decl.kind !== "data") return false;
+  return analyzeDeclarationEntries(script, BEHAVIOR_KEY2).some((entry) => entry.name === key && entry.kind === "data" && entry.value !== void 0 && stripComments(entry.value) === "false");
+}
+function stripComments(value) {
+  return value.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim();
+}
+
 // src/service/frameworkHabitsValidator.ts
 var EXPRESSION_CHARACTER = /[\s!?=<>+()'"`&,]/;
 var PATH = /^(?:\.|\.?[^\s!?=<>+()'"`&,|.@][^\s!?=<>+()'"`&,|@]*)$/;
@@ -22407,7 +23571,7 @@ function calledMethod(expression) {
   return call === null ? null : call[1];
 }
 function propertyOf(left) {
-  return (splitOutsideQuotes2(left, "|")[0] ?? "").replace(/#.*$/, "").trim();
+  return (splitOutsideQuotes(left, "|")[0] ?? "").replace(/#.*$/, "").trim();
 }
 function validateBindingExpressions(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2) {
   const msgs = getMessages(locale2);
@@ -22418,7 +23582,7 @@ function validateBindingExpressions(html, bindAttribute = "data-wcs", stateTagNa
       for (const binding of splitBindingExpressions(attr.value)) {
         const bindingStart = attr.valueStart + pos;
         pos += binding.length + 1;
-        const colon = indexOfOutsideQuotes2(binding, ":");
+        const colon = indexOfOutsideQuotes(binding, ":");
         if (colon === -1) continue;
         const property = propertyOf(binding.slice(0, colon));
         if (property === "else") continue;
@@ -22453,7 +23617,7 @@ function validateBindingExpressions(html, bindAttribute = "data-wcs", stateTagNa
 }
 function expressionIn(text3, from) {
   const rhs = text3.slice(from);
-  const segments = splitOutsideQuotes2(rhs, "|");
+  const segments = splitOutsideQuotes(rhs, "|");
   if (segments.slice(1).some((s) => s.trim() === "")) return null;
   const raw = segments[0] ?? "";
   const path = raw.trim();
@@ -22518,7 +23682,7 @@ function validateMarkupHabits(html, bindAttribute = "data-wcs", locale2) {
         const bindingStart = attr.valueStart + pos;
         pos += binding.length + 1;
         if (binding.trim() === "") continue;
-        const colon = indexOfOutsideQuotes2(binding, ":");
+        const colon = indexOfOutsideQuotes(binding, ":");
         const rawLeft = colon === -1 ? binding : binding.slice(0, colon);
         const exact = rawLeft.trim();
         const leftStart = bindingStart + (rawLeft.length - rawLeft.trimStart().length);
@@ -22734,7 +23898,7 @@ function validateHtmlSinkInputs(html, bindAttribute = "data-wcs", locale2) {
       const statePath = expandRowPath2(path, html, attr.valueStart, bindAttribute);
       const control = statePath === null ? void 0 : written.get(statePath);
       if (control === void 0) continue;
-      const colon = indexOfOutsideQuotes2(binding, ":");
+      const colon = indexOfOutsideQuotes(binding, ":");
       const pathStart = bindingStart + binding.indexOf(path, colon + 1);
       out.push({
         code: WcsDiagnosticCode.HtmlSinkInput,
@@ -22749,86 +23913,233 @@ function validateHtmlSinkInputs(html, bindAttribute = "data-wcs", locale2) {
   return out;
 }
 
-// src/service/v5MigrationValidator.ts
+// src/service/storageKeyValidator.ts
 var STORAGE_TAG = "wcs-storage";
-var REMOVED_BEHAVIORS = /* @__PURE__ */ new Set(["sameValueGuard", "enableDirectionalInitialSync"]);
-function validateV5Migration(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, fileReader) {
+var SPREAD = "...";
+function validateStorageKeys(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, fileReader) {
+  if (!html.includes(STORAGE_TAG) || pinsBelow5(scopeSource(html), ["storage"])) return [];
   const msgs = getMessages(locale2);
   const out = [];
-  const report = (start, end, message) => {
-    out.push({ code: WcsDiagnosticCode.V5Migration, start, end, message, severity: "info" });
-  };
-  if (html.includes(STORAGE_TAG)) {
-    for (const tag of findStartTagRegions(html)) {
-      if (tag.tagName !== STORAGE_TAG) continue;
-      const key = extractAttributeSpan(html.slice(tag.start, tag.end), "key", tag.start);
-      if (key !== null) report(key.start, key.end, msgs.v5StorageKey(html.slice(key.valueStart, key.valueEnd)));
-    }
+  for (const tag of findStartTagRegions(html)) {
+    if (tag.tagName !== STORAGE_TAG) continue;
+    const content = html.slice(tag.start, tag.end);
+    const key = extractAttributeSpan(content, "key", tag.start);
+    if (key === null) continue;
+    const value = html.slice(key.valueStart, key.valueEnd);
+    const kept = extractAttribute(content, "storage-key");
+    if (value === "" || value === kept) continue;
+    out.push({
+      code: WcsDiagnosticCode.StorageKeyRemoved,
+      start: key.start,
+      end: key.end,
+      severity: "error",
+      tag: STORAGE_TAG,
+      member: "key",
+      message: msgs.storageKeyRemoved(value, kept)
+    });
   }
-  if (html.includes("attr.on") || html.includes("trigger") || html.includes(STORAGE_TAG)) {
-    let lookup = null;
-    let ignored = null;
-    for (const attr of findAllBindAttributes(html, bindAttribute)) {
-      ignored ??= findIgnoredRanges(html, bindAttribute);
-      if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
-      const bindings = [];
-      let pos = 0;
-      for (const binding of splitBindingExpressions(attr.value)) {
-        const bindingStart = attr.valueStart + pos;
-        pos += binding.length + 1;
-        const parsed = parseBindingExpression(binding);
-        if (parsed.path === null) continue;
-        const leading = binding.length - binding.trimStart().length;
-        const start = bindingStart + leading;
-        bindings.push({ name: propertyName(parsed.property), start, end: start + parsed.property.length });
-      }
-      for (const binding of bindings) {
-        if (/^attr\.on[a-z]+$/i.test(binding.name)) {
-          report(binding.start, binding.end, msgs.v5AttrOn(binding.name.slice("attr.".length).toLowerCase()));
-        } else if (binding.name === "key" && attr.tagName === STORAGE_TAG) {
-          report(binding.start, binding.end, msgs.v5StorageKeyBinding());
-        }
-      }
-      const trigger = bindings.findIndex((binding) => binding.name === "trigger");
-      if (trigger < 0 || trigger === bindings.length - 1 || attr.tagName === void 0 || !attr.tagName.includes("-")) continue;
-      lookup ??= createContractLookup(html, fileReader);
-      const contract = lookup(attr.tagName);
-      if (contract === null || memberRole(contract, "trigger") === null) continue;
-      const later = bindings.slice(trigger + 1).find((binding) => {
-        const role = memberRole(contract, binding.name);
-        return role === "input" || role === "two-way";
-      });
-      if (later !== void 0) report(bindings[trigger].start, bindings[trigger].end, msgs.v5TriggerBeforeInput(later.name));
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  let slots = null;
+  for (const attr of findAllBindAttributes(html, bindAttribute)) {
+    if (attr.tagName !== STORAGE_TAG) continue;
+    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
+    const bindings = [];
+    let pos = 0;
+    for (const binding of splitBindingExpressions(attr.value)) {
+      const bindingStart = attr.valueStart + pos;
+      pos += binding.length + 1;
+      const parsed = parseBindingExpression(binding);
+      if (parsed.path === null) continue;
+      const start = bindingStart + (binding.length - binding.trimStart().length);
+      const name = parsed.property === SPREAD ? SPREAD : propertyName(parsed.property);
+      bindings.push({ name, path: parsed.path, start, end: start + parsed.property.length });
     }
-  }
-  if (html.includes("$postUpdate") || html.includes("$behavior")) {
-    for (const element2 of parseWcsStateElements(html, stateTagName)) {
-      for (const block of element2.scriptBlocks) {
-        if (block.content.includes("$postUpdate")) {
-          const source = blankComments2(block.content);
-          const calls = createApiCallRegex(["postUpdate"]);
-          for (let match = calls.exec(source); match !== null; match = calls.exec(source)) {
-            const call = splitCallArgs(source, match.index + match[0].length);
-            if (call === null || call.args.length === 0) continue;
-            const path = literalString(call.args[0]);
-            if (path === null) continue;
-            const segments = path.split(".");
-            const at2 = segments.indexOf("*");
-            if (at2 <= 0) continue;
-            const start = block.contentStart + call.starts[0];
-            report(start, start + call.args[0].trimEnd().length, msgs.v5PostUpdateWildcard(path, segments.slice(0, at2).join(".")));
-          }
-        }
-        if (block.content.includes("$behavior") && element2.mountPath === null && !element2.bindComponent) {
-          for (const entry of analyzeDeclarationEntries(block.content, "$behavior")) {
-            if (!REMOVED_BEHAVIORS.has(entry.name) || entry.value !== "false") continue;
-            report(block.contentStart + entry.start, block.contentStart + entry.end, msgs.v5BehaviorRemoved(entry.name));
-          }
+    const named = extractAttribute(html.slice(attr.attrsStart, attr.attrsEnd), "storage-key") !== null || bindings.some((b) => b.name === "storageKey" || b.name === "attr.storage-key");
+    for (const { name, path, start, end } of bindings) {
+      const at2 = { start, end, severity: "error", tag: STORAGE_TAG, member: "key" };
+      if (name === "key") {
+        out.push({ code: WcsDiagnosticCode.TagMemberUnknown, ...at2, message: msgs.storageKeyBinding() });
+      } else if (name === "attr.key") {
+        out.push({ code: WcsDiagnosticCode.StorageKeyRemoved, ...at2, message: msgs.storageKeyAttrBinding() });
+      } else if (name === SPREAD && !named) {
+        slots ??= new Set(getStatePathsFromHtml(html, stateTagName, fileReader).map((candidate) => candidate.path));
+        if (slots.has(`${path}.key`) && !slots.has(`${path}.storageKey`)) {
+          out.push({ code: WcsDiagnosticCode.StorageKeyRemoved, ...at2, message: msgs.storageKeySpread(path) });
         }
       }
     }
   }
   return out;
+}
+
+// src/service/storageValidateValidator.ts
+var STORAGE_TAG2 = "wcs-storage";
+function validateStorageValidate(html, bindAttribute = "data-wcs", locale2) {
+  if (!html.includes(STORAGE_TAG2)) return [];
+  const out = [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  for (const attr of findAllBindAttributes(html, bindAttribute)) {
+    if (attr.tagName !== STORAGE_TAG2) continue;
+    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
+    if (/\smanual(?=[\s=]|$)/i.test(` ${html.slice(attr.attrsStart, attr.attrsEnd).replace(/"[^"]*"|'[^']*'/g, '""')}`)) continue;
+    let pos = 0;
+    let valueSeen = false;
+    for (const binding of splitBindingExpressions(attr.value)) {
+      const start = attr.valueStart + pos + (binding.length - binding.trimStart().length);
+      pos += binding.length + 1;
+      const { property } = parseBindingExpression(binding);
+      const name = propertyName(property);
+      if (name === "value") valueSeen = true;
+      else if (name === "validate" && valueSeen) {
+        out.push({
+          code: WcsDiagnosticCode.StorageValidateAfterValue,
+          start,
+          end: start + property.length,
+          severity: "warning",
+          tag: STORAGE_TAG2,
+          member: "validate",
+          message: getMessages(locale2).storageValidateAfterValue()
+        });
+      }
+    }
+  }
+  return out;
+}
+
+// src/service/commandRequiresValidator.ts
+var COMMAND = "$command.";
+var COMMAND_USE2 = /\.\s*\$command\s*\.\s*([A-Za-z_$][\w$]*)/dg;
+var EMIT_AFTER2 = /^\s*\.\s*emit\s*\(/;
+var THIS_TAKEN = /(?:^|[^=!<>])=\s*this\b/;
+var GATES = /* @__PURE__ */ new Set(["disabled", "hidden", "attr.disabled", "attr.hidden"]);
+var own3 = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+var kebab = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+function validateCommandRequires(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, fileReader) {
+  const msgs = getMessages(locale2);
+  const out = [];
+  const lookup = createContractLookup(html, fileReader);
+  const attrs = findAllBindAttributes(html, bindAttribute);
+  let ignored = null;
+  const isIgnored = (offset2) => (ignored ??= findIgnoredRanges(html, bindAttribute)).some(([start, end]) => offset2 >= start && offset2 < end);
+  const receivers = [];
+  let members = null;
+  for (const attr of attrs) {
+    if (attr.tagName === void 0 || !attr.tagName.includes("-")) continue;
+    const contract = lookup(attr.tagName);
+    if (contract === null || contract.commandRequires === void 0 || isIgnored(attr.valueStart)) continue;
+    const valueEnd = attr.valueStart + attr.value.length;
+    for (const binding of parseBindTextWithPositions(attr.value)) {
+      const parsed = binding.parsed;
+      if (parsed === null || parsed.bindingType !== "prop" || parsed.propSegments.length !== 2 || parsed.propSegments[0] !== "command") continue;
+      if (!parsed.statePathName.startsWith(COMMAND) || binding.propRange === null) continue;
+      const method = parsed.propSegments[1];
+      const requires = own3(contract.commandRequires, method) ? contract.commandRequires[method] : void 0;
+      if (requires === void 0 || requires.length === 0) continue;
+      members ??= collectMemberBindings(html, bindAttribute, lookup);
+      const bound = members.filter((m) => m.start >= attr.valueStart && m.start <= valueEnd);
+      const unset = [];
+      const seen2 = [];
+      const paths = [];
+      for (const member of requires) {
+        const role = roleOf(contract, member);
+        if (role === null) continue;
+        const at2 = bound.find((m) => m.member === member);
+        if (role === "output") {
+          if (at2 !== void 0) {
+            seen2.push(member);
+            paths.push(at2.path);
+          }
+        } else if (at2 === void 0 && !setInMarkup(html, attr, contract, member)) {
+          unset.push(member);
+        }
+      }
+      if (unset.length > 0) {
+        out.push({
+          code: WcsDiagnosticCode.CommandNotReady,
+          start: attr.valueStart + binding.propRange.start,
+          end: attr.valueStart + binding.propRange.end,
+          message: msgs.commandRequiresUnset(attr.tagName, method, parsed.statePathName.slice(COMMAND.length), unset),
+          severity: "info"
+        });
+      }
+      if (seen2.length > 0 && !isInsideForTemplate(html, attr.valueStart, bindAttribute)) {
+        receivers.push({ token: parsed.statePathName.slice(COMMAND.length), tag: attr.tagName, method, members: seen2, paths });
+      }
+    }
+  }
+  if (receivers.length === 0) return out;
+  for (const block of parseLoadedScriptBlocks(html, stateTagName)) {
+    if (block.mountPath !== null || !isReadableStateScript(block.content)) continue;
+    const callables = analyzeCallableBodies(block.content);
+    const getters = new Set(callables.filter((c) => c.kind === "getter").map((c) => c.name.split(".")[0]));
+    const methods = new Set(callables.filter((c) => c.kind === "method").map((c) => c.name));
+    for (const callable of callables) {
+      if (callable.kind !== "method") continue;
+      const masked = maskCommentsAndStrings(callable.body);
+      const emits = /* @__PURE__ */ new Map();
+      COMMAND_USE2.lastIndex = 0;
+      let match;
+      while ((match = COMMAND_USE2.exec(masked)) !== null) {
+        if (!emits.has(match[1]) && EMIT_AFTER2.test(masked.slice(match.index + match[0].length))) emits.set(match[1], match.indices[1][0]);
+      }
+      const told = [...emits.keys()].flatMap((token) => receivers.filter((r) => r.token === token));
+      if (told.length === 0 || THIS_TAKEN.test(masked)) continue;
+      const refs = collectThisMemberRefs(callable.body, { has: () => true });
+      if (refs === null) continue;
+      const names2 = refs.map((r) => r.name);
+      if (names2.some((n) => getters.has(n.split(".")[0]) || methods.has(n) && n !== callable.name || n.startsWith("$") && n !== "$command")) continue;
+      for (const receiver of told) {
+        const read = names2.some((n) => receiver.paths.some((p) => n === p || p.startsWith(`${n}.`) || n.startsWith(`${p}.`)));
+        if (read) continue;
+        const at2 = block.contentStart + callable.bodyStart + emits.get(receiver.token);
+        out.push({
+          code: WcsDiagnosticCode.CommandNotReady,
+          start: at2,
+          end: at2 + receiver.token.length,
+          message: msgs.commandRequiresUnchecked(callable.name, receiver.token, receiver.tag, receiver.method, receiver.members, receiver.paths),
+          severity: "warning"
+        });
+      }
+    }
+  }
+  for (const attr of attrs) {
+    if (isIgnored(attr.valueStart)) continue;
+    const bindings = parseBindTextWithPositions(attr.value);
+    const gated = bindings.some((b) => b.parsed !== null && b.parsed.bindingType === "prop" && GATES.has(b.parsed.propName));
+    for (const binding of bindings) {
+      const parsed = binding.parsed;
+      if (parsed === null || parsed.bindingType !== "event" || !parsed.statePathName.startsWith(COMMAND) || binding.pathRange === null) continue;
+      const token = parsed.statePathName.slice(COMMAND.length);
+      const told = receivers.filter((r) => r.token === token);
+      if (told.length === 0 || gated || isInsideConditionalTemplate(html, attr.valueStart, bindAttribute)) continue;
+      for (const receiver of told) {
+        out.push({
+          code: WcsDiagnosticCode.CommandNotReady,
+          start: attr.valueStart + binding.pathRange.start,
+          end: attr.valueStart + binding.pathRange.end,
+          message: msgs.commandRequiresUnguarded(parsed.propName.slice(2), token, receiver.tag, receiver.method, receiver.members, receiver.paths),
+          severity: "warning"
+        });
+      }
+    }
+  }
+  return out;
+}
+function roleOf(contract, member) {
+  const output = contract.properties.includes(member);
+  const input = own3(contract.inputs, member);
+  return output && !input ? "output" : input ? "input" : null;
+}
+function setInMarkup(html, attr, contract, member) {
+  if (attr.attrsStart === void 0 || attr.attrsEnd === void 0) return false;
+  const text3 = html.slice(attr.attrsStart, attr.attrsEnd);
+  const declared = contract.inputs[member];
+  for (const name of /* @__PURE__ */ new Set([typeof declared === "string" ? declared : null, kebab(member)])) {
+    if (name === null) continue;
+    const value = extractAttribute(text3, name);
+    if (value !== null && value.trim() !== "") return true;
+  }
+  return false;
 }
 
 // src/service/eventBeforeBindingValidator.ts
@@ -22955,7 +24266,7 @@ function findTopLevelReads(source) {
       default:
         break;
     }
-    for (const child of children(node)) visit2(child, false);
+    for (const child of astChildren(node)) visit2(child, false);
   };
   visit2(program, false);
   return out;
@@ -22982,16 +24293,93 @@ function propertyName2(node) {
   if (!node.computed) return node.property.type === "Identifier" ? node.property.name : null;
   return node.property.type === "Literal" && typeof node.property.value === "string" ? node.property.value : null;
 }
-function children(node) {
-  const out = [];
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) {
-      for (const v of value) if (v !== null && typeof v === "object" && typeof v.type === "string") out.push(v);
-    } else if (value !== null && typeof value === "object" && typeof value.type === "string") {
-      out.push(value);
-    }
+
+// src/service/jsonSyntax.ts
+function isTemplatedJson(text3) {
+  if (!TEMPLATED.test(text3)) return false;
+  try {
+    JSON.parse(text3);
+    return false;
+  } catch {
+    return true;
   }
-  return out;
+}
+var TEMPLATED = /\{\{|\{%|<%|<\?|\$\{|\[\[/;
+function findJsonProblem(text3) {
+  if (text3.trim() === "") return null;
+  try {
+    JSON.parse(text3);
+    return null;
+  } catch {
+  }
+  if (TEMPLATED.test(text3)) return null;
+  const module2 = /^\s*(export\s+default|module\.exports|import|export|const|let|var|return)\b/.exec(text3);
+  if (module2 !== null) return at2("module", module2[0].length - module2[1].length, module2[1].length);
+  let i = 0;
+  let problem = null;
+  function at2(kind, start, length) {
+    return { kind, start, end: start + length, token: text3.slice(start, start + length) };
+  }
+  const stop = (kind, length = 1) => {
+    problem ??= at2(kind, Math.min(i, Math.max(0, text3.length - 1)), length);
+    return false;
+  };
+  const space = () => {
+    while (/[ \t\r\n]/.test(text3[i] ?? "")) i++;
+    return text3.startsWith("//", i) || text3.startsWith("/*", i) ? stop("comment", 2) : true;
+  };
+  const string2 = () => {
+    const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/.exec(text3.slice(i));
+    if (m === null) return stop("other");
+    i += m[0].length;
+    return true;
+  };
+  const quoted = () => /^(['`])(?:\\[\s\S]|(?!\1)[^\\])*\1/.exec(text3.slice(i))?.[0].length ?? 1;
+  const members = (close, member) => {
+    i++;
+    if (!space()) return false;
+    if (text3[i] === close) return i++, true;
+    for (; ; ) {
+      if (!member() || !space()) return false;
+      if (text3[i] === close) return i++, true;
+      if (text3[i] !== ",") return stop("other");
+      const comma = i++;
+      if (!space()) return false;
+      if (text3[i] === close) {
+        i = comma;
+        return stop("trailingComma");
+      }
+    }
+  };
+  const key = () => {
+    if (text3[i] === "'" || text3[i] === "`") return stop("singleQuote", quoted());
+    const name = /^(?:[$_\p{L}][$\w\p{L}]*|\d+)/u.exec(text3.slice(i));
+    if (name !== null) return stop("unquotedKey", name[0].length);
+    if (text3[i] !== '"') return stop("other");
+    if (!string2() || !space()) return false;
+    if (text3[i] !== ":") return stop("other");
+    i++;
+    return space() && value();
+  };
+  const value = () => {
+    const c = text3[i];
+    if (c === "{") return members("}", key);
+    if (c === "[") return members("]", value);
+    if (c === '"') return string2();
+    if (c === "'" || c === "`") return stop("singleQuote", quoted());
+    const literal2 = /^(?:true|false|null)\b|^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])/.exec(text3.slice(i));
+    if (literal2 !== null) {
+      i += literal2[0].length;
+      return true;
+    }
+    const word = /^[$_\p{L}][$\w\p{L}.]*/u.exec(text3.slice(i));
+    return word === null ? stop("other") : stop("jsValue", word[0].length);
+  };
+  if (space() && value() && space()) stop("other");
+  const found = problem;
+  if (found === null) return null;
+  const top = text3.slice(0, found.start).trim() === "";
+  return top && (found.kind === "jsValue" || found.kind === "other") ? null : found;
 }
 
 // src/service/stateSourceValidator.ts
@@ -23014,6 +24402,104 @@ function validateStateSources(html, stateTagName = "wcs-state", locale2, fileRea
     });
   }
   return out;
+}
+function notObject(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  return typeof value === "object" ? void 0 : `a ${typeof value}`;
+}
+function validateStateObjects(html, stateTagName = "wcs-state", locale2, fileReader) {
+  const out = [];
+  const report = (where, kind, start, end) => {
+    out.push({ code: WcsDiagnosticCode.StateNotObject, start, end, message: getMessages(locale2).stateNotObject(where, kind), severity: "error" });
+  };
+  const invalid = (where, problem, start, end, line) => {
+    const token = problem.token.replace(/\s+/g, " ");
+    out.push({
+      code: WcsDiagnosticCode.StateJsonInvalid,
+      start,
+      end,
+      severity: "error",
+      message: getMessages(locale2).stateJsonInvalid(where, problem.kind, token.length <= 40 ? token : `${token.slice(0, 39)}\u2026`, line)
+    });
+  };
+  for (const element2 of parseWcsStateElements(html, stateTagName)) {
+    if (element2.bindComponent) continue;
+    if (element2.stateAttr !== void 0) {
+      const block = findScriptJsonBlock(html, element2.stateAttr);
+      if (block === null || block.content.trim() === "") continue;
+      const where = `<script id="${element2.stateAttr}">`;
+      const problem = findJsonProblem(block.content);
+      const kind = problem === null ? notObject(block.content) : void 0;
+      if (problem !== null) invalid(where, problem, block.contentStart + problem.start, block.contentStart + problem.end);
+      if (kind !== void 0) report(where, kind, element2.tagStart, element2.tagEnd);
+      continue;
+    }
+    if (element2.srcAttr !== void 0) {
+      const text3 = element2.srcAttr.endsWith(".json") ? fileReader?.(element2.srcAttr) : void 0;
+      if (!text3 || element2.srcSpan === void 0) continue;
+      const where = `src="${element2.srcAttr}"`;
+      const problem = findJsonProblem(text3);
+      const kind = problem === null ? notObject(text3) : void 0;
+      if (problem !== null) {
+        const before = text3.slice(0, problem.start).split("\n");
+        invalid(where, problem, element2.srcSpan.start, element2.srcSpan.end, `${element2.srcAttr}:${before.length}:${before[before.length - 1].length + 1}`);
+      }
+      if (kind !== void 0) report(where, kind, element2.srcSpan.start, element2.srcSpan.end);
+      continue;
+    }
+    if (element2.jsonAttr !== void 0) {
+      if (element2.jsonSpan === void 0) continue;
+      const { start, end, valueStart } = element2.jsonSpan;
+      const text3 = decodeEntities(element2.jsonAttr);
+      const problem = findJsonProblem(text3);
+      const kind = problem === null ? notObject(text3) : void 0;
+      const exact = text3 === element2.jsonAttr;
+      if (problem !== null) invalid("json=", problem, exact ? valueStart + problem.start : start, exact ? valueStart + problem.end : end);
+      if (kind !== void 0) report("json=", kind, start, end);
+      continue;
+    }
+    if (element2.scriptBlocks.length === 0 && element2.ignoredContent !== void 0) {
+      const { kind, start, end } = element2.ignoredContent;
+      out.push({ code: WcsDiagnosticCode.StateContentIgnored, start, end, message: getMessages(locale2).stateContentIgnored(stateTagName, kind), severity: "warning" });
+    }
+  }
+  return out;
+}
+function validateServerSeeds(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, applicationSchema) {
+  if (applicationSchema !== void 0) return [];
+  const unread = parseWcsStateElements(html, stateTagName).filter((element2) => {
+    if (element2.bindComponent) return false;
+    if (element2.stateAttr === void 0) return element2.srcAttr === void 0 && element2.jsonAttr !== void 0 && isTemplatedJson(element2.jsonAttr);
+    const block = findScriptJsonBlock(html, element2.stateAttr);
+    return block === null || isTemplatedJson(block.content);
+  });
+  if (unread.length === 0) return [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  const texts = [
+    ...findAllBindAttributes(html, bindAttribute).map((attr) => ({ start: attr.valueStart, text: attr.value })),
+    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, text: `: ${html.slice(m.exprStart, m.exprEnd)}` }))
+  ].filter(({ start }) => !ignored.some(([from, to]) => start >= from && start < to)).map(({ text: text3 }) => text3);
+  return unread.filter(({ mountPath }) => texts.some((text3) => mountPath ? text3.split(";").some((part) => bindsUnder(part, mountPath)) : text3.trim() !== "")).map((element2) => ({
+    code: WcsDiagnosticCode.PathDynamicUnknown,
+    start: element2.tagStart,
+    end: element2.tagEnd,
+    message: getMessages(locale2).pathDynamicUnknownSeed(element2.mountPath || void 0, element2.stateAttr, element2.stateAttr !== void 0 && findScriptJsonBlock(html, element2.stateAttr) === null),
+    severity: "info"
+  }));
+}
+function bindsUnder(part, mount) {
+  return part.slice(part.indexOf(":") + 1).trim().startsWith(`${mount}.`);
+}
+var ENTITIES = { quot: '"', apos: "'", "#39": "'", "#34": '"', lt: "<", gt: ">", amp: "&" };
+function decodeEntities(value) {
+  return value.replace(/&(quot|apos|#39|#34|lt|gt|amp);/g, (_, name) => ENTITIES[name]);
 }
 function validateStateSchemaDrift(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
   if (applicationSchema === void 0) return [];
@@ -23819,6 +25305,21 @@ function validateClassPartTemplates(text3, bindAttribute = "data-wcs", stateTagN
   walkMountSites(text3, bindAttribute, parts, ({ site, inside, at: at2, top }) => {
     const part = site.part;
     const template = part.template;
+    const unread = part.templateUnread;
+    if (unread !== null && !said.has(`${part.path}\0${unread.start}\0${part.tag}`)) {
+      said.add(`${part.path}\0${unread.start}\0${part.tag}`);
+      let position = positions.get(part);
+      if (position === void 0) positions.set(part, position = createPositionMapper(part.text));
+      out.push({
+        code: WcsDiagnosticCode.TagDefinitionUnread,
+        start: top.valueStart,
+        end: top.valueEnd,
+        message: msgs.partTemplateUnread(part.tag, unread.reason),
+        severity: "info",
+        tag: part.tag,
+        origin: { path: part.path, start: unread.start, end: unread.end, startPosition: position(unread.start), endPosition: position(unread.end) }
+      });
+    }
     if (template === null) return;
     if (at2 !== null && !known(at2)) return;
     let list = uses.get(part);
@@ -23883,7 +25384,12 @@ function validateScope(text3, options, env, inDefinition) {
   const found = [
     ...validateText(text3, options, applicationSchema, env),
     ...validateStateSources(text3, stateTagName, options.locale, fileReader),
+    // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
+    // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
+    ...validateStateObjects(text3, stateTagName, options.locale, fileReader),
     ...validateStateAbsent(text3, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
+    // a state whose JSON the server's template writes: the paths under it are not checked — said once per element (#1041)
+    ...validateServerSeeds(text3, options.bindAttribute ?? "data-wcs", stateTagName, options.locale, applicationSchema),
     // a stateSchema whose top-level keys are not the root state script's: stale (once, on the page's `<wcs-state>`)
     ...validateStateSchemaDrift(text3, stateTagName, options.locale, fileReader, applicationSchema)
   ];
@@ -23946,8 +25452,8 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateLiveRegions(text3, bindAttribute, stateTagName, locale2));
   out.push(...validateFormInputs(text3, bindAttribute, stateTagName, locale2, fileReader, applicationSchema));
   out.push(...validateBindingHosts(text3, bindAttribute, stateTagName, locale2));
+  out.push(...validateForeignContent(text3, locale2));
   out.push(...validateIoAttributes(text3, bindAttribute, locale2));
-  out.push(...validateCommandArguments(text3, bindAttribute, locale2));
   out.push(...validateHtmlSinkInputs(text3, bindAttribute, locale2));
   out.push(...validateEventsBeforeBinding(text3, bindAttribute, stateTagName, locale2));
   if (env !== null) {
@@ -23968,12 +25474,15 @@ function validateText(text3, options, applicationSchema, env) {
   out.push(...validateModuleTopReads(text3, stateTagName, locale2));
   out.push(...validateWatchDeclarations(text3, stateTagName, locale2, fileReader, bindAttribute, applicationSchema));
   out.push(...validateStreamDeclarations(text3, stateTagName, locale2));
-  out.push(...validateV5Migration(text3, bindAttribute, stateTagName, locale2, fileReader));
+  out.push(...validateStorageKeys(text3, bindAttribute, stateTagName, locale2, fileReader));
+  out.push(...validateStorageValidate(text3, bindAttribute, locale2));
+  out.push(...validateCommandRequires(text3, bindAttribute, stateTagName, locale2, fileReader));
   out.push(...validateScanDeclarations(text3, stateTagName, locale2));
   out.push(...validateRecursion(text3, stateTagName, locale2));
   out.push(...validateConfigDeclarations(text3, stateTagName, locale2));
   out.push(...validateNamedState(text3, bindAttribute, stateTagName, locale2));
   out.push(...validateMountAttributes(text3, stateTagName, locale2));
+  out.push(...validateMountPathTaken(text3, stateTagName, locale2, fileReader));
   out.push(...validateScopeDeclarations(text3, stateTagName, locale2));
   for (const d of validateStateTypes(text3, stateTagName, locale2)) {
     out.push({ code: WcsDiagnosticCode.TypeAnnotation, start: d.start, end: d.end, message: d.message, severity: d.severity });
@@ -24205,10 +25714,10 @@ function runValidation(inputs, options = {}) {
       ...applicationSchema !== void 0 ? { applicationSchema } : {},
       ...applicationSchema !== void 0 && applicationStateSource !== void 0 ? { applicationStateSource } : {}
     };
-    const own3 = [];
+    const own4 = [];
     for (const d of validateDocument(input.text, docOptions)) {
       if (d.origin === void 0) {
-        own3.push(d);
+        own4.push(d);
         continue;
       }
       const source = d.origin.path.startsWith("/") && input.root !== void 0 ? joinRelativeSource(`${input.root}/_`, `.${d.origin.path}`) : joinRelativeSource(input.source, d.origin.path);
@@ -24220,7 +25729,7 @@ function runValidation(inputs, options = {}) {
         list.push({ ...rest, start: origin.start, end: origin.end });
       }
     }
-    diagnosticsBySource.set(input.source, own3);
+    diagnosticsBySource.set(input.source, own4);
   }
   for (const [source, list] of inFiles) diagnosticsBySource.set(source, sortDiagnostics(list));
   const lines = [];

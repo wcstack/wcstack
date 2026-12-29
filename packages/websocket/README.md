@@ -10,7 +10,7 @@ It is an **I/O node** that connects WebSocket communication to reactive state.
 With `@wcstack/state`, `<wcs-ws>` can be bound directly through path contracts:
 
 - **input / command surface**: `url`, `trigger`, `send`
-- **output state surface**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`
+- **output state surface**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `closeInfo`
 
 This means real-time communication can be expressed declaratively in HTML, without writing `new WebSocket()`, `onmessage`, or connection glue code in your UI layer.
 
@@ -174,11 +174,40 @@ auto-reset:      true  → false  Dispatches wcs-ws:trigger-changed
 </wcs-ws>
 ```
 
-When the connection drops unexpectedly (close code other than 1000), `<wcs-ws>` automatically reconnects:
+When the connection drops unexpectedly (a close code other than `1000`, or the ones `reconnect-on` names), `<wcs-ws>` automatically reconnects:
 
-- waits `reconnect-interval` ms (default: 3000)
+- waits `reconnect-interval` ms (default: 3000), varied at random by `reconnect-jitter`: since 5.0, ±50% by default, so connections a deploy or a proxy switching over dropped together do not all come back in the same instant. `reconnect-jitter="0"` waits exactly, as up to 4.x
+- since 5.1, `reconnect-backoff="2"` waits twice as long before each further attempt (`3000`, `6000`, `12000`, …), up to `max-reconnect-interval` ms; without it the interval is fixed. See below
 - retries up to `max-reconnects` times (default: Infinity)
 - resets the retry count on successful reconnection
+
+**An outage that lasts minutes.** With a fixed interval every open tab keeps knocking at the same pace until the server is back. Back off instead (since 5.1):
+
+```html
+<wcs-ws auto-reconnect reconnect-interval="1000" reconnect-backoff="2" max-reconnect-interval="30000"
+  url="wss://example.com/ws"></wcs-ws>
+```
+
+- The jitter is applied last, so connections that all reached the maximum still spread: `max-reconnect-interval="30000"` waits 15 to 45 seconds with the default jitter.
+- A long wait would outlast the outage, so while it backs off the wait ends at once when the network comes back (the window's `online`) or the tab is shown again, and the next one starts from `reconnect-interval`. A fixed interval does not do this, as before.
+- `max-reconnects` counts every attempt. When the connection opens, both the count and the wait start again.
+- It is not the default: a page used by one person comes back sooner with a fixed interval.
+
+**Which closes reconnect.** `reconnect-on="1006, 1012, 1013"` (since 5.1) reconnects on the listed codes and no others — a server that closes with `4401` when the session expired is left closed, and `closeInfo` says so. `1000` can be listed. A connection `stale-after` gave up on reconnects whatever the list says.
+
+**Why it closed.** Since 5.1, `closeInfo` holds how the last connection ended, as `{ code, reason, wasClean }`. A server that says why with a code — `4000`–`4999`, which an application defines, or `1008` for a policy — can be read by the page:
+
+```html
+<wcs-ws auto-reconnect data-wcs="url: socketUrl; connected: isConnected; closeInfo: lastClose"></wcs-ws>
+<p data-wcs="hidden: sessionExpired|not">Your session has expired. Sign in again.</p>
+<!-- get sessionExpired() { return this.lastClose?.code === 4401; } -->
+<!-- get socketUrl() { return this.sessionExpired ? null : "wss://example.com/ws"; }  (stops auto-reconnect; after a sign-in, this.lastClose = null connects again) -->
+```
+
+- It is told before `connected` turns `false`, so a `$watch` on `connected` already reads the new `closeInfo`. The last value is kept when the next connection opens.
+- The code is the `close` event's: `1006` for a connection that was lost or never opened, `1005` when the server closed without a code.
+- A connection the element closed itself is told too: `close()`, a cleared `url`, a reconnect, removing the element and the back/forward cache as `1000` (`close(code, reason)` as what it was given), `stale-after` as `4000` and `"stale"`.
+- `auto-reconnect` acts on a connection closed with anything but `1000`, or on the codes `reconnect-on` names.
 
 **A connection that died without being closed** — a laptop's sleep, a NAT or a proxy that dropped it — is not noticed by the browser: the socket stays `OPEN`, `connected` stays `true`, and nothing arrives (`auto-reconnect` acts only on a close). Since 4.8, `stale-after="45000"` treats an open connection that received no message for that many milliseconds as lost, as if it had closed abnormally: the socket is let go, `connected` goes `false`, `error` says why (`errorInfo.recoverable` is `true`), and `auto-reconnect` reconnects. The server must send a message more often than that — a WebSocket ping frame is not seen by the page, so send an application-level ping. What else a page left open for hours goes through: [Pages that stay open](../../docs/long-lived-pages.md).
 
@@ -200,6 +229,7 @@ These properties represent the current connection state and are the main observa
 | `error` | `WcsWsError \| Event \| null` | Connection or close error |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Serializable failure taxonomy (stable `code` / `phase` / `recoverable`), derived from `error`. Additive — the `error` shape is unchanged. |
 | `readyState` | `number` | WebSocket readyState constant |
+| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 |
 
 ### Input / command surface
 
@@ -212,7 +242,7 @@ These properties control connection and messaging from HTML, JS, or `@wcstack/st
 | `send` | `any` | Set to transmit data (auto-stringifies objects). Before the socket is open it is refused: it goes to `error` (`invalid-state`), the message is lost, and the element warns `[wcs/command-not-ready]` (once until the socket opens again — since 4.8; before, once per element) |
 | `manual` | `boolean` | Disables auto-connect on DOM attach |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`url`, `protocols`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `binaryType`, `staleAfter`, `manual` — see [Elements](#elements)) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) A `url` restored this way reconnects like any other `url` change. Since 4.26, a cleared `url` — `null`, `""`, the attribute removed, or `undefined` back to a markup without one — closes the connection, as `close()` does: an open socket is closed and its `close` event publishes `connected: false` and `readyState` `3`, a socket still connecting is let go with the end published at once, and a pending `auto-reconnect` is dropped. A getter that returns `null` when the user signs out closes the previous user's connection; up to 4.25 it stayed open and kept delivering, and you had to call `close()`. It closes a `manual` element's connection too (closing is not connecting). The decision is taken in the microtask ([timing contract](../../docs/timing-and-firing-contract.md) §23): a `url` that ends the task as the one the connection already has — cleared and written back, or changed and changed back — neither closes nor reconnects. `trigger` and `send` ignore both.
+**`null` and `undefined`.** The inputs backed by an attribute (`url`, `protocols`, `autoReconnect`, `reconnectInterval`, `reconnectJitter`, `reconnectBackoff`, `maxReconnectInterval`, `reconnectOn`, `maxReconnects`, `binaryType`, `staleAfter`, `manual` — see [Elements](#elements)) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) A `url` restored this way reconnects like any other `url` change. Since 4.26, a cleared `url` — `null`, `""`, the attribute removed, or `undefined` back to a markup without one — closes the connection, as `close()` does: an open socket is closed and its `close` event publishes `connected: false` and `readyState` `3`, a socket still connecting is let go with the end published at once, and a pending `auto-reconnect` is dropped. A getter that returns `null` when the user signs out closes the previous user's connection; up to 4.25 it stayed open and kept delivering, and you had to call `close()`. It closes a `manual` element's connection too (closing is not connecting). The decision is taken in the microtask ([timing contract](../../docs/timing-and-firing-contract.md) §23): a `url` that ends the task as the one the connection already has — cleared and written back, or changed and changed back — neither closes nor reconnects. `trigger` and `send` ignore both.
 
 ## CSS styling with `:state()`
 
@@ -392,6 +422,10 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `manual` | `boolean` | `false` | Disable auto-connect |
 | `auto-reconnect` | `boolean` | `false` | Enable automatic reconnection |
 | `reconnect-interval` | `number` | `3000` | Reconnection delay in ms |
+| `reconnect-jitter` | `number` | `0.5` | The share of `reconnect-interval` the delay varies by at random, from `0` (exact) to `1`. Since 5.0; 4.x waited exactly |
+| `reconnect-backoff` | `number` | `1` | What each further delay is multiplied by while the connection stays lost, `1` or more (`1`: a fixed interval). Since 5.1 |
+| `max-reconnect-interval` | `number` | — | The longest delay in ms, before the jitter. Since 5.1 |
+| `reconnect-on` | `string` | — | The close codes that reconnect: codes and ranges, e.g. `1006, 1012, 4000-4099`. Default: every code but `1000`. Since 5.1 |
 | `max-reconnects` | `number` | `Infinity` | Maximum reconnection attempts |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | How incoming binary frames are surfaced on `message`. Any value other than `arraybuffer` normalizes to `blob` |
 | `stale-after` | `number` | `0` | Treat an open connection that received no message for this many milliseconds as lost (`0`: never). Read when connecting. Since 4.8 |
@@ -404,6 +438,7 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `error` | `WcsWsError \| Event \| null` | Error info |
 | `errorInfo` | `WcsIoErrorInfo \| null` | Failure taxonomy (`code` / `phase` / `recoverable`), derived from `error` |
 | `readyState` | `number` | WebSocket readyState constant |
+| `closeInfo` | `WcsWsCloseInfo \| null` | How the last connection ended (`{ code, reason, wasClean }`), `null` before one has. Since 5.1 |
 | `binaryType` | `"blob" \| "arraybuffer"` | Binary frame representation (backs the `binary-type` attribute; default `blob`) |
 | `staleAfter` | `number` | Milliseconds without a message after which an open connection is treated as lost (backs the `stale-after` attribute; `0`: never). Since 4.8 |
 | `trigger` | `boolean` | Set to `true` to open connection |
@@ -414,6 +449,8 @@ In wcstack applications, **state-driven triggering via `trigger`** is usually th
 | `connect()` | Open the WebSocket connection |
 | `sendMessage(data)` | Send data over the connection |
 | `close(code?, reason?)` | Close the connection. Since 4.25, anything that is not a number in `code`'s place is ignored, and `reason` with it — the event an `on…: $command.x` binding emits first: a "Disconnect" button wired straight to the token closes the connection (the event reached `WebSocket.close()`, which threw, and the socket stayed open) |
+
+Since 5.0 the declaration says what `sendMessage` (and `WebSocketCore`'s `send`) requires: `requires: ["connected"]` — wc-bindable's hint, a declaration for tooling. A binder still makes the call, and a message sent before the socket is open is refused as before (`[wcs/command-not-ready]`).
 
 ## wc-bindable-protocol
 
@@ -440,6 +477,7 @@ static wcBindable = {
     { name: "error",      event: "wcs-ws:error" },
     { name: "errorInfo",  event: "wcs-ws:error-info-changed" },
     { name: "readyState", event: "wcs-ws:readystate-changed" },
+    { name: "closeInfo",  event: "wcs-ws:close-info-changed" },
   ],
   commands: [
     { name: "connect" },
@@ -468,6 +506,10 @@ static wcBindable = {
     { name: "protocols", attribute: "protocols" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
+    { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+    { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
+    { name: "reconnectOn", attribute: "reconnect-on" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "binaryType", attribute: "binary-type" },
     { name: "manual", attribute: "manual" },
@@ -486,7 +528,7 @@ static wcBindable = {
 
 ```typescript
 import type {
-  WcsWsError, WcsWsCoreValues, WcsWsValues,
+  WcsWsError, WcsWsCloseInfo, WcsWsCoreValues, WcsWsValues,
   WcsWsInputs, WcsWsCoreCommands, WcsWsCommands
 } from "@wcstack/websocket";
 ```
@@ -499,6 +541,13 @@ interface WcsWsError {
   message?: string;
 }
 
+// How the last connection ended
+interface WcsWsCloseInfo {
+  code: number;
+  reason: string;
+  wasClean: boolean;
+}
+
 // Core (headless) — 5 async state properties
 // T defaults to unknown; pass a type argument for typed `message`
 interface WcsWsCoreValues<T = unknown> {
@@ -507,6 +556,7 @@ interface WcsWsCoreValues<T = unknown> {
   loading: boolean;
   error: WcsWsError | Event | null;
   readyState: number;
+  closeInfo: WcsWsCloseInfo | null;
 }
 
 // Shell (<wcs-ws>) — extends Core with trigger and send
@@ -520,6 +570,10 @@ interface WcsWsInputs {
   protocols: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
+  reconnectOn: string;
   maxReconnects: number;
   binaryType: BinaryType; // "blob" | "arraybuffer"
   manual: boolean;
@@ -532,6 +586,10 @@ interface WcsWsCoreCommands {
     protocols?: string | string[];
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
+    reconnectOn?: string;
     maxReconnects?: number;
     binaryType?: BinaryType;
   }): void;
@@ -693,7 +751,7 @@ bootstrapWebSocket({
 - `send` transmits immediately and resets to `null` — set it each time you want to send
 - JSON messages are automatically parsed on receive; objects are auto-stringified on send
 - `manual` is useful when connection timing should be controlled explicitly
-- Auto-reconnect only fires on abnormal close (code other than 1000)
+- Auto-reconnect only fires on abnormal close (code other than 1000), unless `reconnect-on` names the codes
 - **`errorInfo` taxonomy**: an **additive** bindable output (`wcs-ws:error-info-changed`) that classifies the same failure surfaced on `error` into a serializable `WcsIoErrorInfo` with a stable `code` / `phase` / `recoverable`, without changing the `error` shape. A `connect()` with no `url` is `invalid-argument` (phase `start`, not recoverable); a `send()` before the socket is open is `invalid-state` (phase `execute`, not recoverable — connect first); a `new WebSocket()` construction exception or the platform `error` Event is `connection-error` (phase `execute`, **`recoverable: true`** — connection errors are usually transient and a reconnect can recover). `errorInfo` transitions exactly when `error` does (cleared to `null` alongside it). The shared `WcsIoErrorInfo` type and the `WCS_WEBSOCKET_ERROR_CODE` constants are exported.
 
 ## Accessibility

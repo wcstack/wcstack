@@ -2,7 +2,7 @@ import { config } from "../config";
 import { getUUID } from "../getUUID";
 import { raiseError } from "../raiseError";
 import { getNavigation } from "../Navigation";
-import { normalizeBasename, normalizePathname } from "../normalizePathname";
+import { joinInternalPath, normalizePathname } from "../normalizePathname";
 import { splitUrlTarget, effectiveSearch } from "../splitUrlTarget";
 import { queryEquals, queryIncludes, queryKeysEqual } from "../searchParams";
 import { inSsr } from "../inSsr";
@@ -19,9 +19,17 @@ import type { Router } from "./Router";
 // その時の値はコピーされる。README の明記された制限）。
 const MIRRORED_ATTRIBUTES: readonly string[] = ['title', 'rel', 'target', 'download', 'hreflang', 'lang', 'dir'];
 
+/** `href` を渡されたリンクの警告を出したか（1 ページに 1 回 — `for:` の行が同じことを言い続けない） */
+let hrefWarned = false;
+
+/** テスト用: 「1 ページ 1 回」を跨いで検証するためのリセット */
+export function _resetHrefWarning(): void {
+  hrefWarned = false;
+}
+
 export class Link extends HTMLElement implements ILink {
   static get observedAttributes(): string[] {
-    return ['to', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
+    return ['to', 'href', 'match', 'query-keys', 'current', ...MIRRORED_ATTRIBUTES];
   }
 
   private _childNodeArray: Node[] = [];
@@ -31,6 +39,7 @@ export class Link extends HTMLElement implements ILink {
   private _anchorElement: HTMLAnchorElement | null = null;
   private _initialized: boolean = false;
   private _onClick?: (e: MouseEvent) => void;
+  private _href: unknown = undefined;
 
   constructor() {
     super();
@@ -54,6 +63,34 @@ export class Link extends HTMLElement implements ILink {
     reflectAttribute(this, "to", value);
   }
   
+  /**
+   * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+   * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+   * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+   */
+  get href(): unknown {
+    return this._href;
+  }
+
+  set href(value: unknown) {
+    this._href = value;
+    this._checkHref();
+  }
+
+  /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+  private _checkHref(): void {
+    if (hrefWarned || this.hasAttribute('to') || inSsr()) return;
+    setTimeout(() => {
+      if (hrefWarned || !this.isConnected || this.hasAttribute('to')) return;
+      hrefWarned = true;
+      console.warn(
+        `[@wcstack/router] [wcs/link-href] A <${config.tagNames.link}> was given "href" and has no "to": its destination is ` +
+        `"to", so its <a> has no href and a click does nothing. Write to="/path", or bind data-wcs="to: …".`,
+        this,
+      );
+    });
+  }
+
   /**
    * 最寄りの Router を返す。
    *
@@ -88,24 +125,6 @@ export class Link extends HTMLElement implements ILink {
   }
 
   /**
-   * URL pathname を正規化する。Router と共通実装を使うことで
-   * basenameFileExtensions の取り扱いを揃え、active 判定の取りこぼしを防ぐ。
-   */
-  private _normalizePathname(path: string): string {
-    return normalizePathname(path);
-  }
-
-  private _joinInternalPath(basename: string, to: string): string {
-    // Router._joinInternalPath と挙動を揃える
-    const base = normalizeBasename(basename);
-    const internal = to.startsWith("/") ? to : "/" + to;
-    const path = this._normalizePathname(internal);
-    if (!base) return path;
-    if (path === "/") return base + "/";
-    return base + path;
-  }
-
-  /**
    * router が扱う内部ターゲットか。`/` 始まりに加え、`?` 始まり（クエリのみ遷移 —
    * docs/router-state-contract-design.md §4.1）も内部ターゲットとして受理する。
    */
@@ -127,7 +146,7 @@ export class Link extends HTMLElement implements ILink {
       const { pathname, search, hash } = splitUrlTarget(path);
       const joined = pathname === ""
         ? window.location.pathname
-        : this._joinInternalPath(this.router.basename, pathname);
+        : joinInternalPath(this.router.basename, pathname);
       const href = joined + effectiveSearch(search) + hash;
       // 書くのは変わったときだけ: _updateActiveState がロケーションの変化のたびに引き直す
       if (anchor.getAttribute('href') !== href) anchor.href = href;
@@ -176,7 +195,7 @@ export class Link extends HTMLElement implements ILink {
   }
 
   /**
-   * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+   * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
    * hides the accessor: take it in through the setter
    */
   private _adoptOwnTo(): void {
@@ -184,6 +203,12 @@ export class Link extends HTMLElement implements ILink {
       const value = (this as { to: string | null | undefined }).to;
       delete (this as { to?: unknown }).to;
       this.to = value;
+    }
+    // (an `href` written then is one too; the accessor says so — its own reader finds it as it was)
+    if (Object.prototype.hasOwnProperty.call(this, "href")) {
+      const value = (this as { href: unknown }).href;
+      delete (this as { href?: unknown }).href;
+      this.href = value;
     }
   }
 
@@ -309,6 +334,10 @@ export class Link extends HTMLElement implements ILink {
       }
       return;
     }
+    if (name === 'href') {
+      if (newValue !== null) this._checkHref();
+      return;
+    }
     if (name === 'to' && oldValue !== newValue) {
       this._path = newValue || '';
       if (this._anchorElement) {
@@ -349,17 +378,17 @@ export class Link extends HTMLElement implements ILink {
     // クエリにある一覧では、`to="/notices?"` の「すべて」のタブは 1 ページ目でしか現在にならず、`match="prefix"` なら
     // どの区分でも現在だった — `query-keys="cat"` ならどのページでも「すべて」だけ（docs/seam-apps.md、homeroom の取り込み）
     const current = new URL(window.location.href);
-    const currentPath = this._normalizePathname(current.pathname);
+    const currentPath = normalizePathname(current.pathname);
     const { pathname, search } = splitUrlTarget(this._path);
     const wanted = effectiveSearch(search);
     const keys = (this.getAttribute('query-keys') ?? '').split(/[\s,]+/).filter((key) => key !== '');
     const queryIncluded = queryIncludes(current.search, wanted);
     const queryEqual = (search === '' && keys.length === 0) || queryEquals(current.search, wanted);
-    const linkPath = this._normalizePathname(
+    const linkPath = normalizePathname(
       this._isInternalTarget(this._path)
         ? (pathname === ""
             ? window.location.pathname
-            : this._joinInternalPath(this.router.basename, pathname))
+            : joinInternalPath(this.router.basename, pathname))
         : pathname
     );
 

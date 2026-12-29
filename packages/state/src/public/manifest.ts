@@ -43,15 +43,18 @@ export const DECLARATION_ALIASES: Readonly<Record<string, string>> = Object.free
 export const STATE_API_ALIASES: Readonly<Record<string, string>> = Object.freeze({});
 
 /** Modifier vocabulary (`#` on the left side): flags, and `key=value` keys. */
-const MODIFIER_FLAGS: readonly string[] = Object.freeze(["prevent", "stop", "ro", "direct"]);
-const MODIFIER_KEYS: readonly string[] = Object.freeze(["init", "sync"]);
+const MODIFIER_FLAGS: readonly string[] = Object.freeze(["prevent", "stop", "ro", "direct", "delegate"]);
+/** (5.0 removed `sync` — `#sync=call` / `#sync=connect`: an element is connected when its bindings are made) */
+const MODIFIER_KEYS: readonly string[] = Object.freeze(["init"]);
 /** `$1` … `$128` (the limit is the engine's: parser/define.ts). */
 const INDEX_PARAM_PREFIX = "$";
 /**
  * A state's `$behavior` options, in the order the engine reads them (engine.ts `BEHAVIOR_KEYS` — not imported, so this
  * DOM-free bundle stays without the engine and the core keeps its own list; public-surface.test.ts pins them equal).
+ * 5.0 removed `sameValueGuard` and `enableDirectionalInitialSync` (always on): a tool that finds one reports a key that
+ * is not an option, as the runtime refuses it.
  */
-const BEHAVIOR_OPTION_KEYS: readonly string[] = ["enableMustache", "sameValueGuard", "enableDirectionalInitialSync"];
+const BEHAVIOR_OPTION_KEYS: readonly string[] = ["enableMustache"];
 
 export interface IWcsManifest {
   version: number;

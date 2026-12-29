@@ -1,4 +1,5 @@
 # state エンジン再設計 — コア構築の計画（第 2 段階）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 作成 2026-09-24。前提は次の 3 つ。
 - [scope-classification.ja.md](./scope-classification.ja.md) の決定状況（コアの範囲・後付け・廃止）

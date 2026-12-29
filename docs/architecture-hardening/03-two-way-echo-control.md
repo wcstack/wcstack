@@ -1,4 +1,5 @@
 # 双方向バインディングのエコー制御
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 採択・実装済み（`PropagationContext` / `WriteReceipt` = phase 3、`enablePropagationContext`
   として **既定 `true`**・恒久 opt-out）。実装マッピングは [09](09-remediation-design.ja.md) §4、

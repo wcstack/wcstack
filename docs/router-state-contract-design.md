@@ -1,4 +1,5 @@
 # router × state パス契約 — Router 観測面・クエリ文字列・Route 死接面の整理
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Status: Draft（設計承認待ち）
 Scope: `@wcstack/router`（本体）、`examples/router-spa`（追随）、docs/README（追随）

@@ -1,8 +1,6 @@
-// Stream resource (docs §8 (a)). The signals-side counterpart of the state-side
-// `$streams` adapter (docs/state-stream-type-design.md).
-//
-// Adapts a continuous async flow (async iterable / ReadableStream / async
-// generator) into a single reactive value by FOLDING each chunk:
+// Stream resource: adapts a continuous async flow (async iterable /
+// ReadableStream / async generator) into a single reactive value by FOLDING
+// each chunk:
 //   - latest (default): replace — value becomes the last chunk.
 //   - reduce: accumulate — value = fold(acc, chunk), needs `initial`.
 // When the resource's `args` change, the in-flight stream is aborted and a fresh
@@ -11,10 +9,8 @@
 // Deliberate non-goal: backpressure. The fold result IS the buffer; demand does
 // not flow back to the producer. Unbounded accumulation of an infinite stream is
 // a footgun — bound the fold (latest / count / last-N / window) for live streams.
-// This mirrors the state `$streams` norm and is what lets the impedance mismatch
-// be resolved honestly (state-stream §0, §4-3).
 //
-// Shared contract with state `$streams` (settled in v1):
+// Contract:
 //   - source(args, signal) receives an AbortSignal; honoring it drives restart.
 //   - restart RESETS value to `initial`; error KEEPS the last value.
 //   - status companion: "idle" | "active" | "done" | "error".
@@ -50,8 +46,8 @@ export interface StreamResourceState<T> {
   value: ReadSignal<T | undefined>;
   // Progress is an ENUM here, intentionally different from resource's `loading`
   // boolean: a continuous stream moves idle → active → done/error, which a boolean
-  // cannot express. The cancel/restart contract is shared with `resource` and the
-  // state-side `$streams` adapter; the progress representation is not.
+  // cannot express. The cancel/restart contract is shared with `resource`;
+  // the progress representation is not.
   status: ReadSignal<StreamStatus>;
   /** Last error, or `null` when there is none. Initial value is `null`; a (re)start resets it to `null`. */
   error: ReadSignal<unknown>;
@@ -147,7 +143,7 @@ async function consume<T, C, A>(
   // rescued via `reader.cancel()` (see `readableToAsyncIterable`).
   let iterator: AsyncIterator<C> | null = null;
   // Guard against returning the SAME iterator twice. `onAbort` is reachable two ways:
-  // the abort listener, and the explicit call on line ~163 when abort raced the
+  // the abort listener, and the explicit call below when abort raced the
   // `await source(...)`. The guard keys on the iterator instance (not a plain "ran"
   // flag): the listener firing with iterator still null must NOT consume the single
   // real cleanup that the explicit call performs once the iterator exists. So we only

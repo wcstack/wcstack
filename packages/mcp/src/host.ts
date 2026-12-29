@@ -20,22 +20,57 @@
  * One host at a time in a thread, since the window's globals and the console are the thread's own, and
  * one page for a host: in a server each page has a thread (src/threads.ts), which ends with it.
  */
-import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { waitForReady } from "@wcstack/server";
-import { fire as dispatch, installDom, mount, type StateHandle } from "@wcstack/testing";
+import { fire as dispatch, installDom, type StateHandle } from "@wcstack/testing";
 import { giveObjectUrls } from "./blobs.js";
+import { installClock, type PageClock } from "./clock.js";
 import { showNode, tapConsole, type ConsoleLevel, type ConsoleMessage } from "./consoleTap.js";
-import { formValueOf, internalValidity } from "./internals.js";
-import { isList, placeOf, textOf, toJsonable, typeOf } from "./json.js";
+import { textOf, thrownText } from "./json.js";
 import { followPageModules } from "./modules.js";
 import { holdRequests, type Network, type PageRequest, type Received, type RequestAnswer } from "./network.js";
 import { checkOptions, isFunction, isPositiveNumber, isString, type OptionSpec } from "./options.js";
-import { bodyOf, copyAttributes, notLoaded } from "./page.js";
+import { bodyOf, notLoaded } from "./page.js";
 import { runScripts, type PageScripts } from "./scripts.js";
 import { ORIGIN, siteIn, type Served } from "./site.js";
 import type { ServerMessage } from "./streams.js";
 import { equipWindow, type Contents, type DialogAnswer, type PageWindow, type StoredChange } from "./window.js";
+import { COMPOSED, customTags, disabledAt, elementsAt, giveAttributes, invalidControl, noneAt, renderSnapshot, type Bound } from "./hostSnapshot.js";
+import { boundOf, checkPath, computeChanges, HOOK, keysOf, readStatePath, resultOf, rootElement, rootState, SHOWN_VALUE_CHARS, topValues, type HookEvent } from "./hostState.js";
+
+export { SHOWN_VALUE_CHARS };
+
+const TEXT_SETTER_PATCHED = Symbol.for("wcstack.testing.textSetterPatched");
+
+/**
+ * Match browsers' DOM stringification for happy-dom's `textContent` / `innerText`
+ * setters (`0` must render `"0"`, not empty string). Replaces the former side-effect
+ * `await mount("", { bootstrap: [] })` call without clobbering `URL.createObjectURL`.
+ */
+function patchTextSetters(): void {
+  const targets: Array<[unknown, string]> = [
+    [globalThis.Node, "textContent"],
+    [globalThis.Element, "textContent"],
+    [globalThis.HTMLElement, "textContent"],
+    [globalThis.HTMLElement, "innerText"],
+  ];
+  for (const [ctor, property] of targets) {
+    const proto = (ctor as { prototype?: object } | undefined)?.prototype as (Record<string, unknown> & object) | undefined;
+    if (proto === undefined) continue;
+    const marker = `${String(TEXT_SETTER_PATCHED)}:${property}`;
+    if (Object.prototype.hasOwnProperty.call(proto, marker)) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, property);
+    if (descriptor?.set === undefined) continue;
+    const originalSet = descriptor.set;
+    Object.defineProperty(proto, property, {
+      ...descriptor,
+      set(this: unknown, value: unknown) {
+        originalSet.call(this, value === null ? "" : String(value));
+      },
+    });
+    Object.defineProperty(proto, marker, { value: true });
+  }
+}
 
 /** What a top-level key of the state is. */
 export type StateKeyKind = "data" | "list" | "getter" | "method";
@@ -90,6 +125,8 @@ export interface OpenedPage {
    * on another site, or it imports what is not to be had here (a package, a file that needs a build).
    */
   readonly scriptsNotRun: readonly string[];
+  /** The page's time (as `Waited.now`), when its clock is ahead of the real one. */
+  readonly now?: string;
 }
 
 /** How a page is opened. */
@@ -104,6 +141,23 @@ export interface Visited {
   readonly stored?: Contents;
   /** The last request of the pages before: the page's count on from it. */
   readonly lastRequest?: number;
+  /** How far the clock of the pages before was ahead of the real one, in ms: time does not go back. */
+  readonly ahead?: number;
+}
+
+/** What came of letting time pass. */
+export interface Waited {
+  /** How much passed, in ms. */
+  readonly passed: number;
+  /** How much of what was asked did not, when something stopped it. */
+  readonly left?: number;
+  /**
+   * What stopped it: the page asked for something (`"request"`), for another page (`"leaves"`), or there was
+   * too much to run (`"limit"`).
+   */
+  readonly stopped?: string;
+  /** The page's time then, where the server runs: `"2026-12-17T21:04:05.123+09:00"`. */
+  readonly now: string;
 }
 
 /** Where the page is, or asked to go. */
@@ -291,6 +345,13 @@ export interface PageHost {
   /** What the page sent over its connections since the last call, and which it closed. */
   takeReceived(): Received[];
   /**
+   * Lets `ms` of the page's time pass at once: its timers run in order, each at its time. Stops when the page
+   * asks for something new, so that it can be answered in time — unless `through` — or for another page.
+   */
+  pass(ms: number, through?: boolean): Promise<Waited>;
+  /** How far the page's clock is ahead of the real one, in ms. */
+  readonly ahead: number;
+  /**
    * What the page printed since the last call. (Not @wcstack/state's word, 5 s after a page opened,
    * that an element is undefined: `open()` said which are, and the advice to load a script is no help here.)
    */
@@ -309,6 +370,18 @@ export interface PageHost {
   onChange(listener: () => void): () => void;
   /** Takes the page out, puts the console and the globals back. The host is then finished. */
   close(): Promise<void>;
+}
+
+/** The longest time that is let pass at once: a year. */
+const LONGEST_PASS_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** A time as the page's user reads it, and a program too: `2026-12-17T21:04:05.123+09:00`. */
+function localTime(ms: number): string {
+  const date = new Date(ms);
+  const two = (n: number): string => String(n).padStart(2, "0");
+  const off = -date.getTimezoneOffset();
+  const there = new Date(ms + off * 60_000).toISOString().slice(0, -1);
+  return `${there}${off < 0 ? "-" : "+"}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;
 }
 
 const HOST_OPTIONS: OptionSpec = {
@@ -350,58 +423,8 @@ const BUNDLE = [STATE, "@wcstack/router", "@wcstack/fetch", "@wcstack/storage"];
 /** How long `call()` waits for a method that waits for no request, in ms (or the host's `timeout`, when that is less). */
 export const CALL_MS = 3000;
 
-/** Elements `snapshot()` leaves out of the body: they are the page's code, not what it shows. */
-const NOT_SHOWN = "wcs-state, script";
-
-/** Elements whose markup in `snapshot()` is what they hold now — a value typed, a box ticked, an option picked. */
-const FORM_CONTROLS = "input, textarea, option";
-
-/** Elements without an end tag in the HTML serialization. */
-const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-
-/**
- * The attribute `snapshot()` writes on an element with what its bindings show, where the markup no
- * longer says so: the rows a `for:` renders keep no `data-wcs`, and a `{{ }}` text leaves none.
- * It is in the answer only, not in the DOM.
- */
-const BOUND = "data-wcs-bound";
-
-/** How long a value `describe()` shows beside its key may be, in characters of JSON. */
-export const SHOWN_VALUE_CHARS = 200;
-
-/** The checks of a form control's `ValidityState`, by name. */
-const VALIDITY = [
-  "valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort",
-  "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError",
-] as const;
-
 /** How many times over a page that goes somewhere as it arrives, or whose elements bring in others, is waited for. */
 const MOVES = 10;
-
-const HOOK = "__WCSTACK_DEVTOOLS_HOOK__";
-
-/** A binding the DevTools ledger reported: the property of a node it sets, the state path, and the rows of that path's `*`. */
-interface Bound {
-  readonly node: Node;
-  readonly prop: string;
-  readonly path: string;
-  readonly indexes: readonly number[];
-}
-
-/** An address of the DevTools Hook Protocol: a state path, and the rows of its `*`. */
-interface HookAddress {
-  readonly absolutePathInfo?: { readonly pathInfo?: { readonly path?: unknown }; readonly stateElement?: unknown };
-  readonly listIndex?: { readonly indexes?: readonly number[] } | null;
-}
-
-/** An event of the DevTools Hook Protocol, as far as the host reads one. */
-interface HookEvent {
-  readonly type?: string;
-  readonly binding?: { readonly node?: Node; readonly propName?: unknown; readonly statePathName?: unknown };
-  readonly absoluteAddress?: HookAddress;
-  /** `state:update-batch`: the addresses written in the drain. */
-  readonly addresses?: Iterable<HookAddress>;
-}
 
 let hostOpen = false;
 
@@ -413,335 +436,6 @@ async function settle(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
   await new Promise<void>((resolve) => { turn(resolve, 0); });
-}
-
-/** `add(name, price)` out of the method's source — up to the parenthesis that closes its parameters. */
-function signatureOf(fn: (...args: never[]) => unknown): string | undefined {
-  const source = Function.prototype.toString.call(fn);
-  if (source.includes("[native code]")) return undefined;
-  const open = source.indexOf("(");
-  const arrow = source.indexOf("=>");
-  // `x => …`: no parenthesis before the arrow
-  if (arrow !== -1 && (open === -1 || arrow < open)) return source.slice(0, arrow).trim();
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === "(") depth++;
-    else if (source[i] === ")" && --depth === 0) return source.slice(0, i + 1).replace(/\s+/g, " ").slice(0, 120);
-  }
-  return undefined;
-}
-
-/** The value as `describe()` shows it: as JSON when it is short, left out when it is long (or `undefined`). */
-function shortValue(value: unknown): { value?: unknown } {
-  const json = toJsonable(value);
-  return json !== undefined && JSON.stringify(json).length <= SHOWN_VALUE_CHARS ? { value: json } : {};
-}
-
-/** The same for `describe()`, which says of a long value whether it is another than before. */
-function described(value: unknown): { value?: unknown; digest?: string } {
-  const json = toJsonable(value);
-  if (json === undefined) return {};
-  const text = JSON.stringify(json);
-  return text.length <= SHOWN_VALUE_CHARS ? { value: json } : { digest: createHash("sha1").update(text).digest("base64").slice(0, 12) };
-}
-
-/** What a method returned, as JSON when it is short, else what it is. */
-function resultOf(value: unknown): { result: unknown } | { type: string } {
-  const shown = shortValue(value);
-  return "value" in shown ? { result: shown.value } : { type: typeOf(value) };
-}
-
-/** A change at a path, with the value there now (`readNow`) as `describe()` shows one. */
-function change(path: string, indexes: readonly number[], readNow: () => unknown): StateChange {
-  const at = indexes.length > 0 ? { path, indexes } : { path };
-  let value: unknown;
-  try {
-    value = readNow();
-  } catch (error) {
-    return { ...at, error: messageOf(error) };
-  }
-  const shown = shortValue(value);
-  return { ...at, ...("value" in shown ? shown : { type: typeOf(value) }) };
-}
-
-/** The state's top-level keys; `withValues` adds what each value is now, reading the getters (`describe()`). */
-function keysOf(handle: StateHandle, withValues = false): StateKey[] {
-  return handle.read((state: Record<string, unknown>) =>
-    Object.keys(state)
-      .filter((key) => !key.startsWith("$"))
-      .map((key): StateKey => {
-        const descriptor = Object.getOwnPropertyDescriptor(state, key);
-        if (descriptor === undefined || descriptor.get !== undefined) {
-          const getter: StateKey = descriptor?.set !== undefined ? { key, kind: "getter", settable: true } : { key, kind: "getter" };
-          // a path getter's value is one per row: read it with its indexes
-          if (!withValues || key.includes("*")) return getter;
-          try {
-            const value = state[key];
-            return { ...getter, type: typeOf(value), ...described(value) };
-          } catch (error) {
-            return { ...getter, error: messageOf(error) };
-          }
-        }
-        const value: unknown = descriptor.value;
-        if (typeof value === "function") {
-          const signature = signatureOf(value as (...args: never[]) => unknown);
-          return signature === undefined ? { key, kind: "method" } : { key, kind: "method", signature };
-        }
-        return { key, kind: isList(value) ? "list" : "data", type: typeOf(value), ...(withValues ? described(value) : {}) };
-      }));
-}
-
-/** A control that refused a submit, and why. (happy-dom's own message is the same for every check.) */
-function invalidControl(el: Element): InvalidControl {
-  const own = internalValidity(el);
-  const { validity, validationMessage } = own === undefined ? el as HTMLInputElement : { validity: own.validity as unknown as ValidityState, validationMessage: own.message };
-  const failed = VALIDITY.filter((name) => validity[name]);
-  return { element: showNode(el), validity: failed, ...(validity.customError ? { message: validationMessage } : {}) };
-}
-
-/** What the ledger's event says of a binding — `null` for one the host cannot place (no node, or no path). */
-function boundOf(event: HookEvent): Bound | null {
-  const { node, propName, statePathName } = event.binding ?? {};
-  if (typeof node?.nodeType !== "number" || typeof propName !== "string" || typeof statePathName !== "string") return null;
-  return { node, prop: propName, path: statePathName, indexes: event.absoluteAddress?.listIndex?.indexes ?? [] };
-}
-
-/** The tags of the custom elements on the page, and in the templates still on it. */
-function customTags(root: ParentNode, names = new Set<string>()): Set<string> {
-  for (const el of root.querySelectorAll("*")) {
-    if (el.localName.includes("-")) names.add(el.localName);
-    if (el.localName === "template") customTags((el as HTMLTemplateElement).content, names);
-  }
-  return names;
-}
-
-interface StateElement extends HTMLElement {
-  createState(mutability: "readonly" | "writable", callback: (state: never) => void): void;
-  createStateAsync(mutability: "readonly" | "writable", callback: (state: never) => Promise<void>): Promise<void>;
-}
-
-/** The `<wcs-state>` of the page itself: not a volume of it, nor a component's. */
-const rootElement = (): StateElement | undefined =>
-  [...document.querySelectorAll<StateElement>("wcs-state")].find((el) => !el.hasAttribute("mount") && !el.hasAttribute("bind-component"));
-
-/** The form control that keeps a click on the element from doing anything: itself, or one around it, disabled — or in a disabled `<fieldset>`. */
-function disabledAt(el: Element): Element | null {
-  const control = el.closest("button, input, select, textarea");
-  if (control === null) return null;
-  if ((control as HTMLButtonElement).disabled) return control;
-  for (let set = control.closest("fieldset"); set !== null; set = set.parentElement?.closest("fieldset") ?? null) {
-    // (the controls in its first `<legend>` stay enabled)
-    const legend = [...set.children].find((child) => child.localName === "legend");
-    if (set.hasAttribute("disabled") && !legend?.contains(control)) return control;
-  }
-  return null;
-}
-
-/** The attributes of a tag as the page wrote them, put on the window's own element. */
-function giveAttributes(el: Element, attributes: string): void {
-  const probe = document.createElement("template");
-  probe.innerHTML = `<i ${attributes}></i>`;
-  copyAttributes(probe.content.firstElementChild, el);
-}
-
-/**
- * The page's root state, read and written as `mount()`'s `state()` does — made here, since a page whose
- * `$connectedCallback` waits for an answer is used before `mount()` hands its own back. `null` without
- * a `<wcs-state>`, or while its state is loading.
- */
-function rootState(): StateHandle | null {
-  const element = rootElement();
-  if (element === undefined) return null;
-  const handle: StateHandle = {
-    element,
-    read(fn) {
-      let out!: ReturnType<typeof fn>;
-      element.createState("readonly", (state) => {
-        out = fn(state);
-      });
-      return out;
-    },
-    async write(fn) {
-      await element.createStateAsync("writable", async (state) => {
-        await fn(state);
-      });
-    },
-  };
-  try {
-    handle.read(() => undefined);
-  } catch {
-    return null;
-  }
-  return handle;
-}
-
-/** How `snapshot()` writes the page: the DOM's own serialization, but for these. */
-interface Display {
-  /** Attributes written otherwise, by element: the value to write, or `null` to leave the attribute out. */
-  readonly attributes: Map<Element, Map<string, string | null>>;
-  /** A text area's text: what it holds now. */
-  readonly texts: Map<Element, string>;
-  /** The comment a `for:` leaves where its template was, and the list it renders: `todos`, `groups.*.items [0]`. */
-  readonly lists: Map<Node, string>;
-  /** The elements that have an open shadow root. */
-  readonly roots: Set<Element>;
-  /** Elements written out here because something under them is: each one's tags around what its children show. */
-  readonly above: Set<Element>;
-  /** Leave the page's code (`NOT_SHOWN`) out. */
-  readonly hide: boolean;
-  /** A text's or a comment's markup is read from this holder: the DOM's escaping. */
-  readonly holder: Element;
-}
-
-/** The events of a user's that are heard outside the shadow root they come about in. */
-const COMPOSED = /^(?:(?:before)?input|key(?:down|up|press)|(?:dbl|aux)?click|contextmenu|wheel|(?:mouse|pointer|touch|drag|composition|clipboard)\w*|drop|copy|cut|paste|focus(?:in|out)?|blur)$/;
-
-/** The selectors of a list: at each comma that is in no bracket and no quotes. */
-const listed = (selector: string): string[] => selector.match(/(?:"[^"]*"|'[^']*'|\[(?:"[^"]*"|'[^']*'|[^\]"'])*\]|\((?:[^()]|\([^()]*\))*\)|[^,])+/g) ?? [selector];
-
-/** The elements a selector matches; each `>>>` in it goes into the open shadow roots of those before it. */
-function elementsAt(selector: string): Element[] {
-  try {
-    if (!selector.includes(">>>")) return [...document.querySelectorAll(selector)];
-    return [...new Set(listed(selector).flatMap((one) => {
-      const [first, ...inside] = one.trim().split(/\s*>>>\s*/);
-      return inside.reduce<Element[]>(
-        (found, part) => found.flatMap(({ shadowRoot }) => (shadowRoot === null ? [] : [...shadowRoot.querySelectorAll(part)])),
-        [...document.querySelectorAll(first)],
-      );
-    }))];
-  } catch (error) {
-    throw new Error(`"${selector}" is not a selector this host can run: ${messageOf(error)}`);
-  }
-}
-
-/** Why nothing matches: an element in a shadow root is not found without the `>>>`. */
-function noneAt(selector: string): Error {
-  const none = `No element on the page matches "${selector}".`;
-  const parts = selector.split(/(?<=\S)\s+(?=\S)/);
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const [outside, inside] = [parts.slice(0, i).join(" "), parts.slice(i).join(" ")];
-    try {
-      const host = elementsAt(outside === "" ? "*" : outside).find(({ shadowRoot }) => shadowRoot?.querySelector(inside) != null);
-      if (host !== undefined) return new Error(`${none} One is in a shadow root: "${outside === "" ? host.localName : outside} >>> ${inside}".`);
-    } catch {
-      // (a part that is no selector by itself: "a > b")
-    }
-  }
-  return new Error(none);
-}
-
-const escapeAttribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-
-/** What `snapshot()` writes otherwise in the body: form controls' state, the bindings rows keep no trace of, and — `hide` — the page's code. */
-function display(body: Element | ShadowRoot, bindings: Iterable<Bound>, hide: boolean): Display {
-  const attributes = new Map<Element, Map<string, string | null>>();
-  const texts = new Map<Element, string>();
-  const roots = new Set<Element>();
-  const set = (el: Element, name: string, value: string | null): void => {
-    const changes = attributes.get(el) ?? new Map<string, string | null>();
-    attributes.set(el, changes.set(name, value));
-  };
-  // A control a user (or a binding) changed keeps its first value in its attributes.
-  for (const el of body.querySelectorAll(FORM_CONTROLS)) {
-    if (el.localName === "textarea") {
-      const { value, defaultValue } = el as HTMLTextAreaElement;
-      if (value !== defaultValue) texts.set(el, value);
-    } else if (el.localName === "option") {
-      const { selected } = el as HTMLOptionElement;
-      if (selected !== el.hasAttribute("selected")) set(el, "selected", selected ? "" : null);
-    } else {
-      const { type, checked, value } = el as HTMLInputElement;
-      if (type === "checkbox" || type === "radio") {
-        if (checked !== el.hasAttribute("checked")) set(el, "checked", checked ? "" : null);
-      } else if (value !== (el.getAttribute("value") ?? "")) {
-        set(el, "value", value);
-      }
-    }
-  }
-  // A control of the page's own, by what it told its form; and where there is more to see.
-  for (const el of body.querySelectorAll("*")) {
-    if (!el.localName.includes("-")) continue;
-    const value = formValueOf(el);
-    if (value !== undefined && value !== el.getAttribute("value")) set(el, "value", value);
-    if (el.shadowRoot !== null) roots.add(el);
-  }
-  // An element's own data-wcs says what its bindings are; a row's element has none left, and a
-  // `{{ }}` text leaves nothing — on the element around it. A `for:` leaves a bare comment; it takes
-  // no filter, so its path is all it said. (An `if:` does too, but the ledger leaves out its
-  // filters — `if: shown|not` would read `if: shown` — so its comment stays as it is.)
-  const shows = new Map<Element, string[]>();
-  const lists = new Map<Node, string>();
-  for (const { node, prop, path, indexes } of bindings) {
-    if (!body.contains(node)) continue;
-    const where = placeOf(path, indexes);
-    if (node.nodeType === 8) {
-      if (prop === "for") lists.set(node, where);
-      continue;
-    }
-    const text = node.nodeType === 3;
-    const el = text ? node.parentElement : (node as Element);
-    if (el === null || (!text && el.hasAttribute("data-wcs"))) continue;
-    const line = `${text ? "text" : prop}: ${where}`;
-    const lines = shows.get(el) ?? [];
-    if (!lines.includes(line)) shows.set(el, [...lines, line]);
-  }
-  for (const [el, lines] of shows) set(el, BOUND, lines.join("; "));
-
-  const above = new Set<Element>();
-  const climb = (from: Element | null): void => {
-    for (let el = from; el !== null && !above.has(el); el = el.parentElement) above.add(el);
-  };
-  for (const el of [...attributes.keys(), ...texts.keys()]) climb(el.parentElement);
-  for (const comment of lists.keys()) climb(comment.parentElement);
-  for (const el of roots) climb(el);
-  const hideIn = (root: ParentNode, host: Element | null): void => {
-    for (const el of root.querySelectorAll(NOT_SHOWN)) {
-      climb(el.parentElement);
-      climb(host);
-    }
-    // (a template's markup is not among the elements around it)
-    for (const el of root.querySelectorAll("template")) hideIn(el.content, el);
-  };
-  if (hide) hideIn(body, null);
-  return { attributes, texts, lists, roots, above, hide, holder: document.createElement("div") };
-}
-
-/** A node's markup as `display` says. No element is copied, so no constructor runs. */
-function write(node: Node, shown: Display): string {
-  if (node.nodeType !== 1) {
-    const list = shown.lists.get(node);
-    if (list !== undefined) return `<!--${(node as Comment).data}: ${list}-->`;
-    // a text or a comment beside what is written here: escaped as the DOM does it
-    shown.holder.replaceChildren(node.cloneNode(false));
-    return shown.holder.innerHTML;
-  }
-  const el = node as Element;
-  if (shown.hide && el.matches(NOT_SHOWN)) return "";
-  const changes = shown.attributes.get(el);
-  const text = shown.texts.get(el);
-  const under = shown.above.has(el);
-  if (changes === undefined && text === undefined && !under) return el.outerHTML;
-  let attributes = "";
-  for (const { name, value } of el.attributes) {
-    const next = changes?.has(name) ? (changes.get(name) as string | null) : value;
-    if (next !== null) attributes += ` ${name}="${escapeAttribute(next)}"`;
-  }
-  for (const [name, value] of changes ?? []) {
-    if (value !== null && !el.hasAttribute(name)) attributes += ` ${name}="${escapeAttribute(value)}"`;
-  }
-  const tag = el.localName;
-  if (VOID.has(tag)) return `<${tag}${attributes}>`;
-  let inner: string;
-  if (text !== undefined) {
-    shown.holder.textContent = text;
-    inner = shown.holder.innerHTML;
-  } else {
-    const { childNodes } = tag === "template" ? (el as HTMLTemplateElement).content : el;
-    inner = under ? [...childNodes].map((child) => write(child, shown)).join("") : el.innerHTML;
-  }
-  if (shown.roots.has(el)) inner = `<!--shadow root: "${tag} >>>"-->${inner}`;
-  return `<${tag}${attributes}>${inner}</${tag}>`;
 }
 
 /**
@@ -842,12 +536,17 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     for (const one of name === "wcstack" ? BUNDLE : [name]) bootstraps.get(one)?.();
   };
   let restoreDom: () => Promise<void>;
+  let clock!: PageClock;
   let network: Network;
   let browser: PageWindow;
   let scripts: PageScripts;
   let takeObjectUrls = (): void => undefined;
   try {
     restoreDom = await installDom({ url: `${ORIGIN}/` });
+    clock = installClock(window, (error) => {
+      browser.thrown(error);
+      tap.push("error", `Uncaught exception in the page: ${thrownText(error)}`);
+    });
     browser = equipWindow({
       onDialog: (said) => tap.push("info", said),
       onError: (error) => tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`),
@@ -856,6 +555,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     network = holdRequests({
       origin: ORIGIN,
       fileOf,
+      clock,
       onThrown(error) {
         browser.thrown(error);
         tap.push("error", `Uncaught exception in the page: ${messageOf(error)}`);
@@ -880,8 +580,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     }
     const { bootstrapState } = await import("@wcstack/state");
     bootstraps.set(STATE, () => { bootstrapState(); });
-    // (what it makes of happy-dom for the elements' sake: how a text is set, how an inline module is loaded)
-    await mount("", { bootstrap: [] });
+    patchTextSetters();
     takeObjectUrls = giveObjectUrls(window as unknown as Parameters<typeof giveObjectUrls>[0]);
     // (the window's own `load`, of the empty page it started with, is not the page's)
     for (let i = 0; i < 100 && document.readyState !== "complete"; i++) await settle();
@@ -990,47 +689,6 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       : `The <wcs-state> of "${page}" has no state yet: it waits for the answer to a request ("requests") or for setInitialState(), or is still loading.`);
   };
 
-  /** Checks a path before it reaches the state: a key the state lacks would read `undefined`, and a write would make it. */
-  const checkPath = (handle: StateHandle, path: unknown, indexes: readonly number[], writing: boolean): StateKey[] => {
-    if (typeof path !== "string" || path === "") throw new Error(`"path" must be a state path — a key, or a dot path under one ("items.*.name").`);
-    const keys = keysOf(handle);
-    const head = path.split(".")[0];
-    const exact = keys.find((k) => k.key === path);
-    if (exact === undefined && !keys.some((k) => k.key === head || k.key.startsWith(`${head}.`))) {
-      throw new Error(`The state has no "${head}". Its keys: ${keys.map((k) => k.key).join(", ") || "(none)"}.`);
-    }
-    if (exact?.kind === "method") {
-      throw new Error(`"${path}" is a method: call it with state_call { "method": "${path}" }.`);
-    }
-    if (writing && exact?.kind === "getter" && exact.settable !== true) {
-      throw new Error(`"${path}" is a getter without a setter: write what it reads instead.`);
-    }
-    const stars = path.split(".").filter((segment) => segment === "*").length;
-    if (indexes.length !== stars || indexes.some((i) => !Number.isInteger(i) || i < 0)) {
-      throw new Error(
-        `"${path}" has ${stars} "*", so "indexes" must be ${stars === 0 ? "left out (or empty)" : `${stars} row index(es) — one per "*", from 0`}; got ${JSON.stringify(indexes)}.`,
-      );
-    }
-    return keys;
-  };
-
-  const read = (handle: StateHandle, path: string, indexes: readonly number[]): unknown =>
-    handle.read((s: { $resolve(path: string, indexes: readonly number[]): unknown }) => s.$resolve(path, indexes));
-
-  /** Each top-level data key's and getter's value now, as JSON text — what `takeChanges()` compares. */
-  const topValues = (handle: StateHandle): Map<string, string> => {
-    const out = new Map<string, string>();
-    for (const { key, kind } of keysOf(handle)) {
-      if (kind === "method" || key.includes("*")) continue;
-      try {
-        out.set(key, JSON.stringify(toJsonable(read(handle, key, []))) ?? "undefined");
-      } catch (error) {
-        out.set(key, `[error: ${messageOf(error)}]`);
-      }
-    }
-    return out;
-  };
-
   /** Has `@wcstack/state` take the page's language: it took one as it was loaded, before there was a page. */
   const speak = async (locale: string): Promise<void> => {
     const there = new Map<string, CustomElementConstructor>();
@@ -1077,7 +735,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       return page;
     },
 
-    open(file, { url, stored = { local: {}, session: {}, cookies: [] }, lastRequest = 0 } = {}) {
+    open(file, { url, stored = { local: {}, session: {}, cookies: [] }, lastRequest = 0, ahead = 0 } = {}) {
       return inTurn(async () => {
         if (closed) throw new Error("The page host is closed.");
         if (used) throw new Error("This page host has opened its page: another page takes another host.");
@@ -1085,6 +743,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
         const { head, page: name } = visit;
         used = true;
         served = visit.served;
+        clock.ahead = ahead;
         browser.openAt(visit.address, stored);
         network.countFrom(lastRequest);
         modules.use({ file: resolve(site.root, name), get base() { return document.baseURI; } });
@@ -1117,6 +776,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           undefinedElements: unknownTags,
           scriptsNotRun,
           missingScripts: scriptsNotRun.length === 0 ? missing : notLoaded(visit.text, missing),
+          ...(clock.ahead === 0 ? {} : { now: localTime(clock.now()) }),
         };
       });
     },
@@ -1128,7 +788,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
     read(path, indexes = []) {
       const handle = state();
       checkPath(handle, path, indexes, false);
-      return read(handle, path, indexes);
+      return readStatePath(handle, path, indexes);
     },
 
     write(path, value, indexes = []) {
@@ -1139,7 +799,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
           s.$resolve(path, indexes, value);
         });
         await calm();
-        return read(handle, path, indexes);
+        return readStatePath(handle, path, indexes);
       });
     },
 
@@ -1167,34 +827,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
 
     snapshot(selector) {
       checkOpen();
-      const { body } = document;
-      if (selector === undefined) {
-        // the body's markup, text beside the elements too (a `{{ }}` straight in the body)
-        const shown = display(body, bindings.values(), true);
-        return [...body.childNodes].map((node) => write(node, shown)).join("").trim();
-      }
-      const whole = /\s*>>>\s*$/.exec(selector);
-      if (whole !== null) {
-        const inside = elementsAt(selector.slice(0, whole.index)).flatMap(({ shadowRoot }) => shadowRoot ?? []);
-        if (inside.length === 0) throw new Error(`No element that "${selector.slice(0, whole.index)}" matches has an open shadow root.`);
-        return inside.map((root) => {
-          const shown = display(root, [], true);
-          return [...root.childNodes].filter((node) => (node as Element).localName !== "style").map((node) => write(node, shown)).join("").trim();
-        }).join("\n");
-      }
-      const all = new Set(elementsAt(selector));
-      if (all.size === 0) throw noneAt(selector);
-      // (one inside another that matches is shown there)
-      const found = [...all].filter((el) => {
-        for (let at = el.parentElement; at !== null; at = at.parentElement) if (all.has(at)) return false;
-        return true;
-      });
-      const shown = new Map<Node, Display>();
-      return found.map((el) => {
-        const root = el.getRootNode() instanceof ShadowRoot ? el.getRootNode() as ShadowRoot : body;
-        if (!shown.has(root)) shown.set(root, display(root, bindings.values(), false));
-        return write(el, shown.get(root) as Display);
-      }).join("\n");
+      return renderSnapshot(bindings.values(), selector);
     },
 
     fire(selector, type, init = {}) {
@@ -1290,7 +923,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       for (const { key, kind } of keysOf(handle)) {
         if (kind === "method" || key.includes("*")) continue;
         try {
-          out[key] = read(handle, key, []);
+          out[key] = readStatePath(handle, key, []);
         } catch (error) {
           out[key] = `[error: ${messageOf(error)}]`;
         }
@@ -1320,6 +953,21 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
 
     takeReceived: () => network.received(),
 
+    pass(ms, through = false) {
+      return inTurn(async () => {
+        checkOpen();
+        if (!Number.isInteger(ms) || ms < 1 || ms > LONGEST_PASS_MS) throw new Error(`"ms" must be a whole number of ms, from 1 to ${LONGEST_PASS_MS} (a year); got ${JSON.stringify(ms)}.`);
+        const stop = (): string | null => (browser.isLeaving() ? "leaves" : !through && network.isAsking() ? "request" : null);
+        const { passed, stopped } = await clock.pass(ms, { stop, limit: Math.min(timeout, CALL_MS) });
+        await calm();
+        return { passed, ...(stopped === undefined ? {} : { left: Math.max(0, ms - passed), stopped }), now: localTime(clock.now()) };
+      });
+    },
+
+    get ahead() {
+      return clock.ahead;
+    },
+
     takeReturned() {
       const out = returned;
       returned = [];
@@ -1335,18 +983,8 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       written.clear();
       const handle = page === null ? null : rootState();
       if (handle === null) return [];
-      const before = baseline;
-      const now = topValues(handle);
+      const { changes, now } = computeChanges(handle, recorded, baseline);
       baseline = now;
-      // the state came only now (it was itself a request): what it starts with is not a change
-      if (before === null) return [];
-      const changes = recorded.map(({ path, indexes }) => change(path, indexes, () => read(handle, path, indexes)));
-      // a key no path written already says: a getter that reads what was written, or a value the
-      // page changed in place (a push into a list), which no drain names
-      for (const [key, json] of now) {
-        if (before.get(key) === json || changes.some((c) => c.path === key || c.path.startsWith(`${key}.`))) continue;
-        changes.push({ ...change(key, [], () => read(handle, key, [])), written: false });
-      }
       return changes;
     },
 
@@ -1378,6 +1016,7 @@ export async function createPageHost(options: PageHostOptions = {}): Promise<Pag
       takeObjectUrls();
       network.restore();
       browser.restore();
+      clock.restore();
       try {
         await restoreDom();
       } finally {

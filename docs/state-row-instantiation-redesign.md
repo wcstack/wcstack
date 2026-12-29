@@ -1,4 +1,5 @@
 # state 行実体化層の再設計 — jsfb Round 3 設計書
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **Phase 0-5 実装完了**（2026-07-19・branch `improve/jsfb-round3`・base = main @0f3b721a・実施記録は §10）
 - **対象**: `@wcstack/state` の**行実体化層**（list 行の createContent → BindingSession → 台帳登録）。反応性コア（proxy / walkDependency / updater）は**対象外**。

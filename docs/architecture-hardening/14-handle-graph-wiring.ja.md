@@ -1,4 +1,5 @@
 # ライブハンドルのグラフを DOM で配線する（handle graph wiring）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-08-02
 - **状態**: ✅ **採択（2026-08-02）**。G1・G2・G6 はユーザー承認済。G3・G4・G5 は推奨どおり採択（§8 参照）。実装計画は [audio-impl-plan.ja.md](../audio-impl-plan.ja.md)。

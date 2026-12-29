@@ -1,4 +1,5 @@
 # パス文字列の型安全性
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 設計提案（未採択・未実装）
 - **対象**: `data-wcs`、state path、filter、command / event token、リストの wildcard path

@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -104,7 +115,7 @@ type WcsPipValues = WcsPipCoreValues;
 
 declare function bootstrapPip(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Picture-in-Picture primitive. A thin, framework-agnostic wrapper
@@ -140,6 +151,7 @@ declare class PipCore extends EventTarget {
     private _errorInfo;
     private _video;
     private _gen;
+    private _leaveGen;
     private _supportedPublished;
     private _ready;
     constructor(target?: EventTarget);
@@ -186,8 +198,13 @@ declare class PipCore extends EventTarget {
      * Exit Picture-in-Picture. Mirrors FullscreenCore.exitFullscreen(): a
      * silent no-op (resolve, no error) when nothing is currently in
      * Picture-in-Picture — see fullscreen-tag-design.md §7.
+     *
+     * While the browser has not answered a request yet, there is nothing to leave
+     * either: the request goes on (a refusal still reaches `error`), and
+     * Picture-in-Picture is left as soon as it is granted.
      */
     exitPictureInPicture(): Promise<void>;
+    private _leaveIfAsked;
     private _requestPictureInPictureFn;
     private _exitPictureInPictureFn;
     private _pictureInPictureElement;
@@ -227,8 +244,6 @@ declare class WcsPip extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get target(): string;
     set target(value: string | null | undefined);

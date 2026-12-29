@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -165,7 +176,7 @@ interface WcsWorkerCommands {
 
 declare function bootstrapWorker(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Trusted Types (`require-trusted-types-for 'script'`) 対応。正本は docs/csp.md §7。
@@ -230,6 +241,7 @@ declare class WorkerCore extends EventTarget {
     private _restartCount;
     private _restartTimer;
     private _gen;
+    private _starting;
     private _ready;
     /**
      * Whether `[wcs/command-not-ready]` was said in this outage: a `post()` refused because the
@@ -284,14 +296,10 @@ declare class WorkerCore extends EventTarget {
     /** Terminate the worker. Idempotent — a no-op when none is running. */
     terminate(): void;
     /**
-     * Tear the Core down for a disconnected Shell: terminate the worker and reset
-     * the error shadow (both `error` and its derived `errorInfo`). Only that
-     * error/errorInfo clear is silent — it mutates the shadows without dispatching.
-     * Terminating a *running* worker still dispatches
-     * `wcs-worker:running-changed` (true→false) via `_terminateWorker`, so a
-     * dispose on a worker that was live does emit one event on the (now
-     * disconnected) element; only a no-op dispose (no worker running) is fully
-     * silent.
+     * Tear the Core down for a disconnected Shell: terminate the worker and clear
+     * `error` / `errorInfo` (dispatching their change events when an error was
+     * set, per timing-and-firing-contract §22). Terminating a running worker also
+     * dispatches `wcs-worker:running-changed` (true→false) via `_terminateWorker`.
      *
      * Asymmetry by design: `_message` is deliberately NOT reset. `error` is
      * transient state — a stale error from a previous worker would mislead after a
@@ -322,8 +330,6 @@ declare class WcsWorker extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get src(): string;
     set src(value: string | null | undefined);
     get type(): WorkerType;
@@ -354,23 +360,10 @@ declare class WcsWorker extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * workerCapabilities.ts
- *
- * Worker node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。worker は所有する子スレッドに対する command 駆動(start / post / terminate)
- * であり、競合する複数 operation を lane 管理する必要が無い(post は fire-and-forget、
- * start は張り替えを冪等ガード)ため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- */
-
-/** 安定した worker error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-worker>`. */
 declare const WCS_WORKER_ERROR_CODE: {
-    /** `Worker` コンストラクタ不在(SSR / 非対応環境で構築が投げる)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** `start(src)` の `src` 未指定(TypeError "src is required.")。 */
     readonly InvalidArgument: "invalid-argument";
-    /** worker スクリプトの uncaught error / messageerror / post 失敗 / 構築失敗など。 */
     readonly WorkerError: "worker-error";
 };
 

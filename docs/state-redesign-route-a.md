@@ -1,4 +1,5 @@
 # state 再設計 — A 路線 詳細仕様（動的深追跡を維持して内部を整える）
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 - **状態**: 詳細仕様ドラフト（2026-06-27）。評議会 [state-redesign-council.md](state-redesign-council.md) の **the one true fork が {A, 現状} に決着**した帰結として、唯一土俵に残った「動的深追跡を維持する」路線の詳細を起こす。
 - **前提（決着済み・本書では再論しない）**:

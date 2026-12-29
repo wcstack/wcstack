@@ -1,4 +1,5 @@
 # 設計: `$watch` — state の headless 変更購読
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 論点整理完了・決定済み（2026-08-19）。実装前。§0 の決定レコードが正本。手順は [state-watch-impl-plan.md](./state-watch-impl-plan.md)。
 - **対象**: `@wcstack/state` の core 拡張。周辺タグと違い proxy core / updater / 依存グラフに触れる。

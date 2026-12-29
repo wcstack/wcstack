@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -166,7 +177,7 @@ type WcsClipboardCommands = WcsClipboardCoreCommands;
 
 declare function bootstrapClipboard(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless clipboard primitive. A thin, framework-agnostic wrapper around the
@@ -210,6 +221,8 @@ declare class ClipboardCore extends EventTarget {
     private _permissionSubscribed;
     private _permGen;
     private _acqGen;
+    private _running;
+    private _errorSeq;
     private _ready;
     constructor(target?: EventTarget);
     get ready(): Promise<void>;
@@ -238,6 +251,7 @@ declare class ClipboardCore extends EventTarget {
     private _setReadPermission;
     private _setWritePermission;
     private _setMonitoring;
+    private _tellMonitoring;
     private _setCopied;
     private _setCut;
     private _setPasted;
@@ -291,6 +305,8 @@ declare class ClipboardCore extends EventTarget {
      * Shared async-op lifecycle for read/write: capability check, loading toggle,
      * generation guard, never-reject error handling. When `op` returns a read
      * detail it is published; when it returns null (a write) nothing is published.
+     * Operations may overlap: `loading` stays true until the last of them has ended,
+     * and the outputs are what arrived last.
      */
     private _runOp;
     private _onCopy;
@@ -318,8 +334,6 @@ declare class WcsClipboard extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get monitor(): boolean;
     /**
      * Reflects the `monitor` boolean attribute only — it does NOT start or stop
@@ -331,7 +345,7 @@ declare class WcsClipboard extends HTMLElement {
      *
      * `null` removes the attribute (the default, off); `undefined` restores the
      * attribute the element started with (wc-bindable producer guidance P1;
-     * React 19 and a direct assignment deliver it, @wcstack/state does not).
+     * @wcstack/state, React 19 and a direct assignment deliver it).
      */
     set monitor(value: boolean | null | undefined);
     get text(): string | null;

@@ -2,10 +2,12 @@ import { config } from "../config.js";
 import { IWcBindable, WcsFetchCommandInit } from "../types.js";
 import { FetchCore, FetchResponseType } from "../core/FetchCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
+import { defaultHeaders, setHeader } from "./FetchDefaults.js";
 import { FetchHeader } from "./FetchHeader.js";
 import { FetchBody } from "./FetchBody.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 import { writeTargetHTML } from "../trustedTypes.js";
 
@@ -31,7 +33,9 @@ export class Fetch extends HTMLElement {
       { name: "manual" },
       { name: "body" },
       { name: "responseType" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
     ],
   };
   static get observedAttributes(): string[] { return ["url"]; }
@@ -62,8 +66,8 @@ export class Fetch extends HTMLElement {
     // (e.g. speech's unsupported-changed) would otherwise fire before the
     // listeners exist. FetchCore doesn't do that, so this is equivalent here,
     // but every Shell keeps the same order.
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-fetch:loading-changed": (d) => ({ loading: d === true }),
       "wcs-fetch:error":           (d) => ({ error: d != null }),
     });
@@ -75,47 +79,14 @@ export class Fetch extends HTMLElement {
   // MUST NOT return the live CustomStateSet (that would let callers write
   // states from outside, defeating the point of :state() being read-only).
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects
-    // non-dashed state names from states.add() (probed and discarded here).
-    // Either case silently disables reflection — the component still works,
-    // it just doesn't expose :state() selectors.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   // Input setters never let setAttribute stringify null / undefined ("undefined"
   // url would auto-fetch /undefined, "undefined" method is an invalid HTTP
   // method): `null` removes the attribute (the default), `undefined` restores
   // the attribute the element started with (wc-bindable producer guidance P1;
-  // React 19 and a direct assignment deliver it, @wcstack/state does not).
+  // @wcstack/state, React 19 and a direct assignment deliver it).
   get url(): string {
     return this.getAttribute("url") || "";
   }
@@ -221,16 +192,11 @@ export class Fetch extends HTMLElement {
   set trigger(value: boolean) {
     const v = !!value;
     if (v) {
-      // Skip when url is empty. fetch() is fire-and-forget here (its returned
-      // promise is intentionally only chained with .finally() to reset the flag,
-      // never .catch()'d), and FetchCore.fetch() rejects on an empty url. Without
-      // this guard that rejection — re-thrown by .finally() — surfaces as an
-      // unhandled promise rejection. Mirrors the url-less guard in autoTrigger.
-      //
-      // Leave `_trigger` false (do not set it) and emit no event: nothing ran, so
-      // surfacing a `wcs-fetch:trigger-changed` "completion" would lie to observers.
-      // Keeping the flag false also avoids stalling — once url is provided, writing
-      // `true` again is a real false→true transition that triggers the fetch.
+      // Skip when url is empty: FetchCore.fetch() surfaces an error and resolves
+      // to null without issuing a request, and we must not flip `_trigger` or emit
+      // `wcs-fetch:trigger-changed` when nothing ran. Mirrors the url-less guard in
+      // autoTrigger; keeping the flag false also avoids stalling — once url is
+      // provided, writing `true` again is a real false→true transition.
       if (!this.url) {
         this._warnTriggerWithoutUrl();
         return;
@@ -246,18 +212,26 @@ export class Fetch extends HTMLElement {
     }
   }
 
-  private _collectHeaders(): Record<string, string> {
-    const headers: Record<string, string> = {};
+  // The document's <wcs-fetch-defaults> (a request to the page's own origin), then this element's, then the command's:
+  // the later one replaces the same name.
+  private _collectHeaders(url: string, extra: unknown): Record<string, string> {
+    const undefinedHeader = (): void => this._warnUndefinedHelper(config.tagNames.fetchHeader, "header");
+    const headers = defaultHeaders(url, this.ownerDocument, undefinedHeader);
+    const defaults = this.ownerDocument.querySelector(config.tagNames.fetchDefaults);
+    if (defaults !== null && !("addTo" in defaults)) this._warnUndefinedHelper(config.tagNames.fetchDefaults, "headers", "in this page");
     const headerElements = this.querySelectorAll<FetchHeader>(config.tagNames.fetchHeader);
     for (const el of headerElements) {
       if (typeof el.hasHeader !== "boolean") {
-        this._warnUndefinedHelper(config.tagNames.fetchHeader, "header");
+        undefinedHeader();
         continue;
       }
       // a header without a value attribute is not sent (FetchHeader)
       if (el.hasHeader) {
-        headers[el.headerName] = el.headerValue;
+        setHeader(headers, el.headerName, el.headerValue);
       }
+    }
+    if (typeof extra === "object" && extra !== null) {
+      for (const [name, value] of Object.entries(extra)) setHeader(headers, name, value);
     }
     return headers;
   }
@@ -355,8 +329,7 @@ export class Fetch extends HTMLElement {
         // (not the request the element starts as it connects with a url: a POST that is meant)
         if (resolveConnect === null) this._warnUnsafeAutoFetch();
         this._auto = true;
-        // fetch() cannot reject here: FetchCore swallows network/HTTP errors and
-        // only rejects on an empty url, which the `url` guard above rules out.
+        // FetchCore.fetch() is never-throw and always resolves.
         this.fetch().finally(() => resolveConnect?.());
       } else {
         resolveConnect?.();
@@ -364,13 +337,6 @@ export class Fetch extends HTMLElement {
     });
   }
 
-  /**
-   * The url changed and the request it starts is a change (POST, PUT, …) with no
-   * body: the method stays, and the body was sent once with the previous request.
-   * One element that both loads (by url) and posts (by method + body + trigger)
-   * sent an empty POST on every navigation after the first post, without a word
-   * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
-   */
   /**
    * A `trigger` written while `url` is empty does nothing (timing-and-firing-contract §1.5),
    * and said nothing: a `trigger` before `url` in one `data-wcs` (bindings apply in the
@@ -396,17 +362,24 @@ export class Fetch extends HTMLElement {
    * autoloader's wrapper module, a scoped registry) defined `<wcs-fetch>` only (docs/seam-apps.md,
    * fw-inventory). Said once per element.
    */
-  private _warnUndefinedHelper(tag: string, what: string): void {
+  private _warnUndefinedHelper(tag: string, what: string, where = `inside this <${config.tagNames.fetch}>`): void {
     if (this._toldUndefinedHelper) return;
     this._toldUndefinedHelper = true;
     console.warn(
-      `[@wcstack/fetch] [wcs/fetch-helper-undefined] <${tag}> inside this <${config.tagNames.fetch}> is not ` +
-        `defined, so its ${what} is not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader and WcsFetchBody ` +
-        "with WcsFetch when the page defines the tags itself. (Said once per element.)",
+      `[@wcstack/fetch] [wcs/fetch-helper-undefined] <${tag}> ${where} is not defined, so its ` +
+        `${what} ${what === "headers" ? "are" : "is"} not sent. Load @wcstack/fetch/auto, or define WcsFetchHeader, ` +
+        "WcsFetchBody and WcsFetchDefaults with WcsFetch when the page defines the tags itself. (Said once per element.)",
       this,
     );
   }
 
+  /**
+   * The url changed and the request it starts is a change (POST, PUT, …) with no
+   * body: the method stays, and the body was sent once with the previous request.
+   * One element that both loads (by url) and posts (by method + body + trigger)
+   * sent an empty POST on every navigation after the first post, without a word
+   * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
+   */
   private _warnUnsafeAutoFetch(): void {
     const method = this.method;
     if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
@@ -473,8 +446,9 @@ export class Fetch extends HTMLElement {
    *
    * `url` and `init` are for this request only — the element's attributes do not change. They are what a command
    * token carries (`this.$command.load.emit("/api/users", { method: "GET" })` with `command.fetch: $command.load`):
-   * a command runs before the bindings of its update, so a `url` written in the same handler has not reached the
-   * element yet, and the request went to the one before (docs/seam-apps.md, town-archive). `init` takes `method`,
+   * up to @wcstack/state 4.x a command ran before the bindings of its update, so a `url` written in the same handler had
+   * not reached the element yet, and the request went to the one before (docs/seam-apps.md, town-archive; 5.0 applies
+   * the element's inputs written before the emit first). `init` takes `method`,
    * `headers` (added to the `<wcs-fetch-header>` ones, replacing a same name) and `body` (in place of the
    * element's, which is then kept for the next request). `url` is a non-empty string or a `URL`. Anything else in
    * its place is not this request's url, and `init` is ignored with it: the event an `on…: $command.x` binding
@@ -491,7 +465,7 @@ export class Fetch extends HTMLElement {
     this._lastFetchedUrl = requestUrl;
     // ready again (a request starts): a trigger refused in the next outage is said again
     if (requestUrl) this._toldTriggerWithoutUrl = false;
-    const headers = { ...this._collectHeaders(), ...(typeof options.headers === "object" ? options.headers : null) };
+    const headers = this._collectHeaders(requestUrl, options.headers);
 
     // Snapshot and reset `body` synchronously, before any await. The body is a
     // one-shot input; resetting it after the await (when another caller may have
@@ -569,7 +543,7 @@ export class Fetch extends HTMLElement {
   }
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this.style.display = "none";
     if (config.autoTrigger) {
@@ -594,7 +568,7 @@ export class Fetch extends HTMLElement {
   connectedMoveCallback(): void {}
 
   disconnectedCallback(): void {
-    this.abort();
+    this._core.dispose();
     // Reset the same-value guard so a remount (reconnect with the same url)
     // refetches rather than being skipped as a duplicate.
     this._lastFetchedUrl = null;

@@ -35,7 +35,7 @@ function makeRuntime() {
     idIndex: new Map(), // id → index in `photos`
     favIds: new Set(), // ids in the favourites, as last applied to the rows
     gen: 0, // bumped by every reset of the list; a page asked for another generation is dropped
-    upAnchor: null, // { id, rowTop } of a card on the screen, taken before an earlier page is merged
+    upShift: 0, // px the rows moved down when an earlier page was merged: the page scrolls by it once they are rendered
     pendingFocus: null, // a card to focus once it is rendered
     rawById: new Map(), // id → the photo object in `photos` (for rows that are not rendered)
     onHide: null,
@@ -45,6 +45,7 @@ function makeRuntime() {
     walkFrom: null, // { from, to, delta } of the last 前へ / 次へ
     queuedStep: 0, // a ← / → pressed while the previous step was still navigating
     reqOffset: -1,
+    gridQueued: false, // placeGrid() waits for the next frame
   };
 }
 // One page, one state: the module is evaluated once per page (and anew for each test mount).
@@ -79,23 +80,6 @@ function focusCard(id) {
   if (!el) { rt.pendingFocus = id; return; }
   rt.pendingFocus = null;
   if (!el.contains(document.activeElement)) el.querySelector(".card-link")?.focus({ preventScroll: true });
-}
-/**
- * By hand: no wcstack element reports the scroll position, and the windowed grid must follow it
- * (docs/long-lists.md §4). A passive scroll / resize listener reports, once per frame, where the window
- * is over the grid as a "viewport" event on .grid-viewport, which state hears (`onviewport:`).
- */
-function reportViewport() {
-  const vp = document.querySelector(".grid-viewport");
-  if (!vp || vp.closest("[hidden]")) return;
-  const r = vp.getBoundingClientRect();
-  vp.dispatchEvent(new CustomEvent("viewport", { detail: { top: -r.top, height: innerHeight } }));
-}
-let viewportQueued = false;
-function queueViewport() {
-  if (viewportQueued) return;
-  viewportQueued = true;
-  requestAnimationFrame(() => { viewportQueued = false; reportViewport(); });
 }
 
 export default {
@@ -138,7 +122,8 @@ export default {
   nearEnd: false,
   nearStart: false,
   listShown: false,
-  viewTop: 0, // the window over the grid, in grid coordinates (from reportViewport)
+  pageTop: 0, // the page's scroll position (<wcs-scroll>)
+  viewTop: 0, // the window over the grid, in grid coordinates (from placeGrid)
   viewHeight: 1000,
   /** @type {{ id: number, top: number | null, focus: boolean } | null} */
   pendingScroll: null,
@@ -196,7 +181,7 @@ export default {
   neighborUrlValue: "",
   photoPosUrlValue: "",
 
-  $commandTokens: ["loadPage", "rearm", "loadPos"],
+  $commandTokens: ["loadPage", "rearm", "loadPos", "scrollPageTo", "scrollPageBy"],
   $eventTokens: ["pageArrived", "endSentinel", "startSentinel", "cardVisibility", "posArrived",
     "seenDue", "seenResponded", "neighborsArrived", "photoPosArrived"],
 
@@ -339,9 +324,8 @@ export default {
     addEventListener("pagehide", flushBeacon);
     document.addEventListener("visibilitychange", rt.onHide);
     history.scrollRestoration = "manual"; // the list restores its own place (it may be rebuilt)
-    addEventListener("scroll", queueViewport, { passive: true }); // see reportViewport
-    addEventListener("resize", queueViewport);
-    queueViewport();
+    addEventListener("resize", () => this.queueGrid()); // (scrolling comes from <wcs-scroll>: the pageTop watch)
+    this.queueGrid();
   },
 
   // =========================================================== the list: loading
@@ -352,7 +336,7 @@ export default {
     rt.visibleIds.clear();
     rt.cardEls.clear();
     rt.rawById.clear();
-    rt.upAnchor = null;
+    rt.upShift = 0;
     rt.pendingFocus = null;
     this.feedQ = this.filterQ;
     this.feedArea = this.filterArea;
@@ -366,7 +350,7 @@ export default {
     this.pageError = null;
     this.reqPending = false;
     this.pendingScroll = scroll;
-    if (!scroll) scrollTo(0, 0);
+    if (!scroll) this.$command.scrollPageTo.emit(0, 0);
     this.schedule();
   },
   feedSnapshot() {
@@ -389,8 +373,8 @@ export default {
     rt.reqOffset = r.offset;
     this.reqOffset = r.offset;
     this.reqLimit = r.limit;
-    // The command carries this page's url: a command runs before the bindings of its update, so the url the
-    // element holds is still the page before (4.24: <wcs-fetch>'s fetch(url)).
+    // The command carries this page's url: up to @wcstack/state 4.x a command ran before the bindings of its update,
+    // so the url the element held was still the page before (4.24: <wcs-fetch>'s fetch(url); 5.0 applies it first).
     this.$command.loadPage.emit(this.pageUrl);
   },
   retryPage() {
@@ -435,19 +419,28 @@ export default {
       const want = headerBottom() + (top ?? 8);
       const el = card(id); // rendered: measure it; not rendered: where the layout puts it
       const y = el ? el.getBoundingClientRect().top : vp.getBoundingClientRect().top + rowTop;
-      if (Math.abs(y - want) >= 1) scrollBy(0, y - want);
+      if (Math.abs(y - want) >= 1) this.$command.scrollPageBy.emit(0, y - want);
       if (focus) focusCard(id);
-      queueViewport();
+      this.queueGrid();
     });
     return true;
   },
-  /** The window reports where it is over the grid (see reportViewport). */
-  onViewport(event) {
-    const d = event.detail;
-    if (!d) return;
+  /** placeGrid() in the next frame, once: moving the rows inside the scroll event makes Firefox warn. */
+  queueGrid() {
+    if (rt.gridQueued) return;
+    rt.gridQueued = true;
+    requestAnimationFrame(() => { rt.gridQueued = false; this.placeGrid(); });
+  },
+  /**
+   * Where the window is over the grid. <wcs-scroll> tells when the page moved; the grid's own place is measured,
+   * because what is above it changes height (the filters, the note on earlier photos).
+   */
+  placeGrid() {
+    const vp = document.querySelector(".grid-viewport");
+    if (!vp || vp.closest("[hidden]")) return;
     // in steps, so that a small scroll writes nothing (the rendered rows reach a screen beyond)
-    this.viewTop = Math.round(d.top / 160) * 160;
-    this.viewHeight = Math.max(400, Math.ceil(d.height / 200) * 200);
+    this.viewTop = Math.round(-vp.getBoundingClientRect().top / 160) * 160;
+    this.viewHeight = Math.max(400, Math.ceil(innerHeight / 200) * 200);
   },
   /** Find the place of a photo (or a decade) in the current result. */
   askPosition(purpose, qs) {
@@ -463,7 +456,7 @@ export default {
   },
   toTop() {
     if (this.feedStart > 0) this.resetFeed(0);
-    else scrollTo({ top: 0 });
+    else this.$command.scrollPageTo.emit(null, 0);
     document.querySelector(".card-link")?.focus({ preventScroll: true });
   },
 
@@ -737,12 +730,13 @@ export default {
       if (v.offset !== rt.reqOffset) return; // not the page asked for
       for (const p of v.items) p.fav = rt.favIds.has(p.id); // plain objects not yet in the state
       const before = state.feedSnapshot();
+      let anchor = null; // { id, rowTop }: a card on the screen, before an earlier page is merged
       if (v.offset < before.start && before.items.length) {
         // keep what the user looks at in place: remember where a card on the screen is in the
-        // layout; after the merge the window scrolls by how far that row moved down
+        // layout; after the merge the page scrolls by how far that row moved down
         const m = state.measureTopCard();
         const k = m ? rt.idIndex.get(m.id) : undefined;
-        if (k !== undefined) rt.upAnchor = { id: m.id, rowTop: state.layout.rowTop[rowOf(state.layout, k)] };
+        if (k !== undefined) anchor = { id: m.id, rowTop: state.layout.rowTop[rowOf(state.layout, k)] };
       }
       const next = mergePage(before, v, state.feedKey);
       state.reqPending = false;
@@ -761,6 +755,13 @@ export default {
       state.feedTotal = next.total;
       state.feedPages = next.pages;
       state.photos = next.items;
+      if (anchor) {
+        // The window over the grid moves in the same update as the rows. Moved later (in the photos watch), the
+        // rows would be rendered once at the old place: the cards on the screen would leave the document, and the
+        // focus with them.
+        rt.upShift = state.layout.rowTop[rowOf(state.layout, rt.idIndex.get(anchor.id))] - anchor.rowTop;
+        state.viewTop = Math.round((state.viewTop + rt.upShift) / 160) * 160;
+      }
     },
     endSentinel: (state, event) => {
       state.nearEnd = event.detail?.isIntersecting === true;
@@ -860,6 +861,7 @@ export default {
 
   // =========================================================== watches
   $watch: {
+    pageTop() { this.queueGrid(); },
     routeName(cur, prev) {
       if (prev === "list" && cur !== "list") {
         // Measure while the list is still on the screen, then hide it (kept in the document,
@@ -912,7 +914,7 @@ export default {
       if (cur) {
         this.schedule();
         this.$command.rearm.emit();
-        queueViewport();
+        this.queueGrid();
       }
     },
     shownPhotos() {
@@ -921,18 +923,9 @@ export default {
     photos(cur, prev) {
       // after the rows are rendered: keep what the user looks at in place, then re-arm the
       // sentinels so a page that left the end on the screen asks for the next one.
-      if (rt.upAnchor) {
-        const a = rt.upAnchor;
-        rt.upAnchor = null;
-        const k = rt.idIndex.get(a.id);
-        if (k !== undefined) {
-          const delta = this.layout.rowTop[rowOf(this.layout, k)] - a.rowTop;
-          if (delta) {
-            scrollBy(0, delta);
-            this.viewTop = Math.round((this.viewTop + delta) / 160) * 160; // render the rows now there
-          }
-        }
-      }
+      const shift = rt.upShift;
+      rt.upShift = 0;
+      if (shift) this.$command.scrollPageBy.emit(0, shift);
       const ps = this.pendingScroll;
       if (ps && this.listShown) {
         if (ps.first && this.photos.length) {

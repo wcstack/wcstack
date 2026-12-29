@@ -1,4 +1,5 @@
 # wcstack async I/O node authoring guidelines
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: implementers adding a new async I/O node package to `@wcstack` — a Web API turned into a declarative tag (`@wcstack/fetch` / `geolocation` / `clipboard` / `sse` / `broadcast` / `worker` / `wakelock` / `intersection` / `resize` / `speech` / `permission` / `notification`, and the rest)
 - **Status**: normative. "MUST / SHOULD / MAY" carry their RFC 2119 meaning. A new node MUST NOT be implemented against what is written here. Where a deviation is unavoidable, record the reason in the package's design document (`docs/<name>-tag-design.md`)
@@ -78,7 +79,6 @@ packages/<name>/
   package.json             # "type":"module", rollup outputs, coverage thresholds
   tsconfig.json            # extends the root
   rollup.config.js
-  eslint.config.js
   vitest.config.ts
   README.md / README.ja.md
 ```
@@ -134,6 +134,7 @@ private _setState(v: T): void {
 - Events always carry `bubbles: true`
 - `detail` carries the new value **itself**. The protocol's default getter is `(e) => e.detail`, so a property declared without `getter` is read straight from `detail` by every adapter; a property whose `detail` is an object (one event feeding several properties, §4.2) MUST declare a `getter`. Either way the public getter and the extracted value represent the same logical state (§3.3.1)
 - **Event-natured things (a click, a message — anything where each firing carries meaning) are not same-value guarded.** State-natured things (permission, loading, …) are. Which one it is has to be stated in the design document
+- **A listener may issue the next command inside the event (MUST be allowed for).** Dispatch is synchronous, and so are the event token and the command token: `$on` calling `$command.retry.emit()` reaches the element before `dispatchEvent` returns. After an event, a run that goes on writing MUST check that it is still the current one (the generation captured before the event, or the lane's guard), and stop when it is not. A run that ends with the event it is about to tell (the last tick of a bounded run) is over before that event, so that a `start()` there begins the next one. Work that is synchronous (a storage write, opening a channel) is done before the first event, not between two. Two values told by two events (`error` and `errorInfo`) MUST both be written before the first event, and the second event is fired only while the value it carries is still the element's: otherwise a binding keeps a failure the element no longer has (issue #952). `*Core.exhaustive.test.ts` in thirty-six packages (fetch, websocket, wakelock, upload, credential, contacts, share, eyedropper, worker, sse, camera, speech, fullscreen, pointer-lock, picture-in-picture, screen-orientation, geolocation, clipboard, notification, midi, idle, permission, timer, debounce, raf, defined, audio, storage, broadcast, intersection, media-query, accelerometer, gyroscope, tilt, magnetometer, ambient-light-sensor) runs a command inside every event ([formal-methods-study.md](./formal-methods-study.md) §10)
 
 ### 3.3.1 The producer snapshot contract (MUST)
 
@@ -179,7 +180,7 @@ A `handle` is a live resource with external state and a lifecycle of its own, su
 - The declaration MUST carry `semantics: "handle"`. Stating it only in a source comment or the README leaves a general adapter unable to tell it from ordinary state.
 - Which side is the owner — producer or consumer — and who releases it on swap, stop, or dispose MUST be recorded in the design document and the README.
 - It MUST NOT be made to look like ordinary state through cloning, freezing, or a serializable projection.
-- It SHOULD be passed over a ref / callback / direct-channel surface separate from the state snapshot. Where the current protocol forces it into `wcBindable.properties`, the README MUST also state that it is a live resource and describe its lifecycle, in addition to `semantics: "handle"`.
+- It SHOULD be passed over a ref / callback / direct-channel surface separate from the state snapshot. Where the current protocol forces it into `wcBindable.properties`, the README MUST also state that it is a live resource and describe its lifecycle, in addition to `semantics: "handle"`. (`@wcstack/state` binds no path to such an output since 5.0: `eventToken.<output>:` receives it.)
 
 #### Managed resource values
 
@@ -326,7 +327,7 @@ A composite state (permission's four values, say) fires a single event and expos
 ### 4.3 Kinds of input
 
 - **Attribute-linked inputs** (declarative config, e.g. `mode` / `body`): `get` reads via `getAttribute`, `set` reflects the attribute in the element's own encoding (no binder writes it: wc-bindable applier profile A1, producer guidance P3). Idempotent. `undefined` means "no value supplied" and restores the attribute the element started with (the authored markup, or no attribute → the documented default); `null` clears it (no attribute → the documented default). Neither reaches the attribute as the string `"undefined"` / `"null"` (P1 / P2; `src/protocol/inputAttribute.ts`)
-- **Reactive command-properties** (a dynamic value causing a side effect, e.g. `notice` / `say`): no attribute; the setter same-value guards and then calls a Core method. `undefined` / `null` are normalized to a no-op: `@wcstack/state` never writes `undefined`, but React 19 (a prop removed after it had a value), `@wcstack/signals`' `bindInput` and a direct assignment do. Make it suppressible with the `manual` attribute
+- **Reactive command-properties** (a dynamic value causing a side effect, e.g. `notice` / `say`): no attribute; the setter same-value guards and then calls a Core method. `undefined` / `null` are normalized to a no-op: `@wcstack/state` writes `undefined` after a value since 5.0, as React 19 (a prop removed after it had a value), `@wcstack/signals`' `bindInput` and a direct assignment do. Make it suppressible with the `manual` attribute
 
 ### 4.4 SSR
 
@@ -373,7 +374,7 @@ Reuse `packages/notification/src/config.ts` as-is:
 
 ## 7. Build
 
-Follow the root policy: `rimraf dist` → `tsc` → `rollup -c`. Rollup produces, from `src/exports.ts`:
+Follow the root policy: `rimraf dist` → `tsrs --noEmit` → `rollup -c`. Rollup produces, from `src/exports.ts`:
 
 - `dist/index.esm.js`
 - `dist/index.d.ts` (rollup-plugin-dts)

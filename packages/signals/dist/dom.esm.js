@@ -1,5 +1,5 @@
-import { h as innerEffect, o as onCleanup, b as bindNode, j as reportError, k as isDev, l as hasOwner, w as warnDev, d as signal, a as createRoot } from './core-BFzEqzXL.esm.js';
-export { D as DisposedError, c as computed, e as effect, f as flushSync, i as isDisposedError, n as nodeSource, r as resource, s as selector, g as streamResource } from './core-BFzEqzXL.esm.js';
+import { h as innerEffect, o as onCleanup, b as bindNode, j as reportError, k as isDev, l as hasOwner, w as warnDev, d as signal, a as createRoot } from './core-DXuX88q_.esm.js';
+export { D as DisposedError, c as computed, e as effect, f as flushSync, i as isDisposedError, n as nodeSource, r as resource, s as selector, g as streamResource } from './core-DXuX88q_.esm.js';
 
 // Fine-grained hyperscript (v1 design notes). The "step before JSX" (docs §4-1).
 //
@@ -960,8 +960,7 @@ function mountNode(tagName, options = {}) {
     // createElement ASCII-lowercases — normalize once so mountNode(el.tagName)
     // (uppercase in HTML documents) hits the same definition the element would.
     const tag = tagName.toLowerCase();
-    // Fail loud with the actual cause. Without this, bindNode's generic "no
-    // wc-bindable descriptor" error hides that the tag simply isn't defined yet.
+    // Fail before creating or inserting the element, with mountNode-specific guidance.
     if (!descriptor && !customElements.get(tag)) {
         throw new Error(`mountNode: "<${tag}>" is not defined. Import its defining module first (e.g. a side-effect ` +
             `\`import "@wcstack/<pkg>/auto"\` in this module — evaluation order then guarantees the definition). ` +

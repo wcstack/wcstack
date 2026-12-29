@@ -1,4 +1,5 @@
 # Manual screen-reader verification for the a11y features
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 Screen-reader behavior is deliberately **not** automated (a11y-design D11): the
 e2e suite pins everything Playwright can assert in Chromium (`activeElement`

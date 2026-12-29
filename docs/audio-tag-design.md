@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/audio`（`<wcs-audio>` ＋ 音声ノードタグ群）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: ✅ 設計確定（2026-08-02）。前提となる [handle graph wiring ADR](./architecture-hardening/14-handle-graph-wiring.ja.md) は G1〜G6 すべて採択済み。実装計画は [audio-impl-plan.ja.md](./audio-impl-plan.ja.md)。
 - **対象 WebAPI**: Web Audio API（`AudioContext`、`OscillatorNode` / `BiquadFilterNode` / `GainNode` / `DelayNode` / `WaveShaperNode` / `ConstantSourceNode` / `AudioBufferSourceNode` / `AnalyserNode` / `DynamicsCompressorNode`、`AudioParam` のスケジューリング API）。

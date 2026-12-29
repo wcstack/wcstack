@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/network`（`<wcs-network>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み。本文書は実装前に行った論点整理と決定事項のスナップショットであり、実装後も設計意図の参照用に保持している。以降の `hidden@slowConnection` / `hidden@!supported` 等の `@` 表記は説明用の擬似記法であり、実際の `data-wcs` 構文ではない点に注意（`!` 否定は state に存在せず、実装では `|not` フィルタを使う。README.md/README.ja.md 参照）。
 - **対象 WebAPI**: Network Information API（`navigator.connection`、`NetworkInformation` の `change` イベント）

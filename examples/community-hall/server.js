@@ -485,6 +485,22 @@ function inn(req, res) {
   html(res, 200, render("layout", { title: pg.title, content, hallOrigin: HALL_ORIGIN, ...nav }, INN_DIR));
 }
 
+
+// WCS_HOST: the addresses to listen on, comma-separated (the e2e spec passes 127.0.0.1,::1); the first is `server`,
+// each other one a server of its own that hands its requests to it. Without it, `fallback` (Node's default `::` when
+// undefined). On Windows a program on 127.0.0.1 or 0.0.0.0 at the same port would otherwise answer in its place (#891)
+function listen(server, port, fallback, ready) {
+  const [host = fallback, ...more] = (process.env.WCS_HOST ?? "").split(",").filter(Boolean);
+  for (const other of more) {
+    const extra = http.createServer((req, res) => server.emit("request", req, res));
+    // (a machine without IPv6 has no ::1: left out, and localhost reaches 127.0.0.1)
+    extra.on("error", (error) => { if (error.code !== "EADDRNOTAVAIL") throw error; });
+    extra.listen(port, other);
+    server.on("close", () => extra.close());
+  }
+  server.listen(port, host, ready);
+}
+
 function start(port, handler, name) {
   const server = http.createServer((req, res) => {
     Promise.resolve(handler(req, res)).catch((err) => {
@@ -492,7 +508,7 @@ function start(port, handler, name) {
       if (!res.headersSent) send(res, 500, "internal error");
     });
   });
-  server.listen(port, HOST, () => console.log(`community-hall ${name} on http://${HOST}:${port}/`));
+  listen(server, port, HOST, () => console.log(`community-hall ${name} on http://${HOST}:${port}/`));
   return server;
 }
 

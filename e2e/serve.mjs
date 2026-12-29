@@ -204,20 +204,16 @@ async function handleApi(req, res, url) {
 // which only exists after renderToString installs the DOM globals. The server
 // bundle itself has no such dependency and can load eagerly.
 // ---------------------------------------------------------------------------
-const SSR_PREFIX = "/ssr-router";
+const SSR_PAGES = { "/ssr-router": "ssr-router-body.html", "/ssr-router-index": "ssr-router-index-body.html" };
 let ssrDeps = null;
 
 async function loadSsrDeps() {
   if (!ssrDeps) {
     const dist = (pkg) =>
       pathToFileURL(join(ROOT, "packages", pkg, "dist", "index.esm.js")).href;
-    const [{ renderToString }, template] = await Promise.all([
-      import(dist("server")),
-      readFile(join(ROOT, "e2e", "fixtures", "ssr-router-body.html"), "utf-8"),
-    ]);
+    const { renderToString } = await import(dist("server"));
     ssrDeps = {
       renderToString,
-      template,
       bootstraps: [
         async () => (await import(dist("state"))).bootstrapState(),
         async () => (await import(dist("router"))).bootstrapRouter(),
@@ -228,18 +224,20 @@ async function loadSsrDeps() {
 }
 
 async function handleSsrRouter(req, res, url) {
-  if (!(url.pathname === SSR_PREFIX || url.pathname.startsWith(SSR_PREFIX + "/"))) {
+  const prefix = Object.keys(SSR_PAGES).find((p) => url.pathname === p || url.pathname.startsWith(p + "/"));
+  if (prefix === undefined) {
     return false;
   }
-  if (url.pathname === SSR_PREFIX) {
-    res.writeHead(301, { Location: SSR_PREFIX + "/" + url.search });
+  if (url.pathname === prefix) {
+    res.writeHead(301, { Location: prefix + "/" + url.search });
     res.end();
     return true;
   }
-  const { renderToString, template, bootstraps } = await loadSsrDeps();
+  const { renderToString, bootstraps } = await loadSsrDeps();
+  const template = await readFile(join(ROOT, "e2e", "fixtures", SSR_PAGES[prefix]), "utf-8");
   const body = await renderToString(template, {
     url: `http://127.0.0.1:${PORT}${url.pathname}${url.search}`,
-    baseHref: `${SSR_PREFIX}/`,
+    baseHref: `${prefix}/`,
     bootstraps,
   });
   const page = `<!DOCTYPE html>
@@ -247,7 +245,7 @@ async function handleSsrRouter(req, res, url) {
 <head>
   <meta charset="UTF-8">
   <title>fixture: SSR router</title>
-  <base href="${SSR_PREFIX}/">
+  <base href="${prefix}/">
   <script type="module" src="/packages/state/dist/auto.min.js"></script>
   <script type="module" src="/packages/router/dist/auto.min.js"></script>
 </head>
@@ -255,7 +253,7 @@ async function handleSsrRouter(req, res, url) {
 <script>
   // (runs while the page parses, before the deferred client modules: the nodes the server rendered,
   // which the spec checks are the ones still in the page after the client adopted it)
-  window.__ssrNodes = Array.from(document.querySelectorAll("#product-links a, #product-links span"));
+  window.__ssrNodes = Array.from(document.querySelectorAll("#product-links a, #product-links span, .kept"));
 </script>
 </body>
 </html>`;

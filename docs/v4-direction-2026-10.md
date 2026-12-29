@@ -1,4 +1,5 @@
 # 4.x の指針: 黙って壊れない（2026-10）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **日付**: 2026-10-17（4.2.0 の公開の日）
 - **ステータス**: 採択（2026-10-17、著者。§5 の 3 点）。2026-10-25 に §3.2 の 2 巡目と、§4 の 2 巡目のペース・core の予算を足した（著者。§5.6 の 5 点）。2026-11-08 に §3.2 の 3 巡目を足した（著者。§5.15）。同日、3 巡目の 1 本目 community-hall から決めた（著者。§5.16）。2026-11-10 に 2 本目 ledger-repair から決めた（著者。§5.17）。2026-11-14 に 3 本目 ekiden-entry から決めた（著者。§5.18）。2026-11-23 に §3.2 の 4 巡目を足した（著者。§5.23）。同日、4 巡目の 1 本目 garden-plots から決めた（著者。§5.24）。2026-11-25 に 2 本目 street-reports から決めた（著者。§5.26）
@@ -524,6 +525,7 @@ music-room を examples/ に取り込んだとき（[seam-apps.ja.md](./seam-app
    - 全数テスト（`navigation.exhaustive.test.ts`）に `hold` / `proceed` / `stay` を足し、作る途中で 1 件見つけた: ガードを待つ間（URL は進み、ルートはまだ前のもの）のクエリだけのナビゲーションが止まった。「URL がすでに指すパスへは止めない」で直した。
 2. **flaky なテストの最初の失敗は、成果物として残す** — 調べると、最初の失敗の `error-context.md`（エラー・呼び出しのログ・ページの ARIA スナップショット）は今の設定でも `e2e/test-results/` に書かれていて、ワークフローがジョブの落ちたときしか上げないので捨てられていた。flaky の reporter が `flaky.json` を書き、ワークフローは失敗か flaky のある実行でそのディレクトリを上げる（14 日）。失敗の後の画像（`screenshot: "only-on-failure"`）も足す。通るテストには何もしない（全テストの trace は挙動を変えたので取り下げた — [verification-practices-study.ja.md](./verification-practices-study.ja.md) §4.1）。比べた案: 上げるだけ（画像なし）、今のまま。PR #774（ゲートの入力）。
 3. **`<wcs-sse>` は、順がまだ分からない文書で、直前に `navigate` の無い `beforeunload` では、閉じるのを 1 タスク待つ**（§5.26 の 7 の続き） — 3 ブラウザで測った: WebKit の street-reports「3 往復でストリームが漏れない」は今 3 回中 3 回落ち、案で 3 回中 3 回通る（同じ文書の遷移で一度も閉じない）。Firefox は待つ道（`page.goto()` の離脱）を通ってもメッセージが 6 回中 0 回。次のタスクは 3 ブラウザとも `pagehide` より先に来る。比べた案: 今のまま（最初のリンクの 1 回は README に書いてある）。PR #773。
+   - 改めた（2026-12-24、著者）: **待つのは WebKit だけにする**。CI の Firefox で、`page.goto()` の離脱に「The connection to … was interrupted while the page was loading.」が 1 回出た（lending-desk、#987 の実行）。上の 6 回中 0 回は、まれな順を見るには少なかった。原因は、待つ 1 タスクの間に Firefox が先に中断することと推定している（手元では再現していない）。ブラウザの判別（`navigator.vendor`）が要素に入る。
 4. **生成した schema を持つアプリ 2 つは、1 回の lint で検査できるようにする** — 違う状態ファイル（`stateSource`）を名指す schema どうしは衝突にせず、ページごとに、ルートの `<wcs-state src>` が読むファイルの schema を当てる。同じファイル（`.ts` と `.js` も同じ）・名指さないものがある組・比べられない組（絶対と相対のパス）は今までどおり衝突し、衝突が 1 つでもあればどれも使わない。IDE はページごとに最も近い manifest を発見するので、もとから衝突しなかった。street-reports は生成した manifest をコミットした（`wcs-schema` 4.31 が警告した、行に型の無い一覧 2 つに JSDoc の型を足して）。比べた案: CI をアプリごとに分ける（手で 1 回で渡す利用者には同じ error が残る）、今のまま。PR #775。
 
 どれも core に触れない（router・sse・lint・e2e と CI）。§5.26 の未決は、これで残っていない。

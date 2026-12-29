@@ -185,13 +185,12 @@ describe("サーバのスナップショット", () => {
     }
   });
 
-  it("reset はテンプレートの id の連番を 0 に戻す", async () => {
+  it("テンプレートの id は文書ごとに 0 から数える（reset を待たず、同時に進むほかの描画にも左右されない）", async () => {
     const src = `<wcs-state enable-ssr></wcs-state><ul><template data-wcs="for: xs"><li>{{ . }}</li></template></ul>`;
-    await serverRender(src, { xs: [1] });
-    const before = /<template id="wcs-t(\d+)"/.exec(await serverRender(src, { xs: [1] }))![1];
-    expect(Number(before)).toBeGreaterThan(0);
-    builder().reset();
-    expect(await serverRender(src, { xs: [1] })).toContain('<template id="wcs-t0"');
+    const first = await serverRender(src, { xs: [1] });
+    const second = await serverRender(src, { xs: [1] });
+    expect(first).toContain('<template id="wcs-t0"');
+    expect(second).toBe(first);
   });
 
   it("reset は <wcs-state> を定義した登録簿も忘れる（サーバーは描画ごとに登録簿を作り、reset は描画の終わりに呼ばれる）", () => {
@@ -205,6 +204,33 @@ describe("サーバのスナップショット", () => {
     builder().reset();
     expect(registries()).not.toContain(registry);
     // the global registry back, for the tests after this one
+    define(customElements);
+  });
+
+  it("reset は、早く渡されて待つうちにページから外れた部分木を手放す（ページにあるものは待ち続ける）", async () => {
+    const h = document.createElement("div");
+    const root = h.attachShadow({ mode: "open" });
+    root.innerHTML = "<wcs-state></wcs-state>";
+    const el = root.querySelector("wcs-state") as any;
+    el.setInitialState({ msg: "hi" });
+    document.body.appendChild(h);
+    await el.connectedCallbackPromise;
+    // the root is out of the page: what is handed over waits for it
+    el.remove();
+    const [left, stayed] = ["left", "stayed"].map((id) => {
+      const p = document.createElement("p");
+      p.id = id;
+      p.setAttribute("data-wcs", "textContent: msg");
+      root.appendChild(p);
+      (globalThis as any)[Symbol.for("wcstack.binder")].bind(p);
+      return p;
+    });
+    left.remove();
+    builder().reset();
+    root.appendChild(left);
+    root.appendChild(el);
+    expect([left.textContent, stayed.textContent]).toEqual(["", "hi"]);
+    h.remove();
     define(customElements);
   });
 

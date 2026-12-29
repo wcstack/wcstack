@@ -1,4 +1,5 @@
 # リストキー（`$listKeys`）設計 — キー一致行のオブジェクト値展開
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 / 対象: `@wcstack/state` / 状態: 実装完了（branch `feat/state-list-keys`、2026-08-05）
 

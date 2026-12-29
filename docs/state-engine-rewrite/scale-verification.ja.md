@@ -1,4 +1,5 @@
 # 4.0 エンジンの規模の検証
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 作成 2026-10-06（branch `research/state-engine`、4.0.0-rc.5 の後）。
 

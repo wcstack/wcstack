@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -176,7 +187,7 @@ interface WcsAudioInputs {
 
 declare function bootstrapAudio(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Web Audio graph primitive.
@@ -224,6 +235,8 @@ declare class AudioGraphCore extends EventTarget {
     private _error;
     private _errorInfo;
     private _gen;
+    private _patchCall;
+    private _untold;
     private _ready;
     constructor(options?: {
         createContext?: () => BaseAudioContext | null;
@@ -322,6 +335,7 @@ declare class AudioGraphCore extends EventTarget {
     private _seedDesired;
     private _applyValues;
     private _warn;
+    private _tellWarnings;
     private _rebuild;
     private _teardown;
     private _createInstance;
@@ -338,7 +352,6 @@ declare class AudioGraphCore extends EventTarget {
     private _setState;
     private _publishVoices;
     private _setError;
-    private _commitErrorInfo;
 }
 
 /**
@@ -434,42 +447,13 @@ declare function defaultCreateContext(): BaseAudioContext | null;
 /** Drop the shared context (tests, and pages that tear everything down). */
 declare function releaseSharedContext(): void;
 
-/**
- * audioCapabilities.ts
- *
- * Web Audio 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)
- * から import する。
- *
- * この node の失敗経路は 2 つだけ:
- *   1. `AudioContext` コンストラクタ自体が不在(synthetic "unsupported")。
- *   2. `resume()` / `suspend()` の rejection — ほぼ常にユーザージェスチャ不足。
- *
- * グラフ配線の不整合(解決できない `out="..."` 等)は error ではなく **warning** に
- * 出す。1 本の配線ミスでパッチ全体を失敗扱いにすると、鳴らせるはずの残り全部まで
- * 落ちるため(never-throw の精神)。
- */
-
-/** 安定した audio error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-audio>`. */
 declare const WCS_AUDIO_ERROR_CODE: {
-    /** `AudioContext` / `webkitAudioContext` が不在(synthetic "unsupported")。 */
     readonly CapabilityMissing: "capability-missing";
-    /**
-     * `NotAllowedError` — ユーザージェスチャ前の `resume()`。ジェスチャ後の再試行で
-     * 回復する。
-     */
     readonly NotAllowed: "not-allowed";
-    /** その他の context 操作失敗。 */
     readonly ContextError: "context-error";
 };
-/**
- * Web Audio の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:
- * - `"unsupported"` — API 不在 → phase="probe" / capability-missing。
- * - `NotAllowedError` — ジェスチャ不足 → phase="start" / not-allowed。recoverable。
- * - それ以外 → phase="execute" / context-error。
- */
+/** Map an AudioContext error discriminator (`"unsupported"` or `Error.name`) to `WcsIoErrorInfo`. */
 declare function deriveAudioErrorInfo(name: string | undefined, message: string): WcsIoErrorInfo;
 
 /**
@@ -614,8 +598,6 @@ declare class WcsAudio extends HTMLElement {
     private _cutWarned;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     /**
      * The master level, in [0, 1] (4.17): a value outside reads — and sounds — as
      * the nearer end; the attribute keeps what was written, as `<input type=range>`

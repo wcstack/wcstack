@@ -1,4 +1,5 @@
 # 実装から仕様を吸い出し、反例を探す — 検討
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 検討（2026-11-03）。著者は同日、推奨どおりに決定した（§6）。決定が求める作業の計画は §7
 - **出典**: mizchi「[実装コードから仕様を吸い出して Z3 / TLA+ でバグを払い出す — 実践プレイブック](https://gist.github.com/mizchi/db7817e6fc077d567c41cd9d41bb1c53)」。以下「プレイブック」
@@ -170,14 +171,16 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 | `command`（罠: `io-auto-after-state`） | state・fetch、state のファイル | 5 | state のファイルが fetch より先に効くとき（1 通り）、コマンドは落ちる。`[wcs/command-token-unbound]` が報告する |
 | `stream-literal`（罠: `event-before-binding`） | state・sse、state のファイル、イベント | 10 | イベントが state のファイルより先に効くとき（5 通り）、最初のイベントが失われる。4.33 から `[wcs/event-before-binding]` が報告する |
 | `volume-root-code`（罠: `root-code-before-volume`） | state、ルートとボリュームのファイル | 2 | ルートのファイルが先のとき（1 通り）、読んだ値は `undefined`。何も報告されない |
-| `trigger`（罠: `trigger-before-inputs`） | state・fetch、state のファイル | 5 | 順によらず要求は出ない。`[wcs/command-not-ready]` が報告する |
+| `trigger`（罠: `trigger-before-inputs`） | state・fetch、state のファイル | 5 | 4.x までは順によらず要求が出なかった（`[wcs/command-not-ready]` が報告した）。入力を先に当てる 5.0 からは、どの順でも要求が 1 回出る |
+| `refused`（罠: `tag-member-unknown`。5.0 で足した。#834） | state・fetch、state のファイル | 5 | 4.x までは、fetch が state のファイルより先に効くとき（4 通り）、要素が拒む束縛 1 本でページごと失敗した: 無関係な要素も含めて何も描かれない。5.0 からは、どの順でもその束縛だけが失敗し、報告される |
 
-- 合計 121 通り。Chromium で約 6 秒（CI の e2e はこのスペックを Chromium で回す）。
+- 4.33.0 の時点で合計 121 通り（`refused` を足して 126 通り）。Chromium で約 6 秒（CI の e2e はこのスペックを Chromium で回す）。
 - **文書どおりに書いた 7 ページは、Chromium・Firefox・WebKit のどれでも、どの順でも法則を破らない。新しい発見は無い。** 3 つのブラウザで、負荷をかけて 3〜5 回繰り返しても結果は同じ。
 - 罠の 4 ページの反例は、どれも目録の既知の項目で、スペックの `KNOWN` に固定した。
 
 **壊した版は、前のリリース。** `ARRIVAL_PACKAGES=<dir>` で、タグから取り出したコミット済みの dist を当てる。
 
+- **4.34.0**: `refused` が 5 通りのうち 4 通りで落ちる。fetch が state のファイルより先に効くと、`<wcs-fetch>` が拒む束縛（`[wcs/tag-member-unknown]`）でページの初期化ごと失敗し、無関係な文字は描かれず、要求も出ない。fetch が最後に届く残りの 1 通りでは、その束縛だけが失敗する。5.0 が直した（#834）。
 - **4.27.0**: `volume` が 12 通りのうち 5 通りで落ちる。5 通りとも保存値 `"ja"` が `"en"` で上書きされ、うち 4 通りはルートが初期化に失敗する（`Path "i18n" does not exist`）。目録の「3 回に 1 回、2 つのファイルの届く順で」と合う。4.28 が直した。
 - **4.23.0**: `scroll` が 5 通りすべてで落ちる。4 通りは最初のページが来ず（fetch が state のファイルより先に効くとき）、残りの 1 通りは 2 ページ目が来ない。4.24 が直した。
 
@@ -188,6 +191,146 @@ mistake-catalogue での ⑤ の扱いは *runtime report*: router は両方の�
 - `async` を付けたスクリプト、失敗する応答、途中で切れる流れ、到着の途中の利用者の操作は回していない。
 - CI で回るのは Chromium だけ。Firefox と WebKit は手元で確かめた（`e2e/playwright.config.ts` の projects はゲートの入力）。
 
-**4.34 の予告で法則を 1 つ足した**（v4-direction §5.31）: *AnnouncedInEveryOrder* — 5.0 で変わることをしたページには、どの順でも予告（`[wcs/v5-migration]`）が出る。保存値のページで、最初の版の欠落をすぐに見つけた: `<wcs-storage>` のパッケージが state の束縛より後に届く 2 通り（5 通り中）で、予告が出なかった。state は未定義の要素への束縛を定義まで待つので、後付けも定義を待ってから見るように直した。
+**4.34 の予告で法則を 1 つ足した**（v4-direction §5.31）: *AnnouncedInEveryOrder* — 5.0 で変わることをしたページには、どの順でも予告（`[wcs/v5-migration]`）が出る。保存値のページで、最初の版の欠落をすぐに見つけた: `<wcs-storage>` のパッケージが state の束縛より後に届く 2 通り（5 通り中）で、予告が出なかった。state は未定義の要素への束縛を定義まで待つので、後付けも定義を待ってから見るように直した。5.0 では、最後の予告（最初の同期）と一緒にこの法則が外れ、後付けも外れた: 予告したことを 5.0 がする。
 
-**5.0 では**、既定を変えるたびにこのスイートを回す。`trigger` の反例は「入力が先、命令が後」（v5-direction §3.4 の A）で消える見込みで、`storage` の既定の行（state が勝ち、保存値を上書きする）は §3.1 の 2 で期待値が変わる。増えた反例は、期待値を書き換える前に著者へ持っていく。
+**5.0 では**、既定を変えるたびにこのスイートを回し、増えた反例は、期待値を書き換える前に著者へ持っていく。起きたこと:
+
+- `trigger` の反例は「入力が先、命令が後」（v5-direction §3.4 の A）で消え、`KNOWN` から外れた。
+- 最初の同期（§3.1 の 2）で、`storage` の既定の行の期待値が変わった: 5.0 の authority の表のとおり、保存値が勝つ。`trigger` のページも変わった。スロットを `true` で始めていたが、種の `true` はもう走らない。**手引きの「どちらでも動く形」—— `$connectedCallback` で `trigger` に `true` を書く —— は、5 通り中 1 通りで要求を落とした**: state のファイルが fetch のスクリプトより先に効くと、要素は定義されたときに最初の同期を受け、その `false` がページの書いた値に勝った。著者は、state が読み込まれた後にコードが書いたパスは種ではない、と決めた（`engine.wrote`）。ページは `$connectedCallback` で書く形になり、どの順でも要求が 1 回出る。上流への提案（[wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)）には、まだこの区別が無い。
+- 行・枝の中のカスタム要素が接続の後に入力を受け取るようにした変更（§3.4 の E）では、どのページも変わらなかった。
+
+## 10. fetch・websocket・wakelock の Core（2026-12-23）
+
+§5-2 は、lane と I/O ノードの Core を挙げていた。lane は済んだ（§8）。Core は #953 がこの 3 つの試作とともに提案し、見つかったものを #952 が報告した。修正とスイートは一緒に入れた: `fetchCore.exhaustive.test.ts`・`webSocketCore.exhaustive.test.ts`・`wakeLockCore.exhaustive.test.ts`。
+
+上のスイートと違うのは 2 点で、どちらも #953 による:
+
+- **長さではなく、状態で止める。** Core の内部の状態と偽のプラットフォームの状態を合わせて鍵にし、見たことのある状態の先は掘らない。新しい状態が無くなれば、結果は列の長さによらない。
+- **イベントの中のコマンドを操作に入れる。** 一手ごとに「最初の X のイベントの中で Y を呼ぶ」を付けられる。下の違反は、どれもこれを足したときにだけ出た: 再入なしなら、直す前のコードでも法則は成り立つ。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `FetchCore` | CI では要求 2 件（3 件は 925 状態で 5 秒、4 件は 5,915 状態で 47 秒） | 141 | *LatestWins*: `fetch → missing(1){error-info-changed: fetch}` |
+| `WebSocketCore` | 閉じ終わっていないソケット 3 本、再接続 1 回、`stale-after` あり（4 本は 588 状態で 4 秒） | 280 | `readyState` のイベントの中で閉じると `TypeError`。スイートはそこで止まる |
+| `WakeLockCore` | 無し | 31 | *OneLock*: `request → deny{error-info-changed: request} → grant{error-info-changed: request}` |
+
+法則は実行モデルと指針から取った: *BindingsAgree*（イベントが知らせた値と、要素の持つ値が同じ）、*PairAgrees*（`error` と `errorInfo`）、*LatestWins* と *LoadingWhileRunning*（fetch）、*OneConnection*・*OneLock*、*QuietAgrees*（待つものが無くなれば、出力はプラットフォームの実際と一致する）、*StopStays*・*StopReleases*、*LastConnectOpens*・*LastRequestHolds*、*NeverThrows*。
+
+#952 のほかに、スイートが見つけたもの:
+
+- **束縛した側と要素の値が食い違っていた。** 断られた `send()` の `errorInfo` のイベントの中で `connect()` すると、要素の `error` は `null` なのに、束ねた `error` には断られた失敗が残った。`_setError` は値を先に入れて `errorInfo` を発火し、その後、もう消えた失敗を運ぶ `error` を発火していた。規則は [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) §3.3 に書いた。
+- **修正の最初の版が誤っていた**: `_onOpen` は発火の後に `_socketGen` と `_gen` を比べていたが、受けた側の `connect()` は両方を進める。スイートは `connect → open{loading-changed: connect}` を出した。
+
+### 10.1 upload・credential・contacts・share・eyedropper（2026-12-23）
+
+fetch と同じく、lane の上で一度に 1 つの操作を走らせる 5 つ。探索と「一度に 1 つの操作」の記述は、`test-support/io-patterns/`（`explore.ts`・`one-operation.ts`）に 1 つだけ置き、5 つのスイートで共有する。各パッケージのファイルは、コマンド・プラットフォームの答え方・答えごとに書かれる値だけを渡す。要素の値は小さな手本と比べる。手本の決まりは、指針の §3.3 の 1 つだけ: **イベントの中で呼んだコマンドは、その一手の後に呼んだのと同じに効く**。止められた実行は、その先を書かない。
+
+| Core | lane | 状態の数（再入あり）、要求 2 件 | 3 件 | 直す前 |
+|---|---|---|---|---|
+| `ShareCore`・`ContactsCore` | `exhaust` | 86 | 568（2 秒） | *LatestWins*: `share → close(1){loading-changed: share}`、*StaleIsSilent*: `share{loading-changed: dispose}` |
+| `EyedropperCore` | `latest` | 150 | 1,357（16 秒） | *PairAgrees*: `open → fail(1){error-info-changed: open}`、*NothingLeft*: `open → open` |
+| `CredentialCore` | `latest` | 587 | 8 GB では閉じない | *StaleIsSilent*: `get{loading-changed: get}`、*PairAgrees* と *NothingLeft* は eyedropper と同じ |
+| `UploadCore` | `latest` | 419 | 閉じた（28 秒） | *StaleIsSilent*: `upload{loading-changed: upload}`、*QuietAgrees*: `upload{loading-changed: abort}` |
+
+CI では share と contacts を 3 件、ほかを 2 件で走らせる。`CORE_CALLS` で変えられる。新しい法則は 3 つ: *StaleIsSilent*（置き換えられた・破棄された実行は、プラットフォームに何も頼まず、何も書かない）、*AsksOnce*（コマンド 1 回に要求 1 回）、*NothingLeft*（終わった操作を lane が持ち続けない）。
+
+`error` と `errorInfo` の組（upload・credential・eyedropper。share と contacts は、操作が終わっていないので、そこからの再試行を断る）のほかに、見つけたもの:
+
+- **誰も待っていない要求を出していた。** `upload()` の最初の `loading` のイベントの中で `upload()` すると、ファイルを 2 回送った。そこで `abort()` しても、アップロードは止まらなかった。credential はブラウザに 2 回頼み、share と contacts は、そのイベントの中で破棄された要素のためにダイアログを開いた。
+- **終わった後のコマンドを断っていた。** share と contacts は、lane が手を離す前に `loading: false` を知らせていた。そのイベントからの `share()` は、何も言わずに捨てられた。
+- **`NothingLeft` は再入なしでも破れた**: eyedropper と credential では、後の操作に置き換えられた操作が、要素がある限り lane の一覧に残った。
+- スイートの外で見つけたもの: ブラウザが断るメソッド・URL・ヘッダーを渡すと、`UploadCore.upload()` が reject し、`loading` が true のまま残った。今は `invalid-argument` の失敗になる。
+
+### 10.2 worker・sse・camera・音声認識（2026-12-23）
+
+プラットフォームの資源 — worker、`EventSource`、カメラのストリーム、認識のセッション — を 1 つ、終わるまで持ち続ける 4 つ。自分から取り直すこともある（`restart-on-error`、`auto-reconnect` と `stale-after`、ページが再び見えたとき、`max-restarts`）。この 4 つのための記述 `one-resource.ts` を足して共有した。各パッケージのファイルは、コマンド・プラットフォームが今起こせること・法則を渡す。手本は「最後に頼まれたこと」で（決まりは同じく指針の §3.3）、偽のプラットフォームの実際と比べる。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `WorkerCore` | 再起動 1 回 | 91 | *OneWorker*: `start a → start b{running-changed: start a}`、*StopStays*: `start a → start b{running-changed: terminate}` |
+| `SseCore` | 開き直し 1 回、`stale-after` あり | 38 | *OneConnection*: `connect a → connect b{loading-changed: connect a}`、*StopStays*: `connect a → connect b{loading-changed: close}`、*ConnectedIsOpen*: `connect a → open{loading-changed: connect b}` |
+| `CameraCore` | 答えを待つ要求 2 件（3 件: 306 状態、4 秒） | 222 | *StopStays*: `start → stop`、*ActiveIsLive*: `start → grant(1){permission-changed: start}`、*ReadyIsLive*: `start → grant(1){active-changed: start}` |
+| `ListenCore` | 再開 1 回、結果はセッションごとに 1 回 | 1 回だけ 134、continuous 259 | *LastStartListens*: `start → stop → start`、*OwnWords*: `start → stop → say{final-changed: start}`、*StopStays*: `start → abort → end → start{error-info-changed: stop}` |
+
+**このうち 2 つは、再入なしでも起きる。** どのテストにも無かった:
+
+- **ブラウザが許可を尋ねている間に止めたカメラが、後から点いた。** `stop()` の時点では止めるストリームがまだ無く、答えを受けた側は、まだカメラが要るのかを見ていなかった。Chromium と Firefox で、`start()` の後に `stop()` すると、生きたトラックが 1 本残り、`active` は true だった。
+- **`stop()` のすぐ後の `start()` が失われた。** ブラウザは、前のセッションの `end` まで次のセッションを断る。`ListenCore` はそれを「もう聞いている」と受け取っていた。今はその `end` を待って始める。Chromium の本物の音声認識でも、`start → abort → start` は、聞き始めないままだったのが、聞き始めるようになった。
+
+イベントの中のコマンドで起きたもの: `error` のイベントの中でページが止めた worker を、`restart-on-error` が起動し直した。2 つ目の worker や `EventSource` が、誰にも止められないまま残った。開いたイベントの中で閉じた `EventSource` の `connected` が true になった。これらも、ビルドしたパッケージを実ブラウザで動かして再現し、修正で消えることを確かめた。
+
+### 10.3 fullscreen・pointer-lock・picture-in-picture・screen-orientation（2026-12-24）
+
+最初の 3 つは、ページに 1 つしかない状態に、要素を 1 つ入れる。決めるのはブラウザで、答えは後から来る: 呼び出しの Promise か、接頭辞つきの全画面 API と Firefox のポインターロックなら、document のイベントだけで来る。頼んだことは外からも変わる（Esc、別の要素）。この 3 つのための記述 `one-target.ts` を足して共有した。screen-orientation は `one-resource.ts` を使う。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `FullscreenCore` | 答えを待つ要求と解除 2 件 | Promise 478、イベント 150 | *LastWins*: `observe → request → exit`、*ListensWhileWatching*: `observe{supported-changed: dispose}`、*BindingsAgree*: `observe → requestNothing{error-info-changed: requestNothing}`、*ActiveIsFact*: `observe → requestNothing{error-info-changed: request} → grant{error-info-changed: dispose}` |
+| `PointerLockCore` | 同じ | Promise 320、イベント 139 | 最初の 3 つは fullscreen と同じ、*ErrorIsLast*: `observe → request → other → exit → deny` |
+| `PipCore` | 同じ | 350 | 最初の 3 つは fullscreen と同じ |
+| `ScreenOrientationCore` | 無し（待っている `lock()` はブラウザが断る） | 420 | *ListensWhileWatching* は fullscreen と同じ、*BindingsAgree*: `observe{change: landscape} → deny{error-info-changed: unlock}` |
+
+**ブラウザが答える前の解除が忘れられていた。** これは再入なしでも起きる: `exitFullscreen()` は全画面のものが無いのを見て何もせず、その後でページが全画面になった。Chromium・Firefox・WebKit で、1 回のクリックの中で要求して解除すると、全画面のまま残った。ポインターロックと Picture-in-Picture も、それを持つブラウザで同じだった。解除は要求を取り消さない — 前からあるテストのとおり、断られたことは知らせる。解除するはずだったものは、要求が通り次第に解除する。
+
+法則の外に置いたものが 1 つある。イベントで答えるブラウザは、誰の要求への答えかを言わない。`dispose()` の前の要求が、次の `observe()` の後に通ったら、外から入ったのと同じに見えるので、その間の解除は効かない。
+
+### 10.4 geolocation・clipboard・notification・midi・idle・permission（2026-12-24）
+
+どれも、自分の仕事のほかに許可を見張る。そこで偽の Permissions API `permissions.ts` を足して共有した。試験が言ったときに答え、答えは利用者が後から変えられ、付いたままの受け手を数える。記述は `one-resource.ts` を使う。操作と許可は状態の数を掛け合わせるので、4 つのスイートは組に分けた。geolocation と clipboard は、再入なしで全部を合わせたものも動かす（1,008 状態と 8,584 状態）。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `GeolocationCore` | 答えを待つ取得 2 件 | 取得と監視 104、許可 340 | *OneWatch*: `watch → dispose`、*LoadingWhileRunning*: `get → get → fix(1)`、*LastArrivalWins*: `get → watch → lose → fix(1)`、*BindingsAgree*: `get → fail(1){error-info-changed: get}` |
+| `ClipboardCore` | 終わっていない操作 2 件 | 操作 468、許可 950 | *BindingsAgree*: `startMonitor → dispose`、*LoadingWhileRunning*: `readText → readText → done(1)`、*MonitorsWhileAsked*: `startMonitor{monitoring-changed: stopMonitor}`、*ListensOnce*: `answer{read-permission-changed: dispose}` |
+| `NotificationCore` | 通知 2 件 | constructor 108、Service Worker 45、許可 520 | *CloseCloses*: `observe → notify → close`（Service Worker）、*BindingsAgree*: `observe → notify{error-info-changed: notify}`、*ListensOnce*: `observe → answer{permission-change: dispose}` |
+| `MidiCore` | 答えを待つ要求 2 件 | 接続 260、許可 702 | *ConnectedIsLive*: `request → grant → request`、*StopStays*: `request → grant{devices: close}`、*PairAgrees*: `request → deny{permission: request} → grant{error: send}`、*ListensOnce*: `request → answer{permission: dispose}` |
+| `IdleCore` | 答えを待つ `requestPermission()` 2 件 | 156 | *StaleIsSilent*: `start → deny{error-info-changed: start} → begin{error-info-changed: stop}`、*BindingsAgree*（API なし）: `start{error-info-changed: start}` |
+| `PermissionCore` | 答えを待つ問い合わせ 3 件 | 274 | *ListensOnce*: `observe → answer{change: dispose}`、*StateIsFact*: `observe → answer{change: observeUnknown} → answer → flip` |
+
+**6 つのうち 4 つは、再入なしでも法則を破った。** 共通するのは、同時に進むものがもう 1 つあること: もう 1 つの操作（まだ走っているのに `loading` が `false` になった）、閉じるときにまだ表示されていない通知、2 度目の要求が置き換えた `MIDIAccess`。閉じた通知は実物のブラウザでも試した。Firefox では、直す前は 5 回中 5 回開いたまま残り、直した後は 1 度も残らない。Chromium は、2 つの呼び出しの順をブラウザが守る。
+
+### 10.5 timer・debounce・raf・defined・音声合成・録画・audio（2026-12-24）
+
+共通するのは、コマンドの後もひとりでに進むこと: 周期、静かな時間、フレーム、発話の列、`stop()` より後に終わる録画、音のグラフ。timer・debounce・defined のために、偽の時計 `clock.ts` を足して共有した。時刻は 1 ずつか、次のタイマーまで進む。timer と raf の手本は数行の模型で、回数と時間を一手ごとに比べる。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `TimerCore` | 周期 2 種、終わらない run と 2 回の run | 901 | *TicksOnTime*: `start → wait → slower → pause → resume`、*RunningIsAsked*: `startTwo → expire → expire{tick: start}` |
+| `DebounceCore` | 5 種（debounce、leading 2 種、max-wait、throttle） | 95・65・71・63・29 | *LastCallIsTold*: `trigger → flush{fired: trigger}`、*TellsOnlyOwed*: `trigger → flush{fired: flush}`、*PendingIsWaiting*: `trigger{pending-changed: cancel}` |
+| `RafCore` | 終わらない run と 2 フレームの run | 504 | *RunningIsAsked*: `startTwo → frame → frame{tick: start}`、*TimeIsContinuous*: `start → frame{tick: observe} → frame`、*ListensOnce*: `start → dispose{running-changed: observe}` |
+| `DefinedCore` | タグ 3 つ、うち 1 つはブラウザが断る | 432 | *OneTimeout*: `all{change: dispose}` |
+| `SpeakCore` | ブラウザの列に発話 2 つ | 発話 672、声の一覧 6 | *PausedIsFact*: `speak → speak → start → pause → turn → resume → fail → start`、*SpeaksWhatWasAsked*: `speak{pending-changed: speak}`、*BindingsAgree*: `speak → fail{error-info-changed: speak}` |
+| `RecorderCore` | まだ届いていないイベント 3 つ | 一時停止 465、終わるストリーム 560 | *NeverThrows*: `attach → die → start`、*ClipsArrive*: `attach → start → stop → dispose`、*LastCommandWins*: `attach → start → stop → onstart → start`、*StopStays*: `start{error: attach} → start{error: stop}` |
+| `AudioGraphCore` | 答えを待つ `resume()` / `suspend()` 2 件、声 2 つ | 文脈 212、音 52 | *NeverThrows* と *NothingLeft*: `patchA{warnings: dispose}`、*VoicesAreFact*: `patchA{warnings: low}`、*ReadyResolves*: `patchA{warnings: resume} → deny{error: resume} → grant{error: dispose}` |
+
+**7 つのうち 3 つは、再入なしでも法則を破った。** 5 件ある:
+
+- **`<wcs-timer>` の `resume` が、残り時間を待たなかった。** 周期を変えた後と、前の run を周期の途中で止めた後である。残りを `elapsed` から数えていたが、`elapsed` はどちらもまたいで続く。
+- **`<wcs-recorder>` が、`stop()` の後のクリップと録画を失った。** ブラウザがクリップを渡すのは、`stop()` が戻った後である。その間に外れた要素はクリップを捨て（録画中に外れた要素は、4.5 から捨てない）、その間の `start()` は、同じ録画への重なった呼び出しとして捨てられた。また、ストリームのトラックが全部終わっていると、`start()` が投げた。3 つとも Chromium と Firefox で再現し、修正で消えた。
+- **`<wcs-speak>` が、話している間も `paused` のままだった。** 一時停止の間に発話が失敗し、次が待っていたとき。ブラウザは列を再開するが、次の発話には自分の `resume` のイベントが無い。
+
+イベントの中のコマンドでは、回数を決めた run の最後の tick がページの出会うところである。そこでの `start()` は捨てられた。イベントを知らせ終わるまで、run が `running` のままだったからである。今は、最後の tick を知らせる前に run を終える。`fired` の中の `trigger()` も同じで、知らせたばかりのペイロードと一緒に捨てられていた。
+
+### 10.6 storage・broadcast・intersection・media-query とセンサー（2026-12-24）
+
+最後の 9 つは、購読を 1 つ持ち続ける。相手は、保存領域、チャンネル、観察者、メディアクエリ、センサーである。Generic Sensor の 4 つの Core は、1 つの記述 `sensor.ts` を共有し、2 つのブラウザで動かす。センサーのクラスのあるものと、`devicemotion` と許可の問い合わせを持つ iOS である。
+
+| Core | 上限 | 状態の数（再入あり） | 直す前 |
+|---|---|---|---|
+| `StorageCore` | 値 2 種、ほかのタブ、断る保存領域 | 鍵 1 つ 168、鍵 2 つ 84 | *KeepsTheLast* と *ValueIsLast*: `saveA{loading-changed: saveB}`、*LastArrivalWins*: `saveA{loading-changed: refused}`、*BindingsAgree*: `refused{error-info-changed: saveA}` |
+| `BroadcastCore` | チャンネル名 2 つ | 30 | *OneChannel*: `post → openA{error: openA}`、*SendsWhatWasAsked*: `post → openA{error: post}`、*BindingsAgree*: `post{error-info-changed: openA}` |
+| `IntersectionCore` | 相手 2 つ、一度に記録 2 件 | 27 | *VisibleIsFact*: `watchA → enter{change: reset}`、*EntryIsLast*: `watchA → passBy{change: watchB}` |
+| `MediaQueryCore` | 条件 2 つ | 36 | なし |
+| `AccelerometerCore`・`GyroscopeCore` | 答えを待つ `requestPermission()` 2 件 | センサー 57、motion 108 | *BindingsAgree*: `start → fail{error-info-changed: ask}` |
+| `TiltCore` | 同じ。iOS、Android、API なし | 216・72・2 | なし |
+| `MagnetometerCore`・`AmbientLightSensorCore` | なし | 27 | *BindingsAgree*: `fault → start{error-info-changed: start}` |
+
+9 つとも、再入なしでは法則を破らなかった。ページが何かを失いうるのは storage である。操作は同期だが、先にイベントを知らせ、その後で書いていた。そのため、`loading` の受け手が呼んだ `save()` は、イベントが戻るのを待っていた古い `save()` に上書きされた。そこで鍵を替えると、値はもう一方の鍵に入った。今は、最初のイベントの前に読み書きを済ませる。
+
+`TiltCore` は、ほかの Core に要った確認なしで組を知らせている。失敗を知らせている間に、`error` をその場で変えるコマンドが無いからである。#953 は、続く発火が無いとして magnetometer と ambient-light-sensor を対象から外していたが、組は 2 つの発火である。
+
+**#953 の 36 の Core すべてに、全列挙が付いた。** この 2 つにも付けた。network と resize には無い。どの一手も、最後に 1 つのイベントを知らせて終わるからである（要素を 1 つだけ見る観察者には、記録は 1 件ずつ届く）。
+
+### 10.7 仕様の側の食い違い（2026-12-25）
+
+#953 は、法則を書き出す間に見つけた仕様と実装の食い違いも挙げていた。動作は変えず、[async-execution-model.ja.md](./async-execution-model.ja.md) を実装に揃えた。§8 は再試行の回数を「有限」と求めていたが、websocket・sse・worker の既定は `Infinity` である。今は、ページが上限を決められることを求め、再試行が opt-in なら無制限の既定を認める（著者の決定、2026-12-25。「有限」は 2026-07-11 の最初の版からあったが、決めた記録が無く、websocket と worker の既定はそれより前からあった）。§4.1 は、許可の答えを待つだけのノードを免除に加えた。§12 の表は、すべての I/O ノードを今の姿で載せる。`conformance-io-nodes.mjs` は raf と media-query も調べる。

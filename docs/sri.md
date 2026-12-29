@@ -1,4 +1,5 @@
 # wcstack and Subresource Integrity (SRI operations guide)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: anyone loading wcstack from a CDN who wants tampering in the delivery path to be detectable, plus implementers changing the layout of what gets published
 - **Status**: normative. That `dist/auto.min.js` has no static imports is a precondition for SRI working at all here, and MUST NOT be broken

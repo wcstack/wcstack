@@ -68,7 +68,7 @@ Claude Code は [CLAUDE.md](./CLAUDE.md)（より詳細なツール別ガイド�
 
 ## パッケージ
 
-48個の独立したランタイムパッケージ + 1つのツール拡張パッケージ。ランタイム依存ゼロ（SSR用のhappy-domとacornを除く）。ビルド不要。
+51個の独立したランタイムパッケージ + 1つのツール拡張パッケージ。ランタイム依存ゼロ（SSR用の `@wcstack/happy-dom`（happy-dom の fork）と acorn を除く）。ビルド不要。
 
 ### もしHTMLにリアクティブなデータバインディングがあったら？
 
@@ -274,6 +274,8 @@ const html = await renderToString(`
 
 [詳細ドキュメント &rarr;](packages/server/README.ja.md)
 
+[`@wcstack/server-lite`](packages/server-lite/) は、同じ HTML を DOM なしで描きます。速くて小さく、`<wcs-state>`、`<wcs-fetch>`、`<wcs-router>` のページに向きます。描けないページは、理由を言うエラーになります。5.2 から。
+
 ---
 
 ### 追加パッケージ
@@ -281,6 +283,7 @@ const html = await renderToString(`
 - [`@wcstack/websocket`](packages/websocket/) — `<wcs-ws>` でリアルタイム通信を宣言的に扱い、接続状態や受信データをバインド可能。
 - [`@wcstack/upload`](packages/upload/) — ファイルアップロードを宣言的に記述し、進捗・状態管理をフレームワーク非依存で提供。
 - [`@wcstack/storage`](packages/storage/) — `<wcs-storage>` で localStorage / sessionStorage と状態を宣言的に同期。
+- [`@wcstack/cookie`](packages/cookie/) — `<wcs-cookie>` で cookie 1 つの値を state に渡し、サーバーや別のタブが入れ替えても追う（CSRF のトークンを要求のヘッダーに載せる用途など）。5.1 から。
 - [`@wcstack/timer`](packages/timer/) — `<wcs-timer>` で時刻経過やポーリングを宣言的な状態変化として扱う。
 - [`@wcstack/raf`](packages/raf/) — `<wcs-raf>` で requestAnimationFrame を宣言的に。フレーム tick・一級の `dt`・非表示タブの `suspended` 出力。
 - [`@wcstack/geolocation`](packages/geolocation/) — `<wcs-geo>` で位置情報を宣言的に扱い、単発/継続取得、精度、ライブな権限状態を提供。
@@ -292,6 +295,8 @@ const html = await renderToString(`
 - [`@wcstack/intersection`](packages/intersection/) — `<wcs-intersect>` で遅延読み込み・無限スクロール・スクロールスパイを、可視状態をバインド可能な IntersectionObserver として。
 - [`@wcstack/wakelock`](packages/wakelock/) — `<wcs-wakelock>` で Screen Wake Lock を宣言的に。バインドした boolean が true の間スクリーンを起こしたままにし、visibility 変化をまたいで再取得する。
 - [`@wcstack/resize`](packages/resize/) — `<wcs-resize>` で要素サイズ・コンテナ幅の測定・サイズ依存ロジックを、バインド可能な状態として ResizeObserver で。
+- [`@wcstack/scroll`](packages/scroll/) — `<wcs-scroll>` で要素やページのスクロール位置を state に渡し、コマンドで動かす。5.1 から。
+- [`@wcstack/pointer-drag`](packages/pointer-drag/) — `<wcs-pointer-drag>` で、マウス・指・ペンが何をどれだけドラッグしたかをイベントで受け取る。ページの中のものを動かす、伸ばす、つなぐ操作に。5.1 から。
 - [`@wcstack/speech`](packages/speech/) — `<wcs-speak>`（text-to-speech を command-token として）と `<wcs-listen>`（認識結果を event-token 状態として）で音声を宣言的に。
 - [`@wcstack/permission`](packages/permission/) — `<wcs-permission>` で Permissions API を監視し、ライブな `granted`/`denied`/`prompt` 状態を公開。読み取り専用ウォッチャー（コマンドなし）で、`<wcs-geo>` などの機能ノードと組み合わせる。
 - [`@wcstack/network`](packages/network/) — `<wcs-network>` で Network Information を監視し、アダプティブ読み込み向けにライブな `effectiveType`/`downlink`/`rtt`/`saveData` 状態を公開。読み取り専用ウォッチャー（コマンド・属性なし）で、非対応（Firefox/Safari）がエッジケースではなく常態。
@@ -313,6 +318,7 @@ const html = await renderToString(`
 - [`@wcstack/audio`](packages/audio/) — `<wcs-audio>` と 10 個のノードタグで、Web Audio のグラフをマークアップとして書く。入れ子が信号チェーン、`out=`/`param=` の id 参照がそれ以外の結線、`<wcs-voice poly="N">` でポリフォニー。プロトコル境界を越えるのは素の descriptor であり、ライブな `AudioNode` ハンドルは Core の外に出ない。
 - [`@wcstack/midi`](packages/midi/) — `<wcs-midi>` で Web MIDI を宣言的に。入力と出力を 1 つのタグで扱い、メッセージは `type`/`note`/`velocity`/`channel` にデコード（velocity 0 の note-on は `noteoff` に正規化）、ポートの状態もライブに公開。`input` を省略すると全入力ポートを購読する。
 - [`@wcstack/view-transition`](packages/view-transition/) — `<wcs-view-transition>` で View Transition を宣言的に調停する。ルータのルート差し替えと state のリスト／分岐更新をアニメーションさせ、同一 microtask の変更を 1 つの遷移へ合流させ、衝突を `latest`/`queue`/`exhaust` で裁く。DOM 変更はアニメーションの成否に関わらずちょうど 1 回適用される。担当は退場と移動 — フレームワークが消した DOM に CSS だけでは届かない 2 つ。タグが無いページのタイミングは一切変わらない。
+- [`@wcstack/turbo`](packages/turbo/) — `<wcs-state>` のあるページを Turbo（Rails）と一緒に使うためのスクリプト 1 つ。「戻る」で入力が残り、Stream と Frame の中身が束縛され、morph の後も画面と状態が揃う。5.2 から。
 - [`@wcstack/signals`](packages/signals/) — シグナルベースのきめ細かいリアクティブ**コア**（`@wcstack/state` の JS ファースト版）。`signal`/`computed`/`effect`、非同期の `resource`/`streamResource`、keyed な `For`/`Index`、同じ wc-bindable IO ノードをシグナル経由で駆動する `bindNode` アダプタ。TC39-Signals 準拠、依存ゼロ。
 - [`@wcstack/devtools`](packages/devtools/) — `<wcs-devtools>` によるページ内 DevTools オーバーレイ。state ツリーの検査（通常のリアクティブパイプラインを通るインライン編集付き）、各パスがどの DOM ノードに配線されているかの表示、write / 更新バッチ / command・event トークン発火のライブタイムライン — 購読者ゼロの「空撃ち」警告付き。`<script>` 一行、DevTools Hook Protocol で接続、依存ゼロ。
 - [`@wcstack/lint`](packages/lint/) — 静的契約検査 CLI（`npx @wcstack/lint`・コマンド名 `wcs-validate`）。HTML の `data-wcs` バインディングと `wcstack.manifest.json` sidecar を、VS Code 拡張と同一の validator core でヘッドレスに検査 — IDE と CI で diagnostic code / range が完全一致し、安定した exit code 契約で生成→検証→修正ループに組み込める。依存ゼロ。
@@ -356,7 +362,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.3.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -366,7 +372,7 @@ const html = await renderToString(`
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.3.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -423,7 +429,9 @@ wcstack/
 │   ├── fetch/         # @wcstack/fetch
 │   ├── autoloader/    # @wcstack/autoloader
 │   ├── server/        # @wcstack/server
+│   ├── server-lite/   # @wcstack/server-lite
 │   ├── storage/       # @wcstack/storage
+│   ├── cookie/        # @wcstack/cookie
 │   ├── timer/         # @wcstack/timer
 │   ├── raf/           # @wcstack/raf
 │   ├── geolocation/   # @wcstack/geolocation
@@ -437,6 +445,8 @@ wcstack/
 │   ├── intersection/  # @wcstack/intersection
 │   ├── wakelock/      # @wcstack/wakelock
 │   ├── resize/        # @wcstack/resize
+│   ├── scroll/        # @wcstack/scroll
+│   ├── pointer-drag/  # @wcstack/pointer-drag
 │   ├── speech/        # @wcstack/speech
 │   ├── permission/    # @wcstack/permission
 │   ├── network/       # @wcstack/network
@@ -461,6 +471,7 @@ wcstack/
 │   ├── audio/         # @wcstack/audio
 │   ├── midi/          # @wcstack/midi
 │   ├── view-transition/  # @wcstack/view-transition
+│   ├── turbo/         # @wcstack/turbo
 │   ├── signals/       # @wcstack/signals
 │   ├── devtools/      # @wcstack/devtools
 │   ├── lint/          # @wcstack/lint
@@ -504,9 +515,11 @@ npm run lint             # ESLint
 
 **deprecation の運用**: 可能な限り、削除の前に最低 1 つの minor リリースで予告します（移行先を指す lint ルールおよび/または実行時の告知）— v1.x は `wcs/named-state-deprecated` で名前付き State を予告し、v2.0 が `name=` / `@name` を削除しました。
 
+Hono・Django・Rails・Laravel で使うなら [docs/server-frameworks.ja.md](./docs/server-frameworks.ja.md)。サーバーが描くページに wcstack を足す手順を、サーバーごとに動く例つきで説明しています。
+
 React から来た人へ: [docs/coming-from-react.ja.md](./docs/coming-from-react.ja.md) —— どの構文がどこへ行くか、どの習慣が噛みつくか。
 
-リリース履歴: [CHANGELOG.md](./CHANGELOG.md)（英語）。4.x の中での更新 —— 各リリースで動いているページに何が変わるか、どの回避策が要らなくなったか: [docs/upgrading-4x.ja.md](./docs/upgrading-4x.ja.md)。3.x からの移行: [docs/migration-v4.ja.md](./docs/migration-v4.ja.md)。2.x からの移行: [docs/migration-v3.ja.md](./docs/migration-v3.ja.md)。1.x からの移行: [docs/migration-v2.ja.md](./docs/migration-v2.ja.md)。
+リリース履歴: [CHANGELOG.md](./CHANGELOG.md)（英語）。4.x の中での更新 —— 各リリースで動いているページに何が変わるか、どの回避策が要らなくなったか: [docs/upgrading-4x.ja.md](./docs/upgrading-4x.ja.md)。4.x からの移行: [docs/migration-v5.ja.md](./docs/migration-v5.ja.md)。3.x からの移行: [docs/migration-v4.ja.md](./docs/migration-v4.ja.md)。2.x からの移行: [docs/migration-v3.ja.md](./docs/migration-v3.ja.md)。1.x からの移行: [docs/migration-v2.ja.md](./docs/migration-v2.ja.md)。
 
 ## License
 

@@ -72,6 +72,17 @@ export const WcsDiagnosticCode = {
   // 検査していない — それをファイルに 1 回だけ、最初の束縛の上で言う。stateSchema があれば検査するので黙る。info
   // （継ぎ目アプリ community-hall — 何も出ず `nothing to check:` にも載らないので、検査済みに見えた）。
   StateAbsent: "wcs/state-absent",
+  // オブジェクトでない状態（`null`・配列・数値・文字列）を `json=`・`state=` の JSON の script・`.json` の `src` で渡す。
+  // 5.0 は要素の初期化を `#56` で失敗させる（4.x は `null` を `$stream` / `$features` の TypeError で落とし、配列は
+  // オブジェクトとして黙って載せた — #867）。error。
+  StateNotObject: "wcs/state-not-object",
+  // JSON で渡す状態（`state=` が指す `<script type="application/json">`・`json=`・`.json` の `src`）が JSON として読めない:
+  // JS のオブジェクトの書き方（引用符の無いキー・単一引用符・コメント・末尾のカンマ・`export default`）が混ざった形
+  // （人が書いたレシピ帳アプリ — #1011）。ランタイムは JSON.parse の SyntaxError で初期化に失敗し、画面には何も出ない。error。
+  StateJsonInvalid: "wcs/state-json-invalid",
+  // `state` / `src` / `json` の無い `<wcs-state>` の中に JSON の script（か JSON・`export default` の文字）を書いた形。
+  // 中で読まれるのは `<script type="module">` だけなので、`setInitialState()` を待ち続けて何も描かない（#1005）。warning。
+  StateContentIgnored: "wcs/state-content-ignored",
   // --- existing binding-expression validators (retrofitted) ---
   FilterUnknown: "wcs/filter-unknown",
   FilterArity: "wcs/filter-arity",
@@ -83,12 +94,26 @@ export const WcsDiagnosticCode = {
   FilterArgEnum: "wcs/filter-arg-enum",
   BindingPathMissing: "wcs/binding-path-missing",
   BindingTypeExpectation: "wcs/binding-type-expectation",
+  // ネイティブ要素に無いプロパティ名で、近い名前（打ち間違い）がある（`<input data-wcs="valeu: name">`、`textcontent:`、
+  // `disabeld:`）。値は要素に新しくできた同名のプロパティに入り、画面は変わらない。近い名前が無いときは黙る（行のデータを
+  // 要素に置く書き方がある）。カスタム要素は見ない。warning。ランタイムの diagnostics も同じ code（5.1、#954・#957）。
+  PropertyUnknown: "wcs/property-unknown",
+  // `on*:` の右辺が、関数でないと分かっている値（`onclick: title` と `title: "abc"`）。ランタイムはイベントのたびに
+  // `"title" is not a method`（#5）を記録し、何も動かない。型が分からないとき・値の無い null のときは黙る。error（5.1、#954）。
+  HandlerNotMethod: "wcs/handler-not-method",
   TokenUndeclared: "wcs/token-undeclared",
   TokenMisconfigured: "wcs/token-misconfigured",
   // 宣言したコマンドトークンを emit する（スクリプトの `.emit()`・マークアップの `on*: $command.x`）のに、どの
   // `command.<method>:` 束縛にも結ばれていない。emit は誰にも届かず、ランタイムは何も言わない（7GUIs の評価）。warning
   // （ページの外 — 別ファイルのルートのテンプレート — で束ねる形は見えない）。
   CommandTokenUnbound: "wcs/command-token-unbound",
+  // 要素が準備の前に拒むコマンド（wc-bindable 0.11 の `requires` — 実行するのに値が真でなければならないメンバー）を、
+  // 条件を見ずに出す。実行時の `[wcs/command-not-ready]` と同じ code: 要素は呼び出しを拒み、運んでいたものは失われる。
+  // 2 つの形（5.0、著者の決定 2026-12-05 — docs/v5-direction-2026-11.md §4.4）: 要る入力を束ねもマークアップに書きも
+  // しない `command.<method>:` 束縛（info）と、要素が束ねた要る出力を見ずに出す emit（そのパスを読まない state のメソッド、
+  // 何も止めない `on*: $command.x`。warning）。追えないときは黙る。束ねていない出力は言わない（同じ信号を別のメンバーや
+  // 別の要素から見ていることがある — リポジトリの `<wcs-notify>` の 3 ページがそう）。
+  CommandNotReady: "wcs/command-not-ready",
   // `$eventTokens` に宣言したのに、ドキュメントのどの `eventToken.<member>: <name>` 束縛も出さないトークン（command-token-unbound
   // の逆）。どの要素も発火させないので `$on` のハンドラは走らず、ランタイムは何も言わない（継ぎ目アプリ ledger-repair — 束縛と
   // ハンドラを外して `deleteFetch.status` を見た）。warning。ファイルから読むレイアウト（`<wcs-layout src>`）や、state の
@@ -205,7 +230,8 @@ export const WcsDiagnosticCode = {
   RecursionDeclarationInvalid: "wcs/recursion-declaration-invalid",
   TypeAnnotation: "wcs/type-annotation",
   // テンプレート・構造の書き方。ランタイムと同じ code: for / if テンプレートの中の `outerHTML:` /
-  // `outerText:`（4.0 の #203、初期化で throw）・構造ディレクティブの併記（#201）など。挿入された内容の
+  // `outerText:`（4.0 の #203、初期化で throw）・構造ディレクティブの併記（#201）・ハンドラを文字列で書く `attr.on*:`
+  // （5.0 の script-guard の後付けが、束縛を計画するときに throw）など。挿入された内容の
   // 先頭に置かれた構造テンプレート（#204）は実行時にしか分からないので静的には出さない。
   TemplateSyntax: "wcs/template-syntax",
   // ランタイムの正本パーサが [wcs/binding-syntax] で拒否する書き方(@wcstack/state 3.0 の文法の
@@ -221,29 +247,35 @@ export const WcsDiagnosticCode = {
   // ドットアクセスを含むチェーン代入は NestedAssign の担当(相補・二重報告なし)。
   ArrayIndexAssign: "wcs/array-index-assign",
   // --- built-in wcs-* tag contract (generated/builtinTags.generated.ts が正本) ---
-  // 未知メンバーへのバインド(プロパティ / command. / eventToken. キー)。4.0 のランタイムは #38 / #1203 /
-  // #1204 で拒み、root では初期化が、行では束縛が失敗する（3.x の「黙って無視」ではない）。error。
+  // 未知メンバーへのバインド(プロパティ / command. / eventToken. キー)。ランタイムは #38 / #1203 / #1204 で拒み、
+  // その束縛が失敗して報告される（3.x の「黙って無視」ではない。4.x は、ページを束ねるより前に要素のクラスが
+  // 定義されていると root の初期化ごと失敗した — #834）。error。
   TagMemberUnknown: "wcs/tag-member-unknown",
+  // lint の限界の告知（作者の誤りではない）: 定義（クラスと、その static wcBindable）を lint が読めていないカスタム要素
+  // — CDN から読み込むパッケージの要素、--root 無しの実行で / から始まるパスに置かれた部品、宣言を spread で組み立てる
+  // 要素 — の束縛は、上の検査をしていない。それをタグごとに
+  // 1 回、最初の束縛の上で言う。info（#834: 宣言に無い `prompt` と、出力だけの `trigger` を束ねた <ai-agent> の
+  // ページが 0 errors で通り、動かなかった）。ページのクラスに static wcBindable が無いと確かなとき（HTMLElement まで
+  // 辿れる）は、照らす宣言が無いので言わない。
+  TagDefinitionUnread: "wcs/tag-definition-unread",
   // `semantics: "handle"` の出力（`<wcs-camera>` の `streamReady` = 生の MediaStream）を、値としてパスに
   // 束ねた。プロトコルは「値の置き場ではなく ref / callback で受ける」と定める（protocol/wc-bindable.ts）。
-  // ランタイムは書くので動くが、スナップショット・DevTools・SSR に載らないオブジェクトが state に入る
-  // （docs/seam-apps.md、state-field-report）。warning。5.0 でランタイムが拒むかは誤りの目録の議題。
+  // 5.0 のランタイムは拒む（#55。その束縛が失敗して報告される）。error。4.x は書いたので動き、スナップショット・
+  // DevTools・SSR に載らないオブジェクトが state に入った（warning だった。docs/seam-apps.md、state-field-report）。
   HandleBoundAsValue: "wcs/handle-bound-as-value",
   // タグのメンバー名が "on" で始まる（`once` 等）のに先頭ドット無しで束縛した: ランタイムはイベント束縛にして
   // "ce" イベントを待ち、値は届かない。明示のプロパティ形 `.once:` を提案する（@wcstack/state 3.1・要件 B5 / 3.x 計画 D36）
   OnPrefixedMember: "wcs/on-prefixed-member",
-  // 4.0 が root へ委譲するイベント（`dom/view.ts` の `BUBBLING`）の `on*:` で、ハンドラのメソッドがイベント引数の
-  // `currentTarget` を同期的に読む。委譲されたイベントの `currentTarget` は要素ではなく root なので、要素を
-  // 使う処理（`setPointerCapture`・`getBoundingClientRect`・`new FormData(e.currentTarget)`）が壊れる。
-  // ランタイムは何も報告しない（root は正しい値）ので lint の code。`#direct` か `event.target.closest(...)` を
-  // 案内する。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
+  // 5.0 の `on*#delegate:`（委譲の後付けが root へ委譲するイベント — `features/delegation.ts` の `BUBBLING`）で、
+  // ハンドラのメソッドがイベント引数の `currentTarget` を同期的に読む。委譲されたイベントの `currentTarget` は要素ではなく
+  // root なので、要素を使う処理（`setPointerCapture`・`getBoundingClientRect`・`new FormData(e.currentTarget)`）が壊れる。
+  // ランタイムは何も報告しない（root は正しい値）ので lint の code。`#delegate` を外すか `event.target.closest(...)` を
+  // 案内する（4.x はこの型の `on*:` を既定で委譲し、`#direct` を案内した）。読みが実行されない分岐にあることもあるので warning。本体に入れ子にした関数の中の読み
   // （`this.items.find((x) => … event.currentTarget …)`）も拾う — 後で呼ばれる関数（`setTimeout` などに渡したもの）は除く。
   DelegatedCurrentTarget: "wcs/delegated-current-target",
-  // `<form data-wcs="onsubmit: login">` の `#prevent` 忘れ（ハンドラも preventDefault を呼ばない）。ブラウザが
-  // フォームも送る — ページが読み直されるか、router があれば GET が欄（パスワードも）を URL と履歴に載せる
-  // （docs/seam-apps.md、router-auth）。error（4.21 から — 4.20 までは warning で、`--errors-only` に隠れた: 継ぎ目アプリ
-  // ledger-repair）。action 付きのフォームと、読めないハンドラでは黙る。
-  SubmitWithoutPrevent: "wcs/submit-without-prevent",
+  // (`wcs/submit-without-prevent` — `onsubmit:` without `#prevent` on a form the browser then sent — was retired in 5.0:
+  // `onsubmit:` keeps the browser from sending a form whose HTML names neither where nor how, and a form that names
+  // either is meant to be sent)
   // `localStorage` / `sessionStorage` / `document.cookie` を、1 回しか評価されないモジュールのトップレベル（関数の外）で読む。
   // `<wcs-guard-handler>` のモジュールは 1 回だけ評価され、export した関数が遷移のたびに走る（router の README）ので、ガードは
   // 読み込みの時点のセッションで決め続ける — ログインしても守られたページはすべて /login へ戻され、何も言わない（継ぎ目アプリ
@@ -307,12 +339,8 @@ export const WcsDiagnosticCode = {
   // ekiden-entry）。name を束ねてあるとき（`attr.name:`）・行のものでないパス（`radio: selectedId` — 行をまたぐ 1 つの
   // グループが意図）・行ごとに `<form>` があるときは黙る。warning。
   RadioNameShared: "wcs/radio-name-shared",
-  // `radio:` / `checkbox:` を、その要素に値を与える束縛（`attr.value:` / `value:`）より前に書いた
-  // （`<input type="radio" data-wcs="radio: theme; attr.value: .value">`）。束縛は書いた順に当たり、`radio:` は
-  // 当たるときに要素の `value` を比べるので、まだブラウザの既定の `"on"` と比べる: 最初の描画ではどれも選ばれない。
-  // ランタイムは何も言わず、後から state に書くと正しいものが選ばれる（継ぎ目アプリ garden-plots の取り込み — 保存した
-  // 設定がページを描く前に届くようになって見えた）。値の束縛が前にあるとき・リテラルの `value` だけのときは黙る。warning。
-  RadioBeforeValue: "wcs/radio-before-value",
+  // (`wcs/radio-before-value` — `radio:` / `checkbox:` written before the binding that gives the control its value —
+  // was retired in 5.0: the state applies an element's `radio:` / `checkbox:` / `trigger` after its other bindings)
   // --- another framework's habits (service/frameworkHabitsValidator.ts・collectionMutationValidator.ts — 継ぎ目アプリ
   // street-reports: React から移した作者。ランタイムが拒むか黙って落とすものは error、ほかは warning） ---
   // 束縛の右辺（最初の `|` より前）が式（`hidden: !loading`・`textContent: count + 1`・`{{ a ? b : c }}`・
@@ -335,6 +363,13 @@ export const WcsDiagnosticCode = {
   InlineImport: "wcs/inline-import",
   // `key:`（React の key）。`key` という名前のプロパティを書くだけ。warning。
   KeyBinding: "wcs/key-binding",
+  // `<svg>` / `<math>` の中（その中の `<template>` も）に書いた HTML の要素のうち、HTML のパーサが外へ出すもの（`<div>`・
+  // `<p>`・`<span>`・`<table>` など — 仕様の "in foreign content" の一覧）。パーサはその前で SVG を閉じ、要素と、その後ろから
+  // `</svg>` までを外に置く。`<svg><template data-wcs="for: items"><g><div>{{ .name }}` の `{{ .name }}` はページの直下に
+  // 出て、state は別の話の文面（`[wcs/wildcard-rank]`）で初期化に失敗する（継ぎ目アプリ org-planner — lint は何も言わ
+  // なかった）。`<foreignObject>` などの中身は HTML なので対象外。`<svg>` ごとに最初の 1 つ。warning
+  // （service/foreignContentValidator.ts）。
+  HtmlInForeignContent: "wcs/html-in-foreign-content",
   // --- streams, user text and a stream's first event (継ぎ目アプリ counter-assist: LLM の回答のコンソール・CSV の
   // 取り込み・SSE の呼び出し表示。わざとした 25 の誤りに lint は何も言わなかった） ---
   // `$stream` のエントリ（オブジェクトリテラル）に `source` が無い、または `fold` があって `initial` が無い。ランタイムは
@@ -356,7 +391,8 @@ export const WcsDiagnosticCode = {
   // 書き戻すときに変換しない双方向の `value:` が、state が数値で持つパス（種・JSDoc の `@type`・stateSchema）を指す。
   // 要素の `value` は文字列なので、5 と入力した後の state は `"5"` で、`count + 1` は `"51"` になる。ランタイムは何も
   // 言わない（ekiden-entry — 弁当 1 個と 2 個が 12 個になった）。数値にする入力フィルタ（`value|number:`）・
-  // `valueAsNumber:`・`#ro`・アクセサペア（setter が変換しうる）では黙る。warning。
+  // `valueAsNumber:`・`#ro`・アクセサペア（setter が変換しうる）では黙る。5.0 から `<input type="number">` は数値を
+  // 書くので言わない（文字の入力・range・`<select>`・`<textarea>` は今も文字列を書く）。warning。
   NumberWrittenAsString: "wcs/number-written-as-string",
   // 双方向の `value:` / `valueAsNumber:` に付けた出力フィルタ（`value: code|upper`・`value: price|locale`）。フィルタは
   // 要素が書き戻すたび（既定では 1 打鍵ごと）に state の値を整形して欄へ書き直す: キャレットは末尾へ飛び、IME の変換は
@@ -376,6 +412,9 @@ export const WcsDiagnosticCode = {
   // `display: none` で、利用者がクリックするのはリンクが自分の隣に作る `<a>` なので、ハンドラは走らない。ハンドラは
   // リンクの中の要素（子は `<a>` へ移る）か囲む要素に書き、ハンドラから遷移するなら router の `navigateUrl` に書く。error。
   LinkHandler: "wcs/link-handler",
+  // `<wcs-link>` に `to` が無く、行き先を `href` で渡した形（`href="/x"`・`href: .url`・`attr.href: .url`）。リンクが読むのは
+  // `to` だけなので、生成される `<a>` に href が付かず、押しても何も起きない（人が書いたレシピ帳アプリ — #1006）。error。
+  LinkHref: "wcs/link-href",
   // `<wcs-intersect>` / `<wcs-infinite-scroll>` のリテラルの `root-margin` をブラウザが拒む（`root-margin="200"`・
   // `"0 0 900 0"`）: 値は 1〜4 個、それぞれ px か % の付いた数値で、0 にも単位が要る（Chromium・Firefox で確かめた —
   // `rootMargin must be specified in pixels or percent`）。`<wcs-intersect>` は何も監視せず `observing` が false のまま、
@@ -391,13 +430,8 @@ export const WcsDiagnosticCode = {
   // `<viewer>` 要素を選ぶセレクタなので何も選ばず、要素は対象を持たない（`#viewer` のつもり — stamp-rally）。全画面などの
   // コマンドは `error` にだけ失敗を出し、監視の要素は何も監視しない。warning。
   TargetSelector: "wcs/target-selector",
-  // `on*: $command.x` をボタンに直結すると、トークンは `(event, ...添字)` で emit され、`command.<method>: $command.x` で
-  // 受ける要素のメソッドはイベントを第 1 引数として呼ばれる。データを取るコマンド（組み込みタグの、引数を宣言する
-  // メソッド）ではそれが原因から遠い所で失敗する — `<wcs-screen-orientation>` の `lock(event)` と `<wcs-share>` の
-  // `share(event)` はブラウザの TypeError が `error` に出るだけ、`<wcs-credential>` の `get(event)` は何も言わず null
-  // （stamp-rally）。`on*:` の束縛に出す。`<wcs-fetch>` の `fetch`（url の位置のイベントは無視する。4.26 から `URL` も受け、ほかの値は `[wcs/fetch-url-argument]`）と
-  // ネイティブ要素のコマンド（native-commands の後付けは第 1 引数がイベントなら引数なしで呼ぶ）は対象外。warning。
-  CommandEventArgument: "wcs/command-event-argument",
+  // (`wcs/command-event-argument` — `on*: $command.x` wired straight to a command that takes data, which got the event
+  // as its first argument — was retired in 5.0: the direct form emits with no arguments)
   // 既知のカスタム要素の出力だけのメンバー（`<wcs-fullscreen>` の `active: viewerFs`）に束ねたパスへ、スクリプトが
   // リテラルの `true` を代入する（`this.viewerFs = true`）。出力は要素が書くもので、その書き込みは要素に届かない —
   // 全画面にはならず、ページだけがそうなったことにする（stamp-rally）。わざと狭い: `true` の代入だけ（`false` / `null` /
@@ -410,8 +444,8 @@ export const WcsDiagnosticCode = {
   // @wcstack/state/auto より後に @wcstack/devtools/auto が読まれている。info: 4.0 は後から付いた DevTools に
   // 既存の束縛を送り直すので、欠けるのは付く前のタイムラインだけ。
   ScriptOrder: "wcs/script-order",
-  // router/auto があるのに <base href> がない(SPA の basename 誤導出)。
-  BaseHrefMissing: "wcs/base-href-missing",
+  // (`wcs/base-href-missing` — a page with the router and no `<base href>` — was retired in 5.0: the router derives no
+  // basename, and a page served from the root needs none)
   // <wcs-router> の直後に無い <wcs-outlet>（どの router にも使われない）と、直後に outlet を持たない
   // router。router は自前の outlet を直後に作り、ページはそこに描かれ、置いた outlet は空のまま。
   // ランタイムも同じ code で警告する（docs/router-outlet-placement.md）。
@@ -488,14 +522,18 @@ export const WcsDiagnosticCode = {
   // `<wcs-state mount="...">` の値が runtime の validateVolumeMountPath で raise する形
   // （空・空セグメント・ワイルドカード・予約文字 $ # @）。runtime と同条件・同文言（v2）。
   MountPathInvalid: "wcs/mount-path-invalid",
-  // --- 5.0 の予告（4.x の最後の minor。docs/v5-direction-2026-11.md §4.1、docs/migration-v5.md） ---
-  // 5.0 で既定が変わるものを、マークアップとスクリプトから読める範囲で知らせる（service/v5MigrationValidator.ts）:
-  // リテラルの `*` を含む `$postUpdate`（4.x は呼んだ側の行、5.0 はすべての行）、`<wcs-storage>` の `key`（5.0 は
-  // `storage-key` だけ）、`attr.on*:`（5.0 は拒む）、要素のほかの入力より前に書いた `trigger:`（5.0 は入力を先に当てる）、
-  // `$behavior` の `sameValueGuard: false` / `enableDirectionalInitialSync: false`（5.0 で無くなる）。走らせないと
-  // 分からないもの（同じ id の取り直し、保存値の上書き、防がれなかった送信）は、@wcstack/state の v5-migration の後付けが
-  // 同じ code で実行時に言う。3.5 の lint が 4.0 を `wcs/v4-migration` で予告したのと同じ形。info。
-  V5Migration: "wcs/v5-migration",
+  // `mount="p"` と、ルートの state のキー `p`（値が undefined でない）の衝突: ランタイムは「will not graft: the root state
+  // already has …」でボリュームを拒み、その下は何も描かれない（人が書いたレシピ帳アプリの `recipes: []` — #1008）。error。
+  MountPathTaken: "wcs/mount-path-taken",
+  // `<wcs-storage key="…">`（と `attr.key:`、`<パス>.key` を渡すスプレッド）。5.0 は `key` を読まず、要素にはキーが無いので、
+  // 何も読み込まず、何も保存しない（service/storageKeyValidator.ts。ランタイムの要素も同じ code で言う）。`key:` の束縛は
+  // wcs/tag-member-unknown（#38）。`@wcstack/storage` を 5 より前の major に固定したページには言わない。error。
+  StorageKeyRemoved: "wcs/storage-key-removed",
+  // `<wcs-storage>` の `validate:` を `value:` の後に書いた: 束縛は書いた順に当たるので、最初の読み込みの値は確かめる前に
+  // state に入る（service/storageValidateValidator.ts、#945）。warning。
+  StorageValidateAfterValue: "wcs/storage-validate-after-value",
+  // (`wcs/v5-migration`, the info 4.34 announced 5.0 with, was retired in 5.0: what it said is the behavior now, or an error
+  // of its own code — wcs/template-syntax for `attr.on*:`, wcs/behavior-invalid for `$behavior`'s two, wcs/storage-key-removed)
 } as const;
 
 export type WcsDiagnosticCodeValue = (typeof WcsDiagnosticCode)[keyof typeof WcsDiagnosticCode];

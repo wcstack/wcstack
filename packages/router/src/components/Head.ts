@@ -4,22 +4,36 @@ import { hasBinding, warnUnboundMarkup } from "../unboundMarkupWarning";
 import { bindSubtree } from "../protocol/binder";
 import { inSsr } from "../inSsr";
 
-/**
- * グローバルHeadスタック
- * 最後に接続されたHeadが優先される
- */
-const headStack: Head[] = [];
+/** 1 つの文書の `<head>` について覚えるもの */
+interface HeadState {
+  /** 接続されている Head。最後に接続されたものが優先される */
+  stack: Head[];
+  /**
+   * 初期の<head>内容を記憶（最初のHead接続時に保存）
+   *
+   * 設計仕様: `captured` は最初の Head 接続時に一度だけ true になる。
+   * SPA ライフタイム中の初期 head 状態は、最初の Head が接続された瞬間がベースラインで、
+   * それ以降に追加された <head> 要素は「初期値」ではなく「現在の値」として扱う。
+   * テストや SPA リセットで初期値を再キャプチャしたい場合は `_resetHeadStack()` を呼ぶ。
+   */
+  initial: Map<string, Element>;
+  captured: boolean;
+}
 
 /**
- * 初期の<head>内容を記憶（最初のHead接続時に保存）
- *
- * 設計仕様: `initialHeadCaptured` は最初の Head 接続時に一度だけ true になる。
- * SPA ライフタイム中の初期 head 状態は、最初の Head が接続された瞬間がベースラインで、
- * それ以降に追加された <head> 要素は「初期値」ではなく「現在の値」として扱う。
- * テストや SPA リセットで初期値を再キャプチャしたい場合は `_resetHeadStack()` を呼ぶ。
+ * 文書ごとに持つ。サーバーは描画ごとに文書を作るので、プロセスに 1 つだと、後のページの `<base>` が最初に
+ * 描いたページのものに置き換わり、同時に描くページの `<title>` や `<meta>` が互いの `<head>` に入った。
  */
-const initialHeadValues: Map<string, Element | null> = new Map();
-let initialHeadCaptured = false;
+const headStates: WeakMap<Document, HeadState> = new WeakMap();
+
+function headState(): HeadState {
+  let state = headStates.get(document);
+  if (state === undefined) {
+    state = { stack: [], initial: new Map(), captured: false };
+    headStates.set(document, state);
+  }
+  return state;
+}
 
 /**
  * 要素ごとの `_getKey` 結果のキャッシュ。
@@ -67,13 +81,14 @@ export class Head extends HTMLElement {
     this._initialize();
     
     // 初回のみ初期状態を保存
-    if (!initialHeadCaptured) {
+    const state = headState();
+    if (!state.captured) {
       this._captureInitialHead();
-      initialHeadCaptured = true;
+      state.captured = true;
     }
     
     // スタックに追加
-    headStack.push(this);
+    state.stack.push(this);
     
     // headを再適用
     this._reapplyHead();
@@ -81,9 +96,10 @@ export class Head extends HTMLElement {
 
   disconnectedCallback(): void {
     // スタックから削除
-    const index = headStack.indexOf(this);
+    const { stack } = headState();
+    const index = stack.indexOf(this);
     if (index !== -1) {
-      headStack.splice(index, 1);
+      stack.splice(index, 1);
     }
     
     // headを再適用（スタックが空なら初期状態に戻す）
@@ -191,7 +207,7 @@ export class Head extends HTMLElement {
    *
    * 設計仕様: 同一 key の要素が複数 `document.head` 内に存在する場合は **first-wins**
    * （DOM 順で最初の要素のみ採用）。これは `_captureInitialHead` および
-   * `initialHeadValues` の挙動とも整合する。
+   * `HeadState.initial` の挙動とも整合する。
    * 重複は基本的にユーザーの記述ミスだが、_getKey の粒度（href/name 等の主要属性のみ）に
    * よる「論理的重複」もあり得るため、サイレントに first-wins とする。
    * 厳密な重複検出が必要な場合は呼び出し側で行う。
@@ -212,11 +228,11 @@ export class Head extends HTMLElement {
    * document.head内の全ての要素をスキャンして保存する
    */
   private _captureInitialHead(): void {
-    const head = document.head;
-    for (const child of Array.from(head.children)) {
+    const { initial } = headState();
+    for (const child of Array.from(document.head.children)) {
       const key = this._getKey(child);
-      if (!initialHeadValues.has(key)) {
-        initialHeadValues.set(key, child.cloneNode(true) as Element);
+      if (!initial.has(key)) {
+        initial.set(key, child.cloneNode(true) as Element);
       }
     }
   }
@@ -226,15 +242,16 @@ export class Head extends HTMLElement {
    * 後のHeadが優先される（上書き）
    */
   private _reapplyHead(): void {
+    const { stack, initial } = headState();
     // 全スタックのHeadが扱うキーを収集
     const allKeys = new Set<string>();
-    for (const head of headStack) {
+    for (const head of stack) {
       for (const child of head._childElementArray) {
         allKeys.add(this._getKey(child));
       }
     }
     // 初期値にあるキーも追加
-    for (const key of initialHeadValues.keys()) {
+    for (const key of initial.keys()) {
       allKeys.add(key);
     }
 
@@ -249,8 +266,8 @@ export class Head extends HTMLElement {
     for (const key of allKeys) {
       // スタックを逆順に見て、最初に見つかった値を使用
       let targetElement: Element | null = null;
-      for (let i = headStack.length - 1; i >= 0; i--) {
-        const head = headStack[i];
+      for (let i = stack.length - 1; i >= 0; i--) {
+        const head = stack[i];
         for (const child of head._childElementArray) {
           if (this._getKey(child) === key) {
             targetElement = this._cloneOf(child);
@@ -261,10 +278,8 @@ export class Head extends HTMLElement {
       }
 
       // スタックに該当がなければ初期値を使用
-      if (!targetElement && initialHeadValues.has(key)) {
-        const initial = initialHeadValues.get(key);
-        // initialHeadValuesにはnullを保存しないため、has(key)がtrueならinitialは必ず存在しElementである
-        targetElement = (initial as Element).cloneNode(true) as Element;
+      if (!targetElement) {
+        targetElement = (initial.get(key)?.cloneNode(true) as Element | undefined) ?? null;
       }
 
       // headを更新
@@ -311,7 +326,5 @@ export class Head extends HTMLElement {
 
 // テスト用にスタックをリセットする関数
 export function _resetHeadStack(): void {
-  headStack.length = 0;
-  initialHeadValues.clear();
-  initialHeadCaptured = false;
+  headStates.delete(document);
 }

@@ -1,4 +1,5 @@
 import { bindSubtree, getBinder, type IWcsBindOptions } from "./protocol/binder";
+import { inSsr } from "./inSsr";
 import type { IRoute } from "./components/types";
 
 /**
@@ -8,16 +9,48 @@ import type { IRoute } from "./components/types";
  */
 export const ROUTE_RANGE: IWcsBindOptions = { range: true };
 
+/** state が束縛に置き換えるコメント（`<!--@@: path-->` / `<!--@@wcs-text: path-->`）。router の印（`@@route:`）は当たらない */
+const COMMENT_BINDING = /^\s*@@\s*(?:wcs-text)?\s*:/;
+
+/** 要素に包まれていない、束縛を書いたノード（`{{ }}` のあるテキスト、束縛のコメント）か */
+function isBareBinding(node: Node): boolean {
+  return node.nodeType === 3 ? (node as Text).data.includes("{{")
+    : node.nodeType === 8 && COMMENT_BINDING.test((node as Comment).data);
+}
+
 /**
- * 文書に置いたノードの要素を、範囲を持ち運ぶ宣言付きで binder へ渡す（挿入の後に渡す — D5）。
+ * 文書に置いた 1 ノードを、範囲を持ち運ぶ宣言付きで binder へ渡す（文書に居なければ渡さない）。
+ *
+ * サーバーでは、要素に包まれていないテキストの `{{ }}` も渡す。クライアントの着地のルートでは state の最初の
+ * 走査が束ねるが、サーバーではその走査が router の挿入より先に終わり、波括弧のまま出力された。binder が
+ * 受け取るのは要素だけなので、渡す間だけ要素で包む。クライアントでは渡さない（ナビゲーションでは
+ * 束ねられない — README「Where route content lives」）。
+ *
+ * 二度は束ねない: state は束ねたノードを新しいノードで置き換えるので、元のノードは文書に居ない（値に
+ * `{{` があっても、マークアップとして読まれない）。state がまだマウントしていなければ、包みは外れた後で
+ * 捨てられ、テキストは最初の走査が拾う。
+ */
+export function offerNode(node: Node): void {
+  if (!node.isConnected) return;
+  if (node.nodeType === 1) {
+    bindSubtree(node, ROUTE_RANGE);
+  } else if (inSsr() && isBareBinding(node) && getBinder() !== null) {
+    const wrapper = document.createElement("span");
+    node.parentNode!.replaceChild(wrapper, node);
+    wrapper.appendChild(node);
+    bindSubtree(wrapper);
+    wrapper.replaceWith(...Array.from(wrapper.childNodes));
+  }
+}
+
+/**
+ * 文書に置いたノードを binder へ渡す（挿入の後に渡す — D5）。
  * binder が居なければ渡さない: 保留キューに溜めず、後から来る state の最初の走査が拾う。
  */
 export function offerToBinder(nodes: Iterable<Node>): void {
   if (getBinder() === null) return;
   for (const node of nodes) {
-    if (node.nodeType === 1) {
-      bindSubtree(node, ROUTE_RANGE);
-    }
+    offerNode(node);
   }
 }
 

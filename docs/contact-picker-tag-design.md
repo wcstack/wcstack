@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/contacts`（`<wcs-contacts>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 > **⚠ 更新（architecture-hardening 昇格）**: 本書が `@wcstack/share` から継承した
 > 単一 `_gen` 世代ガードと `_api()` ヘルパーは、共有 io-core（`OperationLane` +

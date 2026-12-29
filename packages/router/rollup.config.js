@@ -21,6 +21,13 @@ const autoDeclaration = () => ({
   },
 });
 
+// `bootstrap()` of src/server-lite.ts loads the package itself, the built file beside dist/server-lite.js: only a page
+// drawn with a DOM needs it, and its classes must be evaluated there.
+const besideIndex = () => ({
+  name: 'wcstack-beside-index',
+  resolveId: (id) => (id === './exports.js' ? { id: './index.esm.js', external: true } : null),
+});
+
 export default [
   // ESM build
   {
@@ -56,7 +63,25 @@ export default [
       autoDeclaration(),
     ],
   },
+  // The elements for @wcstack/server-lite: a Node module, which no page loads.
+  {
+    input: 'src/server-lite.ts',
+    output: {
+      file: 'dist/server-lite.js',
+      format: 'esm',
+      sourcemap: true,
+    },
+    plugins: [besideIndex(), json(), typescriptPlugin],
+  },
   // Type declarations
+  {
+    input: 'src/server-lite.ts',
+    output: {
+      file: 'dist/server-lite.d.ts',
+      format: 'esm',
+    },
+    plugins: [dts()],
+  },
   {
     input: 'src/exports.ts',
     output: {

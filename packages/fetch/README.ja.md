@@ -362,7 +362,7 @@ get fieldErrors() {
 | `loading` | `boolean` | リクエスト実行中は `true` |
 | `error` | `WcsFetchHttpError \| Error \| null` | HTTP またはネットワークエラー |
 | `status` | `number` | HTTP ステータスコード |
-| `objectURL` | `string \| null` | `response-type="blob"` のレスポンスに対する管理された object URL。それ以外は `null`。Core が新しいレスポンスごとと dispose 時に前の URL を revoke するため、ライフサイクル管理なしで `<img src>` に直接バインドできる |
+| `objectURL` | `string \| null` | `response-type="blob"` のレスポンスに対する管理された object URL。それ以外は `null`。新しいレスポンスごとに、5.3 からは要素が文書から外れたときにも revoke するため（5.2 までは次のレスポンスまで残った）、ライフサイクル管理なしで `<img src>` に直接バインドできる。要素のある所で表示する |
 | `errorInfo` | `WcsIoErrorInfo \| null` | 直近の失敗の serializable な taxonomy（安定 `code` / `phase` / `recoverable`）、または `null`。追加的で `error` の shape は不変。`wcs-fetch:error-info-changed` を発火 |
 
 > **注意:** HTTP エラー時は `value` が `null` にリセットされ、`status` にエラーコードが
@@ -382,7 +382,7 @@ HTML、JS、または `@wcstack/state` バインディングからリクエス�
 | `trigger` | `boolean` | 単方向の実行トリガー |
 | `manual` | `boolean` | 接続時 / URL 変更時の自動実行を無効化 |
 
-**`null` と `undefined`。** 属性に対応する入力（`url`・`method`・`target`・`manual`・`responseType`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`body` はどちらも「JS の body なし」、`trigger` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`url`・`method`・`target`・`manual`・`responseType`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。`body` はどちらも「JS の body なし」、`trigger` はどちらも無視します。
 
 ### コマンドに url を渡す
 
@@ -403,7 +403,7 @@ save() {
 
 - `url` はその要求のものです: 文字列、または（4.26 から）`URL`。渡さないとき、またはそれ以外のものがその位置にあるときは、要素自身の `url` を取りに行き（無ければ何もしません）、`init` は無視します。`onclick: $command.x` のバインディングが先頭に渡すイベントと空文字は、黙って無視します。4.26 から、それ以外の値 —— 数やオブジェクト（url の位置に emit した行の id など）—— は `[wcs/fetch-url-argument]` を警告し、何を渡したかを言います（要素ごと・値の種類ごとに 1 回）。4.25 までは何も言わず、要素に `url` が無ければ何も起きませんでした。
 - `init.method` は要素の `method` の代わりになり、`init.headers` は `<wcs-fetch-header>` のヘッダに足され（同じ名前は置き換え）、`init.body` は要素の `body` の代わりに送られます。そのとき要素の `body` は次の要求まで残ります。
-- **なぜあるのか。** コマンドは、同じ更新のバインディングより先に走ります。`url: pageUrl; command.fetch: $command.load` と書き、ハンドラが `pageUrl` の読む値を変えて同時に `load` を emit すると、変更**前**の url を取りに行きます —— 一覧が 1 ページ遅れ、何も知らせません。url をコマンドに渡すか、`url` を先に書いて `trigger` で実行してください（バインディングは書いた順に適用されます）。4.23 までの `fetch()` は引数を無視しました。
+- **なぜあるのか。** `@wcstack/state` 4.x まで、コマンドは同じ更新のバインディングより先に走りました。`url: pageUrl; command.fetch: $command.load` と書き、ハンドラが `pageUrl` の読む値を変えて同時に `load` を emit すると、変更**前**の url を取りに行きました —— 一覧が 1 ページ遅れ、何も知らせませんでした。5.0 からは、emit の前に書いた要素の入力を state が先に当てるので、この形でも新しい url を取りに行きます。url をコマンドに渡す形は、どの版でも動きます。4.23 までの `fetch()` は引数を無視しました。
 - こうして渡した url は「最後に取りに行った url」として数えます: その後で同じ url を要素に書くバインディングが、もう一度取りに行くことはありません。
 
 ## `:state()` による CSS スタイリング
@@ -564,7 +564,7 @@ URL 変更時にリクエストが進行中の場合、前のリクエストは�
 > 同期的に読むと、自動 fetch ではなく初期の解決済み Promise を掴みます。明示的な
 > トリガ（`fetch()`、`trigger`、`fetch` コマンド）は影響を受けず、即時実行のままです。
 
-要素が後から始めた要求 — 接続の後に束縛が書いた `url` — を待つには `pendingPromise` を読みます: 実行中（または始める直前）の要求で、成功でも失敗でも決着します。無ければ `null` です。4.3 から、[`@wcstack/server`](../server/README.ja.md#カスタム要素の待機) はページを直列化する前にこれを待ちます（クラスが `static hasPendingPromise = true` を宣言します）。
+要素が後から始めた要求 — 接続の後に束縛が書いた `url` — を待つには `pendingPromise` を読みます: 実行中（または始める直前）の要求で、成功でも失敗でも決着します。無ければ `null` です。4.3 から、[`@wcstack/server`](../server/README.ja.md#カスタム要素の待機) はページを直列化する前にこれを待ちます（クラスが `static hasPendingPromise = true` を宣言します）。 5.2 から、[`@wcstack/server-lite`](../server-lite/README.ja.md#wcs-fetch-と-wcs-router) が、`@wcstack/fetch/server-lite` の `fetchElements` を使って、同じことを DOM なしで行います。
 
 ## プログラムからの利用
 
@@ -687,6 +687,25 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 
 `authHeader` が `null` の間、要求は `Authorization` ヘッダ無しで出る。**state の値（トークンや id）が要る要求は、`url` も state から渡す**（`data-wcs="url: meUrl"` と、トークンが揃うまで `null` を返す getter）。I/O のパッケージは `@wcstack/state` より先に読み込まれるので、`url` をリテラルで書いた `<wcs-fetch>` は、ページの読み込みで state がヘッダを入れる前に要求を出す — ルートの中身の中でも同じ。
 
+### `<wcs-fetch-defaults>`
+
+5.1 から。ページのすべての `<wcs-fetch>` の、同じオリジンへの要求に足すヘッダーです。サーバーが応答を選ぶ `Accept` や、CSRF のトークンに使います。`<wcs-fetch-header>` を直下に入れて、`<body>` の始めの方に置きます:
+
+```html
+<wcs-fetch-defaults>
+  <wcs-fetch-header name="Accept" value="application/json"></wcs-fetch-header>
+  <wcs-fetch-header name="X-CSRF-Token" data-wcs="value: csrfToken"></wcs-fetch-header>
+</wcs-fetch-defaults>
+```
+
+- **同じオリジンだけ。** スキーム・ホスト・ポートのどれかが違う要求には足しません。`url` が変わったせいでトークンが第三者へ渡ることはありません。URL はブラウザと同じに解決します（`<base href>` も見ます）。別のオリジンへの要求のヘッダーは、その `<wcs-fetch>` に書いてください。リダイレクトはブラウザがたどります: 要求のヘッダーは、ほかのヘッダーと同じく、別のオリジンへのリダイレクトにも付いて行きます（`Authorization` を除く）。
+- 文書全体に効きます。shadow root の中の要素と、`<wcs-infinite-scroll>` の要求にも効きます。`<wcs-upload>` は読みません: `<wcs-upload-header>` を使ってください。
+- 同じ名前なら、`<wcs-fetch>` 自身の `<wcs-fetch-header>` が既定に勝ち、コマンドの `init.headers` がその両方に勝ちます。名前の大文字・小文字は問いません。
+- 要求を始めるときに読むので、束ねた値はその時点のものです。`value` の無いヘッダーは送りません。`<wcs-fetch-defaults>` が複数あれば、後につながったものが勝ちます。
+- 再試行はしません: 401 や 419 は、今までどおり `error` に入ります。
+
+Laravel は、`Accept` が JSON を求めていないと、検証の失敗に 422 ではなくリダイレクトで答えます。上のヘッダーが無いと、その行き先のページが成功として届きます。
+
 ### `<wcs-fetch-body>`
 
 リクエストボディを定義。`<wcs-fetch>` の子要素として配置。
@@ -709,7 +728,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 </wcs-fetch>
 ```
 
-**タグを自分で定義するとき。** `@wcstack/fetch/auto` は 4 つのタグをすべて定義します。タグを自分で定義するページ — autoloader の包みのモジュールや、スコープ付きのレジストリ — は、補助のタグも定義する必要があります。4.6 から、パッケージはそのクラス `WcsFetchHeader` と `WcsFetchBody` を、`WcsFetch` と `WcsInfiniteScroll` と並べて出します。定義されていない `<wcs-fetch-header>` や `<wcs-fetch-body>` は素の要素で、そのヘッダーや本文は送られません。そのとき `<wcs-fetch>` が 1 回警告します（`[wcs/fetch-helper-undefined]`）。autoloader では、`/auto` を読み込む包みがタグをまとめて定義します（[autoloader の README](../autoloader/README.ja.md#wcstack-自身のタグを読み込む)）。
+**タグを自分で定義するとき。** `@wcstack/fetch/auto` はパッケージのタグをすべて定義します。タグを自分で定義するページ — autoloader の包みのモジュールや、スコープ付きのレジストリ — は、補助のタグも定義する必要があります。4.6 から、パッケージはそのクラス `WcsFetchHeader` と `WcsFetchBody`（5.1 からは `WcsFetchDefaults` も）を、`WcsFetch` と `WcsInfiniteScroll` と並べて出します。定義されていない `<wcs-fetch-header>` や `<wcs-fetch-body>` は素の要素で、そのヘッダーや本文は送られません。そのとき `<wcs-fetch>` が 1 回警告します（`[wcs/fetch-helper-undefined]`）。autoloader では、`/auto` を読み込む包みがタグをまとめて定義します（[autoloader の README](../autoloader/README.ja.md#wcstack-自身のタグを読み込む)）。
 
 ## wc-bindable-protocol
 
@@ -964,6 +983,7 @@ bootstrapFetch({
     fetch: "wcs-fetch",
     fetchHeader: "wcs-fetch-header",
     fetchBody: "wcs-fetch-body",
+    fetchDefaults: "wcs-fetch-defaults",
   },
 });
 ```

@@ -50,13 +50,15 @@ interface Feature {
  *   starts to bind its root, each marked control there that state then binds gets back what it had, told to
  *   state.
  * - A submit went out as the browser's own: a GET to the page with the fields — the password too — in the URL
- *   and the history (the family-ledger and router-auth seam apps). A form whose `onsubmit` the page prevents
- *   (`onsubmit#prevent`) is never sent by the browser, bound or not: the document hears every submit first.
+ *   and the history (the family-ledger and router-auth seam apps). A form whose submit state prevents
+ *   (`onsubmit#prevent`, and since 5.0 an `onsubmit:` on a form that names neither `action` nor `method` — see
+ *   early) is never sent by the browser, bound or not: the document hears every submit first.
  *   One submitted before its root was bound is submitted again right after, with the user's values back.
  *
  * "Told to state" is an `input` event (and, where a binding may hear that one, a `change` event) that
  * does not bubble, dispatched on the control: its two-way binding hears it as it hears the user — through
- * its input filters, on its `#on<event>`, or not at all (`#ro`) — and a handler bound above it does not.
+ * its input filters, on its `#on<event>`, or not at all (`#ro`) — and a handler bound above it does not (since
+ * 5.0 an `on*:` handler bound on the control itself does: it listens there; up to 4.x it was delegated).
  *
  * The core is not involved (0 B): the bindings are seen where they are applied (Engine.applyBinding, wrapped),
  * the rest are listeners on the root. Nothing of the core is imported but the hooks: an add-on that imports

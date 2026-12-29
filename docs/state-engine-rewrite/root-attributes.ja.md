@@ -1,4 +1,5 @@
 # state エンジン再設計 — 分割エントリと設定を、root の `<wcs-state>` の属性や状態の `$config`・`$features` で指定する（検討）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 作成 2026-09-28。対象は `research/state-engine` の `9d3ce6f0`（`packages/state-next`）。§9〜§12 は同じ日の続き（`fc3b5771` の後）。
 

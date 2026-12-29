@@ -65,11 +65,11 @@ export class Pattern {
     this.parent = parent;
     this.last = last;
     // the parent's list table, plus our own when we are a wildcard segment
-    const lists: (Pattern | null)[] = parent === null ? [null] : parent.lists.slice();
+    const lists: (Pattern | null)[] = parent ? parent.lists.slice() : [null];
     const w = last === WILDCARD;
     if (w) lists.push(parent);
     this.depth = lists.length - 1;
-    this.tail = w ? [] : parent === null ? [last] : [...parent.tail, last];
+    this.tail = w ? [] : parent ? [...parent.tail, last] : [last];
     this.lists = lists;
   }
 
@@ -106,7 +106,7 @@ export class Pattern {
   /** true when `this` is `ancestor` or lies under it. */
   isUnder(ancestor: Pattern): boolean {
     let p: Pattern | null = this;
-    while (p !== null) {
+    while (p) {
       if (p === ancestor) return true;
       p = p.parent;
     }
@@ -144,7 +144,7 @@ export class PatternTable {
 
   get(path: string): Pattern {
     let p = this.byPath.get(path);
-    if (p !== undefined) return p;
+    if (p) return p;
     const i = path.lastIndexOf(".");
     const parent = i < 0 ? null : this.get(path.slice(0, i));
     p = new Pattern(path, path.slice(i + 1), parent);
@@ -178,7 +178,7 @@ const literalCache = new Map<string, ParsedPath>();
 
 export function parsePath(path: string): ParsedPath {
   const cached = literalCache.get(path);
-  if (cached !== undefined) return cached;
+  if (cached) return cached;
   let literal = true;
   const segs = path.split(".");
   const indexes: number[] = [];

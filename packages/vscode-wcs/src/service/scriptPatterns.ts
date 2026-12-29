@@ -78,7 +78,7 @@ export function chainToDotted(chain: string): string {
  * （bracket-only チェーン担当）の相補境界の判定に使う。
  */
 export function hasDotSegment(chain: string): boolean {
-  return /[.]/.test(chain.replace(/\s*(?:\?\.)?\s*\[[^\[\]]+\]/g, ''));
+  return /[.]/.test(chain.replace(/\s*(?:\?\.)?\s*\[[^[\]]+\]/g, ''));
 }
 
 /** ルートが `$` 始まり（$streams / $getAll 等の API 名前空間）なら検出対象外。 */

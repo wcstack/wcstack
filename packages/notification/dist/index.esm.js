@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-notifytarget",
-    tagNames: {
-        notify: "wcs-notify",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,61 +19,75 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Internal, mutable live config used by the components/autoTrigger (they read it
-// at call time so setConfig() takes effect without re-import). Typed as the
-// readonly IConfig at the export boundary — the `as IConfig` is a compile-time
-// view only and does NOT freeze the object, so this export must stay
-// package-internal (it is not re-exported from exports.ts). Public consumers get
-// the deep-frozen clone from getConfig() instead.
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapNotification` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/notification] bootstrapNotification: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/notification","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-notifytarget",
+    tagNames: {
+        notify: "wcs-notify",
+    },
+}, "[@wcstack/notification] bootstrapNotification");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/notification","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -116,51 +132,16 @@ function featureUnavailableMessage(what, feature, reason) {
             `or an <iframe> without allow="${feature}". The browser's site settings cannot change that.`;
 }
 
-/**
- * notificationCapabilities.ts
- *
- * Notification node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。notification は監視(permission)と操作(notify/close)を 1 タグに併せ持つが、
- * 競合する非同期 operation の lane は持たない(show は最新値で上書きされる momentary な
- * 送出)ため、lane は採用せず error taxonomy(errorInfo)のみを追加する。
- *
- * sensor family と異なり、NotificationCore の error detail の `.error` は既に安定コード
- * (`this._err(code, message)` が産出する `"unsupported"` / `"not-granted"` /
- * `"invalid-title"` / `"show-failed"` / `"no-service-worker"`)であり、Error.name ではない。
- * したがって derivation は `.error` コードを taxonomy に写すだけの純粋な map である。
- * 想定外のコードは防御的に `notify-error` へ畳む。
- */
-/** 安定した notification error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-notify>`. */
 const WCS_NOTIFY_ERROR_CODE = {
-    /** Notifications API 非対応(`globalThis.Notification` 不在)。 */
     CapabilityMissing: "capability-missing",
-    /** 権限が granted でない状態での notify()。 */
     NotAllowed: "not-allowed",
-    /** notify() に非文字列 title が渡された。 */
     InvalidArgument: "invalid-argument",
-    /** notification の生成 / 表示に失敗した(constructor 例外 / onerror / SW show reject)。 */
     ShowFailed: "show-failed",
-    /** SW backend が必要だが `navigator.serviceWorker` が不在。 */
     NoServiceWorker: "no-service-worker",
-    /** その他 / 想定外の error code に対する防御的 fallback。 */
     NotifyError: "notify-error",
 };
-/**
- * notification の失敗を serializable な error taxonomy に写す。引数は
- * `wcs-notify:error` の detail(`{ error, message }`)そのもの。`.error` は
- * `NotificationCore._err()` が付与した安定コードで、Error.name ではない。
- *
- * - `"unsupported"` は開始前の能力欠如 → phase="probe" / capability-missing。
- * - `"not-granted"` / `"invalid-title"` は show 手前の前提条件違反(権限・引数)→
- *   phase="start" / not-allowed・invalid-argument。
- * - `"show-failed"` は show 実行中の失敗 → phase="execute" / show-failed。
- * - `"no-service-worker"` は SW backend 要求時の transport 欠如 → phase="execute" /
- *   no-service-worker。
- * - それ以外(未知コード)は防御的に phase="execute" / notify-error。
- *
- * いずれも retry で自動回復しない(recoverable=false)。
- */
+/** Map a `NotificationCore` error detail (`{ error, message }`) to `WcsIoErrorInfo`. */
 function deriveNotifyErrorInfo(error) {
     const { error: code, message } = error;
     switch (code) {
@@ -225,9 +206,12 @@ class NotificationCore extends EventTarget {
             { name: "closed", event: "wcs-notify:close", semantics: "event", getter: (e) => e.detail },
             { name: "shown", event: "wcs-notify:show", semantics: "event", getter: (e) => e.detail },
         ],
+        // `requires` (wc-bindable 0.11, a declaration — stable in 1.0): `notify` without the permission is refused
+        // (`[wcs/command-not-ready]`). A binder makes the call whatever it names; the hint is for tooling and diagnostics.
+        // The element inherits these commands.
         commands: [
             { name: "request", async: true },
-            { name: "notify" },
+            { name: "notify", requires: ["granted"] },
             { name: "close" },
             { name: "closeAll" },
         ],
@@ -265,6 +249,10 @@ class NotificationCore extends EventTarget {
     // so its tags are tracked separately and closed via registration.getNotifications().
     _constructed = new Map();
     _swTags = new Set();
+    // The last Service Worker call of each tag that has not ended yet. Calls for one tag
+    // run in the order they were made: a notification is in getNotifications() only once
+    // it is displayed, so a close called before that would find nothing to close.
+    _swCalls = new Map();
     // Click subscription handles (SW relay).
     _channel = null;
     _serviceWorker = null;
@@ -339,6 +327,10 @@ class NotificationCore extends EventTarget {
         // observer binding both sees the classification first, mirroring the io-node
         // family.
         this._commitErrorInfo(error === null ? null : deriveNotifyErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-notify:error", {
             detail: error,
             bubbles: true,
@@ -379,8 +371,10 @@ class NotificationCore extends EventTarget {
     observe(mode = "auto") {
         this._mode = mode;
         if (!this._permissionSubscribed) {
-            this._ready = this._initPermission();
+            // Subscribed before the permission's event: a listener that disposes there takes
+            // these off too.
             this._subscribeClicks();
+            this._ready = this._initPermission();
         }
         return this._ready;
     }
@@ -431,7 +425,6 @@ class NotificationCore extends EventTarget {
         const payload = options.data;
         const data = { __wcsId: tag, payload };
         const backendOptions = { ...options, tag, data };
-        this._setError(null);
         this._show(title, backendOptions, tag, payload);
         return tag;
     }
@@ -512,8 +505,9 @@ class NotificationCore extends EventTarget {
                 if (gen !== this._gen)
                     return;
                 this._permissionStatus = status;
-                this._setPermission(this._normalize(status.state));
+                // Subscribed before the event: a listener that disposes there takes this off too.
                 status.addEventListener("change", this._onPermissionChange);
+                this._setPermission(this._normalize(status.state));
             }, () => {
                 if (gen !== this._gen)
                     return;
@@ -541,6 +535,8 @@ class NotificationCore extends EventTarget {
         return "prompt";
     }
     // --- Internal: showing ---
+    // The backend that takes the notification clears the failure before it, and only once
+    // the notification can be closed: a listener of that event may close it.
     _show(title, options, tag, payload) {
         if (this._mode === "sw") {
             this._showViaSw(title, options, tag, payload);
@@ -584,7 +580,9 @@ class NotificationCore extends EventTarget {
             this._emit("click", { tag, data: payload, action: "" });
         };
         n.onclose = () => {
-            this._constructed.delete(tag);
+            // A newer notification with the same tag has replaced this one: it stays tracked.
+            if (this._constructed.get(tag) === n)
+                this._constructed.delete(tag);
             if (gen !== this._gen)
                 return;
             this._emit("close", { tag, data: payload, action: "" });
@@ -594,6 +592,7 @@ class NotificationCore extends EventTarget {
                 return;
             this._setError(this._err("show-failed", "The notification failed to display."));
         };
+        this._setError(null);
         return true;
     }
     _showViaSw(title, options, tag, payload) {
@@ -608,7 +607,7 @@ class NotificationCore extends EventTarget {
         // bail before showNotification on a stale gen — a notify() issued while
         // connected still shows. The stale-gen guards only suppress dispatching the
         // observable `show` / `error` back onto a torn-down element.
-        sw.ready
+        this._callSw(tag, () => sw.ready
             .then((registration) => registration.showNotification(title, options))
             .then(() => {
             if (gen !== this._gen)
@@ -619,7 +618,17 @@ class NotificationCore extends EventTarget {
             if (gen !== this._gen)
                 return;
             this._setError(this._err("show-failed", "ServiceWorkerRegistration.showNotification() failed."));
+        }));
+        this._setError(null);
+    }
+    // Run `call` (which never rejects) after the earlier calls for `tag`.
+    _callSw(tag, call) {
+        const before = this._swCalls.get(tag);
+        const ended = (before ? before.then(call) : call()).then(() => {
+            if (this._swCalls.get(tag) === ended)
+                this._swCalls.delete(tag);
         });
+        this._swCalls.set(tag, ended);
     }
     // Close the SW notification(s) carrying `tag`. Always scoped to a single tag —
     // both callers (close / closeAll) iterate their own tracked tags, so the whole
@@ -628,14 +637,14 @@ class NotificationCore extends EventTarget {
         const sw = navigator.serviceWorker;
         if (!sw)
             return;
-        sw.ready.then((registration) => {
+        this._callSw(tag, () => sw.ready.then((registration) => {
             return registration.getNotifications({ tag }).then((list) => {
                 for (const n of list)
                     n.close();
             });
         }).catch(() => {
             // Closing is best-effort; a failure to enumerate is not surfaced.
-        });
+        }));
     }
     // --- Internal: click relay (SW) ---
     _subscribeClicks() {
@@ -815,6 +824,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -914,8 +990,8 @@ class WcsNotify extends HTMLElement {
     constructor() {
         super();
         this._core = new NotificationCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-notify:permission-change": (d) => ({
                 granted: d === "granted", denied: d === "denied",
                 prompt: d === "prompt", unsupported: d === "unsupported",
@@ -928,55 +1004,13 @@ class WcsNotify extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     // Input setters never let setAttribute stringify null / undefined: `null`
     // removes the attribute (the default — no option, `mode` "auto"), `undefined`
     // restores the attribute the element started with (wc-bindable producer
-    // guidance P1; React 19 and a direct assignment deliver it, @wcstack/state
-    // does not).
+    // guidance P1; @wcstack/state, React 19 and a direct assignment deliver it).
     get mode() {
         const m = this.getAttribute("mode");
         return (m === "sw" || m === "constructor") ? m : "auto";
@@ -1055,10 +1089,10 @@ class WcsNotify extends HTMLElement {
     }
     set notice(value) {
         // Reactive: writing a new value shows it. `manual` mutes the path entirely
-        // (the imperative `notify` command still works). @wcstack/state never writes
-        // `undefined`, but a wc-bindable applier writes it after a value (applier
-        // profile A2; React 19 does too), and a direct assignment can: "no value" is
-        // not a notice, so null/undefined are a no-op.
+        // (the imperative `notify` command still works). A wc-bindable applier
+        // writes `undefined` after a value (applier profile A2; @wcstack/state and
+        // React 19 do), and a direct assignment can: "no value" is not a notice, so
+        // null/undefined are a no-op.
         if (value == null)
             return;
         if (this.manual)
@@ -1147,7 +1181,7 @@ class WcsNotify extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

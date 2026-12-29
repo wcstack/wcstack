@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/picture-in-picture`（`<wcs-pip target="...">`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`packages/picture-in-picture`、`PipCore` + Shell `WcsPip`）。本文書は実装前の論点整理と決定事項のスナップショットであり、実装との差分は各節の追記で訂正済み。
 - **対象 WebAPI**: Picture-in-Picture API（`HTMLVideoElement.requestPictureInPicture()` / `document.exitPictureInPicture()` / `document.pictureInPictureElement` / `enterpictureinpicture` / `leavepictureinpicture`）。※`exitPictureInPicture()`は`HTMLVideoElement`ではなく`document`のメソッド（`PipCore._exitPictureInPictureFn()`参照）。

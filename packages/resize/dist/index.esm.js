@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        resize: "wcs-resize",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,50 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapResize` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/resize] bootstrapResize: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/resize","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        resize: "wcs-resize",
+    },
+}, "[@wcstack/resize] bootstrapResize");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/resize","version":"5.3.0"};
 
 /**
  * Headless element-size primitive. A thin, framework-agnostic wrapper around the
@@ -412,6 +439,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -515,7 +609,9 @@ class WcsResize extends HTMLElement {
             { name: "round", attribute: "round" },
             { name: "once", attribute: "once" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // Core の commands をそのまま継承（単一情報源）。<wcs-intersect>/<wcs-sse> と同型。
         // spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
@@ -530,8 +626,8 @@ class WcsResize extends HTMLElement {
     constructor() {
         super();
         this._core = new ResizeCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-resize:observing-changed": (d) => ({ observing: d === true }),
         });
     }
@@ -546,48 +642,7 @@ class WcsResize extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     //
@@ -595,7 +650,7 @@ class WcsResize extends HTMLElement {
     // target is a selector that matches nothing, so nothing would be observed):
     // `null` removes the attribute (the default), `undefined` restores the
     // attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     get target() {
         return this.getAttribute("target") ?? "";
     }
@@ -792,7 +847,7 @@ class WcsResize extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.addEventListener("wcs-resize:change", this._onChange);
         this._scheduleObserve();

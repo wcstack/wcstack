@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -184,7 +195,7 @@ interface WcsMidiInputs {
 
 declare function bootstrapMidi(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Web MIDI primitive: a framework-agnostic wrapper around
@@ -305,7 +316,6 @@ declare class MidiCore extends EventTarget {
     private _setConnected;
     private _setPermission;
     private _setError;
-    private _commitErrorInfo;
 }
 
 /**
@@ -331,8 +341,6 @@ declare class WcsMidi extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get input(): string;
     set input(value: string | null | undefined);
     get output(): string;
@@ -392,46 +400,14 @@ declare function parseMessage(data: Uint8Array | number[]): IMidiParsed;
 /** Message kinds a caller may want to filter on, exported for tooling. */
 declare const MIDI_MESSAGE_TYPES: readonly MidiMessageType[];
 
-/**
- * midiCapabilities.ts
- *
- * Web MIDI 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)
- * から import する。
- *
- * この node の失敗は 2 箇所からしか来ない:
- *   1. `requestMIDIAccess()` の rejection — 権限拒否・API 不在・sysex 拒否。
- *   2. `MIDIOutput.send()` の throw — 不正なメッセージ・切断済みポート。
- * `_setError` は screen-orientation と同じ discriminator 技法で、synthetic な
- * `"unsupported"` / `"send"` ヒントと caught された `Error.name` を弁別する
- * (message の文言に依存した分岐を作らない)。
- */
-
-/** 安定した midi error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-midi>`. */
 declare const WCS_MIDI_ERROR_CODE: {
-    /** `navigator.requestMIDIAccess` 自体が不在(synthetic "unsupported")。 */
     readonly CapabilityMissing: "capability-missing";
-    /**
-     * `SecurityError` / `NotAllowedError` — ユーザーが拒否した、あるいは
-     * permissions policy / 非 secure context で許可されない。retry では回復しない。
-     */
     readonly NotAllowed: "not-allowed";
-    /** その他の `requestMIDIAccess()` 失敗。fresh な request は成功しうる。 */
     readonly AccessError: "access-error";
-    /** `MIDIOutput.send()` の失敗(不正なメッセージ / 切断済みポート)。 */
     readonly SendFailed: "send-failed";
 };
-/**
- * Web MIDI の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:
- * - `"unsupported"` — API 不在 → phase="probe" / capability-missing。
- * - `"send"` — 送信失敗 → phase="execute" / send-failed。recoverable(ポートが
- *   戻れば成功しうる)。
- * - `SecurityError` / `NotAllowedError` — 拒否 → phase="start" / not-allowed。
- * - それ以外(`AbortError`、生の throw、`.name` 欠如等) → phase="start" /
- *   access-error。
- */
+/** Map a Web MIDI error discriminator (`"unsupported"`, `"send"`, or `Error.name`) to `WcsIoErrorInfo`. */
 declare function deriveMidiErrorInfo(name: string | undefined, message: string): WcsIoErrorInfo;
 
 declare global {

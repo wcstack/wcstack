@@ -1,4 +1,5 @@
 # state エンジン再設計 — config の分割・`$behavior`・`$features`・`features` 属性の実装計画
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 作成 2026-09-30。対象は `research/state-engine` の `23debc13`（`packages/state-next`）。検討は [root-attributes.ja.md](./root-attributes.ja.md)。
 

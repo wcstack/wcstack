@@ -35,6 +35,16 @@ export interface WcsWsError {
 }
 
 /**
+ * How the last connection ended: a `CloseEvent`'s three members as a plain object. A connection the element closed
+ * itself is told too — `close()` as 1000 (or the code it was given), `stale-after` as 4000 `"stale"`.
+ */
+export interface WcsWsCloseInfo {
+  code: number;
+  reason: string;
+  wasClean: boolean;
+}
+
+/**
  * Value types for WebSocketCore (headless) — the async state properties.
  */
 export interface WcsWsCoreValues<T = unknown> {
@@ -44,6 +54,8 @@ export interface WcsWsCoreValues<T = unknown> {
   error: WcsWsError | Event | null;
   /** Additive failure taxonomy derived from `error` (stable code / phase / recoverable). */
   errorInfo: WcsIoErrorInfo | null;
+  /** How the last connection ended, or null before one has. Kept while the next one opens. */
+  closeInfo: WcsWsCloseInfo | null;
   readyState: number;
 }
 
@@ -60,6 +72,10 @@ export interface WcsWsInputs {
   protocols: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
+  reconnectOn: string;
   maxReconnects: number;
   binaryType: BinaryType;
   manual: boolean;
@@ -72,6 +88,10 @@ export interface WcsWsCoreCommands {
     protocols?: string | string[];
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
+    reconnectOn?: string;
     maxReconnects?: number;
     binaryType?: BinaryType;
     staleAfter?: number;

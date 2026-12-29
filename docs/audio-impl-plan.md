@@ -1,4 +1,5 @@
 # Implementation plan: `@wcstack/midi` → `@wcstack/audio`
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: ✅ complete (2026-08-03). Phases A through E all landed.
   - **Phase A** `@wcstack/midi`: 127 tests / coverage 100-100-100-100 / no conformance deviations

@@ -76,6 +76,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -103,12 +114,14 @@ interface ITagNames {
     readonly fetch: string;
     readonly fetchHeader: string;
     readonly fetchBody: string;
+    readonly fetchDefaults: string;
     readonly infiniteScroll: string;
 }
 interface IWritableTagNames {
     fetch?: string;
     fetchHeader?: string;
     fetchBody?: string;
+    fetchDefaults?: string;
     infiniteScroll?: string;
 }
 interface IConfig {
@@ -182,7 +195,7 @@ interface WcsFetchCommandInit {
 
 declare function bootstrapFetch(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Trusted Types (`require-trusted-types-for 'script'`) 対応。正本は docs/csp.md §7。
@@ -269,7 +282,7 @@ declare class FetchCore extends EventTarget {
      * `web.abort-controller` is missing. Dev / sidecar view.
      */
     get platformAssessment(): PlatformAssessment;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     private _setLoading;
     private _setError;
@@ -304,8 +317,6 @@ declare class Fetch extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get url(): string;
     set url(value: string | null | undefined);
     get method(): string;
@@ -360,13 +371,6 @@ declare class Fetch extends HTMLElement {
      */
     private _scheduleAutoFetch;
     /**
-     * The url changed and the request it starts is a change (POST, PUT, …) with no
-     * body: the method stays, and the body was sent once with the previous request.
-     * One element that both loads (by url) and posts (by method + body + trigger)
-     * sent an empty POST on every navigation after the first post, without a word
-     * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
-     */
-    /**
      * A `trigger` written while `url` is empty does nothing (timing-and-firing-contract §1.5),
      * and said nothing: a `trigger` before `url` in one `data-wcs` (bindings apply in the
      * order written), a url that state has not computed yet. Said once per outage
@@ -382,6 +386,13 @@ declare class Fetch extends HTMLElement {
      * fw-inventory). Said once per element.
      */
     private _warnUndefinedHelper;
+    /**
+     * The url changed and the request it starts is a change (POST, PUT, …) with no
+     * body: the method stays, and the body was sent once with the previous request.
+     * One element that both loads (by url) and posts (by method + body + trigger)
+     * sent an empty POST on every navigation after the first post, without a word
+     * (docs/seam-apps.md, ssr-news; docs/mistake-catalogue.md).
+     */
     private _warnUnsafeAutoFetch;
     /**
      * `body` is a one-shot input: sent with one request, then gone. A request that changes data (POST, PUT,
@@ -405,8 +416,9 @@ declare class Fetch extends HTMLElement {
      *
      * `url` and `init` are for this request only — the element's attributes do not change. They are what a command
      * token carries (`this.$command.load.emit("/api/users", { method: "GET" })` with `command.fetch: $command.load`):
-     * a command runs before the bindings of its update, so a `url` written in the same handler has not reached the
-     * element yet, and the request went to the one before (docs/seam-apps.md, town-archive). `init` takes `method`,
+     * up to @wcstack/state 4.x a command ran before the bindings of its update, so a `url` written in the same handler had
+     * not reached the element yet, and the request went to the one before (docs/seam-apps.md, town-archive; 5.0 applies
+     * the element's inputs written before the emit first). `init` takes `method`,
      * `headers` (added to the `<wcs-fetch-header>` ones, replacing a same name) and `body` (in place of the
      * element's, which is then kept for the next request). `url` is a non-empty string or a `URL`. Anything else in
      * its place is not this request's url, and `init` is ignored with it: the event an `on…: $command.x` binding
@@ -548,6 +560,24 @@ declare class FetchBody extends HTMLElement {
 }
 
 /**
+ * `<wcs-fetch-defaults>`: the `<wcs-fetch-header>`s directly in it go with every `<wcs-fetch>` request of the document to
+ * the page's own origin (issue #832) — an `Accept` a server decides its answer by, a CSRF token. Read when a request
+ * starts, so a bound `value:` is the one of that moment. A `<wcs-fetch>`'s own header, and a command's `init.headers`,
+ * replace one of the same name.
+ *
+ * Another origin gets none: a CSRF token or a session's header must not reach a third party because a url changed. Give
+ * such a request its headers in its own `<wcs-fetch>`.
+ *
+ * It declares no `wcBindable`, as `<wcs-fetch-header>` does not.
+ */
+declare class FetchDefaults extends HTMLElement {
+    connectedCallback(): void;
+    connectedMoveCallback(): void;
+    disconnectedCallback(): void;
+    addTo(headers: Record<string, string>, onUndefined: () => void): void;
+}
+
+/**
  * fetchCapabilities.ts
  *
  * fetch node 固有の capability registry と error code。汎用の assess 機構・型は
@@ -570,9 +600,10 @@ declare global {
         "wcs-fetch": Fetch;
         "wcs-fetch-header": FetchHeader;
         "wcs-fetch-body": FetchBody;
+        "wcs-fetch-defaults": FetchDefaults;
         "wcs-infinite-scroll": InfiniteScroll;
     }
 }
 
-export { FetchCore, TRUSTED_TYPES_POLICY_SLOT, WCS_FETCH_ERROR_CODE, Fetch as WcsFetch, FetchBody as WcsFetchBody, FetchHeader as WcsFetchHeader, InfiniteScroll as WcsInfiniteScroll, bootstrapFetch, getConfig, getTrustedTypesPolicy, setTrustedTypesPolicy };
+export { FetchCore, TRUSTED_TYPES_POLICY_SLOT, WCS_FETCH_ERROR_CODE, Fetch as WcsFetch, FetchBody as WcsFetchBody, FetchDefaults as WcsFetchDefaults, FetchHeader as WcsFetchHeader, InfiniteScroll as WcsInfiniteScroll, bootstrapFetch, getConfig, getTrustedTypesPolicy, setTrustedTypesPolicy };
 export type { FetchRequestOptions, IWcsTrustedTypesPolicy, IWritableConfig, IWritableTagNames, WcsFetchCommandInit, WcsFetchCoreValues, WcsFetchHttpError, WcsFetchValues, WcsIoErrorInfo, WcsIoErrorPhase };

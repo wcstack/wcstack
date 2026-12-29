@@ -1,4 +1,5 @@
 # Design note: `@wcstack/screen-orientation` (`<wcs-screen-orientation>`)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: implemented. This document is a snapshot of the questions and decisions worked through before implementation, kept afterwards as a reference for the design intent. Note that the `@` notation below (`hidden@!portrait`, `hidden@!landscape`) is pseudo-syntax for explanation and not actual `data-wcs` syntax (`!` negation does not exist in state; the implementation uses the `|not` filter — see README.md/README.ja.md).
 - **The Web API**: the Screen Orientation API (`screen.orientation`, `ScreenOrientation`'s `change` event, `.type` / `.angle` / `.lock(type)` / `.unlock()`)

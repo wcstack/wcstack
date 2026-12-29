@@ -31,6 +31,8 @@ app.unmount();
 npm install -D @wcstack/testing @wcstack/state @wcstack/server vitest happy-dom
 ```
 
+Since 5.0 the package declares Node 22 or later (`engines`).
+
 `@wcstack/state` and `@wcstack/server` are peers: `mount()` registers the elements from state and waits with server's `waitForReady` — the same stabilization loop `renderToString` uses before serializing, so `<wcs-router>`'s first route, a `$connectedCallback` that inserts more elements, and `<wcs-state>`'s binding construction are all covered by one call. Under vitest, set `environment: 'happy-dom'` and nothing else is needed; in bare Node, see `installDom()`.
 
 ## API
@@ -137,6 +139,8 @@ Dispatches an `Event` (or a `CustomEvent` when `init.detail` is given), bubbling
 ### `installDom(options?) → Promise<() => Promise<void>>`
 
 For runners without a DOM environment: creates a happy-dom `Window` (`options.url`, default `http://localhost/`) — or takes `options.window` — and installs its globals with server's `installGlobals`. The returned function restores the globals and closes the window. Import `@wcstack/state` (and any other wcstack package) **after** calling it: element classes bind their base class at module evaluation. `happy-dom` is an optional peer, needed only here.
+
+**The server's DOM in your tests.** Since 5.2, `happy-dom` may be [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom), the fork `@wcstack/server` renders on, installed under that name: `npm install -D happy-dom@npm:@wcstack/happy-dom@21.0.4-wcs.6`. Vitest's `environment: 'happy-dom'` and `installDom()` then run on it, and a `<select>` and a `<template>` in a table are read in a test as in a render ([The DOM Library](../server/README.md#the-dom-library)). Up to 5.1, npm refuses it (`ERESOLVE`): the peer range took no prerelease. npm's `happy-dom` works as before.
 
 ```js
 import { installDom, mount, settle } from "@wcstack/testing";

@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/camera`（`<wcs-camera>` + `<wcs-recorder>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: ✅ 実装完了（2026-06-17・未リリース v1.13.1）。論点1・2・パッケージ構成はユーザー承認済。実装手順と結果は [camera-recorder-impl-plan.md](./camera-recorder-impl-plan.md) を参照。本文書は論点整理と決定事項のスナップショット。
 - **対象 WebAPI**: Media Capture and Streams（`navigator.mediaDevices.getUserMedia()`、`MediaStream`、`MediaStreamTrack`、`enumerateDevices()`、`devicechange` イベント）＋ MediaStream Recording（`MediaRecorder`、`dataavailable`/`stop`/`error`/`pause`/`resume` イベント、`Blob`）。

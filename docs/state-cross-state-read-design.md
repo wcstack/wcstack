@@ -1,4 +1,5 @@
 # 設計: クロス state 読み取り — getter から別の `<wcs-state>` を読む
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 - **状態**: 論点整理（2026-08-27）。**初稿・未決** → **2026-09-01 に [state-mount-design.md](./state-mount-design.md) で閉じた**。本書は名前付き State（`@stateName`）を前提に越境読みを増やす案だが、v2 は名前付き State そのものを廃止して 1 rootNode 1 ツリーにする（同書 §4-2: 越境読みはツリーが 1 本になることで機能として消滅し、§0 の D1〜D12 は不要になる）。以下は記録として残す。§0 の決定レコードは提案であって合意ではない。実装前。**最初の実需を失って優先度は下がった**（下の「実需の後退」）。
 - **対象**: `@wcstack/state` の core 拡張。proxy / 依存グラフ / 名前解決 / 初期化順序に触る。updater と binding 台帳には触らない（§2 がその理由）。

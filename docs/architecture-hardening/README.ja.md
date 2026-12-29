@@ -1,4 +1,5 @@
 # wcstack アーキテクチャ難所の堅牢化
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-07-14
 - **状態**: 一部採択・実装済み。phase 0-6 の PoC 実装は完了し、phase 2（方向認識初期同期）/ phase 3

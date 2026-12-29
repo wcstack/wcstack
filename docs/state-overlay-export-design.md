@@ -1,4 +1,5 @@
 # 設計: オーバーレイ getter の公開（D10 の開放）— 自己再帰構造の派生を台帳に解かせる
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-09-07 起草。[state-mount-design.md](./state-mount-design.md) の **D10（親スコープからコンポーネント getter を読む形は v2.0 ではしない）** を 2.x で開く設計。**X2 / X3 は同日に著者が決定、公開 accessor の実装は `221ae223` でコミット済み**（branch `feat/state-overlay-export`）。本書はレビュー修正を反映（§10・§11）。制限＝X4 のキャッシュ命中時の曖昧検出、X7 の ready 待機、X8 の記録単位の完全掃除。未実施＝P4-3（静的 lint / vscode-wcs の機能追随）・P4-4（example）・P4-5（skill）。性能の計測範囲と未確認項目は §7。
 - **動機**: 自己再帰コンポーネント（木）の**描画・私有状態は v2 で成立する**が、**深さに依らない派生（`total = value + Σ children.total`）は閉じない**（§0-2 の実測）。パスは `*` の個数が固定の正規言語なので再帰を表現できず、再帰は DOM（自分自身をマウントするコンポーネント）に置くしかない。そのとき各段の式を 1 段に閉じるには「親が子オーバーレイの getter を読める」規則が要る。

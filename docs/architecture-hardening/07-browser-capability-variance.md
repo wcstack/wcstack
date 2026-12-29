@@ -1,4 +1,5 @@
 # ブラウザ capability 差の吸収
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 設計提案（未採択・未実装）
 - **対象**: permission、sensor、media、storage、screen / window、worker などブラウザ API を使う I/O タグ

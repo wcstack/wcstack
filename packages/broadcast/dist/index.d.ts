@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -137,7 +148,7 @@ interface WcsBroadcastCommands {
 
 declare function bootstrapBroadcast(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless cross-tab messaging primitive. A thin, framework-agnostic wrapper
@@ -216,9 +227,10 @@ declare class BroadcastCore extends EventTarget {
     /** Leave the channel. Idempotent — a no-op when no channel is open. */
     close(): void;
     /**
-     * Tear the Core down for a disconnected Shell: close the channel and reset the
-     * error shadow silently (no dispatch on a torn-down element). A later
-     * reconnect re-opens via the Shell's connectedCallback.
+     * Tear the Core down for a disconnected Shell: close the channel and clear
+     * `error` / `errorInfo` (dispatching their change events when an error was
+     * set, per timing-and-firing-contract §22). A later reconnect re-opens via
+     * the Shell's connectedCallback.
      *
      * Asymmetry by design: `_message` is deliberately NOT reset. `error` is
      * transient connection state — a stale error from a previous channel would be
@@ -247,8 +259,6 @@ declare class WcsBroadcast extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get name(): string;
     set name(value: string | null | undefined);
@@ -267,22 +277,10 @@ declare class WcsBroadcast extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * broadcastCapabilities.ts
- *
- * Broadcast node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。BroadcastChannel の post / message は concurrent-independent(競合しない)
- * ため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- */
-
-/** 安定した broadcast error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-broadcast>`. */
 declare const WCS_BROADCAST_ERROR_CODE: {
-    /** BroadcastChannel コンストラクタ不在(`_unsupportedError()` の `NotSupportedError`)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** structured clone 不可な payload を post(`DataCloneError`)。呼び出し側入力の不備。 */
     readonly InvalidArgument: "invalid-argument";
-    /** その他の post / channel 失敗(DataError / InvalidStateError / "Error" fallback など)。 */
     readonly BroadcastError: "broadcast-error";
 };
 

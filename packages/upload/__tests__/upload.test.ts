@@ -42,7 +42,7 @@ describe("WcsUpload コンポーネント", () => {
   it("wcBindable inputsがShellの設定可能サーフェスを宣言している", () => {
     const inputs = WcsUpload.wcBindable.inputs!;
     expect(inputs.map(i => i.name)).toEqual(
-      ["url", "method", "fieldName", "multiple", "maxSize", "accept", "manual", "files", "trigger"]
+      ["url", "method", "fieldName", "body", "multiple", "maxSize", "accept", "manual", "files", "trigger"]
     );
   });
 
@@ -51,10 +51,13 @@ describe("WcsUpload コンポーネント", () => {
     expect(inputs.every(i => i.attribute === undefined)).toBe(true);
   });
 
-  it("wcBindable commandsをCoreからupload(async)/abortとして継承している", () => {
+  it("wcBindable commandsはCoreと同じupload(async)/abortで、要素のupload()は url と files を要る（Core は引数で受ける）", () => {
     const commands = WcsUpload.wcBindable.commands!;
     expect(commands.map(c => c.name)).toEqual(["upload", "abort"]);
     expect(commands.find(c => c.name === "upload")!.async).toBe(true);
+    expect(commands.map(c => [c.name, c.requires])).toEqual([["upload", ["url", "files"]], ["abort", undefined]]);
+    const members = [...WcsUpload.wcBindable.properties.map(p => p.name), ...WcsUpload.wcBindable.inputs!.map(i => i.name)];
+    for (const c of commands) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
   });
 
   it("trigger/filesはproperties（観測）とinputs（設定）の両方に現れる", () => {
@@ -626,6 +629,48 @@ describe("WcsUpload コンポーネント", () => {
       expect(rejections).toEqual([]);
       // finally で trigger が false にリセットされている
       expect(el.trigger).toBe(false);
+      el.remove();
+    });
+  });
+
+  describe('body="raw"（#857）', () => {
+    it("属性とプロパティで選び、知らない値は multipart。書かれた Content-Type を送り、警告しない", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const el = createElement({ url: "/put", method: "PUT", manual: "" });
+      el.innerHTML = '<wcs-upload-header name="Content-Type" value="image/x-signed"></wcs-upload-header>';
+      document.body.appendChild(el);
+      expect(el.body).toBe("multipart");
+      el.setAttribute("body", "json");
+      expect(el.body).toBe("multipart");
+      el.body = "RAW";
+      expect(el.body).toBe("raw");
+      const file = createMockFile("a.png", 10, "image/png");
+      el.files = [file];
+      void el.upload();
+      const xhr = MockXMLHttpRequest.instances[0];
+      expect(xhr.send.mock.calls[0][0]).toBe(file);
+      expect(xhr.setRequestHeader.mock.calls).toEqual([["Content-Type", "image/x-signed"]]);
+      expect(warn).not.toHaveBeenCalled();
+      el.body = null;
+      expect(el.hasAttribute("body")).toBe(false);
+      warn.mockRestore();
+      el.remove();
+    });
+
+    it("2 つ以上のファイルは送らずに error に出し、files は残す（max-size・accept の検査と同じ）", async () => {
+      const el = createElement({ url: "/put", body: "raw" });
+      document.body.appendChild(el);
+      const files = [createMockFile("a.png", 1, "image/png"), createMockFile("b.png", 1, "image/png")];
+      el.files = files;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(MockXMLHttpRequest.instances).toHaveLength(0);
+      expect(el.error.message).toContain("one file");
+      expect(el.files).toBe(files);
+
+      // 既定の multipart なら、同じ 2 つを送る
+      el.body = null;
+      void el.upload();
+      expect(MockXMLHttpRequest.instances).toHaveLength(1);
       el.remove();
     });
   });

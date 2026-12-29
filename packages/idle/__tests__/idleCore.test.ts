@@ -542,4 +542,19 @@ describe("IdleCore", () => {
       expect(core.errorInfo).not.toBeNull();
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("始まった監視が前の失敗を消す、その知らせの中の stop の後は、状態を知らせない", async () => {
+      installIdleDetector({ startImpl: () => Promise.reject(new Error("boom")) });
+      const core = new IdleCore();
+      await core.start();
+      installIdleDetector();
+      const changes: Event[] = [];
+      core.addEventListener("wcs-idle:change", (e) => changes.push(e));
+      core.addEventListener("wcs-idle:error-info-changed", () => core.stop(), { once: true });
+      await core.start();
+      expect(changes).toEqual([]);
+      expect(core.userState).toBeNull();
+    });
+  });
 });

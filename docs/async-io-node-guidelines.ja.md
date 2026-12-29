@@ -1,4 +1,5 @@
 # wcstack 非同期IOノード作成ガイドライン (Async IO Node Authoring Guidelines)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **対象**: `@wcstack` に新しい非同期IOノードパッケージ（Web API を宣言的タグ化したもの。`@wcstack/fetch` / `geolocation` / `clipboard` / `sse` / `broadcast` / `worker` / `wakelock` / `intersection` / `resize` / `speech` / `permission` / `notification` ほか）を追加する実装者
 - **状態**: 規範ドキュメント（normative）。「MUST / SHOULD / MAY」は RFC 2119 の意味で使う。新規ノードはここに反した実装をしてはならない（MUST NOT）。やむを得ず逸脱する場合は、その理由をパッケージの設計ドキュメント（`docs/<name>-tag-design.md`）に記録すること
@@ -78,7 +79,6 @@ packages/<name>/
   package.json             # "type":"module"、rollup 出力、coverage 閾値
   tsconfig.json            # ルートを extends
   rollup.config.js
-  eslint.config.js
   vitest.config.ts
   README.md / README.ja.md
 ```
@@ -134,6 +134,7 @@ private _setState(v: T): void {
 - イベントは必ず `bubbles: true`
 - `detail` には新しい値**そのもの**を載せる。プロトコル既定の getter は `(e) => e.detail` なので、`getter` なしで宣言した property はどのアダプタでも `detail` がそのまま読まれる。`detail` がオブジェクトになる property（1 イベントから複数 property を派生させる形、§4.2）は `getter` を宣言しなければならない（MUST）。いずれの形でも public getter と取り出される値は同じ論理状態を表すこと（§3.3.1）
 - **イベント性のもの（クリック・メッセージ等、毎回発火が意味を持つ）は同値ガードしない**。状態性のもの（permission・loading 等）はガードする。どちらかを設計ドキュメントで明示する
+- **受けた側は、イベントの中で次のコマンドを呼んでよい（前提にすること — MUST）。** 発火は同期で、event token と command token も同期である: `$on` から `$command.retry.emit()` を呼べば、`dispatchEvent` が戻る前に要素へ届く。発火の後も書き続ける実行は、自分がまだ現在の実行かを確かめ（発火の前に捕捉した世代、または lane の門）、違えばそこで止まらなければならない（MUST）。これから知らせるイベントで終わる実行（回数を決めた run の最後の tick）は、発火の前に終えておく。そこで呼ばれた `start()` が、次の実行を始められるようにするためである。同期で済む仕事（保存領域への書き込み、チャンネルを開くこと）は、発火と発火の間ではなく、最初の発火の前に済ませる。2 つのイベントで知らせる 2 つの値（`error` と `errorInfo`）は、最初の発火の前に両方を入れ（MUST）、2 つ目の発火は、運ぶ値が今も要素の値であるときだけ行う。そうしないと、要素がもう持っていない失敗が束縛した側に残る（issue #952）。36 のパッケージ（fetch・websocket・wakelock・upload・credential・contacts・share・eyedropper・worker・sse・camera・speech・fullscreen・pointer-lock・picture-in-picture・screen-orientation・geolocation・clipboard・notification・midi・idle・permission・timer・debounce・raf・defined・audio・storage・broadcast・intersection・media-query・accelerometer・gyroscope・tilt・magnetometer・ambient-light-sensor）の `*Core.exhaustive.test.ts` は、すべてのイベントの中でコマンドを呼ぶ（[formal-methods-study.ja.md](./formal-methods-study.ja.md) §10）
 
 ### 3.3.1 producer snapshot contract（MUST）
 
@@ -195,6 +196,7 @@ deep clone / deep freeze する根拠にはならない。deep equality、deep c
 - state snapshot とは別の ref / callback / direct-channel surface で渡す（SHOULD）。現行 protocol の制約で
   `wcBindable.properties` に置く場合は、`semantics: "handle"` に加えて README でも live resource である旨と
   その lifecycle を明記する（MUST）。
+  （`@wcstack/state` は 5.0から、そうした出力をパスに束ねない。`eventToken.<出力>:` で受ける）。
 
 #### managed resource value
 
@@ -359,7 +361,7 @@ upgrade 後もそれが prototype の accessor を隠し続けるため、setter
 ### 4.3 入力の種類
 
 - **属性連動入力**（宣言的 config。例: `mode` / `body`）: `get` は `getAttribute`、`set` は要素自身の書き方で属性 reflect（binder は属性を書かない: wc-bindable の applier プロファイル A1、producer ガイダンス P3）。冪等。`undefined` は「値が無い」で、要素が最初に持っていた属性（マークアップに書かれた値、無ければ属性なし → 文書化した既定値）に戻す。`null` はクリア（属性なし → 文書化した既定値）。どちらも文字列 `"undefined"` / `"null"` として属性に書かない（P1 / P2、`src/protocol/inputAttribute.ts`）
-- **reactive command-property**（動的な値で副作用を起こす。例: `notice` / `say`）: 属性を持たず、setter が同値ガードした上で Core メソッドを呼ぶ。`undefined`/`null` は no-op に正規化する（`@wcstack/state` は undefined を書かないが、React 19（値のあった prop を外したとき）、`@wcstack/signals` の `bindInput`、直接の代入は書く）。`manual` 属性で抑止できるようにする
+- **reactive command-property**（動的な値で副作用を起こす。例: `notice` / `say`）: 属性を持たず、setter が同値ガードした上で Core メソッドを呼ぶ。`undefined`/`null` は no-op に正規化する（`@wcstack/state` は 5.0から、値の後の undefined を書く。React 19（値のあった prop を外したとき）、`@wcstack/signals` の `bindInput`、直接の代入も書く）。`manual` 属性で抑止できるようにする
 
 ### 4.4 SSR
 
@@ -407,7 +409,7 @@ upgrade 後もそれが prototype の accessor を隠し続けるため、setter
 
 ## 7. ビルド
 
-ルートの方針に従う: `rimraf dist` → `tsc` → `rollup -c`。Rollup は `src/exports.ts` から:
+ルートの方針に従う: `rimraf dist` → `tsrs --noEmit` → `rollup -c`。Rollup は `src/exports.ts` から:
 
 - `dist/index.esm.js`
 - `dist/index.d.ts`（rollup-plugin-dts）

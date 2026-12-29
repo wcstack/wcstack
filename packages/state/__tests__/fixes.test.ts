@@ -1312,26 +1312,30 @@ describe("F26 getter が 2 つの配列に置いたオブジェクトは、ど�
 });
 
 describe("F29 要素の登録簿（customElementRegistry）", () => {
-  it("行の要素は、置かれた後の登録簿で定義を待つ（happy-dom に無いプロパティを足して確かめる。実物は e2e）", async () => {
+  // a stand-in for a scoped one: it answers from the global
+  const waits: string[] = [];
+  const scoped = {
+    get: (t: string) => customElements.get(t),
+    whenDefined: (t: string) => { waits.push(t); return customElements.whenDefined(t); },
+    upgrade: (e: Element) => customElements.upgrade(e),
+  };
+  it.each([
+    ["スコープ付きの登録簿", scoped, scoped],
+    ["登録簿の無い（null の）テンプレートは、document の登録簿", null, customElements],
+    ["`customElementRegistry` の無いブラウザは、document の登録簿", undefined, customElements],
+  ])("行の要素はテンプレートの登録簿で作られ、そこで定義を待つ: %s（happy-dom に無いプロパティを足して確かめる。実物は e2e）", async (_name, own, expected) => {
     const tag = `fix-scoped-${seq++}`;
-    // the row elements' registry once placed (a stand-in for a scoped one: it answers from the global)
-    const scoped = {
-      get: (t: string) => customElements.get(t),
-      whenDefined: (t: string) => customElements.whenDefined(t),
-      upgrade: (e: Element) => customElements.upgrade(e),
-    };
-    const seen: unknown[] = [];
-    Object.defineProperty(HTMLElement.prototype, "customElementRegistry", {
-      configurable: true,
-      get(this: Element) {
-        if (this.localName === tag) seen.push(this.isConnected ? "scoped" : "global");
-        return this.isConnected ? scoped : customElements;
-      },
-    });
+    const given: unknown[] = [];
+    const { importNode } = document;
+    vi.spyOn(document, "importNode").mockImplementation(((node: Node, options?: any) => {
+      given.push(options?.customElementRegistry);
+      return importNode.call(document, node, Boolean(options));
+    }) as typeof document.importNode);
+    Object.defineProperty(HTMLElement.prototype, "customElementRegistry", { configurable: true, get: () => own });
     try {
       const { root } = await page(`<ul><template data-wcs="for: items"><li><${tag} data-wcs="name: .n"></${tag}></li></template></ul>`, { items: [{ n: "a" }] });
-      expect(seen).toContain("global");
-      expect(seen).toContain("scoped");
+      expect(given).toEqual([expected]);
+      expect(waits.includes(tag)).toBe(own === scoped);
       customElements.define(tag, class extends HTMLElement {
         static wcBindable = { protocol: "wc-bindable", version: 1, inputs: [{ name: "name" }] };
         set name(v: unknown) { this.textContent = String(v); }
@@ -1339,6 +1343,31 @@ describe("F29 要素の登録簿（customElementRegistry）", () => {
       await flush();
       await flush();
       expect(texts(root, tag)).toEqual(["a"]);
+    } finally {
+      delete (HTMLElement.prototype as any).customElementRegistry;
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("行の要素の command. も、テンプレートの登録簿で定義を待つ", async () => {
+    const tag = `fix-scoped-${seq++}`;
+    Object.defineProperty(HTMLElement.prototype, "customElementRegistry", { configurable: true, get: () => scoped });
+    try {
+      const calls: unknown[] = [];
+      const { root, write } = await page(
+        `<ul><template data-wcs="for: items"><li><${tag} data-wcs="command.go: $command.go"></${tag}></li></template></ul>`,
+        { items: [{ n: "a" }], $commandTokens: ["go"], fire() { (this as any).$command.go.emit("x"); } },
+      );
+      expect(waits).toContain(tag);
+      customElements.define(tag, class extends HTMLElement {
+        static wcBindable = { protocol: "wc-bindable", version: 1, commands: [{ name: "go" }] };
+        go(v: unknown) { calls.push(v); }
+      });
+      await flush();
+      await flush();
+      await write((s) => { s.fire(); });
+      expect(calls).toEqual(["x"]);
+      expect(root.querySelectorAll(tag).length).toBe(1);
     } finally {
       delete (HTMLElement.prototype as any).customElementRegistry;
     }

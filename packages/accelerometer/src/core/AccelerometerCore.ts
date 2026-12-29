@@ -3,10 +3,9 @@ import {
 } from "../types.js";
 import { WcsIoErrorInfo, featureUnavailable } from "./platformCapability.js";
 import { deriveAccelerometerErrorInfo } from "./accelerometerCapabilities.js";
+import { SensorController } from "./sensorLifecycle.js";
 
 const NULL_READING: WcsAccelerometerReading = Object.freeze({ x: null, y: null, z: null });
-
-type SensorLike = EventTarget & { start(): void; stop(): void };
 
 interface DeviceMotionEventCtor {
   requestPermission?: () => Promise<string>;
@@ -87,11 +86,7 @@ export class AccelerometerCore extends EventTarget {
   // The value the last wcs-accelerometer:supported-changed carried (none yet: false).
   private _supportedPublished = false;
 
-  // The live sensor instance while started (null otherwise), kept so stop()
-  // can remove its listeners precisely and so start() can detect "already
-  // started" without a separate boolean (docs/async-io-node-guidelines.md §3.5
-  // idempotency).
-  private _sensor: SensorLike | null = null;
+  private _controller: SensorController;
 
   // The `devicemotion` fallback: true while subscribed. `_motionGap` is the
   // shortest time in ms between two published readings (0: every event), and
@@ -103,6 +98,14 @@ export class AccelerometerCore extends EventTarget {
   constructor(target?: EventTarget) {
     super();
     this._target = target ?? this;
+    this._controller = new SensorController({
+      globalName: "Accelerometer",
+      onReading: (sensorTarget) => {
+        const sensor = sensorTarget as unknown as { x: number | null; y: number | null; z: number | null };
+        this._setReading({ x: sensor.x, y: sensor.y, z: sensor.z });
+      },
+      onError: (detail) => this._setError(detail),
+    });
   }
 
   get x(): number | null {
@@ -186,6 +189,9 @@ export class AccelerometerCore extends EventTarget {
     // error name (or null on clear). Fires before the `error` event so an observer
     // binding both sees the classification first, mirroring the io-node family.
     this._commitErrorInfo(error === null ? null : deriveAccelerometerErrorInfo(error.error, error.message, askRefused));
+    // A listener of that event may have issued the next command: `error` is told only
+    // while it is still the element's (async-io-node-guidelines.md §3.3).
+    if (this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-accelerometer:error", {
       detail: error,
       bubbles: true,
@@ -282,7 +288,7 @@ export class AccelerometerCore extends EventTarget {
    * block) are converted to the `error` property instead of propagating.
    */
   start(frequency?: number): void {
-    if (this._sensor || this._motion) return;
+    if (this._controller.active || this._motion) return;
     if (this._api() === "motion") {
       this._motionGap = frequency !== undefined && frequency > 0 ? 1000 / frequency : 0;
       this._motionLast = -Infinity;
@@ -290,21 +296,7 @@ export class AccelerometerCore extends EventTarget {
       globalThis.window?.addEventListener("devicemotion", this._onMotion);
       return;
     }
-    const sensor = this._createSensor(frequency);
-    if (!sensor) return;
-    sensor.addEventListener("reading", this._onReading as EventListener);
-    sensor.addEventListener("error", this._onError as EventListener);
-    this._sensor = sensor;
-    try {
-      sensor.start();
-    } catch (e: any) {
-      // Defensive: the platform contract says start()/stop() do not throw
-      // (failures surface via the 'error' event), but never-throw is a hard
-      // requirement here, so guard against a non-conformant implementation
-      // too.
-      this._teardownSensor(sensor);
-      this._setError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
-    }
+    this._controller.start(frequency);
   }
 
   /** Stop the sensor and detach its listeners. Safe to call when not started. */
@@ -314,15 +306,7 @@ export class AccelerometerCore extends EventTarget {
       globalThis.window?.removeEventListener("devicemotion", this._onMotion);
       return;
     }
-    if (!this._sensor) return;
-    const sensor = this._sensor;
-    try {
-      sensor.stop();
-    } catch {
-      // Never-throw defensive guard, symmetric with start(). Teardown below
-      // still runs so listeners are detached regardless.
-    }
-    this._teardownSensor(sensor);
+    this._controller.stop();
   }
 
   /** Lifecycle alias for start(), so the Shell's connectedCallback can drive
@@ -350,50 +334,6 @@ export class AccelerometerCore extends EventTarget {
     return null;
   }
 
-  // Detach a sensor that is finished: stopped, failed in start(), or reported
-  // an `error` event. A sensor whose `error` event arrives while its start()
-  // is still running, and whose start() then throws, is torn down twice: the
-  // second time its listeners are already off, which removeEventListener
-  // takes — and a start() from an `error` listener may have put a newer
-  // sensor in its place by then, which stays.
-  private _teardownSensor(sensor: SensorLike | null): void {
-    sensor?.removeEventListener("reading", this._onReading as EventListener);
-    sensor?.removeEventListener("error", this._onError as EventListener);
-    if (this._sensor === sensor) this._sensor = null;
-  }
-
-  /**
-   * Construct the platform `Accelerometer`, guarding both non-support and a
-   * synchronous constructor exception. Never calls the raw `new Accelerometer(...)`
-   * anywhere else in this class — see docs/sensor-tag-design.md §1.5.
-   *
-   * API resolution is call-time (docs/async-io-node-guidelines.md §3.7):
-   * re-checked on every start(), never cached, so tests can install/remove the
-   * global freely and an unsupported environment is always reported correctly.
-   */
-  private _createSensor(frequency?: number): SensorLike | null {
-    const Ctor = (globalThis as any).Accelerometer;
-    if (typeof Ctor !== "function") {
-      this._setError({ error: "unsupported", message: "Accelerometer is not supported" });
-      return null;
-    }
-    try {
-      return new Ctor(frequency !== undefined ? { frequency } : undefined);
-    } catch (e: any) {
-      // SecurityError (permission denial, feature-policy block) or any other
-      // synchronous construction failure. Mirrors the FetchCore._doFetch
-      // try/catch structure (packages/fetch/src/core/FetchCore.ts) — a
-      // synchronous constructor call here instead of an awaited fetch().
-      this._setError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
-      return null;
-    }
-  }
-
-  private _onReading = (event: Event): void => {
-    const sensor = event.target as unknown as { x: number | null; y: number | null; z: number | null };
-    this._setReading({ x: sensor.x, y: sensor.y, z: sensor.z });
-  };
-
   // The `devicemotion` fallback. `accelerationIncludingGravity` is in m/s² along
   // the device's x / y / z axes, what `Accelerometer` reports.
   private _onMotion = (event: Event): void => {
@@ -404,18 +344,5 @@ export class AccelerometerCore extends EventTarget {
     if (event.timeStamp - this._motionLast < this._motionGap) return;
     this._motionLast = event.timeStamp;
     this._setReading({ x: a.x, y: a.y, z: a.z });
-  };
-
-  private _onError = (event: Event): void => {
-    const err = (event as any).error as { name?: string; message?: string } | undefined;
-    // The sensor that reported the error is finished (the platform deactivates
-    // it): detach it before publishing, so the next start() builds a fresh one
-    // instead of taking this one for "already started". It is `_sensor`: this
-    // listener is on a sensor only while that sensor is the current one.
-    this._teardownSensor(this._sensor);
-    // Fallback is a meaningful constant, NOT String(err): a SensorErrorEvent
-    // without an `error` field would otherwise stringify `undefined` into the
-    // literal message "undefined" (aligned across the sensor family).
-    this._setError({ error: err?.name ?? "error", message: err?.message ?? "Sensor error" });
   };
 }

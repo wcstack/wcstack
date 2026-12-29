@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { dirtyDists, putBackDists } from "./verify.mjs";
+import { allPackages, dirtyDists, putBackDists, select, staleDists } from "./verify.mjs";
 
 const SCRIPT = join(import.meta.dirname, "verify.mjs");
 
@@ -172,4 +172,38 @@ describe("the heavy tier", () => {
     assert.match(out, /\[verify\] heavy tier for: c\n/);
     assert.equal(r.read("packages/c/dist/index.js"), "c, built\n");
   }));
+});
+
+describe("the packages a change selects", () => {
+  it("a configuration every package reads selects every package", () => {
+    for (const file of ["tsconfig.json", ".oxlintrc.json"]) assert.deepEqual(select([file]), allPackages(), file);
+  });
+
+  it("a change in fetch or router selects server, whose tests draw their elements without a DOM", () => {
+    for (const pkg of ["fetch", "router"]) assert.ok(select([`packages/${pkg}/src/server-lite.ts`]).includes("server"), pkg);
+    assert.deepEqual(select(["packages/server-lite/src/page.ts"]), ["server-lite", "server"]);
+    assert.ok(!select(["packages/share/src/exports.ts"]).includes("server"));
+  });
+
+  it("a file of test-support/ selects the packages whose tests import it", () => {
+    const users = select(["test-support/io-patterns/explore.ts"]);
+    for (const pkg of ["fetch", "share", "upload", "wakelock"]) assert.ok(users.includes(pkg), pkg);
+    for (const pkg of ["state", "signals", "wcstack"]) assert.ok(!users.includes(pkg), pkg);
+  });
+});
+
+describe("staleDists", () => {
+  it("state が先、ほかは名前の順。dist の無いパッケージも、src が dist より新しいものも入る", () => {
+    const { root, git, write } = repo();
+    try {
+      write("packages/state/package.json", JSON.stringify({ name: "@wcstack/state" }));
+      write("packages/state/src/index.ts", "export const s = 1;\n");
+      write("packages/b/src/index.ts", "export const b = 2;\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "a change");
+      assert.deepEqual(staleDists("HEAD", root), ["state", "b", "c"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

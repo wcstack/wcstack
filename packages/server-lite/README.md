@@ -1,0 +1,105 @@
+# @wcstack/server-lite
+
+> 🤖 **AI coding agents**: This README is a package-level reference, not the primary entry point for building a wcstack application. If you have not already done so, first read the repository [README](https://github.com/wcstack/wcstack#readme) and [AGENTS.md](https://github.com/wcstack/wcstack/blob/main/AGENTS.md), then use the [wcstack-app skill](https://github.com/wcstack/wcstack-skill).
+
+Draws a page with `<wcs-state>` on the server **without a DOM**: the same HTML as [`@wcstack/server`](https://github.com/wcstack/wcstack/tree/main/packages/server), written as text. The client takes it over in the same way.
+
+Since 5.2.
+
+| | `@wcstack/server` | `@wcstack/server-lite` |
+|---|---|---|
+| Draws | every page | the pages it knows how to draw; the others are an error that says why |
+| Custom elements on the server | any (`bootstraps`) | `<wcs-fetch>` and `<wcs-router>` with theirs (`elements`); the others are written as they are, and the client runs them |
+| Runs on | happy-dom (about 20 MB installed) | `parse5` and `acorn` |
+| A list of 1,000 rows (Node 22, one machine) | about 68 ms | about 1.2 ms |
+
+```bash
+npm install @wcstack/server-lite
+```
+
+```js
+import { renderToString } from "@wcstack/server-lite";
+
+const body = await renderToString(`
+  <wcs-state enable-ssr>
+    <script type="module">
+      export default {
+        items: [],
+        async $connectedCallback() { this.items = await (await fetch("/api/items")).json(); },
+      };
+    </script>
+  </wcs-state>
+  <ul><template data-wcs="for: items"><li>{{ .name }}</li></template></ul>
+`, { url: request.url });
+```
+
+Pass what goes in `<body>`, and put the result in a page that loads the client's scripts, as with `@wcstack/server`.
+
+## Is my page one of them?
+
+**Ask in a test, before a user does.** `checkPage()` answers without running any of the page's code, and gives every reason with its place:
+
+```js
+import { checkPage } from "@wcstack/server-lite";
+
+const { ok, reasons } = await checkPage(html, { url, resolveModule });
+// { ok: false, reasons: [{ message: 'the property "volume" of <audio>', line: 12, column: 5 }] }
+```
+
+`renderToString()` decides the same way before the page's code runs, and rejects with `UnsupportedPageError` (`code: "wcs/ssr-unsupported"`, `reasons`). It never draws a page differently without a word.
+
+**Drawn**: `{{ }}` and comment bindings, `for:`, `if:` / `elseif:` / `else:`, `class.` / `attr.` / `style.`, `html:` / `textContent:`, form controls, the common properties of HTML elements, filters, getters, `$listKeys`, `$recursion`, `$connectedCallback` and `$errorCallback`. Since 5.3, volumes (`<wcs-state mount="p">`) and the state's `$behavior` too, so also a page whose data another part of the server writes as JSON ([docs/server-frameworks](https://github.com/wcstack/wcstack/blob/main/docs/server-frameworks.md)). `$behavior` has to be written in the code as a value: `{ enableMustache: false }`.
+
+**`location`**: since 5.3, the state's own code may read it when you pass `url` — it is made from that `url` alone, for this render alone. Pass the URL the browser shows: behind a proxy, `request.url` often has the inner host and `http:`, and `location.origin` would write those into the page. A browser never sends `#…`, so `location.hash` is empty on the server. Refused, as up to 5.2: `location` without a `url`, in a file the state imports, or written `globalThis.location` / `window.location`.
+
+**Refused**:
+
+- code of the state that names `document`, `window`, `history` or another name of the DOM — in the state's module or in a file it imports by a relative path, even in a method only an event calls. Move such code to a client-only script or an element
+- a component's definition, a shadow root in the markup, a second `<wcs-state>` without `mount=`, `bind-component` (up to 5.2, a volume too)
+- `#init=` other than `state`, a spread (`...:`) on a native element, a `$behavior` whose value the code computes (up to 5.2, any), `$features`, `$renderedCallback`, `this.$stateElement`
+- a property it does not know (`attr.` often does the same), and what only a DOM can tell, as the bound value of a `<select multiple>`
+- mistakes in the page, which the message names as the client does
+
+A package the state imports is not read: if it uses the DOM, the render fails with Node's `document is not defined`.
+
+## `<wcs-fetch>` and `<wcs-router>`
+
+Pass the packages whose elements the server draws. The tags of a package you do not pass stay as written, and start in the browser.
+
+```js
+import { renderToString } from "@wcstack/server-lite";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const body = await renderToString(html, { url: request.url, elements: [fetchElements, routerElements] });
+```
+
+- `<wcs-fetch>` sends its request on the server, and the page is written with what came back — also a request whose `url` comes from the answer of another. When `timeoutMs` is used up, the page is written without it, with a warning (`[wcs/ssr-pending-timeout]`), and the client loads it.
+- `<wcs-router enable-ssr>` draws the route of `url`, with nested routes, params, layouts, the fallback and `<wcs-link>`. A route with a guard is left to the client.
+- **Refused**: `<wcs-fetch>` in a `for:` / `if:`, or with `target=`; a layout from a file (`<wcs-layout src>`) or in a shadow root; a second router; a URL no route matches, without a fallback.
+- What shows only while the page runs fails the render: a bound `target`, or a page that navigates (`navigateUrl`, `navigate()`). Redirect on the server instead.
+- All three packages must be of the same version (major.minor), or the render says so. What `elements` takes is not a public API yet: elements of your own cannot be drawn here.
+
+For any other element that must run on the server, use `@wcstack/server`: with `renderer: "auto"` it takes the same `elements`, draws the pages above in this way, and [the others with a DOM](https://github.com/wcstack/wcstack/tree/main/packages/server#rendering-without-a-dom).
+
+## Options
+
+| Option | |
+|---|---|
+| `url` | The request's URL. A `fetch("/…")` of the state goes to its origin, and a relative `src=` is resolved from `/` |
+| `baseUrl` | Another origin for `fetch("/…")`; without `url`, for `src=` too |
+| `baseHref` | The page's `<base href>`, for a relative `src=` (`/` by default) |
+| `elements` | The packages whose elements are drawn: `fetchElements`, `routerElements` |
+| `resolveModule` | `(url) => path`: the local file of a `<wcs-state src>` |
+| `timeoutMs` | How long a render may take: 30,000 by default, `0` for no limit |
+
+- There are no `bootstraps` (a `TypeError`): they define elements in a DOM; see `elements`. There is no `concurrent` either: renders always run side by side, because nothing of the page is put on `globalThis`.
+- The state's module is evaluated anew for each render, so requests share no data. A `.js` / `.mjs` file is read again when it changes.
+- `renderToString` puts an accessor on `globalThis.fetch` at the first render with `url` or `baseUrl`. Code outside a render sees the original.
+- Node 22 or later. Cloudflare Workers is not tested.
+
+## What may differ from `@wcstack/server`
+
+The order of attributes, an empty `class`, the form of a style's value (`url(a.png)` is not rewritten with quotes) and the ids of the kept templates. None of them matters to the client.
+
+The design is in [docs/server-lite-design.md](https://github.com/wcstack/wcstack/blob/main/docs/server-lite-design.md).

@@ -8,6 +8,11 @@
 // dist/split/auto.js     not exported (a plain path, no bundler can follow it): the split build as one
 //                        <script type="module">; it installs the add-ons the root <wcs-state>'s
 //                        `features` names and loads a state's `$features`, from `./features/` beside it
+// dist/headless.js       `./headless`: the engine and the add-ons that need no DOM, self-contained — a
+//                        page's state object on a server. Not in the split build: sharing its chunks
+//                        would make every `./core` page download more (docs/headless-state-design.md)
+// dist/string.js         `./string`: draws a page's HTML without a DOM, for @wcstack/server-lite; self-contained and
+//                        out of the split build for the same reason (docs/server-lite-design.md)
 // dist/define.js         `./define`: defineState and the types, no runtime
 // dist/manifest.esm.js   `./manifest` (+ dist/wcs-manifest.json): tooling, DOM-free
 // dist/parser.esm.js     `./parser`: tooling, DOM-free
@@ -16,7 +21,7 @@
 //
 // The runtime bundles and the split build's files then go through terser (minify.mjs).
 //
-// The published runtime files (index.esm.js, auto.min.js, every file of dist/split) carry a source
+// The published runtime files (index.esm.js, auto.min.js, headless.js, string.js, every file of dist/split) carry a source
 // map beside them (`<file>.map`) with the TypeScript sources embedded, so a stack trace and the
 // debugger show src despite the shortened names; 3.x shipped maps too. core.min.js (a measurement,
 // not published) and the tooling entries have none.
@@ -33,7 +38,7 @@ import { pathToFileURL } from 'node:url';
 import { MANGLE_PROPS } from './mangle.mjs';
 import { terse } from './minify.mjs';
 
-export const FEATURES = ['formats', 'diagnostics', 'temporal', 'list-keys', 'scopes', 'recursion', 'ssr', 'devtools', 'native-commands', 'release', 'forms', 'v5-migration'];
+export const FEATURES = ['formats', 'diagnostics', 'temporal', 'list-keys', 'scopes', 'recursion', 'ssr', 'devtools', 'native-commands', 'release', 'forms', 'delegation', 'script-guard', 'after-render'];
 const base = { bundle: true, format: 'esm', target: 'es2022', legalComments: 'none' };
 const common = { ...base, minify: true, mangleProps: MANGLE_PROPS };
 // esbuild writes the map without the comment; terser chains it and adds `//# sourceMappingURL=`
@@ -44,7 +49,7 @@ const report = (file) => console.log(`${file}: ${readFileSync(file).length} B, g
 rmSync('dist', { recursive: true, force: true });
 
 // the runtime entries
-for (const [entry, outfile, options] of [['src/exports.ts', 'dist/index.esm.js', mapped], ['src/auto.ts', 'dist/auto.min.js', mapped], ['src/core-entry.ts', 'dist/core.min.js', common]]) {
+for (const [entry, outfile, options] of [['src/exports.ts', 'dist/index.esm.js', mapped], ['src/auto.ts', 'dist/auto.min.js', mapped], ['src/core-entry.ts', 'dist/core.min.js', common], ['src/headless.ts', 'dist/headless.js', mapped], ['src/string.ts', 'dist/string.js', mapped]]) {
   await build({ ...options, entryPoints: [entry], outfile });
   await terse(outfile);
   report(outfile);
@@ -93,6 +98,8 @@ const types = [
   ['src/exports.ts', 'dist/index.d.ts'],
   ['src/core.ts', 'dist/split/core.d.ts'],
   ...FEATURES.map((f) => [`src/features/${f}.ts`, `dist/split/features/${f}.d.ts`]),
+  ['src/headless.ts', 'dist/headless.d.ts'],
+  ['src/string.ts', 'dist/string.d.ts'],
   ['src/public/defineState.ts', 'dist/define.d.ts'],
   ['src/public/manifest.ts', 'dist/manifest.d.ts'],
   ['src/public/parser.ts', 'dist/parser.d.ts'],

@@ -1,4 +1,5 @@
 # 名前付きワイルドカード添字（軸名テーブル + インデックスオブジェクト）検討記録
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 / 対象: `@wcstack/state` / 状態: **検討記録・未決**（2026-08-17）
 

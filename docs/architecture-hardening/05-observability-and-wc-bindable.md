@@ -1,4 +1,5 @@
 # 観測性・デバッグと wc-bindable 境界
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 設計提案（未採択・未実装）
 - **対象**: 複数タグ、binding、非同期 operation、remote peer にまたがる因果追跡

@@ -1,4 +1,5 @@
 # Wiring a graph of live handles through the DOM (handle graph wiring)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Written**: 2026-08-02
 - **Status**: ✅ **adopted (2026-08-02)**. G1, G2, and G6 are approved by the user; G3, G4, and G5 are adopted as recommended (see §8). The implementation plan is [audio-impl-plan.md](../audio-impl-plan.md).

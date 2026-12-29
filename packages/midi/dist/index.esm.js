@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        midi: "wcs-midi",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,90 +19,82 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapMidi` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/midi] bootstrapMidi: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/midi","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        midi: "wcs-midi",
+    },
+}, "[@wcstack/midi] bootstrapMidi");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
 
-/**
- * midiCapabilities.ts
- *
- * Web MIDI 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)
- * から import する。
- *
- * この node の失敗は 2 箇所からしか来ない:
- *   1. `requestMIDIAccess()` の rejection — 権限拒否・API 不在・sysex 拒否。
- *   2. `MIDIOutput.send()` の throw — 不正なメッセージ・切断済みポート。
- * `_setError` は screen-orientation と同じ discriminator 技法で、synthetic な
- * `"unsupported"` / `"send"` ヒントと caught された `Error.name` を弁別する
- * (message の文言に依存した分岐を作らない)。
- */
-/** 安定した midi error code(taxonomy)。値は公開キーとして固定。 */
+var pkg = {"name":"@wcstack/midi","version":"5.3.0"};
+
+/** Stable error codes for `<wcs-midi>`. */
 const WCS_MIDI_ERROR_CODE = {
-    /** `navigator.requestMIDIAccess` 自体が不在(synthetic "unsupported")。 */
     CapabilityMissing: "capability-missing",
-    /**
-     * `SecurityError` / `NotAllowedError` — ユーザーが拒否した、あるいは
-     * permissions policy / 非 secure context で許可されない。retry では回復しない。
-     */
     NotAllowed: "not-allowed",
-    /** その他の `requestMIDIAccess()` 失敗。fresh な request は成功しうる。 */
     AccessError: "access-error",
-    /** `MIDIOutput.send()` の失敗(不正なメッセージ / 切断済みポート)。 */
     SendFailed: "send-failed",
 };
-/**
- * Web MIDI の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:
- * - `"unsupported"` — API 不在 → phase="probe" / capability-missing。
- * - `"send"` — 送信失敗 → phase="execute" / send-failed。recoverable(ポートが
- *   戻れば成功しうる)。
- * - `SecurityError` / `NotAllowedError` — 拒否 → phase="start" / not-allowed。
- * - それ以外(`AbortError`、生の throw、`.name` 欠如等) → phase="start" /
- *   access-error。
- */
+/** Map a Web MIDI error discriminator (`"unsupported"`, `"send"`, or `Error.name`) to `WcsIoErrorInfo`. */
 function deriveMidiErrorInfo(name, message) {
     if (name === "unsupported") {
         return { code: WCS_MIDI_ERROR_CODE.CapabilityMissing, phase: "probe", recoverable: false, message };
@@ -355,19 +351,37 @@ class MidiCore extends EventTarget {
             this._pendingGen = -1;
             if (remember)
                 this._grantedSysex = sysex;
+            // A request made while connected got another access: the one it replaces is
+            // let go of, so that close() leaves no listener on it.
+            if (this._access)
+                this._access.onstatechange = null;
             this._access = access;
             access.onstatechange = this._onStateChange;
-            this._setError(null);
-            this._setPermission("granted");
             this._hookInputs(access);
+            // A listener of each event may have closed it, and then nothing more is told
+            // (async-io-node-guidelines.md §3.3). A request() there leaves it connected:
+            // this access is held until another one arrives.
+            this._setError(null);
+            if (this._access !== access)
+                return;
+            this._setPermission("granted");
+            if (this._access !== access)
+                return;
             this._publishDevices(access);
+            if (this._access !== access)
+                return;
             this._setConnected(true);
         }, (error) => {
             if (gen !== this._gen)
                 return;
             this._pendingGen = -1;
             this._grantedSysex = null;
+            const told = this._errorInfo;
             this._setPermission("denied");
+            // A listener of that event may have asked again, and its request decides now,
+            // or called a send() that failed later than this request.
+            if (gen !== this._gen || this._errorInfo !== told)
+                return;
             this._setError(this._messageOf(error), error?.name);
         });
         return this._ready;
@@ -378,8 +392,9 @@ class MidiCore extends EventTarget {
      * published. A later `request()` re-acquires; `observe()` does not by itself.
      */
     close() {
-        this._release();
+        // Before the events: a request() inside one of them is remembered.
         this._grantedSysex = null;
+        this._release();
     }
     /**
      * Send a raw MIDI message to the selected output port (or the first available
@@ -408,11 +423,14 @@ class MidiCore extends EventTarget {
     dispose() {
         // Unlike close(), keeps what the last request() acquired: a later observe()
         // acquires it again when its permission is still granted.
-        this._release();
+        //
+        // The listener goes before the events: a request() inside one of them watches
+        // the permission again.
         if (this._permissionStatus) {
             this._permissionStatus.removeEventListener("change", this._onPermissionChange);
             this._permissionStatus = null;
         }
+        this._release();
     }
     // --- Internal: access ---
     // A disconnect publishes what it changes (timing-and-firing-contract §22).
@@ -425,6 +443,8 @@ class MidiCore extends EventTarget {
             this._access.onstatechange = null;
             this._access = null;
         }
+        // No access is held whatever a listener of the first event calls: a request()
+        // is answered later.
         this._setConnected(false);
         this._setDevices([]);
     }
@@ -494,8 +514,9 @@ class MidiCore extends EventTarget {
             if (gen !== this._gen)
                 return;
             this._permissionStatus = status;
-            this._setPermission(status.state);
+            // Before the event: a dispose() inside it takes the listener off.
             status.addEventListener("change", this._onPermissionChange);
+            this._setPermission(status.state);
         }, () => { });
     }
     _onPermissionChange = (event) => {
@@ -630,19 +651,21 @@ class MidiCore extends EventTarget {
         this._permission = permission;
         this._target.dispatchEvent(new CustomEvent("wcs-midi:permission", { detail: permission, bubbles: true }));
     }
+    // errorInfo transitions with error (no same-value guard on a failure: a fresh
+    // object is built per failure). Both are written before either is told.
     _setError(error, name) {
-        if (this._error !== error) {
-            this._error = error;
-            this._target.dispatchEvent(new CustomEvent("wcs-midi:error", { detail: error, bubbles: true }));
-        }
-        this._commitErrorInfo(error === null ? null : deriveMidiErrorInfo(name, error));
-    }
-    // errorInfo transitions exactly when error does (no independent same-value
-    // guard: a fresh object is built per transition).
-    _commitErrorInfo(info) {
+        const changed = this._error !== error;
+        const info = error === null ? null : deriveMidiErrorInfo(name, error);
         if (this._errorInfo === null && info === null)
             return;
+        this._error = error;
         this._errorInfo = info;
+        if (changed)
+            this._target.dispatchEvent(new CustomEvent("wcs-midi:error", { detail: error, bubbles: true }));
+        // A listener of that event may have issued the next command: errorInfo is told
+        // only while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._errorInfo !== info)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-midi:error-info-changed", { detail: info, bubbles: true }));
     }
 }
@@ -707,6 +730,73 @@ function upgradeProperties(element) {
         delete record[name];
         record[name] = value;
     }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
 }
 
 // ===========================================================================
@@ -801,8 +891,8 @@ class WcsMidi extends HTMLElement {
     constructor() {
         super();
         this._core = new MidiCore(null, this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-midi:permission": (d) => ({
                 granted: d === "granted",
                 denied: d === "denied",
@@ -815,46 +905,7 @@ class WcsMidi extends HTMLElement {
     // CSS state reflection (:state()) — debug-only snapshot getter. NOT part of
     // wc-bindable (not a bind target); see README "CSS styling with :state()".
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects non-dashed
-        // state names. Either case silently disables reflection.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     // Input setters never let setAttribute stringify null / undefined (an
@@ -862,8 +913,8 @@ class WcsMidi extends HTMLElement {
     // and the booleans do not use toggleAttribute (an `undefined` force flips the
     // attribute): `null` removes the attribute (the default — every port, every
     // channel, off), `undefined` restores the attribute the element started with
-    // (wc-bindable producer guidance P1; React 19 and a direct assignment deliver
-    // it, @wcstack/state does not).
+    // (wc-bindable producer guidance P1; @wcstack/state, React 19 and a direct
+    // assignment deliver it).
     get input() { return this.getAttribute("input") ?? ""; }
     set input(value) { reflectAttribute(this, "input", value); }
     get output() { return this.getAttribute("output") ?? ""; }
@@ -960,7 +1011,7 @@ class WcsMidi extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // connectedCallbackPromise は接続時の判断（auto なら要求の結果）が済むまでを表す。

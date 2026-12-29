@@ -526,4 +526,35 @@ describe("BroadcastCore", () => {
       expect(received[0].name).toBe("InvalidStateError");
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    const live = () => FakeBroadcastChannel.created.filter(({ closed }) => !closed).map(({ name }) => name);
+
+    it("open が前の error を消す知らせの中で別のチャンネルを開いたら、開いているのはその 1 つだけ", () => {
+      const core = new BroadcastCore();
+      core.post("x"); // InvalidStateError
+      core.addEventListener("wcs-broadcast:error", () => core.open("b"), { once: true });
+      core.open("a");
+      expect(live()).toEqual(["b"]);
+    });
+
+    it("open が前の error を消す知らせの中の close は、開いたチャンネルを閉じる", () => {
+      const core = new BroadcastCore();
+      core.post("x"); // InvalidStateError
+      core.addEventListener("wcs-broadcast:error", () => core.close(), { once: true });
+      core.open("a");
+      expect(live()).toEqual([]);
+    });
+
+    it("open が前の error を消す知らせの中の post は、開いたチャンネルに送る", () => {
+      const peer = new BroadcastCore();
+      peer.open("a");
+      const core = new BroadcastCore();
+      core.post("x"); // InvalidStateError
+      core.addEventListener("wcs-broadcast:error", () => core.post("hello"), { once: true });
+      core.open("a");
+      expect(peer.message).toBe("hello");
+      expect(core.error).toBeNull();
+    });
+  });
 });

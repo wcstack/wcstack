@@ -1,4 +1,5 @@
 # @wcstack/state 4.0 message numbers
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: anyone reading a `[@wcstack/state]` message that carries a number (`#501`), above all on a page that loads the split `/core` without the diagnostics feature
 - **Status**: reference, generated from `src/messages.ts` (the numbers) and `src/diagnostics/messages.ts` (the codes and the sentences) of `@wcstack/state` 4.0. Numbers are only ever added: a number keeps its meaning across versions. A number missing from the table (118) is not assigned
@@ -21,12 +22,13 @@ The same message reads differently depending on whether the diagnostics feature 
 | Where | `@wcstack/state` (`bootstrapState()` installs every feature), `/auto`, `/parser`; `/core` after `installFeatures([diagnostics])`; the split auto entry with `features="diagnostics"` | `/core` alone |
 | Text | `[@wcstack/state] [wcs/<code>] <sentence>` | `[@wcstack/state] #<number> <values>` |
 
-- **The code** comes from the hundreds of the number: 1xx `binding-syntax`, 2xx `template-syntax`, 3xx `binding-path-missing`, and so on (the "Code" column). The feature writes it before the sentence; without the feature the message carries no code, and the "Code" column of the number tells it. Numbers 1–51 have no code, so with the feature their messages start with the sentence. The codes are the ones `@wcstack/lint` and the VS Code extension report.
+- **The code** comes from the hundreds of the number: 1xx `binding-syntax`, 2xx `template-syntax`, 3xx `binding-path-missing`, and so on (the "Code" column). The feature writes it before the sentence; without the feature the message carries no code, and the "Code" column of the number tells it. Numbers 1–55 have no code of their own hundred, so with the feature their messages start with the sentence; one whose case the lint reports names the lint's code there (`[wcs/tag-member-unknown]` in 38). The codes are the ones `@wcstack/lint` and the VS Code extension report.
 - **#1, #1601 and #1701 come only with the feature.** It detects the 3.x names 4.0 removed: the declarations `$scan`, `$streams` and `$updatedCallback`, and reading `$trackDependency` / `$untrackDependency`. Without it a declaration under one of these names is ignored and reading one gives `undefined`, as for any `$` name the engine does not know.
 - **The values**, without the feature, follow the number in the order of the "Values" column: a string is written as JSON (`"uc"`), anything else as `String(value)`.
 - **Guidance.** With the feature, a message the engine throws through its error path can be followed by how to fix it: a "Did you mean" (edit distance 2 at most), the replacement of a filter name 4.0 removed (instead of a "Did you mean"), a fix for the case, and `Validate statically: npx @wcstack/lint <file>.` for the codes the lint detects. Messages written to the console (#11, #12, #17, #25, #41, #48, #49, #50, #51) carry the sentence only.
-- **#44** names where the option was given (`bootstrapState`, `$behavior`, or `state` when `$behavior` is not an object). For `bootstrapState` and one of the options 4.0 moved, the sentence adds ` 4.0 moved it to the state's $behavior.`
+- **#44** names where the option was given (`bootstrapState`, `$behavior`, or `state` when `$behavior` is not an object). For `bootstrapState` and one of the options 4.0 moved, the sentence adds ` 4.0 moved it to the state's $behavior.` Since 5.0, for `sameValueGuard` or `enableDirectionalInitialSync` (wherever it was given) it adds ` 5.0 removed it: <what is always on>. Take it out.`
 - **#49 / #50 / #51** take the element's tag and then the name and value of each of `mount`, `bind-component`, `state` and `src` it has; the sentence renders them as the element (`<wcs-state src="./state.js">`).
+- **#38, #39, #55, #1202 – #1204, #1302 and #1501 on a custom element arrive under #12** since 5.0: the binding fails alone, so the console shows `binding "<type>: <path>" failed to apply.` and then the error with its own number, and `$errorCallback` gets the error. Up to 4.x they arrived under **#49** — the `<wcs-state>` failed to initialize — when the element's class was defined before the page was bound, and under #12 when it was defined after or the element was in a `for:` / `if:`. With the feature, **#38** ends with what the element's author does when the declaration is what lacks the member (`… the element's author adds { name: "<name>" } to inputs.`).
 - **#1202** on a native element's `command.<method>:` (no hyphen in the tag, the `what` starting `command.`) adds ` A native element's command needs the add-on @wcstack/state/features/native-commands.` With that feature installed (`@wcstack/state`, `/auto`), a native element's command is checked against its table instead, and a method outside it is **#1205**.
 - **Messages without a number** are printed in full whatever is installed: the barriers a page meets on purpose (`[wcs/feature-not-installed] … needs the add-on @wcstack/state/features/<name>`, a filter of the formats feature — formatting, arithmetic, conversion or defaults — on a page without it), `[wcs/feature-unknown]`, `[wcs/feature-foreign]` (an add-on from another copy of the engine, since 4.7), `[wcs/package-twice]` (the full entries — `/auto` and `.`'s `bootstrapState` — finding `<wcs-state>` defined by another copy of another version, since 4.11; [timing-and-firing-contract.md](./timing-and-firing-contract.md) §24), and the messages of the features themselves (volumes, components, SSR, `$watch` / `$stream`, devtools).
 
@@ -40,7 +42,7 @@ The same message reads differently depending on whether the diagnostics feature 
 | 2 | — | `GetterWithoutSetter` | `"<path>" is a getter without a setter` | `<path>` |
 | 3 | — | `NoRow` | `no row for "<path>"` | `<path>` |
 | 4 | — | `ParentNotObject` | `cannot write "<path>": its parent is <type>` | `<path>` `<type>` |
-| 5 | — | `NotAMethod` | `"<name>" is not a method` | `<name>` |
+| 5 | `handler-not-method` (since 5.1) | `NotAMethod` | `"<name>" is not a method` | `<name>` |
 | 6 | — | `GetAllNoCommonLevel` | `$getAll("<path>"): no loop level in common with the context` | `<path>` |
 | 7 | — | `EqIndexNoRow` | `$eqIndex("<path>") needs a list row scope.` | `<path>` |
 | 8 | — | `Readonly` | `This state is readonly.` | — |
@@ -66,16 +68,16 @@ The same message reads differently depending on whether the diagnostics feature 
 | 28 | — | `FilterValueNotNumber` | `filter <filter> requires a number value` | `<filter>` |
 | 29 | — | `FilterValueNotDate` | `filter <filter> requires a date value` | `<filter>` |
 | 30 | — | `FilterValueNotArray` | `filter <filter> requires an array value` | `<filter>` |
-| 31 | — | `DirectionalSyncDisabled` | `init=/sync= modifiers require enableDirectionalInitialSync.` | — |
+| 31 | — | `DirectionalSyncDisabled` — retired in 5.0 with the option | `init=/sync= modifiers require enableDirectionalInitialSync.` (up to 4.x) | — |
 | 32 | — | `SelectorRemoved` | `"<binding>": the "@name" selector was removed in v2 — there is a single state tree. Mount the named state onto the tree (<wcs-state mount="...">) and read it by its path prefix instead.` | `<binding>` |
-| 33 | — | `ModifierUnknown` | `Unknown binding modifier "<key>" in "<modifier>".` | `<key>` `<modifier>` |
+| 33 | — | `ModifierUnknown` | `Unknown binding modifier "<key>" in "<modifier>".` — for `sync` (since 5.0) it adds ` 5.0 removed it: an element is connected when its bindings are made, in a row and a branch too, and its value is read then. Take it out.` | `<key>` `<modifier>` |
 | 34 | — | `ModifierTwice` | `Binding modifier "<key>" may only be specified once.` | `<key>` |
 | 35 | — | `ModifierValue` | `Invalid <key> modifier value "<value>".` | `<key>` `<value>` |
 | 36 | — | `EventInitNone` | `Event bindings only allow init=none.` | — |
 | 37 | — | `InitUnsupported` | `Binding type "<type>" does not support init=<init>.` | `<type>` `<init>` |
-| 38 | — | `MemberUndeclared` | `Property "<name>" is not declared by wcBindable.` | `<name>` |
+| 38 | `wcs/tag-member-unknown` (since 4.17, in the sentence) | `MemberUndeclared` | `"<name>" is not a wcBindable member of <<tag>>.` (up to 4.16: `Property "<name>" is not declared by wcBindable.`) | `<name>` `<tag>` |
 | 39 | — | `InitIncompatible` | `init=<init> is incompatible with wcBindable member "<name>".` | `<init>` `<name>` |
-| 40 | — | `SyncConnectNeedsOutput` | `sync=connect requires observable property "<name>".` | `<name>` |
+| 40 | — | `SyncConnectNeedsOutput` — retired in 5.0 with `#sync=` | `sync=connect requires observable property "<name>".` (up to 4.x) | — |
 | 41 | — | `RenderChain` | `render chain depth limit exceeded (100 drains that rendering itself started); bindings for this batch were not applied.` | — |
 | 42 | — | `InlineBlocked` | `The inline <script> of <wcs-state> was blocked by Content-Security-Policy. Inline state is evaluated through a blob: URL: give the page's nonce to the <script> that loads @wcstack/state, or allow blob: in script-src. Moving the state into an external file (src="./state.js") needs neither. See https://github.com/wcstack/wcstack/blob/main/docs/csp.md` | — |
 | 43 | — | `InlineFailed` | `Failed to evaluate the inline <script> of <wcs-state>: <error message>. If this page sets a Content-Security-Policy, see https://github.com/wcstack/wcstack/blob/main/docs/csp.md` | `<error message>` |
@@ -87,6 +89,11 @@ The same message reads differently depending on whether the diagnostics feature 
 | 49 | — | `InitFailed` | `<wcs-state …> failed to initialize.` | `<tag>` `<attribute>` `<value>` `…` |
 | 50 | — | `ConnectedFailed` | `<wcs-state …> $connectedCallback failed.` | `<tag>` `<attribute>` `<value>` `…` |
 | 51 | — | `DisconnectedFailed` | `<wcs-state …> $disconnectedCallback failed.` | `<tag>` `<attribute>` `<value>` `…` |
+| 52 | — | `FilterStyleInvalid` | `filter <filter> takes a style of full, long, medium or short, not "<style>"` | `<filter>` `<style>` |
+| 53 | — | `FilterCurrencyInvalid` | `filter currency takes an ISO 4217 currency code (JPY, USD, EUR), not "<code>"` | `<code>` |
+| 54 | — | `FilterTimeZoneInvalid` | `filter <filter> takes an IANA time zone (Asia/Tokyo, America/New_York, UTC), not "<zone>"` | `<filter>` `<zone>` |
+| 55 | `wcs/handle-bound-as-value` (in the sentence) | `HandleBound` — since 5.0 | `"<name>" of <<tag>> is a live resource (a handle), not a value: it is not bound to a path of the state (5.0).` | `<name>` `<tag>` |
+| 56 | — | `StateNotObject` — since 5.0 | `the state must be an object, got <kind>: give the keys with empty values when there is nothing ({"name": ""} rather than null), and wrap a list ({"items": […]}).` — `<kind>` is `null`, `an array`, `number`, `string` … (#867; the lint: `wcs/state-not-object`) | the state |
 | 101 | `wcs/binding-syntax` | `BindTextNoColon` | `Invalid bindText: "<binding>". Missing ':' separator between propPart and statePart.` | `<binding>` |
 | 102 | `wcs/binding-syntax` | `StructuralTakesNoModifiers` | `"<binding>": "<keyword>" takes no modifiers or filters on its left side — write "<keyword>:".` | `<binding>` `<keyword>` |
 | 103 | `wcs/binding-syntax` | `ElseTakesNoValue` | `"<binding>": "else" takes no value — write "else:".` | `<binding>` |

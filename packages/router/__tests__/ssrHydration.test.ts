@@ -374,6 +374,40 @@ describe('SSR ハイドレーション（クライアント採用）', () => {
     expect(document.querySelector('section h1')?.textContent).toBe('Detail');
   });
 
+  it('/ のルートの中の index のルートも、サーバーの DOM のまま採用すること', async () => {
+    addBase('/');
+    const admin = `
+      <template>
+        <wcs-route path="/">
+          <header>Admin</header>
+          <wcs-route index name="home"><h1>Home</h1></wcs-route>
+          <wcs-route path="users" name="users"><h2>Users</h2></wcs-route>
+        </wcs-route>
+      </template>
+    `;
+    const html = await serverRender(admin, '/');
+    expect(html).toContain('<!--@@wcs-route-start:/-->');
+    expect(html).toContain('<!--@@wcs-route-start://-->');
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = html;
+    const [header, h1] = [wrapper.querySelector('header'), wrapper.querySelector('h1')];
+    document.body.appendChild(wrapper);
+    const router = wrapper.querySelector('wcs-router') as Router;
+    await router.connectedCallbackPromise;
+    expect(document.querySelector('header')).toBe(header);
+    expect(document.querySelector('h1')).toBe(h1);
+    expect(document.querySelector('wcs-outlet[data-wcs-ssr]')).toBeNull();
+    expect(router.routeName).toBe('home');
+    // 行き来しても、外側と採用したノードがそのまま使われる
+    await router.navigate('/users');
+    expect(document.querySelector('header')).toBe(header);
+    expect(document.querySelector('h1')).toBeNull();
+    expect(document.querySelectorAll('h2').length).toBe(1);
+    await router.navigate('/');
+    expect(document.querySelector('h1')).toBe(h1);
+    expect(document.querySelectorAll('h1, h2').length).toBe(1);
+  });
+
   it('absolutePath が重複するルート定義はフォールバックすること', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const dup = `
@@ -563,10 +597,11 @@ describe('SSR ハイドレーション（guard 防衛経路）', () => {
     setUrl('/secret');
     const router = await clientBoot(html);
     // guard の拒否 → microtask で fallback（"/"）への遷移が予約される
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(document.querySelector('h1')).toBeNull();
-    expect(document.querySelector('h2')?.textContent).toBe('Home');
-    expect(router.path).toBe('/');
+    await vi.waitFor(() => {
+      expect(document.querySelector('h1')).toBeNull();
+      expect(document.querySelector('h2')?.textContent).toBe('Home');
+      expect(router.path).toBe('/');
+    });
   });
 
   it('採用後の guard がオブジェクトを返せば、そのデータが data として commit されること', async () => {
@@ -586,10 +621,11 @@ describe('SSR ハイドレーション（guard 防衛経路）', () => {
     addBase('/');
     setUrl('/secret');
     const router = await clientBoot(html);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     // 採用内容はそのまま、観測面の commit に data が載る
-    expect(document.querySelector('h1')?.textContent).toBe('Secret');
-    expect(router.path).toBe('/secret');
-    expect(router.data).toEqual({ loaded: '/secret', name: 'secret' });
+    await vi.waitFor(() => {
+      expect(document.querySelector('h1')?.textContent).toBe('Secret');
+      expect(router.path).toBe('/secret');
+      expect(router.data).toEqual({ loaded: '/secret', name: 'secret' });
+    });
   });
 });

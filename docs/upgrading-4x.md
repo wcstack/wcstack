@@ -1,4 +1,5 @@
 # Upgrading within 4.x
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [upgrading-4x.ja.md](./upgrading-4x.ja.md)
 
@@ -577,11 +578,63 @@ Workarounds became unnecessary: an empty `ReadableStream` returned for "nothing 
 
 No workaround became unnecessary: this release changes no behavior. What to write so that a page does the same on 5.0 is in [migration-v5.md](./migration-v5.md).
 
-## Still needed on 4.34.0
+### 4.35.0
 
+2026-12-20 — [CHANGELOG](../CHANGELOG.md#4350--2026-12-20)
+
+- `@wcstack/router`: **a `<form method="post">` whose `action` is under the basename is sent to the server** in a browser with the Navigation API, as in one without it (#829). A page that counted on such a form changing the route — a handler that keeps the fields and lets the submission go on to another route — sends the form now, and the server has to answer it: prevent the submission and navigate from the handler (`onsubmit#prevent: …`). With `leaveConfirm` set, the router asks first. A `method="get"` form stays an SPA navigation.
+- `@wcstack/state` (the diagnostics add-on, in `.` and `/auto`): a new warning, `[wcs/template-children]` — a `for:` / `if:` template whose markup is on the element itself, not in its `.content` (React's JSX and Vue's templates build them so), drew nothing without a word. A page that checks its console in tests may see it. The look 5 s after the page was ready no longer leaves a node for every attribute of the page.
+- `@wcstack/state` (the forms add-on): a field taken out of the page while it was composed (an IME), and given the focus again, is written again (#892). Up to 4.34 every later write was held, and the next character typed wrote the field's old text back.
+- `@wcstack/server`: `renderToString()` renders in Bun, Deno and Cloudflare Workers (`nodejs_compat`), and a render leaves neither its state's module nor its data in the process (#876). The server compiles a state file once and runs it for each render: a loader hook does not see it, and `import.meta.url` has no `?wcs-render=` (the server's README). It needs `@wcstack/state` 4.35; with an older one the state imports its module as before.
+- `@wcstack/clipboard`: the README's read example binds the outputs through a spread (`...: clip`); its `text: pasted` failed the page's initialization on 4.34.
+
+Workarounds became unnecessary: dispatching `compositionend` yourself before moving a field that is being composed (#892), and restarting a server process to let go of what renders left behind (#876).
+
+### 4.36.0
+
+2026-12-23 — [CHANGELOG](../CHANGELOG.md#4360--2026-12-23)
+
+- `@wcstack/state`: **an `$on` handler finds the event's value in the path bound to the same output, in whichever order the two are written** (#965). With `eventToken.errorInfo: failed` before `errorInfo: info`, `state.info` in the handler was the previous value. A handler that compares the two values keeps the previous one itself.
+- `<wcs-fetch>`, `<wcs-ws>`, `<wcs-wakelock>`, `<wcs-upload>`, `<wcs-credential>`, `<wcs-contacts>`, `<wcs-share>`, `<wcs-eyedropper>`, `<wcs-worker>`, `<wcs-sse>`, `<wcs-camera>`, `<wcs-listen>`: **a command issued inside an event of the element takes effect as one issued after it** (#952, #953). A retry from the `errorInfo` event left the old `error` beside the new value, and a stop from inside an event could leave a connection, a lock or a worker running. `error` and `errorInfo` are both set before either event.
+- `<wcs-camera>`: `stop()` while the browser asks for the permission keeps the camera off; it came on after the `stop()`. `<wcs-listen>`: `start()` soon after `stop()` or `abort()` begins when the old session has ended; it was lost.
+- `<wcs-upload>`: a `method`, `url` or header the browser refuses goes to `error` and `errorInfo` (`invalid-argument`), and `upload()` resolves to `null`. The call rejected, so a page that caught that reads `error` instead.
+- `<wcs-storage>`: **two tabs that answer each other's saves stop after 100 in a row** (#963), with `errorInfo.code` `save-loop` and `[wcs/storage-save-loop]` in the console. A page sees it only where the two tabs make different texts of one value: two versions of the app under one key, or a random id or a time stamp in the getter. The README told you to migrate a stored object in the setter under the same key, which is how the first of them comes about: change the key with the shape.
+- `@wcstack/server`: `renderToString(html, { concurrent: true })` renders alongside other renders, for a server whose pages wait for an API. Without the option a render waits for the one before it, as before.
+- `@wcstack/server` with `@wcstack/state`: **each render starts from the default configuration.** A server that passed `bootstrapState()`'s options in its first render only passes them in every render's `bootstraps`.
+- `@wcstack/server` with `@wcstack/router`: each render has its own `<head>` and reads its `<wcs-layout src>` file itself, and waits for it. A server that cannot reach that file at the page's own origin waits until the request fails or `timeoutMs` runs out: put the template in the page (`layout="id"`).
+
+Workarounds became unnecessary, for the elements above: putting off a retry or a stop issued in a handler (`queueMicrotask`, `setTimeout`), and writing `errorInfo:` before `eventToken.errorInfo:`.
+
+### 4.37.0
+
+2026-12-24 — [CHANGELOG](../CHANGELOG.md#4370--2026-12-24)
+
+- **Every I/O element: a command issued inside an event of the element takes effect as one issued after it** (#953). 4.36.0 did it for twelve; the rest follow. Among them: a `start` in the handler of the last `tick` of a `repeat` or `once` run of `<wcs-timer>` / `<wcs-raf>` begins the next run, a `trigger` inside `<wcs-debounce>`'s `fired` counts, and a `save` in the handler of `<wcs-storage>`'s `loading` is no longer overwritten by the older one.
+- `<wcs-timer>`, `<wcs-raf>`: the element's own `running` is `false` in the handler of that last `tick` already. `running-changed` still comes after it, so a bound path changes when it did.
+- `<wcs-timer>`: `resume` waits for the time left of the period also after a change of `interval`, and after an earlier run stopped in the middle of a period.
+- `<wcs-recorder>`: the clip of a `stop()` arrives also when the element leaves the page right after it, and a `start()` before the clip has come begins the next recording once it has. Both were lost. A stream whose tracks have all ended goes to `error` and `errorInfo`; `start()` threw.
+- `<wcs-fullscreen>`, `<wcs-pointer-lock>`, `<wcs-pip>`: an exit while the browser is still answering the request takes effect. The page went into fullscreen (took the pointer, opened the small window) after it.
+- `<wcs-notify>`: `close(tag)` and `closeAll()` right after `notify()` close a Service Worker notification that is not displayed yet; in Firefox it stayed.
+- `<wcs-geo>`, `<wcs-clipboard>`: `loading` stays `true` until the last of overlapping operations has ended.
+- `<wcs-storage>`: `value` is already the new one in the handler of `loading` (`true`); the events and their order are the same. `<wcs-audio>`: `warnings` is told once the graph is built, not in the middle of it.
+
+Workarounds became unnecessary: putting off a command issued in a handler (`queueMicrotask`, `setTimeout`), for the elements 4.36.0 did not cover; keeping a `<wcs-recorder>` in the page, or its next `start()` back, until `recorded`; waiting for `active` before an exit.
+
+### 4.37.1
+
+2026-12-25 — [CHANGELOG](../CHANGELOG.md#4371--2026-12-25)
+
+- `@wcstack/state`: in a shadow root with a `CustomElementRegistry` of its own, **a custom element in a `for:` row or an `if:` branch works in today's browsers** (#956). With 4.37.0 it stayed empty in Chrome 158 and later, Firefox and WebKit, whatever the page did; only elements outside rows and branches worked. A page without scoped registries is not affected.
+- `@wcstack/state`: a tag that both the page and the shadow root define has the shadow root's class in a row or a branch too. It had the page's there.
+
+Workarounds became unnecessary: defining a widget's element in the page's registry as well, so that its rows show something.
+
+## Still needed on 4.37.1
+
+- A stored value outlives a deploy, and nothing checks it: change the `<wcs-storage>` key with the shape of the object, and seed the new key from the old one once (storage README §2).
 - A `$stream` cut by the page going away (a reload, a link out) ends as `error` with the browser's network error: a page that shows the status marks `beforeunload` itself to call it "left the page" (the counter-assist seam app; `[wcs/stream-error-unobserved]` stays quiet then).
 - Markup another library inserts (htmx's swaps, a Turbo frame) is handed to the binder by whoever inserts it, and released when it is thrown away; a history cache that restores a drawn page is turned off on pages with islands ([islands.md](./islands.md)).
-- Firefox has no scoped custom element registries: a widget on a page that runs its own wcstack decides what to do there ([islands.md](./islands.md)).
+- Firefox before 159 and Chrome before 146 have no scoped custom element registries: a widget on a page that runs its own wcstack decides what to do there ([islands.md](./islands.md)).
 - The lint reads a part only where it finds its file: a page that names its parts from `/` (`"@components/x-card": "/parts/x-card.js"`) is linted with `--root=<the site's directory>`, and the editor, which has no root, says nothing of those parts. A part whose state is not an object literal is not read, and neither is what a part's methods read (lint README, "What a page assembled from parts is told"): unit tests cover the rest.
 - A page's state outlives its route: the selection, the search text and the last record are still there when the user comes back, and nothing says so. Reset what the page should forget in a `$watch` on the router's `routeName` (router README, "The state outlives the route"; [coming-from-react.md](./coming-from-react.md)).
 - A write to one row's field (`this["todos.0.done"] = v`, a two-way `checked: .done` in a row) does not re-evaluate a getter that reads the field from the row object (`this.todos.filter((t) => !t.done)`): assign the list, or read the fields through `$getAll("todos.*.done", [])` (state README, "`$listKeys`"). The lint reports it (`wcs/getter-untracked-read`) when the field is written by path.

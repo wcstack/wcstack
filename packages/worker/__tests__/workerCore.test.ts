@@ -578,3 +578,74 @@ describe("WorkerCore - errorInfo taxonomy (Phase 6)", () => {
     expect(core.errorInfo).not.toBeNull();
   });
 });
+
+describe("イベントの中で呼ばれたコマンド（#953）", () => {
+  // happy-dom は once のリスナーを、呼んだ後に外す（標準は呼ぶ前）。中でもう一度発火すると、また呼ばれる
+  const onFirst = (core: WorkerCore, event: string, run: () => void, when: (detail: any) => boolean = () => true) => {
+    let done = false;
+    core.addEventListener(`wcs-worker:${event}`, (e) => {
+      if (done || !when((e as CustomEvent).detail)) return;
+      done = true;
+      run();
+    });
+  };
+  const alive = () => FakeWorker.created.filter((w) => !w.terminated).map((w) => w.src);
+
+  it("エラーのイベントの中で terminate() すると、再起動しない", () => {
+    vi.useFakeTimers();
+    const core = new WorkerCore();
+    core.start("a.js", { restartOnError: true, restartInterval: 100 });
+    onFirst(core, "error-info-changed", () => core.terminate());
+    FakeWorker.last!.emitError({ message: "boom" });
+    vi.advanceTimersByTime(1000);
+    expect(FakeWorker.created).toHaveLength(1);
+    expect(core.running).toBe(false);
+  });
+
+  it("エラーのイベントの中で dispose() しても、外した要素の worker は戻らない", () => {
+    vi.useFakeTimers();
+    const core = new WorkerCore();
+    core.start("a.js", { restartOnError: true, restartInterval: 100 });
+    onFirst(core, "error", () => core.dispose());
+    FakeWorker.last!.emitError({ message: "boom" });
+    vi.advanceTimersByTime(1000);
+    expect(alive()).toEqual([]);
+    expect(core.error).toBeNull();
+  });
+
+  it("src を切り替える途中のイベントで別の worker を始めると、動くのは後のほうだけ", () => {
+    const core = new WorkerCore();
+    core.start("a.js");
+    onFirst(core, "running-changed", () => core.start("c.js"));
+    core.start("b.js");
+    expect(alive()).toEqual(["c.js"]);
+    expect(core.running).toBe(true);
+  });
+
+  it("前の失敗が消えるイベントの中で terminate() すると、始めない", () => {
+    const core = new WorkerCore();
+    core.post("x"); // 動いていないので error が残る
+    onFirst(core, "error", () => core.terminate());
+    core.start("a.js");
+    expect(FakeWorker.created).toHaveLength(0);
+  });
+
+  it.each(["running-changed", "error"])("再起動の途中の %s で terminate() すると、起動し直さない", (event) => {
+    vi.useFakeTimers();
+    const core = new WorkerCore();
+    core.start("a.js", { restartOnError: true, restartInterval: 100 });
+    FakeWorker.last!.emitError({ message: "boom" });
+    onFirst(core, event, () => core.terminate());
+    vi.advanceTimersByTime(1000);
+    expect(FakeWorker.created).toHaveLength(1);
+    expect(core.running).toBe(false);
+  });
+
+  it("dispose() のイベントの中で始めた worker の失敗は消さない", () => {
+    const core = new WorkerCore();
+    core.start("a.js");
+    onFirst(core, "running-changed", () => core.start(""));
+    core.dispose();
+    expect(core.error?.message).toBe("src is required.");
+  });
+});

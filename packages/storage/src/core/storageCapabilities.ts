@@ -18,6 +18,10 @@ export const WCS_STORAGE_ERROR_CODE = {
   QuotaExceeded: "quota-exceeded",
   /** `SecurityError` — storage アクセス拒否(cookie 無効 / third-party context 等)。retry では回復しない。 */
   NotAllowed: "not-allowed",
+  /** 他のタブと互いの保存を上書きし合って止まらないため、応えの保存をやめた(#963)。retry では回復しない。 */
+  SaveLoop: "save-loop",
+  /** 保存されていた文字列を受け取らなかった(`json` で JSON でない / `validate` が拒んだ。#945)。retry では回復しない。 */
+  InvalidData: "invalid-data",
   /** その他の caught 例外。 */
   StorageError: "storage-error",
 } as const;
@@ -45,6 +49,9 @@ export function deriveStorageErrorInfo(error: WcsStorageError, name?: string): W
   }
   if (name === "SecurityError") {
     return { code: WCS_STORAGE_ERROR_CODE.NotAllowed, phase: "execute", recoverable: false, message: error.message };
+  }
+  if (name === WCS_STORAGE_ERROR_CODE.SaveLoop || name === WCS_STORAGE_ERROR_CODE.InvalidData) {
+    return { code: name, phase: "execute", recoverable: false, message: error.message };
   }
   return { code: WCS_STORAGE_ERROR_CODE.StorageError, phase: "execute", recoverable: true, message: error.message };
 }

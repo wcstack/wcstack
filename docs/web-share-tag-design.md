@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/share`（`<wcs-share>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 > **⚠ 更新（architecture-hardening 昇格）**: 本書 §2 / §8 / §11–§13 が記述する
 > 単一 `_gen` 世代ガードと `_api()` ヘルパーは、共有 io-core（`OperationLane` +

@@ -1,4 +1,5 @@
 # wc-bindable SPEC 改訂提案: applier はその要素自身のイベントだけを読む
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: wc-bindable-protocol リポジトリ（SPEC.md と SPEC-extensions の Applier profile、protocol = `"wc-bindable"`）
 - **提案元の文脈**: wcstack（`@wcstack/state` の binder、`@wcstack/signals` の `bindNode`、bubble するイベントを出す I/O ノード群）

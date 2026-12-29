@@ -1,4 +1,5 @@
 # State 次期メジャー 行ランタイムの設計案（草案）
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **English**: [state-next-major-runtime-design.md](./state-next-major-runtime-design.md)
 

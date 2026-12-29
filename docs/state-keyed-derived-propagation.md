@@ -1,4 +1,5 @@
 # 鍵付き購読の派生先へ通知が伝播しない（3.0 の穴・修正済み）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 **状態**: **修正済み**（3.x の次のリリース）。回帰テストは
 [`packages/state/__tests__/integration.keyedDerived.test.ts`](https://github.com/wcstack/wcstack/blob/v3.5.4/packages/state/__tests__/integration.keyedDerived.test.ts)

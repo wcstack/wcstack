@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        share: "wcs-share",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,50 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapShare` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/share] bootstrapShare: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/share","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        share: "wcs-share",
+    },
+}, "[@wcstack/share] bootstrapShare");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/share","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -593,6 +620,23 @@ class ShareCore extends EventTarget {
             bubbles: true,
         }));
     }
+    // CommitGuard (§5.1): a setter runs only while the ticket is still this element's
+    // operation. An event is synchronous, so a listener of the one before may have
+    // disposed of the element (async-io-node-guidelines.md §3.3).
+    _commitStep(ticket, step) {
+        if (this._lane.canCommit(ticket)) {
+            step();
+        }
+    }
+    // The lane is released before the event that says so: a listener of `loading-changed`
+    // (false) that calls share() starts it, as it would right after. Released later, the
+    // call was refused by an operation the element had just said was over.
+    _end(ticket) {
+        this._commitStep(ticket, () => {
+            this._lane.finalize(ticket);
+            this._setLoading(false);
+        });
+    }
     _setLoading(loading) {
         if (this._loading === loading)
             return;
@@ -618,10 +662,16 @@ class ShareCore extends EventTarget {
             bubbles: true,
         }));
     }
-    _setError(error) {
-        if (this._error === error)
-            return;
+    // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+    // first, and `error` only while it is still the element's: a listener of the first
+    // event may have started the next operation, which cleared both by then
+    // (async-io-node-guidelines.md §3.3).
+    _setError(error, info) {
+        const changed = this._error !== error;
         this._error = error;
+        this._commitErrorInfo(info);
+        if (!changed || this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-share:error", {
             detail: error,
             bubbles: true,
@@ -636,13 +686,13 @@ class ShareCore extends EventTarget {
             bubbles: true,
         }));
     }
-    // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-    // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-    // sync with `error`. Each failure builds a fresh object (reference guard passes);
-    // the clear path passes null (suppresses a redundant null→null per share start).
-    _setErrorInfo(code, phase, recoverable, message, capabilityId) {
-        this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+    // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+    _fail(error, code, phase, recoverable, message, capabilityId) {
+        this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
     }
+    // Called only from `_setError`, which writes the two together. Each failure builds a
+    // fresh object (the reference guard passes); the clear path passes null (suppresses a
+    // redundant null→null at every start).
     _commitErrorInfo(info) {
         if (this._errorInfo === info)
             return;
@@ -660,8 +710,7 @@ class ShareCore extends EventTarget {
         if (!requiredCapabilitiesAvailable(assessment, ShareCore.REQUIRED_CAPABILITIES)) {
             const missing = ShareCore.REQUIRED_CAPABILITIES.find((id) => assessment.availability.get(id) !== "available");
             const message = "Web Share API is not supported in this browser.";
-            this._setErrorInfo(WCS_SHARE_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
-            this._setError({ message });
+            this._fail({ message }, WCS_SHARE_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
             return null;
         }
         // exhaust: a share dialog is already open → reject this call as an idempotent
@@ -676,17 +725,14 @@ class ShareCore extends EventTarget {
         // time (never cached, §3.7) so tests can install/remove it freely.
         const nav = globalThis.navigator;
         const shareFn = nav.share.bind(nav);
-        // Start phase runs synchronously on a fresh ticket (no dispose can interleave
-        // before the first await), so these setters are unconditional. Post-await
-        // setters are gated by the lane's terminal CAS (claimTerminal), which fails on
-        // a stale/disposed ticket — share (exhaust, no supersede/timeout) needs no
-        // per-setter commit guard (unlike FetchCore's `latest` lane).
-        this._setLoading(true);
-        // Reset the previous outcome before starting a new share so a stale
-        // cancelled/error/errorInfo does not linger into this call's result (§3).
-        this._commitErrorInfo(null);
-        this._setError(null);
-        this._setCancelled(false);
+        // The previous outcome is reset before starting, so a stale cancelled/error/errorInfo
+        // does not linger into this call's result (§3).
+        this._commitStep(ticket, () => this._setLoading(true));
+        this._commitStep(ticket, () => this._setError(null, null));
+        this._commitStep(ticket, () => this._setCancelled(false));
+        // A listener of those events disposed of the element: open no share dialog for it.
+        if (!this._lane.canCommit(ticket))
+            return null;
         try {
             await shareFn(data);
             // Terminal CAS: a stale (dispose-invalidated) completion loses the claim.
@@ -697,8 +743,7 @@ class ShareCore extends EventTarget {
             // off the API, so `value` is synthesized as an echo of the caller's `data`,
             // signalling "this share completed successfully" (§4).
             this._setValue(data ?? null);
-            this._setLoading(false);
-            this._lane.finalize(ticket);
+            this._end(ticket);
             return data ?? null;
         }
         catch (e) {
@@ -713,11 +758,9 @@ class ShareCore extends EventTarget {
             }
             else {
                 const message = String(e?.message ?? "Share failed.");
-                this._setErrorInfo(WCS_SHARE_ERROR_CODE.ShareFailed, "execute", true, message);
-                this._setError(e ?? { message });
+                this._fail(e ?? { message }, WCS_SHARE_ERROR_CODE.ShareFailed, "execute", true, message);
             }
-            this._setLoading(false);
-            this._lane.finalize(ticket);
+            this._end(ticket);
             return null;
         }
     }
@@ -785,6 +828,73 @@ function upgradeProperties(element) {
     }
 }
 
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
 /**
  * `<wcs-share>` — declarative Web Share API primitive.
  *
@@ -809,8 +919,8 @@ class WcsShare extends HTMLElement {
     constructor() {
         super();
         this._core = new ShareCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-share:loading-changed": (d) => ({ loading: d === true }),
             "wcs-share:cancelled-changed": (d) => ({ cancelled: d === true }),
             "wcs-share:error": (d) => ({ error: d != null }),
@@ -821,48 +931,7 @@ class WcsShare extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Core delegated getters ---
     get value() {
@@ -912,7 +981,7 @@ class WcsShare extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // observe() publishes `supported` (wcs-share:supported-changed) when it differs

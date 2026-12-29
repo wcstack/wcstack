@@ -336,6 +336,22 @@ async function serveStatic(res, pathname) {
   }
 }
 
+
+// WCS_HOST: the addresses to listen on, comma-separated (the e2e spec passes 127.0.0.1,::1); the first is `server`,
+// each other one a server of its own that hands its requests to it. Without it, `fallback` (Node's default `::` when
+// undefined). On Windows a program on 127.0.0.1 or 0.0.0.0 at the same port would otherwise answer in its place (#891)
+function listen(server, port, fallback, ready) {
+  const [host = fallback, ...more] = (process.env.WCS_HOST ?? "").split(",").filter(Boolean);
+  for (const other of more) {
+    const extra = createServer((req, res) => server.emit("request", req, res));
+    // (a machine without IPv6 has no ::1: left out, and localhost reaches 127.0.0.1)
+    extra.on("error", (error) => { if (error.code !== "EADDRNOTAVAIL") throw error; });
+    extra.listen(port, other);
+    server.on("close", () => extra.close());
+  }
+  server.listen(port, host, ready);
+}
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
@@ -365,7 +381,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
+listen(server, PORT, undefined, () => {
   console.log(`city-library on http://localhost:${PORT}/  (pid ${process.pid})`);
   if (LOCAL) console.log("WCS_LOCAL=1: esm.run one-liners rewritten to the local packages/*/dist");
 });

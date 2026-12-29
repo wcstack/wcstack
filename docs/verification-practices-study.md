@@ -1,4 +1,5 @@
 # Verification practices from the Claude Code team — a study
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study, 2026-11-21. The author took the recommended order the same day (§3). §4 records the work as it lands.
 - **Source**: Addy Osmani, [How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/) (2026-11-16), called *the article* below.
@@ -139,11 +140,11 @@ Each new gate starts in observe mode, as the article says, and enforces once its
 1. **A submit made before binding is made again** (#724). Stopping it alone would leave the first click during loading doing nothing, and the e2e login helpers flaky. After the typed values are back, the form is submitted with the button that was pressed. Disabling the button while sending prevents a second submit. Recorded in v4-direction §5.22. Compared: stop only (the decision as first written); stop and warn in diagnostics (only the developer hears it).
 2. **No Stop hook that runs tests at the end of a turn, for now** (§2.3). PRs to main always get CI, and the branches without CI are rarely used. A Stop hook would cost minutes at the end of every turn that changed `packages/`. Revisit it in observe mode if the observe gates show commits going in untested. Compared: observe, which reports and does not block; enforce, which refuses the stop and lets the third through.
 3. **The forms add-on's 640 B slack (#724) is removed when the release re-records the baselines.** A slack survives `--update`, so #728's checklist reminds whoever changes the baseline. Compared: re-record the entry now (an unreleased number in the baseline); keep the slack (a gate loosened by 40 % of the add-on for good).
-4. **`failOnFlakyTests` is turned on once #722, #723 and #724 have landed and the job summary has shown 0 flaky tests for 10 runs in a row.** Compared: at once after the three land (an unknown flaky spec would block unrelated PRs); never (the retries keep turning defects green).
+4. **`failOnFlakyTests` is turned on once #722, #723 and #724 have landed and the job summary has shown 0 flaky tests for 10 runs in a row.** Compared: at once after the three land (an unknown flaky spec would block unrelated PRs); never (the retries keep turning defects green). Turned on 2026-12-20 (§4.5).
 
 Later, by the same rule:
 
-- The observe gates (#725's `gate-changes` and the base's size gate, #728's checklist) get a decision after about 10 PRs. `gate-changes` could fail a PR whose description names no decision. The checklist stays advice by nature.
+- The observe gates (#725's `gate-changes` and the base's size gate, #728's checklist) get a decision after about 10 PRs. `gate-changes` could fail a PR whose description names no decision. The checklist stays advice by nature. Decided 2026-12-20: both stay in observe mode (§4.5).
 - The skill's lint hooks (wcstack/wcstack-skill#74) become enforcing by default only after static-wiring-dx D10's cold-start probe.
 
 ## 4. Progress
@@ -153,7 +154,7 @@ Later, by the same rule:
 | Step | Section | State |
 |---|---|---|
 | 1 | §2.7 | done with this document (#721) |
-| 2 | §2.4 | the root causes found (§2.4.1); the observe-mode reporter and the V7 fix in #722; the two defects decided (v4-direction §5.22) and fixed in #723 (nested events) and #724 (forms before binding); `failOnFlakyTests` waits for those to land and the count to stay at 0 |
+| 2 | §2.4 | the root causes found (§2.4.1); the observe-mode reporter and the V7 fix in #722; the two defects decided (v4-direction §5.22) and fixed in #723 (nested events) and #724 (forms before binding); `failOnFlakyTests` waits for those to land and the count to stay at 0; on since 2026-12-20 (§4.5) |
 | 3 | §2.1 | #725: `gate-changes` (CI job and script), the base's size gate over the PR's build, `ask` rules in `.claude/settings.json` — all observe mode |
 | 4 | §2.5 | (a) #726: the property over random writes, against a fresh render; it caught a deliberately broken keyed diff in three writes. (b) #726: the parser against the frozen 3.5.4 one, 2,500 generated texts, no difference. (c) #729: the router's path laws (fast-check) and the input-attribute rules (bounded exhaustive, in all 33 copies); each caught a deliberately broken variant the example tests let through |
 | 5 | §2.8 | done in the user-level skill (outside the repository): 3 rounds, the fixer runs build / test / lint, a ledger of rejected findings, Important / Nit, the repository's REVIEW.md |
@@ -177,3 +178,85 @@ A local run of the suite on `release/5.0` failed 306 of its 795 tests with `ERR_
 - **What the failure hid.** While it used that server, the run was served the other working tree's files: its first tests passed on another checkout's code, and nothing said so. The reverse happened within the hour — a run of the other session started while this session's server was listening.
 - **Decided (the author, 2026-12-13, out of three options): `reuseExistingServer: false`.** With the port taken a run stops before any test (`http://localhost:4173 is already used`), and the run that owns the server goes on undisturbed. A second run takes a port of its own — `PORT=4180`, which the config and `serve.mjs` both read. (The example was 4199 at first. That is the port `router-i18n.spec.ts` gives its first worker's server, so a run of the whole suite on it failed there: `demo server exited with 1`. 4174–4197 are free.) CI already ran with it off. The other two options, a port per working tree and `verify.mjs --e2e` choosing a free port, leave a run started by hand able to use a foreign server.
 - **Not covered.** The 25 specs that start their app's own server use fixed ports (`5700 + 10 × the worker index`, …), the same in every working tree. Two runs of one such spec at once collide there, loudly: the later server fails to start and the spec fails (`demo server exited with 1`), while the earlier run passes.
+
+### 4.3 A page left as its static shell: one request the machine refused (found 2026-12-13)
+
+One local run of the suite on `release/5.0` in three failed one test: the first of `router-spa.spec.ts` waited its 10 s for the product list on a page that stayed as the server sent it — no list, the navigation links not upgraded.
+
+- **What the page was.** The screenshot of the failure is, byte for byte, the page with the request for the router's script aborted (six pages were drawn to compare, each with one or more of the three package scripts aborted). It differs from the page without state's script.
+- **The same thing, caught.** Eighteen runs of the suite that logged every failed request had three `net::ERR_NO_BUFFER_SPACE` — Windows refusing a socket operation (`WSAENOBUFS`) — one run in six, a different test and a different request each time: a document (`page.goto` failed), an app's own module (the street-reports fixture named it), and state's `auto.min.js` 28 ms into a page of `websocket-chat.spec.ts`, which then waited 10 s for content that could not come — the shape of the router-spa failure. The router-spa failure itself was not caught again: 220 runs of the spec alone and those eighteen runs passed it, so its cause is inferred from the screenshot and from that shape.
+- **What it is not.** Not the product: state subscribes to the router's outputs before it reads their values, the router commits its values before it dispatches, and no spec writes a `dist` during a run. Not the dynamic ports running out, which is how the first sighting was read (docs/seam-apps.md, street-reports): at the refusals 4,100–4,400 of the 15,800 usable ports were held (a closed connection holds its port for 120 s), and 10,000 connections from Node to one server, holding 11,400 ports, failed none. Not a connection attempt that failed (the system's counter did not move at those instants), not the firewall (its discard counters read 0), and not what other sessions were doing in WSL (two of the four refusals had such a command within seconds, two had none within minutes).
+- **Not established.** Which layer of Windows refuses, and why: that takes an ETW trace of the TCP/IP and Winsock providers, from an elevated shell. It has been seen on one machine (Windows 11, an Insider build); CI runs on Linux.
+- **What changed: a failure names the request.** A test that waits for content says "element(s) not found" and never reaches its `expect(errors)`: nothing named the script that did not arrive. `collectErrors()` (`e2e/tests/helpers.ts`, used by 77 specs) now attaches to the test each request of the page that failed. The list reporter prints attachments under a failure — `GET http://127.0.0.1:4173/packages/router/dist/auto.min.js (script): net::ERR_NO_BUFFER_SPACE` — and nothing for a test that passes, so the requests a test fails on purpose show only if that test fails. The first ten of a page are listed. It changes no result. Answers of 400 and up are not collected: that takes a listener for every response of every page, and recording more about every test has changed what tests observe before (§4.1).
+- **The seam apps' specs name it too (2026-12-24).** Twelve of them watch the console their author's way, not with `collectErrors()`, so a failure there still named nothing: counter-assist's import stayed at "読み込み中… 0 行" for 10 s in one local run. The same screen came up twice under load, both times with the socket for `<wcs-worker>`'s script refused (`net::ERR_ADDRESS_IN_USE`, the dynamic ports nearly all held by the load itself): the element is never defined, and the command that starts the reading is lost, which the page does say in the console. The cause of the failure itself is inferred from that. `attachFailedRequests()` is exported now, and the twelve call it (org-planner's is on `release/5.0` only).
+- **Also seen in those runs, not looked into.** `town-archive.spec.ts`'s "写真を直接開くとアーカイブ全体を歩ける…" failed once in the eighteen, with no refused request.
+
+### 4.4 A short take comes out empty: the hardware video encoder (found and decided 2026-12-19)
+
+From midday on 2026-12-19 the two tests of `state-field-report.spec.ts` that cut a recording short — by leaving the page after 1.2 s, and by taking the permission away after 1.5 s — failed every time in `chromium-media` on one machine. They failed on every branch, and on the commit whose whole suite had passed them that morning. The clip was 110 B, a WebM with no Cluster, and the `<video>` said `DEMUXER_ERROR_COULD_NOT_OPEN`. They failed alone in one worker, with no load, too.
+
+- **Why.** `chrome://gpu` read "Video Encode: Hardware accelerated" (an Intel GPU). Measured with MediaRecorder alone on the fake camera, in a fresh browser for each case, the hardware VP8 encoder gives its first frame about 1.8 s after recording starts: with a 250 ms timeslice the first data came at 1,930 ms. A shorter take is 110 B however it ends — `stop()` followed by waiting for `onstop`, or the track ending first. A take of 3 s or 6 s is kept even when its track ends first. A timeslice does not help. With `--disable-accelerated-video-encode` every take is kept.
+- **When.** After a Windows cumulative update and its restart at 12:30 that day; the morning's runs passed. That the update turned the hardware encoder on is inferred.
+- **A trap in measuring it.** In one browser, after a few recordings, Chromium went back to the software encoder, so a 250 ms timeslice looked like a fix. Each case needs a fresh browser.
+- **Decided (the author, 2026-12-19): `chromium-media` runs Chromium with `--disable-accelerated-video-encode`.** The tests are about what the app does when a recording is cut off, not about the browser's encoder. CI's Linux has no hardware encoder, so CI ran this way already. The config's note that put header-only takes down to an encoder starved by browsers in parallel may have been this.
+- **Not covered: a user's browser.** On a machine with such an encoder, a take shorter than about 2 s is an empty clip, and `<wcs-recorder>` hands it over as a clip. Telling an empty clip is a 5.x candidate (docs/v5-direction-2026-11.md §6.5, on `release/5.0`).
+- **Reported to Chromium (2026-12-21): [issue 599028673](https://issues.chromium.org/issues/599028673).** It reproduces on Google Chrome 159.0.8154.108, Chromium 159.0.8154.6 and Chromium 149.0.7827.55, two rounds each, every case in a new process. The hardware encoder returns its first encoded frame about 1.8–2.0 s after `start()`, and `stop()` or the end of the tracks finalizes the file without waiting for it, so a shorter take loses all of its video. The report asks for the encoder to be flushed, or for an `error` instead of an empty file.
+
+### 4.5 `failOnFlakyTests` on, the observe gates kept (decided 2026-12-20)
+
+The two decisions §3.1 left for later, with what they were taken on. The flaky tests were counted over the e2e workflow's 64 runs on pull requests since #762 (2026-11-27), and the gates over the 111 merges to main since 2026-11-23.
+
+- **Flaky tests.** 3 runs had one flaky test each, and each was found and fixed: street-reports' debounced search in Firefox (2026-11-27, #783), a part in arrival-order (2026-12-12, #869), and websocket-chat's vanilla "Connected", which loaded `@wc-bindable/core` from a CDN (2026-12-12, #873). One run failed outright — 17 town-archive tests on a branch whose defect was fixed before it merged — which is a failure, not a flaky test. Since the last flaky test, 23 runs in a row over 13 branches had none.
+- **Decided (the author, 2026-12-20, as recommended): `failOnFlakyTests: !!process.env.CI`.** The rule of §3.1 (10 runs in a row) was met twice over. The retries stay, for diagnosis: a test that passes on a retry now fails the run, and its first failure and the retry's trace are kept (§4.1). A local run has no retries, as before.
+- **The observe gates.** 20 of the 111 merges changed a gate input — a baseline 11, the e2e config 8, a workflow 3, the coverage thresholds 1 (a merge can change more than one) — and all 20 named the decision in their description. The checklist, as it is now, run over each merge's diff lists at least one item for 69 of them: most often `e2e-flaky` (31), `skill-references` (26), `router-suite-reads-state` and `siblings-read-state-dist` (11 each).
+- **Decided (the author, 2026-12-20, as recommended): both stay in observe mode.** `gate-changes` could fail a pull request whose description names no decision, but none has needed it yet: revisit it when one does. The checklist is advice by nature: an item listed for 62 % of the merges is a reminder, not a verdict.
+
+### 4.6 A second article: what it added (decided 2026-12-24)
+
+Boris Cherny's [thread on how he uses Claude Code](https://x.com/bcherny/status/2135821783450460597) (2026-12-24) and the article it links to, [on code review](https://claude.dev/blog/solving-code-review-at-anthropic/), were compared with the repository. Most of it was already here from this study: the `verify` skill, the visible gate changes, `failOnFlakyTests`, the size limits. The author took five additions, each in its own pull request but the first two:
+
+1. **[REVIEW.md](../REVIEW.md).** §2.8 has the review skill read it, and the file did not exist.
+2. **[SECURITY.md](./SECURITY.md)**, a threat model. What wcstack trusts and what it leaves to the page was spread over the package READMEs and csp.md.
+3. **A weekly deep run** of the exhaustive and property tests, which a pull request runs shallow and only for the packages it selects.
+4. **CI on pull requests to `release/*`**, which had none.
+5. **The e2e suite in parallel jobs.**
+
+Not taken: approving pull requests automatically. A release ships from main, and main has no branch protection.
+
+### 4.7 Mutation testing on the lines a pull request changes (#958, added 2026-12-25)
+
+The coverage thresholds are close to 100 %, but coverage only says that a test ran the line. Breaking the code a little and looking whether a test fails showed that in debounce no test notices 86 of 669 changes: with the `event.preventDefault()` its README describes removed, every test still passes.
+
+`mutation.yml` runs [mizchi/mutator](https://github.com/mizchi/mutator) over the lines a pull request to main changes, and says the changes no test noticed as warnings on the diff and in the job summary.
+
+- **Observe mode.** What it finds never fails the pull request: some of the changes alter no behaviour. Whether to keep it is decided after about ten pull requests.
+- **The changed lines only.** `state` alone has 16,742 mutants, and running them all would take about a day.
+- **Not on pull requests to `release/**`.** One that merges main would go over the lines main's own pull requests already did.
+- **Left out:** the generated copies (`src/protocol/`, `operationLane.ts`, `platformCapability.ts`), and `mcp` (its baseline alone takes over a minute, and none of its mutants has been tried yet).
+- **At most ten warnings a step.** That is GitHub's limit; the job summary has them all (since the `gap` lines below: mutator's own list stops at 20 a group).
+
+This job alone uses Node 24. It installs mutator and Vitest 4.1 without saving them: three lockfiles have a Vitest older than 4.1, which cannot run single tests by id.
+
+**Updated 2026-12-29: mutator 0.5.15 on Vitest 4.1, four sessions.** mutator 0.5.10 needed Vitest 5, and on it the tests of `state` (46 failures, since `string/page.test.ts` came with its snapshots) and `server` (2) failed before any mutant ran: from #1053 on, a change to `state` got no result, only a warning that mutator did not finish. mutator now also supports Vitest 4, so the job runs the tests as CI does, and `testing` is no longer left out.
+
+The update alone does not make a run faster: over #1047's change to `state`, 192 mutants (0.5.10) and 194 (0.5.15) were done in the same 300 s. The sessions do. On the four CPUs of this measurement the first 191 of the 219 mutants took 3 min 9 s with four sessions against 4 min 42 s with two, both with the dry run (about 80 s); of the 28 slow ones left, 280 s did 11 against 7; `router` over #1065 took 141 s against 161 s. The verdicts were the same.
+
+**The results are analysed and reported (the author, 2026-12-29).** The author analysed the results of the first 29 pull requests with a job (126 jobs, 830 survivors, 9 jobs that had stopped before any mutant) and found, beside one survivor in `storage`, a defect: an error lost when a save fails inside a notification. The list alone did not say it, and nobody was reading the list. So the author made the analysis a step of its own. Its form was chosen by Claude, for the author to change:
+
+- **When: once a week, over the pull requests merged since the last report.** Not on each pull request: the job is in observe mode and holds nothing back, and a gap is judged better with the ones around it.
+- **Who: Claude, with the `mutation-report` skill** (`.claude/skills/mutation-report/`). CI cannot do it: telling a defect from a gap in the tests, or from a change nothing can see, means running the code.
+- **Where: one issue per report**, with the order of fixes, the evidence for each, and what was not measured. The fixes are pull requests of their own.
+- **From what: `scripts/mutation-report.mjs`**, which reads the jobs' logs. It counts the jobs that tried nothing apart from those that found nothing. The job now writes a `gap` line for each undetected mutant, with its key and its place. Over the author's period it gives the author's numbers.
+- **What is judged once stays judged:** a mutant the author agrees is equivalent goes in the package's `mutator.accepted.json`, with the reason.
+
+### 4.8 The e2e browsers, and a weekly run on the latest ones (decided 2026-12-25)
+
+Playwright was pinned to 1.61.1 (Chromium 149, Firefox 151) from June 2026. In 149 a row's clone took the shadow root's registry; in 151 it no longer did, so #956 was in every Chrome from then on, and the suite stayed green until someone met the empty rows in Chrome 158. The Playwright with Chromium 151 had been out since July.
+
+- **Decided (the author, 2026-12-25, as recommended): Playwright 1.66.1 (Chromium 161, Firefox 162), and a weekly run on the latest one.** `e2e.yml` runs on main every Sunday with `@playwright/test@latest` in place of the lockfile's, and a failure opens an issue. Playwright's Chromium is ahead of Chrome's stable channel (161 with 159 stable, on 2026-12-24), so the run tells before most readers' browsers change. A pull request keeps the pinned browsers: a browser's change must not fail an unrelated change. When the weekly run is green, raising the pin is a lockfile change; when it is not, the fix goes with it.
+- **Not taken: Chrome stable on every pull request.** It would stop unrelated pull requests, and it leaves Firefox out.
+- **What the new browsers changed, in three specs.** Chromium has `DeviceOrientationEvent.requestPermission()` (in 153, not in 151), so stamp-rally waits for a tap there as on an iPhone; Firefox has Picture-in-Picture, and words its warning about an unknown policy name differently; London's winter time is `GMT` or `GMT+0`, by the version (158 and 159 differ).
+- **A defect in the app, found on the way.** With the question answered and the sensors then turned off in Chrome's site settings, stamp-rally's device check stayed at "checking": it took the browser for an iPhone, which has no such settings. The settings go first now.
+- **A dropped reading.** Chromium 161 now and then fires no `deviceorientationabsolute` for a single emulated reading given just after the sensor started (1 of 15 runs, seen with a listener of the test's own). A phone keeps giving readings, so the spec gives the reading again while it waits.
+- **Back within milliseconds of Back.** Coming back to town-archive's list, Firefox 162 sometimes scrolls to the top by itself about 10 ms after the page put the list in place, though `history.scrollRestoration` is `"manual"` and no script scrolls (6 of 38 rounds; Firefox 151: none of 32). It needs the Backs a few milliseconds apart: with 50 ms between them, none of 62. The spec now goes back once the page before has been painted (none of 186), as a person does; the app is unchanged. No page smaller than the app reproduces it yet, so it is not reported to Mozilla.
+- **What is given up:** nothing runs in Chromium 149 any more. #984 was the last change checked there.

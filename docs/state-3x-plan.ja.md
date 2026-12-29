@@ -1,4 +1,5 @@
 # State 3.x 計画
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 起草日: 2026-09-22。起点: リリース 3.0.0（main `d64295c9`）。
 

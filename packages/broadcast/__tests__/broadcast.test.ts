@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 import { WcsBroadcast } from "../src/components/Broadcast";
+import { BroadcastCore } from "../src/core/BroadcastCore";
 import {
   FakeBroadcastChannel,
   installBroadcastChannel,
@@ -19,6 +20,18 @@ function makeElement(attrs: Record<string, string> = {}): WcsBroadcast {
   }
   return el;
 }
+
+describe("WcsBroadcast の wcBindable の commands", () => {
+  it("Core と同じ open/post/close で、post は name を要る（wc-bindable 0.11 の requires）。名前は宣言したメンバー", () => {
+    const decl = WcsBroadcast.wcBindable;
+    expect(decl.commands!.map((c) => c.name)).toEqual(BroadcastCore.wcBindable.commands!.map((c) => c.name));
+    expect(decl.commands!.map((c) => [c.name, c.requires])).toEqual([["open", undefined], ["post", ["name"]], ["close", undefined]]);
+    const members = [...decl.properties.map((p) => p.name), ...decl.inputs!.map((i) => i.name)];
+    for (const c of decl.commands!) for (const r of c.requires ?? []) expect(members, `${c.name} → ${r}`).toContain(r);
+    // the Core's open(name) takes the name as an argument: its post requires nothing it declares
+    expect(BroadcastCore.wcBindable.commands!.every((c) => c.requires === undefined)).toBe(true);
+  });
+});
 
 describe("WcsBroadcast", () => {
   beforeEach(() => {

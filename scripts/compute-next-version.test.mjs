@@ -343,10 +343,12 @@ describe("CLI", () => {
 describe("align-internal-dep-ranges.mjs", () => {
   const setup = () => {
     const tmp = mkdtempSync(join(tmpdir(), "wcs-align-"));
+    const state = join(tmp, "state");
     const server = join(tmp, "server");
     const testing = join(tmp, "testing");
     const plain = join(tmp, "plain");
-    for (const dir of [server, testing, plain]) mkdirSync(dir);
+    for (const dir of [state, server, testing, plain]) mkdirSync(dir);
+    writeFileSync(join(state, "package.json"), JSON.stringify({ name: "@wcstack/state" }, null, 2) + "\n");
     writeFileSync(join(server, "package.json"), JSON.stringify({ name: "@wcstack/server", dependencies: { "@wcstack/state": "^3.5.4", other: "^1.0.0" } }, null, 2) + "\n");
     writeFileSync(join(testing, "package.json"), JSON.stringify({
       name: "@wcstack/testing",
@@ -384,6 +386,22 @@ describe("align-internal-dep-ranges.mjs", () => {
       assert.deepEqual(read(testing).peerDependencies, { "@wcstack/state": "^4.0.0", "@wcstack/server": "^4.0.0" });
       // nothing to rewrite: no output, still exit 0
       assert.equal(align("4.0.0", server, testing).stdout, "");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves a @wcstack/* package of another repository at its own version", () => {
+    const { tmp, server } = setup();
+    try {
+      const manifest = read(server);
+      manifest.dependencies["@wcstack/happy-dom"] = "21.0.4-wcs.4";
+      writeFileSync(join(server, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
+      for (const target of ["4.0.0", "4.0.0-rc.1"]) {
+        const r = align(target, server);
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(read(server).dependencies, { "@wcstack/state": target, other: "^1.0.0", "@wcstack/happy-dom": "21.0.4-wcs.4" });
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

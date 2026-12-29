@@ -15,7 +15,7 @@
 - **ハイドレーションデータの自動生成**: 状態のデータとページ直下のテンプレートを含む `<wcs-ssr>` 要素を生成し、行・枝・テキストバインディングをコメントで印付けして、クライアント側でシームレスにハイドレーション
 - **非同期データ取得**: `$connectedCallback` 内の `fetch()` に対応 — サーバーは `$connectedCallback` と準備完了を知らせる要素、そして — 4.3 から — 束縛が始めた要求を待ってから直列化する（[wcs-fetch を使ったサーバー通信](#wcs-fetch-を使ったサーバー通信) を参照）
 - **RenderCore**: `wc-bindable` プロトコルに準拠したヘッドレスのイベント駆動レンダリングクラス。`html` / `loading` / `error` の状態を監視可能
-- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は happy-dom（DOM）と、4.35（未リリース）からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。4.35（未リリース）から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35（未リリース）から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
+- **ブラウザ依存ゼロ**: Node.js 上で動作。ランタイム依存は DOM — happy-dom、5.1 からはそれを速くした fork（[DOM のライブラリ](#dom-のライブラリ)）— 、4.35 からの acorn（状態のモジュールを読む: [長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）、[`renderer: "auto"`](#dom-を使わない描画) だけが読み込む parse5。4.35 から、Bun と Deno でも動く — 4.34 までは、Bun で `<wcs-state src>` の状態をすべての描画が共有し、Bun と Deno で描画中の相対 URL の `fetch()` が失敗し、Bun では inline の状態がほとんど初期化に失敗した（#850）。4.35 から、Cloudflare Workers でも動く（[Cloudflare Workers](#cloudflare-workers)）
 
 ### ユニークな機能
 - **ドロップイン SSR**: クライアント側テンプレートの変更不要。`<wcs-state>` に `enable-ssr` を追加して `renderToString()` で呼び出すだけ
@@ -28,6 +28,8 @@
 ```bash
 npm install @wcstack/server
 ```
+
+5.0 から、パッケージは Node 22 以降を宣言します（`engines`）。
 
 ## クイックスタート
 
@@ -90,22 +92,26 @@ console.log(renderer.html);
 | `baseUrl` | 相対 fetch URL の解決に使うベース URL。既定は `url` の origin。 |
 | `bootstraps` | bootstrap 関数の配列（既定は `bootstrapState`）。非同期ローダーも渡せる — モジュールスコープで `HTMLElement` を継承するクラスを持つパッケージは純 Node でトップレベル import できないため、`async () => (await import('@wcstack/fetch')).bootstrapFetch()` のように渡す（ローダーは DOM グローバル設置後に実行される）。 |
 | `timeoutMs` | ページが ready になるのを待つ上限（ミリ秒）。既定は `DEFAULT_RENDER_TIMEOUT_MS`（**30,000**）。超えると原因を名指しして reject する。**上限を外すときは `0`。** 上限として機能しえない値も「無制限」に倒す: `NaN`・`0` 以下・`MAX_RENDER_TIMEOUT_MS`（2,147,483,647）より大きい値（**`Infinity` を含む**）。Node の `setTimeout` は 2³¹−1 を超える delay を 1 ms に丸めるため、そうしないと「上限を上げたつもり」が即時タイムアウトに反転する。 |
-| `resolveModule` | 4.3 から。`(url: URL) => string \| URL \| null` — サーバーで `<wcs-state src>` のモジュールを読むローカルのファイル。ページが名指す URL（`baseUrl` / `url` で解決したもの）を受け取り、パスか `file:` URL を返す（例: `(url) => join(publicDir, url.pathname)`）。Node のモジュールローダは `file:` と `data:` の URL しか読まない。これが無いか何も返さないと、状態の初期化はそう言って失敗する。モジュールは inline の状態と同じく描画ごとに評価し直すので、状態のオブジェクトも、モジュールのトップレベルの変数も、リクエストの間で共有されない。4.35（未リリース）から、`.js` / `.mjs` のファイルは import せずに評価し、プロセスに何も残さない（下の**長時間動くプロセスについて**）。ほかのファイル（`.ts` など）は描画ごとに import する。4.35（未リリース）から Bun でも共有されない。Bun は問い合わせに関わらずモジュールをファイルごとに 1 つ持つので、その import のたびにファイルの隣へ写し（`.wcs-render-…`）を書いてそれを読ませ（相対の import は同じに解決する）、描画の後で消す — フォルダに書けなければ、状態の初期化はそう言って失敗する。`.json` の `src` は従来どおり fetch で読む。 |
+| `resolveModule` | 4.3 から。`(url: URL) => string \| URL \| null` — サーバーで `<wcs-state src>` のモジュールを読むローカルのファイル。ページが名指す URL（`baseUrl` / `url` で解決したもの）を受け取り、パスか `file:` URL を返す（例: `(url) => join(publicDir, url.pathname)`）。Node のモジュールローダは `file:` と `data:` の URL しか読まない。これが無いか何も返さないと、状態の初期化はそう言って失敗する。モジュールは inline の状態と同じく描画ごとに評価し直すので、状態のオブジェクトも、モジュールのトップレベルの変数も、リクエストの間で共有されない。4.35 から、`.js` / `.mjs` のファイルは import せずに評価し、プロセスに何も残さない（下の**長時間動くプロセスについて**）。ほかのファイル（`.ts` など）は描画ごとに import する。4.35 から Bun でも共有されない。Bun は問い合わせに関わらずモジュールをファイルごとに 1 つ持つので、その import のたびにファイルの隣へ写し（`.wcs-render-…`）を書いてそれを読ませ（相対の import は同じに解決する）、描画の後で消す — フォルダに書けなければ、状態の初期化はそう言って失敗する。`.json` の `src` は従来どおり fetch で読む。 |
+| `concurrent` | 4.36 から。`true` で、mutex を待たず、ほかのレンダリングと同時に進めます。API を待つページを返すサーバーでは、待つ間にほかのページを描けます。レンダリングが置くもの — `GLOBALS_KEYS` のグローバル、`baseUrl` で解決する `URL` と `fetch`、inline の状態をランタイムに読ませる `Blob` と `URL.createObjectURL`、`@wcstack/state` が状態のモジュールを読む 2 つの口 — は、`globalThis` のアクセサになり、それぞれのレンダリングに自分の値を返します（`AsyncLocalStorage`。レンダリングが始めた Promise やタイマーの続きにも、そのレンダリングの値が見えます）。レンダリングの外のコードには、プロセスのもとの値が見えます。アクセサを置くのは最初の `concurrent` のレンダリングで、そのとき一度だけ、進んでいる `concurrent` の無いレンダリングが終わるのを待ちます。以後そのプロセスのレンダリングはすべてこのアクセサを通り、`concurrent` の無いレンダリングは、`concurrent` の無いほかのレンダリングとの間で順番を待ちます。`@wcstack/state` の設定はレンダリングごとに持つので、`bootstrapState()` にはページごとに違うオプション（`locale` など）を渡せます。これは `ssr` アドオンの働きです。`/core` を使い、このアドオンを入れないときは、設定はプロセスに 1 つなので、同時に描くページは同じ設定を渡してください。ほかのパッケージのオプション（`bootstrapRouter()`、`bootstrapFetch()` など）もプロセスに 1 つなので、どのページにも同じものを渡してください。`@wcstack/state` のアドオンは、同時に描き始める前に入れてください（完全版の `bootstrapState()` は最初の呼び出しで入れます）。アドオンはプロセスに入るので、後から入れると、進んでいるレンダリングにも途中から効きます。Node のタイマーと `crypto` は、今までどおり、どのレンダリングにも同じものが見えます。 |
+| `renderer` | 5.2 から。`"dom"`（既定）は happy-dom で描きます。`"auto"` は、DOM が要らないページを文字列として何倍も速く描き、ほかを happy-dom で描きます: [DOM を使わない描画](#dom-を使わない描画)。 |
+| `elements` | 5.2 から。サーバーで動かす要素のパッケージ: `@wcstack/fetch/server-lite` の `fetchElements`、`@wcstack/router/server-lite` の `routerElements`。どちらの描き方でも使え、そのパッケージの `bootstraps` の代わりになります。happy-dom では、`bootstraps` の後にそれぞれが自分の要素を定義します。 |
+| `onDecision` | 5.2 から。`({ renderer, reasons }) => void`。`"auto"` で描くページごとに 1 回呼ばれます。`renderer` は `"string"` か `"dom"`、`reasons` は happy-dom にした理由（`message` と、HTML の中の `line` / `column`）。 |
 
 > **なぜ上限があるか。** `renderToString` は `globalThis` を差し替えるので、レンダリングは 1 本の mutex で直列化され、解放は `finally` にあります。上限が無かった頃は、ready にならないページがその `finally` に到達せず、**1 ページの不具合で以後そのプロセスの全レンダリングが永久に返らなく**なっていました。上限は mutex が必ず戻ることを保証します。
 >
 > 予算は「ready 待ち」と「`finally` の後始末（drain）」で共有します。後始末には残り時間を渡しますが、`CLEANUP_MIN_TIMEOUT_MS`（1,000 ms）は下回りません（0 は「上限なし」と同義になるため）。したがって実時間の最悪値は `timeoutMs + 1,000 ms` です。`timeoutMs: 0` では後始末も無制限になります — それが「上限を外す」の意味です。
 
-> **長時間動くプロセスについて。** 4.35（未リリース）から、後始末はグローバルを戻す前にレンダリングのウィンドウを閉じ（`window.happyDOM.close()`）、レンダリングは bootstrap の後にイベントループへ 1 回譲ります。4.34 までは、レンダリングのたびにそのウィンドウが描いたページごとプロセスに残り、メモリが増え続けていました（実測: 最小のページで 1 回 約 250 KB、1,000 行の一覧で 約 22 MB）。後始末が呼んでいた `window.close()` を、happy-dom はスクリプトが開いたウィンドウにしか行わないためです。4.34 までは、閉じたウィンドウも、しばらく保持されることがありました。`@wcstack/state` はタグを定義するとき、自分を定義したすべてのレジストリを `WeakRef` から読み、V8 は読んだ値をそのジョブが終わるまで回収しません。譲る前は、それがレンダリングの終わりまで続き、レンダリング中のどの GC も、それより前のレンダリングのウィンドウを回収できず、小さいページを続けてレンダリングすると、閉じたウィンドウがヒープの多くを占めることがありました。4.35（未リリース）から、`@wcstack/state` はそれを読まず、レンダリングの終わりに忘れます。4.34 以前では、自分の bootstrap の後に 2 つの関数 — `globalThis.window` を取っておくものと、`() => new Promise((resolve) => setImmediate(resolve))` — を足し、`renderToString()` が返った後に `await window.happyDOM.close()` を呼んでください。レンダリングは、閉じる処理の完了を待ちません。happy-dom はそれを 1 ms のタイマーで完了させるので、4.34 まではレンダリングごとに、mutex を握ったままそのようなタイマーを 1 回待っていました（タイマーがシステムクロックの刻みで発火する Windows では、最大 15.6 ms）。
+> **長時間動くプロセスについて。** 4.35 から、後始末はグローバルを戻す前にレンダリングのウィンドウを閉じ（`window.happyDOM.close()`）、レンダリングは bootstrap の後にイベントループへ 1 回譲ります。4.34 までは、レンダリングのたびにそのウィンドウが描いたページごとプロセスに残り、メモリが増え続けていました（実測: 最小のページで 1 回 約 250 KB、1,000 行の一覧で 約 22 MB）。後始末が呼んでいた `window.close()` を、happy-dom はスクリプトが開いたウィンドウにしか行わないためです。4.34 までは、閉じたウィンドウも、しばらく保持されることがありました。`@wcstack/state` はタグを定義するとき、自分を定義したすべてのレジストリを `WeakRef` から読み、V8 は読んだ値をそのジョブが終わるまで回収しません。譲る前は、それがレンダリングの終わりまで続き、レンダリング中のどの GC も、それより前のレンダリングのウィンドウを回収できず、小さいページを続けてレンダリングすると、閉じたウィンドウがヒープの多くを占めることがありました。4.35 から、`@wcstack/state` はそれを読まず、レンダリングの終わりに忘れます。4.34 以前では、自分の bootstrap の後に 2 つの関数 — `globalThis.window` を取っておくものと、`() => new Promise((resolve) => setImmediate(resolve))` — を足し、`renderToString()` が返った後に `await window.happyDOM.close()` を呼んでください。レンダリングは、閉じる処理の完了を待ちません。happy-dom はそれを 1 ms のタイマーで完了させるので、4.34 まではレンダリングごとに、mutex を握ったままそのようなタイマーを 1 回待っていました（タイマーがシステムクロックの刻みで発火する Windows では、最大 15.6 ms）。
 >
-> 4.35（未リリース）から、状態のモジュールも残りません。Node・Bun・Deno は、import したモジュールを、それが輸出するオブジェクトごとプロセスの終わりまで持ちます。4.34 まではレンダリングごとに別の URL で状態を import していた（inline も `src` も）ので、1 回ごとにモジュールが 1 つ — ファイルの大きさの約 4 倍（1 行の状態で 4 KB、18 KB の状態で 77 KB）— と、**レンダリングが状態に書いた値**（そのリクエストのために取得したデータなど）が残っていました。今は、モジュールを関数として 1 度だけコンパイルし、レンダリングごとに実行します。状態のファイルにとっては、次のようになります。
+> 4.35 から、状態のモジュールも残りません。Node・Bun・Deno は、import したモジュールを、それが輸出するオブジェクトごとプロセスの終わりまで持ちます。4.34 まではレンダリングごとに別の URL で状態を import していた（inline も `src` も）ので、1 回ごとにモジュールが 1 つ — ファイルの大きさの約 4 倍（1 行の状態で 4 KB、18 KB の状態で 77 KB）— と、**レンダリングが状態に書いた値**（そのリクエストのために取得したデータなど）が残っていました。今は、モジュールを関数として 1 度だけコンパイルし、レンダリングごとに実行します。状態のファイルにとっては、次のようになります。
 >
 > - 評価はこれまでどおりレンダリングごとです。トップレベルで読む `location.pathname`、`crypto.randomUUID()`、トップレベルの `let` は、そのリクエストのものです。import するものは、これまでどおりプロセスで 1 度だけ読み込みます。2 つのリクエストが共有するモジュールに、リクエストのデータを置かないでください。
 > - ファイルはサーバーが自分で読むので、ローダーのフック（`module.registerHooks()`、`--import tsx`）は通りません。`import.meta.url` はファイルの URL で、4.34 の `?wcs-render=` は付きません。
 > - パッケージを名前で import する（`import x from "pkg"`、`"#name"`）と、Node 22 はプロセスで 1 回 `ExperimentalWarning`（`vm.USE_MAIN_CONTEXT_DEFAULT_LOADER`）を出します。相対パス・URL・`node:` では出ません。
 > - この形にコンパイルできないモジュールは、4.34 と同じく import するので、残ります: `.js` / `.mjs` でないファイル、default の輸出が無いもの、`import.meta` の `url`・`filename`・`dirname` 以外を使うもの。`eval` を拒む Cloudflare Workers では、すべてがそうです。その場合も、レンダリングが状態の自分のキーに代入した値（`this.user = …`）はレンダリングと一緒に無くなります。モジュール自身が作ったオブジェクトの中へ書いた値（`this["form.name"] = …`）は残ります。
 >
-> これには `@wcstack/state` 4.35（サーバーが依存する版）が要ります。`bootstraps` で古い版を渡すと、これまでどおり state が自分でモジュールを import します。
+> これには `@wcstack/state` 4.35 以降（サーバーは自分と同じ版の state に依存する）が要ります。`bootstraps` で古い版を渡すと、これまでどおり state が自分でモジュールを import します。
 
 > 後始末の最後に、state 側がそのレンダリングのために持っていたものを捨てさせます（ssr-snapshot builder の `reset()`）。`@wcstack/state` 4.0 はここでテンプレートの id を振り直すので、レンダリングをまたいで id が増え続けず、毎回 `wcs-t0` から番号が付きます。ウィンドウを閉じた後に走り、任意メンバなので、これを持たない提供側には呼ばれないだけです。どちらでもスナップショットは常に自分の文書の中で閉じています。
 
@@ -116,6 +122,33 @@ console.log(renderer.html);
 4. `buildBindings` の完了を待機
 5. `@wcstack/state` のスナップショットビルダーを呼び出す — フォームの値をマークアップに書き込み、`enable-ssr` を持つ状態に `<wcs-ssr>` 要素を生成
 6. グローバルを復元し、レンダリング済み HTML を返却
+
+### DOM を使わない描画
+
+5.2 から。
+
+```javascript
+import { renderToString } from "@wcstack/server";
+import { fetchElements } from "@wcstack/fetch/server-lite";
+import { routerElements } from "@wcstack/router/server-lite";
+
+const body = await renderToString(html, {
+  url: request.url,
+  renderer: "auto",
+  elements: [fetchElements, routerElements],
+  onDecision: ({ renderer, reasons }) => { if (renderer === "dom") console.log(request.url, reasons); },
+});
+```
+
+`renderer: "auto"` は、すべての描き方が分かるページの HTML を、[`@wcstack/server-lite`](../server-lite/README.ja.md) と同じように文字列として書きます。HTML は同じで、DOM にかかる時間がありません。`examples/ssr-news` の 5 種類のページは、8.3〜21.3 ms が 2.8〜5.1 ms になりました（1 台で測った中央値。API を待つ時間を含む）。描き方が分からないページは happy-dom で描き、happy-dom は必要になった最初のページで読み込みます。[どのページが描けるか](../server-lite/README.ja.md#自分のページは描けるか)はそちらの README に、あなたのページの理由は `onDecision` にあります。
+
+- **2 度動くことはありません。** 描き方は、ページと状態のコードを読んで、どちらも動かす前に決めます。それでもコードが DOM の名前（`document`、`window` など）を読んだとき — import したパッケージの中など — は:
+  - 状態のモジュールを評価する間なら、happy-dom で描きます。モジュールはもう一度評価されます。
+  - `$connectedCallback` や要素の要求が始まった後なら、描画は失敗し、エラーがそのページに `renderer: "dom"` を渡すよう言います。`typeof document` も数えます。その先の描画が変わりうるためです。
+- **DOM の無い所では import できないパッケージ**（一番上に `class X extends HTMLElement` がある）は、最初の描画から `renderer: "dom"` にしてください。Node は import が失敗したことを覚えていて、DOM があっても同じ失敗を返します。
+- **`bootstraps` を渡したページは、いつも happy-dom で描きます。** 代わりに `elements` を渡してください。自作の要素をサーバーで動かすには happy-dom が要ります。
+- これらの描画は、`concurrent` が無くても同時に進み、happy-dom で描いている途中の描画を待ちません。
+- `@wcstack/fetch`・`@wcstack/router` とこのパッケージは、同じ版（major.minor）にしてください。
 
 ### `RenderCore`
 
@@ -155,7 +188,7 @@ static wcBindable = {
 
 | 関数 | 説明 |
 |----------|-------------|
-| `installGlobals(window)` | happy-dom のグローバルを `globalThis` にインストールし、JavaScript の `Blob` には base64 の `data:` URL を返す `URL.createObjectURL` を置く（4.35（未リリース）から。4.34 までは `URL.createObjectURL` を外していた）。復元関数を返す |
+| `installGlobals(window)` | happy-dom の window（自分で入れた `happy-dom` のものでも `@wcstack/happy-dom` のものでも）のグローバルを `globalThis` にインストールし、JavaScript の `Blob` には base64 の `data:` URL を返す `URL.createObjectURL` を置く（4.35 から。4.34 までは `URL.createObjectURL` を外していた）。復元関数を返す |
 | `waitForReady(root, { maxIterations? })` | `root`（`document` または `ShadowRoot`）配下で readiness プロトコルに従う全カスタム要素を待つ — `static hasConnectedCallbackPromise` を持つ要素の `connectedCallbackPromise`（待機中に増えた要素も再走査。`<wcs-router>` の初期ルートなど）、次に `static getBindingsReady(root)`（`<wcs-state>` のバインディング構築）。`renderToString` がシリアライズ前に行う待機そのもので、[`@wcstack/testing`](../testing/README.ja.md) の `mount()` が再利用する。バインディング初期化に失敗すると reject |
 | `setInnerHTML(target, html)` | 4.26 から。`target.innerHTML = html`（要素・`ShadowRoot`・`<template>` の中身）と同じ。ただし表の中に書いた `<template>` はブラウザと同じ所に置く — happy-dom のパーサは表の外へ追い出す（[バインディングと構造レンダリング](#バインディングと構造レンダリング) を参照）。表の要素の無い HTML は、そのまま `innerHTML` に渡す。`renderToString` はこれでページをパースし、`@wcstack/testing` の `mount()` はこれでページを挿入する。テストが happy-dom の下で自分で挿入する HTML にも使う |
 
@@ -356,7 +389,7 @@ createServer(async (req, res) => {
 
 - `static hasConnectedCallbackPromise = true` プロトコル準拠の全カスタム要素を自動待機
 - 安定化ループ: await 後に DOM を再走査し、`$connectedCallback` 中に動的追加されたカスタム要素も待機（最大 10 回）
-- その後、4.3 から、接続の後に要素が始めた仕事を待つ: クラスに `static hasPendingPromise = true` を持つ要素は、それを `pendingPromise` として知らせる（無ければ `null`。`<wcs-fetch>` は自分の要求を知らせ、成功でも失敗でも決着する）。`timeoutMs` の残りの範囲で待ち、それが描いたものも続けて待つ。上限を使い切ったら、それ抜きで警告とともに描く。`waitForReady()`（と `@wcstack/testing` の `mount()`）はこの段を行わない
+- その後、4.3 から、接続の後に要素が始めた仕事を待つ: クラスに `static hasPendingPromise = true` を持つ要素は、それを `pendingPromise` として知らせる（無ければ `null`。`<wcs-fetch>` は自分の要求を知らせ、成功でも失敗でも決着する。4.36 から、`<wcs-layout src>` はファイルの読み込みを知らせる。5.0 から、ボリューム `<wcs-state mount="…">` は自分の `$connectedCallback` を知らせる — それまで、そこで読んだデータは HTML に入らなかった）。`timeoutMs` の残りの範囲で待ち、それが描いたものも続けて待つ。上限を使い切ったら、それ抜きで警告とともに描く。`waitForReady()`（と `@wcstack/testing` の `mount()`）はこの段を行わない
 
 ### Router SSR
 
@@ -426,9 +459,18 @@ const ssrBody = await renderToString(template, {
 });
 ```
 
+## DOM のライブラリ
+
+5.1 から、サーバーは [`@wcstack/happy-dom`](https://github.com/wcstack/happy-dom) の上で描く。happy-dom 21.0.4 に描画のための修正を足した fork で、5.0 までは `happy-dom` そのものだった。ページの HTML は、happy-dom がブラウザと違う読み方をする `<template>` を除いて同じ: 終了タグの無い表の中の `<template>` と、`innerHTML:` の束縛が入れる HTML の中のそれを、ブラウザと同じく読むようになる。1,000 行の一覧は約 1.8 倍、10,000 行の一覧は約 9 倍、最小のページは 1.3 倍の速さで描く。ほかの違いは[その README](https://github.com/wcstack/happy-dom/blob/wcs/v21.0.4/wcstack/README.md) にある。
+
+- **`happy-dom` は、もうサーバーと一緒には入らない。** `happy-dom` を自分で import するプロジェクト（`installGlobals()` に渡す `new Window()`、vitest の `environment: "happy-dom"`）は、自分の依存に書く: `npm install -D happy-dom`。`installGlobals()`・`waitForReady()`・`setInnerHTML()` は、これまでどおりその window の上で動く。
+- **happy-dom の window がすでにあるプロセスでは、その window のライブラリで描く。** vitest の `environment: "happy-dom"` の下と、`installGlobals()` の後がそう。要素のクラスは、パッケージが評価されたときの `HTMLElement` を継ぎ、別のライブラリの文書はそれを作れない（`TypeError: Illegal constructor`）。どちらで描くかは、プロセスの最初の描画が決める: 描画してから自分の window でハイドレーションするテストは、先に window を用意する。
+- **最初の描画が読み込む。** `@wcstack/server` の import では読まない。数百ミリ秒かかり、`timeoutMs` には数えない。最初の訪問者を待たせたくなければ、サーバーが待ち受けを始める前に 1 ページ描いておく。
+- 依存は 1 つの版に固定してある。happy-dom のセキュリティの修正は `@wcstack/server` のリリースで届き、`npm audit` は happy-dom の勧告を fork に当てはめない。
+
 ## Cloudflare Workers
 
-4.35（未リリース）から、`renderToString()` は Cloudflare Workers の実行環境 workerd でも描く。互換フラグ `nodejs_compat` が要る（happy-dom とサーバーは Node の組み込みを import する）。4.34 までは、どの描画も happy-dom の `new Window()` で投げた（`The "contextifiedObject" argument must be an vm.Context`、#852）。
+4.35 から、`renderToString()` は Cloudflare Workers の実行環境 workerd でも描く。互換フラグ `nodejs_compat` が要る（happy-dom とサーバーは Node の組み込みを import する）。4.34 までは、どの描画も happy-dom の `new Window()` で投げた（`The "contextifiedObject" argument must be an vm.Context`、#852）。
 
 - **`node:vm` がコードを実行できないところでは、window をそれ無しで作る。** happy-dom は、realm の組み込みの値（`Array`、`JSON`、`Promise` など）を、`node:vm` の文脈でスクリプトを実行して各 window に置く。workerd の `node:vm` はコードを実行できないスタブなので、そこではサーバーが同じ値を自分で写す（happy-dom 自身の `GlobalWindow` と同じ形）。Node・Bun・Deno では、これまでどおりに作る。
 - **`<wcs-state src>` のモジュールは Worker と一緒にアップロードする。** workerd は Worker と一緒にアップロードしたモジュールしか import せず、それをバンドルのファイルシステムの `/bundle` の下に置く。状態のファイルを別のモジュールとしてアップロードし（wrangler なら `find_additional_modules` と、そのファイルの `ESModule` の規則）、`resolveModule` からそのパスを返す（例: `(url) => "/bundle" + url.pathname`）。描画ごとに import し直すので、状態のオブジェクトをリクエストの間で共有しない。モジュールを残さないための `eval` を workerd は拒むので、描画ごとに 1 つ isolate に残る — 描画が状態の自分のキーに代入した値は残らない（[長時間動くプロセスについて](#rendertostringhtml-string-options-renderoptions-promisestring)）。
@@ -441,7 +483,7 @@ const ssrBody = await renderToString(template, {
 
 ### レンダリングパイプライン
 
-1. **グローバルのセットアップ**: happy-dom の `Window` を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。4.35（未リリース）から、サーバーはローダー（ssr-snapshot プロトコル）も置く: `@wcstack/state` は、モジュールで書かれた状態（inline と `src`）をそれに頼み、ローダーがその描画のために評価する。ローダーが `@wcstack/state` に任せた inline の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35（未リリース）から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35（未リリース）からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。4.35（未リリース）から、`node:vm` がコードを実行できないところ（Cloudflare Workers）では window の組み込みの値をそれ無しで置き、`data:` URL を import しないランタイムでは、読めない URL を渡さずに inline の状態を理由を言って失敗させる（[Cloudflare Workers](#cloudflare-workers)）。
+1. **グローバルのセットアップ**: happy-dom の `Window`（[DOM のライブラリ](#dom-のライブラリ)）を作成し、ブラウザグローバル（`document`、`HTMLElement`、`MutationObserver` 等）を `globalThis` に一時的にインストール。4.35 から、サーバーはローダー（ssr-snapshot プロトコル）も置く: `@wcstack/state` は、モジュールで書かれた状態（inline と `src`）をそれに頼み、ローダーがその描画のために評価する。ローダーが `@wcstack/state` に任せた inline の状態は、その `Blob` に `URL.createObjectURL` が付けた URL から import される。4.35 から、描画の間それは読み込みごとに別の base64 の `data:` URL になる。4.34 までは `URL.createObjectURL` を外して state の percent-encoded の `data:` URL に任せていて、Bun は本文に `.` のあるそれを JavaScript として読まなかった。`/` で始まる URL は、`new URL()` でも、4.35 からは `fetch()` でも `baseUrl`（既定は `url` のオリジン）で解決する — 4.34 までは、差し替えた `URL` を使うのは Node の `fetch` だけだった。4.35 から、`node:vm` がコードを実行できないところ（Cloudflare Workers）では window の組み込みの値をそれ無しで置き、`data:` URL を import しないランタイムでは、読めない URL を渡さずに inline の状態を理由を言って失敗させる（[Cloudflare Workers](#cloudflare-workers)）。
 
 2. **SSR モード**: `<html>` 要素に `data-wcs-server` 属性を設定。`@wcstack/state` はこの属性を検出して SSR 動作を有効化。
 

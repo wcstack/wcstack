@@ -6,15 +6,19 @@
 //
 //   - every packages/* whose package.json is named @wcstack/* (private ones too), and the unscoped `wcstack`
 //     entry bundle (not the vscode-wcs extension);
-//   - a change to the root tsconfig.json selects every package;
+//   - a change to the root tsconfig.json or .oxlintrc.json selects every package;
 //   - otherwise a package is selected when a file under packages/<name>/ changed, and then:
 //     - `wcstack` when one of its file:../ members changed: it inlines their dist/auto.min.js, so a member
 //       change is what breaks it — a renamed tag fails its tag census, a member bundle that gained a static
 //       import breaks the single-SRI-hash property — and without this the breakage first appeared in
 //       release.yml's "Build all packages";
-//     - `devtools` and `router` when packages/state/ changed (their suites run packages/state/src: devtools'
-//       protocol drift test, router's routeRange.state test);
-//     - `state` when only its gates or their baselines in scripts/ changed.
+//     - `devtools`, `router`, `server` and `server-lite` when packages/state/ changed (their suites run
+//       packages/state/src: devtools' protocol drift test, router's routeRange.state test, server's comparison
+//       of the string renderer with its DOM, all of server-lite's);
+//     - `server` when packages/fetch/ or packages/router/ changed (the same comparison runs their src), or
+//       packages/server-lite/ (server carries copies of its files, compared by a test);
+//     - `state` when only its gates or their baselines in scripts/ changed;
+//     - every package whose __tests__ import test-support/ when a file there changed.
 //
 // Usage:
 //   node scripts/verify.mjs --base <ref> [--head <ref> | --worktree] --list [--json]   the selection
@@ -56,15 +60,23 @@ export function allPackages(root = ROOT) {
 /** The packages a list of changed files selects, in the order ci.yml's bash produced them. */
 export function select(changed, root = ROOT) {
   const all = allPackages(root);
-  if (changed.includes('tsconfig.json')) return all;
+  if (changed.includes('tsconfig.json') || changed.includes('.oxlintrc.json')) return all;
   const touches = (pkg) => changed.some((f) => f.startsWith(`packages/${pkg}/`));
   const selected = all.filter(touches);
   const deps = JSON.parse(readFileSync(join(root, 'packages/wcstack/package.json'), 'utf8')).devDependencies ?? {};
   const members = Object.values(deps).filter((v) => v.startsWith('file:../')).map((v) => v.slice(8));
   if (!touches('wcstack') && members.some(touches)) selected.push('wcstack');
-  if (touches('state')) for (const pkg of ['devtools', 'router']) if (!selected.includes(pkg)) selected.push(pkg);
+  if (touches('state')) for (const pkg of ['devtools', 'router', 'server', 'server-lite']) if (!selected.includes(pkg)) selected.push(pkg);
+  if (['fetch', 'router', 'server-lite'].some(touches) && !selected.includes('server')) selected.push('server');
   if (changed.some((f) => /^scripts\/(check-state-[a-z]+\.mjs|state-[a-z]+-baseline\.json)$/.test(f)) && !selected.includes('state')) selected.push('state');
+  if (changed.some((f) => f.startsWith('test-support/'))) for (const pkg of all) if (!selected.includes(pkg) && usesTestSupport(pkg, root)) selected.push(pkg);
   return selected;
+}
+
+/** Whether a test of the package imports the shared test code (test-support/). */
+function usesTestSupport(pkg, root) {
+  const dir = join(root, 'packages', pkg, '__tests__');
+  return existsSync(dir) && readdirSync(dir, { recursive: true }).some((f) => /\.[cm]?[jt]s$/.test(f) && readFileSync(join(dir, f), 'utf8').includes('/test-support/'));
 }
 
 /**
@@ -74,7 +86,8 @@ export function select(changed, root = ROOT) {
  * bundles (@wcstack/state's build.mjs, mangle.mjs, minify.mjs), or the root tsconfig.json moved after its dist
  * was last committed. A diff against the PR base got this wrong once src changes piled up between releases:
  * a PR touching only tests left a stale dist and the suite ran the last release's bundles (PR #136). A
- * package that never committed a dist is stale too, so no page loads a missing bundle.
+ * package that never committed a dist is stale too, so no page loads a missing bundle. They come in the order
+ * to build them: `state` first, as in release.yml — @wcstack/server-lite is typed by state's dist.
  */
 export function staleDists(ref = 'HEAD', root = ROOT) {
   const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
@@ -87,7 +100,8 @@ export function staleDists(ref = 'HEAD', root = ROOT) {
       const inputs = ['src', 'build.mjs', 'mangle.mjs', 'minify.mjs'].map((f) => dir + f);
       if (!g('log', '--oneline', `${distSha}..${ref}`, '--', ...inputs) && !g('log', '--oneline', `${distSha}..${ref}`, '--', 'tsconfig.json')) continue;
     }
-    out.push(pkg);
+    if (pkg === 'state') out.unshift(pkg);
+    else out.push(pkg);
   }
   return out;
 }
@@ -197,11 +211,15 @@ function main() {
   const heavy = has('--heavy');
   console.log(`[verify] ${heavy ? 'heavy' : 'quick'} tier for: ${selected.join(', ')}`);
   const results = [];
-  const before = heavy ? dirtyDists() : null;
+  const before = dirtyDists();
   for (const pkg of selected) {
     run(pkg, 'lint', results);
+    // server renders with state's dist, and server-lite is typed by it: the committed one is the last release's (ci.yml
+    // builds state for both too)
+    if (pkg === 'server' || (heavy && pkg === 'server-lite')) run('state', 'build', results);
     if (!heavy) {
       run(pkg, 'test', results);
+      putBackDists(before);
       continue;
     }
     if (run(pkg, 'build', results) && pkg === 'state') {

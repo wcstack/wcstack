@@ -318,3 +318,33 @@ describe("FetchCore Phase 4 — stale-write guard at commit point", () => {
     expect(core.status).toBe(0);
   });
 });
+
+describe("FetchCore — イベントの中からの次の要求（issue #952）", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { fetchSpy = vi.spyOn(globalThis, "fetch"); });
+  afterEach(() => fetchSpy.mockRestore());
+
+  it("errorInfo のイベントで再試行して成功すると、前の要求の error は残らない", async () => {
+    fetchSpy.mockResolvedValueOnce(jsonResponse(null, 404)).mockResolvedValueOnce(jsonResponse({ name: "Alice" }));
+    const core = new FetchCore();
+    const bound: unknown[] = [];
+    core.addEventListener("wcs-fetch:error", (e) => bound.push((e as CustomEvent).detail));
+    let retry: Promise<unknown> | undefined;
+    core.addEventListener("wcs-fetch:error-info-changed", () => { if (core.errorInfo !== null) retry = core.fetch("/ok"); });
+    await core.fetch("/missing");
+    await retry;
+    expect(core.value).toEqual({ name: "Alice" });
+    expect(core.error).toBeNull();
+    expect(core.errorInfo).toBeNull();
+    expect(bound.at(-1)).toBeNull();
+  });
+
+  it("errorInfo のイベントの中で、error はもう同じ失敗を指している", async () => {
+    fetchSpy.mockResolvedValueOnce(jsonResponse(null, 404));
+    const core = new FetchCore();
+    const seen: unknown[] = [];
+    core.addEventListener("wcs-fetch:error-info-changed", () => seen.push(core.error?.status));
+    await core.fetch("/missing");
+    expect(seen).toEqual([404]);
+  });
+});

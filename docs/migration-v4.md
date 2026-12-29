@@ -1,4 +1,5 @@
 # @wcstack/state 3.x → 4.0 migration guide
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [migration-v4.ja.md](./migration-v4.ja.md)
 
@@ -543,7 +544,7 @@ New in 4.0, and optional:
 - **The split auto entry**, `dist/split/auto.js`, loads the split build from one script tag, without an import map. Load it from a plain, version-pinned `/npm/` path, not through `esm.run`. It is not in `exports`; with a bundler, keep `@wcstack/state/core` and `installFeatures`.
 
   ```html
-  <script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.34.0/dist/split/auto.js"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.37.1/dist/split/auto.js"></script>
   <wcs-state features="scopes diagnostics">…</wcs-state>
   ```
 

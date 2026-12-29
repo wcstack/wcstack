@@ -1,4 +1,5 @@
 # State 次期メジャー 要件
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **English**: [state-next-major-requirements.md](./state-next-major-requirements.md)
 

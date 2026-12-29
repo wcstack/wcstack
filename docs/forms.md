@@ -1,4 +1,5 @@
 # Forms
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **日本語版**: [forms.ja.md](./forms.ja.md)
 
@@ -11,13 +12,13 @@ A page that is mostly a form — an application, an entry sheet, a wizard — me
 | A field is composed with an IME while state writes it (a setter that normalizes, a draft from another tab) | Up to 4.22 the write ended the composition and the text was typed again (`やまだ` → `ヤヤマヤマダヤマダ`). Since 4.23 the write waits for the end of the composition (the `forms` add-on). | Nothing. Normalize in a setter; see [A field that changes what is typed](#a-field-that-changes-what-is-typed) for the caret. |
 | Enter confirms a conversion | The `keydown` reaches the page's handler like any Enter: the form is sent, or the wizard moves on, in the middle of a word. | Ignore a key pressed while composing: [Enter](#enter-while-composing). |
 | An output filter on a two-way field (`value: code\|upper`) | The field is rewritten on every keystroke: the caret jumps to the end, and state receives the formatted text. | Do not. Format in a setter, or show the formatted text elsewhere. The lint says so since 4.23 (`wcs/two-way-output-filter`). |
-| A number is typed (`value: count`) | An element writes a string: `count + 1` is `"51"`. | `valueAsNumber: count`, or an input filter: `value\|number: count`. The lint says so since 4.23 (`wcs/number-written-as-string`). |
+| A number is typed (`value: count`) | Since 5.0 an `<input type="number">` writes a number (`null` while it holds none). Any other field writes a string: `count + 1` is `"51"` — and so did a number input up to 4.x. | Nothing on a number input. Elsewhere `valueAsNumber: count`, or an input filter: `value\|number: count`. The lint says so since 4.23 (`wcs/number-written-as-string`). |
 | A browser or a password manager fills a field | With `input` and `change`: as typed. With `change` alone, or with no event: up to 4.22 state never heard of it. Since 4.23 it is told on `change`, and before a `submit` handler runs. | Nothing. Send from a `submit` handler of the `<form>`, so a value with no event is read. |
 | `<button type="reset">`, `form.reset()` | Up to 4.22 the fields went blank and state kept everything. Since 4.23 state takes the reset values. | Nothing — or clear state in a method, when the defaults are not the markup's. |
 | The router shows a form while the root state is still loading (`src=`, an inline module) | Up to 4.26 a submit went out as the browser's GET, the password in the URL, and what was typed was erased when state bound the form. Since 4.27 the browser does not send it, the typed values come back, and the submit is made again once the form is bound (the `forms` add-on). | Bind the submit with `#prevent` (`onsubmit#prevent: send`). |
 | A row of inputs moves (a sort, ↑ / ↓) | Moving the same row objects keeps what the row's elements hold. Writing the values across leaves it at the position. | Reorder the objects; see [Rows of inputs](#rows-of-inputs). |
 | A row's radios share a `name` | The browser makes one group of all the rows: one radio on the whole page is checked. | A name per row. The lint says so since 4.23 (`wcs/radio-name-shared`). |
-| A row's radio takes its value from a binding written after `radio:` | Bindings are applied in the order written: `radio: x; attr.value: .value` compares the browser's `"on"`, and no radio is checked at the first render. Nothing says so; a later write of the state checks the right one. `checkbox:` does the same. | The value first: `attr.value: .value; radio: x`. The lint says so since 4.29 (`wcs/radio-before-value`). |
+| A row's radio takes its value from a binding written after `radio:` | Since 5.0 an element's `radio:` / `checkbox:` are applied after its other bindings: either order compares the row's value. Up to 4.x bindings were applied in the order written: `radio: x; attr.value: .value` compared the browser's `"on"`, and no radio was checked at the first render, without a word. `checkbox:` did the same. | Nothing on 5.0. On 4.x the value first: `attr.value: .value; radio: x` (the lint said so, 4.29 – 4.34: `wcs/radio-before-value`). |
 | A form control of your own | Declared one way, or not at all, it loses data without a word. | `value` in both `properties` and `inputs`: [Form controls of your own](#form-controls-of-your-own). |
 
 ## Text composed with an IME
@@ -114,15 +115,18 @@ Undo (Ctrl+Z) covers the user's own edits: a write from script is not in the bro
 
 ## Numbers
 
-An element's `value` is a string. Bound to a number, the first edit makes the number a string, and `+` concatenates.
+Since 5.0 a two-way `value:` on `<input type="number">` writes a number, and `null` while the field holds none — empty, or text that is not a number yet (`-`, `1e`). "Nothing entered" stays distinct from zero, and `1.0` being typed is not rewritten to `1`.
+
+Every other field's `value` is a string — a text input, a range, a `<select>`, a `<textarea>`, and a number input up to 4.x. Bound to a number, the first edit makes the number a string, and `+` concatenates.
 
 ```html
-<input type="number" data-wcs="valueAsNumber: count">   <!-- number, range, date and time types -->
+<input type="number" data-wcs="value: count">          <!-- 5.0: a number, or null -->
+<input type="range" data-wcs="valueAsNumber: level">   <!-- number, range, date and time types -->
 <input data-wcs="value|number: count">                  <!-- any field: an input filter -->
 <select data-wcs="value|int: size">…</select>
 ```
 
-An emptied field: `valueAsNumber:` gives `NaN` (and state then writes `NaN` back, which the browser reports as unparsable); `value|number:` gives `0`. Where "nothing entered" must stay distinct from zero, keep the text (`value: countText`) and convert in a getter.
+An emptied field: `valueAsNumber:` gives `NaN` (and state then writes `NaN` back, which the browser reports as unparsable); `value|number:` gives `0`. Where "nothing entered" must stay distinct from zero on 4.x, keep the text (`value: countText`) and convert in a getter.
 
 ## Values the user did not type
 
@@ -198,5 +202,5 @@ send(e) {
 }
 ```
 
-- **`body` first, then `trigger`**, in the `data-wcs` and in the method. A command (`command.fetch: $command.post`) runs at once, before the bindings of the same update are applied: the request it starts carries the body the element had before.
+- **`body` first, then `trigger`**, in the `data-wcs` and in the method (5.0 applies an element's inputs before its `trigger` in either order). A command (`command.fetch: $command.post`) runs at once: since 5.0 with the `body` the method wrote before emitting it; up to 4.x before the bindings of the same update were applied, so the request carried the body the element had before.
 - **`<wcs-fetch>` takes its `body` once**: after a request it has none. Writing the same string again is no change for state, so it is not written, and a retry goes out with no body. Write a new object (as above), which is always a change. Since 4.23 `<wcs-fetch>` warns when a `POST`, `PUT` or `PATCH` goes out with no body after one that had a body (`[wcs/fetch-body-gone]`).

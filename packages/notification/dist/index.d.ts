@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -186,7 +197,7 @@ interface WcsNotifyInputs {
 
 declare function bootstrapNotification(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless desktop-notification primitive. A thin, framework-agnostic wrapper
@@ -232,6 +243,7 @@ declare class NotificationCore extends EventTarget {
     private _toldNotReady;
     private _constructed;
     private _swTags;
+    private _swCalls;
     private _channel;
     private _serviceWorker;
     private _clicksSubscribed;
@@ -305,6 +317,7 @@ declare class NotificationCore extends EventTarget {
     private _show;
     private _showViaConstructor;
     private _showViaSw;
+    private _callSw;
     private _closeSw;
     private _subscribeClicks;
     private _onInbound;
@@ -341,8 +354,6 @@ declare class WcsNotify extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get mode(): NotifyBackend;
     set mode(value: NotifyBackend | null | undefined);
     get body(): string;
@@ -388,35 +399,13 @@ declare class WcsNotify extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * notificationCapabilities.ts
- *
- * Notification node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。notification は監視(permission)と操作(notify/close)を 1 タグに併せ持つが、
- * 競合する非同期 operation の lane は持たない(show は最新値で上書きされる momentary な
- * 送出)ため、lane は採用せず error taxonomy(errorInfo)のみを追加する。
- *
- * sensor family と異なり、NotificationCore の error detail の `.error` は既に安定コード
- * (`this._err(code, message)` が産出する `"unsupported"` / `"not-granted"` /
- * `"invalid-title"` / `"show-failed"` / `"no-service-worker"`)であり、Error.name ではない。
- * したがって derivation は `.error` コードを taxonomy に写すだけの純粋な map である。
- * 想定外のコードは防御的に `notify-error` へ畳む。
- */
-
-/** 安定した notification error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-notify>`. */
 declare const WCS_NOTIFY_ERROR_CODE: {
-    /** Notifications API 非対応(`globalThis.Notification` 不在)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** 権限が granted でない状態での notify()。 */
     readonly NotAllowed: "not-allowed";
-    /** notify() に非文字列 title が渡された。 */
     readonly InvalidArgument: "invalid-argument";
-    /** notification の生成 / 表示に失敗した(constructor 例外 / onerror / SW show reject)。 */
     readonly ShowFailed: "show-failed";
-    /** SW backend が必要だが `navigator.serviceWorker` が不在。 */
     readonly NoServiceWorker: "no-service-worker";
-    /** その他 / 想定外の error code に対する防御的 fallback。 */
     readonly NotifyError: "notify-error";
 };
 

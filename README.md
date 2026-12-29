@@ -70,7 +70,7 @@ Claude Code reads [CLAUDE.md](./CLAUDE.md) (the more detailed, tool-specific gui
 
 ## Packages
 
-Forty-eight independent runtime packages + one tooling extension package. Zero runtime dependencies (except happy-dom and acorn for SSR). No build step required.
+Forty-eight independent runtime packages + one tooling extension package. Zero runtime dependencies (except `@wcstack/happy-dom`, a fork of happy-dom, and acorn for SSR). No build step required.
 
 ### What if HTML had reactive data binding?
 
@@ -276,6 +276,8 @@ const html = await renderToString(`
 
 [Full documentation &rarr;](packages/server/README.md)
 
+[`@wcstack/server-lite`](packages/server-lite/) gives the same HTML without a DOM: faster and smaller, for pages with `<wcs-state>`, `<wcs-fetch>` and `<wcs-router>` — a page it cannot draw is an error that says why. Since 5.2.
+
 ---
 
 ### Additional Packages
@@ -283,6 +285,7 @@ const html = await renderToString(`
 - [`@wcstack/websocket`](packages/websocket/) — Declarative real-time communication with `<wcs-ws>` and bindable connection/message state.
 - [`@wcstack/upload`](packages/upload/) — Declarative file upload flows with progress, status, and framework-agnostic bindings.
 - [`@wcstack/storage`](packages/storage/) — Declarative persistence with `<wcs-storage>` for localStorage / sessionStorage state sync.
+- [`@wcstack/cookie`](packages/cookie/) — One cookie's value as state with `<wcs-cookie>`, followed as the server or another tab replaces it — a CSRF token in a request header. Since 5.1.
 - [`@wcstack/timer`](packages/timer/) — Declarative timers with `<wcs-timer>` for ticking, elapsed time, and state-driven polling.
 - [`@wcstack/raf`](packages/raf/) — Declarative requestAnimationFrame with `<wcs-raf>`: frame ticks, first-class `dt`, and a `suspended` output for hidden tabs.
 - [`@wcstack/geolocation`](packages/geolocation/) — Declarative geolocation with `<wcs-geo>` for one-shot/continuous position, accuracy, and live permission state.
@@ -294,6 +297,8 @@ const html = await renderToString(`
 - [`@wcstack/intersection`](packages/intersection/) — Declarative IntersectionObserver with `<wcs-intersect>` for lazy-loading, infinite scroll, and scrollspy as bindable visibility state.
 - [`@wcstack/wakelock`](packages/wakelock/) — Declarative Screen Wake Lock with `<wcs-wakelock>` that keeps the screen awake while a bound boolean is true, re-acquiring across visibility changes.
 - [`@wcstack/resize`](packages/resize/) — Declarative ResizeObserver with `<wcs-resize>` for element size, container-width probing, and size-dependent logic as bindable state.
+- [`@wcstack/scroll`](packages/scroll/) — The scroll position of an element or the page as state with `<wcs-scroll>`, and commands that move it. Since 5.1.
+- [`@wcstack/pointer-drag`](packages/pointer-drag/) — What a mouse, finger or pen drags, and how far, as events with `<wcs-pointer-drag>`: moving, stretching and connecting things on a page. Since 5.1.
 - [`@wcstack/speech`](packages/speech/) — Declarative speech with `<wcs-speak>` (text-to-speech as a command-token) and `<wcs-listen>` (recognition results as event-token state).
 - [`@wcstack/permission`](packages/permission/) — Declarative Permissions API monitor with `<wcs-permission>` exposing live `granted`/`denied`/`prompt` state. Read-only watcher (no commands); pairs with feature nodes like `<wcs-geo>`.
 - [`@wcstack/network`](packages/network/) — Declarative Network Information monitor with `<wcs-network>` exposing live `effectiveType`/`downlink`/`rtt`/`saveData` state for adaptive loading. Read-only watcher (no commands, no attributes); unsupported (Firefox/Safari) is the common case, not an edge case.
@@ -315,6 +320,7 @@ const html = await renderToString(`
 - [`@wcstack/audio`](packages/audio/) — Web Audio graphs written as markup with `<wcs-audio>` and ten node tags: nesting is the signal chain, `out=`/`param=` route by id, and `<wcs-voice poly="N">` gives polyphony. The patch that crosses the protocol boundary is a plain descriptor — live `AudioNode` handles never leave the Core.
 - [`@wcstack/midi`](packages/midi/) — Declarative Web MIDI with `<wcs-midi>`: one tag for both directions, messages decoded into `type`/`note`/`velocity`/`channel` (a velocity-0 note-on is normalized to `noteoff`), and live port state. Omit `input` and every input port is subscribed.
 - [`@wcstack/view-transition`](packages/view-transition/) — Declarative View Transition arbiter with `<wcs-view-transition>`: one policy tag that makes router route swaps and state list/branch updates animate. It coalesces every change requested in the same microtask into a single transition and arbitrates collisions (`latest`/`queue`/`exhaust`); a DOM change is applied exactly once whatever happens to its animation. Leave and move — the two things CSS alone cannot do for DOM a framework removes. Without the tag, nothing about the framework's timing changes.
+- [`@wcstack/turbo`](packages/turbo/) — One script that lets a page with `<wcs-state>` live with Turbo (Rails): Back keeps what was entered, Streams and Frames are bound, and a morph leaves the screen and the state the same. Since 5.2.
 - [`@wcstack/signals`](packages/signals/) — A signals-based, fine-grained reactive **core** (the JS-first counterpart to `@wcstack/state`): `signal`/`computed`/`effect`, async `resource`/`streamResource`, keyed `For`/`Index`, and a `bindNode` adapter that drives the same wc-bindable IO nodes through signals. TC39-Signals-shaped, zero-dependency.
 - [`@wcstack/devtools`](packages/devtools/) — In-page DevTools overlay with `<wcs-devtools>`: inspect state trees (with inline editing through the normal reactive pipeline), see which DOM nodes each path is wired to, and watch a live timeline of writes, update batches, and command/event-token emissions — including zero-subscriber "empty emits". One script tag, connects via the DevTools Hook Protocol, zero-dependency.
 - [`@wcstack/lint`](packages/lint/) — Static-contract validator CLI (`npx @wcstack/lint`, command name `wcs-validate`): checks HTML `data-wcs` bindings and `wcstack.manifest.json` sidecars headlessly with the same validator core as the VS Code extension — identical diagnostic codes and ranges in IDE and CI, stable exit-code contract for generate–validate–fix loops. Zero-dependency.
@@ -358,7 +364,7 @@ For production, pin the version and add an `integrity` attribute. `dist/auto.min
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/@wcstack/state@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/@wcstack/state@5.3.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -368,7 +374,7 @@ Using several packages? The **`wcstack` entry bundle** packs the SPA core — st
 
 ```html
 <script type="module"
-        src="https://cdn.jsdelivr.net/npm/wcstack@4.34.0/dist/auto.min.js"
+        src="https://cdn.jsdelivr.net/npm/wcstack@5.3.0/dist/auto.min.js"
         integrity="sha384-..."></script>
 ```
 
@@ -425,7 +431,9 @@ wcstack/
 │   ├── fetch/         # @wcstack/fetch
 │   ├── autoloader/    # @wcstack/autoloader
 │   ├── server/        # @wcstack/server
+│   ├── server-lite/   # @wcstack/server-lite
 │   ├── storage/       # @wcstack/storage
+│   ├── cookie/        # @wcstack/cookie
 │   ├── timer/         # @wcstack/timer
 │   ├── raf/           # @wcstack/raf
 │   ├── geolocation/   # @wcstack/geolocation
@@ -439,6 +447,8 @@ wcstack/
 │   ├── intersection/  # @wcstack/intersection
 │   ├── wakelock/      # @wcstack/wakelock
 │   ├── resize/        # @wcstack/resize
+│   ├── scroll/        # @wcstack/scroll
+│   ├── pointer-drag/  # @wcstack/pointer-drag
 │   ├── speech/        # @wcstack/speech
 │   ├── permission/    # @wcstack/permission
 │   ├── network/       # @wcstack/network
@@ -463,6 +473,7 @@ wcstack/
 │   ├── audio/         # @wcstack/audio
 │   ├── midi/          # @wcstack/midi
 │   ├── view-transition/  # @wcstack/view-transition
+│   ├── turbo/         # @wcstack/turbo
 │   ├── signals/       # @wcstack/signals
 │   ├── devtools/      # @wcstack/devtools
 │   ├── lint/          # @wcstack/lint
@@ -506,7 +517,9 @@ All published packages share one version and are released in lockstep — a rele
 
 **Deprecation practice**: where feasible, a surface is flagged for at least one minor release (a lint rule and/or a runtime notice pointing at the replacement) before the next major removes it — v1.x flagged named state with `wcs/named-state-deprecated` before v2.0 removed `name=` / `@name`.
 
-Release history: [CHANGELOG.md](./CHANGELOG.md). Upgrading within 4.x — what each release changes for a working page, and the workarounds it made unnecessary: [docs/upgrading-4x.md](./docs/upgrading-4x.md). Upgrading from 3.x: [docs/migration-v4.md](./docs/migration-v4.md). Upgrading from 2.x: [docs/migration-v3.md](./docs/migration-v3.md). Upgrading from 1.x: [docs/migration-v2.md](./docs/migration-v2.md).
+Release history: [CHANGELOG.md](./CHANGELOG.md). Upgrading within 4.x — what each release changes for a working page, and the workarounds it made unnecessary: [docs/upgrading-4x.md](./docs/upgrading-4x.md). Upgrading from 4.x: [docs/migration-v5.md](./docs/migration-v5.md). Upgrading from 3.x: [docs/migration-v4.md](./docs/migration-v4.md). Upgrading from 2.x: [docs/migration-v3.md](./docs/migration-v3.md). Upgrading from 1.x: [docs/migration-v2.md](./docs/migration-v2.md).
+
+On Hono, Django, Rails or Laravel? [docs/server-frameworks.md](./docs/server-frameworks.md) has a guide for each: adding wcstack to the pages your server renders, with a working example.
 
 Coming from React? [docs/coming-from-react.md](./docs/coming-from-react.md) says where each construct goes — and which habits bite.
 

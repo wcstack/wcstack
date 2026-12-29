@@ -107,11 +107,11 @@ defineState({
     expect(errors[0]).toContain("'nn'");
   });
 
-  it('$behavior の 3 キーは boolean、$features は後付けの名前の配列として型付けされる', () => {
+  it('$behavior のキー（5.0 は enableMustache だけ）は boolean、$features は後付けの名前の配列として型付けされる', () => {
     expect(typecheck(`
 defineState({
   count: 0,
-  $behavior: { enableMustache: false, sameValueGuard: true, enableDirectionalInitialSync: false },
+  $behavior: { enableMustache: false },
   $features: ["temporal", "formats", "list-keys"],
 });
 `)).toEqual([]);

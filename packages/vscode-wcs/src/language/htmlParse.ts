@@ -119,6 +119,11 @@ export interface WcsStateInfo {
   jsonSpan?: AttributeSpan;
   /** 内部の <script type="module"> ブロック */
   scriptBlocks: WcsScriptBlock[];
+  /**
+   * 中に書かれた、ランタイムが読まない状態: `<script type="application/json">`、`type="module"` の無い `export default`、
+   * または script に入れずに書いた JSON / `export default` の文字。最初の 1 つ（script は開始タグの範囲）。
+   */
+  ignoredContent?: { readonly kind: 'json' | 'script'; readonly start: number; readonly end: number };
   /** 開始タグ `<wcs-state ...>` の開始オフセット（`<` の位置） */
   tagStart: number;
   /** 開始タグの終了オフセット（`>` の直後） */
@@ -273,6 +278,15 @@ export function parseWcsStateElements(html: string, stateTagName: string = 'wcs-
 
     // 内部の <script type="module"> ブロックを収集
     const scriptBlocks: WcsScriptBlock[] = [];
+    let ignoredContent: WcsStateInfo['ignoredContent'];
+    let textFrom = pos;
+    // JSON or `export default` written as text, before a comment, a script or the end tag (a tag before it: markup)
+    const readText = (end: number): void => {
+      const m = /^\s*(?=(\{|export\s+default\b))/.exec(html.slice(textFrom, end));
+      if (m === null || ignoredContent !== undefined) return;
+      const start = textFrom + m[0].length;
+      ignoredContent = { kind: m[1] === '{' ? 'json' : 'script', start, end: start + html.slice(start, end).trimEnd().length };
+    };
     let wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower);
     let wcsEnd = wcsCloseIdx === -1 ? len : wcsCloseIdx;
 
@@ -280,7 +294,8 @@ export function parseWcsStateElements(html: string, stateTagName: string = 'wcs-
       if (html.startsWith('<!--', pos)) {
         const commentEnd = html.indexOf('-->', pos + 4);
         if (commentEnd === -1) break;
-        pos = commentEnd + 3;
+        readText(pos);
+        pos = textFrom = commentEnd + 3;
         continue;
       }
 
@@ -290,6 +305,7 @@ export function parseWcsStateElements(html: string, stateTagName: string = 'wcs-
         continue;
       }
 
+      readText(pos);
       if (inner.tag === 'script') {
         // type="module" であるか確認（HTML 仕様どおり ASCII case-insensitive）。閉じていないスクリプトは読まない
         const typeAttr = extractAttribute(inner.open.tagContent, 'type');
@@ -304,6 +320,13 @@ export function parseWcsStateElements(html: string, stateTagName: string = 'wcs-
             bindComponent,
             ...(modulePath !== null ? { modulePath } : {}),
           });
+        } else if (inner.closed && ignoredContent === undefined) {
+          // a script the runtime does not read: JSON, or a module's text without type="module"
+          const type = typeAttr?.toLowerCase().trim() ?? '';
+          const isModuleText = /^\s*export\s+default\b/.test(html.slice(inner.open.end, inner.contentEnd));
+          if (type === 'application/json' || (isModuleText && (type === '' || type === 'text/javascript'))) {
+            ignoredContent = { kind: isModuleText ? 'script' : 'json', start: pos, end: inner.open.end };
+          }
         }
       }
       if (!inner.closed) {
@@ -312,7 +335,7 @@ export function parseWcsStateElements(html: string, stateTagName: string = 'wcs-
         wcsEnd = len;
         break;
       }
-      pos = afterCloseTag(html, inner.contentEnd);
+      pos = textFrom = afterCloseTag(html, inner.contentEnd);
       // 中身の中にあった `</wcs-state>`（スクリプトの文字列など）は終了タグではない — 中身の後ろで探し直す
       if (pos > wcsEnd) {
         wcsCloseIdx = findCloseTag(html, pos, stateTagName, lower);
@@ -320,7 +343,9 @@ export function parseWcsStateElements(html: string, stateTagName: string = 'wcs-
       }
     }
 
+    if (wcsCloseIdx !== -1) readText(wcsEnd);
     elements.push({
+      ...(ignoredContent !== undefined ? { ignoredContent } : {}),
       mountPath, bindComponent, jsonAttr, stateAttr, srcAttr, scriptBlocks, tagStart, tagEnd,
       ...(srcSpan !== null ? { srcSpan } : {}),
       ...(jsonSpan !== null ? { jsonSpan } : {}),
@@ -398,6 +423,11 @@ export function collectTemplateTags(html: string): { at: number; close: boolean 
  * <wcs-state> の state 属性が参照する JSON データの解決に使用。
  */
 export function findScriptJsonById(html: string, id: string): string | null {
+  return findScriptJsonBlock(html, id)?.content ?? null;
+}
+
+/** `findScriptJsonById` with where the content starts in the HTML. */
+export function findScriptJsonBlock(html: string, id: string): { readonly content: string; readonly contentStart: number } | null {
   let pos = 0;
   const len = html.length;
 
@@ -423,7 +453,7 @@ export function findScriptJsonById(html: string, id: string): string | null {
       const contentStart = scriptMatch.end;
       const scriptCloseIdx = findCloseTag(html, contentStart, 'script');
       if (scriptCloseIdx === -1) return null;
-      return html.slice(contentStart, scriptCloseIdx);
+      return { content: html.slice(contentStart, scriptCloseIdx), contentStart };
     }
 
     pos = scriptMatch.end;

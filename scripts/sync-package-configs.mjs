@@ -2,7 +2,6 @@
 // Propagates the single-source toolchain configs (/config-templates/*) into each
 // @wcstack/* package as a generated, do-not-edit copy:
 //   packages/<pkg>/rollup.config.js
-//   packages/<pkg>/eslint.config.js
 //
 // Packages are auto-discovered from packages/*/package.json (@wcstack/* scope),
 // so new packages are covered without editing this script. A package whose build
@@ -22,18 +21,17 @@ const repoRoot = resolve(__dirname, "..");
 
 const DEVIATIONS = {
   "rollup.config.js": {
+    fetch: "one more entry, src/server-lite.ts (the elements for @wcstack/server-lite), alongside the standard three outputs",
     lint: "thin CLI distribution wrapper with no src/ of its own; copies the vscode-wcs cli.cjs bundle (scripts/build.mjs), no rollup build",
     mcp: "node MCP server (wcs-mcp bin), no src/auto bootstrap; an extra bin entry, and the wcstack packages, happy-dom, the MCP SDK and node built-ins external",
     notification: "extra Service Worker bundle entry (src/sw.ts) alongside the standard three outputs",
-    router: "imports @rollup/plugin-json (inlines package.json), package-specific build shape",
+    router: "imports @rollup/plugin-json (inlines package.json), one more entry (src/server-lite.ts), package-specific build shape",
     server: "imports @rollup/plugin-json, package-specific build shape",
+    "server-lite": "node library, no src/auto bootstrap; @wcstack/state/string, parse5, acorn and node built-ins external",
     state: "esbuild build (build.mjs): one build shares the shortened internal names (mangle.mjs) across the core and the add-ons; rollup only bundles the .d.ts",
     signals: "no src/auto bootstrap (design decision G2); lazy typescript plugin instantiation",
     typescript: "node CLI package (wcs-schema / wcs-tsc bins), no src/auto bootstrap; extra bin entries and node built-ins external",
     testing: "vitest/node test-helper library, no src/auto bootstrap; peers (@wcstack/state, @wcstack/server, happy-dom) and node built-ins external",
-  },
-  "eslint.config.js": {
-    lint: "no src/ TypeScript to lint; `npm run lint` syntax-checks its two build/test scripts via node --check",
   },
 };
 

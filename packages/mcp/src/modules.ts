@@ -28,6 +28,7 @@ import { readFileSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { setImmediate } from "node:timers";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { realNow } from "./clock.js";
 import { isFile } from "./site.js";
 
 const MARK = "wcs-mount";
@@ -424,7 +425,7 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
       }
     },
     load(url, context, nextLoad) {
-      lastRead = Date.now();
+      lastRead = realNow();
       const code = inline.get(url);
       if (code !== undefined) return { format: "module", source: withFirstLine(url, code, addresses.get(url) as string), shortCircuit: true };
       const result = nextLoad(url, context);
@@ -472,7 +473,7 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
       let began = false;
       let over = false;
       starting.set(url, () => { began = true; });
-      const started = Date.now();
+      const started = realNow();
       const done = importModule(url);
       const end = (): void => { over = true; };
       done.then(end, end);
@@ -483,7 +484,7 @@ export function followPageModules({ origin, fileOf, onNote, define }: PageModule
         },
         async reached() {
           // (once the first of what it imports begins, all is read: what is not over then waits for something)
-          while (!over && begun === before && Date.now() - Math.max(started, lastRead) < READ_MS) await aTurn();
+          while (!over && begun === before && realNow() - Math.max(started, lastRead) < READ_MS) await aTurn();
           inUse = undefined;
           if (!over) await aTurn();
         },

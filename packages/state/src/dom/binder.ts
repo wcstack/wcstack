@@ -23,7 +23,7 @@ export function bind(subtree: Node, options?: IWcsBindOptions): void {
   const engine = engines.get(subtree.getRootNode());
   // (once each: the router hands the same nodes over on every insertion. One handed over early is
   // walked by the first mount where it is: the declaration is not needed then)
-  if (engine === undefined || (engine.element as Node | null)?.isConnected === false) early.set(subtree as Element, options);
+  if (!engine || (engine.element as Node | null)?.isConnected === false) early.set(subtree as Element, options);
   else mountSubtree(engine, subtree as Element, options?.range);
 }
 
@@ -38,6 +38,15 @@ export function drainBinds(): void {
   early.clear();
   for (const [subtree, options] of waiting) bind(subtree, options);
   flushPendingBinds();
+}
+
+/**
+ * Lets go of what left its page while it waited here. Only a mount drains `early`, so a server's pages
+ * without a `<wcs-state>` left what the router had handed over in it, and each render's window with it.
+ * What a render in progress handed over is still in its page: it stays.
+ */
+export function dropEarly(): void {
+  for (const subtree of early.keys()) if (!subtree.isConnected) early.delete(subtree);
 }
 
 /** Installs the binder on the protocol's global slot, unless another copy already has it. */

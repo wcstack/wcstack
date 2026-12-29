@@ -1,4 +1,5 @@
 # 設計: `$scan` — 時間軸方向の累積を宣言する
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 決定済み（2026-09-13）。§0 の決定レコードが正本。起点は [Issue #272](https://github.com/wcstack/wcstack/issues/272)（外部評の判定・同型 13 サイトの実数・5 案比較・決定ゲート G0〜G11）。
 - **対象**: `@wcstack/state` の core 拡張。watch runtime（drain 終端フック）と event-token の購読経路に乗る。proxy core・updater・依存グラフの契約は変えない。

@@ -1,9 +1,12 @@
-const _config = {
-    tagNames: {
-        camera: "wcs-camera",
-        recorder: "wcs-recorder",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -16,53 +19,74 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Internal, mutable live config used by registerComponents (read at call time so
-// setConfig() takes effect without re-import). Public consumers get the deep-frozen
-// clone from getConfig().
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapCamera` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/camera] bootstrapCamera: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/camera","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        camera: "wcs-camera",
+        recorder: "wcs-recorder",
+    },
+}, "[@wcstack/camera] bootstrapCamera");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/camera","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -517,6 +541,11 @@ class CameraCore extends EventTarget {
         // error detail (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveMediaErrorInfo(error));
+        // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+        // is still the element's, so a binding never keeps a failure the element no longer has
+        // (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._dispatch("wcs-camera:error", error);
     }
     // Called only from _setError (which already collapses the null→null transition), so
@@ -628,7 +657,6 @@ class CameraCore extends EventTarget {
         this._subscribed = false;
         this._gen++;
         this._desired = false;
-        this._release();
         if (hasMediaDevices() && typeof navigator.mediaDevices.removeEventListener === "function") {
             navigator.mediaDevices.removeEventListener("devicechange", this._onDeviceChange);
         }
@@ -636,6 +664,8 @@ class CameraCore extends EventTarget {
         this._micWatcher?.dispose();
         this._camWatcher = null;
         this._micWatcher = null;
+        // last: a listener of `active` going false may start the element again
+        this._release();
     }
     // --- Internal ---
     _initPermissions() {
@@ -699,50 +729,59 @@ class CameraCore extends EventTarget {
         this._micWatcher = new MediaPermissionWatcher("microphone", (s) => this._setAudioPermission(s));
         return this._micWatcher.observe();
     }
+    // Events are synchronous, so a listener of one may issue the next command
+    // (async-io-node-guidelines.md §3.3, #953): start() / switchCamera() / suspend() / dispose() move
+    // `_gen`, and stop() clears `_desired`.
     _restart() {
-        this._release();
-        void this._acquire();
-    }
-    async _acquire() {
         const gen = ++this._gen;
+        this._release();
+        if (gen !== this._gen || !this._desired)
+            return;
+        void this._acquire(gen);
+    }
+    async _acquire(gen) {
         // Not asked of the browser when the page cannot use the device: its NotAllowedError
         // would read as the user's refusal, which the site settings would fix and these cannot.
         const off = hasMediaDevices() ? mediaUnavailable(!!this._constraints.audio) : null;
         if (off !== null) {
+            // (before the events: a listener that starts again wants the camera again)
+            this._desired = false;
             this._setError(off.error);
+            if (gen !== this._gen)
+                return;
             if (off.device === "camera")
                 this._setPermission("unsupported");
             else
                 this._setAudioPermission("unsupported");
-            this._desired = false;
-            this._setActive(false);
             return;
         }
         const constraints = buildConstraints(this._constraints);
         const { stream, error } = await requestUserMedia(constraints);
-        // Superseded by a newer acquire (rapid restart) or disposed while in flight:
-        // stop the orphan stream and bail without mutating state. The `ended` listeners
+        // Superseded by a newer acquire (rapid restart) or disposed while in flight, or stopped while
+        // the browser was asking (stop() — the camera came on after it): stop the orphan stream and
+        // bail without mutating state. The `ended` listeners
         // are attached only AFTER this gen check (below), so stopping the orphan here
         // cannot fire _onTrackEnded — no spurious `ended` event / state mutation. Keep
         // this stop strictly before listener attachment if the order is ever refactored.
-        if (gen !== this._gen) {
+        if (gen !== this._gen || !this._desired) {
             stopAllTracks(stream ?? null);
             return;
         }
         if (error) {
+            // Hard denial: drop `desired` so a later visibility-restore (resume()) does
+            // not silently re-attempt getUserMedia on every page-visible. A transient
+            // failure (NotReadableError = device busy) keeps `desired` so it can recover.
+            // Dropped before the events: a listener that starts again wants the camera again.
+            const denied = error.name === "NotAllowedError";
+            if (denied || error.name === "unsupported")
+                this._desired = false;
             this._setError(error);
-            if (error.name === "NotAllowedError") {
+            if (gen !== this._gen)
+                return;
+            if (denied)
                 this._setPermission("denied");
-                // Hard denial: drop `desired` so a later visibility-restore (resume()) does
-                // not silently re-attempt getUserMedia on every page-visible. A transient
-                // failure (NotReadableError = device busy) keeps `desired` so it can recover.
-                this._desired = false;
-            }
-            else if (error.name === "unsupported") {
+            else if (error.name === "unsupported")
                 this._setPermission("unsupported");
-                this._desired = false;
-            }
-            this._setActive(false);
             return;
         }
         const live = stream;
@@ -751,8 +790,12 @@ class CameraCore extends EventTarget {
             track.addEventListener("ended", this._onTrackEnded);
         }
         this._setError(null);
+        if (gen !== this._gen)
+            return;
         // getUserMedia success is authoritative for permission.
         this._setPermission("granted");
+        if (gen !== this._gen)
+            return;
         // Only assert mic-granted when the grant actually produced an audio track. With
         // today's boolean `audio` this is equivalent to `_constraints.audio`, but it stays
         // correct under a future non-mandatory `{ audio: {...} }` constraint where the
@@ -760,11 +803,18 @@ class CameraCore extends EventTarget {
         if (this._constraints.audio && live.getAudioTracks().length > 0) {
             this._setAudioPermission("granted");
         }
-        this._updateDeviceId(live);
-        this._setActive(true);
+        // Told only while the stream is still the element's: a listener of an event before may have
+        // stopped it, and `active` said true, and `streamReady` handed out a dead stream, after that.
+        if (this._stream === live)
+            this._updateDeviceId(live);
+        if (this._stream === live)
+            this._setActive(true);
         // Publish the live handle for the direct element→element channel.
-        this._dispatch("wcs-camera:stream-ready", live);
-        // Labels become available after a grant; refresh the device list.
+        if (this._stream === live)
+            this._dispatch("wcs-camera:stream-ready", live);
+        // Labels become available after a grant; refresh the device list (stopped or not).
+        if (gen !== this._gen)
+            return;
         const devices = await enumerateVideoDevices();
         if (gen === this._gen) {
             this._setDevices(devices);
@@ -855,6 +905,73 @@ function upgradeProperties(element) {
         delete record[name];
         record[name] = value;
     }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
 }
 
 // ===========================================================================
@@ -1011,8 +1128,8 @@ class WcsCamera extends HTMLElement {
         // `document` (outlives the element) and MUST be detached.
         this.addEventListener("wcs-camera:stream-ready", this._onStreamReady);
         this.addEventListener("wcs-camera:active-changed", this._onActiveChanged);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-camera:active-changed": (d) => ({ active: d === true }),
             "wcs-camera:error": (d) => ({ error: d != null }),
         });
@@ -1022,57 +1139,15 @@ class WcsCamera extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (docs/custom-state-reflection-design.md §3.4): attachInternals is
-        // absent in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here). Either
-        // case silently disables reflection — the component still works, it just doesn't
-        // expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        // 式文の三項演算子は ESLint no-unused-expressions に抵触するため if/else。
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     //
     // The setters never let setAttribute stringify null / undefined (a "undefined"
     // device-id would become an exact constraint no camera matches): `null`
     // removes the attribute (the default), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     get audio() { return this.hasAttribute("audio"); }
     set audio(value) { reflectBooleanAttribute(this, "audio", value); }
     get facingMode() {
@@ -1219,7 +1294,7 @@ class WcsCamera extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this._connected = true;
         // connectedCallbackPromise は接続時の observe（権限の初期状態）が済むまでを表す。
@@ -1341,10 +1416,13 @@ class RecorderCore extends EventTarget {
     // dispose(); each MediaRecorder callback bails if stale so a torn-down/restarted
     // recorder's late event cannot mutate state.
     _gen = 0;
-    // The generation of a recording that dispose() stopped: its MediaRecorder still delivers
-    // the clip (onstop comes later in a browser), and only that clip gets through — with the
-    // type and duration it had when the element went away.
-    _closing = null;
+    // The recordings a dispose() left behind, by their generation: a MediaRecorder still
+    // delivers its clip (onstop comes later in a browser), and only that clip gets through —
+    // with the type and duration it had when the element went away.
+    _closing = new Map();
+    // A start() called while the last recording is stopping (its onstop has not come yet):
+    // it begins once that clip is delivered. stop() and dispose() take it back.
+    _next = null;
     // SSR: recording is command-driven (attachStream/start), so there is no
     // asynchronous probe to await — readiness is immediate.
     _ready = Promise.resolve();
@@ -1382,6 +1460,9 @@ class RecorderCore extends EventTarget {
         if (this._recording === v)
             return;
         this._recording = v;
+        this._tellRecording(v);
+    }
+    _tellRecording(v) {
         this._dispatch("wcs-recorder:recording-changed", v);
     }
     _setPaused(v) {
@@ -1415,6 +1496,10 @@ class RecorderCore extends EventTarget {
         // error detail (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveMediaErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._dispatch("wcs-recorder:error", error);
     }
     // Called only from _setError (which already collapses the null→null transition), so
@@ -1454,8 +1539,12 @@ class RecorderCore extends EventTarget {
             this._warnNotReady();
             return;
         }
-        if (this._recording)
+        if (this._recording) {
+            // Redundant, unless the recording is stopping already: then this is the next one.
+            if (this._recorder === null || this._recorder.state === "inactive")
+                this._next = options;
             return;
+        }
         const recOptions = {};
         if (options.mimeType && this._isTypeSupported(options.mimeType)) {
             recOptions.mimeType = options.mimeType;
@@ -1477,9 +1566,8 @@ class RecorderCore extends EventTarget {
         const chunks = [];
         const stream = this._stream;
         this._timeslice = typeof options.timeslice === "number" && options.timeslice > 0;
-        const closing = () => this._closing !== null && this._closing.gen === gen;
         recorder.ondataavailable = (event) => {
-            if (gen !== this._gen && !closing())
+            if (gen !== this._gen && !this._closing.has(gen))
                 return;
             if (event.data && event.data.size > 0) {
                 chunks.push(event.data);
@@ -1488,7 +1576,7 @@ class RecorderCore extends EventTarget {
                 // a browser that resolved no type at start still types the chunks
                 if (!this._mimeType && event.data.type)
                     this._setMimeType(event.data.type);
-                if (this._timeslice) {
+                if (this._timeslice && gen === this._gen) {
                     this._dispatch("wcs-recorder:dataavailable", event.data);
                 }
             }
@@ -1503,23 +1591,32 @@ class RecorderCore extends EventTarget {
             endRecording(stream);
             if (this._recordingStream === stream)
                 this._recordingStream = null;
-            if (closing()) {
+            const left = this._closing.get(gen);
+            if (left) {
                 // stopped by dispose(): recording / paused / duration were published then
-                const { mimeType, duration } = this._closing;
-                this._closing = null;
-                this._assembleBlob(chunks, mimeType, duration);
+                this._closing.delete(gen);
+                this._assembleBlob(chunks, left.mimeType, left.duration);
                 return;
             }
             if (gen !== this._gen)
                 return;
+            // Over: a listener of the events below that disposes has no recording to stop, and
+            // one that starts asks for the next (`_next`, until `recording` is told).
+            this._recorder = null;
             // When stopped while paused, `_duration` was already finalized in onpause —
             // recomputing _elapsed() here would wrongly include the paused gap (the
             // clock kept running but `_startTime` was not advanced). Keep the held value.
             if (!this._paused)
                 this._setDuration(this._elapsed());
             this._assembleBlob(chunks, this._mimeType, this._duration);
+            if (gen !== this._gen)
+                return;
             this._setPaused(false);
             this._setRecording(false);
+            const next = this._next;
+            this._next = null;
+            if (next !== null && gen === this._gen)
+                this.start(next);
         };
         recorder.onerror = (event) => {
             if (gen !== this._gen)
@@ -1531,7 +1628,8 @@ class RecorderCore extends EventTarget {
             if (gen !== this._gen)
                 return;
             this._setDuration(this._elapsed());
-            this._setPaused(true);
+            if (gen === this._gen)
+                this._setPaused(true);
         };
         recorder.onresume = () => {
             if (gen !== this._gen)
@@ -1539,15 +1637,28 @@ class RecorderCore extends EventTarget {
             this._startTime = this._now() - this._duration;
             this._setPaused(false);
         };
+        try {
+            recorder.start(this._timeslice ? options.timeslice : undefined);
+        }
+        catch (error) {
+            // e.g. the stream's tracks have all ended (NotSupportedError in Chromium)
+            this._setError(normalizeMediaError(error));
+            return;
+        }
+        // Recording from here on, and written so before the events: a listener may stop it,
+        // or take the element out of the page.
         this._recorder = recorder;
-        this._setError(null);
-        this._setMimeType(recorder.mimeType || recOptions.mimeType || "");
-        this._startTime = this._now();
-        this._setDuration(0);
-        recorder.start(this._timeslice ? options.timeslice : undefined);
         beginRecording(stream);
         this._recordingStream = stream;
-        this._setRecording(true);
+        this._startTime = this._now();
+        this._recording = true;
+        this._setError(null);
+        if (gen === this._gen)
+            this._setMimeType(recorder.mimeType || recOptions.mimeType || "");
+        if (gen === this._gen)
+            this._setDuration(0);
+        if (gen === this._gen && this._recording)
+            this._tellRecording(true);
     }
     _warnNotReady() {
         if (this._toldNotReady)
@@ -1559,6 +1670,7 @@ class RecorderCore extends EventTarget {
     }
     /** Stop recording; the assembled Blob is published from the recorder's onstop. */
     stop() {
+        this._next = null;
         if (this._recorder && this._recorder.state !== "inactive") {
             this._recorder.stop();
         }
@@ -1594,32 +1706,40 @@ class RecorderCore extends EventTarget {
      */
     dispose() {
         const recorder = this._recorder;
-        const inFlight = recorder !== null && recorder.state !== "inactive";
-        if (inFlight) {
-            if (!this._paused)
-                this._setDuration(this._elapsed());
-            this._closing = { gen: this._gen, mimeType: this._mimeType, duration: this._duration };
-        }
-        // Bump the generation so no other callback of this recorder reaches the Core.
+        const stream = this._recordingStream;
+        const gen = this._gen;
+        const duration = recorder !== null && !this._paused ? this._elapsed() : this._duration;
+        // One that stop() has stopped has yet to deliver its clip too.
+        if (recorder !== null)
+            this._closing.set(gen, { mimeType: this._mimeType, duration });
+        // Everything is let go of before the events: what a listener attaches or starts there
+        // is not this recording's. Bump the generation so no other callback of this recorder
+        // reaches the Core.
         this._gen++;
         this._recorder = null;
+        this._next = null;
         this._revokeUrl();
         // Drop the borrowed reference WITHOUT stopping its tracks — the camera owns it.
         this._stream = null;
-        this._setPaused(false);
-        this._setRecording(false);
-        if (inFlight) {
+        if (recorder !== null && recorder.state !== "inactive") {
             try {
                 recorder.stop();
             }
             catch {
                 // A recorder already torn down by the environment must not throw here; no clip comes.
-                this._closing = null;
-                if (this._recordingStream)
-                    endRecording(this._recordingStream);
+                this._closing.delete(gen);
+                if (stream)
+                    endRecording(stream);
                 this._recordingStream = null;
             }
         }
+        const { _recording: recording, _paused: paused } = this;
+        this._recording = this._paused = false;
+        this._setDuration(duration);
+        if (paused && !this._paused)
+            this._dispatch("wcs-recorder:paused-changed", false);
+        if (recording && !this._recording)
+            this._tellRecording(false);
     }
     // --- Internal ---
     _assembleBlob(chunks, mimeType, duration) {
@@ -1704,8 +1824,8 @@ class WcsRecorder extends HTMLElement {
     constructor() {
         super();
         this._core = new RecorderCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-recorder:recording-changed": (d) => ({ recording: d === true }),
             "wcs-recorder:paused-changed": (d) => ({ paused: d === true }),
             "wcs-recorder:error": (d) => ({ error: d != null }),
@@ -1716,49 +1836,7 @@ class WcsRecorder extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (docs/custom-state-reflection-design.md §3.4): attachInternals is
-        // absent in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here). Either
-        // case silently disables reflection — the component still works, it just doesn't
-        // expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        // 式文の三項演算子は ESLint no-unused-expressions に抵触するため if/else。
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -1775,7 +1853,7 @@ class WcsRecorder extends HTMLElement {
     // mime-type would be requested from MediaRecorder): `null` removes the
     // attribute (no request — the browser's default), `undefined` restores the
     // attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
+    // @wcstack/state, React 19 and a direct assignment deliver it).
     get mimeType() { return this._core.mimeType; }
     set mimeType(value) { reflectAttribute(this, "mime-type", value); }
     get timeslice() { return this._numberAttr("timeslice"); }
@@ -1829,7 +1907,7 @@ class WcsRecorder extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         this._connectedCallbackPromise = this._core.observe();

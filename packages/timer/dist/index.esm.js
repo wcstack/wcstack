@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-timertarget",
-    tagNames: {
-        timer: "wcs-timer",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,60 +19,75 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Internal-only live handle to the mutable config. NOT part of the public API
-// (deliberately absent from exports.ts) — it is exported solely so sibling
-// modules in this package can read current settings cheaply. External consumers
-// must use getConfig() (returns a deep-frozen snapshot) / setConfig(). Mutating
-// this object directly bypasses the frozenConfig cache and is unsupported.
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapTimer` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/timer] bootstrapTimer: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/timer","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-timertarget",
+    tagNames: {
+        timer: "wcs-timer",
+    },
+}, "[@wcstack/timer] bootstrapTimer");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/timer","version":"5.3.0"};
 
 /**
  * Headless timer primitive. A thin, framework-agnostic wrapper around
@@ -136,6 +153,11 @@ class TimerCore extends EventTarget {
     // the sum of the two — see _currentElapsed().
     _accumulatedElapsed = 0;
     _segmentStart = null;
+    // When the current period began (the last tick, or when the timer was armed), and what
+    // pause() left of it for resume(). Kept apart from the elapsed time, which goes on over
+    // the runs and over a changeInterval(), so it says nothing about where a period stands.
+    _periodStart = 0;
+    _remaining = 0;
     constructor(target) {
         super();
         this._target = target ?? this;
@@ -177,6 +199,9 @@ class TimerCore extends EventTarget {
         if (this._running === running)
             return;
         this._running = running;
+        this._tellRunning(running);
+    }
+    _tellRunning(running) {
         this._target.dispatchEvent(new CustomEvent("wcs-timer:running-changed", {
             detail: running,
             bubbles: true,
@@ -211,22 +236,22 @@ class TimerCore extends EventTarget {
         // is consumed here and now, so it stays a local.
         this._repeat = (typeof options.repeat === "number" && options.repeat > 0) ? options.repeat : 0;
         const immediate = options.immediate === true;
-        this._setRunning(true);
-        this._segmentStart = Date.now();
-        // Baseline this run's per-run repeat counting (set after _setRunning so a
-        // re-start of a completed bounded timer fires the full N ticks again).
+        // The whole run is written before its first event: a listener may stop, pause or
+        // re-time the run there (async-io-node-guidelines.md §3.3).
+        this._segmentStart = this._periodStart = Date.now();
+        // Baseline this run's per-run repeat counting, so a re-start of a completed
+        // bounded timer fires the full N ticks again.
         this._runStartTick = this._tick;
         // Capture this run's generation (§3.4): a scheduled fire that outlives a
         // dispose() (which bumps `_gen`) is then recognised as stale and ignored.
-        this._runGen = ++this._gen;
+        const gen = this._runGen = ++this._gen;
+        this._setRunning(true);
         // Fire immediately on start when requested. _fire() may stop the timer (when
-        // repeat is reached), so re-check _running before scheduling the interval.
-        if (immediate) {
+        // repeat is reached), and so may a listener of either event.
+        if (immediate && this._isRun(gen)) {
             this._fire();
         }
-        if (this._running) {
-            this._timerId = setInterval(this._fire, this._interval);
-        }
+        this._armInterval(gen);
     }
     // Swap the tick period of a live timer in place, WITHOUT re-running start().
     // Unlike stop() + start(), this leaves the per-run repeat progress in flight
@@ -249,7 +274,7 @@ class TimerCore extends EventTarget {
         // is intentionally discarded (the next tick is a full new interval away),
         // matching the boundary reset of the previous stop()+start() behaviour.
         this._clearTimer();
-        this._timerId = setInterval(this._fire, this._interval);
+        this._armInterval(this._gen);
     }
     stop() {
         this._clearTimer();
@@ -275,6 +300,7 @@ class TimerCore extends EventTarget {
             return;
         this._clearTimer();
         this._foldElapsed();
+        this._remaining = Math.max(0, this._interval - (Date.now() - this._periodStart));
         this._paused = true;
         this._setRunning(false);
     }
@@ -282,11 +308,18 @@ class TimerCore extends EventTarget {
         if (!this._paused)
             return;
         this._paused = false;
-        this._setRunning(true);
+        // Written before the event, as in start().
         this._segmentStart = Date.now();
+        // Resume seamlessly: a tick fires every `interval` ms of *running* time, so
+        // honour the partial period consumed before the pause.
+        this._periodStart = this._segmentStart - (this._interval - this._remaining);
         // New scheduled run after a pause: capture its generation (§3.4) so a
         // post-dispose() boundary/interval callback is recognised as stale.
-        this._runGen = ++this._gen;
+        const gen = this._runGen = ++this._gen;
+        this._setRunning(true);
+        // A listener of that event stopped the timer, or armed it by changing the interval.
+        if (!this._isRun(gen) || this._timerId !== null)
+            return;
         // Invariant: `_interval` is fixed at start() and stays constant for the whole
         // pause/resume cycle — changeInterval() only mutates it while *running* (never
         // while paused), so the remainder arithmetic below can safely assume the same
@@ -295,27 +328,35 @@ class TimerCore extends EventTarget {
         // changeInterval) is gated on `running`, an `interval` change made *while
         // paused* is silently not applied here; it is picked up only on the next
         // start() as plain config. This is by design — see README "Commands".
-        // Resume seamlessly: a tick fires every `interval` ms of *running* time, so
-        // honour the partial period consumed before the pause. Wait only the
-        // remainder to the next boundary, then fall back to the steady interval.
-        // (`accumulated % interval === 0` — paused exactly on a boundary — yields a
-        // full interval, which is correct: the next tick is a whole period away.)
-        const remainder = this._interval - (this._accumulatedElapsed % this._interval);
-        this._timerId = setTimeout(this._onResumeBoundary, remainder);
+        // Wait only the remainder to the next boundary, then fall back to the steady
+        // interval. (Paused right after a tick, that is a full interval.)
+        this._timerId = setTimeout(this._onResumeBoundary, this._remaining);
     }
     // --- Internal ---
+    // Whether the run captured as `gen` still goes on: a listener of an event told since
+    // may have ended it, or begun another.
+    _isRun(gen) {
+        return this._running && gen === this._gen;
+    }
+    // Start the steady ticking of the run `gen`, unless a listener ended it, or armed it
+    // already by changing the interval.
+    _armInterval(gen) {
+        if (!this._isRun(gen) || this._timerId !== null)
+            return;
+        this._periodStart = Date.now();
+        this._timerId = setInterval(this._fire, this._interval);
+    }
     _onResumeBoundary = () => {
         // Stale-run guard (§3.4): a resume-boundary timeout that fires after dispose()
         // belongs to a torn-down run — drop it without re-arming the interval.
         if (this._runGen !== this._gen)
             return;
+        const gen = this._gen;
         this._timerId = null;
         this._fire();
-        // _fire() may have auto-stopped the timer (repeat reached); only re-arm the
-        // steady interval while still running.
-        if (this._running) {
-            this._timerId = setInterval(this._fire, this._interval);
-        }
+        // _fire() may have auto-stopped the timer (repeat reached), and so may a listener
+        // of its tick; only re-arm the steady interval while this run goes on.
+        this._armInterval(gen);
     };
     _fire = () => {
         // Stale-run guard (§3.4): an interval callback queued before dispose() (which
@@ -323,16 +364,22 @@ class TimerCore extends EventTarget {
         if (this._runGen !== this._gen)
             return;
         this._tick++;
-        this._dispatchTick();
+        this._periodStart = Date.now();
         // Auto-stop once this run has fired the requested number of ticks (repeat=0
         // runs forever). Counted per-run via `_runStartTick`, so a re-start after a
         // completed bounded run fires N ticks again. `once` is expressed by the Shell
         // as repeat=1.
-        if (this._repeat > 0 && (this._tick - this._runStartTick) >= this._repeat) {
+        const last = this._repeat > 0 && (this._tick - this._runStartTick) >= this._repeat;
+        // The run is over with its last tick, and written so before the tick is told: a
+        // start() called there begins the next run instead of being refused as redundant.
+        if (last) {
             this._clearTimer();
             this._foldElapsed();
-            this._setRunning(false);
+            this._running = false;
         }
+        this._dispatchTick();
+        if (last && !this._running)
+            this._tellRunning(false);
     };
     _clearTimer() {
         if (this._timerId !== null) {
@@ -455,6 +502,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -528,7 +642,9 @@ class Timer extends HTMLElement {
             { name: "repeat", attribute: "repeat" },
             { name: "immediate", attribute: "immediate" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
     };
     static get observedAttributes() { return ["interval"]; }
@@ -541,8 +657,8 @@ class Timer extends HTMLElement {
     constructor() {
         super();
         this._core = new TimerCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-timer:running-changed": (d) => ({ running: d === true }),
         });
     }
@@ -551,48 +667,7 @@ class Timer extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // SSR (§4.1/§4.4): the Shell exposes the Core's readiness so a server-side
     // renderer can await the connect-time probe before snapshotting. The timer has
@@ -606,9 +681,9 @@ class Timer extends HTMLElement {
     // Input setters never let setAttribute stringify null / undefined: `null`
     // removes the attribute (the documented default), `undefined` restores the
     // attribute the element started with (wc-bindable producer guidance P1;
-    // React 19 and a direct assignment deliver it, @wcstack/state does not).
-    // An `interval` write still goes through attributeChangedCallback, so a
-    // running timer swaps to the restored / default period in place.
+    // @wcstack/state, React 19 and a direct assignment deliver it). An `interval`
+    // write still goes through attributeChangedCallback, so a running timer swaps
+    // to the restored / default period in place.
     get interval() {
         const attr = this.getAttribute("interval");
         if (attr === null || attr.trim() === "")
@@ -744,7 +819,7 @@ class Timer extends HTMLElement {
         }
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

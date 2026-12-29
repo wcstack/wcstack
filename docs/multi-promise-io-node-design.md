@@ -1,4 +1,5 @@
 # 複数Promiseを扱うIOノードの設計論点
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 - **対象**: 1つのIOノードが**複数の非同期処理を同時に(独立して)抱える**必要があるケースの設計検討
 - **状態**: 調査メモ（非規範）。実装方針は未決定。設計が固まったら該当ノードの `docs/<name>-tag-design.md`、プロトコル自体を変える場合は `docs/spec-proposal-*.md`（[spec-proposal-command-token-arguments.md](./spec-proposal-command-token-arguments.md)と同格）に格上げする

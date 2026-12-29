@@ -107,7 +107,7 @@ When `<wcs-timer>` is connected to the DOM, it automatically starts an interval 
 | `immediate` | boolean | `false` | Fire one tick at start instead of waiting the first interval.      |
 | `manual`    | boolean | `false` | Do not auto-start on connect; start via command / trigger.        |
 
-**`null` and `undefined`.** The inputs backed by an attribute (`interval`, `once`, `repeat`, `immediate`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` never writes `undefined`; React 19 does when a prop that had a value is removed, and so can a direct assignment.) A running timer swaps to the restored or default `interval` in place, like any other `interval` change; `trigger` ignores both.
+**`null` and `undefined`.** The inputs backed by an attribute (`interval`, `once`, `repeat`, `immediate`, `manual`) take `null` as "clear": the attribute is removed and the input falls back to its default. `undefined` means "no value supplied": the attribute goes back to what it was before the first write — the value written in the markup, or none. Neither is ever written as the string `"null"` / `"undefined"`. (`@wcstack/state` writes `undefined` after a value since 5.0, as React 19 does when a prop that had a value is removed; a direct assignment can too.) A running timer swaps to the restored or default `interval` in place, like any other `interval` change; `trigger` ignores both.
 
 **Since 4.8, the auto-start waits one microtask.** Whether to start (`manual`), and with which `interval` / `repeat` / `once` / `immediate`, is decided one microtask after `connectedCallback`, with the inputs as they are then ([timing contract](../../docs/timing-and-firing-contract.md) §23): `@wcstack/router` puts a route's elements back on a parameter-only navigation before `@wcstack/state` writes the next route's inputs. `stop()` / `reset()` in the same task cancel the start; `pause()` starts it then and pauses it.
 
@@ -125,11 +125,11 @@ When `<wcs-timer>` is connected to the DOM, it automatically starts an interval 
 
 | Command   | Description                                                              |
 | --------- | ----------------------------------------------------------------------- |
-| `start`   | Begin ticking (no-op if already running).                               |
+| `start`   | Begin ticking (no-op if already running). Called in the handler of the last `tick` of a `repeat` / `once` run, it begins the next run. Since 4.37; before, that call was dropped. |
 | `stop`    | Stop ticking; `tick` / `elapsed` are retained.                          |
 | `reset`   | Stop and reset `tick` / `elapsed` to `0`. The change is published: `wcs-timer:tick` is dispatched with `{ count: 0, elapsed: 0 }`, so an `eventToken.tick` handler runs for a reset too — test `event.detail.count > 0` where only a real tick should act. |
 | `pause`   | Suspend ticking, preserving the partial period and elapsed time.        |
-| `resume`  | Continue from a `pause`, honoring the remaining time of the period.     |
+| `resume`  | Continue from a `pause`, honoring the remaining time of the period. Up to 4.36 that time was wrong after a change of `interval`, or when an earlier run had been stopped in the middle of a period. |
 
 A live `interval` change is applied immediately only while the timer is **running**. Changing `interval` while **paused** has no effect on the current period; the new value takes effect on the next `start`.
 

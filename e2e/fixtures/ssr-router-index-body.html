@@ -1,0 +1,26 @@
+<!-- SSR input (body only), rendered per request by serve.mjs's /ssr-router-index: a layout route "/" with an index child.
+     The two have one path, and their marks have to tell them apart for the client to adopt the page. -->
+<wcs-state enable-ssr>
+  <script type="module">
+    export default { section: "", items: [{ name: "a" }, { name: "b" }] };
+  </script>
+</wcs-state>
+
+<wcs-router enable-ssr data-wcs="routeName: section">
+  <template>
+    <wcs-route path="/">
+      <header class="kept">
+        <input id="search">
+        <wcs-link to="/">home</wcs-link>
+        <wcs-link to="/users">users</wcs-link>
+        <output id="section" data-wcs="textContent: section"></output>
+      </header>
+      <wcs-route index name="home">
+        <h1 id="view" class="kept">home</h1>
+        <ul><template data-wcs="for: items"><li data-wcs="textContent: .name"></li></template></ul>
+      </wcs-route>
+      <wcs-route path="users" name="users"><h1 id="view" class="kept">users</h1></wcs-route>
+    </wcs-route>
+  </template>
+</wcs-router>
+<wcs-outlet></wcs-outlet>

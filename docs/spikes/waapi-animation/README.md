@@ -1,4 +1,5 @@
 # Web Animations API の実験（2026-11-21、2026-12-06）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 [animation-tag-design.md](../../animation-tag-design.md) §3 の実験の記録。`<wcs-animation>` の提案（見送り）が前提にした WAAPI の挙動と、state との継ぎ目で黙って壊れる箇所を、本物のブラウザで確かめた。結果の読み方と設計への含意は設計メモに書いた。ここには**再現に要るものだけ**を置く。`@wcstack/state` と配線した要素の試作（設計メモ §9）は [../wcs-animation-prototype/](../wcs-animation-prototype/README.md) にある。
 

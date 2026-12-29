@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>実験: 平らな行リストで描いたツリー（比較用）</title>
+  <!-- An experiment for life-events.md, not part of the app: the same rows as the tree view, drawn as ONE flat
+       for: list (no component per node), to tell the cost of mounting thousands of <org-node> components apart
+       from the cost of the rows themselves. -->
+  <script type="module" src="https://esm.run/@wcstack/fetch/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
+  <style>
+    .row { display: flex; gap: .45rem; min-height: 1.9rem; align-items: center; }
+    .row.selected { background: #dbe7ff; }
+    .kind { font-size: .7rem; background: #6b7280; color: #fff; border-radius: 4px; padding: 0 .3rem; }
+    .badge { font-size: .72rem; border-radius: 999px; padding: 0 .45rem; background: #ffe1e1; }
+  </style>
+</head>
+<body>
+<wcs-state>
+  <script type="module">
+    /** @typedef {{ id: string, kind: string, name: string, title: string, level: number, count: string, badge: string }} Row */
+    export default {
+      /** @type {Row[]} */
+      all: [],
+      expanded: false,
+      selectedId: null,
+      ready: false,
+      orgUrl: null,
+      $eventTokens: ["arrived"],
+      /** @returns {Row[]} */
+      get rows() { return this.expanded ? this.all : this.all.filter((r) => r.level <= 1); },
+      get "rows.*.indent"() { return `${this[".level"] * 1.25}rem`; },
+      get "rows.*.selected"() { return this.$eqPath("selectedId", "rows.*.id"); },
+      get rowCount() { return this.rows.length; },
+      $connectedCallback() { this.orgUrl = "/api/org?size=" + (new URLSearchParams(location.search).get("size") || "normal"); },
+      $on: {
+        arrived(state, event) {
+          const out = [];
+          const walk = (n, level) => {
+            const hc = n.kind === "staff" ? 1 : n.children.reduce((a, c) => a + walk(c, level + 1), 0);
+            return hc;
+          };
+          const flat = (n, level) => {
+            const hc = walk(n, level);
+            const d = n.kind === "unit" ? hc - n.capacity : 0;
+            out.push({ id: n.id, kind: n.kind, name: n.name, title: n.title ?? "", level,
+              count: n.kind === "staff" ? "" : `現員 ${hc}`, badge: d < 0 ? `欠員 ${-d}` : d > 0 ? `超過 ${d}` : "" });
+            for (const c of n.children ?? []) flat(c, level + 1);
+          };
+          flat(event.detail.value.root, 0);
+          state.all = out;
+          state.ready = true;
+        },
+      },
+      expandAll() { this.expanded = true; },
+      collapseAll() { this.expanded = false; },
+      pick(event, i) { this.selectedId = this.rows[i].id; },
+    };
+  </script>
+</wcs-state>
+<wcs-fetch data-wcs="url: orgUrl; eventToken.value: arrived"></wcs-fetch>
+<p data-wcs="attr.data-ready: ready|string">
+  <button data-wcs="onclick: expandAll">すべて開く</button>
+  <button data-wcs="onclick: collapseAll">すべて閉じる</button>
+  行 <!--@@: rowCount-->
+</p>
+<div id="flat">
+  <template data-wcs="for: rows">
+    <div class="row" data-wcs="style.padding-left: .indent; class.selected: .selected; onclick#delegate: pick">
+      <span class="kind" data-wcs="textContent: .kind"></span>
+      <span class="name" data-wcs="textContent: .name"></span>
+      <span class="title" data-wcs="textContent: .title"></span>
+      <span class="count" data-wcs="textContent: .count"></span>
+      <span class="badge" data-wcs="hidden: .badge|falsy; textContent: .badge"></span>
+    </div>
+  </template>
+</div>
+</body>
+</html>

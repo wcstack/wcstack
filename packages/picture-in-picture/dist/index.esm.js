@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        pip: "wcs-pip",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,50 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapPip` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/picture-in-picture] bootstrapPip: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/picture-in-picture","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        pip: "wcs-pip",
+    },
+}, "[@wcstack/picture-in-picture] bootstrapPip");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/picture-in-picture","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -209,6 +236,10 @@ class PipCore extends EventTarget {
     // and each async command start. A completion that lands after dispose() (or
     // after a superseding call) is stale and MUST NOT write state.
     _gen = 0;
+    // The generation in which exitPictureInPicture() found nothing to leave. While it is
+    // the current one, exitPictureInPicture() is the last command: a request the browser
+    // grants later is left at once (_leaveIfAsked()).
+    _leaveGen = -1;
     // `supported` as last dispatched (never the value itself — the getter probes at
     // call time). Starts at false, so observe() announces a page that can use it.
     _supportedPublished = false;
@@ -268,16 +299,16 @@ class PipCore extends EventTarget {
      * `supported` when it differs from the last value dispatched.
      */
     observe(element) {
+        // Wired before the event: a listener that disposes there takes these off too.
+        if (this._video !== element) {
+            this._detach();
+            this._video = element;
+            if (element) {
+                element.addEventListener("enterpictureinpicture", this._onEnter);
+                element.addEventListener("leavepictureinpicture", this._onLeave);
+            }
+        }
         this._publishSupported();
-        if (this._video === element) {
-            return this._ready;
-        }
-        this._detach();
-        this._video = element;
-        if (element) {
-            element.addEventListener("enterpictureinpicture", this._onEnter);
-            element.addEventListener("leavepictureinpicture", this._onLeave);
-        }
         this._syncActive();
         return this._ready;
     }
@@ -319,6 +350,8 @@ class PipCore extends EventTarget {
         // FullscreenCore.requestFullscreen()'s unconditional `this._resolvedTarget
         // = element` assignment — docs/fullscreen-tag-design.md §6).
         this.observe(element);
+        if (gen !== this._gen)
+            return; // a listener of its events disposed, or issued the next command
         const fn = this._requestPictureInPictureFn(element);
         if (!fn) {
             this._setError({ message: "Picture-in-Picture API is not supported." }, "capability-missing");
@@ -326,10 +359,13 @@ class PipCore extends EventTarget {
         }
         try {
             await fn.call(element);
-            if (gen !== this._gen)
-                return; // stale
+            if (gen !== this._gen) { // stale
+                this._leaveIfAsked();
+                return;
+            }
             this._setError(null);
             this._syncActive(); // belt-and-suspenders (mirrors FullscreenCore's _applyActive() on success)
+            this._leaveIfAsked();
         }
         catch (e) {
             if (gen !== this._gen)
@@ -341,6 +377,10 @@ class PipCore extends EventTarget {
      * Exit Picture-in-Picture. Mirrors FullscreenCore.exitFullscreen(): a
      * silent no-op (resolve, no error) when nothing is currently in
      * Picture-in-Picture — see fullscreen-tag-design.md §7.
+     *
+     * While the browser has not answered a request yet, there is nothing to leave
+     * either: the request goes on (a refusal still reaches `error`), and
+     * Picture-in-Picture is left as soon as it is granted.
      */
     async exitPictureInPicture() {
         // no-op checks come BEFORE the generation bump: a call that does nothing
@@ -348,8 +388,10 @@ class PipCore extends EventTarget {
         // first would make the pending request's settle handling stale and
         // silently swallow its error update (mirrors
         // FullscreenCore.exitFullscreen()).
-        if (this._pictureInPictureElement() === null)
-            return; // already not in PiP: silent no-op
+        if (this._pictureInPictureElement() === null) { // already not in PiP: silent no-op
+            this._leaveGen = this._gen; // but one a pending request would enter is left
+            return;
+        }
         const fn = this._exitPictureInPictureFn();
         if (!fn)
             return; // unsupported: silent no-op (semantically already "not in PiP")
@@ -366,6 +408,12 @@ class PipCore extends EventTarget {
                 return;
             this._setError(e);
         }
+    }
+    // A request was granted. If exitPictureInPicture() was called while the browser had
+    // not answered it, and nothing since, leave now.
+    _leaveIfAsked() {
+        if (this._leaveGen === this._gen)
+            void this.exitPictureInPicture();
     }
     // --- Internal: API resolution (call-time, never cached — §3.7) ---
     // Unlike FullscreenCore's _elementFullscreenFn(), a naive direct property
@@ -443,6 +491,10 @@ class PipCore extends EventTarget {
         // Keep the additive errorInfo taxonomy in sync; fire it before the `error`
         // event so an observer of both sees the classification first (io-node family).
         this._commitErrorInfo(error === null ? null : derivePictureInPictureErrorInfo(error, kind));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-pip:error", {
             detail: error,
             bubbles: true,
@@ -519,6 +571,73 @@ function upgradeProperties(element) {
         delete record[name];
         record[name] = value;
     }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
 }
 
 // ===========================================================================
@@ -603,8 +722,8 @@ class WcsPip extends HTMLElement {
     constructor() {
         super();
         this._core = new PipCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-pip:change": (d) => ({ active: d?.active === true }),
         });
     }
@@ -613,48 +732,7 @@ class WcsPip extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (docs/custom-state-reflection-design.md §3.1): attachInternals
-        // is absent in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -666,8 +744,8 @@ class WcsPip extends HTMLElement {
     // Never lets setAttribute stringify null / undefined (an "undefined" selector
     // resolves nothing): `null` removes the attribute (the first-child default),
     // `undefined` restores the attribute the element started with (wc-bindable
-    // producer guidance P1; React 19 and a direct assignment deliver it,
-    // @wcstack/state does not).
+    // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+    // deliver it).
     set target(value) {
         reflectAttribute(this, "target", value);
     }
@@ -746,7 +824,7 @@ class WcsPip extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this._observe();
     }

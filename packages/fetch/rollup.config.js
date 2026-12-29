@@ -1,8 +1,4 @@
-// ===========================================================================
-// AUTO-GENERATED FILE - DO NOT EDIT.
-// Generated from /config-templates/rollup.config.js by scripts/sync-package-configs.mjs.
-// Run `node scripts/sync-package-configs.mjs` after editing the template.
-// ===========================================================================
+// config-templates/rollup.config.js with one more entry, src/server-lite.ts (scripts/sync-package-configs.mjs DEVIATIONS).
 
 import typescript from "@rollup/plugin-typescript";
 import terser from "@rollup/plugin-terser";
@@ -40,6 +36,13 @@ const autoDeclaration = () => ({
       source: "// Importing this module defines the package's custom elements. It exports nothing.\nexport {};\n",
     });
   },
+});
+
+// `bootstrap()` of src/server-lite.ts loads the package itself, the built file beside dist/server-lite.js: only a page
+// drawn with a DOM needs it, and its classes must be evaluated there.
+const besideIndex = () => ({
+  name: "wcstack-beside-index",
+  resolveId: (id) => (id === "./exports.js" ? { id: "./index.esm.js", external: true } : null),
 });
 
 export default [
@@ -87,7 +90,25 @@ export default [
       autoDeclaration(),
     ],
   },
+  // The elements for @wcstack/server-lite: a Node module, which no page loads.
+  {
+    input: "src/server-lite.ts",
+    output: {
+      file: "dist/server-lite.js",
+      format: "esm",
+      sourcemap: true,
+    },
+    plugins: [besideIndex(), json(), typescriptPlugin],
+  },
   // Type declarations
+  {
+    input: "src/server-lite.ts",
+    output: {
+      file: "dist/server-lite.d.ts",
+      format: "esm",
+    },
+    plugins: [dts()],
+  },
   {
     input: "src/exports.ts",
     output: {

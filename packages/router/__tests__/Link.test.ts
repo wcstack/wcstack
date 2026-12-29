@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Link } from '../src/components/Link';
+import { Link, _resetHrefWarning } from '../src/components/Link';
 import { Router } from '../src/components/Router';
+import { joinInternalPath, normalizePathname } from '../src/normalizePathname';
 import './setup';
 
 describe('Link', () => {
@@ -701,33 +702,19 @@ describe('Link', () => {
     });
   });
 
-  describe('private helpers', () => {
-    it('_normalizePathnameが先頭スラッシュと末尾スラッシュを正規化すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      document.body.appendChild(link);
-
-      expect((link as any)._normalizePathname('foo/bar')).toBe('/foo/bar');
-      expect((link as any)._normalizePathname('')).toBe('/');
-      expect((link as any)._normalizePathname(undefined)).toBe('/');
-      expect((link as any)._normalizePathname('/foo/')).toBe('/foo');
-      expect((link as any)._normalizePathname('//foo//bar')).toBe('/foo/bar');
+  describe('path helpers', () => {
+    it('normalizePathnameが先頭スラッシュと末尾スラッシュを正規化すること', () => {
+      expect(normalizePathname('foo/bar')).toBe('/foo/bar');
+      expect(normalizePathname('')).toBe('/');
+      expect(normalizePathname(undefined as any)).toBe('/');
+      expect(normalizePathname('/foo/')).toBe('/foo');
+      expect(normalizePathname('//foo//bar')).toBe('/foo/bar');
     });
 
-    it('_joinInternalPathがベースとルートを正しく結合すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/');
-      document.body.appendChild(link);
-
-      expect((link as any)._joinInternalPath('/app/', '/')).toBe('/app/');
-      expect((link as any)._joinInternalPath('/app', 'about')).toBe('/app/about');
-      expect((link as any)._joinInternalPath('', '/about')).toBe('/about');
+    it('joinInternalPathがベースとルートを正しく結合すること', () => {
+      expect(joinInternalPath('/app/', '/')).toBe('/app/');
+      expect(joinInternalPath('/app', 'about')).toBe('/app/about');
+      expect(joinInternalPath('', '/about')).toBe('/about');
     });
   });
 
@@ -1777,3 +1764,61 @@ describe('行き先がまだ無いリンク（to が空）', () => {
   });
 });
 
+
+describe('to でなく href を渡されたリンク（#1006）', () => {
+  const told = (warn: any) => warn.mock.calls.filter(([m]: [unknown]) => String(m).includes('[wcs/link-href]'));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let warn: any;
+
+  beforeEach(() => {
+    _resetHrefWarning();
+    document.body.innerHTML = '<wcs-router></wcs-router>';
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  const add = (prepare: (link: any) => void): any => {
+    const link = document.createElement('wcs-link');
+    prepare(link);
+    document.body.appendChild(link);
+    return link;
+  };
+
+  it.each([
+    ['属性', (link: any) => link.setAttribute('href', '/x')],
+    ['プロパティ', (link: any) => { link.href = '/x'; }],
+    ['定義の前に書かれたプロパティ', (link: any) => { Object.defineProperty(link, 'href', { value: '/x', configurable: true, writable: true }); }],
+  ])('%s の href は、to で書くことを警告すること', async (_name, prepare) => {
+    const link = add(prepare);
+    await settle();
+    expect(told(warn)).toHaveLength(1);
+    expect(told(warn)[0][0]).toContain('to="/path"');
+    expect(told(warn)[0][1]).toBe(link);
+  });
+
+  it('つながった後に書かれた href も警告し、2 本目からは言わないこと', async () => {
+    const link = add(() => {});
+    link.href = '/x';
+    expect(link.href).toBe('/x');
+    add((other) => other.setAttribute('href', '/y'));
+    await settle();
+    add((other) => other.setAttribute('href', '/z'));
+    await settle();
+    expect(told(warn)).toHaveLength(1);
+  });
+
+  it('to のあるリンク・同じ束縛で後から to が来るリンク・外したリンク・消した href には言わないこと', async () => {
+    add((link) => { link.setAttribute('to', '/x'); link.setAttribute('href', '/x'); });
+    const late = add((link) => link.setAttribute('href', '/x'));
+    late.to = '/x';
+    add((link) => link.setAttribute('href', '/x')).remove();
+    const cleared = add((link) => link.setAttribute('to', '/x'));
+    cleared.setAttribute('href', '/y');
+    cleared.removeAttribute('href');
+    await settle();
+    expect(told(warn)).toEqual([]);
+  });
+});

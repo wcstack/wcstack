@@ -3,6 +3,7 @@ import { test as base, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/town-archive — みどり市 まちの記憶アーカイブ（継ぎ目アプリ、docs/seam-apps.md の town-archive）。写真
 // 12,000 点の長い一覧が 2 つ: 公開側（state + router）は 60 件ずつ読み込む一覧 — 絞り込みは URL に、列数は格子の
@@ -31,7 +32,7 @@ let server: ChildProcess;
 base.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/town-archive/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)
@@ -70,6 +71,7 @@ const test = base.extend<any>({
 
 function watch(page, consoleLog, errors) {
   page.on("console", (m) => consoleLog.push({ type: m.type(), text: m.text() }));
+  attachFailedRequests(page);
   page.on("pageerror", (e) => errors.push(e.message));
 }
 
@@ -319,8 +321,16 @@ test.describe("写真のページと、一覧へ戻る", () => {
     await expect(page).not.toHaveURL(url2);
     await expect(photoTitle(page)).not.toHaveText("読み込み中…");
 
+    // Back when the page before has been painted, as a person presses it. Within a few milliseconds of the Back
+    // before, Firefox 162 sometimes scrolls to the top by itself after the list is placed, `scrollRestoration`
+    // "manual" or not (6 of 38 rounds; none 50 ms apart, and none in 151): docs/verification-practices-study.md §4.8
+    const painted = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.goBack();
+    await expect(page).toHaveURL(url2);
+    await painted();
     await page.goBack();
+    await expect(photoTitle(page)).toHaveText(title);
+    await painted();
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator(".list-page")).toBeVisible();
@@ -375,6 +385,10 @@ test.describe("写真のページと、一覧へ戻る", () => {
     await expect(target.locator(".card-link")).toBeFocused();
     const reqs = listRequests(await getLog(request)).filter((x) => x.limit === 60);
     expect(reqs[0].offset).toBe(480); // the page that holds the 499th photo, not the top
+    // the page before it is merged above the photo: the card keeps its element, and so the focus
+    await expect.poll(() => heldCount(page), { timeout: 15000 }).toBeGreaterThan(60);
+    await expect(target.locator(".card-link")).toBeFocused();
+    await expect(target).toBeInViewport();
     expect(problems(consoleLog)).toEqual([]);
   });
 

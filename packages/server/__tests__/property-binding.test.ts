@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Window } from 'happy-dom';
+import { Window } from '@wcstack/happy-dom';
 import { renderToString } from '../src/render';
 
 function parseResult(html: string) {

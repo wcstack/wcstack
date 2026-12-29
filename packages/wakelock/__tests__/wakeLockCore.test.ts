@@ -608,3 +608,57 @@ describe("WakeLockCore", () => {
     });
   });
 });
+
+describe("WakeLockCore — イベントの中からの次のコマンド（issue #952）", () => {
+  /** 1 回目は断り、2 回目からは許す。 */
+  const refuseOnce = () => {
+    const sentinels: { released: boolean }[] = [];
+    let asked = 0;
+    const before = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async () => {
+      if (++asked === 1) throw new Error("denied");
+      const sentinel = Object.assign(new EventTarget(), { released: false, async release() { sentinel.released = true; } });
+      sentinels.push(sentinel);
+      return sentinel;
+    } } });
+    return {
+      locks: () => sentinels.filter(({ released }) => !released).length,
+      restore: () => { if (before) Object.defineProperty(navigator, "wakeLock", before); else delete (navigator as any).wakeLock; },
+    };
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // happy-dom は once のリスナーを、呼んだ後に外す（標準は呼ぶ前）。中でもう一度発火すると、また呼ばれる
+  const once = (core: WakeLockCore, event: string, run: () => void) => {
+    let done = false;
+    core.addEventListener(`wcs-wakelock:${event}`, () => {
+      if (done) return;
+      done = true;
+      run();
+    });
+  };
+
+  it("前の失敗が消えるイベントの中で release() すると、held は真にならない", async () => {
+    const platform = refuseOnce();
+    const core = new WakeLockCore();
+    await core.request();
+    once(core, "error", () => core.release());
+    await core.request();
+    expect(core.held).toBe(false);
+    expect(platform.locks()).toBe(0);
+    platform.restore();
+  });
+
+  it("前の失敗が消えるイベントの中で request() しても、ロックは 1 つだけで、release() で無くなる", async () => {
+    const platform = refuseOnce();
+    const core = new WakeLockCore();
+    await core.request();
+    once(core, "error-info-changed", () => void core.request());
+    await core.request();
+    await tick();
+    expect(core.held).toBe(true);
+    expect(platform.locks()).toBe(1);
+    core.release();
+    expect(platform.locks()).toBe(0);
+    platform.restore();
+  });
+});

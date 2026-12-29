@@ -1,4 +1,5 @@
 # 設計提案: `$on` の実行レーン宣言 — state 側からの lane / retry
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 - **状態**: **不採用（2026-07-31 決裁）**。理由は §0-1。本書は棄却の理由と、再検討する場合の条件を残すための記録として維持する。実装は行わない。
 - **元の位置づけ**: [architecture-hardening/04](./architecture-hardening/04-async-execution-and-wc-bindable.md) 決定ゲート 1 (d)「userland 宣言」を、採否を判断できる粒度まで降ろしたもの。本書は**新しい実行意味論を提案しない** — [async-execution-model.ja.md](./async-execution-model.ja.md) が既に規範化した語彙の**配置**だけを論点にしていた。

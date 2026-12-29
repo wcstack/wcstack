@@ -46,18 +46,19 @@ $on: {
 
 **属性:** `facing-mode`（`user`/`environment`）・`device-id`・`audio`（マイクを有効化）・`width`・`height`・`autostart`・`keep-alive`（ページ非表示時に停止しない・録画中に立てる）。
 
-**`null` と `undefined`。** 入力（`audio`・`facingMode`・`deviceId`・`width`・`height`・`autostart`・`keepAlive`）はすべて属性に対応し、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります（`facingMode` は `user`、デバイス指定なし、幅・高さの制約なし、boolean は off）。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、どのカメラにも一致しない `deviceId` の exact 制約になることもありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。
+**`null` と `undefined`。** 入力（`audio`・`facingMode`・`deviceId`・`width`・`height`・`autostart`・`keepAlive`）はすべて属性に対応し、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります（`facingMode` は `user`、デバイス指定なし、幅・高さの制約なし、boolean は off）。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはなく、どのカメラにも一致しない `deviceId` の exact 制約になることもありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。
 
 **コマンド:** `start()`・`stop()`・`switchCamera()`（前後カメラ切替）。
 
 **バインド可能な値:** `active`（ストリーム生存）・`permission` / `audioPermission`（`prompt`/`granted`/`denied`/`unsupported`。4.5 から、このページでカメラ／マイクを使えないとき — secure context でない、Permissions-Policy が切っている — も `unsupported`。そのとき `start()` はブラウザに聞かず、`errorInfo` は理由付きの `capability-missing`）・`deviceId`（ストリームが使っているデバイス。`wcs-camera:device-changed` で publish。プロパティを読むと、決まった後はこの値、それまでは要求した `device-id` を返す。要求そのものは属性に残る）・`devices`（映像入力の一覧。`[{ deviceId, label, groupId, kind: "videoinput" }]`。許可されるまで label は空）・`error`・`errorInfo`（`WcsIoErrorInfo | null`——`error` から派生するシリアライズ可能な失敗分類。`wcs-camera:error-info-changed` で publish。下記「注意・落とし穴」参照）。
 
-**イベント（event-token）:** `streamReady`（`wcs-camera:stream-ready`、detail = 生 `MediaStream`）・`error`・`ended`（OS によるトラック剥奪）。`streamReady` の「プロパティ」は event-token 配線用で、値としてバインドしないでください。
+**イベント（event-token）:** `streamReady`（`wcs-camera:stream-ready`、detail = 生 `MediaStream`）・`error`・`ended`（OS によるトラック剥奪）。`streamReady` の「プロパティ」は event-token 配線用で、値としてバインドしないでください。5.0 から、`@wcstack/state` はその束縛を拒み（`[wcs/handle-bound-as-value]`）、スプレッドはこれを除きます。
 
 ### ライフサイクル
 
 - `disconnectedCallback` で全トラックを `track.stop()` し、ハードウェアインジケータを消します。ストリームのリークは本ノード固有の唯一の失敗様式です。4.5 から、`active` も `false` に戻し、`wcs-camera:active-changed` で知らせます。ルートを離れた要素は、次に入るときのためにノードを束縛ごと残すので（router の README「ルートの中身の置き場所」）、4.4 までは戻ってきたページがカメラが動いていると表示し続け、`active` の間は押せない開始ボタンも押せないままでした。
 - 要素を DOM 内で移動（remove → 再 append）すると `disconnectedCallback`（dispose・トラック停止）の後に `connectedCallback`（再 observe）が走ります。`autostart` 付きなら reconnect 時に再取得します（再プロンプトの可能性あり）。移動をまたいでストリームを維持したい場合は `autostart` を使わず自分で再 `start()` するか、要素を detach しないでください。
+- ブラウザがまだ許可を尋ねている間の `stop()` は、カメラを点けません。届いたストリームはその場で解放し、`active` は `false` のままです。4.36 から。それまでは `stop()` の後にカメラが点き、次の `stop()` まで点いたままでした。
 - 制約変更（`device-id`・`facing-mode`・`switchCamera()`）は **再取得**（stop → 新 `getUserMedia`）を起こし、世代カウンタでガードするため、supersede された取得が orphan ストリームを生かしたまま残すことはありません。
 - ページ非表示中はストリームを suspend し、復帰時に再取得します——`keep-alive` がある場合を除く。`keepAlive: recording` をバインドすると録画中はカメラを生かし続けられます。suspend したストリームの録画はそこで終わり、それまでの分がクリップになります。4.5 から、`<wcs-recorder>` が録画中のストリームを suspend するとき、カメラが警告します（`[wcs/camera-keep-alive-missing]`、1 要素につき 1 回）。
 
@@ -85,7 +86,9 @@ $on: {
 
 組み立てた `Blob` は structured-clone 可能なので *値* であり、state に流せます——例えば `new File([blob], "clip.webm", { type: blob.type })` を [`@wcstack/upload`](../upload/) へ。object URL は管理され、新しいクリップ前と **`disconnectedCallback`（dispose）時** に前の URL を revoke します。
 
-**録画中に文書から外れたとき**（ルートを離れた、`if:` の枝が閉じた）: 4.4 までは録画を捨て、`recorded` も出さず、state の `recording` は `true` のままでした。4.5 から、ストリームのトラックが終わったときと同じく録画を止めます。`recording` / `paused` はその場で `false` に戻してイベントで知らせ、クリップはブラウザが渡したとき（少し後）に `wcs-recorder:recorded` で届きます。その `objectURL` は、次のクリップか次の切断まで有効です。
+**録画中に文書から外れたとき**（ルートを離れた、`if:` の枝が閉じた）: 4.4 までは録画を捨て、`recorded` も出さず、state の `recording` は `true` のままでした。4.5 から、ストリームのトラックが終わったときと同じく録画を止めます。`recording` / `paused` はその場で `false` に戻してイベントで知らせ、クリップはブラウザが渡したとき（少し後）に `wcs-recorder:recorded` で届きます。その `objectURL` は、次のクリップか次の切断まで有効です。離れる直前に `stop()` したクリップも届きます。4.37 から。それまでは失われました。
+
+**`stop()` のすぐ後の `start()`**: ブラウザがクリップを渡すのは `stop()` の少し後で、それまで `recording` は `true` のままです。その間の `start()` は、クリップが届いてから次の録画を始めます。もう一度 `stop()` すれば取り消します。4.37 から。それまで、その `start()` は捨てられました。
 
 > **`objectURL` の寿命は recorder に束縛されます。** dispose が最後の object URL を revoke し、**さらに次の録画は前のクリップの URL を新規発行前に revoke する**ため、古い URL を指したままの `<video src>` / `<wcs-upload>` は `<wcs-recorder>` が外れる・次のクリップが完成した時点で壊れます。常に最新の `objectURL` / `recorded` 値を追従し、古い URL を保持しないでください。URL を寿命の長い消費側へ渡す場合は、URL を使い終わるまで recorder を接続したままにするか、`Blob` から自前で URL を作り（`URL.createObjectURL(blob)`）revoke も自分で管理してください。structured-clone 可能な **`blob`** にはこの結合がありません——`Blob` を state に流し、利用箇所で URL を生成するのが安全です。
 

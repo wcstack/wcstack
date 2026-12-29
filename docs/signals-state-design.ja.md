@@ -1,4 +1,5 @@
 # 設計メモ: signals ベースの軽量状態管理（`@wcstack/signals`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **実装完了（2026-06-16・v1.13.1）**。本実装は [signals-migration-plan.md](signals-migration-plan.md) に沿って Phase 0–4 を完了（packaging 本番化 / bindNode 3サーフェス / h ハードニング＋For・Index / resource×ノード cancel）。残るはリリース操作（`npm publish`）のみ。本文書は設計の論点整理と確定記録で、§8 が PoC 結果、§9 が本実装移行の作業記録。確定した規範・API は各 README と migration-plan を参照。
 - **対象**: `@wcstack/state` を**置き換えない**、別系統の新パッケージ。signals を反応性エンジンに据え、非同期IOノード（wc-bindable-protocol 準拠タグ群）を resource として取り込む、より標準に近い軽量・JS-first な状態管理。

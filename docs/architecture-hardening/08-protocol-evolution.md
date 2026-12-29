@@ -1,4 +1,5 @@
 # プロトコル進化と互換性
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 設計提案（未採択・未実装）
 - **対象**: wcstack の `static wcBindable`、binding core、tooling、local / remote adapter

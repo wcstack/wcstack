@@ -1,4 +1,5 @@
 # state のコンポーネント機構 3 系統の整合性監査
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-08-05
 - **状態**: 監査記録＋**修正完了**（2026-08-05〜06、および §1.7 / §1.8 / §1.9 を 2026-08-10）。

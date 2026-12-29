@@ -100,7 +100,7 @@ npm install @wcstack/timer
 | `immediate` | boolean | `false` | 最初の tick を開始時点で発火（1インターバル待たない）。         |
 | `manual`    | boolean | `false` | 接続時に自動開始しない。コマンド / trigger で開始します。       |
 
-**`null` と `undefined`。** 属性に対応する入力（`interval`・`once`・`repeat`・`immediate`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。動作中のタイマーは、ほかの `interval` 変更と同じく、戻った値または既定値の周期にその場で張り直します。`trigger` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`interval`・`once`・`repeat`・`immediate`・`manual`）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。動作中のタイマーは、ほかの `interval` 変更と同じく、戻った値または既定値の周期にその場で張り直します。`trigger` はどちらも無視します。
 
 **4.8 から、自動開始はマイクロタスクを 1 つ待つ。** 開始するか（`manual`）、どの `interval` / `repeat` / `once` / `immediate` でかは、`connectedCallback` の 1 マイクロタスク後に、そのときの入力で決める（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）。`@wcstack/router` はパラメータだけの遷移でルートの要素を入れ直し、`@wcstack/state` が次のルートの入力を書くのはその後。同じタスクの `stop()` / `reset()` は開始を取り消し、`pause()` はその場で開始してから一時停止する。
 
@@ -118,11 +118,11 @@ npm install @wcstack/timer
 
 | コマンド  | 説明                                                             |
 | --------- | ---------------------------------------------------------------- |
-| `start`   | tick を開始（既に動作中なら no-op）。                            |
+| `start`   | tick を開始（既に動作中なら no-op）。`repeat` / `once` の最後の `tick` のハンドラで呼ぶと、次の run を始めます。4.37 から。それまで、その呼び出しは捨てられました。 |
 | `stop`    | tick を停止。`tick` / `elapsed` は保持されます。                 |
 | `reset`   | 停止し `tick` / `elapsed` を `0` に戻します。この変化は発行されます: `wcs-timer:tick` が `{ count: 0, elapsed: 0 }` で出るので、`eventToken.tick` のハンドラーは reset でも走ります —— 本物の tick でだけ動かしたいときは `event.detail.count > 0` を確かめてください。 |
 | `pause`   | 周期の途中経過と経過時間を保持したまま一時停止します。           |
-| `resume`  | `pause` から、周期の残り時間を尊重して再開します。               |
+| `resume`  | `pause` から、周期の残り時間を尊重して再開します。4.36 までは、`interval` を変えた後と、前の run を周期の途中で止めた後に、残り時間が違っていました。 |
 
 `interval` のライブ変更が即時反映されるのは**動作中**のときだけです。**一時停止中**に `interval` を変更しても現在の周期には影響せず、次の `start` で新しい値が反映されます。
 

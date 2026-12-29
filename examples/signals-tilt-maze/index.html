@@ -64,7 +64,8 @@
       "@wcstack/tilt/auto": "https://esm.run/@wcstack/tilt/auto",
       "@wcstack/accelerometer/auto": "https://esm.run/@wcstack/accelerometer/auto",
       "@wcstack/raf/auto": "https://esm.run/@wcstack/raf/auto",
-      "@wcstack/wakelock/auto": "https://esm.run/@wcstack/wakelock/auto"
+      "@wcstack/wakelock/auto": "https://esm.run/@wcstack/wakelock/auto",
+      "@wcstack/pointer-drag/auto": "https://esm.run/@wcstack/pointer-drag/auto"
     }
   }
   </script>
@@ -72,7 +73,7 @@
 <body>
 
 <h1>wcstack: tilt ball maze <span style="font-size:0.9rem;color:#3949ab">(signals edition)</span></h1>
-<p class="lead">The same game as <code>examples/state-tilt-maze</code>, same four I/O nodes — but the reactive core is
+<p class="lead">The same game as <code>examples/state-tilt-maze</code>, same five I/O nodes — but the reactive core is
   <code>@wcstack/signals</code>: hot-loop values are plain variables, and only what the DOM shows is a signal.</p>
 
 <!-- Headless I/O nodes: no data-wcs anywhere — the signals adapter (bindNode)
@@ -81,6 +82,9 @@
 <wcs-accelerometer id="accel"></wcs-accelerometer>
 <wcs-raf id="loop"></wcs-raf>
 <wcs-wakelock id="wake"></wcs-wakelock>
+<!-- Its target is found at each press, so the board may be rendered later. The handle is the board only while no
+     overlay covers it: a shaky click on an overlay's button stays a click. -->
+<wcs-pointer-drag id="drag" target=".board" handle=".board:not(:has(.overlay))"></wcs-pointer-drag>
 
 <div id="app"></div>
 
@@ -155,6 +159,7 @@
   const tilt = signal(null);
   const accel = signal(null);
   const wake = signal(null);
+  const drag = signal(null);
   const sensorsFailed = signal(false);
   // Start is held only WHILE the two sensor packages are in flight: the tap must
   // not land before <wcs-tilt> exists (iOS grants tilt from that gesture), and a
@@ -188,6 +193,7 @@
   ]).then(() => sensorsResolving.set(false));
 
   load("@wcstack/wakelock/auto", "wake", wake).catch(() => {});
+  load("@wcstack/pointer-drag/auto", "drag", drag).catch(() => {});
 
   // --- reactive state: ONLY what the DOM renders --------------------------
   const phase = signal("idle");              // idle | playing | clear | fell
@@ -196,7 +202,7 @@
 
   // --- hot-loop state: plain variables (never touch the reactive graph) ---
   let vx = 0, vy = 0;
-  let simBeta = 0, simGamma = 0, dragging = false;
+  let simBeta = 0, simGamma = 0;
   let shakeCooldown = 0;
 
   // --- derived values -------------------------------------------------------
@@ -253,6 +259,7 @@
       simBeta = clamp(simBeta + clamp(targetBeta - simBeta, -rampStep, rampStep), -TILT_MAX, TILT_MAX);
     }
 
+    const dragging = drag.peek()?.signals.dragging.peek() ?? false;
     const t = tilt.peek();
     const sensor = t !== null && t.signals.beta.peek() !== null;
     if (!dragging && !keysHeld && !sensor) {
@@ -315,22 +322,11 @@
   }
 
   // --- pointer-drag fallback ---------------------------------------------------
-  // Gated on "playing": pointer capture retargets the derived click, so capturing
-  // on an overlay would eat its button's click (same gotcha as the state version).
-  function dragStart(e) {
-    if (phase.peek() !== "playing") return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragging = true;
-    dragMove(e);
-  }
-  function dragMove(e) {
-    if (!dragging) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    simGamma = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 80, -TILT_MAX, TILT_MAX);
-    simBeta = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 80, -TILT_MAX, TILT_MAX);
-  }
-  function dragEnd() {
-    dragging = false;
+  // `inset` is the distance from the pointer to each edge of the board (negative
+  // outside it): how far off the center it is, is the tilt.
+  function tiltByPointer({ left, top, right, bottom }) {
+    simGamma = clamp((left / (left + right) - 0.5) * 80, -TILT_MAX, TILT_MAX);
+    simBeta = clamp((top / (top + bottom) - 0.5) * 80, -TILT_MAX, TILT_MAX);
   }
 
   // --- keyboard alternative ----------------------------------------------------
@@ -395,6 +391,12 @@
       step(loop.signals.dt.peek() ?? 0);
     });
 
+    // the drag fallback: each move of <wcs-pointer-drag> tilts the board
+    effect(() => {
+      const move = drag.get()?.signals.move.get();
+      if (move) tiltByPointer(move.inset);
+    });
+
     // "keep the screen awake while playing" — signal → input, one line
     effect(() => wake.get()?.set("active", phase.get() === "playing"));
 
@@ -426,10 +428,6 @@
         tabindex: 0,
         role: "application",
         "aria-label": "Maze board. Use the arrow keys to tilt the board and roll the ball to the flag.",
-        onPointerDown: dragStart,
-        onPointerMove: dragMove,
-        onPointerUp: dragEnd,
-        onPointerCancel: dragEnd,
         onKeyDown: keyDown,
         onKeyUp: keyUp,
         onBlur: keyClear,

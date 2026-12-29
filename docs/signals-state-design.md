@@ -1,4 +1,5 @@
 # Design note: signals-based lightweight state management (`@wcstack/signals`)
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: **implementation complete (2026-06-16, v1.13.1)**. This implementation completed Phases 0-4 along [signals-migration-plan.md](signals-migration-plan.md) (ja) (productionizing the packaging / bindNode's three surfaces / hardening h plus For and Index / resource × node cancel). All that remains is the release operation (`npm publish`). This document is the working-through of the design questions and the record of what was settled; §8 is the PoC result and §9 the record of the move to a real implementation. For the settled norms and API, see each README and the migration plan.
 - **Scope**: a new package on a separate track that does **not replace** `@wcstack/state`. It puts signals at the reactivity engine and takes async I/O nodes (the wc-bindable-protocol tags) in as resources — a lighter, JS-first state management closer to the standards.

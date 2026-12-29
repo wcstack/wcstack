@@ -358,6 +358,35 @@
       ]
     },
     {
+      "name": "wcs-cookie",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/cookie` custom element (wc-bindable).\n\n**Bindable properties**: `value`, `supported`, `error`, `errorInfo`\n\n**Inputs**: `name`, `decode`\n\n**Commands**: `command.read`"
+      },
+      "attributes": [
+        {
+          "name": "decode",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `decode` input."
+          }
+        },
+        {
+          "name": "name",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `name` input."
+          }
+        }
+      ],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/cookie#readme"
+        }
+      ]
+    },
+    {
       "name": "wcs-credential",
       "description": {
         "kind": "markdown",
@@ -644,6 +673,20 @@
     },
     {
       "name": "wcs-fetch-body",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/fetch` custom element (wc-bindable).\n\nHelper tag (no bindable surface)."
+      },
+      "attributes": [],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/fetch#readme"
+        }
+      ]
+    },
+    {
+      "name": "wcs-fetch-defaults",
       "description": {
         "kind": "markdown",
         "value": "`@wcstack/fetch` custom element (wc-bindable).\n\nHelper tag (no bindable surface)."
@@ -1477,6 +1520,49 @@
       ]
     },
     {
+      "name": "wcs-pointer-drag",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/pointer-drag` custom element (wc-bindable).\n\n**Bindable properties**: `dragging`, `start`, `move`, `end`, `cancelled`\n\n**Inputs**: `target`, `handle`, `drop`, `threshold`\n\n**Commands**: `command.cancel`"
+      },
+      "attributes": [
+        {
+          "name": "drop",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `drop` input."
+          }
+        },
+        {
+          "name": "handle",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `handle` input."
+          }
+        },
+        {
+          "name": "target",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `target` input."
+          }
+        },
+        {
+          "name": "threshold",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `threshold` input."
+          }
+        }
+      ],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/pointer-drag#readme"
+        }
+      ]
+    },
+    {
       "name": "wcs-pointer-lock",
       "description": {
         "kind": "markdown",
@@ -1649,6 +1735,28 @@
       ]
     },
     {
+      "name": "wcs-scroll",
+      "description": {
+        "kind": "markdown",
+        "value": "`@wcstack/scroll` custom element (wc-bindable).\n\n**Bindable properties**: `left`, `top`\n\n**Inputs**: `target`\n\n**Commands**: `command.moveTo`, `command.moveBy`, `command.observe`"
+      },
+      "attributes": [
+        {
+          "name": "target",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `target` input."
+          }
+        }
+      ],
+      "references": [
+        {
+          "name": "Package README",
+          "url": "https://github.com/wcstack/wcstack/tree/main/packages/scroll#readme"
+        }
+      ]
+    },
+    {
       "name": "wcs-shaper",
       "description": {
         "kind": "markdown",
@@ -1787,7 +1895,7 @@
       "name": "wcs-sse",
       "description": {
         "kind": "markdown",
-        "value": "`@wcstack/sse` custom element (wc-bindable).\n\n**Bindable properties**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `trigger`\n\n**Inputs**: `url`, `withCredentials`, `events`, `raw`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `staleAfter`, `manual`, `trigger`\n\n**Commands**: `command.connect`, `command.close`"
+        "value": "`@wcstack/sse` custom element (wc-bindable).\n\n**Bindable properties**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `trigger`\n\n**Inputs**: `url`, `withCredentials`, `events`, `raw`, `endData`, `autoReconnect`, `reconnectInterval`, `reconnectJitter`, `reconnectBackoff`, `maxReconnectInterval`, `maxReconnects`, `staleAfter`, `manual`, `trigger`\n\n**Commands**: `command.connect`, `command.close`"
       },
       "attributes": [
         {
@@ -1795,6 +1903,13 @@
           "description": {
             "kind": "markdown",
             "value": "Markup attribute of the `autoReconnect` input."
+          }
+        },
+        {
+          "name": "end-data",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `endData` input."
           }
         },
         {
@@ -1812,6 +1927,13 @@
           }
         },
         {
+          "name": "max-reconnect-interval",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `maxReconnectInterval` input."
+          }
+        },
+        {
           "name": "max-reconnects",
           "description": {
             "kind": "markdown",
@@ -1826,10 +1948,24 @@
           }
         },
         {
+          "name": "reconnect-backoff",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `reconnectBackoff` input."
+          }
+        },
+        {
           "name": "reconnect-interval",
           "description": {
             "kind": "markdown",
             "value": "Markup attribute of the `reconnectInterval` input."
+          }
+        },
+        {
+          "name": "reconnect-jitter",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `reconnectJitter` input."
           }
         },
         {
@@ -1865,14 +2001,14 @@
       "name": "wcs-storage",
       "description": {
         "kind": "markdown",
-        "value": "`@wcstack/storage` custom element (wc-bindable).\n\n**Bindable properties**: `value`, `loading`, `error`, `errorInfo`, `trigger`\n\n**Inputs**: `key`, `storageKey`, `type`, `value`, `manual`, `trigger`\n\n**Commands**: `command.load`, `command.save`, `command.remove`"
+        "value": "`@wcstack/storage` custom element (wc-bindable).\n\n**Bindable properties**: `value`, `loading`, `error`, `errorInfo`, `rejected`, `trigger`\n\n**Inputs**: `storageKey`, `type`, `json`, `validate`, `value`, `manual`, `trigger`\n\n**Commands**: `command.load`, `command.save`, `command.remove`"
       },
       "attributes": [
         {
-          "name": "key",
+          "name": "json",
           "description": {
             "kind": "markdown",
-            "value": "Configures the `key` input."
+            "value": "Configures the `json` input."
           }
         },
         {
@@ -1994,7 +2130,7 @@
       "name": "wcs-upload",
       "description": {
         "kind": "markdown",
-        "value": "`@wcstack/upload` custom element (wc-bindable).\n\n**Bindable properties**: `value`, `loading`, `progress`, `error`, `status`, `errorInfo`, `trigger`, `files`\n\n**Inputs**: `url`, `method`, `fieldName`, `multiple`, `maxSize`, `accept`, `manual`, `files`, `trigger`\n\n**Commands**: `command.upload`, `command.abort`"
+        "value": "`@wcstack/upload` custom element (wc-bindable).\n\n**Bindable properties**: `value`, `loading`, `progress`, `error`, `status`, `errorInfo`, `trigger`, `files`\n\n**Inputs**: `url`, `method`, `fieldName`, `body`, `multiple`, `maxSize`, `accept`, `manual`, `files`, `trigger`\n\n**Commands**: `command.upload`, `command.abort`"
       },
       "attributes": [
         {
@@ -2223,7 +2359,7 @@
       "name": "wcs-ws",
       "description": {
         "kind": "markdown",
-        "value": "`@wcstack/websocket` custom element (wc-bindable).\n\n**Bindable properties**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `trigger`, `send`\n\n**Inputs**: `url`, `protocols`, `autoReconnect`, `reconnectInterval`, `maxReconnects`, `binaryType`, `staleAfter`, `manual`, `trigger`, `send`\n\n**Commands**: `command.connect`, `command.sendMessage`, `command.close`"
+        "value": "`@wcstack/websocket` custom element (wc-bindable).\n\n**Bindable properties**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `closeInfo`, `trigger`, `send`\n\n**Inputs**: `url`, `protocols`, `autoReconnect`, `reconnectInterval`, `reconnectJitter`, `reconnectBackoff`, `maxReconnectInterval`, `reconnectOn`, `maxReconnects`, `binaryType`, `staleAfter`, `manual`, `trigger`, `send`\n\n**Commands**: `command.connect`, `command.sendMessage`, `command.close`"
       },
       "attributes": [
         {
@@ -2248,6 +2384,13 @@
           }
         },
         {
+          "name": "max-reconnect-interval",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `maxReconnectInterval` input."
+          }
+        },
+        {
           "name": "max-reconnects",
           "description": {
             "kind": "markdown",
@@ -2262,10 +2405,31 @@
           }
         },
         {
+          "name": "reconnect-backoff",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `reconnectBackoff` input."
+          }
+        },
+        {
           "name": "reconnect-interval",
           "description": {
             "kind": "markdown",
             "value": "Markup attribute of the `reconnectInterval` input."
+          }
+        },
+        {
+          "name": "reconnect-jitter",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `reconnectJitter` input."
+          }
+        },
+        {
+          "name": "reconnect-on",
+          "description": {
+            "kind": "markdown",
+            "value": "Markup attribute of the `reconnectOn` input."
           }
         },
         {

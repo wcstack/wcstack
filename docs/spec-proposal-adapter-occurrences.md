@@ -1,4 +1,5 @@
 # @wc-bindable アダプター改善提案: 出来事を落とさない・要素を返す・README を直す
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: wc-bindable-protocol リポジトリ（`packages/react`・`packages/vue` のアダプターと、その README）
 - **提案元の文脈**: wcstack の継ぎ目アプリ fw-inventory。React 19.3 と Vue 3.5 のアプリから、@wcstack/* 4.5.0 の I/O ノードを `@wc-bindable/react` / `vue` 0.10.0 で使った（[seam-apps.md](./seam-apps.md)）

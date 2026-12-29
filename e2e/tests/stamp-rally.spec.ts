@@ -3,6 +3,7 @@ import { test as base, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 import { iosSensors, pickers } from "./stamp-rally-standins";
 
 // examples/stamp-rally — みどり市 まち歩きスタンプラリー（継ぎ目アプリ、docs/seam-apps.md の stamp-rally）。歩く人が
@@ -46,7 +47,7 @@ let server: ChildProcess;
 base.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/stamp-rally/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)
@@ -78,13 +79,14 @@ const STANDIN = { ios: iosSensors, pickers };
 // nothing is thrown (friction-log F-24); it is the one "page error" let through, and only in WebKit.
 const KNOWN_WEBKIT_PAGE_ERRORS = [/Permission policy 'Fullscreen' check failed for document with origin/];
 // The portal page's own allow attribute lists features some browsers do not know (the city's markup, not the app's).
-const PORTAL_ALLOW_WARNINGS = [/^Unrecognized feature: '/, /Feature Policy: Skipping unsupported feature name/];
+const PORTAL_ALLOW_WARNINGS = [/^Unrecognized feature: '/, /(Feature|Permissions) Policy: Skipping unsupported feature name/];
 const KNOWN_BROWSER_WARNINGS = [/^\[JavaScript Warning: "Use of the (orientation|motion) sensor is deprecated\."/];
 
 const test = base.extend({
   console: [async ({}, use) => { await use([]); }, { scope: "test" }],
   page: async ({ page, console: log, request }, use, testInfo) => {
     await request.post("/api/_test/reset");
+    attachFailedRequests(page);
     const errors = [];
     page.on("console", (m) => {
       if (m.type() !== "error" && m.type() !== "warning") return;
@@ -188,10 +190,11 @@ test.describe("端末のチェック（check.spec.js）", () => {
   const AS_IS = {
     // A stock Chromium profile allows motion sensors; a PC has none of them (the browser has the events but never
     // a reading). The share sheet is not offered by Chromium on this Windows build.
-    chromium: { orientation: "none", motion: "none", gyroscope: "none", magnetometer: "none", light: "none", fullscreen: "ok",
+    // Chromium has the iPhone's question since 153 (measured; 151 has none), so the three lines wait for the tap.
+    chromium: { orientation: "prompt", motion: "prompt", gyroscope: "prompt", magnetometer: "none", light: "none", fullscreen: "ok",
       orientationLock: "ok", pip: "ok", share: "none", contacts: "none", eyedropper: "ok", password: "ok" },
     firefox: { orientation: "none", motion: "none", gyroscope: "none", magnetometer: "none", light: "none", fullscreen: "ok",
-      orientationLock: "ok", pip: "none", share: "none", contacts: "none", eyedropper: "none", password: "none" },
+      orientationLock: "ok", pip: "ok", share: "none", contacts: "none", eyedropper: "none", password: "none" },
     webkit: { orientation: "none", motion: "none", gyroscope: "none", magnetometer: "none", light: "none", fullscreen: "ok",
       orientationLock: "none", pip: "none", share: "none", contacts: "none", eyedropper: "none", password: "none" },
   };
@@ -540,6 +543,15 @@ test.describe("コンパス（walk.spec.js）", () => {
   const test = sensorTest;
   test.skip(({ browserName }) => browserName !== "chromium", "DevTools protocol sensors are Chromium only");
 
+  /** Chromium asks the iPhone's question since 153: the page starts no motion sensor before 許可する is pressed. The
+   *  answer is kept, and a later page load asks again by itself. */
+  async function allowSensors(page) {
+    await page.goto("/");
+    await ready(page);
+    await page.locator('tr[data-key="orientation"] button.ask').click();
+    await expect.poll(() => readState(page, (st) => [st.tiltPermission, st.motionPermission])).toEqual(["granted", "granted"]);
+  }
+
   const PLACE1 = { latitude: 36.43620, longitude: 139.27780 };
   const SOUTH_OF_1 = { latitude: 36.43400, longitude: 139.27780 };   // place 1 is due north, ~245 m
 
@@ -547,6 +559,7 @@ test.describe("コンパス（walk.spec.js）", () => {
     await context.grantPermissions([...SENSOR_PERMS, "geolocation"]);
     await context.setGeolocation(where);
     const s = await cdpSensors(page);
+    await allowSensors(page);
     await signIn(page);
     await page.locator("header").getByRole("link", { name: "コンパス" }).click();
     await expect(page.locator(".next-name")).toHaveText("旧大間々銀行");
@@ -558,16 +571,18 @@ test.describe("コンパス（walk.spec.js）", () => {
   async function walkSteps(s, page, n) {
     for (let i = 0; i < n; i++) for (const z of STEP) { await s.accel(0, 0, z + (i % 2) * 0.01); await page.waitForTimeout(80); }
   }
+  /** Holds the phone at a heading until `read` gives `expected`. The reading is given again while it waits, as a phone's
+   *  sensor keeps giving it: Chromium 161 now and then drops a single one given just after the sensor started. */
+  async function headTo(s, deg, read, expected) {
+    await expect.poll(async () => { await s.heading(deg); return read(); }).toBe(expected);
+  }
   const arrow = (page) => readState(page, (s) => (s.showArrow ? Math.round(s.arrowAngle) : null));
 
   test("the arrow follows the readings: north, east, a place behind", async ({ page, context }) => {
     const s = await walkPage(page, context);
-    await s.heading(0);
-    await expect.poll(() => arrow(page)).toBe(0);           // facing north, the place is straight ahead
-    await s.heading(90);
-    await expect.poll(() => arrow(page)).toBe(270);         // facing east, it is to the left
-    await s.heading(180);
-    await expect.poll(() => arrow(page)).toBe(180);         // facing south, it is behind
+    await headTo(s, 0, () => arrow(page), 0);           // facing north, the place is straight ahead
+    await headTo(s, 90, () => arrow(page), 270);         // facing east, it is to the left
+    await headTo(s, 180, () => arrow(page), 180);         // facing south, it is behind
     await expect(page.locator(".arrow")).toBeVisible();
     await expect(page.locator(".distance")).toHaveText("240 m");
     page.consoleClean();
@@ -577,6 +592,7 @@ test.describe("コンパス（walk.spec.js）", () => {
     await context.grantPermissions([...SENSOR_PERMS, "geolocation"]);
     await context.setGeolocation(SOUTH_OF_1);
     const s = await cdpSensors(page, ["relative-orientation", "accelerometer", "gyroscope", "linear-acceleration", "gravity"]);
+    await allowSensors(page);
     await signIn(page);
     await page.goto("/walk");
     await expect(page.locator(".next-name")).toHaveText("旧大間々銀行");
@@ -709,8 +725,7 @@ test.describe("コンパス（walk.spec.js）", () => {
 
   test("permission taken away in the browser's settings while /walk is open: the lines say so, the sensors stop", async ({ page, context, browser, baseURL }) => {
     const s = await walkPage(page, context);
-    await s.heading(10);
-    await expect.poll(() => readState(page, (st) => st.heading)).toBe(10);
+    await headTo(s, 10, () => readState(page, (st) => st.heading), 10);
     const cdp = await context.newCDPSession(page);
     const { targetInfo } = await cdp.send("Target.getTargetInfo");
     const bc = await browser.newBrowserCDPSession();
@@ -785,9 +800,9 @@ test.describe("場所（spot.spec.js）", () => {
     const strip = page.locator("#viewer-strip");
     const box = await strip.boundingBox();
     // a touch-like drag (pointer events, not a mouse click that would capture the cursor)
-    await strip.dispatchEvent("pointerdown", { pointerId: 5, pointerType: "touch", clientX: box.x + 300, clientY: box.y + 50, button: 0 });
-    await strip.dispatchEvent("pointermove", { pointerId: 5, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
-    await strip.dispatchEvent("pointerup", { pointerId: 5, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
+    await strip.dispatchEvent("pointerdown", { pointerId: 5, isPrimary: true, buttons: 1, pointerType: "touch", clientX: box.x + 300, clientY: box.y + 50, button: 0 });
+    await strip.dispatchEvent("pointermove", { pointerId: 5, isPrimary: true, buttons: 1, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
+    await strip.dispatchEvent("pointerup", { pointerId: 5, isPrimary: true, pointerType: "touch", clientX: box.x + 100, clientY: box.y + 50 });
     const angle = Number(await strip.getAttribute("data-angle"));
     expect(angle).toBeGreaterThan(10);
     await page.locator("button.viewer-fs").click();
@@ -826,7 +841,7 @@ test.describe("場所（spot.spec.js）", () => {
   });
 
   test("the small window: opens, the page says so, plays on across /walk and back, 戻す and the window's × put it right", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "Picture-in-Picture: only Chromium has it here (Firefox: no API; WebKit/Windows: no video)");
+    test.skip(browserName !== "chromium", "Picture-in-Picture: only Chromium runs it here (WebKit/Windows: no video)");
     await openSpot(page, 2);
     const video = page.locator("#guide-video");
     await expect.poll(() => video.evaluate((v) => v.readyState)).toBeGreaterThan(0);

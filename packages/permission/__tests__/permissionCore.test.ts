@@ -494,4 +494,15 @@ describe("PermissionCore", () => {
       expect(events).toEqual(["granted"]);
     });
   });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("change の中の dispose は、ブラウザの change の受け手を残さない", async () => {
+      const mock = installPermissions({ state: "granted" });
+      const core = new PermissionCore({ name: "geolocation" });
+      core.addEventListener("wcs-permission:change", () => core.dispose(), { once: true });
+      await core.ready;
+      mock.statuses[0].change("denied");
+      expect(core.state).toBe("granted");
+    });
+  });
 });

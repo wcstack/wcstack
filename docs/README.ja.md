@@ -1,4 +1,5 @@
 # wcstack docs
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 設計ドキュメント・実装計画・仕様提案。各パッケージの公開面については当該パッケージの `README.md` が正本であり、ここに置くのはパッケージを横断する契約とその判断理由。
 
@@ -18,6 +19,19 @@
 3. **英語版ができてからリネームする。** `.md` が存在しない状態で日本語ファイルを `.ja.md` に動かすと、コード・examples・README から `docs/<name>.md` への既存参照が全部切れる。
 4. **消えたファイルへの参照は commit permalink にする。** 相対リンクは 404 になり、併記した行番号も意味を失う。ファイルが最後に存在した commit を指し（`https://github.com/wcstack/wcstack/blob/<full-sha>/<path>#L<n>`）、どの commit で削除されたかを初出で書く。絶対 URL が正しいのはここだけで、現存するものへのリンクは相対のまま。出どころは synth-playground の原型 `wcs-synth.js`（`cbd5598e` で削除・`1e26a2a9` を参照）。
 
+## 文書の状態
+
+どの文書も、2 行目の HTML コメントで自分が何かを示す。GitHub の表示には出ないが、ファイルを読む側（とくに AI）には見える。
+
+| `doc-status` | 意味 |
+|---|---|
+| `current` | 今日の挙動を述べる。挙動を変えたら文書も変える |
+| `record` | その日付の時点で決めたこと、測ったこと。今日についての主張ではない |
+| `proposal` | まだ作っていない、または決まっていない |
+| `superseded` | 置き換えられたか、採らなかった。理由のために残す |
+
+アーカイブへは移さない。ソース・テスト・README が 2,000 か所以上でパスを名指ししているからである。古くなったら状態を変える。`node scripts/doc-status.mjs` が、この行と、`current` の文書が指すファイルがまだあるかを調べる。`--index` は状態ごとの一覧を出す。
+
 ## 移行状況
 
 下の表に無い `.md` はまだ日本語。コードや README が指しているものを優先して、必要になった順に翻訳する。
@@ -28,6 +42,7 @@
 |---|---|
 | [csp.md](./csp.md) | [csp.ja.md](./csp.ja.md) |
 | [sri.md](./sri.md) | [sri.ja.md](./sri.ja.md) |
+| [SECURITY.md](./SECURITY.md) | [SECURITY.ja.md](./SECURITY.ja.md) |
 | [framework-adapter-integration.md](./framework-adapter-integration.md) | [framework-adapter-integration.ja.md](./framework-adapter-integration.ja.md) |
 | [async-execution-model.md](./async-execution-model.md) | [async-execution-model.ja.md](./async-execution-model.ja.md) |
 | [async-io-node-guidelines.md](./async-io-node-guidelines.md) | [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) |
@@ -49,6 +64,11 @@
 | [router-outlet-placement.md](./router-outlet-placement.md) | [router-outlet-placement.ja.md](./router-outlet-placement.ja.md) |
 | [seam-apps.md](./seam-apps.md) | [seam-apps.ja.md](./seam-apps.ja.md) |
 | [long-lived-pages.md](./long-lived-pages.md) | [long-lived-pages.ja.md](./long-lived-pages.ja.md) |
+| [server-frameworks.md](./server-frameworks.md) | [server-frameworks.ja.md](./server-frameworks.ja.md) |
+| [server-frameworks/hono.md](./server-frameworks/hono.md) | [hono.ja.md](./server-frameworks/hono.ja.md) |
+| [server-frameworks/django.md](./server-frameworks/django.md) | [django.ja.md](./server-frameworks/django.ja.md) |
+| [server-frameworks/rails.md](./server-frameworks/rails.md) | [rails.ja.md](./server-frameworks/rails.ja.md) |
+| [server-frameworks/laravel.md](./server-frameworks/laravel.md) | [laravel.ja.md](./server-frameworks/laravel.ja.md) |
 | [islands.md](./islands.md) | [islands.ja.md](./islands.ja.md) |
 | [forms.md](./forms.md) | [forms.ja.md](./forms.ja.md) |
 | [long-lists.md](./long-lists.md) | [long-lists.ja.md](./long-lists.ja.md) |
@@ -74,6 +94,9 @@
 | [script-write-checks.md](./script-write-checks.md) | [script-write-checks.ja.md](./script-write-checks.ja.md) |
 | [signals-performance-study.md](./signals-performance-study.md) | [signals-performance-study.ja.md](./signals-performance-study.ja.md) |
 | [verification-practices-study.md](./verification-practices-study.md) | [verification-practices-study.ja.md](./verification-practices-study.ja.md) |
+| [es20xx-adoption-study.md](./es20xx-adoption-study.md) | [es20xx-adoption-study.ja.md](./es20xx-adoption-study.ja.md) |
+| [rails-integration-study.md](./rails-integration-study.md) | [rails-integration-study.ja.md](./rails-integration-study.ja.md) |
+| [server-markup-format.md](./server-markup-format.md) | [server-markup-format.ja.md](./server-markup-format.ja.md) |
 
 ここまでで優先分（コード・examples・README が参照している文書）は全て完了。残る未翻訳は内部の設計メモと実装計画（`*-tag-design.md` / `*-impl-plan.md` / `state-*.md` / `io-node-*.md` / `architecture-hardening/01`〜`08`・`11`）で、触るときに合わせて翻訳する。
 

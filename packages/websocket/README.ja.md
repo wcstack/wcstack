@@ -10,7 +10,7 @@ WebSocket 通信とリアクティブな状態をつなぐ **I/O ノード** で
 `@wcstack/state` と組み合わせると、`<wcs-ws>` はパス契約を通じて直接バインドできます:
 
 - **入力 / コマンドサーフェス**: `url`, `trigger`, `send`
-- **出力ステートサーフェス**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`
+- **出力ステートサーフェス**: `message`, `connected`, `loading`, `error`, `errorInfo`, `readyState`, `closeInfo`
 
 つまり、リアルタイム通信を HTML 内で宣言的に表現できます。UI レイヤーに `new WebSocket()`、`onmessage`、接続管理のグルーコードを書く必要はありません。
 
@@ -174,11 +174,40 @@ npm install @wcstack/websocket
 </wcs-ws>
 ```
 
-接続が異常切断された場合（クローズコード 1000 以外）、`<wcs-ws>` は自動的に再接続します:
+接続が異常切断された場合（クローズコードが `1000` 以外、または `reconnect-on` に書いたもの）、`<wcs-ws>` は自動的に再接続します:
 
-- `reconnect-interval` ミリ秒待機（デフォルト: 3000）
+- `reconnect-interval` ミリ秒待機（デフォルト: 3000）。待ちは `reconnect-jitter` で無作為に揺れる: 5.0 から既定で ±50% —— デプロイや proxy の切り替えで同時に切れた接続が、同じ瞬間につなぎ直さない。`reconnect-jitter="0"` は 4.x と同じくちょうど待つ
+- 5.1 から、`reconnect-backoff="2"` は、試すたびに待ちを 2 倍にする（`3000`、`6000`、`12000`…）。上限は `max-reconnect-interval` ミリ秒。書かなければ固定の間隔（下を参照）
 - 最大 `max-reconnects` 回リトライ（デフォルト: Infinity）
 - 再接続成功時にリトライカウントをリセット
+
+**分の単位で続く停止。** 固定の間隔では、サーバーが戻るまで、開いているすべてのタブが同じ調子で試し続けます。間隔を延ばしていくには（5.1 から）:
+
+```html
+<wcs-ws auto-reconnect reconnect-interval="1000" reconnect-backoff="2" max-reconnect-interval="30000"
+  url="wss://example.com/ws"></wcs-ws>
+```
+
+- 揺らぎは最後に掛けるので、上限に達した接続どうしも散ります: 既定の揺らぎなら、`max-reconnect-interval="30000"` の待ちは 15〜45 秒です。
+- 長い待ちは停止より長引くことがあります。そこで間隔を延ばしている間は、ネットワークが戻ったとき（window の `online`）とタブがまた表示されたときに、待たずにすぐ試し、次の待ちは `reconnect-interval` から始めます。固定の間隔では、今までどおりしません。
+- `max-reconnects` はすべての試行を数えます。接続が開くと、回数も待ちも始めに戻ります。
+- 既定ではありません: 1 人が使うページは、固定の間隔のほうが早く戻ります。
+
+**どの切断でつなぎ直すか。** `reconnect-on="1006, 1012, 1013"`（5.1 から）は、書いたコードで閉じたときだけつなぎ直します。セッションの期限切れを `4401` で閉じるサーバーなら、閉じたままになり、`closeInfo` がそのコードを持ちます。`1000` も書けます。`stale-after` が見切った接続は、書いてなくてもつなぎ直します。
+
+**なぜ閉じたか。** 5.1 から、`closeInfo` は最後の接続がどう終わったかを `{ code, reason, wasClean }` で持ちます。閉じる理由をコードで伝えるサーバー —— アプリが決める `4000`〜`4999`、ポリシー違反の `1008` —— の理由を、ページが読めます:
+
+```html
+<wcs-ws auto-reconnect data-wcs="url: socketUrl; connected: isConnected; closeInfo: lastClose"></wcs-ws>
+<p data-wcs="hidden: sessionExpired|not">セッションが切れました。サインインし直してください。</p>
+<!-- get sessionExpired() { return this.lastClose?.code === 4401; } -->
+<!-- get socketUrl() { return this.sessionExpired ? null : "wss://example.com/ws"; }  （auto-reconnect を止める。サインインの後に this.lastClose = null で、またつなぐ） -->
+```
+
+- `connected` が `false` になる前に知らせるので、`connected` を見る `$watch` は、もう新しい `closeInfo` を読めます。次の接続が開いても、最後の値を保ちます。
+- コードは `close` イベントのものです。切れた接続と、つながらなかった接続は `1006`、サーバーがコード無しで閉じれば `1005`。
+- 要素が自分で閉じたときも知らせます: `close()`・空にした `url`・つなぎ直し・要素の取り外し・back/forward cache は `1000`（`close(code, reason)` はそのコードと理由）、`stale-after` は `4000` と `"stale"`。
+- `auto-reconnect` がつなぎ直すのは、`1000` 以外で閉じた接続か、`reconnect-on` に書いたコードで閉じた接続です。
 
 **閉じられずに死んだ接続** — ノートパソコンのスリープ、接続を落とした NAT や proxy — にブラウザは気づきません: ソケットは `OPEN` のまま、`connected` は `true` のままで、何も届きません（`auto-reconnect` はクローズにしか反応しない）。4.8 から、`stale-after="45000"` は、その時間（ms）メッセージが 1 つも届かない開いた接続を失われたとみなし、異常なクローズと同じに扱います: ソケットを手放し、`connected` が `false` になり、`error` が理由を言い（`errorInfo.recoverable` は `true`）、`auto-reconnect` がつなぎ直します。サーバーはそれより短い間隔でメッセージを送る必要があります — WebSocket の ping フレームはページに見えないので、アプリケーションの層の ping を送ってください。何時間も開いたままのページがほかに通るもの: [開いたままのページ](../../docs/long-lived-pages.ja.md)。
 
@@ -200,6 +229,7 @@ npm install @wcstack/websocket
 | `error` | `WcsWsError \| Event \| null` | 接続またはクローズエラー |
 | `errorInfo` | `WcsIoErrorInfo \| null` | シリアライズ可能な失敗タクソノミ（安定した `code` / `phase` / `recoverable`）。`error` から導出される。追加的で、`error` の形状は不変。 |
 | `readyState` | `number` | WebSocket readyState 定数 |
+| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1 から |
 
 ### 入力 / コマンドサーフェス
 
@@ -212,7 +242,7 @@ HTML、JS、または `@wcstack/state` バインディングから接続とメ�
 | `send` | `any` | 値を設定するとデータを送信（オブジェクトは自動文字列化）。ソケットが開く前は拒まれる: `error`（`invalid-state`）に流れ、メッセージは失われ、要素が `[wcs/command-not-ready]` で警告する（ソケットがまた開くまで 1 回 — 4.8 から。それまでは 1 要素につき 1 回） |
 | `manual` | `boolean` | DOM 接続時の自動接続を無効化 |
 
-**`null` と `undefined`。** 属性に対応する入力（`url`・`protocols`・`autoReconnect`・`reconnectInterval`・`maxReconnects`・`binaryType`・`staleAfter`・`manual` — [要素一覧](#要素一覧)参照）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は `undefined` を書きませんが、React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。こうして戻った `url` はほかの `url` 変更と同じく接続し直します。4.26 から、クリアした `url` —— `null`、`""`、属性の除去、マークアップに無いときの `undefined` —— は `close()` と同じに接続を閉じます: 開いているソケットは閉じ、その `close` イベントが `connected: false` と `readyState` `3` を知らせます。接続中のソケットは手放して終わりをその場で知らせ、待っている `auto-reconnect` も外します。サインアウトで `null` を返す getter は、前の利用者の接続を閉じます。4.25 までは開いたまま届き続け、`close()` を呼ぶ必要がありました。`manual` の要素の接続も閉じます（閉じることは接続ではありません）。判断はマイクロタスクで行うので（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）、タスクの終わりに接続と同じ `url` になっていれば —— クリアして書き戻した、変えて戻した —— 閉じも接続し直しもしません。`trigger` と `send` はどちらも無視します。
+**`null` と `undefined`。** 属性に対応する入力（`url`・`protocols`・`autoReconnect`・`reconnectInterval`・`reconnectJitter`・`reconnectBackoff`・`maxReconnectInterval`・`reconnectOn`・`maxReconnects`・`binaryType`・`staleAfter`・`manual` — [要素一覧](#要素一覧)参照）は、`null` を「クリア」として扱います。属性を外し、入力は既定値に戻ります。`undefined` は「値が無い」で、属性を最初の書き込みの前の状態 — マークアップに書かれた値、無ければ属性なし — に戻します。どちらも文字列 `"null"` / `"undefined"` として書くことはありません（`@wcstack/state` は 5.0 から、値の後の `undefined` を書きます。React 19 は値のあった prop を外したときに書き、直接の代入でも届きます）。こうして戻った `url` はほかの `url` 変更と同じく接続し直します。4.26 から、クリアした `url` —— `null`、`""`、属性の除去、マークアップに無いときの `undefined` —— は `close()` と同じに接続を閉じます: 開いているソケットは閉じ、その `close` イベントが `connected: false` と `readyState` `3` を知らせます。接続中のソケットは手放して終わりをその場で知らせ、待っている `auto-reconnect` も外します。サインアウトで `null` を返す getter は、前の利用者の接続を閉じます。4.25 までは開いたまま届き続け、`close()` を呼ぶ必要がありました。`manual` の要素の接続も閉じます（閉じることは接続ではありません）。判断はマイクロタスクで行うので（[タイミング契約](../../docs/timing-and-firing-contract.ja.md) §23）、タスクの終わりに接続と同じ `url` になっていれば —— クリアして書き戻した、変えて戻した —— 閉じも接続し直しもしません。`trigger` と `send` はどちらも無視します。
 
 ## `:state()` による CSS スタイリング
 
@@ -389,6 +419,10 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `manual` | `boolean` | `false` | 自動接続を無効化 |
 | `auto-reconnect` | `boolean` | `false` | 自動再接続を有効化 |
 | `reconnect-interval` | `number` | `3000` | 再接続間隔（ミリ秒） |
+| `reconnect-jitter` | `number` | `0.5` | 再接続間隔を無作為に揺らす割合。`0`（ちょうど）から `1`。5.0 から。4.x はちょうど待った |
+| `reconnect-backoff` | `number` | `1` | 接続が失われている間、次の待ちに掛けていく倍率。`1` 以上（`1` は固定の間隔）。5.1 から |
+| `max-reconnect-interval` | `number` | — | 待ちの上限（ミリ秒）。揺らぎを掛ける前の値。5.1 から |
+| `reconnect-on` | `string` | — | 再接続する close code: コードと範囲（例 `1006, 1012, 4000-4099`）。既定は `1000` 以外のすべて。5.1 から |
 | `max-reconnects` | `number` | `Infinity` | 最大再接続回数 |
 | `binary-type` | `"blob" \| "arraybuffer"` | `blob` | 受信バイナリフレームを `message` でどう表現するか。`arraybuffer` 以外の値は `blob` に正規化される |
 | `stale-after` | `number` | `0` | この時間（ms）メッセージが届かない開いた接続を失われたとみなす（`0`: しない）。接続するときに読む。4.8 から |
@@ -401,6 +435,7 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `error` | `WcsWsError \| Event \| null` | エラー情報 |
 | `errorInfo` | `WcsIoErrorInfo \| null` | 失敗タクソノミ（`code` / `phase` / `recoverable`）。`error` から導出される |
 | `readyState` | `number` | WebSocket readyState 定数 |
+| `closeInfo` | `WcsWsCloseInfo \| null` | 最後の接続がどう終わったか（`{ code, reason, wasClean }`）。まだ終わっていなければ `null`。5.1 から |
 | `binaryType` | `"blob" \| "arraybuffer"` | バイナリフレーム表現（`binary-type` 属性を背後に持つ。既定 `blob`） |
 | `staleAfter` | `number` | 何も届かない時間（ms）がこれを超えた開いた接続を失われたとみなす（`stale-after` 属性を背後に持つ。`0`: しない）。4.8 から |
 | `trigger` | `boolean` | `true` を設定すると接続を開始 |
@@ -411,6 +446,8 @@ wcstack アプリケーションでは、**`trigger` によるステート駆動
 | `connect()` | WebSocket 接続を開く |
 | `sendMessage(data)` | 接続経由でデータを送信 |
 | `close(code?, reason?)` | 接続を閉じる。4.25 から、`code` の位置にある数でないもの —— `on…: $command.x` の束縛が最初に渡すイベント —— は無視し、`reason` も一緒に無視します: トークンに直結した「切断」ボタンで接続が閉じます（以前はイベントが `WebSocket.close()` に届いて例外になり、ソケットは開いたままでした） |
+
+5.0 から、宣言は `sendMessage`（と `WebSocketCore` の `send`）が要るものを言います: `requires: ["connected"]`。wc-bindable の印で、道具のための宣言です。binder は今までどおり呼び、ソケットが開く前に送るメッセージは今までどおり拒まれます（`[wcs/command-not-ready]`）。
 
 ## wc-bindable-protocol
 
@@ -437,6 +474,7 @@ static wcBindable = {
     { name: "error",      event: "wcs-ws:error" },
     { name: "errorInfo",  event: "wcs-ws:error-info-changed" },
     { name: "readyState", event: "wcs-ws:readystate-changed" },
+    { name: "closeInfo",  event: "wcs-ws:close-info-changed" },
   ],
   commands: [
     { name: "connect" },
@@ -465,6 +503,10 @@ static wcBindable = {
     { name: "protocols", attribute: "protocols" },
     { name: "autoReconnect", attribute: "auto-reconnect" },
     { name: "reconnectInterval", attribute: "reconnect-interval" },
+    { name: "reconnectJitter", attribute: "reconnect-jitter" },
+    { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+    { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
+    { name: "reconnectOn", attribute: "reconnect-on" },
     { name: "maxReconnects", attribute: "max-reconnects" },
     { name: "binaryType", attribute: "binary-type" },
     { name: "manual", attribute: "manual" },
@@ -483,7 +525,7 @@ static wcBindable = {
 
 ```typescript
 import type {
-  WcsWsError, WcsWsCoreValues, WcsWsValues,
+  WcsWsError, WcsWsCloseInfo, WcsWsCoreValues, WcsWsValues,
   WcsWsInputs, WcsWsCoreCommands, WcsWsCommands
 } from "@wcstack/websocket";
 ```
@@ -496,6 +538,13 @@ interface WcsWsError {
   message?: string;
 }
 
+// 最後の接続がどう終わったか
+interface WcsWsCloseInfo {
+  code: number;
+  reason: string;
+  wasClean: boolean;
+}
+
 // Core（ヘッドレス）— 5 つの非同期状態プロパティ
 // T のデフォルトは unknown。型引数を渡すと message が型付けされる
 interface WcsWsCoreValues<T = unknown> {
@@ -504,6 +553,7 @@ interface WcsWsCoreValues<T = unknown> {
   loading: boolean;
   error: WcsWsError | Event | null;
   readyState: number;
+  closeInfo: WcsWsCloseInfo | null;
 }
 
 // Shell（<wcs-ws>）— Core を拡張し trigger と send を追加
@@ -517,6 +567,10 @@ interface WcsWsInputs {
   protocols: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
+  reconnectOn: string;
   maxReconnects: number;
   binaryType: BinaryType; // "blob" | "arraybuffer"
   manual: boolean;
@@ -529,6 +583,10 @@ interface WcsWsCoreCommands {
     protocols?: string | string[];
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
+    reconnectOn?: string;
     maxReconnects?: number;
     binaryType?: BinaryType;
   }): void;
@@ -690,7 +748,7 @@ bootstrapWebSocket({
 - `send` は即時送信後に `null` にリセット — 送信のたびに値を設定する
 - JSON メッセージは受信時に自動パース、オブジェクトは送信時に自動文字列化
 - `manual` は接続タイミングを明示的に制御したい場合に有用
-- 自動再接続は異常切断時のみ発動（コード 1000 以外）
+- 自動再接続は異常切断時のみ発動（コード 1000 以外。`reconnect-on` があれば、そこに書いたコード）
 - **`errorInfo` タクソノミ**: `error` に現れるのと同じ失敗を、シリアライズ可能な `WcsIoErrorInfo`（安定した `code` / `phase` / `recoverable`）に分類する**追加的な**バインド可能出力（`wcs-ws:error-info-changed`）です。`error` の形状は変えません。`url` を指定しない `connect()` は `invalid-argument`（phase `start`、回復不可）、open 前の `send()` は `invalid-state`（phase `execute`、回復不可——先に connect が必要）、`new WebSocket()` の構築例外またはプラットフォームの `error` Event は `connection-error`（phase `execute`、**`recoverable: true`**——接続エラーは通常一過性で、再接続で回復しうる）です。`errorInfo` は `error` と同じタイミングで遷移し（`error` と共にクリアされる）ます。共有の `WcsIoErrorInfo` 型と `WCS_WEBSOCKET_ERROR_CODE` 定数は export 済みです。
 
 ## アクセシビリティ

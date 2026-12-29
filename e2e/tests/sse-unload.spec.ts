@@ -10,7 +10,7 @@ import { collectErrors } from "./helpers";
 // 文書が残れば開き直す。4.30 から WebKit の順（beforeunload が navigate より先）を見た文書では閉じず、4.32 から最初の
 // リンクでも閉じない（順が分からない beforeunload は次のタスクまで待つ — v4-direction §5.28）。
 //
-// - @browsers の 3 つは Firefox でも走る（playwright.config.ts の firefox プロジェクト）。このリポジトリの e2e に
+// - @browsers の 4 つは Firefox でも走る（playwright.config.ts の firefox プロジェクト）。このリポジトリの e2e に
 //   WebKit のプロジェクトは無い: WebKit では手元で、webkit のプロジェクトを足した設定で走らせて確かめた（2026-11-28、
 //   4.32 の案で 3 回ずつ: 同じ文書の遷移でどのブラウザも閉じない。4.31 では WebKit が最初のリンクで 1 回閉じた）。
 // - bfcache の復元は Chromium だけ（headless shell は復元しないので channel "chromium" で、Playwright の
@@ -75,6 +75,24 @@ test.describe("sse-unload — <wcs-sse> とページの離脱", () => {
     await expect(page.locator("#away")).toHaveText("away");
     // (the message comes as the next page loads)
     await page.waitForTimeout(500);
+    expect(errors).toEqual([]);
+  });
+
+  // page.goto() では、beforeunload の前に navigate が来ない（アドレスバーと同じ）。4.32〜4.37 はここで 1 タスク待ち、
+  // Firefox がまれに先に中断した。閉じたことは beforeunload のタスクの中で見る: メッセージが出るかは順しだいなので
+  test("@browsers navigate の無い離脱（アドレスバー、page.goto()）でも、beforeunload の中で閉じる", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", "WebKit waits for the next task: its beforeunload comes before navigate");
+    const errors = collectErrors(page);
+    await page.goto(FIXTURE);
+    await expectLive(page);
+    // (a listener added after the element's runs after it)
+    await page.evaluate(() => {
+      const sse = document.querySelector("wcs-sse") as unknown as { connected: boolean };
+      addEventListener("beforeunload", () => { sessionStorage.setItem("at-unload", String(sse.connected)); });
+    });
+    await page.goto(`${FIXTURE}?again`);
+    expect(await page.evaluate(() => sessionStorage.getItem("at-unload"))).toBe("false");
+    await expectLive(page);
     expect(errors).toEqual([]);
   });
 

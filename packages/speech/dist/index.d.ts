@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -265,7 +276,7 @@ interface WcsListenCommands {
 
 declare function bootstrapSpeech(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless text-to-speech primitive. A thin, framework-agnostic wrapper around
@@ -371,7 +382,8 @@ declare class SpeakCore extends EventTarget {
      * utterance callbacks. Call from the Shell's `disconnectedCallback`.
      */
     dispose(): void;
-    private _finishUtterance;
+    private _releaseUtterance;
+    private _tellFinished;
     private _hasApi;
     private _initVoices;
     private _onVoicesChanged;
@@ -404,8 +416,6 @@ declare class WcsSpeak extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get rate(): number;
     set rate(value: number | null | undefined);
     get pitch(): number;
@@ -479,6 +489,10 @@ declare class ListenCore extends EventTarget {
     private _continuous;
     private _maxRestarts;
     private _restartCount;
+    private _live;
+    private _stale;
+    private _waiting;
+    private _run;
     private _permissionStatus;
     private _permissionSubscribed;
     private _permGen;
@@ -512,11 +526,13 @@ declare class ListenCore extends EventTarget {
      * Begin a recognition session. Resets the transcripts (a fresh, user-initiated
      * listen), applies options, and starts. Idempotent while already listening: a
      * redundant start() is ignored so the browser does not throw "recognition has
-     * already started".
+     * already started". Called while a stopped session is still ending, it starts at that
+     * session's end, and what the old session still says is dropped.
      */
     start(options?: ListenOptions): void;
     stop(): void;
     abort(): void;
+    private _clearIntent;
     /**
      * Re-establish the permission `change` subscription after a dispose().
      */
@@ -566,8 +582,6 @@ declare class WcsListen extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get lang(): string;
     set lang(value: string | null | undefined);
     get continuous(): boolean;

@@ -2,6 +2,7 @@ import { IWcBindable, WcsSseMessage } from "../types.js";
 import { SseCore } from "../core/SseCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 
 // beforeunload で閉じた後、pagehide が来ないままこれだけ経ったら、文書は残ったとみなして開き直す
@@ -24,6 +25,10 @@ const pageOrder = (): PageOrder | undefined => {
   if (o === undefined) pageOrders.set(n, o = { early: false, before: -Infinity, navigate: -Infinity });
   return o;
 };
+// WebKit（Safari、iOS のブラウザ）か。beforeunload が navigate より先に来るのは WebKit だけで、それは最初の
+// beforeunload の時点では観察できない（navigate がまだ来ていない）ので、ここだけは名前で見分ける。待つのは WebKit
+// だけでよい: Firefox は待つと、まれにメッセージを出す（_onBeforeUnload）
+const isWebKit = (): boolean => /^Apple/.test(navigator.vendor);
 // EventSource.CLOSED（Core と同じく、モジュールの読み込み時に EventSource を要らない）
 const SSE_CLOSED = 2;
 
@@ -43,18 +48,24 @@ export class WcsSse extends HTMLElement {
       { name: "withCredentials", attribute: "with-credentials" },
       { name: "events", attribute: "events" },
       { name: "raw", attribute: "raw" },
+      { name: "endData", attribute: "end-data" },
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
+      { name: "reconnectJitter", attribute: "reconnect-jitter" },
+      { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+      { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
     ],
     // Core の commands をそのまま継承（単一情報源）。<wcs-broadcast>/<wcs-worker> と
     // 同型。spread でも継承されるが、Core に command 追加時の追従漏れを防ぐため明示参照する。
     commands: SseCore.wcBindable.commands,
   };
-  // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/manual と
+  // 接続を張り直す価値があるのは url 変更のみ。with-credentials/events/raw/end-data/manual と
   // auto-reconnect/reconnect-interval/max-reconnects/stale-after は
   // 「初回接続時に評価される接続オプション」であり、observedAttributes に含めない＝
   // 後から属性を変えても既存接続には反映されない（再接続したい場合は close()→connect()）。
@@ -79,8 +90,8 @@ export class WcsSse extends HTMLElement {
   constructor() {
     super();
     this._core = new SseCore(this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-sse:connected-changed": (d) => ({ connected: d === true }),
       "wcs-sse:loading-changed":   (d) => ({ loading: d === true }),
       "wcs-sse:error":             (d) => ({ error: d != null }),
@@ -94,40 +105,7 @@ export class WcsSse extends HTMLElement {
   // MUST NOT return the live CustomStateSet (that would let callers write
   // states from outside, defeating the point of :state() being read-only).
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects
-    // non-dashed state names from states.add() (probed and discarded here).
-    // Either case silently disables reflection — the component still works,
-    // it just doesn't expose :state() selectors.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   get connectedCallbackPromise(): Promise<void> {
@@ -139,7 +117,7 @@ export class WcsSse extends HTMLElement {
   // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url は
   // attributeChangedCallback が EventSource を /undefined へ張ってしまう）。`null` は属性を
   // 外して既定値へ、`undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer
-  // guidance P1。React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+  // guidance P1。@wcstack/state、React 19、直接の代入は undefined を書く）。
 
   get url(): string {
     return this.getAttribute("url") || "";
@@ -175,6 +153,16 @@ export class WcsSse extends HTMLElement {
     reflectBooleanAttribute(this, "raw", value);
   }
 
+  // この文字列を data に持つイベントが来たら、ストリームは終わり: close() と同じに閉じる（空・未指定は見ない）。
+  // JSON として読む前の、届いたままの文字列と比べる。接続オプションの 1 つで、接続するときに読む。
+  get endData(): string {
+    return this.getAttribute("end-data") || "";
+  }
+
+  set endData(value: string | null | undefined) {
+    reflectAttribute(this, "end-data", value);
+  }
+
   // auto-reconnect / reconnect-interval / max-reconnects は <wcs-ws> と同じ名前・同じ解釈
   // （既定 false / 3000 / Infinity、数でない値は既定）。接続オプションで、接続するときに読む。
   // 開き直すのはブラウザが諦めたストリーム（恒久エラー）だけ。
@@ -194,6 +182,37 @@ export class WcsSse extends HTMLElement {
 
   set reconnectInterval(value: number | null | undefined) {
     reflectAttribute(this, "reconnect-interval", value);
+  }
+
+  // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+  get reconnectJitter(): number {
+    const attr = this.getAttribute("reconnect-jitter");
+    const parsed = attr ? Number(attr) : 0.5;
+    return Number.isNaN(parsed) ? 0.5 : parsed;
+  }
+
+  set reconnectJitter(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-jitter", value);
+  }
+
+  // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+  // max-reconnect-interval ms (default: none)
+  get reconnectBackoff(): number {
+    const parsed = Number(this.getAttribute("reconnect-backoff"));
+    return parsed >= 1 ? parsed : 1;
+  }
+
+  set reconnectBackoff(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-backoff", value);
+  }
+
+  get maxReconnectInterval(): number {
+    const parsed = Number(this.getAttribute("max-reconnect-interval"));
+    return parsed > 0 ? parsed : Infinity;
+  }
+
+  set maxReconnectInterval(value: number | null | undefined) {
+    reflectAttribute(this, "max-reconnect-interval", value);
   }
 
   get maxReconnects(): number {
@@ -298,9 +317,13 @@ export class WcsSse extends HTMLElement {
       withCredentials: this.withCredentials,
       events,
       raw: this.raw,
+      endData: this.endData,
       staleAfter: this.staleAfter,
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
+      reconnectJitter: this.reconnectJitter,
+      reconnectBackoff: this.reconnectBackoff,
+      maxReconnectInterval: this.maxReconnectInterval,
       maxReconnects: this.maxReconnects,
       // 開き直しは試行のときの url で（state の getter が url を作るなら、更新したトークンが入っている）。
       // 空なら何もしない。
@@ -370,17 +393,20 @@ export class WcsSse extends HTMLElement {
   // 4.32 から: 順がまだ分からない文書で、直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ。
   // WebKit の navigate は同じタスクの中で続くので、最初のリンクでも閉じない（4.31 までは閉じて開き直し、その
   // 間にサーバが送ったものを落としていた — v4-direction §5.28）。直前に navigate があれば規格の順（ページが
-  // 離れる）なのですぐ閉じる。次のタスクは pagehide より先に来るので、Firefox のメッセージは出ない（Chromium・
-  // Firefox・WebKit で測った）。
+  // 離れる）なのですぐ閉じる。
+  //
+  // 5.0 から: 待つのは WebKit だけ（isWebKit）。ほかのブラウザの beforeunload は、navigate が無くても（アドレスバー、
+  // タブを閉じる）ページが離れる知らせなので、すぐ閉じる。次のタスクまで待つと、Firefox が先に接続を中断して
+  // メッセージを出すことがまれにあった（CI の lending-desk、2026-12-24）。
 
   private _onBeforeUnload = (): void => {
     // (a document where beforeunload comes before navigate: it does not mean the page goes — pagehide closes)
     const order = pageOrder();
-    if (order !== undefined) {
+    if (order !== undefined && isWebKit()) {
       if (order.early) return;
       const now = performance.now();
       if (now - order.navigate >= EARLY_UNLOAD_WINDOW) {
-        // (no navigate just before: the order is not known yet. WebKit sends its navigate in this same task, and
+        // (no navigate just before: the order is not known yet. The browser sends its navigate in this same task, and
         // then the document may stay — so the close waits for the next task, and does not happen if it came)
         order.before = now;
         if (this._closeTimer === null) this._closeTimer = setTimeout(this._closeAfterBeforeUnload, 0);
@@ -473,7 +499,7 @@ export class WcsSse extends HTMLElement {
   }
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this.style.display = "none";
     // §4.4: observe() の戻り（即解決の ready）を connectedCallbackPromise として保持。

@@ -1,4 +1,5 @@
 # examples 未カバーパッケージの組み合わせデモ候補
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 推し 3 案（§2）実装済み（2026-07-12）— `examples/state-sse-dashboard` / `examples/state-pomodoro` / `examples/state-color-palette`。
 - **背景**: ルート `examples/` は「2 パッケージ以上の複合デモ」置き場だが、公開 39 パッケージのうち 17 パッケージがどのデモにも一度も登場していない。組み合わせが新しいだけでなく、**未カバーのパッケージに初出番を与える**ことを選定基準にした。

@@ -4,6 +4,7 @@ import { DebounceCore } from "../core/DebounceCore.js";
 import { makeDebounceProperties } from "../wcBindableFactory.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 
 const DEFAULT_WAIT = 250;
@@ -56,13 +57,13 @@ export class Debounce extends HTMLElement {
   constructor() {
     super();
     this._core = new DebounceCore((this.constructor as typeof Debounce).eventPrefix, this);
-    this._internals = this._initInternals();
+    this._internals = attachCssStates(this);
     // `<wcs-throttle>` extends this class without overriding the constructor, so
     // `this.constructor` resolves to the actual subclass here too — the map key
     // tracks whichever `eventPrefix` the instance dispatches under
     // (docs/custom-state-reflection-design.md §3.4).
     const prefix = (this.constructor as typeof Debounce).eventPrefix;
-    this._wireStates({ [`${prefix}:pending-changed`]: (d) => ({ pending: d === true }) });
+    wireCssStates(this, this._internals, { [`${prefix}:pending-changed`]: (d) => ({ pending: d === true }) });
   }
 
   // CSS state reflection (:state()) — debug-only snapshot getter. NOT part of
@@ -70,40 +71,7 @@ export class Debounce extends HTMLElement {
   // MUST NOT return the live CustomStateSet (that would let callers write
   // states from outside, defeating the point of :state() being read-only).
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects
-    // non-dashed state names from states.add() (probed and discarded here).
-    // Either case silently disables reflection — the component still works,
-    // it just doesn't expose :state() selectors.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   get connectedCallbackPromise(): Promise<void> {
@@ -115,8 +83,8 @@ export class Debounce extends HTMLElement {
   // The setters never let setAttribute stringify null / undefined: `null`
   // removes the attribute (the default — for `trailing`, which `no-trailing`
   // carries inverted, that means on), `undefined` restores the attribute the
-  // element started with (wc-bindable producer guidance P1; React 19 and a
-  // direct assignment deliver it, @wcstack/state does not).
+  // element started with (wc-bindable producer guidance P1; @wcstack/state,
+  // React 19 and a direct assignment deliver it).
 
   get wait(): number {
     const attr = this.getAttribute("wait");
@@ -234,7 +202,7 @@ export class Debounce extends HTMLElement {
   // --- Lifecycle ---
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this.style.display = "none";
     if (config.autoTrigger) {

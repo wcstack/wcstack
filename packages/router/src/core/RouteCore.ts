@@ -389,6 +389,8 @@ export class RouteCore extends EventTarget {
    * - falsy（false / undefined / null / ""）→ `guard` 属性のパスへ
    * - オブジェクト → 許可し、ロード済みデータとして返す（runGuardPhase が集約）
    * - true → 許可（データ無し = null）
+   * - 例外・reject → falsy と同じく `guard` 属性のパスへ（5.0 から。読み込めなかったガードと同じく閉じる側に倒す。
+   *   それまでは遷移ごと失敗し、URL だけ変わって前の画面が残った — #1010）。報告は runGuardPhase
    */
   async guardCheck(matchResult: IRouteMatchResult): Promise<GuardData | null> {
     if (this._hasGuard && this._waitForSetGuardHandler) {
@@ -397,7 +399,12 @@ export class RouteCore extends EventTarget {
     if (this._guardHandler) {
       const toPath = matchResult.path;
       const fromPath = matchResult.lastPath;
-      const result = await this._guardHandler(toPath, fromPath, createGuardContext(matchResult));
+      let result: Awaited<ReturnType<GuardHandler>>;
+      try {
+        result = await this._guardHandler(toPath, fromPath, createGuardContext(matchResult));
+      } catch (error) {
+        throw new GuardCancel('Navigation cancelled: the guard failed.', this._guardFallbackPath, { error });
+      }
       if (typeof result === 'string' && result !== '') {
         throw new GuardCancel('Navigation cancelled by guard.', result);
       }

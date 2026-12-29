@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/eyedropper`（`<wcs-eyedropper>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 > **⚠ 更新（architecture-hardening 昇格）**: 本書 §1/§2 が記述する ad-hoc な `_gen` +
 > `_abortController`（finally の identity チェック）と `_api()` ヘルパーは、共有 io-core

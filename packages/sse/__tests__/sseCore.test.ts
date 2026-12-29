@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
+import { describeReconnectWait } from "../../../test-support/io-patterns/reconnect-wait";
 import { SseCore } from "../src/core/SseCore";
 
 // EventSource モック（happy-dom には EventSource が無い）
@@ -61,14 +62,18 @@ class MockEventSource extends EventTarget {
 
 describe("SseCore", () => {
   let originalEventSource: typeof EventSource;
+  let random: MockInstance;
 
   beforeEach(() => {
     originalEventSource = globalThis.EventSource;
     (globalThis as any).EventSource = MockEventSource;
     MockEventSource.resetInstances();
+    // 再接続の待ちは既定で ±50% 揺らぐ（#856）。Math.random が 0.5 なら 1 倍: ここの試験は、待ちをちょうど reconnectInterval で数える
+    random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
 
   afterEach(() => {
+    random.mockRestore();
     (globalThis as any).EventSource = originalEventSource;
   });
 
@@ -248,6 +253,50 @@ describe("SseCore", () => {
       core.connect("/feed");
       MockEventSource.last.simulateMessage("x", "42");
       expect(core.message?.lastEventId).toBe("42");
+    });
+
+    describe("endData: 終端の data で閉じる（#833）", () => {
+      it("終端のイベントで close() と同じに閉じ、message には流さず、auto-reconnect と stale-after も開き直さない", () => {
+        vi.useFakeTimers();
+        try {
+          const core = new SseCore();
+          const messages: unknown[] = [];
+          core.addEventListener("wcs-sse:message", (e) => messages.push((e as CustomEvent).detail.data));
+          core.connect("/feed", { events: ["update"], endData: "</stream>", autoReconnect: true, staleAfter: 1000 });
+          const es = MockEventSource.last;
+          es.simulateOpen();
+          es.simulateNamedEvent("update", '{"n":1}');
+          es.simulateNamedEvent("update", "</stream>");
+          expect(messages).toEqual([{ n: 1 }]);
+          expect(es.close).toHaveBeenCalledTimes(1);
+          expect([core.connected, core.loading, core.readyState, core.error]).toEqual([false, false, 2, null]);
+          vi.advanceTimersByTime(60_000);
+          expect(MockEventSource.instances).toHaveLength(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("比べるのは JSON として読む前の文字列で、名前なしのイベントも見る", () => {
+        const core = new SseCore();
+        core.connect("/feed", { endData: '{"done":true}' });
+        MockEventSource.last.simulateOpen();
+        MockEventSource.last.simulateMessage('{ "done": true }');
+        expect(core.connected).toBe(true);
+        MockEventSource.last.simulateMessage('{"done":true}');
+        expect(core.connected).toBe(false);
+      });
+
+      it("指定が無ければ（空も）、空の data もそのまま流す", () => {
+        for (const endData of [undefined, ""]) {
+          const core = new SseCore();
+          core.connect("/feed", { endData });
+          MockEventSource.last.simulateOpen();
+          MockEventSource.last.simulateMessage("");
+          expect(core.message?.data).toBe("");
+          expect(core.connected).toBe(true);
+        }
+      });
     });
 
     it("raw 指定時は JSON パースしない", () => {
@@ -637,6 +686,49 @@ describe("SseCore", () => {
   // ブラウザが諦めたストリーム（HTTP のエラー: 再起動中の 502、期限切れのトークンの 401）を
   // EventSource は再試行しない。継ぎ目アプリ 3 本が同じタイマーを手で書いた（state-collab-board・
   // shift-desk・family-ledger）。<wcs-ws> と同じ名前・同じ意味の opt-in。
+  describeReconnectWait((options) => {
+    const core = new SseCore();
+    MockEventSource.resetInstances();
+    core.connect("/feed", { autoReconnect: true, ...options });
+    return {
+      attempts: () => MockEventSource.instances.length,
+      open: () => MockEventSource.last.simulateOpen(),
+      lose: () => MockEventSource.last.simulateError(MockEventSource.CLOSED),
+      close: () => core.close(),
+    };
+  });
+
+  describe("開き直しの待ちの揺らぎ（reconnectJitter、5.0 — #856。<wcs-ws> と同じ）", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** ブラウザが諦めてから、次の EventSource ができるまでの ms（`r` は Math.random の値） */
+    function waited(r: number, options: Parameters<SseCore["connect"]>[1]): number {
+      random.mockReturnValue(r);
+      const core = new SseCore();
+      core.connect("/feed", { autoReconnect: true, reconnectInterval: 1000, ...options });
+      MockEventSource.last.simulateOpen();
+      MockEventSource.last.simulateError(MockEventSource.CLOSED);
+      let ms = 0;
+      while (MockEventSource.instances.length < 2 && ms < 5000) { vi.advanceTimersByTime(1); ms++; }
+      core.close();
+      MockEventSource.resetInstances();
+      return ms;
+    }
+
+    it("既定は reconnectInterval の ±50%", () => {
+      expect(waited(0, {})).toBe(500);
+      expect(waited(0.75, {})).toBe(1250);
+    });
+
+    it("0 はちょうど reconnectInterval。1 より大きい値は 1、負の値と NaN は既定", () => {
+      expect(waited(0, { reconnectJitter: 0 })).toBe(1000);
+      expect(waited(0.75, { reconnectJitter: 2 })).toBe(1500);
+      expect(waited(0, { reconnectJitter: -1 })).toBe(500);
+      expect(waited(0, { reconnectJitter: Number.NaN })).toBe(500);
+    });
+  });
+
   describe("autoReconnect: ブラウザが諦めたストリームを開き直す", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
@@ -831,14 +923,16 @@ describe("SseCore", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("世代が進んだ後に発火したタイマーは何もしない（_gen ガード）", () => {
-      const core = new SseCore();
-      core.connect("/feed", { autoReconnect: true, reconnectInterval: 100 });
-      MockEventSource.last.simulateError(MockEventSource.CLOSED);
-      // dispose / connect は _closeInternal でタイマーを外す。外し損ねた場合の裏打ちを直接確かめる
-      (core as any)._gen++;
-      vi.advanceTimersByTime(100);
-      expect(MockEventSource.instances).toHaveLength(1);
+    it("つなぎ直し・close()・dispose() は、待っている開き直しを外す（世代を進めるものは、待ちを残さない）", () => {
+      for (const end of ["connect", "close", "dispose", "suspend"] as const) {
+        const core = new SseCore();
+        core.connect("/feed", { autoReconnect: true, reconnectBackoff: 2 });
+        MockEventSource.last.simulateError(MockEventSource.CLOSED);
+        expect(vi.getTimerCount()).toBe(1);
+        if (end === "connect") core.connect("/other");
+        else core[end]();
+        expect(vi.getTimerCount()).toBe(0);
+      }
     });
 
     it("恒久エラーの通知の中で close() されたら、開き直しを予約しない（再入）", () => {
@@ -928,5 +1022,91 @@ describe("SseCore", () => {
       MockEventSource.last.simulateError(MockEventSource.CLOSED);
       expect(vi.getTimerCount()).toBe(0);
     });
+  });
+});
+
+describe("イベントの中で呼ばれたコマンド（#953）", () => {
+  beforeEach(() => {
+    MockEventSource.instances = [];
+    vi.stubGlobal("EventSource", MockEventSource);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  // happy-dom は once のリスナーを、呼んだ後に外す（標準は呼ぶ前）。中でもう一度発火すると、また呼ばれる
+  const onFirst = (core: SseCore, event: string, run: () => void, when: (detail: any) => boolean = () => true) => {
+    let done = false;
+    core.addEventListener(`wcs-sse:${event}`, (e) => {
+      if (done || !when((e as CustomEvent).detail)) return;
+      done = true;
+      run();
+    });
+  };
+  const live = () => MockEventSource.instances.filter((es) => es.readyState !== MockEventSource.CLOSED).map((es) => es.url);
+
+  it("開いたイベントの中で close() すると、connected にならない", () => {
+    const core = new SseCore();
+    core.connect("/a");
+    onFirst(core, "loading-changed", () => core.close(), (loading) => !loading);
+    MockEventSource.last.simulateOpen();
+    expect(live()).toEqual([]);
+    expect([core.connected, core.loading, core.readyState]).toEqual([false, false, 2]);
+  });
+
+  it("connected=true のイベントの中で close() しても、readyState は閉じたまま", () => {
+    const core = new SseCore();
+    core.connect("/a");
+    onFirst(core, "connected-changed", () => core.close());
+    MockEventSource.last.simulateOpen();
+    expect([core.connected, core.readyState]).toEqual([false, 2]);
+  });
+
+  it("readyState=OPEN のイベントの中でつなぎ直すと、前の接続の続きを書かない", () => {
+    const core = new SseCore();
+    core.connect("/a");
+    onFirst(core, "readystate-changed", () => core.connect("/b"), (state) => state === 1);
+    MockEventSource.last.simulateOpen();
+    expect(live()).toEqual(["/b"]);
+    expect([core.connected, core.loading, core.readyState]).toEqual([false, true, 0]);
+  });
+
+  it("close() のイベントの中で connect() すると、その接続の状態を上書きしない", () => {
+    const core = new SseCore();
+    core.connect("/a");
+    MockEventSource.last.simulateOpen();
+    onFirst(core, "connected-changed", () => core.connect("/a"));
+    core.close();
+    expect(live()).toEqual(["/a"]);
+    expect([core.loading, core.readyState]).toEqual([true, 0]);
+  });
+
+  it("url を切り替える途中のイベントで別の url につなぐと、開くのは後のほうだけで、close() で全部閉じる", () => {
+    const core = new SseCore();
+    core.connect("/a");
+    MockEventSource.last.simulateOpen();
+    onFirst(core, "connected-changed", () => core.connect("/c"));
+    core.connect("/b");
+    expect(live()).toEqual(["/c"]);
+    core.close();
+    expect(live()).toEqual([]);
+  });
+
+  it("ブラウザが諦めた知らせの中で同じ url に connect() すると、開き直す（それまでは何も起きなかった）", () => {
+    const core = new SseCore();
+    core.connect("/a");
+    MockEventSource.last.simulateOpen();
+    onFirst(core, "error-info-changed", () => core.connect("/a"));
+    MockEventSource.last.simulateError(MockEventSource.CLOSED);
+    expect(live()).toEqual(["/a"]);
+    expect([core.error, core.loading, core.readyState]).toEqual([null, true, 0]);
+  });
+
+  it("stale-after の片付けのイベントの中で close() すると、開き直さない", () => {
+    vi.useFakeTimers();
+    const core = new SseCore();
+    core.connect("/a", { staleAfter: 1000 });
+    MockEventSource.last.simulateOpen();
+    onFirst(core, "connected-changed", () => core.close());
+    vi.advanceTimersByTime(1000);
+    expect(live()).toEqual([]);
+    expect(core.error).toBeNull();
   });
 });

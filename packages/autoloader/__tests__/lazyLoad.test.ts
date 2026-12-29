@@ -136,10 +136,10 @@ describe('lazyLoad', () => {
     document.body.appendChild(el);
 
     // Wait for MutationObserver (which is async)
-    await new Promise(resolve => setTimeout(resolve, 100));
-
-    expect(mockLoader.loader).toHaveBeenCalledWith('@components/ui/input.js');
-    expect(customElements.define).toHaveBeenCalledWith('ui-input', mockConstructor);
+    await vi.waitFor(() => {
+      expect(mockLoader.loader).toHaveBeenCalledWith('@components/ui/input.js');
+      expect(customElements.define).toHaveBeenCalledWith('ui-input', mockConstructor);
+    });
   });
 
   it('マッチするprefixがない要素は読みに行かず、後ろの名前空間の要素は読み、監視も始めること', async () => {
@@ -251,7 +251,36 @@ describe('lazyLoad', () => {
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("Failed to lazy load component 'ui-button'"),
-      expect.any(Error)
+      expect.objectContaining({ message: "Loader not found: invalid" })
+    );
+  });
+
+  it('loaderのリダイレクトが試みられた場合、専用エラーでconsole.errorを出力すること', async () => {
+    const config = {
+      loaders: {
+        [DEFAULT_KEY]: { postfix: '.js', loader: async () => null },
+        alias: 'other',
+      },
+      observable: false,
+    };
+    const prefixMap = {
+      'ui': {
+        key: '@components/ui/',
+        prefix: 'ui',
+        loaderKey: 'alias',
+        isNameSpaced: true
+      }
+    };
+
+    document.body.innerHTML = '<ui-button></ui-button>';
+
+    await handlerForLazyLoad(document, config, prefixMap);
+
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("Failed to lazy load component 'ui-button'"),
+      expect.objectContaining({
+        message: "Loader redirection is not supported for lazy loaded components: ui-button",
+      })
     );
   });
 
@@ -571,27 +600,27 @@ describe('lazyLoad', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('既に監視済みの要素を再監視しないこと', async () => {
-    const mockConstructor = class extends HTMLElement {
-      constructor() {
-        super();
-        this.attachShadow({ mode: 'open' });
-      }
-    };
+  it('既に監視済みのshadow rootを再監視しないこと', async () => {
+    const mockConstructor = class extends HTMLElement {};
     customElements.define('ui-shadow', mockConstructor);
-    
+
     const config = { loaders: {}, observable: false };
-    const prefixMap = { 'ui': { key: '', prefix: 'ui', loaderKey: null, isNameSpaced: true } };
-    
+    const prefixMap = { 'ui': { key: '@components/ui/', prefix: 'ui', loaderKey: null, isNameSpaced: true } };
+
     const el = document.createElement('ui-shadow');
+    el.attachShadow({ mode: 'open' });
     document.body.appendChild(el);
-    
-    // First call observes
+
+    const walkerSpy = vi.spyOn(document, 'createTreeWalker');
+
+    // First call scans document + el.shadowRoot (2 calls)
     await handlerForLazyLoad(document, config, prefixMap);
-    
-    // Second call should skip observation
-    // We can't easily spy on internal observeShadowRoot, but we can verify no errors and coverage
+    expect(walkerSpy).toHaveBeenCalledTimes(2);
+    expect(walkerSpy).toHaveBeenCalledWith(el.shadowRoot, NodeFilter.SHOW_ELEMENT, expect.any(Function));
+
+    // Second call scans document only; already-observed shadowRoot is skipped (1 call)
     await handlerForLazyLoad(document, config, prefixMap);
+    expect(walkerSpy).toHaveBeenCalledTimes(3);
   });
 
   it('MutationObserverコールバック内のエラーをcatchすること', async () => {
@@ -615,7 +644,6 @@ describe('lazyLoad', () => {
     await handlerForLazyLoad(document, config, prefixMap);
 
     // Mock createTreeWalker to throw ONLY for the next call (which happens in MutationObserver)
-    // The initial call in handlerForLazyLoad already happened.
     vi.spyOn(document, 'createTreeWalker').mockImplementationOnce(() => {
       throw new Error("Observer Error");
     });
@@ -624,60 +652,24 @@ describe('lazyLoad', () => {
     const el = document.createElement('div');
     document.body.appendChild(el);
 
-    // Wait for MutationObserver
-    await new Promise(resolve => setTimeout(resolve, 100));
-    
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("Failed to lazy load components: Error: Observer Error")
-    );
-  });
-
-  it('同じshadow rootを2回監視しないこと', async () => {
-    const mockConstructor = class extends HTMLElement {
-      constructor() {
-        super();
-        this.attachShadow({ mode: 'open' });
-      }
-    };
-    customElements.define('ui-shadow', mockConstructor);
-
-    const config = {
-      loaders: {},
-      observable: false,
-    };
-    const prefixMap = {
-      'ui': {
-        key: '@components/ui/',
-        prefix: 'ui',
-        loaderKey: null,
-        isNameSpaced: true
-      }
-    };
-
-    const el = document.createElement('ui-shadow');
-    document.body.appendChild(el);
-
-    // First pass
-    await handlerForLazyLoad(document, config, prefixMap);
-    
-    // Second pass (should skip observation)
-    await handlerForLazyLoad(document, config, prefixMap);
+    await vi.waitFor(() => {
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining("Failed to lazy load components: Error: Observer Error")
+      );
+    });
   });
 
   it('whenDefined経由で要素が定義された時にshadow rootを監視すること', async () => {
-    // Restore default mocks for this test
     vi.restoreAllMocks();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    
-    // Create a custom element class with shadow root
+
     const mockConstructor = class extends HTMLElement {
       constructor() {
         super();
         this.attachShadow({ mode: 'open' });
       }
     };
-    
-    // Mock whenDefined to resolve immediately
+
     vi.spyOn(customElements, 'whenDefined').mockImplementation((_name: string) => {
       return Promise.resolve(mockConstructor);
     });
@@ -699,51 +691,16 @@ describe('lazyLoad', () => {
       }
     };
 
-    // Add a custom element that hasn't been defined yet
     document.body.innerHTML = '<shadow-component></shadow-component>';
+    const host = document.querySelector('shadow-component')!;
+    host.attachShadow({ mode: 'open' });
+    const walkerSpy = vi.spyOn(document, 'createTreeWalker');
 
-    // This will trigger whenDefined callback which calls checkObserveShadowRoot
     await handlerForLazyLoad(document, config, prefixMap);
 
-    // Wait for whenDefined promise to resolve and checkObserveShadowRoot to be called
-    await new Promise(resolve => setTimeout(resolve, 100));
-  });
-
-  it('MutationObserverコールバック内のエラーを処理しconsoleにログ出力すること', async () => {
-    // This test covers the catch block in MutationObserver callback (line 176)
-    const config = {
-      loaders: {},
-      observable: true,
-    };
-    const prefixMap = {
-      'err': {
-        key: '@components/err/',
-        prefix: 'err',
-        loaderKey: null,
-        isNameSpaced: true
-      }
-    };
-
-    // Initial load with empty body
-    document.body.innerHTML = '';
-    await handlerForLazyLoad(document, config, prefixMap);
-
-    // Mock createTreeWalker to throw after the MutationObserver is set up
-    vi.spyOn(document, 'createTreeWalker').mockImplementationOnce(() => {
-      throw new Error('TreeWalker Error in MO');
+    await vi.waitFor(() => {
+      expect(walkerSpy).toHaveBeenCalledWith(host.shadowRoot, NodeFilter.SHOW_ELEMENT, expect.any(Function));
     });
-
-    // Add an element to trigger MutationObserver
-    const el = document.createElement('err-element');
-    document.body.appendChild(el);
-
-    // Wait for MutationObserver callback to execute and catch the error
-    await new Promise(resolve => setTimeout(resolve, 100));
-
-    // The error should be caught and logged via console.error
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining('Failed to lazy load components')
-    );
   });
 
   it('rootがShadowRootの場合も監視すること', async () => {

@@ -1,7 +1,24 @@
-import { Window } from 'happy-dom';
+import { Reason, StringElements } from '@wcstack/state/string';
+export { Reason, StringElements } from '@wcstack/state/string';
 
 declare const GLOBALS_KEYS: string[];
-declare function installGlobals(window: Window): () => void;
+/**
+ * `installGlobals` に渡せる window。happy-dom のもの（どの版でも）でも `@wcstack/happy-dom` のものでもよい —
+ * 読むのは {@link GLOBALS_KEYS} の値だけ。Window のクラスで書くと、非公開のメンバーがあるので、描画に使う
+ * 版のものしか受け付けない型になる。
+ */
+interface GlobalsWindow {
+    readonly window: unknown;
+    readonly document: unknown;
+    readonly customElements: unknown;
+}
+declare function installGlobals(window: GlobalsWindow): () => void;
+/**
+ * `"/"` で始まる URL を `baseUrl` で解決させる。`URL` のコンストラクタ（`new URL("/x")`）と `fetch("/x")` の
+ * 両方 — `URL` を差し替えるだけでは、それを内部で使う Node の fetch（undici）にしか効かず、Bun と Deno の
+ * fetch は相対 URL で失敗していた（#850）。fetch は文字列の URL だけを解決して渡す（`URL` と `Request` は
+ * そのまま）。
+ */
 declare function installBaseUrl(baseUrl: string): () => void;
 /**
  * 同期の bootstrap 関数、または非同期ローダー。
@@ -12,6 +29,13 @@ declare function installBaseUrl(baseUrl: string): () => void;
  * 評価時にはグローバルが揃っている（docs/ssr-router-design.md §3.1）。
  */
 type BootstrapFunction = () => void | Promise<void>;
+/** `renderer: "auto"` が、ページをどちらで描いたか */
+interface RenderDecision {
+    /** `"string"`: DOM を作らずに描いた。`"dom"`: happy-dom で描く */
+    renderer: 'string' | 'dom';
+    /** happy-dom で描く理由（`"string"` なら空）。`line` / `column` は渡した HTML の中の位置（HTML の外のことなら null） */
+    reasons: Reason[];
+}
 interface RenderOptions {
     /** 相対 URL を解決するベース URL (例: "http://localhost:3001")。省略時は `url` の origin */
     baseUrl?: string;
@@ -27,7 +51,7 @@ interface RenderOptions {
     /**
      * `<head>` へ注入する `<base href>` の値。`url` 指定時の既定は "/"。
      * ブラウザで `<base>` を置く SPA と同じ条件をサーバー内に再現する
-     * （深い URL での basename 誤認を防ぐ）。サブパス配備では明示する。
+     * （深い URL でも、相対 URL と router の basename はここから決まる）。サブパス配備では明示する。
      */
     baseHref?: string;
     /**
@@ -57,10 +81,45 @@ interface RenderOptions {
      * Node のモジュールローダは `file:` と `data:` しか読まないので、これが無いと `src` の状態は
      * サーバーで描けない — 厳しい CSP の下で文書が勧める形なのに（docs/seam-apps.md、ssr-news。著者の決定は
      * docs/v4-direction-2026-10.md §5.1）。`null` / `undefined` を返した URL と、この選択肢の無い描画は、
-     * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに読み直す（inline の状態と同じく、状態の
-     * オブジェクトをリクエストの間で共有しない）。`.json` の `src` は従来どおり fetch で読む。
+     * 理由を言う例外で状態の初期化を失敗させる。モジュールは描画ごとに評価し直す（inline の状態と同じく、状態の
+     * オブジェクトをリクエストの間で共有しない）。`.js` / `.mjs` は import せずに評価するので、描画の後に残らない
+     * （lite/stateModule.ts、#876）。ほかの形式（`.ts` など）は import する。`.json` の `src` は従来どおり fetch で読む。
      */
     resolveModule?: (url: URL) => string | URL | null | undefined;
+    /**
+     * `true` のとき、この描画は mutex を待たず、ほかの描画と同時に進む。API を待つページを多く返すサーバーでは、
+     * 待つ間にほかの描画を進められる。描画が置くもの — `GLOBALS_KEYS` の 17 個、`baseUrl` で解決する `URL` と
+     * `fetch`、inline の状態を読ませる `Blob` と `URL.createObjectURL` / `revokeObjectURL`、状態のモジュールを読む
+     * 2 つの口（ssr-snapshot プロトコル）— は、プロセスに一度だけ置くアクセサが、いまの描画の値を返す
+     * （`AsyncLocalStorage`。描画の中で始まった Promise やタイマーの続きにも、その描画の値が見える）。描画の外の
+     * コードには、プロセスのもとの値が見える。
+     * - 一度でも使うと、以後そのプロセスの描画はすべてこのアクセサを通る。`concurrent` の無い描画は、mutex で
+     *   互いに順番を待つ。アクセサを置くのは最初の `concurrent` の描画で、そのときだけ、進んでいる
+     *   `concurrent` の無い描画が終わるのを待つ（グローバルを差し替えている最中に置かない）。
+     * - `@wcstack/state` の設定は、ssr アドオンが描画の `document` ごとに持つ（packages/state/src/ssr/config.ts）。
+     *   `/core` でそのアドオンを入れないときと、ほかのパッケージの設定は、モジュールに 1 つで、bootstrap のたびに
+     *   書き換わる。同時に描くページには同じものを渡すこと。
+     * - Node のもの（タイマー、`crypto` など）は、今と同じく、どの描画にも同じものが見える。
+     */
+    concurrent?: boolean;
+    /**
+     * - `"dom"`（既定）: happy-dom で描く。
+     * - `"auto"`: DOM が要らないページは、DOM を作らずに描く（`@wcstack/server-lite` と同じ描き方で、同じ HTML）。ほかは
+     *   happy-dom で描き、その理由を {@link RenderOptions.onDecision} に渡す。`bootstraps` を渡したページは、いつも happy-dom。
+     *
+     * 描き方は、ページのコードが動き出す前に決まる。状態のモジュールを評価する間に DOM の名前（`document` など）が
+     * 読まれたら、happy-dom で描き直す（モジュールは 2 度評価される）。`$connectedCallback` や要素の仕事が始まった後に
+     * 読まれたら、その仕事を 2 度しないよう、`renderer: "dom"` を案内するエラーになる。
+     */
+    renderer?: 'dom' | 'auto';
+    /**
+     * サーバーで動かす要素のパッケージ: `@wcstack/fetch/server-lite` の `fetchElements`、`@wcstack/router/server-lite` の
+     * `routerElements`。どちらの描き方でも使う — happy-dom では、`bootstraps`（省略時は @wcstack/state）の後に、
+     * それぞれのパッケージの bootstrap を呼ぶ。
+     */
+    elements?: readonly StringElements[];
+    /** `renderer: "auto"` のとき、描き方が決まるたびに 1 回呼ばれる（どのページが、なぜ happy-dom で描かれるかを記録するため） */
+    onDecision?: (decision: RenderDecision) => void;
 }
 interface WaitForReadyOptions {
     /**
@@ -172,6 +231,7 @@ declare function waitForReady(root: ParentNode & Node, options?: WaitForReadyOpt
  * - Shadow DOM のレンダリング（Declarative Shadow DOM 非対応）
  * - イベントハンドラの登録（クライアント側のハイドレーションで復元）
  * - `<wcs-autoloader>` による動的コンポーネント読み込み
+ * - data: URL を import しないランタイム（Cloudflare Workers）での inline の状態（`src` のファイルにする — README「Cloudflare Workers」）
  * - guard 付きルートのサーバー描画（設計上・クライアントで guard 実行）、
  *   `<wcs-layout>` ルートの採用（クライアント描画へフォールバック）、
  *   `<wcs-head>` のサーバー反映（body のみの出力に head は載らない）
@@ -249,6 +309,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -303,4 +374,4 @@ declare class RenderCore extends EventTarget {
 }
 
 export { GLOBALS_KEYS, RenderCore, VERSION, installBaseUrl, installGlobals, renderToString, setInnerHTML, waitForReady };
-export type { BootstrapFunction, IWcBindable, IWcBindableProperty, RenderOptions, WaitForReadyOptions, WcsRenderValues };
+export type { BootstrapFunction, GlobalsWindow, IWcBindable, IWcBindableProperty, RenderDecision, RenderOptions, WaitForReadyOptions, WcsRenderValues };

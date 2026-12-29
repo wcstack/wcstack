@@ -1,12 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-speaktarget",
-    listenTriggerAttribute: "data-listentarget",
-    tagNames: {
-        speak: "wcs-speak",
-        listen: "wcs-listen",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -19,62 +19,77 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Internal, mutable live config used by the components/autoTriggers (they read it
-// at call time so setConfig() takes effect without re-import). Typed as the
-// readonly IConfig at the export boundary — the `as IConfig` is a compile-time
-// view only and does NOT freeze the object, so this export must stay
-// package-internal (it is not re-exported from exports.ts). Public consumers get
-// the deep-frozen clone from getConfig() instead, which is the only safe
-// read-only handle.
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapSpeech` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/speech] bootstrapSpeech: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/speech","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-speaktarget",
+    listenTriggerAttribute: "data-listentarget",
+    tagNames: {
+        speak: "wcs-speak",
+        listen: "wcs-listen",
+    },
+}, "[@wcstack/speech] bootstrapSpeech");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/speech","version":"5.3.0"};
 
 /**
  * speechCapabilities.ts
@@ -460,6 +475,10 @@ class SpeakCore extends EventTarget {
         // error code (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveSpeakErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-speak:error", {
             detail: error,
             bubbles: true,
@@ -531,6 +550,9 @@ class SpeakCore extends EventTarget {
             this._started++;
             this._setSpeaking(true);
             this._setPending(this._queued > 0);
+            // The utterance before this one may have failed while paused: resumed since, it
+            // has no `resume` event of its own to tell it.
+            this._setPaused(false);
             this._setBoundary(null, null);
         };
         utterance.onboundary = (event) => {
@@ -564,18 +586,25 @@ class SpeakCore extends EventTarget {
         utterance.onend = () => {
             if (gen !== this._gen)
                 return;
-            this._finishUtterance(started);
+            this._tellFinished(this._releaseUtterance(started));
         };
         utterance.onerror = (event) => {
             if (gen !== this._gen)
                 return;
+            // Counted before the error is told: a speak() in that event comes after this
+            // utterance, and a cancel() there leaves nothing of it to tell.
+            const idle = this._releaseUtterance(started);
             this._setError(this._normalizeError(event));
-            this._finishUtterance(started);
+            if (gen === this._gen)
+                this._tellFinished(idle);
         };
-        this._setError(null);
+        // Handed to the browser before the events: a listener that cancels there cancels
+        // this one too, and one that speaks is queued after it (async-io-node-guidelines.md
+        // §3.3). The browser tells the utterance's own events later.
         this._queued++;
-        this._setPending(true);
         synth.speak(utterance);
+        this._setError(null);
+        this._setPending(this._queued > 0);
     }
     /**
      * Clear the queue and stop the current utterance immediately. Resets all
@@ -600,7 +629,8 @@ class SpeakCore extends EventTarget {
         this._queued = 0;
         this._started = 0;
         this._setSpeaking(false);
-        this._setPending(false);
+        // Counted again: a listener of the event before may have called speak().
+        this._setPending(this._queued > 0);
         this._setPaused(false);
         this._setBoundary(null, null);
     }
@@ -655,28 +685,36 @@ class SpeakCore extends EventTarget {
         // resets error / boundary for its own lifecycle.
         this._queued = 0;
         this._started = 0;
-        this._setSpeaking(false);
-        this._setPaused(false);
-        this._setPending(false);
+        // Before the events: a listener that observes again there subscribes anew.
         if (this._hasApi()) {
             window.speechSynthesis.removeEventListener("voiceschanged", this._onVoicesChanged);
         }
+        this._setSpeaking(false);
+        this._setPaused(false);
+        // Counted again: a listener of the events before may have called speak().
+        this._setPending(this._queued > 0);
     }
     // --- Internal ---
     // `started` is the per-utterance flag set by its onstart. An utterance that
     // ended/errored after starting releases a `_started` slot; one that never
     // started (terminal event before onstart) releases its `_queued` slot instead,
     // so `pending` correctly returns to false.
-    _finishUtterance(started) {
+    // Returns whether nothing is left to speak.
+    _releaseUtterance(started) {
         if (started) {
             this._started = Math.max(0, this._started - 1);
         }
         else {
             this._queued = Math.max(0, this._queued - 1);
         }
+        return this._started === 0 && this._queued === 0;
+    }
+    // `idle` as it was when the utterance ended: what a listener has queued since has not
+    // started, so the pause and the word are still those of what is over.
+    _tellFinished(idle) {
         this._setSpeaking(this._started > 0);
         this._setPending(this._queued > 0);
-        if (this._started === 0 && this._queued === 0) {
+        if (idle) {
             this._setPaused(false);
             this._setBoundary(null, null);
         }
@@ -690,8 +728,9 @@ class SpeakCore extends EventTarget {
         if (!this._hasApi())
             return;
         this._voicesSubscribed = true;
-        this._loadVoices();
+        // Subscribed before the event: a listener that disposes there takes this off too.
         window.speechSynthesis.addEventListener("voiceschanged", this._onVoicesChanged);
+        this._loadVoices();
     }
     _onVoicesChanged = () => {
         this._loadVoices();
@@ -842,6 +881,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -937,8 +1043,8 @@ class WcsSpeak extends HTMLElement {
         // synchronously dispatches `wcs-speak:unsupported-changed` when the
         // SpeechSynthesis API is absent, so the listener must already be attached
         // to observe that first (and, in a fixed-support environment, only) event.
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-speak:speaking-changed": (d) => ({ speaking: d === true }),
             "wcs-speak:paused-changed": (d) => ({ paused: d === true }),
             "wcs-speak:pending-changed": (d) => ({ pending: d === true }),
@@ -955,55 +1061,14 @@ class WcsSpeak extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     //
     // Setters never let setAttribute stringify null / undefined: `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get rate() {
         return this._numberAttr("rate", 1);
     }
@@ -1047,10 +1112,10 @@ class WcsSpeak extends HTMLElement {
     set say(value) {
         // Reactive: writing a new value speaks it. `manual` mutes the path entirely
         // (the imperative `speak` command still works) — both an opt-out and the hook
-        // used to avoid a recognition echo loop while listening. @wcstack/state never
-        // writes `undefined`, but a wc-bindable applier writes it after a value
-        // (applier profile A2; React 19 does too), and a direct assignment can:
-        // "no value" is nothing to say, so null/undefined are a no-op.
+        // used to avoid a recognition echo loop while listening. A wc-bindable
+        // applier writes `undefined` after a value (applier profile A2;
+        // @wcstack/state and React 19 do), and a direct assignment can: "no value" is
+        // nothing to say, so null/undefined are a no-op.
         //
         // ECHO-LOOP WARNING: when wiring <wcs-listen> → state → `say`, the synthesized
         // audio will be re-recognized unless speech is muted while listening. There is
@@ -1134,7 +1199,7 @@ class WcsSpeak extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {
@@ -1266,6 +1331,19 @@ class ListenCore extends EventTarget {
     _continuous = false;
     _maxRestarts = 0;
     _restartCount = 0;
+    // The browser's session, which outlives stop() / abort() until its `end`:
+    // - `_live`: from a start() it took until that `end`;
+    // - `_stale`: what it still says is no longer this element's (start() was called again, or
+    //   the element was disposed of);
+    // - `_waiting`: start() was called while it was ending. The browser refuses that call
+    //   ("recognition has already started"), so the new session starts at the old one's `end`.
+    _live = false;
+    _stale = false;
+    _waiting = false;
+    // Moved by every command that takes effect. Events are synchronous: a listener of an event
+    // of start() may call the next command, and the start stops there
+    // (async-io-node-guidelines.md §3.3, #953).
+    _run = 0;
     // Permission tracking — same machinery as GeolocationCore.
     _permissionStatus = null;
     _permissionSubscribed = false;
@@ -1363,6 +1441,11 @@ class ListenCore extends EventTarget {
         // error code (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(value === null ? null : deriveListenErrorInfo(value));
+        // A listener of that event may have started the next run, which cleared both: `error` is told only while it
+        // is still the element's, so a binding never keeps a failure the element no longer has
+        // (async-io-node-guidelines.md §3.3).
+        if (this._error !== value)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-listen:error", { detail: value, bubbles: true }));
     }
     // Called only from _setError (which already guards on error identity), so
@@ -1382,15 +1465,21 @@ class ListenCore extends EventTarget {
      * Begin a recognition session. Resets the transcripts (a fresh, user-initiated
      * listen), applies options, and starts. Idempotent while already listening: a
      * redundant start() is ignored so the browser does not throw "recognition has
-     * already started".
+     * already started". Called while a stopped session is still ending, it starts at that
+     * session's end, and what the old session still says is dropped.
      */
     start(options = {}) {
         if (!this._recognition) {
             this._setError(this._unsupportedError());
             return;
         }
-        if (this._active)
+        // (waiting for an `end`: asks the browser again, in case it never comes)
+        if (this._active && !this._waiting)
             return;
+        const run = ++this._run;
+        this._active = true;
+        this._waiting = false;
+        this._stale = this._live;
         this._continuous = options.continuous ?? false;
         // `maxRestarts` is a restart *count*, so floor any fractional input to an
         // integer (e.g. 2.5 → 2). `_restartCount` increments by 1, so a fractional
@@ -1407,23 +1496,33 @@ class ListenCore extends EventTarget {
         }
         // Fresh session: clear prior transcripts and error.
         this._setInterim("");
+        if (run !== this._run)
+            return;
         this._setFinal("");
+        if (run !== this._run)
+            return;
         this._setError(null);
-        this._active = true;
+        if (run !== this._run)
+            return;
         this._safeStart();
     }
     stop() {
         if (!this._recognition)
             return;
         // Clear intent first so the end handler does not auto-restart.
-        this._active = false;
+        this._clearIntent();
         this._recognition.stop();
     }
     abort() {
         if (!this._recognition)
             return;
-        this._active = false;
+        this._clearIntent();
         this._recognition.abort();
+    }
+    _clearIntent() {
+        this._run++;
+        this._active = false;
+        this._waiting = false;
     }
     /**
      * Re-establish the permission `change` subscription after a dispose().
@@ -1455,7 +1554,8 @@ class ListenCore extends EventTarget {
         // so a reparented element preserves its last state, mirroring how
         // GeolocationCore.dispose() leaves `position` / `error` intact. The next
         // start() clears the transcripts and error for its fresh session anyway.
-        this._active = false;
+        this._clearIntent();
+        this._stale = this._live;
         this._permissionSubscribed = false;
         this._permGen++;
         if (this._recognition) {
@@ -1473,19 +1573,23 @@ class ListenCore extends EventTarget {
         // its `end` (which the guard drops after teardown) may not have fired yet; a route
         // the element leaves keeps its nodes — bindings included — for the next entry, so
         // a reset nobody heard would leave the page showing a session that is gone. A
-        // reconnect+start's `onstart` still transitions false→true.
-        this._setListening(false);
+        // reconnect+start's `onstart` still transitions false→true. (Last: a listener may
+        // use the element again.)
         if (this._permissionStatus) {
             this._permissionStatus.removeEventListener("change", this._onPermissionChange);
             this._permissionStatus = null;
         }
+        this._setListening(false);
     }
     // --- Internal: recognition lifecycle ---
     _attachHandlers(recognition) {
         recognition.onstart = () => {
-            this._setListening(true);
+            if (!this._stale)
+                this._setListening(true);
         };
         recognition.onresult = (event) => {
+            if (this._stale)
+                return;
             try {
                 this._handleResult(event);
             }
@@ -1494,7 +1598,8 @@ class ListenCore extends EventTarget {
             }
         };
         recognition.onerror = (event) => {
-            this._setError(this._normalizeError(event));
+            if (this._stale)
+                return;
             // Terminal errors must not be retried — they would spin the restart loop.
             // The set is deliberately limited to the permission-class errors that can
             // never self-recover within a session. Transient failures
@@ -1502,11 +1607,24 @@ class ListenCore extends EventTarget {
             // terminal: they are recoverable, so a continuous session restarts through
             // them, bounded by `maxRestarts` (the cap is the guard against a persistent
             // transient failure spinning forever).
+            // Written before the event: a listener that calls start() asks for a new session.
             if (event && (event.error === "not-allowed" || event.error === "service-not-allowed")) {
                 this._active = false;
             }
+            this._setError(this._normalizeError(event));
         };
         recognition.onend = () => {
+            this._live = false;
+            if (this._waiting) {
+                // The session start() was waiting for is over: tell its end, then start — unless a
+                // listener of that event stopped it, or started it already.
+                this._waiting = false;
+                const run = this._run;
+                this._setListening(false);
+                if (run === this._run)
+                    this._safeStart();
+                return;
+            }
             if (this._active && this._continuous && this._restartCount < this._maxRestarts) {
                 // Auto-restart bridges a silence-induced `end`. Keep `listening` true
                 // across the gap rather than flickering true→false→true: from the
@@ -1523,9 +1641,10 @@ class ListenCore extends EventTarget {
                     this._setListening(false);
                 return;
             }
-            // No restart: the session is fully over.
-            this._setListening(false);
+            // No restart: the session is fully over. (Intent first: a listener of the event that
+            // calls start() was refused as a start while listening.)
             this._active = false;
+            this._setListening(false);
         };
     }
     _handleResult(event) {
@@ -1549,10 +1668,15 @@ class ListenCore extends EventTarget {
                 interim += transcript;
             }
         }
+        // (after each event: a listener may have started a new session, or disposed of the element)
         if (finalChunk !== "") {
             this._setFinal(this._finalTranscript + finalChunk);
+            if (this._stale)
+                return;
         }
         this._setInterim(interim);
+        if (this._stale)
+            return;
         // Any result is progress — reset the restart budget so only *consecutive*
         // empty restarts count toward the cap.
         this._restartCount = 0;
@@ -1580,11 +1704,17 @@ class ListenCore extends EventTarget {
     _safeStart() {
         try {
             this._recognition.start();
+            this._live = true;
+            this._stale = false;
         }
         catch {
-            // start() throws if already started; surface nothing — the live session
-            // continues. Reset intent so state stays consistent.
-            this._active = false;
+            // start() throws while the previous session is not over: its `end` starts this one.
+            // With no session of ours to wait for, surface nothing and reset the intent so
+            // state stays consistent.
+            if (this._live)
+                this._waiting = true;
+            else
+                this._active = false;
         }
     }
     // --- Internal: feature detection & permission (mirrors GeolocationCore) ---
@@ -1699,7 +1829,9 @@ class WcsListen extends HTMLElement {
             { name: "interim", attribute: "interim" },
             { name: "maxRestarts", attribute: "max-restarts" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         commands: ListenCore.wcBindable.commands,
     };
@@ -1718,8 +1850,8 @@ class WcsListen extends HTMLElement {
         // SpeechSynthesis but not SpeechRecognition), so the listener must already
         // be attached to observe that first (and, in a fixed-support environment,
         // only) event.
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-listen:listening-changed": (d) => ({ listening: d === true }),
             "wcs-listen:unsupported-changed": (d) => ({ unsupported: d === true }),
             "wcs-listen:error": (d) => ({ error: d != null }),
@@ -1734,55 +1866,14 @@ class WcsListen extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     //
     // Setters never let setAttribute stringify null / undefined: `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get lang() {
         return this.getAttribute("lang") ?? "";
     }
@@ -1916,7 +2007,7 @@ class WcsListen extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

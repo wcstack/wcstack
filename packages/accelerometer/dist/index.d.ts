@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -126,7 +137,7 @@ type WcsAccelerometerValues = WcsAccelerometerCoreValues;
 
 declare function bootstrapAccelerometer(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Accelerometer primitive. A thin, framework-agnostic wrapper around
@@ -179,7 +190,7 @@ declare class AccelerometerCore extends EventTarget {
     private _error;
     private _errorInfo;
     private _supportedPublished;
-    private _sensor;
+    private _controller;
     private _motion;
     private _motionGap;
     private _motionLast;
@@ -263,20 +274,7 @@ declare class AccelerometerCore extends EventTarget {
     /** Lifecycle alias for stop(), invoked from the Shell's disconnectedCallback. */
     dispose(): void;
     private _api;
-    private _teardownSensor;
-    /**
-     * Construct the platform `Accelerometer`, guarding both non-support and a
-     * synchronous constructor exception. Never calls the raw `new Accelerometer(...)`
-     * anywhere else in this class — see docs/sensor-tag-design.md §1.5.
-     *
-     * API resolution is call-time (docs/async-io-node-guidelines.md §3.7):
-     * re-checked on every start(), never cached, so tests can install/remove the
-     * global freely and an unsupported environment is always reported correctly.
-     */
-    private _createSensor;
-    private _onReading;
     private _onMotion;
-    private _onError;
 }
 
 /**
@@ -313,8 +311,6 @@ declare class WcsAccelerometer extends HTMLElement {
     private _frequencyWarned;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     /**
      * Sampling frequency in Hz. Reads back `null` when unset, blank, or when the
      * attribute does not parse to a positive finite number (NaN, `"0"`, negative)
@@ -346,28 +342,11 @@ declare class WcsAccelerometer extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * accelerometerCapabilities.ts
- *
- * Accelerometer node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。sensor は監視系(継続 subscribe/unsubscribe)で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * sensor family(accelerometer / gyroscope / magnetometer / ambient-light-sensor)は
- * error 面が構造同一(`{ error: <name>, message }`、`.error` が Error.name / "unsupported"
- * / "error" fallback)なので、taxonomy も 4 兄弟で一致させる。
- */
-
-/** 安定した accelerometer error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-accelerometer>`. */
 declare const WCS_ACCELEROMETER_ERROR_CODE: {
-    /** Sensor API 非対応(`globalThis.Accelerometer` も `DeviceMotionEvent` も不在)。 */
     readonly CapabilityMissing: "capability-missing";
-    /** `SecurityError` / `NotAllowedError` — 権限拒否・feature-policy ブロック、または質問を出せなかった `requestPermission()`。 */
     readonly NotAllowed: "not-allowed";
-    /** `NotReadableError` — センサーハードウェアを読めない。 */
     readonly NotReadable: "not-readable";
-    /** その他の SensorErrorEvent / 想定外の失敗。 */
     readonly SensorError: "sensor-error";
 };
 

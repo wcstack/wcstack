@@ -1,6 +1,7 @@
 # 実行計画: `@wcstack/signals` PoC → 本実装 移行
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
-- **状態**: 計画（2026-06-16 策定・未着手）。
+- **状態**: 完了（2026-06-16 策定。Phase 0〜4 は [signals-state-design.ja.md](signals-state-design.ja.md) のとおり実装済み）。以下は策定時の計画。
 - **対象**: `packages/signals`（v0.0.0・未リリース PoC）を出荷可能な本実装へ移行する。
 - **入力**: [signals-state-design.ja.md](signals-state-design.ja.md) §8（PoC 結果）/ §9（作業洗い出し）。本書は §9 を**順序・依存・受け入れ基準のある実行計画**に落としたもの。
 - **全体の Definition of Done（全フェーズ共通の不変条件）**:

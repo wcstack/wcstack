@@ -2,6 +2,7 @@ import { test, expect, type Browser, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/homeroom — 3年B組 連絡帳（クラスの連絡帳。継ぎ目アプリ、docs/seam-apps.md の homeroom）。4.2.0 で書き、
 // 同じ作者が 4.10.1 に上げたアプリを、両方の版のまま取り込んだもの: v4.2.0/ は 4.2.0 で書いたときのまま（回避策つき、
@@ -104,6 +105,7 @@ function watchConsole(page: Page): ConsoleLog {
     if (/^Failed to load resource: /.test(m.text())) log.resources.push(m.text());
     else log.problems.push(`${m.type()}: ${m.text()}`);
   });
+  attachFailedRequests(page);
   page.on("pageerror", (e) => log.problems.push(`pageerror: ${e.message}`));
   return log;
 }

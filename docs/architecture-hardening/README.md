@@ -1,4 +1,5 @@
 # Hardening the hard parts of the wcstack architecture
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Written**: 2026-07-14
 - **Status**: partly adopted and implemented. The PoC implementations of phases 0-6 are complete, and phase 2

@@ -1,4 +1,5 @@
 # GTM 2026-08 統合戦略案の評価と採否（R3 統合記録・2026-08-02）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 > [go-to-market-2026-08.md](./go-to-market-2026-08.md)（R3）の改訂根拠。
 > R2 とは独立に作成された統合戦略案（2026-08-02 提示。複数の戦略案を統合したドラフト・付録に全文保存）を、

@@ -172,6 +172,38 @@ describe("forms add-on: 変換中の欄", () => {
     expect(a.value).toBe("BACK");
   });
 
+  it("変換の途中で外れた欄にページが focus() を戻しても、その後の書き込みは欄に届き、次の 1 文字で失われない（#892）", async () => {
+    const { $, read, write } = await page(`<p><input id="a" data-wcs="value: a"></p>`, { a: "" });
+    const a = $("#a");
+    const p = a.parentElement!;
+    a.focus();
+    composition(a, "compositionstart");
+    type(a, "にほん");
+    // (out of the page it gets no compositionend; the page gives it the focus back, as docs/forms.md says)
+    a.remove();
+    p.append(a);
+    a.focus();
+    await write((s) => { s.a = "later"; });
+    expect(a.value).toBe("later");
+    type(a, "laterx");
+    expect(read((s) => s.a)).toBe("laterx");
+  });
+
+  it("変換中に預かった書き込みは、外れた欄にフォーカスが戻ったときに当てる（#892）", async () => {
+    const { $, write } = await page(`<p><input id="a" data-wcs="value: a"></p>`, { a: "" });
+    const a = $("#a");
+    const p = a.parentElement!;
+    a.focus();
+    composition(a, "compositionstart");
+    await write((s) => { s.a = "held"; });
+    expect(a.value).toBe("");
+    a.remove();
+    p.append(a);
+    a.focus();
+    await flush();
+    expect(a.value).toBe("held");
+  });
+
   it("変換中の欄を shadow root に持つ要素（デザインシステムのテキスト欄）への書き込みも預かる", async () => {
     const { $, read, write } = await page(`<forms-ds-text data-wcs="value: kana; label: label"></forms-ds-text>`, named({ label: "a" }));
     const ds = $<any>("forms-ds-text");
@@ -238,6 +270,20 @@ describe("forms add-on: input イベントなしで入った値", () => {
     name.value = "x";
     fire(name, "change");
     expect(heard).not.toHaveBeenCalled();
+  });
+
+  // 5.0: an on*: handler listens on its element (dom/view.ts attachEvent): one bound on the field hears the told input,
+  // as a listener put there does; up to 4.x oninput: was delegated to the root, which a non-bubbling event never reaches
+  it("5.0: 欄自身に束ねた oninput: は知らせの input を聞き、囲む要素の oninput: は聞かない", async () => {
+    const { $, read } = await page(
+      `<div data-wcs="oninput: above"><input id="own" data-wcs="value: v; oninput: typed"></div>`,
+      { v: "", typedSeen: 0, aboveSeen: 0, typed() { this.typedSeen++; }, above() { this.aboveSeen++; } },
+    );
+    const own = $("#own");
+    own.value = "autofilled";
+    fire(own, "change");
+    await flush();
+    expect(read((s) => [s.v, s.typedSeen, s.aboveSeen])).toEqual(["autofilled", 1, 0]);
   });
 
   it("change で書き戻す束縛（#onchange）は自分で聞くので、重ねて届けない。#ro の欄は 1 回知らせるだけで state は変わらない", async () => {

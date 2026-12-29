@@ -1,4 +1,5 @@
 # 設計: 名前付き State の廃止とマウントによるツリー拡張
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-09-01 起草。同日、著者が **D4（R1）/ D8（絶対参照なし）/ D11（ルート必須）/ 属性名 `mount`** を決定し、Phase 0 のベースライン計測と目標構文の e2e（fixme）を着地させた（[state-mount-impl-plan.md](./state-mount-impl-plan.md) §1）。**同日のアーキテクチャレビュー**（致命 2・重要 8）を受けて **D19〜D22 を追加し、D7 / D10 / D14 / D15 / D16 / D18 を改稿**した（状態列に「レビュー」と付した決定はレビューの推奨案を採用したもので、著者が差し戻せる）。残る要確認は **D12**（実装で確認）だけ。**Phase 1 実装済み（2026-09-01・R1 込み）**。**2026-09-02〜03 に Phase 2〜5 の実装をすべて `v2` ブランチで完了**（[impl-plan §3-0-1](./state-mount-impl-plan.md) に全スライス記録・§7 に実測）。D12 も実装で確認済み。残るは著者レビュー・リリース作業（P5-3〜P5-5）と wcstack-skill 追随のみ。**次期メジャー（v2.0.0）の目玉機能**。
 - **対象**: `@wcstack/state` の core（`address/` / `binding/` / `bindings/` / `webComponent/` / `proxy/` / `bindTextParser/`）。追随が要るのは `@wcstack/server`（SSR スナップショットのキー）、`@wcstack/testing`（`state(name)`）、`@wcstack/typescript`（manifest の `states[name]`）、`vscode-wcs` / `@wcstack/lint`（`@name` の構文）、devtools hook protocol（`keys(name, rootNode)`）、wcstack-skill の references。

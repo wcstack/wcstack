@@ -1,4 +1,5 @@
 # `@wcstack/signals` が遅いままだった理由 — 検討と 4.18 で変えること
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 検討と実装、2026-11-07。著者が同じ日に推奨を採りました（§5）。作業は 4.18 のマイナーに入ります（§6）。
 - **English**: [signals-performance-study.md](./signals-performance-study.md)

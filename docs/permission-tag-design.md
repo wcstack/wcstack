@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/permission`（`<wcs-permission>`）
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 実装済み（`packages/permission`）。本文書は実装時の論点整理と決定事項の記録。
 - **対象 WebAPI**: Permissions API（`navigator.permissions.query()` ＋ `PermissionStatus` の `change` イベント）

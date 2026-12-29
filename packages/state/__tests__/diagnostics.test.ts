@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi, type MockInstance } from "vitest";
-import { bootstrapState, DirtyStrategy, Engine, getBindingsReady, installFeatures, diagnostics, recursion, scopes, temporal } from "../src/index";
+import { bootstrapState, DirtyStrategy, Engine, getBindingsReady, installFeatures, delegation, diagnostics, recursion, scopes, temporal } from "../src/index";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
 
 beforeAll(() => {
-  installFeatures([diagnostics, temporal, scopes, recursion]);
+  installFeatures([diagnostics, temporal, scopes, recursion, delegation]);
   bootstrapState();
 });
 
@@ -414,17 +414,17 @@ describe("スクリプトの宣言していない $command.<name>（lending-desk
   });
 });
 
-describe("委譲されたハンドラの throw と event.currentTarget（wcs/delegated-current-target — 7GUIs の評価の Circle Drawer、著者の決定）", () => {
+describe("委譲されたハンドラの throw と event.currentTarget（wcs/delegated-current-target — 7GUIs の評価の Circle Drawer、著者の決定。5.0 は #delegate のハンドラだけ）", () => {
   const clickIn = async (root: ShadowRoot, selector: string) => {
     (root.querySelector(selector) as HTMLElement).click();
     await flush();
   };
 
-  it("currentTarget を読むハンドラが throw すると、エラーの後にハンドラごとに 1 回、#direct を案内する（async のハンドラも）", async () => {
+  it("#delegate の、currentTarget を読むハンドラが throw すると、エラーの後にハンドラごとに 1 回、#delegate を外すよう案内する（async のハンドラも）", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { root } = await page(`<button class="a" data-wcs="onclick: place">a</button><button class="b" data-wcs="onclick: later">b</button>`, {
+      const { root } = await page(`<button class="a" data-wcs="onclick#delegate: place">a</button><button class="b" data-wcs="onclick#delegate: later">b</button>`, {
         place(e: Event) { (e.currentTarget as any).getBoundingClientRect(); },
         async later(e: Event) { await 0; (e.currentTarget as any).getBoundingClientRect(); },
       });
@@ -433,7 +433,7 @@ describe("委譲されたハンドラの throw と event.currentTarget（wcs/del
       await clickIn(root, ".b");
       expect(error).toHaveBeenCalledTimes(3);
       expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
-        '[@wcstack/state] [wcs/delegated-current-target] "place" reads event.currentTarget, the root for a delegated onclick:. Write onclick#direct:, or use event.target.closest(…). 5.0 puts the listener on the element, as #direct does (docs/migration-v5.md#event-delegation). Validate statically: npx @wcstack/lint <file>.',
+        '[@wcstack/state] [wcs/delegated-current-target] "place" reads event.currentTarget, the root for onclick#delegate:. Take #delegate out — the handler then listens on its element — or use event.target.closest(…). Validate statically: npx @wcstack/lint <file>.',
         expect.stringContaining('"later" reads event.currentTarget'),
       ]);
     } finally {
@@ -442,19 +442,22 @@ describe("委譲されたハンドラの throw と event.currentTarget（wcs/del
     }
   });
 
-  it("currentTarget を読まないハンドラの throw・#direct のハンドラには案内しない", async () => {
+  it("currentTarget を読まないハンドラの throw・要素で聞くハンドラ（既定と #direct）には案内しない", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       let rect: unknown = null;
-      const { root } = await page(`<button class="a" data-wcs="onclick: boom">a</button><button class="b" data-wcs="onclick#direct: place">b</button>`, {
+      const { root } = await page(`<button class="a" data-wcs="onclick#delegate: boom">a</button><button class="b" data-wcs="onclick#direct: place">b</button><button class="c" data-wcs="onclick: place">c</button>`, {
         boom() { throw new Error("boom"); },
         place(e: Event) { rect = (e.currentTarget as any).getBoundingClientRect(); },
       });
       await clickIn(root, ".a");
       await clickIn(root, ".b");
-      expect(error).toHaveBeenCalledTimes(1);
       expect(rect).not.toBeNull();
+      rect = null;
+      await clickIn(root, ".c");
+      expect(rect).not.toBeNull();
+      expect(error).toHaveBeenCalledTimes(1);
       expect(warn).not.toHaveBeenCalled();
     } finally {
       error.mockRestore();
@@ -555,6 +558,10 @@ describe("要素が書いたオブジェクトの下のパス（docs/seam-apps.m
 });
 
 describe("空のオブジェクトの種（docs/seam-apps.md、family-ledger の取り込み）", () => {
+  it("空のオブジェクトの下の、数字のキーにも言わない（id をキーにする `seen.12`）", async () => {
+    expect(await warnings(() => page(`<input type="checkbox" data-wcs="checked: local.seen.12"><p>{{ seen.12 }}</p>`, { seen: {}, local: { seen: {} } }))).toEqual([]);
+  });
+
   it("{} を種にしたキーの下の束縛は警告しない — 後で代入する種で、null の種と同じ（4.9 の lint は代入を読む）", async () => {
     const got = await warnings(() => page(`<p>{{ fieldErrors.date }}</p><i>{{ form.errors.amount }}</i>`, {
       fieldErrors: {},
@@ -603,7 +610,7 @@ describe("束ねた要素が定義されないまま（wcs/element-undefined —
     expect(said()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(said()).toEqual([
-      "[@wcstack/state] [wcs/element-undefined] <hr-cat-badge> is not defined 5 s after the page was ready; its bindings wait for it (property bindings, textContent: included, spreads, commands, event tokens — attr.*, class.*, style.* and on*: apply at once). Load the script that defines it.",
+      "[@wcstack/state] [wcs/element-undefined] <hr-cat-badge> is not defined 5 s after the page was ready; its bindings wait for it, all but attr.*, class.*, style.* and on*:. Load the script that defines it.",
     ]);
     // 別のルートの同じタグは言い直さない
     await bound(`<hr-cat-badge data-wcs="title: label"></hr-cat-badge>`, { label: "x" });
@@ -736,7 +743,7 @@ describe("value を片方向にしか宣言しないフォーム部品（wcs/for
     const guide = "See https://github.com/wcstack/wcstack/blob/main/docs/forms.md";
     const event = `{ name: "value", event: "<the event it dispatches when its value changes>" }`;
     expect(said()).toEqual([
-      `[@wcstack/state] [wcs/form-control-one-way] <fc-none> is a form control (static formAssociated) with no wc-bindable declaration: "value:" writes it and never hears it, so what the user enters does not reach state. Declare both directions: static wcBindable = { protocol: "wc-bindable", version: 1, properties: [${event}], inputs: [{ name: "value" }] }. ${guide}`,
+      `[@wcstack/state] [wcs/form-control-one-way] <fc-none> is a form control (static formAssociated) with no wc-bindable declaration: "value:" writes it and never hears it, so what the user enters does not reach state. Declare both directions in a static wcBindable: ${event} among its properties, { name: "value" } among its inputs. ${guide}`,
       `[@wcstack/state] [wcs/form-control-one-way] <fc-input> is a form control (static formAssociated) that declares "value" as an input only (wcBindable.inputs): "value:" writes it and never hears it, so what the user enters does not reach state. Add ${event} to wcBindable.properties. ${guide}`,
       `[@wcstack/state] [wcs/form-control-one-way] <fc-output> is a form control (static formAssociated) that declares "value" as an output only (wcBindable.properties): state never writes it, and the value it has when it is bound replaces the one state had — a saved draft is lost as the page loads. Add { name: "value" } to wcBindable.inputs. ${guide}`,
     ]);
@@ -939,7 +946,7 @@ describe("後から入って束縛されない要素（wcs/inserted-unbound）�
     expect(copy).toContain("<!--wcs-for-->");
     const second = await bound(copy, { items: [{ v: "x" }], on: false });
     expect(said("rendered-copy")).toEqual([
-      `[@wcstack/state] [wcs/rendered-copy] <wcs-state> binds a copy of a page it had drawn (a <!--wcs-for--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and its lists, branches and texts never change. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${GUIDE}`,
+      `[@wcstack/state] [wcs/rendered-copy] <wcs-state> binds a copy of a page it had drawn (a <!--wcs-for--> mark stands where a template was): a history cache restored the page as drawn (htmx's hx-history, Turbo's snapshot cache), and it never changes. Turn that cache off for the page: hx-history="false" on <body>, <meta name="turbo-cache-control" content="no-cache">. ${GUIDE}`,
     ]);
     // 写しの行は描かれたまま（状態の 1 行にならない）
     expect(second.root.querySelectorAll("li")).toHaveLength(2);
@@ -1048,7 +1055,7 @@ describe("<body> / <html> の data-wcs（wcs/body-binding — docs/seam-apps.md�
         expect(document.body.classList.contains("dark")).toBe(false);
         expect(document.documentElement.getAttribute("lang")).not.toBe("ja");
       }));
-      const tail = "is not bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves, so its bindings do nothing. Put them on an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch (document.documentElement.lang = this.lang). Validate statically: npx @wcstack/lint <file>.";
+      const tail = "is not bound: <wcs-state> binds what is inside <body>, not <body> or <html> themselves. Put them on an element inside <body> (a wrapper, <main>), or write the value from $connectedCallback or a $watch (document.documentElement.lang = this.lang). Validate statically: npx @wcstack/lint <file>.";
       expect(got).toEqual([
         `[@wcstack/state] [wcs/body-binding] <html data-wcs="attr.lang: lang"> ${tail}`,
         `[@wcstack/state] [wcs/body-binding] <body data-wcs="class.dark: dark; onkeydown: onKey; attr.data-a: dark; at..."> ${tail}`,

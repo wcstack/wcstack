@@ -48,7 +48,85 @@ function releaseSharedContext() {
     delete registry[SHARED];
 }
 
-const _config = {
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
+function deepFreeze(obj) {
+    if (obj === null || typeof obj !== "object")
+        return obj;
+    Object.freeze(obj);
+    for (const key of Object.keys(obj)) {
+        deepFreeze(obj[key]);
+    }
+    return obj;
+}
+function deepClone(obj) {
+    if (obj === null || typeof obj !== "object")
+        return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
+    const clone = {};
+    for (const key of Object.keys(obj)) {
+        clone[key] = deepClone(obj[key]);
+    }
+    return clone;
+}
+/**
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
+ */
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
+}
+
+const store = createConfigStore({
     tagNames: {
         audio: "wcs-audio",
         voice: "wcs-voice",
@@ -63,109 +141,20 @@ const _config = {
         analyser: "wcs-analyser",
     },
     createContext: defaultCreateContext,
-};
-function deepFreeze(obj) {
-    if (obj === null || typeof obj !== "object")
-        return obj;
-    Object.freeze(obj);
-    for (const key of Object.keys(obj)) {
-        deepFreeze(obj[key]);
-    }
-    return obj;
-}
-function deepClone(obj) {
-    if (obj === null || typeof obj !== "object")
-        return obj;
-    const clone = {};
-    for (const key of Object.keys(obj)) {
-        clone[key] = deepClone(obj[key]);
-    }
-    return clone;
-}
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        // createContext is a function, so it is carried over by reference rather
-        // than cloned — deepClone would turn it into an empty object.
-        frozenConfig = deepFreeze({
-            ...deepClone({ tagNames: _config.tagNames }),
-            createContext: _config.createContext,
-        });
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapAudio` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/audio] bootstrapAudio: "${key}" is not one of its options, or not of the option's type.`);
-}
-/**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
- */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
-}
+}, "[@wcstack/audio] bootstrapAudio");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/audio","version":"4.34.0"};
+var pkg = {"name":"@wcstack/audio","version":"5.3.0"};
 
-/**
- * audioCapabilities.ts
- *
- * Web Audio 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)
- * から import する。
- *
- * この node の失敗経路は 2 つだけ:
- *   1. `AudioContext` コンストラクタ自体が不在(synthetic "unsupported")。
- *   2. `resume()` / `suspend()` の rejection — ほぼ常にユーザージェスチャ不足。
- *
- * グラフ配線の不整合(解決できない `out="..."` 等)は error ではなく **warning** に
- * 出す。1 本の配線ミスでパッチ全体を失敗扱いにすると、鳴らせるはずの残り全部まで
- * 落ちるため(never-throw の精神)。
- */
-/** 安定した audio error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-audio>`. */
 const WCS_AUDIO_ERROR_CODE = {
-    /** `AudioContext` / `webkitAudioContext` が不在(synthetic "unsupported")。 */
     CapabilityMissing: "capability-missing",
-    /**
-     * `NotAllowedError` — ユーザージェスチャ前の `resume()`。ジェスチャ後の再試行で
-     * 回復する。
-     */
     NotAllowed: "not-allowed",
-    /** その他の context 操作失敗。 */
     ContextError: "context-error",
 };
-/**
- * Web Audio の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:
- * - `"unsupported"` — API 不在 → phase="probe" / capability-missing。
- * - `NotAllowedError` — ジェスチャ不足 → phase="start" / not-allowed。recoverable。
- * - それ以外 → phase="execute" / context-error。
- */
+/** Map an AudioContext error discriminator (`"unsupported"` or `Error.name`) to `WcsIoErrorInfo`. */
 function deriveAudioErrorInfo(name, message) {
     if (name === "unsupported") {
         return { code: WCS_AUDIO_ERROR_CODE.CapabilityMissing, phase: "probe", recoverable: false, message };
@@ -671,6 +660,11 @@ class AudioGraphCore extends EventTarget {
     // Bumped by every resume()/suspend() and by dispose(): an in-flight transition
     // that settles after a newer one (or after teardown) must not publish.
     _gen = 0;
+    // Bumped by every setPatch() and dispose(): a call that sees another number after an
+    // event was replaced by a listener's.
+    _patchCall = 0;
+    // Warnings a build has found, told once it is complete (see _tellWarnings).
+    _untold = [];
     _ready = Promise.resolve();
     constructor(options, target) {
         super();
@@ -751,8 +745,11 @@ class AudioGraphCore extends EventTarget {
         // Force the next setPatch() to rebuild rather than compare against a key
         // whose graph no longer exists.
         this._structureKey = null;
+        this._patchCall++;
         this._publishVoices();
-        if (this._state !== UNSUPPORTED)
+        // A listener of that event may have installed a patch again: the context is held,
+        // and its state is told.
+        if (this._ctx === null && this._state !== UNSUPPORTED)
             this._setState("suspended");
     }
     // --- Patch ---
@@ -764,7 +761,11 @@ class AudioGraphCore extends EventTarget {
      * is why the structure key deliberately excludes numbers.
      */
     setPatch(patch) {
+        const call = ++this._patchCall;
         if (!this._ensureContext())
+            return false;
+        // A listener of the context's state disposed, or installed a later patch.
+        if (call !== this._patchCall)
             return false;
         this._patch = patch;
         const key = structureKey(patch);
@@ -834,10 +835,16 @@ class AudioGraphCore extends EventTarget {
             return Promise.resolve();
         const gen = ++this._gen;
         this._ready = ctx.resume().then(() => {
+            // A listener of each event may have issued the next command, or disposed
+            // (async-io-node-guidelines.md §3.3).
             if (gen !== this._gen)
                 return;
             this._setError(null);
+            if (gen !== this._gen)
+                return;
             this._syncState();
+            if (gen !== this._gen)
+                return;
             // Chromium can drop an edge into a sink-only AnalyserNode that was wired
             // while the context was suspended. Re-kick the taps once it is running.
             this.rekickTaps();
@@ -893,7 +900,10 @@ class AudioGraphCore extends EventTarget {
             for (const gate of this._live.gates)
                 gate.on(t, velocity);
         }
+        this._tellWarnings();
         this._publishVoices();
+        if (this._ctx !== ctx)
+            return; // a listener of those events disposed
         this._target.dispatchEvent(new CustomEvent("wcs-audio:noteon", { detail: { note, velocity }, bubbles: true }));
     }
     noteOff(note) {
@@ -922,6 +932,8 @@ class AudioGraphCore extends EventTarget {
         }
         this.sweep(t);
         this._publishVoices();
+        if (this._ctx !== ctx)
+            return; // a listener of that event disposed
         this._target.dispatchEvent(new CustomEvent("wcs-audio:noteoff", { detail: { note }, bubbles: true }));
     }
     allNotesOff() {
@@ -931,7 +943,8 @@ class AudioGraphCore extends EventTarget {
         const t = ctx.currentTime;
         for (const allocator of this._allocators)
             allocator.disposeAll();
-        for (const gate of this._live.gates)
+        // No live graph yet: called from an event of the first setPatch().
+        for (const gate of this._live?.gates ?? [])
             gate.off(t);
         this._held = [];
         this._publishVoices();
@@ -981,8 +994,9 @@ class AudioGraphCore extends EventTarget {
         // headphones (limiter.ts).
         this._limiter = buildLimiter(ctx);
         this._wireMaster();
-        this._syncState();
+        // Subscribed before the event: a listener that disposes there takes this off too.
         ctx.addEventListener?.("statechange", this._onContextState);
+        this._syncState();
         return true;
     }
     _wireMaster() {
@@ -1059,7 +1073,14 @@ class AudioGraphCore extends EventTarget {
     _warn(message, node) {
         // Fresh array assigned before notifying (producer snapshot contract).
         this._warnings = [...this._warnings, { message, key: node.key }];
-        this._target.dispatchEvent(new CustomEvent("wcs-audio:warnings", { detail: this._warnings, bubbles: true }));
+        this._untold.push(this._warnings);
+    }
+    // Called when the graph is built: a listener may play it, replace it or dispose. One
+    // that builds again tells what is left here first, so the last told is the last found.
+    _tellWarnings() {
+        for (let told = this._untold.shift(); told; told = this._untold.shift()) {
+            this._target.dispatchEvent(new CustomEvent("wcs-audio:warnings", { detail: told, bubbles: true }));
+        }
     }
     _rebuild() {
         this._teardown();
@@ -1071,6 +1092,7 @@ class AudioGraphCore extends EventTarget {
             master.connect(tap);
             this._masterTaps.push(tap);
         }
+        this._tellWarnings();
         this._publishVoices();
     }
     _teardown() {
@@ -1286,17 +1308,21 @@ class AudioGraphCore extends EventTarget {
         this._voices = voices;
         this._target.dispatchEvent(new CustomEvent("wcs-audio:voices", { detail: voices, bubbles: true }));
     }
+    // errorInfo transitions with error (no same-value guard on a failure: a fresh object
+    // is built per failure). Both are written before either is told.
     _setError(error, name) {
-        if (this._error !== error) {
-            this._error = error;
-            this._target.dispatchEvent(new CustomEvent("wcs-audio:error", { detail: error, bubbles: true }));
-        }
-        this._commitErrorInfo(error === null ? null : deriveAudioErrorInfo(name, error));
-    }
-    _commitErrorInfo(info) {
+        const changed = this._error !== error;
+        const info = error === null ? null : deriveAudioErrorInfo(name, error);
         if (this._errorInfo === null && info === null)
             return;
+        this._error = error;
         this._errorInfo = info;
+        if (changed)
+            this._target.dispatchEvent(new CustomEvent("wcs-audio:error", { detail: error, bubbles: true }));
+        // A listener of that event may have issued the next command: errorInfo is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._errorInfo !== info)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-audio:error-info-changed", { detail: info, bubbles: true }));
     }
 }
@@ -1495,6 +1521,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -1625,8 +1718,8 @@ class WcsAudio extends HTMLElement {
         // so a setConfig() after construction still takes effect.
         const createContext = () => getConfig().createContext();
         this._core = new AudioGraphCore({ createContext }, this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-audio:statechange": (d) => ({
                 running: d === "running",
                 suspended: d === "suspended",
@@ -1637,56 +1730,16 @@ class WcsAudio extends HTMLElement {
     }
     // --- CSS state reflection ---
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects non-dashed
-        // state names. Either case silently disables reflection.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attributes ---
     //
     // The setters write the attribute only; attributeChangedCallback carries the
     // change to the Core. `null` removes the attribute (the default: volume 0.8,
     // limiter and resume-on-gesture on), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not). Neither is ever
-    // written as "null" / "undefined", and neither turns the ear-protection
-    // limiter off.
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it). Neither is ever written as
+    // "null" / "undefined", and neither turns the ear-protection limiter off.
     /**
      * The master level, in [0, 1] (4.17): a value outside reads — and sounds — as
      * the nearer end; the attribute keeps what was written, as `<input type=range>`
@@ -1754,7 +1807,7 @@ class WcsAudio extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         applyNodeStyles(this.getRootNode());
         this._core.setVolume(this.volume);
@@ -1981,7 +2034,7 @@ class AudioNodeShell extends HTMLElement {
         return findAudioRoot(this);
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this._connectedOnce = true;
         this.root?.requestRebuild({ element: this });
@@ -2085,7 +2138,7 @@ class WcsVoice extends HTMLElement {
         reflectAttribute(this, "poly", value);
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this._connectedOnce = true;
         findAudioRoot(this)?.requestRebuild({ element: this });

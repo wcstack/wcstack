@@ -1,11 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-uploadtarget",
-    tagNames: {
-        upload: "wcs-upload",
-        uploadHeader: "wcs-upload-header",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -18,60 +19,76 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// `config` は内部用のライブビュー（live view）。setConfig() の更新が即座に反映される
-// 実体 `_config` をそのまま公開しており、凍結もクローンもしていない。autoTrigger /
-// components など同パッケージ内のモジュールが最新値を読むための窓口であり、
-// 「変更不可なスナップショット」が必要な外部利用には getConfig()（凍結クローンを返す）
-// を使うこと。型が readonly なのは内部からの誤書き換えを抑止するための表明にすぎない。
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapUpload` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/upload] bootstrapUpload: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/upload","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-uploadtarget",
+    tagNames: {
+        upload: "wcs-upload",
+        uploadHeader: "wcs-upload-header",
+    },
+}, "[@wcstack/upload] bootstrapUpload");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/upload","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -442,6 +459,8 @@ const UPLOAD_CAPABILITIES = new Map([
     ["web.xhr", { probe: () => typeof globalThis.XMLHttpRequest === "function", compatKey: "api.XMLHttpRequest" }],
 ]);
 
+/** The refusal of `raw` with several files: one URL, one body. */
+const RAW_TAKES_ONE_FILE = "A raw upload sends one file: its content is the body.";
 class UploadCore extends EventTarget {
     static wcBindable = {
         protocol: "wc-bindable",
@@ -463,6 +482,7 @@ class UploadCore extends EventTarget {
             { name: "url" },
             { name: "method" },
             { name: "fieldName" },
+            { name: "body" },
         ],
         commands: [
             { name: "upload", async: true },
@@ -479,6 +499,11 @@ class UploadCore extends EventTarget {
     _status = 0;
     _errorInfo = null;
     _xhr = null;
+    // The upload being started, until its XHR exists. Its events are synchronous, and a
+    // listener may start the next upload, abort or dispose: each takes this away, and the
+    // start stops instead of sending files nobody waits for. `ticket` is null until the
+    // lane has issued it (while the previous XHR is being aborted).
+    _starting = null;
     _promise = Promise.resolve(null);
     // Concurrency lane (io-core). `latest`: a new upload supersedes the in-flight one
     // (switchMap). `withSignal: false`: upload uses XMLHttpRequest.abort() rather than
@@ -580,15 +605,21 @@ class UploadCore extends EventTarget {
             bubbles: true,
         }));
     }
-    _setError(error) {
+    // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+    // first, and `error` only while it is still the element's: a listener of the first
+    // event may have started the next operation, which cleared both by then
+    // (async-io-node-guidelines.md §3.3).
+    _setError(error, info) {
         // Same-value guard (async-io-node-guidelines.md §3.3). `error` is state-ish,
         // so suppressing redundant null→null dispatches (every upload start clears a
         // usually-already-null error) avoids a spurious wcs-upload:error per
         // successful upload. Reference identity is sufficient: each failure builds a
         // fresh object, and the clear path always passes null.
-        if (this._error === error)
-            return;
+        const changed = this._error !== error;
         this._error = error;
+        this._commitErrorInfo(info);
+        if (!changed || this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-upload:error", {
             detail: error,
             bubbles: true,
@@ -600,7 +631,7 @@ class UploadCore extends EventTarget {
     // rest of the @wcstack IO nodes. A later successful upload() clears it via
     // _setError(null). Dispatches wcs-upload:error like any other error transition.
     setError(error) {
-        this._setError(error);
+        this._setError(error, this._errorInfo);
     }
     _setResponse(value, status) {
         this._value = value;
@@ -610,13 +641,13 @@ class UploadCore extends EventTarget {
             bubbles: true,
         }));
     }
-    // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-    // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-    // sync with `error`. Each failure builds a fresh object (reference guard passes);
-    // the clear path passes null (suppresses a redundant null→null per upload start).
-    _setErrorInfo(code, phase, recoverable, message, capabilityId) {
-        this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+    // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+    _fail(error, code, phase, recoverable, message, capabilityId) {
+        this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
     }
+    // Called only from `_setError`, which writes the two together. Each failure builds a
+    // fresh object (the reference guard passes); the clear path passes null (suppresses a
+    // redundant null→null at every start).
     _commitErrorInfo(info) {
         if (this._errorInfo === info)
             return;
@@ -633,23 +664,37 @@ class UploadCore extends EventTarget {
         // begin()), unifying the loading-release path with success/error/network. When a
         // superseding upload or dispose() has already advanced the epoch/owner gen, the
         // handler's claim fails and it writes nothing (stale-drop).
-        if (this._xhr) {
-            this._xhr.abort();
-            this._xhr = null;
+        const starting = this._starting;
+        this._starting = null;
+        this._abortXhr();
+        // Not sent yet: there is no XHR whose `abort` event would end it. Settled before the
+        // event, so the start that is still on the stack writes nothing more.
+        if (starting?.ticket && this._lane.claimTerminal(starting.ticket, "aborted")) {
+            this._lane.finalize(starting.ticket);
+            this._setLoading(false);
         }
+    }
+    // Taken off the element before it is aborted: the `abort` event fires inside the call,
+    // and a listener may put the next upload's XHR in its place.
+    _abortXhr() {
+        const xhr = this._xhr;
+        this._xhr = null;
+        xhr?.abort();
     }
     async upload(url, files, options = {}) {
         // never-throw: 引数バリデーション失敗は例外ではなく error プロパティに流し、
         // サニタイズ値(null)を返す。command-token 経路からの呼び出しが unhandled
         // rejection にならず、「upload() は全終了ケースで resolve」契約とも整合する。
         if (!url) {
-            this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "url is required.");
-            this._setError({ message: "url is required." });
+            this._fail({ message: "url is required." }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "url is required.");
             return null;
         }
         if (!files || files.length === 0) {
-            this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "files are required.");
-            this._setError({ message: "files are required." });
+            this._fail({ message: "files are required." }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, "files are required.");
+            return null;
+        }
+        if (options.body === "raw" && files.length > 1) {
+            this._fail({ message: RAW_TAKES_ONE_FILE }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, RAW_TAKES_ONE_FILE);
             return null;
         }
         const p = this._doUpload(url, files, options);
@@ -663,26 +708,36 @@ class UploadCore extends EventTarget {
         if (!requiredCapabilitiesAvailable(assessment, UploadCore.REQUIRED_CAPABILITIES)) {
             const missing = UploadCore.REQUIRED_CAPABILITIES.find((id) => assessment.availability.get(id) !== "available");
             const message = `Required capability "${missing}" is unavailable.`;
-            this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
-            this._setError({ message });
+            this._fail({ message }, WCS_UPLOAD_ERROR_CODE.CapabilityMissing, "start", false, message, missing);
             return Promise.resolve(null);
         }
         // Abort the previous XHR BEFORE advancing the epoch, so its `abort` handler
         // claims `aborted` while still latest (preserving the loading true→false→true
         // supersede sequence). Then begin() advances the epoch for THIS upload.
-        this.abort();
+        const starting = { ticket: null };
+        this._starting = starting;
+        this._abortXhr();
+        if (this._starting !== starting)
+            return Promise.resolve(null);
         const started = this._lane.begin(); // `latest` begin never returns null
         const { ticket } = started;
+        starting.ticket = ticket;
         this._commitStep(ticket, () => this._setLoading(true));
-        this._commitStep(ticket, () => {
-            this._setProgress(0);
-            this._commitErrorInfo(null);
-            this._setError(null);
-        });
+        this._commitStep(ticket, () => this._setProgress(0));
+        this._commitStep(ticket, () => this._setError(null, null));
+        if (this._starting !== starting) {
+            this._lane.finalize(ticket);
+            return Promise.resolve(null);
+        }
+        this._starting = null;
         const { method = "POST", headers = {}, fieldName = "file", } = options;
-        const formData = new FormData();
-        for (let i = 0; i < files.length; i++) {
-            formData.append(fieldName, files[i]);
+        const raw = options.body === "raw";
+        let body = files[0];
+        if (!raw) {
+            body = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                body.append(fieldName, files[i]);
+            }
         }
         return new Promise((resolve) => {
             const xhr = new XMLHttpRequest();
@@ -726,8 +781,7 @@ class UploadCore extends EventTarget {
                     const error = { status: xhr.status, statusText: xhr.statusText, body: xhr.responseText };
                     this._commitStep(ticket, () => {
                         this._status = xhr.status; // HTTP error keeps status (no wcs-upload:response — value not reset)
-                        this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.HttpError, "execute", true, `HTTP ${xhr.status} ${xhr.statusText}`);
-                        this._setError(error);
+                        this._fail(error, WCS_UPLOAD_ERROR_CODE.HttpError, "execute", true, `HTTP ${xhr.status} ${xhr.statusText}`);
                     });
                     this._commitStep(ticket, () => this._setLoading(false));
                     this._lane.finalize(ticket);
@@ -743,15 +797,15 @@ class UploadCore extends EventTarget {
                 }
                 const message = "Network error";
                 this._commitStep(ticket, () => {
-                    this._setErrorInfo(WCS_UPLOAD_ERROR_CODE.Network, "execute", true, message);
-                    this._setError({ message });
+                    this._fail({ message }, WCS_UPLOAD_ERROR_CODE.Network, "execute", true, message);
                 });
                 this._commitStep(ticket, () => this._setLoading(false));
                 this._lane.finalize(ticket);
                 resolve(null);
             });
             xhr.addEventListener("abort", () => {
-                this._xhr = null;
+                if (this._xhr === xhr)
+                    this._xhr = null;
                 // abort is a routine cancellation, not a failure: claim the `aborted`
                 // terminal and clear loading only (no error/errorInfo). A superseded /
                 // disposed ticket fails the claim and drops.
@@ -761,11 +815,27 @@ class UploadCore extends EventTarget {
                 this._lane.finalize(ticket);
                 resolve(null);
             });
-            xhr.open(method, url);
-            for (const [name, value] of Object.entries(headers)) {
-                xhr.setRequestHeader(name, value);
+            // never-throw (§3.6): a method, URL or header the browser refuses is thrown by the
+            // call itself, before anything is sent, and no event of the XHR follows.
+            try {
+                xhr.open(method, url);
+                for (const [name, value] of Object.entries(headers)) {
+                    xhr.setRequestHeader(name, value);
+                }
+                if (raw && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+                    xhr.setRequestHeader("Content-Type", files[0].type || "application/octet-stream");
+                }
+                xhr.send(body);
             }
-            xhr.send(formData);
+            catch (e) {
+                this._xhr = null;
+                this._lane.claimTerminal(ticket, "error");
+                const message = String(e?.message ?? e);
+                this._commitStep(ticket, () => this._fail({ message }, WCS_UPLOAD_ERROR_CODE.InvalidArgument, "start", false, message));
+                this._commitStep(ticket, () => this._setLoading(false));
+                this._lane.finalize(ticket);
+                resolve(null);
+            }
         });
     }
 }
@@ -868,6 +938,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -931,22 +1068,32 @@ class WcsUpload extends HTMLElement {
             { name: "files", event: "wcs-upload:files-changed", semantics: "state" },
         ],
         // Shell-level input surface. The Core declares only the portable `url` / `method` /
-        // `fieldName`; the Shell adds the DOM-driven settable surface. No `attribute` hints
-        // are given: the `url` / `method` / `fieldName` / `multiple` / `maxSize` / `accept` /
+        // `fieldName` / `body`; the Shell adds the DOM-driven settable surface. No `attribute` hints
+        // are given: the `url` / `method` / `fieldName` / `body` / `multiple` / `maxSize` / `accept` /
         // `manual` setters reflect to their attributes themselves, and a binding system that
         // mirrored inputs[].attribute (@wcstack/state 3.x) would set the attribute twice
-        // (`files` / `trigger` are not attribute-backed). `commands` (upload / abort) are inherited unchanged from the
-        // Core via the spread above.
+        // (`files` / `trigger` are not attribute-backed). `commands` are the Core's upload / abort (below).
         inputs: [
             { name: "url" },
             { name: "method" },
             { name: "fieldName" },
+            { name: "body" },
             { name: "multiple" },
             { name: "maxSize" },
             { name: "accept" },
             { name: "manual" },
             { name: "files" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
+        ],
+        // The element's `upload()` takes no argument: it sends `files` to `url`, and is refused without either
+        // (`[wcs/command-not-ready]`) — `requires` (wc-bindable 0.11, a declaration — stable in 1.0) names them. An empty
+        // selection is refused too, which a hint about truthy values cannot say. The Core's `upload(url, files)` takes them
+        // as arguments and requires nothing. A binder makes the call whatever the hint names.
+        commands: [
+            { name: "upload", async: true, requires: ["url", "files"] },
+            { name: "abort" },
         ],
     };
     // `url` を観測するのは、url の無いうちに自動送信の files を受けたとき、url が来たらその
@@ -969,8 +1116,8 @@ class WcsUpload extends HTMLElement {
     constructor() {
         super();
         this._core = new UploadCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-upload:loading-changed": (d) => ({ loading: d === true }),
             "wcs-upload:error": (d) => ({ error: d != null }),
         });
@@ -980,48 +1127,7 @@ class WcsUpload extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -1031,7 +1137,7 @@ class WcsUpload extends HTMLElement {
     // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url へ
     // 送信したり、"null" の method を使ったりしないため）。`null` は属性を外して既定値に戻し、
     // `undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer guidance P1。
-    // React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+    // @wcstack/state、React 19、直接の代入は undefined を書く）。
     get url() {
         return this.getAttribute("url") || "";
     }
@@ -1049,6 +1155,13 @@ class WcsUpload extends HTMLElement {
     }
     set fieldName(value) {
         reflectAttribute(this, "field-name", value);
+    }
+    // "raw" は 1 つのファイルの中身をそのまま本文にする（署名付き URL への PUT）。ほかの値は既定の "multipart"
+    get body() {
+        return this.getAttribute("body")?.trim().toLowerCase() === "raw" ? "raw" : "multipart";
+    }
+    set body(value) {
+        reflectAttribute(this, "body", value);
     }
     get multiple() {
         return this.hasAttribute("multiple");
@@ -1144,6 +1257,8 @@ class WcsUpload extends HTMLElement {
     }
     // --- Validation ---
     _validate(files) {
+        if (this.body === "raw" && files.length > 1)
+            return { message: RAW_TAKES_ONE_FILE };
         const maxSize = this.maxSize;
         if (maxSize !== Infinity) {
             for (let i = 0; i < files.length; i++) {
@@ -1209,9 +1324,11 @@ class WcsUpload extends HTMLElement {
         // the <wcs-upload-header> elements inside, read now: a header bound from state goes out with
         // the value it has when the upload starts, not the one it had when the element connected
         const headers = this._collectHeaders();
-        // An upload is always multipart/form-data: a manual Content-Type drops the boundary the
-        // browser adds, and the server cannot read the parts. Sent as written (as fetch does), but said.
-        if (Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+        // A manual Content-Type on multipart/form-data drops the boundary the browser adds, and the server
+        // cannot read the parts. Sent as written (as fetch does), but said. A raw body's Content-Type is the page's to
+        // choose: a presigned URL may have it signed.
+        const body = this.body;
+        if (body !== "raw" && Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
             console.warn("[@wcstack/upload] A Content-Type header was set on an upload. An upload is sent as " +
                 "multipart/form-data, and a manual Content-Type drops the boundary the browser adds; " +
                 `remove the Content-Type <${config.tagNames.uploadHeader}>.`, this);
@@ -1219,6 +1336,7 @@ class WcsUpload extends HTMLElement {
         const result = await this._core.upload(this.url, files, {
             method: this.method,
             fieldName: this.fieldName,
+            body,
             headers,
         });
         // 自分が開始したアップロードのファイルだけをリセット
@@ -1287,7 +1405,7 @@ class WcsUpload extends HTMLElement {
         this.upload();
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

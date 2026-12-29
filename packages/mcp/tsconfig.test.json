@@ -1,6 +1,6 @@
 {
   // Type-check the tests too — vitest does not, and the main `tsconfig.json` excludes `**/*.test.ts`.
-  // `npm run typecheck` runs `tsc --noEmit -p tsconfig.test.json` (the same arrangement as
+  // `npm run typecheck` runs `tsrs --noEmit -p tsconfig.test.json` (the same arrangement as
   // packages/testing).
   "extends": "../../tsconfig.json",
   "compilerOptions": {

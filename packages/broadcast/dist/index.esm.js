@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-broadcast-target",
-    tagNames: {
-        broadcast: "wcs-broadcast",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,90 +19,83 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Live reference to the mutable internal config: reads always reflect the latest
-// setConfig() call. The readonly IConfig type only blocks callers from writing
-// through it — the underlying object still changes. If you need a stable,
-// frozen snapshot that won't move under you, use getConfig() instead.
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapBroadcast` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/broadcast] bootstrapBroadcast: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
- */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
-}
-
-var pkg = {"name":"@wcstack/broadcast","version":"4.34.0"};
-
-/**
- * broadcastCapabilities.ts
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
  *
- * Broadcast node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。BroadcastChannel の post / message は concurrent-independent(競合しない)
- * ため lane は持たず、error taxonomy(errorInfo)のみを採用する。
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-/** 安定した broadcast error code(taxonomy)。値は公開キーとして固定。 */
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
+}
+
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-broadcast-target",
+    tagNames: {
+        broadcast: "wcs-broadcast",
+    },
+}, "[@wcstack/broadcast] bootstrapBroadcast");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/broadcast","version":"5.3.0"};
+
+/** Stable error codes for `<wcs-broadcast>`. */
 const WCS_BROADCAST_ERROR_CODE = {
-    /** BroadcastChannel コンストラクタ不在(`_unsupportedError()` の `NotSupportedError`)。 */
     CapabilityMissing: "capability-missing",
-    /** structured clone 不可な payload を post(`DataCloneError`)。呼び出し側入力の不備。 */
     InvalidArgument: "invalid-argument",
-    /** その他の post / channel 失敗(DataError / InvalidStateError / "Error" fallback など)。 */
     BroadcastError: "broadcast-error",
 };
-/**
- * 正規化済み error(`{ name, message }`)を serializable な error taxonomy に写す。
- * `name` は `DOMException.name`(`_normalizeError`)/ 合成名(`_unsupportedError` の
- * `NotSupportedError`、`messageerror` の `DataError`、post 前の `InvalidStateError`)。
- *
- * - `NotSupportedError`(BroadcastChannel 不在)は利用直前の能力欠如 → phase="probe" /
- *   capability-missing。
- * - `DataCloneError`(structured clone 不可な payload を post)は呼び出し側入力の不備 →
- *   phase="execute" / invalid-argument。
- * - それ以外(`DataError` の deserialize 失敗 / `InvalidStateError` / "Error" fallback)は
- *   phase="execute" / broadcast-error。
- * いずれも同一入力の再送では回復しない(recoverable=false)。
- */
+/** Map a normalized `WcsBroadcastErrorDetail` to `WcsIoErrorInfo`. */
 function deriveBroadcastErrorInfo(error) {
     if (error.name === "NotSupportedError") {
         return { code: WCS_BROADCAST_ERROR_CODE.CapabilityMissing, phase: "probe", recoverable: false, message: error.message };
@@ -233,6 +228,10 @@ class BroadcastCore extends EventTarget {
         // error name (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveBroadcastErrorInfo(error));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-broadcast:error", {
             detail: error,
             bubbles: true,
@@ -271,7 +270,6 @@ class BroadcastCore extends EventTarget {
         if (this._channel && this._name === name)
             return;
         this._closeChannel();
-        this._setError(null);
         // Capture the generation for this channel (§3.4). The listeners below close
         // over `gen`; an event that fires after dispose() (which bumps _gen) is
         // recognised as stale and dropped without writing state to a torn-down
@@ -300,6 +298,8 @@ class BroadcastCore extends EventTarget {
         this._name = name;
         // ready again: a post refused in the next outage is said again
         this._toldNotReady = false;
+        // Last: a listener of that event may close the channel, or open another.
+        this._setError(null);
     }
     /**
      * Post a structured-cloneable value to every other context on the channel.
@@ -354,9 +354,10 @@ class BroadcastCore extends EventTarget {
         this._closeChannel();
     }
     /**
-     * Tear the Core down for a disconnected Shell: close the channel and reset the
-     * error shadow silently (no dispatch on a torn-down element). A later
-     * reconnect re-opens via the Shell's connectedCallback.
+     * Tear the Core down for a disconnected Shell: close the channel and clear
+     * `error` / `errorInfo` (dispatching their change events when an error was
+     * set, per timing-and-firing-contract §22). A later reconnect re-opens via
+     * the Shell's connectedCallback.
      *
      * Asymmetry by design: `_message` is deliberately NOT reset. `error` is
      * transient connection state — a stale error from a previous channel would be
@@ -562,6 +563,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -634,9 +702,18 @@ class WcsBroadcast extends HTMLElement {
             { name: "name", attribute: "name" },
             { name: "manual", attribute: "manual" },
         ],
-        // Commands are identical to the Core's — no rename needed since the `name` /
-        // `manual` attribute accessors do not collide with open/post/close.
-        commands: BroadcastCore.wcBindable.commands,
+        // Commands are the Core's — no rename needed since the `name` / `manual` attribute
+        // accessors do not collide with open/post/close. `post` requires a `name` (`requires`,
+        // wc-bindable 0.11 — a declaration, stable in 1.0): the element opens a channel only
+        // with one, and a post with no channel open is refused (`[wcs/command-not-ready]`). A
+        // name is not all it takes — a `manual` element posts once `open()` has run — but the
+        // hint names what must be truthy. The Core's `open(name)` takes the name as an argument,
+        // so the Core's `post` requires nothing it declares.
+        commands: [
+            { name: "open" },
+            { name: "post", requires: ["name"] },
+            { name: "close" },
+        ],
     };
     static get observedAttributes() { return ["name"]; }
     _core;
@@ -649,8 +726,8 @@ class WcsBroadcast extends HTMLElement {
     constructor() {
         super();
         this._core = new BroadcastCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-broadcast:error": (d) => ({ error: d != null }),
         });
     }
@@ -659,48 +736,7 @@ class WcsBroadcast extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     get connectedCallbackPromise() {
         return this._connectedCallbackPromise;
@@ -710,8 +746,8 @@ class WcsBroadcast extends HTMLElement {
     // Input setters never let setAttribute stringify null / undefined (a "null" /
     // "undefined" name would open a channel by that literal name): `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get name() {
         return this.getAttribute("name") || "";
     }
@@ -770,7 +806,7 @@ class WcsBroadcast extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

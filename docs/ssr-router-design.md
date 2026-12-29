@@ -1,4 +1,5 @@
 # router SSR 設計 — サーバーでの初期ルート描画とクライアント採用
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Status: 全フェーズ（1〜4）実装済み
 Scope: `@wcstack/server`（レンダリング基盤）、`@wcstack/router`（SSR モード対応）、`@wcstack/state`（Phase 3 のみ・スナップショット順序）
@@ -141,14 +142,19 @@ inSsr() かつ enable-ssr あり → SSR 初期化（下記）→ resolve して
    バインド」の両側を吸収する（`packages/state/src/bindings/binder.ts:100-106` /
    `stateElementByName.ts:110-115`）ので、**どちらの順序でもレンダリング済み
    HTML は正しくなる**。`bindRouteContent` は使わない（binder 不在の警告は SSR
-   では誤誘導になるため、warn 無しで直接差し出す）。
+   では誤誘導になるため、warn 無しで直接差し出す）。要素に包まれていない
+   テキストの `{{ }}`（と束縛のコメント）も、渡す間だけ要素で包んで差し出す
+   （`routeRange.ts` の `offerNode`）。binder が受け取るのは要素だけなので、
+   以前は波括弧のまま出力され、クライアントが読み込んだ後で値になった。
+   レイアウトの outlet が置いた内容も同じ。
 6. **ハイドレーションマーカー**（Phase 2 の入力）:
    - outlet に `data-wcs-ssr` 属性を付ける。
    - 表示した各ルートの内容を `<!--@@wcs-route-start:<absolutePath>-->` と
      `<!--@@wcs-route-end:<absolutePath>-->` で挟む。キーに placeholder の UUID を
      使わないのは、UUID がパースごとに再生成されクライアントと一致しないため。
      `absolutePath` はサーバーとクライアントが同一 template から決定的に導ける
-     唯一の識別子である。ネストしたルートはマーカーも自然に入れ子になる。
+     唯一の識別子である。`/` の下の index のルートは親と同じパスになるので、親のキーに
+     `/` を足す（`/` と `//`。`ssrMarkers.ts` の `routeKey`）。ネストしたルートはマーカーも自然に入れ子になる。
 
 **`_notifyLocationChange` / スクロール**: SSR 初期化では発火・実行しない
 （`wcs:navigate` は Link の active 更新用で、サーバーの Link は自身の

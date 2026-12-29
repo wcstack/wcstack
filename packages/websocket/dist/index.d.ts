@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -83,6 +94,15 @@ interface WcsWsError {
     message?: string;
 }
 /**
+ * How the last connection ended: a `CloseEvent`'s three members as a plain object. A connection the element closed
+ * itself is told too — `close()` as 1000 (or the code it was given), `stale-after` as 4000 `"stale"`.
+ */
+interface WcsWsCloseInfo {
+    code: number;
+    reason: string;
+    wasClean: boolean;
+}
+/**
  * Value types for WebSocketCore (headless) — the async state properties.
  */
 interface WcsWsCoreValues<T = unknown> {
@@ -92,6 +112,8 @@ interface WcsWsCoreValues<T = unknown> {
     error: WcsWsError | Event | null;
     /** Additive failure taxonomy derived from `error` (stable code / phase / recoverable). */
     errorInfo: WcsIoErrorInfo | null;
+    /** How the last connection ended, or null before one has. Kept while the next one opens. */
+    closeInfo: WcsWsCloseInfo | null;
     readyState: number;
 }
 /**
@@ -106,6 +128,10 @@ interface WcsWsInputs {
     protocols: string;
     autoReconnect: boolean;
     reconnectInterval: number;
+    reconnectJitter: number;
+    reconnectBackoff: number;
+    maxReconnectInterval: number;
+    reconnectOn: string;
     maxReconnects: number;
     binaryType: BinaryType;
     manual: boolean;
@@ -117,6 +143,10 @@ interface WcsWsCoreCommands {
         protocols?: string | string[];
         autoReconnect?: boolean;
         reconnectInterval?: number;
+        reconnectJitter?: number;
+        reconnectBackoff?: number;
+        maxReconnectInterval?: number;
+        reconnectOn?: string;
         maxReconnects?: number;
         binaryType?: BinaryType;
         staleAfter?: number;
@@ -132,12 +162,16 @@ interface WcsWsCommands {
 
 declare function bootstrapWebSocket(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 interface WebSocketConnectOptions {
     protocols?: string | string[];
     autoReconnect?: boolean;
     reconnectInterval?: number;
+    reconnectJitter?: number;
+    reconnectBackoff?: number;
+    maxReconnectInterval?: number;
+    reconnectOn?: string;
     maxReconnects?: number;
     binaryType?: BinaryType;
     staleAfter?: number;
@@ -152,11 +186,13 @@ declare class WebSocketCore extends EventTarget {
     private _error;
     private _errorInfo;
     private _readyState;
+    private _closeInfo;
+    private _asked;
     private _autoReconnect;
-    private _reconnectInterval;
+    private _reconnectOn;
     private _maxReconnects;
     private _reconnectCount;
-    private _reconnectTimer;
+    private _reconnectWait;
     private _url;
     private _protocols;
     private _binaryType;
@@ -166,6 +202,7 @@ declare class WebSocketCore extends EventTarget {
     private _staleTimer;
     private _gen;
     private _socketGen;
+    private _attempt;
     private _ready;
     /**
      * Whether `[wcs/command-not-ready]` was said in this outage: a `send()` refused because the
@@ -186,6 +223,7 @@ declare class WebSocketCore extends EventTarget {
      */
     suspend(): boolean;
     private _end;
+    private _untold;
     private _publishClosed;
     get message(): any;
     get connected(): boolean;
@@ -199,12 +237,20 @@ declare class WebSocketCore extends EventTarget {
      */
     get errorInfo(): WcsIoErrorInfo | null;
     get readyState(): number;
+    /**
+     * How the last connection ended (`{ code, reason, wasClean }`), or null before one has. `code` is the close event's:
+     * 1006 for a connection that was lost or never opened, the server's own (4000 – 4999) where it says why. A
+     * connection the element closed itself is told too: `close()` as 1000 or the code it was given, `staleAfter` as 4000
+     * `"stale"`. Kept while the next connection opens.
+     */
+    get closeInfo(): WcsWsCloseInfo | null;
     private _setMessage;
     private _setConnected;
     private _setLoading;
     private _setError;
     private _commitErrorInfo;
     private _setReadyState;
+    private _setCloseInfo;
     connect(url: string, options?: WebSocketConnectOptions): void;
     send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void;
     private _warnNotReady;
@@ -214,8 +260,8 @@ declare class WebSocketCore extends EventTarget {
      * closed now and its close event publishes the end. A socket still connecting is let go instead
      * (unless `abortConnecting`): closing it before its handshake makes Chromium print "WebSocket is
      * closed before the connection is established." — on every route left right after it was
-     * entered (docs/seam-apps.md, homeroom). Returns true when it let one go: its events no longer
-     * reach the core, so the caller publishes the end.
+     * entered (docs/seam-apps.md, homeroom). Returns true when it let one go, or stopped a connect
+     * that has no socket yet: no event of a socket will reach the core, so the caller publishes the end.
      */
     private _stop;
     /**
@@ -228,11 +274,10 @@ declare class WebSocketCore extends EventTarget {
     private _onMessage;
     private _onError;
     private _onClose;
-    private _scheduleReconnect;
+    private _reconnect;
     private _armStale;
     private _checkStale;
     private _clearStaleTimer;
-    private _clearReconnectTimer;
     private _removeListeners;
     private _closeInternal;
 }
@@ -251,8 +296,6 @@ declare class WcsWebSocket extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get url(): string;
     set url(value: string | null | undefined);
     get protocols(): string;
@@ -261,6 +304,14 @@ declare class WcsWebSocket extends HTMLElement {
     set autoReconnect(value: boolean | null | undefined);
     get reconnectInterval(): number;
     set reconnectInterval(value: number | null | undefined);
+    get reconnectJitter(): number;
+    set reconnectJitter(value: number | null | undefined);
+    get reconnectBackoff(): number;
+    set reconnectBackoff(value: number | null | undefined);
+    get maxReconnectInterval(): number;
+    set maxReconnectInterval(value: number | null | undefined);
+    get reconnectOn(): string;
+    set reconnectOn(value: string | readonly number[] | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get binaryType(): BinaryType;
@@ -275,6 +326,7 @@ declare class WcsWebSocket extends HTMLElement {
     get error(): any;
     get errorInfo(): WcsIoErrorInfo | null;
     get readyState(): number;
+    get closeInfo(): WcsWsCloseInfo | null;
     get trigger(): boolean;
     set trigger(value: boolean);
     get send(): any;
@@ -292,36 +344,10 @@ declare class WcsWebSocket extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * websocketCapabilities.ts
- *
- * WebSocket node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。WebSocket は持続的な session / monitor node(1 本の接続を張り続ける)で、
- * 競合する operation を持たないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * この node の `_setError` は 4 形態の非 null 入力を受ける(いずれも公開 `error` shape は不変):
- *   1. synthetic な `{ message: "url is required." }`(`.name` 無し)— connect() の引数不備。
- *   2. synthetic な `{ message: "WebSocket is not connected." }`(`.name` 無し)— open 前の send()。
- *   3. caught された生の構築例外 `e`(`new WebSocket()` の同期 throw)。
- *   4. platform の WebSocket `error` Event(`Event`。`.name`/`.message` を持たない)。
- *
- * これらは shape がバラバラで、message からの分類は脆い。そこで呼び出し側が明示的な
- * taxonomy code を discriminator として渡す(storage の `deriveStorageErrorInfo(error, name)`
- * と同じ技法)。derive 側は synthetic / Event / Error を reverse-engineer せず、渡された
- * code で phase / recoverable を決め、message だけを防御的に抽出する。
- */
-
-/** 安定した websocket error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-ws>`. */
 declare const WCS_WEBSOCKET_ERROR_CODE: {
-    /** connect() の `url` 未指定 — 開始前の入力不備。retry では回復しない。 */
     readonly InvalidArgument: "invalid-argument";
-    /** open 前の send() — 接続が OPEN でない状態での送信。retry では回復しない(先に connect が要る)。 */
     readonly InvalidState: "invalid-state";
-    /**
-     * 接続の確立 / 維持に失敗(`new WebSocket()` の同期例外、または platform の error Event)。
-     * WebSocket のエラーは通常一過性で、再接続で回復しうる(recoverable=true)。
-     */
     readonly ConnectionError: "connection-error";
 };
 
@@ -332,4 +358,4 @@ declare global {
 }
 
 export { WCS_WEBSOCKET_ERROR_CODE, WcsWebSocket, WebSocketCore, bootstrapWebSocket, getConfig };
-export type { IWritableConfig, IWritableTagNames, WcsIoErrorInfo, WcsIoErrorPhase, WcsWsCommands, WcsWsCoreCommands, WcsWsCoreValues, WcsWsError, WcsWsInputs, WcsWsValues, WebSocketConnectOptions };
+export type { IWritableConfig, IWritableTagNames, WcsIoErrorInfo, WcsIoErrorPhase, WcsWsCloseInfo, WcsWsCommands, WcsWsCoreCommands, WcsWsCoreValues, WcsWsError, WcsWsInputs, WcsWsValues, WebSocketConnectOptions };

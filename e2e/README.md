@@ -47,6 +47,22 @@ npm test
 2. バインディングが動いた証拠となる UI (フェッチ結果の一覧行・ステータス文言など) の描画を待つ
 3. 収集したエラーが 0 件であることを assert する
 
+テストが落ちたとき、そのページの**落ちたリクエスト**が失敗の下に出ます (`collectErrors()` が
+`request failed` という添付にします):
+
+```
+attachment #1: request failed (text/plain)
+GET http://127.0.0.1:4173/packages/router/dist/auto.min.js (script): net::ERR_NO_BUFFER_SPACE
+```
+
+- 描画を待つテストは「element(s) not found」で止まり、3. に届きません。スクリプトが 1 本届かなかった
+  ページは、サーバーが返したままの姿で残ります。先にこの添付を見てください。
+- `net::ERR_NO_BUFFER_SPACE` は Windows がソケットの操作を断ったもので、アプリでもサーバーでも
+  ありません。手元の Windows では全体実行の約 6 回に 1 回、毎回別のテストで起きます
+  (docs/verification-practices-study.ja.md §4.3)。
+- 通ったテストには何も出ません。テストがわざと落とすリクエストも添付になりますが、見えるのは
+  そのテストが落ちたときだけです。1 ページにつき初めの 10 件まで。400 以上の応答は集めません。
+
 CDN 書き換え (下記) の対象は examples だけですが、fixture も同じ `serve.mjs` が配信するため
 `/packages/*/dist/` を直接参照します。どちらも**コミット済み dist ではなくワーキングツリーの
 dist** を見るので、`packages/*/src` を変更したら該当パッケージで `npm run build` してから
@@ -84,9 +100,23 @@ SSR) は、spec がそのサーバーを `WCS_LOCAL=1` で**ワーカーごと�
 (`router-i18n` / `router-spa` / `ssr` / `packages/state/examples/streams`)。
 `WCS_LOCAL=1` はデモのサーバー側で esm.run をローカルの dist に書き換える同じ手口です。
 
+`127.0.0.1` でつなぐ spec は `WCS_HOST=127.0.0.1` も渡し、デモのサーバーをそのアドレスで待たせます
+(`examples/shared/server.js` と、自分で `listen` する music-room・ssr・ssr-news・streams が読みます)。
+渡さないとサーバーは Node の既定の `::` で待ち、Windows では、同じポートを `127.0.0.1` か `0.0.0.0` で
+待つ別のプログラムがいても両方が起動して、`127.0.0.1` への要求はその相手が受けます。試験は「ページが白い」
+「404 が返る」と落ち、ポートの取り合いだとは分かりません (#891)。渡すと、相手が先にいれば spec は起動で
+止まり (`EADDRINUSE`)、相手が後から来れば相手のほうが起動できません。
+`localhost` でつなぐ spec (`localhost` と `127.0.0.1` を別のオリジンとして両方使う shift-desk・stamp-rally・
+state-field-report も) は `WCS_HOST=127.0.0.1,::1` を渡し、サーバーは両方で待ちます: ブラウザが `localhost` を
+どちらにつないでも (#891 の測定では Chromium と WebKit は `::1`、Firefox は `127.0.0.1`)、答えるのは例のサーバー
+です。カンマで並べた 2 つ目からは、それぞれ別のサーバーが待ち、要求をはじめのサーバーに渡します (自分で `listen`
+する city-library・community-hall・fw-inventory も読みます)。IPv6 の無い機械では `::1` を飛ばします。
+
 ブラウザに無い (または headless で使えない) プラットフォーム API は、spec が
 `page.addInitScript()` で差し替えるか (EyeDropper・Notification・wakeLock・センサー・
-MIDI)、Chromium の機能で与えます (カメラは `--use-fake-device-for-media-stream`、
+MIDI)、Chromium の機能で与えます (カメラは `--use-fake-device-for-media-stream` と、映像をソフトウェアで
+符号化させる `--disable-accelerated-video-encode` —— ハードウェアの符号化器は最初の映像まで約 1.8 秒かかり、
+それより短い録画はヘッダーだけの WebM になる (docs/verification-practices-study.ja.md §4.4)。
 権限と位置は Playwright のコンテキスト権限と geolocation エミュレーション。権限を指定
 しない headless の Permissions API は `prompt`、`permissions: []` は `denied`)。
 
@@ -171,8 +201,8 @@ happy-dom では再現しない挙動を対象にしています。
 | `io-move-row` | 並べ替えで動いた行の中の `<wcs-fetch>` が、進行中の要求を中断せず送り直しもしない（docs/timing-and-firing-contract.md §25）。`connectedMoveCallback` をブラウザが呼ぶのは `moveBefore()` のある実ブラウザだけ（Chromium・Firefox） |
 | `view-transition-route` / `view-transition-list` | 実 `document.startViewTransition` に対する遷移の開始回数と DOM の一回適用（router ルート差し替え / state リスト更新・auto naming） |
 | `audio-graph-poc` / `audio-offline` | Web Audio のグラフ配線とレンダリング (OfflineAudioContext) |
-| `arrival-order/*`（`arrival-order.spec.ts`） | 到着順の全列挙（docs/formal-methods-study.md §9）。ページが求めるもの（パッケージのスクリプト、state のファイル、ボリューム、部品の定義、最初の応答）を保留し、スクリプトのタグの並びのすべてと、その下で取りうる到着順のすべてを回して法則を確かめる: 最後に見えるものは順によらず同じ、最初の同期の勝者は表のとおり、コマンドは実行されるか報告される、ハンドラは 1 回。11 ページで 121 通り。罠のページ（誤りの目録の項目をそのまま書いたもの）の反例は期待値に固定してある。`ARRIVAL_DUMP=1` で順ごとの結果、`ARRIVAL_PACKAGES=<dir>` で別のビルドの dist |
-| `v5-migration`（`state-v5-migration.spec.ts`） | 5.0 の予告（4.34 の `v5-migration` の後付け、docs/migration-v5.md）のうち、実ブラウザでしか確かめられないもの: `#prevent` の無いフォームをブラウザが送ってページが読み直された後にも予告が出る（sessionStorage に覚えて、同じタブの次の読み込みで言う）、同じ id の別のオブジェクトを渡した一覧が行を作り直したと 1 回言う。fixture のフォームは、わざと `#prevent` を書いていない |
+| `arrival-order/*`（`arrival-order.spec.ts`） | 到着順の全列挙（docs/formal-methods-study.md §9）。ページが求めるもの（パッケージのスクリプト、state のファイル、ボリューム、部品の定義、最初の応答）を保留し、スクリプトのタグの並びのすべてと、その下で取りうる到着順のすべてを回して法則を確かめる: 最後に見えるものは順によらず同じ、最初の同期の勝者は表のとおり、コマンドは実行されるか報告される、ハンドラは 1 回。12 ページで 126 通り。罠のページ（誤りの目録の項目をそのまま書いたもの）の反例は期待値に固定してある。`ARRIVAL_DUMP=1` で順ごとの結果、`ARRIVAL_PACKAGES=<dir>` で別のビルドの dist |
+| `v5-defaults`（`state-v5-defaults.spec.ts`） | 5.0 の既定のうち、実ブラウザでしか確かめられないもの（docs/migration-v5.md）: `action` も `method` も無いフォームは `#prevent` が無くても送られず、ページは読み直されない。同じ id の別のオブジェクトを渡した一覧は、行の要素を残す。行と枝の中のカスタム要素は接続された後に入力を受け取り、`connectedCallback` で既定値から描く要素も state の値を見せる（ブラウザは行を複製するときに要素をアップグレードし、happy-dom は文書に入るまでしない）。fixture のフォームは、わざと `#prevent` を書いていない（4.34 は初めの 2 つを後付け `v5-migration` で予告した。後付けは 5.0 で無くなった） |
 
 ### 未対象の examples
 
@@ -191,3 +221,9 @@ happy-dom では再現しない挙動を対象にしています。
 `e2e/**` に触れる pull request と `workflow_dispatch` で実行されます。実行前に
 「src が dist より新しい」パッケージをツリーから検出して再ビルドするため、
 コミット済み dist が古くてもスイートは常にワーキングツリー相当を検証します。
+スイートは 3 つのジョブに分けて並列に走らせます（`--shard`）。手元で 1 つ分だけ走らせるには
+`npm test -- --shard=2/3`。落ちたテストの成果物は、ジョブごとに `playwright-report-<番号>` に入ります。
+
+PR では `package-lock.json` の Playwright（とそのブラウザ）で走ります。毎週日曜の実行だけは、その時点の
+最新の Playwright を入れて main で走らせ、失敗すると issue を開きます。手で走らせるときは
+`workflow_dispatch` の `playwright` に `latest` を選びます（docs/verification-practices-study.ja.md §4.8）。

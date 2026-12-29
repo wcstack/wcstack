@@ -302,6 +302,11 @@ describe("loadStateFile — 入力の失敗モード", () => {
     expect(() => loadStateFile(file)).toThrow(/syntax error/);
   });
 
+  it("BigInt リテラルのユニオンを数値 enum として変換する", () => {
+    const { schema } = schemaOf(`export default { code: 1n as -1n | 0n | 2n };`);
+    expect(schema.properties!.code).toEqual({ type: "number", enum: [-1, 0, 2] });
+  });
+
   it("--tsconfig: 明示指定を読む / 壊れていれば失敗する / 無ければ既定", () => {
     const cfg = tmp.write("cfg/tsconfig.json", JSON.stringify({ compilerOptions: { strict: false, target: "ES2020" } }));
     const file = tmp.write("cfg/state.ts", `export default { count: 0 };`);

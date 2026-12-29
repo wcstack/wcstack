@@ -1,4 +1,5 @@
 # state エンジン再設計 — アドレッシング試作の結果
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 計測日 2026-09-24。試作 `packages/state-next`（非公開パッケージ）、比較対象 `@wcstack/state` 3.3.0（main `a796d712`）。作業ブランチ `research/state-engine`。設計は [addressing-redesign.ja.md](./addressing-redesign.ja.md)、範囲と合否は同 §4（第 4 回で承認）。
 

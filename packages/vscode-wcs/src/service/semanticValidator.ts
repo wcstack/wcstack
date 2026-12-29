@@ -25,27 +25,22 @@
  * 添字がリテラル配列でない・パスが文字列リテラルでない場合は黙る（偽陽性ゼロ優先）。
  */
 
-import { findIgnoredRanges, parseLoadedScriptBlocks } from '../language/htmlParse.js';
-import { findAllBindAttributes, writesBack } from './bindingValidator.js';
-import { parseBindTextWithPositions } from '../core/parser/positionalParser.js';
+import { parseLoadedScriptBlocks } from '../language/htmlParse.js';
 import { getMessages } from '../core/messages.js';
 import { WcsDiagnostic, WcsDiagnosticCode } from '../core/diagnostics.js';
 import { accessorRow, analyzeCallableBodies, analyzeDeclarationSpans, analyzeOnHandlerSources, analyzeStatePaths, analyzeWatchHandlerSources, hasDefaultExportObject, isObjectLiteral, maskCommentsAndStrings } from './stateAnalyzer.js';
-import { suggestion } from './suggestion.js';
 import { AMBIENT_READ_SPELLING, collectGetterReads, collectThisMemberRefs, collectThisMemberRefsInValue, findAmbientRead, findInPlaceChanges, findLocationRead, findOwnThis, findRowFieldReads, moduleBindingNames, type MemberNameFilter, type ThisMemberRef } from './scriptAst.js';
-import type { WatchHandlerSource } from './stateAnalyzer.js';
 import { isOutOfRangeIndexRead, MAX_INDEX_PARAM } from './indexPath.js';
-import { countWildcardSegments, getResolvedForListPath, getRowShorthandForPath } from './forContext.js';
-import { buildReferenceIndex } from '../core/index/referenceIndex.js';
+import { countWildcardSegments } from './forContext.js';
+import { buildReferenceIndex, type IReferenceIndex } from '../core/index/referenceIndex.js';
 import { findBuiltinTagOccurrences } from './ioNodeValidator.js';
-import { BUILTIN_TAGS } from './generated/builtinTags.generated.js';
-import { ASSIGN_TAIL, PRE_INCDEC, ROOT_BRACKET } from './scriptPatterns.js';
-import { blankComments, literalArrayLength, literalString, splitCallArgs } from './scriptCallArgs.js';
+import { literalArrayLength, literalString, splitCallArgs } from './scriptCallArgs.js';
 import { hasRecursionWildcard } from './recursionPaths.js';
 import { REMOVED_DECLARATION_KEYS, removedApiReplacement, removedDeclarationReplacement } from './removedNames.js';
+import { boundWriteOf, collectBindingWrites, collectNestedWriteRoots, onHandlerStateParam, writtenUnderRows, type BindingWrite, type WrittenPathRecord } from './writeEvidence.js';
+import { validateUpdatedCallbackDemand } from './updatedCallbackValidator.js';
 
-/** ランタイム予約キー（@wcstack/state の manifest の reservedLifecycle）。4.0 は旧名 `$updatedCallback` を外した */
-const STATE_UPDATED_CALLBACKS: ReadonlySet<string> = new Set(['$renderedCallback']);
+export { onHandlerStateParam };
 
 /**
  * 4.0 で外れた旧名 → 正式名（@wcstack/state 3.2 で改名・4.0 で外した。要件 D4・B12）。API はメソッド呼び出し、
@@ -462,7 +457,8 @@ function validateGetterUntrackedReads(
 
 /**
  * 一覧の行のオブジェクトからの項目の読み（`wcs/getter-untracked-read`）。getter が `this.incomes` を読み、配列のメソッド
- * （`reduce` / `filter` / `map` …、`filter` の後の `reduce` も）の callback か `for…of` で行から `row.amount` を読む形
+ * （`reduce` / `filter` / `map` …、`filter` の後の `reduce` も）の callback か `for…of`、一覧を渡した `Object.groupBy` /
+ * `Map.groupBy` / `Array.from`、行のイテレータのメソッド（`values()`・`Iterator.from`）で行から `row.amount` を読む形
  * （findRowFieldReads）。追跡されるのは `incomes` だけで、行の項目をパスで書いても（`value: .amount` の束縛・
  * `this["incomes.0.amount"] = …`）getter は走り直さない: 行の追加と削除では合計が動くので気づきにくく、金額を打ち替えると
  * 合計は前の値のまま（Advent Calendar の制作の記録の `this.incomes.reduce(…)`、継ぎ目アプリ street-reports の
@@ -481,7 +477,7 @@ function validateGetterRowFieldReads(
   script: string,
   scriptStart: number,
   mountPath: string | null,
-  writtenPaths: () => readonly { path: string; inclusive: boolean; script: boolean }[],
+  writtenPaths: () => readonly WrittenPathRecord[],
   bindingWrites: () => readonly BindingWrite[],
   locale?: string,
 ): WcsDiagnostic[] {
@@ -510,111 +506,6 @@ function validateGetterRowFieldReads(
         severity: bound === undefined ? 'warning' : 'error',
       });
     }
-  }
-  return out;
-}
-
-/**
- * A written path (a numeric segment read as `*`) under the list's rows — the first `tracked` segments of `segments` —
- * that is the read `segments`, above it (a row replaced: `incomes.0`) or below it; the path as written, or undefined.
- */
-function writtenUnderRows(
-  segments: readonly string[],
-  tracked: number,
-  written: readonly { path: string; inclusive: boolean; script: boolean }[],
-): string | undefined {
-  return written.find(({ path, inclusive, script }) => {
-    // (a script's write; an inclusive one is a volume's mount path, not a row's field)
-    if (!script || inclusive) return false;
-    const w = path.split('.').map((s) => (/^\d+$/.test(s) ? '*' : s));
-    if (w.length <= tracked) return false;
-    const common = Math.min(w.length, segments.length);
-    for (let i = 0; i < common; i++) if (w[i] !== segments[i]) return false;
-    return true;
-  })?.path;
-}
-
-/**
- * A path a binding on the page writes by path (`wcs/getter-untracked-read` is an error when a getter reads it, or
- * below it, through a plain property access). `path` may hold `*` (a row's relative path in a `for:`).
- */
-interface BindingWrite {
-  readonly path: string;
-  /** The binding as written (`...: monthFetch`, `value: form.name`). */
-  readonly binding: string;
-  readonly tag: string;
-  /**
-   * false: `value:` / `checked:` on a custom element the lint has no contract for (a page's own element, `<yen-input>`)
-   * — it writes back when the element declares that output, which the lint cannot see here. Only the row-field rule
-   * takes these, as a warning's evidence.
-   */
-  readonly certain: boolean;
-}
-
-/**
- * The write in `writes` that sets the read `segments` or one of its ancestors below the tracked path (the first
- * `tracked` segments). A `*` in a written path stands for a numeric segment of the read.
- */
-function boundWriteOf(segments: readonly string[], tracked: number, writes: readonly BindingWrite[]): BindingWrite | undefined {
-  return writes.find((write) => {
-    const written = write.path.split('.');
-    if (written.length <= tracked || written.length > segments.length) return false;
-    return written.every((s, i) => s === segments[i] || (s === '*' && /^\d+$/.test(segments[i])));
-  });
-}
-
-/**
- * The paths the bindings on the page write by path — what makes `wcs/getter-untracked-read` certain. Narrower than
- * collectNestedWriteRoots (the warning's evidence): only a binding the runtime writes back with, read as the runtime
- * plans it.
- *   - a spread (`...: x`) on a built-in tag with a wcBindable: `x.<property>` for each of its outputs, but a member
- *     bound explicitly after the spread (last wins). An element whose declaration the lint does not have is skipped
- *   - a two-way binding (state's dom/plan.ts `isTwoWay` — `value` / `valueAsNumber` / `valueAsDate` of an `<input>`,
- *     `checked` of a checkbox or radio, `value` of `<select>` / `<textarea>`) and `radio:` / `checkbox:`
- *   - an output of a built-in tag (`value: x.y` on `<wcs-fetch>`)
- * `#ro` turns all of them off. A relative path in a `for:` row is expanded to the list's rows.
- */
-function collectBindingWrites(html: string, bindAttrName: string): BindingWrite[] {
-  const out: BindingWrite[] = [];
-  // the runtime reads nothing in a `data-wcs-ignore` element as bindings
-  const ignored = findIgnoredRanges(html, bindAttrName);
-  for (const attr of findAllBindAttributes(html, bindAttrName)) {
-    if (ignored.some(([start, end]) => attr.valueStart >= start && attr.valueStart < end)) continue;
-    const tag = attr.tagName ?? '';
-    const contract = BUILTIN_TAGS[tag];
-    const outputs = contract?.hasWcBindable === true ? contract.properties : null;
-    const bindings = parseBindTextWithPositions(attr.value);
-    bindings.forEach((binding, index) => {
-      const parsed = binding.parsed;
-      if (parsed === null || binding.pathRange === null) return;
-      let path = parsed.statePathName;
-      if (path.startsWith('.')) {
-        const at = attr.valueStart + binding.pathRange.start;
-        const list = getRowShorthandForPath(html, at, bindAttrName) === null
-          ? null
-          : getResolvedForListPath(html, at, bindAttrName);
-        if (list === null) return;
-        path = path === '.' ? `${list}.*` : `${list}.*.${path.slice(1)}`;
-      }
-      const write = (written: string, certain = true): void => {
-        out.push({ path: written, binding: binding.exprText, tag, certain });
-      };
-      if (parsed.bindingType === 'spread') {
-        if (outputs === null) return;
-        const later = new Set(bindings.slice(index + 1).flatMap((b) => (b.parsed?.bindingType === 'prop' ? [b.parsed.propName] : [])));
-        for (const output of outputs) if (!later.has(output)) write(`${path}.${output}`);
-        return;
-      }
-      if (parsed.propModifiers.includes('ro')) return;
-      if (parsed.bindingType === 'radio' || parsed.bindingType === 'checkbox') {
-        write(path);
-      } else if (parsed.bindingType === 'prop'
-        && (writesBack(attr, parsed.propName, parsed.propName) || outputs?.includes(parsed.propName) === true)) {
-        write(path);
-      } else if (parsed.bindingType === 'prop' && contract === undefined && tag.includes('-') && TWO_WAY_PROPS.has(parsed.propName)) {
-        write(path, false);
-      }
-    });
   }
   return out;
 }
@@ -676,8 +567,8 @@ function validateGetterClockReads(script: string, scriptStart: number, locale?: 
  * `scrollY`・`matchMedia(…)`・`navigator.onLine`・`document.documentElement.clientWidth`・`document.hidden` など
  * （一覧は scriptAst.ts の findAmbientRead）。どれも state ではないので依存として登録されず、getter はキャッシュした
  * 最初の値を返し続ける — 幅から列数を決める getter は、リサイズしても変わらない（継ぎ目アプリ town-archive）。
- * 文面は、束ねる要素（`<wcs-resize>` / `<wcs-media-query>` / `<wcs-network>`）か、要素の無い値（スクロール位置・
- * 可視性）は state に置いてイベントハンドラから書く形を言う。getter ごとに最初の 1 か所。
+ * 文面は、束ねる要素（`<wcs-resize>` / `<wcs-media-query>` / `<wcs-network>` / `<wcs-scroll>`）か、要素の無い値（可視性）は
+ * state に置いてイベントハンドラから書く形を言う。getter ごとに最初の 1 か所。
  */
 function validateGetterAmbientReads(script: string, scriptStart: number, locale?: string): WcsDiagnostic[] {
   if (!AMBIENT_READ_SPELLING.test(script)) return [];
@@ -698,21 +589,6 @@ function validateGetterAmbientReads(script: string, scriptStart: number, locale?
     });
   }
   return out;
-}
-
-/**
- * `$on` のハンドラが state を受ける第 1 引数の名前（`cardEvent(state, event) { … }` の `state`）。メソッド記法なら
- * 本体の前の引数リストから、値（function 式・アロー関数）ならその先頭から読む。読めなければ null。
- */
-export function onHandlerStateParam(script: string, handler: WatchHandlerSource): string | null {
-  if (handler.kind === 'body') {
-    // (the parameter list as the analyzer read it: a TypeScript return type may stand before the body)
-    if (handler.params !== undefined) return /^\s*([A-Za-z_$][\w$]*)/.exec(handler.params)?.[1] ?? null;
-    const head = script.slice(Math.max(0, handler.start - 400), handler.start);
-    return /\(\s*([A-Za-z_$][\w$]*)[^()]*\)\s*\{\s*$/.exec(head)?.[1] ?? null;
-  }
-  return /^\s*(?:async\s+)?(?:function\b[^(]*\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*=>)/.exec(handler.text)
-    ?.slice(1).find((name) => name !== undefined) ?? null;
 }
 
 /**
@@ -794,6 +670,7 @@ function validateInputNestedWrites(
   bindAttrName: string,
   nestedWriteRoots: () => ReadonlyMap<string, string>,
   locale?: string,
+  getRefIndex?: () => IReferenceIndex,
 ): WcsDiagnostic[] {
   const tags = findBuiltinTagOccurrences(html)
     .filter((occ) => {
@@ -804,7 +681,7 @@ function validateInputNestedWrites(
   if (tags.length === 0) return [];
   const msgs = getMessages(locale);
   const out: WcsDiagnostic[] = [];
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
+  const index = getRefIndex ? getRefIndex() : buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
   for (const occ of index.occurrences) {
     if (occ.kind !== 'path' || occ.source !== 'attribute' || occ.bindingType !== 'prop' || occ.propName === null) continue;
     if (occ.path.startsWith('.')) continue;
@@ -829,352 +706,6 @@ function validateInputNestedWrites(
     });
   }
   return out;
-}
-
-/** ランタイムの既定 two-way DOM プロパティ（書き戻しあり）。 */
-const TWO_WAY_PROPS = new Set(['value', 'checked']);
-/** `this["a.b"] = …` / `+=` / `++`（後置）と `++this["a.b"]`（前置）。ドットパス経由の入れ子書き込み。 */
-const BRACKET_WRITE = new RegExp(`${ROOT_BRACKET}${ASSIGN_TAIL}`, 'g');
-const PRE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${ROOT_BRACKET}`, 'g');
-/** `` this[`cart.${i}.quantity`] `` — テンプレートリテラルのキー（鏡像では中身が空白、群 1 が中身の範囲）。 */
-const TEMPLATE_BRACKET = String.raw`\bthis\s*(?:\?\.)?\s*\[\s*` + '`([^`]*)`' + String.raw`\s*\]`;
-const TEMPLATE_BRACKET_WRITE = new RegExp(`${TEMPLATE_BRACKET}${ASSIGN_TAIL}`, 'g');
-const PRE_TEMPLATE_BRACKET_INCDEC = new RegExp(`${PRE_INCDEC}${TEMPLATE_BRACKET}`, 'g');
-/** 置換（`${…}`）を `*` に読み替えた後のキーがパスとして読めるか（段の一部だけの置換 `item${i}` は読まない）。 */
-const TEMPLATE_KEY_PATH = /^[A-Za-z_][\w]*(?:\.(?:\*|[\w]+))*$/;
-
-/**
- * テンプレートリテラルのキーを、置換を `*` に読み替えたパスにする（`` `cart.${i}.quantity` `` →
- * `cart.*.quantity`）。段の一部だけの置換・`$` 始まり（API 名前空間）・入れ子の置換は読めないので null。
- */
-function templateKeyPath(raw: string): string | null {
-  if (raw.includes('`')) return null;
-  const path = raw.replace(/\$\{[^{}]*\}/g, '*');
-  return TEMPLATE_KEY_PATH.test(path) ? path : null;
-}
-
-/**
- * 入れ子書き込みの証拠があるルート（およびその全接頭辞）を集める。値は証拠になった書き込みの
- * パス（最初に見つけたもの。メッセージの例に使う）。
- * `wcs/getter-untracked-read` のゲート: `form.name` が書かれるなら `form` に証拠が付く。
- * `wcs/input-nested-write` も同じ証拠を使う: `cart.*.quantity` が書かれるなら `cart` に付く。
- *
- * 証拠として数える形（どれも `root.<sub>` への書き込みだと静的に断定できるもの）:
- *   - HTML: `value:` / `checked:` の prop バインド、`radio:` / `checkbox:`、spread `...: root`
- *     （spread は展開先のメンバーへ書く — `...: fetch` は `fetch.value` 等）
- *   - HTML: 組み込み wcs-* タグの出力プロパティへのバインド（`latitude: geo.lat`）
- *   - HTML: 上のどれかの、`for:` の行の中の相対パス（`value: .quantity` は `cart.*.quantity`）
- *   - script: `this["a.b"] = …`（複合代入・増減含む）、`` this[`a.${i}.b`] = … ``（置換は `*`）、
- *     `$setAll("a.…")`、`$update("a.…", [...], fn)`、値付き `$resolve("a.…", [...], v)`
- *   - `<wcs-state mount="a.b">` ボリューム（そのサブツリーは `a.b.*` への書き込み）
- * 数えない形: `textContent:` / mustache（読み）、ルート自身へのバインド（`typedParams: params` は
- * 丸ごと置換）、`this.a.b = …`（素のプロパティ書き込み — 反応しないので wcs/nested-assign が error にする）。
- * 精度の割り切り: `value#ro:` の `#ro` は索引に載らないので value と同じに数える（丸ごと置換と
- * `#ro` が同居するときだけ余計に出る）。
- */
-function collectNestedWriteRoots(
-  html: string,
-  stateTagName: string,
-  bindAttrName: string,
-  blocks: readonly { content: string; mountPath: string | null }[],
-  /** The written paths themselves, each once (`inclusive`: and everything under it). */
-  written: { path: string; inclusive: boolean; script: boolean }[] = [],
-): Map<string, string> {
-  const roots = new Map<string, string>();
-  // (the written paths say where they were found: the row-field rule takes only the script's — its bindings come from
-  // collectBindingWrites, which reads `#ro` and which elements write back)
-  let script = false;
-  const addPrefixes = (path: string, inclusive: boolean): void => {
-    written.push({ path, inclusive, script });
-    const segments = path.split('.');
-    const last = inclusive ? segments.length : segments.length - 1;
-    const example = inclusive ? `${path}.*` : path;
-    for (let i = 1; i <= last; i++) {
-      const prefix = segments.slice(0, i).join('.');
-      if (!roots.has(prefix)) roots.set(prefix, example);
-    }
-  };
-
-  // HTML 側。組み込みタグの範囲を先に取り、出現のオフセットで所属タグを引く
-  const tags = findBuiltinTagOccurrences(html).map((occ) => ({
-    contract: BUILTIN_TAGS[occ.tagName],
-    start: occ.tagStart,
-    end: occ.attrsStart + occ.attrsText.length,
-  }));
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
-  for (const occ of index.occurrences) {
-    if (occ.kind !== 'path' || occ.source !== 'attribute') continue;
-    // 行の中の相対パスは、囲む `for:` のリストの行へ展開する（`.quantity` → `cart.*.quantity`）。
-    // ランタイムが拒む `for:` の中（getRowShorthandForPath が null）の行は存在しないので数えない。
-    let path = occ.path;
-    if (path.startsWith('.')) {
-      const list = getRowShorthandForPath(html, occ.pathRange.start, bindAttrName) === null
-        ? null
-        : getResolvedForListPath(html, occ.pathRange.start, bindAttrName);
-      if (list === null) continue;
-      path = path === '.' ? `${list}.*` : `${list}.*.${path.slice(1)}`;
-    }
-    if (occ.bindingType === 'spread') { addPrefixes(path, true); continue; }
-    if (occ.bindingType === 'radio' || occ.bindingType === 'checkbox') { addPrefixes(path, false); continue; }
-    if (occ.bindingType !== 'prop' || occ.propName === null) continue;
-    if (TWO_WAY_PROPS.has(occ.propName)) { addPrefixes(path, false); continue; }
-    const at = occ.exprRange.start;
-    const tag = tags.find((t) => t.start <= at && at <= t.end);
-    if (tag?.contract?.hasWcBindable && tag.contract.properties.includes(occ.propName)) addPrefixes(path, false);
-  }
-
-  // script 側
-  script = true;
-  for (const block of blocks) {
-    if (block.mountPath !== null) addPrefixes(block.mountPath, true);
-    // 検出は鏡像（コメント・文字列の中身を空白化）、値の読み出しは原文から（上と同じ規約）
-    const scan = maskCommentsAndStrings(block.content);
-    for (const regex of [BRACKET_WRITE, PRE_BRACKET_INCDEC]) {
-      regex.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      // `this["a.b"] = …` のキーは引用符の中なので、鏡像では空白 — 原文から切り出す
-      while ((match = regex.exec(scan)) !== null) {
-        const keyStart = match.index + match[0].search(/["']/) + 1;
-        addPrefixes(block.content.slice(keyStart, keyStart + match[1].length), false);
-      }
-    }
-    for (const regex of [TEMPLATE_BRACKET_WRITE, PRE_TEMPLATE_BRACKET_INCDEC]) {
-      regex.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = regex.exec(scan)) !== null) {
-        const keyStart = match.index + match[0].indexOf('`') + 1;
-        const path = templateKeyPath(block.content.slice(keyStart, keyStart + match[1].length));
-        if (path !== null) addPrefixes(path, false);
-      }
-    }
-    // `$on` のハンドラは state を第 1 引数で受ける（`handler(state, event)`）: `state["board.cards"] = …` も同じ証拠。
-    // SSE・WebSocket のデータが着く所（docs/seam-apps.md、state-collab-board — lint が黙っていた）
-    for (const handler of analyzeOnHandlerSources(block.content)) {
-      const param = onHandlerStateParam(block.content, handler);
-      if (param === null) continue;
-      const name = param.replace(/\$/g, '\\$');
-      const region = { start: handler.start, end: handler.start + handler.text.length };
-      const bracket = `\\b${name}\\s*(?:\\?\\.)?\\s*\\[\\s*["']([^"']+)["']\\s*\\]`;
-      const template = `\\b${name}\\s*(?:\\?\\.)?\\s*\\[\\s*` + '`([^`]*)`' + String.raw`\s*\]`;
-      for (const [pattern, quote] of [[bracket, /["']/], [template, /`/]] as const) {
-        for (const regex of [new RegExp(`${pattern}${ASSIGN_TAIL}`, 'g'), new RegExp(`${PRE_INCDEC}${pattern}`, 'g')]) {
-          let match: RegExpExecArray | null;
-          const part = scan.slice(region.start, region.end);
-          while ((match = regex.exec(part)) !== null) {
-            const keyStart = region.start + match.index + match[0].search(quote) + 1;
-            const raw = block.content.slice(keyStart, keyStart + match[1].length);
-            const path = quote.source === '`' ? templateKeyPath(raw) : raw;
-            if (path !== null) addPrefixes(path, false);
-          }
-        }
-      }
-    }
-    API_CALL.lastIndex = 0;
-    let call: RegExpExecArray | null;
-    while ((call = API_CALL.exec(scan)) !== null) {
-      const api = call[1];
-      if (api === 'getAll') continue;
-      const parsed = splitCallArgs(block.content, call.index + call[0].length);
-      if (parsed === null) continue;
-      API_CALL.lastIndex = parsed.end;
-      const path = parsed.args.length > 0 ? literalString(parsed.args[0]) : null;
-      if (path === null) continue;
-      if (api === 'setAll' || api === 'update' || parsed.args.length >= 3) addPrefixes(path, false);
-    }
-  }
-  return roots;
-}
-
-/** A string literal `$renderedCallback` compares with what it was given (`paths`): the path, and where it starts. */
-interface PathTest {
-  readonly path: string;
-  /** `p.startsWith("items.")`: the literal is a prefix (a trailing `.` dropped). */
-  readonly prefix: boolean;
-  /** The offset of the literal's text (inside the quotes) in the body. */
-  readonly at: number;
-}
-
-const STRING = String.raw`(["'])((?:\\.|(?!\1)[^\\\n])*)\1`;
-const NAME = String.raw`[$A-Za-z_][$\w]*`;
-
-/**
- * The string literals `$renderedCallback(paths)` tests `paths` with — only those: a string compared with something else
- * (`const first = FIELDS.find((k) => errs[k]); if (first === "branch") …`) is not a path test, and reading it as one
- * reported a path "never in paths" with a did-you-mean (the city-library seam app).
- *
- *   - `paths.includes("x")` / `.indexOf("x")` / `.lastIndexOf("x")` / `.has("x")`, through an alias too
- *     (`const set = new Set(paths)`, `const list = [...paths]`, `Array.from(paths)`, `const p2 = paths`)
- *   - an element of `paths` — a callback's parameter (`paths.some((p) => p === "x")`, `.find` / `.filter` / `.forEach` / …)
- *     or a loop variable (`for (const p of paths)`) — compared with `===` / `!==` / `==` / `!=`, in a `case "x":` of a
- *     `switch (p)`, or as a prefix (`p.startsWith("x.")`)
- *
- * `body` has its comments blanked (the strings kept: they are what is looked for).
- */
-function findPathTests(body: string, param: string): PathTest[] {
-  const esc = (name: string): string => name.replace(/\$/g, '\\$');
-  // the names that hold the paths: the parameter and its aliases
-  const holders = new Set([param]);
-  for (let grew = true; grew;) {
-    grew = false;
-    const alt = [...holders].map(esc).join('|');
-    const alias = new RegExp(String.raw`\b(?:const|let|var)\s+(${NAME})\s*=\s*(?:new\s+Set\s*\(\s*(?:${alt})\s*\)|\[\s*\.\.\.\s*(?:${alt})\s*\]|Array\.from\s*\(\s*(?:${alt})\s*\)|(?:${alt}))\s*(?:[;\n]|$)`, 'g');
-    for (const m of body.matchAll(alias)) {
-      if (!holders.has(m[1])) { holders.add(m[1]); grew = true; }
-    }
-  }
-  const held = [...holders].map(esc).join('|');
-  const out: PathTest[] = [];
-  // every pattern below captures the literal's quote and text, and nothing else
-  const push = (m: RegExpMatchArray, prefix: boolean, base = 0): void => {
-    const [whole, quote, literal] = m as unknown as [string, string, string];
-    const at = base + (m.index as number) + whole.lastIndexOf(quote + literal) + 1;
-    out.push({ path: prefix ? literal.replace(/\.$/, '') : literal, prefix, at });
-  };
-  // paths.includes("x") and the like
-  for (const m of body.matchAll(new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:includes|indexOf|lastIndexOf|has)\s*\(\s*${STRING}`, 'g'))) {
-    push(m, false);
-  }
-  // the elements' names: a callback's parameter, a loop variable
-  const elements = new Set<string>();
-  const callback = new RegExp(String.raw`\b(?:${held})\s*(?:\?\.|\.)\s*(?:some|every|find|findIndex|findLast|findLastIndex|filter|forEach|map|flatMap)\s*\(\s*(?:async\s+)?(?:function\b\s*(?:${NAME})?\s*)?\(?\s*(${NAME})`, 'g');
-  for (const m of body.matchAll(callback)) elements.add(m[1]);
-  for (const m of body.matchAll(new RegExp(String.raw`\bfor\s*\(\s*(?:const|let|var)\s+(${NAME})\s+of\s+(?:${held})\s*\)`, 'g'))) elements.add(m[1]);
-  if (elements.size > 0) {
-    const el = [...elements].map(esc).join('|');
-    const compares = [
-      new RegExp(String.raw`(?<![\w$.])(?:${el})\s*[!=]==?\s*${STRING}`, 'g'),
-      new RegExp(String.raw`${STRING}\s*[!=]==?\s*(?:${el})(?![\w$])`, 'g'),
-    ];
-    for (const regex of compares) {
-      for (const m of body.matchAll(regex)) push(m, false);
-    }
-    for (const m of body.matchAll(new RegExp(String.raw`(?<![\w$.])(?:${el})\s*(?:\?\.|\.)\s*startsWith\s*\(\s*${STRING}`, 'g'))) push(m, true);
-    for (const m of body.matchAll(new RegExp(String.raw`\bswitch\s*\(\s*(?:${el})\s*\)\s*\{`, 'g'))) {
-      const open = (m.index as number) + m[0].length - 1;
-      const block = body.slice(open, matchingBrace(body, open));
-      for (const c of block.matchAll(new RegExp(String.raw`\bcase\s+${STRING}\s*:`, 'g'))) push(c, false, open);
-    }
-  }
-  return out.sort((a, b) => a.at - b.at);
-}
-
-/** The offset of the `}` that closes the `{` at `open` (strings skipped; the end of the text if unclosed). */
-function matchingBrace(text: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"' || ch === "'" || ch === '`') {
-      for (i++; i < text.length && text[i] !== ch; i++) if (text[i] === '\\') i++;
-    } else if (ch === '{') {
-      depth++;
-    } else if (ch === '}' && --depth === 0) {
-      return i;
-    }
-  }
-  return text.length;
-}
-
-/**
- * `$renderedCallback` が「どのバインディングにも現れないパス」を判定に使っていないか。
- *
- * `$renderedCallback` は **binding 駆動**で、live binding が適用された path しか報告しない。
- * したがって「表示用の要素が購読の実体になる」＝ その要素を消すとプログラムの意味論が
- * 変わる、という事故が起きる（`examples/state-intersect-scroll` の README に記録された
- * 実例: 表示専用の `<b data-wcs="textContent: $streamStatus.pageResult">` を消したら
- * フィードの commit が止まった）。ここはその形の静的検出。
- *
- * 判定は「そのパスが state の宣言に実在し、かつこのドキュメントのどこにもバインドが無い」
- * ときのみ。どちらかが分からなければ黙る（偽陽性ゼロ優先）。
- */
-function validateUpdatedCallbackDemand(
-  html: string,
-  stateTagName: string,
-  bindAttrName: string,
-  locale?: string,
-): WcsDiagnostic[] {
-  // bind-component の中のスクリプトはランタイムが読まない（wcs/bind-component-source）
-  const blocks = parseLoadedScriptBlocks(html, stateTagName);
-  if (blocks.length === 0) return [];
-  const hasCallback = blocks.some((block) => [...STATE_UPDATED_CALLBACKS].some((name) => block.content.includes(name)));
-  if (!hasCallback) return [];
-
-  const msgs = getMessages(locale);
-  const boundPaths = collectBoundPaths(html, stateTagName, bindAttrName);
-  const out: WcsDiagnostic[] = [];
-
-  for (const block of blocks) {
-    const callback = analyzeCallableBodies(block.content)
-      .find((entry) => STATE_UPDATED_CALLBACKS.has(entry.name) && entry.kind === 'method');
-    if (callback === undefined) continue;
-    // ボリューム（mount=）の $renderedCallback は 4.0 では接ぎ木を拒まれる（console.error。3.x は自分の接頭辞配下の
-    // 更新を相対パスで届けて実行した）ので、この「走らない分岐」の検査の対象外
-    if (block.mountPath !== null) continue;
-    // the name the paths come in as (`$renderedCallback(paths)`); without one, nothing in the body tests them
-    const param = new RegExp(String.raw`^\s*\(\s*(${NAME})\s*[,)=]`).exec(block.content.slice(callback.end, callback.bodyStart))?.[1];
-    if (param === undefined) continue;
-    const declared = new Set(analyzeStatePaths(block.content).map((p) => p.path));
-    const bound = boundPaths;
-    // ここだけは `blankComments`（コメントだけ潰す）が正しい — 探しているのが
-    // `paths.includes("form.name")` の**文字列リテラルそのもの**なので、
-    // `maskCommentsAndStrings` を使うと検査対象のパスごと消える
-    const body = blankComments(callback.body);
-    const reported = new Set<string>();
-    for (const test of findPathTests(body, param)) {
-      const path = test.path;
-      if (path.length === 0 || reported.has(path)) continue;
-      // a prefix (`p.startsWith("items.")`) is met by any path under it
-      const under = (p: string): boolean => p === path || p.startsWith(`${path}.`);
-      if (test.prefix ? [...bound].some(under) : bound.has(path)) continue;
-      // A path the state does not have is never in `paths` either: reported only beside a near one it has (a typo —
-      // `items.*.onn`, `labell`), as a string of another kind may be compared here too (7GUIs evaluation)
-      let message: string;
-      if (test.prefix ? [...declared].some(under) : declared.has(path)) {
-        message = msgs.updatedCallbackUnbound(path);
-      } else {
-        const near = suggestion(path, [...declared, ...bound], msgs);
-        if (near === '') continue;
-        message = msgs.updatedCallbackUnknownPath(path) + near;
-      }
-      reported.add(path);
-      // レンジはリテラル本体（引用符の内側。前置の検査は末尾の `.` を除く）
-      out.push({
-        code: WcsDiagnosticCode.UpdatedCallbackUnbound,
-        start: block.contentStart + callback.bodyStart + test.at,
-        end: block.contentStart + callback.bodyStart + test.at + path.length,
-        message,
-        severity: 'warning',
-      });
-    }
-  }
-  return out;
-}
-
-/**
- * このドキュメントでバインドされている state パスを集める（v2: 1 root 1 ツリー）。
- *
- * 正本パーサ経由の参照インデックスを使う。for 短縮パス（`.label`）は
- * インデックスに**字句どおり**載る仕様なので、ここで囲みテンプレートを見て
- * 展開してから登録する（ランタイム: structural/expandShorthandPaths.ts）。
- */
-function collectBoundPaths(
-  html: string,
-  stateTagName: string,
-  bindAttrName: string,
-): Set<string> {
-  const bound = new Set<string>();
-  const index = buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName });
-  for (const occurrence of index.occurrences) {
-    bound.add(occurrence.path);
-    if (!occurrence.path.startsWith('.')) continue;
-    // the list the innermost for renders, its relative fors joined from the outside in (`for: rows` →
-    // `for: .cells` → `rows.*.cells`): `if: .editing` there is `rows.*.cells.*.editing`
-    const forPath = getResolvedForListPath(html, occurrence.pathRange.start, bindAttrName);
-    if (forPath === null) continue;
-    bound.add(
-      occurrence.path === '.' ? `${forPath}.*` : `${forPath}.*.${occurrence.path.slice(1)}`,
-    );
-  }
-  return bound;
 }
 
 /** `$` の次が数字の名前（`$1`・`$0`・`$129`・`$1x`）。 */
@@ -1232,9 +763,6 @@ function hasOutOfRangeIndexName(script: string): boolean {
 }
 
 /**
- * HTML 内の `<wcs-state>` スクリプトから意味論的な取り違えを検出する。
- */
-/**
  * `wcs/on-handler-this`（error）: `$on` のハンドラの中の `this.…`。ランタイムは `$on` のハンドラを
  * `handler(state, event, …)` と呼ぶ（engine.ts の deliver）ので `this` は undefined — `$watch` や
  * メソッドの書き方で書くと、呼ばれたときに例外になる。router-auth と state-collab-board の初めての作者が
@@ -1261,6 +789,9 @@ function validateOnHandlerThis(script: string, scriptStart: number, locale?: str
   return out;
 }
 
+/**
+ * HTML 内の `<wcs-state>` スクリプトから意味論的な取り違えを検出する。
+ */
 export function validateSemantics(
   html: string,
   stateTagName: string = 'wcs-state',
@@ -1269,12 +800,14 @@ export function validateSemantics(
 ): WcsDiagnostic[] {
   const out: WcsDiagnostic[] = [];
   const blocks = parseLoadedScriptBlocks(html, stateTagName);
-  // 入れ子書き込みの証拠はドキュメント単位で 1 回だけ集める（必要になるまで作らない）
+  // 参照インデックスと入れ子書き込みの証拠はドキュメント単位で 1 回だけ構築する（遅延）
+  let refIndex: IReferenceIndex | null = null;
+  const getRefIndex = (): IReferenceIndex => (refIndex ??= buildReferenceIndex(html, { bindAttribute: bindAttrName, stateTagName }));
   let nestedWrites: { roots: Map<string, string>; paths: { path: string; inclusive: boolean; script: boolean }[] } | null = null;
   const getNestedWrites = (): NonNullable<typeof nestedWrites> => {
     if (nestedWrites === null) {
       const paths: { path: string; inclusive: boolean; script: boolean }[] = [];
-      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths), paths };
+      nestedWrites = { roots: collectNestedWriteRoots(html, stateTagName, bindAttrName, blocks, paths, getRefIndex), paths };
     }
     return nestedWrites;
   };
@@ -1298,7 +831,7 @@ export function validateSemantics(
     out.push(...validateOnHandlerThis(block.content, block.contentStart, locale));
     out.push(...validateInPlaceChanges(block.content, block.contentStart, locale));
   }
-  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale));
-  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale));
+  out.push(...validateInputNestedWrites(html, stateTagName, bindAttrName, getNestedWriteRoots, locale, getRefIndex));
+  out.push(...validateUpdatedCallbackDemand(html, stateTagName, bindAttrName, locale, getRefIndex));
   return out;
 }

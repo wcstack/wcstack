@@ -217,9 +217,15 @@ export class CredentialCore extends EventTarget {
     }));
   }
 
-  private _setError(error: any): void {
-    if (this._error === error) return;
+  // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+  // first, and `error` only while it is still the element's: a listener of the first
+  // event may have started the next operation, which cleared both by then
+  // (async-io-node-guidelines.md §3.3).
+  private _setError(error: any, info: WcsIoErrorInfo | null): void {
+    const changed = this._error !== error;
     this._error = error;
+    this._commitErrorInfo(info);
+    if (!changed || this._error !== error) return;
     this._target.dispatchEvent(new CustomEvent("wcs-credential:error", {
       detail: error,
       bubbles: true,
@@ -235,14 +241,14 @@ export class CredentialCore extends EventTarget {
     }));
   }
 
-  // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-  // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-  // sync with `error`. Each failure builds a fresh object (reference guard passes);
-  // the clear path passes null (suppresses a redundant null→null per call start).
-  private _setErrorInfo(code: string, phase: WcsIoErrorPhase, recoverable: boolean, message: string, capabilityId?: string): void {
-    this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+  // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+  private _fail(error: any, code: string, phase: WcsIoErrorPhase, recoverable: boolean, message: string, capabilityId?: string): void {
+    this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
   }
 
+  // Called only from `_setError`, which writes the two together. Each failure builds a
+  // fresh object (the reference guard passes); the clear path passes null (suppresses a
+  // redundant null→null at every start).
   private _commitErrorInfo(info: WcsIoErrorInfo | null): void {
     if (this._errorInfo === info) return;
     this._errorInfo = info;
@@ -281,13 +287,14 @@ export class CredentialCore extends EventTarget {
     this._commitStep(ticket, () => this._setLoading(true));
     // Reset the previous outcome before starting so a stale cancelled/error/
     // errorInfo does not linger into this call's result.
-    this._commitStep(ticket, () => {
-      this._commitErrorInfo(null);
-      this._setError(null);
-      this._setCancelled(false);
-    });
+    this._commitStep(ticket, () => this._setError(null, null));
+    this._commitStep(ticket, () => this._setCancelled(false));
 
     try {
+      // A listener of those events started the next get()/store() or disposed of the
+      // element: ask the browser nothing. It cannot be asked to forget it (no signal),
+      // and its answer could be the next one's refusal.
+      if (!this._lane.canCommit(ticket)) return null;
       const value = await op();
       // Terminal CAS: a stale (superseded / dispose-invalidated) completion loses
       // the claim and is dropped without writing state.
@@ -299,7 +306,6 @@ export class CredentialCore extends EventTarget {
       // stopped by the commit guard rather than clobbering the newer op.
       this._commitStep(ticket, () => this._setValue(value));
       this._commitStep(ticket, () => this._setLoading(false));
-      this._lane.finalize(ticket);
       return value;
     } catch (e: any) {
       const cancelled = this._isCancellation(e);
@@ -311,13 +317,14 @@ export class CredentialCore extends EventTarget {
           this._setCancelled(true);
         } else {
           const norm = this._normalizeError(e);
-          this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
-          this._setError(norm);
+          this._fail(norm, WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
         }
       });
       this._commitStep(ticket, () => this._setLoading(false));
-      this._lane.finalize(ticket);
       return null;
+    } finally {
+      // Also when superseded: the lane keeps nothing of an operation that is over.
+      this._lane.finalize(ticket);
     }
   }
 
@@ -332,14 +339,12 @@ export class CredentialCore extends EventTarget {
     const availability = this.platformAssessment.availability;
     if (availability.get(CredentialCore.CONTAINER_CAPABILITY) !== "available") {
       const message = "Credential Management API is not supported in this browser.";
-      this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.CONTAINER_CAPABILITY);
-      this._setError({ message });
+      this._fail({ message }, WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.CONTAINER_CAPABILITY);
       return false;
     }
     if (needsPasswordCredential && availability.get(CredentialCore.PASSWORD_CAPABILITY) !== "available") {
       const message = "Password credentials are not supported in this browser.";
-      this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.PASSWORD_CAPABILITY);
-      this._setError({ name: "NotSupportedError", message });
+      this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.PASSWORD_CAPABILITY);
       return false;
     }
     return true;
@@ -359,8 +364,7 @@ export class CredentialCore extends EventTarget {
       options !== null && typeof options === "object" ? options : {};
     if ("publicKey" in request) {
       const message = "WebAuthn (publicKey) is out of scope for @wcstack/credential v1. Use a dedicated WebAuthn node instead.";
-      this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
-      this._setError({ name: "NotSupportedError", message });
+      this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
       return null;
     }
 
@@ -384,8 +388,7 @@ export class CredentialCore extends EventTarget {
   async store(credential: StorableCredential | WcsPasswordCredentialData): Promise<Credential | null> {
     if ((credential as { type?: unknown } | null)?.type === "public-key") {
       const message = "WebAuthn (publicKey) credentials are out of scope for @wcstack/credential v1. Use a dedicated WebAuthn node instead.";
-      this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
-      this._setError({ name: "NotSupportedError", message });
+      this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
       return null;
     }
 
@@ -448,13 +451,11 @@ export class CredentialCore extends EventTarget {
     try {
       await (credentials as CredentialsContainer).preventSilentAccess();
       if (generation !== this._lane.ownerGeneration) return;
-      this._commitErrorInfo(null);
-      this._setError(null);
+      this._setError(null, null);
     } catch (e) {
       if (generation !== this._lane.ownerGeneration) return;
       const norm = this._normalizeError(e);
-      this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
-      this._setError(norm);
+      this._fail(norm, WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
     }
   }
 }

@@ -24,5 +24,5 @@ hooks.load = (names) => load(names).then(installFeatures);
 // an async module script may run while the document is still being parsed
 if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
 const root = document.querySelector(`${config.tagNames.state}:not([mount]):not([bind-component])`);
-installFeatures(await load(root?.getAttribute("features")?.split(/\s+/).filter(Boolean) ?? []));
+installFeatures(await load(root?.getAttribute("features")?.match(/\S+/g) ?? []));
 bootstrapState();

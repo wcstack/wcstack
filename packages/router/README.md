@@ -136,7 +136,7 @@ Put a structural template (`for:` / `if:`) inside an element of the route body, 
 
 The router marks where a stamped route body ends with a comment, `<!--@@wcs-route-end:<path>-->` (the same marker SSR uses), and on exit takes everything from the route's placeholder up to it along — the route's own nodes and whatever was rendered among them since, such as the rows or branch a top-level template rendered — and puts it all back on the next entry. A node your own code inserts between those two comments goes and comes back with the route; one you moved out of the route body (a dialog moved to `<body>`) is taken back into it on exit, as before. What comes back is what was taken out: a top-level node your code removed from the route body (a dismissed notice) stays removed on the next entry. The marker is a comment, so `wcs-outlet:empty` is unaffected.
 
-**Exception: switch it with state (`<template data-wcs="if: …">`) when the DOM must stay in the document across the navigation.** Leaving a route removes its body from the document, and entering puts the same nodes back. What the nodes hold survives (a half-filled form keeps its input), but what needs them to stay connected does not: a `<video>` stops playing (one already in Picture-in-Picture plays on in Chromium's small window, and not in every browser — a video that must go on across pages lives outside the router, with its `<wcs-pip>`), an element that is fullscreen or holds the pointer lock leaves both, a scrolled list loses its scroll position (in Chromium and WebKit), and a component that tears down in `disconnectedCallback` starts over. Keep such content outside the router, bound to a state flag that the router's `routeName` / `typedParams` outputs set, and leave the route element empty (or holding only `<wcs-head>`).
+**Exception: switch it with state (`<template data-wcs="if: …">`) when the DOM must stay in the document across the navigation.** Leaving a route removes its body from the document, and entering puts the same nodes back. What the nodes hold survives (a half-filled form keeps its input), but what needs them to stay connected does not: a `<video>` stops playing (one already in Picture-in-Picture plays on in Chromium's small window, and not in every browser — a video that must go on across pages lives outside the router, with its `<wcs-pip>`), an element that is fullscreen or holds the pointer lock leaves both, a scrolled list loses its scroll position (in Chromium and WebKit), and a component that tears down in `disconnectedCallback` starts over — on a parameter-only navigation too (`/node/1` → `/node/2`), so a page drawn as thousands of components (a tree of them) is disconnected and connected again on every change of the parameter. Keep such content outside the router, bound to a state flag that the router's `routeName` / `typedParams` outputs set, and leave the route element empty (or holding only `<wcs-head>`).
 
 **The state outlives the route.** A route's body is taken out and put back, and `@wcstack/state` keeps one state for the document: the keys a page wrote — its selection, its search text, the record it last showed — are still there when the user comes back, and while the next record loads the previous one is still in the state (on `/reports/51`, report 50 until 51 arrives). Nothing reports it. A framework whose pages unmount forgets all of this by itself; here the page resets what it should forget, where it is entered or left — bind the router's `routeName` into the state and watch it:
 
@@ -325,12 +325,13 @@ interface IGuardContext {          // frozen snapshot of the match being entered
 | an object | Enter the route **and** commit the object as `<wcs-router>.data` (a loader — see below). When several guards on the chain return objects they are shallow-merged parent → child. |
 | a non-empty string | Cancel and redirect to that absolute path — a **dynamic** redirect target. It wins over the `guard` attribute. |
 | `false` (or any other falsy value: `undefined`, `null`, `""`) | Cancel and redirect to the path in the `guard` attribute. |
+| it throws, or its promise rejects | Since 5.0: as `false`, and what was thrown is reported with `console.error` (`[wcs/guard-failed]`). Up to 4.x the navigation failed: the URL had changed, and the page before stayed (a blank page on a direct load). |
 
 A cancelled navigation commits nothing and fires nothing, whichever way it was cancelled.
 
 #### GuardHandler (wcs-guard-handler)
 
-Place as a child of `<wcs-route>` to declaratively define a guard decision function. Export the function as the `default export` from a `<script type="module">`. The `<wcs-guard-handler>` element itself is removed from the DOM after parsing.
+Place as a child of `<wcs-route>` to declaratively define a guard decision function. Export the function as the `default export` from a `<script type="module">` — or, since 5.0, from a file named by `src`. The `<wcs-guard-handler>` element itself is removed from the DOM after parsing.
 
 ```html
 <wcs-route path="/dashboard" guard="/login">
@@ -345,6 +346,7 @@ Place as a child of `<wcs-route>` to declaratively define a guard decision funct
 </wcs-route>
 ```
 
+- **In a file** — since 5.0: `<wcs-guard-handler src="./guard.js"></wcs-guard-handler>`, with the function as the file's `default export`. `src` resolves against the document's base URL (`<base href>`, else the page), as `<wcs-state src>` does, and the file's own relative `import`s resolve against the file. With both, `src` is used. A file that cannot be loaded is reported with `console.error` and closes the route, as an inline guard does
 - The handler enables guard handling by itself, and every navigation into the route waits for it — the first one included. The `guard` attribute is the redirect for a falsy result (default `/`)
 - If the function returns `false`, navigation is cancelled and the user is redirected to the `guard` path; a non-empty string redirects there instead (e.g. `` return `/login?next=${encodeURIComponent(toPath)}` ``). `toPath` has no query string: rebuild it from the third argument's `searchParams` when the target needs it (`new URLSearchParams(searchParams)`)
 - A redirect **replaces** the history entry of the cancelled navigation, so Back does not lead to the guarded URL (and straight back to the redirect). It is not logged — it is what the guard is for. Guards that keep redirecting each other are stopped after 10 redirects in a row, with an error naming the last one. A `navigate()` / `replace()` whose navigation is redirected rejects with an `AbortError`
@@ -355,10 +357,10 @@ Place as a child of `<wcs-route>` to declaratively define a guard decision funct
 - The third argument carries the match being entered (`params` / `typedParams` / `searchParams` / `routeName`); `toPath` / `fromPath` are basename-sliced paths
 - It guards the `<wcs-route>` it is inside, wherever it sits there — before or after the nested routes, or inside an element. A parent's guard runs for every navigation into its child routes too
 - Outside any `<wcs-route>` it is reported with `console.error` (`[wcs/guard-handler-ignored]`). If it follows a route at the same level, it keeps guarding that route, as it did before 4.3 — move it inside. Otherwise it guards nothing
-- If no `<script type="module">` is present — a bundler that processes the HTML may have taken it out — the guard cannot run, and every navigation into the route is redirected to the `guard` path (default `/`), as when the script fails to load: reported with `console.error` (`[wcs/guard-handler-ignored]`). Up to 4.6 the route was shown unguarded — or, with a `guard` attribute, never shown — since 4.7 it is closed
-- The script is evaluated from a `blob:` URL, against which a relative or root-relative `import` (`"./guards.js"`, `"/js/guards.js"`) does not resolve. To share code with the page, import a full URL inside the function — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — or a name the page's import map gives (`{ "imports": { "@app/": "/js/" } }`, then `import { check } from "@app/guards.js"`). A guard whose import fails is reported with `console.error` and closes its route (every navigation into it is redirected); since 4.23 the report names the `blob:` base and these two ways — before, it pointed at the Content-Security-Policy
+- If there is no `src` and no `<script type="module">` — a bundler that processes the HTML may have taken it out — the guard cannot run, and every navigation into the route is redirected to the `guard` path (default `/`), as when the script fails to load: reported with `console.error` (`[wcs/guard-handler-ignored]`). Up to 4.6 the route was shown unguarded — or, with a `guard` attribute, never shown — since 4.7 it is closed
+- An inline script is evaluated from a `blob:` URL, against which a relative or root-relative `import` (`"./guards.js"`, `"/js/guards.js"`) does not resolve. To share code with the page, move the guard to a file (`src`, above), import a full URL inside the function — `const { check } = await import(new URL("/js/guards.js", location.href).href)` — or a name the page's import map gives (`{ "imports": { "@app/": "/js/" } }`, then `import { check } from "@app/guards.js"`). A guard whose import fails is reported with `console.error` and closes its route (every navigation into it is redirected); since 4.23 the report names the `blob:` base and these two ways — before, it pointed at the Content-Security-Policy
 - On a page load, a guard that takes time (an `await import()`, a `fetch`) and then redirects places the route it redirects to after `@wcstack/state` has walked the page. Since 4.23 that route's content is bound like any other; up to 4.22 nothing bound it (its `data-wcs` did nothing, and a second later the console said `[wcs/inserted-unbound]`) — a guard that answered at once was not affected
-- **Under a Content-Security-Policy**, the guard script is evaluated through a `blob:` URL, so it needs either the page's nonce on the `<script>` that loads router (the blob: import inherits it) or `script-src blob:`. (Router retries through a `data:` URL when the blob: import fails, so `script-src data:` would also pass — do not open it; it is the riskier source.) Guards are inline-only — there is no `src=` escape hatch as there is for `<wcs-state>`. See [docs/csp.md](../../docs/csp.md)
+- **Under a Content-Security-Policy**, an inline guard script is evaluated through a `blob:` URL, so it needs either the page's nonce on the `<script>` that loads router (the blob: import inherits it) or `script-src blob:`. (Router retries through a `data:` URL when the blob: import fails, so `script-src data:` would also pass — do not open it; it is the riskier source.) A guard in a file (`src`, since 5.0) needs neither: `script-src` has to allow the file only. See [docs/csp.md](../../docs/csp.md)
 - **Under `require-trusted-types-for 'script'`**, `<wcs-layout>` expands its template through a Trusted Types policy named `wcstack`, so the CSP needs `trusted-types wcstack;` (or your own policy, injected as described in [docs/csp.md](../../docs/csp.md) section 7)
 
 #### Loading data before a route commits
@@ -541,6 +543,17 @@ a.active { font-weight: bold; color: blue; }
 
 **Attribute forwarding**: when the `<a>` is generated, all `aria-*` attributes plus seven fixed names (`title`, `rel`, `target`, `download`, `hreflang`, `lang`, `dir`) are copied from the host to the anchor (`lang` / `dir` matter to screen readers — they set the announcement language and direction of the link text). `to`, `style`, and `class` are never forwarded (the host is `display:none`, and `class` carries the `active` contract). After connection, only the seven fixed names keep tracking changes; **an `aria-*` value is copied once, when the anchor is created**, and a later change never reaches the anchor. With a `data-wcs` binding (`<wcs-link data-wcs="attr.aria-label: ...">`) it depends on when the value is written: a `<wcs-link>` in a `for:` row or an `if:` branch is bound before it is connected, so its first value is on the host when the anchor is created and is copied — but a later change of that value is not; a `<wcs-link>` in the page markup may have its anchor before state binds it, and then the value never arrives. Write `aria-*` that does not change as static attributes, and give a link a name that changes through its content: the host's children are moved into the anchor, so a bound `<span data-wcs="textContent: …">` inside `<wcs-link>` keeps updating.
 
+**In a list**, the row's own path is the destination:
+
+```html
+<template data-wcs="for: recipes">
+  <wcs-link data-wcs="to: .detailUrl"><span data-wcs="textContent: .name"></span></wcs-link>
+</template>
+<!-- state: get "recipes.*.detailUrl"() { return `/recipes/${this["recipes.*.id"]}`; } -->
+```
+
+The attribute is `to`, not `href`: a link given only `href` — `href="/x"`, `data-wcs="href: .detailUrl"` — makes an `<a>` with no `href`, and a click does nothing. Since 5.0 the router warns once (`[wcs/link-href]`), and the lint reports it.
+
 **`to` as a property** (since 4.24): `to` is also a property that writes the attribute, so `data-wcs="to: .href"` works as `attr.to: .href` does (`null` removes the attribute). Up to 4.23 a binding that wrote the property left the `<a>` with no `href`, and nothing said so.
 
 **Handlers go inside the link, not on it.** `<wcs-link>` itself is `display: none`, and the click happens on the `<a>` it generates beside itself: an `on*:` binding on the host (`<wcs-link data-wcs="attr.to: .href; onclick: opened">`) never runs, with no message at run time (`@wcstack/lint` reports it: `wcs/link-handler`). Bind the handler on an element inside the link — its children move into the `<a>` — or on one around it. In a `for:` row, a button beside a `<wcs-link>` (the ★ on a card that is a link) keeps its own handler; up to `@wcstack/state` 4.23 that button's `onclick:` did not run — or the next button's did.
@@ -549,7 +562,7 @@ a.active { font-weight: bold; color: blue; }
 
 **Reload note**: since 4.7, a reload the page asks for — `location.reload()`, `history.go(0)`, `navigation.reload()` — reloads the document, and with `leaveConfirm` set it gets the browser's own prompt. Up to 4.6 the router took it as a route change in the same document, so an "update available — reload" button or a service worker's update flow did nothing. Besides that and a form that posts (next), every navigation under the basename, `location.replace(location.href)` included, stays an SPA navigation.
 
-**Form note**: since 4.35 (not released yet), a form that posts — `<form method="post">` — is sent to the server, also when its `action` is under the basename. The router does not take that navigation: the document the server answers with replaces the page, and with `leaveConfirm` set the router asks first. Up to 4.34, in a browser with the Navigation API, the router took a POST under its basename as a route change: nothing was sent, the fields were dropped, the URL became the `action`, and the route for that path (or the fallback) was drawn — while a browser without the Navigation API sent it, so the two differed. A `method="get"` form is a navigation to a URL, so under the basename it stays an SPA navigation (its fields become the query). To handle a form in the page, prevent its submission (`@wcstack/state`'s `onsubmit:`) and send it with `<wcs-fetch>`.
+**Form note**: since 4.35, a form that posts — `<form method="post">` — is sent to the server, also when its `action` is under the basename. The router does not take that navigation: the document the server answers with replaces the page, and with `leaveConfirm` set the router asks first. Up to 4.34, in a browser with the Navigation API, the router took a POST under its basename as a route change: nothing was sent, the fields were dropped, the URL became the `action`, and the route for that path (or the fallback) was drawn — while a browser without the Navigation API sent it, so the two differed. A `method="get"` form is a navigation to a URL, so under the basename it stays an SPA navigation (its fields become the query). To handle a form in the page, prevent its submission (`@wcstack/state`'s `onsubmit:`) and send it with `<wcs-fetch>`.
 
 ## Auto-Binding (`data-bind`)
 
@@ -631,8 +644,11 @@ The router runs its guards first and hands only the hide/show pair to the transi
 - If the server output does not verify against the current URL and route definitions, the client silently falls back to normal client-side rendering.
 - Guarded routes are never rendered on the server — a guard is an authorization point and runs client-side; the outlet is served empty.
 - Routes using `<wcs-layout>` are rendered on the server but not adopted: the client renders the route again, so the server's nodes are replaced — what a reader typed into them before the client loaded is lost.
+- A layout's file (`<wcs-layout src>`) is read once per render, since 4.36, and the server waits for it. A file that cannot be loaded leaves the outlet empty. A template in the page (`layout="id"`) needs no request.
 - `<wcs-link>` renders its anchor on the server (with `active` / `aria-current`) and adopts it on the client — in a `for:` row or an `if:` branch too.
 - `<wcs-head>` keeps its children on the server (the output is the body only, so the server's `<head>` is not in it): the client applies them to `document.head` when it adopts the route. Write the `<title>` and description a crawler should see in the HTML you wrap the output in.
+
+Since 5.2, [`@wcstack/server-lite`](https://github.com/wcstack/wcstack/tree/main/packages/server-lite) draws the same without a DOM, with `routerElements` from `@wcstack/router/server-lite`. It refuses `<wcs-layout src>`, a layout in a shadow root, and a second router.
 
 See the `@wcstack/server` README for the server-side setup and [docs/ssr-router-design.md](https://github.com/wcstack/wcstack/blob/main/docs/ssr-router-design.md) (ja) for the design.
 
@@ -718,7 +734,9 @@ Since 4.10, a link whose `href` as written is a bare fragment — a skip link, `
 
 1. The `basename` attribute on `<wcs-router basename="/app">`
 2. If `<base href="/app/">` exists, derive from `new URL(document.baseURI).pathname`
-3. If neither exists, `document.baseURI` is the current document URL, so the basename is still derived from `location.pathname`. It becomes **empty string** `""` only when the document itself was loaded at the root — a direct load of `/products/3` yields the basename `/products/3`, so an app that must survive deep links needs `<base href="/">` or an explicit `basename` attribute. When the basename is derived this way and is not empty, the router warns `[wcs/base-href-missing]` (the code `wcs-validate` reports from the markup)
+3. If neither exists, the basename is the **empty string** `""`, whatever URL the page was opened at: the app's root is the origin's root, and a deep link (`/products/3`) is routed as it is. Since 5.0. Up to 4.x it was derived from `location.pathname`: a direct load of `/products/3` made `/products/3` the basename, showed the root route and resolved links under it (the router warned `[wcs/base-href-missing]`)
+
+An app in a subfolder names the folder: `<base href="/app/">`, or the attribute. An app at the root needs neither for its routes — but a page's **relative URLs** (`<wcs-state src="state.js">`, `<wcs-fetch url="api/…">`, an image, the import map) resolve under the URL it was opened at, so on a deep link they miss: write `<base href="/">`, or root-absolute URLs.
 
 ### 1.2 basename normalization (important)
 
@@ -738,7 +756,7 @@ Examples:
 
 ### 1.3 basename and direct links
 
-* If basename is `""`, no `<base>` exists, and the initial `pathname !== "/"`, it is **an error**
+* If basename is `""`, every path of the origin is the app's, and `/index.html` is its root. An app in a subfolder that names no basename has no route for its first URL: its `fallback` route shows, or without one the error `No route matched for path: /app`, which says that the basename is empty. Since 5.0; up to 4.x an empty basename with no `<base>`, opened at another path than `/`, was an error by itself
 * If basename is `"/app"`:
 
 	* `"/app"` and `"/app/"` are **the same** (app root)

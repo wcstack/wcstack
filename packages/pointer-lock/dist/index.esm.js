@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        pointerLock: "wcs-pointer-lock",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,50 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapPointerLock` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/pointer-lock] bootstrapPointerLock: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/pointer-lock","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        pointerLock: "wcs-pointer-lock",
+    },
+}, "[@wcstack/pointer-lock] bootstrapPointerLock");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/pointer-lock","version":"5.3.0"};
 
 /**
  * pointerLockCapabilities.ts
@@ -189,9 +216,9 @@ class PointerLockCore extends EventTarget {
     // so a later observe() resumes cleanly.
     _subscribed = false;
     // Core-level generation guard (§3.4 of the guidelines / §6 of
-    // fullscreen-tag-design.md): only requestPointerLock() is asynchronous and
-    // needs it. exitPointerLock() is synchronous and has no stale-resolution
-    // race to guard against.
+    // fullscreen-tag-design.md): requestPointerLock() is asynchronous and needs it.
+    // exitPointerLock() is synchronous; one that releases a lock bumps it, since it
+    // supersedes a request still waiting for its answer.
     _gen = 0;
     // The request this instance made that an event may still answer, or null.
     // Chromium and WebKit answer with the call's promise; Firefox (and the prefixed
@@ -199,6 +226,10 @@ class PointerLockCore extends EventTarget {
     // the document. A pointerlockerror is this instance's only while this is set
     // and waiting — the event does not say whose request failed.
     _request = null;
+    // The generation in which exitPointerLock() found nothing locked to release. While
+    // it is the current one, exitPointerLock() is the last command: a lock the browser
+    // grants later is released at once (_leaveIfAsked()).
+    _leaveGen = -1;
     // `supported` as last dispatched (never the value itself — the getter probes at
     // call time). Starts at false, so observe() announces a page that has the API.
     _supportedPublished = false;
@@ -244,13 +275,14 @@ class PointerLockCore extends EventTarget {
     // updates the tracked resolved target without re-subscribing to `document`.
     // Also publishes `supported` when it differs from the last value dispatched.
     observe(target) {
-        this._publishSupported();
         this._resolvedTarget = target;
+        // Subscribed before the event: a listener that disposes there takes these off too.
         if (!this._subscribed) {
             this._subscribed = true;
             document.addEventListener(this._pointerLockChangeEventName(), this._onChange);
             document.addEventListener(this._pointerLockErrorEventName(), this._onLockError);
         }
+        this._publishSupported();
         this._applyActive();
         return this._ready;
     }
@@ -310,10 +342,11 @@ class PointerLockCore extends EventTarget {
                 // so the event is not this request's answer.
                 this._request = null;
                 await result;
-                if (gen !== this._gen)
-                    return; // stale
-                this._setError(null);
-                this._applyActive();
+                if (gen === this._gen) { // otherwise stale
+                    this._setError(null);
+                    this._applyActive();
+                }
+                this._leaveIfAsked();
                 return;
             }
             // Firefox (and the prefixed API) return nothing: the answer is a
@@ -328,7 +361,7 @@ class PointerLockCore extends EventTarget {
             // attempt's. From here the events answer.
             this._setError(null);
             this._applyActive();
-            request.waiting = true;
+            request.waiting = true; // harmless on a request a listener of those events replaced
         }
         catch (e) {
             if (gen !== this._gen)
@@ -346,14 +379,22 @@ class PointerLockCore extends EventTarget {
      * though the platform API is synchronous and documented as not throwing in
      * this case, a synchronous throw from a non-conformant/fake implementation
      * must never escape (never-throw).
+     *
+     * While the browser has not answered a request yet, there is nothing to release
+     * either: the request goes on (a refusal still reaches `error`), and the lock is
+     * released as soon as it is granted.
      */
     exitPointerLock() {
         try {
-            if (this._pointerLockElement() === null)
-                return; // already unlocked: silent no-op
+            if (this._pointerLockElement() === null) { // already unlocked: silent no-op
+                this._leaveGen = this._gen; // but a lock a pending request would take is released
+                return;
+            }
             const fn = this._exitPointerLockFn();
             if (!fn)
                 return; // unsupported: silent no-op (semantically already "not locked")
+            this._gen++; // an exit that runs supersedes a request still waiting for its answer
+            this._request = null;
             fn();
             this._setError(null);
             this._applyActive();
@@ -361,6 +402,12 @@ class PointerLockCore extends EventTarget {
         catch (e) {
             this._setError(e);
         }
+    }
+    // A request was granted. If exitPointerLock() was called while the browser had not
+    // answered it, and nothing since, release the lock now.
+    _leaveIfAsked() {
+        if (this._leaveGen === this._gen)
+            this.exitPointerLock();
     }
     // --- API resolution (call-time, never cached — §3.7) ---
     // Resolved from `Element.prototype` rather than `el.requestPointerLock`
@@ -396,30 +443,21 @@ class PointerLockCore extends EventTarget {
         const d = document;
         return d.pointerLockElement ?? d.webkitPointerLockElement ?? null;
     }
-    // NOTE (test-environment caveat, not a production concern): happy-dom
-    // always implements `document.onpointerlockchange` (as `null`) regardless
-    // of which fake API surface a test installs, so `"onpointerlockchange" in
-    // document` can never observably be `false` under this test runner and the
-    // `webkitpointerlockchange` branch below cannot be driven through
-    // `observe()` in a unit test. The branch is still correct and required for
-    // real legacy WebKit builds that lack `onpointerlockchange` entirely — kept
-    // as documented, deliberate, untestable-in-this-harness code per
-    // docs/pointer-lock-tag-design.md.
-    /* v8 ignore next 3 */
     _pointerLockChangeEventName() {
         return "onpointerlockchange" in document ? "pointerlockchange" : "webkitpointerlockchange";
     }
-    // Picked the same way as the change event's name above. Unlike that one, this
-    // branch is driven in the tests (mocks.ts removes `onpointerlockerror` from
-    // the prototype that owns it).
     _pointerLockErrorEventName() {
         return "onpointerlockerror" in document ? "pointerlockerror" : "webkitpointerlockerror";
     }
     _onChange = () => {
-        this._applyActive();
-        // The target is locked: a request that was waiting for its answer has it.
-        if (this._active)
+        // The target is locked: a request that was waiting for its answer has it. Taken
+        // off before the event: a listener may make the next request there.
+        const granted = this._request !== null && this._isActive();
+        if (granted)
             this._request = null;
+        this._applyActive();
+        if (granted)
+            this._leaveIfAsked();
     };
     // A refusal that arrives as an event. Firefox reports a refused
     // requestPointerLock() (no user gesture, say) only here — the call returns no
@@ -458,8 +496,10 @@ class PointerLockCore extends EventTarget {
     // instance's own resolved target, not merely "is *something* locked" — so
     // multiple concurrent instances each report the correct `active` value.
     _applyActive() {
-        const next = this._resolvedTarget !== null && this._pointerLockElement() === this._resolvedTarget;
-        this._setActive(next);
+        this._setActive(this._isActive());
+    }
+    _isActive() {
+        return this._resolvedTarget !== null && this._pointerLockElement() === this._resolvedTarget;
     }
     // Same-value guard (MUST, §3.3 of the guidelines). detail itself is the
     // bare boolean value (no getter needed) per docs/pointer-lock-tag-design.md
@@ -487,6 +527,10 @@ class PointerLockCore extends EventTarget {
         // Keep the additive errorInfo taxonomy in sync; fire it before the `error`
         // event so an observer of both sees the classification first (io-node family).
         this._commitErrorInfo(error === null ? null : derivePointerLockErrorInfo(error, kind));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-pointer-lock:error", {
             detail: error,
             bubbles: true,
@@ -563,6 +607,73 @@ function upgradeProperties(element) {
         delete record[name];
         record[name] = value;
     }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
 }
 
 // ===========================================================================
@@ -656,8 +767,8 @@ class WcsPointerLock extends HTMLElement {
     constructor() {
         super();
         this._core = new PointerLockCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-pointer-lock:change": (d) => ({ active: d === true }),
         });
     }
@@ -669,48 +780,7 @@ class WcsPointerLock extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (docs/custom-state-reflection-design.md §3.6): attachInternals
-        // is absent in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     get target() {
@@ -719,8 +789,8 @@ class WcsPointerLock extends HTMLElement {
     // Never lets setAttribute stringify null / undefined (an "undefined" selector
     // resolves nothing): `null` removes the attribute (the first-child default),
     // `undefined` restores the attribute the element started with (wc-bindable
-    // producer guidance P1; React 19 and a direct assignment deliver it,
-    // @wcstack/state does not).
+    // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+    // deliver it).
     set target(value) {
         reflectAttribute(this, "target", value);
     }
@@ -760,7 +830,7 @@ class WcsPointerLock extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this._applyDisplayAndObserve();
     }

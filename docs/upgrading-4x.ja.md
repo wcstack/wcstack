@@ -1,4 +1,5 @@
 # 4.x の中での更新
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [upgrading-4x.md](./upgrading-4x.md)
 
@@ -577,11 +578,63 @@ README の例が 2 つ誤っていました: notification と speech の README 
 
 要らなくなった回避策は無い: このリリースは挙動を変えない。5.0 でも同じに動く書き方は [migration-v5.ja.md](./migration-v5.ja.md) にある。
 
-## 4.34.0 でもまだ要るもの
+### 4.35.0
 
+2026-12-20 — [CHANGELOG](../CHANGELOG.md#4350--2026-12-20)
+
+- `@wcstack/router`: **basename の内側を `action` にした `<form method="post">` は、サーバーへ送られる** —— Navigation API のあるブラウザでも、無いブラウザと同じに（#829）。そうしたフォームがルートを変えることに頼っていたページ —— 項目を取っておき、送信を別のルートへ進ませるハンドラ —— は、これからはフォームを送るので、サーバーが答える必要がある: 送信を止めてハンドラから遷移する（`onsubmit#prevent: …`）。`leaveConfirm` があれば、router が先に聞く。`method="get"` のフォームは SPA の遷移のまま。
+- `@wcstack/state`（diagnostics の後付け。`.` と `/auto`）: 新しい警告 `[wcs/template-children]` —— 中身が `.content` ではなく要素そのものにある `for:` / `if:` のテンプレート（React の JSX と Vue のテンプレートはそう作る）は、何も言わずに何も描かなかった。テストでコンソールを確かめるページは、これを見ることがある。ページの準備から 5 秒後の点検は、ページの属性ごとにノードを残さなくなった。
+- `@wcstack/state`（forms の後付け）: 変換中（IME）にページから外れ、フォーカスを取り戻した欄に、また書くようになった（#892）。4.34 までは、その後の書き込みをすべて預かり続け、次に打った 1 文字で欄の古い文字が state に戻った。
+- `@wcstack/server`: `renderToString()` は Bun・Deno・Cloudflare Workers（`nodejs_compat`）で描き、描画は状態のモジュールもデータもプロセスに残さない（#876）。server は状態のファイルを 1 度だけコンパイルして、描画ごとに走らせる: ローダーのフックはそれを見ず、`import.meta.url` に `?wcs-render=` は付かない（server の README）。`@wcstack/state` 4.35 が要る。古い state では、これまでどおり state がモジュールを import する。
+- `@wcstack/clipboard`: README の読み取りの例は、出力をスプレッド（`...: clip`）で束ねる。4.34 の `text: pasted` は、ページの初期化を失敗させていた。
+
+要らなくなった回避策: 変換中の欄を動かす前に、自分で `compositionend` を出すこと（#892）と、描画が残したものを手放させるためにサーバーのプロセスを立て直すこと（#876）。
+
+### 4.36.0
+
+2026-12-23 — [CHANGELOG](../CHANGELOG.md#4360--2026-12-23)
+
+- `@wcstack/state`: **`$on` のハンドラーの中では、同じ出力に束ねたパスが、どちらを先に書いても、そのイベントの値を持つ**（#965）。`eventToken.errorInfo: failed` を `errorInfo: info` より前に書くと、ハンドラーの中の `state.info` は 1 つ前の値だった。2 つの値を比べるハンドラーは、前の値を自分で持つ。
+- `<wcs-fetch>`・`<wcs-ws>`・`<wcs-wakelock>`・`<wcs-upload>`・`<wcs-credential>`・`<wcs-contacts>`・`<wcs-share>`・`<wcs-eyedropper>`・`<wcs-worker>`・`<wcs-sse>`・`<wcs-camera>`・`<wcs-listen>`: **要素のイベントの中で出したコマンドが、イベントの後に出したのと同じに効く**（#952・#953）。`errorInfo` のイベントからの再試行では、新しい値の横に古い `error` が残り、イベントの中からの停止では、接続・ロック・ワーカーが動いたままになることがあった。`error` と `errorInfo` は、どちらのイベントよりも前に両方が決まる。
+- `<wcs-camera>`: ブラウザが許可を尋ねている間の `stop()` は、カメラを点けない。`stop()` の後に点いていた。`<wcs-listen>`: `stop()` や `abort()` の直後の `start()` は、前のセッションが終わったときに始まる。失われていた。
+- `<wcs-upload>`: ブラウザが断る `method`・`url`・ヘッダーは `error` と `errorInfo`（`invalid-argument`）になり、`upload()` は `null` で resolve する。それまでは reject したので、それを catch していたページは `error` を読む。
+- `<wcs-storage>`: **互いの保存に応え続ける 2 つのタブは、続けて 100 回で止まる**（#963）。`errorInfo.code` は `save-loop`、コンソールには `[wcs/storage-save-loop]` が出る。ページがこれを見るのは、2 つのタブが 1 つの値から違うテキストを作るときだけ: 1 つのキーを使うアプリの 2 つの版、getter の中の乱数の id や時刻。README は、保存した形を同じキーのまま setter で移行するよう勧めていて、1 つ目はそこから生まれる: 形を変えるときは、キーも変える。
+- `@wcstack/server`: `renderToString(html, { concurrent: true })` は、ほかの描画と同時に進む。API を待つページを返すサーバーのためのもの。付けなければ、これまでどおり前の描画を待つ。
+- `@wcstack/server` と `@wcstack/state`: **描画は毎回、既定の設定から始まる。** `bootstrapState()` のオプションを最初の描画だけに渡していたサーバーは、毎回の `bootstraps` で渡す。
+- `@wcstack/server` と `@wcstack/router`: 描画ごとに自分の `<head>` を持ち、`<wcs-layout src>` のファイルを自分で読んで、それを待つ。ページのオリジンでそのファイルに届かないサーバーは、リクエストが失敗するか `timeoutMs` が尽きるまで待つ: テンプレートをページに入れる（`layout="id"`）。
+
+要らなくなった回避策（上の要素で）: ハンドラーの中の再試行や停止を後に回すこと（`queueMicrotask`・`setTimeout`）と、`errorInfo:` を `eventToken.errorInfo:` より前に書くこと。
+
+### 4.37.0
+
+2026-12-24 — [CHANGELOG](../CHANGELOG.md#4370--2026-12-24)
+
+- **I/O のすべての要素で、要素のイベントの中で出したコマンドが、イベントの後に出したのと同じに効く**（#953）。4.36.0 の 12 に、残りが加わった。たとえば、`<wcs-timer>`・`<wcs-raf>` の `repeat` / `once` の最後の `tick` のハンドラーの `start` は次の run を始め、`<wcs-debounce>` の `fired` の中の `trigger` は数えられ、`<wcs-storage>` の `loading` のハンドラーの `save` は、古い保存に上書きされない。
+- `<wcs-timer>`・`<wcs-raf>`: その最後の `tick` のハンドラーでは、要素自身の `running` はもう `false`。`running-changed` はこれまでどおりその後に来るので、束ねたパスが変わる時は同じ。
+- `<wcs-timer>`: `resume` は、`interval` を変えた後も、前の run を周期の途中で止めた後も、周期の残り時間を待つ。
+- `<wcs-recorder>`: `stop()` のクリップは、要素が直後にページを離れても届き、クリップが届く前の `start()` は、届いてから次の録画を始める。どちらも失われていた。トラックが全部終わったストリームは `error` と `errorInfo` になる。`start()` が投げていた。
+- `<wcs-fullscreen>`・`<wcs-pointer-lock>`・`<wcs-pip>`: ブラウザが要求に答えている間の終了が効く。終了の後に、全画面になっていた（ポインターを取っていた、小窓を開いていた）。
+- `<wcs-notify>`: `notify()` の直後の `close(tag)`・`closeAll()` は、まだ表示されていない Service Worker の通知も閉じる。Firefox では残っていた。
+- `<wcs-geo>`・`<wcs-clipboard>`: 重なった操作の最後が終わるまで、`loading` は `true` のまま。
+- `<wcs-storage>`: `loading`（`true`）のハンドラーでは、`value` はもう新しい値。イベントとその順は同じ。`<wcs-audio>`: `warnings` は、グラフを組み立てる途中ではなく、組み終わってから知らせる。
+
+要らなくなった回避策: ハンドラーの中のコマンドを後に回すこと（`queueMicrotask`・`setTimeout`。4.36.0 で済まなかった要素で）、`recorded` まで `<wcs-recorder>` をページに残したり次の `start()` を待たせたりすること、終了の前に `active` を待つこと。
+
+### 4.37.1
+
+2026-12-25 — [CHANGELOG](../CHANGELOG.md#4371--2026-12-25)
+
+- `@wcstack/state`: 自分の `CustomElementRegistry` を持つ shadow root の中で、**`for:` の行や `if:` の枝に置いたカスタム要素が、今のブラウザで動く**（#956）。4.37.0 では、Chrome 158 以降と Firefox・WebKit で、ページが何をしても空のままだった。動いたのは、行と枝の外に置いた要素だけ。スコープ付きレジストリを使わないページには関係しない。
+- `@wcstack/state`: ページと shadow root の両方が定義しているタグは、行や枝の中でも shadow root のクラスになる。そこではページのクラスになっていた。
+
+要らなくなった回避策: 行に何かを出すために、ウィジェットの要素をページのレジストリにも定義すること。
+
+## 4.37.1 でもまだ要るもの
+
+- 保存した値はデプロイより長生きし、誰もそれを検査しない: オブジェクトの形を変えるときは `<wcs-storage>` のキーも変え、新しいキーの最初の値は、古いキーから 1 度だけ読む（storage の README §2）。
 - ページが離れる（読み直し、外へのリンク）ことで切れた `$stream` は、ブラウザのネットワークのエラーで `error` になる: 状態を見せるページは、自分で `beforeunload` に印を付けて「ページを離れた」と呼ぶ（継ぎ目アプリ counter-assist。そのとき `[wcs/stream-error-unobserved]` は言わない）。
 - 別のライブラリが入れるマークアップ（htmx の入れ替え、Turbo のフレーム）は入れた側が binder に渡し、捨てるときに手放す。描いたページを戻す履歴のキャッシュは、アイランドのあるページでは切る（[islands.ja.md](./islands.ja.md)）。
-- Firefox には scoped custom element registry が無い: 自分の wcstack を動かしているページに置くウィジェットは、そこで何をするかを決める（[islands.ja.md](./islands.ja.md)）。
+- 159 より前の Firefox と 146 より前の Chrome には、scoped custom element registry が無い: 自分の wcstack を動かしているページに置くウィジェットは、そこで何をするかを決める（[islands.ja.md](./islands.ja.md)）。
 - lint が部品を読むのは、そのファイルを見つけられるときだけ: 部品を `/` から名指すページ（`"@components/x-card": "/parts/x-card.js"`）は `--root=<サイトのディレクトリ>` を付けて lint する。root を持たないエディタは、そういう部品には何も言わない。state がオブジェクトリテラルでない部品は読まず、部品のメソッドが読むパスも検査しない（lint の README、「部品で組み立てたページに言うこと」）: 残りは単体テストで見る。
 - ページの state はルートより長生きする: 選択・検索の文字・最後に表示したレコードは、戻ってきたときにも残っていて、誰もそれを知らせない。ページが忘れるべきものは、router の `routeName` への `$watch` で戻す（router の README「state はルートより長生きします」、[coming-from-react.ja.md](./coming-from-react.ja.md)）。
 - 1 つの行の項目への書き込み（`this["todos.0.done"] = v`、行の中の双方向の `checked: .done`）は、その項目を行オブジェクトから読む getter（`this.todos.filter((t) => !t.done)`）を評価し直さない: 一覧を代入するか、項目を `$getAll("todos.*.done", [])` で読む（state の README「`$listKeys`」）。項目がパスで書かれていれば、lint が言う（`wcs/getter-untracked-read`）。

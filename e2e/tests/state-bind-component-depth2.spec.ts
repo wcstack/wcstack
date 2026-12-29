@@ -142,6 +142,8 @@ test.describe("e2e/fixtures/bind-component-depth2-nested (§1.12 親ループの
   test("並べ替えのあとも行フィールド書き込みが正しい子に届くこと", async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto("/e2e/fixtures/bind-component-depth2-nested.html");
+    await expect(page.locator(eager(1))).toHaveText(["Carol", "Dave"]);
+
     await page.locator("#swap-groups").click();
     await expect(page.locator(eager(1))).toHaveText(["Erin"]);
 

@@ -6,10 +6,11 @@ export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  // The retries are for diagnosis. A test that passes only on a retry is listed (flaky-summary-reporter.ts,
-  // observe mode). failOnFlakyTests: !!process.env.CI comes once the fixes of the flaky specs have landed and the
-  // count has stayed at 0 for 10 runs in a row (the author's decision, docs/verification-practices-study.md §3.1).
+  // The retries are for diagnosis: a test that passes only on a retry fails the run all the same (failOnFlakyTests),
+  // and flaky-summary-reporter.ts lists it with its first failure, kept with the retry's trace. On since 2026-12-20,
+  // after 23 runs in a row with no flaky test (the author's decision, docs/verification-practices-study.md §3.1, §4.5).
   retries: process.env.CI ? 2 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: process.env.CI ? [["list"], ["./flaky-summary-reporter.ts"]] : "list",
   // CI runners are slow to first paint; the debounce/fetch chains need headroom.
   expect: { timeout: 10_000 },
@@ -29,10 +30,14 @@ export default defineConfig({
     {
       name: "chromium-media",
       testMatch: /state-field-report\.spec\.ts/,
-      // one worker for the file: a fake camera encoding in many browsers at once starves the encoder
-      // (a short take comes out as a header-only WebM)
+      // One worker for the file: a fake camera encoding in many browsers at once is slow. And the software video
+      // encoder: where Chromium encodes VP8 in hardware (a Windows machine with an Intel GPU, since a 2026-12 update),
+      // the encoder gives its first frame about 1.8 s after a recording starts, and a shorter take comes out as a
+      // header-only WebM (110 B) however it is stopped — the field report's 1.2 s and 1.5 s takes failed every time
+      // (docs/verification-practices-study.md §4.4). CI's Linux has no hardware encoder: it ran this way already.
+      // (This note once put header-only takes down to the encoder starving in parallel; it may have been this.)
       fullyParallel: false,
-      use: { ...devices["Desktop Chrome"], channel: "chromium", launchOptions: { args: ["--use-fake-device-for-media-stream"] } },
+      use: { ...devices["Desktop Chrome"], channel: "chromium", launchOptions: { args: ["--use-fake-device-for-media-stream", "--disable-accelerated-video-encode"] } },
     },
     // The production form differs between browsers where the CSP / SRI guides once said "Chromium only": import map
     // integrity and Trusted Types. prod-booking's checks tagged @browsers run in Firefox too (examples/prod-booking).
@@ -49,7 +54,7 @@ export default defineConfig({
     // And the router's route paths: a static segment as written, the URL's segments percent-decoded (router-encoded-paths, #694).
     // And the screen and sensor nodes: Firefox reports a refused pointer lock as an event, with no rejected promise
     // (io-screen-sensors).
-    // And the stamp-rally seam app: its device check as Firefox is (no Picture-in-Picture, eye dropper or saved
+    // And the stamp-rally seam app: its device check as Firefox is (no eye dropper or saved
     // passwords; a forbidding frame told only by fullscreenEnabled), the orientation lock Firefox refuses while
     // fullscreen, the pointer lock, and saved passwords where the browser has no PasswordCredential (stamp-rally).
     // And <wcs-sse> when the page leaves: Firefox logged a stream open at a full navigation (sse-unload).
@@ -66,9 +71,12 @@ export default defineConfig({
     // new question, hostile HTML through the sanitizer, the CSP and Trusted Types, the conversation over a reload, a
     // Shift_JIS file read in a worker and its 中止, and the call display following the control page over SSE,
     // reconnecting after the server drops the streams (counter-assist).
+    // And the org-planner seam app: a drag in the tree (through the nodes' nested shadow roots) and in the SVG chart,
+    // pointer capture and <wcs-raf>, a move by the keyboard (cut and paste, undo and redo), search, a deep link to a
+    // node, and a save that conflicts with another tab (org-planner).
     {
       name: "firefox",
-      testMatch: /(prod-booking|router-fragment-links|city-library|audio-gesture|signals-delegate|io-move-row|ekiden-entry|fetch-infinite-scroll|town-archive|router-encoded-paths|io-screen-sensors|stamp-rally|sse-unload|lending-desk|garden-plots|street-reports|router-leave-hold|counter-assist)\.spec\.ts/,
+      testMatch: /(prod-booking|router-fragment-links|city-library|audio-gesture|signals-delegate|io-move-row|ekiden-entry|fetch-infinite-scroll|town-archive|router-encoded-paths|io-screen-sensors|stamp-rally|sse-unload|lending-desk|garden-plots|street-reports|router-leave-hold|counter-assist|org-planner)\.spec\.ts/,
       grep: /@browsers/,
       use: { ...devices["Desktop Firefox"] },
     },

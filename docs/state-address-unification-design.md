@@ -1,4 +1,5 @@
 # 設計: アドレス型の統合 — 正方形を 1 本に畳む
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: **案 A は閉じた（2026-09-20・著者決定＝§11 の B）**。§12 が決着の記録。残るのは案 D ＋ E: Phase 0 の番人（案 E）が恒久策、Phase 1 の `ITreePath` 改名と `liftAddress` はそのまま価値を持つ（PR #291・#292）。統合本体（Phase 2・3）は実施しない。Spike S（§5-6）と追試 E1（§5-7）で、素のパスの読みを要素ごとの intern に通す形は、どの置き場所でも合意した床（P1）に収まらなかった。`TreePath` の引き方の最適化（main-tp）は統合と切り離して単独で着地させる（§12-2）。未検証の形は §11-4 に残るが、採るなら新しい spike として事前登録する。
 - **対象**: `@wcstack/state` の内部アドレス型（`src/address/`）と、それをキーにする全台帳。proxy・updater・依存グラフの**契約は変えない**（同じ意味の型に名前と形が付け替わるだけ）。

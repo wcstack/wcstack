@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        credential: "wcs-credential",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,57 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Note: this is the live, mutable internal config. It is not part of the public
-// package exports (see exports.ts) — only `getConfig()` (a frozen snapshot) is
-// surfaced. `setConfig()` is applied internally via `bootstrapCredential()` and
-// is not re-exported from the package root, though a deep path import
-// (`.../src/config.js`) can still reach and mutate it. Accepted as-is for
-// cross-package consistency: every @wcstack package follows this same shape.
-// Use `getConfig()` for a frozen, safe read.
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapCredential` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/credential] bootstrapCredential: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/credential","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        credential: "wcs-credential",
+    },
+}, "[@wcstack/credential] bootstrapCredential");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/credential","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -637,10 +657,16 @@ class CredentialCore extends EventTarget {
             bubbles: true,
         }));
     }
-    _setError(error) {
-        if (this._error === error)
-            return;
+    // `error` and `errorInfo` are both written before either event, `errorInfo` is told
+    // first, and `error` only while it is still the element's: a listener of the first
+    // event may have started the next operation, which cleared both by then
+    // (async-io-node-guidelines.md §3.3).
+    _setError(error, info) {
+        const changed = this._error !== error;
         this._error = error;
+        this._commitErrorInfo(info);
+        if (!changed || this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-credential:error", {
             detail: error,
             bubbles: true,
@@ -655,13 +681,13 @@ class CredentialCore extends EventTarget {
             bubbles: true,
         }));
     }
-    // Single mutation point for `errorInfo`, mirroring `_setError`'s same-value guard
-    // and event dispatch so the additive `errorInfo` wc-bindable property stays in
-    // sync with `error`. Each failure builds a fresh object (reference guard passes);
-    // the clear path passes null (suppresses a redundant null→null per call start).
-    _setErrorInfo(code, phase, recoverable, message, capabilityId) {
-        this._commitErrorInfo({ code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
+    // A failure: `error` with its taxonomy (stable `code` / `phase` / `recoverable`).
+    _fail(error, code, phase, recoverable, message, capabilityId) {
+        this._setError(error, { code, phase, recoverable, message, ...(capabilityId === undefined ? {} : { capabilityId }) });
     }
+    // Called only from `_setError`, which writes the two together. Each failure builds a
+    // fresh object (the reference guard passes); the clear path passes null (suppresses a
+    // redundant null→null at every start).
     _commitErrorInfo(info) {
         if (this._errorInfo === info)
             return;
@@ -697,12 +723,14 @@ class CredentialCore extends EventTarget {
         this._commitStep(ticket, () => this._setLoading(true));
         // Reset the previous outcome before starting so a stale cancelled/error/
         // errorInfo does not linger into this call's result.
-        this._commitStep(ticket, () => {
-            this._commitErrorInfo(null);
-            this._setError(null);
-            this._setCancelled(false);
-        });
+        this._commitStep(ticket, () => this._setError(null, null));
+        this._commitStep(ticket, () => this._setCancelled(false));
         try {
+            // A listener of those events started the next get()/store() or disposed of the
+            // element: ask the browser nothing. It cannot be asked to forget it (no signal),
+            // and its answer could be the next one's refusal.
+            if (!this._lane.canCommit(ticket))
+                return null;
             const value = await op();
             // Terminal CAS: a stale (superseded / dispose-invalidated) completion loses
             // the claim and is dropped without writing state.
@@ -714,7 +742,6 @@ class CredentialCore extends EventTarget {
             // stopped by the commit guard rather than clobbering the newer op.
             this._commitStep(ticket, () => this._setValue(value));
             this._commitStep(ticket, () => this._setLoading(false));
-            this._lane.finalize(ticket);
             return value;
         }
         catch (e) {
@@ -728,13 +755,15 @@ class CredentialCore extends EventTarget {
                 }
                 else {
                     const norm = this._normalizeError(e);
-                    this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
-                    this._setError(norm);
+                    this._fail(norm, WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
                 }
             });
             this._commitStep(ticket, () => this._setLoading(false));
-            this._lane.finalize(ticket);
             return null;
+        }
+        finally {
+            // Also when superseded: the lane keeps nothing of an operation that is over.
+            this._lane.finalize(ticket);
         }
     }
     // never-throw + unsupported: probe at call time what this call needs, and when
@@ -748,14 +777,12 @@ class CredentialCore extends EventTarget {
         const availability = this.platformAssessment.availability;
         if (availability.get(CredentialCore.CONTAINER_CAPABILITY) !== "available") {
             const message = "Credential Management API is not supported in this browser.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.CONTAINER_CAPABILITY);
-            this._setError({ message });
+            this._fail({ message }, WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.CONTAINER_CAPABILITY);
             return false;
         }
         if (needsPasswordCredential && availability.get(CredentialCore.PASSWORD_CAPABILITY) !== "available") {
             const message = "Password credentials are not supported in this browser.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.PASSWORD_CAPABILITY);
-            this._setError({ name: "NotSupportedError", message });
+            this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.CapabilityMissing, "start", false, message, CredentialCore.PASSWORD_CAPABILITY);
             return false;
         }
         return true;
@@ -773,8 +800,7 @@ class CredentialCore extends EventTarget {
         const request = options !== null && typeof options === "object" ? options : {};
         if ("publicKey" in request) {
             const message = "WebAuthn (publicKey) is out of scope for @wcstack/credential v1. Use a dedicated WebAuthn node instead.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
-            this._setError({ name: "NotSupportedError", message });
+            this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
             return null;
         }
         if (!this._capabilitiesPresent(Boolean(request.password) || request.federated != null)) {
@@ -795,8 +821,7 @@ class CredentialCore extends EventTarget {
     async store(credential) {
         if (credential?.type === "public-key") {
             const message = "WebAuthn (publicKey) credentials are out of scope for @wcstack/credential v1. Use a dedicated WebAuthn node instead.";
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
-            this._setError({ name: "NotSupportedError", message });
+            this._fail({ name: "NotSupportedError", message }, WCS_CREDENTIAL_ERROR_CODE.OutOfScope, "start", false, message);
             return null;
         }
         if (!this._capabilitiesPresent(true)) {
@@ -855,15 +880,13 @@ class CredentialCore extends EventTarget {
             await credentials.preventSilentAccess();
             if (generation !== this._lane.ownerGeneration)
                 return;
-            this._commitErrorInfo(null);
-            this._setError(null);
+            this._setError(null, null);
         }
         catch (e) {
             if (generation !== this._lane.ownerGeneration)
                 return;
             const norm = this._normalizeError(e);
-            this._setErrorInfo(WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
-            this._setError(norm);
+            this._fail(norm, WCS_CREDENTIAL_ERROR_CODE.CredentialFailed, "execute", true, norm.message);
         }
     }
 }
@@ -930,6 +953,73 @@ function upgradeProperties(element) {
     }
 }
 
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
 /**
  * `<wcs-credential>` — declarative Credential Management API primitive
  * (password/federated only — see docs/credential-tag-design.md §0 for the
@@ -953,8 +1043,8 @@ class WcsCredential extends HTMLElement {
     constructor() {
         super();
         this._core = new CredentialCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-credential:loading-changed": (d) => ({ loading: d === true }),
             "wcs-credential:cancelled-changed": (d) => ({ cancelled: d === true }),
             "wcs-credential:error": (d) => ({ error: d != null }),
@@ -965,48 +1055,7 @@ class WcsCredential extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Core delegated getters ---
     get value() {
@@ -1044,7 +1093,7 @@ class WcsCredential extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // observe() publishes `supported` (wcs-credential:supported-changed) when it

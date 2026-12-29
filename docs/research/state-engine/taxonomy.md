@@ -1,4 +1,5 @@
 # Classification taxonomy for the @wcstack/state engine rewrite
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 Context: the author is rewriting the `@wcstack/state` engine from scratch as a **separate package** that is continuously compared against the current one. Provisional decisions:
 1. **No new grammar** — `data-wcs` syntax, `$` APIs, path-string getters stay as they are.

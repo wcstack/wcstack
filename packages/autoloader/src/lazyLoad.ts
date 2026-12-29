@@ -99,8 +99,11 @@ async function performTagLoad(
     let loader: ILoader;
     try {
       loader = resolveLoader("", info.loaderKey, config.loaders);
-    } catch (_e) {
-      throw new Error("Loader redirection is not supported for lazy loaded components: " + tagInfo.name);
+    } catch (e) {
+      if (e instanceof Error && e.message === "Loader redirection is not supported here") {
+        throw new Error("Loader redirection is not supported for lazy loaded components: " + tagInfo.name);
+      }
+      throw e;
     }
 
     const file: string = tagInfo.name.slice(info.prefix.length + 1);
@@ -142,7 +145,7 @@ async function lazyLoad(
 ): Promise<number> {
   const elements: Element[] = [];
 
-  // Create TreeWalker (target element and comment nodes)
+  // Create TreeWalker for element nodes
   const walker = (root.ownerDocument ?? (root as Document)).createTreeWalker(
     root,
     NodeFilter.SHOW_ELEMENT,

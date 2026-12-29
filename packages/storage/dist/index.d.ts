@@ -23,6 +23,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -94,6 +105,8 @@ interface WcsStorageCoreValues<T = unknown> {
     error: WcsStorageError | Error | null;
     /** Additive failure taxonomy derived from `error` (stable code / phase / recoverable). */
     errorInfo: WcsIoErrorInfo | null;
+    /** The stored text that `json` or `validate` refused, until a load reads one it takes. */
+    rejected: string | null;
 }
 /**
  * Value types for the Shell (`<wcs-storage>`) — extends Core with `trigger`.
@@ -105,7 +118,7 @@ interface WcsStorageValues<T = unknown> extends WcsStorageCoreValues<T> {
 
 declare function bootstrapStorage(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 declare class StorageCore extends EventTarget {
     static wcBindable: IWcBindable;
@@ -120,8 +133,22 @@ declare class StorageCore extends EventTarget {
     /** Whether `[wcs/command-not-ready]` was said in this outage (an operation without a key; a key resets it). */
     private _toldNoKey;
     private _type;
+    /** What another tab saved last. */
+    private _received;
+    /** The text of the last answer, its time, and how many came in a row. */
+    private _answer;
+    private _answeredAt;
+    private _answers;
+    /** This key's exchange did not end: its answers are no longer saved. */
+    private _endless;
+    private _json;
+    private _validate;
+    /** The text `_value` was read from (or that was refused), to judge again; null once the page saved or staged another. */
+    private _raw;
+    private _rejected;
     private _storageListener;
     private _gen;
+    private _op;
     private _ready;
     constructor(target?: EventTarget);
     get ready(): Promise<void>;
@@ -142,15 +169,31 @@ declare class StorageCore extends EventTarget {
     set key(value: string);
     get type(): StorageType;
     set type(value: StorageType);
+    /** Whether what is stored has to be JSON: a text that is not is refused, and a string is saved as JSON too. */
+    get json(): boolean;
+    set json(value: boolean);
+    /** `(value) => boolean`, at once: what is stored becomes `value` only where it answers true. */
+    get validate(): ((value: any) => unknown) | null;
+    set validate(fn: ((value: any) => unknown) | null | undefined);
+    get rejected(): string | null;
+    private _judgeAgain;
     private _getStorage;
     private _setLoading;
     private _setError;
     private _commitErrorInfo;
     private _toStorageError;
     private _errName;
+    private _setRejected;
+    private _tellRejected;
     private _setValue;
+    private _tellValue;
+    private _tell;
     load(): any;
+    private _tellRead;
+    private _read;
     save(value: any): void;
+    private _isEndless;
+    private _warnEndless;
     private _warnNoKey;
     private _warnUnkept;
     remove(): void;
@@ -168,19 +211,34 @@ declare class Storage extends HTMLElement {
     private _internals;
     private _everConnected;
     private _loadPending;
+    private _toldKey;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     private _syncCore;
-    get key(): string;
-    set key(value: string | null | undefined);
     get storageKey(): string;
     set storageKey(value: string | null | undefined);
+    /**
+     * @deprecated Removed in 5.0: the key is `storageKey` (docs/migration-v5.md#storage-key). Reading it gives
+     * `undefined`; an assignment sets nothing and is told.
+     */
+    get key(): undefined;
+    set key(value: unknown);
+    private _refuseKey;
     get type(): StorageType;
     set type(value: StorageType | null | undefined);
     private _warnedType;
     private _checkType;
+    /** Whether what is stored has to be JSON (attribute `json`): a text that is not JSON is refused. Since 5.1 (#945). */
+    get json(): boolean;
+    set json(value: boolean | null | undefined);
+    /**
+     * `(value) => boolean`: what is stored becomes `value` only where it answers true. Since 5.1 (#945). Bind it before
+     * `value:` — the element has loaded by then, and judges what it holds again, before `value:` hands it over.
+     */
+    get validate(): ((value: any) => unknown) | null;
+    set validate(fn: ((value: any) => unknown) | null | undefined);
+    /** The stored text that was refused, until a load reads one it takes. Since 5.1 (#945). */
+    get rejected(): string | null;
     get value(): any;
     set value(v: any);
     get loading(): boolean;
@@ -195,7 +253,6 @@ declare class Storage extends HTMLElement {
     save(): void;
     remove(): void;
     attributeChangedCallback(name: string, _oldValue: string | null, _newValue: string | null): void;
-    private _announceKey;
     connectedCallback(): void;
     connectedMoveCallback(): void;
     disconnectedCallback(): void;
@@ -219,6 +276,10 @@ declare const WCS_STORAGE_ERROR_CODE: {
     readonly QuotaExceeded: "quota-exceeded";
     /** `SecurityError` — storage アクセス拒否(cookie 無効 / third-party context 等)。retry では回復しない。 */
     readonly NotAllowed: "not-allowed";
+    /** 他のタブと互いの保存を上書きし合って止まらないため、応えの保存をやめた(#963)。retry では回復しない。 */
+    readonly SaveLoop: "save-loop";
+    /** 保存されていた文字列を受け取らなかった(`json` で JSON でない / `validate` が拒んだ。#945)。retry では回復しない。 */
+    readonly InvalidData: "invalid-data";
     /** その他の caught 例外。 */
     readonly StorageError: "storage-error";
 };

@@ -830,4 +830,51 @@ describe("EyedropperCore", () => {
       }
     });
   });
+
+  describe("イベントの中で呼ばれたコマンド（#953）", () => {
+    // happy-dom は { once: true } を、呼んだ後に外す（ブラウザは前）: 中で同じイベントが起きると、また呼ばれる
+    const onFirst = (core: EventTarget, event: string, run: () => void): void => {
+      let called = false;
+      core.addEventListener(event, () => { if (!called) { called = true; run(); } });
+    };
+
+    it("errorInfo のイベントの中でやり直すと、前の失敗は error に残らない", async () => {
+      const { pendingOpens } = installEyeDropper();
+      const core = new EyedropperCore();
+      const told: unknown[] = [];
+      core.addEventListener("wcs-eyedropper:error", (e) => told.push((e as CustomEvent).detail));
+      let again: Promise<unknown> | null = null;
+      core.addEventListener("wcs-eyedropper:error-info-changed", (e) => {
+        if ((e as CustomEvent).detail) again ??= core.open();
+      });
+      const first = core.open();
+      pendingOpens[0].reject(new Error("busy"));
+      await first;
+      pendingOpens[1].resolve({ sRGBHex: "#000000" });
+      await again;
+      expect(core.value).toEqual({ sRGBHex: "#000000" });
+      expect(core.error).toBeNull();
+      expect(told.at(-1) ?? null).toBeNull();
+    });
+
+    it("始まりのイベントの中で次の open() が始まったら、前の open() は画面を開かない", async () => {
+      const { pendingOpens } = installEyeDropper();
+      const core = new EyedropperCore();
+      onFirst(core, "wcs-eyedropper:loading-changed", () => void core.open());
+      await expect(core.open()).resolves.toBeNull();
+      expect(pendingOpens).toHaveLength(1);
+      expect(pendingOpens[0].signal!.aborted).toBe(false);
+    });
+
+    it("置き換えられた open() を、レーンに残さない", async () => {
+      const { pendingOpens } = installEyeDropper();
+      const core = new EyedropperCore();
+      const first = core.open();
+      const second = core.open();
+      await first;
+      pendingOpens[1].resolve({ sRGBHex: "#000000" });
+      await second;
+      expect((core as any)._lane.inFlightCount).toBe(0);
+    });
+  });
 });

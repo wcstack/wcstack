@@ -1,4 +1,5 @@
 # Extracting the specification from the code and refuting it — a study
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **Status**: study, 2026-11-03. The author took the recommended decisions the same day (§6); the work they call for is planned in §7.
 - **Source**: mizchi, [実装コードから仕様を吸い出して Z3 / TLA+ でバグを払い出す — 実践プレイブック](https://gist.github.com/mizchi/db7817e6fc077d567c41cd9d41bb1c53) (Japanese), called *the playbook* below.
@@ -170,14 +171,16 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 | `command` (trap: `io-auto-after-state`) | state, fetch; the state's file | 5 | when the state's file takes effect before fetch (1 order) the command is lost; `[wcs/command-token-unbound]` says so |
 | `stream-literal` (trap: `event-before-binding`) | state, sse; the state's file; the event | 10 | when the event takes effect before the state's file (5 orders) the first event is lost; since 4.33 `[wcs/event-before-binding]` says so |
 | `volume-root-code` (trap: `root-code-before-volume`) | state; the root's file and the volume's | 2 | when the root's file comes first (1 order) the value read is `undefined`; nothing is reported |
-| `trigger` (trap: `trigger-before-inputs`) | state, fetch; the state's file | 5 | no request in any order; `[wcs/command-not-ready]` says so |
+| `trigger` (trap: `trigger-before-inputs`) | state, fetch; the state's file | 5 | up to 4.x no request in any order (`[wcs/command-not-ready]` said so); since 5.0, which applies the inputs first, one request in every order |
+| `refused` (trap: `tag-member-unknown`; added with 5.0, #834) | state, fetch; the state's file | 5 | up to 4.x, when fetch takes effect before the state's file (4 orders) the one binding the element refuses fails the whole page: nothing is drawn, the unrelated elements included; since 5.0 only that binding fails, and it is reported, in every order |
 
-- 121 orders in all, about 6 seconds in Chromium (CI's e2e runs this spec in Chromium).
+- 121 orders in all at 4.33.0 — 126 with `refused` — about 6 seconds in Chromium (CI's e2e runs this spec in Chromium).
 - **The seven pages written as the documents say break no law in any order, in Chromium, Firefox and WebKit. There is no new finding.** In the three browsers the results are the same under load, over 3 to 5 runs.
 - The counterexamples of the four trap pages are all known entries of the catalogue, and are pinned in the spec's `KNOWN`.
 
 **The broken variant is an earlier release.** `ARRIVAL_PACKAGES=<dir>` runs the suite over the committed dists of a tag.
 
+- **4.34.0**: `refused` fails in 4 orders of 5: when fetch takes effect before the state's file, the page fails to initialize for the binding `<wcs-fetch>` refuses (`[wcs/tag-member-unknown]`), so the unrelated text is not drawn and no request is sent; in the fifth, where fetch arrives last, only that binding fails. 5.0 fixed it (#834).
 - **4.27.0**: `volume` fails in 5 orders of 12. In all five the stored `"ja"` is overwritten with `"en"`, and in four of them the root fails to initialize (`Path "i18n" does not exist`) — the catalogue's "one time in three, by the order the two files arrive in". 4.28 fixed it.
 - **4.23.0**: `scroll` fails in all 5 orders. In four the first page never comes (when fetch takes effect before the state's file), and in the fifth the second page does not. 4.24 fixed it.
 
@@ -188,6 +191,146 @@ One of the things the 5.x direction asks for on 4.x, before 5.0 ([v5-direction-2
 - Scripts with `async`, a response that fails, a stream cut midway and a user's action between two arrivals are not run.
 - CI runs Chromium only; Firefox and WebKit were checked by hand (the projects of `e2e/playwright.config.ts` are a gate input).
 
-**The 4.34 announcements added a law** (v4-direction (ja) §5.31): *AnnouncedInEveryOrder* — a page that does something 5.0 changes is told (`[wcs/v5-migration]`) in every order. On the page of stored values it found a gap in the first version at once: in the 2 orders of 5 where `<wcs-storage>`'s package arrives after the state has bound the page, nothing was said. The state's bindings wait for an element's definition, so the add-on now waits for it too and looks then.
+**The 4.34 announcements added a law** (v4-direction (ja) §5.31): *AnnouncedInEveryOrder* — a page that does something 5.0 changes is told (`[wcs/v5-migration]`) in every order. On the page of stored values it found a gap in the first version at once: in the 2 orders of 5 where `<wcs-storage>`'s package arrives after the state has bound the page, nothing was said. The state's bindings wait for an element's definition, so the add-on now waits for it too and looks then. In 5.0 the law went with the last of the notices (the first sync), and the add-on with it: 5.0 does what they announced.
 
-**In 5.0** the suite is run with every change of a default. The `trigger` page's counterexample should go with "inputs before commands" (v5-direction §3.4 A), and the default row of `storage` (state wins and overwrites the stored value) changes its expectation with §3.1 item 2. A counterexample that appears goes to the author before an expectation is rewritten.
+**In 5.0** the suite is run with every change of a default, and a counterexample that appears goes to the author before an expectation is rewritten. What happened:
+
+- The `trigger` page's counterexample went with "inputs before commands" (v5-direction §3.4 A): its entry left `KNOWN`.
+- The first sync (§3.1 item 2) changed the expectation of `storage`'s default row: the stored value wins, as the authority table says since 5.0. It changed the `trigger` page too, which seeded its slot `true`: a seed `true` no longer runs. **The guide's form for both — write the trigger `true` in `$connectedCallback` — then lost the request in 1 order of 5**: when the state's file took effect before fetch's script, the element got its first sync when it was defined, and its `false` won over what the page had written. The author chose that a path code wrote after the state loaded is not a seed (`engine.wrote`); the page writes the trigger in `$connectedCallback` now, and sends one request in every order. The proposal upstream ([wc-bindable-protocol#67](https://github.com/wc-bindable-protocol/wc-bindable-protocol/issues/67)) does not have the distinction yet.
+- Custom elements in rows getting their inputs after they connect (§3.4 E) left every page as it was.
+
+## 10. The Cores of fetch, websocket and wakelock (2026-12-23)
+
+§5-2 named the lane and the I/O nodes' Cores. The lane was done (§8); #953 proposed the Cores, with a prototype for these three, and #952 reported what it found. The fix and the suites went in together: `fetchCore.exhaustive.test.ts`, `webSocketCore.exhaustive.test.ts` and `wakeLockCore.exhaustive.test.ts`.
+
+Two things differ from the suites above, both from #953:
+
+- **The search stops at states, not at a length.** The Core's internal state and the fake platform's make a key, and a state seen before is not dug into. When no new state is left, the result does not depend on the length of the sequence.
+- **A command inside an event is an operation.** Each step may carry "in the first event X, call Y". Every violation below appeared only with it: the laws hold without re-entrancy even in the code before the fix.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `FetchCore` | 2 requests in CI (3: 925 states, 5 s; 4: 5,915, 47 s) | 141 | *LatestWins*: `fetch → missing(1){error-info-changed: fetch}` |
+| `WebSocketCore` | 3 sockets not closed yet, 1 reconnect, `stale-after` on (4: 588 states, 4 s) | 280 | a `TypeError` out of a connect whose `readyState` event closes; the suite stops at it |
+| `WakeLockCore` | none | 31 | *OneLock*: `request → deny{error-info-changed: request} → grant{error-info-changed: request}` |
+
+The laws, from the execution model and the guidelines: *BindingsAgree* (what the events told is what the element holds), *PairAgrees* (`error` and `errorInfo`), *LatestWins* and *LoadingWhileRunning* (fetch), *OneConnection* / *OneLock*, *QuietAgrees* (when nothing is awaited, the outputs are the platform's facts), *StopStays* / *StopReleases*, *LastConnectOpens* / *LastRequestHolds*, *NeverThrows*.
+
+What the suites found beyond #952:
+
+- **A binding and its element disagreed.** `send()` refused, `connect()` inside its `errorInfo` event: the element's `error` was `null` and a bound `error` kept the refusal. `_setError` wrote the value first and fired `errorInfo`, then fired `error` with a failure already cleared. The rule is in [async-io-node-guidelines.md](./async-io-node-guidelines.md) §3.3.
+- **The first version of the fix was wrong**: `_onOpen` compared `_socketGen` with `_gen` after its event, and a `connect()` from the listener moves both. The suite gave `connect → open{loading-changed: connect}`.
+
+### 10.1 upload, credential, contacts, share and eyedropper (2026-12-23)
+
+The five that run one operation at a time on the lane, as fetch does. Their suites share the explorer and one description of such an operation, in `test-support/io-patterns/` (`explore.ts`, `one-operation.ts`); a package's file gives the commands, the platform's answers and what each answer writes. What the element holds is compared with a small reference whose one rule is §3.3 of the guidelines: **a command called inside an event takes effect as one called right after the step**, and the run it stopped writes nothing further.
+
+| Core | Lane | States (re-entrant), 2 requests | 3 requests | Before the fix |
+|---|---|---|---|---|
+| `ShareCore`, `ContactsCore` | `exhaust` | 86 | 568 (2 s) | *LatestWins*: `share → close(1){loading-changed: share}`; *StaleIsSilent*: `share{loading-changed: dispose}` |
+| `EyedropperCore` | `latest` | 150 | 1,357 (16 s) | *PairAgrees*: `open → fail(1){error-info-changed: open}`; *NothingLeft*: `open → open` |
+| `CredentialCore` | `latest` | 587 | not closed in 8 GB | *StaleIsSilent*: `get{loading-changed: get}`; *PairAgrees* and *NothingLeft* as eyedropper |
+| `UploadCore` | `latest` | 419 | closed (28 s) | *StaleIsSilent*: `upload{loading-changed: upload}`; *QuietAgrees*: `upload{loading-changed: abort}` |
+
+CI runs share and contacts with 3 requests and the others with 2; `CORE_CALLS` changes it. Three laws are new: *StaleIsSilent* (a run replaced or disposed asks the platform for nothing and writes nothing), *AsksOnce* (one command, one request) and *NothingLeft* (the lane keeps no entry of an operation that ended).
+
+What they found, besides the `error` / `errorInfo` pair (upload, credential, eyedropper; share and contacts refuse a retry there, since the operation is not over):
+
+- **A request nobody waits for was sent.** `upload()` inside the first `loading` event of an `upload()` sent the files twice, and `abort()` there did not stop the upload. credential asked the browser twice, and share and contacts opened their dialog for an element disposed in that event.
+- **A command was refused after the operation had ended.** share and contacts told `loading: false` before the lane let go, so a `share()` from that event was dropped without a word.
+- **`NothingLeft` needed no re-entrancy**: each operation of eyedropper and credential that a later one replaced stayed in the lane's list for the life of the element.
+- Beside the suites: a method, URL or header the browser refuses made `UploadCore.upload()` reject, and left `loading` true. It is an `invalid-argument` failure now.
+
+### 10.2 worker, sse, camera and speech recognition (2026-12-23)
+
+The four that hold one resource of the platform until something ends it — a worker, an `EventSource`, a camera's stream, a recognition session — and take it again by themselves: `restart-on-error`, `auto-reconnect` and `stale-after`, a page shown again, `max-restarts`. They share one more description, `one-resource.ts`: a package's file gives the commands, what the platform can do now, and the laws. The reference is what was asked last (§3.3 of the guidelines again), compared with the fake platform's own facts.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `WorkerCore` | 1 restart | 91 | *OneWorker*: `start a → start b{running-changed: start a}`; *StopStays*: `start a → start b{running-changed: terminate}` |
+| `SseCore` | 1 reconnect, `stale-after` on | 38 | *OneConnection*: `connect a → connect b{loading-changed: connect a}`; *StopStays*: `connect a → connect b{loading-changed: close}`; *ConnectedIsOpen*: `connect a → open{loading-changed: connect b}` |
+| `CameraCore` | 2 requests not answered yet (3: 306 states, 4 s) | 222 | *StopStays*: `start → stop`; *ActiveIsLive*: `start → grant(1){permission-changed: start}`; *ReadyIsLive*: `start → grant(1){active-changed: start}` |
+| `ListenCore` | 1 restart, one result a session | 134 one-shot, 259 continuous | *LastStartListens*: `start → stop → start`; *OwnWords*: `start → stop → say{final-changed: start}`; *StopStays*: `start → abort → end → start{error-info-changed: stop}` |
+
+**Two of these need no re-entrancy**, and no test had them:
+
+- **A camera stopped while the browser was asking came on.** `stop()` had no stream to stop yet, and the answer did not look whether the camera was still wanted. In Chromium and Firefox, `start()` then `stop()` left one live track and `active` true.
+- **A `start()` soon after `stop()` was lost.** The browser refuses a second session until the first one's `end`, and `ListenCore` took the refusal for "already listening". It waits for that `end` now. With Chromium's own recognition, `start → abort → start` went from never listening to listening.
+
+With a command inside an event: a worker the page terminated in its `error` event was started again by `restart-on-error`; a second worker or `EventSource` was left with nobody to stop it; an `EventSource` closed in the event of its opening left `connected` true. These were also reproduced in real browsers with the built packages, and are gone with the fix.
+
+### 10.3 fullscreen, pointer lock, Picture-in-Picture and screen orientation (2026-12-24)
+
+The first three put one element into a state the page has one of. The browser decides, and answers a request later: with the call's promise, or, for the prefixed fullscreen API and Firefox's pointer lock, with an event on the document alone. What the page asked for can also be undone from outside (Esc, another element). They share one more description, `one-target.ts`; screen orientation uses `one-resource.ts`.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `FullscreenCore` | 2 requests or exits not answered yet | 478 with a promise, 150 with events | *LastWins*: `observe → request → exit`; *ListensWhileWatching*: `observe{supported-changed: dispose}`; *BindingsAgree*: `observe → requestNothing{error-info-changed: requestNothing}`; *ActiveIsFact*: `observe → requestNothing{error-info-changed: request} → grant{error-info-changed: dispose}` |
+| `PointerLockCore` | the same | 320 with a promise, 139 with events | the first three as fullscreen; *ErrorIsLast*: `observe → request → other → exit → deny` |
+| `PipCore` | the same | 350 | the first three as fullscreen |
+| `ScreenOrientationCore` | none (the browser refuses a waiting `lock()` itself) | 420 | *ListensWhileWatching* as fullscreen; *BindingsAgree*: `observe{change: landscape} → deny{error-info-changed: unlock}` |
+
+**An exit while the browser was answering was forgotten**, and that needs no re-entrancy: `exitFullscreen()` found nothing fullscreen, did nothing, and the page went fullscreen after it. In Chromium, Firefox and WebKit a click that asks and leaves stayed in fullscreen; so did the pointer lock and Picture-in-Picture where the browser has them. The exit does not cancel the request — a refusal is still told, as a test already asked — and what it would leave is left as soon as it is granted.
+
+One thing is outside the laws: where events answer, they do not say whose request they answer, so a request made before a `dispose()` and granted after the next `observe()` looks like one from outside, and an exit in between does not undo it.
+
+### 10.4 geolocation, clipboard, notification, MIDI, idle and permission (2026-12-24)
+
+Each of these watches a permission besides what it does, so they share one more fake, `permissions.ts`: a Permissions API that answers when the test says so, whose answer the user can change, and which counts the listeners left on it. They use `one-resource.ts`. Operations and the permission multiply each other's states, so four of the suites are split into lanes; for geolocation and clipboard a run without re-entrancy takes all the lanes together as well (1,008 and 8,584 states).
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `GeolocationCore` | 2 requests not answered yet | acquisitions 104, permission 340 | *OneWatch*: `watch → dispose`; *LoadingWhileRunning*: `get → get → fix(1)`; *LastArrivalWins*: `get → watch → lose → fix(1)`; *BindingsAgree*: `get → fail(1){error-info-changed: get}` |
+| `ClipboardCore` | 2 operations not ended yet | operations 468, permission 950 | *BindingsAgree*: `startMonitor → dispose`; *LoadingWhileRunning*: `readText → readText → done(1)`; *MonitorsWhileAsked*: `startMonitor{monitoring-changed: stopMonitor}`; *ListensOnce*: `answer{read-permission-changed: dispose}` |
+| `NotificationCore` | 2 notifications | constructor 108, Service Worker 45, permission 520 | *CloseCloses*: `observe → notify → close` (Service Worker); *BindingsAgree*: `observe → notify{error-info-changed: notify}`; *ListensOnce*: `observe → answer{permission-change: dispose}` |
+| `MidiCore` | 2 requests not answered yet | access 260, permission 702 | *ConnectedIsLive*: `request → grant → request`; *StopStays*: `request → grant{devices: close}`; *PairAgrees*: `request → deny{permission: request} → grant{error: send}`; *ListensOnce*: `request → answer{permission: dispose}` |
+| `IdleCore` | 2 `requestPermission()` not answered yet | 156 | *StaleIsSilent*: `start → deny{error-info-changed: start} → begin{error-info-changed: stop}`; *BindingsAgree* (no API): `start{error-info-changed: start}` |
+| `PermissionCore` | 3 queries not answered yet | 274 | *ListensOnce*: `observe → answer{change: dispose}`; *StateIsFact*: `observe → answer{change: observeUnknown} → answer → flip` |
+
+**Four of the six broke a law without re-entrancy.** What they have in common is a second thing going on at the same time: another operation (`loading` went `false` while one still ran), the notification that is not displayed yet when it is closed, the `MIDIAccess` that a second request replaces. The closed notification was tried in real browsers: in Firefox it stayed open 5 times out of 5 before the fix and never after it; Chromium runs the two calls in order itself.
+
+### 10.5 timer, debounce, raf, defined, speech synthesis, recorder and audio (2026-12-24)
+
+What these have in common is that they go on by themselves after a command: a period, a quiet time, a frame, a queue of utterances, a recording that ends later than its `stop()`, a graph. timer, debounce and defined share one more fake, `clock.ts`, whose time moves by one, or to the next timer. For timer and raf the reference is a model of a few lines, and its counts and times are compared after every step.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `TimerCore` | two intervals, runs without end or of 2 ticks | 901 | *TicksOnTime*: `start → wait → slower → pause → resume`; *RunningIsAsked*: `startTwo → expire → expire{tick: start}` |
+| `DebounceCore` | five kinds (debounce, two leading ones, max-wait, throttle) | 95, 65, 71, 63, 29 | *LastCallIsTold*: `trigger → flush{fired: trigger}`; *TellsOnlyOwed*: `trigger → flush{fired: flush}`; *PendingIsWaiting*: `trigger{pending-changed: cancel}` |
+| `RafCore` | runs without end or of 2 frames | 504 | *RunningIsAsked*: `startTwo → frame → frame{tick: start}`; *TimeIsContinuous*: `start → frame{tick: observe} → frame`; *ListensOnce*: `start → dispose{running-changed: observe}` |
+| `DefinedCore` | 3 tags, one of them refused by the browser | 432 | *OneTimeout*: `all{change: dispose}` |
+| `SpeakCore` | 2 utterances in the browser's queue | speech 672, voices 6 | *PausedIsFact*: `speak → speak → start → pause → turn → resume → fail → start`; *SpeaksWhatWasAsked*: `speak{pending-changed: speak}`; *BindingsAgree*: `speak → fail{error-info-changed: speak}` |
+| `RecorderCore` | 3 events not delivered yet | pausing 465, a stream that ends 560 | *NeverThrows*: `attach → die → start`; *ClipsArrive*: `attach → start → stop → dispose`; *LastCommandWins*: `attach → start → stop → onstart → start`; *StopStays*: `start{error: attach} → start{error: stop}` |
+| `AudioGraphCore` | 2 `resume()` / `suspend()` not answered yet, 2 voices | context 212, notes 52 | *NeverThrows* and *NothingLeft*: `patchA{warnings: dispose}`; *VoicesAreFact*: `patchA{warnings: low}`; *ReadyResolves*: `patchA{warnings: resume} → deny{error: resume} → grant{error: dispose}` |
+
+**Three of the seven broke a law without re-entrancy**, five times:
+
+- **`<wcs-timer>`'s `resume` did not wait for the time left** when the interval had changed, or an earlier run had been stopped in the middle of a period: it counted the time left from `elapsed`, which goes on over both.
+- **`<wcs-recorder>` lost a clip, and a recording, after `stop()`.** A browser delivers the clip later than `stop()` returns. An element removed in between dropped it (one removed while recording did not, since 4.5), and a `start()` in between was taken for a second one of the same recording. And `start()` threw when the tracks of its stream had all ended. The three were reproduced in Chromium and Firefox, and are gone with the fix.
+- **`<wcs-speak>` stayed `paused` while it spoke**, when an utterance failed while it was paused and another was waiting: the browser resumes the queue, and the next utterance has no `resume` event of its own.
+
+With a command inside an event, the last tick of a bounded run is the one a page meets: a `start()` there was dropped, because the run said `running` until the event had been told. The run is over before its last tick is told now. The same holds for a `trigger()` inside `fired`, which was thrown away with the payload that had just been told.
+
+### 10.6 storage, broadcast, intersection, media-query and the sensors (2026-12-24)
+
+The last nine keep a subscription: to a storage area, a channel, an observer, a media query, a sensor. The four Generic Sensor Cores share one description, `sensor.ts`, run in two browsers: one that has the sensor's class, and iOS, which has `devicemotion` and a permission to ask for.
+
+| Core | Limits | States (re-entrant) | Before the fix |
+|---|---|---|---|
+| `StorageCore` | 2 values, another tab, a storage that refuses | one key 168, two keys 84 | *KeepsTheLast* and *ValueIsLast*: `saveA{loading-changed: saveB}`; *LastArrivalWins*: `saveA{loading-changed: refused}`; *BindingsAgree*: `refused{error-info-changed: saveA}` |
+| `BroadcastCore` | 2 channel names | 30 | *OneChannel*: `post → openA{error: openA}`; *SendsWhatWasAsked*: `post → openA{error: post}`; *BindingsAgree*: `post{error-info-changed: openA}` |
+| `IntersectionCore` | 2 targets, 2 records at once | 27 | *VisibleIsFact*: `watchA → enter{change: reset}`; *EntryIsLast*: `watchA → passBy{change: watchB}` |
+| `MediaQueryCore` | 2 queries | 36 | none |
+| `AccelerometerCore`, `GyroscopeCore` | 2 `requestPermission()` not answered yet | sensor 57, motion 108 | *BindingsAgree*: `start → fail{error-info-changed: ask}` |
+| `TiltCore` | the same; iOS, Android, no API | 216, 72, 2 | none |
+| `MagnetometerCore`, `AmbientLightSensorCore` | none | 27 | *BindingsAgree*: `fault → start{error-info-changed: start}` |
+
+None of the nine broke a law without re-entrancy. The one a page can lose something by is storage: its operations are synchronous, but told their events first and wrote after them, so a `save()` from a `loading` listener was overwritten by the older one that was still waiting for its events to return, and a change of the key there sent the value to the other key. Storage is read or written before the first event now.
+
+`TiltCore` tells its pair without the check the others needed: no command of it changes `error` at once while a failure is being told. #953 had left magnetometer and ambient-light-sensor out, for having no two events in a row; the pair is two.
+
+**All 36 Cores of #953 have their suite**, and these two. network and resize have none: each step of theirs tells one event, as the last thing it does (an observer of one element gets one record at a time).
+
+### 10.7 Where the documents disagreed (2026-12-25)
+
+While writing the laws down, #953 also listed where the documents and the code disagree. No behaviour changed; [async-execution-model.md](./async-execution-model.md) now says what the code does. Its §8 required a finite number of retries, while websocket, sse and worker default to `Infinity`: it now requires that the page can set the bound, and allows an unlimited default where the retry is opt-in (the author's decision, 2026-12-25; "finite" had been there since the first version of 2026-07-11 with no record of a decision, and the defaults of websocket and worker are older). §4.1 adds the nodes that only wait for the answer to a permission request to the exemption. The table in §12 lists every I/O node as it is now. `conformance-io-nodes.mjs` checks raf and media-query too.

@@ -13,164 +13,24 @@
  *   devtools-tag-design.md §3.3）
  */
 
-import { DevtoolsCore, IRosterEntry, ITimelineEntry, IWiringEntry } from "../core/DevtoolsCore";
+import { DevtoolsCore, IRosterEntry, IWiringEntry } from "../core/DevtoolsCore";
 import { formatValue } from "../core/formatValue";
-import { IDeclaredBinding, scanDeclaredBindings } from "../core/declaredScan";
-import { IDeclaredBindingLike, IKeyedSubscriptionSummaryLike, IMountOverlaySummaryLike } from "../protocol/types";
-
-const STYLE_TEXT = /* css */ `
-:host {
-  all: initial;
-  position: fixed;
-  z-index: 2147483647;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  inset: auto 0 0 auto;
-}
-* { box-sizing: border-box; }
-.badge {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
-  width: 40px;
-  height: 40px;
-  border-radius: 20px;
-  border: 1px solid #2b4f78;
-  background: #10263f;
-  color: #9fd0ff;
-  font-weight: 700;
-  cursor: pointer;
-}
-/* Failures since the panel started observing (or since 🗑): a red count on the badge's corner.
-   With none the badge stays as it always was. */
-.badge.has-failures { border-color: #c0563f; }
-.badge-count {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 9px;
-  background: #c0392b;
-  color: #fff;
-  font-size: 10px;
-  line-height: 18px;
-  text-align: center;
-}
-.badge-count[hidden] { display: none; }
-.panel {
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  background: #0d1b2a;
-  color: #d7e3f4;
-  border: 1px solid #2b4f78;
-  box-shadow: 0 0 24px rgba(0,0,0,.5);
-}
-.panel.dock-bottom { left: 0; right: 0; bottom: 0; height: 45vh; }
-.panel.dock-right { top: 0; right: 0; bottom: 0; width: 420px; }
-.panel[hidden] { display: none; }
-header {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 6px 8px;
-  border-bottom: 1px solid #2b4f78;
-  background: #10263f;
-}
-/* The header never grows wider than the panel: the title and the middle group shrink (the
-   group scrolls sideways when even that is not enough), so dock and × always stay in view —
-   the right dock is only 420px wide. */
-header .title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 700;
-  color: #9fd0ff;
-  margin-right: 4px;
-}
-header .tools {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  overflow-x: auto;
-}
-header .tools select { flex: 0 1 auto; min-width: 6em; text-overflow: ellipsis; }
-header .tools button, header > button { flex: none; white-space: nowrap; }
-header select, header button {
-  font: inherit;
-  background: #16324f;
-  color: #d7e3f4;
-  border: 1px solid #2b4f78;
-  border-radius: 4px;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-header button[aria-pressed="true"] { background: #2b5d8f; }
-/* The failure count, which also toggles the timeline to failures only. Dim with none, red with some. */
-header > button.failures { opacity: .7; }
-header > button.failures.has-failures { opacity: 1; background: #6a3326; color: #ffb3a0; border-color: #a0503a; }
-header > button.failures[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #ffb3a0; }
-.panes { display: flex; flex: 1; min-height: 0; }
-.pane { flex: 1; min-width: 0; overflow: auto; padding: 6px 8px; border-right: 1px solid #1d3a5c; }
-.pane:last-child { border-right: none; }
-.pane h3 {
-  margin: 0 0 6px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: #7ba7d4;
-}
-.tree-row { display: flex; gap: 6px; padding: 1px 0; align-items: baseline; white-space: nowrap; }
-.tree-row .toggle { width: 14px; cursor: pointer; color: #7ba7d4; user-select: none; }
-.tree-row .key { color: #9fd0ff; cursor: pointer; }
-.tree-row .value { color: #ffd9a0; overflow: hidden; text-overflow: ellipsis; }
-.tree-row .value.editable { cursor: pointer; }
-.tree-row input { font: inherit; background: #16324f; color: #ffd9a0; border: 1px solid #2b4f78; }
-.badge-tag {
-  display: inline-block;
-  padding: 0 4px;
-  border-radius: 3px;
-  font-size: 10px;
-  background: #26456a;
-  color: #a8c6e8;
-}
-.badge-tag.warn { background: #6a3326; color: #ffb3a0; }
-.badge-tag.declared { background: #4a4426; color: #efe3a0; }
-.wiring-row, .timeline-row { padding: 1px 0; white-space: nowrap; }
-.wiring-row .prop { color: #b7f0c0; }
-.wiring-row .path { color: #9fd0ff; }
-.timeline-row .t { color: #6f88a3; }
-.timeline-row .label { color: #9fd0ff; }
-.timeline-row .detail { color: #ffd9a0; }
-.timeline-row .kind { display: inline-block; min-width: 52px; text-align: center; }
-.empty { color: #6f88a3; font-style: italic; padding: 4px 0; }
-.notice { color: #efe3a0; padding: 2px 0 6px; }
-.notice button { font: inherit; margin-left: 6px; cursor: pointer; }
-.wiring-row .detail { color: #6f88a3; }
-.overlays-heading { margin-top: 10px; }
-.overlay-row { padding: 1px 0; white-space: nowrap; }
-.overlay-row .prop { color: #b7f0c0; }
-.overlay-row .path { color: #9fd0ff; }
-.overlay-row .detail { color: #6f88a3; }
-.keyed-row { padding: 1px 0; white-space: nowrap; }
-.keyed-row .path { color: #9fd0ff; }
-.keyed-row .detail { color: #6f88a3; }
-.wiring-tabs { padding: 0 0 4px; }
-.wiring-tabs button { font: inherit; cursor: pointer; margin-right: 4px; opacity: 0.6; }
-.wiring-tabs button.active { opacity: 1; font-weight: bold; }
-.hl-box {
-  position: fixed;
-  pointer-events: none;
-  border: 1px solid #58c2ff;
-  background: rgba(88,194,255,.18);
-}
-`;
+import { scanDeclaredBindings } from "../core/declaredScan";
+import { STYLE_TEXT } from "./styles";
+import {
+  coerceInput,
+  isExpandable,
+  ITreeNodeRef,
+  nodeKeyOf,
+  renderCanonicalDeclaredRow,
+  renderCoverageRow,
+  renderDeclaredRow,
+  renderEmptyRow,
+  renderKeyedRow,
+  renderOverlayRow,
+  renderTimelineRow,
+  renderWiringRow,
+} from "./renderers";
 
 type PaneName = "state" | "wiring" | "timeline";
 
@@ -178,35 +38,6 @@ type PaneName = "state" | "wiring" | "timeline";
 const TIMELINE_RENDER_LIMIT = 200;
 /** リスト展開の 1 階層あたり表示件数上限 */
 const LIST_CHILD_LIMIT = 20;
-
-interface ITreeNodeRef {
-  readonly path: string;
-  readonly indexes: number[];
-}
-
-function nodeKeyOf(ref: ITreeNodeRef): string {
-  return `${ref.path}#${ref.indexes.join(",")}`;
-}
-
-function isExpandable(value: unknown): boolean {
-  if (Array.isArray(value)) {
-    return true;
-  }
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function coerceInput(text: string): unknown {
-  const trimmed = text.trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return text;
-  }
-}
 
 export class WcsDevtools extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -229,6 +60,7 @@ export class WcsDevtools extends HTMLElement {
   private _failuresButton: HTMLButtonElement | null = null;
   private _timelineHeading: HTMLElement | null = null;
   private _highlightLayer: HTMLElement | null = null;
+  private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private _dirtyPanes: Set<PaneName> = new Set();
   private _renderScheduled: boolean = false;
   private _selectedRosterKey: string | null = null;
@@ -290,6 +122,10 @@ export class WcsDevtools extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    if (this._highlightTimer !== null) {
+      clearTimeout(this._highlightTimer);
+      this._highlightTimer = null;
+    }
     this._removeCoreListener?.();
     this._removeCoreListener = null;
     this._core?.disconnect();
@@ -679,13 +515,13 @@ export class WcsDevtools extends HTMLElement {
 
     body.replaceChildren();
     if (selected === null) {
-      body.append(this._emptyRow("no <wcs-state> elements observed"));
+      body.append(renderEmptyRow("no <wcs-state> elements observed"));
       return;
     }
     this._selectedRosterKey = this._rosterKey(selected);
     const keys = core.keysOf(selected);
     if (keys.length === 0) {
-      body.append(this._emptyRow("no readable keys (runtime without keys() API?)"));
+      body.append(renderEmptyRow("no readable keys (runtime without keys() API?)"));
       // keys が読めないランタイムでも overlays は独立に読める可能性があるため出す
       this._renderOverlaysSection(body, selected);
       this._renderKeyedSection(body, selected);
@@ -698,14 +534,6 @@ export class WcsDevtools extends HTMLElement {
     this._renderKeyedSection(body, selected);
   }
 
-  /**
-   * 選択ツリーの鍵付き購読セクション（keyedSubscriptions — protocol v2 追補・要件 D17）。
-   * `$eq` / `$eqPath` / `$eqIndex` の購読は依存グラフの動的な変化で、上の状態ツリーにも
-   * Wiring の台帳にも現れない。path ごとに購読の数と最後の値を出し、getter 由来の path で
-   * 追跡付きの読みに落ちたもの（変わるたびに読む getter が全部再評価される）を warn で目立たせる。
-   * 未提供の旧ランタイム（null）と `$eq` 系が一度も評価されていないツリー（空配列）では出さない。
-   * pull の時機は Overlays と同じく State ペインの再描画に乗る。
-   */
   private _renderKeyedSection(body: HTMLElement, entry: IRosterEntry): void {
     const summaries = this._core!.keyedSubscriptionsOf(entry);
     if (summaries === null || summaries.length === 0) {
@@ -716,52 +544,10 @@ export class WcsDevtools extends HTMLElement {
     heading.textContent = `Keyed selection (${summaries.length} path${summaries.length === 1 ? "" : "s"})`;
     body.append(heading);
     for (const summary of summaries) {
-      body.append(this._keyedRow(summary));
+      body.append(renderKeyedRow(summary));
     }
   }
 
-  /** 鍵付き購読 1 path の描画（path・購読の数・最後の値、または追跡付きへの落ち）。 */
-  private _keyedRow(summary: IKeyedSubscriptionSummaryLike): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "keyed-row";
-    const path = document.createElement("span");
-    path.className = "path";
-    path.textContent = summary.path;
-    row.append(path);
-    if (summary.tracked) {
-      const badge = document.createElement("span");
-      badge.className = "badge-tag warn";
-      badge.textContent = "tracked";
-      badge.title = "the path is a getter or under one, so $eq cannot subscribe by key: every getter that reads it re-evaluates when it changes";
-      row.append(document.createTextNode(" "), badge);
-    }
-    const details: string[] = [];
-    // 空になった鍵は台帳から消えるので、鍵があれば行もある
-    if (summary.rows > 0) {
-      details.push(`rows ${summary.rows} · keys ${summary.keys}`);
-    }
-    if (summary.lists > 0) {
-      details.push(`list watchers ${summary.lists}`);
-    }
-    if (!summary.tracked) {
-      details.push(`last ${formatValue(summary.lastValue, 1)}`);
-    }
-    const detail = document.createElement("span");
-    detail.className = "detail";
-    detail.textContent = details.length > 0 ? ` ${details.join(" · ")}` : "";
-    row.append(detail);
-    return row;
-  }
-
-  /**
-   * 選択ツリーのマウント記録セクション（overlays — protocol v2・D20 の可視化）。
-   * マウントの私有キー・getter はオーバーレイ専用アドレス空間（マーカー `#m<id>`）に
-   * 住み、上の状態ツリー（keys/read）には現れないため、ここが唯一の可視面。
-   * overlays 未提供の旧ランタイム（null）ではセクションごと出さない（後方互換）。
-   * マウント無し（空配列）も見出しだけ残さない。pull は State ペインの再描画
-   * （roster / sources 変更・ツリー切替）にそのまま乗る — 専用 polling は足さない
-   * （観測者効果の排除、devtools-tag-design.md の rAF 合流と同じ姿勢）。
-   */
   private _renderOverlaysSection(body: HTMLElement, entry: IRosterEntry): void {
     const overlays = this._core!.overlaysOf(entry);
     if (overlays === null || overlays.length === 0) {
@@ -772,52 +558,8 @@ export class WcsDevtools extends HTMLElement {
     heading.textContent = `Overlays (${overlays.length} mount${overlays.length === 1 ? "" : "s"})`;
     body.append(heading);
     for (const overlay of overlays) {
-      body.append(this._overlayRow(overlay));
+      body.append(renderOverlayRow(overlay));
     }
-  }
-
-  /** マウント記録 1 件の描画（マーカー・コンポーネント・マウント表・私有面）。 */
-  private _overlayRow(overlay: IMountOverlaySummaryLike): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "overlay-row";
-    const marker = document.createElement("span");
-    marker.className = "badge-tag";
-    marker.textContent = overlay.marker;
-    const tag = document.createElement("span");
-    tag.className = "prop";
-    tag.textContent = `<${overlay.componentTag}>`;
-    const prop = document.createElement("span");
-    prop.className = "path";
-    // stateProp はホスト側の `state[.sub]:` 宣言の書き手語彙
-    prop.textContent = overlay.stateProp;
-    row.append(marker, document.createTextNode(" "), tag, document.createTextNode(" "), prop);
-    const details: string[] = [];
-    for (const entry of overlay.mountTable) {
-      // 内側接頭辞が空 = ルートエントリ。外側パスへの対応で読ませる
-      details.push(`${entry.inner === "" ? "(root)" : entry.inner} → ${entry.outer}`);
-    }
-    if (overlay.delta > 0) {
-      details.push(`Δ${overlay.delta}`);
-    }
-    if (overlay.privateKeys.length > 0) {
-      details.push(`private: ${overlay.privateKeys.join(", ")}`);
-    }
-    // 公開 getter の公開パス。オーバーレイ export より前の v2 ランタイムは
-    // フィールドを持たないので `?? []` で受ける（protocol §3）
-    const exports = overlay.exports ?? [];
-    if (exports.length > 0) {
-      details.push(`exports: ${exports.join(", ")}`);
-    }
-    if (overlay.getterKeys.length > 0) {
-      details.push(`getters: ${overlay.getterKeys.join(", ")}`);
-    }
-    if (details.length > 0) {
-      const detail = document.createElement("span");
-      detail.className = "detail";
-      detail.textContent = ` ${details.join(" · ")}`;
-      row.append(detail);
-    }
-    return row;
   }
 
   private _renderTreeNode(
@@ -902,7 +644,7 @@ export class WcsDevtools extends HTMLElement {
           );
         }
         if (value.length > limit) {
-          const more = this._emptyRow(`…(${value.length} items)`);
+          const more = renderEmptyRow(`…(${value.length} items)`);
           more.style.paddingLeft = `${(depth + 1) * 14}px`;
           container.append(more);
         }
@@ -1002,9 +744,10 @@ export class WcsDevtools extends HTMLElement {
     info.textContent = `context: ${contextLabel} — ${entries.length} live binding${entries.length === 1 ? "" : "s"}`;
     body.append(info);
 
+    const onHighlight = (nodes: readonly Node[]): void => this._highlightNodes(nodes);
     if (entries.length > 0) {
       for (const entry of entries) {
-        body.append(this._wiringRow(entry));
+        body.append(renderWiringRow(entry, core.getUnresolvedReport(entry), onHighlight));
       }
       return;
     }
@@ -1017,7 +760,7 @@ export class WcsDevtools extends HTMLElement {
     const legacy =
       canonical === null && selected !== null ? scanDeclaredBindings(this._scanRootOf(selected)) : [];
     if ((canonical?.length ?? 0) === 0 && legacy.length === 0) {
-      body.append(this._emptyRow("no bindings observed"));
+      body.append(renderEmptyRow("no bindings observed"));
       return;
     }
     const notice = document.createElement("div");
@@ -1035,11 +778,11 @@ export class WcsDevtools extends HTMLElement {
     body.append(notice);
     if (canonical !== null) {
       for (const entry of canonical) {
-        body.append(this._canonicalDeclaredRow(entry));
+        body.append(renderCanonicalDeclaredRow(entry, onHighlight));
       }
     } else {
       for (const entry of legacy) {
-        body.append(this._declaredRow(entry));
+        body.append(renderDeclaredRow(entry, onHighlight));
       }
     }
   }
@@ -1053,8 +796,6 @@ export class WcsDevtools extends HTMLElement {
     const core = this._core!;
     const since = core.observingSince;
     const info = document.createElement("div");
-    // 壁時計表示（performance.now 原点からの換算）。「ページ内経過秒」だと
-    // devtools を後から開いたときに観測開始点として読めない。
     const sinceLabel = since === null
       ? null
       : new Date(Date.now() - (performance.now() - since)).toLocaleTimeString();
@@ -1063,69 +804,15 @@ export class WcsDevtools extends HTMLElement {
       : `observing since ${sinceLabel} (declared vs measured after this point)`;
     body.append(info);
 
-    // 選択中のツリーでスコープ（複数ツリーの同名 watch パス / token 名を混ぜない —
-    // wiring のパス文脈と同じ流儀。protocol v2 追補のツリー識別が実測面を分ける）
     const selected = this._selectedRoster();
     const report = core.getCoverageReport(selected?.summary.element);
     if (report.length === 0) {
-      body.append(this._emptyRow("nothing declared to cover"));
+      body.append(renderEmptyRow("nothing declared to cover"));
       return;
     }
     for (const entry of report) {
-      const row = document.createElement("div");
-      row.className = "wiring-row";
-      const kind = document.createElement("span");
-      kind.className = "badge-tag";
-      kind.textContent = entry.kind;
-      const status = document.createElement("span");
-      status.className = "badge-tag";
-      status.textContent = entry.count > 1 ? `${entry.status} ×${entry.count}` : entry.status;
-      if (entry.status === "never" || entry.status === "never-attached"
-        || entry.status === "emitted-unheard") {
-        // 「宣言したのに一度も効いていない」= このビューの主役。空撃ちも同列の warn
-        status.classList.add("warn");
-      } else if (entry.status === "prerequisite-missing") {
-        // 発火前提が未成立（未発火とは別問題）— declared 系の淡色で区別
-        status.classList.add("declared");
-      }
-      const label = document.createElement("span");
-      label.className = "path";
-      label.textContent = ` ${entry.name} `;
-      row.append(kind, document.createTextNode(" "), label, status);
-      if (entry.note !== null) {
-        // note はホバー頼み（title）にせず常時表示する — 前提未成立の理由は
-        // このビューの本文情報で、ツールチップだと存在に気づけない
-        const note = document.createElement("span");
-        note.className = "detail";
-        note.textContent = ` ${entry.note}`;
-        row.append(note);
-      }
-      body.append(row);
+      body.append(renderCoverageRow(entry));
     }
-  }
-
-  /** canonical declared（正本パーサ由来・宣言集合）の 1 行。 */
-  private _canonicalDeclaredRow(entry: IDeclaredBindingLike): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "wiring-row";
-    const type = document.createElement("span");
-    type.className = "badge-tag declared";
-    type.textContent = entry.origin;
-    const prop = document.createElement("span");
-    prop.className = "prop";
-    prop.textContent = entry.propName;
-    const path = document.createElement("span");
-    path.className = "path";
-    const filters = entry.outFilters.map((f) => ` | ${f.filterName}(${f.args.join(",")})`).join("");
-    path.textContent = `${entry.statePathName}${filters}`;
-    row.append(type, document.createTextNode(" "), prop, document.createTextNode(" ← "), path);
-    if (entry.node !== null) {
-      const target = entry.node;
-      row.addEventListener("click", () => {
-        this._highlightNodes([target]);
-      });
-    }
-    return row;
   }
 
   private _scanRootOf(entry: IRosterEntry): ParentNode {
@@ -1139,61 +826,6 @@ export class WcsDevtools extends HTMLElement {
       return rootNode as unknown as ParentNode;
     }
     return document;
-  }
-
-  private _wiringRow(entry: IWiringEntry): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "wiring-row";
-    const prop = document.createElement("span");
-    prop.className = "prop";
-    prop.textContent = entry.propName;
-    const arrow = document.createTextNode(" ← ");
-    const path = document.createElement("span");
-    path.className = "path";
-    path.textContent = entry.path;
-    const type = document.createElement("span");
-    type.className = "badge-tag";
-    type.textContent = entry.bindingType;
-    row.append(type, document.createTextNode(" "));
-    // ランタイムが「解決しない」と報告したパスなら印を付ける（ledger-repair: pick が
-    // `textContent ← rows.*.amountLabl` を印なしで並べ、配線が死んでいると読めなかった）。
-    // 行は折り返さず狭いペインでは右が切れるので、型バッジのすぐ後ろに置く
-    const unresolved = this._core!.getUnresolvedReport(entry);
-    if (unresolved !== null) {
-      const mark = document.createElement("span");
-      mark.className = "badge-tag warn";
-      mark.textContent = "unresolved";
-      mark.title = `"${unresolved.path}" does not resolve on the state: "${unresolved.missingSegment}" is not declared`
-        + ` (reported by the runtime for a ${unresolved.source}). Updates to this path are dropped.`;
-      row.append(mark, document.createTextNode(" "));
-    }
-    row.append(prop, arrow, path);
-    row.addEventListener("click", () => {
-      const binding = entry.bindingRef.deref();
-      if (binding !== undefined) {
-        this._highlightNodes([binding.node, binding.replaceNode]);
-      }
-    });
-    return row;
-  }
-
-  private _declaredRow(entry: IDeclaredBinding): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "wiring-row";
-    const type = document.createElement("span");
-    type.className = "badge-tag declared";
-    type.textContent = entry.origin;
-    const prop = document.createElement("span");
-    prop.className = "prop";
-    prop.textContent = entry.propName;
-    const path = document.createElement("span");
-    path.className = "path";
-    path.textContent = entry.path;
-    row.append(type, document.createTextNode(" "), prop, document.createTextNode(" ← "), path);
-    row.addEventListener("click", () => {
-      this._highlightNodes([entry.element]);
-    });
-    return row;
   }
 
   /**
@@ -1219,85 +851,22 @@ export class WcsDevtools extends HTMLElement {
     const core = this._core!;
     const body = this._paneElements["timeline"]!;
     const failuresOnly = this._failuresOnly;
-    // 失敗だけの表示は失敗の ring buffer から描く（timeline から押し出された失敗も残っている）
     const entries = failuresOnly ? core.getFailures() : core.getTimeline();
     const start = Math.max(0, entries.length - TIMELINE_RENDER_LIMIT);
-    // 描かない分。失敗は failureCount が buffer から落ちた分も数えているので、そこから引く
     const earlier = failuresOnly ? core.failureCount - (entries.length - start) : start;
     const rows: HTMLElement[] = [];
     if (earlier > 0) {
-      rows.push(this._emptyRow(`…(${earlier} earlier ${failuresOnly ? "failures" : "entries"})`));
+      rows.push(renderEmptyRow(`…(${earlier} earlier ${failuresOnly ? "failures" : "entries"})`));
     }
     for (let index = start; index < entries.length; index++) {
-      rows.push(this._timelineRow(entries[index]));
+      rows.push(renderTimelineRow(entries[index]));
     }
     if (rows.length === 0) {
-      rows.push(this._emptyRow(failuresOnly ? "no failures recorded" : "no activity yet"));
+      rows.push(renderEmptyRow(failuresOnly ? "no failures recorded" : "no activity yet"));
     }
     this._timelineHeading!.textContent = failuresOnly ? "Timeline — failures only" : "Timeline";
     body.replaceChildren(...rows);
     body.scrollTop = body.scrollHeight;
-  }
-
-  private _timelineRow(entry: ITimelineEntry): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "timeline-row";
-    const time = document.createElement("span");
-    time.className = "t";
-    time.textContent = `${(entry.time / 1000).toFixed(3)}s `;
-    const kind = document.createElement("span");
-    kind.className = "badge-tag kind";
-    kind.textContent = entry.kind;
-    // subscriber 0 の command/event 空撃ちは警告表示（devtools-tag-design.md §3.2）
-    if (entry.subscriberCount === 0) {
-      kind.classList.add("warn");
-      kind.title = "emitted with no subscribers";
-    }
-    // `$watch` の失敗はランタイムが握って drain を守るため、ここが唯一の
-    // 「気づける場所」になる。空撃ちと同じ warn 表示に乗せる。
-    if (entry.kind === "watch-error" || entry.kind === "watch-chain-limit") {
-      kind.classList.add("warn");
-      kind.title = entry.kind === "watch-error"
-        ? "a $watch or $scan failure (read, handler, fold or write — see the phase in the detail); the runtime isolated it (console.error only)"
-        : "a $watch write chain hit the depth limit and was cut off";
-    }
-    // 描画の循環の打ち切り（#338）もランタイムは console に出すだけで続行する（バッチの binding は未適用）
-    if (entry.kind === "render-chain-limit") {
-      kind.classList.add("warn");
-      kind.title = "writes made while rendering kept starting new batches; the chain hit the depth limit and this batch was not rendered";
-    }
-    // 配線の死（解決しないパス）と隔離された適用失敗も、ランタイムが console に
-    // 出すだけで続行する ＝ 見ていなければ気づけない種類なので warn に乗せる。
-    if (entry.kind === "path-unresolved" || entry.kind === "binding-apply-error") {
-      kind.classList.add("warn");
-      kind.title = entry.kind === "path-unresolved"
-        ? "a wired path does not resolve on the state; its updates are dropped"
-        : "a binding threw while applying; the runtime isolated it (console.error only)";
-    }
-    // 伝播の打ち切りと契約 drift も「黙って起きる異常」なので warn に乗せる。
-    // suppressed / coalesced は定常動作（エコー抑止・合流）のため通常表示。
-    if (entry.kind === "propagation-hop-limit" || entry.kind === "contract-drift") {
-      kind.classList.add("warn");
-      kind.title = entry.kind === "propagation-hop-limit"
-        ? "a two-way propagation chain hit the hop limit and was cut off"
-        : "sidecar manifest drifted from the live wcBindable declaration (live wins)";
-    }
-    const label = document.createElement("span");
-    label.className = "label";
-
-    label.textContent = ` ${entry.label} `;
-    const detail = document.createElement("span");
-    detail.className = "detail";
-    detail.textContent = entry.detail;
-    row.append(time, kind, label, detail);
-    return row;
-  }
-
-  private _emptyRow(text: string): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "empty";
-    row.textContent = text;
-    return row;
   }
 
   // --- highlight ---
@@ -1317,6 +886,10 @@ export class WcsDevtools extends HTMLElement {
   private _highlightNodes(nodes: readonly Node[]): void {
     // shadowRoot 構築後にしか呼ばれない（各リスナーは _buildShadow 内で配線される）
     const layer = this._highlightLayer!;
+    if (this._highlightTimer !== null) {
+      clearTimeout(this._highlightTimer);
+      this._highlightTimer = null;
+    }
     layer.replaceChildren();
     const seen = new Set<Element>();
     for (const node of nodes) {
@@ -1335,7 +908,8 @@ export class WcsDevtools extends HTMLElement {
       layer.append(box);
     }
     // 2 秒後に自動で消す（追従はしない — クリック時スナップショット表示）
-    setTimeout(() => {
+    this._highlightTimer = setTimeout(() => {
+      this._highlightTimer = null;
       layer.replaceChildren();
     }, 2000);
   }

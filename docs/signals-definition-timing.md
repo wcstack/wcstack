@@ -1,4 +1,5 @@
 # signals and custom element definition timing — constraints, idioms, and `mountNode`
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 - **Audience**: authors of apps that bind headless I/O nodes with `@wcstack/signals`, and implementers or reviewers touching signals' adapter layer (`bindNode` / `mountNode`)
 - **Status**: descriptive (informative), plus an implementation record for `mountNode` (§5 is as-built). It touches none of the protocols (wc-bindable / command-token / event-token)

@@ -1,4 +1,5 @@
 # 設計: data-wcs 静的配線 DX — 結線の一級データ化
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 検討完了・採択（2026-08-21）。実装前。§0 の決定レコードが正本。
 - **対象**: `packages/vscode-wcs` / `packages/lint` / `packages/devtools` / `@wcstack/state`（parser subpath 公開・manifest 収載・エラーメッセージ強化）。

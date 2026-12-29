@@ -4,12 +4,35 @@
     "auto.ts -> features/all.ts",
     "exports.ts -> features/all.ts",
     "exports.ts -> ssr/element.ts",
+    "headless.ts -> diagnostics/explain.ts",
+    "headless.ts -> features/list-keys.ts",
+    "headless.ts -> features/recursion.ts",
+    "headless.ts -> features/temporal.ts",
     "public/contract.ts -> devtools/devtools.ts",
     "public/manifest.ts -> filters/formats.ts",
     "public/manifest.ts -> native/commands.ts",
-    "public/parser.ts -> diagnostics/explain.ts"
+    "public/parser.ts -> diagnostics/explain.ts",
+    "string.ts -> diagnostics/explain.ts",
+    "string.ts -> features/formats.ts",
+    "string.ts -> features/list-keys.ts",
+    "string.ts -> features/recursion.ts",
+    "string.ts -> features/script-guard.ts",
+    "string.ts -> features/temporal.ts",
+    "string.ts -> scopes/volume.ts",
+    "string/page.ts -> scopes/volume.ts",
+    "string/page.ts -> ssr/data.ts"
   ],
   "featureToCore": {
+    "after-render": [
+      "engine.ts",
+      "hooks.ts",
+      "parser/raiseError.ts",
+      "strategy/dirty.ts"
+    ],
+    "delegation": [
+      "hooks.ts",
+      "parser/raiseError.ts"
+    ],
     "devtools": [
       "dom/mount.ts",
       "dom/view.ts",
@@ -74,6 +97,10 @@
       "pattern.ts",
       "strategy/dirty.ts"
     ],
+    "script-guard": [
+      "hooks.ts",
+      "parser/raiseError.ts"
+    ],
     "ssr": [
       "config.ts",
       "dom/plan.ts",
@@ -87,10 +114,6 @@
       "hooks.ts",
       "parser/raiseError.ts",
       "pattern.ts"
-    ],
-    "v5-migration": [
-      "hooks.ts",
-      "parser/raiseError.ts"
     ]
   },
   "evaluatedModules": [

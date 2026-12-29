@@ -1,4 +1,5 @@
 # State 次期メジャー調査
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **English**: [state-next-major-audit.md](./state-next-major-audit.md)
 

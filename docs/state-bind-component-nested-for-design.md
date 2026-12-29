@@ -1,4 +1,5 @@
 # bind-component の入れ子 `for` — 調査と実装
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 status: **実装済み（2026-08-11・未リリース）**
 関連: [ADR-15 §1.7 / §1.8 / §1.9 / §1.10](architecture-hardening/15-state-component-mechanism-consistency.ja.md)、

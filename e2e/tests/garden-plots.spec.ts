@@ -3,6 +3,7 @@ import { test as base, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 // (the FAQ test counts with the arithmetic the <faq-node> part itself uses, as the author's test did)
 import { countQuestions, walk } from "../../examples/garden-plots/public/parts/lib/faq.js";
 
@@ -63,7 +64,7 @@ let server: ChildProcess;
 base.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/garden-plots/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
+    env: { ...process.env, WCS_HOST: "127.0.0.1,::1", WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // read and drop stderr: a pipe nobody reads fills up, and on Windows the server then stops (a write to a pipe waits)
@@ -123,6 +124,7 @@ const test = base.extend<any>({
 
   page: async ({ page, consoleMessages, api }, use) => {
     const errors = [];
+    attachFailedRequests(page);
     page.on("pageerror", (e) => errors.push(e));
     page.on("console", (m) => {
       if (m.type() !== "error" && m.type() !== "warning") return;

@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -127,7 +138,7 @@ type WcsScreenOrientationValues = WcsScreenOrientationCoreValues;
 
 declare function bootstrapScreenOrientation(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless Screen Orientation primitive. A thin, framework-agnostic wrapper
@@ -225,8 +236,6 @@ declare class WcsScreenOrientation extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get type(): WcsScreenOrientationSnapshot["type"];
     get angle(): number | null;
     get portrait(): boolean;
@@ -242,42 +251,11 @@ declare class WcsScreenOrientation extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * screenOrientationCapabilities.ts
- *
- * Screen Orientation node 固有の error code(taxonomy)と derivation。汎用の error info
- * 型は `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。screen.orientation の監視(change 購読)は同期で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * この node は bidirectional で、失敗は `lock()`/`unlock()` から来る。`_setError` は
- * 2 形態の入力を受ける:
- *   1. synthetic な `UNSUPPORTED_ERROR`(`{ message: "unsupported" }`、`.name` 無し)
- *      — API / メソッド自体が不在。
- *   2. caught された生の rejection / 例外(`.name` を持つ)。
- * 両者を message coupling 無しに弁別するため、呼び出し側が明示的な `name` ヒントを渡す
- * (storage の `deriveStorageErrorInfo(error, name)` と同じ discriminator 技法)。
- * unsupported 経路は `"unsupported"` を、caught 経路は `Error.name` を渡す。
- *
- * lock() の実 rejection 名は README.md §"lock() needs a fullscreen…" と Core JSDoc §5 の
- * とおり `NotAllowedError` / `NotSupportedError` / `SecurityError`(いずれも plain-tab で
- * lock が効かない同一の実務的結末=「name で分岐するな」)+ spec の `AbortError`(新しい
- * lock() に取って代わられた)。前者 3 名は同一 `not-allowed` に畳む(README のモデルに一致)。
- */
-
-/** 安定した screen-orientation error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-screen-orientation>`. */
 declare const WCS_SCREEN_ORIENTATION_ERROR_CODE: {
-    /** `screen.orientation` / `lock()`・`unlock()` 自体が不在(synthetic "unsupported")。 */
     readonly CapabilityMissing: "capability-missing";
-    /**
-     * `NotAllowedError` / `NotSupportedError` / `SecurityError` — 非 fullscreen /
-     * plain-tab / feature-policy / sandbox で lock が効かない。README のモデルどおり
-     * 三者は同一の実務的結末なので 1 code に畳む。retry では回復しない。
-     */
     readonly NotAllowed: "not-allowed";
-    /** `AbortError` — より新しい `lock()` に取って代わられた。fresh lock は成功しうる。 */
     readonly Aborted: "aborted";
-    /** その他の `lock()`/`unlock()` 失敗。 */
     readonly OrientationError: "orientation-error";
 };
 

@@ -18,32 +18,34 @@
 // An object the author writes or reads is accessed with quoted keys (a `$stream` definition,
 // the `$errorCallback` info). __tests__/bundle.test.ts and split.test.ts run the conformance
 // scenarios on builds with this list — they caught `index`, `read`, the hook slots and a
-// `$stream` definition's `initial`.
+// `$stream` definition's `initial`. `initial` is not listed since 5.0: it is a wc-bindable input's key too
+// (the `initial: "target"` hint), and __tests__/protocol-sources.test.ts checks those against this list.
 const NAMES = `
-  pattern patterns depth kind lists strategy initial branches parentRow delegated chain owner exclude alive
+  pattern patterns depth kind lists strategy branches parentRow delegated chain owner exclude alive
   propSegments propModifiers propName statePathName inFilters outFilters twoWay untracked
   readUntracked readGetter readData evalGetter applyBinding visitGetter walkDependents enqueueBound
   enqueue enqueueSlots slotBinding schedule noteRendered callHook
   rootBindings rootLists childList rootValue dirtyLists scheduled frames depthNow slotCount readonlyDepth
-  blockKey dependents dependentSet addDependent crossSources underGetter indexWatchers
+  dependents dependentSet addDependent crossSources underGetter indexWatchers
   eqSubs eqIndexWatchers eqIndexKeys rootEqSubs subscribeEq rekeyEqUnder rekeyEqIndex syncListsUnder
-  rowRemoved indexChanged invalidate onWrite onIndexChange resetRow forSubtree forAllRows forRowsUnder
-  onPatternCreated registerAccessors emitCommand fireEventToken indexesOf forMatches drainFn
+  rowRemoved indexChanged itemChanged invalidate onWrite onIndexChange resetRow forSubtree forAllRows forRowsUnder
+  onPatternCreated registerAccessors fireEventToken indexesOf forMatches drainFn
   subscribers elementValue writeBack typeName removeNodes viewOf isUnder rowViews queued applying
   nodePaths scratch lazy specs slots bound cleanups
   bindingType node path row ctx plan list view rows item extra cache slot custom prevent stop init anchor
   first last nodes current token events top parent byPath queue errors filterName setter listener draining
   watchRendered resolveConnected rejectConnected receiveInitial report rendered sync update dispose write
-  children filters forget resetList deliverFn delegate stale staleLists
+  children filters forget resetList deliverFn stale staleLists
   invalidateUnder checkArity resolveInitialize claimed occurrence loadState onCreate unregister changed mark dropped
-  dropWork fedBack codeWrote feeding unchainFn renderedFn markupAccessor cutLoop chainCut cutTask reported fed carried unsettled held settled inApply
+  dropWork fedBack codeWrote wrote feeding unchainFn renderedFn markupAccessor cutLoop chainCut cutTask reported fed carried unsettled held settled inApply
   listsByArray mirror shared landed loadTarget forListsUnder forAllLists api callAt rowOf refuseWrite
-  explain render beforeWrite written getterReached listSynced drained declare claim dollar failed hostBinding hostOf streamed
-  componentScope ssrMark adopt adoptScope nativeCommand declared tags mustache guard directional load noticed unfile epoch failAt trySync
+  explain render beforeWrite written getterReached listSynced drained declare claim dollar failed hostBinding hostOf streamed given
+  componentScope ssrMark adopt adoptScope nativeCommand declared tags mustache delegates delegateTo planned load noticed unfile epoch failAt trySync
   index component exports bindings arr sources drain register setAll fragment controller connected disconnected prop registered fold
   activate deactivate startAll abortAll stopAll consume watch stream hit expr pos started level headAt dispatch fail invoke
-  head lead tail touched sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip direct
-  literals watchIndex root lenient built rerun pinned dead markup loose sweep prune reads dropDependent unlink relative
+  head lead tail touched posted sharing track drop single nested peek inner outer hits synth watches eachRow settle restart skip
+  literals members watchIndex root lenient built rerun pinned dead markup loose sweep prune reads dropDependent unlink relative
+  later connect cssStates phase
 `.trim().split(/\s+/);
 
 export const MANGLE_PROPS = new RegExp(`^(?:${NAMES.join("|")})$`);

@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        idle: "wcs-idle",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,95 +19,81 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapIdle` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/idle] bootstrapIdle: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/idle","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        idle: "wcs-idle",
+    },
+}, "[@wcstack/idle] bootstrapIdle");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
 
-/**
- * idleCapabilities.ts
- *
- * Idle Detection node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。idle は requestPermission()/start()/stop() の単一コマンド経路で、競合する
- * operation を持たない(2 回目の start() は前を stop() してから開始する supersede)ため
- * lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * この node の `_setError` は 2 形態の入力を受ける:
- *   1. synthetic な非対応マーカー(`{ message: "IdleDetector is not supported…" }`、
- *      `.name` 無し)— `globalThis.IdleDetector` 不在。
- *   2. caught された rejection を包んだ `{ error: e }`(`e.name` が実 Error.name)。
- * 両者を message coupling 無しに弁別するため、呼び出し側が明示的な `name` ヒントを渡す
- * (storage の `deriveStorageErrorInfo(error, name)` / screen-orientation と同じ
- * discriminator 技法)。非対応経路は `"unsupported"` を、caught 経路は wrap した
- * `e?.name` を渡す。
- *
- * requestPermission()/start() の実 rejection 名は spec のとおり gesture 文脈外 /
- * 権限未許可で `NotAllowedError`。それ以外(生の Error / TypeError(threshold 不正)/
- * `.name` 欠如の nullish reject 等)は一括して `idle-error`。
- */
-/** 安定した idle error code(taxonomy)。値は公開キーとして固定。 */
+var pkg = {"name":"@wcstack/idle","version":"5.3.0"};
+
+/** Stable error codes for `<wcs-idle>`. */
 const WCS_IDLE_ERROR_CODE = {
-    /** Idle Detection API 非対応(`globalThis.IdleDetector` 不在)。 */
     CapabilityMissing: "capability-missing",
-    /** `NotAllowedError` — 権限拒否 / user-gesture 文脈外。retry では回復しない。 */
     NotAllowed: "not-allowed",
-    /** その他の requestPermission()/start() 失敗(生 throw / TypeError / nullish reject 等)。 */
     IdleError: "idle-error",
 };
-/**
- * idle の失敗を serializable な error taxonomy に写す。
- *
- * `name` は呼び出し側が渡す discriminator:synthetic 非対応なら `"unsupported"`、
- * caught 例外なら wrap した `e?.name`(生の非 Error / nullish reject では `undefined`)。
- * `message` は wrap を解いた下位値から抽出済みの文言(非対応なら synthetic の message)。
- *
- * - `"unsupported"` は利用直前の能力欠如 → phase="probe" / capability-missing。
- * - `NotAllowedError` は requestPermission()/start() の権限ゲート失敗 → phase="start" /
- *   not-allowed / recoverable=false(gesture 違反と実 "denied" は区別しない設計 §4.1)。
- * - それ以外(生の throw、TypeError、`.name` 欠如等)は実行中の失敗 → phase="execute" /
- *   idle-error / recoverable=false。
- */
+/** Map an idle error discriminator (`"unsupported"` or caught `Error.name`) to `WcsIoErrorInfo`. */
 function deriveIdleErrorInfo(name, message) {
     if (name === "unsupported") {
         return { code: WCS_IDLE_ERROR_CODE.CapabilityMissing, phase: "probe", recoverable: false, message };
@@ -256,6 +246,10 @@ class IdleCore extends EventTarget {
         // event so an observer binding both sees the classification first, mirroring the
         // io-node family.
         this._commitErrorInfo(error === null ? null : deriveIdleErrorInfo(name, this._errorInfoMessage(error)));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-idle:error", {
             detail: error,
             bubbles: true,
@@ -334,6 +328,8 @@ class IdleCore extends EventTarget {
             // ready again: a start refused in the next outage is said again
             this._toldNotReady = false;
             this._setError(null);
+            if (gen !== this._gen)
+                return; // a listener of that event stopped, or started another session
             this._setState(detector.userState, detector.screenState);
         }
         catch (e) {
@@ -445,6 +441,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -518,8 +581,8 @@ class WcsIdle extends HTMLElement {
     constructor() {
         super();
         this._core = new IdleCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-idle:change": (d) => ({ active: d.userState === "active" }),
             "wcs-idle:error": (d) => ({ error: d != null }),
         });
@@ -529,48 +592,7 @@ class WcsIdle extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (docs/custom-state-reflection-design.md §3.1/§3.4): attachInternals
-        // is absent in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     /**
@@ -595,8 +617,8 @@ class WcsIdle extends HTMLElement {
     }
     // Never lets setAttribute stringify null / undefined: `null` removes the
     // attribute (the 60000ms default), `undefined` restores the attribute the
-    // element started with (wc-bindable producer guidance P1; React 19 and a
-    // direct assignment deliver it, @wcstack/state does not).
+    // element started with (wc-bindable producer guidance P1; @wcstack/state,
+    // React 19 and a direct assignment deliver it).
     set threshold(value) {
         reflectAttribute(this, "threshold", value);
     }
@@ -633,7 +655,7 @@ class WcsIdle extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // No auto-start (§6) — observe() is a synchronous no-op, kept only for

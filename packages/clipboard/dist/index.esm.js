@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-clipboardtarget",
-    tagNames: {
-        clipboard: "wcs-clipboard",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,55 +19,75 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapClipboard` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/clipboard] bootstrapClipboard: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/clipboard","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-clipboardtarget",
+    tagNames: {
+        clipboard: "wcs-clipboard",
+    },
+}, "[@wcstack/clipboard] bootstrapClipboard");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/clipboard","version":"5.3.0"};
 
 /**
  * clipboardCapabilities.ts
@@ -184,6 +206,13 @@ class ClipboardCore extends EventTarget {
     // The Clipboard API has no AbortController, so a generation guard is the only
     // way to neutralize an in-flight op.
     _acqGen = 0;
+    // Reads and writes may overlap (docs/async-execution-model.md §5): `loading` is true
+    // while any is running.
+    _running = 0;
+    // Bumped by every _setError(), a clear of an already-null error included: a failure
+    // about to be told after another event sees whether a listener of that event issued a
+    // command that wrote the error since.
+    _errorSeq = 0;
     // SSR (§3.8): resolves once the first permission probe settles, so the state
     // binder can await a real snapshot before reading. Set by _initPermissions();
     // Promise.resolve() when the Permissions API is unsupported (no async probe).
@@ -274,6 +303,7 @@ class ClipboardCore extends EventTarget {
         // null→null dispatches (e.g. a successful op clearing an already-null error)
         // avoids spurious events. Reference identity is sufficient: each failure
         // builds a fresh object, and the clear path always passes the literal null.
+        this._errorSeq++;
         if (this._error === error)
             return;
         this._error = error;
@@ -282,6 +312,10 @@ class ClipboardCore extends EventTarget {
         // observer binding both sees the classification first, mirroring the io-node
         // family. No lane here — clipboard's read/write ops don't compete.
         this._commitErrorInfo(error === null ? null : deriveClipboardErrorInfo(error.name, error.message));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-clipboard:error", {
             detail: error,
             bubbles: true,
@@ -319,6 +353,9 @@ class ClipboardCore extends EventTarget {
         if (this._monitoring === monitoring)
             return;
         this._monitoring = monitoring;
+        this._tellMonitoring(monitoring);
+    }
+    _tellMonitoring(monitoring) {
         this._target.dispatchEvent(new CustomEvent("wcs-clipboard:monitoring-changed", {
             detail: monitoring,
             bubbles: true,
@@ -398,13 +435,14 @@ class ClipboardCore extends EventTarget {
     startMonitor() {
         if (this._monitoring)
             return;
-        this._setMonitoring(true);
         // §4 deviation: document-scoped Web API; no element-free alternative.
         // copy/cut/paste fire on `document`, so monitoring necessarily listens there
         // rather than on a Core-owned element. Registered as an allowed deviation.
         document.addEventListener("copy", this._onCopy);
         document.addEventListener("cut", this._onCut);
         document.addEventListener("paste", this._onPaste);
+        // Subscribed before the event: a listener that stops there takes these off too.
+        this._setMonitoring(true);
     }
     stopMonitor() {
         this._removeMonitorListeners();
@@ -436,12 +474,7 @@ class ClipboardCore extends EventTarget {
         // Invalidate any in-flight read/write so its resolution bails instead of
         // dispatching on a disconnected element.
         this._acqGen++;
-        // Clear loading, with its event (timing-and-firing-contract §22): the bailed
-        // resolution will not clear it, and a route the element leaves keeps its nodes —
-        // bindings included — for the next entry, so a reset nobody heard would leave the
-        // page showing an operation that is gone. Clearing it also keeps the loading=true
-        // edge of the next op after a reconnect.
-        this._setLoading(false);
+        this._running = 0;
         if (this._readStatus) {
             this._readStatus.removeEventListener("change", this._onReadChange);
             this._readStatus = null;
@@ -450,10 +483,20 @@ class ClipboardCore extends EventTarget {
             this._writeStatus.removeEventListener("change", this._onWriteChange);
             this._writeStatus = null;
         }
-        // Remove monitor listeners silently. The Shell calls stopMonitor() before
-        // dispose(), but a direct headless dispose() still tears them down.
+        // The Shell calls stopMonitor() before dispose(); a direct headless dispose() tears
+        // the monitor down here. Written before the events: a listener that starts
+        // monitoring there does so on a Core that monitors nothing.
+        const monitoring = this._monitoring;
         this._removeMonitorListeners();
         this._monitoring = false;
+        // Clear loading, with its event (timing-and-firing-contract §22): the bailed
+        // resolution will not clear it, and a route the element leaves keeps its nodes —
+        // bindings included — for the next entry, so a reset nobody heard would leave the
+        // page showing an operation that is gone. Clearing it also keeps the loading=true
+        // edge of the next op after a reconnect.
+        this._setLoading(false);
+        if (monitoring && !this._monitoring)
+            this._tellMonitoring(false);
     }
     // --- Internal: write/read runners ---
     _runWrite(op) {
@@ -469,6 +512,8 @@ class ClipboardCore extends EventTarget {
      * Shared async-op lifecycle for read/write: capability check, loading toggle,
      * generation guard, never-reject error handling. When `op` returns a read
      * detail it is published; when it returns null (a write) nothing is published.
+     * Operations may overlap: `loading` stays true until the last of them has ended,
+     * and the outputs are what arrived last.
      */
     async _runOp(op) {
         if (!this._hasClipboard()) {
@@ -476,23 +521,35 @@ class ClipboardCore extends EventTarget {
             return;
         }
         const gen = this._acqGen;
+        this._running++;
         this._setLoading(true);
         this._setError(null);
+        // A listener of those events disposed: the clipboard is not touched any more.
+        if (gen !== this._acqGen)
+            return;
         try {
             const detail = await op();
             // Stale: the element was disposed (disconnected) while this op was in
             // flight. Drop it so a torn-down element never dispatches wcs-clipboard:*.
             if (gen !== this._acqGen)
                 return;
-            this._setLoading(false);
-            if (detail)
+            this._running--;
+            this._setLoading(this._running > 0);
+            // A success clears the failure of an operation that ended before it.
+            this._setError(null);
+            if (detail && gen === this._acqGen)
                 this._setRead(detail);
         }
         catch (err) {
             if (gen !== this._acqGen)
                 return;
-            this._setLoading(false);
-            this._setError(this._normalizeError(err));
+            this._running--;
+            const seq = this._errorSeq;
+            this._setLoading(this._running > 0);
+            // A listener of that event may have disposed, or issued the next command, which
+            // cleared the error: this failure is no longer the element's.
+            if (gen === this._acqGen && seq === this._errorSeq)
+                this._setError(this._normalizeError(err));
         }
     }
     // --- Internal: monitor handlers ---
@@ -556,8 +613,9 @@ class ClipboardCore extends EventTarget {
             if (gen !== this._permGen)
                 return;
             assignStatus(status);
-            setState(status.state);
+            // Subscribed before the event: a listener that disposes there takes this off too.
             status.addEventListener("change", onChange);
+            setState(status.state);
         }, () => {
             if (gen !== this._permGen)
                 return;
@@ -750,6 +808,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -825,8 +950,8 @@ class WcsClipboard extends HTMLElement {
     constructor() {
         super();
         this._core = new ClipboardCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-clipboard:loading-changed": (d) => ({ loading: d === true }),
             "wcs-clipboard:monitoring-changed": (d) => ({ monitoring: d === true }),
             "wcs-clipboard:error": (d) => ({ error: d != null }),
@@ -842,48 +967,7 @@ class WcsClipboard extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     get monitor() {
@@ -899,7 +983,7 @@ class WcsClipboard extends HTMLElement {
      *
      * `null` removes the attribute (the default, off); `undefined` restores the
      * attribute the element started with (wc-bindable producer guidance P1;
-     * React 19 and a direct assignment deliver it, @wcstack/state does not).
+     * @wcstack/state, React 19 and a direct assignment deliver it).
      */
     set monitor(value) {
         reflectBooleanAttribute(this, "monitor", value);
@@ -962,7 +1046,7 @@ class WcsClipboard extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

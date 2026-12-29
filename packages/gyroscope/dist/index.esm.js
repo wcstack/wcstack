@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        gyroscope: "wcs-gyroscope",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,50 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapGyroscope` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/gyroscope] bootstrapGyroscope: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/gyroscope","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        gyroscope: "wcs-gyroscope",
+    },
+}, "[@wcstack/gyroscope] bootstrapGyroscope");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/gyroscope","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -96,43 +123,14 @@ function featureUnavailable(feature) {
     }
 }
 
-/**
- * gyroscopeCapabilities.ts
- *
- * Gyroscope node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。sensor は監視系(継続 subscribe/unsubscribe)で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * sensor family(accelerometer / gyroscope / magnetometer / ambient-light-sensor)は
- * error 面が構造同一(`{ error: <name>, message }`、`.error` が Error.name / "unsupported"
- * / "error" fallback)なので、taxonomy も 4 兄弟で一致させる。
- */
-/** 安定した gyroscope error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-gyroscope>`. */
 const WCS_GYROSCOPE_ERROR_CODE = {
-    /** Sensor API 非対応(`globalThis.Gyroscope` も `DeviceMotionEvent` も不在)。 */
     CapabilityMissing: "capability-missing",
-    /** `SecurityError` / `NotAllowedError` — 権限拒否・feature-policy ブロック、または質問を出せなかった `requestPermission()`。 */
     NotAllowed: "not-allowed",
-    /** `NotReadableError` — センサーハードウェアを読めない。 */
     NotReadable: "not-readable",
-    /** その他の SensorErrorEvent / 想定外の失敗。 */
     SensorError: "sensor-error",
 };
-/**
- * sensor の失敗を serializable な error taxonomy に写す。`name` は error detail の
- * `.error`(`Error.name` / "unsupported" / "error" fallback)。
- *
- * - "unsupported" は開始前の能力欠如 → phase="probe" / capability-missing。
- * - `SecurityError` / `NotAllowedError` は sensor 構築時の権限拒否 → phase="start" /
- *   not-allowed。retry で回復しない(recoverable=false)。
- *   ただし `askRefused`(`requestPermission()` の reject)のときは recoverable=true:
- *   iOS はタップの外から呼ばれると質問を出さずに `NotAllowedError` で reject する。
- *   利用者の拒否ではなく、タップから呼び直せば質問が出る。
- * - `NotReadableError` は稼働中のハードウェア読取失敗 → phase="execute" / not-readable。
- * - それ以外(SensorErrorEvent の他 name / "error" fallback)は phase="execute" /
- *   sensor-error。
- */
+/** Map a sensor error name to `WcsIoErrorInfo` (`askRefused=true` marks iOS gesture rejection recoverable). */
 function deriveGyroscopeErrorInfo(name, message, askRefused = false) {
     if (name === "unsupported") {
         return { code: WCS_GYROSCOPE_ERROR_CODE.CapabilityMissing, phase: "probe", recoverable: false, message };
@@ -144,6 +142,83 @@ function deriveGyroscopeErrorInfo(name, message, askRefused = false) {
         return { code: WCS_GYROSCOPE_ERROR_CODE.NotReadable, phase: "execute", recoverable: false, message };
     }
     return { code: WCS_GYROSCOPE_ERROR_CODE.SensorError, phase: "execute", recoverable: false, message };
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /io-core/sensor-lifecycle.ts by scripts/sync-io-core.mjs.
+// Run `node scripts/sync-io-core.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared Generic Sensor API lifecycle controller (`Accelerometer`, `Gyroscope`,
+ * `Magnetometer`, `AmbientLightSensor`). Encapsulates call-time constructor lookup,
+ * idempotent start/stop, never-throw try/catch guards, and error-event teardown.
+ */
+class SensorController {
+    _sensor = null;
+    _options;
+    constructor(options) {
+        this._options = options;
+    }
+    get active() {
+        return this._sensor !== null;
+    }
+    start(frequency) {
+        const sensor = this._createSensor(frequency);
+        if (!sensor)
+            return;
+        sensor.addEventListener("reading", this._onReading);
+        sensor.addEventListener("error", this._onError);
+        this._sensor = sensor;
+        try {
+            sensor.start();
+        }
+        catch (e) {
+            this._teardownSensor(sensor);
+            this._options.onError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
+        }
+    }
+    stop() {
+        if (!this._sensor)
+            return;
+        const sensor = this._sensor;
+        try {
+            sensor.stop();
+        }
+        catch {
+            // Never-throw defensive guard; teardown still runs below.
+        }
+        this._teardownSensor(sensor);
+    }
+    _teardownSensor(sensor) {
+        sensor.removeEventListener("reading", this._onReading);
+        sensor.removeEventListener("error", this._onError);
+        if (this._sensor === sensor)
+            this._sensor = null;
+    }
+    _createSensor(frequency) {
+        const { globalName } = this._options;
+        const Ctor = globalThis[globalName];
+        if (typeof Ctor !== "function") {
+            this._options.onError({ error: "unsupported", message: `${globalName} is not supported` });
+            return null;
+        }
+        try {
+            return new Ctor(frequency !== undefined ? { frequency } : undefined);
+        }
+        catch (e) {
+            this._options.onError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
+            return null;
+        }
+    }
+    _onReading = (event) => {
+        this._options.onReading(event.target);
+    };
+    _onError = (event) => {
+        const err = event.error;
+        this._teardownSensor(this._sensor);
+        this._options.onError({ error: err?.name ?? "error", message: err?.message ?? "Sensor error" });
+    };
 }
 
 const NULL_READING = Object.freeze({ x: null, y: null, z: null });
@@ -222,11 +297,7 @@ class GyroscopeCore extends EventTarget {
     _errorInfo = null;
     // The value the last wcs-gyroscope:supported-changed carried (none yet: false).
     _supportedPublished = false;
-    // The live sensor instance while started (null otherwise), kept so stop()
-    // can remove its listeners precisely and so start() can detect "already
-    // started" without a separate boolean (docs/async-io-node-guidelines.md
-    // §3.5 idempotency).
-    _sensor = null;
+    _controller;
     // The `devicemotion` fallback: true while subscribed. `_motionGap` is the
     // shortest time in ms between two published readings (0: every event), and
     // `_motionLast` the `timeStamp` of the event last published.
@@ -236,6 +307,14 @@ class GyroscopeCore extends EventTarget {
     constructor(target) {
         super();
         this._target = target ?? this;
+        this._controller = new SensorController({
+            globalName: "Gyroscope",
+            onReading: (sensorTarget) => {
+                const sensor = sensorTarget;
+                this._setReading({ x: sensor.x, y: sensor.y, z: sensor.z });
+            },
+            onError: (detail) => this._setError(detail),
+        });
     }
     get x() {
         return this._reading.x;
@@ -312,6 +391,10 @@ class GyroscopeCore extends EventTarget {
         // error name (or null on clear). Fires before the `error` event so an observer
         // binding both sees the classification first, mirroring the io-node family.
         this._commitErrorInfo(error === null ? null : deriveGyroscopeErrorInfo(error.error, error.message, askRefused));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-gyroscope:error", {
             detail: error,
             bubbles: true,
@@ -405,7 +488,7 @@ class GyroscopeCore extends EventTarget {
      * block) are converted to the `error` property instead of propagating.
      */
     start(frequency) {
-        if (this._sensor || this._motion)
+        if (this._controller.active || this._motion)
             return;
         if (this._api() === "motion") {
             this._motionGap = frequency !== undefined && frequency > 0 ? 1000 / frequency : 0;
@@ -414,23 +497,7 @@ class GyroscopeCore extends EventTarget {
             globalThis.window?.addEventListener("devicemotion", this._onMotion);
             return;
         }
-        const sensor = this._createSensor(frequency);
-        if (!sensor)
-            return;
-        sensor.addEventListener("reading", this._onReading);
-        sensor.addEventListener("error", this._onError);
-        this._sensor = sensor;
-        try {
-            sensor.start();
-        }
-        catch (e) {
-            // Defensive: the platform contract says start()/stop() do not throw
-            // (failures surface via the 'error' event), but never-throw is a hard
-            // requirement here, so guard against a non-conformant implementation
-            // too.
-            this._teardownSensor(sensor);
-            this._setError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
-        }
+        this._controller.start(frequency);
     }
     /** Stop the sensor and detach its listeners. Safe to call when not started. */
     stop() {
@@ -439,17 +506,7 @@ class GyroscopeCore extends EventTarget {
             globalThis.window?.removeEventListener("devicemotion", this._onMotion);
             return;
         }
-        if (!this._sensor)
-            return;
-        const sensor = this._sensor;
-        try {
-            sensor.stop();
-        }
-        catch {
-            // Never-throw defensive guard, symmetric with start(). Teardown below
-            // still runs so listeners are detached regardless.
-        }
-        this._teardownSensor(sensor);
+        this._controller.stop();
     }
     /** Lifecycle alias for start(), so the Shell's connectedCallback can drive
      *  this Core the same way as other IO nodes' observe()/dispose() pair. No
@@ -474,50 +531,6 @@ class GyroscopeCore extends EventTarget {
             return "motion";
         return null;
     }
-    // Detach a sensor that is finished: stopped, failed in start(), or reported
-    // an `error` event. A sensor whose `error` event arrives while its start()
-    // is still running, and whose start() then throws, is torn down twice: the
-    // second time its listeners are already off, which removeEventListener
-    // takes — and a start() from an `error` listener may have put a newer
-    // sensor in its place by then, which stays.
-    _teardownSensor(sensor) {
-        sensor?.removeEventListener("reading", this._onReading);
-        sensor?.removeEventListener("error", this._onError);
-        if (this._sensor === sensor)
-            this._sensor = null;
-    }
-    /**
-     * Construct the platform `Gyroscope`, guarding both non-support and a
-     * synchronous constructor exception. Never calls the raw `new Gyroscope(...)`
-     * anywhere else in this class — see docs/sensor-tag-design.md §1.5.
-     *
-     * API resolution is call-time (docs/async-io-node-guidelines.md §3.7):
-     * re-checked on every start(), never cached, so tests can install/remove
-     * the global freely and an unsupported environment is always reported
-     * correctly.
-     */
-    _createSensor(frequency) {
-        const Ctor = globalThis.Gyroscope;
-        if (typeof Ctor !== "function") {
-            this._setError({ error: "unsupported", message: "Gyroscope is not supported" });
-            return null;
-        }
-        try {
-            return new Ctor(frequency !== undefined ? { frequency } : undefined);
-        }
-        catch (e) {
-            // SecurityError (permission denial, feature-policy block) or any other
-            // synchronous construction failure. Mirrors the FetchCore._doFetch
-            // try/catch structure (packages/fetch/src/core/FetchCore.ts) — a
-            // synchronous constructor call here instead of an awaited fetch().
-            this._setError({ error: e?.name ?? "error", message: e?.message ?? String(e) });
-            return null;
-        }
-    }
-    _onReading = (event) => {
-        const sensor = event.target;
-        this._setReading({ x: sensor.x, y: sensor.y, z: sensor.z });
-    };
     // The `devicemotion` fallback. `rotationRate` is in degrees per second:
     // `beta` around the device's x axis, `gamma` around y, `alpha` around z.
     // `Gyroscope` reports radians per second around x / y / z.
@@ -530,18 +543,6 @@ class GyroscopeCore extends EventTarget {
             return;
         this._motionLast = event.timeStamp;
         this._setReading({ x: r.beta * RAD_PER_DEG, y: r.gamma * RAD_PER_DEG, z: r.alpha * RAD_PER_DEG });
-    };
-    _onError = (event) => {
-        const err = event.error;
-        // The sensor that reported the error is finished (the platform deactivates
-        // it): detach it before publishing, so the next start() builds a fresh one
-        // instead of taking this one for "already started". It is `_sensor`: this
-        // listener is on a sensor only while that sensor is the current one.
-        this._teardownSensor(this._sensor);
-        // Fallback is a meaningful constant, NOT String(err): a SensorErrorEvent
-        // without an `error` field would otherwise stringify `undefined` into the
-        // literal message "undefined" (aligned across the sensor family).
-        this._setError({ error: err?.name ?? "error", message: err?.message ?? "Sensor error" });
     };
 }
 
@@ -605,6 +606,73 @@ function upgradeProperties(element) {
         delete record[name];
         record[name] = value;
     }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
 }
 
 // ===========================================================================
@@ -694,8 +762,8 @@ class WcsGyroscope extends HTMLElement {
     constructor() {
         super();
         this._core = new GyroscopeCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-gyroscope:error": (d) => ({ error: d != null }),
         });
     }
@@ -704,48 +772,7 @@ class WcsGyroscope extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     /**
@@ -777,8 +804,8 @@ class WcsGyroscope extends HTMLElement {
     set frequency(value) {
         // `null` removes the attribute (the platform default); `undefined` restores
         // the attribute the element started with — the authored frequency, or none
-        // (wc-bindable producer guidance P1; React 19 and a direct assignment
-        // deliver it, @wcstack/state does not).
+        // (wc-bindable producer guidance P1; @wcstack/state, React 19 and a direct
+        // assignment deliver it).
         reflectAttribute(this, "frequency", value);
     }
     // --- Core delegated getters ---
@@ -800,7 +827,7 @@ class WcsGyroscope extends HTMLElement {
     get errorInfo() {
         return this._core.errorInfo;
     }
-    // Computed at call time: a binding reads it when it binds, with no event.
+    // Computed at call time; connectedCallback() also publishes the initial supported-changed event.
     get supported() {
         return this._core.supported;
     }
@@ -842,7 +869,7 @@ class WcsGyroscope extends HTMLElement {
     // `<wcs-permission name="gyroscope">`: the caller decides when to start,
     // typically gated on `granted`.
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // No asynchronous probe to await (docs/async-io-node-guidelines.md §3.8);

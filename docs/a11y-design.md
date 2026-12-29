@@ -1,4 +1,5 @@
 # 設計: アクセシビリティ — ルート遷移・リスト再配置・モーション・読み上げ
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **状態**: 2026-08-28 初稿・同日アーキテクチャレビュー反映（判定順序の明文化・`focus="heading"` の規定・`wcs-link` × data-wcs 制限・fallback 強制 e2e）→ **同日、全 Phase 実装完了（PR #194〜#202・main マージ済み・未リリース）**。全論点を実装読解で裏取り済み（8 方面並列検証・訂正 3 件を §0-2 に記録）。D1 / D2 / D6 は推奨案どおり裁定済み — 全決定確定。手順と実施記録は [a11y-impl-plan.md](./a11y-impl-plan.md)。
 - **対象**: `@wcstack/router`（scroll / focus / `aria-current` / 読み上げ）、`@wcstack/state`（リスト再配置の `moveBefore`）、`@wcstack/raf`（`prefers-reduced-motion`）、`vscode-wcs` + `@wcstack/lint`（静的検査）、examples（教材の底上げ）、Web API 地雷系 8 パッケージの README。

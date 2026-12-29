@@ -8,6 +8,8 @@
 // Switches (environment):
 //   WCS_LOCAL=1    render with the repository's builds (packages/*/dist) and serve them to the client,
 //                  instead of the npm install and the CDN — what the e2e spec runs
+//   RENDERER=auto|dom   how the server draws: "auto" writes the HTML as text where it can (renderer: "auto",
+//                  @wcstack/server 5.2 or later), "dom" with happy-dom. Default: auto
 //   DELAY=<ms>     delay every API answer (also ?delay=<ms> per request)
 //   CACHE_TTL=<ms> cache the rendered HTML per URL (default 5000; 0 = off)
 //   CLIENT=<ver>   load this @wcstack/* version on the client instead of the one the page was rendered with
@@ -22,6 +24,7 @@ const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
 const LOCAL = process.env.WCS_LOCAL === "1";
 if (process.argv.includes("--prod")) { process.env.SRI ??= "1"; process.env.CSP ??= "1"; }
+const RENDERER = process.env.RENDERER ?? "auto";
 const PORT = Number(process.env.PORT || 3000);
 const ORIGIN = `http://localhost:${PORT}`;
 const ENV_DELAY = Number(process.env.DELAY || 0);
@@ -29,9 +32,25 @@ const CACHE_TTL = process.env.CACHE_TTL === undefined ? 5000 : Number(process.en
 
 // The packages the server renders with: the npm install, or (WCS_LOCAL=1) the repository's builds.
 // Classes that extend HTMLElement load inside the bootstraps, after the server installed the DOM.
-const local = (pkg) => pathToFileURL(join(REPO_ROOT, "packages", pkg, "dist", "index.esm.js")).href;
-const load = (pkg) => import(LOCAL ? local(pkg) : `@wcstack/${pkg}`);
+const local = (pkg, file) => pathToFileURL(join(REPO_ROOT, "packages", pkg, "dist", file)).href;
+const load = (pkg) => import(LOCAL ? local(pkg, "index.esm.js") : `@wcstack/${pkg}`);
+const loadElements = (pkg) => import(LOCAL ? local(pkg, "server-lite.js") : `@wcstack/${pkg}/server-lite`);
 const { renderToString } = await load("server");
+
+// What runs on the server beside the state: the router, and the article's and the comments' requests
+// (their url comes from state) — the server waits for them, so the page goes out with the article in it.
+const drawing = RENDERER === "auto"
+  ? {
+      renderer: "auto",
+      elements: [(await loadElements("fetch")).fetchElements, (await loadElements("router")).routerElements],
+    }
+  : {
+      bootstraps: [
+        async () => (await load("state")).bootstrapState(),
+        async () => (await load("router")).bootstrapRouter(),
+        async () => (await load("fetch")).bootstrapFetch(),
+      ],
+    };
 
 // ---------------------------------------------------------------- data (memory)
 const articles = [
@@ -80,7 +99,8 @@ const dropCached = (id) => { for (const k of cache.keys()) if (k.split("?")[0] =
 async function api(req, res, url) {
   const delay = Number(url.searchParams.get("delay") || ENV_DELAY);
   if (delay) await sleep(delay);
-  const from = /HappyDOM/i.test(req.headers["user-agent"] ?? "") ? "server" : "browser";
+  // the server's own requests: happy-dom's fetch, or Node's
+  const from = /HappyDOM|^node$/i.test(req.headers["user-agent"] ?? "") ? "server" : "browser";
   log(`API ${req.method} ${url.pathname}${url.search} (from the ${from})`);
   let m;
   if (req.method === "GET" && url.pathname === "/api/articles") {
@@ -205,29 +225,29 @@ ${ssrBody}
 }
 
 // ---------------------------------------------------------------- render + cache
-const cache = new Map();   // url -> { body, status, head, at }
+const cache = new Map();   // url -> { body, status, head, renderer, at }
 async function render(url) {
   const template = await readFile(join(__dirname, "template.html"), "utf8");
   const t0 = Date.now();
+  let renderer = "dom";
   const body = await renderToString(template, {
     url: ORIGIN + url.pathname + url.search,
-    bootstraps: [
-      async () => (await load("state")).bootstrapState(),
-      async () => (await load("router")).bootstrapRouter(),
-      // the article's and the comments' requests (their url comes from state): the server waits for
-      // them (4.3), so the page goes out with the article in it
-      async () => (await load("fetch")).bootstrapFetch(),
-    ],
+    ...drawing,
+    // which of the two drew this page ("string" / "dom"), and why it was not the first
+    onDecision: (decision) => {
+      renderer = decision.renderer;
+      if (renderer === "dom") log(`${url.pathname} needs a DOM:`, decision.reasons.map((r) => r.message).join("; "));
+    },
     // <wcs-state src="./state.js">: Node's loader reads no http: URL — the file next to the template
     resolveModule: (u) => (u.origin === ORIGIN && u.pathname === "/state.js" ? join(__dirname, "state.js") : null),
     timeoutMs: 10000,
   });
-  log(`render ${url.pathname}${url.search} ${Date.now() - t0}ms ${body.length}B`);
+  log(`render ${url.pathname}${url.search} (${renderer}) ${Date.now() - t0}ms ${body.length}B`);
   // The HTTP status: the not-found content carries data-http-status="404". The router's own <template>
   // (and <wcs-ssr>'s templates) hold that markup too, so look only at what the outlet rendered.
   const outlet = body.match(/<wcs-outlet\b[^>]*>([\s\S]*?)<\/wcs-outlet>/)?.[1] ?? "";
   const status = /data-http-status="404"/.test(outlet) ? 404 : 200;
-  return { body, status, head: headFor(url) };
+  return { body, status, head: headFor(url), renderer };
 }
 
 // WCS_LOCAL=1 only: the client bundles (/packages/<pkg>/dist/…) from the repository.
@@ -280,7 +300,7 @@ const server = createServer(async (req, res) => {
       if (CACHE_TTL > 0) cache.set(key, entry);
     }
     const nonce = process.env.CSP === "1" ? randomBytes(16).toString("base64") : null;
-    const headers = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Render-Cache": fresh ? "hit" : "miss" };
+    const headers = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Render-Cache": fresh ? "hit" : "miss", "X-Renderer": entry.renderer };
     if (nonce) {
       const cdn = process.env.SRI === "1" ? "https://cdn.jsdelivr.net" : "https://esm.run https://cdn.jsdelivr.net";
       // script-src without 'unsafe-inline': the state is a file (src=), the client scripts carry the
@@ -301,4 +321,5 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`ssr-news: ${ORIGIN}${LOCAL ? " (WCS_LOCAL: repository builds)" : ""}`));
+// WCS_HOST: the address to listen on, as in the repository's examples/shared/server.js (#891)
+server.listen(PORT, process.env.WCS_HOST, () => console.log(`ssr-news: ${ORIGIN}${LOCAL ? " (WCS_LOCAL: repository builds)" : ""}`));

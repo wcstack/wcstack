@@ -144,7 +144,9 @@ export class PermissionCore extends EventTarget {
         bubbles: true,
       }));
     }
-    if (stateChanged) {
+    // A listener of that event may have disposed and observed another permission: the
+    // state is told only while it is still the element's (async-io-node-guidelines.md §3.3).
+    if (stateChanged && this._state === state) {
       this._target.dispatchEvent(new CustomEvent("wcs-permission:change", {
         detail: state,
         bubbles: true,
@@ -244,8 +246,9 @@ export class PermissionCore extends EventTarget {
         // subscription attaches a listener.
         if (gen !== this._permGen) return;
         this._permissionStatus = status;
-        this._setState(status.state as PermissionStateOrUnsupported);
+        // Subscribed before the events: a listener that disposes there takes this off too.
         status.addEventListener("change", this._onPermissionChange);
+        this._setState(status.state as PermissionStateOrUnsupported);
       },
       () => {
         if (gen !== this._permGen) return;

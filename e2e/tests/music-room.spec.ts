@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 
 // examples/music-room — 中学の音楽室の練習キーボード（継ぎ目アプリ、docs/seam-apps.md の music-room）。MIDI 鍵盤・画面の
 // 鍵盤・コンピューターのキーボードで 8 声のシンセ（<wcs-voice poly="8">）を弾き、ベロシティ・サステインペダル・ピッチ
@@ -43,7 +44,7 @@ let server: ChildProcess;
 base.beforeAll(async () => {
   server = spawn(process.execPath, ["examples/music-room/server.js"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, WCS_LOCAL: "1", PORT: String(PORT) },
+    env: { ...process.env, WCS_HOST: "127.0.0.1", WCS_LOCAL: "1", PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // stderr は読み捨てる: 読まないパイプは詰まり、Windows ではそこでサーバーが止まる（パイプへの書き込みが待つ）
@@ -81,6 +82,7 @@ base.beforeEach(async () => {
 const test = base.extend<{ consoleIssues: string[] }>({
   page: async ({ page }, use) => {
     const errors: Error[] = [];
+    attachFailedRequests(page);
     page.on("pageerror", (e) => errors.push(e));
     await page.addInitScript({ content: AUDIO_PROBE });
     await use(page);

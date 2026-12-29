@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -136,7 +147,7 @@ interface WcsWakeLockCommands {
 
 declare function bootstrapWakeLock(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless screen-wake-lock primitive — a thin, framework-agnostic wrapper around
@@ -289,8 +300,6 @@ declare class WcsWakeLock extends HTMLElement {
     constructor();
     get connectedCallbackPromise(): Promise<void>;
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get active(): boolean;
     set active(value: boolean | null | undefined);
     get type(): WakeLockKind;
@@ -311,29 +320,9 @@ declare class WcsWakeLock extends HTMLElement {
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
 }
 
-/**
- * wakelockCapabilities.ts
- *
- * Wake Lock node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。wake lock は request / release の pure sink で競合する operation を持た
- * ないため lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * error 面は sensor family(`{ error: <name>, message }`)とは異なり、`WakeLockCore._setError`
- * は生の `Error`(または clear の null)を受け取る。分類は `Error.name` で行う。
- *
- * NOTE(未対応環境について): Screen Wake Lock API は "unsupported" を error として通知しない。
- * `navigator.wakeLock` 不在時、Core の `_acquire()` は silent no-op(`held` は false のまま・
- * error 未設定)で戻る。よって sensor family のような `capability-missing` / phase="probe" の
- * 分岐は wake lock には存在しない(到達不能なので実装しない)。error が出るのは
- * `navigator.wakeLock.request()` の reject を `_normalizeError` で正規化した場合のみ。
- */
-
-/** 安定した wake lock error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-wakelock>`. */
 declare const WCS_WAKELOCK_ERROR_CODE: {
-    /** `NotAllowedError` — ページ非可視/非アクティブ、または permission / feature-policy による拒否。 */
     readonly NotAllowed: "not-allowed";
-    /** その他の `request()` 失敗(非 Error reject の正規化など)。 */
     readonly WakeLockError: "wakelock-error";
 };
 

@@ -1,10 +1,11 @@
 import { config } from "../config.js";
 import { IWcBindable, WcsUploadError } from "../types.js";
-import { UploadCore } from "../core/UploadCore.js";
+import { RAW_TAKES_ONE_FILE, UploadCore } from "../core/UploadCore.js";
 import type { WcsUploadHeader } from "./UploadHeader.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 
 export class WcsUpload extends HTMLElement {
@@ -17,22 +18,32 @@ export class WcsUpload extends HTMLElement {
       { name: "files", event: "wcs-upload:files-changed", semantics: "state" },
     ],
     // Shell-level input surface. The Core declares only the portable `url` / `method` /
-    // `fieldName`; the Shell adds the DOM-driven settable surface. No `attribute` hints
-    // are given: the `url` / `method` / `fieldName` / `multiple` / `maxSize` / `accept` /
+    // `fieldName` / `body`; the Shell adds the DOM-driven settable surface. No `attribute` hints
+    // are given: the `url` / `method` / `fieldName` / `body` / `multiple` / `maxSize` / `accept` /
     // `manual` setters reflect to their attributes themselves, and a binding system that
     // mirrored inputs[].attribute (@wcstack/state 3.x) would set the attribute twice
-    // (`files` / `trigger` are not attribute-backed). `commands` (upload / abort) are inherited unchanged from the
-    // Core via the spread above.
+    // (`files` / `trigger` are not attribute-backed). `commands` are the Core's upload / abort (below).
     inputs: [
       { name: "url" },
       { name: "method" },
       { name: "fieldName" },
+      { name: "body" },
       { name: "multiple" },
       { name: "maxSize" },
       { name: "accept" },
       { name: "manual" },
       { name: "files" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
+    ],
+    // The element's `upload()` takes no argument: it sends `files` to `url`, and is refused without either
+    // (`[wcs/command-not-ready]`) — `requires` (wc-bindable 0.11, a declaration — stable in 1.0) names them. An empty
+    // selection is refused too, which a hint about truthy values cannot say. The Core's `upload(url, files)` takes them
+    // as arguments and requires nothing. A binder makes the call whatever the hint names.
+    commands: [
+      { name: "upload", async: true, requires: ["url", "files"] },
+      { name: "abort" },
     ],
   };
   // `url` を観測するのは、url の無いうちに自動送信の files を受けたとき、url が来たらその
@@ -57,8 +68,8 @@ export class WcsUpload extends HTMLElement {
   constructor() {
     super();
     this._core = new UploadCore(this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-upload:loading-changed": (d) => ({ loading: d === true }),
       "wcs-upload:error":           (d) => ({ error: d != null }),
     });
@@ -69,40 +80,7 @@ export class WcsUpload extends HTMLElement {
   // MUST NOT return the live CustomStateSet (that would let callers write
   // states from outside, defeating the point of :state() being read-only).
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects
-    // non-dashed state names from states.add() (probed and discarded here).
-    // Either case silently disables reflection — the component still works,
-    // it just doesn't expose :state() selectors.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   get connectedCallbackPromise(): Promise<void> {
@@ -114,7 +92,7 @@ export class WcsUpload extends HTMLElement {
   // setter は null / undefined を setAttribute に文字列化させない（"undefined" の url へ
   // 送信したり、"null" の method を使ったりしないため）。`null` は属性を外して既定値に戻し、
   // `undefined` は要素が最初に持っていた属性へ戻す（wc-bindable producer guidance P1。
-  // React 19 や直接の代入は undefined を書く。@wcstack/state は書かない）。
+  // @wcstack/state、React 19、直接の代入は undefined を書く）。
 
   get url(): string {
     return this.getAttribute("url") || "";
@@ -138,6 +116,15 @@ export class WcsUpload extends HTMLElement {
 
   set fieldName(value: string | null | undefined) {
     reflectAttribute(this, "field-name", value);
+  }
+
+  // "raw" は 1 つのファイルの中身をそのまま本文にする（署名付き URL への PUT）。ほかの値は既定の "multipart"
+  get body(): "multipart" | "raw" {
+    return this.getAttribute("body")?.trim().toLowerCase() === "raw" ? "raw" : "multipart";
+  }
+
+  set body(value: string | null | undefined) {
+    reflectAttribute(this, "body", value);
   }
 
   get multiple(): boolean {
@@ -255,6 +242,8 @@ export class WcsUpload extends HTMLElement {
   // --- Validation ---
 
   private _validate(files: FileList | File[]): WcsUploadError | null {
+    if (this.body === "raw" && files.length > 1) return { message: RAW_TAKES_ONE_FILE };
+
     const maxSize = this.maxSize;
     if (maxSize !== Infinity) {
       for (let i = 0; i < files.length; i++) {
@@ -327,9 +316,11 @@ export class WcsUpload extends HTMLElement {
     // the <wcs-upload-header> elements inside, read now: a header bound from state goes out with
     // the value it has when the upload starts, not the one it had when the element connected
     const headers = this._collectHeaders();
-    // An upload is always multipart/form-data: a manual Content-Type drops the boundary the
-    // browser adds, and the server cannot read the parts. Sent as written (as fetch does), but said.
-    if (Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+    // A manual Content-Type on multipart/form-data drops the boundary the browser adds, and the server
+    // cannot read the parts. Sent as written (as fetch does), but said. A raw body's Content-Type is the page's to
+    // choose: a presigned URL may have it signed.
+    const body = this.body;
+    if (body !== "raw" && Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
       console.warn(
         "[@wcstack/upload] A Content-Type header was set on an upload. An upload is sent as " +
           "multipart/form-data, and a manual Content-Type drops the boundary the browser adds; " +
@@ -340,6 +331,7 @@ export class WcsUpload extends HTMLElement {
     const result = await this._core.upload(this.url, files, {
       method: this.method,
       fieldName: this.fieldName,
+      body,
       headers,
     });
 
@@ -419,7 +411,7 @@ export class WcsUpload extends HTMLElement {
   }
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+    // Re-apply input properties assigned before custom element upgrade.
     upgradeProperties(this);
     this.style.display = "none";
     if (config.autoTrigger) {

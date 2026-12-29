@@ -48,6 +48,7 @@
   <script type="module" src="https://esm.run/@wcstack/accelerometer/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/raf/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/wakelock/auto"></script>
+  <script type="module" src="https://esm.run/@wcstack/pointer-drag/auto"></script>
   <!-- The readiness gate over the two sensor tags above (see <wcs-defined> below). -->
   <script type="module" src="https://esm.run/@wcstack/defined/auto"></script>
   <script type="module" src="https://esm.run/@wcstack/state/auto"></script>
@@ -55,7 +56,7 @@
 <body>
 
 <h1>wcstack: tilt ball maze</h1>
-<p class="lead">tilt + accelerometer + raf + wakelock + defined + state — tilt your phone to roll the ball to the flag. Even the game loop and the "are the sensor packages loaded yet?" gate are declarative tags.</p>
+<p class="lead">tilt + accelerometer + raf + wakelock + pointer-drag + defined + state — tilt your phone to roll the ball to the flag. Even the game loop and the "are the sensor packages loaded yet?" gate are declarative tags.</p>
 
 <!-- ============================================================
      App State — maze data, physics, and page logic
@@ -116,7 +117,8 @@
       tiltBeta: null, tiltGamma: null, tiltPermission: "unknown", tiltError: null,
       accelX: null, accelY: null, accelZ: null, accelError: null,
 
-      // pointer-drag fallback tilt (desktop / denied sensors)
+      // pointer-drag fallback tilt (desktop / denied sensors); `dragging` is
+      // written by <wcs-pointer-drag>
       simBeta: 0, simGamma: 0, dragging: false,
       // keyboard alternative: any arrow key held (rides the same sim channel)
       keysHeld: false,
@@ -145,9 +147,12 @@
       // The <wcs-raf> frame arrives as an event token and drives one physics
       // step. detail.dt is the node's first-class frame delta — no clock
       // bookkeeping in the game code.
-      $eventTokens: ["frameTick"],
+      // boardDragged is <wcs-pointer-drag>'s move: where the pointer is on the
+      // board, as plain numbers.
+      $eventTokens: ["frameTick", "boardDragged"],
       $on: {
         frameTick: (state, event) => state.step(event.detail.dt),
+        boardDragged: (state, event) => state.tiltByPointer(event.detail.inset),
       },
 
       // --- derived ------------------------------------------------------
@@ -291,23 +296,11 @@
       },
 
       // --- pointer-drag fallback ------------------------------------------
-      dragStart(e) {
-        // Only while playing: outside that phase an overlay covers the board,
-        // and capturing the pointer here would retarget the click away from
-        // the overlay's button.
-        if (this.phase !== "playing") return;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        this.dragging = true;
-        this.dragMove(e);
-      },
-      dragMove(e) {
-        if (!this.dragging) return;
-        const rect = e.currentTarget.getBoundingClientRect();
-        this.simGamma = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 80, -TILT_MAX, TILT_MAX);
-        this.simBeta = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 80, -TILT_MAX, TILT_MAX);
-      },
-      dragEnd() {
-        this.dragging = false;
+      // `inset` is the distance from the pointer to each edge of the board
+      // (negative outside it): how far off the center it is, is the tilt.
+      tiltByPointer({ left, top, right, bottom }) {
+        this.simGamma = clamp((left / (left + right) - 0.5) * 80, -TILT_MAX, TILT_MAX);
+        this.simBeta = clamp((top / (top + bottom) - 0.5) * 80, -TILT_MAX, TILT_MAX);
       },
 
       // --- keyboard alternative -------------------------------------------
@@ -354,6 +347,13 @@
      across tab switches is handled inside the node. -->
 <wcs-wakelock data-wcs="active: isPlaying; held: wakelockHeld"></wcs-wakelock>
 
+<!-- The drag fallback. It follows the pointer (outside the board too) and tells
+     where it is; state never sees an element or a pointer event. The handle is
+     the board only while no overlay covers it, so a shaky click on an overlay's
+     button stays a click. -->
+<wcs-pointer-drag target=".board" handle=".board:not(:has(.overlay))"
+  data-wcs="dragging: dragging; eventToken.move: boardDragged"></wcs-pointer-drag>
+
 <!-- Readiness gate for the two sensor packages. It watches TAG REGISTRATION,
      not the sensors themselves: until <wcs-tilt> / <wcs-accelerometer> are
      defined, their command.* subscriptions do not exist yet and a startSensors
@@ -382,12 +382,9 @@
 <!-- ============================================================
      Board — physics space and CSS space are the same 320x320 px
      ============================================================ -->
-<!-- dragStart / dragMove read e.currentTarget (pointer capture, the board's rect), so
-     those two listeners must sit on the board itself: #direct. 3.x attaches every on*:
-     to its element anyway; 4.0 delegates on*: to the root unless #direct is given. -->
 <div class="board" tabindex="0" role="application"
      aria-label="Maze board. Use the arrow keys to tilt the board and roll the ball to the flag."
-     data-wcs="onpointerdown#direct: dragStart; onpointermove#direct: dragMove; onpointerup: dragEnd; onpointercancel: dragEnd; onkeydown: keyDown; onkeyup: keyUp; onblur: keyClear">
+     data-wcs="onkeydown: keyDown; onkeyup: keyUp; onblur: keyClear">
   <template data-wcs="for: walls">
     <div class="wall" data-wcs="attr.style: .css"></div>
   </template>

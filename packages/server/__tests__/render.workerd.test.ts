@@ -12,7 +12,7 @@ vi.mock('../src/runtimeSupport', () => ({
   importsDataUrls: async () => support.dataUrls,
 }));
 
-import { installGlobals, renderToString, RenderWindow, WINDOW_INTRINSICS } from '../src/render';
+import { installGlobals, loadRenderWindow, renderToString, WINDOW_INTRINSICS } from '../src/render';
 
 /**
  * Cloudflare Workers の workerd でも描く（#852）。Hono の研究で ssr-news を workerd（wrangler dev）で動かして
@@ -20,9 +20,10 @@ import { installGlobals, renderToString, RenderWindow, WINDOW_INTRINSICS } from 
  * どの描画でも投げた。data: URL を import しないので、inline の状態は評価できない。このテストは Node で走るので、
  * runtimeSupport を差し替えて workerd の答えを返させる。workerd での確かめは PR に書いた。
  */
-describe('renderToString — Cloudflare Workers（workerd）でも描く（#852）', () => {
+describe('renderToString — Cloudflare Workers（workerd）でも描く（#852）', async () => {
+  const RenderWindow = await loadRenderWindow();
   const text = (html: string, id: string) => html.match(new RegExp(`<p id="${id}"[^>]*>([^<]*)</p>`))?.[1];
-  const asWindow = (w: RenderWindow) => w as unknown as Record<string, unknown>;
+  const asWindow = (w: InstanceType<typeof RenderWindow>) => w as unknown as Record<string, unknown>;
 
   afterEach(() => {
     support.vm = true;
@@ -30,10 +31,14 @@ describe('renderToString — Cloudflare Workers（workerd）でも描く（#852�
   });
 
   describe('happy-dom の window', () => {
-    it('node:vm がコードを実行できれば（Node・Bun・Deno）、これまでどおり VM の文脈にする', async () => {
+    it('node:vm がコードを実行できれば（Node・Bun・Deno）、組み込みの値を VM の文脈から写す', async () => {
       const window = new RenderWindow();
       try {
+        // 文脈は、組み込みの値が初めて読まれたときに作られる（@wcstack/happy-dom。happy-dom は window ごとに作る）
+        const windowArray = asWindow(window).Array;
         expect(vm.isContext(window)).toBe(true);
+        expect(windowArray).toBe(vm.runInContext('Array', window as unknown as vm.Context));
+        expect(windowArray).not.toBe(Array);
       } finally {
         await window.happyDOM.close();
       }
@@ -75,7 +80,7 @@ describe('renderToString — Cloudflare Workers（workerd）でも描く（#852�
     });
 
     it('写す名前の一覧は、入っている happy-dom の VM のスクリプトと同じ', () => {
-      const entry = createRequire(import.meta.url).resolve('happy-dom');
+      const entry = createRequire(import.meta.url).resolve('@wcstack/happy-dom');
       const script = readFileSync(join(dirname(entry), 'window', 'VMGlobalPropertyScript.js'), 'utf8');
       const names = [...script.matchAll(/^this\.(\w+) = globalThis\.(\w+);$/gm)].map((m) => m[1]);
       expect(names.length).toBeGreaterThan(0);

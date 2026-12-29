@@ -1,4 +1,5 @@
 # 遷移アニメーション設計 — `<wcs-view-transition>` と transition-runner プロトコル
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 **English**: [view-transition-design.md](./view-transition-design.md)
 

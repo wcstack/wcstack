@@ -607,18 +607,6 @@ describe("MagnetometerCore", () => {
       expect(core.errorInfo).toEqual({ code: "sensor-error", phase: "execute", recoverable: false, message: "weird" });
     });
 
-    it("error が null にクリアされると errorInfo も null になる(同期・防御的 clear 経路)", () => {
-      // sensor は通常 error を sticky に保つ(clear 経路が無い)が、errorInfo は error と
-      // 厳密に同期する契約。_setError(null) を直接呼び、mirror のクリアを固定する。
-      const core = new MagnetometerCore();
-      (core as unknown as { _setError(e: { error: string; message: string } | null): void })
-        ._setError({ error: "SecurityError", message: "x" });
-      expect(core.errorInfo).not.toBeNull();
-      (core as unknown as { _setError(e: { error: string; message: string } | null): void })._setError(null);
-      expect(core.error).toBeNull();
-      expect(core.errorInfo).toBeNull();
-    });
-
     it("errorInfo は error と同期して遷移し、error より前に error-info-changed が流れる", () => {
       const handle = installSensor(GLOBAL_NAME, { x: 0, y: 0, z: 0 });
       const core = new MagnetometerCore();
@@ -658,6 +646,23 @@ describe("MagnetometerCore", () => {
     it("error プロパティには getter が無い（detail がそのまま値）", () => {
       const byName = (n: string) => MagnetometerCore.wcBindable.properties.find((p) => p.name === n)!;
       expect(byName("error").getter).toBeUndefined();
+    });
+  });
+
+  describe("イベントの中のコマンド（issue #953）", () => {
+    it("errorInfo の知らせの中で始め直して別の理由で失敗したら、error の最後の知らせは、今の error", () => {
+      const installed = installSensor(GLOBAL_NAME, { x: 0, y: 0, z: 0 });
+      const core = new MagnetometerCore();
+      const errors: unknown[] = [];
+      core.addEventListener("wcs-magnetometer:error", (e) => errors.push((e as CustomEvent).detail));
+      core.addEventListener("wcs-magnetometer:error-info-changed", () => {
+        removeSensor(GLOBAL_NAME);
+        core.start();
+      }, { once: true });
+      core.start();
+      installed.current!.emitError("NotReadableError", "gone");
+      expect(core.error?.error).toBe("unsupported");
+      expect(errors).toEqual([core.error]);
     });
   });
 });

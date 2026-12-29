@@ -52,16 +52,17 @@ await するのは避けてください — あの Promise は「永久に regis
 | [`state-custom-states/`](state-custom-states/) | fetch + websocket + state（`:state()` ショーケース） | `node examples/state-custom-states/server.js`（[websocket-chat の shared インストール](websocket-chat/README.ja.md#セットアップ)が必要） | :3303 |
 | [`state-devtools-playground/`](state-devtools-playground/) | devtools + state + timer（オーバーレイインスペクタのデモ） | 任意の静的サーバー | — |
 | [`state-intersect-fetch/`](state-intersect-fetch/) | intersection + fetch + state（2 つの I/O ノードを state でつなぐ: event token で受け、command token で動かす） | `node examples/state-intersect-fetch/server.js` | :3000 |
-| [`state-intersect-scroll/`](state-intersect-scroll/) | intersection + state（`$stream` の switchMap restart + 有界リトライ、`$watch` での feed の累積） | `node examples/state-intersect-scroll/server.js` | :3000 |
+| [`state-intersect-scroll/`](state-intersect-scroll/) | intersection + scroll + state（`$stream` の switchMap restart + 有界リトライ、`$watch` での feed の累積） | `node examples/state-intersect-scroll/server.js` | :3000 |
 | [`state-notification-chat/`](state-notification-chat/) | notification + permission + state | 任意の静的サーバー | — |
 | [`state-permission-banner/`](state-permission-banner/) | geolocation + permission + state | 任意の静的サーバー | — |
 | [`state-pomodoro/`](state-pomodoro/) | timer + wakelock + notification + state | 任意の静的サーバー（secure context 必須） | — |
 | [`state-search/`](state-search/) | fetch + debounce + state | `node examples/state-search/server.js` | :3000 |
 | [`state-sse-dashboard/`](state-sse-dashboard/) | sse + state（`$stream`）+ network — 1 フィード・2 流儀 | `node examples/state-sse-dashboard/server.js` | :3000 |
-| [`state-tilt-maze/`](state-tilt-maze/) | tilt + accelerometer + raf + wakelock + defined + state（センサーゲーム） | 任意の静的サーバー（secure context 必須） | — |
+| [`state-tilt-maze/`](state-tilt-maze/) | tilt + accelerometer + raf + wakelock + pointer-drag + defined + state（センサーゲーム） | 任意の静的サーバー（secure context 必須） | — |
 | [`signals-live-search/`](signals-live-search/) | signals + fetch | `node examples/signals-live-search/server.js` | :3000 |
-| [`signals-tilt-maze/`](signals-tilt-maze/) | signals × `state-tilt-maze` と同じ 4 センサーノード（コア差し替え比較） | 任意の静的サーバー（secure context 必須） | — |
+| [`signals-tilt-maze/`](signals-tilt-maze/) | signals × `state-tilt-maze` と同じ 5 つの I/O ノード（コア差し替え比較） | 任意の静的サーバー（secure context 必須） | — |
 | [`ssr/`](ssr/) | @wcstack/server（SSR + ハイドレーション） | `cd examples/ssr && npm install && node server.js` | :3001 |
+| [`server-frameworks/`](server-frameworks/) | サーバーが描くページに wcstack/auto（state + fetch）: 同じアプリを Hono・Django・Rails・Laravel で | [README](server-frameworks/README.ja.md) を参照 | :3000 / :8000 |
 | [`synth-playground/`](synth-playground/) | 🎹 audio + midi + state（マークアップで書くモジュラーシンセ） | 任意の静的サーバー | — |
 
 「任意の静的サーバー」のデモにはバックエンドが一切ありません —
@@ -90,6 +91,7 @@ npx serve examples/state-permission-banner
 | [`city-library/`](city-library/) | アクセシビリティ × 言語: router × 遷移の後のフォーカスと読み上げ、`<base>` の下のスキップリンク、クエリ付きのリンクの `aria-current`、`<wcs-view-transition>` × `$watch` × フォーカス、422 × `aria-invalid` と最初の誤った欄、`<dialog>` × フォーカス、`<wcs-sse>` × ライブリージョン、日付のフィルタ × タイムゾーン、言語ごとの basename × `leaveConfirm`、`dir="rtl"` × 双方向の文（キーボードとスクリーンリーダーの利用者のための、日本語・英語・アラビア語の市立図書館の利用者サイト: 蔵書目録、予約、ライブで知らせる予約の準備完了、東京時刻の開館時間） | `node examples/city-library/server.js` | :5520 |
 | [`homeroom/`](homeroom/) | 版 × すべてのパッケージ: 4.2.0 で書いたアプリと、それを更新した同じアプリを並べる — 回避策 × 後の版の直し、`<wcs-upload-header>` × Bearer トークン、`<wcs-ws>` × 接続中に離れるルート、`<wcs-link to="/notices?">` × ページ送り、エラーの報告 × `reportError()`、開いたままのタブ × 配備、保存した値 × 両方の版（日本語のクラスの連絡帳: 区分のタブとページが URL にあるお知らせ、ライブで答える質問、先生の添付、欠席連絡。`v4.2.0/` と `public/` を一つのサーバーで） | `cd examples/homeroom && npm install && node server.js` | :5566 |
 | [`music-room/`](music-room/) | audio × midi × state: `<wcs-midi>` → state → `<wcs-audio>`（イベントトークンからコマンドトークンへ）、URL のクエリ ⇄ state ⇄ audio の入力、構造の属性 × 束縛、I/O ノード × ルート、ブラウザの音のきまり × 最初の操作、`<wcs-timer>` × テンポ、アプリより古い保存した音、リミッター × パッチの音量（日本語の音楽室の練習キーボード: MIDI 鍵盤・画面・コンピューターのキーボードで弾く 8 声のシンセ、リンクになる音色、メトロノーム、16 ステップのシーケンサー、テイク） | `node examples/music-room/server.js` | :5610 |
+| [`org-planner/`](org-planner/) | 木と図を直接さわる: `$recursion` × 1 回だけ書いた木（数・検索・ARIA の文字列・組織図の配置の `**` の getter）× 子ごとに自分を描く部品（自分のデータを持たない `bind-component`、入れ子の shadow root）、同じ案 × SVG の組織図（`<svg>` の中の `for:`、描く窓）、ドラッグ × pointer capture × `<wcs-raf>` × shadow root を降りる当たり判定、キーボード × WAI-ARIA の木（切り取りと貼り付け）、同じ id の木への差し替え × id で合わせる行、直接のリンク × router の最初の値の下の watch、元に戻す × パスで書く編集、差分と比較 × 同じ形の 2 本の木、409 × 競合のダイアログ（市役所の組織再編のプランナー、日本語: 木・組織図・差分・比較） | `node examples/org-planner/server.js` | :3000 |
 
 ## 共有サーバーコア
 

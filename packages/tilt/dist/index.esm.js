@@ -1,8 +1,12 @@
-const _config = {
-    tagNames: {
-        tilt: "wcs-tilt",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -15,50 +19,73 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapTilt` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/tilt] bootstrapTilt: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/tilt","version":"4.34.0"};
+const store = createConfigStore({
+    tagNames: {
+        tilt: "wcs-tilt",
+    },
+}, "[@wcstack/tilt] bootstrapTilt");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/tilt","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -96,51 +123,13 @@ function featureUnavailable(feature) {
     }
 }
 
-/**
- * tiltCapabilities.ts
- *
- * Tilt(Device Orientation)node 固有の error code(taxonomy)と derivation。汎用の
- * error info 型は `./platformCapability.js`(/io-core/ から copy-distribution される
- * 生成ファイル)から import する。tilt は監視系(deviceorientation の subscribe/
- * unsubscribe)で競合する operation を持たないため lane は持たず、error taxonomy
- * (errorInfo)のみを採用する。
- *
- * sensor 4 兄弟(accelerometer / gyroscope / magnetometer / ambient-light-sensor)と
- * 違い、tilt の error 面は **異なる shape** を持つ:
- * - sensor 族の error detail は `{ error: <Error.name>, message }`(name/message は文字列)。
- * - tilt の error detail は `{ error: <生の rejection reason> }`(TiltCore._setError が
- *   `requestPermission()` の catch で `{ error: e }` を渡す。`e` は生の Error/reason)。
- *
- * したがって derive は「wrap された生の値」から name/message を取り出す。error として
- * _setError に届くのは 2 種類:
- * - iOS の `requestPermission()` の reject。タップ(user gesture)の外から呼ぶと iOS は
- *   質問を出さずに `NotAllowedError` で reject する。利用者の拒否ではない(利用者が
- *   拒否したときは reject ではなく `"denied"` で resolve する)。
- * - `DeviceOrientationEvent` そのものが無い環境(一部のデスクトップ、Windows 上の
- *   Playwright の WebKit)。`requestPermission()` / `start()` が `{ error: { name:
- *   "unsupported", message } }` を渡す → capability-missing。`DeviceOrientationEvent` は
- *   あるが `requestPermission` が無い環境(Android・デスクトップ)は error にせず
- *   `"granted"` に倒す(docs/device-orientation-tag-design.md §3)。
- */
-/** 安定した tilt error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-tilt>`. */
 const WCS_TILT_ERROR_CODE = {
-    /** `DeviceOrientationEvent` がこのブラウザに無い。 */
     CapabilityMissing: "capability-missing",
-    /** `NotAllowedError` — iOS が質問を出さなかった(タップの外からの `requestPermission()`)。 */
     NotAllowed: "not-allowed",
-    /** その他の `requestPermission()` reject(想定外の失敗)。 */
     TiltError: "tilt-error",
 };
-/**
- * tilt の失敗(`_setError` に渡る `{ error: <生の reason> }`)を serializable な error
- * taxonomy に写す。name は wrap された reason の `Error.name`、message はその `.message`
- * (無ければ `String(...)`)。
- *
- * - "unsupported" は API の欠如 → phase="probe" / capability-missing。回復しない。
- * - `NotAllowedError` は iOS が質問を出さなかった → phase="start" / not-allowed。タップから
- *   呼び直せば質問が出るので recoverable=true。
- * - それ以外(汎用 `Error`、非 Error reason 等)→ phase="execute" / tilt-error。
- */
+/** Map a tilt error detail (`{ error }`) to `WcsIoErrorInfo` (`NotAllowedError` is recoverable on user gesture). */
 function deriveTiltErrorInfo(detail) {
     const name = detail.error?.name;
     const message = detail.error?.message ?? String(detail.error);
@@ -551,6 +540,73 @@ function upgradeProperties(element) {
     }
 }
 
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
 /**
  * `<wcs-tilt>` — declarative Device Orientation API monitor.
  *
@@ -575,8 +631,8 @@ class WcsTilt extends HTMLElement {
     constructor() {
         super();
         this._core = new TiltCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-tilt:error": (d) => ({ error: d != null }),
         });
     }
@@ -585,48 +641,7 @@ class WcsTilt extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Core delegated getters ---
     get alpha() {
@@ -653,7 +668,7 @@ class WcsTilt extends HTMLElement {
     get errorInfo() {
         return this._core.errorInfo;
     }
-    // Computed at call time: a binding reads it when it binds, with no event.
+    // Computed at call time; connectedCallback() also publishes the initial supported-changed event.
     get supported() {
         return this._core.supported;
     }
@@ -672,7 +687,7 @@ class WcsTilt extends HTMLElement {
     }
     // --- Lifecycle ---
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         // Subscribes to nothing; publishes `supported` when it differs from the value last dispatched.

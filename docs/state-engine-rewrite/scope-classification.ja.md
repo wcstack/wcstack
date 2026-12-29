@@ -1,4 +1,5 @@
 # state エンジン再設計 — コア範囲の分類
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 調査日 2026-09-24。対象 `@wcstack/state` 3.3.0（main `a796d712`）。作業ブランチ `research/state-engine`。
 

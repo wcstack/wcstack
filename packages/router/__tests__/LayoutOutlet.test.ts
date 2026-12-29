@@ -78,6 +78,40 @@ describe('LayoutOutlet', () => {
     });
   });
 
+  describe('pendingPromise（サーバーが待つ、レイアウトの読み込み）', () => {
+    const outletOf = (loadTemplate: () => Promise<HTMLTemplateElement>): LayoutOutlet => {
+      const outlet = document.createElement('wcs-layout-outlet') as LayoutOutlet;
+      outlet.layout = { name: '', uuid: 'u', enableShadowRoot: false, childNodes: [], loadTemplate } as any;
+      return outlet;
+    };
+
+    it('読み込みの間だけ Promise で、終わったときにはレイアウトが置かれていること', async () => {
+      expect(LayoutOutlet.hasPendingPromise).toBe(true);
+      let loaded!: (template: HTMLTemplateElement) => void;
+      const outlet = outletOf(() => new Promise((resolve) => { loaded = resolve; }));
+      expect(outlet.pendingPromise).toBeNull();
+      document.body.appendChild(outlet);
+      const pending = outlet.pendingPromise;
+      expect(pending).toBeInstanceOf(Promise);
+      const template = document.createElement('template');
+      template.innerHTML = '<b>layout</b>';
+      loaded(template);
+      await pending;
+      expect(outlet.innerHTML).toBe('<b>layout</b>');
+      await Promise.resolve();
+      expect(outlet.pendingPromise).toBeNull();
+    });
+
+    it('読み込みに失敗したら、その Promise は失敗し、後には残らないこと', async () => {
+      const outlet = outletOf(() => Promise.reject(new Error('no layout')));
+      // （接続は手で呼ぶ: 文書に入れると、その呼び出しの Promise の失敗が捕まらない）
+      const connected = outlet.connectedCallback();
+      await expect(outlet.pendingPromise).rejects.toThrow('no layout');
+      await expect(connected).rejects.toThrow('no layout');
+      expect(outlet.pendingPromise).toBeNull();
+    });
+  });
+
   describe('connectedCallback と _initialize', () => {
     it('shadowRootが有効な場合にshadowRootを作成すること', async () => {
       const layoutOutlet = document.createElement('wcs-layout-outlet') as LayoutOutlet;

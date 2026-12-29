@@ -3,7 +3,8 @@
  * （docs/state-engine-rewrite/config-impl-plan.ja.md §2.2〜§2.4・§4 段 4）。
  *
  *   - `$behavior`（状態の宣言キー）: オブジェクトで、キーと値の型は manifest の `behaviorOptions`
- *     （今は enableMustache・sameValueGuard・enableDirectionalInitialSync の 3 つ、どれも boolean）。ランタイムは読み込み時に #44 で throw する
+ *     （5.0 は enableMustache だけ、boolean。sameValueGuard と enableDirectionalInitialSync は 5.0 で外れた — 書けば
+ *     知らないキーと同じ error で、文面は 5.0 で外れたと言う）。ランタイムは読み込み時に #44 で throw する
  *     （`null` と配列もオブジェクトではないので throw する — `undefined` は宣言なし）。ボリューム（`mount=`）では
  *     宣言できない（ランタイムは接ぎ木を拒み、console.error で報告する）。マウントしたコンポーネント（`bind-component`）は自分の
  *     エンジンを作るので、自分の `$behavior` を持てる。
@@ -40,6 +41,23 @@ export const FEATURE_NAMES: readonly string[] = Object.freeze([...manifest.featu
 
 const BEHAVIOR_KEY = '$behavior';
 const FEATURES_KEY = '$features';
+/**
+ * The `$behavior` keys 5.0 removed (always on). Named only for the message: whether a key is an option is the
+ * manifest's — an engine of 4.x still lists both, and then they are options.
+ */
+const REMOVED_BEHAVIOR_KEYS: ReadonlySet<string> = new Set(['sameValueGuard', 'enableDirectionalInitialSync']);
+/**
+ * The add-on 5.0 removed: 4.34's notices of what 5.0 changes. Named only for the message, as the keys above: whether
+ * a name is an add-on is the manifest's — an engine of 4.x still lists it, and then it is one.
+ */
+const REMOVED_FEATURES: ReadonlySet<string> = new Set(['v5-migration']);
+
+/** The message for a name that is not an add-on (the manifest's `features`). */
+function featureUnknown(name: string, msgs: WcsMessageCatalog): string {
+  return REMOVED_FEATURES.has(name)
+    ? msgs.featureRemoved(name)
+    : msgs.featureUnknown(name, FEATURE_NAMES, suggestion(name, FEATURE_NAMES, msgs));
+}
 
 export function validateConfigDeclarations(
   html: string,
@@ -97,7 +115,9 @@ function validateBehavior(block: WcsScriptBlock, msgs: WcsMessageCatalog, out: W
   for (const entry of analyzeDeclarationEntries(block.content, BEHAVIOR_KEY)) {
     if (!BEHAVIOR_KEYS.includes(entry.name)) {
       push(out, WcsDiagnosticCode.BehaviorInvalid, base + entry.start, base + entry.end,
-        msgs.behaviorKeyUnknown(entry.name, BEHAVIOR_KEYS, suggestion(entry.name, BEHAVIOR_KEYS, msgs)));
+        REMOVED_BEHAVIOR_KEYS.has(entry.name)
+          ? msgs.behaviorKeyRemoved(entry.name)
+          : msgs.behaviorKeyUnknown(entry.name, BEHAVIOR_KEYS, suggestion(entry.name, BEHAVIOR_KEYS, msgs)));
       continue;
     }
     const type = BEHAVIOR_OPTIONS[entry.name].type;
@@ -151,8 +171,7 @@ function validateFeatures(block: WcsScriptBlock, msgs: WcsMessageCatalog, out: W
       const name = element.text.slice(1, -1);
       if (!FEATURE_NAMES.includes(name)) {
         // 範囲は引用符の内側（名前そのもの）
-        push(out, WcsDiagnosticCode.FeatureUnknown, start + 1, start + 1 + name.length,
-          msgs.featureUnknown(name, FEATURE_NAMES, suggestion(name, FEATURE_NAMES, msgs)));
+        push(out, WcsDiagnosticCode.FeatureUnknown, start + 1, start + 1 + name.length, featureUnknown(name, msgs));
       }
     } else if (elementKind !== 'unknown') {
       // 文字列でないリテラル（`1` / `null` / `{}`）は名前になり得ない。識別子・spread は黙る
@@ -193,8 +212,7 @@ function validateFeaturesAttributes(html: string, stateTagName: string, msgs: Wc
     let t: RegExpExecArray | null;
     while ((t = token.exec(value)) !== null) {
       if (FEATURE_NAMES.includes(t[0])) continue;
-      push(out, WcsDiagnosticCode.FeatureUnknown, valueStart + t.index, valueStart + t.index + t[0].length,
-        msgs.featureUnknown(t[0], FEATURE_NAMES, suggestion(t[0], FEATURE_NAMES, msgs)));
+      push(out, WcsDiagnosticCode.FeatureUnknown, valueStart + t.index, valueStart + t.index + t[0].length, featureUnknown(t[0], msgs));
     }
   }
 }

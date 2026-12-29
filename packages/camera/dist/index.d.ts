@@ -34,6 +34,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -221,7 +232,7 @@ interface WcsRecorderCommands {
 
 declare function bootstrapCamera(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Headless camera-capture primitive. Wraps getUserMedia + the Permissions API and
@@ -364,8 +375,6 @@ declare class WcsCamera extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get audio(): boolean;
     set audio(value: boolean | null | undefined);
     get facingMode(): FacingMode;
@@ -457,6 +466,7 @@ declare class RecorderCore extends EventTarget {
     private _startTime;
     private _gen;
     private _closing;
+    private _next;
     private _ready;
     /**
      * Whether `[wcs/command-not-ready]` was said in this outage: a `start()` refused because the
@@ -483,6 +493,7 @@ declare class RecorderCore extends EventTarget {
     get errorInfo(): WcsIoErrorInfo | null;
     get ready(): Promise<void>;
     private _setRecording;
+    private _tellRecording;
     private _setPaused;
     private _setDuration;
     private _setMimeType;
@@ -551,8 +562,6 @@ declare class WcsRecorder extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get mimeType(): string;
     set mimeType(value: string | null | undefined);

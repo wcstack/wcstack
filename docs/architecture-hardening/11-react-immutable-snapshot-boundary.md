@@ -1,4 +1,5 @@
 # React の不変スナップショットと wc-bindable I/O 境界
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **作成日**: 2026-08-01
 - **状態**: 設計判断記録（Phase 0 棚卸し・Phase 1 producer contract 完了。runtime 実装は未着手）

@@ -23,10 +23,8 @@ import {
 //   - wake lock をプレイ中だけ取ること（state の属性ミラーの回帰。そのテストのコメント参照）
 //   - 傾きでの移動、壁で止まること、穴に落ちること、ゴール（閉ループで迷路を抜ける）
 //   - Retry / Play again / HUD の Reset / 振って再開（加速度）
-//   - ドラッグ: `onpointerdown#direct` / `onpointermove#direct` が e.currentTarget に
-//     ボードを渡すこと（4.0 は #direct の無い on*: をルートへ委譲し、currentTarget は
-//     ルートになる — migration-v4 §3.3）。ポインタキャプチャと、委譲された
-//     `onpointerup` で操作が終わること
+//   - ドラッグ: <wcs-pointer-drag> の move の inset（ボードの端までの距離）で傾くこと。
+//     ポインタキャプチャと、離すと操作が終わること（dragging）
 //   - 矢印キー（委譲された onkeydown / onkeyup）と、要素に直接付く onblur での解除
 //   - 傾きの許可拒否、センサーパッケージの読み込み失敗（<wcs-defined> のタイムアウト）
 //
@@ -241,7 +239,7 @@ test.describe("examples/state-tilt-maze", () => {
     expect(errors).toEqual([]);
   });
 
-  test("ボードのドラッグで傾き、#direct のハンドラがボードを currentTarget に受け取る", async ({ page }) => {
+  test("ボードのドラッグで傾き、外へ出ても続き、離すと終わる（<wcs-pointer-drag>）", async ({ page }) => {
     const errors = collectErrors(page);
     await openMaze(page);
     await startGame(page);
@@ -249,10 +247,11 @@ test.describe("examples/state-tilt-maze", () => {
     const board = (await page.locator(".board").boundingBox())!;
     const at = (fx: number, fy: number) => [board.x + board.width * fx, board.y + board.height * fy] as const;
 
-    // 右端寄りを押す: dragStart が e.currentTarget（= ボード）でポインタを捕まえ、
-    // dragMove がボードの矩形から右 30° を計算する。
-    await page.mouse.move(...at(0.9, 0.5));
+    // 右端寄りまで引く: <wcs-pointer-drag> がボードでポインタを捕まえ、
+    // move の inset から右 30° を計算する。
+    await page.mouse.move(...at(0.8, 0.5));
     await page.mouse.down();
+    await page.mouse.move(...at(0.9, 0.5));
     expect(await page.locator(".board").evaluate((el) => el.hasPointerCapture(1))).toBe(true);
     await page.clock.runFor(800);
     let p = await ballPos(page);
@@ -273,7 +272,7 @@ test.describe("examples/state-tilt-maze", () => {
     expect(back.x).toBeLessThan(down.x - 5);
     expect(back.y).toBeLessThan(down.y);
 
-    // 離す: 委譲された onpointerup の dragEnd で操作が終わる。以後、ボタンを押さずに
+    // 離す: dragging が false になり操作が終わる。以後、ボタンを押さずに
     // 右下をなぞっても傾かない（dragging が残っていれば右下へ転がり出す）。
     await page.mouse.up();
     expect(await page.locator(".board").evaluate((el) => el.hasPointerCapture(1))).toBe(false);

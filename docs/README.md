@@ -1,4 +1,5 @@
 # wcstack docs
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
 
 Design documents, implementation plans, and spec proposals. Per-package `README.md` remains the normative reference for that package's public surface; the documents here cover cross-package contracts and the reasoning behind them.
 
@@ -18,6 +19,19 @@ Four rules go with it:
 3. **Rename only when the English version is ready.** Moving a Japanese file to `.ja.md` before its `.md` exists breaks every existing reference to `docs/<name>.md` from code, examples, and READMEs.
 4. **A reference to a file that no longer exists is a commit permalink.** A relative link 404s and the line numbers cited alongside it stop meaning anything, so point at the last commit that still had the file — `https://github.com/wcstack/wcstack/blob/<full-sha>/<path>#L<n>` — and name the deleting commit on first mention. This is the one place absolute URLs are correct; everything that still exists stays relative. The synth-playground prototype `wcs-synth.js` (deleted in `cbd5598e`, cited at `1e26a2a9`) is the case this rule was written for.
 
+## Document status
+
+The second line of every document says what it is, as an HTML comment. A page on GitHub does not show it; whoever reads the file, an AI above all, does.
+
+| `doc-status` | What it says |
+|---|---|
+| `current` | Describes today's behavior. A change to the behavior changes the document too |
+| `record` | What was decided or measured at its date. Not a statement about today |
+| `proposal` | Not built, or not decided |
+| `superseded` | Replaced or rejected; kept for the reasons |
+
+Documents do not move to an archive: sources, tests and READMEs name them by path in more than 2,000 places. When one is overtaken, change its status. `node scripts/doc-status.mjs` checks the lines, and that what a `current` document names still exists; `--index` lists the documents by status.
+
 ## Migration status
 
 `.md` files not listed below are still Japanese; they are translated on demand, priority given to whatever code or a README points at.
@@ -28,6 +42,7 @@ Four rules go with it:
 |---|---|
 | [csp.md](./csp.md) | [csp.ja.md](./csp.ja.md) |
 | [sri.md](./sri.md) | [sri.ja.md](./sri.ja.md) |
+| [SECURITY.md](./SECURITY.md) | [SECURITY.ja.md](./SECURITY.ja.md) |
 | [framework-adapter-integration.md](./framework-adapter-integration.md) | [framework-adapter-integration.ja.md](./framework-adapter-integration.ja.md) |
 | [async-execution-model.md](./async-execution-model.md) | [async-execution-model.ja.md](./async-execution-model.ja.md) |
 | [async-io-node-guidelines.md](./async-io-node-guidelines.md) | [async-io-node-guidelines.ja.md](./async-io-node-guidelines.ja.md) |
@@ -49,6 +64,11 @@ Four rules go with it:
 | [router-outlet-placement.md](./router-outlet-placement.md) | [router-outlet-placement.ja.md](./router-outlet-placement.ja.md) |
 | [seam-apps.md](./seam-apps.md) | [seam-apps.ja.md](./seam-apps.ja.md) |
 | [long-lived-pages.md](./long-lived-pages.md) | [long-lived-pages.ja.md](./long-lived-pages.ja.md) |
+| [server-frameworks.md](./server-frameworks.md) | [server-frameworks.ja.md](./server-frameworks.ja.md) |
+| [server-frameworks/hono.md](./server-frameworks/hono.md) | [hono.ja.md](./server-frameworks/hono.ja.md) |
+| [server-frameworks/django.md](./server-frameworks/django.md) | [django.ja.md](./server-frameworks/django.ja.md) |
+| [server-frameworks/rails.md](./server-frameworks/rails.md) | [rails.ja.md](./server-frameworks/rails.ja.md) |
+| [server-frameworks/laravel.md](./server-frameworks/laravel.md) | [laravel.ja.md](./server-frameworks/laravel.ja.md) |
 | [islands.md](./islands.md) | [islands.ja.md](./islands.ja.md) |
 | [forms.md](./forms.md) | [forms.ja.md](./forms.ja.md) |
 | [long-lists.md](./long-lists.md) | [long-lists.ja.md](./long-lists.ja.md) |
@@ -75,6 +95,9 @@ Four rules go with it:
 | [script-write-checks.md](./script-write-checks.md) | [script-write-checks.ja.md](./script-write-checks.ja.md) |
 | [signals-performance-study.md](./signals-performance-study.md) | [signals-performance-study.ja.md](./signals-performance-study.ja.md) |
 | [verification-practices-study.md](./verification-practices-study.md) | [verification-practices-study.ja.md](./verification-practices-study.ja.md) |
+| [es20xx-adoption-study.md](./es20xx-adoption-study.md) | [es20xx-adoption-study.ja.md](./es20xx-adoption-study.ja.md) |
+| [rails-integration-study.md](./rails-integration-study.md) | [rails-integration-study.ja.md](./rails-integration-study.ja.md) |
+| [server-markup-format.md](./server-markup-format.md) | [server-markup-format.ja.md](./server-markup-format.ja.md) |
 
 That is the whole priority set — every document code, an example, or a README points at. What remains untranslated is the internal design notes and implementation plans (`*-tag-design.md`, `*-impl-plan.md`, `state-*.md`, `io-node-*.md`, `architecture-hardening/01`-`08`, `11`), translated on demand as they are touched.
 

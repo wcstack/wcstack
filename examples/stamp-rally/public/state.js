@@ -197,9 +197,12 @@ export default {
     const iosKnown = this.tiltPermission !== "unknown" ? this.tiltPermission : this.iosAnswer ?? "unknown";
     const motionKnown = this.motionPermission !== "unknown" ? this.motionPermission : this.iosAnswer ?? "unknown";
     const deniedA = webPerm(this.permAccelerometer) === "denied", deniedG = webPerm(this.permGyroscope) === "denied";
-    const orientPerm = ios ? iosPerm(iosKnown) : deniedA || deniedG ? "denied" : null;
-    const motionPerm = ios ? iosPerm(motionKnown) : deniedA ? "denied" : null;
-    const gyroPerm = ios ? iosPerm(motionKnown) : deniedG ? "denied" : null;
+    // Chromium asks the iPhone's question too (153 and later) and also has the site's settings, which take the permission
+    // away without the elements hearing of it: a "denied" there goes before the answer to the question
+    const orientPerm = deniedA || deniedG ? "denied" : ios ? iosPerm(iosKnown) : null;
+    const motionPerm = deniedA ? "denied" : ios ? iosPerm(motionKnown) : null;
+    const gyroPerm = deniedG ? "denied" : ios ? iosPerm(motionKnown) : null;
+    const safari = ios && !deniedA && !deniedG;
     const blockedA = this.whyAccelerometer === "policy-blocked", blockedG = this.whyGyroscope === "policy-blocked";
     const inputs = {
       orientation: { ...availability({ supported: this.tiltSupported, policyBlocked: blockedA || blockedG }), permission: orientPerm, readings: this.seenOrientation },
@@ -221,8 +224,8 @@ export default {
       const status = lineStatus(inputs[key]);
       return {
         key, label, status, text: STATUS_TEXT[status],
-        advice: lineAdvice(status, { ios: ios && SENSOR_LINES.includes(key), framed: caps.framed }),
-        canAsk: status === "prompt" || (status === "denied" && ios && SENSOR_LINES.includes(key) && this.tiltPermission === "unknown"),
+        advice: lineAdvice(status, { ios: safari && SENSOR_LINES.includes(key), framed: caps.framed }),
+        canAsk: status === "prompt" || (status === "denied" && safari && SENSOR_LINES.includes(key) && this.tiltPermission === "unknown"),
         offerNewTab: status === "policy" && caps.framed,
       };
     });
@@ -439,8 +442,6 @@ export default {
   /** @type {any} */ lockErrorInfo: null,
   pointerLocked: false,
   /** @type {any} */ pointerLockErrorInfo: null,
-  dragging: false,
-  dragStartX: 0,
   dragStartAngle: 0,
   get panoUrl() { return this.spot ? `url("${this.spot.panorama}")` : "none"; },
   get viewAngleRounded() { return Math.round(this.viewAngle); },
@@ -458,20 +459,10 @@ export default {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "mouse" && this.pointerLockUsable && !this.pointerLocked) {
       // in the click: the browser captures the cursor. Until it does — or if it refuses (no focus, a frame that
-      // forbids it) — the press drags, so the click never does nothing.
+      // forbids it) — the press drags (<wcs-pointer-drag>), so the click never does nothing.
       this.$command.pointerLockRequest.emit();
     }
-    this.dragging = true;
-    this.dragStartX = e.clientX;
-    this.dragStartAngle = this.viewAngle;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
   },
-  viewerPointerMove(e) {
-    if (!this.dragging || this.pointerLocked) return;
-    const h = e.currentTarget.clientHeight || 300;
-    this.viewAngle = dragAngle(this.dragStartAngle, e.clientX - this.dragStartX, h);
-  },
-  viewerPointerUp() { this.dragging = false; },
   // workaround: <wcs-pointer-lock> does not expose movementX/movementY (its README: read them yourself)
   viewerMouseMove(e) {
     if (!this.pointerLocked || !e.movementX) return;
@@ -600,15 +591,21 @@ export default {
     "tiltAsk", "motionAsk", "tiltStart", "tiltStop", "accelStart", "accelStop",
     "gyroStart", "gyroStop", "magStart", "magStop", "lightStart", "lightStop",
     "geoStart", "geoStop", "probeStart", "probeReset", "credStore", "credSignOut", "viewerFsRequest", "viewerFsExit",
-    "certFsRequest", "certFsExit", "orientLock", "orientUnlock", "pointerLockRequest", "pointerLockExit",
+    "certFsRequest", "certFsExit", "orientLock", "orientUnlock", "pointerLockRequest", "pointerLockExit", "viewerDragCancel",
     "pipRequest", "pipExit", "share", "copy", "contactsSelect", "colorPick",
   ],
   $eventTokens: [
     "loginResponded", "meResponded", "teamResponded", "stampResponded", "spotsResponded", "probeTimeUp",
     "tiltReading", "headingReading", "accelReading", "gyroReading", "magReading", "lightReading",
-    "contactsPicked", "colorPicked", "shared", "credSilent",
+    "contactsPicked", "colorPicked", "shared", "credSilent", "viewerDragStart", "viewerDragged",
   ],
   $on: {
+    viewerDragStart(state) { state.dragStartAngle = state.viewAngle; },
+    viewerDragged(state, { detail }) {
+      if (state.pointerLocked) return;
+      const { top, bottom } = detail.inset; // to the strip's edges: together its height
+      state.viewAngle = dragAngle(state.dragStartAngle, detail.dx, top + bottom);
+    },
     loginResponded(state, event) {
       const { status, value } = event.detail ?? {};
       if (status !== 200 || !value?.token) return;
@@ -832,7 +829,7 @@ export default {
         // The viewer stays in the page (it lives outside the route); leaving the place lets go of the screen.
         if (this.viewerFs) this.$command.viewerFsExit.emit();
         if (this.pointerLocked) this.$command.pointerLockExit.emit();
-        this.dragging = false;
+        this.$command.viewerDragCancel.emit();
       }
       if (cur === "spot") { yaw.tilt = null; yaw.gyroT = null; }
       if (cur === "home" && !this.probing) this.startProbe();

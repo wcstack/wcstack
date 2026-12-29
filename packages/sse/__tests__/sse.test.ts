@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { WcsSse } from "../src/components/Sse";
 import { SseCore } from "../src/core/SseCore";
 
@@ -76,15 +76,19 @@ function createEl(attrs: Record<string, string> = {}): WcsSse {
 
 describe("WcsSse", () => {
   let originalEventSource: typeof EventSource;
+  let random: MockInstance;
 
   beforeEach(() => {
     originalEventSource = globalThis.EventSource;
     (globalThis as any).EventSource = MockEventSource;
     MockEventSource.resetInstances();
     document.body.innerHTML = "";
+    // 再接続の待ちは既定で ±50% 揺らぐ（#856）。Math.random が 0.5 なら 1 倍: ここの試験は、待ちをちょうど reconnectInterval で数える
+    random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
 
   afterEach(() => {
+    random.mockRestore();
     (globalThis as any).EventSource = originalEventSource;
   });
 
@@ -256,19 +260,23 @@ describe("WcsSse", () => {
       expect(names).toContain("trigger");
     });
 
-    it("inputs に url/withCredentials/events/raw/autoReconnect/reconnectInterval/maxReconnects/staleAfter/manual/trigger を持つ", () => {
+    it("inputs に url/withCredentials/events/raw/endData/autoReconnect/reconnectInterval/reconnectJitter/reconnectBackoff/maxReconnectInterval/maxReconnects/staleAfter/manual/trigger を持つ", () => {
       const names = WcsSse.wcBindable.inputs?.map(i => i.name);
       expect(names).toEqual([
-        "url", "withCredentials", "events", "raw",
-        "autoReconnect", "reconnectInterval", "maxReconnects", "staleAfter", "manual", "trigger",
+        "url", "withCredentials", "events", "raw", "endData",
+        "autoReconnect", "reconnectInterval", "reconnectJitter", "reconnectBackoff", "maxReconnectInterval", "maxReconnects", "staleAfter", "manual", "trigger",
       ]);
     });
 
     it("auto-reconnect 系の入力は <wcs-ws> と同じ名前・同じ属性を宣言する", () => {
       const inputs = WcsSse.wcBindable.inputs ?? [];
-      expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "maxReconnects"].includes(i.name))).toEqual([
+      expect(inputs).toContainEqual({ name: "endData", attribute: "end-data" });
+      expect(inputs.filter(i => ["autoReconnect", "reconnectInterval", "reconnectJitter", "reconnectBackoff", "maxReconnectInterval", "maxReconnects"].includes(i.name))).toEqual([
         { name: "autoReconnect", attribute: "auto-reconnect" },
         { name: "reconnectInterval", attribute: "reconnect-interval" },
+        { name: "reconnectJitter", attribute: "reconnect-jitter" },
+        { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+        { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
         { name: "maxReconnects", attribute: "max-reconnects" },
       ]);
     });
@@ -277,6 +285,25 @@ describe("WcsSse", () => {
       expect(WcsSse.wcBindable.commands).toBe(SseCore.wcBindable.commands);
       expect(WcsSse.wcBindable.commands?.map(c => c.name)).toEqual(["connect", "close"]);
     });
+  });
+
+  it("end-data 属性（endData）を接続のオプションとして渡し、終端で閉じたストリームは url が変わるまで開かない（#833）", async () => {
+    const el = createEl({ url: "/feed", events: "update", "end-data": "</stream>", "auto-reconnect": "" });
+    document.body.appendChild(el);
+    await Promise.resolve();
+    expect(el.endData).toBe("</stream>");
+    MockEventSource.last.simulateOpen();
+    MockEventSource.last.simulateNamedEvent("update", "</stream>");
+    expect([el.message, el.connected, el.readyState, el.error]).toEqual([null, false, 2, null]);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(MockEventSource.instances).toHaveLength(1);
+    el.url = "/feed?n=2";
+    await Promise.resolve();
+    expect(MockEventSource.instances).toHaveLength(2);
+    el.endData = null;
+    expect(el.hasAttribute("end-data")).toBe(false);
+    expect(el.endData).toBe("");
+    el.remove();
   });
 
   describe("ライフサイクル", () => {
@@ -588,6 +615,51 @@ describe("WcsSse", () => {
     beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
     afterEach(() => { vi.useRealTimers(); });
 
+    it("reconnect-jitter 属性: 既定は 0.5、不正な値は既定、プロパティは属性に映り、接続に渡る（0 ならちょうど reconnect-interval — #856）", async () => {
+      expect(createEl({}).reconnectJitter).toBe(0.5);
+      expect(createEl({ "reconnect-jitter": "abc" }).reconnectJitter).toBe(0.5);
+      const prop = createEl({});
+      prop.reconnectJitter = 0.2;
+      expect(prop.getAttribute("reconnect-jitter")).toBe("0.2");
+      random.mockReturnValue(0);
+      const el = createEl({ url: "/feed", "auto-reconnect": "", "reconnect-interval": "1000", "reconnect-jitter": "0" });
+      document.body.appendChild(el);
+      await flush();
+      MockEventSource.last.simulateError(MockEventSource.CLOSED);
+      vi.advanceTimersByTime(999);
+      expect(MockEventSource.instances).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(MockEventSource.instances).toHaveLength(2);
+      el.remove();
+    });
+
+    it("reconnect-backoff / max-reconnect-interval 属性: 既定は 1 と上限なし、不正な値は既定、プロパティは属性に映り、接続に渡る（5.1 — #856）", async () => {
+      expect([createEl().reconnectBackoff, createEl().maxReconnectInterval]).toEqual([1, Infinity]);
+      const wrong = createEl({ "reconnect-backoff": "abc", "max-reconnect-interval": "-1" });
+      expect([wrong.reconnectBackoff, wrong.maxReconnectInterval]).toEqual([1, Infinity]);
+      const prop = createEl();
+      prop.reconnectBackoff = 1.5;
+      prop.maxReconnectInterval = 30000;
+      expect([prop.getAttribute("reconnect-backoff"), prop.getAttribute("max-reconnect-interval")]).toEqual(["1.5", "30000"]);
+      prop.reconnectBackoff = prop.maxReconnectInterval = null;
+      expect([prop.reconnectBackoff, prop.maxReconnectInterval]).toEqual([1, Infinity]);
+      const el = createEl({
+        url: "/feed", "auto-reconnect": "", "reconnect-interval": "100", "reconnect-jitter": "0",
+        "reconnect-backoff": "10", "max-reconnect-interval": "300",
+      });
+      document.body.appendChild(el);
+      await flush();
+      for (const ms of [100, 300]) {
+        const before = MockEventSource.instances.length;
+        MockEventSource.last.simulateError(MockEventSource.CLOSED);
+        vi.advanceTimersByTime(ms - 1);
+        expect(MockEventSource.instances).toHaveLength(before);
+        vi.advanceTimersByTime(1);
+        expect(MockEventSource.instances).toHaveLength(before + 1);
+      }
+      el.remove();
+    });
+
     it("恒久エラー(CLOSED)のストリームを reconnect-interval ms 後に開き直す（接続のオプションも同じ）", async () => {
       const el = createEl({ url: "/feed", events: "price", "auto-reconnect": "", "reconnect-interval": "1000" });
       document.body.appendChild(el);
@@ -718,9 +790,11 @@ describe("WcsSse", () => {
     // the event alone, as a browser dispatches it
     const dispatchBeforeUnload = (): void => { window.dispatchEvent(new Event("beforeunload")); };
     // a page leaving with no navigate event before its beforeunload (the address bar, closing the tab), and the next
-    // task: since 4.32 a document whose order is not known yet closes there (v4-direction §5.28)
+    // task: WebKit closes there while the order is not known (since 4.32), every other browser at once (since 5.0)
     const beforeUnload = (): void => { dispatchBeforeUnload(); vi.advanceTimersByTime(0); };
     let navigation: EventTarget;
+    const asBrowser = (vendor: string): void => { vi.spyOn(navigator, "vendor", "get").mockReturnValue(vendor); };
+    const asWebKit = (): void => asBrowser("Apple Computer, Inc.");
 
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -731,6 +805,7 @@ describe("WcsSse", () => {
       document.body.innerHTML = "";
       delete (globalThis as any).navigation;
       vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     async function live(attrs: Record<string, string> = { url: "/feed" }): Promise<{ el: WcsSse; es: MockEventSource }> {
@@ -804,7 +879,26 @@ describe("WcsSse", () => {
       expect(MockEventSource.instances).toHaveLength(3);
     });
 
-    it("直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ（2 回目の beforeunload でも待ちは 1 つ）", async () => {
+    // 待つと、Firefox が先に接続を中断してコンソールに書くことがある（v4-direction §5.28 の 3）
+    it.each([["Firefox", ""], ["Chromium", "Google Inc."]])("%s では、直前に navigate の無い beforeunload でもすぐ閉じる（次のタスクを待たない）", async (_name, vendor) => {
+      asBrowser(vendor);
+      const { el, es } = await live();
+      dispatchBeforeUnload();
+      expect(es.close).toHaveBeenCalledTimes(1);
+      expect(el.connected).toBe(false);
+      // only the reopen waits
+      expect(vi.getTimerCount()).toBe(1);
+      // すぐ後の navigate（「留まる」と答えてすぐの遷移）でも、beforeunload で閉じるのをやめない
+      navigation.dispatchEvent(new Event("navigate"));
+      navigation.dispatchEvent(new Event("currententrychange"));
+      await flush();
+      MockEventSource.last.simulateOpen();
+      dispatchBeforeUnload();
+      expect(MockEventSource.last.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("WebKit では、直前に navigate の無い beforeunload は、閉じるのを次のタスクまで待つ（2 回目の beforeunload でも待ちは 1 つ）", async () => {
+      asWebKit();
       const { el, es } = await live();
       dispatchBeforeUnload();
       dispatchBeforeUnload();
@@ -818,7 +912,8 @@ describe("WcsSse", () => {
       expect(vi.getTimerCount()).toBe(1);
     });
 
-    it("閉じるのを待つ間に pagehide が来たら pagehide で閉じ、bfcache から戻っても待っていた閉じる処理は走らない", async () => {
+    it("WebKit で閉じるのを待つ間に pagehide が来たら pagehide で閉じ、bfcache から戻っても待っていた閉じる処理は走らない", async () => {
+      asWebKit();
       const { es } = await live();
       dispatchBeforeUnload();
       window.dispatchEvent(pageEvent("pagehide", true));
@@ -836,6 +931,8 @@ describe("WcsSse", () => {
     // WebKit は beforeunload を navigate より先に出す（規格の順は navigate が先）。リンクの遷移のたびに閉じて
     // 開き直すと、その間にサーバが送ったものを落とす（docs/seam-apps.md、street-reports）
     describe("beforeunload が navigate より先に来るブラウザ（WebKit）", () => {
+      beforeEach(asWebKit);
+
       const linkNavigation = async (): Promise<void> => {
         dispatchBeforeUnload();
         navigation.dispatchEvent(new Event("navigate"));

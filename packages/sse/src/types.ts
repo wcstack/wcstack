@@ -33,6 +33,13 @@ export interface SseConnectOptions {
   /** When true, skip JSON auto-parsing and keep `data` as the raw string. */
   raw?: boolean;
   /**
+   * The `data` that ends the stream, compared with an event's text before it is parsed (default: none). A server
+   * that has sent everything closes the connection, and an EventSource answers a close by connecting again: a server
+   * that marks its end instead — Laravel's `</stream>`, `[DONE]` — is closed here for good, as `close()` does
+   * (no `autoReconnect`, no `staleAfter`). The marker itself is not delivered as `message` (#833).
+   */
+  endData?: string;
+  /**
    * Milliseconds without an event after which an open stream is treated as lost and reopened
    * (0 or absent: never). An EventSource does not notice a connection that died without being
    * closed — a laptop's sleep, a NAT that forgot it, a proxy — and stays OPEN; the server must send
@@ -47,6 +54,19 @@ export interface SseConnectOptions {
   autoReconnect?: boolean;
   /** Milliseconds to wait before each reopen (default 3000). */
   reconnectInterval?: number;
+  /**
+   * The wait before a reopen varies at random within `reconnectInterval` × (1 ± `reconnectJitter`), from 0 to 1
+   * (default 0.5, since 5.0): streams a restart or a maintenance closed together do not all reopen in the same
+   * instant (#856). 0 waits exactly `reconnectInterval`, as up to 4.x. The same as `<wcs-ws>`.
+   */
+  reconnectJitter?: number;
+  /**
+   * What each further wait is multiplied by while the stream stays closed, 1 or more (default 1: a fixed interval).
+   * While it backs off, the network coming back and the tab being shown again end the wait at once. Since 5.1 (#856).
+   */
+  reconnectBackoff?: number;
+  /** The longest wait in ms, before the jitter (default: none). Since 5.1 (#856). */
+  maxReconnectInterval?: number;
   /** Most reopens in a row (default Infinity); the count starts again when the stream opens. */
   maxReconnects?: number;
   /**
@@ -104,8 +124,12 @@ export interface WcsSseInputs {
   withCredentials: boolean;
   events: string;
   raw: boolean;
+  endData: string;
   autoReconnect: boolean;
   reconnectInterval: number;
+  reconnectJitter: number;
+  reconnectBackoff: number;
+  maxReconnectInterval: number;
   maxReconnects: number;
   staleAfter: number;
   manual: boolean;

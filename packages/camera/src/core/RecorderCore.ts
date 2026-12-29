@@ -84,10 +84,14 @@ export class RecorderCore extends EventTarget {
   // recorder's late event cannot mutate state.
   private _gen: number = 0;
 
-  // The generation of a recording that dispose() stopped: its MediaRecorder still delivers
-  // the clip (onstop comes later in a browser), and only that clip gets through — with the
-  // type and duration it had when the element went away.
-  private _closing: { gen: number; mimeType: string; duration: number } | null = null;
+  // The recordings a dispose() left behind, by their generation: a MediaRecorder still
+  // delivers its clip (onstop comes later in a browser), and only that clip gets through —
+  // with the type and duration it had when the element went away.
+  private _closing: Map<number, { mimeType: string; duration: number }> = new Map();
+
+  // A start() called while the last recording is stopping (its onstop has not come yet):
+  // it begins once that clip is delivered. stop() and dispose() take it back.
+  private _next: RecorderOptions | null = null;
 
   // SSR: recording is command-driven (attachStream/start), so there is no
   // asynchronous probe to await — readiness is immediate.
@@ -130,6 +134,10 @@ export class RecorderCore extends EventTarget {
   private _setRecording(v: boolean): void {
     if (this._recording === v) return;
     this._recording = v;
+    this._tellRecording(v);
+  }
+
+  private _tellRecording(v: boolean): void {
     this._dispatch("wcs-recorder:recording-changed", v);
   }
 
@@ -163,6 +171,9 @@ export class RecorderCore extends EventTarget {
     // error detail (or null on clear). Fires before the `error` event so an observer
     // binding both sees the classification first, mirroring the io-node family.
     this._commitErrorInfo(error === null ? null : deriveMediaErrorInfo(error));
+    // A listener of that event may have issued the next command: `error` is told only
+    // while it is still the element's (async-io-node-guidelines.md §3.3).
+    if (this._error !== error) return;
     this._dispatch("wcs-recorder:error", error);
   }
 
@@ -206,7 +217,11 @@ export class RecorderCore extends EventTarget {
       this._warnNotReady();
       return;
     }
-    if (this._recording) return;
+    if (this._recording) {
+      // Redundant, unless the recording is stopping already: then this is the next one.
+      if (this._recorder === null || this._recorder.state === "inactive") this._next = options;
+      return;
+    }
 
     const recOptions: MediaRecorderOptions = {};
     if (options.mimeType && this._isTypeSupported(options.mimeType)) {
@@ -228,16 +243,15 @@ export class RecorderCore extends EventTarget {
     const chunks: Blob[] = [];
     const stream = this._stream;
     this._timeslice = typeof options.timeslice === "number" && options.timeslice > 0;
-    const closing = (): boolean => this._closing !== null && this._closing.gen === gen;
 
     recorder.ondataavailable = (event: BlobEvent): void => {
-      if (gen !== this._gen && !closing()) return;
+      if (gen !== this._gen && !this._closing.has(gen)) return;
       if (event.data && event.data.size > 0) {
         chunks.push(event.data);
         if (gen !== this._gen) return;
         // a browser that resolved no type at start still types the chunks
         if (!this._mimeType && event.data.type) this._setMimeType(event.data.type);
-        if (this._timeslice) {
+        if (this._timeslice && gen === this._gen) {
           this._dispatch("wcs-recorder:dataavailable", event.data);
         }
       }
@@ -250,21 +264,28 @@ export class RecorderCore extends EventTarget {
     recorder.onstop = (): void => {
       endRecording(stream);
       if (this._recordingStream === stream) this._recordingStream = null;
-      if (closing()) {
+      const left = this._closing.get(gen);
+      if (left) {
         // stopped by dispose(): recording / paused / duration were published then
-        const { mimeType, duration } = this._closing!;
-        this._closing = null;
-        this._assembleBlob(chunks, mimeType, duration);
+        this._closing.delete(gen);
+        this._assembleBlob(chunks, left.mimeType, left.duration);
         return;
       }
       if (gen !== this._gen) return;
+      // Over: a listener of the events below that disposes has no recording to stop, and
+      // one that starts asks for the next (`_next`, until `recording` is told).
+      this._recorder = null;
       // When stopped while paused, `_duration` was already finalized in onpause —
       // recomputing _elapsed() here would wrongly include the paused gap (the
       // clock kept running but `_startTime` was not advanced). Keep the held value.
       if (!this._paused) this._setDuration(this._elapsed());
       this._assembleBlob(chunks, this._mimeType, this._duration);
+      if (gen !== this._gen) return;
       this._setPaused(false);
       this._setRecording(false);
+      const next = this._next;
+      this._next = null;
+      if (next !== null && gen === this._gen) this.start(next);
     };
     recorder.onerror = (event: Event): void => {
       if (gen !== this._gen) return;
@@ -274,7 +295,7 @@ export class RecorderCore extends EventTarget {
     recorder.onpause = (): void => {
       if (gen !== this._gen) return;
       this._setDuration(this._elapsed());
-      this._setPaused(true);
+      if (gen === this._gen) this._setPaused(true);
     };
     recorder.onresume = (): void => {
       if (gen !== this._gen) return;
@@ -282,15 +303,24 @@ export class RecorderCore extends EventTarget {
       this._setPaused(false);
     };
 
+    try {
+      recorder.start(this._timeslice ? options.timeslice : undefined);
+    } catch (error) {
+      // e.g. the stream's tracks have all ended (NotSupportedError in Chromium)
+      this._setError(normalizeMediaError(error));
+      return;
+    }
+    // Recording from here on, and written so before the events: a listener may stop it,
+    // or take the element out of the page.
     this._recorder = recorder;
-    this._setError(null);
-    this._setMimeType(recorder.mimeType || recOptions.mimeType || "");
-    this._startTime = this._now();
-    this._setDuration(0);
-    recorder.start(this._timeslice ? options.timeslice : undefined);
     beginRecording(stream);
     this._recordingStream = stream;
-    this._setRecording(true);
+    this._startTime = this._now();
+    this._recording = true;
+    this._setError(null);
+    if (gen === this._gen) this._setMimeType(recorder.mimeType || recOptions.mimeType || "");
+    if (gen === this._gen) this._setDuration(0);
+    if (gen === this._gen && this._recording) this._tellRecording(true);
   }
 
   private _warnNotReady(): void {
@@ -306,6 +336,7 @@ export class RecorderCore extends EventTarget {
 
   /** Stop recording; the assembled Blob is published from the recorder's onstop. */
   stop(): void {
+    this._next = null;
     if (this._recorder && this._recorder.state !== "inactive") {
       this._recorder.stop();
     }
@@ -345,29 +376,35 @@ export class RecorderCore extends EventTarget {
    */
   dispose(): void {
     const recorder = this._recorder;
-    const inFlight = recorder !== null && recorder.state !== "inactive";
-    if (inFlight) {
-      if (!this._paused) this._setDuration(this._elapsed());
-      this._closing = { gen: this._gen, mimeType: this._mimeType, duration: this._duration };
-    }
-    // Bump the generation so no other callback of this recorder reaches the Core.
+    const stream = this._recordingStream;
+    const gen = this._gen;
+    const duration = recorder !== null && !this._paused ? this._elapsed() : this._duration;
+    // One that stop() has stopped has yet to deliver its clip too.
+    if (recorder !== null) this._closing.set(gen, { mimeType: this._mimeType, duration });
+    // Everything is let go of before the events: what a listener attaches or starts there
+    // is not this recording's. Bump the generation so no other callback of this recorder
+    // reaches the Core.
     this._gen++;
     this._recorder = null;
+    this._next = null;
     this._revokeUrl();
     // Drop the borrowed reference WITHOUT stopping its tracks — the camera owns it.
     this._stream = null;
-    this._setPaused(false);
-    this._setRecording(false);
-    if (inFlight) {
+    if (recorder !== null && recorder.state !== "inactive") {
       try {
         recorder.stop();
       } catch {
         // A recorder already torn down by the environment must not throw here; no clip comes.
-        this._closing = null;
-        if (this._recordingStream) endRecording(this._recordingStream);
+        this._closing.delete(gen);
+        if (stream) endRecording(stream);
         this._recordingStream = null;
       }
     }
+    const { _recording: recording, _paused: paused } = this;
+    this._recording = this._paused = false;
+    this._setDuration(duration);
+    if (paused && !this._paused) this._dispatch("wcs-recorder:paused-changed", false);
+    if (recording && !this._recording) this._tellRecording(false);
   }
 
   // --- Internal ---

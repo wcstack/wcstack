@@ -1,4 +1,5 @@
 # State next major — wiring separation design (draft)
+<!-- doc-status: superseded — replaced or rejected; kept for the reasons only -->
 
 **日本語**: [state-next-major-wiring-design.ja.md](./state-next-major-wiring-design.ja.md)
 

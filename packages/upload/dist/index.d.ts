@@ -76,6 +76,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -155,12 +166,19 @@ interface WcsUploadValues<T = unknown> extends WcsUploadCoreValues<T> {
 
 declare function bootstrapUpload(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 interface UploadRequestOptions {
     method?: string;
     headers?: Record<string, string>;
     fieldName?: string;
+    /**
+     * What is sent: `"multipart"` (default), a `multipart/form-data` form with every file; `"raw"`, the one file itself
+     * as the body, which is what a presigned URL takes (S3's PutObject, Active Storage's direct upload — #857). `raw`
+     * sends the file's `type` as `Content-Type` (`application/octet-stream` when it has none) unless `headers` has one,
+     * and refuses more than one file.
+     */
+    body?: "multipart" | "raw";
 }
 declare class UploadCore extends EventTarget {
     static wcBindable: IWcBindable;
@@ -173,6 +191,7 @@ declare class UploadCore extends EventTarget {
     private _status;
     private _errorInfo;
     private _xhr;
+    private _starting;
     private _promise;
     private _lane;
     private _ready;
@@ -209,9 +228,10 @@ declare class UploadCore extends EventTarget {
     private _setError;
     setError(error: any): void;
     private _setResponse;
-    private _setErrorInfo;
+    private _fail;
     private _commitErrorInfo;
     abort(): void;
+    private _abortXhr;
     upload(url: string, files: FileList | File[], options?: UploadRequestOptions): Promise<any>;
     private _doUpload;
 }
@@ -230,8 +250,6 @@ declare class WcsUpload extends HTMLElement {
     private _internals;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get url(): string;
     set url(value: string | null | undefined);
@@ -239,6 +257,8 @@ declare class WcsUpload extends HTMLElement {
     set method(value: string | null | undefined);
     get fieldName(): string;
     set fieldName(value: string | null | undefined);
+    get body(): "multipart" | "raw";
+    set body(value: string | null | undefined);
     get multiple(): boolean;
     set multiple(value: boolean | null | undefined);
     get maxSize(): number;

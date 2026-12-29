@@ -23,6 +23,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -82,6 +93,13 @@ interface SseConnectOptions {
     /** When true, skip JSON auto-parsing and keep `data` as the raw string. */
     raw?: boolean;
     /**
+     * The `data` that ends the stream, compared with an event's text before it is parsed (default: none). A server
+     * that has sent everything closes the connection, and an EventSource answers a close by connecting again: a server
+     * that marks its end instead — Laravel's `</stream>`, `[DONE]` — is closed here for good, as `close()` does
+     * (no `autoReconnect`, no `staleAfter`). The marker itself is not delivered as `message` (#833).
+     */
+    endData?: string;
+    /**
      * Milliseconds without an event after which an open stream is treated as lost and reopened
      * (0 or absent: never). An EventSource does not notice a connection that died without being
      * closed — a laptop's sleep, a NAT that forgot it, a proxy — and stays OPEN; the server must send
@@ -96,6 +114,19 @@ interface SseConnectOptions {
     autoReconnect?: boolean;
     /** Milliseconds to wait before each reopen (default 3000). */
     reconnectInterval?: number;
+    /**
+     * The wait before a reopen varies at random within `reconnectInterval` × (1 ± `reconnectJitter`), from 0 to 1
+     * (default 0.5, since 5.0): streams a restart or a maintenance closed together do not all reopen in the same
+     * instant (#856). 0 waits exactly `reconnectInterval`, as up to 4.x. The same as `<wcs-ws>`.
+     */
+    reconnectJitter?: number;
+    /**
+     * What each further wait is multiplied by while the stream stays closed, 1 or more (default 1: a fixed interval).
+     * While it backs off, the network coming back and the tab being shown again end the wait at once. Since 5.1 (#856).
+     */
+    reconnectBackoff?: number;
+    /** The longest wait in ms, before the jitter (default: none). Since 5.1 (#856). */
+    maxReconnectInterval?: number;
     /** Most reopens in a row (default Infinity); the count starts again when the stream opens. */
     maxReconnects?: number;
     /**
@@ -149,8 +180,12 @@ interface WcsSseInputs {
     withCredentials: boolean;
     events: string;
     raw: boolean;
+    endData: string;
     autoReconnect: boolean;
     reconnectInterval: number;
+    reconnectJitter: number;
+    reconnectBackoff: number;
+    maxReconnectInterval: number;
     maxReconnects: number;
     staleAfter: number;
     manual: boolean;
@@ -167,7 +202,7 @@ interface WcsSseCommands {
 
 declare function bootstrapSse(userConfig?: IWritableConfig, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 declare class SseCore extends EventTarget {
     static wcBindable: IWcBindable;
@@ -183,14 +218,13 @@ declare class SseCore extends EventTarget {
     private _withCredentials;
     private _events;
     private _raw;
+    private _endData;
     private _staleAfter;
     private _lastActivity;
     private _staleTimer;
     private _autoReconnect;
-    private _reconnectInterval;
     private _maxReconnects;
     private _reconnectCount;
-    private _reconnectTimer;
     private _reconnectUrl;
     private _gen;
     private _connGen;
@@ -245,8 +279,7 @@ declare class SseCore extends EventTarget {
     private _onOpen;
     private _onMessage;
     private _onError;
-    private _scheduleReconnect;
-    private _clearReconnectTimer;
+    private _reconnectWait;
     private _removeListeners;
     private _armStale;
     private _checkStale;
@@ -270,8 +303,6 @@ declare class WcsSse extends HTMLElement {
     private _unloadListening;
     constructor();
     get debugStates(): string[];
-    private _initInternals;
-    private _wireStates;
     get connectedCallbackPromise(): Promise<void>;
     get url(): string;
     set url(value: string | null | undefined);
@@ -281,10 +312,18 @@ declare class WcsSse extends HTMLElement {
     set events(value: string | null | undefined);
     get raw(): boolean;
     set raw(value: boolean | null | undefined);
+    get endData(): string;
+    set endData(value: string | null | undefined);
     get autoReconnect(): boolean;
     set autoReconnect(value: boolean | null | undefined);
     get reconnectInterval(): number;
     set reconnectInterval(value: number | null | undefined);
+    get reconnectJitter(): number;
+    set reconnectJitter(value: number | null | undefined);
+    get reconnectBackoff(): number;
+    set reconnectBackoff(value: number | null | undefined);
+    get maxReconnectInterval(): number;
+    set maxReconnectInterval(value: number | null | undefined);
     get maxReconnects(): number;
     set maxReconnects(value: number | null | undefined);
     get manual(): boolean;
@@ -321,36 +360,9 @@ declare class WcsSse extends HTMLElement {
     disconnectedCallback(): void;
 }
 
-/**
- * sseCapabilities.ts
- *
- * SSE node 固有の error code(taxonomy)と derivation。汎用の error info 型は
- * `./platformCapability.js`(/io-core/ から copy-distribution される生成ファイル)から
- * import する。SSE は session/streaming の監視系(持続接続、競合する operation を持たない)
- * なので lane は持たず、error taxonomy(errorInfo)のみを採用する。
- *
- * `SseCore._setError(error, kind?)` は 3 形態の入力を受ける:
- *   1. synthetic な validation `Error`(`new Error("url is required.")`) — 入力不備。
- *   2. caught された EventSource 構築失敗(`new EventSource()` の throw、Error/DOMException)。
- *   3. EventSource が切断/再接続時に発火する生の `error` **Event**(message を持たない)。
- * 生の Event と Error を message coupling 無しに弁別し、さらに EventSource の
- * `error` Event が「恒久エラー(readyState CLOSED)」か「トランジェント再接続中
- * (readyState CONNECTING、ブラウザが自動再接続)」かは *raw な値では判別できない* ため、
- * 呼び出し側が明示的な `kind` discriminator を渡す(storage の
- * `deriveStorageErrorInfo(error, name)` / screen-orientation の
- * `deriveScreenOrientationErrorInfo(name, message)` と同じ discriminator 技法)。
- * derive 側は mixed shape を reverse-engineer しない。
- */
-
-/** 安定した SSE error code(taxonomy)。値は公開キーとして固定。 */
+/** Stable error codes for `<wcs-sse>`. */
 declare const WCS_SSE_ERROR_CODE: {
-    /** `url` 未指定などの入力不備。retry では回復しない。 */
     readonly InvalidArgument: "invalid-argument";
-    /**
-     * EventSource の生成失敗、または稼働中ストリームの切断。EventSource は
-     * CloseEvent を持たず error が切断も兼ねるため、生成失敗・恒久切断・トランジェント
-     * 再接続を 1 つの code に畳み、`phase` / `recoverable` で区別する。
-     */
     readonly ConnectionError: "connection-error";
 };
 

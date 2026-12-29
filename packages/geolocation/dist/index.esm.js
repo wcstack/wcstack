@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-geotarget",
-    tagNames: {
-        geo: "wcs-geo",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,55 +19,75 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapGeolocation` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/geolocation] bootstrapGeolocation: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/geolocation","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-geotarget",
+    tagNames: {
+        geo: "wcs-geo",
+    },
+}, "[@wcstack/geolocation] bootstrapGeolocation");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/geolocation","version":"5.3.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -228,6 +250,13 @@ class GeolocationCore extends EventTarget {
     // API has no AbortController, so a generation guard is the only way to neutralize
     // an in-flight one-shot. (watch is already stopped by clearWatch on disconnect.)
     _acqGen = 0;
+    // One-shot acquisitions may overlap (docs/async-execution-model.md §5): `loading` is
+    // true while any is running.
+    _running = 0;
+    // Bumped by every _setError(), a clear of an already-null error included: a failure
+    // about to be told after another event sees whether a listener of that event issued a
+    // command that wrote the error since.
+    _errorSeq = 0;
     // Monotonic id of the current watch lifecycle, bumped by watch(), clearWatch(),
     // and dispose(). Each watch() captures it; both watch callbacks bail if it is
     // stale. Unlike a live `_watchId === null` check, this distinguishes the current
@@ -303,6 +332,9 @@ class GeolocationCore extends EventTarget {
         if (this._watching === watching)
             return;
         this._watching = watching;
+        this._tellWatching(watching);
+    }
+    _tellWatching(watching) {
         this._target.dispatchEvent(new CustomEvent("wcs-geo:watching-changed", {
             detail: watching,
             bubbles: true,
@@ -322,6 +354,7 @@ class GeolocationCore extends EventTarget {
         // derived getters and so must re-fire even on an identical reference), `error`
         // has no derived state — so suppressing redundant null→null dispatches (e.g.
         // a successful fix clearing an already-null error) avoids spurious events.
+        this._errorSeq++;
         if (this._error === error)
             return;
         this._error = error;
@@ -330,6 +363,10 @@ class GeolocationCore extends EventTarget {
         // observer binding both sees the classification first, mirroring the io-node
         // family. No lane here — geolocation's fixes don't compete (dispose-only guard).
         this._commitErrorInfo(error === null ? null : deriveGeoErrorInfo(error.code, error.message, this._unsupportedErrors.has(error)));
+        // A listener of that event may have issued the next command: `error` is told only
+        // while it is still the element's (async-io-node-guidelines.md §3.3).
+        if (this._error !== error)
+            return;
         this._target.dispatchEvent(new CustomEvent("wcs-geo:error", {
             detail: error,
             bubbles: true,
@@ -359,6 +396,9 @@ class GeolocationCore extends EventTarget {
      * Acquire a single position fix. Resolves once the fix arrives or the request
      * fails — never rejects: failures are surfaced through the `error` property so
      * they flow into the declarative state, symmetrical with FetchCore.
+     *
+     * Calls may overlap: `loading` stays true until the last of them has ended, and
+     * `position` / `error` are what arrived last.
      */
     getCurrentPosition(options = {}) {
         return new Promise((resolve) => {
@@ -368,8 +408,14 @@ class GeolocationCore extends EventTarget {
                 return;
             }
             const gen = this._acqGen;
+            this._running++;
             this._setLoading(true);
             this._setError(null);
+            // A listener of those events disposed: nobody waits for a fix any more.
+            if (gen !== this._acqGen) {
+                resolve();
+                return;
+            }
             navigator.geolocation.getCurrentPosition((pos) => {
                 // Stale: the element was disposed (disconnected) while this fix was in
                 // flight. Drop it so a torn-down element never dispatches wcs-geo:*.
@@ -382,9 +428,13 @@ class GeolocationCore extends EventTarget {
                 // callback as an unhandled rejection, leaves the promise pending (which
                 // would hang SSR's connectedCallbackPromise), or leaves `loading` stuck
                 // true. Loading is cleared first so it holds even if a later step throws.
+                this._running--;
                 try {
-                    this._setLoading(false);
-                    this._setPosition(this._normalizePosition(pos));
+                    this._setLoading(this._running > 0);
+                    // A fix clears the failure of an acquisition that ended before it.
+                    this._setError(null);
+                    if (gen === this._acqGen)
+                        this._setPosition(this._normalizePosition(pos));
                 }
                 catch {
                     // Surface the unexpected failure as an error so observers are not left
@@ -397,9 +447,14 @@ class GeolocationCore extends EventTarget {
                     resolve();
                     return;
                 }
+                this._running--;
+                const seq = this._errorSeq;
                 try {
-                    this._setLoading(false);
-                    this._setError(this._normalizeError(err));
+                    this._setLoading(this._running > 0);
+                    // A listener of that event may have disposed, or issued the next command,
+                    // which cleared the error: this failure is no longer the element's.
+                    if (gen === this._acqGen && seq === this._errorSeq)
+                        this._setError(this._normalizeError(err));
                 }
                 catch {
                     this._setError(this._unexpectedError());
@@ -421,11 +476,16 @@ class GeolocationCore extends EventTarget {
         }
         if (this._watching)
             return;
-        this._setError(null);
-        this._setWatching(true);
         // Open a new watch generation so any queued callback from a prior watch
-        // (cleared then restarted) is recognized as stale below.
+        // (cleared then restarted) is recognized as stale below. Opened before the events:
+        // a listener that clears the watch there, or starts one, supersedes this call.
         const wgen = ++this._watchGen;
+        this._setError(null);
+        if (wgen !== this._watchGen)
+            return;
+        this._setWatching(true);
+        if (wgen !== this._watchGen)
+            return;
         this._watchId = navigator.geolocation.watchPosition((pos) => {
             // Stale: this callback belongs to a watch that was cleared (or the element
             // disposed), possibly already superseded by a restart. A live
@@ -442,6 +502,8 @@ class GeolocationCore extends EventTarget {
                 // The _setError same-value guard makes this free when error is already
                 // null.
                 this._setError(null);
+                if (wgen !== this._watchGen)
+                    return; // a listener cleared the watch
                 this._setPosition(this._normalizePosition(pos));
             }
             catch {
@@ -464,6 +526,10 @@ class GeolocationCore extends EventTarget {
         }, options);
     }
     clearWatch() {
+        this._releaseWatch();
+        this._setWatching(false);
+    }
+    _releaseWatch() {
         if (this._watchId !== null) {
             navigator.geolocation.clearWatch(this._watchId);
             this._watchId = null;
@@ -471,7 +537,6 @@ class GeolocationCore extends EventTarget {
         // Invalidate the current watch generation so any callback the browser may
         // still deliver after teardown bails.
         this._watchGen++;
-        this._setWatching(false);
     }
     /**
      * Establish permission monitoring (§3.5). Idempotent: a no-op while a
@@ -516,20 +581,25 @@ class GeolocationCore extends EventTarget {
         // Invalidate any in-flight one-shot acquisition so its success/error callback
         // bails instead of dispatching on a disconnected element.
         this._acqGen++;
-        // Likewise invalidate the watch generation. The Shell already calls
-        // clearWatch() before dispose(), but a direct headless dispose() (without a
-        // preceding clearWatch) still neutralizes any queued watch callback.
-        this._watchGen++;
+        this._running = 0;
+        if (this._permissionStatus) {
+            this._permissionStatus.removeEventListener("change", this._onPermissionChange);
+            this._permissionStatus = null;
+        }
+        // Likewise the watch. The Shell calls clearWatch() before dispose(); a direct
+        // headless dispose() releases the browser's watch here. Written before the events:
+        // a listener that starts watching there does so on a Core that watches nothing.
+        const watching = this._watching;
+        this._releaseWatch();
+        this._watching = false;
         // Clear loading, with its event (timing-and-firing-contract §22): the bailed
         // callback above will not clear it, and a route the element leaves keeps its
         // nodes — bindings included — for the next entry, so a reset nobody heard would
         // leave the page showing an acquisition that is gone. Clearing it also keeps the
         // loading=true edge of the next acquisition after a reconnect.
         this._setLoading(false);
-        if (this._permissionStatus) {
-            this._permissionStatus.removeEventListener("change", this._onPermissionChange);
-            this._permissionStatus = null;
-        }
+        if (watching && !this._watching)
+            this._tellWatching(false);
     }
     // --- Internal ---
     _hasGeolocation() {
@@ -567,8 +637,9 @@ class GeolocationCore extends EventTarget {
             if (gen !== this._permGen)
                 return;
             this._permissionStatus = status;
-            this._setPermission(status.state);
+            // Subscribed before the event: a listener that disposes there takes this off too.
             status.addEventListener("change", this._onPermissionChange);
+            this._setPermission(status.state);
         }, () => {
             if (gen !== this._permGen)
                 return;
@@ -716,6 +787,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -793,7 +931,9 @@ class WcsGeolocation extends HTMLElement {
             { name: "maximumAge", attribute: "maximum-age" },
             { name: "watch", attribute: "watch" },
             { name: "manual", attribute: "manual" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
         // The Core's `watch` command is renamed to `watchPosition` on the Shell so it
         // does not collide with the `watch` boolean attribute accessor (same pattern
@@ -819,8 +959,8 @@ class WcsGeolocation extends HTMLElement {
     constructor() {
         super();
         this._core = new GeolocationCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-geo:watching-changed": (d) => ({ watching: d === true }),
             "wcs-geo:loading-changed": (d) => ({ loading: d === true }),
             "wcs-geo:error": (d) => ({ error: d != null }),
@@ -831,55 +971,14 @@ class WcsGeolocation extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (docs/custom-state-reflection-design.md §3.4): attachInternals
-        // is absent in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works, it
-        // just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // --- Attribute accessors ---
     // Input setters never let setAttribute stringify null / undefined (an
     // "undefined" timeout would silently fall back to Infinity): `null` removes the
     // attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get highAccuracy() {
         return this.hasAttribute("high-accuracy");
     }
@@ -1052,7 +1151,7 @@ class WcsGeolocation extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

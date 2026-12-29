@@ -1,4 +1,5 @@
 # wc-bindable SPEC 改訂提案: 入力の `attribute` ヒントを consumer は書かない
+<!-- doc-status: record — what was decided or measured at its date; read the code and the READMEs for today's behaviour -->
 
 - **提案先**: wc-bindable-protocol リポジトリ（SPEC-extensions.md「Extension 1 — Input/Command Invocation」の「The `attribute` hint」、protocol = `"wc-bindable"`, version 1）
 - **提案元の文脈**: wcstack（@wcstack/state の binder と、wc-bindable 準拠の I/O ノード群）

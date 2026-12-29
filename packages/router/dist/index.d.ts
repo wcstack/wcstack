@@ -23,6 +23,17 @@ interface IWcBindableProperty {
 interface IWcBindableInput {
     readonly name: string;
     readonly attribute?: string;
+    /**
+     * Which side holds the input's value when a binding to it is established — meaningful only for an input also
+     * declared in `properties` (a two-way member). `"source"` (the meaning of an absent field): the binding's source.
+     * `"target"`: the element — it may already hold a value an application must not overwrite (one it loaded,
+     * restored, or is producing). A binding applier that honors it does not apply the first evaluation while the
+     * element's value is not `undefined`, and takes the element's value as the previous evaluation (writing it to the
+     * source of a two-way binding); while it is `undefined`, it applies the first evaluation as for `"source"`.
+     * Later evaluations are applied as usual. Proposed upstream as wc-bindable-protocol#67 (not part of the
+     * specification yet: a reader that does not know it skips it).
+     */
+    readonly initial?: "target" | "source";
 }
 interface IWcBindableCommand {
     readonly name: string;
@@ -85,7 +96,7 @@ type BuiltinParamTypes = "int" | "float" | "bool" | "uuid" | "slug" | "isoDate" 
  */
 declare function bootstrapRouter(config?: Partial<IWritableConfig>, registry?: CustomElementRegistry): void;
 
-declare function getConfig(): IConfig;
+declare const getConfig: () => IConfig;
 
 /**
  * Trusted Types (`require-trusted-types-for 'script'`) 対応。正本は docs/csp.md §7。
@@ -313,7 +324,7 @@ interface ILink {
 }
 
 /**
- * AppRoutes - Root component for @wcstack/router
+ * Router - Root component for @wcstack/router
  *
  * Container element that manages route definitions and navigation.
  */
@@ -389,17 +400,6 @@ declare class Router extends HTMLElement implements IRouter {
      * - display:none は live region を殺すため、sr-only クリップで隠す。
      */
     private _ensureA11yRegion;
-    /**
-     * Normalize a URL pathname to a route path.
-     * 共通実装は normalizePathname.ts を参照（Link との挙動整合のため）。
-     */
-    private _normalizePathname;
-    /**
-     * Normalize basename.
-     * 共通実装は normalizePathname.ts を参照。
-     */
-    private _normalizeBasename;
-    private _joinInternalPath;
     private _notifyLocationChange;
     private _getBasename;
     get basename(): string;
@@ -495,6 +495,7 @@ declare class Router extends HTMLElement implements IRouter {
      * Routeのfallback属性がある場合にそのルートを設定します。
      */
     set fallbackRoute(value: IRoute | null);
+    private _triggerTransientNavigation;
     get navigateUrl(): string | null;
     set navigateUrl(value: string | null);
     get replaceUrl(): string | null;
@@ -548,7 +549,7 @@ declare class Router extends HTMLElement implements IRouter {
     /**
      * サーバー描画済み outlet の採用（docs/ssr-router-design.md §4）。
      *
-     * 検証（一意な absolutePath・マーカーの整合・現在 URL のマッチとの一致）を
+     * 検証（一意なキー・マーカーの整合・現在 URL のマッチとの一致）を
      * **すべて DOM 変更の前に**行い、途中で断念しても半採用状態を残さない。
      * 成立すれば DOM 変更ゼロで「すでにナビゲート済み」の状態を確立する —
      * state がハイドレートしたバインディングは採用ノード上で生きたままになる。
@@ -736,6 +737,8 @@ declare class RouteCore extends EventTarget {
      * - falsy（false / undefined / null / ""）→ `guard` 属性のパスへ
      * - オブジェクト → 許可し、ロード済みデータとして返す（runGuardPhase が集約）
      * - true → 許可（データ無し = null）
+     * - 例外・reject → falsy と同じく `guard` 属性のパスへ（5.0 から。読み込めなかったガードと同じく閉じる側に倒す。
+     *   それまでは遷移ごと失敗し、URL だけ変わって前の画面が残った — #1010）。報告は runGuardPhase
      */
     guardCheck(matchResult: IRouteMatchResult): Promise<GuardData | null>;
 }
@@ -789,18 +792,24 @@ declare class Layout extends HTMLElement implements ILayout {
 }
 
 declare class LayoutOutlet extends HTMLElement implements ILayoutOutlet {
+    /**
+     * readiness プロトコルの「接続の後に始めた仕事」: `src` のレイアウトの読み込み。サーバーはこれを待ってから
+     * 直列化する（@wcstack/server の README「Custom Element Waiting」）。以前は待たず、outlet は空のまま出力された。
+     * 読み込みの失敗は待ち終わりで、outlet は空のまま。
+     */
+    static hasPendingPromise: boolean;
+    private _pending;
     private _layout;
     private _initialized;
-    private _initializing;
-    private _disconnectedDuringInit;
     private _layoutChildNodes;
     constructor();
     get layout(): ILayout;
     set layout(value: ILayout);
     get name(): string;
+    /** 実行中のレイアウトの読み込みと配置。無ければ null */
+    get pendingPromise(): Promise<void> | null;
     private _initialize;
     connectedCallback(): Promise<void>;
-    disconnectedCallback(): void;
     assignParams(params: Record<string, any>): void;
 }
 
@@ -813,6 +822,7 @@ declare class Link extends HTMLElement implements ILink {
     private _anchorElement;
     private _initialized;
     private _onClick?;
+    private _href;
     constructor();
     get uuid(): string;
     /**
@@ -824,6 +834,15 @@ declare class Link extends HTMLElement implements ILink {
     get to(): string;
     set to(value: string | null | undefined);
     /**
+     * Not the destination: `to` is. Kept as it was written, so that a link given `href` in place of `to`
+     * (`data-wcs="href: .detailUrl"`, the way an `<a>` is written) can say so — its `<a>` had no `href`, a click did
+     * nothing, and nothing said why (issue #1006, the recipe app a person wrote).
+     */
+    get href(): unknown;
+    set href(value: unknown);
+    /** Warns once per page about a link in the page that has an `href` and, once its bindings are applied, no `to`. */
+    private _checkHref;
+    /**
      * 最寄りの Router を返す。
      *
      * 注意: この getter は DOM 走査で Router を探すため、
@@ -834,12 +853,6 @@ declare class Link extends HTMLElement implements ILink {
     private _findRouter;
     private _initialize;
     /**
-     * URL pathname を正規化する。Router と共通実装を使うことで
-     * basenameFileExtensions の取り扱いを揃え、active 判定の取りこぼしを防ぐ。
-     */
-    private _normalizePathname;
-    private _joinInternalPath;
-    /**
      * router が扱う内部ターゲットか。`/` 始まりに加え、`?` 始まり（クエリのみ遷移 —
      * docs/router-state-contract-design.md §4.1）も内部ターゲットとして受理する。
      */
@@ -847,7 +860,7 @@ declare class Link extends HTMLElement implements ILink {
     private _setAnchorHref;
     connectedCallback(): void;
     /**
-     * a `to` assigned before the element was defined (state loaded before the router) is an own property that
+     * a `to` (or an `href`) assigned before the element was defined (state loaded before the router) is an own property that
      * hides the accessor: take it in through the setter
      */
     private _adoptOwnTo;
@@ -888,7 +901,7 @@ declare class Head extends HTMLElement {
      *
      * 設計仕様: 同一 key の要素が複数 `document.head` 内に存在する場合は **first-wins**
      * （DOM 順で最初の要素のみ採用）。これは `_captureInitialHead` および
-     * `initialHeadValues` の挙動とも整合する。
+     * `HeadState.initial` の挙動とも整合する。
      * 重複は基本的にユーザーの記述ミスだが、_getKey の粒度（href/name 等の主要属性のみ）に
      * よる「論理的重複」もあり得るため、サイレントに first-wins とする。
      * 厳密な重複検出が必要な場合は呼び出し側で行う。

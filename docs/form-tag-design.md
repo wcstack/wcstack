@@ -1,4 +1,5 @@
 # 設計メモ: `@wcstack/form`（`<wcs-form>`）— フォームの一級サポート
+<!-- doc-status: proposal — not built or not decided; do not write code as if it were -->
 
 - **状態**: 設計ノート（未実装・未採択）。2026-09-06 の外部レビュー「フォームの一級サポートが無い — Constraint Validation API の宣言的露出、dirty/touched、FormData の一括 state 化が無く、CRUD デモが全部手書きハンドラになっている」への回答。実装に入る前に §6 の未決事項を決める
 - **対象 WebAPI**: Constraint Validation API（`checkValidity()` / `reportValidity()` / `validity` / `validationMessage` / `setCustomValidity()`）、`FormData`、`HTMLFormElement.elements` / `requestSubmit()` / `reset()`、`submit` / `input` / `change` / `focusout` / `reset` イベント

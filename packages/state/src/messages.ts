@@ -48,7 +48,8 @@ export const enum M {
   FilterValueNotNumber = 28,
   FilterValueNotDate = 29,
   FilterValueNotArray = 30,
-  DirectionalSyncDisabled = 31,
+  // 31 (DirectionalSyncDisabled, "init=/sync= modifiers require enableDirectionalInitialSync"): retired in 5.0 with
+  // the option — numbers are never reused
   SelectorRemoved = 32,
   ModifierUnknown = 33,
   ModifierTwice = 34,
@@ -57,7 +58,8 @@ export const enum M {
   InitUnsupported = 37,
   MemberUndeclared = 38,
   InitIncompatible = 39,
-  SyncConnectNeedsOutput = 40,
+  // 40 (SyncConnectNeedsOutput, "sync=connect requires observable property"): retired in 5.0 with `#sync=` — numbers
+  // are never reused
   RenderChain = 41,
   InlineBlocked = 42,
   InlineFailed = 43,
@@ -72,6 +74,8 @@ export const enum M {
   FilterStyleInvalid = 52,
   FilterCurrencyInvalid = 53,
   FilterTimeZoneInvalid = 54,
+  HandleBound = 55,
+  StateNotObject = 56,
   // [wcs/binding-syntax]
   BindTextNoColon = 101,
   StructuralTakesNoModifiers = 102,

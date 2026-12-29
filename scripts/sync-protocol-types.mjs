@@ -6,6 +6,7 @@
 //   packages/<pkg>/src/protocol/transitionRunner.ts
 //   packages/<pkg>/src/protocol/binder.ts, ssrSnapshot.ts, upgradeProperties.ts, inputAttribute.ts
 //   packages/<pkg>/src/protocol/defineElement.ts
+//   packages/<pkg>/src/protocol/stringElements.ts
 //
 // Each package's own types file re-exports from that copy, so the package stays
 // independently buildable/publishable with zero runtime dependency (the types erase
@@ -33,16 +34,23 @@ const canonicalInputAttributeTestPath = join(repoRoot, "protocol", "input-attrib
 const canonicalTransitionRunnerPath = join(repoRoot, "protocol", "transition-runner.ts");
 const canonicalBinderPath = join(repoRoot, "protocol", "binder.ts");
 const canonicalSsrSnapshotPath = join(repoRoot, "protocol", "ssr-snapshot.ts");
+const canonicalStringElementsPath = join(repoRoot, "protocol", "string-elements.ts");
+const canonicalStringElementsTestPath = join(repoRoot, "protocol", "string-elements.test.ts");
 const canonicalDefineElementPath = join(repoRoot, "protocol", "define-element.ts");
 const canonicalDefineElementTestPath = join(repoRoot, "protocol", "define-element.test.ts");
 const canonicalDefineElementRegistrationTestPath = join(repoRoot, "protocol", "define-element.registration.test.ts");
+const canonicalCssStatesPath = join(repoRoot, "protocol", "css-states.ts");
+const canonicalCssStatesTestPath = join(repoRoot, "protocol", "css-states.test.ts");
+const canonicalConfigStorePath = join(repoRoot, "protocol", "config-store.ts");
+const canonicalConfigStoreTestPath = join(repoRoot, "protocol", "config-store.test.ts");
 
 // Packages that declare the strict wc-bindable manifest contract and must stay in sync.
 const TARGET_PACKAGES = [
-  // 34 async-IO node packages
-  "audio", "broadcast", "camera", "clipboard", "debounce", "defined", "fetch",
-  "geolocation", "intersection", "media-query", "midi", "network", "notification", "permission", "resize",
-  "speech", "sse", "storage", "timer", "upload", "wakelock", "websocket", "worker",
+  // 37 async-IO node packages
+  "audio", "broadcast", "camera", "clipboard", "cookie", "debounce", "defined", "fetch",
+  "geolocation", "intersection", "media-query", "midi", "network", "notification", "permission",
+  "pointer-drag", "resize",
+  "scroll", "speech", "sse", "storage", "timer", "upload", "wakelock", "websocket", "worker",
   // batch 1 (target-resolution) / batch 4 (minimal monitor)
   "screen-orientation", "fullscreen", "picture-in-picture", "pointer-lock",
   // batch 3 (thin one-shot command)
@@ -71,12 +79,16 @@ const TRANSITION_RUNNER_TARGET_PACKAGES = ["router", "state", "view-transition"]
 
 // binder protocol (docs/binder-protocol-design.md): the package that inserts DOM on
 // the page's behalf, plus the one that owns bindings and installs itself.
-const BINDER_TARGET_PACKAGES = ["router", "state"];
+const BINDER_TARGET_PACKAGES = ["router", "state", "turbo"];
 
 // ssr-snapshot protocol (docs/ssr-router-design.md §5): the SSR renderer that
 // orchestrates the final snapshot pass. The state owner that provides it (the 4.0
 // engine's ssr add-on, src/ssr/ssr.ts) declares the key itself, without a copy.
 const SSR_SNAPSHOT_TARGET_PACKAGES = ["server"];
+
+// string-elements protocol (docs/server-lite-design.md §5): the packages whose elements are drawn without a DOM, and the
+// renderer that calls them (@wcstack/server-lite takes the types from it).
+const STRING_ELEMENTS_TARGET_PACKAGES = ["fetch", "router", "state"];
 
 // custom element の Shell を持つパッケージ（= connectedCallback で property upgrade が要る）。
 // state / server は Shell が wcBindable.inputs を宣言しないため対象外。
@@ -100,6 +112,12 @@ const DEFINE_ELEMENT_TARGET_PACKAGES = [...UPGRADE_TARGET_PACKAGES, "autoloader"
 // define() を src/twice.ts で包むので、自分のテスト（__tests__/twice.test.ts）で確かめる。
 const DEFINE_ELEMENT_REGISTRATION_TARGET_PACKAGES = DEFINE_ELEMENT_TARGET_PACKAGES.filter((pkg) => pkg !== "state");
 
+// CSS CustomStateSet (`:state()`) reflection helpers shared by I/O node Shells (excludes router and scroll).
+const CSS_STATES_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES.filter((pkg) => pkg !== "router" && pkg !== "scroll");
+
+// Shared config store helpers (`deepFreeze`, `deepClone`, `createConfigStore`) for packages with standard config.ts.
+const CONFIG_STORE_TARGET_PACKAGES = UPGRADE_TARGET_PACKAGES;
+
 // --- Completeness guards ---------------------------------------------------
 // Two failure modes the stale-compare below cannot see:
 //   (1) a new canonical file lands in /protocol/ without being registered here
@@ -120,9 +138,15 @@ const CANONICAL_SOURCES = new Set([
   "transition-runner.ts",
   "binder.ts",
   "ssr-snapshot.ts",
+  "string-elements.ts",
+  "string-elements.test.ts",
   "define-element.ts",
   "define-element.test.ts",
   "define-element.registration.test.ts",
+  "css-states.ts",
+  "css-states.test.ts",
+  "config-store.ts",
+  "config-store.test.ts",
 ]);
 
 function assertCanonicalDirComplete() {
@@ -206,6 +230,9 @@ function main() {
   const transitionRunnerContent = expectedContent(canonicalTransitionRunnerPath, "transition-runner.ts");
   const binderContent = expectedContent(canonicalBinderPath, "binder.ts");
   const ssrSnapshotContent = expectedContent(canonicalSsrSnapshotPath, "ssr-snapshot.ts");
+  const stringElementsContent = expectedContent(canonicalStringElementsPath, "string-elements.ts");
+  const stringElementsTestContent = expectedContent(canonicalStringElementsTestPath, "string-elements.test.ts")
+    .replace('from "./string-elements.js"', 'from "../src/protocol/stringElements.js"');
   const defineElementContent = expectedContent(canonicalDefineElementPath, "define-element.ts");
   const defineElementTestContent = expectedContent(canonicalDefineElementTestPath, "define-element.test.ts")
     .replace('from "./define-element.js"', 'from "../src/protocol/defineElement.js"');
@@ -214,6 +241,12 @@ function main() {
     canonicalDefineElementRegistrationTestPath,
     "define-element.registration.test.ts",
   );
+  const cssStatesContent = expectedContent(canonicalCssStatesPath, "css-states.ts");
+  const cssStatesTestContent = expectedContent(canonicalCssStatesTestPath, "css-states.test.ts")
+    .replace('from "./css-states.js"', 'from "../src/protocol/cssStates.js"');
+  const configStoreContent = expectedContent(canonicalConfigStorePath, "config-store.ts");
+  const configStoreTestContent = expectedContent(canonicalConfigStoreTestPath, "config-store.test.ts")
+    .replace('from "./config-store.js"', 'from "../src/protocol/configStore.js"');
   const targets = [
     ...TARGET_PACKAGES.map((pkg) => ({ pkg, fileName: "wcBindable.ts", content: typeContent })),
     ...READER_TARGET_PACKAGES.map((pkg) => ({ pkg, fileName: "wcBindableReader.ts", content: readerContent })),
@@ -246,6 +279,17 @@ function main() {
       fileName: "ssrSnapshot.ts",
       content: ssrSnapshotContent,
     })),
+    ...STRING_ELEMENTS_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "stringElements.ts",
+      content: stringElementsContent,
+    })),
+    ...STRING_ELEMENTS_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "protocol.stringElements.test.ts",
+      content: stringElementsTestContent,
+      dir: ["__tests__"],
+    })),
     ...DEFINE_ELEMENT_TARGET_PACKAGES.map((pkg) => ({
       pkg,
       fileName: "defineElement.ts",
@@ -261,6 +305,28 @@ function main() {
       pkg,
       fileName: "protocol.defineElement.registration.test.ts",
       content: defineElementRegistrationTestContent,
+      dir: ["__tests__"],
+    })),
+    ...CSS_STATES_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "cssStates.ts",
+      content: cssStatesContent,
+    })),
+    ...CSS_STATES_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "protocol.cssStates.test.ts",
+      content: cssStatesTestContent,
+      dir: ["__tests__"],
+    })),
+    ...CONFIG_STORE_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "configStore.ts",
+      content: configStoreContent,
+    })),
+    ...CONFIG_STORE_TARGET_PACKAGES.map((pkg) => ({
+      pkg,
+      fileName: "protocol.configStore.test.ts",
+      content: configStoreTestContent,
       dir: ["__tests__"],
     })),
   ];

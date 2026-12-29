@@ -1,9 +1,10 @@
 import { config } from "../config.js";
-import { IWcBindable } from "../types.js";
+import { IWcBindable, WcsWsCloseInfo } from "../types.js";
 import { WebSocketCore } from "../core/WebSocketCore.js";
 import { WcsIoErrorInfo } from "../core/platformCapability.js";
 import { registerAutoTrigger } from "../autoTrigger.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
+import { attachCssStates, readDebugStates, wireCssStates } from "../protocol/cssStates.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 
 // WebSocket.CLOSED（Core と同じく、モジュールの読み込み時に WebSocket を要らない）
@@ -23,16 +24,23 @@ export class WcsWebSocket extends HTMLElement {
       { name: "protocols", attribute: "protocols" },
       { name: "autoReconnect", attribute: "auto-reconnect" },
       { name: "reconnectInterval", attribute: "reconnect-interval" },
+      { name: "reconnectJitter", attribute: "reconnect-jitter" },
+      { name: "reconnectBackoff", attribute: "reconnect-backoff" },
+      { name: "maxReconnectInterval", attribute: "max-reconnect-interval" },
+      { name: "reconnectOn", attribute: "reconnect-on" },
       { name: "maxReconnects", attribute: "max-reconnects" },
       { name: "binaryType", attribute: "binary-type" },
       { name: "staleAfter", attribute: "stale-after" },
       { name: "manual", attribute: "manual" },
-      { name: "trigger" },
+      // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+      // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+      { name: "trigger", initial: "target" },
       { name: "send" },
     ],
     commands: [
       { name: "connect" },
-      { name: "sendMessage" },
+      // the Core's `send`, which requires `connected` (see WebSocketCore)
+      { name: "sendMessage", requires: ["connected"] },
       { name: "close" },
     ],
   };
@@ -56,8 +64,8 @@ export class WcsWebSocket extends HTMLElement {
   constructor() {
     super();
     this._core = new WebSocketCore(this);
-    this._internals = this._initInternals();
-    this._wireStates({
+    this._internals = attachCssStates(this);
+    wireCssStates(this, this._internals, {
       "wcs-ws:connected-changed": (d) => ({ connected: d === true }),
       "wcs-ws:loading-changed":   (d) => ({ loading: d === true }),
       "wcs-ws:error":             (d) => ({ error: d != null }),
@@ -73,40 +81,7 @@ export class WcsWebSocket extends HTMLElement {
   // MUST NOT return the live CustomStateSet (that would let callers write
   // states from outside, defeating the point of :state() being read-only).
   get debugStates(): string[] {
-    return this._internals ? [...this._internals.states] : [];
-  }
-
-  private _initInternals(): ElementInternals | null {
-    // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-    // in happy-dom / older environments, and pre-125 Chromium rejects
-    // non-dashed state names from states.add() (probed and discarded here).
-    // Either case silently disables reflection — the component still works,
-    // it just doesn't expose :state() selectors.
-    try {
-      if (typeof this.attachInternals !== "function") return null;
-      const internals = this.attachInternals();
-      internals.states.add("wcs-probe");
-      internals.states.delete("wcs-probe");
-      return internals;
-    } catch {
-      return null;
-    }
-  }
-
-  private _wireStates(map: Record<string, (detail: any) => Record<string, boolean>>): void {
-    if (this._internals === null) return;
-    const states = this._internals.states;
-    for (const [event, toStates] of Object.entries(map)) {
-      this.addEventListener(event, (e) => {
-        const debug = this.hasAttribute("debug-states");
-        for (const [name, on] of Object.entries(toStates((e as CustomEvent).detail))) {
-          try {
-            if (on) { states.add(name); } else { states.delete(name); }
-          } catch { /* never-throw */ }
-          if (debug) this.toggleAttribute(`data-wcs-state-${name}`, on);
-        }
-      });
-    }
+    return readDebugStates(this._internals);
   }
 
   // --- Attribute accessors ---
@@ -115,8 +90,8 @@ export class WcsWebSocket extends HTMLElement {
   // "undefined" url would reconnect to "undefined"): `null` removes the
   // attribute (the documented default; an empty url does not connect),
   // `undefined` restores the attribute the element started with (wc-bindable
-  // producer guidance P1; React 19 and a direct assignment deliver it,
-  // @wcstack/state does not).
+  // producer guidance P1; @wcstack/state, React 19 and a direct assignment
+  // deliver it).
 
   get url(): string {
     return this.getAttribute("url") || "";
@@ -150,6 +125,47 @@ export class WcsWebSocket extends HTMLElement {
 
   set reconnectInterval(value: number | null | undefined) {
     reflectAttribute(this, "reconnect-interval", value);
+  }
+
+  // reconnect-jitter: the share of reconnect-interval the wait varies by (0 – 1, default 0.5; 0 for an exact wait)
+  get reconnectJitter(): number {
+    const attr = this.getAttribute("reconnect-jitter");
+    const parsed = attr ? Number(attr) : 0.5;
+    return Number.isNaN(parsed) ? 0.5 : parsed;
+  }
+
+  set reconnectJitter(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-jitter", value);
+  }
+
+  // reconnect-backoff: what each further wait is multiplied by (1 or more, default 1: a fixed interval), up to
+  // max-reconnect-interval ms (default: none)
+  get reconnectBackoff(): number {
+    const parsed = Number(this.getAttribute("reconnect-backoff"));
+    return parsed >= 1 ? parsed : 1;
+  }
+
+  set reconnectBackoff(value: number | null | undefined) {
+    reflectAttribute(this, "reconnect-backoff", value);
+  }
+
+  get maxReconnectInterval(): number {
+    const parsed = Number(this.getAttribute("max-reconnect-interval"));
+    return parsed > 0 ? parsed : Infinity;
+  }
+
+  set maxReconnectInterval(value: number | null | undefined) {
+    reflectAttribute(this, "max-reconnect-interval", value);
+  }
+
+  // reconnect-on: the close codes that reconnect (`1006, 1012, 4000-4099`; default: every code but 1000)
+  get reconnectOn(): string {
+    return this.getAttribute("reconnect-on") || "";
+  }
+
+  // (an array of codes is written as "1006,1012")
+  set reconnectOn(value: string | readonly number[] | null | undefined) {
+    reflectAttribute(this, "reconnect-on", value);
   }
 
   get maxReconnects(): number {
@@ -217,6 +233,10 @@ export class WcsWebSocket extends HTMLElement {
     return this._core.readyState;
   }
 
+  get closeInfo(): WcsWsCloseInfo | null {
+    return this._core.closeInfo;
+  }
+
   // --- Command properties ---
 
   get trigger(): boolean {
@@ -267,6 +287,10 @@ export class WcsWebSocket extends HTMLElement {
       protocols: protocols && protocols.length === 1 ? protocols[0] : protocols,
       autoReconnect: this.autoReconnect,
       reconnectInterval: this.reconnectInterval,
+      reconnectJitter: this.reconnectJitter,
+      reconnectBackoff: this.reconnectBackoff,
+      maxReconnectInterval: this.maxReconnectInterval,
+      reconnectOn: this.reconnectOn,
       maxReconnects: this.maxReconnects,
       binaryType: this.binaryType,
       staleAfter: this.staleAfter,
@@ -322,7 +346,7 @@ export class WcsWebSocket extends HTMLElement {
   }
 
   connectedCallback(): void {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）。
+    // Re-apply input properties assigned before custom element upgrade.
     // ここで url の setter が走っても _attached はまだ false なので接続しない —
     // 接続は下で、取り込み後の url / manual を見て 1 回だけ行う。
     upgradeProperties(this);

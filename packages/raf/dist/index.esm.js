@@ -1,10 +1,12 @@
-const _config = {
-    autoTrigger: true,
-    triggerAttribute: "data-raftarget",
-    tagNames: {
-        raf: "wcs-raf",
-    },
-};
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/config-store.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+/**
+ * Shared configuration store helpers (`deepFreeze`, `deepClone`, `createConfigStore`)
+ * used by @wcstack packages with `config`, `getConfig()`, and `setConfig()`.
+ */
 function deepFreeze(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
@@ -17,60 +19,75 @@ function deepFreeze(obj) {
 function deepClone(obj) {
     if (obj === null || typeof obj !== "object")
         return obj;
+    if (Array.isArray(obj))
+        return obj.map((item) => deepClone(item));
     const clone = {};
     for (const key of Object.keys(obj)) {
         clone[key] = deepClone(obj[key]);
     }
     return clone;
 }
-let frozenConfig = null;
-// Internal-only live handle to the mutable config. NOT part of the public API
-// (deliberately absent from exports.ts) — it is exported solely so sibling
-// modules in this package can read current settings cheaply. External consumers
-// must use getConfig() (returns a deep-frozen snapshot) / setConfig(). Mutating
-// this object directly bypasses the frozenConfig cache and is unsupported.
-const config = _config;
-function getConfig() {
-    if (!frozenConfig) {
-        frozenConfig = deepFreeze(deepClone(_config));
-    }
-    return frozenConfig;
-}
-/** A misspelt option would otherwise do nothing: `bootstrapRaf` refuses it. */
-function invalid(key) {
-    throw new Error(`[@wcstack/raf] bootstrapRaf: "${key}" is not one of its options, or not of the option's type.`);
-}
 /**
- * Applies the options given; an undefined value is left out. An option this package does not
- * have, a value of another type than its default (null, or an array for an object, included) or
- * a tag name it does not define throws, and then nothing is applied.
+ * Creates a live mutable config store with cached frozen snapshot reads (`getConfig`)
+ * and strict runtime option validation (`setConfig`).
+ *
+ * Undefined entries are ignored. Unknown options, wrong types (including `null` or
+ * array/object mismatch), or unknown/non-string `tagNames` entries throw before
+ * mutating any option.
  */
-function setConfig(partialConfig) {
-    const options = _config;
-    const tags = _config.tagNames;
-    const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
-    const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
-    for (const [key, value] of given) {
-        const current = options[key];
-        if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
-            invalid(key);
-        }
-    }
-    for (const [name, tag] of givenTags) {
-        if (!Object.hasOwn(tags, name) || typeof tag !== "string")
-            invalid(`tagNames.${name}`);
-    }
-    for (const [key, value] of given) {
-        if (key !== "tagNames") {
-            options[key] = value;
-        }
-    }
-    for (const [name, tag] of givenTags)
-        tags[name] = tag;
-    frozenConfig = null;
+function createConfigStore(initial, label) {
+    const _config = initial;
+    let frozenConfig = null;
+    const invalid = (key) => {
+        throw new Error(`${label}: "${key}" is not one of its options, or not of the option's type.`);
+    };
+    return {
+        config: _config,
+        getConfig() {
+            if (!frozenConfig) {
+                frozenConfig = deepFreeze(deepClone(_config));
+            }
+            return frozenConfig;
+        },
+        setConfig(partialConfig) {
+            const options = _config;
+            const tags = _config.tagNames;
+            const given = Object.entries(partialConfig).filter(([, value]) => value !== undefined);
+            const givenTags = Object.entries(partialConfig.tagNames ?? {}).filter(([, tag]) => tag !== undefined);
+            for (const [key, value] of given) {
+                const current = options[key];
+                if (!Object.hasOwn(options, key) || value === null || typeof value !== typeof current || Array.isArray(value) !== Array.isArray(current)) {
+                    invalid(key);
+                }
+            }
+            for (const [name, tag] of givenTags) {
+                if (!Object.hasOwn(tags, name) || typeof tag !== "string")
+                    invalid(`tagNames.${name}`);
+            }
+            for (const [key, value] of given) {
+                if (key !== "tagNames") {
+                    options[key] = value;
+                }
+            }
+            for (const [name, tag] of givenTags)
+                tags[name] = tag;
+            frozenConfig = null;
+        },
+    };
 }
 
-var pkg = {"name":"@wcstack/raf","version":"4.34.0"};
+const store = createConfigStore({
+    autoTrigger: true,
+    triggerAttribute: "data-raftarget",
+    tagNames: {
+        raf: "wcs-raf",
+    },
+}, "[@wcstack/raf] bootstrapRaf");
+const config = store.config;
+const getConfig = store.getConfig;
+const setConfig = store.setConfig;
+
+var pkg = {"name":"@wcstack/raf","version":"5.3.0"};
 
 /**
  * Headless requestAnimationFrame primitive — `TimerCore`'s sibling with the
@@ -189,6 +206,8 @@ class RafCore extends EventTarget {
     // preference clearing — a permanent wedge (docs/a11y-design.md §6-2).
     _reducedMotion = "run";
     _mql = null;
+    // The gate as last applied to the run (see _applyReducedGate).
+    _gateClosed = false;
     _injectedMatchMedia;
     constructor(target, scheduler, matchMedia) {
         super();
@@ -237,12 +256,6 @@ class RafCore extends EventTarget {
         if (this._visibilityDoc === null && typeof document !== "undefined") {
             this._visibilityDoc = document;
             document.addEventListener("visibilitychange", this._onVisibilityChange);
-            // Sync `suspended` to the visibility state at subscription time: with a
-            // start()-before-observe() ordering (headless Core usage) the document
-            // may already be hidden, and waiting for the next visibilitychange
-            // would report suspended=false until then. Same-value guarded, so the
-            // common visible-at-observe case dispatches nothing.
-            this._updateSuspended();
         }
         if (this._mql === null) {
             const matchMedia = this._resolveMatchMedia();
@@ -253,21 +266,25 @@ class RafCore extends EventTarget {
                     const mql = matchMedia("(prefers-reduced-motion: reduce)");
                     mql.addEventListener("change", this._onReducedMotionChange);
                     this._mql = mql;
-                    // 購読時点の preference を反映する（visibility の同期と同じ理由:
-                    // reduce 中に observe された場合、次の change を待つと偽の
-                    // suspended=false を報告し、アーム済みフレームも生き残る）。
-                    this._applyReducedGate();
                 }
                 catch {
                     this._mql = null;
                 }
             }
         }
+        // Sync `suspended` and the gate to the states at subscription time: with a
+        // start()-before-observe() ordering (headless Core usage) the document may
+        // already be hidden, or motion reduced, and waiting for the next change
+        // would report suspended=false (and keep an armed frame) until then.
+        // Same-value guarded, so the common case dispatches nothing. Told once both
+        // are subscribed: a listener that disposes there takes them off too.
+        this._applyReducedGate();
         return this._ready;
     }
     dispose() {
         this._gen++;
-        this.stop();
+        // The subscriptions go before the events: a listener that observes again there
+        // subscribes anew.
         if (this._visibilityDoc !== null) {
             this._visibilityDoc.removeEventListener("visibilitychange", this._onVisibilityChange);
             this._visibilityDoc = null;
@@ -275,7 +292,9 @@ class RafCore extends EventTarget {
         if (this._mql !== null) {
             this._mql.removeEventListener("change", this._onReducedMotionChange);
             this._mql = null;
+            this._gateClosed = false;
         }
+        this.stop();
     }
     // --- State setters with event dispatch ---
     _dispatchTick(timestamp) {
@@ -288,6 +307,9 @@ class RafCore extends EventTarget {
         if (this._running === running)
             return;
         this._running = running;
+        this._tellRunning(running);
+    }
+    _tellRunning(running) {
         this._target.dispatchEvent(new CustomEvent("wcs-raf:running-changed", {
             detail: running,
             bubbles: true,
@@ -329,12 +351,17 @@ class RafCore extends EventTarget {
     // boundary (G3). The `_handle === null` check keeps a redundant change event
     // from stacking a second loop; the re-arm is a no-op while paused-by-user
     // (`_running` false) or already armed.
+    //
+    // Opening is an edge of the gate, not a missing handle: inside a frame the
+    // handle is null too, and an observe() called there interrupts nothing.
     _applyReducedGate() {
+        const opened = this._gateClosed && !this._reducedGate();
+        this._gateClosed = this._reducedGate();
         if (this._running) {
-            if (this._reducedGate()) {
+            if (this._gateClosed) {
                 this._clearHandle();
             }
-            else if (this._handle === null) {
+            else if (opened && this._handle === null) {
                 this._lastTs = null;
                 const scheduler = this._resolveScheduler();
                 if (scheduler !== null) {
@@ -467,24 +494,22 @@ class RafCore extends EventTarget {
         this._tick++;
         this._dt = dt;
         this._elapsed += dt;
-        this._dispatchTick(timestamp);
         // Auto-stop once this run has fired the requested number of frames
         // (repeat=0 runs forever). Counted per-run via `_runStartTick`, so a
         // re-start after a completed bounded run fires N frames again. `once` is
         // expressed by the Shell as repeat=1.
         //
-        // The cleanup mirrors stop() exactly, because a tick listener may have
-        // synchronously paused — or paused and resumed — DURING the final frame's
-        // dispatch above. The run's budget is exhausted either way, so clear the
-        // pause (a later resume() must be a no-op, not an N+1th frame) and cancel
-        // any handle a re-entrant resume() armed (it would otherwise survive as a
-        // ghost frame and tick past the budget). On the normal path both are
-        // already clear (no-ops). A stop()→start() restart is NOT affected: the
-        // new run re-baselines `_runStartTick`, so this branch is not taken.
-        if (this._repeat > 0 && (this._tick - this._runStartTick) >= this._repeat) {
-            this._clearHandle();
-            this._paused = false;
-            this._setRunning(false);
+        // The run is over with its last frame, and written so before the tick is
+        // told: a listener that pauses there pauses nothing (a later resume() must
+        // be a no-op, not an N+1th frame), and one that calls start() begins the
+        // next run instead of being refused as redundant.
+        const last = this._repeat > 0 && (this._tick - this._runStartTick) >= this._repeat;
+        if (last)
+            this._running = false;
+        this._dispatchTick(timestamp);
+        if (last) {
+            if (!this._running)
+                this._tellRunning(false);
             return;
         }
         // Re-request the next frame — unless a tick listener stopped the loop
@@ -671,6 +696,73 @@ function upgradeProperties(element) {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /protocol/css-states.ts by scripts/sync-protocol-types.mjs.
+// Run `node scripts/sync-protocol-types.mjs` after editing the source.
+// ===========================================================================
+// CSS CustomStateSet (`:state()`) reflection helpers for wcstack I/O node Shells.
+//
+// Probed once in the constructor with never-throw semantics: `attachInternals`
+// is absent in happy-dom / older environments, and pre-125 Chromium rejects
+// non-dashed state names from `states.add()`. Either case disables reflection
+// silently while keeping the component functional.
+//
+// SINGLE SOURCE OF TRUTH: edit only this file (/protocol/css-states.ts), then run
+// `node scripts/sync-protocol-types.mjs` to regenerate the per-package copies
+// (packages/<pkg>/src/protocol/cssStates.ts). Those copies are generated — do not edit them.
+/**
+ * Attach `ElementInternals` and verify `CustomStateSet` write support.
+ * Returns `null` when unavailable or rejected (never throws).
+ */
+function attachCssStates(element) {
+    try {
+        if (typeof element.attachInternals !== "function")
+            return null;
+        const internals = element.attachInternals();
+        internals.states.add("wcs-probe");
+        internals.states.delete("wcs-probe");
+        return internals;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reflect wc-bindable custom events into `ElementInternals.states` (`:state()`)
+ * and, when `debug-states` is present, mirror them to `data-wcs-state-*` attributes.
+ */
+function wireCssStates(element, internals, map) {
+    if (internals === null)
+        return;
+    const states = internals.states;
+    for (const [event, toStates] of Object.entries(map)) {
+        element.addEventListener(event, (e) => {
+            const debug = element.hasAttribute("debug-states");
+            for (const [name, on] of Object.entries(toStates(e.detail))) {
+                try {
+                    if (on) {
+                        states.add(name);
+                    }
+                    else {
+                        states.delete(name);
+                    }
+                }
+                catch { /* never-throw */ }
+                if (debug)
+                    element.toggleAttribute(`data-wcs-state-${name}`, on);
+            }
+        });
+    }
+}
+/**
+ * Return a snapshot array of active CSS custom states (debug-only; never exposes
+ * the live `CustomStateSet`).
+ */
+function readDebugStates(internals) {
+    return internals ? [...internals.states] : [];
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /protocol/input-attribute.ts by scripts/sync-protocol-types.mjs.
 // Run `node scripts/sync-protocol-types.mjs` after editing the source.
 // ===========================================================================
@@ -745,7 +837,9 @@ class Raf extends HTMLElement {
             { name: "repeat", attribute: "repeat" },
             { name: "manual", attribute: "manual" },
             { name: "reducedMotion", attribute: "reduced-motion" },
-            { name: "trigger" },
+            // the element holds the trigger (false) when a binding is made: a binder's seed of true does not run it on load
+            // (`initial: "target"`, proposed upstream as wc-bindable-protocol#67; @wcstack/state reads it since 5.0)
+            { name: "trigger", initial: "target" },
         ],
     };
     static get observedAttributes() {
@@ -760,8 +854,8 @@ class Raf extends HTMLElement {
     constructor() {
         super();
         this._core = new RafCore(this);
-        this._internals = this._initInternals();
-        this._wireStates({
+        this._internals = attachCssStates(this);
+        wireCssStates(this, this._internals, {
             "wcs-raf:running-changed": (d) => ({ running: d === true }),
             "wcs-raf:suspended-changed": (d) => ({ suspended: d === true }),
         });
@@ -771,48 +865,7 @@ class Raf extends HTMLElement {
     // MUST NOT return the live CustomStateSet (that would let callers write
     // states from outside, defeating the point of :state() being read-only).
     get debugStates() {
-        return this._internals ? [...this._internals.states] : [];
-    }
-    _initInternals() {
-        // never-throw (async-io-node-guidelines.md §3.6): attachInternals is absent
-        // in happy-dom / older environments, and pre-125 Chromium rejects
-        // non-dashed state names from states.add() (probed and discarded here).
-        // Either case silently disables reflection — the component still works,
-        // it just doesn't expose :state() selectors.
-        try {
-            if (typeof this.attachInternals !== "function")
-                return null;
-            const internals = this.attachInternals();
-            internals.states.add("wcs-probe");
-            internals.states.delete("wcs-probe");
-            return internals;
-        }
-        catch {
-            return null;
-        }
-    }
-    _wireStates(map) {
-        if (this._internals === null)
-            return;
-        const states = this._internals.states;
-        for (const [event, toStates] of Object.entries(map)) {
-            this.addEventListener(event, (e) => {
-                const debug = this.hasAttribute("debug-states");
-                for (const [name, on] of Object.entries(toStates(e.detail))) {
-                    try {
-                        if (on) {
-                            states.add(name);
-                        }
-                        else {
-                            states.delete(name);
-                        }
-                    }
-                    catch { /* never-throw */ }
-                    if (debug)
-                        this.toggleAttribute(`data-wcs-state-${name}`, on);
-                }
-            });
-        }
+        return readDebugStates(this._internals);
     }
     // SSR (§4.1/§4.4): the Shell exposes the Core's readiness so a server-side
     // renderer can await the connect-time probe before snapshotting. There is no
@@ -825,8 +878,8 @@ class Raf extends HTMLElement {
     //
     // Setters never let setAttribute stringify null / undefined: `null` removes
     // the attribute (the default), `undefined` restores the attribute the element
-    // started with (wc-bindable producer guidance P1; React 19 and a direct
-    // assignment deliver it, @wcstack/state does not).
+    // started with (wc-bindable producer guidance P1; @wcstack/state, React 19
+    // and a direct assignment deliver it).
     get once() {
         return this.hasAttribute("once");
     }
@@ -964,7 +1017,7 @@ class Raf extends HTMLElement {
         });
     }
     connectedCallback() {
-        // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）
+        // Re-apply input properties assigned before custom element upgrade.
         upgradeProperties(this);
         this.style.display = "none";
         if (config.autoTrigger) {

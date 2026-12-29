@@ -3,11 +3,11 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
- * Flaky tests in observe mode (docs/verification-practices-study.md §2.4). CI retries a failed test twice, and a test
- * that passes on a retry counts as passed: a defect that fails one attempt in three goes green 26 times in 27. This
- * reporter lists every test that passed only on a retry — in the job summary, and as a warning on its line — with
- * its first failure, so that each one is looked into: fixed, or deleted with the reason written down. It does not
- * fail the run; `failOnFlakyTests` does that, once the count has stayed at 0 for 10 runs in a row.
+ * Flaky tests (docs/verification-practices-study.md §2.4). CI retries a failed test twice; were a test that passes on
+ * a retry counted as passed, a defect that fails one attempt in three would go green 26 times in 27. This reporter
+ * lists every test that passed only on a retry — in the job summary, and as a warning on its line — with its first
+ * failure, so that each one is looked into: fixed, or deleted with the reason written down. It does not fail the run;
+ * `failOnFlakyTests` does that, in CI since 2026-12-20 (observe mode before, docs/verification-practices-study.md §4.5).
  *
  * When there is one, it also writes `flaky.json` (the same rows) into the output directory, and the workflow keeps that
  * directory as an artifact: the first failure's `error-context.md` (the error, the call log, an ARIA snapshot of the

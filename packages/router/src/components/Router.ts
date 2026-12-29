@@ -5,16 +5,17 @@ import { config } from "../config.js";
 import { raiseError } from "../raiseError.js";
 import { GuardData, ILink, IOutlet, IRoute, IRouteChildContainer, IRouteMatchResult, IRouter, IRouterCommit } from "./types.js";
 import { IWcBindable } from "../types.js";
+import { DEFAULT_LEAVE_CONFIRM, routerBindable } from "../routerBindable.js";
 import { applyRoute } from "../applyRoute.js";
 import { getNavigation } from "../Navigation.js";
 import { matchRoutes } from "../matchRoutes.js";
-import { normalizeBasename, normalizePathname, sliceBasename } from "../normalizePathname.js";
+import { joinInternalPath, normalizeBasename, normalizePathname, sliceBasename } from "../normalizePathname.js";
 import { parseSearchParams, shallowEqualRecords } from "../searchParams.js";
 import { splitUrlTarget, effectiveSearch } from "../splitUrlTarget.js";
 import { upgradeProperties } from "../protocol/upgradeProperties.js";
 import { reflectAttribute, reflectBooleanAttribute } from "../protocol/inputAttribute.js";
 import { isAbortError } from "../isAbortError.js";
-import { bindSubtree, getBinder } from "../protocol/binder.js";
+import { getBinder } from "../protocol/binder.js";
 import { inSsr } from "../inSsr.js";
 import { runGuardPhase } from "../showRouteContent.js";
 import {
@@ -25,13 +26,14 @@ import {
   navigateToFragment,
   opensInThisWindow,
 } from "../fragmentLink.js";
-import { ROUTE_RANGE } from "../routeRange.js";
+import { offerNode } from "../routeRange.js";
 import { assignRouteParams } from "../showRoute.js";
 import {
   ROUTE_END_PREFIX,
   ROUTE_PH_PREFIX,
   ROUTE_START_PREFIX,
   SSR_OUTLET_ATTR,
+  routeKey,
 } from "../ssrMarkers.js";
 
 interface NavigateEventLike {
@@ -70,11 +72,8 @@ interface HeldNavigation {
 
 const EMPTY_RECORD: Record<string, never> = Object.freeze({});
 
-/** `leaveConfirm = true` で聞く文言（ページの言語で聞くなら文字列を束ねる） */
-const DEFAULT_LEAVE_CONFIRM = "Leave this page? Changes you made may not be saved.";
-
 /**
- * AppRoutes - Root component for @wcstack/router
+ * Router - Root component for @wcstack/router
  *
  * Container element that manages route definitions and navigation.
  */
@@ -86,51 +85,7 @@ export class Router extends HTMLElement implements IRouter {
    */
   static hasConnectedCallbackPromise = true;
 
-  static wcBindable: IWcBindable = {
-    protocol: "wc-bindable",
-    version: 1,
-    properties: [
-      { name: "navigateUrl", event: "wcs-router:navigate-url-changed", semantics: "state" },
-      { name: "replaceUrl", event: "wcs-router:replace-url-changed", semantics: "state" },
-      { name: "path", event: "wcs-router:path-changed", semantics: "state" },
-      // 観測面（docs/router-state-contract-design.md §3.1）— output-only
-      // （properties のみ・inputs に無い）。state 側の既存規範により authority は
-      // element（attach 時に要素の現在値を読む）となり、state→element 書き込みは
-      // 恒久ブロックされる。params-changed の detail は { params, typedParams }
-      // なので、両プロパティとも getter で分派する。
-      { name: "params", event: "wcs-router:params-changed", semantics: "state",
-        getter: (e: Event) => (e as CustomEvent).detail.params },
-      { name: "typedParams", event: "wcs-router:params-changed", semantics: "state",
-        getter: (e: Event) => (e as CustomEvent).detail.typedParams },
-      { name: "searchParams", event: "wcs-router:search-changed", semantics: "state" },
-      { name: "routeName", event: "wcs-router:route-name-changed", semantics: "state" },
-      // guard 関数がオブジェクトを返したナビゲーションのロード済みデータ（loader）。
-      // output-only。データ無しのナビゲーションでは null に戻る
-      { name: "data", event: "wcs-router:data-changed", semantics: "state" },
-      // leaveHold が止めているナビゲーションの行き先（navigate() が受ける形 — basename の下のパスとクエリと
-      // フラグメント）。止めていなければ null。output-only。ページはこれで自分のダイアログを出す（§5.28）
-      { name: "leaving", event: "wcs-router:leaving-changed", semantics: "state" },
-    ],
-    // `navigateUrl` は observable output であると同時に settable な書き込み面でもある
-    // （setter が navigate() を起動し、完了後に自分で null へ戻す）。properties にだけ
-    // 宣言すると binding core は output-only とみなし、state → element の書き込みを
-    // 抑止するため、state 経由のプログラム遷移が成立しなくなる。`path` は setter が
-    // navigate せず内部値の反映だけなので、意図的に output のままにしている。
-    inputs: [
-      { name: "basename", attribute: "basename" },
-      { name: "navigateUrl" },
-      { name: "replaceUrl" },
-      { name: "leaveConfirm", attribute: "leave-confirm" },
-      { name: "leaveHold", attribute: "leave-hold" },
-    ],
-    commands: [
-      { name: "navigate", async: true },
-      { name: "replace", async: true },
-      // leaving への答え: 止めたナビゲーションをそのまま行う / 捨てる
-      { name: "proceed", async: true },
-      { name: "stay" },
-    ],
-  };
+  static wcBindable: IWcBindable = routerBindable;
 
   private _outlet: IOutlet | null = null;
   private _template: HTMLTemplateElement | null = null;
@@ -242,33 +197,6 @@ export class Router extends HTMLElement implements IRouter {
     this._a11yRegion = region;
   }
 
-  /**
-   * Normalize a URL pathname to a route path.
-   * 共通実装は normalizePathname.ts を参照（Link との挙動整合のため）。
-   */
-  private _normalizePathname(_path: string): string {
-    return normalizePathname(_path);
-  }
-
-  /**
-   * Normalize basename.
-   * 共通実装は normalizePathname.ts を参照。
-   */
-  private _normalizeBasename(_path: string): string {
-    return normalizeBasename(_path);
-  }
-
-  private _joinInternalPath(basename: string, to: string): string {
-    const base = this._normalizeBasename(basename);
-    // accept "about" as "/about"
-    let path = to.startsWith("/") ? to : "/" + to;
-    path = this._normalizePathname(path);
-    if (!base) return path;
-    // keep "/app/" for root
-    if (path === "/") return base + "/";
-    return base + path;
-  }
-
   private _notifyLocationChange(): void {
     // For environments without Navigation API (and for Link active-state updates)
     window.dispatchEvent(new CustomEvent("wcs:navigate"));
@@ -280,7 +208,7 @@ export class Router extends HTMLElement implements IRouter {
     if (path === "/") {
       return "";
     }
-    return this._normalizeBasename(path);
+    return normalizeBasename(path);
   }
 
   // 使われている basename（初期化で確定。初期化前は ""）。
@@ -347,15 +275,15 @@ export class Router extends HTMLElement implements IRouter {
    * もの（全数テストの [link(/g), hold, query]）。
    */
   private _shouldHold(fullPath: string): boolean {
-    const normalized = this._normalizePathname(fullPath);
+    const normalized = normalizePathname(fullPath);
     return this.leaveHold && this._hasCommitted && !this._proceeding &&
-      normalized !== this._normalizePathname(window.location.pathname) &&
+      normalized !== normalizePathname(window.location.pathname) &&
       !this.isSameMatch(sliceBasename(normalized, this._basename));
   }
 
   /** leaving に出す形: basename の下のパス + クエリ + フラグメント（navigate() にそのまま渡せる） */
   private _leavingPath(fullPath: string, search: string, hash: string): string {
-    return sliceBasename(this._normalizePathname(fullPath), this._basename) + search + hash;
+    return sliceBasename(normalizePathname(fullPath), this._basename) + search + hash;
   }
 
   /**
@@ -401,7 +329,7 @@ export class Router extends HTMLElement implements IRouter {
   private _confirmLeave(fullPath: string): boolean {
     const message = this.leaveConfirm;
     if (message === null || !this._hasCommitted || this._leaveConfirmed ||
-      this.isSameMatch(sliceBasename(this._normalizePathname(fullPath), this._basename))) {
+      this.isSameMatch(sliceBasename(normalizePathname(fullPath), this._basename))) {
       return true;
     }
     return (this._leaveConfirmed = window.confirm(message));
@@ -634,24 +562,34 @@ export class Router extends HTMLElement implements IRouter {
     this._fallbackRoute = value;
   }
 
+  private _triggerTransientNavigation(
+    value: string | null,
+    field: "_navigateUrl" | "_replaceUrl",
+    replace: boolean,
+  ): void {
+    if (value === null || value === undefined || value === "") return;
+    if (this[field] === value) return;
+    this[field] = value;
+    const action = replace ? this.replace(value) : this.navigate(value);
+    const label = replace ? "replace" : "navigate";
+    const eventName = replace ? "wcs-router:replace-url-changed" : "wcs-router:navigate-url-changed";
+    action.catch((err) => {
+      if (!isAbortError(err)) console.error(`${config.tagNames.router} ${label} failed:`, err);
+    }).finally(() => {
+      this[field] = null;
+      this.dispatchEvent(new CustomEvent(eventName, {
+        detail: null,
+        bubbles: true,
+      }));
+    });
+  }
+
   get navigateUrl(): string | null {
     return this._navigateUrl;
   }
 
   set navigateUrl(value: string | null) {
-    if (value === null || value === undefined || value === "") return;
-    // 既に同一 URL の navigate 中なら再起動しない
-    if (this._navigateUrl === value) return;
-    this._navigateUrl = value;
-    this.navigate(value).catch((err) => {
-      if (!isAbortError(err)) console.error(`${config.tagNames.router} navigate failed:`, err);
-    }).finally(() => {
-      this._navigateUrl = null;
-      this.dispatchEvent(new CustomEvent("wcs-router:navigate-url-changed", {
-        detail: null,
-        bubbles: true,
-      }));
-    });
+    this._triggerTransientNavigation(value, "_navigateUrl", false);
   }
 
   get replaceUrl(): string | null {
@@ -664,19 +602,7 @@ export class Router extends HTMLElement implements IRouter {
    * `wcs-router:replace-url-changed`（detail: null）を発火する。
    */
   set replaceUrl(value: string | null) {
-    if (value === null || value === undefined || value === "") return;
-    // 既に同一 URL の replace 中なら再起動しない
-    if (this._replaceUrl === value) return;
-    this._replaceUrl = value;
-    this.replace(value).catch((err) => {
-      if (!isAbortError(err)) console.error(`${config.tagNames.router} replace failed:`, err);
-    }).finally(() => {
-      this._replaceUrl = null;
-      this.dispatchEvent(new CustomEvent("wcs-router:replace-url-changed", {
-        detail: null,
-        bubbles: true,
-      }));
-    });
+    this._triggerTransientNavigation(value, "_replaceUrl", true);
   }
 
   async navigate(path: string): Promise<void> {
@@ -717,7 +643,7 @@ export class Router extends HTMLElement implements IRouter {
     const fullPath =
       target.pathname === "" && (target.search !== "" || target.hash !== "")
         ? window.location.pathname
-        : this._joinInternalPath(this._basename, target.pathname);
+        : joinInternalPath(this._basename, target.pathname);
     const url = fullPath + effectiveSearch(target.search) + target.hash;
     if (this.leaveConfirm !== null || this.leaveHold) {
       // 1 マイクロタスク待ってから確かめる: 保存のハンドラが leaveConfirm / leaveHold を外すバインディングと
@@ -755,7 +681,7 @@ export class Router extends HTMLElement implements IRouter {
       }
       // セグメントマッチにはクエリ・ハッシュを渡さない（渡すと 404 に落ちる —
       // §1.1 欠陥 6 の修理）。search は明示引数で供給する（§3.6）。
-      const normalizedFullPath = this._normalizePathname(fullPath);
+      const normalizedFullPath = normalizePathname(fullPath);
       const sameMatch = this.isSameMatch(sliceBasename(normalizedFullPath, this._basename));
       const committed = await applyRoute(
         this, this.outlet, normalizedFullPath, this._path, effectiveSearch(target.search)
@@ -784,7 +710,7 @@ export class Router extends HTMLElement implements IRouter {
 
   /** 今のページ（URL）がこの router の basename の下か — ページの中の移動を受け持つのはこの router */
   private _ownsCurrentPage(): boolean {
-    return this._isOwnPath(this._normalizePathname(window.location.pathname));
+    return this._isOwnPath(normalizePathname(window.location.pathname));
   }
 
   /**
@@ -839,7 +765,7 @@ export class Router extends HTMLElement implements IRouter {
       return;
     }
     const url = new URL(navEvent.destination.url);
-    const fullPath = this._normalizePathname(url.pathname);
+    const fullPath = normalizePathname(url.pathname);
     // basename 配下でない URL は受けない（マルチ Router 対応）。どの router も受けないもの（別の
     // オリジン、basename の外 — 言語を basename に持つページの言語の切り替え）はページを離れる:
     // leaveConfirm の文言で聞く（docs/seam-apps.md、router-admin）
@@ -928,7 +854,7 @@ export class Router extends HTMLElement implements IRouter {
 
   private _onPopState = async () => {
     // back/forward for environments without Navigation API
-    const fullPath = this._normalizePathname(window.location.pathname);
+    const fullPath = normalizePathname(window.location.pathname);
     // basename 配下でない URL は無視（マルチ Router 対応）
     if (!this._isOwnPath(fullPath)) return;
     // search は明示引数で供給（§3.6）。mock / 特殊環境で欠ける場合は "" 扱い
@@ -959,26 +885,12 @@ export class Router extends HTMLElement implements IRouter {
     this._initializing = true;
     try {
       const ssr = inSsr();
-      this._basename = this._normalizeBasename(
-        this.getAttribute("basename") || this._getBasename() || ""
+      // 5.0: with neither the attribute nor a <base href>, the basename is empty (the app's root). Up to 4.x it was taken
+      // from the page's URL: a deep link or a reload made the page's own path the basename, and routes and links resolved
+      // under it (docs/migration-v5.md#base-href)
+      this._basename = normalizeBasename(
+        this.getAttribute("basename") || (document.querySelector('base[href]') !== null ? this._getBasename() : "")
       );
-      const hasBaseTag = document.querySelector('base[href]') !== null;
-      const url = new URL(window.location.href);
-      if (this._basename === "" && !hasBaseTag && url.pathname !== "/") {
-        raiseError(`${config.tagNames.router} basename is empty, but current path is not "/".`);
-      }
-      // basename の属性も <base href> も無いと、basename は今のページの URL から導かれる — アプリの根でない
-      // URL（ディープリンク・再読み込み）では、そのページのパスが basename になり、根のルートが表示され、
-      // リンクもその下で解決される。lint と同じ code で知らせる（docs/mistake-catalogue.md）
-      if (!ssr && this._basename !== "" && !hasBaseTag && !this.getAttribute("basename")) {
-        console.warn(
-          `[@wcstack/router] [wcs/base-href-missing] The basename "${this._basename}" was taken from this page's URL: ` +
-          `the page has no <base href> and <${config.tagNames.router}> no basename, so routes and links resolve under it, ` +
-          `and a deep link or a reload away from the app's root shows the wrong route. ` +
-          `Add <base href="/"> (or the app's folder) to <head>. ` +
-          `5.0 derives no basename: without either, it is empty (docs/migration-v5.md#base-href).`,
-        );
-      }
 
       this._outlet = this._getOutlet();
       this._outlet.routesNode = this;
@@ -1017,7 +929,7 @@ export class Router extends HTMLElement implements IRouter {
         this._ensureA11yRegion();
       }
 
-      const fullPath = this._normalizePathname(window.location.pathname);
+      const fullPath = normalizePathname(window.location.pathname);
       if (ssr) {
         await this._renderForSsr(fullPath);
         this._initialized = true;
@@ -1040,7 +952,12 @@ export class Router extends HTMLElement implements IRouter {
         }
         rootNode.appendChild(fragment);
       }
-      await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "");
+      // 5.0 derives no basename: an app served from a folder, with no <base href>, has no route for its first URL
+      const hint = this._basename === "" && fullPath !== "/" && document.querySelector("base[href]") === null
+        ? ` — the basename is empty, as this page has no <base href> and <${config.tagNames.router}> no basename: an app served ` +
+          `from a folder names it (<base href="/folder/">, or basename="/folder"). 5.0 derives none (docs/migration-v5.md#base-href)`
+        : "";
+      await applyRoute(this, this.outlet, fullPath, this._path, window.location.search || "", hint);
       if (adoptable || getBinder() !== null) {
         // 初期描画の内容を binder へ差し出す。
         // - adoptable（描き直し）: state がサーバー DOM を既にハイドレート済み（初期走査
@@ -1064,7 +981,7 @@ export class Router extends HTMLElement implements IRouter {
   /**
    * サーバー描画済み outlet の採用（docs/ssr-router-design.md §4）。
    *
-   * 検証（一意な absolutePath・マーカーの整合・現在 URL のマッチとの一致）を
+   * 検証（一意なキー・マーカーの整合・現在 URL のマッチとの一致）を
    * **すべて DOM 変更の前に**行い、途中で断念しても半採用状態を残さない。
    * 成立すれば DOM 変更ゼロで「すでにナビゲート済み」の状態を確立する —
    * state がハイドレートしたバインディングは採用ノード上で生きたままになる。
@@ -1077,16 +994,16 @@ export class Router extends HTMLElement implements IRouter {
 
     // --- 検証相 ---
 
-    // absolutePath → route の一意対応。重複定義（parse が警告するケース）は
+    // キー（routeKey）→ route の一意対応。重複定義（parse が警告するケース）は
     // マーカーの突合キーが曖昧になるため採用不能
     const routesByPath = new Map<string, IRoute>();
     let duplicated = false;
     this._forEachRoute((route) => {
-      if (routesByPath.has(route.absolutePath)) {
+      if (routesByPath.has(routeKey(route))) {
         duplicated = true;
         return;
       }
-      routesByPath.set(route.absolutePath, route);
+      routesByPath.set(routeKey(route), route);
     });
     if (duplicated) return false;
 
@@ -1154,7 +1071,7 @@ export class Router extends HTMLElement implements IRouter {
     matchResult.lastPath = this._path;
     if (matchResult.routes.length !== startByPath.size) return false;
     for (const route of matchResult.routes) {
-      if (!startByPath.has(route.absolutePath)) return false;
+      if (!startByPath.has(routeKey(route))) return false;
     }
 
     // placeholder の集合はサーバー出力の形と**完全一致**でなければならない。
@@ -1164,11 +1081,11 @@ export class Router extends HTMLElement implements IRouter {
     // placeholder を fresh クローンの内容から奪い、当該ルートを到達不能にする
     const requiredPh = new Set<string>();
     for (const route of this.routeChildNodes) {
-      requiredPh.add(route.absolutePath);
+      requiredPh.add(routeKey(route));
     }
     for (const matched of matchResult.routes) {
       for (const child of matched.routeChildNodes) {
-        requiredPh.add(child.absolutePath);
+        requiredPh.add(routeKey(child));
       }
     }
     if (phByPath.size !== requiredPh.size) return false;
@@ -1193,8 +1110,8 @@ export class Router extends HTMLElement implements IRouter {
     //   生成する Link の所有物で、childNodeArray には決して入らない。入れると
     //   hide → show の往復で Link 自身の anchor 管理と二重になり anchor が重複する
     for (const route of matchResult.routes) {
-      const start = startByPath.get(route.absolutePath)!.comment;
-      const end = endByPath.get(route.absolutePath)!.comment;
+      const start = startByPath.get(routeKey(route))!.comment;
+      const end = endByPath.get(routeKey(route))!.comment;
       const nodes: Node[] = [];
       const linkOwnedAnchors = new Set<Node>();
       let node: Node | null = start.nextSibling;
@@ -1294,18 +1211,18 @@ export class Router extends HTMLElement implements IRouter {
     // 吸収する。bindRouteContent（showRouteContent 側）は使わない — binder 不在の
     // 警告はサーバーでは誤誘導になるため、warn 無しで直接差し出す。
     this._offerInitialContentToBinder();
-    // ハイドレーションマーカー（Phase 2 の入力、§3.3）。キーは placeholder の
-    // UUID ではなく absolutePath — UUID はパースごとに再生成されクライアントと
+    // SSR ハイドレーション用マーカー（docs/ssr-router-design.md §3.3）。キーは placeholder の
+    // UUID ではなく routeKey（absolutePath から決まる）— UUID はパースごとに再生成されクライアントと
     // 一致しない。absolutePath は同一 template から決定的に導ける。
     // placeholder コメントも同じ理由で安定キーへ書き換える — クライアントの採用は
     // これを自分の placeholder（クライアント側インスタンス）と差し替える。
     this._forEachRoute((route) => {
-      route.placeHolder.data = `${ROUTE_PH_PREFIX}${route.absolutePath}`;
+      route.placeHolder.data = `${ROUTE_PH_PREFIX}${routeKey(route)}`;
     });
     (this.outlet as unknown as Element).setAttribute(SSR_OUTLET_ATTR, '');
     for (const route of this.outlet.lastRoutes) {
       // 終了マーカーは showRoute が置いた route.endMarker をそのまま使う
-      route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${route.absolutePath}`));
+      route.placeHolder.after(document.createComment(`${ROUTE_START_PREFIX}${routeKey(route)}`));
     }
   }
 
@@ -1319,9 +1236,7 @@ export class Router extends HTMLElement implements IRouter {
       for (const node of route.childNodeArray) {
         // A node not in the document (a route inside a <wcs-layout> whose template is still
         // loading) is handed over by the layout outlet once placed, or found by state's first scan
-        if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) {
-          bindSubtree(node, ROUTE_RANGE);
-        }
+        offerNode(node);
       }
     }
   }
@@ -1338,7 +1253,7 @@ export class Router extends HTMLElement implements IRouter {
   }
 
   async connectedCallback() {
-    // upgrade 前に代入された input を取り込み直す（doc 13 §1.2 / Phase A1）。
+    // Re-apply input properties assigned before custom element upgrade.
     // await より前に同期で行い、初期化が古い値を読まないようにする。
     upgradeProperties(this);
     // マークアップに書いた leave-confirm も beforeunload で守る（初期化の成否によらず）

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { attachFailedRequests } from "./helpers";
 import { fileURLToPath } from "node:url";
 
 // examples/counter-assist — みどり市 窓口支援コンソール（継ぎ目アプリ、docs/seam-apps.md の counter-assist）。
@@ -47,7 +48,7 @@ function startServer(port) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["examples/counter-assist/server.js"], {
       cwd: REPO_ROOT,
-      env: { ...process.env, WCS_LOCAL: "1", PORT: String(port) },
+      env: { ...process.env, WCS_HOST: "127.0.0.1", WCS_LOCAL: "1", PORT: String(port) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
@@ -126,6 +127,11 @@ const test = base.extend({
 
   baseURL: async ({ server }, use) => {
     await use(server.url);
+  },
+
+  page: async ({ page }, use) => {
+    attachFailedRequests(page);
+    await use(page);
   },
 });
 
@@ -234,6 +240,25 @@ test("停止 keeps what arrived, marked 中断, and closes the stream on the ser
   await expect.poll(async () => (await openStreams(request)).ask).toBe(0);
   const closes = (await serverLog(request)).filter((e) => e.kind === "stream-close" && e.stream === "ask");
   expect(closes.at(-1).reason).toBe("client-abort");
+});
+
+// Not one of the author's: 停止 failed now and then above, because the form moved down as the answer grew and the button
+// (37 px high) had left the pointer when it was released; the click went to the form (2026-12-24).
+test("停止 pressed while lines arrive is still under the pointer when it is released @browsers", async ({ page, request }) => {
+  await shapeNext(request, { tokenMs: 40 });
+  await open(page, "/");
+  await ask(page, "住民票がほしい");
+  const turn = lastTurn(page);
+  const button = page.getByRole("button", { name: "停止" });
+  await expect(turn.locator(".status")).toHaveText(/生成中… [1-9]\d* トークン/);
+  const before = await button.boundingBox();
+  const height = (await turn.boundingBox()).height;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await expect.poll(async () => (await turn.boundingBox()).height).toBeGreaterThan(height + 100); // lines have come
+  expect(Math.round((await button.boundingBox()).y)).toBe(Math.round(before.y));
+  await page.mouse.up();
+  await expect(turn.locator(".status")).toHaveText(/^中断（\d+ トークン）$/);
 });
 
 test("再生成 asks the same question again and the new answer replaces the old one", async ({ page, request }) => {
@@ -400,7 +425,11 @@ test("the conversation keeps the last 10 questions", async ({ page, request }) =
 
 // ---------------------------------------------------------------- 作者の import.spec.js
 test.describe("import", () => {
-test.beforeEach(async ({ request }) => {
+// (added after landing) The generated files are of 2026-11-28 (make-csv.js's --today), and a reservation before the
+// page's today is an error: with the real date every row became one from 2026-12-28 on. The page's date stays at the
+// files'; its timers run.
+test.beforeEach(async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 28, 9));
   await reset(request);
 });
 
@@ -409,6 +438,31 @@ async function choose(page, file) {
   await page.getByTestId("file").setInputFiles(csvFile(file)); // (moved: the generated file)
 }
 const status = (page) => page.getByTestId("import-status");
+
+// (added after landing) The 300,000 rows are read in about a second here, so a test that acts while they are read was
+// sometimes late: 中止 was disabled again, the badge empty. This makes the worker's reading of a file take at least
+// READING_MS, its chunks spread over that time; the page, the file and the app's code stay what they are.
+const READING_MS = 6000;
+async function paceReading(page) {
+  await page.route("**/js/import/worker.js", async (route) => {
+    const response = await route.fetch();
+    const prelude = `{
+  const stream = Blob.prototype.stream;
+  Blob.prototype.stream = function () {
+    const start = performance.now(), size = this.size;
+    let sent = 0;
+    return stream.call(this).pipeThrough(new TransformStream({
+      async transform(chunk, out) {
+        const at = start + (${READING_MS} * (sent += chunk.length)) / size;
+        await new Promise((resolve) => setTimeout(resolve, at - performance.now()));
+        out.enqueue(chunk);
+      },
+    }));
+  };
+}\n`;
+    await route.fulfill({ response, body: prelude + (await response.text()) });
+  });
+}
 
 for (const [file, label] of [
   ["test-data/small-utf8.csv", "UTF-8（BOMなし）"],
@@ -453,6 +507,7 @@ test("the three encodings give the same summary", async ({ page }) => {
 });
 
 test("progress (rows, bytes, %), the page stays responsive, and 中止 stops at once leaving nothing @browsers", async ({ page }) => {
+  await paceReading(page);
   await open(page, "/import");
   await page.evaluate(() => {
     window.__long = [];
@@ -544,6 +599,7 @@ test("a field that never closes its quote is reported", async ({ page }) => {
 });
 
 test("leaving /import while a file is read: the import goes on and its result is there on return", async ({ page }) => {
+  await paceReading(page);
   await open(page, "/import");
   await choose(page, "test-data/large-sjis.csv");
   await expect(status(page)).toHaveText(/^読み込み中…/);
