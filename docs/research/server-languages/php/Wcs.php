@@ -5,7 +5,7 @@ namespace App;
 use FFI;
 use RuntimeException;
 
-/** Prototype (docs/server-languages-study.md). Needs ffi.enable=1 and the library built from ../rust. Draws a page's lists in this process: server-lite in QuickJS, behind a C function (one engine per thread). */
+/** Prototype (docs/server-languages-study.md). Needs ffi.enable=1 and the library built from lib.rs. Draws a page's lists in this process: server-lite in QuickJS, behind a C function (one engine per thread). */
 class Wcs
 {
     private static ?FFI $lib = null;
