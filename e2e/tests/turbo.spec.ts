@@ -1,5 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { collectErrors } from "./helpers";
+
+const VERSION = JSON.parse(readFileSync(new URL("../../packages/state/package.json", import.meta.url), "utf8")).version;
 
 // @wcstack/turbo を、本物の Turbo（@hotwired/turbo）と一緒に動かす。
 // 単体テスト（packages/turbo/__tests__）は Turbo のイベントを自分で起こす。ここでは、Turbo がいつ何を起こすか、
@@ -89,6 +92,34 @@ test("ほかのサーバーが描いた行（markup-1）のページでも、戻
   await expect(qty(p)).toHaveText(["2", "0"]);
   await p.locator("#list button").nth(0).click();
   await expect(p.locator("output")).toHaveText("3");
+  expect(warned).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("@wcstack/server が描いたページでも、戻る・更新で、行が増えず、入力が残る", async ({ page: p }) => {
+  const errors = collectErrors(p);
+  const warned = warnings(p);
+  // renderToString() の出力の形。行の中の if: の跡（wcs-if）も入る
+  const row = `<li><span class="qty" data-wcs="textContent: .qty"></span><button data-wcs="onclick: add">+</button><template data-wcs="if: .qty"><u>有</u></template></li>`;
+  const drawn = (beans: typeof BEANS) => {
+    const li = beans.map(({ qty: n }) => `<!--wcs-|--><li><span class="qty">${n}</span><button>+</button><!--wcs-if-->${n ? "<!--wcs-[:0--><u>有</u><!--wcs-]-->" : ""}</li>`).join("");
+    const html = order(beans, "", " enable-ssr", `<!--wcs-p:wcs-t0--><!--wcs-[-->${li}<!--wcs-]-->`);
+    const ssr = `<wcs-ssr version="${VERSION}"><script type="application/json">${JSON.stringify({ cart: { items: beans } })}</script><template id="wcs-t0" data-wcs="for: cart.items">${row}</template></wcs-ssr>`;
+    return page(html.replace(`<wcs-state src=`, `${ssr}<wcs-state src=`), { morph: true });
+  };
+  await serve(p, { order: (n) => drawn(n === 1 ? BEANS : [BEANS[0], { ...BEANS[1], qty: 4 }]), next: () => NEXT });
+  await p.goto("/shop/order");
+  await p.locator("#list button").nth(0).click();
+  await expect(p.locator(".qty")).toHaveText(["2", "0"]);
+  await p.click("#next");
+  await expect(p.locator("h1")).toHaveText("次");
+  await p.goBack();
+  await expect(p.locator(".qty")).toHaveText(["2", "0"]);
+  await p.evaluate(() => (window as any).Turbo.session.refresh(location.href));
+  await expect(p.locator(".qty")).toHaveText(["2", "4"]);
+  await p.locator("#list button").nth(1).click();
+  await expect(p.locator("output")).toHaveText("7");
+  await expect(p.locator("u")).toHaveCount(2);
   expect(warned).toEqual([]);
   expect(errors).toEqual([]);
 });

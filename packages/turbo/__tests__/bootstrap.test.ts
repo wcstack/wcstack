@@ -22,3 +22,12 @@ it("ページが束縛された後に読み込まれたら、知らせて、Turb
   expect(warn.mock.calls[0][0]).toContain("Put this script before");
   expect(document.querySelector("meta")!.content).toBe("no-cache");
 });
+
+it("@wcstack/server が描いたページの印は、束縛された後とは読まない", async () => {
+  vi.spyOn(document, "addEventListener").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  document.body.innerHTML = "<ul><!--wcs-p:wcs-t0--><!--wcs-[--><!--wcs-|--><li>1<!--wcs-if--></li><!--wcs-]--></ul><wcs-ssr></wcs-ssr>";
+  (await import("../src/exports")).bootstrapTurbo();
+  expect(warn).not.toHaveBeenCalled();
+  expect(document.querySelector("meta")).toBeNull();
+});

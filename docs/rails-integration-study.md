@@ -16,6 +16,7 @@
 | 3 | Telling the lint the seed's type ([#1041](https://github.com/wcstack/wcstack/issues/1041)) | In the ERB itself, a misspelling under `cart` passes | A way to run the lint from the Rails tests |
 | 4 | A comparison with Stimulus, and a Rails app by a first-time author ([#1042](https://github.com/wcstack/wcstack/issues/1042)) | Measured: about the same number of lines ([4](#4-a-comparison-with-stimulus-and-a-rails-app)) | The same screen written twice, and a record of the mistakes |
 | 5 | Laravel and Django | Once the format of 1 is settled, porting a helper should be enough | Decide after 1 |
+| 6 | Drawing the list on the server without writing the rows twice | Drawn by Node beside the app, and inside Ruby ([6](#6-drawing-the-list-on-the-server-without-writing-the-rows-twice)) | A decision on how to deliver it |
 
 ## 1. Taking over a list ERB rendered
 
@@ -141,6 +142,59 @@ Every report was reproduced before it was sorted.
 | Design questions | The state cannot tell how many elements a Stream added (the author wrote a `MutationObserver`). There is no setting to let the user's input win the same field | Open |
 
 The app is not in this repository. Each fix has its test.
+
+## 6. Drawing the list on the server without writing the rows twice
+
+With `markup-1` (1), a row's values are written in ERB too: `<%= item.price %>` and `value: .price`, `number_with_delimiter` and `|locale`, and the totals in both Ruby and JavaScript. In 5.2 and 5.3, drawing without a DOM ([`@wcstack/server-lite`](../packages/server-lite/README.md)) came to take pages with `mount=`, so we measured whether that can go (2026-12-29, 5.3.0).
+
+**The answer: it can, and without Node.** The lists were drawn inside the Rails process, from ERB that has only the template. What is left is to decide how Ruby gets it.
+
+The quote app of 4 ran in three forms. All three pass the same 15 tests, Turbo's Back, morphs and Streams included.
+
+| | `markup-1` (today) | Node beside the app | Inside Ruby |
+|---|---|---|---|
+| Where a row is written | the template and ERB | the template only | the template only |
+| Values in the page's ERB (`<%= %>`) | 24 | 7 | 7 |
+| What else it needs | nothing | a Node process | the gem `mini_racer`, and one file of 420 KB |
+| A page of 3 rows | 5.2 ms | 8.3 ms | 7.8 ms |
+| 100 rows | 12.7 ms | 12.3 ms | 13.4 ms |
+| 1,000 rows | 75 ms | 54 ms | 60 ms |
+| When it cannot be drawn | — | the page goes out as it was, and the browser draws | the same |
+
+The times are medians for the whole page, with production settings on one development machine (4 cores). The ERB of `markup-1` renders its partial row by row.
+
+### Inside Ruby
+
+[The prototype](./research/rails-integration/in-process/) puts `@wcstack/server-lite` in one file and calls it with `mini_racer` (V8). Small stand-ins take the place of the parts of Node it uses. The HTML of the quote page is the same as Node's, byte for byte. The first draw took about 80 ms, those after it about 1 to 1.5 ms.
+
+Known limits:
+
+- There is no network and no timer. ERB hands over the data as a seed.
+- A state file that imports another file does not work.
+- There is one V8 per process, and draws wait for each other. Five clients asking for 100 rows got 89 pages a second (Node beside the app 114, `markup-1` 79).
+- It takes memory. Drawing a page of 1,000 rows again and again went past 450 MB; with a cleanup every 60 draws it stayed around 200 MB. The page's HTML differs each time, so the 200 pages server-lite remembers are kept for nothing.
+
+### What the app had to change
+
+The app's state could not be drawn as it was. `checkPage()` named both places, with their lines.
+
+- The `MutationObserver` in `$connectedCallback` moved to a script of the page.
+- `document.querySelector` in the function that saves (the CSRF token) now starts from the event's element.
+
+### Defects found on the way
+
+Both were in `@wcstack/turbo` 5.3.0, and are fixed in the change that adds this record. No test had run a page drawn by `@wcstack/server` together with Turbo.
+
+- **After a morph, a second copy of the list appeared at the end of the page.** The server's `<wcs-ssr>` went into the page, and the templates in it were bound.
+- **With an `if:` in a row, it warned wrongly that it was loaded after the page was bound.** Back asked the server, and the first refresh took away what the user had typed.
+
+### To decide next
+
+There are three ways to deliver it.
+
+- **A. Add one file to server-lite that runs outside Node** (recommended). A Ruby gem can be a thin reader of it, and other languages can use the same file.
+- **B. Make a gem for Rails only.** The quickest for Rails. Other languages would do the work again.
+- **C. Only describe Node beside the app.** Nothing more to maintain. It does not reach those who do not want to run Node.
 
 ## Defects found on the way
 

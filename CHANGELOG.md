@@ -8,6 +8,11 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Fixed
+
+- `@wcstack/turbo`: **a page `@wcstack/server` drew no longer shows its lists twice after a morph.** A page refresh put the server's `<wcs-ssr>` in the page, and the templates in it were bound: a second copy of every list appeared at the end of the page.
+- `@wcstack/turbo`: such a page with an `if:` in a row is no longer taken for one that was bound already. It was told to move its script, Back asked the server for the page again, and the first refresh took away what the user had changed.
+
 ## [5.3.0] — 2026-12-29
 
 **5.3 draws more pages without a DOM: those with volumes, and those whose state reads `location`.** The page the guides for other servers build is one of them. Nothing that 5.0 – 5.2 document is removed, no default changes, and no package is new. `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension stays at 3.2.0.
