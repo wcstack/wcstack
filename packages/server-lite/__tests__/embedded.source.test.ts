@@ -41,8 +41,26 @@ it('読めないものの理由を、場所と一緒に返す', async () => {
 });
 
 it('先に始めた描画は、後のものの結果を書き換えない', async () => {
-  api.start('<wcs-state enable-ssr json="{}"></wcs-state><p>1</p>', JSON.stringify({ url }));
-  expect((await run('<wcs-state enable-ssr json="{}"></wcs-state><p>2</p>')).html).toContain('<p>2</p>');
+  const slow = 'export default { async $connectedCallback() { await globalThis.gate; } };';
+  let open!: () => void;
+  (globalThis as any).gate = new Promise<void>((resolve) => { open = resolve; });
+  api.start(`${root}<p>1</p>`, JSON.stringify({ url, files: { '/s.js': slow } }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(api.done).toBe(false);
+  const second = await run('<wcs-state enable-ssr json="{}"></wcs-state><p>2</p>');
+  open();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect({ ...api }).toEqual(second);
+  expect(second.html).toContain('<p>2</p>');
+  delete (globalThis as any).gate;
+});
+
+it('描けないページは、どの enable-ssr も外し、slots を場所に合う書き方で埋めて返す', async () => {
+  const page = (ssr: string, json: string, text: string): string =>
+    `<div><wcs-state mount="a"${ssr} src="/a.js"></wcs-state></div><SCRIPT type="application/json" id="s"> ${json} </SCRIPT><p>${text} %%none%%</p><wcs-state${ssr} src="/s.js"></wcs-state><b enable-ssr></b>`;
+  const drawn = await run(page(' enable-ssr=""', '%%v%%', '%%v%% %%n%%'), { slots: { v: ['<'], n: 1 } });
+  expect(drawn.error.split('\n')).toHaveLength(2);
+  expect(drawn.html).toBe(page('', '["\\u003c"]', '[&#34;&#60;&#34;] 1'));
 });
 
 it('エンジンに無いものを補う', async () => {
@@ -59,8 +77,9 @@ it('エンジンに無いものを補う', async () => {
   expect(text('(1e6).toLocaleString("ja-JP")')).toBe('1,000,000');
   expect(why('(1).toLocaleString("en", { style: "percent" })')).toContain('it cannot format 1 for "en"');
   expect(why('NaN.toLocaleString()')).toContain('NaN');
-  expect(why('new Date(0).toLocaleDateString()')).toContain('date');
-  expect(why('new Intl.DateTimeFormat()')).toContain('DateTimeFormat');
+  expect(why('(1).toLocaleString("en-IN")')).toContain('en-IN');
+  for (const name of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) expect(why(`new Date(0).${name}()`)).toContain('a date');
+  for (const name of ['NumberFormat', 'DateTimeFormat']) expect(why(`new Intl.${name}()`)).toContain(`Intl.${name}`);
   expect(text('Intl.getCanonicalLocales("ja")[0]')).toBe('ja');
   expect(why('fetch("/")')).toContain('network');
   expect(why('setTimeout(() => {}, 1)')).toContain('timers');
