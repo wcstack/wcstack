@@ -374,7 +374,7 @@ async function api(req, res, url) {
     // …and the server's switches: the default copy, no delays, an empty log
     served = DEFAULT_COPY; ROOT = copyDir(served);
     componentDelayMs = 0; wsDelay = { ms: 0, user: null };
-    log.uploads.length = 0; log.sockets.length = 0;
+    log.uploads.length = 0; log.sockets = [];   // a new list: a socket of the test before writes its close into the old one
     send(res, 204);
     return;
   }
@@ -570,14 +570,15 @@ server.on("upgrade", async (req, socket, head) => {
   const m = /^\/ws\/notices\/(\d+)$/.exec(url.pathname);
   if (!m || !notices.has(Number(m[1]))) { socket.write("HTTP/1.1 404 Not Found\r\n\r\n"); socket.destroy(); return; }
   socket.on("error", () => {});   // a browser that gave up on a held handshake resets the connection
+  const sockets = log.sockets;   // the list of the test this socket belongs to (reset starts another)
   const held = wsDelay.ms > 0 && (wsDelay.user === null || authUser(req, url)?.id === wsDelay.user);
   if (held) await new Promise((r) => setTimeout(r, wsDelay.ms));   // test hook: the socket stays connecting
-  if (socket.destroyed || !socket.readable || !socket.writable) { socket.destroy(); log.sockets.push({ at: Date.now(), noticeId: Number(m[1]), event: "gave-up" }); return; }
+  if (socket.destroyed || !socket.readable || !socket.writable) { socket.destroy(); sockets.push({ at: Date.now(), noticeId: Number(m[1]), event: "gave-up" }); return; }
   wss.handleUpgrade(req, socket, head, (ws) => {
     const noticeId = Number(m[1]);
     openSockets += 1;
-    log.sockets.push({ at: Date.now(), noticeId, event: "open" });
-    ws.on("close", (code) => { openSockets -= 1; log.sockets.push({ at: Date.now(), noticeId, event: "close", code }); });
+    sockets.push({ at: Date.now(), noticeId, event: "open" });
+    ws.on("close", (code) => { openSockets -= 1; sockets.push({ at: Date.now(), noticeId, event: "close", code }); });
     const user = authUser(req, url);
     if (!user) {
       // Accept, say why, and close with an application code — a refused handshake only shows the
