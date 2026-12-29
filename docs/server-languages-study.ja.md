@@ -167,8 +167,8 @@ manifest が無いと、空の一覧では正しい束縛にも警告が出て�
 
 ### 気をつけること
 
-- **`tsc` を先に動かす。** 型のファイルが見つからないと、`wcs-schema` は警告を出さずに `page` を「何でもよい」にする。検査は通ってしまう。
-- **Blade などのテンプレートを直接検査するときは、manifest の `stateSource` を消す。** `src="{{ asset('orders.js') }}"` は読めないので、`stateSource` があるとその manifest が当たらない。error は出ず、検査していないという info だけが出る。行の番号などをテンプレートで作るパスは error になるので、確かなのはサーバーが返した HTML の検査。
+- **`tsc` を先に動かし、`wcs-schema` の警告を読む。** 型のファイルが見つからないと `page` は「何でもよい」になり、検査は通ってしまう。5.3 までの `wcs-schema` は何も言わず、5.4（未リリース）からは警告する。
+- **5.3 までは、Blade などのテンプレートを直接検査するとき、manifest の `stateSource` を消す。** `src="{{ asset('orders.js') }}"` と比べられず、manifest が当たらなかった（検査していないという info だけが出る）。5.4（未リリース）からは中に書かれた名前と比べるので、消さなくてよい。行の番号などをテンプレートで作るパスは error になるので、確かなのはサーバーが返した HTML の検査。
 - **`this` を読む getter には `@returns` を書く。** 書かないと型が `any` になり、中の打ち間違いが見つからない。
 - **組み立てたパスは型が付かない。** `` state[`page.orders.${row}.collected`] `` は `strict` でエラーになる。`state.$resolve("page.orders.*.collected", [row], value)` と書く。
 - `$getAll` に渡すパスと、`<wcs-fetch>` の応答（`event.detail`）は検査されない。

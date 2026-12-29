@@ -590,6 +590,41 @@ describe('T7 manifest の stateSource — stateSchema はその state を読む�
     expect(schemaAppliesToPage(html('src="/assets/state.js"'), 'wcs-state', 'dist/state.js', reader(files))).toBe(true);
     expect(schemaAppliesToPage(html('src="/assets/other.js"'), 'wcs-state', 'dist/state.js', reader(files))).toBe(false);
   });
+
+  it('サーバーのテンプレートが書く src: 中に書かれた名前がそのファイルのパスの終わりなら当て、ちがえば当てないこと', () => {
+    const files = { 'wcstack.manifest.json': manifest(schema, { stateSource: 'public/js/orders.ts' }) };
+    const codes = (src: string): string[] => validate(`<wcs-state ${src}></wcs-state><p data-wcs="textContent: cuont"></p>`, files).map((d) => d.code).filter((c) => c !== WcsDiagnosticCode.AttributeMustache);
+    for (const src of [
+      `src="{{ asset('js/orders.js') }}"`,
+      `src="{{ asset("orders.js") }}" class="x"`,
+      `src='{!! asset("orders.js") !!}'`,
+      `src="<%= asset_path "orders.js" %>"`,
+      `src="<%= asset_path('orders.js', host: 'cdn') %>"`,
+      `src="{% static 'js/orders.js' %}"`,
+      `src="<?= e(asset('orders.js')) ?>"`,
+      `src={{ .Base }}/js/orders.js`,
+      `src="/orders.js?v={{ version }}"`,
+    ]) expect(codes(src), src).toEqual([WcsDiagnosticCode.PathNonexistent]);
+    // (後ろの属性の {{ }} は src の値ではない: ただのパスとして比べる)
+    expect(codes('src=./public/js/orders.js data-x={{ y }}')).toContain(WcsDiagnosticCode.PathNonexistent);
+    for (const src of [
+      `src="{{ asset('reorders.js') }}"`,
+      `src="{{ asset('admin/orders.js') }}"`,
+      `src="{{ $script }}"`,
+      `src="{{ $script }}" data-other="orders.js"`,
+      `mount="m" src="{{ asset('orders.js') }}"`,
+    ]) expect(codes(src), src).toEqual([WcsDiagnosticCode.StateSrcUnread]);
+  });
+
+  it('テンプレートの src が、渡した 2 つの manifest のどちらのファイルとも読めるときは、どちらも当てないこと', () => {
+    const run = (src: string): string[] => runValidation([
+      { source: 'page.html', text: `<wcs-state src="${src}"></wcs-state><p data-wcs="textContent: cuont"></p>`, kind: 'html', fileReader: reader({}) },
+      { source: 'a/m.json', text: manifest(schema, { stateSource: 'orders.js' }), kind: 'manifest' },
+      { source: 'b/m.json', text: manifest(schema, { stateSource: 'orders.js' }), kind: 'manifest' },
+    ], { locale: 'en' }).diagnosticsBySource.get('page.html')!.map((d) => d.code).filter((c) => c !== WcsDiagnosticCode.AttributeMustache);
+    expect(run("{{ asset('b/orders.js') }}")).toEqual([WcsDiagnosticCode.PathNonexistent]);
+    expect(run("{{ asset('orders.js') }}")).toEqual([WcsDiagnosticCode.StateSrcUnread]);
+  });
 });
 
 // ============================================================

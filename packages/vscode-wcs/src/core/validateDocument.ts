@@ -147,7 +147,7 @@ function validateScope(text: string, options: ValidateDocumentOptions, env: stri
   // with no `<wcs-state>` (a fragment): their paths are not checked — said once (no state, so no second pass)
   const found = [
     ...validateText(text, options, applicationSchema, env),
-    ...validateStateSources(text, stateTagName, options.locale, fileReader),
+    ...validateStateSources(text, stateTagName, options.locale, fileReader, applicationSchema),
     // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
     // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text, stateTagName, options.locale, fileReader),

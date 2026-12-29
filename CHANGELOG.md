@@ -11,6 +11,8 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 ### Fixed
 
 - `@wcstack/server` (with `concurrent: true`) and `@wcstack/server-lite` (with `url` or `baseUrl`): **on Cloudflare Workers, `fetch` stays after a render.** workerd keeps `fetch`, `Event`, `CustomEvent` and `Blob` on the prototype of `globalThis`; the first such render took them for absent, and from then on they were `undefined` for the whole Worker — the app's own requests included. With `concurrent: true` the render itself failed too.
+- `@wcstack/lint`, the VS Code extension: **a server's template is checked against the schema of its state file.** A manifest with `stateSource`, which `wcs-schema emit` writes, never applied to a Blade, ERB, Django or PHP template whose root state is `src="{{ asset('orders.js') }}"`: its misspelt paths passed, with only an info (`wcs/state-src-unread`). The name written in the template is now compared with the end of the file's path. A template that passed can get `wcs/path-nonexistent` errors.
+- `@wcstack/typescript`: **`wcs-schema` warns about an import that gives no type** — a generated type file that is not there, a type renamed in it. What it types became `{}` in the schema, under which every path passes, without a word.
 
 ## [5.3.0] — 2026-12-29
 

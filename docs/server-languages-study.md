@@ -167,8 +167,8 @@ Without a manifest, a page with an empty list gets a warning on the correct bind
 
 ### What to watch for
 
-- **Run `tsc` first.** When the file of the types is not found, `wcs-schema` makes `page` accept anything, without a warning, and the check passes.
-- **To check a template itself, such as a Blade file, remove `stateSource` from the manifest.** `src="{{ asset('orders.js') }}"` cannot be read, so with `stateSource` the manifest does not apply. No error says so, only an info that the page was not checked. A path the template builds, with a row number for example, is an error, so checking the HTML the server returned is the reliable way.
+- **Run `tsc` first, and read the warnings of `wcs-schema`.** When the file of the types is not found, `page` accepts anything and the check passes. Up to 5.3 `wcs-schema` did not say so; since 5.4 (not released yet) it warns.
+- **Up to 5.3, remove `stateSource` from the manifest to check a template itself, such as a Blade file.** `src="{{ asset('orders.js') }}"` could not be compared with it, so the manifest did not apply, and only an info said that the page was not checked. Since 5.4 (not released yet) the name written there is compared, and `stateSource` can stay. A path the template builds, with a row number for example, is an error, so checking the HTML the server returned is the reliable way.
 - **Write `@returns` on a getter that reads `this`.** Without it the type is `any`, and a misspelling inside is not found.
 - **A path put together at run time has no type.** `` state[`page.orders.${row}.collected`] `` is an error under `strict`. Write `state.$resolve("page.orders.*.collected", [row], value)`.
 - Paths given to `$getAll`, and what `<wcs-fetch>` answers (`event.detail`), are not checked.
