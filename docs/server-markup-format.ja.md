@@ -10,7 +10,7 @@
 | **A. 自分のテンプレートで描く**（このページの書式） | ERB、Django のテンプレート、Blade など | 行が単純で、Node を動かしたくない |
 | **B. `@wcstack/server` に描かせる**（[下](#b-wcstackserver-を横で動かす)） | アプリの横で動かす Node のプロセス | 行に getter、条件、フィルタが多く、同じ計算を 2 つの言語で書きたくない |
 
-Node のサーバーなら B をそのまま使えます（[`@wcstack/server`](../packages/server/README.ja.md)）。
+Node のサーバーなら B をそのまま使えます（[`@wcstack/server`](../packages/server/README.ja.md)）。5.4（未リリース）からは、Node を動かさずに、アプリの中の JavaScript エンジンでも描けます（[`embedded.js`](../packages/server-lite/README.ja.md#node-を使わずに描く)）。
 
 ## A. 自分のテンプレートで描く
 

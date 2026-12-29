@@ -135,6 +135,42 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 - `url` か `baseUrl` を渡した最初の描画で、`globalThis.fetch` にアクセサを置きます。描画の外のコードには、元の `fetch` が見えます。
 - Node 22 以降。Cloudflare Workers では確かめていません。
 
+## Node を使わずに描く
+
+5.4（未リリース）から、`dist/embedded.js` は同じ描画を 1 つのスクリプトにしたものです。ほかの言語のサーバーの中で動く JavaScript エンジン（Ruby の `mini_racer`、Rust や PHP の QuickJS、Go の goja）で使います。Node もファイルも通信も要りません。テストは、Node の無い V8 と QuickJS で動かしています。
+
+ファイルを 1 度だけ評価すると、`WcsServerLite` ができます。
+
+```js
+WcsServerLite.start(page, optionsAsJson);
+// エンジンに残っているジョブを動かしてから（V8 と goja は、呼び出しが戻るときに済んでいる）、読む
+WcsServerLite.done      // false なら、状態が来ないものを待っている
+WcsServerLite.html      // ページ
+WcsServerLite.error     // "" か、描けなかった理由
+WcsServerLite.warnings  // 失敗した束縛。1 行に 1 つ
+```
+
+| オプション | |
+|---|---|
+| `url` | リクエストの完全な URL。必須 |
+| `files` | `<wcs-state src>` の `.js` と `.json` のファイル: `{ "/assets/cart.js": "export default { … }" }` |
+| `slots` | ページの `%%名前%%` を埋めるもの: `{ "seed": { "items": [] }, "token": "…" }` |
+
+```html
+<script type="application/json" id="seed">%%seed%%</script>
+<wcs-state mount="page" state="seed"></wcs-state>
+<wcs-state enable-ssr src="/assets/cart.js"></wcs-state>
+<input type="hidden" name="token" value="%%token%%">
+```
+
+- **リクエストごとに違うものは `slots` に入れてください。** ページは、文字が同じなら 1 度しか読みません。読むのが仕事の大半です。`<script>` の中身がそれだけなら JSON として、ほかの所ではエスケープした文字として書きます。データの中にある `%%名前%%` は、そのまま残ります。
+- **`error` のときも、`html` をそのまま返せます。** `slots` を埋めて `enable-ssr` を外した元のページで、ブラウザーが描きます。
+- **1 つのエンジンで描くのは、一度に 1 ページです。** 同時に描くには、エンジンを増やしてください。
+- **状態のファイルは、ほかのファイルを import できません。** 1 つにまとめてください。`fetch` と、時間を指定した `setTimeout` はエラーになります。データは渡してください。`<wcs-fetch>` と `<wcs-router>` は、書いてあるまま出します。
+- **`Intl` の無いエンジン**（QuickJS、goja）で書式を付けられるのは、英語・日本語・中国語・韓国語のただの数だけです。ほかの言語、通貨、日付は `error` になり、ブラウザーが描きます。
+
+Rails での例は [docs/research/rails-integration/in-process](https://github.com/wcstack/wcstack/tree/main/docs/research/rails-integration/in-process) にあります。
+
 ## `@wcstack/server` と違ってよいところ
 
 属性の順、空の `class`、スタイルの値の書き方（`url(a.png)` に引用符を付けない）、残したテンプレートの id です。どれもクライアントには影響しません。

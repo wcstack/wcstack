@@ -224,3 +224,12 @@ For publishing: the new package's first npm publish and its Trusted Publishing r
 - **Written to, it changes for this render alone**, as with happy-dom, instead of being read-only as §9 first put it: a page that assigns `location.href` in `$connectedCallback` is then drawn the same by both.
 - **`globalThis.location` stays refused**: a page that guards with `globalThis.location?.…` expects to find none on a server.
 - **Pages**: five more of the examples are drawn without a DOM.
+
+## 16. `dist/embedded.js` (5.4)
+
+- **One file for every language**, instead of a gem, a crate and a module that each bundle the renderer: the studies of [Rails](./rails-integration-study.md) and of Laravel, Rust and Go needed the same one.
+- **Only strings and booleans cross the border**, and the result is left on a global: a promise or a callback is what engines hand to their hosts most differently.
+- **The page and its data come apart (`slots`)**, because a page is read once for each text. A slot's place is held by a text made at random when the script is evaluated, so no data can name one.
+- **What the engine lacks is an error where the result would differ from a browser's.** `URL` is core-js's. `Intl` is too large to carry.
+- **`import()` is compiled out**: goja does not parse it.
+- **Not public**: what else is on `WcsServerLite`, and the text of errors.
