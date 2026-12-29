@@ -77,7 +77,8 @@ function resolveCompilerOptions(stateFile, options = {}) {
         noEmit: true,
         allowJs: true,
         checkJs: true,
-        skipLibCheck: true,
+        // (only the project's own files are asked for diagnostics — unresolvedImports — and a generated .d.ts is one)
+        skipLibCheck: false,
         declaration: false,
         declarationMap: false,
         sourceMap: false,
@@ -146,6 +147,7 @@ function loadStateFile(file, options = {}) {
     let type;
     try {
         type = checker.getTypeAtLocation(location);
+        warnings.push(...unresolvedImports(program));
     }
     catch (e) {
         /* v8 ignore next 2 -- the checker's own overflow, exercised against the built dist (stack.test.ts) */
@@ -157,6 +159,30 @@ function loadStateFile(file, options = {}) {
         warnings.push(`the default export of ${file} has type \`${checker.typeToString(type)}\`; the generated stateSchema will be open ({})`);
     }
     return { program, checker, sourceFile, type, location, warnings, open: false };
+}
+/** TS2305 / 2614 / 2694 / 2724: no such export; 2306: not a module; 2307 / 2792: no such module; 7016: a module without types. */
+const UNRESOLVED_IMPORT = new Set([2305, 2306, 2307, 2614, 2694, 2724, 2792, 7016]);
+/**
+ * The imports of the project's files that give no type. What they name is `any` to the checker — `{}` in the schema,
+ * under which every path is accepted: a generated type file that is not there, or a type renamed in it. Left out: a URL, which a buildless page imports and no compiler resolves, and
+ * `@wcstack/state`, whose `defineState` is read without it (above).
+ */
+function unresolvedImports(program) {
+    const out = [];
+    for (const file of program.getSourceFiles()) {
+        if (program.isSourceFileDefaultLibrary(file) || file.fileName.includes("/node_modules/"))
+            continue;
+        for (const { code, start, messageText } of program.getSemanticDiagnostics(file)) {
+            if (!UNRESOLVED_IMPORT.has(code) || start === undefined)
+                continue;
+            if (/^["'](?:https?:|@wcstack\/state\b)/.test(file.text.slice(start)))
+                continue;
+            const line = file.getLineAndCharacterOfPosition(start).line + 1;
+            const [reason] = ts.flattenDiagnosticMessageText(messageText, "\n").split("\n");
+            out.push(`${file.fileName}:${line} ${reason} What it types is open ({}) in the generated stateSchema, and a misspelt path under it is not an error`);
+        }
+    }
+    return out;
 }
 /**
  * A top-level spread of the state literal whose type does not list the keys it brings in — `any`, `unknown`, or an
@@ -806,7 +832,7 @@ function loadSchemaCore() {
     return cached;
 }
 
-var version = "5.3.0";
+var version = "5.4.0";
 var pkg = {
 	version: version};
 

@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/pointer-drag","version":"5.3.0"};
+var pkg = {"name":"@wcstack/pointer-drag","version":"5.4.0"};
 
 /** How far a pointer moves before it drags, in px: a click whose hand shook stays a click. */
 const DEFAULT_THRESHOLD = 4;

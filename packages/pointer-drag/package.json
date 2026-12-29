@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/pointer-drag",
-  "version": "5.3.0",
+  "version": "5.4.0",
   "description": "Declarative pointer drag component for Web Components. Follows a mouse, finger or pen drag and tells what was dragged and how far as reactive state and events via wc-bindable-protocol.",
   "type": "module",
   "main": "./dist/index.esm.js",

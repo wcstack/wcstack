@@ -3102,7 +3102,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.3.0";
+var version = "5.4.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -24455,6 +24455,91 @@ function propertyName2(node) {
   return node.property.type === "Literal" && typeof node.property.value === "string" ? node.property.value : null;
 }
 
+// src/core/sidecar/discover.ts
+var APPLICATION_MANIFEST_FILENAME = "wcstack.manifest.json";
+var MAX_ASCEND = 16;
+function discoverApplicationManifest(fileReader) {
+  for (let up = 0; up <= MAX_ASCEND; up++) {
+    const relativePath = `${"../".repeat(up)}${APPLICATION_MANIFEST_FILENAME}`;
+    const text3 = fileReader(relativePath);
+    if (text3 === void 0) continue;
+    const loaded = loadManifest({ text: text3, source: relativePath });
+    const stateSource = applicationStateSourceOf(loaded);
+    return {
+      relativePath,
+      text: text3,
+      loaded,
+      schema: applicationSchemaOf(loaded),
+      stateSource: stateSource === void 0 ? void 0 : stateSourceFromPage("_", relativePath, stateSource)
+    };
+  }
+  return void 0;
+}
+function applicationSchemaOf(loaded) {
+  const manifest2 = loaded.manifest;
+  if (manifest2 === null || manifest2.kind !== "application") return void 0;
+  const application = manifest2.manifestExtensions?.["wcstack.application"];
+  const schema = application?.stateSchema;
+  if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
+    return schema;
+  }
+  return void 0;
+}
+function applicationStateSourceOf(loaded) {
+  const manifest2 = loaded.manifest;
+  if (manifest2 === null || manifest2.kind !== "application") return void 0;
+  const stateSource = manifest2.manifestExtensions?.["wcstack.application"]?.stateSource;
+  return typeof stateSource === "string" && stateSource.trim() !== "" ? stateSource.trim() : void 0;
+}
+function stateSourceFromPage(pageSource, manifestSource, stateSource) {
+  const page = segmentsOf(pageSource);
+  const manifest2 = segmentsOf(manifestSource);
+  if (page.absolute !== manifest2.absolute) return void 0;
+  const target = segmentsOf([...manifest2.segments.slice(0, -1), stateSource].join("/")).segments;
+  const dir = page.segments.slice(0, -1);
+  let common = 0;
+  while (common < dir.length && common < target.length && dir[common] === target[common] && dir[common] !== "..") common++;
+  return [...dir.slice(common).map(() => ".."), ...target.slice(common)].join("/");
+}
+function schemaAppliesToPage(html, stateTagName, stateSource, fileReader) {
+  const roots = parseWcsStateElements(html, stateTagName).filter((e) => e.mountPath === null && !e.bindComponent && e.srcAttr !== void 0);
+  if (roots.length === 0) return false;
+  const insideTemplate = createTemplateTester(html);
+  const target = segmentsOf(stateSource).segments.join("/");
+  for (const root of roots) {
+    if (insideTemplate(root.tagStart)) continue;
+    const templated = templatedSrcNames(html, root);
+    if (templated !== null) {
+      if (templated.some((name) => endsWithPath(target, name))) return true;
+      continue;
+    }
+    const src = root.srcAttr.trim().replace(/[?#].*$/, "");
+    if (src === "" || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
+    if (sameStateFile(segmentsOf(src).segments.join("/"), target)) return true;
+    if (fileReader !== void 0 && sameContent(src, stateSource, fileReader)) return true;
+  }
+  return false;
+}
+var TEMPLATE_EXPRESSION = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}|\{%[\s\S]*?%\}|<%[\s\S]*?%>|<\?[\s\S]*?\?>/;
+var TEMPLATED_VALUE = new RegExp(`(?:${TEMPLATE_EXPRESSION.source}|[^"'<>\\s])*`, "y");
+function templatedSrcNames(html, element2) {
+  if (element2.srcSpan === void 0) return null;
+  TEMPLATED_VALUE.lastIndex = element2.srcSpan.valueStart;
+  const value = TEMPLATED_VALUE.exec(html)[0];
+  if (!TEMPLATE_EXPRESSION.test(value)) return null;
+  const strings = [...value.matchAll(new RegExp(TEMPLATE_EXPRESSION, "g"))].flatMap(([expression]) => [...expression.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]));
+  return [...strings, ...value.split(TEMPLATE_EXPRESSION)];
+}
+function endsWithPath(path, name) {
+  const tail = segmentsOf(name.trim().replace(/[?#].*$/, "")).segments;
+  return tail.length > 0 && sameStateFile(path.split("/").slice(-tail.length).join("/"), tail.join("/"));
+}
+function sameContent(a, b, fileReader) {
+  const twins = (p) => [p, p.replace(/\.(m?)js$/, ".$1ts"), p.replace(/\.(m?)ts$/, ".$1js")];
+  const texts = new Set(twins(a).map((p) => fileReader(p)).filter((t) => t !== void 0 && t !== ""));
+  return texts.size > 0 && twins(b).some((p) => texts.has(fileReader(p) ?? "\0"));
+}
+
 // src/service/jsonSyntax.ts
 function isTemplatedJson(text3) {
   if (!TEMPLATED.test(text3)) return false;
@@ -24544,7 +24629,7 @@ function findJsonProblem(text3) {
 }
 
 // src/service/stateSourceValidator.ts
-function validateStateSources(html, stateTagName = "wcs-state", locale2, fileReader) {
+function validateStateSources(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
   if (fileReader === void 0) return [];
   const out = [];
   for (const element2 of parseWcsStateElements(html, stateTagName)) {
@@ -24553,6 +24638,7 @@ function validateStateSources(html, stateTagName = "wcs-state", locale2, fileRea
     if (src === void 0 || span === void 0 || element2.stateAttr !== void 0 || element2.bindComponent) continue;
     const readable = src.endsWith(".json") ? Boolean(fileReader(src)) : readStateScriptFile(src, fileReader) !== void 0;
     if (readable) continue;
+    if (applicationSchema !== void 0 && element2.mountPath === null && templatedSrcNames(html, element2) !== null) continue;
     out.push({
       code: WcsDiagnosticCode.StateSrcUnread,
       start: span.start,
@@ -24732,72 +24818,6 @@ function validateStateAbsent(html, bindAttribute = "data-wcs", stateTagName = "w
     message: getMessages(locale2).stateAbsent(stateTagName),
     severity: "info"
   }];
-}
-
-// src/core/sidecar/discover.ts
-var APPLICATION_MANIFEST_FILENAME = "wcstack.manifest.json";
-var MAX_ASCEND = 16;
-function discoverApplicationManifest(fileReader) {
-  for (let up = 0; up <= MAX_ASCEND; up++) {
-    const relativePath = `${"../".repeat(up)}${APPLICATION_MANIFEST_FILENAME}`;
-    const text3 = fileReader(relativePath);
-    if (text3 === void 0) continue;
-    const loaded = loadManifest({ text: text3, source: relativePath });
-    const stateSource = applicationStateSourceOf(loaded);
-    return {
-      relativePath,
-      text: text3,
-      loaded,
-      schema: applicationSchemaOf(loaded),
-      stateSource: stateSource === void 0 ? void 0 : stateSourceFromPage("_", relativePath, stateSource)
-    };
-  }
-  return void 0;
-}
-function applicationSchemaOf(loaded) {
-  const manifest2 = loaded.manifest;
-  if (manifest2 === null || manifest2.kind !== "application") return void 0;
-  const application = manifest2.manifestExtensions?.["wcstack.application"];
-  const schema = application?.stateSchema;
-  if (schema !== null && typeof schema === "object" && !Array.isArray(schema)) {
-    return schema;
-  }
-  return void 0;
-}
-function applicationStateSourceOf(loaded) {
-  const manifest2 = loaded.manifest;
-  if (manifest2 === null || manifest2.kind !== "application") return void 0;
-  const stateSource = manifest2.manifestExtensions?.["wcstack.application"]?.stateSource;
-  return typeof stateSource === "string" && stateSource.trim() !== "" ? stateSource.trim() : void 0;
-}
-function stateSourceFromPage(pageSource, manifestSource, stateSource) {
-  const page = segmentsOf(pageSource);
-  const manifest2 = segmentsOf(manifestSource);
-  if (page.absolute !== manifest2.absolute) return void 0;
-  const target = segmentsOf([...manifest2.segments.slice(0, -1), stateSource].join("/")).segments;
-  const dir = page.segments.slice(0, -1);
-  let common = 0;
-  while (common < dir.length && common < target.length && dir[common] === target[common] && dir[common] !== "..") common++;
-  return [...dir.slice(common).map(() => ".."), ...target.slice(common)].join("/");
-}
-function schemaAppliesToPage(html, stateTagName, stateSource, fileReader) {
-  const roots = parseWcsStateElements(html, stateTagName).filter((e) => e.mountPath === null && !e.bindComponent && e.srcAttr !== void 0);
-  if (roots.length === 0) return false;
-  const insideTemplate = createTemplateTester(html);
-  const target = segmentsOf(stateSource).segments.join("/");
-  for (const root of roots) {
-    if (insideTemplate(root.tagStart)) continue;
-    const src = root.srcAttr.trim().replace(/[?#].*$/, "");
-    if (src === "" || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
-    if (sameStateFile(segmentsOf(src).segments.join("/"), target)) return true;
-    if (fileReader !== void 0 && sameContent(src, stateSource, fileReader)) return true;
-  }
-  return false;
-}
-function sameContent(a, b, fileReader) {
-  const twins = (p) => [p, p.replace(/\.(m?)js$/, ".$1ts"), p.replace(/\.(m?)ts$/, ".$1js")];
-  const texts = new Set(twins(a).map((p) => fileReader(p)).filter((t) => t !== void 0 && t !== ""));
-  return texts.size > 0 && twins(b).some((p) => texts.has(fileReader(p) ?? "\0"));
 }
 
 // src/core/externalState.ts
@@ -25141,7 +25161,7 @@ function validateScope(text3, options, env, inDefinition) {
   const applicationSchema = inDefinition ? void 0 : applicationSchemaFor(text3, stateTagName, options);
   const found = [
     ...validateText(text3, options, applicationSchema, env),
-    ...validateStateSources(text3, stateTagName, options.locale, fileReader),
+    ...validateStateSources(text3, stateTagName, options.locale, fileReader, applicationSchema),
     // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
     // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text3, stateTagName, options.locale, fileReader),

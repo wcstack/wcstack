@@ -87,7 +87,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/worker","version":"5.3.0"};
+var pkg = {"name":"@wcstack/worker","version":"5.4.0"};
 
 /** Stable error codes for `<wcs-worker>`. */
 const WCS_WORKER_ERROR_CODE = {

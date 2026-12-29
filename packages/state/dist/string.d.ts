@@ -1002,8 +1002,14 @@ interface DrawOptions {
  */
 declare function drawPage(page: CompiledPage, state: Record<string, any>, options?: DrawOptions): Promise<string>;
 
-/** Reads a parsed page once: what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. `mustache`: the state's `$behavior.enableMustache`. */
-declare function compilePage(root: ParsedNode, parse: ParseContent, elements?: readonly PageElements[], mustache?: boolean): CompiledPage;
+/**
+ * A state's definition, copied for one use of it: the engine writes into its state object, and a server's requests
+ * share the module the definition comes from (`@wcstack/state/headless`, and `./string` for @wcstack/server-lite).
+ */
+declare const copyState: (definition: Record<string, any>) => Record<string, any>;
 
-export { UnsupportedPageError, compilePage, drawPage };
+/** Reads a parsed page once (`parse` null: there is no parser, and an `html:` binding is refused): what stands in the way of drawing it (`reasons`), where its state is, and how to draw it. `mustache`: the state's `$behavior.enableMustache`. */
+declare function compilePage(root: ParsedNode, parse: ParseContent | null, elements?: readonly PageElements[], mustache?: boolean): CompiledPage;
+
+export { UnsupportedPageError, compilePage, copyState, drawPage };
 export type { CompiledPage, DrawOptions, PageElements, ParseContent, ParsedNode, Reason, StateSource, StringElements, VolumeState };

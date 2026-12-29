@@ -87,7 +87,7 @@ const body = await renderToString(html, { url: ORIGIN + pathname + search, eleme
 
 ## ページを 1 度だけ読む: `compile()`
 
-5.4（未リリース）から。データのほかはどのリクエストでも同じページは、起動時に読んでおけます。リクエストごとに渡すのはデータだけです。
+5.4 から。データのほかはどのリクエストでも同じページは、起動時に読んでおけます。リクエストごとに渡すのはデータだけです。
 
 ```js
 import { compile } from "@wcstack/server-lite";
@@ -121,7 +121,7 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 
 ### ページを保存する（Workers 向け）
 
-5.4（未リリース）から。Cloudflare Workers のように何度も起動する所では、ビルドのときにページを読んで保存しておけます。
+5.4 から。Cloudflare Workers のように何度も起動する所では、ビルドのときにページを読んで保存しておけます。
 
 ```js
 // build.js
@@ -160,7 +160,7 @@ const page = revive(saved, { states }); // page.render(…) は上と同じ
 
 ## Node を使わずに描く
 
-5.4（未リリース）から、`dist/embedded.js` は同じ描画を 1 つのスクリプトにしたものです。ほかの言語のサーバーの中で動く JavaScript エンジン（Ruby の `mini_racer`、Rust や PHP の QuickJS、Go の goja）で使います。Node もファイルも通信も要りません。テストは、Node の無い V8 と QuickJS で動かしています。
+5.4 から、`dist/embedded.js` は同じ描画を 1 つのスクリプトにしたものです。ほかの言語のサーバーの中で動く JavaScript エンジン（Ruby の `mini_racer`、Rust や PHP の QuickJS、Go の goja）で使います。Node もファイルも通信も要りません。テストは、Node の無い V8 と QuickJS で動かしています。
 
 ファイルを 1 度だけ評価すると、`WcsServerLite` ができます。
 

@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/idle","version":"5.3.0"};
+var pkg = {"name":"@wcstack/idle","version":"5.4.0"};
 
 /** Stable error codes for `<wcs-idle>`. */
 const WCS_IDLE_ERROR_CODE = {

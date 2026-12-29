@@ -1,4 +1,5 @@
 import { compilePage, drawPage, UnsupportedPageError } from '@wcstack/state/string';
+import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseFragment } from 'parse5';
@@ -31,7 +32,7 @@ class Budget {
             return await Promise.race([
                 promise,
                 new Promise((_resolve, reject) => {
-                    this.timer = setTimeout(() => reject(new Error(`[@wcstack/server] renderToString timed out after ${this.ms} ms: the state did not load, or its $connectedCallback did not end. ` +
+                    this.timer = setTimeout(() => reject(new Error(`[@wcstack/server] The render timed out after ${this.ms} ms: the state did not load, or its $connectedCallback did not end. ` +
                         'Raise or disable the limit with the "timeoutMs" option.')), this.ms);
                     this.timer.unref?.();
                 }),
@@ -64,6 +65,85 @@ class Budget {
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /packages/server-lite/src/dataBlocks.ts by scripts/sync-server-lite.mjs.
+// Run `node scripts/sync-server-lite.mjs` after editing the source.
+// ===========================================================================
+const MARK = '\uE000wcs';
+/** 番号と紛れるものがページにあるか（文字参照でも） */
+const MARKED = /\uE000|&#(?:x0*e000|0*57344)/i;
+// （HTML の解析が書き換える文字のあるものは、外さない）
+const BLOCK = /(<script\b[^<>]*\btype="application\/json"[^<>]*>)([^<\0\r]+)(?=<\/script>)/g;
+const HTML = 'http://www.w3.org/1999/xhtml';
+const HOLE = /^\uE000wcs\d+\uE001$/;
+const HOLES = /\uE000wcs(\d+)\uE001/g;
+/** 外すものが無ければ null */
+function takeApart(html) {
+    if (MARKED.test(html))
+        return null;
+    const data = [];
+    const markup = html.replace(BLOCK, (_all, open, text) => `${open}${MARK}${data.push(text) - 1}\uE001`);
+    return data.length === 0 ? null : { markup, data };
+}
+/** 番号だけを中身に持つ、JSON の `<script>` の数。コメントや `<textarea>` の中に書かれたものは要素ではなく、`<svg>` の中のものは文字参照を読む */
+function countBlocks(n) {
+    const isBlock = n.nodeName === 'script' && n.namespaceURI === HTML && HOLE.test(n.childNodes[0]?.value ?? '') && n.attrs.some((a) => a.name === 'type' && a.value === 'application/json');
+    return (n.childNodes ?? []).reduce((sum, child) => sum + countBlocks(child), isBlock ? 1 : 0);
+}
+/** 番号の所に、外したものを戻す。`filled` は、戻すたびに呼ぶ */
+const putBack = (text, data, filled) => text.replace(HOLES, (_hole, i) => {
+    filled?.();
+    return data[Number(i)];
+});
+
+var version = "5.4.0";
+var pkg = {
+	version: version};
+
+const VERSION = pkg.version;
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
+// Generated from /packages/server-lite/src/plan.ts by scripts/sync-server-lite.mjs.
+// Run `node scripts/sync-server-lite.mjs` after editing the source.
+// ===========================================================================
+/** 解析したページ（`root`）を、このリクエストで描く要素とともに読む。作った描き方は `compiled` が覚える */
+function planPage(root, parseContent, compiled, { elements = [], url, baseHref }) {
+    const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
+    const unread = [];
+    const prepared = elements.map((given) => {
+        accept(given);
+        try {
+            return given.prepare?.(root, request) ?? NOTHING;
+        }
+        catch (error) {
+            unread.push({ message: error.message, line: null, column: null });
+            return null;
+        }
+    });
+    // 読めなかったパッケージの要素は、ここでは描かない（理由が 1 つはあるので、このページは出ない）
+    const read = elements.flatMap((given, i) => (prepared[i] === null ? [] : [{ elements: given, reading: prepared[i].reading }]));
+    const key = elements.map((given, i) => [given.package, prepared[i]?.key ?? null]);
+    return {
+        requests: prepared.map((p) => p?.request),
+        unread,
+        compile: (mustache) => compiled(JSON.stringify([mustache, key]), () => compilePage(root, parseContent, read, mustache)),
+    };
+}
+const NOTHING = { key: '', reading: undefined, request: undefined };
+/** 版の major.minor */
+const line = (version) => version.split('.', 2).join('.');
+/** 要素の約束は公開の API ではなく、版とともに変わる。同じ版（major.minor）のものだけを受け取る */
+function accept(given) {
+    if (given?.protocol !== 'wcstack-string-elements') {
+        throw new TypeError('[@wcstack/server] "elements" takes what @wcstack/fetch/server-lite and @wcstack/router/server-lite export (fetchElements, routerElements).');
+    }
+    if (line(given.release) !== line(VERSION)) {
+        throw new Error(`[@wcstack/server] ${given.package} is ${given.release} and @wcstack/server is ${VERSION}: install the same version of both.`);
+    }
+}
+
+// ===========================================================================
+// AUTO-GENERATED FILE - DO NOT EDIT.
 // Generated from /packages/server-lite/src/recent.ts by scripts/sync-server-lite.mjs.
 // Run `node scripts/sync-server-lite.mjs` after editing the source.
 // ===========================================================================
@@ -84,12 +164,6 @@ function recent() {
         return value;
     };
 }
-
-var version = "5.3.0";
-var pkg = {
-	version: version};
-
-const VERSION = pkg.version;
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
@@ -548,15 +622,36 @@ const VOLUME_MEMBERS = new Set(['$stateElement']);
 const isScript = (url) => /\.m?js$/i.test(url.pathname);
 /** ページと状態のコードを、どちらも動かさずに読む */
 async function prepare(html, options) {
-    const { requests, unread, compile } = readPage(html, options);
+    const apart = takeApart(html);
+    if (apart !== null) {
+        const prepared = await read(apart.markup, apart.data, options);
+        // （理由の場所は、渡した HTML の中の位置で言う）
+        if (prepared !== null && prepared.reasons.length === 0)
+            return prepared;
+    }
+    return (await read(html, null, options));
+}
+/** `data` は、`html` から外したデータブロック（null は、外していない）。戻せない所にあれば null を返す */
+async function read(html, data, options) {
+    const { requests, unread, blocks, compile } = readPage(html, options);
+    if (data !== null && blocks !== data.length)
+        return null;
+    const whole = (from) => (data === null || from.json === null ? from : { ...from, json: putBack(from.json, data) });
     const found = [];
     // 状態のありかは、`{{ }}` を読むかどうかでは変わらない
     const { source, volumes } = compile(true);
-    const root = await readSource(source, options, MEMBERS, found);
+    const root = await readSource(whole(source), options, MEMBERS, found);
     const mounted = [];
     for (const from of volumes)
-        mounted.push(await readSource(from, options, VOLUME_MEMBERS, found));
-    const page = compile(mustacheOf(root));
+        mounted.push(await readSource(whole(from), options, VOLUME_MEMBERS, found));
+    let page = compile(mustacheOf(root));
+    if (data !== null) {
+        let filled = 0;
+        page = { ...page, ops: page.ops.map((op) => (typeof op === 'string' ? putBack(op, data, () => filled++) : op)) };
+        // （束縛のある要素の中のものは、`ops` の関数の中にある）
+        if (filled !== data.length)
+            return null;
+    }
     return { page, requests, reasons: [...unread, ...page.reasons, ...found], root, volumes: mounted };
 }
 /** 状態の `$behavior.enableMustache`。読み取れなければ既定の値で読み、違えば drawPage が断る */
@@ -580,7 +675,7 @@ async function readSource(from, options, members, reasons) {
         out.src = resolveSrc(src, options);
         if (!isJson(out.src) && out.src.protocol !== 'data:') {
             out.file = locate(out.src, options.resolveModule);
-            const source = isScript(out.file) ? await read(out.file) : null;
+            const source = isScript(out.file) ? await readText(out.file) : null;
             if (source !== null) {
                 out.code = { ...readStateModule(source, out.file), file: out.file };
                 check(out.code.reading, source, null, out.file, members, given(out.code), reasons);
@@ -595,39 +690,12 @@ async function readSource(from, options, members, reasons) {
         await follow(out.code.reading, out.file, reasons, new Set([out.file.href]));
     return out;
 }
-function readPage(html, { elements = [], url, baseHref }) {
-    const { root, compiled } = pages(html, () => ({ root: parse(html), compiled: recent() }));
-    const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
-    const unread = [];
-    const prepared = elements.map((given) => {
-        accept(given);
-        try {
-            return given.prepare?.(root, request) ?? NOTHING;
-        }
-        catch (error) {
-            unread.push({ message: error.message, line: null, column: null });
-            return null;
-        }
+function readPage(html, options) {
+    const { root, blocks, compiled } = pages(html, () => {
+        const root = parse(html);
+        return { root, blocks: countBlocks(root), compiled: recent() };
     });
-    // 読めなかったパッケージの要素は、ここでは描かない（理由が 1 つはあるので、このページは出ない）
-    const read = elements.flatMap((given, i) => (prepared[i] === null ? [] : [{ elements: given, reading: prepared[i].reading }]));
-    const key = elements.map((given, i) => [given.package, prepared[i]?.key ?? null]);
-    return {
-        requests: prepared.map((p) => p?.request),
-        unread,
-        compile: (mustache) => compiled(JSON.stringify([mustache, key]), () => compilePage(root, parseContent, read, mustache)),
-    };
-}
-const NOTHING = { key: '', reading: undefined, request: undefined };
-const line = (version) => version.split('.', 2).join('.');
-/** 要素の約束は公開の API ではなく、版とともに変わる。同じ版（major.minor）のものだけを受け取る */
-function accept(given) {
-    if (given?.protocol !== 'wcstack-string-elements') {
-        throw new TypeError('[@wcstack/server] "elements" takes what @wcstack/fetch/server-lite and @wcstack/router/server-lite export (fetchElements, routerElements).');
-    }
-    if (line(given.release) !== line(VERSION)) {
-        throw new Error(`[@wcstack/server] ${given.package} is ${given.release} and @wcstack/server is ${VERSION}: install the same version of both.`);
-    }
+    return { blocks, ...planPage(root, parseContent, compiled, options) };
 }
 const isJson = (url) => /\.json(?:[?#]|$)/.test(url.href);
 function resolveSrc(src, { url, baseUrl, baseHref }) {
@@ -650,8 +718,25 @@ function locate(url, resolve) {
     }
     return local instanceof URL ? new URL(local.href) : /^file:/i.test(local) ? new URL(local) : pathToFileURL(local);
 }
-/** 読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
-const read = (file) => readFile(fileURLToPath(file), 'utf8').catch(() => null);
+/** 読んだファイルの本文と、読んだときのファイルの印 */
+const texts = recent();
+/** ファイルの本文。前に読んだものは、ファイルが変わるまで使う。読めなければ null: import に言わせる（無いファイルの名前と、それを import したもの） */
+async function readText(file) {
+    const path = fileURLToPath(file);
+    try {
+        const { mtimeNs, ctimeNs, size } = statSync(path, { bigint: true });
+        const stamp = `${mtimeNs} ${ctimeNs} ${size}`;
+        const known = texts(path, () => ({ stamp: '', text: '' }));
+        if (known.stamp === stamp)
+            return known.text;
+        const text = await readFile(path, 'utf8');
+        Object.assign(known, { stamp, text });
+        return text;
+    }
+    catch {
+        return null;
+    }
+}
 /** 本文が使う名前から、描けない理由を足す。`members` は、断るメンバーの名前（状態そのもののファイルだけ）。`location` は、その変数を渡せるか */
 function check(reading, source, at, file, members, location, reasons) {
     const told = new Set();
@@ -693,7 +778,7 @@ async function follow(reading, file, reasons, seen) {
             continue;
         seen.add(url.href);
         if (!imports.has(url.href)) {
-            imports.set(url.href, read(url).then((source) => (source === null ? null : { source, reading: readStateModule(source, url).reading })));
+            imports.set(url.href, readText(url).then((source) => (source === null ? null : { source, reading: readStateModule(source, url).reading })));
         }
         const found = await imports.get(url.href);
         // 無いファイルは覚えない（後で置かれるかもしれない）。import が、無いと言う

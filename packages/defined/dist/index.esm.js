@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/defined","version":"5.3.0"};
+var pkg = {"name":"@wcstack/defined","version":"5.4.0"};
 
 function toAdapter(registry) {
     if (typeof registry !== "object" || registry === null)

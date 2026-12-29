@@ -1211,7 +1211,7 @@ function routeKey(route) {
     return parent !== null && parent.absolutePath === route.absolutePath ? `${routeKey(parent)}/` : route.absolutePath;
 }
 
-var version = "5.3.0";
+var version = "5.4.0";
 var pkg = {
 	version: version};
 

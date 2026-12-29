@@ -146,7 +146,7 @@ function effectiveContentMappers(configPath, seen = new Set()) {
     return undefined;
 }
 
-var version = "5.3.0";
+var version = "5.4.0";
 var pkg = {
 	version: version};
 

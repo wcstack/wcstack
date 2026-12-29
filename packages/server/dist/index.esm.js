@@ -803,7 +803,8 @@ function installSwitching() {
     const g = globalThis;
     const switchName = (key, inside) => {
         const original = Object.getOwnPropertyDescriptor(g, key);
-        outside[key] = original ? ('value' in original ? original.value : original.get?.call(g)) : undefined;
+        // workerd は `fetch` や `CustomEvent` を globalThis のプロトタイプに持つ: 自分のものでなくても、いま読める値を覚える
+        outside[key] = original && 'value' in original ? original.value : g[key];
         Object.defineProperty(g, key, {
             configurable: true,
             enumerable: original?.enumerable ?? true,
@@ -1751,7 +1752,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "5.3.0";
+var version = "5.4.0";
 var pkg = {
 	version: version};
 

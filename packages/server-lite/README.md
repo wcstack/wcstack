@@ -87,7 +87,7 @@ For any other element that must run on the server, use `@wcstack/server`: with `
 
 ## Read the page once: `compile()`
 
-Since 5.4 (not released yet). A page whose HTML is the same for every request, but for its data, can be read at start. Each request then gives only the data:
+Since 5.4. A page whose HTML is the same for every request, but for its data, can be read at start. Each request then gives only the data:
 
 ```js
 import { compile } from "@wcstack/server-lite";
@@ -121,7 +121,7 @@ const body = await page.render({ seed: { orders: await readOrders() } });
 
 ### Save the page, for Workers
 
-Since 5.4 (not released yet). Where a server starts often, as on Cloudflare Workers, read the page while you build and save it:
+Since 5.4. Where a server starts often, as on Cloudflare Workers, read the page while you build and save it:
 
 ```js
 // build.js
@@ -160,7 +160,7 @@ const page = revive(saved, { states }); // page.render(…) as above
 
 ## Without Node
 
-Since 5.4 (not released yet), `dist/embedded.js` is the same renderer as one script, for a JavaScript engine inside a server written in another language: V8 in Ruby (`mini_racer`), QuickJS in Rust or PHP, goja in Go. It needs no Node, no files and no network. The tests run it in a V8 without Node and in QuickJS.
+Since 5.4, `dist/embedded.js` is the same renderer as one script, for a JavaScript engine inside a server written in another language: V8 in Ruby (`mini_racer`), QuickJS in Rust or PHP, goja in Go. It needs no Node, no files and no network. The tests run it in a V8 without Node and in QuickJS.
 
 Evaluate the file once. It defines `WcsServerLite`:
 

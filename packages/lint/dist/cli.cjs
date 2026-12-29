@@ -2770,7 +2770,7 @@ function getWcsManifest() {
 }
 
 // ../state/package.json
-var version = "5.3.0";
+var version = "5.4.0";
 
 // src/service/wcsManifest.ts
 var ENGINE_VERSION = version;
@@ -24294,285 +24294,6 @@ function propertyName2(node) {
   return node.property.type === "Literal" && typeof node.property.value === "string" ? node.property.value : null;
 }
 
-// src/service/jsonSyntax.ts
-function isTemplatedJson(text3) {
-  if (!TEMPLATED.test(text3)) return false;
-  try {
-    JSON.parse(text3);
-    return false;
-  } catch {
-    return true;
-  }
-}
-var TEMPLATED = /\{\{|\{%|<%|<\?|\$\{|\[\[/;
-function findJsonProblem(text3) {
-  if (text3.trim() === "") return null;
-  try {
-    JSON.parse(text3);
-    return null;
-  } catch {
-  }
-  if (TEMPLATED.test(text3)) return null;
-  const module2 = /^\s*(export\s+default|module\.exports|import|export|const|let|var|return)\b/.exec(text3);
-  if (module2 !== null) return at2("module", module2[0].length - module2[1].length, module2[1].length);
-  let i = 0;
-  let problem = null;
-  function at2(kind, start, length) {
-    return { kind, start, end: start + length, token: text3.slice(start, start + length) };
-  }
-  const stop = (kind, length = 1) => {
-    problem ??= at2(kind, Math.min(i, Math.max(0, text3.length - 1)), length);
-    return false;
-  };
-  const space = () => {
-    while (/[ \t\r\n]/.test(text3[i] ?? "")) i++;
-    return text3.startsWith("//", i) || text3.startsWith("/*", i) ? stop("comment", 2) : true;
-  };
-  const string2 = () => {
-    const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/.exec(text3.slice(i));
-    if (m === null) return stop("other");
-    i += m[0].length;
-    return true;
-  };
-  const quoted = () => /^(['`])(?:\\[\s\S]|(?!\1)[^\\])*\1/.exec(text3.slice(i))?.[0].length ?? 1;
-  const members = (close, member) => {
-    i++;
-    if (!space()) return false;
-    if (text3[i] === close) return i++, true;
-    for (; ; ) {
-      if (!member() || !space()) return false;
-      if (text3[i] === close) return i++, true;
-      if (text3[i] !== ",") return stop("other");
-      const comma = i++;
-      if (!space()) return false;
-      if (text3[i] === close) {
-        i = comma;
-        return stop("trailingComma");
-      }
-    }
-  };
-  const key = () => {
-    if (text3[i] === "'" || text3[i] === "`") return stop("singleQuote", quoted());
-    const name = /^(?:[$_\p{L}][$\w\p{L}]*|\d+)/u.exec(text3.slice(i));
-    if (name !== null) return stop("unquotedKey", name[0].length);
-    if (text3[i] !== '"') return stop("other");
-    if (!string2() || !space()) return false;
-    if (text3[i] !== ":") return stop("other");
-    i++;
-    return space() && value();
-  };
-  const value = () => {
-    const c = text3[i];
-    if (c === "{") return members("}", key);
-    if (c === "[") return members("]", value);
-    if (c === '"') return string2();
-    if (c === "'" || c === "`") return stop("singleQuote", quoted());
-    const literal2 = /^(?:true|false|null)\b|^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])/.exec(text3.slice(i));
-    if (literal2 !== null) {
-      i += literal2[0].length;
-      return true;
-    }
-    const word = /^[$_\p{L}][$\w\p{L}.]*/u.exec(text3.slice(i));
-    return word === null ? stop("other") : stop("jsValue", word[0].length);
-  };
-  if (space() && value() && space()) stop("other");
-  const found = problem;
-  if (found === null) return null;
-  const top = text3.slice(0, found.start).trim() === "";
-  return top && (found.kind === "jsValue" || found.kind === "other") ? null : found;
-}
-
-// src/service/stateSourceValidator.ts
-function validateStateSources(html, stateTagName = "wcs-state", locale2, fileReader) {
-  if (fileReader === void 0) return [];
-  const out = [];
-  for (const element2 of parseWcsStateElements(html, stateTagName)) {
-    const src = element2.srcAttr;
-    const span = element2.srcSpan;
-    if (src === void 0 || span === void 0 || element2.stateAttr !== void 0 || element2.bindComponent) continue;
-    const readable = src.endsWith(".json") ? Boolean(fileReader(src)) : readStateScriptFile(src, fileReader) !== void 0;
-    if (readable) continue;
-    out.push({
-      code: WcsDiagnosticCode.StateSrcUnread,
-      start: span.start,
-      end: span.end,
-      message: getMessages(locale2).stateSrcUnread(src),
-      severity: "info",
-      wholeState: true
-    });
-  }
-  return out;
-}
-function notObject(text3) {
-  let value;
-  try {
-    value = JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "an array";
-  return typeof value === "object" ? void 0 : `a ${typeof value}`;
-}
-function validateStateObjects(html, stateTagName = "wcs-state", locale2, fileReader) {
-  const out = [];
-  const report = (where, kind, start, end) => {
-    out.push({ code: WcsDiagnosticCode.StateNotObject, start, end, message: getMessages(locale2).stateNotObject(where, kind), severity: "error" });
-  };
-  const invalid = (where, problem, start, end, line) => {
-    const token = problem.token.replace(/\s+/g, " ");
-    out.push({
-      code: WcsDiagnosticCode.StateJsonInvalid,
-      start,
-      end,
-      severity: "error",
-      message: getMessages(locale2).stateJsonInvalid(where, problem.kind, token.length <= 40 ? token : `${token.slice(0, 39)}\u2026`, line)
-    });
-  };
-  for (const element2 of parseWcsStateElements(html, stateTagName)) {
-    if (element2.bindComponent) continue;
-    if (element2.stateAttr !== void 0) {
-      const block = findScriptJsonBlock(html, element2.stateAttr);
-      if (block === null || block.content.trim() === "") continue;
-      const where = `<script id="${element2.stateAttr}">`;
-      const problem = findJsonProblem(block.content);
-      const kind = problem === null ? notObject(block.content) : void 0;
-      if (problem !== null) invalid(where, problem, block.contentStart + problem.start, block.contentStart + problem.end);
-      if (kind !== void 0) report(where, kind, element2.tagStart, element2.tagEnd);
-      continue;
-    }
-    if (element2.srcAttr !== void 0) {
-      const text3 = element2.srcAttr.endsWith(".json") ? fileReader?.(element2.srcAttr) : void 0;
-      if (!text3 || element2.srcSpan === void 0) continue;
-      const where = `src="${element2.srcAttr}"`;
-      const problem = findJsonProblem(text3);
-      const kind = problem === null ? notObject(text3) : void 0;
-      if (problem !== null) {
-        const before = text3.slice(0, problem.start).split("\n");
-        invalid(where, problem, element2.srcSpan.start, element2.srcSpan.end, `${element2.srcAttr}:${before.length}:${before[before.length - 1].length + 1}`);
-      }
-      if (kind !== void 0) report(where, kind, element2.srcSpan.start, element2.srcSpan.end);
-      continue;
-    }
-    if (element2.jsonAttr !== void 0) {
-      if (element2.jsonSpan === void 0) continue;
-      const { start, end, valueStart } = element2.jsonSpan;
-      const text3 = decodeEntities(element2.jsonAttr);
-      const problem = findJsonProblem(text3);
-      const kind = problem === null ? notObject(text3) : void 0;
-      const exact = text3 === element2.jsonAttr;
-      if (problem !== null) invalid("json=", problem, exact ? valueStart + problem.start : start, exact ? valueStart + problem.end : end);
-      if (kind !== void 0) report("json=", kind, start, end);
-      continue;
-    }
-    if (element2.scriptBlocks.length === 0 && element2.ignoredContent !== void 0) {
-      const { kind, start, end } = element2.ignoredContent;
-      out.push({ code: WcsDiagnosticCode.StateContentIgnored, start, end, message: getMessages(locale2).stateContentIgnored(stateTagName, kind), severity: "warning" });
-    }
-  }
-  return out;
-}
-function validateServerSeeds(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, applicationSchema) {
-  if (applicationSchema !== void 0) return [];
-  const unread = parseWcsStateElements(html, stateTagName).filter((element2) => {
-    if (element2.bindComponent) return false;
-    if (element2.stateAttr === void 0) return element2.srcAttr === void 0 && element2.jsonAttr !== void 0 && isTemplatedJson(element2.jsonAttr);
-    const block = findScriptJsonBlock(html, element2.stateAttr);
-    return block === null || isTemplatedJson(block.content);
-  });
-  if (unread.length === 0) return [];
-  const ignored = findIgnoredRanges(html, bindAttribute);
-  const texts = [
-    ...findAllBindAttributes(html, bindAttribute).map((attr) => ({ start: attr.valueStart, text: attr.value })),
-    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, text: `: ${html.slice(m.exprStart, m.exprEnd)}` }))
-  ].filter(({ start }) => !ignored.some(([from, to]) => start >= from && start < to)).map(({ text: text3 }) => text3);
-  return unread.filter(({ mountPath }) => texts.some((text3) => mountPath ? text3.split(";").some((part) => bindsUnder(part, mountPath)) : text3.trim() !== "")).map((element2) => ({
-    code: WcsDiagnosticCode.PathDynamicUnknown,
-    start: element2.tagStart,
-    end: element2.tagEnd,
-    message: getMessages(locale2).pathDynamicUnknownSeed(element2.mountPath || void 0, element2.stateAttr, element2.stateAttr !== void 0 && findScriptJsonBlock(html, element2.stateAttr) === null),
-    severity: "info"
-  }));
-}
-function bindsUnder(part, mount) {
-  return part.slice(part.indexOf(":") + 1).trim().startsWith(`${mount}.`);
-}
-var ENTITIES = { quot: '"', apos: "'", "#39": "'", "#34": '"', lt: "<", gt: ">", amp: "&" };
-function decodeEntities(value) {
-  return value.replace(/&(quot|apos|#39|#34|lt|gt|amp);/g, (_, name) => ENTITIES[name]);
-}
-function validateStateSchemaDrift(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
-  if (applicationSchema === void 0) return [];
-  const schemaKeys = schemaTopLevelKeys(applicationSchema);
-  if (schemaKeys === null) return [];
-  const elements = parseWcsStateElements(html, stateTagName);
-  const insideTemplate = createTemplateTester(html);
-  const roots = elements.filter((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
-  if (roots.length !== 1) return [];
-  const root = roots[0];
-  let script;
-  if (root.stateAttr !== void 0) return [];
-  if (root.srcAttr !== void 0) {
-    if (root.srcAttr.endsWith(".json") || fileReader === void 0) return [];
-    script = readStateScriptFile(root.srcAttr, fileReader)?.text;
-  } else if (root.jsonAttr === void 0 && root.scriptBlocks.length === 1) {
-    script = root.scriptBlocks[0].content;
-  }
-  if (script === void 0) return [];
-  const declared = analyzeTopLevelStateKeys(script);
-  if (declared === null || declared.materializes) return [];
-  const mountRoots = new Set(elements.flatMap((e) => e.mountPath === null || e.mountPath === "" ? [] : [e.mountPath.split(".")[0]]));
-  const inScriptOnly = declared.keys.filter((key) => !schemaKeys.has(key));
-  const inSchemaOnly = [...schemaKeys].filter((key) => !declared.keys.includes(key) && !mountRoots.has(key));
-  if (inScriptOnly.length === 0 && inSchemaOnly.length === 0) return [];
-  return [{
-    code: WcsDiagnosticCode.DriftStateKey,
-    start: root.tagStart,
-    end: root.tagStart + 1 + stateTagName.length,
-    message: getMessages(locale2).stateSchemaDrift(inScriptOnly, inSchemaOnly),
-    severity: "warning"
-  }];
-}
-function schemaTopLevelKeys(schema) {
-  const defs = schema.$defs ?? {};
-  const keys = /* @__PURE__ */ new Set();
-  let found = false;
-  const visit2 = (node, depth) => {
-    if (node === void 0 || node === null || typeof node !== "object" || depth > 8) return;
-    if (typeof node.$ref === "string") {
-      const m = /^#\/\$defs\/(.+)$/.exec(node.$ref);
-      if (m !== null) visit2(defs[m[1].replace(/~1/g, "/").replace(/~0/g, "~")], depth + 1);
-      return;
-    }
-    if (Array.isArray(node.anyOf)) for (const branch of node.anyOf) visit2(branch, depth + 1);
-    if (node.properties !== void 0 && typeof node.properties === "object") {
-      found = true;
-      for (const key of Object.keys(node.properties)) if (!key.startsWith("$")) keys.add(key);
-    }
-  };
-  visit2(schema, 0);
-  return found ? keys : null;
-}
-function validateStateAbsent(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, applicationSchema) {
-  if (applicationSchema !== void 0) return [];
-  if (!html.includes(bindAttribute) && !html.includes("@@")) return [];
-  if (parseWcsStateElements(html, stateTagName).length > 0) return [];
-  const ignored = findIgnoredRanges(html, bindAttribute);
-  const bindings = [
-    ...findAllBindAttributes(html, bindAttribute).filter((attr) => attr.value.trim() !== "").map((attr) => ({ start: attr.valueStart, end: attr.valueStart + attr.value.length })),
-    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, end: m.exprEnd }))
-  ].filter((b) => !ignored.some(([start, end]) => b.start >= start && b.start < end));
-  if (bindings.length === 0) return [];
-  const first = bindings.reduce((a, b) => b.start < a.start ? b : a);
-  return [{
-    code: WcsDiagnosticCode.StateAbsent,
-    start: first.start,
-    end: first.end,
-    message: getMessages(locale2).stateAbsent(stateTagName),
-    severity: "info"
-  }];
-}
-
 // src/core/sidecar/jsonSource.ts
 var JsonReader = class {
   constructor(text3) {
@@ -25015,12 +24736,31 @@ function schemaAppliesToPage(html, stateTagName, stateSource, fileReader) {
   const target = segmentsOf(stateSource).segments.join("/");
   for (const root of roots) {
     if (insideTemplate(root.tagStart)) continue;
+    const templated = templatedSrcNames(html, root);
+    if (templated !== null) {
+      if (templated.some((name) => endsWithPath(target, name))) return true;
+      continue;
+    }
     const src = root.srcAttr.trim().replace(/[?#].*$/, "");
     if (src === "" || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) continue;
     if (sameStateFile(segmentsOf(src).segments.join("/"), target)) return true;
     if (fileReader !== void 0 && sameContent(src, stateSource, fileReader)) return true;
   }
   return false;
+}
+var TEMPLATE_EXPRESSION = /\{\{[\s\S]*?\}\}|\{!![\s\S]*?!!\}|\{%[\s\S]*?%\}|<%[\s\S]*?%>|<\?[\s\S]*?\?>/;
+var TEMPLATED_VALUE = new RegExp(`(?:${TEMPLATE_EXPRESSION.source}|[^"'<>\\s])*`, "y");
+function templatedSrcNames(html, element2) {
+  if (element2.srcSpan === void 0) return null;
+  TEMPLATED_VALUE.lastIndex = element2.srcSpan.valueStart;
+  const value = TEMPLATED_VALUE.exec(html)[0];
+  if (!TEMPLATE_EXPRESSION.test(value)) return null;
+  const strings = [...value.matchAll(new RegExp(TEMPLATE_EXPRESSION, "g"))].flatMap(([expression]) => [...expression.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]));
+  return [...strings, ...value.split(TEMPLATE_EXPRESSION)];
+}
+function endsWithPath(path, name) {
+  const tail = segmentsOf(name.trim().replace(/[?#].*$/, "")).segments;
+  return tail.length > 0 && sameStateFile(path.split("/").slice(-tail.length).join("/"), tail.join("/"));
 }
 function sameContent(a, b, fileReader) {
   const twins = (p) => [p, p.replace(/\.(m?)js$/, ".$1ts"), p.replace(/\.(m?)ts$/, ".$1js")];
@@ -25040,6 +24780,286 @@ function joinRelativeSource(htmlSource, relativePath) {
     dirSegments.push(segment);
   }
   return dirSegments.join("/");
+}
+
+// src/service/jsonSyntax.ts
+function isTemplatedJson(text3) {
+  if (!TEMPLATED.test(text3)) return false;
+  try {
+    JSON.parse(text3);
+    return false;
+  } catch {
+    return true;
+  }
+}
+var TEMPLATED = /\{\{|\{%|<%|<\?|\$\{|\[\[/;
+function findJsonProblem(text3) {
+  if (text3.trim() === "") return null;
+  try {
+    JSON.parse(text3);
+    return null;
+  } catch {
+  }
+  if (TEMPLATED.test(text3)) return null;
+  const module2 = /^\s*(export\s+default|module\.exports|import|export|const|let|var|return)\b/.exec(text3);
+  if (module2 !== null) return at2("module", module2[0].length - module2[1].length, module2[1].length);
+  let i = 0;
+  let problem = null;
+  function at2(kind, start, length) {
+    return { kind, start, end: start + length, token: text3.slice(start, start + length) };
+  }
+  const stop = (kind, length = 1) => {
+    problem ??= at2(kind, Math.min(i, Math.max(0, text3.length - 1)), length);
+    return false;
+  };
+  const space = () => {
+    while (/[ \t\r\n]/.test(text3[i] ?? "")) i++;
+    return text3.startsWith("//", i) || text3.startsWith("/*", i) ? stop("comment", 2) : true;
+  };
+  const string2 = () => {
+    const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/.exec(text3.slice(i));
+    if (m === null) return stop("other");
+    i += m[0].length;
+    return true;
+  };
+  const quoted = () => /^(['`])(?:\\[\s\S]|(?!\1)[^\\])*\1/.exec(text3.slice(i))?.[0].length ?? 1;
+  const members = (close, member) => {
+    i++;
+    if (!space()) return false;
+    if (text3[i] === close) return i++, true;
+    for (; ; ) {
+      if (!member() || !space()) return false;
+      if (text3[i] === close) return i++, true;
+      if (text3[i] !== ",") return stop("other");
+      const comma = i++;
+      if (!space()) return false;
+      if (text3[i] === close) {
+        i = comma;
+        return stop("trailingComma");
+      }
+    }
+  };
+  const key = () => {
+    if (text3[i] === "'" || text3[i] === "`") return stop("singleQuote", quoted());
+    const name = /^(?:[$_\p{L}][$\w\p{L}]*|\d+)/u.exec(text3.slice(i));
+    if (name !== null) return stop("unquotedKey", name[0].length);
+    if (text3[i] !== '"') return stop("other");
+    if (!string2() || !space()) return false;
+    if (text3[i] !== ":") return stop("other");
+    i++;
+    return space() && value();
+  };
+  const value = () => {
+    const c = text3[i];
+    if (c === "{") return members("}", key);
+    if (c === "[") return members("]", value);
+    if (c === '"') return string2();
+    if (c === "'" || c === "`") return stop("singleQuote", quoted());
+    const literal2 = /^(?:true|false|null)\b|^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])/.exec(text3.slice(i));
+    if (literal2 !== null) {
+      i += literal2[0].length;
+      return true;
+    }
+    const word = /^[$_\p{L}][$\w\p{L}.]*/u.exec(text3.slice(i));
+    return word === null ? stop("other") : stop("jsValue", word[0].length);
+  };
+  if (space() && value() && space()) stop("other");
+  const found = problem;
+  if (found === null) return null;
+  const top = text3.slice(0, found.start).trim() === "";
+  return top && (found.kind === "jsValue" || found.kind === "other") ? null : found;
+}
+
+// src/service/stateSourceValidator.ts
+function validateStateSources(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
+  if (fileReader === void 0) return [];
+  const out = [];
+  for (const element2 of parseWcsStateElements(html, stateTagName)) {
+    const src = element2.srcAttr;
+    const span = element2.srcSpan;
+    if (src === void 0 || span === void 0 || element2.stateAttr !== void 0 || element2.bindComponent) continue;
+    const readable = src.endsWith(".json") ? Boolean(fileReader(src)) : readStateScriptFile(src, fileReader) !== void 0;
+    if (readable) continue;
+    if (applicationSchema !== void 0 && element2.mountPath === null && templatedSrcNames(html, element2) !== null) continue;
+    out.push({
+      code: WcsDiagnosticCode.StateSrcUnread,
+      start: span.start,
+      end: span.end,
+      message: getMessages(locale2).stateSrcUnread(src),
+      severity: "info",
+      wholeState: true
+    });
+  }
+  return out;
+}
+function notObject(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  return typeof value === "object" ? void 0 : `a ${typeof value}`;
+}
+function validateStateObjects(html, stateTagName = "wcs-state", locale2, fileReader) {
+  const out = [];
+  const report = (where, kind, start, end) => {
+    out.push({ code: WcsDiagnosticCode.StateNotObject, start, end, message: getMessages(locale2).stateNotObject(where, kind), severity: "error" });
+  };
+  const invalid = (where, problem, start, end, line) => {
+    const token = problem.token.replace(/\s+/g, " ");
+    out.push({
+      code: WcsDiagnosticCode.StateJsonInvalid,
+      start,
+      end,
+      severity: "error",
+      message: getMessages(locale2).stateJsonInvalid(where, problem.kind, token.length <= 40 ? token : `${token.slice(0, 39)}\u2026`, line)
+    });
+  };
+  for (const element2 of parseWcsStateElements(html, stateTagName)) {
+    if (element2.bindComponent) continue;
+    if (element2.stateAttr !== void 0) {
+      const block = findScriptJsonBlock(html, element2.stateAttr);
+      if (block === null || block.content.trim() === "") continue;
+      const where = `<script id="${element2.stateAttr}">`;
+      const problem = findJsonProblem(block.content);
+      const kind = problem === null ? notObject(block.content) : void 0;
+      if (problem !== null) invalid(where, problem, block.contentStart + problem.start, block.contentStart + problem.end);
+      if (kind !== void 0) report(where, kind, element2.tagStart, element2.tagEnd);
+      continue;
+    }
+    if (element2.srcAttr !== void 0) {
+      const text3 = element2.srcAttr.endsWith(".json") ? fileReader?.(element2.srcAttr) : void 0;
+      if (!text3 || element2.srcSpan === void 0) continue;
+      const where = `src="${element2.srcAttr}"`;
+      const problem = findJsonProblem(text3);
+      const kind = problem === null ? notObject(text3) : void 0;
+      if (problem !== null) {
+        const before = text3.slice(0, problem.start).split("\n");
+        invalid(where, problem, element2.srcSpan.start, element2.srcSpan.end, `${element2.srcAttr}:${before.length}:${before[before.length - 1].length + 1}`);
+      }
+      if (kind !== void 0) report(where, kind, element2.srcSpan.start, element2.srcSpan.end);
+      continue;
+    }
+    if (element2.jsonAttr !== void 0) {
+      if (element2.jsonSpan === void 0) continue;
+      const { start, end, valueStart } = element2.jsonSpan;
+      const text3 = decodeEntities(element2.jsonAttr);
+      const problem = findJsonProblem(text3);
+      const kind = problem === null ? notObject(text3) : void 0;
+      const exact = text3 === element2.jsonAttr;
+      if (problem !== null) invalid("json=", problem, exact ? valueStart + problem.start : start, exact ? valueStart + problem.end : end);
+      if (kind !== void 0) report("json=", kind, start, end);
+      continue;
+    }
+    if (element2.scriptBlocks.length === 0 && element2.ignoredContent !== void 0) {
+      const { kind, start, end } = element2.ignoredContent;
+      out.push({ code: WcsDiagnosticCode.StateContentIgnored, start, end, message: getMessages(locale2).stateContentIgnored(stateTagName, kind), severity: "warning" });
+    }
+  }
+  return out;
+}
+function validateServerSeeds(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, applicationSchema) {
+  if (applicationSchema !== void 0) return [];
+  const unread = parseWcsStateElements(html, stateTagName).filter((element2) => {
+    if (element2.bindComponent) return false;
+    if (element2.stateAttr === void 0) return element2.srcAttr === void 0 && element2.jsonAttr !== void 0 && isTemplatedJson(element2.jsonAttr);
+    const block = findScriptJsonBlock(html, element2.stateAttr);
+    return block === null || isTemplatedJson(block.content);
+  });
+  if (unread.length === 0) return [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  const texts = [
+    ...findAllBindAttributes(html, bindAttribute).map((attr) => ({ start: attr.valueStart, text: attr.value })),
+    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, text: `: ${html.slice(m.exprStart, m.exprEnd)}` }))
+  ].filter(({ start }) => !ignored.some(([from, to]) => start >= from && start < to)).map(({ text: text3 }) => text3);
+  return unread.filter(({ mountPath }) => texts.some((text3) => mountPath ? text3.split(";").some((part) => bindsUnder(part, mountPath)) : text3.trim() !== "")).map((element2) => ({
+    code: WcsDiagnosticCode.PathDynamicUnknown,
+    start: element2.tagStart,
+    end: element2.tagEnd,
+    message: getMessages(locale2).pathDynamicUnknownSeed(element2.mountPath || void 0, element2.stateAttr, element2.stateAttr !== void 0 && findScriptJsonBlock(html, element2.stateAttr) === null),
+    severity: "info"
+  }));
+}
+function bindsUnder(part, mount) {
+  return part.slice(part.indexOf(":") + 1).trim().startsWith(`${mount}.`);
+}
+var ENTITIES = { quot: '"', apos: "'", "#39": "'", "#34": '"', lt: "<", gt: ">", amp: "&" };
+function decodeEntities(value) {
+  return value.replace(/&(quot|apos|#39|#34|lt|gt|amp);/g, (_, name) => ENTITIES[name]);
+}
+function validateStateSchemaDrift(html, stateTagName = "wcs-state", locale2, fileReader, applicationSchema) {
+  if (applicationSchema === void 0) return [];
+  const schemaKeys = schemaTopLevelKeys(applicationSchema);
+  if (schemaKeys === null) return [];
+  const elements = parseWcsStateElements(html, stateTagName);
+  const insideTemplate = createTemplateTester(html);
+  const roots = elements.filter((e) => e.mountPath === null && !e.bindComponent && !insideTemplate(e.tagStart));
+  if (roots.length !== 1) return [];
+  const root = roots[0];
+  let script;
+  if (root.stateAttr !== void 0) return [];
+  if (root.srcAttr !== void 0) {
+    if (root.srcAttr.endsWith(".json") || fileReader === void 0) return [];
+    script = readStateScriptFile(root.srcAttr, fileReader)?.text;
+  } else if (root.jsonAttr === void 0 && root.scriptBlocks.length === 1) {
+    script = root.scriptBlocks[0].content;
+  }
+  if (script === void 0) return [];
+  const declared = analyzeTopLevelStateKeys(script);
+  if (declared === null || declared.materializes) return [];
+  const mountRoots = new Set(elements.flatMap((e) => e.mountPath === null || e.mountPath === "" ? [] : [e.mountPath.split(".")[0]]));
+  const inScriptOnly = declared.keys.filter((key) => !schemaKeys.has(key));
+  const inSchemaOnly = [...schemaKeys].filter((key) => !declared.keys.includes(key) && !mountRoots.has(key));
+  if (inScriptOnly.length === 0 && inSchemaOnly.length === 0) return [];
+  return [{
+    code: WcsDiagnosticCode.DriftStateKey,
+    start: root.tagStart,
+    end: root.tagStart + 1 + stateTagName.length,
+    message: getMessages(locale2).stateSchemaDrift(inScriptOnly, inSchemaOnly),
+    severity: "warning"
+  }];
+}
+function schemaTopLevelKeys(schema) {
+  const defs = schema.$defs ?? {};
+  const keys = /* @__PURE__ */ new Set();
+  let found = false;
+  const visit2 = (node, depth) => {
+    if (node === void 0 || node === null || typeof node !== "object" || depth > 8) return;
+    if (typeof node.$ref === "string") {
+      const m = /^#\/\$defs\/(.+)$/.exec(node.$ref);
+      if (m !== null) visit2(defs[m[1].replace(/~1/g, "/").replace(/~0/g, "~")], depth + 1);
+      return;
+    }
+    if (Array.isArray(node.anyOf)) for (const branch of node.anyOf) visit2(branch, depth + 1);
+    if (node.properties !== void 0 && typeof node.properties === "object") {
+      found = true;
+      for (const key of Object.keys(node.properties)) if (!key.startsWith("$")) keys.add(key);
+    }
+  };
+  visit2(schema, 0);
+  return found ? keys : null;
+}
+function validateStateAbsent(html, bindAttribute = "data-wcs", stateTagName = "wcs-state", locale2, applicationSchema) {
+  if (applicationSchema !== void 0) return [];
+  if (!html.includes(bindAttribute) && !html.includes("@@")) return [];
+  if (parseWcsStateElements(html, stateTagName).length > 0) return [];
+  const ignored = findIgnoredRanges(html, bindAttribute);
+  const bindings = [
+    ...findAllBindAttributes(html, bindAttribute).filter((attr) => attr.value.trim() !== "").map((attr) => ({ start: attr.valueStart, end: attr.valueStart + attr.value.length })),
+    ...findAllCommentBindings(html).map((m) => ({ start: m.exprStart, end: m.exprEnd }))
+  ].filter((b) => !ignored.some(([start, end]) => b.start >= start && b.start < end));
+  if (bindings.length === 0) return [];
+  const first = bindings.reduce((a, b) => b.start < a.start ? b : a);
+  return [{
+    code: WcsDiagnosticCode.StateAbsent,
+    start: first.start,
+    end: first.end,
+    message: getMessages(locale2).stateAbsent(stateTagName),
+    severity: "info"
+  }];
 }
 
 // src/core/externalState.ts
@@ -25383,7 +25403,7 @@ function validateScope(text3, options, env, inDefinition) {
   const applicationSchema = inDefinition ? void 0 : applicationSchemaFor(text3, stateTagName, options);
   const found = [
     ...validateText(text3, options, applicationSchema, env),
-    ...validateStateSources(text3, stateTagName, options.locale, fileReader),
+    ...validateStateSources(text3, stateTagName, options.locale, fileReader, applicationSchema),
     // a state that is not JSON, or that is not read where it is written (#1011, #1005), and one
     // that is not an object (null, a list, a number, a string): 5.0 fails the element's initialization (#867)
     ...validateStateObjects(text3, stateTagName, options.locale, fileReader),
@@ -25659,13 +25679,14 @@ function explicitSchemaFor(input, schemas, stateTagName) {
       stateSource: only.stateSource === void 0 ? void 0 : stateSourceFromPage(input.source, only.source, only.stateSource)
     };
   }
+  const found = [];
   for (const entry of schemas) {
     const stateSource = stateSourceFromPage(input.source, entry.source, entry.stateSource);
     if (stateSource !== void 0 && schemaAppliesToPage(input.text, stateTagName, stateSource, input.fileReader)) {
-      return { schema: entry.schema, stateSource };
+      found.push({ schema: entry.schema, stateSource });
     }
   }
-  return void 0;
+  return found.length > 1 && parseWcsStateElements(input.text, stateTagName).some((e) => templatedSrcNames(input.text, e) !== null) ? void 0 : found[0];
 }
 function runValidation(inputs, options = {}) {
   const diagnosticsBySource = /* @__PURE__ */ new Map();

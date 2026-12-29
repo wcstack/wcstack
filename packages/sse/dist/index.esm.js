@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/sse","version":"5.3.0"};
+var pkg = {"name":"@wcstack/sse","version":"5.4.0"};
 
 // ===========================================================================
 // AUTO-GENERATED FILE - DO NOT EDIT.
