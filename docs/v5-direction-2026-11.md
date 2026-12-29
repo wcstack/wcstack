@@ -1034,3 +1034,10 @@ rc.2 の上でガントチャートのアプリを作った報告（#944〜#947�
   - サイズの基準値を 5.2.1 の dist で取り直し、`ssr` の 1,200 B と `string.js` の 2,600 B の slack を外した: `core.min.js` 20,477 → 20,474 B（上限まで 6 B）、分割の core 25,486 → 25,540 B、`index.esm.js` 66,958 → 68,431 B、`auto.min.js` 63,596 → 65,084 B、headless 22,016 B（変わらない）、`string.js` 34,894 → 38,300 B、ssr 6,081 → 7,143 B、diagnostics 18,044 → 18,585 B。結合の基準値は変わらない。
   - `examples/ssr-news` を `^5.2.1` に上げ、npm から入れたときも `renderer: "auto"` を既定にした。npm の 5.2.1 を入れて動かし、一覧・記事・404 が文字列として描かれることを見た。
   - 拡張 3.2.0 の vsix を作った（main 050a22fe7、891 ファイル、5,246,064 B、SHA-256 `72924654ac9a169b770bdfbf1347eb4f9b7b0a2303cc4b7a486ab901970911c6`）。vscode-wcs のテスト 2,097 件が通り、`dist/cli.cjs` は npm の `@wcstack/lint@5.2.1` のものとバイト単位で同じ。Marketplace への公開は著者が行う。
+- 2026-12-29: **5.3.0 を出した。** 準備の #1072（045196942）の後、main で `release.yml` を `minor` で実行した（run 52453134660、05:01:06Z → 05:23:10Z、成功）。版を上げたコミット 44ea7d36c、タグ `v5.3.0`、GitHub Release（`sri.json` 付き、ノートは v5.2.1 から）。起動は、著者の了解を得て Claude が行った。中身は server-lite の volume・`$behavior`（#1068）と `location`（#1069）、storage の修正（#1070）、#1065 の片付け。
+  - 準備で見つけたもの: #1065 で `<wcs-fetch>` の切断が `abort()` から `Core.dispose()` に変わり、取得の途中で外れると `loading` が `true` のまま残った（timing-and-firing-contract §22.2 に反する）。`dispose()` が終わりを知らせるようにして出した。5.2.1 までには無く、npm には出ていない。`objectURL` は、README のとおり要素が外れたときに解放されるようになった。
+  - 予行: `release.yml` と同じ順を手元の写しで 54 パッケージに通した。すべて成功。新しいパッケージは無い。
+  - 時間: 22 分。「Publish to npm」は 54 パッケージで 4 分 45 秒。
+  - 検証（05:28Z）: npm 54/54・`latest` 54/54・来歴証明 54/54・tarball の整合性 54/54。`sri.json` のダイジェスト（単一タグ 48、分割 28）は、npm の tarball の中のファイルと合う。README の未リリースの印は 0。CDN の固定 URL は、この環境から届かないので確かめていない。npm から入れた 5.3.0 で、volume と `location` のあるページが文字列として描かれ、server-lite と `renderer: "auto"` の HTML が同じになることを見た。
+  - サイズの基準値を 5.3.0 の dist で取り直し、`string.js` の 900 B の slack を外した: `core.min.js` 20,474 B（変わらない、上限まで 6 B）、分割の core 25,540 → 25,526 B、`index.esm.js` 68,431 → 68,437 B、`auto.min.js` 65,084 → 65,107 B、headless 22,016 B（変わらない）、`string.js` 38,300 → 40,221 B、diagnostics 18,585 → 18,571 B。結合の基準値は変わらない。
+  - 拡張は 3.2.0 のまま: lint の規則は増えていない。リポジトリの 149 ページと、それを機械的に壊した 812 ページで、5.2.1 と 5.3.0 の lint の結果がすべて同じだった。
