@@ -46,7 +46,7 @@ const body = await renderToString(html, { url: request.url, elements, resolveMod
 
 - `bootstraps` is not taken: it is an opaque function that defines DOM classes. Passing it is a `TypeError`.
 - There is no `concurrent`. No global `document` is replaced, so renders always run side by side.
-- The preparation of each HTML text (parsing it and building its bindings) is kept, so later renders only fill in values. How many are kept is limited.
+- The preparation of each HTML text (parsing it and building its bindings) is kept, so later renders only fill in values. How many are kept is limited. The text of a `<script type="application/json">` is set apart before the page is parsed and put back in the output, so a page whose data differs on each request is prepared once too (`dataBlocks.ts`). When a block is not where that can be done — in a comment, in an element with a binding — the page is read whole.
 
 ### A page it cannot draw
 

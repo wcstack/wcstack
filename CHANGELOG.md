@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Changed
+
+- `@wcstack/server-lite`, and `renderer: "auto"` of `@wcstack/server`: **a page whose data differs on each request is drawn faster.** What was read of a page was kept under its whole HTML, the JSON in it included, so other data meant parsing the page again. The text of each `<script type="application/json">` (with `type` in double quotes) is now set apart first, and the rest of the page is parsed once. A state's file is read again only when it changed. On Node a page with its data as JSON takes about 0.15 ms where it took 1.1 (20 rows), and about 4 ms where it took 9.4 (1,000 rows). The HTML is the same.
+
 ### Fixed
 
 - `@wcstack/server` (with `concurrent: true`) and `@wcstack/server-lite` (with `url` or `baseUrl`): **on Cloudflare Workers, `fetch` stays after a render.** workerd keeps `fetch`, `Event`, `CustomEvent` and `Blob` on the prototype of `globalThis`; the first such render took them for absent, and from then on they were `undefined` for the whole Worker — the app's own requests included. With `concurrent: true` the render itself failed too.

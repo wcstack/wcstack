@@ -333,7 +333,7 @@ class Compiler {
 
   private list(t: ParsedNode, d: ParsedBinding, ops: Op[], at: At): void {
     const p = boundPattern(this.engine, d.statePathName, at.list);
-    const body = this.body(t, at, p);
+    const body = join(["<!--wcs-|-->", ...this.body(t, at, p)]);
     const of = this.at(p);
     ops.push(this.anchor(t, at, config.commentForPrefix), "<!--wcs-[-->", (c, row, out) => {
       const q = of(c);
@@ -343,10 +343,7 @@ class Compiler {
       } catch (error) {
         c.engine.failAt(error, q.path, null, "for");
       }
-      for (const r of rows) {
-        out.push("<!--wcs-|-->");
-        run(body, c, r, out);
-      }
+      for (const r of rows) run(body, c, r, out);
     }, "<!--wcs-]-->");
   }
 
@@ -362,7 +359,7 @@ class Compiler {
     }
     const branches = parts.map(([t, x]) => {
       const pattern = x.bindingType === "else" ? null : boundPattern(this.engine, x.statePathName, at.list);
-      return { pattern, shown: pattern && this.reader(pattern, buildFilters(x.outFilters)), ops: this.body(t, at, at.list) };
+      return { pattern, shown: pattern && this.reader(pattern, buildFilters(x.outFilters)), ops: join(this.body(t, at, at.list)) };
     });
     const region: Op = (c, row, out) => {
       let k: number;
@@ -503,6 +500,18 @@ class Compiler {
     if (writes.length === 0 && !option) {
       ops.push(`<${tag}${writeAttrs(attrsOf(own))}>`, ...kids);
       if (!isVoid(n)) ops.push(`</${tag}>`);
+      return;
+    }
+    // (only the content is bound: the tags are the same every time)
+    if (!option && !isVoid(n) && specs.every((s) => s.kind === K_EVENT || (s.kind === K_PROP && isContent(s.name))) && writes.length === 1) {
+      const el = new Drawn(own);
+      ops.push(`<${tag}${writeAttrs(el.attrs)}>`, (c, row, out) => {
+        this.apply(c, row, el, writes);
+        if (el.content !== null) out.push(el.content);
+        else run(kids, c, row, out);
+        // (kept with the page: not what a render put in it)
+        el.content = null;
+      }, `</${tag}>`);
       return;
     }
     const disabled = hasAttr(n, "disabled");
