@@ -3,7 +3,7 @@
 
 [日本語](./server-lite-page-design.ja.md)
 
-- **Status**: a proposal (2026-12-29). Nothing is built. §8 has what the author is asked to decide.
+- **Status**: §8 was decided on 2026-12-29, as recommended. `compile` and `page.render` are built (5.4, not released yet; the [README](../packages/server-lite/README.md#read-the-page-once-compile) says how to use them). `revive` (§4) is not.
 - **In one line**: read the page's HTML and its state once, at start, and give each request only its data. What was read can be saved to a file, and a saved page is drawn with neither the HTML parser nor the code parser.
 - **Based on**: a prototype of 2026-12-29. The numbers were measured on it (Node 22), not on product code.
 
@@ -42,9 +42,9 @@ const page = compile(`
 app.get("/orders", async (c) => c.html(layout(await page.render({ seed: { orders: await db.orders() } }))));
 ```
 
-- `compile(html, { states, elements })` is synchronous. A page it cannot draw throws the `UnsupportedPageError` of `renderToString`, with reasons and places — at start, not at the first request.
+- `compile(html, { states, elements })` is synchronous. A page it cannot draw throws the `UnsupportedPageError` of `renderToString`, with reasons and places — at start, not at the first request. Two things wait for `render`: a page with a package that prepares from the URL (the router), whose drawing depends on the route, and the `{{ }}` of a page whose root state is a data block, whose `$behavior` says whether they are read.
 - A key of `states` is the text of `<wcs-state src>` as written. No URL is resolved and no file is read, so `baseUrl`, `baseHref` and `resolveModule` are not needed here. A `src` that `states` lacks is a reason not to draw.
-- In `page.render(data, { url, baseUrl, timeoutMs })`, `data` holds a value for each `<script type="application/json" id="…">`, by its id. The page has the block empty. `render` turns the value into JSON and escapes its `<`, so nobody can forget to.
+- In `page.render(data, { url, baseUrl, timeoutMs })`, `data` holds a value for each `<script type="application/json" id="…">`, by its id. The page has the block empty. `render` turns the value into JSON and escapes its `<`, so nobody can forget to. A block in a `<template>`, in an `<svg>` or in an element with a binding is refused: its text is not written as it is there.
 - An empty block without data is an error, and so is data whose id the page lacks: a mistake made on one side does not become an empty page.
 - The rest of the HTML is the same for every render. A value that changes is bound from the state. What is around the page (`<head>`, the common frame) is written by the caller, as now.
 
@@ -55,7 +55,7 @@ The HTML is what `renderToString` gives for the page with the same data written 
 The state's object is evaluated once, at start, and every request refers to the same one. The engine writes into its state, so using that object would show one user's data on the next user's page. Each render gets a copy.
 
 - It is copied as `createHeadlessState` does ([headless-state-design.md](./headless-state-design.md)): accessors as they are, objects and arrays at every depth, and class instances, `Date`s and functions shared. The same function is used, not a second one.
-- `data` is copied too: a render does not change what the caller keeps in a cache.
+- `data` is not copied. The state is parsed from the JSON written in the page, so a render does not change what the caller keeps in a cache, and a `Date` or an `undefined` is on the server what the browser will read.
 
 `renderToString` evaluates the module again for each render. Because of that difference, some code does not suit this use:
 
@@ -63,10 +63,13 @@ The state's object is evaluated once, at start, and every request refers to the 
 |---|---|---|
 | writes to a top-level variable (`let n = 0`) | new for each render | **shared between requests** |
 | reads `crypto.randomUUID()` or the time while evaluated | for each render | once, at start |
+| holds a `Map`, a `Set`, a `Date` or a class's instance, and changes it | new for each render | **shared between requests** |
+| names its own object (`const s = { … }`, then `s.a`) | the object drawn | the original, not the copy drawn |
 | reads `location` | made from `url` | cannot be given: a `ReferenceError` |
-| reads a DOM name such as `document` | refused before drawing | a `ReferenceError` while drawing |
+| reads a DOM name such as `document` | refused before drawing | a `ReferenceError` while drawing (`typeof document` is `undefined`) |
+| reads `this.$stateElement` | refused before drawing | `undefined` |
 
-The first row can mix users' data. It cannot be seen in an imported object, so the documentation says it right under the example. To find the last two early, give the same page and file to `checkPage()` in a test: it reads the code, as now.
+The rows in bold can mix users' data. The first cannot be seen in an imported object, so the documentation says them right under the example. To find the last three early, give the same page and file to `checkPage()` in a test: it reads the code, as now.
 
 ## 4. A saved page
 
@@ -102,7 +105,7 @@ const page = revive(saved, { states: { "/state/orders.js": orders } });
 
 One PR each. An entry is added, so they go in a minor (5.4).
 
-## 8. To decide
+## 8. Decided (2026-12-29: as recommended)
 
 | | Recommended | Otherwise |
 |---|---|---|

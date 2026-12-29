@@ -79,12 +79,13 @@ describe("入口ごとの export が 3.3 と同じ", () => {
     expect([...v4].sort()).toEqual([["HeadlessState", "type"], ["createHeadlessState", "value"]]);
   }, TS_TIMEOUT);
 
+  // 5.4: `copyState`, for server-lite's `compile` (docs/server-lite-page-design.md §3)
   it("5.2 は入口 string を足す（DOM なしでページの HTML を書く。@wcstack/server-lite のもの）", () => {
     const v4 = exportsOf(join(ROOT, "src/string.ts"));
     expect([...v4].sort()).toEqual([
       ["CompiledPage", "type"], ["DrawOptions", "type"], ["PageElements", "type"], ["ParseContent", "type"], ["ParsedNode", "type"],
       ["Reason", "type"], ["StateSource", "type"], ["StringElements", "type"],
-      ["UnsupportedPageError", "value"], ["VolumeState", "type"], ["compilePage", "value"], ["drawPage", "value"],
+      ["UnsupportedPageError", "value"], ["VolumeState", "type"], ["compilePage", "value"], ["copyState", "value"], ["drawPage", "value"],
     ]);
   }, TS_TIMEOUT);
 

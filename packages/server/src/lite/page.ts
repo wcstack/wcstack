@@ -7,11 +7,11 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compilePage, type CompiledPage, type PageElements, type ParsedNode, type Reason, type StateSource, type StringElements } from '@wcstack/state/string';
+import type { CompiledPage, ParsedNode, Reason, StateSource, StringElements } from '@wcstack/state/string';
 import { parseFragment } from 'parse5';
 import { countBlocks, putBack, takeApart } from './dataBlocks';
-import { recent } from './recent';
-import { VERSION } from '../version';
+import { planPage, type Plan } from './plan';
+import { recent, type Recent } from './recent';
 import { readStateModule, type ModuleReading, type ReadModule } from './stateModule';
 
 /** `renderToString` と `checkPage` が共に読むもの */
@@ -34,10 +34,10 @@ export interface PageOptions {
   elements?: readonly StringElements[];
 }
 
-const parse = (html: string): ParsedNode => parseFragment(html, { sourceCodeLocationInfo: true }) as unknown as ParsedNode;
-const parseContent = (context: ParsedNode, html: string): ParsedNode => parseFragment(context as never, html, {}) as unknown as ParsedNode;
+export const parse = (html: string): ParsedNode => parseFragment(html, { sourceCodeLocationInfo: true }) as unknown as ParsedNode;
+export const parseContent = (context: ParsedNode, html: string): ParsedNode => parseFragment(context as never, html, {}) as unknown as ParsedNode;
 /** 読んだページと、その描き方。描き方は、同じ HTML でも、出すルートごとに違う */
-const pages = recent<{ root: ParsedNode; blocks: number; compiled: ReturnType<typeof recent<CompiledPage>> }>();
+const pages = recent<{ root: ParsedNode; blocks: number; compiled: Recent<CompiledPage> }>();
 
 /** 状態のモジュール: 本文から分かることと、読んだ所 */
 export interface StateCode extends ReadModule {
@@ -145,44 +145,12 @@ async function readSource(from: StateSource, options: PageOptions, members: Read
   return out;
 }
 
-function readPage(html: string, { elements = [], url, baseHref }: PageOptions): { requests: unknown[]; unread: Reason[]; blocks: number; compile(mustache: boolean): CompiledPage } {
+function readPage(html: string, options: PageOptions): Plan & { blocks: number } {
   const { root, blocks, compiled } = pages(html, () => {
     const root = parse(html);
     return { root, blocks: countBlocks(root), compiled: recent() };
   });
-  const request = { url: url === undefined ? null : new URL(url), baseHref: baseHref ?? null };
-  const unread: Reason[] = [];
-  const prepared = elements.map((given) => {
-    accept(given);
-    try {
-      return given.prepare?.(root, request) ?? NOTHING;
-    } catch (error) {
-      unread.push({ message: (error as Error).message, line: null, column: null });
-      return null;
-    }
-  });
-  // 読めなかったパッケージの要素は、ここでは描かない（理由が 1 つはあるので、このページは出ない）
-  const read = elements.flatMap((given, i): PageElements[] => (prepared[i] === null ? [] : [{ elements: given, reading: prepared[i].reading }]));
-  const key = elements.map((given, i) => [given.package, prepared[i]?.key ?? null]);
-  return {
-    requests: prepared.map((p) => p?.request),
-    unread,
-    blocks,
-    compile: (mustache) => compiled(JSON.stringify([mustache, key]), () => compilePage(root, parseContent, read, mustache)),
-  };
-}
-
-const NOTHING = { key: '', reading: undefined, request: undefined };
-const line = (version: string): string => version.split('.', 2).join('.');
-
-/** 要素の約束は公開の API ではなく、版とともに変わる。同じ版（major.minor）のものだけを受け取る */
-function accept(given: StringElements): void {
-  if (given?.protocol !== 'wcstack-string-elements') {
-    throw new TypeError('[@wcstack/server] "elements" takes what @wcstack/fetch/server-lite and @wcstack/router/server-lite export (fetchElements, routerElements).');
-  }
-  if (line(given.release) !== line(VERSION)) {
-    throw new Error(`[@wcstack/server] ${given.package} is ${given.release} and @wcstack/server is ${VERSION}: install the same version of both.`);
-  }
+  return { blocks, ...planPage(root, parseContent, compiled, options) };
 }
 
 export const isJson = (url: URL): boolean => /\.json(?:[?#]|$)/.test(url.href);

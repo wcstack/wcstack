@@ -18,7 +18,7 @@ export class Budget {
         promise,
         new Promise<never>((_resolve, reject) => {
           this.timer = setTimeout(() => reject(new Error(
-            `[@wcstack/server-lite] renderToString timed out after ${this.ms} ms: the state did not load, or its $connectedCallback did not end. ` +
+            `[@wcstack/server-lite] The render timed out after ${this.ms} ms: the state did not load, or its $connectedCallback did not end. ` +
             'Raise or disable the limit with the "timeoutMs" option.',
           )), this.ms);
           this.timer.unref?.();

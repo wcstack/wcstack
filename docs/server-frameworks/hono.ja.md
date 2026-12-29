@@ -191,6 +191,7 @@ app.get("/orders", async (c) => c.html(await ordersPage(c.req.path, await readOr
 - **ブラウザーの wcstack は、`@wcstack/server` と同じ major.minor にします。** 手順 1 の `<script>` には、`@5` の代わりにその版を書きます。
 - **`$connectedCallback` はサーバーで動き、ブラウザーでは動きません。** 注文一覧のページにはありません。手順 3 のフォームはそこで `document` を読むので、今のままにします。HTML はもともと揃っています。
 - **DOM を使わない描画**は 5.2 から。`renderer: "auto"` は、描けるページを文字列で短い時間で描き、ほかは今までどおり描きます。このページは、手順 2 の `mount=` があるので、5.2 までは後者です。5.3 からは文字列で描きます。[どのページが描けるか](../../packages/server/README.ja.md#dom-を使わない描画)。その描き方のサイトの例は [examples/ssr-news](../../examples/ssr-news/README.md) です。
+- **ページを 1 度だけ読む**こともできます。5.4（未リリース）から。[`@wcstack/server-lite`](../../packages/server-lite/README.ja.md#ページを-1-度だけ読む-compile) の `compile()` が、このページと状態を起動時に読み、`page.render({ … })` にはリクエストごとのデータだけを渡します。ページの中の値は、テンプレートではなく状態から出します。import した状態の何がリクエストの間で共有されるかを、そこで読んでください。
 - 5.1 までは、このページでコンソールに `[wcs/rendered-copy]` が出ます。誤った警告で、ページは動きます。
 
 使用例に組み込み、Chromium で確かめました。リポジトリの使用例には入れていません。

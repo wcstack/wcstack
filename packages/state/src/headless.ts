@@ -13,6 +13,7 @@
  * lifecycle callback runs.
  */
 import type { WcsThis } from "./public/defineState";
+import { copyState } from "./copy";
 import { Engine } from "./engine";
 import { DirtyStrategy } from "./strategy/dirty";
 import { chain, first, hooks, installFeatures, known, type Hooks } from "./hooks";
@@ -45,34 +46,6 @@ export interface HeadlessState<T> {
 const changed = new WeakMap<Engine, () => void>();
 const settled = (engine: Engine): void => changed.get(engine)?.();
 
-/** Copies what `from` holds itself into `out`: accessors as they are, values through `copy`, writable (a frozen definition's too). */
-function fill<O extends object>(out: O, from: object, seen: Map<object, object>): O {
-  for (const key of Reflect.ownKeys(from)) {
-    // (an array's: set by its elements, but for the empty places at its end)
-    if (key === "length" && Array.isArray(from)) {
-      (out as unknown as unknown[]).length = from.length;
-      continue;
-    }
-    const d = Object.getOwnPropertyDescriptor(from, key)!;
-    Object.defineProperty(out, key, "value" in d ? { value: copy(d.value, seen), writable: true, enumerable: d.enumerable, configurable: true } : d);
-  }
-  return out;
-}
-
-/** Plain objects and arrays at every depth; anything else (a class's instance, a Date, a function) is shared. */
-function copy(value: unknown, seen: Map<object, object>): unknown {
-  if (value === null || typeof value !== "object") return value;
-  const proto = Object.getPrototypeOf(value);
-  const list = Array.isArray(value);
-  if (!list && proto !== Object.prototype && proto !== null) return value;
-  let out = seen.get(value);
-  if (out === undefined) {
-    seen.set(value, (out = list ? [] : (Object.create(proto) as object)));
-    fill(out, value, seen);
-  }
-  return out;
-}
-
 /** `this.$afterRender(fn)` in a method: taken and never run, as in a server render — nothing is drawn. */
 const afterRender: NonNullable<Hooks["dollar"]> = (_engine, key) => (key === "$afterRender" ? () => {} : undefined);
 let installed = false;
@@ -95,8 +68,7 @@ export function createHeadlessState<T extends Record<string, any>>(definition: T
   }
   hooks.explain = explain;
   hooks.render = render;
-  const own = fill(Object.create(Object.getPrototypeOf(definition)) as Record<string, any>, definition, new Map());
-  const engine = new Engine(own, new DirtyStrategy());
+  const engine = new Engine(copyState(definition), new DirtyStrategy());
   const state = engine.proxy as WcsThis<T>;
   const listeners = new Set<() => void>();
   let version: object = {};
