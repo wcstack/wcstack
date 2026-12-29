@@ -1,5 +1,5 @@
-# examples/server-frameworks: the same app on Hono, Django, Rails and Laravel, with e2e/tests/server-frameworks.spec.ts
-# run over each. Apart from e2e.yml, whose machines would otherwise install three more languages for one spec.
+# examples/server-frameworks: the same app on Hono, Django, Rails and Laravel (PHP, Go, Rust), with e2e/tests/server-frameworks.spec.ts
+# run over each. Apart from e2e.yml, whose machines would otherwise install five more languages for one spec.
 # The pages run the committed packages/wcstack/dist — the last release, as a reader of the guide gets it.
 name: Server frameworks
 
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [hono, django, rails, laravel]
+        server: [hono, django, rails, laravel, laravel-go, laravel-rust]
     defaults:
       run:
         working-directory: examples/server-frameworks/${{ matrix.server }}
@@ -54,6 +54,27 @@ jobs:
       # PHP 8.3 and Composer are on the runner's image
       - if: matrix.server == 'laravel'
         run: composer setup --no-interaction
+      - if: matrix.server == 'laravel-go'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/server-frameworks/laravel-go/go.mod
+          cache-dependency-path: examples/server-frameworks/laravel-go/go.sum
+      - if: matrix.server == 'laravel-go'
+        run: go build -o app . && ./app key:generate
+      # the image's Rust may be behind: laravel-rust 0.7.0 needs 1.99
+      - if: matrix.server == 'laravel-rust'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - if: matrix.server == 'laravel-rust'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            examples/server-frameworks/laravel-rust/target
+          key: laravel-rust-${{ runner.os }}-${{ hashFiles('examples/server-frameworks/laravel-rust/Cargo.lock') }}
+      - if: matrix.server == 'laravel-rust'
+        run: cargo build --locked && ./target/debug/shop key:generate
       - working-directory: e2e
         run: npm ci && npx playwright install --with-deps chromium
       - working-directory: e2e

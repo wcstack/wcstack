@@ -11,8 +11,10 @@ Your server already renders the pages, checks the forms and knows who is logged 
 | Django | [server-frameworks/django.md](./server-frameworks/django.md) | [django/](../examples/server-frameworks/django/) |
 | Rails | [server-frameworks/rails.md](./server-frameworks/rails.md) | [rails/](../examples/server-frameworks/rails/) |
 | Laravel | [server-frameworks/laravel.md](./server-frameworks/laravel.md) | [laravel/](../examples/server-frameworks/laravel/) |
+| Laravel Go | [server-frameworks/laravel-go.md](./server-frameworks/laravel-go.md) | [laravel-go/](../examples/server-frameworks/laravel-go/) |
+| Laravel Rust | [server-frameworks/laravel-rust.md](./server-frameworks/laravel-rust.md) | [laravel-rust/](../examples/server-frameworks/laravel-rust/) |
 
-The four examples are the same small app, a coffee order, and pass the same browser tests ([README](../examples/server-frameworks/README.md)).
+The examples are the same small app, a coffee order, and pass the same browser tests ([README](../examples/server-frameworks/README.md)).
 
 ## Another server
 

@@ -1,0 +1,28 @@
+{% extends "layout" %}
+{% block title %}Order coffee beans{% endblock %}
+{% block body %}<script type="application/json" id="seed">{{ seed|tojson }}</script>
+    <wcs-state mount="page" state="seed"></wcs-state>
+    <wcs-state src="/order.js"></wcs-state>
+
+    {% if errors %}<ul class="error" role="alert">{% for field in errors %}{% for message in errors[field] %}<li>{{ message }}</li>{% endfor %}{% endfor %}</ul>{% endif %}
+
+    <form method="post" action="/orders">
+      {{ csrf_field() }}
+      <label>Name <input name="name" value="{{ old("name", "") }}" maxlength="50" autocomplete="name" required></label>
+      <table>
+        <thead><tr><th>Beans (100 g)</th><th class="number">Price</th><th>Bags</th><th class="number">Subtotal</th></tr></thead>
+        <tbody>
+          {% for item in items %}
+          <tr>
+            <td><label for="{{ item.id }}">{{ item.name }}</label></td>
+            <td class="number">¥{{ item.price|comma }}</td>
+            <td><input type="number" id="{{ item.id }}" name="quantities[]" value="{{ item.quantity }}" min="0" max="{{ item.stock }}"
+                       data-wcs="value#init=none: page.items.{{ loop.index0 }}.quantity"></td>
+            <td class="number">¥<span data-wcs="textContent: page.items.{{ loop.index0 }}.subtotal|locale(en-US)">{{ item.subtotal|comma }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p>Total <strong>¥<output data-wcs="textContent: total|locale(en-US)">{{ total|comma }}</output></strong></p>
+      <button data-wcs="disabled: isEmpty">Place the order</button>
+    </form>{% endblock %}

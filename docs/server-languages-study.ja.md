@@ -178,7 +178,7 @@ manifest が無いと、空の一覧では正しい束縛にも警告が出て�
 勧める順に並べる。
 
 1. **Node 以外で動くファイルを `server-lite` に足す。** 作者が 2026-12-29 に、Rails の研究の問いへの答えとして選んだ。3 の条件を満たす形を勧める。
-2. **Laravel Go と Laravel Rust のガイドを足すか。** アプリはできていて、テストも通る。どちらもベータで、正式版までに変わりうる。Go のコメントの件は、`markup-1` の文書にも要る。
+2. **Laravel Go と Laravel Rust のガイド。** 作者が 2026-12-29 に選び、足した（[Go](./server-frameworks/laravel-go.ja.md)、[Rust](./server-frameworks/laravel-rust.ja.md)）。どちらもベータなので、正式版が出たら見直す。
 3. **PHP の Laravel 用のパッケージ。** FFI を使えない環境があるので急がない。今は `markup-1` か、隣に置いた Node を勧める。
 
 ## 6. 確かめていないこと

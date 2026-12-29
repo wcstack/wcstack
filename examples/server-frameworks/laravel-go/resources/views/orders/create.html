@@ -1,0 +1,28 @@
+{{template "layout" .}}
+{{define "title"}}Order coffee beans{{end}}
+{{define "content"}}{{template "seed" .Seed}}
+    <wcs-state src="/order.js"></wcs-state>
+
+    {{with errors}}<ul class="error" role="alert">{{range .}}{{range .Messages}}<li>{{.}}</li>{{end}}{{end}}</ul>{{end}}
+
+    <form method="post" action="{{route "orders.store"}}">
+      {{csrfField}}
+      <label>Name <input name="name" value="{{old "name"}}" maxlength="50" autocomplete="name" required></label>
+      <table>
+        <thead><tr><th>Beans (100 g)</th><th class="number">Price</th><th>Bags</th><th class="number">Subtotal</th></tr></thead>
+        <tbody>
+          {{range $i, $item := .Items}}
+          <tr>
+            <td><label for="{{.ID}}">{{.Name}}</label></td>
+            <td class="number">¥{{comma .Price}}</td>
+            <td><input type="number" id="{{.ID}}" name="quantities[]" value="{{.Quantity}}" min="0" max="{{.Stock}}"
+                       data-wcs="value#init=none: page.items.{{$i}}.quantity"></td>
+            <td class="number">¥<span data-wcs="textContent: page.items.{{$i}}.subtotal|locale(en-US)">{{comma .Subtotal}}</span></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      <p>Total <strong>¥<output data-wcs="textContent: total|locale(en-US)">{{comma .Total}}</output></strong></p>
+      <button data-wcs="disabled: isEmpty">Place the order</button>
+    </form>{{end}}
+

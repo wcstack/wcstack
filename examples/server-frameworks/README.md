@@ -1,8 +1,8 @@
-# The same app on Hono, Django, Rails and Laravel
+# The same app on Hono, Django, Rails and Laravel (PHP, Go, Rust)
 
 **日本語版**: [README.ja.md](./README.ja.md)
 
-A small coffee order app, written once per server, for the guides: [Hono](../../docs/server-frameworks/hono.md) · [Django](../../docs/server-frameworks/django.md) · [Rails](../../docs/server-frameworks/rails.md) · [Laravel](../../docs/server-frameworks/laravel.md). `order.js`, `orders.js` and `style.css` are the same files in all four: only the templates and the server code differ.
+A small coffee order app, written once per server, for the guides: [Hono](../../docs/server-frameworks/hono.md) · [Django](../../docs/server-frameworks/django.md) · [Rails](../../docs/server-frameworks/rails.md) · [Laravel](../../docs/server-frameworks/laravel.md) · [Laravel Go](../../docs/server-frameworks/laravel-go.md) · [Laravel Rust](../../docs/server-frameworks/laravel-rust.md). `order.js`, `orders.js` and `style.css` are the same files in all of them: only the templates and the server code differ.
 
 | Page | What the server does | What wcstack adds |
 |---|---|---|
@@ -19,6 +19,10 @@ A visitor's last ten orders are kept in the session, so there is no database to 
 | [`django/`](django/) | Python 3.12 | `pip install -r requirements.txt && python manage.py runserver` | :8000 |
 | [`rails/`](rails/) | Ruby 3.2 | `bundle install && bin/rails server` | :3000 |
 | [`laravel/`](laravel/) | PHP 8.3, Composer | `composer setup && php artisan serve` | :8000 |
+| [`laravel-go/`](laravel-go/) | Go 1.27 | `go run . key:generate && go run .` | :8000 |
+| [`laravel-rust/`](laravel-rust/) | Rust 1.99 | `cargo run -- key:generate && cargo run` | :8000 |
+
+Laravel Go and Laravel Rust are in beta (0.7.0 here). The first `cargo run` compiles for some minutes.
 
 ## Where to look
 
@@ -30,6 +34,14 @@ A visitor's last ten orders are kept in the session, so there is no database to 
 | Validation | `server.js` | `shop/forms.py` | `app/models/order.rb` | `app/Http/Controllers/OrderController.php` |
 | State files | `public/` | `shop/static/shop/` | `app/javascript/` | `public/` |
 
+| | Laravel Go | Laravel Rust |
+|---|---|---|
+| Layout: loads wcstack | `resources/views/layout.html` | `resources/views/layout.html` |
+| The form | `resources/views/orders/create.html` | `resources/views/orders/create.html` |
+| The list | `resources/views/orders/index.html` | `resources/views/orders/index.html` |
+| Validation | `handlers/orders/orders.go` | `src/http/handlers/orders.rs` |
+| State files | `public/` | `public/` |
+
 These are development set-ups: set a secret of your own and turn debugging off before putting one on the internet.
 
 ## Test
@@ -39,3 +51,5 @@ These are development set-ups: set a secret of your own and turn debugging off b
 ```bash
 cd e2e && SERVER_FRAMEWORKS=hono,django npm test -- server-frameworks
 ```
+
+Build the last two first: `go build -o app .` in `laravel-go/`, `cargo build` in `laravel-rust/`.
