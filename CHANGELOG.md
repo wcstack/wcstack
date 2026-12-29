@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Fixed
+
+- `@wcstack/storage`: **an error raised while another tab's value is being told stays.** A save that failed inside the `rejected` change (`wcs-storage:rejected-changed`) of a value from another tab — a full quota, a value JSON cannot write — had its `error` and `errorInfo` cleared right after, so it looked saved; an invalid `type` given there was lost in the same way.
+
 ## [5.2.1] — 2026-12-29
 
 **5.2 is about the server: pages drawn without a DOM, lists that Rails, Django or Laravel drew, and a page that lives with Turbo.** Two packages are new (`@wcstack/turbo`, `@wcstack/server-lite`), nothing that 5.0 and 5.1 document is removed, and no default changes. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.2.0 carries the lint changes below.
