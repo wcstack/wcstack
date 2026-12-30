@@ -16,7 +16,7 @@ import './setup';
 /**
  * 素のフラグメントへのリンク（`<a href="#main">` — スキップリンク）はページの中の移動
  * （docs/seam-apps.md、city-library）。`<base href="/">` の下では `#main` が `/#main` へ解決され、
- * `/search?q=a` で押すとホームのルートへ移っていた。
+ * `/search?q=a` で押すとホームのルートへ移っていた。navigate イベントの経路は navigateEvent.test.ts。
  */
 
 let originalLocation: Location;
@@ -187,22 +187,6 @@ describe('navigateToFragment', () => {
   });
 });
 
-/** navigate イベント（Navigation API）の mock */
-function navEvent(overrides: Record<string, unknown> = {}) {
-  return {
-    canIntercept: true,
-    cancelable: true,
-    hashChange: false,
-    downloadRequest: null,
-    navigationType: 'push',
-    destination: { url: 'http://localhost/#main' },
-    sourceElement: null as Element | null,
-    preventDefault: vi.fn(),
-    intercept: vi.fn(),
-    ...overrides,
-  };
-}
-
 function routerAt(basename = ''): Router {
   const router = document.createElement('wcs-router') as Router;
   (router as any)._basename = basename;
@@ -212,167 +196,6 @@ function routerAt(basename = ''): Router {
   (router as any)._hasCommitted = true;
   return router;
 }
-
-describe('Router: navigate イベントの経路（Navigation API）', () => {
-  it('<base> が別のページへ解決したスキップリンク: 取り消して今のページのフラグメントへ移り、ルートは動かない', () => {
-    const router = routerAt();
-    const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-    const main = element('<main id="main"></main>');
-    const skip = element('<a href="#main">skip</a>');
-    const event = navEvent({ sourceElement: skip });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.preventDefault).toHaveBeenCalled();
-    expect(event.intercept).not.toHaveBeenCalled();
-    expect(assign).toHaveBeenCalledWith('http://localhost/search?q=a#main');
-    expect(applySpy).not.toHaveBeenCalled();
-    expect(main.getAttribute('tabindex')).toBe('-1');
-    expect(document.activeElement).toBe(main);
-  });
-
-  it('ブラウザが今のページのフラグメントへ移すもの（hashChange）はそのまま通し、フォーカスだけ移す', () => {
-    const router = routerAt();
-    const main = element('<main id="main"></main>');
-    const skip = element('<a href="#main">skip</a>');
-    const event = navEvent({
-      sourceElement: skip,
-      hashChange: true,
-      destination: { url: 'http://localhost/search?q=a#main' },
-    });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(event.intercept).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(main);
-  });
-
-  it('今の URL と同じフラグメントへもう一度（hashChange は false で来る）: そのまま通し、フォーカスを移す', () => {
-    at('http://localhost/search?q=a#main');
-    const router = routerAt();
-    const main = element('<main id="main"></main>');
-    const event = navEvent({
-      sourceElement: element('<a href="#main">skip</a>'),
-      navigationType: 'replace',
-      destination: { url: 'http://localhost/search?q=a#main' },
-    });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(event.intercept).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(main);
-  });
-
-  it('リンクの無い、今の URL のフラグメントへのナビゲーション（移し直した 2 度目）も受けない — 受けるとブラウザがスクロールしない', () => {
-    at('http://localhost/search?q=a#main');
-    const router = routerAt();
-    const event = navEvent({ navigationType: 'replace', destination: { url: 'http://localhost/search?q=a#main' } });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.intercept).not.toHaveBeenCalled();
-  });
-
-  it('フラグメントの無い今の URL へのナビゲーションは従来どおり受ける（same-match）', () => {
-    const router = routerAt();
-    const event = navEvent({ navigationType: 'replace', destination: { url: 'http://localhost/search?q=a' } });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.intercept).toHaveBeenCalled();
-  });
-
-  it('leaveConfirm があっても聞かない（ページを離れない）', () => {
-    const router = routerAt();
-    router.setAttribute('leave-confirm', 'Discard?');
-    const confirmSpy = vi.fn(() => false);
-    const originalConfirm = (window as any).confirm;
-    (window as any).confirm = confirmSpy;
-    try {
-      element('<main id="main"></main>');
-      const event = navEvent({ sourceElement: element('<a href="#main">skip</a>') });
-
-      (router as any)._onNavigateFunc(event);
-
-      expect(confirmSpy).not.toHaveBeenCalled();
-      expect(assign).toHaveBeenCalledWith('http://localhost/search?q=a#main');
-    } finally {
-      (window as any).confirm = originalConfirm;
-    }
-  });
-
-  it('今のページを受け持たない router（basename の外）は何もしない — 受け持つ router が動く', () => {
-    const router = routerAt('/admin');
-    const event = navEvent({ sourceElement: element('<a href="#main">skip</a>') });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(event.intercept).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  it('別のページのフラグメントへのリンク（/faq#x）はルートの遷移のまま', () => {
-    const router = routerAt();
-    const event = navEvent({
-      sourceElement: element('<a href="/faq#x">faq</a>'),
-      destination: { url: 'http://localhost/faq#x' },
-    });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.intercept).toHaveBeenCalled();
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  it('別の文書のリンク・リンクでない sourceElement（フォームの送信ボタン）は数えない', () => {
-    const router = routerAt();
-    const foreign = document.implementation.createHTMLDocument('other').createElement('a');
-    foreign.setAttribute('href', '#main');
-    const fromForeign = navEvent({ sourceElement: foreign, destination: { url: 'http://localhost/' } });
-    (router as any)._onNavigateFunc(fromForeign);
-    expect(fromForeign.intercept).toHaveBeenCalled();
-
-    const button = element('<button>send</button>');
-    const fromButton = navEvent({ sourceElement: button, destination: { url: 'http://localhost/results' } });
-    (router as any)._onNavigateFunc(fromButton);
-    expect(fromButton.intercept).toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  it('リンクの無いフラグメントのナビゲーション（location.hash・戻る / 進む）はブラウザのまま', () => {
-    const router = routerAt();
-    const event = navEvent({
-      hashChange: true,
-      navigationType: 'traverse',
-      destination: { url: 'http://localhost/search?q=a' },
-    });
-
-    (router as any)._onNavigateFunc(event);
-
-    expect(event.intercept).not.toHaveBeenCalled();
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  it('download のリンク・ページが取り消したナビゲーションには触らない', () => {
-    const router = routerAt();
-    const skip = element('<a href="#main" download>skip</a>');
-    const download = navEvent({ sourceElement: skip, downloadRequest: '' });
-    (router as any)._onNavigateFunc(download);
-    const prevented = navEvent({ sourceElement: skip, defaultPrevented: true });
-    (router as any)._onNavigateFunc(prevented);
-
-    expect(download.preventDefault).not.toHaveBeenCalled();
-    expect(prevented.preventDefault).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-  });
-});
 
 /** click イベントの mock（合成パスはリンクから window まで） */
 function clickOn(target: Element, overrides: Record<string, unknown> = {}) {
