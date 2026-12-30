@@ -193,6 +193,8 @@ export class StateHub {
     if (!key) throw new Error(`"${list}" needs $listKeys`);
     return this["session"](user)["push"](this.adder, ++this.added, [["~", list.split("."), key, [], rows.map((r) => [null, this.boundary.give(`${list}.*`, r, this.lost)])]]);
   }
+  /** Whether `v` is as access.shape says at `path`: what was kept before the shape was changed may not be. */
+  "fits"(path: string, v: unknown): boolean { let fits = true; this.boundary.give(path, clone(v), () => { fits = false; }); return fits; }
   "read"<R>(fn: (s: any) => R): R { return fn(this.engine.proxy); }
   /**
    * Changes the state as one job: all of it is saved and sent, or none of it stays. Returns what `fn` returned once it is

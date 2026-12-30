@@ -1,7 +1,7 @@
 export default {
-  $remote: { paths: ["products", "cart"], commands: ["useCoupon", "order"], status: "sync" },
-  $listKeys: { products: "id", "cart.items": "id", "cart.orders": "id" },
-  products: [], cart: { items: [], discount: 0, orders: [] }, coupon: null, sync: null,
+  $remote: { paths: ["products", "cart", "orders"], commands: ["useCoupon", "order"], status: "sync" },
+  $listKeys: { products: "id", "cart.items": "id", orders: "id" },
+  products: [], cart: { items: [], discount: 0 }, orders: [], coupon: null, sync: null,
   code: "", error: null,
   get "cart.items.*.product"() { return this.products.find((p) => p.id === this["cart.items.*.id"]); },
   get "cart.items.*.name"() { return this["cart.items.*.product"]?.name ?? "（販売終了）"; },

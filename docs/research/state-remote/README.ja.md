@@ -61,10 +61,25 @@ export default {
 | `authenticate` | 書くと、ブラウザごとではなく、サインインした人ごとに1つの状態になる |
 
 - `write` は、書いてよいパスの一覧でも書けます（部屋に分けたアプリでも同じ）。ないパスは読み取り専用です。`"!cart.items.*.price"` のように `!` を付けると、その項目は変えることも、新しい行に入れて送ることもできません。
-- 片付けた状態は、`<wcs-server-file path="./data/{room}.json">` などに保存していれば、次に来たときに戻ります。保存先がなければ消えます。
+- 片付けた状態は、`<wcs-server-session>` などに保存していれば、次に来たときに戻ります。保存先がなければ消えます。
 - クッキーの値は、画面、ログ、ファイル名のどこにも出ません。`{room}` と `sync.user.id` は、そのハッシュです。
 - `localhost` 以外ではHTTPSが必要です。クッキーに `Secure` と `__Host-` を付けるためです。
 - `access.js` に、読まれない名前があると起動しません。
+
+### セッションの保存
+
+```html
+<wcs-server-session path="./data/session.db" days="30" data-wcs="value: cart"></wcs-server-session>
+```
+
+- つないだパスの値を、ブラウザごと（部屋に分けたアプリでは部屋ごと）に1行で、SQLiteの表に保存します。見ただけの人の行は作りません。
+- `days` の間、誰も来なかった行は消します。起動時と、動いている間は最大1時間おきに調べます。使用中の状態は消しません。
+- `state.js` に項目を足した後は、保存した値にない項目を初期値で補います。`access.js` の形に合わなくなった値は使わず、初期値から始めてログに残します。
+- 同じファイルを2つのプロセスで使えます。同時に変えたときは、先に書かれた値の上に変更をやり直します。
+- 1件の上限は `max`（既定 262,144 バイト）です。
+- 残すべき記録は入れません。`cart/` では、注文を `<wcs-server-sqlite>` の別の表に保存します。
+
+部屋に分けたアプリの `<wcs-server-sqlite>` には、`room-column`（行を部屋で分ける）か `shared`（全部の部屋で同じ行を見る）が必要です。どちらもないと起動しません。
 
 ```bash
 npm run start:cart   # クーポンは WCS2027
@@ -84,8 +99,9 @@ npm run test:cart    # 実ブラウザ。playwright が必要
 
 | タグ | 出力 | 入力 | 属性 |
 |---|---|---|---|
-| `<wcs-server-sqlite>` | `rows` | `rows` | `path`, `table`, `key`, `columns`, `index`, `room-column`, `poll` |
+| `<wcs-server-sqlite>` | `rows` | `rows` | `path`, `table`, `key`, `columns`, `index`, `room-column`, `shared`, `poll` |
 | `<wcs-server-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
+| `<wcs-server-session>` | `value` | `value` | `path`, `days`, `max`, `poll` |
 | `<wcs-server-uploads>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll` |
 | `<wcs-server-directory>` | `files` | なし | `path`, `url`, `accept`, `max-files`, `poll` |
 | `<wcs-server-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
@@ -218,7 +234,6 @@ npm run test:files    # 実ブラウザ。playwright が必要
 ## 分かっている限界
 
 - シングルモードで、クッキーのないブラウザが2つのタブを同時に開くと、先に開いた側が `sync.state` の `user-changed` で止まることがあります。読み直すと直ります。
-- シングルモードの保存先のファイルは、クッキーの期限が切れても残ります。古いものを消す仕組みはありません。
 
 - `<wcs-server-uploads>` は、送られたファイルのウイルス検査をしません。動画の途中からの再生（Range）と、途中からの再送もできません。
 

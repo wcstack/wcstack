@@ -41,41 +41,83 @@ function replaceFile(file, text) {
   } catch (e) { rmSync(part, { force: true }); throw e; }
 }
 
+const files = new Map();
 /**
- * `<wcs-server-sqlite path table key columns index>`: `rows` is the table, saved row by row before anyone sees a change. Bound to a list
+ * One connection for the same tag in every room: a visitor costs no open file. `made`: what is made of it once. Each member hears
+ * (`changed`) when another program, or a member it shares rows with, wrote.
+ */
+function joinFile(key, file, member, poll, make) {
+  let c = files.get(key);
+  if (!c) {
+    const db = new DatabaseSync(file, { timeout: 1000 });
+    try {
+      db.exec("PRAGMA journal_mode = WAL");
+      const version = db.prepare("PRAGMA data_version");
+      c = { db, live: new Set(), ...make(db) };
+      let seen = version.get().data_version;
+      const timer = setInterval(() => {
+        try { const v = version.get().data_version; if (v !== seen) { seen = v; for (const m of [...c.live]) m.changed(); } c.tick?.(); } catch (e) { console.error(e); }
+      }, poll);
+      c.leave = (m) => { c.live.delete(m); if (c.live.size) return; clearInterval(timer); db.close(); files.delete(key); };
+    } catch (e) { db.close(); throw e; }
+    files.set(key, c);
+  }
+  c.live.add(member);
+  return c;
+}
+/** All that `write` does, or none of it. Nobody else writes from its start on. */
+function together(db, write) {
+  try { db.exec("BEGIN IMMEDIATE"); write(); db.exec("COMMIT"); } catch (e) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    if (e.stale || e.reason) throw e;
+    throw Object.assign(e, { reason: (e.errcode & 0xff) === 19 ? "constraint" : "unavailable" });
+  }
+}
+
+/**
+ * `<wcs-server-sqlite path table key columns index room-column shared>`: `rows` is the table, saved row by row before anyone sees a change. Bound to a list
  * of `$remote.windows` the table is never read whole. What it refuses never happened: it throws `{ reason }` (a word for the
  * page; the message is the log's), or `{ stale }` when a row is not what it was read as: the change is then done again.
  */
 export class Sqlite extends Component {
-  static attributes = ["path", "table", "key", "columns", "index", "poll", "room-column"];
+  static attributes = ["path", "table", "key", "columns", "index", "poll", "room-column", "shared"];
   static wcBindable = { ...declare(["rows"], ["rows"]), properties: [{ name: "rows", event: "wcs-server:rows", getter: (e) => e.target.rows }] };
   static tables = { rows: { find: "find", get: "get", save: "save" } };
-  #db; #sql; #cols; #key; #seen; #timer; #room; #from; #texts = new Map();
-  constructor({ path, table, key = "id", columns, index = "", poll = "500", "room-column": roomColumn }, { dir, room }) {
+  #db; #sql; #cols; #key; #room; #from; #texts; #file;
+  /** What the tag says, looked at and nothing made. */
+  static check({ path, table, key = "id", columns = "", index = "", poll = "500", "room-column": roomColumn, shared }, { dir, room }) {
+    const no = (why) => { throw new Error(`<wcs-server-sqlite table="${table}">: ${why}`); };
+    const cols = columns.split(/,(?![^(]*\))/).map((c) => { const [name, type] = c.trim().split(/\s+/); return { name, bool: type === "boolean" }; });
+    const names = cols.map((c) => c.name), indexes = index.split(";").filter((x) => x.trim()).map((x) => x.split(",").map((n) => n.trim()));
+    for (const n of [table, key, ...(roomColumn ? [roomColumn] : []), ...names, ...indexes.flat()]) if (!NAME.test(n ?? "")) no(`"${n}" is not a name`);
+    if (!(+poll > 0)) no("poll is a number");
+    if (room && !roomColumn && shared === undefined) no("every room would have every row: room-column, or shared");
+    if (roomColumn && (!room || shared !== undefined)) no(room ? "room-column or shared, not both" : "room-column: this app has no rooms");
+    return { file: place("wcs-server-sqlite", path, { dir, room: null }, false), table, key, columns, cols, names, indexes, roomColumn, poll: +poll };
+  }
+  constructor(attrs, where) {
     super();
-    this.#cols = columns.split(/,(?![^(]*\))/).map((c) => { const [name, type] = c.trim().split(/\s+/); return { name, bool: type === "boolean" }; });
-    const names = this.#cols.map((c) => c.name), indexes = index.split(";").filter((x) => x.trim()).map((x) => x.split(",").map((n) => n.trim()));
-    for (const n of [table, key, ...(roomColumn ? [roomColumn] : []), ...names, ...indexes.flat()]) if (!NAME.test(n)) throw new Error(`<wcs-server-sqlite>: "${n}" is not a name`);
+    const { file, table, key, columns, cols, names, indexes, roomColumn, poll } = Sqlite.check(attrs, where);
     // one table for every room: each reads and writes its own rows only, whatever key a page sends
     const all = roomColumn ? [...names, roomColumn] : names, own = roomColumn ? `${roomColumn} = ?` : "1";
-    this.#room = roomColumn ? [room] : [];
+    this.#cols = cols;
+    this.#room = roomColumn ? [where.room] : [];
     this.#key = key;
     this.#from = `FROM ${table} WHERE ${own}`;
-    this.#db = new DatabaseSync(resolve(dir, path), { timeout: 1000 });
-    this.#db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${key}))`);
-    // (the room first, the key last: as the queries filter and sort)
-    for (const x of indexes) this.#db.exec(`CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...x, key]})`);
-    this.#sql = {
-      all: this.#db.prepare(`SELECT ${names} ${this.#from} ORDER BY rowid`),
-      one: this.#db.prepare(`SELECT ${names} ${this.#from} AND ${key} = ?`),
-      put: this.#db.prepare(`INSERT INTO ${table} (${all}) VALUES (${all.map(() => "?")}) ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}${roomColumn ? ` WHERE ${table}.${roomColumn} = excluded.${roomColumn}` : ""}`),
-      del: this.#db.prepare(`DELETE ${this.#from} AND ${key} = ?`),
-      version: this.#db.prepare("PRAGMA data_version"),
-    };
-    this.#seen = this.#sql.version.get().data_version;
-    // another program wrote the file
-    this.#timer = setInterval(() => { const v = this.#sql.version.get().data_version; if (v !== this.#seen) { this.#seen = v; this.tell("rows"); } }, +poll);
+    this.#file = joinFile(JSON.stringify(["sqlite", file, table, key, columns, indexes, roomColumn, poll]), file, this, poll, (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${key}))`);
+      // (the room first, the key last: as the queries filter and sort)
+      for (const x of indexes) db.exec(`CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...x, key]})`);
+      return { texts: new Map(), sql: {
+        all: db.prepare(`SELECT ${names} ${this.#from} ORDER BY rowid`),
+        one: db.prepare(`SELECT ${names} ${this.#from} AND ${key} = ?`),
+        put: db.prepare(`INSERT INTO ${table} (${all}) VALUES (${all.map(() => "?")}) ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}${roomColumn ? ` WHERE ${table}.${roomColumn} = excluded.${roomColumn}` : ""}`),
+        del: db.prepare(`DELETE ${this.#from} AND ${key} = ?`),
+      } };
+    });
+    [this.#db, this.#sql, this.#texts] = [this.#file.db, this.#file.sql, this.#file.texts];
   }
+  changed() { this.tell("rows"); }
   #out(r) { return Object.fromEntries(this.#cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]])); }
   #in(r) { return this.#cols.map((c) => (c.bool ? +!!r[c.name] : r[c.name] ?? null)); }
   get rows() { return this.#sql.all.all(...this.#room).map((r) => this.#out(r)); }
@@ -95,23 +137,19 @@ export class Sqlite extends Component {
     return s;
   }
   save({ put, del }) {
-    // (nobody else writes from BEGIN on: what is compared here is what is replaced)
+    // (what is compared here is what is replaced)
     const check = (k, was) => { const r = this.#sql.one.get(...this.#room, k); if (JSON.stringify(r && this.#in(r)) !== JSON.stringify(was && this.#in(was))) throw { stale: true }; };
-    try {
-      this.#db.exec("BEGIN IMMEDIATE");
+    together(this.#db, () => {
       for (const { key, was } of del) { check(key, was); this.#sql.del.run(...this.#room, key); }
       for (const { row, was } of put) {
         check(row[this.#key], was);
-        if (this.#sql.put.run(...this.#in(row), ...this.#room).changes === 0) throw Object.assign(new Error("the key is taken in another room"), { reason: "taken" });
+        if (this.#sql.put.run(...this.#in(row), ...this.#room).changes === 0) throw refused("taken", "the key is taken in another room");
       }
-      this.#db.exec("COMMIT");
-    } catch (e) {
-      if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
-      if (e.stale || e.reason) throw e;
-      throw Object.assign(e, { reason: (e.errcode & 0xff) === 19 ? "constraint" : "unavailable" });
-    }
+    });
+    // (its own connection does not hear of it: the other rooms of a shared table)
+    if (!this.#room.length) for (const m of this.#file.live) if (m !== this) setImmediate(() => { if (this.#file.live.has(m)) m.changed(); });
   }
-  close() { clearInterval(this.#timer); this.#db.close(); }
+  close() { this.#file.leave(this); }
 }
 
 /**
@@ -175,6 +213,8 @@ export class File extends Component {
   get value() { return structuredClone(this.#value); }
   set value(v) { this.save(v); }
   save(v) {
+    // (undefined: a job is taken back, and there was no file before it)
+    if (v === undefined && !this.#readonly) { if (this.#text !== null) rmSync(this.#file, { force: true }); this.#text = null; this.#value = undefined; return; }
     const text = this.#json ? `${JSON.stringify(v, null, 2)}\n` : v ?? "";
     if (typeof text !== "string") throw Object.assign(new Error("not a text"), { reason: "not a text" });
     if (this.#json ? JSON.stringify(v) === JSON.stringify(this.#value) : text === this.#text) return;
@@ -193,6 +233,96 @@ export class File extends Component {
     this.#value = structuredClone(v);
   }
   close() { clearInterval(this.#timer); }
+}
+
+/** `v` with what `first` has and it has not (a state file that got a field since). A list is as it was. */
+const filled = (first, v) => {
+  if ([first, v].some((x) => x === null || typeof x !== "object" || Array.isArray(x))) return v === undefined ? first : v;
+  return Object.fromEntries([...new Set([...Object.keys(first), ...Object.keys(v)])].map((k) => [k, Object.hasOwn(v, k) ? filled(first[k], v[k]) : first[k]]));
+};
+/**
+ * `<wcs-server-session path days max poll>`: `value` is kept for each room (with `mode: "single"`: each browser, or person) as one row
+ * of a table, and forgotten when nobody has been there for `days`. A store: written before anyone sees the change. For what may be
+ * lost one day, a cart or a form half filled in; an order belongs into a table of its own.
+ */
+export class Session extends Component {
+  static attributes = ["path", "days", "max", "poll"];
+  static wcBindable = declare(["value"], ["value"]);
+  static stores = { value: "save" };
+  #file; #room; #name; #max; #text = null; #first; #fits;
+  static check({ path, days = "30", max = "262144", poll = "1000" }, { dir, room }) {
+    const no = (why) => { throw new Error(`<wcs-server-session path="${path}">: ${why}`); };
+    if (!room) no("this app has no rooms: <wcs-server-file>");
+    if (path?.includes("{room}")) no("one file for all of them: without {room}");
+    if (![+days, +max, +poll].every((n) => n > 0)) no("days, max and poll are numbers");
+    return { file: place("wcs-server-session", path, { dir, room: null }, false), days: +days, max: +max, poll: +poll };
+  }
+  static #join(o, member) {
+    return joinFile(JSON.stringify(["session", o.file, o.days, o.poll]), o.file, member, o.poll, (db) => {
+      db.exec("CREATE TABLE IF NOT EXISTS session (id text not null, name text not null, value text not null, used integer not null, PRIMARY KEY (id, name)) WITHOUT ROWID; CREATE INDEX IF NOT EXISTS session_used ON session (used)");
+      const keep = o.days * 86400_000, each = Math.min(3600_000, keep / 4);
+      const sql = {
+        get: db.prepare("SELECT value FROM session WHERE id = ? AND name = ? AND used > ?"),
+        put: db.prepare("INSERT INTO session (id, name, value, used) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, used = excluded.used"),
+        use: db.prepare("UPDATE session SET used = ? WHERE id = ? AND name = ?"),
+        del: db.prepare("DELETE FROM session WHERE id = ? AND name = ?"),
+        old: db.prepare("DELETE FROM session WHERE used <= ?"),
+      };
+      let next = 0;
+      return { sql, keep, tick() {
+        if (Date.now() < next) return;
+        next = Date.now() + each;
+        // (first those that are here, however long: only what nobody is in is forgotten)
+        together(db, () => { for (const m of this.live) m.use?.(); sql.old.run(Date.now() - keep); });
+      } };
+    });
+  }
+  /** serve.mjs calls it at the start: what is old goes, whether or not anybody comes. */
+  static start(attrs, where) { Session.#join(Session.check(attrs, where), { changed() {} }).tick(); }
+  constructor(attrs, { dir, room, hub, bound, first }) {
+    super();
+    const o = Session.check(attrs, { dir, room });
+    this.#room = room;
+    this.#name = bound?.value;
+    if (!this.#name) throw new Error("<wcs-server-session>: data-wcs=\"value: …\"");
+    this.#max = o.max;
+    this.#first = first?.(this.#name);
+    this.#fits = (v) => hub?.fits(this.#name, v) ?? true;
+    this.#file = Session.#join(o, this);
+    this.#text = this.#read();
+    this.use();
+  }
+  use() { this.#file.sql.use.run(Date.now(), this.#room, this.#name); }
+  #read() { return this.#file.sql.get.get(this.#room, this.#name, Date.now() - this.#file.keep)?.value ?? null; }
+  /** Another process of this app wrote it? (Forgotten there while somebody is here: it is written again with the next change.) */
+  changed() {
+    const now = this.#read();
+    if (now === null || now === this.#text) return;
+    this.#text = now;
+    this.tell("value", this.value);
+  }
+  /** undefined: nothing is kept, and the state has what it starts with. */
+  get value() {
+    if (this.#text === null) return undefined;
+    const v = filled(this.#first, JSON.parse(this.#text));
+    if (this.#fits(v)) return v;
+    console.error(`<wcs-server-session>: what was kept at "${this.#name}" is not as access.shape says any more: it starts anew`);
+    return undefined;
+  }
+  set value(v) { this.save(v); }
+  save(v) {
+    // (undefined: a job is taken back, and there was nothing before it)
+    const text = v === undefined ? null : JSON.stringify(v);
+    if (text === this.#text) return;
+    if (text !== null && Buffer.byteLength(text) > this.#max) throw refused("too large", `more than ${this.#max}`);
+    together(this.#file.db, () => {
+      const now = this.#read();
+      if (now !== null && now !== this.#text) { this.#text = now; const value = this.value; throw { stale: true, ...(value === undefined ? {} : { value }) }; }
+      if (text === null) this.#file.sql.del.run(this.#room, this.#name); else this.#file.sql.put.run(this.#room, this.#name, text, Date.now());
+    });
+    this.#text = text;
+  }
+  close() { this.#file.leave(this); }
 }
 
 /** What a file may be shown as. Anything else is only ever saved to the reader's disk. */
@@ -529,4 +659,4 @@ export class Webhook extends Component {
   }
 }
 
-export const components = { "wcs-server-sqlite": Sqlite, "wcs-server-file": File, "wcs-server-directory": Directory, "wcs-server-uploads": Uploads, "wcs-server-env": Env, "wcs-server-schedule": Schedule, "wcs-server-webhook": Webhook };
+export const components = { "wcs-server-sqlite": Sqlite, "wcs-server-file": File, "wcs-server-session": Session, "wcs-server-directory": Directory, "wcs-server-uploads": Uploads, "wcs-server-env": Env, "wcs-server-schedule": Schedule, "wcs-server-webhook": Webhook };

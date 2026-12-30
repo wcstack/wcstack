@@ -50,10 +50,14 @@ for (const n of tags) {
 
 // a mistake in server.html is seen at the start, not when somebody enters the first room
 if (access.rooms !== false) createStateHub(definition, { access });
-if (access.rooms !== false) for (const n of tags) {
+for (const n of tags) {
   const { "data-wcs": text = "", ...rest } = attrs(n);
-  components[n.tagName]?.check?.(rest, { dir, room: "room" }, (core) => createStateHub(definition, { access }).bind(core, Object.fromEntries(parseBindTextsForElement(text).map((b) => [b.propName, b.statePathName]))));
+  components[n.tagName]?.check?.(rest, { dir, room: access.rooms === false ? null : "room" }, (core) => createStateHub(definition, { access }).bind(core, Object.fromEntries(parseBindTextsForElement(text).map((b) => [b.propName, b.statePathName]))));
 }
+
+for (const n of tags) { const { "data-wcs": _, ...rest } = attrs(n); components[n.tagName]?.start?.(rest, { dir, room: access.rooms === false ? null : "room" }); }
+/** What the state starts with at a path. */
+const first = (path) => path.split(".").reduce((v, k) => v?.[k], definition);
 
 /** One state, its components and its page per room. Made for the first person let in, closed a while after the last left. */
 const rooms = new Map();
@@ -80,7 +84,7 @@ function room(name) {
         if (b.inFilters.length || b.outFilters.length || b.propModifiers.length) throw new Error(`<${n.tagName}>: filters and modifiers are not read here`);
         map[b.propName] = b.statePathName;
       }
-      const core = new C(rest, { dir, routes, access, room: name === ONE ? null : name, hub, bound: map });
+      const core = new C(rest, { dir, routes, access, room: name === ONE ? null : name, hub, bound: map, first });
       if (C.door && rest[C.door]) opened.set(rest[C.door], core);
       cores.push([core, hub.bind(core, map)]);
     }

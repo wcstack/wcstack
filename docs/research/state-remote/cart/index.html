@@ -11,6 +11,6 @@
 <p><input id="code" data-wcs="value: code"><button id="use" data-wcs="onclick: useCoupon">クーポンを使う</button> <span id="error" data-wcs="textContent: error"></span></p>
 <p id="refused" data-wcs="textContent: sync.error"></p>
 <h2>注文</h2>
-<ul id="orders"><template data-wcs="for: cart.orders"><li><span data-wcs="textContent: cart.orders.*.total"></span>円</li></template></ul>
+<ul id="orders"><template data-wcs="for: orders"><li><span data-wcs="textContent: orders.*.total"></span>円</li></template></ul>
 </body>
 </html>
