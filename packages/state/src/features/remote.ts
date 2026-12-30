@@ -16,7 +16,7 @@ export const DECLARATION = {
   "commands": [{ "name": "open", "async": true }, { "name": "push", "async": true }, { "name": "call", "async": true }],
 } as const;
 export interface Link { invoke(name: string, ...args: unknown[]): Promise<any>; close(): void }
-export type Connect = (url: string, declaration: typeof DECLARATION, onPatch: (p: any) => void, onClose: () => void) => Link;
+export type Connect = (url: string, declaration: typeof DECLARATION, onPatch: (p: any) => void, onClose: (code?: number) => void) => Link;
 let connect: Connect | null = null;
 
 class Client {
@@ -30,26 +30,29 @@ class Client {
   private retry = 0;
   private timer: any;
   private running = false;
+  private user: any = null;
   private readonly id = crypto.randomUUID();
   readonly rep: Replica;
   constructor(readonly engine: Engine, private readonly decl: any) {
     this.rep = new Replica(engine, engine.target, decl["paths"], false);
     // the page a server drew: its values are the agreed ones, at this change (the ssr add-on has put them in the state)
     const at = decl["status"] && engine.target[decl["status"]]?.["at"];
-    if (at) [this.run, this.rev] = at;
+    if (at) { [this.run, this.rev] = at; this.user = engine.target[decl["status"]]["user"] ?? null; }
   }
   start(): void { this.running = true; this.dial(); }
   stop(): void { this.running = false; clearTimeout(this.timer); this.link?.close(); this.link = null; this.live = false; }
   private status(state: string, error: string | null = null): void {
     const path = this.decl["status"];
-    if (path) this.rep.silently(() => { this.engine.proxy[path] = { "state": state, "pending": this.pending.length, "error": error }; });
+    if (path) this.rep.silently(() => { this.engine.proxy[path] = { "state": state, "pending": this.pending.length, "error": error, "user": this.user }; });
   }
   private dial(): void {
     this.status("connecting");
-    const link: Link = this.link = connect!(this.decl["url"] ?? "/wcs-state", DECLARATION, (p) => { if (p && this.link === link) this.patch(p); }, () => {
+    const link: Link = this.link = connect!(this.decl["url"] ?? "/wcs-state", DECLARATION, (p) => { if (p && this.link === link) this.patch(p); }, (code) => {
       if (this.link !== link || !this.running) return;
       this.link = null;
       this.live = false;
+      // the server ended the session: dialling again would not help before the person signs in
+      if (code === 4401 || code === 4403) return this.status(code === 4401 ? "signed-out" : "refused");
       this.status("offline");
       this.timer = setTimeout(() => this.dial(), Math.min(200 * 2 ** this.retry++, 5000));
     });
@@ -59,6 +62,9 @@ class Client {
     this.live = false;
     link.invoke("open", this.id, this.run === null ? null : [this.run, this.rev]).then((r) => {
       if (this.link !== link) return;
+      // another person signed in since: what is on this page, and not sent yet, is not theirs
+      if (this.user && r["user"]?.["id"] !== this.user["id"]) { this.stop(); return this.status("user-changed"); }
+      this.user = r["user"];
       this.flush();
       this.retry = 0;
       this.run = r["run"];

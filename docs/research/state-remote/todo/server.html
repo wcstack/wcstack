@@ -1,5 +1,6 @@
 <!-- runs on the server; never sent to a browser -->
 <wcs-state src="./state.js"></wcs-state>
+<wcs-access open></wcs-access>
 <wcs-sqlite file="./todo.db" table="todo" key="id" columns="id text, title text check(length(title) > 0), done boolean"
   data-wcs="rows: items; error: saveError"></wcs-sqlite>
 <wcs-schedule at="03:00" data-wcs="eventToken.fired: cleanup"></wcs-schedule>

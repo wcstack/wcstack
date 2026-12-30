@@ -10,19 +10,22 @@ const NAME = /^[A-Za-z_]\w*$/;
 /** `<wcs-sqlite file table key columns>`: `rows` is the table. What the database refuses is taken back from the state. */
 export class Sqlite extends Component {
   static wcBindable = declare(["rows", "error"], ["rows"]);
-  #db; #sql; #cols; #key; #rows = []; #error = null; #seen; #timer;
-  constructor({ file, table, key = "id", columns, poll = "500" }, { dir }) {
+  #db; #sql; #cols; #key; #rows = []; #error = null; #seen; #timer; #room;
+  constructor({ file, table, key = "id", columns, poll = "500", "room-column": roomColumn }, { dir, room }) {
     super();
     this.#cols = columns.split(/,(?![^(]*\))/).map((c) => { const [name, type] = c.trim().split(/\s+/); return { name, bool: type === "boolean" }; });
-    for (const n of [table, key, ...this.#cols.map((c) => c.name)]) if (!NAME.test(n)) throw new Error(`<wcs-sqlite>: "${n}" is not a name`);
+    for (const n of [table, key, ...(roomColumn ? [roomColumn] : []), ...this.#cols.map((c) => c.name)]) if (!NAME.test(n)) throw new Error(`<wcs-sqlite>: "${n}" is not a name`);
     const names = this.#cols.map((c) => c.name);
+    // one table for every room: each reads and writes its own rows only, whatever key a page sends
+    const all = roomColumn ? [...names, roomColumn] : names, own = roomColumn ? `${roomColumn} = ?` : "1";
+    this.#room = roomColumn ? [room] : [];
     this.#key = key;
     this.#db = new DatabaseSync(resolve(dir, file));
-    this.#db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS ${table} (${columns}, PRIMARY KEY (${key}))`);
+    this.#db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${key}))`);
     this.#sql = {
-      all: this.#db.prepare(`SELECT ${names} FROM ${table} ORDER BY rowid`),
-      put: this.#db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.map(() => "?")}) ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}`),
-      del: this.#db.prepare(`DELETE FROM ${table} WHERE ${key} = ?`),
+      all: this.#db.prepare(`SELECT ${names} FROM ${table} WHERE ${own} ORDER BY rowid`),
+      put: this.#db.prepare(`INSERT INTO ${table} (${all}) VALUES (${all.map(() => "?")}) ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}${roomColumn ? ` WHERE ${table}.${roomColumn} = excluded.${roomColumn}` : ""}`),
+      del: this.#db.prepare(`DELETE FROM ${table} WHERE ${key} = ? AND ${own}`),
       version: this.#db.prepare("PRAGMA data_version"),
     };
     this.#seen = this.#sql.version.get().data_version;
@@ -30,7 +33,7 @@ export class Sqlite extends Component {
     // another program wrote the file
     this.#timer = setInterval(() => { const v = this.#sql.version.get().data_version; if (v !== this.#seen) { this.#seen = v; this.#reload(); } }, +poll);
   }
-  #read() { return this.#sql.all.all().map((r) => Object.fromEntries(this.#cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]]))); }
+  #read() { return this.#sql.all.all(...this.#room).map((r) => Object.fromEntries(this.#cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]]))); }
   #reload() { this.#rows = this.#read(); this.tell("rows", this.#rows); }
   #fail(message) { if (message !== this.#error) this.tell("error", (this.#error = message)); }
   get error() { return this.#error; }
@@ -41,10 +44,10 @@ export class Sqlite extends Component {
       this.#db.exec("BEGIN IMMEDIATE");
       for (const r of rows) {
         const row = Object.fromEntries(this.#cols.map((c) => [c.name, r[c.name] ?? null]));
-        if (before.get(row[this.#key]) !== JSON.stringify(row)) this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])));
+        if (before.get(row[this.#key]) !== JSON.stringify(row) && this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])), ...this.#room).changes === 0) throw new Error("the key is taken");
         before.delete(row[this.#key]);
       }
-      for (const k of before.keys()) this.#sql.del.run(k);
+      for (const k of before.keys()) this.#sql.del.run(k, ...this.#room);
       this.#db.exec("COMMIT");
     } catch (e) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
@@ -78,8 +81,9 @@ export class Schedule extends Component {
 /** `<wcs-webhook path token-env>`: `received` with the JSON body. Without its token no request is taken. */
 export class Webhook extends Component {
   static wcBindable = declare(["received"]);
-  constructor({ path, "token-env": env }, { routes }) {
+  constructor({ path, "token-env": env }, { routes, room }) {
     super();
+    if (room) throw new Error("<wcs-webhook>: not with rooms yet");
     const token = process.env[env];
     if (!token) throw new Error(`<wcs-webhook>: the environment has no ${env}`);
     routes.set(path, async (req, res) => {

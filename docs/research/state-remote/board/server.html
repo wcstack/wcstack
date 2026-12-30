@@ -1,0 +1,5 @@
+<!-- runs on the server; never sent to a browser -->
+<wcs-state src="./state.js"></wcs-state>
+<wcs-access src="./access.js"></wcs-access>
+<wcs-sqlite file="./board.db" table="card" key="id" room-column="board" columns="id text, title text, owner text, done boolean"
+  data-wcs="rows: cards; error: saveError"></wcs-sqlite>

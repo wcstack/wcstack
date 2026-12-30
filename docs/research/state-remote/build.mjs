@@ -12,10 +12,10 @@ import { remote, installRemote } from "./src/features/remote";
 import { createRemoteCoreProxy, WebSocketClientTransport } from "@wc-bindable/remote";
 installFeatures([remote]);
 installRemote((url, decl, onPatch, onClose) => {
-  const ws = new WebSocket(url), p = createRemoteCoreProxy(decl as any, new WebSocketClientTransport(ws));
+  const ws = new WebSocket(url + location.search), p = createRemoteCoreProxy(decl as any, new WebSocketClientTransport(ws));
   const ev = (p as any).constructor.wcBindable.properties[0];
   p.addEventListener(ev.event, (e: any) => onPatch(ev.getter ? ev.getter(e) : e.detail));
-  ws.addEventListener("close", onClose);
+  ws.addEventListener("close", (e) => onClose(e.code));
   return { invoke: (n, ...a) => p.invoke(n, ...a), close() { p.dispose(); ws.close(); } };
 });
 bootstrapState();` } });

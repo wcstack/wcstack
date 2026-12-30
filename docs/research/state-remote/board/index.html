@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>掲示板</title><script type="module" src="/client.js"></script></head>
+<body>
+<wcs-state src="./state.js" enable-ssr></wcs-state>
+<h1><span id="me" data-wcs="textContent: me"></span> <small id="sync" data-wcs="textContent: sync.state"></small></h1>
+<p id="error" data-wcs="textContent: sync.error"></p>
+<p>お知らせ <input id="notice" data-wcs="value#onchange: notice"></p>
+<input id="draft" data-wcs="value: draft"><button id="add" data-wcs="onclick: add">追加</button> <button id="clear" data-wcs="onclick: clear">済みを消す</button>
+<ul><template data-wcs="for: cards"><li><input type="checkbox" data-wcs="checked: .done"><input class="t" data-wcs="value#onchange: .title; readOnly: .notMine"> <span class="o" data-wcs="textContent: .owner"></span> <button class="x" data-wcs="onclick: remove">×</button></li></template></ul>
+</body>
+</html>
