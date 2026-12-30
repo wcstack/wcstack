@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>共有Todo</title><script type="module" src="/client.js"></script></head>
+<body>
+<wcs-state src="./state.js" enable-ssr></wcs-state>
+<h1>共有Todo <small id="sync" data-wcs="textContent: sync.state"></small></h1>
+<input id="draft" data-wcs="value: draft"><button id="add" data-wcs="onclick: add">追加</button>
+<p>残り <b id="left" data-wcs="textContent: left"></b> 件 <button id="clear" data-wcs="onclick: clear">済みを消す</button></p>
+<p id="error" data-wcs="textContent: saveError"></p>
+<ul><template data-wcs="for: items"><li><input type="checkbox" data-wcs="checked: .done"><input class="t" data-wcs="value#onchange: .title"></li></template></ul>
+</body>
+</html>

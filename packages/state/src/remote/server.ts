@@ -43,6 +43,7 @@ interface Feed { path: string; apply(v: unknown): void; dirty: boolean; last: un
 
 export class StateHub {
   private readonly feeds: Feed[] = [];
+  private held = false;
   readonly sessions = new Set<StateSession>();
   readonly engine: Engine;
   readonly rep: Replica;
@@ -87,6 +88,22 @@ export class StateHub {
     const d = core.constructor.wcBindable, off: (() => void)[] = [], own: Feed[] = [];
     const json = (v: unknown): string => JSON.stringify(v) ?? "";
     for (const [name, path] of Object.entries(map)) {
+      // `eventToken.<property>: name`, as in data-wcs: the state's `$on.name` hears it
+      if (name.startsWith("eventToken.")) {
+        const p = d["properties"].find((x: any) => x["name"] === name.slice(11));
+        if (!p || !this.engine.events.has(path)) raiseError(`bind: "${name}: ${path}" is not declared.`);
+        const on = (e: any): void => { this["write"](() => this.engine.events.get(path)!.emit(e)); };
+        core.addEventListener(p["event"], on);
+        off.push(() => core.removeEventListener(p["event"], on));
+        continue;
+      }
+      // `command.<name>: $command.token`
+      if (name.startsWith("command.") && path.startsWith("$command.")) {
+        const token = this.engine.commands[path.slice(9)];
+        if (!token || !d["commands"]?.some((x: any) => x["name"] === name.slice(8))) raiseError(`bind: "${name}: ${path}" is not declared.`);
+        off.push(token.subscribe((...a) => core[name.slice(8)](...a)));
+        continue;
+      }
       const command = name.startsWith("command.") ? name.slice(8) : null;
       const prop = d["properties"].find((x: any) => x["name"] === name);
       if (command ? !d["commands"]?.some((x: any) => x["name"] === command) : !prop && !d["inputs"]?.some((x: any) => x["name"] === name)) raiseError(`bind: "${name}" is not declared.`);
@@ -114,6 +131,7 @@ export class StateHub {
   }
   touched(path: string): void { for (const f of this.feeds) if (under(path, f.path) || under(f.path, path)) f.dirty = true; }
   private feed(): void {
+    if (this.held) return;
     for (const f of [...this.feeds]) {
       if (!f.dirty && !f.computed) continue;
       f.dirty = false;
@@ -135,9 +153,16 @@ export class StateHub {
     const reason = this.refuse(ops, user);
     this.acked.set(id, seq);
     if (reason) return { "ok": false, "reason": reason };
-    for (const op of ops) this.rep.play(op);
-    this.engine.drain();
-    this.commit(ops, id, seq);
+    // (a Core that answers at once — a database that refuses — comes after this change, not before it)
+    this.held = true;
+    try {
+      for (const op of ops) this.rep.play(op);
+      this.engine.drain();
+      this.commit(ops, id, seq);
+    } finally {
+      this.held = false;
+    }
+    this.feed();
     return { "ok": true };
   }
   private refuse(ops: Op[], user: unknown): string | undefined {

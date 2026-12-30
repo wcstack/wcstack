@@ -46,7 +46,7 @@ class Client {
   }
   private dial(): void {
     this.status("connecting");
-    const link: Link = this.link = connect!(this.decl["url"], DECLARATION, (p) => { if (p && this.link === link) this.patch(p); }, () => {
+    const link: Link = this.link = connect!(this.decl["url"] ?? "/wcs-state", DECLARATION, (p) => { if (p && this.link === link) this.patch(p); }, () => {
       if (this.link !== link || !this.running) return;
       this.link = null;
       this.live = false;

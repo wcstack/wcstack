@@ -1,0 +1,3 @@
+dist/
+todo/todo.db*
+package-lock.json

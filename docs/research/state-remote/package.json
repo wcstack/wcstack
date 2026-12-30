@@ -1,0 +1,14 @@
+{
+  "name": "state-remote-research",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "start": "node serve.mjs todo", "test": "node test.cjs" },
+  "dependencies": {
+    "@wc-bindable/core": "1.0.0-rc.5",
+    "@wc-bindable/remote": "1.0.0-rc.5",
+    "@wcstack/server-lite": "5.4.0",
+    "@wcstack/state": "5.4.0",
+    "parse5": "^8.0.0",
+    "ws": "^8.0.0"
+  }
+}
