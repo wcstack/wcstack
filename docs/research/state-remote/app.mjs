@@ -37,10 +37,10 @@ const CODES = { 401: 4401, 403: 4403 };
 export const AGAIN = 1012;
 
 /**
- * `texts`: { server, index } of the two pages. `load(path)`: a module of the app. `files`: path → `() => Response` of what a browser may have.
+ * `texts`: { server, index } of the two pages. `load(path)`: a module of the app. `passing`: who takes the disk away. `files`: path → `() => Response` of what a browser may have.
  * `where`: what the host gives every component. `components`: the tags there are. `recheck`: ms between two looks at who is still let in.
  */
-export async function createApp({ texts, load, files, components, where = {}, recheck = 1000, cores = true }) {
+export async function createApp({ texts, load, files, components, where = {}, recheck = 1000, cores = true, passing = null }) {
   const tags = parseFragment(texts.server).childNodes.filter((n) => n.tagName).map((n) => {
     const { "data-wcs": text = "", ...attrs } = Object.fromEntries(n.attrs.map((a) => [a.name, a.value]));
     const C = Object.hasOwn(components, n.tagName) ? components[n.tagName] : undefined;
@@ -73,15 +73,17 @@ export async function createApp({ texts, load, files, components, where = {}, re
   // several servers may have this app at once: what only one of them would know is a mistake, and is seen now
   if (!["one", undefined].includes(rules.instances)) throw new Error(`<wcs-server-access instances="${rules.instances}">: only "one"`);
   const many = rules.instances !== "one" && parts.some((n) => n.C.many);
-  if (many) for (const { tag, attrs, C } of parts) {
-    const other = typeof C.alone === "string" ? C.alone : (typeof C.local === "function" ? C.local(attrs) : C.local) ? "a store in the database" : null;
+  for (const { tag, attrs, C } of parts) {
+    const local = typeof C.local === "function" ? C.local(attrs) : C.local, other = !many ? null : C.alone ?? (local ? "a store in the database" : null);
+    // (nor does a cloud's container keep what is written in it)
+    if (local && passing) throw new Error(`server.html: <${tag}>: ${passing} throws the disk away with the container: a store in a database, or DATA_STAYS=1 when data/ is a disk of its own that one server has`);
     if (other) throw new Error(`server.html: <${tag}>: with a database several servers may run this app, and each would have its own: ${other}, or <wcs-server-access instances="one">`);
   }
 
   // a mistake in server.html is seen at the start, not when somebody enters the first room
   const loose = createStateHub(definition, { access }).loose(parts.flatMap((n) => bindings(n.text).filter((b) => n.C.wcBindable?.properties.some((p) => p.name === b.propName)).map((b) => b.statePathName))), alone = access.rooms === false, wide = { ...where, room: alone ? null : "room" };
   for (const { text, attrs, C } of parts) C.check?.(attrs, wide, (core) => createStateHub(definition, { access }).bind(core, Object.fromEntries(bindings(text).map((b) => [b.propName, b.statePathName]))));
-  for (const { attrs, C } of parts) await C.start?.(attrs, wide);
+  if (cores) for (const { attrs, C } of parts) await C.start?.(attrs, wide);
   if (many && loose.length) throw new Error(`"${loose[0]}" is shared and no database has it: with several servers each would have its own. Bind it, or <wcs-server-access instances="one">`);
   /** What the state starts with at a path. */
   const first = (path) => path.split(".").reduce((v, k) => v?.[k], definition);
@@ -206,7 +208,7 @@ export async function createApp({ texts, load, files, components, where = {}, re
     if (!alone) for (const [name, r] of rooms) if (r.hub.sessions.size || r.busy) r.idle = 0; else if ((r.idle += recheck) > 1000 * (r.used ? access.idle ?? 30 : 30)) { r.close(); rooms.delete(name); }
   }
   let timer = null;
-  const watch = (on) => { if (on && !timer && !ended) { timer = setInterval(look, recheck); timer.unref?.(); } else if (!on) { clearInterval(timer); timer = null; } };
+  const watch = (on) => { if (on && !timer && !ended) { timer = setInterval(look, recheck); timer?.unref?.(); } else if (!on) { clearInterval(timer); timer = null; } };
   if (cores) watch(true);
   /**
    * The server stops: nothing new comes in, what is being saved is, and the pages are told to come again; they find another server, or
@@ -224,5 +226,5 @@ export async function createApp({ texts, load, files, components, where = {}, re
     rooms.clear();
     for (const { C } of parts) await C.end?.();
   }
-  return { who, serve, connect, sameSite, end, room, watch, live, rooms, loose };
+  return { who, serve, connect, sameSite, end, room, watch, live, rooms, loose, alone: alone && ONE };
 }

@@ -1,0 +1,29 @@
+# Google Cloud: gcloud run services replace deploy/cloudrun.yaml
+# Before: the image in Artifact Registry, Cloud SQL for PostgreSQL, and a secret `cart-database-url`:
+#   postgres://USER:PASSWORD@/DB?host=/cloudsql/PROJECT:REGION:INSTANCE
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: cart
+spec:
+  template:
+    metadata:
+      annotations:
+        # (connections to the database: maxScale x (PG_CONNECTIONS + 1), below what the instance allows)
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "10"
+        # not needed, but a page that comes again finds the server that knows it, and is sent only what is new
+        run.googleapis.com/sessionAffinity: "true"
+        run.googleapis.com/cloudsql-instances: PROJECT:REGION:INSTANCE
+    spec:
+      # a WebSocket is one long request: 60 minutes at most, then the page connects again by itself
+      timeoutSeconds: 3600
+      containerConcurrency: 1000
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT/REPOSITORY/cart
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: PG_CONNECTIONS, value: "4" }
+            - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: cart-database-url, key: latest } } }
+          resources: { limits: { cpu: "1", memory: 512Mi } }
+          startupProbe: { httpGet: { path: /wcs-health }, periodSeconds: 2, failureThreshold: 30 }

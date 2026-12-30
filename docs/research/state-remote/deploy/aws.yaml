@@ -1,0 +1,38 @@
+# AWS: Amazon ECS Express Mode (Fargate, a load balancer with HTTPS, scaling), with Amazon RDS / Aurora PostgreSQL:
+#   aws cloudformation deploy --template-file deploy/aws.yaml --stack-name cart --capabilities CAPABILITY_IAM --parameter-overrides Image=… DatabaseUrlSecret=…
+# The secret (Secrets Manager) is the whole address: postgres://USER:PASSWORD@HOST:5432/DB?sslmode=verify-full&sslrootcert=/srv/rds.pem
+# (the image then has https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem as /srv/rds.pem).
+AWSTemplateFormatVersion: "2010-09-09"
+Parameters:
+  Image: { Type: String }
+  DatabaseUrlSecret: { Type: String, Description: ARN of the secret }
+Resources:
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }] }
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy]
+      Policies:
+        - PolicyName: database-url
+          PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref DatabaseUrlSecret }] }
+  InfrastructureRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs.amazonaws.com }, Action: sts:AssumeRole }] }
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices]
+  Service:
+    Type: AWS::ECS::ExpressGatewayService
+    Properties:
+      ServiceName: cart
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      InfrastructureRoleArn: !GetAtt InfrastructureRole.Arn
+      Cpu: "512"
+      Memory: "1024"
+      HealthCheckPath: /wcs-health
+      PrimaryContainer:
+        Image: !Ref Image
+        ContainerPort: 8080
+        Environment: [{ Name: PG_CONNECTIONS, Value: "4" }]
+        Secrets: [{ Name: DATABASE_URL, ValueFrom: !Ref DatabaseUrlSecret }]
+      # (pages that stay connected use little CPU: more than this many tasks need a database with more connections)
+      ScalingTarget: { MinTaskCount: 2, MaxTaskCount: 10, AutoScalingMetric: AVERAGE_CPU, AutoScalingTargetValue: 60 }

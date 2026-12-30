@@ -75,6 +75,7 @@ export default {
 - つないだパスの値を、ブラウザごと（部屋に分けたアプリでは部屋ごと）に1行で、SQLiteの表に保存します。見ただけの人の行は作りません。
 - `days` の間、誰も来なかった行は消します。起動時と、動いている間は最大1時間おきに調べます。使用中の状態は消しません。
 - `state.js` に項目を足した後は、保存した値にない項目を初期値で補います。`access.js` の形に合わなくなった値は使わず、初期値から始めてログに残します。
+- `path` の代わりに `url-env="DATABASE_URL"` と書くと、PostgreSQLに保存します。何台のサーバーからでも使えます。
 - 同じファイルを2つのプロセスで使えます。同時に変えたときは、先に書かれた値の上に変更をやり直します。
 - 1件の上限は `max`（既定 262,144 バイト）です。
 - 残すべき記録は入れません。`cart/` では、注文を `<wcs-server-sqlite>` の別の表に保存します。
@@ -90,6 +91,7 @@ npm run test:cart    # 実ブラウザ。playwright が必要
 
 - 受け取ったものは、`packages/state/src/remote/boundary.ts` が `shape` から組み立て直します。受け取ったオブジェクトを、そのまま使うことはありません。
 - `hub` は、`boundary.ts` が作ったもの以外を受け付けません。
+- 次はNode.jsでの動きです。DenoとBunでの違いは「動かす場所」にあります。
 - `start.mjs` は、文字列からのコード生成、`__proto__`、組み込みの変更、子プロセス、ワーカー、`data/` の外への書き込みを止めてサーバーを起動します。`serve.mjs` だけでは起動しません。
 - 止めていないものは、外への通信、環境変数を読むこと、`vm` です。
 
@@ -100,8 +102,9 @@ npm run test:cart    # 実ブラウザ。playwright が必要
 | タグ | 出力 | 入力 | 属性 |
 |---|---|---|---|
 | `<wcs-server-sqlite>` | `rows` | `rows` | `path`, `table`, `key`, `columns`, `index`, `room-column`, `shared`, `poll` |
+| `<wcs-server-postgres>` | `rows` | `rows` | `url-env`, `table`, `key`, `columns`, `index`, `room-column`, `shared` |
 | `<wcs-server-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
-| `<wcs-server-session>` | `value` | `value` | `path`, `days`, `max`, `poll` |
+| `<wcs-server-session>` | `value` | `value` | `path` か `url-env`, `days`, `max`, `poll` |
 | `<wcs-server-uploads>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll` |
 | `<wcs-server-directory>` | `files` | なし | `path`, `url`, `accept`, `max-files`, `poll` |
 | `<wcs-server-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
@@ -231,6 +234,68 @@ npm run test:files    # 実ブラウザ。playwright が必要
 
 部屋に分けたアプリでも、部品の書き間違いは起動時に分かります。
 
+## 動かす場所
+
+アプリの5つのファイル（`index.html`、`server.html`、`state.js`、`access.js`、`client.js`）は、どこでも同じです。違うのは `run/` の入口と、`server.html` に書く保存先だけです。
+
+| 場所 | 入口 | 保存先 | 台数 |
+|---|---|---|---|
+| Node.js、Bun、Deno | `start.mjs`（`RUNTIME=node`、`bun`、`deno`） | SQLite、ファイル、PostgreSQL | PostgreSQLなら何台でも |
+| Cloudflare | `build-worker.mjs` で作るWorker | Durable ObjectのSQLite | 部屋ごとに1つ。Cloudflareが分ける |
+| Google Cloud Run | `deploy/Dockerfile` と `deploy/cloudrun.yaml` | Cloud SQL for PostgreSQL | 何台でも |
+| Amazon ECS Express Mode | `deploy/Dockerfile` と `deploy/aws.yaml` | RDS / Aurora PostgreSQL | 何台でも |
+| Azure Container Apps | `deploy/Dockerfile` と `deploy/azure.bicep` | Azure Database for PostgreSQL | 何台でも |
+
+どのクラウドにも、まだ実際には配置していません。Cloudflareは手元の `wrangler dev`、ほかは手元のコンテナとPostgreSQLで確かめました。
+
+### 実行環境ごとの違い
+
+| | Node.js | Deno | Bun |
+|---|---|---|---|
+| `data/` の外への書き込み | 止める | 止める | 止めない |
+| 子プロセス | 止める | 止める | 止めない |
+| ワーカー | 止める | 作れるが、同じ制限がかかる | 止めない |
+| 文字列からのコード生成、組み込みの変更 | 止める | 止める | 止める |
+
+Bunには権限の仕組みがありません。そのため `CAGE=outside` を付けないと起動しません。これは「外側のコンテナで制限している」という宣言です。`deploy/Dockerfile` のBun版は、これを付けています。
+
+### 何台にもするとき
+
+```html
+<wcs-server-postgres url-env="DATABASE_URL" table="orders" columns="…" room-column="cart" data-wcs="rows: orders"></wcs-server-postgres>
+<wcs-server-session url-env="DATABASE_URL" days="30" data-wcs="value: cart"></wcs-server-session>
+```
+
+- 別のサーバーでの変更は、PostgreSQLの `NOTIFY` で届きます。同時に変えたときの行の順番は、データベースのものにそろえます。
+- 保存先のないパスを共有していると、サーバーごとに値が違ってしまうので、起動しません。サーバーのディスクに保存するタグと `<wcs-server-schedule>` も同じです。定期実行は、クラウドのスケジューラーから `<wcs-server-webhook>` を呼びます。
+- 1台だけで動かすなら、`<wcs-server-access instances="one">` と書くと、これらも使えます。
+- クラウドのコンテナのディスクは、入れ替えのたびに消えます。Cloud Run、ECS、Container Appsの上では、ディスクに保存するタグがあると起動しません。消えないディスクを付けたときだけ、`DATA_STAYS=1` とします。
+- 接続の数は、1台につき最大で `PG_CONNECTIONS` + 1 です。
+- 止めるとき（SIGTERM）は、保存を待ってから接続を閉じます。画面は別のサーバーへ自動でつなぎ直します。
+- 稼働の確認は `/wcs-health` です。
+
+### Cloudflare
+
+```bash
+node build-worker.mjs cart worker cart   # アプリ、出力先、Workerの名前
+cd worker && npx wrangler dev            # 配置は npx wrangler deploy
+```
+
+- 部屋（シングルモードではブラウザ）ごとにDurable Objectが1つです。サインインの確認は、手前のWorkerがします。
+- 誰も操作しなければ約10秒で休止します。画面の接続は残り、次の操作で戻ります。
+- `<wcs-server-sqlite>`、`<wcs-server-session>`、`<wcs-server-file>` は、`path` の書き方を変えずに、Durable Objectの中に保存します。
+- `<wcs-server-uploads>`、`<wcs-server-directory>`、`<wcs-server-postgres>` は使えません。`<wcs-server-schedule>` の `at` はUTCです。
+
+### 確かめ方
+
+```bash
+RUNTIME=deno npm test                               # どのアプリの確認も同じ
+DATABASE_URL=postgres://… npm run test:postgres     # 3つの実行環境から、1つのデータベースへ
+npm run test:cloudflare                             # wrangler が必要
+```
+
+`authenticate(req)` に渡るのは、どの場所でも標準の `Request` です。クッキーは `req.headers.get("cookie")` で読みます。
+
 ## 分かっている限界
 
 - シングルモードで、クッキーのないブラウザが2つのタブを同時に開くと、先に開いた側が `sync.state` の `user-changed` で止まることがあります。読み直すと直ります。
@@ -250,4 +315,5 @@ npm run test:files    # 実ブラウザ。playwright が必要
 - 並べ替えの位置を自分で決める（ドラッグで行を動かす）ことは、大きな表ではできません。
 - 同じ行の同じ列を外部のプログラムと同時に変えると、後の書き込みが残ります。別の行や列なら両方残ります。
 - `<wcs-server-file>` は、確かめてから置き換えるまでの一瞬に外から書かれると、その内容を失います。ファイルに排他の仕組みがないためです。
-- サーバーは1台だけを想定しています。
+- サーバーを何台にもできるのは、保存先がすべてPostgreSQLのときだけです。
+- `<wcs-server-uploads>` は、サーバーのディスクにしか保存できません。クラウドのオブジェクトストレージには対応していません。
