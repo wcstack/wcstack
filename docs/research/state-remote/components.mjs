@@ -1,13 +1,44 @@
 // Research prototype: components for the server. Each is a class with `static wcBindable`, made from its tag's attributes.
 import { DatabaseSync } from "node:sqlite";
 import { timingSafeEqual } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, createReadStream, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { NotSaved, receiver } from "./dist/server.mjs";
 
 const declare = (properties, inputs = []) => ({ protocol: "wc-bindable", version: 1, properties: properties.map((name) => ({ name, event: `wcs-server:${name}` })), inputs: inputs.map((name) => ({ name })) });
 class Component extends EventTarget { tell(name, detail) { this.dispatchEvent(new CustomEvent(`wcs-server:${name}`, { detail })); } }
 const NAME = /^[A-Za-z_]\w*$/;
+const refused = (reason, message = reason) => Object.assign(new Error(message), { reason });
+
+/** Where `path` of the markup really is: neither `..` nor a link leads out of the app. Written to: in data/ only, and one for each room. */
+function place(tag, path, { dir, room }, readonly) {
+  const no = (why) => { throw new Error(`<${tag} path="${path}">: ${why}`); };
+  if (!path) no("path=");
+  if (path.includes("{room}") && !room) no("this app has no rooms");
+  if (room && !readonly && !path.includes("{room}")) no("every room would write this: put {room} in the path, or readonly");
+  const asked = resolve(dir, path.replaceAll("{room}", room));
+  const inside = (from, to) => { if (relative(from, to).split(sep)[0] === "..") no("outside the app"); };
+  inside(resolve(dir), asked);
+  // (what is there of the way to it)
+  let up = dirname(asked);
+  while (!existsSync(up)) up = dirname(up);
+  const real = join(realpathSync(up), relative(up, asked));
+  inside(realpathSync(dir), real);
+  if (!readonly && process.permission && !process.permission.has("fs.write", real)) no("only what is in data/ can be written: put it there, or readonly");
+  return real;
+}
+/** All of `text` or nothing: a new file takes the old one's name. */
+function replaceFile(file, text) {
+  const part = join(dirname(file), `.${basename(file)}.${process.pid}.part`);
+  try {
+    // (O_SYNC: on the disk before it takes the name; `fsync` is not to be had in a restricted process)
+    const fd = openSync(part, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_SYNC, 0o600);
+    try { writeFileSync(fd, text); } finally { closeSync(fd); }
+    renameSync(part, file);
+  } catch (e) { rmSync(part, { force: true }); throw e; }
+}
 
 /**
  * `<wcs-sqlite file table key columns index>`: `rows` is the table, saved row by row before anyone sees a change. Bound to a list
@@ -90,27 +121,22 @@ export class File extends Component {
   static wcBindable = declare(["value"], ["value"]);
   static stores = { value: "save" };
   #file; #json; #max; #readonly; #text; #value; #timer; #seen;
-  constructor({ path, type, max = "1048576", poll = "500", readonly }, { dir, room }) {
-    super();
-    if (!path) throw new Error("<wcs-file>: path=");
-    this.#readonly = readonly !== undefined;
-    if (path.includes("{room}") && !room) throw new Error(`<wcs-file path="${path}">: this app has no rooms`);
-    if (room && !this.#readonly && !path.includes("{room}")) throw new Error(`<wcs-file path="${path}">: every room would write this file: put {room} in the path, or readonly`);
+  /** What the tag says, looked at and nothing made: serve.mjs asks before there is any room. */
+  static check({ path, type, max = "1048576", poll = "500", readonly }, where) {
+    const o = { readonly: readonly !== undefined, max: +max, poll: +poll };
+    o.file = place("wcs-file", path, where, o.readonly);
     const kind = type ?? (extname(path) === ".json" ? "json" : "text");
     if (kind !== "json" && kind !== "text") throw new Error(`<wcs-file type="${type}">: json or text`);
-    this.#json = kind === "json";
-    this.#max = +max;
-    if (!(this.#max > 0) || !(+poll > 0)) throw new Error("<wcs-file>: max and poll are numbers");
-    // (where it really is: neither `..` nor a link leads out of the app)
-    const asked = resolve(dir, path.replaceAll("{room}", room));
-    const inside = (from, to) => { if (relative(from, to).split(sep)[0] === "..") throw new Error(`<wcs-file path="${path}">: outside the app`); };
-    inside(resolve(dir), asked);
-    this.#file = join(realpathSync(dirname(asked)), basename(asked));
-    inside(realpathSync(dir), this.#file);
-    if (!this.#readonly && process.permission && !process.permission.has("fs.write", this.#file)) throw new Error(`<wcs-file path="${path}">: only files in data/ can be written: put it there, or readonly`);
+    if (!(o.max > 0) || !(o.poll > 0)) throw new Error("<wcs-file>: max and poll are numbers");
+    return { ...o, json: kind === "json" };
+  }
+  constructor(attrs, where) {
+    super();
+    const o = File.check(attrs, where);
+    [this.#file, this.#json, this.#max, this.#readonly] = [o.file, o.json, o.max, o.readonly];
     // (a file that cannot be read now is a mistake to see at the start)
     this.#take(this.#read());
-    this.#timer = setInterval(() => this.#look(), +poll);
+    this.#timer = setInterval(() => this.#look(), o.poll);
   }
   /** The text, or null when there is no such file. */
   #read() {
@@ -151,17 +177,13 @@ export class File extends Component {
     if (this.#json ? JSON.stringify(v) === JSON.stringify(this.#value) : text === this.#text) return;
     if (this.#readonly) throw Object.assign(new Error(`${this.#file} is readonly`), { reason: "read-only" });
     if (Buffer.byteLength(text) > this.#max) throw Object.assign(new Error(`more than ${this.#max}`), { reason: "too large" });
-    const part = join(dirname(this.#file), `.${basename(this.#file)}.${process.pid}.part`);
     try {
       const now = this.#read();
       if (now !== null && now !== this.#text) { this.#take(now); throw { stale: true, value: this.value }; }
-      // (O_SYNC: on the disk before it takes the name; `fsync` is not to be had in a restricted process)
-      const fd = openSync(part, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_SYNC, 0o600);
-      try { writeFileSync(fd, text); this.#seen = undefined; } finally { closeSync(fd); }
-      renameSync(part, this.#file);
+      this.#seen = undefined;
+      replaceFile(this.#file, text);
     } catch (e) {
       if (e.stale) throw e;
-      rmSync(part, { force: true });
       throw Object.assign(e instanceof Error ? e : new Error(String(e)), { reason: "unavailable" });
     }
     this.#text = text;
@@ -170,12 +192,225 @@ export class File extends Component {
   close() { clearInterval(this.#timer); }
 }
 
+/** What a file may be shown as. Anything else is only ever saved to the reader's disk. */
+const TYPES = new Map(Object.entries({
+  png: ["image/png", /^\x89PNG\r\n\x1a\n/], jpg: ["image/jpeg", /^\xff\xd8\xff/], jpeg: ["image/jpeg", /^\xff\xd8\xff/], gif: ["image/gif", /^GIF8[79]a/], webp: ["image/webp", /^RIFF[^]{4}WEBP/],
+  pdf: ["application/pdf", /^%PDF-/], txt: ["text/plain; charset=utf-8"], csv: ["text/csv; charset=utf-8"], zip: ["application/zip", /^PK/],
+}));
+const extension = (name) => extname(name).slice(1).toLowerCase();
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** A file's name as a person may give it: it is shown, and never used as a path. */
+const asName = (v) => {
+  if (typeof v !== "string" || !v.isWellFormed()) return null;
+  const n = v.normalize("NFC").trim();
+  return n && n.length <= 200 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/u.test(n) && !n.startsWith(".") ? n : null;
+};
+
+/**
+ * `<wcs-directory path url accept max max-files max-total poll readonly>`: `files` is what is in it, a list of
+ * `{ id, name, type, size, at, owner }`. A POST to `url` (`<wcs-upload>`) adds, a GET of `url/<id>` reads, and a row removed from
+ * the list is a file removed: what the rules of access.js say about the list's rows is what they say about the files.
+ *
+ * On the disk a file has the name the server made, beside `<id>.json` with the rest; the second one being there is what makes it
+ * exist. A name a person sent is only shown. A request names an id, which is looked up: no path is ever made of it.
+ * `readonly`: the files somebody put there, under their own names.
+ */
+export class Directory extends Component {
+  static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "files", event: "wcs-server:files", getter: (e) => e.target.files }] };
+  static tables = { files: { save: "save" } };
+  /** The attribute with the address serve.mjs opens for it, to those who may enter the room. */
+  static door = "url";
+  /** What all of them hold in memory while it comes in. */
+  static #held = 0;
+  static #HOLD = 64 << 20;
+  #dir; #readonly; #accept; #max; #count; #total; #hub; #path; #timer; #seen = ""; #said = "";
+  #files = new Map();
+  /** Written, and not in the list yet. */
+  #coming = new Map();
+  /** Taken off the list: the content waits until it is sure that the job was done. */
+  #gone = new Map();
+  /** (as `File.check`) */
+  static check({ path, accept, max = String(10 << 20), "max-files": count = "1000", "max-total": total = String(100 * max), poll = "1000", readonly }, where) {
+    const no = (why) => { throw new Error(`<wcs-directory path="${path}">: ${why}`); };
+    const o = { readonly: readonly !== undefined, max: +max, count: +count, total: +total, poll: +poll };
+    o.dir = place("wcs-directory", path, where, o.readonly);
+    o.accept = new Set((accept ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => (/^\.[a-z0-9]+$/.test(x) ? x.slice(1) : no(`accept: "${x}" is not like .png`))));
+    if (!o.accept.size) no("accept= (.png,.pdf): what may be in it");
+    if (![o.max, o.count, o.total, o.poll].every((n) => n > 0)) no("max, max-files, max-total and poll are numbers");
+    if (o.max > Directory.#HOLD / 2) no(`max is ${Directory.#HOLD / 2} at most: a file is held in memory while it comes in`);
+    if (existsSync(o.dir) && realpathSync(o.dir) !== o.dir) no("outside the app (a link)");
+    if (o.readonly && !statSync(o.dir).isDirectory()) no("not a directory");
+    return o;
+  }
+  constructor(attrs, { dir, room, hub, bound }) {
+    super();
+    const o = Directory.check(attrs, { dir, room });
+    [this.#dir, this.#readonly, this.#accept, this.#max, this.#count, this.#total] = [o.dir, o.readonly, o.accept, o.max, o.count, o.total];
+    this.#hub = hub;
+    this.#path = bound?.files;
+    if (!this.#readonly) {
+      mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
+      // (what a crash left: only names this class makes)
+      for (const n of readdirSync(this.#dir)) if (/^\.[0-9a-f-]{36}\.json\.\d+\.part$/.test(n) || (ID.test(n) && !existsSync(join(this.#dir, `${n}.json`)))) rmSync(join(this.#dir, n), { force: true });
+    }
+    this.#look();
+    if (this.#said) throw new Error(`<wcs-directory>: ${this.#said}`);
+    this.#timer = setInterval(() => { this.#look(true); for (const [id, g] of this.#gone) if (Date.now() - g.at > 60_000) this.#forget(id); }, o.poll);
+  }
+  /** What is there now. Another program, or a person, may have put it there or taken it away. */
+  #look(tell) {
+    try {
+      const now = new Map(), marks = [];
+      const names = readdirSync(this.#dir).filter((n) => !n.startsWith(".")).sort();
+      const all = new Set(names);
+      for (const n of names) {
+        if (now.size >= this.#count && this.#readonly) break;
+        const id = this.#readonly ? n : n.endsWith(".json") ? n.slice(0, -5) : "";
+        if (this.#readonly ? !this.#accept.has(extension(n)) || asName(n) !== n : !ID.test(id) || !all.has(id)) continue;
+        const s = lstatSync(join(this.#dir, id), { throwIfNoEntry: false });
+        if (!s?.isFile()) continue;
+        // (a row it knows is as it was: only this class writes them)
+        const r = this.#readonly ? { name: n, at: Math.round(s.mtimeMs), owner: null } : this.#files.get(id) ?? this.#meta(id);
+        if (!r) continue;
+        now.set(id, { id, name: r.name, type: this.#type(r.name), size: s.size, at: r.at, owner: r.owner });
+        marks.push(`${id}/${s.size}/${this.#readonly ? s.mtimeMs : ""}`);
+      }
+      const mark = marks.join("\n");
+      this.#said = "";
+      if (mark === this.#seen) return;
+      this.#seen = mark;
+      this.#files = now;
+      if (tell) this.tell("files");
+    } catch (e) { if (e.message !== this.#said) console.error(`<wcs-directory>: ${(this.#said = e.message)}`); }
+  }
+  #meta(id) {
+    try {
+      const { name, at, owner } = JSON.parse(readFileSync(join(this.#dir, `${id}.json`), "utf8"));
+      if (asName(name) === name && this.#accept.has(extension(name)) && Number.isSafeInteger(at) && (owner === null || typeof owner === "string")) return { name, at, owner };
+    } catch { /* below */ }
+    console.error(`<wcs-directory>: ${id}.json is not as it was written: left out`);
+    return null;
+  }
+  #type(name) { return TYPES.get(extension(name))?.[0].split(";")[0] ?? "application/octet-stream"; }
+  #mark() { this.#seen = [...this.#files.values()].map((r) => `${r.id}/${r.size}/`).sort().join("\n"); }
+  #forget(id) { this.#gone.delete(id); rmSync(join(this.#dir, id), { force: true }); }
+  /** The newest first. */
+  get files() { return [...this.#files.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).map((r) => ({ ...r })); }
+  /** `undo`: the job did not come through, so what it did to the files is taken back. */
+  save({ put, del }, undo) {
+    if (this.#readonly) throw refused("read-only");
+    if (!undo) for (const id of [...this.#gone.keys()]) this.#forget(id);
+    const write = (r) => { replaceFile(join(this.#dir, `${r.id}.json`), JSON.stringify({ name: r.name, at: r.at, owner: r.owner })); this.#files.set(r.id, r); };
+    const drop = (r) => { rmSync(join(this.#dir, `${r.id}.json`)); this.#files.delete(r.id); if (!this.#coming.has(r.id)) this.#gone.set(r.id, { row: r, at: Date.now() }); };
+    const back = [];
+    try {
+      for (const { key } of del) {
+        const r = this.#files.get(key);
+        if (!r) throw { stale: true };
+        drop(r);
+        back.push(() => { write(r); this.#gone.delete(r.id); });
+      }
+      for (const { row, was } of put) {
+        // a file comes in through `url` only: a row alone makes none
+        const mine = this.#files.get(row.id), from = mine ?? this.#coming.get(row.id) ?? (undo ? this.#gone.get(row.id)?.row : undefined);
+        if (!from) throw was ? { stale: true } : refused("no file");
+        if (Object.keys(row).some((k) => k !== "name" && row[k] !== from[k])) throw refused("read-only");
+        if (mine && was?.name !== mine.name) throw { stale: true };
+        if (mine && row.name === mine.name) continue;
+        if (asName(row.name) !== row.name || extension(row.name) !== extension(from.name)) throw refused("name");
+        write({ ...from, name: row.name });
+        this.#gone.delete(row.id);
+        back.push(mine ? () => write(mine) : () => drop(from));
+      }
+    } catch (e) {
+      for (const f of back.reverse()) try { f(); } catch (x) { console.error(x); }
+      throw e.stale || e.reason ? e : Object.assign(e, { reason: "unavailable" });
+    } finally { this.#mark(); }
+  }
+  /** serve.mjs calls it: signed in, let into this room, `id` null for the address itself. */
+  async handle(req, res, { user, id }) {
+    const say = (status, text = "") => { if (!res.headersSent) res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...(status >= 400 && !req.complete ? { connection: "close" } : {}) }); res.end(text); };
+    if (id !== null) return req.method === "GET" || req.method === "HEAD" ? this.#send(req, res, id, say) : say(405);
+    const length = +(req.headers["content-length"] ?? NaN);
+    // (it is told why once it has sent what it wanted to: before that it does not listen)
+    const no = async (status, text) => { if (length <= Directory.#HOLD) for await (const _ of req); say(status, text); };
+    if (req.method !== "POST" || this.#readonly) return no(405);
+    // (another site's page sends this person's cookie too)
+    try { if (new URL(req.headers.origin).host !== req.headers.host) return no(403, "another site"); } catch { return no(403, "another site"); }
+    if (!Number.isSafeInteger(length)) return say(411);
+    if (length > this.#max + 65536) return no(413, "too large");
+    if (Directory.#held + length > Directory.#HOLD) return no(503, "busy");
+    Directory.#held += length;
+    try { say(...await this.#receive(req, user)); } finally { Directory.#held -= length; }
+  }
+  /** What to answer, once nothing of what was refused is left. */
+  async #receive(req, user) {
+    let sent;
+    try {
+      const parts = [];
+      for await (const c of req) parts.push(c);
+      sent = [...(await new Response(Buffer.concat(parts), { headers: { "content-type": req.headers["content-type"] ?? "" } }).formData()).values()].filter((v) => typeof v !== "string");
+    } catch { return [400, "not a form"]; }
+    if (!sent.length) return [400, "no file"];
+    const rows = [], at = Date.now();
+    try {
+      for (const f of sent) {
+        const name = asName(f.name), ext = name && extension(name);
+        if (!name) return [400, "name"];
+        if (!this.#accept.has(ext)) return [415, "type"];
+        const body = Buffer.from(await f.arrayBuffer());
+        if (body.length > this.#max) return [413, "too large"];
+        // (not what it says it is)
+        const is = TYPES.get(ext)?.[1];
+        if (is && !is.test(body.subarray(0, 16).toString("latin1"))) return [415, "type"];
+        const here = [...this.#files.values(), ...[...this.#coming.values()].filter((r) => !this.#files.has(r.id))];
+        if (here.length >= this.#count || here.reduce((n, r) => n + r.size, body.length) > this.#total) return [507, "full"];
+        const row = { id: crypto.randomUUID(), name, type: this.#type(name), size: body.length, at, owner: user?.id == null ? null : String(user.id) };
+        rows.push(row);
+        this.#coming.set(row.id, row);
+        const h = await open(join(this.#dir, row.id), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | constants.O_SYNC, 0o600);
+        try { await h.writeFile(body); } finally { await h.close(); }
+      }
+      const r = await this.#hub.add(user, this.#path, rows);
+      if (!r.ok) return [r.reason.startsWith("not saved") ? 503 : 403, r.reason];
+      if (!rows.every((x) => this.#files.has(x.id))) throw new Error("agreed, and not there");
+      return [201, rows.map((x) => x.id).join("\n")];
+    } catch (e) { console.error(e); return [503, "unavailable"]; } finally {
+      for (const { id } of rows) { this.#coming.delete(id); if (!this.#files.has(id) && !this.#gone.has(id)) rmSync(join(this.#dir, id), { force: true }); }
+    }
+  }
+  async #send(req, res, id, say) {
+    const r = this.#files.get(id);
+    if (!r) return say(404);
+    let fd;
+    try { fd = openSync(join(this.#dir, r.id), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch { return say(404); }
+    const s = fstatSync(fd);
+    if (!s.isFile()) { closeSync(fd); return say(404); }
+    // what somebody sent is never a page of this site: no script runs in it, and only a picture is shown in place
+    const [type, is] = TYPES.get(extension(r.name)) ?? ["application/octet-stream"];
+    const start = Buffer.alloc(16);
+    readSync(fd, start, 0, 16, 0);
+    const shown = type.startsWith("image/") && is.test(start.toString("latin1")), tag = `"${s.ino}-${s.size}-${Math.round(s.mtimeMs)}"`;
+    const head = {
+      "content-type": type, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin", "cache-control": "private, no-cache", etag: tag,
+      "content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(r.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+    };
+    if (req.headers["if-none-match"] === tag) { closeSync(fd); return res.writeHead(304, head).end(); }
+    res.writeHead(200, { ...head, "content-length": s.size });
+    if (req.method === "HEAD" || s.size === 0) { closeSync(fd); return res.end(); }
+    // (as long as it said, whatever is added to the file meanwhile)
+    try { await pipeline(createReadStream(null, { fd, start: 0, end: s.size - 1 }), res); } catch { /* the reader left */ }
+  }
+  close() { clearInterval(this.#timer); for (const id of [...this.#gone.keys()]) this.#forget(id); }
+}
+
 /**
  * `<wcs-env name type default public>`: `value` is that one variable, read once. It is the server's own: bound to a path the pages
  * share, the server does not start, unless `public` says that it may be seen. A key or a password has no tag: a component takes its name (`token-env`).
  */
 export class Env extends Component {
   static wcBindable = declare(["value"]);
+  static check(attrs, _where, bind) { bind(new Env(attrs))(); }
   #value;
   constructor({ name, type = "text", default: other, public: shown }) {
     super();
@@ -238,4 +473,4 @@ export class Webhook extends Component {
   }
 }
 
-export const components = { "wcs-sqlite": Sqlite, "wcs-file": File, "wcs-env": Env, "wcs-schedule": Schedule, "wcs-webhook": Webhook };
+export const components = { "wcs-sqlite": Sqlite, "wcs-file": File, "wcs-directory": Directory, "wcs-env": Env, "wcs-schedule": Schedule, "wcs-webhook": Webhook };

@@ -52,6 +52,7 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 |---|---|---|---|
 | `<wcs-sqlite>` | `rows` | `rows` | `file`, `table`, `key`, `columns`, `index`, `room-column`, `poll` |
 | `<wcs-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
+| `<wcs-directory>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll`, `readonly` |
 | `<wcs-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
 | `<wcs-schedule>` | `fired` | なし | `every`（ミリ秒）か `at`（`HH:MM`） |
 | `<wcs-webhook>` | `received` | なし | `path`, `token-env`, `shape` |
@@ -66,6 +67,8 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 - メソッドの中の書き込みは、すべて保存されるか、すべてなかったことになります。`await` の後で書くときは、`run` に渡る `write` を使います。
 - Webhookは、保存できたら204、データベースが断ったら422、保存先が使えなければ503を返します。
 - 外部のプログラムが先に書いていたら、その内容を読み直し、その上に変更をやり直してから保存します。
+
+別の保存先が後で断ったときは、保存した分を取り消すため、`save(変更, true)` が呼ばれます（行ごとの保存の場合）。
 
 保存先になる部品は、クラスに `static stores = { rows: "save" }` と書きます。`save(value)` には新しい値の全体が渡ります。
 
@@ -143,7 +146,39 @@ npm run start:settings
 npm run test:settings   # 実ブラウザ。playwright が必要
 ```
 
+## フォルダー（`files/`）
+
+```html
+<wcs-directory path="./data/{room}" url="/files" accept=".png,.jpg,.pdf,.txt" data-wcs="files: files"></wcs-directory>
+<wcs-directory path="./manuals" url="/manuals" accept=".txt" readonly data-wcs="files: manuals"></wcs-directory>
+```
+
+`files` は `{ id, name, type, size, at, owner }` の一覧です。画面では `<wcs-upload>` で `url` へ送り、`url/<id>` を読みます。一覧から行を消すと、ファイルも消えます。
+
+権限は、一覧の行の規則がそのままファイルの規則になります。アップロードは `add`、削除は `remove`、名前の変更は `"files.*.name"` です。
+
+```js
+"files.*": { add: ({ user }) => user.role !== "reader", remove: ({ user, row }) => row.owner === user.id },
+```
+
+- **名前**: ディスク上の名前はサーバーが作ります。送られた名前は表示と、保存するときの名前にだけ使います。読む要求の `id` は一覧から探すだけで、パスには使いません。
+- **種類**: `accept` にない拡張子と、中身が拡張子と違う画像、PDF、ZIPは断ります。
+- **公開**: 部屋に入れる人だけが読めます。その場で表示するのは画像だけで、ほかは必ず保存になります。HTMLを送られても、このサイトのページとしては動きません。
+- **量**: 1件（`max`、既定 10 MiB）、件数（`max-files`、1000）、合計（`max-total`、`max` の100倍）に上限があります。1件の上限は 32 MiB までしか上げられません。受け取る間、メモリーに置くためです。
+- **送信元**: ほかのサイトのページからの送信は断ります。
+- **`readonly`**: 人が置いたファイルを、その名前のまま見せます。リンク、隠しファイル、下のフォルダーは見せません。
+- 書き込めるフォルダーに人が直接置いたファイルは、一覧に出ません。
+
+```bash
+npm run start:files   # サインインなしで試す
+npm run test:files    # 実ブラウザ。playwright が必要
+```
+
+部屋に分けたアプリでも、`<wcs-file>`、`<wcs-directory>`、`<wcs-env>` の書き間違いは起動時に分かります。
+
 ## 分かっている限界
+
+- `<wcs-directory>` は、送られたファイルのウイルス検査をしません。動画の途中からの再生（Range）と、途中からの再送もできません。
 
 - 行ごとに見せる相手を変えることはできません。見せる範囲は部屋で分けます。
 - `<wcs-webhook>` は部屋に分けたアプリでは使えません。

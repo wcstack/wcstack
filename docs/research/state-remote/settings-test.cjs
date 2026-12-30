@@ -11,7 +11,7 @@ await Promise.all([
 bad('a file outside the app (..)','./data/settings.json','../outside.json','outside the app'),
 bad('a file outside the app (a link)','./data/settings.json','./data/link.json','ELOOP',{make:d=>fs.symlinkSync(T+'outside.json',d+'data/link.json')}),
 bad('a file outside the app (a linked directory)','./data/settings.json','./data/up/outside.json','outside the app',{make:d=>fs.symlinkSync(T,d+'data/up')}),
-bad('a file to be written that is not in data/','./terms.txt" readonly','./terms.txt"','only files in data/'),
+bad('a file to be written that is not in data/','./terms.txt" readonly','./terms.txt"','data/ can be written'),
 bad('{room} in an app without rooms','./data/settings.json','./data/{room}.json','no rooms'),
 bad('a file that is not JSON','data-wcs','data-wcs','JSON',{make:d=>fs.writeFileSync(d+'data/settings.json','{"title":')}),
 bad('a private variable bound to a shared path',' public data-wcs="value: mode"',' data-wcs="value: mode"','shared with the pages',{env:{APP_MODE:'T0PSECRET'}}),

@@ -32,6 +32,21 @@ if (!access.authenticate || (access.rooms !== false && !access.connect) || !acce
 const html = readFileSync(join(dir, "index.html"), "utf8");
 const [, head, body, tail] = html.match(/^([\s\S]*<body[^>]*>)([\s\S]*)(<\/body>[\s\S]*)$/);
 
+// the addresses components answer at: known before any room is, and asked for only by those who may enter one
+const doors = new Set();
+for (const n of tags) {
+  const at = components[n.tagName]?.door, url = at && attrs(n)[at];
+  if (!at || url === undefined) continue;
+  if (!/^\/[\w-]+$/.test(url) || url === "/wcs-state" || doors.has(url)) throw new Error(`<${n.tagName} ${at}="${url}">: an address of its own, like /files`);
+  doors.add(url);
+}
+
+// a mistake in server.html is seen at the start, not when somebody enters the first room
+if (access.rooms !== false) for (const n of tags) {
+  const { "data-wcs": text = "", ...rest } = attrs(n);
+  components[n.tagName]?.check?.(rest, { dir, room: "room" }, (core) => createStateHub(definition, { access }).bind(core, Object.fromEntries(parseBindTextsForElement(text).map((b) => [b.propName, b.statePathName]))));
+}
+
 /** One state, its components and its page per room. Made for the first person let in, closed a while after the last left. */
 const rooms = new Map();
 /** An app without rooms (`rooms: false`): one, there from the start. */
@@ -39,7 +54,7 @@ const ONE = "all";
 function room(name) {
   let r = rooms.get(name);
   if (!r) {
-    const hub = createStateHub(definition, { access }), cores = [];
+    const hub = createStateHub(definition, { access }), cores = [], opened = new Map();
     for (const n of tags) {
       if (n.tagName === "wcs-state" || n.tagName === "wcs-access") continue;
       const C = components[n.tagName];
@@ -50,10 +65,11 @@ function room(name) {
         if (b.inFilters.length || b.outFilters.length || b.propModifiers.length) throw new Error(`<${n.tagName}>: filters and modifiers are not read here`);
         map[b.propName] = b.statePathName;
       }
-      const core = new C(rest, { dir, routes, access, room: name === ONE ? null : name });
+      const core = new C(rest, { dir, routes, access, room: name === ONE ? null : name, hub, bound: map });
+      if (C.door && rest[C.door]) opened.set(rest[C.door], core);
       cores.push([core, hub.bind(core, map)]);
     }
-    rooms.set(name, (r = { hub, page: compile(body, { states: { [src]: hub.current() } }), idle: 0, close() { for (const [c, off] of cores) { off(); c.close?.(); } } }));
+    rooms.set(name, (r = { hub, page: compile(body, { states: { [src]: hub.current() } }), idle: 0, busy: 0, opened, close() { for (const [c, off] of cores) { off(); c.close?.(); } } }));
   }
   r.idle = 0;
   return r;
@@ -72,14 +88,30 @@ const server = http.createServer(async (req, res) => {
   try {
     const { pathname } = new URL(req.url, "http://x");
     if (routes.has(pathname)) return await routes.get(pathname)(req, res);
+    const [, door, id = null] = /^(\/[\w-]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
+    if (doors.has(door)) {
+      const who = enter(req);
+      if (who.status) {
+        // (a sender that is cut off is not told: what is short is let in and thrown away)
+        const short = !(+req.headers["content-length"] > 1 << 20) && !req.headers["transfer-encoding"];
+        if (short) for await (const _ of req);
+        return res.writeHead(who.status, { "cache-control": "no-store", ...(short ? {} : { connection: "close" }) }).end();
+      }
+      let key;
+      try { key = id === null ? null : decodeURIComponent(id); } catch { return res.writeHead(404).end(); }
+      const r = room(who.name);
+      r.busy++;
+      try { return await r.opened.get(door).handle(req, res, { user: who.user, id: key }); } finally { r.busy--; }
+    }
     if (pathname === "/") {
       const who = enter(req);
       if (who.status) return res.writeHead(who.status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(who.status === 401 ? "サインインが必要です" : "この部屋には入れません");
       const { hub, page } = room(who.name);
-      await hub.current(who.user);
+      await hub.current(who.user, { search: new URL(req.url, "http://x").search });
       return res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(head + (await page.render({})) + tail);
     }
     if (pathname === "/client.js") return file(res, "text/javascript", new URL("./dist/client.js", import.meta.url));
+    if (pathname === "/upload.js") return file(res, "text/javascript", new URL("./dist/upload.js", import.meta.url));
     if (pathname === new URL(src, "http://x/").pathname) return file(res, "text/javascript", join(dir, src));
     res.writeHead(404).end();
   } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -103,6 +135,6 @@ setInterval(() => {
     try { who = enter(c.req); } catch { who = { status: 403 }; }
     if (who.status || who.name !== c.name) c.end(who.status === 401 ? 4401 : 4403);
   }
-  for (const [name, r] of rooms) if (access.rooms !== false) if (r.hub.sessions.size) r.idle = 0; else if (++r.idle > 30) { r.close(); rooms.delete(name); }
+  for (const [name, r] of rooms) if (access.rooms !== false) if (r.hub.sessions.size || r.busy) r.idle = 0; else if (++r.idle > 30) { r.close(); rooms.delete(name); }
 }, +(process.env.RECHECK ?? 1000)).unref();
 server.listen(process.env.PORT ?? 3000, () => console.log("ready"));

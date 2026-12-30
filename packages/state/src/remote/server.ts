@@ -83,7 +83,7 @@ interface Feed { path: string; apply(v: unknown): void; dirty: boolean; last: un
  * anyone sees it. It returns (or its promise resolves) once the value is safe, or throws: `reason` is what the asker is told,
  * and `{ stale: true, value }` says that something else changed it meanwhile — the change is done again on top of `value`.
  */
-interface Store { path: string; saveRows: ((c: RowChanges) => unknown) | null; save(v: unknown): unknown; read(): unknown; last: string; moved: number }
+interface Store { path: string; saveRows: ((c: RowChanges, undo?: boolean) => unknown) | null; save(v: unknown): unknown; read(): unknown; last: string; moved: number }
 interface Window { query: Query; id: string; rows: any[]; total: number | null }
 /** Rows to be written (`was`: as they were read, undefined for a new one) and removed. A store refuses as stale what is not as it `was`. */
 export interface RowChanges { put: { row: any; was: any }[]; del: { key: unknown; was: any }[] }
@@ -103,10 +103,10 @@ const inverse = (c: RowChanges, key: string): RowChanges => ({
  * A Core with rows: `static tables = { rows: { find: "find", get: "get", save: "saveRows" } }`.
  * - `find(query, total)`: `{ rows, total }` of a boundary `Query` (`total`: whether the count is wanted)
  * - `get(keys)`: the rows of those keys that are there
- * - `saveRows(changes)`: all of it, or a throw
+ * - `saveRows(changes, undo)`: all of it, or a throw. `undo`: it takes back what this job saved a moment ago
  * Each may return a promise. Bound to a list of `$remote.windows` it is a table; to a list that is shared whole, its rows are saved one by one.
  */
-interface Table { list: string; key: string; total: string | null; ask: string; find(q: Query, total: boolean): any; get(keys: unknown[]): any; save(c: RowChanges): unknown }
+interface Table { list: string; key: string; total: string | null; ask: string; find(q: Query, total: boolean): any; get(keys: unknown[]): any; save(c: RowChanges, undo?: boolean): unknown }
 interface Job {
   /** What it changes, asked again when the ground moved. Throws a Refusal. `base`: what is agreed, with the table rows it is about. */
   ops(base: any): Op[];
@@ -155,6 +155,9 @@ export class StateHub {
   rev = 0;
   /** This run of the server: a number of another run says nothing here. */
   readonly run = crypto.randomUUID();
+  /** The "page" of `add`: nobody is told it. */
+  private readonly adder = crypto.randomUUID();
+  private added = 0;
   private readonly log: { rev: number }[] = [];
   /** The definition with the shared part as it is now, for the page a server draws. One object, refreshed. */
   private readonly drawn: Record<string, any>;
@@ -181,6 +184,15 @@ export class StateHub {
     hubs.set(this.engine, this);
   }
   "session"(user?: unknown): StateSession { return new StateSession(this, user); }
+  /**
+   * Rows the server itself made for `user` (what was uploaded): judged, saved and sent as if a page of theirs had added them.
+   * `{ ok: true }`, or `{ ok: false, reason }`.
+   */
+  "add"(user: unknown, list: string, rows: any[]): unknown {
+    const key = this.rep.paths.keyed.get(list);
+    if (!key) throw new Error(`"${list}" needs $listKeys`);
+    return this["session"](user)["push"](this.adder, ++this.added, [["~", list.split("."), key, [], rows.map((r) => [null, this.boundary.give(`${list}.*`, r, this.lost)])]]);
+  }
   "read"<R>(fn: (s: any) => R): R { return fn(this.engine.proxy); }
   /**
    * Changes the state as one job: all of it is saved and sent, or none of it stays. Returns what `fn` returned once it is
@@ -206,9 +218,10 @@ export class StateHub {
   }
   /**
    * What `compile(html, { states: { "/state.js": hub.current() } })` of @wcstack/server-lite draws: call it before each
-   * render (a render copies the object as it starts). The status path carries where the page is in the changes.
+   * render (a render copies the object as it starts). The status path carries where the page is in the changes, and `more`:
+   * what the page finds in its own address, and a server that draws it cannot.
    */
-  "current"(user?: unknown): any {
+  "current"(user?: unknown, more?: object): any {
     // (the rows of the page's first query: a promise when the store needs time)
     const all: unknown[] = [];
     for (const [l, w] of Object.entries(this.windows)) {
@@ -218,9 +231,9 @@ export class StateHub {
       const r = T.find(this.boundary.query(l, clone(this["read"]((s) => s[w["query"]]))), !!w["total"]);
       if (isPromise(r)) all.push(r.then(put)); else put(r);
     }
-    return all.length ? Promise.all(all).then(() => this.draw(user)) : this.draw(user);
+    return all.length ? Promise.all(all).then(() => this.draw(user, more)) : this.draw(user, more);
   }
-  private draw(user: unknown): Record<string, any> {
+  private draw(user: unknown, more?: object): Record<string, any> {
     const paths = this.rep.paths, d = this.drawn;
     for (const p of paths.fixed) if (!this.windowed.has(p)) plant(d, p, clone(dig(this.rep.agreed, p)));
     for (const u of paths.partial) for (const r of dig(this.rep.agreed, u.list) ?? []) {
@@ -228,7 +241,7 @@ export class StateHub {
       if (own) plant(own, u.field, clone(dig(r, u.field)));
     }
     const status = d.$remote["status"];
-    if (status) plant(d, status, { "state": "connecting", "pending": 0, "error": null, "user": this.profile(user), "at": [this.run, this.rev] });
+    if (status) plant(d, status, { ...more, "state": "connecting", "pending": 0, "error": null, "user": this.profile(user), "at": [this.run, this.rev] });
     return d;
   }
   /**
@@ -270,10 +283,10 @@ export class StateHub {
       if (command ? !d["commands"]?.some((x: any) => x["name"] === command) : !prop && !d["inputs"]?.some((x: any) => x["name"] === name)) raiseError(`bind: "${name}" is not declared.`);
       const rows = !command && core.constructor["tables"]?.[name];
       if (this.windowed.has(path)) {
-        if (!rows || this.tables.has(path)) raiseError(`bind: "${name}: ${path}": a table needs one Core with rows (static tables).`);
+        if (!rows?.["find"] || this.tables.has(path)) raiseError(`bind: "${name}: ${path}": a table needs one Core with rows (static tables).`);
         const w = this.windows[path];
         const T: Table = { list: path, key: this.rep.paths.keyed.get(path)!, total: w["total"] ?? null, ask: w["query"],
-          find: (q, total) => core[rows["find"]](q, total), get: (k) => core[rows["get"]](k), save: (c) => core[rows["save"]](c) };
+          find: (q, total) => core[rows["find"]](q, total), get: (k) => core[rows["get"]](k), save: (c, undo) => core[rows["save"]](c, !!undo) };
         this.tables.set(path, T);
         const on = (): void => { try { const r = this.transact({ ahead: null, beside: [], who: null, seq: 0, ops: () => [], told: T }, () => null); if (isPromise(r)) r.catch((e) => console.error(e)); } catch (e) { console.error(e); } };
         core.addEventListener(prop["event"], on);
@@ -283,7 +296,7 @@ export class StateHub {
       const saves = !command && (rows?.["save"] ?? core.constructor["stores"]?.[name]);
       if (saves && this.rep.paths.cover(path) !== "no") {
         if (this.rep.paths.cover(path) !== "in" || this.engine.pattern(path).getter) raiseError(`bind: "${name}: ${path}": a store needs a path that is shared whole.`);
-        const st: Store = { path, last: "", moved: 0, saveRows: rows && this.rep.paths.keyed.has(path) ? (c) => core[saves](c) : null, save: (v) => core[saves](v), read: () => core[name] };
+        const st: Store = { path, last: "", moved: 0, saveRows: rows && this.rep.paths.keyed.has(path) ? (c, undo) => core[saves](c, !!undo) : null, save: (v) => core[saves](v), read: () => core[name] };
         kept.push(st);
         this.stores.push(st);
         const on = (e: any): void => this.reload(st, prop?.["getter"] ? prop["getter"](e) : e.detail);
@@ -516,7 +529,7 @@ export class StateHub {
             if (none(c) && !saved.has(st)) continue;
             moved.set(st, st.moved);
             r = st.saveRows(c);
-            undo = () => st.saveRows!(inverse(c, this.rep.paths.keyed.get(st.path)!));
+            undo = () => st.saveRows!(inverse(c, this.rep.paths.keyed.get(st.path)!), true);
           } else {
             // (with the fields that are the server's own, which no page has)
             const v = this.boundary.keep(st.path, clone(dig(doc, st.path)), this["read"]((s) => clone(s[st.path]))), j = json(v);
@@ -545,7 +558,7 @@ export class StateHub {
           const r = T.save(c);
           if (isPromise(r)) yield r;
           touched.set(T, touchedBy(c, T.key));
-          saved.set(T, () => T.save(inverse(c, T.key)));
+          saved.set(T, () => T.save(inverse(c, T.key), true));
         }
       } catch (e: any) {
         if (at && e?.["stale"] === true && tries < 10) {

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>共有ファイル</title><script type="module" src="/client.js"></script><script type="module" src="/upload.js"></script></head>
+<body>
+<wcs-state src="./state.js" enable-ssr></wcs-state>
+<wcs-upload multiple data-wcs="url: uploadUrl; files: picked; progress: progress; error: failure"></wcs-upload>
+<h1>共有ファイル <small id="sync" data-wcs="textContent: sync.state"></small></h1>
+<p><input id="file" type="file" multiple data-wcs="onchange: pick"> <progress max="100" data-wcs="value: progress"></progress> <span id="why" data-wcs="textContent: why"></span></p>
+<ul id="files"><template data-wcs="for: files"><li>
+  <template data-wcs="if: files.*.picture"><img alt="" height="40" data-wcs="src: files.*.url"></template>
+  <a data-wcs="href: files.*.url; textContent: files.*.name"></a> <small data-wcs="textContent: files.*.kb"></small> KB
+  <input class="name" data-wcs="value#onchange: files.*.name"> <button data-wcs="onclick: remove">消す</button>
+</li></template></ul>
+<p id="refused" data-wcs="textContent: sync.error"></p>
+<h2>説明書</h2>
+<ul id="manuals"><template data-wcs="for: manuals"><li><a data-wcs="href: manuals.*.url; textContent: manuals.*.name"></a></li></template></ul>
+</body>
+</html>

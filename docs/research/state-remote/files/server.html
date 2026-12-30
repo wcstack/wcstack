@@ -1,0 +1,6 @@
+<!-- runs on the server; never sent to a browser -->
+<wcs-state src="./state.js"></wcs-state>
+<wcs-access src="./access.js"></wcs-access>
+<wcs-directory path="./data/{room}" url="/files" accept=".png,.jpg,.pdf,.txt,.html" max="2000000" max-files="20" max-total="10000000"
+  data-wcs="files: files"></wcs-directory>
+<wcs-directory path="./manuals" url="/manuals" accept=".txt" readonly data-wcs="files: manuals"></wcs-directory>

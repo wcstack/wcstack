@@ -1,5 +1,6 @@
 // Bundles the prototype (packages/state/src/remote + features/remote) for the page and for the server.
 import { createRequire } from "node:module";
+import { copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const S = fileURLToPath(new URL("../../../packages/state/", import.meta.url));
@@ -20,3 +21,5 @@ installRemote((url, decl, onPatch, onClose) => {
 });
 bootstrapState();` } });
 await build({ ...common, platform: "node", entryPoints: [S + "src/remote/server.ts"], outfile: here + "dist/server.mjs" });
+// (<wcs-upload>, for files/)
+copyFileSync(S + "../upload/dist/auto.min.js", here + "dist/upload.js");
