@@ -90,8 +90,41 @@ jobs:
           done
           echo "${{ matrix.package }} ${{ matrix.file }}: $runs runs, no failure" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  hydration:
+    # The property test of the e2e suite, which needs a browser: one run of ten minutes in place of its 200 pages.
+    name: e2e (ssr-hydration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # --stale-dists reads the history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Build @wcstack/state when its src is ahead of its committed dist
+        run: |
+          set -euo pipefail
+          stale=$(node scripts/verify.mjs --stale-dists)
+          if grep -qw state <<< "$stale"; then cd packages/state && npm ci && npm run build; fi
+      # parse5
+      - run: npm ci --omit=dev
+        working-directory: packages/server-lite
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e
+      - name: Run it with new pages for ten minutes
+        working-directory: e2e
+        env:
+          HYDRATION_SECONDS: "600"
+        run: |
+          set -o pipefail
+          npx playwright test --project=chromium --retries=0 tests/ssr-hydration.property.spec.ts | tee "$RUNNER_TEMP/run.log"
+          grep "^ssr-hydration:" "$RUNNER_TEMP/run.log" >> "$GITHUB_STEP_SUMMARY"
+
   report:
-    needs: [exhaustive, property]
+    needs: [exhaustive, property, hydration]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     permissions:
