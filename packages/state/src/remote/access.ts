@@ -6,6 +6,8 @@
  *            "items.*": { add: ({ user, next }) => next.owner === user.id, change: true, remove: ({ user, row }) => row.owner === user.id },
  *            "items.*.owner": false }
  *
+ *   write: ["cart.items", "!cart.items.*.price"]     the short form: what may be written, and what in it may not, by anyone who is let in
+ *
  * The longest rule a change is under decides. No rule: read-only. Only `true` allows; a string is the reason shown to that user.
  */
 import { raiseError } from "../parser/raiseError";
@@ -21,7 +23,7 @@ export interface Command extends CommandShape { allow: Check<{ user: any; args: 
 export interface Access {
   /** What the shared paths, and nothing else, can hold (boundary.ts). */
   shape: Shape;
-  write?: Record<string, Rule>;
+  write?: Record<string, Rule> | readonly string[];
   commands?: Record<string, Command["allow"] | Command>;
   /** What of `user` the pages may see (it goes to the status path). */
   profile?(user: any): unknown;
@@ -53,10 +55,17 @@ const verdict = <A>(c: Check<A> | undefined, a: A): true | string => {
   return v === true ? true : typeof v === "string" && v ? v : "";
 };
 
+/** Whether anything is at `segs` in `v` (`*`: in any row). */
+const holds = (v: any, [s, ...rest]: string[]): boolean => (v == null ? false : s === undefined || s === "" ? true : s === "*" ? Array.isArray(v) && v.some((r) => holds(r, rest)) : holds(v[s], rest));
+
 export class Judge {
   private readonly rules: [string, Rule][];
+  /** The `!paths` of the short form: a new row comes without them, too. */
+  private readonly closed: string[] = [];
   constructor(access: Access, private readonly paths: Paths) {
-    this.rules = Object.entries(access["write"] ?? {}).sort((a, b) => b[0].length - a[0].length);
+    const write = access["write"] ?? {};
+    if (Array.isArray(write)) this.closed = write.filter((p) => p[0] === "!").map((p) => p.slice(1));
+    this.rules = (Array.isArray(write) ? write.map((p): [string, Rule] => (p[0] === "!" ? [p.slice(1), false] : [p, true])) : Object.entries(write as Record<string, Rule>)).sort((a, b) => b[0].length - a[0].length);
     for (const [p, r] of this.rules) {
       const segs = p.split(".");
       if (paths.cover(p) !== "in") raiseError(`access: "${p}" is not a shared path.`);
@@ -76,7 +85,9 @@ export class Judge {
       const [p, rule] = found, k = p === path ? kind : "change";
       const [row, now] = rows[p.split("*").length - 2] ?? [];
       const v = verdict(plain(rule) ? (rule as any)[k] : rule as Check<Asked>, { "user": user, "kind": k, "path": path, "row": row, "next": now, "was": was, "value": value, "state": state });
-      return v === true ? undefined : v || `refused: ${path}`;
+      if (v !== true) return v || `refused: ${path}`;
+      if (kind === "add") for (const c of this.closed) if (under(c, path) && holds(value, c.slice(path.length + 1).split("."))) return `read-only: ${c}`;
+      return;
     };
     const walk = (path: string, b: any, a: any): string | undefined => {
       if (b === a) return;

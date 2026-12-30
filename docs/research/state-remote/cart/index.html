@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>カート</title><script type="module" src="/client.js"></script></head>
+<body>
+<wcs-state src="./state.js" enable-ssr></wcs-state>
+<h1>お店 <small id="sync" data-wcs="textContent: sync.state"></small></h1>
+<ul id="products"><template data-wcs="for: products"><li><span data-wcs="textContent: products.*.name"></span> <span data-wcs="textContent: products.*.price"></span>円 <button data-wcs="onclick: put">カートへ</button></li></template></ul>
+<h2>カート</h2>
+<ul id="items"><template data-wcs="for: cart.items"><li><span class="name" data-wcs="textContent: cart.items.*.name"></span> <input class="count" type="number" min="1" max="99" data-wcs="valueAsNumber#onchange: cart.items.*.count"> <span data-wcs="textContent: cart.items.*.sum"></span>円 <button data-wcs="onclick: drop">やめる</button></li></template></ul>
+<p>合計 <b id="total" data-wcs="textContent: total"></b>円（<span id="discount" data-wcs="textContent: cart.discount"></span>%引き） <button id="order" data-wcs="onclick: order">注文する</button></p>
+<p><input id="code" data-wcs="value: code"><button id="use" data-wcs="onclick: useCoupon">クーポンを使う</button> <span id="error" data-wcs="textContent: error"></span></p>
+<p id="refused" data-wcs="textContent: sync.error"></p>
+<h2>注文</h2>
+<ul id="orders"><template data-wcs="for: cart.orders"><li><span data-wcs="textContent: cart.orders.*.total"></span>円</li></template></ul>
+</body>
+</html>

@@ -1,0 +1,5 @@
+[
+  { "id": "tea", "name": "お茶", "price": 500 },
+  { "id": "cup", "name": "湯のみ", "price": 1200 },
+  { "id": "pot", "name": "急須", "price": 3400 }
+]

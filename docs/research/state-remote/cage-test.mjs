@@ -7,4 +7,4 @@ const tries = { "code from a string": () => Function("return 1")(), "code throug
 for (const [n, f] of Object.entries(tries)) { let r = "possible"; try { f(); } catch (e) { r = "stopped"; } console.log(r.padEnd(9), n); }
 ` + app);
 const direct = spawnSync(process.execPath, ["--no-warnings", here + "serve.mjs", dir], { encoding: "utf8", timeout: 5000 }); console.log(/run it with start\.mjs/.test(direct.stderr) ? "ok   serve.mjs alone does not start" : "FAIL " + direct.stderr + direct.stdout);
-const c = spawn(process.execPath, [here + "start.mjs", dir], { env: { ...process.env, PORT: 4397, TODO_HOOK_TOKEN: "s" } }); let out = ""; c.stdout.on("data", (d) => { out += d; if (/ready/.test(out)) { console.log(out); c.kill(); } }); c.stderr.on("data", (d) => { console.log(String(d)); });
+const c = spawn(process.execPath, [here + "start.mjs", dir], { env: { ...process.env, PORT: 4394, TODO_HOOK_TOKEN: "s" } }); let out = ""; c.stdout.on("data", (d) => { out += d; if (/ready/.test(out)) { console.log(out); c.kill(); } }); c.stderr.on("data", (d) => { console.log(String(d)); });

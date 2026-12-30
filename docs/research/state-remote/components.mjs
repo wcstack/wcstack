@@ -236,10 +236,11 @@ class Files extends Component {
     this.#timer = setInterval(() => { this.#look(true); this._tick(); }, poll);
   }
   _tick() {}
+  _names() { return readdirSync(this._dir); }
   /** What is there now. Another program, or a person, may have put it there or taken it away. */
   #look(tell) {
     try {
-      const now = this._scan(readdirSync(this._dir).filter((n) => !n.startsWith(".")).sort());
+      const now = this._scan(this._names().filter((n) => !n.startsWith(".")).sort());
       const before = this.#seen;
       this.#said = "";
       this._mark(now);
@@ -344,11 +345,12 @@ export class Uploads extends Files {
     const o = Uploads.check(attrs, { dir, room });
     super(o);
     [this.#max, this.#total, this.#hub, this.#path] = [o.max, o.total, hub, bound?.files];
-    mkdirSync(this._dir, { recursive: true, mode: 0o700 });
     // (what a crash left: only names this class makes)
-    for (const n of readdirSync(this._dir)) if (/^\.[0-9a-f-]{36}\.json\.\d+\.part$/.test(n) || (ID.test(n) && !existsSync(join(this._dir, `${n}.json`)))) rmSync(join(this._dir, n), { force: true });
+    for (const n of this._names()) if (/^\.[0-9a-f-]{36}\.json\.\d+\.part$/.test(n) || (ID.test(n) && !existsSync(join(this._dir, `${n}.json`)))) rmSync(join(this._dir, n), { force: true });
     this._start(o.poll);
   }
+  /** (made by the first file: somebody who only looks leaves nothing behind) */
+  _names() { return existsSync(this._dir) ? readdirSync(this._dir) : []; }
   _tick() { for (const [id, g] of this.#gone) if (Date.now() - g.at > 60_000) this.#forget(id); }
   _scan(names) {
     const now = new Map(), all = new Set(names);
@@ -440,6 +442,7 @@ export class Uploads extends Files {
         const row = { id: crypto.randomUUID(), name, type: typeOf(name), size: body.length, at, owner: user?.id == null ? null : String(user.id) };
         rows.push(row);
         this.#coming.set(row.id, row);
+        mkdirSync(this._dir, { recursive: true, mode: 0o700 });
         const h = await open(join(this._dir, row.id), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | constants.O_SYNC, 0o600);
         try { await h.writeFile(body); } finally { await h.close(); }
       }

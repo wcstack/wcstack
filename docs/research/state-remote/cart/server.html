@@ -1,0 +1,6 @@
+<!-- runs on the server; never sent to a browser -->
+<wcs-state src="./state.js"></wcs-state>
+<wcs-server-access src="./access.js"></wcs-server-access>
+<wcs-server-file path="./products.json" readonly data-wcs="value: products"></wcs-server-file>
+<wcs-server-file path="./data/{room}.json" data-wcs="value: cart"></wcs-server-file>
+<wcs-server-env name="COUPON" default="" data-wcs="value: coupon"></wcs-server-env>
