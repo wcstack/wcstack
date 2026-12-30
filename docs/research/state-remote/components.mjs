@@ -1,7 +1,8 @@
 // Research prototype: components for the server. Each is a class with `static wcBindable`, made from its tag's attributes.
 import { DatabaseSync } from "node:sqlite";
 import { timingSafeEqual } from "node:crypto";
-import { resolve } from "node:path";
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { NotSaved, receiver } from "./dist/server.mjs";
 
 const declare = (properties, inputs = []) => ({ protocol: "wc-bindable", version: 1, properties: properties.map((name) => ({ name, event: `wcs-server:${name}` })), inputs: inputs.map((name) => ({ name })) });
@@ -80,6 +81,115 @@ export class Sqlite extends Component {
   close() { clearInterval(this.#timer); this.#db.close(); }
 }
 
+/**
+ * `<wcs-file path type max poll readonly>`: `value` is the file, JSON or text. A store, as the table is: written before anyone sees
+ * the change, all of it or nothing (a new file takes the old one's name). The path is the markup's: no value of the state can name
+ * a file. `{room}` in it is the room's name.
+ */
+export class File extends Component {
+  static wcBindable = declare(["value"], ["value"]);
+  static stores = { value: "save" };
+  #file; #json; #max; #readonly; #text; #value; #timer; #seen;
+  constructor({ path, type, max = "1048576", poll = "500", readonly }, { dir, room }) {
+    super();
+    if (!path) throw new Error("<wcs-file>: path=");
+    this.#readonly = readonly !== undefined;
+    if (path.includes("{room}") && !room) throw new Error(`<wcs-file path="${path}">: this app has no rooms`);
+    if (room && !this.#readonly && !path.includes("{room}")) throw new Error(`<wcs-file path="${path}">: every room would write this file: put {room} in the path, or readonly`);
+    const kind = type ?? (extname(path) === ".json" ? "json" : "text");
+    if (kind !== "json" && kind !== "text") throw new Error(`<wcs-file type="${type}">: json or text`);
+    this.#json = kind === "json";
+    this.#max = +max;
+    if (!(this.#max > 0) || !(+poll > 0)) throw new Error("<wcs-file>: max and poll are numbers");
+    // (where it really is: neither `..` nor a link leads out of the app)
+    const asked = resolve(dir, path.replaceAll("{room}", room));
+    const inside = (from, to) => { if (relative(from, to).split(sep)[0] === "..") throw new Error(`<wcs-file path="${path}">: outside the app`); };
+    inside(resolve(dir), asked);
+    this.#file = join(realpathSync(dirname(asked)), basename(asked));
+    inside(realpathSync(dir), this.#file);
+    if (!this.#readonly && process.permission && !process.permission.has("fs.write", this.#file)) throw new Error(`<wcs-file path="${path}">: only files in data/ can be written: put it there, or readonly`);
+    // (a file that cannot be read now is a mistake to see at the start)
+    this.#take(this.#read());
+    this.#timer = setInterval(() => this.#look(), +poll);
+  }
+  /** The text, or null when there is no such file. */
+  #read() {
+    let fd;
+    try { fd = openSync(this.#file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (e) { if (e.code === "ENOENT") return null; throw e; }
+    try {
+      const s = fstatSync(fd);
+      if (!s.isFile()) throw new Error(`${this.#file} is not a file`);
+      if (s.size > this.#max) throw new Error(`${this.#file} is larger than ${this.#max}`);
+      this.#seen = this.#mark(s);
+      return readFileSync(fd, "utf8");
+    } finally { closeSync(fd); }
+  }
+  #mark(s) { return `${s.ino}/${s.size}/${s.mtimeMs}/${s.ctimeMs}`; }
+  #take(text) {
+    const value = text === null ? undefined : this.#json ? JSON.parse(text) : text;
+    this.#text = text;
+    this.#value = value;
+  }
+  /** Another program wrote it? What is there now, if it can be read: a file half written is looked at again. */
+  #look() {
+    try {
+      const s = statSync(this.#file, { throwIfNoEntry: false });
+      if (!s || this.#mark(s) === this.#seen) return;
+      const text = this.#read();
+      if (text === null || text === this.#text) return;
+      this.#take(text);
+      this.tell("value", this.#value);
+    } catch (e) { this.#seen = undefined; if (e.message !== this.#said) console.error(`<wcs-file>: ${(this.#said = e.message)}`); }
+  }
+  #said;
+  /** undefined: there is no file yet, and the state keeps the value it starts with. */
+  get value() { return structuredClone(this.#value); }
+  set value(v) { this.save(v); }
+  save(v) {
+    const text = this.#json ? `${JSON.stringify(v, null, 2)}\n` : v ?? "";
+    if (typeof text !== "string") throw Object.assign(new Error("not a text"), { reason: "not a text" });
+    if (this.#json ? JSON.stringify(v) === JSON.stringify(this.#value) : text === this.#text) return;
+    if (this.#readonly) throw Object.assign(new Error(`${this.#file} is readonly`), { reason: "read-only" });
+    if (Buffer.byteLength(text) > this.#max) throw Object.assign(new Error(`more than ${this.#max}`), { reason: "too large" });
+    const part = join(dirname(this.#file), `.${basename(this.#file)}.${process.pid}.part`);
+    try {
+      const now = this.#read();
+      if (now !== null && now !== this.#text) { this.#take(now); throw { stale: true, value: this.value }; }
+      // (O_SYNC: on the disk before it takes the name; `fsync` is not to be had in a restricted process)
+      const fd = openSync(part, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_SYNC, 0o600);
+      try { writeFileSync(fd, text); this.#seen = undefined; } finally { closeSync(fd); }
+      renameSync(part, this.#file);
+    } catch (e) {
+      if (e.stale) throw e;
+      rmSync(part, { force: true });
+      throw Object.assign(e instanceof Error ? e : new Error(String(e)), { reason: "unavailable" });
+    }
+    this.#text = text;
+    this.#value = structuredClone(v);
+  }
+  close() { clearInterval(this.#timer); }
+}
+
+/**
+ * `<wcs-env name type default public>`: `value` is that one variable, read once. It is the server's own: bound to a path the pages
+ * share, the server does not start, unless `public` says that it may be seen. A key or a password has no tag: a component takes its name (`token-env`).
+ */
+export class Env extends Component {
+  static wcBindable = declare(["value"]);
+  #value;
+  constructor({ name, type = "text", default: other, public: shown }) {
+    super();
+    if (!NAME.test(name ?? "")) throw new Error("<wcs-env>: name=");
+    const text = process.env[name] ?? other;
+    if (text === undefined) throw new Error(`<wcs-env>: the environment has no ${name}, and there is no default=`);
+    // (the message names the variable, not what is in it)
+    const no = () => { throw new Error(`<wcs-env>: ${name} is not a ${type}`); };
+    this.#value = type === "text" ? text : type === "number" ? (text.trim() !== "" && Number.isFinite(+text) ? +text : no()) : type === "flag" ? ({ true: true, 1: true, false: false, 0: false, "": false }[text] ?? no()) : no();
+    this.serverOnly = shown === undefined;
+  }
+  get value() { return this.#value; }
+}
+
 /** `<wcs-schedule every="ms">` / `at="HH:MM"` (the server's local time): `fired`. */
 export class Schedule extends Component {
   static wcBindable = declare(["fired"]);
@@ -128,4 +238,4 @@ export class Webhook extends Component {
   }
 }
 
-export const components = { "wcs-sqlite": Sqlite, "wcs-schedule": Schedule, "wcs-webhook": Webhook };
+export const components = { "wcs-sqlite": Sqlite, "wcs-file": File, "wcs-env": Env, "wcs-schedule": Schedule, "wcs-webhook": Webhook };

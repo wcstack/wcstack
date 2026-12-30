@@ -2,7 +2,7 @@
   "name": "state-remote-research",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs", "start": "node start.mjs todo", "start:catalog": "node catalog/seed.mjs && node start.mjs catalog", "test": "node test.cjs", "test:board": "node board-test.cjs", "test:rules": "node hostile.mjs 20000 1", "test:boundary": "node boundary-test.mjs", "test:stores": "node stores-test.mjs 5000 1", "test:catalog": "node catalog-test.cjs", "test:tables": "node tables-test.mjs 6000 1", "test:cage": "node cage-test.mjs" },
+  "scripts": { "build": "node build.mjs", "start": "node start.mjs todo", "start:catalog": "node catalog/seed.mjs && node start.mjs catalog", "test": "node test.cjs", "test:board": "node board-test.cjs", "test:rules": "node hostile.mjs 20000 1", "test:boundary": "node boundary-test.mjs", "test:stores": "node stores-test.mjs 5000 1", "test:catalog": "node catalog-test.cjs", "test:tables": "node tables-test.mjs 6000 1", "start:settings": "node start.mjs settings", "test:settings": "node settings-test.cjs", "test:cage": "node cage-test.mjs" },
   "dependencies": {
     "@wc-bindable/core": "1.0.0-rc.5",
     "@wc-bindable/remote": "1.0.0-rc.5",

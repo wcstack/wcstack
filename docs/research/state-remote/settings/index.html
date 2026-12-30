@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>サイトの設定</title><script type="module" src="/client.js"></script></head>
+<body>
+<wcs-state src="./state.js" enable-ssr></wcs-state>
+<h1>サイトの設定 <small id="mode" data-wcs="textContent: mode"></small> <small id="sync" data-wcs="textContent: sync.state"></small></h1>
+<p><label>名前 <input id="title" data-wcs="value#onchange: settings.title"></label></p>
+<p><label>お知らせ <input id="notice" data-wcs="value#onchange: settings.notice"></label></p>
+<p><label><input id="closed" type="checkbox" data-wcs="checked: settings.closed"> 閉鎖中</label></p>
+<ul><template data-wcs="for: settings.tags"><li data-wcs="textContent: ."></li></template></ul>
+<p><input id="tag" data-wcs="value: tag"><button id="add" data-wcs="onclick: add">タグを足す</button> <span id="error" data-wcs="textContent: error"></span></p>
+<p id="refused" data-wcs="textContent: sync.error"></p>
+<pre id="terms" data-wcs="textContent: terms"></pre>
+</body>
+</html>

@@ -51,6 +51,8 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 | タグ | 出力 | 入力 | 属性 |
 |---|---|---|---|
 | `<wcs-sqlite>` | `rows` | `rows` | `file`, `table`, `key`, `columns`, `index`, `room-column`, `poll` |
+| `<wcs-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
+| `<wcs-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
 | `<wcs-schedule>` | `fired` | なし | `every`（ミリ秒）か `at`（`HH:MM`） |
 | `<wcs-webhook>` | `received` | なし | `path`, `token-env`, `shape` |
 
@@ -112,6 +114,35 @@ npm run test:catalog    # 実ブラウザ。playwright が必要
 npm run test:tables     # 乱数テスト
 ```
 
+## ファイルと環境変数（`settings/`）
+
+```html
+<wcs-file path="./data/settings.json" data-wcs="value: settings"></wcs-file>
+<wcs-file path="./terms.txt" readonly data-wcs="value: terms"></wcs-file>
+<wcs-env name="APP_MODE" default="development" public data-wcs="value: mode"></wcs-env>
+<wcs-env name="MAX_TAGS" type="number" default="5" data-wcs="value: maxTags"></wcs-env>
+```
+
+`<wcs-file>`:
+
+- 書けた変更だけを配ります。別の名前で書き終えてから置き換えるので、途中までのファイルが見えることはありません。
+- 外でファイルが書き換わると、画面に反映します。同時に変えたときは、外の内容の上に変更をやり直します。外から壊れた内容になったときは上書きせず、変更を断ります。
+- パスは `server.html` に書いたものだけです。アプリのフォルダーの外を指すパスとリンク、`data/` の外への書き込みは、起動時にエラーになります。
+- 部屋に分けたアプリでは、パスに `{room}` を入れるか、`readonly` にします。
+- ファイルがまだないときは、状態の初期値を使い、最初の変更で作ります。
+
+`<wcs-env>`:
+
+- 値はサーバーだけのものです。画面と共有するパスにつなぐと起動しません。画面に見せてよい値には `public` を付けます。
+- 変数がなく `default` もないとき、`type` に合わないときも起動しません。
+- 鍵やパスワードには使いません。`token-env` のように、使う部品に名前だけを渡します。
+- 止められるのは直接つなぐことだけです。メソッドの中で共有するパスへ写せば、画面に届きます。
+
+```bash
+npm run start:settings
+npm run test:settings   # 実ブラウザ。playwright が必要
+```
+
 ## 分かっている限界
 
 - 行ごとに見せる相手を変えることはできません。見せる範囲は部屋で分けます。
@@ -126,4 +157,5 @@ npm run test:tables     # 乱数テスト
 - 変更の後に条件へ入ったり外れたりする行があると、違う条件ごとに1回ずつ問い合わせ直します。
 - 並べ替えの位置を自分で決める（ドラッグで行を動かす）ことは、大きな表ではできません。
 - 同じ行の同じ列を外部のプログラムと同時に変えると、後の書き込みが残ります。別の行や列なら両方残ります。
+- `<wcs-file>` は、確かめてから置き換えるまでの一瞬に外から書かれると、その内容を失います。ファイルに排他の仕組みがないためです。
 - サーバーは1台だけを想定しています。

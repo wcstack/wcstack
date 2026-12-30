@@ -238,6 +238,8 @@ export class StateHub {
   "bind"(core: any, map: Record<string, string>): () => void {
     const d = core.constructor.wcBindable, off: (() => void)[] = [], own: Feed[] = [];
     const kept: Store[] = [];
+    // what a Core says is the server's own (`serverOnly`) has no way into what the pages are sent
+    if (core["serverOnly"]) for (const [name, path] of Object.entries(map)) if (this.rep.paths.cover(path) !== "no") raiseError(`bind: "${name}: ${path}": it is the server's own, and "${path}" is shared with the pages.`);
     for (const [name, path] of Object.entries(map)) {
       // `eventToken.<property>: name`, as in data-wcs: the state's `$on.name` hears it
       if (name.startsWith("eventToken.")) {
