@@ -16,9 +16,10 @@ export class Replica {
   private readonly touchedAt = new Map<Pattern, Set<StateRow | null>>();
   /** Writing what the other side sent: not to be sent back. */
   private quiet = false;
-  constructor(readonly engine: Engine, target: any, paths: readonly string[], private readonly server: boolean) {
+  constructor(readonly engine: Engine, target: any, paths: readonly string[], private readonly server: boolean, gate: Paths["gate"] = null) {
     for (const [path, k] of Object.entries(target.$listKeys ?? {})) if (typeof k === "string") this.keyed.set(path, k);
     this.paths = new Paths(paths, this.keyed);
+    this.paths.gate = gate;
     this.agreed = this.project();
   }
   /** The shared part of the engine's state now. */

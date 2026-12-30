@@ -14,6 +14,8 @@ export class Paths {
   readonly fixed: string[] = [];
   readonly partial: Partial[] = [];
   private readonly out: string[] = [];
+  /** The server's: only what the declared shape has goes out, and what it lacks is not lost when a page writes. */
+  gate: { give(path: string, v: any): any; keep(path: string, v: any, mine: any): any } | null = null;
   constructor(decl: readonly string[], readonly keyed: Map<string, string>) {
     for (const p of decl) {
       if (p[0] === "!") { this.out.push(p.slice(1)); continue; }
@@ -35,12 +37,12 @@ export class Paths {
   strip(v: any, path: string): any {
     const c = clone(v);
     for (const e of this.out) if (under(e, path) && e !== path) this.walk(c, null, e.slice(path.length + 1).split("."), path, false);
-    return c;
+    return this.gate ? this.gate.give(path, c) : c;
   }
   /** `v` for `path`, with what is left out taken from what this side has there. */
   graft(v: any, local: any, path: string): any {
     for (const e of this.out) if (under(e, path) && e !== path) this.walk(v, local, e.slice(path.length + 1).split("."), path, true);
-    return v;
+    return this.gate ? this.gate.keep(path, v, local) : v;
   }
   private walk(v: any, l: any, segs: string[], path: string, take: boolean): void {
     if (v === null || typeof v !== "object") return;

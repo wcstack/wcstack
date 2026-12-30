@@ -2,7 +2,7 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseFragment } from "parse5";
 import { WebSocketServer } from "ws";
 import { compile } from "@wcstack/server-lite";
@@ -10,6 +10,10 @@ import { parseBindTextsForElement } from "@wcstack/state/parser";
 import { RemoteShellProxy, WebSocketServerTransport } from "@wc-bindable/remote";
 import { createStateHub } from "./dist/server.mjs";
 import { components } from "./components.mjs";
+
+// The process itself has no use for what an attacker wants most: it does not start with it (start.mjs gives the flags).
+const armed = () => { try { return !!Function("return 1")(); } catch { return false; } };
+if (armed() || "__proto__" in Object.prototype || !Object.isFrozen(Array.prototype) || !process.permission || process.permission.has("child") || process.permission.has("worker") || process.permission.has("fs.write", fileURLToPath(import.meta.url))) throw new Error("run it with start.mjs: no code from strings, no __proto__, frozen intrinsics, no child process or worker, writes in data/ only");
 
 const dir = resolve(process.argv[2] ?? ".");
 const routes = new Map();
@@ -19,22 +23,23 @@ const attrs = (n) => Object.fromEntries(n.attrs.map((a) => [a.name, a.value]));
 const read = (tag) => tags.filter((n) => n.tagName === tag).map(attrs);
 const states = read("wcs-state"), accesses = read("wcs-access");
 if (states.length !== 1) throw new Error("server.html: one <wcs-state src>");
-// (who may do what is said, never assumed)
-if (accesses.length !== 1 || !(accesses[0].src || "open" in accesses[0])) throw new Error("server.html: one <wcs-access src>, or <wcs-access open> to let everyone read and write");
+if (accesses.length !== 1 || !accesses[0].src) throw new Error("server.html: one <wcs-access src>: what can come in, from whom");
 const src = states[0].src;
 const load = async (path) => (await import(pathToFileURL(join(dir, path)).href)).default;
 const definition = await load(src);
-const access = accesses[0].src ? await load(accesses[0].src) : null;
-if (access && !(access.authenticate && access.connect)) throw new Error("access: authenticate and connect are needed");
+const access = await load(accesses[0].src);
+if (!access.authenticate || (access.rooms !== false && !access.connect) || !access.shape) throw new Error("access: authenticate, connect and shape are needed");
 const html = readFileSync(join(dir, "index.html"), "utf8");
 const [, head, body, tail] = html.match(/^([\s\S]*<body[^>]*>)([\s\S]*)(<\/body>[\s\S]*)$/);
 
 /** One state, its components and its page per room. Made for the first person let in, closed a while after the last left. */
 const rooms = new Map();
+/** An app without rooms (`rooms: false`): one, there from the start. */
+const ONE = "all";
 function room(name) {
   let r = rooms.get(name);
   if (!r) {
-    const hub = createStateHub(definition, access ? { access } : {}), cores = [];
+    const hub = createStateHub(definition, { access }), cores = [];
     for (const n of tags) {
       if (n.tagName === "wcs-state" || n.tagName === "wcs-access") continue;
       const C = components[n.tagName];
@@ -45,7 +50,7 @@ function room(name) {
         if (b.inFilters.length || b.outFilters.length || b.propModifiers.length) throw new Error(`<${n.tagName}>: filters and modifiers are not read here`);
         map[b.propName] = b.statePathName;
       }
-      const core = new C(rest, { dir, routes, room: name });
+      const core = new C(rest, { dir, routes, access, room: name === ONE ? null : name });
       cores.push([core, hub.bind(core, map)]);
     }
     rooms.set(name, (r = { hub, page: compile(body, { states: { [src]: hub.current() } }), idle: 0, close() { for (const [c, off] of cores) { off(); c.close?.(); } } }));
@@ -53,14 +58,13 @@ function room(name) {
   r.idle = 0;
   return r;
 }
-if (!access) room(null);
+if (access.rooms === false) room(ONE);
 /** The person and the room of a request: the page's and the WebSocket's alike. `status`: why not. */
 function enter(req) {
-  if (!access) return { user: null, name: null };
   const s = access.authenticate(req);
   if (!s) return { status: 401 };
-  const name = access.connect(s.user, new URL(req.url, "http://x").searchParams);
-  return typeof name === "string" && name ? { ...s, name } : { status: 403 };
+  const name = access.rooms === false ? ONE : access.connect(s.user, new URL(req.url, "http://x").searchParams);
+  return typeof name === "string" && /^[\w-]{1,64}$/.test(name) ? { ...s, name } : { status: 403 };
 }
 const file = (res, type, path) => res.writeHead(200, { "content-type": type }).end(readFileSync(path));
 
@@ -93,12 +97,12 @@ new WebSocketServer({ server, path: "/wcs-state", maxPayload: 1 << 20, verifyCli
     ws.on("close", () => { live.delete(ws); s.close(); });
   });
 // signed out, or taken off the room, since the connection was made
-if (access) setInterval(() => {
+setInterval(() => {
   for (const c of live.values()) {
     let who;
     try { who = enter(c.req); } catch { who = { status: 403 }; }
     if (who.status || who.name !== c.name) c.end(who.status === 401 ? 4401 : 4403);
   }
-  for (const [name, r] of rooms) if (r.hub.sessions.size) r.idle = 0; else if (++r.idle > 30) { r.close(); rooms.delete(name); }
+  for (const [name, r] of rooms) if (access.rooms !== false) if (r.hub.sessions.size) r.idle = 0; else if (++r.idle > 30) { r.close(); rooms.delete(name); }
 }, +(process.env.RECHECK ?? 1000)).unref();
 server.listen(process.env.PORT ?? 3000, () => console.log("ready"));

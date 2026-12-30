@@ -10,6 +10,12 @@ export default {
   authenticate: (req) => fromCookie(req),
   // where: the room's name, or false. Everyone in a room sees all of it
   connect: (user, params) => { const b = params.get("board"); return Object.hasOwn(members(), b) && members()[b].includes(user.id) && b; },
+  // what can come in at all, and go out: nothing else exists for a page
+  shape: (t) => ({
+    cards: t.list({ id: t.text(64), title: t.text(200), owner: t.text(64), done: t.flag() }, 2000),
+    notice: t.text(200),
+    saveError: t.maybe(t.text(20)),
+  }),
   // what: a shared path without a rule is read-only
   write: {
     "cards.*": { add: ({ user, next }) => next.owner === user.id, change: mine, remove: ({ user, row }) => row.owner === user.id || user.role === "admin" || "ほかの人のカードは消せません", move: true },

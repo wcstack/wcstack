@@ -5,7 +5,7 @@ export default {
   $eventTokens: ["cleanup", "posted"],
   $on: {
     cleanup(state) { state.clearDone(); state.cleanedAt = new Date().toISOString(); },
-    posted(state, event) { state.items = state.items.concat({ id: crypto.randomUUID(), title: String(event.detail.body.title ?? ""), done: false }); },
+    posted(state, event) { state.items = state.items.concat({ id: crypto.randomUUID(), title: event.detail.body.title, done: false }); },
   },
   items: [], saveError: null, cleanedAt: null, sync: null,
   draft: "", show: "all",

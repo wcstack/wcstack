@@ -2,6 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
+import { receiver } from "./dist/server.mjs";
 
 const declare = (properties, inputs = []) => ({ protocol: "wc-bindable", version: 1, properties: properties.map((name) => ({ name, event: `wcs-server:${name}` })), inputs: inputs.map((name) => ({ name })) });
 class Component extends EventTarget { tell(name, detail) { this.dispatchEvent(new CustomEvent(`wcs-server:${name}`, { detail })); } }
@@ -44,14 +45,16 @@ export class Sqlite extends Component {
       this.#db.exec("BEGIN IMMEDIATE");
       for (const r of rows) {
         const row = Object.fromEntries(this.#cols.map((c) => [c.name, r[c.name] ?? null]));
-        if (before.get(row[this.#key]) !== JSON.stringify(row) && this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])), ...this.#room).changes === 0) throw new Error("the key is taken");
+        if (before.get(row[this.#key]) !== JSON.stringify(row) && this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])), ...this.#room).changes === 0) throw new Error("the key is taken in another room");
         before.delete(row[this.#key]);
       }
       for (const k of before.keys()) this.#sql.del.run(k, ...this.#room);
       this.#db.exec("COMMIT");
     } catch (e) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
-      this.#fail(e.message);
+      // (the message names tables and constraints: the log's, not the pages')
+      console.error(`<wcs-sqlite>: ${e.message}`);
+      this.#fail(e.errcode === undefined ? "taken" : (e.errcode & 0xff) === 19 ? "constraint" : "unavailable");
       this.#reload();
       return;
     }
@@ -78,14 +81,17 @@ export class Schedule extends Component {
   close() { clearTimeout(this.#timer); }
 }
 
-/** `<wcs-webhook path token-env>`: `received` with the JSON body. Without its token no request is taken. */
+/** `<wcs-webhook path token-env shape>`: `received` with the body, built by `receive.<shape>` of access.js. No token or no shape: it does not start. */
 export class Webhook extends Component {
   static wcBindable = declare(["received"]);
-  constructor({ path, "token-env": env }, { routes, room }) {
+  constructor({ path, "token-env": env, shape }, { routes, room, access }) {
     super();
     if (room) throw new Error("<wcs-webhook>: not with rooms yet");
     const token = process.env[env];
     if (!token) throw new Error(`<wcs-webhook>: the environment has no ${env}`);
+    const of = new Map(Object.entries(access.receive ?? {})).get(shape);
+    if (!of) throw new Error(`<wcs-webhook>: access.js has no receive.${shape}`);
+    const receive = receiver(of);
     routes.set(path, async (req, res) => {
       const got = Buffer.from(req.headers.authorization ?? ""), want = Buffer.from(`Bearer ${token}`);
       if (req.method !== "POST") return res.writeHead(405).end();
@@ -93,8 +99,7 @@ export class Webhook extends Component {
       let text = "";
       for await (const c of req) if ((text += c).length > 65536) return res.writeHead(413).end();
       let body;
-      try { body = JSON.parse(text); } catch { return res.writeHead(400).end(); }
-      if (body === null || typeof body !== "object") return res.writeHead(400).end();
+      try { body = receive(text); } catch { return res.writeHead(400).end(); }
       this.tell("received", { body });
       res.writeHead(202).end();
     });
