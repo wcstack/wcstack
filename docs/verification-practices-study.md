@@ -271,3 +271,14 @@ Playwright was pinned to 1.61.1 (Chromium 149, Firefox 151) from June 2026. In 1
 - **Tried first on a branch of its own** (`mq-trial`, 2026-12-30, #1086 – #1088). The first pull request was in after 6 min 48 s. The second, which failed only once merged with the first, was taken out; the third was rebuilt without it and went in. A plain merge and the workflow token's push were refused, and the App's push went through; the queue then rebuilt what it held on the moved base.
 - **Its cost:** CI runs once more per merge, and when a pull request is taken out, the ones behind it start over (the third took about 15 minutes). The superseded runs are not cancelled.
 - **Not tried:** a whole `release.yml` run with the App, and the queue waiting for a real release. The next release is the first of both.
+
+### 4.10 A look at the changed screen (on trial since 2026-12-30)
+
+From Ben Holmes, [Fix your agent verification loop](https://www.warp.dev/blog/fix-your-agent-verification-loop): an agent operates the built page and leaves screenshots in the pull request. The specs hold what someone thought to assert; a reviewer of a layout change saw only the diff.
+
+- **What:** the `screen-check` skill (`.claude/skills/screen-check/`). The agent operates the page as a person does, at two widths, looks at each screenshot, and writes in the description what it did, what it saw and what it did not check.
+- **Where:** pull requests that change an example or the devtools overlay only. `scripts/diff-checklist.json` says when. Its paths match 8 of the last 60 merged pull requests.
+- **Not a gate.** CI does not wait for it, and it replaces no spec. A defect it finds gets a spec when an assertion can hold it.
+- **The images** go to `refs/screenshots/pr-<n>` through the git data API (`scripts/pr-screenshots.mjs`). GitHub's own attachment upload was refused by the cloud session's proxy (`415`, JSON only). Images committed to the pull request's branch would stay in main's history after the merge. A ref outside `refs/heads` is in no clone and no branch list, and deleting it frees the images.
+- **The first look** (the devtools playground and the color palette, 1280 and 375 wide) found one defect, with every spec green: docked to the right on a 375 px screen, the overlay is 420 px wide and its left 45 px, the start of the State pane, is off the screen.
+- **To decide after about ten such pull requests:** keep it, widen it, or drop it.
