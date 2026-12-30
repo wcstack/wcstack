@@ -83,7 +83,7 @@ interface Feed { path: string; apply(v: unknown): void; dirty: boolean; last: un
  * anyone sees it. It returns (or its promise resolves) once the value is safe, or throws: `reason` is what the asker is told,
  * and `{ stale: true, value }` says that something else changed it meanwhile — the change is done again on top of `value`.
  */
-interface Store { path: string; saveRows: ((c: RowChanges, undo?: boolean) => unknown) | null; save(v: unknown): unknown; read(): unknown; last: string; moved: number }
+interface Store { path: string; saveRows: ((c: RowChanges, undo?: boolean) => unknown) | null; save(v: unknown): unknown; read(): unknown; last: string; moved: number; ordered: boolean }
 interface Window { query: Query; id: string; rows: any[]; total: number | null }
 /** Rows to be written (`was`: as they were read, undefined for a new one) and removed. A store refuses as stale what is not as it `was`. */
 export interface RowChanges { put: { row: any; was: any }[]; del: { key: unknown; was: any }[] }
@@ -104,6 +104,7 @@ const inverse = (c: RowChanges, key: string): RowChanges => ({
  * - `find(query, total)`: `{ rows, total }` of a boundary `Query` (`total`: whether the count is wanted)
  * - `get(keys)`: the rows of those keys that are there
  * - `saveRows(changes, undo)`: all of it, or a throw. `undo`: it takes back what this job saved a moment ago
+ * - `ordered`: the order of its rows is the store's, not where a page put them
  * Each may return a promise. Bound to a list of `$remote.windows` it is a table; to a list that is shared whole, its rows are saved one by one.
  */
 interface Table { list: string; key: string; total: string | null; ask: string; find(q: Query, total: boolean): any; get(keys: unknown[]): any; save(c: RowChanges, undo?: boolean): unknown }
@@ -195,6 +196,15 @@ export class StateHub {
   }
   /** Whether `v` is as access.shape says at `path`: what was kept before the shape was changed may not be. */
   "fits"(path: string, v: unknown): boolean { let fits = true; this.boundary.give(path, clone(v), () => { fits = false; }); return fits; }
+  /** Whether `path` is a table of `$remote.windows`: read by its queries only. */
+  "isTable"(path: string): boolean { return this.windowed.has(path); }
+  /** Whether something is still being judged or saved. */
+  "saving"(): boolean { return this.busy || this.queue.length > 0; }
+  /** Shared paths that are not in `given` (what the Cores are bound to): they are in this process only, and gone with it. */
+  "loose"(given: string[]): string[] {
+    const paths = this.rep.paths;
+    return [...paths.fixed, ...paths.partial.map((u) => u.list)].filter((p) => !this.engine.pattern(p).getter && !given.some((g) => under(p, g)));
+  }
   "read"<R>(fn: (s: any) => R): R { return fn(this.engine.proxy); }
   /**
    * Changes the state as one job: all of it is saved and sent, or none of it stays. Returns what `fn` returned once it is
@@ -298,7 +308,7 @@ export class StateHub {
       const saves = !command && (rows?.["save"] ?? core.constructor["stores"]?.[name]);
       if (saves && this.rep.paths.cover(path) !== "no") {
         if (this.rep.paths.cover(path) !== "in" || this.engine.pattern(path).getter) raiseError(`bind: "${name}: ${path}": a store needs a path that is shared whole.`);
-        const st: Store = { path, last: "", moved: 0, saveRows: rows && this.rep.paths.keyed.has(path) ? (c, undo) => core[saves](c, !!undo) : null, save: (v) => core[saves](v), read: () => core[name] };
+        const st: Store = { path, last: "", moved: 0, ordered: !!rows?.["ordered"], saveRows: rows && this.rep.paths.keyed.has(path) ? (c, undo) => core[saves](c, !!undo) : null, save: (v) => core[saves](v), read: () => core[name] };
         kept.push(st);
         this.stores.push(st);
         const on = (e: any): void => this.reload(st, prop?.["getter"] ? prop["getter"](e) : e.detail);
@@ -505,10 +515,10 @@ export class StateHub {
     const saved = new Map<Store | Table, () => unknown>();
     let ops: Op[], loaded!: Map<Table, Map<unknown, any>>;
     const last = new Map<Store, string>();
-    let touched = new Map<Table, Touched | null>();
+    let touched = new Map<Table, Touched | null>(), moved!: Map<Store, number>;
     for (let tries = 1; ; tries++) {
       let at: Store | Table | null = null;
-      const moved = new Map<Store, number>();
+      moved = new Map();
       touched = new Map();
       try {
         const own = job.wants ? null : job.ops(null);
@@ -545,8 +555,8 @@ export class StateHub {
           saved.set(st, undo);
           if (given !== null) last.set(st, given);
         }
-        // told of another program's change since it was saved: once more, on top of it
-        for (const [st, n] of moved) if (n !== st.moved) { at = st; throw { "stale": true }; }
+        // told of another program's change since it was saved: once more, on top of it (saved row by row it was compared already)
+        for (const [st, n] of moved) if (n !== st.moved && !st.saveRows) { at = st; throw { "stale": true }; }
         for (const [T, rows] of loaded) {
           at = T;
           const now: any[] = doc[T.list], had = new Set(base[T.list]), has = new Set(now.map((r) => r[T.key]));
@@ -580,7 +590,7 @@ export class StateHub {
         for (const [st, undo] of saved) yield* this.undo(st, undo);
         this.back(job);
         if (e instanceof Refusal) this.end(job, e);
-        else if (at) { console.error(e); this.end(job, new NotSaved(typeof e?.["reason"] === "string" ? e["reason"] : "failed")); }
+        else if (at) { console.error(e); this.end(job, new NotSaved(typeof e?.["reason"] === "string" ? e["reason"] : e?.["stale"] === true ? "busy" : "failed")); }
         else this.end(job, e);
         return;
       }
@@ -597,6 +607,12 @@ export class StateHub {
       } else {
         // (a Core that answers at once comes after this change, not before it)
         this.commit(shared, job.who, job.seq, more, () => { if (this.mine.size) this.rep.show(this.view(), shared); else for (const op of shared) this.rep.play(op); });
+      }
+      // another program's rows came in between, or the store has an order of its own (several servers agree on that one only): what
+      // it has by now is what is agreed, this job's rows among them
+      for (const [st, n] of moved) if (st.saveRows && (n !== st.moved || st.ordered)) {
+        const fix = changes(st.path.split("."), this.rep.paths.keyed.get(st.path), dig(this.rep.agreed, st.path), this.rep.paths.strip(st.read(), st.path));
+        if (fix.length) this.commit(fix, null, 0, undefined, () => { if (this.mine.size || job.ahead) this.rep.show(this.view(), fix); else for (const op of fix) this.rep.play(op); });
       }
       this.end(job, null);
       this.engine.drain();

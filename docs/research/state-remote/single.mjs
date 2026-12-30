@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 const KEYS = ["authenticate", "shape", "write", "commands", "receive", "profile"];
 const ONE = ["mode", "days", "idle", "most"], MANY = ["connect", "rooms"];
 const hash = (text) => createHash("sha256").update(text).digest("base64url");
-const local = (req) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? "");
+const local = (req) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.get("host") ?? "");
 // (`__Host-`: a cookie no other host of the domain can put here. A browser takes it over https only)
 const nameOf = (req) => (local(req) ? "wcs_single" : "__Host-wcs_single");
 
@@ -20,7 +20,7 @@ export function readAccess(access) {
   if (![days ?? 1, idle, most].every((n) => n > 0)) throw new Error("access: days, idle (seconds) and most are numbers");
   const own = access.authenticate;
   const keyIn = (req) => {
-    const name = nameOf(req), got = (req.headers.cookie ?? "").split(/;\s*/).filter((c) => c.startsWith(`${name}=`)).map((c) => c.slice(name.length + 1));
+    const name = nameOf(req), got = (req.headers.get("cookie") ?? "").split(/;\s*/).filter((c) => c.startsWith(`${name}=`)).map((c) => c.slice(name.length + 1));
     return got.length === 1 && /^[\w-]{43}$/.test(got[0]) ? got[0] : null;
   };
   const userOf = (key) => ({ user: { id: hash(`browser:${key}`) } });

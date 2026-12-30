@@ -1,0 +1,228 @@
+// Research prototype: an app of server.html, index.html, state.js and access.js, as requests and sockets see it. Nothing here knows
+// what it runs on: run/ has one host for each runtime, which gives it `Request`s and `Socket`s.
+import { parseFragment } from "parse5";
+import { compile } from "@wcstack/server-lite";
+import { parseBindTextsForElement } from "@wcstack/state/parser";
+import { RemoteShellProxy, WebSocketServerTransport } from "@wc-bindable/remote";
+import { createStateHub } from "./dist/server.mjs";
+import { readAccess } from "./single.mjs";
+
+/** One connection, whatever carries it. What comes before anybody listens is kept until somebody does. */
+export class Socket {
+  #on = { message: [], close: [], error: [] };
+  #early = [];
+  #send; #close; #waiting;
+  over = false;
+  constructor({ send, close, waiting }) { [this.#send, this.#close, this.#waiting] = [send, close, waiting]; }
+  get bufferedAmount() { return this.#waiting?.() ?? 0; }
+  send(text) { if (!this.over) this.#send(text); }
+  close(code = 1000) { if (this.over) return; try { this.#close(code); } finally { this.closed(); } }
+  on(type, f) { this.#on[type].push(f); if (type === "message") for (const d of this.#early.splice(0)) f(d); }
+  off(type, f) { this.#on[type] = this.#on[type].filter((x) => x !== f); }
+  /** The host calls these two. */
+  received(data) {
+    if (this.over) return;
+    if (this.#on.message.length) for (const f of this.#on.message) f(data);
+    // (a page says a few words before its room is there, not a book)
+    else if (this.#early.push(data) > 64) this.close(1008);
+  }
+  closed() { if (this.over) return; this.over = true; for (const f of this.#on.close) f(); }
+}
+class Full extends Error {}
+/** An app without rooms (`rooms: false`): one, there from the start. */
+const ONE = "all";
+const TEXT = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
+/** What a connection is told: sign in, no entry, come again (somewhere else, or later). */
+const CODES = { 401: 4401, 403: 4403 };
+export const AGAIN = 1012;
+
+/**
+ * `texts`: { server, index } of the two pages. `load(path)`: a module of the app. `files`: path → `() => Response` of what a browser may have.
+ * `where`: what the host gives every component. `components`: the tags there are. `recheck`: ms between two looks at who is still let in.
+ */
+export async function createApp({ texts, load, files, components, where = {}, recheck = 1000, cores = true }) {
+  const tags = parseFragment(texts.server).childNodes.filter((n) => n.tagName).map((n) => {
+    const { "data-wcs": text = "", ...attrs } = Object.fromEntries(n.attrs.map((a) => [a.name, a.value]));
+    const C = Object.hasOwn(components, n.tagName) ? components[n.tagName] : undefined;
+    return { tag: n.tagName, text, attrs, C: C?.of?.(attrs) ?? C };
+  });
+  const OWN = ["wcs-state", "wcs-server-access"], one = (tag) => { const all = tags.filter((n) => n.tag === tag); return all.length === 1 && all[0].attrs.src ? all[0].attrs : null; };
+  const src = one("wcs-state")?.src, rules = one("wcs-server-access");
+  if (!src) throw new Error("server.html: one <wcs-state src>");
+  if (!rules) throw new Error("server.html: one <wcs-server-access src>: what can come in, from whom");
+  const definition = await load(src), access = readAccess(await load(rules.src));
+  if (!access.authenticate || (access.rooms !== false && !access.connect) || !access.shape) throw new Error("access: authenticate, connect and shape are needed");
+  const [, head, body, tail] = texts.index.match(/^([\s\S]*<body[^>]*>)([\s\S]*)(<\/body>[\s\S]*)$/);
+
+  // (an attribute nobody reads is a mistake: a `readonly` misspelt would be a file anyone writes)
+  for (const { tag, attrs, C } of tags) {
+    const names = tag === "wcs-state" ? ["src"] : tag === "wcs-server-access" ? ["src", "instances"] : C?.attributes;
+    if (!names) throw new Error(`server.html: <${tag}> is not a server component${typeof C === "string" ? ` here: ${C}` : ""}`);
+    for (const a of Object.keys(attrs)) if (!names.includes(a)) throw new Error(`server.html: <${tag}> has no "${a}"`);
+  }
+  const parts = tags.filter((n) => !OWN.includes(n.tag));
+  const bindings = (text) => parseBindTextsForElement(text);
+  // the addresses components answer at: known before any room is, and asked for only by those who may enter one
+  const doors = new Set(), routes = new Map();
+  for (const { tag, attrs, C } of parts) {
+    const at = C.door, url = at && attrs[at];
+    if (!at || url === undefined) continue;
+    if (!/^\/[\w-]+$/.test(url) || url === "/wcs-state" || url === "/wcs-health" || doors.has(url)) throw new Error(`<${tag} ${at}="${url}">: an address of its own, like /files`);
+    doors.add(url);
+  }
+  // several servers may have this app at once: what only one of them would know is a mistake, and is seen now
+  if (!["one", undefined].includes(rules.instances)) throw new Error(`<wcs-server-access instances="${rules.instances}">: only "one"`);
+  const many = rules.instances !== "one" && parts.some((n) => n.C.many);
+  if (many) for (const { tag, attrs, C } of parts) {
+    const other = typeof C.alone === "string" ? C.alone : (typeof C.local === "function" ? C.local(attrs) : C.local) ? "a store in the database" : null;
+    if (other) throw new Error(`server.html: <${tag}>: with a database several servers may run this app, and each would have its own: ${other}, or <wcs-server-access instances="one">`);
+  }
+
+  // a mistake in server.html is seen at the start, not when somebody enters the first room
+  const loose = createStateHub(definition, { access }).loose(parts.flatMap((n) => bindings(n.text).filter((b) => n.C.wcBindable?.properties.some((p) => p.name === b.propName)).map((b) => b.statePathName))), alone = access.rooms === false, wide = { ...where, room: alone ? null : "room" };
+  for (const { text, attrs, C } of parts) C.check?.(attrs, wide, (core) => createStateHub(definition, { access }).bind(core, Object.fromEntries(bindings(text).map((b) => [b.propName, b.statePathName]))));
+  for (const { attrs, C } of parts) await C.start?.(attrs, wide);
+  if (many && loose.length) throw new Error(`"${loose[0]}" is shared and no database has it: with several servers each would have its own. Bind it, or <wcs-server-access instances="one">`);
+  /** What the state starts with at a path. */
+  const first = (path) => path.split(".").reduce((v, k) => v?.[k], definition);
+
+  /** One state, its components and its page per room. Made for the first person let in, closed a while after the last left. */
+  const rooms = new Map(), coming = new Map();
+  let ended = false;
+  async function make(name) {
+    const hub = createStateHub(definition, { access }), all = [], opened = new Map(), close = () => { for (const [c, off] of all) { off?.(); c.close?.(); } };
+    try {
+      for (const { tag, text, attrs, C } of parts) {
+        const map = {};
+        for (const b of bindings(text)) {
+          if (b.inFilters.length || b.outFilters.length || b.propModifiers.length) throw new Error(`<${tag}>: filters and modifiers are not read here`);
+          map[b.propName] = b.statePathName;
+        }
+        const core = new C(attrs, { ...where, routes, access, room: name === ONE ? null : name, hub, bound: map, first }), entry = [core, null, map];
+        if (C.door && attrs[C.door]) opened.set(attrs[C.door], core);
+        all.push(entry);
+      }
+      // (what is kept somewhere else is read first, all at once)
+      await Promise.all(all.map(([c]) => c.ready));
+      for (const e of all) e[1] = hub.bind(e[0], e[2]);
+      return { hub, page: compile(body, { states: { [src]: hub.current() } }), idle: 0, busy: 0, used: false, opened, close };
+    } catch (e) { close(); throw e; }
+  }
+  function room(name) {
+    const r = rooms.get(name);
+    if (r) { r.idle = 0; return r; }
+    let p = coming.get(name);
+    if (p) return p;
+    if (rooms.size + coming.size >= (access.most ?? Infinity)) {
+      // (the one left the longest, of those nobody is in)
+      const [old] = [...rooms].filter(([, x]) => !x.hub.sessions.size && !x.busy).sort((a, b) => b[1].idle - a[1].idle);
+      if (!old) throw new Full();
+      old[1].close();
+      rooms.delete(old[0]);
+    }
+    p = make(name).then((r) => { if (ended) { r.close(); throw new Full(); } rooms.set(name, r); return r; }).finally(() => coming.delete(name));
+    coming.set(name, p);
+    return p;
+  }
+  if (cores && alone) await room(ONE);
+
+  const paramsOf = (req) => new URL(req.url).searchParams;
+  /** The room of a person already let in, or null. */
+  const nameFor = (s, req) => { const name = alone ? ONE : access.connect(s.user, paramsOf(req)); return typeof name === "string" && /^[\w-]{1,64}$/.test(name) ? name : null; };
+  /** The person and the room of a request: the page's and the WebSocket's alike. `status`: why not. */
+  function enter(req) {
+    const s = access.authenticate(req);
+    if (!s) return { status: 401 };
+    const name = nameFor(s, req);
+    return name ? { ...s, name } : { status: 403 };
+  }
+  /** Who asks for this, where that matters: null for what is the same for everybody. */
+  function who(req) {
+    const { pathname } = new URL(req.url), door = /^(\/[\w-]+)(?:\/[^/]+)?$/.exec(pathname)?.[1];
+    if (pathname === "/wcs-state" || doors.has(door)) return enter(req);
+    if (pathname !== "/") return null;
+    if (!access.begin) return enter(req);
+    const { cookie, ...s } = access.begin(req);
+    return { ...s, cookie, name: nameFor(s, req) };
+  }
+  const failed = (e) => { if (e instanceof Full) return new Response(null, { status: 503 }); console.error(e); return new Response(null, { status: 500 }); };
+  /** `w`: what `who(req)` said (a host may ask it somewhere else). */
+  async function serve(req, w = who(req)) {
+    try {
+      const { pathname, search } = new URL(req.url);
+      if (pathname === "/wcs-health") return new Response(ended ? "ending" : "ok", { status: ended ? 503 : 200, headers: TEXT });
+      if (routes.has(pathname)) return await routes.get(pathname)(req);
+      const [, door, id = null] = /^(\/[\w-]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
+      if (doors.has(door)) {
+        if (w.status) {
+          // (a sender that is cut off is not told: what is short is let in and thrown away)
+          const n = req.headers.get("content-length");
+          if (n !== null && +n <= 1 << 20 && req.body) try { for await (const _ of req.body); } catch { /* it left */ }
+          return new Response(null, { status: w.status, headers: { "cache-control": "no-store" } });
+        }
+        let key;
+        try { key = id === null ? null : decodeURIComponent(id); } catch { return new Response(null, { status: 404 }); }
+        const r = await room(w.name);
+        r.busy++;
+        try { return await r.opened.get(door).handle(req, { user: w.user, id: key }); } finally { r.busy--; }
+      }
+      if (pathname === "/") {
+        if (w.status || !w.name) return new Response(w.status === 401 ? "サインインが必要です" : "この部屋には入れません", { status: w.status ?? 403, headers: TEXT });
+        const r = await room(w.name);
+        r.busy++;
+        try {
+          await r.hub.current(w.user, { search });
+          return new Response(head + (await r.page.render({})) + tail, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...(w.cookie ? { "set-cookie": w.cookie } : {}) } });
+        } finally { r.busy--; }
+      }
+      const file = files.get(pathname);
+      return file ? await file() : new Response(null, { status: 404 });
+    } catch (e) { return failed(e); }
+  }
+  /** Whether a page of this very site asks for the connection. */
+  const sameSite = (req) => { try { return new URL(req.url).pathname === "/wcs-state" && new URL(req.headers.get("origin")).host === req.headers.get("host"); } catch { return false; } };
+  const live = new Map();
+  async function connect(req, socket, w) {
+    try { w ??= enter(req); } catch (e) { console.error(e); return socket.close(1011); }
+    // (after the handshake: a page cannot read the status of a refused one)
+    if (w.status) return socket.close(CODES[w.status]);
+    let r;
+    try { r = await room(w.name); } catch (e) { if (!(e instanceof Full)) console.error(e); return socket.close(1013); }
+    if (socket.over) return;
+    if (ended) return socket.close(AGAIN);
+    r.used = true;
+    const s = r.hub.session(w.user);
+    live.set(socket, { req, name: w.name, end: (code) => { s.close(true); socket.close(code); } });
+    socket.on("close", () => { live.delete(socket); s.close(); });
+    new RemoteShellProxy(s, new WebSocketServerTransport(socket));
+  }
+  /** Who signed out, or was taken off the room, since the connection was made goes; and rooms nobody is in. */
+  function look() {
+    for (const c of live.values()) {
+      let w;
+      try { w = enter(c.req); } catch { w = { status: 403 }; }
+      if (w.status || w.name !== c.name) c.end(CODES[w.status] ?? 4403);
+    }
+    if (!alone) for (const [name, r] of rooms) if (r.hub.sessions.size || r.busy) r.idle = 0; else if ((r.idle += recheck) > 1000 * (r.used ? access.idle ?? 30 : 30)) { r.close(); rooms.delete(name); }
+  }
+  let timer = null;
+  const watch = (on) => { if (on && !timer && !ended) { timer = setInterval(look, recheck); timer.unref?.(); } else if (!on) { clearInterval(timer); timer = null; } };
+  if (cores) watch(true);
+  /**
+   * The server stops: nothing new comes in, what is being saved is, and the pages are told to come again; they find another server, or
+   * this one started anew. (Not all in one moment.)
+   */
+  async function end(within = 8000) {
+    if (ended) return;
+    ended = true;
+    watch(false);
+    const until = Date.now() + within, all = [...live.values()], gap = Math.min(20, 2000 / (all.length || 1));
+    let last = 0;
+    for (const [i, c] of all.entries()) { if (i * gap - last > 20) { last = i * gap; await new Promise((ok) => setTimeout(ok, 20)); } c.end(AGAIN); }
+    while (Date.now() < until && [...rooms.values()].some((r) => r.busy || r.hub.saving())) await new Promise((ok) => setTimeout(ok, 20));
+    for (const r of rooms.values()) r.close();
+    rooms.clear();
+    for (const { C } of parts) await C.end?.();
+  }
+  return { who, serve, connect, sameSite, end, room, watch, live, rooms, loose };
+}

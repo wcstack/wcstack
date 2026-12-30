@@ -2,7 +2,7 @@
 const { chromium }=require('playwright'); const { spawn }=require('child_process'); const fs=require('fs'),os=require('os'),path=require('path');
 const R=__dirname+'/', U='http://127.0.0.1:4398/', T=fs.mkdtempSync(path.join(os.tmpdir(),'settings-'))+'/', D=T+'app/'; fs.cpSync(R+'settings',D,{recursive:true,filter:f=>!f.includes('data')}); fs.writeFileSync(T+'outside.json','{"secret":1}');
 const ok=(n,v)=>{if(!v)process.exitCode=1;console.log(v?'ok  ':'FAIL',n);}, sleep=ms=>new Promise(r=>setTimeout(r,ms)), until=async f=>{for(let i=0;i<150;i++){if(await f())return true;await sleep(20);}return false;};
-let c; const up=(dir=D,env={},port=4398)=>new Promise(r=>{let err='';const p=spawn('node',[R+'start.mjs',dir],{env:{PATH:process.env.PATH,PORT:port,APP_MODE:'staging',MAX_TAGS:'2',OTHER_KEY:'T0PSECRET',...env}});p.stdout.on('data',()=>r({p}));p.stderr.on('data',d=>{err+=d;p.log=(p.log??'')+d;});p.on('exit',()=>r({err}));});
+let c; const up=(dir=D,env={},port=4398)=>new Promise(r=>{let err='';const p=spawn('node',[R+'start.mjs',dir],{env:{PATH:process.env.PATH,...(process.env.RUNTIME?{RUNTIME:process.env.RUNTIME,CAGE:process.env.CAGE}:{}),PORT:port,APP_MODE:'staging',MAX_TAGS:'2',OTHER_KEY:'T0PSECRET',...env}});p.stdout.on('data',()=>r({p}));p.stderr.on('data',d=>{err+=d;p.log=(p.log??'')+d;});p.on('exit',()=>r({err}));});
 const down=()=>new Promise(r=>{c.removeAllListeners('exit');c.on('exit',r);c.kill();});
 (async()=>{
 const html=fs.readFileSync(D+'server.html','utf8'), F=D+'data/settings.json', read=()=>JSON.parse(fs.readFileSync(F,'utf8'));
