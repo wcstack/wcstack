@@ -105,6 +105,14 @@ export class Postgres extends Component {
     if (roomColumn && (!room || shared !== undefined)) no(room ? "room-column or shared, not both" : "room-column: this app has no rooms");
     return { link: Link.of("wcs-server-postgres", env), table, key, cols, names, indexes, roomColumn };
   }
+  /** The database itself: `query(text, args)`, `make(sql)`, and `alone(name, text, args)`: nobody else does what has this name meanwhile. */
+  static plain(attrs) {
+    const link = Link.of("wcs-server-postgres", attrs["url-env"]);
+    return {
+      query: (text, args) => link.query(text, args), make: (sql) => link.make(sql),
+      async alone(name, text, args) { let rows; await link.together(null, null, async (q) => { await q("SELECT pg_advisory_xact_lock(hashtext($1))", [name]); rows = (await q(text, args)).rows; }); return rows; },
+    };
+  }
   static async start(attrs, where) {
     const { link, table, key, cols, indexes, roomColumn } = Postgres.check(attrs, where);
     // (`wcs_at`: the order they came in, which SQLite has as `rowid`; an index has empty values where SQLite has them, first)

@@ -17,6 +17,8 @@ spec:
         run.googleapis.com/cloudsql-instances: PROJECT:REGION:INSTANCE
     spec:
       # a WebSocket is one long request: 60 minutes at most, then the page connects again by itself
+      # (files: the account of its own that may read, make and remove objects in the bucket, roles/storage.objectUser; no key)
+      # serviceAccountName: files@PROJECT.iam.gserviceaccount.com
       timeoutSeconds: 3600
       containerConcurrency: 1000
       containers:
@@ -25,5 +27,6 @@ spec:
           env:
             - { name: PG_CONNECTIONS, value: "4" }
             - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: cart-database-url, key: latest } } }
+            # - { name: FILES_BUCKET, value: "gs://BUCKET" }
           resources: { limits: { cpu: "1", memory: 512Mi } }
           startupProbe: { httpGet: { path: /wcs-health }, periodSeconds: 2, failureThreshold: 30 }

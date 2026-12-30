@@ -5,10 +5,24 @@ param environmentId string
 @secure()
 param databaseUrl string
 param location string = resourceGroup().location
+@description('For an app with files: a storage account in this group, with a private container "files"')
+param storageAccount string = ''
+
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = if (storageAccount != '') { name: storageAccount }
+// (made before the app: its first start already uses it)
+resource who 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = { name: 'cart', location: location }
+// Storage Blob Data Contributor, for this app alone: no key
+resource mayStore 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (storageAccount != '') {
+  name: guid(resourceGroup().id, storageAccount, 'cart')
+  scope: storage
+  properties: { principalId: who.properties.principalId, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe') }
+}
 
 resource cart 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'cart'
   location: location
+  identity: { type: 'UserAssigned', userAssignedIdentities: { '${who.id}': {} } }
+  dependsOn: [ mayStore ]
   properties: {
     environmentId: environmentId
     configuration: {
@@ -24,7 +38,7 @@ resource cart 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'cart'
           image: image
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: [ { name: 'DATABASE_URL', secretRef: 'database-url' }, { name: 'PG_CONNECTIONS', value: '4' } ]
+          env: concat([ { name: 'DATABASE_URL', secretRef: 'database-url' }, { name: 'PG_CONNECTIONS', value: '4' } ], storageAccount == '' ? [] : [ { name: 'AZURE_CLIENT_ID', value: who.properties.clientId }, { name: 'FILES_BUCKET', value: 'https://${storageAccount}.blob.${environment().suffixes.storage}/files' } ])
           probes: [ { type: 'Readiness', httpGet: { path: '/wcs-health', port: 8080 }, periodSeconds: 5 } ]
         }
       ]

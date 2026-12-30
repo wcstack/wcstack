@@ -1,14 +1,17 @@
 // Research prototype: Cloudflare. The Worker says who it is and which room; each room is a Durable Object with a database of its own, near
 // those who are in it. A room nobody says anything in sleeps (nothing is paid for it) while its pages stay connected.
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, env as bindings } from "cloudflare:workers";
 import { AGAIN, createApp, Socket } from "../app.mjs";
 import { StoredFile } from "../components/durable.mjs";
 import { Env, Schedule, Webhook } from "../components/other.mjs";
 import { Session, Sqlite } from "../components/sqlite.mjs";
+import { uploadsIn } from "../components/uploads.mjs";
+
+const InBucket = uploadsIn(Sqlite), HOLD = 24 << 20;
 
 const components = {
   "wcs-server-sqlite": Sqlite, "wcs-server-session": Session, "wcs-server-file": StoredFile, "wcs-server-env": Env, "wcs-server-schedule": Schedule, "wcs-server-webhook": Webhook,
-  "wcs-server-uploads": "files are not kept on Cloudflare yet (R2)", "wcs-server-directory": "there is no directory on Cloudflare", "wcs-server-postgres": "on Cloudflare a room has its own SQLite",
+  "wcs-server-uploads": { of: (attrs) => ("bucket-env" in attrs ? InBucket : "there is no disk on Cloudflare: bucket-env, and a binding of R2") }, "wcs-server-directory": "there is no directory on Cloudflare", "wcs-server-postgres": "on Cloudflare a room has its own SQLite",
 };
 const WHO = "x-wcs-who";
 /** A room is quiet after this (ms), and may sleep some seconds later. */
@@ -27,7 +30,7 @@ export function onCloudflare({ texts, modules, bundle }) {
   let front;
   const worker = {
     async fetch(req, env) {
-      const app = await (front ??= open({ cores: false, where: { sql: NONE, bundle, timer() {} } }).catch((e) => { front = undefined; throw e; }));
+      const app = await (front ??= open({ cores: false, where: { sql: NONE, bundle, bindings, hold: HOLD, timer() {} } }).catch((e) => { front = undefined; throw e; }));
       const { pathname } = new URL(req.url);
       if (pathname === "/wcs-health") return app.serve(req, null);
       const socket = isSocket(req);
@@ -46,7 +49,7 @@ export function onCloudflare({ texts, modules, bundle }) {
   };
 
   class Room extends DurableObject {
-    #app; #sockets = new Map(); #timers = new Map(); #quiet; #days = null; #next = null;
+    #app; #sockets = new Map(); #timers = new Map(); #quiet; #days = null; #next = null; #late = null;
     /** The app of this one room, from what its database has. */
     #open() {
       return (this.#app ??= (async () => {
@@ -54,7 +57,7 @@ export function onCloudflare({ texts, modules, bundle }) {
           exec: (q) => void storage.sql.exec(q), close() {}, together: (write) => storage.transactionSync(write),
           prepare: (q) => ({ all: (...a) => storage.sql.exec(q, ...a).toArray(), get: (...a) => storage.sql.exec(q, ...a).toArray()[0], run: (...a) => { const c = storage.sql.exec(q, ...a); c.toArray(); return { changes: c.rowsWritten }; } }),
         };
-        const app = await open({ where: { bundle, sql: { alone: ALONE, files: new Map(), place, open: () => db, until: (ms) => { this.#days = ms; } }, timer: (key, next, fire) => {
+        const app = await open({ where: { bundle, bindings, hold: HOLD, later: (at, run) => { this.#late = run; if (at === null) storage.kv.delete("later"); else { storage.kv.put("later", at); this.ctx.waitUntil(this.#plan()); } }, sql: { alone: ALONE, files: new Map(), place, open: () => db, until: (ms) => { this.#days = ms; } }, timer: (key, next, fire) => {
           const due = storage.kv.get(`timer ${key}`) ?? Date.now() + next();
           storage.kv.put(`timer ${key}`, due);
           this.#timers.set(key, { due, next, fire });
@@ -77,7 +80,7 @@ export function onCloudflare({ texts, modules, bundle }) {
       await this.ctx.storage.setAlarm(at);
     }
     async #plan(soon = false) {
-      const ends = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.expires).filter((t) => t), all = [...ends, ...[...this.#timers.values()].map((t) => t.due), ...(this.#days ? [Date.now() + this.#days] : []), ...(soon ? [Date.now() + SOON] : [])];
+      const ends = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.expires).filter((t) => t), late = this.ctx.storage.kv.get("later"), all = [...ends, ...(late ? [late] : []), ...[...this.#timers.values()].map((t) => t.due), ...(this.#days ? [Date.now() + this.#days] : []), ...(soon ? [Date.now() + SOON] : [])];
       if (all.length) await this.#wake(Math.max(Date.now() + 1, Math.min(...all)));
     }
     async fetch(req) {
@@ -113,11 +116,13 @@ export function onCloudflare({ texts, modules, bundle }) {
         this.#stir(await this.#open());
         for (const [key, t] of this.#timers) if (t.due <= now) { t.due = Date.now() + t.next(); storage.kv.put(`timer ${key}`, t.due); t.fire(); }
       }
+      // (files that nobody has any more)
+      if (storage.kv.get("later") <= now) { await this.#open(); await this.#late?.(); }
       if (!this.ctx.getWebSockets().length && !due) {
         const tables = storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").toArray().map((t) => t.name);
         if (tables.includes("session")) { const app = await this.#open(); void app; if (this.#days) storage.sql.exec("DELETE FROM session WHERE used <= ?", now - this.#days); }
         // nothing is kept here: somebody who only looked leaves nothing, not even an empty table
-        if (!this.#timers.size && tables.every((t) => !storage.sql.exec(`SELECT 1 FROM "${t}" LIMIT 1`).toArray().length)) {
+        if (!this.#timers.size && !storage.kv.get("later") && tables.every((t) => !storage.sql.exec(`SELECT 1 FROM "${t}" LIMIT 1`).toArray().length)) {
           const app = this.#app;
           this.#app = undefined;
           clearTimeout(this.#quiet);

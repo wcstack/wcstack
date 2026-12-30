@@ -105,7 +105,7 @@ npm run test:cart    # 実ブラウザ。playwright が必要
 | `<wcs-server-postgres>` | `rows` | `rows` | `url-env`, `table`, `key`, `columns`, `index`, `room-column`, `shared` |
 | `<wcs-server-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
 | `<wcs-server-session>` | `value` | `value` | `path` か `url-env`, `days`, `max`, `poll` |
-| `<wcs-server-uploads>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll` |
+| `<wcs-server-uploads>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll`。ストレージに置くときは `bucket-env`, `url-env` か `path`, `table` |
 | `<wcs-server-directory>` | `files` | なし | `path`, `url`, `accept`, `max-files`, `poll` |
 | `<wcs-server-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
 | `<wcs-server-schedule>` | `fired` | なし | `every`（ミリ秒）か `at`（`HH:MM`） |
@@ -284,11 +284,36 @@ cd worker && npx wrangler dev            # 配置は npx wrangler deploy
 - 部屋（シングルモードではブラウザ）ごとにDurable Objectが1つです。サインインの確認は、手前のWorkerがします。
 - 誰も操作しなければ約10秒で休止します。画面の接続は残り、次の操作で戻ります。
 - `<wcs-server-sqlite>`、`<wcs-server-session>`、`<wcs-server-file>` は、`path` の書き方を変えずに、Durable Objectの中に保存します。
-- `<wcs-server-uploads>`、`<wcs-server-directory>`、`<wcs-server-postgres>` は使えません。`<wcs-server-schedule>` の `at` はUTCです。
+- `<wcs-server-uploads>` は、`bucket-env` にR2のバインディングの名前を書いて使います。1件の上限は12 MiBです。
+- `<wcs-server-directory>` と `<wcs-server-postgres>` は使えません。`<wcs-server-schedule>` の `at` はUTCです。
+
+### 送られたファイルをストレージに置く
+
+```html
+<wcs-server-uploads url-env="DATABASE_URL" bucket-env="FILES_BUCKET" url="/files" accept=".png,.pdf" data-wcs="files: files"></wcs-server-uploads>
+```
+
+一覧はデータベース、中身はストレージに保存します。画面、`access.js`、`state.js` は、ディスクに保存するときと同じです。`url-env` の代わりに `path` を書くと、一覧はSQLiteに入ります。
+
+| 保存先 | `FILES_BUCKET` の値 | 認証 |
+|---|---|---|
+| Cloudflare R2 | （R2のバインディング。`wrangler.jsonc` に自動で入る） | 不要 |
+| Amazon S3 | `s3://バケット/接頭辞?region=…` | ECSのタスクロール、または `AWS_ACCESS_KEY_ID` など |
+| Google Cloud Storage | `gs://バケット/接頭辞` | Cloud Runのサービスアカウント |
+| Azure Blob Storage | `https://アカウント.blob.core.windows.net/コンテナー` | マネージドID（`AZURE_CLIENT_ID` で選ぶ）、またはSAS付きのアドレス |
+
+- S3と同じ形で話すもの（MinIOなど）は、`&endpoint=https://…` を付けて使えます。
+- バケットは非公開のままにします。読み書きはすべてサーバーを通り、毎回、部屋に入れる人かを確かめます。
+- 起動時に小さなオブジェクトを書いて、読んで、消します。できなければ起動しません（Cloudflareでは省きます）。
+- 中身を置く前に、`<table>_content` という表に記録します。サーバーが途中で落ちても、どこにも属さない中身が分かり、後で消えます。一覧にある中身は、外部キーがあるので消せません。
+- 一覧から消したファイルの中身は、約10分後に消えます（`UPLOADS_GRACE`、ミリ秒）。
+- `max-files` と `max-total` は、何台で同時に受け取っても超えません。
+- ストレージが混んでいるときは、2回までやり直します。それでもだめなら503を返し、一覧には載せません。
 
 ### 確かめ方
 
 ```bash
+DATABASE_URL=… VERSITYGW=… FAKE_GCS=… AZURITE=… npm run test:uploads   # 3社の互換サーバーが必要
 RUNTIME=deno npm test                               # どのアプリの確認も同じ
 DATABASE_URL=postgres://… npm run test:postgres     # 3つの実行環境から、1つのデータベースへ
 npm run test:cloudflare                             # wrangler が必要
@@ -316,4 +341,4 @@ npm run test:cloudflare                             # wrangler が必要
 - 同じ行の同じ列を外部のプログラムと同時に変えると、後の書き込みが残ります。別の行や列なら両方残ります。
 - `<wcs-server-file>` は、確かめてから置き換えるまでの一瞬に外から書かれると、その内容を失います。ファイルに排他の仕組みがないためです。
 - サーバーを何台にもできるのは、保存先がすべてPostgreSQLのときだけです。
-- `<wcs-server-uploads>` は、サーバーのディスクにしか保存できません。クラウドのオブジェクトストレージには対応していません。
+- ストレージに置いたファイルも、読むときはサーバーを通ります。大きな動画などを、ストレージから直接配ることはできません。

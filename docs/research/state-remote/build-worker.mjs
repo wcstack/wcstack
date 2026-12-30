@@ -13,7 +13,7 @@ for (const f of ["client.js", "upload.js"]) cpSync(join(here, "dist", f), join(o
 const src = at(tags.find((n) => n.tagName === "wcs-state"), "src"), script = new URL(src, "http://x/").pathname;
 mkdirSync(dirname(join(out, "public", script)), { recursive: true });
 cpSync(join(dir, src), join(out, "public", script));
-const q = JSON.stringify;
+const q = JSON.stringify, buckets = [...new Set(tags.filter((n) => n.tagName === "wcs-server-uploads").map((n) => at(n, "bucket-env")).filter(Boolean))];
 writeFileSync(join(out, "harden.js"), `import { harden } from ${q(join(here, "harden.mjs"))};\nharden();\n`);
 writeFileSync(join(out, "index.js"), `// made by build-worker.mjs\nimport "./harden.js";\n${modules.map((m, i) => `import m${i} from ${q(join(dir, m))};`).join("\n")}\nimport { onCloudflare } from ${q(join(here, "run/cloudflare.mjs"))};\nconst { worker, Room } = onCloudflare({ texts: ${q(texts)}, modules: { ${modules.map((m, i) => `${q(m)}: m${i}`)} }, bundle: new Map(${q(bundle)}) });\nexport { Room };\nexport default worker;\n`);
-writeFileSync(join(out, "wrangler.jsonc"), `${JSON.stringify({ name, main: "index.js", compatibility_date: "2026-12-01", compatibility_flags: ["nodejs_compat"], assets: { directory: "public" }, durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] }, migrations: [{ tag: "v1", new_sqlite_classes: ["Room"] }], observability: { enabled: true } }, null, 2)}\n`);
+writeFileSync(join(out, "wrangler.jsonc"), `${JSON.stringify({ name, main: "index.js", compatibility_date: "2026-12-01", compatibility_flags: ["nodejs_compat"], assets: { directory: "public" }, ...(buckets.length ? { r2_buckets: buckets.map((b) => ({ binding: b, bucket_name: `${name}-${b.toLowerCase().replaceAll("_", "-")}` })) } : {}), durable_objects: { bindings: [{ name: "ROOM", class_name: "Room" }] }, migrations: [{ tag: "v1", new_sqlite_classes: ["Room"] }], observability: { enabled: true } }, null, 2)}\n`);

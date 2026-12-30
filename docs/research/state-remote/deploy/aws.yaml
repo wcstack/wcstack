@@ -6,6 +6,9 @@ AWSTemplateFormatVersion: "2010-09-09"
 Parameters:
   Image: { Type: String }
   DatabaseUrlSecret: { Type: String, Description: ARN of the secret }
+  Bucket: { Type: String, Default: "", Description: "For an app with files: a private bucket in this region" }
+Conditions:
+  Files: !Not [!Equals [!Ref Bucket, ""]]
 Resources:
   ExecutionRole:
     Type: AWS::IAM::Role
@@ -20,19 +23,29 @@ Resources:
     Properties:
       AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs.amazonaws.com }, Action: sts:AssumeRole }] }
       ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices]
+  # what the app itself may do: the files of this one bucket, without a key
+  TaskRole:
+    Type: AWS::IAM::Role
+    Condition: Files
+    Properties:
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }] }
+      Policies:
+        - PolicyName: files
+          PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Action: [s3:GetObject, s3:PutObject, s3:DeleteObject], Resource: !Sub "arn:aws:s3:::${Bucket}/*" }, { Effect: Allow, Action: s3:ListBucket, Resource: !Sub "arn:aws:s3:::${Bucket}" }] }
   Service:
     Type: AWS::ECS::ExpressGatewayService
     Properties:
       ServiceName: cart
       ExecutionRoleArn: !GetAtt ExecutionRole.Arn
       InfrastructureRoleArn: !GetAtt InfrastructureRole.Arn
+      TaskRoleArn: !If [Files, !GetAtt TaskRole.Arn, !Ref AWS::NoValue]
       Cpu: "512"
       Memory: "1024"
       HealthCheckPath: /wcs-health
       PrimaryContainer:
         Image: !Ref Image
         ContainerPort: 8080
-        Environment: [{ Name: PG_CONNECTIONS, Value: "4" }]
+        Environment: [{ Name: PG_CONNECTIONS, Value: "4" }, { Name: AWS_REGION, Value: !Ref AWS::Region }, !If [Files, { Name: FILES_BUCKET, Value: !Sub "s3://${Bucket}" }, !Ref AWS::NoValue]]
         Secrets: [{ Name: DATABASE_URL, ValueFrom: !Ref DatabaseUrlSecret }]
       # (pages that stay connected use little CPU: more than this many tasks need a database with more connections)
       ScalingTarget: { MinTaskCount: 2, MaxTaskCount: 10, AutoScalingMetric: AVERAGE_CPU, AutoScalingTargetValue: 60 }

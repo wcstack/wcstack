@@ -1,0 +1,6 @@
+<!-- files/server.html for several servers: the list in PostgreSQL, the content in the bucket FILES_BUCKET says -->
+<wcs-state src="./state.js"></wcs-state>
+<wcs-server-access src="./access.js"></wcs-server-access>
+<wcs-server-uploads url-env="DATABASE_URL" bucket-env="FILES_BUCKET" url="/files" accept=".png,.jpg,.pdf,.txt,.html" max="2000000" max-files="20" max-total="10000000"
+  data-wcs="files: files"></wcs-server-uploads>
+<wcs-server-directory path="./manuals" url="/manuals" accept=".txt" data-wcs="files: manuals"></wcs-server-directory>

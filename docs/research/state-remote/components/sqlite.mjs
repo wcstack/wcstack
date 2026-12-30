@@ -61,6 +61,16 @@ export class Sqlite extends Component {
     if (room && shared !== undefined && sql.alone) no(`shared: ${sql.alone}`);
     return { sql, file: sql.place("wcs-server-sqlite", path, where), table, key, columns, cols, names, indexes, roomColumn, poll: +poll };
   }
+  /** (as `Postgres.plain`) Nobody else writes in between: it is one step. */
+  static plain(attrs, where) {
+    const { sql = usual } = where, file = sql.place("wcs-server-sqlite", attrs.path, where), { db, texts } = joinFile(sql, JSON.stringify(["plain", file]), file, { changed() {} }, 60_000, () => ({ texts: new Map() }));
+    const query = async (text, args) => {
+      const order = [], q = text.replace(/\$(\d+)/g, (_, n) => { order.push(args[n - 1]); return "?"; });
+      if (!texts.has(q)) texts.set(q, db.prepare(q));
+      return texts.get(q).all(...order);
+    };
+    return { query, alone: (_name, text, args) => query(text, args), async make(all) { together(db, () => { for (const q of all) db.exec(q); }); } };
+  }
   constructor(attrs, where) {
     super();
     const { sql, file, table, key, columns, cols, names, indexes, roomColumn, poll } = Sqlite.check(attrs, where);
