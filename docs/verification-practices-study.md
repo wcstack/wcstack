@@ -272,13 +272,23 @@ Playwright was pinned to 1.61.1 (Chromium 149, Firefox 151) from June 2026. In 1
 - **Its cost:** CI runs once more per merge, and when a pull request is taken out, the ones behind it start over (the third took about 15 minutes). The superseded runs are not cancelled.
 - **Not tried:** a whole `release.yml` run with the App, and the queue waiting for a real release. The next release is the first of both.
 
-### 4.10 A look at the changed screen (on trial since 2026-12-30)
+### 4.10 A property test of the SSR hydration (decided 2026-12-30)
 
-From Ben Holmes, [Fix your agent verification loop](https://www.warp.dev/blog/fix-your-agent-verification-loop): an agent operates the built page and leaves screenshots in the pull request. The specs hold what someone thought to assert; a reviewer of a layout change saw only the diff.
+The author had an article on the verification of agents' work ([Ben Holmes, Warp](https://www.warp.dev/blog/fix-your-agent-verification-loop), 2026-12-29) compared with the repository. Most of it was in place. One gap: the property tests covered the client's updates (§2.5 (a)) and the two server renderers against each other, but not the page between them, where the client adopts the server's DOM.
+
+- **What was added:** `e2e/tests/ssr-hydration.property.spec.ts`. It draws a random page with the renderer of `@wcstack/server-lite`, has the browser adopt it, and compares it with the same page drawn by the client alone, then again after each of up to six random writes. Three laws: the two look the same, no element of the server's is thrown away, and nothing is reported.
+- **Why the second law.** A page that does not adopt a branch draws it again, and it looks the same. Of four defects put into `ssr.ts` by hand, the comparison of what is shown found one, and this law the other three, all within the 200 pages (the last at the 92nd). The first prototype had only the comparison and missed one of them in 400 pages.
+- **Why a browser.** The happy-dom of the state tests breaks a `<template>` inside a table inside a `<template>` while parsing, so the client's page cannot be drawn there.
+- **How much:** 200 pages in the e2e suite (about 4 s), the same ones every time, so that a random find does not fail an unrelated pull request; new ones for ten minutes a week in `deep.yml`. The first 9,800 pages, prototype included, showed no defect.
+- **Not covered:** custom elements, volumes, `<wcs-router>`, and what a reader typed before the hydration.
+
+### 4.11 A look at the changed screen (on trial since 2026-12-30)
+
+From Ben Holmes, [Fix your agent verification loop](https://www.warp.dev/blog/fix-your-agent-verification-loop): an agent operates the built page and leaves screenshots. The specs hold what someone thought to assert; a reviewer of a layout change saw only the diff.
 
 - **What:** the `screen-check` skill (`.claude/skills/screen-check/`). The agent operates the page as a person does, at two widths, looks at each screenshot, and writes in the description what it did, what it saw and what it did not check.
 - **Where:** pull requests that change an example or the devtools overlay only. `scripts/diff-checklist.json` says when. Its paths match 8 of the last 60 merged pull requests.
 - **Not a gate.** CI does not wait for it, and it replaces no spec. A defect it finds gets a spec when an assertion can hold it.
-- **The images** go to `refs/screenshots/pr-<n>` through the git data API (`scripts/pr-screenshots.mjs`). GitHub's own attachment upload was refused by the cloud session's proxy (`415`, JSON only). Images committed to the pull request's branch would stay in main's history after the merge. A ref outside `refs/heads` is in no clone and no branch list, and deleting it frees the images.
+- **The images** go to the author beside the pull request: attached in the project thread or the session. From a cloud session no place on GitHub took them (2026-12-30): the attachment upload was refused by its proxy (`415`, JSON only), and so was a ref outside the branches, by the git data API and by `git push` (`403`). Committed to the pull request's branch they would stay in main's history after the merge. Where `gh` 2.99 or later is signed in, on a person's own machine, `gh pr edit --attach` can put them in the description (not tried here).
 - **The first look** (the devtools playground and the color palette, 1280 and 375 wide) found one defect, with every spec green: docked to the right on a 375 px screen, the overlay is 420 px wide and its left 45 px, the start of the State pane, is off the screen.
 - **To decide after about ten such pull requests:** keep it, widen it, or drop it.

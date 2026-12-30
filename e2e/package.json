@@ -10,6 +10,7 @@
   "devDependencies": {
     "@hotwired/turbo": "8.0.23",
     "@playwright/test": "^1.66.1",
-    "@wc-bindable/core": "1.0.0-rc.5"
+    "@wc-bindable/core": "1.0.0-rc.5",
+    "fast-check": "^4.11.1"
   }
 }

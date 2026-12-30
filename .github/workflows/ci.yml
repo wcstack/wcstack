@@ -129,7 +129,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/leftovers.test.mjs scripts/mutation-report.test.mjs scripts/pr-screenshots.test.mjs
+      - run: node --test scripts/leftovers.test.mjs scripts/mutation-report.test.mjs
       - env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: node scripts/leftovers.mjs --base "${BASE_SHA:?neither a pull_request nor a merge_group event}"

@@ -1,6 +1,6 @@
 ---
 name: screen-check
-description: Operate the built page in a browser the way a person would, look at it, and put the screenshots and what was done in the pull request. Use before opening a pull request that changes what an example app or the devtools overlay shows (examples/**, packages/*/examples/**, packages/devtools/src/**), and when asked to check a screen.
+description: Operate the built page in a browser the way a person would, look at it, and write in the pull request what was done and seen, with the screenshots for the author. Use before opening a pull request that changes what an example app or the devtools overlay shows (examples/**, packages/*/examples/**, packages/devtools/src/**), and when asked to check a screen.
 ---
 
 # screen-check
@@ -22,24 +22,17 @@ The e2e specs assert what someone thought of. This is for the rest: a label cut 
    - what it could have broken beside it;
    - a width of 1280 and of 375, a long text, an empty list, and the keyboard alone, where the screen has them.
 4. **Open every screenshot and look at it.** A screenshot nobody looked at shows nothing. Compare it with the "before", not with what the code says. What looks wrong is fixed, or, when it was there before, reported apart (REVIEW.md, Pre-existing).
-5. **Keep the few that show the change**: usually one or two, before and after, at most six. The repository is public: only the example's own data, no local path, account or token.
-6. **Put them in the pull request**, once it has a number:
-   ```bash
-   node scripts/pr-screenshots.mjs --pr <number> before.png after.png
-   ```
-   It prints the Markdown for each image. Add this section to the description, in the description's language, keeping the rest as it is:
+5. **Keep the few that show the change**: usually one or two, before and after, at most six. The description is public, and a picture may end up there: only the example's own data, no local path, account or token.
+6. **Write it in the pull request**, in the description's language, keeping the rest as it is:
    ```markdown
    ## Screen check
 
-   | Before | After |
-   |---|---|
-   | ![before](…) | ![after](…) |
-
    - Operated: <page, widths, the steps>
-   - Saw: <what happened; the console>
+   - Saw: <what changed from before to after; the console>
    - Not checked: <a browser, a device, a state you did not try>
    ```
    "Not checked" is never empty: a headless Chromium is not Safari, and not a phone.
-7. **When a later commit changes the screen again**, take the shots again and replace them. An old picture in a description lies.
+7. **Give the author the screenshots**: attach them to your reply in the project thread or the session, before and after side by side, with the pull request's link. A cloud session cannot put an image on GitHub (docs/verification-practices-study.md §4.11): do not commit them to the branch, they would stay in main's history. On a person's own machine with `gh` 2.99 or later, put them in the description too: `gh pr edit <number> --attach './after.png#After'`.
+8. **When a later commit changes the screen again**, look again and rewrite the section. An old one lies.
 
 A defect found here gets a spec in `e2e/` when an assertion can hold it.
