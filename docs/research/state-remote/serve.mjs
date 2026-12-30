@@ -93,7 +93,7 @@ new WebSocketServer({ server, path: "/wcs-state", maxPayload: 1 << 20, verifyCli
     if (who.status) return ws.close(who.status === 401 ? 4401 : 4403);
     const s = room(who.name).hub.session(who.user);
     new RemoteShellProxy(s, new WebSocketServerTransport(ws));
-    live.set(ws, { req, name: who.name, end: (code) => { s.close(); ws.close(code); } });
+    live.set(ws, { req, name: who.name, end: (code) => { s.close(true); ws.close(code); } });
     ws.on("close", () => { live.delete(ws); s.close(); });
   });
 // signed out, or taken off the room, since the connection was made

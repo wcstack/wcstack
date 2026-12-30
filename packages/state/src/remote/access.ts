@@ -17,7 +17,7 @@ export type Kind = "add" | "change" | "remove" | "move";
 export interface Asked { user: any; kind: Kind; path: string; row: any; next: any; was: unknown; value: unknown; state: any }
 export type Check<A> = boolean | ((a: A) => unknown);
 export type Rule = Check<Asked> | { [K in Kind]?: Check<Asked> };
-export interface Command extends CommandShape { allow: Check<{ user: any; args: unknown[]; state: any }>; run?(state: any, by: { user: any; args: unknown[]; refuse(why: string): never }): unknown }
+export interface Command extends CommandShape { allow: Check<{ user: any; args: unknown[]; state: any }>; run?(state: any, by: { user: any; args: unknown[]; refuse(why: string): never; write<R>(fn: (state: any) => R): R | Promise<R> }): unknown }
 export interface Access {
   /** What the shared paths, and nothing else, can hold (boundary.ts). */
   shape: Shape;

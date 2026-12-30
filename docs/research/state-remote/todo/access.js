@@ -5,7 +5,6 @@ export default {
   rooms: false,
   shape: (t) => ({
     items: t.list({ id: t.text(64), title: t.text(200), done: t.flag() }, 5000),
-    saveError: t.maybe(t.text(20)),
     cleanedAt: t.maybe(t.text(30)),
   }),
   write: { "items.*": true },

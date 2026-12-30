@@ -2,7 +2,7 @@
   "name": "state-remote-research",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs", "start": "node start.mjs todo", "test": "node test.cjs", "test:board": "node board-test.cjs", "test:rules": "node hostile.mjs 20000 1", "test:boundary": "node boundary-test.mjs", "test:cage": "node cage-test.mjs" },
+  "scripts": { "build": "node build.mjs", "start": "node start.mjs todo", "test": "node test.cjs", "test:board": "node board-test.cjs", "test:rules": "node hostile.mjs 20000 1", "test:boundary": "node boundary-test.mjs", "test:stores": "node stores-test.mjs 5000 1", "test:cage": "node cage-test.mjs" },
   "dependencies": {
     "@wc-bindable/core": "1.0.0-rc.5",
     "@wc-bindable/remote": "1.0.0-rc.5",

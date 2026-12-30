@@ -58,8 +58,10 @@ class Client {
     });
     this.open(link);
   }
+  private early = 0;
   private open(link: Link): void {
     this.live = false;
+    this.early = 0;
     link.invoke("open", this.id, this.run === null ? null : [this.run, this.rev]).then((r) => {
       if (this.link !== link) return;
       // another person signed in since: what is on this page, and not sent yet, is not theirs
@@ -82,6 +84,8 @@ class Client {
         this.rep.agreed = r["state"];
         this.rep.show(this.view());
       }
+      // (a change that overtook this answer is not in it)
+      if (this.early > this.rev) return this.open(link);
       this.live = true;
       for (const e of this.pending) this.push(e);
       this.status("live");
@@ -105,7 +109,10 @@ class Client {
   private push(entry: [number, Op[]]): void {
     const link = this.link!;
     link.invoke("push", this.id, entry[0], entry[1]).then((r) => {
-      if (r["ok"] || this.link !== link) return;
+      if (this.link !== link) return;
+      // answered before, on a link that was cut: whether it was saved shows when it is asked for what is agreed
+      if (r["again"] && this.live && this.pending.includes(entry)) return this.open(link);
+      if (r["ok"]) return;
       // refused: this page goes back to what is agreed, with its other changes kept
       this.pending = this.pending.filter((e) => e !== entry);
       this.rep.show(this.view(), entry[1]);
@@ -113,7 +120,8 @@ class Client {
     }, () => { /* the link closed: sent again after the next open */ });
   }
   private patch(p: any): void {
-    if (!this.live || p["rev"] <= this.rev) return;
+    if (!this.live) { this.early = p["rev"]; return; }
+    if (p["rev"] <= this.rev) return;
     if (p["rev"] !== this.rev + 1) return this.open(this.link!);
     this.flush();
     this.rev++;

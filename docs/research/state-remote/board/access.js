@@ -14,7 +14,6 @@ export default {
   shape: (t) => ({
     cards: t.list({ id: t.text(64), title: t.text(200), owner: t.text(64), done: t.flag() }, 2000),
     notice: t.text(200),
-    saveError: t.maybe(t.text(20)),
   }),
   // what: a shared path without a rule is read-only
   write: {

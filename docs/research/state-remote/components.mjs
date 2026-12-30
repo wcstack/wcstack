@@ -2,16 +2,21 @@
 import { DatabaseSync } from "node:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
-import { receiver } from "./dist/server.mjs";
+import { NotSaved, receiver } from "./dist/server.mjs";
 
 const declare = (properties, inputs = []) => ({ protocol: "wc-bindable", version: 1, properties: properties.map((name) => ({ name, event: `wcs-server:${name}` })), inputs: inputs.map((name) => ({ name })) });
 class Component extends EventTarget { tell(name, detail) { this.dispatchEvent(new CustomEvent(`wcs-server:${name}`, { detail })); } }
 const NAME = /^[A-Za-z_]\w*$/;
 
-/** `<wcs-sqlite file table key columns>`: `rows` is the table. What the database refuses is taken back from the state. */
+/**
+ * `<wcs-sqlite file table key columns>`: `rows` is the table. A store: the hub gives it the new rows before anyone sees them,
+ * and what it refuses never happened. It throws `{ reason }` (a word for the page; the message is the log's), or
+ * `{ stale, value }` when another program wrote the table since: the change is then done again on top of that.
+ */
 export class Sqlite extends Component {
-  static wcBindable = declare(["rows", "error"], ["rows"]);
-  #db; #sql; #cols; #key; #rows = []; #error = null; #seen; #timer; #room;
+  static wcBindable = declare(["rows"], ["rows"]);
+  static stores = { rows: "save" };
+  #db; #sql; #cols; #key; #rows = []; #seen; #timer; #room;
   constructor({ file, table, key = "id", columns, poll = "500", "room-column": roomColumn }, { dir, room }) {
     super();
     this.#cols = columns.split(/,(?![^(]*\))/).map((c) => { const [name, type] = c.trim().split(/\s+/); return { name, bool: type === "boolean" }; });
@@ -21,7 +26,7 @@ export class Sqlite extends Component {
     const all = roomColumn ? [...names, roomColumn] : names, own = roomColumn ? `${roomColumn} = ?` : "1";
     this.#room = roomColumn ? [room] : [];
     this.#key = key;
-    this.#db = new DatabaseSync(resolve(dir, file));
+    this.#db = new DatabaseSync(resolve(dir, file), { timeout: 1000 });
     this.#db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${key}))`);
     this.#sql = {
       all: this.#db.prepare(`SELECT ${names} FROM ${table} WHERE ${own} ORDER BY rowid`),
@@ -36,30 +41,32 @@ export class Sqlite extends Component {
   }
   #read() { return this.#sql.all.all(...this.#room).map((r) => Object.fromEntries(this.#cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]]))); }
   #reload() { this.#rows = this.#read(); this.tell("rows", this.#rows); }
-  #fail(message) { if (message !== this.#error) this.tell("error", (this.#error = message)); }
-  get error() { return this.#error; }
   get rows() { return this.#rows; }
-  set rows(rows) {
-    const before = new Map(this.#rows.map((r) => [r[this.#key], JSON.stringify(r)]));
+  save(rows) {
     try {
       this.#db.exec("BEGIN IMMEDIATE");
+      // nobody else writes from here on; has somebody since we read?
+      const v = this.#sql.version.get().data_version;
+      if (v !== this.#seen) {
+        const now = this.#read(), moved = JSON.stringify(now) !== JSON.stringify(this.#rows);
+        this.#seen = v;
+        this.#rows = now;
+        if (moved) throw { stale: true, value: now };
+      }
+      const before = new Map(this.#rows.map((r) => [r[this.#key], JSON.stringify(r)]));
       for (const r of rows) {
         const row = Object.fromEntries(this.#cols.map((c) => [c.name, r[c.name] ?? null]));
-        if (before.get(row[this.#key]) !== JSON.stringify(row) && this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])), ...this.#room).changes === 0) throw new Error("the key is taken in another room");
+        if (before.get(row[this.#key]) !== JSON.stringify(row) && this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])), ...this.#room).changes === 0) throw Object.assign(new Error("the key is taken in another room"), { reason: "taken" });
         before.delete(row[this.#key]);
       }
       for (const k of before.keys()) this.#sql.del.run(k, ...this.#room);
       this.#db.exec("COMMIT");
     } catch (e) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
-      // (the message names tables and constraints: the log's, not the pages')
-      console.error(`<wcs-sqlite>: ${e.message}`);
-      this.#fail(e.errcode === undefined ? "taken" : (e.errcode & 0xff) === 19 ? "constraint" : "unavailable");
-      this.#reload();
-      return;
+      if (e.stale || e.reason) throw e;
+      throw Object.assign(e, { reason: (e.errcode & 0xff) === 19 ? "constraint" : "unavailable" });
     }
     this.#rows = structuredClone(rows);
-    this.#fail(null);
   }
   close() { clearInterval(this.#timer); this.#db.close(); }
 }
@@ -100,8 +107,14 @@ export class Webhook extends Component {
       for await (const c of req) if ((text += c).length > 65536) return res.writeHead(413).end();
       let body;
       try { body = receive(text); } catch { return res.writeHead(400).end(); }
-      this.tell("received", { body });
-      res.writeHead(202).end();
+      // the sender hears whether it is kept, and sends again what is not
+      const waits = [];
+      this.dispatchEvent(Object.assign(new CustomEvent("wcs-server:received", { detail: { body } }), { waitUntil: (p) => waits.push(p) }));
+      try { await Promise.all(waits); } catch (e) {
+        if (!(e instanceof NotSaved)) console.error(e);
+        return res.writeHead(["constraint", "taken"].includes(e?.code) ? 422 : 503).end();
+      }
+      res.writeHead(204).end();
     });
   }
 }

@@ -15,7 +15,7 @@ export class Paths {
   readonly partial: Partial[] = [];
   private readonly out: string[] = [];
   /** The server's: only what the declared shape has goes out, and what it lacks is not lost when a page writes. */
-  gate: { give(path: string, v: any): any; keep(path: string, v: any, mine: any): any } | null = null;
+  gate: { has(path: string): boolean; give(path: string, v: any): any; keep(path: string, v: any, mine: any): any } | null = null;
   constructor(decl: readonly string[], readonly keyed: Map<string, string>) {
     for (const p of decl) {
       if (p[0] === "!") { this.out.push(p.slice(1)); continue; }

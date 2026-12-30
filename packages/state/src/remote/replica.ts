@@ -63,7 +63,7 @@ export class Replica {
     return out;
   }
   /** What the engine's writes since the last call come to. `view`: the shared part as this side last had it. */
-  collect(view: () => any): Op[] {
+  collect(view: () => any, beside: string[] = []): Op[] {
     if (this.touchedAt.size === 0) return [];
     const lists = new Set<string>();
     // a write above shared paths is a write of each of them
@@ -79,6 +79,8 @@ export class Replica {
     const ops: Op[] = [];
     const whole: string[] = [];
     const doc = view();
+    // (the server's own field in a shared object: to be saved, not to be sent — not even its name)
+    if (this.paths.gate) for (const p of [...this.touchedAt.keys()]) if (!this.paths.gate.has(p.path) && this.paths.cover(p.path) === "in") { beside.push(p.path); this.touchedAt.delete(p); }
     for (const p of [...this.touchedAt.keys()].sort((a, b) => a.path.split(".").length - b.path.split(".").length)) {
       for (const row of this.touchedAt.get(p)!) {
         const at = this.address(p, row);

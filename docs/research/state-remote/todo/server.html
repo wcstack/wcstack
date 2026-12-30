@@ -2,6 +2,6 @@
 <wcs-state src="./state.js"></wcs-state>
 <wcs-access src="./access.js"></wcs-access>
 <wcs-sqlite file="./data/todo.db" table="todo" key="id" columns="id text, title text check(length(title) > 0), done boolean"
-  data-wcs="rows: items; error: saveError"></wcs-sqlite>
+  data-wcs="rows: items"></wcs-sqlite>
 <wcs-schedule at="03:00" data-wcs="eventToken.fired: cleanup"></wcs-schedule>
 <wcs-webhook path="/hooks/todo" token-env="TODO_HOOK_TOKEN" shape="posted" data-wcs="eventToken.received: posted"></wcs-webhook>
