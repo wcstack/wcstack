@@ -1,5 +1,5 @@
 <!-- runs on the server; never sent to a browser -->
 <wcs-state src="./state.js"></wcs-state>
-<wcs-access src="./access.js"></wcs-access>
-<wcs-sqlite file="./data/catalog.db" table="item" key="id" columns="id text, name text check(length(name) > 0), kind text, stock integer"
-  index="name; stock; kind, name" data-wcs="rows: items"></wcs-sqlite>
+<wcs-server-access src="./access.js"></wcs-server-access>
+<wcs-server-sqlite path="./data/catalog.db" table="item" key="id" columns="id text, name text check(length(name) > 0), kind text, stock integer"
+  index="name; stock; kind, name" data-wcs="rows: items"></wcs-server-sqlite>

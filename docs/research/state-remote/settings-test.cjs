@@ -1,4 +1,4 @@
-// `npm run test:settings` after a build: <wcs-file> and <wcs-env>. First the mistakes that must not start, then two pages in Chromium. Needs playwright.
+// `npm run test:settings` after a build: <wcs-server-file> and <wcs-server-env>. First the mistakes that must not start, then two pages in Chromium. Needs playwright.
 const { chromium }=require('playwright'); const { spawn }=require('child_process'); const fs=require('fs'),os=require('os'),path=require('path');
 const R=__dirname+'/', U='http://127.0.0.1:4398/', T=fs.mkdtempSync(path.join(os.tmpdir(),'settings-'))+'/', D=T+'app/'; fs.cpSync(R+'settings',D,{recursive:true,filter:f=>!f.includes('data')}); fs.writeFileSync(T+'outside.json','{"secret":1}');
 const ok=(n,v)=>{if(!v)process.exitCode=1;console.log(v?'ok  ':'FAIL',n);}, sleep=ms=>new Promise(r=>setTimeout(r,ms)), until=async f=>{for(let i=0;i<150;i++){if(await f())return true;await sleep(20);}return false;};

@@ -21,9 +21,9 @@ const tags = parseFragment(readFileSync(join(dir, "server.html"), "utf8")).child
 const attrs = (n) => Object.fromEntries(n.attrs.map((a) => [a.name, a.value]));
 
 const read = (tag) => tags.filter((n) => n.tagName === tag).map(attrs);
-const states = read("wcs-state"), accesses = read("wcs-access");
+const states = read("wcs-state"), accesses = read("wcs-server-access");
 if (states.length !== 1) throw new Error("server.html: one <wcs-state src>");
-if (accesses.length !== 1 || !accesses[0].src) throw new Error("server.html: one <wcs-access src>: what can come in, from whom");
+if (accesses.length !== 1 || !accesses[0].src) throw new Error("server.html: one <wcs-server-access src>: what can come in, from whom");
 const src = states[0].src;
 const load = async (path) => (await import(pathToFileURL(join(dir, path)).href)).default;
 const definition = await load(src);
@@ -32,6 +32,12 @@ if (!access.authenticate || (access.rooms !== false && !access.connect) || !acce
 const html = readFileSync(join(dir, "index.html"), "utf8");
 const [, head, body, tail] = html.match(/^([\s\S]*<body[^>]*>)([\s\S]*)(<\/body>[\s\S]*)$/);
 
+// (an attribute nobody reads is a mistake: a `readonly` misspelt would be a file anyone writes)
+for (const n of tags) {
+  const names = n.tagName === "wcs-state" || n.tagName === "wcs-server-access" ? ["src"] : components[n.tagName]?.attributes;
+  if (!names) throw new Error(`server.html: <${n.tagName}> is not a server component`);
+  for (const a of n.attrs) if (a.name !== "data-wcs" && !names.includes(a.name)) throw new Error(`server.html: <${n.tagName}> has no "${a.name}"`);
+}
 // the addresses components answer at: known before any room is, and asked for only by those who may enter one
 const doors = new Set();
 for (const n of tags) {
@@ -56,9 +62,8 @@ function room(name) {
   if (!r) {
     const hub = createStateHub(definition, { access }), cores = [], opened = new Map();
     for (const n of tags) {
-      if (n.tagName === "wcs-state" || n.tagName === "wcs-access") continue;
+      if (n.tagName === "wcs-state" || n.tagName === "wcs-server-access") continue;
       const C = components[n.tagName];
-      if (!C) throw new Error(`server.html: <${n.tagName}> is not a server component`);
       const { "data-wcs": text = "", ...rest } = attrs(n);
       const map = {};
       for (const b of parseBindTextsForElement(text)) {

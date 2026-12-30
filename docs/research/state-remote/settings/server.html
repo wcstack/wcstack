@@ -1,7 +1,7 @@
 <!-- runs on the server; never sent to a browser -->
 <wcs-state src="./state.js"></wcs-state>
-<wcs-access src="./access.js"></wcs-access>
-<wcs-file path="./data/settings.json" data-wcs="value: settings"></wcs-file>
-<wcs-file path="./terms.txt" readonly data-wcs="value: terms"></wcs-file>
-<wcs-env name="APP_MODE" default="development" public data-wcs="value: mode"></wcs-env>
-<wcs-env name="MAX_TAGS" type="number" default="5" data-wcs="value: maxTags"></wcs-env>
+<wcs-server-access src="./access.js"></wcs-server-access>
+<wcs-server-file path="./data/settings.json" data-wcs="value: settings"></wcs-server-file>
+<wcs-server-file path="./terms.txt" readonly data-wcs="value: terms"></wcs-server-file>
+<wcs-server-env name="APP_MODE" default="development" public data-wcs="value: mode"></wcs-server-env>
+<wcs-server-env name="MAX_TAGS" type="number" default="5" data-wcs="value: maxTags"></wcs-server-env>

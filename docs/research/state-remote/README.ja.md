@@ -15,7 +15,7 @@ npm test                           # playwright が必要
 
 ## 利用者の確認と権限（`board/`）
 
-`board/` は、サインインが必要で、部屋ごとに分かれた掲示板です。`server.html` の `<wcs-access src="./access.js">` が規則を読みます。`access.js` はサーバーだけで動き、ブラウザーへは送りません。`<wcs-access>` がない `server.html` は起動しません。
+`board/` は、サインインが必要で、部屋ごとに分かれた掲示板です。`server.html` の `<wcs-server-access src="./access.js">` が規則を読みます。`access.js` はサーバーだけで動き、ブラウザーへは送りません。`<wcs-server-access>` がない `server.html` は起動しません。
 
 | `access.js` の項目 | 決めること |
 |---|---|
@@ -24,7 +24,7 @@ npm test                           # playwright が必要
 | `shape` | 共有するパスが持てる値の形。必須。ここにない名前と値は、入ることも出ることもない |
 | `write` | パスごとの書く権限。規則のないパスは読み取り専用 |
 | `commands` | 呼んでよいメソッド。引数の形は `args`、返す値の形は `returns`。`returns` がなければ何も返さない |
-| `receive` | `<wcs-webhook shape>` が受け取る本文の形 |
+| `receive` | `<wcs-server-webhook shape>` が受け取る本文の形 |
 | `rooms: false` | 部屋に分けない。`connect` は要らない |
 
 規則は `packages/state/src/remote/access.ts` が、変更の前と後の値を比べて当てはめます。
@@ -48,14 +48,17 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 
 ## サーバーの部品
 
+サーバー専用のタグは `wcs-server-` で始まります。画面とサーバーの両方で使うタグ（`<wcs-state>`）は、同じ名前です。`path` はディスク上の場所、`url` は受け付けるアドレスです。知らないタグと属性があると起動しません。
+
 | タグ | 出力 | 入力 | 属性 |
 |---|---|---|---|
-| `<wcs-sqlite>` | `rows` | `rows` | `file`, `table`, `key`, `columns`, `index`, `room-column`, `poll` |
-| `<wcs-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
-| `<wcs-directory>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll`, `readonly` |
-| `<wcs-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
-| `<wcs-schedule>` | `fired` | なし | `every`（ミリ秒）か `at`（`HH:MM`） |
-| `<wcs-webhook>` | `received` | なし | `path`, `token-env`, `shape` |
+| `<wcs-server-sqlite>` | `rows` | `rows` | `path`, `table`, `key`, `columns`, `index`, `room-column`, `poll` |
+| `<wcs-server-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
+| `<wcs-server-uploads>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll` |
+| `<wcs-server-directory>` | `files` | なし | `path`, `url`, `accept`, `max-files`, `poll` |
+| `<wcs-server-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
+| `<wcs-server-schedule>` | `fired` | なし | `every`（ミリ秒）か `at`（`HH:MM`） |
+| `<wcs-server-webhook>` | `received` | なし | `url`, `token-env`, `shape` |
 
 `data-wcs` で使えるのは、プロパティ、`command.<名前>:`、`eventToken.<名前>:` です。フィルターと修飾子は使えず、起動時にエラーになります。
 
@@ -120,13 +123,13 @@ npm run test:tables     # 乱数テスト
 ## ファイルと環境変数（`settings/`）
 
 ```html
-<wcs-file path="./data/settings.json" data-wcs="value: settings"></wcs-file>
-<wcs-file path="./terms.txt" readonly data-wcs="value: terms"></wcs-file>
-<wcs-env name="APP_MODE" default="development" public data-wcs="value: mode"></wcs-env>
-<wcs-env name="MAX_TAGS" type="number" default="5" data-wcs="value: maxTags"></wcs-env>
+<wcs-server-file path="./data/settings.json" data-wcs="value: settings"></wcs-server-file>
+<wcs-server-file path="./terms.txt" readonly data-wcs="value: terms"></wcs-server-file>
+<wcs-server-env name="APP_MODE" default="development" public data-wcs="value: mode"></wcs-server-env>
+<wcs-server-env name="MAX_TAGS" type="number" default="5" data-wcs="value: maxTags"></wcs-server-env>
 ```
 
-`<wcs-file>`:
+`<wcs-server-file>`:
 
 - 書けた変更だけを配ります。別の名前で書き終えてから置き換えるので、途中までのファイルが見えることはありません。
 - 外でファイルが書き換わると、画面に反映します。同時に変えたときは、外の内容の上に変更をやり直します。外から壊れた内容になったときは上書きせず、変更を断ります。
@@ -134,7 +137,7 @@ npm run test:tables     # 乱数テスト
 - 部屋に分けたアプリでは、パスに `{room}` を入れるか、`readonly` にします。
 - ファイルがまだないときは、状態の初期値を使い、最初の変更で作ります。
 
-`<wcs-env>`:
+`<wcs-server-env>`:
 
 - 値はサーバーだけのものです。画面と共有するパスにつなぐと起動しません。画面に見せてよい値には `public` を付けます。
 - 変数がなく `default` もないとき、`type` に合わないときも起動しません。
@@ -146,14 +149,19 @@ npm run start:settings
 npm run test:settings   # 実ブラウザ。playwright が必要
 ```
 
-## フォルダー（`files/`）
+## 送られたファイルとフォルダー（`files/`）
 
 ```html
-<wcs-directory path="./data/{room}" url="/files" accept=".png,.jpg,.pdf,.txt" data-wcs="files: files"></wcs-directory>
-<wcs-directory path="./manuals" url="/manuals" accept=".txt" readonly data-wcs="files: manuals"></wcs-directory>
+<wcs-server-uploads path="./data/{room}" url="/files" accept=".png,.jpg,.pdf,.txt" data-wcs="files: files"></wcs-server-uploads>
+<wcs-server-directory path="./manuals" url="/manuals" accept=".txt" data-wcs="files: manuals"></wcs-server-directory>
 ```
 
-`files` は `{ id, name, type, size, at, owner }` の一覧です。画面では `<wcs-upload>` で `url` へ送り、`url/<id>` を読みます。一覧から行を消すと、ファイルも消えます。
+- `<wcs-server-uploads>` は、`<wcs-upload>` で送られたファイルの保管場所です。
+- `<wcs-server-directory>` は、人が置いたファイルを、その名前のまま見せます。読み取り専用です。リンク、隠しファイル、下のフォルダーは見せません。
+
+どちらも、`files` は `{ id, name, type, size, at, owner }` の一覧で、画面から `url/<id>` を読みます。以下は `<wcs-server-uploads>` の決まりです。
+
+画面では `<wcs-upload>` で `url` へ送ります。一覧から行を消すと、ファイルも消えます。
 
 権限は、一覧の行の規則がそのままファイルの規則になります。アップロードは `add`、削除は `remove`、名前の変更は `"files.*.name"` です。
 
@@ -166,22 +174,21 @@ npm run test:settings   # 実ブラウザ。playwright が必要
 - **公開**: 部屋に入れる人だけが読めます。その場で表示するのは画像だけで、ほかは必ず保存になります。HTMLを送られても、このサイトのページとしては動きません。
 - **量**: 1件（`max`、既定 10 MiB）、件数（`max-files`、1000）、合計（`max-total`、`max` の100倍）に上限があります。1件の上限は 32 MiB までしか上げられません。受け取る間、メモリーに置くためです。
 - **送信元**: ほかのサイトのページからの送信は断ります。
-- **`readonly`**: 人が置いたファイルを、その名前のまま見せます。リンク、隠しファイル、下のフォルダーは見せません。
-- 書き込めるフォルダーに人が直接置いたファイルは、一覧に出ません。
+- 保管場所に人が直接置いたファイルは、一覧に出ません。
 
 ```bash
 npm run start:files   # サインインなしで試す
 npm run test:files    # 実ブラウザ。playwright が必要
 ```
 
-部屋に分けたアプリでも、`<wcs-file>`、`<wcs-directory>`、`<wcs-env>` の書き間違いは起動時に分かります。
+部屋に分けたアプリでも、部品の書き間違いは起動時に分かります。
 
 ## 分かっている限界
 
-- `<wcs-directory>` は、送られたファイルのウイルス検査をしません。動画の途中からの再生（Range）と、途中からの再送もできません。
+- `<wcs-server-uploads>` は、送られたファイルのウイルス検査をしません。動画の途中からの再生（Range）と、途中からの再送もできません。
 
 - 行ごとに見せる相手を変えることはできません。見せる範囲は部屋で分けます。
-- `<wcs-webhook>` は部屋に分けたアプリでは使えません。
+- `<wcs-server-webhook>` は部屋に分けたアプリでは使えません。
 - 回数と全体の大きさの制限はありません（1通の上限の1 MiBだけです）。
 - 2つのデータベースにまたがる変更は、1つのトランザクションにはなりません。後のほうが断ったら、先のほうを保存前の値に書き戻します。
 - 保存がいつまでも終わらないと、後の変更も待ち続けます。時間切れは部品の側で決めます。
@@ -192,5 +199,5 @@ npm run test:files    # 実ブラウザ。playwright が必要
 - 変更の後に条件へ入ったり外れたりする行があると、違う条件ごとに1回ずつ問い合わせ直します。
 - 並べ替えの位置を自分で決める（ドラッグで行を動かす）ことは、大きな表ではできません。
 - 同じ行の同じ列を外部のプログラムと同時に変えると、後の書き込みが残ります。別の行や列なら両方残ります。
-- `<wcs-file>` は、確かめてから置き換えるまでの一瞬に外から書かれると、その内容を失います。ファイルに排他の仕組みがないためです。
+- `<wcs-server-file>` は、確かめてから置き換えるまでの一瞬に外から書かれると、その内容を失います。ファイルに排他の仕組みがないためです。
 - サーバーは1台だけを想定しています。
