@@ -4,6 +4,33 @@ import { Router } from '../src/components/Router';
 import { joinInternalPath, normalizePathname } from '../src/normalizePathname';
 import './setup';
 
+/** URL が変わった後の知らせ（ルーターが遷移の終わりに出す） */
+const locationChanged = (): void => { window.dispatchEvent(new CustomEvent('wcs:navigate')); };
+
+/** リンクを押す。リンクがクリックを引き取った（既定の動作を取り消した）かを返す */
+function click(anchor: HTMLAnchorElement, init: MouseEventInit = {}): boolean {
+  let taken = false;
+  const browser = (event: Event): void => {
+    taken = event.defaultPrevented;
+    event.preventDefault(); // (happy-dom は、取り消されなければ文書を読み込みに行く)
+  };
+  window.addEventListener('click', browser, { once: true });
+  anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+  return taken;
+}
+
+/** ページにルーターと、`to` を指すリンクを置く。ルーターの navigate() は `navigate` に差し替える */
+function pageWithLink(to: string | null, navigate = vi.fn(async (_path: string) => {})) {
+  const router = document.createElement('wcs-router') as Router;
+  document.body.appendChild(router);
+  router.navigate = navigate;
+  const link = document.createElement('wcs-link') as Link;
+  if (to !== null) link.setAttribute('to', to);
+  link.textContent = 'Link';
+  document.body.appendChild(link);
+  return { router, navigate, link, anchor: link.anchorElement! };
+}
+
 describe('Link', () => {
   let originalLocation: any;
 
@@ -86,6 +113,16 @@ describe('Link', () => {
       document.body.appendChild(link);
 
       expect(link.router).toBe(router);
+    });
+
+    it('ページに居る間は最初に見つけたルーターのまま、外して置き直したら探し直すこと（マルチ Router）', () => {
+      const { router, link } = pageWithLink('/test');
+      const earlier = document.createElement('wcs-router') as Router;
+      document.body.prepend(earlier);
+      expect(link.router).toBe(router);
+      link.remove();
+      document.body.appendChild(link);
+      expect(link.router).toBe(earlier);
     });
 
     it('routerが見つからない場合、1 microtask 譲ってからエラーを投げること', () => {
@@ -288,7 +325,6 @@ describe('Link', () => {
       link.setAttribute('to', '/test');
       
       // まだDOMに追加されていないので初期化されていない
-      expect((link as any)._initialized).toBe(false);
       expect(link.anchorElement).toBeNull();
     });
 
@@ -316,9 +352,6 @@ describe('Link', () => {
       document.body.appendChild(link);
 
       const anchor = link.anchorElement;
-      // _pathが絶対URLであることを確認
-      expect((link as any)._path).toBe(url);
-      expect((link as any)._path.startsWith('/')).toBe(false);
       // new URL().toString()の結果を検証
       expect(anchor?.href).toBe(new URL(url).toString());
     });
@@ -401,12 +434,12 @@ describe('Link', () => {
         // そのページそのものでも current の値
         link.setAttribute('current', 'location');
         at('http://localhost/reports');
-        (link as any)._updateActiveState();
+        locationChanged();
         expect(anchor.getAttribute('aria-current')).toBe('location');
 
         // active でなければ付けない
         at('http://localhost/board');
-        (link as any)._updateActiveState();
+        locationChanged();
         expect(anchor.classList.contains('active')).toBe(false);
         expect(anchor.hasAttribute('aria-current')).toBe(false);
       } finally {
@@ -434,12 +467,12 @@ describe('Link', () => {
         expect(anchor.getAttribute('aria-current')).toBe('true');
 
         at('http://localhost/products');
-        (link as any)._updateActiveState();
+        locationChanged();
         expect(anchor.getAttribute('aria-current')).toBe('page');
 
         // /productsX は下のパスではない
         at('http://localhost/productsX');
-        (link as any)._updateActiveState();
+        locationChanged();
         expect(anchor.classList.contains('active')).toBe(false);
         expect(anchor.hasAttribute('aria-current')).toBe(false);
       } finally {
@@ -484,51 +517,27 @@ describe('Link', () => {
       link.remove();
     });
 
-    it('to属性がない場合、空文字列パスを設定すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      const container = document.createElement('div');
-      container.appendChild(link);
-
-      (link as any)._initialize();
-
-      expect((link as any)._path).toBe('');
-    });
-
-    it('初期化済みの場合は_initializeをスキップすること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      (link as any)._initialized = true;
-      (link as any)._path = '/test';
-
-      document.body.appendChild(link);
-
-      const anchor = link.anchorElement;
-      expect(anchor?.getAttribute('href')).toContain('/test');
-
+    it('外して置き直したリンクは、同じ行き先と中身でアンカーを作り直すこと', () => {
+      const { link, anchor } = pageWithLink('/test');
       link.remove();
+      document.body.appendChild(link);
+      expect(link.anchorElement).not.toBe(anchor);
+      expect(link.anchorElement?.getAttribute('href')).toBe('/test');
+      expect(link.anchorElement?.textContent).toBe('Link');
     });
 
-    it('to属性が同じ値の場合は更新しないこと', () => {
-      const link = document.createElement('wcs-link') as Link;
-      (link as any)._path = '/same';
-
-      link.attributeChangedCallback('to', '/same', '/same');
-
-      expect((link as any)._path).toBe('/same');
+    it('to属性に同じ値を書いても、行き先は変わらないこと', () => {
+      const { link, anchor } = pageWithLink('/same');
+      link.setAttribute('to', '/same');
+      expect(anchor.getAttribute('href')).toBe('/same');
     });
 
-    it('to属性がnullに変更された場合は空文字列にすること', () => {
-      const link = document.createElement('wcs-link') as Link;
-      (link as any)._path = '/prev';
-
-      link.attributeChangedCallback('to', '/prev', null);
-
-      expect((link as any)._path).toBe('');
+    it('to属性を外したら、アンカーの href も active も外れること', () => {
+      const { link, anchor } = pageWithLink('/');
+      expect(anchor.classList.contains('active')).toBe(true);
+      link.removeAttribute('to');
+      expect(anchor.hasAttribute('href')).toBe(false);
+      expect(anchor.classList.contains('active')).toBe(false);
     });
 
     it('to属性変更時にアンカーのhrefを更新すること', () => {
@@ -546,159 +555,52 @@ describe('Link', () => {
       expect(anchor?.getAttribute('href')).toContain('/to');
     });
 
-    it('Navigation APIがない場合はクリックでnavigateにフォールバックすること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
+    it('Navigation APIがない場合はクリックでnavigateにフォールバックすること', () => {
+      const { navigate, anchor } = pageWithLink('/test');
+      expect(click(anchor)).toBe(true);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/test');
+    });
 
-      const navigateSpy = vi.fn().mockResolvedValue(undefined);
-      (router as any).navigate = navigateSpy;
+    it('Navigation APIがない場合も、左クリックだけを引き取ること（中ボタン・修飾キーはブラウザに任せる）', () => {
+      const { navigate, anchor } = pageWithLink('/test');
+      for (const init of [{ button: 1 }, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
+        expect(click(anchor, init)).toBe(false);
+      }
+      expect(navigate).not.toHaveBeenCalled();
+    });
 
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      link.textContent = 'Link';
-      document.body.appendChild(link);
-
-      const onClick = (link as any)._onClick as (e: MouseEvent) => void;
-      expect(onClick).toBeDefined();
-
-      // defaultPrevented の場合は何もしない
-      onClick({
-        defaultPrevented: true,
-        button: 0,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault: vi.fn(),
-      } as any);
-      expect(navigateSpy).not.toHaveBeenCalled();
-
-      // 右クリックは無視
-      onClick({
-        defaultPrevented: false,
-        button: 1,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault: vi.fn(),
-      } as any);
-      expect(navigateSpy).not.toHaveBeenCalled();
-
-      // 修飾キーありは無視
-      onClick({
-        defaultPrevented: false,
-        button: 0,
-        metaKey: true,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault: vi.fn(),
-      } as any);
-      expect(navigateSpy).not.toHaveBeenCalled();
-
-      // 通常クリックはnavigateを呼ぶ
-      const preventDefault = vi.fn();
-      await onClick({
-        defaultPrevented: false,
-        button: 0,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault,
-      } as any);
-      expect(preventDefault).toHaveBeenCalled();
-      expect(navigateSpy).toHaveBeenCalledWith('/test');
+    it('ページが取り消したクリックでは遷移しないこと', () => {
+      const { navigate, anchor } = pageWithLink('/test');
+      anchor.addEventListener('click', (e) => e.preventDefault(), { capture: true });
+      click(anchor);
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it('Navigation APIがない場合、遷移がリンクを取り外しても（離れるルートの中のリンク）クリックは例外にならないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/plots/12');
-      link.textContent = 'Link';
-      document.body.appendChild(link);
-
       // 遷移は、リンクのあるルートの中身を取り外す（リンクはページの外に出て、router も見つからない）
-      const navigateSpy = vi.fn().mockImplementation(async () => { link.remove(); });
-      (router as any).navigate = navigateSpy;
-
-      const onClick = (link as any)._onClick as (e: MouseEvent) => Promise<void>;
-      await expect(onClick({
-        defaultPrevented: false,
-        button: 0,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault: vi.fn(),
-      } as any)).resolves.toBeUndefined();
-      expect(navigateSpy).toHaveBeenCalledWith('/plots/12');
+      const { router, navigate, link, anchor } = pageWithLink('/plots/12', vi.fn(async () => {
+        link.remove();
+        router.remove();
+      }));
+      click(anchor);
+      await new Promise((resolve) => setTimeout(resolve)); // (未処理の拒否があれば Vitest が失敗にする)
+      expect(navigate).toHaveBeenCalledWith('/plots/12');
       expect(link.isConnected).toBe(false);
     });
 
     it('Navigation APIがない場合、ページに残るリンクは遷移の後に active 状態を更新すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/stays');
-      link.textContent = 'Link';
-      document.body.appendChild(link);
-      const originalHref = Object.getOwnPropertyDescriptor(window.location, 'href');
-      const at = (href: string) => Object.defineProperty(window.location, 'href', { writable: true, value: href });
       // 遷移は URL を変える（popstate も wcs:navigate も出さない: クリックの後の更新だけが頼り）
-      (router as any).navigate = vi.fn().mockImplementation(async () => { at('http://localhost/stays'); });
-
-      const onClick = (link as any)._onClick as (e: MouseEvent) => Promise<void>;
-      try {
-        expect(link.anchorElement?.classList.contains('active')).toBe(false);
-        await onClick({
-          defaultPrevented: false,
-          button: 0,
-          metaKey: false,
-          ctrlKey: false,
-          shiftKey: false,
-          altKey: false,
-          preventDefault: vi.fn(),
-        } as any);
-        expect(link.anchorElement?.classList.contains('active')).toBe(true);
-      } finally {
-        if (originalHref) Object.defineProperty(window.location, 'href', originalHref);
-      }
+      const { anchor } = pageWithLink('/stays', vi.fn(async () => { window.location.href = 'http://localhost/stays'; }));
+      expect(anchor.classList.contains('active')).toBe(false);
+      click(anchor);
+      await vi.waitFor(() => expect(anchor.classList.contains('active')).toBe(true));
     });
 
-    it('動的に外部URLに変わった場合はpreventDefaultを呼ばないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const navigateSpy = vi.fn().mockResolvedValue(undefined);
-      (router as any).navigate = navigateSpy;
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      link.textContent = 'Link';
-      document.body.appendChild(link);
-
-      const onClick = (link as any)._onClick as (e: MouseEvent) => void;
-      expect(onClick).toBeDefined();
-
-      // 動的に path を外部URLに変更
-      (link as any)._path = 'https://example.com';
-
-      const preventDefault = vi.fn();
-      await onClick({
-        defaultPrevented: false,
-        button: 0,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault,
-      } as any);
-      // preventDefault も navigate も呼ばれないこと
-      expect(preventDefault).not.toHaveBeenCalled();
-      expect(navigateSpy).not.toHaveBeenCalled();
+    it('行き先が外部URLに変わったら、クリックをブラウザに任せること', () => {
+      const { navigate, link, anchor } = pageWithLink('/test');
+      link.setAttribute('to', 'https://example.com');
+      expect(click(anchor)).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
     });
   });
 
@@ -880,76 +782,33 @@ describe('Link', () => {
       expect(childSpan?.parentNode).toBeNull();
     });
 
-    it('フォールバッククリックが設定されている場合にリスナーを解除すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      link.textContent = 'Link';
-      document.body.appendChild(link);
-
-      const anchor = link.anchorElement;
-      if (!anchor) throw new Error("Anchor not found");
-      const removeSpy = vi.spyOn(anchor, 'removeEventListener');
-
-      // Navigation API が無いので _onClick が設定される
-      expect((link as any)._onClick).toBeDefined();
-
-      link.disconnectedCallback();
-
-      expect(removeSpy).toHaveBeenCalledWith('click', expect.any(Function));
-      expect((link as any)._onClick).toBeUndefined();
+    it('外したリンクのアンカーは、押されても遷移しないこと', () => {
+      const { navigate, link, anchor } = pageWithLink('/test');
+      link.remove();
+      document.body.appendChild(anchor); // (外したアンカーをページが持ち続けた)
+      expect(click(anchor)).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
     });
 
-    it('anchorとonClickが設定されている場合にクリックリスナーを解除すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      document.body.appendChild(link);
-
-      const anchor = link.anchorElement;
-      if (!anchor) throw new Error("Anchor not found");
-      const removeSpy = vi.spyOn(anchor, 'removeEventListener');
-      (link as any)._onClick = vi.fn();
-
-      link.disconnectedCallback();
-
-      expect(removeSpy).toHaveBeenCalledWith('click', expect.any(Function));
-      expect((link as any)._onClick).toBeUndefined();
+    it('外したリンクは、もう URL の変化に追従しないこと', () => {
+      const { link, anchor } = pageWithLink('/test');
+      link.remove();
+      window.location.href = 'http://localhost/test';
+      locationChanged();
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(anchor.classList.contains('active')).toBe(false);
     });
 
-    it('onClickが設定されている場合に分岐が実行されること', () => {
-      const link = document.createElement('wcs-link') as Link;
-      const anchor = document.createElement('a');
-      const removeSpy = vi.spyOn(anchor, 'removeEventListener');
-
-      (link as any)._anchorElement = anchor;
-      (link as any)._onClick = vi.fn();
-
-      link.disconnectedCallback();
-
-      expect(removeSpy).toHaveBeenCalledWith('click', expect.any(Function));
-      expect((link as any)._onClick).toBeUndefined();
+    it('Navigation API があれば、クリックを引き取らないこと（navigate イベントで受ける）', () => {
+      (window as any).navigation = { navigate: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      const { navigate, anchor } = pageWithLink('/test');
+      expect(click(anchor)).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
     });
 
-    it('onClickが未設定の場合はクリックリスナー解除をスキップすること', () => {
-      const link = document.createElement('wcs-link') as Link;
-      const anchor = document.createElement('a');
-      const removeSpy = vi.spyOn(anchor, 'removeEventListener');
-
-      (link as any)._anchorElement = anchor;
-      (link as any)._onClick = undefined;
-
-      link.disconnectedCallback();
-
-      expect(removeSpy).not.toHaveBeenCalled();
-    });
   });
 
-  describe('_updateActiveState', () => {
+  describe('active の更新', () => {
     it('パスが一致する場合にactiveクラスを追加すること', () => {
       const router = document.createElement('wcs-router') as Router;
       document.body.appendChild(router);
@@ -971,7 +830,7 @@ describe('Link', () => {
         value: 'http://localhost/test',
       });
       
-      (link as any)._updateActiveState();
+      locationChanged();
 
       expect(anchor?.classList.contains('active')).toBe(true);
       
@@ -1008,7 +867,7 @@ describe('Link', () => {
         writable: true,
         value: 'http://localhost/other',
       });
-      (link as any)._updateActiveState();
+      locationChanged();
       
       expect(anchor?.classList.contains('active')).toBe(false);
 
@@ -1018,19 +877,6 @@ describe('Link', () => {
       }
     });
 
-    it('アンカー未作成の場合、何もしないこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '/test');
-      // router を手動設定（DOMに未接続でも _updateActiveState がアクセスできるように）
-      (link as any)._router = router;
-
-      expect(() => {
-        (link as any)._updateActiveState();
-      }).not.toThrow();
-    });
   });
 
   // docs/router-state-contract-design.md §4.1 — クエリ込みターゲットの受理
@@ -1079,7 +925,7 @@ describe('Link', () => {
       // pathname が変わったら href も追従する
       (window as any).location.pathname = '/items';
       (window as any).location.href = 'http://localhost/items';
-      (link as any)._updateActiveState();
+      locationChanged();
 
       expect(link.anchorElement?.getAttribute('href')).toBe('/items?page=2');
     });
@@ -1117,39 +963,15 @@ describe('Link', () => {
       expect(link.anchorElement?.hasAttribute('aria-current')).toBe(false);
 
       (window as any).location.href = 'http://localhost/test?page=2';
-      (link as any)._updateActiveState();
+      locationChanged();
       expect(link.anchorElement?.classList.contains('active')).toBe(true);
       expect(link.anchorElement?.getAttribute('aria-current')).toBe('page');
     });
 
-    it('フォールバック環境でクエリのみリンクのクリックが router.navigate に渡ること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const navigateSpy = vi.fn().mockResolvedValue(undefined);
-      (router as any).navigate = navigateSpy;
-
-      const link = document.createElement('wcs-link') as Link;
-      link.setAttribute('to', '?page=2');
-      link.textContent = 'Page 2';
-      document.body.appendChild(link);
-
-      const onClick = (link as any)._onClick as (e: MouseEvent) => void;
-      expect(onClick).toBeDefined();
-
-      const preventDefault = vi.fn();
-      await onClick({
-        defaultPrevented: false,
-        button: 0,
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: false,
-        altKey: false,
-        preventDefault,
-      } as any);
-
-      expect(preventDefault).toHaveBeenCalled();
-      expect(navigateSpy).toHaveBeenCalledWith('?page=2');
+    it('フォールバック環境でクエリのみリンクのクリックが router.navigate に渡ること', () => {
+      const { navigate, anchor } = pageWithLink('?page=2');
+      expect(click(anchor)).toBe(true);
+      expect(navigate).toHaveBeenCalledWith('?page=2');
     });
   });
 
@@ -1201,7 +1023,7 @@ describe('Link', () => {
       expect(state(first)).toEqual({ active: false, current: null });
 
       at('http://localhost/search?q=a');
-      (first as any)._updateActiveState();
+      locationChanged();
       expect(state(first)).toEqual({ active: true, current: 'page' });
     });
 
@@ -1211,11 +1033,11 @@ describe('Link', () => {
       expect(state(books)).toEqual({ active: true, current: 'true' });
 
       at('http://localhost/search?type=book');
-      (books as any)._updateActiveState();
+      locationChanged();
       expect(state(books)).toEqual({ active: true, current: 'page' });
 
       at('http://localhost/search?type=dvd&sort=-year');
-      (books as any)._updateActiveState();
+      locationChanged();
       expect(state(books)).toEqual({ active: false, current: null });
     });
 
@@ -1254,11 +1076,11 @@ describe('Link', () => {
       expect(state(both).active).toBe(true);
 
       at('http://localhost/list?tag=a');
-      (both as any)._updateActiveState();
+      locationChanged();
       expect(state(both).active).toBe(false);
 
       at('http://localhost/list?tag=a&tag=b&tag=c');
-      (both as any)._updateActiveState();
+      locationChanged();
       expect(state(both).active).toBe(false);
     });
 
@@ -1316,7 +1138,7 @@ describe('Link', () => {
         expect(state(top)).toEqual({ active: false, current: null });
 
         at('http://localhost/notices');
-        (top as any)._updateActiveState();
+        locationChanged();
         expect(state(top)).toEqual({ active: true, current: 'page' });
       });
 
@@ -1326,19 +1148,19 @@ describe('Link', () => {
         expect(state(all)).toEqual({ active: true, current: 'true' });
 
         at('http://localhost/notices');
-        (all as any)._updateActiveState();
+        locationChanged();
         expect(state(all)).toEqual({ active: true, current: 'page' });
 
         at('http://localhost/notices/3');
-        (all as any)._updateActiveState();
+        locationChanged();
         expect(state(all)).toEqual({ active: true, current: 'true' });
 
         at('http://localhost/notices/3?cat=event');
-        (all as any)._updateActiveState();
+        locationChanged();
         expect(state(all)).toEqual({ active: true, current: 'true' });
 
         at('http://localhost/events?cat=event');
-        (all as any)._updateActiveState();
+        locationChanged();
         expect(state(all)).toEqual({ active: false, current: null });
       });
     });
@@ -1349,11 +1171,11 @@ describe('Link', () => {
       expect(state(products)).toEqual({ active: true, current: 'true' });
 
       at('http://localhost/products/3');
-      (products as any)._updateActiveState();
+      locationChanged();
       expect(state(products)).toEqual({ active: false, current: null });
 
       at('http://localhost/products?view=grid');
-      (products as any)._updateActiveState();
+      locationChanged();
       expect(state(products)).toEqual({ active: true, current: 'page' });
     });
 
@@ -1515,7 +1337,7 @@ describe('Link', () => {
         writable: true,
         value: 'http://localhost/other',
       });
-      (link as any)._updateActiveState();
+      locationChanged();
 
       expect(anchor?.classList.contains('active')).toBe(false);
       expect(anchor?.hasAttribute('aria-current')).toBe(false);
@@ -1650,18 +1472,10 @@ describe('行き先がまだ無いリンク（to が空）', () => {
       expect(anchor.classList.contains('active')).toBe(true);
     });
 
-    it('Navigation API の無いブラウザでは、to が後から来ても router へのクリックを付ける', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-      const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(undefined as any);
-      const link = document.createElement('wcs-link') as Link;
-      link.textContent = 'About';
-      document.body.appendChild(link);
-      expect((link as any)._onClick).toBeDefined();
+    it('Navigation API の無いブラウザでは、to が後から来ても、クリックで遷移すること', () => {
+      const { navigate, link, anchor } = pageWithLink(null);
       link.setAttribute('to', '/about');
-      const e = { defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, preventDefault: vi.fn() };
-      await (link as any)._onClick(e);
-      expect(e.preventDefault).toHaveBeenCalled();
+      expect(click(anchor)).toBe(true);
       expect(navigate).toHaveBeenCalledWith('/about');
     });
 
