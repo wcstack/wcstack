@@ -24,7 +24,7 @@ export class Replica {
   /** The shared part of the engine's state now. */
   project(): Record<string, any> {
     const out: Record<string, any> = {}, t = this.engine.target;
-    for (const p of this.paths.fixed) { const v = dig(t, p); if (v !== undefined) plant(out, p, this.paths.strip(v, p)); }
+    for (const p of this.paths.fixed) { const v = dig(t, p); plant(out, p, v === undefined ? undefined : this.paths.strip(v, p)); }
     for (const u of this.paths.partial) if (Array.isArray(dig(t, u.list))) plant(out, u.list, this.rowsOf(u.list));
     return out;
   }
@@ -137,6 +137,14 @@ export class Replica {
     this.quiet = true;
     try { fn(); } finally { this.quiet = was; }
   }
+  /** A shared path under an object that is not there yet (`user.name` while `user` is null): makes it. */
+  private ensure(path: string): void {
+    const segs = path.split(".");
+    for (let n = 1; n < segs.length; n++) {
+      const at = segs.slice(0, n).join(".");
+      if (dig(this.engine.target, at) == null) this.silently(() => { this.engine.proxy[at] = {}; });
+    }
+  }
   private write(path: string, idx: number[], v: any, local: any): void {
     this.silently(() => this.engine.proxy.$resolve(path, idx, this.paths.graft(clone(v), local, path)));
   }
@@ -149,6 +157,7 @@ export class Replica {
       return;
     }
     const idx: number[] = [];
+    if (at.every((s) => typeof s === "string")) this.ensure(path);
     let o: any = this.engine.target;
     for (const s of at) {
       const k = o === null || typeof o !== "object" ? undefined : key(o, s);
@@ -165,7 +174,7 @@ export class Replica {
     const hit = (p: string): boolean => !ops || ops.some((o) => { const q = patternOf(o[1]); return under(q, p) || under(p, q); });
     for (const p of this.paths.fixed) if (hit(p)) {
       const v = dig(doc, p), local = dig(this.engine.target, p);
-      if (JSON.stringify(this.paths.strip(local, p)) !== JSON.stringify(v)) this.write(p, [], v, local);
+      if (JSON.stringify(this.paths.strip(local, p)) !== JSON.stringify(v)) { this.ensure(p); this.write(p, [], v, local); }
     }
     for (const l of new Set(this.paths.partial.filter((u) => hit(u.list) || hit(u.path)).map((u) => u.list))) this.overlay(l, dig(doc, l));
   }

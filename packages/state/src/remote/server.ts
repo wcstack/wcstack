@@ -9,10 +9,11 @@ import { chain, hooks, installFeatures } from "../hooks";
 import { listKeys } from "../features/list-keys";
 import { recursion } from "../features/recursion";
 import { temporal } from "../features/temporal";
+import { raiseError } from "../parser/raiseError";
 import { explain, render } from "../diagnostics/explain";
 import { clone, key, notJson, type Op } from "./doc";
 import { Replica, patternOf } from "./replica";
-import { dig, plant } from "./paths";
+import { dig, plant, under } from "./paths";
 
 export interface HubOptions {
   /** Whether `user` may make this change (false or a sentence: the whole batch is refused). */
@@ -37,7 +38,11 @@ export class StateSession extends EventTarget {
   "close"(): void { this.hub.sessions.delete(this); }
 }
 
+/** A Core bound to the server's state: `{ value: "items", url: "ordersUrl", "command.save": "items" }`. */
+interface Feed { path: string; apply(v: unknown): void; dirty: boolean; last: unknown; computed: boolean }
+
 export class StateHub {
+  private readonly feeds: Feed[] = [];
   readonly sessions = new Set<StateSession>();
   readonly engine: Engine;
   readonly rep: Replica;
@@ -73,6 +78,50 @@ export class StateHub {
     const status = d.$remote["status"];
     if (status) plant(d, status, { "state": "connecting", "pending": 0, "error": null, "at": [this.run, this.rev] });
     return d;
+  }
+  /**
+   * Binds an I/O node's Core (its `static wcBindable`) to paths, as `data-wcs` does an element: a property writes its path
+   * when its event comes, an input is written when its path changes, and `command.<name>` is called with the new value.
+   */
+  "bind"(core: any, map: Record<string, string>): () => void {
+    const d = core.constructor.wcBindable, off: (() => void)[] = [], own: Feed[] = [];
+    const json = (v: unknown): string => JSON.stringify(v) ?? "";
+    for (const [name, path] of Object.entries(map)) {
+      const command = name.startsWith("command.") ? name.slice(8) : null;
+      const prop = d["properties"].find((x: any) => x["name"] === name);
+      if (command ? !d["commands"]?.some((x: any) => x["name"] === command) : !prop && !d["inputs"]?.some((x: any) => x["name"] === name)) raiseError(`bind: "${name}" is not declared.`);
+      if (prop) {
+        const take = (v: any): void => {
+          if (v === undefined || json(v) === json(this["read"]((s) => s[path]))) return;
+          // (what this Core gave is not given back to it)
+          for (const f of own) if (f.path === path) f.last = json(v);
+          this["write"]((s) => { s[path] = clone(v); });
+        };
+        const on = (e: any): void => take(prop["getter"] ? prop["getter"](e) : e.detail);
+        core.addEventListener(prop["event"], on);
+        off.push(() => core.removeEventListener(prop["event"], on));
+        take(core[name]);
+      }
+      if (command || d["inputs"]?.some((x: any) => x["name"] === name)) {
+        const f: Feed = { path, dirty: true, last: json(command ? this["read"]((s) => s[path]) : undefined), computed: !!this.engine.pattern(path).getter,
+          apply: (v) => { if (command) core[command](v); else core[name] = v; } };
+        own.push(f);
+        this.feeds.push(f);
+      }
+    }
+    this.feed();
+    return () => { for (const f of off) f(); for (const f of own) this.feeds.splice(this.feeds.indexOf(f), 1); };
+  }
+  touched(path: string): void { for (const f of this.feeds) if (under(path, f.path) || under(f.path, path)) f.dirty = true; }
+  private feed(): void {
+    for (const f of [...this.feeds]) {
+      if (!f.dirty && !f.computed) continue;
+      f.dirty = false;
+      const v = this["read"]((s) => s[f.path]), j = JSON.stringify(v) ?? "";
+      if (j === f.last) continue;
+      f.last = j;
+      try { f.apply(clone(v)); } catch (e) { console.error(e); }
+    }
   }
   open(s: StateSession, id: string, at: [string, number] | null): unknown {
     this.sessions.add(s);
@@ -121,6 +170,7 @@ export class StateHub {
   drained(): void {
     const ops = this.rep.collect(() => this.rep.agreed);
     if (ops.length) this.commit(ops, null, 0);
+    this.feed();
   }
   private commit(ops: Op[], client: string | null, seq: number): void {
     this.rep.agree(ops);
@@ -135,7 +185,7 @@ export function createStateHub(definition: any, options: HubOptions = {}): State
   if (!installed) {
     installed = true;
     installFeatures([temporal, listKeys, recursion]);
-    hooks.written = chain(hooks.written, (engine, p, row) => hubs.get(engine)?.rep.written(p, row));
+    hooks.written = chain(hooks.written, (engine, p, row) => { const h = hubs.get(engine); h?.rep.written(p, row); h?.touched(p.path); });
     hooks.drained = chain(hooks.drained, (engine) => hubs.get(engine)?.drained());
   }
   hooks.explain = explain;
