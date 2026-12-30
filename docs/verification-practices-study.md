@@ -271,3 +271,13 @@ Playwright was pinned to 1.61.1 (Chromium 149, Firefox 151) from June 2026. In 1
 - **Tried first on a branch of its own** (`mq-trial`, 2026-12-30, #1086 – #1088). The first pull request was in after 6 min 48 s. The second, which failed only once merged with the first, was taken out; the third was rebuilt without it and went in. A plain merge and the workflow token's push were refused, and the App's push went through; the queue then rebuilt what it held on the moved base.
 - **Its cost:** CI runs once more per merge, and when a pull request is taken out, the ones behind it start over (the third took about 15 minutes). The superseded runs are not cancelled.
 - **Not tried:** a whole `release.yml` run with the App, and the queue waiting for a real release. The next release is the first of both.
+
+### 4.10 A property test of the SSR hydration (decided 2026-12-30)
+
+The author had an article on the verification of agents' work ([Ben Holmes, Warp](https://www.warp.dev/blog/fix-your-agent-verification-loop), 2026-12-29) compared with the repository. Most of it was in place. One gap: the property tests covered the client's updates (§2.5 (a)) and the two server renderers against each other, but not the page between them, where the client adopts the server's DOM.
+
+- **What was added:** `e2e/tests/ssr-hydration.property.spec.ts`. It draws a random page with the renderer of `@wcstack/server-lite`, has the browser adopt it, and compares it with the same page drawn by the client alone, then again after each of up to six random writes. Three laws: the two look the same, no element of the server's is thrown away, and nothing is reported.
+- **Why the second law.** A page that does not adopt a branch draws it again, and it looks the same. Of four defects put into `ssr.ts` by hand, the comparison of what is shown found one, and this law the other three, all within the 200 pages (the last at the 92nd). The first prototype had only the comparison and missed one of them in 400 pages.
+- **Why a browser.** The happy-dom of the state tests breaks a `<template>` inside a table inside a `<template>` while parsing, so the client's page cannot be drawn there.
+- **How much:** 200 pages in the e2e suite (about 4 s), the same ones every time, so that a random find does not fail an unrelated pull request; new ones for ten minutes a week in `deep.yml`. The first 9,800 pages, prototype included, showed no defect.
+- **Not covered:** custom elements, volumes, `<wcs-router>`, and what a reader typed before the hydration.
