@@ -76,7 +76,7 @@ const server = http.createServer(async (req, res) => {
       const who = enter(req);
       if (who.status) return res.writeHead(who.status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(who.status === 401 ? "サインインが必要です" : "この部屋には入れません");
       const { hub, page } = room(who.name);
-      hub.current(who.user);
+      await hub.current(who.user);
       return res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(head + (await page.render({})) + tail);
     }
     if (pathname === "/client.js") return file(res, "text/javascript", new URL("./dist/client.js", import.meta.url));

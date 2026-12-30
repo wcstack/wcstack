@@ -50,7 +50,7 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 
 | タグ | 出力 | 入力 | 属性 |
 |---|---|---|---|
-| `<wcs-sqlite>` | `rows` | `rows` | `file`, `table`, `key`, `columns`, `poll` |
+| `<wcs-sqlite>` | `rows` | `rows` | `file`, `table`, `key`, `columns`, `index`, `room-column`, `poll` |
 | `<wcs-schedule>` | `fired` | なし | `every`（ミリ秒）か `at`（`HH:MM`） |
 | `<wcs-webhook>` | `received` | なし | `path`, `token-env`, `shape` |
 
@@ -75,6 +75,43 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 
 保存先につなぐパスは、丸ごと共有したパスに限ります。
 
+## 大きな表（`catalog/`）
+
+`$remote.windows` に書いた一覧は、全部がそろうのはデータベースの中だけです。画面には、その画面の条件に合う行だけが届きます。
+
+```js
+$remote: { windows: { items: { query: "itemQuery", total: "itemTotal" } } },
+$listKeys: { items: "id" },
+items: [], itemTotal: 0,
+get itemQuery() { return { where: { name: { contains: this.search } }, order: "name", offset: this.page * 50, limit: 50 }; },
+```
+
+- `itemQuery` の値が変わると、新しい条件の行に入れ替わります。待っている間は `sync.loading` が `true` です。
+- 行の変更、追加、削除は、ふつうの一覧と同じ書き方です。
+- 条件に使える名前は `access.js` で決めます。ほかの列では、探すことも並べ替えることもできません。
+
+```js
+items: t.table({ id: t.text(64), name: t.text(100), stock: t.integer(0, 99999) },
+  { where: { name: "contains", stock: ["from", "to"] }, order: ["name", "stock"], limit: 100 }),
+```
+
+サーバーのメソッドでは `state.items` は空です。`state.$remoteRows("items")` を使います。
+
+| メソッド | すること |
+|---|---|
+| `find(query)` | 条件に合う行を読む。`limit` がなければ全部 |
+| `put(行…)` | 行を足す、または同じキーの行を書き換える |
+| `change(行…)` | ある行の、渡した列だけを変える。なくなった行は飛ばす |
+| `remove(キー…)` | 消す |
+
+部品の側は `static tables = { rows: { find, get, save } }` で、3つのメソッドの名前を示します。`save({ put, del })` には変わった行だけが、読んだときの内容（`was`）と一緒に渡ります。今の行が `was` と違えば `{ stale: true }` を投げます。`paths` で丸ごと共有した一覧につないだときも、保存は行単位です。
+
+```bash
+npm run start:catalog   # 10万行を作って起動
+npm run test:catalog    # 実ブラウザ。playwright が必要
+npm run test:tables     # 乱数テスト
+```
+
 ## 分かっている限界
 
 - 行ごとに見せる相手を変えることはできません。見せる範囲は部屋で分けます。
@@ -84,6 +121,9 @@ npm run test:cage    # サーバーのプロセスの中から何ができるか
 - 保存がいつまでも終わらないと、後の変更も待ち続けます。時間切れは部品の側で決めます。
 - `$on` の中で例外が起きても、それまでに書いた分は保存されます。
 - `$command` で動かした部品の仕事（通知など）は、その変更の保存が断られても取り消せません。
-- 表の全行をメモリーに置きます。大きな表には向きません。
+- `paths` で丸ごと共有した一覧は、全行をメモリーに置きます。大きな表には `windows` を使います。
+- `contains` の検索と件数は、データベースが表を端から数えます。100万行では検索が約0.1秒、最初の件数が約13ミリ秒かかります。
+- 変更の後に条件へ入ったり外れたりする行があると、違う条件ごとに1回ずつ問い合わせ直します。
+- 並べ替えの位置を自分で決める（ドラッグで行を動かす）ことは、大きな表ではできません。
 - 同じ行の同じ列を外部のプログラムと同時に変えると、後の書き込みが残ります。別の行や列なら両方残ります。
 - サーバーは1台だけを想定しています。

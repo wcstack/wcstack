@@ -98,6 +98,61 @@ class List extends Type {
     return v.map((r, i) => this.item.keep(r, by ? by.get(this.row(r)) : mine[i]));
   }
 }
+/** What a page asks of a table, in the server's own words: every name here is one the shape has. */
+export interface Query { where: [field: string, how: How, value: any][]; order: [field: string, down: boolean][]; offset: number; limit: number }
+const HOWS = ["is", "contains", "from", "to"] as const;
+export type How = typeof HOWS[number];
+export interface TableOptions { where?: Record<string, How | How[]>; order?: string[]; limit?: number }
+/** A list that is never whole anywhere but in its store: a page has the rows its query names. */
+class Table extends List {
+  private readonly where = new Map<string, Set<How>>();
+  private readonly order = new Map<string, [string, boolean]>();
+  private readonly limit: number;
+  constructor(item: Fields, o: TableOptions) {
+    super(item, 1000);
+    const column = (f: string): Type => item.of.get(f) ?? (() => { throw new Error(`shape: a table has no "${f}"`); })();
+    for (const [f, how] of Object.entries(o["where"] ?? {})) {
+      const all = ([] as How[]).concat(how);
+      if (!(column(f).inner instanceof Scalar) || !all.every((h) => HOWS.includes(h))) throw new Error(`shape: where "${f}" is ${HOWS.join(", ")}, of a plain value`);
+      this.where.set(f, new Set(all));
+    }
+    for (const f of o["order"] ?? []) { column(f); this.order.set(f, [f, false]); this.order.set(`-${f}`, [f, true]); }
+    this.limit = o["limit"] ?? 100;
+  }
+  /** `{ where: { done: false, title: { contains: "a" } }, order: "-title", offset: 0, limit: 50 }`. `free`: the server's own code asks. */
+  query(q: unknown, free = false): Query {
+    const out: Query = { where: [], order: [], offset: 0, limit: free ? Number.MAX_SAFE_INTEGER : Math.min(50, this.limit) };
+    if (q == null) return out;
+    if (!isObject(q)) return no("query", "not an object");
+    for (const k of Object.keys(q)) {
+      const v = q[k];
+      if (k === "offset") out.offset = SEQ0.take(v, "query.offset") as number;
+      else if (k === "limit") out.limit = t.integer(1, free ? undefined : this.limit).take(v, "query.limit") as number;
+      else if (k === "order") {
+        const list = Array.isArray(v) ? v : [v];
+        if (list.length > this.order.size) no("query.order", "too many");
+        for (const f of list) out.order.push(this.order.get(f as string) ?? no("query.order", "not one of the declared"));
+      } else if (k === "where") {
+        if (!isObject(v)) return no("query.where", "not an object");
+        let n = 0;
+        for (const [f, hows] of this.where) {
+          if (!has(v, f)) continue;
+          n++;
+          const c = (this.item as Fields).of.get(f)!, asked = v[f];
+          if (!isObject(asked)) { out.where.push([f, hows.has("is") ? "is" : no(`query.where.${f}`, "is: not declared"), c.take(asked, `query.where.${f}`)]); continue; }
+          let m = 0;
+          for (const h of hows) if (has(asked, h)) {
+            m++;
+            out.where.push([f, h, h === "is" ? c.take(asked[h], `query.where.${f}`) : h === "contains" ? t.text(200).take(asked[h], `query.where.${f}`) : c.inner.take(asked[h], `query.where.${f}`)]);
+          }
+          if (m !== Object.keys(asked).length) no(`query.where.${f}`, "has what is not declared");
+        }
+        if (n !== Object.keys(v).length) no("query.where", "has a field that is not declared");
+      } else no("query", "has what is not declared");
+    }
+    return out;
+  }
+}
 const type = (v: unknown): Type => {
   if (v instanceof Type) return v;
   if (isObject(v) && Object.getPrototypeOf(v) === Object.prototype) return new Fields(v);
@@ -119,6 +174,8 @@ export const t = Object.freeze({
   "maybe": (of: unknown): Type => new Maybe(type(of)),
   "list": (of: unknown, max = 1000): Type => new List(type(of), max),
   "fields": (of: Record<string, unknown>): Type => new Fields(of),
+  /** The rows of a `$remote.windows` list, and what a page may ask of them: nothing is found or sorted by what is not named here. */
+  "table": (of: Record<string, unknown>, options: TableOptions = {}): Type => new Table(new Fields(of), options),
 });
 export type Shape = (types: typeof t) => Record<string, unknown>;
 
@@ -138,10 +195,12 @@ const make = Received.make;
 delete (Received as any).make;
 export type Open = Received & { readonly page: string; readonly at: [string, number] | null };
 export type Push = Received & { readonly page: string; readonly seq: number; readonly ops: Built[] };
+export type Look = Received & { readonly list: string; readonly query: Query };
 export type Call = Received & { readonly name: string; readonly args: unknown[] };
 
 const PAGE = new Scalar("a page's id", (v) => text(v) && /^[\w-]{1,64}$/.test(v));
 const SEQ = t.integer(1);
+const SEQ0 = t.integer(0);
 const MAX_OPS = 1000;
 
 export class Boundary {
@@ -196,6 +255,18 @@ export class Boundary {
     // (the name is a key of the Map, equal to what came)
     return make({ name: name as string, args: c.args.map((a, i) => a.take(args[i], `args.${i}`)) });
   }
+  /** `lists`: the declared windows. */
+  look(list: unknown, query: unknown, lists: ReadonlySet<string>): Look {
+    if (!text(list) || !lists.has(list)) return no("window", "no such window");
+    return make({ list, query: this.query(list, query) });
+  }
+  /** Throws when a row of the server's own code is not one the pages could be sent. */
+  whole(list: string, row: unknown): void {
+    const at = this.find(`${list}.*`)!;
+    try { at.take(at.give(row, list, () => {}), `${list}.*`); } catch (e: any) { throw new Error(`a row is not as access.shape says: ${e.message}`); }
+  }
+  isTable(path: string): boolean { return this.find(path) instanceof Table; }
+  query(list: string, query: unknown, free = false): Query { return (this.find(list) as Table).query(query, free); }
   private op(op: unknown): Built {
     if (!Array.isArray(op) || !Array.isArray(op[1]) || op[1].length === 0) return no("", "malformed");
     const at: Step[] = [];
@@ -223,6 +294,7 @@ export class Boundary {
       } else return no(path, "has nothing inside");
     }
     if (op[0] === "=") {
+      if (slot instanceof Table) return no(path, "a table is changed row by row");
       if (isKey) return no(path, "a row keeps its key");
       if (op.length === 2) return slot.nullable ? ["=", at] : no(path, "missing");
       if (op.length !== 3) return no(path, "malformed");

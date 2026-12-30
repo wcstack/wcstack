@@ -9,64 +9,73 @@ class Component extends EventTarget { tell(name, detail) { this.dispatchEvent(ne
 const NAME = /^[A-Za-z_]\w*$/;
 
 /**
- * `<wcs-sqlite file table key columns>`: `rows` is the table. A store: the hub gives it the new rows before anyone sees them,
- * and what it refuses never happened. It throws `{ reason }` (a word for the page; the message is the log's), or
- * `{ stale, value }` when another program wrote the table since: the change is then done again on top of that.
+ * `<wcs-sqlite file table key columns index>`: `rows` is the table, saved row by row before anyone sees a change. Bound to a list
+ * of `$remote.windows` the table is never read whole. What it refuses never happened: it throws `{ reason }` (a word for the
+ * page; the message is the log's), or `{ stale }` when a row is not what it was read as: the change is then done again.
  */
 export class Sqlite extends Component {
-  static wcBindable = declare(["rows"], ["rows"]);
-  static stores = { rows: "save" };
-  #db; #sql; #cols; #key; #rows = []; #seen; #timer; #room;
-  constructor({ file, table, key = "id", columns, poll = "500", "room-column": roomColumn }, { dir, room }) {
+  static wcBindable = { ...declare(["rows"], ["rows"]), properties: [{ name: "rows", event: "wcs-server:rows", getter: (e) => e.target.rows }] };
+  static tables = { rows: { find: "find", get: "get", save: "save" } };
+  #db; #sql; #cols; #key; #seen; #timer; #room; #from; #texts = new Map();
+  constructor({ file, table, key = "id", columns, index = "", poll = "500", "room-column": roomColumn }, { dir, room }) {
     super();
     this.#cols = columns.split(/,(?![^(]*\))/).map((c) => { const [name, type] = c.trim().split(/\s+/); return { name, bool: type === "boolean" }; });
-    for (const n of [table, key, ...(roomColumn ? [roomColumn] : []), ...this.#cols.map((c) => c.name)]) if (!NAME.test(n)) throw new Error(`<wcs-sqlite>: "${n}" is not a name`);
-    const names = this.#cols.map((c) => c.name);
+    const names = this.#cols.map((c) => c.name), indexes = index.split(";").filter((x) => x.trim()).map((x) => x.split(",").map((n) => n.trim()));
+    for (const n of [table, key, ...(roomColumn ? [roomColumn] : []), ...names, ...indexes.flat()]) if (!NAME.test(n)) throw new Error(`<wcs-sqlite>: "${n}" is not a name`);
     // one table for every room: each reads and writes its own rows only, whatever key a page sends
     const all = roomColumn ? [...names, roomColumn] : names, own = roomColumn ? `${roomColumn} = ?` : "1";
     this.#room = roomColumn ? [room] : [];
     this.#key = key;
+    this.#from = `FROM ${table} WHERE ${own}`;
     this.#db = new DatabaseSync(resolve(dir, file), { timeout: 1000 });
     this.#db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${key}))`);
+    // (the room first, the key last: as the queries filter and sort)
+    for (const x of indexes) this.#db.exec(`CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...x, key]})`);
     this.#sql = {
-      all: this.#db.prepare(`SELECT ${names} FROM ${table} WHERE ${own} ORDER BY rowid`),
+      all: this.#db.prepare(`SELECT ${names} ${this.#from} ORDER BY rowid`),
+      one: this.#db.prepare(`SELECT ${names} ${this.#from} AND ${key} = ?`),
       put: this.#db.prepare(`INSERT INTO ${table} (${all}) VALUES (${all.map(() => "?")}) ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}${roomColumn ? ` WHERE ${table}.${roomColumn} = excluded.${roomColumn}` : ""}`),
-      del: this.#db.prepare(`DELETE FROM ${table} WHERE ${key} = ? AND ${own}`),
+      del: this.#db.prepare(`DELETE ${this.#from} AND ${key} = ?`),
       version: this.#db.prepare("PRAGMA data_version"),
     };
     this.#seen = this.#sql.version.get().data_version;
-    this.#rows = this.#read();
     // another program wrote the file
-    this.#timer = setInterval(() => { const v = this.#sql.version.get().data_version; if (v !== this.#seen) { this.#seen = v; this.#reload(); } }, +poll);
+    this.#timer = setInterval(() => { const v = this.#sql.version.get().data_version; if (v !== this.#seen) { this.#seen = v; this.tell("rows"); } }, +poll);
   }
-  #read() { return this.#sql.all.all(...this.#room).map((r) => Object.fromEntries(this.#cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]]))); }
-  #reload() { this.#rows = this.#read(); this.tell("rows", this.#rows); }
-  get rows() { return this.#rows; }
-  save(rows) {
+  #out(r) { return Object.fromEntries(this.#cols.map((c) => [c.name, c.bool ? !!r[c.name] : r[c.name]])); }
+  #in(r) { return this.#cols.map((c) => (c.bool ? +!!r[c.name] : r[c.name] ?? null)); }
+  get rows() { return this.#sql.all.all(...this.#room).map((r) => this.#out(r)); }
+  get(keys) { return keys.flatMap((k) => { const r = this.#sql.one.get(...this.#room, k); return r ? [this.#out(r)] : []; }); }
+  /** The names in `q` are the shape's (boundary.ts); its values are bound, never part of the text. */
+  find({ where, order, offset, limit }, total) {
+    const bools = new Set(this.#cols.filter((c) => c.bool).map((c) => c.name)), args = [...this.#room];
+    const test = { is: (f) => `${f} IS ?`, contains: (f) => `instr(lower(${f}), lower(?)) > 0`, from: (f) => `${f} >= ?`, to: (f) => `${f} <= ?` };
+    const filter = where.map(([f, how, v]) => { args.push(bools.has(f) ? +v : v); return ` AND ${test[how](f)}`; }).join("");
+    const sort = order.length ? [...order.map(([f, down]) => `${f}${down ? " DESC" : ""}`), `${this.#key}${order.at(-1)[1] ? " DESC" : ""}`] : ["rowid"];
+    const rows = this.#text(`SELECT ${this.#cols.map((c) => c.name)} ${this.#from}${filter} ORDER BY ${sort} LIMIT ? OFFSET ?`).all(...args, limit, offset).map((r) => this.#out(r));
+    return { rows, total: total ? this.#text(`SELECT count(*) AS n ${this.#from}${filter}`).get(...args).n : null };
+  }
+  #text(sql) {
+    let s = this.#texts.get(sql);
+    if (!s) { if (this.#texts.size > 200) this.#texts.clear(); this.#texts.set(sql, (s = this.#db.prepare(sql))); }
+    return s;
+  }
+  save({ put, del }) {
+    // (nobody else writes from BEGIN on: what is compared here is what is replaced)
+    const check = (k, was) => { const r = this.#sql.one.get(...this.#room, k); if (JSON.stringify(r && this.#in(r)) !== JSON.stringify(was && this.#in(was))) throw { stale: true }; };
     try {
       this.#db.exec("BEGIN IMMEDIATE");
-      // nobody else writes from here on; has somebody since we read?
-      const v = this.#sql.version.get().data_version;
-      if (v !== this.#seen) {
-        const now = this.#read(), moved = JSON.stringify(now) !== JSON.stringify(this.#rows);
-        this.#seen = v;
-        this.#rows = now;
-        if (moved) throw { stale: true, value: now };
+      for (const { key, was } of del) { check(key, was); this.#sql.del.run(...this.#room, key); }
+      for (const { row, was } of put) {
+        check(row[this.#key], was);
+        if (this.#sql.put.run(...this.#in(row), ...this.#room).changes === 0) throw Object.assign(new Error("the key is taken in another room"), { reason: "taken" });
       }
-      const before = new Map(this.#rows.map((r) => [r[this.#key], JSON.stringify(r)]));
-      for (const r of rows) {
-        const row = Object.fromEntries(this.#cols.map((c) => [c.name, r[c.name] ?? null]));
-        if (before.get(row[this.#key]) !== JSON.stringify(row) && this.#sql.put.run(...this.#cols.map((c) => (c.bool ? +!!row[c.name] : row[c.name])), ...this.#room).changes === 0) throw Object.assign(new Error("the key is taken in another room"), { reason: "taken" });
-        before.delete(row[this.#key]);
-      }
-      for (const k of before.keys()) this.#sql.del.run(k, ...this.#room);
       this.#db.exec("COMMIT");
     } catch (e) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       if (e.stale || e.reason) throw e;
       throw Object.assign(e, { reason: (e.errcode & 0xff) === 19 ? "constraint" : "unavailable" });
     }
-    this.#rows = structuredClone(rows);
   }
   close() { clearInterval(this.#timer); this.#db.close(); }
 }

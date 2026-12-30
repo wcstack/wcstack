@@ -61,6 +61,19 @@ export function diff(at: Step[], field: string, before: readonly unknown[], rows
   return moved ? ["~", at, field, del, put, now] : ["~", at, field, del, put];
 }
 
+/** The operations from the rows (or the value) a place had to what it has now: a row that stayed is changed field by field. */
+export function changes(at: Step[], field: string | undefined, was: any, now: any): Op[] {
+  const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+  if (!field || !Array.isArray(was) || !Array.isArray(now)) return same(was, now) ? [] : now === undefined ? [["=", at]] : [["=", at, now]];
+  const ops: Op[] = [], op = diff(at, field, was.map((r) => r[field]), now), old = new Map(was.map((r) => [r[field], r]));
+  if (op) ops.push(op);
+  for (const r of now) {
+    const o = old.get(r[field]), to: Step = [field, r[field]];
+    if (o && o !== r) for (const f of new Set([...Object.keys(o), ...Object.keys(r)])) if (!same(o[f], r[f])) ops.push(r[f] === undefined ? ["=", [...at, to, f]] : ["=", [...at, to, f], r[f]]);
+  }
+  return ops;
+}
+
 /** Applies `op` to a document. False: its row or object is gone (a delete wins over a change under it). */
 export function apply(doc: any, op: Op): boolean {
   const at = op[1];

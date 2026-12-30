@@ -13,7 +13,7 @@ import { Replica } from "../remote/replica";
 export const DECLARATION = {
   "protocol": "wc-bindable", "version": 1,
   "properties": [{ "name": "patch", "event": "wcs-state:patch" }],
-  "commands": [{ "name": "open", "async": true }, { "name": "push", "async": true }, { "name": "call", "async": true }],
+  "commands": [{ "name": "open", "async": true }, { "name": "push", "async": true }, { "name": "call", "async": true }, { "name": "window", "async": true }],
 } as const;
 export interface Link { invoke(name: string, ...args: unknown[]): Promise<any>; close(): void }
 export type Connect = (url: string, declaration: typeof DECLARATION, onPatch: (p: any) => void, onClose: (code?: number) => void) => Link;
@@ -32,9 +32,13 @@ class Client {
   private running = false;
   private user: any = null;
   private readonly id = crypto.randomUUID();
+  private readonly windows: { list: string; query: string; last: string | null }[];
+  private loading = 0;
   readonly rep: Replica;
   constructor(readonly engine: Engine, private readonly decl: any) {
-    this.rep = new Replica(engine, engine.target, decl["paths"], false);
+    // a window: the rows of a table on the server that the state at `query` names
+    this.windows = Object.entries(decl["windows"] ?? {}).map(([list, w]: [string, any]) => ({ list, query: w["query"], last: null }));
+    this.rep = new Replica(engine, engine.target, [...(decl["paths"] ?? []), ...Object.entries(decl["windows"] ?? {}).flatMap(([l, w]: [string, any]) => (w["total"] ? [l, w["total"]] : [l]))], false);
     // the page a server drew: its values are the agreed ones, at this change (the ssr add-on has put them in the state)
     const at = decl["status"] && engine.target[decl["status"]]?.["at"];
     if (at) { [this.run, this.rev] = at; this.user = engine.target[decl["status"]]["user"] ?? null; }
@@ -43,7 +47,7 @@ class Client {
   stop(): void { this.running = false; clearTimeout(this.timer); this.link?.close(); this.link = null; this.live = false; }
   private status(state: string, error: string | null = null): void {
     const path = this.decl["status"];
-    if (path) this.rep.silently(() => { this.engine.proxy[path] = { "state": state, "pending": this.pending.length, "error": error, "user": this.user }; });
+    if (path) this.rep.silently(() => { this.engine.proxy[path] = { "state": state, "pending": this.pending.length, "error": error, "user": this.user, "loading": this.loading > 0 }; });
   }
   private dial(): void {
     this.status("connecting");
@@ -81,12 +85,16 @@ class Client {
         // (one answered while the link was down may have been refused)
         else this.rep.show(this.view(), [...ops, ...done.flatMap((e) => e[1])]);
       } else {
-        this.rep.agreed = r["state"];
+        // (the rows of its windows are asked for below)
+        this.rep.agreed = { ...this.rep.agreed, ...r["state"] };
         this.rep.show(this.view());
       }
       // (a change that overtook this answer is not in it)
       if (this.early > this.rev) return this.open(link);
       this.live = true;
+      for (const w of this.windows) w.last = null;
+      this.loading = 0;
+      this.look();
       for (const e of this.pending) this.push(e);
       this.status("live");
     }, (e) => { if (this.link === link) this.status("offline", String(e?.message)); });
@@ -98,7 +106,21 @@ class Client {
     for (const [, ops] of this.pending) for (const op of ops) apply(doc, op);
     return doc;
   };
+  /** Asks for other rows when a window's query is another one. */
+  private look(): void {
+    const link = this.link;
+    if (this.live) for (const w of this.windows) {
+      const q = this.engine.proxy[w.query], j = JSON.stringify(q) ?? "null";
+      if (j === w.last) continue;
+      w.last = j;
+      this.loading++;
+      this.status("live");
+      const done = (error: string | null): void => { if (this.link !== link || !this.live) return; this.loading = Math.max(0, this.loading - 1); this.status("live", error); };
+      link!.invoke("window", w.list, JSON.parse(j)).then(() => done(null), (e) => done(String(e?.message)));
+    }
+  }
   flush(): void {
+    this.look();
     const ops = this.rep.collect(this.view);
     if (ops.length === 0) return;
     const entry: [number, Op[]] = [++this.seq, ops];
@@ -121,17 +143,28 @@ class Client {
   }
   private patch(p: any): void {
     if (!this.live) { this.early = p["rev"]; return; }
+    const win: Op[] = p["win"] ?? [];
+    // rows this page asked for, or that another program changed
+    if (!("ops" in p)) {
+      this.flush();
+      this.rep.agree(win);
+      return this.rep.show(this.view(), win);
+    }
     if (p["rev"] <= this.rev) return;
     if (p["rev"] !== this.rev + 1) return this.open(this.link!);
     this.flush();
     this.rev++;
     const ops: Op[] = p["ops"];
     this.rep.agree(ops);
+    this.rep.agree(win);
     if (p["client"] === this.id) {
+      const mine = this.pending.filter((e) => e[0] === p["seq"]).flatMap((e) => e[1]);
       this.pending = this.pending.filter((e) => e[0] !== p["seq"]);
+      // (a row it added may be on another page of the table, and one it changed no longer in the query)
+      if (this.windows.length) this.rep.show(this.view(), [...mine, ...win]);
       this.status("live");
-    } else if (this.pending.length === 0) for (const op of ops) this.rep.play(op);
-    else this.rep.show(this.view(), ops);
+    } else if (this.pending.length === 0) for (const op of [...ops, ...win]) this.rep.play(op);
+    else this.rep.show(this.view(), [...ops, ...win]);
   }
   /** A method of the state, run by the server on its copy. What was written before the call is there first. */
   call(name: string, args: unknown[]): Promise<unknown> {
@@ -150,7 +183,7 @@ export const remote: Feature = {
     hooks.element = chain(hooks.element, (engine, phase) => {
       const decl = engine.target.$remote;
       if (phase === "mounting" && decl) {
-        if (!connect || !Array.isArray(decl["paths"])) raiseError("$remote needs paths, and installRemote(connect).");
+        if (!connect || !(Array.isArray(decl["paths"]) || decl["windows"])) raiseError("$remote needs paths or windows, and installRemote(connect).");
         clients.set(engine, new Client(engine, decl));
       }
       if (phase === "connected") clients.get(engine)?.start();

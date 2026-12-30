@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>商品の台帳</title><script type="module" src="/client.js"></script></head>
+<body>
+<wcs-state src="./state.js" enable-ssr></wcs-state>
+<h1>商品の台帳 <small id="sync" data-wcs="textContent: sync.state"></small></h1>
+<p><input id="search" placeholder="名前で探す" data-wcs="value: search">
+<label><input id="soldout" type="checkbox" data-wcs="checked: soldOut">在庫切れだけ</label>
+<select id="order" data-wcs="value: order"><option value="name">名前順</option><option value="-name">名前の逆順</option><option value="-stock">在庫の多い順</option></select>
+<button id="restock" data-wcs="onclick: restockAll">在庫切れをすべて補充</button></p>
+<p><b id="total" data-wcs="textContent: itemTotal"></b> 件 <button id="prev" data-wcs="onclick: prev; disabled: isFirst">前へ</button> <span id="page" data-wcs="textContent: pageNo"></span> / <span data-wcs="textContent: pages"></span> <button id="next" data-wcs="onclick: next; disabled: isLast">次へ</button></p>
+<p><input id="name" data-wcs="value: name"><button id="add" data-wcs="onclick: add">追加</button> <span id="error" data-wcs="textContent: sync.error"></span></p>
+<table><tbody><template data-wcs="for: items"><tr><td><input class="n" data-wcs="value#onchange: .name"></td><td><input class="s" type="number" data-wcs="value#onchange: .stock"></td><td data-wcs="textContent: .kind"></td><td><button class="x" data-wcs="onclick: remove">消す</button></td></tr></template></tbody></table>
+</body>
+</html>
