@@ -164,6 +164,8 @@ class Client {
     }, () => { /* the link closed: sent again after the next open */ });
   }
   private patch(p: any): void {
+    // (somebody changed what this person may do: `open` has it, too)
+    if (p["user"]) { this.user = p["user"]; if (this.live) this.status("live"); return; }
     if (!this.live) { this.early = p["rev"]; return; }
     const win: Op[] = p["win"] ?? [];
     // rows this page asked for, or that another program changed

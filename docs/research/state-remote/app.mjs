@@ -37,6 +37,7 @@ const ONE = "no.rooms", ROOM = /^[\w-]{1,64}$/;
  */
 function known(name, s) {
   if (s === null || s === undefined || s === false) return null;
+  if (typeof s.expires === "number" && !(s.expires > Date.now())) return null;
   if (typeof s === "object" && typeof s.then !== "function" && s.user !== null && typeof s.user === "object" && typeof s.user.then !== "function") return s;
   throw new Error(`access: ${name} gives { user, expires } or null, at once: it is not waited for`);
 }
@@ -104,6 +105,21 @@ export async function createApp({ texts, load, files, components, where = {}, re
 
   /** One state, its components and its page per room. Made for the first person let in, closed a while after the last left. */
   const rooms = new Map(), coming = new Map();
+  /**
+   * Rooms nobody is in and nothing was changed in, the one left the longest first: all there is of them is in the stores, so only a few
+   * are kept for whoever comes back. (Who only looks, or makes up a cookie for each request, makes one each time.)
+   */
+  const spare = new Map(), SPARE = 100;
+  const empty = (r) => !r.hub.sessions.size && !r.busy && !r.hub.saving();
+  function drop(name, r) { rooms.delete(name); spare.delete(name); r.close(); }
+  /** Somebody left it. */
+  function left(name, r) {
+    r.busy--;
+    if (alone || rooms.get(name) !== r || r.hub.wrote || !empty(r)) return;
+    spare.delete(name);
+    spare.set(name, r);
+    for (const [n, x] of spare) { if (spare.size <= SPARE) break; if (!x.hub.wrote && empty(x)) drop(n, x); else spare.delete(n); }
+  }
   let ended = false;
   async function make(name) {
     const hub = createStateHub(definition, { access }), all = [], opened = new Map(), close = () => { for (const [c, off] of all) { off?.(); c.close?.(); } };
@@ -121,20 +137,21 @@ export async function createApp({ texts, load, files, components, where = {}, re
       // (what is kept somewhere else is read first, all at once)
       await Promise.all(all.map(([c]) => c.ready));
       for (const e of all) e[1] = hub.bind(e[0], e[2]);
-      return { hub, page: compile(body, { states: { [src]: hub.current() } }), idle: 0, busy: 0, used: false, opened, close };
+      // (what the components have said so far, they say again)
+      hub.wrote = false;
+      return { hub, page: compile(body, { states: { [src]: hub.current() } }), idle: 0, busy: 0, opened, close };
     } catch (e) { close(); throw e; }
   }
   function room(name) {
     const r = rooms.get(name);
-    if (r) { r.idle = 0; return r; }
+    if (r) { r.idle = 0; spare.delete(name); return r; }
     let p = coming.get(name);
     if (p) return p;
     if (rooms.size + coming.size >= (access.most ?? Infinity)) {
       // (the one left the longest, of those nobody is in, nor about to be)
-      const taken = new Set([...live.values()].map((c) => c.name)), [old] = [...rooms].filter(([n, x]) => !x.hub.sessions.size && !x.busy && !taken.has(n)).sort((a, b) => b[1].idle - a[1].idle);
+      const [old] = [...rooms].filter(([, x]) => empty(x)).sort((a, b) => b[1].idle - a[1].idle);
       if (!old) throw new Full();
-      old[1].close();
-      rooms.delete(old[0]);
+      drop(...old);
     }
     p = make(name).then((r) => { if (ended) { r.close(); throw new Full(); } rooms.set(name, r); return r; }).finally(() => coming.delete(name));
     coming.set(name, p);
@@ -180,7 +197,7 @@ export async function createApp({ texts, load, files, components, where = {}, re
         try { key = id === null ? null : decodeURIComponent(id); } catch { return new Response(null, { status: 404 }); }
         const r = await room(w.name);
         r.busy++;
-        try { return await r.opened.get(door).handle(req, { user: w.user, id: key }); } finally { r.busy--; }
+        try { return await r.opened.get(door).handle(req, { user: w.user, id: key }); } finally { left(w.name, r); }
       }
       if (pathname === "/") {
         if (w.status || !w.name) return new Response(w.status === 401 ? "サインインが必要です" : "この部屋には入れません", { status: w.status ?? 403, headers: TEXT });
@@ -188,7 +205,7 @@ export async function createApp({ texts, load, files, components, where = {}, re
         r.busy++;
         try {
           return new Response(head + (await r.hub.draw(w.user, { search }, () => r.page.render({}))) + tail, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...(w.cookie ? { "set-cookie": w.cookie } : {}) } });
-        } finally { r.busy--; }
+        } finally { left(w.name, r); }
       }
       const file = files.get(pathname);
       return file ? await file() : new Response(null, { status: 404 });
@@ -205,23 +222,26 @@ export async function createApp({ texts, load, files, components, where = {}, re
     try { r = await room(w.name); } catch (e) { if (!(e instanceof Full)) console.error(e); return socket.close(1013); }
     if (socket.over) return;
     if (ended) return socket.close(AGAIN);
-    r.used = true;
     const s = r.hub.session(w.user);
-    live.set(socket, { req, name: w.name, end: (code) => { s.close(true); socket.close(code); } });
-    socket.on("close", () => { live.delete(socket); s.close(); });
+    r.busy++;
+    live.set(socket, { req, name: w.name, s, end: (code) => { s.close(true); socket.close(code); } });
+    socket.on("close", () => { live.delete(socket); s.close(); left(w.name, r); });
     new RemoteShellProxy(s, new WebSocketServerTransport(socket));
   }
-  /** Who signed out, or was taken off the room, since the connection was made goes; and rooms nobody is in. */
+  /** Who signed out, or was taken off the room, since the connection was made goes, and who may do something else now is known as such; and rooms nobody is in. */
   function look() {
     for (const c of live.values()) {
       let w;
       try { w = enter(c.req); } catch { w = { status: 403 }; }
       if (w.status || w.name !== c.name) c.end(CODES[w.status] ?? 4403);
+      // (somebody else's cookie by now: the page is to begin anew)
+      else if (w.user.id !== c.s.user.id) c.end(4401);
+      else c.s.renew(w.user);
     }
-    if (!alone) for (const [name, r] of rooms) if (r.hub.sessions.size || r.busy) r.idle = 0; else if ((r.idle += recheck) > 1000 * (r.used ? access.idle ?? 30 : 30)) { r.close(); rooms.delete(name); }
+    if (!alone) for (const [name, r] of rooms) if (!empty(r)) r.idle = 0; else if ((r.idle += recheck) > 1000 * (r.hub.wrote ? access.idle ?? 30 : 30)) drop(name, r);
   }
   let timer = null;
-  const watch = (on) => { if (on && !timer && !ended) { timer = setInterval(look, recheck); timer?.unref?.(); } else if (!on) { clearInterval(timer); timer = null; } };
+  const watch = (on) => { if (on && !timer && !ended) { if (live.size) look(); timer = setInterval(look, recheck); timer?.unref?.(); } else if (!on) { clearInterval(timer); timer = null; } };
   if (cores) watch(true);
   /**
    * The server stops: nothing new comes in, what is being saved is, and the pages are told to come again; they find another server, or
@@ -237,6 +257,7 @@ export async function createApp({ texts, load, files, components, where = {}, re
     while (Date.now() < until && [...rooms.values()].some((r) => r.busy || r.hub.saving())) await new Promise((ok) => setTimeout(ok, 20));
     for (const r of rooms.values()) r.close();
     rooms.clear();
+    spare.clear();
     for (const { C } of parts) await C.end?.();
   }
   return { who, serve, connect, sameSite, end, room, watch, live, rooms, loose, alone: alone && ONE };

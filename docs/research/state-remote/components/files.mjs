@@ -27,6 +27,8 @@ export function accepted(accept, no) {
   if (!set.size) no("accept= (.png,.pdf): what may be in it");
   return set;
 }
+/** A sender that says nothing for this long (ms) is not waited for, nor one that is slower than this (bytes a second) after that. */
+const STILL = +(process.env.UPLOADS_STILL ?? 10_000), PACE = 4096;
 /** What may be held in memory while it comes in: a host with less says so (`where.hold`). */
 const HOLD = 64 << 20;
 export function taken({ url, max = String(10 << 20), "max-total": total = String(100 * max) }, { hold = HOLD }, no) {
@@ -44,7 +46,9 @@ export class Intake extends Component {
   static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "files", event: "wcs-server:files", getter: (e) => e.target.files }] };
   /** The attribute with the address serve.mjs opens for it. */
   static door = "url";
+  /** Bytes in memory, of all and of each person: what is announced and does not come costs nobody anything. */
   static #held = 0;
+  static #by = new Map();
   #max; #total; #hold; #hub; #path;
   _files = new Map();
   /** Kept, and not in the list yet. */
@@ -91,16 +95,47 @@ export class Intake extends Component {
     try { if (new URL(req.headers.get("origin")).host !== req.headers.get("host")) return no(403, "another site"); } catch { return no(403, "another site"); }
     if (!Number.isSafeInteger(length)) return say(411);
     if (length > this.#max + 65536) return no(413, "too large");
-    if (Intake.#held + length > this.#hold) return no(503, "busy");
-    Intake.#held += length;
-    try { return say(...await this.#receive(req, user)); } finally { Intake.#held -= length; }
+    // (one person has a quarter of it at most, and always enough for one file)
+    const id = JSON.stringify(user?.id ?? null), mine = Math.max(this.#hold / 4, this.#max + 65536);
+    let held = 0;
+    const hold = (n) => {
+      const by = (Intake.#by.get(id) ?? 0) + n;
+      if (n > 0 && (Intake.#held + n > this.#hold || by > mine)) return false;
+      Intake.#held += n;
+      held += n;
+      if (by > 0) Intake.#by.set(id, by); else Intake.#by.delete(id);
+      return true;
+    };
+    try {
+      const body = await this.#body(req, length, hold);
+      return body instanceof Response ? body : say(...await this.#receive(body, req, user));
+    } finally { hold(-held); }
+  }
+  /** All of it, or what to answer instead. */
+  async #body(req, length, hold) {
+    const from = req.body?.getReader(), all = [], start = Date.now();
+    let busy = false, got = 0, timer;
+    if (from) try {
+      for (;;) {
+        const late = new Promise((ok) => { timer = setTimeout(ok, STILL, null); }), r = await Promise.race([from.read(), late]);
+        clearTimeout(timer);
+        const slow = Date.now() - start > STILL + (got / PACE) * 1000;
+        if (r === null || (!r.done && slow)) { from.cancel().catch(() => {}); return say(408, "too slow"); }
+        if (r.done) break;
+        got += r.value.byteLength;
+        // (more than it said: no server lets that through, and it is not to depend on it)
+        if (got > length) { from.cancel().catch(() => {}); return say(400, "not a form"); }
+        // (it is told once it has sent all of it, which is thrown away)
+        if (!busy && !hold(r.value.byteLength)) { busy = true; hold(-all.reduce((n, c) => n + c.byteLength, 0)); all.length = 0; }
+        if (!busy) all.push(r.value);
+      }
+    } catch { return say(400, "not a form"); } finally { clearTimeout(timer); }
+    return busy ? say(503, "busy") : new Blob(all);
   }
   /** What to answer, once nothing of what was refused is left. */
-  async #receive(req, user) {
+  async #receive(body, req, user) {
     let sent;
     try {
-      // (read to its end first: a form that is broken in the middle is answered after it has been heard out)
-      const body = await req.arrayBuffer();
       sent = [...(await new Response(body, { headers: { "content-type": req.headers.get("content-type") ?? "" } }).formData()).values()].filter((v) => typeof v !== "string");
     } catch { return [400, "not a form"]; }
     if (!sent.length) return [400, "no file"];

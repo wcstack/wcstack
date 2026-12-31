@@ -9,6 +9,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 process.env.SESSION_KEY = "test key";
 process.env.PG_BEAT ??= "300";
+process.env.RECHECK = "30";
+process.env.UPLOADS_STILL = "300";
 globalThis.document ??= {};
 const HERE = fileURLToPath(new URL(".", import.meta.url)), S = fileURLToPath(new URL("../../../packages/state/", import.meta.url)), T = mkdtempSync(join(tmpdir(), "defects-"));
 const J = JSON.stringify, nap = (ms) => new Promise((ok) => setTimeout(ok, ms)), said = [], log = console.error;
@@ -112,6 +114,37 @@ const three = () => new Map(["a", "b", "c"].map((id) => [id, { id, text: id }]))
   p.stop();
 }
 
+{ // more rows than the list may have
+  const h = createStateHub(definition(), { access }), s = h.session({ id: "u" }); s.open("p", null); let n = 0; const add = (from, count) => s.push("p", ++n, [["~", ["items"], "id", [], Array.from({ length: count }, (_, i) => [null, { id: `${from + i}`, text: "" }])]]), size = () => h.read((x) => x.items.length);
+  const r = [add(0, 60), add(100, 60), add(100, 39), add(200, 1)]; ok("a list of 99 has 99 rows, however many messages come", J(r.map((x) => x.ok)) === "[true,false,true,false]" && /more than 99/.test(r[1].reason) && size() === 99, r, size());
+  h.write((x) => { x.items = x.items.concat([{ id: "s1", text: "" }, { id: "s2", text: "" }]); }); ok("... one that has more already can be made shorter", size() === 101 && s.push("p", ++n, [["~", ["items"], "id", ["0"], []]]).ok && add(300, 1).ok === false && size() === 100, size());
+}
+{ // a rule that asks for what is never there
+  const made = (rule, paths = ["items", "!items.*.mine"]) => { const h = createStateHub({ $remote: { paths }, $listKeys: { items: "id" }, items: [{ id: "a", text: "", locked: true, mine: 1 }] }, { access: { shape: (t) => ({ items: t.list({ id: t.text(9), text: t.maybe(t.text(9)), by: t.maybe({ name: t.text(9) }), tags: t.maybe(t.list(t.text(9), 3)), mine: t.maybe(t.integer()) }, 9) }), write: { "items.*": rule } } }), s = h.session({ id: "u" }); s.open("p", null); let n = 0; return (...op) => s.push("p", ++n, [op]).ok; };
+  const set = ["=", ["items", ["id", "a"], "text"], "x"], put = ["~", ["items"], "id", [], [[null, { id: "b", by: { name: "z" }, tags: ["q"] }]]]; said.length = 0;
+  ok("a rule that reads a field the shape has not: refused, and the log says which", made(({ row }) => row.locked !== true)(...set) === false && said.some((x) => /reads "items\.\*\.locked", which is not in the shape/.test(x)), said);
+  ok("... nor one that is not shared, inside another, or asked for by `in`", !made(({ row }) => row.mine === undefined)(...set) && !made(({ next }) => !next.by.banned)(...put) && !made(({ next }) => !("locked" in next))(...set) && !made(({ value }) => value.role !== "x")(...put));
+  ok("... and what may be missing may be asked for", made(({ row }) => row.by === undefined && row.text === "")(...set) && made(({ next, value }) => next.by.name === "z" && next.tags.includes("q") && next.tags.length === 1 && J(value) === J(next) && { ...next }.id === "b" && next.tags.map((x) => x).join() === "q" && !row0(next))(...put));
+  ok("... but a rule changes nothing", !made(({ next }) => { next.text = "z"; return true; })(...set) && !made(({ next }) => { next.tags.push("z"); return true; })(...put));
+  function row0(r) { return r.hasOwnProperty("text"); }
+}
+{ // thousands of rows in a message
+  const old = (cur, [, , f, del, put]) => { const gone = new Set(del), out = cur.filter((r) => !gone.has(r[f])); for (const [after, row] of put) { if (out.some((r) => r[f] === row[f])) continue; out.splice(after === null ? 0 : out.findIndex((r) => r[f] === after) + 1 || out.length + 1, 0, row); } return out; };
+  let seed = 7, wrong = 0; const R = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff, (seed >> 8) % n), shape = { shape: (t) => ({ items: t.list({ id: t.integer(), text: t.text(9) }, 1e5) }), write: ["items"] }, def = () => ({ $remote: { paths: ["items"] }, $listKeys: { items: "id" }, items: [] });
+  for (let i = 0; i < 300; i++) { const h = createStateHub(def(), { access: shape }), s = h.session({ id: "u" }); s.open("p", null); let want = []; for (let k = 1; k < 8; k++) { const seen = new Set(), op = ["~", ["items"], "id", Array.from({ length: R(4) }, () => R(12)), Array.from({ length: R(7) }, () => [R(4) ? R(14) : null, { id: R(12), text: "" }]).filter(([, r]) => !seen.has(r.id) && seen.add(r.id))]; s.push("p", k, [op]); want = old(want, op); if (J(h.read((x) => x.items)) !== J(want)) wrong++; } }
+  ok("rows put after others are where they were put before", wrong === 0, wrong);
+  const h = createStateHub(def(), { access: shape }), s = h.session({ id: "u" }); s.open("p", null); let id = 0, ms = 0; for (let k = 1; k < 5; k++) { const m = [["~", ["items"], "id", [], Array.from({ length: 5000 }, () => [-1, { id: id++, text: "t" }])]], t = performance.now(); s.push("p", k, m); ms = Math.max(ms, performance.now() - t); }
+  ok("5,000 rows put into 15,000 do not keep the others waiting for a second", ms < 1000 && h.read((x) => x.items.length) === 20000, ms);
+  const t = performance.now(), many = s.push("p", 5, Array.from({ length: 1000 }, (_, i) => ["~", ["items"], "id", [], [[null, { id: -9 - i, text: "" }]]])); ok("... nor does one list changed a thousand times in a message", !many.ok && performance.now() - t < 1000, many);
+  const at = [h.run, h.rev]; for (let k = 0; k < 12; k++) s.push("p", 6 + k, Array.from({ length: 1000 }, (_, i) => ["=", ["items", ["id", i], "text"], `${k}`.padEnd(9, "x")])); const small = s.open("p", at); for (let k = 0; k < 100; k++) s.push("p", 30 + k, Array.from({ length: 1000 }, (_, i) => ["=", ["items", ["id", i], "text"], `${k}`.padEnd(9, "y")]));
+  ok("the changes kept for who comes back: not without an end, a thousand large ones", small.patches?.length === 12 && s.open("p", at).state !== undefined && s.open("p", [h.run, h.rev - 5]).patches?.length === 5);
+}
+{ // the page is told who it is now
+  wire.links = []; wire.lag = 1; wire.hub = createStateHub(definition(), { access: { ...access, profile: (u) => ({ id: u.id, role: u.role ?? null }) } }); wire.hub.bind(new Rows(three()), { rows: "items" });
+  const p = page(definition()); await until(() => p.s.sync.state === "live"); for (const s of wire.hub.sessions) s.renew({ id: "u", role: "reader" });
+  ok("a role that changed is in the page's status", await until(() => p.s.sync.user.role === "reader" && p.s.sync.state === "live"), p.s.sync); p.stop();
+}
+
 // --- whole apps ---
 const { openApp } = await import("./run/disk.mjs"), { cookieFor } = await import("./session-cookie.mjs"), { Session, Sqlite, PostgresSession, Postgres } = await import("./components.mjs");
 cpSync(join(HERE, "session-cookie.mjs"), join(T, "session-cookie.mjs"));
@@ -158,6 +191,39 @@ const O = "http://127.0.0.1", ask = (app, path, id) => app.serve(new Request(O +
   ok("... and only then", /not a shared path that nothing keeps/.test(await fails(() => openApp(copy("board", { "server.html": [[RULES, '<wcs-server-access src="./access.js" unsaved="notice">']] }))) ?? ""));
   let app = await openApp(d); const s = (await app.room("red")).hub.session({ id: "bob", role: "admin" }); s.open("p", null); s.push("p", 1, [["=", ["notice"], "moved to 15:00"]]); await app.end(0); app = await openApp(d); ok("the board's notice is there after everybody left", (await (await ask(app, "/?board=red", "ann")).text()).includes("moved to 15:00") && !(await (await ask(app, "/?board=blue", "cho")).text()).includes("moved to 15:00")); await app.end(0);
 }
+/** A connection as a page has it: `ask(name, …args)`, and `code` once it is closed. */
+const dial = async (app, id, headers = id ? { cookie: cookieFor({ id, name: id }, Date.now() + 1e6) } : {}, path = "/wcs-state") => {
+  const { Socket } = await import("./app.mjs"), waits = new Map(), c = { code: null, got: [], ask: (name, ...args) => new Promise((r) => { const n = String(waits.size + 1); waits.set(n, r); socket.received(J({ type: "cmd", id: n, name, args })); }), close: () => socket.closed() };
+  const socket = new Socket({ send: (t) => { const m = JSON.parse(t); c.got.push(m); waits.get(m.id)?.(m.value ?? m); }, close: (code) => { c.code = code; } }); await app.connect(new Request(O + path, { headers }), socket); return c;
+};
+{ // who may do something else while connected
+  globalThis.WHO = { user: { id: "ann", role: "admin" }, expires: Infinity }; const RULE = [['authenticate: () => ({ user: { id: "guest" }, expires: Infinity }),', "authenticate: () => globalThis.WHO,"], ['"items.*": true', '"items.*": ({ user }) => user.role === "admin" || "admins only"'], ["clearDone: true", 'clearDone: ({ user }) => user.role === "admin" || "admins only"']];
+  const app = await openApp(copy("todo", { "access.js": RULE })), c = await dial(app), add = (n) => c.ask("push", "p", n, [["~", ["items"], "id", [], [[null, { id: `${n}`, title: "a", done: false }]]]]); await c.ask("open", "p", null); const was = await add(1);
+  globalThis.WHO = { user: { id: "ann", role: "member" }, expires: Infinity }; await nap(100); const now = await add(2), call = await c.ask("call", "clearDone", []);
+  ok("an admin who is one no more, still connected: judged as what they are now", was.ok && now.ok === false && now.reason === "admins only" && J(call).includes("admins only") && c.code === null, was, now, call);
+  globalThis.WHO = { user: { id: "bob", role: "admin" }, expires: Infinity }; ok("... and somebody else on the same connection begins anew", await until(() => c.code === 4401), c.code);
+  const d = await dial(app); await d.ask("open", "p", null); globalThis.WHO = { ...globalThis.WHO, expires: Date.now() - 1 }; ok("`expires` is looked at: the connection ends, and there is no page", await until(() => d.code === 4401) && (await ask(app, "/")).status === 401, d.code); await app.end(0);
+}
+{ // the same key in two rooms
+  const app = await openApp(copy("board")), a = await dial(app, "ann", undefined, "/wcs-state?board=red"), c = await dial(app, "cho", undefined, "/wcs-state?board=blue"), add = (x, owner, title) => x.ask("push", "p", 1, [["~", ["cards"], "id", [], [[null, { id: "k", title, owner, done: false }]]]]); for (const x of [a, c]) await x.ask("open", "p", null);
+  const r = [await add(a, "ann", "red's"), await add(c, "cho", "blue's")]; const gone = await a.ask("push", "p", 2, [["~", ["cards"], "id", ["k"], []]]), of = async (id, b) => (await ask(app, `/?board=${b}`, id)).text(); ok("two rooms use one key: each has a row of its own", r.every((x) => x.ok) && gone.ok && (await of("cho", "blue")).includes("blue's") && !(await of("ann", "red")).includes("red's"), r); await app.end(0);
+  const db = new DatabaseSync(join(T, "data/k.db")); db.exec("CREATE TABLE x (id text, r text not null, PRIMARY KEY (id))"); db.close(); ok("... a table made for one key in all rooms is not taken as it is", /needs \(id,r\)/.test(await fails(() => new Sqlite({ path: "./data/k.db", table: "x", columns: "id text", "room-column": "r" }, { dir: T, room: "a" })) ?? ""));
+}
+{ // who only looks
+  process.env.COUPON = "x"; const app = await openApp(copy("cart")), url = `${O}/`, key = () => crypto.randomUUID().replaceAll("-", "").padEnd(43, "0"), ck = key(), mine = { cookie: `wcs_single=${ck}`, host: "localhost" };
+  const c = await dial(app, null, mine); await c.ask("open", "p", null); const kept = await c.ask("push", "p", 1, [["~", ["cart", "items"], "id", [], [[null, { id: "tea", count: 1 }]]]]); c.close(); const held = await dial(app, null, { cookie: `wcs_single=${key()}`, host: "localhost" }); await held.ask("open", "p", null); const name = [...app.rooms.keys()];
+  for (let i = 0; i < 40; i++) await Promise.all(Array.from({ length: 10 }, async (_, k) => { const r = await app.serve(new Request(url, { headers: k % 2 ? { host: "localhost" } : { cookie: `wcs_single=${key()}`, host: "localhost" } })); await r.text(); if (!r.ok) throw new Error(r.status); if (k === 9) { const x = await dial(app, null, { cookie: `wcs_single=${key()}`, host: "localhost" }); await x.ask("open", "p", null); x.close(); } }));
+  ok("440 visitors who only look: a hundred of their states are in memory, not all", app.rooms.size <= 102, app.rooms.size);
+  ok("... who changed something, or is here, is still there", kept.ok && name.length === 2 && name.every((n) => app.rooms.has(n)) && (await held.ask("push", "p", 1, [["~", ["cart", "items"], "id", [], [[null, { id: "tea", count: 1 }]]]])).ok && (await (await app.serve(new Request(url, { headers: mine }))).text()).includes('"tea","count":1'), kept, name); await app.end(0);
+}
+{ // files that are announced, and do not come
+  const app = await openApp(copy("files")), B = "b", form = (n) => new TextEncoder().encode(`--${B}\r\ncontent-disposition: form-data; name="f"; filename="a.txt"\r\n\r\n${"x".repeat(n)}\r\n--${B}--\r\n`), idle = [];
+  const send = (id, body, length) => app.serve(new Request(`${O}/files?room=${id === "cho" ? "blue" : "red"}`, { method: "POST", duplex: "half", body, headers: { cookie: cookieFor({ id, name: id }, Date.now() + 1e6), origin: O, host: "127.0.0.1", "content-type": `multipart/form-data; boundary=${B}`, "content-length": String(length) } })), whole = (id, n) => { const b = form(n); return send(id, b, b.length); };
+  const slow = (id, first) => { let c; const p = send(id, new ReadableStream({ start(x) { c = x; x.enqueue(first); } }), 2_000_000).then((r) => r.status); idle.push(p); return c; };
+  for (let i = 0; i < 40; i++) slow("ann", new Uint8Array(10)); await nap(20); const during = [(await whole("bob", 1_500_000)).status, (await whole("ann", 5)).status]; ok("40 uploads that say nothing more: others are not in their way", J(during) === "[201,201]", during);
+  for (let i = 0; i < 40; i++) slow("ann", new Uint8Array(1_900_000)); await nap(20); const full = [(await whole("cho", 1000)).status, (await whole("ann", 1_900_000)).status]; ok("... nor is one person who sent all the server holds: only they are to wait", J(full) === "[201,503]", full);
+  ok("... and they are let go", (await Promise.all(idle)).every((s) => s === 408) && (await whole("ann", 1000)).status === 201); await app.end(0);
+}
 { // a session that is over
   const at = { path: "./data/s.db", days: "30", poll: "50" }, where = { room: "A", dir: T, bound: { value: "cart" }, first: () => ({ items: [] }) };
   let a = new Session(at, where); a.save({ items: ["old"] }); a.close(); const db = new DatabaseSync(join(T, "data/s.db")); db.prepare("UPDATE session SET used = ?").run(Date.now() - 31 * 86400_000);
@@ -166,7 +232,7 @@ const O = "http://127.0.0.1", ask = (app, path, id) => app.serve(new Request(O +
 }
 
 if (process.env.DATABASE_URL) {
-  const { default: pg } = await import("pg"), real = process.env.DATABASE_URL, db = new pg.Client(real); await db.connect(); await db.query("DROP TABLE IF EXISTS defects, session_a, session_b");
+  const { default: pg } = await import("pg"), real = process.env.DATABASE_URL, db = new pg.Client(real); await db.connect(); await db.query("DROP TABLE IF EXISTS defects, defects_k, session_a, session_b");
   // a way to the database that can fall silent
   const to = new URL(real), mute = new Set(), ears = new Set(), relay = net.createServer((c) => { const s = net.connect(+(to.port || 5432), to.hostname); c.on("data", (d) => { if (d.includes("LISTEN")) ears.add(c); if (!mute.has(c)) s.write(d); }); s.on("data", (d) => { if (!mute.has(c)) c.write(d); }); for (const [x, y] of [[c, s], [s, c]]) { x.on("error", () => {}); x.on("close", () => y.destroy()); } });
   await new Promise((r) => relay.listen(0, "127.0.0.1", r)); const by = new URL(real); by.port = relay.address().port; by.hostname = "127.0.0.1"; process.env.RELAY_URL = by.href;
@@ -180,7 +246,10 @@ if (process.env.DATABASE_URL) {
   const s = (table, room) => { const c = new PostgresSession({ "url-env": "DATABASE_URL", table, days: "30" }, { room, bound: { value: "cart" } }); return c.ready.then(() => c); }; for (const t of ["session_a", "session_b"]) await PostgresSession.start({ "url-env": "DATABASE_URL", table: t, days: t === "session_a" ? "30" : "0.00001" }, { room: "r" });
   const x = await s("session_a", "r"); await x.save({ from: "a" }); x.close(); const y = await s("session_b", "r"); ok("two apps in one database: neither has the other's sessions", y.value === undefined && (await db.query("SELECT 1 FROM session_a")).rowCount === 1); y.close();
   ok("... for each names its table", /table=/.test(await fails(() => PostgresSession.check({ "url-env": "DATABASE_URL" }, { room: "r" })) ?? ""));
-  await Postgres.end(); await db.query("DROP TABLE defects, session_a, session_b"); await db.end(); await other.end(); relay.close();
+  const k = { "url-env": "DATABASE_URL", table: "defects_k", columns: "id text, text text", "room-column": "r" }, row = (text) => ({ row: { id: "k", text } }); await db.query("CREATE TABLE defects_k (id text PRIMARY KEY, text text, r text NOT NULL, wcs_at bigint GENERATED ALWAYS AS IDENTITY)"); const why = await fails(() => Postgres.start(k, { room: "a" })); await db.query("DROP TABLE defects_k"); await Postgres.start(k, { room: "a" }); await Postgres.start(k, { room: "a" });
+  const two = ["a", "b"].map((room) => new Postgres(k, { room })); await Promise.all(two.map((c) => c.ready)); for (const [i, c] of two.entries()) await c.save({ put: [row(`of ${i}`)], del: [] }); await two[0].save({ put: [{ row: { id: "k", text: "new" }, was: { id: "k", text: "of 0" } }], del: [] }); const held = two.map((c) => c.rows[0].text); await two[0].save({ put: [], del: [{ key: "k", was: { id: "k", text: "new" } }] });
+  ok("PostgreSQL: two rooms use one key, and an older table is not taken as it is", /needs \(id,r\)/.test(why ?? "") && J(held) === '["new","of 1"]' && J((await db.query("SELECT text FROM defects_k")).rows) === '[{"text":"of 1"}]', why, held);
+  await Postgres.end(); await db.query("DROP TABLE defects, defects_k, session_a, session_b"); await db.end(); await other.end(); relay.close();
 }
 if (bad) log(said.slice(-8).join("\n"));
 console.log(`${bad} failures`);

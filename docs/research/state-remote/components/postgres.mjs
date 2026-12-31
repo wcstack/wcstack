@@ -134,13 +134,15 @@ export class Postgres extends Component {
     };
   }
   static async start(attrs, where) {
-    const { link, table, key, cols, indexes, roomColumn } = Postgres.check(attrs, where);
+    const { link, table, key, cols, indexes, roomColumn } = Postgres.check(attrs, where), keys = roomColumn ? [key, roomColumn] : [key];
     // (`wcs_at`: the order they came in, which SQLite has as `rowid`; an index has empty values where SQLite has them, first)
     await link.make([
-      `CREATE TABLE IF NOT EXISTS ${table} (${[...cols.map((c) => `${c.name} ${TYPES[c.type]} ${c.rest}`), ...(roomColumn ? [`${roomColumn} text NOT NULL`] : []), "wcs_at bigint GENERATED ALWAYS AS IDENTITY", `PRIMARY KEY (${key})`].join(", ")})`,
+      `CREATE TABLE IF NOT EXISTS ${table} (${[...cols.map((c) => `${c.name} ${TYPES[c.type]} ${c.rest}`), ...(roomColumn ? [`${roomColumn} text NOT NULL`] : []), "wcs_at bigint GENERATED ALWAYS AS IDENTITY", `PRIMARY KEY (${keys})`].join(", ")})`,
       ...(roomColumn ? [`CREATE INDEX IF NOT EXISTS ${table}_${roomColumn} ON ${table} (${roomColumn}, wcs_at)`] : []),
       ...indexes.map((x) => `CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...[...x, key].map((n) => `${n} NULLS FIRST`)]})`),
     ]);
+    const has = (await link.query("SELECT a.attname AS name FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = to_regclass($1) AND i.indisprimary ORDER BY array_position(i.indkey::int2[], a.attnum)", [table])).map((r) => r.name);
+    if (has.join() !== keys.join().toLowerCase()) throw new Error(`<wcs-server-postgres table="${table}">: it has the key (${has}), and needs (${keys}): ALTER TABLE ${table} DROP CONSTRAINT …, ADD PRIMARY KEY (${keys})`);
   }
   static end = Link.end;
   /** Where a row is in the order they came in. */
@@ -211,13 +213,10 @@ export class Postgres extends Component {
           if (old.length && names.length > 1) { const a = [json(old)]; await q(`UPDATE ${table} AS t SET ${names.filter((n) => n !== key).map((n) => `${n} = x.${n}`)} FROM ${from} WHERE t.${key} = x.${key} AND ${this.#mine(a)}`, a); }
           if (fresh.length) {
             const a = [json(fresh)], r = this.#room === null ? "" : `, $${a.push(this.#room)}`;
-            const n = await q(`INSERT INTO ${table} (${names}${roomColumn ? `, ${roomColumn}` : ""}) SELECT ${names.map((c) => `x.${c}`)}${r} FROM ${from} ORDER BY x.wcs_n ON CONFLICT (${key}) DO NOTHING RETURNING ${key}, wcs_at`, a);
+            const n = await q(`INSERT INTO ${table} (${names}${roomColumn ? `, ${roomColumn}` : ""}) SELECT ${names.map((c) => `x.${c}`)}${r} FROM ${from} ORDER BY x.wcs_n ON CONFLICT (${key}${roomColumn ? `, ${roomColumn}` : ""}) DO NOTHING RETURNING ${key}, wcs_at`, a);
             for (const r of n.rows) came.set(r[key], r.wcs_at);
-            if (n.rowCount !== fresh.length) {
-              // it came in this moment, or it is another room's
-              const b = [fresh.map((p) => p.row[key])];
-              throw (await q(`SELECT 1 FROM ${table} WHERE ${key} = ANY($1) AND ${this.#mine(b)}`, b)).rowCount ? { stale: true } : refused("taken", "the key is taken in another room");
-            }
+            // (it came in this moment)
+            if (n.rowCount !== fresh.length) throw { stale: true };
           }
         });
       } catch (e) {

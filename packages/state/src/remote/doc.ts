@@ -40,10 +40,21 @@ export function merge(cur: readonly any[], op: ListOp): any[] {
     }
     out = [...(groups.get(null) ?? []), ...order.flatMap((k) => groups.get(k) ?? [])];
   }
+  if (put.length === 0) return out;
+  // (a chain, not an array: thousands of rows are put in one message, and each is one step)
+  interface Link { row: any; next: Link | null }
+  const top: Link = { row: null, next: null }, at = new Map<unknown, Link>();
+  let end = top;
+  for (const row of out) { const l: Link = { row, next: null }; end = end.next = l; if (!at.has(row?.[field])) at.set(row?.[field], l); }
   for (const [after, row] of put) {
-    if (out.some((r) => r?.[field] === row[field])) continue;
-    out.splice(after === null ? 0 : (out.findIndex((r) => r?.[field] === after) + 1 || out.length + 1) , 0, row);
+    if (at.has(row[field])) continue;
+    const l = after === null ? top : at.get(after) ?? end, link: Link = { row, next: l.next };
+    l.next = link;
+    if (l === end) end = link;
+    at.set(row[field], link);
   }
+  out = [];
+  for (let l = top.next; l; l = l.next) out.push(l.row);
   return out;
 }
 

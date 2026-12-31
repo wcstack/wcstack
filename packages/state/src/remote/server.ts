@@ -29,6 +29,8 @@ export interface HubOptions {
   /** How many changes are kept for a page that comes back, or was drawn a while ago (1,000). */
   history?: number;
 }
+/** How much of the changes is kept, in characters. */
+const LOG = 4 << 20;
 const hubs = new WeakMap<Engine, StateHub>();
 let installed = false;
 
@@ -60,8 +62,13 @@ export class StateSession extends EventTarget {
   }
   "call"(name: unknown, args: unknown): unknown { return this.hub.take(this, () => this.hub.boundary.call(name, args)); }
   "window"(list: unknown, query: unknown): unknown { return this.hub.take(this, () => this.hub.boundary.look(list, query, this.hub.windowed)); }
-  /** The same person with new claims (a refreshed token): the next change is judged by them. */
-  "renew"(user: unknown): void { this.user = user; }
+  /** The same person with other claims (a role taken away, a refreshed token): the next change is judged by them, and the page has them. */
+  "renew"(user: unknown): void {
+    if (json(user) === json(this.user)) return;
+    const was = json(this.hub.profile(this.user)), now = this.hub.profile(user);
+    this.user = user;
+    if (json(now) !== was) this.dispatchEvent(new CustomEvent("wcs-state:patch", { detail: { "rev": this.hub.rev, "user": now } }));
+  }
   /** `revoked`: what is still waiting for its turn is not done any more. */
   "close"(revoked = false): void {
     this.revoked ||= revoked;
@@ -159,7 +166,11 @@ export class StateHub {
   /** The "page" of `add`: nobody is told it. */
   private readonly adder = crypto.randomUUID();
   private added = 0;
-  private readonly log: { rev: number }[] = [];
+  private readonly log: { rev: number; size: number }[] = [];
+  /** How long they are, together: a few large changes are not kept like many small ones. */
+  private logged = 0;
+  /** Whether anything was changed here since the stores were read: if not, nothing is lost with this hub. */
+  "wrote" = false;
   /** The definition with the shared part as it is now, for the page a server draws. One object, refreshed. */
   private readonly drawn: Record<string, any>;
   private readonly acked = new Map<string, number>();
@@ -186,7 +197,7 @@ export class StateHub {
       has: (path) => this.boundary.has(path), give: (path, v) => this.boundary.give(path, v, this.lost), keep: (path, v, mine) => this.boundary.keep(path, v, mine),
     });
     for (const p of [...this.rep.paths.fixed, ...this.rep.paths.partial.map((u) => u.path)]) if (!this.boundary.has(p)) raiseError(`access.shape: "${p}" is shared and has no shape.`);
-    this.judge = new Judge(access, this.rep.paths);
+    this.judge = new Judge(access, this.rep.paths, (path, v) => this.boundary.guard(path, v, (p) => this.rep.paths.cover(p) !== "no"));
     this.drawn = copyState(definition) as any;
     hubs.set(this.engine, this);
   }
@@ -354,7 +365,7 @@ export class StateHub {
     this.feed();
     return () => { for (const f of off) f(); for (const f of own) this.feeds.splice(this.feeds.indexOf(f), 1); for (const st of kept) this.stores.splice(this.stores.indexOf(st), 1); };
   }
-  private profile(user: any): unknown {
+  profile(user: any): unknown {
     return user == null ? null : clone(this.options["access"]["profile"]?.(user) ?? { "id": user["id"], "name": user["name"] });
   }
   /** Ends the sessions of the users `test` names (signed out, taken off the room). */
@@ -399,7 +410,7 @@ export class StateHub {
     s.id = id;
     const user = this.profile(s.user), refused = this.refused.get(who) ?? [];
     if (at?.[0] === this.run && at[1] <= this.rev && at[1] >= this.rev - this.log.length) {
-      return { "run": this.run, "rev": this.rev, "patches": this.log.slice(this.log.length - (this.rev - at[1])).map((p) => ({ ...p, "client": null })), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
+      return { "run": this.run, "rev": this.rev, "patches": this.log.slice(this.log.length - (this.rev - at[1])).map(({ size: _, ...p }) => ({ ...p, "client": null })), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
     }
     return { "run": this.run, "rev": this.rev, "state": Object.fromEntries(Object.entries(clone(this.rep.agreed)).filter(([k]) => !this.windowed.has(k))), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
   }
@@ -493,14 +504,21 @@ export class StateHub {
       if (d !== doc) does.push(op);
       doc = d;
     }
+    // (one message has no more rows than the list may have; nor has the list, however many messages come)
+    for (const op of does) if (op[0] === "~") {
+      const path = patternOf(op[1]), most = this.boundary.most(path), rows = valueAt(doc, op[1]), had = valueAt(base, op[1]);
+      if (most !== undefined && Array.isArray(rows) && rows.length > most && rows.length > (Array.isArray(had) ? had.length : 0)) return `more than ${most}: ${path}`;
+    }
     return this.judge.judge(base, doc, user, this.engine.proxy) ?? does;
   }
   private call(s: StateSession, { name, args }: Call): unknown {
-    const c = this.commands.get(name)!, user = s.user;
+    const c = this.commands.get(name)!;
     const refuse = (why: string): never => { throw new Refusal(why); };
     const out = (v: unknown): unknown => this.boundary.returned(name, v, this.lost);
     const r: any = this["write"]((st) => {
       if (s.revoked) refuse("the session is closed");
+      // (who they are now, not when they asked)
+      const user = s.user;
       this.judge.allowed(name, c, user, args, this.engine.proxy);
       return c["run"] ? c["run"](st, { "user": user, "args": args, "refuse": refuse, "write": (fn) => this["write"](fn) }) : st[name](...args);
     });
@@ -663,6 +681,7 @@ export class StateHub {
       // (what the server's own code wrote a moment ago is taken before the engine is written over)
       this.engine.drain();
       for (const [st, j] of last) st.last = j;
+      if (ops.length || job.beside.length) this["wrote"] = true;
       const first = this.mine.values().next().value === job;
       this.mine.delete(job);
       if (job.ahead) {
@@ -876,8 +895,10 @@ export class StateHub {
     this.rep.agree(ops);
     engine?.();
     const detail = { "rev": ++this.rev, "client": client, "seq": seq, "ops": ops };
-    this.log.push(detail);
-    if (this.log.length > (this.options["history"] ?? 1000)) this.log.shift();
+    const size = json(ops).length;
+    this.log.push({ ...detail, size });
+    this.logged += size;
+    while (this.log.length > (this.options["history"] ?? 1000) || this.logged > LOG) this.logged -= this.log.shift()!.size;
     // (a page learns which change is its own, and nobody else's id)
     for (const s of this.sessions) s.dispatchEvent(new CustomEvent("wcs-state:patch", { detail: { ...detail, "client": client !== null && s.page === client ? s.id : null, ...(more?.has(s) ? { "win": more.get(s) } : {}) } }));
   }

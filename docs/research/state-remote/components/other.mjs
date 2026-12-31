@@ -75,7 +75,7 @@ export class Webhook extends Component {
       this.dispatchEvent(Object.assign(new CustomEvent("wcs-server:received", { detail: { body } }), { waitUntil: (p) => waits.push(p) }));
       try { await Promise.all(waits); } catch (e) {
         if (!(e instanceof NotSaved)) console.error(e);
-        return say(["constraint", "taken"].includes(e?.code) ? 422 : 503);
+        return say(e?.code === "constraint" ? 422 : 503);
       }
       return say(204);
     });

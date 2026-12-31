@@ -77,18 +77,22 @@ export class Sqlite extends Component {
     // one table for every room: each reads and writes its own rows only, whatever key a page sends
     if (roomColumn && typeof where.room !== "string") throw new Error("<wcs-server-sqlite>: which room?");
     const all = roomColumn ? [...names, roomColumn] : names, own = roomColumn ? `${roomColumn} = ?` : "1";
+    // (a key is one room's: whether another room has the same is neither in its way nor told)
+    const keys = roomColumn ? [key, roomColumn] : [key];
     this.#cols = cols;
     this.#room = roomColumn ? [where.room] : [];
     this.#key = key;
     this.#from = `FROM ${table} WHERE ${own}`;
     this.#file = joinFile(sql, JSON.stringify(["sqlite", file, table, key, columns, indexes, roomColumn, poll]), file, this, poll, (db) => {
-      db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${key}))`);
+      db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${columns}, ${roomColumn ? `${roomColumn} text not null, ` : ""}PRIMARY KEY (${keys}))`);
+      const has = db.prepare(`SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk`).all(table).map((r) => r.name);
+      if (has.join() !== keys.join()) throw new Error(`<wcs-server-sqlite table="${table}">: it was made with the key (${has}), and needs (${keys}): make it anew and copy the rows`);
       // (the room first, the key last: as the queries filter and sort)
       for (const x of indexes) db.exec(`CREATE INDEX IF NOT EXISTS ${[table, ...x].join("_")} ON ${table} (${[...(roomColumn ? [roomColumn] : []), ...x, key]})`);
       return { texts: new Map(), sql: {
         all: db.prepare(`SELECT ${names} ${this.#from} ORDER BY rowid`),
         one: db.prepare(`SELECT ${names} ${this.#from} AND ${key} = ?`),
-        put: db.prepare(`INSERT INTO ${table} (${all}) VALUES (${all.map(() => "?")}) ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}${roomColumn ? ` WHERE ${table}.${roomColumn} = excluded.${roomColumn}` : ""}`),
+        put: db.prepare(`INSERT INTO ${table} (${all}) VALUES (${all.map(() => "?")}) ON CONFLICT (${keys}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`)}`),
         del: db.prepare(`DELETE ${this.#from} AND ${key} = ?`),
       } };
     });
@@ -121,7 +125,7 @@ export class Sqlite extends Component {
       for (const { key, was } of del) { check(key, was); this.#sql.del.run(...this.#room, key); }
       for (const { row, was } of put) {
         check(row[this.#key], was);
-        if (this.#sql.put.run(...this.#in(row), ...this.#room).changes === 0) throw refused("taken", "the key is taken in another room");
+        this.#sql.put.run(...this.#in(row), ...this.#room);
       }
     });
     // (its own connection does not hear of it: the other rooms of a shared table)

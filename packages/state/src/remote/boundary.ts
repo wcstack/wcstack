@@ -252,7 +252,10 @@ export class Boundary {
   push(page: unknown, seq: unknown, ops: unknown, was?: unknown): Push {
     if (!Array.isArray(ops) || ops.length > MAX_OPS) return no("ops", "malformed");
     if (was !== undefined && (!Array.isArray(was) || was.length !== ops.length)) return no("was", "malformed");
-    return make({ page: PAGE.take(page, "page") as string, seq: SEQ.take(seq, "seq") as number, ops: ops.map((o) => this.op(o)), was: was === undefined ? null : (was as unknown[]).map((m) => MARK.take(m, "was") as string) });
+    const built = ops.map((o) => this.op(o)), lists = new Map<string, number>();
+    // (each goes through the whole list, and a page makes one of all it did to a list)
+    for (const o of built) if (o[0] === "~") { const at = JSON.stringify(o[1]), n = (lists.get(at) ?? 0) + 1; if (n > 4) return no("ops", "too many changes of one list"); lists.set(at, n); }
+    return make({ page: PAGE.take(page, "page") as string, seq: SEQ.take(seq, "seq") as number, ops: built, was: was === undefined ? null : (was as unknown[]).map((m) => MARK.take(m, "was") as string) });
   }
   call(name: unknown, args: unknown): Call {
     const c = text(name) ? this.commands.get(name) : undefined;
@@ -270,6 +273,37 @@ export class Boundary {
   whole(list: string, row: unknown): void {
     const at = this.find(`${list}.*`)!;
     try { at.take(at.give(row, list, () => {}), `${list}.*`); } catch (e: any) { throw new Error(`a row is not as access.shape says: ${e.message}`); }
+  }
+  /** How many rows the list at `path` may have; undefined: it is no list, or a table, which has as many as its store. */
+  most(path: string): number | undefined { const l = this.find(path); return l instanceof List && !(l instanceof Table) ? l.max : undefined; }
+  /**
+   * `v` as a rule of access.js is given it: to be read only, and where the rule asks for a field that never comes here, it throws. Without
+   * that `row.locked !== true` would let everybody in once `locked` is not in the shape, or not shared (`shared(path)`).
+   */
+  guard(path: string, v: unknown, shared: (path: string) => boolean): any {
+    const at = this.find(path);
+    return at ? this.guarded(at, path, v, shared) : v;
+  }
+  private guarded(of: Type, path: string, v: unknown, shared: (path: string) => boolean): unknown {
+    const at = of.inner;
+    if (typeof v !== "object" || v === null || !(at instanceof Fields || at instanceof List)) return v;
+    const never = (): never => { throw new Error(`access: a rule changes what it is asked about: "${path}"`); };
+    const known = (o: object, k: string | symbol): boolean => {
+      if (typeof k === "symbol" || has(o, k) || !(at instanceof Fields)) return true;
+      const f = at.of.get(k);
+      if (f ? !shared(`${path}.${k}`) : !(k in Object.prototype || k === "toJSON" || k === "then")) throw new Error(`access: a rule reads "${path}.${k}", which is not ${f ? "shared" : "in the shape"}: it would never have a value there`);
+      return true;
+    };
+    return new Proxy(v, {
+      get: (o, k, me) => {
+        known(o, k);
+        const x = Reflect.get(o, k, me);
+        if (typeof k === "symbol" || !has(o, k)) return x;
+        return at instanceof Fields ? this.guarded(at.of.get(k)!, `${path}.${k}`, x, shared) : this.guarded((at as List).item, `${path}.*`, x, shared);
+      },
+      has: (o, k) => known(o, k) && Reflect.has(o, k),
+      set: never, defineProperty: never, deleteProperty: never, setPrototypeOf: never,
+    });
   }
   isTable(path: string): boolean { return this.find(path) instanceof Table; }
   query(list: string, query: unknown, free = false): Query { return (this.find(list) as Table).query(query, free); }

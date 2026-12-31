@@ -62,7 +62,8 @@ export class Judge {
   private readonly rules: [string, Rule][];
   /** The `!paths` of the short form: a new row comes without them, too. */
   private readonly closed: string[] = [];
-  constructor(access: Access, private readonly paths: Paths) {
+  /** `guard`: a value of the shared part as a rule may read it (boundary.ts). */
+  constructor(access: Access, private readonly paths: Paths, private readonly guard: (path: string, v: unknown) => any) {
     const write = access["write"] ?? {};
     if (Array.isArray(write)) this.closed = write.filter((p) => p[0] === "!").map((p) => p.slice(1));
     this.rules = (Array.isArray(write) ? write.map((p): [string, Rule] => (p[0] === "!" ? [p.slice(1), false] : [p, true])) : Object.entries(write as Record<string, Rule>)).sort((a, b) => b[0].length - a[0].length);
@@ -83,8 +84,8 @@ export class Judge {
       const found = this.rules.find(([p]) => under(path, p));
       if (!found) return `read-only: ${path}`;
       const [p, rule] = found, k = p === path ? kind : "change";
-      const [row, now] = rows[p.split("*").length - 2] ?? [];
-      const v = verdict(plain(rule) ? (rule as any)[k] : rule as Check<Asked>, { "user": user, "kind": k, "path": path, "row": row, "next": now, "was": was, "value": value, "state": state });
+      const [row, now] = rows[p.split("*").length - 2] ?? [], at = p.slice(0, p.lastIndexOf("*") + 1), of = (v: unknown): any => (at ? this.guard(at, v) : v);
+      const v = verdict(plain(rule) ? (rule as any)[k] : rule as Check<Asked>, { "user": user, "kind": k, "path": path, "row": of(row), "next": of(now), "was": this.guard(path, was), "value": this.guard(path, value), "state": state });
       if (v !== true) return v || `refused: ${path}`;
       if (kind === "add") for (const c of this.closed) if (under(c, path) && holds(value, c.slice(path.length + 1).split("."))) return `read-only: ${c}`;
       return;
