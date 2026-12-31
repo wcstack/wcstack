@@ -3984,7 +3984,7 @@ export default {
 | `paths` | 共有するもの。`"items"` はその値と、その下のすべて。`"!items.*.editing"` は除くもので、両側がそれぞれに持ちます。`"rows.*.done"` は、両側にある行のその項目だけで、リストはページが読み込みます。`*` のあるパスには `$listKeys` が要ります。getter は共有できません。その計算の元を共有してください |
 | `windows` | 大きなリスト。`{ rows: { query: "ask", total: "count" } }`。ページは、`ask` の値 `{ where, order, offset, limit }` が指す行だけを持ち、`count` に全体の件数が入ります |
 | `commands` | ページがサーバーに実行を頼めるメソッド。`await this.$remoteCall("clear", …)` |
-| `status` | `{ state, pending, error, user, loading }` を書く場所。`state` は `connecting`・`live`・`offline`・`signed-out`・`refused` のどれかです |
+| `status` | `{ state, pending, error, user, loading }` を書く場所。`state` は `connecting`・`live`・`offline`・`signed-out`・`refused`・`user-changed` のどれかです。`user-changed` は、別の人がサインインしたことを表します。前の人の変更は送らず、つながらないままになるので、再読み込みを促してください。後の 3 つになると、つなぎ直しません |
 | `url` | 接続を作る関数に渡されます |
 
 **サーバー**は、state を hub に持ちます。`access` は必須で、無ければ何も受け取りません。
@@ -4054,6 +4054,7 @@ server.on("upgrade", async (req, socket, head) => {
 import { bootstrapState, installFeatures } from "@wcstack/state/core";
 import listKeys from "@wcstack/state/features/list-keys";
 import remote, { installRemote } from "@wcstack/state/features/remote";
+import scriptGuard from "@wcstack/state/features/script-guard";
 
 installRemote((url, _declaration, onPatch, onClose) => {
   const ws = new WebSocket(new URL(url, location.href)), waiting = new Map(), early = [];
@@ -4076,14 +4077,22 @@ installRemote((url, _declaration, onPatch, onClose) => {
     close: () => ws.close(),
   };
 });
-installFeatures([listKeys, remote]);
+installFeatures([listKeys, scriptGuard, remote]);
 bootstrapState();
 ```
 
+- **`script-guard` も必ず入れます。** ほかの人が書いたものが、このページに表示されます。その中の `javascript:` URL を `href` に束縛していると、
+  クリックしたときにこのページで動きます。5.6（未リリース）から、このアドオンの無い `$remote` は、その名前を挙げて止まります。
 - `remote` は全部入りのエントリに入っていません。`$remote` を使うページは、[`/core` とアドオン](#分割エントリ使う機能だけを入れる)を使います。
   `diagnostics` アドオンがあれば、`remote` を入れ忘れたページは、その名前を挙げて止まります。
 - 接続が切れると、ページは自分でつなぎ直し、答えの無かった変更を送り、その間の変更を受け取ります。1 つの変更が 2 度
   適用されることはありません。閉じるときのコード `4401` は「サインアウト」、`4403` は「拒否」で、つなぎ直しません。
+- **答えの無い変更は、ページのメモリーにだけあります。** 接続が切れても残りますが、再読み込みでは消えます。`sync.pending` を表示するか、
+  0 でない間はページを離れる前に確かめてください（`beforeunload`）。
+- **送るのは結果で、意図ではありません。** `this.count++` が送るのは `1` なので、2 人が同時に行うと 1 回分が失われます。数えるのはサーバーに任せて
+  ください。`commands` に挙げたメソッドを `$remoteCall` で呼びます。
+- 5.6（未リリース）から、前の書き込みの答えが来る前にもう一度書いた値は、その答えを待ち、最後の値だけを送ります。文字の入力が、1 打鍵ごとの保存に
+  なることはありません。`sync.error` は、同じ場所への変更が保存されるか、ページが `this["sync.error"] = null` で消すまで残ります。
 - **利用者が誰か、接続の `Origin` が正しいかは、`hub.session(user)` の前に、アプリのサーバーが確かめます。**
   `session.renew(user)` で権限を新しくし、`hub.disconnect((user) => …)` で接続を終わらせます。
 - hub 1 つが、共有する state 1 つです。部屋・文書・人ごとに 1 つ作ってください。1 つのプロセスの中で動きます。

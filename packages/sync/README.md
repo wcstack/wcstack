@@ -79,12 +79,17 @@ process.once("SIGTERM", async () => { server.close(); await sync.end(); process.
 import { bootstrapState, installFeatures } from "@wcstack/state/core";
 import listKeys from "@wcstack/state/features/list-keys";
 import remote from "@wcstack/state/features/remote";
+import scriptGuard from "@wcstack/state/features/script-guard";
 import { installSync } from "@wcstack/sync/client";
 
 installSync();
-installFeatures([listKeys, remote]);
+installFeatures([listKeys, scriptGuard, remote]);
 bootstrapState();
 ```
+
+`script-guard` keeps a `javascript:` URL that somebody else put into the shared state from running on this page. Do not leave it out: since 5.6 (not released yet), `$remote` does not start without it.
+
+`crypto.randomUUID()` in `state.js` exists on `https:` and on `localhost` only. For a page over plain `http:` on a network of your own, make the key with `crypto.getRandomValues(new Uint32Array(4)).join("-")`.
 
 In an import map, `@wcstack/sync/client` is `https://cdn.jsdelivr.net/npm/@wcstack/sync@<version>/dist/client.esm.js`. Give it the version of `@wcstack/state`.
 
@@ -128,6 +133,10 @@ if (cookie) headers.append("Set-Cookie", cookie);        // and do not let a cac
 
 With an `authenticate` of yours, each user has one instead, on all their devices, and there is no cookie of ours.
 
+### What `sync.state` tells the page
+
+`connecting`, `live` and `offline` come and go by themselves. After `signed-out`, `refused` and `user-changed` (the cookie is somebody else's now) the page does not connect again: say so, and offer the sign-in or a reload.
+
 ## `stores`
 
 The first argument is the value or the change, the last is the room (`null` with `room: false`). All may be async.
@@ -144,6 +153,8 @@ A change is saved before anyone else sees it. When `save` throws, the change is 
 - `throw stale()`: what is there is not as it was read. `was` is the row as this server knew it (`undefined` for a new one), so compare, and throw this if another program wrote it. The change is judged and saved again on top of what is there now.
 - anything else is logged on the server, and the user is told only that it was not saved.
 
+A list with `$listKeys` has the order of its store: `load` decides it. A new row is the last one, wherever the page put it; a page that moves rows is refused, and a `move` rule in `write` is never asked. To let people order rows, give them a field for it and sort by that where they are shown.
+
 `save` gets several rows at once: write them in one transaction. wcstack makes no table and changes none.
 
 ## The rest of `sync`
@@ -158,7 +169,7 @@ A change is saved before anyone else sees it. When `save` throws, the change is 
 | `recheck()` | Looks at every connection now |
 | `end(ms = 8000)` | Takes nobody in any more, tells the pages to come again, and waits for what is being saved |
 
-Options besides those above: `recheck` (5,000 ms), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
+Options besides those above: `recheck` (5,000 ms; since 5.6 (not released yet) the connections are looked at spread over that time, not all in one moment), `idle` (how many seconds a room nobody is in stays open: 30, or 1,800 with `mode: "single"`), `most` (rooms at once: no limit, or 10,000), `history` (changes kept for a page that comes back: 1,000).
 
 For what is built on this package, `open(hub, room)` is called once for each room, when its stores have been read. It may `hub.bind` more to the hub, and gives a function that is called when the room is closed. `kept` names the shared paths that what it binds keeps.
 
@@ -203,6 +214,8 @@ Behind a proxy that ends TLS nothing changes: `origins` are the addresses that t
 ## What it does not do
 
 - **Several processes.** A room lives in one. With more than one, send all of a room to the same one. It has not been tried on Cloudflare Workers.
+- **Add up what two people do at once.** `this.count++` sends the result, so one of two is lost. A method in `commands`, called with `$remoteCall`, runs on the server.
+- **Keep a change over a reload.** What is written while the page is offline is in its memory only (`sync.pending` says how many).
 - **Limit how often a page sends.** One change of a page is at most 1 MiB, and changes are done one after another; a limit on their number belongs in your server.
 - **Find a peer that vanished without a word.** Its room stays open until TCP or `authenticate` says otherwise. Ping from your server (`ws.ping()`, `idleTimeout` in Bun and Deno).
 - **Change rooms without a new connection.** The query is read when the page connects.

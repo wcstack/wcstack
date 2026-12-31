@@ -9,7 +9,7 @@
  *   Core's commands and hears its events. The add-on itself has no dependency.
  */
 import type { Engine } from "../engine";
-import { chain, first, hooks, known, type Feature } from "../hooks";
+import { chain, first, hooks, known, requireFeature, type Feature } from "../hooks";
 import { raiseError } from "../parser/raiseError";
 import { apply, clone, DECLARATION, marks, type Op } from "../remote/doc";
 export { DECLARATION } from "../remote/doc";
@@ -29,12 +29,22 @@ interface Entry {
   was: string[];
   sent: string | null;
 }
+/** What `error` is about when it is the connection. (No place: those begin with a quote or a bracket.) */
+const OPEN = "open ";
 /** What a server takes at once, in bytes (its frames have 1 MiB). */
 const MOST = 1_000_000;
 const large = (...v: unknown[]): boolean => {
   const j = JSON.stringify(v);
   return j.length * 3 > MOST && new TextEncoder().encode(j).length > MOST;
 };
+
+/** How long to wait before the `n`th try: not the same for the pages that all lost one server in one moment. */
+const wait = (base: number, n: number): number => Math.min(base * 2 ** n, 5000) * (0.5 + Math.random() / 2);
+/** Where each of `ops` writes: one that begins with another is under it. */
+const places = (ops: readonly Op[]): string[] => ops.map((o) => o[1].map((s) => JSON.stringify(s) + "/").join(""));
+/** Whether `b` writes over all that `a` wrote, and nothing else: values at the same places. */
+const over = (a: readonly Op[], b: readonly Op[]): boolean =>
+  [...a, ...b].every((o) => o[0] === "=") && JSON.stringify(places(a)) === JSON.stringify(places(b));
 
 class Client {
   private link: Link | null = null;
@@ -45,12 +55,13 @@ class Client {
   private seq = 0;
   private pending: Entry[] = [];
   /** Why one was refused whose answer was lost with the link. */
-  private missed: string | null = null;
+  private missed: [why: string, about: string[]] | null = null;
   private retry = 0;
   private timer: any;
   private running = false;
   private user: any = null;
-  private readonly id = crypto.randomUUID();
+  // (not `randomUUID`: a page over plain http, on a network of its own, has none)
+  private readonly id = crypto.getRandomValues(new Uint32Array(4)).join("-");
   private readonly windows: { list: string; query: string; last: string | null }[];
   private loading = 0;
   private waits = 0;
@@ -79,23 +90,39 @@ class Client {
   }
   start(): void {
     this.running = true;
+    globalThis.addEventListener?.("pagehide", this.release);
     this.dial();
   }
   stop(): void {
     this.running = false;
+    globalThis.removeEventListener?.("pagehide", this.release);
+    this.release();
     clearTimeout(this.timer);
     this.link?.close();
     this.link = null;
     this.live = false;
   }
-  private status(state: string, error: string | null = null): void {
+  /** What `error` is about: the places of the change that was refused, or a name of its own. It stays until that goes well. */
+  private about: string[] = [];
+  private fail(state: string, error: string | null, about: string[]): void {
+    this.about = about;
+    this.status(state, error);
+  }
+  /** What went well now. */
+  private well(places: string[]): null | undefined {
+    if (!this.about.some((a) => places.some((p) => a.startsWith(p)))) return;
+    this.about = [];
+    return null;
+  }
+  /** `error`: another one than there is (the page may have taken that away itself). */
+  private status(state: string, error?: string | null): void {
     const path = this.decl["status"];
     if (path)
       this.rep.silently(() => {
         this.engine.proxy[path] = {
           "state": state,
           "pending": this.pending.length,
-          "error": error,
+          "error": error === undefined ? (this.engine.target[path]?.["error"] ?? null) : error,
           "user": this.user,
           "loading": this.loading > 0,
         };
@@ -116,7 +143,7 @@ class Client {
         // the server ended the session: dialling again would not help before the person signs in
         if (code === 4401 || code === 4403) return this.status(code === 4401 ? "signed-out" : "refused");
         this.status("offline");
-        this.timer = setTimeout(() => this.dial(), Math.min(200 * 2 ** this.retry++, 5000));
+        this.timer = setTimeout(() => this.dial(), wait(200, this.retry++));
       },
     ));
     this.open(link);
@@ -131,7 +158,7 @@ class Client {
         // another person signed in since: what is on this page, and not sent yet, is not theirs
         if (this.user && r["user"]?.["id"] !== this.user["id"]) {
           this.stop();
-          return this.status("user-changed");
+          return this.status("user-changed", null);
         }
         this.user = r["user"];
         this.flush();
@@ -139,8 +166,11 @@ class Client {
         this.run = r["run"];
         this.rev = r["rev"];
         const done = this.pending.filter((e) => e.seq <= r["acked"]);
-        this.missed =
-          (r["refused"] as [number, string][] | undefined)?.findLast(([n]) => done.some((e) => e.seq === n))?.[1] ?? this.missed;
+        for (const [n, why] of (r["refused"] as [number, string][] | undefined) ?? []) {
+          const e = done.find((e) => e.seq === n);
+          if (e) this.missed = [why, places(e.ops)];
+        }
+        const open = this.well([OPEN, ...places(done.flatMap((e) => e.ops))]);
         this.pending = this.pending.filter((e) => e.seq > r["acked"]);
         // (it does not know this page any more, so it may have what was sent: `push` says what it was made on)
         if (r["acked"] === null) for (const e of this.pending) if (e.sent !== null) e.sent = "";
@@ -163,11 +193,12 @@ class Client {
         this.loading = 0;
         this.look();
         for (const e of this.pending) this.push(e);
-        this.status("live", this.missed);
+        if (this.missed) this.fail("live", ...this.missed);
+        else this.status("live", open);
         this.missed = null;
       },
       (e) => {
-        if (this.link === link) this.status("offline", String(e?.message));
+        if (this.link === link) this.fail("offline", String(e?.message), [OPEN]);
       },
     );
   }
@@ -192,7 +223,8 @@ class Client {
         const done = (error: string | null): void => {
           if (this.link !== link || !this.live) return;
           this.loading = Math.max(0, this.loading - 1);
-          this.status("live", error);
+          if (error === null) this.status("live", this.well([w.list]));
+          else this.fail("live", error, [w.list]);
           if (error === null) this.waits = 0;
           // (the server could not read them: this page has the rows of another question, so it asks once more, unless it asks for others by now)
           else if (error === "failed" && w.last === j) {
@@ -203,7 +235,7 @@ class Client {
                 w.last = null;
                 this.look();
               },
-              Math.min(500 * 2 ** this.waits++, 5000),
+              wait(500, this.waits++),
             );
           }
         };
@@ -217,10 +249,28 @@ class Client {
     this.look();
     const ops = this.rep.collect(this.view);
     if (ops.length === 0) return;
-    const entry: Entry = { seq: ++this.seq, ops, was: marks(this.view(), ops), sent: null };
-    this.pending.push(entry);
-    if (this.live) this.push(entry);
+    const last = this.pending.at(-1);
+    // (a text while it is typed: what was not sent yet is not worth a save of its own)
+    if (last?.sent === null && over(last.ops, ops)) last.ops = ops;
+    else {
+      // (one after another, as they were made)
+      this.release();
+      const entry: Entry = { seq: ++this.seq, ops, was: marks(this.view(), ops), sent: null },
+        waits = this.pending.some((e) => over(e.ops, ops));
+      this.pending.push(entry);
+      if (this.live && !waits) this.push(entry);
+    }
     this.status(this.live ? "live" : "offline");
+  }
+  /** Sends the change that waits for the answer to one it writes over: nothing else is ever behind it. */
+  private readonly release = (): void => {
+    const last = this.pending.at(-1);
+    if (this.live && last?.sent === null) this.push(last);
+  };
+  /** ... when it has its answer. */
+  private next(): void {
+    const last = this.pending.at(-1);
+    if (last && !this.pending.some((e) => e !== last && over(e.ops, last.ops))) this.release();
   }
   private push(entry: Entry): void {
     const link = this.link!;
@@ -247,7 +297,8 @@ class Client {
     if (!this.pending.includes(entry)) return;
     this.pending = this.pending.filter((e) => e !== entry);
     this.rep.show(this.view(), entry.ops);
-    this.status(this.live ? "live" : "offline", why);
+    this.next();
+    this.fail(this.live ? "live" : "offline", why, places(entry.ops));
   }
   private patch(p: any): void {
     // (somebody changed what this person may do: `open` has it, too)
@@ -279,7 +330,8 @@ class Client {
       this.pending = this.pending.filter((e) => e.seq !== p["seq"]);
       // (a row it added may be on another page of the table, or in another place, and one it changed no longer in the query)
       if (this.windows.length || JSON.stringify(mine) !== JSON.stringify(ops)) this.rep.show(this.view(), [...mine, ...ops, ...win]);
-      this.status("live");
+      this.next();
+      this.status("live", this.well(places(mine)));
     } else if (this.pending.length === 0) for (const op of [...ops, ...win]) this.rep.play(op);
     else this.rep.show(this.view(), [...ops, ...win]);
   }
@@ -287,6 +339,7 @@ class Client {
   call(name: string, args: unknown[]): Promise<unknown> {
     this.engine.drain();
     this.flush();
+    this.release();
     if (!this.link) return Promise.reject(new Error("offline"));
     if (large(name, args)) return Promise.reject(new Error("too large for one call"));
     return this.link["invoke"]("call", name, args);
@@ -303,6 +356,8 @@ export const remote: Feature = {
       if (phase === "mounting" && decl) {
         if (!connect || !(Array.isArray(decl["paths"]) || decl["windows"]))
           raiseError("$remote needs paths or windows, and installRemote(connect).");
+        // (what others write is shown here: a URL of theirs must not run)
+        requireFeature("script-guard", "$remote");
         clients.set(engine, new Client(engine, decl));
       }
       if (phase === "connected") clients.get(engine)?.start();

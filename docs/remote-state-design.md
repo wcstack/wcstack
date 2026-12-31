@@ -35,6 +35,10 @@ The hub does one job at a time, in the order they came:
 So a change a database refuses is seen by the page that asked and by nobody else. The price is that one slow store makes the next
 change wait. A page does not wait: it shows its own change at once.
 
+Since 5.6 (not released yet) a page does not add to that wait by typing. A change that only writes over one that is not answered yet is held until the
+answer, and later ones like it take its place, so a value has one change on its way and one behind it. A write elsewhere, a
+`$remoteCall` and leaving the page send it first: the order is the one they were made in. Changes of lists (`~`) are not put together.
+
 `hub.write(fn)` is such a job too: all of what `fn` wrote is saved and sent, or none of it stays. If the engine was ahead, it is put
 back, fields that no page has included.
 
@@ -105,6 +109,11 @@ which hub they are let into.)
 - One transaction over two stores. The first is taken back when the second refuses, but a crash between the two leaves both as they are.
 - `$watch`, `$stream`, volumes and lifecycle callbacks on the server.
 - Merging two edits of one text: the later one wins, and a field is the unit.
+- Adding up two edits of one number. A change is the difference it made, not what was meant: `count++` of two people at once is one. A command (`$remoteCall`) is what
+  was meant, and it is not shown before the server has done it. Both at once — the page runs the method first, sends its name and arguments, and
+  the server runs it again on what is there — is possible, because both sides have the same `state.js`. It is an idea for later, not decided: a method would have to give the same result for the same input,
+  and keys and times made in it would have to be sent.
+- Keeping what is not answered yet over a reload.
 
 ## 8. How it is checked
 

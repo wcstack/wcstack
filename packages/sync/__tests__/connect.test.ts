@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Socket } from "../src/exports";
-import { endAll, fails, join, nap, Page, quiet, request, serve, until, userOf } from "./support";
+import { endAll, fails, join, memory, nap, Page, quiet, request, serve, until, userOf } from "./support";
 
 afterEach(async () => {
   await endAll();
@@ -220,6 +220,31 @@ describe("つないだ後も、見直す", () => {
     expect(p.code).toBeNull();
     now = null;
     expect(await until(() => p.code === 4401)).toBe(true);
+  });
+  it("自分で見直すときは、全員を同じ瞬間には尋ねない。どの接続も、間隔ごとに 1 回ずつ見る", async () => {
+    const asked: [string, number][] = [];
+    let at = -1;
+    vi.useFakeTimers();
+    const { sync } = await serve({ recheck: 1000 }, { authenticate: (req: Request) => (at >= 0 && asked.push([userOf(req)!.user.id, at]), userOf(req)) });
+    for (let i = 0; i < 12; i++) {
+      const p = join(sync, `u${i}`);
+      await vi.advanceTimersByTimeAsync(0);
+      await p;
+    }
+    for (at = 0; at < 10; at++) await vi.advanceTimersByTimeAsync(100);
+    expect(asked.map(([id]) => id).sort()).toEqual(Array.from({ length: 12 }, (_, i) => `u${i}`).sort());
+    for (let i = 0; i < 10; i++) expect(asked.filter(([, t]) => t === i).length).toBeLessThanOrEqual(2);
+    vi.useRealTimers();
+  });
+  it("間隔より長くかかって入った人は、入ったときにもう一度見る", async () => {
+    let asks = 0;
+    const m = memory();
+    m.stores.title.load = async () => (await nap(120), "");
+    const { sync } = await serve({ recheck: 100, stores: m.stores }, { authenticate: (req: Request) => (asks++, userOf(req)) });
+    asks = 0;
+    const p = await join(sync, "ann");
+    await p.open();
+    expect(asks).toBeGreaterThanOrEqual(2);
   });
   it("確認できないとき、答えが来ないときは、切ってまた来てもらう", async () => {
     const said = quiet();

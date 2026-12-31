@@ -8,6 +8,25 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Upgrading
+
+- A page with `$remote` installs `@wcstack/state/features/script-guard` too: `installFeatures([listKeys, scriptGuard, remote])`. Without it the page stops and names it. Do it on 5.5.0 already: see Security.
+
+### Security
+
+- `@wcstack/state`: **`$remote` does not start without the `script-guard` add-on.** The page examples of 5.5.0 left it out, and a `/core` page without it writes a `javascript:` URL as it is: one that somebody else had put into the shared state, bound to `href`, ran on the page of whoever clicked it.
+
+### Changed
+
+- `@wcstack/state`: **a value of `$remote` that is written again before its last write was answered is sent once, as it is then.** Each key typed was a change of its own, saved one after another, and everybody in the room waited for them. A write elsewhere, a `$remoteCall` and leaving the page send what is held first, so the order stays.
+- `@wcstack/state`: **`error` of `$remote.status` stays until a change at the same place is saved**, or until the page sets it to `null`. The next change anywhere took it away, often before it could be read.
+- `@wcstack/state`, `@wcstack/sync`: pages that lost their server in one moment come again spread out (each wait is 50 – 100 % of what it was), and `createSync` looks at its connections spread over `recheck`. `sync.recheck()` still looks at all at once.
+
+### Fixed
+
+- `@wcstack/state`: **a page with `$remote` over plain `http:` starts.** It used `crypto.randomUUID()`, which a browser has on `https:` and `localhost` only, and the whole state was not there, what is not shared included.
+- `@wcstack/state`, `@wcstack/sync`: the READMEs say what was missing: the `user-changed` state, that `count++` of two people is one, that a list of a sync store cannot be reordered, and that what is not answered is lost with a reload.
+
 ## [5.5.0] — 2027-01-01
 
 **5.5 lets several people work on one state.** A page names paths with `$remote`, and they stay equal to the same `state.js` on your server, for everyone connected. `@wcstack/sync`, a new package, has the connection, the rooms and the sign-in checks around it. Both are experimental: names, and what the two sides send each other, may change in a minor. Nothing that 5.0 – 5.4 document is removed, no default changes, and `core.min.js` does not change. The record is in [docs/v5-direction-2026-11.md](./docs/v5-direction-2026-11.md) (Japanese). The VS Code extension 3.4.0 knows `$remote`, `$remoteCall` and `$remoteRows`.

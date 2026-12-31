@@ -10,6 +10,7 @@
         "@wcstack/state/core": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/core.js",
         "@wcstack/state/features/list-keys": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/features/list-keys.js",
         "@wcstack/state/features/remote": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/features/remote.js",
+        "@wcstack/state/features/script-guard": "https://cdn.jsdelivr.net/npm/@wcstack/state@5.5.0/dist/split/features/script-guard.js",
         "@wcstack/sync/client": "https://cdn.jsdelivr.net/npm/@wcstack/sync@5.5.0/dist/client.esm.js"
       }
     }
@@ -18,10 +19,11 @@
     import { bootstrapState, installFeatures } from "@wcstack/state/core";
     import listKeys from "@wcstack/state/features/list-keys";
     import remote from "@wcstack/state/features/remote";
+    import scriptGuard from "@wcstack/state/features/script-guard";
     import { installSync } from "@wcstack/sync/client";
 
     installSync();
-    installFeatures([listKeys, remote]);
+    installFeatures([listKeys, scriptGuard, remote]);
     bootstrapState();
 
     // (no sign-in to speak of: a name in a cookie)

@@ -61,6 +61,8 @@ const NAME = /^[\w-]{1,64}$/;
 const SPARE = 100;
 /** How long a look at a connection may take: who cannot be asked about is not let stay. */
 const PATIENCE = 10_000;
+/** The connections are looked at in so many parts, one after another: who answers is not asked about all in one moment. */
+const PARTS = 10;
 /** Between two waves of pages that are told to come again. */
 const BREATH = 20;
 const nap = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
@@ -215,6 +217,8 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
     req: Request;
     room: string;
     session: StateSession;
+    /** Which part of the connections it is looked at with. */
+    part: number;
     /** The looks begun, and the last of them that has answered. */
     looks: number;
     seen: number;
@@ -222,7 +226,9 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
   }
   const live = new Set<Live>();
   /** How often all were looked at. */
-  let rounds = 0;
+  let rounds = 0,
+    part = 0,
+    came = 0;
   const allowed = (req: Request): boolean => origins.includes(req.headers.get("origin") ?? "");
 
   async function connect(from: Request, ws: WebSocketLike | Socket): Promise<void> {
@@ -233,7 +239,8 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
     if (ended) return socket.close(AGAIN);
     // (it is asked again later, when the request itself is long over)
     const req = new Request(from.url, { headers: [...from.headers] });
-    const round = rounds;
+    const round = rounds,
+      since = Date.now();
     let entry: Entry, r: Room;
     try {
       entry = await ask(req);
@@ -253,6 +260,7 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
       req,
       room,
       session,
+      part: came++ % PARTS,
       looks: 0,
       seen: 0,
       end(code) {
@@ -267,7 +275,7 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
       leave(room, r);
     });
     // (they may have signed out while the room was read: nothing is served before that is known)
-    if (rounds !== round) await look(one);
+    if (rounds !== round || Date.now() - since >= every) await look(one);
     if (socket.over) return;
     new RemoteShellProxy(session, new WebSocketServerTransport(socket as any, { logger }));
   }
@@ -305,9 +313,10 @@ export async function createSync(options: SyncOptions): Promise<Sync> {
   // (what cannot be loaded stops the start, where there is one state)
   if (alone) leave(ONE, await enter(ONE));
   const timer = setInterval(() => {
-    void recheck();
-    if (!alone) for (const [name, r] of rooms) if (empty(r) && Date.now() - r.left >= idle * 1000) drop(name);
-  }, every);
+    part = (part + 1) % PARTS;
+    for (const one of live) if (one.part === part) void look(one);
+    if (!alone && part === 0) for (const [name, r] of rooms) if (empty(r) && Date.now() - r.left >= idle * 1000) drop(name);
+  }, every / PARTS);
   (timer as any).unref?.();
 
   const nameOf = (room: string | null | undefined): string => {

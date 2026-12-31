@@ -7,6 +7,7 @@ import { DirtyStrategy } from "../../src/strategy/dirty";
 import { listKeys } from "../../src/features/list-keys";
 import { recursion } from "../../src/features/recursion";
 import { temporal } from "../../src/features/temporal";
+import { scriptGuard } from "../../src/features/script-guard";
 import { installRemote, remote } from "../../src/features/remote";
 
 export const J = JSON.stringify;
@@ -100,7 +101,7 @@ let installed = false;
 export function page(definition: any, connected = true): { e: Engine; s: any; drain(): void; connect(): void; stop(): void } {
   if (!installed) {
     installed = true;
-    installFeatures([temporal, listKeys, recursion, remote]);
+    installFeatures([temporal, listKeys, recursion, scriptGuard, remote]);
     connectWire();
   }
   const e = new Engine(copyState(definition), new DirtyStrategy());

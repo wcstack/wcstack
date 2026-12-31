@@ -79,12 +79,17 @@ process.once("SIGTERM", async () => { server.close(); await sync.end(); process.
 import { bootstrapState, installFeatures } from "@wcstack/state/core";
 import listKeys from "@wcstack/state/features/list-keys";
 import remote from "@wcstack/state/features/remote";
+import scriptGuard from "@wcstack/state/features/script-guard";
 import { installSync } from "@wcstack/sync/client";
 
 installSync();
-installFeatures([listKeys, remote]);
+installFeatures([listKeys, scriptGuard, remote]);
 bootstrapState();
 ```
+
+`script-guard` は、ほかの人が共有の状態に入れた `javascript:` URL が、このページで動くのを防ぎます。省かないでください。5.6（未リリース）から、これが無いと `$remote` は始まりません。
+
+`state.js` の `crypto.randomUUID()` があるのは、`https:` と `localhost` だけです。社内ネットワークの `http:` のページでは、`crypto.getRandomValues(new Uint32Array(4)).join("-")` で鍵を作ってください。
 
 import map では、`@wcstack/sync/client` は `https://cdn.jsdelivr.net/npm/@wcstack/sync@<version>/dist/client.esm.js` です。`@wcstack/state` と同じバージョンにしてください。
 
@@ -110,6 +115,10 @@ SQLite で動く例: [`examples/shared-list`](https://github.com/wcstack/wcstack
 何も書かなければ、ページは自分の URL の検索部を送ります。`/lists?list=home` は `/sync?list=home` につなぎます。`installSync({ params: () => ({ list: "home" }) })` で別のものを送れます。`$remote.url` に書いてある名前は置き換わりません。
 
 サインアウトした人、部屋から外れた人、役割の変わった人は、次の見直しで分かります。`sync.recheck()` はすぐに見直します。サインアウトの処理で呼んでください。`authenticate` が失敗している間（そのデータベースが落ちているなど）は、だれか確かめられない接続を切り、ページは後でまた来ます。
+
+### `sync.state` がページに伝えること
+
+`connecting`・`live`・`offline` は、自然に移り変わります。`signed-out`・`refused`・`user-changed`（cookie が別の人のものになった）になると、ページはつなぎ直しません。そのことを伝え、サインインか再読み込みを案内してください。
 
 ### `mode: "single"`: 自分だけの状態
 
@@ -158,7 +167,7 @@ if (cookie) headers.append("Set-Cookie", cookie);        // この応答は、�
 | `recheck()` | すべての接続を今見直します |
 | `end(ms = 8000)` | 新しく入れるのをやめ、ページに後で来るよう伝え、保存中のものを待ちます |
 
-ほかの指定: `recheck`（5,000 ms）、`idle`（だれもいない部屋を開けておく秒数。30、`mode: "single"` では 1,800）、`most`（同時に開く部屋の数。上限なし、`mode: "single"` では 10,000）、`history`（戻ってきたページのために残す変更の数。1,000）。
+ほかの指定: `recheck`（5,000 ms。5.6（未リリース）から、全員を同じ瞬間には見ず、この時間の中に分けて見ます）、`idle`（だれもいない部屋を開けておく秒数。30、`mode: "single"` では 1,800）、`most`（同時に開く部屋の数。上限なし、`mode: "single"` では 10,000）、`history`（戻ってきたページのために残す変更の数。1,000）。
 
 このパッケージの上に何かを作るときのために、`open(hub, room)` があります。部屋ごとに一度、保存先を読んだ後に呼ばれ、その hub に `hub.bind` でほかのものをつなげます。返した関数は、部屋が閉じるときに呼ばれます。そこでつないだものが保存する共有パスは、`kept` に書きます。
 
@@ -203,6 +212,8 @@ TLS を終えるプロキシの後ろでも、変えるものはありません�
 ## しないこと
 
 - **複数のプロセスでの共有。** ひとつの部屋は、ひとつのプロセスにあります。複数で動かすなら、同じ部屋の接続を同じプロセスに送ってください。Cloudflare Workers ではまだ試していません。
+- **2 人が同時にしたことを足し合わせること。** `this.count++` が送るのは結果なので、2 人のうち 1 人の分が失われます。`commands` に挙げたメソッドを `$remoteCall` で呼ぶと、サーバーで実行されます。
+- **再読み込みをまたいで変更を残すこと。** 切れている間に書いたものは、ページのメモリーにだけあります（`sync.pending` が件数です）。
 - **送る頻度の制限。** ページの変更はひとつ 1 MiB までで、順に処理します。回数の制限は、あなたのサーバーで行ってください。
 - **黙って消えた相手を見つけること。** その部屋は、TCP か `authenticate` が違うと言うまで開いたままです。サーバーから ping を送ってください（`ws.ping()`、Bun と Deno の `idleTimeout`）。
 - **つなぎ直さずに部屋を変えること。** 検索部を読むのは、つなぐときです。

@@ -4003,7 +4003,7 @@ back, with the reason in `sync.error`; what others wrote arrives as if the page 
 | `paths` | What is shared. `"items"`: the value and everything under it. `"!items.*.editing"`: left out, each side has its own. `"rows.*.done"`: only that field of the rows both sides have; the list is loaded by the page. A path with `*` needs `$listKeys`. A getter cannot be shared: share what it computes from |
 | `windows` | Large lists: `{ rows: { query: "ask", total: "count" } }`. The page has only the rows that the value at `ask` names, `{ where, order, offset, limit }`, and `count` is how many there are |
 | `commands` | The methods pages may ask the server to run: `await this.$remoteCall("clear", …)` |
-| `status` | Where `{ state, pending, error, user, loading }` is written. `state` is `connecting`, `live`, `offline`, `signed-out` or `refused` |
+| `status` | Where `{ state, pending, error, user, loading }` is written. `state` is `connecting`, `live`, `offline`, `signed-out`, `refused` or `user-changed` (somebody else signed in: the page sends nothing of the first one's and stays disconnected, so ask for a reload). After the last three it does not connect again |
 | `url` | Passed to your connection |
 
 **The server** holds the state in a hub. `access` is required, and nothing comes in without it:
@@ -4074,6 +4074,7 @@ keep; any that carries a call with its answer and an event will do:
 import { bootstrapState, installFeatures } from "@wcstack/state/core";
 import listKeys from "@wcstack/state/features/list-keys";
 import remote, { installRemote } from "@wcstack/state/features/remote";
+import scriptGuard from "@wcstack/state/features/script-guard";
 
 installRemote((url, _declaration, onPatch, onClose) => {
   const ws = new WebSocket(new URL(url, location.href)), waiting = new Map(), early = [];
@@ -4096,14 +4097,23 @@ installRemote((url, _declaration, onPatch, onClose) => {
     close: () => ws.close(),
   };
 });
-installFeatures([listKeys, remote]);
+installFeatures([listKeys, scriptGuard, remote]);
 bootstrapState();
 ```
 
+- **`script-guard` belongs to it.** What others wrote is shown on this page, and a `javascript:` URL of theirs, bound to
+  `href`, would run here when it is clicked. Since 5.6 (not released yet) a `$remote` without this add-on stops the page and names it.
 - `remote` is not in the full entries: a page with `$remote` uses [`/core` and the add-ons](#split-entries-only-the-features-you-use).
   With the `diagnostics` add-on, a `$remote` without `remote` stops the page and names it.
 - After a cut the page connects again by itself, sends what was not answered and receives what it missed. A
   change is applied once. `4401` and `4403` as the close code mean "signed out" and "refused": it does not try again.
+- **A change that is not answered yet lives in the page's memory.** It survives a cut, not a reload: show `sync.pending`, or
+  ask before the page is left (`beforeunload`) while it is not 0.
+- **What is sent is the result, not what was meant.** `this.count++` sends `1`: when two do it at once, one is lost. Let the
+  server count: a method in `commands`, called with `$remoteCall`.
+- Since 5.6 (not released yet), a value that is written again before the last write of it was answered waits for that answer,
+  and only its latest state is sent: a text that is typed is not one save for each key. `sync.error` stays until a change at the same place
+  is saved, or until the page takes it away: `this["sync.error"] = null`.
 - **Who the user is, and the `Origin` of the connection, are checked by your server** before `hub.session(user)`.
   `session.renew(user)` gives a session new claims, and `hub.disconnect((user) => …)` ends sessions.
 - One hub is one shared state: make one per room, document or person. It runs in one process.

@@ -20,7 +20,7 @@ it("ページの変更・断り・コマンド・表の窓・つなぎ直しが�
   mkdirSync(dir, { recursive: true });
   const options = { bundle: true, minify: true, format: "esm", target: "es2022", legalComments: "none", mangleProps: MANGLE_PROPS, logLevel: "error" } as const;
   await build({ ...options, entryPoints: [src("hub.ts")], outfile: resolve(dir, "hub.js") });
-  await build({ ...options, entryPoints: { core: src("core.ts"), "list-keys": src("features/list-keys.ts"), remote: src("features/remote.ts") }, outdir: resolve(dir, "split"), splitting: true });
+  await build({ ...options, entryPoints: { core: src("core.ts"), "list-keys": src("features/list-keys.ts"), remote: src("features/remote.ts"), "script-guard": src("features/script-guard.ts") }, outdir: resolve(dir, "split"), splitting: true });
   for (const f of readdirSync(dir, { recursive: true })) if (String(f).endsWith(".js")) await terse(resolve(dir, String(f)));
   const load = (f: string): Promise<any> => import(/* @vite-ignore */ pathToFileURL(resolve(dir, f)).href);
   const { createStateHub } = await load("hub.js"), core = await load("split/core.js"), add = await load("split/remote.js");
@@ -49,7 +49,7 @@ it("ページの変更・断り・コマンド・表の窓・つなぎ直しが�
     cut = () => { s.close(); onClose(1006); };
     return { close: () => s.close(), invoke: async (name: string, ...args: any[]) => JSON.parse(J((await s[name](...JSON.parse(J(args)))) ?? null)) };
   });
-  core.installFeatures([add.default, (await load("split/list-keys.js")).default]);
+  core.installFeatures([add.default, (await load("split/list-keys.js")).default, (await load("split/script-guard.js")).default]);
   core.bootstrapState();
   const host = document.createElement("div"), root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<wcs-state></wcs-state><p data-wcs="textContent: note"></p><ul><template data-wcs="for: items"><li data-wcs="textContent: .text"></li></template></ul><ol><template data-wcs="for: rows"><li data-wcs="textContent: .text"></li></template></ol><i data-wcs="textContent: many"></i>`;
