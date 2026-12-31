@@ -27,7 +27,7 @@ class Ledger {
   static end() { for (const l of Ledger.#all.values()) clearInterval(l.#timer); Ledger.#all.clear(); }
   #db; #t; #list; #bucket; #timer; #later; #busy = null; #said = "";
   constructor({ db, table, bucket }, { later }) { [this.#db, this.#list, this.#t, this.#bucket, this.#later] = [db, table, `${table}_content`, bucket, later]; }
-  key(room, id) { return `${this.#bucket.prefix}${this.#list}/${room || "all"}/${id}`; }
+  key(room, id) { return `${this.#bucket.prefix}${this.#list}/${room || "no.rooms"}/${id}`; }
   make() {
     return this.#db.make([
       `CREATE TABLE IF NOT EXISTS ${this.#t} (id text PRIMARY KEY, room text NOT NULL, size bigint NOT NULL, gone integer NOT NULL, due bigint)`,
@@ -41,9 +41,10 @@ class Ledger {
     await this.#plan();
     return got.length === 1;
   }
+  /** (`due` null: the list has them, unless somebody took them out of it in this very moment) */
   async mark(ids, gone, due) {
     if (!ids.length) return;
-    await this.#db.query(`UPDATE ${this.#t} SET gone = $1, due = $2 WHERE id IN (${ids.map((_, i) => `$${i + 3}`)})`, [gone, due, ...ids]);
+    await this.#db.query(`UPDATE ${this.#t} SET gone = $1, due = $2 WHERE id IN (${ids.map((_, i) => `$${i + 3}`)})${due === null ? " AND gone = 0" : ""}`, [gone, due, ...ids]);
     if (due !== null) await this.#plan();
   }
   async #plan() {
@@ -73,7 +74,7 @@ class Ledger {
   async watch() { await this.sweep(); if (!this.#later && !this.#timer) { this.#timer = setInterval(() => this.sweep().catch((e) => console.error(e.message)), EACH); this.#timer.unref?.(); } }
   /** A bucket that is not there, or not ours, is a mistake to see at the start. */
   async try() {
-    const key = this.key("start", crypto.randomUUID());
+    const key = this.key("start.try", crypto.randomUUID());
     await this.#bucket.put(key, new TextEncoder().encode("wcstack"));
     const got = await this.#bucket.get(key), text = got && (await new Response(got.body).text());
     await this.#bucket.del(key);

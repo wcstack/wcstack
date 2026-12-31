@@ -3,3 +3,4 @@
 <wcs-server-access src="./access.js"></wcs-server-access>
 <wcs-server-sqlite path="./data/board.db" table="card" key="id" room-column="board" columns="id text, title text, owner text, done boolean"
   data-wcs="rows: cards"></wcs-server-sqlite>
+<wcs-server-file path="./data/{room}-notice.txt" data-wcs="value: notice"></wcs-server-file>

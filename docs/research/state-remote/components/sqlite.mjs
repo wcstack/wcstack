@@ -1,5 +1,5 @@
 // Research prototype: what is kept in SQLite. Runs anywhere a host gives it one (`where.sql`).
-import { Component, declare, NAME, columnsOf, indexesOf, kept, refused } from "./base.mjs";
+import { Component, declare, NAME, columnsOf, indexesOf, kept, refused, textual } from "./base.mjs";
 
 /**
  * What a host gives the tables (`where.sql`): `open(file)` a connection, `place(tag, path, where)` where the file is, `files` the open ones.
@@ -75,6 +75,7 @@ export class Sqlite extends Component {
     super();
     const { sql, file, table, key, columns, cols, names, indexes, roomColumn, poll } = Sqlite.check(attrs, where);
     // one table for every room: each reads and writes its own rows only, whatever key a page sends
+    if (roomColumn && typeof where.room !== "string") throw new Error("<wcs-server-sqlite>: which room?");
     const all = roomColumn ? [...names, roomColumn] : names, own = roomColumn ? `${roomColumn} = ?` : "1";
     this.#cols = cols;
     this.#room = roomColumn ? [where.room] : [];
@@ -113,6 +114,7 @@ export class Sqlite extends Component {
     return s;
   }
   save({ put, del }) {
+    if (put.some(({ row }) => !textual(row, this.#cols.map((c) => c.name)))) throw refused("constraint");
     // (what is compared here is what is replaced)
     const check = (k, was) => { const r = this.#sql.one.get(...this.#room, k); if (JSON.stringify(r && this.#in(r)) !== JSON.stringify(was && this.#in(was))) throw { stale: true }; };
     together(this.#db, () => {
@@ -185,7 +187,8 @@ export class Session extends Component {
     this.#fits = (v) => hub?.fits(this.#name, v) ?? true;
     this.#file = Session.#join(o, this);
     this.#text = this.#read();
-    this.use();
+    // (what is over stays over: only what is still kept is kept longer)
+    if (this.#text !== null) this.use();
   }
   use() { this.#file.sql.use.run(Date.now(), this.#room, this.#name); }
   #read() { return this.#file.sql.get.get(this.#room, this.#name, Date.now() - this.#file.keep)?.value ?? null; }

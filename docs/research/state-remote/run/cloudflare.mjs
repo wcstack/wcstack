@@ -65,9 +65,15 @@ export function onCloudflare({ texts, modules, bundle }) {
         // pages from before the room slept: what they were told until then is gone from memory, so they ask again
         for (const ws of this.ctx.getWebSockets()) if (!this.#sockets.has(ws)) ws.close(AGAIN);
         await app.room(this.ctx.id.name);
+        // (a clock that is not in server.html any more)
+        for (const [k] of storage.kv.list({ prefix: "timer " })) if (!this.#timers.has(k.slice(6))) storage.kv.delete(k);
+        // (whatever opened it: it goes back to sleep)
+        this.#stir(app);
         return app;
       })().catch((e) => { this.#app = undefined; throw e; }));
     }
+    /** When its clocks are due, as the database has it: this may be asked of a room that is not open. */
+    #dues() { return [...this.ctx.storage.kv.list({ prefix: "timer " })].map(([, t]) => t); }
     #stir(app) {
       app.watch(true);
       clearTimeout(this.#quiet);
@@ -80,7 +86,7 @@ export function onCloudflare({ texts, modules, bundle }) {
       await this.ctx.storage.setAlarm(at);
     }
     async #plan(soon = false) {
-      const ends = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.expires).filter((t) => t), late = this.ctx.storage.kv.get("later"), all = [...ends, ...(late ? [late] : []), ...[...this.#timers.values()].map((t) => t.due), ...(this.#days ? [Date.now() + this.#days] : []), ...(soon ? [Date.now() + SOON] : [])];
+      const ends = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.expires).filter((t) => t), late = this.ctx.storage.kv.get("later"), all = [...ends, ...(late ? [late] : []), ...this.#dues(), ...(this.#days ? [Date.now() + this.#days] : []), ...(soon ? [Date.now() + SOON] : [])];
       if (all.length) await this.#wake(Math.max(Date.now() + 1, Math.min(...all)));
     }
     async fetch(req) {
@@ -111,7 +117,7 @@ export function onCloudflare({ texts, modules, bundle }) {
       this.#next = null;
       const now = Date.now(), { storage } = this.ctx;
       for (const ws of this.ctx.getWebSockets()) { const t = ws.deserializeAttachment()?.expires; if (t && t <= now) { const s = this.#sockets.get(ws); if (s) s.close(4401); else ws.close(4401); } }
-      const due = [...storage.kv.list({ prefix: "timer " })].some(([, t]) => t <= now);
+      const due = this.#dues().some((t) => t <= now);
       if (due) {
         this.#stir(await this.#open());
         for (const [key, t] of this.#timers) if (t.due <= now) { t.due = Date.now() + t.next(); storage.kv.put(`timer ${key}`, t.due); t.fire(); }
@@ -122,7 +128,7 @@ export function onCloudflare({ texts, modules, bundle }) {
         const tables = storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").toArray().map((t) => t.name);
         if (tables.includes("session")) { const app = await this.#open(); void app; if (this.#days) storage.sql.exec("DELETE FROM session WHERE used <= ?", now - this.#days); }
         // nothing is kept here: somebody who only looked leaves nothing, not even an empty table
-        if (!this.#timers.size && !storage.kv.get("later") && tables.every((t) => !storage.sql.exec(`SELECT 1 FROM "${t}" LIMIT 1`).toArray().length)) {
+        if (!this.#dues().length && !storage.kv.get("later") && tables.every((t) => !storage.sql.exec(`SELECT 1 FROM "${t}" LIMIT 1`).toArray().length)) {
           const app = this.#app;
           this.#app = undefined;
           clearTimeout(this.#quiet);

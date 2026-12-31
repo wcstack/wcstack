@@ -29,8 +29,17 @@ export class Socket {
   closed() { if (this.over) return; this.over = true; for (const f of this.#on.close) f(); }
 }
 class Full extends Error {}
-/** An app without rooms (`rooms: false`): one, there from the start. */
-const ONE = "all";
+/** An app without rooms (`rooms: false`): one, there from the start. No room can have this name (ROOM). */
+const ONE = "no.rooms", ROOM = /^[\w-]{1,64}$/;
+/**
+ * Who `authenticate` or `begin` says it is: `{ user, expires? }`, or nobody. Anything else is a mistake of access.js, and lets nobody in: a promise
+ * most of all, which is there for everybody.
+ */
+function known(name, s) {
+  if (s === null || s === undefined || s === false) return null;
+  if (typeof s === "object" && typeof s.then !== "function" && s.user !== null && typeof s.user === "object" && typeof s.user.then !== "function") return s;
+  throw new Error(`access: ${name} gives { user, expires } or null, at once: it is not waited for`);
+}
 const TEXT = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
 /** What a connection is told: sign in, no entry, come again (somewhere else, or later). */
 const CODES = { 401: 4401, 403: 4403 };
@@ -52,11 +61,12 @@ export async function createApp({ texts, load, files, components, where = {}, re
   if (!rules) throw new Error("server.html: one <wcs-server-access src>: what can come in, from whom");
   const definition = await load(src), access = readAccess(await load(rules.src));
   if (!access.authenticate || (access.rooms !== false && !access.connect) || !access.shape) throw new Error("access: authenticate, connect and shape are needed");
+  for (const k of ["authenticate", "connect", "begin"]) if (access[k]?.constructor.name === "AsyncFunction") throw new Error(`access: ${k} answers at once: it is not waited for (no async)`);
   const [, head, body, tail] = texts.index.match(/^([\s\S]*<body[^>]*>)([\s\S]*)(<\/body>[\s\S]*)$/);
 
   // (an attribute nobody reads is a mistake: a `readonly` misspelt would be a file anyone writes)
   for (const { tag, attrs, C } of tags) {
-    const names = tag === "wcs-state" ? ["src"] : tag === "wcs-server-access" ? ["src", "instances"] : C?.attributes;
+    const names = tag === "wcs-state" ? ["src"] : tag === "wcs-server-access" ? ["src", "instances", "unsaved"] : C?.attributes;
     if (!names) throw new Error(`server.html: <${tag}> is not a server component${typeof C === "string" ? ` here: ${C}` : ""}`);
     for (const a of Object.keys(attrs)) if (!names.includes(a)) throw new Error(`server.html: <${tag}> has no "${a}"`);
   }
@@ -83,6 +93,10 @@ export async function createApp({ texts, load, files, components, where = {}, re
   // a mistake in server.html is seen at the start, not when somebody enters the first room
   const loose = createStateHub(definition, { access }).loose(parts.flatMap((n) => bindings(n.text).filter((b) => n.C.wcBindable?.properties.some((p) => p.name === b.propName)).map((b) => b.statePathName))), alone = access.rooms === false, wide = { ...where, room: alone ? null : "room" };
   for (const { text, attrs, C } of parts) C.check?.(attrs, wide, (core) => createStateHub(definition, { access }).bind(core, Object.fromEntries(bindings(text).map((b) => [b.propName, b.statePathName]))));
+  // (a value that is gone when everybody has left is said to be one)
+  const passes = (rules.unsaved ?? "").split(",").map((p) => p.trim()).filter(Boolean), lost = loose.find((p) => !passes.includes(p)), idle = passes.find((p) => !loose.includes(p));
+  if (idle) throw new Error(`<wcs-server-access unsaved="${idle}">: it is not a shared path that nothing keeps`);
+  if (lost && !many) throw new Error(`server.html: "${lost}" is shared and nothing keeps it: it would be gone when everybody has left. Bind it to a store, or <wcs-server-access unsaved="${lost}">`);
   if (cores) for (const { attrs, C } of parts) await C.start?.(attrs, wide);
   if (many && loose.length) throw new Error(`"${loose[0]}" is shared and no database has it: with several servers each would have its own. Bind it, or <wcs-server-access instances="one">`);
   /** What the state starts with at a path. */
@@ -116,8 +130,8 @@ export async function createApp({ texts, load, files, components, where = {}, re
     let p = coming.get(name);
     if (p) return p;
     if (rooms.size + coming.size >= (access.most ?? Infinity)) {
-      // (the one left the longest, of those nobody is in)
-      const [old] = [...rooms].filter(([, x]) => !x.hub.sessions.size && !x.busy).sort((a, b) => b[1].idle - a[1].idle);
+      // (the one left the longest, of those nobody is in, nor about to be)
+      const taken = new Set([...live.values()].map((c) => c.name)), [old] = [...rooms].filter(([n, x]) => !x.hub.sessions.size && !x.busy && !taken.has(n)).sort((a, b) => b[1].idle - a[1].idle);
       if (!old) throw new Full();
       old[1].close();
       rooms.delete(old[0]);
@@ -130,10 +144,10 @@ export async function createApp({ texts, load, files, components, where = {}, re
 
   const paramsOf = (req) => new URL(req.url).searchParams;
   /** The room of a person already let in, or null. */
-  const nameFor = (s, req) => { const name = alone ? ONE : access.connect(s.user, paramsOf(req)); return typeof name === "string" && /^[\w-]{1,64}$/.test(name) ? name : null; };
+  const nameFor = (s, req) => { if (alone) return ONE; const name = access.connect(s.user, paramsOf(req)); return typeof name === "string" && ROOM.test(name) ? name : null; };
   /** The person and the room of a request: the page's and the WebSocket's alike. `status`: why not. */
   function enter(req) {
-    const s = access.authenticate(req);
+    const s = known("authenticate", access.authenticate(req));
     if (!s) return { status: 401 };
     const name = nameFor(s, req);
     return name ? { ...s, name } : { status: 403 };
@@ -144,7 +158,7 @@ export async function createApp({ texts, load, files, components, where = {}, re
     if (pathname === "/wcs-state" || doors.has(door)) return enter(req);
     if (pathname !== "/") return null;
     if (!access.begin) return enter(req);
-    const { cookie, ...s } = access.begin(req);
+    const { cookie, ...s } = known("begin", access.begin(req));
     return { ...s, cookie, name: nameFor(s, req) };
   }
   const failed = (e) => { if (e instanceof Full) return new Response(null, { status: 503 }); console.error(e); return new Response(null, { status: 500 }); };
@@ -173,8 +187,7 @@ export async function createApp({ texts, load, files, components, where = {}, re
         const r = await room(w.name);
         r.busy++;
         try {
-          await r.hub.current(w.user, { search });
-          return new Response(head + (await r.page.render({})) + tail, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...(w.cookie ? { "set-cookie": w.cookie } : {}) } });
+          return new Response(head + (await r.hub.draw(w.user, { search }, () => r.page.render({}))) + tail, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...(w.cookie ? { "set-cookie": w.cookie } : {}) } });
         } finally { r.busy--; }
       }
       const file = files.get(pathname);

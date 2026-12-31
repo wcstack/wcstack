@@ -1,11 +1,13 @@
 // Research prototype: what is kept in PostgreSQL (Amazon RDS / Aurora, Cloud SQL, Azure Database for PostgreSQL): for an app on several
 // servers at once. What was read is compared with what is there before it is written over; who else has it is told by NOTIFY.
 import pg from "pg";
-import { columnsOf, Component, declare, indexesOf, kept, NAME, refused } from "./base.mjs";
+import { columnsOf, Component, declare, indexesOf, kept, NAME, refused, textual } from "./base.mjs";
 
 const CHANNEL = "wcs_state", TYPES = { text: `text COLLATE "C"`, integer: "bigint", real: "double precision", boolean: "boolean" };
 // (`integer` is 64 bits here as in SQLite, and a number in the state)
 const types = { getTypeParser: (oid, format) => (oid === 20 ? Number : pg.types.getTypeParser(oid, format)) };
+/** How often the connection that listens is asked whether it is there (ms), and how long it may take to answer. */
+const BEAT = +(process.env.PG_BEAT ?? 10_000);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** The connections to one database, and who in this process has what of it. */
@@ -29,6 +31,8 @@ class Link {
     this.#pool = new pg.Pool({ ...this.#options, max: +(process.env.PG_CONNECTIONS ?? 8), statement_timeout: 5000, lock_timeout: 3000, query_timeout: 8000 });
     // (a connection that breaks while nobody uses it)
     this.#pool.on("error", (e) => console.error(e.message));
+    // (and one that breaks while somebody does: the query says so, but an event nobody hears would end the process)
+    this.#pool.on("connect", (c) => c.on("error", () => {}));
   }
   /** Resolves once changes of others are heard: what is read after that is not missed. */
   heard() { return (this.#heard ??= this.#listen().catch((e) => { this.#heard = undefined; throw e; })); }
@@ -45,6 +49,19 @@ class Link {
     try { await c.connect(); await c.query(`LISTEN ${CHANNEL}`); } catch (e) { over = true; c.end().catch(() => {}); throw e; }
     if (this.#ended) return c.end();
     this.#ear = c;
+    // (a connection may die without a word: a gateway that forgot it. Then nothing is heard any more, and nothing says so)
+    const beat = setInterval(async () => {
+      if (over) return clearInterval(beat);
+      let late;
+      try { await Promise.race([c.query("SELECT 1"), new Promise((_, no) => { late = setTimeout(() => no(new Error("no answer")), BEAT); })]); } catch (e) {
+        clearInterval(beat);
+        if (over) return;
+        console.error(`PostgreSQL: the connection that listens is gone: ${e.message}`);
+        lost();
+        c.connection?.stream?.destroy();
+      } finally { clearTimeout(late); }
+    }, BEAT);
+    beat.unref();
   }
   async #again() {
     for (let n = 0; !this.#ended; n++) {
@@ -60,18 +77,21 @@ class Link {
   async query(text, args) { return (await this.#pool.query(text, args)).rows; }
   /** All that `write` does, or none of it; `name`: whom it is about. */
   async together(name, member, write) {
-    let c;
+    let c, sent = false;
     try {
       c = await this.#pool.connect();
       await c.query("BEGIN");
       await write((text, args) => c.query(text, args));
       if (name) await c.query("SELECT pg_notify($1, $2)", [CHANNEL, `${this.#id} ${name}`]);
+      sent = true;
       await c.query("COMMIT");
       c.release();
     } catch (e) {
       // (a connection that is not sound any more does not go back)
       if (c) await c.query("ROLLBACK").then(() => c.release(), (x) => c.release(x));
       if (e.stale || e.reason) throw e;
+      // (it may have been saved: whoever has it here looks)
+      if (sent && name) setTimeout(() => { for (const m of this.#members.get(name) ?? []) m.changed(); }, 200);
       // two servers at once, and this one is to begin again
       if (e.code === "40P01" || e.code === "40001" || e.code === "55P03") throw { stale: true };
       throw Object.assign(e, { reason: /^2[23]/.test(e.code ?? "") ? "constraint" : "unavailable" });
@@ -131,6 +151,7 @@ export class Postgres extends Component {
   constructor(attrs, where) {
     super();
     this.#o = Postgres.check(attrs, where);
+    if (this.#o.roomColumn && typeof where.room !== "string") throw new Error("<wcs-server-postgres>: which room?");
     this.#room = this.#o.roomColumn ? where.room : null;
     this.#name = `rows ${this.#o.table} ${this.#room ?? ""}`;
     // (a table of `$remote.windows` is never read whole)
@@ -174,7 +195,7 @@ export class Postgres extends Component {
   save({ put, del }) {
     const { link, table, key, cols, names, roomColumn } = this.#o;
     // (what is no text to PostgreSQL)
-    if (put.some(({ row }) => names.some((n) => typeof row[n] === "string" && (row[n].includes("\0") || !row[n].isWellFormed())))) throw refused("constraint");
+    if (put.some(({ row }) => !textual(row, names))) throw refused("constraint");
     return this.#turns.take(async () => {
       const came = new Map();
       try {
@@ -215,38 +236,39 @@ export class Postgres extends Component {
   close() { this.#closed = true; this.#o.link.leave(this.#name, this); }
 }
 
-/** `<wcs-server-session url-env days max>`: as with `path`, in the table `wcs_session`. */
+/** `<wcs-server-session url-env table days max>`: as with `path`, in a table of this app's own: another app in the same database would read it, and tidy it away. */
 export class PostgresSession extends Component {
   static many = true;
-  static attributes = ["url-env", "days", "max"];
+  static attributes = ["url-env", "table", "days", "max"];
   static wcBindable = declare(["value"], ["value"]);
   static stores = { value: "save" };
-  static check({ "url-env": env, days = "30", max = "262144" }, { room }) {
+  static check({ "url-env": env, table, days = "30", max = "262144" }, { room }) {
     if (!room) throw new Error("<wcs-server-session>: this app has no rooms");
+    if (!NAME.test(table ?? "")) throw new Error("<wcs-server-session url-env>: table= names a table of this app's own");
     if (![+days, +max].every((n) => n > 0)) throw new Error("<wcs-server-session>: days and max are numbers");
-    return { link: Link.of("wcs-server-session", env), days: +days, max: +max };
+    return { link: Link.of("wcs-server-session", env), table, days: +days, max: +max };
   }
   static #here = new Set();
   static async start(attrs, where) {
-    const { link, days } = PostgresSession.check(attrs, where);
-    await link.make(["CREATE TABLE IF NOT EXISTS wcs_session (id text NOT NULL, name text NOT NULL, value text NOT NULL, used timestamptz NOT NULL, PRIMARY KEY (id, name))", "CREATE INDEX IF NOT EXISTS wcs_session_used ON wcs_session (used)"]);
+    const { link, table, days } = PostgresSession.check(attrs, where);
+    await link.make([`CREATE TABLE IF NOT EXISTS ${table} (id text NOT NULL, name text NOT NULL, value text NOT NULL, used timestamptz NOT NULL, PRIMARY KEY (id, name))`, `CREATE INDEX IF NOT EXISTS ${table}_used ON ${table} (used)`]);
     const tidy = async () => {
       // (first those that are here, however long: only what nobody is in is forgotten)
-      const here = [...PostgresSession.#here].filter((s) => s.#link === link);
-      await link.query("UPDATE wcs_session SET used = now() WHERE (id, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))", [here.map((s) => s.#room), here.map((s) => s.#name)]);
-      await link.query("DELETE FROM wcs_session WHERE used <= now() - make_interval(secs => $1)", [days * 86400]);
+      const here = [...PostgresSession.#here].filter((s) => s.#link === link && s.#table === table);
+      await link.query(`UPDATE ${table} SET used = now() WHERE (id, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))`, [here.map((s) => s.#room), here.map((s) => s.#name)]);
+      await link.query(`DELETE FROM ${table} WHERE used <= now() - make_interval(secs => $1)`, [days * 86400]);
     };
     await tidy();
     setInterval(() => tidy().catch((e) => console.error(e.message)), Math.min(3600_000, days * 86400_000 / 4)).unref();
   }
   static end = Link.end;
-  #link; #room; #name; #max; #first; #fits; #days; #text = null; #turns = new Turns(); #closed = false;
+  #link; #table; #room; #name; #max; #first; #fits; #days; #text = null; #turns = new Turns(); #closed = false;
   ready;
   constructor(attrs, where) {
     super();
     const o = PostgresSession.check(attrs, where), { hub, bound, first } = where;
     if (!bound?.value) throw new Error("<wcs-server-session>: data-wcs=\"value: …\"");
-    [this.#link, this.#max, this.#days, this.#room, this.#name] = [o.link, o.max, o.days, where.room, bound.value];
+    [this.#link, this.#table, this.#max, this.#days, this.#room, this.#name] = [o.link, o.table, o.max, o.days, where.room, bound.value];
     this.#first = first?.(this.#name);
     this.#fits = (v) => hub?.fits(this.#name, v) ?? true;
     this.#link.join(this.#key, this);
@@ -255,15 +277,15 @@ export class PostgresSession extends Component {
       await this.#link.heard();
       await this.#turns.take(async () => {
         const id = [this.#room, this.#name];
-        await this.#link.query("DELETE FROM wcs_session WHERE id = $1 AND name = $2 AND used <= now() - make_interval(secs => $3)", [...id, this.#days * 86400]);
-        this.#text = (await this.#link.query("UPDATE wcs_session SET used = now() WHERE id = $1 AND name = $2 RETURNING value", id))[0]?.value ?? null;
+        await this.#link.query(`DELETE FROM ${this.#table} WHERE id = $1 AND name = $2 AND used <= now() - make_interval(secs => $3)`, [...id, this.#days * 86400]);
+        this.#text = (await this.#link.query(`UPDATE ${this.#table} SET used = now() WHERE id = $1 AND name = $2 RETURNING value`, id))[0]?.value ?? null;
       });
     })();
   }
-  get #key() { return `session ${this.#room} ${this.#name}`; }
+  get #key() { return `session ${this.#table} ${this.#room} ${this.#name}`; }
   changed() {
     this.#turns.take(async () => {
-      const now = (await this.#link.query("SELECT value FROM wcs_session WHERE id = $1 AND name = $2", [this.#room, this.#name]))[0]?.value ?? null;
+      const now = (await this.#link.query(`SELECT value FROM ${this.#table} WHERE id = $1 AND name = $2`, [this.#room, this.#name]))[0]?.value ?? null;
       if (this.#closed || now === null || now === this.#text) return;
       this.#text = now;
       this.tell("value", this.value);
@@ -278,12 +300,12 @@ export class PostgresSession extends Component {
       if (text === this.#text) return;
       try {
         await this.#link.together(this.#key, this, async (q) => {
-          const id = [this.#room, this.#name], now = (await q("SELECT value FROM wcs_session WHERE id = $1 AND name = $2 FOR UPDATE", id)).rows[0]?.value ?? null;
+          const id = [this.#room, this.#name], now = (await q(`SELECT value FROM ${this.#table} WHERE id = $1 AND name = $2 FOR UPDATE`, id)).rows[0]?.value ?? null;
           const other = (found) => { this.#text = found; const value = this.value; return { stale: true, ...(value === undefined ? {} : { value }) }; };
           if (now !== null && now !== this.#text) throw other(now);
-          if (text === null) await q("DELETE FROM wcs_session WHERE id = $1 AND name = $2", id);
-          else if (now !== null) await q("UPDATE wcs_session SET value = $3, used = now() WHERE id = $1 AND name = $2", [...id, text]);
-          else if (!(await q("INSERT INTO wcs_session VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING", [...id, text])).rowCount) throw other((await q("SELECT value FROM wcs_session WHERE id = $1 AND name = $2", id)).rows[0]?.value ?? null);
+          if (text === null) await q(`DELETE FROM ${this.#table} WHERE id = $1 AND name = $2`, id);
+          else if (now !== null) await q(`UPDATE ${this.#table} SET value = $3, used = now() WHERE id = $1 AND name = $2`, [...id, text]);
+          else if (!(await q(`INSERT INTO ${this.#table} VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING`, [...id, text])).rowCount) throw other((await q(`SELECT value FROM ${this.#table} WHERE id = $1 AND name = $2`, id)).rows[0]?.value ?? null);
         });
       } catch (e) { if (e.reason === "unavailable") setTimeout(() => this.changed(), 200); throw e; }
       this.#text = text;

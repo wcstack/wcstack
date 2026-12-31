@@ -17,7 +17,7 @@ export default {
   }),
   // what: a shared path without a rule is read-only
   write: {
-    "cards.*": { add: ({ user, next }) => next.owner === user.id, change: mine, remove: ({ user, row }) => row.owner === user.id || user.role === "admin" || "ほかの人のカードは消せません", move: true },
+    "cards.*": { add: ({ user, next }) => next.owner === user.id, change: mine, remove: ({ user, row }) => row.owner === user.id || user.role === "admin" || "ほかの人のカードは消せません" },
     "cards.*.done": true,
     "cards.*.owner": false,
     notice: ({ user }) => user.role === "admin" || "お知らせは管理者だけが書けます",

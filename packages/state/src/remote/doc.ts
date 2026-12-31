@@ -95,6 +95,27 @@ export function apply(doc: any, op: Op): boolean {
 
 export const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
+/** What is at `at` in `doc`; undefined: nothing, or its row is gone. */
+export function valueAt(doc: any, at: readonly Step[]): unknown {
+  for (const s of at) {
+    const k = key(doc, s);
+    if (k === undefined || doc === null || typeof doc !== "object" || !Object.hasOwn(doc, k)) return undefined;
+    doc = doc[k];
+  }
+  return doc;
+}
+/** A short mark of a value: two are the same when their marks are, whatever order their fields were written in. Not a secret, and no proof. */
+export function mark(v: unknown): string {
+  const text = JSON.stringify(v, (_, x) => (x !== null && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)) ?? "";
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `${text.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+/** What `ops` were made on, in marks: the value each writes over, the keys each list had. */
+export const marks = (doc: any, ops: readonly Op[]): string[] => ops.map((o) => { const v = valueAt(doc, o[1]); return mark(o[0] === "~" && Array.isArray(v) ? v.map((r) => r?.[o[2]]) : v); });
+
 /** Why a value cannot cross as JSON (its path), or undefined. */
 export function notJson(v: unknown, at = ""): string | undefined {
   if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) return;

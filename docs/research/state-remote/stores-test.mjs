@@ -68,7 +68,7 @@ async function run(i) {
       const seq = ++p.seq, go = () => p.s.push(p.id, seq, structuredClone(ops));
       const first = Promise.resolve(go());
       // sent again, as after a cut
-      if (R(3) === 0) all.push(first.then(async (r) => { const again = await go(); if (!again.ok || !again.again) bad("sent again: another answer", r, again); }));
+      if (R(3) === 0) all.push(first.then(async (r) => { const again = await go(); if (r.ok ? !again.ok || !again.again : again.ok || again.reason !== r.reason) bad("sent again: another answer", r, again); }));
       watch(x, () => first);
     } else if (way === 4) watch(x, () => p.s.call("both", x));
     else if (way === 5) watch(x, () => p.s.call("late", x));

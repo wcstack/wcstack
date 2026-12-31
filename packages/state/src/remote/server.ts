@@ -17,7 +17,7 @@ import { recursion } from "../features/recursion";
 import { temporal } from "../features/temporal";
 import { raiseError } from "../parser/raiseError";
 import { explain, render } from "../diagnostics/explain";
-import { changes, clone, type Op } from "./doc";
+import { changes, clone, mark, marks, merge, valueAt, type ListOp, type Op } from "./doc";
 import { Replica, patternOf } from "./replica";
 import { dig, plant, under } from "./paths";
 import { after, commandsOf, Judge, type Access, type Command } from "./access";
@@ -50,11 +50,11 @@ export class StateSession extends EventTarget {
   get "patch"(): null { return null; }
   // the three ways in. Each hands what came to the boundary first: the hub takes only what that made.
   "open"(page: unknown, at: unknown): unknown { return this.hub.take(this, () => this.hub.boundary.open(page, at)); }
-  "push"(page: unknown, seq: unknown, ops: unknown): unknown {
+  "push"(page: unknown, seq: unknown, ops: unknown, was?: unknown): unknown {
     // (the page is told, and puts its own change back)
     const told = (e: unknown): unknown => { if (e instanceof Refusal) return { "ok": false, "reason": e.message }; throw e; };
     try {
-      const r = this.hub.take(this, () => this.hub.boundary.push(page, seq, ops));
+      const r = this.hub.take(this, () => this.hub.boundary.push(page, seq, ops, was));
       return isPromise(r) ? r.catch(told) : r;
     } catch (e) { return told(e); }
   }
@@ -163,6 +163,12 @@ export class StateHub {
   /** The definition with the shared part as it is now, for the page a server draws. One object, refreshed. */
   private readonly drawn: Record<string, any>;
   private readonly acked = new Map<string, number>();
+  /** What was refused of late, by page: one whose link was cut before it was told hears it when it is back. */
+  private readonly refused = new Map<string, [seq: number, reason: string][]>();
+  /** Pages are drawn one after another: `drawn` is one object, and has one person's profile in it at a time. */
+  private drawing: Promise<unknown> = Promise.resolve();
+  /** Tables that could not be read for a page: asked again in a moment. */
+  private readonly behind = new Set<Table>();
   readonly boundary: Boundary;
   private readonly commands: Map<string, Command>;
   private readonly judge: Judge;
@@ -228,9 +234,15 @@ export class StateHub {
     } };
     return this.transact(job, () => out);
   }
+  /** The page of `user`, drawn by `render` from `current(user, more)`, which nobody else touches until it is done. */
+  "draw"<R>(user: unknown, more: object | undefined, render: () => R | Promise<R>): Promise<R> {
+    const r = this.drawing.then(async () => { await this["current"](user, more); return render(); });
+    this.drawing = r.catch(() => {});
+    return r;
+  }
   /**
    * What `compile(html, { states: { "/state.js": hub.current() } })` of @wcstack/server-lite draws: call it before each
-   * render (a render copies the object as it starts). The status path carries where the page is in the changes, and `more`:
+   * render, and one render at a time (`draw` sees to both). The status path carries where the page is in the changes, and `more`:
    * what the page finds in its own address, and a server that draws it cannot.
    */
   "current"(user?: unknown, more?: object): any {
@@ -243,9 +255,9 @@ export class StateHub {
       const r = T.find(this.boundary.query(l, clone(this["read"]((s) => s[w["query"]]))), !!w["total"]);
       if (isPromise(r)) all.push(r.then(put)); else put(r);
     }
-    return all.length ? Promise.all(all).then(() => this.draw(user, more)) : this.draw(user, more);
+    return all.length ? Promise.all(all).then(() => this.fresh(user, more)) : this.fresh(user, more);
   }
-  private draw(user: unknown, more?: object): Record<string, any> {
+  private fresh(user: unknown, more?: object): Record<string, any> {
     const paths = this.rep.paths, d = this.drawn;
     for (const p of paths.fixed) if (!this.windowed.has(p)) plant(d, p, clone(dig(this.rep.agreed, p)));
     for (const u of paths.partial) for (const r of dig(this.rep.agreed, u.list) ?? []) {
@@ -300,7 +312,7 @@ export class StateHub {
         const T: Table = { list: path, key: this.rep.paths.keyed.get(path)!, total: w["total"] ?? null, ask: w["query"],
           find: (q, total) => core[rows["find"]](q, total), get: (k) => core[rows["get"]](k), save: (c, undo) => core[rows["save"]](c, !!undo) };
         this.tables.set(path, T);
-        const on = (): void => { try { const r = this.transact({ ahead: null, beside: [], who: null, seq: 0, ops: () => [], told: T }, () => null); if (isPromise(r)) r.catch((e) => console.error(e)); } catch (e) { console.error(e); } };
+        const on = (): void => this.told(T);
         core.addEventListener(prop["event"], on);
         off.push(() => { core.removeEventListener(prop["event"], on); this.tables.delete(path); });
         continue;
@@ -385,19 +397,22 @@ export class StateHub {
     s.asked.clear();
     s.page = who;
     s.id = id;
-    const user = this.profile(s.user);
+    const user = this.profile(s.user), refused = this.refused.get(who) ?? [];
     if (at?.[0] === this.run && at[1] <= this.rev && at[1] >= this.rev - this.log.length) {
-      return { "run": this.run, "rev": this.rev, "patches": this.log.slice(this.log.length - (this.rev - at[1])).map((p) => ({ ...p, "client": null })), "acked": this.acked.get(who) ?? 0, "user": user };
+      return { "run": this.run, "rev": this.rev, "patches": this.log.slice(this.log.length - (this.rev - at[1])).map((p) => ({ ...p, "client": null })), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
     }
-    return { "run": this.run, "rev": this.rev, "state": Object.fromEntries(Object.entries(clone(this.rep.agreed)).filter(([k]) => !this.windowed.has(k))), "acked": this.acked.get(who) ?? 0, "user": user };
+    return { "run": this.run, "rev": this.rev, "state": Object.fromEntries(Object.entries(clone(this.rep.agreed)).filter(([k]) => !this.windowed.has(k))), "acked": this.acked.get(who) ?? 0, "refused": refused, "user": user };
   }
   private look(s: StateSession, { list, query }: Look): unknown {
     s.asked.set(list, query);
     return this.transact({ ahead: null, beside: [], who: null, seq: 0, ops: () => [], look: { s, list, query } }, () => null);
   }
-  private push(s: StateSession, { page, seq, ops }: Push): unknown {
+  private push(s: StateSession, { page, seq, ops, was }: Push): unknown {
     const who = s.scope(page), key = `${who}/${seq}`;
-    if ((this.acked.get(who) ?? 0) >= seq) return { "ok": true, "again": true };
+    if ((this.acked.get(who) ?? 0) >= seq) {
+      const why = this.refused.get(who)?.find(([n]) => n === seq);
+      return why ? { "ok": false, "reason": why[1] } : { "ok": true, "again": true };
+    }
     // (sent again after a cut while it is being saved: the same job)
     const same = this.flying.get(key);
     if (same) return same;
@@ -405,7 +420,7 @@ export class StateHub {
       if (s.revoked) throw new Refusal("the session is closed");
       let does: Op[] | string;
       // (a rule that throws refuses)
-      try { does = this.refuse(base, ops as Op[], s.user); } catch (e) { console.error(e); does = "refused"; }
+      try { does = this.refuse(base, was ? this.left(base, ops as Op[], was) : ops as Op[], s.user); } catch (e) { if (e instanceof Refusal) throw e; console.error(e); does = "refused"; }
       if (typeof does === "string") throw new Refusal(does);
       return does;
     } }, () => ({ "ok": true }));
@@ -415,6 +430,49 @@ export class StateHub {
       r.then(gone, gone);
     }
     return r;
+  }
+  /**
+   * What is still to be done of a change that another run of the server, or another server, may have saved: its answer never came. What
+   * is there already is not done twice, and what somebody else wrote since is not written over.
+   */
+  private left(base: any, ops: Op[], was: string[]): Op[] {
+    const now = marks(base, ops);
+    return ops.flatMap((op, i): Op[] => {
+      if (op[0] === "~") {
+        const list = valueAt(base, op[1]), has = new Set(Array.isArray(list) ? list.map((r) => r?.[op[2]]) : []), put = op[4].filter(([, r]) => !has.has(r[op[2]]));
+        return [op[5] && now[i] === was[i] ? ["~", op[1], op[2], op[3], put, op[5]] : ["~", op[1], op[2], op[3], put]];
+      }
+      if (now[i] === was[i]) return [op];
+      // (its row is gone: a remove wins)
+      if (now[i] === mark(op[2]) || valueAt(base, op[1].slice(0, -1)) === undefined) return [];
+      throw new Refusal(`changed by somebody else meanwhile: ${patternOf(op[1])}`);
+    });
+  }
+  /**
+   * A list saved row by row has the order of its store: a new row is the last one, for everybody and from the start, and rows
+   * are not moved. (Said to be done, it would be gone with the next start.)
+   */
+  private placed(base: any, ops: Op[]): Op[] {
+    let doc = base, other = false;
+    const out = ops.flatMap((op): Op[] => {
+      const path = patternOf(op[1]), rows = this.stores.some((s) => s.saveRows && s.path === path);
+      if (!rows && !this.windowed.has(path)) { doc = after(doc, [op]); return [op]; }
+      const k = this.rep.paths.keyed.get(path)!, old = valueAt(doc, op[1]);
+      if (!Array.isArray(old)) { doc = after(doc, [op]); return [op]; }
+      const mine: Op[] = op[0] === "=" && Array.isArray(op[2]) ? changes(op[1], k, old, op[2]) : [op];
+      const set = mine.map((o): Op => {
+        if (o[0] !== "~" || o[1].length !== op[1].length) return o;
+        const gone = new Set(o[3]), kept = old.filter((r: any) => !gone.has(r[k]));
+        if (o[5] && merge(kept, ["~", o[1], k, [], [], o[5]]).some((r, i) => r !== kept[i])) throw new Refusal(`the order is the database's: ${path}`);
+        if (!rows) return o[5] ? o.slice(0, 5) as ListOp : o;
+        let last: unknown = kept.at(-1)?.[k] ?? null;
+        return ["~", o[1], k, o[3], o[4].map(([, r]) => { const at: [unknown, any] = [last, r]; last = r[k]; return at; })];
+      });
+      doc = after(doc, set);
+      other = true;
+      return set;
+    });
+    return other && json(out) !== json(ops) ? out : ops;
   }
   /** The operations that do something, or why they may not be done. */
   private refuse(base: any, ops: Op[], user: unknown): Op[] | string {
@@ -514,6 +572,7 @@ export class StateHub {
     // what takes back what the stores were given for this job
     const saved = new Map<Store | Table, () => unknown>();
     let ops: Op[], loaded!: Map<Table, Map<unknown, any>>;
+    let elsewhere = false;
     const last = new Map<Store, string>();
     let touched = new Map<Table, Touched | null>(), moved!: Map<Store, number>;
     for (let tries = 1; ; tries++) {
@@ -529,7 +588,9 @@ export class StateHub {
           // (a row no rule can see is not judged as if it were not there)
           if (base[T.list].length !== rows.size) throw new Error(`"${T.list}": a stored row is not as access.shape says`);
         }
-        ops = own ? this.settled(base, own) : job.ops(base);
+        const said = own ? this.settled(base, own) : job.ops(base);
+        ops = this.placed(base, said);
+        elsewhere = ops !== said;
         const doc = after(base, ops), hit = (p: string): boolean => ops.some((o) => { const q = patternOf(o[1]); return under(q, p) || under(p, q); }) || job.beside.some((q) => under(q, p));
         for (const st of this.stores) {
           if (!hit(st.path)) continue;
@@ -582,12 +643,14 @@ export class StateHub {
           }
           if (isStore(at)) {
             if ("value" in e) { saved.delete(at); last.delete(at); this.reload(at, e["value"]); }
-            else if (at.saveRows && moved.get(at) === at.moved) this.reload(at, at.read());
+            // (told of a change meanwhile or not: it has read once more since, and does not say so)
+            else if (at.saveRows) this.reload(at, at.read());
           }
           continue;
         }
         // two stores, and the second refused: the first goes back
         for (const [st, undo] of saved) yield* this.undo(st, undo);
+        if (at && isStore(at) && at.saveRows && e?.["stale"] === true) this.reload(at, at.read());
         this.back(job);
         if (e instanceof Refusal) this.end(job, e);
         else if (at) { console.error(e); this.end(job, new NotSaved(typeof e?.["reason"] === "string" ? e["reason"] : e?.["stale"] === true ? "busy" : "failed")); }
@@ -603,7 +666,7 @@ export class StateHub {
       const first = this.mine.values().next().value === job;
       this.mine.delete(job);
       if (job.ahead) {
-        if (ops.length) this.commit(shared, null, 0, more, () => { if (!first || loaded.size) this.rep.show(this.view(), ops); });
+        if (ops.length) this.commit(shared, null, 0, more, () => { if (!first || loaded.size || elsewhere) this.rep.show(this.view(), ops); });
       } else {
         // (a Core that answers at once comes after this change, not before it)
         this.commit(shared, job.who, job.seq, more, () => { if (this.mine.size) this.rep.show(this.view(), shared); else for (const op of shared) this.rep.play(op); });
@@ -703,7 +766,7 @@ export class StateHub {
             // (pages of one search differ by their place in it only: it is counted once)
             if (totals.has(where)) got.total = totals.get(where)!; else totals.set(where, got.total);
             known.set(w.id, got);
-          } catch (e) { console.error(e); known.set(w.id, null); }
+          } catch (e) { console.error(e); known.set(w.id, null); this.later(T); }
         }
         const now = known.get(w.id);
         if (!now) continue;
@@ -715,6 +778,20 @@ export class StateHub {
       }
     }
     return out;
+  }
+  /** A page has other rows than it should, and does not know: once more, until they can be read. */
+  private later(T: Table): void {
+    if (this.behind.has(T)) return;
+    this.behind.add(T);
+    const timer: any = setTimeout(() => {
+      this.behind.delete(T);
+      if (this.tables.get(T.list) === T && this.sessions.size) this.told(T);
+    }, 1000);
+    timer.unref?.();
+  }
+  /** What a table has may be something else by now. */
+  private told(T: Table): void {
+    try { const r = this.transact({ ahead: null, beside: [], who: null, seq: 0, ops: () => [], told: T }, () => null); if (isPromise(r)) r.catch((e) => console.error(e)); } catch (e) { console.error(e); }
   }
   private sendRows(more: Map<StateSession, Op[]>): void { for (const [s, win] of more) s.dispatchEvent(new CustomEvent("wcs-state:patch", { detail: { "rev": this.rev, "win": win } })); }
   /** `state.$remoteRows("cards")`: a table for the server's own code (a method, `$on`, a command's `run`). */
@@ -734,7 +811,16 @@ export class StateHub {
     };
   }
   private end(job: Job, error: unknown): void {
-    if (job.who !== null) this.acked.set(job.who, Math.max(job.seq, this.acked.get(job.who) ?? 0));
+    if (job.who !== null) {
+      this.acked.set(job.who, Math.max(job.seq, this.acked.get(job.who) ?? 0));
+      if (error !== null) {
+        const all = [...(this.refused.get(job.who) ?? []), [job.seq, error instanceof Refusal ? error.message : "failed"] as [number, string]].slice(-20);
+        // (the page heard of last is the last one here)
+        this.refused.delete(job.who);
+        this.refused.set(job.who, all);
+        if (this.refused.size > 1000) this.refused.delete(this.refused.keys().next().value!);
+      }
+    }
     job.done(error);
   }
   /** What the engine should show: what is agreed, and on top what the server's own code wrote that is not saved yet. */

@@ -28,6 +28,8 @@ npm test                           # playwright が必要
 | `mode: "single"` | ブラウザごとに1つの状態。`authenticate` も `connect` も要らない（下の「シングルモード」） |
 | `rooms: false` | 部屋に分けない。`connect` は要らない |
 
+`authenticate`、`connect`、`begin` は `async` にできません。書くと起動しません。`authenticate` がPromiseや決まりと違う形を返したときは、サインインしていない人として通さず、エラーにします。
+
 規則は `packages/state/src/remote/access.ts` が、変更の前と後の値を比べて当てはめます。
 
 ```bash
@@ -35,6 +37,7 @@ npm run test:board   # 実ブラウザ。playwright が必要
 npm run test:rules   # 乱数で作った不正な変更
 npm run test:boundary  # 生の通信のあらゆる場所を、危険な値に置き換える
 npm run test:stores  # 遅い、断る、外から書かれるデータベース
+npm run test:defects # レビューで見つかった不具合が戻っていないか。DATABASE_URL があればPostgreSQLの分も
 npm run test:cage    # サーバーのプロセスの中から何ができるか
 ```
 
@@ -75,7 +78,7 @@ export default {
 - つないだパスの値を、ブラウザごと（部屋に分けたアプリでは部屋ごと）に1行で、SQLiteの表に保存します。見ただけの人の行は作りません。
 - `days` の間、誰も来なかった行は消します。起動時と、動いている間は最大1時間おきに調べます。使用中の状態は消しません。
 - `state.js` に項目を足した後は、保存した値にない項目を初期値で補います。`access.js` の形に合わなくなった値は使わず、初期値から始めてログに残します。
-- `path` の代わりに `url-env="DATABASE_URL"` と書くと、PostgreSQLに保存します。何台のサーバーからでも使えます。
+- `path` の代わりに `url-env="DATABASE_URL"` と書くと、PostgreSQLに保存します。このときは表の名前（`table`）も必要です。同じデータベースを使う別のアプリと混ざらないようにするためです。何台のサーバーからでも使えます。
 - 同じファイルを2つのプロセスで使えます。同時に変えたときは、先に書かれた値の上に変更をやり直します。
 - 1件の上限は `max`（既定 262,144 バイト）です。
 - 残すべき記録は入れません。`cart/` では、注文を `<wcs-server-sqlite>` の別の表に保存します。
@@ -104,7 +107,7 @@ npm run test:cart    # 実ブラウザ。playwright が必要
 | `<wcs-server-sqlite>` | `rows` | `rows` | `path`, `table`, `key`, `columns`, `index`, `room-column`, `shared`, `poll` |
 | `<wcs-server-postgres>` | `rows` | `rows` | `url-env`, `table`, `key`, `columns`, `index`, `room-column`, `shared` |
 | `<wcs-server-file>` | `value` | `value` | `path`, `type`（`json` か `text`）, `readonly`, `max`, `poll` |
-| `<wcs-server-session>` | `value` | `value` | `path` か `url-env`, `days`, `max`, `poll` |
+| `<wcs-server-session>` | `value` | `value` | `path` か、`url-env` と `table`, `days`, `max`, `poll` |
 | `<wcs-server-uploads>` | `files` | なし | `path`, `url`, `accept`, `max`, `max-files`, `max-total`, `poll`。ストレージに置くときは `bucket-env`, `url-env` か `path`, `table` |
 | `<wcs-server-directory>` | `files` | なし | `path`, `url`, `accept`, `max-files`, `poll` |
 | `<wcs-server-env>` | `value` | なし | `name`, `type`（`text`、`number`、`flag`）, `default`, `public` |
@@ -115,12 +118,25 @@ npm run test:cart    # 実ブラウザ。playwright が必要
 
 ## 保存できた変更だけを配る
 
+共有するパスには、保存先が必要です。どの部品にもつないでいないパスがあると起動しません。消えてよい値は、`server.html` に名前を書きます。
+
+```html
+<wcs-server-access src="./access.js" unsaved="cleanedAt"></wcs-server-access>
+```
+
 変更は、ページのものもサーバー自身のものも1列に並び、1つずつ「判定、保存、配信」の順に進みます。
 
 - データベースが断った変更は、それをしたページだけに理由（`sync.error`）が返り、ほかのページには何も届きません。
 - メソッドの中の書き込みは、すべて保存されるか、すべてなかったことになります。`await` の後で書くときは、`run` に渡る `write` を使います。
 - Webhookは、保存できたら204、データベースが断ったら422、保存先が使えなければ503を返します。
 - 外部のプログラムが先に書いていたら、その内容を読み直し、その上に変更をやり直してから保存します。
+
+データベースに行ごとに保存する一覧では、行の順番はデータベースが決めます。新しい行は最後に付き、行を動かす変更は断ります。好きな順番に並べたいときは、位置の列を作り、その値で並べ替えて表示します。
+
+接続が切れている間の変更は、つなぎ直したときに送り直します。
+
+- もう保存されていた変更は、もう一度は行いません。断られていた変更には、同じ理由が返ります。
+- 切れている間にほかの人が同じ項目を変えていたら、上書きせずに断り、`sync.error` に理由を出します。
 
 別の保存先が後で断ったときは、保存した分を取り消すため、`save(変更, true)` が呼ばれます（行ごとの保存の場合）。
 
@@ -263,13 +279,14 @@ Bunには権限の仕組みがありません。そのため `CAGE=outside` を�
 
 ```html
 <wcs-server-postgres url-env="DATABASE_URL" table="orders" columns="…" room-column="cart" data-wcs="rows: orders"></wcs-server-postgres>
-<wcs-server-session url-env="DATABASE_URL" days="30" data-wcs="value: cart"></wcs-server-session>
+<wcs-server-session url-env="DATABASE_URL" table="cart_session" days="30" data-wcs="value: cart"></wcs-server-session>
 ```
 
 - 別のサーバーでの変更は、PostgreSQLの `NOTIFY` で届きます。同時に変えたときの行の順番は、データベースのものにそろえます。
 - 保存先のないパスを共有していると、サーバーごとに値が違ってしまうので、起動しません。サーバーのディスクに保存するタグと `<wcs-server-schedule>` も同じです。定期実行は、クラウドのスケジューラーから `<wcs-server-webhook>` を呼びます。
 - 1台だけで動かすなら、`<wcs-server-access instances="one">` と書くと、これらも使えます。
 - クラウドのコンテナのディスクは、入れ替えのたびに消えます。Cloud Run、ECS、Container Appsの上では、ディスクに保存するタグがあると起動しません。消えないディスクを付けたときだけ、`DATA_STAYS=1` とします。
+- 通知の接続は10秒ごと（`PG_BEAT`、ミリ秒）に確かめ、切れていたらつなぎ直して読み直します。
 - 接続の数は、1台につき最大で `PG_CONNECTIONS` + 1 です。
 - 止めるとき（SIGTERM）は、保存を待ってから接続を閉じます。画面は別のサーバーへ自動でつなぎ直します。
 - 稼働の確認は `/wcs-health` です。
@@ -282,7 +299,8 @@ cd worker && npx wrangler dev            # 配置は npx wrangler deploy
 ```
 
 - 部屋（シングルモードではブラウザ）ごとにDurable Objectが1つです。サインインの確認は、手前のWorkerがします。
-- 誰も操作しなければ約10秒で休止します。画面の接続は残り、次の操作で戻ります。
+- 誰も操作しなければ約10秒で休止します。画面の接続は残り、次の操作で戻ります。`unsaved` のパスがある部屋は、休むと値が消えるので、誰かがつないでいる間は休止しません。
+- 休止していても、`<wcs-server-schedule>` と、期限の切れたセッションの片付けは、時刻が来れば動きます。
 - `<wcs-server-sqlite>`、`<wcs-server-session>`、`<wcs-server-file>` は、`path` の書き方を変えずに、Durable Objectの中に保存します。
 - `<wcs-server-uploads>` は、`bucket-env` にR2のバインディングの名前を書いて使います。1件の上限は12 MiBです。
 - `<wcs-server-directory>` と `<wcs-server-postgres>` は使えません。`<wcs-server-schedule>` の `at` はUTCです。
@@ -337,7 +355,8 @@ npm run test:cloudflare                             # wrangler が必要
 - `paths` で丸ごと共有した一覧は、全行をメモリーに置きます。大きな表には `windows` を使います。
 - `contains` の検索と件数は、データベースが表を端から数えます。100万行では検索が約0.1秒、最初の件数が約13ミリ秒かかります。
 - 変更の後に条件へ入ったり外れたりする行があると、違う条件ごとに1回ずつ問い合わせ直します。
-- 並べ替えの位置を自分で決める（ドラッグで行を動かす）ことは、大きな表ではできません。
+- 並べ替えの位置を自分で決める（ドラッグで行を動かす）ことは、データベースに行ごとに保存する一覧ではできません。
+- 行を足した返事が届く前に接続が切れ、つなぎ直すまでにほかの人がその行を消すと、送り直しでその行が戻ります。
 - 同じ行の同じ列を外部のプログラムと同時に変えると、後の書き込みが残ります。別の行や列なら両方残ります。
 - `<wcs-server-file>` は、確かめてから置き換えるまでの一瞬に外から書かれると、その内容を失います。ファイルに排他の仕組みがないためです。
 - サーバーを何台にもできるのは、保存先がすべてPostgreSQLのときだけです。

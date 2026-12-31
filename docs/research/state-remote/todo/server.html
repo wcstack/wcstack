@@ -1,6 +1,7 @@
 <!-- runs on the server; never sent to a browser -->
 <wcs-state src="./state.js"></wcs-state>
-<wcs-server-access src="./access.js"></wcs-server-access>
+<!-- (when it was tidied last: known until the server stops) -->
+<wcs-server-access src="./access.js" unsaved="cleanedAt"></wcs-server-access>
 <wcs-server-sqlite path="./data/todo.db" table="todo" key="id" columns="id text, title text check(length(title) > 0), done boolean"
   data-wcs="rows: items"></wcs-server-sqlite>
 <wcs-server-schedule at="03:00" data-wcs="eventToken.fired: cleanup"></wcs-server-schedule>

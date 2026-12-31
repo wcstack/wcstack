@@ -9,7 +9,7 @@ export default {
   },
   items: [], cleanedAt: null, sync: null,
   draft: "", show: "all",
-  get left() { return this.items.filter((r) => !r.done).length; },
+  get left() { return this.$getAll("items.*.done").filter((done) => !done).length; },
   add() {
     if (!this.draft.trim()) return;
     this.items = this.items.concat({ id: crypto.randomUUID(), title: this.draft.trim(), done: false });

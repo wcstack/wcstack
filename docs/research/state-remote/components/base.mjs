@@ -9,6 +9,8 @@ export const filled = (first, v) => {
   return Object.fromEntries([...new Set([...Object.keys(first), ...Object.keys(v)])].map((k) => [k, Object.hasOwn(v, k) ? filled(first[k], v[k]) : first[k]]));
 };
 
+/** Whether a database keeps these as they are: a NUL ends a text in one of them, and half a character is no text to another. (What a page sends is looked at before; this is for the server's own.) */
+export const textual = (row, names) => names.every((n) => typeof row[n] !== "string" || (!row[n].includes("\0") && row[n].isWellFormed()));
 /** `columns=`: a name, a type, and what SQL says of it. */
 export const columnsOf = (text) => text.split(/,(?![^(]*\))/).map((c) => { const [name, type, ...rest] = c.trim().split(/\s+/); return { name, type, rest: rest.join(" "), bool: type === "boolean" }; });
 /** `index="name; kind, name"`. */

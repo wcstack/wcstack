@@ -6,7 +6,7 @@
 import type { Engine } from "../engine";
 import { chain, first, hooks, known, type Feature } from "../hooks";
 import { raiseError } from "../parser/raiseError";
-import { apply, clone, type Op } from "../remote/doc";
+import { apply, clone, marks, type Op } from "../remote/doc";
 import { Replica } from "../remote/replica";
 
 /** The server's Core as its declaration names it (remote/server.ts StateSession). */
@@ -18,6 +18,8 @@ export const DECLARATION = {
 export interface Link { invoke(name: string, ...args: unknown[]): Promise<any>; close(): void }
 export type Connect = (url: string, declaration: typeof DECLARATION, onPatch: (p: any) => void, onClose: (code?: number) => void) => Link;
 let connect: Connect | null = null;
+/** A change the server has not answered. `was`: what it was made on. `sent`: the run of the server it was first sent to. */
+interface Entry { seq: number; ops: Op[]; was: string[]; sent: string | null }
 
 class Client {
   private link: Link | null = null;
@@ -26,7 +28,9 @@ class Client {
   /** The server run `rev` counts in: from the page a server drew, or the last `open`. */
   private run: string | null = null;
   private seq = 0;
-  private pending: [seq: number, ops: Op[]][] = [];
+  private pending: Entry[] = [];
+  /** Why one was refused whose answer was lost with the link. */
+  private missed: string | null = null;
   private retry = 0;
   private timer: any;
   private running = false;
@@ -34,6 +38,8 @@ class Client {
   private readonly id = crypto.randomUUID();
   private readonly windows: { list: string; query: string; last: string | null }[];
   private loading = 0;
+  private asking: any;
+  private waits = 0;
   readonly rep: Replica;
   constructor(readonly engine: Engine, private readonly decl: any) {
     // a window: the rows of a table on the server that the state at `query` names
@@ -44,7 +50,7 @@ class Client {
     if (at) { [this.run, this.rev] = at; this.user = engine.target[decl["status"]]["user"] ?? null; }
   }
   start(): void { this.running = true; this.dial(); }
-  stop(): void { this.running = false; clearTimeout(this.timer); this.link?.close(); this.link = null; this.live = false; }
+  stop(): void { this.running = false; clearTimeout(this.timer); clearTimeout(this.asking); this.link?.close(); this.link = null; this.live = false; }
   private status(state: string, error: string | null = null): void {
     const path = this.decl["status"];
     if (path) this.rep.silently(() => { this.engine.proxy[path] = { "state": state, "pending": this.pending.length, "error": error, "user": this.user, "loading": this.loading > 0 }; });
@@ -75,15 +81,16 @@ class Client {
       this.retry = 0;
       this.run = r["run"];
       this.rev = r["rev"];
-      const done = this.pending.filter((e) => e[0] <= r["acked"]);
-      this.pending = this.pending.filter((e) => e[0] > r["acked"]);
+      const done = this.pending.filter((e) => e.seq <= r["acked"]);
+      this.missed = (r["refused"] as [number, string][] | undefined)?.findLast(([n]) => done.some((e) => e.seq === n))?.[1] ?? this.missed;
+      this.pending = this.pending.filter((e) => e.seq > r["acked"]);
       if (r["patches"]) {
         // only what happened since: the rest of the page is not touched
         const ops: Op[] = r["patches"].flatMap((p: any) => p["ops"]);
         this.rep.agree(ops);
         if (done.length + this.pending.length === 0) for (const op of ops) this.rep.play(op);
         // (one answered while the link was down may have been refused)
-        else this.rep.show(this.view(), [...ops, ...done.flatMap((e) => e[1])]);
+        else this.rep.show(this.view(), [...ops, ...done.flatMap((e) => e.ops)]);
       } else {
         // (the rows of its windows are asked for below)
         this.rep.agreed = { ...this.rep.agreed, ...r["state"] };
@@ -96,14 +103,15 @@ class Client {
       this.loading = 0;
       this.look();
       for (const e of this.pending) this.push(e);
-      this.status("live");
+      this.status("live", this.missed);
+      this.missed = null;
     }, (e) => { if (this.link === link) this.status("offline", String(e?.message)); });
   }
   /** The shared part as this page has it: what is agreed, with its own changes the server has not answered on top. */
   private readonly view = (): any => {
     if (this.pending.length === 0) return this.rep.agreed;
     const doc = clone(this.rep.agreed);
-    for (const [, ops] of this.pending) for (const op of ops) apply(doc, op);
+    for (const { ops } of this.pending) for (const op of ops) apply(doc, op);
     return doc;
   };
   /** Asks for other rows when a window's query is another one. */
@@ -115,7 +123,18 @@ class Client {
       w.last = j;
       this.loading++;
       this.status("live");
-      const done = (error: string | null): void => { if (this.link !== link || !this.live) return; this.loading = Math.max(0, this.loading - 1); this.status("live", error); };
+      const done = (error: string | null): void => {
+        if (this.link !== link || !this.live) return;
+        this.loading = Math.max(0, this.loading - 1);
+        this.status("live", error);
+        if (error === null) this.waits = 0;
+        // (the server could not read them: this page has the rows of another question, so it asks once more, unless it asks for others by now)
+        else if (error === "failed" && w.last === j) {
+          w.last = null;
+          clearTimeout(this.asking);
+          this.asking = setTimeout(() => { if (this.link === link) this.look(); }, Math.min(500 * 2 ** this.waits++, 5000));
+        }
+      };
       link!.invoke("window", w.list, JSON.parse(j)).then(() => done(null), (e) => done(String(e?.message)));
     }
   }
@@ -123,21 +142,24 @@ class Client {
     this.look();
     const ops = this.rep.collect(this.view);
     if (ops.length === 0) return;
-    const entry: [number, Op[]] = [++this.seq, ops];
+    const entry: Entry = { seq: ++this.seq, ops, was: marks(this.view(), ops), sent: null };
     this.pending.push(entry);
     if (this.live) this.push(entry);
     this.status(this.live ? "live" : "offline");
   }
-  private push(entry: [number, Op[]]): void {
+  private push(entry: Entry): void {
     const link = this.link!;
-    link.invoke("push", this.id, entry[0], entry[1]).then((r) => {
+    // (another server, or this one started anew, may have it: it is told what this was made on)
+    const again = entry.sent !== null && entry.sent !== this.run ? [entry.was] : [];
+    entry.sent ??= this.run;
+    link.invoke("push", this.id, entry.seq, entry.ops, ...again).then((r) => {
       if (this.link !== link) return;
       // answered before, on a link that was cut: whether it was saved shows when it is asked for what is agreed
       if (r["again"] && this.live && this.pending.includes(entry)) return this.open(link);
       if (r["ok"]) return;
       // refused: this page goes back to what is agreed, with its other changes kept
       this.pending = this.pending.filter((e) => e !== entry);
-      this.rep.show(this.view(), entry[1]);
+      this.rep.show(this.view(), entry.ops);
       this.status("live", r["reason"]);
     }, () => { /* the link closed: sent again after the next open */ });
   }
@@ -158,10 +180,10 @@ class Client {
     this.rep.agree(ops);
     this.rep.agree(win);
     if (p["client"] === this.id) {
-      const mine = this.pending.filter((e) => e[0] === p["seq"]).flatMap((e) => e[1]);
-      this.pending = this.pending.filter((e) => e[0] !== p["seq"]);
-      // (a row it added may be on another page of the table, and one it changed no longer in the query)
-      if (this.windows.length) this.rep.show(this.view(), [...mine, ...win]);
+      const mine = this.pending.filter((e) => e.seq === p["seq"]).flatMap((e) => e.ops);
+      this.pending = this.pending.filter((e) => e.seq !== p["seq"]);
+      // (a row it added may be on another page of the table, or in another place, and one it changed no longer in the query)
+      if (this.windows.length || JSON.stringify(mine) !== JSON.stringify(ops)) this.rep.show(this.view(), [...mine, ...ops, ...win]);
       this.status("live");
     } else if (this.pending.length === 0) for (const op of [...ops, ...win]) this.rep.play(op);
     else this.rep.show(this.view(), [...ops, ...win]);

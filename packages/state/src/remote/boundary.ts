@@ -161,13 +161,16 @@ const type = (v: unknown): Type => {
 const text = (v: unknown): v is string => typeof v === "string";
 const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+// (a text no database keeps as it is: a NUL ends it in one, half a character is refused by another)
+const clean = (v: string): boolean => !v.includes("\0") && v.isWellFormed();
+
 /** The whole language of shapes. A limit is part of a type: there is no text or list without one. */
 export const t = Object.freeze({
-  "text": (max = 1000): Type => new Scalar(`a text of ${max} at most`, text, (v) => v.length <= max),
+  "text": (max = 1000): Type => new Scalar(`a text of ${max} at most`, text, (v) => v.length <= max && clean(v)),
   "number": (min = -Infinity, max = Infinity): Type => new Scalar(`a number from ${min} to ${max}`, number, (v) => v >= min && v <= max),
   "integer": (min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER): Type => new Scalar(`an integer from ${min} to ${max}`, Number.isSafeInteger, (v) => v >= min && v <= max),
   /** A row's key: a text or a whole number. */
-  "id": (max = 64): Type => new Scalar(`an id of ${max} at most`, (v) => text(v) || Number.isSafeInteger(v), (v) => !text(v) || v.length <= max),
+  "id": (max = 64): Type => new Scalar(`an id of ${max} at most`, (v) => text(v) || Number.isSafeInteger(v), (v) => !text(v) || (v.length <= max && clean(v))),
   "flag": (): Type => new Scalar("true or false", (v) => typeof v === "boolean"),
   "oneOf": (...values: (string | number)[]): Type => { const all = new Set<unknown>(values); return new Scalar(`one of ${values.join(", ")}`, (v) => all.has(v)); },
   /** null, or no such field. */
@@ -194,11 +197,12 @@ export class Received {
 const make = Received.make;
 delete (Received as any).make;
 export type Open = Received & { readonly page: string; readonly at: [string, number] | null };
-export type Push = Received & { readonly page: string; readonly seq: number; readonly ops: Built[] };
+export type Push = Received & { readonly page: string; readonly seq: number; readonly ops: Built[]; readonly was: string[] | null };
 export type Look = Received & { readonly list: string; readonly query: Query };
 export type Call = Received & { readonly name: string; readonly args: unknown[] };
 
 const PAGE = new Scalar("a page's id", (v) => text(v) && /^[\w-]{1,64}$/.test(v));
+const MARK = new Scalar("a mark", (v) => text(v) && /^[\da-z-]{1,40}$/.test(v));
 const SEQ = t.integer(1);
 const SEQ0 = t.integer(0);
 const MAX_OPS = 1000;
@@ -244,9 +248,11 @@ export class Boundary {
     if (!Array.isArray(at) || at.length !== 2) return no("at", "malformed");
     return make({ page: p, at: [PAGE.take(at[0], "run") as string, t.integer(0).take(at[1], "rev") as number] as [string, number] });
   }
-  push(page: unknown, seq: unknown, ops: unknown): Push {
+  /** `was`: with what is sent again to a server that may have it already: what it was made on (doc.ts `marks`). */
+  push(page: unknown, seq: unknown, ops: unknown, was?: unknown): Push {
     if (!Array.isArray(ops) || ops.length > MAX_OPS) return no("ops", "malformed");
-    return make({ page: PAGE.take(page, "page") as string, seq: SEQ.take(seq, "seq") as number, ops: ops.map((o) => this.op(o)) });
+    if (was !== undefined && (!Array.isArray(was) || was.length !== ops.length)) return no("was", "malformed");
+    return make({ page: PAGE.take(page, "page") as string, seq: SEQ.take(seq, "seq") as number, ops: ops.map((o) => this.op(o)), was: was === undefined ? null : (was as unknown[]).map((m) => MARK.take(m, "was") as string) });
   }
   call(name: unknown, args: unknown): Call {
     const c = text(name) ? this.commands.get(name) : undefined;
