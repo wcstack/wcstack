@@ -3978,7 +3978,8 @@ component library.
 ## Sharing state with a server (`$remote`, `@wcstack/state/hub`)
 
 Since 5.5 (not released yet). **Experimental**: the names, and what the two sides send each other, may change in a minor. Load the page
-and the server from one version.
+and the server from one version. [`@wcstack/sync`](../sync/README.md) has the connection, the rooms and the sign-in
+checks around what is described here: start with it, unless you want to write those yourself.
 
 `$remote` keeps the paths you name equal to the same state on a server, which every page connected to it
 shares. The rest of the state stays the page's own. Both sides run the same `state.js`:

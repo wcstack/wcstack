@@ -1,0 +1,211 @@
+# @wcstack/sync
+
+> 🤖 **AI coding agents**: This README is a package-level reference, not the primary entry point for building a wcstack application. If you have not already done so, first read the repository [README](https://github.com/wcstack/wcstack#readme) and [AGENTS.md](https://github.com/wcstack/wcstack/blob/main/AGENTS.md), then use the [wcstack-app skill](https://github.com/wcstack/wcstack-skill).
+
+ページが名前を挙げた `<wcs-state>` の一部を、**あなたの**サーバーにある状態と同じに保ちます。同じ部屋にいる全員で共有します。
+
+5.5（未リリース）から。**実験的**です。名前は minor で変わることがあります。
+
+変更の確認・保存・配布をするのは、[`$remote`](https://github.com/wcstack/wcstack/blob/main/packages/state/README.ja.md) と `@wcstack/state/hub` です。このパッケージは、そのまわりにアプリが必要とするものを持ちます。両側の WebSocket、だれがつないでよいか、部屋ごとの状態、そして保存先としてのあなたの関数です。
+
+サーバーでもデータベースでもありません。今あるサーバーの中で動き、渡された関数を呼びます。
+
+```bash
+npm install @wcstack/sync @wcstack/state ws
+```
+
+## 共有する一覧
+
+**状態**は、ページとサーバーの両方が読みます。共有するのは `$remote` に挙げたものだけです:
+
+```js
+// state.js
+export default {
+  $remote: { url: "/sync", paths: ["title", "items"], status: "sync" },
+  $listKeys: { items: "id" },
+  title: "", items: [], draft: "", sync: null,
+  add() {
+    this.items = this.items.concat({ id: crypto.randomUUID(), text: this.draft, done: false });
+    this.draft = "";
+  },
+};
+```
+
+**サーバー**:
+
+```js
+import http from "node:http";
+import { WebSocketServer } from "ws";
+import { createSync, toRequest } from "@wcstack/sync";
+import state from "./state.js";
+import { sessionOf, memberOf, lists, tasks } from "./app.js";   // あなたのコード
+
+const sync = await createSync({
+  state,
+  origins: ["https://shop.example"],                     // つないでよいページ
+  access: {
+    authenticate: async (req) => {                       // だれか。null: だれでもない
+      const session = await sessionOf(req.headers.get("cookie"));
+      return session && { user: { id: session.userId }, expires: session.expires };
+    },
+    room: async (user, params) => {                      // どの状態に入るか。null: 入れない
+      const member = await memberOf(params.get("list"), user.id);
+      return member && { name: member.listId, user: { ...user, role: member.role } };
+    },
+    shape: (t) => ({ title: t.text(50), items: t.list({ id: t.id(), text: t.text(200), done: t.flag() }, 500) }),
+    write: { title: ({ user }) => user.role === "owner" || "名前を変えられるのは持ち主だけです", "items.*": true },
+  },
+  stores: {
+    title: { load: (list) => lists.nameOf(list), save: (name, list) => lists.rename(list, name) },
+    items: { load: (list) => tasks.of(list), save: ({ put, del }, list) => tasks.write(list, put, del) },
+  },
+});
+
+const server = http.createServer(/* あなたのアプリ */);
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+server.on("upgrade", (incoming, socket, head) => {
+  socket.on("error", () => {});
+  const req = toRequest(incoming);
+  if (!sync.allowed(req)) return socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+  sockets.handleUpgrade(incoming, socket, head, (ws) => sync.connect(req, ws));
+});
+server.listen(3000);
+process.once("SIGTERM", async () => { server.close(); await sync.end(); process.exit(0); });
+```
+
+**ページ**は、[`/core` と後付け](https://github.com/wcstack/wcstack/blob/main/packages/state/README.ja.md)を使うページに `installSync()` を 1 行足します:
+
+```js
+import { bootstrapState, installFeatures } from "@wcstack/state/core";
+import listKeys from "@wcstack/state/features/list-keys";
+import remote from "@wcstack/state/features/remote";
+import { installSync } from "@wcstack/sync/client";
+
+installSync();
+installFeatures([listKeys, remote]);
+bootstrapState();
+```
+
+import map では、`@wcstack/sync/client` は `https://cdn.jsdelivr.net/npm/@wcstack/sync@<version>/dist/client.esm.js` です。`@wcstack/state` と同じバージョンにしてください。
+
+SQLite で動く例: [`examples/shared-list`](https://github.com/wcstack/wcstack/tree/main/examples/shared-list)。
+
+## 始まらないとき
+
+次のどれかが欠けたサーバーは、`createSync` が、足りないものの名前を言って throw します:
+
+- `authenticate`・`room`・`shape`。または、だれも読まない名前の規則（`wirte`）
+- `origins`
+- 共有するパスごとの保存先。全員がいなくなったら消えてよい値は、名前を挙げます: `unsaved: ["cursor"]`
+- 関数の足りない保存先、共有していないパスの保存先
+
+## `access`
+
+| | |
+|---|---|
+| `authenticate(req)` | `{ user, expires? }` か `null`。`user.id` は必要で、ほかは自由です。`expires` は 1970 年からの ms。接続のたびと、その後 `recheck` ms ごとに聞くので、すぐ答えられるものにしてください |
+| `room(user, params)` | 部屋の名前（英数字と `_`、`-`。64 文字まで）、この部屋での役割などを足す `{ name, user }`、または `null`。`params` は接続の URL の検索部です。**ページの言い分なので、入ってよいかを確かめてください**。`room: false`: 状態はひとつで、全員のもの |
+| `shape`・`write`・`commands`・`profile` | [`createStateHub`](https://github.com/wcstack/wcstack/blob/main/packages/state/README.ja.md) と同じ |
+
+何も書かなければ、ページは自分の URL の検索部を送ります。`/lists?list=home` は `/sync?list=home` につなぎます。`installSync({ params: () => ({ list: "home" }) })` で別のものを送れます。`$remote.url` に書いてある名前は置き換わりません。
+
+サインアウトした人、部屋から外れた人、役割の変わった人は、次の見直しで分かります。`sync.recheck()` はすぐに見直します。サインアウトの処理で呼んでください。`authenticate` が失敗している間（そのデータベースが落ちているなど）は、だれか確かめられない接続を切り、ページは後でまた来ます。
+
+### `mode: "single"`: 自分だけの状態
+
+カートのような、ひとりの訪問者だけのものに使います。部屋の名前は要りません:
+
+```js
+access: { mode: "single", days: 30, shape, write: ["cart", "!cart.*.price"] }
+```
+
+状態はブラウザごとにあり、cookie で見つけます。cookie は、ページへの応答で渡します:
+
+```js
+const { cookie } = await sync.visit(req);
+if (cookie) headers.append("Set-Cookie", cookie);        // この応答は、キャッシュさせないでください
+```
+
+自分の `authenticate` を渡すと、代わりに利用者ごとの状態になり、どの端末からも同じものになります。こちらの cookie は使いません。
+
+## `stores`
+
+最初の引数が値か変更、最後の引数が部屋（`room: false` なら `null`）です。どれも async にできます。
+
+| パスの種類 | 関数 |
+|---|---|
+| 値 | `load(room)`、`save(value, room)` |
+| `$listKeys` のある一覧 | `load(room)` は行を返す。`save({ put, del }, room)` は変わった行を受け取る: `put: [{ row, was }]`、`del: [{ key, was }]` |
+| `$remote.windows` の一覧 | `find(query, total, room)` は `{ rows, total }` を、`get(keys, room)` は行を返す。`save` は上と同じ |
+
+変更は、ほかの人に見える前に保存します。`save` が throw したら変更は取り消され、頼んだページだけに伝わります:
+
+- `throw refuse("項目には文字が必要です")`: 理由をその利用者に見せます（`sync.error`）。
+- `throw stale()`: 今あるものが、読んだときと違うという意味です。`was` は、このサーバーが知っていた行です（新しい行では `undefined`）。比べて、別のプログラムが書いていたらこれを throw してください。今あるものの上で、確認と保存をやり直します。
+- それ以外は、サーバーのログに出し、利用者には保存できなかったことだけを伝えます。
+
+`save` は何行かを一度に受け取ります。ひとつのトランザクションで書いてください。wcstack は表を作らず、変えもしません。
+
+## `sync` のほかの機能
+
+| | |
+|---|---|
+| `allowed(req)` | `origins` のページからの要求か。`connect` も確かめます |
+| `connect(req, socket)` | 接続の相手をします。`req` は標準の `Request`、`socket` は標準の WebSocket、`ws` のもの、または `Socket` |
+| `visit(req)` | ページ用: `{ user, room, cookie? }` か `{ status: 401 \| 403 }` |
+| `changed(path, room)` | アプリのほかの部分が表を書いたとき: 部屋のページに今の内容を送ります |
+| `use(room, (hub) => …)` | サーバー自身のコードが部屋を使う: `(hub) => hub.write((s) => { s.title = "New"; })` |
+| `recheck()` | すべての接続を今見直します |
+| `end(ms = 8000)` | 新しく入れるのをやめ、ページに後で来るよう伝え、保存中のものを待ちます |
+
+ほかの指定: `recheck`（5,000 ms）、`idle`（だれもいない部屋を開けておく秒数。30、`mode: "single"` では 1,800）、`most`（同時に開く部屋の数。上限なし、`mode: "single"` では 10,000）、`history`（戻ってきたページのために残す変更の数。1,000）。
+
+## ほかのサーバー
+
+`connect` は、Deno の標準の WebSocket を、開いた後ならそのまま受け取ります:
+
+```js
+Deno.serve((req) => {
+  if (!sync.allowed(req)) return new Response(null, { status: 403 });
+  const kept = new Request(req.url, { headers: req.headers });   // アップグレードの後では読めません
+  const { socket, response } = Deno.upgradeWebSocket(req);
+  socket.onopen = () => sync.connect(kept, socket);
+  return response;
+});
+```
+
+Bun のものにはリスナーが無いので、包みます:
+
+```js
+Bun.serve({
+  fetch(req, server) {
+    if (!sync.allowed(req)) return new Response(null, { status: 403 });
+    const kept = new Request(req.url, { headers: req.headers });
+    return server.upgrade(req, { data: { req: kept } }) ? undefined : new Response(null, { status: 400 });
+  },
+  websocket: {
+    maxPayloadLength: 1 << 20,
+    open(ws) {
+      const socket = new Socket({ send: (t) => ws.send(t), close: (code) => ws.close(code), waiting: () => ws.getBufferedAmount() });
+      ws.data.socket = socket;
+      sync.connect(ws.data.req, socket);
+    },
+    message(ws, data) { ws.data.socket.received(data); },
+    close(ws) { ws.data.socket.closed(); },
+  },
+});
+```
+
+TLS を終えるプロキシの後ろでも、変えるものはありません。`origins` は、ブラウザに見える URL です。
+
+## しないこと
+
+- **複数のプロセスでの共有。** ひとつの部屋は、ひとつのプロセスにあります。複数で動かすなら、同じ部屋の接続を同じプロセスに送ってください。Cloudflare Workers ではまだ試していません。
+- **送る頻度の制限。** ページの変更はひとつ 1 MiB までで、順に処理します。回数の制限は、あなたのサーバーで行ってください。
+- **黙って消えた相手を見つけること。** その部屋は、TCP か `authenticate` が違うと言うまで開いたままです。サーバーから ping を送ってください（`ws.ping()`、Bun と Deno の `idleTimeout`）。
+- **つなぎ直さずに部屋を変えること。** 検索部を読むのは、つなぐときです。
+- **最初の値を HTML に描くこと。** ページは、つながってから値を見せます。
+
+## ライセンス
+
+MIT。`dist/client.esm.js` は [`@wc-bindable/remote`](https://github.com/wc-bindable-protocol/wc-bindable-protocol)（MIT）を含みます。

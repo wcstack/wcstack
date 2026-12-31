@@ -1,0 +1,13 @@
+{
+  "name": "wcstack-example-shared-list",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@wcstack/state": "^5.5.0",
+    "@wcstack/sync": "^5.5.0",
+    "ws": "^8.18.0"
+  }
+}

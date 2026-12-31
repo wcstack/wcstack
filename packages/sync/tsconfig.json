@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./.tsc-out",
+    "rootDir": ".",
+    "types": ["node"],
+    // The state of this tree, built: the published one may lag behind (`npm run build` in packages/state first)
+    "paths": {
+      "@wcstack/state/hub": ["../state/dist/hub.d.ts"],
+      "@wcstack/state/features/remote": ["../state/dist/split/features/remote.d.ts"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", ".tsc-out", "**/*.test.ts"]
+}

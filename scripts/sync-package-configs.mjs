@@ -29,6 +29,7 @@ const DEVIATIONS = {
     server: "imports @rollup/plugin-json, package-specific build shape",
     "server-lite": "node library, no src/auto bootstrap; @wcstack/state/string, parse5, acorn and node built-ins external",
     state: "esbuild build (build.mjs): one build shares the shortened internal names (mangle.mjs) across the core and the add-ons; rollup only bundles the .d.ts",
+    sync: "node library and a page entry (src/client.ts, with @wc-bindable/remote in it), no src/auto bootstrap; @wcstack/state external in both",
     signals: "no src/auto bootstrap (design decision G2); lazy typescript plugin instantiation",
     typescript: "node CLI package (wcs-schema / wcs-tsc bins), no src/auto bootstrap; extra bin entries and node built-ins external",
     testing: "vitest/node test-helper library, no src/auto bootstrap; peers (@wcstack/state, @wcstack/server, happy-dom) and node built-ins external",

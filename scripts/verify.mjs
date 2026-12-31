@@ -12,9 +12,9 @@
 //       change is what breaks it — a renamed tag fails its tag census, a member bundle that gained a static
 //       import breaks the single-SRI-hash property — and without this the breakage first appeared in
 //       release.yml's "Build all packages";
-//     - `devtools`, `router`, `server` and `server-lite` when packages/state/ changed (their suites run
+//     - `devtools`, `router`, `server`, `server-lite` and `sync` when packages/state/ changed (their suites run
 //       packages/state/src: devtools' protocol drift test, router's routeRange.state test, server's comparison
-//       of the string renderer with its DOM, all of server-lite's);
+//       of the string renderer with its DOM, all of server-lite's and sync's);
 //     - `server` when packages/fetch/ or packages/router/ changed (the same comparison runs their src), or
 //       packages/server-lite/ (server carries copies of its files, compared by a test);
 //     - `state` when only its gates or their baselines in scripts/ changed;
@@ -66,7 +66,7 @@ export function select(changed, root = ROOT) {
   const deps = JSON.parse(readFileSync(join(root, 'packages/wcstack/package.json'), 'utf8')).devDependencies ?? {};
   const members = Object.values(deps).filter((v) => v.startsWith('file:../')).map((v) => v.slice(8));
   if (!touches('wcstack') && members.some(touches)) selected.push('wcstack');
-  if (touches('state')) for (const pkg of ['devtools', 'router', 'server', 'server-lite']) if (!selected.includes(pkg)) selected.push(pkg);
+  if (touches('state')) for (const pkg of ['devtools', 'router', 'server', 'server-lite', 'sync']) if (!selected.includes(pkg)) selected.push(pkg);
   if (['fetch', 'router', 'server-lite'].some(touches) && !selected.includes('server')) selected.push('server');
   if (changed.some((f) => /^scripts\/(check-state-[a-z]+\.mjs|state-[a-z]+-baseline\.json)$/.test(f)) && !selected.includes('state')) selected.push('state');
   if (changed.some((f) => f.startsWith('test-support/'))) for (const pkg of all) if (!selected.includes(pkg) && usesTestSupport(pkg, root)) selected.push(pkg);
@@ -87,7 +87,7 @@ function usesTestSupport(pkg, root) {
  * was last committed. A diff against the PR base got this wrong once src changes piled up between releases:
  * a PR touching only tests left a stale dist and the suite ran the last release's bundles (PR #136). A
  * package that never committed a dist is stale too, so no page loads a missing bundle. They come in the order
- * to build them: `state` first, as in release.yml — @wcstack/server-lite is typed by state's dist.
+ * to build them: `state` first, as in release.yml — @wcstack/server-lite and sync are typed by state's dist.
  */
 export function staleDists(ref = 'HEAD', root = ROOT) {
   const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
@@ -214,9 +214,9 @@ function main() {
   const before = dirtyDists();
   for (const pkg of selected) {
     run(pkg, 'lint', results);
-    // server renders with state's dist, and server-lite is typed by it: the committed one is the last release's (ci.yml
+    // server renders with state's dist, and server-lite and sync are typed by it: the committed one is the last release's (ci.yml
     // builds state for both too)
-    if (pkg === 'server' || (heavy && pkg === 'server-lite')) run('state', 'build', results);
+    if (pkg === 'server' || (heavy && ['server-lite', 'sync'].includes(pkg))) run('state', 'build', results);
     if (!heavy) {
       run(pkg, 'test', results);
       putBackDists(before);

@@ -321,6 +321,7 @@ const html = await renderToString(`
 - [`@wcstack/midi`](packages/midi/) — Declarative Web MIDI with `<wcs-midi>`: one tag for both directions, messages decoded into `type`/`note`/`velocity`/`channel` (a velocity-0 note-on is normalized to `noteoff`), and live port state. Omit `input` and every input port is subscribed.
 - [`@wcstack/view-transition`](packages/view-transition/) — Declarative View Transition arbiter with `<wcs-view-transition>`: one policy tag that makes router route swaps and state list/branch updates animate. It coalesces every change requested in the same microtask into a single transition and arbitrates collisions (`latest`/`queue`/`exhaust`); a DOM change is applied exactly once whatever happens to its animation. Leave and move — the two things CSS alone cannot do for DOM a framework removes. Without the tag, nothing about the framework's timing changes.
 - [`@wcstack/turbo`](packages/turbo/) — One script that lets a page with `<wcs-state>` live with Turbo (Rails): Back keeps what was entered, Streams and Frames are bound, and a morph leaves the screen and the state the same. Since 5.2.
+- [`@wcstack/sync`](packages/sync/) — Parts of a `<wcs-state>` shared by everyone in the same room, through your own server: the connection, who may come in, and your own functions to load and save with. Experimental; since 5.5 (not released yet).
 - [`@wcstack/signals`](packages/signals/) — A signals-based, fine-grained reactive **core** (the JS-first counterpart to `@wcstack/state`): `signal`/`computed`/`effect`, async `resource`/`streamResource`, keyed `For`/`Index`, and a `bindNode` adapter that drives the same wc-bindable IO nodes through signals. TC39-Signals-shaped, zero-dependency.
 - [`@wcstack/devtools`](packages/devtools/) — In-page DevTools overlay with `<wcs-devtools>`: inspect state trees (with inline editing through the normal reactive pipeline), see which DOM nodes each path is wired to, and watch a live timeline of writes, update batches, and command/event-token emissions — including zero-subscriber "empty emits". One script tag, connects via the DevTools Hook Protocol, zero-dependency.
 - [`@wcstack/lint`](packages/lint/) — Static-contract validator CLI (`npx @wcstack/lint`, command name `wcs-validate`): checks HTML `data-wcs` bindings and `wcstack.manifest.json` sidecars headlessly with the same validator core as the VS Code extension — identical diagnostic codes and ranges in IDE and CI, stable exit-code contract for generate–validate–fix loops. Zero-dependency.
@@ -474,6 +475,7 @@ wcstack/
 │   ├── midi/          # @wcstack/midi
 │   ├── view-transition/  # @wcstack/view-transition
 │   ├── turbo/         # @wcstack/turbo
+│   ├── sync/          # @wcstack/sync
 │   ├── signals/       # @wcstack/signals
 │   ├── devtools/      # @wcstack/devtools
 │   ├── lint/          # @wcstack/lint

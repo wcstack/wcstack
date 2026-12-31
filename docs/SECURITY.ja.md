@@ -46,7 +46,7 @@ wcstack はページの中で、ページの権限で動きます。想定する
 | すべての値の検査。5.0 からは `script-guard` アドオン（フルの入口と `wcstack/auto` には入っている）が、`javascript:` URL を `href` / `src` に書かず、`attr.on*:` を拒否する。入っていないページ（`/core`、名前を挙げていない分割 auto）ではどちらもそのまま書き、それ以外の URL（`action`・`formaction`・ほかのスキームなど）はどの構成でも検査しない（[state README の「セキュリティ」](../packages/state/README.ja.md#セキュリティ)） | URL を検証し、`/core` や分割のページには `script-guard` を入れ、`unsafe-inline` の無い CSP で動かす |
 | 作者のマークアップとユーザーのマークアップの区別。マークアップに書き込まれたユーザーの内容はバインドされる（クライアントサイドテンプレートインジェクション） | ユーザーの内容は state に入れるか、その要素に `data-wcs-ignore` を付ける |
 | 認可。ルートのガードはブラウザで動き、何を見せるかを決めるだけ | すべてのリクエストをサーバーで確かめる |
-| hub の利用者のサインイン、接続の `Origin` の確認、送る頻度の制限（[remote-state-design.ja.md §7](./remote-state-design.ja.md#7-しないこと)） | 3 つとも、`hub.session(user)` の前に、自分のサーバーで行う |
+| hub の利用者のサインイン、接続の `Origin` の確認、送る頻度の制限（[remote-state-design.ja.md §7](./remote-state-design.ja.md#7-しないこと)） | 3 つとも、`hub.session(user)` の前に、自分のサーバーで行う。[`@wcstack/sync`](../packages/sync/README.ja.md) は `Origin` を確かめ、だれであるかをアプリに聞く。どちらかが無ければ始まらない |
 | state の秘匿。ページのスクリプトから読め、devtools に表示され、`enable-ssr` ではデータが HTML に書かれる | 秘密はサーバーに置く |
 | コードの隔離。`renderToString()` と `wcs-mcp` は、ページのコードを自分のプロセスの権限で動かす | 自分で動かしてよいページだけを描画し、開く |
 
