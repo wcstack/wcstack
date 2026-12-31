@@ -164,7 +164,7 @@ const O = "http://127.0.0.1", ask = (app, path, id) => app.serve(new Request(O +
   const was = 'authenticate: () => ({ user: { id: "guest" }, expires: Infinity }),';
   ok("async authenticate: the app does not start", /authenticate answers at once/.test(await fails(() => openApp(copy("todo", { "access.js": [[was, "authenticate: async () => null,"]] }))) ?? ""));
   const app = await openApp(copy("todo", { "access.js": [[was, "authenticate: (req) => (req.headers.has(\"cookie\") ? Promise.resolve(null) : null),"]] })), late = () => ({ headers: { cookie: "a=b" } }), r = await app.serve(new Request(`${O}/`, late()), undefined).catch((e) => e), closed = [];
-  const { Socket } = await import("./app.mjs"), socket = new Socket({ send: (t) => closed.push(t), close: (c) => closed.push(c) }); await app.connect(new Request(`${O}/wcs-state`, late()), socket);
+  const { Socket } = await import("./app.mjs"), socket = new Socket({ send: (t) => closed.push(t), close: (c) => closed.push(c) }); await app.connect(new Request(`${O}/wcs-state`, { headers: { ...late().headers, origin: O, host: new URL(O).host } }), socket);
   ok("... nor with a promise from it", /it is not waited for/.test(await fails(() => openApp(copy("todo", { "access.js": [[was, "authenticate: () => Promise.resolve(null),"]] }))) ?? ""));
   ok("a promise from it lets nobody in: neither the page nor the connection", !(r instanceof Response && r.ok) && J(closed) === "[1011]", r instanceof Response ? r.status : r?.message, closed); await app.end(0);
 }
@@ -195,7 +195,7 @@ const O = "http://127.0.0.1", ask = (app, path, id) => app.serve(new Request(O +
 /** A connection as a page has it: `ask(name, …args)`, and `code` once it is closed. */
 const dial = async (app, id, headers = id ? { cookie: cookieFor({ id, name: id }, Date.now() + 1e6) } : {}, path = "/wcs-state") => {
   const { Socket } = await import("./app.mjs"), waits = new Map(), c = { code: null, got: [], ask: (name, ...args) => new Promise((r) => { const n = String(waits.size + 1); waits.set(n, r); socket.received(J({ type: "cmd", id: n, name, args })); }), close: () => socket.closed() };
-  const socket = new Socket({ send: (t) => { const m = JSON.parse(t); c.got.push(m); waits.get(m.id)?.(m.value ?? m); }, close: (code) => { c.code = code; } }); await app.connect(new Request(O + path, { headers }), socket); return c;
+  const socket = new Socket({ send: (t) => { const m = JSON.parse(t); c.got.push(m); waits.get(m.id)?.(m.value ?? m); }, close: (code) => { c.code = code; } }); await app.connect(new Request(O + path, { headers: { origin: `http://${headers.host ?? new URL(O).host}`, host: new URL(O).host, ...headers } }), socket); return c;
 };
 { // who may do something else while connected
   globalThis.WHO = { user: { id: "ann", role: "admin" }, expires: Infinity }; const RULE = [['authenticate: () => ({ user: { id: "guest" }, expires: Infinity }),', "authenticate: () => globalThis.WHO,"], ['"items.*": true', '"items.*": ({ user }) => user.role === "admin" || "admins only"'], ["clearDone: true", 'clearDone: ({ user }) => user.role === "admin" || "admins only"']];

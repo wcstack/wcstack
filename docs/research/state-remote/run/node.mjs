@@ -3,7 +3,7 @@ import http from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { WebSocketServer } from "ws";
-import { Socket } from "../app.mjs";
+import { fromWs } from "../sync.mjs";
 import { BEAT, HOST, openApp, PORT, untilEnd } from "./disk.mjs";
 
 /** `req` as a `Request`; null when it is none (a Host that is not one). */
@@ -32,13 +32,9 @@ export async function run(dir) {
     const r = asRequest(req);
     if (!r || !app.sameSite(r)) return socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     sockets.handleUpgrade(req, socket, start, (ws) => {
-      const s = new Socket({ send: (t) => ws.send(t), close: (code) => ws.close(code), waiting: () => ws.bufferedAmount });
       ws.alive = true;
       ws.on("pong", () => { ws.alive = true; });
-      ws.on("message", (d) => s.received(d));
-      ws.on("close", () => s.closed());
-      ws.on("error", () => s.closed());
-      app.connect(r, s);
+      app.connect(r, fromWs(ws));
     });
   });
   setInterval(() => { for (const ws of sockets.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); } }, BEAT).unref();

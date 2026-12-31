@@ -109,6 +109,7 @@ npm run test:boundary  # 生の通信のあらゆる場所を、危険な値に�
 npm run test:stores  # 遅い、断る、外から書かれるデータベース
 npm run test:defects # レビューで見つかった不具合が戻っていないか。DATABASE_URL があればPostgreSQLの分も
 npm run test:apps    # 起動時に見つかる間違い、表の列の変更、部屋ごとの定期処理など
+npm run test:sync    # 同期の部分だけのアプリ（sync-only/）と、起動しない書き間違い
 npm run test:cage    # サーバーのプロセスの中から何ができるか
 ```
 
@@ -336,6 +337,35 @@ npm run test:settings   # 実ブラウザ。playwright が必要
 npm run start:files   # サインインなしで試す
 npm run test:files    # 実ブラウザ。playwright が必要
 ```
+
+## 同期の部分だけを使う
+
+`sync.mjs` は、`server.html` を使わずに、自分のサーバーに同期だけを足すための部分です。別のパッケージにする予定の範囲で、`app.mjs` もこの上に載っています。例は [`sync-only/`](sync-only/server.mjs) で、`npm run start:sync` で起動します。サインインしていないと値は出ないので、ブラウザで `document.cookie = "user=ann"` を実行してから `/?list=home` を開いてください。
+
+```js
+const sync = await createSync({
+  state,                                  // 画面と同じ state.js
+  access: { authenticate, connect, shape, write },
+  hosts: new Set(["example.com"]),
+  stores: {
+    title: { load: (room) => …, save: (value, room) => … },
+    items: { load: (room) => […], save: ({ put, del }, room) => … },
+  },
+  unsaved: ["typing"],                    // 消えてよい共有の値
+});
+server.on("upgrade", (req, socket, start) => {
+  const r = asRequest(req);
+  if (!sync.allowed(r)) return socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+  sockets.handleUpgrade(req, socket, start, (ws) => sync.connect(r, fromWs(ws)));
+});
+```
+
+- 表はアプリのものです。wcstackは作らず、変えません。列の名前や型が状態と違っていても、`load` と `save` で読み替えられます。
+- `$listKeys` のある一覧の `save` は、変わった行だけを受け取ります。`put` は `{ row, was }`、`del` は `{ key, was }` の並びで、`was` は読んだときの行です。今の行が `was` と違えば `throw stale()` とします。読み直して、変更をやり直します。
+- 保存を断るときは `throw refuse("理由")` とします。理由は、変更した人の画面だけに出ます。
+- `$remote.windows` の表には、`find`、`get`、`save` を渡します。
+- アプリのほかの部分が表を書いたら、`sync.changed("items", room)` と知らせます。
+- 保存先のない共有パスが1つでもあると、起動しません。
 
 ## 起動時に分かること
 
