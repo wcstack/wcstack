@@ -54,7 +54,7 @@ export const STYLE_TEXT = /* css */ `
   box-shadow: 0 0 24px rgba(0,0,0,.5);
 }
 .panel.dock-bottom { left: 0; right: 0; bottom: 0; height: 45vh; }
-.panel.dock-right { top: 0; right: 0; bottom: 0; width: 420px; }
+.panel.dock-right { top: 0; right: 0; bottom: 0; width: 420px; max-width: 100%; }
 .panel[hidden] { display: none; }
 header {
   display: flex;

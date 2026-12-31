@@ -254,20 +254,23 @@ test.describe("examples/state-devtools-playground — <wcs-devtools> のオー�
         };
         return {
           overflow: header.scrollWidth - header.clientWidth,
+          // 左にはみ出すと、State ペインの先頭が画面の外に出て読めない（スクロールでも届かない）
+          panelLeft: Math.min(0, panelBox.left),
           dock: inside(shadow.querySelector('button[data-role="dock"]')!),
           close: inside(shadow.querySelector('button[data-role="close"]')!),
         };
       });
-      expect(fit).toEqual({ overflow: 0, dock: true, close: true });
+      expect(fit).toEqual({ overflow: 0, panelLeft: 0, dock: true, close: true });
     }
 
     const layouts = [
       { width: 1600, height: 1000, dock: "right" },
       { width: 1280, height: 720, dock: "right" },
       { width: 1280, height: 720, dock: "bottom" },
-      // 携帯の幅: 下ドックはビューポートいっぱい、右ドックはビューポートより広い 420px
+      // 携帯の幅: 下ドックはビューポートいっぱい、右ドックは 420px がビューポートの幅まで縮む
       { width: 360, height: 640, dock: "bottom" },
       { width: 420, height: 640, dock: "right" },
+      { width: 360, height: 640, dock: "right" },
     ] as const;
     for (const layout of layouts) {
       await page.setViewportSize({ width: layout.width, height: layout.height });
