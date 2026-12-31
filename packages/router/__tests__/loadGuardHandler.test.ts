@@ -1,238 +1,73 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { parse } from '../src/parse';
 import { loadGuardHandler } from '../src/loadGuardHandler';
-import { Router } from '../src/components/Router';
-import { Route } from '../src/components/Route';
+import type { Router } from '../src/components/Router';
+import type { Route } from '../src/components/Route';
 import { IRoute } from '../src/components/types';
-import './setup';
+import { addRouter, closePage, shown } from './navigationPage';
+
+const page = (path: string): string => `<wcs-route path="${path}"><h1>${path}</h1></wcs-route>`;
+const script = (code: string): string => `<wcs-guard-handler><script type="module">${code}</script></wcs-guard-handler>`;
+
+/** `/`・`/login` と、`handler` を中に持つ `/protected` のページを `/` で開く */
+const openProtected = (handler: string, attributes = 'guard="/login"'): Promise<Router> =>
+  addRouter({ routes: `${page('/')}${page('/login')}<wcs-route path="/protected" ${attributes}>${handler}<h1>/protected</h1></wcs-route>` });
+
+/** /protected へ行き、最後に表示されたものを返す（断られたときのリダイレクトは navigate() の後に始まる） */
+async function visitProtected(router: Router): Promise<string | null> {
+  await router.navigate('/protected');
+  await vi.waitFor(() => expect(shown(router)).not.toBe('/'));
+  return shown(router);
+}
 
 describe('wcs-guard-handler', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     vi.clearAllMocks();
   });
-
-  it('wcs-guard-handler内のscriptからguardHandlerが設定されること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/protected" guard="/login">
-        <wcs-guard-handler>
-          <script type="module">
-            export default function(toPath, fromPath) {
-              return true;
-            }
-          </script>
-        </wcs-guard-handler>
-        <span>Protected Content</span>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const route = router.routeChildNodes[0] as Route;
-    // guardHandlerのPromise解決を待つ
-    await vi.waitFor(() => {
-      expect(() => route.guardHandler).not.toThrow();
-    });
-
-    expect(route.guardHandler).toBeDefined();
-    expect(typeof route.guardHandler).toBe('function');
+  afterEach(() => {
+    closePage();
+    delete (globalThis as any).guardSaw;
+    vi.restoreAllMocks();
   });
 
-  it('guardHandlerがtoPathとfromPathを受け取ること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/dashboard" guard="/">
-        <wcs-guard-handler>
-          <script type="module">
-            export default async function(toPath, fromPath) {
-              return toPath === '/dashboard';
-            }
-          </script>
-        </wcs-guard-handler>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const route = router.routeChildNodes[0] as Route;
-    await vi.waitFor(() => {
-      expect(() => route.guardHandler).not.toThrow();
-    });
-
-    const result = await route.guardHandler('/dashboard', '/');
-    expect(result).toBe(true);
+  it('中のスクリプトの default export がガードになり、true なら通し、false なら guard の行き先へ送ること', async () => {
+    expect(await visitProtected(await openProtected(script('export default () => true;')))).toBe('/protected');
+    closePage();
+    expect(await visitProtected(await openProtected(script('export default async () => false;')))).toBe('/login');
   });
 
-  it('wcs-guard-handlerがフラグメントに含まれないこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/test" guard="/">
-        <wcs-guard-handler>
-          <script type="module">
-            export default function() { return true; }
-          </script>
-        </wcs-guard-handler>
-        <div class="content">Test</div>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    const result = await parse(router);
-
-    // wcs-guard-handlerはDOMに残らない
-    const guardHandlerEl = result.querySelector('wcs-guard-handler');
-    expect(guardHandlerEl).toBeNull();
+  it('ガードは行き先と今のパスを受け取ること', async () => {
+    const router = await openProtected(script('export default (to, from) => { globalThis.guardSaw = [to, from]; return true; };'));
+    await visitProtected(router);
+    expect((globalThis as any).guardSaw).toEqual(['/protected', '/']);
   });
 
-  it('wcs-guard-handlerの兄弟要素は正常にパースされること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/page" guard="/login">
-        <wcs-guard-handler>
-          <script type="module">
-            export default function() { return false; }
-          </script>
-        </wcs-guard-handler>
-        <div class="page-content">Page</div>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const route = router.routeChildNodes[0] as Route;
-    // childNodeArrayにwcs-guard-handlerが含まれていないこと
-    const hasGuardHandler = route.childNodeArray.some(
-      node => node.nodeType === Node.ELEMENT_NODE &&
-              (node as HTMLElement).tagName?.toLowerCase() === 'wcs-guard-handler'
-    );
-    expect(hasGuardHandler).toBe(false);
+  it('<wcs-guard-handler> はページに出ず、隣の要素は出ること', async () => {
+    const router = await openProtected(script('export default () => true;') + '<div class="content">Test</div>');
+    await visitProtected(router);
+    const outlet = router.nextElementSibling!;
+    expect(outlet.querySelector('.content')?.textContent).toBe('Test');
+    expect(outlet.querySelector('wcs-guard-handler, script')).toBeNull();
   });
 
-  it('scriptタグがない場合、guardHandlerが設定されないこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/test" guard="/">
-        <wcs-guard-handler></wcs-guard-handler>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const route = router.routeChildNodes[0] as Route;
-    // scriptタグが無い場合は loadGuardHandler 自体が呼ばれず非同期処理も発生しない。
-    // guardHandlerが設定されていないのでエラーになる
-    expect(() => route.guardHandler).toThrow();
-  });
-
-  it('guardCheckでwcs-guard-handlerから設定されたハンドラが使われること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/secure" guard="/home">
-        <wcs-guard-handler>
-          <script type="module">
-            export default function() { return false; }
-          </script>
-        </wcs-guard-handler>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const route = router.routeChildNodes[0] as Route;
-    // ハンドラのロードを待つ
-    await vi.waitFor(() => {
-      expect(() => route.guardHandler).not.toThrow();
-    });
-
-    // guardCheckがGuardCancelをthrowすること
-    await expect(
-      route.guardCheck({ path: '/secure', routes: [], params: {}, typedParams: {}, lastPath: '/' })
-    ).rejects.toThrow('Navigation cancelled by guard.');
-  });
-
-  it('guard 属性の無いルートでも <wcs-guard-handler> があれば guard を有効にし、最初の guard 相からハンドラを待つ', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/members">
-        <wcs-guard-handler>
-          <script type="module">
-            export default () => false;
-          </script>
-        </wcs-guard-handler>
-      </wcs-route>
-      <wcs-route path="/open">
-        <wcs-guard-handler></wcs-guard-handler>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const [members, open] = router.routeChildNodes as Route[];
-    expect(members.hasGuard).toBe(true);
-    // ハンドラの読み込みを待たずに呼んでも、通さずに待つ（属性が無いと最初の表示だけ素通りしていた）
-    await expect(
-      members.guardCheck({ path: '/members', routes: [], params: {}, typedParams: {}, lastPath: '' })
-    ).rejects.toMatchObject({ fallbackPath: '/' });
-    // script の無い <wcs-guard-handler> は、読み込めなかったハンドラと同じく閉じる側に倒す: 待たずにリダイレクト
+  it('スクリプトの無い <wcs-guard-handler> は、読み込めなかったハンドラと同じく閉じる側に倒すこと', async () => {
     // （以前は guard を有効にせずルートを開けていた — バンドラがスクリプトを取り去ると守るページが見えた）
-    expect(open.hasGuard).toBe(true);
-    await expect(
-      open.guardCheck({ path: '/open', routes: [], params: {}, typedParams: {}, lastPath: '' })
-    ).rejects.toMatchObject({ fallbackPath: '/' });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await visitProtected(await openProtected('<wcs-guard-handler></wcs-guard-handler>'))).toBe('/login');
   });
 
-  it('default exportが関数でない場合、guardHandlerが設定されないこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
+  it('guard 属性の無いルートでも <wcs-guard-handler> があれば、最初の表示からハンドラを待って守ること', async () => {
+    // （属性が無いと、読み込みを待たずに最初の表示だけ素通りしていた）
+    history.replaceState(null, '', '/protected');
+    const router = await openProtected(script('export default () => false;'), '');
+    await vi.waitFor(() => expect(shown(router)).toBe('/'));
+    expect(router.path).toBe('/');
+  });
 
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/test" guard="/">
-        <wcs-guard-handler>
-          <script type="module">
-            export default "not a function";
-          </script>
-        </wcs-guard-handler>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-
-    const route = router.routeChildNodes[0] as Route;
-    // 関数でない default export の場合、loadGuardHandler は notifyGuardHandlerLoadFailed を
-    // 呼んで pending を解除する。guardHandler は未設定のままになることを待つ。
-    await vi.waitFor(() => {
-      expect((route as any)._core._guardHandlerLoadFailed).toBe(true);
-    });
-    expect(() => route.guardHandler).toThrow();
+  it('default export が関数でなければ、知らせてルートを閉じること', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await visitProtected(await openProtected(script('export default "not a function";')))).toBe('/login');
+    expect(String(errorSpy.mock.calls[0][0])).toContain('the <script type="module"> has no default-exported function');
   });
 
   it('importModuleがrejectした場合にnotifyGuardHandlerLoadFailedを呼ぶこと', async () => {
@@ -446,34 +281,6 @@ describe('wcs-guard-handler', () => {
     errorSpy.mockRestore();
   });
 
-  it('uuid が設定された route で loadGuardHandler が正常に動作すること（sourceURL 識別子付き）', async () => {
-    // sourceURL 自体は devtools 用で副作用無しのため、route.uuid 経路が
-    // 正常実行されることのみを確認する。
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-route path="/with-uuid" guard="/">
-        <wcs-guard-handler>
-          <script type="module">
-            export default function() { return true; }
-          </script>
-        </wcs-guard-handler>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    await parse(router);
-    const route = router.routeChildNodes[0] as Route;
-    // uuid は constructor で常に設定される
-    expect(route.uuid).toBeTruthy();
-    await vi.waitFor(() => {
-      expect(() => route.guardHandler).not.toThrow();
-    });
-    expect(typeof route.guardHandler).toBe('function');
-  });
-
   // the data: URL fallback (where the Blob URL import fails, as here in happy-dom) turned the bytes into a string by
   // spreading them all into one call: past the engine's argument limit it threw a RangeError (docs/es20xx-adoption-study.md §2.4)
   it('大きなガードスクリプト（1 MB を超える）も data: URL の経路で読み込めること（引数の上限で RangeError にならない）', async () => {
@@ -518,50 +325,18 @@ describe('wcs-guard-handler', () => {
     errorSpy.mockRestore();
   });
 
-  it('ルートの外にあるwcs-guard-handlerは無視されること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    document.body.appendChild(router);
-
-    const template = document.createElement('template');
-    template.innerHTML = `
-      <wcs-guard-handler>
-        <script type="module">
-          export default function() { return true; }
-        </script>
-      </wcs-guard-handler>
-      <wcs-route path="/test">
-        <span>Content</span>
-      </wcs-route>
-    `;
-    (router as any)._template = template;
-
-    // エラーなくパースが完了すること
-    const result = await parse(router);
-    expect(result).toBeInstanceOf(DocumentFragment);
-
-    // wcs-guard-handlerはDOMに残らない
-    const guardHandlerEl = result.querySelector('wcs-guard-handler');
-    expect(guardHandlerEl).toBeNull();
-  });
-
   describe('src（外部ファイルのガード、#1003）', () => {
     const RESOLVER = Symbol.for('wcstack.ssr.resolveModule');
     const dataUrl = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 
     async function parseRoute(handler: string): Promise<Route> {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-      const template = document.createElement('template');
-      template.innerHTML = `<wcs-route path="/protected" guard="/login">${handler}</wcs-route>`;
-      (router as any)._template = template;
-      await parse(router);
-      return router.routeChildNodes[0] as Route;
+      const router = await openProtected(handler);
+      return router.routeChildNodes[2] as Route;
     }
     const loaded = (route: Route) => vi.waitFor(() => { expect(() => route.guardHandler).not.toThrow(); });
 
     afterEach(() => {
       delete (globalThis as any)[RESOLVER];
-      vi.restoreAllMocks();
     });
 
     it('src のモジュールの default export がガードになること', async () => {

@@ -573,24 +573,70 @@ describe('Head', () => {
     });
   });
 
-  describe('内部分岐のカバレッジ', () => {
-    it('初期化を複数回呼んでも重複しないこと', () => {
-      const titleEl = document.createElement('title');
-      titleEl.textContent = 'Original';
-      document.head.appendChild(titleEl);
-      document.title = 'Original';
-
+  describe('同じ要素とみなすもの', () => {
+    /** head に `written` があるページで `<wcs-head>` に `brought` を書いたときの、head の中身。外せば元へ戻る */
+    function headWith(written: string, brought: string): string {
+      document.head.innerHTML = written;
+      const before = document.head.innerHTML;
       const head = document.createElement('wcs-head') as Head;
-      head.innerHTML = '<title>Once</title>';
-
+      head.innerHTML = brought;
       container.appendChild(head);
-      (head as any)._initialize();
+      const applied = document.head.innerHTML;
+      head.remove();
+      expect(document.head.innerHTML).toBe(before);
+      return applied;
+    }
+    const normalized = (html: string): string => {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      return template.innerHTML;
+    };
 
-      expect(document.title).toBe('Once');
-      expect(head.childElementArray.length).toBe(1);
+    it.each([
+      ['title', '<title>A</title>', '<title>B</title>'],
+      ['meta の name', '<meta name="x" content="a">', '<meta name="x" content="b">'],
+      ['meta の property', '<meta property="x" content="a">', '<meta property="x" content="b">'],
+      ['meta の http-equiv', '<meta http-equiv="x" content="a">', '<meta http-equiv="x" content="b">'],
+      ['meta の charset（値は問わない）', '<meta charset="utf-8">', '<meta charset="shift_jis">'],
+      ['base', '<base href="/a/">', '<base href="/b/">'],
+      ['link の rel・href・media・hreflang', '<link rel="x" href="/a" media="print" hreflang="ja" title="a">', '<link rel="x" href="/a" media="print" hreflang="ja" title="b">'],
+      ['rel の無い link の href', '<link href="/a" title="a">', '<link href="/a" title="b">'],
+      ['script の src と type', '<script src="/a.json" type="application/json"></script>', '<script src="/a.json" type="application/json" defer=""></script>'],
+      ['script の id と type', '<script id="x" type="application/json">1</script>', '<script id="x" type="application/json">2</script>'],
+      ['style の id と media', '<style id="x" media="print">a{}</style>', '<style id="x" media="print">b{}</style>'],
+    ])('置き換えること: %s が同じ', (_, written, brought) => {
+      expect(headWith(written, brought)).toBe(normalized(brought));
+    });
 
-      container.removeChild(head);
-      expect(document.title).toBe('Original');
+    it.each([
+      ['meta の name', '<meta name="x" content="a">', '<meta name="y" content="a">'],
+      ['meta の property', '<meta property="x" content="a">', '<meta property="y" content="a">'],
+      ['meta の http-equiv', '<meta http-equiv="x" content="a">', '<meta http-equiv="y" content="a">'],
+      ['meta の charset の有無', '<meta charset="utf-8">', '<meta content="a">'],
+      ['meta の media', '<meta name="x" media="(a)">', '<meta name="x" media="(b)">'],
+      ['link の rel', '<link rel="x" href="/a">', '<link rel="y" href="/a">'],
+      ['link の href', '<link rel="x" href="/a">', '<link rel="x" href="/b">'],
+      ['link の media', '<link rel="x" href="/a" media="print">', '<link rel="x" href="/a" media="screen">'],
+      ['link の hreflang', '<link rel="x" href="/a" hreflang="en">', '<link rel="x" href="/a" hreflang="x-default">'],
+      ['script の src', '<script src="/a.json" type="application/json"></script>', '<script src="/b.json" type="application/json"></script>'],
+      ['script の id', '<script id="x" type="application/json">1</script>', '<script id="y" type="application/json">1</script>'],
+      ['script の type', '<script id="x" type="application/json">1</script>', '<script id="x" type="application/ld+json">1</script>'],
+      ['src も id も無い script の中身', '<script type="application/json">1</script>', '<script type="application/json">2</script>'],
+      ['style の id', '<style id="x">a{}</style>', '<style id="y">a{}</style>'],
+      ['style の media', '<style id="x" media="print">a{}</style>', '<style id="x" media="screen">a{}</style>'],
+      ['id の無い style の中身', '<style>a{}</style>', '<style>b{}</style>'],
+      ['ほかの要素の中身', '<noscript>a</noscript>', '<noscript>b</noscript>'],
+      ['ほかの要素の中身（id が同じでも）', '<noscript id="x">a</noscript>', '<noscript id="x">b</noscript>'],
+    ])('両方残すこと: %s が違う', (_, written, brought) => {
+      expect(headWith(written, brought)).toBe(normalized(written + brought));
+    });
+
+    it.each([
+      '<script type="application/json">1</script>',
+      '<style>a{}</style>',
+      '<noscript>a</noscript>',
+    ])('同じ中身のものは増やさないこと: %s', (html) => {
+      expect(headWith(html, html)).toBe(normalized(html));
     });
 
     it('初期に存在しない要素はdisconnectedで削除されること', () => {
@@ -627,24 +673,6 @@ describe('Head', () => {
       expect(() => head.disconnectedCallback()).not.toThrow();
     });
 
-    it('内部ヘルパーの分岐が通ること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      head.innerHTML = '<title>Init</title><link rel="canonical" href="https://example.com/">';
-
-      (head as any)._initialize();
-      (head as any)._captureInitialHead();
-      (head as any)._captureInitialHead();
-
-      const linkEl = document.createElement('link');
-      linkEl.setAttribute('rel', 'canonical');
-      linkEl.setAttribute('href', 'https://example.com/');
-      expect((head as any)._getKey(linkEl)).toContain('link:canonical');
-
-      head.connectedCallback();
-      (head as any)._reapplyHead();
-      head.disconnectedCallback();
-    });
-
     it('既存head内のlinkでもキー判定が通ること', () => {
       const existingLink = document.createElement('link');
       existingLink.setAttribute('rel', 'canonical');
@@ -658,77 +686,6 @@ describe('Head', () => {
       expect(document.head.querySelector('link[rel="canonical"]')).not.toBeNull();
 
       head.disconnectedCallback();
-    });
-
-    it('同一キーで後発のHeadが優先される経路が通ること', () => {
-      const head1 = document.createElement('wcs-head') as Head;
-      head1.innerHTML = '<title>First</title>';
-      head1.connectedCallback();
-
-      const head2 = document.createElement('wcs-head') as Head;
-      head2.innerHTML = '<title>Second</title>';
-      head2.connectedCallback();
-
-      (head2 as any)._reapplyHead();
-      expect(document.title).toBe('Second');
-
-      head2.disconnectedCallback();
-      head1.disconnectedCallback();
-    });
-
-    it('linkのrelが未指定でもキー判定が通ること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      const linkEl = document.createElement('link');
-      expect((head as any)._getKey(linkEl)).toContain('link:');
-    });
-
-    it('scriptがsrc/idのいずれかを持つ場合にキー判定が正規化されること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      const scriptEl = document.createElement('script');
-      scriptEl.setAttribute('src', '/test.js');
-      scriptEl.setAttribute('type', 'module');
-      const key = (head as any)._getKey(scriptEl);
-      expect(key).toBe('script:/test.js::module');
-
-      const inlineScriptWithId = document.createElement('script');
-      inlineScriptWithId.setAttribute('id', 'inline-id');
-      const key2 = (head as any)._getKey(inlineScriptWithId);
-      expect(key2).toBe('script::inline-id:');
-    });
-
-    it('インラインscriptのキー判定が outerHTML 由来であること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      const scriptEl = document.createElement('script');
-      scriptEl.textContent = "console.log('inline')";
-      const key = (head as any)._getKey(scriptEl);
-      // src も id も無い場合の fallback パス
-      expect(key.startsWith('script:::')).toBe(true);
-    });
-
-    it('styleがidを持つ場合にキー判定が正規化されること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      const styleEl = document.createElement('style');
-      styleEl.setAttribute('id', 'theme-css');
-      styleEl.setAttribute('media', 'print');
-      const key = (head as any)._getKey(styleEl);
-      expect(key).toBe('style:theme-css:print');
-    });
-
-    it('インラインstyleのキー判定が outerHTML 由来であること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      const styleEl = document.createElement('style');
-      styleEl.textContent = '.x { color: red; }';
-      const key = (head as any)._getKey(styleEl);
-      // id 無し fallback パス
-      expect(key.startsWith('style::')).toBe(true);
-    });
-
-    it('script/style以外の不明タグはoutterHTMLベースで識別すること', () => {
-      const head = document.createElement('wcs-head') as Head;
-      const noscriptEl = document.createElement('noscript');
-      noscriptEl.textContent = 'fallback';
-      const key = (head as any)._getKey(noscriptEl);
-      expect(key.startsWith('noscript:')).toBe(true);
     });
 
     it('キーがHeadに存在しない場合の分岐が通ること', () => {
@@ -818,32 +775,6 @@ describe('Head — hreflang alternate', () => {
   afterEach(() => {
     document.head.querySelectorAll('link[rel="alternate"]').forEach((el) => el.remove());
     _resetHeadStack();
-  });
-
-  it('href が同じでも hreflang が違えばキーが分かれること', () => {
-    const head = document.createElement('wcs-head') as Head;
-    const make = (hreflang: string) => {
-      const el = document.createElement('link');
-      el.setAttribute('rel', 'alternate');
-      el.setAttribute('href', 'https://example.com/en/');
-      el.setAttribute('hreflang', hreflang);
-      return el;
-    };
-    const en = (head as any)._getKey(make('en'));
-    const xDefault = (head as any)._getKey(make('x-default'));
-    expect(en).not.toBe(xDefault);
-  });
-
-  it('href も hreflang も同じならキーが一致すること（重複排除は維持）', () => {
-    const head = document.createElement('wcs-head') as Head;
-    const make = () => {
-      const el = document.createElement('link');
-      el.setAttribute('rel', 'alternate');
-      el.setAttribute('href', 'https://example.com/ja/');
-      el.setAttribute('hreflang', 'ja');
-      return el;
-    };
-    expect((head as any)._getKey(make())).toBe((head as any)._getKey(make()));
   });
 
   it('x-default と代表ロケールが同じ href でも両方 head に残ること', () => {
