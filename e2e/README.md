@@ -221,8 +221,8 @@ happy-dom では再現しない挙動を対象にしています。
 `e2e/**` に触れる pull request と `workflow_dispatch` で実行されます。実行前に
 「src が dist より新しい」パッケージをツリーから検出して再ビルドするため、
 コミット済み dist が古くてもスイートは常にワーキングツリー相当を検証します。
-スイートは 3 つのジョブに分けて並列に走らせます（`--shard`）。手元で 1 つ分だけ走らせるには
-`npm test -- --shard=2/3`。落ちたテストの成果物は、ジョブごとに `playwright-report-<番号>` に入ります。
+スイートは 4 つのジョブに分けて並列に走らせます（`--shard`）。手元で 1 つ分だけ走らせるには
+`PWTEST_SHARD_WEIGHTS=28:36:20:16 npm test -- --shard=2/4`（重みは `e2e.yml` と同じ値。ジョブごとの時間をそろえるためのもの）。落ちたテストの成果物は、ジョブごとに `playwright-report-<番号>` に入ります。
 
 PR では `package-lock.json` の Playwright（とそのブラウザ）で走ります。毎週日曜の実行だけは、その時点の
 最新の Playwright を入れて main で走らせ、失敗すると issue を開きます。手で走らせるときは

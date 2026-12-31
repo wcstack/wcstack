@@ -57,14 +57,21 @@ jobs:
     needs: detect
     if: ${{ needs.detect.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    # The suite in three parts, each on a machine of its own: in one job the tests took about 9 of its 12 minutes
+    # The suite in four parts, each on a machine of its own: in one job the tests took about 9 of its 12 minutes
     # (2026-12). More workers in one job would have been the other way, but the specs' timing depends on the load
     # (docs/verification-practices-study.md §2.4). A part that fails does not stop the others, so one run shows
-    # every failure. Each part builds the stale dists itself. Another number of parts is a change to `shard` alone.
+    # every failure. Each part builds the stale dists itself.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
+    # Playwright cuts the list of tests by count, in the order of the projects: the last part got every Firefox test and
+    # took 1.5 to 2 times as long as the others. The weights (each part's share of the count) even out the time.
+    # They must be as many as the shards, or Playwright refuses to run. Not a documented option: were it to go,
+    # the parts would be equal in count again and every test would still run. When the "npm test" steps drift apart
+    # (they took 139 to 190 s on 2026-12-30), move a few points from the longest part to the shortest.
+    env:
+      PWTEST_SHARD_WEIGHTS: "28:36:20:16"
     defaults:
       run:
         working-directory: e2e
@@ -177,7 +184,10 @@ jobs:
           echo "$(npx playwright --version) (latest)" | tee -a "$GITHUB_STEP_SUMMARY"
       # firefox: the "firefox" project runs prod-booking's checks where browsers differ (import map
       # integrity, Trusted Types) — e2e/playwright.config.ts
-      - run: npx playwright install --with-deps chromium firefox
+      # No --with-deps: the runner's image has the libraries both browsers need, and the apt install it adds took
+      # 10 s or more, and over 4 minutes when the mirror was slow (3 of 55 jobs, 2026-12). A browser that does not
+      # start for a missing library is the sign to put it back.
+      - run: npx playwright install chromium firefox
       - run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Kept when a test failed, or passed only on a retry (flaky-summary-reporter.ts writes test-results/flaky.json): the
       # first failure's error-context.md and screenshot, and the retry's trace. A passing job threw the first failure
