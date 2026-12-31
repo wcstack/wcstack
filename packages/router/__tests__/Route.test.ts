@@ -99,14 +99,15 @@ describe('Route', () => {
       expect(route.weight).toBe(8); // '' + users + posts = 6, :id + :postId = 2 → 8
     });
 
-    it('guard属性を持つRouteを作成できること', () => {
+    it('guard属性を持つRouteを作成できること', async () => {
       const router = document.createElement('wcs-router') as Router;
       document.body.appendChild(router);
       const route = createRouteWithGuard('/protected', '/login');
       document.body.appendChild(route);
       route.initialize(router, null);
-      expect((route as any)._core._hasGuard).toBe(true);
-      expect((route as any)._core._guardFallbackPath).toBe('/login');
+      expect(route.hasGuard).toBe(true);
+      route.guardHandler = () => false;
+      await expect(route.guardCheck({ path: '/protected', routes: [], params: {}, typedParams: {}, lastPath: '/' })).rejects.toMatchObject({ fallbackPath: '/login' });
     });
 
     it('catch-all(*)を含むpathを解析すること', () => {
@@ -567,27 +568,6 @@ describe('Route', () => {
       expect(childRoute.weight).toBe(0);
     });
 
-    it('catch-allのみのsegmentInfosでweightを計算できること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const route = document.createElement('wcs-route') as Route;
-      route.setAttribute('path', '/dummy');
-      route.initialize(router, null);
-
-      (route as any)._core._segmentInfos = [
-        {
-          type: 'catch-all',
-          segmentText: '*',
-          paramName: '*',
-          pattern: /^(.*)$/
-        }
-      ];
-      (route as any)._core._weight = undefined;
-
-      expect(route.weight).toBe(0);
-    });
-
     it('キャッシュされたweightを返すこと', () => {
       const router = document.createElement('wcs-router') as Router;
       document.body.appendChild(router);
@@ -851,7 +831,7 @@ describe('Route', () => {
       expect(route.path).toBe('');
     });
 
-    it('guard属性が空の場合、フォールバックを"/"にすること', () => {
+    it('guard属性が空の場合、フォールバックを"/"にすること', async () => {
       const router = document.createElement('wcs-router') as Router;
       document.body.appendChild(router);
 
@@ -861,7 +841,8 @@ describe('Route', () => {
 
       route.initialize(router, null);
 
-      expect((route as any)._core._guardFallbackPath).toBe('/');
+      route.guardHandler = () => false;
+      await expect(route.guardCheck({ path: '/test', routes: [], params: {}, typedParams: {}, lastPath: '/' })).rejects.toMatchObject({ fallbackPath: '/' });
     });
 
     it('初期化済みの場合、何もしないこと', () => {

@@ -120,13 +120,13 @@ describe('Outlet', () => {
       }).not.toThrow();
     });
 
-    it('初期化済みの場合、_initializeを実行しないこと', () => {
-      setConfig({ enableShadowRoot: true });
+    it('shadow root を持つかは最初の接続で決まり、つなぎ直しても変わらないこと', () => {
+      setConfig({ enableShadowRoot: false });
       const outlet = document.createElement('wcs-outlet') as Outlet;
-      (outlet as any)._initialized = true;
-
-      outlet.connectedCallback();
-
+      document.body.appendChild(outlet);
+      outlet.remove();
+      setConfig({ enableShadowRoot: true });
+      document.body.appendChild(outlet);
       expect(outlet.shadowRoot).toBeNull();
     });
   });

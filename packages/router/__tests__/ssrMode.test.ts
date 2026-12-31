@@ -170,7 +170,8 @@ describe('SSR モード', () => {
     expect(outlet.querySelector('h1')).toBeNull();
     expect(outlet.hasAttribute('data-wcs-ssr')).toBe(false);
     // 初期化自体は完了している（クライアントが従来どおり描く前提の空出力）
-    expect((router as any)._initialized).toBe(true);
+    await expect(router.connectedCallbackPromise).resolves.toBeUndefined();
+    expect(router.routeChildNodes.map((route) => route.path)).toEqual(['/']);
   });
 
   it('要素に包まれていない {{ }} と束縛のコメントは、渡す間だけ要素で包んで binder へ差し出すこと', async () => {

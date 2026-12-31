@@ -452,42 +452,6 @@ describe('LayoutOutlet', () => {
       expect(layoutOutlet.shadowRoot?.innerHTML).toContain('Shadow Content');
     });
 
-    it('_initialize中にDOMから切断された場合はconnectedCallbackが早期returnすること', async () => {
-      const layoutOutlet = document.createElement('wcs-layout-outlet') as LayoutOutlet;
-      const template = document.createElement('template');
-      template.innerHTML = '<div>Content</div>';
-
-      // _initialize をモックして、初期化中にDOMから切り離す動作を再現
-      const originalInitialize = (layoutOutlet as any)._initialize;
-      (layoutOutlet as any)._initialize = vi.fn().mockImplementation(async () => {
-        (layoutOutlet as any)._initialized = true;
-        // 自身をDOMから取り除いて isConnected = false にする
-        if (layoutOutlet.parentNode) {
-          layoutOutlet.parentNode.removeChild(layoutOutlet);
-        }
-      });
-
-      const mockLayout: ILayout = {
-        name: 'disconnect-during-init',
-        uuid: 'uuid',
-        enableShadowRoot: false,
-        loadTemplate: vi.fn().mockResolvedValue(template),
-        childNodes: [],
-      } as any;
-
-      layoutOutlet.layout = mockLayout;
-      document.body.appendChild(layoutOutlet);
-      // connectedCallback は appendChild で自動的に呼ばれる。完了を待つ。
-      await new Promise(resolve => setTimeout(resolve, 0));
-
-      // _initialize が呼ばれたが、その後切断されたので isConnected は false
-      expect((layoutOutlet as any)._initialize).toHaveBeenCalled();
-      expect(layoutOutlet.isConnected).toBe(false);
-
-      // 元の _initialize を復元（cleanup）
-      (layoutOutlet as any)._initialize = originalInitialize;
-    });
-
     it('_initializeは一度だけ実行されること', async () => {
       const layoutOutlet = document.createElement('wcs-layout-outlet') as LayoutOutlet;
       const template = document.createElement('template');

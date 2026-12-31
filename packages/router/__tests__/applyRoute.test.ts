@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { applyRoute } from '../src/applyRoute';
 import { Router } from '../src/components/Router';
 import { Outlet } from '../src/components/Outlet';
@@ -6,6 +6,7 @@ import { Route } from '../src/components/Route';
 import * as matchRoutesModule from '../src/matchRoutes';
 import * as showRouteContentModule from '../src/showRouteContent';
 import * as a11yPoliciesModule from '../src/a11yPolicies';
+import { addRouter, closePage, shown } from './navigationPage';
 import './setup';
 
 /**
@@ -29,56 +30,24 @@ const shows = (ok: boolean, before?: (result: any) => void) =>
 describe('applyRoute', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
-    vi.clearAllMocks();
   });
 
-  it('basenameを持つパスを正しく処理すること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    // basenameはコンストラクタで読み込まれるため、プロパティを直接設定
-    (router as any)._basename = '/app';
-    
-    const mockRoute = {} as Route;
-    const outlet = document.createElement('wcs-outlet') as Outlet;
-    
-    const matchResult = {
-      path: '/app/test',
-      routes: [mockRoute],
-      params: {},
-      typedParams: {},
-      lastPath: ''
-    };
-    
-    vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(matchResult);
-    vi.spyOn(showRouteContentModule, 'showRouteContent').mockImplementation(shows(true));
-    
-    await applyRoute(router, outlet, '/app/test', '');
-    
-    expect(matchRoutesModule.matchRoutes).toHaveBeenCalledWith(router, '/test');
-    expect(showRouteContentModule.showRouteContent).toHaveBeenCalled();
+  afterEach(() => {
+    closePage();
+    vi.restoreAllMocks();
   });
 
-  it('fullPathがbasenameと一致する場合は"/"として扱うこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    (router as any)._basename = '/app';
-
-    const mockRoute = {} as Route;
-    const outlet = document.createElement('wcs-outlet') as Outlet;
-
-    const matchResult = {
-      path: '/',
-      routes: [mockRoute],
-      params: {},
-      typedParams: {},
-      lastPath: ''
-    };
-
-    vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(matchResult);
-    vi.spyOn(showRouteContentModule, 'showRouteContent').mockImplementation(shows(true));
-
-    await applyRoute(router, outlet, '/app', '/prev');
-
-    expect(matchRoutesModule.matchRoutes).toHaveBeenCalledWith(router, '/');
-    expect(router.path).toBe('/');
+  it.each([
+    ['basename の下は、basename を除いて当てる', '/app/edit', '/edit', '/edit'],
+    ['basename そのものは "/"', '/app', '/', '/'],
+    ['basename の外はそのまま', '/user/profile', '/user/profile', 'not found'],
+    ['basename で始まるだけの別の名前もそのまま', '/appX/edit', '/appX/edit', 'not found'],
+  ])('basename のある router: %s', async (_, fullPath, path, page) => {
+    history.replaceState(null, '', '/app/list');
+    const router = await addRouter({ basename: '/app' });
+    await applyRoute(router, router.outlet, fullPath, router.path);
+    expect(router.path).toBe(path);
+    expect(shown(router)).toBe(page);
   });
 
   it('basenameなしのパスを正しく処理すること', async () => {
@@ -248,54 +217,6 @@ describe('applyRoute', () => {
     expect(showRouteContentSpy).toHaveBeenCalledWith(router, matchResult, [mockPreviousRoute], expect.any(Function), outlet, expect.any(Function));
   });
 
-  it('basenameで始まらないパスをそのまま使用すること', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    (router as any)._basename = '/admin';
-    
-    const mockRoute = {} as Route;
-    const outlet = document.createElement('wcs-outlet') as Outlet;
-    
-    const matchResult = {
-      path: '/user/profile',
-      routes: [mockRoute],
-      params: {},
-      typedParams: {},
-      lastPath: ''
-    };
-    
-    vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(matchResult);
-    vi.spyOn(showRouteContentModule, 'showRouteContent').mockImplementation(shows(true));
-    
-    // basenameは'/admin'だが、パスは'/user'で始まらない
-    await applyRoute(router, outlet, '/user/profile', '');
-    
-    // パスはそのまま渡される
-    expect(matchRoutesModule.matchRoutes).toHaveBeenCalledWith(router, '/user/profile');
-  });
-
-  it('basename境界が一致しない場合はスライスしないこと', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    (router as any)._basename = '/app';
-
-    const mockRoute = {} as Route;
-    const outlet = document.createElement('wcs-outlet') as Outlet;
-
-    const matchResult = {
-      path: '/appX/products',
-      routes: [mockRoute],
-      params: {},
-      typedParams: {},
-      lastPath: ''
-    };
-
-    vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(matchResult);
-    vi.spyOn(showRouteContentModule, 'showRouteContent').mockImplementation(shows(true));
-
-    await applyRoute(router, outlet, '/appX/products', '');
-
-    expect(matchRoutesModule.matchRoutes).toHaveBeenCalledWith(router, '/appX/products');
-  });
-
   it('GuardCancel時 (showRouteContent が false を返す) は path / lastRoutes を更新しないこと', async () => {
     const router = document.createElement('wcs-router') as Router;
     document.body.appendChild(router);
@@ -305,7 +226,7 @@ describe('applyRoute', () => {
     const outlet = document.createElement('wcs-outlet') as Outlet;
     outlet.lastRoutes = [prevRoute];
     // 初期値が設定済みであることを前提に、これらが上書きされないことを確認する
-    (router as any)._path = '/initial';
+    router.path = '/initial';
 
     const matchResult = {
       path: '/blocked',
@@ -333,15 +254,9 @@ describe('applyRoute', () => {
   });
 
   describe('a11y ポリシー適用 (commit 後フック・docs/a11y-design.md §3-4)', () => {
-    function setupA11yRouter(attrs: Record<string, string>) {
-      const router = document.createElement('wcs-router') as Router;
-      for (const [name, value] of Object.entries(attrs)) {
-        router.setAttribute(name, value);
-      }
-      document.body.appendChild(router);
-      const region = document.createElement('div');
-      router.appendChild(region);
-      (router as any)._a11yRegion = region;
+    async function setupA11yRouter(attributes: string) {
+      const router = await addRouter({ attributes });
+      const region = router.a11yRegion!;
       const outlet = document.createElement('wcs-outlet') as Outlet;
       return { router, region, outlet };
     }
@@ -357,7 +272,7 @@ describe('applyRoute', () => {
     }
 
     it('commit 後に announce="title" で live region へ document.title が入ること', async () => {
-      const { router, region, outlet } = setupA11yRouter({ announce: 'title' });
+      const { router, region, outlet } = await setupA11yRouter('announce="title"');
       outlet.lastRoutes = [{} as Route]; // 初回描画ではない
 
       vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(
@@ -373,7 +288,7 @@ describe('applyRoute', () => {
     });
 
     it('初回描画 (lastRoutes が空) では announce しないこと (§3-5)', async () => {
-      const { router, region, outlet } = setupA11yRouter({ announce: 'title' });
+      const { router, region, outlet } = await setupA11yRouter('announce="title"');
       outlet.lastRoutes = [];
 
       vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(
@@ -391,7 +306,7 @@ describe('applyRoute', () => {
     it('guard 拒否では announce も focus も動かないこと (D4)', async () => {
       const h1 = document.createElement('h1');
       document.body.appendChild(h1);
-      const { router, region, outlet } = setupA11yRouter({ announce: 'title', focus: 'heading' });
+      const { router, region, outlet } = await setupA11yRouter('announce="title" focus="heading"');
       outlet.lastRoutes = [{} as Route];
 
       vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(
@@ -410,7 +325,7 @@ describe('applyRoute', () => {
     it('commit 後に focus="heading" でリーフ route の見出しへフォーカスすること', async () => {
       const h1 = document.createElement('h1');
       document.body.appendChild(h1);
-      const { router, outlet } = setupA11yRouter({ focus: 'heading' });
+      const { router, outlet } = await setupA11yRouter('focus="heading"');
       outlet.lastRoutes = [{} as Route];
 
       // routes はチェーン（親→リーフ）。リーフの内容だけが探索される
@@ -426,7 +341,7 @@ describe('applyRoute', () => {
     });
 
     it('遷移を待つ間に追い越されたら、フォーカスとアナウンスは後のナビゲーションに任せる', async () => {
-      const { router, region, outlet } = setupA11yRouter({ announce: 'title' });
+      const { router, region, outlet } = await setupA11yRouter('announce="title"');
       outlet.lastRoutes = [{} as Route];
       vi.spyOn(matchRoutesModule, 'matchRoutes').mockReturnValue(
         matchResultWith([{ childNodeArray: [] }])
@@ -487,11 +402,9 @@ describe('applyRoute', () => {
 
   // docs/router-state-contract-design.md §3 / §4.4
   describe('観測面 commit と same-match 高速パス', () => {
-    function committedRouter(path: string, basename = ''): Router {
-      const router = document.createElement('wcs-router') as Router;
-      // appendChild すると _initialize が走って _basename を再解決してしまうため
-      // detached のまま使う（イベント dispatch は detached でも動く）
-      (router as any)._basename = basename;
+    async function committedRouter(path: string, basename = ''): Promise<Router> {
+      history.replaceState(null, '', `${basename}/`);
+      const router = await addRouter({ basename });
       router.commitNavigation({
         params: {},
         typedParams: {},
@@ -669,7 +582,7 @@ describe('applyRoute', () => {
     });
 
     it('same-match では matchRoutes / showRouteContent / a11y をスキップし search のみ commit すること', async () => {
-      const router = committedRouter('/products');
+      const router = await committedRouter('/products');
       const outlet = document.createElement('wcs-outlet') as Outlet;
       outlet.lastRoutes = [{} as Route];
 
@@ -696,7 +609,7 @@ describe('applyRoute', () => {
     });
 
     it('same-match では guard 相を通らないので data を据え置き、data-changed も発火しないこと', async () => {
-      const router = committedRouter('/products');
+      const router = await committedRouter('/products');
       const loaded = { list: [1, 2, 3] };
       router.commitNavigation({ params: {}, typedParams: {}, routeName: 'list', search: '', path: '/products', data: loaded });
       const outlet = document.createElement('wcs-outlet') as Outlet;
@@ -710,7 +623,7 @@ describe('applyRoute', () => {
     });
 
     it('same-match で search が不変ならイベントは発火しないこと', async () => {
-      const router = committedRouter('/products');
+      const router = await committedRouter('/products');
       const outlet = document.createElement('wcs-outlet') as Outlet;
 
       const searchListener = vi.fn();
@@ -722,7 +635,7 @@ describe('applyRoute', () => {
     });
 
     it('basename 付きでも same-match が成立すること（スライス後比較 — D6）', async () => {
-      const router = committedRouter('/products', '/app');
+      const router = await committedRouter('/products', '/app');
       const outlet = document.createElement('wcs-outlet') as Outlet;
 
       const matchSpy = vi.spyOn(matchRoutesModule, 'matchRoutes');
@@ -738,7 +651,7 @@ describe('applyRoute', () => {
     it('初回 commit 前には same-match を適用しないこと（§4.4 初回ガード）', async () => {
       const router = document.createElement('wcs-router') as Router;
       document.body.appendChild(router);
-      // commit を経ずに _path だけ一致させる（path setter は commit ではない）
+      // commit を経ずに path だけ一致させる（path setter は commit ではない）
       router.path = '/products';
       const outlet = document.createElement('wcs-outlet') as Outlet;
 
@@ -759,7 +672,7 @@ describe('applyRoute', () => {
     });
 
     it('パス遷移（same-match でない）は従来どおり全経路を通ること', async () => {
-      const router = committedRouter('/products');
+      const router = await committedRouter('/products');
       const outlet = document.createElement('wcs-outlet') as Outlet;
 
       const matchResult = {

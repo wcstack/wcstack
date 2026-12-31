@@ -179,10 +179,11 @@ describe('showRoute', () => {
     route.setAttribute('path', '/test');
     route.initialize(router, null);
 
+    // （親の無いノードを内容にする: 初めての表示は、内容をそのまま置く）
+    route.adoptChildNodes([document.createTextNode('text')]);
+
     const container = document.createElement('div');
     container.appendChild(route.placeHolder);
-
-    (route as any)._childNodeArray = [document.createTextNode('text')];
 
     const result = showRoute(route, mockMatch(route, {}));
 
