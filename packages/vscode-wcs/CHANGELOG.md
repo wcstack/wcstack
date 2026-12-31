@@ -2,7 +2,9 @@
 
 この拡張は npm パッケージ群（`@wcstack/*`）とは独立に版数を振る。1.11.0 より前の版数（0.1.0 / 1.10.0）は Marketplace に公開していない内部版で、その経緯は git 履歴にある。
 
-## 未リリース
+## 3.4.0 — 2027-01-01
+
+`@wcstack/state` 5.5.0 と一緒に出す。新しい code は無い。
 
 - `$remote` を予約名として扱い、`this.$remoteCall()` と `this.$remoteRows()` に型を付ける（`@wcstack/state` 5.5 の実験的な機能）。
 
