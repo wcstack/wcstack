@@ -1,13 +1,56 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Router } from '../src/components/Router';
-import { createOutlet } from '../src/components/Outlet';
 import { config, setConfig } from '../src/config';
 import { joinInternalPath, normalizeBasename, normalizePathname } from '../src/normalizePathname';
-import * as applyRouteModule from '../src/applyRoute';
-import * as parseModule from '../src/parse';
 import { upgradeProperties } from '../src/protocol/upgradeProperties';
-import { addRouter, closePage } from './navigationPage';
+import { ROUTES, addRouter, closePage, currentUrl, guarded, openPage, shown } from './navigationPage';
 import './setup';
+
+/**
+ * <wcs-router> の公開の面（プロパティ、初期化、navigate() / replace()、接続と切断）と、Navigation API の無い
+ * ブラウザの経路。本物の router をページの上で動かし、ページに出るものだけを見る（navigationPage.ts）。
+ * navigate イベントの経路は navigateEvent.test.ts。
+ */
+
+/** 答えの出ないガード */
+const PENDING = '() => new Promise(() => {})';
+/** ガードの答えをテストが `decide(…)` で出す */
+const DECIDED_LATER = '() => new Promise((resolve) => { globalThis.decide = resolve; })';
+const asked = () => vi.waitFor(() => expect((globalThis as any).decide).toBeTypeOf('function'));
+/** 渡された行き先と今のパスを残すガード */
+const RECORDS = '(to, from) => { globalThis.guardSaw = [to, from]; return true; }';
+
+const ROUTER = `<wcs-router><template>${ROUTES}</template></wcs-router>`;
+
+/** Navigation API の無いブラウザで `url` を開く */
+async function openWithoutNavigationApi(url: string, init: Parameters<typeof addRouter>[0] = {}): Promise<Router> {
+  history.replaceState(null, '', url);
+  return addRouter(init);
+}
+
+/** 書いたままのマークアップを置き、中の router がどれも立ち上がるまで待つ */
+async function place(root: Element | ShadowRoot, html: string): Promise<void> {
+  root.innerHTML = html;
+  for (const router of root.querySelectorAll('wcs-router')) await (router as Router).connectedCallbackPromise;
+}
+
+/** <base href> を置く */
+function baseHref(href: string): void {
+  const base = document.createElement('base');
+  base.setAttribute('href', href);
+  document.head.appendChild(base);
+}
+
+/** 履歴の移動（戻る / 進む）: URL が変わってから popstate が来る */
+function traverseTo(url: string): void {
+  history.replaceState(null, '', url);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+/** popstate の遷移が終わると router は wcs:navigate で知らせる */
+const locationNotice = () =>
+  new Promise<void>((resolve) => window.addEventListener('wcs:navigate', () => resolve(), { once: true }));
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('Router', () => {
   beforeEach(() => {
@@ -15,7 +58,9 @@ describe('Router', () => {
   });
 
   afterEach(() => {
-    delete (window as any).navigation;
+    closePage();
+    delete (globalThis as any).decide;
+    delete (globalThis as any).guardSaw;
     document.head.querySelectorAll('base').forEach((base) => base.remove());
     vi.restoreAllMocks();
   });
@@ -50,11 +95,9 @@ describe('Router', () => {
   });
 
   describe('properties', () => {
-    it('routeChildNodesを取得できること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const list = router.routeChildNodes;
-      expect(Array.isArray(list)).toBe(true);
-      expect(list).toBe((router as any)._routeChildNodes);
+    it('routeChildNodesを取得できること', async () => {
+      const router = await addRouter({ routes: '<wcs-route path="/"></wcs-route><wcs-route path="/about"></wcs-route>' });
+      expect(router.routeChildNodes.map((route) => route.path)).toEqual(['/', '/about']);
     });
 
     it('pathのgetter/setterが動作すること', () => {
@@ -64,7 +107,7 @@ describe('Router', () => {
     });
   });
 
-  describe('private helpers', () => {
+  describe('パスの正規化', () => {
     it('normalizePathnameがパスを正規化すること', () => {
       // 先頭スラッシュ付与、連続スラッシュ削除、末尾スラッシュ削除
       expect(normalizePathname('foo/bar')).toBe('/foo/bar');
@@ -73,42 +116,6 @@ describe('Router', () => {
       expect(normalizePathname('/')).toBe('/');
       // 末尾の .html は削除
       expect(normalizePathname('/app/index.html')).toBe('/app');
-    });
-
-    it('_getBasenameがbaseタグのパスを返すこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const base = document.createElement('base');
-      base.setAttribute('href', 'http://localhost/app/');
-      document.head.appendChild(base);
-
-      // normalizeBasenameにより末尾スラッシュは削除される
-      const basename = (router as any)._getBasename();
-      expect(basename).toBe('/app');
-    });
-
-    it('_getBasenameがルートの場合、空文字列を返すこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const base = document.createElement('base');
-      base.setAttribute('href', 'http://localhost/');
-      document.head.appendChild(base);
-
-      const basename = (router as any)._getBasename();
-      expect(basename).toBe('');
-    });
-
-    it('_getBasenameがpathname空文字列の場合、空文字列を返すこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const originalURL = (globalThis as any).URL;
-      class MockURL {
-        pathname = '';
-        constructor(_: string) {}
-      }
-      (globalThis as any).URL = MockURL as any;
-
-      const basename = (router as any)._getBasename();
-      expect(basename).toBe('');
-
-      (globalThis as any).URL = originalURL;
     });
 
     it('normalizePathnameが空文字列やhtmlを正規化すること', () => {
@@ -166,95 +173,91 @@ describe('Router', () => {
       expect(joinInternalPath('/app', 'about')).toBe('/app/about');
     });
 
-    it('_getOutletが隣接する既存のOutletを返すこと', () => {
-      const router = document.createElement('wcs-router') as Router;
-      const outlet = createOutlet();
-      document.body.appendChild(router);
-      // Router の直後に Outlet を挿入
-      router.after(outlet);
+  });
 
-      const found = (router as any)._getOutlet();
-      // 同一インスタンスが返されること（新規作成されないこと）
-      expect(found.tagName.toLowerCase()).toBe('wcs-outlet');
-      expect(found).toBe(outlet);
+  describe('outlet', () => {
+    it('直後に置かれた <wcs-outlet> を使うこと（新しく作らない）', async () => {
+      await place(document.body, `${ROUTER}<wcs-outlet id="placed"></wcs-outlet>`);
+      const router = document.querySelector('wcs-router') as Router;
+      expect(router.outlet).toBe(document.getElementById('placed'));
+      expect(document.querySelectorAll('wcs-outlet')).toHaveLength(1);
+      expect(shown(router)).toBe('/');
     });
 
-    it('_getOutletがOutletを生成してRouter直後に追加すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      document.body.appendChild(router);
-
-      const found = (router as any)._getOutlet();
-      expect(found.tagName.toLowerCase()).toBe('wcs-outlet');
-      expect(router.nextElementSibling).toBe(found);
+    it('サーバーが描いた印（data-wcs-ssr）の無い outlet に書いてある中身は、消さないこと', async () => {
+      await place(document.body, `${ROUTER}<wcs-outlet><p id="authored">written by hand</p></wcs-outlet>`);
+      expect(shown(document.querySelector('wcs-router') as Router)).toBe('/');
+      expect(document.querySelector('wcs-outlet > #authored')).not.toBeNull();
     });
 
-    it('_getOutletがparentNodeなしの場合document.bodyに追加すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      // DOMに未接続の状態で呼ぶ
+    it('直後に無ければ、作って直後に置くこと', async () => {
+      await place(document.body, `${ROUTER}<p id="after"></p>`);
+      const router = document.querySelector('wcs-router') as Router;
+      expect(router.nextElementSibling).toBe(router.outlet);
+      expect(router.nextElementSibling!.tagName.toLowerCase()).toBe('wcs-outlet');
+      expect(router.nextElementSibling!.nextElementSibling).toBe(document.getElementById('after'));
+      expect(shown(router)).toBe('/');
+    });
 
-      const found = (router as any)._getOutlet();
-      expect(found.tagName.toLowerCase()).toBe('wcs-outlet');
-      expect(document.body.contains(found)).toBe(true);
+    it('親の無い router は、document.body に作ること', async () => {
+      const router = document.createElement('wcs-router') as Router;
+      router.innerHTML = `<template>${ROUTES}</template>`;
+      await router.connectedCallback();
+      expect((router.outlet as unknown as Element).parentNode).toBe(document.body);
+      expect(document.querySelector('wcs-outlet h1')!.textContent).toBe('/');
+      router.disconnectedCallback();
     });
 
     describe('離れた位置の <wcs-outlet> の警告（docs/router-outlet-placement.md）', () => {
-      it('直後に outlet が無く、別の場所に outlet があれば、その outlet を名指して 1 回警告し、挙動は変えないこと', () => {
+      it('直後に outlet が無く、別の場所に outlet があれば、その outlet を名指して 1 回警告し、挙動は変えないこと', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        document.body.innerHTML = '<wcs-router></wcs-router><header></header><main><wcs-outlet></wcs-outlet></main>';
+        await place(document.body, `${ROUTER}<header></header><main><wcs-outlet></wcs-outlet></main>`);
         const router = document.querySelector('wcs-router') as Router;
         const placed = document.querySelector('main wcs-outlet')!;
 
-        const found = (router as any)._getOutlet();
         // 挙動は従来どおり: 直後に作り、置かれた outlet は使わない
-        expect(found).not.toBe(placed);
-        expect(router.nextElementSibling).toBe(found);
+        expect(router.outlet).not.toBe(placed);
+        expect(shown(router)).toBe('/');
+        expect(placed.childNodes).toHaveLength(0);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][0]).toContain('[wcs/router-outlet-misplaced]');
         expect(warn.mock.calls[0][0]).toContain('Move the <wcs-outlet> right after the <wcs-router>');
         expect(warn.mock.calls[0][1]).toBe(placed);
 
         // 同じ outlet について 2 度は言わない
-        const second = document.createElement('wcs-router') as Router;
-        document.body.prepend(second);
-        (second as any)._getOutlet();
+        await addRouter();
         expect(warn).toHaveBeenCalledTimes(1);
       });
 
-      it('別の router の直後にある outlet は、その router のものなので警告しないこと（マルチ Router）', () => {
+      it('別の router の直後にある outlet は、その router のものなので警告しないこと（マルチ Router）', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        document.body.innerHTML = '<wcs-router basename="/a"></wcs-router><section><wcs-router basename="/b"></wcs-router><wcs-outlet></wcs-outlet></section>';
-        const first = document.querySelector('wcs-router[basename="/a"]') as Router;
-
-        (first as any)._getOutlet();
+        await place(document.body, `${ROUTER}<section>${ROUTER}<wcs-outlet></wcs-outlet></section>`);
         expect(warn).not.toHaveBeenCalled();
       });
 
-      it('outlet がどこにも無い（router に作らせる）ページでは警告しないこと', () => {
+      it('outlet がどこにも無い（router に作らせる）ページでは警告しないこと', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        document.body.innerHTML = '<wcs-router></wcs-router><main></main>';
-        (document.querySelector('wcs-router') as any)._getOutlet();
+        await place(document.body, `${ROUTER}<main></main>`);
         expect(warn).not.toHaveBeenCalled();
       });
 
-      it('直後に outlet があれば、ほかに outlet があっても警告しないこと', () => {
+      it('直後に outlet があれば、ほかに outlet があっても警告しないこと', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        document.body.innerHTML = '<wcs-router></wcs-router><wcs-outlet></wcs-outlet><main><wcs-outlet></wcs-outlet></main>';
-        (document.querySelector('wcs-router') as any)._getOutlet();
+        await place(document.body, `${ROUTER}<wcs-outlet></wcs-outlet><main><wcs-outlet></wcs-outlet></main>`);
         expect(warn).not.toHaveBeenCalled();
       });
 
-      it('見るのは router と同じ root だけであること（shadow root の中の router は文書の outlet を見ない）', () => {
+      it('見るのは router と同じ root だけであること（shadow root の中の router は文書の outlet を見ない）', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         document.body.innerHTML = '<div id="host"></div><main><wcs-outlet></wcs-outlet></main>';
         const shadow = document.getElementById('host')!.attachShadow({ mode: 'open' });
-        shadow.innerHTML = '<wcs-router></wcs-router><p></p>';
-        (shadow.querySelector('wcs-router') as any)._getOutlet();
+        await place(shadow, `${ROUTER}<p></p>`);
         expect(warn).not.toHaveBeenCalled();
 
-        shadow.innerHTML = '<wcs-router></wcs-router><p><wcs-outlet></wcs-outlet></p>';
-        (shadow.querySelector('wcs-router') as any)._getOutlet();
+        await place(shadow, `${ROUTER}<p><wcs-outlet></wcs-outlet></p>`);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][1]).toBe(shadow.querySelector('p wcs-outlet'));
+        shadow.innerHTML = '';
       });
     });
 
@@ -271,301 +274,139 @@ describe('Router', () => {
 
   describe('navigate', () => {
     it('navigation APIがある場合、navigation.navigateを呼ぶこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      const navigation = {
-        navigate: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn()
-      };
-      (window as any).navigation = navigation;
+      const { router, navigation } = await openPage('/base/', { basename: '/base' });
+      const navigate = vi.spyOn(navigation, 'navigate');
 
-      await router.navigate('/path');
+      await router.navigate('/edit');
 
-      expect(navigation.navigate).toHaveBeenCalledWith('/base/path');
+      expect(navigate.mock.calls).toEqual([['/base/edit']]);
+      expect(shown(router)).toBe('/edit');
     });
 
-    it('navigation.navigate が {finished} を返した場合、navigate() は finished を await すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-
-      let resolveFinished!: () => void;
-      const finishedPromise = new Promise<void>((resolve) => {
-        resolveFinished = resolve;
-      });
-      const navigateMock = vi.fn().mockReturnValue({
-        committed: Promise.resolve(),
-        finished: finishedPromise,
-      });
-      const navigation = {
-        navigate: navigateMock,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      };
-      (window as any).navigation = navigation;
-
+    it('navigate() は、そのナビゲーションの表示が終わるまで解決しないこと', async () => {
+      const { router } = await openPage('/', { routes: ROUTES + guarded('/admin', DECIDED_LATER) });
       let resolved = false;
-      const navPromise = router.navigate('/path').then(() => {
-        resolved = true;
-      });
-
-      // finished 未解決の状態では navigate() も未解決
-      await new Promise(resolve => setTimeout(resolve, 0));
+      const navigated = router.navigate('/admin').then(() => { resolved = true; });
+      await asked();
+      await nextTask();
       expect(resolved).toBe(false);
 
-      // finished を解決すれば navigate() も解決する
-      resolveFinished();
-      await navPromise;
-      expect(resolved).toBe(true);
+      (globalThis as any).decide(true);
+      await navigated;
+      expect(shown(router)).toBe('/admin');
     });
 
-    it('navigation.navigate が undefined を返しても navigate() は解決すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      const navigation = {
-        // polyfill 等で戻り値が undefined のケース
-        navigate: vi.fn().mockReturnValue(undefined),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      };
-      (window as any).navigation = navigation;
-
-      await expect(router.navigate('/path')).resolves.toBeUndefined();
+    it('navigation.navigate が undefined を返しても（polyfill）navigate() は解決すること', async () => {
+      const { router, navigation } = await openPage('/');
+      vi.spyOn(navigation, 'navigate').mockReturnValue(undefined as any);
+      await expect(router.navigate('/edit')).resolves.toBeUndefined();
     });
 
-    it('navigation APIがない場合、applyRouteを呼ぶこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-      router.path = '/prev';
+    it('navigation APIがない場合、履歴に積み、そのルートを表示して wcs:navigate で知らせること', async () => {
+      const router = await openWithoutNavigationApi('/base/edit', {
+        basename: '/base',
+        routes: ROUTES + guarded('/admin', RECORDS),
+      });
+      const pushState = vi.spyOn(history, 'pushState');
+      const notice = locationNotice();
 
-      const pushStateSpy = vi.spyOn(history, 'pushState');
-      const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
+      await router.navigate('/admin');
 
-      await router.navigate('/path');
-
-      expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/base/path');
-      expect(applySpy).toHaveBeenCalledWith(router, router.outlet, '/base/path', '/prev', '');
+      expect(pushState.mock.calls).toEqual([[null, '', '/base/admin']]);
+      expect((globalThis as any).guardSaw).toEqual(['/admin', '/edit']);
+      expect(shown(router)).toBe('/admin');
+      expect(router.path).toBe('/admin');
+      await notice;
     });
 
     it('フォールバック経路: commit 後にページ先頭へスクロールすること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-
-      vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
+      const router = await openWithoutNavigationApi('/base/', { basename: '/base' });
       const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-
-      await router.navigate('/path');
-
-      expect(scrollSpy).toHaveBeenCalledWith(0, 0);
+      await router.navigate('/edit');
+      expect(scrollSpy.mock.calls).toEqual([[0, 0]]);
     });
 
-    it('フォールバック経路: guard 拒否 (committed=false) ではスクロールしないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-
-      vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(false);
+    it('フォールバック経路: guard に断られて表示が変わらない間は、スクロールしないこと', async () => {
+      const router = await openWithoutNavigationApi('/edit', {
+        routes: ROUTES.replace('path="/login"', 'path="/unused"') + guarded('/blocked', '() => false') + guarded('/login', PENDING),
+      });
       const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-
       await router.navigate('/blocked');
-
+      expect(shown(router)).toBe('/edit');
       expect(scrollSpy).not.toHaveBeenCalled();
     });
 
     // docs/router-state-contract-design.md §4.1 — クエリ / ハッシュ込みターゲットの受理
     describe('クエリ / ハッシュ込みターゲット (§4.1)', () => {
-      it('Navigation API: クエリ付きターゲットは basename を pathname にのみ結合して渡すこと', async () => {
-        const router = document.createElement('wcs-router') as Router;
-        (router as any)._basename = '/base';
-        const navigation = {
-          navigate: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        };
-        (window as any).navigation = navigation;
-
-        await router.navigate('/products?page=2');
-
-        expect(navigation.navigate).toHaveBeenCalledWith('/base/products?page=2');
+      it.each([
+        ['クエリ付きは basename を pathname にのみ結合する', '/products?page=2', '/base/products?page=2'],
+        ['クエリだけ（"?page=2"）は現在の pathname を維持する', '?page=2', '/base/list?page=2'],
+        ['`?` 単独はクエリの全消去（pathname 維持・クエリ無し URL）', '?', '/base/list'],
+        ['ハッシュは分解時に温存する', '/edit?q=x#section', '/base/edit?q=x#section'],
+        ['navigate("") はルート扱い', '', '/base/'],
+      ])('Navigation API に渡す URL: %s', async (_, target, url) => {
+        const { router, navigation } = await openPage('/base/list?page=9', { basename: '/base' });
+        const navigate = vi.spyOn(navigation, 'navigate');
+        await router.navigate(target);
+        expect(navigate.mock.calls).toEqual([[url]]);
       });
 
-      it('フォールバック: クエリ付きターゲットで applyRoute にはクエリを渡さないこと（欠陥 6 の修理）', async () => {
-        const router = document.createElement('wcs-router') as Router;
-        (router as any)._basename = '/base';
-        (router as any)._outlet = createOutlet();
-        (router as any)._outlet.routesNode = router;
-        router.path = '/prev';
-
-        const pushStateSpy = vi.spyOn(history, 'pushState');
-        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
+      it('フォールバック: クエリとハッシュは URL に残し、ルートはパスだけで当てること（欠陥 6 の修理）', async () => {
+        const router = await openWithoutNavigationApi('/base/', { basename: '/base' });
         vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 
         await router.navigate('/products?page=2');
+        expect(currentUrl()).toBe('/base/products?page=2');
+        expect(shown(router)).toBe('/products');
+        expect(router.path).toBe('/products');
+        // search は明示引数で渡る — §3.6
+        expect(router.searchParams).toEqual({ page: '2' });
 
-        // URL にはクエリを保つ
-        expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/base/products?page=2');
-        // セグメントマッチにはクエリを渡さない（search は明示引数で渡る — §3.6）
-        expect(applySpy).toHaveBeenCalledWith(router, router.outlet, '/base/products', '/prev', '?page=2');
-      });
-
-      it('クエリのみターゲット（"?page=2"）は現在の pathname を維持すること', async () => {
-        const router = document.createElement('wcs-router') as Router;
-        (router as any)._basename = '';
-        const navigation = {
-          navigate: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        };
-        (window as any).navigation = navigation;
-
-        const originalLocation = window.location;
-        delete (window as any).location;
-        (window as any).location = { pathname: '/current', href: 'http://localhost/current' };
-        try {
-          await router.navigate('?page=2');
-        } finally {
-          (window as any).location = originalLocation;
-        }
-
-        expect(navigation.navigate).toHaveBeenCalledWith('/current?page=2');
-      });
-
-      it('`?` 単独はクエリの全消去（pathname 維持・クエリ無し URL）になること', async () => {
-        const router = document.createElement('wcs-router') as Router;
-        (router as any)._basename = '';
-        const navigation = {
-          navigate: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        };
-        (window as any).navigation = navigation;
-
-        const originalLocation = window.location;
-        delete (window as any).location;
-        (window as any).location = { pathname: '/current', href: 'http://localhost/current?page=2' };
-        try {
-          await router.navigate('?');
-        } finally {
-          (window as any).location = originalLocation;
-        }
-
-        expect(navigation.navigate).toHaveBeenCalledWith('/current');
-      });
-
-      it('ハッシュは分解時に温存して URL に渡すこと', async () => {
-        const router = document.createElement('wcs-router') as Router;
-        (router as any)._basename = '/base';
-        (router as any)._outlet = createOutlet();
-        (router as any)._outlet.routesNode = router;
-        router.path = '/prev';
-
-        const pushStateSpy = vi.spyOn(history, 'pushState');
-        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-        vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-
-        await router.navigate('/docs?q=x#section');
-
-        expect(pushStateSpy).toHaveBeenCalledWith(null, '', '/base/docs?q=x#section');
-        expect(applySpy).toHaveBeenCalledWith(router, router.outlet, '/base/docs', '/prev', '?q=x');
-      });
-
-      it('navigate("") は従来どおりルート扱いになること', async () => {
-        const router = document.createElement('wcs-router') as Router;
-        (router as any)._basename = '/base';
-        const navigation = {
-          navigate: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        };
-        (window as any).navigation = navigation;
-
-        await router.navigate('');
-
-        expect(navigation.navigate).toHaveBeenCalledWith('/base/');
+        await router.navigate('/edit?q=x#section');
+        expect(currentUrl()).toBe('/base/edit?q=x#section');
+        expect(shown(router)).toBe('/edit');
+        expect(router.searchParams).toEqual({ q: 'x' });
       });
     });
   });
 
-  describe('_onPopState', () => {
-    it('basename配下でないURLはapplyRouteを呼ばないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/app';
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-      (router as any)._path = '/prev';
+  describe('戻る / 進む（Navigation API の無いブラウザ: popstate）', () => {
+    it('その URL のルートとクエリを表示して、wcs:navigate で知らせること', async () => {
+      const router = await openWithoutNavigationApi('/edit', { routes: ROUTES + guarded('/admin', RECORDS) });
+      const notice = locationNotice();
+      traverseTo('/admin?page=2');
+      await notice;
+      expect((globalThis as any).guardSaw).toEqual(['/admin', '/edit']);
+      expect(shown(router)).toBe('/admin');
+      expect(router.path).toBe('/admin');
+      expect(router.searchParams).toEqual({ page: '2' });
+    });
 
-      const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
+    it('スクロールしないこと (traverse の復元は history.scrollRestoration が正解)', async () => {
+      const router = await openWithoutNavigationApi('/edit');
+      const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      const notice = locationNotice();
+      traverseTo('/products');
+      await notice;
+      expect(shown(router)).toBe('/products');
+      expect(router.searchParams).toEqual({}); // クエリの無い URL
+      expect(scrollSpy).not.toHaveBeenCalled();
+    });
 
-      const originalLocation = window.location;
-      delete (window as any).location;
-      (window as any).location = {
-        pathname: '/other',
-        href: 'http://localhost/other',
-      };
-
-      await (router as any)._onPopState();
-
-      expect(applySpy).not.toHaveBeenCalled();
-
-      (window as any).location = originalLocation;
+    it('basename 配下でない URL へのものには動かないこと', async () => {
+      const router = await openWithoutNavigationApi('/app/edit', { basename: '/app' });
+      const noticed = vi.fn();
+      window.addEventListener('wcs:navigate', noticed);
+      traverseTo('/products');
+      await nextTask();
+      window.removeEventListener('wcs:navigate', noticed);
+      expect(noticed).not.toHaveBeenCalled();
+      expect(shown(router)).toBe('/edit');
+      expect(router.path).toBe('/edit');
     });
   });
 
-  describe('_initialize', () => {
-    // 5.0: with neither the attribute nor a <base href> the basename is empty, whatever the page's URL — the error 4.x threw
-    // there, and the derivation from the URL, are gone (the next describe)
-    it('basenameが空でbaseタグがなくパスが"/"以外でも、初期化でき、ルートを根から当てること', async () => {
-      history.replaceState(null, '', '/other/page');
-      try {
-        const router = document.createElement('wcs-router') as Router;
-        const template = document.createElement('template');
-        template.innerHTML = '<div>content</div>';
-        router.appendChild(template);
-        vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
-          (r as any).routeChildNodes.push({ path: '/' });
-          return document.createDocumentFragment();
-        });
-        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-        await (router as any)._initialize();
-        expect(router.basename).toBe('');
-        expect(applySpy.mock.calls[0][2]).toBe('/other/page');
-        // the hint appended to the error of a first URL that no route matches
-        expect(applySpy.mock.calls[0][5]).toContain('5.0 derives none (docs/migration-v5.md#base-href)');
-      } finally {
-        history.replaceState(null, '', '/');
-      }
-    });
-
-    it('templateとoutletを設定し初期化できること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      router.setAttribute('basename', '/app');
-
-      const template = document.createElement('template');
-      template.innerHTML = '<div>content</div>';
-      router.appendChild(template);
-
-      const fragment = document.createDocumentFragment();
-      fragment.appendChild(document.createElement('div'));
-      const parseSpy = vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
-        // mock side effect: add a dummy route so it passes limit check
-        (r as any).routeChildNodes.push({ path: '/' }); 
-        return fragment;
-      });
-      const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-
-      await (router as any)._initialize();
-
-      expect(parseSpy).toHaveBeenCalledWith(router);
-      expect(router.outlet).toBeDefined();
-      expect(router.template).toBe(template);
-      expect(applySpy).toHaveBeenCalled();
-    });
-
+  describe('初期化', () => {
     it('basename プロパティへの代入は属性に書かれ、初期化がそれを読むこと', async () => {
       const router = document.createElement('wcs-router') as Router;
       router.basename = '/app/';
@@ -573,71 +414,55 @@ describe('Router', () => {
       // 使われている basename は初期化で確定する
       expect(router.basename).toBe('');
 
-      const template = document.createElement('template');
-      template.innerHTML = '<div>content</div>';
-      router.appendChild(template);
-      vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
-        (r as any).routeChildNodes.push({ path: '/' });
-        return document.createDocumentFragment();
-      });
-      vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-
-      await (router as any)._initialize();
+      history.replaceState(null, '', '/app/edit');
+      router.innerHTML = `<template>${ROUTES}</template>`;
+      document.body.appendChild(router);
+      await router.connectedCallbackPromise;
       expect(router.basename).toBe('/app');
+      expect(router.template).toBe(router.querySelector('template'));
+      expect(shown(router)).toBe('/edit');
     });
 
+    // noBasename.test.ts が本筋。ここは、最初の URL に合うルートが無いエラーに basename のヒントが付くかどうか
     describe('basename は URL から導かない（5.0）', () => {
-      async function initAt(path: string, setup: (router: Router) => void = () => {}): Promise<{ router: Router; warned: boolean; hint: string | undefined }> {
-        history.replaceState(null, '', path);
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      /** どの URL にも合わないルートだけの router を `url` で立ち上げて、そのエラーを見る */
+      async function failAt(url: string, basename?: string): Promise<{ router: Router; message: string }> {
+        history.replaceState(null, '', url);
         const router = document.createElement('wcs-router') as Router;
-        setup(router);
-        const template = document.createElement('template');
-        template.innerHTML = '<div>content</div>';
-        router.appendChild(template);
-        vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
-          (r as any).routeChildNodes.push({ path: '/' });
-          return document.createDocumentFragment();
-        });
-        const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-        try {
-          await (router as any)._initialize();
-          return { router, warned: warn.mock.calls.length > 0, hint: applySpy.mock.calls[0][5] as string | undefined };
-        } finally {
-          warn.mockRestore();
-          history.replaceState(null, '', '/');
-        }
+        if (basename !== undefined) router.setAttribute('basename', basename);
+        router.innerHTML = '<template><wcs-route path="/never"></wcs-route></template>';
+        const error = await router.connectedCallback().then(() => null, (e: Error) => e);
+        return { router, message: error!.message };
       }
 
-      it('basename の属性も <base href> も無いディープリンクでは、basename は空で、何も警告しないこと（4.x は URL から導いた）', async () => {
-        const { router, warned, hint } = await initAt('/products/3');
+      it('basename の属性も <base href> も無いディープリンクでは、basename は空で、ルートを根から当てること', async () => {
+        const { router, message } = await failAt('/other/page');
         expect(router.basename).toBe('');
-        expect(warned).toBe(false);
-        expect(hint).toContain('an app served from a folder names it');
+        expect(message).toContain('No route matched for path: /other/page — the basename is empty');
+        expect(message).toContain('an app served from a folder names it');
+        expect(message).toContain('5.0 derives none (docs/migration-v5.md#base-href)');
       });
 
       it('basename の属性があればそれを使い、ヒントは出ないこと', async () => {
-        const { router, hint } = await initAt('/app/products/3', (router) => router.setAttribute('basename', '/app'));
+        const { router, message } = await failAt('/app/products/3', '/app');
         expect(router.basename).toBe('/app');
-        expect(hint).toBe('');
+        expect(message).toMatch(/No route matched for path: \/products\/3$/);
       });
 
-      it('<base href> があればそれから導き、ヒントは出ないこと（"/" なら空）', async () => {
-        const base = document.createElement('base');
-        base.setAttribute('href', '/app/');
-        document.head.appendChild(base);
-        try {
-          const { router, hint } = await initAt('/app/products/3');
-          expect(router.basename).toBe('/app');
-          expect(hint).toBe('');
-        } finally {
-          base.remove();
-        }
+      it.each([
+        ['そのパス（末尾のスラッシュは落とす）', '/app/', '/app', '/products/3'],
+        ['"/" なら空', '/', '', '/app/products/3'],
+        ['パスの無い URL（独自スキームのアプリ）なら空', 'app://shell', '', '/app/products/3'],
+      ])('<base href> があればそれから導き、ヒントは出ないこと: %s', async (_, href, basename, path) => {
+        baseHref(href);
+        const { router, message } = await failAt('/app/products/3');
+        expect(router.basename).toBe(basename);
+        expect(message.endsWith(`No route matched for path: ${path}`)).toBe(true);
       });
 
       it('根で開いたときはヒントを出さないこと', async () => {
-        const { hint } = await initAt('/');
-        expect(hint).toBe('');
+        const { message } = await failAt('/');
+        expect(message).toMatch(/No route matched for path: \/$/);
       });
     });
 
@@ -664,35 +489,13 @@ describe('Router', () => {
     it('templateがない場合にエラーになること', async () => {
       const router = document.createElement('wcs-router') as Router;
       router.setAttribute('basename', '/app');
-
-      let errorThrown = false;
-      try {
-        await (router as any)._initialize();
-      } catch (error) {
-        errorThrown = true;
-        expect((error as Error).message).toBe('[@wcstack/router] wcs-router should have a <template> child element.');
-      }
-      expect(errorThrown).toBe(true);
+      await expect(router.connectedCallback()).rejects.toThrow('[@wcstack/router] wcs-router should have a <template> child element.');
     });
   });
 
   describe('a11y live region (docs/a11y-design.md §3-4)', () => {
-    it('_initializeで<wcs-router>直下に空のrole="status"リージョンを生成すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      router.setAttribute('basename', '/app');
-      const template = document.createElement('template');
-      template.innerHTML = '<div>content</div>';
-      router.appendChild(template);
-
-      const fragment = document.createDocumentFragment();
-      vi.spyOn(parseModule, 'parse').mockImplementation(async (r) => {
-        (r as any).routeChildNodes.push({ path: '/' });
-        return fragment;
-      });
-      vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-
-      await (router as any)._initialize();
-
+    it('立ち上がった<wcs-router>の直下に、空のrole="status"リージョンがあること', async () => {
+      const router = await addRouter();
       const region = router.a11yRegion;
       expect(region).not.toBeNull();
       expect(region!.parentElement).toBe(router);
@@ -703,21 +506,31 @@ describe('Router', () => {
       expect(region!.style.position).toBe('absolute');
     });
 
-    it('disconnectedCallbackでリージョンを撤去し、再接続で回復すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._initialized = true;
-      (router as any)._ensureA11yRegion();
-      const first = router.a11yRegion;
-      expect(first!.parentElement).toBe(router);
+    it('リージョンは最初の表示より前から文書にあること（後から足すとスクリーンリーダーに読まれない）', async () => {
+      history.replaceState(null, '', '/admin');
+      const opening = addRouter({ routes: ROUTES + guarded('/admin', DECIDED_LATER) });
+      await asked();
+      const router = document.querySelector('wcs-router') as Router;
+      expect(shown(router)).toBeNull();
+      expect(router.a11yRegion?.isConnected).toBe(true);
+      (globalThis as any).decide(true);
+      await opening;
+      expect(shown(router)).toBe('/admin');
+    });
 
-      router.disconnectedCallback();
+    it('切断でリージョンを撤去し、再接続で回復すること', async () => {
+      const router = await addRouter();
+      const host = router.parentElement!;
+      const first = router.a11yRegion;
+
+      router.remove();
       expect(router.a11yRegion).toBeNull();
       expect(first!.parentElement).toBeNull();
 
-      await router.connectedCallback();
+      host.prepend(router);
       expect(router.a11yRegion).not.toBeNull();
       expect(router.a11yRegion!.parentElement).toBe(router);
-      router.disconnectedCallback();
+      expect(router.querySelectorAll('[role="status"]')).toHaveLength(1);
     });
   });
 
@@ -730,137 +543,61 @@ describe('Router', () => {
     expect(router.announcePolicy).toBe('title');
   });
 
-  describe('connected/disconnected', () => {
-    it('connectedCallbackで初期化しnavigateイベントを登録すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._initialize = vi.fn().mockResolvedValue(undefined);
+  describe('接続と切断', () => {
+    it('接続している間だけナビゲーションを受け、つなぎ直しても初期化はやり直さないこと', async () => {
+      const { router, navigation } = await openPage('/edit');
+      const host = router.parentElement!;
+      const outlet = router.outlet;
+      await navigation.follow('/products').finished;
+      expect(shown(router)).toBe('/products');
 
-      const navigation = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-      (window as any).navigation = navigation;
+      router.remove();
+      expect(navigation.follow('/orders').leavesPage).toBe(true);
 
-      await router.connectedCallback();
-
-      expect((router as any)._initialize).toHaveBeenCalled();
-      expect(navigation.addEventListener).toHaveBeenCalledWith('navigate', (router as any)._onNavigate);
+      host.prepend(router);
+      expect(shown(router)).toBe('/products'); // 初期化（今の URL の表示）を繰り返さない
+      expect(router.outlet).toBe(outlet);
+      expect(router.routeChildNodes).toHaveLength(8);
+      await navigation.follow('/list').finished;
+      expect(shown(router)).toBe('/list');
     });
 
-    it('初期化済みの場合、初期化を再実行しないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._initialized = true;
-      (router as any)._initialize = vi.fn().mockResolvedValue(undefined);
+    it('Navigation API の無いブラウザでは、接続している間だけ popstate を受けること', async () => {
+      const router = await openWithoutNavigationApi('/edit');
+      const host = router.parentElement!;
+      router.remove();
+      traverseTo('/products');
+      await nextTask();
+      expect(router.path).toBe('/edit');
 
-      const navigation = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-      (window as any).navigation = navigation;
-
-      await router.connectedCallback();
-
-      expect((router as any)._initialize).not.toHaveBeenCalled();
-      expect(navigation.addEventListener).toHaveBeenCalledWith('navigate', (router as any)._onNavigate);
+      host.prepend(router);
+      const notice = locationNotice();
+      traverseTo('/orders');
+      await notice;
+      expect(shown(router)).toBe('/orders');
     });
 
-    it('disconnectedCallbackでnavigateイベントを解除すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      // 登録済みフラグを立てた状態で disconnect すると removeEventListener が呼ばれる
-      (router as any)._listeningNavigate = true;
-      const navigation = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-      (window as any).navigation = navigation;
-
-      router.disconnectedCallback();
-
-      expect(navigation.removeEventListener).toHaveBeenCalledWith('navigate', (router as any)._onNavigate);
-      expect((router as any)._listeningNavigate).toBe(false);
+    it('Navigation API のあるブラウザでは popstate を受けないこと（navigate イベントと二重になる）', async () => {
+      const { router } = await openPage('/edit');
+      traverseTo('/products');
+      await nextTask();
+      expect(router.path).toBe('/edit');
     });
 
-    it('Navigation APIがない場合にpopstateを登録すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._initialized = true;
+    it('初期化の途中（ガードの答えを待つ間）に切断された router は、ナビゲーションを受けないこと', async () => {
+      const opening = openPage('/admin', { routes: ROUTES + guarded('/admin', DECIDED_LATER) });
+      await asked();
+      const router = document.querySelector('wcs-router') as Router;
+      const host = router.parentElement!;
+      router.remove();
+      (globalThis as any).decide(true);
+      const { navigation } = await opening;
+      expect(navigation.follow('/products').intercepted).toBeNull();
 
-      const addSpy = vi.spyOn(window, 'addEventListener');
-      delete (window as any).navigation;
-
-      await router.connectedCallback();
-
-      expect(addSpy).toHaveBeenCalledWith('popstate', (router as any)._onPopState);
-      expect((router as any)._listeningPopState).toBe(true);
-    });
-
-    it('popstateリスナー登録済みの場合に解除すること', () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._listeningPopState = true;
-
-      const removeSpy = vi.spyOn(window, 'removeEventListener');
-
-      router.disconnectedCallback();
-
-      expect(removeSpy).toHaveBeenCalledWith('popstate', (router as any)._onPopState);
-      expect((router as any)._listeningPopState).toBe(false);
-    });
-
-    it('_initialize中にdisconnectされた場合にリスナを登録しないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      // _initialize の awaiter として「initializing 中に切断」を再現
-      (router as any)._initialize = vi.fn().mockImplementation(async () => {
-        (router as any)._initialized = true;
-        (router as any)._initializing = true;
-        // initialize 中に disconnectedCallback を呼ぶ
-        router.disconnectedCallback();
-      });
-      const navigation = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-      (window as any).navigation = navigation;
-
-      await router.connectedCallback();
-
-      expect(navigation.addEventListener).not.toHaveBeenCalledWith('navigate', expect.anything());
-      expect((router as any)._disconnectedDuringInit).toBe(true);
-    });
-  });
-
-  describe('_onPopState', () => {
-    it('popstateでapplyRouteと通知を実行すること', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-      (router as any)._path = '/prev';
-
-      const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-
-      const originalLocation = window.location;
-      delete (window as any).location;
-      (window as any).location = {
-        pathname: '/next',
-        href: 'http://localhost/next',
-      };
-
-      await (router as any)._onPopState();
-
-      expect(applySpy).toHaveBeenCalledWith(router, router.outlet, '/next', '/prev', '');
-      expect(dispatchSpy).toHaveBeenCalledWith(expect.any(CustomEvent));
-
-      (window as any).location = originalLocation;
-    });
-
-    it('popstateではスクロールしないこと (traverse の復元は history.scrollRestoration が正解)', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-      (router as any)._path = '/prev';
-
-      vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
-      const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-
-      const originalLocation = window.location;
-      delete (window as any).location;
-      (window as any).location = {
-        pathname: '/next',
-        href: 'http://localhost/next',
-      };
-
-      await (router as any)._onPopState();
-
-      expect(scrollSpy).not.toHaveBeenCalled();
-
-      (window as any).location = originalLocation;
+      // つなぎ直せば受ける
+      host.prepend(router);
+      await navigation.follow('/orders').finished;
+      expect(shown(router)).toBe('/orders');
     });
   });
 
@@ -1105,16 +842,11 @@ describe('Router', () => {
 
   // docs/router-state-contract-design.md §4.4 / D6b
   it('フォールバック経路: same-match（クエリのみ遷移）では commit してもスクロールしないこと', async () => {
-    history.replaceState(null, '', '/products');
-    try {
-      const router = await addRouter();
-      const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-      await router.navigate('?page=2');
-      expect(router.searchParams).toEqual({ page: '2' });
-      expect(scrollSpy).not.toHaveBeenCalled();
-    } finally {
-      closePage();
-    }
+    const router = await openWithoutNavigationApi('/products');
+    const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    await router.navigate('?page=2');
+    expect(router.searchParams).toEqual({ page: '2' });
+    expect(scrollSpy).not.toHaveBeenCalled();
   });
 
   describe('wcBindable (inputs / commands)', () => {
@@ -1344,60 +1076,28 @@ describe('Router', () => {
 
   // docs/router-state-contract-design.md §4.2 — replace() の履歴セマンティクス
   describe('replace', () => {
-    it('Navigation API がある場合、history: "replace" 付きで navigation.navigate を呼ぶこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      const navigation = {
-        navigate: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      };
-      (window as any).navigation = navigation;
-
-      await router.replace('/path?q=1');
-
-      expect(navigation.navigate).toHaveBeenCalledWith('/base/path?q=1', { history: 'replace' });
+    it.each([
+      ['クエリ付き', '/edit?q=1', '/base/edit?q=1'],
+      ['`?` での全消去（pathname 維持・クエリ無し URL）', '?', '/base/list'],
+    ])('Navigation API がある場合、history: "replace" 付きで navigation.navigate を呼ぶこと: %s', async (_, target, url) => {
+      const { router, navigation } = await openPage('/base/list?page=3', { basename: '/base' });
+      const navigate = vi.spyOn(navigation, 'navigate');
+      await router.replace(target);
+      expect(navigate.mock.calls).toEqual([[url, { history: 'replace' }]]);
     });
 
     it('フォールバックでは replaceState を使い履歴を増やさないこと', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '/base';
-      (router as any)._outlet = createOutlet();
-      (router as any)._outlet.routesNode = router;
-      router.path = '/prev';
-
+      const router = await openWithoutNavigationApi('/base/', { basename: '/base' });
       const pushStateSpy = vi.spyOn(history, 'pushState');
       const replaceStateSpy = vi.spyOn(history, 'replaceState');
-      const applySpy = vi.spyOn(applyRouteModule, 'applyRoute').mockResolvedValue(true);
       vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 
-      await router.replace('/path?q=1');
+      await router.replace('/edit?q=1');
 
-      expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/base/path?q=1');
+      expect(replaceStateSpy.mock.calls).toEqual([[null, '', '/base/edit?q=1']]);
       expect(pushStateSpy).not.toHaveBeenCalled();
-      expect(applySpy).toHaveBeenCalledWith(router, router.outlet, '/base/path', '/prev', '?q=1');
-    });
-
-    it('`?` での全消去を受理すること（pathname 維持・クエリ無し URL）', async () => {
-      const router = document.createElement('wcs-router') as Router;
-      (router as any)._basename = '';
-      const navigation = {
-        navigate: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      };
-      (window as any).navigation = navigation;
-
-      const originalLocation = window.location;
-      delete (window as any).location;
-      (window as any).location = { pathname: '/list', href: 'http://localhost/list?page=3' };
-      try {
-        await router.replace('?');
-      } finally {
-        (window as any).location = originalLocation;
-      }
-
-      expect(navigation.navigate).toHaveBeenCalledWith('/list', { history: 'replace' });
+      expect(shown(router)).toBe('/edit');
+      expect(router.searchParams).toEqual({ q: '1' });
     });
   });
 

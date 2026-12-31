@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Router } from '../src/components/Router';
-import { createOutlet } from '../src/components/Outlet';
-import * as applyRouteModule from '../src/applyRoute';
 import {
   findIndicatedElement,
   focusFragmentTarget,
@@ -11,6 +9,7 @@ import {
   navigateToFragment,
   opensInThisWindow,
 } from '../src/fragmentLink';
+import { addRouter, closePage, currentUrl, openPage, shown } from './navigationPage';
 import './setup';
 
 /**
@@ -45,10 +44,8 @@ beforeEach(() => {
 
 afterEach(() => {
   (window as any).location = originalLocation;
-  delete (window as any).navigation;
-  delete (globalThis as any).NavigateEvent;
+  closePage();
   document.head.querySelectorAll('base').forEach((base) => base.remove());
-  document.body.innerHTML = '';
   vi.restoreAllMocks();
 });
 
@@ -187,132 +184,108 @@ describe('navigateToFragment', () => {
   });
 });
 
-function routerAt(basename = ''): Router {
-  const router = document.createElement('wcs-router') as Router;
-  (router as any)._basename = basename;
-  (router as any)._outlet = createOutlet();
-  (router as any)._outlet.routesNode = router;
-  (router as any)._path = '/search';
-  (router as any)._hasCommitted = true;
+/**
+ * Navigation API の無いブラウザで /search?q=a を開く（本物の location の上で）。`assign` は、リンクの代わりに
+ * router が始めるフラグメントのナビゲーション（happy-dom の location.assign は文書を読み直しに行く）。
+ */
+async function openSearch(basename?: string): Promise<Router> {
+  (window as any).location = originalLocation;
+  history.replaceState(null, '', basename ?? '/search?q=a');
+  const router = await addRouter({ basename });
+  history.replaceState(null, '', '/search?q=a');
+  assign = vi.fn((url: string) => history.pushState(null, '', url));
+  vi.spyOn(window.location, 'assign').mockImplementation(assign as any);
   return router;
 }
 
-/** click イベントの mock（合成パスはリンクから window まで） */
-function clickOn(target: Element, overrides: Record<string, unknown> = {}) {
-  const path: EventTarget[] = [];
-  for (let node: Node | null = target; node; node = node.parentNode) path.push(node);
-  path.push(window);
-  return {
-    defaultPrevented: false,
-    button: 0,
-    metaKey: false,
-    ctrlKey: false,
-    shiftKey: false,
-    altKey: false,
-    composedPath: () => path,
-    preventDefault: vi.fn(),
-    ...overrides,
-  };
+/** 押す。router が受けた（取り消した）かを返し、受けなければブラウザの代わりに何もしない */
+function press(target: Element, init: MouseEventInit = {}): boolean {
+  let taken = false;
+  window.addEventListener('click', (event) => {
+    taken = event.defaultPrevented;
+    event.preventDefault();
+  }, { once: true });
+  target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, button: 0, ...init }));
+  return taken;
 }
 
+const SEARCH_MAIN = new URL('/search?q=a#main', window.location.href).href;
+
 describe('Router: click の経路（Navigation API が無い・sourceElement が無い）', () => {
-  it('スキップリンクのクリック: 取り消して今のページのフラグメントへ移る（リンクの中の要素を押しても）', () => {
-    const router = routerAt();
+  it('スキップリンクのクリック: 取り消して今のページのフラグメントへ移る（リンクの中の要素を押しても）', async () => {
+    await openSearch();
     const main = element('<main id="main"></main>');
     const skip = element('<a href="#main"><span>skip</span></a>');
-    const event = clickOn(skip.querySelector('span')!);
 
-    (router as any)._onClick(event);
+    expect(press(skip.querySelector('span')!)).toBe(true);
 
-    expect(event.preventDefault).toHaveBeenCalled();
-    expect(assign).toHaveBeenCalledWith('http://localhost/search?q=a#main');
+    expect(assign.mock.calls).toEqual([[SEARCH_MAIN]]);
     expect(document.activeElement).toBe(main);
   });
 
-  it('open な shadow root の中のリンクも拾う', () => {
-    const router = routerAt();
-    const host = element('<div></div>');
-    const root = host.attachShadow({ mode: 'open' });
+  it('open な shadow root の中のリンクも、<area> も拾う', async () => {
+    await openSearch();
+    const root = element('<div></div>').attachShadow({ mode: 'open' });
     root.innerHTML = '<a href="#main">skip</a>';
-    const link = root.querySelector('a')!;
-    const event = clickOn(link, { composedPath: () => [link, root, host, document.body, document, window] });
-
-    (router as any)._onClick(event);
-
-    expect(event.preventDefault).toHaveBeenCalled();
-    expect(assign).toHaveBeenCalledWith('http://localhost/search?q=a#main');
+    expect(press(root.querySelector('a')!)).toBe(true);
+    expect(press(element('<map><area href="#main"></map>').querySelector('area')!)).toBe(true);
+    expect(assign.mock.calls).toEqual([[SEARCH_MAIN], [SEARCH_MAIN]]);
   });
 
-  it('修飾キー・中ボタン・取り消し済み・target・download・別のページへのリンクはブラウザに任せる', () => {
-    const router = routerAt();
+  it('修飾キー・中ボタン・target・download・別のページへのリンクはブラウザに任せる', async () => {
+    await openSearch();
     const skip = element('<a href="#main">skip</a>');
-    const cases = [
-      clickOn(skip, { ctrlKey: true }),
-      clickOn(skip, { metaKey: true }),
-      clickOn(skip, { shiftKey: true }),
-      clickOn(skip, { altKey: true }),
-      clickOn(skip, { button: 1 }),
-      clickOn(skip, { defaultPrevented: true }),
-      clickOn(element('<a href="#main" target="_blank">new tab</a>')),
-      clickOn(element('<a href="#main" download>file</a>')),
-      clickOn(element('<a href="/faq#x">faq</a>')),
-      clickOn(element('<a href="?q=b#x">other query</a>')),
-      clickOn(element('<p>not a link</p>')),
-    ];
-    for (const event of cases) {
-      (router as any)._onClick(event);
-      expect(event.preventDefault).not.toHaveBeenCalled();
+    for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+      expect(press(skip, init), JSON.stringify(init)).toBe(false);
+    }
+    for (const html of [
+      '<a href="#main" target="_blank">new tab</a>',
+      '<a href="#main" download>file</a>',
+      '<a href="/faq#x">faq</a>',
+      '<a href="?q=b#x">other query</a>',
+      '<p>not a link</p>',
+    ]) {
+      expect(press(element(html)), html).toBe(false);
     }
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it('今のページを受け持たない router は何もしない', () => {
-    const router = routerAt('/admin');
-    const event = clickOn(element('<a href="#main">skip</a>'));
-
-    (router as any)._onClick(event);
-
-    expect(event.preventDefault).not.toHaveBeenCalled();
+  it('ページが取り消したクリックでは動かない', async () => {
+    await openSearch();
+    const skip = element('<a href="#main">skip</a>');
+    skip.addEventListener('click', (event) => event.preventDefault());
+    press(skip);
     expect(assign).not.toHaveBeenCalled();
   });
-});
 
-describe('Router: click リスナーの登録', () => {
-  it('Navigation API が無ければ登録し、切断で外す', async () => {
-    const router = document.createElement('wcs-router') as Router;
-    (router as any)._initialized = true;
-    const addSpy = vi.spyOn(window, 'addEventListener');
-    const removeSpy = vi.spyOn(window, 'removeEventListener');
-
-    await router.connectedCallback();
-    expect(addSpy).toHaveBeenCalledWith('click', (router as any)._onClick);
-    // 二度目の接続で重ねない
-    addSpy.mockClear();
-    await router.connectedCallback();
-    expect(addSpy).not.toHaveBeenCalledWith('click', expect.anything());
-
-    router.disconnectedCallback();
-    expect(removeSpy).toHaveBeenCalledWith('click', (router as any)._onClick);
-    expect((router as any)._listeningClick).toBe(false);
+  it('今のページを受け持たない router は何もしない', async () => {
+    await openSearch('/admin');
+    expect(press(element('<a href="#main">skip</a>'))).toBe(false);
+    expect(assign).not.toHaveBeenCalled();
   });
 
-  it('NavigateEvent に sourceElement が無ければ Navigation API があっても登録し、あれば登録しない', async () => {
-    (window as any).navigation = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-    const addSpy = vi.spyOn(window, 'addEventListener');
+  it('つないである間だけ、1 回のクリックに 1 度だけ動く', async () => {
+    const router = await openSearch();
+    const host = router.parentElement!;
+    const skip = element('<a href="#main">skip</a>');
+    router.remove();
+    expect(press(skip)).toBe(false);
+    host.prepend(router);
+    expect(press(skip)).toBe(true);
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
 
-    const withoutSource = document.createElement('wcs-router') as Router;
-    (withoutSource as any)._initialized = true;
-    await withoutSource.connectedCallback();
-    expect(addSpy).toHaveBeenCalledWith('click', (withoutSource as any)._onClick);
-    withoutSource.disconnectedCallback();
+  it('Navigation API があれば、NavigateEvent に sourceElement が無いときだけ click で拾う', async () => {
+    (window as any).location = originalLocation;
+    const { router } = await openPage('/search?q=a');
+    const host = router.parentElement!;
+    const skip = element('<a href="#main">skip</a>');
+    expect(press(skip)).toBe(false);
 
-    (globalThis as any).NavigateEvent = class { get sourceElement() { return null; } };
-    addSpy.mockClear();
-    const withSource = document.createElement('wcs-router') as Router;
-    (withSource as any)._initialized = true;
-    await withSource.connectedCallback();
-    expect(addSpy).not.toHaveBeenCalledWith('click', expect.anything());
-    withSource.disconnectedCallback();
+    router.remove();
+    (globalThis as any).NavigateEvent = class {};
+    host.prepend(router);
+    expect(press(skip)).toBe(true);
   });
 });
 
@@ -337,7 +310,6 @@ describe('Router: ページの上で（<base href="/"> の下、クリックか�
     await router.connectedCallbackPromise;
     expect(document.querySelector('wcs-outlet h1')?.textContent).toBe('Search');
 
-    const applySpy = vi.spyOn(applyRouteModule, 'applyRoute');
     // ブラウザのフラグメントのナビゲーションの代わり（happy-dom の location.assign は非同期に読み込み直す）
     const assignSpy = vi.spyOn(window.location, 'assign').mockImplementation((url) => {
       history.pushState(null, '', String(url));
@@ -347,8 +319,7 @@ describe('Router: ページの上で（<base href="/"> の下、クリックか�
     skip.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
 
     expect(assignSpy).toHaveBeenCalledWith(new URL('/search?q=a#main', window.location.href).href);
-    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/search?q=a#main');
-    expect(applySpy).not.toHaveBeenCalled();
+    expect(currentUrl()).toBe('/search?q=a#main');
     expect(document.querySelector('wcs-outlet h1')?.textContent).toBe('Search');
     const main = document.querySelector('wcs-outlet main') as HTMLElement;
     expect(document.activeElement).toBe(main);
