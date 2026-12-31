@@ -76,11 +76,12 @@ describe('RouteCore', () => {
       expect(core.name).toBe('test-route');
     });
 
-    it('guardオプションを設定できる', () => {
+    it('guardオプションを設定できる', async () => {
       const core = new RouteCore();
       core.parsePath('/protected', { hasGuard: true, guardFallback: '/login' });
-      expect((core as any)._hasGuard).toBe(true);
-      expect((core as any)._guardFallbackPath).toBe('/login');
+      expect(core.hasGuard).toBe(true);
+      core.guardHandler = () => false;
+      await expect(core.guardCheck({ path: '/protected', routes: [], params: {}, typedParams: {}, lastPath: '/' })).rejects.toMatchObject({ fallbackPath: '/login' });
     });
   });
 
