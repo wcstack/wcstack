@@ -81,4 +81,22 @@ describe("installSync", () => {
     expect(await open).not.toBeNull();
     expect(codes.length).toBe(1);
   });
+  it("open のあとの呼び出しは、保存が遅くてもあきらめない", async () => {
+    const { sync, kept } = await serve();
+    let saved!: () => void;
+    kept.stores.title.save = () => new Promise<void>((ok) => (saved = ok));
+    answer = (url, server) =>
+      void sync.connect(new Request(String(url).replace("wss", "https"), { headers: { origin: ORIGIN, cookie: "user=ann" } }), server);
+    installSync();
+    const link = dial("/sync");
+    await link.invoke("open", "p", null);
+    vi.useFakeTimers();
+    let said: any = null;
+    const push = link.invoke("push", "p", 1, [["=", ["title"], "x"]]).then((a) => (said = a), (e) => (said = e));
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(said).toBeNull();
+    saved();
+    await push;
+    expect(said).toMatchObject({ ok: true });
+  });
 });

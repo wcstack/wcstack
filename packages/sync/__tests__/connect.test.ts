@@ -49,6 +49,21 @@ describe("つなぐ", () => {
     const { sync } = await serve({}, { authenticate: (r: Request) => userOf(r) && { ...userOf(r), expires: Date.now() - 1 } });
     expect((await join(sync, "ann")).code).toBe(4401);
   });
+  it("期限までは使え、過ぎたら次の見直しで閉じる", async () => {
+    const expires = Date.now() + 60_000;
+    const { sync } = await serve({}, { authenticate: (r: Request) => userOf(r) && { ...userOf(r), expires } });
+    const p = await join(sync, "ann");
+    await p.open();
+    await sync.recheck();
+    expect(p.code).toBeNull();
+    const now = vi.spyOn(Date, "now").mockReturnValue(expires);
+    try {
+      await sync.recheck();
+    } finally {
+      now.mockRestore();
+    }
+    expect(p.code).toBe(4401);
+  });
   it("部屋の名前は数でもよく、部屋での役割を規則に渡せる", async () => {
     const room = async (user: any, p: URLSearchParams) => ({ name: 7, user: { ...user, role: p.get("room") } });
     const { sync, kept } = await serve({}, { room, write: { title: ({ user }: any) => user.role === "owner" || "持ち主だけ" } });
