@@ -255,10 +255,12 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0 から |
 | `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0 から |
 | `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: この更新で書いたものが画面に出た後に 1 回 —— [`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)。5.1 から |
+| `@wcstack/state/features/remote` | `$remote`: 名前を挙げたパスを、サーバーの state と等しく保つ —— [サーバーと state を共有する](#サーバーと-state-を共有するremotewcstackstatehub)。実験的な機能で、全部入りのエントリには入っていない。5.5（未リリース）から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
 | `@wcstack/state/headless` | 分割ビルドの一部ではなく、DOM のない所でページの state を動かす独立したファイル —— [ページなしで計算する](#ページなしで計算するwcstackstateheadless)。5.1 から |
+| `@wcstack/state/hub` | サーバー用。`$remote` の相手側で、`/headless` と同じく独立したファイル。実験的な機能。5.5（未リリース）から |
 | `@wcstack/state/string` | ページ用ではない。ページを文字列で描く [`@wcstack/server-lite`](../server-lite/README.ja.md) の描き手。公開の API ではない。5.2 から |
 
 アドオンが入っていない宣言は黙って無視されません。state の読み込み時に
@@ -3953,6 +3955,138 @@ export function useWcs(state, select) {
 メモ化した行の部品には、行のオブジェクトではなく番号を渡し、中で `` s[`items.${i}.qty`] `` を読んでください。変更の後も
 同じオブジェクトだからです。パスを通らない書き込み（`s.user.name = 'B'`）は、ページと同じく知らされません。`$watch` と
 `$stream` はここでも動かないので、通信はライブラリの側で行ってください。
+
+## サーバーと state を共有する（`$remote`・`@wcstack/state/hub`）
+
+5.5（未リリース）から。**実験的な機能**です。名前と、両側がやり取りする内容は、minor で変わることがあります。ページと
+サーバーには同じ版を使ってください。
+
+`$remote` は、名前を挙げたパスだけを、サーバーにある同じ state と等しく保ちます。サーバーの state は、つながっている
+すべてのページが共有します。それ以外は、これまでどおりページだけのものです。両側で同じ `state.js` を使います。
+
+```js
+// state.js
+export default {
+  $remote: { url: "/sync", paths: ["title", "items", "!items.*.editing"], commands: ["clear"], status: "sync" },
+  $listKeys: { items: "id" },
+  title: "", items: [], sync: null,
+  rename() { this.title = "Groceries"; },
+  clear() { this.items = this.items.filter((i) => !i.done); },
+};
+```
+
+ページの書き方と読み方は変わりません。書いたものはすぐに表示され、サーバーへ送られます。サーバーが断ったものは元に戻り、
+理由が `sync.error` に入ります。ほかの人が書いたものは、このページが書いたのと同じように届きます。
+
+| `$remote` | |
+|---|---|
+| `paths` | 共有するもの。`"items"` はその値と、その下のすべて。`"!items.*.editing"` は除くもので、両側がそれぞれに持ちます。`"rows.*.done"` は、両側にある行のその項目だけで、リストはページが読み込みます。`*` のあるパスには `$listKeys` が要ります。getter は共有できません。その計算の元を共有してください |
+| `windows` | 大きなリスト。`{ rows: { query: "ask", total: "count" } }`。ページは、`ask` の値 `{ where, order, offset, limit }` が指す行だけを持ち、`count` に全体の件数が入ります |
+| `commands` | ページがサーバーに実行を頼めるメソッド。`await this.$remoteCall("clear", …)` |
+| `status` | `{ state, pending, error, user, loading }` を書く場所。`state` は `connecting`・`live`・`offline`・`signed-out`・`refused` のどれかです |
+| `url` | 接続を作る関数に渡されます |
+
+**サーバー**は、state を hub に持ちます。`access` は必須で、無ければ何も受け取りません。
+
+```js
+import http from "node:http";
+import { WebSocketServer } from "ws";
+import { createStateHub } from "@wcstack/state/hub";
+import definition from "./state.js";
+import { load, save } from "./db.js";                     // アプリのもの
+
+const hub = createStateHub(definition, { access: {
+  shape: (t) => ({ title: t.text(50), items: t.list({ id: t.id(), text: t.text(200), done: t.flag() }, 500) }),
+  write: { title: ({ user }) => user.role === "owner" || "名前を変えられるのは持ち主だけです", "items.*": true },
+  commands: { clear: ({ user }) => user.role === "owner" },
+} });
+
+// 共有する値の保存先
+class Kept extends EventTarget {
+  static wcBindable = { protocol: "wc-bindable", version: 1, properties: [{ name: "value", event: "kept" }] };
+  static stores = { value: "save" };                       // `save` は、どのページに見えるよりも前に新しい値を受け取る
+  constructor(name, value) { super(); this.name = name; this.value = value; }
+  async save(value) { await save(this.name, value); this.value = value; }
+}
+for (const path of ["title", "items"]) hub.bind(new Kept(path, await load(path)), { value: path });
+
+const server = http.createServer(/* … */);
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+server.on("upgrade", async (req, socket, head) => {
+  const user = await userOf(req);                          // アプリのもの: セッションの利用者。Origin も確かめる
+  if (!user) return socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+  sockets.handleUpgrade(req, socket, head, (ws) => {
+    const session = hub.session(user);
+    session.addEventListener("wcs-state:patch", (e) => ws.send(JSON.stringify({ patch: e.detail })));
+    session.addEventListener("wcs-state:closed", () => ws.close(4401));
+    ws.on("close", () => session.close());
+    ws.on("message", async (data) => {
+      const { id, name, args } = JSON.parse(data);
+      if (!["open", "push", "call", "window"].includes(name)) return ws.close(1008);
+      try {
+        ws.send(JSON.stringify({ id, value: await session[name](...args) }));
+      } catch (e) {
+        ws.send(JSON.stringify({ id, error: e.message }));   // Refusal の文は利用者に見せるもの
+      }
+    });
+  });
+});
+```
+
+- **`shape` は、共有するパスに入れられるものを決めます。** ページから来た値は、これをもとに項目ごとに作り直されます。
+  書かれていない名前・項目・大きさは断られます。関数や参照は表せません。shape に無い項目は、サーバーの外に出ません。
+- **`write` は、誰が何を変えられるかをパスごとに決めます。** いちばん長い規則が使われ、規則の無いパスは読み取り専用です。
+  許すのは `true` だけで、文字列は利用者に見せる理由になります。リストの行の規則は `{ add, change, remove, move }` とも
+  書けます。規則が見るのは変更の結果で、ページが付けた操作の名前ではありません。
+- **変更は、保存してから配ります。** `static stores` は、値を保存するメソッドの名前です。例外を投げると変更は取り消され、
+  頼んだページにだけ伝わります。投げたものの `reason` が、その利用者に見えます。保存先の無いパスは、このプロセスの中に
+  あるだけです。`hub.loose(boundPaths)` で一覧できます。
+- **行を 1 つずつ保存することもできます。** `static tables = { rows: { find, get, save } }` と書きます。`windows` のリストには
+  これが必要です（[設計の文書](../../docs/remote-state-design.ja.md#5-保存先)）。
+- サーバー自身のコードは、`hub.write((s) => …)` で書き（全部が成るか、全部が成らないか）、`hub.read((s) => …)` で読みます。
+  hub が実行するメソッドの中では、`this.$remoteRows("rows")` で `windows` のリストの行を読み書きします。
+
+**ページ**は、アドオンを入れて、つなぎ方を渡します。通信の部分は含まれていないので、次のコードはアプリの側に置きます。
+呼び出しとその答え、それにイベントを運べるものなら、何でも使えます。
+
+```js
+import { bootstrapState, installFeatures } from "@wcstack/state/core";
+import listKeys from "@wcstack/state/features/list-keys";
+import remote, { installRemote } from "@wcstack/state/features/remote";
+
+installRemote((url, _declaration, onPatch, onClose) => {
+  const ws = new WebSocket(new URL(url, location.href)), waiting = new Map(), early = [];
+  let last = 0;
+  ws.onopen = () => early.forEach((m) => ws.send(m));
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if ("patch" in m) return onPatch(m.patch);
+    const { ok, no } = waiting.get(m.id);
+    waiting.delete(m.id);
+    "error" in m ? no(new Error(m.error)) : ok(m.value);
+  };
+  ws.onclose = ({ code }) => { for (const { no } of waiting.values()) no(new Error("offline")); onClose(code); };
+  return {
+    invoke: (name, ...args) => new Promise((ok, no) => {
+      const m = JSON.stringify({ id: ++last, name, args });
+      waiting.set(last, { ok, no });
+      ws.readyState === 1 ? ws.send(m) : early.push(m);
+    }),
+    close: () => ws.close(),
+  };
+});
+installFeatures([listKeys, remote]);
+bootstrapState();
+```
+
+- `remote` は全部入りのエントリに入っていません。`$remote` を使うページは、[`/core` とアドオン](#分割エントリ使う機能だけを入れる)を使います。
+  `diagnostics` アドオンがあれば、`remote` を入れ忘れたページは、その名前を挙げて止まります。
+- 接続が切れると、ページは自分でつなぎ直し、答えの無かった変更を送り、その間の変更を受け取ります。1 つの変更が 2 度
+  適用されることはありません。閉じるときのコード `4401` は「サインアウト」、`4403` は「拒否」で、つなぎ直しません。
+- **利用者が誰か、接続の `Origin` が正しいかは、`hub.session(user)` の前に、アプリのサーバーが確かめます。**
+  `session.renew(user)` で権限を新しくし、`hub.disconnect((user) => …)` で接続を終わらせます。
+- hub 1 つが、共有する state 1 つです。部屋・文書・人ごとに 1 つ作ってください。1 つのプロセスの中で動きます。
+- サーバーでは、`$watch`・`$stream` とライフサイクルのコールバックは動きません（[`/headless`](#ページなしで計算するwcstackstateheadless) と同じです）。
 
 ## TypeScript サポート
 

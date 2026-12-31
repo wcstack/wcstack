@@ -277,6 +277,30 @@ interface WcsStateApiMembers<N extends string, SN extends string> {
   $afterRender(fn: () => unknown): void;
 
   /**
+   * `$remote` の状態で、サーバー側の access の `commands` にあるコマンドを呼ぶ（5.5、remote の後付け）。サーバーの状態で走り、
+   * 変えたものが保存された後に、その戻り値で解決する。断られたときと、つながっていないときは、理由を持って reject する。
+   *
+   * @example
+   * ```ts
+   * async checkout() {
+   *   this.orderNo = await this.$remoteCall("checkout", this.coupon);
+   * }
+   * ```
+   */
+  $remoteCall<R = any>(name: string, ...args: unknown[]): Promise<R>;
+
+  /**
+   * `$remote.windows` の表の行を、サーバーのコードから読み書きする（5.5、`@wcstack/state/hub`）。表の行はストアにだけあり、
+   * サーバーの状態にも無いので、ここから読む。ページでは `undefined`。
+   */
+  $remoteRows<R = any>(list: string): {
+    find(query?: unknown): R[] | Promise<R[]>;
+    put(...rows: R[]): unknown;
+    change(...rows: Partial<R>[]): unknown;
+    remove(...keys: unknown[]): unknown;
+  };
+
+  /**
    * パスとインデックス配列を指定して、ワイルドカードを解決した値を取得・設定する。
    *
    * @param path - ワイルドカードを含むパス

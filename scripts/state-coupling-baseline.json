@@ -8,6 +8,15 @@
     "headless.ts -> features/list-keys.ts",
     "headless.ts -> features/recursion.ts",
     "headless.ts -> features/temporal.ts",
+    "hub/access.ts -> remote/doc.ts",
+    "hub/access.ts -> remote/paths.ts",
+    "hub/server.ts -> diagnostics/explain.ts",
+    "hub/server.ts -> features/list-keys.ts",
+    "hub/server.ts -> features/recursion.ts",
+    "hub/server.ts -> features/temporal.ts",
+    "hub/server.ts -> remote/doc.ts",
+    "hub/server.ts -> remote/paths.ts",
+    "hub/server.ts -> remote/replica.ts",
     "public/contract.ts -> devtools/devtools.ts",
     "public/manifest.ts -> filters/formats.ts",
     "public/manifest.ts -> native/commands.ts",
@@ -85,6 +94,11 @@
       "dom/mount.ts",
       "hooks.ts",
       "protocol/binder.ts"
+    ],
+    "remote": [
+      "engine.ts",
+      "hooks.ts",
+      "parser/raiseError.ts"
     ],
     "scopes": [
       "config.ts",

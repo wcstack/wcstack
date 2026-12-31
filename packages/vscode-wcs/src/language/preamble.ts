@@ -104,6 +104,8 @@ export const WCS_PREAMBLE = `// @ts-check
   $update<V = any>(path: string, indexes: number[], fn: V | ((current: V, ...indexes: number[]) => V | undefined)): void;
   $postUpdate(path: string): void;
   $afterRender(fn: () => unknown): void;
+  $remoteCall<R = any>(name: string, ...args: unknown[]): Promise<R>;
+  $remoteRows<R = any>(list: string): { find(query?: unknown): R[] | Promise<R[]>; put(...rows: R[]): unknown; change(...rows: Partial<R>[]): unknown; remove(...keys: unknown[]): unknown };
   $resolve(path: string, indexes: number[], value?: any): any;
   $dependOn(path: string): void;
   $untracked<T>(fn: () => T): T;

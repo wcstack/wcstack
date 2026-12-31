@@ -33,6 +33,7 @@ A break of one of these is a vulnerability.
 | No `eval` and no `new Function` in the state runtime: `unsafe-eval` is not needed | [csp.md](./csp.md) |
 | `dist/auto.min.js` has no static imports, so one `integrity` covers all of it | [sri.md](./sri.md) |
 | The state in SSR output is escaped: a value cannot close its `<script>` | [`ssr.ts`](../packages/state/src/ssr/ssr.ts) |
+| What a client sends to a hub (`@wcstack/state/hub`) is built again from the server's `shape`: nothing that is not in it is stored, passed on or called, and a path without a `write` rule is read-only | [remote-state-design.md §4](./remote-state-design.md#4-the-boundary) |
 | A route with a guard is not rendered on the server | [router README](../packages/router/README.md#server-side-rendering-ssr) |
 
 ## What it leaves to the page
@@ -45,6 +46,7 @@ These are decisions, not vulnerabilities. A report or a review finding that come
 | Check every value. Since 5.0 the `script-guard` add-on, which the full entries and `wcstack/auto` install, does not write a `javascript:` URL to `href` / `src` and refuses `attr.on*:`. Without it (`/core`, or a split auto page that does not name it) both are written as they are, and other URLs (`action`, `formaction`, other schemes, …) are never checked ([state README, Security](../packages/state/README.md#security)) | validates URLs, installs `script-guard` on a `/core` or split page, and runs under a CSP without `unsafe-inline` |
 | Tell its author's markup from a user's. User content written into the markup is bound (client-side template injection) | keeps user content in the state, or marks its element `data-wcs-ignore` |
 | Authorize. A route guard runs in the browser and decides what is shown | checks every request on the server |
+| Sign in the users of a hub, check the `Origin` of their connection, or limit how often they send ([remote-state-design.md §7](./remote-state-design.md#7-what-it-does-not-do)) | does all three before `hub.session(user)`, on its own server |
 | Hide the state. The page's scripts can read it, devtools shows it, and `enable-ssr` writes its data into the HTML | keeps secrets on the server |
 | Sandbox code. `renderToString()` and `wcs-mcp` run the page's code with the rights of their process | renders and opens only pages it would run |
 

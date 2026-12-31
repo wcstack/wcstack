@@ -1,6 +1,7 @@
 /**
  * Every add-on: what `@wcstack/state` (`bootstrapState`) and the auto bundle install. A page
- * that installs only some imports `@wcstack/state/core` and `features/<name>` instead.
+ * that installs only some imports `@wcstack/state/core` and `features/<name>` instead. `remote` is not among them: it does
+ * nothing without a connection to a server, which the page gives it (`installRemote`).
  */
 import type { Feature } from "../hooks";
 import { formats } from "./formats";

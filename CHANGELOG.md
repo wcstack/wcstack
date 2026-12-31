@@ -8,6 +8,10 @@ Each GitHub Release also carries the Subresource Integrity digest of every packa
 
 ## [Unreleased]
 
+### Added
+
+- `@wcstack/state`: **`$remote` keeps the paths a page names equal to the same state on a server, shared by everyone connected** ([README](./packages/state/README.md#sharing-state-with-a-server-remote-wcstackstatehub), [design](./docs/remote-state-design.md)). Experimental: the names, and what the two sides send each other, may change in a minor. The page installs the new add-on `@wcstack/state/features/remote`; the server runs the page's own `state.js` in `createStateHub()` of the new entry `@wcstack/state/hub`. What a page sends is built again from the `shape` the server declares, `write` rules say who may change what, and a change is saved before anyone else sees it. Large lists can stay in their store: a page has the rows its query names. No transport is included. The add-on is not in the full entries, and `core.min.js` does not change.
+
 ### Fixed
 
 - `@wcstack/devtools`: **docked to the right on a screen narrower than 420 px, the panel is as wide as the screen.** It kept its 420 px, and the start of the State pane was off the left edge, out of reach.

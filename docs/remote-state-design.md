@@ -1,0 +1,112 @@
+# Design: sharing part of a page's state with a server (`$remote`)
+<!-- doc-status: current — describes today's behaviour; a change to the behaviour changes this too -->
+
+[日本語](./remote-state-design.ja.md)
+
+- **Status**: for 5.5, experimental. The names and the messages of §3 may change in a minor.
+- **In one line**: the paths a page names are kept equal to the same `state.js` on a server, and everyone connected shares them.
+- **Usage**: the [state README](../packages/state/README.md#sharing-state-with-a-server-remote-wcstackstatehub). This document says why it is as it is, and what the pieces in between may rely on.
+
+---
+
+## 1. The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| The `remote` add-on | `src/features/remote.ts` | The page: shows a change at once, sends it, puts it back when it is refused, connects again |
+| The hub | `src/hub.ts`, `src/hub/` | The server: judges, saves, sends |
+| What both use | `src/remote/` | Which paths are shared (`paths.ts`), a change and its application (`doc.ts`), the engine's side of it (`replica.ts`) |
+
+The core has not changed: `core.min.js` has no room for it, and a page that shares nothing should not pay. `remote` is not in the full
+entries either; `./hub` is a file of its own for the reason `./headless` is.
+
+There is no transport in either. The page is given `connect(url, declaration, onPatch, onClose)`, and a session on the server is a
+wc-bindable Core with four commands (`open`, `push`, `call`, `window`) and one event (`wcs-state:patch`), so `@wc-bindable/remote`
+can carry it, and so can 20 lines over a WebSocket.
+
+## 2. One change after another
+
+The hub does one job at a time, in the order they came:
+
+1. **Judge.** The rules see the shared part before and after. What a page calls its operation is not looked at.
+2. **Save.** Every store the change touches is given the new value or rows. If one refuses, those before it are taken back.
+3. **Send.** The change gets the next number (`rev`), goes to every session, and only now to the other Cores bound to the hub.
+
+So a change a database refuses is seen by the page that asked and by nobody else. The price is that one slow store makes the next
+change wait. A page does not wait: it shows its own change at once.
+
+`hub.write(fn)` is such a job too: all of what `fn` wrote is saved and sent, or none of it stays. If the engine was ahead, it is put
+back, fields that no page has included.
+
+## 3. What is sent
+
+A change is a list of operations. `["=", path, value]` sets a value (without a value: removes the field).
+`["~", path, key, removed, put, order]` is a list by the keys of its rows. A step of a path into a row is `[keyField, key]`, never a
+position: another page may have put a row before it.
+
+| From the page | Answer |
+|---|---|
+| `open(page, at)` | `{ run, rev, acked, refused, user }` with `state` (all of it) or `patches` (those after `at`, when the hub still has them) |
+| `push(page, seq, ops, was)` | `{ ok: true }` or `{ ok: false, reason }` |
+| `call(name, args)` | What the command returned, through its `returns` shape; nothing without one |
+| `window(list, query)` | The rows come as an event, for this session only |
+
+`run` names one life of the hub. A page numbers its changes, and the hub remembers the last number of each page, so a change that is sent
+again after a cut is done once. After a restart nobody remembers: then `was` (marks of what the change was made on) decides, and a
+change whose ground is as it was is done, another is refused.
+
+## 4. The boundary
+
+What comes from a page is not checked and let through. It is **built again from `shape`** (`hub/boundary.ts`), and only what the
+boundary built can reach the hub: it is a class whose instances no other module can make, checked when it runs. A way in that forgets the
+boundary does not work at all. This is on purpose a matter of structure: types say nothing at run time, and a check can be forgotten.
+
+- A name of a path, field, row key or command is looked up, and the server's own string is used.
+- The language of shapes has texts, numbers, flags, choices, objects, lists and tables. There is no value in it that could stand for a
+  reference, a function or a promise. Every text and list has a limit.
+- `give` builds what goes out in the same way: a field the shape lacks is not sent, and is not lost when a page writes the object.
+- An error from the server's own code is logged there; the page is told `failed`. Only a `Refusal`, and a store's `reason`, is for the user.
+- Rules read the values through a guard that throws at a name the shape does not have: a misspelt rule refuses.
+
+What it leaves to the app is in §7.
+
+## 5. Stores
+
+`hub.bind(core, { value: "note" })` binds a wc-bindable Core to the hub's state, as `data-wcs` does in a page. A Core whose class names a
+method for the property is a store:
+
+| Declaration | The method gets |
+|---|---|
+| `static stores = { value: "save" }` | The whole new value |
+| `static tables = { rows: { find, get, save, ordered } }` | For a list: only the rows that changed, `save({ put: [{ row, was }], del: [{ key, was }] }, undo)` |
+
+- It returns, or its promise resolves, once the value is safe. `{ reason }` thrown is what the user is told.
+- `{ stale: true }` thrown says that something else wrote meanwhile: the change is judged and made again on what is there now. A
+  row store throws it for a row that is not as it `was`.
+- `undo` is true when a second store refused and this one takes back what it saved a moment ago.
+- Another program's change comes in by the property's event. It is not judged, and it is sent.
+- A list under `$remote.windows` is not in the hub's state at all. `find(query, total)` answers a query with `{ rows, total }`,
+  `get(keys)` reads the rows a change is about, and each page is sent what became different among its own rows.
+- `ordered: true`: the order of the rows is the store's, and a page cannot move them.
+
+A path that no store keeps is lost with the process. `hub.loose(paths)` names those, for a host that wants them declared.
+
+## 6. What a page may see
+
+What is shared is shared with everyone who is connected to the hub. There is no rule for reading a single row: a list that differs from
+person to person is a hub of its own, or a `windows` list behind a command. (Decision, 2026-12-31: what a person may see is decided by
+which hub they are let into.)
+
+## 7. What it does not do
+
+- **Sign-in, the `Origin` check, TLS, a limit on connections or on messages per second.** They belong to the app's server.
+- Several processes on one hub. Stores that hear of each other's writes can keep hubs of several processes equal; nothing here does that.
+- One transaction over two stores. The first is taken back when the second refuses, but a crash between the two leaves both as they are.
+- `$watch`, `$stream`, volumes and lifecycle callbacks on the server.
+- Merging two edits of one text: the later one wins, and a field is the unit.
+
+## 8. How it is checked
+
+`packages/state/__tests__/remote/`: each rule above, what a hostile client can send, random stores that are slow, refuse or are written from
+outside, and random pages with cut links, all of which must end equal to each other and to what is stored (`REMOTE_RUNS`, `REMOTE_SEED`).
+`bundle.test.ts` does one session between the two built files, whose shortened names differ.

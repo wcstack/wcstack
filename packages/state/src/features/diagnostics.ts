@@ -6,7 +6,7 @@
  * nearest name (did-you-mean, the same rule as lint), how to fix it, and a pointer to lint where
  * lint really detects the case. The full `auto` bundle installs it.
  */
-import { chain, first, handled, hooks, known, type Feature } from "../hooks";
+import { chain, first, handled, hooks, known, requireFeature, type Feature } from "../hooks";
 import type { Engine } from "../engine";
 import { M, raise } from "../messages";
 import { explain, render } from "../diagnostics/explain";
@@ -46,6 +46,8 @@ export const diagnostics: Feature = {
       prev?.(engine, target);
       checkRecursion(target);
       accessorLists(target);
+      // (a page drawn on a server is not kept equal there; the core has no byte for this name, so that `/core` alone says nothing)
+      if (target.$remote !== undefined && !document.documentElement.hasAttribute("data-wcs-server")) requireFeature("remote", "$remote");
       onHandlersThis(target);
       recheck(engine);
       watchPostUpdate(engine);

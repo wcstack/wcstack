@@ -1,0 +1,501 @@
+/**
+ * client.test.ts — `$remote` のページの側（features/remote）: 切れる・遅れる・断られる接続の上で、ページとサーバーが同じになる。
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createStateHub } from "../../src/hub";
+import { DECLARATION, installRemote } from "../../src/features/remote";
+import { StateSession } from "../../src/hub/server";
+import { connectWire, disk, fails, ids, J, nap, page as make, quiet, Rows, until, wire } from "./support";
+
+const definition = (): any => ({
+  $remote: { url: "/x", paths: ["items", "!items.*.mine", "note"], status: "sync" }, $listKeys: { items: "id" }, items: [], note: "", sync: null,
+  say(x: string) { return (this as any).$remoteCall("say", x); },
+});
+const access: any = {
+  shape: (t: any) => ({ items: t.list({ id: t.text(20), text: t.text(40) }, 99), note: t.text(2_000_000) }), write: ["items", "note"],
+  commands: { say: { allow: ({ user }: any) => user.id !== "mute" || "you may not speak", args: (t: any) => [t.text(20)], returns: (t: any) => t.text(20), run: (s: any, { args }: any) => { s.note = args[0]; return `${args[0]}!`; } } },
+};
+const serve = (d: Map<any, any>, no?: (put: any[]) => unknown): any => {
+  const h: any = createStateHub(definition(), { access }), c = new Rows(d, no);
+  h.bind(c, { rows: "items" });
+  return Object.assign(h, { c });
+};
+const stops: (() => void)[] = [];
+const page = (def: any = definition(), connected = true): ReturnType<typeof make> => {
+  const p = make(def, connected);
+  stops.push(p.stop);
+  return p;
+};
+const live = (...all: any[]): Promise<boolean> => until(() => all.every((p) => p.s.sync.state === "live" && p.s.sync.pending === 0));
+let said: string[];
+beforeEach(() => {
+  said = quiet();
+  Object.assign(wire, { links: [], lag: () => 0, user: { id: "u" } });
+});
+afterEach(() => {
+  for (const f of stops.splice(0)) f();
+});
+
+describe("つながっている間", () => {
+  it("1 つのページが書いたものが、ほかのページとサーバーに届く", async () => {
+    wire.hub = serve(disk("a", "b", "c"));
+    const p = page(), q = page();
+    expect(await live(p, q)).toBe(true);
+    expect(ids(p.s.items)).toBe("abc");
+    p.s["items.1.text"] = "new";
+    p.s.items = p.s.items.toSpliced(0, 1).concat({ id: "d", text: "d" });
+    p.s.note = "n";
+    expect(await until(() => q.s.note === "n")).toBe(true);
+    expect([ids(q.s.items), q.s["items.0.text"], ids(wire.hub.read((s: any) => s.items))]).toEqual(["bcd", "new", "bcd"]);
+    expect(p.s.sync).toMatchObject({ state: "live", pending: 0, error: null, user: { id: "u" }, loading: false });
+  });
+
+  it("行の、共有しない項目は、ページごとのもののまま", async () => {
+    wire.hub = serve(disk("a", "b"));
+    const p = page(), q = page();
+    await live(p, q);
+    p.s["items.0.mine"] = "p's";
+    p.s["items.0.text"] = "x";
+    q.s["items.0.mine"] = "q's";
+    q.s["items.1.text"] = "y";
+    expect(await until(() => q.s["items.0.text"] === "x" && p.s["items.1.text"] === "y")).toBe(true);
+    expect([p.s["items.0.mine"], q.s["items.0.mine"]]).toEqual(["p's", "q's"]);
+    expect(J(wire.hub.current().items)).not.toContain("mine");
+  });
+
+  it("断られた変更は戻り、理由が status に出る。ほかの変更は残る", async () => {
+    wire.hub = serve(disk("a", "b", "c"), (put) => put.some((x) => x.row.text === "bad"));
+    const p = page();
+    await live(p);
+    wire.lag = () => 5;
+    p.s["items.0.text"] = "bad";
+    p.drain();
+    p.s["items.1.text"] = "good";
+    p.drain();
+    expect(p.s.sync.pending).toBe(2);
+    expect(await until(() => p.s.sync.error === "not saved: constraint")).toBe(true);
+    expect([p.s["items.0.text"], p.s["items.1.text"]]).toEqual(["a", "good"]);
+    await live(p);
+    expect(wire.hub.c.disk.get("b").text).toBe("good");
+  });
+
+  it("自分の変更の答えを待つ間に届いた他人の変更は、自分の変更を消さない", async () => {
+    wire.hub = serve(disk("a", "b"));
+    const p = page(), q = page();
+    await live(p, q);
+    wire.lag = () => 8;
+    q.s["items.0.text"] = "q's";
+    q.drain();
+    await nap(12);
+    p.s["items.1.text"] = "p's";
+    p.drain();
+    await until(() => p.s["items.0.text"] === "q's");
+    expect(p.s["items.1.text"]).toBe("p's");
+    expect(await until(() => q.s["items.1.text"] === "p's")).toBe(true);
+  });
+
+  it("$remoteCall はサーバーで走り、値を返す。呼ぶ前に書いたものは先に届いている", async () => {
+    wire.hub = serve(disk());
+    const p = page();
+    await live(p);
+    p.s.items = [{ id: "z", text: "before" }];
+    expect(await p.s.say("hi")).toBe("hi!");
+    expect(ids(wire.hub.read((s: any) => s.items))).toBe("z");
+    expect(await until(() => p.s.note === "hi")).toBe(true);
+    expect(await fails(() => p.s.$remoteCall("say", 1))).toMatch(/args\.0: not a text/);
+    expect(await fails(() => p.s.$remoteCall("say", "x".repeat(1_100_000)))).toBe("too large for one call");
+    expect(p.s.$notKnown).toBeUndefined();
+  });
+
+  it("1 つの便に入らない大きさの変更は送らずに断る。大きくても入るものは送る", async () => {
+    wire.hub = serve(disk());
+    const p = page();
+    await live(p);
+    p.s.note = "x".repeat(1_100_000);
+    p.drain();
+    expect(await until(() => p.s.sync.error === "too large for one change")).toBe(true);
+    expect(p.s.note).toBe("");
+    p.s.note = "y".repeat(500_000);
+    expect(await until(() => wire.hub.read((s: any) => s.note.length) === 500_000)).toBe(true);
+  });
+
+  it("役割が変わると、ページの status に出る", async () => {
+    wire.hub = createStateHub(definition(), { access: { ...access, profile: (u: any) => ({ id: u.id, role: u.role ?? null }) } });
+    const p = page();
+    await live(p);
+    for (const s of wire.hub.sessions) s.renew({ id: "u", role: "reader" });
+    expect(await until(() => p.s.sync.user.role === "reader")).toBe(true);
+    expect(p.s.sync.state).toBe("live");
+  });
+
+  it("status を宣言しなくても動き、途中で読む行のリスト（1 項目だけの共有）も合う", async () => {
+    const def = (): any => ({ $remote: { paths: ["rows.*.done", "user.name"] }, $listKeys: { rows: "id" }, rows: [{ id: 1, label: "a", done: false }, { id: 2, label: "b", done: false }], user: null });
+    wire.hub = createStateHub(def(), { access: { shape: (t) => ({ rows: t.list({ id: t.integer(), done: t.maybe(t.flag()) }), "user.name": t.maybe(t.text()) }), write: ["rows.*.done", "user.name"] } });
+    const p = page(def()), q = page(def());
+    await nap(30);
+    p.s["rows.1.done"] = true;
+    p.s.user = { name: "n", draft: "mine" };
+    expect(await until(() => q.s["rows.1.done"] === true && q.s["user.name"] === "n")).toBe(true);
+    expect(q.s.user).toEqual({ name: "n" });
+    // the page loads the list again: the shared field comes back into it, and is not sent as this page's
+    q.s.rows = [{ id: 2, label: "again", done: false }, { id: 1, label: "a", done: false }];
+    q.drain();
+    await nap(20);
+    expect(q.s.rows).toEqual([{ id: 2, label: "again", done: true }, { id: 1, label: "a", done: false }]);
+    expect(p.s["rows.1.done"]).toBe(true);
+    // rows the server's code adds or takes away are the server's own business: the page keeps the list it loaded
+    await wire.hub.write((s: any) => { s.rows = [{ id: 1, label: "s", done: true }, { id: 3, label: "s", done: true }]; });
+    expect(await until(() => p.s["rows.0.done"] === true)).toBe(true);
+    expect(p.s.rows).toHaveLength(2);
+  });
+});
+
+describe("一部の項目だけの共有", () => {
+  const def = (): any => ({ $remote: { paths: ["rows.*.by.name", "rows.*.done"], status: "sync" }, $listKeys: { rows: "id" }, rows: [{ id: 1 }, { id: 2 }], sync: null });
+  const serve = (write: any): void => { wire.hub = createStateHub(def(), { access: { shape: (t) => ({ rows: t.list({ id: t.integer(), done: t.maybe(t.flag()), by: t.maybe({ name: t.maybe(t.text(9)) }) }) }), write } }); };
+  it("まだ無いオブジェクトの中の項目も、サーバーとほかのページに届く", async () => {
+    serve(["rows.*.by.name"]);
+    const p = page(def()), q = page(def());
+    await live(p, q);
+    p.s["rows.0.by"] = { name: "ann", own: 1 };
+    expect(await until(() => q.s.rows[0].by?.name === "ann")).toBe(true);
+    p.s["rows.0.by.name"] = "bob";
+    expect(await until(() => q.s["rows.0.by.name"] === "bob" && wire.hub.read((s: any) => s["rows.0.by.name"]) === "bob")).toBe(true);
+    expect(q.s.rows).toEqual([{ id: 1, by: { name: "bob" } }, { id: 2 }]);
+    expect(p.s.rows[0].by).toEqual({ name: "bob", own: 1 });
+  });
+  it("値の無かった項目への変更が断られると、値の無いところへ戻る", async () => {
+    serve([]);
+    const p = page(def());
+    await live(p);
+    p.s["rows.1.done"] = true;
+    p.drain();
+    expect(await until(() => p.s.sync.error !== null)).toBe(true);
+    expect(p.s["rows.1.done"]).toBeUndefined();
+  });
+});
+
+describe("切れたとき", () => {
+  it("切れている間の変更は、つながり直すと届く", async () => {
+    wire.hub = serve(disk("a"));
+    const p = page();
+    await live(p);
+    wire.links[0].cut();
+    await until(() => p.s.sync.state === "offline");
+    p.s["items.0.text"] = "offline";
+    p.drain();
+    expect(p.s.sync).toMatchObject({ state: "offline", pending: 1 });
+    expect(await fails(() => p.s.say("x"))).toBe("offline");
+    expect(await live(p)).toBe(true);
+    expect(wire.hub.c.disk.get("a").text).toBe("offline");
+  });
+
+  it("保存されて答えだけ失われ、サーバーも立ち上げ直された: その後に他人が書いたものを消さず、行は二重にならない", async () => {
+    const d = disk("a", "b", "c");
+    wire.hub = serve(d);
+    const p = page(), q = page();
+    await live(p, q);
+    wire.lag = () => 15;
+    p.s["items.0.text"] = "p's";
+    p.s.items = p.s.items.concat({ id: "d", text: "new" });
+    p.drain();
+    await until(() => d.has("d"));
+    wire.links[0].cut();
+    wire.lag = () => 1;
+    await nap(40);
+    q.s["items.0.text"] = "q's, newer";
+    q.drain();
+    await until(() => d.get("a").text.startsWith("q"));
+    wire.hub = serve(d);
+    for (const l of wire.links) l.cut();
+    expect(await live(p)).toBe(true);
+    await nap(30);
+    expect([d.get("a").text, ids([...d.values()]), p.s.items[0].text, ids(p.s.items)]).toEqual(["q's, newer", "abcd", "q's, newer", "abcd"]);
+    expect(p.s.sync.error).toMatch(/changed by somebody else/);
+    // the same, but it never got there
+    wire.links = wire.links.filter((l) => !l.over);
+    wire.lag = () => 15;
+    p.s["items.1.text"] = "never arrived";
+    p.s.items = p.s.items.concat({ id: "e", text: "nor this" });
+    p.drain();
+    wire.hub = serve(d);
+    for (const l of wire.links) l.cut();
+    wire.lag = () => 1;
+    expect(await until(() => d.get("b").text === "never arrived" && d.has("e"))).toBe(true);
+  });
+
+  it("同じサーバーで答えだけ失われた変更は、二度行われない", async () => {
+    wire.hub = serve(disk("a"));
+    const p = page();
+    await live(p);
+    wire.lag = () => 10;
+    p.s.note = "once";
+    p.drain();
+    await until(() => wire.hub.read((s: any) => s.note) === "once");
+    wire.links[0].cut();
+    wire.lag = () => 0;
+    const rev = wire.hub.rev;
+    expect(await live(p)).toBe(true);
+    expect([p.s.note, wire.hub.rev]).toEqual(["once", rev]);
+  });
+
+  it("切れている間に断られた変更は戻り、理由が出る", async () => {
+    wire.hub = serve(disk("a", "b"), (put) => put.some((x) => x.row.text === "bad"));
+    wire.hub.c.slow = 30;
+    const p = page();
+    await live(p);
+    p.s["items.0.text"] = "bad";
+    p.drain();
+    await nap(12);
+    wire.links[0].cut();
+    expect(await until(() => p.s.sync.state === "live" && p.s.sync.error === "not saved: constraint")).toBe(true);
+    expect([p.s.items[0].text, p.s.sync.pending]).toEqual(["a", 0]);
+  });
+
+  it("サインアウト・断り・別の人: それぞれ status に出て、つなぎ直さない", async () => {
+    wire.hub = serve(disk("a"));
+    const p = page();
+    await live(p);
+    wire.hub.disconnect((u: any) => u.id === "u");
+    expect(await until(() => p.s.sync.state === "signed-out")).toBe(true);
+    const q = page();
+    await live(q);
+    wire.links.at(-1)!.cut(4403);
+    expect(await until(() => q.s.sync.state === "refused")).toBe(true);
+    const r = page();
+    await live(r);
+    wire.user = { id: "another" };
+    wire.links.at(-1)!.cut();
+    expect(await until(() => r.s.sync.state === "user-changed")).toBe(true);
+    const n = wire.links.length;
+    await nap(300);
+    expect(wire.links).toHaveLength(n);
+  });
+
+  it("要素が外れると閉じ、付け直すとつながる。外れてから届くものは無視する", async () => {
+    wire.hub = serve(disk("a"));
+    const p = page();
+    await live(p);
+    wire.lag = () => 5;
+    p.s.note = "left behind";
+    p.drain();
+    p.stop();
+    await nap(20);
+    expect(wire.hub.sessions.size).toBe(0);
+    p.connect();
+    expect(await live(p)).toBe(true);
+    expect(p.s.note).toBe("left behind");
+  });
+
+  it("サーバーが描いたページは、描かれた時点の続きだけを受け取る", async () => {
+    wire.hub = serve(disk("a"));
+    const drawn = structuredClone(JSON.parse(J(wire.hub.current({ id: "u", name: "U" }))));
+    await wire.hub.write((s: any) => { s.note = "since"; });
+    const opened: any[] = [];
+    const session = wire.hub.session.bind(wire.hub);
+    wire.hub.session = (u: any) => { const s = session(u), open = s.open.bind(s); s.open = (...a: any[]) => { const r = open(...a); opened.push(r); return r; }; return s; };
+    const p = page({ ...definition(), items: drawn.items, note: drawn.note, sync: drawn.sync });
+    expect(p.s.sync.state).toBe("connecting");
+    await live(p);
+    expect(p.s.note).toBe("since");
+    expect(opened[0].patches).toHaveLength(1);
+    expect(opened[0].state).toBeUndefined();
+  });
+});
+
+describe("表（windows）", () => {
+  const def = (): any => ({ $remote: { windows: { items: { query: "ask", total: "n" } }, status: "sync" }, $listKeys: { items: "id" }, items: [], n: 0, kind: 1, get ask() { return { where: { k: (this as any).kind } }; }, sync: null });
+  const rules: any = { shape: (t: any) => ({ items: t.table({ id: t.text(9), k: t.integer() }, { where: { k: "is" } }) }), write: ["items"] };
+  const table = (): Map<any, any> => new Map([..."abcdef"].map((id) => [id, { id, k: id < "d" ? 1 : 2 }]));
+  const open = (): Rows => { const c = new Rows(table()); wire.hub = createStateHub(def(), { access: rules }); wire.hub.bind(c, { rows: "items" }); return c; };
+
+  it("ページが持つのは、尋ねた行だけ。条件を変えると入れ替わり、他人が足した行も条件に合えば来る", async () => {
+    open();
+    const p = page(def()), q = page(def());
+    expect(await until(() => ids(p.s.items) === "abc" && p.s.n === 3)).toBe(true);
+    q.s.kind = 2;
+    expect(await until(() => ids(q.s.items) === "def")).toBe(true);
+    p.s.items = p.s.items.concat({ id: "g", k: 2 });
+    expect(await until(() => ids(q.s.items) === "defg" && q.s.n === 4)).toBe(true);
+    // (its own row is not in its own question: it goes)
+    expect(ids(p.s.items)).toBe("abc");
+  });
+
+  it("答えられなかった問いは、もう一度尋ねる。切れた後も", async () => {
+    const c = open();
+    const p = page(def());
+    await until(() => ids(p.s.items) === "abc");
+    c.away = true;
+    p.s.kind = 2;
+    p.drain();
+    expect(await until(() => p.s.sync.error === "failed")).toBe(true);
+    c.away = false;
+    expect(await until(() => ids(p.s.items) === "def" && p.s.sync.error === null, 400)).toBe(true);
+    c.away = true;
+    c.disk.set("g", { id: "g", k: 2 });
+    c.tell();
+    await nap(30);
+    c.away = false;
+    expect(await until(() => ids(p.s.items) === "defg", 400)).toBe(true);
+    wire.links[0].cut();
+    await until(() => p.s.sync.state === "live" && ids(p.s.items) === "defg");
+    c.disk.set("h", { id: "h", k: 2 });
+    c.tell();
+    expect(await until(() => ids(p.s.items) === "defgh")).toBe(true);
+  });
+});
+
+describe("接続の渡し方", () => {
+  afterEach(connectWire);
+  it("宣言が足りないとき、installRemote の前は、読み込みで断る", () => {
+    expect(() => make({ $remote: { url: "/x" } }, false)).toThrow(/\$remote needs paths or windows/);
+    installRemote(null as any);
+    expect(() => make(definition(), false)).toThrow(/installRemote/);
+  });
+
+  it("url と、サーバーの Core と同じ宣言が渡る。url の既定は /wcs-state", () => {
+    const urls: string[] = [];
+    installRemote((url, d) => { urls.push(url); expect(d).toBe(DECLARATION); return { invoke: () => new Promise(() => {}), close() {} }; });
+    page();
+    page({ $remote: { paths: ["a"] }, a: 1 });
+    expect(urls).toEqual(["/x", "/wcs-state"]);
+    expect(StateSession.wcBindable).toEqual(DECLARATION);
+  });
+
+  it("飛んだ番号・遅れて来た古い変更・open の前に来た変更", async () => {
+    let patch!: (p: any) => void, close!: (c?: number) => void;
+    const opens: ((r: any) => void)[] = [];
+    let refuse!: (e: Error) => void;
+    installRemote((_u, _d, onPatch, onClose) => { patch = onPatch; close = onClose; return { invoke: (n) => new Promise((yes, no) => { if (n === "open") { opens.push(yes); refuse = no; } }), close() {} }; });
+    const p = page({ $remote: { paths: ["a"], status: "sync" }, a: 0, sync: null });
+    const answer = async (rev: number, a: number): Promise<void> => { opens.at(-1)!({ run: "r", rev, state: { a }, acked: 0, refused: [], user: null }); await nap(); };
+    patch(null);
+    patch({ rev: 5, client: null, ops: [["=", ["a"], 5]] });
+    // (the answer is older than what came before it: asked again)
+    await answer(4, 4);
+    expect(opens).toHaveLength(2);
+    await answer(5, 5);
+    expect([p.s.a, p.s.sync.state]).toEqual([5, "live"]);
+    patch({ rev: 5, client: null, ops: [["=", ["a"], "old"]] });
+    expect(p.s.a).toBe(5);
+    patch({ rev: 7, client: null, ops: [["=", ["a"], 7]] });
+    expect(opens).toHaveLength(3);
+    patch({ user: { id: "x" } });
+    refuse(new Error("no room"));
+    await nap();
+    expect(p.s.sync).toMatchObject({ state: "offline", error: "no room" });
+    p.stop();
+    close();
+    expect(said).toEqual([]);
+  });
+
+  /** Every request, answered by hand. */
+  const byHand = (): { asked: [string, any[], (r: any) => void, (e: Error) => void][]; patch(p: any): void; last(n: string): [string, any[], (r: any) => void, (e: Error) => void] } => {
+    const o: any = { asked: [], last: (n: string) => o.asked.findLast((a: any) => a[0] === n) };
+    installRemote((_u, _d, onPatch) => { o.patch = onPatch; return { invoke: (n, ...a) => new Promise((yes, no) => o.asked.push([n, a, yes, no])), close() {} }; });
+    return o;
+  };
+  const opened = { run: "r", rev: 0, state: { a: 0 }, acked: 0, refused: [], user: null };
+
+  it("つなぎ直した後に、前の接続から届く答えは無視する", async () => {
+    const net = byHand();
+    const p = page({ $remote: { paths: ["a"], windows: { w: { query: "q" } }, status: "sync" }, $listKeys: { w: "id" }, w: [], q: undefined, a: 0, sync: null });
+    const early = net.last("open");
+    p.stop();
+    p.connect();
+    early[2]({ ...opened, state: { a: "early" } });
+    await nap();
+    expect(p.s.sync.state).toBe("connecting");
+    net.last("open")[2](opened);
+    await nap();
+    // (a query that has no value yet is sent as null)
+    expect(net.last("window")[1]).toEqual(["w", null]);
+    p.s.a = 1;
+    p.drain();
+    const [push, look] = [net.last("push"), net.last("window")];
+    p.stop();
+    p.connect();
+    push[2]({ ok: false, reason: "late" });
+    look[3](new Error("failed"));
+    await nap();
+    expect([p.s.a, p.s.sync.error]).toEqual([1, null]);
+    const gone = net.last("open");
+    p.stop();
+    gone[3](new Error("late"));
+    await nap();
+    expect(p.s.sync.state).toBe("connecting");
+  });
+
+  it("前に答えたと言われた変更は、いま決まっているものを尋ね直す。断られた変更がもう無ければ、何も戻さない", async () => {
+    const net = byHand();
+    const p = page({ $remote: { paths: ["a"], status: "sync" }, a: 0, sync: null });
+    net.last("open")[2](opened);
+    await nap();
+    p.s.a = 1;
+    p.drain();
+    net.last("push")[2]({ ok: true, again: true });
+    await nap();
+    expect(net.asked.filter((x) => x[0] === "open")).toHaveLength(2);
+    net.last("open")[2]({ ...opened, rev: 1, acked: 1, state: { a: 5 } });
+    await nap();
+    expect([p.s.a, p.s.sync.pending]).toEqual([5, 0]);
+    p.s.a = 2;
+    p.drain();
+    const push = net.last("push");
+    net.patch({ rev: 2, client: p.e && push[1][0], seq: 2, ops: [["=", ["a"], 2]] });
+    push[2]({ ok: true, again: true });
+    await nap();
+    push[2]({ ok: false, reason: "x" });
+    expect([p.s.a, p.s.sync.error]).toEqual([2, null]);
+    p.s.a = 3;
+    p.drain();
+    const slow = net.last("push");
+    net.patch({ rev: 3, client: slow[1][0], seq: 3, ops: [["=", ["a"], 3]] });
+    slow[2]({ ok: false, reason: "known already" });
+    await nap();
+    expect([p.s.a, p.s.sync.error]).toEqual([3, null]);
+    // refused while the page asks once more what is agreed
+    p.s.a = 4;
+    p.drain();
+    const last = net.last("push");
+    net.patch({ rev: 9, client: null, ops: [] });
+    last[2]({ ok: false, reason: "no" });
+    await nap();
+    expect([p.s.a, p.s.sync.state, p.s.sync.error]).toEqual([3, "offline", "no"]);
+  });
+
+  it("問いを変えた後に届いた前の問いの失敗は、尋ね直さない", async () => {
+    const net = byHand();
+    const p = page({ $remote: { windows: { w: { query: "q" } }, status: "sync" }, $listKeys: { w: "id" }, w: [], q: 1, sync: null });
+    net.last("open")[2]({ ...opened, state: {} });
+    await nap();
+    const first = net.last("window");
+    p.s.q = 2;
+    p.drain();
+    first[3](new Error("failed"));
+    await nap();
+    const n = net.asked.length;
+    net.last("window")[3](new Error("failed"));
+    await nap();
+    p.s.q = 3;
+    p.drain();
+    await nap(1100);
+    expect(net.asked).toHaveLength(n + 1);
+  });
+
+  it("届いた変更の行・オブジェクト・リストがこのページに無ければ、何も書かない", async () => {
+    const net = byHand();
+    const p = page({ $remote: { paths: ["l", "rows.*.by.name", "o.x"] }, $listKeys: { l: "id", rows: "id" }, l: [{ id: 1 }], rows: [{ id: 1, by: "text" }, { id: 2 }], o: null });
+    net.last("open")[2]({ ...opened, state: { l: [{ id: 1 }], rows: [{ id: 1, by: { name: "a" } }, { id: 2, by: { name: "b" } }], o: { x: 1 } } });
+    await nap();
+    expect([p.s.rows, p.s.o]).toEqual([[{ id: 1, by: "text" }, { id: 2, by: { name: "b" } }], { x: 1 }]);
+    const send = (rev: number, ...ops: any[]): void => net.patch({ rev, client: null, ops });
+    send(1, ["=", ["rows"], [{ id: 2, by: { name: "c" } }]]);
+    send(2, ["~", ["rows"], "id", [], [[null, { id: 1, by: { name: "z" } }]]]);
+    send(3, ["=", ["l", ["id", 9], "x"], 1]);
+    send(4, ["=", ["l"], null]);
+    send(5, ["~", ["l"], "id", [], []]);
+    send(6, ["=", ["rows"], null]);
+    expect([p.s.l, p.s.rows[1].by.name]).toEqual([null, "c"]);
+  });
+});

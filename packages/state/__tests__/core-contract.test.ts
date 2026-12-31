@@ -94,3 +94,21 @@ describe("後付けの宣言（wcs/feature-not-installed）", () => {
     expect(() => make({ get "nodes.**.total"() { return 0; } })).toThrow("[wcs/recursion-unsupported]");
   });
 });
+
+describe("$remote（後付け remote）", () => {
+  it("後付けが無ければ、診断が名前を挙げて止める。サーバーが描くページでは止めない（描く側では共有しない）", async () => {
+    const { installFeatures } = await import("../src/hooks");
+    const { diagnostics } = await import("../src/features/diagnostics");
+    const { Engine } = await import("../src/engine");
+    const { DirtyStrategy } = await import("../src/strategy/dirty");
+    installFeatures([diagnostics]);
+    const make = (): unknown => new Engine({ $remote: { paths: ["n"] }, n: 1 }, new DirtyStrategy());
+    expect(make).toThrow("[wcs/feature-not-installed] $remote needs the add-on @wcstack/state/features/remote");
+    document.documentElement.setAttribute("data-wcs-server", "");
+    try {
+      expect(make).not.toThrow();
+    } finally {
+      document.documentElement.removeAttribute("data-wcs-server");
+    }
+  });
+});
