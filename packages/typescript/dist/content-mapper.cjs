@@ -6070,7 +6070,7 @@ var config = {
   locale: typeof document !== "undefined" ? document.documentElement?.lang || "en" : "en",
   enableContractAnalyzer: false
 };
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard", "after-render"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard", "after-render", "remote"];
 var NATIVE_COMMANDS = {
   "*": ["focus", "blur", "click", "scrollIntoView", "showPopover", "hidePopover", "togglePopover"],
   "dialog": ["show", "showModal", "close", "requestClose"],
@@ -6627,7 +6627,8 @@ function getWcsManifest() {
       "$streamStatus",
       "$streamError",
       "$behavior",
-      "$features"
+      "$features",
+      "$remote"
     ],
     // every option is a boolean, true when left out (engine.ts `loadTarget`: `typeof … === "boolean"`, `?? true`)
     behaviorOptions: Object.fromEntries(BEHAVIOR_OPTION_KEYS.map((key) => [key, { type: "boolean", default: true }])),
@@ -6720,6 +6721,8 @@ var WCS_PREAMBLE = `// @ts-check
   $update<V = any>(path: string, indexes: number[], fn: V | ((current: V, ...indexes: number[]) => V | undefined)): void;
   $postUpdate(path: string): void;
   $afterRender(fn: () => unknown): void;
+  $remoteCall<R = any>(name: string, ...args: unknown[]): Promise<R>;
+  $remoteRows<R = any>(list: string): { find(query?: unknown): R[] | Promise<R[]>; put(...rows: R[]): unknown; change(...rows: Partial<R>[]): unknown; remove(...keys: unknown[]): unknown };
   $resolve(path: string, indexes: number[], value?: any): any;
   $dependOn(path: string): void;
   $untracked<T>(fn: () => T): T;

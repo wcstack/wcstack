@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/turbo",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "Lets wcstack pages live with Turbo: Back keeps what was entered, Streams and Frames are bound, and a morph leaves screen and state the same.",
   "type": "module",
   "main": "./dist/index.esm.js",

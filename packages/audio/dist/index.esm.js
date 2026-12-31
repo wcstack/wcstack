@@ -146,7 +146,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/audio","version":"5.4.0"};
+var pkg = {"name":"@wcstack/audio","version":"5.5.0"};
 
 /** Stable error codes for `<wcs-audio>`. */
 const WCS_AUDIO_ERROR_CODE = {

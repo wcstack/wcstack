@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/cookie",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "Declarative cookie component for Web Components. Follows one cookie (Cookie Store API, document.cookie) as reactive state via wc-bindable-protocol.",
   "type": "module",
   "main": "./dist/index.esm.js",

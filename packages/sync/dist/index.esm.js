@@ -300,7 +300,7 @@ const logger = {
     },
 };
 async function createSync(options) {
-    const { state, access, origins, stores = {}, unsaved = [], recheck: every = 5000, history } = options;
+    const { state, access, origins, stores = {}, unsaved = [], open, kept = [], recheck: every = 5000, history } = options;
     const gate = gateOf(access, () => origins.some((o) => o.startsWith("https:"))), single = access.mode === "single", alone = gate.room === false;
     const { idle = single ? 1800 : 30, most = single ? 10_000 : Infinity } = options;
     // (a timer takes no more than 31 bits, and would run all the time with more)
@@ -320,9 +320,9 @@ async function createSync(options) {
         k.bind(trial, k.make(null));
         return k;
     });
-    const given = Object.keys(stores), loose = trial.loose(given);
+    const given = Object.keys(stores), loose = trial.loose([...given, ...kept]);
     for (const p of given)
-        if (trial.loose(given.filter((g) => g !== p)).length === loose.length)
+        if (trial.loose([...given.filter((g) => g !== p), ...kept]).length === loose.length)
             throw new Error(`stores: "${p}" is not a shared path, or another store keeps it`);
     for (const p of loose)
         if (!unsaved.includes(p))
@@ -340,6 +340,7 @@ async function createSync(options) {
     const empty = (r) => r.busy === 0 && !r.hub.saving();
     // (its stores stay where they are: what is still being saved is saved)
     function drop(name) {
+        rooms.get(name)?.close();
         rooms.delete(name);
         spare.delete(name);
     }
@@ -348,7 +349,10 @@ async function createSync(options) {
         await Promise.all([...cores.values()].map((c) => c.load()));
         for (const k of keepers)
             k.bind(hub, cores.get(k.path));
-        return { hub, cores, busy: 0, left: Date.now() };
+        const close = (await open?.(hub, name === ONE ? null : name)) || (() => { });
+        // (what it said of itself just now, it says again to the next one)
+        hub.wrote = false;
+        return { hub, cores, close, busy: 0, left: Date.now() };
     }
     /** Makes the room; one nobody is in gives way when there are `most`. */
     function begin(name) {
@@ -362,8 +366,10 @@ async function createSync(options) {
             waiting: 0,
             room: make(name)
                 .then((r) => {
-                if (ended)
+                if (ended) {
+                    r.close();
                     throw new Full("the server stops");
+                }
                 r.busy = c.waiting;
                 rooms.set(name, r);
                 return r;

@@ -85,7 +85,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/resize","version":"5.4.0"};
+var pkg = {"name":"@wcstack/resize","version":"5.5.0"};
 
 /**
  * Headless element-size primitive. A thin, framework-agnostic wrapper around the

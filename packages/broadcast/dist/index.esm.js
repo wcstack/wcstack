@@ -87,7 +87,7 @@ const config = store.config;
 const getConfig = store.getConfig;
 const setConfig = store.setConfig;
 
-var pkg = {"name":"@wcstack/broadcast","version":"5.4.0"};
+var pkg = {"name":"@wcstack/broadcast","version":"5.5.0"};
 
 /** Stable error codes for `<wcs-broadcast>`. */
 const WCS_BROADCAST_ERROR_CODE = {

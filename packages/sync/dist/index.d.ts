@@ -117,6 +117,13 @@ interface SyncOptions {
     stores?: Record<string, Store>;
     /** The shared paths that nothing keeps: they are gone when the room is closed. */
     unsaved?: readonly string[];
+    /**
+     * For what is built on this: called once for each room (null with `room: false`) when its stores have been read, to `hub.bind` more
+     * to it. Gives what is called when the room is closed.
+     */
+    open?(hub: StateHub, room: string | null): Answer<void | (() => void)>;
+    /** The shared paths that what `open` binds keeps. */
+    kept?: readonly string[];
     /** Every how many ms each connection is looked at again: whether `authenticate` and `room` still let it in (5,000). */
     recheck?: number;
     /** How many seconds a room nobody is in stays open (30; with `mode: "single"` 1,800). */

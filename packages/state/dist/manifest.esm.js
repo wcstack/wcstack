@@ -27,7 +27,7 @@ var config = {
 };
 
 // src/load.ts
-var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard", "after-render"];
+var FEATURE_NAMES = ["formats", "diagnostics", "temporal", "list-keys", "scopes", "recursion", "ssr", "devtools", "native-commands", "release", "forms", "delegation", "script-guard", "after-render", "remote"];
 
 // src/native/commands.ts
 var NATIVE_COMMANDS = {
@@ -604,7 +604,8 @@ function getWcsManifest() {
       "$streamStatus",
       "$streamError",
       "$behavior",
-      "$features"
+      "$features",
+      "$remote"
     ],
     // every option is a boolean, true when left out (engine.ts `loadTarget`: `typeof … === "boolean"`, `?? true`)
     behaviorOptions: Object.fromEntries(BEHAVIOR_OPTION_KEYS.map((key) => [key, { type: "boolean", default: true }])),

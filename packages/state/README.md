@@ -259,11 +259,11 @@ check (the core's size budget). Every package follows the same rule:
 | `@wcstack/state/features/delegation` | `on*#delegate:` — one listener per event type on the root, for a long list with a handler in every row — [Event Handling](#event-handling). Since 5.0 |
 | `@wcstack/state/features/script-guard` | Refuses what a binding would have the browser run as script: `attr.on*:`, and a `javascript:` URL in `href` / `src` — [Security](#security). Since 5.0 |
 | `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: once, when what this update wrote is on the page — [`$afterRender`](#afterrender--once-when-this-update-is-on-the-page). Since 5.1 |
-| `@wcstack/state/features/remote` | `$remote`: keeps the paths you name equal to a state on a server — [Sharing state with a server](#sharing-state-with-a-server-remote-wcstackstatehub). Experimental, and not in the full entries. Since 5.5 (not released yet) |
+| `@wcstack/state/features/remote` | `$remote`: keeps the paths you name equal to a state on a server — [Sharing state with a server](#sharing-state-with-a-server-remote-wcstackstatehub). Experimental, and not in the full entries. Since 5.5 |
 | `@wcstack/state/features/diagnostics` | The sentences of error messages, with the did-you-mean and the pointer to lint, and the development-time warnings (a bound or `$watch` path that does not resolve, `wcs/default-getter-mismatch`). Without it a message is its number and its values ([Error messages](#error-messages-and-numbers)), those warnings are not printed, and the 3.x names 4.0 removed (`$scan`, `$streams`, `$updatedCallback`, `$trackDependency`, `$untrackDependency`) are not detected |
 | `@wcstack/state/define` | `defineState` and the types only — no runtime at all |
 | `@wcstack/state/headless` | Not a part of the split build: a file of its own that runs a page's state where there is no DOM — [Computing without a page](#computing-without-a-page-wcstackstateheadless). Since 5.1 |
-| `@wcstack/state/hub` | For a server: the other side of `$remote`, a file of its own like `/headless`. Experimental. Since 5.5 (not released yet) |
+| `@wcstack/state/hub` | For a server: the other side of `$remote`, a file of its own like `/headless`. Experimental. Since 5.5 |
 | `@wcstack/state/string` | Not for pages: the renderer of [`@wcstack/server-lite`](../server-lite/README.md), which draws a page as text. Not a public API. Since 5.2 |
 
 A declaration whose add-on is missing does not fail quietly: it throws
@@ -3977,7 +3977,7 @@ component library.
 
 ## Sharing state with a server (`$remote`, `@wcstack/state/hub`)
 
-Since 5.5 (not released yet). **Experimental**: the names, and what the two sides send each other, may change in a minor. Load the page
+Since 5.5. **Experimental**: the names, and what the two sides send each other, may change in a minor. Load the page
 and the server from one version. [`@wcstack/sync`](../sync/README.md) has the connection, the rooms and the sign-in
 checks around what is described here: start with it, unless you want to write those yourself.
 

@@ -1,6 +1,6 @@
 {
   "name": "@wcstack/sync",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "Keeps named parts of a <wcs-state> equal to a state on your server: the connection, the rooms, who may enter, and your own functions to load and save with.",
   "type": "module",
   "main": "./dist/index.esm.js",
@@ -54,7 +54,7 @@
   },
   "dependencies": {
     "@wc-bindable/remote": "1.0.0-rc.5",
-    "@wcstack/state": "5.4.0"
+    "@wcstack/state": "5.5.0"
   },
   "devDependencies": {
     "@rollup/plugin-node-resolve": "^16.0.0",

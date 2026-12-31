@@ -1752,7 +1752,7 @@ function cleanupTimeout(timeoutMs, startedAt) {
     return Math.max(CLEANUP_MIN_TIMEOUT_MS, timeoutMs - (Date.now() - startedAt));
 }
 
-var version = "5.4.0";
+var version = "5.5.0";
 var pkg = {
 	version: version};
 

@@ -4,7 +4,7 @@
 
 Keeps the parts of a `<wcs-state>` that a page names equal to a state on **your** server, shared by everyone who is in the same room.
 
-Since 5.5 (not released yet). **Experimental**: names may change in a minor.
+Since 5.5. **Experimental**: names may change in a minor.
 
 [`$remote`](https://github.com/wcstack/wcstack/blob/main/packages/state/README.md#sharing-state-with-a-server-remote-wcstackstatehub) and `@wcstack/state/hub` judge, save and send each change. This package has what an app needs around them: the WebSocket on both sides, who may connect, a state for each room, and your own functions as the place it is kept in.
 

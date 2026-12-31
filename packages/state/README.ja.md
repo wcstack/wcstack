@@ -255,12 +255,12 @@ already defined by another copy of @wcstack/state that does not name its version
 | `@wcstack/state/features/delegation` | `on*#delegate:` —— イベント種別ごとにルートの 1 つのリスナー。行ごとにハンドラを持つ長い一覧のため —— [イベントハンドリング](#イベントハンドリング)。5.0 から |
 | `@wcstack/state/features/script-guard` | 束縛がブラウザにスクリプトとして実行させるものを拒む: `attr.on*:` と、`href` / `src` の `javascript:` の URL —— [セキュリティ](#セキュリティ)。5.0 から |
 | `@wcstack/state/features/after-render` | `this.$afterRender(fn)`: この更新で書いたものが画面に出た後に 1 回 —— [`$afterRender`](#afterrender--この更新が画面に出た後に-1-回)。5.1 から |
-| `@wcstack/state/features/remote` | `$remote`: 名前を挙げたパスを、サーバーの state と等しく保つ —— [サーバーと state を共有する](#サーバーと-state-を共有するremotewcstackstatehub)。実験的な機能で、全部入りのエントリには入っていない。5.5（未リリース）から |
+| `@wcstack/state/features/remote` | `$remote`: 名前を挙げたパスを、サーバーの state と等しく保つ —— [サーバーと state を共有する](#サーバーと-state-を共有するremotewcstackstatehub)。実験的な機能で、全部入りのエントリには入っていない。5.5 から |
 | `@wcstack/state/features/forms` | フォームが `input` イベントの外でする事: 変換中（IME）の欄には書かない、`input` イベントなしで入った値を state に届ける、reset の後でフォームと state を合わせる — [フォーム](#フォーム-input-イベントの外で起きること)。4.23 から |
 | `@wcstack/state/features/diagnostics` | エラーメッセージの文章（did-you-mean と lint への案内を含む）と、開発時の警告（束縛や `$watch` のパスが解決しない、`wcs/default-getter-mismatch`）。入れなければ、メッセージは番号と値だけになり（[エラーメッセージ](#エラーメッセージと番号)）、これらの警告は出ず、4.0 で外した 3.x の名前（`$scan`・`$streams`・`$updatedCallback`・`$trackDependency`・`$untrackDependency`）も見つけない |
 | `@wcstack/state/define` | `defineState` と型だけ — ランタイムは 0 |
 | `@wcstack/state/headless` | 分割ビルドの一部ではなく、DOM のない所でページの state を動かす独立したファイル —— [ページなしで計算する](#ページなしで計算するwcstackstateheadless)。5.1 から |
-| `@wcstack/state/hub` | サーバー用。`$remote` の相手側で、`/headless` と同じく独立したファイル。実験的な機能。5.5（未リリース）から |
+| `@wcstack/state/hub` | サーバー用。`$remote` の相手側で、`/headless` と同じく独立したファイル。実験的な機能。5.5 から |
 | `@wcstack/state/string` | ページ用ではない。ページを文字列で描く [`@wcstack/server-lite`](../server-lite/README.ja.md) の描き手。公開の API ではない。5.2 から |
 
 アドオンが入っていない宣言は黙って無視されません。state の読み込み時に
@@ -3958,7 +3958,7 @@ export function useWcs(state, select) {
 
 ## サーバーと state を共有する（`$remote`・`@wcstack/state/hub`）
 
-5.5（未リリース）から。**実験的な機能**です。名前と、両側がやり取りする内容は、minor で変わることがあります。ページと
+5.5 から。**実験的な機能**です。名前と、両側がやり取りする内容は、minor で変わることがあります。ページと
 サーバーには同じ版を使ってください。接続、部屋、サインインの確認は [`@wcstack/sync`](../sync/README.ja.md) が持って
 います。自分で書きたいのでなければ、そちらから始めてください。
 

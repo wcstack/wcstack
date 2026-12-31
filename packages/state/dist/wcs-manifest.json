@@ -688,7 +688,8 @@
     "$streamStatus",
     "$streamError",
     "$behavior",
-    "$features"
+    "$features",
+    "$remote"
   ],
   "behaviorOptions": {
     "enableMustache": {
@@ -710,7 +711,8 @@
     "forms",
     "delegation",
     "script-guard",
-    "after-render"
+    "after-render",
+    "remote"
   ],
   "nativeCommands": {
     "*": [
